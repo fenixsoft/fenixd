@@ -76,7 +76,6 @@ from core.worktree_manager.mergeback import (  # noqa: E402
 # （与 legacy 车道同表），门面不再直引；唯一清零点=verified 落定与
 # unfreeze_spec 的语义不变。
 from core.state_machine import (
-    FREEZE_ERROR_PREFIX,
     SCENARIO_REPAIR_EXHAUSTED_FIELD,
     # 纯归因停泊位（evo-pure-attribution-parking-recovery-guard 1.1）：字段名
     # 单源定义在 state_machine（与 FROZEN_HOLD_FIELD 既有写点同源）
@@ -3201,6 +3200,12 @@ class VerificationPipeline:
                 summary["errors"] += 1
             elif st == "blocked-env":
                 summary["blocked_env"] += 1
+            # 兜底档按取值反选（code-review item 04e83150eb6a，比照
+            # fastlane.merge_subset_report 同款口径、对齐 engine._build_report
+            # 的 legal_tiers）：缺 status 键或取值不在任何约定分档的条目计入
+            # errors，保证 total 恒等于各分档之和，fail_count 不因未知态少计
+            else:
+                summary["errors"] += 1
         summary["warnings"] += summary["blocked_env"]
         report["scenarios"] = ordered
         report["summary"] = summary
@@ -3482,13 +3487,38 @@ class VerificationPipeline:
             # 回退迁移——保持内存迁移集执行；自愈端口改写只落盘上旧集，本轮
             # 不反映，下轮写回成功后由自愈再改写。
             if scenarios_override is None:
+                # 子集轮自愈改写同步（code-review item cfbdda93f5cd）：自愈的
+                # 端口/origin 改写只落规范 test_scenarios.json（serving 侧
+                # 单源硬编码），非规范子集文件（token-conserve/fastlane）收
+                # 不到——子集轮按子集文件重读会让执行集仍持声明旧端口，与
+                # 上方记载的 add-v3-spec-detail-page 整轮伪失败事故同型。
+                # 故子集轮改按规范文件重读、再按子集 id 集过滤重建执行集；
+                # 规范文件读失败或过滤为空（id 漂移）fail-open 回落子集文件
+                # 重读（既有口径），不新增 env_error 路径。
+                _canonical_scenarios_path = (
+                    verify_progress_dir(self, spec_name) / "test_scenarios.json"
+                )
+                _subset_round = scenarios_path != _canonical_scenarios_path
                 # FileNotFoundError 同收口（code-review item 3d051b000228）：
                 # 首载后文件在飞被删（选项①竞窗）同走 env_error → replan
                 # 温和通道，不炸穿整轮回滚（口径同上方首载读点）。捕获口径
                 # 同步放宽为 (OSError, ValueError)（code-review item
                 # fc137ecba530），其余 OSError 子类一并温和收口。
                 try:
-                    scenarios = load_scenarios(scenarios_path)
+                    if _subset_round:
+                        _subset_ids = {_scenario_view(s)[0] for s in scenarios}
+                        _canonical = load_scenarios(_canonical_scenarios_path)
+                        _filtered = [
+                            s
+                            for s in _canonical
+                            if _scenario_view(s)[0] in _subset_ids
+                        ]
+                        if _filtered:
+                            scenarios = _filtered
+                        else:
+                            scenarios = load_scenarios(scenarios_path)
+                    else:
+                        scenarios = load_scenarios(scenarios_path)
                 except (OSError, ValueError) as e:
                     env_error = f"自愈改写后场景文件验收失败: {e}"
                     # 同属场景文件结构验收阶段 → 格式类（design D3 按失败
