@@ -458,6 +458,7 @@ def parse_verify_progress(project_root, spec_name) -> dict:
     if not scenarios:
         return {"exists": False, "total": 0, "done": 0, "current": ""}
     passed = failed = errors = done = 0
+    # [fenix-ignore:6a9f5fb3fdc4] 非 dict 场景元素已在上游 parse_run_result_scenarios 被 isinstance(sc, dict) 过滤（artifacts.py 读侧防御），返回列表恒为 dict，此处 AttributeError 路径不存在。
     for sc in scenarios:
         status = sc.get("status")
         if not status:
