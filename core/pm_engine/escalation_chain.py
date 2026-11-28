@@ -911,6 +911,9 @@ class EscalationChain:
                 item = self._queue.get()
             except Exception:  # pragma: no cover - 病态
                 continue
+            # 预置 None（item befd222bedd6）：回滚登记件（f60fb2744c07）取件
+            # 命中时下方 finally 凭该标记跳过签名释放。
+            discard_registered = None
             try:
                 # 回滚登记件（item f60fb2744c07）：worker 启动失败路径按对象
                 # 身份登记的待丢弃件，取件命中即原样跳过——不派发、不走
@@ -949,8 +952,14 @@ class EscalationChain:
                         ),
                     )
             finally:
-                with self._lock:
-                    self._active.discard(str(item.get("signature") or ""))
+                # 签名释放仅限本件确曾登记 _active（item befd222bedd6）：回滚
+                # 登记件在 submit_entry 回滚路径已先行 discard 签名，此后同
+                # 签名新触发可正常入队并登记 _active（旧件仍留队列）；本件
+                # 被取件丢弃时再无条件 discard 会把仍在队列/在飞的新件登记
+                # 提前抹掉——第三个同签名触发不再命中 dedup，同签名重复派发。
+                if discard_registered is None:
+                    with self._lock:
+                        self._active.discard(str(item.get("signature") or ""))
                 try:
                     self._queue.task_done()
                 except Exception:
@@ -2016,6 +2025,12 @@ class EscalationChain:
         trigger["admin_trail"] = admin_trail
         trigger["admin_handoff_reason"] = str(item.get("admin_handoff_reason") or "")
         trigger["source"] = f"chain-handoff:{item.get('source') or ''}"
+        # 链台账回链收集器（item aa9e4cb73801）：契约要求链传入
+        # _chain_ledger_ids 列表（arbiter.process_chain_handoff docstring），
+        # _write_ledger 只在键已存在且为 list 时 append、不自行建键——链侧
+        # 不初始化则回填恒缺席，链终点上升件的 arbiter_ledger_ids 关联键
+        # 确定性为空（人工无法从上升件直达每段调查台账）。
+        trigger.setdefault("_chain_ledger_ids", [])
         # 连败上限读取守卫（item abebded37c0c，对齐 quota_config →
         # get_chain_config 的 _normalize_int_value 正整数归一口径）：
         # try int() 失败回退单源缺省常量并 WARNING 留痕——非数字脏值不再沿
