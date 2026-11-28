@@ -572,18 +572,41 @@ def _terminate_job_tree(pid: int) -> Optional[bool]:
 
 def _pid_alive(pid: int) -> bool:
     """psutil.pid_exists 探活（os.kill(pid,0) 在 Windows 是 TerminateProcess，
-    本模块进程探活绝不用 os.kill）。psutil 缺失 → False（按不可核实弱化，
-    击杀路径多打一发无害；三态语义接口 kill_group_alive 单独处理 None）。
+    本模块进程探活绝不用 os.kill）。psutil 缺失 → OpenProcess 原生存在性
+    探测兜底（PROCESS_QUERY_LIMITED_INFORMATION 句柄打开成功＝进程在），
+    不折算确定性否定——kill_tree 守卫把 False 当 ESRCH 语义直接拒杀，
+    「探活不可用」被伪装成「目标已亡」会让 job/Toolhelp/硬杀全链静默
+    no-op、孤儿整树漏杀（bind_to_parent 同向缺席）；旧「击杀路径多打一发
+    无害」注释的失败方向与它在 kill_tree 作守卫（False＝不发）的实际消费
+    相反（code-review item b40932a5ab6d）。OpenProcess 也打不开（已亡/
+    受保护进程——受保护进程 TerminateProcess 同样打不开，拒杀不损击杀
+    可达性）才按 False。三态语义接口 kill_group_alive 单独处理 None。
     非 int 形态 pid（None 占位等，int(None) 抛 TypeError）同向 False——
     与 linux 后端 pid_alive_signal 的入参转换收口口径对齐。"""
     try:
-        import psutil
-    except ImportError:
-        return False
-    try:
-        return psutil.pid_exists(int(pid))
+        pid = int(pid)
     except (TypeError, OSError, ValueError):
         return False
+    try:
+        import psutil
+    except ImportError:
+        pass  # psutil 缺失：落原生 OpenProcess 兜底（非确定性否定）
+    else:
+        try:
+            return psutil.pid_exists(pid)
+        except (OSError, ValueError):
+            return False
+    try:
+        h = _open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+    except Exception:  # noqa: BLE001 — 非 Windows 装载形态（kernel32 不可用）
+        return False
+    if not _handle_valid(h):
+        return False
+    try:
+        _k32().CloseHandle(h)
+    except Exception:  # noqa: BLE001 — 句柄收尾尽力而为，不影响存在性判定
+        pass
+    return True
 
 
 def _descendant_pids(root_pid: int) -> List[int]:
@@ -1026,7 +1049,10 @@ def _psutil_process(pid: int):
 
 
 def read_cmdline_raw(pid: int) -> Optional[bytes]:
-    """进程 cmdline 原始字节（NUL 分隔）；读不到（已退出/权限/psutil 缺失）→ None。
+    """进程 cmdline 原始字节（NUL 分隔）；读不到（已退出/权限/psutil 缺失）
+    → None；读到但 cmdline 为空 → b''（cmdline_argv 相应返回空列表）——
+    「无法核实」与「确认无 argv」两态不折并，与 linux「存活但 cmdline 空
+    返 b''」口径一致（code-review item 258801b94e60）。
 
     与 linux 契约同形：消费方 NUL 切 token / NUL→空格还原两形态各按既有
     口径（proc_utils.is_claude_process 以 argv[0] 判 claude/claude.exe）。
@@ -1039,7 +1065,9 @@ def read_cmdline_raw(pid: int) -> Optional[bytes]:
     except Exception:  # noqa: BLE001 — psutil.AccessDenied/ZombieProcess 族
         return None
     if not argv:
-        return None
+        # 空 argv＝psutil 应答成功但确认无命令行：折 b''，与 linux 读到空
+        # cmdline 返 b'' 同态（不与「读不到→None」合并）
+        return b""
     return b"\0".join(str(a).encode("utf-8", "replace") for a in argv) + b"\0"
 
 
@@ -1191,8 +1219,10 @@ def process_environ(pid: int) -> dict:
 def find_port_owner(port: int) -> Optional[dict]:
     """定位 LISTEN 目标端口的进程。
 
-    返回 {"pid": int, "cmdline": str, "starttime": int|None} 或 None
-    （无占用 / 无法判定）。psutil.net_connections（inet + LISTEN +
+    端口契约 0..65535：畸形（int() 不可归一）/越界入参 stderr 留痕按
+    None 返回，不做掩码折算（linux 后端 410d9030185c/fc74f3335509 同缝
+    留痕纪律）。返回 {"pid": int, "cmdline": str, "starttime": int|None}
+    或 None（无占用 / 无法判定）。psutil.net_connections（inet + LISTEN +
     laddr.port 匹配）；无管理员权限时他人条目 pid=None——全部候选均无
     pid 视「无法判定」（探测失败≠无占用者）返回 None 并 stderr 留痕，
     与 linux「匹配不上即不接管」保守语义同构。starttime 即
@@ -1202,6 +1232,26 @@ def find_port_owner(port: int) -> Optional[dict]:
     （code-review item ccd773f6c5da）。
     """
     try:
+        port_int = int(port)
+    except (TypeError, ValueError, OverflowError):
+        # 入参畸形（含 None 型占位，int(None) 抛 TypeError 非 ValueError）：
+        # 留痕按「无占用者」返回（code-review item 0a66449ae9da，对齐 linux
+        # 后端 fc74f3335509 入参收口纪律——旧实现 int() 失败落入「探测异常」
+        # 文案，排查方向被引向探测链而非上游入参）。OverflowError 同口径
+        # （int(inf)，4d631e6c6be2 家族纪律）。
+        sys.stderr.write(
+            f"dashboard 端口占用者探测入参畸形 {port!r}"
+            f"（合法 0..65535，按无占用者处理）\n")
+        return None
+    if not 0 <= port_int <= 0xFFFF:
+        # 越界入参此前零留痕、循环比对恒不命中而静默返 None，「为何探测
+        # 不到占用者」排查零线索；对齐 linux 后端 find_port_owner
+        # （410d9030185c）的越界留痕纪律（code-review item 0a66449ae9da）。
+        sys.stderr.write(
+            f"dashboard 端口占用者探测入参越界 {port_int}"
+            f"（合法 0..65535，按无占用者处理）\n")
+        return None
+    try:
         import psutil
     except ImportError:
         return None
@@ -1210,7 +1260,7 @@ def find_port_owner(port: int) -> Optional[dict]:
     try:
         for conn in psutil.net_connections(kind="inet"):
             laddr = getattr(conn, "laddr", None)
-            if laddr is None or getattr(laddr, "port", None) != int(port):
+            if laddr is None or getattr(laddr, "port", None) != port_int:
                 continue
             if conn.status != psutil.CONN_LISTEN:
                 continue
@@ -1230,7 +1280,7 @@ def find_port_owner(port: int) -> Optional[dict]:
         # 会让接管决策落在非预期进程上——按「无法判定」保守返回 None
         # （调用方接管策略对 None 既有保守处置）。
         sys.stderr.write(
-            f"dashboard 端口 {int(port)} 存在多个占用者 PID "
+            f"dashboard 端口 {port_int} 存在多个占用者 PID "
             f"{', '.join(str(o['pid']) for o in owners)}"
             f"（判定不唯一，按无占用者处理）\n")
         return None
@@ -1238,7 +1288,7 @@ def find_port_owner(port: int) -> Optional[dict]:
         return owners[0]
     if unknown_pid:
         sys.stderr.write(
-            f"dashboard 端口 {int(port)} 存在监听但归属进程不可判（需要管理员"
+            f"dashboard 端口 {port_int} 存在监听但归属进程不可判（需要管理员"
             f"权限），按无占用者处理——接管语义保守跳过。\n")
     return None
 
@@ -1354,6 +1404,11 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         if got != int(want):
             return False
     if "cwd_real" in alt or "cwd_prefix" in alt:
+        if ("cwd_real" in alt and alt["cwd_real"] is None) or (
+                "cwd_prefix" in alt and alt["cwd_prefix"] is None):
+            return None  # cwd 锚值为 None → 无法核实（与 start_ticks 锚 None
+            # 分流同构，防 realpath(str(None)) 折算字面 'None' 产出确定性
+            # False 误杀锚定消费方，code-review item a186408cbdac）
         link = readlink_cwd(pid)
         if not link:
             return None  # 读不到 → 无法核实（不折算调用者 cwd，防身份误锚）
@@ -1837,23 +1892,36 @@ def _merge_service_env(existing, env) -> list:
     服务 PATH 最小集/DSH_HOME 等既有条目 MUST NOT 被整值替换清除——先取
     现值，env 同键替换、新键追加（顺序＝现值序在前、新增序在后）。无 '='
     的非法元素原样保留（注册表手工数据容错，不静默丢弃用户数据）。
+
+    键名匹配按 casefold 归一（code-review item 9bf892d3b552）：Windows
+    环境变量名大小写不敏感，同名异写（手工 ``Path=`` 与注入 ``PATH=``）
+    按「同键覆盖」处置而非异键双写并存——Windows 环境块要求名称唯一，
+    REG_MULTI_SZ 落下同名不同写条目即环境块畸形；覆盖写入保留 env 侧
+    拼写，env 自身同名异写键保留首见拼写。
     """
     env = dict(env or {})
+    env_keys = {str(k).casefold() for k in env}
     merged: list = []
     seen: set = set()
+    seen_keys: set = set()
     for entry in existing or []:
         s = str(entry)
         key = s.split("=", 1)[0] if "=" in s else None
-        if key is not None and key in env:
-            continue  # 同键由新值覆盖（异键保留）
+        if key is not None and key.casefold() in env_keys:
+            continue  # 同键由新值覆盖（异键保留；键名 casefold 归一匹配）
         if s not in seen:
             seen.add(s)
+            if key is not None:
+                seen_keys.add(key.casefold())
             merged.append(s)
     for k, v in env.items():
         entry = f"{k}={v}"
-        if entry not in seen:
-            seen.add(entry)
-            merged.append(entry)
+        k_norm = str(k).casefold()
+        if entry in seen or k_norm in seen_keys:
+            continue  # env 自身同名异写键去重（保留首见拼写）
+        seen.add(entry)
+        seen_keys.add(k_norm)
+        merged.append(entry)
     return merged
 
 
@@ -1939,7 +2007,8 @@ def _is_localsystem_account(account) -> bool:
 def _default_service_env(name: str, explicit_env, already_installed: bool):
     """缺省 env 集与跳过提示（本 SPEC 核心：LocalSystem 服务 profile 修复）。
 
-    ``explicit_env`` 未显式指定 ``USERPROFILE`` 时缺省并入安装调用者
+    ``explicit_env`` 未显式指定 ``USERPROFILE``（键名 casefold 归一——
+    Windows 环境变量名大小写不敏感）时缺省并入安装调用者
     profile：新装路径（无既存服务，NSSM 缺省 LocalSystem）恒注入；已装
     路径先过 LocalSystem 守卫——服务账户判为非 LocalSystem 专用账户时
     跳过（SCM 已为该账户提供真实 profile，注入安装者 profile 反成覆写
@@ -1949,7 +2018,10 @@ def _default_service_env(name: str, explicit_env, already_installed: bool):
     default_env 为空、skip 为人读提示（返回 JSON ``userprofile_skip``
     字段，不 fail 安装）。
     """
-    if "USERPROFILE" in (explicit_env or {}):
+    if "userprofile" in {str(k).casefold() for k in (explicit_env or {})}:
+        # 键名 casefold 归一匹配（code-review item 9bf892d3b552）：显式传
+        # 异写 ``userprofile`` 不触发跳过会让缺省注入与显式值经合并双写
+        # 并存（Windows 环境块要求名称唯一，REG_MULTI_SZ 同名不同写）。
         return {}, None
     if already_installed:
         account = _service_object_name(name)
@@ -2000,7 +2072,12 @@ def _service_env_defects(name: str, _resolve=None) -> list:
     resolve = _resolve or (lambda tool, path_value: shutil.which(
         tool, path=path_value) is not None)
     env = _service_env_map(name)
-    path_value = env.get("PATH") or os.environ.get("PATH", "")
+    # PATH 条目读取按 casefold 归一（code-review item 9bf892d3b552）：
+    # 手工异写 ``Path=`` 条目被精确匹配漏读会让自检误回退安装者自身
+    # PATH，服务视角缺陷假阴性。
+    path_value = next(
+        (v for k, v in env.items() if str(k).casefold() == "path"), None
+    ) or os.environ.get("PATH", "")
     defects = []
     for tool, hint in _SERVICE_ENV_PROBES:
         if not resolve(tool, path_value):
@@ -2287,8 +2364,16 @@ def env_file(root):
 
 
 def logs_hint(root) -> str:
-    """日志排查提示（NSSM 文件日志形态，替 linux journalctl）。"""
-    return f"type {Path(root) / '.fenix' / 'nssm' / (_nssm_service_name(root) + '.log')}"
+    """日志排查提示（NSSM 文件日志形态，替 linux journalctl）。
+
+    路径段加引号：项目根含空格（如 ``C:\\My Projects\\app``）时无引号的
+    ``type`` 命令按空格断参失败，人工排查指引失效（code-review item
+    77e878123c8a）；服务名段无空格不受影响，linux 侧 journalctl -u 单元
+    名无空格无需同改。
+    """
+    log_path = Path(root) / ".fenix" / "nssm" / (
+        _nssm_service_name(root) + ".log")
+    return f'type "{log_path}"'
 
 
 # ═══════════════════════════════════════════════════════════════════════

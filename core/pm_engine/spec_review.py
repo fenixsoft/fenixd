@@ -348,8 +348,12 @@ _SUPERVISION_TIMEOUT_PHRASES = (
 # 连字符/下划线形态（fix-429-backoff / add-403-retry / fix_429_helper）误判穿透
 # （code-review item 80d45b2a5087 / ecec53733c66）。不用 \w/\b——二者视 CJK 为
 # word 字符，会漏掉中文紧邻数字的真实指纹，故字符类只收 ASCII 字母数字、连字符
-# 与下划线（下划线与连字符同按分隔符语义处理）。
-_NUMERIC_INFRA_RE = re.compile(r"(?<![0-9A-Za-z_-])(?:402|403|429)(?![0-9A-Za-z_-])")
+# 与下划线（下划线与连字符同按分隔符语义处理）；路径分隔符 / 同入边界类
+# （code-review item 0ac57a39d4bb：整词恰为路径段——失败文案内嵌
+# spec/changes/<spec 名>/…、.fenix/spec-review/<spec 名>/… 或 …/403/… 这类段，
+# 指纹两侧均为分隔符，原边界照样命中——run error 通路判 infra 不递增
+# _review_attempts，MAX_REVIEW_ATTEMPTS 冻结兜底失效）。
+_NUMERIC_INFRA_RE = re.compile(r"(?<![0-9A-Za-z_/-])(?:402|403|429)(?![0-9A-Za-z_/-])")
 # 词形指纹（quota/budget/余额/rate limit 等）同样不做裸子串匹配（code-review
 # item 489d6071b236）：失败原因文本常内嵌 spec 名或产物路径（如
 # .fenix/spec-review/add-budget-widget/...、"结果文件读取失败: <spec 目录前缀>…"），
@@ -357,14 +361,17 @@ _NUMERIC_INFRA_RE = re.compile(r"(?<![0-9A-Za-z_-])(?:402|403|429)(?![0-9A-Za-z_
 # _review_attempts、只清锚点，重试预算被跳过并持续计入熔断。复用
 # _NUMERIC_INFRA_RE 的分隔符边界思路：字符类同款只收 ASCII 字母数字、连字符
 # 与下划线（code-review item ecec53733c66：词根紧邻下划线的 quota_used 等
-# 形态同按分隔符语义处理，不判 infra）
+# 形态同按分隔符语义处理，不判 infra）；路径分隔符 / 同入边界类（code-review
+# item 0ac57a39d4bb：整词恰为路径段——spec 名恰为 budget/quota 时失败文案内嵌
+# .fenix/spec-review/<name>/… 或文案含 /403/ 段——两侧均为分隔符照样命中，
+# run error 通路判 infra 不递增 _review_attempts，冻结兜底失效）
 # （不用 \w/\b——二者视 CJK 为 word 字符，"402 余额不足" 这类中文紧邻形态
 # 会漏判；数字串形态仍由 _NUMERIC_INFRA_RE 兜底命中）。"rate limit exceeded"、
 # "quota exceeded" 等正常 infra 文案两侧为空格/标点，边界判定不受影响。
 _INFRA_FINGERPRINT_RE = re.compile(
-    r"(?<![0-9A-Za-z_-])(?:"
+    r"(?<![0-9A-Za-z_/-])(?:"
     + "|".join(re.escape(fp) for fp in _INFRA_FINGERPRINTS)
-    + r")(?![0-9A-Za-z_-])"
+    + r")(?![0-9A-Za-z_/-])"
 )
 # CLI 进程级崩溃：error 含 "Exit code: <N>" 且 N 非 0/1
 _CLI_EXIT_CODE_RE = re.compile(r"Exit code:\s*(-?\d+)")
@@ -1922,7 +1929,8 @@ class SpecReviewManager:
         if _INFRA_FINGERPRINT_RE.search(low):
             return "infra"
         # 数字类指纹（402/403/429）：分隔符边界匹配（两侧不邻接 ASCII
-        # 字母/数字/连字符），防任意数字串与 spec 名连字符形态误判 infra
+        # 字母/数字/连字符/下划线/路径分隔符 /），防任意数字串与 spec 名
+        # 连字符/路径段形态误判 infra
         # （见 _NUMERIC_INFRA_RE 注释，code-review item b4ce03fd99c4 /
         # 80d45b2a5087）。
         if _NUMERIC_INFRA_RE.search(low):

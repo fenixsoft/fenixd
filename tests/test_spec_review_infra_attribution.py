@@ -193,6 +193,35 @@ class TestAttributionBridge(unittest.TestCase):
             "content",
         )
 
+    def test_path_segment_fingerprint_stays_content(self):
+        """整词恰为路径段形态不判 infra（code-review item 0ac57a39d4bb）：
+        spec 名恰为指纹词（budget/quota）时，run error 文案内嵌的
+        spec/changes/<name>/…、.fenix/spec-review/<name>/… 路径段与
+        …/403/… 数字段两侧均为路径分隔符——边界字符类未收 / 时照样命中
+        判 infra（run error 通路不递增 _review_attempts，冻结兜底失效）。"""
+        m = _make_manager(self.tmp)
+        self.assertEqual(
+            m._classify_run_failure(
+                "评审 run 执行失败: 读取 spec/changes/budget/proposal.md 失败: No such file",
+                "budget",
+            ),
+            "content",
+        )
+        self.assertEqual(
+            m._classify_run_failure(
+                "评审 run 执行失败: .fenix/spec-review/quota/.fenix-run-result.json 解析失败",
+                "quota",
+            ),
+            "content",
+        )
+        self.assertEqual(
+            m._classify_run_failure(
+                "评审 run 执行失败: 网关日志 /logs/403/trace.txt: Exit code: 1",
+                "demo",
+            ),
+            "content",
+        )
+
     def test_unstructured_content_failure_stays_content(self):
         """conn_error 非 True（含替身真值子对象）不误判 infra（严格等值判定）。"""
         m = _make_manager(self.tmp)

@@ -561,7 +561,11 @@ def read_procfile(relpath: str) -> Optional[bytes]:
         return None
     try:
         return Path(PROCFS_ROOT, *rel.split("/")).read_bytes()
-    except OSError:
+    except (OSError, ValueError):
+        # ValueError 同口径收口（code-review item af71b8c7347f）：Path 段含
+        # 嵌入 null 字节时 read_bytes 抛 ValueError("embedded null byte")，
+        # 不在 OSError 口径内；与 read_cmdline_raw/parent_comm/proc_dir_mtime/
+        # proc_socket_links 同族读面对齐，不穿透「读取失败 → None」契约。
         return None
 
 
@@ -852,7 +856,10 @@ def listen_inodes_for_port(port: int) -> List[str]:
     inodes: List[str] = []
     try:
         port = int(port)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError 同口径（int(inf) 抛 OverflowError 非 ValueError，
+        # 4d631e6c6be2 家族纪律，code-review item 881da434e932）：不穿透
+        # 「无则空表」契约，调用方重试窗兜底照常收到空表。
         sys.stderr.write(
             f"listen_inodes_for_port 端口入参畸形 {port!r}"
             f"（合法 0..65535，按无监听处理）\n")
@@ -1056,6 +1063,12 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         if got != int(want):
             return False  # 确定性失配：starttime 在 fork 时固定，不等即换进程
     if "cwd_real" in alt or "cwd_prefix" in alt:
+        if ("cwd_real" in alt and alt["cwd_real"] is None) or (
+                "cwd_prefix" in alt and alt["cwd_prefix"] is None):
+            return None  # cwd 锚值为 None → 无法核实（与 start_ticks 锚 None
+            # 分流同构：realpath(str(None)) 会折成相对调用者 cwd 的字面
+            # 路径 'None'，产出确定性 False 误杀锚定消费方，code-review
+            # item a186408cbdac）
         link = readlink_cwd(pid)
         if not link:
             return None  # 空串（僵尸态）或读不到 → 无法核实（realpath("") 会

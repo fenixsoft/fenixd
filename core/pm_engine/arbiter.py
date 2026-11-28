@@ -204,12 +204,21 @@ def arbiter_ledger_path(project_root) -> Path:
     return Path(project_root) / ".fenix" / ARBITER_LEDGER_FILENAME
 
 
-def load_arbiter_ledger(project_root) -> List[dict]:
-    """读全量处置台账（最新在后）。损坏行跳过（fail-open，不阻断读侧）。"""
+def load_arbiter_ledger(project_root, *, strict: bool = False) -> List[dict]:
+    """读全量处置台账（最新在后）。损坏行跳过（fail-open，不阻断读侧）。
+
+    strict=True（code-review 6f95ec557b7b）：读盘 OSError/ValueError 不
+    降级空集而是原样上抛，供缓存投影读侧区分「文件确实为空/无记录」与
+    「读取失败」——瞬时读失败的空投影不得以有效失效键写入缓存。坏行跳过
+    口径不变（行级降级属持久内容状态，非瞬时故障）。既有调用方缺省
+    strict=False 行为不变。
+    """
     path = arbiter_ledger_path(project_root)
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
+        if strict:
+            raise
         return []
     out: List[dict] = []
     # 9744fdf1cab7：按 \n 硬分割而非 splitlines()——写侧 append_run_line 的
@@ -775,16 +784,20 @@ class ArbiterLane:
         处置）。add-escalation-chain-admin-arbiter 3.3 配额制反转后回扫
         不再按台账全量排除（原 kinds=None 全量口径已无消费方、分支删除，
         查询任意 kind 集合仍可用本方法直传）。
-        load_arbiter_ledger 自带 fail-open（IO 失败/坏行按空集降级），
-        读失败按无台账处理照旧放行。
+        load_arbiter_ledger 坏行跳过（fail-open）口径不变；读失败本方法
+        按无台账处理照旧放行，且本次投影不写缓存（6f95ec557b7b——
+        strict 读区分「文件确实为空」与「瞬时读失败」，后者若以有效键
+        缓存空投影，dead-man 永久例外判定在台账下次追加前读到空集，
+        已停机签名可获得一次额外自主派发）。
         读缓存（code-review fd762a606443）：台账 append-only 无轮转，
         全量 read_text+逐行 json.loads 成本随台账线性增长，且本方法在
         submit_trigger 关键路径（每次触发）与每轮回扫上——按
         （mtime_ns, size）双键失效缓存解析投影（不持有全量记录 dict）：
         台账新写任一键变化即整体失效重读，未变时零读盘复用。stat 失败
         （文件不存在）不缓存、每次直读（读侧 fail-open 空集，台账创建后
-        自然进入缓存轨道）。缓存读写均为原子引用赋值，并发 miss 的重复
-        读盘幂等（后写覆盖同值），不加锁。
+        自然进入缓存轨道）；读盘瞬时失败（strict 上抛）同款不缓存直读。
+        缓存读写均为原子引用赋值，并发 miss 的重复读盘幂等（后写覆盖
+        同值），不加锁。
         """
         path = arbiter_ledger_path(self.project_root)
         try:
@@ -799,14 +812,23 @@ class ArbiterLane:
         ):
             pairs = self._ledger_sig_pairs
         else:
-            records = load_arbiter_ledger(self.project_root)
-            pairs = [
-                (str(rec.get("signature") or ""), rec.get("kind"))
-                for rec in records
-            ]
-            if cache_key is not None:
-                self._ledger_cache_key = cache_key
-                self._ledger_sig_pairs = pairs
+            try:
+                records = load_arbiter_ledger(self.project_root, strict=True)
+            except (OSError, ValueError):
+                # 读盘瞬时失败（6f95ec557b7b）：本次按 fail-open 空集放行，
+                # 但不写缓存（与上方 stat 失败同款不缓存直读口径）——缓存
+                # 键保持旧值不命中，每次直读直到读盘恢复或台账下次追加。
+                records = None
+            if records is None:
+                pairs = []
+            else:
+                pairs = [
+                    (str(rec.get("signature") or ""), rec.get("kind"))
+                    for rec in records
+                ]
+                if cache_key is not None:
+                    self._ledger_cache_key = cache_key
+                    self._ledger_sig_pairs = pairs
         return {sig for sig, kind in pairs if kind in kinds}
 
     def _backlog_candidates(self, sm) -> List[dict]:
@@ -2717,13 +2739,36 @@ _LANE_LOCK = threading.Lock()
 
 
 def get_lane(project_root=None, logger=None) -> Optional[ArbiterLane]:
-    """取车道单例（未装配时惰性建：project_root 缺失返回 None）。"""
+    """取车道单例（未装配时惰性建：project_root 缺失返回 None）。
+
+    警示（对齐 get_chain item 0665a25939d6 / code-review 813334734aa8）：
+    ``project_root=None`` 分支无锁直接返回当前单例且不校验其归属项目——
+    多项目调用方交错或测试污染单例时可能拿到**非当前项目**的车道，调用方
+    MUST 传显式 project_root 或自行核实归属。project_root 变化时单例按
+    判等重建（下方 debug 留痕）：旧车道经 set_runner/set_state_machine
+    注入的装配与 worker 线程全部丢弃，重建后到装配点（engine.py /
+    family.py 咽喉侧）重新接线前依赖解析可能指向另一项目的资源。保守取
+    单例方案（per-project 字典注册表侵入面大，不采）。
+    """
     global _LANE
     if project_root is None:
         return _LANE
     with _LANE_LOCK:
-        if _LANE is None or _LANE.project_root != Path(project_root):
+        if _LANE is None:
             _LANE = ArbiterLane(project_root, logger)
+        elif _LANE.project_root != Path(project_root):
+            # 留痕（对齐 get_chain item 0665a25939d6 / 813334734aa8）：
+            # daemon 单项目常态不触发；多项目交错/测试污染单例时显式留痕
+            # 旧注入与 worker 线程被丢弃，不静默。级别用 debug 与 get_chain
+            # 同款——warning 会溢入与车道无关的「零 WARNING」契约断言面。
+            old_root = _LANE.project_root
+            _LANE = ArbiterLane(project_root, logger)
+            _LANE._log(
+                "debug",
+                f"arbiter 车道单例 project_root 变化重建（旧车道 runner/"
+                f"state_machine 注入与 worker 线程全部丢弃，须装配点重新"
+                f"接线）: old={old_root} new={Path(project_root)}",
+            )
         elif logger is not None and _LANE.logger is None:
             _LANE.logger = logger
         return _LANE

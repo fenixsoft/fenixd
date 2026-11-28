@@ -324,7 +324,9 @@ def _days_since(ts_iso: str, now: Optional[datetime] = None) -> Optional[float]:
 # 规模线性上涨（链 worker 单飞串行，拖慢所有后续升级信号处置时延）。首个
 # 链件加载时构建 signature→命中索引，按台账文件 mtime 失效（dead-man 记录
 # 只增不删，索引语义与逐条扫描一致）；读失败按空索引降级（= 非 dead-man
-# 放行，fail-open 口径不变）。
+# 放行，fail-open 口径不变），且本次不落缓存（6f95ec557b7b 同构收口
+# arbiter._ledger_sigs：瞬时读失败的空索引不得以有效 stamp 入缓存，否则
+# dead-man 永久例外判定在台账下次追加前读到空集）。
 _DEADMAN_INDEX_CACHE: Dict[str, bool] = {}
 _DEADMAN_INDEX_STAMP: Optional[tuple] = None
 _DEADMAN_INDEX_LOCK = threading.Lock()
@@ -346,8 +348,17 @@ def _deadman_signature_index(project_root) -> Dict[str, bool]:
         with _DEADMAN_INDEX_LOCK:
             if _DEADMAN_INDEX_STAMP == stamp:
                 return _DEADMAN_INDEX_CACHE
+            try:
+                records = load_arbiter_ledger(project_root, strict=True)
+            except (OSError, ValueError):
+                # 瞬时读失败（6f95ec557b7b，同构收口 arbiter._ledger_sigs）：
+                # 本次按 fail-open 空索引放行但不落缓存（stamp 保持旧值不
+                # 命中，后续调用继续直读直到读盘恢复/台账下次追加）——空
+                # 索引若以有效 stamp 入缓存，dead-man 永久例外在下次写前
+                # 短暂失效、已停机签名可获得额外自主派发。
+                return {}
             index: Dict[str, bool] = {}
-            for rec in load_arbiter_ledger(project_root):
+            for rec in records:
                 if rec.get("kind") in DEADMAN_LEDGER_KINDS:
                     index[str(rec.get("signature") or "")] = True
             _DEADMAN_INDEX_CACHE = index

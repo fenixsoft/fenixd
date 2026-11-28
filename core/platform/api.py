@@ -47,6 +47,7 @@ core.* → pal，反向依赖会成环（fs_utils / state_machine / proc_utils �
 将 import pal）。
 """
 
+import signal
 import subprocess
 from typing import (
     Any,
@@ -98,12 +99,12 @@ class ProcessLifecycle(Protocol):
     def spawn_detached_async(self, cmd, cwd=None, env=None, *, new_session: bool = True,
                              shell: bool = False, **kwargs): ...
 
-    def terminate_graceful(self, proc, grace_s: float = ...) -> None: ...
+    def terminate_graceful(self, proc, grace_s: float = 5) -> None: ...  # 缺省=两后端 TERM_GRACE_SECONDS
 
     def kill_tree(self, target_pid: int, sig: int, *, caller: str,
                   resolve: bool = False) -> bool: ...
 
-    def bind_to_parent(self, sig: int = ...) -> bool: ...
+    def bind_to_parent(self, sig: int = signal.SIGTERM) -> bool: ...
 
     def kill_group_alive(self, pgid: int) -> Optional[bool]: ...
 
