@@ -35,6 +35,7 @@ from core.agent_runner.run_files import (
 from core.run_task_track import (
     _TASK_CHECKBOX_RE,
     declared_unattainable,
+    parse_run_task_done_cumulative,
     parse_tasks_md,
     parse_unattainable as _parse_unattainable,
 )
@@ -3302,11 +3303,17 @@ class PMEngine:
         # 解析 tasks.md 的勾选状态与全部任务 id（D2 共用实现点）
         all_ids, checked_ids = parse_tasks_md(self.project_root, spec_name)
 
-        # 解析 run 记录的完成任务 id
-        run_file = find_impl_run_file(self.project_root, spec_name)
-        done_ids: set = set()
-        if run_file is not None:
-            done_ids = parse_run_task_done(run_file).get("done_ids") or set()
+        # 解析 run 记录的完成任务 id——跨轮累积口径，与产物硬门
+        # result_gate._check_taskupdate_crosscheck 同源（单点
+        # parse_run_task_done_cumulative，2026-09-15 事故修复口径）：
+        # 修复/续做轮只改文档、不调 TaskCreate，其单轮 done_ids 为空，
+        # 只读 mtime 最新单轮（旧形态 parse_run_task_done）会把上一轮
+        # 已完成任务全部误判为缺口，verified→done 被 task-gap 误拦。
+        # 累积 done_ids 是单轮的超集，只消缺口不开洗白面。
+        done_ids: set = set(
+            parse_run_task_done_cumulative(self.project_root, spec_name).get("done_ids")
+            or set()
+        )
 
         # 缺口：未勾选 且 不在 done_ids 中的任务
         gap = [tid for tid in all_ids if tid not in checked_ids and tid not in done_ids]
