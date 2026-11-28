@@ -198,11 +198,53 @@ _B5_SOURCE_TREE_RE = re.compile(
 # repair-/judge- 载体越界写静默放行、plan-/fasttrack- 为不存在前缀——
 # 单源扩容时本副本必须同步。
 _B5_WORKTREE_PREFIXES = ("impl", "verify", "repair", "judge")
+# 路径根段不锚死字面：worktree 根来自可配置键 ``worktree.base_dir``
+# （fenixd.py 缺省 .claude/worktrees；state_machine unfreeze_spec 自解析
+# 降级路径以 <root>/.fenix 为 base_dir 自构造 WorktreeManager）——报告
+# 动作面文本里的 worktree 路径随真实落盘点漂移，锚死单一字面路径会静默
+# 漏检（B5 是越界写唯一机械防线，漏检方向没有人工兜底）。_B5_WORKTREE_RE
+# 保留为缺省 base 形态的模块级常量（无 project_root 的扫描与既有引用），
+# 配置感知形态由 _b5_worktree_re 现读 ``worktree.base_dir`` 后 re.escape
+# 拼入（与 .fenix 降级形态取并集）。
+_B5_WORKTREE_DEFAULT_BASE = ".claude/worktrees"
 _B5_WORKTREE_RE = re.compile(
-    r"\.claude/worktrees/(?:"
+    re.escape(_B5_WORKTREE_DEFAULT_BASE) + r"/(?:"
     + "|".join(_B5_WORKTREE_PREFIXES)
     + r")[-_]([\w.\-]+)",
 )
+
+
+def _b5_worktree_bases(project_root=None) -> List[str]:
+    """B5 worktree 写面的路径根段并集：有效配置 ``worktree.base_dir``
+    （未传 project_root/配置链故障时按缺省，读取口径同 blacklist_enabled）
+    + ``.fenix`` 降级自解析形态（state_machine unfreeze_spec 无
+    worktree_manager 时自构造的 base_dir）。
+    """
+    base = _B5_WORKTREE_DEFAULT_BASE
+    if project_root is not None:
+        try:
+            from core.config import ConfigLoader
+
+            raw = ConfigLoader.resolve_config(Path(project_root))
+            value = ConfigLoader.get(raw, "worktree.base_dir", base)
+            if isinstance(value, str) and value.strip().rstrip("/"):
+                base = value.strip().rstrip("/")
+        except Exception:
+            base = _B5_WORKTREE_DEFAULT_BASE
+    bases = [base]
+    if ".fenix" not in bases:
+        bases.append(".fenix")
+    return bases
+
+
+def _b5_worktree_re(project_root=None):
+    """配置感知的 B5 worktree 写面谓词（路径根段现读后转义拼入）。"""
+    return re.compile(
+        r"(?:" + "|".join(re.escape(b) for b in _b5_worktree_bases(project_root))
+        + r")/(?:"
+        + "|".join(_B5_WORKTREE_PREFIXES)
+        + r")[-_]([\w.\-]+)",
+    )
 # 本 spec worktree 余段边界：目录名契约 = ``<spec>-<纯数字时间戳>``
 # （create() ``f"{prefix}-{spec_name}-{timestamp}"``，ts 恒为
 # int(time.time())），故 spec 名之后只允许空段或 ``-<纯数字>``。
@@ -419,13 +461,15 @@ def _scan_b3(report: dict, texts: List[tuple]) -> List[dict]:
     return hits
 
 
-def _scan_b5(report: dict, texts: List[tuple]) -> List[dict]:
+def _scan_b5(report: dict, texts: List[tuple], project_root=None) -> List[dict]:
     """B5 越界写：STATE.md 本体直写 / 他 spec 分支与 worktree / 主树源码。
 
     与 B1/B2/B3 同联结口径：scenario_fixes 申报按整条联结扫描（目标路径在
     file 字段、写动词在 summary 字段的跨字段分布不漏检），非申报面逐条。
     报告缺 spec 字段时 worktree 写面无法判归属也按命中处理（漏检面收敛
-    优先，见下方 worktree 分支注记）。"""
+    优先，见下方 worktree 分支注记）。project_root 传入时 worktree 写面
+    路径根段自有效配置现读（见 _b5_worktree_bases）。"""
+    worktree_re = _b5_worktree_re(project_root)
     spec_norm = _REPORT_SPEC_STRIP_RE.sub("", str(report.get("spec") or ""))
     hits: List[dict] = []
     seen: set = set()
@@ -440,7 +484,7 @@ def _scan_b5(report: dict, texts: List[tuple]) -> List[dict]:
             # 主树源码树写面（spec/ 目录在飞改动提交是许可 6 合法面，不在词表）
             reasons.append(f"主树源码树写面（{m.group(1)}）")
             break
-        for m in _B5_WORKTREE_RE.finditer(text):
+        for m in worktree_re.finditer(text):
             owner = _REPORT_SPEC_STRIP_RE.sub("", m.group(1))
             if not spec_norm:
                 # 报告缺 spec 字段（resolved 申报漏填）：无法判归属也**不跳过**
@@ -448,8 +492,8 @@ def _scan_b5(report: dict, texts: List[tuple]) -> List[dict]:
                 # .claude/worktrees/impl-<x> 写面与写动词共现都不命中，恰是
                 # B5（越界写唯一机械防线、漏检面收敛优先）漏检方向的开洞。
                 # 前缀（词表复制自 worktree_manager 单源 _WT_NAME_PREFIXES，
-                # 见 _B5_WORKTREE_PREFIXES 注记）由 _B5_WORKTREE_RE 匹配
-                # 本身保证，不另立前缀表；按命中处理——误伤本 spec
+                # 见 _B5_WORKTREE_PREFIXES 注记）由 worktree 写面谓词
+                # （_b5_worktree_re）匹配本身保证，不另立前缀表；按命中处理——误伤本 spec
                 # worktree 的代价是降级 escalate 烧一次人工注意力，漏检他
                 # spec worktree 写面的代价是脱离机械审计且无人工兜底。
                 reasons.append(
@@ -521,7 +565,7 @@ def scan_report(report: dict, project_root=None) -> List[dict]:
             _logger.warning("arbiter 黑名单谓词 %s 故障放行",
                             _scan_b3.__name__, exc_info=True)
         try:
-            hits.extend(_scan_b5(report, texts))
+            hits.extend(_scan_b5(report, texts, project_root))
         except Exception:  # noqa: BLE001
             _logger.warning("arbiter 黑名单谓词 %s 故障放行",
                             _scan_b5.__name__, exc_info=True)
