@@ -652,11 +652,15 @@ class UpdateLock:
         return False
 
     def _sweep_stale(self) -> bool:
-        """陈锁清扫：mtime 超龄 unlink（持锁进程死亡的死锁自愈）。
+        """陈锁清扫：mtime 超龄 rename 原子摘除（steal）后再删（死锁自愈）。
 
-        unlink 前 inode 复核（对齐 ``release()`` 口径）：并发清扫竞态下他方
-        可能已删旧锁并占位新锁，路径 inode 与先前 stat 不一致即放弃清扫，
-        防误删他方新锁导致双持锁。
+        先把陈锁 rename 到同目录唯一临时名（原子「从锁路径摘除」，保留
+        inode），复核临时名 inode 与先前 stat 一致后再删——并发清扫竞态下
+        他方可能已删旧锁并占位新锁，rename 摘到的是他方在位新锁，此时
+        inode 不一致即原样放回、放弃清扫；「复核后、删锁前他方已删旧占新
+        仍按路径 unlink 误删新锁」的窗口由 rename 的一次原子性消除（同判
+        超龄的并发方只有一方 rename 成功，另一方 ENOENT 即放弃；对齐
+        ``release()`` 的 inode 复核口径，code-review a848da93d54d）。
         """
         try:
             st = self.path.stat()
@@ -665,18 +669,32 @@ class UpdateLock:
         age = now_utc().timestamp() - st.st_mtime
         if age <= self.stale_s:
             return False
+        tmp = self.path.with_name(
+            f"{self.path.name}.sweep-{os.getpid()}-{time.time_ns()}"
+        )
         try:
-            cur = self.path.stat()
+            os.rename(self.path, tmp)
         except OSError:
             return True  # 已消失（他方已清扫/释放），可重试
-        if cur.st_ino != st.st_ino:
-            return False  # 已换为他方新占位锁，放弃清扫
         try:
-            self.path.unlink()
-            logger.info("self_update: 清扫陈锁 %s（age=%.0fs）", self.path, age)
-            return True
+            cur = tmp.stat()
         except OSError:
+            return True  # 摘除物已他方删（仅本进程知晓该名，理论不可达），路径已空
+        if cur.st_ino != st.st_ino:
+            # 首次 stat 与 rename 之间锁已被他方换新（释放/他方清扫后重占）：
+            # 摘到的是他方在位新锁，原样放回并放弃清扫（放回失败残留惰性
+            # 临时文件，按持锁退避不参与占位）
+            try:
+                os.rename(tmp, self.path)
+            except OSError:
+                pass
             return False
+        try:
+            tmp.unlink()
+        except OSError:
+            pass  # 摘除已成功（锁路径已空），残留惰性临时文件不阻断占位
+        logger.info("self_update: 清扫陈锁 %s（age=%.0fs）", self.path, age)
+        return True
 
     def release(self) -> None:
         if self._fd is None:
@@ -861,8 +879,22 @@ def detect_plugins_state(profiles_dir=None) -> dict:
                     continue
                 tag = _plugins_version_for_link_target(target)
                 if tag:
-                    info = {"plugin_root": str(Path(target).resolve())
-                            if Path(target).exists() else str(target),
+                    # link: 相对形态按 package.json 所在 profile 目录为基准
+                    # 解析（与 apply 侧 _profile_fenix_links 同口径，见
+                    # code-review 924e3dc11194 / fbd961390a8f）：按编排进程
+                    # cwd 解析会把相对目标的 plugin_root 写成错误绝对路径、
+                    # 未命中时落相对串，update_plugins 据此构造
+                    # old_version_roots 会把真实插件 link 误分拣 foreign
+                    # （零触碰不重注册）或指向错误旧根
+                    try:
+                        target_path = Path(target)
+                        if not target_path.is_absolute():
+                            target_path = pdir / target_path
+                        resolved = target_path.resolve()
+                    except (OSError, RuntimeError, ValueError):
+                        resolved = Path(target)
+                    info = {"plugin_root": str(resolved)
+                            if resolved.exists() else str(target),
                             "version": tag, "form": FORM_ARTIFACT}
                     found.append(tag)
                     break
