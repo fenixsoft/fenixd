@@ -18,6 +18,9 @@ AST 扫描 core/**/*.py（排除 node_modules vendored 代码）与 fenixd.py �
   不判定（实参数量静态不可知）。
 - 关键字补足：关键字名命中该签名位参名时计入已提供。
 - 误报白名单：最小粒度 `(相对路径, 方法名, 接收者表达式)`（语义键，不含行号）。
+- seam 名黑名单：`update` 等被内建容器协议（dict/Mapping）占用的宽泛名
+  不作为 seam（`SEAM_NAME_BLACKLIST`，经 unique_seams 的 blacklist 参数
+  生效）——接收者类型静态不可判定，唯一签名塌缩即系统性误报。
 """
 
 import ast
@@ -156,6 +159,14 @@ ARITY_WHITELIST = [
     ("core/agent_runner/lane_preflight.py", "format",
      "LANE_ENV_AGED_HANDLING_NOTE"),
 ]
+
+# seam 名黑名单（unique_seams 的 blacklist 参数）：dict/Mapping.update
+# 习语在 core 生产代码有百余调用点，接收者类型静态不可判定——core 内一旦
+# 出现唯一签名的 def update（self_update_apply 下载进度回调，6411fceab），
+# update 即塌缩为 seam，对全部 dict 形 .update(x) 调用产生系统性误报
+# （实测 107 处）。update 语义已被内建容器协议占用，不作为可判定 seam；
+# 新增黑名单名时须给出同级的「接收者类型静态不可判定」论据。
+SEAM_NAME_BLACKLIST = frozenset({"update"})
 
 
 def _receiver_src(call: ast.Call) -> str:
@@ -416,7 +427,9 @@ class TestArityGuardOnRepo(unittest.TestCase):
 
     def test_current_production_has_zero_non_whitelist_violations(self):
         core_files = _core_files()
-        seams = unique_seams(index_method_signatures(core_files))
+        seams = unique_seams(
+            index_method_signatures(core_files),
+            blacklist=SEAM_NAME_BLACKLIST)
         violations = scan_arity(_prod_files(), seams, ARITY_WHITELIST)
         self.assertEqual(
             violations, [],
