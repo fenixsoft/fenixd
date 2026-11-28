@@ -47,8 +47,10 @@ def _run_race(ops, timeout=RACE_BARRIER_TIMEOUT):
     barrier = threading.Barrier(len(ops), timeout=timeout)
     original_read_all = StateMachine.read_all
 
-    def _barriered_read_all(self):
-        specs = original_read_all(self)
+    def _barriered_read_all(self, *args, **kwargs):
+        # 透传全部参数（read_all 现带 fail_on_tear 关键字——写路径
+        # _mutate_locked 锁内以 fail_on_tear=True 调用，替身签名须兼容）。
+        specs = original_read_all(self, *args, **kwargs)
         try:
             barrier.wait()
         except threading.BrokenBarrierError:
