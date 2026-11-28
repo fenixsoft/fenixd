@@ -285,7 +285,9 @@ def append_env_path_dirs(env_file, dirs) -> list:
 
     多条 PATH= 行语义：既有文本含多条 PATH= 行时每条都被改写为同一合并值
     （systemd EnvironmentFile 后行覆盖前行，同值幂等无害）——是「全部改写
-    同值」而非「折叠为一条」，行数保持不变。
+    同值」而非「折叠为一条」，行数保持不变。合并基线取**最后一条** PATH=
+    行（与 systemd 后行覆盖语义一致；code-review item b00ac20b0b10：首行
+    基线会吞掉后行 PATH 携带的、前行没有的目录）。
     """
     env_file = Path(env_file)
     text = env_file.read_text(encoding="utf-8") if env_file.exists() else ""
@@ -297,8 +299,9 @@ def append_env_path_dirs(env_file, dirs) -> list:
             # 双引号形态反解（_quoted_env_value 的逆：仅 \\" 与 \\\\ 两个转义）
             if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
                 raw = raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+            # 不 break：持续覆盖，基线落在最后一条 PATH= 行（systemd 后行
+            # 覆盖语义，code-review item b00ac20b0b10）。
             current = raw
-            break
     present = {p for p in current.split(":") if p}
     missing = [d for d in dirs if d and d not in present]
     if not missing:
@@ -797,8 +800,13 @@ DASHBOARD_WINDOWS_SERVICE = "fenix-dashboard"
 
 def _run_sc(args: "list[str]", timeout: int = 15) -> "subprocess.CompletedProcess":
     """``sc.exe`` 查询/控制（仅 Windows 语境调用；sc 随系统自带，无外部依赖）。"""
+    # errors="replace"（code-review item aa142599dbb1）：本地化 Windows 的 sc
+    # 输出码页可能与 Python 当前解码不符，text 模式缺省解码抛 UnicodeDecodeError
+    # （ValueError 族）会穿透 windows_service_* 的「异常一律静默降级」口径；
+    # 不可解码字节替换为 U+FFFD，文本判读（RUNNING/STOPPED）不受影响。
     return subprocess.run(
         ["sc", *args], capture_output=True, text=True, timeout=timeout,
+        errors="replace",
     )
 
 
