@@ -439,7 +439,11 @@ def _read_verifier_result(
         )
         return VerdictReadResult.failure("parse", f"顶层非对象: {result_path}")
     status = data.get("status", "")
-    if status not in PLANNER_RESULT_STATUS_WHITELIST:
+    # 类型收口先行（code-review item 7210c5bab29d）：verifier/judge 输出漂移
+    # 可把 status 写成 list/dict 等合法 JSON 非字符串——不可哈希值做 frozenset
+    # 成员测试抛 TypeError，沿裁决读取链上穿（legacy 路径无 try 包裹），把
+    # 「白名单外一律 ok=False」的 fail-closed 契约替换成未预期异常路径。
+    if not isinstance(status, str) or status not in PLANNER_RESULT_STATUS_WHITELIST:
         # fail-closed：白名单外 status（如 implementer 共享文件残留的
         # success/error）不得被当成 verified 放行（历史日志：
         # "Unknown verifier status: 'success', treating as verified"）。

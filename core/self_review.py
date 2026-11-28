@@ -485,7 +485,7 @@ def _read_run_tail(path: Path, max_lines: int = 3) -> list:
 _MAX_RUN_DURATION_S = 7 * 86400
 
 
-def _run_metrics_duration_s(run_file: Path) -> Optional[float]:
+def _run_metrics_duration_s(run_file: Path, rows=None) -> Optional[float]:
     """读档案末段最后一条 run_metrics 行的 duration_s（秒；缺失/不合法 → None）。
 
     终态归属取数（evo-self-review-window-terminal-attribution 1.1）：runner
@@ -499,8 +499,13 @@ def _run_metrics_duration_s(run_file: Path) -> Optional[float]:
     None，调用方回退起点判据（降级留痕收敛在 _run_window_attr_ts 单点）；
     文件不可读（_read_run_tail 返回 None）同样按缺样降级，不抛（取数不阻断
     归窗）。
+
+    ``rows``（code-review item a6e1ff61b92f）：调用方已物化的同参数尾读行
+    （_iter_window_runs_rows 归窗与分类共用同一份），传入时零额外 IO；
+    None 时按原样自读（直调兼容，语义不变）。
     """
-    rows = _read_run_tail(run_file, _TERMINAL_ADJACENT_WINDOW)
+    if rows is None:
+        rows = _read_run_tail(run_file, _TERMINAL_ADJACENT_WINDOW)
     if not rows:
         return None
     found = None
@@ -521,7 +526,7 @@ def _run_metrics_duration_s(run_file: Path) -> Optional[float]:
 
 
 def _run_window_attr_ts(
-    run_id: str, run_file: Path, mtime_s: Optional[int] = None
+    run_id: str, run_file: Path, mtime_s: Optional[int] = None, tail_rows=None
 ) -> Optional[float]:
     """run 的窗口归属时刻：终态事件时刻优先，降级回退起点/mtime。
 
@@ -551,7 +556,9 @@ def _run_window_attr_ts(
             except OSError:
                 return None
         return float(mtime_s)
-    duration = _run_metrics_duration_s(run_file)
+    # tail_rows（item a6e1ff61b92f）：调用方已物化的尾读行透传 duration 取数，
+    # 归窗与分类共享同一份行时单趟遍历每 run 只读一次。
+    duration = _run_metrics_duration_s(run_file, rows=tail_rows)
     if duration is None:
         _logger.debug(
             "self_review: run %s 末段无有效 run_metrics duration_s，"
@@ -1204,14 +1211,14 @@ _RESCUE_TRACE_PATTERNS = (
 )
 
 
-def _iter_window_runs(project_root, window_start: datetime, window_end: datetime):
-    """产出窗口内 (run_id, 产物 Path, 归属时间戳)：当前目录 ∪ 归档并集，排除
-    review- 前缀。
+def _iter_window_runs_rows(project_root, window_start: datetime, window_end: datetime):
+    """窗口遍历的尾行物化形态：yield (run_id, 产物 Path, 归属时间戳, 尾读行)。
 
-    口径同 collect_runs_stats：_collect_run_files 并集去重（同 run_id 当前目录
-    优先），归属键走 _run_window_attr_ts（终态事件时刻优先：run_id 内嵌起点
-    + 档案 run_metrics duration_s；降级回退起点/mtime，evo-self-review-window-
-    terminal-attribution 1.2）。只读遍历。
+    code-review item a6e1ff61b92f：归窗（_run_window_attr_ts 的 run_metrics
+    duration 尾读）与分类（_classify_run 的同参数尾读）消费同一份物化行，
+    单趟遍历每 run 只读一次（原形态每 run 归窗+分类各读一遍，IO 随窗口
+    run 数线性翻倍）。行在归窗前读取，尾行不可读（None）按缺样降级语义
+    与原先两次独立读取一致。
     """
     runs_dir = Path(project_root) / ".fenix" / "runs"
     if not runs_dir.is_dir():
@@ -1224,9 +1231,27 @@ def _iter_window_runs(project_root, window_start: datetime, window_end: datetime
             stat = p.stat()
         except OSError:
             continue
-        ts = _run_window_attr_ts(run_id, p, int(stat.st_mtime))
+        rows = _read_run_tail(p, _TERMINAL_ADJACENT_WINDOW)
+        ts = _run_window_attr_ts(run_id, p, int(stat.st_mtime), tail_rows=rows)
         if ts is not None and _in_window(from_epoch(ts), window_start, window_end):
-            yield run_id, p, ts
+            yield run_id, p, ts, rows
+
+
+def _iter_window_runs(project_root, window_start: datetime, window_end: datetime):
+    """产出窗口内 (run_id, 产物 Path, 归属时间戳)：当前目录 ∪ 归档并集，排除
+    review- 前缀。
+
+    口径同 collect_runs_stats：_collect_run_files 并集去重（同 run_id 当前目录
+    优先），归属键走 _run_window_attr_ts（终态事件时刻优先：run_id 内嵌起点
+    + 档案 run_metrics duration_s；降级回退起点/mtime，evo-self-review-window-
+    terminal-attribution 1.2）。只读遍历。三元组形态适配不需尾行明细的
+    消费者（_collect_metrics_outliers 等）；归窗+分类共用单趟读取走
+    _iter_window_runs_rows（item a6e1ff61b92f）。
+    """
+    for run_id, p, ts, _rows in _iter_window_runs_rows(
+        project_root, window_start, window_end
+    ):
+        yield run_id, p, ts
 
 
 def _reconcile_running_run(project_root, run_id: str, p: Path, window_end: datetime) -> tuple:
@@ -1286,13 +1311,14 @@ def _iter_window_classified_runs(project_root, window_start: datetime, window_en
     各自回填后的 detail 执行（_is_phantom_signal_failure）——若守卫前先行回填，
     collect_runs_stats 对「error 终态空文本」run 的既有计数会被改写。
     """
-    for run_id, p, ts in _iter_window_runs(project_root, window_start, window_end):
+    for run_id, p, ts, rows in _iter_window_runs_rows(
+        project_root, window_start, window_end
+    ):
         # 尾读行数与 _strip_terminal_echo_lines 的剥除窗口共用同一单源常量
         # （code-review item e05105d6fbeb）：调窗只改一处，分类输入与剥除
-        # 窗口不失配。
-        category, detail = _classify_run(
-            run_id, _read_run_tail(p, _TERMINAL_ADJACENT_WINDOW)
-        )
+        # 窗口不失配。分类直接消费归窗已物化的同一份尾行（item
+        # a6e1ff61b92f），不再按相同参数二次读取。
+        category, detail = _classify_run(run_id, rows)
         if category == "running":
             # 对账仅触达 running 判定的 run（终态 run 零额外 IO）
             category, detail = _reconcile_running_run(project_root, run_id, p, window_end)
@@ -2959,6 +2985,13 @@ class SelfReviewScheduler:
                 f"  - {detail_tag}未处理升级 [{u.get('signal_type')}] "
                 f"spec={u.get('spec')}: {str(u.get('description') or '')[:160]}"
             )
+        if len(unhandled) > 5:
+            # 截断注记对齐 _render_escalation_aging_lines 的溢出口径
+            # （code-review item a718383d0279）：静默截断让第 6 条起在
+            # 本节不可见且无痕
+            lines.append(
+                f"  - {detail_tag}…另有 {len(unhandled) - 5} 条未处理升级未逐条展开"
+            )
         # 龄期盘点注记（全量台账口径，独立于窗口统计）
         lines.extend(_render_escalation_aging_lines(aging, fixture=fixture))
         if not window_records:
@@ -3085,7 +3118,9 @@ class SelfReviewScheduler:
         序第 k 个 id 且该 id 在 resolved 清单才删——仅判后一条时前一同文块
         不再被误删），各自命中只删对应块。条目移除后空小节剔除，
         小节全空的日期节整体剔除；未涉及的日期节逐字保留（涉及块按机器格式
-        规范化重渲染）。
+        规范化重渲染）。小节内游离文本行（非 bullet/续行/小节标题）按原
+        位置附着所在小节随其回写（code-review item 887f130a16ae：并发编辑
+        插入的备注行不再挪到日期节尾部丢失从属关系）。
         """
         todo = self.project_root / ".fenix" / "todo.md"
         if todo_head_restore is None:
@@ -3135,7 +3170,6 @@ class SelfReviewScheduler:
                 sections: List[Dict[str, Any]] = []
                 cur: Optional[Dict[str, Any]] = None
                 head: List[str] = []
-                tail: List[str] = []
                 pending: Optional[List[str]] = None  # 未决 bullet 块（原文行，含续行）
                 skip_block = False  # 上一 bullet 块被移除 → 其缩进续行一并吞掉
                 for line in body:
@@ -3183,21 +3217,23 @@ class SelfReviewScheduler:
                         pending = [line]
                         continue
                     if line.strip():
-                        tail.append(line)
-                    # 空行不落 tail：重组按 2026-09-08 格式（条目间空行）结构化补
+                        # 游离行按原位置附着所在小节（code-review item
+                        # 887f130a16ae）：作为独立块随该小节原位回写，不再
+                        # 挪到日期节尾部丢失从属关系
+                        cur["bullets"].append([line])
+                    # 空行不落盘：重组按 2026-09-08 格式（条目间空行）结构化补
                 if pending is not None and cur is not None:
                     cur["bullets"].append(pending)
                 kept = [s for s in sections if s["bullets"]]
-                if not kept and not any(l.strip() for l in head + tail):
+                if not kept and not any(l.strip() for l in head):
                     continue  # 小节全空且无游离内容 → 日期节整体剔除
                 out: List[str] = []
                 out.extend(head)
                 for s in kept:
                     out.append(f"### {s['title']}")
                     for blk in s["bullets"]:
-                        out.extend(blk)  # 保留块逐字回写（含续行）
+                        out.extend(blk)  # 保留块/游离行块逐字回写（含续行）
                         out.append("")  # 条目间空行（2026-09-08 格式）
-                out.extend(tail)
                 new_blocks.append((date, out))
             skipped = [eid for eid in sorted(targets) if eid not in matched_ids]
             if skipped:

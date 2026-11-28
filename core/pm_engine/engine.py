@@ -2506,7 +2506,9 @@ class PMEngine:
                 logger=self.logger,
                 project_root=self.project_root,
             ))
-            envelope = load_dispatch_fingerprint(self.state_machine, parent)
+            envelope = load_dispatch_fingerprint(
+                self.state_machine, parent, logger=self.logger
+            )
             dispatch_fps = envelope_fps(envelope)
             if not dispatch_fps:
                 # 无派单基线（首轮修复/legacy 链/门未附单）：放行不比对

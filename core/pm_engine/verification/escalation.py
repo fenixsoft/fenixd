@@ -716,11 +716,23 @@ def _env_whitewash_gate(pipeline, spec_name: str) -> bool:
     )
     if not violations:
         return True
-    # 豁免有效判别：无豁免视角下 env 违规存在、豁免视角被摘除 → 豁免生效轮
+    # 豁免有效判别（code-review item cdde8d914695 收紧）：豁免生效＝**env 类
+    # 违规被全量摘除**（剩余违规均属 0-pass 等非 env 类），而非「违规条数
+    # 变少」——部分覆盖形态（多个 env 失败场景仅部分命中豁免）下剩余 env
+    # 违规仍持续拦截 verified，若按条数判生效会让每轮都带豁免标记：
+    # _escalate_env_blocked 对该形态不递增 ENV_BLOCK_FREEZE_THRESHOLD 计数，
+    # spec 以同一轮次号无限 blocked+admin 循环，冻结兜底被架空（docstring
+    # 承诺的「TTL 过期或场景变更失效后恢复计数」永不兑现）。env 违规以
+    # whitewash_violations 的「env 失败场景」前缀条目识别（verdict_check
+    # 单点文案）；前缀漂移时两侧同时失配 → 判 False（恢复冻结计数），向
+    # 安全侧失效。
     exemption_effective = False
     if exemptions:
         raw_violations = whitewash_violations(scenarios, "verified")
-        exemption_effective = len(violations) < len(raw_violations)
+        env_prefix = "env 失败场景"
+        remaining_env = [v for v in violations if v.startswith(env_prefix)]
+        raw_env = [v for v in raw_violations if v.startswith(env_prefix)]
+        exemption_effective = bool(raw_env) and not remaining_env
     pipeline._context.logger.warning(
         "pm_engine",
         f"verified 洗白门禁拦截 '{spec_name}': {'；'.join(violations)}",

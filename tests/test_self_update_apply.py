@@ -371,8 +371,10 @@ class TestApplyLockAndSpawn:
         result = run_apply_orchestration(ctx)
         assert result["status"] == "failed"
         assert "apply.lock 被占" in result["error"]
-        st = read_status(sandbox["update_dir"] / "status.json")
-        assert st["apply"]["phase"] == APPLY_PHASE_FAILED
+        # 锁被占属「本次未起跑」而非编排失败（code-review item 5e32402f623d）：
+        # 共享 status.apply 段属在飞编排，本分支 MUST NOT 整段覆写 FAILED
+        st = read_status(sandbox["update_dir"] / "status.json") or {}
+        assert not (st.get("apply") or {}).get("phase")
         lock.release()
 
     def test_spawn_conflict_on_running_phase(self, sandbox):
@@ -493,7 +495,10 @@ class TestApplyLockAndSpawn:
                              status_path=sandbox["update_dir"] / "status.json",
                              apply_lock_path=sandbox["update_dir"] / "apply.lock")
         assert result["ok"] is True
-        assert result["pid"] == 515151
+        # 中间 launcher 毫秒即退，其 pid 对排障无意义（code-review item
+        # 15a28a0ad88f）：Windows 断树分支返回 pid=None，真编排 pid 由
+        # 编排进程自写 status 承载
+        assert result["pid"] is None
         launched = spawned[0]
         # 中间进程 = python -c <断树代码> <原编排 cmd...>
         assert launched["cmd"][0] == sys.executable

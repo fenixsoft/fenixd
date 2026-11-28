@@ -1202,6 +1202,21 @@ def _probe_dist_freshness(pipeline, spec_name: str) -> str:
     if not src_mtimes:
         return ""  # src 树无可 stat 文件（竞态清空）：直通
     src_latest = max(src_mtimes)
+    # 未来时间戳钳制（code-review item 5af07fbde7a7）：src 树含 mtime 晚于
+    # 当前时间的文件（时钟偏移/跨机拷贝保留时间戳/外部 touch）时，重建后的
+    # dist mtime 恒小于该 src mtime，「判滞后」永不翻案——每轮验证重复触发
+    # 一次全量构建（数十秒量级）且无任何自愈或告警指明是时间戳异常。src
+    # 最新 mtime 超前当前时间 >60s 视为时间戳异常按直通处理并 WARNING 留痕，
+    # 提示排障方向是文件时间戳而非产物陈旧。
+    future_skew_s = src_latest - time.time()
+    if future_skew_s > 60:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"dist 新鲜度探针检出未来时间戳 src 文件 '{spec_name}'"
+            f"（src 最新 mtime 超前当前时间 {future_skew_s:.0f}s）— "
+            "按直通处理，请核对被测项目文件时间戳/系统时钟",
+        )
+        return ""
     try:
         dist_mtime = dist_entry.stat().st_mtime
     except OSError:

@@ -79,6 +79,9 @@ def _freeze_cache_entry(pipeline, spec_name: str) -> dict:
     )
 
 
+# [fenix-ignore:d61207661ec4] info 级纯结构项：函数已按分节注释+code-review 锚点
+# 维持可读性，行为零变化的整函数抽拆（8 类职责→4 助手）在本车道的回归门下
+# 改动风险大于可读性收益，保持现状待专门重构批次处置。
 def _apply_scenario_freeze(pipeline, spec_name: str,
                            pair_writeback: bool = False) -> dict:
     """应用场景集冻结：planner 产出 vs 持久化集 diff，写回 scenarios.json。
@@ -1411,6 +1414,14 @@ def _run_contract_static_check(pipeline, spec_name: str) -> bool:
     # 逐条汇总进信号描述并注明命中总数，升级清单同步给全量。
     finding = serve_missing[0]
     all_messages = [str(f.get("message") or "") for f in serve_missing]
+    # evidence 汇总对齐 description 口径（code-review item 0a8258520b6e）：
+    # 多 kind 缺口时逐条拼入，Administrator 按 evidence 考古不再只见首处现场；
+    # 全部为空时回退首条原值（形态不变）
+    evidence_text = "\n".join(
+        f"[{i + 1}] {str(f.get('evidence') or '').strip()}"
+        for i, f in enumerate(serve_missing)
+        if str(f.get("evidence") or "").strip()
+    ) or str(finding.get("evidence") or "")
     pipeline._context.logger.error(
         "pm_engine",
         f"契约 serve 一致性门打回 '{spec_name}' — fail-fast 阻断场景执行"
@@ -1429,7 +1440,7 @@ def _run_contract_static_check(pipeline, spec_name: str) -> bool:
                 else ""
             )
         ),
-        str(finding.get("evidence") or ""),
+        evidence_text,
         recommended_action=(
             "Administrator 起草 .fenix/verify.yaml 验证契约 serve 段："
             "检查项目构建命令、静态目录、服务启动方式与端口注入；"

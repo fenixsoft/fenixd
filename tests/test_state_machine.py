@@ -199,9 +199,11 @@ class TestStateParserHalfWriteDefense(unittest.TestCase):
         }
         original_parse = StateParser.parse
 
-        def _fake_parse(path, logger=None):
+        def _fake_parse(path, logger=None, raise_on_tear_exhausted=False):
             # read_all 自 685210d97ff8 起向 parse 传 logger（status 非法条目
-            # 记 warning），替身签名需兼容第二参数
+            # 记 warning），替身签名需兼容第二参数；b8c063c7e5bc 起写路径
+            # read_all(fail_on_tear=True) 经 raise_on_tear_exhausted 透传
+            # 撕窗耗尽上抛开关，替身签名需兼容第三参数
             return sm._raw_override
 
         try:

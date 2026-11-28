@@ -15,6 +15,9 @@ from pathlib import Path
 # fastlane.VERIFIED_RESET_FIELDS 收编 state_machine 与 fastlane 两侧字段，
 # 与主路径 pipeline._apply_verified 同引一张表，字段演进只改该表。
 from core.pm_engine.verification.fastlane import VERIFIED_RESET_FIELDS
+from core.pm_engine.verification.repair_claim_gate import (
+    REPAIR_DISPATCH_FINGERPRINT_FIELD,
+)
 # evo-add-verifier-infra-death-triage：进程级死亡判定与指纹标注（同包兄弟
 # 模块直引——infra_classify 不回引 legacy，无环；不经 pipeline 门面注册表，
 # 判定是纯函数、无 pipeline 状态依赖）。
@@ -437,6 +440,11 @@ def _apply_bug_found_adoption_updates(pipeline, spec_name, run_id, error_text):
     ``_inconclusive_attempts: 0`` 与 ``_verify_parallel_override: None`` 的
     复位收敛于此，后续给 bug-found 采纳点增删复位字段只改本函数。
     tester_run/error 两分支文案不同，由调用方传参。
+
+    派单指纹基线随本轮采纳覆写（code-review item f76540e92827）：置 None
+    ＝本轮无基线（受理门跳过比对），对齐 attach_dispatch_fingerprint 的
+    MUST 覆写不变量——legacy 链此前不覆写会让上一轮 envelope 跨轮残留，
+    本轮消费点按旧基线比对即假拒收/无基线误放行。
     """
     # 返回值核对（code-review item 68e657c999fe，与同文件其余写点
     # 46a958493b68 口径一致）：False = 条目缺失/原子写失败——如实留痕，
@@ -458,6 +466,9 @@ def _apply_bug_found_adoption_updates(pipeline, spec_name, run_id, error_text):
             # add-verify-parallel-backoff / design D2：bug-found 属健康轮，
             # 降档并行度同轮复位（legacy 路径同语义）。
             "_verify_parallel_override": None,
+            # 派单指纹基线覆写（item f76540e92827，详见 docstring）：None＝
+            # 本轮无基线，防上一轮 envelope 跨轮残留造成假拒收/误放行。
+            REPAIR_DISPATCH_FINGERPRINT_FIELD: None,
         },
     ):
         pipeline._context.logger.warning(

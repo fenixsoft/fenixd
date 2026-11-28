@@ -77,6 +77,14 @@ class CollectedFingerprints(dict):
         return dict.__len__(self) > 0 or bool(self.covered_sids)
 
 
+# 非决结论态（code-review item 992309ab8773）：本轮根本没验出结论的状态族
+# （环境阻塞/环境未定）。入指纹表会让 fail→blocked-env 的状态翻转在受理门
+# report 分支被判「指纹变化＝有进展」零证据放行（指纹载荷含 status，签名必
+# 变）；不入覆盖面则该场景走既有「缺席不推断进展」保守分支。warning/fail/
+# error 族属可决结论态（场景确实跑出了结论），维持既有入表口径。
+NON_DECISIVE_SCENARIO_STATUSES = frozenset({"blocked-env", "inconclusive"})
+
+
 def collect_failed_fingerprints(report, scope=None, logger=None) -> dict:
     """从裁决产物 report dict 收集非 PASS 场景失败指纹（{sid: fingerprint}）。
 
@@ -86,6 +94,11 @@ def collect_failed_fingerprints(report, scope=None, logger=None) -> dict:
     子集外场景不在本轮被修面内）。空指纹（产物异常 fail-open 值）不入表。
     logger 可选（调用方零改动容缺）：收集异常 fail-open 返回空表时留痕
     异常类型与摘要，区分「空表因全绿」与「空表因产物异常」。
+
+    非决结论态（``NON_DECISIVE_SCENARIO_STATUSES``，item 992309ab8773）：
+    不入指纹表也不入覆盖面——环境阻塞轮没验出结论，纳入会让受理门把
+    「fail→blocked-env」的状态翻转判成有进展零证据放行；排除后该场景按
+    「缺席不推断进展」保守分支处置。
 
     返回 CollectedFingerprints（dict 子类）：键值面与裸 dict 同形（仅非
     PASS 场景入表），另附 covered_sids 覆盖面标记（见类注释）。
@@ -108,6 +121,8 @@ def collect_failed_fingerprints(report, scope=None, logger=None) -> dict:
                 # 既有契约（派单基线/审计摘要消费方零变化），「已转 pass」
                 # 的确认交由受理门凭覆盖面标记作出。
                 covered.add(sid)
+                continue
+            if str(sc.get("status") or "") in NON_DECISIVE_SCENARIO_STATUSES:
                 continue
             fp = scenario_fingerprint(sc)
             if fp:
@@ -213,15 +228,36 @@ def attach_dispatch_fingerprint(pipeline, spec_name, *, dispatch_run_id: str = "
         return None
 
 
-def load_dispatch_fingerprint(state_machine, spec_name):
-    """读取派单指纹 envelope；缺失/损坏返回 None（＝无基线，受理门跳过比对）。"""
+def load_dispatch_fingerprint(state_machine, spec_name, logger=None):
+    """读取派单指纹 envelope；缺失/损坏返回 None（＝无基线，受理门跳过比对）。
+
+    时效校验（code-review item f76540e92827）：envelope.run 与 STATE
+    ``tester_run`` 均非空且不一致 → 判上一轮陈旧基线（「每轮覆写」不变量
+    仅在主路径 _apply_bug_found 单点维护，legacy bug-found 采纳点未覆写
+    字段时的跨轮残留形态即此），按无基线放行（返回 None）并 WARNING 留痕
+    （logger 容缺，调用方零改动兼容）。任一侧为空（旧 envelope 无 run 戳/
+    首轮）无法判定 → 维持既有采信行为，不因校验引入新失败面。
+    """
     try:
-        raw = (state_machine.read_one(spec_name) or {}).get(
-            REPAIR_DISPATCH_FINGERPRINT_FIELD
-        )
+        entry = state_machine.read_one(spec_name) or {}
+        raw = entry.get(REPAIR_DISPATCH_FINGERPRINT_FIELD)
         if isinstance(raw, str) and raw.strip():
             env = json.loads(raw)
             if isinstance(env, dict) and isinstance(env.get("fps"), dict):
+                env_run = str(env.get("run") or "").strip()
+                cur_run = str(entry.get("tester_run") or "").strip()
+                if env_run and cur_run and env_run != cur_run:
+                    if logger is not None:
+                        try:
+                            logger.warning(
+                                "pm_engine",
+                                f"派单指纹基线过期 '{spec_name}'（envelope.run="
+                                f"{env_run[:24]} ≠ STATE tester_run={cur_run[:24]}"
+                                "，上一轮残留）— 按无基线放行（受理门跳过比对）",
+                            )
+                        except Exception:  # noqa: BLE001 — 留痕失败不影响放行
+                            pass
+                    return None
                 return env
     except (json.JSONDecodeError, TypeError, ValueError, OSError, AttributeError):
         pass

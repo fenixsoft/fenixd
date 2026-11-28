@@ -642,7 +642,15 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
        造成映射错位（a1-r1 的 2 个 create 把 a1-r2 的 15 个 create 后移 →
        a1-r2 真实完成的 4.7/4.8 被误映射为 4.5/4.6）。分族内维护累积创建序，
        ``TaskUpdate`` 的 ``taskId`` 作族内索引；跨族取 ``done_ids`` 并集。
-       无 ``session_id``（无 init 事件）时回退 epoch 家族键。
+       无 ``session_id``（无 init 事件）时按 epoch 分组、族内逐文件裁决：
+       「重派新会话（taskId 计数复位，上条事故形态）」与「--resume 续做
+       （同会话计数连续、跨文件共享全局序）」在无 init 时字节同构，唯一
+       可观察区分信号是 ``completed_idx`` 能否全部被本文件自身 create 序
+       解释——全部可解释 → 新建会话，逐文件独立解释（跨文件拼接会把本
+       会话 ``taskId-1`` 顶偏到前一文件的 create，恰好复现索引错位）；
+       存在越界 idx → 独立解释只能静默丢弃（误判已勾任务未完成），唯一
+       自洽解读是续做，并入该 epoch 的累积创建序解释（判据实现见 epoch
+       分组循环注记）。
     2. **``tracked_ids`` 只收正常收尾 run 的创建**：被超时/信号杀死的 run
        （``type=="error"`` 终态）Task 记账被截断，「建了 Task 未 TaskUpdate」
        不是漏做证据。此类 run 的 ``TaskCreate`` MUST NOT 产生完成度义务，
@@ -664,18 +672,24 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
         return empty
     files.sort()
 
-    # 分族键：session_id 优先（taskId 计数器归属会话），无 init 事件回退 epoch。
+    # 分族键：session_id 优先（taskId 计数器归属会话），无 init 事件回退
+    # epoch 分组（族内独立/续做逐文件裁决见 epoch 循环注记与 docstring）。
     # 每文件单遍 _scan_run_events 同时产出分族键、Task 记账与异常终态标记并
     # 缓存到 scans 供族内消费——此前分族/族内两趟对同一文件先后调
     # _run_session_id / _scan_task_create_update / _run_ended_abnormally
     # 三次全量重读（读放大，见 _scan_run_events docstring）。
     families: dict = {}
     scans: dict = {}
+    epoch_no_sid: dict = {}
     for _mt, p in files:
         creates, completed_idx, _last_status, sid, ended_abnormally = _scan_run_events(p)
         scans[p] = (creates, completed_idx, ended_abnormally)
-        key = sid if sid is not None else f"epoch:{_run_epoch(p)}"
-        families.setdefault(key, []).append(p)
+        if sid is not None:
+            families.setdefault(sid, []).append(p)
+        else:
+            # 无 init 事件回退 epoch 分组（族内独立/续做逐文件裁决见下方
+            # epoch 循环注记与 docstring 第 1 条）。
+            epoch_no_sid.setdefault(_run_epoch(p), []).append(p)
 
     all_done: set = set()
     all_tracked: set = set()
@@ -695,6 +709,30 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
                     if cid:
                         all_tracked.add(cid)
         max_created = max(max_created, len(created_ordered))
+
+    # 无 init 产物的 epoch 族裁决：无 init 即无从证实跨文件同会话，而
+    # 「重派新会话（taskId 计数复位，2026-09-16 事故形态）」与「--resume
+    # 续做（同会话计数连续，跨 a1/a2 全局序）」字节同构，唯一可观察区分
+    # 信号是 completed_idx 能否全部被本文件自身 create 序解释——全部可
+    # 解释 → 新建会话，逐文件独立解释（跨文件拼接会把本会话 taskId-1 顶
+    # 偏到前一文件的 create，复现 docstring 自述的索引错位）；存在越界
+    # idx → 独立解释只能静默丢弃（误判已勾任务未完成），唯一自洽解读是
+    # 续做，并入该 epoch 的累积创建序解释。
+    for _epoch, ps in epoch_no_sid.items():
+        accumulated: list = []  # 该 epoch 无 init 文件的累积创建序（续做解释用）
+        for p in ps:
+            creates, completed_idx, ended_abnormally = scans[p]
+            accumulated.extend(creates)  # 独立/续做两形态均并入累积序（后续文件可能续做引用）
+            standalone = all(0 <= idx < len(creates) for idx in completed_idx)
+            order = creates if standalone else accumulated
+            for idx in completed_idx:  # taskId 即所选序的 1 起始下标
+                if 0 <= idx < len(order) and order[idx]:
+                    all_done.add(order[idx])
+            if not ended_abnormally:
+                for cid in creates:
+                    if cid:
+                        all_tracked.add(cid)
+            max_created = max(max_created, len(order))
     return {"done_ids": all_done, "tracked_ids": all_tracked, "created_count": max_created}
 
 

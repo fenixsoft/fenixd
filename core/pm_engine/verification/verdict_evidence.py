@@ -1023,8 +1023,9 @@ def _write_resynthesis_directive(
     内容：被拒场景清单（scenario_ids + reason）、逐场景现有归因文本与
     框架已掌握的场景局部数据（失败步骤序号 / 断言 label）作为差异化素材、
     拒绝计数（rejection_round / resynthesis_attempts，独立轻量计数落在
-    verify-progress 目录，不膨胀 STATE.md）。写失败降级（WARNING 留痕，
-    不阻断闭环，只影响重合成 prompt 注入）。
+    verify-progress 目录，不膨胀 STATE.md；attempts 只计已实际执行的重合成
+    轮次，入口按 prior 原值落盘、派发成功后由调用方补记）。写失败降级
+    （WARNING 留痕，不阻断闭环，只影响重合成 prompt 注入）。
     """
     try:
         payload = {
@@ -1237,8 +1238,8 @@ def _handle_attr_dedup_rejection(
          分级门 → 查重门，与既有路径同源、非旁路），合规按既有语义采纳
          （清 violations + 清 directive + 状态映射重写 + 裁决缓存）；
       4. 重合成产物仍被查重拒绝 → 连续拒绝计数递增（directive 文件
-         resynthesis_attempts 字段），达预算上限（2 轮）→ blocked +
-         admin 升级告警，MUST NOT 无限重试。
+         resynthesis_attempts 字段，派发成功后补记——派发失败轮不占预算），
+         达预算上限（2 轮）→ blocked + admin 升级告警，MUST NOT 无限重试。
 
     Returns:
         {"ok", "cause", "violations", "dispatch_error"}（与
@@ -1288,13 +1289,19 @@ def _handle_attr_dedup_rejection(
         # 预算上限（design D2：连续 2 次重合成仍被拒 → 升级人工，MUST NOT 无限重试）
         if prior_attempts >= _RESYNTHESIS_MAX_ATTEMPTS:
             return True
-        # 2) 重合成指令落盘（含差异化素材与拒绝计数：本轮派发计数 = prior + 1）
+        # 2) 重合成指令落盘（含差异化素材与拒绝计数）。attempts 保持 prior 原
+        #    值不预扣（code-review 01cc08411262）：预算计数只反映「已实际执行
+        #    的重合成轮次」——本轮尚未派发，若按 prior+1 预扣而派发以
+        #    dispatch_failed 告终（该分支刻意保留 directive 延续预算），零产物
+        #    轮也占用预算，连续两轮派发失败即令第三轮拒绝在零执行形态下升级
+        #    blocked，违背 D2「连续 2 轮轻量重合成仍同文才升级」的预算语义。
+        #    补记由派发成功后的 _mark_resynthesis_executed 锁内完成。
         pipeline._write_resynthesis_directive(
             spec_name,
             report,
             violations_entries,
             rejection_round=rejection_round,
-            resynthesis_attempts=prior_attempts + 1,
+            resynthesis_attempts=prior_attempts,
         )
         return False
 
@@ -1335,10 +1342,37 @@ def _handle_attr_dedup_rejection(
         # 管后的新 episode 首 judge 仍被旧纪律锚定（prompt_builder 按「文件
         # 在场」无条件注入），attempts 亦跨接管周期残留累计。dispatch_failed
         # 非人工接管（引擎将重派同一 spec），保留 directive 以延续重合成预算
-        # 与差异化素材——两分支差异依据见此。
+        # 与差异化素材（attempts 已不预扣，失败轮零占用——派发成功后下方补记，
+        # item 01cc08411262）——两分支差异依据见此。
         if re_judge.get("cause") in ("dispatch_frozen", "dispatch_cancelled"):
             _clear_verdict_injection_files(pipeline, spec_name)
         return re_judge
+
+    # 3.5) 派发成功 → 本轮重合成已实际执行，此刻才补记预算计数（code-review
+    #      item 01cc08411262）：锁内重读重写与入口临界区同一 7b741bb17ffb
+    #      串行化口径，attempts 恒等于已实际执行的重合成轮次——dispatch_failed
+    #      轮不动计数（directive 保留延续预算但零占用），升级与上方日志文案
+    #      取值随之与事实一致。
+    def _mark_resynthesis_executed() -> None:
+        # directive 已被并发出口清除（frozen/cancelled 让位、采纳清理、升级
+        # 三清）时不复活：补记 fail-open，文件不在场即预算上下文已终结，
+        # 下一 episode 从零计。
+        prior = pipeline._read_resynthesis_directive(spec_name)
+        if not isinstance(prior, dict) or not prior:
+            return
+        executed, observed_round = _parse_resynthesis_counts(pipeline, spec_name, prior)
+        pipeline._write_resynthesis_directive(
+            spec_name,
+            report,
+            violations_entries,
+            rejection_round=observed_round,
+            resynthesis_attempts=executed + 1,
+        )
+
+    with_file_lock(
+        pipeline._resynthesis_directive_path(spec_name),
+        _mark_resynthesis_executed,
+    )
 
     # 4) 重合成产物回灌完整校验链（与 _verify_verdict_evidence 既有路径同源）
     report2 = load_report(pipeline._context.project_root, spec_name)

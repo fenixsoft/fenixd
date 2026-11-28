@@ -403,7 +403,20 @@ def start(
             # drain 线程启动失败（线程资源耗尽等极端场景）：回收已 spawn 的
             # 子进程（_kill 内含 _close_stderr_capture，此时捕获未挂、幂等无
             # 操作），避免进程活着持端口而捕获无人收尾，按契约上抛。
+            # 捕获构造失败路径补关 stderr PIPE 读端（code-review item
+            # 2b402ef75407）：_close_stderr_capture 对未挂接的捕获（cap 为
+            # None）直接返回，proc.stderr 读端无人关闭——长生命周期 daemon
+            # 内每次命中泄漏一个 fd 与一条未消费管道。此路径下 drain 线程未
+            # 成功启动（start() 抛错即无线程阻塞在 read1），直接 close 无
+            # BufferedReader 内部锁互锁风险；_kill 已终止进程组、写端关闭，
+            # 收尾安全。
             _kill(proc)
+            stderr_stream = getattr(proc, "stderr", None)
+            if stderr_stream is not None:
+                try:
+                    stderr_stream.close()
+                except OSError:
+                    pass
             raise V2DevServerError(
                 f"failed to start stderr capture for dev-server on "
                 f"port {port}: {e}"
@@ -780,46 +793,71 @@ def _kill_pids(pids: list, logger=None) -> int:
     return killed
 
 
-def _dev_server_worktree_root(tokens: list) -> Optional[Path]:
+def _worktree_base_seg(worktree_base) -> str:
+    """argv 归属判定段名：调用方传入的 worktree.base_dir 末段目录名。
+
+    base_dir 是可配置项（fenixd.py 构造 WorktreeManager 时经
+    ConfigLoader.get(config, "worktree.base_dir", ".claude/worktrees") 读取），
+    归属解析与 pgrep 模式不得硬编码「worktrees」段名（code-review item
+    e2e0562e6e09）：用户把 base_dir 配成不含 worktrees 段的目录（如
+    .claude/wt）后，硬编码形态会使本项目 dev-server 的 argv 归属恒返回
+    None，周期清扫退化为「不可归因记账、永不清扫」且告警文案带偏排障方向。
+    段名取末段目录名动态构造；base_dir 退化成根路径等末段为空的形态时回退
+    缺省段名 worktrees（即缺省 base_dir 末段，既有调用/测试形态兼容）。
+    """
+    seg = Path(worktree_base).name if worktree_base is not None else ""
+    return seg or "worktrees"
+
+
+def _dev_server_worktree_root(tokens: list, worktree_base=None) -> Optional[Path]:
     """从 dev-server argv 解析其归属 worktree 根；不携带 worktree 路径返回 None。
 
     argv 形如 ``[node, dev-server.mjs, <wt>/core/dashboard/static, <port>, ...]``。
     以静态根 token（含 ``/core/dashboard/static`` 尾缀）为**权威归属**：脚本自身
     路径在框架运行于 worktree 内时（本仓库以 worktree 为开发态时）同样含
-    ``/worktrees/``，若按首个命中会误把脚本路径解析为归属 worktree。
+    归属段（``/<base_seg>/``），若按首个命中会误把脚本路径解析为归属 worktree。
+
+    归属段名按 worktree_base（worktree.base_dir，可配置项）末段动态构造
+    （e2e0562e6e09），未传默认 worktrees（缺省 base_dir 末段）。
 
     取**末个**命中而非首个（fix-v2-devserver-fallback-attribution 1.1）：回退
     形态会在 argv 尾部追加归属标记 token（<wt>/core/dashboard/static）；框架
     自身运行于 worktree（开发态）时，回退用的主树静态根 token 同样含
-    /worktrees/ 且位置在前——归属语义必须让位于显式追加的标记 token（它承载
+    归属段且位置在前——归属语义必须让位于显式追加的标记 token（它承载
     run 的真实归属 worktree，而非被服务静态内容的来源）。常态形态只有静态根
-    一个命中 token，末个==首个，行为不变；token 内多段 /worktrees/ 仍按
+    一个命中 token，末个==首个，行为不变；token 内多段归属段仍按
     rsplit 末段归属（下方注释，回归守卫不变）。
     """
+    seg = _worktree_base_seg(worktree_base)
+    sep = f"/{seg}/"
     found = None
     for t in tokens:
         if not t.startswith("/") or "/core/dashboard/static" not in t:
             continue
-        if "/worktrees/" not in t:
+        if sep not in t:
             continue
         # rsplit 取末段（修复验证轮 BUG）：框架 worktree 内跑 pytest 时
         # basetemp 位于 <framework-wt>/.fenix/pytest-basetemp，测试 worktree
-        # 的静态根路径含两段 /worktrees/（框架段 + 测试段），split 取首段会
+        # 的静态根路径含两段归属段（框架段 + 测试段），split 取首段会
         # 把归属误判为框架 worktree 自身（其含存活 claude 进程 → 误豁免，
         # 孤儿判定落空）。worktree 名以路径末段为准。
-        prefix, rest = t.rsplit("/worktrees/", 1)
+        prefix, rest = t.rsplit(sep, 1)
         wt_name = rest.split("/", 1)[0]
         if wt_name:
-            found = Path(prefix) / "worktrees" / wt_name
+            found = Path(prefix) / seg / wt_name
     return found
 
 
-def _worktree_has_live_referencing_process(wt_root: Path, exclude_pid: int) -> bool:
+def _worktree_has_live_referencing_process(wt_root: Path, exclude_pid: int,
+                                           worktree_base=None) -> bool:
     """进程表中是否存在（除 dev-server 自身外）引用该 worktree 的**存活进程**。
 
     argv 维度：attempt 的 claude 进程经 --add-dir 引用 worktree 目录，cmdline
     携带路径 token；dev-server 自身 cmdline 也含该路径，需排除，否则永远
-    「存活」。
+    「存活」。pgrep 匹配段名按 worktree_base（worktree.base_dir，可配置项）
+    末段动态构造（e2e0562e6e09），未传默认 worktrees（缺省 base_dir 末段）——
+    base_dir 配成不含 worktrees 段的目录时硬编码段名会使 argv 维度豁免整体
+    失配（cwd 维度与登记对账仍兜底）。
 
     cwd 维度（code-review item 9cf345f60aee）：dsh 通道 agent 的 argv 仅含
     dsh/--profile/--patch/--json，worktree 只落在 cwd、cmdline 不含路径
@@ -843,7 +881,8 @@ def _worktree_has_live_referencing_process(wt_root: Path, exclude_pid: int) -> b
     # 实现的错误语义等价）。
     # [fenix-ignore:d60a0053fec3] 裸 name 匹配系有意取舍：全路径收窄（re.escape(str(wt_root))）与豁免替身的裸 token 契约冲突，且引用 argv 路径形态漂移时豁免落空＝误杀在服 run，代价高于本条 info 级漏清（ppid 自灭兜底仍在）。
     pids = _pgrep_dev_servers(
-        rf"worktrees/{re.escape(wt_root.name)}(/|[[:space:]]|$)"
+        rf"{re.escape(_worktree_base_seg(worktree_base))}/"
+        rf"{re.escape(wt_root.name)}(/|[[:space:]]|$)"
     )
     if any(
         pid != exclude_pid and is_claude_process(str(pid)) for pid in pids
@@ -991,7 +1030,9 @@ def _dev_server_orphan_pids(logger=None, worktree_base=None,
             # （仅记账告警、仍不清扫），新形态回退进程由标记 token 正常归因。
             if not _argv_is_own_fallback_static_root(tokens, project_root):
                 continue
-        wt_root = _dev_server_worktree_root(tokens)
+        # 归属解析消费调用方传入的 worktree_base（e2e0562e6e09）：段名随
+        # base_dir 配置动态构造，不再假设目录名恒为 worktrees。
+        wt_root = _dev_server_worktree_root(tokens, worktree_base)
         if wt_root is None:
             # 不携带 worktree 路径（旧版主树静态根回退形态存量进程）：argv 无
             # 归属可探测，按虚构路径反查 pgrep 恒落空（恒判孤儿、误杀在服 run）。
@@ -1020,7 +1061,9 @@ def _dev_server_orphan_pids(logger=None, worktree_base=None,
                     f"方可人工处置，勿按存活时长直接 kill",
                 )
             continue
-        if wt_root.is_dir() and _worktree_has_live_referencing_process(wt_root, pid):
+        if wt_root.is_dir() and _worktree_has_live_referencing_process(
+            wt_root, pid, worktree_base
+        ):
             continue  # 归属存活 attempt，保留
         # 启动宽限豁免（TOCTOU 防误杀）：框架派发先启 dev-server、再 spawn
         # claude（agent_runner D2），dev-server 落地到 claude 进程以 --add-dir
@@ -1307,9 +1350,13 @@ def register_v2_server(project_root, wt_path, pid: int, port: int, logger=None) 
                 if ticks is not None:
                     e["start_ticks"] = ticks
                 elif logger is not None:
+                    # 双参契约（code-review item 529ad3567f75）：全仓 logger
+                    # 契约要求 warning(component, message) 两个位置参数，单参
+                    # 自拼通道名形态会抛 TypeError 中断整个登记/写盘路径。
                     logger.warning(
-                        "v2_dev_server: register 幂等刷新 start_ticks 读取"
-                        f"失败（pid={pid}），保留既有快照待下次对账重试"
+                        "v2_dev_server",
+                        f"register 幂等刷新 start_ticks 读取失败（pid={pid}），"
+                        f"保留既有快照待下次对账重试",
                     )
                 e["registered_at"] = int(time.time())
                 return
@@ -1374,7 +1421,7 @@ def unregister_v2_server(project_root, wt_path, pid=None, logger=None) -> None:
                 )
 
 
-def reconcile_v2_servers(project_root, logger=None) -> int:
+def reconcile_v2_servers(project_root, logger=None, worktree_base=None) -> int:
     """daemon 启动对账：按登记收割无主 dev-server（2.3），返回收割数。
 
     daemon 重启后 _v2_servers 进程内状态归零，登记文件是重启前在册实例的
@@ -1411,6 +1458,10 @@ def reconcile_v2_servers(project_root, logger=None) -> int:
     回退形态进程——登记 wt_path 补上了 argv 缺失的归属线索。启动宽限豁免
     （<60s）同样适用：引用进程可能在 dev-server 落地后才 spawn（TOCTOU 防
     误杀，同 _dev_server_orphan_pids）。
+
+    worktree_base（worktree.base_dir，可配置项）传入时，归属引用判定的
+    argv 维度 pgrep 模式按其末段目录名动态构造（e2e0562e6e09）；None 时
+    默认 worktrees 段（缺省 base_dir 末段，既有调用/测试形态兼容）。
     """
     killed = 0
     with _registry_io_lock:
@@ -1498,7 +1549,9 @@ def reconcile_v2_servers(project_root, logger=None) -> int:
         owned = (
             wt_root is not None
             and wt_root.is_dir()
-            and _worktree_has_live_referencing_process(wt_root, pid)
+            and _worktree_has_live_referencing_process(
+                wt_root, pid, worktree_base
+            )
         )
         if owned or _pid_recently_started(pid):
             # 有主（在服 run 跨重启存活）或启动宽限窗内：保留进程与登记

@@ -987,7 +987,9 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
         reject_repair_claim,
     )
 
-    _gate_dispatch_fps = envelope_fps(load_dispatch_fingerprint(sm, spec_name))
+    _gate_dispatch_fps = envelope_fps(
+        load_dispatch_fingerprint(sm, spec_name, logger=pipeline._context.logger)
+    )
     if _gate_dispatch_fps:
         if reverify.get("ok"):
             accept_repair_claim(

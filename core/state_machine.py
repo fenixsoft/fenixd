@@ -241,9 +241,16 @@ def start_after_blocks_promotion(entry: dict, config=None) -> bool:
 
 
 def parse_orig_status(error) -> str:
-    """从冻结 error 中解析「原状态 X」（人工冻结文本契约的共享读函数）。
+    """从冻结 error 中解析「原状态 X」（冻结文本契约的共享读函数）。
 
-    匹配格式：``用户指令冻结：原状态 testing · <reason>``（freeze_spec 写入）。
+    匹配格式：``<冻结前缀>原状态 <status> · <reason>``。该子串并非由
+    freeze_spec 写入——freeze_spec 只写 FREEZE_ERROR_PREFIX + reason，
+    从不内嵌「原状态 X」；该子串实际由 freeze_for_human 各调用点内嵌进
+    error/reason 后落盘（真实写点：recover_interrupted 重启重验超限冻结
+    、repair_lane 实现尝试耗尽冻结、spec_review 评审失败/否决冻结、
+    fast_track 重试耗尽冻结；人工冻结则由 dashboard admin_actions 把
+    原状态并入 reason 透传）。调整 freeze_spec 不影响本解析；改动内嵌
+    格式须同步上述各写点。
     缺失/非法时回退 ``ready``（迁移期存量 spec 无原状态记录的安全兜底）。
     """
     m = re.search(r"原状态\s+(\S+)", str(error or ""))
@@ -1223,13 +1230,29 @@ class _ArchiveManifestParseLogger:
         self._inner.error(*self._rewrite(args), **kwargs)
 
 
+class StateReadTearError(RuntimeError):
+    """STATE.md 空读撕窗守卫重试耗尽（code-review b8c063c7e5bc）。
+
+    仅写路径（_mutate_locked 的 fail_on_tear 读取）收到：空快照全量回写会
+    把其余条目（branch/run 锚点与预算计数）物理抹掉，与
+    fenix-ignore:164c26159833「读失败拒绝降级空 dict」同一 fail-loud 口径
+    ——上抛使写者一并放弃本写、损坏文件得以保全。扫描类读者不感知
+    （既有「返回空串跳过本轮」降级保留）。
+    """
+
+
 class StateParser:
     """Parse and serialize STATE.md entries."""
 
     @staticmethod
-    def parse(state_path: Path, logger=None) -> Dict[str, dict]:
+    def parse(state_path: Path, logger=None,
+              *, raise_on_tear_exhausted: bool = False) -> Dict[str, dict]:
         """
         Parse STATE.md and return {spec_name: entry_dict}.
+
+        ``raise_on_tear_exhausted``（code-review b8c063c7e5bc）：True 时空读
+        撕窗重试耗尽上抛 ``StateReadTearError``（写路径 fail-loud 专用）；
+        缺省 False 维持扫描类读者「返回空串跳过本轮」的既有降级。
 
         Expected entry format:
         ### <spec-name>
@@ -1250,21 +1273,32 @@ class StateParser:
         # 写者把全部条目（含 branch/run 锚点与预算计数）整体抹掉；上抛使写者
         # 一并失败、损坏文件得以保全（fail-loud 更安全），且主扫描链路
         # event_bus._run_full_scan_body 已对 read_all 异常捕获降级记 error。
-        content = StateParser._read_text_tear_guarded(state_path, logger)
+        content = StateParser._read_text_tear_guarded(
+            state_path, logger, raise_on_exhausted=raise_on_tear_exhausted
+        )
         return StateParser._parse_content(content, logger)
 
     @staticmethod
-    def _read_text_tear_guarded(state_path: Path, logger=None) -> str:
+    def _read_text_tear_guarded(
+        state_path: Path, logger=None, *, raise_on_exhausted: bool = False
+    ) -> str:
         """读 STATE.md，带 Windows 空读撕窗守卫（v0.1.4 实测反馈 item 6）。
 
         写侧是原子 replace（mkstemp + os.replace，core.fs_utils 单点），但
         Windows 上读者仍可能在该窗口读出空串（AV/索引器扫描、SMB 重定向、
         replace 抖动）——真机 v0.1.4 一轮出现 6 次，event_bus 按空 diff 跳过
         本轮自愈。守卫：读出空白但 stat.size>0（合法空文件 size==0）→ 短
-        重试 3×30ms；重试后仍空白按瞬态撕裂处理（warning 留痕 + 返回空串，
-        上层 _parse_content 产 {} 走既有「跳过本轮」自愈），把撕窗频度压到
-        零而不是依赖轮询周期对冲。size==0 或文件消失按既有语义直返空串
-        （合法空 STATE）。
+        重试 3×30ms。size==0 或文件消失按既有语义直返空串（合法空 STATE）。
+
+        重试耗尽出口按读者二分（code-review b8c063c7e5bc）：该「跳过本轮」
+        降级只对扫描类读者成立；写路径（``raise_on_exhausted=True``，
+        _mutate_locked 专用）「锁内 read_all → 全量回写」拿到空串会照常
+        _write_all_locked 落盘，把除本次目标外的全部条目（branch/run 锚点
+        与预算计数）物理抹掉——与 fenix-ignore:164c26159833 对读失败拒绝
+        降级空 dict 的 fail-loud 理由（降级空 dict 会诱使下个写者整体抹条目）
+        同一危害形态，故上抛 ``StateReadTearError`` 使写者一并放弃本写、
+        损坏文件得以保全；缺省 False 维持既有「warning 留痕 + 返回空串，
+        上层 _parse_content 产 {} 走跳过本轮自愈」。
         """
         content = state_path.read_text(encoding="utf-8")
         if content.strip() or state_path.stat().st_size == 0:
@@ -1281,10 +1315,18 @@ class StateParser:
             if content.strip():
                 return content
         if logger is not None:
+            _exhaust_note = (
+                "（写路径 fail-loud 放弃本写）" if raise_on_exhausted
+                else "，按瞬态撕裂返回空（跳过本轮自愈）"
+            )
             logger.warning(
                 "state_machine",
-                f"STATE.md 空读重试耗尽，按瞬态撕裂返回空（跳过本轮自愈）："
+                f"STATE.md 空读重试耗尽{_exhaust_note}："
                 f"{state_path}",
+            )
+        if raise_on_exhausted:
+            raise StateReadTearError(
+                f"STATE.md 空读重试耗尽（瞬态撕裂未恢复）：{state_path}"
             )
         return ""
 
@@ -1773,8 +1815,13 @@ class StateMachine:
 
     # ── Read / Write ───────────────────────────────────────────────
 
-    def read_all(self) -> Dict[str, dict]:
+    def read_all(self, *, fail_on_tear: bool = False) -> Dict[str, dict]:
         """Read all SPEC entries from STATE.md.
+
+        ``fail_on_tear``（code-review b8c063c7e5bc）：True 时空读撕窗重试
+        耗尽上抛 ``StateReadTearError``——写路径 _mutate_locked 专用，拒绝
+        以空快照全量回写抹掉其余条目；缺省 False 维持扫描类读者
+        「返回 {} 跳过本轮」的既有降级。
 
         防御层（fix-dispatch-orphan D3）：解析结果必须被规范化为
         ``{name: dict}``。若解析产物混入非 dict 条目（并发撕裂写入、
@@ -1783,7 +1830,9 @@ class StateMachine:
         会抛 ``AttributeError``/``TypeError``（事故家族
         ``string indices must be integers``），整轮 full_scan 静默中止。
         """
-        raw = StateParser.parse(self.state_path, self.logger)
+        raw = StateParser.parse(
+            self.state_path, self.logger, raise_on_tear_exhausted=fail_on_tear
+        )
         return self._normalize_entries(raw)
 
     def _normalize_entries(self, raw: Dict[str, dict]) -> Dict[str, dict]:
@@ -1857,13 +1906,18 @@ class StateMachine:
         锁内 MUST 只调 ``_write_all_locked``：``write_all`` 会对同一文件再取
         一次 flock，同进程二次 flock 自阻塞（见 ``_write_all_locked`` 注释）。
 
+        锁内读取走 ``read_all(fail_on_tear=True)``（code-review b8c063c7e5bc）：
+        空读撕窗重试耗尽即上抛 ``StateReadTearError`` 整体放弃本写（锁由
+        finally 释放、不落盘）——避免以空快照全量回写抹掉其余条目（与
+        fenix-ignore:164c26159833 读失败 fail-loud 同口径）。
+
         Returns: ``mutate`` 返回的 ``result``（类型由调用方约定）。
         """
         lock_path = self._lockfile
         with open(lock_path, "w") as lock_f:
             flock_exclusive(lock_f)
             try:
-                specs = self.read_all()
+                specs = self.read_all(fail_on_tear=True)
                 result, changed = mutate(specs)
                 if changed:
                     self._write_all_locked(specs)
@@ -4052,7 +4106,8 @@ class StateMachine:
         self._log_update_applied(spec_name, applied)
         return True
 
-    def _recovery_freeze_precheck(self, spec_name: str) -> bool:
+    def _recovery_freeze_precheck(self, spec_name: str, *,
+                                  snapshot_status: str) -> bool:
         """超限冻结写前的锁内并发复查（code-review item e91eeb9fb37f）。
 
         recover_interrupted 的 TESTING 超限分支以 freeze_for_human（内部
@@ -4065,12 +4120,23 @@ class StateMachine:
         会把人工冻结误判为机器冻结）。窗口内并发落地的取消保持
         （_cancelled_hold=True，有意不改 status）同样拦不住——冻结写显式携带
         status 会把标记清回 False。本入口在 ``_mutate_locked`` 锁内以最新条目
-        复查 frozen 与 _cancelled_hold 两标记（对齐 _recovery_update_spec 同款
-        出口）：任一在场即整体放弃本冻结写（恢复让位于人工冻结/取消保持），
-        返回 False 由调用方按既有「不计入 recovered」口径处置。条目缺失时
-        放行——freeze_for_human 内部 update_spec 对并发删除已有 False 出口与
-        留痕（code-review c649ac7eb82e），此处不复刻。纯读锁：任何出口均不
-        落盘。
+        复查 frozen、_cancelled_hold 与快照 status 三项（前两标记对齐
+        _recovery_update_spec 同款出口）：任一命中即整体放弃本冻结写（恢复
+        让位于人工冻结/取消保持），返回 False 由调用方按既有「不计入
+        recovered」口径处置。
+
+        快照 status 一致性复查（code-review 839bf357c20b）：快照
+        （get_by_status 锁外）与本冻结写之间（含 bump_verify_redo_count 的
+        文件 I/O 与多次锁临界区构成窗口）该 spec 若被并发推进出快照中断态
+        （如 dashboard/admin 人工复位 implemented 待重验），冻结写仍会以
+        status=blocked +「重启重验超限」error 无条件落盘、静默覆盖人工处置。
+        对齐 _recovery_update_spec 的 snapshot_status 复查（540f478356de）与
+        family.py 升级闸门「状态漂移让位于外部进度」口径：最新 status ≠
+        ``snapshot_status`` 即整体放弃本冻结写。
+
+        条目缺失时放行——freeze_for_human 内部 update_spec 对并发删除已有
+        False 出口与留痕（code-review c649ac7eb82e），此处不复刻。纯读锁：
+        任何出口均不落盘。
 
         残余窗口如实声明（code-review 992acd3a8528）：本复查与 freeze_for_human
         的冻结写分处两个独立临界区，单独只收窄不闭合——恰落在「本复查放行 →
@@ -4091,6 +4157,13 @@ class StateMachine:
             if entry.get("_cancelled_hold"):
                 skip["cancelled_hold"] = True
                 return False, False
+            if entry.get("status") != snapshot_status:
+                # 快照 status 一致性复查（code-review 839bf357c20b）：窗口内
+                # 已被并发推进出快照中断态的 spec 不再是冻结目标，冻结写整体
+                # 放弃（外部推进不被「重启重验超限」冻结覆盖），跳过事实带
+                # 出锁外留痕。
+                skip["status_drift"] = (snapshot_status, entry.get("status"))
+                return False, False
             return True, False
 
         allowed = self._mutate_locked(_mutate)
@@ -4107,6 +4180,15 @@ class StateMachine:
                 f"跳过重启重验超限冻结：'{spec_name}' 已在恢复窗口内被人工取消"
                 f"（取消保持标记在场）——冻结写整体放弃，"
                 f"人工取消保持不被冻结写覆盖",
+            )
+        elif "status_drift" in skip:
+            _snap_status, _fresh_status = skip["status_drift"]
+            self.logger.warning(
+                "state_machine",
+                f"跳过重启重验超限冻结：'{spec_name}' 的 status 已在恢复窗口"
+                f"内被并发改写（快照 {_snap_status!r} → 最新 {_fresh_status!r}）"
+                f"——冻结写整体放弃，外部推进（如人工复位待重验）不被"
+                f"「重启重验超限」冻结覆盖",
             )
         return bool(allowed)
 
@@ -4254,24 +4336,31 @@ class StateMachine:
                     # status 不清计数，下一次真实恢复重验误触发超限冻结）。
                     redo_count = self.bump_verify_redo_count(name, 1)
                     if redo_count >= max(1, int(verify_redo_budget or 0)):
-                        # 冻结前锁内并发复查（code-review item e91eeb9fb37f）：
-                        # 快照与本冻结写之间的窗口内该 spec 若恰被人工冻结或置
-                        # 取消保持，freeze_for_human 的 updates 自带 FROZEN_FIELD
+                        # 冻结前锁内并发复查（code-review item e91eeb9fb37f；
+                        # 快照 status 一致性 code-review 839bf357c20b）：
+                        # 快照与本冻结写之间的窗口内该 spec 若恰被人工冻结、置
+                        # 取消保持或被并发推进出快照中断态，freeze_for_human 的
+                        # updates 自带 FROZEN_FIELD
                         # （冻结剥离分支不触发）会照常落盘。对齐
                         # _recovery_update_spec 同款出口：命中即跳过本冻结写并
                         # WARNING 留痕，不计入 recovered。本复查与冻结写分处
                         # 两个临界区、单独只收窄不闭合——「复查放行 → 冻结写」
                         # 之间的残余窗口由下方 precheck_locked 锁内守卫在同一把
                         # 写锁内二次复查闭合（code-review 992acd3a8528）。
-                        if not self._recovery_freeze_precheck(name):
+                        if not self._recovery_freeze_precheck(
+                            name, snapshot_status=status
+                        ):
                             # 对称回退（code-review d036d2b10ed9）：放行的冻结写
                             # 未发生——本 spec 不计入恢复，本次递增不保留。
                             # delta=-1 结果下限 0（_bump_counter 钳零）。
                             self.bump_verify_redo_count(name, -1)
                             continue
                         # 写侧锁内守卫（code-review 992acd3a8528）：与冻结写同一
-                        # 把 .STATE.md.lock 临界区内复查 frozen/_cancelled_hold，
-                        # 闭合上方独立 precheck 放行后的残余窗口。守卫锁内只做
+                        # 把 .STATE.md.lock 临界区内复查 frozen/_cancelled_hold/
+                        # 快照 status 一致性（code-review 839bf357c20b，对齐
+                        # _recovery_update_spec 540f478356de 同口径——窗口内被
+                        # 并发推进出 testing 的 spec 不再是冻结目标），闭合上方
+                        # 独立 precheck 放行后的残余窗口。守卫锁内只做
                         # 纯读判定（MUST NOT 取锁——锁内二次 flock 自阻塞；
                         # MUST NOT 落日志——持锁窗口不含 I/O），跳过原因记入
                         # guard_skip 带出锁外留痕。
@@ -4283,6 +4372,11 @@ class StateMachine:
                                 return False
                             if entry.get("_cancelled_hold"):
                                 guard_skip["cancelled_hold"] = True
+                                return False
+                            if entry.get("status") != status:
+                                guard_skip["status_drift"] = (
+                                    status, entry.get("status")
+                                )
                                 return False
                             return True
                         # 超限冻结：blocked + frozen + 规范 error 前缀，本次启动
@@ -4339,13 +4433,30 @@ class StateMachine:
                                     f"人工冻结 error 不被「重启重验超限」文案"
                                     f"覆盖、_frozen_source 不被误标 machine",
                                 )
-                            else:
+                            elif guard_skip.get("cancelled_hold"):
                                 self.logger.warning(
                                     "state_machine",
                                     f"跳过重启重验超限冻结：'{name}' 已在冻结写"
                                     f"锁内复查出人工取消保持——冻结写整体放弃，"
                                     f"取消保持标记不被冻结写的显式 status 写"
                                     f"清回 False",
+                                )
+                            else:
+                                # 快照 status 漂移出口（code-review
+                                # 839bf357c20b）：并发推进（如人工复位
+                                # implemented 待重验）不被「重启重验超限」
+                                # 冻结覆盖；上方 bump 已对称回退本次递增。
+                                _snap_status, _fresh_status = guard_skip.get(
+                                    "status_drift", (status, None)
+                                )
+                                self.logger.warning(
+                                    "state_machine",
+                                    f"跳过重启重验超限冻结：'{name}' 的 status"
+                                    f" 已在冻结写窗口内被并发改写（快照 "
+                                    f"{_snap_status!r} → 最新 "
+                                    f"{_fresh_status!r}）——冻结写整体放弃，"
+                                    f"外部推进（如人工复位待重验）不被"
+                                    f"「重启重验超限」冻结覆盖",
                                 )
                             continue
                         # 「已冻结为 blocked」error 留痕只在冻结真正落盘后记录
