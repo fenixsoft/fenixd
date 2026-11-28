@@ -1294,9 +1294,21 @@ class FamilyGovernor:
         # 校验，delta=-1 会落在并发写者（admin infra 回拨等）改写后的新基线上；
         # fail_history 侧车亦无弹出原语（仅 append/clear）——回写风险高于一轮
         # 偏差。MAX 上限判定仍紧跟递增、按写后最新值判，判序不变。
-        fail_rounds = self._pm.state_machine.bump_counters(
-            spec_name, {"_verify_fail_rounds": 1}
-        ).get("_verify_fail_rounds", 0)
+        try:
+            fail_rounds = self._pm.state_machine.bump_counters(
+                spec_name, {"_verify_fail_rounds": 1}
+            ).get("_verify_fail_rounds", 0)
+        except Exception as werr:
+            # 计数递增失败不穿透主链（对齐 adjudication._redispatch_with_retry
+            # 同型非阻断口径，code-review item 67f72b4464c1）：WARNING 留痕后
+            # 按未达阈值放行（本轮按 0 计），计数缺口由 bug-found recovery
+            # 周期重评兜底。
+            fail_rounds = 0
+            self._pm.logger.warning(
+                "pm_engine",
+                f"失败轮计数递增失败 '{spec_name}'（非阻断，本轮按 0 计）: "
+                f"{type(werr).__name__}: {werr}",
+            )
 
         # ── 失败历史侧车（fix-verdict-retry-misattribution D6 + R3）──
         # 本轮 bug-found 采纳 = 真缺陷失败轮（cause_type=real-bugs），记入侧车供
@@ -1400,25 +1412,38 @@ class FamilyGovernor:
                     f"与升级告警（缺口留待后续周期重评）",
                 )
                 return
-            self._pm.state_machine.freeze_for_human(
-                spec_name,
-                error=(
-                    f"升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决。"
-                    f"详见 `spec/changes/{spec_name}/verification-report.md`"
-                ),
-                signal_type="verify_fail_escalation",
-                severity="major",
-                description=(
-                    f"'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决"
-                ),
-                evidence=(
-                    f"spec={spec_name}; "
-                    + self._format_fail_history_evidence(classified, fail_rounds)
-                    + f"; report=spec/changes/{spec_name}/verification-report.md"
-                ),
-                recommended_action=_recommended_action,
-                alert_callback=self._send_human_escalation_alert,
-            )
+            try:
+                self._pm.state_machine.freeze_for_human(
+                    spec_name,
+                    error=(
+                        f"升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决。"
+                        f"详见 `spec/changes/{spec_name}/verification-report.md`"
+                    ),
+                    signal_type="verify_fail_escalation",
+                    severity="major",
+                    description=(
+                        f"'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决"
+                    ),
+                    evidence=(
+                        f"spec={spec_name}; "
+                        + self._format_fail_history_evidence(classified, fail_rounds)
+                        + f"; report=spec/changes/{spec_name}/verification-report.md"
+                    ),
+                    recommended_action=_recommended_action,
+                    alert_callback=self._send_human_escalation_alert,
+                )
+            except Exception as werr:
+                # 冻结写失败不穿透升级闸门（code-review item 67f72b4464c1，
+                # 对齐文件内 _inject_verify_fix_task 非阻断口径）：WARNING 留痕
+                # 后按未冻结放行（提前 return）——冻结未落地时不清 fail_history
+                # （失败证据保留供下轮闸门分型），缺口由 bug-found recovery
+                # 周期重评兜底。
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"升级闸门冻结写失败 '{spec_name}'（非阻断，冻结未落地，"
+                    f"fail_history 保留待重评）: {type(werr).__name__}: {werr}",
+                )
+                return
             self._pm.logger.error(
                 "pm_engine",
                 f"升级闸门：'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，"
@@ -1481,7 +1506,18 @@ class FamilyGovernor:
             repair_fields["implementer_run"] = None
         if latest.get("tester_run") is not None:
             repair_fields["tester_run"] = None
-        self._pm.state_machine.update_spec(spec_name, repair_fields)
+        try:
+            self._pm.state_machine.update_spec(spec_name, repair_fields)
+        except Exception as werr:
+            # 打回状态写失败不穿透主链（code-review item 67f72b4464c1）：
+            # WARNING 留痕后放行（提前 return，不发重派——打回未生效时入队
+            # 会以错状态出车），缺口由 bug-found recovery 周期重评兜底。
+            self._pm.logger.warning(
+                "pm_engine",
+                f"原地打回状态写失败 '{spec_name}'（非阻断，本轮不发重派）: "
+                f"{type(werr).__name__}: {werr}",
+            )
+            return
         self._pm.logger.warning(
             "pm_engine",
             f"原地打回第 {fail_rounds} 轮：'{spec_name}' 验证失败，"
@@ -1513,17 +1549,26 @@ class FamilyGovernor:
         # 重派通道按 spec 实现模式选择（与 repair_lane._fallback_after_repair、
         # engine 实现态恢复同口径）：fast-track spec 打回后仍回 fast-track
         # 重派，不硬派 implementer（读侧异常回退 implementer）
+        channel = self._repair_channel(spec_name)
+        self._pm._enqueue(spec_name, channel)
+
+    def _repair_channel(self, spec_name: str) -> str:
+        """重派通道按 spec 实现模式选择（单点收编，code-review item
+        bba8eba64da8）：fast-track spec 打回/派生后仍回 fast-track 重派，
+        不硬派 implementer；读侧异常回退 implementer。此前该选道块在
+        inplace 打回与 legacy 派生两处逐字重复（仅入参不同），新增车道
+        字面量须两处扫齐，收编单点防漂移。
+        """
         try:
             from core.spec_mode import read_spec_mode
 
-            channel = (
+            return (
                 "fast-track"
                 if read_spec_mode(self._pm.project_root, spec_name) == "fast-track"
                 else "implementer"
             )
         except Exception:
-            channel = "implementer"
-        self._pm._enqueue(spec_name, channel)
+            return "implementer"
 
     def _do_legacy_fix_spec_bug_found(self, spec_name: str):
         """存量 fix-* SPEC 的 legacy 闭环（design D4：自然终态耗尽）。
@@ -1732,16 +1777,7 @@ class FamilyGovernor:
         # 内的模式感知入队按 (spec, agent_type) 去重键互不吸收，fast-track
         # fix spec 会双落 fast-track + implementer 两条条目，后者放行后以
         # implementer 车道错派单 run 全包 spec。
-        try:
-            from core.spec_mode import read_spec_mode
-
-            channel = (
-                "fast-track"
-                if read_spec_mode(self._pm.project_root, fix_spec_name) == "fast-track"
-                else "implementer"
-            )
-        except Exception:
-            channel = "implementer"
+        channel = self._repair_channel(fix_spec_name)
 
         if existing_fix:
             if guard_status in _FIX_SPEC_IN_FLIGHT_OR_TERMINAL:
@@ -1886,7 +1922,33 @@ class FamilyGovernor:
                                 "豁免位已被并发改写（已重新持有或条目不可写），不复原",
                             )
                     return
-                self._pm.state_machine.update_spec(fix_spec_name, reset_fields)
+                try:
+                    self._pm.state_machine.update_spec(fix_spec_name, reset_fields)
+                except Exception as werr:
+                    # 重置写失败不穿透派生链（code-review item 67f72b4464c1）：
+                    # WARNING 留痕后放行（提前 return，不入队、不落尾部
+                    # scheduling 项目日志——重置未生效不得误导审计），豁免按
+                    # 放行未兑现回补（与上方各提前出口同款），缺口由周期重评兜底。
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"legacy fix 重置写失败 '{fix_spec_name}'（非阻断，本轮"
+                        f"不入队）: {type(werr).__name__}: {werr}",
+                    )
+                    if waiver_consumed:
+                        if self._restore_family_waiver(spec_name):
+                            self._pm.logger.warning(
+                                "pm_engine",
+                                f"family_explosion 豁免回补：'{spec_name}' 重置"
+                                "写失败轮放行未兑现——已消费豁免位已复原，下轮"
+                                "重评免再放行",
+                            )
+                        else:
+                            self._pm.logger.warning(
+                                "pm_engine",
+                                f"family_explosion 豁免回补未生效：'{spec_name}' "
+                                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
+                            )
+                    return
                 self._pm._on_spec_ready(fix_spec_name)
                 # 入队收敛（code-review item 5e687a6085a1）：仅在实际发生重置/
                 # 新建的分支入队——幂等守卫跳过重置的 spec（implemented/blocked
@@ -1931,15 +1993,41 @@ class FamilyGovernor:
                             "豁免位已被并发改写（已重新持有或条目不可写），不复原",
                         )
                 return
-            self._pm.state_machine.add_spec(
-                fix_spec_name,
-                {
-                    "status": "ready",
-                    "priority": min(parent_prio + 1, 10),
-                    "branch": None,
-                    "error": f"Auto-created from bug found in {spec_name}",
-                },
-            )
+            try:
+                self._pm.state_machine.add_spec(
+                    fix_spec_name,
+                    {
+                        "status": "ready",
+                        "priority": min(parent_prio + 1, 10),
+                        "branch": None,
+                        "error": f"Auto-created from bug found in {spec_name}",
+                    },
+                )
+            except Exception as werr:
+                # 新建写失败不穿透派生链（code-review item 67f72b4464c1）：
+                # WARNING 留痕后放行（提前 return，不入队、不落尾部 scheduling
+                # 项目日志——派生未生效不得误导审计），豁免按放行未兑现回补
+                # （与上方各提前出口同款），缺口由周期重评兜底。
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"legacy fix 新建写失败 '{fix_spec_name}'（非阻断，本轮"
+                    f"不入队）: {type(werr).__name__}: {werr}",
+                )
+                if waiver_consumed:
+                    if self._restore_family_waiver(spec_name):
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"family_explosion 豁免回补：'{spec_name}' 新建写"
+                            "失败轮放行未兑现——已消费豁免位已复原，下轮重评"
+                            "免再放行",
+                        )
+                    else:
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"family_explosion 豁免回补未生效：'{spec_name}' "
+                            "豁免位已被并发改写（已重新持有或条目不可写），不复原",
+                        )
+                return
             self._pm.logger.info("pm_engine", f"Created fix SPEC: {fix_spec_name}")
             # 新建分支入队（同上，code-review item 5e687a6085a1）
             self._pm._enqueue(fix_spec_name, channel)

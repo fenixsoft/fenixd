@@ -4521,7 +4521,19 @@ class AgentRunner:
                     # （[claude-code:unrecognized_model]，成功 run 同样在场）
                     # 不参与回填。
                     switch_signal = self._switch_signal_text(error, e)
-                    if _may_switch and self.classify_switch_error(switch_signal):
+                    # 瞬断不进切链冷却通道（既有退避不变的完整语义）：能以
+                    # is_transient=True 落到此处者只剩 5xx/连接类（429/拒模型
+                    # 已在 _record_4xx_or_transient 前置短路返回）——其恢复
+                    # 通道是原地退避 + 终态保留 [provider-transient] 标签供
+                    # dispatch 读侧路由（transient-dispatch-gating D4）。记
+                    # switch 冷却会让下一 attempt 的冷却筛选直接
+                    # chain_exhausted 且错误文本失去瞬断标签，把合法恢复预算
+                    # 变成廉价失败（单候选链实证：
+                    # test_network_transient_backoff_unchanged）。白烧危害面
+                    # （冷却期内 spawn 必撞同源 429/拒模型）仅存在于非瞬态
+                    # 切换错误上。
+                    if (_may_switch and not is_transient
+                            and self.classify_switch_error(switch_signal)):
                         # add-impl-selfcheck-model-probe（2.1）：unrecognized_model
                         # 命中即记 WARNING（provider/model/run_id，供链摘除决策）。
                         # 链尾模型仍被拒 → 归因注入「全链模型不可用」语义（2.2，
@@ -4560,17 +4572,15 @@ class AgentRunner:
                         # 推出界后下一 attempt 落入 _select_chain_candidate：
                         # 冷却未到期 → chain_exhausted 廉价失败（不启动进程、
                         # 不消耗 spec 重试）；到期后 → 重选该候选正常恢复。
-                        # 瞬断通道豁免（is_transient）：瞬断失败是先消费完原地
-                        # 退避预算才落到本分支（_maybe_in_place_retry 预算耗尽），
-                        # attempt 层复用同一候选重试是瞬断治理的既有恢复通道
-                        # （既有退避不变、[provider-transient] 标签须存续到终态
-                        # 供 dispatch 读侧路由）——推出界会让下一 attempt 直接
-                        # chain_exhausted 且错误文本失去瞬断标签，把合法恢复
-                        # 预算变成廉价失败。白烧危害面（冷却期内 spawn 必撞
-                        # 同源 429/拒模型）仅存在于非瞬态切换错误上。
+                        # 瞬态失败不进本分支（上方切链闸门已按
+                        # not is_transient 排除）：原地退避预算耗尽后
+                        # attempt 层复用同一候选重试是瞬断治理的既有恢复
+                        # 通道（既有退避不变、[provider-transient] 标签须
+                        # 存续到终态供 dispatch 读侧路由），既不切链也不记
+                        # 冷却。
                         if st.chain_cursor + 1 < len(chain):
                             st.chain_cursor += 1
-                        elif not is_transient:
+                        else:
                             st.chain_cursor = len(chain)
                     # fix-provider-transient-backoff（D2）：implementer 失败后从产物尾部
                     # 提取 session_id 供续跑（attempt 间 worktree 保留扩展到全部

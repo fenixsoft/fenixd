@@ -324,7 +324,9 @@ def _days_since(ts_iso: str, now: Optional[datetime] = None) -> Optional[float]:
 # 规模线性上涨（链 worker 单飞串行，拖慢所有后续升级信号处置时延）。首个
 # 链件加载时构建 signature→命中索引，按台账文件 mtime 失效（dead-man 记录
 # 只增不删，索引语义与逐条扫描一致）；读失败按空索引降级（= 非 dead-man
-# 放行，fail-open 口径不变）。
+# 放行，fail-open 口径不变），且本次不落缓存（6f95ec557b7b 同构收口
+# arbiter._ledger_sigs：瞬时读失败的空索引不得以有效 stamp 入缓存，否则
+# dead-man 永久例外判定在台账下次追加前读到空集）。
 _DEADMAN_INDEX_CACHE: Dict[str, bool] = {}
 _DEADMAN_INDEX_STAMP: Optional[tuple] = None
 _DEADMAN_INDEX_LOCK = threading.Lock()
@@ -346,8 +348,17 @@ def _deadman_signature_index(project_root) -> Dict[str, bool]:
         with _DEADMAN_INDEX_LOCK:
             if _DEADMAN_INDEX_STAMP == stamp:
                 return _DEADMAN_INDEX_CACHE
+            try:
+                records = load_arbiter_ledger(project_root, strict=True)
+            except (OSError, ValueError):
+                # 瞬时读失败（6f95ec557b7b，同构收口 arbiter._ledger_sigs）：
+                # 本次按 fail-open 空索引放行但不落缓存（stamp 保持旧值不
+                # 命中，后续调用继续直读直到读盘恢复/台账下次追加）——空
+                # 索引若以有效 stamp 入缓存，dead-man 永久例外在下次写前
+                # 短暂失效、已停机签名可获得额外自主派发。
+                return {}
             index: Dict[str, bool] = {}
-            for rec in load_arbiter_ledger(project_root):
+            for rec in records:
                 if rec.get("kind") in DEADMAN_LEDGER_KINDS:
                     index[str(rec.get("signature") or "")] = True
             _DEADMAN_INDEX_CACHE = index
@@ -900,6 +911,9 @@ class EscalationChain:
                 item = self._queue.get()
             except Exception:  # pragma: no cover - 病态
                 continue
+            # 预置 None（item befd222bedd6）：回滚登记件（f60fb2744c07）取件
+            # 命中时下方 finally 凭该标记跳过签名释放。
+            discard_registered = None
             try:
                 # 回滚登记件（item f60fb2744c07）：worker 启动失败路径按对象
                 # 身份登记的待丢弃件，取件命中即原样跳过——不派发、不走
@@ -938,8 +952,14 @@ class EscalationChain:
                         ),
                     )
             finally:
-                with self._lock:
-                    self._active.discard(str(item.get("signature") or ""))
+                # 签名释放仅限本件确曾登记 _active（item befd222bedd6）：回滚
+                # 登记件在 submit_entry 回滚路径已先行 discard 签名，此后同
+                # 签名新触发可正常入队并登记 _active（旧件仍留队列）；本件
+                # 被取件丢弃时再无条件 discard 会把仍在队列/在飞的新件登记
+                # 提前抹掉——第三个同签名触发不再命中 dedup，同签名重复派发。
+                if discard_registered is None:
+                    with self._lock:
+                        self._active.discard(str(item.get("signature") or ""))
                 try:
                     self._queue.task_done()
                 except Exception:
@@ -2005,6 +2025,12 @@ class EscalationChain:
         trigger["admin_trail"] = admin_trail
         trigger["admin_handoff_reason"] = str(item.get("admin_handoff_reason") or "")
         trigger["source"] = f"chain-handoff:{item.get('source') or ''}"
+        # 链台账回链收集器（item aa9e4cb73801）：契约要求链传入
+        # _chain_ledger_ids 列表（arbiter.process_chain_handoff docstring），
+        # _write_ledger 只在键已存在且为 list 时 append、不自行建键——链侧
+        # 不初始化则回填恒缺席，链终点上升件的 arbiter_ledger_ids 关联键
+        # 确定性为空（人工无法从上升件直达每段调查台账）。
+        trigger.setdefault("_chain_ledger_ids", [])
         # 连败上限读取守卫（item abebded37c0c，对齐 quota_config →
         # get_chain_config 的 _normalize_int_value 正整数归一口径）：
         # try int() 失败回退单源缺省常量并 WARNING 留痕——非数字脏值不再沿

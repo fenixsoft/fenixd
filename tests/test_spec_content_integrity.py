@@ -908,16 +908,27 @@ class TestGhostExemptions(_GhostBase):
 
 
 class TestGhostReclaimActions(_GhostBase):
-    """3.3：清退断言——remove_spec 被调、条目消失、台账 kind 与证据、
-    聚合告警单条含全清单。"""
+    """3.3：清退断言——remove_spec_if（锁内豁免复核条件变体，item
+    4a307fb1c617）被调、条目消失、台账 kind 与证据、聚合告警单条含全清单。"""
 
     def test_reclaim_removes_entry_and_writes_ledger(self):
         self._mk_entry("ghost-spec")
         with patch.object(
-            self.sm, "remove_spec", wraps=self.sm.remove_spec
+            self.sm, "remove_spec_if", wraps=self.sm.remove_spec_if
         ) as mock_rm:
             result = self.engine.reclaim_ghost_entries()
-        mock_rm.assert_called_once_with("ghost-spec")
+        # 谓词形态断言：第二参为可调用锁内复核谓词（豁免命中才拒绝）
+        self.assertEqual(mock_rm.call_count, 1)
+        name_arg, pred_arg = mock_rm.call_args.args
+        self.assertEqual(name_arg, "ghost-spec")
+        self.assertTrue(callable(pred_arg))
+        self.assertTrue(pred_arg({"status": "drafted"}))
+        self.assertFalse(pred_arg({"status": "blocked"}))
+        self.assertFalse(pred_arg({"status": "drafted", "frozen": True}))
+        self.assertFalse(
+            pred_arg({"status": "drafted", "implementer_run": "run-1"})
+        )
+        self.assertFalse(pred_arg({"status": "pushed"}))
         # STATE 条目消失
         self.assertIsNone(self.sm.read_one("ghost-spec"))
         self.assertEqual(

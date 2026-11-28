@@ -639,10 +639,36 @@ class SpecIntegrityGate:
             }
 
         reclaimed: list = []
+        # 锁内豁免复核谓词（code-review item 4a307fb1c617）：快照判定与
+        # 删除之间并发写者把条目置终态/冻结/锚定的翻转，在 .STATE.md.lock
+        # 临界区内以删除时刻最新 entry 二次复核（remove_spec_if，与 CAS
+        # 条件写同范式），豁免判据与 detect_ghost_entries 终态豁免/条件 4
+        # 框架锚定/条件 6 冻结豁免同源。worktree 探测涉及文件系统 I/O，
+        # 不入持锁谓词（_mutate_locked 纯函数约定），沿用快照侧判定。
+        from core.state_machine import FROZEN_FIELD, SpecStatus
+        from core.alert_lifecycle import (
+            DELIVERED_ADJUDICATED_TERMINAL_STATUSES as _TERMINAL,
+        )
+
+        def _refuse_if_exempt(entry):
+            status = entry.get("status")
+            if status in _TERMINAL:
+                return False
+            if status == SpecStatus.BLOCKED or bool(entry.get(FROZEN_FIELD)):
+                return False
+            if (
+                str(entry.get("implementer_run") or "").strip()
+                or str(entry.get("branch") or "").strip()
+            ):
+                return False
+            return True
+
         for hit in hits:
             name = hit["spec"]
-            if not self._pm.state_machine.remove_spec(name):
-                # 竞争消失（他写者已移除）：不算本轮清退，不留痕
+            if not self._pm.state_machine.remove_spec_if(name, _refuse_if_exempt):
+                # 竞争消失（他写者已移除）或锁内复核命中豁免（窗口内被并发
+                # 冻结/终态/锚定）：不算本轮清退，不留痕——下一轮对账按
+                # 最新快照归类（冻结豁免入 frozen_hold 待人工）
                 continue
             reclaimed.append(hit)
             self._append_ghost_reclaim_ledger(name, hit)

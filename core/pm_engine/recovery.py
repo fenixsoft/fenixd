@@ -909,6 +909,43 @@ class RecoveryWatch:
                         f"skip defer): {type(item_exc).__name__}: {item_exc}",
                     )
                 continue
+
+        # 指纹表淘汰（code-review item 2e32004d2f6d）：_signal_fingerprints 原本
+        # 仅在信号写失败回滚分支按 (fp, now) 精确匹配弹出——成功路径与冷却过期
+        # 路径都不清条目，daemon 常驻数月、spec 持续新增时只增不减（同组件
+        # _recovery_watch 有 pop 闭环而此表没有，属不对称资源管理）。每轮巡检
+        # 末尾顺带清理：已过冷却期（条目的抑制窗口已自然失效，残留无语义仅占
+        # 内存）且 spec 不再在 _recovery_watch 中的条目。cooldown 取值容错与
+        # _signal_dispatch_stalled 同口径（c31eb4352989 / bb8eb695344b /
+        # afaa44a20ba8：裸 float 与 isfinite 守卫，取值异常不得逃出本方法中止
+        # 整轮复查、静默丢失 raised）。cooldown 配置为 0/负值时抑制条件本就恒
+        # 假（条目无抑制作用），全量清理语义安全。纯内存操作（无 IO），持锁
+        # 遍历不违反「锁内不做重活」既有口径（4a 快照注释）。
+        try:
+            cleanup_cooldown = (
+                float(
+                    self._pm._get_config(
+                        "pm.recovery.signal_cooldown_minutes", DEFAULT_SIGNAL_COOLDOWN_MINUTES
+                    )
+                )
+                * 60
+            )
+        except (TypeError, ValueError, OverflowError):
+            cleanup_cooldown = DEFAULT_SIGNAL_COOLDOWN_MINUTES * 60
+        if not math.isfinite(cleanup_cooldown):
+            cleanup_cooldown = DEFAULT_SIGNAL_COOLDOWN_MINUTES * 60
+        cleanup_now = time.time()
+        with self._watch_lock:
+            expired = [
+                spec
+                for spec, prev in self._signal_fingerprints.items()
+                if isinstance(prev, tuple)
+                and len(prev) == 2
+                and (cleanup_now - prev[1]) >= cleanup_cooldown
+                and spec not in self._recovery_watch
+            ]
+            for spec in expired:
+                self._signal_fingerprints.pop(spec, None)
         return raised
 
     # ── 过渡窗口豁免（evo-recovery-watch-transition-guard D1/D2）────────────
