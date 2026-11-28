@@ -3529,6 +3529,38 @@ class StateMachine:
         self.logger.info("state_machine", f"Removed SPEC '{spec_name}'")
         return True
 
+    def remove_spec_if(self, spec_name: str, predicate) -> bool:
+        """带锁内谓词复核的条件删除变体（code-review item 4a307fb1c617）。
+
+        与 ``remove_spec`` 同一把 ``.STATE.md.lock`` 临界区：剔除前以删除
+        时刻的最新 entry 调用 ``predicate(entry)``，返回 False 即拒绝删除
+        ——把「调用方快照判定 → 删除」窗口内的并发状态翻转（冻结/终态/
+        锚定）复核收敛进锁内，与 CAS 条件写
+        （``set_impl_budget_used_if_unchanged``）同范式。``predicate`` MUST
+        保持纯函数（持锁窗口不含 I/O 与日志，同 ``_mutate_locked`` 约定）。
+
+        Returns: True 表示复核通过且已删除；False 表示条目不存在或谓词
+        拒绝（两种情况均未删除、未写任何字段）。
+        """
+        def _mutate(specs):
+            if spec_name not in specs:
+                return False, False
+            if not predicate(specs[spec_name]):
+                return False, False
+            specs.pop(spec_name)
+            return True, True
+
+        if not self._mutate_locked(_mutate):
+            # 谓词拒绝与条目缺失共用 False 出口：文案不宣称 nonexistent
+            self.logger.warning(
+                "state_machine",
+                "Conditional remove not applied (absent or predicate"
+                f" refused): {spec_name}",
+            )
+            return False
+        self.logger.info("state_machine", f"Removed SPEC '{spec_name}'")
+        return True
+
     # ── 归档清单迁出原语（add-archive-state-migration D2）──────────────
 
     def _render_archive_entry(self, spec_name: str, entry: dict) -> str:
