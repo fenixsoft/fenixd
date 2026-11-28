@@ -58,7 +58,6 @@ from core.self_update import (
     detect_plugins_state,
     download_channel_urls,
     fetch_latest_release,
-    is_update_available,
     load_update_config,
     mark_apply_phase,
     read_framework_version,
@@ -147,7 +146,8 @@ def spawn_apply(
 ) -> dict:
     """触发方入口：占锁 → 状态记 queued → 拉起分离编排进程 → 立即返回受理。
 
-    Returns: ``{"ok": True, "pid": <编排进程 pid>}`` 或
+    Returns: ``{"ok": True, "pid": <编排进程 pid>}``（Windows 断树形态经
+    毫秒即退的中间 launcher 拉起，真编排 pid 不经此通道透出——恒 None）或
     ``{"ok": False, "conflict": True, "error": <可读原因>}``（apply.lock
     被占 / 编排已在进行中——调用方映射 409）。
 
@@ -220,6 +220,10 @@ def spawn_apply(
         # 不进任何 job，KILL_ON_JOB_CLOSE 通道同样不可达。CLI/脚本触发无此
         # 风险，统一断树无副作用（中间进程毫秒级即退）。cwd/env 经
         # FENIX_APPLY_CWD/PYTHONPATH 传递（-c 模式 sys.argv[1:] 即编排 cmd）。
+        # 返回契约是「编排进程 pid」：Windows 断树形态下 proc 是毫秒即退的
+        # 中间 launcher，其 pid 立即失效（按 pid 排障查进程必扑空）——置 None
+        # 不透出误导值；真·编排 pid 由编排进程启动后自写 status 承载。
+        orchestrator_pid = None
         if pal.IS_WINDOWS:
             # CREATE_BREAKAWAY_FROM_JOB (0x01000000)：编排必须脱离中间进程
             # 的 job——spawn_detached 建的 job 带 KILL_ON_JOB_CLOSE，编排经
@@ -242,6 +246,7 @@ def spawn_apply(
         else:
             proc = pal.spawn_detached(cmd, cwd=str(root.parent), env=env,
                                       keep_job_after_parent=True)
+            orchestrator_pid = getattr(proc, "pid", None)
     except Exception as e:  # noqa: BLE001 — spawn 失败回滚 queued 占位
         mark_apply_phase(
             APPLY_PHASE_FAILED,
@@ -249,7 +254,7 @@ def spawn_apply(
             status_path=spath,
         )
         return {"ok": False, "conflict": False, "error": f"编排进程拉起失败: {e}"}
-    return {"ok": True, "pid": getattr(proc, "pid", None)}
+    return {"ok": True, "pid": orchestrator_pid}
 
 
 def _default_framework_root() -> Path:
@@ -750,12 +755,26 @@ def download_and_verify(
 
 
 def _safe_archive_members(names) -> bool:
-    """归档成员路径安全校验：拒绝绝对路径与 ``..`` 穿越（对抗性制品防线）。"""
+    """归档成员路径安全校验：拒绝绝对路径、Windows 盘符形态与 ``..`` 穿越
+    （对抗性制品防线）。
+
+    盘符形态（``C:/x`` / ``C:\\x`` / ``C:x`` 驱动器相对）必须显式拒绝：
+    Windows ntpath.join 对盘符右元整体丢弃左前缀（staging 前缀失效 → 越出
+    staging 任意写文件）；py3.10/3.11 无 filter 参数走裸 extractall 时本
+    函数即唯一屏障（框架 apply 恒取 tar.gz 资产，Windows 编排同走 tar 分支）。
+    """
     for name in names:
-        if name.startswith("/") or name.startswith("\\"):
+        # NUL 去除（tar 成员名可携带尾随 NUL）后按反斜杠归一切分（ntpath
+        # 对两种分隔符同义；前导反斜杠归一后即绝对路径形态）
+        clean = str(name).replace("\x00", "").replace("\\", "/")
+        if clean.startswith("/"):
             return False
-        parts = name.replace("\\", "/").split("/")
+        parts = clean.split("/")
         if ".." in parts:
+            return False
+        # 首段盘符模式（含 ``C:x`` 驱动器相对——ntpath.join 同样丢前缀落回
+        # 该盘符 cwd）；中段盘符不构成 join 逃逸（保持相对，不误伤合法名）
+        if re.match(r"^[A-Za-z]:", parts[0]):
             return False
     return True
 
@@ -1166,6 +1185,20 @@ def recover_interrupted(ctx: ApplyContext) -> str:
         notes.append(f"幂等恢复：失败暂存目录 {stale.name} 已清理")
     # 残留 staging：完整性可用则本轮直接接管（续走），否则清理重下
     for stale in sorted(parent.glob("fenixd-update-staging-*")):
+        if not stale.is_dir():
+            # 非目录残留（外部写手/异常产物落成文件）：iterdir 会抛
+            # NotADirectoryError（不在捕获面，异常直抵 main 顶层按崩溃 FAILED
+            # 收口并跳过后续恢复步骤）——按「不完整」径走清理并记 note，
+            # 与同函数 .old-* / .update-failed-* 残留防御口径对齐
+            # （_rmtree 对文件被 ignore_errors 静默吞掉，须显式 unlink）
+            try:
+                stale.unlink()
+                notes.append(
+                    f"幂等恢复：残留 staging {stale.name} 非目录，已清理")
+            except OSError:
+                notes.append(
+                    f"幂等恢复：残留 staging {stale.name} 非目录且清理失败，保留")
+            continue
         content_roots = [p for p in stale.iterdir() if p.is_dir()] if stale.exists() else []
         usable = len(content_roots) == 1
         if usable:
@@ -1356,7 +1389,19 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
     # plugins-staging-* 不在 recover_interrupted 接管名单内（无自愈）——
     # code-review 111c76f5474f
     local_version = state.get("version")
-    if not is_update_available(local_version, release.tag_name):
+    # 跳过判定逐 profile 收紧（code-review caa37309d40a）：state["version"]
+    # 是全部 profile 版本的 max——某轮重注册 A 成功/B 失败后（errors 累计
+    # 统一上抛、旧根清理整体跳过），A 的 package.json 已链新 tag，下一轮
+    # max 已等于远端，整体 max 判定会让插件边永久跳过、B 滞留旧版本根
+    # （悬空风险存续，直到远端再前进才可能被补上）。任一已解析 profile
+    # 落后即继续插件边；无滞后则整边跳过的语义不变（防同版重装对在用
+    # 插件根的删后重建 churn，code-review 111c76f5474f 动机保持）。
+    lagging = {
+        name
+        for name, info in (state.get("profiles") or {}).items()
+        if info.get("version") and is_newer(release.tag_name, info["version"])
+    }
+    if not lagging:
         return {"status": "skipped",
                 "detail": (f"本地 dsh-plugins {local_version} 已不新于远端 "
                            f"{release.tag_name}，跳过插件更新")}
@@ -1413,6 +1458,11 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
             if links["rebind"]:
                 desktop_detected = True
             continue  # desktop profile 不自动改写（design D6）
+        if pname not in lagging:
+            # 已不落后（上轮重注册已成功）的 profile 不做 remove/add churn
+            rebind_detail.append(
+                f"{pname}: 已不落后于远端 {release.tag_name}，跳过重注册")
+            continue
         if links["framework_internal"]:
             rebind_detail.append(
                 f"{pname}: {len(links['framework_internal'])} 个插件 link 指向框架根内"
@@ -1523,7 +1573,10 @@ def apply_framework(ctx: ApplyContext) -> dict:
         try:
             staged = (staging_dir / "VERSION").read_text(
                 encoding="utf-8").strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            # 坏编码同按 staged 空串走「清理重下」——半残制品 VERSION 含非
+            # UTF-8 字节时 UnicodeDecodeError（ValueError 族）非 OSError 子类，
+            # 捕面与同仓 read_framework_version（core/self_update.py）对齐
             staged = ""
         if staged != target:
             _rmtree(staging_dir.parent)
@@ -1595,13 +1648,14 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
     lpath = ctx.resolved_apply_lock_path()
     lock = UpdateLock(lpath, APPLY_LOCK_STALE_S)
     if not lock.acquire():
-        mark_apply_phase(
-            APPLY_PHASE_FAILED,
-            {"trigger": ctx.source,
-             "error": "apply.lock 被占（他方编排进行中），本次编排退出",
-             "finished_at": _utcnow_iso()},
-            status_path=ctx.resolved_status_path(),
-        )
+        # 锁被占属「本次未起跑」而非「编排失败」（knowledge auto-update 互斥
+        # 口径：并发第二触发者是 409 未起跑语义）：共享 status.apply 段属在飞
+        # 编排，整段覆写 FAILED 会丢弃其 stages/started_at 并长时间假失败
+        # 驻留（下载段无 stage 推进可达小时级）——spawn_apply 的 phase 判读
+        # 还会据 failed 放行新触发、新编排再撞锁，形成误导循环。只记日志即
+        # 退出，不改写共享状态面。
+        logger.warning(
+            "apply.lock 被占（他方编排进行中），本次编排未起跑即退出")
         return {"status": "failed", "error": "apply.lock 被占"}
     try:
         # 配置单次解析（分离进程 CLI 装配不注入 config → 此处读用户级配置）：
@@ -1648,6 +1702,17 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
                     fw_error = f"{fw_error}；回滚失败: [{rb_err.stage}] {rb_err}"
         except Exception as e:  # noqa: BLE001 — 编排面未知异常按 failed 收口
             fw_error = f"[unexpected] {e}"
+            # 旧根已摘除（②成功绑定 last_swap_old_dir）后的非 ApplyError 异常
+            # （record_stage 落盘链 OSError 等）同样使框架根滞留缺失、服务全
+            # 停——绑定副本在场即尝试回滚（rollback_swap 归属校验防代际误选；
+            # ③自回滚成功已清空绑定则自然跳过），回滚失败并入统一收口
+            round_old_dir = ctx.last_swap_old_dir
+            if round_old_dir:
+                try:
+                    rollback_swap(ctx, round_old_dir, "unexpected", str(e))
+                except Exception as rb_err:  # noqa: BLE001 — 同并入统一写点
+                    rb_stage = getattr(rb_err, "stage", "rollback")
+                    fw_error = f"{fw_error}；回滚失败: [{rb_stage}] {rb_err}"
         if fw_error:
             # 框架边失败：残留 staging 清理（换装失败/断言失败场景；换装中途
             # 失败时内容已 rename 走或仍完整，回滚成功后残留 staging 无消费方）
