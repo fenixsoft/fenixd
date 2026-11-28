@@ -642,7 +642,11 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
        造成映射错位（a1-r1 的 2 个 create 把 a1-r2 的 15 个 create 后移 →
        a1-r2 真实完成的 4.7/4.8 被误映射为 4.5/4.6）。分族内维护累积创建序，
        ``TaskUpdate`` 的 ``taskId`` 作族内索引；跨族取 ``done_ids`` 并集。
-       无 ``session_id``（无 init 事件）时回退 epoch 家族键。
+       无 ``session_id``（无 init 事件）时回退 epoch 键并**每文件独立成族**：
+       同 epoch 的多个无 init 会话文件若共享族键，族内创建序跨文件拼接恰好
+       复现上条自述的索引错位（后一文件的 ``taskId-1`` 指到前一文件的
+       create）；无 init 即无从证实跨文件同会话，逐文件独立解释
+       ``completed_idx`` 才与「一族一 session」语义对齐。
     2. **``tracked_ids`` 只收正常收尾 run 的创建**：被超时/信号杀死的 run
        （``type=="error"`` 终态）Task 记账被截断，「建了 Task 未 TaskUpdate」
        不是漏做证据。此类 run 的 ``TaskCreate`` MUST NOT 产生完成度义务，
@@ -664,7 +668,8 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
         return empty
     files.sort()
 
-    # 分族键：session_id 优先（taskId 计数器归属会话），无 init 事件回退 epoch。
+    # 分族键：session_id 优先（taskId 计数器归属会话），无 init 事件回退
+    # epoch 且每文件独立成族（理由见分族键赋值处注记与 docstring 第 1 条）。
     # 每文件单遍 _scan_run_events 同时产出分族键、Task 记账与异常终态标记并
     # 缓存到 scans 供族内消费——此前分族/族内两趟对同一文件先后调
     # _run_session_id / _scan_task_create_update / _run_ended_abnormally
@@ -674,7 +679,12 @@ def parse_run_task_done_cumulative(project_root, spec_name) -> dict:
     for _mt, p in files:
         creates, completed_idx, _last_status, sid, ended_abnormally = _scan_run_events(p)
         scans[p] = (creates, completed_idx, ended_abnormally)
-        key = sid if sid is not None else f"epoch:{_run_epoch(p)}"
+        # 无 init 事件回退族键附文件名保每文件单族：taskId 是会话级计数，
+        # 同 epoch 多个无 init 文件共享族键会让族内 created_ordered 跨文件
+        # 拼接、复现 docstring 自述的索引错位（后一文件 taskId-1 指到前一
+        # 文件的 create）；无 session_id 无从证实跨文件同会话，逐文件独立
+        # 解释 completed_idx 把跨文件错判从主动误映射降为保守漏计。
+        key = sid if sid is not None else f"epoch:{_run_epoch(p)}:{p.name}"
         families.setdefault(key, []).append(p)
 
     all_done: set = set()
