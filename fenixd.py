@@ -1658,8 +1658,13 @@ class FenixDaemon:
             )
         # 重启对账（fix-v2-devserver-fallback-attribution 2.3）：登记在册的
         # 重启前实例按「身份核对 + 归属引用判定」只收割无主进程，有主保留。
+        # worktree_base 透传（e2e0562e6e09）：归属引用判定的 argv 维度段名
+        # 随 worktree.base_dir 配置动态构造，与周期清扫同口径。
         try:
-            v2_reconcile_v2_servers(PROJECT_ROOT, self.logger)
+            v2_reconcile_v2_servers(
+                PROJECT_ROOT, self.logger,
+                worktree_base=self.worktree_manager.base_dir,
+            )
         except Exception as e:
             self.logger.error("fenixd", f"V2 server restart reconcile failed: {e}")
 
