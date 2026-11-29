@@ -223,6 +223,38 @@ class FlockRotatingFileHandler(RotatingFileHandler):
         super().__init__(*args, **kwargs)
         # 伴随锁文件：与日志同目录，仅用于跨进程互斥，本身无内容
         self._lock_filename = self.baseFilename + ".lock"
+        # 单槽序列化缓存的槽位（item 6fa27e4c5fdf），语义见下方 format
+        self._fmt_slot = None
+
+    def format(self, record):
+        """同一条 record 在一次 emit 窗口内的第二次 format 复用缓存结果
+        （item 6fa27e4c5fdf）。
+
+        stdlib 链路对每条记录经 Handler.format 走两遍重出口
+        JsonFormatter.format（递归脱敏 + 全量 json.dumps，超限事件另至多
+        256 轮折半重序列化）：RotatingFileHandler.shouldRollover 取候选行
+        长一次，StreamHandler.emit 落盘再一次，第二遍纯属基类实现细节、
+        纯浪费。故在 handler 层覆写 Handler.format 做单槽缓存，单点拦截
+        两个调用点——不覆写 shouldRollover/emit，基类 regular-file 守卫
+        （bpo-45401）、delay 开流、seek/tell 长度比较、terminator 拼接与
+        RecursionError/handleError 异常路径全部原样保留，不复制 stdlib
+        内部实现（无版本漂移面）。线程安全：槽的 set/clear 都发生在
+        Handler.handle 持 self.lock（RLock，可重入）的窗口内（emit→
+        shouldRollover→StreamHandler.emit 全程持锁），同一 handler 的并发
+        emit 天然串行；槽以强引用持住 record，`slot[0] is record` 恒指
+        同一活对象、不受 id 复用影响——首跑写入，同 record 二跑命中并
+        清槽，其余情形（maxBytes=0 不经 shouldRollover 取长、异常中断、
+        win32 降级 emit 等锁外直调）身份不匹配即重算并换槽，最坏退化为
+        现状的双遍序列化，绝不返回他条记录的旧文；super().format 抛错
+        时不写槽，异常沿既有 emit→handleError 路径原样传播。
+        """
+        slot = self._fmt_slot
+        if slot is not None and slot[0] is record:
+            self._fmt_slot = None
+            return slot[1]
+        line = super().format(record)
+        self._fmt_slot = (record, line)
+        return line
 
     @staticmethod
     def _inode_tuple(st) -> tuple:

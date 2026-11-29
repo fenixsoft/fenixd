@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from core.fs_utils import atomic_write_text
 from core.platform import api as pal
 from core.self_update import (
     APPLY_LOCK_PATH,
@@ -1618,9 +1619,11 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
                 "detail": "无可挂接条目：" + "；".join(errors[:3])}
 
     payload["dependencies"] = deps
-    pkg_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8")
+    # 原子写收口（mkstemp + os.replace，code-review item f1f492e94afc）：
+    # 进程被杀/磁盘满/断电不留半截 package.json（desktop profile 损坏则
+    # detect_plugins_state 与桌面版读取全部失败）
+    atomic_write_text(
+        pkg_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
     # pnpm install 重建 junction（§4 分流第 2 步；pnpm 已是 dsh 桌面环境
     # 前置——install-dsh-plugins.md §1）
