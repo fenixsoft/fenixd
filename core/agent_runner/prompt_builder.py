@@ -2164,7 +2164,18 @@ class PromptBuilder:
         conflict_paths = conflict_summary.get("conflict_paths") or []
         if not isinstance(conflict_paths, list):
             conflict_paths = []
+        # 脏值归一（code-review item 9a719e17381c）：与同族 merge_error（
+        # _str_field）、conflict_paths/amended_inflight（isinstance list 防御）
+        # 同口径——上游回归把该字段落成 None/字符串/列表时，裸内插 f-string 会
+        # 渲染出 "repair round None" 之类的畸形身份句注入 repair agent。int
+        # 容错转换失败回退 1；bool 是 int 子类须先排除（True/False 不代表
+        # 轮次，统一回退 1 而非渲染成 repair round 1/0）。
         repair_round = conflict_summary.get("repair_round", 1)
+        if isinstance(repair_round, bool) or not isinstance(repair_round, int):
+            try:
+                repair_round = int(repair_round)
+            except (TypeError, ValueError):
+                repair_round = 1
         # 主树在飞修订根因（evo-inflight-spec-amendment-watch 1.3）：merge-back
         # 侧检出 spec/changes/<spec>/ 的主树已提交修订时由调度层透传——非空才
         # 注入根因段（未命中时 prompt 与现状逐字节一致）。
@@ -3512,7 +3523,16 @@ class PromptBuilder:
                 kept.append(sc)
         if not kept:
             return ""
-        ids = "、".join(str(sc.get("scenario_id")) for sc in kept)
+        # 空标识回退（code-review item bdcb4527dfb6，与 _verdict_rejection_
+        # section / _resynthesis_directive_section 的「条目缺场景标识」回退同
+        # 口径）：kept 准入判据 _scenario_classified 只守卫 classification 与
+        # evidence，不守卫 scenario_id——缺失/为空的脏 report.json 条目裸
+        # str() 会以字面 None 进入 judge 的「直接沿用」清单（judge 无法定位
+        # 该场景却被告知沿用其结论）。有标识条目渲染与现状逐字节一致。
+        ids = "、".join(
+            str(sc.get("scenario_id")) if sc.get("scenario_id") else "（条目缺场景标识）"
+            for sc in kept
+        )
         return (
             "\n\n## ♻️ 截断恢复：已归因场景直接沿用（add-judge-artifact-gate）\n"
             "- 上一次以失败收场的 run（网关流截断等瞬态）已对下列场景完成逐场景"
