@@ -734,6 +734,26 @@ def subset_reverify(pipeline, spec_name: str, subset_ids: list) -> dict:
     }
 
 
+# 派发前连通预检顺延的 error 文案前缀（单源：runner._dispatch_connectivity_
+# preflight 的 raise 文案；runner attempt 循环 catch-all 按同前缀豁免一跳终态
+# ——code-review item 1484191af795）。fastlane 承接按同前缀识别 infra 顺延，
+# 不把纯 infra 瞬断计入车道连败计数（code-review item 6f480588344c）。
+PREFLIGHT_DEFERRED_ERROR_PREFIX = "dispatch deferred: connectivity preflight failed"
+
+
+def _is_connectivity_preflight_deferral(error_text) -> bool:
+    """判别 code-fix 承接派发失败是否为派发前连通预检顺延（infra 瞬断）。
+
+    runner._dispatch_connectivity_preflight（维护车道白名单中唯一经 attempt
+    循环的是 code-fix）在 DNS 不可达时先于 Popen raise RuntimeError(前缀
+    文案...)：进程从未启动、未向 provider 发出任何请求。该异常被 runner
+    catch-all 按同前缀豁免一跳终态（不计秒挂、不判瞬断、不进切链冷却）后经
+    _exhausted_result 原样透传 error。此处消费同一文案前缀契约，与 runner
+    侧判别逐字一致，不做二次改写。
+    """
+    return str(error_text or "").startswith(PREFLIGHT_DEFERRED_ERROR_PREFIX)
+
+
 def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> dict:
     """fastlane 承接：code-fix 轻量修复任务 → 子集重验 → 收敛/回落。
 
@@ -748,6 +768,8 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
     整轮路径（family._do_spec_bug_found）单点记账（单一写点约定，见
     ``_bump_fail_streak`` 注释）。连续
     FASTLANE_MAX_CONSECUTIVE_FAILURES 次失败强制回落整轮（不再发起 fastlane）。
+    例外：派发前连通预检顺延（``_is_connectivity_preflight_deferral`` 命中，
+    infra 瞬断）不计入连败计数，留痕后同样回落整轮。
     子集重验通过收敛走 ``_apply_verified``（与整轮 verified 同一收口：门禁
     不豁免），收敛即清零 streak。
     """
@@ -808,6 +830,38 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
             "failed_id": decision.get("failed_id"),
         })
         return outcome
+
+    def _record_preflight_deferral(error_text: str) -> dict:
+        # 派发前连通预检顺延（网关瞬断/日网络窗）≠ fastlane 修复失败：进程
+        # 从未启动、修复从未发生（runner 侧同型豁免见 code-review item
+        # 1484191af795——不计秒挂/不判瞬断）。此前误入 _bump_fail_streak 会
+        # 把纯 infra 顺延计入车道熔断计数：网络窗内连续两轮顺延即触发
+        # FASTLANE_MAX_CONSECUTIVE_FAILURES 熔断，fastlane 通道在该 spec 收敛
+        # 前长期失效。命中时不递增 _fastlane_fail_streak（对齐 arbiter 车道
+        # 「预检失败不计连败计数」的 infra/judgment 分级口径，code-review
+        # item 6f480588344c），WARNING 留痕后回落整轮，由既有节奏自然接续。
+        # _verify_fail_rounds 预算仍由回落路径 family._do_spec_bug_found
+        # 单点记账（单一写点约定不变）。
+        ctx.logger.warning(
+            "pm_engine",
+            f"fastlane 承接 '{spec_name}' 派发被连通预检顺延（infra 瞬断，"
+            f"非修复失败，不计入车道连败计数，回落整轮）: {error_text[:200]}",
+        )
+        record_decision(pipeline, spec_name, {
+            "eligible": True,
+            "path": "full-round",
+            "stage": "preflight-deferred",
+            "reason": (
+                "派发前连通预检失败顺延（infra 瞬断，非 fastlane 修复失败，"
+                "不计连败）——回落整轮路径"
+            ),
+            "failed_id": decision.get("failed_id"),
+        })
+        return {
+            "dispatched": False,
+            "converged": False,
+            "reason": "派发前连通预检失败顺延（infra 瞬断，不计连败）——回落整轮",
+        }
 
     # 连续失败熔断：强制回落整轮（防轻量通道打转）。阈值前置 STATE 读取
     # 比照 _bump_fail_streak 的降档范式（code-review item 4c55e099fa58）：
@@ -905,8 +959,16 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
     try:
         fix_result = _execute_agent(spec_name, "code-fix", run_id, detail=detail)
     except Exception as e:
+        # 预检顺延形态前置判别（infra 瞬断不计连败，见 _record_preflight_
+        # deferral）；正常 runner 路径该异常已被 catch-all 转为失败结果返回，
+        # 此分支命中属兜底（异常直抛路径），判别口径与结果分支一致。
+        if _is_connectivity_preflight_deferral(str(e)):
+            return _record_preflight_deferral(str(e))
         return _bump_fail_streak(f"code-fix 轻量修复派发异常: {e!r}（回落整轮）")
     if not getattr(fix_result, "success", False):
+        _dispatch_error = str(getattr(fix_result, "error", "") or "")
+        if _is_connectivity_preflight_deferral(_dispatch_error):
+            return _record_preflight_deferral(_dispatch_error)
         return _bump_fail_streak(
             f"code-fix 轻量修复失败: {getattr(fix_result, 'error', '')!r}（回落整轮）"
         )
