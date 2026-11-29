@@ -1759,6 +1759,26 @@ class ConfigLoader:
                             f"normalizer): element #{_idx} {_el!r} in "
                             f"{schedule_val!r}"
                         )
+                    # float 元素补同口径取值预检（code-review item
+                    # e77db0aaf93d，与上方 str/int 元素分支同口径）：整值浮点
+                    # （如 1e306）此前仅经 is_integer() 判定放行，运行期
+                    # normalize_transient_backoff_schedule 按 int 归一后
+                    # 天文数字直接进入生效秒序列；负数整值浮点（-30.0）则
+                    # 在运行期把整条 schedule 回退缺省——正是上述分支已
+                    # 消除的「看似合法加载、生效值被整条替换」形态在 float
+                    # 元素上的残留。非整值浮点/.nan/.inf 已被上方 is_integer()
+                    # 护栏拒绝，本分支只处理有限整值浮点。按既有文案句式
+                    # 报错并指明下标。
+                    if isinstance(_el, float) and (
+                        _el <= 0 or cls._int_exceeds_float_range(int(_el))
+                    ):
+                        raise ValueError(
+                            "agents.transient_backoff_schedule list elements "
+                            "must be positive integers within float range "
+                            "(float elements checked like the runtime "
+                            f"normalizer): element #{_idx} {_el!r} in "
+                            f"{schedule_val!r}"
+                        )
 
         # Validate agent 段（add-dsh-session-title-archive 3.2）：仅当
         # agent.dsh_web_url 显式提供时进 get_dsh_web_url 校验（非法 URL
@@ -5078,7 +5098,17 @@ class ConfigLoader:
         # 非法分支。0.0 → 0（0=关闭）语义不变。
         if isinstance(val, float) and val.is_integer() and val >= 0:
             return int(val)
-        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        # 超长整数同不入放行分支（code-review item 64fb81d28ff2，同族先例
+        # de9460b68f6f / 2f321cb00f5c）：YAML 10**400 形态 int 是正整数、穿透
+        # bool/类型/负数守卫后原样返回，不做 float() 转换的阈值消费点（
+        # agent_runner 经济性告警比较）恒 False——告警被静默禁用。与 str/
+        # 非整值浮点同落入下方非法分支，去重 WARNING 留痕后回退缺省。
+        if (
+            isinstance(val, bool)
+            or not isinstance(val, int)
+            or val < 0
+            or cls._int_exceeds_float_range(val)
+        ):
             dedup_key = ("verify.context_cost_per_turn_threshold", repr(val))
             if dedup_key not in _VERIFY_POSITIVE_INT_WARNED:
                 _VERIFY_POSITIVE_INT_WARNED.add(dedup_key)

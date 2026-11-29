@@ -1424,21 +1424,39 @@ def build_prehistoric_prompt(
     """史前复原提示词 = prehistoric.md 契约 + 动态段（窗口锚点 / 求差基准）。"""
     # errors="replace"：同 build_prompt（code-review 25ee049fff83）
     text = PREHISTORIC_PROMPT_PATH.read_text(encoding="utf-8", errors="replace")
-    text = text.replace("{{UNTIL_DATE}}", PREHISTORIC_UNTIL)
-    text = text.replace("{{FIRST_REF}}", first_commit_ref(project_root) or "<首提交ref>")
-    text = text.replace("{{PREHISTORIC_JSON_PATH}}", PREHISTORIC_JSON_RELPATH)
-    text = text.replace(
-        "{{COVERED_CAPS}}",
-        "\n".join(f"- {c}" for c in sorted(covered_caps)) or "（空）",
-    )
     # 局部改名 now_stamp：避免与模块级 timelib 原语 now_local 同名遮蔽（同
     # build_prompt 口径，code-review 0722632ec0d9）。
     now_stamp, now_tz = _now_local_parts()
-    return (
-        text.replace("{{VIOLATIONS_BLOCK}}", _violations_block(violations or []))
-        .replace("{{NOW_LOCAL}}", now_stamp)
-        .replace("{{NOW_TZ}}", now_tz)
+    values = {
+        "UNTIL_DATE": PREHISTORIC_UNTIL,
+        "FIRST_REF": first_commit_ref(project_root) or "<首提交ref>",
+        "PREHISTORIC_JSON_PATH": PREHISTORIC_JSON_RELPATH,
+        "COVERED_CAPS": (
+            "\n".join(f"- {c}" for c in sorted(covered_caps)) or "（空）"
+        ),
+        "VIOLATIONS_BLOCK": _violations_block(violations or []),
+        "NOW_LOCAL": now_stamp,
+        "NOW_TZ": now_tz,
+    }
+    # 单遍 re.sub 一次扫描完成全部占位替换（替换值不重扫描，见
+    # _BACKFILL_PROMPT_KEY_RE 注释）：收口 build_prompt 同款口径，消除链式
+    # replace 的顺序耦合——{{VIOLATIONS_BLOCK}} 内嵌知识页违规正文，含
+    # {{...}} 字面量时链式后手会把先前注入的字面量再替换（code-review
+    # 87bf9f470d15）；未登记键原样保留
+    filled = _BACKFILL_PROMPT_KEY_RE.sub(
+        lambda m: values.get(m.group(1), m.group(0)), text
     )
+    residual = sorted(
+        {m.group(1) for m in _BACKFILL_PROMPT_KEY_RE.finditer(text)} - set(values)
+    )
+    if residual:
+        # 模板残缺（占位符拼写错误等）fail-open：未登记键原样保留照常出
+        # prompt，WARNING 留痕不静默（同 build_prompt）
+        null_logger().warning(
+            "knowledge",
+            f"回填史前复原提示词模板含未登记占位符（fail-open 原样保留）：{residual}",
+        )
+    return filled
 
 
 # ── 链索引、批次划分与规模统计 ───────────────────────────────────────────
@@ -2258,11 +2276,15 @@ def run_backfill(
                 }
             before_violations = set(baseline_violations)
             chain_caps = sorted(chain_index)
-            # 修正环复用同一基础提示词（同能力批/ADR 批段的 base_prompt 用法，
-            # 不二次构建，code-review 879ec62ecbad）
-            base_prompt = build_prompt("bootstrap", capabilities=chain_caps)
             run_id = f"kb-bootstrap-{int(time.time())}"
             try:
+                # 修正环复用同一基础提示词（同能力批/ADR 批段的 base_prompt
+                # 用法，不二次构建，code-review 879ec62ecbad）；prompt 构建纳入
+                # 同一 try（同能力批循环收编形态 52c1a762cce9，code-review
+                # 5340b662c9c2）：run 中途模板被删/权限变化时 build_prompt 的
+                # OSError 按「本段未执行」spawn 失败分支 fail-open 折算，不掀
+                # 翻车道。
+                base_prompt = build_prompt("bootstrap", capabilities=chain_caps)
                 spawn(base_prompt, run_id)
             except Exception as e:  # noqa: BLE001 - fail-open 记台账不中断
                 # 早退路径同校验异常分支差集回滚：run 被杀前可能已写入部分
@@ -2485,11 +2507,15 @@ def run_backfill(
                     "reason": "prehistoric-validate-crashed",
                 }
             before_violations = set(baseline_violations)
-            # 修正环复用同一基础提示词（同自举段/两批次段的 base_prompt 用法，
-            # 不二次构建，code-review af33cd1a66a5）
-            base_prompt = build_prehistoric_prompt(project_root, chain_index)
             run_id = f"kb-prehistoric-{int(time.time())}"
             try:
+                # 修正环复用同一基础提示词（同自举段/两批次段的 base_prompt
+                # 用法，不二次构建，code-review af33cd1a66a5）；prompt 构建纳入
+                # 同一 try（同能力批循环收编形态 52c1a762cce9，code-review
+                # 5340b662c9c2）：run 中途模板被删/权限变化时
+                # build_prehistoric_prompt 的 OSError 按「本段未执行」spawn 失败
+                # 分支 fail-open 折算，不掀翻车道。
+                base_prompt = build_prehistoric_prompt(project_root, chain_index)
                 spawn(base_prompt, run_id)
             except Exception as e:  # noqa: BLE001 - fail-open 记台账不中断
                 # 同自举段口径：早退路径差集回滚，防残留被后续 pathspec
@@ -2954,12 +2980,17 @@ def run_backfill(
                 )
                 continue
             before_violations = set(baseline_violations)
-            base_prompt = build_prompt("adr", batch=batch)
             run_id = f"kb-adr{i}-{int(time.time())}"
             # run 前 adr/ 产物快照：批覆盖核验基线（code-review b7a3230ee804）
             adr_dir = project_root / KNOWLEDGE_DIR / "adr"
             adr_before = _adr_artifacts_snapshot(adr_dir)
             try:
+                # prompt 构建纳入同一 try（同能力批循环收编形态
+                # 52c1a762cce9，code-review 5340b662c9c2）：入口处模板预读只挡
+                # 住常态故障，run 中途模板被删/权限变化时 build_prompt 的
+                # OSError 位于 try 外会穿出 ADR 批循环，已跑完批次的台账收尾与
+                # 汇报不再执行；纳入后按既有单批失败路径折算，不阻塞后续批。
+                base_prompt = build_prompt("adr", batch=batch)
                 spawn(base_prompt, run_id)
                 ok, violations = _validate_with_repair(
                     project_root, validate, spawn, base_prompt, run_id,
