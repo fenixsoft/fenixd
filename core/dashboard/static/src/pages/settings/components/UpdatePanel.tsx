@@ -133,7 +133,15 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         ?? (mirrorData.mirror ? 'custom' : 'official')
       : undefined;
 
+  // 重入守卫（比照 SyncFromUserButton inFlight / useGatedFormPanel savingRef
+  // 口径，code-review item 572e87486ba8）：setMirrorSaving 渲染生效存在 React
+  // 调度间隙，同帧内双击「保存」或连点 Radio 可让两个镜像写入并发在飞、
+  // 成功 toast 弹两条——经 ref 同帧写读原子短路，state 只负责视觉态。
+  const mirrorInFlight = useRef(false);
+
   const applyMirror = useCallback(async (value: string) => {
+    if (mirrorInFlight.current) return;
+    mirrorInFlight.current = true;
     setMirrorSaving(true);
     try {
       const res = await setUpdateMirror(value);
@@ -148,6 +156,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         ),
       );
     } finally {
+      mirrorInFlight.current = false;
       setMirrorSaving(false);
     }
   }, [intl, message]);
@@ -428,6 +437,21 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                   setDesktopRebinding(true);
                   try {
                     const r = await rebindDesktopPlugins();
+                    // HTTP-200 错误载荷检查（PromptsPanel errorPayloadOf 同口径，
+                    // code-review item fcbb2e115092）：failed 现由后端
+                    // _error(500) 经 ApiError 进下方 catch，此分支兜住 ok:false
+                    // 形态的 200 载荷——否则 status undefined 会落入成功分支
+                    // 误报「挂接完成」，真实失败原因被吞
+                    if (r.ok === false) {
+                      const errPayload =
+                        (r as unknown as { error?: string } | null | undefined)?.error
+                        ?? r.detail
+                        ?? intl.formatMessage({ id: 'ops.update.unknownReason' });
+                      message.error(intl.formatMessage(
+                        { id: 'ops.update.desktopRebindFail' },
+                        { reason: errPayload }));
+                      return;
+                    }
                     if (r.status === 'noop') {
                       message.info(
                         intl.formatMessage({ id: 'ops.update.desktopRebindNoop' }));
