@@ -2887,19 +2887,44 @@ class VerificationPipeline:
                 f"0 场景不进入阶段2: {reject_detail}",
             )
             return True
-        # 受理：生命周期修复申报计数照常递增（受理与拒收均计，D3/D4 预算
-        # 口径字段）+ 最近申报摘要留痕；失败不阻断既有受理路径。
-        # code-review item bf7214c29b17：受理记账后置到 _apply_scenario_freeze
-        # 成功（非 aborted）之后——freeze 空集兜底拒收轮实际未重入执行、按
-        # 「拒收」收口，受理记账前置会为该轮发放一次性 judge 修复豁免旗标并
-        # 计受理，与「拒收轮不置旗标」的封顶语义漂移；该拒收轮已由上方 abort
-        # 分支按 rejected=True 记账。
-        _record_repair_claim(self, spec_name, rejected=False)
-        self._context.logger.info(
-            "pm_engine",
-            f"[阶段3+] judge 场景原地修复采纳 '{spec_name}' — 重入执行"
-            f"（第 {_repair_depth + 1}/{_SCENARIO_REPAIR_MAX_ROUNDS} 次修复）",
+        # code-review item 1b66493bb66c：早退形态判别——_apply_scenario_freeze
+        # 在场景文件缺失/解析失败/顶层非列表三个早退路径返回带
+        # ``freeze_skipped`` 标记的 dict（非 aborted、也非冻结成功）：本轮
+        # judge 修复申报未经真实冻结收编，重入轮对损坏文件只会走
+        # corrupt→env_blocked 人工升级（_load_frozen_or_escalate）、对缺失
+        # 文件走出题通道，均未把 judge 修复集重执行——属 bf7214c29b17 固化的
+        # 「实际未重入执行的轮按拒收收口」语义面：按 rejected=True 记账（受理
+        # 计数照常 +1、拒收计数 +1）且 MUST NOT 发放一次性 judge 修复豁免
+        # 旗标，封顶口径不被侵蚀；重入本身照常进行，corrupt→env_blocked
+        # 升级通道语义不变。
+        freeze_skipped_reason = (
+            freeze_result.get("freeze_skipped")
+            if isinstance(freeze_result, dict)
+            else None
         )
+        if freeze_skipped_reason:
+            _record_repair_claim(self, spec_name, rejected=True)
+            self._context.logger.warning(
+                "pm_engine",
+                f"'{spec_name}' judge scenario-repaired 申报轮冻结早退"
+                f"（freeze_skipped={freeze_skipped_reason}，场景文件缺失/损坏，"
+                f"修复集未实际收编重执行）— 按拒收记账、不发修复豁免旗标，"
+                f"重入照常（损坏文件走 corrupt→env_blocked 升级）",
+            )
+        else:
+            # 受理：生命周期修复申报计数照常递增（受理与拒收均计，D3/D4 预算
+            # 口径字段）+ 最近申报摘要留痕；失败不阻断既有受理路径。
+            # code-review item bf7214c29b17：受理记账后置到 _apply_scenario_freeze
+            # 成功（非 aborted、非 freeze_skipped 早退）之后——freeze 空集兜底
+            # 拒收轮实际未重入执行、按「拒收」收口，受理记账前置会为该轮发放
+            # 一次性 judge 修复豁免旗标并计受理，与「拒收轮不置旗标」的封顶
+            # 语义漂移；该拒收轮已由上方 abort 分支按 rejected=True 记账。
+            _record_repair_claim(self, spec_name, rejected=False)
+            self._context.logger.info(
+                "pm_engine",
+                f"[阶段3+] judge 场景原地修复采纳 '{spec_name}' — 重入执行"
+                f"（第 {_repair_depth + 1}/{_SCENARIO_REPAIR_MAX_ROUNDS} 次修复）",
+            )
         # 尾递归调用保持原样——调用者 MUST return 以终止当前调用
         self._run_three_stage_verification(spec_name, _repair_depth=_repair_depth + 1)
         return True
@@ -3859,7 +3884,16 @@ class VerificationPipeline:
                 # user_blocked=True（走上方让位分支）。保留本写点作 fail-fast
                 # 条件将来放宽时的兜底；注意其升级语义与 fail-fast 车道已分叉
                 # （不走 infra-retry 限次决议、写伪 tester_run 标记），启用前
-                # 应先对齐口径。
+                # 应先对齐口径。写点带前置状态复核（见下）——本写点与其他
+                # 兄弟写点同款，非 testing 时 DEBUG 丢弃不落盘。
+                # 写点前状态复核（code-review item 85d75403eb94，与全文件兄弟
+                # 写点同口径收敛于 _discard_if_not_testing）：防复核链与写盘
+                # 之间窗口内 spec 被人工复位/冻结接管/并发 attempt 接管后在
+                # 漂移态上覆写 error 与伪 tester_run 标记——非 testing 时
+                # DEBUG 丢弃并结束本轮（aborted=True → 调用者 MUST return，
+                # 不再派发 judge）。
+                if _discard_if_not_testing(self, spec_name, None, "stage2-unreachable"):
+                    return fail_count, None, True
                 self._context.state_machine.update_spec(
                     spec_name,
                     {
