@@ -1224,6 +1224,7 @@ def _emit_static_findings(
         findings, info_head = scan_fn()
         if findings is None:
             return
+        # [fenix-ignore:77a1ead9c510] write_fn 实为 write_findings，内部已全量 try/except（写失败仅 WARNING 不外抛），写盘失败不会落外层「跳过」文案——专名 WARNING「落盘失败」已准确留痕（口径同契约挂点 2a856a7801d5 证伪）
         write_fn(pipeline._context.project_root, spec_name, findings)
         if findings:
             try:
