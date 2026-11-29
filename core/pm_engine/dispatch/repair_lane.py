@@ -647,6 +647,58 @@ class PRepairLaneMixin:
             **self._pm._clear_dispatch_conflict(),
         }
 
+    def _snapshot_impl_result_from_shared(self, spec_name: str, warn_prefix: str) -> None:
+        """repair 链成功收口共用段：共享 impl 结果快照落盘 + 共享结果文件清理。
+
+        对齐 fast_track._fast_track_snapshot_and_cleanup 收口口径（code-review
+        item 3a32854f071f）：fast-track merge 失败进入 defer/repair 链后，链路
+        （repair run 常达十分钟级）期间主树共享 ``.fenix/.fenix-run-result.json``
+        可被其它 spec 的成功 run 覆盖——链成功收口不落 per-spec 快照时，
+        verified→done 门禁 ``_task_completion_blocker`` 读不到证据走规则 3
+        fail-closed 误拦「run 证据缺失」（2026-09-10 add-planready-artifact-gate
+        同型事故经 repair 链复活，spec 滞留 verified 需人工解锁）。
+
+        与 fast-track 版的差异仅在证据来源：repair agent 自身结果写在 worktree
+        侧（worker 派发前 unlink 的 ``.fenix-run-result.json``），门禁要的
+        implementer 结果在主树共享文件——故此处先读共享文件、stamp 严格匹配
+        本 spec 才经 ``_write_impl_result_snapshot`` 落 per-spec 快照（不匹配
+        = 已被其它 spec 覆盖，宁缺勿错：误快照会把他 spec 证据钉成本 spec
+        门禁证据，缺失面由门禁 fail-closed 兜底）；随后
+        ``_cleanup_shared_result_file`` 清理共享文件（helper 内部自带同款
+        stamp 严格校验与 TOCTOU 复核，非本 spec 不动），无快照可落时同样
+        安全空转。两段均失败仅 WARNING 不阻塞（fail-open）。
+        """
+        data = None
+        try:
+            shared = self._pm.project_root / ".fenix" / ".fenix-run-result.json"
+            if shared.exists():
+                loaded = json.loads(shared.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and loaded.get("spec") == spec_name:
+                    data = loaded
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            # 损坏/不可读共享文件：不快照（读取侧 fail-closed 兜底拒绝），不放大
+            data = None
+        if data is not None:
+            try:
+                self._pm._write_impl_result_snapshot(spec_name, data)
+            except Exception as e:  # noqa: BLE001 —— 快照失败不放大收口
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"{warn_prefix} impl-result 快照写入失败 '{spec_name}'"
+                    f"（非阻塞）: {type(e).__name__}: {e}",
+                )
+        # 清理独立于快照：helper 自带 stamp 严格校验（非本 spec 不动）+ 摘除后
+        # 复核（TOCTOU），失败仅 WARNING 非阻塞（对齐 fast_track 5a3353e789bf
+        # 同款包裹口径：其 except 面不覆盖 UnicodeDecodeError，此处外层再兜）。
+        try:
+            self._pm._cleanup_shared_result_file(spec_name)
+        except Exception as e:  # noqa: BLE001 —— 清理失败不放大收口
+            self._pm.logger.warning(
+                "pm_engine",
+                f"{warn_prefix} 共享结果文件清理失败 '{spec_name}'（非阻塞，"
+                f"残留由 stamp 严格校验兜底）: {type(e).__name__}: {e}",
+            )
+
     def _run_repair_worker(self, spec_name: str, wt_path, branch: str, merge_info) -> None:
         """repair worker：派发 repair agent → re-merge-back → 状态推进。
 
@@ -955,6 +1007,16 @@ class PRepairLaneMixin:
                         spec_name,
                         self._repair_closeout_updates(r, branch),
                     )
+                    # impl-result per-spec 快照（code-review item 3a32854f071f，
+                    # 对齐 fast_track._fast_track_snapshot_and_cleanup 收口口径）：
+                    # fast-track 顺延进 repair 链的 spec，链路期间主树共享结果
+                    # 文件可被其它 spec 成功覆盖，收口不落快照则 verified→done
+                    # 门禁 fail-closed 误拦「run 证据缺失」。stamp 严格匹配才
+                    # 快照（已被覆盖则不动，门禁 fail-closed 兜底），见 helper
+                    # docstring。与下方收尾点同款非阻塞包裹。
+                    self._snapshot_impl_result_from_shared(
+                        spec_name, "repair 链成功收口"
+                    )
                     # 锚点已落盘（branch/implementer_run 已写入 STATE），此时才清理
                     # repair worktree 载体（1.4 顺序修复：先写锚点、后删载体）。
                     # dev-server 收割经门面单跳（code-review item 227d772b3847）。
@@ -1072,6 +1134,14 @@ class PRepairLaneMixin:
                             f"跳过收口字段回写，保留计数与 error 现场"
                             f"待收口重试/审计",
                         )
+                    # impl-result per-spec 快照（code-review item 3a32854f071f）：
+                    # 异常恢复尾段与主成功尾段同属链成功收口（_repair_closeout_updates
+                    # docstring：两尾段共用单一字段表）——主尾段在快照点之前异常
+                    # 落入本恢复路径时同样推进 implemented + 置 implementer_run，
+                    # 不补快照则同一门禁误拦面复现。语义与写点同主尾段。
+                    self._snapshot_impl_result_from_shared(
+                        spec_name, "repair 链成功收口（异常恢复尾段）"
+                    )
                     try:
                         # verify 单飞守卫同上（evo-add-verify-dispatch-single-flight
                         # 1.3）：异常恢复尾段与成功尾段共用 _enqueue_front 守卫入口。
@@ -1679,19 +1749,31 @@ class PRepairLaneMixin:
             # except 兜底内（4ba308cf06fe），freeze_for_human 裸调抛错会从失败
             # 收尾路径再冒出、穿出 worker 线程，冻结转人工不落地、spec 悬置。
             # 失败仅 WARNING 并改走下方 ready 重派路径兜底（admin_monitor 亦可兜底）。
+            # 计数文案经 queue.freeze_counter_note 单点消费（code-review item
+            # 693d588433fe，补齐该方法 docstring 声明覆盖面漏接的 repair 车道）：
+            # 已试次数取真实计数器 retries，MUST NOT 硬编码为上限——越限形态
+            # （retries > max_r，解冻未清零残留等历史成因）恒显上限值会与同事件
+            # evidence 的 retries={retries} 自相矛盾、误导人工裁决（2026-11-08~10
+            # cloud-phone 越限 4/3、5/3 形态实证）。方法内惰性 import：queue.py
+            # 顶层反向 import 本文件（_max_retries 等），模块级引会成环（同文件
+            # _fallback_after_repair 尾部 read_spec_mode 惰性 import 同款先例）。
+            from core.pm_engine.dispatch.queue import freeze_counter_note
+
+            counter_note = freeze_counter_note(retries, max_r)
             try:
                 self._pm.state_machine.freeze_for_human(
                     spec_name,
                     error=(
-                        f"原状态 {orig_status} · 实现尝试连续 {max_r} 次失败"
-                        f"（含 repair 通道）— 已冻结转人工，需人工检查。"
-                        f"最近失败：{full_error[:400]}"
+                        f"原状态 {orig_status} · 实现尝试连续失败"
+                        f"（{counter_note}，含 repair 通道）— 已冻结转人工，"
+                        f"需人工检查。最近失败：{full_error[:400]}"
                     ),
                     signal_type="redispatch_loop_detected",
                     severity="major",
                     description=(
-                        f"'{spec_name}' 实现尝试连续 {max_r} 次失败（含 repair 通道）"
-                        f"已达 agents.max_retries 上限，自动重试终止——已冻结转人工处置"
+                        f"'{spec_name}' 实现尝试连续失败（{counter_note}，"
+                        f"含 repair 通道）已达 agents.max_retries 上限，"
+                        f"自动重试终止——已冻结转人工处置"
                     ),
                     evidence=(
                         f"spec={spec_name}; retries={retries}; max_retries={max_r}; "
@@ -1713,7 +1795,11 @@ class PRepairLaneMixin:
             else:
                 self._pm.logger.error(
                     "pm_engine",
-                    f"repair 链回退重试耗尽 '{spec_name}'：{full_error[:200]} — "
+                    # 计数口径对齐 queue.py 同场景「（{retries}/{max_r}，…）」
+                    # （code-review item 693d588433fe）：日志携带真实计数器值，
+                    # 与冻结文案 counter_note 及 evidence 字段三方一致。
+                    f"repair 链回退重试耗尽 '{spec_name}'"
+                    f"（{retries}/{max_r}）：{full_error[:200]} — "
                     f"冻结转人工，不再重派",
                 )
                 return
