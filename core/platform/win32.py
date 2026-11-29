@@ -585,7 +585,9 @@ def _pid_alive(pid: int) -> bool:
     与 linux 后端 pid_alive_signal 的入参转换收口口径对齐。"""
     try:
         pid = int(pid)
-    except (TypeError, OSError, ValueError):
+    except (TypeError, OSError, ValueError, OverflowError):
+        # OverflowError 同口径（int(inf) 非 ValueError，4d631e6c6be2）——
+        # inf 型 float pid 同走「目标不存在」False 分支，不裸上抛穿透布尔契约。
         return False
     try:
         import psutil
@@ -856,9 +858,10 @@ def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) 
     """
     try:
         target_pid = int(target_pid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         # 非数值目标 pid（None/str 形态）：与非正 pid 拒绝分支同出口
-        # （code-review item 3fb18dd7a86c），按「目标不存在」语义返回 False
+        # （code-review item 3fb18dd7a86c），按「目标不存在」语义返回 False。
+        # OverflowError 同口径（int(inf) 非 ValueError，4d631e6c6be2）。
         _logger.warning(
             "kill_tree self-guard: caller=%s 非数值目标 pid=%r（替身怪值误杀面）"
             " — 拒绝击杀，按目标不存在静默返回",
