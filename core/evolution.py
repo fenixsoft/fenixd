@@ -35,6 +35,10 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from core import fs_utils
 from core import timelib
 from core.fs_utils import with_file_lock as _with_lock  # 锁原语公共归属 fs_utils（item 1a8a9328767b），别名保留内部调用面
+# SPEC 名正则单源（code-review item 646ae9d116e4）：本链路引用宽松中间态
+# 契约 KEBAB_LOOSE_RE（与 spec_gen/signals 侧权威名 KEBAB_RE 的差异、保留
+# 宽松形态的取舍见 core/spec_naming.py 常量注释）。
+from core.spec_naming import KEBAB_LOOSE_RE
 # todo.md 结构契约单源（code-review item 8455037f0c1f）：日期/小节标题正则、
 # 空小节占位、条目四字段标签统一从 core/todo_format.py 别名导入，本模块
 # （解析方）与 core/self_review.py（写入方）同源引用，MUST NOT 另立同值副本。
@@ -87,11 +91,14 @@ _FIELD_LABEL_SET = frozenset(label for label, _k in _FIELD_LABELS)
 _FIELD_LABEL_MAP = dict(_FIELD_LABELS)
 _FIELD_RE = re.compile(r"^ {2,}-\s+([^：]+)：(.*)$")
 
-# SPEC 名 / capability 合法性（fenix-new 同源正则）。结尾锚用 \Z 而非 $：
-# Python 的 $ 亦匹配串尾换行符之前，$ 会放行带尾部换行的 name/capability
-# （agent 产出 JSON 携带 \n），进而以带换行的目录名落盘、以 ``evo-<name>\n``
-# 注册进 STATE（code-review item bd2227732d7e）。
-_KEBAB_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
+# SPEC 名 / capability 合法性：单源引用 core.spec_naming.KEBAB_LOOSE_RE
+# （宽松中间态契约，code-review item 646ae9d116e4 收口）。原「fenix-new
+# 同源正则」表述已失真：fenix-new 写入方 spec_gen 现引用权威正则
+# KEBAB_RE，与本链路保留的宽松形态（agent 侧契约见 agents/evolution.md）
+# 并非同值；两者差异与结尾锚 \Z 而非 $ 的理由（$ 会放行 agent 产出 JSON
+# 携带 \n 的尾部换行，以带换行目录名落盘并注册进 STATE，
+# bd2227732d7e）见 spec_naming 常量注释。
+_KEBAB_RE = KEBAB_LOOSE_RE
 
 # 条目 id 形态即 item_id 产出的 12 位小写 hex：契约层对 agent 产出字符串 id
 # 一律摘除、由落库侧按 item_id 复算回落（code-review item 85122b11ef03，
@@ -1945,7 +1952,14 @@ def ingest_item(item: dict, project_root) -> str:
     base["status"] = "pending"
     # pending 是 ingest_item 批量路径的收口回写：helper 恒传 commit=False，
     # 由编排层批末 commit_todo_marker 合并提交（避免逐条提交风暴）
-    return _guarded_write(base)
+    status = _guarded_write(base)
+    if status in ("accepted", "auto_accepted", "rejected"):
+        # code-review item 48637b34a200：写回前已被并发置终态（helper 的
+        # terminal 分支跳过写回）时，刚物化的草稿目录不再有人认领——与
+        # lint 违规分支同口径清理（gitignored 暂存区，ignore_errors 尽力
+        # 删除；接受/拒绝路径自身通常已删草稿，此处兜底残余交错窗口）。
+        shutil.rmtree(d, ignore_errors=True)
+    return status
 
 
 # ── 任务 3.4：SPEC 名生成与冲突消解 ────────────────────────────────

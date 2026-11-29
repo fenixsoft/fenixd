@@ -983,7 +983,7 @@ def _render_assertion_exempt_section(report) -> list:
     历史报告无 assertion_triage 字段时小节缺省（design D4，向后兼容）。
     """
     from core.verdict_check import (
-        _scenario_id_of,
+        scenario_id_of,
         exempted_assertions,
         triage_entries,
     )
@@ -1006,10 +1006,10 @@ def _render_assertion_exempt_section(report) -> list:
         if isinstance(sc, dict):
             # code-review a4791e93ee77：数字 id 0 属合法 falsy 值，``or`` 链
             # 会吞成 "-"，与 exempted_assertions 产出的归一 id（
-            # verdict_check._scenario_id_of 对 0 返回 "0"）错位，ctx_missing
+            # verdict_check.scenario_id_of 对 0 返回 "0"）错位，ctx_missing
             # 查表恒落默认 True 误标「证据不全」——复用同一助手归一，渲染与
             # 查表口径必然一致。
-            sid = _scenario_id_of(sc, "-")
+            sid = scenario_id_of(sc, "-")
             ctx_missing[sid] = not _has_parallel_context(sc)
     lines = ["", "## 断言级豁免清单", ""]
     lines.append(
@@ -1058,7 +1058,7 @@ def _has_parallel_context(sc) -> bool:
 
 
 def _render_scenarios_table(report) -> list:
-    from core.verdict_check import _scenario_id_of
+    from core.verdict_check import scenario_id_of
 
     scenarios = (report or {}).get("scenarios")
     if not isinstance(scenarios, list) or not scenarios:
@@ -1070,8 +1070,8 @@ def _render_scenarios_table(report) -> list:
         if not isinstance(sc, dict):
             continue
         # code-review a4791e93ee77：同上方豁免清单口径，场景列经
-        # _scenario_id_of 归一（数字 id 0 不再被 ``or`` 链吞成 "-"）
-        sid = _md_cell(_scenario_id_of(sc, "-"))
+        # scenario_id_of 归一（数字 id 0 不再被 ``or`` 链吞成 "-"）
+        sid = _md_cell(scenario_id_of(sc, "-"))
         desc = _md_cell(sc.get("description") or "-")
         status = _md_cell(sc.get("status") or "-")
         # 采纳处强制重写的场景标注「已修正」(add-verdict-evidence-taxonomy D3)
@@ -1269,17 +1269,17 @@ def render_verification_report(
     if status == "bug-found":
         if bugs:
             # 从 report.json 摘取每个场景的结构化证据，供 bug 章节引用（不重复渲染）。
-            # id 归一收口 _scenario_id_of（code-review item ac45f78ce6ed，对齐
+            # id 归一收口 scenario_id_of（code-review item ac45f78ce6ed，对齐
             # 本模块其余三处既有归一口径）：``or`` 链把数字 0 的合法 scenario_id
             # 吞成 ""，_render_bugs_section 侧 str(sid)="0" 查表恒 miss，结构化
             # 证据引用退化为重复渲染 judge 稀疏 evidence。
-            from core.verdict_check import _scenario_id_of
+            from core.verdict_check import scenario_id_of
 
             scenario_evidence = {}
             for sc in (report or {}).get("scenarios", []) or []:
                 if not isinstance(sc, dict):
                     continue
-                sid = _scenario_id_of(sc, "")
+                sid = scenario_id_of(sc, "")
                 ev = sc.get("evidence")
                 if sid and isinstance(ev, dict):
                     scenario_evidence[sid] = ev
@@ -1833,7 +1833,7 @@ def verdict_failed_ids(report, run_result=None) -> list:
     误判稳定而复用裁决（防御性：引擎产物正常都带 id，位置或数量一变集合
     即不同 → 保守不复用）。
     """
-    from core.verdict_check import _scenario_id_of
+    from core.verdict_check import scenario_id_of
 
     scenarios = _resolve_scenarios(
         report if isinstance(report, dict) else None, run_result
@@ -1849,7 +1849,7 @@ def verdict_failed_ids(report, run_result=None) -> list:
             # exempted_assertions 的 id 归一口径漂移——复用同一助手归一
             # （仅 None 才回退 id；None/空串才落序号占位，多个缺 id 失败
             # 场景仍不坍缩）
-            ids.add(_scenario_id_of(sc, f"__index_{i}"))
+            ids.add(scenario_id_of(sc, f"__index_{i}"))
     return sorted(ids)
 
 

@@ -43,6 +43,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from core.fs_utils import with_file_lock
+# SPEC 名正则单源（code-review item 646ae9d116e4）：本链路引用宽松中间态
+# 契约 KEBAB_LOOSE_RE（_slugify 产物允许前导数字，权威名 KEBAB_RE 会拒掉
+# 既有合法 slug），差异与取舍见 core/spec_naming.py 常量注释。
+from core.spec_naming import KEBAB_LOOSE_RE
 from core.timelib import now_local, parse_ts
 
 _logger = logging.getLogger("fenixd.code_review")
@@ -2221,10 +2225,12 @@ def clear_pending_writeoff(project_root) -> None:
 
 # ── 修复 SPEC 生成（复用 evolution 链路，分组 6） ──────────────────
 
-# 结尾锚用 \Z 而非 $：$ 亦匹配串尾换行符之前，会放行带尾部换行的 slug，
-# 与 evolution._KEBAB_RE 同源口径（code-review item bd2227732d7e）。
-# 当前 slug 恒出自 _slugify，防御一致性对齐防止两侧命名校验再分叉。
-_KEBAB_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
+# 单源引用 core.spec_naming.KEBAB_LOOSE_RE（宽松中间态契约，与 evolution
+# 链路同源收口，code-review item 646ae9d116e4；结尾锚 \Z 而非 $ 的理由与
+# 保留宽松形态的取舍——_slugify 产物允许前导数字，权威正则会拒掉既有
+# 合法 slug——见该模块常量注释）。当前 slug 恒出自 _slugify，防御一致性
+# 对齐防止两侧命名校验再分叉。
+_KEBAB_RE = KEBAB_LOOSE_RE
 
 
 def _spec_yaml_content(created: str) -> str:

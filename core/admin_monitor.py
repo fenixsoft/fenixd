@@ -5227,7 +5227,10 @@ class AdminMonitor:
         # _lifecycle_backfilled 首轮语义：通道一异常不置位时下轮重试，回填本身
         # 幂等——已带 cause 的记录跳过）：无 cause 字段的未处理告警按
         # SIGNAL_CAUSE_MAP 高置信封闭映射补注根因；映射外保持 unknown、不参与
-        # supersede。异常只记日志不阻断双通道（对齐本函数逐段 try 兜底风格）。
+        # supersede。异常只记日志不阻断双通道（对齐本函数逐段 try 兜底风格），
+        # 但通道零自身失败同样不消耗一次性标志（item 37be96ecf26d，成败经
+        # cause_backfill_failed 传入通道一的置位判定）。
+        cause_backfill_failed = False
         try:
             if not self._lifecycle_backfilled:
                 cause_backfilled = self.store.backfill_causes(SIGNAL_CAUSE_MAP)
@@ -5239,6 +5242,7 @@ class AdminMonitor:
                         "governance 4.6）",
                     )
         except Exception as e:
+            cause_backfill_failed = True
             self.logger.warning(
                 "admin_monitor", f"alert cause 回填失败（跳过）: {e}"
             )
@@ -5296,8 +5300,12 @@ class AdminMonitor:
             # 消耗标志，下一轮巡检仍以 backfill=True 重试一次——否则 daemon
             # 启动首轮异常即令无 trigger 字段存量条目的一次性回填在本
             # 生命周期内永久丢失。pending 为空 = 零判定零写回，同值置位
-            # （3caf5598dc97 两分支同值约定不变）。
-            self._lifecycle_backfilled = True
+            # （3caf5598dc97 两分支同值约定不变）。通道零同款纪律（item
+            # 37be96ecf26d）：cause 回填自身异常同样不置位——否则其失败只
+            # 记 WARNING 而标志仍被通道一消耗，存量 cause 回填在本生命周期
+            # 内永不重试。
+            if not cause_backfill_failed:
+                self._lifecycle_backfilled = True
         except Exception as e:
             self.logger.warning(
                 "admin_monitor", f"alert lifecycle spec 附着通道失败（跳过）: {e}"
@@ -8562,6 +8570,8 @@ class AdminMonitor:
         - 未落地 → 发升级告警（处置声称与落地不符）+ 处置记录标记无效
           （``receipt_landing=invalid``，不记成功语义）+ 回执一次性消费清除
           （不逐轮重复烧告警；告警链保持未闭环，人工裁决是唯一出路）。
+          升级告警先落盘、确认写入成功后才消费清除回执（item f91105669fde
+          先落盘后消费）；告警写入失败时回执保留，下一轮重新核验并重试。
 
         返回本轮发出的告警数（审计/测试）。逐回执异常只记日志不阻断。
         """
@@ -8571,6 +8581,21 @@ class AdminMonitor:
         now = time.time()
         alerted = 0
         for spec, handle in list(receipts.items()):
+            if not isinstance(handle, dict):
+                # 畸形句柄守卫（item 4515729b0036）：单个 spec 的句柄值被
+                # 写成字符串/数字/列表等非 dict 形态（手工损坏或旧版残留，
+                # _load_env_fix_state 只归一顶层形态、逐值不校验）时
+                # handle.get 抛 AttributeError 且无逐项兜底，本轮起整段校验
+                # 挂载点每轮失败、损坏条目永不被清理——按畸形数据走既有
+                # 消费清除口径留 WARNING 痕，与下方 created_at 畸形分支及
+                # _consume_env_fix_reverify_rechecks 的逐标记异常隔离同族。
+                clear_env_fix_receipt(self.project_root, spec)
+                self.logger.warning(
+                    "admin_monitor",
+                    f"处置回执句柄形态非法 '{spec}'"
+                    "（非 dict 畸形数据消费清除，不再逐轮阻断校验）",
+                )
+                continue
             try:
                 window = float(
                     handle.get("window_minutes")
@@ -8630,14 +8655,18 @@ class AdminMonitor:
                     f"处置回执落地核验通过 '{spec}': {evidence}（回执已消费）",
                 )
                 continue
-            # 未落地：处置标记无效 + 升级告警 + 回执一次性消费
+            # 未落地：处置标记无效 + 升级告警 + 回执一次性消费。告警先落盘
+            # （item f91105669fde）：旧次序先消费清除回执再写告警，append
+            # 失败时校验失败事实随回执永久丢失且不可重试——改为 append 确认
+            # 落地后才消费清除回执（对齐「先落盘后消费/登记」次序纪律），
+            # append 抛错或拒写返回 None（item 2570ca391771 未落地口径）时
+            # 保留回执，下一轮重新核验并重试告警；「不逐轮重复烧告警」的
+            # 一次性消费语义只对已成功落盘的告警成立。
             self._mark_env_fix_receipt_landing(
                 run_id, "invalid", "判定窗内无预期迁移亦无预期类型 run 派发"
             )
-            clear_env_fix_receipt(self.project_root, spec)
-            alerted += 1
             try:
-                self.store.append(attach_trigger({
+                written = self.store.append(attach_trigger({
                     "kind": ESCALATION,
                     "signal_type": "env_fix_receipt_unverified",
                     "spec": spec,
@@ -8669,8 +8698,19 @@ class AdminMonitor:
             except Exception as e:
                 self.logger.error(
                     "admin_monitor",
-                    f"处置回执未落地升级告警写入失败 '{spec}': {e}",
+                    f"处置回执未落地升级告警写入失败 '{spec}'"
+                    "（回执保留待下轮重试）: {e}",
                 )
+                continue
+            if written is None:
+                self.logger.error(
+                    "admin_monitor",
+                    f"处置回执未落地升级告警拒写（记录未落盘）'{spec}'"
+                    "（回执保留待下轮重试）",
+                )
+                continue
+            clear_env_fix_receipt(self.project_root, spec)
+            alerted += 1
         return alerted
 
     def _mark_env_fix_receipt_landing(self, run_id: str, landing: str,

@@ -1424,6 +1424,15 @@ class StateParser:
             # Match - key: value（键名允许小写字母/下划线/数字，支持 _token_warn_80
             # 等带数字的内部字段；原有键名均不含数字，放宽不影响既有解析）
             kv_match = re.match(r"^-\s+([a-z_][a-z0-9_]*):\s*(.*)$", line)
+            # 形如字段行但键名含大写的行（code-review item 3eb64c465f85）：
+            # kv 正则仅接受小写键名，该形态既不被收编、也不落入下方孤立字段行
+            # 告警分支（后者以 kv_match 命中为前提），被无痕跳过——status 大写
+            # 时条目还会因「status 缺失」在 _admit_entry 被整条丢弃。与同文件
+            # 其他损坏形态的「丢弃必留痕」纪律对齐，此处先行捕获供尾部留痕。
+            _badkey_kv_match = (
+                None if kv_match
+                else re.match(r"^-\s+([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
+            )
             if kv_match and current_name:
                 key = kv_match.group(1)
                 value = _unescape_state_value(kv_match.group(2).strip())
@@ -1624,6 +1633,21 @@ class StateParser:
                     "state_machine",
                     f"跳过首个标题行之前的孤立字段行 '- {kv_match.group(1)}: "
                     f"{kv_match.group(2).strip()}' —— 下个写者将把它从 STATE.md 移除",
+                )
+            elif _badkey_kv_match and logger is not None:
+                # code-review item 3eb64c465f85：键名含大写的字段行（如手工
+                # 编辑写出的 "- Status: ready"）被 kv 正则拒绝——不被收编，
+                # status 大写时条目还会因「status 缺失」在 _admit_entry 被整条
+                # 丢弃，且上方孤立字段行告警分支以 kv_match 命中为前提对此
+                # 不告警，丢弃无痕。与同文件其他损坏形态同纪律补丢弃留痕
+                # warning，不改变丢弃行为；logger=None（脚本/测试直调）自然
+                # 静默。
+                logger.warning(
+                    "state_machine",
+                    f"跳过键名不合规范（含大写）的字段行 "
+                    f"'- {_badkey_kv_match.group(1)}: "
+                    f"{_badkey_kv_match.group(2).strip()}' —— 未被收编，"
+                    f"下个写者将把它从 STATE.md 移除",
                 )
 
         # Don't forget the last entry
@@ -3160,10 +3184,22 @@ class StateMachine:
                 if project_root is None:
                     project_root = _auto_root
                 if worktree_manager is None:
+                    from core.config import ConfigLoader
                     from core.worktree_manager import WorktreeManager
 
+                    # worktree 基目录与 daemon 同源（code-review item
+                    # c191dc5dd4ce）：按 worktree.base_dir 配置拼项目根（用户级
+                    # +项目级深合并后点号读取，与 fenixd.py 同参），缺省
+                    # .claude/worktrees。此前恒取 .fenix 会把载体重建的续做
+                    # worktree 建进运行时状态目录，脱离 daemon 按基目录枚举的
+                    # stale_sweep/cleanup 管理面。配置解析失败由外层 except
+                    # 降级（已有 WARNING 留痕）。
                     worktree_manager = WorktreeManager(
-                        base_dir=_auto_root / ".fenix",
+                        base_dir=_auto_root / ConfigLoader.get(
+                            ConfigLoader.resolve_config(_auto_root),
+                            "worktree.base_dir",
+                            ".claude/worktrees",
+                        ),
                         project_root=_auto_root,
                         logger=None,
                     )
@@ -4065,9 +4101,9 @@ class StateMachine:
 
         取消保持复查（code-review 73cc6d5997d4）：与 frozen 同款出口——人工
         取消保持写 ``_cancelled_hold=True`` 时有意不改 status（status/error/run
-        字段原样保留），status 复查拦不住这种并发写；本路径恢复写恒含 status，
-        照常应用会把该标记清回 False 并推进状态，故锁内一并复查该标记，在场
-        即整体跳过本写。
+        字段原样保留），status 复查拦不住这种并发写；本路径多数调用点的恢复写
+        含 status，照常应用会把该标记清回 False 并推进状态，故锁内一并复查该
+        标记，在场即整体跳过本写。
 
         快照 status 一致性复查（code-review 540f478356de）：同一窗口内该 spec
         若已被并发推进出快照中断态（boot 期 dashboard/admin 独立进程可写，如
@@ -4078,8 +4114,10 @@ class StateMachine:
         recovered」口径处置。
 
         单条目写语义仍单源 ``_apply_updates_entry``（不复制第二份）；本路径
-        已排除冻结、恢复写恒含 status（不会被剥离），applied 必有生效字段，
-        无需复刻 update_spec 的零写入口径。
+        已排除冻结，多数调用点的恢复写含 status（不会被剥离）；排程重验到期
+        清理调用点（recover_interrupted TESTING 分支）仅传
+        REVERIFY_STATE_RESET_FIELDS 三个排程字段、不含 status，applied 同样
+        必非空——无需复刻 update_spec 的零写入口径。
         """
         applied: dict = {}
         skip: dict = {}
@@ -4095,10 +4133,12 @@ class StateMachine:
             if entry.get("_cancelled_hold"):
                 # 取消保持复查（code-review 73cc6d5997d4）：人工取消保持写入
                 # _cancelled_hold=True 时有意不改 status（status/error/run 字段
-                # 原样保留），status_drift 复查拦不住这种并发写；本路径恢复写
-                # 恒含 status，照常应用会经 _apply_updates_entry 把标记清回
-                # False 并推进状态——人工「随根因修复一并重派」的决策不被恢复
-                # 链路静默覆盖，整体跳过本写，跳过事实带出锁外。
+                # 原样保留），status_drift 复查拦不住这种并发写；本路径多数
+                # 调用点的恢复写含 status，照常应用会经 _apply_updates_entry
+                # 把标记清回 False 并推进状态（排程重验到期清理调用点仅传
+                # 排程字段、不含 status，本复查对其为冗余守卫）——人工「随
+                # 根因修复一并重派」的决策不被恢复链路静默覆盖，整体跳过本写，
+                # 跳过事实带出锁外。
                 skip["cancelled_hold"] = True
                 return False, False
             if entry.get("status") != snapshot_status:
@@ -5256,7 +5296,9 @@ class StateMachine:
                     f"{_snap.get('implementer_run')!r}，最新 branch="
                     f"{_fresh.get('branch')!r}/implementer_run="
                     f"{_fresh.get('implementer_run')!r}）——放弃恢复续做回写，"
-                    f"回落清空重建路径，以最新条目为准",
+                    f"回落清空重建路径；清空重建按既有字段集硬清 "
+                    f"branch/implementer_run、不复核本处最新值（code-review "
+                    f"item 4008031b72ad），窗口内并发改写的最新锚点不被保留",
                 )
                 return False
             self.logger.warning("state_machine", f"SPEC not found: {name}")
