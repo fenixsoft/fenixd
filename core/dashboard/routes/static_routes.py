@@ -421,6 +421,17 @@ class H10StaticRoutesMixin:
                              sub_path: str) -> None:
         from core.dashboard import uidebug_proxy
 
+        # 点段守卫（code-review item 5d660bb39b5c）：与注册侧 normalize_entry
+        # 同一威胁模型——sub_path 任一段为「.」「..」即拒绝；原始与 unquote
+        # 形态都查（%2e%2e 经上游归一化同样逃出 target base 前缀），反斜杠按
+        # 注册侧口径视作段分隔。越界按本文件对非法路径的既有语义答 403。
+        unquoted_sub = urllib.parse.unquote(sub_path).replace("\\", "/")
+        if any(s in (".", "..") for s in
+               sub_path.replace("\\", "/").split("/")
+               + unquoted_sub.split("/")):
+            self._error(403, "Forbidden")
+            return
+
         ctx = self._uidebug_session_ctx(project_name, session)
         if ctx is None:
             return
