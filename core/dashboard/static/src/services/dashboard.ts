@@ -3672,6 +3672,8 @@ export interface UpdateTargetStatus {
     string,
     { plugin_root: string | null; version: string | null; form: string }
   >;
+  /** desktop profile 检出清单（design D6：编排不自动改写，需按文档手动） */
+  desktop_profiles?: string[];
 }
 
 /** 应用编排状态段（apply 段；phase 与后端 APPLY_PHASE_* 词表一致）。 */

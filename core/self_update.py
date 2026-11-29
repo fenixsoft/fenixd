@@ -913,6 +913,12 @@ def _check_plugins(profiles_dir, cfg: UpdateConfig,
            "remote_version": None, "remote_tag": None,
            "zip_url": None, "update_available": False,
            "profiles": state.get("profiles") or {}}
+    # desktop profile 检出清单（design D6：编排不自动改写 desktop——Electron
+    # 桌面版专属管理）。前端据此渲染手动更新指引，避免「已自动更新至 X」的
+    # 完成文案与表格「可更新」状态互相矛盾（2026-11-29 用户实测反馈）。
+    seg["desktop_profiles"] = sorted(
+        name for name, info in (state.get("profiles") or {}).items()
+        if name == "desktop" and info.get("version"))
     if not state.get("version"):
         seg["reason"] = (
             "未在任何 dsh profile 中发现 link: 指向 dsh-plugins-* 的插件"

@@ -108,6 +108,19 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     return () => clearInterval(timer);
   }, [load, applyActive]);
 
+  // 换装成功后自动刷新一次：dashboard 前端 bundle 已换血，旧 SPA 按需加载
+  // 旧 hash 的 lazy chunk 必然 404（"Loading chunk N failed"——2026-11-29
+  // 用户实测）。延迟 3s 让用户读一眼完成卡；刷新后 status 持久层不变，
+  // 完成卡照常回放（reloadedRef 防 StrictMode 双执行重复刷新）。
+  const reloadedRef = useRef(false);
+  useEffect(() => {
+    if (data?.apply?.phase === 'success' && !reloadedRef.current) {
+      reloadedRef.current = true;
+      const t = setTimeout(() => window.location.reload(), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [data?.apply?.phase]);
+
   useEffect(() => {
     // 读侧失败静默（下载源区不渲染即可，不打断更新卡主链路）
     // 自定义草稿同步灌入当前值：config 里存着不匹配预设的手工镜像时 Radio
@@ -206,8 +219,17 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const fw = data?.framework ?? null;
   const plugins = data?.plugins ?? null;
   const apply = data?.apply ?? null;
-  const canApply = Boolean(
-    fw?.form === 'artifact' && fw.update_available && !applyActive,
+  // 可更新判定含插件边（v0.2.18 用户实测反馈：框架最新但插件可更新时按钮
+  // 被禁用、旁侧却显示插件「可更新 → v0.1.6」自相矛盾）。编排侧 is_newer
+  // 硬门保证重复点击幂等（框架已最新时只走插件边）。
+  const fwCanApply = fw?.form === 'artifact' && fw.update_available;
+  const pluginsCanApply = Boolean(plugins?.update_available);
+  const canApply = Boolean((fwCanApply || pluginsCanApply) && !applyActive);
+  // desktop profile 由 Electron 桌面版专属管理（编排 design D6 不自动改写）
+  // ——插件可更新且 desktop 检出时给出手动指引，避免「已更新至」文案与
+  // 表格「可更新」状态的视角矛盾（2026-11-29 用户实测反馈）。
+  const desktopPending = Boolean(
+    plugins?.update_available && plugins.desktop_profiles?.length,
   );
 
   const renderApplyState = (a: UpdateApplyState | null | undefined) => {
@@ -392,6 +414,17 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             },
           ]}
         />
+        {/* desktop profile 插件待手动更新提示（design D6：编排不自动改写
+            desktop profile——Electron 桌面版专属管理；v0.2.18 用户实测反馈
+            补页面级指引，消除「已更新至」与表格「可更新」的视角矛盾） */}
+        {desktopPending && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginTop: 16 }}
+            message={intl.formatMessage({ id: 'ops.update.pluginsDesktopManual' })}
+          />
+        )}
         {/* 下载源自选（2026-11-28 用户指令）：官方/镜像预设 Radio + 自定义
             输入。只读侧失败不渲染本区（mirrorData null）；保存写用户级
             config.yaml 的 update.mirror，对下一次「一键更新」即时生效 */}
@@ -471,7 +504,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               {intl.formatMessage({ id: 'ops.update.applyNow' })}
             </Button>
           )}
-          {fw?.form === 'artifact' && !fw.update_available && (
+          {fw?.form === 'artifact' && !fwCanApply && !pluginsCanApply && (
             <Typography.Text type="secondary">{intl.formatMessage({ id: 'ops.update.upToDateNoApply' })}</Typography.Text>
           )}
         </Space>

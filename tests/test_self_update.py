@@ -294,6 +294,50 @@ class TestDetectPluginsState:
         assert state["profiles"]["broken"]["version"] is None
 
 
+class TestCheckPluginsDesktopProfiles:
+    """_check_plugins 的 desktop_profiles 检出（v0.2.18 用户实测反馈）。"""
+
+    def _fake_release(self, monkeypatch):
+        import core.self_update as su
+
+        class FakeInfo:
+            tag_name = "v0.1.6"
+            zip_url = "https://github.com/fenixsoft/dsh-plugins/releases/download/v0.1.6/dsh-plugins-v0.1.6.zip"
+
+        monkeypatch.setattr(su, "fetch_latest_release", lambda *a, **k: FakeInfo())
+
+    def _write_profile(self, home, name, tag):
+        pdir = home / "profiles" / name
+        pdir.mkdir(parents=True)
+        (pdir / "package.json").write_text(json.dumps({
+            "dependencies": {
+                "fenix-dsh-auth": f"link:/opt/plugins/dsh-plugins-{tag}/fenix-dsh-auth",
+            },
+        }), encoding="utf-8")
+
+    def test_desktop_profile_detected(self, tmp_path, monkeypatch):
+        self._fake_release(monkeypatch)
+        import core.self_update as su
+
+        home = tmp_path / ".dsh"
+        self._write_profile(home, "fenix", "v0.1.5")
+        self._write_profile(home, "desktop", "v0.1.5")
+        seg = su._check_plugins(home / "profiles", su.UpdateConfig(),
+                                http_get=lambda *a, **k: (200, b""))
+        assert seg["update_available"] is True
+        assert seg["desktop_profiles"] == ["desktop"]
+
+    def test_no_desktop_profile_empty_list(self, tmp_path, monkeypatch):
+        self._fake_release(monkeypatch)
+        import core.self_update as su
+
+        home = tmp_path / ".dsh"
+        self._write_profile(home, "fenix", "v0.1.5")
+        seg = su._check_plugins(home / "profiles", su.UpdateConfig(),
+                                http_get=lambda *a, **k: (200, b""))
+        assert seg["desktop_profiles"] == []
+
+
 class TestVersionCompare:
     def test_numeric_not_lexicographic(self):
         assert compare_versions("v0.1.7", "v0.1.10") == -1
