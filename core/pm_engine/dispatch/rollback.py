@@ -88,6 +88,16 @@ def _normalized_positive_float_value(cfg, key: str, default, pm):
     return v
 
 
+# 退避窗上限封顶（code-review item c304c26d51fa）：归一链只拒绝布尔/不可转
+# 数值/NaN/inf/非正数，有限大正值（如 1e300）穿透全部防线，经消费点
+# ``max(1, int(v))`` 写入 ``_dispatch_backoff_until`` 后，消费者
+# ``_dispatch_backoffed`` 的 isfinite 守卫只拦 inf、拦不住有限大值——
+# until_f > time.time() 恒真，该 spec 的防振荡窗变成事实永久停派，正是
+# 本文件注释中「持续损坏造成永久停派」要防的形态。上限取 24h：挡住
+# 事实永久停派，同时给合法长退避留足空间。
+_DISPATCH_BACKOFF_MAX_SECONDS = 24 * 3600
+
+
 class RRollbackMixin:
     """R 失败回滚/诊断上报（design D1 表 B R 组）。"""
 
@@ -223,6 +233,20 @@ class RRollbackMixin:
         # 亚秒正值下限保护（code-review item 77be0cfcbe43），int 截断会把
         # 0<v<1 压成 0，退避窗立即过期、防振荡静默失效，故至少保留 1 秒。
         v = _normalized_positive_float_value(cfg, key, default, self._pm)
+        # 上限封顶（code-review item c304c26d51fa，常量定义见模块级
+        # _DISPATCH_BACKOFF_MAX_SECONDS）：超出即 WARNING 留痕回退缺省，
+        # 与既有非法值/读取异常守卫同向（logger getattr 守卫兼容仅注入
+        # _get_config 的测试替身）。
+        if v > _DISPATCH_BACKOFF_MAX_SECONDS:
+            logger = getattr(self._pm, "logger", None)
+            if logger is not None:
+                logger.warning(
+                    "pm_engine",
+                    f"配置 {key} 超上限（>{_DISPATCH_BACKOFF_MAX_SECONDS}s "
+                    "会造成事实永久停派），"
+                    f"回退缺省 {default}: {cfg!r}",
+                )
+            return default
         return max(1, int(v))
 
     def _frozen_recheck_core(
@@ -596,7 +620,11 @@ class RRollbackMixin:
                         spec_name,
                         {
                             "reviewer_run": None,
-                            "error": f"spec-review-incomplete: dispatch exception: {exc}",
+                            # 异常全文截断（code-review item 69556ca1095c，口径
+                            # 对齐同文件 34e4f7fd9c2c 既有 STATE 写点
+                            # str(exc)[:200]）：深层链式异常（携带完整 stderr/
+                            # 堆栈）无界写入会膨胀 STATE 条目拖累每次 read_all。
+                            "error": f"spec-review-incomplete: dispatch exception: {str(exc)[:200]}",
                             "_dispatch_backoff_until": backoff_until,
                         },
                     )
