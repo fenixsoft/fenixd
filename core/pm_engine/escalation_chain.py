@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.fs_utils import atomic_write_text
+from core.state_machine import FREEZE_ERROR_PREFIX, FROZEN_FIELD, SpecStatus
 from core.timelib import parse_ts
 
 # 日志组件名（logger.warning(component, message) 口径）
@@ -103,6 +104,29 @@ _SUBJECT_KEY_PRIORITY = (
 _TYPE_LEVEL_SUBJECT = "_type_level_"
 
 
+def _frozen_state(entry: dict) -> bool:
+    """spec entry 冻结态判定——对齐 engine.PMEngine._frozen_state 单源双判据。
+
+    frozen 结构化标记 OR legacy 文本契约（status=blocked 且 error 以
+    FREEZE_ERROR_PREFIX 开头）。code-review item a2a461c051d1：本模块
+    _spec_frozen/_close_chain_success 此前只查 frozen 结构化键，字段化之前
+    冻结且至今未解冻的存量 spec（仅 blocked+冻结 error）会被判未冻结——
+    冻结预检漏判放行即被 frozen-terminated 秒杀成空壳 run；处置闭环也不进
+    解冻分支。isinstance(err, str) 归一防非串 truthy error 抛 AttributeError
+    （engine 同款防御口径）。
+    """
+    if not isinstance(entry, dict):
+        return False
+    if entry.get(FROZEN_FIELD) is True:
+        return True
+    err = entry.get("error")
+    return (
+        entry.get("status") == SpecStatus.BLOCKED
+        and isinstance(err, str)
+        and err.startswith(FREEZE_ERROR_PREFIX)
+    )
+
+
 def chain_state_path(project_root) -> Path:
     """配额状态文件路径（.fenix/escalation_chain_state.json）。"""
     return Path(project_root) / ".fenix" / CHAIN_STATE_FILENAME
@@ -123,7 +147,14 @@ def load_chain_state(project_root, logger=None) -> dict:
     path = chain_state_path(project_root)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    # RecursionError：深嵌套（数千层）的合法字节序列使 json.loads 递归越栈
+    # 抛出，既非 ValueError 子类也非 OSError（item 2393ddc374d4）。不兜住会
+    # 击破本函数「缺失/损坏一律回空骨架」的 fail-open 契约——worker 链路被
+    # 兜成 chain-error（该链件配额复位/重派/终点上升全链失效），snapshot /
+    # reap_stale_inflight / chain_traces 等调用面无兜底，异常中断当轮巡检/
+    # 看板请求。同族读侧 recovery.py _load_recovery_watch 与 infra_breaker.py
+    # _load_state 均已兜住并注明同款逃逸路径（code-review item 1bafd4df72f0）。
+    except (OSError, ValueError, RecursionError):
         return _empty_state()
     if not isinstance(raw, dict) or raw.get("version") != CHAIN_STATE_VERSION:
         return _empty_state()
@@ -1565,9 +1596,11 @@ class EscalationChain:
         """spec 冻结态判定（fix-escalation-chain-watchdog-yield-gaps 1.3）。
 
         走既有 ``_resolve_state_machine`` 通路（与 _process observe_spec_status /
-        _close_chain_success 同源），读 spec entry 的 frozen 键。fail-open False
-        （状态机缺席/读取异常按未冻结放行——链可用性优先，误放行由 1.4 空壳
-        豁免兜底）。
+        _close_chain_success 同源），按模块级 ``_frozen_state`` 双判据判定
+        （frozen 结构化键 OR legacy 文本契约，对齐 engine._frozen_state 单源——
+        item a2a461c051d1 前只查 frozen 键，legacy 冻结存量被判未冻结漏判放行）。
+        fail-open False（状态机缺席/读取异常按未冻结放行——链可用性优先，
+        误放行由 1.4 空壳豁免兜底）。
         """
         if not spec or spec == "global":
             return False
@@ -1576,7 +1609,7 @@ class EscalationChain:
             return False
         try:
             entry = (sm.read_all() or {}).get(spec) or {}
-            return bool(entry.get("frozen"))
+            return _frozen_state(entry)
         except Exception:
             return False
 
@@ -1834,7 +1867,9 @@ class EscalationChain:
                 from core.state_machine import SpecStatus
 
                 entry = (sm.read_all() or {}).get(spec) or {}
-                if entry.get("frozen"):
+                # _frozen_state 双判据（item a2a461c051d1）：legacy 文本冻结件
+                # 处置成功同进解冻分支，不再保守留冻结待人工。
+                if _frozen_state(entry):
                     if status_after and status_after in SpecStatus.ALL:
                         side["unfrozen"] = bool(sm.unfreeze_spec(spec, status=status_after))
                         side["unfreeze_status"] = status_after if side["unfrozen"] else None
