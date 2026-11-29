@@ -1449,7 +1449,7 @@ export const enOverrides: Record<string, string> = {
   'ops.update.rollbackKept': 'A one-generation rollback copy ({dir}) has been kept; see docs/help/13-self-update.md to roll back.',
   'ops.update.pluginsUpdated': 'The new dsh-plugins version root ({version}) is in place; the desktop profile is managed by the desktop app — rebind it manually per docs/install.md §6c.',
   'ops.update.pluginsFailed': 'Plugin side failed: {err}',
-  'ops.update.refreshHint': 'The frontend was replaced by the swap — the page will reload in 3 seconds; refresh manually if it does not.',
+  'ops.update.refreshHint': 'The frontend was replaced by the swap — reload the browser to load it; if page assets fail to load (chunk errors), the app reloads itself once.',
   'ops.update.applyFailed': 'Update failed',
   'ops.update.applyFailedStage': 'Update failed (stage: {stage})',
   'ops.update.rollbackDone': 'Rolled back automatically to the pre-update version; service restored.',
@@ -1475,6 +1475,7 @@ export const enOverrides: Record<string, string> = {
   'ops.update.checkNow': 'Check now',
   'ops.update.applyNow': 'One-click update',
   'ops.update.pluginsDesktopManual': 'Desktop profile detected: plugin updates are managed by the desktop app (the orchestration never rewrites the desktop profile). Update desktop plugins manually per docs/install.md §6c.',
+  'ops.update.reloadNow': 'Reload now',
   'ops.update.upToDateNoApply': 'Up to date, nothing to update',
   // Download source selector (UpdatePanel; field-tested 2026-11-28, see docs/help/13-self-update.md)
   'ops.update.mirror.title': 'Download source',

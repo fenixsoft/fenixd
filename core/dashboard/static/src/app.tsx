@@ -67,6 +67,51 @@ export async function getInitialState(): Promise<{ projects: string[] }> {
  */
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+/**
+ * 换装残留兜底（fenix-auto-update 0.2.19）：自动更新 swap 后旧 SPA 还开着，
+ * 其按需加载的旧 hash chunk（SCRIPT/LINK 标签或 import() rejection）在新
+ * bundle 下必然 404，React 边界一崩组件树连同一切轮询定时器全死——刷新
+ * 逻辑必须挂在组件树之外的模块顶层才能在崩溃后仍然存活。捕获阶段监听
+ * （资源 error 不冒泡）；unhandledrejection 兜 import() 的 ChunkLoadError。
+ * sessionStorage 标志防循环：刷新一次后新 bundle 若仍缺 chunk（异常发布）
+ * 不再反复 reload。挂在模块加载最前，先于任何组件渲染。
+ */
+const CHUNK_RELOAD_FLAG = '__fenix_chunk_reload__';
+if (typeof window !== 'undefined' && !(window as { __fenixChunkReloadHooked__?: boolean }).__fenixChunkReloadHooked__) {
+  (window as { __fenixChunkReloadHooked__?: boolean }).__fenixChunkReloadHooked__ = true;
+  const looksLikeChunk = (url: string) =>
+    /(\.async\.|chunk|vendors|p__|t__)/.test(url || '');
+  const reloadForStaleChunk = () => {
+    try {
+      if (sessionStorage.getItem(CHUNK_RELOAD_FLAG)) return;
+      sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1');
+    } catch {
+      /* 隐私模式等 storage 异常：仍刷新，接受极小概率循环 */
+    }
+    window.location.reload();
+  };
+  window.addEventListener(
+    'error',
+    (ev) => {
+      const t = ev.target as (HTMLElement & { src?: string; href?: string }) | null;
+      if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+        const url = t.src || t.href || '';
+        if (looksLikeChunk(url)) reloadForStaleChunk();
+      }
+    },
+    true,
+  );
+  window.addEventListener('unhandledrejection', (ev) => {
+    const reason = (ev as PromiseRejectionEvent)?.reason as
+      | { name?: string; message?: string }
+      | string
+      | undefined;
+    const text =
+      typeof reason === 'string' ? reason : `${reason?.name || ''} ${reason?.message || ''}`;
+    if (/ChunkLoadError|Loading chunk/i.test(text)) reloadForStaleChunk();
+  });
+}
+
 /** antd locale 按生效语言档选择（add-framework-i18n-zh-en 1.1 D1 退化路径
  * 单点：umi locale.antd 联动生成的 ConfigProvider 在应用最外层，本侧
  * ThemeRoot 内层 ConfigProvider 内层覆盖外层——语言联动行为由本动态选择

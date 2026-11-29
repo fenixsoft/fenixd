@@ -108,19 +108,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     return () => clearInterval(timer);
   }, [load, applyActive]);
 
-  // 换装成功后自动刷新一次：dashboard 前端 bundle 已换血，旧 SPA 按需加载
-  // 旧 hash 的 lazy chunk 必然 404（"Loading chunk N failed"——2026-11-29
-  // 用户实测）。延迟 3s 让用户读一眼完成卡；刷新后 status 持久层不变，
-  // 完成卡照常回放（reloadedRef 防 StrictMode 双执行重复刷新）。
-  const reloadedRef = useRef(false);
-  useEffect(() => {
-    if (data?.apply?.phase === 'success' && !reloadedRef.current) {
-      reloadedRef.current = true;
-      const t = setTimeout(() => window.location.reload(), 3000);
-      return () => clearTimeout(t);
-    }
-  }, [data?.apply?.phase]);
-
   useEffect(() => {
     // 读侧失败静默（下载源区不渲染即可，不打断更新卡主链路）
     // 自定义草稿同步灌入当前值：config 里存着不匹配预设的手工镜像时 Radio
@@ -253,6 +240,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               <Typography.Text type="warning">
                 {intl.formatMessage({ id: 'ops.update.refreshHint' })}
               </Typography.Text>
+              <div style={{ marginTop: 8 }}>
+                <Button size="small" onClick={() => window.location.reload()}>
+                  {intl.formatMessage({ id: 'ops.update.reloadNow' })}
+                </Button>
+              </div>
             </>
           }
           style={{ marginTop: 16 }}
