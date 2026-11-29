@@ -584,8 +584,8 @@ class LivenessSupervisor:
             # 显著延长临界区、阻塞正常收尾路径（runner.py finally 段的注册表
             # pop 需同一把锁才能弹出并落终态）。预判口径不变（仍是判据 ③ 的
             # 「全文件从未出现终态事件」，出现过 → 入缓存，后续轮次零读取）；
-            # 锁内改做一次尾读窗口短复核（_shutdown_marker_tail_blocked，有界
-            # 尾读、大文件证据不足不回退全量读，code-review item 9888f747bd89），
+            # 锁内改做一次尾读窗口短复核（_last_nonempty_line 有界模式，大
+            # 文件证据不足不回退全量读，code-review item 9888f747bd89），
             # 兜住预判与取锁之间收尾线程完成「pop → result 落盘」的窗口——
             # 末行已终态即让位既有收尾，不补写（防 interrupted 插到 result
             # 之后成为文件末行）。
@@ -619,11 +619,36 @@ class LivenessSupervisor:
                 # 读，MB 级转录读盘持 _run_finalize_lock 执行，阻塞 runner.py
                 # finally 段共用此锁的注册表 pop 等收尾路径（与 item
                 # 54825c3c4f73 在 wait_for_running_agents 修的同一类问题）。
-                # 改用 _shutdown_marker_tail_blocked：其 fail-open 方向「证据
-                # 不足让位跳过」与清扫器语义一致——末行终态让位既有收尾，
-                # 大文件证据不足亦让位，残余无终态文件留给下轮或启动清扫
-                # 补写 interrupted。
-                if _shutdown_marker_tail_blocked(run_file):
+                # 此处在消费点拆出三态（code-review item b0ca79431b1f），不复用
+                # _shutdown_marker_tail_blocked 的布尔口径：其 True 混同「末行
+                # 确认终态」与「大文件末行证据不足」（末行跨窗/窗口内无完整行，
+                # 有界模式拿不到真末行）两成因——后者对静止文件是确定性的
+                # （末行超窗不会自愈），统一入 _terminal_verified 即违反缓存
+                # 不变量（仅确认终态或已补写才入缓存）：锁外全量预判已证明
+                # 全文件无终态的文件被标成已验证终态，后续每轮锁内复核同样
+                # 证据不足让位，「下轮补写」对它不可达（只有 daemon 重启后的
+                # 启动清扫 _file_has_terminal_event 全量逐行读能补），期间读侧
+                # 末行口径（file_tail_event_type 判在跑）持续把它当在跑 run，
+                # SPEC 删除/归档的有界等待路径被误拦。
+                #   末行确认终态 → 让位 + 入缓存；证据不足 → 仅让位不入缓存
+                # （下轮重试同样有界让位，成本为锁外全量预判本就每轮执行）；
+                # 末行非终态 / 空文件 / ≤尾窗小文件照常走补写路径。
+                try:
+                    _tail_size = run_file.stat().st_size
+                except OSError:
+                    continue
+                if _tail_size > _TAIL_READ_WINDOW:
+                    _tail_last = _last_nonempty_line(
+                        run_file, allow_full_fallback=False)
+                    if _tail_last is None:
+                        # 大文件证据不足：让位既有收尾方向不变，但不入缓存
+                        continue
+                else:
+                    # ≤尾窗小文件读本身有界、真末行必可得，走默认全量读口径
+                    # （与原 _shutdown_marker_tail_blocked 的小文件分支一致；
+                    # 此处 None = 文件缺失/空文件/不可读，属可补写形态不拦）
+                    _tail_last = _last_nonempty_line(run_file)
+                if _tail_last is not None and _line_is_terminal(_tail_last):
                     self._terminal_verified.add(stem)
                     continue
                 # 锁内补写前原位复核（code-review item 911b63139a7a）：判据 ②
@@ -768,9 +793,10 @@ class LivenessSupervisor:
         """pgrep 匹配 cmdline 含该 spec worktree 目录字面量的进程。
 
         pgrep 二进制缺失（FileNotFoundError）时提前返回 False，由流新鲜度回退
-        判定；单前缀瞬时故障（超时/OSError/pgrep 异常退出码 ≥2）只跳过该前缀
-        继续扫描其余前缀，全部前缀均不可用时才落到底部 return False——不因
-        单前缀瞬时超时把整体判定放大为漏扫。
+        判定；单前缀瞬时故障（超时/OSError/pgrep 异常退出码 ≥2 或负值=被
+        信号终止，item 62045b38aba5）只跳过该前缀继续扫描其余前缀，全部前缀
+        均不可用时才落到底部 return False——不因单前缀瞬时超时把整体判定
+        放大为漏扫。
 
         pgrep 命中后须逐 PID 复核归属：子串 pattern ``worktrees/{prefix}-<spec>-``
         在 spec 名互为前缀时会命中他 spec 的 worktree（``fix-auth`` 的 pattern
@@ -842,8 +868,12 @@ class LivenessSupervisor:
                     f"'{spec_name}', skipping: {e}",
                 )
                 continue
-            if res.returncode >= 2:
-                # pgrep 异常退出（2=模式语法错误，3=致命错误；1=正常无匹配）：
+            if res.returncode >= 2 or res.returncode < 0:
+                # pgrep 异常退出（2=模式语法错误，3=致命错误；1=正常无匹配；
+                # 负值=被信号终止——subprocess.run 对被信号终止的子进程返回
+                # 负 returncode（如 -9/-15），同样属「扫描未得出定论」，不满足
+                # 旧口径 >= 2 会漏判成「扫描成功无匹配」，绕过下方单前缀留痕
+                # 与全前缀降级 WARNING，item 62045b38aba5）：
                 # 该前缀扫描未得出定论，与上方单前缀瞬时故障（超时/OSError）
                 # 同口径 debug 留痕后跳过，且不计入 scanned_any——否则三个
                 # 前缀全部异常退出也会被当成「扫描成功只是没命中」，落不到
@@ -893,7 +923,8 @@ class LivenessSupervisor:
                     if run_spec_part(dirname) == spec_name:
                         return True
         if not scanned_any:
-            # 全部前缀均瞬时故障（超时/OSError/pgrep 异常退出码 ≥2）降级：
+            # 全部前缀均瞬时故障（超时/OSError/pgrep 异常退出码 ≥2 或负值）
+            # 降级：
             # WARNING 留痕（item d2aafa27b9ee、2c34a72dbbc1），使流新鲜度
             # 回退的降级形态可观测。
             self._pm.logger.warning(
@@ -2126,10 +2157,21 @@ class LivenessSupervisor:
                 agent_type, run_id, run_file, spec_name,
                 now, started_at, turn_count, extension_seconds)
             if _grace_seconds and _grace_seconds > 0:
+                # extension_index 与正常续期分支同款 +1 口径（code-review item
+                # ae8afaf0c6cc）：进本分支时 extensions_used 已 == max_extensions，
+                # 原样返回会与最后一次正常续期的序号重复——两跳经
+                # note_run_extension 落同号「Extension #N noted … stuck baseline
+                # reset」日志但对应两个不同时间窗，复盘续期时序与 baseline
+                # 演化时易混淆。+1 后宽限跳序号恒为 max+1，大于正常续期序号
+                # 上限（max），日志序号唯一化。写回侧（runner.py 监督循环
+                # extensions_used = action["extension_index"]）与下一轮
+                # 「extensions_used >= max_extensions」判定不受影响：宽限一次性
+                # 由 _wrapup_grace_state_entry 单点防重发，宽限耗尽后照常走
+                # budget exhausted kill。
                 return {
                     "action": "extend",
                     "extension_seconds": _grace_seconds,
-                    "extension_index": extensions_used,
+                    "extension_index": extensions_used + 1,
                     "reason": "wrapup grace granted (final wrap-up window)",
                     "evidence": _annotated(
                         f"wrapup_grace: one-time wrapup window "
