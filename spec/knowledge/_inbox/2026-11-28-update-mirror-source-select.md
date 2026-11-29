@@ -107,3 +107,24 @@ System）；死亡时刻与服务 stop 重合 ≠ NSSM 所杀——job close 联
 生且不留事件。CLI（schtasks）触发路径无 NSSM 卷入，是干净的对照实验面；
 制品形态 swap 保目录名稳定（fenixd-v0.2.5 目录内容换血），NSSM 指向与
 dsh-bundle link 均不断。
+
+## §10 desktop profile 挂接一键化与旧根保留判定（v0.2.20）
+
+- **「不改写」≠「可删其引用目标」**：design D6（编排不自动改写 desktop
+  profile）的实现在清理循环漏了守卫——desktop-only 客户端旧版本根
+  `dsh-plugins-v0.1.5` 被删，desktop link 全部悬空（用户实测 2026-11-29）。
+  修复=清理保留判定：仅当引用旧根的**全部 profile 均已重注册成功**才
+  rmtree；desktop 等未重注册 profile 的引用根一律保留并留痕。
+- **挂接引擎单源** `core/self_update_apply.rebind_desktop_profile`：
+  desktop package.json 中指向 `dsh-plugins-<tag>` 版本根的 link 重写到
+  同级最高版本根（目录名形态匹配，悬空旧根可重写）→ `pnpm install`
+  （Windows .cmd 经 `cmd /c`，`shutil.which` 解析）→ `verify_plugin_exports`。
+  非 fenix link 零触碰；无更新根/exports 缺失 → failed 带可读 detail；
+  已全指向最高根 → noop。pnpm_runner/cwd 全注入可测。
+- **路由** POST /api/update/desktop-rebind（H18）：在飞编排 409
+  update-locked（复用 read_status apply.phase）；absent 404；failed 200+
+  ok:false+error（业务结果非异常）。前端 desktopPending Alert 内按钮
+  （loading 态+noop/success/fail 三分支 message）。
+- **教训**：设计约束「编排不触碰 X」的下游清理逻辑必须按「X 仍引用的
+  资源」反向守卫，否则边界名存实亡；文档指引（CLI 手工装配）不能替代
+  产品闭环——用户实测三次追着同一缺口，指引写得再细也无人照做。

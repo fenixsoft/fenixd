@@ -8,6 +8,7 @@ import {
   checkUpdate,
   getUpdateMirror,
   getUpdateStatus,
+  rebindDesktopPlugins,
   setUpdateMirror,
 } from '@/services/dashboard';
 import type {
@@ -87,6 +88,8 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   // 受控值由 mirrorData 推导，选自定义必须走独立开关，否则点选后被推导值
   // 顶回、输入框永远不出现（真机 playwright 抓出）
   const [customActive, setCustomActive] = useState(false);
+  // desktop 挂接请求进行中（v0.2.20 一键化按钮；结果经 message 反馈）
+  const [desktopRebinding, setDesktopRebinding] = useState(false);
   // apply 进行中期的加速轮询标记（phase 落终态后回到常态节拍）
   const applyActive =
     data?.apply?.phase === 'queued' || data?.apply?.phase === 'running';
@@ -408,13 +411,44 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         />
         {/* desktop profile 插件待手动更新提示（design D6：编排不自动改写
             desktop profile——Electron 桌面版专属管理；v0.2.18 用户实测反馈
-            补页面级指引，消除「已更新至」与表格「可更新」的视角矛盾） */}
+            补页面级指引，消除「已更新至」与表格「可更新」的视角矛盾。
+            v0.2.20：挂接动作一键化——显式点击触发引擎 rebind（改 link +
+            pnpm install + exports 校验），不再要求 CLI 手工装配） */}
         {desktopPending && (
           <Alert
             type="warning"
             showIcon
             style={{ marginTop: 16 }}
             message={intl.formatMessage({ id: 'ops.update.pluginsDesktopManual' })}
+            action={
+              <Button
+                size="small"
+                loading={desktopRebinding}
+                onClick={async () => {
+                  setDesktopRebinding(true);
+                  try {
+                    const r = await rebindDesktopPlugins();
+                    if (r.status === 'noop') {
+                      message.info(
+                        intl.formatMessage({ id: 'ops.update.desktopRebindNoop' }));
+                    } else {
+                      message.success(
+                        intl.formatMessage({ id: 'ops.update.desktopRebindDone' },
+                          { version: r.version ?? '' }));
+                    }
+                    void load();
+                  } catch (e) {
+                    message.error(intl.formatMessage(
+                      { id: 'ops.update.desktopRebindFail' },
+                      { reason: e instanceof Error ? e.message : String(e) }));
+                  } finally {
+                    setDesktopRebinding(false);
+                  }
+                }}
+              >
+                {intl.formatMessage({ id: 'ops.update.desktopRebind' })}
+              </Button>
+            }
           />
         )}
         {/* 下载源自选（2026-11-28 用户指令）：官方/镜像预设 Radio + 自定义

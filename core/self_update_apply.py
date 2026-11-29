@@ -27,6 +27,7 @@ import logging
 import os
 import re
 import socket
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -1446,6 +1447,7 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
     rebind_detail = []
     desktop_detected = False
     errors = []
+    rebound_profiles: "set[str]" = set()  # 成功重注册的 profile（清理保留判定）
     try:
         profile_entries = sorted(p for p in profiles_dir.iterdir() if p.is_dir())
     except OSError:
@@ -1487,27 +1489,180 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
                 errors.append(f"{pname}/{pkg}: exports 指向缺失 {missing}")
             else:
                 rebind_detail.append(f"{pname}/{pkg} → {new_target}")
+                rebound_profiles.add(pname)
     if desktop_detected:
         rebind_detail.append(f"desktop profile 检出（降级文档指引）：{DESKTOP_GUIDE}")
     if errors:
         raise ApplyError("plugins", "插件重注册失败：" + "；".join(errors[:5]))
-    # 清理旧版本根目录（新目录已就位且重注册完成；新根本体不动；
-    # 多 profile 指向同一版本根时去重，清理一次）
-    cleaned = set()
+    # 清理旧版本根目录（新目录已就位且重注册完成；新根本体不动）。
+    # 保留判定（2026-11-29 用户实测：desktop-only 客户端旧根被删、desktop
+    # link 全部悬空——design D6 不改写 desktop profile，但删其引用目标同样
+    # 违反边界）：仅当引用某旧根的全部 profile 均已重注册成功才清理；
+    # desktop 等未重注册 profile 的引用根一律保留。
+    root_owners: "dict[Path, set]" = {}
     for pname, old_root in old_version_roots.items():
-        if Path(old_root) == Path(expected_new_root) or Path(old_root) in cleaned:
+        root_owners.setdefault(Path(old_root), set()).add(pname)
+    for old_root, owners in root_owners.items():
+        if old_root == Path(expected_new_root):
             continue
-        cleaned.add(Path(old_root))
+        pending = owners - rebound_profiles
+        if pending:
+            rebind_detail.append(
+                f"旧插件版本目录 {old_root.name} 保留"
+                f"（仍被 {', '.join(sorted(pending))} 引用，挂接后由用户清理）")
+            continue
         try:
-            _rmtree(Path(old_root))
-            rebind_detail.append(f"旧插件版本目录 {Path(old_root).name} 已清理")
+            _rmtree(old_root)
+            rebind_detail.append(f"旧插件版本目录 {old_root.name} 已清理")
         except OSError:
             rebind_detail.append(
-                f"旧插件版本目录 {Path(old_root).name} 清理失败（保留，不影响新目录生效）")
+                f"旧插件版本目录 {old_root.name} 清理失败（保留，不影响新目录生效）")
     if downloads_dir.exists():
         _rmtree(downloads_dir)
     return {"status": "success", "detail": "；".join(rebind_detail),
             "version": release.tag_name}
+
+
+def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
+    """desktop profile 显式挂接（§12.4 手动半步的程序化等价，design D6 保持）。
+
+    编排永不自动改写 desktop profile（Electron 桌面版专属，CLI 亦硬拒）；
+    本函数把 dsh 手册 §4 的手工装配（改 package.json link → pnpm install →
+    校验）封装为用户显式触发的一步。只重写指向 ``dsh-plugins-<tag>`` 版本根
+    的 link（非 fenix 插件零触碰）；旧根本体不动（桌面版可能仍加载其中代码，
+    清理交由下一轮编排的保留判定或用户手动）。
+
+    Returns: ``{"status": "success"|"noop"|"absent"|"failed", "detail", ...}``
+    """
+    from core.self_update import (
+        _version_core_segments,
+        plugins_version_from_dirname,
+    )
+
+    if profiles_dir is None:
+        from core.dsh_session_tidy import resolve_dsh_home
+
+        profiles_dir = resolve_dsh_home() / "profiles"
+    pdir = Path(profiles_dir) / "desktop"
+    pkg_path = pdir / "package.json"
+    try:
+        payload = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return {"status": "absent",
+                "detail": "未发现 desktop profile（无 package.json）"}
+    deps = payload.get("dependencies") if isinstance(payload, dict) else None
+    if not isinstance(deps, dict):
+        return {"status": "absent",
+                "detail": "desktop profile package.json 无 dependencies 段"}
+
+    # 逐 link 归类：目标（或其父）目录名符合 dsh-plugins-<tag> 即 fenix 插件
+    matched = []  # (pkg, old_root, dirname, root_form)
+    for pkg, ref in deps.items():
+        if not (isinstance(ref, str) and ref.startswith("link:")):
+            continue
+        target = ref[len("link:"):]
+        if not target:
+            continue
+        try:
+            target_path = Path(target)
+            if not target_path.is_absolute():
+                target_path = pdir / target_path
+            resolved = target_path.resolve()
+        except (OSError, RuntimeError, ValueError):
+            resolved = Path(target)
+        if plugins_version_from_dirname(resolved.name):
+            matched.append((pkg, resolved, resolved.name, True))
+        elif plugins_version_from_dirname(resolved.parent.name):
+            matched.append((pkg, resolved.parent, resolved.name, False))
+    if not matched:
+        return {"status": "absent",
+                "detail": "desktop profile 无指向 dsh-plugins 版本根的插件 link"}
+
+    # 新版本根 = 旧根同级 dsh-plugins-* 目录中版本最高者（编排已就位，
+    # 无需网络）；悬空旧根（已被清理）不参与 parent 推导的用 matched 根
+    parents = {root.parent for _, root, _, _ in matched if root.parent.is_dir()}
+    candidates = []
+    for parent in parents:
+        try:
+            candidates.extend(
+                p for p in parent.iterdir()
+                if p.is_dir() and plugins_version_from_dirname(p.name))
+        except OSError:
+            continue
+    if not candidates:
+        return {"status": "failed",
+                "detail": ("未发现已就位的新版本根——请先在更新页执行一次"
+                           "「一键更新」下载就位 dsh-plugins 新目录")}
+    new_root = max(candidates, key=lambda p: _version_core_segments(
+        plugins_version_from_dirname(p.name) or ""))
+
+    rewritten = []
+    already = 0
+    errors = []
+    for pkg, old_root, dirname, root_form in matched:
+        new_target = new_root if root_form else new_root / dirname
+        if old_root == new_root:
+            already += 1
+            continue
+        if not new_target.exists():
+            errors.append(f"{pkg}: 新根缺插件目录 {new_target.name}/{dirname}")
+            continue
+        deps[pkg] = "link:" + str(new_target.resolve()).replace("\\", "/")
+        rewritten.append((pkg, new_target))
+    if already == len(matched):
+        return {"status": "noop",
+                "detail": f"desktop profile 已指向最新版本根 {new_root.name}",
+                "version": plugins_version_from_dirname(new_root.name)}
+    if not rewritten:
+        return {"status": "failed",
+                "detail": "无可挂接条目：" + "；".join(errors[:3])}
+
+    payload["dependencies"] = deps
+    pkg_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+
+    # pnpm install 重建 junction（§4 分流第 2 步；pnpm 已是 dsh 桌面环境
+    # 前置——install-dsh-plugins.md §1）
+    if pnpm_runner is None:
+        pnpm_runner = _run_pnpm_default
+    rc, out, err = pnpm_runner(["install"], cwd=str(pdir))
+    if rc != 0:
+        return {"status": "failed",
+                "detail": ("package.json link 已改写，pnpm install 失败"
+                           "（可重试挂接）: " + (err or out).strip()[:300])}
+
+    missing_all = []
+    for pkg, new_target in rewritten:
+        missing = verify_plugin_exports(new_target)
+        if missing:
+            missing_all.append(f"{pkg}: exports 指向缺失 {missing}")
+    if missing_all:
+        return {"status": "failed",
+                "detail": "挂接完成但导出校验失败：" + "；".join(missing_all[:3])}
+    detail = "；".join(
+        f"{pkg} → {str(target).replace(chr(92), '/')}"
+        for pkg, target in rewritten)
+    return {"status": "success",
+            "version": plugins_version_from_dirname(new_root.name),
+            "detail": detail + (
+                "（desktop profile 需完全退出桌面版含托盘后重启加载）"),
+            "errors": errors}
+
+
+def _run_pnpm_default(args: list, cwd: str) -> "tuple[int, str, str]":
+    """pnpm CLI 调用（Windows .cmd 须经 cmd /c；超时同 dsh CLI 口径）。"""
+    exe = shutil.which("pnpm")
+    if not exe:
+        return 1, "", "pnpm 不在 PATH（桌面版环境应自带）"
+    argv = ["cmd", "/c", exe, *args] if exe.lower().endswith(
+        (".cmd", ".bat")) else [exe, *args]
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True,
+                              timeout=DSH_CLI_TIMEOUT_S, cwd=cwd, check=False)
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
 
 
 def _run_dsh(ctx: ApplyContext, args: list) -> "tuple[int, str, str]":

@@ -442,3 +442,50 @@ class TestChunkedRequestBody:
         ).encode("latin-1")
         status, _ = self._raw_request(srv.port, head)
         assert status == 411
+
+
+class TestDesktopRebindRoute:
+    """POST /api/update/desktop-rebind（v0.2.20 §12.4 一键挂接）。"""
+
+    def test_inflight_apply_locked(self, server_fx, update_env):
+        proot, srv = server_fx
+        _write_status(update_env, {"apply": {"phase": "running",
+                                             "started_at": "2026-11-29T00:00:00Z",
+                                             "stages": []}})
+        status, body = srv.post_json("/api/update/desktop-rebind", {})
+        assert status == 409
+        assert body["code"] == "update-locked"
+
+    def test_absent_desktop_profile(self, server_fx, update_env, monkeypatch):
+        proot, srv = server_fx
+        monkeypatch.setattr(
+            apply_mod, "rebind_desktop_profile",
+            lambda **kw: {"status": "absent", "detail": "未发现 desktop profile"})
+        status, body = srv.post_json("/api/update/desktop-rebind", {})
+        assert status == 404
+        assert body["code"] == "no-desktop-profile"
+
+    def test_failed_reports_error(self, server_fx, update_env, monkeypatch):
+        proot, srv = server_fx
+        monkeypatch.setattr(
+            apply_mod, "rebind_desktop_profile",
+            lambda **kw: {"status": "failed", "detail": "未发现已就位的新版本根——"})
+        status, body = srv.post_json("/api/update/desktop-rebind", {})
+        assert status == 200
+        assert body["ok"] is False
+        assert "新版本根" in body["error"]
+
+    def test_success_passthrough(self, server_fx, update_env, monkeypatch):
+        proot, srv = server_fx
+        seen = {}
+
+        def fake_rebind(**kw):
+            seen.update(kw)
+            return {"status": "success", "version": "v0.1.6",
+                    "detail": "fenix-dsh-auth → new", "errors": []}
+
+        monkeypatch.setattr(apply_mod, "rebind_desktop_profile", fake_rebind)
+        status, body = srv.post_json("/api/update/desktop-rebind", {})
+        assert status == 200
+        assert body["ok"] is True and body["version"] == "v0.1.6"
+        assert body["status"] == "success"

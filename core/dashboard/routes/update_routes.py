@@ -175,3 +175,37 @@ class H18UpdateRoutesMixin:
                               "config-invalid")
             return
         self._json({"ok": True, "mirror": normalized})
+
+    def _api_update_desktop_rebind_post(self, q: dict) -> None:
+        """POST /api/update/desktop-rebind：desktop profile 显式挂接新版根。
+
+        §12.4 手动半步的程序化等价（design D6 保持：编排仍不自动改写
+        desktop，本端点是用户显式点击）。无 desktop profile → 404；
+        在飞编排 → 409（pnpm install 与编排停起服务并发面隔离）；
+        新版根缺失/exports 校验失败 → 500 带可读 detail。
+        """
+        from core.self_update import read_status
+
+        st = read_status()
+        apply_state = (st or {}).get("apply") or {}
+        if apply_state.get("phase") in ("queued", "running"):
+            self._coded_error(409, "更新编排进行中，挂接请在编排结束后重试",
+                              "update-locked")
+            return
+        from core.self_update_apply import rebind_desktop_profile
+
+        try:
+            result = rebind_desktop_profile()
+        except Exception:  # noqa: BLE001 — 挂接面未知异常固定文案
+            logger.exception("desktop rebind crashed")
+            self._error(500, "desktop 挂接执行异常，请查看服务端日志")
+            return
+        status = result.get("status")
+        if status == "absent":
+            self._coded_error(404, result.get("detail") or "未发现 desktop profile",
+                              "no-desktop-profile")
+            return
+        if status == "failed":
+            self._json({"ok": False, "error": result.get("detail")})
+            return
+        self._json({"ok": True, **result})

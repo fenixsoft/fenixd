@@ -451,6 +451,9 @@ def _get_update_mirror(s, p, q, m):
 def _post_update_mirror(s, p, q, m):
     s._api_update_mirror_post(q)
 
+def _post_update_desktop_rebind(s, p, q, m):
+    s._api_update_desktop_rebind_post(q)
+
 
 # ── POST 路由适配函数 ─────────────────────────────────────────────────
 
@@ -841,6 +844,9 @@ _API_POST_ROUTES = [
     # 下载源自选（2026-11-28 dashboard 设置页）：写用户级 config.yaml 的
     # update.mirror（非法值 400 + invalid-mirror 机器码）
     ("exact", "/api/update/mirror", _post_update_mirror),
+    # desktop profile 显式挂接新版插件根（§12.4 手动半步一键化，design D6
+    # 保持——编排不自动改写，仅用户点击触发）
+    ("exact", "/api/update/desktop-rebind", _post_update_desktop_rebind),
     # 裸 endswith（4 个，MUST 排最后——保留顺序陷阱）
     # suffix handler 的 m 恒为 True（_route_match 对 suffix 返回布尔标识而非
     # Match 对象），不得消费

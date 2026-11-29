@@ -3772,3 +3772,19 @@ export function setUpdateMirror(mirror: string): Promise<{
     body: JSON.stringify({ mirror }),
   });
 }
+
+/** desktop profile 显式挂接新版插件根（§12.4 手动半步一键化；
+ *  无 desktop profile → 404 code=no-desktop-profile，经 ApiError 抛出）。 */
+export function rebindDesktopPlugins(): Promise<{
+  ok: boolean;
+  status: string;
+  version?: string;
+  detail?: string;
+}> {
+  return request<{
+    ok: boolean;
+    status: string;
+    version?: string;
+    detail?: string;
+  }>('/api/update/desktop-rebind', { method: 'POST' });
+}

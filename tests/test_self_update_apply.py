@@ -46,6 +46,7 @@ from core.self_update_apply import (
     recover_interrupted,
     rollback_swap,
     run_apply_orchestration,
+    rebind_desktop_profile,
     spawn_apply,
     update_plugins,
     verify_plugin_exports,
@@ -1467,3 +1468,130 @@ class TestWindowsDashboardHosting:
         sh.windows_service_stop()   # no-op，不触 sc
         sh.windows_service_start()  # no-op，不触 sc
         assert boomed["n"] == 0
+
+
+class TestDesktopRebind:
+    """rebind_desktop_profile（v0.2.20）：§12.4 手动半步一键化的引擎侧。"""
+
+    def _fixture(self, sb):
+        """desktop profile（link 指向旧 v0.1.2 根）+ 已就位新 v0.1.3 根。"""
+        plugins_parent = sb["tmp"] / "tools"
+        old_root = plugins_parent / "dsh-plugins-v0.1.2"
+        new_root = plugins_parent / "dsh-plugins-v0.1.3"
+        for root in (old_root, new_root):
+            for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+                pdir = root / plug
+                pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / "package.json").write_text(json.dumps({
+                    "name": plug, "exports": {"import": "./lib/index.js"},
+                }), encoding="utf-8")
+                (pdir / "lib").mkdir(exist_ok=True)
+                (pdir / "lib" / "index.js").write_text(
+                    "module.exports={};", encoding="utf-8")
+        old_abs = old_root.resolve()
+        desktop = _write_profile(sb["profiles_dir"], "desktop", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+            "dsh-plugin-loopback-trust": "link:/opt/other/loopback-trust",
+        })
+        return desktop, old_root, new_root.resolve()
+
+    def test_rebind_success(self, sandbox):
+        desktop, old_root, new_root = self._fixture(sandbox)
+        calls = []
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (
+                calls.append((argv, cwd)), (0, "", ""))[1])
+        assert result["status"] == "success"
+        assert result["version"] == "v0.1.3"
+        deps = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))["dependencies"]
+        # fenix 插件 link 重写到新根（正斜杠绝对形态）；非 fenix 零触碰
+        assert deps["fenix-dsh-auth"] == f"link:{new_root}/fenix-dsh-auth".replace("\\", "/")
+        assert deps["fenix-dsh-chat-polish"].replace("\\", "/") == f"link:{new_root}/fenix-dsh-chat-polish"
+        assert deps["dsh-plugin-loopback-trust"] == "link:/opt/other/loopback-trust"
+        # pnpm install 在 profile 目录执行
+        assert len(calls) == 1 and calls[0][0] == ["install"]
+        assert calls[0][1] == str(desktop.resolve())
+
+    def test_rebind_noop_when_already_latest(self, sandbox):
+        desktop, old_root, new_root = self._fixture(sandbox)
+        pkg = desktop / "package.json"
+        payload = json.loads(pkg.read_text(encoding="utf-8"))
+        payload["dependencies"]["fenix-dsh-auth"] = (
+            f"link:{new_root}/fenix-dsh-auth")
+        payload["dependencies"]["fenix-dsh-chat-polish"] = (
+            f"link:{new_root}/fenix-dsh-chat-polish")
+        pkg.write_text(json.dumps(payload), encoding="utf-8")
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (_ for _ in ()).throw(
+                AssertionError("noop must not run pnpm")))
+        assert result["status"] == "noop"
+
+    def test_rebind_absent(self, sandbox):
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "absent"
+
+    def test_rebind_dangling_old_root(self, sandbox):
+        # 旧根已被编排清理（desktop-only 客户端 v0.2.19 之前的行为）——
+        # 按目录名形态匹配仍可重写到新根
+        desktop, old_root, new_root = self._fixture(sandbox)
+        import shutil as _shutil
+        _shutil.rmtree(old_root)
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "success"
+        deps = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))["dependencies"]
+        assert "dsh-plugins-v0.1.3" in deps["fenix-dsh-auth"]
+
+    def test_rebind_no_new_root(self, sandbox):
+        # 盘上无任何 dsh-plugins-* 版本根（编排未就位/整树被清）→ 明确失败
+        desktop, old_root, new_root = self._fixture(sandbox)
+        import shutil as _shutil
+        _shutil.rmtree(new_root)
+        _shutil.rmtree(old_root)
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "failed"
+        assert "新版本根" in result["detail"]
+
+    def test_rebind_pnpm_failure_reports(self, sandbox):
+        desktop, old_root, new_root = self._fixture(sandbox)
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (1, "", "pnpm boom"))
+        assert result["status"] == "failed"
+        assert "pnpm install 失败" in result["detail"]
+
+    def test_plugins_cleanup_preserves_desktop_referenced_root(self, sandbox):
+        # desktop-only 客户端（用户实测 v0.2.19）：desktop 未重注册 →
+        # 旧版本根必须保留（此前被误删、desktop link 全悬空）
+        old_root, zzip = _plugins_fixture(sandbox)
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "desktop", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        dsh_calls = []
+
+        def dsh_runner(argv):
+            dsh_calls.append(argv)
+            return 0, "", ""
+
+        def download_impl(url, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(zzip.read_bytes())
+
+        ctx = make_ctx(sandbox, http_get=fake_http_factory(plugins_zip=zzip),
+                       download_impl=download_impl, dsh_runner=dsh_runner)
+        result = update_plugins(ctx, target_tag=None)
+        assert result["status"] == "success"
+        assert not any(a[2] == "desktop" for a in dsh_calls)
+        assert old_root.exists()  # desktop 仍引用 → 保留
+        assert any("保留" in d for d in result["detail"].split("；"))

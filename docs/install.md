@@ -897,9 +897,12 @@ dsh plugin --profile <P> allow-version <pkg>@<version> --dsh-version <已装dsh�
 ### 12.4 desktop profile（桌面版）手动半步
 
 dsh 桌面版的 `desktop` profile 由 Electron 应用专属管理，`dsh plugin` 对它硬性拒绝，
-自动更新**不改写**该 profile——检出时更新结果会给出指引。桌面版用户在框架/插件更新后，
-按 dsh 手册 §4「desktop profile（桌面版）专用装配路径」对桌面版手工重装一次插件（或在桌面版设置页重启
-后按其自带升级通道升级）。
+自动更新**不改写**该 profile——检出时更新页给出指引并提供**一键挂接按钮**（v0.2.20 起，
+POST /api/update/desktop-rebind：把 desktop profile 内指向旧 `dsh-plugins-<tag>` 根的
+link 重写到已就位的新版根 + `pnpm install` 重建 junction + exports 校验；非 fenix 插件
+零触碰；旧版本根保留）。点击挂接后**完全退出桌面版（含托盘）再启动**加载。仍偏好手工
+装配的按 dsh 手册 §4「desktop profile（桌面版）专用装配路径」操作；桌面版自带升级通道
+可用时亦可走该通道。
 
 ### 12.5 源码形态用户（git clone）
 
