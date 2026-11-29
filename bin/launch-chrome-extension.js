@@ -601,8 +601,11 @@ function sanitizeHeaders(headers) {
 }
 
 /**
- * 脱敏 URL 查询串：保留路径与非敏感参数，键名命中敏感词的参数值替换为占位符
+ * 脱敏 URL 查询串与 userinfo 凭据段：保留路径与非敏感参数，键名命中敏感词的参数值
+ * 与 URL 自带的 userinfo 凭据（https://user:pass@host/ 形态）替换为占位符
  * 外部 API 常把凭据放在 query（如 ?key=...、?access_token=...），与请求头同口径在落盘前脱敏；
+ * userinfo 凭据内嵌在 authority 段、不经过查询串键名匹配，须单独脱敏
+ * （code-review item 0b12842a90f9）；
  * 解析失败时原样返回（采集侧 isExternalUrl 已按原始 URL 判定，脱敏不影响过滤结果）
  */
 function sanitizeUrl(url) {
@@ -613,7 +616,18 @@ function sanitizeUrl(url) {
   } catch {
     return url;
   }
-  if (!parsed.search) return url;
+  // userinfo 凭据（https://token@api.example.com/ 的 Basic 凭据等）在 authority 段，
+  // SENSITIVE_KEY_PATTERN 只覆盖查询串键名与请求头名，不单独脱敏会明文落盘
+  // （code-review item 0b12842a90f9）；仅替换非空字段，保持「只有 username」形态不引入假冒号。
+  // 改写落在 parsed 上：下方各提前返回分支凡发生过改写必须用 parsed.toString() 重新序列化，
+  // 无 userinfo 的 URL 仍返回原始字符串（行为不变）；序列化时 userinfo 段按 URL 规范
+  // 百分号编码，占位符落盘形态为 %5BREDACTED%5D，与查询串/请求头的 [REDACTED] 同口径
+  const hadUserinfo = Boolean(parsed.username || parsed.password);
+  if (hadUserinfo) {
+    if (parsed.username) parsed.username = '[REDACTED]';
+    if (parsed.password) parsed.password = '[REDACTED]';
+  }
+  if (!parsed.search) return hadUserinfo ? parsed.toString() : url;
   const params = new URLSearchParams(parsed.search);
   // 同名多值参数（如 ?a=1&a=2）会让 keys() 迭代出重复键名，若对命中键用 set（先删后插）
   // 会把多值折叠成单值，脱敏后落盘的 URL 丢失参数个数信息，排查网关行为时误读请求形态
@@ -623,7 +637,7 @@ function sanitizeUrl(url) {
   for (const name of params.keys()) {
     if (SENSITIVE_KEY_PATTERN.test(name.toLowerCase())) redactedKeys.add(name);
   }
-  if (redactedKeys.size === 0) return url;
+  if (redactedKeys.size === 0) return hadUserinfo ? parsed.toString() : url;
   const rebuilt = new URLSearchParams();
   // entries() 按原查询串出现序逐对迭代：命中键的每个原值位置 append 占位符、
   // 非命中键原值原样 append——同名多值个数与跨键交错顺序（?a=1&b=2&a=3）均原样保留
