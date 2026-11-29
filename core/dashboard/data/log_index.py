@@ -605,7 +605,15 @@ def get_recent_events(project_root, minutes=10, limit=30) -> list:
     不再全量扫描日志文件；窗口外（早于尾部 1MB）的事件按截断语义不追溯。
     """
     logs_dir = Path(project_root) / ".fenix" / "logs"
-    if not logs_dir.is_dir():
+    # is_dir() 仅吞 ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载
+    # 抖动）会直接上抛 OSError——裸探测失败沿本函数穿透致活动页事件端点 500，
+    # 违背 server.py「数据源损坏以字段标记返回，不 500」契约。按 evolution_items
+    # ._probe_is_dir 同款容错口径：探测失败按空目录落空态返回 []。
+    # （code-review item 9fde9916c324）
+    try:
+        if not logs_dir.is_dir():
+            return []
+    except OSError:
         return []
     # 轮转备份名是 fenixd.log.1/.2（FlockRotatingFileHandler 标准命名，不以
     # .log 结尾），fenixd*.log 匹配不到，轮转后近期事件会静默丢失；改用
