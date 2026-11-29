@@ -531,6 +531,24 @@ class TestForceAdvance:
         assert "Transition: spec-frozen blocked → done" in log_text
         assert "人工豁免推进" in log_text and "缺口可接受" in log_text
 
+    def test_rejects_user_directive_freeze(self, tmp_path):
+        # 用户指令冻结（FREEZE_ERROR_PREFIX 前缀）形态被前置拒绝（与同模块
+        # 六个姊妹裁决动词同口径）：机器冻结用例（上方 impl_budget_exhausted
+        # 站点文案）不能证明用户冻结不绕门，本用例钉死「先解冻再裁决」。
+        proot = _make_proot(tmp_path)
+        _freeze(proot, "spec-frozen", "用户指令冻结：原状态 blocked · 成本止损")
+        from core.dashboard.data import force_advance
+
+        r = force_advance(proot, "spec-frozen", note="缺口可接受")
+        assert not r["ok"]
+        assert "用户指令冻结" in r["error"]
+        assert "须先解冻" in r["error"]
+        # 冻结面原样保留（未静默解冻直推 done）
+        entry = _entry(proot, "spec-frozen")
+        assert entry["status"] == "blocked"
+        assert entry.get("frozen")
+        assert (entry.get("error") or "").startswith("用户指令冻结：")
+
 
 class TestSkipReviewGate:
     def test_rejects_review_rejected_freeze(self, tmp_path):

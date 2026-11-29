@@ -2246,7 +2246,8 @@ def reset_verification(project_root, spec: str, note: str = "", signal_type: str
 def force_advance(project_root, spec: str, target_status: str = "done", note: str = "") -> dict:
     """裁决动词：人工裁定接受现状，豁免剩余缺口推进（add-human-adjudication-choices 3.2）。
 
-    前置校验（冻结/blocked）→ 经 ``update_spec`` 显式豁免通道（updates 同时
+    前置校验（冻结/blocked；用户指令冻结前置拒绝，须先解冻再裁决）→ 经
+    ``update_spec`` 显式豁免通道（updates 同时
     携 ``frozen=False`` 与 ``status``，冻结剥离守卫对自带 frozen 键的更新原样
     放行）推进到 target_status 并清 error。``blocked→done`` 不在
     VALID_TRANSITIONS，不走 transition；MUST NOT 直写 STATE.md。留痕以
@@ -2269,6 +2270,23 @@ def force_advance(project_root, spec: str, target_status: str = "done", note: st
             "status": None,
             "error": (f"spec 未处于冻结/blocked 态（当前 {entry.get('status')}），"
                       "人工豁免推进仅对冻结/blocked 开放"),
+        }
+    # 用户指令冻结前置拒绝（code-review item 6053e6e3931e，与同模块
+    # reset_verification/skip_review_gate/_exec_review_unfreeze/
+    # _exec_continue_auto_fix/_exec_grant_env_exemption/
+    # _exec_revise_scenario_reverify 的 FREEZE_ERROR_PREFIX 前置门同口径）：
+    # 本动词同样经下方 updates 写 frozen=False 并清 error，冻结 spec 产生
+    # verify_fail_escalation 等桶在册告警（选项集含本动词）时人工选「接受
+    # 现状推进」即静默解除人工冻结直推终态——须先解冻再处置（对齐
+    # resume_cancelled_spec 文案「须先解冻，禁止绕过」）。机器冻结走
+    # freeze_for_human 单一入口、error 为各站点自有文案不携带本前缀，
+    # 既有机器冻结推进路径（impl_budget_exhausted 等站点文案）不受影响。
+    if str(entry.get("error") or "").startswith(FREEZE_ERROR_PREFIX):
+        return {
+            "ok": False, "found": True, "steps": [], "from_status": None,
+            "status": None,
+            "error": ("用户指令冻结 SPEC 须先解冻，禁止绕过冻结直接人工豁免推进"
+                      "（unfreeze_spec 后再处置）"),
         }
     if target_status not in _FORCE_ADVANCE_TARGETS:
         return {
