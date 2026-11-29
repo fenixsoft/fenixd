@@ -501,10 +501,16 @@ def _dir_referenced_in_reg_text(pkg_dir: str, reg_text: str) -> bool:
     （``packages/foo`` vs ``packages/foo2``、``web`` vs ``web-admin``）时，
     裸子串会因 B 已注册而把 A 误判「已覆盖」→ 漏报真缺口。要求 pkg_dir
     之后不紧跟包名延续字符（字母数字/``.``/``-``），前缀串假命中即被排除；
-    ``/`` 视作合法延续（引用包子路径也算引用）；行尾/串尾无后续字符按
-    边界处理。
+    镜像的后缀方向同理（code-review item ceaf5e6ed54b）：A 是 B 的严格后缀
+    （``admin`` vs ``dsh-admin``、``web`` vs ``myweb``）时，B 内部命中点
+    之后恰为边界字符，仅右侧断言拦不住——要求 pkg_dir 之前同样不是包名
+    延续字符，后缀串假命中一并排除。``/`` 两侧均视作合法边界（引用包子
+    路径/带父路径段的完整路径都算引用）；行首/行尾无相邻字符按边界处理。
     """
-    return re.search(rf"{re.escape(pkg_dir)}(?![\w.-])", reg_text) is not None
+    return (
+        re.search(rf"(?<![\w.-]){re.escape(pkg_dir)}(?![\w.-])", reg_text)
+        is not None
+    )
 
 
 def _check_regression_coverage(
