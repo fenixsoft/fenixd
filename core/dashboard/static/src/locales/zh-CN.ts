@@ -129,6 +129,8 @@ const zhCN = {
   'projects.architecture.failedTitle': "架构图生成失败",
   'projects.architecture.failedFallback': "原因未知，可重试或查看服务端日志",
   'projects.architecture.iframeTitle': "项目架构图",
+  'projects.architecture.unknownStateTitle': "架构图状态未知",
+  'projects.architecture.unknownStateDesc': "后端返回了未识别的状态「{state}」，已停止渲染架构图；可点击「重试读取」重新拉取，或查看服务端日志确认版本。",
   'projects.codeFix.phase.idle': "空闲",
   'projects.codeFix.phase.selecting': "选批中",
   'projects.codeFix.phase.fixing': "修复中",

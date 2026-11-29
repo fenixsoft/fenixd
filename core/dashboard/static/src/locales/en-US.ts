@@ -119,6 +119,8 @@ export const enOverrides: Record<string, string> = {
   'projects.architecture.failedTitle': "Architecture diagram generation failed",
   'projects.architecture.failedFallback': "Unknown cause; retry or check the server logs",
   'projects.architecture.iframeTitle': "Project architecture diagram",
+  'projects.architecture.unknownStateTitle': "Unknown architecture diagram state",
+  'projects.architecture.unknownStateDesc': "The backend returned an unrecognized state \"{state}\"; the diagram is not rendered. Click \"Retry Read\" to re-fetch the status, or check the server logs for a version drift.",
   'projects.codeFix.phase.idle': "Idle",
   'projects.codeFix.phase.selecting': "Selecting batch",
   'projects.codeFix.phase.fixing': "Fixing",

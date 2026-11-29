@@ -434,17 +434,42 @@ const ArchitectureTab = forwardRef<ArchitectureTabHandle, ArchitectureTabProps>(
   // padding（全幅档高度常数推导见 FRAME_OFFSET_* 注释），iframe 铺满直至
   // 视口底缘。key 取 generated_at：再生成完成后新时间戳强制 iframe 重新
   // 加载新产物。readErrorBanner 在流内压缩 iframe 高度（罕见态，不溢出）。
+  if (state === 'ready') {
+    return (
+      <div style={fullBleedStyle}>
+        {readErrorBanner}
+        <iframe
+          key={status?.generated_at ?? 'ready'}
+          src={architectureDiagramUrl(project)}
+          sandbox="allow-scripts"
+          title={intl.formatMessage({ id: 'projects.architecture.iframeTitle' })}
+          style={{ width: '100%', flex: 1, minHeight: 0, border: 0 }}
+        />
+      </div>
+    );
+  }
+
+  // 未知 state（code-review item e62750771b7a）：只有显式匹配 ready 才渲染
+  // iframe，契约漂移引入的未知取值不再静默落入 ready 渲染陈旧产物图且不进
+  // 轮询。此处按 ArchitectureStatus.state 四态封闭声明本不可达，仅作运行时
+  // 兜底：以 readErrorBanner 同形态占位（Alert + 重试读取）把漂移暴露出来。
   return (
-    <div style={fullBleedStyle}>
-      {readErrorBanner}
-      <iframe
-        key={status?.generated_at ?? 'ready'}
-        src={architectureDiagramUrl(project)}
-        sandbox="allow-scripts"
-        title={intl.formatMessage({ id: 'projects.architecture.iframeTitle' })}
-        style={{ width: '100%', flex: 1, minHeight: 0, border: 0 }}
+    <Card variant="borderless" styles={facetCardStyles(isMobile)}>
+      <Alert
+        type="warning"
+        showIcon
+        message={intl.formatMessage({ id: 'projects.architecture.unknownStateTitle' })}
+        description={intl.formatMessage(
+          { id: 'projects.architecture.unknownStateDesc' },
+          { state: String(status?.state) },
+        )}
+        action={
+          <Button size="small" onClick={() => void loadStatus()}>
+            {intl.formatMessage({ id: 'projects.architecture.retryRead' })}
+          </Button>
+        }
       />
-    </div>
+    </Card>
   );
 });
 
