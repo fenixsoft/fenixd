@@ -200,6 +200,8 @@ def ignored_entries(root: Path) -> list[str] | None:
     entries = [line for line in (proc.stdout or "").split("\x00") if line]
     with _IGNORED_CACHE_LOCK:
         if len(_IGNORED_CACHE) >= _IGNORED_CACHE_MAX:
+            # [fenix-ignore:1be6733d6a37] pop 段在 _IGNORED_CACHE_LOCK 锁内执行、全部读写均持锁，
+            # 不存在并发插入扩容前提（先例 runs/quality_gates/config_admin 逐出段均无锁，类比不成立）
             _IGNORED_CACHE.pop(next(iter(_IGNORED_CACHE)), None)
         _IGNORED_CACHE[key] = (time.monotonic(), entries)
     return entries
@@ -267,6 +269,8 @@ def ignored_entries_scoped(root: Path, rel_dir: str) -> list[str] | None:
     entries = [line for line in (proc.stdout or "").split("\x00") if line]
     with _IGNORED_CACHE_LOCK:
         if len(_IGNORED_CACHE) >= _IGNORED_CACHE_MAX:
+            # [fenix-ignore:0b3accb0243a] 同上型：scoped 写入口逐出段同持 _IGNORED_CACHE_LOCK，
+            # 锁内无并发插入扩容前提，RuntimeError 不可达
             _IGNORED_CACHE.pop(next(iter(_IGNORED_CACHE)), None)
         _IGNORED_CACHE[key] = (time.monotonic(), entries)
     return entries

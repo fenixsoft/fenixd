@@ -136,6 +136,9 @@ def _post_once(provider: dict, body: dict) -> tuple:
     import urllib.request
 
     baseurl = provider.get("baseurl", "").rstrip("/")
+    # 缺 baseurl 已由 probe() 在进轮次循环前前置预检并走参数错误 JSON 通道
+    # （code-review item fc582b2ff0db）：此处 raise 仅为深度防御兜底，若漏检
+    # 落到轮级 except Exception 会被误记为网络失败轮而非参数错误。
     if not baseurl:
         raise ValueError("provider 缺 baseurl")
     url = baseurl + "/v1/messages"
@@ -238,6 +241,19 @@ def probe(provider_name: str, config_path: Path) -> dict:
             "provider": provider_name,
             "cache_supported": None,
             "error": str(e),
+        }
+    # 缺 baseurl 同口径前置预检（code-review item fc582b2ff0db）：_post_once
+    # 对缺 baseurl 抛的 ValueError 原落在轮次循环 try 内，被 except Exception
+    # 当网络错误记为失败轮（真实原因只藏在 errors 串里），与缺 model 的专门
+    # 参数通道呈现形态不一致；同为配置参数错误，预检后与缺 model 同走
+    # cache_supported=None 判据 JSON，且预检失败时不再发起无意义的网络轮。
+    if not str(provider.get("baseurl") or "").rstrip("/"):
+        return {
+            "provider": provider_name,
+            "cache_supported": None,
+            "error": (
+                f"provider '{provider_name}' 缺 baseurl 字段，无法构造探针请求"
+            ),
         }
 
     rounds = []
@@ -421,7 +437,20 @@ def main() -> int:
         # stdout 无 JSON，破坏模块「确定性 JSON 判据」契约
         config_path = Path(args.config).expanduser().resolve()
     except (ValueError, OSError, RuntimeError) as e:
-        print(f"错误: 配置文件路径无法解析: {e}", file=sys.stderr)
+        # 路径解析失败同口径走 JSON 判据输出（code-review item dc2e55ba81cf）：
+        # 旧实现只向 stderr 打文本并 return 1，stdout 无 JSON，消费方按 JSON
+        # 解析 stdout 会拿到空输入；模块其余参数错误（配置文件缺失/PyYAML
+        # 缺失/YAML 语法错误/provider 缺 model）均归 cache_supported=None 的
+        # 判据 JSON，此处归一后退出码语义不变（判据 JSON 的 None 同样 exit 1）。
+        print(json.dumps(
+            {
+                "provider": args.provider,
+                "cache_supported": None,
+                "error": f"配置文件路径无法解析: {e}",
+            },
+            ensure_ascii=False,
+            indent=2,
+        ))
         return 1
 
     result = probe(args.provider, config_path)

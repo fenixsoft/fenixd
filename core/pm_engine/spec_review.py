@@ -1431,8 +1431,23 @@ class SpecReviewManager:
                 )
                 continue
             full = self.project_root / rel
-            if not full.exists():
+            # 删除判定用 stat 而非 exists()（code-review item 6a57d14d89de）：
+            # exists() 对 ENOENT 之外的 OSError（权限抖动、NFS/ESTALE 等下方
+            # 9bfd45096446 注释明确列出的真实环境关切）一律吞异常返回 False，
+            # 一次瞬态 stat 故障会被伪装成「越界删除」硬门错误，经
+            # _check_write_boundary 归 content 重试并递增 _review_attempts，
+            # 极端下 3 次耗尽冻结转人工、白耗重试预算。仅 FileNotFoundError 可
+            # 归因为删除（存在性以 ENOENT 单一证据钉死）；其余 OSError 与紧随
+            # 其后的指纹读失败（9bfd45096446）同款降级：并入 unreadable_spec
+            # 记 WARNING 留痕、跳过该文件比对，并同样从下方 repaired「未实际
+            # 改动」硬门豁免，不按越界硬失败消耗重试预算。
+            try:
+                full.stat()
+            except FileNotFoundError:
                 return f"SPEC 目录内文件被删除: {rel}"
+            except OSError:
+                unreadable_spec.append(rel)
+                continue
             # 有界指纹（code-review item 1088b71b2025）：与 _take_snapshot 同一
             # 助手同口径取指纹——指纹同形才可比，小文件纯 md5 与存量快照一致；
             # 读失败照旧降级跳过。

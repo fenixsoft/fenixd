@@ -1574,8 +1574,17 @@ def run_smoke(args: argparse.Namespace) -> int:
     evidence["meta"]["finished_at"] = utc_iso()
 
     evidence_dir = Path(args.evidence_dir or DEFAULT_EVIDENCE_DIR)
-    path = write_evidence(evidence, evidence_dir,
-                          f"dsh-acceptance-smoke-{prefix}")
+    # 证据落盘收口（code-review item 81713d377a47）：磁盘满/权限异常时
+    # write_evidence 抛 OSError，裸抛以 traceback + 非受控退出码收场——
+    # 全绿验收轮会被外部调用方按 exit 1 误读为验收失败，违背模块头
+    # 「2=用法/装置错误」退出码契约（同装置创建路径 item 61687c562eff
+    # 收口口径；此时评估已完成、夹具已清理，stderr 留痕是唯一诚实干道）
+    try:
+        path = write_evidence(evidence, evidence_dir,
+                              f"dsh-acceptance-smoke-{prefix}")
+    except OSError as e:
+        print(f"证据写盘失败：{evidence_dir}：{e}", file=sys.stderr)
+        return 2
 
     if args.json:
         print(json.dumps(evidence, ensure_ascii=False, indent=2))
@@ -1993,10 +2002,17 @@ def execute_real_acceptance(args: argparse.Namespace, project_root: Path,
     evidence["meta"]["finished_at"] = utc_iso()
 
     evidence_dir = Path(args.evidence_dir or DEFAULT_EVIDENCE_DIR)
-    json_path = write_evidence(evidence, evidence_dir,
-                               f"dsh-acceptance-real-{prefix}")
-    report_path = evidence_dir / f"dsh-acceptance-real-{prefix}.md"
-    report_path.write_text(render_report_md(evidence), encoding="utf-8")
+    # 证据 JSON 与报告 .md 落盘收口（code-review item 81713d377a47，同
+    # run_smoke 口径）：磁盘满/权限异常时裸抛 traceback 破坏退出码契约，
+    # 统一按装置错误 exit 2 并向 stderr 留痕
+    try:
+        json_path = write_evidence(evidence, evidence_dir,
+                                   f"dsh-acceptance-real-{prefix}")
+        report_path = evidence_dir / f"dsh-acceptance-real-{prefix}.md"
+        report_path.write_text(render_report_md(evidence), encoding="utf-8")
+    except OSError as e:
+        print(f"证据/报告写盘失败：{evidence_dir}：{e}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(evidence, ensure_ascii=False, indent=2))
     else:

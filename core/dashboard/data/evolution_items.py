@@ -309,7 +309,9 @@ def read_evolution_draft(project_root, item_id_, doc) -> dict:
                 capability = _safe_capability(_record_capability(rec))
                 if capability:
                     sub = spec_dir / "specs" / capability
-                    if sub.is_dir():
+                    # 同 _probe_is_dir 容错口径：探测期 IO/权限错误降级 False
+                    # 走唯一能力子目录回退，MUST NOT 沿端点穿透为 500
+                    if _probe_is_dir(sub):
                         rel = f"specs/{capability}/spec.md"
                     else:
                         rel = None

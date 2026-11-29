@@ -2843,7 +2843,16 @@ class FFastTrackMixin:
         # 后照样 _enqueue」是空转（与 full 车道同款事故形态）。同因 streak 记账
         # 只在 full 车道通用失败重派分支（design D3 作用域边界），此处只做封顶冻结。
         if retries >= max_r:
-            fp = self._pm._redispatch_cause_fingerprint(final_error)
+            # 冻结指纹/判据对齐真实终态归因（code-review item 23527c631c2a，
+            # 与上方终态分类 classify_error 同源）：结果文件缺失入口的
+            # final_error 是固定人文案，以其计指纹会让不同真实死因（监督
+            # 击杀/停滞击杀/网关异常等）的缺失结果型冻结共享同一指纹（同因
+            # 记账跨因合并），且固定文案内嵌「将自动重试」与冻结「自动重试
+            # 终止」自相矛盾、真实归因对 admin 不可见——对齐 full 车道
+            # queue.py 孪生冻结位点（其 final_error 即真实归因）的同一语义。
+            # 通用失败入口 run_reason 缺省时 classify_error 即 final_error，
+            # 指纹与文案均不变。
+            fp = self._pm._redispatch_cause_fingerprint(classify_error)
             orig_status = (spec_entry or {}).get("status") or "implementing"
             # 冻结即保全（R1）：冻结转人工前先保全实现现场，摘要并入告警
             # evidence（R2）。fail-open，保全失败不阻断冻结。
@@ -2859,7 +2868,7 @@ class FFastTrackMixin:
                     spec_name,
                     error=(
                         f"原状态 {orig_status} · fast-track 重试耗尽"
-                        f"（{freeze_counter_note(retries, max_r)}，指纹 {fp}）：{final_error}"
+                        f"（{freeze_counter_note(retries, max_r)}，指纹 {fp}）：{classify_error}"
                     ),
                     signal_type="redispatch_loop_detected",
                     severity="major",
@@ -2869,7 +2878,7 @@ class FFastTrackMixin:
                     ),
                     evidence=(
                         f"spec={spec_name}; retries={retries}; max_retries={max_r}; "
-                        f"fp={fp}; final_error={final_error}; {preserve_note}"
+                        f"fp={fp}; final_error={classify_error}; {preserve_note}"
                     ),
                     recommended_action=(
                         "检查失败根因；处置后解冻（unfreeze_spec 自动清零计数）可重新"

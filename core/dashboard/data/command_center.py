@@ -309,7 +309,15 @@ def _run_cost_and_tokens(proot: Path, run_id: str, billing: dict) -> tuple:
         derived = (insights.get("llm") or "", insights.get("usage"))
         if stat_key is not None:
             if len(_RUN_TAIL_MEMO) >= _RUN_TAIL_MEMO_MAX:
-                _RUN_TAIL_MEMO.pop(next(iter(_RUN_TAIL_MEMO)), None)
+                # code-review item f221ef83e739：next(iter(...)) 是对共享模块级
+                # dict 的活迭代，并发请求线程同刻插入新键（触发扩容）可抛
+                # RuntimeError，沿 _run_cost_and_tokens 穿透聚合端点整体 500。
+                # 冲突时跳过本轮逐出（暂超上限一条，下轮收敛），对齐
+                # quality_gates.py 同款防护（item da411411c317）。
+                try:
+                    _RUN_TAIL_MEMO.pop(next(iter(_RUN_TAIL_MEMO)), None)
+                except RuntimeError:
+                    pass
             _RUN_TAIL_MEMO[stat_key] = derived
     llm_marker, usage = derived
     model, provider = _facade.split_llm_marker(llm_marker)
@@ -617,7 +625,14 @@ def _verify_progress_stats(proot, archived_names, win_start, now_dt) -> dict:
                     if ts_dt is not None:
                         parsed = (ts_dt, _coerce_int(body["summary"].get("errors")))
                 if len(_VP_REPORT_MEMO) >= _VP_REPORT_MEMO_MAX:
-                    _VP_REPORT_MEMO.pop(next(iter(_VP_REPORT_MEMO)), None)
+                    # code-review item 1c551aa14bb5：同 _RUN_TAIL_MEMO 逐出段
+                    # 缺 RuntimeError 防护，异常沿 _verify_progress_stats 穿透
+                    # aggregate_org 使组织网格整体 500 而非单 SPEC 跳过。
+                    # 冲突时跳过本轮逐出（暂超上限一条，下轮收敛）。
+                    try:
+                        _VP_REPORT_MEMO.pop(next(iter(_VP_REPORT_MEMO)), None)
+                    except RuntimeError:
+                        pass
                 _VP_REPORT_MEMO[memo_key] = parsed
             if parsed is None:
                 continue  # 确定性跳过（脏 JSON/缺 timestamp），缓存命中同跳

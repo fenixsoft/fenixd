@@ -1534,6 +1534,16 @@ def runs_retention_check(project_root, config: dict | None = None, logger=None) 
         for p in runs_dir.glob("*.jsonl"):
             if actions >= _RETENTION_MOVE_PER_CYCLE_MAX:
                 break
+            # 判定时刻快照（code-review item 39ce014a2364）：删除前复核的比对
+            # 锚点必须是归档判定所依据的内容状态。_is_run_archivable 内部 stat
+            # （经 _run_meta_cached memo 键校验内容同一性）与本次快照仅隔微秒，
+            # 故快照取在判定调用之前，使复核窗口真正覆盖「判定到删除」区间；
+            # 取在判定之后紧邻 unlink（旧实现两条 stat 互比）则窗口近零恒过，
+            # 防不住判定后到删除前的追加。
+            try:
+                decision_stat = p.stat()
+            except OSError:
+                decision_stat = None
             if not _is_run_archivable(p):
                 continue
             archive_dir = runs_dir / "archive"
@@ -1569,22 +1579,20 @@ def runs_retention_check(project_root, config: dict | None = None, logger=None) 
                     # interrupted 补写）与归档副本分歧时，较新产物会被静默销毁、
                     # 排障无迹。对齐 archive_spec_runs（item ca47fc88588f）：分歧记
                     # WARNING 再删；删除路径单独记日志使清理动作可审计。
-                    # 判定时刻快照 + unlink 前复核（code-review item 3dbe0eb48e88）：
-                    # 判等与 unlink 之间 runner 可能按原路径追加续写/终态行，窗口内
-                    # 新增内容会随顶层副本一并销毁且归档副本仍无终态。unlink 前以
-                    # _retention_files_differ 同口径（size + int(mtime)）复核判定时刻
-                    # 快照，失配（或 stat 失败不可验证）则本轮跳过留下轮重判；
-                    # 「终态/stale 才进本分支」等既有前置不变。
-                    try:
-                        pre = p.stat()
-                    except OSError:
-                        pre = None
+                    # 判定时刻快照 + unlink 前复核（code-review item 3dbe0eb48e88，
+                    # 快照锚点修正见 39ce014a2364）：判定与 unlink 之间 runner 可能
+                    # 按原路径追加续写/终态行，窗口内新增内容会随顶层副本一并销毁
+                    # 且归档副本仍无终态。unlink 前以 _retention_files_differ 同口径
+                    # （size + int(mtime)）把当前 stat 与归档判定前快照
+                    # （decision_stat，循环头取得）比对，失配（或任一侧 stat 失败
+                    # 不可验证）则本轮跳过留下轮重判；「终态/stale 才进本分支」等
+                    # 既有前置不变。
                     try:
                         cur = p.stat()
                         revalidated = (
-                            pre is not None
-                            and cur.st_size == pre.st_size
-                            and int(cur.st_mtime) == int(pre.st_mtime)
+                            decision_stat is not None
+                            and cur.st_size == decision_stat.st_size
+                            and int(cur.st_mtime) == int(decision_stat.st_mtime)
                         )
                     except OSError:
                         revalidated = False

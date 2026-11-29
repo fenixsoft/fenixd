@@ -23,7 +23,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from core.admin_store import AdminStore, DISPOSITION, SIGNAL
 from core.state_machine import StateMachine
@@ -407,3 +407,57 @@ class TestBootResetClearsFlag:
         assert entry["status"] == "ready"
         assert entry["branch"] is None
         assert not entry.get("_wip_gate_deferred"), "清空重建不得残留等待标志"
+
+
+# ── merge-only 排程本体回归（code-review item 67f17a09348a）─────────────────
+
+
+class TestScheduleMergeRetryTimer(_BaseWipDefer):
+    """直测 ``_schedule_merge_retry`` 排程本体。
+
+    回归锚：构造参数 ``args=(spec_name, timer)`` 在构造期求值，引用尚未赋值
+    的局部 ``timer``，每次排程必抛 UnboundLocalError——修复后回调经闭包于
+    调用期解析（对齐 backoff.py ``_schedule_backoff_retry`` 先例）。既有测试
+    均把该方法整体 mock 掉，此为首个触达该行的直接调用覆盖。
+    """
+
+    def setUp(self):
+        super().setUp()
+        # 基座把 _schedule_merge_retry 换成 MagicMock（消费侧测试桩）；本类
+        # 直测排程本体，恢复真实绑定方法。
+        from core.pm_engine.dispatch.queue import QQQueueMixin
+
+        self.dispatcher = self.engine._dispatcher
+        self.dispatcher._schedule_merge_retry = (
+            QQQueueMixin._schedule_merge_retry.__get__(self.dispatcher)
+        )
+
+    def test_schedule_binds_timer_via_closure_and_starts(self):
+        """排程不抛 UnboundLocalError：Timer 构造/启动/双表登记全成立。"""
+        with patch("core.pm_engine.dispatch.queue.threading.Timer") as cls:
+            timer = cls.return_value
+            timer.is_alive.return_value = True
+            # 修复前此处即抛：args 元组构造期求值引用未绑定局部 timer
+            self.dispatcher._schedule_merge_retry("spec-x", 60.0)
+
+        # 构造形态：延迟原样（max(0.5, ...) 下限收口）+ 闭包回调，不再带
+        # args= 自引用
+        args, kwargs = cls.call_args
+        self.assertEqual(args[0], 60.0)
+        self.assertNotIn("args", kwargs)
+        self.assertTrue(callable(args[1]))
+        self.assertTrue(timer.daemon is True)  # daemon 置位语义不变
+        timer.start.assert_called_once()
+        # start 成功后双登记：判重登记表 + 在飞定时器表（口径对齐 backoff 通道）
+        self.assertIs(
+            self.dispatcher._merge_retry_timer_specs.get("spec-x"), timer,
+        )
+        self.assertIn(timer, self.dispatcher._backoff_timers)
+
+        # 闭包于调用期才解析 timer：回调以 (spec_name, timer) 形态重入
+        # _on_merge_retry（mock 掉回调体，只验证闭包传参形态）
+        self.dispatcher._on_merge_retry = MagicMock()
+        args[1]()
+        self.dispatcher._on_merge_retry.assert_called_once_with(
+            "spec-x", timer,
+        )

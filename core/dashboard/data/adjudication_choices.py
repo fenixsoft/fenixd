@@ -107,13 +107,13 @@ _MANUAL_FIXED_REVERIFY = {
 }
 
 # register-revise-scenario-choice-on-intervention-signals 1.1：场景修订重验
-# 出口提为模块级单源——原仅内联于 inconclusive_loop 桶，现三桶按引用复用
-# （inconclusive_loop / manual-intervention / verify_env_blocked；两新桶的
-# 立项来源见其桶头注释）。desc 无信号特定措辞（「上限 2 次，超限转人工」
-# 对三桶同样成立），满足共享常量的单源前提（头注约定：仅 desc 带信号特定
-# 文案的同名选项保持就地声明）。跨桶 id/action/spec_scoped/destructive/
-# requires_payload 一致性由 import 期 _assert_registry_consistency fail-fast
-# 钉死，任何单侧漂移直接拒绝启动。
+# 出口提为模块级单源——原仅内联于 inconclusive_loop 桶，现四桶按引用复用
+# （inconclusive_loop / manual-intervention / verify_env_blocked /
+# warning_stale_triage；各新桶的立项来源见其桶头注释）。desc 无信号特定
+# 措辞（「上限 2 次，超限转人工」对四桶同样成立），满足共享常量的单源
+# 前提（头注约定：仅 desc 带信号特定文案的同名选项保持就地声明）。跨桶
+# id/action/spec_scoped/destructive/requires_payload 一致性由 import 期
+# _assert_registry_consistency fail-fast 钉死，任何单侧漂移直接拒绝启动。
 _REVISE_SCENARIO_REVERIFY = {
     # evo-fix-env-exemption-gate-conflict-… 2.1：场景修订重验出口。
     # 失败确属场景定义不可行/夹具供给缺失（judge 或人工诊断结论）

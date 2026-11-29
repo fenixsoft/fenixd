@@ -505,6 +505,18 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                     f"[run_full_suite] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
                     file=sys.stderr,
                 )
+            # 重抛前同款收尾（code-review item 7957e75848fa）：裸 raise 会
+            # 直接穿出 with 块关闭临时文件，收割线程只能等下一轮 os.fstat
+            # 抛 OSError 才走既有 except 停机，关闭到下一轮轮询之间存在
+            # fd 号被后续 TemporaryFile 复用的窗口（与 join 超时路径
+            # d3495b07f7ec 的哨兵失效化同口径）。本分支不走回读，置 None
+            # 哨兵无回读竞争面。
+            stop_drain.set()
+            if drainer is not None:
+                drainer.join(timeout=5)
+                if drainer.is_alive():
+                    for i in range(len(fds)):
+                        fds[i] = None
             raise
         # 回读前停机收割线程，避免快照/截断与下方回读竞争（set 立即生效，
         # join 兜足一个轮询周期余量；线程未启动/已退出时不执行；join 返回后

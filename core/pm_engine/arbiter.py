@@ -1135,6 +1135,36 @@ class ArbiterLane:
                     "error",
                     f"arbiter 触发处理异常（继续下一触发）: sig={sig} {e}",
                 )
+                # 兜底异常同刻落五段台账（code-review 423a7555e410）：异常从
+                # 三出口处理器逃逸时本轮调查已真实消耗预算，台账是本模块声明
+                # 的持久审计面（进程日志轮转后该次失败不可回溯）——kind=
+                # crashed 独立词表，不与真实 run 失败（failed）混淆。写点自身
+                # 包 try/except：_write_ledger 对 append_run_line 的 import
+                # 与非 OSError 异常不在其捕获面内，二次异常不得反过来杀死
+                # worker。异常若在三出口写账之后才逃逸，本条与出口条目并存
+                # （各记各的事件，无去重需求）。
+                try:
+                    self._write_ledger(
+                        trigger,
+                        {
+                            "run_id": None,
+                            "error": f"worker 兜底异常: {type(e).__name__}: {e}"[:600],
+                        },
+                        kind="crashed",
+                        report={},
+                        budget={},
+                        action_or_upgrade=(
+                            f"worker 兜底捕获三出口处理器逃逸异常（sig={sig}）："
+                            "已清 dedup 占位并继续下一触发，本轮调查无处置终点，"
+                            "现场以本条留痕（完整异常上下文见同刻进程日志）"
+                        ),
+                        status_after="",
+                    )
+                except Exception as le:
+                    self._log(
+                        "error",
+                        f"arbiter 兜底台账写入失败（kind=crashed）sig={sig}: {le}",
+                    )
             finally:
                 try:
                     self._queue.task_done()
@@ -2102,8 +2132,9 @@ class ArbiterLane:
             # 失败现场口径补位——infra-failed 同为失败终点（环境不可用），
             # 五段完整性验收不分 kind 豁免（test_arbiter_guardrails
             # TestLedgerCompleteness 全 kind 断言）。
-            # 不经调查 run 的两类留痕写点（recurrence-escalation 复发升级 /
-            # gap-noted gap→todo 路由）无根因调查环节，同按 kind 占位补段
+            # 不经调查 run 的三类留痕写点（recurrence-escalation 复发升级 /
+            # gap-noted gap→todo 路由 / worker 兜底 crashed，code-review
+            # 423a7555e410）无根因调查环节，同按 kind 占位补段
             # （code-review 990fe75f2249）：ledger_entry_complete「五段缺一
             # 即不完整」的判定与本补位分支就此对全部 kind 口径闭合，读侧按
             # 完整性过滤不会把复现升级与缺口留痕整批判坏。
@@ -2113,6 +2144,8 @@ class ArbiterLane:
                 root = "复现升级留痕（无独立根因调查，语境见 action_or_upgrade 与摘要）"
             elif kind == "gap-noted":
                 root = "缺口留痕（无独立根因调查，语境见 action_or_upgrade 与摘要）"
+            elif kind == "crashed":
+                root = "worker 兜底异常留痕（无独立根因调查，异常文本见 failure_reason）"
         # evidence_refs 形态守卫（code-review 44b2c78f70fe）：报告由 LLM
         # 产出、字段形态不可信，list(str) 对字符串逐字符拆出畸形单字回链。
         # 口径对齐 _join_report_strings（str 原样单条不拆、list/tuple 逐项
@@ -2143,8 +2176,9 @@ class ArbiterLane:
                 "（终态 run 可能已归档至 .fenix/runs/archive/ 同名文件）"
             ]
         if not evidence:
-            # 不经调查 run 的留痕写点（recurrence-escalation / gap-noted，
-            # run_id 为空无 run 归档可回链，code-review 990fe75f2249）：留痕
+            # 不经调查 run 的留痕写点（recurrence-escalation / gap-noted /
+            # worker 兜底 crashed，run_id 为空无 run 归档可回链，code-review
+            # 990fe75f2249）：留痕
             # 条目自身即现场，以台账文件回链兜底证据段——五段完整口径与上方
             # root_cause 补位同批闭合（该段无机械消费方，仅人工审计读侧）。
             evidence = [".fenix/arbiter_ledger.jsonl（本条留痕现场，无独立调查 run）"]
