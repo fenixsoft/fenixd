@@ -471,8 +471,10 @@ class TestDesktopRebindRoute:
             apply_mod, "rebind_desktop_profile",
             lambda **kw: {"status": "failed", "detail": "未发现已就位的新版本根——"})
         status, body = srv.post_json("/api/update/desktop-rebind", {})
-        assert status == 200
-        assert body["ok"] is False
+        # 端点 docstring 契约（code-review item 8c0930cd8db7）：failed 走
+        # self._error(500, detail)——非 2xx + {"error": detail}，前端 catch
+        # 分支呈现失败而非伪装成功。
+        assert status == 500
         assert "新版本根" in body["error"]
 
     def test_success_passthrough(self, server_fx, update_env, monkeypatch):
