@@ -35,7 +35,9 @@ def _read_audit_snapshot(tasks_path, logger, spec_name, side):
     """读取 tasks.md 快照供审计 diff；读取失败落占位注记 + 非阻塞 warning。
 
     返回 (文本, 是否读取成功)。文件不存在由调用方先行 exists() 判定——
-    不存在属合法「无内容」而非读取失败，保持空串语义不变。
+    不存在属合法「无内容」而非读取失败，保持空串语义不变（仅 before 侧；
+    after 侧 softened 非空时文件必然刚被写侧落盘，无前置判定直接调用，
+    FileNotFoundError 等 OSError 亦落占位注记，见 item 057757b43bc9）。
     """
     try:
         return tasks_path.read_text(encoding="utf-8"), True
@@ -200,12 +202,16 @@ def promote_drafted(
             )
             # 快照软化后声明段（after）。读取失败落占位注记而非空串
             # （code-review item 4d3e57ef58d4，见 _read_audit_snapshot）——
-            # 空串会让审计 diff 呈现为「软化把声明段清空」，定性失真
-            after_text = ""
-            if tasks_path.exists():
-                after_text, _ = _read_audit_snapshot(
-                    tasks_path, logger, spec_name, "after"
-                )
+            # 空串会让审计 diff 呈现为「软化把声明段清空」，定性失真。
+            # 不前置 exists() 判定（code-review item 057757b43bc9）：softened
+            # 非空意味着 tasks.md 刚被软化机械改写落盘，此处不存在只能是写后
+            # 到读前被并发删除（归档竞态），属异常形态而非「合法无内容」——
+            # 前置 exists() 落空串会复刻占位注记机制要防的定性失真，统一走
+            # _read_audit_snapshot 占位注记（before 侧保留 exists()：软化前
+            # 文件可合法不存在，空串语义成立，两侧区分口径由此一致）
+            after_text, _ = _read_audit_snapshot(
+                tasks_path, logger, spec_name, "after"
+            )
             try:
                 from core.admin_store import DisputeAuditStore
 
