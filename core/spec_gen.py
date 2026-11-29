@@ -229,7 +229,8 @@ def new_change(project_root: Path, name: str) -> Path:
     """创建 change 脚手架：建立目录并写入 `.spec.yaml`。
 
     Raises:
-        ValueError: 名称非 kebab-case，或同名 change 已存在（不覆盖）；
+        ValueError: 名称非 kebab-case，或同名 change 已存在（不覆盖；仅无
+            `.spec.yaml` 的空目录视作中断残留半成品，清理后重建复用同名）；
             schema 制品缺件（写盘前前置 `load_schema()` 校验——避免半成品
             目录落盘后 status/instructions 才以 FileNotFoundError 暴露，
             v0.1.1 Windows 部署实录 A1r：codeload tarball 不含 schemas/）。
@@ -250,7 +251,15 @@ def new_change(project_root: Path, name: str) -> Path:
         ) from None
 
     change_dir = project_root / "spec" / "changes" / name
-    if change_dir.exists():
+    if change_dir.is_dir() and not any(change_dir.iterdir()):
+        # 中断残留宽容判定（code-review item 04a641b0763b）：mkdir 与写 .spec.yaml
+        # 两步之间被外部强制终止（kill/断电）时空目录已落盘，进程内回滚段不执行，
+        # 此后同名重试恒命中 already exists 永久阻塞。空目录（零条目）是半成品
+        # 脚手架的精确签名——真同名 change 至少含 .spec.yaml；非空目录或同名
+        # 非目录一律仍按已存在拒绝，不吞用户数据。清掉残留后走下方建目录+写盘
+        # 路径复用同名重建；rmtree 静默失败时由 mkdir 原子判重兜底回旧语义。
+        shutil.rmtree(change_dir, ignore_errors=True)
+    elif change_dir.exists():
         raise ValueError(f"Change '{name}' already exists at {change_dir}")
 
     try:

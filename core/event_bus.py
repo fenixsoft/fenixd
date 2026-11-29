@@ -892,8 +892,8 @@ class EventBus:
 
         指纹变化 → 守卫不命中，重新记账，重派行为与现状一致（Scenario:
         指纹变化不命中守卫）。判据不可得（prev 归因缺失/非 test-defect/
-        指纹计算失败）一律 fail-open 返回 False 放行既有重派——守卫故障
-        不得把可恢复 spec 推进永久停泊面。
+        指纹计算失败/STATE 读取失败）一律 fail-open 返回 False 放行既有
+        重派——守卫故障不得把可恢复 spec 推进永久停泊面。
         """
         project_root = getattr(self.pm_engine, "project_root", None)
         if project_root is None:
@@ -934,7 +934,18 @@ class EventBus:
             REPLAY_GUARD_REVERIFIED_FIELD,
         )
 
-        fresh = self.state_machine.read_one(spec) or {}
+        try:
+            fresh = self.state_machine.read_one(spec) or {}
+        except Exception as e:
+            # STATE 读取异常同族防线（code-review item ec21d7164c6c）：守卫
+            # fail-open 语义要求判据不可得一律放行重派（对齐上方指纹段
+            # 同款形态），守卫读故障不得中止本轮 re-triggering verify。
+            self.logger.warning(
+                "event_bus",
+                f"防重放守卫 STATE 读取异常 '{spec}'（fail-open 放行重派）: "
+                f"{type(e).__name__}: {e}",
+            )
+            return False
         stored = None
         raw = fresh.get(REPLAY_GUARD_FP_FIELD)
         if isinstance(raw, str) and raw:

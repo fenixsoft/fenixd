@@ -8607,7 +8607,7 @@ class CodeFixOrchestrator:
             # salvage 提交成功 → 分支已有提交，重算提交数后走既有合回裁决路径。
             # 回归已在上方针对 worktree 工作区（含这些未提交改动）执行过，
             # salvage 不改变回归门语义（不改回归门：spec Non-Goal）。
-            commits = _worktree_commit_count(wt, created_sha) if created_sha else 1
+            commits = _worktree_commit_count(wt, created_sha)
             if commits is None:
                 # salvage 已确认落了新提交，「分支相对建树点有提交」事实成立，
                 # 复查瞬时失败不翻转该事实（按 ≥1 计）。

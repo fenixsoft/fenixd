@@ -543,6 +543,10 @@ class AdminAutoExecEngine:
         for other in pending:
             if str(other.get("id") or "") == self_id:
                 continue
+            if other.get("handled"):
+                # 轮初快照中本轮已闭环的件不计共存 pending（_execute 闭环
+                # 成功时已回写快照 handled 标记，同轮判据③读到一致共存视图）
+                continue
             if str(other.get("spec") or "") != spec:
                 continue
             if _SEVERITY_RANK.get(str(other.get("severity") or ""), 0) > my_sev:
@@ -651,7 +655,10 @@ class AdminAutoExecEngine:
                 f"告警 {alert_id} 已有 auto-policy 执行留痕（前轮执行未闭环），"
                 f"跳过重复执行仅补闭环（action={action}）",
             )
-            self._close_alert(alert_id, action)
+            if self._close_alert(alert_id, action):
+                # 补闭环成功即同步轮初 pending 快照 handled 标记：同轮同
+                # SPEC 后续告警的判据③不再把已闭环件计为共存更高档 pending
+                rec["handled"] = True
             return False
         try:
             from core.admin_choice_exec import execute_choice_for_disposition
@@ -726,7 +733,12 @@ class AdminAutoExecEngine:
                 LOG_CHANNEL, f"自动执行留痕写入失败 alert={alert_id}: {e}",
             )
         if ok:
-            self._close_alert(alert_id, action)
+            if self._close_alert(alert_id, action):
+                # 闭环成功即同步轮初 pending 快照 handled 标记（_close_alert
+                # 改写的是存储重读对象，快照 dict 不会随之更新）：同轮同 SPEC
+                # 后续告警的判据③不再把已闭环件计为共存更高档 pending，
+                # 消除同轮保守跳过推迟一个扫描周期的延迟
+                rec["handled"] = True
             self.logger.info(
                 LOG_CHANNEL,
                 f"自动执行成功 choice={cid} spec='{spec}' alert={alert_id} "

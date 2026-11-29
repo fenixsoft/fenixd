@@ -152,6 +152,14 @@ def credential_helper_args(git_env: GitEnv) -> list:
     从空白处截断成两个 helper 子参数，credential-store 收到错误路径、推送
     凭证读取静默失败。拒绝追加即回退既有无 helper 腿（URL 内嵌 token 兜底），
     不产生「路径可用却推不动」的无指向报错。
+
+    路径为相对路径时同样 fail-closed 返回 ``[]`` 并发 WARNING：相对路径的
+    存在性判定基目录是 daemon 进程 cwd，而消费点 git push 子进程以仓库根为
+    cwd 运行、credential-store 也按自身 cwd 解析 ``--file=``——两基目录不一致
+    时会出现「daemon 侧判定在场故追加 helper、git 侧读不到凭证推送失败」或
+    反向「仓库根下在场却判缺席被跳过」的错位（code-review item c9b69d768c62）。
+    解析层仅 expanduser（``~`` 形态已展开），残余相对形态在此与空白路径同口径
+    拒绝，请配置绝对路径。
     """
     cred = git_env.credential_file if git_env else None
     if not cred:
@@ -162,6 +170,16 @@ def credential_helper_args(git_env: GitEnv) -> list:
             "切分且无引号转义机制，无法表达该路径；拒绝追加 helper 参数，"
             "推送回退 URL 内嵌 token 单腿。请改用无空白路径"
             "（pm.push.credential_file / credential_home）： %s",
+            cred,
+        )
+        return []
+    if not Path(cred).is_absolute():
+        logger.warning(
+            "推送凭证文件路径为相对路径：存在性判定以 daemon 进程 cwd 为基，"
+            "而 git push 子进程以仓库根为 cwd、credential-store 也按自身 cwd "
+            "解析 --file=，两基目录不一致时凭证腿错位（daemon 侧在场、git 侧"
+            "读不到或反向）；拒绝追加 helper 参数，推送回退 URL 内嵌 token "
+            "单腿。请配置绝对路径（pm.push.credential_file / credential_home）： %s",
             cred,
         )
         return []

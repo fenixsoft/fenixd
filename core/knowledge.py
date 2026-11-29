@@ -138,6 +138,15 @@ _LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 # a89f0fcb03e7）
 _LINK_LOOSE_RE = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
 
+# 兜底通道的尾随链接标题段（"标题" / '标题'，前有空白与目标分隔）：
+# [文本](file.md "标题") 与 [文本](<file.md> "标题") 是合法 markdown 形态且目标
+# 文件可能真实存在——严格通道 _LINK_RE 捕获组要求目标后紧跟右括号，带标题形态
+# 不命中，落入兜底后因捕获串含空格会被误记「链接目标格式非法」；而违规文案的
+# 两条自愈出路（%20 转义、<目标> 尖括号包裹）都无法消除标题中的空格，按文案
+# 修正后仍判违规、白烧修正轮。兜底判格式违规前先剥离该段再检查（code-review
+# 1d314fd46860）
+_LINK_TITLE_SUFFIX_RE = re.compile(r'''\s+(?:"[^"]*"|'[^']*')$''')
+
 # 更新时间盖戳（index 与 _domain 通用）：标准行 `> 最后更新：YYYY-MM-DD HH:MM UTC+8`，
 # 本地时区（用户定调 2026-09-30：真相源面向人类读者，用本地时区展示）。由蒸馏/回填
 # 管线以动态段注入的当前本地时间盖写，时区后缀随机器动态生成；表格单元格为同格式
@@ -447,8 +456,9 @@ def validate_knowledge(project_root) -> list:
         # 非标准目标兜底（code-review a89f0fcb03e7）：_LINK_RE 捕获组排除
         # 空白与右括号，目标含空格/嵌套括号的链接整体不参与上方越界/存在性
         # 检查——死链静默通过校验落库。对「形如链接但目标含空格或括号」显式
-        # 报一条格式违规（此类目标对应的文件名违反 kebab-case 契约，落库必
-        # 是死链）。外链与上方口径一致不参与检查。扫描基于上方已剔除代码块
+        # 报一条格式违规（剥标题后仍含空白/括号的目标，文件名违反 kebab-case
+        # 契约、落库必是死链；带标题的合法形态先剥标题再检查，见下）。外链与
+        # 上方口径一致不参与检查。扫描基于上方已剔除代码块
         # 与行内代码的 scrubbed，避免文档里的示例链接文本误报。
         for m in _LINK_LOOSE_RE.finditer(scrubbed):
             target = m.group(1)
@@ -456,6 +466,15 @@ def validate_knowledge(project_root) -> list:
                 continue  # 空目标无路径语义；合法形态已由 _LINK_RE 检查
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
+            # 尾随标题段剥离（code-review 1d314fd46860）：[文本](file.md "标题")
+            # 与 [文本](<file.md> "标题") 是合法 markdown 形态，目标文件可能真实
+            # 存在；违规文案的两条自愈出路（%20 转义、<目标> 尖括号包裹）都无法
+            # 消除标题中的空格，按文案修正后仍判违规、2 轮修正耗尽后合法产出被
+            # _give_up 整批回滚。判格式违规前先剥标题，对剥标题后的目标（dest）
+            # 重走下方越界与存在性检查。
+            dest = _LINK_TITLE_SUFFIX_RE.sub("", target)
+            if not dest:
+                continue  # 纯标题无目标（CommonMark 允许空目标带标题），无路径语义
             # <目标> 尖括号完整包裹为合法 markdown 形态（code-review
             # cc2ca6fe60b1）：此类目标正含空格/括号才落到本兜底，豁免「格式
             # 违规」上报，但不整体放行——剥掉成对尖括号（与严格通道
@@ -463,12 +482,12 @@ def validate_knowledge(project_root) -> list:
             # 死链/越界目标（如 <../../x y.md>）不得借合法形态逃过校验
             # （code-review 3c03f175bff0，堵 a89f0fcb03e7 自述问题在该形态
             # 上的残留面；两类合法尖括号形态校验强度恢复对称）。
-            if target.startswith("<") and target.endswith(">"):
+            if dest.startswith("<") and dest.endswith(">"):
                 # 先剥括号再判外链：<https://a b.com> 剥前以 ``<`` 开头命中不了
                 # 上方外链豁免，剥后命中——该形态正是上方格式违规文案建议的
                 # 自愈出路，不得反被下方存在性检查误伤（868d1925dbca 两通道
                 # 裁决一致性同款纪律）。
-                stripped = target[1:-1]
+                stripped = dest[1:-1]
                 if stripped.startswith(("http://", "https://", "mailto:")):
                     continue
                 path_part = stripped.split("#", 1)[0]
@@ -485,10 +504,26 @@ def validate_knowledge(project_root) -> list:
                     continue
                 _check_target_exists(target, path_part)
                 continue
-            violations.append(
-                f"{label}: 链接目标格式非法（含空格或未转义括号，须 %20 转义"
-                f"或 <目标> 尖括号包裹）: {target}"
-            )
+            # 非尖括号形态：仅剥标题后仍含空白/括号才记格式违规（此时文案的
+            # %20 / <目标> 自愈出路可达）；剥后已无空白/括号的是合法目标，
+            # 按严格通道非尖括号形态同序（锚点切分 → %xx 解码 → NUL 检查 →
+            # 越界与存在性裁决）重走检查，死链/越界不得借标题形态逃过校验。
+            if re.search(r"[\s(]", dest):
+                violations.append(
+                    f"{label}: 链接目标格式非法（含空格或未转义括号，须 %20 转义"
+                    f"或 <目标> 尖括号包裹）: {target}"
+                )
+                continue
+            path_part = dest.split("#", 1)[0]
+            if not path_part:
+                continue  # 纯页内锚点带标题，按严格通道同口径跳过
+            path_part = urllib.parse.unquote(path_part)
+            if "\x00" in path_part:
+                violations.append(
+                    f"{label}: 链接目标格式非法（含 NUL 字节）: {target}"
+                )
+                continue
+            _check_target_exists(target, path_part)
 
     # index.md 四列 / _domain.md 三列导航表的行校验共用一处（code-review
     # 238b61831c9d）：表格契约调整（时间列格式/新增列）只改本函数，不再

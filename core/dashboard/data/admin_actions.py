@@ -555,9 +555,21 @@ def unfreeze_spec(project_root, spec_name: str) -> dict:
     sm = _sm(project_root)
     _wt_mgr = None
     try:
+        from core.config import ConfigLoader
         from core.worktree_manager import WorktreeManager
+
+        # worktree 基目录与 daemon 同源（code-review item c191dc5dd4ce）：按
+        # worktree.base_dir 配置拼项目根（与 fenixd.py 同参），缺省
+        # .claude/worktrees；此前恒取 .fenix 会把续做 worktree 建进运行时
+        # 状态目录、脱离 daemon 按基目录枚举的清扫管理面。配置解析失败由
+        # 外层 except 降级（跳过续做判定，既有语义）。
+        _wt_base = Path(project_root) / ConfigLoader.get(
+            ConfigLoader.resolve_config(project_root),
+            "worktree.base_dir",
+            ".claude/worktrees",
+        )
         _wt_mgr = WorktreeManager(
-            base_dir=Path(project_root) / ".fenix",
+            base_dir=_wt_base,
             project_root=Path(project_root),
             logger=None,
         )
@@ -955,9 +967,18 @@ def resume_cancelled_spec(project_root, spec: str) -> dict:
     # 就地构造 WorktreeManager（dashboard 独立进程，与 unfreeze_spec 先例同型）。
     # 构造失败 → fail-closed 拒绝（保留判定未运行，禁止降级清锚点）。
     try:
+        from core.config import ConfigLoader
         from core.worktree_manager import WorktreeManager
+
+        # worktree 基目录与 daemon 同源（code-review item c191dc5dd4ce）：按
+        # worktree.base_dir 配置拼项目根（与 fenixd.py 同参），缺省
+        # .claude/worktrees（同 unfreeze_spec 先例，不再恒取 .fenix）。
         wm = WorktreeManager(
-            base_dir=proot / ".fenix",
+            base_dir=proot / ConfigLoader.get(
+                ConfigLoader.resolve_config(proot),
+                "worktree.base_dir",
+                ".claude/worktrees",
+            ),
             project_root=proot,
             logger=None,
         )

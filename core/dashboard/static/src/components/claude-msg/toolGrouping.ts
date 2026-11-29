@@ -3,7 +3,7 @@
 // add-run-record-readability 起同时承载卡片摘要/耗时/同类聚合的纯逻辑
 //（node:test 直载 .ts 单测覆盖，见 tests/toolGrouping.test.mjs）。
 
-import type { ChatMessage } from './types';
+import type { ChatMessage, ToolResult } from './types';
 // 非 React 模块的 intl 单源取值 shim（带 .ts 扩展名供直载测试按 ESM 解析，
 // raw node 直载回落 zh 目录，既有中文断言零改动）。
 import { intlText } from '../../utils/intlText.ts';
@@ -13,10 +13,6 @@ export const TOOL_GROUP_THRESHOLD = 2;
 // ── 工具输入解析与摘要（自 ToolCard/ToolGroupContainer 收敛至此，单测可达） ──
 
 // 任意值 → 展示文本：字符串原样，其余 JSON 缩进序列化（序列化失败回退 String）。
-// ToolCard 展开态结果区与 MessageItem 工具错误摘要行共用的文本化口径
-//（code-review item 66ee31b2f104 抽单源防双写漂移）——anthropic tool_result
-// 的 content 可为数组 blocks 形态，摘要行此前 String() 直出渲染字面
-// '[object Object]'，与展开卡片两态展示分叉。
 export function prettyJson(value: unknown): string {
   if (typeof value === 'string') return value;
   try {
@@ -24,6 +20,19 @@ export function prettyJson(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+// tool_result → 展示文本（唯一权威口径，code-review item 02e9d98baada）：
+// MessageItem 工具错误摘要行与 ToolCard 展开态结果区共用，防两处内联同一
+// 表达式的双写漂移（折叠摘要与展开卡片单侧改动即分叉）——anthropic
+// tool_result 的 content 可为数组 blocks 形态，字符串原样、其余
+// prettyJson(content ?? result)（item 66ee31b2f104 抽单源口径的落地）。
+// 与 runEvents.ts 的模块私有同名函数（入参为 content、块数组 text 拼接）无关。
+export function resultContentToText(result: ToolResult | null | undefined): string {
+  if (result == null) return '';
+  return typeof result.content === 'string'
+    ? result.content
+    : prettyJson(result.content ?? result);
 }
 
 export function parseToolInput(toolInput: unknown): unknown {

@@ -10,6 +10,10 @@ parse_verify_progress 把合法 spec 判为不存在（路径穿越防护误伤�
 
 两个消费方 MUST 直接从本模块导入使用，MUST NOT 另立同值副本。
 
+两条同样产出落盘 SPEC 的邻域链路（core/evolution.py、core/code_review.py）
+引用下方宽松中间态契约 KEBAB_LOOSE_RE，同样从本模块导入、MUST NOT 另立
+同值副本（code-review item 646ae9d116e4）。
+
 本模块保持中立：不 import 仓库内任何其他模块（stdlib-only），
 core.spec_gen 与 core.signals 均可无循环障碍地引用。
 """
@@ -18,6 +22,25 @@ import re
 
 # SPEC 名 kebab-case 权威正则：^[a-z][a-z0-9]*(-[a-z0-9]+)*$
 KEBAB_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+
+# 宽松中间态契约：^[a-z0-9][a-z0-9-]*\Z（code-review item 646ae9d116e4，
+# 原 evolution.py / code_review.py 各持的同值副本收拢至此单源）。与上方
+# 权威正则的差异：放行前导数字、连续连字符与尾随连字符。保留宽松形态是
+# 显式取舍而非疏漏——
+# - core/evolution.py：agent 产出裸名/capability 的入口契约与
+#   agents/evolution.md 对 agent 明文承诺的形态一致（收紧会在材料化入口
+#   拒掉按契约产出的合法草稿）；resolve_accepted_spec_dir 的存量名消解
+#   防护同口径（spec/archive/ 下日期前缀归档名首字符为数字，仅宽松形态
+#   放行，严格正则会拒掉存量合法名）。
+# - core/code_review.py：_slugify 组件 slug 的入口防护（产物允许前导
+#   数字，如标题「404 页面…」→ slug「404-…」，权威正则会拒掉既有
+#   合法流）。
+# 权威正则口径仍归 KEBAB_RE：宽松形态放行的 a--b / 尾随连字符经前缀
+# 拼接（evo-<name>、fix-cr-<slug>）落盘后，signals 等消费侧按权威正则
+# 判定。结尾锚用 \Z 而非 $：$ 亦匹配串尾换行符之前，会放行带尾部换行的
+# name/slug（agent 产出 JSON 携带 \n），进而以带换行的目录名落盘、注册
+# 进 STATE（code-review item bd2227732d7e）。
+KEBAB_LOOSE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 
 
 def validate_spec_name(spec: str) -> str | None:

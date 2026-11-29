@@ -818,6 +818,9 @@ def append_audit(entry: dict, audits_path=None) -> None:
 
 def _backoff_hours(failure_count: int, interval_hours: float) -> float:
     """检查失败退避（小时）：2^(n-1) 起，封顶 interval。"""
+    # failure_count 可能来自 status.json 脏值：先钳上界再做乘方，
+    # 64 已远超封顶所需，防超大整数幂在 min 封顶前无界计算挂死编排进程
+    failure_count = max(0, min(int(failure_count), 64))
     backoff = CHECK_FAILURE_BACKOFF_BASE_HOURS * (2 ** max(0, failure_count - 1))
     return min(backoff, max(interval_hours, CHECK_FAILURE_BACKOFF_BASE_HOURS))
 
@@ -1004,9 +1007,10 @@ def run_check(
         if errors:
             prev = read_status(status_path) or {}
             try:
-                # 状态文件 failure_count 脏值（非数值）回退 0，不穿透手动入口
+                # 状态文件 failure_count 脏值（非数值 / float inf）回退 0，
+                # 不穿透手动入口（int(inf) 抛 OverflowError，需一并捕获）
                 failure_count = int(prev.get("failure_count") or 0) + 1
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 failure_count = 1
         finished = now_utc()
         reason = "；".join(errors) if errors else None

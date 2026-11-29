@@ -98,13 +98,40 @@ def has_only_non_driving_visual_indicators(scenario: dict) -> bool:
         baseline_rejected 不属非驱动词表：引擎侧按 D5 显式落 warning 档
         （NON_PASS_STATUSES，须 classification + evidence + triage），计为
         失败信号、本函数返回 False（code-review item eb924f33a2c9）。
+
+    判定口径与 ``_scenario_has_failure_signal`` 同源（code-review item
+    fd16f4c22f99 双向注明）：step_results 失败判定与驱动视觉状态词表共用
+    同一口径，失败信号侧由后者独立承载。
+
+    容器形态 fail-closed（code-review item fd16f4c22f99，比照
+    _scenario_has_failure_signal 对同源输入的防御）：assertion_results/
+    step_results 非 None 且非列表（judge 整体改写 report 可写成 dict，
+    ``or []`` 不兜底真值 dict，迭代产出字符串键、isinstance dict 判否），
+    或列表含非对象条目（[null] 等垃圾元素）时，藏在畸形容器内的失败断言/
+    失败步骤不可判定，按「存在失败信号」处理返回 False——本函数语义是
+    「仅非驱动视觉状态」，不可判定即不成立。缺失/空列表属引擎合法产出，
+    维持「无该维度信号」不动。
     """
     if not isinstance(scenario, dict):
         return False
-    for a in scenario.get("assertion_results") or []:
+    assertions = scenario.get("assertion_results")
+    if assertions is not None and not isinstance(assertions, list):
+        return False  # 畸形容器形态：断言失败不可判定 → fail-closed
+    if any(not isinstance(a, dict) for a in assertions or []):
+        # 列表内非对象条目（同 _scenario_has_failure_signal 对 steps 的
+        # 口径）：断言失败不可判定 → fail-closed
+        return False
+    for a in assertions or []:
         if isinstance(a, dict) and not a.get("pass", True):
             return False
-    for s in scenario.get("step_results") or []:
+    steps = scenario.get("step_results")
+    if steps is not None and not isinstance(steps, list):
+        return False  # 畸形容器形态：步骤失败不可判定 → fail-closed
+    if any(not isinstance(s, dict) for s in steps or []):
+        # 列表内非对象条目（同 _scenario_has_failure_signal 口径）：步骤
+        # 失败不可判定 → fail-closed
+        return False
+    for s in steps or []:
         if isinstance(s, dict) and not s.get("success", True):
             return False
     visual = scenario.get("visual_results")
@@ -237,6 +264,13 @@ def _scenario_id_of(sc: dict, placeholder: str = "?") -> str:
     if raw is None:
         raw = sc.get("id")
     return (str(raw) if raw is not None else "") or placeholder
+
+
+# code-review item 1a2bea3d7a98：跨模块（verify_report 渲染/裁决路径等）复用
+# 统一走公开名，模块边界不依赖下划线私有符号；私有名保留给模块内既有调用点。
+# 别名直引同一实现，签名与行为随本体，无任何包装差异（同 verify_report 的
+# sum_verify_chain_tokens 先例）。
+scenario_id_of = _scenario_id_of
 
 
 # ── 步骤失败形态的失败清单派生（verdict-step-failure-evidence-derivation D1）──

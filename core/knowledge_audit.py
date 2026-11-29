@@ -1406,10 +1406,13 @@ def _scan_pages(project_root: Path) -> dict:
         # 全部机械修复回滚。marker 行的 sources 悬空剔除只交给
         # _apply_mechanical._clean_sources 按字段粒度处理（sources 全悬空保留
         # 原值转待人工的防御才真正可达）。
-        mk = _MARKER_RE.search(text)
         marker_lines: set[int] = set()
-        if mk:
-            marker_lines = set(
+        # 全量 marker 跨度（code-review 6b2488580114）：_apply_mechanical 的
+        # _MARKER_RE.sub(_clean_sources, ...) 作用于页内全部 marker，豁免集若
+        # 只收首个 marker，第二个 marker 所在行命中的悬空引用会整行删掉该
+        # marker 及其 sources 溯源——两处口径对称要求 finditer 逐个收集跨度行。
+        for mk in _MARKER_RE.finditer(text):
+            marker_lines.update(
                 range(
                     text.count("\n", 0, mk.start()),
                     text.count("\n", 0, mk.end()) + 1,
@@ -1443,6 +1446,22 @@ def _scan_pages(project_root: Path) -> dict:
                 # 判定基准不可得，本轮跳过，防误判成批删行。
                 continue
             ln_scan = _INLINE_CODE_RE.sub("", ln)
+            # 缩进代码块行降级（code-review 15114af013d3）：markdown 四空格
+            # 缩进代码块行不进 fence_lines（_FENCED_BLOCK_RE 只认 ``` 围栏），
+            # 示例中引用的归档名按普通正文参与悬空判定并进 drop_lines 被机械
+            # 删行。缩进是否示例语境（代码块 vs 列表续行）机械上不可分，命中的
+            # 缩进行不删行，降级 dangling_suspect 转待人工核实（与未闭合围栏
+            # 保守门同款处置，保持不误删并保住召回）。
+            indent_hit = (
+                ln.startswith("    ") and _ARCHIVE_REF_RE.search(ln_scan)
+            )
+            if indent_hit:
+                dangling_suspect.append(
+                    f"{page['rel']}：缩进代码块行（行首 ≥4 空格）命中归档引用"
+                    f"（疑似格式示例语境），不机械删行待人工核实："
+                    f"{indent_hit.group(0)}"
+                )
+                continue
             for m in _ARCHIVE_REF_RE.finditer(ln_scan):
                 name = m.group(1)
                 # 捕获字符类含 ``.``：正文以 ASCII 句点收尾会捕获尾点、
@@ -1834,6 +1853,13 @@ def _apply_mechanical(
         example_spans: list[tuple[int, int]] = [
             (fm.start(), fm.end()) for fm in _FENCED_BLOCK_RE.finditer(text)
         ] + [(im.start(), im.end()) for im in _INLINE_CODE_RE.finditer(text)]
+        # 缩进代码块行（code-review 15114af013d3，与扫描侧缩进行降级口径
+        # 对称）：行首 ≥4 空格的行按 markdown 缩进代码块语境处理，块内
+        # marker 的 sources 剔除与围栏/行内 span 一并跳过，防示例 marker
+        # 被误改写并随 audit fix 自动提交。
+        example_spans += [
+            (im.start(), im.end()) for im in re.finditer(r"(?m)^ {4}[^\n]*", text)
+        ]
         unpaired_fence = text.count("```") % 2 == 1
 
         def _clean_sources(mm: re.Match) -> str:
