@@ -299,7 +299,11 @@ def _json_path_match_text(value: Any) -> str:
     与「judge 透出的证据」一致（code-review item 9e414455fd22：此前容器按
     str() 走 Python repr 单引号形态，planner 按证据展示或 JSON 惯例写双引号
     子串期望时内容存在却确定性失配）；不可序列化对象回落 str()。
-    标量（str/int/float/bool/None）维持 str() 归一，形态不变。
+    标量 str/int/float 维持 str() 归一；bool/None 按 JSON 文本形态归一为
+    'true'/'false'/'null'（code-review item e1dd4e9b1068：证据侧 shown_actual
+    对 bool/None 保持原值、经下游 JSON 序列化呈现 true/false/null，匹配侧若走
+    str() 变 'True'/'None' 则 planner 按 JSON 惯例写的子串期望恒失配——匹配
+    文本与证据文本形态 MUST 一致）。
     contains 与 regex 两处匹配文本 MUST 经此单源，防两分支形态漂移。
     """
     if isinstance(value, (dict, list)):
@@ -307,6 +311,12 @@ def _json_path_match_text(value: Any) -> str:
             return json.dumps(value, ensure_ascii=False)
         except (TypeError, ValueError):
             return str(value)
+    if isinstance(value, bool):
+        # bool 须先于兜底 str() 判定（isinstance(True, int) 为 True），
+        # 否则会被 int 路径吞掉回到 Python repr 形态
+        return "true" if value else "false"
+    if value is None:
+        return "null"
     return str(value)
 
 
