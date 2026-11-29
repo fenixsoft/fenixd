@@ -688,8 +688,23 @@ def _disputed_deliverables(pipeline, impl_result, missing) -> list:
         )
         return []
 
+    findings = impl_result.get("findings") or []
+    if not isinstance(findings, list):
+        # findings 容器形状防御（code-review item 8af6751332fe，对齐
+        # spec_review.py consume_review_result 与 fastlane.disputed_findings
+        # 对同源字段的两处先例）：findings 由 LLM 产出（.fenix-run-result.json
+        # 不可信输入），非 list 的 truthy 标量（如数字/布尔）会让下方 for
+        # 迭代抛 TypeError 从守卫冲出，绕过本函数其余路径刻意维持的「任何
+        # 异常按无异议保守返回」口径。WARNING 留痕后按无异议返回空列表
+        # （保守方向：异议缺失只会让缺件走既有裁决通道，不会误放行）。
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"_disputed_deliverables: findings 非 list"
+            f"（{type(findings).__name__}），按无异议保守返回",
+        )
+        return []
     disputed: list = []
-    for f in impl_result.get("findings") or []:
+    for f in findings:
         if not isinstance(f, dict) or f.get("type") != "deliverable-dispute":
             continue
         el = str(f.get("element") or "").strip()
