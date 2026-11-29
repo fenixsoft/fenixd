@@ -858,7 +858,9 @@ def backfill_archived_entries(project_root, logger=None) -> dict:
     不中断回填；非终态孤儿条目（活跃目录缺失的异常态）不迁出，记 WARNING
     留人工排查——按 spec 名做 24 小时进程内去重（与 R4 盘点同口径降噪，防
     300s 周期重复发同一条告警；首轮即报，daemon 重启后水位清零即首轮）。
-    回填可安全重复执行——已迁出条目自然不在扫描集内。
+    回填可安全重复执行——已迁出条目自然不在扫描集内。changes 根整体缺失
+    /不可见（环境异常窗口）时本轮降级零计数返回、不迁出（与 R4/R3 的
+    changes 根防护同口径），防终态条目整批误迁出。
 
     调用点挂在 ``auto_archive_check`` 的同一周期触发处（先回填后阈值归档），
     但不受 ``archive.auto_threshold`` 开关约束（阈值 0 仍回填）。
@@ -873,6 +875,25 @@ def backfill_archived_entries(project_root, logger=None) -> dict:
     proot = Path(project_root)
     specs = parse_state(proot)
     changes_root = proot / "spec" / "changes"
+    # 环境异常守卫（code-review item bcce78167f2c，与 _scan_stale_dirs /
+    # _archive_aged_specs 的 changes 根防护同口径）：根整体缺失/不可见时，
+    # 下方逐条目录检查对每个条目都判 False，全部终态条目会被 evict_spec
+    # 误迁出至归档清单（迁出原语只校验在册与终态，无活跃目录守卫），权限
+    # /挂载恢复后形成「活跃目录在 changes/ + STATE 无条目 + 清单有条目」
+    # 的无主态——引擎按 STATE 派发不再触及、is_spec_archived 因目录存在
+    # 判 False，R1 排水与本回填通道均无法自愈。故根缺失 = 扫描失败，本轮
+    # 降级零计数返回不迁出（STATE 仍有条目时记 WARNING，与 R3 iterdir
+    # 失败告警同频次口径）；单目录缺失才属正常迁出形态。环境异常轮次跳过
+    # 下方水位裁剪无碍：裁剪前置仅约束健康轮次（baa62bc38436），恢复后
+    # 首个健康轮次即补裁剪。
+    if not changes_root.is_dir():
+        if specs:
+            _archive_log(
+                logger, "warning",
+                f"存量回填跳过本轮: spec/changes/ 根缺失"
+                f"（防终态条目整批误迁出，STATE 现有 {len(specs)} 条）",
+            )
+        return {"scanned": 0, "evicted": 0, "skipped": 0, "nonterminal_skipped": 0}
     orphans = [n for n, e in specs.items() if not (changes_root / n).is_dir()]
 
     global _backfill_orphan_warn_ts
