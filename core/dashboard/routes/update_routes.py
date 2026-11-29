@@ -206,6 +206,6 @@ class H18UpdateRoutesMixin:
                               "no-desktop-profile")
             return
         if status == "failed":
-            self._json({"ok": False, "error": result.get("detail")})
+            self._error(500, result.get("detail") or "desktop 挂接失败")
             return
         self._json({"ok": True, **result})

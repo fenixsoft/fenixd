@@ -1952,6 +1952,7 @@ const zhCN = {
   'services.request.cancelled': '请求已取消',
   'services.request.networkFailed': '网络请求失败：{reason}',
   'services.request.cacheInvalid': '缓存失效：未携带 If-None-Match 的请求收到 304',
+  'services.request.missingProject': '{fnName}: project 必填（后端对缺 project 恒 400）',
   'services.response.noBody': '响应无 body（HTTP {status}）',
   'services.response.readFailed': '读取响应失败：{reason}',
   'services.response.emptyBody': '响应为空 body（HTTP {status}）',

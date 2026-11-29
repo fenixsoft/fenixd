@@ -653,7 +653,7 @@ function requireProject(
   // status/kind/code 分类通道不丢失。
   if (!project) {
     throw new ApiError(
-      `${fnName}: project 必填（后端对缺 project 恒 400）`,
+      intlText('services.request.missingProject', { fnName }),
       400,
       'client',
       'missing_project',

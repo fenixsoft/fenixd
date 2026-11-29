@@ -213,11 +213,27 @@ class Registry:
         out["projects"] = data.get("projects") or []
         out["scan_dirs"] = data.get("scan_dirs") or []
         out["ignored"] = data.get("ignored") or []
+        # code-review item e292d6463f67：非 list 归一须留痕（键名+原值类型，
+        # 口径对齐 discover/list_projects 的畸形条目 warning），否则下次任一
+        # 写方法 load→mutate→save 会把用户手改出的标量等畸形值静默抹掉。
+        # None（键缺失语义）已在上方 `or []` 归一，不告警。
         if not isinstance(out["projects"], list):
+            logger.warning(
+                "配置键 projects 非 list（实际为 %s），已按空列表归一",
+                type(out["projects"]).__name__,
+            )
             out["projects"] = []
         if not isinstance(out["scan_dirs"], list):
+            logger.warning(
+                "配置键 scan_dirs 非 list（实际为 %s），已按空列表归一",
+                type(out["scan_dirs"]).__name__,
+            )
             out["scan_dirs"] = []
         if not isinstance(out["ignored"], list):
+            logger.warning(
+                "配置键 ignored 非 list（实际为 %s），已按空列表归一",
+                type(out["ignored"]).__name__,
+            )
             out["ignored"] = []
         return out, None
 

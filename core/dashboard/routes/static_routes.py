@@ -242,6 +242,16 @@ class H10StaticRoutesMixin:
                 self.end_headers()
                 return
             target = target / "index.html"
+            # 目录分支拼接 index.html 后重做 resolve + 包含检查（code-review
+            # item 2ba9168cf50a，security）：spec_dir 内真实目录下的 index.html
+            # 可以是指向 .fenix/prototypes 外的 symlink，下方 is_file()/
+            # _send_file 会跟随读取，把外部文件内容经本通道外泄。与
+            # _serve_static 目录分支加固口径（item eb0ffce67033）对齐；
+            # 越界按本方法既有越界语义答 403。
+            target = target.resolve()
+            if not target.is_relative_to(proto_root):
+                self._error(403, "Forbidden")
+                return
         # feedback.json 及其隔离 .bak / 伴生 .lock 不对外伺服：批注回流数据
         # 只经 agent 从磁盘读，静态通道只出原型渲染资源（与退役独立服务器
         # 同口径）

@@ -1545,6 +1545,7 @@ export const enOverrides: Record<string, string> = {
   'services.request.cancelled': 'Request cancelled',
   'services.request.networkFailed': 'Network request failed: {reason}',
   'services.request.cacheInvalid': 'Cache invalidation: got 304 on a request without If-None-Match',
+  'services.request.missingProject': '{fnName}: project is required (backend always returns 400 when project is missing)',
   'services.response.noBody': 'Response has no body (HTTP {status})',
   'services.response.readFailed': 'Failed to read the response: {reason}',
   'services.response.emptyBody': 'Response body is empty (HTTP {status})',
