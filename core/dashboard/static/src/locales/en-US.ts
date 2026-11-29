@@ -947,6 +947,7 @@ export const enOverrides: Record<string, string> = {
   'settings.approval.push.label': 'Push approval mode',
   'settings.approval.push.desc': 'Controls how done SPECs are pushed to the remote. manual keeps them in done awaiting a human push via /fenix-approve; auto has the daemon run git push against the remote automatically, publishing code externally — use with care. Default: manual.',
   'settings.approval.push.required': 'Select a push approval mode',
+  'settings.approval.push.manual': 'Manual approval',
   'settings.approval.push.manualDesc': 'After completion the SPEC stays in done, awaiting a human push via /fenix-approve.',
   'settings.approval.push.auto': 'Auto-push',
   'settings.approval.push.autoDesc': 'After completion the daemon runs git push origin fenix/<spec> automatically.',

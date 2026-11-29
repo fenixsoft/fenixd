@@ -1344,6 +1344,7 @@ const zhCN = {
   'settings.approval.push.label': '推送审批模式',
   'settings.approval.push.desc': '控制 done 态 SPEC 向远端推送的行为。manual 停留在 done 等待 /fenix-approve人工推送；auto 由 daemon 自动执行 git push 到远端，会对外发布代码，请谨慎使用。缺省 manual。',
   'settings.approval.push.required': '请选择推送审批模式',
+  'settings.approval.push.manual': '人工审批',
   'settings.approval.push.manualDesc': 'SPEC 完成后停留在 done，等待 /fenix-approve 人工推送。',
   'settings.approval.push.auto': '自动推送',
   'settings.approval.push.autoDesc': 'SPEC 完成后 daemon 自动执行 git push origin fenix/<spec>。',
