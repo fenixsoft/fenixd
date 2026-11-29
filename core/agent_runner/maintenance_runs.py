@@ -2778,8 +2778,13 @@ def run_evolution(
             runner, "evolution", error, run_id, getattr(e, "exit_code", None))
         _log = getattr(runner, "logger", None)
         if _log is not None:
+            # 组件名与同函数其余留痕点对齐（code-review item 68479d13c92b）：
+            # 指标透传 DEBUG、条目落地异常、todo 批量提交异常、CLI 退出异常
+            # 但产物完整四处均以 "self-evolution" 落日志，本处原用
+            # "agent_runner" 使同车道失败事件按组件名过滤检索时分裂在两个
+            # 组件下（与 run_self_review item f6467cc88393 同族口径漂移）。
             _log.warning(
-                "agent_runner",
+                "self-evolution",
                 f"Evolution run {run_id} failed: {error}",
                 {"run_id": run_id, "error": error},
             )
@@ -4562,11 +4567,15 @@ def run_code_review(
     # ── 风暴标记解析回填（evo-code-review-subagent-429-throttle 2.1）──────
     # run 主体按 429 止损契约转自审时，完成统计行末携带
     # `[review_429_storm=true; failed_shards=<n>]` 标记（code-review.md
-    # 429 处置条款唯一额外输出通道）。终态 result 文本收尾已在手：成功路径
-    # 取 output、失败路径取 claude_result_text（与上方 ratelimit 归因的
-    # result_text 同源）。软契约：漏报/解析失败一律保持缺省 False/0。
+    # 429 处置条款唯一额外输出通道）。终态 result 文本取 claude_result_text
+    # or output 并取（code-review item c44f05d8b37c）：_run_agent 异常路径
+    # output 恒空、取 claude_result_text（与上方 ratelimit 归因的
+    # result_text 同源）；产物硬门拦截与读取失败折算两类失败 CLI 正常退出，
+    # output 持真实终态文本而 claude_result_text 恒为空串，单取
+    # claude_result_text 会把标记恒判缺省、信封与完成行丢失本轮风暴信号。
+    # 软契约：漏报/解析失败一律保持缺省 False/0。
     review_429_storm, failed_shards = _parse_review_429_storm_marker(
-        output if run_ok else claude_result_text
+        claude_result_text or output
     )
 
     # 覆盖缺口降格摘要（evo-code-review-writeoff-coverage-enforcement 1.1）：

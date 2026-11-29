@@ -146,7 +146,12 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
         frozen_writeback_ok=False（阶段2 实际以 planner 原始未过滤文件
         执行，code-review item 11794e988b20）；空集显式兜底时返回
         {'aborted': 'no_valid_scenarios', 'rejected':
-        [<逐条剔除描述>], 'total': <原始总数>, 'path': <场景文件路径>}。
+        [<逐条剔除描述>], 'total': <原始总数>, 'path': <场景文件路径>}；
+        场景文件缺失 / 解析失败 / 顶层非列表三个早退路径返回
+        {'freeze_skipped': <file_missing|parse_failed|non_list>}（code-review
+        item 1b66493bb66c：显式标记「早退」形态供调用方与「冻结成功」判别，
+        裸 {} 无 aborted 键会被 judge 修复受理分支误判为冻结成功；既有消费方
+        只读 aborted 键，新增键向后兼容）。
     """
     from core.verify_scenarios import (
         load_scenario_set,
@@ -194,7 +199,9 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
             f"场景冻结跳过 '{spec_name}'（场景文件不存在，planner 尚未产出）:"
             f" {scenarios_path}",
         )
-        return {}
+        # code-review item 1b66493bb66c：早退附 freeze_skipped 标记（见
+        # Returns 段）——裸 {} 会被 judge 修复受理分支误判为冻结成功。
+        return {"freeze_skipped": "file_missing"}
     try:
         planner_scenarios = json.loads(scenarios_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -206,14 +213,16 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
             f"场景冻结跳过 '{spec_name}'（test_scenarios.json 解析失败，"
             f"阶段2 加载将另行报错）: {type(e).__name__}: {e}",
         )
-        return {}
+        # code-review item 1b66493bb66c：早退附 freeze_skipped 标记（同上）。
+        return {"freeze_skipped": "parse_failed"}
     if not isinstance(planner_scenarios, list):
         pipeline._context.logger.warning(
             "pm_engine",
             f"场景冻结跳过 '{spec_name}'（test_scenarios.json 顶层非列表，"
             f"实际为 {type(planner_scenarios).__name__}，阶段2 加载将另行报错）",
         )
-        return {}
+        # code-review item 1b66493bb66c：早退附 freeze_skipped 标记（同上）。
+        return {"freeze_skipped": "non_list"}
 
     entry = pipeline._context.state_machine.read_one(spec_name) or {}
     current_round = pipeline._current_verify_round(spec_name)
@@ -1215,6 +1224,7 @@ def _emit_static_findings(
         findings, info_head = scan_fn()
         if findings is None:
             return
+        # [fenix-ignore:77a1ead9c510] write_fn 实为 write_findings，内部已全量 try/except（写失败仅 WARNING 不外抛），写盘失败不会落外层「跳过」文案——专名 WARNING「落盘失败」已准确留痕（口径同契约挂点 2a856a7801d5 证伪）
         write_fn(pipeline._context.project_root, spec_name, findings)
         if findings:
             try:

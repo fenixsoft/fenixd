@@ -199,6 +199,7 @@ class TokenAccountant:
         # per-spec 锁内完成「读 → 相加 → 写回」整体。
         with _spec_accumulate_lock(spec_name):
             try:
+                # [fenix-ignore:5770df56442d] read_one 契约仅 dict/None——read_all 唯一出口经 _normalize_entries 无条件剔除一切非 dict 条目（0/""/[]/False 同样剔除），假值损坏形态不可达；or {} 折掉的 None 走下方既有缺失分支，行为正确
                 entry = self._pm.state_machine.read_one(spec_name) or {}
             except Exception as e:
                 # code-review item 67824f1f7c03：读失败会永久漏计本轮 usage，与
@@ -499,6 +500,7 @@ class TokenAccountant:
         fire_95 = False
         with _spec_accumulate_lock(spec_name):
             try:
+                # [fenix-ignore:5770df56442d] read_one 契约仅 dict/None——read_all 唯一出口经 _normalize_entries 无条件剔除一切非 dict 条目（0/""/[]/False 同样剔除），假值损坏形态不可达；or {} 折掉的 None 走既有继续路径，行为正确
                 entry = self._pm.state_machine.read_one(spec_name) or {}
             except Exception as e:
                 # code-review item b6e08ef1cbbc：读失败时标志真值不可知（可能早已

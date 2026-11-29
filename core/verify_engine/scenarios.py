@@ -1088,7 +1088,7 @@ def _str_field(d: dict, key: str) -> str:
     return "" if raw is None else str(raw)
 
 
-def _num_field(d: dict, key: str) -> Optional[float]:
+def _num_field(d: dict, key: str, strict: bool = True) -> Optional[float]:
     """步骤数值字段读入守卫（code-review item a0ba40d463e1）：timeout/duration
     写出 "30s" 等非数值串时 float() 强转抛 ValueError，被外层包成不含场景 id
     的笼统「解析失败」，与 _str_field 的字段级差异报错设计目标漂移。此处先做
@@ -1096,7 +1096,14 @@ def _num_field(d: dict, key: str) -> Optional[float]:
     _parse_and_validate_scenario_dicts 的 except 分支补齐）；键缺失/null 返回
     None 作 has-value 标记（code-review item b52d4d781214：显式 0 须与缺省
     可区分才能穿过 to_dict 序列化，null 归一缺省与 depends_on 的 or [] 同款），
-    数值 0 / 合法数字串照常 float() 归一，不静默吞。"""
+    数值 0 / 合法数字串照常 float() 归一，不静默吞。
+
+    strict=False（解析层消费面守卫，code-review item 32fd915a6dc9）：两字段
+    运行期消费点仅在 cli/api（timeout：cli run / api http_request；duration：
+    api sse_connect），web 链路零消费且数值形态历来静默放行——web kind 的
+    非数值形态同款降级 None 缺省，消除「数值放行 / 非数值废整场景」的误拒
+    不对称，避免幻觉字段白耗一轮重排；消费方 kind 仍 strict 打回保持既有
+    校验强度。"""
     raw = d.get(key)
     if raw is None:
         return None
@@ -1104,10 +1111,14 @@ def _num_field(d: dict, key: str) -> Optional[float]:
     # 合法（1.0/0.0），"timeout": true 会被静默归一成 1.0 秒而非走字段级报错；
     # 精确类型拒绝与 _parse_viewport / frozen_contract_version 的 bool 口径对齐。
     if type(raw) is bool:
+        if not strict:
+            return None
         raise ValueError(f"步骤 {key} 须为数值（秒），收到 {raw!r}") from None
     try:
         return float(raw)
     except (TypeError, ValueError):
+        if not strict:
+            return None
         raise ValueError(f"步骤 {key} 须为数值（秒），收到 {raw!r}") from None
 
 
@@ -1230,7 +1241,10 @@ class TestStep:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict) -> "TestStep":
+    def from_dict(cls, d: dict, kind: Optional[str] = None) -> "TestStep":
+        # kind：场景级 kind 透传（TestScenario.from_dict 传入），仅驱动
+        # timeout/duration 的 strict 判定——web（零消费 kind，见 _num_field
+        # 注释）非数值形态放行，其余（含 None 直调与未知 kind）保持 strict。
         value = _str_field(d, "value")
         if d.get("action") == "navigate":
             # navigate URL strip 归一（code-review item 80d3812803c5）：
@@ -1270,15 +1284,22 @@ class TestStep:
             cwd=_str_field(d, "cwd"),
             env=d.get("env") or {},
             stdin=_str_field(d, "stdin"),
-            # timeout/duration 可转性守卫（_num_field）：非数值串报字段级错误
-            timeout=_num_field(d, "timeout"),
+            # timeout/duration 可转性守卫（_num_field）：非数值串报字段级错误。
+            # 解析层消费面守卫（code-review item 32fd915a6dc9）：两字段运行期
+            # 消费点仅在 cli/api（timeout：cli run / api http_request；
+            # duration：api sse_connect），web 链路零消费且数值形态历来静默
+            # 放行——非数值形态对 web kind 降级 None 缺省与数值形态对齐，
+            # 避免「幻觉字段废掉整场景」白耗一轮重排；cli/api 保持 strict
+            # 打回，验收层 _validate_typed 的既有拦截强度不降级。kind 非 str
+            # 手坏档 ≠ "web" 自然落 strict 侧，不放松坏档。
+            timeout=_num_field(d, "timeout", strict=kind != "web"),
             as_=_str_field(d, "as"),
             method=_str_field(d, "method"),
             url=_str_field(d, "url"),
             headers=d.get("headers") or {},
             body=_str_field(d, "body"),
             body_type=_str_field(d, "body_type"),
-            duration=_num_field(d, "duration"),
+            duration=_num_field(d, "duration", strict=kind != "web"),
             # 原样透传（list 归一缺省）：形态校验在验收期
             # validate_expect_network_form 逐条报错，解析层不清洗不丢键
             expect_network=d.get("expect_network") or [],
@@ -1503,10 +1524,14 @@ class TestScenario:
         visual_baseline = d.get("visual_baseline")
         if not isinstance(visual_baseline, str):
             visual_baseline = ""
+        # kind 先取（TestStep.from_dict 须透传驱动 timeout/duration 的 strict
+        # 判定，code-review item 32fd915a6dc9）；非 str 手坏档 ≠ "web" 自然
+        # 落 strict 打回侧，不放松坏档。
+        kind = d.get("kind", "web")
         return cls(
             id=d["id"],
             description=description,
-            steps=[TestStep.from_dict(s) for s in steps],
+            steps=[TestStep.from_dict(s, kind=kind) for s in steps],
             assertions=[Assertion.from_dict(a) for a in assertions],
             visual_baseline=visual_baseline,
             # 显式 null 归一空列表（与 env/headers 的 or {} 同款，code-review
@@ -1518,7 +1543,7 @@ class TestScenario:
             external_net_errors_ok=(
                 d.get("external_net_errors_ok") is True
             ),
-            kind=d.get("kind", "web"),
+            kind=kind,
             viewport=cls._parse_viewport(d.get("viewport")),
             resource_group=cls._parse_resource_group(d.get("resource_group")),
         )

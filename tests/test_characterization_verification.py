@@ -455,8 +455,8 @@ class TestRunScenarioStaticCheck:
 class TestApplyScenarioFreeze:
     """锁定 _apply_scenario_freeze 的可观测行为。"""
 
-    def test_missing_scenarios_returns_empty(self):
-        """test_scenarios.json 不存在 → 返回空 dict。"""
+    def test_missing_scenarios_freeze_skipped(self):
+        """test_scenarios.json 不存在 → 非 abort dict，带 freeze_skipped 成因标记（1b66493bb66c：早退不得被误记为冻结成功）。"""
         tmpdir, root, pm, sm, lg, vp = _base_setup()
         try:
             # 删除 test_scenarios.json（不在首次出题场景下）
@@ -464,19 +464,21 @@ class TestApplyScenarioFreeze:
             sm.update_spec("my-spec", {"status": "testing"})
             pipe = VerificationPipeline(pm)
             result = pipe._apply_scenario_freeze("my-spec")
-            assert result == {}
+            assert result.get("aborted") is not True
+            assert result.get("freeze_skipped") == "file_missing"
         finally:
             _teardown(tmpdir)
 
-    def test_invalid_json_returns_empty(self):
-        """test_scenarios.json 非法 JSON → 返回空 dict。"""
+    def test_invalid_json_freeze_skipped(self):
+        """test_scenarios.json 非法 JSON → 非 abort dict，带 freeze_skipped 成因标记（1b66493bb66c）。"""
         tmpdir, root, pm, sm, lg, vp = _base_setup()
         try:
             (vp / "test_scenarios.json").write_text("NOT JSON", encoding="utf-8")
             sm.update_spec("my-spec", {"status": "testing"})
             pipe = VerificationPipeline(pm)
             result = pipe._apply_scenario_freeze("my-spec")
-            assert result == {}
+            assert result.get("aborted") is not True
+            assert result.get("freeze_skipped") == "parse_failed"
         finally:
             _teardown(tmpdir)
 

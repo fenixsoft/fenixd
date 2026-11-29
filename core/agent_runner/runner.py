@@ -1978,7 +1978,12 @@ class AgentRunner:
             # _run_harness 条目（run_id → adapter 名）随 dispute-judge run 数
             # 在长驻 daemon 中无界累积。覆盖成功/取消/冻结/判停/异常全部
             # 收口；组装期早退（_run_agent 从未进入）无登记，pop 幂等无副作用。
-            getattr(self, "_run_harness", {}).pop(run_id, None)
+            # 键归一化（code-review item 7b9ef30fd308）：登记侧
+            # _register_run_harness 按归一化 base 键写入（下方两表 pop 同
+            # 口径），pop 键与登记键空间收敛——调用方注入带 -a<n>/-r<n> 后缀
+            # id 时原样 pop 摘不到（长驻 daemon 下登记无界增长）。
+            getattr(self, "_run_harness", {}).pop(
+                self._normalize_run_id(run_id), None)
             # 工具面/回落归因登记随本终态 finally 一并摘除（code-review item
             # b1648030cbd6）：两表唯一既有摘除点在 _log_run_metrics（消费即
             # 摘除），而 _run_agent spawn 装配对本车道必然写入 _run_toolface
@@ -2186,7 +2191,13 @@ class AgentRunner:
             # _run_harness 条目（run_id → adapter 名）随 spec-review run 数
             # 在长驻 daemon 中无界累积。覆盖成功/取消/冻结/判停/异常全部
             # 收口；组装期早退（_run_agent 从未进入）无登记，pop 幂等无副作用。
-            getattr(self, "_run_harness", {}).pop(run_id, None)
+            # 键归一化（code-review item 7b9ef30fd308，镜像 dispute-judge
+            # finally 同口径）：登记侧 _register_run_harness 按归一化 base 键
+            # 写入（下方两表 pop 同口径），pop 键与登记键空间收敛——调用方
+            # 注入带 -a<n>/-r<n> 后缀 id 时原样 pop 摘不到（长驻 daemon 下
+            # 登记无界增长）。
+            getattr(self, "_run_harness", {}).pop(
+                self._normalize_run_id(run_id), None)
             # 工具面/回落归因登记随本终态 finally 一并摘除（code-review item
             # b1648030cbd6，镜像 dispute-judge finally 同口径）：本车道不经
             # _log_run_metrics 收尾，spawn 装配登记的 _run_toolface /
@@ -4410,6 +4421,29 @@ class AgentRunner:
                             f"{agent_type} for '{spec_name}' rejected by spawn "
                             f"pre-gate (attempt {attempt}) — terminal one-hop, "
                             f"skip instant-fail/retry chain: {error[:200]}",
+                        )
+                        break  # 退出原地重试子循环 → attempt 层按旗标收口
+                    # ── 派发前连通预检顺延一跳终态（code-review item 1484191af795）──
+                    # _dispatch_connectivity_preflight（_run_agent spawn 前置段，
+                    # 维护车道白名单中唯一经本 attempt 循环的是 code-fix）DNS
+                    # 不可达时先于 Popen 抛 RuntimeError("dispatch deferred: ...")：
+                    # 进程从未启动、未向 provider 发出任何请求。此前该异常被本
+                    # catch-all 当真实进程失败：存活≈探测时长计入秒挂连续计数、
+                    # 错误 detail（gaierror「Name or service not known」/join
+                    # 超时）命中 SWITCH_ERROR_CONN_PATTERNS 误记 provider switch
+                    # 冷却且链指针前进——与预检 docstring「不产生秒死 run 与升级
+                    # 告警噪音」契约相悖。同上方两闸豁免一跳终态：不计秒挂、不判
+                    # 瞬断、不进切链冷却，置旗标退出 attempt 循环交
+                    # _exhausted_result 收口（本轮顺延由车道既有重触发节奏接续）。
+                    if error.startswith(
+                            "dispatch deferred: connectivity preflight failed"):
+                        dispatch_gate_rejected = True
+                        self.logger.warning(
+                            "agent_runner",
+                            f"{agent_type} for '{spec_name}' deferred by "
+                            f"connectivity preflight (attempt {attempt}) — "
+                            f"terminal one-hop, skip instant-fail/transient/"
+                            f"switch-cooldown chain: {error[:200]}",
                         )
                         break  # 退出原地重试子循环 → attempt 层按旗标收口
                     # ── shutdown-interrupted 守卫（2026-09-09 事故）──

@@ -600,18 +600,20 @@ def _consume_unreadable_verdict(
     return
 
 
-def _bug_found_guards_pass(pipeline, spec_name, result) -> bool:
+def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     """bug-found 采纳前守卫链（code-review item aa548c9ac9d5 从
     _run_legacy_verification verdict bug-found 分支整体搬移，纯结构搬移
     零行为变化）。
 
     依序消费：在飞结果状态复核（闸门写点前置复核）→ 验证报告产物闸门 →
-    二次状态复核 → 归因分级门禁（speculative）→ judge 自述环境守卫 →
-    verified 一次性放行门 → 统一失败归因入口（infra 记账）→ 守卫二
-    spawn 抑制 → inconclusive 重验旗标清除。任一守卫命中即已在函数内完成
-    对应处置（丢弃/阻断写点/infra 记账/跳过派生写点）并返回 False，调用方
-    直接 return；全链通过返回 True，调用方继续 transition + 采纳写点
-    （transition 前仍保留同款复核收敛 TOCTOU 窗口，见调用方注释）。
+    二次状态复核 → 全场景同因失败哨（同因处置：admin 呼叫/连续计数，
+    code-review item ca619a07d2f6）→ 归因分级门禁（speculative）→
+    judge 自述环境守卫 → verified 一次性放行门 → 统一失败归因入口
+    （infra 记账）→ 守卫二 spawn 抑制 → inconclusive 重验旗标清除。
+    任一守卫命中即已在函数内完成对应处置（丢弃/阻断写点/同因失败处置/
+    infra 记账/跳过派生写点）并返回 False，调用方直接 return；全链通过
+    返回 True，调用方继续 transition + 采纳写点（transition 前仍保留
+    同款复核收敛 TOCTOU 窗口，见调用方注释）。
     """
     # ── 在飞 verify 结果状态判据·闸门写点前置复核（code-review
     # 12f6974d3d88）──
@@ -658,6 +660,25 @@ def _bug_found_guards_pass(pipeline, spec_name, result) -> bool:
     # 回放 + 重复派发整轮 verifier）。正常路径 spec 恒为 testing。
     # 判据与文案单点收敛于 _discard_if_not_testing（05d216e0182d）。
     if _discard_if_not_testing(pipeline, spec_name, result, "bug-found"):
+        return False
+
+    # ── 全场景同因失败哨（主路径阶段2.7 同门，2026-08-28 伪 fix 级联
+    # 事故防线族；code-review item ca619a07d2f6）──
+    # pass=0 且全部失败场景错误签名一致 → 疑环境/场景问题：呼叫 admin
+    # 介入判断、不判 bug-found、不派生 fix；连续 3 轮同因自动 blocked。
+    # 主路径在 verdict 消费前机械拦截（pipeline 阶段2.7，与阶段2.6 env
+    # 失联门相邻），本车道此前只接了 env 失联门（本函数外调用方消费）、
+    # 缺同因哨消费点——同因失败被 legacy verifier 裁为 bug-found 时会
+    # 直通本守卫链派生伪 fix。report 由调用方无条件预读（f8ede80248e3）
+    # 透传入链，与阶段2.6/2.7 同一 report 消费位；经门面转发注册表
+    # （__getattr__ partial）复用 infra_classify 实现，与既有
+    # pipeline._handle_env_blocked_inconclusive 同一接入惯例。哨函数对
+    # 脏/缺键报告逐层防御（summary/scenarios/assertion_results/
+    # step_results isinstance 守卫），legacy 报告形态下非同因轮只回落
+    # 连续计数返回 False，不中断守卫链；stale 轮已在调用方 fail-closed
+    # return，不会到达本消费点（与 env 失联门「stale 命中时跳过本消费」
+    # 同口径）。
+    if pipeline._detect_uniform_verify_failure(spec_name, report):
         return False
 
     # ── 归因分级门禁（legacy 路径同门禁，add-verdict-credibility-gate / D2）──
@@ -962,12 +983,14 @@ def _run_legacy_verification(pipeline, spec_name: str):
             return
         if verifier_status == "bug-found":
             # ── 采纳前守卫链（在飞结果状态复核·闸门写点前置/报告闸门/
-            # 二次复核/speculative 门/judge env 守卫/verified 一次性放行门/
-            # 统一失败归因入口/守卫二 spawn 抑制/inconclusive 旗标清除）
-            # 收敛于 _bug_found_guards_pass（code-review item aa548c9ac9d5，
-            # 纯结构搬移零行为变化）：False = 守卫已在函数内处置完毕
-            # （丢弃/阻断写点/infra 记账/跳过派生写点），直接 return。
-            if not _bug_found_guards_pass(pipeline, spec_name, result):
+            # 二次复核/同因失败哨/speculative 门/judge env 守卫/verified
+            # 一次性放行门/统一失败归因入口/守卫二 spawn 抑制/inconclusive
+            # 旗标清除）收敛于 _bug_found_guards_pass（code-review item
+            # aa548c9ac9d5，纯结构搬移零行为变化）：False = 守卫已在函数内
+            # 处置完毕（丢弃/阻断写点/同因失败处置/infra 记账/跳过派生写点），
+            # 直接 return。report 与同函数上方 env 失联门消费同一预读对象
+            # （f8ede80248e3）透传入链（ca619a07d2f6）。
+            if not _bug_found_guards_pass(pipeline, spec_name, result, report):
                 return
             # transition 返回值校验（与 spec_review.py consume_review_result 同款）：
             # 前置守卫链与 transition 之间存在 TOCTOU 窗口，窗口内 spec 被

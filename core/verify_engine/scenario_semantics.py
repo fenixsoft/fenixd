@@ -24,8 +24,9 @@ Arbiter 救回工具箱 T1（场景鲁棒性修复）的机械门：对修复前
 - 断言语义定位字段（json_path/selector/url）变更 = 断言换靶（旧检查点删除
   + 新落点按旧期望）= relax；仅 timeout 等真形态字段变更 = neutral。
 - expect_network 守卫差异在成对步骤上一律三分类（含 click/send 等
-  非 http_request 步骤）：新增 / 模式包含收紧 = tighten；改写 / 删除 =
-  relax（守卫放松即确认面收窄）。
+  非 http_request 步骤）：新增 / 模式包含且扩展片段未扩宽匹配面
+  （交替分支/量词头片段即扩宽，见 _compare_expect_network）= tighten；
+  改写 / 删除 = relax（守卫放松即确认面收窄）。
 - 场景级编排字段 depends_on：依赖收窄 = relax（前置断言链不再执行，间接
   回归面收窄）；其余场景级标量字段变化维持注记/编排豁免。
 - 新增破坏性形态步骤（R1/R3 判定与移除面 carve-out 同源）= relax——B1
@@ -310,8 +311,13 @@ def _compare_selector(old_sel: str, new_sel: str) -> Tuple[str, str]:
 
 # ── 破坏性形态识别（R1/R3 carve-out 与新增生产端点判定素材）─────────────
 
+# first/last 仅认结构性语法位（伪类 ``:first``/``:last``（含 :first-child）
+# 与方法 ``.first``/``.last``）：裸词 \bfirst\b 会命中纯文案 target
+# （``text=first item``、``has-text('first')``）——文本定位的匹配语义是
+# 内容而非集合位置，误标破坏性形态会让普通交互点击的删除记成 carve-out
+# 候选、经 B1 归并被整体放行（误放通道）。
 _POSITIONAL_CLICK_RE = re.compile(
-    r":nth-|>>|\.first\b|\.last\b|\bfirst\b|\blast\b|row\s*[=:\-]?\s*\d"
+    r":nth-|>>|\.first\b|\.last\b|:first\b|:last\b|row\s*[=:\-]?\s*\d"
     r"|第\s*\d+\s*行",
     re.IGNORECASE,
 )
@@ -446,6 +452,17 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
             if "expected" in core_old:
                 return RELAX, "断言期望键删除（检查载荷移除，回归面收窄）"
             return RELAX, "断言期望键新增（检查载荷变更未经证明收紧）"
+        # 期望键存在但值为 None 与「缺 expected」同为引擎侧 fail-closed
+        # 必败形态（缺 expected 预检把 null 同判缺失），却绕过上面的键
+        # 存在性守卫：regex 同模式比较会把 str(None) 哨兵字面量 "None"
+        # 喂进语料代理，与常为空集的新 pattern 判覆盖面等价而 NEUTRAL
+        # 放行（期望失效漂移被静默采纳——正是键增删分支注释要防的放行
+        # 路径经 present-but-null 侧漏）。恰一侧失效与键增删同口径按
+        # relax 出账；两侧同 None 无检查载荷漂移，不在此列。
+        if bool(old_exp is None) != bool(new_exp is None):
+            if old_exp is None:
+                return RELAX, "断言期望值失效为空（等价期望键删除，回归面收窄）"
+            return RELAX, "断言期望值新增（检查载荷变更未经证明收紧）"
         if old_exp != new_exp and old_mode == new_mode \
                 and old_mode in ("exact", "contains"):
             return RELAX, f"期望值漂移（{old_mode}：{old_exp!r}→{new_exp!r}）"
@@ -513,7 +530,8 @@ def _classify_added_step(step: dict) -> Tuple[str, str]:
 
 def _compare_expect_network(old: dict, new: dict) -> Optional[Tuple[str, str]]:
     """expect_network 守卫三分类（http_request 与普通成对步骤共用口径）：
-    新增 / 模式包含收紧 = tighten；改写 / 删除 = relax；未变返回 None。"""
+    新增 / 模式包含且扩展片段未扩宽匹配面 = tighten；改写 / 删除 =
+    relax；未变返回 None。"""
     old_net = old.get("expect_network")
     new_net = new.get("expect_network")
     if old_net == new_net:
@@ -523,6 +541,21 @@ def _compare_expect_network(old: dict, new: dict) -> Optional[Tuple[str, str]]:
     if not old_p:
         return TIGHTEN, "新增 expect_network 守卫"
     if old_p in new_p:
+        # 子串包含不蕴含匹配语言收窄：交替扩写（``abc``→``abc|xyz``）
+        # 文本子串成立而新模式匹配面是旧模式超集（守卫实际放得更宽），
+        # 按收紧放行即误放（与文件头「宁误拒不误放」相反）。语料代理在
+        # 此不可用——url 型模式于固定语料的匹配集恒为空集，子集关系
+        # 退化为恒真——改对扩展片段做保守结构判定：片段含交替分支
+        # （``|``，语言并入新分支或组内交替不可比）或以量词开头
+        # （``*``/``+``/``?`` 把旧模式尾 token 改为零次以上重复，匹配面
+        # 扩大或不可证收窄）即按 relax 出账；其余（字面/字符类/记录级
+        # 路径锚定延伸）维持收紧口径。残留边界：非交替、非量词头的
+        # 语言扩写形态（如换更宽字符类）不可见，与文件头语料代理不完备
+        # 边界同源登记。
+        tail = new_p[new_p.find(old_p) + len(old_p):]
+        if "|" in tail or tail[:1] in ("*", "?", "+"):
+            return RELAX, ("expect_network 守卫交替扩写（模式包含旧模式但"
+                           "扩展片段扩宽匹配面，收紧不可证）")
         return TIGHTEN, "expect_network 守卫收紧（模式包含旧模式）"
     return RELAX, "expect_network 守卫改写未经证明收紧"
 
@@ -674,14 +707,19 @@ def _diff_scenario(old_sc: dict, new_sc: dict,
     entries: List[dict] = []
 
     def _add(target: Optional[str], classification: str, note: str,
-             detail: str = "") -> None:
-        entries.append({
+             detail: str = "", destructive_removal: bool = False) -> None:
+        entry = {
             "scenario_id": sid,
             "target": target,
             "classification": classification,
             "note": note,
             "detail": detail,
-        })
+        }
+        if destructive_removal:
+            # B1 carve-out 归并定位的结构化标记：归并按此键过滤，不依赖
+            # note 中文文案子串（措辞改动不得静默漂移机械门判定）。
+            entry["destructive_removal"] = True
+        entries.append(entry)
 
     # 场景级字段：kind 重定义 = relax；depends_on 依赖收窄 = relax（前置
     # 断言链不再执行，间接回归面收窄）；其余标量字段变化视为注记/编排
@@ -740,7 +778,8 @@ def _diff_scenario(old_sc: dict, new_sc: dict,
         if _is_destructive_form_step(old_steps[i]):
             # carve-out 候选：先记 relax，场景级合规化成立时整体归并为中性
             _add(f"steps[{i}]", RELAX,
-                 "移除破坏性形态步骤（R1 位置点击改状态/R3 批量破坏确认）")
+                 "移除破坏性形态步骤（R1 位置点击改状态/R3 批量破坏确认）",
+                 destructive_removal=True)
         else:
             removed_destructive_only = False
             code = _is_justified(sid, f"steps[{i}]", justifications)
@@ -768,7 +807,7 @@ def _diff_scenario(old_sc: dict, new_sc: dict,
     removals = [e for e in entries
                 if e["target"] and str(e["target"]).startswith("steps[")
                 and e["classification"] == RELAX
-                and "破坏性形态步骤" in e["note"]]
+                and e.get("destructive_removal")]
     removal_ids = {id(e) for e in removals}
     other_relaxes = [e for e in entries if e["classification"] == RELAX
                      and id(e) not in removal_ids]

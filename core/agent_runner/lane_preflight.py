@@ -127,6 +127,8 @@ def _trial_default_chain_credentials(
             [executable, "-p", DEFAULT_CHAIN_TRIAL_PROMPT],
             capture_output=True,
             text=True,
+            encoding="utf-8",  # CLI 产物恒为 UTF-8，勿随 daemon locale（GBK 下解码崩溃→可用默认档误判 indeterminable）
+            errors="replace",  # 探针健壮性：杂散字节替换而非整次试呼抛异常
             timeout=timeout,
             env=env,
         )
@@ -889,12 +891,13 @@ def ensure_provider_fallback_alert(
                         cur = 0
                     rec["hit_count"] = cur + 1
                     # bump 只替换末段 last_hit：按首个 '; last_hit=' 切段
-                    # 取首段（历史多段形态幂等），保留原始现场；对 base
-                    # 先截到 900 - len(last_hit) 再拼接（保尾不保头），
-                    # 最新 last_hit 恒完整，总长不超 900 上限。
+                    # 取首段（历史多段形态幂等），保留原始现场；last_hit
+                    # 先终截 900 兜底（role/verdict/chain_desc 合计超长时
+                    # 截断，恒不超上限），对 base 再截到 900 - len(last_hit)
+                    # 拼接（保尾不保头），总长任意输入下不超 900 上限。
                     last_hit = (
                         f"; last_hit={role} verdict={verdict} {chain_desc}"
-                    )
+                    )[:900]
                     base = str(rec.get("evidence") or "").partition(
                         "; last_hit="
                     )[0][: max(0, 900 - len(last_hit))]
