@@ -5690,15 +5690,45 @@ class PMEngine:
                         # 复位误读为已恢复，且为已删除条目平白多走一轮 recovery
                         # 复查）。照记「复位未生效」WARNING，跳过入队与观察项，
                         # 留待下轮周期重评。
+                        # branch 条件清空（code-review item 8f797d854e5a，对齐
+                        # dispatch/rollback 6dc9a7a4fc4e 同款判据）：
+                        # _recovery_resume 标记已在 queue.py 两条派发分支入口被
+                        # 一次性消费（置 None、先于 worker 启动），本轮若是
+                        # recovery 续做轮且 run 启动后中途死亡，标记恒缺——仅看
+                        # 标记会把续做轮误判成普通轮并清空 branch，而它正是本轮
+                        # 续做在用的保留分支锚点：daemon 重启时
+                        # _recovery_preserve_spec 第一层按 STATE.branch 重新武装
+                        # 续做，清空后锚点脱册、保留分支在 legacy 回收链被
+                        # git branch -D，续做链静默降级为全新派发。故补
+                        # worktree_manager.get_reuse_record 的 recovery 登记探测
+                        # （消费侧 worker 启动前已 mark_reused(..., recovery=True)
+                        # 登记，仅续做命中轮在场）；探测失败/登记被摘出时退回
+                        # 现状清空口径（现场由遗产登记兜住，不劣于修复前）。标记
+                        # 或登记任一在位则不清 branch（载体缺失时消费侧
+                        # resolve_resume_site 自会降级为全新派发，保留无副作用），
+                        # 仅两者皆缺时才清。
+                        resume_pending = bool(latest.get("_recovery_resume"))
+                        if not resume_pending:
+                            try:
+                                _wm = getattr(
+                                    self.agent_runner, "worktree_manager", None
+                                )
+                                _rec = (
+                                    _wm.get_reuse_record(spec_name) if _wm else None
+                                )
+                                resume_pending = bool((_rec or {}).get("recovery"))
+                            except Exception:  # noqa: BLE001 — 判据失效退回现状行为
+                                resume_pending = False
+                        recovery_updates = {
+                            "status": "ready",
+                            "implementer_run": None,
+                            "tester_run": None,
+                            "error": f"Auto-recovered from stuck implementing ({b['elapsed_minutes']} min)",
+                        }
+                        if not resume_pending:
+                            recovery_updates["branch"] = None
                         write_ok = self.state_machine.update_spec(
-                            spec_name,
-                            {
-                                "status": "ready",
-                                "implementer_run": None,
-                                "tester_run": None,
-                                "branch": None,
-                                "error": f"Auto-recovered from stuck implementing ({b['elapsed_minutes']} min)",
-                            },
+                            spec_name, recovery_updates,
                         )
                         if not write_ok:
                             self.logger.warning(
