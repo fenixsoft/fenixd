@@ -49,6 +49,9 @@ from .path_safety import safe_component
 from .scenario_semantics import (
     _BATCH_DESTRUCTIVE_RE as _SEMANTICS_BATCH_DESTRUCTIVE_RE,
     _POSITIONAL_CLICK_RE as _SEMANTICS_POSITIONAL_CLICK_RE,
+    # 采集面单源（code-review item 3235a0e460d8）：步骤文本采集直接复用
+    # 证明器的 _step_text，字段名单跟随 semantics 演进，不再手抄内联副本。
+    _step_text as _SEMANTICS_STEP_TEXT,
 )
 
 logger = logging.getLogger("fenixd.verify_engine.scenario_static_check")
@@ -670,9 +673,10 @@ def _rule_batch_destructive_execution(
     """R3（critical）批量破坏端点确认路径执行。
 
     红线①末：破坏性批量端点（mark_all_handled 类全量清空确认）禁止机器
-    人执行——http_request 直发批量端点，或 click 确认键触发批量端点（守卫
-    即执行证据）→ critical。合法形态：只开确认弹窗断言确认键机械形态
-    （danger 样式/trial 探测），取消路径由独立场景覆盖。
+    人执行——http_request 直发批量端点，cli run 的 command/stdin 直发破坏
+    端点，或 click 确认键触发批量端点（守卫即执行证据）→ critical。合法
+    形态：只开确认弹窗断言确认键机械形态（danger 样式/trial 探测），取消
+    路径由独立场景覆盖。
     """
     sid = str(scenario.get("id") or "?")
     findings: list[StaticFinding] = []
@@ -680,24 +684,21 @@ def _rule_batch_destructive_execution(
         if not isinstance(step, dict):
             continue
         action = str(step.get("action") or "")
+        # run（code-review item 6c695d022dc5）：cli 场景动作词表即
+        # CLI_ACTIONS={"run"}，缺位则 cli run 步骤携带破坏性端点形态时
+        # 本规则恒零命中，而证明器对同一形态可见可判——口径漂移。
         if action not in ("http_request", "click", "type", "clear",
-                          "select", "dialog"):
+                          "select", "dialog", "run"):
             continue
-        # 采集面与 scenario_semantics._step_text 同名单（code-review item
-        # 540e9428344d）：body/stdin/value/command 入采集面——http_request
-        # 载荷本体携带 mark_all_handled/alerts/clear 类破坏性内容（写向通用
-        # 端点）时静态 R3 不再零命中放行，消除「静态扫描放行而证明器判
-        # relax」的采集面口径漂移。
-        _parts = [step.get("target"), step.get("url"), step.get("value"),
-                  step.get("command"), step.get("body")]
-        _stdin = step.get("stdin")
-        if isinstance(_stdin, list):
-            _parts.extend(_stdin)
-        elif isinstance(_stdin, str):
-            _parts.append(_stdin)
-        text = " ".join(str(p) for p in _parts if isinstance(p, str))
-        for pattern in _expect_network_patterns(step):
-            text += " " + pattern
+        # 采集面直接复用 scenario_semantics._step_text（code-review item
+        # 3235a0e460d8）：字段名单单源跟随 semantics 演进，不再手抄副本。
+        # 该函数已含 body/stdin/value/command 与 expect_network url_pattern
+        # （code-review item 540e9428344d 的采集面扩展由此天然继承）——
+        # http_request 载荷本体与 cli run 的 command/stdin 携带
+        # mark_all_handled/alerts/clear 类破坏性内容（写向通用端点）时
+        # 静态 R3 不再零命中放行，消除「静态扫描放行而证明器判 relax」
+        # 的采集面口径漂移。
+        text = _SEMANTICS_STEP_TEXT(step)
         if text.strip() and _BATCH_DESTRUCTIVE_RE.search(text):
             findings.append(StaticFinding(
                 scenario_id=sid,
@@ -867,7 +868,12 @@ PATTERN_TABLE: list[dict] = [
         # api 一并覆盖：docstring 声明主形态「http_request 直发批量端点」
         # 是 api 词表专属动作（WEB_ACTIONS 不含 http_request），web-only
         # 会让该分支不可达且 api 场景零覆盖。
-        "kinds": {"web", "api"},
+        # cli 一并覆盖（code-review item 6c695d022dc5）：cli run 步骤的
+        # command/stdin 直发 alerts/clear、mark_all_handled 类破坏端点时
+        # 证明器经 _step_text 可见可判 carve-out/relax，静态侧缺位即
+        # 「静态不报情报而证明器在管」的口径漂移；采集面复用 _step_text
+        # 已含 command/stdin，动作白名单已补 run（CLI_ACTIONS={"run"}）。
+        "kinds": {"web", "api", "cli"},
         "need_port": False,
         "match": _rule_batch_destructive_execution,
     },
