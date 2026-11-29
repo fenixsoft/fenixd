@@ -1308,7 +1308,9 @@ class HookEngine:
 
         返回 (changed, failed)：changed 为实际改写文件数；failed 为清扫
         未完成的文件数（读/解析/写回失败——该文件是否残留待摘 id 无法
-        确认，调用方据此保留清理标记待下次启动重试）。
+        确认，调用方据此保留清理标记待下次启动重试；另含文件头部以外
+        存在注释行的情形——整文件替换写回会丢弃这些注释且无从恢复，
+        保守跳过写回待人工处理，见 code-review item f4512e9591ad）。
         """
         import yaml
 
@@ -1373,6 +1375,25 @@ class HookEngine:
                             dirty = True
                 if not dirty:
                     continue
+                # 头部以外注释行检测（code-review item f4512e9591ad）：safe_dump
+                # 会丢弃全部注释，_split_yaml_header 只原样保留文件头部块——
+                # 键间/分节注释一旦写回即静默丢失且无从恢复。检测到此类注释
+                # 时保守跳过本文件写回、计入 failed，借用调用方既有「failed
+                # 保留清理标记待下次启动重试」通道等待人工处理。仅匹配整行
+                # 注释（# 开头），不猜测量值内的 # 字符（URL fragment、口令等），
+                # 避免误判把本可清扫的文件卡死在重试循环。
+                header = self._split_yaml_header(raw)
+                if any(
+                    line.strip() and line.lstrip().startswith("#")
+                    for line in raw[len(header):].splitlines()
+                ):
+                    failed += 1
+                    self._log_warning(
+                        f"hook 清扫跳过写回 {cfg_path}: 文件头部以外存在注释行，"
+                        f"整文件替换写回会丢弃这些注释且无从恢复；已保留原文件，"
+                        f"请人工摘除目标 hook 或移除注释后待下次启动重试"
+                    )
+                    continue
                 # mkstemp(0600) + os.replace 原子写回（对齐 config_admin.write_config
                 # 模式），并把 tmp 权限收敛回原文件 mode——经 dashboard 保存过的
                 # config.yaml（含 llm providers apikey 等敏感字段）为 0600，
@@ -1384,7 +1405,7 @@ class HookEngine:
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8") as f:
                         f.write(
-                            self._split_yaml_header(raw)
+                            header
                             + yaml.safe_dump(
                                 data, allow_unicode=True, default_flow_style=False, sort_keys=False
                             )
