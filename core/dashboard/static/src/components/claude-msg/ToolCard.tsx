@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { useIntl } from '@umijs/max';
 
 import type { ChatMessage } from './types';
-import { formatElapsedSeconds, parseToolInput, prettyJson, taskStatusDotClass, toolCardPreview, toolIcon } from './toolGrouping';
+import { formatElapsedSeconds, parseToolInput, prettyJson, resultContentToText, taskStatusDotClass, toolCardPreview, toolIcon } from './toolGrouping';
 
 // 展开态结果渲染上限（code-review item cf3ab312e314）：resultContentToText 对
 // tool_result 文本化不做截断，Bash/Read 类工具可产出数十万字符结果，整段注入
@@ -27,15 +27,10 @@ export default function ToolCard({ message }: { message: ChatMessage }) {
   const taskSummary = typeof message.taskSummary === 'string' ? message.taskSummary.trim() : '';
   const isError = Boolean(message.toolResult?.isError);
   const hasDetail = message.toolInput != null || message.toolResult != null;
-  // 结果正文收敛一次（字符串原样、其余 prettyJson 兜底），供截断判定与渲染共用；
-  // memo 避免重渲染时对超大内容反复 JSON 序列化
-  const resultText = useMemo(() => {
-    const result = message.toolResult;
-    if (result == null) return '';
-    return typeof result.content === 'string'
-      ? result.content
-      : prettyJson(result.content ?? result);
-  }, [message.toolResult]);
+  // 结果正文经 toolGrouping.resultContentToText 单源文本化（code-review item
+  // 02e9d98baada，与 MessageItem 工具错误摘要行同源防双写漂移），供截断判定与
+  // 渲染共用；memo 避免重渲染时对超大内容反复 JSON 序列化
+  const resultText = useMemo(() => resultContentToText(message.toolResult), [message.toolResult]);
   const resultTruncated = resultText.length > RESULT_RENDER_LIMIT;
   const resultShown = resultTruncated ? resultText.slice(0, RESULT_RENDER_LIMIT) : resultText;
 

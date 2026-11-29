@@ -214,6 +214,18 @@ function payloadText(v: unknown): string {
   return v ? String(v) : '';
 }
 
+// assistant/user 块数组字段（thinking/text）文本化（唯一权威口径，code-review
+// item a60233307d05）：块字段类型标注为 string，但载荷来自外部事件流，真值对象
+// 经 String() 直转产出字面 '[object Object]' 垃圾文本进入思考折叠/正文气泡，
+// 且 streamHasAnyAssistantText 会把不可读对象误判为「有正文」。typeof 守卫
+// 非字符串回退空串，与 thinking_tokens 旧形态分支（item 6f7fee257042）及
+// payloadText 口径拉齐；userMessageText / streamHasAnyAssistantText /
+// assistant 块循环四处共用本单源
+function blockTextField(block: Record<string, unknown>, field: string): string {
+  const value = block[field];
+  return typeof value === 'string' ? value : '';
+}
+
 function toolResultFromUserMessage(ev: RunEvent): Array<{ toolUseId: string; result: ToolResult }> {
   const out: Array<{ toolUseId: string; result: ToolResult }> = [];
   const message = (ev as unknown as Record<string, unknown>).message as
@@ -255,7 +267,7 @@ function userMessageText(ev: RunEvent): string {
   if (!Array.isArray(blocks)) return '';
   return blocks
     .filter((b) => b && typeof b === 'object' && b.type === 'text')
-    .map((b) => String(b.text || ''))
+    .map((b) => blockTextField(b, 'text'))
     .join('')
     .trim();
 }
@@ -273,7 +285,7 @@ function streamHasAnyAssistantText(events: RunEvent[]): boolean {
     const blocks = message?.content;
     if (!Array.isArray(blocks)) continue;
     for (const block of blocks) {
-      if (block && typeof block === 'object' && block.type === 'text' && String(block.text || '').trim()) {
+      if (block && typeof block === 'object' && block.type === 'text' && blockTextField(block, 'text').trim()) {
         return true;
       }
     }
@@ -515,10 +527,10 @@ function convertRunEvents(events: RunEvent[], showThinking: boolean = true): Cha
       for (const block of rawMessage.content as Array<Record<string, unknown>>) {
         if (!block || typeof block !== 'object') continue;
         if (block.type === 'thinking') {
-          pushThinking(String(block.thinking || ''), timestamp);
+          pushThinking(blockTextField(block, 'thinking'), timestamp);
         } else if (block.type === 'text') {
           flushThinking();
-          const text = String(block.text || '');
+          const text = blockTextField(block, 'text');
           if (text.trim()) {
             out.push({ type: 'assistant', content: text, timestamp });
           }
