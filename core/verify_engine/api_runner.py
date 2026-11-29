@@ -410,11 +410,28 @@ class ApiRunner(VerifyRunner):
                 chunks = []
                 read_bytes = 0
                 read_truncated = False
+                read_deadline_truncated = False
+                # 墙上时钟总上限（code-review item 67b844568aaa）：httpx
+                # per-request read 超时是「相邻数据块之间的最大等待间隔」
+                # 语义，aiter_bytes 每收一块即重置计时——保持连接按小于
+                # timeout 的间隔持续滴发数据（误指向 SSE 心跳端点/慢滴
+                # 下载）时 read 超时永不触发、体积触顶也几乎不可达，单步骤
+                # 无限挂起占住并行槽。以 t0（stream 发起前取、含建连，与
+                # latency_ms 计时口径一致）派生单调时钟 deadline 总封顶，
+                # 与 sse_connect 的 deadline 收窗同构、与 cli_runner
+                # wait_for(timeout) 总时长封顶先例同口径（timeout 即步骤
+                # 总时长预算）。收窗不改既有成功路径：已收前缀照常拼接
+                # 参与解析与断言，仅置 read_deadline_truncated 标注供
+                # judge 归因（不置 read_truncated——其文案绑定体积触因）。
+                deadline = t0 + timeout
                 async for chunk in resp.aiter_bytes():
                     chunks.append(chunk)
                     read_bytes += len(chunk)
                     if read_bytes >= _RESPONSE_READ_LIMIT:
                         read_truncated = True
+                        break
+                    if time.monotonic() > deadline:
+                        read_deadline_truncated = True
                         break
                 # charset_encoding 为 httpx 0.28 引入（旧版属性名为 encoding），
                 # setup 只校验可导入不校验版本，兼容两代属性名取值，旧版环境
@@ -581,6 +598,11 @@ class ApiRunner(VerifyRunner):
             capture["read_truncated"] = (
                 f"响应体超过读入上限（{_RESPONSE_READ_LIMIT} 字节），仅保留前缀参与解析与证据"
             )
+        if read_deadline_truncated:
+            capture["read_deadline_truncated"] = (
+                f"响应体读取超过步骤 timeout 总时长上限（{timeout:g}s，"
+                "疑似流式/慢滴端点），仅保留已收前缀参与解析与证据"
+            )
         name = step.get("as") or ""
         if name == "_latest":
             # `_latest` 是框架保留键（断言缺省引用最近一次捕获）：场景 as 命名
@@ -608,7 +630,8 @@ class ApiRunner(VerifyRunner):
             + ("（JSON 嗅探失败已按原文发送）" if sniff_fallback_text else "")
             + ("（响应体已截断 64KB）" if truncated else "")
             + ("（响应体超大未解析）" if json_parse_skipped else "")
-            + ("（响应体超读入上限已截断）" if read_truncated else ""),
+            + ("（响应体超读入上限已截断）" if read_truncated else "")
+            + ("（读取超过步骤 timeout 已截断）" if read_deadline_truncated else ""),
         }
 
     async def _execute_sse_connect(self, client, step: dict, captures: dict) -> dict:
@@ -754,7 +777,14 @@ class ApiRunner(VerifyRunner):
                                 )
                                 event["data"] += prefix + "\n"
                     elif line.startswith("event:"):
-                        event["event"] = line[6:].strip()
+                        # SSE 规范：只剥除冒号后的单个前导空格，尾部空白属
+                        # 载荷应保留——与上方 data 行同口径。strip() 连尾随
+                        # 空白一并剥除，服务端 event 名带尾随空白时 capture
+                        # 证据失真（code-review item b1b5db298ff4）。
+                        v = line[6:]
+                        if v.startswith(" "):
+                            v = v[1:]
+                        event["event"] = v
                     elif line == "":
                         # 仅携带 event 名而无 data 的事件（如纯心跳 event 行）
                         # 与显式空载荷 data 行（"data:" 累计为单个换行）都是
