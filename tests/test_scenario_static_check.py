@@ -462,7 +462,8 @@ class TestPatternTable:
         assert kinds["unmarked_fixture_add_project"] == {"cli"}
         assert kinds["positional_state_change_click"] == {"web"}
         assert kinds["overbroad_network_guard"] == {"web"}
-        assert kinds["batch_destructive_endpoint_execution"] == {"web", "api"}
+        # 6c695d022dc5：kinds 扩含 cli，动作白名单补 run——cli run 步骤携带破坏性端点形态不再静态零命中
+        assert kinds["batch_destructive_endpoint_execution"] == {"web", "api", "cli"}
         assert kinds["global_counter_absolute_assertion"] == {"web"}
         assert kinds["tag_scoped_text_matches_button"] == {"web"}
 
