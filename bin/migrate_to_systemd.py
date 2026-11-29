@@ -598,7 +598,32 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
                     "dashboard env 候选稿摘要缺失"
                 )
             else:
-                plan.append(_env_summary(sh.filter_session_identity(env), sh.dashboard_env_file(froot)))
+                # 摘要与 execute 落盘同口径（code-review item 91a7056affab，
+                # 比照 project 分支 83adfb83ac45 同一漂移形态）：捕获链是
+                # filter → PATH 基线补齐 → HOME 基线补齐后写候选稿，预演同样
+                # 走「过滤+基线补齐」纯计算（apply_* 不改入参、不写文件），防
+                # 捕获源（旧 dashboard 进程）缺 PATH/HOME 时摘要键数与键清单
+                # 少于人工实际审核的候选稿。
+                healed, _ = sh.apply_path_baseline(sh.filter_session_identity(env))
+                healed, _ = sh.apply_home_baseline(healed)
+                plan.append(_env_summary(healed, sh.dashboard_env_file(froot)))
+                # PATH/HOME 卫生结论行与 project 分支并列同口径
+                missing = sh.path_baseline_missing(env.get("PATH", ""))
+                plan.append(
+                    "PATH 卫生：完整（基线目录齐备）"
+                    if not missing
+                    else f"PATH 卫生：补齐 {'、'.join(missing)}（候选稿头部留痕原因）"
+                )
+                if (env.get("HOME") or "").strip():
+                    plan.append("HOME 卫生：完整（捕获源已带 HOME）")
+                else:
+                    resolved = sh.resolve_baseline_home(env)
+                    plan.append(
+                        f"HOME 卫生：补齐 {resolved}（候选稿头部留痕原因）"
+                        if resolved
+                        else "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
+                        "启动后自检将告警，建议人工补 Environment=HOME）"
+                    )
         else:
             try:
                 keys = sh.capture_env_candidate(dash_pid, sh.dashboard_env_file(froot))
@@ -743,6 +768,10 @@ def _env_file_keys(env_path: Path) -> set:
     折叠口径对齐 _quoted_env_value 的落盘形态语义：单双引号都认（双引号段内
     ``\\``/``\"`` 转义，单引号段全字面量）——只认单引号时人工补写的双引号值
     里撇号会污染折叠态（code-review item 9ddf856a03de）；仅在引号区外认 KEY= 行；
+    且按 systemd 口径仅等号后首个非空白字符为引号才开启引号区（可跨行续
+    行），值中后置引号是字面量不参与配对——否则 ``KEY=it's`` 的撇号被折叠
+    成引号区开启，后续所有物理行被视为值内续行、其 KEY= 不再取键，stage4
+    冒烟据此误报正式键缺席（code-review item ca41d651547a）；
     systemd_hosting 侧只有渲染向函数、无文本解析函数可复用，故按其落盘形态
     在此处做键提取，不另造第二套值转义语义。
     """
@@ -754,8 +783,14 @@ def _env_file_keys(env_path: Path) -> set:
                 key = line.split("=", 1)[0].strip()
                 if key:
                     keys.add(key)  # 键归一对齐 systemd（首尾空白裁剪），空键（行首即=）跳过
+                # systemd 口径：仅值首（等号后首个非空白字符）为引号才进入
+                # 配对扫描，裸值行值体到行尾皆为字面量、折叠态不变
+                if not line.split("=", 1)[1].lstrip().startswith(("'", '"')):
+                    continue
             elif not line.strip() or line.lstrip().startswith("#"):
                 continue  # 注释/空行不参与折叠态（人工注释含引号不污染配对）
+            else:
+                continue  # 无 "=" 的非注释行 systemd 整行忽略，引号不开折叠区
         in_quote = _advance_quote_state(line, in_quote)
     return keys
 
