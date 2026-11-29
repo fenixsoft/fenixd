@@ -3941,7 +3941,18 @@ class QQQueueMixin:
                         self._active_priorities.discard(priority)
                     else:
                         self._active_priority_counts[priority] = cnt
-            self._pm._process_queue()
+            # _process_queue 单独窄捕（code-review item 581b09e1159c，对齐
+            # backoff.py/repair_lane.py 同族 finally 窄捕范式）：finally 内再抛
+            # 会顶替原始异常且只落 stderr 不进结构化日志；队列泵失败非阻塞，
+            # WARNING 留痕，MUST NOT 穿出 finally。
+            try:
+                self._pm._process_queue()
+            except Exception as pq_err:  # noqa: BLE001 — 队列泵失败非阻塞
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"_process_queue after worker teardown failed for "
+                    f"'{spec_name}'（非阻塞）: {type(pq_err).__name__}: {pq_err}",
+                )
 
     # ── merge-back 可重试分类与仅重试合并（evo-merge-back-spec-dir-inflight-guard D2）──
     # 插点：_run_agent_worker 的 merge 失败分支，位于 rehearsed / wip_gate_blocked
@@ -4655,12 +4666,14 @@ class QQQueueMixin:
         ``_schedule_transient_recovery``（该通道带 ``agents.transient_*`` 熔断
         与预算语义，语义不同）。
         """
+        # 回调闭包携带自身句柄（意图沿 code-review item 68d7471034ca：到期回调
+        # _on_merge_retry 据此按身份摘除判重登记）：timer 在闭包体内于调用期才
+        # 解析，对齐 backoff.py _schedule_backoff_retry 的闭包先例——构造参数在
+        # 构造期求值，若内联 args=(spec_name, timer) 会引用尚未赋值的局部
+        # timer，每次排程必抛 UnboundLocalError（code-review item 67f17a09348a）。
         timer = threading.Timer(
             max(0.5, float(delay)),
-            self._on_merge_retry,
-            # timer 随 args 传入回调（code-review item 68d7471034ca）：到期回调
-            # 按身份摘除本条判重登记，与 backoff.py _on_backoff_retry 同款。
-            args=(spec_name, timer),
+            lambda: self._on_merge_retry(spec_name, timer),
         )
         timer.daemon = True
         with self._queue_lock:
@@ -4790,7 +4803,18 @@ class QQQueueMixin:
                 f"（交由周期消费者接手）: {type(e).__name__}: {e}",
             )
         finally:
-            self._pm._process_queue()
+            # _process_queue 单独窄捕（code-review item 581b09e1159c，对齐
+            # backoff.py/repair_lane.py 同族 finally 窄捕范式）：与上方重试体
+            # 兜底同源——finally 内再抛会顶替原始异常且只落 stderr 不进结构化
+            # 日志；队列泵失败非阻塞，WARNING 留痕，MUST NOT 穿出 finally。
+            try:
+                self._pm._process_queue()
+            except Exception as pq_err:  # noqa: BLE001 — 队列泵失败非阻塞
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"_process_queue after merge-retry callback failed for "
+                    f"'{spec_name}'（非阻塞）: {type(pq_err).__name__}: {pq_err}",
+                )
 
     def _retry_merge_back_only(self, spec_name: str) -> bool:
         """merge-only 重试体（D2/task 2.4/2.6）：重试合并而非重派实现。
