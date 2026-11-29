@@ -771,7 +771,27 @@ class G7StaleSweepMixin:
             # （宁可不清理，不可误删在用的 worktree）。
             if self._worktree_has_live_process(wt_dir.name):
                 if spec:
-                    self._register_spec_locks(spec)
+                    # 家族感知重建登记（code-review item d5a2f179592c）：daemon
+                    # 重启会清空内存态 {spec}:repair 锁（repair_lane
+                    # ._claim_repair_site 直写 _spec_locks，不持久化），
+                    # repair- 前缀载体经本路径扫出存活时，缺省只登记 impl/
+                    # verify 两把错族锁——年轻锁豁免（STALE_LOCK_IDLE_SECONDS，
+                    # 约 120s）一过，has_active_worktree 缺省进程/流探针均判
+                    # 不出 repair 在飞，错族保护锁被其陈锁链按 spec 前缀全摘、
+                    # 派发闸门对在飞 repair 放行同 spec 双 run。按载体目录名
+                    # 前缀（词表 queries._WT_NAME_PREFIXES 的 repair 形，同
+                    # _spec_from_worktree_name 的 startswith(f"{prefix}-")
+                    # 匹配口径）探测到 repair 族即并入重建登记（{spec}:repair
+                    # 键 + _lock_since 同步补写），使重建锁与真实持锁者同族、
+                    # 家族过滤判活持续保护在飞 repair；impl-/verify- 载体仍走
+                    # 缺省两把（族键已覆盖），judge- 等无既有锁键形态的前缀
+                    # 不并入。
+                    self._register_spec_locks(
+                        spec,
+                        extra_families=(
+                            ("repair",) if wt_dir.name.startswith("repair-") else ()
+                        ),
+                    )
                     self.logger.warning(
                         "worktree_manager",
                         f"Skip stale worktree cleanup for '{wt_dir.name}' — "

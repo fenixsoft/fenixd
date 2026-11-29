@@ -899,8 +899,24 @@ class G1LifecycleMixin:
             shutil.copytree(str(main_spec_dir), str(wt_spec_dir))
 
             # Git add + commit in the worktree
+            # add 范围收窄到实际 seed 的目录（code-review item 987ac0ef5810）：
+            # 契约是只把 spec/changes/<spec>/ seed 进 worktree（上方 copytree
+            # 仅复制该 spec 子目录），旧写法 add spec/changes/ 作用于整个
+            # spec/changes/——worktree 创建到 seed 执行之间的窗口内该目录下
+            # 出现其他未跟踪内容（外部工具/人工写入等异常窗口）会被连带
+            # commit 进隔离分支并随 merge-back 带回主树。:(literal) 钉死
+            # 字面量，spec 名含 */?/[ 等 glob 元字符时防 pathspec 通配展开
+            # （与 file_exists_on_branch / _backup_untracked_spec_files 的
+            # :(literal) 口径对齐）。
             result = subprocess.run(
-                ["git", "-C", str(wt_path), "add", "spec/changes/"],
+                [
+                    "git",
+                    "-C",
+                    str(wt_path),
+                    "add",
+                    "--",
+                    f":(literal)spec/changes/{spec_name}",
+                ],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -2068,8 +2084,44 @@ class G1LifecycleMixin:
         if not registered:
             # 无在册锁：以进程为真相兜底（daemon 重启 / 孤儿 resume 场景），
             # 命中时重建登记，使后续判定回到内存快路径。
-            if self._spec_process_alive(spec_name):
-                self._register_spec_locks(spec_name)
+            # repair 族兜底补扫（code-review item d5a2f179592c）：缺省探针只
+            # 扫 impl/verify 两族（_pgrep_spec_process / _latest_stream_mtime
+            # 的缺省 prefixes），daemon 重启会清空内存态 {spec}:repair 锁
+            # （repair_lane._claim_repair_site 直写 _spec_locks，不持久化），
+            # repair- 前缀载体与 repair-*.jsonl 流双双在缺省探针覆盖面之外
+            # ——只按缺省探针重建会登记 impl/verify 两把错族锁，年轻锁豁免
+            # （STALE_LOCK_IDLE_SECONDS，约 120s）一过，缺省进程/流探针均判
+            # 不出 repair 在飞，错族保护锁被下方陈锁释放按 spec 前缀全摘，
+            # has_active_worktree 对在飞 repair 给出无锁结论、派发闸门放行
+            # 同 spec 新 run 与存活 repair worker 并行、merge-back 相互踩踏
+            # （下方 repair 族补扫注释自认的同型事故：该次修复只覆盖 repair
+            # 键在册场景，未覆盖重启后锁丢失场景）。此处按 prefixes=("repair",)
+            # 补进程/流同款双探针，任一命中即视为持锁，并把探测到的 repair 族
+            # 并入重建登记（_register_spec_locks extra_families，{spec}:repair
+            # 键 + _lock_since 同步补写），使重建锁与真实持锁者同族、家族过滤
+            # 判活持续保护在飞 repair——宁可慢派发不双派发；repair 载体与流
+            # 双亡时探测落空，照旧放行，不新增永久阻塞面。
+            default_alive = self._spec_process_alive(spec_name)
+            repair_alive = self._spec_process_alive(
+                spec_name, prefixes=("repair",)
+            )
+            repair_fresh = False
+            if not (default_alive or repair_alive):
+                # 流新鲜度作为进程双探针均未命中时的二次确认（与在册锁路径
+                # 「进程扫描未命中但流仍在增长」的保守口径同款）。
+                repair_mtime = self._latest_stream_mtime(
+                    spec_name, prefixes=("repair",)
+                )
+                repair_fresh = repair_mtime is not None and (
+                    time.time() - repair_mtime
+                ) <= STALE_LOCK_IDLE_SECONDS
+            if default_alive or repair_alive or repair_fresh:
+                self._register_spec_locks(
+                    spec_name,
+                    extra_families=(
+                        ("repair",) if (repair_alive or repair_fresh) else ()
+                    ),
+                )
                 self.logger.info(
                     "worktree_manager",
                     f"Rebuilt lock from process table for '{spec_name}' "

@@ -97,11 +97,24 @@ class G3LockMixin:
             return "repair"
         return "impl"
 
-    def _register_spec_locks(self, spec_name: str) -> None:
+    def _register_spec_locks(
+        self, spec_name: str, extra_families: tuple[str, ...] = (),
+    ) -> None:
         """按 spec 名重建两把锁（impl + verify），与 create() 的 key 形态一致。
 
         孤儿进程可能来自任一 agent 类型，进程表只能证明「该 spec 仍有活跃
         worktree」而无法可靠区分前缀，因此两把一起登记，宁可多拦不漏放。
+
+        extra_families（code-review item d5a2f179592c）：探测到 impl/verify
+        两族之外的载体族时并入登记对应族锁键（当前词表仅 ``repair``——
+        repair- 前缀载体与 repair-*.jsonl 流，锁键 ``{spec}:repair`` 与
+        repair_lane._claim_repair_site 同键形态、_lock_since 同步补写），
+        使 daemon 重启后的重建锁与真实持锁者同族、家族过滤判活
+        （refresh_locks / has_active_worktree 的 repair 族补扫按
+        prefixes=("repair",) 探测）能持续保护在飞 repair，而不是让错族保护
+        锁在年轻锁豁免（STALE_LOCK_IDLE_SECONDS）一过后被陈锁链按 spec
+        前缀全摘、对在飞 repair 放行同 spec 双派发；词表外取值不识别即忽略
+        （无既有锁键形态，宁缺勿造）。
 
         cc3fc088a7db 依赖边界声明：create() 的锁键词表覆盖 fast-track /
         implementer / planner-plan / planner-judge / verifier / code-fix 六种
@@ -148,6 +161,16 @@ class G3LockMixin:
             self._spec_locks.add(f"{spec_name}:verifier")
             self._lock_since[f"{spec_name}:verifier"] = time.time()
             self._spec_lock_owners.pop(f"{spec_name}:verifier", None)
+            for family in extra_families:
+                # repair 族并入登记（code-review item d5a2f179592c）：锁键
+                # {spec}:repair 与 _lock_since 补写同 _claim_repair_site 认领
+                # 形态（8e277da0e9a4——缺龄键的保守摘除守卫会跳过，陈锁链路
+                # 摘锁落空）；owner 同 impl/verify 两把（本写点无 run 上下文，
+                # owner=None 等价）。词表外 family 忽略，不造新键形态。
+                if family == "repair":
+                    self._spec_locks.add(f"{spec_name}:repair")
+                    self._lock_since[f"{spec_name}:repair"] = time.time()
+                    self._spec_lock_owners.pop(f"{spec_name}:repair", None)
 
     def _release_spec_locks(
         self, spec_name: str, reason: str, not_after: float | None = None,
