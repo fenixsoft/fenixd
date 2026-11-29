@@ -650,7 +650,12 @@ class SpecIntegrityGate:
             DELIVERED_ADJUDICATED_TERMINAL_STATUSES as _TERMINAL,
         )
 
-        def _refuse_if_exempt(entry):
+        def _removal_allowed(entry):
+            """返回 True = 允许删除（remove_spec_if 谓词契约：False 即拒绝删除）。
+
+            豁免命中（终态/blocked/冻结/框架锚定）返回 False 拒绝删除，
+            未豁免返回 True 放行删除。
+            """
             status = entry.get("status")
             if status in _TERMINAL:
                 return False
@@ -665,7 +670,7 @@ class SpecIntegrityGate:
 
         for hit in hits:
             name = hit["spec"]
-            if not self._pm.state_machine.remove_spec_if(name, _refuse_if_exempt):
+            if not self._pm.state_machine.remove_spec_if(name, _removal_allowed):
                 # 竞争消失（他写者已移除）或锁内复核命中豁免（窗口内被并发
                 # 冻结/终态/锚定）：不算本轮清退，不留痕——下一轮对账按
                 # 最新快照归类（冻结豁免入 frozen_hold 待人工）
