@@ -24,6 +24,11 @@ from core.pm_engine.dispatch import (  # noqa: E402
 from core.state_machine import FROZEN_FIELD  # noqa: E402
 from core.timelib import from_epoch  # noqa: E402
 
+# 退避重试排程下限（秒）：_schedule_backoff_retry 的 max 钳位下限与
+# _dispatch_backoff_schedule 元素级守卫判据同引此常量，避免双处漂移
+# （code-review item 0ce6199b4a8c）。
+BACKOFF_RETRY_MIN_DELAY = 0.5
+
 
 class BBackoffMixin:
     """B 退避/瞬时恢复排程（design D1 表 B B 组）。"""
@@ -103,20 +108,27 @@ class BBackoffMixin:
             v = self._coerce_finite_delay(x)
             if v is None:
                 continue
-            if v <= 0:
+            if v < BACKOFF_RETRY_MIN_DELAY:
                 # code-review item cb61cb793bfb：显式配置 0/负值元素折算为
                 # 有限值后若采信，会在 _schedule_backoff_retry 经
-                # max(0.5, …) 夹紧成 0.5 秒退避——与上方布尔元素守卫的拒绝
+                # max(下限, …) 夹紧成 0.5 秒退避——与上方布尔元素守卫的拒绝
                 # 理由（false 折出 0.0 同被夹紧成 0.5 秒高频自旋重试且无
                 # WARNING 线索）完全同型。同款口径按脏值跳过并留痕（注明
                 # 元素位置）；全脏时由下方「元素级全部脏值」分支回退默认
-                # 序列。（本守卫前置后抵达下方 append 处 v 恒为正，无须
-                # 再经 max 钳位。）
+                # 序列。
+                # code-review item 0ce6199b4a8c：判据自「非正值」收敛为
+                # 「低于排程下限」——(0, 0.5) 内的正值（如 0.1/0.3）通过
+                # 旧 v <= 0 检查后同样被该 max 静默抬到 0.5 秒、全程无留痕
+                # （旧注释「v 恒为正」只覆盖正号、未覆盖下限），与非正值
+                # 同一夹紧命运、同一守卫收敛遗漏的口径分裂；判据与钳位
+                # 下限同引 BACKOFF_RETRY_MIN_DELAY 避免双处漂移。（本守卫
+                # 前置后抵达下方 append 处 v 恒不低于排程下限，无须再经
+                # max 钳位。）
                 self._pm.logger.warning(
                     "pm_engine",
                     f"配置 pm.dispatch_backoff_schedule 非法（元素[{i}]"
-                    f"非正值，将被 0.5s 下限夹紧成高频自旋），按脏值跳过: "
-                    f"{x!r}",
+                    f"低于 0.5s 排程下限（非正值或亚下限正值，将被下限"
+                    f"夹紧成高频自旋）），按脏值跳过: {x!r}",
                 )
                 continue
             out.append(v)
@@ -379,7 +391,7 @@ class BBackoffMixin:
         # _on_backoff_retry 据此按身份摘除判重登记。timer 在闭包体内于调用
         # 期才解析，构造时尚未绑定，无法内联进构造参数。
         timer = threading.Timer(
-            max(0.5, float(delay)),
+            max(BACKOFF_RETRY_MIN_DELAY, float(delay)),
             lambda: self._on_backoff_retry(spec_name, timer),
         )
         timer.daemon = True
