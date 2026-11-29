@@ -90,6 +90,15 @@ function toEnvEntries(env?: Record<string, string>): EnvEntry[] {
   return Object.entries(env || {}).map(([key, value]) => ({ key, value }));
 }
 
+// 环境变量值脱敏启发式（code-review item 66fb800a55e7）：env 值是敏感凭据的
+// 常见落点（*_TOKEN/*_KEY/*_SECRET/*_PASSWD 等），key 名命中时值输入框按密码态
+// 渲染，与同卡片 API Key 字段的 Input.Password 脱敏口径对齐；其余变量保持明文。
+const SENSITIVE_ENV_KEY_RE = /(token|key|secret|passwd|password)/i;
+
+function isSensitiveEnvKey(key: string | undefined): boolean {
+  return !!key && SENSITIVE_ENV_KEY_RE.test(key);
+}
+
 // 该卡片的内嵌价格行（billing.prices 直接回填，无 provider 字段）
 function pricesForProvider(prices: PriceRowValues[] | undefined): PriceRowValues[] {
   return (prices || []).map((p) => ({ ...p }));
@@ -678,7 +687,14 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                     <Form.List name={[field.name, 'envEntries']}>
                       {(envFields, { add: addEnv, remove: removeEnv }) => (
                         <>
-                          {envFields.map((envField) => (
+                          {envFields.map((envField) => {
+                            // 敏感 env 值掩码（item 66fb800a55e7）：key 名命中敏感词
+                            // 时值框按密码态渲染；useWatch 驱动，随 key 输入实时切换
+                            const envRow = ((providersWatch?.[field.name]?.envEntries || []) as EnvEntry[])[
+                              envField.name
+                            ];
+                            const maskEnvValue = isSensitiveEnvKey(envRow?.key);
+                            return (
                             <Row key={envField.key} gutter={8} align="middle" style={{ marginBottom: 8 }}>
                               <Col xs={11} md={12}>
                                 <Form.Item name={[envField.name, 'key']} noStyle>
@@ -687,7 +703,16 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                               </Col>
                               <Col xs={10} md={11}>
                                 <Form.Item name={[envField.name, 'value']} noStyle>
-                                  <Input placeholder={intl.formatMessage({ id: 'settings.llm.envValuePlaceholder' })} />
+                                  {maskEnvValue ? (
+                                    <Input.Password
+                                      // 非站点登录凭据，抑制浏览器保存密码提示与自动回填
+                                      // （口径同上方 API Key，item 23e95e5945c3）
+                                      autoComplete="off"
+                                      placeholder={intl.formatMessage({ id: 'settings.llm.envValuePlaceholder' })}
+                                    />
+                                  ) : (
+                                    <Input placeholder={intl.formatMessage({ id: 'settings.llm.envValuePlaceholder' })} />
+                                  )}
                                 </Form.Item>
                               </Col>
                               <Col xs={3} md={1} style={{ textAlign: 'right' }}>
@@ -700,7 +725,8 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                                 />
                               </Col>
                             </Row>
-                          ))}
+                            );
+                          })}
                           <Button type="dashed" onClick={() => addEnv()} block icon={<PlusOutlined />}>
                             {intl.formatMessage({ id: 'settings.llm.addEnv' })}
                           </Button>
