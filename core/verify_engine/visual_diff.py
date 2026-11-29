@@ -543,16 +543,30 @@ class VisualDiffer:
                     # 采纳候选，落盘失败维持现有 best——返回的分数与磁盘
                     # 标准路径证据（current_image/diff_image）恒对应，不
                     # 采纳只存在于轮次命名文件（finally 清理）的候选。
+                    # 原子提交（code-review item 1e373c4bc22e）：两件证据
+                    # 先复制到同目录临时文件——copy 可能因磁盘满/只读失败，
+                    # 此阶段 std 路径均未动，任一步失败维持 best 即无错位；
+                    # 两步就绪后再 os.replace（同目录 rename，原子且不占
+                    # 新空间）提交，保证任一步失败不留半套错位证据。
+                    cand_diff = cand.get("diff_image")
+                    tmp_shot = current_path.with_name(current_path.name + ".retake_tmp")
+                    tmp_diff = None
                     try:
                         cand["current_image"] = str(current_path)
-                        cand_diff = cand.get("diff_image")
                         if cand_diff:
                             std_diff = screenshots_dir / f"{scenario_id}_diff.png"
-                            shutil.copy(str(cand_diff), str(std_diff))
+                            tmp_diff = std_diff.with_name(std_diff.name + ".retake_tmp")
+                            shutil.copy(str(cand_diff), str(tmp_diff))
                             cand["diff_image"] = str(std_diff)
-                        shutil.copy(str(retake_shot), str(current_path))
+                        shutil.copy(str(retake_shot), str(tmp_shot))
+                        if tmp_diff is not None:
+                            os.replace(str(tmp_diff), str(std_diff))
+                        os.replace(str(tmp_shot), str(current_path))
                         best = cand
                     except OSError as e:
+                        if tmp_diff is not None:
+                            self._unlink_best_effort(tmp_diff, "重拍差异图临时文件")
+                        self._unlink_best_effort(tmp_shot, "重拍截图临时文件")
                         self._log_warning(
                             f"重拍入选回写标准证据路径失败（维持现有 best，"
                             f"不采纳落盘失败候选）: {e}"
