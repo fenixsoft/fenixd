@@ -124,13 +124,6 @@ from core.fenix_session import is_running as _is_running
 # D8：summary.hosting_state 内经 _facade._fs_hosting_state 延迟解析（不能绑定
 # hosting_state 名——门面该名已 re-export summary 同名函数，经门面访问会自引用）。
 from core.fenix_session import hosting_state as _fs_hosting_state
-from core.state_machine import (
-    FREEZE_ERROR_PREFIX,
-    FROZEN_FIELD,
-    parse_orig_status,
-    INFRA_FAILURE_COUNT_FIELD,
-    VERIFY_INFRA_ROUNDS_FIELD,
-)
 
 # D8：USER_CONFIG_PATH 门面绑定（config_admin 组内经 _facade.USER_CONFIG_PATH 解析）。
 # 值单源派生自 core.config.USER_CONFIG_DIR（勿在此独立硬编码 Path.home() 路径，
