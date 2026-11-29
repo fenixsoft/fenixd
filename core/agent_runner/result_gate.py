@@ -3010,13 +3010,29 @@ def run_selfcheck(result_file) -> int:
 def main(argv=None) -> int:
     """CLI 入口（``python3 -m core.agent_runner.result_gate --selfcheck <路径>``）。
 
-    参数缺失/文件不存在 → 输出用法并以非零码（2）退出。
+    参数缺失/文件不存在 → 输出用法并以非零码（2）退出；结果文件存在性
+    探测遭遇 stat 期 OSError（EACCES 等，不可判定在否）→ 按环境故障以
+    退出码（3）退出（契约见 ``_SELFCHECK_USAGE``）。
     """
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) != 2 or argv[0] != "--selfcheck" or not argv[1].strip():
         sys.stderr.write(_SELFCHECK_USAGE)
         return 2
-    if not Path(argv[1]).is_file():
+    try:
+        target_is_file = Path(argv[1]).is_file()
+    except OSError as e:
+        # stat 期非 ENOENT 的 OSError（EACCES/EIO/ENAMETOOLONG 等）pathlib
+        # 不会吞（code-review item c81431c81b2e，同 5d5d0b91d325/6730a90c9bd8
+        # 既有加固先例）：裸探测会让异常以未捕获 traceback 逸出且退出码恰为
+        # 1，与 _SELFCHECK_USAGE 契约（1=FAIL 可修复的产物违规）冲突，会被
+        # agent 误读为逐条违规明细而去「修复」。文件在否不可判定属环境侧
+        # 故障，归一为退出码 3，与 run_selfcheck 校验段 b7eb818a7d43 兜底
+        # 口径一致（stderr 行同样不复用「selfcheck FAIL」前缀）。
+        sys.stderr.write(
+            f"selfcheck 环境故障（非产物违规，勿按违规明细修复）: "
+            f"结果文件不可探测 {type(e).__name__}: {e}\n")
+        return 3
+    if not target_is_file:
         sys.stderr.write(f"selfcheck: 结果文件不存在: {argv[1]}\n")
         sys.stderr.write(_SELFCHECK_USAGE)
         return 2
