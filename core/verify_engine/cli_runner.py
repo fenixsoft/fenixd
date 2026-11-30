@@ -469,6 +469,7 @@ class CliRunner(VerifyRunner):
                     shell=True,
                 )
             else:
+                # [fenix-ignore:1c3540b39037] 空 list 在函数入口 if not cmd:（173 行）已按 falsy 拦截为「缺少 command」结构化 error（与验收层 not value 同构、cwd 缺失同口径），空列表走不到本 spawn，TypeError 场景不可达
                 proc = await pal.spawn_detached_async(
                     [str(c) for c in cmd],
                     cwd=str(cwd),
