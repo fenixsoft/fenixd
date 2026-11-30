@@ -360,6 +360,44 @@ def apply_explicit_mappings(
     return affected
 
 
+def _sweep_process_group(proc: subprocess.Popen) -> None:
+    """三段清扫阶梯：SIGTERM 优雅窗口→整组 SIGKILL→收割（超时与 Ctrl-C 两路共用）。
+
+    W9 平台化收口：击杀经 pal.kill_tree（守卫单点 + Windows 分层终止；
+    resolve 型——start_new_session=True ⇒ pgid==pid 成员形态）。组已
+    不存在时 pal 静默 False，与原 killpg 的 OSError 静默同向。
+    """
+    try:
+        pal.kill_tree(proc.pid, pal.SIGTERM,
+                      caller="bin.test_for.run_bounded", resolve=True)
+    except OSError:
+        pass  # 进程已退出，无需再中止
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    # 宽限期结束无论组长是否已退出都对整组补发 SIGKILL：pytest 组长通常
+    # 即刻响应 SIGTERM 退出（上方 wait 正常返回），SIGKILL 若只留在 wait
+    # 超时分支，组内忽略 SIGTERM 的孙进程（及窗口期新拉起的子进程）会
+    # 逃过清扫成为孤儿；组已空时 pal 静默 False（原 killpg
+    # ProcessLookupError 同向），静默吞掉。
+    try:
+        pal.kill_tree(proc.pid, pal.SIGKILL,
+                      caller="bin.test_for.run_bounded", resolve=True)
+    except OSError:
+        pass  # 进程组已不存在
+    try:
+        proc.wait(timeout=10)  # 收割 SIGKILL 后的子进程，不留僵尸
+    except subprocess.TimeoutExpired:
+        # 击杀未完全生效的留痕（同 bin/run_full_suite.run_command 口径）：
+        # SIGKILL 后 10s 仍不退仅见于 D 态等不可中断场景，静默吞掉会让
+        # 「组内残留未收割进程」在复盘时无从发现。
+        print(
+            f"[test_for] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
+            file=sys.stderr,
+        )
+
+
 def run_bounded(cmd: List[str], cwd, timeout: int = SUBPROCESS_TIMEOUT_SECONDS) -> tuple:
     """有界运行命令，硬超时时中止**整个进程组**（同 bin/run_full_suite.run_command）。
 
@@ -380,38 +418,7 @@ def run_bounded(cmd: List[str], cwd, timeout: int = SUBPROCESS_TIMEOUT_SECONDS) 
     try:
         return proc.wait(timeout=timeout), False
     except subprocess.TimeoutExpired:
-        # W9 平台化收口：击杀经 pal.kill_tree（守卫单点 + Windows 分层终止；
-        # resolve 型——start_new_session=True ⇒ pgid==pid 成员形态）。组已
-        # 不存在时 pal 静默 False，与原 killpg 的 OSError 静默同向。
-        try:
-            pal.kill_tree(proc.pid, pal.SIGTERM,
-                          caller="bin.test_for.run_bounded", resolve=True)
-        except OSError:
-            pass  # 进程已退出，无需再中止
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        # 宽限期结束无论组长是否已退出都对整组补发 SIGKILL：pytest 组长通常
-        # 即刻响应 SIGTERM 退出（上方 wait 正常返回），SIGKILL 若只留在 wait
-        # 超时分支，组内忽略 SIGTERM 的孙进程（及窗口期新拉起的子进程）会
-        # 逃过清扫成为孤儿；组已空时 pal 静默 False（原 killpg
-        # ProcessLookupError 同向），静默吞掉。
-        try:
-            pal.kill_tree(proc.pid, pal.SIGKILL,
-                          caller="bin.test_for.run_bounded", resolve=True)
-        except OSError:
-            pass  # 进程组已不存在
-        try:
-            proc.wait(timeout=10)  # 收割 SIGKILL 后的子进程，不留僵尸
-        except subprocess.TimeoutExpired:
-            # 击杀未完全生效的留痕（同 bin/run_full_suite.run_command 口径）：
-            # SIGKILL 后 10s 仍不退仅见于 D 态等不可中断场景，静默吞掉会让
-            # 「组内残留未收割进程」在复盘时无从发现。
-            print(
-                f"[test_for] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
-                file=sys.stderr,
-            )
+        _sweep_process_group(proc)
         return None, True
     except KeyboardInterrupt:
         # 终端 Ctrl-C 的 SIGINT 只送达本脚本（子进程 start_new_session=True
@@ -419,27 +426,7 @@ def run_bounded(cmd: List[str], cwd, timeout: int = SUBPROCESS_TIMEOUT_SECONDS) 
         # （dev server/daemon 集成测试）成为孤儿，继续占用本工具与全量
         # 入口共用的 19000-19019 端口段，打挂下一次运行。与超时路径同
         # 阶梯（SIGTERM 优雅窗口→整组 SIGKILL→收割）清扫后原样重抛。
-        try:
-            pal.kill_tree(proc.pid, pal.SIGTERM,
-                          caller="bin.test_for.run_bounded", resolve=True)
-        except OSError:
-            pass  # 进程已退出，无需再中止
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        try:
-            pal.kill_tree(proc.pid, pal.SIGKILL,
-                          caller="bin.test_for.run_bounded", resolve=True)
-        except OSError:
-            pass  # 进程组已不存在
-        try:
-            proc.wait(timeout=10)  # 收割 SIGKILL 后的子进程，不留僵尸
-        except subprocess.TimeoutExpired:
-            print(
-                f"[test_for] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
-                file=sys.stderr,
-            )
+        _sweep_process_group(proc)
         raise
 
 
