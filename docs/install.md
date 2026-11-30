@@ -123,8 +123,13 @@ Linux/macOS：
 
 ```bash
 V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4)
-curl -L -o "fenixd-${V}.tar.gz" "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
-sha256sum -c <(curl -sL "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.sha256")   # 两个文件都应 OK
+# 镜像优先、官方回退（镜像只加速传输；--fail + 超时保证断流/5xx 时自动落到官方直连。
+# 与 §12 自动更新引擎同口径：缺省镜像 ghfast.top——gh-proxy.com 已于 2026-10-13 停服勿用）：
+curl -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-${V}.tar.gz" \
+  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz" \
+  || curl -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-${V}.tar.gz" \
+  "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+sha256sum -c <(curl -sL "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.sha256")   # 两个文件都应 OK（.sha256 一律官方直连取，校验信任锚不过镜像）
 mkdir -p <用户确认的目录> && tar -xzf "fenixd-${V}.tar.gz" -C <用户确认的目录>
 # 下文以 <repo> 指代框架根目录（= <用户确认的目录>/fenixd-<版本号>）
 ```
@@ -133,16 +138,18 @@ Windows（PowerShell）：
 
 ```powershell
 $V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name
-# 直连与镜像并列（v0.1.5 实测：国内直连收尾阶段 ~10KB/s 濒断流，30 秒无进度即切镜像行）；
-# 两条路最终都必须做下方 sha256 强校验（.sha256 用官方直连地址下载比对）。
+# 镜像优先、官方回退（v0.1.5 实测：国内官方直连收尾阶段 ~10KB/s 濒断流；镜像只加速传输，
+# 两条路最终都必须做下方 sha256 强校验——.sha256 一律用官方直连地址下载比对，信任锚不过镜像）。
+# 缺省镜像 ghfast.top（与 §12 自动更新引擎同口径；gh-proxy.com 已于 2026-10-13 停服勿用）。
 # 下载 + sha256 强校验（v0.1.9 实测勘误 C3/C4：①Invoke-WebRequest 直连会挂死且
 # -TimeoutSec 不中断传输（实测 10 分钟挂起）；②官方 .sha256 经 IWR 跨域重定向
 # （release-assets.githubusercontent.com）读取常被截断——改用 curl.exe 全程 + 尺寸预检）：
 curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-$V.zip" `
-  "https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
-# 或镜像（只加速传输）：
-# curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-$V.zip" `
-#   "https://gh-proxy.com/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+if ($LASTEXITCODE -ne 0) {   # 镜像失败（断流/超时/5xx）→ 回退官方直连
+  curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-$V.zip" `
+    "https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+}
 # 尺寸预检（先比 API size 再算哈希——截断残片凭尺寸即可识别，实测出过 9.2MB/13.9MB 残片）：
 $api = curl.exe -s "https://api.github.com/repos/fenixsoft/fenixd/releases/latest" | ConvertFrom-Json
 $size = ($api.assets | Where-Object name -eq "fenixd-$V.zip").size
@@ -168,8 +175,10 @@ Expand-Archive "fenixd-$V.zip" -DestinationPath <用户确认的目录>
 > .github/、spec 历史等开发面（5000+ 文件）；运行期必需差异历史上只有 `schemas/` 与
 > `vendor/` 两处（**v0.1.2 起制品已含**，v0.1.0/v0.1.1 制品缺——缺件时从
 > `https://codeload.github.com/fenixsoft/fenixd/tar.gz/refs/tags/<V>` 解压对应目录补齐）。
-> Release zip 直连收尾阶段易断流：失败时改镜像代理（§10 第一行）或 codeload tarball 备选，
-> 大资产可脚本化 Range 断点续传；无论哪条路，**sha256 校验不得省略**。
+> Release zip 下载默认镜像优先、官方回退（已内置于上方两段命令；镜像只加速传输，
+> `.sha256` 仍官方直连取）。镜像与官方直连都失败时：换备用镜像
+> `https://ghproxy.net/https://github.com`（大文件实测 ~30KB/s，仅备用）或 codeload
+> tarball 备选，大资产可脚本化 Range 断点续传；无论哪条路，**sha256 校验不得省略**。
 
 ### 3B. 源码路径（开发者）
 
@@ -800,7 +809,7 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
 
 | 症状 | 根因 | 处置 |
 | --- | --- | --- |
-| GitHub Release 下载断流/超时（国内网络常见，`Invoke-WebRequest`/`curl` 反复中断） | Release 资产走 S3 重定向链，直连不稳 | 改镜像代理：`https://gh-proxy.com/https://github.com/fenixsoft/fenixd/releases/download/<V>/fenixd-<V>.zip`——代理只加速传输，**sha256 校验（§3）必须仍用官方 `.sha256` 文件比对，不得省略**。v0.1.9 实测勘误 C4：PowerShell 勿用 `Invoke-WebRequest` 下载（直连挂死 `-TimeoutSec` 不中断传输），统一 `curl.exe --connect-timeout 20 --max-time 600`；先比文件 `Length` 与 GitHub API `assets[].size` 再算 sha256（截断残片凭尺寸即可识别） |
+| GitHub Release 下载断流/超时（国内网络常见，`Invoke-WebRequest`/`curl` 反复中断） | Release 资产走 S3 重定向链，直连不稳 | §3A 命令已内置镜像优先（ghfast.top）+ 官方直连回退；两条路都失败时换备用镜像 `https://ghproxy.net/https://github.com`（大文件慢，仅备用）或 codeload tarball（§3A 注记）——代理只加速传输，**sha256 校验（§3）必须仍用官方 `.sha256` 文件比对，不得省略**；gh-proxy.com 已于 2026-10-13 停服勿用。v0.1.9 实测勘误 C4：PowerShell 勿用 `Invoke-WebRequest` 下载（直连挂死 `-TimeoutSec` 不中断传输），统一 `curl.exe --connect-timeout 20 --max-time 600`；先比文件 `Length` 与 GitHub API `assets[].size` 再算 sha256（截断残片凭尺寸即可识别） |
 | `claude -p "reply with exactly: ok"` 长时间无输出、看似挂死 | key 未配置时 claude CLI 回退进入**交互认证界面**，headless 下表现为挂起（§5.2 未完成） | Ctrl+C 终止 → 按 §5.2 配置 key 后重跑；自动化环境先 `claude -p` 前置检查环境变量是否在位 |
 | 安装器 `[FAIL] missing: claude` | claude CLI 是安装硬门（两 harness 都要） | `npm i -g @anthropic-ai/claude-code` |
 | `claude -p` 报认证失败 | `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` 未导出或未登录 | §5.2 三种方式之一补齐；fenixd spawn 继承的是 shell 环境变量 |
