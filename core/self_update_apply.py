@@ -1798,10 +1798,11 @@ def is_newer(remote: str, local: str) -> bool:
 
 
 def run_apply_orchestration(ctx: ApplyContext) -> dict:
-    """编排主链（分离进程内执行）：锁 → 幂等恢复 → 框架边 ∥ 插件边 → 终态落盘。
+    """编排主链（分离进程内执行）：锁 → 幂等恢复 → 插件边 → 框架边 → 终态落盘。
 
     框架与插件相互独立（design D6）：单边失败不阻断另一边；两侧均失败以
-    failed 收口并留存双侧原因。
+    failed 收口并留存双侧原因。插件边先行（2026-11-30 用户反馈）：框架换装
+    要停起服务，插件边在停机窗口前跑完，一次重启覆盖两侧。
     """
     lpath = ctx.resolved_apply_lock_path()
     lock = UpdateLock(lpath, APPLY_LOCK_STALE_S)
@@ -1834,6 +1835,17 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
         fw_error = None
         plugins_result = None
         plugins_error = None
+        # 插件边先行（2026-11-30 用户实测反馈：先更新 dsh-plugins 再更新
+        # 框架——框架换装要停起服务）：插件边无服务面（下载 + link 重写 +
+        # pnpm install），放在停机窗口之前跑完，一次重启同时覆盖两侧；两边
+        # 仍相互独立（design D6）：插件边失败不阻断框架边，框架边失败回滚也
+        # 不回卷已就位的插件根。
+        try:
+            plugins_result = update_plugins(ctx, target_tag=_plugins_target(ctx))
+        except ApplyError as e:
+            plugins_error = f"[{e.stage}] {e}"
+        except Exception as e:  # noqa: BLE001
+            plugins_error = f"[unexpected] {e}"
         try:
             fw_result = apply_framework(ctx)
         except ApplyError as e:
@@ -1877,12 +1889,6 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
             for stale in sorted(ctx.framework_root.parent.glob(
                     "fenixd-update-staging-*")):
                 _rmtree(stale)
-        try:
-            plugins_result = update_plugins(ctx, target_tag=_plugins_target(ctx))
-        except ApplyError as e:
-            plugins_error = f"[{e.stage}] {e}"
-        except Exception as e:  # noqa: BLE001
-            plugins_error = f"[unexpected] {e}"
         if fw_error or plugins_error:
             # 失败收口：update/downloads 下载暂存一并回收（本轮 + 崩溃残留轮）
             # ——两侧失败路径原本只清 staging，半截归档/校验失败空目录按失败

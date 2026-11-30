@@ -889,3 +889,67 @@ class TestMirrorSourceSelect:
         assert ids == ["official", "ghfast", "ghproxy"]
         for p in self_update_mod.UPDATE_MIRROR_PRESETS:
             assert self_update_mod.normalize_mirror(p["url"]) == p["url"]
+
+
+class TestRefreshLiveVersions:
+    """status 读侧 live 合并（v0.2.20 用户反馈：更新完表格仍显示旧版可更新）。"""
+
+    def test_none_passthrough(self):
+        assert self_update_mod.refresh_live_versions(None) is None
+        assert self_update_mod.refresh_live_versions({}) == {}
+
+    def test_framework_live_version_recomputed(self, tmp_path):
+        root = tmp_path / "fenixd"
+        root.mkdir()
+        (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
+        st = {"updates": {"framework": {
+            "local_version": "v0.2.19", "remote_version": "v0.2.20",
+            "update_available": True, "form": "artifact",
+            "last_check_at": "2026-11-30T00:00:00+00:00",
+        }}}
+        out = self_update_mod.refresh_live_versions(st, framework_root=root)
+        fw = out["updates"]["framework"]
+        assert fw["local_version"] == "v0.2.20"
+        assert fw["update_available"] is False
+        assert fw["remote_version"] == "v0.2.20"
+        assert fw["last_check_at"] == "2026-11-30T00:00:00+00:00"
+
+    def test_framework_still_update_available_when_remote_ahead(self, tmp_path):
+        root = tmp_path / "fenixd"
+        root.mkdir()
+        (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
+        st = {"updates": {"framework": {
+            "local_version": "v0.2.19", "remote_version": "v0.2.21",
+            "update_available": True,
+        }}}
+        fw = self_update_mod.refresh_live_versions(
+            st, framework_root=root)["updates"]["framework"]
+        assert fw["local_version"] == "v0.2.20"
+        assert fw["update_available"] is True
+
+    def test_plugins_live_state_refreshed(self, tmp_path, monkeypatch):
+        home = tmp_path / ".dsh"
+        pdir = home / "profiles" / "fenix"
+        pdir.mkdir(parents=True)
+        (pdir / "package.json").write_text(json.dumps({
+            "dependencies": {
+                "fenix-dsh-auth": f"link:{tmp_path / 'plugins' / 'dsh-plugins-v0.1.6' / 'fenix-dsh-auth'}",
+            },
+        }), encoding="utf-8")
+        st = {"updates": {"plugins": {
+            "local_version": "v0.1.5", "remote_version": "v0.1.6",
+            "update_available": True, "desktop_profiles": ["desktop"],
+        }}}
+        pl = self_update_mod.refresh_live_versions(
+            st, profiles_dir=home / "profiles")["updates"]["plugins"]
+        assert pl["local_version"] == "v0.1.6"
+        assert pl["update_available"] is False
+        assert pl["desktop_profiles"] == []
+
+    def test_missing_updates_segment_untouched(self, tmp_path):
+        root = tmp_path / "fenixd"
+        root.mkdir()
+        (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
+        st = {"apply": {"phase": "success"}}
+        out = self_update_mod.refresh_live_versions(st, framework_root=root)
+        assert out == {"apply": {"phase": "success"}}

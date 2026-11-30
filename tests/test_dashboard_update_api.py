@@ -491,3 +491,61 @@ class TestDesktopRebindRoute:
         assert status == 200
         assert body["ok"] is True and body["version"] == "v0.1.6"
         assert body["status"] == "success"
+
+
+class TestUpdateAutoCheckRoute:
+    """自动检查开关（2026-11-30 用户实测反馈：更新表格后需要开关）。"""
+
+    def test_get_mirror_carries_enabled_default(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["enabled"] is True  # 键缺失引擎缺省启用
+
+    def test_post_persists_enabled_false(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/auto-check", {"enabled": False})
+        assert status == 200
+        assert body == {"ok": True, "enabled": False}
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["enabled"] is False
+        # 回读走引擎 load_update_config（周期检查同一路径，保存即生效）
+        assert self_update_mod.load_update_config().enabled is False
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["enabled"] is False
+
+    def test_post_enabled_true_back(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        srv.post_json("/api/update/auto-check", {"enabled": False})
+        status, body = srv.post_json("/api/update/auto-check", {"enabled": True})
+        assert status == 200
+        assert body["enabled"] is True
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["enabled"] is True
+
+    def test_post_non_bool_rejected(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/auto-check", {"enabled": "yes"})
+        assert status == 400
+        assert body.get("code") == "invalid-enabled"
+        assert not (mirror_env / "config.yaml").exists()
+
+    def test_post_missing_key_rejected(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/auto-check", {})
+        assert status == 400
+        assert body.get("code") == "invalid-enabled"
+
+    def test_top_level_guard(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        (mirror_env / "config.yaml").write_text("- just\n- a list\n",
+                                                encoding="utf-8")
+        status, body = srv.post_json("/api/update/auto-check", {"enabled": True})
+        assert status == 400
+        assert body.get("code") == "config-invalid"
+        assert "- just" in (mirror_env / "config.yaml").read_text(encoding="utf-8")

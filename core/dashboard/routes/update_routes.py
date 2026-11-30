@@ -27,9 +27,14 @@ class H18UpdateRoutesMixin:
         """GET /api/update/status：读框架级更新状态（缺文件 → never-checked 形态）。"""
         import json as _json
 
-        from core.self_update import PROGRESS_PATH, STATUS_PATH, read_status
+        from core.self_update import (
+            PROGRESS_PATH,
+            STATUS_PATH,
+            read_status,
+            refresh_live_versions,
+        )
 
-        st = read_status()
+        st = refresh_live_versions(read_status())
         if not st:
             # never-checked 形态：前端据此渲染「尚未检查」空态而非报错
             self._json({
@@ -130,13 +135,44 @@ class H18UpdateRoutesMixin:
         try:
             cfg = load_update_config()
             raw = cfg.mirror or ""
+            enabled = bool(cfg.enabled)
         except Exception:  # noqa: BLE001 — 配置损坏时回缺省镜像，logger 留痕
             logger.exception("update mirror config read failed")
             raw = UPDATE_MIRROR_DEFAULT
+            enabled = True  # 引擎缺省 enabled=True（键缺失=启用周期检查）
         mirror = normalize_mirror(raw)
         if mirror is None:
             mirror = raw
-        self._json({"mirror": mirror, "presets": UPDATE_MIRROR_PRESETS})
+        self._json({"mirror": mirror, "presets": UPDATE_MIRROR_PRESETS,
+                    "enabled": enabled})
+
+    def _api_update_auto_check_post(self, q: dict) -> None:
+        """POST /api/update/auto-check：切换自动检查开关（update.enabled）。
+
+        落盘单源 ``config_admin.write_update_enabled``（与设置页保存/下载源
+        同锁，防并发整文件重写互覆盖）；保存即生效（周期检查器每轮编排受理
+        时读配置），无需重启。"""
+        from core.dashboard.data.config_admin import write_update_enabled
+
+        body = self._read_json_body()
+        if body is None:
+            return  # 4xx 已写（非 JSON/超限），按 _read_json_body 契约直接返回
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            self._coded_error(400, "enabled 必须为布尔值", "invalid-enabled")
+            return
+        try:
+            result = write_update_enabled(enabled)
+        except OSError:
+            logger.exception("update auto-check persist failed")
+            self._error(500, "自动检查配置写入失败，请查看服务端日志")
+            return
+        if not result.get("ok"):
+            logger.error("update auto-check persist rejected: %s", result.get("error"))
+            self._coded_error(400, "用户级 config.yaml 状态异常，请先手工修正后再切换自动检查",
+                              "config-invalid")
+            return
+        self._json({"ok": True, "enabled": enabled})
 
     def _api_update_mirror_post(self, q: dict) -> None:
         """POST /api/update/mirror：切换下载源（写用户级 config.yaml）。

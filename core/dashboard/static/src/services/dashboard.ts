@@ -3753,6 +3753,8 @@ export interface UpdateMirrorData {
   /** 当前生效的 update.mirror 配置值；空串 = GitHub 官方直连。 */
   mirror: string;
   presets: UpdateMirrorPreset[];
+  /** 自动检查开关（update.enabled；键缺失引擎缺省 true）。 */
+  enabled: boolean;
 }
 
 /** 下载源读侧（GET /api/update/mirror；配置损坏服务端回缺省，不抛错）。 */
@@ -3770,6 +3772,19 @@ export function setUpdateMirror(mirror: string): Promise<{
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mirror }),
+  });
+}
+
+/** 切换自动检查开关（写用户级 config.yaml 的 update.enabled，保存即生效；
+ *  非布尔 400 + code=invalid-enabled，经 ApiError 抛出）。 */
+export function setUpdateAutoCheck(enabled: boolean): Promise<{
+  ok: boolean;
+  enabled: boolean;
+}> {
+  return request<{ ok: boolean; enabled: boolean }>('/api/update/auto-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
   });
 }
 

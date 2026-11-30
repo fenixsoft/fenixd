@@ -1,4 +1,4 @@
-import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Spin, Tag, Timeline, Typography } from 'antd';
+import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Spin, Switch, Tag, Timeline, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
@@ -9,6 +9,7 @@ import {
   getUpdateMirror,
   getUpdateStatus,
   rebindDesktopPlugins,
+  setUpdateAutoCheck,
   setUpdateMirror,
 } from '@/services/dashboard';
 import type {
@@ -82,6 +83,8 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   // 下载源（自选官方/镜像）：一次性读侧（非轮询；保存后本地同步归一值）
   const [mirrorData, setMirrorData] = useState<UpdateMirrorData | null>(null);
   const [mirrorSaving, setMirrorSaving] = useState(false);
+  // 自动检查开关请求进行中（2026-11-30 用户反馈：表格后需要开关）
+  const [autoSaving, setAutoSaving] = useState(false);
   // 自定义镜像输入草稿（选中「自定义」Radio 时显示；初值=当前生效值）
   const [customDraft, setCustomDraft] = useState('');
   // 「自定义」Radio 是纯 UI 选择态（不落盘，待「保存」按钮）——Radio.Group
@@ -158,6 +161,22 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     } finally {
       mirrorInFlight.current = false;
       setMirrorSaving(false);
+    }
+  }, [intl, message]);
+
+  // 自动检查开关（update.enabled）：保存即生效，本地同步布尔驱动 Switch
+  const applyAutoCheck = useCallback(async (value: boolean) => {
+    setAutoSaving(true);
+    try {
+      const res = await setUpdateAutoCheck(value);
+      setMirrorData((prev) => (prev ? { ...prev, enabled: res.enabled } : prev));
+      message.success(intl.formatMessage({ id: 'ops.update.autoCheck.saved' }));
+    } catch (e) {
+      message.error(
+        e instanceof ApiError ? e.message : intl.formatMessage({ id: 'ops.update.networkError' }),
+      );
+    } finally {
+      setAutoSaving(false);
     }
   }, [intl, message]);
 
@@ -412,9 +431,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             },
             {
               key: 'next', label: intl.formatMessage({ id: 'ops.update.autoCheck' }),
-              children: data?.next_check_after
-                ? intl.formatMessage({ id: 'ops.update.backoffNext' }, { time: fmtTs(data.next_check_after) })
-                : intl.formatMessage({ id: 'ops.update.scheduleEnabled' }),
+              children: mirrorData && !mirrorData.enabled
+                ? intl.formatMessage({ id: 'ops.update.scheduleDisabled' })
+                : data?.next_check_after
+                  ? intl.formatMessage({ id: 'ops.update.backoffNext' }, { time: fmtTs(data.next_check_after) })
+                  : intl.formatMessage({ id: 'ops.update.scheduleEnabled' }),
             },
           ]}
         />
@@ -527,6 +548,23 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                   </Button>
                 </Space>
               )}
+            </div>
+            {/* 自动检查开关（2026-11-30 用户反馈：下载源区后需要开关；
+                保存即生效，engine 周期检查每轮编排受理时读配置） */}
+            <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Switch
+                checked={mirrorData.enabled}
+                loading={autoSaving}
+                onChange={(v) => void applyAutoCheck(v)}
+              />
+              <Typography.Text>
+                {intl.formatMessage({ id: 'ops.update.autoCheck' })}
+              </Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {mirrorData.enabled
+                  ? intl.formatMessage({ id: 'ops.update.scheduleEnabled' })
+                  : intl.formatMessage({ id: 'ops.update.scheduleDisabled' })}
+              </Typography.Text>
             </div>
             <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
               {intl.formatMessage({ id: 'ops.update.mirror.desc' })}

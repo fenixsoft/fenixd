@@ -237,6 +237,51 @@ def default_framework_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def refresh_live_versions(st, framework_root=None, profiles_dir=None):
+    """status 读侧 live 合并：本地版本从盘上重读，消除检查快照滞后。
+
+    换装成功后 VERSION 文件已换血，但 updates.framework.local_version 仍是
+    上次检查时点的快照（v0.2.20 用户实测反馈：更新完表格仍显示旧版
+    「可更新」）。本函数在 status 读侧把本地版本实时重读（零网络调用）并按
+    检查快照里的远端版本重算 update_available；远端字段与 last_check_at
+    保持检查时点不变。plugins 边同理（profiles 盘上状态重读）。只读不改盘。
+    """
+    if not isinstance(st, dict):
+        return st
+    updates = st.get("updates")
+    if not isinstance(updates, dict):
+        return st
+    fw = updates.get("framework")
+    if isinstance(fw, dict):
+        try:
+            lv = read_framework_version(framework_root)
+        except Exception:  # noqa: BLE001 — 读侧兜底，读不出保持快照原样
+            lv = None
+        if lv is not None and (lv.version or lv.form == FORM_SOURCE):
+            fw["local_version"] = lv.version
+            fw["form"] = lv.form
+            remote = fw.get("remote_version")
+            if remote and lv.version:
+                fw["update_available"] = compare_versions(remote, lv.version) > 0
+    pl = updates.get("plugins")
+    if isinstance(pl, dict):
+        try:
+            state = detect_plugins_state(profiles_dir=profiles_dir)
+        except Exception:  # noqa: BLE001 — 同上，读侧兜底
+            state = None
+        if state and state.get("version"):
+            pl["local_version"] = state["version"]
+            pl["profiles"] = state["profiles"]
+            pl["form"] = state["form"]
+            pl["desktop_profiles"] = sorted(
+                name for name, info in (state.get("profiles") or {}).items()
+                if name == "desktop" and info.get("version"))
+            remote = pl.get("remote_version")
+            if remote:
+                pl["update_available"] = compare_versions(remote, state["version"]) > 0
+    return st
+
+
 def plugins_version_from_dirname(dirname: str) -> Optional[str]:
     """目录名 ``dsh-plugins-<tag>`` → tag（现状兼容主源，design D1）。
 

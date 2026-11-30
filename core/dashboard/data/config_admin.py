@@ -3290,6 +3290,69 @@ def _write_update_mirror_locked(mirror: str) -> dict:
 
     return {"ok": True, "error": None, "mirror": mirror, "path": str(config_path)}
 
+
+def write_update_enabled(enabled: bool) -> dict:
+    """写用户级 config.yaml 的 ``update.enabled``（自动检查开关）。
+
+    与 write_update_mirror/write_config 同锁（整文件重写竞态：并发保存互
+    覆盖）；enabled 键恒写入布尔（引擎 load_update_config 读 false 即停用
+    周期检查）。"""
+    with _CONFIG_WRITE_LOCK:
+        return _write_update_enabled_locked(enabled)
+
+
+def _write_update_enabled_locked(enabled: bool) -> dict:
+    """write_update_enabled 实现（MUST NOT 直接调用：调用方须已持锁）。"""
+    import core.dashboard.data as _facade
+
+    config_path = _facade.USER_CONFIG_PATH
+    config_dir = config_path.parent
+
+    def fail(err: str) -> dict:
+        return {"ok": False, "error": err, "enabled": enabled,
+                "path": str(config_path)}
+
+    raw: dict = {}
+    if config_path.exists():
+        try:
+            with config_path.open("r", encoding="utf-8") as f:
+                loaded = yaml.safe_load(f)
+        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+            return fail(f"读取现有配置失败: {e}")
+        if loaded is None:
+            loaded = {}
+        if not isinstance(loaded, dict):
+            return fail("配置文件顶层不是对象，请先手工修正 config.yaml")
+        raw = loaded
+
+    seg = raw.get("update")
+    seg = dict(seg) if isinstance(seg, dict) else {}
+    seg["enabled"] = bool(enabled)
+    raw["update"] = seg
+
+    try:
+        config_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(_CONFIG_HEADER_COMMENT)
+                yaml.safe_dump(
+                    raw, f, allow_unicode=True, default_flow_style=False, sort_keys=False
+                )
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, config_path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+    except OSError as e:
+        return fail(f"写入配置文件失败: {e}")
+
+    return {"ok": True, "error": None, "enabled": bool(enabled), "path": str(config_path)}
+
 # ── 同步用户级设置到项目级（设置页项目级作用域「同步用户级设置」按钮） ──
 
 # 页面标识 → 用户级 config.yaml 中被同步的受管键白名单（键集与各页签 onSave
