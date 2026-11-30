@@ -1941,7 +1941,7 @@ def _rebuild_link_junctions(pdir: Path, rewritten) -> "str | None":
         try:
             _remove_reparse_link(link)
             link.parent.mkdir(parents=True, exist_ok=True)
-            if os.name == "nt":
+            if pal.IS_WINDOWS:
                 proc = subprocess.run(
                     ["cmd", "/c", "mklink", "/J", str(link), str(new_target)],
                     capture_output=True, text=True, check=False)
