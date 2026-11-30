@@ -159,3 +159,11 @@ dsh-bundle link 均不断。
 - **教训**：给「体系外收口通道」设计守卫时，频控状态与业务状态分文件
   （rescue-state.json ≠ status.json，互不污染回滚面）；派生面所有异常
   吞掉只留日志——兜底通道自身的崩溃绝不能变成新的故障面。
+
+## §12 desktop 插件悬空事故（2026-11-30）：清单/实物脱节的清理盲区
+
+- 事故：客户端 08:31 apply 清理 dsh-plugins-v0.1.5 时，desktop profile 的 12 条 node_modules 符号链接仍指向该根（多轮 pnpm 缺席，第二步从未跑成）→ 全部悬空；桌面版重启走磁盘解析才穿帮（重启前靠内存"装活"）。定性：清理判定只读 package.json（清单）不看 node_modules（实物），而 desktop 重绑两步活（改清单+重建链接）可能长期只完成第一步。
+- 防御纵深（v0.2.29）：①`_physical_plugin_roots(profiles_dir)` 实物扫描（lstat reparse 判 junction、islink 判 symlink——Windows junction 的 is_symlink() 为 False）并入清理保留判定，凡实物仍指向的旧根一律保留留痕；②`_dangling_plugin_links` 悬空巡检，seg["dangling_links"]+detail 显式告警（不让问题潜伏到重启）；③v0.2.27 已有的 rebind 三级兜底 + noop stale 守卫解决"第二步跑不成"。
+- 通用教训：**删除判定必须核验实物引用，不能只信清单**；两步活的半程失败要有一致性巡检兜底（清单说 A、实物在 B 的状态必须显式暴露）。
+- 客户端自救路径（桌面版自带 runtime 补跑第二步）：`& "$env:USERPROFILE\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe" "$env:USERPROFILE\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs" install --dir "$env:USERPROFILE\.dsh\profiles\desktop"`（EXIT=0 后完全退出重启桌面版）。
+- dsh CLI 侧待转交：`cannot resolve profile bundle` 对 desktop profile 的修复建议不应指向会被硬拒的 `dsh plugin --profile desktop install`。

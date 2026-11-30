@@ -832,6 +832,65 @@ class TestPluginsUpdate:
         assert (new_root / "fenix-dsh-auth" / "lib" / "index.js").exists()
         assert not old_root.exists()
 
+    def test_cleanup_spares_physically_referenced_root(self, sandbox,
+                                                       monkeypatch):
+        """实物保护（2026-11-30 悬空事故防御纵深）：清单/实物脱节时保留旧根。
+
+        rebind 谎报成功（清单判定放行）但 node_modules 仍物理指向旧根——
+        旧逻辑会删掉桌面版正通过实链使用的目录。
+        """
+        import core.self_update_apply as sua
+        old_root, zzip = _plugins_fixture(sandbox)
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        desktop = _write_profile(sandbox["profiles_dir"], "desktop", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        nm = desktop / "node_modules"
+        nm.mkdir(exist_ok=True)
+        os.symlink(str(old_abs / "fenix-dsh-auth"), str(nm / "fenix-dsh-auth"))
+        monkeypatch.setattr(sua, "rebind_desktop_profile",
+                            lambda *a, **k: {"status": "success",
+                                             "detail": "stub 谎报成功"})
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx, target_tag="v0.1.3")
+        assert result["status"] == "success"
+        assert old_root.exists()  # 物理指向保护：不删
+        assert any("物理指向" in line for line in result["detail"].split("；"))
+
+    def test_dangling_links_reported(self, sandbox, monkeypatch):
+        """悬空巡检：链接指向不存在目标时 seg 显式告警（不静默潜伏）。"""
+        import core.self_update_apply as sua
+        old_root, zzip = _plugins_fixture(sandbox)
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        desktop = _write_profile(sandbox["profiles_dir"], "desktop", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        nm = desktop / "node_modules"
+        nm.mkdir(exist_ok=True)
+        # dangling：指向不存在目录
+        os.symlink(str(sandbox["tmp"] / "no-such-root" / "fenix-x"),
+                   str(nm / "fenix-dsh-auth"))
+        monkeypatch.setattr(sua, "rebind_desktop_profile",
+                            lambda *a, **k: {"status": "failed",
+                                             "detail": "stub 失败"})
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx, target_tag="v0.1.3")
+        assert result["status"] == "success"
+        assert result.get("dangling_links")
+        assert any("desktop/fenix-dsh-auth" in x
+                   for x in result["dangling_links"])
+        assert "悬空" in result["detail"]
+
     def test_desktop_profile_auto_rebound(self, sandbox, monkeypatch):
         import core.self_update_apply as sua
         """desktop 自动挂接（v0.2.25 用户裁决：不再让用户手工做）。

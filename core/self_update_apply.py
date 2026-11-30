@@ -1367,6 +1367,84 @@ def verify_plugin_exports(plugin_dir: Path) -> list:
     return missing
 
 
+def _is_link_entry(child: Path) -> bool:
+    """node_modules 条目是否为链接（junction / symlink 两态，跨平台）。"""
+    try:
+        st = os.lstat(str(child))
+    except OSError:
+        return False
+    if getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return True
+    return os.path.islink(str(child))
+
+
+def _physical_plugin_roots(profiles_dir: Path) -> "dict[Path, set[str]]":
+    """扫描各 profile node_modules 的**实物**链接指向（清理判定的盲区补层）。
+
+    package.json link（清单）与 node_modules 指向（实物）可能脱节——上一轮
+    pnpm install 未跑成时清单已前移而实物仍指旧根（2026-11-30 客户端
+    v0.1.5 被清 → 12 链接悬空 → 桌面版重启全插件失效）。返回
+    ``{实物指向的版本根: 引用它的 profile 名集合}``。
+    """
+    from core.self_update import plugins_version_from_dirname
+
+    refs: "dict[Path, set[str]]" = {}
+    try:
+        profile_dirs = [p for p in Path(profiles_dir).iterdir() if p.is_dir()]
+    except OSError:
+        return refs
+    for prof in profile_dirs:
+        nm = prof / "node_modules"
+        if not nm.is_dir():
+            continue
+        try:
+            children = list(nm.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not _is_link_entry(child):
+                continue
+            try:
+                resolved = Path(os.path.realpath(str(child)))
+            except OSError:
+                continue
+            if plugins_version_from_dirname(resolved.name):
+                root = resolved
+            elif plugins_version_from_dirname(resolved.parent.name):
+                root = resolved.parent
+            else:
+                continue
+            refs.setdefault(root, set()).add(prof.name)
+    return refs
+
+
+def _dangling_plugin_links(profiles_dir: Path) -> "list[str]":
+    """收集指向不存在目标的插件链接（桌面版重启即无法加载的定时炸弹）。"""
+    try:
+        profile_dirs = [p for p in Path(profiles_dir).iterdir() if p.is_dir()]
+    except OSError:
+        return []
+    out: "list[str]" = []
+    for prof in profile_dirs:
+        nm = prof / "node_modules"
+        if not nm.is_dir():
+            continue
+        try:
+            children = list(nm.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not _is_link_entry(child):
+                continue
+            try:
+                resolved = Path(os.path.realpath(str(child)))
+            except OSError:
+                resolved = Path(str(child))
+            if not resolved.exists():
+                out.append(f"{prof.name}/{child.name} → {resolved}")
+    return out
+
+
 def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
     """插件更新分支（2.6）：zip 校验 → 同级新目录 → 逐 profile 重注册 → exports 验证。
 
@@ -1556,6 +1634,10 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
     # link 全部悬空——design D6 不改写 desktop profile，但删其引用目标同样
     # 违反边界）：仅当引用某旧根的全部 profile 均已重注册成功才清理；
     # desktop 等未重注册 profile 的引用根一律保留。
+    # 实物保护（2026-11-30 客户端悬空事故的防御纵深）：即便清单判定放行，
+    # 只要仍有 profile 的 node_modules 物理指向该根（清单/实物脱节形态），
+    # 一律保留——删掉桌面版正在通过实链使用的目录等于复刻悬空事故。
+    physical_refs = _physical_plugin_roots(profiles_dir)
     root_owners: "dict[Path, set]" = {}
     for pname, old_root in old_version_roots.items():
         root_owners.setdefault(Path(old_root), set()).add(pname)
@@ -1567,6 +1649,13 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
             rebind_detail.append(
                 f"旧插件版本目录 {old_root.name} 保留"
                 f"（仍被 {', '.join(sorted(pending))} 引用，挂接后由用户清理）")
+            continue
+        phys = physical_refs.get(old_root)
+        if phys:
+            rebind_detail.append(
+                f"旧插件版本目录 {old_root.name} 保留"
+                f"（{'、'.join(sorted(phys))} profile 的 node_modules 仍物理指向"
+                "该根，链接重建后自动清理）")
             continue
         try:
             _rmtree(old_root)
@@ -1580,6 +1669,13 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
            "version": release.tag_name}
     if desktop_rebind is not None:
         seg["desktop_rebind"] = desktop_rebind
+    # 悬空巡检（报告建议②：不可达即显式告警，不让问题静默潜伏到重启）
+    dangling = _dangling_plugin_links(profiles_dir)
+    if dangling:
+        seg["dangling_links"] = dangling[:20]
+        seg["detail"] = (seg["detail"] +
+                         f"；警告：仍有 {len(dangling)} 条插件链接悬空"
+                         "（桌面版重启将无法加载这些插件），请排查挂接/pnpm")
     return seg
 
 
