@@ -567,10 +567,6 @@ def _serve_command_in_worktree(pipeline, spec_name, contract, scenarios_path) ->
         if "{port}" in orig_cmd
         else contract.serve.port or (int(m.group(1)) if m else None)
     )
-    # code-review 6cea9255ff17：pre 快照剔除口径与发现侧 _probe 对齐（窗口
-    # + http_error_ok 探针构造已单源收敛到 _legacy_probe_window_snapshot，
-    # 76ad7387b00e：ec542abf1f9c 上界修复当年须三处逐一落地即漂移实证）
-    pre = _legacy_probe_window_snapshot(legacy_hint)
     # 入口存在性预检（design D1）：{port} 替换前的原 cmd 检查（{port} 不在
     # 路径段）；入口文件不存在 → fail-fast，不 spawn、不跑场景，场景执行数=0。
     preflight_err = entry_preflight_error(orig_cmd, Path(wt))
@@ -607,6 +603,14 @@ def _serve_command_in_worktree(pipeline, spec_name, contract, scenarios_path) ->
                 pipeline, spec_name, old, cache, on_fail_note="失败返回", evict=created
             )
         return False, False, preflight_err
+    # code-review 6cea9255ff17：pre 快照剔除口径与发现侧 _probe 对齐（窗口
+    # + http_error_ok 探针构造已单源收敛到 _legacy_probe_window_snapshot，
+    # 76ad7387b00e：ec542abf1f9c 上界修复当年须三处逐一落地即漂移实证）
+    # code-review 02e2fb679352：快照计算移到入口预检通过之后——预检失败早退
+    # 分支不消费快照，失败路径不再白付 51 端口并发探测开销；仍在占位 socket
+    # close 之前取值，成功路径值内容与移动前等价（{port} 注入形态下
+    # legacy_hint=None 直接空集）
+    pre = _legacy_probe_window_snapshot(legacy_hint)
     cmd_str = orig_cmd.replace("{port}", str(port))
     env = {**os.environ, "FENIX_VERIFY_PORT": str(port)}
     # Popen 前一刻释放占位 socket（code-review item eb7fb0c8d239）：
@@ -751,10 +755,6 @@ def _serve_command_in_main(pipeline, spec_name, contract, scenarios_path) -> tup
         if "{port}" in orig_cmd
         else contract.serve.port or (int(m.group(1)) if m else None)
     )
-    # code-review 6cea9255ff17：pre 快照剔除口径与发现侧 _probe 对齐（窗口
-    # + http_error_ok 探针构造已单源收敛到 _legacy_probe_window_snapshot，
-    # 76ad7387b00e：ec542abf1f9c 上界修复当年须三处逐一落地即漂移实证）
-    pre = _legacy_probe_window_snapshot(legacy_hint)
     # 入口存在性预检（design D1）：{port} 替换前的原 cmd 检查（{port} 不在
     # 路径段）；入口文件不存在 → fail-fast，不 spawn、不跑场景，场景执行数=0。
     preflight_err = entry_preflight_error(orig_cmd, pipeline._context.project_root)
@@ -777,6 +777,14 @@ def _serve_command_in_main(pipeline, spec_name, contract, scenarios_path) -> tup
             ),
         )
         return False, False, preflight_err
+    # code-review 6cea9255ff17：pre 快照剔除口径与发现侧 _probe 对齐（窗口
+    # + http_error_ok 探针构造已单源收敛到 _legacy_probe_window_snapshot，
+    # 76ad7387b00e：ec542abf1f9c 上界修复当年须三处逐一落地即漂移实证）
+    # code-review 02e2fb679352：快照计算移到入口预检通过之后——预检失败早退
+    # 分支不消费快照，失败路径不再白付 51 端口并发探测开销；仍在占位 socket
+    # close 之前取值，成功路径值内容与移动前等价（{port} 注入形态下
+    # legacy_hint=None 直接空集）
+    pre = _legacy_probe_window_snapshot(legacy_hint)
     cmd_str = orig_cmd.replace("{port}", str(port))
     env = {**os.environ, "FENIX_VERIFY_PORT": str(port)}
     # Popen 前一刻释放占位 socket（code-review item eb7fb0c8d239）：
@@ -1694,17 +1702,6 @@ def _legacy_selfheal_start(
         pm = re.search(r"(?:--port|-p)\s+(\d+)", start_cmd)
         if pm:
             base_port = int(pm.group(1))
-    # code-review c23edf798863：邻近扫描 pre 快照（对齐契约路径 6cea9255ff17
-    # 同款）——spawn 前对 base_port..base_port+50 做一次响应快照（构造已单源
-    # 收敛到 _legacy_probe_window_snapshot，4xx/5xx 亦算应答）。缺快照时窗口内
-    # 既有监听服务会被下方邻近扫描当作「本轮新出现的监听」命中，reg.register
-    # 锁到无关服务且 _rewrite_scenario_port 把端口持久改写进冻结场景集，污染
-    # 跨轮延续
-    # code-review 6079c08c1dec：快照范围含 base_port 本身——下方外来端口改写
-    # 分支据此剔除 spawn 前已在场的响应者（{port} 注入形态下 base_port 此刻
-    # 仍被 hold_free_port 占住，探针连上无应答超时判阴性，注入路径不受影响）
-    pre = _legacy_probe_window_snapshot(base_port)
-
     # code-review e50ef3822d93：入口告警按探测依据收敛——urls 非空才是
     # 「探测确认不可达」；urls 为空（仅外链场景集，本机 URL 已被
     # 53099fb34716 过滤）没有任何本机探测依据，不得宣称「不可达」
@@ -1756,6 +1753,21 @@ def _legacy_selfheal_start(
         # 调用方 MUST NOT 二次调用）。与 _serve_command_in_worktree/_main
         # 预检分支「仅写 verify_contract_missing、升级交调用方」口径对齐。
         return False, False, preflight_err
+
+    # code-review c23edf798863：邻近扫描 pre 快照（对齐契约路径 6cea9255ff17
+    # 同款）——spawn 前对 base_port..base_port+50 做一次响应快照（构造已单源
+    # 收敛到 _legacy_probe_window_snapshot，4xx/5xx 亦算应答）。缺快照时窗口内
+    # 既有监听服务会被下方邻近扫描当作「本轮新出现的监听」命中，reg.register
+    # 锁到无关服务且 _rewrite_scenario_port 把端口持久改写进冻结场景集，污染
+    # 跨轮延续
+    # code-review 6079c08c1dec：快照范围含 base_port 本身——下方外来端口改写
+    # 分支据此剔除 spawn 前已在场的响应者（{port} 注入形态下 base_port 此刻
+    # 仍被 hold_free_port 占住，探针连上无应答超时判阴性，注入路径不受影响）
+    # code-review 02e2fb679352：快照计算移到入口预检通过之后——预检失败早退
+    # 分支不消费快照，失败路径不再白付窗口探测开销（{port} 注入形态下
+    # base_port 被 hold_free_port 占住、探针必超时约 2s）；仍在占位 socket
+    # close 与 spawn 之前取值，成功路径值内容与移动前等价
+    pre = _legacy_probe_window_snapshot(base_port)
 
     # 启动一次（后台、脱离会话、stdout/stderr 落盘 boot.log）；
     # 随后等待可达或扫描邻近端口。启动即死错误（Cannot find module 等）

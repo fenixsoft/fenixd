@@ -1300,6 +1300,19 @@ class AgentRunner:
         """
         return re.sub(r"(?:-a\d+|-r\d+)+$", "", run_id)
 
+    @staticmethod
+    def _safe_spec_component(spec_name: str) -> str:
+        """spec 名作路径成分的净化单点（同 verify_engine.path_safety 口径）。
+
+        覆盖本文件全部 spec 名派生路径（dispute-judge 落盘、verify-progress
+        拷回与断点文件、host_changes 落点）：病理 spec 名（含 ``/``、``\\``、
+        纯点成分等）下不再写读分裂到裸 spec_name 目录；正常 kebab-case 名
+        safe_component 恒等、路径不变。
+        """
+        from core.verify_engine.path_safety import safe_component
+
+        return safe_component(spec_name)
+
     def _cancel_is_requested(self, base_run_id: str) -> bool:
         """base_run_id 是否命中取消旗标（锁内判定，幂等读）。
 
@@ -1519,11 +1532,10 @@ class AgentRunner:
         }
 
 
-    # ── V2 per-run 隔离测试服务（add-worktree-test-server）─────────────────────
-
-
-    # ── provider 熔断（fix-stashpop-deadlock：provider-fault-fuse） ──────────────
-
+    # V2 per-run 隔离测试服务（add-worktree-test-server）已迁 V2ServerManager
+    # 组件（core/agent_runner/v2_server.py，经 _v2_server 属性访问）；provider
+    # 熔断（fix-stashpop-deadlock）已迁 ProviderCircuit 组件
+    # （core/agent_runner/provider_circuit.py）。本节仅保留下方 _now 助手。
 
     def _now(self) -> float:
         """单调时间戳（测试可覆写）。用 time.monotonic 避免时钟回拨影响窗口。"""
@@ -1748,14 +1760,13 @@ class AgentRunner:
         # {dispute_result_path} 注入值三方同源）：病理 spec 名下输入落盘、
         # 结果 unlink / run stamp 补写与 prompt 注入不再指向裸 spec_name
         # 目录、写读不分裂；正常 kebab-case 名 safe_component 恒等、路径不变。
-        # 局部 import 同 adjudication._read_dispute_verdicts 先例。
-        from core.verify_engine.path_safety import safe_component
-
+        # 净化入口已收敛到 _safe_spec_component 共享助手（本文件其余 spec 名
+        # 派生路径同口径，code-review item 3c5351120a80）。
         vp_dir = (
             self.project_root
             / ".fenix"
             / "verify-progress"
-            / safe_component(spec_name)
+            / self._safe_spec_component(spec_name)
         )
         input_path = vp_dir / "dispute_judge_input.json"
         try:
@@ -6830,10 +6841,11 @@ class AgentRunner:
         陈旧产物回灌覆盖主树较新的冻结场景集）。单文件 OSError 仅记 WARNING 后
         继续，不抛出、不阻塞 run 收尾。
         """
-        wt_vp = wt_path / ".fenix" / "verify-progress" / spec_name
+        wt_vp = wt_path / ".fenix" / "verify-progress" / self._safe_spec_component(spec_name)
         if not wt_vp.is_dir():
             return
-        root_vp = self.project_root / ".fenix" / "verify-progress" / spec_name
+        root_vp = (self.project_root / ".fenix" / "verify-progress"
+                   / self._safe_spec_component(spec_name))
         # code-review item 61091db463ad：rglob 生成器遍历级 OSError（如子目录
         # 权限拒绝）原在循环语句处抛出并外泄，会让已成功收工的 run 被误判失败
         # ——循环整体兜底，兑现 docstring「不抛出、不阻塞 run 收尾」承诺。
@@ -6958,7 +6970,7 @@ class AgentRunner:
             if not wt_reg.is_file():
                 return
             dst = (self.project_root / ".fenix" / "host_changes"
-                   / f"{spec_name}.json")
+                   / f"{self._safe_spec_component(spec_name)}.json")
             if (dst.exists()
                     and wt_reg.stat().st_mtime_ns <= dst.stat().st_mtime_ns):
                 return
@@ -9407,14 +9419,9 @@ class AgentRunner:
         return result if result else DEFAULT_SCHEDULE
 
 
-    # ── attempt 存活探测（improve-run-lifecycle-governance D4）────────────────
-
-
-    # ── 超时续期基准（improve-run-lifecycle-governance 3.2 / D3）──────────────
-
-
-    # ── 超时活性监督（improve-run-lifecycle-governance 4.1–4.3 / D1–D3）────────
-
+    # attempt 存活探测 / 超时续期基准 / 超时活性监督（improve-run-lifecycle-
+    # governance）实现已迁 LivenessSupervisor 组件（core/agent_runner/liveness.py）；
+    # 本文件仅保留下方事件时间戳解析等本地助手。
 
     @staticmethod
     def _parse_event_timestamp(entry: dict) -> float | None:
@@ -10587,7 +10594,8 @@ class AgentRunner:
         - 缺少 done / total 字段，或 done 非整数
         文件损坏时移除该文件，避免污染后续 attempt（设计 D1 / 安全降级）。
         """
-        progress_path = self.project_root / ".fenix" / "verify-progress" / f"{spec_name}.json"
+        progress_path = (self.project_root / ".fenix" / "verify-progress"
+                         / f"{self._safe_spec_component(spec_name)}.json")
 
         def _drop_corrupt_progress() -> None:
             # 坏文件不留痕（三处失败分支收敛单点，code-review item
@@ -10698,10 +10706,9 @@ class AgentRunner:
 
 
     # ── 组合组件委托（阶段 2：状态/方法已迁组件，门面保持调用路径）──────
-
-    # ── 全局瞬断熔断转导（fix-provider-transient-backoff D4）──────────────────
-
-    # ── 信号死法冷却转导（evo-sigterm-source-tracking-cooldown）────────────
+    # 全局瞬断熔断转导（fix-provider-transient-backoff）与信号死法冷却
+    # （evo-sigterm-source-tracking-cooldown）的实现见 ProviderCircuit 组件
+    # （core/agent_runner/provider_circuit.py）；本节仅保留门面转导委托。
 
     def _reset_signal_kill(self, spec_name: str) -> None:
         """成功：清除该 spec 的信号死法连续计数与冷却态（连续链被打断）。"""

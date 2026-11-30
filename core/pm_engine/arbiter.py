@@ -385,17 +385,24 @@ class ArbiterLane:
     def _arbiter_rulings_quota(self) -> int:
         """Arbiter 复现配额上限（chain.arbiter_rulings，缺省单源
         ConfigLoader.CHAIN_ARBITER_RULINGS_DEFAULT，现值 3）。"""
-        from core.config import ConfigLoader
-
         try:
+            from core.config import ConfigLoader
+
             default = ConfigLoader.CHAIN_ARBITER_RULINGS_DEFAULT
             # [fenix-ignore:8ef808792812] 0 值在单源 get_chain_config 的 positive=True 归一化即回退缺省（文档明示「0 不等效关闭的键」），此处 or 只对键缺失兜底，0 到不了本行
             return int(self._chain_cfg().get("arbiter_rulings") or default)
         except (TypeError, ValueError):
             # 兜底直接引用单源常量（对齐 escalation_chain.quota_config 口径，
             # 消除与缺省值的手工双份真相——该值 2026-11-03 刚经历 2→3 调整，
-            # 硬编码 3 会在下次调值时静默漂移）
+            # 硬编码 3 会在下次调值时静默漂移）；import 已成功，单源可达
             return ConfigLoader.CHAIN_ARBITER_RULINGS_DEFAULT
+        except (ImportError, AttributeError):
+            # 导入面故障兜底（code-review f15ce1e8bdf0）：单源模块不可达时
+            # 字面量降级（fail-open，与 _chain_cfg/_chain_quota 配置链故障
+            # 纪律同口径），不使 submit_trigger 触发登记与整轮回扫中断；
+            # 模块修复后自动回到上方单源引用，字面量仅在单源失明窗口触达
+            # （现值 3，2026-11-03 用户定调 2→3）
+            return 3
 
     def _safe_rulings(self, quota, sig: str) -> int:
         """复现配额读侧容错（code-review 659188b1f8cc）：chain 状态文件
@@ -837,10 +844,11 @@ class ArbiterLane:
         - ``frozen_until`` 非空（定时冻结）显式排除（scheduled-unfreeze 自愈
           在先，与事件触发面同口径）；
         - 无成对 pending 告警的 frozen 条目（人工冻结形态）排除；
-        - 签名已在处置台账（任意 kind——disposition/escalation/failed/
-          dead-man/recurrence 都代表 Arbiter 已调查过该签名）排除：跨重启
-          幂等兜底（进程内存 dedup 集合随重启清空，台账是既有持久层，
-          不另记回扫簿）；
+        - 签名排除按配额制（add-escalation-chain-admin-arbiter 3.3，取代
+          旧「台账任意 kind 即排除」单次纪律）：只排除 dead-man 永久例外
+          （跨重启单次不复位）与复现配额已耗尽的签名（拍板计数持久化）；
+          其余 kind 的历史台账条目不参与排除，配额未耗尽的签名重启后
+          重新可扫（详见下方排除段注释）；
         - spec 名路径不安全（内插 run_id/路径前科防御）排除。
         """
         from core.pm_engine.verification.serving import _spec_name_path_error
@@ -1779,6 +1787,11 @@ class ArbiterLane:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                # errors 固化 replace（对齐 knowledge_backfill._git 同款陷阱）：
+                # 非 UTF-8 worktree 路径字节 strict 解码抛 UnicodeDecodeError
+                # （ValueError），会被下方宽 except 吞成「注册状态不可知」，
+                # 真实根因不可见
+                errors="replace",
                 timeout=10,
             )
             if proc.returncode != 0:

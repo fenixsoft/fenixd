@@ -1474,6 +1474,12 @@ class AssertionRunner:
                 actual = await self._locator(page, selector).get_attribute(
                     attr, timeout=interval_ms
                 )
+                # 本轮读取成功即复位上一轮遗留异常（code-review item
+                # 33e1166361d9，同 text_match 复位口径）：last_error 只描述
+                # 「本轮读取」，须与最终透出的 actual 属同一轮——否则首轮
+                # 因元素未渲染抛的超时异常文本，会把后续读取成功但属性值
+                # 不符的失败误呈现为渲染/超时问题误导 judge 归因。
+                last_error = ""
             except Exception as e:
                 last_error = str(e)
                 # 读数异常复位为「未读到」哨兵 None（code-review item
@@ -2042,6 +2048,9 @@ class AssertionRunner:
                 "type": "alignment",
                 "layer": 4,
                 "selector": selector,
+                # axis/tolerance 随结果带出（与其他裁决出口的结果形状一致）
+                "axis": axis,
+                "tolerance": tolerance,
                 "pass": True,
                 "note": (
                     f"仅1个可见元素（已剔除 {hidden_count} 个零尺寸/隐藏元素），跳过对齐检查"

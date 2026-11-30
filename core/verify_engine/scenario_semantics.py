@@ -503,8 +503,15 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
         return RELAX, f"期望语义变更未归入已知收紧形态（{old_mode}:{old_exp!r}→{new_mode}:{new_exp!r}）"
 
     if "selector" in core_old and "selector" in core_new:
-        return _compare_selector(str(core_old["selector"]),
-                                 str(core_new["selector"]))
+        old_sel, new_sel = str(core_old["selector"]), str(core_new["selector"])
+        if old_sel == new_sel:
+            # 选择器实际未变时真实 diff 只能落在 timeout 等形态字段上，
+            # 直接进骨架比较会命中骨架等价分支的「文案字面变体」注记，
+            # 与真实 diff 不符（经 to_summary 进 scenario_fixes 留痕误导
+            # 复核方向）——先于骨架比较出账，文案对齐 expected 路径
+            # 「仅形态字段变更」出口；判定档位不变（同为中性）。
+            return NEUTRAL, "期望语义未变（仅形态字段变更）"
+        return _compare_selector(old_sel, new_sel)
 
     return RELAX, "断言语义字段变更未归入已知中性形态"
 

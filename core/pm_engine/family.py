@@ -405,6 +405,37 @@ class FamilyGovernor:
             sm._log_update_applied(spec_name, applied)
         return restored
 
+    def _restore_waiver_if_consumed(
+        self, spec_name: str, waiver_consumed: bool, reason_label: str
+    ) -> None:
+        """门拦截放行轮零派生提前出口的豁免回补单点（code-review item
+        0b2936a56ebe：收编 _do_legacy_fix_spec_bug_found 各提前 return
+        出口逐字重复的回补块）。
+
+        ``waiver_consumed`` 为假（本轮未被门拦截、未消费豁免位）时直接
+        返回，不写不落盘；为真时按 ``_restore_family_waiver`` 同款锁内
+        CAS 回补并 WARNING 留痕：回补生效为「豁免回补：<spec> <reason>
+        ——已消费豁免位已复原，下轮重评免再放行」；未生效（豁免位已被
+        并发改写——已重新持有或条目不可写）为「豁免回补未生效…不复原」。
+        各出口仅 reason_label 语境标签不同，判空、CAS 调用与两分支文案
+        骨架单点维护，「豁免消耗」与「豁免兑现」对齐不变式不再随出口
+        数量漂移。
+        """
+        if not waiver_consumed:
+            return
+        if self._restore_family_waiver(spec_name):
+            self._pm.logger.warning(
+                "pm_engine",
+                f"family_explosion 豁免回补：'{spec_name}' {reason_label}"
+                "——已消费豁免位已复原，下轮重评免再放行",
+            )
+        else:
+            self._pm.logger.warning(
+                "pm_engine",
+                f"family_explosion 豁免回补未生效：'{spec_name}' "
+                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
+            )
+
     def _family_gate_blocked(self, child_name: str) -> bool:
         """越界判定：候选子 SPEC 的深度/宽度是否超过 pm.family 上限。
 
@@ -1666,19 +1697,9 @@ class FamilyGovernor:
             # 已在上方消费，本出口零派生（放行未兑现）——按模板落盘失败分支
             # 同款锁内 CAS 回补，保持「豁免消耗」与「豁免兑现」对齐不变式，
             # 下轮同 spec 进门免再人工放行。
-            if waiver_consumed:
-                if self._restore_family_waiver(spec_name):
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"family_explosion 豁免回补：'{spec_name}' 脏条目跳派"
-                        "轮放行未兑现——已消费豁免位已复原，下轮重评免再放行",
-                    )
-                else:
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"family_explosion 豁免回补未生效：'{spec_name}' "
-                        "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                    )
+            self._restore_waiver_if_consumed(
+                spec_name, waiver_consumed, "脏条目跳派轮放行未兑现"
+            )
             return
         guard_status = (existing_fix or {}).get("status", "")
         # 条目存在但 status 缺失/为空（code-review item 2b2325f20fb4）：状态
@@ -1695,19 +1716,9 @@ class FamilyGovernor:
             )
             # 豁免回补（code-review item 950f5278ac57）：与下方各提前出口
             # 同款锁内 CAS，保持「豁免消耗」与「豁免兑现」对齐不变式。
-            if waiver_consumed:
-                if self._restore_family_waiver(spec_name):
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"family_explosion 豁免回补：'{spec_name}' 状态未知"
-                        "跳派轮放行未兑现——已消费豁免位已复原，下轮重评免再放行",
-                    )
-                else:
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"family_explosion 豁免回补未生效：'{spec_name}' "
-                        "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                    )
+            self._restore_waiver_if_consumed(
+                spec_name, waiver_consumed, "状态未知跳派轮放行未兑现"
+            )
             return
         # 模板写入守卫（与下方幂等守卫对齐）：仅当 fix SPEC 不存在或状态属
         # 待重置集时写入模板文件；implementing/implemented 等在途状态的
@@ -1749,20 +1760,10 @@ class FamilyGovernor:
                 # 「豁免兑现」对齐，下轮同 spec 进门免再人工放行。回补是消费
                 # 的镜像 CAS：仅当前为假时置回 True，窗口内已被人工重新授予
                 # （真值）时不覆盖；未被消费的平凡失败轮不回补、仅留痕。
-                if waiver_consumed:
-                    if self._restore_family_waiver(spec_name):
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补：'{spec_name}' 模板落盘"
-                            "失败、本轮放行未兑现——已消费豁免位已复原，下轮重评免再放行",
-                        )
-                    else:
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补未生效：'{spec_name}' "
-                            "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                        )
-                else:
+                self._restore_waiver_if_consumed(
+                    spec_name, waiver_consumed, "模板落盘失败、本轮放行未兑现"
+                )
+                if not waiver_consumed:
                     self._pm.logger.info(
                         "pm_engine",
                         f"fix SPEC '{fix_spec_name}' 模板落盘失败（本轮未消耗 "
@@ -1795,19 +1796,9 @@ class FamilyGovernor:
                 # 豁免位已消费，而条目系窗口内并发出现且已在途/终态，本轮
                 # 零派生（放行未兑现）——按模板落盘失败分支同款锁内 CAS
                 # 回补，放行额度不白烧。
-                if waiver_consumed:
-                    if self._restore_family_waiver(spec_name):
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补：'{spec_name}' 幂等守卫"
-                            "跳过轮放行未兑现——已消费豁免位已复原，下轮重评免再放行",
-                        )
-                    else:
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补未生效：'{spec_name}' "
-                            "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                        )
+                self._restore_waiver_if_consumed(
+                    spec_name, waiver_consumed, "幂等守卫跳过轮放行未兑现"
+                )
                 return
             else:
                 self._pm.logger.info(
@@ -1849,20 +1840,9 @@ class FamilyGovernor:
                     )
                     # 豁免回补（code-review item 2455a75d7d43）：与上方各提前
                     # 出口同款锁内 CAS，保持「豁免消耗」与「豁免兑现」对齐。
-                    if waiver_consumed:
-                        if self._restore_family_waiver(spec_name):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补：'{spec_name}' fix "
-                                "spec 冻结放弃轮放行未兑现——已消费豁免位已复原，"
-                                "下轮重评免再放行",
-                            )
-                        else:
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补未生效：'{spec_name}' "
-                                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                            )
+                    self._restore_waiver_if_consumed(
+                        spec_name, waiver_consumed, "fix spec 冻结放弃轮放行未兑现"
+                    )
                     return
                 # 父 SPEC 冻结复查（code-review item 3dfbfbcd22b2，与下方新建
                 # 分支 9724e43eef43 的派生前复查同口径，使冻结让位纪律在 derive
@@ -1882,20 +1862,9 @@ class FamilyGovernor:
                     )
                     # 豁免回补（code-review item 2455a75d7d43）：与上方各提前
                     # 出口同款锁内 CAS，保持「豁免消耗」与「豁免兑现」对齐。
-                    if waiver_consumed:
-                        if self._restore_family_waiver(spec_name):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补：'{spec_name}' 父 "
-                                "SPEC 冻结放弃轮放行未兑现——已消费豁免位已复原，"
-                                "下轮重评免再放行",
-                            )
-                        else:
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补未生效：'{spec_name}' "
-                                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                            )
+                    self._restore_waiver_if_consumed(
+                        spec_name, waiver_consumed, "父 SPEC 冻结放弃轮放行未兑现"
+                    )
                     return
                 latest_status = latest_fix.get("status")
                 if latest_status not in ("drafted", "ready", "bug-found"):
@@ -1907,20 +1876,9 @@ class FamilyGovernor:
                     )
                     # 豁免回补（code-review item 2455a75d7d43）：与上方各提前
                     # 出口同款锁内 CAS，保持「豁免消耗」与「豁免兑现」对齐。
-                    if waiver_consumed:
-                        if self._restore_family_waiver(spec_name):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补：'{spec_name}' 状态"
-                                "漂移放弃轮放行未兑现——已消费豁免位已复原，"
-                                "下轮重评免再放行",
-                            )
-                        else:
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补未生效：'{spec_name}' "
-                                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                            )
+                    self._restore_waiver_if_consumed(
+                        spec_name, waiver_consumed, "状态漂移放弃轮放行未兑现"
+                    )
                     return
                 try:
                     self._pm.state_machine.update_spec(fix_spec_name, reset_fields)
@@ -1934,20 +1892,9 @@ class FamilyGovernor:
                         f"legacy fix 重置写失败 '{fix_spec_name}'（非阻断，本轮"
                         f"不入队）: {type(werr).__name__}: {werr}",
                     )
-                    if waiver_consumed:
-                        if self._restore_family_waiver(spec_name):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补：'{spec_name}' 重置"
-                                "写失败轮放行未兑现——已消费豁免位已复原，下轮"
-                                "重评免再放行",
-                            )
-                        else:
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"family_explosion 豁免回补未生效：'{spec_name}' "
-                                "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                            )
+                    self._restore_waiver_if_consumed(
+                        spec_name, waiver_consumed, "重置写失败轮放行未兑现"
+                    )
                     return
                 self._pm._on_spec_ready(fix_spec_name)
                 # 入队收敛（code-review item 5e687a6085a1）：仅在实际发生重置/
@@ -1978,20 +1925,9 @@ class FamilyGovernor:
                 # 放行轮的常态路径（fix spec 尚不存在时才评估门拦截），冻结
                 # 窗口内命中即豁免已消费、fix spec 未创建——与上方各提前出口
                 # 同款锁内 CAS 回补，保持「豁免消耗」与「豁免兑现」对齐。
-                if waiver_consumed:
-                    if self._restore_family_waiver(spec_name):
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补：'{spec_name}' 父 SPEC "
-                            "冻结放弃轮放行未兑现——已消费豁免位已复原，"
-                            "下轮重评免再放行",
-                        )
-                    else:
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补未生效：'{spec_name}' "
-                            "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                        )
+                self._restore_waiver_if_consumed(
+                    spec_name, waiver_consumed, "父 SPEC 冻结放弃轮放行未兑现"
+                )
                 return
             try:
                 self._pm.state_machine.add_spec(
@@ -2013,20 +1949,9 @@ class FamilyGovernor:
                     f"legacy fix 新建写失败 '{fix_spec_name}'（非阻断，本轮"
                     f"不入队）: {type(werr).__name__}: {werr}",
                 )
-                if waiver_consumed:
-                    if self._restore_family_waiver(spec_name):
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补：'{spec_name}' 新建写"
-                            "失败轮放行未兑现——已消费豁免位已复原，下轮重评"
-                            "免再放行",
-                        )
-                    else:
-                        self._pm.logger.warning(
-                            "pm_engine",
-                            f"family_explosion 豁免回补未生效：'{spec_name}' "
-                            "豁免位已被并发改写（已重新持有或条目不可写），不复原",
-                        )
+                self._restore_waiver_if_consumed(
+                    spec_name, waiver_consumed, "新建写失败轮放行未兑现"
+                )
                 return
             self._pm.logger.info("pm_engine", f"Created fix SPEC: {fix_spec_name}")
             # 新建分支入队（同上，code-review item 5e687a6085a1）

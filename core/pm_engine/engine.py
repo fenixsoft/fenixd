@@ -3334,7 +3334,17 @@ class PMEngine:
                 f" （其中 {declared_in_gap} 项已申报不可达）"
                 if declared_in_gap else ""
             )
-            return TASK_GAP_ERROR_PREFIX + "未完成任务：" + "、".join(gap) + note
+            # code-review item 3d437c3a35a3：缺口呈现与上方 partial 分支同口径
+            # ——超 20 项截断罗列并附「等共 N 项」总数，避免大面积未勾时 error
+            # 文案无界撑大 STATE 条目与看板/巡检展示面。后缀按空白分隔，其碎片
+            # 均非合法任务 id，不污染回炉提取器 task_reflow._extract_gap_tasks。
+            return (
+                TASK_GAP_ERROR_PREFIX
+                + "未完成任务："
+                + "、".join(gap[:20])
+                + (f" 等共 {len(gap)} 项" if len(gap) > 20 else "")
+                + note
+            )
 
         # ── 无缺口：清除既有 task-gap error（人工补勾的感知路径）──
         # 重评门禁时 snapshot 持久在，缺口已消除 → 放行并显式清除此前写入
