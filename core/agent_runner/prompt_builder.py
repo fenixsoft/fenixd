@@ -2602,7 +2602,16 @@ class PromptBuilder:
             for it in items if isinstance(it, dict)
         ]
         # json.dumps 对空列表即返回 "[]"，无需兜底（code-review e6a36e939590）
-        items_txt = json.dumps(slim_items, ensure_ascii=False, indent=2)
+        # 注入体量上限（code-review item de15b8f3f03e）：白名单字段中的
+        # description/suggestion 来自审查 agent 自由文本产物，台账写入口
+        # （code_review.py findings 归档）原样 str() 无机械长度约束，
+        # select_batch 亦不截——单条异常肥大或批内多条目叠加后总量无上界，
+        # 可复现 2026-10-24 6.6MB evidence 撑爆提示词（API 400
+        # prompt_too_long 首轮即拒）同型故障。复用 _bounded_evidence 单源
+        # 截断（20 万字符上限＋截断注记），与 administrator/arbiter 信号
+        # 字段、evolution todo.md 三处既有口径对齐，保证本车道提示词长度
+        # 有界；上限内与原输出逐字节一致。
+        items_txt = _bounded_evidence(json.dumps(slim_items, ensure_ascii=False, indent=2))
         # worktree 缺省表达式单次求值（code-review item 0c3da925ee91）：
         # out_path 拼接与 {worktree} 占位符共用同一变量，缺省语义单源不漂移。
         worktree = detail.get("worktree") or self._pm.project_root
@@ -2644,6 +2653,12 @@ class PromptBuilder:
         # 令 agent 优先修复其上轮修复引入的回归，再继续处置清单剩余条目。
         failure_summary = detail.get("failure_summary")
         if failure_summary:
+            # 重试轮注入同样过单源截断（code-review item de15b8f3f03e）：
+            # 现实构造源 _failure_summary 虽已有 [:20] 条数×[:200] 单条机械
+            # 约束，但 detail 经 _build_prompt 公开门面注入，消费侧不设防
+            # 则截断口径依赖上游单点——与 {items} 同口径装配侧兜底（上限内
+            # 逐字节一致，不改变既有重试轮注入内容）。
+            failure_summary = _bounded_evidence(failure_summary)
             prompt += (
                 "\n\n## 上一轮回归失败用例（重试轮注入）\n\n"
                 "上一轮全量回归未通过（你的修复可能引入了回归）。请**优先**修复"
