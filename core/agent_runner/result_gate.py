@@ -1438,7 +1438,12 @@ def _repo_code_review_gate_face(
     为同变体的中文标注（产物缺失/读取失败/零有效行，验证场景以中文标注
     断言变体可区分）。``unreadable`` 维持探测/读取两形态合集（消费方按该键
     取值，向后兼容），``unreadable_probe``/``unreadable_read`` 分列 stat 探测
-    失败与 read_text 读取失败（分形态收集见函数体注释）。供调用方
+    失败与 read_text 读取失败（分形态收集见函数体注释）。懒导入失败兜底
+    分支（下方 core.code_review 导入失败 fail-closed）的名单为合成标记
+    ``core.code_review(import-failed)``——非真实文件名（路径助手导入失败连
+    存在性都探不了，归探测失败形态，故入 ``unreadable_probe``；``unreadable``
+    按合集口径同步携带、``unreadable_read`` 恒空），以消除「变体标读取失败
+    而名单全空」的取证口径矛盾。供调用方
     （maintenance_runs gate_err 分支）组装进完成行与升级告警字段，完整查询
     原文以档案 jsonl 为准。
 
@@ -1492,6 +1497,14 @@ def _repo_code_review_gate_face(
             "repo-code-review-gate 产物路径助手导入失败（fail-closed）"
             ": %s: %s", type(e).__name__, e,
         )
+        # 名单非空化（code-review item 0419cf27106e）：variant 标「读取失败」但
+        # 三名单全空，消费方按 unreadable 取「实际读取失败的文件」会拿到空集，
+        # 与变体标注自相矛盾。此分支连产物路径都算不出（导入失败），属
+        # 「存在性未知」= 探测失败形态，故注入合成非路径标记条目入
+        # unreadable_probe，unreadable 按两形态合集口径同步携带（消费方
+        # admin_monitor 升级 evidence 只读该键、纯字符串内插展示、无路径
+        # 匹配，不会被误消费为真实文件路径）；unreadable_read 恒空（read_text
+        # 未及执行）。
         return (
             f"审查产物硬门环境侧故障（repo-code-review-gate）：run {run_id} 的产物"
             f"路径助手（core.code_review）导入失败，无法探测主产物与分片在否——"
@@ -1503,8 +1516,8 @@ def _repo_code_review_gate_face(
             "variant_label": "读取失败",
             "shards": 0,
             "sources_present": 0,
-            "unreadable": [],
-            "unreadable_probe": [],
+            "unreadable": ["core.code_review(import-failed)"],
+            "unreadable_probe": ["core.code_review(import-failed)"],
             "unreadable_read": [],
         }
 
