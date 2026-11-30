@@ -259,6 +259,12 @@ export default function HookManager({
       // 切换后残留 form store 的旧参数不写入 entry
       const allowed = ACTION_PARAM_KEYS[values.action] ?? [];
       const entry: HookConfig = {
+        // 编辑路径保留未在表单暴露的存量可选字段（code-review item 48b59607539e）：
+        // 后端 validate_hook_entry 对 commit/commit-push 额外接受可选 paths（git
+        // pathspec，缺省仅 DEFAULT_COMMIT_PATHS 收口产物），该键不在表单白名单——
+        // 重建 entry 时先浅拷贝原条目承接此类键，再以下方表单值覆盖（表单管理的
+        // 键恒写入、含被收敛为 undefined 的键，ACTION_PARAM_KEYS 收敛语义不变）
+        ...(editIdx !== null ? hooks[editIdx] : null),
         // 存量无 id 条目补发（code-review item 8e6f2324f94c）：id 缺失时不再写成
         // 显式 undefined（判缺失口径与表格 key 的 `h.id || 'idx'` 一致），保持
         // id 字段语义恒为确定唯一

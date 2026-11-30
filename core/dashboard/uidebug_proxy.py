@@ -547,18 +547,31 @@ def rewrite_response(content_type: str, body: bytes, headers,
     返回 (body, content_type)；改写响应的 Content-Encoding 由调用方剥除
     （maybe_gunzip 已解压或原文未压缩）。解码/回编码均 errors="replace"：
     声明与实际 charset 不符时不让代理 500，降级为个别字符替换。
+
+    压缩体未被 maybe_gunzip 成功解压时同样返回 None：服务器无视
+    Accept-Encoding: identity 强推 br/deflate 等非 gzip 形态（或 gzip 流
+    损坏解压失败回落原压缩体）时，按明文解码只会产出乱码再 rebase+注入，
+    浏览器按明文解析压缩字节整页乱码。跳过改写让调用方保留原
+    Content-Encoding 原样透传（解压失败降级不打断代理的同一口径）。
     """
     low = (content_type or "").strip().lower()
+    ce = (headers.get("Content-Encoding") or "").strip().lower()
+    if ce and ce != "gzip":
+        return None   # 非 gzip 压缩形态无法解压改写，原样透传
     if low.startswith("text/html") or low.startswith("application/xhtml"):
         enc = response_charset(headers)
-        text = maybe_gunzip(body, headers).decode(enc, errors="replace")
-        text = rebase_html(text, prefix)
+        body_in = maybe_gunzip(body, headers)
+        if ce and body_in is body:
+            return None   # gzip 解压失败回落原压缩体（同一对象），不按明文改写
+        text = rebase_html(body_in.decode(enc, errors="replace"), prefix)
         text = inject_into_html(text, prefix, round_no)
         return text.encode(enc, errors="replace"), (content_type or "text/html")
     if low.startswith("text/css"):
         enc = response_charset(headers)
-        text = rebase_css(
-            maybe_gunzip(body, headers).decode(enc, errors="replace"), prefix)
+        body_in = maybe_gunzip(body, headers)
+        if ce and body_in is body:
+            return None   # gzip 解压失败回落原压缩体（同一对象），不按明文改写
+        text = rebase_css(body_in.decode(enc, errors="replace"), prefix)
         return text.encode(enc, errors="replace"), (content_type or "text/css")
     return None
 

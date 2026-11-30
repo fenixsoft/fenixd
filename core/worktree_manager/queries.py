@@ -866,8 +866,14 @@ class G8QueryMixin:
                             str(self.project_root),
                             "merge-base",
                             "--is-ancestor",
-                            base,
-                            # refs/heads 显式限定：同名 tag 遮蔽裸短名 rev 解析
+                            # refs/heads 显式限定（与 branch_exists
+                            # e15c05dd4ab5 同源口径）：DWIM 解析 refs/tags
+                            # 先于 refs/heads，同名 tag 遮蔽裸短名 rev 解析。
+                            # 基线侧 base 来自 resolve_base_branch 的裸短名
+                            # （该名下本地分支已由解析器按 refs/heads 全名
+                            # 校验存在），同法套全名防同名 tag 抢占基线致
+                            # main_is_ancestor 分组失真；分支侧同口径。
+                            f"refs/heads/{base}",
                             f"refs/heads/{branch}",
                         ],
                         capture_output=True,
@@ -884,8 +890,11 @@ class G8QueryMixin:
                             str(self.project_root),
                             "rev-list",
                             "--count",
-                            # refs/heads 显式限定：同名 tag 遮蔽裸短名 rev 解析
-                            f"{base}..refs/heads/{branch}",
+                            # refs/heads 显式限定（与 branch_exists
+                            # e15c05dd4ab5 同源口径）：基线侧 base 同法套
+                            # 全名，防同名 tag 抢占基线致 ahead 计数失真、
+                            # 零提交剔除被遮蔽值污染。
+                            f"refs/heads/{base}..refs/heads/{branch}",
                         ],
                         capture_output=True,
                         text=True,
@@ -1049,8 +1058,12 @@ class G8QueryMixin:
                 continue
             try:
                 ahead = subprocess.run(
-                    # refs/heads 显式限定：同名 tag 遮蔽裸短名 rev 解析
-                    ["git", "-C", str(self.project_root), "rev-list", "--count", f"{base}..refs/heads/{cand}"],
+                    # refs/heads 显式限定（与 branch_exists e15c05dd4ab5
+                    # 同源口径）：DWIM 解析 refs/tags 先于 refs/heads，
+                    # 同名 tag 遮蔽裸短名 rev 解析。基线侧 base 来自
+                    # resolve_base_branch 的裸短名，同法套全名防同名 tag
+                    # 抢占基线致假零提交、候选仍被剔。
+                    ["git", "-C", str(self.project_root), "rev-list", "--count", f"refs/heads/{base}..refs/heads/{cand}"],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -1076,8 +1089,10 @@ class G8QueryMixin:
                         "log",
                         "-1",
                         "--format=%ct",
-                        # refs/heads 显式限定：同名 tag 遮蔽裸短名 rev 解析
-                        f"{base}..refs/heads/{cand}",
+                        # refs/heads 显式限定（与 branch_exists
+                        # e15c05dd4ab5 同源口径）：基线侧 base 同法套
+                        # 全名，防同名 tag 抢占基线。
+                        f"refs/heads/{base}..refs/heads/{cand}",
                     ],
                     capture_output=True,
                     text=True,

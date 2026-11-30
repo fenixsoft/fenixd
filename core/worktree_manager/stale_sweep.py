@@ -145,7 +145,15 @@ class G7StaleSweepMixin:
         merged_res = subprocess.run(
             [
                 "git", "-C", str(self.project_root),
-                "for-each-ref", f"--merged={base}",
+                # refs/heads 显式限定：--merged 的基线 rev 表达式若用裸短
+                # 名走 DWIM 解析序 refs/tags 先于 refs/heads，同名 tag 遮
+                # 蔽基线分支令 merged 集与分支 tip 实际合并状态脱节（item
+                # c427a61e7120；与 queries.py e15c05dd4ab5 / 2ab250db7a00
+                # 分支侧同源口径）。resolve_base_branch 探测成功路径已按
+                # refs/heads/<name> 校验本地存在，显式限定不引入新失败面；
+                # fallback 基线名下无本地分支时此处非零退出走 GC 整体异常
+                # 兜底（保守不删，与 -d 拒绝语义同向）。
+                "for-each-ref", f"--merged=refs/heads/{base}",
                 "--format=%(refname:short)",
                 "refs/heads/",
             ],

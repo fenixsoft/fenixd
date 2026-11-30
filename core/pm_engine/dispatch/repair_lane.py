@@ -1590,13 +1590,31 @@ class PRepairLaneMixin:
         - ``_merge_fp``/``_merge_streak`` **不清零**：repair 失败后 fallback 重派
           引发的 merge-back 失败与前序失败连续累计（熔断协同）。
         """
-        wm = self._pm.agent_runner.worktree_manager
+        # code-review item decdb9d086f4：worktree_manager 属性链取用纳入守卫
+        # （对齐 _run_repair_worker 侧 cdeef106ca5b 同款加固）：本方法是 repair
+        # 链三条失败路径的共同收尾（且可能运行在 worker 的 except 兜底内），
+        # 属性链访问若在此裸抛 AttributeError 会从异常处理器中再冒出，跳过下方
+        # bump_counters/freeze_for_human/update_spec/_enqueue_front 全部收尾，
+        # spec 悬置且无队列条目。取用失败仅 WARNING 留痕、wm=None 跳过 worktree
+        # 清理/分支遗产登记段，STATE 记账与重派入队照常收尾。
+        try:
+            wm = self._pm.agent_runner.worktree_manager
+        except AttributeError as wm_exc:
+            wm = None
+            self._pm.logger.warning(
+                "pm_engine",
+                f"fallback 取 worktree_manager 失败 '{spec_name}'"
+                f"（跳过 worktree 清理/分支遗产登记段，STATE 记账与重派照常收尾）: "
+                f"{type(wm_exc).__name__}: {wm_exc}",
+            )
         # 清理 repair worktree（若有现场）：分支按既有清扫策略登记遗产。
         # 清理与登记分属独立 try（code-review item cf9342eeb8a7）：cleanup
         # 失败仅自行留痕，不连带跳过 register_legacy——已解决的冲突成果
         # 须登记为仅分支遗产供后继 run 参考收编，两类失败文案分别表述。
         try:
-            if branch:
+            # wm 取用失败（上方守卫置 None）时跳过整段清理/遗产登记，不触达
+            # 分支判式内层——正常路径（wm 在场）行为不变。
+            if wm is not None and branch:
                 # worktree 清理（可失败留痕）：仅分支在场且载体物理存在时执行，
                 # cleanup 失败仅自行留痕，不阻断下方分支遗产登记。
                 if wm.branch_exists(branch):

@@ -1692,7 +1692,7 @@ export default function SpecDetailPage() {
              一致（DshNewSessionButton 单点承载外观，hover 态在 global.less）。 */
           <DshNewSessionButton
             onClick={() => {
-              requestHostNewSession(name, `对于 ${spec} SPEC：`);
+              requestHostNewSession(name, intl.formatMessage({ id: 'projects.detail.newSession.promptPrefix' }, { spec }));
             }}
           />
         ) : undefined

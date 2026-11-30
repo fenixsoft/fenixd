@@ -321,11 +321,13 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
       inProgressRef.current = true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      // 已有处置进行中优先按结构化字段判定（code-review item bfc474d8431a）：
-      // services 层对非 2xx 恒抛带 HTTP 状态码的 ApiError，按 err.status===409
-      // 分支不再依赖错误文案措辞；文本子串匹配降级为非 ApiError 的兜底。
-      const isConflict = (err instanceof ApiError && err.status === 409)
-        || msg.includes('409') || msg.includes('已有');
+      // 已有处置进行中按结构化字段判定（code-review item bfc474d8431a）：
+      // services 层对非 2xx 恒抛带 HTTP 状态码的 ApiError，仅按 err.status===409
+      // 分支即可完整覆盖冲突场景；后端该 409 未下发稳定 code（比对
+      // QualityTab/RunCancelModal 的 _coded_error 路径），不按错误文案子串
+      // 匹配——措辞恰含「409/已有」的非冲突错误不再误入接管轮询态
+      // （code-review item 19ef18942d3f，对齐 QualityTab/RegressionTab 范式）。
+      const isConflict = err instanceof ApiError && err.status === 409;
       if (isConflict) {
         // 已有处置进行中：与成功路径同样复位输出定位状态。若 runId 仍指向已终态的
         // 旧 run，轮询 effect 的守卫会因 runId 非空直接退出，界面停留在旧输出上；

@@ -2205,6 +2205,12 @@ export default function SpecListPage() {
     setPriorityEdit(null);
     setStartAfterEdit(null);
     setAdminInvoke(null);
+    // 项目首页页签的目录路径随项目复位（code-review item 276315dc28e6）：
+    // homePath 残留上一项目深钻的子目录，切到新项目后首页分面以 A 时代的路径
+    // 初始化（指向不存在的目录时靠后端 404 回退父目录兜底）、URL ?path= 同样
+    // 残留。归零（同挂载缺省）后写回块的「缺省不写参」逻辑随之把 path 从 URL
+    // 移除，新项目首页从仓库根重新导航。
+    setHomePath('');
   }, [name]);
   useEffect(() => {
     if (tree.length === 0) return;

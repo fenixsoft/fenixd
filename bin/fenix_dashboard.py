@@ -669,6 +669,12 @@ def main():
     parser.add_argument("--interval", type=int, default=3, help="TUI 刷新间隔（秒）")
     args = parser.parse_args()
 
+    # code-review item bb4e596287a6：--add-project 与 --remove-project 互斥。
+    # 旧代码按先后 if + sys.exit 短路，同传时 remove 侧被静默忽略且无任何提示；
+    # 显式报错退出而非单边执行，避免用户一次调用（如迁移项目路径）得到与意图不符的结果。
+    if args.add_project and args.remove_project:
+        parser.error("--add-project 与 --remove-project 互斥，一次调用只能执行其一")
+
     if args.add_project:
         sys.exit(cmd_add_project(args.add_project))
     if args.remove_project:

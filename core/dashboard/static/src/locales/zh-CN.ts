@@ -1050,6 +1050,9 @@ const zhCN = {
   'projects.detail.hook.loadFailed': '加载 Hook 配置失败：{msg}',
   'projects.detail.hook.notLoaded': 'Hook 配置尚未加载，无法保存，请稍后重试或刷新页面',
   'projects.detail.hook.saveFailed': '保存失败：{msg}',
+  // projects.detail.newSession.*：SPEC 详情页「新会话」按钮宿主预填 prompt
+  // 前缀（dsh web 嵌入态，经 requestHostNewSession 桥接宿主输入框首行）。
+  'projects.detail.newSession.promptPrefix': '对于 {spec} SPEC：',
   'projects.detail.saveSuccess': '保存成功',
   'projects.detail.failedStepsLabel': '失败步骤:',
   'projects.detail.assertionsLabel': '断言:',

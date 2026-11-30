@@ -52,7 +52,13 @@ B 进程情报
   身份收口消费面「无监听」降级方向已文档化）。
 - find_port_owner：psutil.net_connections（LISTEN + laddr.port 匹配）；
   无管理员权限时他人条目 pid=None → 视「无法判定」返回 None 并 stderr
-  留痕（与 linux「探测异常≠无占用者」留痕语义同构）。
+  留痕（与 linux「探测异常≠无占用者」留痕语义同构）。地址匹配面
+  **显式差异**（code-review item 556695ae9288）：本平台按端口匹配全部
+  LISTEN 条目——绑到具体非环回地址（如 192.168.x.x）的监听同样判得出
+  占用者；linux 后端白名单仅覆盖环回（127.0.0.1/::1）与通配
+  （0.0.0.0/::）四种监听形态、绑其他本机地址按无占用者处理（linux.py
+  「匹配不上即不接管」保守面）——同一接管决策面跨平台结果可分叉，
+  属各自保守口径差异，仅文档化登记不静默对齐、不改判定面。
 - exit_code_signal_name：退出码 → 信号死法标记名。Windows 退出码语义
   ≠ POSIX 信号（无 SIGTERM/SIGKILL 投递语义），闭集收编两类实证形态：
   0xC000013A STATUS_CONTROL_C_EXIT（控制台事件死法：CTRL_BREAK 默认处置
@@ -1233,6 +1239,14 @@ def find_port_owner(port: int) -> Optional[dict]:
     同端口多个带 pid 占用者（wildcard+具体地址并存、SO_REUSE 共享监听）
     按判定不唯一返回 None，与 linux 后端多占用者保守语义对齐
     （code-review item ccd773f6c5da）。
+
+    地址匹配面与 linux 后端存在显式差异（code-review item 556695ae9288）：
+    本平台按端口匹配 psutil 枚举的全部 LISTEN 条目——绑到具体非环回
+    地址（如 192.168.x.x）的监听同样判得出占用者；linux 后端白名单仅
+    覆盖环回（127.0.0.1/::1）与通配（0.0.0.0/::）四种监听形态，绑其他
+    本机地址的监听按无占用者返回（linux.py「匹配不上即不接管」既有
+    保守面）。同一接管决策面跨平台结果可分叉，属各自保守口径差异——
+    仅文档化登记，不静默对齐、不改判定面。
     """
     try:
         port_int = int(port)

@@ -653,6 +653,7 @@ export const enOverrides: Record<string, string> = {
   'projects.detail.hook.loadFailed': 'Failed to load hook config: {msg}',
   'projects.detail.hook.notLoaded': 'Hook config not loaded; cannot save. Retry later or refresh the page.',
   'projects.detail.hook.saveFailed': 'Save failed: {msg}',
+  'projects.detail.newSession.promptPrefix': 'For the {spec} SPEC:',
   'projects.detail.saveSuccess': 'Saved',
   'projects.detail.failedStepsLabel': 'Failed steps:',
   'projects.detail.assertionsLabel': 'Assertions:',
