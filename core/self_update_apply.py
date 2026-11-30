@@ -61,6 +61,7 @@ from core.self_update import (
     detect_plugins_state,
     download_channel_urls,
     fetch_latest_release,
+    latest_activity_ts,
     load_update_config,
     mark_apply_phase,
     read_framework_version,
@@ -288,21 +289,15 @@ def apply_running_orphaned(apply_seg: dict) -> bool:
     最后活动时间取 ``started_at`` 与 ``stages[-1].ts`` 的较大者（阶段推进即
     落盘；下载中段无 stage 推进，但下载墙钟上界远小于宽限，不会误判存活
     编排）。全部缺失/不可解析维持「不孤儿」（宁拒不误清）。
+    口径单源于 ``core.self_update.latest_activity_ts``（code-review
+    8cd289c74ee8）——rescue 停滞判定与本判定共用同一实现。
     """
-    from core.timelib import now_utc, parse_ts
+    from core.timelib import now_utc
 
-    cands = [apply_seg.get("started_at") or ""]
-    stages = apply_seg.get("stages")
-    if isinstance(stages, list) and stages and isinstance(stages[-1], dict):
-        cands.append(stages[-1].get("ts") or "")
-    latest = None
-    for raw in cands:
-        ts = parse_ts(raw)
-        if ts is not None and (latest is None or ts > latest):
-            latest = ts
+    latest = latest_activity_ts(apply_seg)
     if latest is None:
         return False
-    return (now_utc() - latest).total_seconds() > APPLY_LOCK_STALE_S
+    return now_utc().timestamp() - latest > APPLY_LOCK_STALE_S
 
 
 # ── 编排上下文与注入缝 ─────────────────────────────────────────────────
@@ -1073,7 +1068,7 @@ def swap_in_place(
     # ② 旧根 rename 为回滚副本（同盘 rename 原子；目标必不存在）。
     # 重试兜底：服务停机确认到进程完全退出存在竞态窗口（杀进程收尾、
     # 防病毒扫描等瞬时持有），0s/2s/4s 三次重试吸收短时占用。
-    last_err: OSError | None = None
+    last_err: Optional[OSError] = None
     for delay in (0.0, 2.0, 4.0):
         if delay:
             time.sleep(delay)
@@ -1129,7 +1124,15 @@ def rollback_swap(
     failed_stage: str,
     error: str,
 ) -> dict:
-    """失败回滚：回滚副本恢复为框架根 → 起 daemon。
+    """失败回滚：停运行中的新代码进程 → 回滚副本恢复为框架根 → 起 daemon。
+
+    swap 已就位且 start 阶段已跑过再失败（start 部分失败/verify-after）
+    时，目标 unit 可能正运行新代码——摘除新根前先停服务：Linux 上不停则
+    摘除后进程 CWD 悬空、运行中的仍是新代码（服务面与回滚后代码根漂移）；
+    Windows 上 rename 存活进程 CWD 所在目录必败（触发面注释自证形态），
+    摘除确定性失败、框架根滞留半新态。停的只是 swap 前枚举的活跃集合
+    （daemon_roots/dashboard_hosted，未服务化为空不停步），末尾 start 段
+    统一从回滚后的框架根重新拉起。
 
     回滚结果记入 ``ctx.rollback_info``，终态由 run_apply_orchestration 的
     统一写点落盘（避免双写点覆盖回滚字段——单写点纪律）。回滚自身失败
@@ -1149,9 +1152,40 @@ def rollback_swap(
             "拒绝回滚防代际误降级，请人工核对目录状态",
         )
     restored = False
+    stopped_running = False
+    stop_errors = []
+    still_running = []
+    daemon_roots = getattr(ctx, "_daemon_roots", None)
+    if daemon_roots is None:
+        daemon_roots = list(ctx.injected_daemon_roots or [])
+    dashboard_hosted = getattr(ctx, "_dashboard_hosted", None)
+    if dashboard_hosted is None:
+        dashboard_hosted = bool(ctx.injected_dashboard)
     if Path(old_dir).exists():
         if root.exists():
-            # 新根已在位（start 阶段失败形态）：先摘除到唯一失败暂存名
+            # 新根已在位（start 部分失败/verify-after 失败形态）：目标 unit
+            # 可能已被 start 阶段拉起、正运行新代码——摘除前先停服务（理由
+            # 见 docstring）。只停 swap 前枚举的活跃集合（collect_hosted_
+            # targets 口径，避免重启本来就没在跑的 unit），未服务化场景为
+            # 空集不停步；停不净的残余由摘除 rename 兜底暴露。
+            if daemon_roots or dashboard_hosted:
+                try:
+                    if ctx.stop_units_fn is not None:
+                        rb_stop = ctx.stop_units_fn(daemon_roots,
+                                                    dashboard_hosted)
+                    else:
+                        rb_stop = _default_stop_units(daemon_roots,
+                                                      dashboard_hosted)
+                    stop_errors = rb_stop.get("errors") or []
+                except Exception as e:  # noqa: BLE001 — 尽力而为，摘除仍尝试
+                    stop_errors.append(str(e))
+                if ctx.drain_poll_fn is not None:
+                    still = ctx.drain_poll_fn(daemon_roots)
+                else:
+                    still = _default_drain_poll(daemon_roots)
+                still_running = [str(p) for p in still]
+                stopped_running = True
+            # 先摘除到唯一失败暂存名
             failed_dir = root.parent / f"{root.name}.update-failed-{ts}"
             try:
                 os.rename(root, failed_dir)
@@ -1169,13 +1203,9 @@ def rollback_swap(
                 "rollback",
                 f"回滚副本恢复失败（{e}）——框架根缺失，回滚副本在 {old_dir}",
             ) from e
-    # 起 daemon（尽力而为；失败原因并入回滚结果）
-    daemon_roots = getattr(ctx, "_daemon_roots", None)
-    if daemon_roots is None:
-        daemon_roots = list(ctx.injected_daemon_roots or [])
-    dashboard_hosted = getattr(ctx, "_dashboard_hosted", None)
-    if dashboard_hosted is None:
-        dashboard_hosted = bool(ctx.injected_dashboard)
+    # 起 daemon（尽力而为；失败原因并入回滚结果）——上面停掉的 unit 由
+    # 此处从回滚后的框架根重新加载（stop 集合 = daemon_roots 本身，不会
+    # 误启 swap 前就没在跑的 unit）
     start_errors = []
     try:
         if ctx.start_units_fn is not None:
@@ -1188,6 +1218,11 @@ def rollback_swap(
     ctx.rollback_info = {
         "rollback": True,
         "rollback_restored": restored,
+        # 是否发生了「带运行进程的摘除」（先停服务再摘除的重启型回滚），
+        # 编排面/状态面可据此区分；停步与排水异常一并在册
+        "rollback_restarted": stopped_running,
+        "rollback_stop_errors": stop_errors,
+        "rollback_still_running": still_running,
         "rollback_start_errors": start_errors,
     }
     return ctx.rollback_info
@@ -1775,12 +1810,9 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
         # package.json 已指向最新根 ≠ node_modules 指向已重建：上一轮
         # pnpm 失败留下的「link 已改写、junction 仍指旧根」状态（2026-11-30
         # 客户端实测）若按 noop 放行旧根清理会把桌面版 link 打悬空——
-        # 先核对实际指向，失配的重建后再收口。
-        stale = []
-        for pkg, _old, dirname, root_form in matched:
-            tgt = new_root if root_form else new_root / dirname
-            if not _junction_points_at(pdir, pkg, tgt):
-                stale.append((pkg, tgt))
+        # 失配清单已由上方循环收集进 stale_pairs（此时 matched 每项均走
+        # already 分支，判定与元素形态一致），直接复用不重复遍历。
+        stale = stale_pairs
         if not stale:
             return {"status": "noop",
                     "detail": f"desktop profile 已指向最新版本根 {new_root.name}",

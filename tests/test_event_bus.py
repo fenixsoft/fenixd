@@ -223,9 +223,17 @@ class TestEventBusHookDispatch(unittest.TestCase):
         while time.monotonic() < deadline and not req.exists():
             time.sleep(0.02)
         self.assertTrue(req.exists())
-        # 审计记录写了一条 success
+        # 审计记录写了一条 success。审计在 worker 线程内随动作执行之后落盘
+        # （_execute_action：先 req.touch() 再 _audit），轮询到 restart_request
+        # 只证明动作已执行、不证明审计已写——高负载下单次读取可落进
+        # 「req 已落、审计未落」间隙（回归实测 0 != 1），须与上方同款轮询
+        # 等待而非单次读；断言本身不变（恰 1 条且 status=success）。
         from core.hook_engine import read_hook_audit
+        deadline = time.monotonic() + 3.0
         recs = read_hook_audit(self.tmpdir)
+        while time.monotonic() < deadline and not recs:
+            time.sleep(0.02)
+            recs = read_hook_audit(self.tmpdir)
         self.assertEqual(len(recs), 1)
         self.assertEqual(recs[0]["status"], "success")
 

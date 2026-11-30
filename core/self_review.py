@@ -2246,7 +2246,7 @@ def _has_todo_date_section(text: str, date_str: str) -> bool:
 
 def _load_existing_with_head_rescue(
     todo_path: Path, project_root: Path, restore_enabled: bool, logger
-) -> str:
+) -> Optional[str]:
     """读 todo.md 工作树现状；为空/缺失而 HEAD 版非空时自 HEAD 恢复基线。
 
     回写前自愈（evo-self-review-todo-head-restore R1）：台账曾被整文件清空
@@ -2256,17 +2256,27 @@ def _load_existing_with_head_rescue(
     留痕；恢复+写在调用方既有的 with_file_lock 同一把锁内完成，原子落盘。
     git 口径与 _commit_todo 一致（subprocess 只读、30 秒超时）。
 
-    失败静默回退：git show 失败（非 git 仓库/无 HEAD 版本/超时/OSError）与
-    工作树读异常均按现状回退（空串/现状文本），台账写入主路径永不因防护
-    而失败。restore_enabled=false（todo_head_restore 开关关闭，有意清空
-    豁免）跳过恢复且不落恢复 WARNING。
+    失败静默回退：git show 失败（非 git 仓库/无 HEAD 版本/超时/OSError）按
+    现状（空串）回退，台账写入主路径永不因防护而失败。工作树读失败分流
+    （code-review item 60d69f81af3f）：实存文件的 OSError（EIO/权限抖动等）
+    不再归并为空串触发 HEAD 恢复——否则可能以更旧的 HEAD 基线整文件回写，
+    静默吞掉工作树未提交条目；改记 WARNING 并返回 None（放弃本次回写信号，
+    调用方按既有失败路径放弃写、文件不动）。仅 FileNotFoundError（is_file
+    判定后被并发删除的竞态）与真空文件/缺失仍走恢复。restore_enabled=false
+    （todo_head_restore 开关关闭，有意清空豁免）跳过恢复且不落恢复 WARNING。
     """
     existing = ""
     if todo_path.is_file():
         try:
             existing = todo_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            existing = ""
+        except FileNotFoundError:
+            existing = ""  # 判定后被并发删除 → 按缺失走既有恢复
+        except OSError as e:
+            logger.warning(
+                "self_review",
+                f"todo.md 工作树读失败（{e}），放弃本次回写以防旧基线覆盖未提交条目",
+            )
+            return None
     if not restore_enabled or existing.strip():
         return existing
     try:
@@ -2579,6 +2589,8 @@ class SelfReviewScheduler:
                 existing = _load_existing_with_head_rescue(
                     todo, self.project_root, todo_head_restore, self.logger
                 )
+                if existing is None:
+                    return  # 读失败（助手已 WARNING 留痕）→ 放弃本次占位回写
                 if not _has_todo_date_section(existing, today):
                     block = f"## {today}\n\n- 自上次自省以来无 SPEC 活动，跳过自省。\n"
                     if existing.strip():
@@ -3377,6 +3389,8 @@ class SelfReviewScheduler:
             existing = _load_existing_with_head_rescue(
                 todo, self.project_root, todo_head_restore, self.logger
             )
+            if existing is None:
+                return  # 读失败（助手已 WARNING 留痕）→ 放弃本次追加回写
             # 与 _skip_review 同防护：当日节已存在（状态文件丢失重跑）不重复
             # 追加，否则重复日期节使同小节条目 id（日期#小节#序号）撞车，
             # 闭环移除按 id 匹配产生歧义。

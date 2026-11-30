@@ -845,6 +845,12 @@ def windows_service_stop(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
         return
     r = _run_sc(["stop", service])
     if r.returncode != 0:
+        # FAILED 1062（SERVICE_NOT_ACTIVE）＝服务已不在运行：编排「判 RUNNING
+        # 后才 stop」的窗口里服务可能自行退出（崩溃/外部停止），停步语义已
+        # 达成，竞态无害视为成功——与起面 1056 容错口径对称（数字码文本
+        # 识别不随本地化漂移，同 self_update_apply 起面先例形态）。
+        if "1062" in ((r.stdout or "") + (r.stderr or "")).upper():
+            return
         raise SystemdHostingError(
             f"sc stop {service} 失败: {(r.stderr or r.stdout).strip()}"
         )

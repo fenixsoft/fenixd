@@ -603,6 +603,11 @@ def _derive_status(run_result, report) -> str:
                 # _parsable 收紧同口径）。
                 if _raw is None or _raw == "":
                     continue
+                # code-review 611ccbac915c：bool 虽是 int 子类（int(True)==1/
+                # int(False)==0）但属异形值，与 _summary_counts_usable._parsable
+                # 收紧口径一致，fail-closed 判 bug-found，不经隐式折算放行
+                if isinstance(_raw, bool):
+                    return "bug-found"
                 try:
                     declared_failures += int(_raw)
                 except (TypeError, ValueError):

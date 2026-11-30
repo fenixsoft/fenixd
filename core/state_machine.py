@@ -1986,6 +1986,67 @@ class StateMachine:
         )
         return fresh, matched
 
+    def _recovery_recheck_locked(self, entry: dict,
+                                 snapshot_status: Optional[str] = None, *,
+                                 include_cancelled_hold: bool = True) -> tuple:
+        """恢复写锁内并发复查守卫共享 helper（code-review cbeed5658d6d）。
+
+        「锁内以最新条目复查 frozen / _cancelled_hold / 快照 status 一致性，
+        任一命中即整体放弃本写、原因记入 skip dict 带出锁外按类 WARNING」
+        的守卫骨架此前在 _recovery_update_spec、_recovery_freeze_precheck、
+        recover_interrupted 超限冻结的写侧 guard 闭包、_recovery_remerge_pending
+        （成功收口段）、_recovery_preserve_spec 五处各持一份（remerge 失败
+        清除段为 frozen 单项变体）；历史上每新增一类并发出口（如取消保持
+        复查 code-review 73cc6d5997d4）都要多点同步落笔，漏一处即该出口在
+        某恢复路径上被恢复写覆盖。仿 _anchor_recheck_locked（6e8fb8190679）
+        收敛「复查判定」这一公共口径为单源；差异化的失败策略（missing
+        放行/记账/静默放弃、整体放弃/仅放弃锚点回写）与 WARNING 文案留在
+        各调用方分支。
+
+        三项复查机制（与各调用方 docstring 同源）：
+        - frozen（f9a26038d5ae）：恢复窗口内被人工冻结的条目 status 已是
+          blocked、不在中断态，恢复/冻结写整体放弃，冻结 error 不被恢复
+          文案覆盖。
+        - _cancelled_hold（73cc6d5997d4）：人工取消保持写 _cancelled_hold=True
+          时有意不改 status（status/error/run 字段原样保留），status 复查
+          拦不住这种并发写；携带 status 的恢复写照常应用会把标记清回 False
+          并推进状态，故标记在场即整体放弃本写。
+        - 快照 status（540f478356de / 839bf357c20b）：窗口内已被并发推进出
+          快照中断态的 spec 不再是恢复/冻结目标，最新 status ≠ 快照值即
+          整体放弃（并发推进不被覆盖回恢复态）。
+
+        Args:
+            entry: ``_mutate_locked`` 锁内回调拿到的最新条目；空条目（SPEC
+                缺失形态）恒放行——缺失出口策略各异（skip 记账 / 放行 /
+                anchor_recheck 记录），由各调用方自行落。
+            snapshot_status: 锁外快照 status；None 表示本写不参与快照 status
+                一致性复查（收口/标记清除写等不带快照 status 口径的形态）。
+            include_cancelled_hold: 是否参与取消保持复查；既有口径未参与该
+                复查的形态（remerge 失败清除段）传 False 保持行为不变。
+
+        Returns: ``(allow, skip)``：allow 为复查是否放行本写；skip 仅在拒绝
+            时非空，键名与既有出口一致（"frozen" / "cancelled_hold" /
+            "status_drift"，后者值为 (snapshot_status, 最新 status) 元组），
+            调用方原样并入自身 skip dict（锁外按类 WARNING 分支与文案不变）。
+
+        锁语义：MUST 在 ``.STATE.md.lock`` 的锁内被调用（本方法不取锁、不落
+        盘、无 I/O，持锁窗口不含日志）。
+        """
+        skip: dict = {}
+        if not entry:
+            return True, skip
+        if entry.get(FROZEN_FIELD):
+            skip["frozen"] = True
+            return False, skip
+        if include_cancelled_hold and entry.get("_cancelled_hold"):
+            skip["cancelled_hold"] = True
+            return False, skip
+        if (snapshot_status is not None
+                and entry.get("status") != snapshot_status):
+            skip["status_drift"] = (snapshot_status, entry.get("status"))
+            return False, skip
+        return True, skip
+
     # ── 预算计数原子原语（fix-budget-counting-semantics D2）──────────
 
     def _bump_counter(self, spec_name: str, field: str, delta: int) -> int:
@@ -4127,25 +4188,14 @@ class StateMachine:
             if entry is None:
                 skip["missing"] = True
                 return False, False
-            if entry.get(FROZEN_FIELD):
-                skip["frozen"] = True
-                return False, False
-            if entry.get("_cancelled_hold"):
-                # 取消保持复查（code-review 73cc6d5997d4）：人工取消保持写入
-                # _cancelled_hold=True 时有意不改 status（status/error/run 字段
-                # 原样保留），status_drift 复查拦不住这种并发写；本路径多数
-                # 调用点的恢复写含 status，照常应用会经 _apply_updates_entry
-                # 把标记清回 False 并推进状态（排程重验到期清理调用点仅传
-                # 排程字段、不含 status，本复查对其为冗余守卫）——人工「随
-                # 根因修复一并重派」的决策不被恢复链路静默覆盖，整体跳过本写，
-                # 跳过事实带出锁外。
-                skip["cancelled_hold"] = True
-                return False, False
-            if entry.get("status") != snapshot_status:
-                # 快照 status 一致性复查（code-review 540f478356de）：窗口内
-                # 已被并发推进出快照中断态的 spec 不再是恢复目标，恢复写整体
-                # 放弃（并发推进的状态不被覆盖回恢复态），跳过事实带出锁外。
-                skip["status_drift"] = (snapshot_status, entry.get("status"))
+            # 三项并发复查（frozen / cancelled_hold / 快照 status）口径收敛到
+            # 共享 helper（code-review cbeed5658d6d）；排程重验到期清理调用点
+            # 仅传排程字段、不含 status，其中取消保持复查对其为冗余守卫。
+            # 失败策略（整体放弃本写、不计入 recovered）与锁外文案留在本调用方。
+            allowed, recheck_skip = self._recovery_recheck_locked(
+                entry, snapshot_status)
+            skip.update(recheck_skip)
+            if not allowed:
                 return False, False
             found = self._apply_updates_entry(specs, spec_name, updates, applied)
             return found, found
@@ -4223,20 +4273,14 @@ class StateMachine:
             entry = specs.get(spec_name)
             if entry is None:
                 return True, False
-            if entry.get(FROZEN_FIELD):
-                skip["frozen"] = True
-                return False, False
-            if entry.get("_cancelled_hold"):
-                skip["cancelled_hold"] = True
-                return False, False
-            if entry.get("status") != snapshot_status:
-                # 快照 status 一致性复查（code-review 839bf357c20b）：窗口内
-                # 已被并发推进出快照中断态的 spec 不再是冻结目标，冻结写整体
-                # 放弃（外部推进不被「重启重验超限」冻结覆盖），跳过事实带
-                # 出锁外留痕。
-                skip["status_drift"] = (snapshot_status, entry.get("status"))
-                return False, False
-            return True, False
+            # 三项并发复查口径收敛到共享 helper（code-review cbeed5658d6d，
+            # status 漂移出口 839bf357c20b：外部推进不被「重启重验超限」
+            # 冻结覆盖）；失败策略（missing 放行、整体放弃本冻结写）与
+            # 锁外文案留在本调用方。
+            allowed, recheck_skip = self._recovery_recheck_locked(
+                entry, snapshot_status)
+            skip.update(recheck_skip)
+            return allowed, False
 
         allowed = self._mutate_locked(_mutate)
         if skip.get("frozen"):
@@ -4439,18 +4483,13 @@ class StateMachine:
                         guard_skip: dict = {}
 
                         def _overlimit_freeze_guard_locked(entry):
-                            if entry.get(FROZEN_FIELD):
-                                guard_skip["frozen"] = True
-                                return False
-                            if entry.get("_cancelled_hold"):
-                                guard_skip["cancelled_hold"] = True
-                                return False
-                            if entry.get("status") != status:
-                                guard_skip["status_drift"] = (
-                                    status, entry.get("status")
-                                )
-                                return False
-                            return True
+                            # 锁内复查口径收敛到共享 helper（code-review
+                            # cbeed5658d6d）：guard_skip 键值与锁外按类文案
+                            # 不变（frozen / cancelled_hold / status_drift）。
+                            allowed, recheck_skip = self._recovery_recheck_locked(
+                                entry, status)
+                            guard_skip.update(recheck_skip)
+                            return allowed
                         # 超限冻结：blocked + frozen + 规范 error 前缀，本次启动
                         # 不再重派 verifier（冻结期间自动链路的 status 改写被
                         # update_spec 剥离），唯一出路是人工 unfreeze_spec。
@@ -4812,8 +4851,14 @@ class StateMachine:
                 fresh = specs.get(name)
                 if fresh is None:
                     return False, False
-                if fresh.get(FROZEN_FIELD):
-                    skip["frozen"] = True
+                # frozen 单项复查口径收敛到共享 helper（code-review
+                # cbeed5658d6d，f45f6822a35f 冻结让位口径）：本写为非 status
+                # 标记清除、取消保持复查未参与（既有口径保持不变），失败
+                # 策略与锁外文案留在本调用方。
+                allowed, recheck_skip = self._recovery_recheck_locked(
+                    fresh, include_cancelled_hold=False)
+                skip.update(recheck_skip)
+                if not allowed:
                     return False, False
                 found = self._apply_updates_entry(
                     specs, name, {"_repair_awaiting_remerge": False}, applied)
@@ -4873,24 +4918,15 @@ class StateMachine:
                 # SPEC 已在 re-merge 的 git 窗口内被并发删除（code-review
                 # 1b4fc51aac73）：缺失事实带出锁外，收口出口据此跳过假成功
                 anchor_recheck["missing"] = True
-            if fresh.get(FROZEN_FIELD):
-                # 冻结复查（code-review f9a26038d5ae，与 _recovery_update_spec
-                # 同款口径）：快照与落盘之间的 git 子进程窗口内 spec 恰被冻结
-                # （frozen=True）时，status 写被冻结剥离、状态实际未推进——
-                # 照常收口会把假成功记进 recovered 并触发 remerge_callback/
-                # consume_legacy 副作用，且 updates 的 error=None 会整段覆盖
-                # 冻结 error。恢复让位于人工冻结：整体跳过本写（标记原样
-                # 保留，解冻后下一轮恢复再试），跳过事实带出锁外 WARNING。
-                skip["frozen"] = True
-                return False, False
-            if fresh.get("_cancelled_hold"):
-                # 取消保持复查（code-review 2e0a5e6250cc，与 _recovery_update_spec
-                # 同款出口）：re-merge 的 git 窗口内人工取消落地
-                # （_cancelled_hold=True，有意不改 status）时，收口写携带
-                # status=implemented，照常应用会把标记清回 False 并推进状态——
-                # 整体跳过本写（``_repair_awaiting_remerge`` 标记原样保留），
-                # 人工取消保持不被恢复写覆盖。
-                skip["cancelled_hold"] = True
+            # 冻结/取消保持复查口径收敛到共享 helper（code-review
+            # cbeed5658d6d）：git 窗口内被冻结时 status 写被剥离、状态实际
+            # 未推进（假成功不计，f9a26038d5ae）；被人工取消时收口写携带
+            # status=implemented 会把标记清回 False 并推进状态
+            # （2e0a5e6250cc）。本收口不带快照 status 复查（合并已不可逆、
+            # 推进不回滚），失败策略（整体跳过本写）与文案留在本调用方。
+            allowed, recheck_skip = self._recovery_recheck_locked(fresh)
+            skip.update(recheck_skip)
+            if not allowed:
                 return False, False
             if matched:
                 updates["implementer_run"] = entry.get("implementer_run")
@@ -5217,23 +5253,15 @@ class StateMachine:
                 # SPEC 已在保留判定的 git 窗口内被并发删除（code-review
                 # 1b4fc51aac73）：缺失事实带出锁外，收口出口据此跳过假成功
                 anchor_recheck["missing"] = True
-            if fresh.get(FROZEN_FIELD):
-                # 冻结复查（code-review f9a26038d5ae，与 _recovery_update_spec
-                # 同款口径）：保留判定的 git 窗口内 spec 恰被冻结（frozen=True）
-                # 时，status=ready 写被冻结剥离、恢复续做实际未落盘，照常返回
-                # True 会把冻结 spec 误计入 recovered 并以「preserved branch」
-                # 成功日志收口。恢复让位于人工冻结：整体跳过本写，跳过事实带
-                # 出锁外 WARNING（调用方回落清空重建路径同样带 frozen 复查，
-                # 冻结现场不被任何恢复写覆盖）。
-                skip["frozen"] = True
-                return False, False
-            if fresh.get("_cancelled_hold"):
-                # 取消保持复查（code-review 2e0a5e6250cc，与 _recovery_update_spec
-                # 同款出口）：保留判定的 git 窗口内人工取消落地
-                # （_cancelled_hold=True，有意不改 status）时，锚点/冻结复查都
-                # 拦不住这种并发写，本写携带 status=ready，照常应用会把标记清回
-                # False 并推进状态——人工取消保持不被恢复写覆盖，整体跳过本写。
-                skip["cancelled_hold"] = True
+            # 冻结/取消保持复查口径收敛到共享 helper（code-review
+            # cbeed5658d6d）：git 窗口内被冻结时 status=ready 写被剥离、
+            # 恢复续做实际未落盘（f9a26038d5ae，调用方回落清空重建路径同样
+            # 带 frozen 复查）；被人工取消时本写携带 status=ready 会把标记
+            # 清回 False 并推进状态（2e0a5e6250cc）。本写不带快照 status
+            # 复查，失败策略（整体放弃本写 + 专属回落原因）与文案留在本调用方。
+            allowed, recheck_skip = self._recovery_recheck_locked(fresh)
+            skip.update(recheck_skip)
+            if not allowed:
                 return False, False
             if matched:
                 found = self._apply_updates_entry(specs, name, updates, applied)

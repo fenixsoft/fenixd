@@ -2541,6 +2541,9 @@ class ArbiterLane:
 
         def _do() -> None:
             existing = self._todo_existing_text(todo_path)
+            if existing is None:
+                outcome["read_failed"] = True  # 读失败（助手已留痕）→ 放弃本次写入
+                return
             hit = self._todo_topic_hit(topic, existing)
             if hit is not None:
                 outcome["dedup_hit"] = hit
@@ -2554,6 +2557,11 @@ class ArbiterLane:
             outcome["line_no"] = line_no
 
         with_file_lock(todo_path, _do)
+        if outcome.get("read_failed"):
+            # 工作树读失败：文件不动、不提交、不落 gap-noted（todo-ledger-loss-guard
+            # 读失败分流同款；logger 兜底为 _QuietTodoLogger 时该 _log 是唯一痕迹）
+            self._log("warning", f"arbiter gap「{topic}」todo.md 读失败，本次放弃记入")
+            return
         if "dedup_hit" in outcome:
             hit_title, hit_line = outcome["dedup_hit"]
             # 行号回查未命中字面行时 _todo_topic_hit 返回 0（同主题按标题
@@ -2647,7 +2655,7 @@ class ArbiterLane:
         }
         return SelfReviewScheduler._render_entry_lines(item) or [f"- {item['title']}"]
 
-    def _todo_existing_text(self, todo_path: Path) -> str:
+    def _todo_existing_text(self, todo_path: Path) -> Optional[str]:
         """读 todo.md 现状基线；为空/缺失而 HEAD 版非空时自 HEAD 恢复（回写前
         自愈，todo-ledger-loss-guard 同款防护；恢复+写同在调用方所持锁内）。
 

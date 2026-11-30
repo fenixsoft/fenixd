@@ -1828,7 +1828,12 @@ def _batch_attribution_dedup_common(report: dict, scenario_level: bool) -> dict:
         # 绕过批量查重）
         norm_key, sc_has_attribution = _normalize_attribution(sc)
         groups.setdefault(norm_key, []).append(sid)
-        group_has_attribution[norm_key] = sc_has_attribution
+        # 组级布尔按任一成员取 OR（code-review item 2256af46ac3e）：混合组
+        # （部分成员有归因分量、部分没有）不因遍历序后写覆盖而失真——
+        # 1843 行据此选违规文案，last-write-wins 会使文案与组内实际构成不符
+        group_has_attribution[norm_key] = (
+            group_has_attribution.get(norm_key, False) or sc_has_attribution
+        )
 
     violations = []
     requeue_ids: List[str] = []
@@ -2292,7 +2297,17 @@ def scenario_fingerprint(scenario: dict) -> str:
             if isinstance(a, dict) and not a.get("pass", True)
         ]
         step_failures = []
-        for idx, s in enumerate(scenario.get("step_results") or [], 1):
+        steps = scenario.get("step_results")
+        if steps is not None and not isinstance(steps, list):
+            # 畸形容器 fail-closed（code-review item 726f6eca6f20，与
+            # _scenario_has_failure_signal / triage_violation 对非列表
+            # step_results 的防御同口径）：真值 dict 不被 ``or []`` 兜底、
+            # 迭代产出字符串键后被 isinstance(s, dict) 判否静默吞掉，指纹
+            # 退化成 sid+status 哈希、失败内容已变的场景仍可跨轮命中缓存
+            # ——按 docstring「异常返回空串」契约走缓存未命中（fail-open，
+            # 重裁一轮后写回新指纹）。
+            return ""
+        for idx, s in enumerate(steps or [], 1):
             if not (isinstance(s, dict) and not s.get("success", True)):
                 continue
             # 取值按「None 才折空串」口径（与 derive_default_failed_assertions

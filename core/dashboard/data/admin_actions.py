@@ -573,8 +573,15 @@ def unfreeze_spec(project_root, spec_name: str) -> dict:
             project_root=Path(project_root),
             logger=None,
         )
-    except Exception:
-        pass
+    except Exception as e:
+        # 降级跳过续做判定是 docstring 声明的有意语义（MUST NOT 使解冻失败），
+        # 但失败必须留痕（code-review item 060bd9e6568d）：dashboard 是独立
+        # 进程，零日志会让「解冻后为什么没有续做 worktree」无从排查——与本
+        # 模块头部 7e377b667b7b 对静默吞异常统一 WARNING 留痕的口径一致。
+        logger.warning(
+            "unfreeze_spec WorktreeManager 构造失败，跳过续做判定（spec=%s）: %s: %s",
+            spec_name, type(e).__name__, e,
+        )
     if not sm.unfreeze_spec(spec_name, status=orig,
                             project_root=Path(project_root),
                             worktree_manager=_wt_mgr):

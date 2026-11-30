@@ -223,7 +223,9 @@ class ServingRegistry:
             return bool(self._mutate(_fn))
         except OSError:
             if self.logger:
-                self.logger.warning("serving_registry", f"登记写盘失败（非阻塞）: {self.path}")
+                self.logger.warning(
+                    "serving_registry", f"register write failed (non-blocking): {self.path}"
+                )
             return False
 
     def remove(self, pid: int, spec: str = "") -> bool:
@@ -250,7 +252,7 @@ class ServingRegistry:
         except OSError:
             if self.logger:
                 self.logger.warning(
-                    "serving_registry", f"登记移除写盘失败（非阻塞）: {self.path}"
+                    "serving_registry", f"remove write failed (non-blocking): {self.path}"
                 )
             return False
 
@@ -273,7 +275,9 @@ class ServingRegistry:
                         flock_release(lf)
         except OSError:
             if self.logger:
-                self.logger.warning("serving_registry", f"登记读取失败（非阻塞）: {self.path}")
+                self.logger.warning(
+                    "serving_registry", f"entries read failed (non-blocking): {self.path}"
+                )
             return []
 
 

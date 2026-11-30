@@ -2137,6 +2137,13 @@ def _probe_ports_responding(ports, probe=None) -> set:
     无共享状态），并发仅缩短墙钟时间，返回集合与原串行探测逐元素一致。
     probe 可注入替代判定（code-review 15745b057144：兜底邻近扫描复用本函数
     并保持 _probe_url(http_error_ok=True) 的 4xx/5xx 亦算应答口径）。
+
+    与 core/verify_contract.py 的同名辅助（validate_contract command 分支
+    legacy_pre 存量快照用）为有意双实现（code-review 6397532d2e54）：后者
+    已声明不跨模块 import 复用——本模块已模块级反向 import verify_contract，
+    互引会成环。两侧同口径 ThreadPoolExecutor max_workers=16、每端口 HTTP
+    探测 timeout=1.0；任一侧调整并发度/超时/探针应答口径时须同步另一侧，
+    否则契约校验与生产 serving 的 legacy_pre 快照语义静默漂移。
     """
     from concurrent.futures import ThreadPoolExecutor
 

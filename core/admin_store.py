@@ -566,8 +566,11 @@ class AdminStore:
         self._lockfile.parent.mkdir(parents=True, exist_ok=True)
         return open(self._lockfile, "w")
 
-    def _read_unlocked(self, path: Path) -> "tuple[list, bool]":
+    def _read_unlocked(self, path: Path, *, for_write: bool = False) -> "tuple[list, bool]":
         """读取告警记录；返回 ``(records, corrupt)``。
+
+        ``for_write=True``：调用方是 ``_mutate`` 写回路径（脏元素告警分级
+        依据，见下方 dropped 分支）；默认 False 为纯读路径。
 
         ``corrupt=True`` 表示「本次读取因解析失败走了损坏处理路径」——损坏
         文件已改名 ``.corrupt-<ts>`` 留底取证、返回空集合（fix-robustness-edge-
@@ -610,9 +613,14 @@ class AdminStore:
         # code-review item 621b146a6d50：元素级脏数据留痕。合法 JSON 数组内的
         # 非 dict 元素（外部工具/人工误写）此处被过滤丢弃、下一次 _mutate
         # 写回即永久清除——与整文件损坏的「留底+拒写」fail-closed 口径对齐，
-        # 至少记 WARNING 让运维可感知有记录被吃掉；元素级脏数据无法定位属主，
+        # 记日志让运维可感知有记录被吃掉；元素级脏数据无法定位属主，
         # 整文件留底会连带冻结全部合法记录的写回（corrupt 分支拒写），故不
         # 沿用 _quarantine_corrupt 路径，仅记日志。
+        # 级别按调用路径分级（item 55e5b14dc335）：纯读路径不写回，脏元素会
+        # 一直留在文件里，AdminMonitor 轮询/dashboard 列表等高频读方每次读取
+        # 都重复触发同一条告警形成持续噪音，降级为 debug；仅 _mutate 写回
+        # 路径（for_write=True）保留 WARNING——写回确会永久清除脏元素，属
+        # 一次性事件，值得 WARNING 级留痕。
         dropped = [(i, type(e).__name__) for i, e in enumerate(data) if not isinstance(e, dict)]
         if dropped:
             preview = ", ".join(f"#{i}:{t}" for i, t in dropped[:10])
@@ -622,12 +630,17 @@ class AdminStore:
                 f"{' …' if len(dropped) > 10 else ''}）"
             )
             if self._logger is not None:
-                self._logger.warning("admin_store", detail)
-            else:
+                if for_write:
+                    self._logger.warning("admin_store", detail)
+                else:
+                    self._logger.debug("admin_store", detail)
+            elif for_write:
                 # logger 未注入时回退裸 stdlib 通道，脏元素丢弃在任何构造
                 # 形态下留痕可感知（code-review item 24bcb0dda76d；先例
                 # write_narrative_sidecar 失败留痕）
                 _module_logger.warning("%s: %s", self.alerts_path, detail)
+            else:
+                _module_logger.debug("%s: %s", self.alerts_path, detail)
         recs = [e for e in data if isinstance(e, dict)]
         # 存量（修复前落盘）dict/list evidence 读侧归一为字符串，一次读即自愈
         # （回归 fix-alert-evidence-render-crash）：写入口修复只能挡住新写入，
@@ -764,7 +777,7 @@ class AdminStore:
             with self._lock() as lf:
                 flock_exclusive(lf)
                 try:
-                    records, corrupt = self._read_unlocked(self.alerts_path)
+                    records, corrupt = self._read_unlocked(self.alerts_path, for_write=True)
                     result = fn(records)
                     if skip_unchanged and not result:
                         return result

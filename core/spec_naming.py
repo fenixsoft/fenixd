@@ -12,7 +12,10 @@ parse_verify_progress 把合法 spec 判为不存在（路径穿越防护误伤�
 
 两条同样产出落盘 SPEC 的邻域链路（core/evolution.py、core/code_review.py）
 引用下方宽松中间态契约 KEBAB_LOOSE_RE，同样从本模块导入、MUST NOT 另立
-同值副本（code-review item 646ae9d116e4）。
+同值副本（code-review item 646ae9d116e4）。knowledge 链路（core/knowledge.py）
+的 capability/目录名/页名校验同值消费该契约（语义域为知识页命名而非 SPEC
+名，当前与 KEBAB_LOOSE_RE 逐字同值），亦从本模块别名导入、MUST NOT 另立
+同值副本（code-review item 52ea5b199066）。
 
 本模块保持中立：不 import 仓库内任何其他模块（stdlib-only），
 core.spec_gen 与 core.signals 均可无循环障碍地引用。

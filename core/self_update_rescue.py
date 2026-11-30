@@ -30,13 +30,16 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from core.fs_utils import atomic_write_text
 from core.platform import api as pal
 from core.self_update import (
     UPDATE_DIR,
+    UpdateLock,
+    latest_activity_ts,
     load_update_config,
     read_status,
 )
-from core.timelib import now_utc, parse_ts
+from core.timelib import now_utc
 
 logger = logging.getLogger("fenix.update.rescue")
 
@@ -48,28 +51,13 @@ RESCUE_SCAN_INTERVAL_S = 900          # dashboard 常驻扫描周期（15min）
 RESCUE_ENV_DISABLE = "FENIX_RESCUE_DISABLE"  # 测试/受控环境总开关
 
 RESCUE_STATE_NAME = "rescue-state.json"
+RESCUE_LOCK_NAME = "rescue.lock"   # 判定→派生→记账段跨进程互斥（UpdateLock 同款 O_EXCL）
+RESCUE_LOCK_STALE_S = 600          # 段内无长等待；陈锁=持锁进程已死（编排失败收口点/扫描线程双触发面）
+RESCUE_TASK_KEEP = 10              # rescue-task-*.md 保留上限（降级路径每扫描周期落一份，防线性累积）
 RESCUE_DISABLE_REASON = "skipped"
 
 
 # ── 判定 ─────────────────────────────────────────────────────────────
-
-def _latest_activity_ts(apply_seg: dict) -> Optional[float]:
-    """running/queued 停滞判定的「最后活动时刻」：started_at 与
-    stages[-1].ts 取较新者（apply_running_orphaned 同口径）；不可解析
-    返回 None（宁可不判停滞）。"""
-    from core.timelib import parse_ts as _p
-
-    cands = [apply_seg.get("started_at") or ""]
-    stages = apply_seg.get("stages")
-    if isinstance(stages, list) and stages:
-        tail = stages[-1]
-        if isinstance(tail, dict):
-            cands.append(tail.get("ts") or "")
-    ts_list = [t for t in (parse_ts(c) for c in cands) if t is not None]
-    if not ts_list:
-        return None
-    return max(t.timestamp() for t in ts_list)
-
 
 def _update_pending(st: dict) -> bool:
     """快照口径「还有更新未落」：框架本地≠远端，或插件边可更新。"""
@@ -105,7 +93,7 @@ def needs_rescue(st) -> Optional[dict]:
                 "failed_stage": apply_seg.get("failed_stage") or "",
                 "error": str(apply_seg.get("error") or "")[:300]}
     if phase in ("queued", "running"):
-        ts = _latest_activity_ts(apply_seg)
+        ts = latest_activity_ts(apply_seg)
         if ts is None:
             return None
         if time.time() - ts > RESCUE_STALL_S:
@@ -131,11 +119,12 @@ def load_rescue_state(update_dir: Path) -> dict:
 
 
 def save_rescue_state(update_dir: Path, state: dict) -> None:
+    # 原子写收口（fs_utils mkstemp + os.replace，code-review 9861967a256e）：
+    # 进程中途被杀不留半截 JSON——半截态会让下次 load 解析失败清零
+    # attempts/last_rescue_ts，RESCUE_MIN_INTERVAL_S/RESCUE_MAX_PER_24H 频控随之失效
     try:
-        Path(update_dir).mkdir(parents=True, exist_ok=True)
-        _state_path(update_dir).write_text(
-            json.dumps(state, ensure_ascii=False, indent=1),
-            encoding="utf-8")
+        atomic_write_text(_state_path(update_dir),
+                          json.dumps(state, ensure_ascii=False, indent=1))
     except OSError:
         logger.warning("rescue state save failed", exc_info=True)
 
@@ -189,59 +178,142 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
     """自包含修复任务书（口径=2026-11-30 客户端实测修复报告）。"""
     root_s = str(Path(root))
     parent_s = str(Path(root).parent)
-    fw = (st or {}).get("updates", {}).get("framework", {}) if isinstance(st, dict) else {}
+    # updates 段逐层 isinstance 校验（同 _update_pending 口径，code-review
+    # 78adbdb9df9b）：status.json 的 updates 被写成 list/str 时链式 .get 抛
+    # AttributeError → maybe_spawn_rescue 吞成 None，救援通道静默失效
+    updates = st.get("updates") if isinstance(st, dict) else None
+    fw = updates.get("framework") if isinstance(updates, dict) else None
+    if not isinstance(fw, dict):
+        fw = {}
     local = fw.get("local_version") or "未知"
     remote = fw.get("remote_version") or "未知（可执行 check 获取）"
     failed_stage = reason.get("failed_stage") or "未知"
     err = reason.get("error") or ""
+    # 承载与排查段按平台分支（code-review b2b02ba21d68）：Windows=NSSM/
+    # Get-CimInstance/UAC 口径，POSIX=systemd unit/journalctl/sudo 口径
+    # （unit 命名、stop 旗标退出码不拉回与 systemctl stop --no-block 语义
+    # 同 core/systemd_hosting 事实）。派生面本身跨平台（spawn_rescue_agent
+    # 含 POSIX launcher 分支），任务书不得写死单一平台口径误导破坏性操作。
+    if pal.IS_WINDOWS:
+        manual_note = "唯一需要人工的是 UAC 提权弹窗（会自动弹出，请提示在场的用户批准）"
+        ledger = "%USERPROFILE%\\.fenix\\update\\status.json"
+        hosting_facts = (
+            "- 本机为 Windows，dashboard 与各项目 daemon 由 NSSM 服务承载"
+            "（LocalSystem）：\n"
+            "  fenix-dashboard（dashboard 后端）+ fenixd-<项目>-<hash>"
+            "（每项目一个）。\n"
+            "- 陷阱：项目可能未注册进 dashboard registry（编排盲区）——僵尸服务树是\n"
+            "  旧根目录被占用（rename WinError 32）的常见元凶。")
+        forensics = (
+            "1. **取证**：读 status.json apply 段确认卡点；"
+            "`Get-CimInstance Win32_Process`\n"
+            "   列 python 进程树；对照各项目 "
+            "`<root>\\.fenix\\supervisor_runtime.json` /\n"
+            "   daemon_runtime.json 的 pid 找出占根的游离树（含 registry 外项目）。")
+        stop_tree = (
+            "2. **停游离树（无提权通道）**：对每个占根项目写 "
+            "`<root>\\.fenix\\stop` 旗标\n"
+            "   → supervisor 会 TERM 其 daemon 并退出、NSSM 重启循环里"
+            "见旗标即不再拉起\n"
+            "   → 轮询确认相关 python/nssm 进程全部退出（约 1 分钟）。")
+        cd_cmd = f"cd /d {parent_s}"
+        cli_apply = "python bin\\fenix_update.py apply"
+        relaunch = (
+            "5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix\\stop 旗标 → NSSM 重启\n"
+            "   循环里的 supervisor 自动拉起新 daemon"
+            "（daemon_runtime.json 出现新 pid）。")
+        restart_dashboard = (
+            "6. **恢复 dashboard 服务**：`nssm start fenix-dashboard`（需要提权时用\n"
+            "   `Start-Process -FilePath C:\\tools\\nssm\\nssm.exe -ArgumentList "
+            "'start','fenix-dashboard' -Verb RunAs -Wait`，\n"
+            "   会弹 UAC，请用户批准）→ 验证 http://127.0.0.1:8787 返回 HTTP 200。")
+        curl_cli = "curl.exe"
+        final_check = (
+            "9. **终验**：`python bin\\fenix_update.py check` 框架与插件均「已是最新」；\n"
+            "   daemon 与 dashboard 服务均 RUNNING。")
+        result_path = "%USERPROFILE%\\.fenix\\update\\rescue-result.md"
+        obstacle_example = "如 UAC 长时间无人批准"
+    else:
+        manual_note = ("systemctl/journalctl 操作可能需要 root 权限"
+                       "（无权限时加 sudo，不要挂起等待交互输入）")
+        ledger = "~/.fenix/update/status.json"
+        hosting_facts = (
+            "- 本机为 POSIX（Linux/macOS），dashboard 与各项目 daemon 由"
+            " systemd unit 承载：\n"
+            "  fenix-dashboard.service（dashboard 后端）+ fenixd-<项目名>.service"
+            "（每项目一条，\n"
+            "  Restart=on-failure 异常退出自动拉回）。\n"
+            "- 陷阱：项目可能未注册进 dashboard registry（编排盲区）——僵尸服务树是\n"
+            "  旧根目录被占用（rename 失败）的常见元凶。")
+        forensics = (
+            "1. **取证**：读 status.json apply 段确认卡点；"
+            "`ps -ef --forest`（或 `pstree -ap <pid>`）\n"
+            "   列 python 进程树；`journalctl -u fenix-dashboard.service -n 200` "
+            "看最近日志；\n"
+            "   对照各项目 `<root>/.fenix/supervisor_runtime.json` /\n"
+            "   daemon_runtime.json 的 pid 找出占根的游离树（含 registry 外项目）。")
+        stop_tree = (
+            "2. **停游离树**：对每个占根项目写 `<root>/.fenix/stop` 旗标"
+            " → supervisor 会\n"
+            "   TERM 其 daemon 并退出（旗标退出码 0 在 Restart=on-failure 下"
+            "不被拉回）\n"
+            "   → 轮询确认相关 python 进程全部退出（约 1 分钟）；unit 仍 active 的可\n"
+            "   `systemctl stop fenixd-<项目名>.service --no-block` 补停。")
+        cd_cmd = f"cd {parent_s}"
+        cli_apply = "python3 bin/fenix_update.py apply"
+        relaunch = (
+            "5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix/stop 旗标 → 逐项目\n"
+            "   `systemctl start fenixd-<项目名>.service` 拉起（旗标退出后 unit 已"
+            " inactive\n"
+            "   不会自拉）→ 确认 daemon_runtime.json 出现新 pid。")
+        restart_dashboard = (
+            "6. **恢复 dashboard 服务**：`systemctl start fenix-dashboard.service`"
+            "（需要\n"
+            "   root 时加 sudo；看日志用 `journalctl -u fenix-dashboard.service`）\n"
+            "   → 验证 http://127.0.0.1:8787 返回 HTTP 200。")
+        curl_cli = "curl"
+        final_check = (
+            "9. **终验**：`python3 bin/fenix_update.py check` 框架与插件均「已是最新」；\n"
+            "   daemon 与 dashboard unit 均 active（`systemctl is-active` 逐条确认）。")
+        result_path = "~/.fenix/update/rescue-result.md"
+        obstacle_example = "如 sudo 长时间无法获得授权"
     return f"""你是 fenixd 框架的自动更新救援 agent，已被授予完整权限（danger-full-access）。
 一次机械自动更新出现故障（reason={reason.get('reason')}，failed_stage={failed_stage}），
-请全权接管并完成这次更新。不要询问，直接执行；唯一需要人工的是 UAC 提权弹窗（会自动弹出，请提示在场的用户批准）。
+请全权接管并完成这次更新。不要询问，直接执行；{manual_note}。
 
 ## 已知事实
 - 框架根: {root_s}
 - 本地版本: {local}　远端版本: {remote}
 - 失败阶段/错误: {failed_stage} {err}
-- 状态台账: %USERPROFILE%\\.fenix\\update\\status.json（apply 段=编排状态；audits.jsonl=历史）
-- 本机为 Windows，dashboard 与各项目 daemon 由 NSSM 服务承载（LocalSystem）：
-  fenix-dashboard（dashboard 后端）+ fenixd-<项目>-<hash>（每项目一个）。
-- 陷阱：项目可能未注册进 dashboard registry（编排盲区）——僵尸服务树是
-  旧根目录被占用（rename WinError 32）的常见元凶。
+- 状态台账: {ledger}（apply 段=编排状态；audits.jsonl=历史）
+{hosting_facts}
 
 ## 修复步骤（按序，逐步验证）
-1. **取证**：读 status.json apply 段确认卡点；`Get-CimInstance Win32_Process`
-   列 python 进程树；对照各项目 `<root>\\.fenix\\supervisor_runtime.json` /
-   daemon_runtime.json 的 pid 找出占根的游离树（含 registry 外项目）。
-2. **停游离树（无提权通道）**：对每个占根项目写 `<root>\\.fenix\\stop` 旗标
-   → supervisor 会 TERM 其 daemon 并退出、NSSM 重启循环里见旗标即不再拉起
-   → 轮询确认相关 python/nssm 进程全部退出（约 1 分钟）。
+{forensics}
+{stop_tree}
 3. **判断换装是否已发生**：读框架根 VERSION。若已等于远端版本 → 跳到第 5 步；
    否则继续。
 4. **完成换装（绕开 cwd 自锁）**：工作目录必须是框架根的父目录（{parent_s}），
    直调编排入口：
    ```
-   cd /d {parent_s}
+   {cd_cmd}
    python -c "import sys; root=r'{root_s}'; sys.path.insert(0, root); from core.self_update_apply import main; raise SystemExit(main(['--framework-root', root, '--source', 'rescue']))"
    ```
    成功判据：EXIT=0，status.json apply.phase=success、VERSION=远端版本。
-   （本机框架 ≥v0.2.7 时 `python bin\\fenix_update.py apply` 亦可。）
-5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix\\stop 旗标 → NSSM 重启
-   循环里的 supervisor 自动拉起新 daemon（daemon_runtime.json 出现新 pid）。
-6. **恢复 dashboard 服务**：`nssm start fenix-dashboard`（需要提权时用
-   `Start-Process -FilePath C:\\tools\\nssm\\nssm.exe -ArgumentList 'start','fenix-dashboard' -Verb RunAs -Wait`，
-   会弹 UAC，请用户批准）→ 验证 http://127.0.0.1:8787 返回 HTTP 200。
+   （本机框架 ≥v0.2.7 时 `{cli_apply}` 亦可。）
+{relaunch}
+{restart_dashboard}
 7. **desktop profile 断链修复**（若检查发现 link 悬空或版本落后）：
-   `curl.exe -s -X POST http://127.0.0.1:8787/api/update/desktop-rebind`；
+   `{curl_cli} -s -X POST http://127.0.0.1:8787/api/update/desktop-rebind`；
    返回 500 但可能已成功——复测应回 noop/success。
 8. **清理**：删除框架根父目录下的 fenixd-update-staging-*、plugins-staging-*
    空目录与已无任何 profile 引用的孤儿 dsh-plugins-旧版本目录
    （.old-* 回滚副本一律保留）。
-9. **终验**：`python bin\\fenix_update.py check` 框架与插件均「已是最新」；
-   daemon 与 dashboard 服务均 RUNNING。
+{final_check}
 
 ## 收尾（必须）
-把结果摘要（做了什么/终态/遗留）写入 %USERPROFILE%\\.fenix\\update\\rescue-result.md，
-然后用一段话总结收尾。遇到无法跨越的障碍（如 UAC 长时间无人批准），如实写入
+把结果摘要（做了什么/终态/遗留）写入 {result_path}，
+然后用一段话总结收尾。遇到无法跨越的障碍（{obstacle_example}），如实写入
 结果文件并停止，不要反复重试同一动作。
 """
 
@@ -256,6 +328,51 @@ def _resolve_dsh() -> Optional[list]:
     if os.name == "nt":
         return ["cmd", "/c", dsh]
     return [dsh]
+
+
+# launcher 公共骨架单源（code-review 957f5673a653）：两平台仅 Popen 收尾
+# kwargs 不同（差异段见 _rescue_launcher_code），env 变量名与句柄重定向等
+# 其余部分不再两处复制，漏改即平台行为漂移。
+_LAUNCHER_SKELETON = (
+    "import os, subprocess, sys; "
+    "cwd = os.environ.pop('FENIX_RESCUE_CWD', None); "
+    "task = os.environ.pop('FENIX_RESCUE_TASK', ''); "
+    "log = os.environ.pop('FENIX_RESCUE_LOG', ''); "
+    "fin = open(task, 'rb') if task else subprocess.DEVNULL; "
+    "fout = open(log, 'ab') if log else subprocess.DEVNULL; "
+    "subprocess.Popen(sys.argv[1:], cwd=cwd, env=os.environ, stdin=fin, "
+    "stdout=fout, stderr=subprocess.STDOUT, ")
+
+
+def _rescue_launcher_code() -> str:
+    """dsh 救援 launcher 全文 = 公共骨架 + 平台差异段。
+
+    Windows：stdin/stdout 重定向句柄须 close_fds=False 传给子进程；
+    BREAKAWAY 使 dsh 脱离 launcher 的 job（KILL_ON_JOB_CLOSE 不可达）。
+    POSIX：start_new_session 脱会话（同 spawn_apply 断树纪律）。
+    """
+    popen_tail = ("close_fds=False, creationflags=0x00000008 | 0x00000200 "
+                  "| 0x08000000 | 0x01000000" if pal.IS_WINDOWS
+                  else "start_new_session=True")
+    return _LAUNCHER_SKELETON + popen_tail + "); os._exit(0)"
+
+
+def _prune_rescue_task_files(update_dir: Path,
+                             keep: int = RESCUE_TASK_KEEP) -> None:
+    """rescue-task-*.md 按数量保留上限清理（code-review 991d91618c80）：
+    降级路径（dsh 缺失未派成）曾每扫描周期落一份时间戳命名的任务书且无
+    清理面，update 目录线性累积。文件名 %Y%m%d-%H%M%S 字典序=时间序，
+    保留最新 keep 份；尽力而为不抛（清理失败不拦派生主链路）。
+    """
+    try:
+        tasks = sorted(update_dir.glob("rescue-task-*.md"))
+    except OSError:
+        return
+    for stale in tasks[:max(0, len(tasks) - keep)]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
 
 
 def spawn_rescue_agent(root: Path, reason: dict, st: Optional[dict],
@@ -278,6 +395,7 @@ def spawn_rescue_agent(root: Path, reason: dict, st: Optional[dict],
         task_path.write_text(task_text, encoding="utf-8")
     except OSError as e:
         return {"ok": False, "error": f"任务书写入失败: {e}"}
+    _prune_rescue_task_files(update_dir)
 
     cmd = _resolve_dsh()
     if cmd is None:
@@ -291,33 +409,7 @@ def spawn_rescue_agent(root: Path, reason: dict, st: Optional[dict],
     env["FENIX_RESCUE_CWD"] = str(root.parent)
     env["FENIX_RESCUE_TASK"] = str(task_path)
     env["FENIX_RESCUE_LOG"] = str(log_path)
-    if pal.IS_WINDOWS:
-        # stdin/stdout 重定向句柄须 close_fds=False 传给子进程；BREAKAWAY
-        # 使 dsh 脱离 launcher 的 job（KILL_ON_JOB_CLOSE 不可达）。
-        launcher_code = (
-            "import os, subprocess, sys; "
-            "cwd = os.environ.pop('FENIX_RESCUE_CWD', None); "
-            "task = os.environ.pop('FENIX_RESCUE_TASK', ''); "
-            "log = os.environ.pop('FENIX_RESCUE_LOG', ''); "
-            "fin = open(task, 'rb') if task else subprocess.DEVNULL; "
-            "fout = open(log, 'ab') if log else subprocess.DEVNULL; "
-            "subprocess.Popen(sys.argv[1:], cwd=cwd, env=os.environ, stdin=fin, "
-            "stdout=fout, stderr=subprocess.STDOUT, close_fds=False, "
-            "creationflags=0x00000008 | 0x00000200 | 0x08000000 "
-            "| 0x01000000); os._exit(0)")
-        launcher_cmd = [sys_executable(), "-c", launcher_code, *cmd]
-    else:
-        launcher_code = (
-            "import os, subprocess, sys; "
-            "cwd = os.environ.pop('FENIX_RESCUE_CWD', None); "
-            "task = os.environ.pop('FENIX_RESCUE_TASK', ''); "
-            "log = os.environ.pop('FENIX_RESCUE_LOG', ''); "
-            "fin = open(task, 'rb') if task else subprocess.DEVNULL; "
-            "fout = open(log, 'ab') if log else subprocess.DEVNULL; "
-            "subprocess.Popen(sys.argv[1:], cwd=cwd, env=os.environ, stdin=fin, "
-            "stdout=fout, stderr=subprocess.STDOUT, "
-            "start_new_session=True); os._exit(0)")
-        launcher_cmd = [sys_executable(), "-c", launcher_code, *cmd]
+    launcher_cmd = [sys_executable(), "-c", _rescue_launcher_code(), *cmd]
     try:
         proc = pal.spawn_detached(launcher_cmd, cwd=str(root.parent), env=env)
     except Exception as e:  # noqa: BLE001 — 派生失败不抛，降级留任务书
@@ -357,14 +449,31 @@ def maybe_spawn_rescue(*, framework_root=None, status_path=None,
         reason = reason_hint or needs_rescue(st)
         if reason is None:
             return None
-        skip = should_run_rescue(update_dir)
-        if skip:
-            logger.info("rescue skipped: %s", skip)
-            return {RESCUE_DISABLE_REASON: skip}
-        result = spawn_rescue_agent(root, reason, st, update_dir)
-        if result.get("ok"):
-            record_rescue(update_dir)
-        return result
+        # 判定→派生→记账段跨进程互斥（UpdateLock 同款 O_EXCL + 陈锁清扫，
+        # code-review 9861967a256e）：编排 failed 收口点与 dashboard 扫描
+        # 线程分属两进程，threading 锁不够——双方都读到旧状态会各自放行，
+        # 双 danger-full-access 救援 agent 同时接管同一框架互相停起服务。
+        # 抢不到锁=他方正在派生，本轮放弃（他方记频控后下轮自然跳过）。
+        lock = UpdateLock(update_dir / RESCUE_LOCK_NAME, RESCUE_LOCK_STALE_S)
+        if not lock.acquire():
+            logger.info("rescue skipped: another trigger holds %s",
+                        RESCUE_LOCK_NAME)
+            return {RESCUE_DISABLE_REASON:
+                    f"rescue lock held by another trigger ({RESCUE_LOCK_NAME})"}
+        try:
+            skip = should_run_rescue(update_dir)
+            if skip:
+                logger.info("rescue skipped: %s", skip)
+                return {RESCUE_DISABLE_REASON: skip}
+            result = spawn_rescue_agent(root, reason, st, update_dir)
+            if result.get("ok") or result.get("task_path"):
+                # 降级路径（dsh 缺失/拉起失败：任务书已落盘未派成）也记
+                # 频控（code-review 991d91618c80）：否则 failed 持续期间
+                # 每 15 分钟扫描都重落一份任务书并刷屏 warning
+                record_rescue(update_dir)
+            return result
+        finally:
+            lock.release()
     except Exception:  # noqa: BLE001 — 兜底通道自身的失败只留日志
         logger.warning("rescue spawn pipeline failed", exc_info=True)
         return None

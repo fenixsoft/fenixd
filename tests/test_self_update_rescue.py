@@ -106,16 +106,24 @@ class TestBuildRescueTask:
                                         {"reason": "apply-failed",
                                          "failed_stage": "swap",
                                          "error": "WinError 32"}, _st())
-        for anchor in (
-            ".fenix\\stop",            # 旗标停树（无提权）
+        # 任务书按平台分支生成（b2b02ba21d68）：公共锚点 + 平台专属承载/排查段
+        common = (
             "--framework-root",        # 父目录 cwd 直调编排入口
             "--source", "rescue",
-            "nssm start fenix-dashboard",
             "desktop-rebind",
             "fenixd-update-staging",
             "rescue-result.md",
             "WinError 32",
-        ):
+        )
+        windows = (
+            ".fenix\\stop",            # 旗标停树（无提权）
+            "nssm start fenix-dashboard",
+        )
+        posix = (
+            ".fenix/stop",             # 旗标停树（无提权）
+            "journalctl",
+        )
+        for anchor in common + (windows if rescue.pal.IS_WINDOWS else posix):
             assert anchor in text, anchor
 
 

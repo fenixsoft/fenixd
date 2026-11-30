@@ -772,6 +772,27 @@ class UpdateLock:
             return False
 
 
+def latest_activity_ts(apply_seg: dict) -> Optional[float]:
+    """apply 段「最后活动时刻」（epoch 秒）：started_at 与 stages[-1].ts
+    取较新者；全部缺失/不可解析返回 None（宁可不判停滞/不判孤儿）。
+
+    单源消费两处宽限判定（code-review 8cd289c74ee8）：
+    ``self_update_apply.apply_running_orphaned``（running 孤儿判定）与
+    ``self_update_rescue``（running/queued 停滞判定）——防两处手写遍历
+    各自漂移，对同一份 status 给出不一致结论。
+    """
+    cands = [apply_seg.get("started_at") or ""]
+    stages = apply_seg.get("stages")
+    if isinstance(stages, list) and stages:
+        tail = stages[-1]
+        if isinstance(tail, dict):
+            cands.append(tail.get("ts") or "")
+    ts_list = [t for t in (parse_ts(c) for c in cands) if t is not None]
+    if not ts_list:
+        return None
+    return max(t.timestamp() for t in ts_list)
+
+
 # ── 状态与审计（1.4）──────────────────────────────────────────────────
 
 
@@ -1043,7 +1064,8 @@ def run_check(
         # check 面不可见、应用失败才暴露——框架检查成功且走镜像形态时，
         # 对 zip_url 做 1 字节 Range 探测，失败写入 mirror_warning 告警
         # （不改变 update_available、不阻断检查）。恒写键：mirror 为空或
-        # 探测通过时写 None，清除上次遗留告警。
+        # 探测通过时写 None，清除上次遗留告警；框架检查失败本轮未探测时
+        # 保留既有告警原值回写（未探测失败轮不清空上一轮线索）。
         mirror_warning = None
         if cfg.mirror and fw_error is None:
             probe_url = fw_seg.get("zip_url") or fw_seg.get("tarball_url")
@@ -1051,6 +1073,12 @@ def run_check(
                 mirror_warning = _probe_mirror_url(probe_url, http_get=http_get)
                 if mirror_warning:
                     logger.warning("self_update: %s", mirror_warning)
+        elif cfg.mirror:
+            # 走到此分支即框架检查失败（探测被跳过）：读既有 status 保留
+            # mirror_warning 原值，防失败轮清空上一轮告警；mirror 为空的
+            # 显式直连切换仍按清空语义处理（上方恒写 None）
+            prev_status = read_status(status_path) or {}
+            mirror_warning = prev_status.get("mirror_warning") or None
 
         errors = [e for e in (fw_error, plugins_error) if e]
         failure_count = 0

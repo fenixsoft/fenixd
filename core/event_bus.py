@@ -132,6 +132,18 @@ class EventBus:
         self._watch_thread = None
         self._scan_thread = None
         self._initial_scan_thread = None
+        # start()/stop()/start_initial_scan() 生命周期互斥锁（code-review item
+        # b132dba07358）：把「判活 + 有界 join 探测 + _running 置位/复位 + 线程
+        # 换装」包成原子段，防两个调用方并发 start() 同时通过「thread 为 None/
+        # 已退出」判定、各自新建 watch/scan/初扫线程并发双跑（重复派发/双倍清
+        # 扫）。对齐姊妹类 dashboard/watcher.py 的同名先例（其注释引用
+        # code-review item 0ff8a8b9beb9/81d5aa0975c8/cff3713d1bbe）。_running
+        # 是 GIL 原子的布尔标志、三条循环线程读它不持锁；锁只保护上述复合判定
+        # 与生命周期双方的置位/复位。锁内 join 的有界等待（复用探测 0.2s /
+        # stop 至多 2+0.5+1s）在并发调用时表现为后到者串行等先到者完成——正是
+        # 复用语义所需，且三条循环线程自身不获取该锁（只取 _state_lock，持本锁
+        # 取 _state_lock 方向单一、无锁序环），无死锁路径。
+        self._lifecycle_lock = threading.Lock()
         self._last_checksum = None
         self._known_specs: Dict[str, str] = {}  # spec_name → status (last known)
         # 并发保护（code-review item c076ad6c840c）：``_known_specs`` 的
@@ -198,142 +210,166 @@ class EventBus:
 
     def start(self):
         """Start monitoring STATE.md for changes."""
-        self._running = True
+        # 整段持 _lifecycle_lock（code-review item b132dba07358，对齐姊妹类
+        # dashboard/watcher.start() 先例 0ff8a8b9beb9）：「_running 置位 + 基线
+        # 快照 + watch/scan 判活探测与线程换装」为原子段——两个调用方并发
+        # start() 被串行化，后到者持锁必见先到者已起的存活线程并按复用返回，
+        # 不会各自通过「thread 为 None/已退出」判定各建一条线程并发双跑（重复
+        # 派发/双倍清扫）。置位必须与换装同锁（watcher.py item 81d5aa0975c8 同
+        # 论证：锁外的 _running=True 与持锁换装之间插入的完整 stop() 会让随后
+        # 新建线程的循环首次判 while self._running 即 False 退出，start() 返回
+        # 后无人运行）；基线段随段收入锁内是为保序——D5 不变量要求基线 MUST
+        # 先于任何扫描建立，换装不得越过它（基线段最长约数百毫秒：空段短窗
+        # 重试 3×0.2s + 同步读盘，持锁有界）。三条循环线程只读 _running、不取
+        # 本锁（另取 _state_lock，持本锁取 _state_lock 方向单一、无锁序环），
+        # 无死锁路径。
+        with self._lifecycle_lock:
+            self._running = True
 
-        # Record initial state
-        # 启动 fail-fast 有意为之（code-review item 82f6eee18b79）：此处刻意
-        # 不对 _update_known_state 做 try/except 降级。基线快照是 D5 不变量
-        # （MUST 同步建立于任何扫描之前），吞异常按空基线继续会让紧随的初扫
-        # 线程（start_initial_scan → _run_full_scan_body，刻意不做二次
-        # baseline）把全部存量 SPEC 判为「新出现」并全量重放 hook 事件
-        # （2026-09-07 事故）——「空基线由后台扫描兜底」在本路径不成立，后台
-        # 初扫不做基线重建。瞬时读盘故障（并发撕裂/EIO）在此向上传播至
-        # fenixd.main() 的 try/except（FATAL + exit 1），由重启兜底，重启后
-        # 瞬时故障通常已消。运行期同源读取的容错口径见 _periodic_scan_loop
-        # 与 _run_full_scan_body（彼时旧基线在手，降级不丢基线）——启动期无
-        # 旧基线可依，口径不同属有意区分。
-        # 冷启动空段短窗重试（code-review item 9d5342f91f03）：_update_known_state
-        # 的空读守卫机制是「保留既有快照」，但冷启动时 _known_specs 本就是空
-        # dict、无快照可保——STATE.md 恰在截断/清空窗口内完成基线解析时
-        # （解析成功返回空段、不抛错，上方 fail-fast 只拦异常），基线以空收场
-        # 且无自愈：initial scan 刻意不做二次 baseline，周期 full_scan 的
-        # _snapshot_baseline 判空重建最快也要等一个 poll_interval（缺省 30
-        # 分钟），watcher 每 2 秒轮询必然先感知文件恢复，把全部存量 SPEC 判为
-        # 「新出现」并重放 hook 事件（2026-09-07 事故形态）。截断窗口通常极短，
-        # 故对「解析成功但读出空段」做数百毫秒短窗重试（异常仍按上方 fail-fast
-        # 口径向上传播，不在本重试覆盖范围内）；重试耗尽仍为空则按空基线继续
-        # （真实空项目/超长截断窗）并留一行 warning 留痕。
-        for _baseline_attempt in range(3):
-            if _baseline_attempt:
-                time.sleep(0.2)
-            self._update_known_state(warn_on_empty=_baseline_attempt == 0)
-            if self._known_specs:
-                break
-        else:
-            self.logger.warning(
-                "event_bus",
-                "启动基线读出空段（数百毫秒短窗重试后仍为空，可能处于截断窗口"
-                "或项目确为空）：按空基线继续，存量 SPEC 将由后续扫描重新登记",
-            )
+            # Record initial state
+            # 启动 fail-fast 有意为之（code-review item 82f6eee18b79）：此处刻意
+            # 不对 _update_known_state 做 try/except 降级。基线快照是 D5 不变量
+            # （MUST 同步建立于任何扫描之前），吞异常按空基线继续会让紧随的初扫
+            # 线程（start_initial_scan → _run_full_scan_body，刻意不做二次
+            # baseline）把全部存量 SPEC 判为「新出现」并全量重放 hook 事件
+            # （2026-09-07 事故）——「空基线由后台扫描兜底」在本路径不成立，后台
+            # 初扫不做基线重建。瞬时读盘故障（并发撕裂/EIO）在此向上传播至
+            # fenixd.main() 的 try/except（FATAL + exit 1），由重启兜底，重启后
+            # 瞬时故障通常已消。运行期同源读取的容错口径见 _periodic_scan_loop
+            # 与 _run_full_scan_body（彼时旧基线在手，降级不丢基线）——启动期无
+            # 旧基线可依，口径不同属有意区分。
+            # 冷启动空段短窗重试（code-review item 9d5342f91f03）：_update_known_state
+            # 的空读守卫机制是「保留既有快照」，但冷启动时 _known_specs 本就是空
+            # dict、无快照可保——STATE.md 恰在截断/清空窗口内完成基线解析时
+            # （解析成功返回空段、不抛错，上方 fail-fast 只拦异常），基线以空收场
+            # 且无自愈：initial scan 刻意不做二次 baseline，周期 full_scan 的
+            # _snapshot_baseline 判空重建最快也要等一个 poll_interval（缺省 30
+            # 分钟），watcher 每 2 秒轮询必然先感知文件恢复，把全部存量 SPEC 判为
+            # 「新出现」并重放 hook 事件（2026-09-07 事故形态）。截断窗口通常极短，
+            # 故对「解析成功但读出空段」做数百毫秒短窗重试（异常仍按上方 fail-fast
+            # 口径向上传播，不在本重试覆盖范围内）；重试耗尽仍为空则按空基线继续
+            # （真实空项目/超长截断窗）并留一行 warning 留痕。
+            for _baseline_attempt in range(3):
+                if _baseline_attempt:
+                    time.sleep(0.2)
+                self._update_known_state(warn_on_empty=_baseline_attempt == 0)
+                if self._known_specs:
+                    break
+            else:
+                self.logger.warning(
+                    "event_bus",
+                    "启动基线读出空段（数百毫秒短窗重试后仍为空，可能处于截断窗口"
+                    "或项目确为空）：按空基线继续，存量 SPEC 将由后续扫描重新登记",
+                )
 
-        # Start the checksum polling watcher
-        # 线程存活复用守卫（code-review item de45aae4e422）：对齐姊妹类
-        # dashboard/watcher.start() 的同族防线（其注释引用 code-review item
-        # 7de4656dfa6f）。stop() 对 _scan_thread 仅 join(timeout=0.5)，扫描线程
-        # 通常正睡在 poll_interval 长 sleep 中、join 必超时且线程仍存活；此时
-        # 同一实例再次 start() 若无条件再起新线程，旧线程睡醒后随 _running 复位
-        # 继续各自的 while self._running 循环，与新线程并发双跑（周期全扫、
-        # 恢复链、悬空清扫翻倍）。守卫只看线程存活、不看 _running（与 watcher
-        # 先例同口径：stop() 已把 _running 置 False 而旧线程仍指向存活线程，若
-        # 叠加 _running 条件会恰好放行双跑形态）；两条线程独立判定，仅存活者
-        # 复用，已退出的一条照常补起。
-        if self._watch_thread and self._probe_thread_reusable(self._watch_thread):
-            # 复用存活旧线程：_running 已置回 True，旧线程继续循环。is_alive()
-            # 命中后已经 _probe_thread_reusable 有界 join 探测收窄 TOCTOU 窗
-            # （code-review item 6b19b00fad85，先例 watcher.py item
-            # ef54032f6647）：垂死线程在探测窗内终止则落新建分支照常补起。
-            self.logger.info("event_bus", "Watcher thread still alive, reusing it")
-        else:
-            self._watch_thread = threading.Thread(
-                target=self._watch_loop,
-                name="fenixd-watcher",
-                daemon=True,
-            )
-            self._watch_thread.start()
-            self.logger.info("event_bus", "File watcher started")
+            # Start the checksum polling watcher
+            # 线程存活复用守卫（code-review item de45aae4e422）：对齐姊妹类
+            # dashboard/watcher.start() 的同族防线（其注释引用 code-review item
+            # 7de4656dfa6f）。stop() 对 _scan_thread 仅 join(timeout=0.5)，扫描线程
+            # 通常正睡在 poll_interval 长 sleep 中、join 必超时且线程仍存活；此时
+            # 同一实例再次 start() 若无条件再起新线程，旧线程睡醒后随 _running 复位
+            # 继续各自的 while self._running 循环，与新线程并发双跑（周期全扫、
+            # 恢复链、悬空清扫翻倍）。守卫只看线程存活、不看 _running（与 watcher
+            # 先例同口径：stop() 已把 _running 置 False 而旧线程仍指向存活线程，若
+            # 叠加 _running 条件会恰好放行双跑形态）；两条线程独立判定，仅存活者
+            # 复用，已退出的一条照常补起。
+            if self._watch_thread and self._probe_thread_reusable(self._watch_thread):
+                # 复用存活旧线程：_running 已置回 True，旧线程继续循环。is_alive()
+                # 命中后已经 _probe_thread_reusable 有界 join 探测收窄 TOCTOU 窗
+                # （code-review item 6b19b00fad85，先例 watcher.py item
+                # ef54032f6647）：垂死线程在探测窗内终止则落新建分支照常补起。
+                self.logger.info("event_bus", "Watcher thread still alive, reusing it")
+            else:
+                self._watch_thread = threading.Thread(
+                    target=self._watch_loop,
+                    name="fenixd-watcher",
+                    daemon=True,
+                )
+                self._watch_thread.start()
+                self.logger.info("event_bus", "File watcher started")
 
-        # Start periodic full scan
-        # 非 dict 按空段降级（code-review item 762ab9cd9ab7）：``or {}`` 只兜住
-        # YAML 空值（None），手改 YAML 使整段为列表/标量（``schedule: [1]``）时
-        # 真值非 dict，对其 .get 抛 AttributeError 冲出 start() 使 daemon 启动
-        # 失败。config._validate 的 _segment_or_empty 只在局部降级、不修正
-        # effective dict，故读取方自防——与 _periodic_scan_loop 对同源读取的
-        # 容错口径一致（段级类型损坏按段降级），回退默认 30 分钟。
-        schedule = self.config.get("schedule")
-        if not isinstance(schedule, dict):
-            schedule = {}
-        raw_poll_interval = schedule.get("poll_interval_minutes", 30)
-        # 数值归一（code-review 67c654146188）走模块级单点助手
-        # _normalize_poll_interval（code-review b0d3b024cb79）：bool 短路、
-        # float 转换、isfinite 校验、非正回退与异常捕获族单点维护，启动基准
-        # 与 _periodic_scan_loop 热读不再双写漂移，脏值不再以 None/字符串
-        # 原样进入启动日志文案与兜底参数。
-        poll_interval = _normalize_poll_interval(raw_poll_interval)
-        # 一次性告警留调用方（code-review 8b55132344f1，归一后对比原值自行
-        # 判断）：仅当原值可转成有限数值且 <=0 时告警——负值/0 可过
-        # float/isfinite，加载层对该键 must be positive 硬拒 <=0，此处对齐
-        # 口径回缺省 30.0，否则 _periodic_scan_loop 的 sleep 下限兜成 30 秒
-        # 一轮全扫，下方启动日志还会打印误导间隔；bool/不可转换/非有限值仍
-        # 静默回缺省（既有口径不含告警），归一助手本身不绑日志行为。
-        try:
-            numeric = (
-                None if isinstance(raw_poll_interval, bool)
-                else float(raw_poll_interval)
-            )
-        except (TypeError, ValueError, OverflowError):
-            numeric = None
-        if numeric is not None and math.isfinite(numeric) and numeric <= 0:
-            self.logger.warning(
-                "event_bus",
-                "schedule.poll_interval_minutes must be positive, got "
-                f"{numeric!r}; falling back to default 30.0",
-            )
-        # 同上存活复用守卫（code-review item de45aae4e422）：join 超时后仍存活
-        # 的旧扫描线程复用，不再另起第二条。is_alive() 命中后同样经
-        # _probe_thread_reusable 有界 join 探测收窄 TOCTOU 窗（code-review
-        # item 6b19b00fad85）。
-        if self._scan_thread and self._probe_thread_reusable(self._scan_thread):
-            # 复用存活旧线程：_running 已置回 True，旧线程睡醒后继续循环。
-            self.logger.info("event_bus", "Scanner thread still alive, reusing it")
-        else:
-            self._scan_thread = threading.Thread(
-                target=self._periodic_scan_loop,
-                args=(poll_interval,),
-                name="fenixd-scanner",
-                daemon=True,
-            )
-            self._scan_thread.start()
-            self.logger.info("event_bus", f"Periodic scanner started (interval: {poll_interval}m)")
+            # Start periodic full scan
+            # 非 dict 按空段降级（code-review item 762ab9cd9ab7）：``or {}`` 只兜住
+            # YAML 空值（None），手改 YAML 使整段为列表/标量（``schedule: [1]``）时
+            # 真值非 dict，对其 .get 抛 AttributeError 冲出 start() 使 daemon 启动
+            # 失败。config._validate 的 _segment_or_empty 只在局部降级、不修正
+            # effective dict，故读取方自防——与 _periodic_scan_loop 对同源读取的
+            # 容错口径一致（段级类型损坏按段降级），回退默认 30 分钟。
+            schedule = self.config.get("schedule")
+            if not isinstance(schedule, dict):
+                schedule = {}
+            raw_poll_interval = schedule.get("poll_interval_minutes", 30)
+            # 数值归一（code-review 67c654146188）走模块级单点助手
+            # _normalize_poll_interval（code-review b0d3b024cb79）：bool 短路、
+            # float 转换、isfinite 校验、非正回退与异常捕获族单点维护，启动基准
+            # 与 _periodic_scan_loop 热读不再双写漂移，脏值不再以 None/字符串
+            # 原样进入启动日志文案与兜底参数。
+            poll_interval = _normalize_poll_interval(raw_poll_interval)
+            # 一次性告警留调用方（code-review 8b55132344f1，归一后对比原值自行
+            # 判断）：仅当原值可转成有限数值且 <=0 时告警——负值/0 可过
+            # float/isfinite，加载层对该键 must be positive 硬拒 <=0，此处对齐
+            # 口径回缺省 30.0，否则 _periodic_scan_loop 的 sleep 下限兜成 30 秒
+            # 一轮全扫，下方启动日志还会打印误导间隔；bool/不可转换/非有限值仍
+            # 静默回缺省（既有口径不含告警），归一助手本身不绑日志行为。
+            try:
+                numeric = (
+                    None if isinstance(raw_poll_interval, bool)
+                    else float(raw_poll_interval)
+                )
+            except (TypeError, ValueError, OverflowError):
+                numeric = None
+            if numeric is not None and math.isfinite(numeric) and numeric <= 0:
+                self.logger.warning(
+                    "event_bus",
+                    "schedule.poll_interval_minutes must be positive, got "
+                    f"{numeric!r}; falling back to default 30.0",
+                )
+            # 同上存活复用守卫（code-review item de45aae4e422）：join 超时后仍存活
+            # 的旧扫描线程复用，不再另起第二条。is_alive() 命中后同样经
+            # _probe_thread_reusable 有界 join 探测收窄 TOCTOU 窗（code-review
+            # item 6b19b00fad85）。
+            if self._scan_thread and self._probe_thread_reusable(self._scan_thread):
+                # 复用存活旧线程：_running 已置回 True，旧线程睡醒后继续循环。
+                self.logger.info("event_bus", "Scanner thread still alive, reusing it")
+            else:
+                self._scan_thread = threading.Thread(
+                    target=self._periodic_scan_loop,
+                    args=(poll_interval,),
+                    name="fenixd-scanner",
+                    daemon=True,
+                )
+                self._scan_thread.start()
+                self.logger.info("event_bus", f"Periodic scanner started (interval: {poll_interval}m)")
 
     def stop(self):
         """Stop monitoring."""
-        self._running = False
-        # 收口加速（fix-supervisor-hosting-chain 验证修复 BUG-01）：两线程均为
-        # daemon 线程（进程退出由 OS 兜底回收），join(timeout) 仅作为「放过当前
-        # 轮」的宽容窗。旧值 5s 对分钟级轮询的 scan 线程是纯白等（线程正睡在
-        # poll_interval 长 sleep 中），累计再叠加 admin 线程 join 使非计划 SIGTERM
-        # 快速停机实测 10s+——逼近 dashboard stop/install 端点 30s 超时线并直接
-        # 击穿 12s 安装托管等待窗。watch 2s 一轮保留 2s 宽容；scan 长 sleep 只需
-        # 极短等待（其当前轮要么已回到循环头部检查 _running，要么本就在 sleep）。
-        if self._watch_thread:
-            self._watch_thread.join(timeout=2)
-        if self._scan_thread:
-            self._scan_thread.join(timeout=0.5)
-        # 启动期初扫线程（fix-spec-review-blocking-dispatch 4.3）：daemon=True，
-        # 收口语义快速 join 放过当前轮（不阻塞 shutdown；进程退出由 OS 兜底）。
-        if self._initial_scan_thread and self._initial_scan_thread.is_alive():
-            self._initial_scan_thread.join(timeout=1)
-        self.logger.info("event_bus", "Stopped")
+        # _running 复位与 join 收口持同一把 _lifecycle_lock（code-review item
+        # b132dba07358，对齐 watcher.stop() 先例 cff3713d1bbe：复位原先在锁外，
+        # 若此刻并发 start() 先拿到锁、把 _running 置回 True 并按存活复用旧线
+        # 程返回，本方法随后只能对仍在循环的线程做有界 join，「尽力停止」被静
+        # 默架空；复位移入锁内后与 start() 的置位串行化——start 先拿锁则本方
+        # 法的复位必然晚于其置位生效，本方法先拿锁则其后到 start() 属显式重启
+        # 语义）。join 留在锁内照搬 watcher.py 实际形态：三条循环线程自身不取
+        # 本锁，持锁 join 无死锁路径；有界超时（2+0.5+1s）在并发调用时表现为
+        # 后到者串行等先到者收口完成。
+        with self._lifecycle_lock:
+            self._running = False
+            # 收口加速（fix-supervisor-hosting-chain 验证修复 BUG-01）：两线程均为
+            # daemon 线程（进程退出由 OS 兜底回收），join(timeout) 仅作为「放过当前
+            # 轮」的宽容窗。旧值 5s 对分钟级轮询的 scan 线程是纯白等（线程正睡在
+            # poll_interval 长 sleep 中），累计再叠加 admin 线程 join 使非计划 SIGTERM
+            # 快速停机实测 10s+——逼近 dashboard stop/install 端点 30s 超时线并直接
+            # 击穿 12s 安装托管等待窗。watch 2s 一轮保留 2s 宽容；scan 长 sleep 只需
+            # 极短等待（其当前轮要么已回到循环头部检查 _running，要么本就在 sleep）。
+            if self._watch_thread:
+                self._watch_thread.join(timeout=2)
+            if self._scan_thread:
+                self._scan_thread.join(timeout=0.5)
+            # 启动期初扫线程（fix-spec-review-blocking-dispatch 4.3）：daemon=True，
+            # 收口语义快速 join 放过当前轮（不阻塞 shutdown；进程退出由 OS 兜底）。
+            if self._initial_scan_thread and self._initial_scan_thread.is_alive():
+                self._initial_scan_thread.join(timeout=1)
+            self.logger.info("event_bus", "Stopped")
 
     def _snapshot_baseline(self):
         """基线快照：仅 ``_update_known_state``（同步、毫秒级）。
@@ -378,18 +414,24 @@ class EventBus:
         # 存活、不看 _running（与 start() 先例同口径）。is_alive() 命中后同样
         # 经 _probe_thread_reusable 有界 join 探测收窄 TOCTOU 窗（code-review
         # item 6b19b00fad85）：垂死线程在探测窗内终止则落到下方新建分支。
-        if self._initial_scan_thread and self._probe_thread_reusable(
-            self._initial_scan_thread
-        ):
-            self.logger.info("event_bus", "Initial scan thread still alive, reusing it")
-            return
-        self._initial_scan_thread = threading.Thread(
-            target=self._run_full_scan_body,
-            name="fenixd-initial-scan",
-            daemon=True,
-        )
-        self._initial_scan_thread.start()
-        self.logger.info("event_bus", "Initial async scan started")
+        # 判活 + 换装持 _lifecycle_lock（code-review item b132dba07358，与
+        # start()/stop() 同一把锁）：防并发调用方同时通过「None/已退出」判定、
+        # 各建一条初扫线程并发双跑 _run_full_scan_body（dispatch/recovery 翻
+        # 倍），并与 stop() 对本线程的 join 收口同锁互斥（watcher.py item
+        # 0ff8a8b9beb9 同构论证）。
+        with self._lifecycle_lock:
+            if self._initial_scan_thread and self._probe_thread_reusable(
+                self._initial_scan_thread
+            ):
+                self.logger.info("event_bus", "Initial scan thread still alive, reusing it")
+                return
+            self._initial_scan_thread = threading.Thread(
+                target=self._run_full_scan_body,
+                name="fenixd-initial-scan",
+                daemon=True,
+            )
+            self._initial_scan_thread.start()
+            self.logger.info("event_bus", "Initial async scan started")
 
     def full_scan(self):
         """Perform a complete scan of STATE.md, dispatch events, and run blocker check.
