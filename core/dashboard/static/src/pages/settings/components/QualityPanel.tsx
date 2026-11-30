@@ -440,7 +440,8 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
   const handleReprobe = () => {
     setOcr(null);
     setOcrProbeFailed(false);
-    setOcrProbeTick((t) => t + 1);
+    // 回调参数名 tick（code-review item a9fd0011f7f3）：避免与外层翻译函数 t 同名遮蔽
+    setOcrProbeTick((tick) => tick + 1);
   };
 
   // 「AI 自动生成」：同步生成 regression 段（后端 HTTP 线程内 headless claude
@@ -572,18 +573,21 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
       return (
         <>
           <Text type="secondary">{t('settings.quality.regStatusConfigured')}</Text>
+          {/* 字段级空值回退 '—'（code-review item 8d3dbefa262a）：后端契约恒回填
+              全部字段，但单字段缺席时行内会渲染成空值残缺（如超时行只剩单位），
+              与 fmtDateTime/UpdatePanel 的 '—' 占位口径一致 */}
           <Descriptions size="small" column={1} bordered style={{ marginTop: 8 }}>
             <Descriptions.Item label={t('settings.quality.regCmd')}>
-              <Text code>{formatCmd(regressionCfg.regression.cmd)}</Text>
+              <Text code>{formatCmd(regressionCfg.regression.cmd ?? '—')}</Text>
             </Descriptions.Item>
             <Descriptions.Item label={t('settings.quality.regOutput')}>
-              <Text code>{regressionCfg.regression.output}</Text>
+              <Text code>{regressionCfg.regression.output ?? '—'}</Text>
             </Descriptions.Item>
             <Descriptions.Item label={t('settings.quality.regTimeout')}>
-              {regressionCfg.regression.timeout_seconds} {t('settings.quality.unit.seconds')}
+              {regressionCfg.regression.timeout_seconds ?? '—'} {t('settings.quality.unit.seconds')}
             </Descriptions.Item>
             <Descriptions.Item label={t('settings.quality.regLongThreshold')}>
-              {regressionCfg.regression.long_test_threshold_seconds} {t('settings.quality.unit.seconds')}
+              {regressionCfg.regression.long_test_threshold_seconds ?? '—'} {t('settings.quality.unit.seconds')}
             </Descriptions.Item>
           </Descriptions>
         </>
