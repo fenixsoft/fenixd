@@ -1041,6 +1041,10 @@ class FenixDaemon:
         全常见安装目录未找到 binary 时不写 env 仅告警（盲写门）。调用方以
         非阻塞 try/except 包裹（与相邻启动自检同口径）：自检自身故障只降级
         WARNING，不击穿 start()。
+
+        PATH 解析用 os.pathsep 切分（POSIX 为冒号、win32 为分号），与
+        core.platform PAL 平台化纪律对齐；自愈写 env 链路仍仅面向 Linux
+        systemd 托管场景。
         """
         if self._harness_precheck_done:
             return
@@ -1064,7 +1068,7 @@ class FenixDaemon:
             return  # 可达：零噪音放行（2.2「可达时不播报」）
 
         env_file = PROJECT_ROOT / ".fenix" / ENV_FILE_BASENAME
-        path_dirs = {p for p in os.environ.get("PATH", "").split(":") if p}
+        path_dirs = {p for p in os.environ.get("PATH", "").split(os.pathsep) if p}
         # 自愈候选 = PATH 缺失的基线目录（已在 PATH 的目录无自愈需求）
         heal_dirs = [d for d in PATH_BASELINE_DIRS if d not in path_dirs]
         found_in = next(

@@ -681,7 +681,7 @@ function QueueRow({
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 88 }}>
           {hasChoices && <AlertAdjudicationExec alert={alert} adj={adj} onResolved={onRefresh} />}
-          <Button size="small" loading={handlingHandled} disabled={handlingHandled} onClick={() => void handleMarkHandled()}>
+          <Button size="small" loading={handlingHandled} onClick={() => void handleMarkHandled()}>
             {intl.formatMessage({ id: 'ops.alerts.markHandled' })}
           </Button>
         </div>

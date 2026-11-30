@@ -1035,7 +1035,8 @@ const SuggestedImprovementsPanel = forwardRef<
           {skippedCount > 0 && (
             <Text type="secondary">
               {t('settings.evolution.batch.skipReasons')}
-              {[...skipReasons.entries()].map(([r, n]) => t('settings.evolution.batch.skipCount', { reason: t(r), count: n })).join('、')}
+              {/* 连接标点随语言包（summarySep，同 :963 executeBatch 汇总口径）：顿号写死会在英文界面中英混排 */}
+              {[...skipReasons.entries()].map(([r, n]) => t('settings.evolution.batch.skipCount', { reason: t(r), count: n })).join(t('settings.evolution.summarySep'))}
             </Text>
           )}
           {action === 'accept' && (

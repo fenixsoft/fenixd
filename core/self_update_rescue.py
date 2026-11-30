@@ -41,7 +41,7 @@ from core.self_update import (
 )
 from core.timelib import now_utc
 
-logger = logging.getLogger("fenix.update.rescue")
+logger = logging.getLogger("fenixd.self_update_rescue")
 
 # 派生频控与判定阈值
 RESCUE_MIN_INTERVAL_S = 6 * 3600      # 同一轮事故不重复派生
@@ -325,7 +325,7 @@ def _resolve_dsh() -> Optional[list]:
     dsh = shutil.which("dsh")
     if not dsh:
         return None
-    if os.name == "nt":
+    if pal.IS_WINDOWS:
         return ["cmd", "/c", dsh]
     return [dsh]
 

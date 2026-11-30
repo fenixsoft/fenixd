@@ -5,6 +5,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { ConfigData } from '@/services/dashboard';
 import { getArbiterStatus } from '@/services/dashboard';
 import type { ArbiterStatus } from '@/services/dashboard';
+import { isEnLocale } from '@/utils/format';
 import { usePanelDirty } from '../panelDirty';
 import type { SettingsSectionHandle } from './settingsSection';
 
@@ -242,7 +243,7 @@ const ArbiterPanel = forwardRef<SettingsSectionHandle, ArbiterPanelProps>(
                     {
                       kinds: Object.entries(ledger.kinds)
                         .map(([k, n]) => `${k}×${n}`)
-                        .join('、'),
+                        .join(isEnLocale() ? ', ' : '、'),
                     },
                   )
                 : ''}
