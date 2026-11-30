@@ -32,6 +32,7 @@ export function intlText(id: string, values?: IntlTextValues): string {
   try {
     const getIntlFn = (umiMaxNs as { getIntl?: () => MinimalIntl }).getIntl;
     if (typeof getIntlFn === 'function') {
+      // [fenix-ignore:2bc65bf2384f] en-US 经 {...zhCN,...enOverrides} spread 已使 en 缺键回落中文，键全未注册由 intlIdsRegistered.test.mjs 拦截；shim 二次回退 zh 目录会掩盖守卫依赖的裸 id 第一现场信号。
       const text = getIntlFn().formatMessage({ id }, values);
       if (typeof text === 'string' && text) return text;
     }
