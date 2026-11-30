@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Optional
 
 from .browser import wait_animations_settled
-from .fs_ops import atomic_write_json
+from .fs_ops import atomic_write_json, fsync_dir
 from .path_safety import safe_component
 from .screenshot_lab import classify_screenshot, low_contrast_upper_for_scenario
 
@@ -619,7 +619,19 @@ class VisualDiffer:
         os.close(fd)
         try:
             shutil.copy(str(current_path), tmp_path)
+            # tmp 内容 fsync（对齐 fs_ops._atomic_write 口径，code-review
+            # item 9a78e7a5eb83）：copy 返回只保证数据进了页缓存，掉电重排
+            # 下 rename 目录项可能先于 PNG 内容落盘——exists() 判真进对比
+            # 路径后 io.imread 解码失败恒 error，且 error 档在
+            # _update_baseline_streaks 不累计不清零、无自动恢复通道，需人工
+            # 删基线重建。fsync 失败属异常路径（OSError），与 _atomic_write
+            # 同口径上抛并清理 tmp。
+            with open(tmp_path, "rb") as f:
+                os.fsync(f.fileno())
             os.replace(tmp_path, baseline_path)
+            # 目录项持久化（POSIX 下 os.replace 落盘 ≠ 目录项已持久化）：
+            # 复用 fs_ops.fsync_dir 共享 helper，尽力而为吞 OSError。
+            fsync_dir(baseline_path.parent)
         except OSError:
             try:
                 os.unlink(tmp_path)
