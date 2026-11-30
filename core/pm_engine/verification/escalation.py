@@ -434,6 +434,27 @@ def _guarded_verifier_enqueue(pipeline, spec_name: str) -> None:
         )
 
 
+def _try_write_error_note(
+    pipeline, spec_name: str, note: str, log_label: str
+) -> None:
+    """留痕写盘容错包裹（改道门收口族共用，code-review item d160a48f8cb0）。
+
+    收口路径向 spec 写 ``error`` 留痕不得抛穿裁决路由（与
+    _guarded_verifier_enqueue 收口容错范式对称）：update_spec 含磁盘 IO，
+    磁盘满/权限异常若上抛会沿改道门调用点中断本轮裁决——失败仅 ERROR
+    留痕，收口语义不变。``note`` 为差异化 error 文案；``log_label`` 为
+    写盘失败时的差异化日志措辞（助手补 ``: 类型: 详情`` 尾巴落日志，
+    与各收口分支原有文案逐字一致）。
+    """
+    try:
+        pipeline._context.state_machine.update_spec(spec_name, {"error": note})
+    except Exception as e:
+        pipeline._context.logger.error(
+            "pm_engine",
+            f"{log_label}: {type(e).__name__}: {e}",
+        )
+
+
 def _bump_inconclusive_attempts(pipeline, spec_name: str, spec: dict) -> int:
     """锁内原子递增 _inconclusive_attempts，失败按快照+1 降档，返回递增后计数。
 
@@ -1771,19 +1792,13 @@ def _scenario_defect_reroute_gate(
         )
         # 留痕写盘不得抛穿改道门（比照 _escalate_scenario_defect_reroute
         # 容错口径包裹）：失败仅 ERROR 留痕，收口恒返回 True 语义不变。
-        try:
-            pipeline._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "error": f"场景缺陷改道重派 judge 异常（保持 testing）：{e}",
-                },
-            )
-        except Exception as e2:
-            pipeline._context.logger.error(
-                "pm_engine",
-                f"改道重派异常留痕写盘失败 '{spec_name}'（error 未落盘，"
-                f"收口语义不变，保持 testing）: {type(e2).__name__}: {e2}",
-            )
+        _try_write_error_note(
+            pipeline,
+            spec_name,
+            f"场景缺陷改道重派 judge 异常（保持 testing）：{e}",
+            f"改道重派异常留痕写盘失败 '{spec_name}'（error 未落盘，"
+            f"收口语义不变，保持 testing）",
+        )
         return True
     finally:
         try:
@@ -1802,20 +1817,14 @@ def _scenario_defect_reroute_gate(
         )
         # 留痕写盘不得抛穿改道门（容错口径同上）：失败仅 ERROR 留痕，
         # 收口恒返回 True 语义不变。
-        try:
-            pipeline._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "error": "场景缺陷改道重派 judge 返回 None（保持 testing）："
-                    "run_planner 违反契约",
-                },
-            )
-        except Exception as e2:
-            pipeline._context.logger.error(
-                "pm_engine",
-                f"改道重派 None 留痕写盘失败 '{spec_name}'（error 未落盘，"
-                f"收口语义不变，保持 testing）: {type(e2).__name__}: {e2}",
-            )
+        _try_write_error_note(
+            pipeline,
+            spec_name,
+            "场景缺陷改道重派 judge 返回 None（保持 testing）："
+            "run_planner 违反契约",
+            f"改道重派 None 留痕写盘失败 '{spec_name}'（error 未落盘，"
+            f"收口语义不变，保持 testing）",
+        )
         return True
 
     if not reroute_judge.success:
@@ -1897,19 +1906,13 @@ def _scenario_defect_reroute_gate(
             )
             # 派发失败留痕写盘不得抛穿改道门（容错口径同上）：失败仅
             # ERROR 留痕，收口恒返回 True 语义不变。
-            try:
-                pipeline._context.state_machine.update_spec(
-                    spec_name,
-                    {
-                        "error": f"改道重派 judge 派发失败（保持 testing）：" f"{reroute_judge.error}",
-                    },
-                )
-            except Exception as e:
-                pipeline._context.logger.error(
-                    "pm_engine",
-                    f"改道派发失败留痕写盘失败 '{spec_name}'（error 未落盘，"
-                    f"收口语义不变，保持 testing）: {type(e).__name__}: {e}",
-                )
+            _try_write_error_note(
+                pipeline,
+                spec_name,
+                f"改道重派 judge 派发失败（保持 testing）：{reroute_judge.error}",
+                f"改道派发失败留痕写盘失败 '{spec_name}'（error 未落盘，"
+                f"收口语义不变，保持 testing）",
+            )
         return True
 
     # 重派结果判定（evo-verifier-result-single-source R1：统一走
@@ -1932,23 +1935,17 @@ def _scenario_defect_reroute_gate(
             reject_detail = "、".join(freeze_result.get("rejected") or [])[:400]
             # 空集拒绝留痕写盘不得抛穿改道门（容错口径同上）：失败仅 ERROR
             # 留痕，拒绝重入 + 恒返回 True 的收口语义不变。
-            try:
-                pipeline._context.state_machine.update_spec(
-                    spec_name,
-                    {
-                        "error": (
-                            f"改道重派 judge 修复后场景集为空（写前预校验整批拒绝，"
-                            f"共 {freeze_result.get('total', 0)} 条）— 拒绝本次重入，"
-                            f"保持 testing 待人工/下轮处置: {reject_detail}"
-                        ),
-                    },
-                )
-            except Exception as e:
-                pipeline._context.logger.error(
-                    "pm_engine",
-                    f"改道空集拒绝留痕写盘失败 '{spec_name}'（error 未落盘，"
-                    f"拒绝重入语义不变，保持 testing）: {type(e).__name__}: {e}",
-                )
+            _try_write_error_note(
+                pipeline,
+                spec_name,
+                (
+                    f"改道重派 judge 修复后场景集为空（写前预校验整批拒绝，"
+                    f"共 {freeze_result.get('total', 0)} 条）— 拒绝本次重入，"
+                    f"保持 testing 待人工/下轮处置: {reject_detail}"
+                ),
+                f"改道空集拒绝留痕写盘失败 '{spec_name}'（error 未落盘，"
+                f"拒绝重入语义不变，保持 testing）",
+            )
             pipeline._context.logger.error(
                 "pm_engine",
                 f"改道重派后无合法场景 '{spec_name}' — 拒绝重入，0 场景不进入"
@@ -1986,19 +1983,13 @@ def _scenario_defect_reroute_gate(
     )
     # 结果不可读留痕写盘不得抛穿改道门（容错口径同上）：失败仅 ERROR 留痕，
     # 保持 testing + 恒返回 True 的收口语义不变。
-    try:
-        pipeline._context.state_machine.update_spec(
-            spec_name,
-            {
-                "error": "改道重派 judge 结果不可读（保持 testing，等待下轮重验）",
-            },
-        )
-    except Exception as e:
-        pipeline._context.logger.error(
-            "pm_engine",
-            f"改道结果不可读留痕写盘失败 '{spec_name}'（error 未落盘，"
-            f"收口语义不变，保持 testing）: {type(e).__name__}: {e}",
-        )
+    _try_write_error_note(
+        pipeline,
+        spec_name,
+        "改道重派 judge 结果不可读（保持 testing，等待下轮重验）",
+        f"改道结果不可读留痕写盘失败 '{spec_name}'（error 未落盘，"
+        f"收口语义不变，保持 testing）",
+    )
     return True
 
 
@@ -2024,24 +2015,18 @@ def _escalate_scenario_defect_reroute(
         # update_spec 含磁盘 IO，磁盘满/权限异常若上抛会沿改道门调用点中断
         # 本轮 judge 裁决——比照 _escalate_inconclusive_parking 容错口径包裹，
         # 写盘失败仅 ERROR 留痕，不改本收口恒返回 True 的语义。
-        try:
-            pipeline._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "error": (
-                        f"场景缺陷改道重入轮重跑失败集与改道前同批（改道前 "
-                        f"{len(prev_failed)} 个失败场景无一被修复）— 判改道无效，"
-                        f"提前止损升级人工裁决，spec 保持 testing，不再消耗剩余"
-                        f"改道预算"
-                    ),
-                },
-            )
-        except Exception as e:
-            pipeline._context.logger.error(
-                "pm_engine",
-                f"改道止损升级写盘失败 '{spec_name}'（error 留痕未落盘，"
-                f"SIGNAL/告警仍照常发出）: {type(e).__name__}: {e}",
-            )
+        _try_write_error_note(
+            pipeline,
+            spec_name,
+            (
+                f"场景缺陷改道重入轮重跑失败集与改道前同批（改道前 "
+                f"{len(prev_failed)} 个失败场景无一被修复）— 判改道无效，"
+                f"提前止损升级人工裁决，spec 保持 testing，不再消耗剩余"
+                f"改道预算"
+            ),
+            f"改道止损升级写盘失败 '{spec_name}'（error 留痕未落盘，"
+            f"SIGNAL/告警仍照常发出）",
+        )
         pipeline._context.logger.error(
             "pm_engine",
             f"场景缺陷改道同批失败止损 '{spec_name}'（深度 {_repair_depth}）— "
@@ -2096,23 +2081,17 @@ def _escalate_scenario_defect_reroute(
     # update_spec 含磁盘 IO，磁盘满/权限异常若上抛会沿改道门调用点中断本轮
     # judge 裁决——比照 _escalate_inconclusive_parking 容错口径包裹，写盘失败
     # 仅 ERROR 留痕，不改本收口恒返回 True 的语义。
-    try:
-        pipeline._context.state_machine.update_spec(
-            spec_name,
-            {
-                "error": (
-                    f"{escalate_head}（实际改道 {_repair_depth} 轮），"
-                    f"仍为纯场景缺陷（product-bug=0）— 已升级人工裁决，spec 保持"
-                    f"testing，不再消耗实现轮预算"
-                ),
-            },
-        )
-    except Exception as e:
-        pipeline._context.logger.error(
-            "pm_engine",
-            f"改道预算耗尽升级写盘失败 '{spec_name}'（error 留痕未落盘，"
-            f"SIGNAL/告警仍照常发出）: {type(e).__name__}: {e}",
-        )
+    _try_write_error_note(
+        pipeline,
+        spec_name,
+        (
+            f"{escalate_head}（实际改道 {_repair_depth} 轮），"
+            f"仍为纯场景缺陷（product-bug=0）— 已升级人工裁决，spec 保持"
+            f"testing，不再消耗实现轮预算"
+        ),
+        f"改道预算耗尽升级写盘失败 '{spec_name}'（error 留痕未落盘，"
+        f"SIGNAL/告警仍照常发出）",
+    )
     pipeline._context.logger.error(
         "pm_engine",
         f"{escalate_head} '{spec_name}'（实际改道 {_repair_depth} 轮）— "
