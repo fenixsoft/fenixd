@@ -263,6 +263,15 @@ class H18UpdateRoutesMixin:
         if phase not in ("success", "failed"):
             self._json({"ok": True, "dismissed": False})
             return
+        # 写前重读复核（code-review item 7fcc68c4f1f6）：快照判终态与置
+        # idle 落盘之间若新一轮 apply 恰好受理（phase 已翻 queued/running），
+        # 放弃本次清卡——apply 段是整段覆盖写，无条件置 idle 会把在飞编排
+        # 相位抹掉。复核不过回既有 dismissed=False 形态（幂等语义不变），
+        # 竞态窗口收敛到复核读与 mark_apply_phase 落盘之间。
+        cur = ((read_status() or {}).get("apply") or {}).get("phase")
+        if cur not in ("success", "failed"):
+            self._json({"ok": True, "dismissed": False})
+            return
         try:
             mark_apply_phase("idle")
         except Exception:  # noqa: BLE001 — 台账写面异常固定文案
