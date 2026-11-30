@@ -933,6 +933,27 @@ def _read_fail_rounds(entry: dict) -> int:
         return 0
 
 
+def _safe_read_one(state_machine, spec_name: str, logger, where: str) -> dict:
+    """容错读取单条 spec 状态（reclassify_infra_rounds 读侧统一降级）。
+
+    read_one 经 read_all 直读 STATE.md，磁盘 IO/权限异常会直接穿出，破坏
+    reclassify_infra_rounds docstring 承诺的 dict 返回契约（{ok, fail_rounds,
+    status, applied}）。读失败按空条目降级继续（不新增失败返回形态，调用方
+    解构不变），warning 留排查线索——防御口径对齐同函数 admin_store 读侧
+    既有降级（code-review item 42f26cb5124b）。
+    """
+    try:
+        return state_machine.read_one(spec_name) or {}
+    except Exception as e:
+        if logger is not None:
+            logger.warning(
+                "pm_engine",
+                f"infra 回拨读 STATE.md 失败（按空条目继续）'{spec_name}' "
+                f"({where}): {type(e).__name__}: {e}",
+            )
+        return {}
+
+
 def reclassify_infra_rounds(
     project_root,
     state_machine,
@@ -975,7 +996,7 @@ def reclassify_infra_rounds(
         # 早退分支同样补 status（code-review item 9ef7cac1f57a）：对齐
         # docstring 返回契约 {ok, fail_rounds, status, applied}，避免按键
         # 直取的调用方 KeyError。
-        entry = state_machine.read_one(spec_name) or {}
+        entry = _safe_read_one(state_machine, spec_name, logger, "n<=0 早退")
         return {
             "ok": False,
             "reason": "n must be > 0",
@@ -1034,7 +1055,7 @@ def reclassify_infra_rounds(
         None,
     )
     if applied_rec is not None:
-        entry = state_machine.read_one(spec_name) or {}
+        entry = _safe_read_one(state_machine, spec_name, logger, "幂等短路")
         current_now = _read_fail_rounds(entry)
         # ── 幂等短路前的对账补偿（code-review item de7798915398）──
         # append 落盘后、扣减/解冻收尾写完成前进程中断时，纯短路会让半态
@@ -1087,7 +1108,7 @@ def reclassify_infra_rounds(
         }
 
     # ── 读当前值 ──
-    entry = state_machine.read_one(spec_name) or {}
+    entry = _safe_read_one(state_machine, spec_name, logger, "主路径扣减前读值")
     current = _read_fail_rounds(entry)
     applied = min(n, current)
     new_fail_rounds = current - applied
