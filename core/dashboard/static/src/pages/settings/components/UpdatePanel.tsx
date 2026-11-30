@@ -163,7 +163,13 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   }, [intl, message]);
 
   // 自动检查开关（update.enabled）：保存即生效，本地同步布尔驱动 Switch
+  // 重入守卫（同 mirrorInFlight 口径）：antd Switch 的 loading 不禁点击，
+  // 同帧双击可并发两个写盘请求、成功 toast 弹两条——ref 同帧写读原子短路。
+  const autoCheckInFlight = useRef(false);
+
   const applyAutoCheck = useCallback(async (value: boolean) => {
+    if (autoCheckInFlight.current) return;
+    autoCheckInFlight.current = true;
     setAutoSaving(true);
     try {
       const res = await setUpdateAutoCheck(value);
@@ -174,6 +180,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         e instanceof ApiError ? e.message : intl.formatMessage({ id: 'ops.update.networkError' }),
       );
     } finally {
+      autoCheckInFlight.current = false;
       setAutoSaving(false);
     }
   }, [intl, message]);
@@ -331,7 +338,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       start: 'ops.update.stage.start',
       cleanup: 'ops.update.stage.cleanup',
     };
-    const stageOrder = ['staging', 'stop', 'swap', 'swap', 'start', 'cleanup'];
+    const stageOrder = ['staging', 'stop', 'swap', 'start', 'cleanup'];
     const doneCount = (a.stages ?? []).filter((s) => s.ok).length;
     const currentStage = stageOrder[Math.min(doneCount, stageOrder.length - 1)];
     const stageLabel = (name: string) =>
