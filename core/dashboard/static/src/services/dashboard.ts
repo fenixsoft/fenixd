@@ -3803,3 +3803,14 @@ export function rebindDesktopPlugins(): Promise<{
     detail?: string;
   }>('/api/update/desktop-rebind', { method: 'POST' });
 }
+
+/** 清理「更新完成」卡（把 status 的 apply success 段落回 idle——清卡即
+ *  持久，重开页面不再回显；进行中/失败段拒清，幂等）。 */
+export function dismissUpdateDone(): Promise<{
+  ok: boolean;
+  dismissed: boolean;
+}> {
+  return request<{ ok: boolean; dismissed: boolean }>('/api/update/dismiss', {
+    method: 'POST',
+  });
+}

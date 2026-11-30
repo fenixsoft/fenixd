@@ -493,6 +493,50 @@ class TestDesktopRebindRoute:
         assert body["status"] == "success"
 
 
+class TestUpdateDismissRoute:
+    """清理「更新完成」卡（m04956）：apply success 段落回 idle——清卡即
+    持久；进行中/失败段拒清；幂等。"""
+
+    def test_dismiss_success_phase(self, server_fx, update_env):
+        _, srv = server_fx
+        _write_status(update_env, {"apply": {"phase": "success",
+                                             "version": "v0.2.22"}})
+        status, body = srv.post_json("/api/update/dismiss", None)
+        assert status == 200
+        assert body == {"ok": True, "dismissed": True}
+        import json
+        st = json.loads((update_env / "status.json").read_text(encoding="utf-8"))
+        assert st["apply"]["phase"] == "idle"
+
+    def test_dismiss_running_refused(self, server_fx, update_env):
+        # 在飞编排绝不可被清卡动作抹掉
+        _, srv = server_fx
+        _write_status(update_env, {"apply": {"phase": "running"}})
+        status, body = srv.post_json("/api/update/dismiss", None)
+        assert status == 200
+        assert body["dismissed"] is False
+        import json
+        st = json.loads((update_env / "status.json").read_text(encoding="utf-8"))
+        assert st["apply"]["phase"] == "running"
+
+    def test_dismiss_failed_refused(self, server_fx, update_env):
+        # 失败面必须被看见：failed 卡不设清理口
+        _, srv = server_fx
+        _write_status(update_env, {"apply": {"phase": "failed"}})
+        status, body = srv.post_json("/api/update/dismiss", None)
+        assert status == 200
+        assert body["dismissed"] is False
+        import json
+        st = json.loads((update_env / "status.json").read_text(encoding="utf-8"))
+        assert st["apply"]["phase"] == "failed"
+
+    def test_dismiss_idempotent_no_apply(self, server_fx, update_env):
+        _, srv = server_fx
+        status, body = srv.post_json("/api/update/dismiss", None)
+        assert status == 200
+        assert body == {"ok": True, "dismissed": False}
+
+
 class TestUpdateAutoCheckRoute:
     """自动检查开关（2026-11-30 用户实测反馈：更新表格后需要开关）。"""
 

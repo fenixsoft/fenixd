@@ -454,6 +454,9 @@ def _post_update_mirror(s, p, q, m):
 def _post_update_desktop_rebind(s, p, q, m):
     s._api_update_desktop_rebind_post(q)
 
+def _post_update_dismiss(s, p, q, m):
+    s._api_update_dismiss_post(q)
+
 def _post_update_auto_check(s, p, q, m):
     s._api_update_auto_check_post(q)
 
@@ -853,6 +856,9 @@ _API_POST_ROUTES = [
     # 自动检查开关（2026-11-30 用户实测反馈）：写用户级 config.yaml 的
     # update.enabled（非布尔 400 + invalid-enabled 机器码）
     ("exact", "/api/update/auto-check", _post_update_auto_check),
+    # 清理「更新完成」卡（m04956）：apply success 段落回 idle——清卡即
+    # 持久；进行中/失败段拒清
+    ("exact", "/api/update/dismiss", _post_update_dismiss),
     # 裸 endswith（4 个，MUST 排最后——保留顺序陷阱）
     # suffix handler 的 m 恒为 True（_route_match 对 suffix 返回布尔标识而非
     # Match 对象），不得消费

@@ -6,6 +6,7 @@ import {
   ApiError,
   applyUpdate,
   checkUpdate,
+  dismissUpdateDone,
   getUpdateMirror,
   getUpdateStatus,
   rebindDesktopPlugins,
@@ -197,6 +198,18 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     }
   }, [intl, message]);
 
+  // 清理「更新完成」卡（m04956）：POST dismiss 把 success 段落回 idle，
+  // 之后 load() 拉新状态——卡片持久消失，重开页面不再回显。清理失败静默
+  // （Alert 自身已视觉关闭，重新进入页面时若仍在可再点 X）。
+  const handleDismissDone = useCallback(async () => {
+    try {
+      await dismissUpdateDone();
+    } catch {
+      // 静默：台账写面失败下次 load 仍会回显，可重试
+    }
+    await load();
+  }, []);
+
   const handleApply = useCallback(() => {
     modal.confirm({
       title: intl.formatMessage({ id: 'ops.update.confirmTitle' }),
@@ -257,6 +270,8 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         <Alert
           type="success"
           showIcon
+          closable
+          onClose={() => void handleDismissDone()}
           message={intl.formatMessage({ id: 'ops.update.done' }, { version: a.version ?? '' })}
           description={
             <>
@@ -359,9 +374,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       {/* 设置页面板同构（MiscSettingsPanel 先例）：h3 节标题 + 次要说明置于
           卡外，内容收纳进 Card——原运维页裸排布局（Alert/Descriptions 直接铺
           页面）迁入设置页后按同域口径收拢；apply 编排状态（成功/失败 Alert、
-          进行中 Timeline 卡）保持在主卡之后堆叠呈现 */}
+          进行中 Timeline 卡）置于检查卡**上方**（m04956：完成卡在检查卡上，
+          先看到上次结果再看检查面；成功卡带清理 X） */}
       <h3>{intl.formatMessage({ id: 'ops.update.sectionTitle' })}</h3>
       <Text type="secondary">{intl.formatMessage({ id: 'ops.update.sectionDesc' })}</Text>
+      {renderApplyState(apply)}
       <Card style={{ marginTop: 12 }}>
         {!data?.checked ? (
           <Alert
@@ -594,7 +611,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
           {intl.formatMessage({ id: 'ops.update.statusFileNote' })}
         </Typography.Text>
       </Card>
-      {renderApplyState(apply)}
     </div>
   );
 }
