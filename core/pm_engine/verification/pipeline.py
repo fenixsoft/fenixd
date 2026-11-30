@@ -1809,13 +1809,21 @@ class VerificationPipeline:
                 return
             # tester_run 与 _apply_verified 同类阻断分支同口径（code-review item
             # 28e2f027965e）：阻断轮亦留 run 关联，dashboard/排障不错失采纳路径。
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+            # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "tester_run": judge_result.run_id,
                     "error": report_blocker,
                 },
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"主路径 bug-found 报告闸门阻断写盘失败：update_spec 返回"
+                    f" False（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
+                    f"spec 仍停留 testing",
+                )
             self._context.logger.error(
                 "pm_engine",
                 f"验证报告闸门: '{spec_name}' 阻止推进 bug-found — {report_blocker}",
@@ -1876,7 +1884,11 @@ class VerificationPipeline:
                 f"'{spec_name}' — 保留原状，不覆写字段、不派生 fix",
             )
             return
-        self._context.state_machine.update_spec(
+        # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+        # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败——
+        # 如实留痕，不改处置结论（bug-found 状态已由 transition 生效，
+        # tester_run/error/复位字段缺失可由 dashboard/台账对账）。
+        if not self._context.state_machine.update_spec(
             spec_name,
             {
                 "tester_run": judge_result.run_id,
@@ -1893,7 +1905,13 @@ class VerificationPipeline:
                 # 判定（非 inconclusive），降档并行度同轮复位。
                 "_verify_parallel_override": None,
             },
-        )
+        ):
+            self._context.logger.warning(
+                "pm_engine",
+                f"主路径 bug-found 采纳写盘失败：update_spec 返回 False"
+                f"（条目缺失/原子写失败）'{spec_name}' — tester_run/error/"
+                f"复位字段未落盘（bug-found 状态已由 transition 生效）",
+            )
         # 裁决采纳后落盘 verdict 稳定性轮次（judge-rerun-stability R1）
         self._record_verdict_adoption(spec_name, "bug-found", report)
         # 本轮场景集变更小节追加到验证报告（spec 需求 2.3）
@@ -1997,13 +2015,21 @@ class VerificationPipeline:
             if _discard_if_not_testing(self, spec_name, judge_result, "verified"):
                 return
             # 不完整：按 verifier 失败处理，写 error 摘要，不晋级 verified
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+            # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "tester_run": judge_result.run_id,
                     "error": vblocker,
                 },
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"主路径 verified 进度核对阻断写盘失败：update_spec 返回"
+                    f" False（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
+                    f"spec 仍停留 testing",
+                )
             self._context.logger.warning(
                 "pm_engine",
                 f"验证未完成 '{spec_name}'，阻止晋级 verified: {vblocker}",
@@ -2016,13 +2042,21 @@ class VerificationPipeline:
             # 写点及 plan-ready 分支同款 _discard_if_not_testing）。
             if _discard_if_not_testing(self, spec_name, judge_result, "verified"):
                 return
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+            # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "tester_run": judge_result.run_id,
                     "error": report_blocker,
                 },
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"主路径 verified 报告闸门阻断写盘失败：update_spec 返回"
+                    f" False（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
+                    f"spec 仍停留 testing",
+                )
             self._context.logger.error(
                 "pm_engine",
                 f"验证报告闸门: '{spec_name}' 阻止晋级 verified — {report_blocker}",
@@ -2056,7 +2090,11 @@ class VerificationPipeline:
                 f"'{spec_name}' — 保留原状，不覆写字段、不推进收尾",
             )
             return
-        self._context.state_machine.update_spec(
+        # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+        # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败——
+        # 如实留痕，不改处置结论（verified transition 已生效，收尾链照常
+        # 继续；tester_run/error 清零复位字段缺失可由台账对账）。
+        if not self._context.state_machine.update_spec(
             spec_name,
             {
                 "tester_run": judge_result.run_id,
@@ -2069,7 +2107,13 @@ class VerificationPipeline:
                 # 字段演进只改该表，清零键序与单字段语义注释同在表内。
                 **VERIFIED_RESET_FIELDS,
             },
-        )
+        ):
+            self._context.logger.warning(
+                "pm_engine",
+                f"主路径 verified 收口字段写盘失败：update_spec 返回"
+                f" False（条目缺失/原子写失败）'{spec_name}' — "
+                f"tester_run/error 清零复位字段未落盘（transition 已生效）",
+            )
         # 裁决采纳后落盘 verdict 稳定性轮次（judge-rerun-stability R1）
         self._record_verdict_adoption(spec_name, "verified", report)
         # 失败历史侧车随 verified 终态清空（fix-verdict-retry-misattribution D6）
@@ -4597,7 +4641,10 @@ class VerificationPipeline:
                         self, spec_name, None, "planner-invalid-output"
                     ):
                         return
-                    self._context.state_machine.update_spec(
+                    # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy
+                    # 车道 68e657c999fe/46a958493b68 口径）：False = 条目缺失/
+                    # 原子写失败——WARNING 留痕，不改降级处置结论。
+                    if not self._context.state_machine.update_spec(
                         spec_name,
                         {
                             "error": (
@@ -4606,7 +4653,13 @@ class VerificationPipeline:
                                 f"— 降级旧版验证流程"
                             ),
                         },
-                    )
+                    ):
+                        self._context.logger.warning(
+                            "pm_engine",
+                            f"主路径 planner 无效产出写盘失败：update_spec 返回"
+                            f" False（条目缺失/原子写失败）'{spec_name}' — "
+                            f"error 未落盘",
+                        )
                     self._context.logger.error(
                         "pm_engine",
                         f"Planner 未生成有效场景 '{spec_name}'（status={plan_status_text}，"
@@ -4978,7 +5031,9 @@ class VerificationPipeline:
             # error/tester_run。
             if _discard_if_not_testing(self, spec_name, verdict_judge_run, verifier_status):
                 return
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 0e6e822b6a92，对齐 legacy 车道
+            # 68e657c999fe/46a958493b68 口径）：False = 条目缺失/原子写失败。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "tester_run": verdict_judge_run.run_id,
@@ -4987,7 +5042,13 @@ class VerificationPipeline:
                         f"（场景计划裁决不按通过收口），保持 testing 待重验"
                     ),
                 },
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"主路径 plan-ready 拦截写盘失败：update_spec 返回 False"
+                    f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
+                    f"spec 仍停留 testing",
+                )
             self._context.logger.warning(
                 "pm_engine",
                 f"验证未完成 '{spec_name}'：plan-ready 裁决不按通过收口"
