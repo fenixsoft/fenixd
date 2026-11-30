@@ -815,7 +815,23 @@ class SpecReviewManager:
                     f"评审 run exit code 失败但产物已落盘，优先按产物消费"
                     f"（error={run_err}）: {spec_name}",
                 )
-                self.consume_review_result(spec_name, run_started_at=attempt_started_at)
+                # 消费失败留痕（code-review item 010d33da308c）：与主路径
+                # （④ 机械收口段）同口径——consume_review_result 在「SPEC
+                # 条目已被删除」或「reviewer_run 锚点已被并发清除为空」时
+                # 静默 return False，产物优先路径下合法评审产物已落盘但
+                # 无人消费，spec 停在 reviewing 由 recovery 重派再烧一轮
+                # LLM。补 WARNING 使「结果在但消费被跳过」可从组件日志
+                # 直接定位。返回值语义不变：仍按产物消费收工（True）。
+                consumed = self.consume_review_result(
+                    spec_name, run_started_at=attempt_started_at
+                )
+                if not consumed:
+                    self.logger.warning(
+                        "spec_review",
+                        f"产物优先路径消费失败（结果已落盘但未消费）: {spec_name} "
+                        f"result={spec_review_result_path(self.project_root, spec_name)}；"
+                        "子因：SPEC 条目已被删除，或 reviewer_run 锚点已被并发清除为空",
+                    )
                 return True
 
             # ③ 产物不合法 → 走既有重试语义（attempt 递增）
