@@ -20,7 +20,7 @@
  */
 import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Radio, Select, Spin, Tag, Timeline } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 // 文案经 useIntl / getIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案
 // 迁 i18n 目录；sevTag/outcomeChips 等模块级纯函数渲染期取值走 getIntl）
 import { getIntl, useIntl } from '@umijs/max';
@@ -261,6 +261,18 @@ function outcomeChips(s: ChainSignatureQuota) {
   return chips;
 }
 
+// fix e68e3a3cb707: 可点行/下钻元素补键盘可达——对齐本页 anchorActivate 助手
+// （activities/index.tsx fix 15e5748a5a7c）与 OrgGrid LaneActionRow 口径：
+// Enter/Space 激活，Space preventDefault 防激活同时滚动页面
+function keyActivate(handler: () => void) {
+  return (e: ReactKeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handler();
+    }
+  };
+}
+
 // ── 上升件行（人工队列 / 全量共用，原型 EscRow） ──
 
 function EscRow({
@@ -287,6 +299,9 @@ function EscRow({
   return (
     <div
       onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={keyActivate(onClick)}
       style={{ padding: '10px 14px', cursor: 'pointer', ...style }}
       onMouseEnter={(e) => (e.currentTarget.style.background = T.hover)}
       onMouseLeave={(e) => (e.currentTarget.style.background = '')}
@@ -1000,6 +1015,9 @@ export default function ChainPanel({
                   <div
                     key={it.chain_id || it.signature || `in-flight-${i}`}
                     onClick={() => openRunView(it)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={keyActivate(() => openRunView(it))}
                     onMouseEnter={(e) => (e.currentTarget.style.background = T.hover)}
                     onMouseLeave={(e) => (e.currentTarget.style.background = '')}
                     style={{
@@ -1143,6 +1161,9 @@ export default function ChainPanel({
                               e.stopPropagation();
                               openSig(s);
                             }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={keyActivate(() => openSig(s))}
                           >
                             {sigDisplay}
                           </span>

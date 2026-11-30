@@ -1263,8 +1263,11 @@ class H0BaseMixin:
                 except Exception:
                     pass
 
-    def _read_body_bytes_with_timeout(self, size: int) -> bytes:
+    def _read_body_bytes_with_timeout(self, size: int, reader=None) -> bytes:
         """rfile.read 的局部读超时包装（code-review item c8eb14f69a14）。
+
+        reader 缺省为 rfile.read；chunked 解码路径（code-review item
+        7a5d9660665f）传入 rfile.readline，逐行读取复用同一超时纪律。
 
         settimeout 只约束单次 recv 等待（与 llm_health 同一口径）：覆盖本条目
         场景「发送部分字节后停滞」（停滞中的 recv 到点抛 socket.timeout），
@@ -1286,7 +1289,7 @@ class H0BaseMixin:
                 or original_timeout > self._BODY_READ_TIMEOUT_SECONDS
             ):
                 conn.settimeout(self._BODY_READ_TIMEOUT_SECONDS)
-            return self.rfile.read(size)
+            return (reader or self.rfile.read)(size)
         except (socket.timeout, TimeoutError, BlockingIOError):
             # BlockingIOError（非阻塞残留场景的防御，f4683d58df07）：与超时
             # 分支同口径置 close_connection=True，半截残留随连接关闭作废。
@@ -1305,16 +1308,28 @@ class H0BaseMixin:
         并返回 None。全程置 close_connection=True：分块请求一律不复用连接，
         解码残留（含 trailer 段解析偏差）随连接关闭作废，杜绝 BUG-01 同类
         keep-alive 失步。大小上限与 _read_json_body 的 Content-Length 路径
-        同源（MAX_POST_BODY）。
+        同源（MAX_POST_BODY）。全部读取（chunk-size 行/块数据/块终止符/
+        trailer 行）经 _read_body_bytes_with_timeout 的 30 秒局部读超时
+        （code-review item 7a5d9660665f）：客户端发出合法 chunk-size 行后
+        停滞不再无限期占用 worker 线程，超时上抛由下方既有 408 分支统一
+        处置，与 Content-Length 路径（c8eb14f69a14）同口径。
         """
         from core.dashboard import server as _server_mod
         max_body = getattr(_server_mod, "MAX_POST_BODY", 256 * 1024)
+        # trailer 段字节上界：逐次读超时管不住「快速滴漏、永不出现空行」的
+        # trailer 行（每行都在 30 秒窗口内到达），无上界 while True 仍可让
+        # worker 线程滞留；超界按报文分帧畸形走既有 ValueError→400 分支。
+        max_trailer_bytes = 8192
         self.close_connection = True
         chunks: list[bytes] = []
         total = 0
+
+        def _timed_readline(limit: int) -> bytes:
+            return self._read_body_bytes_with_timeout(limit, self.rfile.readline)
+
         try:
             while True:
-                size_line = self.rfile.readline(1024)
+                size_line = _timed_readline(1024)
                 if not size_line:
                     raise ConnectionError("truncated chunk-size line")
                 size_str = size_line.strip().split(b";", 1)[0]
@@ -1322,22 +1337,26 @@ class H0BaseMixin:
                 if size < 0:
                     raise ValueError("negative chunk size")
                 if size == 0:
-                    # 最后一块：读到 trailer 段结束（空行）为止
+                    # 最后一块：读到 trailer 段结束（空行）为止（带上界）
+                    trailer_total = 0
                     while True:
-                        trailer = self.rfile.readline(1024)
+                        trailer = _timed_readline(1024)
                         if trailer in (b"\r\n", b"\n", b""):
                             break
+                        trailer_total += len(trailer)
+                        if trailer_total > max_trailer_bytes:
+                            raise ValueError("oversized trailer section")
                     break
                 total += size
                 if total > max_body:
                     self._error(413, "Request body too large")
                     return None
-                data = self.rfile.read(size)
+                data = self._read_body_bytes_with_timeout(size)
                 if data is None or len(data) < size:
                     raise ConnectionError("truncated chunk data")
                 chunks.append(data)
                 # 每块数据后的 CRLF
-                if self.rfile.readline(1024) not in (b"\r\n", b"\n"):
+                if _timed_readline(1024) not in (b"\r\n", b"\n"):
                     raise ValueError("missing chunk terminator")
             return b"".join(chunks)
         except ValueError:

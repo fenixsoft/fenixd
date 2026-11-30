@@ -783,6 +783,11 @@ export default function OrgGrid({
       if (!cont || !team) return;
       const cb = cont.getBoundingClientRect();
       const tb = team.getBoundingClientRect();
+      // 映射源按当前分区数截断：zoneRefs 只写不清，分区数收缩（项目筛选
+      // 等，组件未卸载）时数组 length 残留旧渲染槽位，先截断再量取，杜绝
+      // 任何与当前渲染错位的陈旧引用画出幽灵连线（code-review b676fecbdc81）
+      const zonesNow = data?.zones;
+      zoneRefs.current.length = Array.isArray(zonesNow) ? zonesNow.length : 0;
       const x1 = tb.left + tb.width / 2 - cb.left;
       const y1 = tb.bottom - cb.top;
       setLinks(
@@ -1078,7 +1083,13 @@ export default function OrgGrid({
               alignItems: 'start',
             }}
           >
-            {zones.map((z, i) => (
+            {zones.map((z, i) => {
+              // 分区内 cards 同口径兜底：缺 cards / 漂移为非数组的分区按零
+              // 卡片渲染（同 PipelineBoard col.cards 先例），与上方 zones 兜
+              // 底针对的契约漂移同源，直读 .map 会抛 TypeError 整屏崩溃
+              // （code-review 55132506a89f）
+              const cards = Array.isArray(z.cards) ? z.cards : [];
+              return (
               <section
                 key={z.zone}
                 ref={(el) => {
@@ -1097,7 +1108,7 @@ export default function OrgGrid({
                   {z.zone}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {z.cards.map((c) => {
+                  {cards.map((c) => {
                     // 该车道轮次派生（嵌套三元展开为 if/else 局部变量：项目
                     // 清单禁嵌套三元，code-review item 97ea9c6cbb9c）——
                     // 判序与原三元链一致（先 specSel 后 specRunsForSel），
@@ -1119,7 +1130,8 @@ export default function OrgGrid({
                   })}
                 </div>
               </section>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

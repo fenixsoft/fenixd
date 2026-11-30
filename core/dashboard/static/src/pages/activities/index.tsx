@@ -410,6 +410,59 @@ function anchorActivate(handler: () => void) {
   };
 }
 
+// 「已解决」「已失效」两折叠组共用的紧凑行渲染（fix 96c8a9acf748：两段 map
+// 原近乎逐行复制，收编单源防增改字段须双处同改的漂移面）。已失效态按数据
+// 推导（handled_by === 'superseded'）而非组内恒值复制：Tag 色/文案与撤销
+// 入口由此单点表达，行为与原两段逐一等价（resolvedOnly 组该判定恒 false、
+// superseded 组恒 true 由上游 filter 保证）。
+function MobileClosedAlertRow({
+  a,
+  onRevertSupersede,
+}: {
+  a: AlertItem;
+  onRevertSupersede: (a: AlertItem) => void;
+}) {
+  const intl = useIntl();
+  const pal = useDshPalette();
+  const isSuperseded = a.handled_by === 'superseded';
+  return (
+    <div style={{ display: 'flex', gap: 10, padding: '7px 0', alignItems: 'center' }}>
+      <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }} color={isSuperseded ? 'default' : 'green'}>
+        {isSuperseded
+          ? intl.formatMessage({ id: 'ops.alerts.superseded' })
+          : intl.formatMessage({ id: 'ops.alerts.resolved' })}
+      </Tag>
+      <span
+        style={{
+          fontSize: 12.5,
+          minWidth: 0,
+          flex: 1,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {a.description || a.id}
+      </span>
+      {hasNarrativeReport(a) ? <AlertReportButton text={a.narrative.text} /> : null}
+      {isSuperseded ? (
+        <a
+          role="button"
+          tabIndex={0}
+          onClick={() => onRevertSupersede(a)}
+          onKeyDown={anchorActivate(() => onRevertSupersede(a))}
+          style={{ fontSize: 12, flexShrink: 0 }}
+        >
+          {intl.formatMessage({ id: 'ops.alerts.revertSupersede' })}
+        </a>
+      ) : null}
+      <span style={{ fontSize: 12, color: pal.activityFallbackText, flexShrink: 0 }}>
+        {fmtDate(a.handled_at || a.created, { withYear: false })}
+      </span>
+    </div>
+  );
+}
+
 // 告警记录移动 pane（prototype/m-ops.html r2）：未处理直接行 +「已解决」「已失效」
 // 两个紧凑折叠组（已解决默认展开；已失效默认收起，对齐桌面 Collapse 的弱化呈现；
 // 报告入口保留）；桌面 List+Collapse 不变
@@ -462,45 +515,9 @@ function MobileAlertPane({
               : intl.formatMessage({ id: 'ops.alerts.resolvedCount' }, { count: resolvedOnly.length })}
           </a>
           {resolvedOpen
-            ? resolvedOnly.map((a) => {
-                const isSuperseded = a.handled_by === 'superseded';
-                return (
-                  <div key={a.id} style={{ display: 'flex', gap: 10, padding: '7px 0', alignItems: 'center' }}>
-                    <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }} color={isSuperseded ? 'default' : 'green'}>
-                      {isSuperseded
-                        ? intl.formatMessage({ id: 'ops.alerts.superseded' })
-                        : intl.formatMessage({ id: 'ops.alerts.resolved' })}
-                    </Tag>
-                    <span
-                      style={{
-                        fontSize: 12.5,
-                        minWidth: 0,
-                        flex: 1,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {a.description || a.id}
-                    </span>
-                    {hasNarrativeReport(a) ? <AlertReportButton text={a.narrative.text} /> : null}
-                    {isSuperseded ? (
-                      <a
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onRevertSupersede(a)}
-                        onKeyDown={anchorActivate(() => onRevertSupersede(a))}
-                        style={{ fontSize: 12, flexShrink: 0 }}
-                      >
-                        {intl.formatMessage({ id: 'ops.alerts.revertSupersede' })}
-                      </a>
-                    ) : null}
-                    <span style={{ fontSize: 12, color: pal.activityFallbackText, flexShrink: 0 }}>
-                      {fmtDate(a.handled_at || a.created, { withYear: false })}
-                    </span>
-                  </div>
-                );
-              })
+            ? resolvedOnly.map((a) => (
+                <MobileClosedAlertRow key={a.id} a={a} onRevertSupersede={onRevertSupersede} />
+              ))
             : null}
         </div>
       ) : null}
@@ -518,45 +535,9 @@ function MobileAlertPane({
             {intl.formatMessage({ id: 'ops.alerts.supersededGroup' }, { count: superseded.length })}
           </a>
           {supersededOpen
-            ? superseded.map((a) => {
-                const isSuperseded = a.handled_by === 'superseded';
-                return (
-                  <div key={a.id} style={{ display: 'flex', gap: 10, padding: '7px 0', alignItems: 'center' }}>
-                    <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }} color={isSuperseded ? 'default' : 'green'}>
-                      {isSuperseded
-                        ? intl.formatMessage({ id: 'ops.alerts.superseded' })
-                        : intl.formatMessage({ id: 'ops.alerts.resolved' })}
-                    </Tag>
-                    <span
-                      style={{
-                        fontSize: 12.5,
-                        minWidth: 0,
-                        flex: 1,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {a.description || a.id}
-                    </span>
-                    {hasNarrativeReport(a) ? <AlertReportButton text={a.narrative.text} /> : null}
-                    {isSuperseded ? (
-                      <a
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onRevertSupersede(a)}
-                        onKeyDown={anchorActivate(() => onRevertSupersede(a))}
-                        style={{ fontSize: 12, flexShrink: 0 }}
-                      >
-                        {intl.formatMessage({ id: 'ops.alerts.revertSupersede' })}
-                      </a>
-                    ) : null}
-                    <span style={{ fontSize: 12, color: pal.activityFallbackText, flexShrink: 0 }}>
-                      {fmtDate(a.handled_at || a.created, { withYear: false })}
-                    </span>
-                  </div>
-                );
-              })
+            ? superseded.map((a) => (
+                <MobileClosedAlertRow key={a.id} a={a} onRevertSupersede={onRevertSupersede} />
+              ))
             : null}
         </div>
       ) : null}

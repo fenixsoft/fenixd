@@ -183,6 +183,12 @@ def ensure_agent_config_dir(
     留痕（本次 run 子代理 tier 映射沿用现有内容，主车道 ANTHROPIC_MODEL
     经进程 env 注入不受影响）；模型无关内容有漂移（旧版/schema/plugins/
     hooks/损坏）仍走原子重写自愈，存量目录的映射升级路径不变。
+
+    「先写者胜出」非零窗保证（code-review item 593fdcb4a3f6）：仲裁分支与
+    首建判定都基于函数入口的读取快照，首建竞态窗口内后完成者本可无留痕
+    覆盖先写者。写入路径在 rename 前重读现态收窄窗口（重读仍为异模型
+    owner 且模型无关视图一致即放弃写入并 WARNING 留痕），仅重读到 rename
+    之间的微小间隙仍属后写者胜出。
     """
     project_root = Path(project_root)
     # 写侧命名契约防线（code-review item 9736c2cea040，比照
@@ -228,6 +234,37 @@ def ensure_agent_config_dir(
         # review item 161e36c1913c，掉电时 settings.json 不以空/部分内容经
         # rename 落位）单源于 core.fs_utils.atomic_write_text；现行口径经
         # 参数显式表达——settings.json 保持 mkstemp 0600 不放宽、不刷父目录。
+        # 593fdcb4a3f6：rename 前重读现态收窄首建竞态窗口——上方仲裁分支
+        # 与 marker.is_file() 首建判定都基于函数入口的读取快照，两车道并发
+        # 首建（双侧都观测到 marker 缺席）或快照读后错峰交错时，后完成者
+        # 会无留痕覆盖先写者，且先写车道此后每次 run 都命中 70b377c3f451
+        # 仲裁分支持续沿用错车道映射。此处重读：现态已是异模型 owner 且
+        # 模型无关视图一致 → 放弃写入并 WARNING 留痕（对齐上方仲裁分支
+        # 形态），先写者内容保留；重读到同模型 owner、无 owner 存量或真实
+        # 漂移则维持既有重写/自愈语义不变。放弃写入时调用侧照常补 symlink
+        # 并返回（与仲裁分支收尾同形），无需区分返回值。
+        try:
+            current = json.loads(marker.read_text(encoding="utf-8"))
+            if isinstance(current, dict):
+                current_owner = current.get(ISOLATED_SETTINGS_OWNER_MODEL_KEY)
+                if (
+                    current_owner
+                    and current_owner != provider_model
+                    and _model_free_view(current) == _model_free_view(settings)
+                ):
+                    logger.warning(
+                        "ensure_agent_config_dir: 同 provider（%s）并发车道"
+                        "首建竞态（rename 前重读发现现有 owner_model=%r，"
+                        "本次 provider_model=%r），放弃写入保留现有 "
+                        "settings.json（先写者优先，本次 run 子代理 tier "
+                        "映射沿用现有内容）",
+                        provider_name, current_owner, provider_model,
+                    )
+                    return
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            # 与 marker.is_file() 分支同口径：读失败/坏 JSON 按现态未知
+            # 继续，不为竞态检查引入新的失败路径。
+            pass
         atomic_write_text(
             marker,
             json.dumps(settings, ensure_ascii=False, indent=2),

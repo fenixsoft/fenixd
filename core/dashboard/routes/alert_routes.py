@@ -497,7 +497,20 @@ class H6AlertRoutesMixin:
         # 锁则 resolve 后读快照命中 409；resolve 先完成则本路径 mark 幂等返回
         # False（404 如实上报）。mark_alert_handled 内部只走 store 级锁，无重入。
         with _adjudication_lock(alert_id):
-            if not dashboard_data.mark_alert_handled(Path(project["path"]), alert_id):
+            try:
+                marked = dashboard_data.mark_alert_handled(
+                    Path(project["path"]), alert_id
+                )
+            except Exception:
+                # mark 失败兜底（code-review item 254d94c3d435）：store 层写入做
+                # 文件 IO + flock，异常裸逃落 _handle_inner 通用 500，破坏本端点
+                # docstring 自述的「全部路径经 self._error/self._json 直写响应」
+                # 契约；对齐 alert-resolve 同操作守卫（item 07598f6d04ef）转
+                # 结构化错误，不外泄裸异常文本。
+                logger.exception("alert handled 标记写入异常 alert=%s", alert_id)
+                self._error(500, "handled 标记写入失败（告警保持未处理，可重试）")
+                return
+            if not marked:
                 self._error(404, "alert not found or already handled")
                 return
         try:
@@ -539,9 +552,18 @@ class H6AlertRoutesMixin:
         resolved = self._require_alert_target(project, alert_id, "alert not found")
         if resolved is None:
             return
-        if not dashboard_data.revert_superseded_alert(
-            Path(project["path"]), alert_id
-        ):
+        try:
+            reverted = dashboard_data.revert_superseded_alert(
+                Path(project["path"]), alert_id
+            )
+        except Exception:
+            # store 层写入（文件 IO + flock）异常守卫（code-review item
+            # 254d94c3d435）：对齐 alert-resolve 同操作口径（item 07598f6d04ef）
+            # 转结构化错误，不外泄裸异常文本。
+            logger.exception("alert superseded 撤销写入异常 alert=%s", alert_id)
+            self._error(500, "撤销失效标记写入失败（告警状态未变，可重试）")
+            return
+        if not reverted:
             # 非 superseded 态（人工处置/自愈/auto-resolve 等终态）不可经本
             # 入口回退——404 如实上报，不静默假成功
             self._error(404, "alert is not in superseded state")
@@ -806,6 +828,7 @@ class H6AlertRoutesMixin:
         只应经 bin/fixture_scheduling_showcase.py --reset 复位）。
         """
         cleared = 0
+        failed = 0
         # 聚合口径单源（code-review item 6c70c29fa1d5）：fixture/exists 过滤
         # 收敛 _aggregatable_projects，不再内联复写谓词
         for p in self._aggregatable_projects():
@@ -823,8 +846,20 @@ class H6AlertRoutesMixin:
                 if not alert_id:
                     continue
                 with _adjudication_lock(alert_id):
-                    if dashboard_data.mark_alert_handled(proot, alert_id):
-                        cleared += 1
+                    # 逐告警捕获（code-review item 254d94c3d435）：store 层写入
+                    # 做文件 IO + flock，单条异常不再中断剩余告警/剩余项目的
+                    # 清理；失败计数随响应透出，客户端可感知部分完成状态。
+                    try:
+                        if dashboard_data.mark_alert_handled(proot, alert_id):
+                            cleared += 1
+                    except Exception as e:
+                        failed += 1
+                        logger.warning(
+                            "清理告警标记失败 project=%s alert=%s: %s",
+                            p["name"],
+                            alert_id,
+                            e,
+                        )
             try:
                 self.server.sse_hub.broadcast(
                     {
@@ -838,5 +873,5 @@ class H6AlertRoutesMixin:
                 logger.warning(
                     "SSE 广播失败（告警已清理，横幅可能滞后）: %s", e
                 )
-        self._json({"ok": True, "cleared": cleared})
+        self._json({"ok": True, "cleared": cleared, "failed": failed})
 

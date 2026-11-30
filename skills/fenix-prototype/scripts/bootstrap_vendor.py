@@ -183,8 +183,10 @@ def cache_lookup(cache_root: Path, react_version: str, antd_version: str) -> dic
     aliased = False
     alias_to = manifest.get("alias_to") if isinstance(manifest, dict) else None
     if isinstance(alias_to, str) and alias_to:
-        # 指针目标只接受单级目录名（白名单），拒绝内嵌分隔符的越界构造
-        if Path(alias_to).name != alias_to:
+        # 指针目标只接受单级目录名（白名单），拒绝内嵌分隔符的越界构造；
+        # Path("..").name 仍为 ".."（.name 不展开父目录点名），须显式排除，
+        # 否则 cache_root / ".." 会越界指向缓存根的父目录
+        if alias_to in ("..", ".") or Path(alias_to).name != alias_to:
             return None
         target = cache_root / alias_to
         target_manifest = cache_manifest_read(target)

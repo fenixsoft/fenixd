@@ -443,21 +443,31 @@
     if (!text) { setStatus("意见不能为空", true); return; }
     if (editingId) {
       // uidebug 重编辑：按 id 只更新 text（无需重新点选区块——锚点不动）
+      // 超时纪律与新批注提交路径对齐：服务器长时间不回包时 8 秒中止，
+      // 避免按钮永久禁用、状态行停在「更新中…」致面板不可再提交/编辑
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 8000);
       submitBtn.disabled = true;
       setStatus("更新中…");
       nativeFetch(FEEDBACK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: editingId, text: text }),
+        signal: controller.signal,
       }).then(function (resp) {
+        clearTimeout(timer);
         submitBtn.disabled = false;
         if (!resp.ok) throw new Error("HTTP " + resp.status);
         setEditing(null);
         refreshServerList();
         setStatus("已更新批注。");
       }).catch(function (err) {
+        clearTimeout(timer);
         submitBtn.disabled = false;
-        var reason = (err && err.message) || "网络不可达";
+        // 失败归因与新提交路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
+        var reason;
+        if (err && err.name === "AbortError") reason = "更新超时（8 秒无响应）";
+        else reason = (err && err.message) || "网络不可达";
         setStatus(reason === "HTTP 404"
           ? "更新失败：该批注已不存在，已退出编辑态。"
           : "更新失败（" + reason + "），请重试。", true);

@@ -16,6 +16,7 @@
 // （darkAlgorithm 随档自适应）；需要显式色的场景从 theme.ts 单源取
 // （useDshPalette）。
 // 文案经 useIntl（i18n 修复轮 batch-S：本文件静态中文文案迁 i18n 目录）
+import { useSyncExternalStore } from 'react';
 import { useIntl } from '@umijs/max';
 import { Card, Radio, Space, Typography } from 'antd';
 import { isEmbedMode } from '@/utils/embedMount';
@@ -23,6 +24,7 @@ import { isEmbedMode } from '@/utils/embedMount';
 import { useThemeScheme, useDshPalette } from '@/utils/themeHooks';
 import {
   getCurrentPreference,
+  subscribePreference,
   setThemePreference,
   type ThemePreference,
 } from '@/utils/themePreference';
@@ -41,11 +43,21 @@ export default function ThemePanel() {
   const scheme = useThemeScheme();
   const pal = useDshPalette();
   const embed = isEmbedMode();
-  // 当前偏好渲染期读取（模块态单一事实源 themePreference.getCurrentPreference；
-  // 不直读 localStorage——隐私模式等 setItem 抛错场景下模块态已切新档而存储
-  // 仍是旧值，直读会让控件选中档跳回旧档、与实际生效配色脱节；嵌入态宿主档
-  // 生效时模块态恒 system 语义占位——锁定态不依赖该值）
-  const preference = getCurrentPreference();
+  // 当前偏好档独立订阅源（code-review 6dc0a9541737）：Radio.Group 受控 value
+  // 取 displayValue（非嵌入态=preference），scheme 订阅在「切换不改变生效配
+  // 色的偏好档」（OS 偏浅色时 light↔system 互切、OS 偏深色时 dark↔system 互
+  // 切）时 Object.is 快照相等不触发重渲染，选中档与说明文案会滞留旧偏好。故
+  // 偏好档自持订阅（subscribePreference+getCurrentPreference）：refresh() 无
+  // 条件 notify 保证切换必达，快照为字符串原语稳定可比。快照取模块态单一事
+  // 实源 getCurrentPreference、不直读 localStorage——隐私模式等 setItem 抛错
+  // 场景下模块态已切新档而存储仍是旧值，直读会让控件选中档跳回旧档、与实际
+  // 生效配色脱节；嵌入态宿主档生效时该值恒 system 语义占位——锁定态显示走
+  // scheme 订阅，不依赖此值。
+  const preference = useSyncExternalStore(
+    subscribePreference,
+    getCurrentPreference,
+    getCurrentPreference,
+  );
   // 控件显示档：嵌入态显示宿主跟随档（实时翻转），独立态显示偏好档
   const displayValue: ThemePreference = embed ? scheme : preference;
 

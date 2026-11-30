@@ -7569,8 +7569,25 @@ class FenixDaemon:
             # 下面这一条按事实描述的日志，不再分别断言「全部未开跑被取消」与
             # 「全部在途」这种互斥口径。
             try:
-                with self._admin_pool_lock:
-                    _stats_before = dict(self._admin_pool_stats)
+                # 非阻塞取锁快照（code-review item 2bf2edb27106）：本方法由
+                # main() 注册的 SIGTERM/SIGINT 处理器在主线程字节码边界同步
+                # 执行，而主循环线程在 _submit_pool_task / _is_idle 中持有
+                # 非可重入的 _admin_pool_lock——信号恰落持锁窗口内时，阻塞式
+                # with 会对同线程已持有的锁自死锁，停机收口永久挂起。此处锁
+                # 只保护统计快照（只读拷贝、持锁期间不修改共享态，非关键
+                # 路径），抢不到锁时按 0 条留痕跳过快照继续收口（executor
+                # shutdown 与后续收口序列不受影响）。
+                if self._admin_pool_lock.acquire(blocking=False):
+                    try:
+                        _stats_before = dict(self._admin_pool_stats)
+                    finally:
+                        self._admin_pool_lock.release()
+                else:
+                    _stats_before = {
+                        "submitted": 0,
+                        "completed": 0,
+                        "failed": 0,
+                    }
                 _dropped = max(
                     0,
                     _stats_before["submitted"]

@@ -444,8 +444,11 @@ class H2ProjectRoutesMixin:
         # 成功：广播 refresh，概览在自动刷新周期内跟随更新 daemon 状态
         try:
             self.server.sse_hub.broadcast({"type": "refresh"})
-        except Exception:
-            pass
+        except Exception as e:
+            # 广播失败留痕（code-review item a1a8d368e884）：对齐 alert_routes
+            # 95ab3853f55d 口径——裸 `except: pass` 把（含编程错误的）一切失败
+            # 静默吞掉，持续失败的广播无迹可查。降级 WARNING 不阻断已成功的启停。
+            logger.warning("SSE 广播失败（操作已成功，概览可能滞后）: %s", e)
         self._json(
             {
                 "ok": True,
@@ -630,12 +633,16 @@ class H2ProjectRoutesMixin:
         # 否则 TTL 内的旧缓存让已删项目「消失→重现→10s 后再消失」），再广播 refresh
         try:
             self.server.invalidate_projects_cache()
-        except Exception:
-            pass
+        except Exception as e:
+            # 缓存失效失败留痕（code-review item a1a8d368e884）：不阻断已完成的
+            # 删除，旧缓存最长残留一个 TTL，须可追查。
+            logger.warning("失效 projects 缓存失败（项目已删除）: %s", e)
         try:
             self.server.sse_hub.broadcast({"type": "refresh"})
-        except Exception:
-            pass
+        except Exception as e:
+            # 广播失败留痕（code-review item a1a8d368e884），同 alert_routes
+            # 95ab3853f55d 口径，不阻断已完成的删除。
+            logger.warning("SSE 广播失败（项目已删除，概览可能滞后）: %s", e)
         self._json({"ok": True, "path": project["path"]})
 
     # ── 项目简介生成端点 ────────────────────────────────────────

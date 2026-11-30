@@ -120,6 +120,16 @@ export function subscribeScheme(listener: () => void): () => void {
   };
 }
 
+/** 当前偏好档订阅入口（React useSyncExternalStore 取 getCurrentPreference 为
+ * 快照时配套）。与 scheme 订阅共享同一通知集：refresh() 无条件 notify，偏好
+ * 档切换必达；快照为字符串原语（Object.is 稳定，无缓存陷阱）。独立于 scheme
+ * 订阅的动机：切换到解析出同一配色的偏好档（如 OS 偏浅色时 light↔system 互
+ * 切）时 scheme 快照不变、scheme 订阅者不重渲染，偏好档选中态须自持订阅才能
+ * 跟上（ThemePanel 三档 Radio 受控 value 依赖）。 */
+export function subscribePreference(listener: () => void): () => void {
+  return subscribeScheme(listener);
+}
+
 /** 读独立偏好。宿主档生效时（嵌入 + URL 参数/postMessage 注入）不读
  * localStorage——宿主优先且不污染独立偏好（dashboard-dark-theme「独立偏好
  * 不被污染」Scenario）。嵌入但宿主未注入档（embed-mount spec「缺省与非法值

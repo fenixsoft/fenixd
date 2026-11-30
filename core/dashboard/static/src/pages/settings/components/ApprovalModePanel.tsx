@@ -237,7 +237,7 @@ export default function ApprovalModePanel({ config, onSave, project, onConfigSyn
             <Radio.Group>
               <div style={RADIO_OPTION_ROW_SPACED_STYLE}>
                 <Radio value="manual">
-                  <strong>manual</strong> — {intl.formatMessage({ id: 'settings.approval.promote.manual' })}
+                  <strong>manual</strong> — {intl.formatMessage({ id: 'settings.approval.push.manual' })}
                   <div>
                     <Text type="secondary">
                       {intl.formatMessage({ id: 'settings.approval.push.manualDesc' })}

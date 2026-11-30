@@ -64,7 +64,10 @@ export default function SyncFromUserButton({ project, page, onSynced }: SyncFrom
             { label: pageLabel, project },
           ),
         );
-      } else if (config.cleared == null) {
+      } else if (config.cleared == null || Object.keys(config.cleared).length === 0) {
+        // cleared=null = 项目级 config.yaml 不存在；cleared={} = 文件存在但
+        // 本页签没有可删受管键（后端 config_admin.py 特意区分两态）——都该
+        // 提示「无需清空」而非「已清空」（code-review item f63f075c9262）。
         message.info(intl.formatMessage({ id: 'settings.sync.nothingToClear' }, { label: pageLabel }));
       } else {
         message.success(intl.formatMessage({ id: 'settings.sync.cleared' }, { label: pageLabel }));
