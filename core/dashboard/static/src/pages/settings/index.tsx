@@ -124,6 +124,20 @@ function decodeScopeValue(value: string): { scope: 'user' | 'project'; project?:
 // 参数缺省 / 为空时回落默认用户级，与无深链进入行为一致。
 // 仅首屏取值：state 惰性初始化只消费一次，此后作用域由受控 Select 驱动
 // （切档带丢弃确认弹窗），URL 不回写、不参与后续状态流转。
+// 首屏页签预选（2026-11-30 用户需求：自动更新换装后整页刷新，落回
+// 「自动更新」页签而非首签，免一次手点）。hash 路由，query 位于
+// location.hash 的 '?' 之后（读法同 activities 页 initialTab 先例）；
+// 仅接受已知页签键，缺省/非法回落 'llm'（首签）。仅首屏取值：state
+// 惰性初始化只消费一次，此后由受控 Menu 点击驱动（与 initialScope 同口径）。
+const SETTING_TAB_KEYS = ['llm', 'agents', 'parallel', 'approval', 'token',
+  'misc', 'verify', 'self-review', 'project-profile', 'hook', 'prompts',
+  'interface', 'update'] as const;
+
+function initialTabFromUrl(): string {
+  const tab = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
+  return tab && (SETTING_TAB_KEYS as readonly string[]).includes(tab) ? tab : 'llm';
+}
+
 function initialScopeFromUrl(): { scope: 'user' | 'project'; project?: string } {
   const project = new URLSearchParams(window.location.hash.split('?')[1] || '').get('project');
   return project ? { scope: 'project', project } : { scope: 'user', project: undefined };
@@ -136,7 +150,7 @@ export default function SettingsPage() {
   const { message } = App.useApp();
   const intl = useIntl(); // hook 订阅 locale 变更（useIntl 全树订阅纪律）
   const isMobile = useIsMobile();
-  const [activeKey, setActiveKey] = useState('llm');
+  const [activeKey, setActiveKey] = useState(initialTabFromUrl);
   // 作用域首屏预选：深链 ?project= 非空即预选项目级并选中该工程（见
   // initialScopeFromUrl 注）——惰性初始化单次取值（存入 initialScope 后
   // 两 state 共用，避免两次调用各读一遍 URL）。
@@ -620,6 +634,17 @@ export default function SettingsPage() {
                   // 切页签即卸载当前面板：有未保存改动先确认（item 8a3eb01dc2b9）
                   if (key !== activeKey && !confirmDiscardPanelEdits()) return;
                   setActiveKey(key);
+                  // hash query 回写 ?tab=（2026-11-30 自动更新刷新落同页签）：
+                  // replaceState 不加历史项；query 段重建保住既有参数（project）
+                  try {
+                    const h = window.location.hash || '';
+                    const q = h.split('?')[1] || '';
+                    const p = new URLSearchParams(q);
+                    if (key === 'llm') { p.delete('tab'); } else { p.set('tab', key); }
+                    const qs = p.toString();
+                    const base = h.split('?')[0] || '#/settings';
+                    window.history.replaceState(null, '', base + (qs ? `?${qs}` : ''));
+                  } catch { /* URL 异常不影响页签切换 */ }
                   // 未消费的聚焦信号随页签切换作废（code-review item b49d23bf8dd1）：
                   // 目标非「项目简介」时信号已无人消费，残留会在之后打开该页签时
                   // 拿旧时间戳误触发一次聚焦。
