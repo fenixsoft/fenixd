@@ -121,13 +121,6 @@ INTEGRITY_REQUIRED = (
     "vendor/floorplan/scripts/lib/common.mjs",
 )
 
-# 桌面版手动更新文档指引（desktop profile 检出降级，design D6）
-DESKTOP_GUIDE = (
-    "desktop profile 由 Electron 桌面版专属管理（CLI 不可改写），请按 "
-    "docs/install.md §6c「desktop profile 专用装配路径」手动更新桌面版插件"
-)
-
-
 class ApplyError(Exception):
     """编排失败（阶段名随异常携带，供状态落盘定位失败阶段）。"""
 
@@ -1534,8 +1527,27 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
             else:
                 rebind_detail.append(f"{pname}/{pkg} → {new_target}")
                 rebound_profiles.add(pname)
+    desktop_rebind: "dict | None" = None
     if desktop_detected:
-        rebind_detail.append(f"desktop profile 检出（降级文档指引）：{DESKTOP_GUIDE}")
+        # 自动挂接（2026-11-30 用户裁决：desktop 不应让用户手工来做）——
+        # 原 design D6「编排永不改写 desktop profile」的指引降级路径废除，
+        # 改为编排内自动 rebind；失败不阻断编排（独立 try/except），
+        # 下次更新自动重试。挂接成功/已最新即视同已重注册（旧根清理判定放行）。
+        try:
+            desktop_rebind = rebind_desktop_profile(profiles_dir=profiles_dir)
+        except Exception as e:  # noqa: BLE001 — 失败留痕不阻断
+            desktop_rebind = {"status": "failed", "detail": str(e)}
+        status = desktop_rebind.get("status")
+        if status in ("success", "noop"):
+            rebound_profiles.add("desktop")
+            rebind_detail.append(
+                f"desktop profile 自动挂接：{desktop_rebind.get('detail') or status}")
+        elif status == "absent":
+            rebind_detail.append("desktop profile 形态缺失，跳过自动挂接")
+        else:
+            rebind_detail.append(
+                f"desktop profile 自动挂接未成功（{desktop_rebind.get('detail') or 'unknown'}），"
+                "下次更新自动重试")
     if errors:
         raise ApplyError("plugins", "插件重注册失败：" + "；".join(errors[:5]))
     # 清理旧版本根目录（新目录已就位且重注册完成；新根本体不动）。
@@ -1563,18 +1575,21 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
                 f"旧插件版本目录 {old_root.name} 清理失败（保留，不影响新目录生效）")
     if downloads_dir.exists():
         _rmtree(downloads_dir)
-    return {"status": "success", "detail": "；".join(rebind_detail),
-            "version": release.tag_name}
+    seg = {"status": "success", "detail": "；".join(rebind_detail),
+           "version": release.tag_name}
+    if desktop_rebind is not None:
+        seg["desktop_rebind"] = desktop_rebind
+    return seg
 
 
 def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
-    """desktop profile 显式挂接（§12.4 手动半步的程序化等价，design D6 保持）。
+    """desktop profile 挂接（§12.4 半步的程序化等价；v0.2.25 起编排自动调用）。
 
-    编排永不自动改写 desktop profile（Electron 桌面版专属，CLI 亦硬拒）；
-    本函数把 dsh 手册 §4 的手工装配（改 package.json link → pnpm install →
-    校验）封装为用户显式触发的一步。只重写指向 ``dsh-plugins-<tag>`` 版本根
-    的 link（非 fenix 插件零触碰）；旧根本体不动（桌面版可能仍加载其中代码，
-    清理交由下一轮编排的保留判定或用户手动）。
+    原设计（D6）为用户显式触发的手动半步；2026-11-30 用户裁决「desktop 不应
+    让用户手工来做」后，编排插件边在非 desktop profile 重注册完成后自动调用
+    本函数（失败不阻断，下次更新自动重试）。本函数仍只重写指向
+    ``dsh-plugins-<tag>`` 版本根的 link（非 fenix 插件零触碰）；旧根本体不动
+    （桌面版可能仍加载其中代码，清理交由下一轮编排的保留判定或用户手动）。
 
     Returns: ``{"status": "success"|"noop"|"absent"|"failed", "detail", ...}``
     """

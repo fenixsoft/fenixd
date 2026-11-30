@@ -3689,7 +3689,12 @@ export interface UpdateApplyState {
   failed_stage?: string;
   rollback?: boolean;
   rollback_restored?: boolean;
-  plugins?: { status: string; detail?: string; version?: string };
+  plugins?: {
+    status: string;
+    detail?: string;
+    version?: string;
+    desktop_rebind?: { status: string; detail?: string; version?: string } | null;
+  };
   plugins_error?: string;
   framework?: string;
 }

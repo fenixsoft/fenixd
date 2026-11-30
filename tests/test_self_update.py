@@ -898,17 +898,25 @@ class TestRefreshLiveVersions:
         assert self_update_mod.refresh_live_versions(None) is None
         assert self_update_mod.refresh_live_versions({}) == {}
 
-    def test_framework_live_version_recomputed(self, tmp_path):
+    # 真实形态=扁平（read_status 原样返回 status.json；2026-11-30 VM 实证：
+    # 初版只认嵌套 st["updates"] → 合并自 v0.2.21 起从未在真机执行），
+    # 测试以扁平为主、嵌套仅留容错例。
+
+    def test_none_passthrough(self):
+        assert self_update_mod.refresh_live_versions(None) is None
+        assert self_update_mod.refresh_live_versions({}) == {}
+
+    def test_framework_flat_recomputed(self, tmp_path):
         root = tmp_path / "fenixd"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
-        st = {"updates": {"framework": {
+        st = {"framework": {
             "local_version": "v0.2.19", "remote_version": "v0.2.20",
             "update_available": True, "form": "artifact",
             "last_check_at": "2026-11-30T00:00:00+00:00",
-        }}}
-        out = self_update_mod.refresh_live_versions(st, framework_root=root)
-        fw = out["updates"]["framework"]
+        }}
+        fw = self_update_mod.refresh_live_versions(
+            st, framework_root=root)["framework"]
         assert fw["local_version"] == "v0.2.20"
         assert fw["update_available"] is False
         assert fw["remote_version"] == "v0.2.20"
@@ -918,16 +926,30 @@ class TestRefreshLiveVersions:
         root = tmp_path / "fenixd"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
-        st = {"updates": {"framework": {
+        st = {"framework": {
             "local_version": "v0.2.19", "remote_version": "v0.2.21",
+            "update_available": True,
+        }}
+        fw = self_update_mod.refresh_live_versions(
+            st, framework_root=root)["framework"]
+        assert fw["local_version"] == "v0.2.20"
+        assert fw["update_available"] is True
+
+    def test_nested_shape_still_tolerated(self, tmp_path):
+        """嵌套形态（写方未来收拢时的防御面）：合并在嵌套段内生效。"""
+        root = tmp_path / "fenixd"
+        root.mkdir()
+        (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
+        st = {"updates": {"framework": {
+            "local_version": "v0.2.19", "remote_version": "v0.2.20",
             "update_available": True,
         }}}
         fw = self_update_mod.refresh_live_versions(
             st, framework_root=root)["updates"]["framework"]
         assert fw["local_version"] == "v0.2.20"
-        assert fw["update_available"] is True
+        assert fw["update_available"] is False
 
-    def test_plugins_live_state_refreshed(self, tmp_path, monkeypatch):
+    def test_plugins_flat_refreshed(self, tmp_path):
         home = tmp_path / ".dsh"
         pdir = home / "profiles" / "fenix"
         pdir.mkdir(parents=True)
@@ -936,17 +958,17 @@ class TestRefreshLiveVersions:
                 "fenix-dsh-auth": f"link:{tmp_path / 'plugins' / 'dsh-plugins-v0.1.6' / 'fenix-dsh-auth'}",
             },
         }), encoding="utf-8")
-        st = {"updates": {"plugins": {
+        st = {"plugins": {
             "local_version": "v0.1.5", "remote_version": "v0.1.6",
             "update_available": True, "desktop_profiles": ["desktop"],
-        }}}
+        }}
         pl = self_update_mod.refresh_live_versions(
-            st, profiles_dir=home / "profiles")["updates"]["plugins"]
+            st, profiles_dir=home / "profiles")["plugins"]
         assert pl["local_version"] == "v0.1.6"
         assert pl["update_available"] is False
         assert pl["desktop_profiles"] == []
 
-    def test_missing_updates_segment_untouched(self, tmp_path):
+    def test_missing_framework_segment_untouched(self, tmp_path):
         root = tmp_path / "fenixd"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")

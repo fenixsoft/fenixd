@@ -248,9 +248,14 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
     """
     if not isinstance(st, dict):
         return st
+    # 双形态兼容（2026-11-30 dockur/windows 容器实证）：read_status 返回
+    # 扁平 dict（framework/plugins/apply 为顶层键），本函数初版只认嵌套
+    # st["updates"] → 恒提前 return，合并自 v0.2.21 起从未在真机执行
+    # （单测夹具造了嵌套形态，掩盖了 fixture-shape 失配）。嵌套键存在时
+    # 优先（防御写方未来收拢），否则直接取顶层段。
     updates = st.get("updates")
     if not isinstance(updates, dict):
-        return st
+        updates = st
     fw = updates.get("framework")
     if isinstance(fw, dict):
         try:

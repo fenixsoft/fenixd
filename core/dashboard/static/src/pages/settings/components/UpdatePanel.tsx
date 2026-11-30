@@ -9,7 +9,6 @@ import {
   dismissUpdateDone,
   getUpdateMirror,
   getUpdateStatus,
-  rebindDesktopPlugins,
   setUpdateAutoCheck,
   setUpdateMirror,
 } from '@/services/dashboard';
@@ -92,8 +91,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   // 受控值由 mirrorData 推导，选自定义必须走独立开关，否则点选后被推导值
   // 顶回、输入框永远不出现（真机 playwright 抓出）
   const [customActive, setCustomActive] = useState(false);
-  // desktop 挂接请求进行中（v0.2.20 一键化按钮；结果经 message 反馈）
-  const [desktopRebinding, setDesktopRebinding] = useState(false);
   // apply 进行中期的加速轮询标记（phase 落终态后回到常态节拍）
   const applyActive =
     data?.apply?.phase === 'queued' || data?.apply?.phase === 'running';
@@ -256,13 +253,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const fwCanApply = fw?.form === 'artifact' && fw.update_available;
   const pluginsCanApply = Boolean(plugins?.update_available);
   const canApply = Boolean((fwCanApply || pluginsCanApply) && !applyActive);
-  // desktop profile 由 Electron 桌面版专属管理（编排 design D6 不自动改写）
-  // ——插件可更新且 desktop 检出时给出手动指引，避免「已更新至」文案与
-  // 表格「可更新」状态的视角矛盾（2026-11-29 用户实测反馈）。
-  const desktopPending = Boolean(
-    plugins?.update_available && plugins.desktop_profiles?.length,
-  );
-
   const renderApplyState = (a: UpdateApplyState | null | undefined) => {
     if (!a || a.phase === 'idle') return null;
     if (a.phase === 'success') {
@@ -278,6 +268,14 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               <div>{intl.formatMessage({ id: 'ops.update.rollbackKept' }, { dir: a.old_dir ? String(a.old_dir).split('/').pop() : '' })}</div>
               {a.plugins?.status === 'success' && (
                 <div>{intl.formatMessage({ id: 'ops.update.pluginsUpdated' }, { version: a.plugins.version })}</div>
+              )}
+              {a.plugins?.desktop_rebind?.status === 'success' && (
+                <div>{intl.formatMessage({ id: 'ops.update.desktopRebindDone' }, { version: a.plugins.desktop_rebind.version ?? '' })}</div>
+              )}
+              {a.plugins?.desktop_rebind?.status === 'failed' && (
+                <div style={{ color: '#d46b08' }}>
+                  {intl.formatMessage({ id: 'ops.update.desktopRebindFailSoft' }, { reason: a.plugins.desktop_rebind.detail ?? '' })}
+                </div>
               )}
               {a.plugins?.status === 'skipped' && <div>{a.plugins.detail}</div>}
               {a.plugins_error && (
@@ -318,6 +316,23 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     const pg = data?.progress ?? null;
     const fmtMb = (n?: number | null) =>
       n == null ? '' : `${(n / 1024 / 1024).toFixed(1)} MB`;
+    // 当前动作提示（m05097 用户反馈：下载完只见「更新进行中」无当前动作）：
+    // stages 在各阶段完成时才落盘，按既定阶段序由已完成数推导当前阶段；
+    // 首阶段（下载与校验）未落盘前同样显示为当前动作
+    const stageIntl: Record<string, string> = {
+      staging: 'ops.update.stage.staging',
+      stop: 'ops.update.stage.stop',
+      swap: 'ops.update.stage.swap',
+      start: 'ops.update.stage.start',
+      cleanup: 'ops.update.stage.cleanup',
+    };
+    const stageOrder = ['staging', 'stop', 'swap', 'swap', 'start', 'cleanup'];
+    const doneCount = (a.stages ?? []).filter((s) => s.ok).length;
+    const currentStage = stageOrder[Math.min(doneCount, stageOrder.length - 1)];
+    const stageLabel = (name: string) =>
+      stageIntl[name]
+        ? intl.formatMessage({ id: stageIntl[name] })
+        : name;
     return (
       <Card size="small" style={{ marginTop: 16 }} title={
         <Space><Spin size="small" />{intl.formatMessage({ id: 'ops.update.running' }, { phase: intl.formatMessage({ id: a.phase === 'queued' ? 'ops.update.phase.queued' : 'ops.update.phase.running' }) })}</Space>
@@ -350,12 +365,17 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             </Text>
           </div>
         )}
+        <Text type="secondary" style={{ marginBottom: 8, display: 'block' }}>
+          {intl.formatMessage(
+            { id: 'ops.update.stage.current' },
+            { label: intl.formatMessage({ id: stageIntl[currentStage] }) })}
+        </Text>
         <Timeline
           items={(a.stages ?? []).map((s) => ({
             color: s.ok ? 'green' : 'red',
             children: (
               <>
-                <Typography.Text strong>{s.stage}</Typography.Text>
+                <Typography.Text strong>{stageLabel(s.stage)}</Typography.Text>
                 {s.detail && (
                   <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }} ellipsis>
                     {s.detail}
@@ -453,58 +473,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             补页面级指引，消除「已更新至」与表格「可更新」的视角矛盾。
             v0.2.20：挂接动作一键化——显式点击触发引擎 rebind（改 link +
             pnpm install + exports 校验），不再要求 CLI 手工装配） */}
-        {desktopPending && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginTop: 16 }}
-            message={intl.formatMessage({ id: 'ops.update.pluginsDesktopManual' })}
-            action={
-              <Button
-                size="small"
-                loading={desktopRebinding}
-                onClick={async () => {
-                  setDesktopRebinding(true);
-                  try {
-                    const r = await rebindDesktopPlugins();
-                    // HTTP-200 错误载荷检查（PromptsPanel errorPayloadOf 同口径，
-                    // code-review item fcbb2e115092）：failed 现由后端
-                    // _error(500) 经 ApiError 进下方 catch，此分支兜住 ok:false
-                    // 形态的 200 载荷——否则 status undefined 会落入成功分支
-                    // 误报「挂接完成」，真实失败原因被吞
-                    if (r.ok === false) {
-                      const errPayload =
-                        (r as unknown as { error?: string } | null | undefined)?.error
-                        ?? r.detail
-                        ?? intl.formatMessage({ id: 'ops.update.unknownReason' });
-                      message.error(intl.formatMessage(
-                        { id: 'ops.update.desktopRebindFail' },
-                        { reason: errPayload }));
-                      return;
-                    }
-                    if (r.status === 'noop') {
-                      message.info(
-                        intl.formatMessage({ id: 'ops.update.desktopRebindNoop' }));
-                    } else {
-                      message.success(
-                        intl.formatMessage({ id: 'ops.update.desktopRebindDone' },
-                          { version: r.version ?? '' }));
-                    }
-                    void load();
-                  } catch (e) {
-                    message.error(intl.formatMessage(
-                      { id: 'ops.update.desktopRebindFail' },
-                      { reason: e instanceof Error ? e.message : String(e) }));
-                  } finally {
-                    setDesktopRebinding(false);
-                  }
-                }}
-              >
-                {intl.formatMessage({ id: 'ops.update.desktopRebind' })}
-              </Button>
-            }
-          />
-        )}
         {/* 下载源自选（2026-11-28 用户指令）：官方/镜像预设 Radio + 自定义
             输入。只读侧失败不渲染本区（mirrorData null）；保存写用户级
             config.yaml 的 update.mirror，对下一次「一键更新」即时生效 */}

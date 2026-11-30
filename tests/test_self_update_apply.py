@@ -827,7 +827,14 @@ class TestPluginsUpdate:
         assert (new_root / "fenix-dsh-auth" / "lib" / "index.js").exists()
         assert not old_root.exists()
 
-    def test_desktop_profile_not_touched(self, sandbox):
+    def test_desktop_profile_auto_rebound(self, sandbox, monkeypatch):
+        import core.self_update_apply as sua
+        """desktop 自动挂接（v0.2.25 用户裁决：不再让用户手工做）。
+
+        rebind 打桩为成功：seg 带 desktop_rebind、detail 留痕、desktop 视同
+        已重注册（旧根清理放行）、dsh CLI 侧仍零 desktop 调用（重写走
+        rebind_desktop_profile 的 package.json+pnpm 路径，不经 dsh CLI）。
+        """
         old_root, zzip = _plugins_fixture(sandbox)
         old_abs = old_root.resolve()
         _write_profile(sandbox["profiles_dir"], "fenix", {
@@ -835,19 +842,53 @@ class TestPluginsUpdate:
         })
         dsh_calls = []
         ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
-        # desktop profile 有 fenix link → 检出降级指引、不被改写
         desktop_pkg = _write_profile(sandbox["profiles_dir"], "desktop", {
             "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
         })
+        rebind_calls = []
+
+        def fake_rebind(*, profiles_dir, pnpm_runner=None):
+            rebind_calls.append(profiles_dir)
+            return {"status": "success", "detail": "desktop: 1 个插件 link 已重写",
+                    "version": "v0.1.3"}
+
+        monkeypatch.setattr(sua,
+                            "rebind_desktop_profile", fake_rebind)
         result = update_plugins(ctx, target_tag=None)
         assert result["status"] == "success"
-        assert any("desktop" in d for d in result["detail"].split("；"))
-        # profile 名判定（tmp 路径含测试名 "desktop" 子串，勿做全文匹配）
+        assert result["desktop_rebind"]["status"] == "success"
+        assert len(rebind_calls) == 1
+        assert any("desktop profile 自动挂接" in d
+                   for d in result["detail"].split("；"))
         assert not any(a[2] == "desktop" for a in dsh_calls)
-        # desktop profile 的 package.json 未被改写
-        deps = json.loads((desktop_pkg / "package.json").read_text(
-            encoding="utf-8"))["dependencies"]
-        assert "dsh-plugins-v0.1.2" in deps["fenix-dsh-auth"]
+        # 挂接成功 → desktop 计入已重注册 → 旧根清理放行
+        assert not old_root.exists()
+
+    def test_desktop_rebind_failure_kept_soft(self, sandbox, monkeypatch):
+        import core.self_update_apply as sua
+        """挂接失败不阻断编排：status failed 留痕、旧根保留（desktop 仍引用）。"""
+        old_root, zzip = _plugins_fixture(sandbox)
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        ctx = self._ctx(sandbox, old_root, zzip, [])
+        _write_profile(sandbox["profiles_dir"], "desktop", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+
+        def fake_rebind(*, profiles_dir, pnpm_runner=None):
+            return {"status": "failed", "detail": "pnpm install 失败（桌面版运行中）"}
+
+        monkeypatch.setattr(sua,
+                            "rebind_desktop_profile", fake_rebind)
+        result = update_plugins(ctx, target_tag=None)
+        assert result["status"] == "success"  # 插件边不因 desktop 失败而失败
+        assert result["desktop_rebind"]["status"] == "failed"
+        assert any("下次更新自动重试" in d
+                   for d in result["detail"].split("；"))
+        # desktop 未挂接成功 → 旧根仍被引用 → 保留判定生效
+        assert old_root.exists()
 
     def test_framework_internal_links_skipped(self, sandbox):
         old_root, zzip = _plugins_fixture(sandbox)
@@ -1570,9 +1611,11 @@ class TestDesktopRebind:
         assert result["status"] == "failed"
         assert "pnpm install 失败" in result["detail"]
 
-    def test_plugins_cleanup_preserves_desktop_referenced_root(self, sandbox):
-        # desktop-only 客户端（用户实测 v0.2.19）：desktop 未重注册 →
-        # 旧版本根必须保留（此前被误删、desktop link 全悬空）
+    def test_plugins_cleanup_preserves_desktop_referenced_root(
+            self, sandbox, monkeypatch):
+        # desktop-only 客户端 + 挂接失败（v0.2.25 起挂接由编排自动执行，
+        # 保留路径=挂接失败时；v0.2.20 的「检出即保留」语义已被自动挂接替代）
+        import core.self_update_apply as sua
         old_root, zzip = _plugins_fixture(sandbox)
         old_abs = old_root.resolve()
         _write_profile(sandbox["profiles_dir"], "desktop", {
@@ -1588,10 +1631,13 @@ class TestDesktopRebind:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(zzip.read_bytes())
 
+        monkeypatch.setattr(sua, "rebind_desktop_profile",
+                            lambda *, profiles_dir, pnpm_runner=None:
+                            {"status": "failed", "detail": "pnpm boom"})
         ctx = make_ctx(sandbox, http_get=fake_http_factory(plugins_zip=zzip),
                        download_impl=download_impl, dsh_runner=dsh_runner)
         result = update_plugins(ctx, target_tag=None)
         assert result["status"] == "success"
         assert not any(a[2] == "desktop" for a in dsh_calls)
-        assert old_root.exists()  # desktop 仍引用 → 保留
+        assert old_root.exists()  # desktop 仍引用（挂接失败）→ 保留
         assert any("保留" in d for d in result["detail"].split("；"))
