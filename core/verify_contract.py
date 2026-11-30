@@ -1437,6 +1437,25 @@ def validate_contract(project_root: Path, logger=None) -> ValidateResult:
                 # command 形态：分配端口、替换占位符、启动进程
                 # srv 声明提前到此处，由 finally 统一 stop（先探 ready 再停）
                 srv = None
+                # legacy_pre 存量快照（code-review item 92f6d9a36937）：与
+                # 生产路径 serving.py 对齐，启动进程前先探测 legacy 邻近区间
+                # （serve.port..+50）内已响应的存量端口——邻近扫描只认「启动
+                # 后才出现监听」的端口，缺此快照时 serve.port 指向 8787 等
+                # 常驻端口、serve.cmd 又未消费注入端口的契约会被扫描误判到
+                # 常驻实例上，假判 serve_ok/ready_ok（陈旧实例污染验证）。
+                # 前移到端口分配之前（code-review item fc465f4b4be8）：探测
+                # 只针对 legacy 固定区间、与 find_free_port 的注入端口分配
+                # 无数据依赖，先探测后分配把「注入端口已分配（探测即释放、
+                # 未保持绑定）」到 spawn 之间的窗口从 legacy 区间 51 端口
+                # 并发探测的最坏数秒收敛到仅剩构造命令的微秒级，缩窄注入
+                # 端口被他进程抢注的 TOCTOU 窗口。
+                legacy_pre = (
+                    _probe_ports_responding(
+                        range(contract.serve.port, contract.serve.port + 51)
+                    )
+                    if contract.serve.port
+                    else set()
+                )
                 # 端口分配直接复用模块级 find_free_port（code-review item
                 # 3e4ee4209a3d）：原函数内重复 import 与顶层 import、
                 # _find_free_port 兼容包装三名字同指一函数，收敛为单一来源。
@@ -1445,19 +1464,6 @@ def validate_contract(project_root: Path, logger=None) -> ValidateResult:
                 if "{port}" in cmd_str:
                     cmd_str = cmd_str.replace("{port}", str(injected_port))
                 env = {**os.environ, "FENIX_VERIFY_PORT": str(injected_port)}
-                # legacy_pre 存量快照（code-review item 92f6d9a36937）：与
-                # 生产路径 serving.py 对齐，启动进程前先探测 legacy 邻近区间
-                # （serve.port..+50）内已响应的存量端口——邻近扫描只认「启动
-                # 后才出现监听」的端口，缺此快照时 serve.port 指向 8787 等
-                # 常驻端口、serve.cmd 又未消费注入端口的契约会被扫描误判到
-                # 常驻实例上，假判 serve_ok/ready_ok（陈旧实例污染验证）。
-                legacy_pre = (
-                    _probe_ports_responding(
-                        range(contract.serve.port, contract.serve.port + 51)
-                    )
-                    if contract.serve.port
-                    else set()
-                )
                 try:
                     proc = pal.spawn_detached(
                         cmd_str,

@@ -290,9 +290,14 @@ def is_reclassify_negated(text: str) -> bool:
 _RECLASSIFY_HISTORY_MARKERS = (
     "此前", "先前", "之前", "历史", "台账", "在案", "漏记", "既往",
 )
-# 「本次声明」近旁窗口：命中起点向前 8 字（覆盖「本次回拨」「该族回拨」
-# 「本次 infra 回拨」形态），窗口内限定词在场即认本次声明。
-_RECLASSIFY_CURRENT_WINDOW = 8
+# 「本次声明」近旁窗口：命中起点向前 10 字（覆盖「本次回拨」「该族回拨」
+# 「本次 infra 回拨」形态——该形态「本」距命中起点恰 9 字，原 8 字窗只切到
+# 「次 infra 」，限定词「本次」落窗外：无历史标记时退 fallback 档、句带
+# 「台账/此前」等标记时整句误判历史叙述漏回拨；code-review afe8e2478713），
+# 窗口内限定词在场即认本次声明。加大只外扩 2 字且 _match_is_history_narrative
+# 按最贴近命中者定性，既有受保护形态（「本次核查确认此前已回拨 N 轮」等）
+# 判定不变。
+_RECLASSIFY_CURRENT_WINDOW = 10
 
 
 def _match_current_window(match, sent: str) -> str:

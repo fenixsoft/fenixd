@@ -818,6 +818,33 @@ def _parse_gate_ts(value) -> Optional[float]:
     return dt.timestamp()
 
 
+def _gate_anchor_ts(rec) -> Optional[float]:
+    """挂起锚逐字段解析（severity_gate_open / severity_gate_release_due 共用）。
+
+    先解析 ``severity_deferred_since``，不可解析再回退 ``first_seen_at``
+    （item 9e7e6a72def4：``or`` 选值在 deferred_since 为非空不可解析串时
+    短路选定该值、存量 first_seen_at 回退语义对脏字段失效，条目恒挂起无
+    法自愈）。两锚均不可解析时 warn-once 留痕（写侧恒产可解析 ISO，仅
+    手工编辑/外部直写损坏锚触发），使恒挂起条目可排查。
+    """
+    recd = rec or {}
+    anchor = _parse_gate_ts(recd.get(SEVERITY_DEFERRED_SINCE_FIELD))
+    if anchor is None:
+        anchor = _parse_gate_ts(recd.get("first_seen_at"))
+    if anchor is None and _warn_once(
+        ("gate-anchor-unparseable", recd.get("item_id"))
+    ):
+        _logger.warning(
+            "code_review: 条目 %s 挂起锚不可解析（severity_deferred_since=%r、"
+            "first_seen_at=%r 均无效），周批窗口按未到处理（保持挂起），"
+            "请人工修复锚字段",
+            recd.get("item_id"),
+            recd.get(SEVERITY_DEFERRED_SINCE_FIELD),
+            recd.get("first_seen_at"),
+        )
+    return anchor
+
+
 def severity_gate_open(rec, gate=None, now_ts=None, release_due=False) -> bool:
     """severity 谓词（单一函数）：条目当前是否可进当日修复批。
 
@@ -838,10 +865,7 @@ def severity_gate_open(rec, gate=None, now_ts=None, release_due=False) -> bool:
     if release_due:
         return True
     cadence = _normalize_cadence((gate or {}).get("minor_batch_cadence"))
-    anchor = _parse_gate_ts(
-        (rec or {}).get(SEVERITY_DEFERRED_SINCE_FIELD)
-        or (rec or {}).get("first_seen_at")
-    )
+    anchor = _gate_anchor_ts(rec)
     if anchor is None:
         return False
     if now_ts is None:
@@ -868,9 +892,7 @@ def severity_gate_release_due(recs, gate=None, now_ts=None) -> bool:
     for rec in recs or ():
         if not isinstance(rec, dict) or severity_meets_gate(rec, gate):
             continue
-        anchor = _parse_gate_ts(
-            rec.get(SEVERITY_DEFERRED_SINCE_FIELD) or rec.get("first_seen_at")
-        )
+        anchor = _gate_anchor_ts(rec)
         if anchor is not None and (earliest is None or anchor < earliest):
             earliest = anchor
     if earliest is None:
