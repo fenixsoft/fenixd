@@ -243,7 +243,13 @@ def save_chain_state(project_root, state: dict, logger=None) -> bool:
             disk_version = json.loads(
                 path.read_text(encoding="utf-8")
             ).get("version")
-        except (OSError, ValueError, AttributeError):
+        # RecursionError：深嵌套（数千层）的合法字节序列使 json.loads 递归越栈
+        # 抛出，既非 ValueError 子类也非 OSError（与 load_chain_state 读侧
+        # :157 同款逃逸路径，item 2393ddc374d4；item c10cb0a48032）。不兜住会
+        # 穿透本函数「写失败 False 由调用方降级」契约与 _mutate，链 worker
+        # 被兜成 chain-error。降级方向与 load 侧一致：视作损坏=无版本可护，
+        # 照常写。
+        except (OSError, ValueError, AttributeError, RecursionError):
             disk_version = None  # 缺失/损坏/非 JSON 对象：无版本可护，照常写
         if disk_version is not None and disk_version != CHAIN_STATE_VERSION:
             if logger is not None:
