@@ -630,7 +630,16 @@ def get_spec_timeline(
             insights = _facade.run_tail_insights(_rf)
             if _ik is not None:
                 if len(_RUN_INSIGHTS_CACHE) >= _RUN_INSIGHTS_CACHE_MAX:
-                    _RUN_INSIGHTS_CACHE.pop(next(iter(_RUN_INSIGHTS_CACHE)), None)
+                    # code-review item 2a1e3b20ba94：next(iter(...)) 是对共享
+                    # 模块级 dict 的活迭代，与 ThreadingHTTPServer 并发请求线程
+                    # 同刻插入新键（触发扩容）相撞时可抛 RuntimeError——无捕获
+                    # 会沿时间轴构建穿透成 500。冲突时跳过本轮逐出（缓存暂超
+                    # 上限一条、下轮收敛），与 runs.py _RUN_META_CACHE
+                    # （item 7d0982cad611）同款防护。
+                    try:
+                        _RUN_INSIGHTS_CACHE.pop(next(iter(_RUN_INSIGHTS_CACHE)), None)
+                    except RuntimeError:
+                        pass
                 _RUN_INSIGHTS_CACHE[_ik] = insights
         node = {
             "time": r["started"],

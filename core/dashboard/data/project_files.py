@@ -393,10 +393,6 @@ def build_entries(
 
 # ── git 属性（任务 1.3）──────────────────────────────────────────────
 
-# git log --format 的 \x1f（Unit Separator）字段分隔符
-_US = "\x1f"
-
-
 def _run_git_log(root: Path, fmt: str, path: str | None = None) -> str | None:
     """``git log -1 --format=<fmt>``（path 在场时以 ``-- <path>`` 限定
     pathspec；整仓查询（latest_commit）不带 path——``-- HEAD`` 会把 HEAD

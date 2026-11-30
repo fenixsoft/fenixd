@@ -479,6 +479,14 @@ def _first_run_event_ts(path: Path) -> "str | None":
                 raw = f.readline(_FIRST_EVENT_LINE_BYTE_CAP)
                 if not raw:
                     break
+                # 限长读（code-review item 66541be01f3f）：无换行超长行只解析
+                # 首段，余段丢弃至行界（同 get_run_events/get_run_prompt 两处
+                # 口径），超长行不再以 1MB 分片逐个消耗 200 行读取预算
+                while not raw.endswith(b"\n"):
+                    nxt = f.readline(_FIRST_EVENT_LINE_BYTE_CAP)
+                    if not nxt:
+                        break
+                    raw = nxt
                 line = raw.strip()
                 if not line:
                     continue

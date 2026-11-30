@@ -30,6 +30,7 @@
 
 import json
 import logging
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -810,10 +811,22 @@ def aggregate_org(registry_projects, project=None, *, now=None, window=WINDOW_TO
                     # 端点，按 0 计并 debug 留痕；不走 _coerce_int——时长为秒
                     # 浮点（_logged_run_duration 产型 float），整型转换截亚秒
                     try:
-                        st["duration"] += float(r.get("duration_seconds") or 0)
+                        dur = float(r.get("duration_seconds") or 0)
                     except (TypeError, ValueError, OverflowError):
+                        dur = 0.0
                         logger.debug(
                             "command_center: non-numeric duration value %r"
+                            " coerced to 0",
+                            r.get("duration_seconds"),
+                        )
+                    # 非有限浮点（"nan"/"1e999" 串与 JSON Infinity 字面量均
+                    # 不抛异常直通）按 0 计，对齐 _coerce_int 的非有限防护
+                    # 口径，防脏值累加污染 duration_total 下发非法 JSON
+                    if math.isfinite(dur):
+                        st["duration"] += dur
+                    else:
+                        logger.debug(
+                            "command_center: non-finite duration value %r"
                             " coerced to 0",
                             r.get("duration_seconds"),
                         )

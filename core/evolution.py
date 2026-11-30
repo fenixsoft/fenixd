@@ -1909,11 +1909,30 @@ def ingest_item(item: dict, project_root) -> str:
     # （曾以 -<6hex> 后缀照样立项，一周内散件族 8 个、codefix 族 10 个）
     # → analyzed 记原因。归档同名不挡（修复无效场景重新立项合法）；
     # STATE 在途同名由接受路径 resolve_spec_name 既有防御兜底。
+    # 探测经 _path_access_error 三态口径（code-review item 0b1797d603b1）：
+    # 裸 is_dir() 会把 EACCES/EIO 等访问异常上抛冲出 ingest_item（本函数
+    # 无 try 覆盖），条目当轮既无台账记录也无 todo.md 标记，下轮就绪扫描
+    # 重新选中、同一异常复发——正是本模块要消灭的毒条目循环。不可访问时
+    # WARNING 留痕后保守按在途拦下（fail-closed，与 _conflicted 的 STATE/
+    # 归档读取故障同口径）；「不存在」路径行为不变。
     spec_obj = item.get("spec") if isinstance(item.get("spec"), dict) else {}
     spec_name = str(spec_obj.get("name") or "")
     if _KEBAB_RE.match(spec_name):
         inflight = f"evo-{spec_name}"
-        if (Path(project_root) / "spec" / "changes" / inflight).is_dir():
+        inflight_dir = Path(project_root) / "spec" / "changes" / inflight
+        acc_err = _path_access_error(inflight_dir)
+        if acc_err is not None:
+            base["status"] = "analyzed"
+            base["worth_gate_reason"] = (
+                f"同名 SPEC 在途探测不可访问，保守按在途拦下："
+                f"spec/changes/{inflight}: {acc_err}"
+            )
+            _logger.warning(
+                "evolution: 条目 %s 同名在途探测不可访问，保守按在途拦下: %s: %s",
+                eid, inflight, acc_err,
+            )
+            return _guarded_write(base, marker_disposition="闸门拦下")
+        if inflight_dir.is_dir():
             base["status"] = "analyzed"
             base["worth_gate_reason"] = (
                 f"同名 SPEC 在途：spec/changes/{inflight} 已存在——"
@@ -1980,7 +1999,18 @@ def resolve_spec_name(name: str, item_id_: str, project_root, state_machine) -> 
     proot = Path(project_root)
 
     def _conflicted(candidate: str) -> bool:
-        if (proot / "spec" / "changes" / candidate).is_dir():
+        changes_dir = proot / "spec" / "changes" / candidate
+        acc_err = _path_access_error(changes_dir)
+        if acc_err is not None:
+            # 探测访问故障保守判冲突（fail-closed，code-review item
+            # 0b1797d603b1）：裸 is_dir() 会把 EACCES/EIO 上抛冲出
+            # ingest_item 毒条目循环，与下方 STATE/归档读取故障同口径。
+            _logger.warning(
+                "evolution: 探测 spec/changes/%s 失败，保守按冲突处理: %s",
+                candidate, acc_err,
+            )
+            return True
+        if changes_dir.is_dir():
             return True
         try:
             if state_machine is not None and candidate in state_machine.read_all():
@@ -2007,6 +2037,14 @@ def resolve_spec_name(name: str, item_id_: str, project_root, state_machine) -> 
             _logger.warning("evolution: 读取归档清单判定重名失败，保守按冲突处理: %s", e)
             return True
         arch_root = proot / "spec" / "archive"
+        acc_err = _path_access_error(arch_root)
+        if acc_err is not None:
+            # 归档根探测访问故障保守判冲突（fail-closed，code-review item
+            # 0b1797d603b1，同上方 STATE/归档清单读取口径）。
+            _logger.warning(
+                "evolution: 探测 spec/archive 失败，保守按冲突处理: %s", acc_err
+            )
+            return True
         if arch_root.is_dir():
             try:
                 for archived in arch_root.iterdir():
@@ -2983,20 +3021,42 @@ def resolve_accepted_spec_dir(
         return None
     proot = Path(project_root)
 
-    # 2. 活跃目录优先
+    # 2. 活跃目录优先（探测经 _path_access_error 三态口径，code-review
+    # item 0b1797d603b1：裸 is_dir() 会把 EACCES/EIO 上抛给调用方；不可
+    # 访问时 WARNING 留痕后按「此层未命中」继续归档回退，同下方
+    # _scan_archive_dirs 的故障口径）
     active = proot / "spec" / "changes" / spec_name
-    if active.is_dir():
+    acc_err = _path_access_error(active)
+    if acc_err is not None:
+        _logger.warning(
+            "evolution: 解析 SPEC 目录探测 %s 不可访问，按未命中继续: %s",
+            active, acc_err,
+        )
+    elif active.is_dir():
         return active
 
     # 3. spec/archive/ 遍历（全等比较，多个取 sorted 最后）
     archive_root = proot / "spec" / "archive"
+    acc_err = _path_access_error(archive_root)
+    if acc_err is not None:
+        _logger.warning(
+            "evolution: 解析归档根探测 %s 不可访问，按未命中返回 None: %s",
+            archive_root, acc_err,
+        )
+        return None
     if not archive_root.is_dir():
         return None
     # 目录名与 spec_name 全等的候选优先：合法 spec 名本身允许数字结尾，
     # 归档名剥数字后缀可能把独立 spec（如 ``evo-foo`` 与 ``evo-foo-2`` 并存）
     # 误判命中，sorted 兜底会解析到错误目录。
     exact = archive_root / spec_name
-    if exact.is_dir():
+    acc_err = _path_access_error(exact)
+    if acc_err is not None:
+        _logger.warning(
+            "evolution: 解析归档目录探测 %s 不可访问，按未命中继续: %s",
+            exact, acc_err,
+        )
+    elif exact.is_dir():
         return exact
     def _scan_archive_dirs() -> List[Path]:
         """归档子目录清单快照（IO/权限错误 → 空清单，同无归档命中口径）。"""

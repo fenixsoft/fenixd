@@ -2589,8 +2589,6 @@ class AdminMonitor:
         from .self_review import _parse_run_at, local_today_str
 
         from core.code_review import (
-            compute_window,
-            collect_manifest,
             save_code_review_state,
             read_code_review_state,
         )
@@ -2663,22 +2661,10 @@ class AdminMonitor:
                     "reason": "night_quiet_window_deferred",
                 }
 
-            # 审查范围（add-code-review-scope-config task 2.1）：读配置缺省回退已由
-            # get_code_review_config 统一兜底（此处恒拿到 "window"/"full" 二值）。
-            # scope 只改变「收集什么」（full 档 window_start=None），不改变「何时
-            # 触发、算谁跑的」——review_kind 恒为 scheduled（见下方投递处）。
-            review_scope = cr_cfg.get("scope") if cr_cfg.get("scope") == "full" else "window"
-
-            # 窗口 + manifest（与自省同源窗口口径，task 3.3 MUST 在 self_review 之前
-            # 调用，保证 window_start 读到上一次自省时刻而非本轮自省刚写入的 now）。
-            # window 档：窗口收集（window_start 同源自省）；full 档：全仓收集
-            # （window_start=None，对齐 manual_full 形态；不消费自省窗口，但自省
-            # 本身不受影响——两者只是共享触发时点）。
-            window_start, window_kind = compute_window(self.project_root)
-            if review_scope == "full":
-                manifest = collect_manifest(self.project_root, scope="full", window_start=None)
-            else:
-                manifest = collect_manifest(self.project_root, scope="window", window_start=window_start)
+            # 清单收集骨架经共享方法单源（item 0f189197ba98，窗口口径注释
+            # 随迁 _collect_code_review_checkpoint_manifest）。
+            review_scope, window_start, window_kind, manifest = (
+                self._collect_code_review_checkpoint_manifest(cr_cfg))
             if not manifest:
                 # manifest 为空：记录并跳过（不派发空 run——design Risk「空场景
                 # 白洗」），同日防重仍然写入（当日不重试，与自省零活动跳过同口径）。
@@ -2730,26 +2716,12 @@ class AdminMonitor:
                 _anchor = {}
             _anchor_run = str(_anchor.get("run_id") or "")
             if _anchor_run:
-                _full_manifest = list(manifest)
-                try:
-                    from core.code_review import (
-                        cumulative_covered_files as _cum_covered,
-                        remaining_manifest as _remaining_files,
-                    )
-
-                    _covered = _cum_covered(self.project_root, _anchor_run)
-                    manifest = _remaining_files(_full_manifest, _covered)
-                    resume_of = _anchor_run
-                except Exception as e:  # noqa: BLE001 — 剃余失败回退全量清单
-                    # 对齐 429 车道剃余失败回退口径（不因续审优化引入新失败面）；
-                    # redispatch_of 仍标注——收尾守卫按原 manifest 判覆盖，
-                    # 宁锁勿白洗。
-                    self.logger.warning(
-                        "admin_monitor",
-                        f"code-review 续审剃余失败，回退全量清单派发: {e}",
-                    )
-                    manifest = _full_manifest
-                    resume_of = _anchor_run
+                # 剃余骨架经共享方法单源（item 0f189197ba98）；失败回退全量
+                # 清单（宁锁勿白洗：redispatch_of 仍标注——收尾守卫按原
+                # manifest 判覆盖，对齐 429 车道剃余失败回退口径）。
+                manifest, _full_count = self._trim_manifest_for_writeoff_resume(
+                    _anchor_run, manifest)
+                resume_of = _anchor_run
                 if not manifest:
                     # 剩余清单为空（当前清单已被抢救落账全覆盖）：无需再派
                     # （对齐 429 车道「累计覆盖已完整无需重派」口径）。同日防重
@@ -2763,7 +2735,7 @@ class AdminMonitor:
                         "admin_monitor",
                         f"code-review: 锚驱动续审剩余清单为空，本轮跳过派发"
                         f"（reason=writeoff_resume, resume_of={_anchor_run}, "
-                        f"剩余 0/{len(_full_manifest)} 文件；锚保持，核销解锁"
+                        f"剩余 0/{_full_count} 文件；锚保持，核销解锁"
                         f"由收尾覆盖守卫判定）",
                     )
                     return {
@@ -2773,21 +2745,10 @@ class AdminMonitor:
                         "date": local_today_str(),
                     }
                 # 结构化续审日志（evo-review-night-window-resume-hardening
-                # 2.2 / spec「续审路径可观测」）：reason=writeoff_resume、
-                # 剩余文件数、来源 run id、已落分片数——夜间死亡复盘按
-                # reason=writeoff_resume 检索对账。
-                try:
-                    from core.code_review import shard_paths as _shard_paths
-
-                    _shards = len(_shard_paths(self.project_root, _anchor_run))
-                except Exception:  # noqa: BLE001 — 分片计数失败不影响派发
-                    _shards = -1
-                self.logger.info(
-                    "admin_monitor",
-                    f"code-review: 锚驱动剃余续审派发（reason=writeoff_resume, "
-                    f"resume_of={_anchor_run}, 剩余 {len(manifest)}/"
-                    f"{len(_full_manifest)} 文件, 死 run 已落分片 {_shards}）",
-                )
+                # 2.2 / spec「续审路径可观测」）——骨架经共享方法单源
+                # （item 0f189197ba98）。
+                self._log_writeoff_resume_dispatch(
+                    _anchor_run, manifest, _full_count)
 
             # 上限截断
             max_files = cr_cfg.get("max_files", 500)
@@ -2797,130 +2758,26 @@ class AdminMonitor:
             # 防重状态写入（投递前即写——投递成功/失败均不重试，与自省同口径）
             save_code_review_state(self.project_root, local_today_str())
 
-            # 投递后台 worker（对齐 _evolution_worker 形态）
-            review_kind = "scheduled"
-
-            ratelimit_intent: dict | None = None
-            empty_face: dict | None = None
-            # stall 升级重派意图（evo-add-api-stall-disposition-closeout 2.4）
-            stall_intent: dict | None = None
-
-            def _worker():
-                nonlocal ratelimit_intent, empty_face, stall_intent
-                try:
-                    # 剃余续跑（evo-review-night-window-resume-hardening
-                    # 2.1/2.2）：锚驱动续审 run 经既有 redispatch_of 形参标注
-                    # 死 run id（收尾守卫据此按链式累计覆盖判定）；无锚时
-                    # resume_of 为 None，与既有派发形态逐参一致。
-                    # 重派缘由透传（code-review item 7cafa69feb63）：锚驱动
-                    # 续审 run 的产物注记与自身 INFO 日志 reason=writeoff_resume
-                    # 文案一致（runner 侧仅 redispatch_of 在场时才写注记）。
-                    # 仅锚续审形态传参：无锚派发不写注记、runner 缺省兜底
-                    # 不触达，且派发 kwargs 契约与改动前逐参一致（定向重试
-                    # 轮回归回正，frozen 测试锁定精确 kwargs）。
-                    resume_reason_kwargs = (
-                        {"redispatch_reason": "writeoff_resume"} if resume_of else {}
-                    )
-                    result = self.agent_runner.run_code_review(
-                        manifest,
-                        review_kind=review_kind,
-                        window_start=window_start if review_scope == "window" else None,
-                        scope=review_scope,
-                        redispatch_of=resume_of,
-                        **resume_reason_kwargs,
-                    )
-                    # 硬门拦截失败面（evo-review-empty-product-redispatch
-                    # 1.2）：拦截时完成行透出 run id、manifest 计数与变体
-                    # （spec「完成行携带失败面」），供止损判定与事后取证入口。
-                    empty_face = getattr(result, "fail_face", None)
-                    face_note = ""
-                    if isinstance(empty_face, dict):
-                        face_note = (
-                            f"，失败面: variant={empty_face.get('variant')}, "
-                            f"manifest={empty_face.get('manifest_count')}"
-                        )
-                    self.logger.info(
-                        "admin_monitor",
-                        f"code-review 周期审查完成：run_id={result.run_id}, "
-                        f"inserted={result.inserted}, updated={result.updated}, "
-                        # 核销两计数分列（evo-code-review-snapshot-writeoff-
-                        # integrity R3）：snapshot_closed=快照核销（非修复
-                        # 成果）、fixed=合回修复核销，替代单值 resolved
-                        f"{code_review_writeoff_counts_note(result)}, "
-                        f"shards={result.shards}"
-                        + (f", resume_of={resume_of}" if resume_of else "")
-                        + self._pending_writeoff_note()
-                        + face_note
-                        + (f", error={result.error}" if result.error else ""),
-                    )
-                    # 429 打死 run 的自动重派消费侧（add-code-review-concurrency-
-                    # and-429-resilience D4，task 5.3）：终态结果携带
-                    # ratelimit_redispatch 意图（含最早冷却到期时刻）→ 收场复位
-                    # 单飞后经 threading.Timer 延迟重投递（冷却期内 MUST NOT 重派）。
-                    ratelimit_intent = getattr(result, "ratelimit_redispatch", None)
-                    # stall 升级重派意图捕获（evo-add-api-stall-disposition-
-                    # closeout 2.4）：「warning-escalated 且 run 收尾 error」时
-                    # 车道收尾随结果信封上交 stall_redispatch 意图；与 ratelimit
-                    # 意图互斥由登记侧条件保证（双条件 ratelimit 优先——429 有
-                    # 明确 provider 归因，停滞归因仍是假设），此处按 getattr
-                    # 兜底双保险（防御非互斥形态下双排程挤占唯一 Timer）。
-                    stall_intent = getattr(result, "stall_redispatch", None)
-                    # 审查子代理 429 风暴标记消费（evo-code-review-subagent-
-                    # 429-throttle 2.2）：沿用上方 getattr 意图消费模式读取
-                    # runner 收尾回填的 review_429_storm/failed_shards，命中
-                    # 落恰好一条 admin 告警（merge_signal 按 run 去重）。消费
-                    # 失败仅记 WARNING，不影响 run 收尾既有判定。
-                    try:
-                        self._emit_review_429_storm_alert(result)
-                    except Exception as storm_err:  # noqa: BLE001 — 告警失败不改变收尾
-                        self.logger.warning(
-                            "admin_monitor",
-                            f"review_429_storm 告警消费失败（run 收尾不受影响）"
-                            f": {storm_err}",
-                        )
-                except Exception as e:
-                    self.logger.error("admin_monitor", f"code-review 周期审查异常: {e}")
-                finally:
-                    with self._code_review_lock:
-                        self._code_review_in_flight = False
-                # code-review item 42b4a0f7ac08：排程段自带兜底——经 executor
-                # 投递时本 _worker 跑在无人消费结果的 Future 里，这里抛出的异常
-                # （RATELIMIT_REDISPATCH_MAX import 失败/锁操作等）原本滞留
-                # Future 无任何日志，本生命周期唯一的 429 重派机会静默丢失；
-                # 同步回退路径有外层 try 兜底，仅异步投递路径暴露。保持排在
-                # finally（单飞复位）之后：重派 Timer 冷却可能为 0，若先排程后
-                # 复位，回调会在锁内见到在途标志误判放弃。异常记 ERROR 不再上抛。
-                # evo-drain-inflight-run-protection 3.1：三分支转发抽为共享方法
-                # （writeoff 锚周期扫描的续审 worker 同语义复用，分支次序与
-                # 排队时点约束不变）。
-                self._forward_code_review_redispatch_intents(
-                    ratelimit_intent, stall_intent, empty_face,
-                    manifest=manifest,
-                    review_kind=review_kind,
-                    window_start=window_start if review_scope == "window" else None,
-                    scope=review_scope,
-                )
-
-            try:
-                if self._code_review_executor is not None:
-                    self._code_review_executor.submit(_worker)
-                else:
-                    # executor 不可用（测试/禁用态）：同步执行（行为不变，保逃生门）
-                    _worker()
+            # 投递后台 worker（对齐 _evolution_worker 形态）——worker 骨架与
+            # 投递/同步回退经共享方法单源（item 0f189197ba98），差异文案经
+            # 参数注入（review_kind 恒为 scheduled，共享方法内置）。
+            dispatched, dispatch_exc = self._dispatch_code_review_checkpoint_worker(
+                manifest=manifest,
+                window_start=window_start,
+                review_scope=review_scope,
+                resume_of=resume_of,
+                complete_label="code-review 周期审查完成",
+                error_label="code-review 周期审查异常",
+                storm_scope_note="run 收尾不受影响",
+                submit_fail_label="code-review 周期审查后台投递失败，回退同步执行",
+            )
+            if dispatched:
                 return {"triggered": True, "ok": True, "reason": "scheduled", "date": local_today_str()}
-            except Exception as e:
-                # code-review item 9803d23b31dc：投递失败（executor 已 shutdown 等）
-                # 回退同步执行，对齐 _invoke_administrator 的既有投递失败回退口径
-                # （保逃生门）——save_code_review_state 防重已在投递前写入，此前
-                # 仅复位单飞返回，当日周期审查即静默丢失（次日才重试）。_worker
-                # 自身 finally 复位单飞标志；同步执行仍抛异常时由外层 except
-                # 沿用既有「复位单飞+日志」口径兜底。
-                self.logger.error(
-                    "admin_monitor",
-                    f"code-review 周期审查后台投递失败，回退同步执行: {e}",
-                )
-                _worker()
-                return {"triggered": True, "ok": False, "reason": f"exception: {e}", "date": local_today_str()}
+            # code-review item 9803d23b31dc：投递失败已回退同步执行（对齐
+            # _invoke_administrator 的既有投递失败回退口径，保逃生门）——
+            # save_code_review_state 防重已在投递前写入；同步回退仍抛异常时
+            # 由外层 except 沿用既有「复位单飞+日志」口径兜底。
+            return {"triggered": True, "ok": False, "reason": f"exception: {dispatch_exc}", "date": local_today_str()}
         except Exception as e:
             with self._code_review_lock:
                 self._code_review_in_flight = False
@@ -3006,6 +2863,221 @@ class AdminMonitor:
                     "admin_monitor", f"code-review 零产物止损处理异常: {e}"
                 )
 
+    # ── 周期检查点共享骨架（每日检查点 × writeoff 锚续审扫描）──────────
+    # code-review item 0f189197ba98：两检查点的「清单收集 → 锚剃余 → 结构
+    # 化派发日志」与「续审 worker 构造（run_code_review 调用/完成行拼装/
+    # 意图捕获/429 风暴告警/finally 复位单飞/意图转发）→ executor 投递 +
+    # 失败同步回退」此前逐行双份（约 200 行），靠互引注释人工保持同步、
+    # 单边新增守卫或改文案极易漂移——抽为下列参数化共享方法单源；触发
+    # 条件、空清单/空剩余分支（防重写入与否、memo 去重等侧效应差异）与
+    # 日志/返回文案差异留在各调用方，worker 文案差异经参数注入。
+
+    def _collect_code_review_checkpoint_manifest(self, cr_cfg: dict):
+        """周期检查点清单收集（每日检查点 × 锚续审扫描共享，item
+        0f189197ba98），返回 (review_scope, window_start, window_kind, manifest)。
+
+        审查范围（add-code-review-scope-config task 2.1）：读配置缺省回退
+        已由 get_code_review_config 统一兜底（恒拿到 "window"/"full" 二值）
+        ——scope 只改变「收集什么」（full 档 window_start=None），不改变
+        「何时触发、算谁跑的」（review_kind 恒为 scheduled，见投递处）。
+        窗口 + manifest（与自省同源窗口口径，task 3.3 MUST 在 self_review
+        之前调用，保证 window_start 读到上一次自省时刻而非本轮自省刚写入
+        的 now）：window 档窗口收集（window_start 同源自省）；full 档全仓
+        收集（window_start=None，对齐 manual_full 形态；不消费自省窗口，
+        但自省本身不受影响——两者只是共享触发时点）。
+        """
+        from core.code_review import collect_manifest, compute_window
+
+        review_scope = cr_cfg.get("scope") if cr_cfg.get("scope") == "full" else "window"
+        window_start, window_kind = compute_window(self.project_root)
+        if review_scope == "full":
+            manifest = collect_manifest(self.project_root, scope="full", window_start=None)
+        else:
+            manifest = collect_manifest(self.project_root, scope="window", window_start=window_start)
+        return review_scope, window_start, window_kind, manifest
+
+    def _trim_manifest_for_writeoff_resume(
+        self, anchor_run: str, manifest: list
+    ) -> "tuple[list, int]":
+        """writeoff 锚驱动剃余（每日检查点锚路径 × 锚续审扫描共享，item
+        0f189197ba98），返回（剩余清单, 本轮全量清单长度）。
+
+        以「本轮收集清单 − 锚 run 链累计已覆盖」剃余（收尾覆盖守卫仅在
+        redispatch_of 非空时按「原 run 及其链产物累计覆盖 ⊇ 原 manifest」
+        判定）；剃余失败回退全量清单（宁锁勿白洗：redispatch_of 仍标注，
+        收尾守卫按原 manifest 判覆盖，对齐 429 车道剃余失败回退口径——不因
+        续审优化引入新失败面）。
+        """
+        from core.code_review import (
+            cumulative_covered_files,
+            remaining_manifest,
+        )
+
+        full_manifest = list(manifest)
+        full_count = len(full_manifest)
+        try:
+            covered = cumulative_covered_files(self.project_root, anchor_run)
+            return remaining_manifest(full_manifest, covered), full_count
+        except Exception as e:  # noqa: BLE001 — 剃余失败回退全量清单
+            self.logger.warning(
+                "admin_monitor",
+                f"code-review 锚续审剃余失败，回退全量清单派发: {e}",
+            )
+            return full_manifest, full_count
+
+    def _log_writeoff_resume_dispatch(
+        self, anchor_run: str, manifest: list, full_count: int
+    ) -> None:
+        """结构化续审派发日志（两检查点共享，item 0f189197ba98）。
+
+        reason=writeoff_resume、剩余文件数、来源 run id、已落分片数——
+        夜间死亡复盘按 reason=writeoff_resume 检索对账（evo-review-night-
+        window-resume-hardening 2.2 / spec「续审路径可观测」）；分片计数
+        失败记 -1 不影响派发。
+        """
+        from core.code_review import shard_paths
+
+        try:
+            _shards = len(shard_paths(self.project_root, anchor_run))
+        except Exception:  # noqa: BLE001 — 分片计数失败不影响派发
+            _shards = -1
+        self.logger.info(
+            "admin_monitor",
+            f"code-review: 锚驱动剃余续审派发（reason=writeoff_resume, "
+            f"resume_of={anchor_run}, 剩余 {len(manifest)}/"
+            f"{full_count} 文件, 死 run 已落分片 {_shards}）",
+        )
+
+    def _dispatch_code_review_checkpoint_worker(
+        self, *, manifest: list, window_start, review_scope: str,
+        resume_of: str | None, complete_label: str, error_label: str,
+        storm_scope_note: str, submit_fail_label: str,
+    ) -> "tuple[bool, Exception | None]":
+        """周期检查点续审 worker 构造与投递（两检查点共享骨架，item
+        0f189197ba98），返回（投递是否走通, 投递失败异常）。
+
+        「run_code_review 调用 + 完成行拼装 + 重派意图捕获 + 429 风暴告警
+        + finally 复位单飞 + 意图转发 + executor 投递/失败同步回退」单源；
+        差异（完成/异常/投递失败日志文案、风暴告警收尾括注、锚点来源
+        resume_of）经参数注入。review_kind 恒为 scheduled。
+
+        链路标注（evo-review-night-window-resume-hardening 2.1/2.2 / item
+        7cafa69feb63）：锚驱动续审 run 经既有 redispatch_of 形参标注死 run
+        id（收尾守卫据此按链式累计覆盖判定，MUST NOT 新形参），仅锚续审
+        形态附带 redispatch_reason=writeoff_resume（重派缘由透传，runner
+        侧仅 redispatch_of 在场时才写注记）；无锚派发 redispatch_of 恒显式
+        传 None、不写注记，派发 kwargs 契约与改动前逐参一致（frozen 测试
+        锁定精确 kwargs）。
+
+        投递失败（executor 已 shutdown 等）回退同步执行，对齐
+        _invoke_administrator 的既有投递失败回退口径（保逃生门）——防重
+        已在投递前写入。同步回退自身抛出的异常沿调用方外层 except 兜底
+        （_worker 自身 finally 复位单飞标志）。"""
+        review_kind = "scheduled"
+
+        # 意图捕获预置：run_code_review 异常时转发引用仍安全（None 兜底
+        # 不转发任何意图）。
+        ratelimit_intent: dict | None = None
+        empty_face: dict | None = None
+        stall_intent: dict | None = None
+
+        def _worker():
+            nonlocal ratelimit_intent, empty_face, stall_intent
+            try:
+                resume_reason_kwargs = (
+                    {"redispatch_reason": "writeoff_resume"} if resume_of else {}
+                )
+                result = self.agent_runner.run_code_review(
+                    manifest,
+                    review_kind=review_kind,
+                    window_start=window_start if review_scope == "window" else None,
+                    scope=review_scope,
+                    redispatch_of=resume_of,
+                    **resume_reason_kwargs,
+                )
+                # 硬门拦截失败面（evo-review-empty-product-redispatch
+                # 1.2）：拦截时完成行透出 run id、manifest 计数与变体
+                # （spec「完成行携带失败面」），供止损判定与事后取证入口。
+                empty_face = getattr(result, "fail_face", None)
+                face_note = ""
+                if isinstance(empty_face, dict):
+                    face_note = (
+                        f"，失败面: variant={empty_face.get('variant')}, "
+                        f"manifest={empty_face.get('manifest_count')}"
+                    )
+                self.logger.info(
+                    "admin_monitor",
+                    f"{complete_label}：run_id={result.run_id}, "
+                    f"inserted={result.inserted}, updated={result.updated}, "
+                    # 核销两计数分列（evo-code-review-snapshot-writeoff-
+                    # integrity R3）：snapshot_closed=快照核销（非修复
+                    # 成果）、fixed=合回修复核销，替代单值 resolved
+                    f"{code_review_writeoff_counts_note(result)}, "
+                    f"shards={result.shards}"
+                    + (f", resume_of={resume_of}" if resume_of else "")
+                    + self._pending_writeoff_note()
+                    + face_note
+                    + (f", error={result.error}" if result.error else ""),
+                )
+                # 429 打死 run 的自动重派消费侧（add-code-review-concurrency-
+                # and-429-resilience D4，task 5.3）：终态结果携带
+                # ratelimit_redispatch 意图（含最早冷却到期时刻）→ 收场复位
+                # 单飞后经 threading.Timer 延迟重投递（冷却期内 MUST NOT 重派）。
+                ratelimit_intent = getattr(result, "ratelimit_redispatch", None)
+                # stall 升级重派意图捕获（evo-add-api-stall-disposition-
+                # closeout 2.4）：「warning-escalated 且 run 收尾 error」时
+                # 车道收尾随结果信封上交 stall_redispatch 意图；与 ratelimit
+                # 意图互斥由登记侧条件保证（双条件 ratelimit 优先——429 有
+                # 明确 provider 归因，停滞归因仍是假设），此处按 getattr
+                # 兜底双保险（防御非互斥形态下双排程挤占唯一 Timer）。
+                stall_intent = getattr(result, "stall_redispatch", None)
+                # 审查子代理 429 风暴标记消费（evo-code-review-subagent-
+                # 429-throttle 2.2）：沿用上方 getattr 意图消费模式读取
+                # runner 收尾回填的 review_429_storm/failed_shards，命中
+                # 落恰好一条 admin 告警（merge_signal 按 run 去重）。消费
+                # 失败仅记 WARNING，不影响 run 收尾既有判定。
+                try:
+                    self._emit_review_429_storm_alert(result)
+                except Exception as storm_err:  # noqa: BLE001 — 告警失败不改变收尾
+                    self.logger.warning(
+                        "admin_monitor",
+                        f"review_429_storm 告警消费失败（{storm_scope_note}）"
+                        f": {storm_err}",
+                    )
+            except Exception as e:
+                self.logger.error("admin_monitor", f"{error_label}: {e}")
+            finally:
+                with self._code_review_lock:
+                    self._code_review_in_flight = False
+            # code-review item 42b4a0f7ac08：排程段自带兜底——经 executor
+            # 投递时本 _worker 跑在无人消费结果的 Future 里，这里抛出的异常
+            # （RATELIMIT_REDISPATCH_MAX import 失败/锁操作等）原本滞留
+            # Future 无任何日志，本生命周期唯一的 429 重派机会静默丢失；
+            # 同步回退路径有外层 try 兜底，仅异步投递路径暴露。保持排在
+            # finally（单飞复位）之后：重派 Timer 冷却可能为 0，若先排程后
+            # 复位，回调会在锁内见到在途标志误判放弃。异常记 ERROR 不再上抛。
+            # evo-drain-inflight-run-protection 3.1：三分支转发抽为共享方法
+            # （分支次序与排队时点约束不变）。
+            self._forward_code_review_redispatch_intents(
+                ratelimit_intent, stall_intent, empty_face,
+                manifest=manifest,
+                review_kind=review_kind,
+                window_start=window_start if review_scope == "window" else None,
+                scope=review_scope,
+            )
+
+        try:
+            if self._code_review_executor is not None:
+                self._code_review_executor.submit(_worker)
+            else:
+                # executor 不可用（测试/禁用态）：同步执行（行为不变，保逃生门）
+                _worker()
+            return True, None
+        except Exception as e:
+            self.logger.error("admin_monitor", f"{submit_fail_label}: {e}")
+            _worker()
+            return False, e
+
     def _run_writeoff_anchor_resume_checkpoint(self) -> dict:
         """writeoff 锚即时续审周期扫描（evo-drain-inflight-run-protection 3.1）。
 
@@ -3036,13 +3108,8 @@ class AdminMonitor:
         from core.self_review import local_today_str
 
         from core.code_review import (
-            collect_manifest,
-            compute_window,
-            cumulative_covered_files,
             read_pending_writeoff,
-            remaining_manifest,
             save_code_review_state,
-            shard_paths,
         )
 
         cr_cfg = ConfigLoader.get_code_review_config(self.config)
@@ -3078,17 +3145,12 @@ class AdminMonitor:
                     return {"triggered": False, "reason": "already_running_agent"}
             self._code_review_in_flight = True
         try:
-            # 审查范围与每日检查点同源（scope 配置缺省回退已由
-            # get_code_review_config 统一兜底）。剃余以「本轮收集清单 − 锚链
-            # 累计覆盖」为准：锚 run 是被杀/早夭轮，其 manifest 反映当时的
-            # 全量意图；后续轮次新增文件由每日检查点常规覆盖，不并入续审
-            # 清单（避免把续审轮越滚越大）。
-            review_scope = cr_cfg.get("scope") if cr_cfg.get("scope") == "full" else "window"
-            window_start, window_kind = compute_window(self.project_root)
-            if review_scope == "full":
-                manifest = collect_manifest(self.project_root, scope="full", window_start=None)
-            else:
-                manifest = collect_manifest(self.project_root, scope="window", window_start=window_start)
+            # 清单收集骨架与每日检查点单源（item 0f189197ba98）。剃余以
+            # 「本轮收集清单 − 锚链累计覆盖」为准：锚 run 是被杀/早夭轮，
+            # 其 manifest 反映当时的全量意图；后续轮次新增文件由每日检查点
+            # 常规覆盖，不并入续审清单（避免把续审轮越滚越大）。
+            review_scope, window_start, _window_kind, manifest = (
+                self._collect_code_review_checkpoint_manifest(cr_cfg))
             if not manifest:
                 # 收集清单为空（异常态/窗口零变更）：复位单飞返回，锚保持
                 # （核销解锁仍由收尾覆盖守卫判定，本路径不触碰核销红线）。
@@ -3102,18 +3164,11 @@ class AdminMonitor:
                 )
                 return {"triggered": False, "reason": "no_files"}
 
-            full_manifest = list(manifest)
-            try:
-                covered = cumulative_covered_files(self.project_root, anchor_run)
-                manifest = remaining_manifest(full_manifest, covered)
-            except Exception as e:  # noqa: BLE001 — 剃余失败回退全量清单
-                # 对齐每日锚路径剃余失败回退口径（宁锁勿白洗：redispatch_of
-                # 仍标注，收尾守卫按锚 run manifest 判覆盖）。
-                self.logger.warning(
-                    "admin_monitor",
-                    f"code-review 锚续审剃余失败，回退全量清单派发: {e}",
-                )
-                manifest = full_manifest
+            # 剃余骨架经共享方法单源（item 0f189197ba98；失败回退全量清单
+            # ——宁锁勿白洗：redispatch_of 仍标注，收尾守卫按锚 run manifest
+            # 判覆盖，对齐每日锚路径剃余失败回退口径）。
+            manifest, full_manifest_count = self._trim_manifest_for_writeoff_resume(
+                anchor_run, manifest)
             if not manifest:
                 # 剩余清单为空（锚 run 链已全覆盖）：无需再派（对齐每日锚
                 # 路径 writeoff_resume_no_remaining 口径）。锚保持原样——
@@ -3139,7 +3194,7 @@ class AdminMonitor:
                         "admin_monitor",
                         f"code-review 锚续审剩余清单为空，本轮跳过派发"
                         f"（reason=writeoff_resume, resume_of={anchor_run}, "
-                        f"剩余 0/{len(full_manifest)} 文件；锚保持，核销解锁"
+                        f"剩余 0/{full_manifest_count} 文件；锚保持，核销解锁"
                         f"由收尾覆盖守卫判定）",
                     )
                 return {
@@ -3149,17 +3204,9 @@ class AdminMonitor:
                 }
 
             # 结构化续审日志（与每日锚路径同键 reason=writeoff_resume，检索
-            # 对账一致）。
-            try:
-                _shards = len(shard_paths(self.project_root, anchor_run))
-            except Exception:  # noqa: BLE001 — 分片计数失败不影响派发
-                _shards = -1
-            self.logger.info(
-                "admin_monitor",
-                f"code-review: 锚驱动剃余续审派发（reason=writeoff_resume, "
-                f"resume_of={anchor_run}, 剩余 {len(manifest)}/"
-                f"{len(full_manifest)} 文件, 死 run 已落分片 {_shards}）",
-            )
+            # 对账一致）——骨架经共享方法单源（item 0f189197ba98）。
+            self._log_writeoff_resume_dispatch(
+                anchor_run, manifest, full_manifest_count)
 
             # 上限截断（与每日检查点同配置键）
             max_files = cr_cfg.get("max_files", 500)
@@ -3172,82 +3219,20 @@ class AdminMonitor:
 
             # manifest redispatch_of 指回锚 run id（收尾覆盖守卫按链式累计
             # 覆盖判定）；redispatch_reason=writeoff_resume 与续审检索对账键
-            # 一致（task 3.2）。
-            review_kind = "scheduled"
-
-            # 意图捕获预置（对齐每日检查点 _worker 形态）：run_code_review
-            # 异常时转发引用仍安全（None 兜底不转发任何意图）。
-            ratelimit_intent: dict | None = None
-            empty_face: dict | None = None
-            stall_intent: dict | None = None
-
-            def _worker():
-                nonlocal ratelimit_intent, empty_face, stall_intent
-                try:
-                    result = self.agent_runner.run_code_review(
-                        manifest,
-                        review_kind=review_kind,
-                        window_start=window_start if review_scope == "window" else None,
-                        scope=review_scope,
-                        redispatch_of=anchor_run,
-                        redispatch_reason="writeoff_resume",
-                    )
-                    face_note = ""
-                    empty_face = getattr(result, "fail_face", None)
-                    if isinstance(empty_face, dict):
-                        face_note = (
-                            f"，失败面: variant={empty_face.get('variant')}, "
-                            f"manifest={empty_face.get('manifest_count')}"
-                        )
-                    self.logger.info(
-                        "admin_monitor",
-                        f"code-review 锚续审完成：run_id={result.run_id}, "
-                        f"inserted={result.inserted}, updated={result.updated}, "
-                        f"{code_review_writeoff_counts_note(result)}, "
-                        f"shards={result.shards}"
-                        f", resume_of={anchor_run}"
-                        + self._pending_writeoff_note()
-                        + face_note
-                        + (f", error={result.error}" if result.error else ""),
-                    )
-                    ratelimit_intent = getattr(result, "ratelimit_redispatch", None)
-                    stall_intent = getattr(result, "stall_redispatch", None)
-                    # 风暴标记消费（evo-code-review-subagent-429-throttle 2.2）：
-                    # 锚续审 run 同为审查 run——续审途中再触 429 风暴并止损
-                    # 转自审时同样落告警（merge_signal 按 run 去重，续审 run
-                    # id 与原死 run 不同，各自成条）。失败仅记 WARNING。
-                    try:
-                        self._emit_review_429_storm_alert(result)
-                    except Exception as storm_err:  # noqa: BLE001 — 告警失败不改变收尾
-                        self.logger.warning(
-                            "admin_monitor",
-                            f"review_429_storm 告警消费失败（锚续审收尾不受影响）"
-                            f": {storm_err}",
-                        )
-                except Exception as e:
-                    self.logger.error("admin_monitor", f"code-review 锚续审异常: {e}")
-                finally:
-                    with self._code_review_lock:
-                        self._code_review_in_flight = False
-                # 排程段排在 finally（单飞复位）之后，逐字对齐每日检查点
-                # _worker 的排程时点约束（2815-2824 缘由注释，code-review item
-                # 38e5f8476ee7）：重派 Timer 冷却可能为 0，若先排程后复位，
-                # 回调会在锁内见到在途标志误判放弃，白耗该通道唯一一次重派
-                # 配额（放弃不退额）。
-                self._forward_code_review_redispatch_intents(
-                    ratelimit_intent, stall_intent, empty_face,
-                    manifest=manifest,
-                    review_kind=review_kind,
-                    window_start=window_start if review_scope == "window" else None,
-                    scope=review_scope,
-                )
-
-            try:
-                if self._code_review_executor is not None:
-                    self._code_review_executor.submit(_worker)
-                else:
-                    # executor 不可用（测试/禁用态）：同步执行（对齐每日检查点逃生门）
-                    _worker()
+            # 一致（task 3.2）——worker 骨架与投递/同步回退经共享方法单源
+            # （item 0f189197ba98），差异文案经参数注入（review_kind 恒为
+            # scheduled，共享方法内置）。
+            dispatched, dispatch_exc = self._dispatch_code_review_checkpoint_worker(
+                manifest=manifest,
+                window_start=window_start,
+                review_scope=review_scope,
+                resume_of=anchor_run,
+                complete_label="code-review 锚续审完成",
+                error_label="code-review 锚续审异常",
+                storm_scope_note="锚续审收尾不受影响",
+                submit_fail_label="code-review 锚续审后台投递失败，回退同步执行",
+            )
+            if dispatched:
                 return {
                     "triggered": True,
                     "ok": True,
@@ -3256,21 +3241,15 @@ class AdminMonitor:
                     "remaining": len(manifest),
                     "date": local_today_str(),
                 }
-            except Exception as e:
-                # 投递失败回退同步执行（对齐每日检查点 9803d23b31dc 口径；
-                # 防重已写，_worker 自身 finally 复位单飞）。
-                self.logger.error(
-                    "admin_monitor",
-                    f"code-review 锚续审后台投递失败，回退同步执行: {e}",
-                )
-                _worker()
-                return {
-                    "triggered": True,
-                    "ok": False,
-                    "reason": f"exception: {e}",
-                    "resume_of": anchor_run,
-                    "date": local_today_str(),
-                }
+            # 投递失败已回退同步执行（对齐每日检查点 9803d23b31dc 口径；
+            # 防重已写，_worker 自身 finally 复位单飞）。
+            return {
+                "triggered": True,
+                "ok": False,
+                "reason": f"exception: {dispatch_exc}",
+                "resume_of": anchor_run,
+                "date": local_today_str(),
+            }
         except Exception as e:
             with self._code_review_lock:
                 self._code_review_in_flight = False
@@ -4396,15 +4375,18 @@ class AdminMonitor:
         return True
 
     @staticmethod
-    def _fold_recon_basis(basis: dict, row: dict, run_id: str, day) -> None:
+    def _fold_recon_basis(basis: dict, row: dict, day) -> None:
         """把一份终态 run_metrics 行折入本轮对账基准（1.2）。
 
         口径与 ``_accrue_lane_stall_daily`` 入账面逐项同源：车道取
         ``agent_type`` 缺落 unknown、``latency_stall_total_seconds`` 缺键按
         0（存量行兼容）、success 终态行照计（入账面既有约定「success 豁免
         与否都要计」）——基准侧豁免 success 会制造系统性假差额。
-        ``stems`` 记录基准覆盖的 run 茎，供对账补发成功后登记入账去重集
-        （防「基准已计、入账重试又计」的同 run 双计）。
+        对账侧（``_reconcile_lane_stall_daily``）只按基准差额补发信号、
+        不改写 ``_lane_stall_accrued`` 入账去重集：漏计 run 由下一轮入账
+        重试补上、差额随之收敛，本处改写会同入账重试竞态出「基准已计、
+        重试又计」的双计（item abfd675263ad：摘除旧注释声称的 stems 登记
+        机制——该机制从未实现，实际防双计即上述口径）。
         """
         lane = str(row.get("agent_type") or "").strip() or "unknown"
         total = row.get("latency_stall_total_seconds")
@@ -4412,8 +4394,7 @@ class AdminMonitor:
             total = 0.0
         g = basis.setdefault(
             (lane, day),
-            {"total_seconds": 0.0, "runs": 0, "max_seconds": None,
-             "stems": set()})
+            {"total_seconds": 0.0, "runs": 0, "max_seconds": None})
         g["total_seconds"] += float(total)
         if float(total) > 0:
             g["runs"] += 1
@@ -4421,7 +4402,6 @@ class AdminMonitor:
         if isinstance(mx, (int, float)) and not isinstance(mx, bool):
             if g["max_seconds"] is None or mx > g["max_seconds"]:
                 g["max_seconds"] = float(mx)
-        g["stems"].add(run_id)
 
     def _reconcile_lane_stall_daily(self, basis: dict, today, warn_min: int) -> None:
         """对账自证（evo-stall-signal-archive-scan-reconciliation 1.2，每巡检轮）。
@@ -4550,8 +4530,11 @@ class AdminMonitor:
                 f"判定收敛拉长），停滞已被编排层吸收、属墙钟税非报废"
                 + (f"（{source_note}）" if source_note else "")
             ),
-            # 「项目名=」字段供 SPEC_LESS 摄取循环解析（evidence_project
-            # 单源解析口径，与 api_round_stall_escalated 同款）。
+            # 「项目名=」字段为留痕观测信息——lane_stall_daily_budget 是
+            # 纯沉淀信号：未收录 STORED_SIGNAL_TYPES /
+            # SPEC_LESS_STORED_SIGNAL_TYPES，不经摄取循环唤起（item
+            # a7d83a62f89d 纠正旧注释「供 SPEC_LESS 摄取循环解析」的复制
+            # 失真；api_round_stall_escalated 的同款注释成立因其已收录）。
             "evidence": (
                 f"项目名={self.project_root.name}; "
                 f"lane={lane}; date={day.isoformat()}; "
@@ -4716,6 +4699,16 @@ class AdminMonitor:
         today = from_epoch(now).date()
         recon_basis: dict = {}
         folded_stems: set = set()
+        # 在册在途 run 快照（快照后判定，对齐单飞探测的 dict(...) 惯例）：
+        # 失活标记（下方 row is None 分支）MUST 跳过在册 run——单次长 API
+        # 往返/长工具执行期间 run jsonl 可整段无写入、mtime 失活但 run 仍在
+        # 飞（升级线 STALL_ROUND_ESCALATE_SECONDS 仅 300s，静默超失活界的
+        # run 恰是本信号的目标人群），此时标记 seen 会让其收尾后的终态行在
+        # seen 短路处被跳过，升级信号与车道×日入账双双静默丢失（code-review
+        # item 8e5c9d3e4236）。在册 run 永不标记，留待收尾后按终态行评估；
+        # 不在册的残留文件（崩溃未落指标行）照旧标记防每轮空转尾读。
+        running_agents = dict(
+            getattr(self.agent_runner, "_running_agents", None) or {})
         for path in candidates:
             run_id = path.stem
             try:
@@ -4738,9 +4731,12 @@ class AdminMonitor:
                 continue  # 读取失败本轮跳过，不标记（下轮重试）
             if row is None:
                 # 终态 run_metrics 行未落：在途 run 留待收尾后评估；mtime
-                # 已失活的残留文件（崩溃未落指标行）标记 seen 防每轮空转尾读。
+                # 已失活的残留文件（崩溃未落指标行）标记 seen 防每轮空转尾读
+                # （在册在途 run 除外——见上方 running_agents 快照注释，
+                # item 8e5c9d3e4236）。
                 if run_id not in self._api_stall_metrics_seen:
-                    if mtime < now - _API_STALL_SCAN_INACTIVE_SECONDS:
+                    if (mtime < now - _API_STALL_SCAN_INACTIVE_SECONDS
+                            and run_id not in running_agents):
                         self._mark_api_stall_metrics_seen(run_id)
                 continue
             # 对账基准折算（evo-stall-signal-archive-scan-reconciliation
@@ -4750,7 +4746,7 @@ class AdminMonitor:
             # 非今日行既不入账也不参与对账，升级面仍按 48h 窗补报）。
             row_day = from_epoch(mtime).date()
             if row_day == today:
-                self._fold_recon_basis(recon_basis, row, run_id, row_day)
+                self._fold_recon_basis(recon_basis, row, row_day)
             if run_id in self._api_stall_metrics_seen:
                 continue  # 信号/入账面已定：本轮仅为对账基准复读
             # 车道×日累计入账（evo-add-lane-stall-daily-budget-accounting

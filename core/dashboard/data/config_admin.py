@@ -1387,8 +1387,13 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
             merged["llm"] = {}
         for _llk, _llv in patch["llm"].items():
             # providers 列表整体替换（不逐项合并）；其余键逐键替换；
-            # providers 显式 null 不落盘（见上方入口注释）
-            if _llk == "providers" and _llv is None:
+            # code-review item 7f84fb32b947：providers 与段内其余键统一补
+            # is not None 守卫（显式 null = 未提交不落盘，对齐 gates 分支
+            # 逐键守卫形态）——全 null patch（如 {"llm": {"name": null}}）经
+            # 上方 any() 判 False 不建段时，无守卫的下标赋值对缺失段 KeyError、
+            # 对存量非 dict 脏值 TypeError，沿 write_config {ok, error} 契约
+            # 穿透成 500
+            if _llv is None:
                 continue
             merged["llm"][_llk] = copy.deepcopy(_llv)
 
@@ -1408,10 +1413,15 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         for _mk in _AGENTS_MERGE_KEYS:
             if _mk in patch["agents"] and patch["agents"][_mk] is not None:
                 merged["agents"][_mk] = patch["agents"][_mk]
-        if "scale_precheck" in patch["agents"]:
-            # 规模预检/超时监督段整体替换（缺分支会静默丢弃保存，历史同坑）
+        # 规模预检/超时监督段整体替换（缺分支会静默丢弃保存，历史同坑）
+        # code-review item 9d356e375409：两分支补 is not None 守卫（显式 null =
+        # 未提交不落盘，对齐 _AGENTS_MERGE_KEYS 循环 98e14b733859 / 瞬断五键
+        # 9b8155dd0c64 同款）——write_config 前置校验无这两键的段级校验、
+        # merged 视图校验又带 is not None 前置跳过 None，三层全放行后直存
+        # {"agents": {"scale_precheck": null}} 会以 null 覆盖项目级既有段
+        if patch["agents"].get("scale_precheck") is not None:
             merged["agents"]["scale_precheck"] = copy.deepcopy(patch["agents"]["scale_precheck"])
-        if "timeout_supervision" in patch["agents"]:
+        if patch["agents"].get("timeout_supervision") is not None:
             merged["agents"]["timeout_supervision"] = copy.deepcopy(
                 patch["agents"]["timeout_supervision"]
             )
