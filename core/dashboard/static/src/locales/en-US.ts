@@ -1430,8 +1430,7 @@ export const enOverrides: Record<string, string> = {
   'components.alert.resolveNote': 'Resolution basis: {note}',
   'components.alert.evidenceLine': 'Evidence: {evidence}',
   'ops.update.sectionTitle': 'Framework & Plugin Updates',
-  'ops.update.sectionDesc': 'The daemon checks GitHub releases automatically on a schedule; applying an update requires explicit confirmation here (download → sha256 verify → stop services → atomic swap → restart). Source-form checkouts (git clone) are not one-click updated — a git pull hint is shown instead.',
-  'ops.update.statusFileNote': 'Status single source: ~/.fenix/update/status.json; audit trail at ~/.fenix/update/audits.jsonl; see the update: section in the config reference for check interval settings.',
+  'ops.update.sectionDesc': 'The daemon checks GitHub releases automatically on a schedule. Source-form checkouts (git clone) are not one-click updated — a git pull hint is shown instead.',
   'ops.update.form.artifact': 'Artifact install',
   'ops.update.form.source': 'Source checkout',
   'ops.update.form.unknown': 'Unknown',
@@ -1491,7 +1490,7 @@ export const enOverrides: Record<string, string> = {
   'ops.update.upToDateNoApply': 'Up to date, nothing to update',
   // Download source selector (UpdatePanel; field-tested 2026-11-28, see docs/help/13-self-update.md)
   'ops.update.mirror.title': 'Download source',
-  'ops.update.mirror.desc': 'Mirror is the default download channel (automatic fallback to official on mirror failure); choosing "GitHub official" uses direct-only. Mirrors accelerate artifact and checksum downloads only; update checks always hit the GitHub API directly. ghfast.top is the field-tested recommendation (13.5MB in ~15s as of 2026-11-28). Community mirrors may go offline — switch to another source if one fails.',
+  'ops.update.mirror.desc': 'Mirror is the default download channel (automatic fallback to official on mirror failure); choosing "GitHub official" uses direct-only. Mirrors accelerate artifact and checksum downloads only; update checks always hit the GitHub API directly.',
   'ops.update.mirror.preset.official': 'GitHub official',
   'ops.update.mirror.preset.ghfast': 'Mirror (ghfast.top)',
   'ops.update.mirror.preset.ghproxy': 'Backup mirror (ghproxy.net)',

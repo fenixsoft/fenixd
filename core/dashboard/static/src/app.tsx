@@ -28,6 +28,7 @@ import { initThemePreference, getCurrentScheme } from './utils/themePreference';
 import { startThemeChannel } from './utils/themeChannel';
 import { startLocaleChannel } from './utils/localeChannel';
 import { useThemeScheme } from './utils/themeHooks';
+import { FENIX_PATH, HARNESS_PATH, BADGE_X, LOCKUP_WIDTH } from './assets/brandLockup';
 import {
   initLocalePreference,
   registerLocaleApplier,
@@ -214,12 +215,18 @@ export function rootContainer(container: ReactNode) {
 // textLength 锁同宽 117.3px（lengthAdjust=spacing 均分字隙，字体回退仍等宽）。
 // 颜色走 antd token（theme.ts 单源零新色：colorText/colorTextSecondary/
 // colorTextTertiary=#0f1115/#61666b/#81858c，与 dsh web 别名值逐字相同）。
-// Montserrat @font-face 见 global.less（woff2 取自 dsh-web-frontend 发行资产）。
-// 几何与 dsh web 插件 fenix-dsh-brand-fenix 的 FenixName 逐参数一致（viewBox
-// 0 0 124 38），两侧品牌像素级同源；差异仅 icon 尺寸沿用本侧 22px 惯例。
-// useToken 须在组件内调用，故单独成组件（同 HeaderCrumb 模式）。
+// 2026-11-30 定稿（方案 1）：FENIX 主行 Montserrat 800 + 黑胶囊 HARNESS 白字
+// （rx=4），文字均为字形轮廓 path（assets/brandLockup.ts，不依赖字体加载），
+// 与 dsh web 插件 fenix-dsh-brand-fenix 的 FenixName 逐参数同源。配色沿用
+// dsh 官方 wordmark 语义：FENIX+徽章=label-primary（token.colorText，明暗
+// 自适应），HARNESS=inverted（浅 #ffffff / 深 #353638 = dsh 官方
+// --dsw-alias-label-primary-inverted 两档值，随 useThemeScheme 切档）。
+// 几何与插件侧一致（viewBox 0 0 124 38）；副标保持 <text>（Montserrat 500 +
+// textLength=106.95 与主行等宽）；icon 尺寸沿用本侧 22px 惯例。
+// useToken/useThemeScheme 须在组件内调用，故单独成组件（同 HeaderCrumb 模式）。
 function HeaderTitle() {
   const { token } = theme.useToken();
+  const scheme = useThemeScheme();
   return (
     <Space size={10} align="center">
       <img src={logoUrl} alt="logo" style={{ width: 22, height: 22, display: 'block' }} />
@@ -231,26 +238,13 @@ function HeaderTitle() {
         aria-label="Fenix Harness — The AI-Native SDLC"
         style={{ display: 'block', overflow: 'visible' }}
       >
-        <text
-          x={0}
-          y={17}
-          textLength={117.3}
-          lengthAdjust="spacing"
-          fontFamily="Montserrat, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
-          fontSize="12.5px"
-          fontWeight={600}
-          letterSpacing="1px"
-          fill={token.colorText}
-        >
-          FENIX{' '}
-          <tspan fontWeight={500} fill={token.colorTextSecondary}>
-            HARNESS
-          </tspan>
-        </text>
+        <path d={FENIX_PATH} fill={token.colorText} />
+        <rect x={BADGE_X} y={5.5} width={56} height={14} rx={4} fill={token.colorText} />
+        <path d={HARNESS_PATH} fill={scheme === 'dark' ? '#353638' : '#ffffff'} />
         <text
           x={0}
           y={30.5}
-          textLength={117.3}
+          textLength={LOCKUP_WIDTH}
           lengthAdjust="spacing"
           fontFamily="Montserrat, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
           fontSize="9px"

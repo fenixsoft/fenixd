@@ -1833,8 +1833,7 @@ const zhCN = {
   // 节标题/说明（2026-11-28 迁设置页后按设置页面板同构补齐：h3 标题+次要说明
   // 在卡外，MiscSettingsPanel 同款）；状态文件指引收主卡底部
   'ops.update.sectionTitle': '框架与插件更新',
-  'ops.update.sectionDesc': 'daemon 按配置周期自动检查 GitHub Release（检查自动、无需干预）；检测到新版本后，在此手动确认执行一键更新（下载 → sha256 校验 → 停服务 → 原子换装 → 重启）。源码形态（git clone）不参与一键更新，仅提供 git pull 指引。',
-  'ops.update.statusFileNote': '状态单源 ~/.fenix/update/status.json；每次检查/应用的审计留痕见 ~/.fenix/update/audits.jsonl；检查周期等配置见 update: 配置段（配置参考）。',
+  'ops.update.sectionDesc': 'daemon 按配置周期自动检查 GitHub Release。源码形态（git clone）不参与一键更新，仅提供 git pull 指引。',
   'ops.update.form.artifact': '制品安装',
   'ops.update.form.source': '源码形态',
   'ops.update.form.unknown': '未知',
@@ -1894,7 +1893,7 @@ const zhCN = {
   'ops.update.upToDateNoApply': '已是最新，无需更新',
   // 下载源自选（UpdatePanel 下载源区；2026-11-28 实测口径见 docs/help/13-self-update.md）
   'ops.update.mirror.title': '下载源',
-  'ops.update.mirror.desc': '下载通道默认走镜像加速（镜像失败自动回退官方直连）；选「官方站点」则仅直连不走镜像。镜像仅加速制品与校验文件的下载，更新检查仍直连 GitHub API。ghfast.top 为 2026-11-28 实测推荐（13.5MB 约 15 秒）；镜像属社区公益服务，失效时切换其他源即可。',
+  'ops.update.mirror.desc': '下载通道默认走镜像加速（镜像失败自动回退官方直连）；选「官方站点」则仅直连不走镜像。镜像仅加速制品与校验文件的下载，更新检查仍直连 GitHub API。',
   'ops.update.mirror.preset.official': '官方站点',
   'ops.update.mirror.preset.ghfast': '镜像加速（ghfast.top）',
   'ops.update.mirror.preset.ghproxy': '备用镜像（ghproxy.net）',

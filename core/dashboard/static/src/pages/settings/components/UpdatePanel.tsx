@@ -578,11 +578,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             <Typography.Text type="secondary">{intl.formatMessage({ id: 'ops.update.upToDateNoApply' })}</Typography.Text>
           )}
         </Space>
-        {/* 状态文件与配置键指引（设置页 label-note 同款口径：给出台账路径，
-            不展开字段——字段速查见 docs/help/13-self-update.md） */}
-        <Typography.Text type="secondary" style={{ display: 'block', marginTop: 16, fontSize: 12 }}>
-          {intl.formatMessage({ id: 'ops.update.statusFileNote' })}
-        </Typography.Text>
       </Card>
     </div>
   );
