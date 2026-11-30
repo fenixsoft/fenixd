@@ -324,6 +324,23 @@ class TokenAccountant:
                             f"按缺失处理回 0 后累计",
                         )
                         prev_cost = 0
+                    elif not math.isfinite(prev_cost):
+                        # code-review item 3252957e3e35：既有 _cost_usd 为
+                        # NaN/inf（人工/历史版本写入的非有限污染）时，值本身
+                        # 为真值不会被 ``or 0`` 折掉，total_cost 必为非有限值
+                        # ——下方 isfinite 守卫只记 warning 跳过本轮成本累计，
+                        # 污染值原样滞留 STATE，此后每一轮合法成本都在同一
+                        # 分支被丢弃且永不自愈，成本观测长期失真。比照上方
+                        # 负值污染（790a57288e7c）的回 0 自愈口径：记 warning
+                        # 后按缺失处理回 0 再累计，本轮合法成本写回时一并
+                        # 覆盖污染值。
+                        self._pm.logger.warning(
+                            "agent_runner",
+                            f"token 累计既有成本值非有限 '{spec_name}'"
+                            f"（既有 _cost_usd={entry.get('_cost_usd')!r}），"
+                            f"按缺失处理回 0 后累计",
+                        )
+                        prev_cost = 0
                     total_cost = prev_cost + float(cost)
                 except (TypeError, ValueError, OverflowError):
                     # code-review item 918342f2200f：既有 _cost_usd（或本轮 cost）
