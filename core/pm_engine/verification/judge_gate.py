@@ -851,7 +851,18 @@ def _judge_hard_cap_freeze(pipeline, spec_name: str, count: int,
     """
     # 修复预算上下文取数（脏值按 0 兜底，与 _judge_rerun_count 同防御；
     # 取数失败不阻断冻结主路径——冻结本身 fail-closed 优先落盘）。
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    # read_one 经 read_all 读 STATE.md 含磁盘 IO 且不吞 OSError，观测面
+    # 取数失败按空条目降级（比照 _judge_stability_fail_trajectory 同款
+    # 「不放大为冻结主路径故障」纪律），仅 WARNING 留痕。
+    try:
+        entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 取数失败按空条目降级
+        entry = {}
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"judge 硬上限冻结证据取数失败（STATE 读取异常，按空条目降级，"
+            f"不阻断冻结主路径）'{spec_name}': {type(e).__name__}: {e}",
+        )
 
     def _int_field(name: str) -> int:
         try:
