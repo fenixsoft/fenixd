@@ -558,6 +558,22 @@ class ProviderCircuit:
         # dsh 错误码行先改写为 claude 形状（add-dsh-adapter-integration 3.1；
         # claude 文本恒等返回，行为零变化）
         error_text = translate_dsh_error_text(error_text)
+        return ProviderCircuit._parse_api_error_status_normalized(error_text)
+
+    @staticmethod
+    def _parse_api_error_status_normalized(error_text: str) -> Optional[int]:
+        """对已过 dsh 改写的错误文本解析 HTTP 状态码（内部消费变体）。
+
+        code-review item dae13e3f2b18：classify_switch_error /
+        classify_ratelimit_error 各自入口已改写一次后层层下传，内部消费点
+        再过公共入口会把同一段文本重复改写（单次分类最多 4 遍）——改写幂
+        等、判定不变，但属失败路径上的重复正则扫描；若日后改写逻辑引入非
+        幂等变换（如追加计数型注记）还会被静默放大。内部消费点（文本已改
+        写）MUST 走本变体保持「单次分类单次改写」；外部直调（含门面契约）
+        仍经公共入口，dsh 改写契约不变。
+        """
+        if not error_text:
+            return None
         # 顺序匹配：HTTP <code> / (404) / status code <code> / code <code> /
         # 「API Error: 403」（claude CLI 经 SDK 包装的鉴权错误实际形态，
         # fix-403-auth-failover-blindspot）
@@ -639,11 +655,11 @@ class ProviderCircuit:
         #    判定同样先于 4xx code 解析——429 形态上可被 parse_api_error_status
         #    解析为 (429)，虽不在 PROVIDER_CIRCUIT_4XX 内不会被「4xx 不切换」
         #    提前拦截，但显式前置使分类意图可读、且不受未来 4xx 元组扩充误伤。
-        if ProviderCircuit.classify_ratelimit_error(text):
+        if ProviderCircuit._classify_ratelimit_error_normalized(text):
             return True
         # 2) HTTP 5xx（5xx 属瞬态网关故障，驱动切换；5xx 的 code 解析不出也算失败但会被
         #    下方连接/文本兜底覆盖）。先排除明确 4xx（解析出的 4xx 不触发切换）。
-        code = ProviderCircuit.parse_api_error_status(text)
+        code = ProviderCircuit._parse_api_error_status_normalized(text)
         if code is not None:
             if code in PROVIDER_CIRCUIT_4XX:
                 return False  # 4xx 配额/鉴权：交既有熔断，不切换
@@ -678,12 +694,25 @@ class ProviderCircuit:
             return False
         # dsh 错误码行先改写为 claude 形状（add-dsh-adapter-integration 3.1）
         text = translate_dsh_error_text(error_text)
+        return ProviderCircuit._classify_ratelimit_error_normalized(text)
+
+    @staticmethod
+    def _classify_ratelimit_error_normalized(text: str) -> bool:
+        """对已过 dsh 改写的错误文本判 429 限流（内部消费变体）。
+
+        与 _parse_api_error_status_normalized 同动机（item dae13e3f2b18）：
+        classify_switch_error 入口已改写一次后层层下传，内部消费点走本变体
+        保持单次改写语义；公共入口（外部直调）dsh 改写契约不变。
+        """
+        if not text:
+            return False
         for pat in RATELIMIT_ERROR_TEXT_PATTERNS:
             if re.search(pat, text, re.IGNORECASE):
                 return True
         # 括号/前缀形态兜底：parse_api_error_status 解析出 429 亦判限流
         # （「Request rejected (429)」「status code 429」等网关包装形态）。
-        return ProviderCircuit.parse_api_error_status(text) == 429
+        # 文本已改写 → 走跳过改写的内部变体（item dae13e3f2b18）。
+        return ProviderCircuit._parse_api_error_status_normalized(text) == 429
 
     @staticmethod
     def parse_quota_reset_epoch(error_text: str) -> float | None:
@@ -1023,10 +1052,13 @@ class ProviderCircuit:
                     and isinstance(entry[0], dict)
                     and entry[0].get("name")
                 ):
+                    # repr 先截断再落日志（item eca6e353c54d）：条目来自内部
+                    # 配置装配，上游误传畸形大对象时日志行随条目线性膨胀，
+                    # 对齐本文件 TRANSIENT_FINGERPRINT_MAX_LEN 等有界化口径。
                     self._pm.logger.warning(
                         "agent_runner",
                         f"chain_freeze_report 畸形链条目按不可用候选跳过: "
-                        f"{entry!r}",
+                        f"{repr(entry)[:500]}",
                     )
                     continue
                 provider = entry[0]
@@ -1277,13 +1309,12 @@ class ProviderCircuit:
         # 出口有界化（item fc5697191906）：超长归一结果会被字典键 / 告警正文 /
         # 日志原样消费（动机见 TRANSIENT_FINGERPRINT_MAX_LEN 注释）。截断+注记
         # 形态确定——同输入恒同结果，超长被统一剥去的同因错误仍收敛同一指纹，
-        # 去重语义不变。
+        # 去重语义不变。注记 MUST 为与长度无关的固定形态（item c36f5834d8ca）：
+        # 若携带被截字符数（依赖归一化全文长度），共享前 2000 字符但总长不同
+        # 的同因错误会拿到不同后缀、拆进不同指纹各自独立计数，推迟全局瞬断
+        # 熔断阈值触发。
         if len(text) > TRANSIENT_FINGERPRINT_MAX_LEN:
-            truncated = len(text) - TRANSIENT_FINGERPRINT_MAX_LEN
-            text = (
-                text[:TRANSIENT_FINGERPRINT_MAX_LEN]
-                + f" …[truncated {truncated} chars]"
-            )
+            text = text[:TRANSIENT_FINGERPRINT_MAX_LEN] + " …[truncated]"
         return text
 
     def record_transient_error(
