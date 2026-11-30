@@ -805,12 +805,15 @@ def find_port_owner(port: int) -> Optional[dict]:
                     except OSError:
                         continue
                     if target in targets:
-                        try:
-                            raw = (pid_dir / "cmdline").read_bytes()
-                            cmdline = raw.replace(b"\x00", b" ").decode("utf-8", "replace").strip()
-                        except OSError:
-                            cmdline = ""
+                        # cmdline 读面单点收口 read_cmdline_raw（对照表 B 组
+                        # 注记，其 docstring 已把「NUL→空格拼接」列为本处消费
+                        # 形态，code-review item ef8aa8ff8da3）：读不到（OSError
+                        # →None）按既有 OSError 兜底折算空串，输出行为不变。
                         pid = int(pid_dir.name)
+                        raw = read_cmdline_raw(pid)
+                        cmdline = (raw.replace(b"\x00", b" ").decode(
+                            "utf-8", "replace").strip()
+                            if raw is not None else "")
                         owners.append({"pid": pid, "cmdline": cmdline,
                                        "starttime": proc_start_ticks(pid)})
                         break  # 该 pid 已确证持有监听 socket，无需扫余项 fd
