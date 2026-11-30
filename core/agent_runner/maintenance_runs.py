@@ -433,7 +433,7 @@ def _release_admin_dispatch_claim(runner, spec, token) -> None:
 def _label_signal_death(
     runner, spec_key: str, error: str, run_id: str, exit_code
 ) -> str:
-    """run 失败的信号死法来源判定与标签回填（四条维护车道共用，item d9689e27932d）。
+    """run 失败的信号死法来源判定与标签回填（六条维护车道共用，item d9689e27932d）。
 
     闭集语义（与 _execute_agent_inner 同款）：daemon 关停（shutting_down /
     run_file 产物 interrupted）→ ``[shutdown-interrupted]`` 前缀；框架自身终止
@@ -442,6 +442,11 @@ def _label_signal_death(
     两个门面方法经 getattr 判空（车道单测打桩 runner 未必提供），归类属辅助
     留痕——方法内部次生异常 MUST NOT 顶替原始失败归因，静默保留 error 原文。
     标注协议演进只改本助手，车道间终态归因口径不漂移。
+
+    车道覆盖面：administrator/arbiter/self-review/evolution 四条车道首批接入；
+    code-review/code-fix 两车道后补接入（item 5e04c6ed0aeb，代码与 SPEC 中均
+    无有意收窄记载，按遗漏处置）——spec 键分别取 "code-review"/
+    "code-review-fix"，与各自 _run_agent spec_name 同名空间。
     """
     run_file = runner.project_root / ".fenix" / "runs" / f"{run_id}.jsonl"
     _interrupted = getattr(runner, "_run_was_interrupted", None)
@@ -455,6 +460,63 @@ def _label_signal_death(
         except Exception:
             pass
     return error
+
+
+def _lane_run_failure_epilogue(
+    runner, run_id: str, spec_key: str, exc: Exception, error: str,
+    provider_name,
+    warn_component: str | None = None,
+    warn_prefix: str | None = None,
+    warn_extra: dict | None = None,
+) -> tuple:
+    """维护车道 _run_agent 失败 except 收尾四段式样板单源（item 46483f496847）。
+
+    六条维护车道（administrator/arbiter/self-review/evolution/code-review/
+    code-fix）的失败 except 块此前各自逐字复制同一段「provider_name 回填 +
+    usage_info={} 零值条目 + 信号死法标签 + WARNING 留痕」样板，归因口径演进
+    须逐处同步（WARNING 组件名漂移先后经 item f6467cc88393、68479d13c92b 两
+    处单独修复，正是漏改一处即车道间分裂的实证）。本助手与
+    _run_lane_agent_with_failover 同一收敛路线（同因先例：_apply_provider_env
+    去重 item 8303928771e4），承接与车道无关的机械四段：
+
+    - provider 回填：链耗尽/非切换失败异常携带最后尝试候选（runner 候选环
+      additive 挂载）——失败终态归因 provider 维度取最后尝试候选而非链首
+      （R5；链首直连失败时挂载值与链首一致，行为不变）。
+    - 信号死法闭集标签：统一经 _label_signal_death（item d9689e27932d，闭集
+      语义与 getattr 防御口径单源见其 docstring）。
+    - usage 置空：失败路径无 usage 可归账 → 空 dict 字面量（item
+      643baad3dab7）——_token_usage_fields 对空 dict 的产出（input/output 0、
+      cost_usd None）与 _extract_usage_info(None) 的归账形态逐字段相同；不走
+      该 facade/静态方法——打桩 runner（车道单测）未必提供，裸调会在 except
+      内抛 AttributeError 顶替原始失败归因穿透。
+    - WARNING 留痕：logger 判空（item b1d40b9afa56——except 中 logger 缺失/
+      为 None 会抛 AttributeError 把真正失败归因整体吞掉），消息形如
+      ``"{warn_prefix} run {run_id} failed: {error}"``（error 为标签回填后
+      文本），context 恒携 run_id，warn_extra 并入车道差异字段（admin/arbiter
+      的 failure_evidence）。code-review/code-fix 的失败留痕走各自收尾
+      metrics/重派意图通道、except 内不落 WARNING——不传 warn_component 即
+      跳过该段，保持既有行为。
+
+    Returns:
+        ``(error, provider_name, usage_info)`` 三元——error 为信号死法标签
+        回填后的文本；usage_info 恒为空 dict（成功路径不经过本助手）。
+    """
+    provider_name = getattr(exc, "provider_name", None) or provider_name
+    error = _label_signal_death(
+        runner, spec_key, error, run_id, getattr(exc, "exit_code", None))
+    usage_info: dict = {}
+    if warn_component is not None:
+        _log = getattr(runner, "logger", None)
+        if _log is not None:
+            context = {"run_id": run_id, "error": error}
+            if warn_extra:
+                context.update(warn_extra)
+            _log.warning(
+                warn_component,
+                f"{warn_prefix} run {run_id} failed: {error}",
+                context,
+            )
+    return error, provider_name, usage_info
 
 
 def run_administrator(runner, admin_signal: dict) -> AdminDisposition:
@@ -658,35 +720,24 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
         output = ""
         success = False
         error = str(e)
-        # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive 挂载）
-        # ——失败终态归因 provider 维度取最后尝试候选而非链首（R5；对齐
-        # run_code_review/run_code_fix 回填先例，链首直连失败时挂载值与链首
-        # 一致、行为不变）。
-        provider_name = getattr(e, "provider_name", None) or provider_name
-        # evo-sigterm-source-tracking-cooldown：admin 处置 run 同走信号死法来源
-        # 判定（闭集）——收窄为共用助手 _label_signal_death（item
-        # d9689e27932d，闭集语义与 getattr 防御口径单源见其 docstring）；
-        # spec 键用本车道 spec 变量（admin 处置 run 路由覆盖，不再无限瞬态
-        # 重试）。
-        error = _label_signal_death(
-            runner, spec, error, run_id, getattr(e, "exit_code", None))
         # orphaned-state-probe-calibration 1.5：失败证据四件套（原始 stderr
         # 摘录 / 退出码 / provider·model / 带时间戳事件时间线）——只进独立
         # 证据字段（AdminDisposition.failure_evidence 与 logger context），
         # 不回填 error 归因文本（error-attribution-denoise D5 语义不变）。
         failure_evidence = _admin_failure_evidence(runner, run_id, e)
-        # fix-admin-disposition-empty-shell：失败不再静默——WARNING 携带 run_id
-        # 与异常文本，保证 `grep "Administrator run"` 可一次检索全部失败。
-        # logger 判空（code-review item b1d40b9afa56）：本处位于 except 中，
-        # logger 缺失/为 None 会抛 AttributeError 把真正失败归因整体吞掉；
-        # 与本文件其它调用点（run_code_review/run_evolution）统一用 getattr 判空。
-        _log = getattr(runner, "logger", None)
-        if _log is not None:
-            _log.warning(
-                "agent_runner",
-                f"Administrator run {run_id} failed: {error}",
-                {"run_id": run_id, "error": error, "failure_evidence": failure_evidence},
-            )
+        # 失败收尾四段式样板（provider 回填/信号死法标签/usage 置空/WARNING
+        # 留痕）收编进共用助手 _lane_run_failure_epilogue（item 46483f496847；
+        # 信号死法判定 evo-sigterm-source-tracking-cooldown 收窄单源
+        # _label_signal_death，item d9689e27932d）；spec 键用本车道 spec 变量
+        # （admin 处置 run 路由覆盖，不再无限瞬态重试）。WARNING 保留
+        # fix-admin-disposition-empty-shell 口径：携带 run_id 与异常文本，
+        # 保证 `grep "Administrator run"` 可一次检索全部失败。
+        error, provider_name, usage_info = _lane_run_failure_epilogue(
+            runner, run_id, spec, e, error, provider_name,
+            warn_component="agent_runner",
+            warn_prefix="Administrator",
+            warn_extra={"failure_evidence": failure_evidence},
+        )
     finally:
         # dsh 会话归档投递（add-dsh-session-title-archive 3.3 挂接补全 /
         # fix-dsh-tidy-maintenance-lanes）：admin 直调车道不经 _execute_agent
@@ -1076,22 +1127,17 @@ def run_arbiter(runner, trigger: dict) -> dict:
         output = ""
         success = False
         error = str(e)
-        # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive 挂载）
-        # ——失败终态归因 provider 维度取最后尝试候选而非链首（R5；对齐
-        # run_code_review/run_code_fix 回填先例，链首直连失败时挂载值与链首
-        # 一致、行为不变）。
-        provider_name = getattr(e, "provider_name", None) or provider_name
-        # 信号死法来源判定（闭集）与 run_administrator 同款——收窄为共用助手
-        # _label_signal_death（item d9689e27932d）；spec 键用本车道 spec 变量。
-        error = _label_signal_death(
-            runner, spec, error, run_id, getattr(e, "exit_code", None))
         failure_evidence = _admin_failure_evidence(runner, run_id, e)
-        if _log is not None:
-            _log.warning(
-                "agent_runner",
-                f"Arbiter run {run_id} failed: {error}",
-                {"run_id": run_id, "error": error, "failure_evidence": failure_evidence},
-            )
+        # 失败收尾四段式样板收编进共用助手 _lane_run_failure_epilogue
+        # （item 46483f496847）；信号死法来源判定（闭集）与 run_administrator
+        # 同款——单源 _label_signal_death（item d9689e27932d），spec 键用本
+        # 车道 spec 变量。
+        error, provider_name, usage_info = _lane_run_failure_epilogue(
+            runner, run_id, spec, e, error, provider_name,
+            warn_component="agent_runner",
+            warn_prefix="Arbiter",
+            warn_extra={"failure_evidence": failure_evidence},
+        )
     finally:
         # dsh 会话归档投递（add-dsh-session-title-archive 3.3 挂接补全 /
         # fix-dsh-tidy-maintenance-lanes）：arbiter 直调车道不经 _execute_agent
@@ -1463,35 +1509,17 @@ def run_self_review(
         output = ""
         success = False
         error = str(e)
-        # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive 挂载）
-        # ——失败终态归因 provider 维度取最后尝试候选而非链首（R5；对齐
-        # run_code_review/run_code_fix 回填先例，链首直连失败时挂载值与链首
-        # 一致、行为不变）。
-        provider_name = getattr(e, "provider_name", None) or provider_name
-        # 信号死法来源判定（code-review item 1275aa3ebcde，对齐
-        # run_administrator/run_arbiter 收尾形态）：收窄为共用助手
-        # _label_signal_death（item d9689e27932d）；spec 键用本车道保留名
-        # "self-review"，与 _run_agent spec_name 同名空间。下方失败 WARNING
-        # 留痕携 run_id 保证车道层失败可一次检索、跨车道终态归因口径不漂移。
-        error = _label_signal_death(
-            runner, "self-review", error, run_id, getattr(e, "exit_code", None))
-        _log = getattr(runner, "logger", None)
-        if _log is not None:
-            # 组件名与同函数其余留痕点对齐（code-review item f6467cc88393）：
-            # 入口 import 失败、非法 date_str 拒绝、产物硬门拦截三处均以
-            # "self-review" 落日志，本处原用 "agent_runner" 使同车道失败
-            # 事件按组件名过滤检索时分裂在两个组件下。
-            _log.warning(
-                "self-review",
-                f"Self-review run {run_id} failed: {error}",
-                {"run_id": run_id, "error": error},
-            )
-        # 失败路径无 usage 可归账 → 零值条目：五条维护车道统一用空 dict 字面量
-        # （code-review item 643baad3dab7）——_token_usage_fields 对空 dict 的
-        # 产出（input/output 0、cost_usd None）与 _extract_usage_info(None) 的
-        # 归账形态逐字段相同；不走该 facade/静态方法——打桩 runner（车道单测）
-        # 未必提供，裸调会在 except 内抛 AttributeError 顶替原始失败归因穿透。
-        usage_info = {}
+        # 失败收尾四段式样板（provider 回填/信号死法标签/usage 置空/WARNING
+        # 留痕）收编进共用助手 _lane_run_failure_epilogue（item 46483f496847；
+        # 信号死法判定 item 1275aa3ebcde 收窄单源 _label_signal_death，item
+        # d9689e27932d）。spec 键用本车道保留名 "self-review"，与 _run_agent
+        # spec_name 同名空间。WARNING 组件名与同函数其余留痕点对齐（item
+        # f6467cc88393：入口 import 失败、非法 date_str 拒绝、产物硬门拦截
+        # 三处均以 "self-review" 落日志），携 run_id 保证车道层失败可一次
+        # 检索、跨车道终态归因口径不漂移。
+        error, provider_name, usage_info = _lane_run_failure_epilogue(
+            runner, run_id, "self-review", e, error, provider_name,
+            warn_component="self-review", warn_prefix="Self-review")
     finally:
         # dsh 会话归档投递（fix-dsh-tidy-maintenance-lane-hooks 知识结论：
         # 终态投递类挂接必须枚举全部执行面——本直调车道不经 _execute_agent
@@ -2764,36 +2792,17 @@ def run_evolution(
         output = ""
         run_ok = False
         error = str(e)
-        # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive 挂载）
-        # ——失败终态归因 provider 维度取最后尝试候选而非链首（R5；对齐
-        # run_code_review/run_code_fix 回填先例，链首直连失败时挂载值与链首
-        # 一致、行为不变）。
-        provider_name = getattr(e, "provider_name", None) or provider_name
-        # 信号死法来源判定（code-review item 1275aa3ebcde，对齐
-        # run_administrator/run_arbiter 收尾形态）：收窄为共用助手
-        # _label_signal_death（item d9689e27932d）；spec 键用本车道保留名
-        # "evolution"，与 _run_agent spec_name 同名空间。下方失败 WARNING
-        # 留痕携 run_id 保证车道层失败可一次检索、跨车道终态归因口径不漂移。
-        error = _label_signal_death(
-            runner, "evolution", error, run_id, getattr(e, "exit_code", None))
-        _log = getattr(runner, "logger", None)
-        if _log is not None:
-            # 组件名与同函数其余留痕点对齐（code-review item 68479d13c92b）：
-            # 指标透传 DEBUG、条目落地异常、todo 批量提交异常、CLI 退出异常
-            # 但产物完整四处均以 "self-evolution" 落日志，本处原用
-            # "agent_runner" 使同车道失败事件按组件名过滤检索时分裂在两个
-            # 组件下（与 run_self_review item f6467cc88393 同族口径漂移）。
-            _log.warning(
-                "self-evolution",
-                f"Evolution run {run_id} failed: {error}",
-                {"run_id": run_id, "error": error},
-            )
-        # 失败路径无 usage 可归账 → 零值条目：五条维护车道统一用空 dict 字面量
-        # （code-review item 643baad3dab7）——_token_usage_fields 对空 dict 的
-        # 产出（input/output 0、cost_usd None）与 _extract_usage_info(None) 的
-        # 归账形态逐字段相同；不走该 facade/静态方法——打桩 runner（车道单测）
-        # 未必提供，裸调会在 except 内抛 AttributeError 顶替原始失败归因穿透。
-        usage_info = {}
+        # 失败收尾四段式样板（provider 回填/信号死法标签/usage 置空/WARNING
+        # 留痕）收编进共用助手 _lane_run_failure_epilogue（item 46483f496847；
+        # 信号死法判定 item 1275aa3ebcde 收窄单源 _label_signal_death，item
+        # d9689e27932d）。spec 键用本车道保留名 "evolution"，与 _run_agent
+        # spec_name 同名空间。WARNING 组件名与同函数其余留痕点对齐（item
+        # 68479d13c92b：指标透传 DEBUG、条目落地异常、todo 批量提交异常、
+        # CLI 退出异常但产物完整四处均以 "self-evolution" 落日志），携 run_id
+        # 保证车道层失败可一次检索、跨车道终态归因口径不漂移。
+        error, provider_name, usage_info = _lane_run_failure_epilogue(
+            runner, run_id, "evolution", e, error, provider_name,
+            warn_component="self-evolution", warn_prefix="Evolution")
     finally:
         # dsh 会话归档投递（fix-dsh-tidy-maintenance-lane-hooks 知识结论：
         # 终态投递类挂接必须枚举全部执行面——本直调车道不经 _execute_agent
@@ -3861,16 +3870,15 @@ def run_code_review(
         output = ""
         run_ok = False
         error = str(e)
-        # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive 挂载）
-        # ——终态归因与 429 重派意图的 provider 维度取最后尝试候选而非链首
-        # （R5/R6；链首直连失败时挂载值与链首一致，行为不变）。
-        provider_name = getattr(e, "provider_name", None) or provider_name
-        # 失败路径无 usage 可归账 → 零值条目：五条维护车道统一用空 dict 字面量
-        # （code-review item 643baad3dab7）——_token_usage_fields 对空 dict 的
-        # 产出（input/output 0、cost_usd None）与 _extract_usage_info(None) 的
-        # 归账形态逐字段相同；不走该 facade/静态方法——打桩 runner（车道单测）
-        # 未必提供，裸调会在 except 内抛 AttributeError 顶替原始失败归因穿透。
-        usage_info = {}
+        # 失败收尾样板（provider 回填/信号死法标签/usage 置空）收编进共用
+        # 助手 _lane_run_failure_epilogue（item 46483f496847），并补接信号
+        # 死法闭集标签（item 5e04c6ed0aeb，对齐其余维护车道——daemon 关停/
+        # 信号击杀时失败 error 同带闭集标签并计入 spec 维度信号冷却）；spec
+        # 键与 _run_agent spec_name 同名空间。provider 回填同时供 429 重派
+        # 意图取最后尝试候选（R5/R6）。本车道失败留痕走收尾 metrics/重派
+        # 意图通道，except 内不落 WARNING（与既有行为一致）。
+        error, provider_name, usage_info = _lane_run_failure_epilogue(
+            runner, run_id, "code-review", e, error, provider_name)
         # 429 终态归因原文本单独留存（后续产物硬门/抢救可能改写 error 文案，
         # 限流分类 MUST 以 CLI 原始错误为准，add-code-review-concurrency-and-
         # 429-resilience D4）
@@ -5687,18 +5695,13 @@ def run_code_fix(
             output = ""
             run_ok = False
             error = str(e)
-            # 链耗尽/非切换失败异常携带最后尝试候选（runner 候选环 additive
-            # 挂载）——失败归因 provider 维度取最后尝试候选而非链首（R5）。
-            provider_name = getattr(e, "provider_name", None) or provider_name
-            # 失败路径无 usage 可归账 → 零值条目：五条维护车道统一用空
-            # dict 字面量（code-review item 643baad3dab7，原 run_self_review/
-            # run_evolution/run_code_review 的 _extract_usage_info(None) 例外
-            # 口径已收拢至此）——_token_usage_fields 对空 dict 的产出与
-            # _extract_usage_info(None) 的归账形态逐字段相同（input/output 0、
-            # cost_usd None）。不走该 facade/静态方法——打桩 runner（车道
-            # 单测）未必提供，裸调会在 except 内抛 AttributeError 顶替原始
-            # 失败归因。
-            usage_info = {}
+            # 失败收尾样板（provider 回填/信号死法标签/usage 置空）收编进共用
+            # 助手 _lane_run_failure_epilogue（item 46483f496847），并补接信号
+            # 死法闭集标签（item 5e04c6ed0aeb，对齐其余维护车道——daemon 关停
+            # /信号击杀时失败 error 同带闭集标签并计入 spec 维度信号冷却）；
+            # spec 键与 _run_agent spec_name 同名空间（"code-review-fix"）。
+            error, provider_name, usage_info = _lane_run_failure_epilogue(
+                runner, run_id, "code-review-fix", e, error, provider_name)
             # evo-code-fix-api-timeout-salvage 1.2：结构化签名透出——失败记录与
             # 日志携带 api_timeout / exit_code / stderr 摘要，替代仅 str(e) 压扁。
             # api_timeout 判别在 runner 层完成（design D1），此处只读异常布尔标记；
