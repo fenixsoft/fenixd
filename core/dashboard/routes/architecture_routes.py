@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -288,10 +289,14 @@ def _extract_component_count(stdout: str | None) -> int | None:
     for line in reversed(tail.splitlines()):
         s = line.strip().strip("`").strip()
         if s.startswith(FLOORPLAN_MARKER_PREFIX):
-            try:
-                return int(s[len(FLOORPLAN_MARKER_PREFIX):].strip())
-            except ValueError:
-                continue
+            # code-review item 63323c0b9013：marker 行允许数字后带尾随说明
+            # 文字（如 ``FLOORPLAN_DONE 5 已完成导出``），按协议锚定
+            # ``前缀 + 整数`` 提取，不再对整段剩余文本整体 int()（带尾随
+            # 文字即整行放弃解析）；``-?\d+`` 沿用原 int() 对负数的语义。
+            m = re.match(r"^FLOORPLAN_DONE\s+(-?\d+)", s)
+            if m is not None:
+                return int(m.group(1))
+            continue
     return None
 
 
