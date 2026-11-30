@@ -268,14 +268,6 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               {a.plugins_error && (
                 <div style={{ color: '#cf1322' }}>{intl.formatMessage({ id: 'ops.update.pluginsFailed' }, { err: a.plugins_error })}</div>
               )}
-              <Typography.Text type="warning">
-                {intl.formatMessage({ id: 'ops.update.refreshHint' })}
-              </Typography.Text>
-              <div style={{ marginTop: 8 }}>
-                <Button size="small" onClick={() => window.location.reload()}>
-                  {intl.formatMessage({ id: 'ops.update.reloadNow' })}
-                </Button>
-              </div>
             </>
           }
           style={{ marginTop: 16 }}

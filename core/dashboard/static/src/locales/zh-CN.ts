@@ -1855,7 +1855,6 @@ const zhCN = {
   'ops.update.rollbackKept': '已保留一代回滚副本（{dir}），如需回退见 docs/help/13-self-update.md。',
   'ops.update.pluginsUpdated': 'dsh-plugins 新版本根已就位（{version}）；desktop profile 由桌面版专属管理，请按 docs/install.md §6c 手动挂接新版本。',
   'ops.update.pluginsFailed': '插件边失败：{err}',
-  'ops.update.refreshHint': '前端已随换装更新，请刷新浏览器加载新界面；若页面资源报错（chunk 加载失败），应用会自动刷新一次。',
   'ops.update.applyFailed': '更新失败',
   'ops.update.applyFailedStage': '更新失败（阶段：{stage}）',
   'ops.update.rollbackDone': '已自动回滚到更新前版本，服务已恢复。',
@@ -1887,7 +1886,6 @@ const zhCN = {
   'ops.update.desktopRebindNoop': 'desktop profile 已指向最新版本根，无需挂接。',
   'ops.update.desktopRebindFail': 'desktop 挂接失败：{reason}',
   'ops.update.pluginsDesktopManual': 'desktop profile 检出：插件更新由桌面版专属管理（自动编排不改写 desktop profile），请按 docs/install.md §6c「desktop profile 专用装配路径」手动更新桌面版插件。',
-  'ops.update.reloadNow': '立即刷新',
   'ops.update.upToDateNoApply': '已是最新，无需更新',
   // 下载源自选（UpdatePanel 下载源区；2026-11-28 实测口径见 docs/help/13-self-update.md）
   'ops.update.mirror.title': '下载源',
