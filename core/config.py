@@ -769,14 +769,16 @@ class ConfigLoader:
         - 归一结果与原值不等即非法回退，经 ``_warn_reader_once`` 以
           ``"<key> 非法值 %r（<reason>），回退缺省 <default>"`` 留痕一次
           （进程级去重只作用于日志、回退行为不变）；整值浮点数值相等
-          （``500 == 500.0``）静默接受不告警；
+          （``500 == 500.0``）静默接受不告警；bool 脏值（True/False）无条件
+          告警回退、不依赖数值相等比较——``1 == True`` 使相等判据在缺省
+          0/1 的键上静默漏告警（code-review item cfd8b8754863）；
         - ``constraint`` 可选回调表达附加约束（如 targeted_retry_max 的
           1-5 越界补偿）：``constraint(normalized)`` 为假时同样告警并回退
           ``default``；None 表示无附加约束，行为与既有无约束守卫一致。
         """
         raw = section.get(key, default)
         normalized = cls._normalize_int_value(raw, default, positive=positive)
-        if normalized != raw or (
+        if isinstance(raw, bool) or normalized != raw or (
             constraint is not None and not constraint(normalized)
         ):
             cls._warn_reader_once(
@@ -1214,7 +1216,12 @@ class ConfigLoader:
             return {}
         providers = cls._segment_or_empty(config, "llm").get("providers") or []
         provider_names = {
-            p.get("name") for p in providers if isinstance(p, dict) and p.get("name")
+            # name 须为非空字符串（与 _validate_llm 口径一致）：旁路脏值 name 为
+            # list/dict 时不可哈希，集合构建抛 TypeError（code-review item
+            # d7b53d99d782）；链元素名恒为 str，跳过不产生判定偏差。
+            p.get("name")
+            for p in providers
+            if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("name")
         }
         report: Dict[str, List[str]] = {}
         for role, assignment in models.items():
@@ -2322,7 +2329,14 @@ class ConfigLoader:
         providers = (llm or {}).get("providers") or []
         by_name: Dict[str, Any] = {}
         for p in providers:
-            if isinstance(p, dict) and p.get("name"):
+            # name 须为非空字符串（与 _validate_llm 口径一致）：旁路脏值 name 为
+            # list/dict 时不可哈希，set/dict 键赋值抛 TypeError（code-review item
+            # d7b53d99d782）；链元素名恒为 str，跳过不产生判定偏差。
+            if (
+                isinstance(p, dict)
+                and isinstance(p.get("name"), str)
+                and p.get("name")
+            ):
                 provider_names.add(p["name"])
                 by_name[p["name"]] = p
 
@@ -2490,7 +2504,12 @@ class ConfigLoader:
             return {"status": "unassigned", "chain": [], "raw_provider": None}
         providers = cls._segment_or_empty(config, "llm").get("providers") or []
         provider_names = {
-            p.get("name") for p in providers if isinstance(p, dict) and p.get("name")
+            # name 须为非空字符串（与 _validate_llm 口径一致）：旁路脏值 name 为
+            # list/dict 时不可哈希，集合构建抛 TypeError（code-review item
+            # d7b53d99d782）；链元素名恒为 str，跳过不产生判定偏差。
+            p.get("name")
+            for p in providers
+            if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("name")
         }
         unknown = [n for (n, _m) in chain if n not in provider_names]
         if unknown and len(unknown) == len(chain):

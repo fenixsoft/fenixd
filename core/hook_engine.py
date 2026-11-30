@@ -36,6 +36,7 @@ from core.platform import api as pal
 from core.fs_utils import flock_exclusive, flock_release
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -676,6 +677,30 @@ def _read_audit_tail_lines(path: Path, min_lines: int) -> List[str]:
     return lines
 
 
+# read_hook_audit 的排序 key：写侧 _utcnow_iso 走 datetime.isoformat()，
+# microsecond==0 时省略小数秒（"…:00Z"），否则恒 6 位（"…:00.123456Z"）。
+# 同秒内 "Z" 码点大于 "."，纯字典序倒序会把整秒（更早）记录排到毫秒
+# （更晚）记录之前，故先把小数秒归一到固定 6 位（缺则补 ".000000"）
+# 再比较，字典序即与时间序一致；非 ISO 形态（手工编辑/外部写入）原样
+# 返回仅保证不崩。ts 非字符串（手工编辑/外部写入数字）按 "" 参与排序：
+# str 与 int 比较会抛 TypeError，且排序位于 read_hook_audit 的 try 保护
+# 之外，会令整个读取接口崩溃。
+_AUDIT_TS_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(.*)$"
+)
+
+
+def _audit_ts_sort_key(entry: dict) -> str:
+    ts = entry.get("ts")
+    if not isinstance(ts, str):
+        return ""
+    m = _AUDIT_TS_RE.match(ts)
+    if m is None:
+        return ts
+    sec, frac, tail = m.groups()
+    return f"{sec}.{(frac or '').ljust(6, '0')}{tail}"
+
+
 def read_hook_audit(project_root, spec: Optional[str] = None, limit: int = 20) -> list:
     """读取 .fenix/hook_audit.jsonl 尾部（D6 / tasks 1.3 / 4.1）。
 
@@ -704,12 +729,7 @@ def read_hook_audit(project_root, spec: Optional[str] = None, limit: int = 20) -
                 out.append(d)
     except (OSError, UnicodeDecodeError):
         return []
-    # ts 非字符串（手工编辑/外部写入数字）按 "" 参与排序：str 与 int 比较会抛
-    # TypeError，且此处位于上方 try 保护之外，会令整个读取接口崩溃
-    out.sort(
-        key=lambda e: e.get("ts") if isinstance(e.get("ts"), str) else "",
-        reverse=True,
-    )
+    out.sort(key=_audit_ts_sort_key, reverse=True)
     if limit and limit > 0:
         out = out[:limit]
     return out
