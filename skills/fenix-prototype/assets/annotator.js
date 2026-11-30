@@ -268,6 +268,26 @@
   panel.appendChild(body);
 
   function setStatus(text, isError) {
+    // uidebug：状态行持久标注未送达批注。提交失败降级条目只存在于
+    // state.pending 与本地导出文件（「已提交意见」列表以服务器为真相源，
+    // renderServerList 整表重绘不含它们），状态行是唯一常驻痕迹——附加在
+    // 每条状态文案尾部，不被后续操作的状态提示冲掉。已导出/未导出如实
+    // 区分（4xx 拒绝路径不触发自动导出，不得声称「已入本地导出」）
+    if (UIDEBUG) {
+      var undelivered = state.pending.filter(function (a) {
+        return a.delivered !== "server";
+      });
+      if (undelivered.length) {
+        var exportedCnt = undelivered.filter(function (a) {
+          return a.exportedAt;
+        }).length;
+        text += "（" + undelivered.length + " 条未送达服务器" +
+          (exportedCnt === undelivered.length
+            ? "，已入本地导出"
+            : exportedCnt ? "，其中 " + exportedCnt + " 条已入本地导出"
+            : "，未导出") + "）";
+      }
+    }
     statusLine.textContent = text;
     statusLine.className = "fpa-status" + (isError ? " fpa-status-error" : "");
   }
@@ -521,10 +541,19 @@
       else if (err && err.message && err.message.indexOf("HTTP ") === 0) reason = err.message;
       else reason = "网络不可达";
       var refused = reason.indexOf("HTTP 4") === 0;
-      // 意见列表注记按真实降级路径区分：4xx 拒绝不触发本地导出（见下），
-      // 条目不得声称「已入本地导出」误导用户/agent 去找不存在的导出文件
-      remember(annotation, false,
-        refused ? "（未送达：服务器拒绝，未导出）" : "（未送达，已入本地导出）");
+      if (UIDEBUG) {
+        // 服务器列表即真相源（renderServerList 整表重绘）：失败条目不进
+        // 意见列表——下一次 refreshServerList（删除/后续成功提交触发）会把
+        // 它无声抹掉。只记入 state.pending 供导出回流，未送达痕迹由
+        // setStatus 的状态行持久标注承载
+        annotation.delivered = "local-only";
+        state.pending.push(annotation);
+      } else {
+        // 意见列表注记按真实降级路径区分：4xx 拒绝不触发本地导出（见下），
+        // 条目不得声称「已入本地导出」误导用户/agent 去找不存在的导出文件
+        remember(annotation, false,
+          refused ? "（未送达：服务器拒绝，未导出）" : "（未送达，已入本地导出）");
+      }
       // 服务器明确拒绝（HTTP 4xx，如参数校验失败/端点不存在）：原样重试同
       // 样必败，自动导出文件对回流无帮助且多次失败会连续触发多次下载——
       // 只提示修正后重试；超时/网络不可达/服务器故障才降级为自动导出
