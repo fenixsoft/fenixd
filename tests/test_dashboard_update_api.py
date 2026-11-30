@@ -519,16 +519,18 @@ class TestUpdateDismissRoute:
         st = json.loads((update_env / "status.json").read_text(encoding="utf-8"))
         assert st["apply"]["phase"] == "running"
 
-    def test_dismiss_failed_refused(self, server_fx, update_env):
-        # 失败面必须被看见：failed 卡不设清理口
+    def test_dismiss_failed_allowed(self, server_fx, update_env):
+        # failed 卡可关闭（2026-11-30 用户反馈：失败卡无关闭按钮恒驻更新页；
+        # 真实失败不受影响——下一轮检查/apply 会照常重建状态面）
         _, srv = server_fx
-        _write_status(update_env, {"apply": {"phase": "failed"}})
+        _write_status(update_env, {"apply": {"phase": "failed",
+                                             "error": "[preflight] x"}})
         status, body = srv.post_json("/api/update/dismiss", None)
         assert status == 200
-        assert body["dismissed"] is False
+        assert body == {"ok": True, "dismissed": True}
         import json
         st = json.loads((update_env / "status.json").read_text(encoding="utf-8"))
-        assert st["apply"]["phase"] == "failed"
+        assert st["apply"]["phase"] == "idle"
 
     def test_dismiss_idempotent_no_apply(self, server_fx, update_env):
         _, srv = server_fx

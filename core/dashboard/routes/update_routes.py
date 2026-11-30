@@ -247,18 +247,20 @@ class H18UpdateRoutesMixin:
         self._json({"ok": True, **result})
 
     def _api_update_dismiss_post(self, q):
-        """POST /api/update/dismiss：清理「更新完成」卡（m04956）。
+        """POST /api/update/dismiss：清理「更新完成/失败」卡（m04956）。
 
-        status 的 apply 段是持久台账——success 后卡片恒显直到下一次
-        apply。本端点把 success 段落回 idle（清卡即持久，重开页面不再
-        回显）；queued/running 进行中拒清（防误触把在飞编排从 UI 抹掉）；
-        failed 卡不设清理口（失败面必须被看见）。幂等：无成功段也回 ok。
+        status 的 apply 段是持久台账——success/failed 后卡片恒显直到下一次
+        apply。本端点把 success/failed 段落回 idle（清卡即持久，重开页面不再
+        回显）；queued/running 进行中拒清（防误触把在飞编排从 UI 抹掉）。
+        failed 亦可视需要关闭（2026-11-30 用户反馈：失败卡无关闭按钮恒驻
+        更新页；真实失败不受影响——下一轮检查/apply 会照常重建状态面）。
+        幂等：无可清段也回 ok。
         """
         from core.self_update import mark_apply_phase, read_status
 
         st = read_status() or {}
         phase = (st.get("apply") or {}).get("phase")
-        if phase != "success":
+        if phase not in ("success", "failed"):
             self._json({"ok": True, "dismissed": False})
             return
         try:

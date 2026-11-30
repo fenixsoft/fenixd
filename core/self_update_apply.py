@@ -1744,7 +1744,11 @@ def _run_dsh(ctx: ApplyContext, args: list) -> "tuple[int, str, str]":
 
 
 def apply_framework(ctx: ApplyContext) -> dict:
-    """框架更新编排全链：预检 → 下载校验 → staging → 三段式换装 → 清理。"""
+    """框架更新编排全链：预检 → 下载校验 → staging → 三段式换装 → 清理。
+
+    preflight 的「目标不新于本地」按幂等跳过收口（返回 status=skipped，
+    非失败——2026-11-30 用户裁决）；源码形态/在飞 run 仍为硬失败。
+    """
     local = read_framework_version(ctx.framework_root)
     if local.form == FORM_SOURCE:
         raise ApplyError(
@@ -1773,8 +1777,13 @@ def apply_framework(ctx: ApplyContext) -> dict:
     release = fetch_latest_release(FRAMEWORK_REPO, http_get=ctx.http_get)
     target = release.tag_name
     if not is_newer(target, local.version):
-        raise ApplyError("preflight",
-                         f"目标版本 {target} 不新于本地 {local.version}，拒绝换装")
+        # 幂等跳过（2026-11-30 用户裁决）：目标已在本地 → 按「跳过换装」
+        # 收口而非失败。插件边先行，可能已在本轮完成实质更新（v0.1.7→
+        # v0.1.8）；框架已最新时把整轮打成 failed（红色失败卡+无关闭钮）
+        # 曾恒驻更新页。源码形态/在飞 run 两类 preflight 仍是硬失败。
+        return {"status": "skipped", "version": local.version,
+                "detail": f"目标版本 {target} 已在本地（{local.version}），"
+                          "跳过换装"}
     asset = f"fenixd-{target}.tar.gz"
     if asset not in release.assets:
         raise ApplyError("download", f"release 缺 tar.gz 资产: {asset}")
@@ -1984,7 +1993,9 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
                 updates.update({
                     "version": fw_result.get("version"),
                     "old_dir": fw_result.get("old_dir"),
-                    "framework": "success",
+                    # 换装执行=success；目标已在本地=skipped（幂等跳过，
+                    # 2026-11-30 用户裁决：插件边有更新即整轮成功）
+                    "framework": fw_result.get("status", "success"),
                 })
             else:
                 updates.update({"error": fw_error, "framework": "failed",

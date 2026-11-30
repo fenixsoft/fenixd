@@ -1450,6 +1450,7 @@ export const enOverrides: Record<string, string> = {
   'ops.update.acceptFailed': 'Update acceptance failed: {reason}',
   'ops.update.done': 'Update finished: {version}',
   'ops.update.rollbackKept': 'A one-generation rollback copy ({dir}) has been kept; see docs/help/13-self-update.md to roll back.',
+  'ops.update.frameworkSkipped': 'Framework already up to date ({version}); swap skipped this round.',
   'ops.update.pluginsUpdated': 'The new dsh-plugins version ({version}) is in place.',
   'ops.update.pluginsFailed': 'Plugin side failed: {err}',
   'ops.update.applyFailed': 'Update failed',

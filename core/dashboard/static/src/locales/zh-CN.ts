@@ -1853,6 +1853,7 @@ const zhCN = {
   'ops.update.acceptFailed': '更新受理失败：{reason}',
   'ops.update.done': '更新完成：{version}',
   'ops.update.rollbackKept': '已保留一代回滚副本（{dir}），如需回退见 docs/help/13-self-update.md。',
+  'ops.update.frameworkSkipped': '框架已是最新（{version}），本轮跳过换装。',
   'ops.update.pluginsUpdated': 'dsh-plugins 新版本已就位（{version}）。',
   'ops.update.pluginsFailed': '插件边失败：{err}',
   'ops.update.applyFailed': '更新失败',

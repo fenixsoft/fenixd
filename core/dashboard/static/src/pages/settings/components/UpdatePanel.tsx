@@ -281,6 +281,9 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               {a.plugins_error && (
                 <div style={{ color: '#cf1322' }}>{intl.formatMessage({ id: 'ops.update.pluginsFailed' }, { err: a.plugins_error })}</div>
               )}
+              {a.framework === 'skipped' && (
+                <div>{intl.formatMessage({ id: 'ops.update.frameworkSkipped' }, { version: a.version ?? '' })}</div>
+              )}
             </>
           }
           style={{ marginTop: 16 }}
@@ -308,6 +311,8 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
               {a.plugins_error && <div>{intl.formatMessage({ id: 'ops.update.pluginsSide' }, { err: a.plugins_error })}</div>}
             </>
           }
+          closable
+          onClose={handleDismissDone}
           style={{ marginTop: 16 }}
         />
       );

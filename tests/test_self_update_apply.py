@@ -621,17 +621,22 @@ class TestFullApply:
         assert result["status"] == "failed"
         assert "源码形态" in result["framework_error"]
 
-    def test_target_not_newer_rejected(self, sandbox):
-        # 本地已是最新（= 远端 latest）→ 拒绝换装（目标解析回退 latest 后仍不新）
+    def test_target_not_newer_skips_swap(self, sandbox):
+        # 本地已是最新（= 远端 latest）→ 幂等跳过换装（2026-11-30 用户裁决：
+        # 插件边有更新即整轮成功；重复触发一键更新不再假失败）
         http, download_impl = self._prepare(sandbox)
         (sandbox["root"] / "VERSION").write_text("v0.1.8", encoding="utf-8")
         ctx = make_ctx(sandbox, http_get=http, download_impl=download_impl)
         result = run_apply_orchestration(ctx)
-        assert result["status"] == "failed"
-        assert "不新于本地" in result["framework_error"]
+        assert result["status"] == "success"
+        assert result["framework"]["status"] == "skipped"
+        assert "跳过换装" in result["framework"]["detail"]
         # 本地安装不受任何改动
         assert (sandbox["root"] / "VERSION").read_text(
             encoding="utf-8").strip() == "v0.1.8"
+        st = read_status(sandbox["update_dir"] / "status.json")
+        assert st["apply"]["phase"] == "success"
+        assert st["apply"]["framework"] == "skipped"
 
     def test_dashboard_unit_included_in_stop(self, sandbox):
         http, download_impl = self._prepare(sandbox)
