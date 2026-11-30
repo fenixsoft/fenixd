@@ -226,7 +226,7 @@ def cmd_reflow(args):
         print(t("cli.reflow.success", loc, spec=args.spec, gap_note=gap_note))
         sys.exit(0)
     else:
-        reason = result.get("reason") or t("cli.activate.unknown_reason", loc)
+        reason = result.get("reason") or t("cli.reflow.unknown_reason", loc)
         print(t("cli.reflow.rejected", loc, reason=reason), file=sys.stderr)
         sys.exit(1)
 

@@ -468,6 +468,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "zh": "✗ 回炉被拒绝：{reason}",
         "en": "✗ Reflow rejected: {reason}",
     },
+    "cli.reflow.unknown_reason": {
+        "zh": "未知原因",
+        "en": "Unknown reason",
+    },
     "cli.exec.failed": {
         "zh": "✗ 命令执行失败：{exc_type}: {exc}",
         "en": "✗ Command failed: {exc_type}: {exc}",
