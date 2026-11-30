@@ -50,7 +50,10 @@ def _existing_created(req_path) -> str | None:
     try:
         existing = json.loads(req_path.read_text(encoding="utf-8"))
         if isinstance(existing, dict):
-            return existing.get("created")
+            # created 字段按 str(...) 归一（对齐 parse_verify_progress 对外部
+            # 写手字段的降级口径），与签名 -> str | None 一致。
+            created = existing.get("created")
+            return None if created is None else str(created)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         pass
     return None

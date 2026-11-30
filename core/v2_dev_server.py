@@ -509,8 +509,10 @@ def _wait_ready(port: int, timeout: float = 5.0) -> bool:
     """轮询端口是否可连接（dev-server 监听成功即返回）。"""
     import socket
 
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    # monotonic 而非墙钟：就绪窗口只关心流逝时长，NTP 阶跃回拨/前跳不应
+    # 拉长或截短窗口（code-review item 1317dfa903dc）。
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         except OSError:
@@ -553,7 +555,9 @@ def _port_listened_by(port: int, proc: subprocess.Popen, timeout: float = 2.0) -
     整体不可读（单 fd 瞬时读取失败就地跳过、不弃本轮），proc 已退出（bind
     失败自灭）则立即判负。
     """
-    deadline = time.time() + timeout
+    # 同 _wait_ready：身份核对窗口用 monotonic，免受系统时钟跳变失真
+    # （code-review item 1317dfa903dc）。
+    deadline = time.monotonic() + timeout
     while True:
         if proc.poll() is not None:
             return False
@@ -566,7 +570,7 @@ def _port_listened_by(port: int, proc: subprocess.Popen, timeout: float = 2.0) -
             links = pal.proc_socket_links(proc.pid)
             if links is not None and not targets.isdisjoint(links):
                 return True
-        if time.time() >= deadline:
+        if time.monotonic() >= deadline:
             return False
         time.sleep(0.1)
 

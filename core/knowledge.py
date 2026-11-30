@@ -87,6 +87,10 @@ from core.knowledge_backfill import (
 from core.todo_format import TODO_DATE_RE
 from core.timelib import now_local, parse_ts
 from core.proc_utils import guard_killpg
+# 命名契约单源收编（code-review item 52ea5b199066）：capability 名校验复用
+# spec_naming 宽松中间态契约 KEBAB_LOOSE_RE（\Z 结尾锚纪律见下方 marker
+# 字段合法性注记），MUST NOT 另立同值副本。
+from core.spec_naming import KEBAB_LOOSE_RE as _KEBAB_RE
 
 logger = logging.getLogger("fenixd.knowledge")
 
@@ -116,8 +120,8 @@ MAX_PAGE_LINES = 150
 
 # marker 字段合法性
 # 结尾锚用 \Z 而非 $：$ 会放行带尾部换行的 capability/目录名/文件名
-# （与 evolution.py bd2227732d7e 确立的 \Z 纪律对齐）
-_KEBAB_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
+# （与 evolution.py bd2227732d7e 确立的 \Z 纪律对齐）；_KEBAB_RE 本体已
+# 收编为 spec_naming.KEBAB_LOOSE_RE 的别名导入（见 import 区）。
 _MARKER_RE = re.compile(r"<!--\s*knowledge:(.*?)-->", re.S)
 _MARKER_FIELD_RE = re.compile(r"([A-Za-z_]+)=(\S+)")
 

@@ -992,7 +992,18 @@ def write_fix_reg_failures(project_root, run_id: str, items, fallback_full: bool
         _atomic_write(
             path, json.dumps(payload, ensure_ascii=False, indent=2),
         )
-    except OSError:
+    except OSError as exc:
+        # 留痕守卫（同 _log_alert_rejected「日志失败无副作用」口径）：明细件
+        # 静默缺失会让失败档案 detail_ref 为空串、重试轮无明细可注入，事后
+        # 审计无从察觉直接原因，与 docstring「落盘失败只记日志不炸批」承诺
+        # 对齐。
+        try:
+            _logger.warning(
+                "code-fix 回归失败明细落盘失败（审计件缺失，detail_ref 为空串）"
+                ": %s — %s", path, exc,
+            )
+        except Exception:  # noqa: BLE001 — 留痕失败不影响主流程
+            pass
         return ""
     _prune_fix_reg_failures(project_root)
     return rel
