@@ -28,6 +28,15 @@ from typing import Callable
 from core.pm_engine.dispatch.repair_lane import _max_retries
 from core.state_machine import FROZEN_FIELD
 
+# dispute judge 输入的 basename 候选条数上限（code-review item 69b1af4f7670）：
+# match_basename_in_tree 按字符串升序返回全部命中且无条数上限，缺件声明为
+# 仓库常见名（__init__.py / index.ts 等）时候选可达数百条，原样并入 judge
+# 输入会白烧终审 token、稀释裁决注意力。仅在 _build_dispute_judge_input 的
+# judge 输入组装点截前 N 条并附「共 N 处命中」计数注记（judge 可据此感知
+# 候选规模）；match_basename_in_tree 本体与预分类唯一命中判定（多命中交
+# judge 属设计）零改动。
+_DISPUTE_JUDGE_CANDIDATE_LIMIT = 20
+
 
 def _entry_by_path(entries) -> dict:
     """声明条目列表 → path 条目映射（四预分类器共用，防复制漂移）。
@@ -289,6 +298,18 @@ class VAdjudicationMixin:
                 candidates = match_basename_in_tree(self._pm.project_root, m_path)
             except Exception:
                 candidates = []
+            # 候选条数上限（code-review item 69b1af4f7670）：常见文件名全量
+            # 命中可达数百条，judge 输入只示前 _DISPUTE_JUDGE_CANDIDATE_LIMIT
+            # 条，截断时末尾附「共 N 处命中」计数注记——注记以列表元素形态
+            # 追加（judge 输入经 dispute_judge_input.json 原样落盘给 judge
+            # 读取，列表形状不变、消费侧零适配）。
+            if len(candidates) > _DISPUTE_JUDGE_CANDIDATE_LIMIT:
+                total_hits = len(candidates)
+                candidates = candidates[:_DISPUTE_JUDGE_CANDIDATE_LIMIT]
+                candidates.append(
+                    f"…（共 {total_hits} 处命中，"
+                    f"仅示前 {_DISPUTE_JUDGE_CANDIDATE_LIMIT} 条）"
+                )
             if not m_kind and kind_by_path:
                 m_kind = kind_by_path.get(m_path, "new")
             missing_entries.append(
