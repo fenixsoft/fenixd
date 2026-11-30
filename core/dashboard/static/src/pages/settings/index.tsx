@@ -134,8 +134,30 @@ const SETTING_TAB_KEYS = ['llm', 'agents', 'parallel', 'approval', 'token',
   'interface', 'update'] as const;
 
 function initialTabFromUrl(): string {
-  const tab = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
-  return tab && (SETTING_TAB_KEYS as readonly string[]).includes(tab) ? tab : 'llm';
+  const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const tab = q.get('tab');
+  if (!tab || !(SETTING_TAB_KEYS as readonly string[]).includes(tab)) return 'llm';
+  // 项目级页签须有 project 深链护航（code-review item 6a5245524ae3）：仅
+  // ?tab=<项目级键> 而无 ?project= 进入时，作用域落用户级、左菜单不含该
+  // 页签、右栏面板 project 门禁不渲染——空白内容区且选中态悬空；回落首签。
+  // 带 ?project= 的深链组合不受影响，项目级页签照常生效。
+  if (PROJECT_ONLY_KEYS.has(tab) && !q.get('project')) return 'llm';
+  return tab;
+}
+
+// 页签键 → hash query 回写（code-review item 6a5245524ae3）：Menu onClick
+// 与 handleScopeSelect 页签回落共用此唯一实现；replaceState 不加历史项，
+// query 段重建保住既有参数（project），'llm' 即删除 tab 键（首签不占参）。
+function syncTabToHash(key: string): void {
+  try {
+    const h = window.location.hash || '';
+    const q = h.split('?')[1] || '';
+    const p = new URLSearchParams(q);
+    if (key === 'llm') { p.delete('tab'); } else { p.set('tab', key); }
+    const qs = p.toString();
+    const base = h.split('?')[0] || '#/settings';
+    window.history.replaceState(null, '', base + (qs ? `?${qs}` : ''));
+  } catch { /* URL 异常不影响页签切换 */ }
 }
 
 function initialScopeFromUrl(): { scope: 'user' | 'project'; project?: string } {
@@ -291,6 +313,9 @@ export default function SettingsPage() {
     // 项目级页签仅项目级存在：切回用户级时不能停留在已消失的页签上
     if (nextScope === 'user' && PROJECT_ONLY_KEYS.has(activeKey)) {
       setActiveKey('llm');
+      // 回落页签同步回写 ?tab=（code-review item 6a5245524ae3）：URL 残留
+      // 项目级页签键时，刷新经 initialTabFromUrl 会复现同一悬空态
+      syncTabToHash('llm');
     }
   };
 
@@ -635,16 +660,8 @@ export default function SettingsPage() {
                   if (key !== activeKey && !confirmDiscardPanelEdits()) return;
                   setActiveKey(key);
                   // hash query 回写 ?tab=（2026-11-30 自动更新刷新落同页签）：
-                  // replaceState 不加历史项；query 段重建保住既有参数（project）
-                  try {
-                    const h = window.location.hash || '';
-                    const q = h.split('?')[1] || '';
-                    const p = new URLSearchParams(q);
-                    if (key === 'llm') { p.delete('tab'); } else { p.set('tab', key); }
-                    const qs = p.toString();
-                    const base = h.split('?')[0] || '#/settings';
-                    window.history.replaceState(null, '', base + (qs ? `?${qs}` : ''));
-                  } catch { /* URL 异常不影响页签切换 */ }
+                  // 实现见 syncTabToHash（item 6a5245524ae3 起与作用域回落共用）
+                  syncTabToHash(key);
                   // 未消费的聚焦信号随页签切换作废（code-review item b49d23bf8dd1）：
                   // 目标非「项目简介」时信号已无人消费，残留会在之后打开该页签时
                   // 拿旧时间戳误触发一次聚焦。
