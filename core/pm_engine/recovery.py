@@ -383,6 +383,64 @@ class RecoveryWatch:
             f"(recheck in {minutes:.1f}m): {reason}",
         )
 
+    def _apply_item_defer(self, spec_name, item, due) -> bool:
+        """持锁身份比对后推进快照条目 due 并落盘（顺延样板收编，返回是否生效）。
+
+        check_recovery_watch 各顺延分支共用的机械段：due 读改写 + 落盘整体持锁
+        （code-review item dbf6069ef584：本方法可从 daemon 定时器与
+        PMEngine.check_blockers 并发进入，无锁 RMW 会让交错巡检覆盖对方刚推进
+        的 due）；赋值前身份比对（code-review item edb1248c5e72/e46bd875e05b
+        口径）：锁外处理快照期间并发 register_recovery_watch 可对该 spec 整条
+        覆盖式重新登记（新建 dict，身份不等）——按快照条目无条件赋值会把顺延
+        量写进孤儿 dict、实际生效的新登记条目未被顺延（新登记自带 due，无需
+        顺延）。现值非本快照条目时跳过赋值与落盘并返回 False，由调用方按顺延
+        是否实际生效输出差异化日志。
+        """
+        with self._watch_lock:
+            if self._recovery_watch.get(spec_name) is not item:
+                return False
+            item["due"] = due
+            self._pm._save_recovery_watch()
+            return True
+
+    def _pop_item_if_current(self, spec_name, item) -> bool:
+        """持锁身份比对后 pop 快照条目并落盘（pop 样板收编，返回是否生效）。
+
+        pop + 落盘作为一个整体持锁（code-review item 1fa5c6b99aad）：两次交错
+        巡检否则会把对方刚 pop 的项写回（复活）或丢失未落盘的变更。pop 前做
+        身份比对（code-review item bbfc26f4c0c3）：锁外处理快照期间并发
+        register_recovery_watch 可对该 spec 整条覆盖式重新登记——按名无条件
+        pop 会误删新观察项，该 spec 后续卡死无人复查。现值已非本快照条目时
+        保留现值（dict 未变，无需落盘）并返回 False。
+        """
+        with self._watch_lock:
+            if self._recovery_watch.get(spec_name) is not item:
+                return False
+            self._recovery_watch.pop(spec_name, None)
+            self._pm._save_recovery_watch()
+            return True
+
+    def _restore_item_defer(self, spec_name, item, due) -> bool:
+        """持锁恢复/顺延快照条目（单条目兜底样板收编，返回是否生效）。
+
+        身份命中 → 原地顺延 due 并落盘；条目已弹出且该 spec 无并发重新登记 →
+        重新插入并顺延 due（code-review item 43a82eb24e10：沿用原（通常已过期）
+        due 会让恢复后的条目下轮 60s tick 立即重新复查，WARNING 以 60s 频率
+        刷屏而非日志声称的 inflight_retry 间隔）；spec 已被并发重新登记（现值
+        非本快照条目）→ 不动现值并返回 False，不覆盖新登记。
+        """
+        with self._watch_lock:
+            if self._recovery_watch.get(spec_name) is item:
+                item["due"] = due
+                self._pm._save_recovery_watch()
+                return True
+            if spec_name not in self._recovery_watch:
+                item["due"] = due
+                self._recovery_watch[spec_name] = item
+                self._pm._save_recovery_watch()
+                return True
+            return False
+
     def check_recovery_watch(self) -> list:
         """到期复查观察项（daemon 周期调用 + BLOCKER CHECK 内调用）。
 
@@ -476,32 +534,19 @@ class RecoveryWatch:
                     # （保留观察项、推进 due），MUST NOT 静默丢弃观察项或关闭它。
                     deferred_due = self._transition_defer_due(spec_name, now)
                     if deferred_due is not None:
-                        deferred_applied = False
-                        # due 顺延读改写 + 落盘持锁（code-review item dbf6069ef584）：
-                        # 本方法可从 daemon 定时器与 PMEngine.check_blockers 并发进入，
-                        # 无锁 RMW 会让交错巡检覆盖对方刚推进的 due（重复派发）。
-                        # 赋值前身份比对（code-review item edb1248c5e72，与下方
-                        # pop 分支 bbfc26f4c0c3 口径对齐）：锁外处理快照期间并发
-                        # register_recovery_watch 可对该 spec 整条覆盖式重新登记
-                        # （新建 dict，身份不等）——按快照条目无条件赋值会把顺延量
-                        # 写进孤儿 dict、并把不含顺延的新登记条目落盘。现值非本
-                        # 快照条目时保留现值（新登记自带新 due，无需落盘）。
-                        with self._watch_lock:
-                            if self._recovery_watch.get(spec_name) is item:
-                                item["due"] = deferred_due
-                                self._pm._save_recovery_watch()
-                                deferred_applied = True
-                        if deferred_applied:
+                        # due 顺延读改写 + 落盘持锁（code-review item dbf6069ef584）
+                        # + 赋值前身份比对（code-review item edb1248c5e72）收编进
+                        # _apply_item_defer。身份比对失败 = 条目已被并发重新登记
+                        # 取代（新登记自带新 due），跳过本次顺延；留痕 WARNING
+                        # （code-review item 9741c3f0bdc0）避免「观察项为何没顺延」
+                        # 排查无迹可循。
+                        if self._apply_item_defer(spec_name, item, deferred_due):
                             self._pm.logger.info(
                                 "pm_engine",
                                 f"Recovery watch deferred for '{spec_name}' "
                                 f"(transition window active, due={deferred_due:.0f})",
                             )
                         else:
-                            # 留痕（code-review item 9741c3f0bdc0）：身份比对失败 =
-                            # 条目已被并发重新登记取代（新登记自带新 due），跳过本次
-                            # 顺延；与下方读取失败顺延分支的 WARNING 同形态，避免
-                            # 「观察项为何没顺延」排查无迹可循。
                             self._pm.logger.warning(
                                 "pm_engine",
                                 f"Recovery watch 过渡窗口顺延 '{spec_name}'"
@@ -515,24 +560,17 @@ class RecoveryWatch:
                     # 输出——顺延让框架内推进先行，避免唤起无效 admin run）。
                     retry_due = self._inflight_retry_defer_due(spec_name, now)
                     if retry_due is not None:
-                        retry_applied = False
-                        # 同上：读改写 + 落盘整体持锁（code-review item dbf6069ef584）
-                        # + 赋值前身份比对（code-review item edb1248c5e72，口径同上）
-                        with self._watch_lock:
-                            if self._recovery_watch.get(spec_name) is item:
-                                item["due"] = retry_due
-                                self._pm._save_recovery_watch()
-                                retry_applied = True
-                        if retry_applied:
+                        # 同上：读改写+落盘持锁 + 赋值前身份比对收编进
+                        # _apply_item_defer；身份比对失败 = 条目已被并发重新登记
+                        # 取代，跳过本次顺延，记 WARNING 留排查痕迹（code-review
+                        # item 9741c3f0bdc0，口径同上方过渡窗口分支）。
+                        if self._apply_item_defer(spec_name, item, retry_due):
                             self._pm.logger.info(
                                 "pm_engine",
                                 f"Recovery watch deferred for '{spec_name}' "
                                 f"(in-flight retry active, due={retry_due:.0f})",
                             )
                         else:
-                            # 留痕（code-review item 9741c3f0bdc0）：口径同上方
-                            # 过渡窗口顺延分支——条目已被并发重新登记取代，跳过
-                            # 本次顺延，记 WARNING 留排查痕迹。
                             self._pm.logger.warning(
                                 "pm_engine",
                                 f"Recovery watch 重试在途顺延 '{spec_name}'"
@@ -552,24 +590,17 @@ class RecoveryWatch:
                     # 自然推进、超限回落既有 stale 判定，不把真实卡死洗成健康。
                     review_due = self._review_in_flight_defer_due(spec_name, now)
                     if review_due is not None:
-                        review_applied = False
-                        # 同上：读改写 + 落盘整体持锁（code-review item dbf6069ef584）
-                        # + 赋值前身份比对（code-review item edb1248c5e72，口径同上）
-                        with self._watch_lock:
-                            if self._recovery_watch.get(spec_name) is item:
-                                item["due"] = review_due
-                                self._pm._save_recovery_watch()
-                                review_applied = True
-                        if review_applied:
+                        # 同上：读改写+落盘持锁 + 赋值前身份比对收编进
+                        # _apply_item_defer；身份比对失败 = 条目已被并发重新登记
+                        # 取代，跳过本次顺延，记 WARNING 留排查痕迹（code-review
+                        # item 9741c3f0bdc0，口径同上方过渡窗口分支）。
+                        if self._apply_item_defer(spec_name, item, review_due):
                             self._pm.logger.info(
                                 "pm_engine",
                                 f"Recovery watch deferred for '{spec_name}' "
                                 f"(spec-review in flight, due={review_due:.0f})",
                             )
                         else:
-                            # 留痕（code-review item 9741c3f0bdc0）：口径同上方
-                            # 过渡窗口顺延分支——条目已被并发重新登记取代，跳过
-                            # 本次顺延，记 WARNING 留排查痕迹。
                             self._pm.logger.warning(
                                 "pm_engine",
                                 f"Recovery watch 评审在飞顺延 '{spec_name}'"
@@ -645,20 +676,11 @@ class RecoveryWatch:
                         raised.append(spec_name)
                         continue
                     retry_due = now + self._inflight_retry_minutes() * 60
-                    defer_applied = False
-                    # 赋值前身份比对（code-review item e46bd875e05b，与上方
-                    # edb1248c5e72/bbfc26f4c0c3 口径对齐）：锁外 read_one 处理期间
-                    # 并发 register_recovery_watch 可对该 spec 整条覆盖式重新登记
-                    # （新建 dict，身份不等）——按快照条目无条件赋值会把顺延量写进
-                    # 孤儿 dict、实际生效的新登记条目未被顺延（新登记自带 due，无需
-                    # 顺延），且日志「保留观察项，顺延 due」与事实不符。现值非本
-                    # 快照条目时跳过赋值与落盘，日志按顺延是否实际生效输出。
-                    with self._watch_lock:
-                        if self._recovery_watch.get(spec_name) is item:
-                            item["due"] = retry_due
-                            self._pm._save_recovery_watch()
-                            defer_applied = True
-                    if defer_applied:
+                    # 赋值前身份比对（code-review item e46bd875e05b，与
+                    # edb1248c5e72/bbfc26f4c0c3 口径对齐）收编进
+                    # _apply_item_defer：现值非本快照条目时跳过赋值与落盘，日志
+                    # 按顺延是否实际生效输出。
+                    if self._apply_item_defer(spec_name, item, retry_due):
                         self._pm.logger.warning(
                             "pm_engine",
                             f"Recovery watch 复查读取 STATE 失败 '{spec_name}'"
@@ -673,19 +695,11 @@ class RecoveryWatch:
                             f"{type(e).__name__}: {e}",
                         )
                     continue
-                # pop + 落盘作为一个整体持锁（code-review item 1fa5c6b99aad）：两次
-                # 交错巡检否则会把对方刚 pop 的项写回（复活）或丢失未落盘的变更。
                 # 读取成功后才 pop（read_one 异常隔离，code-review item 3c7ed59e424d
                 # 语义保持：单条失败仅跳过该条并记 WARNING，其余观察项继续）。
-                # pop 前做身份比对（code-review item bbfc26f4c0c3）：锁外处理快照
-                # 期间，并发 register_recovery_watch 可对该 spec 整条覆盖式重新登记
-                # （新建 dict，身份不等）——按名无条件 pop 会误删新观察项，该 spec
-                # 后续卡死无人复查。现值已非本快照条目时保留现值（dict 未变，无需
-                # 落盘）。
-                with self._watch_lock:
-                    if self._recovery_watch.get(spec_name) is item:
-                        self._recovery_watch.pop(spec_name, None)
-                        self._pm._save_recovery_watch()
+                # pop + 落盘整体持锁（code-review item 1fa5c6b99aad）与 pop 前身份
+                # 比对（code-review item bbfc26f4c0c3）收编进 _pop_item_if_current。
+                self._pop_item_if_current(spec_name, item)
                 if not entry:
                     continue  # spec 已消失（被人工清理）：观察项静默关闭（2.4 不变）
                 status = entry.get("status")
@@ -878,22 +892,11 @@ class RecoveryWatch:
                 # 并发重新登记；顺延与日志及身份命中分支口径对齐）。内层既有
                 # 窄捕语义不变：只有真正逃逸的异常才落到这里。
                 retry_due = now + self._inflight_retry_minutes() * 60
-                retained = False
-                with self._watch_lock:
-                    if self._recovery_watch.get(spec_name) is item:
-                        item["due"] = retry_due
-                        self._pm._save_recovery_watch()
-                        retained = True
-                    elif spec_name not in self._recovery_watch:
-                        # 条目已弹出时同样顺延 due（code-review item 43a82eb24e10）：
-                        # 与日志 'due deferred' 及上方身份命中分支对齐——沿用原
-                        # （通常已过期）due 会让恢复后的条目下轮 60s tick 立即
-                        # 重新复查，WARNING 以 60s 频率刷屏而非日志声称的
-                        # inflight_retry 间隔。
-                        item["due"] = retry_due
-                        self._recovery_watch[spec_name] = item
-                        self._pm._save_recovery_watch()
-                        retained = True
+                # 顺延写回（同 e46bd875e05b 口径）收编进 _restore_item_defer：
+                # 身份命中 → 原地顺延；条目已弹出且无并发重新登记 → 重新插入并
+                # 顺延 due（code-review item 43a82eb24e10）；spec 已被并发重新
+                # 登记 → 不动现值。
+                retained = self._restore_item_defer(spec_name, item, retry_due)
                 if retained:
                     self._pm.logger.warning(
                         "pm_engine",
