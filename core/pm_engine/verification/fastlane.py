@@ -1637,6 +1637,10 @@ def dispatch_pre_freeze_fastlane(pipeline, spec_name) -> dict:
     ``_bump_fail_streak`` 记车道 streak——分流不属 minor-defect 承接车道，
     误记会污染承接熔断语义（见 dispatch_minor_defect_fastlane 内
     _bump_fail_streak 注释的单一写点约定，code-review item 96cd9f5a32d2）。
+    例外：派发前连通预检顺延（``_is_connectivity_preflight_deferral`` 命中，
+    infra 瞬断）不计为定向修复失败，以独立 stage 留痕区分归因后同样回落
+    闸门路径（与 minor-defect 承接车道同款豁免形态，见
+    _record_pre_freeze_preflight_deferral 注释）。
 
     与在途 fix-verify-loop-convergence 的路由互斥（2.3）：该 SPEC 现为孤儿
     在途（STATE 无条目不派发，MERGE-NOTES.md 硬依赖），其「验证失败打回
@@ -1758,9 +1762,43 @@ def dispatch_pre_freeze_fastlane(pipeline, spec_name) -> dict:
         })
         return {"dispatched": False, "converged": False, "matched": True,
                 "reason": f"接线故障: {e!r}"}
+
+    def _record_pre_freeze_preflight_deferral(error_text: str) -> dict:
+        # 派发前连通预检顺延（网关瞬断/日网络窗）≠ code-fix 定向修复失败：
+        # 进程从未启动、修复从未发生。与 minor-defect 承接车道同款判别与豁免
+        # 形态（_record_preflight_deferral，code-review item 6f480588344c 的
+        # 分流侧同构补漏）：命中时不递增任何计数器（本分流本就无计数写点，
+        # _verify_fail_rounds 仍由 family._do_spec_bug_found 回落路径单点
+        # 记账），WARNING 留痕区分归因后回落既有闸门路径。
+        ctx.logger.warning(
+            "pm_engine",
+            f"冻结前分流 '{spec_name}' 派发被连通预检顺延（infra 瞬断，"
+            f"非定向修复失败，回落闸门路径）: {error_text[:200]}",
+        )
+        record_decision(pipeline, spec_name, {
+            "eligible": True,
+            "path": "full-round",
+            "stage": "pre-freeze-preflight-deferred",
+            "reason": (
+                "派发前连通预检失败顺延（infra 瞬断，非 code-fix 定向修复"
+                "失败）——回落闸门路径"
+            ),
+            "failed_id": failed_ids[0] if failed_ids else None,
+        })
+        return {"dispatched": False, "converged": False, "matched": True,
+                "reason": (
+                    "派发前连通预检失败顺延（infra 瞬断，不计修复失败）"
+                    "——回落闸门路径"
+                )}
     try:
         fix_result = _execute_agent(spec_name, "code-fix", run_id, detail=detail)
     except Exception as e:
+        # 预检顺延形态前置判别（infra 瞬断不计修复失败，与 minor-defect 承接
+        # 车道同款，见 _record_pre_freeze_preflight_deferral）。正常 runner
+        # 路径该异常已被 catch-all 转为失败结果返回，此分支命中属兜底
+        # （异常直抛路径），判别口径与结果分支一致。
+        if _is_connectivity_preflight_deferral(str(e)):
+            return _record_pre_freeze_preflight_deferral(str(e))
         record_decision(pipeline, spec_name, {
             "eligible": True,
             "path": "full-round",
@@ -1771,6 +1809,9 @@ def dispatch_pre_freeze_fastlane(pipeline, spec_name) -> dict:
         return {"dispatched": False, "converged": False, "matched": True,
                 "reason": f"code-fix 定向修复派发异常: {e!r}"}
     if not getattr(fix_result, "success", False):
+        _dispatch_error = str(getattr(fix_result, "error", "") or "")
+        if _is_connectivity_preflight_deferral(_dispatch_error):
+            return _record_pre_freeze_preflight_deferral(_dispatch_error)
         record_decision(pipeline, spec_name, {
             "eligible": True,
             "path": "full-round",
