@@ -2532,6 +2532,8 @@ export interface HookConfig {
   command?: string;
   /** commit/commit-push 可选：提交信息模板（缺省 `[fenix] hook: {spec} {event}`） */
   message?: string;
+  /** commit/commit-push 可选：git pathspec 数组（缺省仅收口 spec 与 .fenix/STATE.md） */
+  paths?: string[];
   /** shell 缺省 60 / webhook 缺省 10 */
   timeout_seconds?: number;
   /** restart-dashboard 可选：目标 tmux 会话名（缺省 fenix-dashboard） */
