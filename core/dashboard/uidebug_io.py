@@ -54,7 +54,9 @@ def normalize_target(raw: str) -> str | None:
     - 必须含 host（netloc），fragment 丢弃（不影响上游寻址）；
     - 返回形态去掉尾部「/」（空路径保持空），供代理拼接子路径使用；
     - 路径含「.」「..」组件一律拒绝（点段会语义逃出 base 前缀，上游按
-      原样路径请求时不存在可信的「留在 base 内」保证）。
+      原样路径请求时不存在可信的「留在 base 内」保证）；原始与
+      percent-encoded 形态都查（%2e%2e 经上游归一化同样逃出 base 前缀，
+      与代理侧 sub_path 点段守卫同一口径）。
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
@@ -67,7 +69,13 @@ def normalize_target(raw: str) -> str | None:
     if not parts.netloc:
         return None
     path = parts.path.rstrip("/")
-    if any(s in (".", "..") for s in path.replace("\\", "/").split("/")):
+    # 点段守卫与代理侧 sub_path 守卫（static_routes，item 5d660bb39b5c）
+    # 同口径：原始与 unquote 形态都查——字面段检查拦不住 %2e%2e，编码
+    # 形态经上游归一化同样逃出 target base 前缀（item fb0cc0848dbd）。
+    unquoted_path = urllib.parse.unquote(path).replace("\\", "/")
+    if any(s in (".", "..") for s in
+           path.replace("\\", "/").split("/")
+           + unquoted_path.split("/")):
         return None
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
@@ -179,8 +187,13 @@ def write_session(project_path: Path, session: str, target: str,
         "session": session,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8")
+    # session.json 是代理读侧（load_session）的关键状态，原子替换落盘与
+    # feedback.json（core.fs_utils.atomic_write_text）同一口径：并发读窗
+    # 内不出现半截 JSON 被按「损坏/缺失一律 None」误判成会话丢失，写盘中
+    # 途崩溃也不留损坏文件（item fbde0799859c）。
+    from core.fs_utils import atomic_write_text
+
+    atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
     return path
 
 
