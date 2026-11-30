@@ -1542,6 +1542,53 @@ class TestDesktopRebind:
         })
         return desktop, old_root, new_root.resolve()
 
+    def test_rebind_junction_fallback_without_pnpm(self, sandbox, monkeypatch):
+        """pnpm 全域不可得 → 按 link 清单手工重建 node_modules 指向。
+
+        2026-11-30 客户端实测：desktop package.json link 已改写但 pnpm 不在
+        编排服务进程 PATH → 挂接 soft-fail。兜底重建后 exports 由
+        verify_plugin_exports 收口，挂接应整轮 success。
+        """
+        import core.self_update_apply as sua
+        desktop, old_root, new_root = self._fixture(sandbox)
+        monkeypatch.setattr(sua, "_run_pnpm_default",
+                            lambda args, cwd: (
+                                1, "", "pnpm 未找到（已探测: PATH）"))
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"])
+        assert result["status"] == "success"
+        deps = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))["dependencies"]
+        # node_modules 指向已重建到新根
+        link = desktop / "node_modules" / "fenix-dsh-auth"
+        assert link.is_symlink() or link.exists()
+        assert Path(link.resolve()).parent == new_root / "fenix-dsh-auth" or \
+            Path(os.path.realpath(str(link))) == (new_root / "fenix-dsh-auth")
+        assert deps["fenix-dsh-auth"].startswith("link:")
+
+    def test_pnpm_discovery_uses_fallback_path(self, sandbox, monkeypatch):
+        """PATH 无 pnpm 时探测常用安装落点（LOCALAPPDATA/pnpm/pnpm.exe 等）。"""
+        import core.self_update_apply as sua
+        calls = []
+
+        def fake_run(argv, **kw):
+            calls.append(argv)
+            return _SubprocessResult(0, "", "")
+
+        class _SubprocessResult:
+            def __init__(self, rc, out, err):
+                self.returncode, self.stdout, self.stderr = rc, out, err
+
+        monkeypatch.setattr(sua.shutil, "which", lambda name: None)
+        fake_pnpm = sandbox["tmp"] / "LocalAppData" / "pnpm" / "pnpm.exe"
+        fake_pnpm.parent.mkdir(parents=True)
+        fake_pnpm.write_text("", encoding="utf-8")
+        monkeypatch.setenv("LOCALAPPDATA", str(fake_pnpm.parent.parent))
+        monkeypatch.setattr(sua.subprocess, "run", fake_run)
+        rc, out, err = sua._run_pnpm_default(["install"], cwd=".")
+        assert rc == 0
+        assert calls and calls[0][0] == str(fake_pnpm)
+
     def test_rebind_success(self, sandbox):
         desktop, old_root, new_root = self._fixture(sandbox)
         calls = []
@@ -1570,11 +1617,62 @@ class TestDesktopRebind:
         payload["dependencies"]["fenix-dsh-chat-polish"] = (
             f"link:{new_root}/fenix-dsh-chat-polish")
         pkg.write_text(json.dumps(payload), encoding="utf-8")
+        # node_modules 指向已正确 → 真 noop（缺失/失配会被重建，不再 noop）
+        nm = desktop / "node_modules"
+        nm.mkdir(exist_ok=True)
+        for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+            os.symlink(str(Path(str(new_root)) / plug), str(nm / plug))
         result = rebind_desktop_profile(
             profiles_dir=sandbox["profiles_dir"],
             pnpm_runner=lambda argv, cwd: (_ for _ in ()).throw(
                 AssertionError("noop must not run pnpm")))
         assert result["status"] == "noop"
+
+    def test_rebind_rebuilds_stale_junctions(self, sandbox):
+        """link 已指向最新根但 node_modules 仍指旧根（上一轮 pnpm 失败残留）
+        → 不再 noop（否则旧根清理后桌面 link 悬空），重建后按 success 收口。
+        """
+        import core.self_update_apply as sua
+        desktop, old_root, new_root = self._fixture(sandbox)
+        pkg = desktop / "package.json"
+        payload = json.loads(pkg.read_text(encoding="utf-8"))
+        for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+            payload["dependencies"][plug] = f"link:{new_root}/{plug}"
+        pkg.write_text(json.dumps(payload), encoding="utf-8")
+        # junctions 仍指旧根（dangling-on-cleanup 形态）
+        nm = desktop / "node_modules"
+        nm.mkdir(exist_ok=True)
+        for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+            os.symlink(str(old_root.resolve() / plug), str(nm / plug))
+
+        calls = []
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (
+                calls.append(argv), (0, "", ""))[1])
+        assert result["status"] == "success"
+        assert "已重建" in result["detail"]
+        assert calls  # pnpm 被调起重建失配指向（真实重建由 pnpm 完成）
+
+    def test_rebind_rebuilds_stale_junctions_without_pnpm(self, sandbox,
+                                                          monkeypatch):
+        """同上，且 pnpm 全域不可得 → junction 手工兜底路径同样收口 success。"""
+        import core.self_update_apply as sua
+        desktop, old_root, new_root = self._fixture(sandbox)
+        pkg = desktop / "package.json"
+        payload = json.loads(pkg.read_text(encoding="utf-8"))
+        payload["dependencies"]["fenix-dsh-auth"] = f"link:{new_root}/fenix-dsh-auth"
+        pkg.write_text(json.dumps(payload), encoding="utf-8")
+        nm = desktop / "node_modules" / "fenix-dsh-auth"
+        nm.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(str(old_root.resolve() / "fenix-dsh-auth"), str(nm))
+        monkeypatch.setattr(sua, "_run_pnpm_default",
+                            lambda args, cwd: (
+                                1, "", "pnpm 未找到（已探测: PATH）"))
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"])
+        assert result["status"] == "success"
+        assert Path(os.path.realpath(str(nm))) == new_root / "fenix-dsh-auth"
 
     def test_rebind_absent(self, sandbox):
         result = rebind_desktop_profile(

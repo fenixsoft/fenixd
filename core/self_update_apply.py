@@ -28,6 +28,7 @@ import os
 import re
 import socket
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -1656,12 +1657,18 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
         plugins_version_from_dirname(p.name) or ""))
 
     rewritten = []
+    stale_pairs = []  # deps 已正确但 node_modules 指向失配（随重建走）
     already = 0
     errors = []
     for pkg, old_root, dirname, root_form in matched:
         new_target = new_root if root_form else new_root / dirname
         if old_root == new_root:
             already += 1
+            # deps 已指向最新根 ≠ node_modules 已重建（上一轮 pnpm 失败残留
+            # 形态）：失配的一并纳入重建清单，否则旧根清理后 link 悬空
+            tgt = new_root if root_form else new_root / dirname
+            if not _junction_points_at(pdir, pkg, tgt):
+                stale_pairs.append((pkg, tgt))
             continue
         if not new_target.exists():
             errors.append(f"{pkg}: 新根缺插件目录 {new_target.name}/{dirname}")
@@ -1669,8 +1676,26 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
         deps[pkg] = "link:" + str(new_target.resolve()).replace("\\", "/")
         rewritten.append((pkg, new_target))
     if already == len(matched):
-        return {"status": "noop",
-                "detail": f"desktop profile 已指向最新版本根 {new_root.name}",
+        # package.json 已指向最新根 ≠ node_modules 指向已重建：上一轮
+        # pnpm 失败留下的「link 已改写、junction 仍指旧根」状态（2026-11-30
+        # 客户端实测）若按 noop 放行旧根清理会把桌面版 link 打悬空——
+        # 先核对实际指向，失配的重建后再收口。
+        stale = []
+        for pkg, _old, dirname, root_form in matched:
+            tgt = new_root if root_form else new_root / dirname
+            if not _junction_points_at(pdir, pkg, tgt):
+                stale.append((pkg, tgt))
+        if not stale:
+            return {"status": "noop",
+                    "detail": f"desktop profile 已指向最新版本根 {new_root.name}",
+                    "version": plugins_version_from_dirname(new_root.name)}
+        rc, out, err = _install_desktop_links(pdir, stale, pnpm_runner)
+        if rc != 0:
+            return {"status": "failed",
+                    "detail": ("node_modules 指向失配且重建失败"
+                               "（可重试挂接）: " + (err or out).strip()[:300])}
+        return {"status": "success",
+                "detail": f"node_modules 指向已重建（{len(stale)} 个）",
                 "version": plugins_version_from_dirname(new_root.name)}
     if not rewritten:
         return {"status": "failed",
@@ -1683,11 +1708,12 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
     atomic_write_text(
         pkg_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
-    # pnpm install 重建 junction（§4 分流第 2 步；pnpm 已是 dsh 桌面环境
-    # 前置——install-dsh-plugins.md §1）
-    if pnpm_runner is None:
-        pnpm_runner = _run_pnpm_default
-    rc, out, err = pnpm_runner(["install"], cwd=str(pdir))
+    # pnpm install 重建 junction（§4 分流第 2 步）；执行面含三级兜底
+    # （PATH → 常用安装落点探测 → junction 手工重建）——制品路径客户端
+    # 可能没有 pnpm，编排服务环境亦可能缺用户级 PATH（2026-11-30 客户端
+    # 实测双因叠加）。
+    rc, out, err = _install_desktop_links(
+        pdir, rewritten + stale_pairs, pnpm_runner)
     if rc != 0:
         return {"status": "failed",
                 "detail": ("package.json link 已改写，pnpm install 失败"
@@ -1711,11 +1737,39 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
             "errors": errors}
 
 
+# PATH 之外 pnpm 的常见安装落点（编排常以 dashboard 服务环境运行，其
+# PATH 缺用户级条目——2026-11-30 客户端 desktop 挂接实测败于 pnpm 不在
+# 服务进程 PATH）：独立安装器默认落点 + npm 全局 + nodejs 目录。
+_PNPM_FALLBACK_CANDIDATES = (
+    ("LOCALAPPDATA", "pnpm", "pnpm.exe"),
+    ("APPDATA", "npm", "pnpm.cmd"),
+    ("ProgramFiles", "nodejs", "pnpm.cmd"),
+)
+
+
+def _find_pnpm() -> "tuple[str | None, list[str]]":
+    """定位 pnpm：先 PATH，再探测常用安装落点。返回 (路径|None, 已探测清单)。"""
+    probed = ["PATH"]
+    exe = shutil.which("pnpm")
+    if exe:
+        return exe, probed
+    for env_key, *parts in _PNPM_FALLBACK_CANDIDATES:
+        base = os.environ.get(env_key)
+        if not base:
+            continue
+        cand = os.path.join(base, *parts)
+        probed.append(cand)
+        if os.path.isfile(cand):
+            return cand, probed
+    return None, probed
+
+
 def _run_pnpm_default(args: list, cwd: str) -> "tuple[int, str, str]":
     """pnpm CLI 调用（Windows .cmd 须经 cmd /c；超时同 dsh CLI 口径）。"""
-    exe = shutil.which("pnpm")
+    exe, probed = _find_pnpm()
     if not exe:
-        return 1, "", "pnpm 不在 PATH（桌面版环境应自带）"
+        return 1, "", ("pnpm 未找到（已探测: " + "；".join(probed) + "）"
+                       "——桌面版环境应自带")
     argv = ["cmd", "/c", exe, *args] if exe.lower().endswith(
         (".cmd", ".bat")) else [exe, *args]
     try:
@@ -1724,6 +1778,78 @@ def _run_pnpm_default(args: list, cwd: str) -> "tuple[int, str, str]":
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, "", str(e)
+
+
+def _remove_reparse_link(link: Path) -> None:
+    """删除 junction/symlink 链接本体（不触目标内容）。
+
+    不存在 → no-op；存在但非链接（真实目录/文件）→ OSError 拒绝。
+    """
+    try:
+        st = os.lstat(str(link))
+    except OSError:
+        return
+    reparse_attr = bool(getattr(st, "st_file_attributes", 0)
+                        & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    if reparse_attr:
+        # Windows junction（目录 reparse 点）：rmdir 只删链接本体
+        os.rmdir(str(link))
+    elif os.path.islink(str(link)):
+        # symlink（含 symlink-to-dir，posix 与 Windows symlink）：unlink
+        os.unlink(str(link))
+    else:
+        raise OSError(f"非链接条目，拒绝改动: {link}")
+
+
+def _rebuild_link_junctions(pdir: Path, rewritten) -> "str | None":
+    """pnpm 缺席兜底：按 link 重写清单重建 node_modules 指向。
+
+    pnpm install 对 link: 依赖的实际效果即重建该指向（Windows junction /
+    posix symlink）；重建后 exports 由 verify_plugin_exports 收口。
+    全部成功返回 None，否则首个错误串。
+    """
+    for pkg, new_target in rewritten:
+        link = pdir / "node_modules" / pkg
+        try:
+            _remove_reparse_link(link)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if os.name == "nt":
+                proc = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(new_target)],
+                    capture_output=True, text=True, check=False)
+                if proc.returncode != 0:
+                    return (f"{pkg}: mklink 失败 "
+                            f"{(proc.stderr or proc.stdout).strip()[:200]}")
+            else:
+                os.symlink(str(new_target), str(link))
+        except OSError as e:
+            return f"{pkg}: {e}"
+    return None
+
+
+def _install_desktop_links(pdir: Path, pairs, pnpm_runner) -> "tuple[int, str, str]":
+    """desktop profile 的 link 重建执行面：注入 runner 优先，否则 pnpm →
+    探测落点 → junction 手工重建三级兜底（pnpm 对 link: 依赖的实际效果即
+    重建该指向；重建后 exports 由 verify_plugin_exports 收口）。"""
+    if pnpm_runner is not None:
+        return pnpm_runner(["install"], cwd=str(pdir))
+    rc, out, err = _run_pnpm_default(["install"], cwd=str(pdir))
+    if rc != 0 and "pnpm 未找到" in (err or ""):
+        j_err = _rebuild_link_junctions(pdir, pairs)
+        if j_err is None:
+            return 0, "junction-fallback", ""
+        return rc, out, f"{err}；junction 兜底失败: {j_err}"
+    return rc, out, err
+
+
+def _junction_points_at(pdir: Path, pkg: str, expected: Path) -> bool:
+    """node_modules/<pkg> 是否已指向 expected（缺失/dangling=False）。"""
+    link = pdir / "node_modules" / pkg
+    try:
+        cur = Path(os.path.realpath(str(link)))
+    except OSError:
+        return False
+    return cur == Path(os.path.realpath(str(expected)))
 
 
 def _run_dsh(ctx: ApplyContext, args: list) -> "tuple[int, str, str]":
