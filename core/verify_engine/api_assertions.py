@@ -393,7 +393,7 @@ class ApiAssertionRunner:
                     }
                 )
                 continue
-            resp, ref_error = self._resolve_response(captures, assertion)
+            resp, ref, ref_error = self._resolve_response(captures, assertion)
             if ref_error is not None:
                 # fail-closed：response 字段为 list/dict 等畸形形态（不可哈希）
                 # 归一为单条确定性失败，不冲垮整批断言（口径对齐非 dict 条目）
@@ -407,13 +407,10 @@ class ApiAssertionRunner:
                 )
                 continue
             if resp is None:
-                # ref 已过 _resolve_response 校验必为 str；空串等 falsy 命名
-                # 原样回显（`or "_latest"` 会把「空串捕获名不存在」误导成
-                # 「缺省引用不存在」；回落口径与 _resolve_response 统一：
-                # 仅 None/缺字段算缺省，code-review item 929a7e0e68bd）
-                ref = assertion.get("response")
-                if ref is None:
-                    ref = "_latest"
+                # ref 由 _resolve_response 单源解析并随结果返回（缺省回退
+                # 口径仅 None/缺字段算缺省，code-review item 929a7e0e68bd，
+                # 已在该处执行），此处直接复用不再二次回退，保证错误文案
+                # 的捕获名与实际解析语义同源不漂移
                 results.append(
                     {
                         "type": a_type,
@@ -458,13 +455,15 @@ class ApiAssertionRunner:
                 )
         return results
 
-    def _resolve_response(self, captures: dict, assertion: dict) -> tuple[Any, str | None]:
+    def _resolve_response(self, captures: dict, assertion: dict) -> tuple[Any, Any, str | None]:
         """断言引用的响应：response 字段指定命名捕获，缺省=最近一次。
 
-        返回 (捕获, error)：error 非 None 时捕获为 None。非字符串 ref
-        （YAML 场景把 response 写成序列/映射的畸形形态）对 dict.get 是
-        不可哈希键，会抛 TypeError 且本方法在 run() 逐条 try 之外被调用，
-        单条畸形断言会冲垮整批——预检归一为定向 error（code-review
+        返回 (捕获, ref, error)：error 非 None 时捕获为 None；ref 为含
+        缺省回退（仅 None/缺字段算缺省）后的最终捕获名，run() 错误文案
+        直接复用避免第二份回退逻辑漂移。非字符串 ref（YAML 场景把
+        response 写成序列/映射的畸形形态）对 dict.get 是不可哈希键，
+        会抛 TypeError 且本方法在 run() 逐条 try 之外被调用，单条畸形
+        断言会冲垮整批——预检归一为定向 error（code-review
         item dd263a2dbc01）。
         """
         ref = assertion.get("response")
@@ -475,11 +474,11 @@ class ApiAssertionRunner:
             # 断言可能读错捕获且假通过（code-review item 929a7e0e68bd）
             ref = "_latest"
         if not isinstance(ref, str):
-            return None, (
+            return None, ref, (
                 f"断言引用的响应字段非法: response 须为字符串捕获名，"
                 f"实际 {type(ref).__name__}"
             )
-        return captures.get(ref), None
+        return captures.get(ref), ref, None
 
     # ═══════════════════════════════════════════════════════════════
     # 第1层：存在性/状态（确定性，0误判）
