@@ -3,6 +3,7 @@ import { useIntl } from '@umijs/max';
 import { App, Button, Input, Select, theme, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
+import type { Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/pages/projects/components/SpecDocModal';
@@ -52,6 +53,12 @@ function projectExtraOf(d: PromptsData | null | undefined, agentType: string): s
 // 历史上曾静默吞错（见 9a019b10302a / 441adfad7a94）。
 const errorPayloadOf = (d: unknown): string | undefined =>
   (d as { error?: string } | null | undefined)?.error;
+
+// PROMPTS_REMARK_PLUGINS 提为模块级常量（code-review item e5f7a6648268，对齐
+// activities ACTIVITY_REMARK_PLUGINS / list LIST_REMARK_PLUGINS 先例）：数组引用
+// 每渲染新建会让 react-markdown 对全文重新 parse——extraDraft 每键入一个字符即
+// 重渲染本面板，通用提示词正文（长 markdown、限高滚动区）随之整篇重 parse。
+const PROMPTS_REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 
 export default function PromptsPanel({ project }: PromptsPanelProps) {
   // 提示经 App.useApp() 取上下文实例（code-review item 3254bd677d01）：antd v5
@@ -219,6 +226,28 @@ export default function PromptsPanel({ project }: PromptsPanelProps) {
     [data, activeAgent],
   );
 
+  // genericComponents 经 useMemo 收敛引用（code-review item e5f7a6648268，对齐
+  // KnowledgeTab linkComponents 先例）：pre 覆盖取闭包内主题 token，无法提模块级，
+  // 以 [token] 缓存——components 内联对象每渲染新建同样会触发整篇重 parse。
+  const genericComponents = useMemo<Components>(
+    () => ({
+      ...markdownComponents,
+      // 提示词正文以 JSON 示例块为主：等宽 pre-wrap 代码块，深一档灰底与容器区分
+      pre: (props) => (
+        <pre
+          style={{
+            margin: '8px 0', padding: 8, fontSize: 12, lineHeight: 1.6,
+            background: token.colorFillTertiary, borderRadius: 4,
+            whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowX: 'auto',
+          }}
+        >
+          {props.children}
+        </pre>
+      ),
+    }),
+    [token],
+  );
+
   const handleSave = async () => {
     // data 判空（code-review item 96880454231c）：加载失败/尚未成功加载时
     // extraDraft 不代表服务端现值，保存可能把过时/空内容写进当前项目。
@@ -346,22 +375,8 @@ export default function PromptsPanel({ project }: PromptsPanelProps) {
           intl.formatMessage({ id: 'common.loading' })
         ) : (
           <Markdown
-            remarkPlugins={[remarkGfm, remarkBreaks]}
-            components={{
-              ...markdownComponents,
-              // 提示词正文以 JSON 示例块为主：等宽 pre-wrap 代码块，深一档灰底与容器区分
-              pre: ({ children }) => (
-                <pre
-                  style={{
-                    margin: '8px 0', padding: 8, fontSize: 12, lineHeight: 1.6,
-                    background: token.colorFillTertiary, borderRadius: 4,
-                    whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowX: 'auto',
-                  }}
-                >
-                  {children}
-                </pre>
-              ),
-            }}
+            remarkPlugins={PROMPTS_REMARK_PLUGINS}
+            components={genericComponents}
           >
             {activeContent}
           </Markdown>
