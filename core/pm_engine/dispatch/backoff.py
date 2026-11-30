@@ -29,6 +29,16 @@ from core.timelib import from_epoch  # noqa: E402
 # （code-review item 0ce6199b4a8c）。
 BACKOFF_RETRY_MIN_DELAY = 0.5
 
+# 瞬断恢复排程下限（秒）：_schedule_transient_recovery 的 max 钳位下限与
+# _transient_redispatch_delay（经 _delay_config_value 的亚下限守卫）同引
+# 此常量，避免双处漂移（code-review item 6712e9e6a98b，先例同上）。
+TRANSIENT_REDISPATCH_MIN_DELAY = 10.0
+
+# infra-retry 重派排程下限（秒）：_schedule_infra_retry_redispatch 的 max
+# 钳位下限与 _infra_retry_redispatch_delay 同引此常量，避免双处漂移
+# （code-review item 6712e9e6a98b，先例同上）。
+INFRA_RETRY_REDISPATCH_MIN_DELAY = 2.0
+
 
 class BBackoffMixin:
     """B 退避/瞬时恢复排程（design D1 表 B B 组）。"""
@@ -488,8 +498,10 @@ class BBackoffMixin:
             return None
         return float(until) - time.monotonic()
 
-    def _delay_config_value(self, key: str, default: float) -> float:
-        """标量延时配置的脏值容错单一读取器（``(key, default) -> float``）。
+    def _delay_config_value(
+        self, key: str, default: float, min_delay: float,
+    ) -> float:
+        """标量延时配置的脏值容错单一读取器（``(key, default, min_delay)`` → ``float``）。
 
         ``_transient_redispatch_delay`` / ``_infra_retry_redispatch_delay``
         的同构容错样板（布尔守卫 → float 捕 OverflowError → isfinite →
@@ -506,12 +518,17 @@ class BBackoffMixin:
           cooldown_minutes 同构守卫 d0a328355581；留痕对齐本函数布尔分支
           与 spec_review._content_retry_backoff_seconds，item
           c4c5f5326a8b）；
-        - 非正值（0/负数，item 74db853d160b）：折算为有限值合法，但经
+        - 亚下限值（低于 ``min_delay`` 通道排程下限，含 0/负数；item
+          74db853d160b / 6712e9e6a98b）：折算为有限值合法，但经
           _schedule_recovery_timer_locked 的 max(min_delay, …) 静默夹紧到
-          通道下限（瞬断 10s / infra-retry 2s）且全程无留痕——口径同
-          _dispatch_backoff_schedule 元素级非正值守卫（item cb61cb793bfb：
-          0/负值被下限夹紧属高频自旋类脏配置、必须留痕），按脏配置
-          WARNING 留痕回退缺省。
+          通道下限（瞬断 10s / infra-retry 2s）。判据自「非正值」（item
+          74db853d160b）收敛为「低于通道 min_delay」，与本文件
+          _dispatch_backoff_schedule 元素级守卫已收敛口径（item
+          0ce6199b4a8c：(0, 0.5) 亚下限正值同被下限夹紧，须与 0/负值
+          cb61cb793bfb 同按脏值留痕）对齐——旧判据下 (0, min_delay) 内
+          的正值（如瞬断配 5s、下限 10s）照单放行后被静默抬高且全程无
+          留痕，属同一守卫收敛遗漏的标量侧残留；按脏配置 WARNING 留痕
+          回退缺省（合法正值 ≥ min_delay 的路径行为零变化）。
         """
         raw = self._pm._get_config(key, default)
         if isinstance(raw, bool):
@@ -534,18 +551,23 @@ class BBackoffMixin:
                 f"回退缺省 {default:g}s: {raw!r}",
             )
             return default
-        if val <= 0:
-            # 非正值（0/负数，code-review item 74db853d160b）经
-            # _coerce_finite_delay 合法放行后，会被
+        if val < min_delay:
+            # 亚下限值（code-review item 6712e9e6a98b；0/负数子集见 item
+            # 74db853d160b）经 _coerce_finite_delay 合法放行后，会被
             # _schedule_recovery_timer_locked 的 max(min_delay, …) 静默夹紧
-            # 到通道下限（瞬断 10s / infra-retry 2s）且全程无留痕——与
-            # _dispatch_backoff_schedule 元素级非正值守卫（item
-            # cb61cb793bfb：0/负值被下限夹紧属高频自旋类脏配置、必须留痕）
-            # 同型口径分裂，补同款 WARNING 留痕并回退缺省（与上方布尔/
-            # 非有限分支的「脏配置回退缺省」通道一致）。
+            # 到通道下限（瞬断 10s / infra-retry 2s）——旧判据仅覆盖
+            # val <= 0，(0, min_delay) 内的亚下限正值（如瞬断配 5s、下限
+            # 10s）同样被静默抬高且无留痕，与 _dispatch_backoff_schedule
+            # 元素级守卫已收敛口径（item 0ce6199b4a8c：判据自「非正值」
+            # 收敛为「低于排程下限」）同型口径分裂。判据同引调用方传入的
+            # 通道 min_delay 收敛补齐（钳位下限与守卫判据同源常量、避免
+            # 双处漂移），WARNING 留痕并回退缺省（与上方布尔/非有限分支
+            # 的「脏配置回退缺省」通道一致；合法正值 ≥ min_delay 的路径
+            # 行为零变化）。
             self._pm.logger.warning(
                 "pm_engine",
-                f"配置 {key} 非法（非正值，将被 min_delay 下限夹紧），"
+                f"配置 {key} 非法（低于 {min_delay:g}s 通道排程下限——"
+                f"非正值或亚下限正值，将被下限夹紧），"
                 f"回退缺省 {default:g}s: {raw!r}",
             )
             return default
@@ -577,12 +599,14 @@ class BBackoffMixin:
         """瞬断重派等待秒数（``agents.transient_redispatch_delay_seconds``）。
 
         配置容错（与 _dispatch_backoff_schedule 同口径）转调单一读取器
-        ``_delay_config_value``：非法配置值回退缺省 600s，不得中断瞬断
-        恢复排程。``spec_name`` 仅用于对齐 ``resolve_delay`` 签名（该通道
-        等待时长与 spec 无关）。
+        ``_delay_config_value``：非法配置值（含低于通道排程下限
+        TRANSIENT_REDISPATCH_MIN_DELAY 的亚下限正值，item 6712e9e6a98b）
+        回退缺省 600s，不得中断瞬断恢复排程。``spec_name`` 仅用于对齐
+        ``resolve_delay`` 签名（该通道等待时长与 spec 无关）。
         """
         return self._delay_config_value(
-            "agents.transient_redispatch_delay_seconds", 600.0
+            "agents.transient_redispatch_delay_seconds", 600.0,
+            min_delay=TRANSIENT_REDISPATCH_MIN_DELAY,
         )
 
     def _schedule_recovery_timer(
@@ -956,7 +980,7 @@ class BBackoffMixin:
             spec_name,
             timers=self._transient_timers,
             resolve_delay=self._transient_redispatch_delay,
-            min_delay=10.0,  # 最小等待 10s，避免零值/负值
+            min_delay=TRANSIENT_REDISPATCH_MIN_DELAY,  # 最小等待 10s，避免零值/负值
             callback=self._on_transient_recovery,
             scheduled_log=(
                 "Transient recovery scheduled for '{spec_name}' in {delay}s "
@@ -991,12 +1015,14 @@ class BBackoffMixin:
         """infra-retry 重派等待秒数（``verify.infra_retry_redispatch_delay_seconds``）。
 
         配置容错（与 _transient_redispatch_delay 同口径）转调单一读取器
-        ``_delay_config_value``：非法配置值回退缺省 5s，不得中断重派排程。
-        ``spec_name`` 仅用于对齐 ``resolve_delay`` 签名（该通道等待时长与
-        spec 无关）。
+        ``_delay_config_value``：非法配置值（含低于通道排程下限
+        INFRA_RETRY_REDISPATCH_MIN_DELAY 的亚下限正值，item 6712e9e6a98b）
+        回退缺省 5s，不得中断重派排程。``spec_name`` 仅用于对齐
+        ``resolve_delay`` 签名（该通道等待时长与 spec 无关）。
         """
         return self._delay_config_value(
-            "verify.infra_retry_redispatch_delay_seconds", 5.0
+            "verify.infra_retry_redispatch_delay_seconds", 5.0,
+            min_delay=INFRA_RETRY_REDISPATCH_MIN_DELAY,
         )
 
     def _schedule_infra_retry_redispatch(
@@ -1019,7 +1045,7 @@ class BBackoffMixin:
             spec_name,
             timers=self._infra_retry_timers,
             resolve_delay=self._infra_retry_redispatch_delay,
-            min_delay=2.0,  # 下限盖过 worker finally 摘除单飞登记的窗口
+            min_delay=INFRA_RETRY_REDISPATCH_MIN_DELAY,  # 下限盖过 worker finally 摘除单飞登记的窗口
             callback=self._on_infra_retry_redispatch,
             scheduled_log=(
                 "Infra-retry redispatch scheduled for '{spec_name}' in {delay}s "

@@ -790,8 +790,8 @@ class MainTreeStrayWipSweeper:
         编排两路只读口径（add-verify-evidence-placement-contract 2.1）：
         tracked 散件流（``_tracked_sweep_locked``，盘点/归因/计时口径不变；
         告警门槛由一次性 escalated_at 改为 24h 静默窗、1.2 唯一行为改动，
-        见该方法 4) 段注记；另有唯一历史例外 unborn HEAD 的 diff
-        例外 unborn HEAD 的 diff 失败分支，见该方法 2) 段注记）+
+        见该方法 4) 段注记；另有唯一历史例外：unborn HEAD 的 diff
+        失败分支，见该方法 2) 段注记）+
         untracked 散件信号流（entry 级判定）。untracked 盘点插桩在 tracked
         空集早退**之前**——现行实现在 tracked 零改动时直接返回 clean，纯
         untracked 场景若在其后判定，信号永不触发。untracked 结果以附加键
@@ -1059,7 +1059,7 @@ class MainTreeStrayWipSweeper:
     ) -> "dict | None":
         """tracked 散件流（盘点/归因/计时口径不变；告警门槛一次性→24h 静默
         窗为 evo-persist-stray-tracked-registry 1.2 唯一行为改动，见 4) 段
-        注记；唯一历史例外 unborn HEAD 的 diff
+        注记；唯一历史例外：unborn HEAD 的 diff
         失败分支，见 2) 段注记）：调用方必须已持有主树锁。"""
         wm = self.worktree_manager
         if not files:

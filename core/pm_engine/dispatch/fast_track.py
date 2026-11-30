@@ -2676,12 +2676,20 @@ class FFastTrackMixin:
             # 收尾本就保持原状后 return），冻结现场保留待人工解冻。
             if self._error_write_frozen_recheck(spec_name, "provider 熔断终态"):
                 return
+            # 终态 error 落盘改用 classify_error（code-review item 9dae9099595f，
+            # 对齐同方法冻结分支 23527c631c2a 的修复口径）：本分支「保持原状、
+            # 不重派」，结果文件缺失入口的 final_error 是固定人文案（内嵌
+            # 「将自动重试」与不重派处置自相矛盾），且真实归因仅存于
+            # budget_exempt_audit 日志行、对 admin/Dashboard 不可见——改按
+            # classify_error（run 真实终态归因，与上方终态分类同源）落盘；
+            # 通用失败入口 run_reason 缺省时 classify_error 即 final_error，
+            # 文案不变。
             # 终态 error 补写守卫（code-review item d3a787ddcbca，对齐
             # d708ce0288a8「冻结 IO 失败不放大处置」同款口径）：裸调异常沿
             # worker 外层 except 逃逸会穿透回滚放大处置。失败记 ERROR 审计后
             # 继续本分支收尾（保持原状），MUST NOT 穿透回滚。
             try:
-                self._pm.state_machine.update_spec(spec_name, {"error": final_error})
+                self._pm.state_machine.update_spec(spec_name, {"error": classify_error})
             except Exception as e:  # noqa: BLE001 —— 终态 error 补写失败不放大处置
                 self._pm.logger.error(
                     "pm_engine",
@@ -2736,11 +2744,19 @@ class FFastTrackMixin:
             # 收尾本就保持原状后 return），冻结现场保留待人工解冻。
             if self._error_write_frozen_recheck(spec_name, "模型链不可用终态"):
                 return
+            # 终态 error 落盘改用 classify_error（code-review item 9dae9099595f，
+            # 对齐同方法冻结分支 23527c631c2a 的修复口径）：本分支「保持原状、
+            # 不重派」，结果文件缺失入口的 final_error 是固定人文案（内嵌
+            # 「将自动重试」与不重派处置自相矛盾），且真实归因（拒模型链）
+            # 仅存于 budget_exempt_audit 日志行、对 admin/Dashboard 不可见——
+            # 改按 classify_error（run 真实终态归因，与上方终态分类同源）落盘；
+            # 通用失败入口 run_reason 缺省时 classify_error 即 final_error，
+            # 文案不变。
             # 终态 error 补写守卫（code-review item d3a787ddcbca，对齐
             # d708ce0288a8 同款口径）：失败记 ERROR 审计后继续本分支收尾（保持
             # 原状不重派不翻转），MUST NOT 让异常穿透回滚。
             try:
-                self._pm.state_machine.update_spec(spec_name, {"error": final_error})
+                self._pm.state_machine.update_spec(spec_name, {"error": classify_error})
             except Exception as e:  # noqa: BLE001 —— 终态 error 补写失败不放大处置
                 self._pm.logger.error(
                     "pm_engine",
@@ -2789,11 +2805,19 @@ class FFastTrackMixin:
                     f"（终态保持，不放大）: "
                     f"{type(exempt_exc).__name__}: {exempt_exc}",
                 )
+            # 终态 error 落盘改用 classify_error（code-review item 9dae9099595f，
+            # 对齐同方法冻结分支 23527c631c2a 的修复口径）：本分支「保持原状、
+            # 不重派」，结果文件缺失入口的 final_error 是固定人文案（内嵌
+            # 「将自动重试」与不重派处置自相矛盾），且真实归因（spawn 缺件
+            # 根因）仅存于 budget_exempt_audit 日志行、对 admin/Dashboard 不可
+            # 见——改按 classify_error（run 真实终态归因，与上方终态分类同源）
+            # 落盘，正满足本分支「STATE error MUST 带根因」硬性要求；通用失败
+            # 入口 run_reason 缺省时 classify_error 即 final_error，文案不变。
             # 终态 error 补写守卫（d3a787ddcbca 同款口径）：STATE error MUST
             # 带根因与修复指引（Requirement 硬性），失败记 ERROR 审计后继续
             # 本分支收尾（保持原状不重派不翻转），MUST NOT 让异常穿透回滚。
             try:
-                self._pm.state_machine.update_spec(spec_name, {"error": final_error})
+                self._pm.state_machine.update_spec(spec_name, {"error": classify_error})
             except Exception as e:  # noqa: BLE001 —— 终态 error 补写失败不放大处置
                 self._pm.logger.error(
                     "pm_engine",

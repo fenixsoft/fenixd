@@ -6183,6 +6183,16 @@ class QQQueueMixin:
         except Exception:  # noqa: BLE001
             pass
 
+    def _ocr_join_cleanup(self, spec_name: str) -> None:
+        """ocr join 门禁放行出口单一落点收尾：清 pending + 清 directive。
+
+        两步均幂等/best-effort（各自内部吞异常），顺序先 pending 后 directive。
+        各 pass 出口统一调用本助手，避免新增出口漏清其一——pending 残留误导
+        车道回调与巡检判别、directive 残留被后续无关实现轮误注入（finding#5）。
+        """
+        self._ocr_join_clear_pending(spec_name)
+        self._ocr_clear_findings_directive(spec_name)
+
     def _ocr_join_await_lane(self, spec_name: str, origin: str, fingerprint: dict,
                              reason: str) -> str:
         """停等分支：落 pending 标量 + 幂等触发车道 + 返回 defer（任务 4.2）。
@@ -6542,8 +6552,7 @@ class QQQueueMixin:
 
         if not self._impl_ocr_enabled():
             # 与其余 pass 出口对齐：停等标记残留会误导车道回调与巡检判别
-            self._ocr_join_clear_pending(spec_name)
-            self._ocr_clear_findings_directive(spec_name)
+            self._ocr_join_cleanup(spec_name)
             return "pass"
         fingerprint = self._ocr_current_fingerprint(spec_name)
         if fingerprint is None:
@@ -6552,8 +6561,7 @@ class QQQueueMixin:
                 "pm_engine",
                 f"ocr join 放行 '{spec_name}'（分支指纹不可得，无审查对象）",
             )
-            self._ocr_join_clear_pending(spec_name)
-            self._ocr_clear_findings_directive(spec_name)
+            self._ocr_join_cleanup(spec_name)
             return "pass"
         artifact = self._read_ocr_artifact(spec_name)
         status = artifact.get("status") if isinstance(artifact, dict) else None
@@ -6565,8 +6573,7 @@ class QQQueueMixin:
                 f"ocr 车道产物 unavailable，join 放行 '{spec_name}': "
                 f"{str(artifact.get('reason') or '')[:200]}",
             )
-            self._ocr_join_clear_pending(spec_name)
-            self._ocr_clear_findings_directive(spec_name)
+            self._ocr_join_cleanup(spec_name)
             return "pass"
 
         if status == "completed":
@@ -6593,9 +6600,12 @@ class QQQueueMixin:
                 f for f in findings
                 if isinstance(f, dict) and f.get("disposition") != "rejected"
             ]
+            # completed 分支入口只清 pending（先于 actionable 分流）：reject 与
+            # STATE 读取失败 defer 路径依赖此处先行清账，directive 须保留到各
+            # 出口裁决后再清——故此处不走 _ocr_join_cleanup 双清。
             self._ocr_join_clear_pending(spec_name)
             if not actionable:
-                self._ocr_clear_findings_directive(spec_name)
+                self._ocr_join_cleanup(spec_name)
                 return "pass"  # 双绿放行
             mode = ConfigLoader.get_impl_code_review_mode(self._pm.config)
             lane_run_id = str(artifact.get("run_id") or "")
@@ -6604,7 +6614,7 @@ class QQQueueMixin:
                 self._ocr_transfer_findings_to_ledger(
                     spec_name, actionable, lane_run_id, "advisory 档放行"
                 )
-                self._ocr_clear_findings_directive(spec_name)
+                self._ocr_join_cleanup(spec_name)
                 return "pass"
             # 读侧守卫（code-review item 56d22fad1181，对齐同门禁上游共享读取器
             # _ocr_current_fingerprint 742743efdeaf 同款纪律）：read_one 是
@@ -6629,7 +6639,7 @@ class QQQueueMixin:
                 spec_name, actionable, lane_run_id,
                 f"修复轮上限（{rounds}）后仍出现，转台账放行",
             )
-            self._ocr_clear_findings_directive(spec_name)
+            self._ocr_join_cleanup(spec_name)
             return "pass"
 
         # 产物缺失/损坏（车道未运行或未完成）→ 幂等触发 + 停等（任务 4.2，

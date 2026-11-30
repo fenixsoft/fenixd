@@ -941,7 +941,20 @@ class RRollbackMixin:
         """
         if not conflict_files:
             return
-        msg = f"stash pop conflict: files={conflict_files}"
+        # 文件清单有界展示（code-review item 617120e8ad2e，对齐 queue.py
+        # _record_wip_defer_retry_failure 的 overlap_display 口径）：主树大
+        # 范围脏（批量 checkout/merge 撞大范围未提交改动）时 conflict_files
+        # 可达数十条路径，整列表内插进 STATE error 与告警 description 无界
+        # 膨胀（STATE 每轮重写拖累 read_all，与同文件 _last_dispatch_error
+        # 等既有截断写点 [:200] 同理）。STATE error 与 description 只留
+        # 前 10 条 + 总数摘要，完整清单经 admin evidence（conflict_files 键）
+        # 保留。
+        conflict_display = (
+            f"{conflict_files[:10]}…共 {len(conflict_files)} 个"
+            if len(conflict_files) > 10
+            else conflict_files
+        )
+        msg = f"stash pop conflict: files={conflict_display}"
         # 条目去向经 worktree_manager.read_last_stash_entry_fate 只读访问器
         # 读取，锁内快照由访问器内部完成（code-review item 82f9406f7516 /
         # 715c6a6920ba）：该属性是共享实例状态，他 spec 的 merge-back 入口
@@ -998,9 +1011,15 @@ class RRollbackMixin:
         # 形态被 2167c75bd7bb 校验清空）时按「stash show/list」指引核对会
         # 扑空，改指 gc 前仍可用的 reflog / fsck 定位路径。
         if sha:
+            # 逐文件找回命令同样有界（617120e8ad2e）：命令清单随 conflict_files
+            # 内插进告警 description，超界只保留前 10 条命令 + 总数摘要。
             recover_cmds = "; ".join(
-                f"git show {sha}:{shlex.quote(f)}" for f in conflict_files
+                f"git show {sha}:{shlex.quote(f)}" for f in conflict_files[:10]
             )
+            if len(conflict_files) > 10:
+                recover_cmds += (
+                    f" …（共 {len(conflict_files)} 个文件，完整清单见告警 evidence）"
+                )
         elif fate.get("kept", True):
             recover_cmds = "git stash show / git stash list 人工核对"
         else:
@@ -1015,10 +1034,13 @@ class RRollbackMixin:
             if overlap
             else ""
         )
+        files_joined = ", ".join(conflict_files[:10]) + (
+            " …" if len(conflict_files) > 10 else ""
+        )
         description = (
             f"SPEC '{spec_name}' merge-back stash pop 冲突已自愈："
             f"{len(conflict_files)} 个文件的未提交改动被丢弃 "
-            f"({', '.join(conflict_files)})。{fate_desc}{overlap_desc}。"
+            f"({files_joined})。{fate_desc}{overlap_desc}。"
             f"逐文件找回：{recover_cmds}"
         )
         # ERROR 留痕按条目去向分流（code-review item 4eab9c81e3a5）：与上方
@@ -1078,6 +1100,21 @@ class RRollbackMixin:
         任何异常都不阻塞 merge 结果处理主流程。
         """
         overlap = list(getattr(merge_info, "wip_overlap", []) or [])
+        # overlap 清单有界展示（code-review item 7f9c2fbbe3b2，对齐 queue.py
+        # _record_wip_defer_retry_failure 的 overlap_display 口径）：主树大范围
+        # 脏（如整目录未提交）时 overlap 可达数百条路径，整列表内插进 STATE
+        # error 与告警 description 无界膨胀——本站点是 WIP 阻断首个登记点，
+        # 主路径与 repair 车道 _handle_remerge_failure 每次撞闸都会重写。STATE
+        # error 与 description 只留前 10 条 + 总数摘要，完整清单经下方
+        # logger.info 留痕（admin evidence 的 overlap_files 键同样全量保留）。
+        overlap_display = (
+            f"{overlap[:10]}…共 {len(overlap)} 个" if len(overlap) > 10 else overlap
+        )
+        self._pm.logger.info(
+            "pm_engine",
+            f"mergeback wip overlap 完整重叠清单 '{spec_name}'"
+            f"（{len(overlap)} 个）: {overlap}",
+        )
         # 找回/核对指引指向分支本体（code-review item c48bce2fa85e）：本车道
         # 不 stash、不 merge、不 pop，主树零污染——不存在 stash 条目可供
         # 「查条目去向」，也没有改动被丢弃，MUST NOT 整段复制 stash pop
@@ -1093,7 +1130,7 @@ class RRollbackMixin:
             f"SPEC '{spec_name}' merge-back 被 WIP 重叠闸门阻塞"
             f"（策略=escalate 升级拦截）："
             f"主树 {len(overlap)} 个已跟踪文件存在未提交改动，与分支 "
-            f"'{branch}' 的改动路径重叠（{overlap}）——为避免 pop 冲突静默丢弃，"
+            f"'{branch}' 的改动路径重叠（{overlap_display}）——为避免 pop 冲突静默丢弃，"
             f"已中止合并（主树零污染，未 stash/未 merge/未 pop）。"
             f"找回/核对：{recover_cmds}。"
             f"处置指引：提交（git add/commit）或 stash（git stash push）主树这些"
@@ -1124,7 +1161,7 @@ class RRollbackMixin:
             # 写点是残留）——首次登记语义只需 _merge_retry_first_at 缺省回填，
             # count 交由等待/重试写点的 bump_counters 原子维护。
             return {
-                "error": f"mergeback wip overlap blocked (policy=escalate): files={overlap}",
+                "error": f"mergeback wip overlap blocked (policy=escalate): files={overlap_display}",
                 "_wip_gate_deferred": True,
                 "_merge_retry_first_at": int(first_f),
             }
