@@ -294,7 +294,8 @@ class H14KnowledgeRoutesMixin:
 
         白名单（domains/、adr/ 前缀）内的单文件内容。违规路径（``..``、
         绝对路径、越界前缀、穿越）恒 400 且不泄露存在性；白名单内但文件
-        缺失 → 404。
+        缺失 → 404。文件非 UTF-8 编码 → 200 + decode_error 标记 + content
+        为引用块空态（字段级降级，对齐 /index 端点容错口径，不 500）。
         """
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
@@ -311,7 +312,25 @@ class H14KnowledgeRoutesMixin:
             return
         try:
             content = target.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError as exc:
+            # 非 UTF-8 编码按字段级降级下发，对齐同模块 _api_knowledge_index
+            # （index.md/ADR/titles 解码失败均降级不 500）与 _read_h1_title
+            # （UnicodeDecodeError → None）容错口径。content 保持 string 形态
+            # （前端 getKnowledgeFile/KnowledgeTab 消费方类型硬性要求，null
+            # 会穿透 stripHtmlComments 渲染链），空态文案与前端 pageLoadFailed
+            # 引用块形态同构；decode_error 标记供后续消费方甄别；文案不含
+            # 异常细节，与原 500 泛化口径同等不泄细节。
+            logger.warning("knowledge 文件非 UTF-8 编码（%s）: %s", rel, exc)
+            self._json(
+                {
+                    "project": project["name"],
+                    "path": Path(rel).as_posix(),
+                    "content": "> 文件非 UTF-8 编码，内容无法展示\n",
+                    "decode_error": True,
+                }
+            )
+            return
+        except OSError as exc:
             logger.warning("knowledge 文件读取失败（%s）: %s", rel, exc)
             self._error(500, "failed to read file")
             return
