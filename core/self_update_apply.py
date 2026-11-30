@@ -923,6 +923,26 @@ def _default_stop_units(daemon_roots, dashboard_hosted) -> dict:
                 stop_unit_no_block(DASHBOARD_UNIT)
         except Exception as e:  # noqa: BLE001
             errors.append(f"stop dashboard: {e}")
+    # 收编 registry 盲区（2026-11-30 客户端停摆事件）：NSSM fenixd-* 项目
+    # 服务可能未注册进 dashboard registry（编排 daemon 枚举失明），其僵尸
+    # 服务树锁旧框架根 → swap rename WinError 32 必败。Windows 停面把全部
+    # RUNNING 的 fenixd-* 服务一并停掉（myproj 案例的治本半边）。
+    if pal.IS_WINDOWS:
+        try:
+            from core.systemd_hosting import (
+                windows_list_services,
+                windows_service_stop as _svc_stop,
+            )
+
+            for name, state in windows_list_services("fenixd").items():
+                if state != "RUNNING":
+                    continue
+                try:
+                    _svc_stop(name)
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"stop service {name}: {e}")
+        except Exception as e:  # noqa: BLE001 — 枚举失败退回既有行为
+            errors.append(f"stop fenixd-* services: {e}")
     return {"errors": errors}
 
 
@@ -946,6 +966,29 @@ def _default_start_units(daemon_roots, dashboard_hosted) -> dict:
             pal.start(proot)
         except Exception as e:  # noqa: BLE001
             errors.append(f"start {proot.name}: {e}")
+    # 起面收编（与停面对称）：停面可能停掉了 registry 盲区里的 fenixd-*
+    # NSSM 服务——把 STOPPED 状态的 fenixd-* 服务全部拉起（枚举取
+    # state= all，本就 RUNNING 的不在集合内；1056 已运行竞态容错）。
+    if pal.IS_WINDOWS:
+        try:
+            from core.systemd_hosting import (
+                SystemdHostingError,
+                windows_list_services,
+                windows_service_start as _svc_start,
+            )
+
+            for name, state in windows_list_services("fenixd").items():
+                if state != "STOPPED":
+                    continue
+                try:
+                    _svc_start(name)
+                except SystemdHostingError as e:
+                    if "1056" not in str(e):  # 服务已在运行 → 竞态无害
+                        errors.append(f"start service {name}: {e}")
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"start service {name}: {e}")
+        except Exception as e:  # noqa: BLE001 — 枚举失败退回既有行为
+            errors.append(f"start fenixd-* services: {e}")
     return {"errors": errors}
 
 
@@ -1950,6 +1993,22 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
             "framework_error": fw_error, "plugins_error": plugins_error,
             "stages": [s.get("stage") for s in stages],
         }, ctx.resolved_audits_path())
+        # 救援兜底（2026-11-30 客户端停摆事件）：failed 收口面（swap 败且
+        # dashboard 已停的场景，编排进程此刻仍活着）派全权运维 agent 接管
+        # 完成这次更新——门禁/频控/守卫在 maybe_spawn_rescue 内；成功面清零
+        # 救援计数。任何异常不得影响编排收口。
+        try:
+            from core.self_update_rescue import maybe_spawn_rescue, note_apply_success
+
+            if result.get("status") == "success":
+                note_apply_success(update_dir=ctx.update_dir)
+            else:
+                maybe_spawn_rescue(
+                    framework_root=ctx.framework_root,
+                    status_path=ctx.resolved_status_path(),
+                    update_dir=ctx.update_dir)
+        except Exception:  # noqa: BLE001 — 兜底通道永不影响编排收口
+            logger.warning("update rescue hook failed", exc_info=True)
         return result
     finally:
         lock.release()

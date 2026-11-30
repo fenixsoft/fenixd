@@ -188,6 +188,33 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 人工恢复后跑 `python3 bin/fenix_update.py status` 确认 `apply` 段与本地 `VERSION` 一致，
 再重新触发一次检查即可回到正常循环。
 
+## 救援 agent：更新卡死的自动兜底（v0.2.22 起）
+
+机械编排存在它自己无法收口的失败面（换装失败时 dashboard 已停、编排进程被
+树杀、status 卡 running 通道楔死）。v0.2.22 起框架自带**救援兜底**：检测到
+卡死后自动派生一个全权运维 agent（dsh headless，danger-full-access），
+注入自包含修复任务书，由它接管完成这次更新。
+
+- **触发面**：①编排 failed 收口点（编排进程还活着能派生的场景）；②dashboard
+  常驻扫描线程（15 分钟一轮，覆盖编排被杀/status 卡死/dashboard 被 NSSM
+  重启后的补扫）。
+- **触发条件**：apply=failed 且本地仍落后远端；或 running/queued 停滞超
+  1 小时无推进。本地已是最新（用户手工解过）不触发。
+- **防风暴**：同一事故 6 小时内不重复派生；24 小时最多 3 次；apply 成功
+  即清零计数。状态在 `~/.fenix/update/rescue-state.json`。
+- **任务书内容**（`~/.fenix/update/rescue-task-<时间戳>.md`）：取证 → 写
+  `.fenix/stop` 旗标停游离服务树（无提权）→ 父目录 cwd 直调编排入口完成
+  换装 → 删旗标自动拉起 daemon → `nssm start fenix-dashboard`（会弹 UAC，
+  **需要用户在场批准**）→ desktop-rebind → 清理 → 终验。全程日志在
+  `rescue-<时间戳>.log`，结果摘要写 `rescue-result.md`。
+- **服务收编**：停/起面同时枚举 NSSM `fenixd-*` 项目服务（含未注册进
+  registry 的项目）一并停起——旧根被僵尸服务树锁住导致换装失败的场景
+  由编排自身治本。
+- **关闭方式**：配置 `update.enabled: false`（设置页自动检查开关）同时
+  停用自动检查与救援派生；环境变量 `FENIX_RESCUE_DISABLE=1` 可单独关
+  救援（测试/受控环境）。dsh CLI 未安装时救援降级为「任务书落盘」，可
+  按任务书人工执行。
+
 ## 相关文档
 
 - [安装手册 §12 更新与版本演进](../install.md) — 工作方式、CLI、版本门、desktop 半步、回滚

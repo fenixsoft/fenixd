@@ -136,6 +136,19 @@ def _reap_claude_watchdogs_after_each_test():
 
 
 @pytest.fixture(autouse=True)
+def _disable_update_rescue_agent(monkeypatch):
+    """测试全程禁用更新救援 agent 的真实派生（2026-11-30 救援兜底防线）。
+
+    core.self_update_rescue.maybe_spawn_rescue 挂在编排 failed 收口点与
+    dashboard 常驻扫描线程上——任一用例触达失败面（或起 dashboard）都可能
+    派生真 dsh headless 进程。总开关环境变量在 spawn/pipeline 双侧把关，
+    monkeypatch 保底还原。
+    """
+    monkeypatch.setenv("FENIX_RESCUE_DISABLE", "1")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clear_admin_dispatch_claims_after_each_test():
     """用例边界清空 admin 派发认领集合（evo-admin-awaken-inflight-claim-guard）。
 

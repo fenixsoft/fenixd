@@ -891,6 +891,40 @@ def windows_service_start(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
         )
 
 
+def windows_list_services(prefix: str = "fenixd") -> "dict[str, str]":
+    """枚举 Windows 服务名→状态（大写 RUNNING/STOPPED/…），按前缀过滤。
+
+    用途（2026-11-30 客户端停摆事件）：项目 daemon 由 NSSM 注册为
+    ``fenixd-<项目>-<hash>`` 服务，但项目可能未注册进 dashboard registry
+    （编排的 daemon 枚举盲区）——其僵尸服务树锁住旧框架根目录，换装
+    rename WinError 32 必败。停/起面经本枚举收编全部 fenixd-* 服务。
+    ``sc query state= all`` 一次拉全量（含已停服务，起面需要）；非
+    Windows / sc 缺失 / 枚举失败 → 空 dict（降级为既有行为）。
+    """
+    if not pal.IS_WINDOWS:
+        return {}
+    try:
+        r = _run_sc(["query", "state=", "all"], timeout=30)
+    except Exception:  # noqa: BLE001 — sc 缺失/不可执行 → 降级为无收编面
+        return {}
+    if r.returncode != 0:
+        return {}
+    services: "dict[str, str]" = {}
+    name = None
+    for line in (r.stdout or "").splitlines():
+        line = line.strip()
+        if line.startswith("SERVICE_NAME:"):
+            name = line.split(":", 1)[1].strip()
+        elif line.startswith("STATE") and name:
+            # 形如 "STATE              : 4  RUNNING"
+            parts = line.split(":", 1)
+            state = parts[1].strip().split()[-1].upper() if len(parts) > 1 else ""
+            if name.startswith(prefix):
+                services[name] = state
+            name = None
+    return services
+
+
 def restart_dashboard_unit() -> dict:
     """``systemctl restart --no-block fenix-dashboard``（restart-dashboard 动作执行侧）。
 

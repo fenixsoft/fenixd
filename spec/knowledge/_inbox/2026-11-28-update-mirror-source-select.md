@@ -128,3 +128,34 @@ dsh-bundle link 均不断。
 - **教训**：设计约束「编排不触碰 X」的下游清理逻辑必须按「X 仍引用的
   资源」反向守卫，否则边界名存实亡；文档指引（CLI 手工装配）不能替代
   产品闭环——用户实测三次追着同一缺口，指引写得再细也无人照做。
+
+## §11 救援 agent 兜底：机械更新的失败面要配「体系外」收口通道（v0.2.22）
+
+客户端 v0.2.3→v0.2.21 更新再次卡死（fenixd-update-stall-repair-20261130.md），
+暴露的结构性问题：**机械编排的死亡面无法被它自己收口**——swap 败时 dashboard
+已停（无人重试）、编排被树杀（无人收尾）、status 卡 running（通道楔死）。
+任何「编排内部更努力」都无法覆盖这三态。解法=救援 agent（core/self_update_rescue.py）：
+
+- **触发面成对**：编排 failed 收口点（进程还活着）+ dashboard 常驻扫描线程
+  （编排被杀/卡死/NSSM 重启后补扫，15min 周期）。触发条件=failed 且版本差，
+  或 running 停滞 >1h（_latest_activity_ts=started_at 与 stages[-1].ts 较新者，
+  apply_running_orphaned 同口径）；本地==远端（用户手工解过）不触发。
+- **派生形态**：任务书写文件（rescue-task-<ts>.md）→ dsh headless
+  danger-full-access，stdin=任务书文件、stdout=log——与 spawn_apply 同源
+  断树 launcher（DETACHED|NEW_GROUP|NO_WINDOW|BREAKAWAY，close_fds=False
+  因要传句柄）。**必须熬过触发方退出**：编排收口点派生时编排自己马上退，
+  dashboard 触发时 NSSM 树杀随时可能来。
+- **防风暴三闸**：6h 同窗不重复 / 24h 最多 3 次 / apply 成功清零计数
+  （rescue-state.json）。总开关 FENIX_RESCUE_DISABLE（conftest autouse
+  注入——否则测试触达失败面会真派生 dsh 进程）+ update.enabled=false 一并停。
+- **任务书=实测修复手册的固化**（2026-11-30 报告）：.fenix/stop 旗标停游离树
+  （无提权，registry 盲区项目的唯一停机通道）→ VERSION 判断是否已换装 →
+  父目录 cwd 直调 core.self_update_apply.main（绕 cwd 自锁）→ 删旗标自动
+  拉起 → nssm start（唯一要人：UAC）→ desktop-rebind（500 假败复测）→
+  清理 → 终验。
+- **治本半边同轮落盘**：停/起面枚举 NSSM fenixd-* 服务（windows_list_services，
+  sc query state= all 解析 SERVICE_NAME/STATE）——registry 盲区项目的僵尸
+  服务树锁旧根是本次卡死主因，编排自身收编后多数场景不再需要救援。
+- **教训**：给「体系外收口通道」设计守卫时，频控状态与业务状态分文件
+  （rescue-state.json ≠ status.json，互不污染回滚面）；派生面所有异常
+  吞掉只留日志——兜底通道自身的崩溃绝不能变成新的故障面。

@@ -793,6 +793,16 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
             pass
         raise
     url = f"http://localhost:{actual}"
+    # 更新救援扫描线程（2026-11-30 救援兜底）：覆盖「编排被杀/status 卡死/
+    # dashboard 被 NSSM 重启后的补扫」形态——编排自身 failed 收口点只覆盖
+    # 它还活着能派生的场景。线程化 + 全门禁（FENIX_RESCUE_DISABLE 供测试
+    # 关闭），失败只留日志、绝不影响 dashboard 主循环。
+    try:
+        from core.self_update_rescue import start_rescue_watchdog
+
+        start_rescue_watchdog()
+    except Exception as e:  # noqa: BLE001
+        sys.stderr.write(f"更新救援扫描线程启动失败（不影响 dashboard）: {e}\n")
     # flush=True：被 Ctrl+C / timeout 杀进程时 URL 必须已输出（供 skill 解析）
     print("=" * 60, flush=True)
     print("  Fenix Web Dashboard", flush=True)
