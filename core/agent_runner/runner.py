@@ -9546,6 +9546,16 @@ class AgentRunner:
         from core.config import ConfigLoader
         return ConfigLoader.get_agent_model_assignment(self.config, agent_type)
 
+    def provider_chain_assignment(self, agent_type: str):
+        """候选链分配公开门面（code-review item 6a442ce3f62c）。
+
+        queue 配额冻结闸门等外部消费点经本门面单跳取链（对齐
+        provider_chain_freeze_report 的公开委托形态，「不穿透私有链」既有
+        原则）：私有实现 _get_agent_model_assignment 重命名/调整签名时，
+        本门面是唯一须同步的耦合点。
+        """
+        return self._get_agent_model_assignment(agent_type)
+
     def _maybe_supersede_model_chain_alerts(self) -> None:
         """model-chain supersede 观测点（add-provider-validation-alert-governance
         4.2，design D5）。
