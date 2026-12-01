@@ -114,6 +114,27 @@ _KEBAB_RE = KEBAB_LOOSE_RE
 # 前缀评审排除（should_skip_review 条件 4）不受影响，草稿评审门保持。
 SPEC_YAML_TEMPLATE = "schema: spec-driven\ncreated: {created}\nmode: fast-track\n"
 
+# title 值以裸文本拼接（``title: <值>`` 无引号包裹），strip 后以这些 YAML
+# 指示符开头会使行结构漂移（引号标量/块序列/标签/锚点别名/流程集合等），
+# 校验关卡按非法处理省略 title 行，不交给生成纪律（code-review item
+# 3bd3a0e05e82）。
+_YAML_UNSAFE_TITLE_PREFIX = (
+    '"',
+    "'",
+    "- ",
+    "? ",
+    "[",
+    "{",
+    "&",
+    "*",
+    "!",
+    "|",
+    ">",
+    "%",
+    "@",
+    "`",
+)
+
 
 def _valid_title_cn(value) -> bool:
     """title_cn 形态校验（add-spec-chinese-title）：str 且去首尾空白后
@@ -122,24 +143,38 @@ def _valid_title_cn(value) -> bool:
 
     换行拒绝（code-review item 4ba0883268c9）：title_cn 源自 agent 产出
     JSON（低信输入），内嵌换行会以「title: 首段\\n注入行」形态写入
-    .spec.yaml，第二行可构成合法 YAML 顶层键（行结构注入，超出引号/
-    冒号等值形态由生成纪律约束的范畴）；拒绝后与非法值同路径静默省略
-    title 行。
+    .spec.yaml，第二行可构成合法 YAML 顶层键（行结构注入）；拒绝后与
+    非法值同路径静默省略 title 行。
+
+    YAML 行结构安全（code-review item 3bd3a0e05e82）：title 行为裸文本
+    拼接，值中半角冒号+空白（``: ``/``:\\t``）会在标量中途构成 mapping
+    值符号使整份 .spec.yaml 解析失败——read_spec_mode 读侧容错对解析失败
+    缺省回退 full，SPEC_YAML_TEMPLATE 刻意写入的 mode: fast-track 随之
+    失效（evo spec 被静默切到 full 车道）。故值含 ``: ``、含 `` #``（注释
+    引入）、strip 后命中 _YAML_UNSAFE_TITLE_PREFIX 指示符开头的形态同样
+    在本校验关卡按非法处理（不再依赖生成纪律），命中走既有「省略
+    title 行」路径；不含上述形态的合法中文标题判定结果不变。
     """
     return (
         isinstance(value, str)
         and "\n" not in value
         and "\r" not in value
         and 5 <= len(value.strip()) <= 25
+        and ": " not in value
+        and ":\t" not in value
+        and " #" not in value.strip()
+        and not value.strip().startswith(_YAML_UNSAFE_TITLE_PREFIX)
     )
 
 
 def spec_yaml_text(created: str, title_cn=None) -> str:
     """装配 .spec.yaml 文本：模板三行 + 可选 title 行。
 
-    title_cn 形态合法（str 且 5-25 字且不含换行）时追加 ``title: <值>`` 行
-    （strip 后纯文本形态，禁易碎 YAML：引号开头/含半角冒号等值形态由生成
-    纪律约束，校验关卡长度与换行）；非法/缺省省略该行，草稿照常落盘。
+    title_cn 形态合法（str 且 5-25 字且不含换行/易碎 YAML 形态）时追加
+    ``title: <值>`` 行（strip 后纯文本形态；含半角冒号+空白/`` #``/
+    引号或 YAML 指示符开头等行结构漂移形态由 _valid_title_cn 校验关卡
+    拒绝（code-review item 3bd3a0e05e82），不再依赖生成纪律）；非法/
+    缺省省略该行，草稿照常落盘。
     保持 SPEC_YAML_TEMPLATE
     的 str.format 接收者形态（callsite arity guard 白名单键
     ("core/evolution.py", "format", "SPEC_YAML_TEMPLATE") 不含行号），
