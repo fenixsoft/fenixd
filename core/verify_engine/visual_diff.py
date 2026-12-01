@@ -108,6 +108,11 @@ class VisualDiffer:
         # （code-review item dec52a5d7a65，留痕形态对齐上方 bool 误配）
         self._settle_clamp_warned = False
         self._retake_clamp_warned = False
+        # 非 bool 非法形态回退留痕开关（字符串 "abc"、dict/None 等走
+        # int() except 分支）：每实例（=每 spec）每键至多一次 WARNING
+        # （code-review item f04e38e650bb，留痕形态对齐上方 bool 误配）
+        self._settle_type_warned = False
+        self._retake_type_warned = False
         # 构造期 base_dir 同样净化 spec_name（code-review item fd57e4dcc561）：
         # baselines/、screenshots/、baseline_streaks.json 等全部落在本前缀下，
         # 只靠 compare() 入口净化可被 spec_name 一层绕过；kebab-case 常规名
@@ -145,6 +150,15 @@ class VisualDiffer:
         try:
             val = int(raw)
         except (TypeError, ValueError):
+            # 非 bool 非法形态（字符串 "abc"、dict/None 等）同样把 settle
+            # 防线静默改回缺省，排障时无痕可查；对齐上方 bool 误配分支
+            # 同口径留一次 warning 痕（code-review item f04e38e650bb）
+            if not self._settle_type_warned:
+                self._settle_type_warned = True
+                self._log_warning(
+                    f"配置 verify_engine.visual_settle_timeout_ms={raw!r} "
+                    f"不是合法整数，回退缺省 {self.DEFAULT_SETTLE_TIMEOUT_MS}ms"
+                )
             val = self.DEFAULT_SETTLE_TIMEOUT_MS
         if val > self.MAX_SETTLE_TIMEOUT_MS:
             # 毫秒/秒单位误写（如 6000000）会让常驻动画页面每次截图如实等满
@@ -178,6 +192,14 @@ class VisualDiffer:
         try:
             val = int(raw)
         except (TypeError, ValueError):
+            # 同 _settle_timeout_ms：非 bool 非法形态回退缺省留一次
+            # warning 痕（code-review item f04e38e650bb）
+            if not self._retake_type_warned:
+                self._retake_type_warned = True
+                self._log_warning(
+                    f"配置 verify_engine.visual_retake_max={raw!r} "
+                    f"不是合法整数，回退缺省 {self.DEFAULT_RETAKE_MAX}"
+                )
             val = self.DEFAULT_RETAKE_MAX
         if val > self.MAX_RETAKE_MAX:
             # 误写大值（如 100）会放大为百次截图+百轮 settle，单场景占住
