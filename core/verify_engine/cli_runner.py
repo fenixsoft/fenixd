@@ -571,8 +571,18 @@ class CliRunner(VerifyRunner):
             asyncio.ensure_future(_read_capped(proc.stdout, stdout_chunks)),
             asyncio.ensure_future(_read_capped(proc.stderr, stderr_chunks)),
         ]
+        stdin_pump = None
         if stdin_data and proc.stdin is not None:
-            readers.append(asyncio.ensure_future(_pump_stdin()))
+            # stdin 泵送不入 readers 等待集合（code-review item c5c50c3a4a9f）：
+            # stdin 注入量超 OS 管道缓冲（_STDIN_LIMIT 上限内可达 8MB）且子
+            # 进程已正常退出、进程组内孙进程（new_session 下继承 stdin 读端）
+            # 持端不读不退出时，drain() 在 BrokenPipe 之前一直阻塞——泵送若
+            # 与输出 reader 同入 gather，已完成的命令会被 wait_for 拖满
+            # timeout 强杀，真实 exit_code/stdout 证据被丢弃、步骤误报为
+            # timeout hang。stdin 未能送达本是子进程行为，不应反过来吞掉主
+            # 命令的退出证据：泵送后台自行收尾（写失败在 _pump_stdin 内吞掉、
+            # finally 关写端），_collect 只等两个输出 reader 加 proc.wait()
+            stdin_pump = asyncio.ensure_future(_pump_stdin())
 
         async def _collect():
             # communicate() 契约的两段缺一不可：读尽流（EOF）之后还须 wait()
@@ -587,9 +597,19 @@ class CliRunner(VerifyRunner):
 
         try:
             gathered = await asyncio.wait_for(_collect(), timeout=timeout)
+            if stdin_pump is not None and not stdin_pump.done():
+                # 主命令已退出，stdin 送达机会已结束：收掉仍阻塞在 drain()
+                # 的泵送任务（孙进程持读端不读的病态形态），不留悬挂任务
+                stdin_pump.cancel()
             stdout_b, stdout_read_truncated = gathered[0]
             stderr_b, stderr_read_truncated = gathered[1]
         except asyncio.TimeoutError:
+            if stdin_pump is not None and not stdin_pump.done():
+                # 同上：强杀后读端全关、泵送本会以 EPIPE 自行收尾，显式
+                # cancel 只是确定性收口（CancelledError 属 BaseException
+                # 不被 _pump_stdin 的 except Exception 吞掉，任务按取消
+                # 终态结束、finally 照常关写端）
+                stdin_pump.cancel()
             # 超时强杀整个进程组（防孤儿子进程）＝步骤失败（hang 是要抓的缺陷）
             self._kill_process_group(proc)
             try:
