@@ -544,6 +544,9 @@ def resolve_locale(accept_language: str | None) -> str:
     parsed.sort(key=lambda item: (-item[0], item[1]))
     for _q, _i, tag in parsed:
         for locale in VALID_LOCALES:
-            if tag.startswith(locale):
+            # 变体感知匹配（tag 已归一化 lowercase）：完整相等或「locale-」
+            # 前缀才命中（zh-CN/en-US 等地区变体），共享前缀的独立标签
+            # （zha/eny 等 BCP-47 独立标签）不命中，按白名单外回退 zh。
+            if tag == locale or tag.startswith(locale + "-"):
                 return locale
     return "zh"
