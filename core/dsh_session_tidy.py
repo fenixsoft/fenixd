@@ -261,6 +261,21 @@ class DshSessionTidySubmitter:
                 # 条目形态，按损坏条目跳过（调用方 WARN 留痕）。
                 return None
             entry[key] = value
+        # session_id 类型归一（code-review item 4f4d85acb3df）：装载守卫
+        # （_load_entries 真值守卫）只查真值不查类型，外部编辑/写残使
+        # session_id 落成 int 等非字符串形态可入库，而 drain 回查/
+        # _drop_entry/_process_retryable 均按 == 匹配——int 123 与
+        # "123" 恒失配，条目永远落入 current is None 防御分支：attempts
+        # 不累加、next_attempt_at 不更新（恒 due）、放弃阈值（200 次/
+        # 30 天）永不触顶，成为既不清退也不自愈的僵尸条目，且每次
+        # submit 先抽干到期条目（drain_limit 缺省 1）必先命中它、挤占
+        # 同轮 drain 预算。装载期统一 str() 归一（真值守卫已保证非空，
+        # str 形态原样不动），非字符串 id 经 helper 必得
+        # session-not-found 致命处置自然清退，恢复「单条损坏防毒化整
+        # 通道、可自愈」契约。
+        session_id = entry.get("session_id")
+        if not isinstance(session_id, str):
+            entry["session_id"] = str(session_id)
         return entry
 
     def _save_entries(self, entries: list[dict]) -> None:
@@ -403,6 +418,12 @@ class DshSessionTidySubmitter:
         for entry in due[: self._drain_limit]:
             session_id = str(entry.get("session_id"))
             exit_code, detail = self._invoke_helper(session_id)
+            # 单条处置时刻基准（code-review item ec04202d312c）：helper 阻塞
+            # 调用（单次至多 timeout+宽限，且可连续多条）返回后重取时钟，
+            # 该条目的退避（next_attempt_at）与放弃判定（队龄）按处置真实
+            # 时刻记账——不复用 drain 前单一 now，误差不随条目数与调用时长
+            # 累积（due 过滤仍用入参 now，语义不变）。
+            disposition_now = self._clock()
             fresh = self._load_entries()
             if fresh is None:
                 # 读失败（33c2bf3c7ef8）：放弃本轮写回保持旧文件原样，该
@@ -427,10 +448,10 @@ class DshSessionTidySubmitter:
                     f"重试致命放弃：会话 {session_id} detail={detail[:200]}（重试永不成功，不入队）",
                 )
             else:
-                if self._apply_retryable(current, detail, now):
+                if self._apply_retryable(current, detail, disposition_now):
                     fresh.remove(current)
                     self._save_entries(fresh)
-                    self._abandon(current, now)
+                    self._abandon(current, disposition_now)
                 else:
                     self._save_entries(fresh)
 
@@ -497,9 +518,14 @@ class DshSessionTidySubmitter:
         判定退出码写入随调用传入的 ``verdict`` 槽位（per-call 局部值，
         code-review item b39ebecae50a）：submit 异常兜底读同一槽位，不经
         实例共享字段跨临界区传递。"""
-        now = self._clock()
-        self._drain_due_entries(now)
+        self._drain_due_entries(self._clock())
         exit_code, detail = self._invoke_helper(session_id)
+        # 新会话处置时刻基准（code-review item ec04202d312c）：helper 阻塞
+        # 调用（单次至多 timeout+子进程宽限，drain 阶段或可连续多条）返回
+        # 后重取时钟——enqueued_at/退避/放弃判定按处置真实时刻记账，不复用
+        # 调用前时刻（缺省阈值下影响仅为记账轻微前移；drain_limit 调大或
+        # helper 频繁逼近超时下误差随条目数累积）。
+        now = self._clock()
         # 判定落定即写入槽位：后续收尾写盘（_drop_entry / _process_retryable）
         # 失败冲出到 submit 兜底时，据此绕开可重试入队分支。
         verdict[0] = exit_code
