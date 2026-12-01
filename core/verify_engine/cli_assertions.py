@@ -114,7 +114,12 @@ class CliAssertionRunner:
             if a_type in self.STEP_ASSERTIONS:
                 step = self._resolve_step(named_results, assertion)
                 if step is None:
-                    ref = assertion.get("step") or "_latest"
+                    # 错误文案的 ref 与 _resolve_step 缺省口径同源（仅 None
+                    # 算缺省）：or 折叠会把 falsy 显式值回显成 "_latest"，
+                    # 失去定向归因
+                    ref = assertion.get("step")
+                    if ref is None:
+                        ref = "_latest"
                     results.append(
                         {
                             "type": a_type,
@@ -170,18 +175,24 @@ class CliAssertionRunner:
         return results
 
     def _resolve_step(self, named_results: dict, assertion: dict):
-        """断言引用的 run 结果：step 字段指定命名，缺省=最近一次。"""
+        """断言引用的 run 结果：step 字段指定命名，缺省=最近一次
+        （仅缺字段/显式 null 算缺省，对齐 api 侧 _resolve_response 口径）。"""
         ref = assertion.get("step")
-        if ref:
-            # 不可哈希 step（list/dict，YAML 合法表达）会让 dict.get 抛
-            # TypeError，且本函数调用在 run() 的 per-assertion try 之外，
-            # 异常整批穿透使全部断言结果被场景级 error 取代（同 122-141 行
-            # 非 dict 守卫口径：断言字段是同级别的不可信输入）——按下方
-            # 「引用的 run 结果不存在」同款定向失败归一为 None
-            if not isinstance(ref, str):
-                return None
-            return named_results.get(ref)
-        return named_results.get("_latest")
+        if ref is None:
+            # 仅显式缺省回落最近一次：`or "_latest"` 会把 0/False/""/[]/{}
+            # 等 falsy 值也静默折叠成缺省引用——它们跳过下方非 str 校验直接
+            # 读 _latest，畸形配置被当成合法缺省，断言可能读错 run 结果且
+            # 无定向归因（对齐 api 侧 _resolve_response，code-review item
+            # 929a7e0e68bd）
+            ref = "_latest"
+        # 不可哈希 step（list/dict，YAML 合法表达）会让 dict.get 抛
+        # TypeError，且本函数调用在 run() 的 per-assertion try 之外，
+        # 异常整批穿透使全部断言结果被场景级 error 取代（同 122-141 行
+        # 非 dict 守卫口径：断言字段是同级别的不可信输入）——按下方
+        # 「引用的 run 结果不存在」同款定向失败归一为 None
+        if not isinstance(ref, str):
+            return None
+        return named_results.get(ref)
 
     # ── 匹配辅助 ──────────────────────────────────────────────
 

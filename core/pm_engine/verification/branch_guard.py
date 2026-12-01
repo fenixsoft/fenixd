@@ -340,6 +340,19 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
             typed[_field] = []
     decl_source = resolved.get("source")
     entries = resolved.get("entries")
+    # 值形态归一（code-review item f0dc513f6280）：与上方 deliverables/
+    # references 同构——None 已由消费点 `entries or []` 兜住，真值标量
+    # （int/bool 等）兜不住，直接参与下方 kind 映射迭代与
+    # check_declaration_shrinkage 透传会让 TypeError 冲出守卫、破坏守卫
+    # 「任何异常保守放行/留痕」口径。非列表按空表处理并记「疑似上游契约
+    # 漂移」留痕（与 494a5643c206 同口径）。
+    if not isinstance(entries, list):
+        pipeline._context.logger.warning(
+            "pm_engine",
+            "交付物守卫声明解析结果 'entries' 非列表"
+            f"（spec '{spec_name}'，疑似上游契约漂移，按空表处理）",
+        )
+        entries = []
     # 无声明段（含两处均不可用）：回退 extract_paths_typed（向后兼容存量 spec）。
     # 回退读取目标 = 生效声明所在目录（worktree 内优先；分支版本无落盘位置时
     # 回读主树目录，与解析回退语义一致）。

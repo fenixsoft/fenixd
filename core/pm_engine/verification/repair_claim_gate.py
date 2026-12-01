@@ -24,8 +24,9 @@
    (rejected=True)``、不重入执行、不穿透调用方守卫），拒收信息经既有重派
    上下文回传下轮。指纹已变化、场景已转 pass 或无派单基线时照常受理。
 
-既有 test-defect 场景修复通道三处 ``_record_repair_claim`` 调用点
-（pipeline._handle_scenario_repaired）不在本门比对范围、行为零变化。
+既有 test-defect 场景修复通道 ``_record_repair_claim`` 调用点
+（pipeline._handle_scenario_repaired 内全部调用点）不在本门比对范围、
+行为零变化。
 """
 
 import json
@@ -174,7 +175,12 @@ def attach_dispatch_fingerprint(pipeline, spec_name, *, dispatch_run_id: str = "
         from core.verdict_check import load_report
 
         report = load_report(pipeline._context.project_root, spec_name) or {}
-        fps = collect_failed_fingerprints(report)
+        # 传 logger：收集侧异常 fail-open 落空表时留痕，派单侧「空表因全绿」
+        # 与「空表因产物异常」在日志面可区分（否则受理门据此跳过比对放行、
+        # 排障零线索——外层异常有 WARNING，内层 fail-open 完全无痕）。
+        fps = collect_failed_fingerprints(
+            report, logger=pipeline._context.logger
+        )
         # 派单基线只消费失败指纹表：覆盖面标记是新鲜轮受理门专属语义，基线
         # 不携带（复位为空面）——派单侧行为（含「报告无失败场景 → 无基线
         # 置 null」分支与返回值）零变化。
@@ -410,22 +416,33 @@ def evaluate_fingerprint_gate(dispatch_fps, fresh_fps, *, coverage: str,
             unchanged.append(sid)
         else:
             progressed.append(sid)
+    # 缺席/无基线注记（拒收与放行分支共用）：拒收文案同样携带，人工按
+    # 拒收 error 回修时可区分「确认原样复现」与「未被新鲜轮覆盖/无基线
+    # 未参与比对」——未执行 ≠ 确认复现，避免把缺席场景误当复现证据。
+    uncovered_note = ""
+    if uncovered:
+        uncovered_note = (
+            f"；缺席未判定: {'、'.join(uncovered[:4])}"
+            f"{' 等共%d项' % len(uncovered) if len(uncovered) > 4 else ''}"
+            "（新鲜轮未覆盖，不计进展）"
+        )
+    no_baseline_note = ""
+    if no_baseline:
+        no_baseline_note = (
+            f"；无基线: {'、'.join(no_baseline[:4])}"
+            f"{' 等共%d项' % len(no_baseline) if len(no_baseline) > 4 else ''}"
+            "（无派单指纹，未参与比对）"
+        )
     if unchanged and not progressed:
         unchanged_brief = fingerprint_brief(
             {sid: dispatch_fps[sid] for sid in unchanged}
         )
         return (
             VERDICT_REJECT_UNCHANGED,
-            f"失败指纹未变化（{unchanged_brief}，同一失败签名原样复现）",
+            f"失败指纹未变化（{unchanged_brief}，同一失败签名原样复现）"
+            f"{uncovered_note}{no_baseline_note}",
         )
     if progressed:
-        uncovered_note = ""
-        if uncovered:
-            uncovered_note = (
-                f"；缺席未判定: {'、'.join(uncovered[:4])}"
-                f"{' 等共%d项' % len(uncovered) if len(uncovered) > 4 else ''}"
-                "（新鲜轮未覆盖，不计进展）"
-            )
         # 混合受理（任一场景有进展即放行）时原样复现场景单列注记：与缺席
         # 注记同口径保证可观测性，放行不掩盖仍有场景零进展的事实。
         unchanged_note = ""

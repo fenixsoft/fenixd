@@ -1465,45 +1465,55 @@ class G6StashGuardMixin:
         if not paths:
             return False
         try:
-            for path in paths:
-                # 裸路径直传（不套 :(literal) magic）：check-ignore 的命令行
-                # 入参本就是字面 pathname（按 ignore 规则匹配、不做 pathspec
-                # 展开），且该命令不支持任何 pathspec magic——套 :(literal)
-                # 恒 fatal rc=128（"pathspec magic not supported"），被下方
-                # 「命令失败」分支捕获后忽略态校验确定性失败。877592c52c88
-                # 的字面量钉死纪律只适用于 add/checkout/rm 等 pathspec 消费方。
-                chk = subprocess.run(
-                    [
-                        "git",
-                        "-C",
-                        str(self.project_root),
-                        "check-ignore",
-                        "--no-index",
-                        "-q",
-                        "--",
-                        path,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=30,
+            # 批量口径（item 1b700bb7e608，对照 purge 侧 _purge_ignored_brought_in
+            # 的 check-ignore 批量判定）：本入口在 merge-back 持 _main_tree_lock
+            # 的失败恢复临界区内被调用，逐路径起 check-ignore 子进程会随路径数
+            # 线性放大主树全局合并锁持锁时长，收敛为单条 ``--stdin`` 批量判定。
+            # 必须保留 --no-index——候选此刻仍是 tracked（本自愈正是要把它们移出
+            # 索引），缺它则 tracked 路径永不判忽略；-z 下输入输出均 NUL 分隔
+            # （免路径歧义与 quotePath 转义），「出现在输出即被忽略」与逐路径
+            # -q 退出码语义等价（! 否定规则的未命中路径同样不进输出）。裸路径
+            # 直传（不套 :(literal) magic）：check-ignore 的入参（命令行或
+            # --stdin）本就是字面 pathname（按 ignore 规则匹配、不做 pathspec
+            # 展开），且该命令不支持任何 pathspec magic——套 :(literal) 恒
+            # fatal rc=128（"pathspec magic not supported"）。877592c52c88 的
+            # 字面量钉死纪律只适用于 add/checkout/rm 等 pathspec 消费方。
+            chk = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(self.project_root),
+                    "check-ignore",
+                    "--no-index",
+                    "-z",
+                    "--stdin",
+                ],
+                input="\0".join(paths),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+            if chk.returncode not in (0, 1):
+                # check-ignore 退出码 0=有忽略命中、1=全部未命中，其余为命令
+                # fatal（index.lock 争用、git 不可用等），忽略态不可判定：按
+                # 「check-ignore 命令失败」单独归因记日志，勿冒充「路径未被
+                # 忽略——非运行时草稿」把排障引向路径校验方向（对照
+                # _untrack_index_paths 的 diff --cached 失败分支与 purge 侧
+                # check-ignore 批量口径，code-review item 8af338d766c3 /
+                # 2d526a1254d6）。批量无法区分失败落在哪个路径（对照 purge 侧
+                # 同款整体放弃口径），附全量路径清单供排障。
+                self.logger.warning(
+                    "worktree_manager",
+                    f"Self-heal (untrack) aborted: git check-ignore failed: "
+                    f"{(chk.stderr or chk.stdout).strip()} "
+                    f"(paths: {', '.join(paths)})",
                 )
-                if chk.returncode not in (0, 1):
-                    # check-ignore 退出码 0=有忽略命中、1=全部未命中，其余为
-                    # 命令 fatal（index.lock 争用、git 不可用等），忽略态不可
-                    # 判定：按「check-ignore 命令失败」单独归因记日志，勿冒充
-                    # 「路径未被忽略——非运行时草稿」把排障引向路径校验方向
-                    # （对照 _untrack_index_paths 的 diff --cached 失败分支与
-                    # purge 侧 check-ignore 批量口径，code-review item
-                    # 8af338d766c3 / 2d526a1254d6）。
-                    self.logger.warning(
-                        "worktree_manager",
-                        f"Self-heal (untrack) aborted: git check-ignore failed "
-                        f"for '{path}': {(chk.stderr or chk.stdout).strip()}",
-                    )
-                    return False
-                if chk.returncode == 1:
+                return False
+            ignored = {ln for ln in chk.stdout.split("\0") if ln}
+            for path in paths:
+                if path not in ignored:
                     self.logger.warning(
                         "worktree_manager",
                         f"Self-heal (untrack) aborted: '{path}' is not gitignored "
@@ -1924,39 +1934,53 @@ class G6StashGuardMixin:
                     # 跳过冲突路径采集（item 636abf350e2b）
                     self._abort_pending_merge_best_effort()
                     return False, True
-            for path in du_paths:
-                chk = subprocess.run(
-                    # 裸路径直传（不套 :(literal) magic）：check-ignore 的命令行
-                    # 入参本就是字面 pathname（按 ignore 规则匹配、不做 pathspec
-                    # 展开），与上方 rm 的 :(literal) 目标面天然一致；该命令
-                    # 不支持任何 pathspec magic——套 :(literal) 恒 fatal rc=128
-                    # （"pathspec magic not supported"），被下方「命令失败」分支
-                    # 捕获后 DU 自愈确定性失败（877592c52c88 的字面量钉死纪律
-                    # 只适用于 add/checkout/rm 等 pathspec 消费方）。
-                    ["git", "-C", str(self.project_root), "check-ignore", "-q", "--", path],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=30,
+            # 批量口径（item 1b700bb7e608，对照 _purge_ignored_brought_in 的
+            # check-ignore 批量判定）：本方法在 merge 挂起态、持 _main_tree_lock
+            # 的临界区内执行，逐路径起 check-ignore 子进程会随 DU 路径数线性
+            # 放大主树全局合并锁持锁时长，收敛为单条 ``--stdin`` 批量判定。
+            # 上方 rm 段已把全部 DU 路径移出索引（此刻均 untracked），普通
+            # check-ignore 判定已可靠（unmerged/tracked 条目会被视为 tracked 而
+            # 恒判非忽略），无需 --no-index（对照 purge 侧候选刚随 merge 进入
+            # 索引必须带 --no-index）。-z 下输入输出均 NUL 分隔（免路径歧义与
+            # quotePath 转义），「出现在输出即被忽略」与逐路径 -q 退出码语义
+            # 等价（! 否定规则的未命中路径同样不进输出）。裸路径直传（不套
+            # :(literal) magic）：check-ignore 的入参（命令行或 --stdin）本就是
+            # 字面 pathname（按 ignore 规则匹配、不做 pathspec 展开），与上方
+            # rm 的 :(literal) 目标面天然一致；该命令不支持任何 pathspec
+            # magic——套 :(literal) 恒 fatal rc=128（"pathspec magic not
+            # supported"），被下方「命令失败」分支捕获后 DU 自愈确定性失败
+            # （877592c52c88 的字面量钉死纪律只适用于 add/checkout/rm 等
+            # pathspec 消费方）。
+            chk = subprocess.run(
+                ["git", "-C", str(self.project_root), "check-ignore", "-z", "--stdin"],
+                input="\0".join(du_paths),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+            if chk.returncode not in (0, 1):
+                # check-ignore 退出码 0=有忽略命中、1=全部未命中，其余为命令
+                # fatal（index.lock 争用、git 不可用等），忽略态不可判定：按
+                # 「check-ignore 命令失败」单独归因记日志，勿冒充「路径未被
+                # 忽略——非运行时草稿」把排障引向路径校验方向（对照
+                # _untrack_index_paths 的 diff --cached 失败分支，code-review
+                # item 8af338d766c3 / 2d526a1254d6）。批量无法区分失败落在
+                # 哪个路径，附全量路径清单供排障。同口径就地 abort：上方 rm
+                # 段已滞留全部 DU 路径的 staged 删除，不把半合并态留给调用方
+                # 兜底。
+                self.logger.warning(
+                    "worktree_manager",
+                    f"Self-heal aborted: git check-ignore failed: "
+                    f"{(chk.stderr or chk.stdout).strip()} "
+                    f"(paths: {', '.join(du_paths)})",
                 )
-                if chk.returncode not in (0, 1):
-                    # check-ignore 退出码 0=有忽略命中、1=全部未命中，其余为
-                    # 命令 fatal（index.lock 争用、git 不可用等），忽略态不可
-                    # 判定：按「check-ignore 命令失败」单独归因记日志，勿冒充
-                    # 「路径未被忽略——非运行时草稿」把排障引向路径校验方向
-                    # （对照 _untrack_index_paths 的 diff --cached 失败分支，
-                    # code-review item 8af338d766c3 / 2d526a1254d6）。同口径
-                    # 就地 abort：上方 rm 段可能已滞留部分 DU 路径的 staged
-                    # 删除，不把半合并态留给调用方兜底。
-                    self.logger.warning(
-                        "worktree_manager",
-                        f"Self-heal aborted: git check-ignore failed for "
-                        f"'{path}': {(chk.stderr or chk.stdout).strip()}",
-                    )
-                    self._abort_pending_merge_best_effort()
-                    return False, True
-                if chk.returncode == 1:
+                self._abort_pending_merge_best_effort()
+                return False, True
+            ignored = {ln for ln in chk.stdout.split("\0") if ln}
+            for path in du_paths:
+                if path not in ignored:
                     # 未被忽略 → 疑似真实交付物冲突，不自愈，交回 abort 路径
                     self.logger.warning(
                         "worktree_manager",
@@ -1986,8 +2010,9 @@ class G6StashGuardMixin:
                 return False, True
             return True, False
         except (subprocess.TimeoutExpired, OSError, UnicodeDecodeError):
-            # TimeoutExpired / OSError（含解码异常）可能发生在 rm / check-ignore
-            # 循环中途（git 卡死超时的场景恰易出现在这里）：与上方各失败分支
+            # TimeoutExpired / OSError（含解码异常）可能发生在 rm 循环或
+            # check-ignore 批量判定中途（git 卡死超时的场景恰易出现在这里）：
+            # 与上方各失败分支
             # 同口径先尽力就地 abort，不把同类半合并态滞留给调用方
             # （code-review item c5248bd14a6e）。
             self._abort_pending_merge_best_effort()

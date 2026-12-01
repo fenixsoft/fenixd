@@ -996,10 +996,11 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     family._do_spec_bug_found 的 bump_counters 单点递增（单一写点约定见
     ``_bump_fail_streak`` 注释），本通道两种记账都不碰该字段。
 
-    failed_id: 当前失败场景 id（code-review item f666adbe31a1）。收敛段异常
-    抛穿前补写的承接处置记录（stage ∈ _MINOR_DEFECT_FALLBACK_STAGES）携带
-    此键，供互斥守卫 _minor_defect_lane_handled_current_event 对账本失败
-    事件；None 时记录不带对账键、守卫按不互斥 fail-open（既有豁免语义）。
+    failed_id: 当前失败场景 id（code-review item f666adbe31a1）。重验/指纹
+    门/收敛段异常抛穿前补写的承接处置记录（stage ∈
+    _MINOR_DEFECT_FALLBACK_STAGES）携带此键，供互斥守卫
+    _minor_defect_lane_handled_current_event 对账本失败事件；None 时记录
+    不带对账键、守卫按不互斥 fail-open（既有豁免语义）。
     """
     ctx = pipeline._context
     sm = ctx.state_machine
@@ -1029,69 +1030,109 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
                 f"fastlane {reason_tag}回落回写上一轮报告失败 '{spec_name}': {e!r}",
             )
 
-    reverify = subset_reverify(pipeline, spec_name, subset_ids)
-    # ── 修复申报受理指纹门（evo-add-repair-claim-fingerprint-gate 2.1·
-    # fastlane 子集重验消费点）──
-    # product 类修复申报受理记账 + 前置比对：无派单基线（首轮修复/旧链）跳过
-    # （行为零变化）；子集重验通过＝被修场景已转 pass → 照常受理（记账放行）；
-    # 仍有失败且新鲜轮报告在盘 → 比对被修面（scope=子集）新鲜侧指纹与派单
-    # 指纹，未变化即拒收本轮申报（rejected 记账 + error 留痕含双方指纹值，
-    # 不重入执行——本消费点之后的既有回落整轮路径按原样继续，仅记账与留痕
-    # 增量，路由零变化）；指纹已变化照常受理。新鲜轮报告缺失（env abort/
-    # 不可达）＝无新鲜轮可裁决，指纹门跳过（既有 env 回落路径接管）。
-    from core.pm_engine.verification.repair_claim_gate import (
-        VERDICT_REJECT_UNCHANGED,
-        accept_repair_claim,
-        collect_failed_fingerprints,
-        envelope_fps,
-        evaluate_fingerprint_gate,
-        load_dispatch_fingerprint,
-        reject_repair_claim,
-    )
-
-    _gate_dispatch_fps = envelope_fps(
-        load_dispatch_fingerprint(sm, spec_name, logger=pipeline._context.logger)
-    )
-    if _gate_dispatch_fps:
-        if reverify.get("ok"):
-            accept_repair_claim(
-                pipeline, spec_name,
-                dispatch_fps=_gate_dispatch_fps, fresh_fps={},
-                source="fastlane 子集重验通过（被修场景已转 pass）",
+    # 补写承接处置记录的共用写点（code-review item 0ac82d997a98，窗口自收敛
+    # 段上移）：subset_reverify 内部 _execute_stage2 为裸调、修复申报指纹门
+    # 各调用同收敛段一样按抛穿设计无本地容错——重验/指纹门段抛穿时判定文件
+    # 最近记录仍是 evaluate_fastlane 的无 stage 判定记录，互斥守卫
+    # _minor_defect_lane_handled_current_event 判不互斥，family 回落路径会
+    # 对同一已花过一轮 code-fix 预算的失败事件再派一轮定向修复（白烧修复
+    # 预算），正是 f666adbe31a1 补写记录要防的形态、只是原窗口未覆盖前段。
+    # 故 reverify+指纹门+收敛段三段统一经本 helper 抛穿前先写 stage ∈
+    # _MINOR_DEFECT_FALLBACK_STAGES 的承接处置记录（字段形态对齐
+    # _bump_fail_streak 写点），except 块再原样 raise——调用方可见行为
+    # 不变（仍回落整轮），仅保证任何抛穿路径都留下互斥判据。
+    def _record_dispatch_failed_before_reraise(
+        phase: str, err: Exception,
+    ) -> None:
+        # 补记自身失败仅 WARNING 留痕（比照转换失败留痕写点的非阻断口径），
+        # 不得让记录写点失败顶替原异常改变抛穿语义。
+        try:
+            record_decision(pipeline, spec_name, {
+                "eligible": True,
+                "path": "full-round",
+                "stage": "dispatch-failed",
+                "reason": (
+                    f"fastlane {phase}异常抛穿（回落整轮），补写承接处置"
+                    f"记录防同一失败事件二次分流: {type(err).__name__}: {err}"
+                ),
+                "fix_run_id": run_id,
+                "failed_id": failed_id,
+            })
+        except Exception as _rec_err:
+            ctx.logger.warning(
+                "pm_engine",
+                f"'{spec_name}' fastlane {phase}异常承接处置记录补写失败"
+                f"（非阻断，原异常照常抛穿）: "
+                f"{type(_rec_err).__name__}: {_rec_err}",
             )
-        else:
-            _fresh_report = reverify.get("report")
-            if isinstance(_fresh_report, dict):
-                _scope = {str(s) for s in subset_ids}
-                _fresh_fps = collect_failed_fingerprints(
-                    _fresh_report, scope=_scope
+
+    try:
+        reverify = subset_reverify(pipeline, spec_name, subset_ids)
+        # ── 修复申报受理指纹门（evo-add-repair-claim-fingerprint-gate 2.1·
+        # fastlane 子集重验消费点）──
+        # product 类修复申报受理记账 + 前置比对：无派单基线（首轮修复/旧链）跳过
+        # （行为零变化）；子集重验通过＝被修场景已转 pass → 照常受理（记账放行）；
+        # 仍有失败且新鲜轮报告在盘 → 比对被修面（scope=子集）新鲜侧指纹与派单
+        # 指纹，未变化即拒收本轮申报（rejected 记账 + error 留痕含双方指纹值，
+        # 不重入执行——本消费点之后的既有回落整轮路径按原样继续，仅记账与留痕
+        # 增量，路由零变化）；指纹已变化照常受理。新鲜轮报告缺失（env abort/
+        # 不可达）＝无新鲜轮可裁决，指纹门跳过（既有 env 回落路径接管）。
+        from core.pm_engine.verification.repair_claim_gate import (
+            VERDICT_REJECT_UNCHANGED,
+            accept_repair_claim,
+            collect_failed_fingerprints,
+            envelope_fps,
+            evaluate_fingerprint_gate,
+            load_dispatch_fingerprint,
+            reject_repair_claim,
+        )
+
+        _gate_dispatch_fps = envelope_fps(
+            load_dispatch_fingerprint(sm, spec_name, logger=pipeline._context.logger)
+        )
+        if _gate_dispatch_fps:
+            if reverify.get("ok"):
+                accept_repair_claim(
+                    pipeline, spec_name,
+                    dispatch_fps=_gate_dispatch_fps, fresh_fps={},
+                    source="fastlane 子集重验通过（被修场景已转 pass）",
                 )
-                _verdict, _detail = evaluate_fingerprint_gate(
-                    _gate_dispatch_fps, _fresh_fps,
-                    coverage="report", scope=_scope,
-                )
-                if _verdict == VERDICT_REJECT_UNCHANGED:
-                    reject_repair_claim(
-                        pipeline, spec_name,
-                        verdict_detail=_detail,
-                        dispatch_fps=_gate_dispatch_fps,
-                        fresh_fps=_fresh_fps,
-                        # 写点状态复核（item 42e5edeac7c8）：本写点被
-                        # minor-defect 承接（transition bug-found 后）与冻结前
-                        # 分流（family 原地打回三状态面放行，implemented/
-                        # implementing=上轮已重置的滞后重放幂等放行）两流共用，
-                        # 判据取两者处置面并集；代码-fix run+子集重验窗口内
-                        # spec 被人工复位/并发推进出处置面时丢弃覆写。
-                        expect_status=("bug-found", "implemented",
-                                       "implementing"),
+            else:
+                _fresh_report = reverify.get("report")
+                if isinstance(_fresh_report, dict):
+                    _scope = {str(s) for s in subset_ids}
+                    _fresh_fps = collect_failed_fingerprints(
+                        _fresh_report, scope=_scope
                     )
-                else:
-                    accept_repair_claim(
-                        pipeline, spec_name,
-                        dispatch_fps=_gate_dispatch_fps,
-                        fresh_fps=_fresh_fps,
-                        source=f"fastlane 子集重验指纹已变化（{_detail}）",
+                    _verdict, _detail = evaluate_fingerprint_gate(
+                        _gate_dispatch_fps, _fresh_fps,
+                        coverage="report", scope=_scope,
                     )
+                    if _verdict == VERDICT_REJECT_UNCHANGED:
+                        reject_repair_claim(
+                            pipeline, spec_name,
+                            verdict_detail=_detail,
+                            dispatch_fps=_gate_dispatch_fps,
+                            fresh_fps=_fresh_fps,
+                            # 写点状态复核（item 42e5edeac7c8）：本写点被
+                            # minor-defect 承接（transition bug-found 后）与冻结前
+                            # 分流（family 原地打回三状态面放行，implemented/
+                            # implementing=上轮已重置的滞后重放幂等放行）两流共用，
+                            # 判据取两者处置面并集；代码-fix run+子集重验窗口内
+                            # spec 被人工复位/并发推进出处置面时丢弃覆写。
+                            expect_status=("bug-found", "implemented",
+                                           "implementing"),
+                        )
+                    else:
+                        accept_repair_claim(
+                            pipeline, spec_name,
+                            dispatch_fps=_gate_dispatch_fps,
+                            fresh_fps=_fresh_fps,
+                            source=f"fastlane 子集重验指纹已变化（{_detail}）",
+                        )
+    except Exception as _rev_err:
+        _record_dispatch_failed_before_reraise("子集重验/指纹门段", _rev_err)
+        raise
     if not reverify.get("ok"):
         # 回落整轮前回写上一轮全量报告：子集重验经 _execute_stage2 已把仅含
         # 子集场景的报告覆写规范 report.json，不回写则时间轴与报告消费方读到
@@ -1112,8 +1153,9 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
         "fix_run_id": run_id,
         "note": "fastlane 子集重验收敛：实跑子集见 scenarios 其余沿用上一轮原判定",
     }
-    # 收敛段异常抛穿前补写承接处置记录（code-review item f666adbe31a1）：
-    # 本段（save_report/状态转换/_apply_verified）按抛穿设计无本地容错，
+    # 收敛段异常抛穿前补写承接处置记录（code-review item f666adbe31a1，
+    # 0ac82d997a98 起与上方重验/指纹门段共用同一 helper 窗口纪律）：本段
+    # （save_report/状态转换/_apply_verified）按抛穿设计无本地容错，
     # 异常沿 dispatch_minor_defect_fastlane 冒到 pipeline._apply_bug_found
     # 的 except 后回落 on_spec_bug_found → family._do_spec_bug_found →
     # dispatch_pre_freeze_fastlane；此刻承接失败回落记录（stage=dispatch-
@@ -1121,10 +1163,10 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     # _minor_defect_lane_handled_current_event 读到的最近一次记录是
     # evaluate_fastlane 的无 stage 判定记录、判不互斥，分流会对同一已花过
     # 一轮 code-fix 预算的失败事件再派一轮定向修复（白烧修复预算）。故本
-    # try 只补记录写点：抛穿前先写 stage ∈ _MINOR_DEFECT_FALLBACK_STAGES
-    # 的承接处置记录（字段形态对齐 _bump_fail_streak 写点），再原样 raise
-    # ——调用方可见行为不变（仍回落整轮），仅保证异常窗口内承接/分流互斥
-    # 判据同样成立。
+    # try 同样只补记录写点（见 _record_dispatch_failed_before_reraise）：
+    # 抛穿前先写 stage ∈ _MINOR_DEFECT_FALLBACK_STAGES 的承接处置记录，
+    # 再原样 raise——调用方可见行为不变（仍回落整轮），仅保证异常窗口内
+    # 承接/分流互斥判据同样成立。
     try:
         save_report(ctx.project_root, spec_name, merged)
         # 状态机合法性：bug-found 状态下复用 _apply_verified 的 transition 到
@@ -1182,29 +1224,9 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
             spec_name, SimpleNamespace(run_id=run_id), merged
         )
     except Exception as _conv_err:
-        # 抛穿前补写承接处置记录（字段形态对齐 _bump_fail_streak 写点）；
-        # 补记自身失败仅 WARNING 留痕（比照上方转换失败留痕写点的非阻断
-        # 口径），不得让记录写点失败顶替原异常改变抛穿语义。
-        try:
-            record_decision(pipeline, spec_name, {
-                "eligible": True,
-                "path": "full-round",
-                "stage": "dispatch-failed",
-                "reason": (
-                    "fastlane 收敛段异常抛穿（回落整轮），补写承接处置记录"
-                    f"防同一失败事件二次分流: {type(_conv_err).__name__}: "
-                    f"{_conv_err}"
-                ),
-                "fix_run_id": run_id,
-                "failed_id": failed_id,
-            })
-        except Exception as _rec_err:
-            ctx.logger.warning(
-                "pm_engine",
-                f"'{spec_name}' fastlane 收敛段异常承接处置记录补写失败"
-                f"（非阻断，原异常照常抛穿）: "
-                f"{type(_rec_err).__name__}: {_rec_err}",
-            )
+        # 抛穿前补写承接处置记录（共用写点 _record_dispatch_failed_
+        # before_reraise，补记失败非阻断），随后原样 raise 保抛穿语义。
+        _record_dispatch_failed_before_reraise("收敛段", _conv_err)
         raise
     # _apply_verified 内部六处门禁静默 early-return（env 豁免握手/进度核对/
     # 报告闸门/洗白门禁/ocr join 门禁/verified transition 被拒），返回值恒为

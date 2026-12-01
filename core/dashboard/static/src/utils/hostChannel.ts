@@ -15,7 +15,10 @@
 import { isEmbedMode } from './embedMount.ts';
 
 /** 事件校验（source 层）：非父窗口来源（同页 iframe 嵌套、其它窗口伪造）
- * 一律忽略。window.parent 缺失（顶层文档）时 source 不可能等于它，天然拒绝。 */
+ * 一律忽略。注意：window.parent 恒存在（顶层文档 parent === window），
+ * 顶层自发消息可过本层，该情形实际由 startHostChannel 的 isEmbedMode
+ * 门控排除——embed=1 仅宿主 iframe 深链携带，顶层直开通常不带（本层
+ * 不构成对该情形的防线，勿据此推断校验链强度）。 */
 export function isFromParentWindow(event: MessageEvent): boolean {
   return event.source === (globalThis as unknown as { window?: Window }).window?.parent;
 }

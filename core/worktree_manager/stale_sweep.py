@@ -29,8 +29,11 @@ class G7StaleSweepMixin:
     # ── 已合并分支 GC（add-merged-branch-gc 2.2）─────────────────────
     # STATE.md 显式活跃状态集（静态清单，design 决策 2 守卫 (ii)）：补齐
     # _branch_protected_by_state 保护集未覆盖的活跃状态（reviewing 等）。
-    # ready 仅当带 _recovery_resume、blocked 仅当 frozen+_frozen_hold 时
-    # 豁免（守卫 (i) 同款旗标条件，两守卫语义对齐）；drafted / ready（无
+    # ready 仅当带 _recovery_resume、frozen+_frozen_hold 双键齐备时豁免
+    # （后者不设 status 门——双键即 R1 冻结即保管的在册登记，与
+    # _spec_frozen_hold_kept 同口径（code-review item 0fef0bef6eec），较
+    # _branch_protected_by_state (c) 的 blocked 门略宽、方向保守：流程恒产
+    # blocked，双键门只多覆盖条目被手工/外部编辑的场合）；drafted / ready（无
     # 恢复标记）/ bug-found / verified / done / pushed 不属活跃集——其已
     # 合并分支按宽限期正常回收。STATE.md 新增活跃状态时 MUST 同步本清单
     # 与 design/spec 的状态集枚举（design Risks「活跃状态集漂移」）。
@@ -69,7 +72,7 @@ class G7StaleSweepMixin:
         4. spec 活跃豁免 = ``_branch_protected_by_state`` 在飞引用保护（单一
            来源复用，不复制状态常量）∪ STATE.md 显式活跃状态判定（本 mixin
            ``_BRANCH_GC_ACTIVE_STATUSES`` 静态清单 + ready/_recovery_resume、
-           blocked/frozen/_frozen_hold 旗标条件）。spec 名解析复用
+           frozen/_frozen_hold 双键旗标条件）。spec 名解析复用
            ``_spec_from_branch`` 口径（其硬编码 ``fenix/`` 前缀，非 fenix
            配置命名空间分支解析失败 → 按宁漏勿误跳过不删）。
 
@@ -229,7 +232,7 @@ class G7StaleSweepMixin:
                 n_unparseable += 1
                 continue
             # 守卫 (ii)：STATE.md 显式活跃状态（含 ready/_recovery_resume、
-            # blocked/frozen/_frozen_hold 旗标条件）。判定本体收敛到
+            # frozen/_frozen_hold 双键旗标条件）。判定本体收敛到
             # _gc_spec_state_kept 单点（preservation 引用清理复用同判定，
             # evo-impl-worktree-preservation-refs 2.1 合并守卫不另起炉灶）。
             entry = states.get(spec) if isinstance(states, dict) else None
@@ -350,8 +353,15 @@ class G7StaleSweepMixin:
 
         收敛自 ``_gc_merged_branches`` 内联三段（evo-impl-worktree-
         preservation-refs 2.1 合并判定约定）：活跃静态清单命中、ready 带
-        ``_recovery_resume``、blocked 带 ``frozen``+``_frozen_hold``（冻结
+        ``_recovery_resume``、``frozen``+``_frozen_hold`` 双键齐备（冻结
         待人工裁决在途）任一命中即豁免。非 dict 条目一律不豁免。
+
+        冻结豁免不设 status 门（code-review item 0fef0bef6eec）：双键即 R1
+        「冻结即保管的在册登记」，与 worktree/legacy 清扫守卫
+        ``_spec_frozen_hold_kept`` 同口径——解冻前 MUST NOT 删，删除即把
+        续做降级为从零重派。冻结流程恒产 blocked（freeze_spec /
+        freeze_for_human 恒写 BLOCKED、mark_frozen_hold 保持不改），无门
+        形态只多覆盖条目被手工/外部编辑成非 blocked 双键的场合，方向保守。
         """
         if not isinstance(entry, dict):
             return False
@@ -360,11 +370,9 @@ class G7StaleSweepMixin:
             return True
         if status == "ready" and entry.get("_recovery_resume"):
             return True
-        if (
-            status == "blocked"
-            and entry.get("frozen")
-            and entry.get("_frozen_hold")
-        ):
+        if entry.get("frozen") and entry.get("_frozen_hold"):
+            # 冻结豁免无 status 门：与 _spec_frozen_hold_kept 同款双键判定
+            # （code-review item 0fef0bef6eec），口径见上方 docstring。
             return True
         return False
 
@@ -465,7 +473,7 @@ class G7StaleSweepMixin:
 
         终态口径：spec 解析（复用 ``_spec_from_branch``，对
         ``fenix/<run_id>`` 回推）后经分支 GC 同一守卫链判定（活跃静态清单 /
-        ready+_recovery_resume / blocked+frozen+_frozen_hold 任一命中即保留，
+        ready+_recovery_resume / frozen+_frozen_hold 双键齐备任一命中即保留，
         冻结待人工裁决在途 MUST NOT 删）；spec 落在活跃守卫集合**之外**即入
         删除面（``_gc_spec_state_kept`` 返回 False——done / pushed 等终态、
         已归档无条目，以及 drafted 等非活跃状态，与分支 GC 守卫 (ii) 删除面
@@ -1312,8 +1320,13 @@ class G7StaleSweepMixin:
             and entry.get("frozen")
             and entry.get(FROZEN_HOLD_FIELD)
         ):
+            # reason 携带实际 status 而非硬编码 blocked（code-review item
+            # 0fef0bef6eec）：守卫只认双键不核 status，条目被手工/外部编辑
+            # 成非 blocked 时告警文案如实反映现场；流程条目恒为 blocked，
+            # 文案与旧硬编码形态逐字一致。
             return True, (
-                f"冻结保全现场（{spec_name}: blocked+frozen+_frozen_hold）"
+                f"冻结保全现场（{spec_name}: "
+                f"{entry.get('status') or 'unknown'}+frozen+_frozen_hold）"
             )
         return False, ""
 

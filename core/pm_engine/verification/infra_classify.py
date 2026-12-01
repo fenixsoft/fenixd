@@ -1092,11 +1092,16 @@ def reclassify_infra_rounds(
                     f"status → {target_status or 'unchanged'}，"
                     f"audit={audit_reason[:120]}）",
                 )
+            # 返回值 status 读走 _safe_read_one 降级（写盘刚成功后的读失败
+            # 窗口内 OSError 不穿出，对齐本函数读侧统一口径）
+            status_entry = _safe_read_one(
+                state_machine, spec_name, logger, "返回值 status 读"
+            )
             return {
                 "ok": True,
                 "applied": applied,
                 "fail_rounds": new_fail_rounds,
-                "status": (state_machine.read_one(spec_name) or {}).get("status", ""),
+                "status": status_entry.get("status", ""),
                 "note": "already applied (reconciled unfinished decrement)",
             }
         return {
@@ -1188,9 +1193,14 @@ def reclassify_infra_rounds(
             f"（减回 {applied} 轮，audit={audit_reason[:120]}）",
         )
 
+    # 返回值 status 读走 _safe_read_one 降级（写盘刚成功后的读失败窗口内
+    # OSError 不穿出，对齐本函数读侧统一口径）
+    status_entry = _safe_read_one(
+        state_machine, spec_name, logger, "返回值 status 读"
+    )
     return {
         "ok": True,
         "fail_rounds": new_fail_rounds,
-        "status": (state_machine.read_one(spec_name) or {}).get("status", ""),
+        "status": status_entry.get("status", ""),
         "applied": applied,
     }

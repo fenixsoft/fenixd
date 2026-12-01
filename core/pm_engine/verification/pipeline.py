@@ -1024,11 +1024,17 @@ class VerificationPipeline:
 
     # 并发验证轮互斥（code-review item 886f158ffa7c）：importlib.reload 非
     # 线程安全，同一实例可并发跑不同 spec 的验证轮（派发在锁外），两个并发
-    # 轮同时 reload 时，另一轮在 _execute_stage2 函数体内执行的
-    # `from core.verify_engine import VerifyEngine` 可能解析到半初始化模块。
+    # 轮同时 reload 时互相改写 sys.modules，另一轮在 _execute_stage2 函数
+    # 体内执行的 `from core.verify_engine import VerifyEngine` 可能解析到
+    # 半初始化模块。
     # 模块重载是进程全局副作用，锁定义为类属性以覆盖同进程全部 pipeline
-    # 实例：reload 段全程持锁，并发轮在锁内等待既有 reload 完成后再做函数
-    # 体内 import（锁内仅 reload/import_module 与日志留痕，无重入路径）。
+    # 实例：reload 段全程持锁（锁内仅 reload/import_module 与日志留痕，
+    # 无重入路径）。
+    # 保护范围如实声明（code-review item 9a936cc6529d）：本锁仅串行化
+    # reload 与 reload——并发轮自己的 reload 在锁内等待既有 reload 完成后
+    # 才执行，但 _execute_stage2 函数体内的 import 在锁外执行、不取本锁，
+    # 与并发轮 reload 之间残留窄竞窗（概率低；异常沿调用链上穿触发整轮
+    # 回滚 + legacy 降级）。
     _VERIFY_ENGINE_RELOAD_LOCK = threading.Lock()
 
     def _reload_verify_engine_modules(self) -> None:
@@ -1049,8 +1055,10 @@ class VerificationPipeline:
 
         并发互斥（code-review item 886f158ffa7c）：本方法 reload 段全程持
         类级 ``_VERIFY_ENGINE_RELOAD_LOCK``，串行化进程内全部验证轮的模块
-        热重载（importlib.reload 非线程安全，函数体内 import 不得与并发
-        reload 竞争）。
+        热重载（importlib.reload 非线程安全）。保护范围仅 reload 与
+        reload：_execute_stage2 函数体内 import 在锁外执行，与并发轮
+        reload 之间残留窄竞窗（code-review item 9a936cc6529d，见锁定义处
+        注释）。
         """
         import importlib
         import sys
@@ -1483,7 +1491,18 @@ class VerificationPipeline:
         primary, shared = verify_progress_result_paths(self, spec_name)
         if primary.exists() or not shared.exists():
             return verifier_result
-        if self._verifier_result_is_stale(run_result, shared, spec_name):
+        # 单次读取贯穿戳校验与 mtime 陈旧判定（code-review item 4f8399493b45）：
+        # 复核复用 _read_verdict 首次解析并实际采信的那份内容（随
+        # VerdictReadResult.data 携带），不再对共享文件二次 read_text——否则
+        # 两次读取之间文件被并发覆写时，陈旧复核判定的是新内容的新鲜度、
+        # 采纳的却是旧内容。getattr 兜底兼容缺 data 属性的桩替身（回退既有
+        # 重读行为）。
+        if self._verifier_result_is_stale(
+            run_result,
+            shared,
+            spec_name,
+            data=getattr(verifier_result, "data", None),
+        ):
             self._context.logger.warning(
                 "pm_engine",
                 f"共享回退裁决陈旧/归属不明 '{spec_name}' — 按不可读处置"
@@ -5237,7 +5256,9 @@ def _record_repair_claim(pipeline, spec_name: str, *, rejected: bool,
       仅耗尽后拒收轮）：耗尽拒收（修复预算耗尽，无修复纯归因模式证据）/
       写端校验拒收（judge-repair-scenario-writeback-gate 预检整批结构校验
       失败）/ 空集兜底拒收（修复后场景集为空）/ 受理指纹门拒收
-      （repair_claim_gate 指纹未变化）。消费方（硬上限冻结告警 evidence）
+      （repair_claim_gate 指纹未变化）/ 冻结早退拒收（freeze_skipped：
+      场景文件缺失/损坏致冻结收编早退，修复集未实际收编重执行；同一记账
+      点兼含冻结写回异常轮，code-review item 84cec5d792d7）。消费方（硬上限冻结告警 evidence）
       读到的是混合拒收来源计数，MUST NOT 按「仅耗尽后」字面读作纯归因证据；
     - ``_judge_repair_last_summary``：最近一次申报摘要（report.json 非 PASS
       场景 id 级截断），硬上限冻结告警取数源。

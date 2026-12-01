@@ -2116,16 +2116,11 @@ def _current_verify_round(pipeline, spec_name: str) -> int:
 
 
 def _port_responds(port: int) -> bool:
-    try:
-        with urllib.request.urlopen(
-            urllib.request.Request(
-                f"http://127.0.0.1:{port}/", headers={"User-Agent": "fenix-verify-probe"}
-            ),
-            timeout=1.0,
-        ):
-            return True
-    except Exception:
-        return False
+    # code-review ad34edd299b7：探测骨架单源收敛到 _probe_url（对齐
+    # _probe_ports_responding/_legacy_probe_window_snapshot 复用先例）。
+    # 口径不变：timeout=1.0、HTTPError 亦判阴性（http_error_ok=False），
+    # 探针口径调整自此单点生效。
+    return _probe_url(f"http://127.0.0.1:{port}/", timeout=1.0, http_error_ok=False)
 
 
 def _probe_ports_responding(ports, probe=None) -> set:

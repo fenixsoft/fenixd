@@ -569,9 +569,6 @@ class BrowserManager:
         # 监听端口与服务器线程；先导入，失败时尚无资源可泄漏。
         from playwright.async_api import async_playwright
 
-        if self._is_extension_project:
-            self._start_dev_server()
-
         # 半初始化残留释放（code-review item 00cdf0b6ee65）：上次 start() 在
         # async_playwright().start() 成功后 chromium.launch 抛错时，_playwright
         # 已驻留而 _started 仍为 False；不经 stop() 重入 start() 会直接覆盖
@@ -585,6 +582,15 @@ class BrowserManager:
                     "warning", f"释放残留 playwright 实例失败: {type(e).__name__}: {e}"
                 )
             self._playwright = None
+
+        # _start_dev_server 置于残留释放段之后（code-review item
+        # 212357a8220e）：其 bind 失败路径 log+raise 以 OSError 直接穿出
+        # start()，若按原先顺序先起服务器，上方残留释放段会被该 raise
+        # 整体绕过，残留 _playwright 的 driver 进程驻留至宿主进程退出；
+        # 先释放再起服务器使该失败路径与「重入先释放」语义一致。服务器
+        # 仍在 playwright 导入之后（35bb4aba4712 的防泄漏顺序不变）。
+        if self._is_extension_project:
+            self._start_dev_server()
 
         try:
             self._playwright = await async_playwright().start()
