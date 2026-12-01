@@ -690,6 +690,19 @@ def commit_spec_review_docs(project_root, spec_name: str) -> bool:
             "防 pathspec 通配扩散，不阻断评审交付）: spec=%s", name,
         )
         return False
+    # 控制字符兜底（换行/回车/制表）：含此类字符的名字可通过上方全部守卫
+    # （NUL 已拦、glob 元字符已拦），经 f"[fenix] spec: {name}..." 进入
+    # git commit -m 参数把任意内容注入提交信息首行之后的行，并产生带控制
+    # 字符的 spec/changes 目录名（上游 add_spec 无字符集约束，同 glob 兜底
+    # 防御性拦截；无 shell 注入风险，argv 直传不经 shell）。跳过留 WARNING
+    # 痕，False 与 glob 元字符跳过同形态，不影响评审结果文件交付
+    # （code-review item 4df8409a9334）。
+    if any(c in name for c in "\n\r\t"):
+        _logger.warning(
+            "spec-review 成文留痕收尾跳过（spec 名含换行/回车/制表控制字符，"
+            "防提交信息注入，不阻断评审交付）: spec=%s", name,
+        )
+        return False
     root = Path(project_root)
     spec_rel = f"{_SPEC_REVIEW_DOCS_DIRNAME}/{name}"
     spec_dir = root / _SPEC_REVIEW_DOCS_DIRNAME / name
@@ -1200,6 +1213,15 @@ def _check_impl_code_review_artifact(
 # 不在 admin_monitor.STORED_SIGNAL_TYPES 封闭白名单内 → monitor 摄取循环跳过，
 # 不触发任何自动唤起/派发——「只加可见性不加强度」在消费面成立。
 _QG_FORM_DRIFT_SIGNAL_TYPE = "quality-gates-form-drift"
+# 单文件（单 location）gate 级违规告警上限：quality-gates.json 是 agent 侧
+# 产物，gates 条目数完全由实现者 agent 控制且无形态上限，失控/病理产物
+# （如数千个伪造 gate-id）会被逐 gate 两类违规线性放大为数千条
+# admin_alerts 落面行（每次写告警还重建 AdminStore 全量读写一遍告警文件）。
+# 超限后停止逐条告警、汇总一条「超限截断」告警（本身也是 form-drift 告警
+# 一条，非失败终态），保持软对账「MUST NOT 产生任何失败终态」承诺
+# （code-review item bc09d1610a31）。文件级类别（missing-gates / bad-json）
+# 每文件至多一条且其后必 continue，不占用该额度。
+_QG_SOFT_ALERT_LIMIT_PER_LOCATION = 20
 
 
 def _alert_quality_gates_form_drift(
@@ -1224,7 +1246,9 @@ def _alert_quality_gates_form_drift(
       按 kind 分派（``mark_alert_handled`` → ``mark_signal_handled`` 只认
       SIGNAL），漏写则两个闭环端点都不匹配（处置 404 死胡同）；
     - ``violation_class`` 机器可读类别（missing-gates / bad-json /
-      out-of-contract-gate-id / out-of-enum-status 四值，与四类违规一一对应）
+      out-of-contract-gate-id / out-of-enum-status 四类违规一一对应；第五值
+      alert-limit-truncated 为病理产物超单文件告警上限时的汇总截断告警，
+      见 _QG_SOFT_ALERT_LIMIT_PER_LOCATION）
       ——signal_type 单值固定，is_inflight 按 (spec, signal_type,
       violation_class) 判在途，否则一类未处理会抑制其余三类；
     - ``location`` 漂移副本标记（worktree / main-tree）——``rel`` 对两处候选
@@ -1259,7 +1283,12 @@ def _alert_quality_gates_form_drift(
             "violation_class": violation_class,
             "evidence": (
                 f"file={rel}; location={location}; violation_class={violation_class}"
-                + (f"; gate_id={gate_id}" if gate_id else "")
+                # 判空口径与下方 entry["gate_id"] 写入一致（is not None）：
+                # gates.items() 可产出空串 gate-id（JSON 对象允许 "" 键），
+                # 空串 gate_id 参与 is_inflight 身份去重时 evidence 须同步
+                # 呈现该字段，避免取证串与落库字段对不上（code-review item
+                # 9e7499ad3407）。
+                + (f"; gate_id={gate_id}" if gate_id is not None else "")
             ),
         }
         if gate_id is not None:
@@ -1293,7 +1322,10 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
       3.1，可见性增强不加强度：signal_type=quality-gates-form-drift、
       severity=info、kind=SIGNAL、不注册 choices，未处理期间按
       (spec, signal_type, violation_class, location, gate_id) 去重——副本与
-      gate 实例各自成条，见 _alert_quality_gates_form_drift）。
+      gate 实例各自成条，见 _alert_quality_gates_form_drift）。gate 级违规
+      告警设单文件上限（_QG_SOFT_ALERT_LIMIT_PER_LOCATION，病理产物不得线性
+      放大告警面：超限汇总一条 alert-limit-truncated 截断告警，WARNING 日志
+      仍逐条留痕，code-review item bc09d1610a31）。
 
     双位置候选与读侧一致（worktree 优先、主树兜底），两处各自独立检查，并以
     location 标记（worktree / main-tree）随告警落库——``rel`` 对两处是同一
@@ -1384,17 +1416,36 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
                 location=location,
             )
             continue
+        # 单文件 gate 级违规告警上限（_QG_SOFT_ALERT_LIMIT_PER_LOCATION）：
+        # 病理产物（如数千伪造 gate-id）不得线性放大告警面——超限后跳过逐条
+        # 告警（WARNING 日志仍逐条留痕，daemon 侧可见性不截断），收尾汇总
+        # 一条截断告警（alert-limit-truncated，本身也是 form-drift 告警一条
+        # 而非失败终态，code-review item bc09d1610a31）。
+        alerts_sent = 0
+        alerts_truncated = 0
+
+        def _alert_gate_capped(violation_class, description, *, gate_id):
+            nonlocal alerts_sent, alerts_truncated
+            if alerts_sent >= _QG_SOFT_ALERT_LIMIT_PER_LOCATION:
+                alerts_truncated += 1
+                return
+            _alert_quality_gates_form_drift(
+                runner, spec_name, rel, violation_class, description,
+                location=location, gate_id=gate_id,
+            )
+            alerts_sent += 1
+
         for gid, entry in gates.items():
             if gid not in RUN_GATE_IDS:
                 _logger.warning(
                     "quality-gates.json 出现契约外 gate-id='%s'（宽松对账，仅告警"
                     "放行；合法集 %s）: %s", gid, list(RUN_GATE_IDS), rel,
                 )
-                _alert_quality_gates_form_drift(
-                    runner, spec_name, rel, "out-of-contract-gate-id",
+                _alert_gate_capped(
+                    "out-of-contract-gate-id",
                     f"quality-gates.json 出现契约外 gate-id='{gid}'（宽松对账，仅"
                     f"告警放行；合法集 {list(RUN_GATE_IDS)}）: {rel}",
-                    location=location, gate_id=gid,
+                    gate_id=gid,
                 )
             if not isinstance(entry, dict) or entry.get("status") not in GATE_STATUSES:
                 bad = entry.get("status") if isinstance(entry, dict) else "<非对象>"
@@ -1402,12 +1453,20 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
                     "quality-gates.json gate-id='%s' status='%s' 不在枚举（宽松对账，"
                     "仅告警放行；合法值 %s）: %s", gid, bad, list(GATE_STATUSES), rel,
                 )
-                _alert_quality_gates_form_drift(
-                    runner, spec_name, rel, "out-of-enum-status",
+                _alert_gate_capped(
+                    "out-of-enum-status",
                     f"quality-gates.json gate-id='{gid}' status='{bad}' 不在枚举"
                     f"（宽松对账，仅告警放行；合法值 {list(GATE_STATUSES)}）: {rel}",
-                    location=location, gate_id=gid,
+                    gate_id=gid,
                 )
+        if alerts_truncated:
+            _alert_quality_gates_form_drift(
+                runner, spec_name, rel, "alert-limit-truncated",
+                f"quality-gates.json gate 级违规告警超单文件上限 "
+                f"{_QG_SOFT_ALERT_LIMIT_PER_LOCATION} 条，截断 {alerts_truncated} 条"
+                f"未逐条告警（WARNING 日志仍逐条留痕；宽松对账，仅告警放行）: {rel}",
+                location=location,
+            )
     return None
 
 
