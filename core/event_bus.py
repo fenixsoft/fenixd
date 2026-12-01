@@ -1594,11 +1594,21 @@ class EventBus:
         ``_TASKS_LINT_WAKE_PHRASE``（子串匹配，见常量注释）。整体替换字典
         对象——status 推进/错误清除的 spec 自然出名单；空读降级分档（与
         ``_diff_specs`` 空读守卫同口径）：疑似截断/清空保留既有名单待下一轮
-        确认（有意保守）；``_empty_changes_registry()`` 判定合法空态（全新
+        确认（有意保守）；非空残缺读同守卫（code-review item f9f8ee35506c，
+        快照侧 5ce21736ef35 的名单侧对齐）：本轮读数较上一轮骤减过半时保留
+        既有名单待下一轮确认，否则残缺读中消失的 lint 拒绝 drafted spec 会被
+        移出名单并摘除 checksum 登记，文件恢复后再次入名单按「首见登记不
+        触发」处理——人工修复 tasks.md 的即时唤醒通道对该 spec 静默失效；
+        ``_empty_changes_registry()`` 判定合法空态（全新
         空项目/全部 SPEC 已归档，code-review item f00dbaa944ac）时收敛清空
         三表——此刻已无任何非空 diff 轮可刷新名单，滞留名单会使 watch 每
         2s 对已归档 spec 持续做 tasks.md checksum 巡检（对齐快照守卫
         「读数确认后放行收敛」语义）。
+
+        调用方 MUST 先于 ``_diff_specs`` 调用本方法（同一锁、同一轮读数）：
+        收缩判据复用 ``_build_known_snapshot`` 的「上一轮读数」锚
+        ``_last_read_specs_count``，而后于 diff 调用则锚已被本轮刷新、骤减
+        判据恒为假、守卫永不触发。
         """
         if not current_specs:
             if self._empty_changes_registry():
@@ -1609,6 +1619,26 @@ class EventBus:
                 self._tasks_wake_list = {}
                 self._tasks_wake_checksums.clear()
                 self._tasks_wake_read_failed.clear()
+            return
+        # 非空残缺读守卫（code-review item f9f8ee35506c，判据与
+        # _build_known_snapshot 的回缩守卫同款，须同步演进）：本轮读数较
+        # 「上一轮读数」锚骤减过半视为外部残缺写中间态而非权威删除——
+        # 照常重建会移出既有名单条目并摘除其 checksum 登记（恢复后按
+        # 「首见」重新登记不触发），保留既有名单待下一轮读数持平时放行
+        # 收敛。bool(prev_read_count) 同快照守卫的冷启动旁路口径（锚为 0
+        # 时不判收缩）；锚在本方法调用后的 _diff_specs 内刷新（调用序契约
+        # 见 docstring），本方法不自行维护锚。
+        if (
+            self._tasks_wake_list
+            and self._last_read_specs_count
+            and len(current_specs) * 2 < self._last_read_specs_count
+        ):
+            self.logger.warning(
+                "event_bus",
+                f"STATE.md 读出条目数骤减（{self._last_read_specs_count} → "
+                f"{len(current_specs)}，可能为外部残缺写中间态）：跳过本轮"
+                f"唤醒名单重建，保留既有名单待下一轮确认",
+            )
             return
         wake: Dict[str, dict] = {}
         for name, entry in current_specs.items():
@@ -1875,15 +1905,19 @@ class EventBus:
             # 持锁重读盘上最新状态再 diff（见 docstring，code-review item
             # 8780d9734a12），避免调用方锁外预读的陈旧快照产生逆向迁移事件。
             current_specs = self.state_machine.read_all()
-            events, accepted_names, hook_events, testing_transitions = (
-                self._diff_specs(current_specs)
-            )
             # tasks.md 唤醒名单随每轮 diff 刷新（evo-promotion-lint-wakeup
             # 2.1）：与 _known_specs 同一读数、同一临界区，整体替换名单；
             # 空读降级轮不按读数刷新（_refresh_tasks_wake_list 自守卫：
             # 疑似截断保留名单待下一轮确认、合法空态收敛清空，口径同
-            # _diff_specs 空读守卫）。
+            # _diff_specs 空读守卫）。先于 _diff_specs 调用（code-review
+            # item f9f8ee35506c）：名单的残缺读守卫复用快照侧「上一轮读数」
+            # 锚 _last_read_specs_count，若后于 diff 调用则锚已被
+            # _build_known_snapshot 刷新为本轮读数、骤减判据恒为假——
+            # 先消费后刷新，名单与快照两侧对同一轮残缺读数守卫口径一致。
             self._refresh_tasks_wake_list(current_specs)
+            events, accepted_names, hook_events, testing_transitions = (
+                self._diff_specs(current_specs)
+            )
 
         # Hook 分发（锁外，code-review item 592f948a8b25）：锁内只采集事件，
         # 此处按采集顺序逐条派发。保持原相对顺序——diff 循环内 hook 原本即
