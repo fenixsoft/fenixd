@@ -520,11 +520,24 @@ class SpecIntegrityGate:
             if age is None or age < GHOST_ENTRY_FRESHNESS_MINUTES:
                 # 条件 3 不成立：新条目豁免 / 判龄失败保守不清退
                 continue
+            # 条件 6 冻结豁免（f58f32025420）：blocked / frozen=True 条目待
+            # 人工处置，不可被结构性清退（冻结语义唯一出路是人工解冻）；
+            # 入 skipped 留痕、frozen_hold 子清单单列（告警侧标注「已冻结
+            # 待人工」并与非法名条目的升级口径区分）。判定置于条件 4 框架
+            # 锚定豁免之前（49cc796374e2）：与 reclaim 锁内复核谓词
+            # _removal_allowed（终态→冻结→锚定）同序，保证「既冻结又锚定」
+            # 条目一致归入 frozen_hold、按冻结通道措辞告警，不被锚定分支
+            # 抢先归入 anchored 误标「在途正常形态」。
+            if status == SpecStatus.BLOCKED or bool(entry.get(FROZEN_FIELD)):
+                skipped.append(name)
+                frozen_hold.append(name)
+                continue
             # 条件 4 框架锚定豁免（216a09577e1a）：锚点判定零 IO，置于 git
             # 子进程探测之前——命中即免一次 ``git log --all``（同步节约
             # f07703eed1e6 的探测预算）。可空字段解析（StateParser nullable
             # 归一清单）保证 implementer_run/branch 读回 None 或真实值，
-            # ``str(x or "")`` 口径对齐 budget 锚点读取先例。
+            # ``str(x or "")`` 口径对齐 budget 锚点读取先例。（冻结豁免已
+            # 先行分流，本分支只承接未冻结的锚定条目）
             if (
                 str(entry.get("implementer_run") or "").strip()
                 or str(entry.get("branch") or "").strip()
@@ -535,14 +548,6 @@ class SpecIntegrityGate:
                 # _send_ghost_reclaim_alert 的 anchored 区分）
                 skipped.append(name)
                 anchored.append(name)
-                continue
-            # 条件 6 冻结豁免（f58f32025420）：blocked / frozen=True 条目待
-            # 人工处置，不可被结构性清退（冻结语义唯一出路是人工解冻）；
-            # 入 skipped 留痕、frozen_hold 子清单单列（告警侧标注「已冻结
-            # 待人工」并与非法名条目的升级口径区分）
-            if status == SpecStatus.BLOCKED or bool(entry.get(FROZEN_FIELD)):
-                skipped.append(name)
-                frozen_hold.append(name)
                 continue
             if git_probe_over_budget:
                 # 条件 5 预算已耗尽：剩余候选本轮跳过探测、保守不清退，下轮
