@@ -259,6 +259,20 @@ class TestRejectDirection:
                               "url": "http://127.0.0.1:6000/api/other"}], [])
         assert not prove_scenario_fix([old], [new]).passed
 
+    def test_expect_network_brace_quantifier_tail_rejects(self):
+        # 模式包含旧模式的花括号量词化扩写（abc→abc{1,}）文本子串成立
+        # 而匹配面是旧模式超集（abcc 等新入集），与 */+ 量词头同族，
+        # 按 relax 拒（宁误拒不误放）
+        old = _web("web-1", [_nav(), {
+            "action": "click", "target": ".filter",
+            "expect_network": {"url_pattern": "re:abc"},
+        }], [])
+        new = _web("web-1", [_nav(), {
+            "action": "click", "target": ".filter",
+            "expect_network": {"url_pattern": "re:abc{1,}"},
+        }], [])
+        assert not prove_scenario_fix([old], [new]).passed
+
 
 # ── 3. B1 合规化 carve-out（事故主形态）──────────────────────────────
 

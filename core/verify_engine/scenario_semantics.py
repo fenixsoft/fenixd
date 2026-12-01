@@ -17,10 +17,12 @@ Arbiter 救回工具箱 T1（场景鲁棒性修复）的机械门：对修复前
   量剥除后仅剩括号残片、无锚定 token——不作包含判定，径按 relax）、
   等待时序调整、文案注记（引号字面变体）、端口/宿主重绑定、query 参数
   变更（剥 query 设计豁免）= neutral。
-- 输入/请求载荷改写 = relax：type/select 步骤的 value（键入/选择内容）
-  与 http_request 步骤的 body（请求体）在成对步骤上改写未经证明收紧
-  即拒——载荷本体是步骤对生产端作用面的承载（body 同时入 _step_text
-  采集面，破坏性形态识别与生产端点判定随之可见）。
+- 输入/请求载荷改写 = relax：type/select 步骤的 value（键入/选择内容）、
+  mock_api 步骤的 value（被拦截接口的模拟响应体）、dialog 步骤的 value
+  （accept/dismiss 对话框处理意图）与 http_request 步骤的 body（请求体）
+  在成对步骤上改写未经证明收紧即拒——载荷本体是步骤对生产端作用面的
+  承载（body 同时入 _step_text 采集面，破坏性形态识别与生产端点判定
+  随之可见）。
 - 断言语义定位字段（json_path/selector/url）变更 = 断言换靶（旧检查点删除
   + 新落点按旧期望）= relax；仅 timeout 等真形态字段变更 = neutral。
 - expect_network 守卫差异在成对步骤上一律三分类（含 click/send 等
@@ -335,6 +337,16 @@ _WRITE_METHODS = {"post", "put", "patch", "delete"}
 # web 词表中 value 承载输入载荷（键入/选择内容）的动作：成对比较时目标
 # 未变也不豁免 value 改写——键入内容常是后续确认点击的副作用载荷。
 _INPUT_PAYLOAD_ACTIONS = frozenset({"type", "select"})
+# 载荷 relax 面全集（与 _INPUT_PAYLOAD_ACTIONS 的并集；下列动作的 value
+# 同样承载载荷/作用面本体，与文件头「载荷本体改写未经证明收紧即拒」
+# 同一判定哲学）：
+# - mock_api 的 value 是被拦截接口的模拟响应体（browser.py mock_api 分支
+#   以 value 为 fulfill 响应体）——把 mock 从错误分支改写到成功分支即让
+#   后续断言恰好通过而产品未动；
+# - dialog 的 value 是对话框处理意图（accept/dismiss，browser.py dialog
+#   分支以 value 为处理模式）——accept→dismiss 把确认/提交翻转为取消，
+#   场景对生产端的作用面随之改写。
+_PAYLOAD_VALUE_ACTIONS = _INPUT_PAYLOAD_ACTIONS | {"mock_api", "dialog"}
 _GUARD_STEP_ACTIONS = {"wait", "mock_api", "seed"}
 _NOTE_ONLY_KEYS = {"note", "desc", "description", "help", "comment"}
 _EXPECT_KEYS = {"expected", "mode"}
@@ -554,13 +566,15 @@ def _compare_expect_network(old: dict, new: dict) -> Optional[Tuple[str, str]]:
         # 此不可用——url 型模式于固定语料的匹配集恒为空集，子集关系
         # 退化为恒真——改对扩展片段做保守结构判定：片段含交替分支
         # （``|``，语言并入新分支或组内交替不可比）或以量词开头
-        # （``*``/``+``/``?`` 把旧模式尾 token 改为零次以上重复，匹配面
-        # 扩大或不可证收窄）即按 relax 出账；其余（字面/字符类/记录级
-        # 路径锚定延伸）维持收紧口径。残留边界：非交替、非量词头的
-        # 语言扩写形态（如换更宽字符类）不可见，与文件头语料代理不完备
+        # （``*``/``+``/``?`` 与花括号量词 ``{m,}`` 同族——把旧模式尾
+        # token 量词化，``abc``→``abc{1,}`` 文本子串成立而匹配面是旧模式
+        # 超集（abcc 等新入集），匹配面扩大或不可证收窄；字面 ``{`` 开头
+        # 片段亦按本分支保守出账）即按 relax 出账；其余（字面/字符类/
+        # 记录级路径锚定延伸）维持收紧口径。残留边界：非交替、非量词头
+        # 的语言扩写形态（如换更宽字符类）不可见，与文件头语料代理不完备
         # 边界同源登记。
         tail = new_p[new_p.find(old_p) + len(old_p):]
-        if "|" in tail or tail[:1] in ("*", "?", "+"):
+        if "|" in tail or tail[:1] in ("*", "?", "+", "{"):
             return RELAX, ("expect_network 守卫交替扩写（模式包含旧模式但"
                            "扩展片段扩宽匹配面，收紧不可证）")
         return TIGHTEN, "expect_network 守卫收紧（模式包含旧模式）"
@@ -650,21 +664,22 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
         if old.get("target") != new.get("target"):
             cls, note = _compare_selector(str(old.get("target") or ""),
                                           str(new.get("target") or ""))
-            # 选择器判中性（字面变体/作用域收紧）不豁免同步骤的输入载荷
-            # 漂移：type/select 的 value 承载键入/选择内容（后续确认点击
-            # 的副作用载荷），载荷 relax 优先于选择器 neutral 出账，防
-            # target 改写到恰好判中性时遮蔽 value 改写绕过机械门。
-            if cls == NEUTRAL and action in _INPUT_PAYLOAD_ACTIONS \
+            # 选择器判中性（字面变体/作用域收紧）不豁免同步骤的载荷
+            # 漂移：value 承载载荷本体的动作（键入内容/mock 响应体/
+            # 对话框处理意图）改写时 relax 优先于选择器 neutral 出账，
+            # 防 target 改写到恰好判中性时遮蔽 value 改写绕过机械门。
+            if cls == NEUTRAL and action in _PAYLOAD_VALUE_ACTIONS \
                     and old.get("value") != new.get("value"):
-                return RELAX, "输入载荷（type/select value）改写未经证明收紧"
+                return RELAX, "载荷（value）改写未经证明收紧"
             return cls, note
-        # type/select 的 value 承载键入/选择内容（向确认输入框键入项目名/
-        # 确认文案等副作用载荷）：目标与断言全不变时改写键入内容即可改变
-        # 场景对生产端的实际作用面，与 run 步骤 stdin/value 改写按 relax
-        # 同型出账（先于守卫差异出口，防新增守卫遮蔽载荷 relax）。
-        if action in _INPUT_PAYLOAD_ACTIONS \
+        # value 承载载荷本体的动作（type/select 键入内容——向确认输入框
+        # 键入项目名/确认文案等副作用载荷、mock_api 模拟响应体、dialog
+        # 对话框处理意图）：目标与断言全不变时改写载荷即可改变场景对
+        # 生产端的实际作用面，与 run 步骤 stdin/value 改写按 relax 同型
+        # 出账（先于守卫差异出口，防新增守卫遮蔽载荷 relax）。
+        if action in _PAYLOAD_VALUE_ACTIONS \
                 and old.get("value") != new.get("value"):
-            return RELAX, "输入载荷（type/select value）改写未经证明收紧"
+            return RELAX, "载荷（value）改写未经证明收紧"
         # 目标未变不豁免守卫差异：守卫删除/改写即确认面收窄，与
         # http_request 分支同口径三分类（relax 已在统一前置短路）
         if guard is not None:
@@ -682,6 +697,12 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
                 or old.get("value") != new.get("value"):
             return RELAX, "探针脚本体（stdin/value）改写未经证明收紧"
         return guard or (NEUTRAL, "探针脚本内部改写（command 未变）")
+    # 无 target 步骤（dialog 属交互词表但不要求 target）先对账载荷 relax：
+    # value 承载载荷本体的动作改写不得落兜底「附属字段调整」中性放行，
+    # 与 target 分支载荷 relax 同口径（宁误拒不误放）。
+    if action in _PAYLOAD_VALUE_ACTIONS \
+            and old.get("value") != new.get("value"):
+        return RELAX, "载荷（value）改写未经证明收紧"
     return guard or (NEUTRAL, "步骤附属字段调整")
 
 
