@@ -21,6 +21,7 @@ export function truncateUtf8ByBytes(text: string, maxBytes: number): string {
     if (Buffer.byteLength(text.slice(0, mid), "utf-8") <= maxBytes) lo = mid;
     else hi = mid - 1;
   }
-  if (lo > 0 && lo < text.length && text.charCodeAt(lo - 1) >= 0xd800 && text.charCodeAt(lo - 1) < 0xdc00) lo -= 1;
+  // 仅当前驱是高位代理且后继确为低位代理（成对被劈开）才回退；孤立高位代理按替换符计 3 字节，预算已含，保留之。
+  if (lo > 0 && lo < text.length && text.charCodeAt(lo - 1) >= 0xd800 && text.charCodeAt(lo - 1) < 0xdc00 && text.charCodeAt(lo) >= 0xdc00 && text.charCodeAt(lo) < 0xe000) lo -= 1;
   return text.slice(0, lo);
 }
