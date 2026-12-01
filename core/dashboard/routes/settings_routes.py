@@ -702,15 +702,25 @@ class H5SettingsRoutesMixin:
         # 900 秒）最终整文件落位 verify.yaml，手动保存落在 claude 读取之后、
         # 落位之前会被起草结果静默覆盖，反向则起草基于过期内容落位覆盖用户
         # 刚保存的修改。前端在途禁用只挂在回归卡片按钮上，此处服务端兜底：
-        # 复用 regression_routes 的 per-project 单飞锁做 .locked() 检测（键在
-        # _autodraft_lock 内 resolve，与 autodraft 端点同源命中），409 口径与
-        # /api/regression/autodraft 的在途拒绝同款（self._error）。
-        if _autodraft_lock(Path(project["path"])).locked():
-            self._error(409, "AI 正在生成回归配置，请稍后再保存")
+        # 复用 regression_routes 的 per-project 单飞锁（键在 _autodraft_lock
+        # 内 resolve，与 autodraft 端点同源命中）。旧实现 .locked() 探测通过
+        # 后即放行写入，检测与落盘之间有竞态窗口（code-review item
+        # cc484080a4b6）：窗口内 autodraft 端点可拿到锁基于旧内容起草，落位
+        # 仍覆盖用户刚保存的修改。现改为 acquire(blocking=False) 真互斥——
+        # 拿不到锁（起草确在途）按 /api/regression/autodraft 的在途拒绝同款
+        # 口径 409（self._error）；拿到锁则覆盖整个 _write_project_doc 落盘
+        # 过程持锁、finally 释放，窗口内发起的 autodraft 会在该锁上自然 409，
+        # 检测与写入成为原子（autodraft 端点自身行为不变）。
+        lock = _autodraft_lock(Path(project["path"]))
+        if not lock.acquire(blocking=False):
+            self._error(409, "该项目的 AI 生成正在进行中，请稍候")
             return
-        self._write_project_doc(
-            project, content, "verify.yaml", validate=_validate_verify_yaml
-        )
+        try:
+            self._write_project_doc(
+                project, content, "verify.yaml", validate=_validate_verify_yaml
+            )
+        finally:
+            lock.release()
 
 
     def _api_verify_yaml_template(self) -> None:
