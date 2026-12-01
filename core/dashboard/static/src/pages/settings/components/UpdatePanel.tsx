@@ -185,7 +185,14 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     }
   }, [intl, message]);
 
+  // 「立即检查」重入守卫（同 mirrorInFlight 口径）：checking state 渲染生效
+  // 存在调度间隙，同帧双击可并发两个 checkUpdate 请求（检查触发后端执行，
+  // 重复触发只能靠后端锁兜底）——ref 同帧写读原子短路，state 只负责视觉态。
+  const checkInFlight = useRef(false);
+
   const handleCheck = useCallback(async () => {
+    if (checkInFlight.current) return;
+    checkInFlight.current = true;
     setChecking(true);
     try {
       const res = await checkUpdate();
@@ -198,6 +205,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     } catch (e) {
       message.error(intl.formatMessage({ id: 'ops.update.checkRequestFailed' }, { reason: e instanceof ApiError ? e.message : intl.formatMessage({ id: 'ops.update.networkError' }) }));
     } finally {
+      checkInFlight.current = false;
       setChecking(false);
     }
   }, [intl, message]);
@@ -463,6 +471,15 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                   {plugins?.remote_version && <span>← {plugins.remote_version}</span>}
                   {formTag(plugins?.form)}
                   {availabilityTag(plugins)}
+                  {fw?.form === 'source' && plugins?.form !== 'source'
+                    && plugins?.update_available && plugins?.remote_version && (
+                    // source 框架形态下「一键更新」不渲染（apply 编排对 source
+                    // 形态框架边硬失败收口），插件可更新标签旁补手动更新指引，
+                    // 消除「显示可更新却无处可更」死角（code-review 1daf10db557f）
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {intl.formatMessage({ id: 'ops.update.pluginManualHint' })}
+                    </Typography.Text>
+                  )}
                 </Space>
               ),
             },

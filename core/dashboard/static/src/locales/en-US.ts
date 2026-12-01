@@ -1437,6 +1437,7 @@ export const enOverrides: Record<string, string> = {
   'ops.update.form.unknown': 'Unknown',
   'ops.update.avail.updateable': 'Update available → {version}',
   'ops.update.avail.latest': 'Up to date',
+  'ops.update.pluginManualHint': 'Framework is a source checkout; update plugins manually',
   'ops.update.checkDone': 'Check finished',
   'ops.update.checkFailed': 'Check failed: {reason}',
   'ops.update.unknownReason': 'unknown reason',
