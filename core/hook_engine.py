@@ -376,18 +376,29 @@ def _run_git(args: List[str], cwd: Path) -> subprocess.CompletedProcess:
     超时仍抛 TimeoutExpired（与 subprocess.run 同契约，调用方按
     SubprocessError 记失败）。
     """
-    proc = pal.spawn_detached(
-        ["git"] + args,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        # 非 UTF-8 输出以替换符容错解码，不抛 UnicodeDecodeError：各动作的
-        # 捕获口径为 (SubprocessError, OSError)，解码异常会穿到通用兜底、
-        # 使审计归因降级为「hook 执行异常」而非具体 git 段失败
-        errors="replace",
-        new_session=True,
-    )
+    try:
+        proc = pal.spawn_detached(
+            ["git"] + args,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            # 非 UTF-8 输出以替换符容错解码，不抛 UnicodeDecodeError：各动作的
+            # 捕获口径为 (SubprocessError, OSError)，解码异常会穿到通用兜底、
+            # 使审计归因降级为「hook 执行异常」而非具体 git 段失败
+            errors="replace",
+            new_session=True,
+        )
+    except ValueError as e:
+        # argv 含 NUL 字节（手改 config.yaml 的 "\0" 转义漏进 paths/message 等）
+        # 时 subprocess 在 exec 前抛 ValueError，非 OSError：各调用方捕获面
+        # (SubprocessError, OSError) 不含之，会穿 _execute_one 通用兜底、使
+        # 审计归因降级为「hook 执行异常」而非具体 git 段失败。收敛为失败
+        # CompletedProcess，让各调用方按既有「git <段> 失败」文案归因（口径
+        # 同 _action_shell 对 env NUL 的「配置非法（不执行）」拦截）
+        return subprocess.CompletedProcess(
+            ["git"] + args, -1, "", f"git 参数配置非法（不执行）: {e}"
+        )
     try:
         out, err = proc.communicate(timeout=60)
     except subprocess.TimeoutExpired:
@@ -1813,6 +1824,13 @@ class HookEngine:
                 return STATUS_FAILURE, f"{detail}{('：' + tail) if tail else ''}"
         except OSError as e:
             return STATUS_FAILURE, f"shell 执行失败: {e}"
+        except ValueError as e:
+            # env/argv 含 NUL 字节（手改 config.yaml 的 "\0" 转义漏进 command、
+            # 外部写入的 error 字段等）时 subprocess 在 exec 前抛 ValueError，
+            # 非 OSError：穿 _execute_one 通用兜底会使审计归因降级为「hook 执行
+            # 异常」而非具体 shell 失败，按「配置非法（不执行）」局部拦截（口径
+            # 同 _action_webhook 执行侧复检与 validate_hook_entry）
+            return STATUS_FAILURE, f"shell 配置非法（含 NUL 等非法参数，不执行）: {e}"
         if proc.returncode != 0:
             return STATUS_FAILURE, (
                 f"退出码 {proc.returncode}: {_tail_combined(out, err)}"
