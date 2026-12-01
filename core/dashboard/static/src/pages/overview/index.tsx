@@ -125,6 +125,35 @@ export default function OverviewPage() {
     };
   }, [load]);
 
+  // 主体三态分支（加载中/数据/空）抽局部函数按 if/else 返回（code-review
+  // item 0f1b0be7332c）：消除 alternate 内再嵌判定的链式三元，后续增加
+  // 「失败且无数据」类分支时按分支扩展、不再改写链。
+  const renderBody = () => {
+    if (loading && !data) {
+      return (
+        <Card>
+          <div style={{ textAlign: 'center', padding: 48 }}>
+            <Spin size="large" />
+          </div>
+        </Card>
+      );
+    }
+    if (data) {
+      return (
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <IntroduceRow totals={data.totals} tokenRecent={data.token_usage?.recent ?? []} />
+          <ProjectTable
+            projects={data.projects}
+            onChanged={() => void load()}
+            onProjectRemoved={removeProjectLocal}
+            onProjectSettle={settleProjectLocal}
+          />
+        </Space>
+      );
+    }
+    return null;
+  };
+
   return (
     // overview-page 标记类：页级 chrome 作用域挂点（settings-page 同族模式），
     // global.less 借 :has() 定向 ant-layout-content 顶衬（2026-11-05 顶呼吸带）
@@ -160,23 +189,7 @@ export default function OverviewPage() {
         />
       ) : null}
 
-      {loading && !data ? (
-        <Card>
-          <div style={{ textAlign: 'center', padding: 48 }}>
-            <Spin size="large" />
-          </div>
-        </Card>
-      ) : data ? (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <IntroduceRow totals={data.totals} tokenRecent={data.token_usage?.recent ?? []} />
-          <ProjectTable
-            projects={data.projects}
-            onChanged={() => void load()}
-            onProjectRemoved={removeProjectLocal}
-            onProjectSettle={settleProjectLocal}
-          />
-        </Space>
-      ) : null}
+      {renderBody()}
       </PageContainer>
     </div>
   );

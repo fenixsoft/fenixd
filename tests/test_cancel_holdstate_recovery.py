@@ -112,6 +112,9 @@ class CancelFinalizeMarkerContract(unittest.TestCase):
         ("core/pm_engine/verification/escalation.py",
          "人工取消 hold-state（与 pipeline.py",
          "reroute-judge"),
+        ("core/pm_engine/verification/pipeline.py",
+         "人工取消 hold-state（item 21d58d557f9b，证据校验重派车道",
+         "evidence-retry"),
     ]
     # 断言窗口：锚点行起向后 WRITE_POINT_WINDOW 行。
     # 覆盖表内最大偏移 +20 并留 5 行余量；若未来某写点与锚点距离拉大
@@ -175,6 +178,10 @@ class CancelFinalizeMarkerContract(unittest.TestCase):
         （基线 8→7：2026-10-14 code-review item 04f7f14b2b54 三让位分支
         收敛 _yield_on_agent_failure 单源，取消保持语义不变。
         基线 7→6：2026-10-15 item d2bce687564b plan 车道并入同一单源，
+        取消保持语义不变。
+        基线 6→7：2026-12-02 item 21d58d557f9b 证据校验重派车道
+        （_handle_verdict_evidence_rejection dispatch_cancelled 分支）补齐
+        取消保持持久化，与首派 _yield_on_agent_failure 写字段集合对齐，
         取消保持语义不变。）
         """
         root = Path(__file__).resolve().parent.parent / "core"
@@ -193,14 +200,14 @@ class CancelFinalizeMarkerContract(unittest.TestCase):
             sorted({rel for rel, _, _ in self.WRITE_POINTS}),
             "全库 hold-state 写点文件集合与锚点表不一致",
         )
-        # 写点总数恰好六处，与锚点表条目数互为印证
+        # 写点总数恰好七处，与锚点表条目数互为印证
         self.assertEqual(
-            sum(hits.values()), 6,
-            "全库 _cancelled_hold 写点总数非六处：新增/删除了写点而未同步锚点表",
+            sum(hits.values()), 7,
+            "全库 _cancelled_hold 写点总数非七处：新增/删除了写点而未同步锚点表",
         )
         self.assertEqual(
-            len(self.WRITE_POINTS), 6,
-            "锚点表条目数非六处：与全库写点总数不一致",
+            len(self.WRITE_POINTS), 7,
+            "锚点表条目数非七处：与全库写点总数不一致",
         )
 
 

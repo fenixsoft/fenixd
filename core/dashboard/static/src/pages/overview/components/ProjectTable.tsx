@@ -122,6 +122,17 @@ function ProjectCell({ p, pending, mobile }: { p: ProjectSummary; pending?: bool
       </div>
     );
   }
+  // 运行态胶囊：if/else 局部变量消除嵌套三元（code-review item 42f204476e6f）
+  let pillNode: ReactNode = null;
+  if (p.daemon === 'running') {
+    if (p.hosting === 'unmanaged') {
+      pillNode = <Pill tone="warning">{intl.formatMessage({ id: 'overview.ledger.runningUnmanaged' })}</Pill>;
+    } else {
+      pillNode = <Pill tone="good">{intl.formatMessage({ id: 'common.status.running' })}</Pill>;
+    }
+  } else if (p.daemon === 'stopped') {
+    pillNode = <Pill tone="warning">{intl.formatMessage({ id: 'overview.ledger.stopped' })}</Pill>;
+  }
   const kids = [
     <div key="id" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
       <span
@@ -142,15 +153,7 @@ function ProjectCell({ p, pending, mobile }: { p: ProjectSummary; pending?: bool
       >
         {p.name}
       </span>
-      {p.daemon === 'running' ? (
-        p.hosting === 'unmanaged' ? (
-          <Pill tone="warning">{intl.formatMessage({ id: 'overview.ledger.runningUnmanaged' })}</Pill>
-        ) : (
-          <Pill tone="good">{intl.formatMessage({ id: 'common.status.running' })}</Pill>
-        )
-      ) : p.daemon === 'stopped' ? (
-        <Pill tone="warning">{intl.formatMessage({ id: 'overview.ledger.stopped' })}</Pill>
-      ) : null}
+      {pillNode}
       {p.discovered ? <Pill tone="muted">{intl.formatMessage({ id: 'overview.ledger.discovered' })}</Pill> : null}
       {pending ? <Tag color="processing" style={{ marginInlineEnd: 0 }}>{intl.formatMessage({ id: 'overview.ledger.processing' })}</Tag> : null}
     </div>,
@@ -502,6 +505,14 @@ export default function ProjectTable({
 
   // ── 桌面形态（镜像 v2 ProjectPanel：台账表格磁贴）──
   const ledgerWidths = narrowLedger ? LEDGER_WIDTHS.narrow : LEDGER_WIDTHS.wide;
+  // 台账数据列共享渲染（code-review item 4e1f76faa0d7）：问题/活跃两列共用，
+  // 改色只动一处
+  const renderStatNum = (v: number, p: ProjectSummary, alertColor: string) => {
+    if (rowUnavailable(p)) {
+      return <DashCell />;
+    }
+    return <NumCell v={v} color={v > 0 ? alertColor : undefined} />;
+  };
   const columns: ColumnsType<ProjectSummary> = [
     {
       title: intl.formatMessage({ id: 'overview.ledger.colProject' }),
@@ -548,14 +559,14 @@ export default function ProjectTable({
       dataIndex: 'problems',
       width: ledgerWidths.problems,
       align: 'center',
-      render: (v, p) => (rowUnavailable(p) ? <DashCell /> : <NumCell v={v} color={v > 0 ? OV_ERROR : undefined} />),
+      render: (v, p) => renderStatNum(v, p, OV_ERROR),
     },
     {
       title: intl.formatMessage({ id: 'overview.ledger.colActiveRuns' }),
       dataIndex: 'active_runs',
       width: ledgerWidths.activeRuns,
       align: 'center',
-      render: (v, p) => (rowUnavailable(p) ? <DashCell /> : <NumCell v={v} color={v > 0 ? OV_WARNING : undefined} />),
+      render: (v, p) => renderStatNum(v, p, OV_WARNING),
     },
     {
       title: intl.formatMessage({ id: 'common.actions' }),

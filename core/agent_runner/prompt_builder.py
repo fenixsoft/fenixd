@@ -1332,7 +1332,13 @@ class PromptBuilder:
             # 问题，键在但 None 时回退 line，仍缺再回退 "?"。
             start_line = f.get("start_line")
             if start_line is None:
-                start_line = f.get("line", "?")
+                # 第二级同为显式 None 判定（code-review item 209491466bb2）：
+                # .get 缺省值仅在键缺席时生效，line 键在但值也是 None 时
+                # 仍会取到 None 渲染「path:None」——兜底到 "?" 兑现注释
+                # 声称的完整回退链。
+                start_line = f.get("line")
+                if start_line is None:
+                    start_line = "?"
             category = str(f.get("category") or "general")
             severity = str(f.get("severity") or "info")
             content = str(f.get("content") or f.get("description") or "").strip()
@@ -1819,11 +1825,15 @@ class PromptBuilder:
         # 截断注记（code-review item 38856360a5ad）：与上方降级原文分支及
         # _prev_error_section 同口径——超限注明原文总字数，不让重派 agent
         # 无从感知诊断证据缩水。
-        attr_raw = str(diag.get("attribution") or "")
+        # attribution / conclusion 归一（code-review item 8f72c70e843f）：与
+        # 下方 terminal / tasks_checked（cf0ae2a07e93）同口径经 _str_field
+        # 归一后再截断，消除同函数内两套取值口径并存——裸 str() 对嵌套
+        # dict/list 脏值会以 Python repr 形态渲染进重派提示词。
+        attr_raw = _str_field(diag.get("attribution"))
         attr = attr_raw[:500]
         if len(attr_raw) > 500:
             attr += f"\n…（原文共 {len(attr_raw)} 字，已尾部截断）"
-        conc_raw = str(diag.get("conclusion") or "")
+        conc_raw = _str_field(diag.get("conclusion"))
         conc = conc_raw[:800]
         if len(conc_raw) > 800:
             conc += f"\n…（原文共 {len(conc_raw)} 字，已尾部截断）"

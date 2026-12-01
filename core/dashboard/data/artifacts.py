@@ -32,6 +32,16 @@ def _is_empty_value(val: str) -> bool:
     return v in _EMPTY_VALUE_MARKERS or bool(re.fullmatch(r"[-—]+", v))
 
 
+def _is_count_value(val: str) -> bool:
+    """纯计数门（表格折叠与兜底计数两路共用，code-review item 4da126735812）。
+
+    值须为纯数字（容一个加号前缀，对齐行内计数字符类 [＋+]；小数容之无害）。
+    兜底搜索捕获组字符类含字母 N/A 与分隔符、且无行尾锚定（「通过：NA」
+    「通过：A/」可命中），命中值须过本门再入桶，防非计数形态折进 summary。
+    """
+    return bool(re.fullmatch(r"[＋+]?[0-9]+(?:[.][0-9]+)?", val.strip()))
+
+
 # fix-deferred-findings CYC-1：parse_verify_progress 已迁入中性模块
 # core.signals（pm_engine 侧消费点不再反向 import dashboard.data），
 # 此处 re-export 保住既有门面导入路径。
@@ -188,9 +198,11 @@ def _fold_summary(summary: dict, key: str, val: str) -> dict:
     # 「| 错误 | 页面白屏 |」）首列恰与计数键同名时，第二列自由文本会被原样折进
     # summary 污染契约。收紧为「键 | 计数」形态才入桶：值须为纯数字（容一个
     # 加号前缀，对齐行内计数字符类 [＋+]；小数容之无害）；占位空值已由上方
-    # 排除表先行放行（保持 None=「未知/不展示」语义），行内 m4 与兜底两路的值
-    # 本就被字符类限定为计数形态，此门对它们仅是冗余防线。
-    if not re.fullmatch(r"[＋+]?[0-9]+(?:[.][0-9]+)?", val.strip()):
+    # 排除表先行放行（保持 None=「未知/不展示」语义）。门体单源在
+    # _is_count_value（code-review item 4da126735812），兜底路同过此门——
+    # 其捕获组字符类含字母 N/A 与分隔符，「兜底路仅是冗余防线」的原表述
+    # 与实现不符，已废弃。
+    if not _is_count_value(val):
         return summary
     k = key.lower()
     k = re.sub(r"[（(][^（）)]*[）)]", "", k)
@@ -458,7 +470,13 @@ def parse_verdict(project_root, spec_name) -> dict:
             # 捕获后由下方共享排除表过滤（原字符类不含时该项在兜底路不可达）
             mm = re.search(rf"{pat}\s*[：:]\s*([\dN/A\-＋+—.]+)", content, re.I)
             if mm and not _is_empty_value(mm.group(1)):
-                summary[field] = mm.group(1).strip()
+                # 兜底命中同过 _fold_summary 纯计数门（code-review item
+                # 4da126735812）：捕获字符类含字母 N/A 与分隔符且无行尾锚定，
+                # 「通过：NA」等非计数形态原样折进 summary 会让前端
+                # parseInt 得 NaN。
+                _val = mm.group(1).strip()
+                if _is_count_value(_val):
+                    summary[field] = _val
 
     # 解析全空兜底（code-review item cbb6ceca33da）：md 在盘且可读但内容为
     # 空/截断/方言不符（写侧崩溃留下的半截文件）时，status 空串、conclusion

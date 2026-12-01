@@ -1113,6 +1113,82 @@ class QQQueueMixin:
                 self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
         self._pm.logger.warning("pm_engine", warn_label)
 
+    def _enforce_impl_lane_gates(self, spec_name: str, agent_type: str,
+                                 base_prio, entry_to_dispatch) -> bool:
+        """实现车道（implementer / fast-track）派发前闸门单一落点（code-review
+        item 1022e2dd6c28）。
+
+        预算闸门 + 内容完整性闸门 + transition 到 implementing 返回值校验——
+        两车道逐字同构（历史差异仅 agent_type 字面量与日志文案），收敛单一
+        落点防一侧改守卫/回滚口径另一侧漏改（56f9ada1dd67、d2e6133109ff 等
+        修复即需两处同步）。
+
+        任一闸门命中/校验失败：锁内退还准入并回滚槽位记账，返回 False——
+        caller MUST ``suppressed.add`` 抑制本调用内重选并 continue；返回
+        True 放行派发。调用点位于出锁段受保护段内，助手内异常沿原路径由
+        caller 的闸门异常兜底分流回滚，与提取前行为一致。
+        """
+        # add-fail-counter-budget D2：派发前预算闸门。
+        # 已启动（_run_agent_worker 内已自增计数）的 run 不受此处影响，
+        # 仍会跑完 merge；本闸门只在「即将开启新一轮」时校验，避免无限重派。
+        # 闸门触发 → 不派发、状态置 blocked + 人工裁决告警，并回滚队列占用。
+        # 1.7：spec-review 不经本闸门（评审不消耗实现预算）；1.10：回滚
+        # 点只对实现车道可达，不会误减评审的 _active_reviews。
+        if self._pm._check_impl_budget_exhausted(spec_name):
+            with self._queue_lock:
+                # 准入已在本拍 pop 前消费（code-review item
+                # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
+                # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
+                self._pm._transient_unseal_recredit()
+                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
+            # 命中即本调用抑制该条目重选（与内容完整性闸门同款防御，
+            # code-review item 56f9ada1dd67）：常态下闸门经
+            # freeze_for_human 置 blocked 后由状态守卫拦截不热旋，
+            # 但冻结写盘失败路径不抛异常、闸门仍判耗尽——无抑制时
+            # 同一调用内 pop→命中→回滚入队→再 pop 热旋。
+            return False
+        # add-spec-content-integrity-gate：派发前内容完整性闸门。
+        # 空 spec 目录（无 proposal/design/tasks/specs）冻结派发，
+        # 不烧预算；与预算闸门同层并列，复用回滚范式。
+        if self._pm._check_spec_content_missing(spec_name):
+            with self._queue_lock:
+                # 准入已在本拍 pop 前消费（code-review item
+                # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
+                # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
+                self._pm._transient_unseal_recredit()
+                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
+            # 命中即本调用抑制该条目重选（守卫三同款，抑制自己 ≠
+            # 阻塞他人）。「已交付未落盘」形态不冻结 spec（仍 ready），
+            # 无抑制时同一调用内 pop→命中→回滚入队→再 pop 无限热旋，
+            # 调用方线程挂死（code-review item ff79ebdb12d6）。
+            return False
+        # 修复重派时状态已是 implementing（同态转换非法），跳过 transition。
+        # fix-observability-gaps 2.2：自动派发来源（run 尚未派发，
+        # trigger_run_id 暂无，派发完成后由收口路径写 run context）
+        # transition 返回值校验（code-review item 7493ec682a9b，
+        # 对齐既有收口 f3a8a1249ede/a5e1c9319ad4 同型守卫）：读态
+        # 与转移之间被并发冻结/推进时返回 False——失败即不再启动
+        # run（否则只靠 frozen_terminated 监督兜底，白烧一轮 run
+        # 加一轮异常收尾），条目回滚重新入队待下轮重派，状态守卫
+        # 自然拦截（与出锁段异常兜底同款分流回滚）。
+        cur_status = (self._pm.state_machine.read_one(spec_name) or {}).get("status")
+        if cur_status != "implementing":
+            if not self._pm.state_machine.transition(
+                spec_name, "implementing",
+                trigger_run_id=None, agent_type=agent_type, channel="auto",
+            ):
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"{agent_type} 派发 transition 到 implementing 失败"
+                    f"（并发写者已推进/冻结），回滚槽位保留条目: "
+                    f"{spec_name}",
+                )
+                with self._queue_lock:
+                    self._pm._transient_unseal_recredit()
+                    self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
+                return False
+        return True
+
     # ── provider 配额冻结闸门与汇总告警（evo-quota-reset-dispatch-freeze 2.1）──
 
     def _quota_frozen_candidates(self, spec_name: str, agent_type: str):
@@ -1130,7 +1206,11 @@ class QQQueueMixin:
         if runner is None:
             return None
         try:
-            chain = runner._get_agent_model_assignment(agent_type) or []
+            # 候选链取公开门面 provider_chain_assignment（code-review item
+            # 6a442ce3f62c）：不穿透私有链，与下方 provider_chain_freeze_report
+            # 同为 runner 门面单跳调用——私有实现重命名/调整签名时本闸门的
+            # 唯一防线不再是 fail-open except。
+            chain = runner.provider_chain_assignment(agent_type) or []
             if not chain:
                 return None
             # 冻结画像单源在 provider_circuit.chain_freeze_report（与链选择
@@ -1853,122 +1933,20 @@ class QQQueueMixin:
                         continue
 
                 # Update state to in-progress
-                if agent_type == "implementer":
-                    # add-fail-counter-budget D2：派发前预算闸门。
-                    # 已启动（_run_agent_worker 内已自增计数）的 run 不受此处影响，
-                    # 仍会跑完 merge；本闸门只在「即将开启新一轮」时校验，避免无限重派。
-                    # 闸门触发 → 不派发、状态置 blocked + 人工裁决告警，并回滚队列占用。
-                    # 1.7：spec-review 不经本闸门（评审不消耗实现预算）；1.10：回滚
-                    # 点只对 implementer 可达，不会误减评审的 _active_reviews。
-                    if self._pm._check_impl_budget_exhausted(spec_name):
-                        with self._queue_lock:
-                            # 准入已在本拍 pop 前消费（code-review item
-                            # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
-                            # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
-                            self._pm._transient_unseal_recredit()
-                            self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                        # 命中即本调用抑制该条目重选（与内容完整性闸门同款防御，
-                        # code-review item 56f9ada1dd67）：常态下闸门经
-                        # freeze_for_human 置 blocked 后由状态守卫拦截不热旋，
-                        # 但冻结写盘失败路径不抛异常、闸门仍判耗尽——无抑制时
-                        # 同一调用内 pop→命中→回滚入队→再 pop 热旋。
+                # 派发前闸门单一落点（code-review item 1022e2dd6c28）：预算
+                # 闸门 + 内容完整性闸门 + transition 到 implementing 返回值
+                # 校验，implementer / fast-track 两车道逐字同构（历史差异仅
+                # agent_type 字面量与日志文案），收敛 _enforce_impl_lane_gates
+                # 单点防一侧改守卫/回滚口径另一侧漏改（56f9ada1dd67、
+                # d2e6133109ff 先例）。返回 False = 闸门命中/校验失败且已回滚
+                # 槽位记账：抑制本调用内重选（与提取前各分支同款防御）并继续
+                # 扫描。
+                if agent_type in ("implementer", "fast-track"):
+                    if not self._enforce_impl_lane_gates(
+                        spec_name, agent_type, base_prio, entry_to_dispatch,
+                    ):
                         suppressed.add((spec_name, agent_type))
                         continue
-                    # add-spec-content-integrity-gate：派发前内容完整性闸门。
-                    # 空 spec 目录（无 proposal/design/tasks/specs）冻结派发，
-                    # 不烧预算；与预算闸门同层并列，复用回滚范式。
-                    if self._pm._check_spec_content_missing(spec_name):
-                        with self._queue_lock:
-                            # 准入已在本拍 pop 前消费（code-review item
-                            # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
-                            # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
-                            self._pm._transient_unseal_recredit()
-                            self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                        # 命中即本调用抑制该条目重选（守卫三同款，抑制自己 ≠
-                        # 阻塞他人）。「已交付未落盘」形态不冻结 spec（仍 ready），
-                        # 无抑制时同一调用内 pop→命中→回滚入队→再 pop 无限热旋，
-                        # 调用方线程挂死（code-review item ff79ebdb12d6）。
-                        suppressed.add((spec_name, agent_type))
-                        continue
-                    # 修复重派时状态已是 implementing（同态转换非法），跳过 transition
-                    cur_status = (self._pm.state_machine.read_one(spec_name) or {}).get("status")
-                    if cur_status != "implementing":
-                        # fix-observability-gaps 2.2：自动派发来源（run 尚未派发，
-                        # trigger_run_id 暂无，派发完成后由收口路径写 run context）
-                        # transition 返回值校验（code-review item 7493ec682a9b，
-                        # 对齐既有收口 f3a8a1249ede/a5e1c9319ad4 同型守卫）：读态
-                        # 与转移之间被并发冻结/推进时返回 False——失败即不再启动
-                        # run（否则只靠 frozen_terminated 监督兜底，白烧一轮 run
-                        # 加一轮异常收尾），条目回滚重新入队待下轮重派，状态守卫
-                        # 自然拦截（与出锁段异常兜底同款分流回滚）。
-                        if not self._pm.state_machine.transition(
-                            spec_name, "implementing",
-                            trigger_run_id=None, agent_type="implementer", channel="auto",
-                        ):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"implementer 派发 transition 到 implementing 失败"
-                                f"（并发写者已推进/冻结），回滚槽位保留条目: "
-                                f"{spec_name}",
-                            )
-                            with self._queue_lock:
-                                self._pm._transient_unseal_recredit()
-                                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                            suppressed.add((spec_name, agent_type))
-                            continue
-                elif agent_type == "fast-track":
-                    # fast-track：与 implementer 同语义，派发即进入 implementing；
-                    # 失败打回重派时状态已是 implementing，跳过同态转换。
-                    if self._pm._check_impl_budget_exhausted(spec_name):
-                        with self._queue_lock:
-                            # 准入已在本拍 pop 前消费（code-review item
-                            # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
-                            # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
-                            self._pm._transient_unseal_recredit()
-                            self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                        # 命中即本调用抑制该条目重选（与内容完整性闸门同款防御，
-                        # code-review item 56f9ada1dd67）：常态下闸门经
-                        # freeze_for_human 置 blocked 后由状态守卫拦截不热旋，
-                        # 但冻结写盘失败路径不抛异常、闸门仍判耗尽——无抑制时
-                        # 同一调用内 pop→命中→回滚入队→再 pop 热旋。
-                        suppressed.add((spec_name, agent_type))
-                        continue
-                    # add-spec-content-integrity-gate：内容完整性闸门（fast-track 分支，
-                    # 与 implementer 同层并列；空 spec 冻结派发，不烧预算）。
-                    if self._pm._check_spec_content_missing(spec_name):
-                        with self._queue_lock:
-                            # 准入已在本拍 pop 前消费（code-review item
-                            # d2e6133109ff）：条目回滚即零 run 启动，MUST 退还
-                            # （探针名额/错峰节拍），否则空烧至观察窗空过/硬过期。
-                            self._pm._transient_unseal_recredit()
-                            self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                        # 命中即本调用抑制该条目重选（守卫三同款，抑制自己 ≠
-                        # 阻塞他人）。「已交付未落盘」形态不冻结 spec（仍 ready），
-                        # 无抑制时同一调用内 pop→命中→回滚入队→再 pop 无限热旋，
-                        # 调用方线程挂死（code-review item ff79ebdb12d6）。
-                        suppressed.add((spec_name, agent_type))
-                        continue
-                    cur_status = (self._pm.state_machine.read_one(spec_name) or {}).get("status")
-                    if cur_status != "implementing":
-                        # fix-observability-gaps 2.2：fast-track 自动派发来源
-                        # transition 返回值校验（code-review item 7493ec682a9b，
-                        # 与上方 implementer 分支同款收口）：并发冻结/推进时不再
-                        # 启动 run，条目回滚重新入队待下轮重派。
-                        if not self._pm.state_machine.transition(
-                            spec_name, "implementing",
-                            trigger_run_id=None, agent_type="fast-track", channel="auto",
-                        ):
-                            self._pm.logger.warning(
-                                "pm_engine",
-                                f"fast-track 派发 transition 到 implementing 失败"
-                                f"（并发写者已推进/冻结），回滚槽位保留条目: "
-                                f"{spec_name}",
-                            )
-                            with self._queue_lock:
-                                self._pm._transient_unseal_recredit()
-                                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-                            suppressed.add((spec_name, agent_type))
-                            continue
                 elif agent_type == "verifier":
                     # fix-observability-gaps 2.2：verifier 自动派发来源
                     # transition 返回值校验（code-review item 7493ec682a9b，与
@@ -4403,6 +4381,11 @@ class QQQueueMixin:
         self._archive_residue_selfheal_attempted.add(spec_name)
         scan = scan_archive_residue(self._pm.project_root)
         if scan.error:
+            # 名额归还（code-review item 179f0572dfee）：名额语义为「至多自动
+            # 尝试一次」而非「至多评估一次」——零自愈动作的早退路径退还名额，
+            # git status 探测瞬时失败不永久烧掉本 daemon 生命周期内该 spec 的
+            # 唯一自愈机会（否则此后入口早退、只能落人工熔断告警通道）。
+            self._archive_residue_selfheal_attempted.discard(spec_name)
             reason = f"评估失败（git status 探测失败）: {scan.error}"
             self._pm.logger.warning("pm_engine", f"归档残留自愈评估 '{spec_name}': {reason}")
             return False, reason
@@ -4415,6 +4398,9 @@ class QQQueueMixin:
             f"类外脏文件 {len(scan.non_spec_dirty)} 个",
         )
         if not authorized:
+            # 名额归还同上（code-review item 179f0572dfee）：判据未命中未做
+            # 任何自愈动作，不消耗名额。
+            self._archive_residue_selfheal_attempted.discard(spec_name)
             return False, f"判据未命中: {reason}"
         self._archive_selfheal_active.add(spec_name)
         try:

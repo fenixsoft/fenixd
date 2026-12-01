@@ -1288,6 +1288,26 @@ def _read_admin_disposition(disp_path: Path) -> dict:
         data["choice_payload"] = ""
     elif not isinstance(cp, str):
         data["choice_payload"] = str(cp)
+    # handoff/handoff_reason/status_after/suggested_choice/choice_id 同族归一
+    # （code-review item 77985587a794）：后续新增的 LLM 自由字段补齐
+    # 581c13c9a8f2「全部 LLM 产出字段在读取层收敛为 str」契约——管理员误把
+    # handoff 写成列表/对象时构造点 str(...) 曾产生 Python repr 形态（如
+    # "['arbiter']"），result_gate 的 strip().lower() 精确比对落空、转单通道
+    # 静默失效；status_after 同理在 escalation_chain 的 SpecStatus 精确匹配
+    # 落空、解冻不执行。口径与 problem/recommended_action 一致：list 逐元素
+    # str 换行合并、None 归一空串（构造点 ``or`` 兜底语义不变）、其余非 str
+    # 兜底 str()。
+    for _fld in (
+        "handoff", "handoff_reason", "status_after",
+        "suggested_choice", "choice_id",
+    ):
+        _v = data.get(_fld)
+        if isinstance(_v, list):
+            data[_fld] = "\n".join(str(x) for x in _v if x)
+        elif _v is None:
+            data[_fld] = ""
+        elif not isinstance(_v, str):
+            data[_fld] = str(_v)
     return data
 
 

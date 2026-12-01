@@ -516,6 +516,23 @@ class AdminAutoExecEngine:
                     f"spec '{spec or '（全局）'}' 连续自动执行已 {streak} 次"
                     f"（cap={cap}），转纯人工等待",
                 )
+            # 幂等补闭环不受 cap 熔断拦截（code-review item b896f0b4bc73）：
+            # 熔断上界的是副作用执行次数，纯记账性质的闭环写回须照常收敛——
+            # 前轮已执行成功但 _close_alert 写回失败的告警若被熔断拦住会长期
+            # 滞留 pending，且 _maybe_aging_escalate 对熔断态放行的「不自动
+            # 执行，等人工」老化文案对该已执行件失真。已 handled（含本轮补
+            # 闭环成功）的件下轮不再 pending 进入本路径。读失败按不可判定
+            # 静默跳过，下轮重试。
+            try:
+                _snap = self.store.read_all()
+                _fresh = self._fresh_record(alert_id, _snap)
+                if _fresh is not None and not _fresh.get("handled"):
+                    self._replay_close_from_trace(rec, alert_id, cid, _snap)
+            except Exception as e:  # noqa: BLE001 — 补闭环读失败下轮重试，不改熔断态返回
+                self.logger.debug(
+                    LOG_CHANNEL,
+                    f"告警 {alert_id} 熔断态补闭环本轮跳过: {type(e).__name__}: {e}",
+                )
             return False
         self._cap_fuse_logged.discard(spec)
         return self._execute(rec, cid, choice)
@@ -595,6 +612,43 @@ class AdminAutoExecEngine:
             break
         return count
 
+    def _replay_close_from_trace(self, rec, alert_id: str, cid, snapshot) -> str:
+        """幂等补闭环判定单点（code-review item b896f0b4bc73）。
+
+        该告警已有非 failed auto-policy 留痕（前轮已执行成功但闭环写回失败/
+        进程崩溃）时只补闭环、不重复副作用动作。snapshot 由调用方供给，
+        本方法不做读盘。返回：
+        - "closed"：已补闭环收口（含 _close_alert 与轮初快照 handled 同步）；
+        - "absent"：无留痕或留痕 result=failed——按原流程继续（failed 留痕
+          不拦重试也不补闭环，重试仍由判据④连续计数上界兜底）；
+        - "undecided"：留痕读失败——调用方按不可判定跳过本轮勿盲执行。
+        """
+        try:
+            prior = self._auto_exec_trace(alert_id, snapshot)
+        except Exception as e:  # noqa: BLE001 — 去重读失败按不可判定跳过（勿重复执行）
+            self.logger.warning(
+                LOG_CHANNEL,
+                f"告警 {alert_id} 执行留痕去重读失败本轮跳过: "
+                f"{type(e).__name__}: {e}",
+            )
+            return "undecided"
+        if (
+            prior is not None
+            and str(prior.get("result") or prior.get("status") or "") != "failed"
+        ):
+            action = str(prior.get("action_taken") or cid)
+            self.logger.info(
+                LOG_CHANNEL,
+                f"告警 {alert_id} 已有 auto-policy 执行留痕（前轮执行未闭环），"
+                f"跳过重复执行仅补闭环（action={action}）",
+            )
+            if self._close_alert(alert_id, action):
+                # 补闭环成功即同步轮初 pending 快照 handled 标记：同轮同
+                # SPEC 后续告警的判据③不再把已闭环件计为共存更高档 pending
+                rec["handled"] = True
+            return "closed"
+        return "absent"
+
     def _execute(self, rec, cid, choice) -> bool:
         """到点执行（2.2）：瞬时重读 → 单机器执行 → 留痕 → 闭环告警。"""
         alert_id = str(rec.get("id") or "")
@@ -633,32 +687,12 @@ class AdminAutoExecEngine:
         # 留痕→闭环间隙进程崩溃）——不重复执行有副作用动作，只按前轮动作
         # 幂等补闭环（_close_alert 对已闭环件幂等返回 False）。留痕写失败/
         # 崩溃发生在留痕落盘之前的更内层窗口无留痕可查，不在本判据覆盖面
-        # （不新增存储结构前提下的最大可收敛窗口）。
-        try:
-            prior = self._auto_exec_trace(alert_id, snapshot)
-        except Exception as e:  # noqa: BLE001 — 去重读失败按不可判定跳过（勿重复执行）
-            self.logger.warning(
-                LOG_CHANNEL,
-                f"告警 {alert_id} 执行留痕去重读失败本轮跳过: "
-                f"{type(e).__name__}: {e}",
-            )
-            return False
-        if (
-            prior is not None
-            and str(prior.get("result") or prior.get("status") or "") != "failed"
-        ):
-            # 前轮 result=failed 的留痕不拦重试也不补闭环：执行失败按设计
-            # 保持 pending 等人工，重试仍由判据④连续计数上界兜底
-            action = str(prior.get("action_taken") or cid)
-            self.logger.info(
-                LOG_CHANNEL,
-                f"告警 {alert_id} 已有 auto-policy 执行留痕（前轮执行未闭环），"
-                f"跳过重复执行仅补闭环（action={action}）",
-            )
-            if self._close_alert(alert_id, action):
-                # 补闭环成功即同步轮初 pending 快照 handled 标记：同轮同
-                # SPEC 后续告警的判据③不再把已闭环件计为共存更高档 pending
-                rec["handled"] = True
+        # （不新增存储结构前提下的最大可收敛窗口）。判定单点在
+        # _replay_close_from_trace（code-review item b896f0b4bc73，与判据④
+        # 熔断分支共用同一收口）
+        if self._replay_close_from_trace(rec, alert_id, cid, snapshot) != "absent":
+            # "closed"＝已按前轮留痕补闭环收口；"undecided"＝留痕读失败，
+            # 按不可判定跳过本轮勿盲执行——两态均结束本轮
             return False
         try:
             from core.admin_choice_exec import execute_choice_for_disposition

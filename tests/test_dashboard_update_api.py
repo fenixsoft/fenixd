@@ -471,11 +471,13 @@ class TestDesktopRebindRoute:
             apply_mod, "rebind_desktop_profile",
             lambda **kw: {"status": "failed", "detail": "未发现已就位的新版本根——"})
         status, body = srv.post_json("/api/update/desktop-rebind", {})
-        # 端点 docstring 契约（code-review item 8c0930cd8db7）：failed 走
-        # self._error(500, detail)——非 2xx + {"error": detail}，前端 catch
-        # 分支呈现失败而非伪装成功。
+        # 端点契约（41578ffd4 脱敏收紧，code-review item 775fb4db2995）：
+        # failed detail 内嵌 pnpm stderr/stdout 截断原文与 exports 绝对路径，
+        # 按本模块脱敏纪律不随响应透出——500 + 固定文案，detail 仅 logger
+        # 留痕；前端 catch 分支仍呈现失败而非伪装成功。
         assert status == 500
-        assert "新版本根" in body["error"]
+        assert "desktop 挂接失败" in body["error"]
+        assert "新版本根" not in body["error"], "failed detail 不得随响应透出"
 
     def test_success_passthrough(self, server_fx, update_env, monkeypatch):
         proot, srv = server_fx
