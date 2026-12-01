@@ -1286,7 +1286,17 @@ class SummaryIndex:
             # 零额外读取。构建失败保持 None：该 spec 及后续 blocked spec 回退
             # 逐 spec 自读路径，异常由 _blocked_disposition_phase 既有 fail-open
             # 兜底（判定行为与原先一致）。
+            # blocked 相位判定的两份持久源路径（与 _spec_dep_sigs 的签名位
+            # 同路径，item 75787c45cbb5 的同刻签名与回填复用）
+            blocked_srcs = (
+                proot / ".fenix" / "admin_alerts.json",
+                proot / ".fenix" / "escalation_chain_state.json",
+            )
             blocked_snapshot: dict | None = None
+            # item 75787c45cbb5：快照读取时刻的两份源文件签名（缺失不入集，
+            # 与 _spec_dep_sigs 同口径）——供本轮回填，使缓存条目的签名与
+            # 摘要内容出自同一数据版本。
+            blocked_snapshot_sigs: dict | None = None
             out = []
             # 同趟聚合收集（fix-specs-api-latency D1）：本轮每个 spec 的签名
             # （命中条目为存量 sigs——命中条件即 sigs == 本轮现算结果，两值
@@ -1309,6 +1319,14 @@ class SummaryIndex:
                     # 触发，后续 blocked spec 复用同一快照。
                     try:
                         blocked_snapshot = _blocked_persistent_snapshot(proot)
+                        # item 75787c45cbb5：同刻记录源文件签名——本轮后续
+                        # blocked spec 的签名计算晚于快照读取，文件在两者之间
+                        # 被改写时须以快照时刻版本回填（见下方缓存写入点）。
+                        blocked_snapshot_sigs = {}
+                        for src in blocked_srcs:
+                            s = _stat_sig(src)
+                            if s is not None:
+                                blocked_snapshot_sigs[str(src)] = s
                     except Exception:
                         pass
                 # c5e751f5a595：透传本轮已解析的活跃（active_specs）与归档清单
@@ -1319,6 +1337,21 @@ class SummaryIndex:
                     state_entries=active_specs, archived_entries=archived_entries,
                     archive_dirs=archive_dirs, blocked_snapshot=blocked_snapshot,
                 )
+                # item 75787c45cbb5：以快照读取时刻的源文件签名回填本条 sigs
+                # （快照之后发生的文件改写不再以新签名配旧快照内容入缓存，
+                # 否则下一轮签名比对命中、陈旧 blocked_phase 持续吐出到文件
+                # 再变才自愈）；快照时刻缺失的文件按同版本删键，对齐缺失不入
+                # 集口径。仅触及 blocked 重算路径，缓存命中与其他 spec 不变。
+                if (
+                    entry.get("status") == "blocked"
+                    and blocked_snapshot_sigs is not None
+                ):
+                    for src in blocked_srcs:
+                        s = blocked_snapshot_sigs.get(str(src))
+                        if s is not None:
+                            sigs[str(src)] = s
+                        else:
+                            sigs.pop(str(src), None)
                 idx[spec_name] = {"summary": summary, "sigs": sigs}
                 out.append(summary)
                 per_spec.append((spec_name, sorted(sigs.items())))
