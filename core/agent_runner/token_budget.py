@@ -234,11 +234,40 @@ class TokenAccountant:
                 return
             prev_in = _to_int(entry.get("_tokens_in", 0))
             prev_out = _to_int(entry.get("_tokens_out", 0))
-            new_in = prev_in + tokens_in
-            new_out = prev_out + tokens_out
             # 缓存分项累计（spec 详情「缓存命中/命中率」展示）：字段缺失（历史 spec）从 0 起步
             prev_cache_read = _to_int(entry.get("_cache_read_tokens", 0))
             prev_cache_creation = _to_int(entry.get("_cache_creation_tokens", 0))
+            # code-review item d543dd039f87：STATE 既有 token 累计四字段被人工
+            # 编辑或历史版本写成负数时无任何检测——prev_* 原样参与求和后 new_*
+            # 仍为负并写回 STATE，此后 _check_token_budget 的 ratio 恒为负、
+            # 80%/95%/100% 三档告警条件全部恒 False，该 spec 的预算告警被静默
+            # 禁用且无 warning 留痕、无自愈路径（本轮入账侧负值守卫
+            # a2edbf09f39c 只覆盖增量，拦不住既有污染）。比照同块既有
+            # _cost_usd 的负值自愈口径（790a57288e7c）：命中记 warning 后按
+            # 缺失处理回 0 再累计，本轮合法增量写回时一并覆盖污染值。
+            _neg_prev = {
+                name: value
+                for name, value in (
+                    ("_tokens_in", prev_in),
+                    ("_tokens_out", prev_out),
+                    ("_cache_read_tokens", prev_cache_read),
+                    ("_cache_creation_tokens", prev_cache_creation),
+                )
+                if value < 0
+            }
+            if _neg_prev:
+                self._pm.logger.warning(
+                    "agent_runner",
+                    f"token 累计既有值负值畸形 '{spec_name}'"
+                    f"（{', '.join(f'{name}={value!r}' for name, value in _neg_prev.items())}），"
+                    f"按缺失处理回 0 后累计",
+                )
+                prev_in = 0
+                prev_out = 0
+                prev_cache_read = 0
+                prev_cache_creation = 0
+            new_in = prev_in + tokens_in
+            new_out = prev_out + tokens_out
             new_cache_read = prev_cache_read + _to_int(
                 usage_info.get("cache_read_input_tokens", 0)
             )
