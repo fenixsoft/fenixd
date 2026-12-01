@@ -60,6 +60,35 @@ def _atomic_write_text(
 atomic_write_text = _atomic_write_text
 
 
+# 键控侧车容量上限（code-review item d2ae24fea592）：spec 归档/删除后其
+# 条目无人 pop，常驻 daemon 跨 spec 串行复用同一 pipeline 实例时按已验证
+# spec 数单调增长。超上限按 dict 插入序淘汰最旧条目，口径对齐
+# report_gate._RUN_ID_UNPARSABLE_DEGRADE_MAX_ENTRIES 先例（item
+# 6aa5248645e3）。软约束：淘汰失败无害——条目被淘汰的 spec 后续读点沿
+# 既有键缺失兜底回落标量属性归属戳/重读 scenarios.json（818/890 两读点
+# 均在），最坏多留几条过期条目。不设锁：淘汰段以 try/except 收口，
+# 并发轮竞态下淘汰静默放弃即可（同「软约束」口径，避免为防无界增长
+# 引入全局锁）。
+_SCENARIO_FREEZE_CACHE_MAX_ENTRIES = 256
+
+
+def _evict_scenario_freeze_cache_overflow(cache: dict, spec_name: str) -> None:
+    """新 spec 键登记前按容量上限淘汰最旧条目（dict 保插入序）。
+
+    仅对新键触发（``spec_name`` 已在缓存时直接返回）：淘汰只发生在
+    「新增一个 spec 的条目」时刻，已有条目随冻结轮整条重置不触发淘汰，
+    也不会把当前 spec 自己的条目当「最旧」弹掉再重建（避免轮内中途
+    丢已登记的 rejected/diff）。
+    """
+    if spec_name in cache:
+        return
+    while len(cache) >= _SCENARIO_FREEZE_CACHE_MAX_ENTRIES:
+        try:
+            cache.pop(next(iter(cache)))
+        except (RuntimeError, StopIteration, KeyError):
+            return
+
+
 def _freeze_cache_entry(pipeline, spec_name: str) -> dict:
     """冻结缓存 spec_name 键控侧车条目（缺省形状惰性补齐）。
 
@@ -73,7 +102,9 @@ def _freeze_cache_entry(pipeline, spec_name: str) -> dict:
     结构（id 清单 + covers 集 + 单个 diff），与标量属性「最后一轮常驻」
     同量级。
     """
-    return pipeline.__dict__.setdefault("_scenario_freeze_cache", {}).setdefault(
+    cache = pipeline.__dict__.setdefault("_scenario_freeze_cache", {})
+    _evict_scenario_freeze_cache_overflow(cache, spec_name)
+    return cache.setdefault(
         spec_name,
         {"rejected": [], "rejected_covers": set(), "diff": None},
     )
@@ -183,7 +214,11 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
     pipeline._last_interaction_contract = None
     # code-review 00fd07a1d0cb：键控侧车条目随冻结轮同步重置（整条替换，
     # 早退路径与标量属性同款不遗留本 spec 上一轮的陈旧键控值）。
-    pipeline.__dict__.setdefault("_scenario_freeze_cache", {})[spec_name] = {
+    # item d2ae24fea592：新 spec 键登记前按容量上限淘汰最旧条目（与
+    # _freeze_cache_entry 登记点同口径，见常量处注释）。
+    _freeze_cache = pipeline.__dict__.setdefault("_scenario_freeze_cache", {})
+    _evict_scenario_freeze_cache_overflow(_freeze_cache, spec_name)
+    _freeze_cache[spec_name] = {
         "rejected": [],
         "rejected_covers": set(),
         "diff": None,
