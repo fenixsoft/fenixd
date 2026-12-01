@@ -129,9 +129,17 @@ function decodeScopeValue(value: string): { scope: 'user' | 'project'; project?:
 // location.hash 的 '?' 之后（读法同 activities 页 initialTab 先例）；
 // 仅接受已知页签键，缺省/非法回落 'llm'（首签）。仅首屏取值：state
 // 惰性初始化只消费一次，此后由受控 Menu 点击驱动（与 initialScope 同口径）。
-const SETTING_TAB_KEYS = ['llm', 'agents', 'parallel', 'approval', 'token',
-  'misc', 'verify', 'self-review', 'project-profile', 'hook', 'prompts',
-  'interface', 'update'] as const;
+// 深链页签白名单运行时派生（code-review items 99195c79f553/6bed7ed98194）：
+// 旧手写清单与菜单键集合复制漂移，漏登记 quality/system/self-evolution/arbiter
+// 四个 BASE_MENU_ITEMS 既有页签——?tab=<键> 深链/刷新被 initialTabFromUrl 误判
+// 非法回落首签，「刷新落回同页签」对这四页静默失效。现与下方 menuItems 构造
+// 同源派生（菜单键 + 项目级三键 + 运行时追加的 update 页签），后续新增页签
+// 只要登记 BASE_MENU_ITEMS / PROJECT_ONLY_KEYS 或 menuItems.push 即自动进白名单。
+const SETTING_TAB_KEYS = [
+  ...BASE_MENU_ITEMS.map((it) => it.key),
+  ...PROJECT_ONLY_KEYS,
+  'update',
+] as const;
 
 function initialTabFromUrl(): string {
   const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
@@ -886,6 +894,10 @@ export default function SettingsPage() {
                       // 跳转同样丢弃当前页签未保存编辑，先经同款确认（item 8a3eb01dc2b9）
                       if (!confirmDiscardPanelEdits()) return;
                       setActiveKey('project-profile');
+                      // hash query 回写 ?tab=project-profile（item 60996ba1d3a6）：
+                      // 与 Menu onClick、作用域回落同口径——不回写则 URL 停留旧
+                      // tab 值，刷新按残留旧值落页（旧值非法/无护航时回落首签）
+                      syncTabToHash('project-profile');
                       setVerifyFocusSignal(Date.now());
                     }}
                   />
