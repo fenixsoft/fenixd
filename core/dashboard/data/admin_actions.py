@@ -2646,7 +2646,11 @@ def _exec_raise_budget(project_root, spec: str) -> dict:
                          "预算告警可能保持静默，请人工核查")
     except Exception as e:
         logger.warning("raise_budget 告警幂等标记复位异常 spec=%s: %s", spec, e)
-        steps.append("警告：告警幂等标记复位异常，预算 80%/100% 告警可能保持静默，"
+        # 文案不逐档枚举（code-review item 09dfddc0e0ad）：异常可能发生在
+        # TOKEN_BUDGET_ALERT_FLAGS import 之前，except 内不可安全引用该常量，
+        # 且硬编码「80%/100%」在加档演进后会漏档（已漏 95% major）——改写
+        # 「全部预算告警档位」与复位集合覆盖面同源语义。
+        steps.append("警告：告警幂等标记复位异常，全部预算告警档位可能保持静默，"
                      "请人工核查")
     return {"ok": True, "steps": steps, "error": None}
 
