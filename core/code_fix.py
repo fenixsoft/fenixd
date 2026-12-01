@@ -770,6 +770,20 @@ def _open_ids_for_archive(root, item_ids) -> list:
     ]
 
 
+def _log_alert_write_failure(logger, message: str) -> None:
+    """锁外告警/todo 写点异常留痕（code-review 6302368c13b5）：失败不劫持
+    record_failed_batch 收尾（锁内失败记录与 budget_alerted 标记已原子落
+    盘），只记 warning；日志失败无副作用。logger 为 None（无日志器调用
+    形态）跳过。
+    """
+    if logger is None:
+        return
+    try:
+        logger.warning("code-fix", message)
+    except Exception:  # noqa: BLE001 — 留痕失败不影响主流程
+        pass
+
+
 def record_failed_batch(
     project_root, item_ids, worktree, reason="", branch="", tip_sha="",
     detail_ref="", logger=None, reg_form="", reg_detail=None,
@@ -897,21 +911,37 @@ def record_failed_batch(
         # 递增至生效预算的「那次入档」才告警 + 登记 todo（一次性，D4）；
         # 预算内入档可自动重试，不产生人工项。文案按生效预算动态呈现
         # （anomaly 分档为 1，不误导为 FAIL_RETRY_MAX 轮）。
-        _write_retry_exhausted_alert(
-            project_root, item_ids, reason, branch, tip_sha,
-            budget=budget, logger=logger
-        )
-        _append_todo_entry(
-            project_root, item_ids, reason, branch, tip_sha, budget=budget
-        )
+        # 写点异常隔离（code-review 6302368c13b5）：告警/todo 通道写盘失败
+        # （AdminStore._mutate 磁盘满等 OSError 上抛）不得劫持收尾——
+        # budget_alerted 标记已随锁内写入原子落盘，异常上穿会被调用方按
+        # 「入档失败」处置（archived_ok=False、保留台账条目 → 同条目集下轮
+        # 再次递增 fail_count 双烧预算），且跳过后续写点，「一次性告警 +
+        # todo 登记待人工」闭环永久丢失。对齐同文件「告警写盘失败不得劫持
+        # 收尾」纪律（2ab1bb5633f0 先例）：各自 try/except，失败只留痕。
+        try:
+            _write_retry_exhausted_alert(
+                project_root, item_ids, reason, branch, tip_sha,
+                budget=budget, logger=logger
+            )
+        except Exception as e:  # noqa: BLE001 — 告警写盘失败只留痕
+            _log_alert_write_failure(logger, f"触顶告警写入失败（记录已入档）: {e}")
+        try:
+            _append_todo_entry(
+                project_root, item_ids, reason, branch, tip_sha, budget=budget
+            )
+        except Exception as e:  # noqa: BLE001 — todo 登记失败只留痕
+            _log_alert_write_failure(logger, f"todo 待人工登记写入失败: {e}")
     if fire_budget_alert:
         # 异常形态降档/停派一次性告警（evo-add-codefix-anomaly-redispatch-
         # budget 1.3）：复用 write_regression_failed_alert 通道，一次性由
         # 上方锁内置位的 budget_alerted 记录标记判重；与既有每次失败的
-        # 常规收口告警（批收尾按次发送）并存。
-        _write_anomaly_budget_alert(
-            project_root, item_ids, reason, branch, tip_sha, logger=logger
-        )
+        # 常规收口告警（批收尾按次发送）并存。写点异常同上隔离。
+        try:
+            _write_anomaly_budget_alert(
+                project_root, item_ids, reason, branch, tip_sha, logger=logger
+            )
+        except Exception as e:  # noqa: BLE001 — 告警写盘失败只留痕
+            _log_alert_write_failure(logger, f"anomaly 预算告警写入失败: {e}")
 
 
 # ── 回归失败明细结构化落盘（add-codefix-targeted-retry 1.1/1.2）──────────
@@ -3752,6 +3782,11 @@ def _commit_marker_review(worktree, sha: str):
     ``---``/``+++``）同样 fail-closed：该文件计 non_marker_files 并置
     marker_only=False，真实语义变更不可随纯标记批免回归合回。
 
+    纯 rename 文件块（rename from/to、100% 相似度，无 ``---``/``+++``/无
+    hunk）同口径 fail-closed（code-review a955d4f6378b）：改名破坏 import
+    路径等真实语义变更与 mode-only 属同一类别（无内容 hunk 的语义变更借
+    has_marker 门免回归），复用同款悬置候选判据收口。
+
     解析用 in_hunk 状态机而非行前缀裸切：unified diff 里删除行内容以
     ``-`` 起头时（如 ``-- legacy``）渲染为 ``--- legacy``，与文件头
     ``--- a/<path>`` 前缀重叠；文件头只出现在 ``diff --git`` 与首个 ``@@``
@@ -3776,6 +3811,12 @@ def _commit_marker_review(worktree, sha: str):
     # 故 @@（内容 hunk）起始即撤候选；@@ 之后仍悬置（下一 ``diff --git``
     # 或 diff 结束收口）即整块无内容 hunk 的 mode 类变更，fail-closed。
     mode_only_file = None
+    # rename-only 悬置候选（code-review a955d4f6378b）：头段出现 rename
+    # from/to 行且本文件块尚无内容 hunk 佐证（纯 rename 无 ---/+++/hunk）。
+    # 与 mode_only_file 同款判据：@@（内容 hunk）起始即撤候选；@@ 之后仍
+    # 悬置（下一 ``diff --git`` 或 diff 结束收口）即整块无内容 hunk 的
+    # 纯 rename，fail-closed。
+    rename_only_file = None
     for ln in (res.stdout or "").splitlines():
         if ln.startswith("diff --git "):
             if mode_only_file is not None:
@@ -3784,6 +3825,12 @@ def _commit_marker_review(worktree, sha: str):
                 if mode_only_file not in files:
                     files.append(mode_only_file)
                 mode_only_file = None
+            if rename_only_file is not None:
+                structural_ok = False
+                non_marker.add(rename_only_file)
+                if rename_only_file not in files:
+                    files.append(rename_only_file)
+                rename_only_file = None
             in_hunk = False
             cur_file = None
             header_file = None
@@ -3796,6 +3843,7 @@ def _commit_marker_review(worktree, sha: str):
             if ln.startswith("@@"):
                 in_hunk = True
                 mode_only_file = None  # 文件带内容 hunk，mode 行退回纯元信息
+                rename_only_file = None  # 同上（rename-with-content 退回元信息）
             elif ln.startswith("--- "):
                 # 删除块 a 侧归属候选（code-review item fb85d34689f2）：整文件
                 # 删除块只有 ``--- a/<path>`` 与 ``+++ /dev/null``（无 b/ 路径
@@ -3839,7 +3887,14 @@ def _commit_marker_review(worktree, sha: str):
                 # 只悬置候选，待本文件块收口确认无内容 hunk 才判罚（见上）。
                 if mode_only_file is None:
                     mode_only_file = cur_file or header_file
-            # 其余文件头元信息行（---/index/rename/...）不参与判定
+            elif ln.startswith(("rename from ", "rename to ")):
+                # rename-only 悬置候选（code-review a955d4f6378b）：只悬置
+                # 待收口，与 mode_only_file 同款（纯 rename 块无 +++ 行，
+                # cur_file 恒 None，回落 header_file 的 ``diff --git`` b 侧
+                # 预取路径）。
+                if rename_only_file is None:
+                    rename_only_file = cur_file or header_file
+            # 其余文件头元信息行（---/index/similarity/...）不参与判定
             continue
         # hunk 体：``\ No newline`` 续行不参与判定
         if ln.startswith("\\"):
@@ -3870,6 +3925,14 @@ def _commit_marker_review(worktree, sha: str):
         non_marker.add(mode_only_file)
         if mode_only_file not in files:
             files.append(mode_only_file)
+    if rename_only_file is not None:
+        # 末文件块收口：整块无内容 hunk 的纯 rename 同口径 fail-closed
+        # （code-review a955d4f6378b），non_marker_files 清单同步收录被
+        # rename 文件（弃件告警可观测面补齐）。
+        structural_ok = False
+        non_marker.add(rename_only_file)
+        if rename_only_file not in files:
+            files.append(rename_only_file)
     return {
         "marker_only": structural_ok,
         "has_marker": has_marker,
@@ -7261,11 +7324,22 @@ class CodeFixOrchestrator:
                     "warning",
                     f"code-fix defer 降级告警写盘异常（降级收尾不受影响）: {e}",
                 )
-        write_progress(
-            root,
-            reason="wip_gate_blocked_expired",
-            current=f"延迟批合回超预算已入失败档案（branch={branch}）",
-        )
+        # 进度写点兜底（code-review 3fd3bfa70620，对齐同文件 defer 收尾写点
+        # 「写盘失败不得劫持收尾」纪律 2768ac304c0c/2ab1bb5633f0）：此处
+        # OSError 上穿 _retry_one_deferred 会被 _process_deferred_merges 单条
+        # 兜底捕获误述为「延迟批重试异常」，而此刻入档、cleanup、台账移除
+        # 均已成功——异常降级留痕，降级收尾照常。
+        try:
+            write_progress(
+                root,
+                reason="wip_gate_blocked_expired",
+                current=f"延迟批合回超预算已入失败档案（branch={branch}）",
+            )
+        except Exception as e:  # noqa: BLE001 — 进度注记失败只留痕
+            self._log(
+                "warning",
+                f"code-fix defer 降级进度写盘异常（降级收尾不受影响）: {e}",
+            )
         self._log(
             "warning",
             f"code-fix 延迟批合回超预算（{DEFER_BUDGET_SECONDS // 60} 分钟或 "
