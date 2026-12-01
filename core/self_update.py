@@ -268,6 +268,11 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
             remote = fw.get("remote_version")
             if remote and lv.version:
                 fw["update_available"] = compare_versions(remote, lv.version) > 0
+            elif lv.form == FORM_SOURCE or not lv.version:
+                # source 形态（或版本退化不可解析）无可更新面：显式清掉
+                # 快照遗留的 True，与检查侧 _check_framework source 段口径
+                # 对齐，防 UI 对已无版本可更新的 source 安装持续显示「可更新」
+                fw["update_available"] = False
     pl = updates.get("plugins")
     if isinstance(pl, dict):
         try:
@@ -966,9 +971,14 @@ def detect_plugins_state(profiles_dir=None) -> dict:
                             target_path = pdir / target_path
                         resolved = target_path.resolve()
                     except (OSError, RuntimeError, ValueError):
-                        resolved = Path(target)
+                        # resolve 失败也保持 pdir 锚定后的形态，不回退原始
+                        # 相对串（相对串会让 update_plugins 的
+                        # old_version_roots 归一产出错误路径，触发保守多父
+                        # 分支、重注册匹配失配——即上方注释描述的旧缺陷形态）
+                        target_path = pdir / Path(target)
+                        resolved = target_path
                     info = {"plugin_root": str(resolved)
-                            if resolved.exists() else str(target),
+                            if resolved.exists() else str(target_path),
                             "version": tag, "form": FORM_ARTIFACT}
                     found.append(tag)
                     break
