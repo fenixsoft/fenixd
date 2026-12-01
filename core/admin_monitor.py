@@ -1584,6 +1584,12 @@ def execute_env_blocked_reset(spec: str, reset_path: str, *, spec_entry,
     返回执行摘要文案（留痕/回执用）；编程错误/运维异常上抛，由调用方按
     各自通道既有分层语义处理（直接路径升级/降级，链路径闭环不受阻）。
     logger 为 None 时仅执行不落日志（链单例 logger 可缺席）。
+
+    现役调用方对账清单（code-review ac9c3f42e1fd，防双实现回潮）：
+    ``_reset_env_blocked_after_disposition``（处置收尾复位，包装互斥守卫/
+    待重评标记登记/异常分流/回执写入）与
+    ``AdminMonitor._consume_env_fix_reverify_rechecks``（待重评标记巡检
+    消费）——迁移三步只此单源，勿在调用侧内联第二份实现。
     """
     _info = getattr(logger, "info", None) if logger is not None else None
     if not callable(_info):
@@ -8520,8 +8526,22 @@ class AdminMonitor:
                     sm=self.state_machine, pm_engine=self.pm_engine,
                     project_root=self.project_root, logger=self.logger,
                 )
+            except (TypeError, AttributeError, NameError, ValueError) as pe:
+                # 编程错误升级（D3「复位路径编程错误必升级」口径，code-review
+                # 34fca4467610）：四类异常是代码缺陷签名，重试无意义、
+                # Administrator 也无法修复——落 critical 升级（reset_path 记
+                # consume 路径），不再吞成一行 WARNING；待重评标记保留（不
+                # 消费清除），代码缺陷修复后下一巡检周期自然完成迁移。升级
+                # 告警自带 unhandled_for 去重，逐轮重评不会重复落盘。
+                self._escalate_reset_programming_error(
+                    pe,
+                    {"spec": spec,
+                     "signal_type": str(marker.get("signal_type") or "")},
+                    "consume",
+                )
+                continue
             except Exception as e:
-                # 复位执行失败：消费清除（fail-open——标记滞留只会逐轮重试
+                # 运维失败：消费清除（fail-open——标记滞留只会逐轮重试
                 # 同一失败；blocked_stuck 60 分钟阈值仍是最后兜底），失败留
                 # WARNING 痕。
                 clear_env_fix_reverify_recheck(self.project_root, spec)
@@ -8695,7 +8715,7 @@ class AdminMonitor:
                 self.logger.error(
                     "admin_monitor",
                     f"处置回执未落地升级告警写入失败 '{spec}'"
-                    "（回执保留待下轮重试）: {e}",
+                    f"（回执保留待下轮重试）: {e}",
                 )
                 continue
             if written is None:
@@ -10940,6 +10960,12 @@ class AdminMonitor:
         （人工冻结/非 blocked 不触发），只复位阻塞态，MUST NOT 恢复任何
         错误业务判定（merge-breaker 计数等业务侧车字段一律不清零）。
 
+        迁移三步委托模块级执行体 ``execute_env_blocked_reset`` 单源执行
+        （code-review ac9c3f42e1fd），本方法只保留调用侧包装层：互斥守卫、
+        待重评标记登记、异常分流与回执写入；与巡检消费点
+        ``_consume_env_fix_reverify_rechecks`` 共用同一迁移本体，勿再内联
+        第二份实现。
+
         自身异常不得阻塞处置落痕（右关联设计：处置记录永远先落盘）。
         """
         # 防御：result 非 resolved/partially-resolved（如 escalated/failed）不触发
@@ -11007,69 +11033,22 @@ class AdminMonitor:
             )
             return
 
+        # 迁移三步委托单源执行体（evo-env-fix-reverify-linkage 1.1；
+        # code-review ac9c3f42e1fd）：transition_gate(testing)/transition(ready)
+        # + 清 error + verifier 入队（含 in-process 验证在飞复核与
+        # handle_event 三参签名等演进史，见 execute_env_blocked_reset 本体
+        # 注释）由模块级 execute_env_blocked_reset 单源执行，本方法只保留
+        # 调用侧包装层——互斥守卫、待重评标记登记、异常分流与回执写入。
+        # 此前内联的逐行平行实现与执行体已出现语义分叉（互斥守卫、标记
+        # 登记、回执写入、编程错误分流只在本侧），后续迁移三步演进漏改
+        # 任一份即产生处置收尾复位与巡检消费复位的行为漂移。执行体按其
+        # docstring 约定上抛编程错误/运维异常，由下方既有 except 分流承接。
         try:
-            if reset_path == "testing":
-                # 直通道：gate transition 不走 VALID_TRANSITIONS，仅门禁白名单放行
-                # fix-observability-gaps 2.1：transition_gate 带 context（恢复来源）
-                # 在飞 in-process 验证复核（_reset_orphaned_after_disposition 同款
-                # 出口防护，code-review 7df2c2cd7f04）：verify_single_flight 单飞
-                # 守卫依赖进程内存态 _active_verifies，daemon 重启窗口内仍在跑的
-                # 在飞验证不在集合、守卫失明；本出口同孤儿复位不经 spec_is_
-                # undriven，须单独堵口。命中 → 跳过本次重派，复位语义（transition_
-                # gate 幂等 + 清 error）保留。
-                verify_inflight = inprocess_verify_active(self.project_root, spec)
-                sm.transition_gate(
-                    spec, "testing",
-                    trigger_run_id=None, agent_type=None, channel="recovery",
-                )
-                sm.update_spec(spec, {"error": None})
-                # verifier 入队：pm_engine 存在时最小侵入调用 handle_event；
-                # pm_engine 缺失时仅靠 daemon recovery 的 implemented 分支兜底
-                # （testing 态在 INTERRUPTED_STATES 中，重启回退 ready 重新检测）
-                if self.pm_engine is not None:
-                    if verify_inflight:
-                        self.logger.info(
-                            "admin_monitor",
-                            f"env 阻塞处置复位 '{spec}': in-process 验证在飞，"
-                            "跳过本次 verifier 重派（在飞验证本身即重验，"
-                            "evo-inprocess-verify-activity-signal 1.3）",
-                        )
-                    else:
-                        # 事故根因修复（add-control-plane-silent-failure-guards 3.4）：
-                        # 生产签名 handle_event(event_kind, spec_name, spec_entry) 要求
-                        # 3 必填位参——旧调用 `handle_event("spec_implemented", spec)`
-                        # 缺 spec_entry 必然 TypeError，verifier 入队静默丢失（spec 卡
-                        # 在 testing 无人驱动）。spec_entry 复用上文 read_one 结果。
-                        # verify 单飞守卫（evo-add-verify-dispatch-single-flight 1.2）：
-                        # 本复位直通道经 handle_event("spec_implemented") 汇聚
-                        # _on_spec_implemented → _enqueue，未引入旁路入队——同 spec
-                        # 在飞验证时的重复入队由 _enqueue/_enqueue_front/出队分流的
-                        # verify_single_flight 守卫拒绝并结构化留痕；在飞 run 收工后
-                        # 重试本处置即显式放行（合法重验不被阻塞）。
-                        self.pm_engine.handle_event("spec_implemented", spec, spec_entry)
-                        self.logger.info(
-                            "admin_monitor",
-                            f"env 阻塞处置复位（直通道）：'{spec}' transition_gate(testing)"
-                            " + verifier 入队重验",
-                        )
-                else:
-                    self.logger.info(
-                        "admin_monitor",
-                        f"env 阻塞处置复位（直通道）：'{spec}' transition_gate(testing)幂等"
-                        "（pm_engine 缺失，未入队 verifier）",
-                    )
-            else:
-                # 既有路径：VALID_TRANSITIONS 允许 BLOCKED→READY
-                # fix-observability-gaps 2.2：恢复复位来源（ready 重实现）
-                sm.transition(
-                    spec, "ready",
-                    trigger_run_id=None, agent_type=None, channel="recovery",
-                )
-                sm.update_spec(spec, {"error": None})
-                self.logger.info(
-                    "admin_monitor",
-                    f"env 阻塞处置复位：'{spec}' → ready（实现阶段熔断/未合并）",
-                )
+            execute_env_blocked_reset(
+                spec, reset_path, spec_entry=spec_entry,
+                sm=sm, pm_engine=self.pm_engine,
+                project_root=self.project_root, logger=self.logger,
+            )
         except (TypeError, AttributeError, NameError, ValueError) as pe:
             # 编程错误升级（add-control-plane-silent-failure-guards D3）：
             # 四类异常是代码缺陷的典型签名（实参数量不符/属性缺失/未定义名/
@@ -11079,7 +11058,14 @@ class AdminMonitor:
             # 修复——落 critical ESCALATION
             # 并携带调用点，不再静默降级为一行 WARNING（事故链第 2/3 层）。
             # 绝不重抛（处置记录已先落盘，右关联设计不被破坏）。
+            # 补 return（code-review 5638a69583ef）：复位未执行成功，控制流
+            # 不得继续落到下方回执写点——否则判定窗满后 _check_env_fix_
+            # receipts 必发「处置声称已修复并复位重验但未落地」的 major 升级
+            # 告警并把处置记录标 receipt_landing=invalid，与真实根因（复位
+            # 代码缺陷、另有 critical 在案）不符；对齐运维异常分支的
+            # 「复位失败不写回执」语义，两分支对称。
             self._escalate_reset_programming_error(pe, signal, reset_path)
+            return
         except Exception as e:
             # 运维失败（OSError/子进程/网络）保持既有 WARNING 语义，不升级
             self.logger.warning(
