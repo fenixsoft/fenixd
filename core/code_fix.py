@@ -519,7 +519,13 @@ def _map_startup_stage(last_line: str) -> str:
         blocks = (msg if isinstance(msg, dict) else {}).get("content") or []
         if isinstance(blocks, dict):  # 非 list 形态防御（归一为单元素表）
             blocks = [blocks]
-        elif not isinstance(blocks, (list, str)):
+        elif isinstance(blocks, str):
+            # 裸字符串形态（部分转录/网关直接以字符串承载文本内容）与 dict
+            # 形态同口径归一为单 text 块（code-review item fa8843b8ac60）：
+            # 否则 for 按字符迭代、全部被 isinstance(block, dict) 过滤，
+            # has_text 恒 False，纯文本末行误显「agent 启动处理中」。
+            blocks = [{"type": "text", "text": blocks}]
+        elif not isinstance(blocks, list):
             # 真值不可迭代形态归空（code-review item 519944eaf27f）：int/bool
             # 等直接 for 会抛 TypeError，使上方「三态不依赖外层捕获」的声明
             # 落空——归空列表后走末行兜底文案「agent 启动处理中」。
