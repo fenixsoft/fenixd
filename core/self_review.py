@@ -944,7 +944,7 @@ def collect_runs_stats(
     pre_classified: Optional[List[tuple]] = None,
     window_end: Optional[datetime] = None,
 ) -> Dict[str, int]:
-    """[window_start, window_end] 窗口（调度侧为 [last_run_at, now] 增量，
+    """[window_start, window_end) 窗口（调度侧为 [last_run_at, now] 增量，
     首跑回退 24h）runs 统计（成功/失败/秒挂/超时/丢弃/在跑/弃置重试件/
     其他终态/无终态残留），排除 self-review run 自身。
 
@@ -959,7 +959,8 @@ def collect_runs_stats(
     改判——「在跑/无终态」因此收窄为真实在跑/近期无终态，不再被弃置件
     稀释。
 
-    窗口 = [window_start, window_end]，其中 window_end 为调用侧贯穿传入的
+    窗口 = [window_start, window_end)（归属判定左闭右开，见 _in_window），
+    其中 window_end 为调用侧贯穿传入的
     冻结快照值（code-review item bf3b2bc56a05：调度侧一次冻结后全节共用，
     保证同一份日报各节窗口上界一致）；None 时函数入口冻结 now_utc() 兜底
     （直调兼容），聚合执行期间不再调用实时时钟判定窗口归属。窗口
@@ -1024,7 +1025,7 @@ def collect_failed_run_samples(
     pre_classified: Optional[List[tuple]] = None,
     window_end: Optional[datetime] = None,
 ) -> List[Dict[str, str]]:
-    """收集 [window_start, window_end] 窗口内业务失败 run 样本（调度侧为
+    """收集 [window_start, window_end) 窗口内业务失败 run 样本（调度侧为
     [last_run_at, now] 增量，首跑回退 24h；run_id + 失败依据摘要），用于
     可追溯输出。
 
@@ -2150,7 +2151,7 @@ def collect_log_errors(
     limit: int = 20,
     window_end: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """[window_start, window_end] 窗口（调度侧为 [last_run_at, now] 增量，
+    """[window_start, window_end) 窗口（调度侧为 [last_run_at, now] 增量，
     首跑回退 24h）fenixd.log ERROR 聚合：总数 + 最近 limit 条样本
     （含时间戳/组件/消息）。
 
@@ -2631,7 +2632,8 @@ class SelfReviewScheduler:
         """聚合窗口数据摘要：STATE 终态 / runs 统计 / admin 告警与处置 /
         日志 ERROR / 近 3 日 git 提交 / 中途信号六源。
 
-        窗口 = [window_start, window_end]，其中 window_end 为调用侧贯穿传入
+        窗口 = [window_start, window_end)（归属判定左闭右开，见 _in_window），
+        其中 window_end 为调用侧贯穿传入
         的冻结快照值（code-review item bf3b2bc56a05：调度侧一次冻结后全节
         共用，头部窗口行与各节上界一致）；None 时函数入口冻结 now_utc()
         兜底（直调兼容），聚合执行期间不再调用实时时钟判定窗口归属。输出
