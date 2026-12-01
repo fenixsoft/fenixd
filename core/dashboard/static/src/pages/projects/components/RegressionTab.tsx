@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getIntl, useIntl } from '@umijs/max';
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -465,6 +466,12 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
   // running 渲染分支显示提示条；下一次成功快照（重进分面/切项目后的加载）
   // 即清除。
   const [pollFailed, setPollFailed] = useState(false);
+  // 快照读取失败的错误消息（code-review item 985a9797f8b1）：pollFailed 只承载
+  // 「失败」事实（pollFailBanner 与等待窗口哨消费），错误消息单独留存——首载
+  // 失败（无快照、非 running/awaitingStart）时 pollFailBanner 条件两值皆假无处
+  // 渲染，此消息驱动 never_run 分支的常驻错误条 + 重试入口（比照 QualityTab
+  // progressReadError 形制）；成功读取即清空，项目切换同点清空不跨项目滞留。
+  const [resultReadError, setResultReadError] = useState<string | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   // 自动修复（add-regression-auto-fix）：触发在途 loading 态 + 回链轮询哨
   const [fixPending, setFixPending] = useState(false);
@@ -514,6 +521,7 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
       snapshotRef.current = data; // ref 镜像同步写（e8b493096141）
       setSnapshot(data);
       setPollFailed(false);
+      setResultReadError(null); // 常驻错误条随成功读取自清（985a9797f8b1）
       // 运行中 → 轮询快照（2s）；回落即停止（task 5.6：以服务端 running 为准）
       if (data.running) {
         if (pollTimerRef.current === null) {
@@ -551,6 +559,10 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
       // 止损同时置页面内可见错误态（11f99f1d80c5）：running 旧帧仍按「正在
       // 执行」渲染且按钮禁用，提示条是 toast 之外唯一的失败痕迹与恢复指引
       setPollFailed(true);
+      // 错误消息留档供常驻错误条展示（code-review item 985a9797f8b1）：toast
+      // 消失后仍有失败痕迹与重试入口（首载失败场景见 never_run 分支
+      // loadFailedNoSnapshot），不再只剩「尚未执行过全量回归」的反事实引导
+      setResultReadError(e instanceof Error ? e.message : String(e));
       message.error(intl.formatMessage({ id: 'projects.regression.loadFailed' }, { msg: e instanceof Error ? e.message : String(e) }));
     } finally {
       // 成功/失败两条路径都递减在飞计数（ccaadd7c9eb2，对齐 ArchitectureTab）
@@ -598,6 +610,9 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
     snapshotRef.current = null; // ref 镜像同步写（e8b493096141）
     setSnapshot(null);
     setAwaitingStart(false);
+    // 读取错误消息不跨项目滞留（985a9797f8b1，口径同 QualityTab 653 行）：
+    // 否则新项目首载请求在飞窗口内会闪现上一项目的失败错误条
+    setResultReadError(null);
   }, [project]);
 
   // active 门控：进入分面加载，离开分面停止轮询（未选中零请求）
@@ -940,6 +955,17 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
       </Typography.Text>
     ) : null;
 
+  // 首载失败且无快照的常驻错误态（code-review item 985a9797f8b1）：首载失败
+  // 只弹一次性 toast，snapshot 保持 null → status 兜底 never_run → 渲染「尚未
+  // 执行过全量回归」引导文案，与事实相反（项目可能已跑过回归，误导用户重复
+  // 触发）。本条件命中「本次读取失败且无任何快照、也不在 running/等待启动过渡
+  // 态」：running/awaitingStart 的失败痕迹仍由既有 pollFailBanner 承载（行为
+  // 不变），有快照时失败仍只走 toast（不加常驻条）。比照 QualityTab
+  // progressReadError 形制在 never_run 分支渲染错误条 + 重试入口，成功读取
+  // （含重试）即自清回落引导态。
+  const loadFailedNoSnapshot =
+    resultReadError !== null && !running && !awaitingStart && snapshot === null;
+
   // ── 三态渲染（spec Requirement 1）─────────────────────────────
   // 状态机：
   //   never_run / parse_error（无有效结果）→ 引导态；
@@ -959,10 +985,33 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
             </>
           ) : (
             <>
-              <Typography.Text strong>{intl.formatMessage({ id: 'projects.regression.neverRunTitle' })}</Typography.Text>
-              <Typography.Text type="secondary">
-                {intl.formatMessage({ id: 'projects.regression.neverRunDesc' })}
-              </Typography.Text>
+              {/* 首载失败错误态（985a9797f8b1）：以错误条 + 重试入口替代
+                  「尚未执行过全量回归」引导文案——读取失败与「从未运行」不再
+                  混淆；重试复用既有 loadResult，成功即自清回落引导态。形制
+                  对齐 QualityTab progressReadError 错误条。 */}
+              {loadFailedNoSnapshot ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message={intl.formatMessage({ id: 'projects.regression.readFailedTitle' })}
+                  description={intl.formatMessage(
+                    { id: 'projects.regression.readFailedDesc' },
+                    { err: resultReadError ?? '' },
+                  )}
+                  action={
+                    <Button size="small" onClick={() => void loadResult()}>
+                      {intl.formatMessage({ id: 'projects.regression.retryRead' })}
+                    </Button>
+                  }
+                />
+              ) : (
+                <>
+                  <Typography.Text strong>{intl.formatMessage({ id: 'projects.regression.neverRunTitle' })}</Typography.Text>
+                  <Typography.Text type="secondary">
+                    {intl.formatMessage({ id: 'projects.regression.neverRunDesc' })}
+                  </Typography.Text>
+                </>
+              )}
               {awaitingStart ? <RunningProgressView waiting /> : null}
               {pollFailBanner}
               <div style={{ textAlign: 'right' }}>
