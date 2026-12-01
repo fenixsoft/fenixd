@@ -471,7 +471,11 @@ class TestResolveIgnoredModifyDeleteConflicts:
                 if "rm" in args:
                     return MagicMock(returncode=0, stdout="", stderr="")
                 if "check-ignore" in args:
-                    return MagicMock(returncode=0, stdout="")  # 被 ignore
+                    # 对齐批量口径实现（item 1b700bb7e608）：ignore 判定收敛为
+                    # 单条 --stdin 批量调用，「出现在 -z 输出即命中」，被忽略
+                    # 路径须经 stdout 载回（对照 purge 侧 item 2eecaa4ef78d
+                    # 同款 mock 对齐）。
+                    return MagicMock(returncode=0, stdout="runtime.draft\0")  # 被 ignore
                 if "commit" in args:
                     return MagicMock(returncode=0, stdout="", stderr="")
                 return MagicMock(returncode=0, stdout="", stderr="")
