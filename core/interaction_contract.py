@@ -41,11 +41,12 @@ INTERACTIVE_KEYWORDS = ("button", "btn", "card", "link", "href", "clickable")
 # 主题前缀（amis/cxd/antd 主题类名前缀，归一化时剥离）
 THEME_PREFIXES = ("dark-", "cxd-", "light-", "amis-", "ant-")
 
-# cards 渲染循环模式（design D1：cards 循环）。cards 限定 ASCII 词边界（同
-# _TOKEN_RE 口径）：wildcards 这类嵌入式子串不得误判为循环候选
+# cards 渲染循环模式（design D1：cards 循环）。cards/forEach/each 限定 ASCII
+# 词边界（同 _TOKEN_RE 口径）：wildcards / teacher 这类含 each 的嵌入式子串、
+# myForEach 这类含 forEach 的子串不得误判为循环候选（code-review 58d9bb38f8e1）
 _CARDS_LOOP_RE = re.compile(
-    r"(卡片|(?<![A-Za-z0-9_-])cards(?![A-Za-z0-9_-])).{0,24}?(循环|渲染|map\(|forEach|each|列表|遍历)|"
-    r"(循环|渲染|map\(|forEach|遍历).{0,24}?(卡片|(?<![A-Za-z0-9_-])cards(?![A-Za-z0-9_-]))",
+    r"(卡片|(?<![A-Za-z0-9_-])cards(?![A-Za-z0-9_-])).{0,24}?(循环|渲染|map\(|(?<![A-Za-z0-9_-])(?:forEach|each)(?![A-Za-z0-9_-])|列表|遍历)|"
+    r"(循环|渲染|map\(|(?<![A-Za-z0-9_-])(?:forEach|each)(?![A-Za-z0-9_-])|遍历).{0,24}?(卡片|(?<![A-Za-z0-9_-])cards(?![A-Za-z0-9_-]))",
     re.IGNORECASE,
 )
 
