@@ -128,13 +128,18 @@ export const RUN_ID_PREFIX_LABEL: [prefix: string, label: string][] = RUN_ID_PRE
 
 export function agentLabel(item: { agent_type?: string; run_id?: string }): string {
   const t = (item.agent_type || '').toLowerCase();
+  // 自有键判定隔离原型链（code-review item 0da1ceccb3a8）：agent_type 撞上
+  // constructor/toString 等继承键名时裸取会命中 Object 原型函数进渲染
+  const knownLabel = (key: string): string | undefined =>
+    Object.prototype.hasOwnProperty.call(AGENT_LABEL, key) ? AGENT_LABEL[key] : undefined;
   // 泛型 'agent' 视同缺失（后端未识别出类型），继续走 run_id 前缀判别
-  if (t && t !== 'agent' && AGENT_LABEL[t]) return AGENT_LABEL[t];
+  const direct = t && t !== 'agent' ? knownLabel(t) : undefined;
+  if (direct) return direct;
   const rid = (item.run_id || '').toLowerCase();
   for (const [prefix, label] of RUN_ID_PREFIX_LABEL) {
     if (rid.startsWith(prefix)) return label;
   }
-  return AGENT_LABEL[t] || intlText('utils.runVisual.agent.unknown');
+  return knownLabel(t) || intlText('utils.runVisual.agent.unknown');
 }
 
 /** arbiter 台账处置结论的呈现标签（add-arbiter-quality-display 任务 2.1）。
