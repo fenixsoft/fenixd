@@ -3146,7 +3146,8 @@ class MainTreeStrayWipSweeper:
                 "执行裁决选项 untrack_stray_wip 一键出库（git rm --cached + "
                 ".gitignore 追加 + 独立提交）或等效操作，或在处置记录挂显式"
                 "跟踪项；MUST NOT 以仅提交第三次收尾。文件清单与复发计数见 "
-                "evidence。同指纹一次性告警，改动消失后盘点状态自动复位"
+                "evidence。同指纹按 24h 滚动静默窗去重（满 24h 可再告），改动"
+                "消失后盘点状态自动复位"
             )
         else:
             recommended = (
@@ -3155,8 +3156,8 @@ class MainTreeStrayWipSweeper:
                 "commit_stray_wip 一键提交信号清单内文件（与 stash 类动作"
                 "互斥，处置记录附提交 hash）。文件清单与滞留起点见 "
                 "evidence（worktree 分支型在飞车道之外的主树直改形态会被"
-                "按无主升级，升级仅为告警）。同指纹一次性告警，改动消失后"
-                "盘点状态自动复位"
+                "按无主升级，升级仅为告警）。同指纹按 24h 滚动静默窗去重"
+                "（满 24h 可再告），改动消失后盘点状态自动复位"
             )
         # code-review item bae007d37fb5：description 按归因形态分档措辞（对齐
         # _untracked_attribution_probe 的注记分档）——进宽限升级流的两形态里，
@@ -3202,7 +3203,8 @@ class MainTreeStrayWipSweeper:
         self._log(
             "warning",
             f"{SIGNAL_TYPE}: 主树散件 WIP 滞留宽限耗尽（{len(files)} 文件，"
-            f"first_seen={entry.get('first_seen_iso')}）已发一次性 major 告警"
+            f"first_seen={entry.get('first_seen_iso')}）已发 major 告警"
+            f"（同指纹 24h 滚动静默窗去重，满窗可再告）"
             f": {_evidence_file_manifest(files)}",
         )
         return True
