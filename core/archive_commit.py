@@ -297,8 +297,11 @@ def _unstage(proot: Path, paths, snapshot=None, post_add_snapshot=None) -> None:
     staged 的既有进度不被本回滚清除（code-review item 14b45fb706c5）。
     post_add_snapshot（add 后立即补采的快照，item f3941114f0bc）在场时以它
     为「本次写入」基线：add~回滚窗口内第三方新 staged/覆盖写入的条目与该
-    基线不符，同样不被本回滚清除；缺席（采集失败）时退回 add 前快照口径，
-    该窗口竞态残留为接受降级。
+    基线不符，同样不被本回滚清除；缺席（采集失败）时退化旧口径（9881d8c02
+    前实现）：摘除集取 cur-snap、恢复只比当前值≠add 前值——窗口内第三方
+    新增/覆盖写入可能被一并摘除/恢复，接受降级。MUST NOT 把 add 前快照误
+    作 base 参与比对（那会让摘除差集恒空、恢复条件恒矛盾，回滚整体退化
+    为空操作、本次写入滞留索引，code-review b2c316f64085）。
     快照缺席（采集失败）或 pathspec 内存在未解合并（stage≠0）条目时退回
     ``git reset -- <paths>`` 全量回滚——该口径会把同 pathspec 内既有 staged
     内容一并重置到 HEAD（工作区文件不受影响），属快照不可用时的接受降级。
@@ -328,26 +331,34 @@ def _unstage(proot: Path, paths, snapshot=None, post_add_snapshot=None) -> None:
         return
     cur = _parse_index_entries(cur_lines)
     # 本次写入基线：add 后快照在场用之（把本次写入与 add~回滚窗口内第三方的
-    # 写入区分开，item f3941114f0bc）；缺席退回 add 前快照（既有口径）
+    # 写入区分开，item f3941114f0bc）；缺席置 None 走下方旧口径退化分支
+    # （code-review b2c316f64085：误取 add 前快照作 base 会让摘除差集恒空、
+    # 恢复条件恒矛盾，回滚退化为空操作、本次 add 写入滞留索引且无留痕）。
     base = (
         _parse_index_entries(post_add_snapshot)
         if post_add_snapshot is not None
-        else snap
+        else None
     )
     if (
         any(s != "0" for s, _ in snap)
         or any(s != "0" for s, _ in cur)
-        or any(s != "0" for s, _ in base)
+        or (base is not None and any(s != "0" for s, _ in base))
     ):
         # 未解合并（冲突）态条目：rm --cached / update-index 对多 stage 条目
         # 语义发散，快照法不覆盖该边缘，退回全量 reset 维持既有行为
         _reset_all()
         return
     try:
-        for _, path in (base.keys() - snap.keys()) & cur.keys():
-            # 本次新增（以 base 基线计，item f3941114f0bc——add~回滚窗口内
-            # 第三方新 staged 条目不在 base-snap 差集，不被误摘）：--cached
-            # 只摘索引、工作区文件保留；-f 兜住个别实现
+        # 摘除集：post_add 在场取 base-snap ∩ cur 为本次新增（第三方窗口内
+        # 新 staged 条目不在差集、不被误摘，item f3941114f0bc）；缺席退化取
+        # cur-snap（旧口径，窗口内第三方新增可能被一并摘除——接受降级）。
+        remove_keys = (
+            (base.keys() - snap.keys()) & cur.keys()
+            if base is not None
+            else cur.keys() - snap.keys()
+        )
+        for _, path in remove_keys:
+            # 本次新增：--cached 只摘索引、工作区文件保留；-f 兜住个别实现
             # 对本地修改的保护性拒绝（--cached 下无副作用）
             subprocess.run(
                 ["git", "rm", "--cached", "--force", "--", path],
@@ -357,20 +368,24 @@ def _unstage(proot: Path, paths, snapshot=None, post_add_snapshot=None) -> None:
                 timeout=_PROBE_TIMEOUT,
             )
         for (_, path), (mode, blob) in snap.items():
-            # 覆盖恢复同样以 base 为本次写入凭据（item f3941114f0bc）：仅当
-            # 当前值仍等于 base 值（窗口内第三方未再动）且不等于 add 前值
-            # 时才恢复；第三方窗口内覆盖写入的条目保留其新值不清除
-            if cur.get(("0", path)) != (mode, blob) and base.get(
-                ("0", path)
-            ) == cur.get(("0", path)):
-                subprocess.run(
-                    ["git", "update-index", "--add", "--cacheinfo",
-                     f"{mode},{blob},{path}"],
-                    cwd=str(proot),
-                    capture_output=True,
-                    text=True,
-                    timeout=_PROBE_TIMEOUT,
-                )
+            # 覆盖恢复：当前值仍等于 add 前值（本次写入未覆盖）跳过；post_add
+            # 在场时进一步以 base 为本次写入凭据——仅当当前值等于 base 值
+            # （窗口内第三方未再动）才恢复，第三方窗口内覆盖写入保留其新值
+            # 不清除（item f3941114f0bc）；缺席退化去掉 base 比对，当前值≠
+            # add 前值即恢复（旧口径，第三方覆盖写入会被恢复回 add 前值——
+            # 接受降级，注释言明）。
+            if cur.get(("0", path)) == (mode, blob):
+                continue
+            if base is not None and base.get(("0", path)) != cur.get(("0", path)):
+                continue
+            subprocess.run(
+                ["git", "update-index", "--add", "--cacheinfo",
+                 f"{mode},{blob},{path}"],
+                cwd=str(proot),
+                capture_output=True,
+                text=True,
+                timeout=_PROBE_TIMEOUT,
+            )
     except (OSError, subprocess.TimeoutExpired):
         # 精确回滚半途失败：退回 reset 全量兜底，不留半状态
         _reset_all()
