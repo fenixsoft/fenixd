@@ -74,6 +74,46 @@ def _warn_once(key: tuple) -> bool:
     return True
 
 
+# 「确认缺失 vs 访问失败」stat 分口三态（code-review 59499d08cc03 收敛）：
+# 缺失静默跳过 / 访问失败 warn-once 留痕后跳过 / 常规文件在场。各读取路径
+# 按三态自行决定后续动作（continue / 回调 / 收集）。
+_STAT_MISSING = "missing"
+_STAT_FAILED = "failed"
+_STAT_PRESENT = "present"
+
+
+def _stat_present_or_warn(path, warn_key, warn_fn, on_access_error=None) -> str:
+    """stat 分口样板单源（收敛 shard-stat / out-stat / manifest-stat /
+    current-stat 五处同款三态展开，code-review 59499d08cc03）。
+
+    FileNotFoundError 确认缺失静默 → ``_STAT_MISSING``；其余 OSError 经
+    warn-once（``warn_key`` 节流）调 ``warn_fn(e)`` 取完整告警文案留痕，
+    可选 ``on_access_error(path, e)`` 回调（异常吞掉不影响读取主流程，
+    对齐 read_review_out_rows 的 on_error 既有口径）→ ``_STAT_FAILED``；
+    stat 成功后再 ``is_file()`` 兜底（目录/非常规文件按缺失）→ 存在返回
+    ``_STAT_PRESENT``、否则 ``_STAT_MISSING``。各路径既有告警文案语义由
+    ``warn_fn`` 原样承载，行为与逐处展开等价。
+
+    语义异型不并入本助手（分口纪律同源但失败语义不同，改动即漂移）：
+    ``_read_items_unlocked``（degraded_out 读降级拒写契约、恒留痕不分型）
+    与 ``_spec_name_conflicted``（fail-closed 保守判冲突、is_dir 口径）。
+    """
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return _STAT_MISSING
+    except OSError as e:
+        if _warn_once(warn_key):
+            _logger.warning("%s", warn_fn(e))
+        if on_access_error is not None:
+            try:
+                on_access_error(path, e)
+            except Exception:  # noqa: BLE001 — 回调异常不影响读取主流程
+                pass
+        return _STAT_FAILED
+    return _STAT_PRESENT if path.is_file() else _STAT_MISSING
+
+
 # ── 台账路径常量 ─────────────────────────────────────────────────────
 
 
@@ -119,27 +159,21 @@ def shard_paths(project_root, run_id: str) -> List[Path]:
             if n < 1:
                 continue
             # 「确认缺失 vs 访问失败」分口（对齐 _read_items_unlocked 的
-            # d9690f2c3475）：is_file() 对 stat 层异常（权限漂移、NFS 句柄
+            # d9690f2c3475；样板收敛至 _stat_present_or_warn，code-review
+            # 59499d08cc03）：is_file() 对 stat 层异常（权限漂移、NFS 句柄
             # 失效等）同样回 False，瞬时访问失败不得与真缺失混同静默排除
             # ——否则该分片被三消费侧漏读且无留痕。WARNING（warn-once 节流，
             # read_progress 热路径且本函数每轮连读两遍）留痕后按缺失跳过；
-            # 仅 FileNotFoundError 确认缺失维持静默。
-            try:
-                p.stat()
-            except FileNotFoundError:
-                continue
-            except OSError as e:
-                if _warn_once(("shard-stat", run_id, p.name)):
-                    _logger.warning(
-                        "code_review: 访问分片 %s 失败（run %s），按缺失跳过，"
-                        "本分片发现可能漏读: %s",
-                        p, run_id, e,
-                    )
-                continue
-            # 目录/非常规文件兜底保留（345902f74690 不改变既有排除语义）：
-            # ``-b<N>`` 同形名也可能是 mkdir 的目录，stat 成功不代表是可读
-            # 产物——确认存在但非普通文件仍按缺失跳过，不进 found。
-            if not p.is_file():
+            # 仅 FileNotFoundError 确认缺失维持静默。目录/非常规文件兜底
+            # 保留（345902f74690 不改变既有排除语义）。
+            if _stat_present_or_warn(
+                p,
+                ("shard-stat", run_id, p.name),
+                lambda e, p=p, run_id=run_id: (
+                    f"code_review: 访问分片 {p} 失败（run {run_id}），按缺失跳过，"
+                    f"本分片发现可能漏读: {e}"
+                ),
+            ) != _STAT_PRESENT:
                 continue
             found.append((n, p))
     except OSError as e:
@@ -203,28 +237,20 @@ def read_review_out_rows(project_root, run_id: str, on_error=None) -> List[dict]
     seen_files: set = set()
     for src in [*shard_paths(project_root, run_id), out_path(project_root, run_id)]:
         # 「确认缺失 vs 访问失败」分口（对齐 _read_items_unlocked 的
-        # d9690f2c3475）：is_file() 对 stat 层异常同样回 False，瞬时访问
+        # d9690f2c3475；样板收敛至 _stat_present_or_warn，code-review
+        # 59499d08cc03）：is_file() 对 stat 层异常同样回 False，瞬时访问
         # 失败不得与真缺失混同静默跳过——WARNING（warn-once 节流，热路径）
-        # 与 on_error 留痕后跳过；仅 FileNotFoundError 确认缺失维持静默
-        # 不回调。stat 成功后的 is_file() 兜底保留（非普通文件仍静默跳过）。
-        try:
-            src.stat()
-        except FileNotFoundError:
-            continue
-        except OSError as e:
-            if _warn_once(("out-stat", run_id, src.name)):
-                _logger.warning(
-                    "code_review: 访问产物 %s 失败（run %s），按缺失跳过，"
-                    "该来源发现可能漏读: %s",
-                    src, run_id, e,
-                )
-            if on_error is not None:
-                try:
-                    on_error(src, e)
-                except Exception:  # noqa: BLE001 — 回调异常不影响读取主流程
-                    pass
-            continue
-        if not src.is_file():
+        # 与 on_error 回调（助手内吞异常）留痕后跳过；仅 FileNotFoundError
+        # 确认缺失维持静默不回调。stat 成功后的 is_file() 兜底保留。
+        if _stat_present_or_warn(
+            src,
+            ("out-stat", run_id, src.name),
+            lambda e, src=src, run_id=run_id: (
+                f"code_review: 访问产物 {src} 失败（run {run_id}），按缺失跳过，"
+                f"该来源发现可能漏读: {e}"
+            ),
+            on_access_error=on_error,
+        ) != _STAT_PRESENT:
             continue
         try:
             text = src.read_text(encoding="utf-8", errors="replace")
@@ -1438,6 +1464,13 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
                 rec["status"] = "resolved"
                 rec["resolution"] = SNAPSHOT_CLOSED_RESOLUTION
                 rec["resolved_at"] = now
+                # 核销即清挂起标记（code-review 934f0dd94524，与 mark_resolved
+                # / _mark_in_spec 的「核销即批次完成」口径对齐）：快照核销
+                # 产出的 resolved 条目不再残留 severity_deferred 挂起展示
+                # 标记（判定侧无影响——severity_deferred_open_ids 池限定
+                # open，此处清的是台账展示面口径分叉）。
+                rec.pop(SEVERITY_DEFERRED_FIELD, None)
+                rec.pop(SEVERITY_DEFERRED_SINCE_FIELD, None)
                 counts["snapshot_closed"] += 1
                 changed = True
         if migrated_count:
@@ -1713,22 +1746,19 @@ def collect_manifest(project_root, scope: str, window_start: Optional[datetime] 
             if not line:
                 continue
             p = Path(project_root) / line
-            try:
-                p.stat()
-            except FileNotFoundError:
+            # 样板收敛至 _stat_present_or_warn（code-review 59499d08cc03）；
+            # 键含文件路径：同项目多文件访问失败逐个点名留痕（对齐
+            # shard-stat/out-stat 的文件级键粒度），不让留痕面塌缩为一条。
+            if _stat_present_or_warn(
+                p,
+                ("manifest-stat", str(project_root), line),
+                lambda e, p=p: (
+                    f"code_review: 访问文件 {p} 失败（收集全仓清单时），"
+                    f"按缺失剔除出审查清单: {e}"
+                ),
+            ) != _STAT_PRESENT:
                 continue
-            except OSError as e:
-                # 键含文件路径：同项目多文件访问失败逐个点名留痕（对齐
-                # shard-stat/out-stat 的文件级键粒度），不让留痕面塌缩为一条。
-                if _warn_once(("manifest-stat", str(project_root), line)):
-                    _logger.warning(
-                        "code_review: 访问文件 %s 失败（收集全仓清单时），"
-                        "按缺失剔除出审查清单: %s",
-                        p, e,
-                    )
-                continue
-            if p.is_file():
-                files.append(line)
+            files.append(line)
     else:
         # 窗口：window_start 之后变更的文件（--since 走本地时间）。
         # 加 --diff-filter=ACMR：排除 D（删除）与其它无内容形态——已删除文件
@@ -1764,24 +1794,20 @@ def collect_manifest(project_root, scope: str, window_start: Optional[datetime] 
         present: List[str] = []
         for f in files:
             # 同上方 full scope：-z 段两侧无空白冗余，strip 会破坏带首尾
-            # 空白的合法文件名（item e61a7724c6bf）。
+            # 空白的合法文件名（item e61a7724c6bf）。样板收敛至
+            # _stat_present_or_warn（code-review 59499d08cc03）；键含文件
+            # 路径：同上方 full scope 的文件级键粒度（多文件失败逐个点名）。
             p = Path(project_root) / f
-            try:
-                p.stat()
-            except FileNotFoundError:
+            if _stat_present_or_warn(
+                p,
+                ("manifest-stat", str(project_root), f),
+                lambda e, p=p: (
+                    f"code_review: 访问文件 {p} 失败（收集窗口清单时），"
+                    f"按缺失剔除出审查清单: {e}"
+                ),
+            ) != _STAT_PRESENT:
                 continue
-            except OSError as e:
-                # 键含文件路径：同上方 full scope 的文件级键粒度（多文件失败
-                # 逐个点名，不塌缩为一条）。
-                if _warn_once(("manifest-stat", str(project_root), f)):
-                    _logger.warning(
-                        "code_review: 访问文件 %s 失败（收集窗口清单时），"
-                        "按缺失剔除出审查清单: %s",
-                        p, e,
-                    )
-                continue
-            if p.is_file():
-                present.append(f)
+            present.append(f)
         files = present
     seen: set = set()
     out: List[str] = []
@@ -1972,24 +1998,21 @@ def _read_progress_with_manifest(project_root) -> tuple:
     sources = []
     for p in [*shard_paths(project_root, run_id), out_path(project_root, run_id)]:
         # 「确认缺失 vs 访问失败」分口（对齐 shard_paths / read_review_out_rows
-        # 同款纪律）：is_file() 对 stat 层异常（权限漂移、NFS 句柄失效等）
+        # 同款纪律；样板收敛至 _stat_present_or_warn，code-review
+        # 59499d08cc03）：is_file() 对 stat 层异常（权限漂移、NFS 句柄失效等）
         # 同样回 False，瞬时访问失败经 warn-once 留痕后仍按缺失跳过——此处
         # 仅影响 current 展示字段（外观级退化），不致漏读；FileNotFoundError
         # 确认缺失维持静默。stat 成功后的 is_file() 兜底保留（非普通文件跳过）。
-        try:
-            p.stat()
-        except FileNotFoundError:
+        if _stat_present_or_warn(
+            p,
+            ("current-stat", run_id, p.name),
+            lambda e, p=p, run_id=run_id: (
+                f"code_review: 访问产物 {p} 失败（run {run_id}），按缺失跳过，"
+                f"current 可能退化: {e}"
+            ),
+        ) != _STAT_PRESENT:
             continue
-        except OSError as e:
-            if _warn_once(("current-stat", run_id, p.name)):
-                _logger.warning(
-                    "code_review: 访问产物 %s 失败（run %s），按缺失跳过，"
-                    "current 可能退化: %s",
-                    p, run_id, e,
-                )
-            continue
-        if p.is_file():
-            sources.append(p)
+        sources.append(p)
     if sources:
         try:
             # mtime 最晚者；平局（文件系统粒度粗）取规范序后者——

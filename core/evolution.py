@@ -1077,7 +1077,13 @@ def write_todo_marker(
                 item.get("section"),
             )
             return
-        fs_utils.atomic_write_text(todo, "\n".join(lines) + "\n")
+        # 尾换行按输入保真，与 strip_processed_entries 同口径（item
+        # 18b41ba41b91：输入以换行结尾才补尾换行）——text.splitlines() 已丢
+        # 失原文件尾换行信息，须按原文本 endswith 回判，避免无尾换行文件被
+        # 静默补齐（code-review item 03484257076d）
+        fs_utils.atomic_write_text(
+            todo, "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+        )
         outcome["ok"] = True
 
     try:

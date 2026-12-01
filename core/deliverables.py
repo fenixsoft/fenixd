@@ -820,7 +820,9 @@ def _is_unsafe_spec_name(spec_name) -> bool:
     另拒收 glob 元字符（``*`` ``?`` ``[`` ``]``，code-review item
     2255103c1ac5）：spec_name 会拼进 git 负向 pathspec
     （``:!spec/changes/<name>/**``，_git_grep_zero_refs），含元字符时 pathspec
-    按 glob 语义展开、偏离字面路径，孤儿判定的排除面随之漂移。
+    按 glob 语义展开、偏离字面路径，孤儿判定的排除面随之漂移。反斜杠同口径
+    拒收（code-review 7051d5b79252）：git wildmatch 中反斜杠是转义符，spec
+    名含 ``\\`` 时排除 pathspec 的字面性同被破坏。
     spec_name 在本模块多处直接拼进文件路径（``spec/changes/<name>/tasks.md``）、
     git 对象路径（``<branch>:spec/changes/<name>/tasks.md``）与
     ``.fenix/verify-progress/<name>/`` 快照路径，含路径成分时可越出 spec/changes
@@ -834,7 +836,7 @@ def _is_unsafe_spec_name(spec_name) -> bool:
         or "/" in s
         or ".." in s
         or "\0" in s
-        or any(c in s for c in "*?[]")
+        or any(c in s for c in "*?[]\\")
     )
 
 

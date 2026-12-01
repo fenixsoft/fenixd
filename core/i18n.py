@@ -490,10 +490,13 @@ def t(key: str, locale: str = "zh", **kw: object) -> str:
     entry = CATALOG.get(key)
     if entry is None:
         return key
-    if locale == "en":
-        text = entry.get("en") or entry["zh"]
-    else:
-        text = entry["zh"]
+    # 渲染分支按 VALID_LOCALES 词表判定（code-review 710f26c38315，词表
+    # 单源）：白名单内取对应语言文本（en 缺键运行时回退 zh），白名单外值
+    # 一律回退 zh（cli-message-i18n「白名单外一律回退 zh」口径）——扩档
+    # 只改词表与目录即生效，不再双源漂移。
+    text = entry["zh"]
+    if locale in VALID_LOCALES:
+        text = entry.get(locale) or entry["zh"]
     if kw:
         try:
             return text.format(**kw)
@@ -527,14 +530,20 @@ def resolve_locale(accept_language: str | None) -> str:
                 except ValueError:
                     q = 0.0
         if tag:
+            if q <= 0:
+                # q=0 表「不可接受」（RFC 7231 内容协商语义，code-review
+                # 951e35421fc8）：客户端显式拒绝该语言，不得因排序靠前被
+                # 白名单命中选中；全部标签 q=0 时走下方「无命中回退 zh」。
+                continue
             parsed.append((q, index, tag))
     if not parsed:
         return "zh"
-    # q 值降序、同 q 保持出现序（HTTP 偏好序）；取第一个白名单命中
+    # q 值降序、同 q 保持出现序（HTTP 偏好序）；取第一个白名单命中。
+    # 命中循环按 VALID_LOCALES 词表单源迭代（code-review 710f26c38315），
+    # 扩档改常量即生效；带地区变体（zh-CN/en-US 等）按前缀命中。
     parsed.sort(key=lambda item: (-item[0], item[1]))
     for _q, _i, tag in parsed:
-        if tag.startswith("zh"):
-            return "zh"
-        if tag.startswith("en"):
-            return "en"
+        for locale in VALID_LOCALES:
+            if tag.startswith(locale):
+                return locale
     return "zh"

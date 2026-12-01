@@ -39,12 +39,11 @@ import shutil
 import signal
 import subprocess
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core.agent_env_keys import AGENT_RUN_BANNED_ENV_KEYS
 # add-harness-adapter-layer 4.1：一次性 spawn 收编入口（回填 run）
 from core.agent_runner.harness import (
     ENV_MODE_CLEAN,
@@ -529,6 +528,30 @@ def discard_paths(project_root: Path, rels: list[str], log=None) -> None:
                 # 本路径未还原：留痕待人工，不中断其余路径的回滚
                 failed.append(rel)
     try:
+        # 删除清单干跑留痕（对齐 _clean_untracked_knowledge 的 -nd 先例
+        # bb5ea5f1ea0d；code-review 5a604f4fd333）：差集回滚把 run 窗口内
+        # 用户新建的未跟踪文件（草稿等）一并 clean，未跟踪内容无版本兜底、
+        # 删后只能靠文件系统工具找回——删除前先枚举落日志，成功清理路径
+        # 不再零留痕。干跑失败不阻实际清理（本步只做留痕增强，失败语义
+        # 由下方实际 clean 的既有口径承担）。
+        dry = subprocess.run(
+            ["git", "clean", "-nd", "--", *rels],
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        if dry.returncode == 0 and dry.stdout.strip():
+            log.warning(
+                "knowledge",
+                "差集回滚将清理以下未跟踪路径（删除清单留痕，可事后追溯）：\n"
+                + dry.stdout.strip()[:500],
+            )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
         proc = subprocess.run(
             ["git", "clean", "-qfd", "--", *rels],
             cwd=str(project_root),
@@ -823,8 +846,17 @@ class BackfillLedger:
                     # maintenance_ledger / budget 的 isinstance 先例）
                     continue
                 name = entry.get("name")
-                if name:
+                if isinstance(name, str) and name:
                     ledger.entries[name] = entry
+                elif name:
+                    # 真值非字符串 name（手工编辑 123/列表/dict 等）：同坏行
+                    # 口径跳过并留痕——整数名会在 _is_v2_key 的 startswith 抛
+                    # AttributeError、list/dict 名在 dict 赋值处抛 TypeError
+                    # （unhashable），均不在调用点 (OSError, ValueError,
+                    # RecursionError) 容错口径内（对齐上方顶层非 dict 分支的
+                    # fail-open 纪律与 maintenance_ledger isinstance 先例
+                    # d1b4bb9a5c12；code-review e44bacf63b7d）
+                    ledger.invalid_component_keys.append(repr(name)[:50])
         # v1 残留只作废非 v2 键本身、保留 v2 条目：单条 v1 误编辑/残留行不再
         # 连带清空全部 distilled 进度，令数十个 run 的成果为一行脏数据买单
         # （code-review 5a5fe210d316）
@@ -970,12 +1002,20 @@ class BackfillLedger:
                 # 按条合并，不让长跑车道的 save 以未处理异常告终（code-review
                 # 8bbaa467462d）
                 merged = {}
+            def _merge_ts(entry: dict) -> str:
+                # updated_at 类型归一（code-review 289bd3be7a66）：手工编辑把
+                # 该键置为 null 等非字符串时 str() 折算为 "None"，字典序大于
+                # 任何 "2026-…" 时间戳、在按条合并中恒胜出，车道与
+                # register_archive_pending 的 mark/reset_pending 更新永远无法
+                # 落盘且无告警。非字符串按空串参与比较（字典序小于任何正常
+                # 时间戳、恒被覆盖）；fenix-ignore 783148c7ec9e 的 naive-vs-UTC
+                # 格式取舍不受影响——本防线只在值类型维度。
+                ts = entry.get("updated_at", "")
+                return ts if isinstance(ts, str) else ""
+
             for name, entry in self.entries.items():
                 other = merged.get(name)
-                if (
-                    other is None
-                    or str(entry.get("updated_at", "")) >= str(other.get("updated_at", ""))
-                ):
+                if other is None or _merge_ts(entry) >= _merge_ts(other):
                     merged[name] = entry
             self.entries = merged
             lines = [

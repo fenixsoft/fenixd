@@ -1309,7 +1309,11 @@ def compute_run_cost(
                 tokens = int(usage.get(usage_key) or 0)
                 total += tokens / 1_000_000.0 * float(price)
             return total
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError（code-review item 8135d69a9433）：绕过加载校验的
+            # 超界单价（YAML 任意精度整数直读旁路）在 float(price) 处抛出，
+            # 与 TypeError/ValueError 同按「不可计价」降级 None（不伪造金额），
+            # 不让计价路径崩溃。
             return None
     return None
 

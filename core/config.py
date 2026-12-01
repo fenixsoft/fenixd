@@ -629,8 +629,25 @@ class ConfigLoader:
             raw_enabled = cls.get(config, "agents.run_stall_budget_enabled", None)
         except Exception:
             raw_enabled = None
-        enabled = raw_enabled if isinstance(raw_enabled, bool) \
-            else cls.RUN_STALL_BUDGET_ENABLED_DEFAULT
+        if isinstance(raw_enabled, bool):
+            enabled = raw_enabled
+        else:
+            # 非 bool 回退必告警（code-review item 0396c6725b6a，同 admin.enabled
+            # item 455dfbfdb29e / timeout_supervision.enabled item 6b032f4596e5
+            # 既有「回退必告警」范式）：引号串 "true"/数字等静默回退缺省会让
+            # 用户「开启停滞止损」的意图无声失效且无排查线索，属事故形态。
+            # 键缺失（None）属缺省语义不告警（对齐 knowledge.enabled 判法）；
+            # 进程级去重只作用于日志、回退行为不变。
+            if raw_enabled is not None:
+                cls._warn_reader_once(
+                    "agents.run_stall_budget_enabled",
+                    raw_enabled,
+                    _logger.warning,
+                    "agents.run_stall_budget_enabled 非法值 %r（非 bool），"
+                    "回退缺省 False（缺省关闭）",
+                    raw_enabled,
+                )
+            enabled = cls.RUN_STALL_BUDGET_ENABLED_DEFAULT
         # 开关两态行为一致：关闭态同样返回归一化阈值（读侧可展示生效形态；
         # 判停消费方以 enabled=False 短路，不进判停），故归一化只写一遍。
         stalls = cls._normalize_stall_budget_positive(
@@ -688,8 +705,24 @@ class ConfigLoader:
             raw_enabled = cls.get(config, "agents.task_stall_warn_enabled", None)
         except Exception:
             raw_enabled = None
-        enabled = raw_enabled if isinstance(raw_enabled, bool) \
-            else cls.TASK_STALL_WARN_ENABLED_DEFAULT
+        if isinstance(raw_enabled, bool):
+            enabled = raw_enabled
+        else:
+            # 非 bool 回退必告警（code-review item 0396c6725b6a，与上方
+            # run_stall_budget_enabled 同批补痕，句式对齐 admin.enabled 同族）：
+            # 引号串 "false" 静默回退缺省开启会让用户「关闭观测面」的意图无声
+            # 失效且无排查线索。键缺失（None）属缺省语义不告警；进程级去重
+            # 只作用于日志、回退行为不变。
+            if raw_enabled is not None:
+                cls._warn_reader_once(
+                    "agents.task_stall_warn_enabled",
+                    raw_enabled,
+                    _logger.warning,
+                    "agents.task_stall_warn_enabled 非法值 %r（非 bool），"
+                    "回退缺省 True（缺省开启）",
+                    raw_enabled,
+                )
+            enabled = cls.TASK_STALL_WARN_ENABLED_DEFAULT
         turns = cls._normalize_stall_budget_positive(
             config, "agents.task_stall_warn_turns",
             cls.TASK_STALL_WARN_TURNS_DEFAULT, integer=True)
@@ -910,7 +943,11 @@ class ConfigLoader:
                 val = int(part)
             except (TypeError, ValueError):
                 return cls._warn_backoff_schedule_fallback(raw_orig)
-            if val <= 0:
+            # 超长整数预检（code-review item e587b1518432）：400 位数字串
+            # int() 解析成功且 >0，此前原样拼入生效秒序列，消费侧
+            # time.sleep(backoff) 抛 OverflowError（等效永久挂起）——与
+            # _validate 加载期预检同口径，超界整条回缺省留痕。
+            if val <= 0 or cls._int_exceeds_float_range(val):
                 return cls._warn_backoff_schedule_fallback(raw_orig)
             parts.append(str(val))
         if not parts:
@@ -1786,6 +1823,31 @@ class ConfigLoader:
                             f"normalizer): element #{_idx} {_el!r} in "
                             f"{schedule_val!r}"
                         )
+            elif isinstance(schedule_val, str):
+                # 裸字符串形态补与 list 内 str 元素同口径的逐段解析预检
+                # （code-review item e587b1518432）：此前本形态只过容器类型
+                # 检查，400 位数字串（"999…9,60"）合法通过加载，运行期
+                # normalize_transient_backoff_schedule 只查解析值 <=0，超长
+                # 值原样拼入生效秒序列，消费侧 time.sleep(backoff) 抛
+                # OverflowError——正是上方 list 元素预检（item 5f872daea086 /
+                # b138bd6630ad）已消除的「看似合法加载、生效值带毒」形态在
+                # 字符串路径的残留。空段（"30,,60"）与纯空白串沿 normalize
+                # 既有语义放行（空串 = 关闭原地退避）。
+                for _part in schedule_val.split(","):
+                    _part = _part.strip()
+                    if not _part:
+                        continue
+                    try:
+                        _seconds = int(_part)
+                    except ValueError:
+                        _seconds = 0
+                    if _seconds <= 0 or cls._int_exceeds_float_range(_seconds):
+                        raise ValueError(
+                            "agents.transient_backoff_schedule must be "
+                            "comma-separated positive integers within float "
+                            "range (string form parsed like the runtime "
+                            f"normalizer): {schedule_val!r}"
+                        )
 
         # Validate agent 段（add-dsh-session-title-archive 3.2）：仅当
         # agent.dsh_web_url 显式提供时进 get_dsh_web_url 校验（非法 URL
@@ -2164,8 +2226,17 @@ class ConfigLoader:
                         or not isinstance(v, (int, float))
                         or (isinstance(v, float) and not math.isfinite(v))
                         or v < 0
+                        # YAML 任意精度整数（10**400 形态）是 int、非 bool、
+                        # >0，穿透上方全部守卫后在计价消费点 float(price) 抛
+                        # OverflowError（code-review item 8135d69a9433，同
+                        # _int_exceeds_float_range 防御族 5484fe2ee8e0 /
+                        # e7a7ea6c30b7 口径）——加载/保存校验即拒。
+                        or cls._int_exceeds_float_range(v)
                     ):
-                        errs.append(f"{_prefix}.{_f} 必须为非负有限数值: {v!r}")
+                        errs.append(
+                            f"{_prefix}.{_f} 必须为非负有限数值"
+                            f"（不超出 float 表示范围）: {v!r}"
+                        )
                 if errs:
                     raise ValueError("billing 校验失败: " + "; ".join(errs))
 
@@ -3344,7 +3415,11 @@ class ConfigLoader:
     # 机会，不提前落人工
     CHAIN_ARBITER_RULINGS_DEFAULT = 3
     CHAIN_RESET_WINDOW_DAYS_DEFAULT = 7
-    CHAIN_BLACKLIST_DEFAULT: list = []
+    # 缺省用不可变元组（code-review item ad0b9e0dfdb2）：可变 list 类属性作
+    # .get 缺省会在键缺失时把共享对象原样暴露给局部变量，后续演进在消费处
+    # 就地 append/remove 即污染全进程缺省值；消费侧（get_chain_config 的
+    # (list, tuple) 判定、escalation_chain 的 list(...) 快照）对 tuple 均兼容。
+    CHAIN_BLACKLIST_DEFAULT: tuple = ()
 
     @classmethod
     def get_chain_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:

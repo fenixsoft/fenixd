@@ -522,7 +522,12 @@ def evaluate_alert(
             f"spec {spec_name} 已到达终态 {status}，"
             f"{signal_type or '关联信号'} 裁决完成（终态收口）"
         )
-        return _append_updated_note(reason, entry)
+        reason = _append_updated_note(reason, entry)
+        # 存量回填形态注记带前缀（与 spec_verified 分支同款，code-review
+        # c7cb713dba99）：当前 BACKFILL_SIGNAL_TYPES 无映射到本条件、对回填
+        # 条目不可达；日后续接回填扩展（上方注释明示的方向）时收口记录
+        # 不缺溯源注记，审计可区分在册埋点条目与回填推断条目。
+        return f"存量回填：{reason}" if not has_trigger else reason
     if status == "blocked":
         return None  # 条件未解除
     return _resolve_note_for_condition(spec_name, entry, backfill=not has_trigger)

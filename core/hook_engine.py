@@ -1238,12 +1238,18 @@ class HookEngine:
                         ids.append(hid)
                     payload = {"ts": _utcnow_iso(), "hook_ids": ids}
                     tmp = path.with_suffix(".json.tmp")
-                    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
                     try:
+                        tmp.write_text(
+                            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+                        )
                         tmp.replace(path)
                     except OSError:
-                        # rename 失败不残留半成品 tmp（对齐
-                        # _remove_hook_ids_from_config_files 的 tmp 清理口径）
+                        # 写失败/rename 失败均不残留半成品 tmp（对齐
+                        # _remove_hook_ids_from_config_files 的 tmp 清理口径；
+                        # code-review 572ff6fcad80——原实现只包裹 rename 分支，
+                        # write_text 自身抛 OSError（磁盘满/权限抖动等）时残留
+                        # 空/半截临时文件无人清理）。unlink 尽力清理后再上抛，
+                        # 由外层转错误文案。
                         try:
                             tmp.unlink(missing_ok=True)
                         except OSError:
