@@ -8712,6 +8712,8 @@ class AdminMonitor:
                     "admin_run_id": run_id or None,
                 }))
             except Exception as e:
+                # [fenix-ignore:565345d7dba5] 两段字面量均已带 f 前缀、{e} 正常插值，
+                # 描述的漏 f 形态在当前代码不存在（孤立笔误已在先期批次修正）
                 self.logger.error(
                     "admin_monitor",
                     f"处置回执未落地升级告警写入失败 '{spec}'"
