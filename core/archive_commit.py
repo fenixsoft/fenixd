@@ -135,9 +135,30 @@ def commit_archive_move(project_root, spec_name: str, archive_dir, extra_paths=N
     archive_side = f"spec/archive/{Path(archive_dir).name}"
     paths = []
     if (proot / archive_side).exists():
-        paths.append(archive_side)
+        # 目录存在也可能无可 add 内容（空目录/仅 .gitignore 忽略内容，
+        # code-review item 53a2bfd2b13f）：git add 对 matches nothing 的
+        # pathspec fatal（exit 128）会跳过整次归档提交——archive 侧已落盘
+        # 的新增文件一并失去即时提交。False 剔除该侧保住其余侧；None
+        # （探测失败）fail-open 维持原纳入行为。
+        if _side_addable(proot, archive_side) is False:
+            logger.warning(
+                "archive 目录存在但无可提交内容（空目录或仅 .gitignore 忽略项），"
+                "该侧剔除出本次归档提交: %s",
+                archive_side,
+            )
+        else:
+            paths.append(archive_side)
     if (proot / changes_side).exists():
-        paths.append(changes_side)
+        # 可 add 判定同 archive 侧（code-review item 53a2bfd2b13f）；True 纳入、
+        # False 剔除留痕、None fail-open 纳入。
+        if _side_addable(proot, changes_side) is False:
+            logger.warning(
+                "changes 目录存在但无可提交内容（空目录或仅 .gitignore 忽略项），"
+                "该侧剔除出本次归档提交: %s",
+                changes_side,
+            )
+        else:
+            paths.append(changes_side)
     else:
         tracked = _has_tracked_files(proot, changes_side)
         if tracked:
@@ -184,6 +205,14 @@ def commit_archive_move(project_root, spec_name: str, archive_dir, extra_paths=N
         extra_rel = Path(extra).as_posix()
         if not (proot / extra_rel).exists():
             logger.warning("归档提交忽略已不存在的附加路径: %s", extra_rel)
+            continue
+        if _side_addable(proot, extra_rel) is False:
+            # 目录存在但无可 add 内容（code-review item 53a2bfd2b13f）：
+            # matches nothing 的 pathspec 会让整条 git add fatal，剔除该条目。
+            logger.warning(
+                "归档提交忽略无可提交内容的附加路径（空目录或仅 .gitignore 忽略项）: %s",
+                extra_rel,
+            )
             continue
         paths.append(extra_rel)
 
@@ -433,6 +462,38 @@ def _has_head_tracked_files(proot: Path, pathspec: str) -> bool | None:
     if r.returncode != 0:
         return None
     return bool(r.stdout.strip())
+
+
+def _has_untracked_files(proot: Path, pathspec: str) -> bool:
+    """pathspec 下是否有未忽略的未跟踪文件（--exclude-standard 对齐 git add 默认口径）。"""
+    try:
+        r = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "--", pathspec],
+            cwd=str(proot),
+            capture_output=True,
+            text=True,
+            timeout=_PROBE_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and bool(r.stdout.strip())
+
+
+def _side_addable(proot: Path, pathspec: str) -> bool | None:
+    """pathspec 侧是否具备可 add 内容（code-review item 53a2bfd2b13f）。
+
+    True = 索引有跟踪文件（含已删除待 staging 形态）或存在未忽略的未跟踪
+    文件；False = 两者皆无（目录不存在/空目录/仅 .gitignore 忽略项——git add
+    对 matches nothing 的 pathspec fatal exit 128，会跳过整次归档提交）；
+    None = 跟踪侧探测失败（fail-open 语义，调用方维持原纳入行为，残留交
+    push 尾部兜底）。
+    """
+    tracked = _has_tracked_files(proot, pathspec)
+    if tracked is None:
+        return None
+    if tracked:
+        return True
+    return _has_untracked_files(proot, pathspec)
 
 
 # ── 归档移动残留扫描（共享辅助，evo-mergeback-archive-residue-selfheal 1.1）──
