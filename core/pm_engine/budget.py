@@ -165,8 +165,14 @@ BUDGET_EXEMPT_ALERT_THRESHOLD = 6
 # run 产物终态判定的尾部扫描窗口（item 66e369185609）：终态行只会在文件尾部，
 # _run_file_died 默认只读该窗口、从后向前找末条有效 dict 行，产物大/修复周期
 # 累积时不再每次对账全量重读；窗口盖不住（末条有效行在窗口之外、超长行被
-# 窗口起点截断）时回退全量读，判定结果与全量逐行读完全一致。
+# 窗口起点截断）时按倍数扩窗重读，判定结果与全量逐行读完全一致（扩窗上限
+# 见下方 RUN_FILE_TAIL_SCAN_MAX_BYTES）。
 RUN_FILE_TAIL_SCAN_BYTES = 262144
+# 尾窗扩窗回退的上限（item f744e0840c75）：扩窗到此仍无有效 dict 行（末条
+# 有效行长超上限的超长终态行，如 error 文本内嵌大段 stderr/堆栈）不再整文件
+# 读入内存，按 ok=False「终态不可知」保守口径返回（item bb880517c83c 同
+# 口径），daemon 常驻进程不因超长产物对账出现内存尖峰。
+RUN_FILE_TAIL_SCAN_MAX_BYTES = 16777216
 
 # ── 人工重置基线字段损坏哨兵（code-review item b63d5c44c293）──────
 # 「字段存在但非法」≠「字段缺失」：缺失＝无基线（None，对账沿用历史全量
@@ -1070,19 +1076,25 @@ class ImplBudget:
 
     @staticmethod
     def _run_file_last_entry(path: Path) -> tuple[bool, dict | None]:
-        """实现 run 产物「末条有效 dict 行」的容错读取（尾部窗口 + 全量回退）。
+        """实现 run 产物「末条有效 dict 行」的容错读取（尾部窗口 + 扩窗回退）。
 
         读侧单源（item f3d63aa8f3d3）：死亡判定（_run_file_died）与对账豁免
         因素的不可豁免死亡终态判定（_budget_reconcile_has_exemption）消费
         同一解析，防两处窗口/回退口径漂移。item 66e369185609：默认只读文件
         尾部窗口、从后向前找第一条有效 dict 行，产物大/修复周期累积时不再
         每次全量重读；窗口内不存在有效 dict 行（末条有效行在窗口之外、
-        超长行被窗口起点截断）时回退全量读，判定与全量逐行读完全一致。
+        超长行被窗口起点截断）时按倍数扩窗重读（item f744e0840c75），找到
+        首条有效 dict 行即停，判定与全量逐行读一致；扩窗到
+        RUN_FILE_TAIL_SCAN_MAX_BYTES 上限仍找不到（末条有效行长超上限）则
+        不再整文件读入内存，按「终态不可知」返回 ok=False（item
+        bb880517c83c 同口径）。文件不超上限时最终整读（start == 0），行为
+        与全量读完全一致。
 
         Returns:
             ``(ok, entry)``——``ok=False``：产物读取失败（OSError，权限/IO
-            抖动、文件在 glob 与 open 之间被归档移动，item bb880517c83c），
-            终态不可知；``ok=True`` 且 ``entry=None``：无有效 dict 行（空
+            抖动、文件在 glob 与 open 之间被归档移动，item bb880517c83c）
+            或扩窗至上限仍无有效 dict 行（item f744e0840c75），终态不可知；
+            ``ok=True`` 且 ``entry=None``：无有效 dict 行（空
             文件/末行未收尾半行/非法 JSON 行跳过等边界，交调用方按各自
             口径处置）。
         """
@@ -1102,46 +1114,50 @@ class ImplBudget:
                     return entry
             return None
 
-        start = 0
-        try:
-            with path.open("rb") as f:
-                f.seek(0, io.SEEK_END)
-                size = f.tell()
-                start = max(0, size - RUN_FILE_TAIL_SCAN_BYTES)
-                if start > 0:
-                    # 多读窗口起点前 1 字节判定首片段是否行首对齐：前一字节
-                    # 非 \n 说明窗口起点落在行中间，首片段为残行须丢弃（残行
-                    # 恰为末条有效行时由下方全量回退兜底；多字节 UTF-8 字符
-                    # 不含 0x0A，行首对齐即字符对齐）。
-                    f.seek(start - 1)
-                    chunk = f.read(size - start + 1)
-                else:
-                    f.seek(0)
-                    chunk = f.read()
-        except OSError:
-            return False, None
-        # 文本模式逐行读的 universal newlines 口径（\n、\r\n、\r 同作行界）
-        lines = (
-            chunk.decode("utf-8", errors="replace")
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .split("\n")
-        )
-        if start > 0 and chunk[:1] != b"\n":
-            lines = lines[1:]
-        last = _last_valid_entry(lines)
-        # [fenix-ignore:242efc66f026] 误报：尾窗截断残行必居窗口头部，窗口内任何有效 dict 行在文件序上都晚于该残行——末条有效行被截断时窗口内必无有效 dict 行（last is None）必触发下方全量回退，判定与全量读一致（真实实现 803 组含 3 倍窗口超长行模糊对拍零分歧）
-        if last is None and start > 0:
-            # 尾部窗口内无有效 dict 行：末条有效行可能在窗口之外——回退
-            # 全量读，判定与全量逐行读完全一致。
+        # 尾窗内无有效 dict 行时按倍数扩窗重读（item f744e0840c75）：不再
+        # 整文件读入内存，找到首条有效 dict 行即停；扩窗到上限仍找不到按
+        # 「终态不可知」保守口径返回（item bb880517c83c 同口径）。
+        window = RUN_FILE_TAIL_SCAN_BYTES
+        while True:
             try:
-                with path.open("r", encoding="utf-8", errors="replace") as f:
-                    text = f.read()
+                with path.open("rb") as f:
+                    f.seek(0, io.SEEK_END)
+                    size = f.tell()
+                    start = max(0, size - window)
+                    if start > 0:
+                        # 多读窗口起点前 1 字节判定首片段是否行首对齐：前一字节
+                        # 非 \n 说明窗口起点落在行中间，首片段为残行须丢弃（残行
+                        # 恰为末条有效行时由下方扩窗回退兜底；多字节 UTF-8 字符
+                        # 不含 0x0A，行首对齐即字符对齐）。
+                        f.seek(start - 1)
+                        chunk = f.read(size - start + 1)
+                    else:
+                        f.seek(0)
+                        chunk = f.read()
             except OSError:
                 return False, None
-            last = _last_valid_entry(
-                text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            # 文本模式逐行读的 universal newlines 口径（\n、\r\n、\r 同作行界）
+            lines = (
+                chunk.decode("utf-8", errors="replace")
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .split("\n")
             )
+            if start > 0 and chunk[:1] != b"\n":
+                lines = lines[1:]
+            last = _last_valid_entry(lines)
+            # [fenix-ignore:242efc66f026] 误报：尾窗截断残行必居窗口头部，窗口内任何有效 dict 行在文件序上都晚于该残行——末条有效行被截断时窗口内必无有效 dict 行（last is None）必触发下方扩窗回退，判定与全量读一致（真实实现 803 组含 3 倍窗口超长行模糊对拍零分歧）
+            if last is not None or start == 0:
+                # 找到末条有效 dict 行即停（reversed 扫描首中即全文件末条）；
+                # start == 0 表示整个文件已读入窗口仍无有效 dict 行（空文件/
+                # 全为非法行等边界），口径不变。
+                break
+            if window >= RUN_FILE_TAIL_SCAN_MAX_BYTES:
+                # 扩窗至上限仍无有效 dict 行：末条有效行长超单行长度上界
+                # （item f744e0840c75），不再继续扩窗整读——按「终态不可知」
+                # 保守口径返回（与 item bb880517c83c 扫描失败口径对齐）。
+                return False, None
+            window = min(window * 2, RUN_FILE_TAIL_SCAN_MAX_BYTES)
         return True, last
 
     @staticmethod
@@ -1149,12 +1165,13 @@ class ImplBudget:
         """实现 run 产物是否以 error 终态行收尾（死亡 run 判据，容错解析）。
 
         返回 None（不可知）：产物存在但读取失败（OSError，权限/IO 抖动、
-        文件在 glob 与 open 之间被归档移动，item bb880517c83c）——与同文件
+        文件在 glob 与 open 之间被归档移动，item bb880517c83c）或末条有效
+        行长超扩窗上限（item f744e0840c75）——与同文件
         目录扫描失败的保守口径对齐（不可知 ≠ 死亡），调用方据此整体降级
         跳过本轮对账；「确认 error 终态死亡」仍返回 True。
 
         终态判定只取决于「末条有效 dict 行」（item 66e369185609），读侧
-        （尾部窗口 + 全量回退）收敛到 _run_file_last_entry 单源共用
+        （尾部窗口 + 扩窗回退）收敛到 _run_file_last_entry 单源共用
         （item f3d63aa8f3d3）；空文件（无有效 dict 行）/末行未收尾半行/
         非法 JSON 行跳过等边界口径不变。
         """
