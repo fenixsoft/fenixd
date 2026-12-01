@@ -217,6 +217,13 @@ class _StderrCapture:
             pass
 
     def tail(self, max_bytes: int) -> str:
+        """返回缓冲尾部至多 max_bytes 字节的解码文本；max_bytes <= 0 返回空串。
+
+        守卫必须前置：负索引切片在 max_bytes=0 时因 -0 == 0 退化为 [0:]
+        返回全量缓冲，会绕过本类的有界性设计。
+        """
+        if max_bytes <= 0:
+            return ""
         with self._lock:
             data = bytes(self._buf[-max_bytes:])
         return data.decode("utf-8", errors="replace").strip()
