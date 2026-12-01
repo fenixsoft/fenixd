@@ -204,6 +204,13 @@ class ServingRegistry:
                         r["port"] = port
                         r["worktree"] = str(worktree) if worktree else ""
                         r["registered_at"] = int(time.time())
+                        # 登记序号锚点（code-review ee06d5f54044）：纳秒级
+                        # 每次写入取新值，供 sweep 收尾 _purge 锚点复核区分
+                        # 「快照所指条目」与「期间被刷新的新登记」——
+                        # start_ticks 在非 Linux/旧格式条目上恒为 None，
+                        # registered_at 又是整秒精度，同秒窄窗（收割与刷新
+                        # 落同一秒）两字段双双相等会误删刚登记的新实例。
+                        r["reg_seq"] = time.time_ns()
                         return True
                     return False
             records.append(
@@ -215,6 +222,9 @@ class ServingRegistry:
                     "registered_at": int(time.time()),
                     # 进程身份快照（防 pid 复用误杀，见 _harvest_identity_ok）
                     "start_ticks": _proc_start_ticks(pid),
+                    # 登记序号锚点（同上方刷新分支注记；旧格式条目缺此
+                    # 字段读侧按 None 回退，见 sweep._purge 锚点复核）
+                    "reg_seq": time.time_ns(),
                 }
             )
             return True
@@ -339,8 +349,9 @@ def _harvest_identity_ok(entry: dict, pid: int) -> bool:
     无法核实路径）。
 
     Returns: True＝允许收割；False＝身份失配（摘登记不杀组）；None＝
-    无法核实（快照在而读数缺失、worktree 分支 cwd 读不到/空串，或两
-    身份信号皆不可得——跳过本轮收割且保留登记）。
+    无法核实（快照在而读数缺失、worktree 分支 cwd 读不到/空串、登记
+    worktree 锚点目录已消亡（cwd 与其必然异域，非 pid 复用证据），或
+    两身份信号皆不可得——跳过本轮收割且保留登记）。
     """
     recorded = entry.get("start_ticks")
     # bool 是 int 子类（口径同 _pid_eq / sweep 的 pid 校验）：手改文件写入
@@ -377,7 +388,20 @@ def _harvest_identity_ok(entry: dict, pid: int) -> bool:
             # worktree 恒为异域；空串不是有效 cwd 证据，不得据此判失配。
             return None
         cwd_real = os.path.realpath(cwd_link)
-        return cwd_real == wt_real or cwd_real.startswith(wt_real + os.sep)
+        if cwd_real == wt_real or cwd_real.startswith(wt_real + os.sep):
+            return True
+        # cwd 异域时先核锚点目录本身是否仍在（code-review 0836d1ddae0d）：
+        # 登记 worktree 已在 verify 收尾被删除而服务进程仍存活时，cwd
+        # readlink 带「 (deleted)」后缀或指向不存在目录，与 wt_real 必然
+        # 不等——这是锚点目录消亡而非 pid 复用，按失配摘登记会让仍存活
+        # 实例（可能持续占用端口）脱离登记制唯一收割通道（command 型
+        # serve 无 marker pgrep 兜底）。归「无法核实」返回 None，sweep
+        # 跳过本轮收割且保留登记（同上方 cwd 读不到分支及下方两信号皆
+        # 不可得分支的安全优先取舍）；锚点目录仍在的失配才是真正的身份
+        # 不匹配（pid 复用/进程 cwd 迁移），照旧判 False。
+        if not os.path.isdir(wt_real):
+            return None
+        return False
     # 两信号皆不可得（无 starttime 快照且 worktree 为空）：返回 None＝
     # 无法核实，sweep 跳过本轮收割且保留登记——无任何身份锚点时放行
     # killpg，pid 被系统复用后会误杀无关进程组（见 docstring；该形态
@@ -691,15 +715,16 @@ def sweep(project_root, logger=None, is_spec_in_flight=None) -> int:
                 logger.warning(
                     "serving_registry",
                     f"skip harvest pid={pid} (spec={spec or '-'}) identity "
-                    f"mismatch — pid likely reused; removed registry entry "
-                    f"without killing",
+                    f"mismatch (live process identity does not match the "
+                    f"entry's anchors) — removed registry entry without "
+                    f"killing",
                 )
         # 记入待摘名单（匹配语义同 remove：_pid_eq 严格 pid 匹配，spec 非空
         # 时叠加同值限定），收尾统一批量摘除；随行携带身份锚点快照
-        # （start_ticks/registered_at）：快照取得与收尾摘除之间隔着收割等待
-        # 等秒级窗口（kill_process_group 最长 3 秒），期间旧条目进程已亡、
-        # 同 spec 重验 spawn 新实例且系统复用同一 pid 时，register 会就地
-        # 刷新该 (pid, spec) 的身份快照——收尾须按锚点复核（范式同
+        # （start_ticks/registered_at/reg_seq）：快照取得与收尾摘除之间隔着
+        # 收割等待等秒级窗口（kill_process_group 最长 3 秒），期间旧条目
+        # 进程已亡、同 spec 重验 spawn 新实例且系统复用同一 pid 时，register
+        # 会就地刷新该 (pid, spec) 的身份快照——收尾须按锚点复核（范式同
         # state_machine._anchor_recheck_locked 的锁内锚点复核）仍等于快照值
         # 才摘，防 stale 名单按值匹配误删新登记、使新实例脱离登记制收割面。
         stale.append(
@@ -709,6 +734,7 @@ def sweep(project_root, logger=None, is_spec_in_flight=None) -> int:
                 {
                     "start_ticks": entry.get("start_ticks"),
                     "registered_at": entry.get("registered_at"),
+                    "reg_seq": entry.get("reg_seq"),
                 },
             )
         )
@@ -746,12 +772,18 @@ def sweep(project_root, logger=None, is_spec_in_flight=None) -> int:
                     continue
                 _, _spec, anchor = hit
                 # 锁内锚点复核：锚点仍等于 sweep 快照值才认定是快照所指条目
-                # 并摘除；不等（register 已刷新 start_ticks/registered_at）
-                # 说明是 pid 复用后新登记的身份快照，保留该条目（否则新实例
-                # 自此脱离登记制收割面）。
+                # 并摘除；不等（register 已刷新 start_ticks/registered_at/
+                # reg_seq）说明是 pid 复用后新登记的身份快照，保留该条目
+                # （否则新实例自此脱离登记制收割面）。reg_seq 是纳秒级登记
+                # 序号（code-review ee06d5f54044）：非 Linux/旧格式条目
+                # start_ticks 恒 None、registered_at 又是整秒精度，同秒窄窗
+                # 两字段可双双相等而漏判——reg_seq 每次写入取新值补上该
+                # 形态的判别力。旧格式条目两侧均缺此字段（None == None）
+                # 时等值成立、继续落下方两字段比对，回退行为与既有口径
+                # 一致（保守：不新增任何误摘面）。
                 if all(
                     r.get(f) == anchor.get(f)
-                    for f in ("start_ticks", "registered_at")
+                    for f in ("start_ticks", "registered_at", "reg_seq")
                 ):
                     continue
                 # 锚点已刷新＝pid 复用后新实例的新登记：放回保留集合
