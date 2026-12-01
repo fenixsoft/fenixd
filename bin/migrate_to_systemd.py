@@ -1083,8 +1083,23 @@ def main(argv=None) -> int:
     dry_run = not args.execute
     if args.dry_run and args.execute:
         parser.error("--dry-run 与 --execute 互斥")
+    # 路径解析按仓库惯例显式收口（对齐 fenix_archive/fenix_spec 等同目录
+    # CLI）：裸 Path 构造遇空字节抛 ValueError、~ 前缀且 HOME 未设置时
+    # expanduser 抛 RuntimeError——以裸 traceback 收场不可读，此处转
+    # 可读错误 + 干净退出码（code-review item 3eb5c39b464b）。
+    if args.project_root:
+        try:
+            project_root = Path(args.project_root).expanduser().resolve()
+        except (ValueError, OSError, RuntimeError) as e:
+            print(
+                f"FAIL：--project-root 解析失败（{args.project_root!r}）: {e}",
+                file=sys.stderr,
+            )
+            return 1
+    else:
+        project_root = FRAMEWORK_ROOT
     return migrate(
-        Path(args.project_root) if args.project_root else FRAMEWORK_ROOT,
+        project_root,
         FRAMEWORK_ROOT,
         dry_run,
     )
