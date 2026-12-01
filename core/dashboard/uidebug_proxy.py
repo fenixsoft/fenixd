@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import codecs
 import gzip
+import http.client
 import json
 import re
 import time
@@ -143,14 +144,17 @@ def rebase_url_path(path: str, prefix: str) -> str:
 
 # ── HTML 改写 ──────────────────────────────────────────────────────────
 
-# URL 值属性（引号包裹）：限定空白引导避免误吞 JS 里的 location.href= 形态
+# URL 值属性（引号包裹 + 无引号形态）：限定空白引导避免误吞 JS 里的
+# location.href= 形态。无引号值（HTML 合法形态，如 <img src=/logo.png>）
+# 止于空白或「>」（code-review item 58edeba26a69：只改写引号包裹值会漏掉
+# 无引号根相对引用，落 dashboard origin 404/误触自身路由）
 _ATTR_URL_RE = re.compile(
     r"(\s(?:src|href|action|poster|formaction)\s*=\s*)"
-    r"(\"([^\"]*)\"|'([^']*)')",
+    r"(\"([^\"]*)\"|'([^']*)'|[^\s>]+)",
     re.IGNORECASE,
 )
 _SRCSET_RE = re.compile(
-    r"(\ssrcset\s*=\s*)(\"([^\"]*)\"|'([^']*)')",
+    r"(\ssrcset\s*=\s*)(\"([^\"]*)\"|'([^']*)'|[^\s>]+)",
     re.IGNORECASE,
 )
 _STYLE_ATTR_RE = re.compile(
@@ -167,23 +171,36 @@ _BODY_OPEN_RE = re.compile(r"<body\b[^>]*>", re.IGNORECASE)
 
 
 def _attr_value(match: "re.Match[str]") -> str:
-    # ("..."|'...') 二选一：group(3)=双引号内值，group(4)=单引号内值
-    return match.group(3) if match.group(3) is not None else match.group(4)
+    # ("..."|'...') 二选一：group(3)=双引号内值，group(4)=单引号内值；
+    # 无引号形态回落 group(2) 全体（值未被引号包裹）
+    if match.group(3) is not None:
+        return match.group(3)
+    if match.group(4) is not None:
+        return match.group(4)
+    return match.group(2)
+
+
+def _sub_attr_url(match: "re.Match[str]", prefix: str) -> str:
+    raw = match.group(2)
+    if raw[:1] in ("\"", "'"):
+        return (match.group(1) + raw[0]
+                + rebase_url_path(_attr_value(match), prefix) + raw[-1])
+    return match.group(1) + rebase_url_path(raw, prefix)
+
+
+def _sub_attr_srcset(match: "re.Match[str]", prefix: str) -> str:
+    raw = match.group(2)
+    if raw[:1] in ("\"", "'"):
+        return (match.group(1) + raw[0]
+                + _rebase_srcset(_attr_value(match), prefix) + raw[-1])
+    return match.group(1) + _rebase_srcset(raw, prefix)
 
 
 def rebase_html(html: str, prefix: str) -> str:
     """把 HTML 里根相对的引用改写到代理前缀下（纯函数，不注入脚本）。"""
     html = _BASE_TAG_RE.sub("<!-- fenix-ui-debug: base stripped -->", html)
-    html = _ATTR_URL_RE.sub(
-        lambda m: m.group(1) + m.group(2)[0]
-        + rebase_url_path(_attr_value(m), prefix) + m.group(2)[-1],
-        html,
-    )
-    html = _SRCSET_RE.sub(
-        lambda m: m.group(1) + m.group(2)[0]
-        + _rebase_srcset(_attr_value(m), prefix) + m.group(2)[-1],
-        html,
-    )
+    html = _ATTR_URL_RE.sub(lambda m: _sub_attr_url(m, prefix), html)
+    html = _SRCSET_RE.sub(lambda m: _sub_attr_srcset(m, prefix), html)
     html = _STYLE_BLOCK_RE.sub(
         lambda m: m.group(1) + rebase_css(m.group(2), prefix) + m.group(3),
         html,
@@ -318,7 +335,7 @@ RUNTIME_PATCH_JS = r'''
   });
   function fixAttrs(node) {
     if (!node || !node.hasAttribute) return;
-    var attrs = ["src", "href", "action", "poster"];
+    var attrs = ["src", "href", "action", "poster", "srcset"];
     for (var i = 0; i < attrs.length; i++) {
       var a = attrs[i];
       if (!node.hasAttribute(a)) continue;
@@ -349,7 +366,8 @@ RUNTIME_PATCH_JS = r'''
         }
       }).observe(document.body, {
         childList: true, subtree: true,
-        attributes: true, attributeFilter: ["src", "href", "action", "poster"],
+        attributes: true,
+        attributeFilter: ["src", "href", "action", "poster", "srcset"],
       });
     } catch (e) {}
   }
@@ -486,12 +504,19 @@ def fetch_upstream(url: str, timeout: float = _UPSTREAM_TIMEOUT_S,
         try:
             body = b"" if _is_event_stream(exc.headers) \
                 else _read_capped(exc, exc.headers)
-        except (OSError, UpstreamBodyTooLarge):
+        except (OSError, http.client.HTTPException, UpstreamBodyTooLarge):
+            # HTTPException（错误响应体中途断连 IncompleteRead 等）：降级
+            # 空体，状态码与头照常返回（code-review item 6c9ccd6ebb1d）
             body = b""
         return exc.code, exc.headers, body
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, OSError, ValueError,
+            http.client.HTTPException) as exc:
         # URLError（DNS/拒绝连接）、socket.timeout（OSError 子类）等全部
-        # 收敛为结构化不可达；ValueError 兜非法 Location 等罕见解析异常
+        # 收敛为结构化不可达；http.client.HTTPException（响应中途断连
+        # IncompleteRead、提前断开 BadStatusLine——非 OSError 子类，会从
+        # _read_capped/opener.open 逃逸）同样收敛，保住「上游不可达」的
+        # 结构化 502 语义（code-review item 6c9ccd6ebb1d）；ValueError 兜
+        # 非法 Location 等罕见解析异常
         raise UpstreamUnreachable(str(exc) or exc.__class__.__name__) from exc
 
 
