@@ -92,9 +92,32 @@ def _state_flag_true(entry: dict, field: str) -> bool:
     return str(entry.get(field) or "").strip().lower() in ("true", "1")
 
 
+def _safe_read_entry(pipeline, spec_name: str, where: str) -> dict:
+    """容错读取 STATE 条目（本模块读侧统一降级，code-review item fe8239b65464）。
+
+    read_one 经 read_all 直读 STATE.md，磁盘 IO/权限异常会直接穿出——写侧
+    （bump_counters/update_spec/freeze_for_human）普遍按「仅 WARNING 留痕，
+    不阻断派发门」容错，读侧裸调则会在派发门主路径（每次入场均经
+    _judge_round_state/_judge_rerun_count 等 STATE 读点）被 IO 抖动上抛中断
+    本轮 verdict 处置、被 engine 外层守卫放大为整轮回滚。比照同文件
+    _judge_hard_cap_freeze 读侧先例（与 infra_classify._safe_read_one 同款
+    防御口径）：读失败按空条目降级继续，各调用点既有脏值口径按缺省值兜底，
+    仅 WARNING 留排查线索（``where`` 标注读点）。
+    """
+    try:
+        return pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不炸穿派发门
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"judge 门禁读 STATE 失败（按空条目降级，不阻断派发门）'{spec_name}' "
+            f"({where}): {type(e).__name__}: {e}",
+        )
+        return {}
+
+
 def _judge_verify_round(pipeline, spec_name: str) -> int:
-    """当前验证轮次（= ``_verify_fail_rounds``，首轮 0；读取异常按 0）。"""
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    """当前验证轮次（= ``_verify_fail_rounds``，首轮 0；STATE 读取异常与数值脏值一律按 0）。"""
+    entry = _safe_read_entry(pipeline, spec_name, "_verify_fail_rounds 轮次读取")
     try:
         return int(entry.get("_verify_fail_rounds", 0) or 0)
     except (TypeError, ValueError):
@@ -206,7 +229,7 @@ def _judge_round_state(pipeline, spec_name: str) -> dict:
     盘增强场景级 classification/evidence 都会翻转 mtime，使轮内计数被
     judge 自改写反复清零、轮内上限失效（code-review c53340d4d1ac）。
     """
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, "轮内计数读取")
     current_round = _judge_verify_round(pipeline, spec_name)
     current_key = _judge_report_context_key(pipeline, spec_name)
 
@@ -981,7 +1004,7 @@ def _inconclusive_reverify_flag_set(pipeline, spec_name: str) -> bool:
     """
     from core.state_machine import IN_INCONCLUSIVE_REVERIFY_FIELD
 
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, "inconclusive 重验旗标读取")
     return _state_flag_true(entry, IN_INCONCLUSIVE_REVERIFY_FIELD)
 
 
@@ -1024,7 +1047,7 @@ def _judge_inconclusive_cap_escalate(
     from core.state_machine import JUDGE_INCONCLUSIVE_CAP_ESCALATED_FIELD
 
     dedup_field = JUDGE_INCONCLUSIVE_CAP_ESCALATED_FIELD
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, "inconclusive 到顶去重旗标读取")
     if _state_flag_true(entry, dedup_field):
         pipeline._context.logger.info(
             "pm_engine",
@@ -1081,7 +1104,7 @@ def _judge_rerun_count(pipeline, spec_name: str, delta: int = 0) -> int:
     delta=+1 递增；读到 ``_judge_cap_frozen`` 冻结标记时强制不再递增
     （hard cap 触发后 judge 侧计数器冻结，与 _verify_fail_rounds 一并冻结）。
     """
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, "judge 重跑计数读取")
     # 单源布尔归一读法（code-review cce595b55013）：不走裸真值判断——其
     # 正确性隐式依赖 state_machine 布尔转换清单把本字段显式转回 bool，统一
     # 走 _state_flag_true 使本模块布尔 STATE 读法单源化（同
@@ -1145,8 +1168,16 @@ def _all_green_fast_path(pipeline, spec_name: str, report: dict, fail_count: int
         return None
     # summary 数值字段脏值防御（code-review item 73f3b554171b）：report.json
     # 被外部改写/损坏时 passed/warnings/total 可能是非数值字符串，直接比较会
-    # 抛 TypeError 中断快道判定——比照 infra_classify._detect_uniform_verify_failure
-    # 的同源口径先经 int() 容错归一，脏值=不可判定全绿，保守走常规 judge。
+    # 抛 TypeError 中断快道判定——经 int() 容错归一，脏值=不可判定全绿，保守
+    # 走常规 judge。
+    # 口径注记（code-review item 1db38719d2b1）：本处与 infra_classify
+    # _detect_uniform_verify_failure 已**非同源口径**——infra 侧经 item
+    # 37298d2c7523 收敛为 _summary_real_int 严格解析（float/bool/数字字符串
+    # 脏值一律抛 TypeError 回落），本处仍是宽容 int()：数字字符串（"3"→3）
+    # 会放行参与机械 verified 判定；float 截断在 passed 档只会把通过轮误判为
+    # 0 → 退化常规 judge（方向保守）。保留宽容口径的理由：快道只做单轮放行
+    # 判定、不参与跨轮连续计数，float 截断不会像同因哨那样把失真累计进熔断
+    # 阈值；两侧演进时 MUST 各自独立评估，不得互为镜像引用。
     try:
         passed = int(summary.get("passed", 0) or 0)
         warnings = int(summary.get("warnings", 0) or 0)

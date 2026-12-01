@@ -398,6 +398,17 @@ class G4MergebackMixin:
             # 保守方向，行为零变化）。
             fresh_entries = {}
             for key, val in entries.items():
+                # 仅 main-tree 轮阻塞合回（code-review item 9fb6056eaeb5）：
+                # 与日志边沿兜底路径（detect_verification_inflight_log_edge
+                # 只认 main-tree 启动边沿）同源口径——条目的 exec_root 显式
+                # 非 main-tree（快照/serving worktree 轮）不判在飞，防
+                # pipeline 侧未来对非 main-tree 轮也 mark（字段本为此设计）
+                # 时把合回无谓阻塞满预算并逐次告警；字段缺失按新鲜保守处理
+                # （保留互斥方向，现行 pipeline 仅 mark main-tree 轮，行为
+                # 零变化）。
+                exec_root_kind = val.get("exec_root")
+                if exec_root_kind and exec_root_kind != VERIFY_EXEC_MAIN_TREE_KIND:
+                    continue
                 try:
                     age = time.time() - float(val.get("started_epoch"))
                 except (TypeError, ValueError):
@@ -620,17 +631,29 @@ class G4MergebackMixin:
                     # WIP_GATE_STASH_PREFIX 按 constants 约定刻意不含该子串
                     # （防 60s 巡检抢走待人工处置条目），对其宣称「兜底回收」
                     # 会误导排障方向（误以为等巡检即可找回）。
+                    # code-review c412fc773452：本 except 以 raise 传播后
+                    # finally 仍会执行 restore_after_merge（无条件钉顶 pop，
+                    # 不按前缀过滤，见 stash_guard.restore_after_merge）——
+                    # 恢复成功时刚 push 的条目已 pop 回工作区、stash list
+                    # 不再有它，下方去向指引仅在「恢复失败」形态成立；文案
+                    # 显式注明该前提，防人工按 stash list 找回一个已不存在
+                    # 的条目。
                     if wip_overlap:
                         fate_hint = (
                             f"stash 条目带闸门前缀 '{WIP_GATE_STASH_PREFIX}'，"
-                            f"按前缀隔离设计不会被 reclaim_stale_autostash 回收，"
-                            f"须人工 git stash pop/apply 找回（git stash list 按"
-                            f"该前缀定位条目；pop 冲突去向见 "
-                            f"last_stash_entry_fate）"
+                            f"按前缀隔离设计不会被 reclaim_stale_autostash 回收；"
+                            f"若随后 finally 恢复成功则条目已 pop 回工作区"
+                            f"（stash list 不再有它），仅恢复失败（pop 冲突/"
+                            f"保留）时才须人工 git stash pop/apply 找回"
+                            f"（git stash list 按该前缀定位条目；pop 冲突"
+                            f"去向见 last_stash_entry_fate）"
                         )
                     else:
                         fate_hint = (
-                            "stash 条目交由 reclaim_stale_autostash 兜底回收"
+                            "若随后 finally 恢复成功则条目已随 restore pop 回"
+                            "工作区（stash list 不再有它），仅恢复失败（pop "
+                            "非冲突失败/pin 失败等保留形态）时条目滞留栈顶，"
+                            "交由 reclaim_stale_autostash 兜底回收"
                         )
                     self.logger.warning(
                         "worktree_manager",

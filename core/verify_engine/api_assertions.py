@@ -711,6 +711,21 @@ class ApiAssertionRunner:
                     "pass": False,
                     "error": f"{resp['read_truncated']}，截断致 JSON 不完整，无 JSON 载荷可求值",
                 }
+            if resp.get("read_deadline_truncated"):
+                # capture 标注透出：响应体读取超过步骤 timeout 总时长被截断
+                # 置 json=None（已收前缀仍参与解析，前缀 JSON 不完整时解析
+                # 失败），兜底「非合法 JSON」文案会把证据不完整误归因为响应
+                # 格式缺陷（口径对齐上方 read_truncated 分支，code-review
+                # item 6088e9613973）
+                return {
+                    "type": "json_path",
+                    "path": path,
+                    "expected": expected,
+                    "mode": mode,
+                    "actual": None,
+                    "pass": False,
+                    "error": f"{resp['read_deadline_truncated']}，截断致 JSON 不完整，无 JSON 载荷可求值",
+                }
             if resp.get("json_parse_skipped"):
                 # capture 标注透出：响应体超解析上限被跳过解析置 json=None，
                 # 「非合法 JSON」文案会把体积问题误归因为响应格式缺陷
@@ -818,23 +833,22 @@ class ApiAssertionRunner:
         elif mode == "exact":
             passed = actual == expected
         elif mode == "contains":
-            # 以 is not None 判空：or 会把 0/False 等 falsy 合法值折叠为 ""；
-            # 左侧 expected 一并归一（数值/布尔形态不抛 TypeError，与
-            # sse_event_matches 口径对齐）；容器节点经 _json_path_match_text
-            # 按 json.dumps 序列化参与匹配，与本函数下方证据侧 shown_actual
-            # 同形（匹配文本 = judge 看到的证据文本）
-            passed = _json_path_match_text(expected) in _json_path_match_text(
-                actual if actual is not None else ""
-            )
+            # actual 不作 None 预折叠：路径命中显式 null 时经
+            # _json_path_match_text 归一为 "null"，与证据侧 shown_actual 的
+            # JSON 渲染形态一致（匹配文本 = judge 看到的证据文本）；预折叠
+            # 为空串会使按证据形态写的 "null" 子串期望恒假失败（code-review
+            # item 55578b4c7e08）。左侧 expected 一并归一（数值/布尔形态不抛
+            # TypeError，与 sse_event_matches 口径对齐）；容器节点经
+            # _json_path_match_text 按 json.dumps 序列化参与匹配，与本函数
+            # 下方证据侧 shown_actual 同形（匹配文本 = judge 看到的证据文本）
+            passed = _json_path_match_text(expected) in _json_path_match_text(actual)
         else:  # regex
             pattern, regex_error = _compile_regex(str(expected))
             if pattern is not None:
                 try:
-                    passed = bool(
-                        pattern.search(
-                            _json_path_match_text(actual if actual is not None else "")
-                        )
-                    )
+                    # 匹配文本不预折叠显式 null（口径对齐上方 contains 分支，
+                    # code-review item 55578b4c7e08）
+                    passed = bool(pattern.search(_json_path_match_text(actual)))
                 except re.error as e:
                     # 匹配执行期定向归因（code-review item 65e8c9d6f908）：
                     # TimeoutRegex.search 超时/regex 库判定非法沿
@@ -1073,12 +1087,21 @@ class ApiAssertionRunner:
             # 后截断」修复同类问题，body 断言只能以标记提示兜底），judge 须
             # 能区分「内容不匹配」与「证据不完整」
             "body_truncated": bool(resp.get("truncated")),
+            # 透出读取超时截断标记（code-review item 6088e9613973）：读取
+            # 超过步骤 timeout 时仅已收前缀参与匹配，且前缀 <64KB 时上方
+            # body_truncated 不置位，期望文本位于截断点之后将无任何提示
+            "read_deadline_truncated": bool(resp.get("read_deadline_truncated")),
         }
         if error is not None:
             result["error"] = error
         elif not passed and result["body_truncated"]:
             result["error"] = (
                 "响应体超过 64KB 已截断，仅前 64KB 参与匹配，"
+                "期望文本可能位于截断点之后；本失败不能单独作为产品缺陷证据"
+            )
+        elif not passed and result["read_deadline_truncated"]:
+            result["error"] = (
+                "响应体读取超过步骤 timeout 总时长已截断，仅保留已收前缀参与匹配，"
                 "期望文本可能位于截断点之后；本失败不能单独作为产品缺陷证据"
             )
         return result
@@ -1122,6 +1145,13 @@ class ApiAssertionRunner:
                 # 分支前置口径对齐 _assert_json_path，code-review item
                 # 1ba4ef49abca）
                 error = f"{resp['read_truncated']}，截断致 JSON 不完整，无法做 schema 校验"
+            elif resp.get("read_deadline_truncated"):
+                # capture 标注透出：响应体读取超过步骤 timeout 总时长被截断
+                # 置 json=None（已收前缀仍参与解析，前缀 JSON 不完整时解析
+                # 失败），非「响应体非合法 JSON」（口径对齐上方
+                # read_truncated 分支与 json_path 的同款消费，code-review
+                # item 6088e9613973）
+                error = f"{resp['read_deadline_truncated']}，截断致 JSON 不完整，无法做 schema 校验"
             elif resp.get("json_parse_skipped"):
                 # capture 标注透出：响应体超解析上限被跳过解析置 json=None，
                 # 非「响应体非合法 JSON」

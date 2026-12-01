@@ -62,22 +62,28 @@ class VerdictReadResult:
       **绝不**等价于 verified——历史 add-verify-contract-autodraft 事故：
       summary 裸换行致非法 JSON → 读侧按 None 处理 → else 分支 → verified
       → done → auto-push。
+
+    ``data``：可选，成功读取时随行携带首次解析的 JSON 内容（缺省 None），
+    供调用方的陈旧复核等下游判据复用首次解析内容（单次读取贯穿戳校验与
+    采信口径，见 ``_read_verifier_result`` 的 data 参数说明）。
     """
 
-    __slots__ = ("status", "reason", "detail")
+    __slots__ = ("status", "reason", "detail", "data")
 
-    def __init__(self, status=None, reason: str = "", detail: str = ""):
+    def __init__(self, status=None, reason: str = "", detail: str = "",
+                 data=None):
         self.status = status
         self.reason = reason
         self.detail = detail
+        self.data = data
 
     @property
     def ok(self) -> bool:
         return self.status is not None
 
     @classmethod
-    def success(cls, status: str) -> "VerdictReadResult":
-        return cls(status=status)
+    def success(cls, status: str, data=None) -> "VerdictReadResult":
+        return cls(status=status, data=data)
 
     @classmethod
     def failure(cls, reason: str, detail: str) -> "VerdictReadResult":
@@ -270,8 +276,16 @@ def _verifier_stamp_gate(data, spec_name: str, require_verifier_role: bool) -> t
     return True, ""
 
 
-def _verifier_result_is_stale(pipeline, result, result_path: Path, spec_name: str) -> bool:
+def _verifier_result_is_stale(
+    pipeline, result, result_path: Path, spec_name: str, data=None
+) -> bool:
     """verifier 结果文件是否不可信（陈旧重放 / 异 spec 残留 / 缺失）。
+
+    `data`：可选，调用方已完成读取并解析时直传首次解析内容（与
+    ``_read_verifier_result`` 的 data 参数同款单次读取口径，code-review
+    item 4f8399493b45）——跳过二次 read_text，戳校验与不可读判定均作用于
+    调用方实际采信的那份内容，消除「复核判定新内容新鲜度、采信旧内容」的
+    TOCTOU 错位；缺省 None 保持既有重读行为（独立调用方无先行解析时不变）。
 
     判据（任一命中即陈旧）：
     - role 闸门仅作用于主树共享回退文件：文件含 role 字段且 ≠ verifier，
@@ -294,12 +308,13 @@ def _verifier_result_is_stale(pipeline, result, result_path: Path, spec_name: st
     """
     if not result_path.exists():
         return True
-    try:
-        data = json.loads(result_path.read_text(encoding="utf-8"))
-    # UnicodeDecodeError（非 UTF-8 字节/半截二进制）与 JSON 语法错同属内容
-    # 损坏：不可读一律判陈旧（fail-closed），与 pipeline.py 读取点口径对齐。
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-        return True
+    if data is None:
+        try:
+            data = json.loads(result_path.read_text(encoding="utf-8"))
+        # UnicodeDecodeError（非 UTF-8 字节/半截二进制）与 JSON 语法错同属内容
+        # 损坏：不可读一律判陈旧（fail-closed），与 pipeline.py 读取点口径对齐。
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            return True
     if not isinstance(data, dict):
         return True
     # ── role/spec 戳先行（evo-verifier-result-single-source R1）──
@@ -458,7 +473,7 @@ def _read_verifier_result(
         "pm_engine",
         f"{role_label} result: status={status}, bugs={bug_count}",
     )
-    return VerdictReadResult.success(status)
+    return VerdictReadResult.success(status, data=data)
 
 
 def verify_progress_dir(pipeline, spec_name: str) -> Path:
