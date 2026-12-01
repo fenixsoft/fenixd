@@ -545,7 +545,13 @@ class AssertionRunner:
                 "pass": False,
                 "error": "元素不存在",
             }
-        enabled = await self._locator(page, selector).is_enabled()
+        # 存在性预检通过后、读取前的竞态窗口内元素被移除/页面导航时，
+        # is_enabled 未传 timeout 会按 Playwright 缺省 30 秒等待重新匹配，
+        # 单条断言最坏拖满 30 秒才落 run() 兜底；压到 3000ms 与 _safe_
+        # evaluate 及 no_click_interception trial click 的单断言预算口径
+        # 对齐（code-review item 19179a3f8cf5）。超时抛错仍走 run() 兜底，
+        # 判档语义不变，仅收敛最坏等待时长。
+        enabled = await self._locator(page, selector).is_enabled(timeout=3000)
         return {
             "type": "element_enabled",
             "layer": 1,
@@ -1181,7 +1187,18 @@ class AssertionRunner:
         如果提供了 selector，则在指定的任意一个匹配元素内查找文本。
         结果 match_semantics 透出实际匹配分支与大小写口径（三条路径不同）。
         """
-        text = a.get("text") or a.get("expected", "")
+        # 非 str 假值（0/false/[] 等）不再折算进 expected 兜底：键存在但
+        # 非字符串时原样透传到下方 isinstance 预检按「非法」归因，与真值
+        # 非字符串（123）的归因口径一致（code-review item 7179cada40c4）；
+        # 空串与缺失仍按 text/expected 二选一兜底语义落 expected，与验收侧
+        # 「至少一项」的 truthiness 判据（scenarios.py text_contains 专用
+        # 分支）保持对齐。
+        _text_raw = a.get("text")
+        text = (
+            _text_raw
+            if _text_raw is not None and _text_raw != ""
+            else a.get("expected", "")
+        )
         selector = a.get("selector", "")
 
         if not text:
