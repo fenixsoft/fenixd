@@ -896,7 +896,7 @@ export default function ActivitiesPage() {
         setError({
           source: 'activities',
           message: alerts.error
-            ? getIntl().formatMessage({ id: 'activities.index.alertsLoadFailed' }, { actMsg, err: alerts.error })
+            ? getIntl().formatMessage({ id: 'ops.error.combinedLoadFailed' }, { actMsg, err: alerts.error })
             : actMsg,
         });
         return;

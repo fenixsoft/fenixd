@@ -239,7 +239,7 @@ export const enOverrides: Record<string, string> = {
   'help.index.docToc': "Document TOC",
 
   // ── activities 页壳收口（3.4）──
-  'activities.index.alertsLoadFailed': "{actMsg}; failed to load alerts: {err}",
+  // key moved to ops.error.combinedLoadFailed (code-review item b3a9bb7c899d)
 
   // ── 验证修复第 1 轮补录（overview/ops 全族 en 化 + 探针锚点键；其余族按 design D3 回落 zh）──
   'common.pagination.total': '{total} items',
@@ -314,6 +314,7 @@ export const enOverrides: Record<string, string> = {
   'ops.empty.activities': 'No ops records yet',
   'ops.error.activitiesLoadFailed': 'Failed to load ops records: {err}',
   'ops.error.alertsLoadFailed': 'Failed to load manual alerts: {err}',
+  'ops.error.combinedLoadFailed': "{actMsg}; failed to load alerts: {err}",
   'ops.filterAllProjects': 'All projects',
   'ops.result.diagnosed': 'Diagnosed',
   'ops.result.escalated': 'Escalated',

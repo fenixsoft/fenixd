@@ -251,7 +251,7 @@ const zhCN = {
   'help.index.docToc': "文档目录",
 
   // 批次：activities 页壳收口（3.4；横幅合并透出文案）
-  'activities.index.alertsLoadFailed': "{actMsg}；告警加载失败：{err}",
+  // 键已迁 ops.error.combinedLoadFailed（code-review item b3a9bb7c899d：归位 ops 命名空间）
 
   // ── 验证修复第 1 轮补录（原地打回 BUG-01/02/03：缺登记键全量入目录，zh 逐字恢复自抽取前基线）──
   // overview.* 族
@@ -391,6 +391,7 @@ const zhCN = {
   'ops.empty.activities': '暂无运维记录',
   'ops.error.activitiesLoadFailed': '运维记录加载失败：{err}',
   'ops.error.alertsLoadFailed': '人工告警加载失败：{err}',
+  'ops.error.combinedLoadFailed': "{actMsg}；告警加载失败：{err}",
   'ops.filterAllProjects': '全部项目',
   'ops.result.diagnosed': '已诊断',
   'ops.result.escalated': '已升级',
