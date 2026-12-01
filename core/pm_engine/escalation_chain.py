@@ -363,15 +363,16 @@ def _days_since(ts_iso: str, now: Optional[datetime] = None) -> Optional[float]:
 # 只增不删，索引语义与逐条扫描一致）；读失败按空索引降级（= 非 dead-man
 # 放行，fail-open 口径不变），且本次不落缓存（6f95ec557b7b 同构收口
 # arbiter._ledger_sigs：瞬时读失败的空索引不得以有效 stamp 入缓存，否则
-# dead-man 永久例外判定在台账下次追加前读到空集）。
-_DEADMAN_INDEX_CACHE: Dict[str, bool] = {}
-_DEADMAN_INDEX_STAMP: Optional[tuple] = None
+# dead-man 永久例外判定在台账下次追加前读到空集）。按项目分桶（item
+# 9344bae97425）：桶键为台账路径，多项目共存时各自命中各自桶——此前的
+# 全局单份 stamp 不分项目，多项目调用方交替查询时每次必失配全量重读重建。
+# 桶形态：ledger path → (stamp, index)；stamp=(path, mtime_ns, size)。
+_DEADMAN_INDEX_CACHE: Dict[str, tuple] = {}
 _DEADMAN_INDEX_LOCK = threading.Lock()
 
 
 def _deadman_signature_index(project_root) -> Dict[str, bool]:
     """dead-man 台账索引（signature→True；mtime 失效，O(1) 查询）。"""
-    global _DEADMAN_INDEX_CACHE, _DEADMAN_INDEX_STAMP
     try:
         from core.pm_engine.arbiter import arbiter_ledger_path, load_arbiter_ledger
 
@@ -383,23 +384,23 @@ def _deadman_signature_index(project_root) -> Dict[str, bool]:
         except OSError:
             stamp = (str(path), -1, -1)  # 台账不存在：空索引（fail-open 一致）
         with _DEADMAN_INDEX_LOCK:
-            if _DEADMAN_INDEX_STAMP == stamp:
-                return _DEADMAN_INDEX_CACHE
+            cached = _DEADMAN_INDEX_CACHE.get(str(path))
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
             try:
                 records = load_arbiter_ledger(project_root, strict=True)
             except (OSError, ValueError):
                 # 瞬时读失败（6f95ec557b7b，同构收口 arbiter._ledger_sigs）：
-                # 本次按 fail-open 空索引放行但不落缓存（stamp 保持旧值不
-                # 命中，后续调用继续直读直到读盘恢复/台账下次追加）——空
-                # 索引若以有效 stamp 入缓存，dead-man 永久例外在下次写前
+                # 本次按 fail-open 空索引放行但不落缓存（桶内 stamp 保持旧
+                # 值不命中，后续调用继续直读直到读盘恢复/台账下次追加）——
+                # 空索引若以有效 stamp 入缓存，dead-man 永久例外在下次写前
                 # 短暂失效、已停机签名可获得额外自主派发。
                 return {}
             index: Dict[str, bool] = {}
             for rec in records:
                 if rec.get("kind") in DEADMAN_LEDGER_KINDS:
                     index[str(rec.get("signature") or "")] = True
-            _DEADMAN_INDEX_CACHE = index
-            _DEADMAN_INDEX_STAMP = stamp
+            _DEADMAN_INDEX_CACHE[str(path)] = (stamp, index)
             return index
     except Exception:
         return {}
@@ -698,12 +699,34 @@ class ChainQuotaStore:
         ]
 
     def stale_in_flight(self, stale_s: float = CHAIN_INFLIGHT_STALE_S) -> list:
-        """超时在办件（巡检消费：admin_monitor 看护对象扩展全链在办件）。"""
+        """超时在办件（巡检消费：admin_monitor 看护对象扩展全链在办件）。
+
+        started_at 读侧归一（item a5cceb2972e1）：缺失/不可解析的脏时间戳
+        不再立即判超时残留——直接入选会让 reap_stale_inflight 在首个巡检
+        周期清除该条目并触发「被截件的警告」，deferred 让行条目的重派锚点
+        随之丢失、该件不再被看护重派。解析失败先以 ``deferred_at`` 兜底
+        计龄（让行时刻晚于 started_at，按它判超时更保守）；仍不可解析时
+        保守保留条目并 WARNING 留痕（与 load_chain_state 对计数字段的
+        条目级归一防御同款风格）。
+        """
         state = load_chain_state(self.project_root, self.logger)
         out = []
         for item in state["in_flight"]:
             idle = _days_since(str(item.get("started_at") or ""))
-            if idle is None or idle * 86400.0 >= stale_s:
+            if idle is None:
+                idle = _days_since(str(item.get("deferred_at") or ""))
+            if idle is None:
+                # 脏时间戳保守保留不入选（不触发 reap 清除丢重派锚点）。
+                # 留痕仅限真实巡检语义（stale_s>0）；stale_s=0.0 是看板
+                # 全量投影（轮询高频），不逐轮刷屏。
+                if stale_s > 0:
+                    self._log_warning(
+                        "处置链在办条目 started_at 缺失或不可解析（保守保留"
+                        f"不按超时清理）: chain_id={item.get('chain_id')} "
+                        f"phase={entry_phase(item)} spec={item.get('spec')}"
+                    )
+                continue
+            if idle * 86400.0 >= stale_s:
                 out.append(item)
         return out
 
@@ -715,13 +738,20 @@ def migration_done(project_root, logger=None) -> bool:
     return int(state["meta"].get("migration_version") or 0) >= CHAIN_MIGRATION_VERSION
 
 
-def mark_migration_done(project_root, summary: dict) -> None:
+def mark_migration_done(project_root, summary: dict, logger=None) -> None:
+    """落迁移完成哨兵。
+
+    logger 透传 store（item aff88e76773d）：迁移主体已执行但哨兵写盘失败
+    时，_mutate 的失败留痕依赖 logger——缺省 None 会完全静默，与
+    migrate_legacy_pending docstring「迁移失败不落哨兵、下轮启动重试」的
+    可观测语义不符（下轮静默重跑且 closed/kept 统计失真，无日志可查）。
+    """
     def _mark(state):
         state["meta"]["migration_version"] = CHAIN_MIGRATION_VERSION
         state["meta"]["migrated_at"] = _utcnow_iso()
         state["meta"]["migration_summary"] = summary
 
-    quota = ChainQuotaStore(project_root)
+    quota = ChainQuotaStore(project_root, logger)
     quota._mutate(_mark)
 
 
@@ -733,7 +763,7 @@ class EscalationChain:
     生命周期：family 咽喉/引擎装配惰性建（:func:`get_chain`）；runner 与
     state_machine 注入对齐 ArbiterLane（:meth:`set_runner`/:meth:`set_state_
     machine`，engine.py 装配点接线）；worker 线程懒启动（daemon 线程）。
-    测试经 :func:`set_chain`/：func:`reset_chain` 操纵单例。
+    测试经 :func:`set_chain`/:func:`reset_chain` 操纵单例。
     """
 
     def __init__(self, project_root, logger=None):
@@ -2495,7 +2525,8 @@ class EscalationChain:
 
             store.update_records(_close)
             mark_migration_done(
-                self.project_root, {"closed": closed, "kept": kept}
+                self.project_root, {"closed": closed, "kept": kept},
+                logger=self.logger,
             )
             self._log(
                 "info",
