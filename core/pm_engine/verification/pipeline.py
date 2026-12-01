@@ -1189,16 +1189,18 @@ class VerificationPipeline:
                     "judge 重派因 spec 冻结让位（进度保全，解冻后续做）",
                 )
             else:
-                # cancelled 分支与 _yield_on_agent_failure 同款写盘前状态复核：
-                # 窗口内 spec 已漂移出 testing（admin 冻结/改态）时静默让位
-                # 不落盘（判据已 DEBUG 留痕），不在漂移态留 _cancelled_hold
-                # 幽灵标记。
+                # 人工取消 hold-state（item 21d58d557f9b，证据校验重派车道
+                # 对齐首派 _yield_on_agent_failure 写字段集合）：写盘前状态
+                # 复核同款——窗口内 spec 已漂移出 testing（admin 冻结/改态）
+                # 时静默让位不落盘（判据已 DEBUG 留痕），不在漂移态留
+                # _cancelled_hold 幽灵标记。
                 if _discard_if_not_testing(self, spec_name, None, "dispatch_cancelled"):
                     return
+                cancelled_err = "run 被人工取消（judge 重派车道让位）"
                 self._context.state_machine.update_spec(
                     spec_name,
                     {
-                        "error": "run 被人工取消（judge 重派车道让位）",
+                        "error": cancelled_err,
                         # 取消保持持久标记（fix-cancel-holdstate-recovery D1）。
                         "_cancelled_hold": True,
                     },
