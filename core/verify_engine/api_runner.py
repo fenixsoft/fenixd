@@ -660,11 +660,14 @@ class ApiRunner(VerifyRunner):
                 "url": url,
                 "error": f"duration 须为数字（秒）: {step.get('duration')!r} ({e})",
             }
-        if duration < 0:
-            # 负窗口 deadline 落在过去、首行即 break，场景以 0 事件失败收场、
-            # judge 归因不到「窗口秒数为负」的配置根因；验收层（scenarios
-            # 词表校验已同拦负值）是前置防线，此处兜住绕过验收的调用路径，
-            # 口径对齐 cli_runner 运行层同款拦截（code-review item 2d1fde35ee0e）。
+        if duration <= 0:
+            # 零/负窗口 deadline 落在过去（0 值 deadline 即当下）、首行即
+            # break，场景以 0 事件失败收场、sse_event_count（缺省 min=1）
+            # 据此失败而 judge 归因不到「窗口秒数为零/负」的配置根因；验收层
+            # （scenarios 已同步拦 <= 0）是前置防线，此处兜住绕过验收的调用
+            # 路径，口径对齐本文件 http_request 的 timeout 守卫与 cli_runner
+            # 运行层同款 <= 0 拦截（code-review item 2d1fde35ee0e、
+            # 9fa28eedf4ec）。
             return {
                 "success": False,
                 "action": "sse_connect",

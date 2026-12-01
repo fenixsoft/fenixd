@@ -1944,15 +1944,16 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
         # duration 的 cli run 步骤时被一个运行期根本不消费的字段打回、白耗一
         # 轮重排。
         if kind == "api" and step.action == "sse_connect":
-            # 负值拦截：负窗口 deadline 落在过去、首行即 break，场景以 0 事件
-            # 失败收场，报错只剩事件数下限不满足，judge 归因不到「窗口秒数为
-            # 负」的配置根因。口径对齐上方 timeout 分支：仅拦严格负值，不拦
-            # 0。文案不复用 timeout 的「须为正数」（code-review item
-            # 0d416560c9a9）——0 是合法配置（运行层 api_runner 同样只拦严格
-            # 负值），按「须为正数」把 0 修正为正数属被误导的多余改动
-            if step.duration and step.duration < 0:
+            # 零/负值拦截：零窗口 deadline 落在当下（负窗口落过去）、首行即
+            # break，场景以 0 事件失败收场，报错只剩事件数下限不满足，judge
+            # 归因不到「窗口秒数为零/负」的配置根因。口径对齐上方 timeout
+            # 分支与运行层（api_runner / cli_runner 同款 <= 0 拦截），复用其
+            # 「须为正数」文案（code-review item 9fa28eedf4ec；此前
+            # 0d416560c9a9 视 0 为合法配置的决定锚定运行层旧 < 0 口径，已随
+            # 运行层同步收紧一并推翻）
+            if step.duration is not None and step.duration <= 0:
                 errors.append(
-                    f"场景'{scenario.id}'步骤{i}: duration 不能为负数（秒），收到 {step.duration}"
+                    f"场景'{scenario.id}'步骤{i}: duration 须为正数（秒），收到 {step.duration}"
                 )
             # 非有限值同款拦截（口径同上方 timeout 分支，code-review item
             # bc3618ffb8f5）：duration=inf 的收集窗口 deadline 落在无穷远是
