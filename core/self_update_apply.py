@@ -1005,6 +1005,20 @@ def _default_drain_poll(daemon_roots) -> list:
     return still
 
 
+def _dashboard_unit_stopped() -> bool:
+    """Linux dashboard unit 停机复核：is-active 非活跃即视为已停。
+
+    unit_active 状态不可判时保守上抛（fail-closed）——此处按「未确认停机」
+    处置（继续排水轮询至预算耗尽），不让复核异常静默放行 rename。
+    """
+    try:
+        from core.systemd_hosting import DASHBOARD_UNIT, unit_active
+
+        return not unit_active(DASHBOARD_UNIT)
+    except Exception:  # noqa: BLE001 — 复核不可用视同未确认，交排水超时收口
+        return False
+
+
 def swap_in_place(
     ctx: ApplyContext,
     staging_content: Path,
@@ -1038,6 +1052,20 @@ def swap_in_place(
         still = ctx.drain_poll_fn(daemon_roots)
     else:
         still = _default_drain_poll(daemon_roots)
+        # Linux dashboard unit 停机复核（code-review 5ac8711102da）：stop 段
+        # stop_unit_no_block 即刻返回不等待（systemd_hosting 的「等待由调用方
+        # 轮询承担」约定），而 Linux rename 不受存活进程阻挡——dashboard 排水
+        # 慢于 daemon 时旧进程滞留 .old-<ts> 继续跑旧代码，start 段对活跃
+        # unit 是 no-op 不会迁回新根（Windows 侧已由 stop 段 windows_service_
+        # wait_stopped 显式确认，两平台对称）。在既有排水预算内轮询复核，
+        # 超时报 errors 走下方失败上抛 + 尽力恢复重启（对活跃 unit 幂等）。
+        if dashboard_hosted and not pal.IS_WINDOWS:
+            deadline = time.monotonic() + STOP_DRAIN_TIMEOUT_S
+            while not _dashboard_unit_stopped() and time.monotonic() < deadline:
+                time.sleep(STOP_POLL_INTERVAL_S)
+            if not _dashboard_unit_stopped():
+                stop_result.setdefault("errors", []).append(
+                    "stop dashboard: 停机确认超时（排水窗内 unit 仍活跃）")
     if still:
         stop_result["still_running"] = [str(p) for p in still]
     if stop_result.get("errors") or stop_result.get("still_running"):
@@ -2105,6 +2133,14 @@ def apply_framework(ctx: ApplyContext) -> dict:
     # 下载暂存清理（校验与解压均已完成，归档不再有消费方）
     if downloads_dir is not None:
         _rmtree(downloads_dir)
+    # staging 外壳一并解散（code-review d6c787eb4a57）：swap ③ 把内容根
+    # rename 为框架根后外壳 fenixd-update-staging-<ts> 滞留为空目录，下一轮
+    # recover_interrupted 会按「残留 staging 不完整，已清理」误注记——接管
+    # 残留路径的外壳（recovered_staging.parent）同理在此收口。前缀防御防
+    # 异常注入路径误删（接管/新建两来源外壳名均带此前缀）。
+    staging_shell = staging_dir.parent
+    if staging_shell.name.startswith("fenixd-update-staging-"):
+        _rmtree(staging_shell)
     return {"status": "success", "version": target, "old_dir": str(old_dir),
             "stages": list(ctx.stages)}
 
