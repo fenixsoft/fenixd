@@ -342,16 +342,21 @@ def apply_explicit_mappings(
         # 否则传入 ./、绝对路径或含 .. 的目标时 startswith 对 yaml 中
         # core/xxx 形态的 pattern 全部失配，显式映射被静默跳过；
         # 归一失败（目标不在项目内）回退原串，保留旧行为。
+        # 统一 as_posix()/os.sep→'/' 归一：Windows 上 str(Path) 产出反斜杠，
+        # 与 test_map.yaml 按仓库惯例写成正斜杠的 pattern 整体静默失配，
+        # 显式映射失效且无告警（漏跑增量测试成虚假绿色）。
         target_path = Path(target_file)
         try:
-            target_str = str(target_path.resolve().relative_to(project_root))
+            target_str = target_path.resolve().relative_to(project_root).as_posix()
         except ValueError:
-            target_str = str(target_path)
+            target_str = str(target_path).replace(os.sep, "/")
 
         for pattern, test_file in explicit_map.items():
             # 按路径边界匹配：仅以 '/' 结尾的 pattern 视为目录前缀（前缀匹配），
             # 其余要求与目标完全相等——避免宽松 pattern（如 core/pm）把
             # core/pm_engine/... 等不相关目标也映射进 affected。
+            # pattern 同样归一到正斜杠，两侧形态一致后再比较。
+            pattern = pattern.replace(os.sep, "/")
             if pattern.endswith("/") and target_str.startswith(pattern):
                 affected.add(test_file)
             elif target_str == pattern:
@@ -607,10 +612,15 @@ def main():
     explicit_tests = apply_explicit_mappings(target_files, explicit_map, project_root)
     # Convert explicit test paths to module paths for consistency
     for test_path in explicit_tests:
+        # 统一归一到正斜杠再判断前缀/切分：Windows 配置者按本机习惯写反斜杠
+        # 值（或上游归一产物含 os.sep）时，"tests/" 前缀判断与 '/'→'.' 替换
+        # 会整体失配，映射静默失效无告警（漏跑增量测试成虚假绿色）。
+        test_path = test_path.replace(os.sep, "/")
         # Convert "tests/test_foo.py" to "tests.test_foo"
         if test_path.startswith("tests/"):
-            # 先剥 .py 后缀再替换分隔符，避免串内 ".py" 片段被全量误删
-            tail = str(Path(test_path[6:]).with_suffix(""))
+            # 先剥 .py 后缀再替换分隔符，避免串内 ".py" 片段被全量误删；
+            # as_posix 保证 Windows 上 str(Path) 不回灌反斜杠进模块路径
+            tail = Path(test_path[6:]).with_suffix("").as_posix()
             module_path = "tests." + tail.replace("/", ".")
             affected_tests.add(module_path)
         elif test_path.startswith("tests."):
