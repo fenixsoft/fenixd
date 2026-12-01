@@ -82,7 +82,9 @@ def is_stale() -> bool:
 def request_restart(log: Callable[[str], None], action: str) -> bool:
     """陈旧预检动作（三个关键路径插入点同款语义，单点收敛防漂移）。
 
-    发现陈旧时按序：记一条 WARNING（含陈旧状态与已请求重启的事实）→ 确保
+    发现陈旧时按序：经调用方注入的 log callable 留痕一条（含陈旧状态与已
+    请求重启的事实；级别与通道由调用方各自适配决定，本函数不保证 WARNING
+    级——见 Args.log，code-review 784185763eb9）→ 确保
     daemon 仓库 ``.fenix/restart_request`` 存在（已存在不重复写、不刷 mtime，
     与既有自愈「restart_request 已在，重启在途，不重复写入」语义一致）→
     返回 True，调用方照常执行当前动作（预检不阻塞、不中断任何关键路径，
