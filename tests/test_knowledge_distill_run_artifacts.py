@@ -156,9 +156,12 @@ class TestDistillRunArtifacts(KnowledgeTestBase):
         self.assertTrue(result["ok"])
         artifact = self._artifact_path()
         stem = artifact.stem
-        # run_id 形态：knowledge-distiller-<归档名>-<Unix秒>
+        # run_id 形态：knowledge-distiller-<归档名>-<time_ns 纳秒串>（code-
+        # review 6f0bafd5d8a9：秒级粒度下同首归档名两批 1 秒内先后走完会
+        # 文件名碰撞混写产物，细化到 time_ns；读侧 run_spec_part 的时间戳
+        # 剥离 \d{9,} 无上限，宽度断言对齐该契约）
         self.assertTrue(stem.startswith(f"knowledge-distiller-{self._archive_name()}-"))
-        self.assertRegex(stem, r"-\d{9,10}\Z")
+        self.assertRegex(stem, r"-\d{9,}\Z")
         lines = self._lines(artifact)
         # 首行：带 timestamp 的开始事件行（archived 全名单）
         self.assertEqual(lines[0]["type"], "started")
