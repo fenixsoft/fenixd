@@ -739,10 +739,15 @@ class PRepairLaneMixin:
                 try:
                     (Path(wt_path) / ".fenix-run-result.json").unlink(missing_ok=True)
                 except OSError as e:
-                    self._pm.logger.debug(
+                    # code-review item fc08e701a4d3：留痕从 DEBUG 升 INFO，
+                    # 对齐 b3fcf2d80bdf 先例（生产日志全库 0 条 DEBUG）——
+                    # unlink 失败 = 陈旧结果防护静默失效，上一轮 status=error
+                    # 结果文件残留会被读取侧误判为本轮 repair 失败、触发多余
+                    # 的 fallback 全新重派，失效根因须在生产日志可见。
+                    self._pm.logger.info(
                         "pm_engine",
                         f"清除上一轮 repair 结果文件失败 '{spec_name}'"
-                        f"（不阻断派发）: {e}",
+                        f"（不阻断派发，陈旧结果防护可能失效）: {e}",
                     )
                 r = self._pm.agent_runner.run_repair(
                     spec_name,
@@ -960,7 +965,20 @@ class PRepairLaneMixin:
                     f"{type(anchor_exc).__name__}: {anchor_exc}",
                 )
             remerge_info = wm.merge_back_from_branch(branch)
-            remerge_ok, remerge_error = remerge_info
+            # code-review item cc4c2006632f：宽容解包口径对齐 _handle_remerge_
+            # failure 同款——生产形态 MergeConflictInfo 带 __iter__ 可解包，但
+            # 契约外形态（测试替身/不可迭代对象）此前在此无条件元组解包抛
+            # TypeError、被 worker 外层 except 兜底成 _fallback_after_repair
+            # 整轮全新重派，且令 _handle_remerge_failure 的宽容分支对唯一
+            # 调用点（仅接收此处已解包成功的值）不可达死代码，其 docstring
+            # 「结构化属性/裸元组」双形态契约永不生效。此处宽容后，契约外
+            # 形态可达 _handle_remerge_failure，wip_gate_blocked/
+            # spec_dir_inflight 结构化字段旁路不再被解包异常截断。
+            try:
+                remerge_ok, remerge_error = remerge_info
+            except (TypeError, ValueError):
+                remerge_ok = bool(getattr(remerge_info, "success", False))
+                remerge_error = getattr(remerge_info, "error", "") or str(remerge_info)
 
             if remerge_ok:
                 # 成功尾段单独包 try/except（code-review item 6a553a71ac8a）：
