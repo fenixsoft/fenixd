@@ -363,6 +363,10 @@ def test_cancelled_hold_true_literal_count_unchanged():
     同样收敛 _yield_on_agent_failure 单源（code-fix batch，code-review item
     d2bce687564b），pipeline.py 写点 2→1，取消保持语义不变（同一字面写点
     移入单源助手），非冻结路径，口径不变。
+    基线 6→7：pipeline.py 裁决证据校验重派车道 dispatch_cancelled 分支
+    补写 _cancelled_hold（21d58d557f9b，与首派 _yield_on_agent_failure
+    写字段集合对齐的合法取消保持写点；锚点契约 test_cancel_holdstate_
+    recovery.py 同步 6→7），非冻结路径，口径不变。
     """
     repo = Path(__file__).resolve().parent.parent
     hits = 0
@@ -373,7 +377,7 @@ def test_cancelled_hold_true_literal_count_unchanged():
             continue
         hits += sum(1 for ln in text.splitlines()
                     if '"_cancelled_hold": True' in ln)
-    assert hits == 6, f"_cancelled_hold True 字面命中 {hits}（预期 6）"
+    assert hits == 7, f"_cancelled_hold True 字面命中 {hits}（预期 7）"
 
 
 # ── 7.4/7.5：解冻续做接线与共享判定零漂移 ────────────────────────

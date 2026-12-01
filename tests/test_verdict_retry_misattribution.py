@@ -3,7 +3,8 @@
 覆盖（对 2026-09-08 事故链的可复放回归）：
   1. `_verify_verdict_evidence` 语义化返回：frozen 拦截 / 取消拦截 / 异常早退 /
      派发失败 / 真二次违规 / report 缺失 —— cause 判定与明细透传。
-  2. 调用方采纳处按 cause 分支：frozen/cancelled 零写入零告警；dispatch_failed
+  2. 调用方采纳处按 cause 分支：frozen/cancelled 让位零告警（hold 标记
+     持久化，item 21d58d557f9b）；dispatch_failed
      温和处置不发 verdict_evidence_invalid；violations 保留 blocked + 告警
      （evidence 含 violations 明细）；未知 cause fail-closed。
   3. 首轮 judge_result.success=False 的 frozen 让位分支：不 raise、不改状态。
@@ -290,14 +291,17 @@ class _AdoptionBase(unittest.TestCase):
 
 
 class TestAdoptionCallerFrozenCancelledYield(_AdoptionBase):
-    """dispatch_frozen / dispatch_cancelled → 零写入零告警让位。"""
+    """dispatch_frozen / dispatch_cancelled → 不写 blocked、零告警让位。
 
-    def _assert_untouched(self):
+    hold 标记持久化（item 21d58d557f9b，与首派 _yield_on_agent_failure
+    写字段集合对齐）：frozen → mark_frozen_hold；cancelled → error +
+    _cancelled_hold（fix-cancel-holdstate-recovery D1：不落标记则恢复
+    链路不按人工接管语义处置，可能对刚被取消的 spec 直接自动重派）。
+    """
+
+    def _assert_yield_common(self):
         entry = self.sm.read_one("demo-spec")
         self.assertEqual(entry["status"], "testing", "frozen/cancelled 让位不改状态")
-        self.assertFalse(
-            entry.get("_cancelled_hold", False),
-            "让位路径不得触 _cancelled_hold（保持 False）")
         self.assertFalse(
             (entry.get("error") or "").__contains__("裁决证据"),
             "让位路径不得写裁决证据相关 error")
@@ -305,7 +309,12 @@ class TestAdoptionCallerFrozenCancelledYield(_AdoptionBase):
         self.assertEqual(alerts, [], "frozen/cancelled 让位零告警")
 
     def test_frozen_gate_zero_write_zero_alert(self):
-        """复放 09:28：重试派发被 frozen 门拦截 → 不写 blocked、不发告警。"""
+        """复放 09:28：重试派发被 frozen 门拦截 → 不写 blocked、不发告警。
+
+        本夹具 spec 未置 frozen 态，mark_frozen_hold 按锚点防御弃写
+        （state_machine 锚点复核：非 frozen 条目不回写冻结保持）——此处
+        只断言让位面：不改状态、不触取消标记、零告警。
+        """
         frozen = _run_res(
             success=False, run_id="j1",
             error=f"{FROZEN_TERMINATED_ERROR_PREFIX} — auto-retry "
@@ -318,16 +327,29 @@ class TestAdoptionCallerFrozenCancelledYield(_AdoptionBase):
                                          "reason": "classification 缺失"}],
                          "dispatch_error": frozen.error},
         )
-        self._assert_untouched()
+        self._assert_yield_common()
+        entry = self.sm.read_one("demo-spec")
+        self.assertFalse(
+            entry.get("_cancelled_hold", False),
+            "frozen 让位不触 _cancelled_hold（冻结保持走 mark_frozen_hold，"
+            "两标记互不读写）")
 
     def test_cancel_flag_zero_write_zero_alert(self):
-        """取消旗标拦截 → 同语义零写入零告警。"""
+        """取消旗标拦截 → 让位持久化 _cancelled_hold，零告警不冒充二次违规。"""
         self._run_with_judge(
             judge_result=_run_res(run_id="j0"),
             verdict_ret={"ok": False, "cause": "dispatch_cancelled",
                          "violations": [], "dispatch_error": "cancelled by admin"},
         )
-        self._assert_untouched()
+        self._assert_yield_common()
+        entry = self.sm.read_one("demo-spec")
+        self.assertTrue(
+            entry.get("_cancelled_hold", False),
+            "取消让位持久化 _cancelled_hold（item 21d58d557f9b，对齐首派 "
+            "_yield_on_agent_failure 写字段集合）")
+        self.assertIn(
+            "人工取消", entry.get("error") or "",
+            "取消让位写取消保持 error 留痕（不得冒充裁决证据二次违规）")
 
 
 class TestAdoptionCallerViolations(_AdoptionBase):
