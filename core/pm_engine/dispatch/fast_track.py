@@ -476,13 +476,13 @@ class FFastTrackMixin:
         # 零变更哨 / 交付物守卫 / relint / merge / verified 推进；未申报缺口或
         # 非 partial 的失败形态仍走既有重派通道（防 partial 洗白）。
         honest_exit_gap: list = []
-        if result.success and ft_result.get("status") == "partial":
+        if getattr(result, "success", False) and ft_result.get("status") == "partial":
             honest_exit_gap = self._honest_exit_gap(self._pm, spec_name, ft_result)
-        if not result.success or (
+        if not getattr(result, "success", False) or (
             ft_result.get("status") != "success" and not honest_exit_gap
         ):
             self._keep_fast_track_worktree(spec_name, result)
-            if result.success:
+            if getattr(result, "success", False):
                 status_val = ft_result.get("status")
                 if status_val == "partial":
                     # fix-impl-tasks-completion-gate D6：fast-track partial 同
@@ -965,8 +965,12 @@ class FFastTrackMixin:
 
         Returns: 保全摘要 dict——``{"preserved": bool, "idempotent": bool,
         "branch": str, "ahead": int|None, "snapshot_sha": str,
+        "snapshot_failed": bool, "snapshot_failed_reason": str,
         "hold_written": bool, "note": str}``（preserved=False 时 note 带
-        退化/失败原因短句；幂等跳过时 idempotent=True 且不重复快照/写）。
+        退化/失败原因短句；幂等跳过时 idempotent=True 且不重复快照/写；
+        快照执行失败时 snapshot_failed=True 且 snapshot_sha 恒空、reason 带
+        异常摘要——evidence 据此区分「worktree 干净或缺失」与「快照失败
+        （现场未留档）」，code-review item f127d5e8e105）。
         调用方（_freeze_preserve_note）负责 fail-open：本方法不吞异常，
         由其 try/except 兜底。
         """
@@ -1034,13 +1038,21 @@ class FFastTrackMixin:
                 "note": f"rev-list 超时/系统错误: {type(e).__name__}",
             }
         # ── pre-rmtree snapshot（沿用既有快照语义；clean/缺失目录无产出）──
+        # 快照执行失败标记（code-review item f127d5e8e105）：失败与「干净/
+        # 缺失」的 snapshot_sha 同为空串，但语义不同——干净无现场属正常无
+        # 产出，快照失败是真实未提交现场未留档，evidence 文案 MUST 区分，
+        # 防冻结告警向人工恢复决策陈述虚假事实（干净无现场）。
         snapshot_sha = ""
+        snapshot_failed = False
+        snapshot_failed_reason = ""
         if wm is not None and wt_path:
             try:
                 snapshot_sha = (
                     wm._snapshot_dirty_worktree(Path(wt_path), branch) or ""
                 )
             except Exception as e:  # noqa: BLE001 —— 快照失败不阻断保全主体
+                snapshot_failed = True
+                snapshot_failed_reason = f"{type(e).__name__}: {e}"[:80]
                 self._pm.logger.warning(
                     "pm_engine",
                     f"fast-track 冻结前保全快照失败 '{spec_name}'（非阻塞，"
@@ -1060,16 +1072,23 @@ class FFastTrackMixin:
                 f"fast-track 冻结前保全锚点回写未生效 '{spec_name}'"
                 f"（条目缺失或被并发删除）——分支 '{branch}' ref 仍在",
             )
+        if snapshot_failed:
+            snap_desc = f"快照执行失败: {snapshot_failed_reason}（现场未留档）"
+        elif snapshot_sha:
+            snap_desc = f"有 {snapshot_sha[:12]}"
+        else:
+            snap_desc = "无（worktree 干净或缺失）"
         self._pm.logger.info(
             "pm_engine",
             f"fast-track 冻结前现场保全 '{spec_name}': branch={branch} "
-            f"ahead={ahead} snapshot="
-            f"{('有 ' + snapshot_sha[:12]) if snapshot_sha else '无（worktree 干净或缺失）'} "
+            f"ahead={ahead} snapshot={snap_desc} "
             f"hold={'已置位' if hold_written else '写盘未生效'}",
         )
         return {
             "preserved": True, "branch": branch, "ahead": ahead,
             "snapshot_sha": snapshot_sha, "hold_written": hold_written,
+            "snapshot_failed": snapshot_failed,
+            "snapshot_failed_reason": snapshot_failed_reason,
             "note": "",
         }
 
@@ -1098,11 +1117,17 @@ class FFastTrackMixin:
                 f"现场保全（幂等）: branch={s.get('branch')}, "
                 f"已有保全登记"
             )
-        snap = (
-            f"snapshot={s['snapshot_sha'][:12]}"
-            if s.get("snapshot_sha")
-            else "snapshot=无（worktree 干净或缺失）"
-        )
+        if s.get("snapshot_failed"):
+            # 快照执行失败与「worktree 干净/缺失」区分（code-review item
+            # f127d5e8e105）：真实未提交现场未留档 MUST NOT 陈述为干净无现场。
+            snap = (
+                f"snapshot=无（快照执行失败: "
+                f"{s.get('snapshot_failed_reason', '')}，现场未留档）"
+            )
+        elif s.get("snapshot_sha"):
+            snap = f"snapshot={s['snapshot_sha'][:12]}"
+        else:
+            snap = "snapshot=无（worktree 干净或缺失）"
         return (
             f"现场保全: branch={s.get('branch')}, ahead={s.get('ahead')}, "
             f"{snap}, "
@@ -2718,8 +2743,16 @@ class FFastTrackMixin:
             # 终态 error 补写守卫（code-review item d3a787ddcbca，对齐
             # d708ce0288a8 同款口径）：失败记 ERROR 审计后继续本分支收尾（延迟
             # 重派排程不依赖该写点），MUST NOT 让异常穿透回滚。
+            # 终态 error 落盘改用 classify_error（code-review item 9e8c729d3fd3，
+            # 对齐同方法 circuit/model-chain/infra 三分支 9dae9099595f 的修复
+            # 口径）：结果文件缺失入口的 final_error 是固定人文案，真实
+            # [provider-transient] 归因仅存于 budget_exempt_audit 日志行、对
+            # admin/Dashboard 不可见——改按 classify_error（run 真实终态归因，
+            # 与上方终态分类同源）落盘，消除四段终态分支的归因落盘口径漂移；
+            # 通用失败入口 run_reason 缺省时 classify_error 即 final_error，
+            # 文案不变。
             try:
-                self._pm.state_machine.update_spec(spec_name, {"error": final_error})
+                self._pm.state_machine.update_spec(spec_name, {"error": classify_error})
             except Exception as e:  # noqa: BLE001 —— 终态 error 补写失败不放大处置
                 self._pm.logger.error(
                     "pm_engine",
