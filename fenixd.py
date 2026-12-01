@@ -1418,6 +1418,8 @@ class FenixDaemon:
                 cwd=str(repo),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
             )
             if result.returncode != 0:
@@ -4099,12 +4101,20 @@ class FenixDaemon:
     @staticmethod
     def _reclaim_consumed_request_residues() -> None:
         """回收 _consume_request_file 崩溃窗口残留的 .consumed 私有副本
-        （code-review item bd0b3d74ebca）。
+        与 _atomic_write_text 崩溃窗口残留的 mkstemp 临时文件
+        （code-review item bd0b3d74ebca / 008e05554117）。
 
         mkstemp 占位与 finally unlink 之间被 SIGKILL/断电时，.fenix/ 下会留下
         ``.<名>.json.consumed.<rand>`` 残留：副本不带 .json 结尾故不会被任何
-        车道当合法信号再次消费，但也无写入方、每次崩溃惰性累积。与
-        _reclaim_temp_scheduling_kick 同口径，按 mtime 超过
+        车道当合法信号再次消费，但也无写入方、每次崩溃惰性累积。
+
+        ``.<名>.<rand>.tmp`` 形态（item 008e05554117）：_atomic_write_text
+        样板（restart_request、interrupted_runs.json、restart_history.jsonl
+        等多个写入点复用）mkstemp 与 os.replace 之间崩溃残留，同样无清扫点
+        消费、逐次累积。写窗口毫秒级，mtime 阈值已足够避开 config_admin 等
+        仍在写入中的临时名。
+
+        与 _reclaim_temp_scheduling_kick 同口径，按 mtime 超过
         SCHEDULING_KICK_STALE_THRESHOLD_SECONDS 清理；由启动清扫与主循环
         600s 周期时点挂载调用，不新建线程。
         """
@@ -4112,6 +4122,7 @@ class FenixDaemon:
         cutoff = time.time() - SCHEDULING_KICK_STALE_THRESHOLD_SECONDS
         try:
             candidates = list(fenix_dir.glob(".*.consumed.*"))
+            candidates += list(fenix_dir.glob(".*.tmp"))
         except OSError:
             return
         for path in candidates:
