@@ -44,8 +44,12 @@ export function buildQuickAssignTargets(
   selectedProjects: string[],
 ): QuickAssignTarget[] {
   const targets: QuickAssignTarget[] = [];
+  // project 先 trim 再入 targets（code-review item d4ac7b3c5da5）：去重集合
+  // 以 target 内值播种，带空白原值入 targets 会让 selectedProjects 侧的
+  // trim 值比对不命中，产出两个语义相同的目标。
+  const currentProject = (project || '').trim();
   if (includeCurrent) {
-    if (project) targets.push({ scope: 'project', project });
+    if (currentProject) targets.push({ scope: 'project', project: currentProject });
     else targets.push({ scope: 'user' });
   }
   const seen = new Set<string>(targets.map((t) => (t.scope === 'project' ? t.project : '')));

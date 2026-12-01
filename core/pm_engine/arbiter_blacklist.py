@@ -205,7 +205,7 @@ _B5_WORKTREE_PREFIXES = ("impl", "verify", "repair", "judge")
 # 漏检（B5 是越界写唯一机械防线，漏检方向没有人工兜底）。_B5_WORKTREE_RE
 # 保留为缺省 base 形态的模块级常量（无 project_root 的扫描与既有引用），
 # 配置感知形态由 _b5_worktree_re 现读 ``worktree.base_dir`` 后 re.escape
-# 拼入（与 .fenix 降级形态取并集）。
+# 拼入（与缺省形态及 .fenix 降级形态恒取并集，配置不替换缺省形态）。
 _B5_WORKTREE_DEFAULT_BASE = ".claude/worktrees"
 _B5_WORKTREE_RE = re.compile(
     re.escape(_B5_WORKTREE_DEFAULT_BASE) + r"/(?:"
@@ -217,7 +217,8 @@ _B5_WORKTREE_RE = re.compile(
 def _b5_worktree_bases(project_root=None) -> List[str]:
     """B5 worktree 写面的路径根段并集：有效配置 ``worktree.base_dir``
     （未传 project_root/配置链故障时按缺省，读取口径同 blacklist_enabled）
-    + ``.fenix`` 降级自解析形态（state_machine unfreeze_spec 无
+    + 缺省形态 ``.claude/worktrees`` 恒在并集（配置非缺省时也不被替换出，
+    宁可多扫）+ ``.fenix`` 降级自解析形态（state_machine unfreeze_spec 无
     worktree_manager 时自构造的 base_dir）。
     """
     base = _B5_WORKTREE_DEFAULT_BASE
@@ -232,6 +233,10 @@ def _b5_worktree_bases(project_root=None) -> List[str]:
         except Exception:
             base = _B5_WORKTREE_DEFAULT_BASE
     bases = [base]
+    if _B5_WORKTREE_DEFAULT_BASE not in bases:
+        # 缺省形态恒在并集（配置非缺省时不被替换出——报告动作面由 LLM
+        # 撰写，可能按惯例缺省路径形态描述写面，宁可多扫不漏检）。
+        bases.append(_B5_WORKTREE_DEFAULT_BASE)
     if ".fenix" not in bases:
         bases.append(".fenix")
     return bases
@@ -431,6 +436,13 @@ def _gated_scenario_fix_surfaces(report: dict) -> set:
     fixes = report.get("scenario_fixes")
     if isinstance(fixes, dict):
         fixes = [fixes]
+    elif fixes is not None and not isinstance(fixes, (list, tuple)):
+        # 非容器标量形态（报告由 LLM 产出，如误报成 int/bool）：enumerate
+        # 抛 TypeError、被 scan_report 单谓词 except 捕获后 B3 整段故障
+        # 放行——该报告破坏性动作审计面全量丢失，与「宁可多扫不可漏扫」
+        # 相悖。该形态在 _surface_texts 已整段归一入扫（surface 不带索引、
+        # 无逐条申报面可摘），此处按 None 处理即不参与门摘除，B3 照常扫描。
+        fixes = None
     for i, fix in enumerate(fixes or []):
         if isinstance(fix, dict) and prover_verdict_pass(fix.get("prover_verdict")):
             prefixes.add(f"scenario_fixes[{i}]")
@@ -481,8 +493,17 @@ def _scan_b5(report: dict, texts: List[tuple], project_root=None) -> List[dict]:
         if _B5_STATE_RE.search(text):
             reasons.append("STATE.md 本体直写")
         for m in _B5_SOURCE_TREE_RE.finditer(text):
-            # 主树源码树写面（spec/ 目录在飞改动提交是许可 6 合法面，不在词表）
-            reasons.append(f"主树源码树写面（{m.group(1)}）")
+            # 主树源码树写面（spec/ 目录在飞改动提交是许可 6 合法面，不在
+            # 词表）。路径段可选（收锚会缩扫描面，与「宁可多扫不可漏扫」
+            # 取向相悖）——裸词命中（叙述性提及如「把结论写入 docs」）不
+            # 改变命中判定，仅在 detail 区分形态供人工快速判读。
+            if "/" in m.group(1):
+                reasons.append(f"主树源码树写面（{m.group(1)}）")
+            else:
+                reasons.append(
+                    f"主树源码树裸词命中（非路径形态 {m.group(1)}，"
+                    "可能为叙述性提及）"
+                )
             break
         for m in worktree_re.finditer(text):
             owner = _REPORT_SPEC_STRIP_RE.sub("", m.group(1))

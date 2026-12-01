@@ -898,5 +898,9 @@ class TestProjectionConstants:
         assert parse_dsh_version("0.2.2") == (0, 2, 2, 10 ** 9)
         assert parse_dsh_version("0.2.2-rc.5") < parse_dsh_version("0.2.2")
         assert parse_dsh_version("0.2.2-alpha.1") == (0, 2, 2, 0)
+        # 非点分 rc 形态（-rcN）同样取序号（item b7ea8edd4683：缺省 pre=0
+        # 会被版本门误判低于下限 0.2.2-rc.1）
+        assert parse_dsh_version("0.2.2-rc1") == (0, 2, 2, 1)
+        assert parse_dsh_version("0.2.2-rc12") == (0, 2, 2, 12)
         assert parse_dsh_version("1.2.3") == (1, 2, 3, 10 ** 9)
         assert parse_dsh_version("garbage") is None

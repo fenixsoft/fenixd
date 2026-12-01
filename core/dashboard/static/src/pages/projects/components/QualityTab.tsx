@@ -486,11 +486,17 @@ export default function QualityTab({ project, active }: QualityTabProps) {
       if (firstLoad) setLoading(true);
       // 过滤+排序+分页 server-side（2026-09-24）：status/severity/sort/page
       // 下发，返回当页行 + 过滤后总数。
+      // 排序方向映射拆出嵌套三元（code-review item 3e7626cec465）：先判排序
+      // 字段是否生效，再单独求 asc/desc，与空态文案/review_kind 的整改范式对齐
+      let sortOrderParam: 'asc' | 'desc' | undefined;
+      if (sortField) {
+        sortOrderParam = sortOrder === 'descend' ? 'desc' : 'asc';
+      }
       const data = await getCodeReviewItems(project, {
         statuses: statusFilter ? [statusFilter] : undefined,
         severity: severityFilter,
         sortBy: sortField,
-        sortOrder: sortField ? (sortOrder === 'descend' ? 'desc' : 'asc') : undefined,
+        sortOrder: sortOrderParam,
         page: itemsPage,
         pageSize: ITEMS_PAGE_SIZE,
       });
@@ -1503,7 +1509,12 @@ export default function QualityTab({ project, active }: QualityTabProps) {
             loading={generating}
             onClick={() => void handleGenerate()}
           >
-            {intl.formatMessage({ id: 'projects.quality.generateFixSpec' })}{openSelectedCount > 0 ? `（${openSelectedCount}）` : ''}
+            {/* 计数括注并入 intl 占位变体（code-review item 9a45a13ee1b3）：
+                括号标点随 locale（zh 全角/en 半角），en 语区不再残留 CJK 标点 */}
+            {intl.formatMessage(
+              openSelectedCount > 0 ? { id: 'projects.quality.generateFixSpecCount' } : { id: 'projects.quality.generateFixSpec' },
+              { count: openSelectedCount },
+            )}
           </Button>
           {/* 「全部忽略」：红底白字（type="primary" danger，用户 2026-09-20 要求），
               未勾选任何条目时禁用（selectedKeys 为空即无目标）；批量请求进行中
@@ -1516,7 +1527,12 @@ export default function QualityTab({ project, active }: QualityTabProps) {
             loading={ignorePending}
             onClick={() => void handleIgnoreAll()}
           >
-            {intl.formatMessage({ id: 'projects.quality.ignoreAll' })}{openSelectedCount > 0 ? `（${openSelectedCount}）` : ''}
+            {/* 计数括注并入 intl 占位变体（code-review item 9a45a13ee1b3）：
+                括号标点随 locale（zh 全角/en 半角），en 语区不再残留 CJK 标点 */}
+            {intl.formatMessage(
+              openSelectedCount > 0 ? { id: 'projects.quality.ignoreAllCount' } : { id: 'projects.quality.ignoreAll' },
+              { count: openSelectedCount },
+            )}
           </Button>
         </Space>
       </div>

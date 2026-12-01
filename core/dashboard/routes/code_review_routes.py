@@ -32,6 +32,15 @@ from core.dashboard import data as dashboard_data
 # 此前又各内联一份同构守卫）；本模块 re-import 保持
 # ``code_review_routes._guard_hosting_state`` 属性路径可解析。
 from core.dashboard.routes.hosting_guard import _guard_hosting_state
+# 请求 locale 解析与回链文案键前缀收口共享模块（item d821487578b5：与
+# regression_routes 各持一份逐字重复，随 hosting_guard 同款零依赖共享助手
+# 收口）；本模块 re-import 保持 ``code_review_routes._i18n_locale`` /
+# ``._CODE_FIX_RESULT_KEY_PREFIX`` 属性路径可解析（tests/test_i18n.py 按此
+# 路径 import）。
+from core.dashboard.routes.route_i18n import (
+    _CODE_FIX_RESULT_KEY_PREFIX,
+    _i18n_locale,
+)
 
 logger = logging.getLogger("fenixd.dashboard.routes.code_review_routes")
 
@@ -52,23 +61,13 @@ CODE_FIX_REQUEST_RESULT = ".fenix/code_fix_request_result.json"
 CODE_REVIEW_ACK_WINDOW_SECONDS = 900
 
 
-def _i18n_locale(handler) -> str:
-    """add-framework-i18n-zh-en 4.4：请求 → 展示 locale（Accept-Language）。
-
-    ``_coded_error`` 无 key 通道（base.py 主线已定形，本任务不动），其调用
-    点的展示文本在调用前经本 helper 解析 locale 后用 ``t()`` 展开。
-    """
-    from core.i18n import resolve_locale
-
-    return resolve_locale(handler.headers.get("Accept-Language"))
-
-
 # 手动触发回链结果的路由层翻译（后端组装展示文案收口，同 label.zone.* 先例）：
 # daemon 写结果文件时无请求上下文，zh 文案落盘；GET result 路由按
 # Accept-Language 以 reason 查 label.* 键改写 message。目录缺键（daemon 新增
 # reason 而路由目录未跟上）时原样透传，宁 zh 不假翻。
+# （``_CODE_FIX_RESULT_KEY_PREFIX`` 与 ``_i18n_locale`` 已收口共享模块
+# route_i18n，见模块头 re-import。）
 _REVIEW_RESULT_KEY_PREFIX = "label.reviewResult."
-_CODE_FIX_RESULT_KEY_PREFIX = "label.codeFixResult."
 
 
 def _localize_trigger_result_message(payload, key_prefix: str, locale: str):

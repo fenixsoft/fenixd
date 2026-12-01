@@ -298,6 +298,8 @@ function EscRow({
   const intl = useIntl();
   return (
     <div
+      // 类名供 global.less 挂 :focus-visible 键盘焦点环（伪类无法内联）
+      className="ov-esc-row"
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -1014,6 +1016,8 @@ export default function ChainPanel({
                 return (
                   <div
                     key={it.chain_id || it.signature || `in-flight-${i}`}
+                    // 类名供 global.less 挂 :focus-visible 键盘焦点环（伪类无法内联）
+                    className="ov-inflight-row"
                     onClick={() => openRunView(it)}
                     role="button"
                     tabIndex={0}

@@ -239,7 +239,7 @@ export const enOverrides: Record<string, string> = {
   'help.index.docToc': "Document TOC",
 
   // ── activities 页壳收口（3.4）──
-  'activities.index.alertsLoadFailed': "{actMsg}; failed to load alerts: {err}",
+  // key moved to ops.error.combinedLoadFailed (code-review item b3a9bb7c899d)
 
   // ── 验证修复第 1 轮补录（overview/ops 全族 en 化 + 探针锚点键；其余族按 design D3 回落 zh）──
   'common.pagination.total': '{total} items',
@@ -314,6 +314,7 @@ export const enOverrides: Record<string, string> = {
   'ops.empty.activities': 'No ops records yet',
   'ops.error.activitiesLoadFailed': 'Failed to load ops records: {err}',
   'ops.error.alertsLoadFailed': 'Failed to load manual alerts: {err}',
+  'ops.error.combinedLoadFailed': "{actMsg}; failed to load alerts: {err}",
   'ops.filterAllProjects': 'All projects',
   'ops.result.diagnosed': 'Diagnosed',
   'ops.result.escalated': 'Escalated',
@@ -512,6 +513,9 @@ export const enOverrides: Record<string, string> = {
   'projects.regression.reject.requestPending': 'An unconsumed regression trigger request is pending (retry later)',
   'projects.regression.reject.noIssuesRerun': 'The latest regression has no failing cases; no targeted rerun needed',
   'projects.regression.loadFailed': 'Failed to load: {msg}',
+  'projects.regression.readFailedTitle': 'Failed to read the regression result; auto refresh has stopped',
+  'projects.regression.readFailedDesc': "{err} (click \"Retry Read\", or switch away from this tab and back to trigger a re-read)",
+  'projects.regression.retryRead': "Retry Read",
   'projects.regression.acceptNoStartConfirm': 'Regression accepted but no start confirmation received; check that the daemon is running',
   'projects.regression.acceptedFull': 'Accepted: the daemon will start a full regression',
   'projects.regression.triggerFailed': 'Trigger failed: {msg}',
@@ -1894,9 +1898,11 @@ export const enOverrides: Record<string, string> = {
   'projects.quality.generateFailed': 'Generation failed: {msg}',
   'projects.quality.generateFailedRaw': 'Generation failed',
   'projects.quality.generateFixSpec': 'Generate fix SPEC',
+  'projects.quality.generateFixSpecCount': 'Generate fix SPEC ({count})',
   'projects.quality.generateOk': 'Generate',
   'projects.quality.generated': 'Fix SPEC generated ({count} issues): {name}{suffix}',
   'projects.quality.ignoreAll': 'Ignore all',
+  'projects.quality.ignoreAllCount': 'Ignore all ({count})',
   'projects.quality.ignoredAll': 'Ignored {ok} issues',
   'projects.quality.ignoredPartial': 'Ignored {ok}; {failed} failed',
   'projects.quality.loadFailed': 'Load failed: {msg}',

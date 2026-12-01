@@ -251,7 +251,7 @@ const zhCN = {
   'help.index.docToc': "文档目录",
 
   // 批次：activities 页壳收口（3.4；横幅合并透出文案）
-  'activities.index.alertsLoadFailed': "{actMsg}；告警加载失败：{err}",
+  // 键已迁 ops.error.combinedLoadFailed（code-review item b3a9bb7c899d：归位 ops 命名空间）
 
   // ── 验证修复第 1 轮补录（原地打回 BUG-01/02/03：缺登记键全量入目录，zh 逐字恢复自抽取前基线）──
   // overview.* 族
@@ -391,6 +391,7 @@ const zhCN = {
   'ops.empty.activities': '暂无运维记录',
   'ops.error.activitiesLoadFailed': '运维记录加载失败：{err}',
   'ops.error.alertsLoadFailed': '人工告警加载失败：{err}',
+  'ops.error.combinedLoadFailed': "{actMsg}；告警加载失败：{err}",
   'ops.filterAllProjects': '全部项目',
   'ops.result.diagnosed': '已诊断',
   'ops.result.escalated': '已升级',
@@ -433,9 +434,11 @@ const zhCN = {
   'projects.quality.generateFailed': '生成失败: {msg}',
   'projects.quality.generateFailedRaw': '生成失败',
   'projects.quality.generateFixSpec': '生成修复 SPEC',
+  'projects.quality.generateFixSpecCount': '生成修复 SPEC（{count}）',
   'projects.quality.generateOk': '生成',
   'projects.quality.generated': '已生成修复 SPEC（{count} 条）：{name}{suffix}',
   'projects.quality.ignoreAll': '全部忽略',
+  'projects.quality.ignoreAllCount': '全部忽略（{count}）',
   'projects.quality.ignoredAll': '已忽略 {ok} 条问题',
   'projects.quality.ignoredPartial': '已忽略 {ok} 条，{failed} 条失败',
   'projects.quality.loadFailed': '加载失败: {msg}',
@@ -909,6 +912,9 @@ const zhCN = {
   'projects.regression.reject.requestPending': '已有未消费的回归触发请求（请稍后重试）',
   'projects.regression.reject.noIssuesRerun': '最近一次回归无异常用例，无需定向重跑',
   'projects.regression.loadFailed': '加载失败: {msg}',
+  'projects.regression.readFailedTitle': '回归结果读取失败，已停止自动刷新',
+  'projects.regression.readFailedDesc': '{err}（可点击「重试读取」，或切出本分面再切回触发重新读取）',
+  'projects.regression.retryRead': '重试读取',
   'projects.regression.acceptNoStartConfirm': '回归已受理但未收到启动确认，请确认 daemon 运行中',
   'projects.regression.acceptedFull': '已受理，daemon 将开始执行全量回归',
   'projects.regression.triggerFailed': '触发失败: {msg}',

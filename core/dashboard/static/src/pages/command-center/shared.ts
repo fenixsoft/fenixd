@@ -205,7 +205,11 @@ export const PIPELINE_COLUMN_LABELS: Record<string, string> = {
 };
 
 export function columnLabel(key: string): string {
-  return PIPELINE_COLUMN_LABELS[key] ?? key;
+  // 自有键判定隔离原型链（code-review item 74e749a470d3）：key 来自后端下发，
+  // 撞上 constructor/toString 等继承键时裸取会透出函数对象进渲染
+  return Object.prototype.hasOwnProperty.call(PIPELINE_COLUMN_LABELS, key)
+    ? PIPELINE_COLUMN_LABELS[key]
+    : key;
 }
 
 // 花名册泳道中文标签（组织网格卡主标题；花名册外/未知 lane 原样透出）。
@@ -260,7 +264,8 @@ export const LANE_LABELS: Record<string, string> = {
 };
 
 export function laneLabel(lane: string): string {
-  return LANE_LABELS[lane] ?? lane;
+  // 自有键判定隔离原型链（同 columnLabel，code-review item 74e749a470d3）
+  return Object.prototype.hasOwnProperty.call(LANE_LABELS, lane) ? LANE_LABELS[lane] : lane;
 }
 
 // ── Agent 卡派生色/字体（2026-10-28 LaneCard 重设计定稿；2026-11-04 随页改

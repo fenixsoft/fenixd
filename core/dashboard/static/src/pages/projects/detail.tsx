@@ -170,6 +170,31 @@ const ASSERTION_LABELS: Record<string, string> = {
   sse_event_count: 'projects.detail.assertType.sseEventCount',
 };
 
+// ── code-review item c82855079fcb：以下三张映射表均由嵌套三元改造而来
+// （嵌套三元违反本仓前端审查规则），比照 RegressionTab STATUS_TAG_TEXT /
+// SpecTimeline CHAIN_KIND_META 查表先例抽表 + 兜底，逐档平移、输出语义不变 ──
+// text_match 三态 baseId（mode 来自后端 JSON 自由 string，命中经查表，
+// 未知/缺省档回 equals，口径同 assertionLabel 的 hasOwnProperty 自有键防御）
+const TEXT_MATCH_BASE_IDS: Record<string, string> = {
+  regex: 'projects.detail.assert.textMatchRegex',
+  contains: 'projects.detail.assert.textMatchContains',
+};
+
+// output_match 的流别词（stderr/stdout 显式档，未知/缺省档回「输出」文案）
+const STREAM_WORDS: Record<string, string> = {
+  stderr: 'stderr',
+  stdout: 'stdout',
+};
+
+// 裁决回显 tone → Typography.Text type（tone 为封闭枚举，见 useAlertAdjudication
+// 的 AlertResolveMsg；error→danger / warning→warning / info→secondary，
+// 兜底 secondary 防枚举漂移）
+const RESOLVE_TONE_TYPES: Record<string, 'danger' | 'warning' | 'secondary'> = {
+  error: 'danger',
+  warning: 'warning',
+  info: 'secondary',
+};
+
 // 断言类型值 → 中文标签；bug.assertion 可能是「type + 附加说明」自由文本，命中前缀时仅替换前缀
 function assertionLabel(type?: string): string {
   if (!type) return '?';
@@ -200,12 +225,12 @@ function assertionDetail(a: AssertionResultItem): string {
     case 'element_not_exist':
       return a.actual_count != null ? t('projects.detail.assert.elementLeftover', { count: a.actual_count }) : '';
     case 'text_match': {
-      // i18n 修复轮 batch-P：三态全短语键（en 语序独立，不拆 modeWord）
-      const baseId = a.mode === 'regex'
-        ? 'projects.detail.assert.textMatchRegex'
-        : a.mode === 'contains'
-          ? 'projects.detail.assert.textMatchContains'
-          : 'projects.detail.assert.textMatchEquals';
+      // i18n 修复轮 batch-P：三态全短语键（en 语序独立，不拆 modeWord）。
+      // 查表消费见 TEXT_MATCH_BASE_IDS（code-review item c82855079fcb）
+      const modeKey = typeof a.mode === 'string' ? a.mode : '';
+      const baseId = Object.prototype.hasOwnProperty.call(TEXT_MATCH_BASE_IDS, modeKey)
+        ? TEXT_MATCH_BASE_IDS[modeKey]
+        : 'projects.detail.assert.textMatchEquals';
       const actual = a.actual != null && a.actual !== '' ? t('projects.detail.assert.actualSuffix', { actual: a.actual }) : '';
       return `${t(baseId, { expected: a.expected ?? '' })}${actual}`;
     }
@@ -240,7 +265,11 @@ function assertionDetail(a: AssertionResultItem): string {
     case 'dir_contains':
       return t('projects.detail.assert.dirContains', { glob: a.glob || '?', count: a.count ?? '?' });
     case 'output_match': {
-      const streamWord = a.stream === 'stderr' ? 'stderr' : a.stream === 'stdout' ? 'stdout' : t('projects.detail.assert.streamOutput');
+      // 查表消费见 STREAM_WORDS（code-review item c82855079fcb）
+      const streamKey = typeof a.stream === 'string' ? a.stream : '';
+      const streamWord = Object.prototype.hasOwnProperty.call(STREAM_WORDS, streamKey)
+        ? STREAM_WORDS[streamKey]
+        : t('projects.detail.assert.streamOutput');
       const neg = a.negate ? t('projects.detail.assert.negated') : '';
       const snippet = a.actual_snippet ? t('projects.detail.assert.snippetSuffix', { snippet: a.actual_snippet }) : '';
       return `${streamWord} ${t('projects.detail.assert.matches', { expected: a.expected ?? '' })}${neg}${snippet}`;
@@ -1673,6 +1702,31 @@ export default function SpecDetailPage() {
     },
   ];
 
+  // 成本列三态渲染（code-review item c82855079fcb）：原嵌套三元违反本仓
+  // 前端审查规则，比照同组件 renderTimeline 局部渲染函数先例抽 if 逐档
+  // 返回（未加载 → — / 已计价 → 金额+未计价 run 提示 / 不可计价 → 提示，
+  // 各分支产物自原三元链逐臂平移，渲染输出语义不变）
+  const renderCostCell = () => {
+    if (!detail) return '—';
+    if (detail.cost_summary?.computed_usd != null) {
+      return (
+        <>
+          <Typography.Text>{formatUsd(detail.cost_summary.computed_usd)}</Typography.Text>
+          {detail.cost_summary.unpriced_runs > 0 && (
+            <Typography.Text type="secondary" style={{ marginLeft: 4 }}>
+              {intl.formatMessage({ id: 'projects.detail.unpricedRuns' }, { count: detail.cost_summary.unpriced_runs })}
+            </Typography.Text>
+          )}
+        </>
+      );
+    }
+    return (
+      <Typography.Text type="secondary">
+        {intl.formatMessage({ id: 'projects.detail.costUnavailable' })}
+      </Typography.Text>
+    );
+  };
+
   return (
     // spec-detail-page 标记类：页级 chrome 作用域挂点（overview-page 同族模式），
     // global.less 借 :has() 给内容区顶呼吸带垫 16px（2026-11-06 用户指令：
@@ -1749,20 +1803,8 @@ export default function SpecDetailPage() {
               run 不可计价 → 「成本不可用」，绝不显示 $0.00；detail 未加载完显示
               — 防止加载瞬间闪「成本不可用」 */}
           <Descriptions.Item label={intl.formatMessage({ id: 'projects.detail.field.cost' })}>
-            {!detail ? (
-              '—'
-            ) : detail.cost_summary?.computed_usd != null ? (
-              <>
-                <Typography.Text>{formatUsd(detail.cost_summary.computed_usd)}</Typography.Text>
-                {detail.cost_summary.unpriced_runs > 0 && (
-                  <Typography.Text type="secondary" style={{ marginLeft: 4 }}>
-                    {intl.formatMessage({ id: 'projects.detail.unpricedRuns' }, { count: detail.cost_summary.unpriced_runs })}
-                  </Typography.Text>
-                )}
-              </>
-            ) : (
-              <Typography.Text type="secondary">{intl.formatMessage({ id: 'projects.detail.costUnavailable' })}</Typography.Text>
-            )}
+            {/* 三态渲染抽 renderCostCell 局部函数（code-review item c82855079fcb） */}
+            {renderCostCell()}
           </Descriptions.Item>
         </Descriptions>
       </Card>
@@ -1885,7 +1927,8 @@ export default function SpecDetailPage() {
                       )}
                       {resolveMsg && (
                         <div style={{ marginTop: 4, fontSize: 12, whiteSpace: 'pre-wrap' }}>
-                          <Typography.Text type={resolveMsg.tone === 'error' ? 'danger' : resolveMsg.tone === 'warning' ? 'warning' : 'secondary'}>
+                          {/* 查表消费见 RESOLVE_TONE_TYPES（code-review item c82855079fcb） */}
+                          <Typography.Text type={RESOLVE_TONE_TYPES[resolveMsg.tone] ?? 'secondary'}>
                             {resolveMsg.text}
                           </Typography.Text>
                         </div>

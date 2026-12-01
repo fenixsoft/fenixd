@@ -242,7 +242,10 @@ class H18UpdateRoutesMixin:
                               "no-desktop-profile")
             return
         if status == "failed":
-            self._error(500, result.get("detail") or "desktop 挂接失败")
+            # failed detail 内嵌 pnpm stderr/stdout 截断原文与 exports 目标绝对
+            # 路径，按本模块脱敏纪律固定文案 + logger 留痕，不随响应透出
+            logger.error("desktop rebind failed: %s", result.get("detail"))
+            self._error(500, "desktop 挂接失败，请查看服务端日志")
             return
         self._json({"ok": True, **result})
 

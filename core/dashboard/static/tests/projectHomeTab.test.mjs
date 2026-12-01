@@ -214,7 +214,12 @@ test('窄屏列分流：hidden 随 isMobile（仅名称列）', () => {
 test('大小列：文件 bytes 格式化、目录显示「目录」（2026-11-10 增强；2026-11-11 左对齐修正）', () => {
   const src = homeTsx();
   assert.ok(src.includes("dataIndex: 'bytes'"), '大小列消费后端 bytes 字段');
-  assert.ok(src.includes("r.dir ? intl.formatMessage({ id: 'projects.home.dirEntry' }) : v !== null && v !== undefined ? formatBytes(v) : '—'"),
+  // 大小列三态文案源码锚随 code-review item 2c6696fda0a0（嵌套三元整改为
+  // if/else 局部计算）更新：断言语义等价的三态结构而非旧字面量
+  assert.ok(src.includes("if (r.dir) {") &&
+    src.includes("sizeText = intl.formatMessage({ id: 'projects.home.dirEntry' });") &&
+    src.includes("sizeText = formatBytes(v);") &&
+    src.includes("sizeText = '—';"),
     '目录/文件/空值三态文案');
   assert.ok(iconTsx().includes("export const ICON_BLUE = '#1677ff'"), '图标蓝色常量（antd blue-6，单源在 ProjectFileIcon）');
   assert.ok(homeTsx().includes('<FolderOutlined'), '文件夹图标在位');

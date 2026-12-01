@@ -80,11 +80,12 @@ _RELEASE_PRE = 10 ** 9
 def parse_dsh_version(version):
     """semver 形态解析为可比较元组 ``(major, minor, patch, pre)``。
 
-    ``-rc.N`` 预发布段映射 ``pre=N``；无预发布段（正式版）取
+    ``-rc.N`` 预发布段映射 ``pre=N``（``-rcN`` 非点分形态同样取 N，点分
+    可省——item b7ea8edd4683 前瞻防御）；无预发布段（正式版）取
     :data:`_RELEASE_PRE`；其它预发布词（alpha/beta 等）``pre=0``（低于任何
     rc）。解析失败返回 ``None``（调用方按不兼容处理并原样呈现）。
     """
-    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)(?:\.(\d+))?)?", version or "")
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)(?:\.?(\d+))?)?", version or "")
     if not m:
         return None
     word, num = m.group(4), m.group(5)

@@ -27,7 +27,7 @@
 // - Markdown 管线复用 react-markdown + markdownComponents 安全渲染族
 //   （与 SpecDocModal 同源，SafeLink 协议白名单），MUST NOT 新写管线。
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   Alert,
   Avatar,
@@ -247,7 +247,16 @@ export default function ProjectHomeTab({
   // 目录加载）；非空在首次激活时先按目录探测、404 回退父目录 + 文件命中
   const seedRef = useRef<string | null>(parseHomePath(initialPath) || null);
 
-  const filePath = file === null ? null : dir ? `${dir}/${file}` : file;
+  // filePath 拼接（code-review item 2c6696fda0a0：嵌套三元链被审查规则禁止，
+  // 抽为 if/else 局部计算，范式对齐 dirLoadErrorMessage / HOME_VIEW_KIND_LABEL）
+  let filePath: string | null = null;
+  if (file !== null) {
+    if (dir) {
+      filePath = `${dir}/${file}`;
+    } else {
+      filePath = file;
+    }
+  }
 
   // ── 目录列表加载（active + dir 双门控；缓存命中免请求）──────────────
   // active=false 时零请求；切离分面触发本 effect cleanup（cancelled=true），
@@ -294,8 +303,20 @@ export default function ProjectHomeTab({
           listCacheRef.current.set(seed, d);
           setDir(seed);
           return;
-        } catch {
-          /* 非目录 → 文件形态回退探测 */
+        } catch (e) {
+          // code-review item 80fec2ec1865：仅 404（文件路径不经列表通道，
+          // 服务端定性「非目录」）才进入文件形态回退探测；其余失败（500/
+          // 网络瞬断/超时）无法定性 seed 形态，与 loadDir 同款三档口径报错
+          // ——不再把任意失败一律当作非目录，避免现存目录在瞬时故障下落入
+          // 回退链后被误报「路径不存在」。
+          if (!(e instanceof ApiError && e.status === 404)) {
+            if (!cancelled) {
+              setError(dirLoadErrorMessage(e, intl));
+              setLoading(false);
+            }
+            return;
+          }
+          /* 404 → 非目录，走文件形态回退探测 */
         }
         if (cancelled) return;
         const { dir: parent, name } = splitHomePath(seed);
@@ -483,20 +504,32 @@ export default function ProjectHomeTab({
       key: 'size',
       width: 96,
       hidden: isMobile,
-      render: (v: number | null, r) => (
-        <span
-          style={{
-            display: 'block',
-            textAlign: 'left',
-            color: r.dir || r.hidden ? DSH_TEXT_TERTIARY : DSH_TEXT_SECONDARY,
-            fontSize: 13,
-            whiteSpace: 'nowrap',
-            fontVariantNumeric: 'tabular-nums',
-          }}
-        >
-          {r.dir ? intl.formatMessage({ id: 'projects.home.dirEntry' }) : v !== null && v !== undefined ? formatBytes(v) : '—'}
-        </span>
-      ),
+      render: (v: number | null, r) => {
+        // 大小列文案（code-review item 2c6696fda0a0：嵌套三元链被审查规则
+        // 禁止，抽为 if/else 局部计算，范式对齐 dirLoadErrorMessage）
+        let sizeText: string;
+        if (r.dir) {
+          sizeText = intl.formatMessage({ id: 'projects.home.dirEntry' });
+        } else if (v !== null && v !== undefined) {
+          sizeText = formatBytes(v);
+        } else {
+          sizeText = '—';
+        }
+        return (
+          <span
+            style={{
+              display: 'block',
+              textAlign: 'left',
+              color: r.dir || r.hidden ? DSH_TEXT_TERTIARY : DSH_TEXT_SECONDARY,
+              fontSize: 13,
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {sizeText}
+          </span>
+        );
+      },
     },
     {
       title: intl.formatMessage({ id: 'projects.home.colLastCommitMsg' }),
@@ -552,6 +585,92 @@ export default function ProjectHomeTab({
   // 类型标签（code-review item 8720c2e78c21：嵌套三元被审查规则禁止，抽为
   // 查表局部计算，见 HOME_VIEW_KIND_LABEL）
   const kindLabel = viewKind !== null ? intl.formatMessage({ id: HOME_VIEW_KIND_LABEL[viewKind] }) : null;
+
+  // 文件内容盒主体（code-review item 2c6696fda0a0：六臂嵌套三元链被审查规则
+  // 禁止，抽为局部函数按 if/else 逐分支返回，范式对齐 dirLoadErrorMessage /
+  // HOME_VIEW_KIND_LABEL；各分支产物自原三元链逐臂平移，渲染输出语义不变）
+  const renderFileBody = (): ReactNode => {
+    // 调用点已有 filePath !== null 守卫；此处重复判定仅为跨闭包边界的 TS
+    // 窄化（null 时本盒不渲染，返回 null 与原三元链尾臂等价）。
+    if (filePath === null) return null;
+    if (fileError) {
+      return <Alert type="warning" showIcon message={fileError} style={{ margin: 16 }} />;
+    }
+    if (fileLoading) {
+      return (
+        <div style={{ padding: 24, textAlign: 'center' }}>
+          <Spin />
+        </div>
+      );
+    }
+    if (viewKind === 'image') {
+      // 图片直显（raw 通道；不取 content——<img> 加载完整字节）
+      return <FileImagePreview key={filePath} project={project} path={filePath} />;
+    }
+    if (fileData?.binary) {
+      return (
+        <div
+          style={{
+            padding: '40px 16px',
+            textAlign: 'center',
+            color: DSH_TEXT_TERTIARY,
+            fontSize: 13,
+          }}
+        >
+          {intl.formatMessage({ id: 'projects.home.binaryPreviewUnsupported' })}
+        </div>
+      );
+    }
+    if (fileData) {
+      let body: ReactNode;
+      if (viewKind === 'markdown') {
+        // *.md 经安全管线渲染（与 README 同源，MUST NOT 新写管线）
+        body = <MarkdownBody content={fileData.content ?? ''} />;
+      } else if (viewKind === 'code') {
+        body = (
+          <div style={{ overflow: 'auto' }}>
+            <ProjectCodeBlock path={filePath} content={fileData.content ?? ''} />
+          </div>
+        );
+      } else {
+        // 非代码/非图片/非 markdown 兜底：纯文本（原形态）
+        body = (
+          <div style={{ padding: '12px 16px', overflow: 'auto' }}>
+            <pre
+              style={{
+                margin: 0,
+                fontFamily: MONO_FONT,
+                fontSize: 13,
+                lineHeight: 1.6,
+                whiteSpace: 'pre',
+              }}
+            >
+              {fileData.content}
+            </pre>
+          </div>
+        );
+      }
+      return (
+        <>
+          {body}
+          {fileData.truncated && (
+            <div
+              style={{
+                padding: '8px 16px',
+                borderTop: `1px solid ${DSH_SPLIT}`,
+                background: DSH_BG_SOFT,
+                color: DSH_TEXT_SECONDARY,
+                fontSize: 12,
+              }}
+            >
+              {intl.formatMessage({ id: 'projects.home.fileTooLarge' })}
+            </div>
+          )}
+        </>
+      );
+    }
+    return null;
+  };
 
   if (nonGit) {
     // 非 git 项目空态：Empty + 中文说明，不报错弹窗、不渲染破损列表
@@ -769,66 +888,7 @@ export default function ProjectHomeTab({
               </Button>
             </span>
           </div>
-          {fileError ? (
-            <Alert type="warning" showIcon message={fileError} style={{ margin: 16 }} />
-          ) : fileLoading ? (
-            <div style={{ padding: 24, textAlign: 'center' }}>
-              <Spin />
-            </div>
-          ) : viewKind === 'image' ? (
-            // 图片直显（raw 通道；不取 content——<img> 加载完整字节）
-            <FileImagePreview key={filePath} project={project} path={filePath} />
-          ) : fileData?.binary ? (
-            <div
-              style={{
-                padding: '40px 16px',
-                textAlign: 'center',
-                color: DSH_TEXT_TERTIARY,
-                fontSize: 13,
-              }}
-            >
-              {intl.formatMessage({ id: 'projects.home.binaryPreviewUnsupported' })}
-            </div>
-          ) : fileData ? (
-            <>
-              {viewKind === 'markdown' ? (
-                // *.md 经安全管线渲染（与 README 同源，MUST NOT 新写管线）
-                <MarkdownBody content={fileData.content ?? ''} />
-              ) : viewKind === 'code' ? (
-                <div style={{ overflow: 'auto' }}>
-                  <ProjectCodeBlock path={filePath} content={fileData.content ?? ''} />
-                </div>
-              ) : (
-                // 非代码/非图片/非 markdown 兜底：纯文本（原形态）
-                <div style={{ padding: '12px 16px', overflow: 'auto' }}>
-                  <pre
-                    style={{
-                      margin: 0,
-                      fontFamily: MONO_FONT,
-                      fontSize: 13,
-                      lineHeight: 1.6,
-                      whiteSpace: 'pre',
-                    }}
-                  >
-                    {fileData.content}
-                  </pre>
-                </div>
-              )}
-              {fileData.truncated && (
-                <div
-                  style={{
-                    padding: '8px 16px',
-                    borderTop: `1px solid ${DSH_SPLIT}`,
-                    background: DSH_BG_SOFT,
-                    color: DSH_TEXT_SECONDARY,
-                    fontSize: 12,
-                  }}
-                >
-                  {intl.formatMessage({ id: 'projects.home.fileTooLarge' })}
-                </div>
-              )}
-            </>
-          ) : null}
+          {renderFileBody()}
         </div>
       )}
 

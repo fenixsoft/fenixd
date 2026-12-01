@@ -1912,8 +1912,23 @@ export default function SpecListPage() {
   // error，较慢的旧响应（旧项目的整表数据/错误）不再覆盖新数据（对照
   // settings/index.tsx 同款问题的 cancelled 守卫，code-review item 56756944dd6e）。
   const loadSeqRef = useRef(0);
+  // 迟到响应路由币值守卫（code-review item 2503654da25f）：本路由组件在
+  // /projects/:name 下复用不重挂载，六处动作 handler（清除错误/删除/重新评审/
+  // 优先级/拾取时间/状态弹窗 onDone）里的 void load() 捕获点击时刻渲染闭包的
+  // load（绑定旧 name）——若其 getSpecs 在切到新项目后才发起/落地，该迟到
+  // load 自己就是最新一次发起、必领最新 loadSeqRef 币值，币值比对拦不住，
+  // 旧项目整表会经 setSpecMap 串页。effect 内同步「当前路由 name」（同
+  // detail.tsx nameSpecRef 纪律，渲染期保持纯净）：入口先拒旧闭包重拉（不白发
+  // 请求、不抢币值避免 loading 收口被旧请求锁死），写表/error/loading 前再比对
+  // 一次（关掉 name 提交与新项目 load 发起之间被动 effect 尚未 flush 的窄窗口）。
+  const loadNameRef = useRef(name);
+  useEffect(() => {
+    loadNameRef.current = name;
+  }, [name]);
   const load = useCallback(async () => {
     if (!name) return;
+    // 入口守卫：切换项目后旧闭包 load 直接放弃（见 loadNameRef 注释）
+    if (loadNameRef.current !== name) return;
     const seq = ++loadSeqRef.current;
     // 本次请求发出前已入队的 patch 不参与合并（快照必然不旧于它们）；只合并
     // 请求在飞期间入队（seq 更大）的 patch，同时据此裁剪日志
@@ -1922,6 +1937,9 @@ export default function SpecListPage() {
     try {
       const d = await getSpecs(name);
       if (loadSeqRef.current !== seq) return;
+      // 写侧守卫：在飞期间已切换项目 → 响应属旧项目整表，整体丢弃不写
+      //（loadNameRef 纪律，code-review item 2503654da25f）
+      if (loadNameRef.current !== name) return;
       if (d.error) {
         setError(d.error);
       } else {
@@ -1941,10 +1959,13 @@ export default function SpecListPage() {
       }
     } catch (e) {
       if (loadSeqRef.current !== seq) return;
+      // 失败提示同口径：切换项目后旧项目的错误不落新项目页面
+      if (loadNameRef.current !== name) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      // loading 只由最新一次请求收口，过期响应不抢（新请求自己会复位）
-      if (loadSeqRef.current === seq) setLoading(false);
+      // loading 只由最新一次请求收口，过期响应不抢（新请求自己会复位）；
+      // 切换项目后的旧闭包 load 同样不收口（新项目自己的 load 负责）
+      if (loadSeqRef.current === seq && loadNameRef.current === name) setLoading(false);
     }
   }, [name]);
 
@@ -2164,6 +2185,9 @@ export default function SpecListPage() {
   // 用户已手动收起的行强制弹开——区分「新增节点」与「被用户收起的已见行」
   // 需要记忆已纳入展开集合的节点名，增量合并只并入从未见过的 keys。
   const seenKeysRef = useRef<Set<Key>>(new Set());
+  // homePath 复位的「已见项目名」闩锁（code-review item 8c3aee74b21a）：
+  // null=下方复位 effect 尚未执行过（首挂载），非 null=上次执行时的路由项目名
+  const homePathSeenNameRef = useRef<string | null>(null);
   // 项目切换复位闩锁（code-review item 9dd9b3c6679b）：本路由组件在同一路径
   // /projects/:name 下复用不重挂载，expandedInitRef 是锚定不到项目的一次性
   // 闩锁——name 变化时不复位则新项目树保持折叠、expandedKeys 残留上一项目的
@@ -2210,7 +2234,16 @@ export default function SpecListPage() {
     // 初始化（指向不存在的目录时靠后端 404 回退父目录兜底）、URL ?path= 同样
     // 残留。归零（同挂载缺省）后写回块的「缺省不写参」逻辑随之把 path 从 URL
     // 移除，新项目首页从仓库根重新导航。
-    setHomePath('');
+    // 首挂载跳过（code-review item 8c3aee74b21a）：homePath 惰性初始化会读
+    // ?path= 深链，本 effect 在首挂载也执行、无条件归零会在挂载完成后经写回
+    // 块把 ?path= 从 URL 移除（replace 语义）——内容渲染虽被 ProjectHomeTab
+    // 的初值快照幸存，URL 与视图已失同步，刷新/分享即丢位置。仅真实项目切换
+    // （上次已见过名字且与当前不同）才归零；首挂载（含 StrictMode 双挂载二跑，
+    // 名字相同）跳过，?path= 得以保留到写回块「非空才写参」。
+    if (homePathSeenNameRef.current !== null && homePathSeenNameRef.current !== name) {
+      setHomePath('');
+    }
+    homePathSeenNameRef.current = name;
   }, [name]);
   useEffect(() => {
     if (tree.length === 0) return;

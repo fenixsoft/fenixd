@@ -248,7 +248,7 @@ def ensure_agent_config_dir(
             if isinstance(current, dict):
                 current_owner = current.get(ISOLATED_SETTINGS_OWNER_MODEL_KEY)
                 if (
-                    current_owner
+                    current_owner is not None
                     and current_owner != provider_model
                     and _model_free_view(current) == _model_free_view(settings)
                 ):
@@ -322,10 +322,13 @@ def ensure_agent_config_dir(
         # 者覆盖先写者、先 spawn 的子代理读到别车道模型映射（同 provider
         # 同 model 的重复写因内容全等在上方早退，不经此分支）。owner 与本次
         # 模型相同但内容仍不匹配、或模型无关视图漂移 → 仍按真实漂移重写。
+        # owner 判据用 is not None 而非真值测试（item fcbf24351e52）：记账
+        # 约定「含空串」（provider_model 为空时仍落 ""），空串是有效记账
+        # 值，真值短路会把它误判成「无 owner」放行无条件重写。
         if isinstance(existing, dict):
             existing_owner = existing.get(ISOLATED_SETTINGS_OWNER_MODEL_KEY)
             if (
-                existing_owner
+                existing_owner is not None
                 and existing_owner != provider_model
                 and _model_free_view(existing) == _model_free_view(settings)
             ):

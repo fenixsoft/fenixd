@@ -40,23 +40,17 @@ from core.dashboard import data as dashboard_data
 # 唯一入口经 ClaudeAdapter；env 剔除口径承自原 architecture_routes
 
 
-def _i18n_locale(handler) -> str:
-    """请求 → 展示 locale（Accept-Language；对齐 code_review_routes 4.4 先例）。"""
-    from core.i18n import resolve_locale
-
-    return resolve_locale(handler.headers.get("Accept-Language"))
-
-
 # 手动触发回链结果的路由层翻译（label.zone.* / code_review_routes 同款收口）：
 # daemon 落盘文案为 zh 原文（写侧无请求上下文），GET fix-result 按
 # Accept-Language 以 reason 查键改写 message。regression 车道自有文案覆写
 # dispatched/snapshot_missing 两键，其余 reason 继承 code-fix 文案键族。
 # 目录缺键时原样透传（宁 zh 不假翻）。
+# （``_CODE_FIX_RESULT_KEY_PREFIX`` 与 ``_i18n_locale`` 已收口共享模块
+# route_i18n，见下方 re-import。）
 _REGRESSION_FIX_KEY_OVERRIDES = {
     "dispatched": "label.regressionFixResult.dispatched",
     "snapshot_missing": "label.regressionFixResult.snapshot_missing",
 }
-_CODE_FIX_RESULT_KEY_PREFIX = "label.codeFixResult."
 
 
 def _localize_regression_fix_result(payload, locale: str):
@@ -90,6 +84,13 @@ from core.dashboard.routes.code_review_routes import (
 # 消费方守卫（hosting_state 判据）与 code_review 族共用同一实现（item
 # fcadb893a1c8：run/fix 两端点此前各内联一份同构守卫，规则变化需多点同修）。
 from core.dashboard.routes.hosting_guard import _guard_hosting_state
+# 请求 locale 解析与回链文案键前缀收口共享模块（item d821487578b5：与
+# code_review_routes 各持一份逐字重复，随 hosting_guard 同款零依赖共享助手
+# 收口）；本模块 re-import 保持属性路径可解析。
+from core.dashboard.routes.route_i18n import (
+    _CODE_FIX_RESULT_KEY_PREFIX,
+    _i18n_locale,
+)
 from core.proc_utils import guard_killpg
 
 # 模块级 logger（函数内免外传；handler 无 logger 属性，getattr 恒 None 会使
@@ -425,7 +426,25 @@ class H12RegressionRoutesMixin:
         proot = Path(project["path"])
         from core.verify_contract import load_verify_contract
 
-        contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+        # is_file() 探测纳入守卫（code-review item 5e0c2ee0d809，口径对齐
+        # settings_routes._api_verify_yaml_autodraft_post item 7117ad21bc7c）：
+        # load_verify_contract 内部对契约路径的裸 is_file() 探测不在任何 try
+        # 内（pathlib 只吞 ENOENT/ENOTDIR/EBADF/ELOOP，stat 遇 EACCES/EIO 会
+        # 上抛），探测异常按 contract_valid=false 降级以字段标记返回（附固定
+        # error 文案，细节留服务端日志），不落通用 500 兜底——对齐
+        # _probe_is_file docstring 引用的「数据源损坏以字段标记返回，不 500」
+        # 契约。
+        load_error = None
+        try:
+            contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+        except OSError as e:
+            contract = None
+            load_error = e
+        if load_error is not None:
+            logger.warning(
+                "regression 契约状态探测失败（project=%s）: %s: %s",
+                project["name"], type(load_error).__name__, load_error,
+            )
         exists = _probe_is_file(proot / ".fenix" / "verify.yaml")
         regression = None
         if contract is not None and contract.regression is not None:
@@ -437,15 +456,16 @@ class H12RegressionRoutesMixin:
                 "format": spec.format,
                 "long_test_threshold_seconds": spec.long_test_threshold_seconds,
             }
-        self._json(
-            {
-                "project": project["name"],
-                "exists": exists,
-                "contract_valid": contract is not None,
-                "regression": regression,
-                "autodraft_in_flight": _autodraft_lock(proot).locked(),
-            }
-        )
+        payload = {
+            "project": project["name"],
+            "exists": exists,
+            "contract_valid": contract is not None,
+            "regression": regression,
+            "autodraft_in_flight": _autodraft_lock(proot).locked(),
+        }
+        if load_error is not None:
+            payload["error"] = "契约状态判定失败（verify.yaml 探测异常），详情见服务端日志"
+        self._json(payload)
 
     def _regression_trigger_guards(self, query):
         """run / run-issues 两端点共享守卫链（add-regression-issues-rerun 3.1）。
@@ -474,7 +494,23 @@ class H12RegressionRoutesMixin:
         # 项目未配置回归守卫（verify.yaml regression 段缺失/无效 → 400）
         from core.verify_contract import load_verify_contract
 
-        contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+        # is_file() 探测纳入守卫（code-review item 5e0c2ee0d809，口径对齐
+        # settings_routes item 7117ad21bc7c 与 hosting_guard 判定异常兜底）：
+        # 探测异常按固定文案 + 服务端日志留痕的可读失败拒绝触发，而非穿成
+        # 分派层不透明 500；也不得降级 contract=None——那会误报「未配置回归」
+        # 把用户排障引向 verify.yaml（item 90888da0836d 同款「异常兜底文案与
+        # 真实拒绝区分」口径）。
+        try:
+            contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+        except OSError as exc:
+            logger.warning(
+                f"regression 契约探测失败（project={project['name']}）: "
+                f"{type(exc).__name__}: {exc}",
+            )
+            self._error(
+                400, "验证契约状态判定失败（verify.yaml 探测异常），请查看服务端日志后重试"
+            )
+            return None
         if contract is None or contract.regression is None:
             self._coded_error(
                 400, "该项目未配置全量回归（verify.yaml regression 段）",
@@ -792,7 +828,23 @@ class H12RegressionRoutesMixin:
             # A 释放锁后 B 才拿到锁，按过期快照继续会以整契约草稿整体覆盖 A
             # 刚写入（或用户刚手改）的 verify.yaml。skipped 与 full_contract
             # 均以锁内重读结果为准。
-            contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+            #
+            # is_file() 探测纳入守卫（code-review item 5e0c2ee0d809，口径对齐
+            # settings_routes item 7117ad21bc7c）：探测异常按本端点错误契约
+            # （HTTP 200 + {ok: False, error}，细节降级进服务端日志）返回可读
+            # 失败，不穿 finally 释放单飞锁后落通用 500 兜底。
+            try:
+                contract = load_verify_contract(proot, logger=_ContractLoggerAdapter(logger))
+            except OSError as exc:
+                logger.warning(
+                    f"AI 生成前契约探测失败（project={project['name']}）: "
+                    f"{type(exc).__name__}: {exc}",
+                )
+                self._json({
+                    "ok": False,
+                    "error": "契约状态判定失败（verify.yaml 探测异常），请查看服务端日志后重试",
+                })
+                return
             if contract is not None and contract.regression is not None:
                 self._json(
                     {
@@ -905,9 +957,27 @@ class H12RegressionRoutesMixin:
                     marker = s.split(":", 1)[1].strip()
 
             # 权威判定：以契约解析结果为准
-            contract_after = load_verify_contract(
-                proot, logger=_ContractLoggerAdapter(logger)
-            )
+            #
+            # is_file() 探测纳入守卫（code-review item 5e0c2ee0d809，口径对齐
+            # settings_routes item 7117ad21bc7c）：探测异常按可读失败返回 +
+            # 服务端日志留痕，不穿 finally 释放单飞锁后落通用 500 兜底；也不得
+            # 降级 contract_after=None——None 在下方有「契约被写坏」特定语义
+            # （整契约路径会据此回滚删除盘上 verify.yaml），混入探测异常会误删
+            # 用户文件。
+            try:
+                contract_after = load_verify_contract(
+                    proot, logger=_ContractLoggerAdapter(logger)
+                )
+            except OSError as exc:
+                logger.warning(
+                    f"起草后契约复核探测失败（project={project['name']}）: "
+                    f"{type(exc).__name__}: {exc}",
+                )
+                self._json({
+                    "ok": False,
+                    "error": "起草结果复核失败（verify.yaml 探测异常），请查看服务端日志后重试",
+                })
+                return
             if contract_after is not None and contract_after.regression is not None:
                 self._json(
                     {
