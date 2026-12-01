@@ -701,32 +701,20 @@ class ChainQuotaStore:
     def stale_in_flight(self, stale_s: float = CHAIN_INFLIGHT_STALE_S) -> list:
         """超时在办件（巡检消费：admin_monitor 看护对象扩展全链在办件）。
 
-        started_at 读侧归一（item a5cceb2972e1）：缺失/不可解析的脏时间戳
-        不再立即判超时残留——直接入选会让 reap_stale_inflight 在首个巡检
-        周期清除该条目并触发「被截件的警告」，deferred 让行条目的重派锚点
-        随之丢失、该件不再被看护重派。解析失败先以 ``deferred_at`` 兜底
-        计龄（让行时刻晚于 started_at，按它判超时更保守）；仍不可解析时
-        保守保留条目并 WARNING 留痕（与 load_chain_state 对计数字段的
-        条目级归一防御同款风格）。
+        started_at 缺失/不可解析的条目恒入选（item a5cceb2972e1 读侧口径：
+        ``idle=None`` 视为残留）。本函数是只读判定且**双重消费语义**——
+        看板 blocked_phase 的残留排除集（summary.py 与本判定同源，「缺
+        started_at/不可解析视为残留一并排除」）与 snapshot(0.0) 全量投影
+        共用本入选结果，故「不可证实在办→入选」的口径不可在此放宽：放宽
+        会让看板把残留条目误标为 repairing 在办。脏时间戳的保守保留
+        （不物理清除、防 deferred 让行重派锚点丢失）下沉到唯一物理清除点
+        reap_stale_inflight 单点收口，与本判定解耦。
         """
         state = load_chain_state(self.project_root, self.logger)
         out = []
         for item in state["in_flight"]:
             idle = _days_since(str(item.get("started_at") or ""))
-            if idle is None:
-                idle = _days_since(str(item.get("deferred_at") or ""))
-            if idle is None:
-                # 脏时间戳保守保留不入选（不触发 reap 清除丢重派锚点）。
-                # 留痕仅限真实巡检语义（stale_s>0）；stale_s=0.0 是看板
-                # 全量投影（轮询高频），不逐轮刷屏。
-                if stale_s > 0:
-                    self._log_warning(
-                        "处置链在办条目 started_at 缺失或不可解析（保守保留"
-                        f"不按超时清理）: chain_id={item.get('chain_id')} "
-                        f"phase={entry_phase(item)} spec={item.get('spec')}"
-                    )
-                continue
-            if idle * 86400.0 >= stale_s:
+            if idle is None or idle * 86400.0 >= stale_s:
                 out.append(item)
         return out
 
@@ -2452,22 +2440,46 @@ class EscalationChain:
         if not stale:
             return 0
 
+        # item a5cceb2972e1：时间字段全部不可解析的条目只作残留呈报
+        # （看板排除集消费 stale_in_flight 的入选结果），不做物理清除——
+        # 直接清除会让 deferred 让行条目的重派锚点丢失、该件不再被看护
+        # 重派，且触发「被截件的警告」误报。started_at 脏值时以
+        # ``deferred_at`` 兜底计龄（让行时刻晚于 started_at，按它判超时
+        # 更保守）；两者都不可解析才保守保留并 WARNING 留痕，待状态文件
+        # 修复后恢复正常超时语义。
+        droppable = []
+        for item in stale:
+            started_idle = _days_since(str(item.get("started_at") or ""))
+            if started_idle is None:
+                started_idle = _days_since(str(item.get("deferred_at") or ""))
+            if started_idle is None:
+                self._log(
+                    "warning",
+                    "处置链在办条目 started_at/deferred_at 均缺失或不可解析"
+                    f"（保守保留不按超时清理）: chain_id={item.get('chain_id')} "
+                    f"phase={entry_phase(item)} spec={item.get('spec')}",
+                )
+            else:
+                droppable.append(item)
+        if not droppable:
+            return 0
+
         def _drop(state):
-            stale_ids = {str(x.get("chain_id") or "") for x in stale}
+            stale_ids = {str(x.get("chain_id") or "") for x in droppable}
             state["in_flight"] = [
                 x for x in state["in_flight"]
                 if str(x.get("chain_id") or "") not in stale_ids
             ]
 
         self._quota._mutate(_drop)
-        for item in stale:
+        for item in droppable:
             self._log(
                 "warning",
                 f"处置链在办件超时清除（chain_id={item.get('chain_id')} "
                 f"phase={item.get('phase')} spec={item.get('spec')}）——"
                 "底层 pending 处置记录走既有孤儿接管",
             )
-        return len(stale)
+        return len(droppable)
 
     # ── 存量迁移（task 4.2）─────────────────────────────────────────
 

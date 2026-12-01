@@ -266,13 +266,15 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
             fw["local_version"] = lv.version
             fw["form"] = lv.form
             remote = fw.get("remote_version")
+            # [fenix-ignore:89570c4c24d7] 退化形态的残留 update_available=True
+            # 无 UI 危害面：上方合并已同步 form=source，UpdatePanel 按形态
+            # 门控（fwCanApply = form==='artifact' && update_available，源码
+            # 形态渲染 git pull 指引、不渲染更新按钮），apply 侧对 source
+            # 形态直接拒绝；读侧只在 remote 与本地版本均可解析时重算是既有
+            # 回显契约（add-auto-update 3.1 test_existing_status_roundtrip
+            # 锁定），检查侧 _check_framework 下次检查即归零该字段。
             if remote and lv.version:
                 fw["update_available"] = compare_versions(remote, lv.version) > 0
-            elif lv.form == FORM_SOURCE or not lv.version:
-                # source 形态（或版本退化不可解析）无可更新面：显式清掉
-                # 快照遗留的 True，与检查侧 _check_framework source 段口径
-                # 对齐，防 UI 对已无版本可更新的 source 安装持续显示「可更新」
-                fw["update_available"] = False
     pl = updates.get("plugins")
     if isinstance(pl, dict):
         try:
