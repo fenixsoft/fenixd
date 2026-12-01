@@ -1422,18 +1422,40 @@ class StateParser:
                 continue
 
             # Match - key: value（键名允许小写字母/下划线/数字，支持 _token_warn_80
-            # 等带数字的内部字段；原有键名均不含数字，放宽不影响既有解析）
-            kv_match = re.match(r"^-\s+([a-z_][a-z0-9_]*):\s*(.*)$", line)
+            # 等带数字的内部字段；原有键名均不含数字，放宽不影响既有解析）。
+            # code-review item 58fbd239468f：行首放宽允许缩进（3fefbf41a659 缩进
+            # 标题行同型修法）——严格锚定行首时，手工编辑损坏产生的缩进字段行
+            # 「  - branch: foo」既不被 kv 正则也不被 _badkey_kv_match 识别，
+            # 不收编也不落入任一留痕分支，被无痕跳过；下个写者「锁内读全部→
+            # 全量回写」会把该字段（含 branch/run 锚点）从条目物理删除且检测
+            # 不到，违背本文件多处声明的「丢弃必留痕」纪律。命中缩进字段行按
+            # 该纪律记 warning 后按正常字段收编（见下方收编分支的留痕）；无
+            # 缩进的正常字段行「- key: value」行为不变。
+            kv_match = re.match(r"^\s*-\s+([a-z_][a-z0-9_]*):\s*(.*)$", line)
             # 形如字段行但键名含大写的行（code-review item 3eb64c465f85）：
             # kv 正则仅接受小写键名，该形态既不被收编、也不落入下方孤立字段行
             # 告警分支（后者以 kv_match 命中为前提），被无痕跳过——status 大写
             # 时条目还会因「status 缺失」在 _admit_entry 被整条丢弃。与同文件
             # 其他损坏形态的「丢弃必留痕」纪律对齐，此处先行捕获供尾部留痕。
+            # 行首与 kv 正则同步放宽允许缩进（code-review item 58fbd239468f）：
+            # 缩进+大写键名的复合损坏形态否则仍两不命中、无痕漏网。
             _badkey_kv_match = (
                 None if kv_match
-                else re.match(r"^-\s+([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
+                else re.match(r"^\s*-\s+([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
             )
             if kv_match and current_name:
+                # code-review item 58fbd239468f：缩进字段行的丢弃留痕——原形态
+                # 下该行被静默跳过、字段（含 branch/run 锚点）丢失且无痕。已按
+                # 正常字段收编，此处仅补 warning 显性化缩进来源（3fefbf41a659
+                # 缩进标题行同款文案风格）。
+                if line[0].isspace() and logger is not None:
+                    logger.warning(
+                        "state_machine",
+                        f"识别到缩进的字段行 '- {kv_match.group(1)}: "
+                        f"{kv_match.group(2).strip()}' —— 已按正常字段收编"
+                        f"（原形态下该字段行被静默跳过，下个写者将把它从 "
+                        f"STATE.md 移除），请人工核对缩进来源",
+                    )
                 key = kv_match.group(1)
                 value = _unescape_state_value(kv_match.group(2).strip())
 
