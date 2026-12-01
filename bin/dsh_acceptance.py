@@ -1506,8 +1506,21 @@ def run_smoke(args: argparse.Namespace) -> int:
                 for lane in lanes]
             for th in lane_threads:
                 th.start()
+            # join 兜底超时（防御深度）：车道内层各有超时（agent 车道
+            # lane_deadline=timeout+60 观测窗 + reap 兜底、judge 车道
+            # run_one_shot(timeout) 两段式收割），正常路径必然归位；但内层
+            # 收割机制自身失效时 _drive_lane 会永久挂起，裸 join 让整轮验收
+            # 无限阻塞、证据文件永不落盘。共享截止取 timeout+180（略大于最
+            # 慢内层总时限 timeout+60+收割余量），任一车道超时按装置失败
+            # 抛出 → 经外层 except 落 device_error，评估/落盘/退出照常收口
+            lane_join_deadline = time.time() + args.timeout + 180
             for th in lane_threads:
-                th.join()
+                th.join(timeout=max(0.0, lane_join_deadline - time.time()))
+                if th.is_alive():
+                    raise RuntimeError(
+                        f"smoke 车道线程 {th.name} 兜底超时未归"
+                        f"（run_timeout_seconds={int(args.timeout)}+180s，"
+                        f"内层车道超时收割失效？）——按装置失败收口")
         finally:
             set_current_adapter(prev_adapter)
 
