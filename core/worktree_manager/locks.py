@@ -312,7 +312,9 @@ class G3LockMixin:
            {"superseded"}——**比 liveness 存活判定单源口径有意多收 superseded**
            （弃置件即持锁主已死，10-26 事故形态正是尾行为 superseded 的陈锁）；
            liveness 侧判「在飞」保守正确、清扫侧判「持锁主死亡」必须含弃置件，
-           两处口径分叉是实现要点。末行不可解析/文件不可读 fail-open 判活。
+           两处口径分叉是实现要点。末行不可解析/文件不可读/大文件末行证据
+           不足（有界模式不回退全量读，item 1d16e41a91be）一律 fail-open
+           判活。
         ② 锁龄判据：run 记录不存在（或 owner 未知——_register_spec_locks /
            repair 车道等无 run 上下文登记点）且锁龄超过 early give-up cap
            （STALE_LOCK_SWEEP_LOCK_AGE_CAP_SECONDS，与 adaptive backoff
@@ -344,7 +346,13 @@ class G3LockMixin:
                     file_tail_event_type,
                 )
 
-                tail_type = file_tail_event_type(run_file)
+                # 有界模式（code-review item 1d16e41a91be）：本判定经 create
+                # 早退段在持 _spec_lock_th（全 spec 共享单锁）临界区内执行，
+                # 末行跨窗/窗口内无完整行时不再回退全量逐行读 MB 级转录，
+                # 证据不足返回 None 由下方 fail-open 判活——与 liveness 持锁
+                # 消费两处先例（item 9888f747bd89 / 54825c3c4f73）同口径。
+                tail_type = file_tail_event_type(
+                    run_file, allow_full_fallback=False)
                 if tail_type is None:
                     # 末行不可解析/不可读：fail-open 判活（错杀活锁 → 双派发）
                     return False, ""

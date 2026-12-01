@@ -172,6 +172,35 @@ def _git_out(project_root, *args: str) -> str:
     return r.stdout
 
 
+# git commit 摘要行短哈希提取（code-review item eb7d53869643）：摘要行形如
+# ``[<branch> <short-hash>] <subject>``（detached HEAD 时 branch 段为
+# ``detached HEAD``）。refname 禁含空格与 ``[`` 但 ``]`` 合法，故不按首个
+# ``]`` 切分、非贪婪跳过 branch 段后抓收口 ``]`` 前的空白分隔十六进制段。
+_COMMIT_SUMMARY_HASH_RE = re.compile(r"\[.*?\s([0-9a-fA-F]{7,40})\]")
+
+
+def _resolve_commit_output_hash(project_root, commit_stdout: str) -> str:
+    """从 ``git commit`` stdout 摘要行解析本动作提交并解出全哈希。
+
+    归属锚点取 commit 自身输出而非 commit 后 rev-parse HEAD（code-review
+    item eb7d53869643）：短哈希经 ``rev-parse --verify <short>^{commit}``
+    按对象名直接定位、与 HEAD 时点无关——并发提交落在 commit→回读毫秒
+    窗口且触碰同一路径时，旧 HEAD 锚点捕获的哈希会与 pathspec 交叉校验
+    一致错指并发提交、静默错记归属（校验只防住了并发提交在 rev-parse
+    之后落位的单侧窗口），本锚点不受该窗口影响。摘要行缺失/短哈希不可
+    解析返回空串；短哈希对象名歧义由 git 非零退出抛 RuntimeError，均由
+    调用方降级兜底。
+    """
+    for line in commit_stdout.splitlines():
+        m = _COMMIT_SUMMARY_HASH_RE.match(line.strip())
+        if m:
+            return _git_out(
+                project_root, "rev-parse", "--verify",
+                f"{m.group(1)}^{{commit}}",
+            ).strip()
+    return ""
+
+
 def _git_status_paths(project_root) -> set:
     """当刻 ``git status --porcelain -z`` 涉及路径集（-z 免引号；含 rename 双侧）。"""
     tokens = _git_out(project_root, "status", "--porcelain", "-z").split("\0")
@@ -377,7 +406,7 @@ def _exec_commit_stray_wip(project_root, note: str = "", signal_type: str = "",
         # 目标文件外还会把同 glob 匹配的其它文件一并提交入库，违背 design
         # D2「只落清单内路径、不裹挟」承诺（本执行器无 untrack 的提交集合
         # 复核防线兜底）；:(literal) magic 禁用 glob 解析、按字面匹配。
-        _git_out(
+        commit_out = _git_out(
             proot, "commit", "-m", msg, "--",
             *(f":(literal){p}" for p in to_commit),
         )
@@ -390,22 +419,36 @@ def _exec_commit_stray_wip(project_root, note: str = "", signal_type: str = "",
         return {"ok": False, "steps": [],
                 "error": "git 提交失败（详见服务端日志）"}
 
-    # 本动作提交哈希立即捕获（code-review item 2654167f337f，形态同
-    # untrack_stray_wip 复核锚定 0d4a75feb221）：commit 成功即刻 rev-parse
-    # HEAD，此刻 HEAD 恰为本动作提交、是审计归属的可靠单源；既有
-    # pathspec 锚定回读（7fe327348b37）降级为交叉校验——并发提交在
-    # commit→回读窗口内触碰同一路径时回读的是并发提交哈希，并非严格
-    # 归属。捕获失败不回滚（a107cdc890b0 同口径：提交已落库），置空由
-    # pathspec 回读兜底。
+    # 本动作提交哈希捕获（code-review item 2654167f337f，形态同
+    # untrack_stray_wip 复核锚定 0d4a75feb221）：归属锚点取 commit 自身
+    # stdout 摘要行内嵌短哈希（item eb7d53869643）——按对象名直接解全
+    # 哈希、不依赖「commit 后 HEAD 恰为本动作提交」时点假设；旧
+    # rev-parse HEAD 锚点在并发提交落入 commit→rev-parse 毫秒窗口且触碰
+    # 同一路径时，捕获哈希与 pathspec 交叉校验会一致错指并发提交、静默
+    # 错记归属（校验只防住并发提交在 rev-parse 之后落位的单侧窗口）。
+    # 既有 pathspec 锚定回读（7fe327348b37）保留为交叉校验。捕获失败不
+    # 回滚（a107cdc890b0 同口径：提交已落库），摘要行解析失败降级
+    # rev-parse HEAD（旧时点假设仅存于此降级路径），再由 pathspec 回读
+    # 兜底。
     my_commit_hash = ""
     try:
-        my_commit_hash = _git_out(proot, "rev-parse", "HEAD").strip()
+        my_commit_hash = _resolve_commit_output_hash(proot, commit_out)
     except (OSError, RuntimeError) as e:
         # 不外泄裸异常文本（code-review item e584a2ede367 同口径）。
         logger.warning(
             "commit_stray_wip 提交哈希捕获失败: %s: %s",
             type(e).__name__, e,
         )
+    if not my_commit_hash:
+        # 降级锚点（item eb7d53869643 前口径）：仅摘要行缺失/短哈希歧义
+        # 等解析失败时走旧 rev-parse HEAD，毫秒窗口错记风险仅存于此分支。
+        try:
+            my_commit_hash = _git_out(proot, "rev-parse", "HEAD").strip()
+        except (OSError, RuntimeError) as e:
+            logger.warning(
+                "commit_stray_wip 提交哈希捕获失败: %s: %s",
+                type(e).__name__, e,
+            )
 
     # pathspec 回读交叉校验（code-review item 7fe327348b37 / 2654167f337f）。
     # 回读 MUST 与上方 commit 分离（code-review item a107cdc890b0，同

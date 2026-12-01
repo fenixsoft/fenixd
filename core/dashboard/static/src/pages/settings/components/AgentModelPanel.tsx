@@ -242,9 +242,10 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
   // healthRows 的 loading 仍保留，仅作按钮 loading/disabled 视觉反馈。
   const healthCheckInFlight = useRef<Set<string>>(new Set());
 
-  // 各角色「rows」Form.List 的 fields 快照（render 期捕获）：handlePaste 是
-  // 事件回调、拿不到内层 List 的稳定 field.key，粘贴覆盖后清理 healthRows 须
-  // 按「行位置 → key」映射定位条目（code-review item 46bf16b0f8df）。
+  // 各角色「rows」Form.List 的 fields 快照（经 RowFieldsSync 在 effect 内捕获，
+  // 渲染保持纯净）：handlePaste 是事件回调、拿不到内层 List 的稳定 field.key，
+  // 粘贴覆盖后清理 healthRows 须按「行位置 → key」映射定位条目
+  // （code-review item 46bf16b0f8df）。
   const rowFieldsRef = useRef<Record<number, Array<{ key: number }>>>({});
 
   // 监听表单值：行内 Provider 选项回显保真 + 模型输入框 placeholder 随角色级缺省联动

@@ -78,6 +78,11 @@ SWITCH_ERROR_TEXT_PATTERNS = (
 # （同字段 switch_cooldown_until / 同候选跳过语义）但用独立常量时长（便于
 # 调参，本期不落配置键）；MUST NOT 计入 PROVIDER_CIRCUIT_4XX（限流是暂时性
 # 配额压力，与配额/鉴权故障的 30min 熔断语义不同，双重计数会放大冷却）。
+# 注意交叉效应（code-review item e3057419f61f）：瞬断判定 classify_transient_error
+# 通道 1 复用 classify_switch_error——429 失败文本同样判瞬断、经 runner
+# record_transient_break 计入**全局瞬断指纹熔断**（同指纹 600s 窗内达阈值即
+# 全局冻结新派发，属纵深防御）；本组「与 4xx 熔断语义分账」仅指
+# PROVIDER_CIRCUIT_4XX 计数通道，不豁免全局瞬断通道。
 # 签名保守三选（任一命中即分类，design D3/风险节：签名集收敛于显式限流形态，
 # 不做宽泛子串匹配——fixture 文本并不含全部三种签名，按「全匹配」则 fixture
 # 自身无法分类）：
@@ -801,7 +806,10 @@ class ProviderCircuit:
 
         判定信号（任一命中即瞬断）：
         - 全量 stderr_lines 命中 switch 类 pattern（unrecognized_model / 5xx /
-          连接类），从**全量** stderr 匹配而非末 5 行（末 5 行含 `[claude-code:...]`
+          连接类 / **429 限流**——限流三签名已由
+          add-code-review-concurrency-and-429-resilience D3 纳入切换类，本通道
+          经 classify_switch_error 复用连带判瞬断，交叉效应见下方通道 1 注释），
+          从**全量** stderr 匹配而非末 5 行（末 5 行含 `[claude-code:...]`
           诊断噪音行的 run 会漏判）；匹配前先经 is_cli_stderr_noise 逐行剥离
           启动期诊断噪声行（code-review item a050b6923bb4）——glm/deepseek
           链每 run 恰 1 条 `[claude-code:unrecognized_model]` 定噪行，裸匹配
@@ -834,6 +842,14 @@ class ProviderCircuit:
         )
         # 通道 1：全量 stderr（剥离噪声行后）命中 switch 类 pattern（复用
         # switch 文本匹配语义，4xx 配额/鉴权类自动排除——那属熔断面，不判瞬断）。
+        # 429 限流文本经本复用**同样判瞬断**（classify_switch_error 1.5 分支已把
+        # 限流三签名 + code==429 兜底纳入切换类）：限流风暴期 429 失败会经 runner
+        # 的 record_transient_break 计入全局瞬断指纹熔断（同指纹 600s 窗内达阈值
+        # 即全局冻结全部新派发），与 429 专属治理通道（per-provider 限流冷却、
+        # RATELIMIT_REDISPATCH_MAX 重派上限、配额重置冻结）并存，属纵深防御而非
+        # 429 治理豁免；「4xx 不判瞬断」的冷却面排除理由对 429 不成立——调参者
+        # 推演 429 冷却语义时 MUST 把这层全局冻结放大一并计入
+        # （code-review item e3057419f61f）。
         if signal_text and ProviderCircuit.classify_switch_error(signal_text):
             return True
         # 通道 2：非零退出 + 无 result 事件 + stderr 含 `[claude-code:` 诊断行。

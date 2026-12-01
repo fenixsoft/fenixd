@@ -674,7 +674,17 @@ def get_runs(project_root, spec_name: str | None = None, include_archive: bool =
         file_size}（事件明细不在条目内，见 get_run_events）
     """
     runs_dir = Path(project_root) / ".fenix" / "runs"
-    if not runs_dir.is_dir():
+    # is_dir() 仅吞 ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载
+    # 抖动）会直接上抛 OSError——本函数对后续 glob 与逐条 stat/sort 均有
+    # OSError 防护，唯独入口探测裸奔；探测失败沿 get_runs 穿透（消费方
+    # parse_quality_gates / spec_summary 链无 try）成 /api/specs 门禁合成
+    # 500。按 log_index.get_recent_events 同款容错口径（item 9fde9916c324，
+    # evolution_items._probe_is_dir）：探测失败按空目录落空态返回 []。
+    # （code-review item 7872b23e2dcb）
+    try:
+        if not runs_dir.is_dir():
+            return []
+    except OSError:
         return []
     out = []
     if files is None:

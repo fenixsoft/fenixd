@@ -41,6 +41,19 @@ def main() -> int:
     cmd = args[0] if args else None
     root = args[1] if len(args) > 1 else None
 
+    # 本脚本未用 argparse：以 `-` 开头的 token（如 --help）不会被识别为选项，
+    # 会被静默当作子命令或 PROJECT_ROOT 消费（如对不存在的路径探活打出 NO）。
+    # 显式拒绝，避免静默误用。
+    for _token in args:
+        if _token.startswith("-"):
+            print(
+                f"错误：不支持的选项 {_token}。本脚本不提供 --help，"
+                "可用子命令见下方用法说明。",
+                file=sys.stderr,
+            )
+            print(__doc__, file=sys.stderr)
+            return 2
+
     if cmd in (None, "name"):
         # tmux 会话名体系退役（add-systemd-hosting）：`name` 子命令与「无参数
         # 缺省打 session 名」旧行为一并拒绝——脚本若仍按旧默认消费输出，拿到

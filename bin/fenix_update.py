@@ -144,7 +144,7 @@ def _cmd_status(args) -> int:
     phase = apply_seg.get("phase")
     if phase and phase != "idle":
         print(f"应用编排: {phase}"
-              + (f"（阶段: {' → '.join(s.get('stage', '?') for s in apply_seg.get('stages') or [])}）"
+              + (f"（阶段: {' → '.join(s.get('stage', '?') for s in apply_seg.get('stages') or [] if isinstance(s, dict))}）"
                  if apply_seg.get("stages") else "")
               + (f"  [失败阶段: {apply_seg['failed_stage']}]" if apply_seg.get("failed_stage") else ""))
     return EXIT_OK

@@ -260,15 +260,29 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
     list 走 ``create_subprocess_exec``。``new_session`` 透传 asyncio 的
     start_new_session 语义（独立进程组：超时强杀可带全组）。stdin/stdout/
     stderr 等 kwargs 原样透传。
+
+    入口形态守卫（290f18d02fe0）：缺省分支接受 str 命令宽容折 ``[cmd]`` 单
+    元素表（防逐字符 argv 展开误用）；shell 分支空序列显式 ValueError。
     """
     if shell:
         # shell 形态接受 str 或单元素列表（cli_runner 5.2 以 [str(cmd)] 单元素
         # 表表达「原 shell 串」——解包取串，避免 create_subprocess_shell 落
-        # list 形态的 ValueError）
+        # list 形态的 ValueError）；空序列在此显式折算 ValueError（原样 cmd[0]
+        # 会 IndexError，误导为索引越界而非命令缺省；code-review item
+        # 290f18d02fe0 入口形态守卫）
         if not isinstance(cmd, str):
+            if not cmd:
+                raise ValueError(
+                    f"shell=True 需要非空命令（str 或非空序列），得到：{cmd!r}")
             cmd = cmd[0]
         return await asyncio.create_subprocess_shell(
             cmd, cwd=cwd, env=env, start_new_session=new_session, **kwargs)
+    # argv 形态对 str 命令做宽容折算（*cmd 原样展开会把整串拆成逐字符 argv，
+    # 如 "git status" → 程序名 "g"，以误导性 FileNotFoundError 失败；折 [cmd]
+    # 单元素表＝整串作可执行名，入口拦截误用，与 _proc_path 对 pid 的入口
+    # 校验纪律对齐；code-review item 290f18d02fe0）
+    if isinstance(cmd, str):
+        cmd = [cmd]
     return await asyncio.create_subprocess_exec(
         *cmd, cwd=cwd, env=env, start_new_session=new_session, **kwargs)
 

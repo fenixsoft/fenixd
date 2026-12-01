@@ -576,6 +576,16 @@ def parse_bugs(project_root, spec_name) -> list:
             "minor": "minor",
             "low": "minor",
         }
+        # verifier 自由 schema 字符串字段归一（code-review c60282f03d11）：
+        # description/title/location 兜底 str() 归一，与同分支 evidence 归一
+        # 口径对齐，防止 dict/list 直透前端渲染异常。
+        def _norm_bug_text(v):
+            if isinstance(v, dict):
+                return json.dumps(v, ensure_ascii=False)
+            if isinstance(v, str):
+                return v
+            return str(v) if v is not None else ""
+
         for bug in rt_bugs:
             if not isinstance(bug, dict):
                 continue
@@ -584,6 +594,12 @@ def parse_bugs(project_root, spec_name) -> list:
                 ev = json.dumps(ev, ensure_ascii=False)
             elif not isinstance(ev, str):
                 ev = ""
+            # root_cause 复用 evidence 同款归一（dict → JSON 串，非 str → ""）
+            rc = bug.get("root_cause")
+            if isinstance(rc, dict):
+                rc = json.dumps(rc, ensure_ascii=False)
+            elif not isinstance(rc, str):
+                rc = ""
             scenario_ids = bug.get("scenario_ids")
             if not isinstance(scenario_ids, list):
                 scenario_ids = []
@@ -595,16 +611,18 @@ def parse_bugs(project_root, spec_name) -> list:
                     "severity": severity_map.get(raw_severity, raw_severity) or "major",
                     "scenario_ids": scenario_ids,
                     "assertion_type": assertion_type,
-                    "description": bug.get("description") or bug.get("title") or "",
-                    "evidence": ev or (bug.get("root_cause") or ""),
-                    "root_cause": bug.get("root_cause") or "",
+                    "description": _norm_bug_text(
+                        bug.get("description") or bug.get("title") or ""
+                    ),
+                    "evidence": ev or rc,
+                    "root_cause": rc,
                     "classification": None,
                     "status_corrected": False,
                     "screenshots": [],
                     # verifier 自由 schema 透传（id/title/location），fast-track 无则缺省
                     "id": bug.get("id") or "",
-                    "title": bug.get("title") or "",
-                    "location": bug.get("location") or "",
+                    "title": _norm_bug_text(bug.get("title")),
+                    "location": _norm_bug_text(bug.get("location")),
                     # 前端卡片渲染兼容字段（bug.scenario / bug.assertion）
                     "scenario": ", ".join(str(s) for s in scenario_ids),
                     "assertion": assertion_type,

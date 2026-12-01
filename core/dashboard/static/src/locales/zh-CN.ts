@@ -1842,6 +1842,7 @@ const zhCN = {
   'ops.update.form.unknown': '未知',
   'ops.update.avail.updateable': '可更新 → {version}',
   'ops.update.avail.latest': '已是最新',
+  'ops.update.pluginManualHint': '框架为源码形态，插件需手动更新',
   'ops.update.checkDone': '检查完成',
   'ops.update.checkFailed': '检查失败：{reason}',
   'ops.update.unknownReason': '未知原因',

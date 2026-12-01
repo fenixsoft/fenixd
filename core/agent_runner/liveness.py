@@ -57,6 +57,31 @@ LIVE_ATTEMPT_STREAM_WINDOW_SECONDS = 120
 # 本窗口、判定时效不受影响；reviewer_in_flight /
 # get_extension_baseline 的 per-run 120s 口径保持不变。
 LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS = 600
+
+# pgrep 降级 WARNING 的进程级一次性去重装置（code-review item 96487fe2b8ca）。
+# pgrep 二进制缺失属持续性部署态（不会秒级自愈），全前缀扫描失败在持续性
+# 环境问题下同样长驻；而 has_live_attempt 被孤儿 ready 白名单 / pm
+# auto-recovery / admin_monitor / family 等多个周期入口按 spec 反复调用，
+# 无去重时每轮每 spec 落一条内容相同的 WARNING，长期不重启的 daemon 下
+# 告警洪水稀释 WARNING 信号、干扰日志取证。同 ConfigLoader._warn_reader_once
+# 手法（item 50dac34fe569 先例）：键取 (降级形态, spec 名)，首现即报、后续
+# 同态静默；去重只作用于日志，has_live_attempt 的降级回退链行为不变。
+_PGREP_DEGRADE_WARNED = set()
+
+
+def _warn_pgrep_degrade_once(kind: str, spec_name: str, logger, msg: str) -> None:
+    """pgrep 降级 WARNING 的进程级一次性去重（code-review item 96487fe2b8ca）。
+
+    ``kind`` 区分两处降级形态（pgrep-binary-missing / pgrep-all-prefixes-failed），
+    各自独立去重；``logger`` 传调用点原有的 ``self._pm.logger``，通道固定
+    ``agent_runner``，级别与文案保持不变。
+    """
+    dedup_key = (kind, spec_name)
+    if dedup_key in _PGREP_DEGRADE_WARNED:
+        return
+    _PGREP_DEGRADE_WARNED.add(dedup_key)
+    logger.warning("agent_runner", msg)
+
 # 超时监督默认值（D3）：单源定义于 core.config（supervision-timeout-config-consistency，
 # 与 supervision_floor 派生共用，禁止两处各自手写常数）；本模块 import 后 re-export，
 # 保持 ``from core.agent_runner.liveness import SUPERVISION_DEFAULTS`` 路径可用。
@@ -381,7 +406,9 @@ def _shutdown_marker_tail_blocked(run_file: Path) -> bool:
     return _line_is_terminal(last)
 
 
-def file_tail_event_type(run_file: Path) -> "str | None":
+def file_tail_event_type(
+    run_file: Path, allow_full_fallback: bool = True
+) -> "str | None":
     """读 run jsonl **末条非空行**的事件 type（worktree 陈锁清扫判据消费）。
 
     fix-worktree-lock-release-degrade-gate D3 判据①：acquire 早退段核对持锁
@@ -395,8 +422,19 @@ def file_tail_event_type(run_file: Path) -> "str | None":
     - 文件不存在 / 空 / 不可读（OSError）/ 末行损坏不可解析 / 末条非 dict /
       type 缺失或非字符串 → None（调用方 fail-open 按未知=存活处理，
       错杀活锁 → 双派发的保守侧）。
+
+    Args:
+        allow_full_fallback: 大文件「拿不到真末行」时是否回退全量逐行读。
+            默认 True 维持既有口径；False 为**有界模式**（code-review item
+            1d16e41a91be）：末行跨窗/窗口内无完整行等证据不足形态直接返回
+            None（消费方 fail-open 判活），供持锁临界区消费——MB 级转录的
+            全量读盘在持锁状态下执行会阻塞共用该锁的其他路径，与
+            ``_shutdown_marker_tail_blocked`` 同一既有约定（item
+            54825c3c4f73）。陈锁判据①（locks._stale_lock_owner_dead，create
+            早退段持全 spec 共享的 _spec_lock_th 临界区内调用）走有界模式；
+            其余非持锁调用方（admin_actions 在跑判定）保持默认全量回退口径。
     """
-    last_line = _last_nonempty_line(run_file)
+    last_line = _last_nonempty_line(run_file, allow_full_fallback)
     if not last_line:
         return None
     try:
@@ -847,8 +885,13 @@ class LivenessSupervisor:
                 # 降级形态 WARNING 留痕（item d2aafa27b9ee）：此时回退链用
                 # LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS，正处于长工具
                 # 静默期的存活 spec 不再因 120s 窗口被误判无存活 attempt。
-                self._pm.logger.warning(
-                    "agent_runner",
+                # 进程级一次性去重（item 96487fe2b8ca）：二进制缺失属持续性
+                # 部署态，has_live_attempt 被多周期入口按 spec 反复调用，
+                # 无去重时每轮每 spec 重复同文 WARNING 形成告警洪水。
+                _warn_pgrep_degrade_once(
+                    "pgrep-binary-missing",
+                    spec_name,
+                    self._pm.logger,
                     f"pgrep binary unavailable, has_live_attempt for "
                     f"'{spec_name}' degrades to stream-freshness fallback "
                     f"(window={LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS}s)",
@@ -926,9 +969,12 @@ class LivenessSupervisor:
             # 全部前缀均瞬时故障（超时/OSError/pgrep 异常退出码 ≥2 或负值）
             # 降级：
             # WARNING 留痕（item d2aafa27b9ee、2c34a72dbbc1），使流新鲜度
-            # 回退的降级形态可观测。
-            self._pm.logger.warning(
-                "agent_runner",
+            # 回退的降级形态可观测；同口径进程级一次性去重（item
+            # 96487fe2b8ca），持续性故障态不逐轮逐 spec 重复告警。
+            _warn_pgrep_degrade_once(
+                "pgrep-all-prefixes-failed",
+                spec_name,
+                self._pm.logger,
                 f"pgrep scan failed on all prefixes, has_live_attempt for "
                 f"'{spec_name}' degrades to stream-freshness fallback "
                 f"(window={LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS}s)",
