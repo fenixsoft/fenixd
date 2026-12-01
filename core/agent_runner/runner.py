@@ -733,6 +733,15 @@ class _AttemptState:
     lock_owner_run_id: Optional[str] = None
 
 
+# 派发前连通预检顺延异常前缀（单源，code-review item 66ae52298a43）：
+# _dispatch_connectivity_preflight 抛出的 RuntimeError 以本前缀开头；
+# _execute_agent_inner catch-all 与车道候选环（_run_agent_with_chain_failover）
+# 两处豁免通道共享同一常量防文案漂移。
+CONNECTIVITY_PREFLIGHT_DEFERRED_PREFIX = (
+    "dispatch deferred: connectivity preflight failed"
+)
+
+
 def _attach_candidate_context(exc: Exception, provider_name, model_override,
                               chain_index: int, chain_len: int,
                               failed_candidates: list) -> None:
@@ -2739,6 +2748,21 @@ class AgentRunner:
                 )
             except Exception as e:
                 error = str(e)
+                # ── 派发前连通预检顺延豁免（code-review item 66ae52298a43）──
+                # 与 _execute_agent_inner catch-all 同口径：预检 RuntimeError
+                # 的 detail 携带 gaierror 原文（如「Name or service not known」），
+                # 会命中 SWITCH_ERROR_CONN_PATTERNS 被 classify_switch_error
+                # 误判切换类——逐候选记 300 秒 switch 冷却并烧尽整条链，聚合
+                # 异常被误标 [model-chain-unavailable]；冷却记账是实例级共享
+                # 状态，误记会让随后共享同一链的全部车道派发 chain_exhausted
+                # 廉价失败（每天网络断供窗口现实可达）。进程从未启动、未向
+                # provider 发出任何请求：原样上抛（经 _attach_candidate_context
+                # 挂归因），不记 switch/限流冷却、不推进候选。
+                if error.startswith(CONNECTIVITY_PREFLIGHT_DEFERRED_PREFIX):
+                    _attach_candidate_context(
+                        e, provider_name, model_override, idx, chain_len,
+                        failed_candidates)
+                    raise
                 # 切换判定单源（R3）：富信号文本（error + result_text +
                 # api_error_status）喂 classify_switch_error；降噪文本反推
                 # 与 stderr 噪声行回填均禁止。
@@ -4456,7 +4480,7 @@ class AgentRunner:
                     # 瞬断、不进切链冷却，置旗标退出 attempt 循环交
                     # _exhausted_result 收口（本轮顺延由车道既有重触发节奏接续）。
                     if error.startswith(
-                            "dispatch deferred: connectivity preflight failed"):
+                            CONNECTIVITY_PREFLIGHT_DEFERRED_PREFIX):
                         dispatch_gate_rejected = True
                         self.logger.warning(
                             "agent_runner",
@@ -7361,7 +7385,7 @@ class AgentRunner:
             )
             return
         raise RuntimeError(
-            "dispatch deferred: connectivity preflight failed "
+            f"{CONNECTIVITY_PREFLIGHT_DEFERRED_PREFIX} "
             f"(reason=dns_probe_failed, lane={lane}, host={host}, "
             f"detail={defer_reason})"
         )
@@ -7868,6 +7892,15 @@ class AgentRunner:
                         if not _projected:
                             continue
                         entry = _projected[-1]
+                        # 投影产物判型兜底（code-review item ad45fa036eac）：
+                        # adapter 契约下投影器恒产 dict 事件，但契约回归时单个
+                        # 非 dict 投影事件会穿过本分支直达转录写盘块，
+                        # entry.get("type") 抛 AttributeError 命中外层 except、
+                        # 按 e63cd8072306 契约 SIGKILL 整个在飞 run——防御粒度
+                        # 与下方 claude 恒等路径（item e1675875b20b「单事件异常
+                        # 不得终止读线程」）对齐：非 dict 归一为 stderr 兜底事件。
+                        if not isinstance(entry, dict):
+                            entry = {"type": "stderr", "line": line}
                     else:
                         # 行级判型兜底（code-review item e1675875b20b）：合法
                         # JSON 但非 dict 非 None 的行（123/true/"str"/[...]）
