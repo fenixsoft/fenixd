@@ -639,6 +639,12 @@ class G1LifecycleMixin:
                     self._spec_locks.discard(lock_key)
                     self._lock_since.pop(lock_key, None)
                     self._spec_lock_owners.pop(lock_key, None)
+                    # 摘锁后失效进程扫描缓存（code-review item
+                    # aca4a922721d，与 release_spec_lock / cleanup finally
+                    # 同纪律）：摘锁前最近一次判活若已缓存 alive=True，缓存
+                    # 窗口内派发闸门会读到陈旧存活结论而跳过派发（方向保守
+                    # 仅延后，非双派发）。
+                    self._invalidate_proc_scan_cache(spec_name)
                 return None
 
             self._active_worktrees.add(str(wt_path))
@@ -670,6 +676,8 @@ class G1LifecycleMixin:
                 self._spec_locks.discard(lock_key)
                 self._lock_since.pop(lock_key, None)
                 self._spec_lock_owners.pop(lock_key, None)
+                # 同上失效纪律（code-review item aca4a922721d）。
+                self._invalidate_proc_scan_cache(spec_name)
             return None
         except Exception as e:
             self.logger.error("worktree_manager", f"Worktree creation error: {e}")
@@ -677,6 +685,8 @@ class G1LifecycleMixin:
                 self._spec_locks.discard(lock_key)
                 self._lock_since.pop(lock_key, None)
                 self._spec_lock_owners.pop(lock_key, None)
+                # 同上失效纪律（code-review item aca4a922721d）。
+                self._invalidate_proc_scan_cache(spec_name)
             return None
 
     def _provision_worktree_deps(self, wt_path: Path) -> None:
