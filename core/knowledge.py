@@ -639,8 +639,14 @@ def validate_knowledge(project_root) -> list:
                 violations.append(f"{label}: 域目录名或文件名非 kebab-case")
             # marker 须位于前 5 行内（有意放宽而非「紧随 H1」：存量页 marker
             # 常在 H1 前一行或与 H1 隔空行居第 3~4 行，收紧会打回九成页面）
-            head = "\n".join(text.splitlines()[:5])
-            if not _MARKER_RE.search(head):
+            # 在场判定按全文 finditer 取各 marker 起始行号（_MARKER_RE 为
+            # DOTALL、契约允许跨行：截断 head 内搜索会把起始行在前 5 行内、
+            # 闭合 --> 落到第 5 行之后的合法跨行 marker 误判缺失；起始行
+            # 超窗仍按下方现行文案报违规。code-review 0ca1b1936962）
+            marker_start_lines = [
+                text.count("\n", 0, m.start()) + 1 for m in _MARKER_RE.finditer(text)
+            ]
+            if not any(ln <= 5 for ln in marker_start_lines):
                 violations.append(f"{label}: marker 缺失或未紧随 H1（须位于前 5 行内）")
                 _check_page_cap_and_links(text, page, label)
                 continue
@@ -2902,7 +2908,7 @@ def _pending_ledger_lock(proot: Path):
 def _distill_run_artifact_open(proot: Path, archived_names: list) -> "Path | None":
     """创建蒸馏批 run 产物并写开始事件行；OSError fail-open 返回 None。
 
-    run_id = ``knowledge-distiller-<首归档名>-<int(time.time())>``：一批多
+    run_id = ``knowledge-distiller-<首归档名>-<time_ns()>``：一批多
     归档时中段取首归档名（人类可读溯源）、批内全名单进开始行 ``archived``
     字段数组；归档目录名自带日期前缀含点号。读侧 run_id 白名单
     ``_RUN_ID_RE``（``^[A-Za-z0-9._-]+`` 全串校验，实际定义于
@@ -2923,11 +2929,16 @@ def _distill_run_artifact_open(proot: Path, archived_names: list) -> "Path | Non
         return None
     # 归一字符集与读侧 _RUN_ID_RE 白名单（^[A-Za-z0-9._-]+\Z）保持一致
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", archived_names[0])
+    # 时间戳取 time_ns()（对齐 _backup_knowledge_tracked 的 ns 后缀先例；
+    # code-review 6f0bafd5d8a9）：秒级粒度下同首归档名的两批在 1 秒内先后
+    # 走完（典型为 spawn 即败形态）文件名碰撞，第二批事件行追加进第一批
+    # 已收口产物混写时间轴。读侧 run_spec_part 的时间戳剥离为 \d{9,} 不设
+    # 上限，19 位纳秒串剥段兼容（dispute-judge time_ns() 先例）。
     run_file = (
         proot
         / ".fenix"
         / "runs"
-        / f"knowledge-distiller-{stem}-{int(time.time())}.jsonl"
+        / f"knowledge-distiller-{stem}-{time.time_ns()}.jsonl"
     )
     try:
         run_file.parent.mkdir(parents=True, exist_ok=True)
