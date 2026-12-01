@@ -47,6 +47,18 @@ _FIX_SPEC_IN_FLIGHT_OR_TERMINAL = (
     "blocked",
 )
 
+# bug-found 写前复查的「可打回」状态词表：守卫一抑制写、inplace 打回首查/
+# 二次复查与升级闸门冻结复查四处三查共用（code-review item 00a00a7b1b3d：
+# 四处各写字面量后，新增可打回状态或调整判据须多处扫齐——由 _prewrite_guard
+# 单点消费本常量，词表与三查判据单源防再分叉）。
+_PREWRITE_RECALLABLE_STATUSES = ("bug-found", "implemented", "implementing")
+
+# _sibling_has_live_agent pgrep 兜底的整轮扫描预算（秒）（code-review item
+# cd2a154a088a）：worktree 残留目录积压时逐目录 pgrep 的最坏耗时随目录数
+# 线性放大（N×10s），而该探测在 _sibling_repair_active 的派发判定主链上——
+# monotonic deadline 形态与 fs_utils/serving_registry 同款。
+_SIBLING_PGREP_SWEEP_BUDGET_S = 30.0
+
 
 # ── 处置链让位判定（add-arbiter-lane 5.1 → add-escalation-chain-
 # admin-arbiter 1.3 反转；consolidate-alerts-to-ops-page 1.1 自
@@ -436,6 +448,61 @@ class FamilyGovernor:
                 "豁免位已被并发改写（已重新持有或条目不可写），不复原",
             )
 
+    def _prewrite_guard(
+        self,
+        spec_name: str,
+        giveup_label: str,
+        compete_label: str,
+        action: str,
+        allowed_statuses: tuple = _PREWRITE_RECALLABLE_STATUSES,
+        round_label: str = "写盘前复查",
+    ) -> tuple:
+        """写前复查三查单点（code-review item 00a00a7b1b3d：收编守卫一抑制
+        写、inplace 打回首查、升级闸门冻结复查与打回二次复查四处逐字重复的
+        「read_one 判非 dict → 判 FROZEN_FIELD → 判 status ∈ 可打回词表否则
+        让位」复查骨架，与 _restore_waiver_if_consumed 同款收编纪律）。
+
+        返回 (ok, latest)：ok=False 时三查已失败，本助手已按各点 label/action
+        落 WARNING（非 dict/冻结）或 INFO（状态漂移）留痕，调用方直接 return
+        让位；ok=True 时 latest 为复查刚取回的快照，调用方可继续消费（如打回
+        run 锚点剥除判定读二次复查快照）。
+
+        allowed_statuses 缺省即可打回词表单源 _PREWRITE_RECALLABLE_STATUSES。
+        legacy fix 重置复查（drafted/ready/bug-found 词表 + 每个出口的豁免
+        回补副作用）与新建分支父 SPEC 冻结复查（双 SPEC 形态）差异过大，不
+        收编本助手，保留各自成段。
+        """
+        from core.state_machine import FROZEN_FIELD
+
+        latest = self._pm.state_machine.read_one(spec_name) or {}
+        # STATE 坏条目防御（code-review item 5ec56d4389d8，_resolve_fix_spec_name
+        # 131-137 行同款范式）：read_one 返回非 dict 脏值时无法判冻结/状态
+        # ——WARNING 留痕后放弃本轮写，不让 .get 抛 AttributeError 中断
+        # bug-found 主链，待条目修复后周期重评。
+        if not isinstance(latest, dict):
+            self._pm.logger.warning(
+                "pm_engine",
+                f"{giveup_label}：'{spec_name}' {round_label}读得 STATE 条目"
+                f"非 dict（脏值）——{action}，待条目修复后周期重评",
+            )
+            return False, latest
+        if latest.get(FROZEN_FIELD):
+            self._pm.logger.warning(
+                "pm_engine",
+                f"{giveup_label}：'{spec_name}' {round_label}发现已冻结——"
+                f"{action}，冻结现场保留待人工解冻",
+            )
+            return False, latest
+        if latest.get("status") not in allowed_statuses:
+            self._pm.logger.info(
+                "pm_engine",
+                f"{compete_label}：'{spec_name}' 状态已为 "
+                f"'{latest.get('status')}'，让位于外部进度——{action}"
+                "（缺口留待后续周期重评）",
+            )
+            return False, latest
+        return True, latest
+
     def _family_gate_blocked(self, child_name: str) -> bool:
         """越界判定：候选子 SPEC 的深度/宽度是否超过 pm.family 上限。
 
@@ -734,6 +801,13 @@ class FamilyGovernor:
             # 子串匹配会把同根后代 fix-fix-x 的 worktree 误记到 fix-x 头上
             from core.worktree_manager.queries import G8QueryMixin
 
+            # 整轮扫描预算（code-review item cd2a154a088a）：worktree 残留
+            # 目录积压时逐目录 pgrep 最坏耗时随目录数线性放大（N×10s），而
+            # 本探测位于 _sibling_repair_active 的派发判定主链上——monotonic
+            # deadline 封顶扫描对 bug-found 扫描轮的拖慢。
+            import time as _time
+
+            sweep_deadline = _time.monotonic() + _SIBLING_PGREP_SWEEP_BUDGET_S
             for d in wt_root.iterdir():
                 if not d.is_dir():
                     continue
@@ -749,6 +823,24 @@ class FamilyGovernor:
                     continue
                 if G8QueryMixin._spec_from_worktree_name(d.name) != spec_name:
                     continue
+                # 预算闸门放在归属过滤之后：目录枚举与名字过滤近零成本，
+                # 预算只为 pgrep 消耗。超预算按保守方向判活（code-review
+                # item cd2a154a088a）——False 方向会把「活兄弟」误判为
+                # 「无兄弟」，放行同根双派发（正确性事故，调用方
+                # _sibling_repair_active 对 False 的消费是放行本方出车）；
+                # True 方向只让本轮派发暂时让位，下轮 bug-found 重评自愈
+                # （外部清理周期收缩目录后预算不再触顶，孤儿在途不抑制
+                # 兄弟的正常语义不受影响）。WARNING 留痕与 pgrep 超时分支
+                # 同一口径，使探测受限与「确无存活进程」在日志上可区分。
+                if _time.monotonic() >= sweep_deadline:
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"pgrep 兜底扫描超出整轮预算 "
+                        f"（{_SIBLING_PGREP_SWEEP_BUDGET_S:.0f}s），spec "
+                        f"'{spec_name}' 的归属 worktree '{d.name}' 未探测"
+                        "——保守判活待下轮重评，防同根双派发",
+                    )
+                    return True
                 # 尾部锚定（对齐 worktree_manager.locks._worktree_has_live_process
                 # 的锚定纪律）：裸子串在兄弟 worktree 目录名互为前缀时过配——
                 # impl-x-<ts10> 的 pattern 会命中 impl-x-<ts11> 的进程，
@@ -1141,39 +1233,15 @@ class FamilyGovernor:
                 # 结现场保留待人工解冻）；状态已漂移出 bug-found 处置语境
                 # （bug-found/implemented，implementing=上轮已重置的滞后重放，
                 # 幂等放行，与 inplace 打回口径一致）同样让位于外部进度。
-                from core.state_machine import FROZEN_FIELD
-
-                latest_guard = self._pm.state_machine.read_one(spec_name) or {}
-                # STATE 坏条目防御（code-review item 5ec56d4389d8，与
-                # _resolve_fix_spec_name 48e4948b4a9c 的 131-137 行同款范式）：
-                # read_one 返回非 dict 脏值时无法判冻结/状态——WARNING 留痕后
-                # 放弃本轮抑制文案写，待条目修复后周期重评，不让 .get 抛
-                # AttributeError 中断 bug-found 主链。
-                if not isinstance(latest_guard, dict):
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"守卫一复查读得 '{spec_name}' 的 STATE 条目非 dict"
-                        "（脏值）——放弃抑制文案写，待条目修复后周期重评",
-                    )
-                    return
-                if latest_guard.get(FROZEN_FIELD):
-                    self._pm.logger.warning(
-                        "pm_engine",
-                        f"守卫一放弃 error 写：'{spec_name}' 写盘前复查发现已冻结"
-                        "——放弃抑制文案写，冻结现场保留待人工解冻",
-                    )
-                    return
-                if latest_guard.get("status") not in (
-                    "bug-found",
-                    "implemented",
-                    "implementing",
-                ):
-                    self._pm.logger.info(
-                        "pm_engine",
-                        f"守卫一竞争后到者：'{spec_name}' 状态已为 "
-                        f"'{latest_guard.get('status')}'，让位于外部进度——放弃"
-                        "抑制文案写（缺口留待后续周期重评）",
-                    )
+                # 写前复查三查收编 _prewrite_guard 单点（code-review item
+                # 00a00a7b1b3d），本守卫点仅保留放弃文案。
+                guard_ok, _ = self._prewrite_guard(
+                    spec_name,
+                    giveup_label="守卫一放弃 error 写",
+                    compete_label="守卫一竞争后到者",
+                    action="放弃抑制文案写",
+                )
+                if not guard_ok:
                     return
                 self._pm.state_machine.update_spec(
                     spec_name,
@@ -1226,35 +1294,15 @@ class FamilyGovernor:
         # 注入与重派一并跳过），冻结现场保留待人工解冻；状态漂移出可打回态
         # （bug-found/implemented，implementing=上轮已重置的滞后重放，幂等放行）
         # 同样放弃打回，bug-found 事件留待后续周期重评兜底。
-        from core.state_machine import FROZEN_FIELD
-
-        latest = self._pm.state_machine.read_one(spec_name) or {}
-        # STATE 坏条目防御（code-review item 5ec56d4389d8，131-137 行同款范式）：
-        # read_one 返回非 dict 脏值时无法判冻结/状态——WARNING 留痕后放弃本轮
-        # 打回（计数递增与失败侧车尚未发生，放弃路径零残留），不让 .get 抛
-        # AttributeError 中断 bug-found 主链，待条目修复后周期重评。
-        if not isinstance(latest, dict):
-            self._pm.logger.warning(
-                "pm_engine",
-                f"原地打回放弃：'{spec_name}' 写盘前复查读得 STATE 条目非 dict"
-                "（脏值）——放弃 implementing 重置写与重派，待条目修复后周期"
-                "重评",
-            )
-            return
-        if latest.get(FROZEN_FIELD):
-            self._pm.logger.warning(
-                "pm_engine",
-                f"原地打回放弃：'{spec_name}' 写盘前复查发现已冻结——放弃 "
-                f"implementing 重置写与重派，冻结现场保留待人工解冻",
-            )
-            return
-        if latest.get("status") not in ("bug-found", "implemented", "implementing"):
-            self._pm.logger.info(
-                "pm_engine",
-                f"原地打回竞争后到者：'{spec_name}' 状态已为 "
-                f"'{latest.get('status')}'，让位于外部进度——放弃 "
-                f"implementing 重置写与重派（缺口留待后续周期重评）",
-            )
+        # 写前复查三查收编 _prewrite_guard 单点（code-review item
+        # 00a00a7b1b3d），本打回点仅保留放弃文案。
+        inplace_ok, _ = self._prewrite_guard(
+            spec_name,
+            giveup_label="原地打回放弃",
+            compete_label="原地打回竞争后到者",
+            action="放弃 implementing 重置写与重派",
+        )
+        if not inplace_ok:
             return
 
         # ── 冻结前定向修复分流（evo-fix-fastlane-items-dispatch 2.1/2.3）────
@@ -1410,38 +1458,15 @@ class FamilyGovernor:
             # 缺口留待后续周期重评），把复查与冻结写的间隔收敛到无文件 I/O。
             # 已递增计数与本轮 fail_history 条目按上方既有取舍保留，不做锁内
             # 回写。
-            latest = self._pm.state_machine.read_one(spec_name) or {}
-            # STATE 坏条目防御（code-review item 5ec56d4389d8，131-137 行同款
-            # 范式）：read_one 返回非 dict 脏值时无法判冻结/状态——WARNING 留痕
-            # 后放弃本轮冻结写与升级告警（已递增计数与本轮 fail_history 条目
-            # 按上方既有取舍保留），不让 .get 抛 AttributeError 中断升级闸门
-            # 冻结分型，待条目修复后周期重评。
-            if not isinstance(latest, dict):
-                self._pm.logger.warning(
-                    "pm_engine",
-                    f"升级闸门冻结放弃：'{spec_name}' 写盘前复查读得 STATE "
-                    "条目非 dict（脏值）——放弃冻结写与升级告警，待条目修复"
-                    "后周期重评",
-                )
-                return
-            if latest.get(FROZEN_FIELD):
-                self._pm.logger.warning(
-                    "pm_engine",
-                    f"升级闸门冻结放弃：'{spec_name}' 写盘前复查发现已冻结"
-                    f"——放弃冻结写与升级告警，冻结现场保留待人工解冻",
-                )
-                return
-            if latest.get("status") not in (
-                "bug-found",
-                "implemented",
-                "implementing",
-            ):
-                self._pm.logger.info(
-                    "pm_engine",
-                    f"升级闸门冻结竞争后到者：'{spec_name}' 状态已为 "
-                    f"'{latest.get('status')}'，让位于外部进度——放弃冻结写"
-                    f"与升级告警（缺口留待后续周期重评）",
-                )
+            # 写前复查三查收编 _prewrite_guard 单点（code-review item
+            # 00a00a7b1b3d），本闸门点仅保留放弃文案。
+            escalate_ok, _ = self._prewrite_guard(
+                spec_name,
+                giveup_label="升级闸门冻结放弃",
+                compete_label="升级闸门冻结竞争后到者",
+                action="放弃冻结写与升级告警",
+            )
+            if not escalate_ok:
                 return
             try:
                 self._pm.state_machine.freeze_for_human(
@@ -1495,33 +1520,17 @@ class FamilyGovernor:
         # 口径）：复查与本次写之间隔着 bump_counters、_append_fail_history 与
         # 升级闸门 freeze_for_human 的文件 I/O，窗口内并发冻结/外部推进仍可能
         # 盲写——此处重读一次，把复查与写的间隔收敛到无文件 I/O。
-        latest = self._pm.state_machine.read_one(spec_name) or {}
-        # STATE 坏条目防御（code-review item 5ec56d4389d8，131-137 行同款范式）：
-        # read_one 返回非 dict 脏值时无法判冻结/状态——WARNING 留痕后放弃本轮
-        # 打回（已递增计数与本轮 fail_history 条目按上方既有取舍保留），不让
-        # .get 抛 AttributeError 中断 bug-found 主链，待条目修复后周期重评。
-        if not isinstance(latest, dict):
-            self._pm.logger.warning(
-                "pm_engine",
-                f"原地打回放弃：'{spec_name}' 写盘前二次复查读得 STATE 条目非 "
-                "dict（脏值）——放弃 implementing 重置写与重派，待条目修复后"
-                "周期重评",
-            )
-            return
-        if latest.get(FROZEN_FIELD):
-            self._pm.logger.warning(
-                "pm_engine",
-                f"原地打回放弃：'{spec_name}' 写盘前二次复查发现已冻结——放弃 "
-                f"implementing 重置写与重派，冻结现场保留待人工解冻",
-            )
-            return
-        if latest.get("status") not in ("bug-found", "implemented", "implementing"):
-            self._pm.logger.info(
-                "pm_engine",
-                f"原地打回竞争后到者：'{spec_name}' 状态已为 "
-                f"'{latest.get('status')}'，让位于外部进度——放弃 "
-                f"implementing 重置写与重派（缺口留待后续周期重评）",
-            )
+        # 写前二次复查三查收编 _prewrite_guard 单点（code-review item
+        # 00a00a7b1b3d），本打回点仅保留放弃文案；latest 快照继续供下方
+        # run 锚点剥除判定消费。
+        inplace_ok, latest = self._prewrite_guard(
+            spec_name,
+            giveup_label="原地打回放弃",
+            compete_label="原地打回竞争后到者",
+            action="放弃 implementing 重置写与重派",
+            round_label="写盘前二次复查",
+        )
+        if not inplace_ok:
             return
         # 对齐下方 legacy 派生分支与 escalation / dispatch/rollback 的重置语义：
         # 打回重置状态时剥除上一轮遗留的 run 锚点，防新轮误挂旧 run
