@@ -1043,13 +1043,20 @@ export function detectTier2Trigger(specDir, projectRoot, distManifestPath = null
         reasons.push(`fetch: 在 ${files.length} 个文件中发现 fetch() 调用`);
       }
     } catch (err) {
-      // grep 探测失败（src 较大超 5s 超时、命中行超默认 1MB maxBuffer、运行环境
-      // 无 grep 二进制 ENOENT）不静默吞掉：fetch 是 Tier 2 触发条件之一，静默
-      // 失效会让仅靠该信号触发的 SPEC 判 triggered=false、Tier 2 验证被无声跳过
-      // 且日志无任何线索可查（code-review item 153a5e6e69a0）。按保守方向
-      // （多验不漏验，同 checkManifestHostPermissions 口径）附一条降级理由计入
-      // 触发，--detect 输出中可见该信号未参与判定
-      reasons.push(`fetch: 信号探测失败（${err.message || err}），该信号未参与判定，按保守方向计入触发`);
+      // grep 无匹配时以退出码 1 正常结束，而 execFileSync 对非零退出码抛 Error：
+      // status===1 是「src/ 存在但确认无 fetch 调用」的正常结论而非探测失败，
+      // 等同 result 为空的正常路径，静默不触发（code-review item 8965f8c1c42c）。
+      // 其余情况——src 较大超 5s 超时、命中行超默认 1MB maxBuffer、运行环境无
+      // grep 二进制 ENOENT、grep 自身错误 exit 2 或被信号终止（status 为 2 或
+      // null/undefined，旧版 Node 可能无 status）——才是真实探测失败，不静默吞掉：
+      // fetch 是 Tier 2 触发条件之一，静默失效会让仅靠该信号触发的 SPEC 判
+      // triggered=false、Tier 2 验证被无声跳过且日志无任何线索可查
+      // （code-review item 153a5e6e69a0）。按保守方向（多验不漏验，同
+      // checkManifestHostPermissions 口径）附一条降级理由计入触发，--detect
+      // 输出中可见该信号未参与判定
+      if (err.status !== 1) {
+        reasons.push(`fetch: 信号探测失败（${err.message || err}），该信号未参与判定，按保守方向计入触发`);
+      }
     }
   }
 
