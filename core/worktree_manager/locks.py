@@ -395,8 +395,11 @@ class G3LockMixin:
         家族限定扫描——只匹配指定 worktree 前缀族（如 ("verify",)）的进程，使
         死家族的锁不被同 spec 他族活进程庇护。默认 None 保持 spec 粒度（
         has_active_worktree 派发闸门语义不变）。注入替身扫描器的契约只收
-        spec 名（无家族维度），家族限定调用遇 TypeError 即退回 spec 粒度
-        （方向保守：只延后回收，不会误回收）。缓存键按扫描口径区分（spec
+        spec 名（无家族维度），家族限定调用遇「调用帧级」TypeError（替身
+        不收 prefixes= 关键字）即退回 spec 粒度（方向保守：只延后回收，
+        不会误回收）；TypeError 源自扫描器实现内部（栈含被调帧）不再与
+        契约降级同路静默——WARNING 留痕后同样退回 spec 粒度（code-review
+        item 6283fbf0d943）。缓存键按扫描口径区分（spec
         粒度用裸 spec 名、家族限定用 (spec, prefixes) 二元组），互不串味。
         """
         now = time.monotonic()
@@ -410,7 +413,21 @@ class G3LockMixin:
             else:
                 try:
                     alive = bool(self._process_scanner(spec_name, prefixes=prefixes))
-                except TypeError:
+                except TypeError as e:
+                    # TypeError 双源甄别（code-review item 6283fbf0d943）：替身
+                    # 不收 prefixes= 的契约降级在本调用帧即抛（unexpected
+                    # keyword argument 不进被调帧，栈仅剩本帧、tb_next 为
+                    # None）；栈中还有更深帧即 TypeError 源自扫描器实现内部
+                    # （错误参数传递/None 解引用前类型错误等），原实现与契约
+                    # 降级同路静默会掩盖真实缺陷——WARNING 留痕后仍按 spec
+                    # 粒度降级（方向保守不变：只延后回收，不会误回收）。
+                    if e.__traceback__.tb_next is not None:
+                        self.logger.warning(
+                            "worktree_manager",
+                            f"Family-scoped process scan for '{spec_name}' "
+                            f"(prefixes={prefixes!r}) raised TypeError inside "
+                            f"the scanner (not a stub-contract fallback): {e}",
+                        )
                     alive = bool(self._process_scanner(spec_name))
         except Exception as e:  # 扫描异常视为不可用：保守按无进程处理并记日志
             self.logger.warning(
