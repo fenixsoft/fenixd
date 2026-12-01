@@ -232,7 +232,9 @@ function StateNode({
         <div style={{ whiteSpace: 'pre-wrap', marginTop: 10 }}>
           <Typography.Text type="warning" style={{ fontSize: 13 }}>
             {ocrNote}
-            {item.ocr_gate?.detail ? `（${item.ocr_gate.detail}）` : ''}
+            {/* 括注用半角 ASCII 括号（code-review item e8d62418e0c6 同型）：文案已随
+                locale 切换，括号标点写死 CJK 全角会在 en 语区残留全角排版 */}
+            {item.ocr_gate?.detail ? `(${item.ocr_gate.detail})` : ''}
           </Typography.Text>
         </div>
       )}
