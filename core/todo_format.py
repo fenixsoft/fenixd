@@ -7,7 +7,10 @@ todo.md 的写入方 core/self_review.py（_append_todo / _render_entry_lines）
 静默分叉（条目解析/闭环移除/处理标记回写全部失配）。收口到本模块后格式演
 进改一处即全链生效。
 
-两个消费方 MUST 直接从本模块导入使用，MUST NOT 另立同值副本。
+所有消费方 MUST 直接从本模块导入使用，MUST NOT 另立同值副本。当前消费
+方：写入方 core/self_review.py、解析方 core/evolution.py，以及
+core/knowledge.py（导入 TODO_DATE_RE 复用日期节正则）（core/dashboard/
+data/admin_alerts.py 仅注释引用本模块为先例，非结构契约消费方）。
 """
 
 import re
