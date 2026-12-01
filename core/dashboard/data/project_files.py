@@ -311,8 +311,11 @@ def resolve_relative(root: Path, relpath: str) -> Path:
     # .git 防线按路径分量判：相对项目根的任意分量恰为 ``.git`` 即拦截，
     # 覆盖根级 ``.git`` 与任意层级的嵌套仓库 / 子模块 ``.git``（目录或
     # 文件）；``.gitignore`` / ``.github`` 等仅含 ``.git`` 前缀的合法名
-    # 不受影响。
-    if ".git" in candidate.relative_to(resolved_root).parts:
+    # 不受影响。分量比较大小写不敏感：resolve() 不归一化大小写，
+    # case-insensitive 文件系统（macOS APFS / Windows NTFS）上
+    # ``.GIT/config`` 分量仍是 ``.GIT``，精确等值判定会放行却命中真实
+    # git 目录；Linux 大小写敏感部署下行为不变。
+    if any(p.lower() == ".git" for p in candidate.relative_to(resolved_root).parts):
         raise PathEscape(".git path")
     return candidate
 
