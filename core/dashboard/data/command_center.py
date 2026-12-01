@@ -458,16 +458,21 @@ def aggregate_kpi(registry_projects, project=None, *, now=None) -> dict:
                     cost_priced = True
 
         # ② 人工处置 escalation（handled 且 kind=escalation；auto-self-heal
-        # 收口的 SIGNAL 不计）。分子统计不走 get_resolved_alerts 展示切片
+        # 收口的 SIGNAL、auto-exec 机器闭环的 handled_by=auto-policy 均不计，
+        # 与 _merge_auto_exec_fields「executed 徽标与人工闭环不混同」对齐）。
+        # 分子统计不走 get_resolved_alerts 展示切片
         # （先过滤后 [:limit]，已解决记录积累超限时窗内条目被静默低估）：
         # 直接 AdminStore.read_all 全量读后按 _resolved_records 同源口径
         # 过滤，再按 handled_at 落窗计数（code-review item bdb78a42b473）。
         try:
+            from core.admin_auto_exec import AUTO_POLICY_ACTOR
             from core.admin_store import AdminStore, ESCALATION
 
             for rec in AdminStore(proot).read_all():
                 if not rec.get("handled") or rec.get("kind") != ESCALATION:
                     continue  # 未处理条目与自愈收口 SIGNAL 不计人工介入
+                if str(rec.get("handled_by") or "") == AUTO_POLICY_ACTOR:
+                    continue  # auto-exec 机器闭环（grace 窗自动执行）非人工介入
                 handled_at = _parse_ts(rec.get("handled_at"))
                 if handled_at is not None and win_start <= handled_at <= now_dt:
                     human_interventions += 1
