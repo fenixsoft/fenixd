@@ -1214,7 +1214,10 @@ def _read_arbiter_report(report_path: Path) -> dict:
     """
     try:
         data = json.loads(report_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError（code-review item 0e512ab170c5）：超深嵌套产物会让
+        # run_arbiter 收尾（任何 try 保护之外）整体穿透，跳过硬门折算——
+        # 对齐 _read_terminal_message 既有口径，返回空 dict 走 fail-closed。
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -1227,7 +1230,9 @@ def _read_admin_disposition(disp_path: Path) -> dict:
     """
     try:
         data = json.loads(disp_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError 口径（code-review item 0e512ab170c5）：超深嵌套产物
+        # 对齐 _read_terminal_message 既有先例，防 run_administrator 收尾穿透。
         # ValueError 口径（code-review item b1501667b176）：UnicodeDecodeError
         # 属 ValueError 系——产物在多字节字符中间被截断时 read_text 直接抛出，
         # 本函数位于 run_administrator 收尾（任何 try 保护之外），不吞会让已
@@ -1631,7 +1636,9 @@ def _read_self_review_out(out_path: Path) -> dict:
     """读取自省 run 的回顾 JSON；缺失/损坏返回空 dict（调用方兜底）。"""
     try:
         data = json.loads(out_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError 口径（code-review item 0e512ab170c5）：超深嵌套产物
+        # 对齐 _read_terminal_message 既有先例，防 run_self_review 收尾穿透。
         # ValueError 口径（code-review item b1501667b176）：UnicodeDecodeError
         # 属 ValueError 系，半写/截断的产物文件会让整轮自省在收尾读取时崩溃；
         # 对齐 _salvage_evolution_out/_read_ocr_cursor 的既有防御口径。
@@ -3596,7 +3603,6 @@ def _reconcile_review_batch_plan(project_root, run_id: str, logger) -> "list[str
 # （契约只定义 `true`——出现其它值视为未标记，缺省口径优先，不产生假阳性）。
 _REVIEW_429_STORM_MARKER_RE = re.compile(
     r"review_429_storm\s*=\s*true\s*;\s*failed_shards\s*=\s*(\d+)",
-    re.IGNORECASE,
 )
 
 
