@@ -178,6 +178,12 @@ class G8QueryMixin:
             # 放行。literal 只禁通配，目录声明（尾斜杠）的前缀子条目匹配
             # 不受影响（实测 :(literal)<dir>/ 仍列子条目清单，无匹配时
             # rc=0 空输出与下方 False 判定兼容）。
+            # tree-ish 同样 refs/heads 显式限定（code-review item a3382608002f，
+            # 与 branch_exists e15c05dd4ab5 / branch_tip 285f9f841681 同源口径）：
+            # DWIM 解析 refs/tags 先于 refs/heads，实现分支被同名 tag 遮蔽时
+            # 裸短名会把存在性判定作用到 tag 的树而非分支 HEAD——分支上已
+            # 落地的交付物可能被误判缺件（确定性打回循环）。收紧后对正常
+            # 调用（无同名 tag）零行为变化。
             kind = subprocess.run(
                 [
                     "git",
@@ -185,7 +191,7 @@ class G8QueryMixin:
                     str(self.project_root),
                     "ls-tree",
                     "-z",
-                    branch,
+                    f"refs/heads/{branch}",
                     "--",
                     f":(literal){rel_path}",
                 ],
