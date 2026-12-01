@@ -24,30 +24,73 @@ import { getDshRuntimeVersion } from "@deepseek-ai/dsh-app-boot";
 export const MIN_DSH_VERSION = "0.2.2-rc.1";
 
 /**
- * semver 前序比较（含 `-rc.N` 预发布段；遵循 semver：同主.min.patch 下
- * 正式版 > 预发布，rc 段按数值比较）。返回负数/0/正数。
+ * semver 前序比较（含 `-` 预发布段；遵循 semver：同主.min.patch 下正式版 >
+ * 预发布，预发布段按 `.` 分段比较——纯数字段按数值、其余按 ASCII，数值段 <
+ * 字符串段，前缀全等时字段多者 > 字段少者）。返回负数/0/正数。
  *
- * 仅覆盖本仓出现的形态 `X.Y.Z` 与 `X.Y.Z-rc.N`；其余形态按解析失败抛错
- * （fail-fast，不做宽松猜测）。
+ * 预发布段解析按 semver 规则放宽，不再仅认 `X.Y.Z-rc.N`；build 元数据
+ * （`+` 后缀）按 semver 不参与优先级比较、先剥离。放宽依据：本函数被
+ * assertDshCompatible 用于校验运行时当前版本，dsh 预发布命名一旦变化（如
+ * `0.3.0-beta.1`、`+build` 后缀）即落入旧词表之外，会把「高于下限但形态新」
+ * 的运行时按解析失败 fail-fast 拒绝，熔断装配链（fenix-model-config fiber
+ * 连带 required 依赖链 exit 1），与模块头「只拒下限之下、更高一律接手」的
+ * 对外契约相悖。放宽后语义仍是只拒下限之下；彻底非版本号的垃圾输入（如
+ * `latest`、缺段）保持解析失败抛错的 fail-fast 语义不变。
  */
 export function compareDshVersion(a: string, b: string): number {
+  // 预发布段：null = 正式版（无 `-` 段）；元素为数值段（纯数字）或字符串段
+  type Pre = readonly (number | string)[] | null;
   const parse = (v: string) => {
-    const m = /^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(v);
+    // build 元数据（`+` 后缀）按 semver 不参与优先级比较，先剥离
+    const stripped = v.replace(/\+.*$/, "");
+    const dash = stripped.indexOf("-");
+    const core = dash === -1 ? stripped : stripped.slice(0, dash);
+    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(core);
     if (!m) throw new Error(`无法解析的 dsh 版本号形态：${v}`);
     return {
       triple: [Number(m[1]), Number(m[2]), Number(m[3])] as const,
-      // 正式版用有限可序化数值表达（Number.MAX_SAFE_INTEGER 而非 Infinity），
-      // 避免两个相同正式版相减得 NaN、违反「返回负数/0/正数」契约。
-      rc: m[4] === undefined ? Number.MAX_SAFE_INTEGER : Number(m[4]),
+      pre:
+        dash === -1
+          ? null
+          : stripped
+              .slice(dash + 1)
+              .split(".")
+              .map((id) => (/^\d+$/.test(id) ? Number(id) : id)),
     };
+  };
+  // 单个预发布标识符比较（semver §11.4）：数值段按数值、字符串段按 ASCII、
+  // 数值段 < 字符串段
+  const cmpId = (x: number | string, y: number | string): number => {
+    if (typeof x === "number" && typeof y === "number") {
+      return x === y ? 0 : x < y ? -1 : 1;
+    }
+    if (typeof x === "string" && typeof y === "string") {
+      return x === y ? 0 : x < y ? -1 : 1;
+    }
+    return typeof x === "number" ? -1 : 1;
+  };
+  // 预发布段整体比较：正式版（null）> 任意预发布；前缀全等时字段多者 > 少者
+  // （纯结构化比较，无相减路径，不存在 NaN 风险）
+  const cmpPre = (x: Pre, y: Pre): number => {
+    if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const xi = x[i];
+      const yi = y[i];
+      if (xi === undefined || yi === undefined) {
+        return (xi === undefined ? 0 : 1) - (yi === undefined ? 0 : 1);
+      }
+      const c = cmpId(xi, yi);
+      if (c !== 0) return c;
+    }
+    return 0;
   };
   const pa = parse(a);
   const pb = parse(b);
   for (let i = 0; i < 3; i++) {
     if (pa.triple[i] !== pb.triple[i]) return pa.triple[i] - pb.triple[i];
   }
-  // 三段一致：正式版（rc=Number.MAX_SAFE_INTEGER）> 任意 rc；rc 之间按数值
-  return pa.rc - pb.rc;
+  // 三段一致：按 semver 预发布规则分出高下
+  return cmpPre(pa.pre, pb.pre);
 }
 
 /**
