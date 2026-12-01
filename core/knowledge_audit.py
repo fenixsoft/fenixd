@@ -2048,12 +2048,39 @@ def _context_block(title: str, page: dict) -> str:
     return f"### {title}：`{page['page']}`\n\n冲突规则行：{page['rule']}\n\n<page>\n{page['text']}\n</page>\n"
 
 
-def _page_text_by_rel(project_root: Path, rel: str) -> str:
+def _page_path_in_kroot(project_root: Path, rel: str, log=None):
+    """pages rel → 真相源目录内 Path；越界返回 None。
+
+    越界复核单点（code-review d5bc5c28f74b，收口口径对齐
+    _sync_disputed_annotations 的既有防御）：pages 源自疑点台账条目，台账是
+    人工可编辑文件——rel 含 ``../`` 相对段或绝对形态越出 spec/knowledge/
+    时拼路径会读到真相源之外的任意文件，哈希/提示词消费前一律复核。越界
+    WARNING 留痕经 ``log``（缺席时 null_logger 静默降级——哈希/转写两消费
+    通道无强制日志器在案）。
+    """
+    kroot = (Path(project_root) / KNOWLEDGE_DIR).resolve()
+    path = Path(project_root) / rel
+    try:
+        path.resolve().relative_to(kroot)
+    except (ValueError, OSError):
+        (log or null_logger()).warning(
+            "knowledge",
+            f"audit 台账 pages 越出真相源目录（损坏或被篡改），"
+            f"按越界页处理：{rel!r}",
+        )
+        return None
+    return path
+
+
+def _page_text_by_rel(project_root: Path, rel: str, log=None) -> str:
     """按 rel 现读盘上正文。``scan["pages"]`` 的 text 是 run_audit 开头的扫描
     快照，机械自修段可能已删改这些页面（悬空行剔除、格式清理）；转写 prompt
-    必须与 LLM 实际要改的盘上内容一致，不得用旧快照拼上下文。"""
-    path = Path(project_root) / rel
-    if not path.is_file():
+    必须与 LLM 实际要改的盘上内容一致，不得用旧快照拼上下文。rel 越出真相源
+    目录（含 ``../`` 相对段/绝对形态，人工编辑或旧版本写坏）时按空正文处理
+    （code-review d5bc5c28f74b）：哈希侧折算失配解冻重派、提示词侧不把真相
+    源之外的任意文件全文注入转写 run 的 LLM 上下文。"""
+    path = _page_path_in_kroot(project_root, rel, log=log)
+    if path is None or not path.is_file():
         return ""
     return path.read_text(encoding="utf-8", errors="replace")
 
@@ -2480,12 +2507,16 @@ def run_audit(
                     _context_block("页面甲", {
                         "page": finding["a"]["page"],
                         "rule": finding["a"]["rule"],
-                        "text": _page_text_by_rel(project_root, finding["a"]["page"]),
+                        "text": _page_text_by_rel(
+                            project_root, finding["a"]["page"], log=log
+                        ),
                     }),
                     _context_block("页面乙", {
                         "page": finding["b"]["page"],
                         "rule": finding["b"]["rule"],
-                        "text": _page_text_by_rel(project_root, finding["b"]["page"]),
+                        "text": _page_text_by_rel(
+                            project_root, finding["b"]["page"], log=log
+                        ),
                     }),
                     logger=log,
                 )
