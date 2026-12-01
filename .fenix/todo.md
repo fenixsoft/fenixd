@@ -990,6 +990,7 @@
 
 ### 浪费
 - **API停滞二十窗回落至23.0分钟次低位，夜审14.3分钟三车道零越线**
+  - 自进化：问题不成立 / 建议合理 / — 不需要
   - 影响：窗口内 5 个 run 累计 API 停滞（单轮 API 往返等待超 60 秒的记账段）1378.1 秒约 23.0 分钟纯墙钟等待，为二十窗序列（…75.8→63.8→54.4→126.7→23.0）的次低位（仅高于 11-20 窗 18.6）；三车道日累计全部低于 30 分钟预算线、零预算告警，零失败零金额损失。
   - 证据：数据摘要第 6 节车道级日汇总三行相加 code-fix 198.8s/2run、code-review 857.8s/1run、evolution 321.5s/2run＝1378.1s；抽 5 个停滞 run 档案终态 run_metrics（run 结束时写入档案的结构化计量行）原值核对吻合：夜间审查 run code-review-1796054416 stalls=11/max=93.9s/total=857.8s、code-fix-1796061908 stalls=2/max=65.5s、code-fix-1796067011 stalls=1/max=68.2s、自进化复核 evo-1796061963 1 次 101.7s、evo-1796062865 3 次 219.8s；全窗最长单轮 101.7 秒低于 300 秒升级线，api_round_stall_escalated（单轮停滞超 300 秒的人工升级信号）零出现与之吻合。
   - 调查评估：在夜间审查与 code-review 台账修复批两车道暴露。已核实事实：合计按车道日汇总相加重算、5 run 档案终态行逐项吻合；provider 面平静（窗口内 provider switched 换道日志零出现，末次换道停在 11-29T21:02Z，零 402 事件）。根因沿用多假说并存口径（网关排队/长上下文/本地网络/provider 限流，2026-11-02-evo-add-api-stall-disposition-closeout 归档留痕），不预设。出口试验按 2026-11-14 修正口径（停滞合计连续回升两窗才动）：上窗 126.7 为回升第一窗、本窗 23.0 即回落，条件不成立。与存量关系：检测、记账与车道日预算三层（evo-add-lane-stall-daily-budget-accounting，已归档入库）按设计工作且本窗三车道零越线。结论：有利走势留痕，零代码动作；唯一可行动面是已翻页 info 预算告警清账（实测 7 条全部 handled=False）。
@@ -1000,42 +1001,49 @@
 
 ### 可改进
 - **夜审纯文本占比反弹至49.2%，纪律节code-review半边正面信号被证伪**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：夜间全仓审查 run 父进程终态计量的纯文本轮（无工具调用的模型回复轮）占比 49.2%，较前两个观察窗（4.0%、6.6%）数量级反弹、回到纪律节落地前基线（50.5%-58.2%）下沿，差 0.8 个百分点未触发初筛双条件线（轮数>100 且占比>50%）——输出纪律（agents/code-review.md 的逐轮叙述性输出约束节）在 code-review 车道的正面信号被第三观察窗证伪；code-fix 车道同窗保持低位。复发敞口为夜审每窗约千轮无工具调用轮次的 token 空耗。
   - 证据：code-review-1796054416（12-01 夜审，2.08 小时 2309 轮）档案终态 run_metrics turns=2309/text_turns=1136/model=glm-5.3-flash；同口径对照 11-30 窗 code-review-1795887232（554 轮 4.0%）、12-01 窗 code-review-1795968205（1564 轮 6.6%）；本窗 scope 387 文件全仓（result 自述 387/387 全覆盖、通过最终对账）与历史命中窗（362/385 文件全仓）同型；夜审起跑时活跃 daemon 进程于 11-30T06:29Z 启动、晚于纪律节落地（11-27 提交），agents/code-review.md 纪律节实测在位——排除「提示词未装载」假说；code-fix-1796061908 69/466（14.8%）、code-fix-1796067011 40/388（10.3%）保持低位。
   - 调查评估：观察条目（2026-11-30#可改进#5、2026-12-01#可改进#6）第三窗回访，结论反转。已核实事实：占比与 model 字段按档案终态行核对一致，提示词装载时点与 scope 结构差异两假说均已排除。归因未定、多假说并存：全仓审查轮数与占比正相关（1564 轮 6.6% vs 2309 轮 49.2%，样本 2 个不足裁决）、模型输出行为漂移波动、纪律节对全仓审查父 run 编排形态结构性无效（该节按压缩逐轮叙述设计，批派发叙述可能不在约束面覆盖）。与存量关系：evo-add-review-lane-text-turn-convergence 已归档入库（11-27）；收敛试验承接种子 4e6e5ed0007d 已从 items 台账消失（见本窗接受闸门条目），模型对照通道无承接。结论：code-review 半边按止损判据（连续 3 轮占比无压降才转模型版本对照）尚差一窗（前两窗有压降），code-fix 半边维持正面；code-review 与 code-fix 同批装载同模型而占比分化 3-5 倍，指向形态差异而非模型行为。
   - 建议：下窗夜审若全仓审查占比仍 ≥45%，按止损判据对 code-review 车道转模型版本对照处置（按 run_metrics 的 model 字段出对照报告），不在提示词层继续迭代；code-fix 半边维持观察；随接受批次重建收敛试验承接（原种子已被清理删除）。
 
 - **幻影成功分类缺口第十一窗开放，2条自查告警挂满4天（恶化）**
+  - 自进化：问题不成立 / 建议不合理 / — 不需要
   - 影响：死于 API 错误的 run 被收尾链按结果行存在记成 success 的分类缺口（幻影成功）连续第十一窗未修，本窗零 429 死亡零新例；对应 2 条自省升级告警挂满 4 天无人消费（即数据摘要「超24h 未处理提醒 2 条」本体）。修复缺位下每次 provider 收尾密集期复发都会再污染成功统计并新增老化告警（11-14 窗实测单次复发伴生约 35 美元 run 报废）。
   - 证据：告警 ed8a896db812 与 f5f1e198e70e（self_review_phantom_failure 自省分类疑幻影失败信号，指向 11-27 窗两个 fast-track 秒挂 impl run）created 均 2026-11-27T16:02Z、handled=False 至窗末恰 4.0 天；代码级复核：core/agent_runner/runner.py:632 的 synthetic（CLI 断流合成占位消息）判别仍仅覆盖「Request timed out」单轮超时通道，无「exit_code≠0 且尾部 assistant 为 <synthetic> 改记 failed」的收尾分类；窗口内 runner.py 零相关改动；窗内零 429 事件。
   - 调查评估：重述 2026-12-01#可改进#5、2026-11-29#可改进#1（持续，告警龄期 3天24h→4天）。已核实事实：两条告警台账字段、判别面代码原样、本窗零复发逐一度核。根因同前：收尾分类以结果行存在为主判据，不交叉核验退出码与尾部 synthetic 标记——402 死亡恰好带 error 行被正确归类（上窗 5 例实证），429 死亡带 result 行的形态（11-13 窗 3 例、11-27 窗 2 例实锤）仍会被记 success。与存量关系：该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码；spec/changes/ 活跃区无承接 proposal（本窗复核）。结论：确定性可修的小改，本窗零复发属 provider 面平静非防线生效。
   - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed 或 partial」小改，使失败统计不依赖自查信号兜底；两条存量告警比照先例清账（指向的两个 run 零成本零轮次、产物无损失，核对后即可销账）。
 
 - **蒸馏欠账第15天：窗内第14拍落账、两spec仍未归档（恶化）**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：两个滞留活跃区的全勾 spec（evo-impl-worktree-preservation-refs、evo-scenario-exec-tree-isolation）的知识蒸馏（归档件提炼知识页的车道）欠账进入第 15 天，窗内第 14 拍 major 级催办落账（本窗唯一 admin 信号）、窗后第 15 拍已在途，归档件知识页持续缺位；上游归档欠账连续第三窗未执行，欠账本体持续空转。
   - 证据：告警 009d0d808b11（knowledge_distill_retry_stale 蒸馏重试台账欠账催办信号，11-30T16:00:48Z，「登记 2026-11-17，欠账 14 天，升级为 major」）与 5548018900f3（12-01T16:02:16Z 落账，欠账 15 天，恰在窗界外 1 分钟）；重试状态文件 .fenix/knowledge-distill-retry-state.json 实测 last_severity=major、last_reminded_date=2026-12-02；ls 实测两 spec 仍在 spec/changes/ 活跃区、spec/archive/ 无匹配；git log 窗内两 spec 零归档与补账提交；终局出口承接种子 ca76b8f7b18c（蒸馏台账「决定不重试」行终局出口+unrecognized_model 瞬态改判）实测仍 pending。
   - 调查评估：重述 2026-12-01#可改进#2、2026-11-30#可改进#2（恶化：14→15 天）。已核实事实：催办拍、状态文件、目录位置、零提交、种子状态逐一度核。根因同上窗更正后结论：两 spec 全勾后滞留活跃区未归档则蒸馏缺触发前置，欠账的上游是归档欠账而非蒸馏通道本身。与存量关系：evo-fix-distill-retry-ledger-auto-close（已合入）范围外明文「不自动重试蒸馏」，缺口在其范围外；催办与 major 升级机制按设计工作。结论：人工一次归档动作即可让蒸馏自然触发消解欠账，持续空转纯因人工闭环未动。
   - 建议：①人工归档两个全勾 spec（归档后蒸馏自然触发，欠账随之消解）；②随自进化接受批次放行 ca76b8f7b18c 落地终局出口+瞬态改判，堵同类欠账永久空转。
 
 - **自进化接受闸门空转5天pending涨至24条，两类承接种子窗口内蒸发**
+  - 自进化：问题部分成立 / 建议部分合理 / — 不需要
   - 影响：自进化接受闸门（worth_spec 条目等用户在设置页点同意才物化为 SPEC 的人工环节）连续约 5 天无接受批次，pending 队列从 20 条涨至 24 条、最老批次 11-27T19:08（5.0 天）；多窗建议的两类承接种子（quality-gates 写侧校验 deb14643f2be、纯文本收敛试验 4e6e5ed0007d）在本窗窗口内从条目台账与草稿目录双双蒸发，缺口回到无承接状态——同型蒸发已被复核车道复核立项，保护 SPEC 已实现合回但仍滞留活跃区，蒸发机制疑未根治。
   - 证据：.fenix/evolution/items.jsonl（自进化条目台账）实测 pending 恰 24 条（上窗 20），最老 4 条同为 2026-11-27T19:08 登记；窗口内新登记 pending 4 条（1352d24574b1 上窗自省 402 条目、3cc0fdd2f32a 散件升级不收口、a2b86beee926 内容草稿型散件再生、ffa488ef0553 daemon_errors 误报第三例）；deb14643f2be 与 4e6e5ed0007d 在台账中仅存于历史条目正文引用（第 65/38 行），条目本体与 .fenix/evolution/drafts/ 草稿目录均无匹配；git log 窗内零 spec 物化提交（仅 227a827e8 自进化标记回写）；复核条目 b9d8df81fd12（保留清理删除承接种子 pending、接受闸门停滞 10 天）裁 worth_spec=True 立项 evo-evolution-item-retention-pending-quota——该 SPEC 已实现合回（merge 提交 c3c257daa、tasks 全勾 213660e8e、pending 配额豁免与 deleted_pending 计数测试 1d07180de）且知识已蒸馏入库，仍滞留 spec/changes/ 活跃区未归档。
   - 调查评估：重述 2026-12-01#可改进#3 的接受闸门半边（恶化：20→24 条、两种子蒸发）。已核实事实：pending/drafts 计数、种子本体与草稿目录消失、窗内零物化提交、保护 SPEC 实现与归档状态逐一度核。根因分层：接受闸门是设计内人工环节（self-evolution 域能力页明文 auto_accept 缺省假时保持 pending 等用户决定），非调度故障；种子蒸发与现行「pending 有界配额保护」规则的关系未定——两种子消失发生在保护实现（11-28 合回）之后，若 pending 配额上限小于当前队列规模（24 条）则属「有界」设计内的配额外清理，若保护未覆盖该形态则属失守，两假说并存、删除动作的 deleted_pending 留痕未核实，不预设。与存量关系：机制修复件（evo-evolution-item-retention-pending-quota）已就绪未归档，其规则尚未入真相源生效链。结论：机制面修复件滞留活跃区、人工面零动作，双线空转；quality-gates 写侧校验缺口（11-16 窗五条存量告警仍挂）随种子蒸发回到无承接。
   - 建议：①在 dashboard 设置页自进化页签对 24 条 pending 批量裁决（优先放行 bff2ae6556ae 归档撤销终态告警联动、c1a2beb174b7 失效升级告警收口、ca76b8f7b18c 蒸馏终局出口三个机制种子），或打开 self_evolution.auto_accept 根除排队；②归档已实现全勾的 evo-evolution-item-retention-pending-quota 使保护规则入真相源，并核实 24 条 pending 下 deleted_pending 留痕与配额设定，确认两种子蒸发通道（配额外清理或保护失守）后重新登记 quality-gates 写侧校验与纯文本收敛两缺口。
 
 - **告警尾账约18条原样：上窗仅清402链2条，车道预算info存量实测7条（持续）**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：上窗点名的约 20 条告警尾账本窗仅清 2 条（均为 deepseek 402 链），其余约 18 条原样且龄期继续累积：归档 spec 冻结类两条已满约 16 天（其一 critical）、散件 WIP（主树未提交改动滞留的处置链）旧两条约 11.7 天、幻影自查 2 条 4 天、车道预算越线 info 存量实测 7 条（较上窗点名 6 条新增补全 1 条 11-17 越线件）。「问题已解、告警不灭」模式持续，人工清账仍未成惯例。
   - 证据：已清 2 条实测：d709cb0f9df5（daemon_errors 指纹 686b77d6 误报 signal，11-30T21:16 清）与 bfb153655e64（孤儿处置组升级 escalation，11-30T21:31 清）；仍挂实测 handled=False：60b032af99b0 与 b1b142eb677a（已归档 spec evo-fix-self-review-window-gap 的处置告警老化升级 warning/critical，11-16 创建）、6eeaf39fdf9f（同指纹 686b77d6 daemon_errors 误报 critical）与 57262da80486（孤儿处置组升级）、f65493462940/aa6b451d461d（11-20 散件 WIP 处置链）+9b42a5bacd66/147a0eaa0ae4（11-28 docs 批）+ef60cb460fb3/c48dde0be52a/5808ceb70aa0（11-30 install.md 批，其中后两条为同指纹同秒双条形态）、车道预算 info 7 条（a61ce1ab10e6、5ddc00ab227a、87034aec1b26、9c482cc956f2、1f021bb1ba97、aa320095a4cb、71d71372fe88）、code-fix 弃件留证 a6ee9f649d8b、断供链残余 e023cd996ad7。
   - 调查评估：重述 2026-12-01#可改进#3、2026-11-30#可改进#4（部分好转+持续）。已核实事实：上窗约 20 条点名的告警 handled 状态与 handled_at 逐一度核，402 链 4 条建议中 2 条已清、另 2 条（6eeaf39fdf9f/57262da80486）仍挂；5ddc00ab227a（11-17 车道预算越线 info）系既往窗口清单漏点名、本窗台账实测补全。根因同前：多数条目底层问题已解或已翻页，纯剩告警生命周期尾账；联动闭合机制种子（bff2ae6556ae 归档撤销终态联动、c1a2beb174b7 失效升级收口）滞留 pending 队列，人工清账节奏持续慢于老化节奏。与存量关系：散件 WIP「升级已解不收口」形态已被复核车道立 pending 条目（3cc0fdd2f32a）承接，本条不重复立项机制面。结论：一次人工批量清账即可出清存量，机制面随种子立项。
   - 建议：人工批量清账约 18 条存量告警（底层问题均已解或已翻页，清账注记指向对应提交/救回 run，如散件 WIP 链注记 30b528fd4、4817b1c0d）；随接受批次放行 bff2ae6556ae 与 c1a2beb174b7 两个机制种子。
 
 - **audit仲裁欠账持续：17条escalated约63天、仲裁文件未建、UpdatePanel锚点未修**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：知识体检（对 spec/knowledge 规则冲突与过期项的周期巡检）的 17 条待人工仲裁疑点零消费持续，仲裁登记文件再次实测不存在，最老疑点龄期约 63 天（first_seen 2026-09-30）；11-28 落库的锚点悬空待人工发现仍零核查，其中已核实的真悬空例 UpdatePanel.tsx 锚点本窗复核仍未修正，知识矛盾悬置与锚点欠账双线零进展。
   - 证据：仲裁文件 .fenix/knowledge_audit_arbitration.json（人工按 fingerprint/decision/decided_at/note 逐条登记、框架检查点自动消费）ls 实测不存在；findings 台账 .fenix/knowledge_audit_findings.json 实测 17 条 escalated（与上窗持平）；spec/knowledge/domains/daemon-runtime/auto-update.md 第 33 行锚点仍指向 core/dashboard/static/src/pages/activities/components/UpdatePanel.tsx（实测不存在），而 core/dashboard/static/src/pages/settings/components/UpdatePanel.tsx 实测存在（v0.2.20 迁移后锚点未跟随）；降频改造生效后窗内零 audit 聚合提醒提交（每周一拍节拍）。
   - 调查评估：重述 2026-12-01#可改进#4（持续，龄期约 62→63 天）。已核实事实：仲裁文件存在性、findings 计数、锚点双路径、提醒序列逐一度核。根因同前：仲裁与锚点修正只能由人工按指纹执行（框架仅负责聚合提醒与龄期计数），用户侧持续未执行，属人工闭环缺失非框架缺陷；降频改造已落地使每日提交噪音止住，欠账本体不因降频消解。与存量关系：体检与提醒机制按设计工作；体检误报判据（跨仓路径/行内简写误报）修复种子 b4345461f7ab（knowledge-anchor-inline-shorthand-resolution）滞留 pending 队列；UpdatePanel 一条是锚点悬空中少数的真悬空，按实测改一行锚点即销账。结论：双线零进展，人工一次登记+一处锚点修正即可大头出清。
   - 建议：①人工一次性按 findings 台账 17 条 escalated 指纹在 .fenix/knowledge_audit_arbitration.json 登记仲裁决定，框架检查点自动消费后提醒即停；②把 auto-update.md 第 33 行 UpdatePanel.tsx 锚点改为 settings/components/ 路径销账；③随接受批次放行 b4345461f7ab 修体检误报判据，把锚点核查成本压到真悬空子集。
 
 - **daemon_errors豁免注册表仍2签名，provider失败签名族缺口第三窗未落地**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：daemon_errors 升级面（daemon 日志同错误指纹 10 分钟窗口复现即升级 critical 的探测）的自愈签名豁免注册表实测仍仅 2 条签名，provider 链失败签名族（402/429/全链冷却）补全建议连续第三窗未落地；上窗第三例误报 critical 告警仍挂账。本窗零 provider 失败零新例，缺口未复发属 provider 面平静非防线生效，402 类事件复发时每窗多产一条建议重启 daemon 的 critical 误导告警。
   - 证据：core/admin_monitor.py 的 SELF_HEAL_ERROR_SIGNATURES（自愈签名豁免注册表，evo-daemon-errors-selfheal-exemption 交付）实测仅含 wip-overlap-precheck-escalate 与 promotion-lint-failed 两条签名；窗口内该文件唯一提交 d09229c96（code-fix 批 wave 1，12 条台账条目修复）未触及注册表；告警 6eeaf39fdf9f（11-29T21:06Z，daemon_errors signal/disposition 成对的 disposition 条目，「指纹 686b77d6 复现 4 次，建议检查根因并重启 daemon」）handled=False，同期 daemon 全程健康（夜审跑满 2.08 小时成功、同窗 glm run 正常收尾）。
   - 调查评估：重述 2026-12-01#可改进#1、2026-11-30#可改进#1（持续；同族三例 2bfb500f/5035139b/686b77d6，前两条已人工清账、第三例挂账）。已核实事实：注册表签名清单逐条读出、窗口内提交清单核对、告警状态逐一度核。根因同前：升级判据纯形态级（同指纹+频次+间隔），不区分「daemon 自身故障」与「provider 链失败的下游留痕」；豁免注册表机制本体（含命中审计与超限降级兜底）已入库且按设计工作，缺的只是签名条目补全，属既有交付面的边界补全非新能力。结论：确定性可修的小改，每拖一窗多一条 critical 误导告警敞口。
