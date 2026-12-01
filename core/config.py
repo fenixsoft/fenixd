@@ -1234,6 +1234,24 @@ class ConfigLoader:
         return "当前已注册 provider: " + "、".join(names)
 
     @classmethod
+    def _registry_by_name(cls, providers) -> Dict[str, Any]:
+        """provider 注册表 by_name 单源构建（name 守卫单点，code-review item
+        3f0182846be0/f3bac8926265）。
+
+        name 须为非空字符串（与 _validate_llm 口径一致）：旁路脏值 name 为
+        list/dict 时不可哈希，集合/dict 键赋值抛 TypeError（code-review item
+        d7b53d99d782）；链元素名恒为 str，name 非法的条目跳过不产生判定偏差。
+        注册表名字集合取 ``set(结果)``/``结果.keys()`` 即得。
+        """
+        return {
+            p["name"]: p
+            for p in (providers or [])
+            if isinstance(p, dict)
+            and isinstance(p.get("name"), str)
+            and p.get("name")
+        }
+
+    @classmethod
     def collect_unregistered_provider_refs(
         cls, config: Dict[str, Any], roles: Optional[set] = None
     ) -> Dict[str, List[str]]:
@@ -1252,14 +1270,7 @@ class ConfigLoader:
         if not isinstance(models, dict):
             return {}
         providers = cls._segment_or_empty(config, "llm").get("providers") or []
-        provider_names = {
-            # name 须为非空字符串（与 _validate_llm 口径一致）：旁路脏值 name 为
-            # list/dict 时不可哈希，集合构建抛 TypeError（code-review item
-            # d7b53d99d782）；链元素名恒为 str，跳过不产生判定偏差。
-            p.get("name")
-            for p in providers
-            if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("name")
-        }
+        provider_names = set(cls._registry_by_name(providers))
         report: Dict[str, List[str]] = {}
         for role, assignment in models.items():
             if roles is not None and role not in roles:
@@ -1301,13 +1312,12 @@ class ConfigLoader:
             active_fps: set = set()
             if report:
                 providers = cls._segment_or_empty(effective, "llm").get("providers") or []
-                provider_names = sorted(
-                    {
-                        p.get("name")
-                        for p in providers
-                        if isinstance(p, dict) and p.get("name")
-                    }
-                )
+                # name 守卫经 _registry_by_name 单源（code-review item
+                # 3f0182846be0）：原只判真值不判字符串，旁路脏 name 为
+                # list 等不可哈希值时集合构建抛 TypeError，被外层 except
+                # 吃成一条 WARNING——本轮引用校验告警（含 auto_resolve
+                # 复位半边）整体不执行，告警面静默缺失。
+                provider_names = sorted(cls._registry_by_name(providers))
                 agents = effective.get("agents")
                 models = agents.get("models") if isinstance(agents, dict) else {}
                 for role in sorted(report):
@@ -2518,7 +2528,10 @@ class ConfigLoader:
         # llm 段真值非 dict 时不再 AttributeError，按空段降级、链解析返回 None 走默认网关。
         llm = cls._segment_or_empty(config, "llm")
         providers = llm.get("providers") or []
-        by_name = {p.get("name"): p for p in providers if isinstance(p, dict)}
+        # name 守卫经 _registry_by_name 单源（code-review item f3bac8926265）：
+        # 旁路脏 name 不可哈希时 dict 键赋值抛 TypeError 会击穿派发热路径
+        # 的模型链解析，非法条目跳过。
+        by_name = cls._registry_by_name(providers)
 
         result: List[Tuple[Dict[str, Any], str]] = []
         for name, element_model in chain:
@@ -2615,7 +2628,9 @@ class ConfigLoader:
             return {}
         out: Dict[str, Any] = {}
         providers = llm_providers or []
-        by_name = {p.get("name"): p for p in providers if isinstance(p, dict)}
+        # name 守卫经 _registry_by_name 单源（code-review item f3bac8926265），
+        # 非法条目跳过，Dashboard 模型分配回显不再被脏配置打断。
+        by_name = cls._registry_by_name(providers)
 
         for agent_type, assignment in models.items():
             if not isinstance(assignment, dict):
