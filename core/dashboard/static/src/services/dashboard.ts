@@ -865,7 +865,9 @@ export function autoExecBadge(
 /**
  * grace 否决窗倒计时标注（满足条件的 pending 告警）：投影给出明确推荐
  * （recommended_choice）且为可逆档（reversible-experiment，与策略引擎
- * 判据②同词表）且 due_at 可解析时下发；窗口未满逐秒倒计时，已满显示
+ * 判据②同词表）且 due_at 可解析时下发；窗口未满返回剩余时长标注（纯函数
+ * 不自带秒级 tick，文本随调用方重渲染/轮询周期刷新，消费点 ChainPanel 为
+ * 30s 轮询粒度，code-review item 497a6fc4e80e），已满显示
  * 「等待自动执行」（引擎 60s 轮询到点即执行）。非 pending（已收口/已
  * 执行）、推荐不明确、非可逆档一律 null（不渲染，避免误导人工）。
  */

@@ -367,6 +367,20 @@ body {
   }
 }
 
+/* 处置链页签键盘可达性焦点环（code-review item 506eb02303a8）：上升件行
+   (.ov-esc-row) / 链在办行 (.ov-inflight-row) / 可下钻信号名 (.ov-siglink)
+   均 role="button" + tabIndex=0（keyActivate 支持 Enter/Space），行 hover
+   高亮由 onMouseEnter 内联样式承载、伪类无法内联，:focus-visible 落此处；
+   行元素类名在 pages/activities/components/ChainPanel.tsx。描边值同
+   .dsh-icon-button:focus-visible（--fenix-link 同源），负 offset 贴行内
+   不外溢布局。 */
+.ov-esc-row:focus-visible,
+.ov-inflight-row:focus-visible,
+.ov-siglink:focus-visible {
+  outline: 2px solid var(--fenix-link);
+  outline-offset: -2px;
+}
+
 /* 任务清单 v2 行渲染勾选块 */
 .ov-task-check {
   width: 15px;
