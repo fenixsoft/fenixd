@@ -2220,7 +2220,22 @@ class CommandVerifyServer:
         while time.monotonic() < deadline:
             # 1) 注入端口精确探
             if injected and _probe_in_budget(f"http://127.0.0.1:{injected}/"):
-                return injected
+                # 命中后进程归属复核（code-review item 2781c68a5a59）：注入端口
+                # 分配是「探测即释放」形态，从分配到实例真正 bind 存在秒级窗口，
+                # 他方进程在该窗口抢注时本段探针命中的是抢注者——属主 pid 确认
+                # 不属本进程组的端口跳过并记入诊断，继续第 2/3 段发现（实例
+                # 稍后 bind 时仍可被第 2 段按进程组找到）；None（ss 不可用/
+                # 无 pid/pgid 未知）时 fail-open 维持采信，对齐第 3 段既有口径。
+                # ss 超时按剩余预算取 min（下限 0.5s），对齐第 2/3 段口径。
+                owned = self._port_owned_by_group(
+                    injected,
+                    pgid,
+                    timeout=min(5.0, max(0.5, deadline - time.monotonic())),
+                )
+                if owned is False:
+                    self._foreign_ports_skipped.append(injected)
+                else:
+                    return injected
             # 2) 进程归属发现（实例无视注入端口自绑端口的兜底）
             # ss 调用同样受 deadline 预算钳制（code-review item 879a86c9c70a）：
             # 旧实现固定 timeout=5s，deadline 将尽的一轮仍可能阻塞满 5s，叠加

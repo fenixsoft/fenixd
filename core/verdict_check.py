@@ -2287,13 +2287,24 @@ def scenario_fingerprint(scenario: dict) -> str:
     异常/缺字段返回空串（调用方按未命中处理，fail-open）。
     """
     try:
+        ars = scenario.get("assertion_results")
+        if ars is not None and not isinstance(ars, list):
+            # 畸形容器 fail-closed（code-review item 517af7aee2d6，与下方
+            # step_results 分支及 triage_violation /
+            # _scenario_has_failure_signal 对非列表容器的防御同口径）：
+            # 真值 dict 不被 ``or []`` 兜底、迭代产出字符串键后被
+            # isinstance(a, dict) 判否静默吞掉，failed 恒为空表、指纹退化成
+            # sid+status 哈希，失败断言内容已变的场景仍可跨轮命中缓存——
+            # 按 docstring「异常返回空串」契约走缓存未命中（fail-open，
+            # 重裁一轮后写回新指纹）。
+            return ""
         failed = [
             {
                 k: a.get(k)
                 for k in ("type", "layer", "expected", "actual", "selector")
                 if a.get(k) is not None
             }
-            for a in (scenario.get("assertion_results") or [])
+            for a in (ars or [])
             if isinstance(a, dict) and not a.get("pass", True)
         ]
         step_failures = []

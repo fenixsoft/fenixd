@@ -1869,11 +1869,50 @@ def _domain_has_tracked_content(project_root: Path, domain_dir: Path) -> bool:
     return bool(proc.stdout.strip())
 
 
+def _warn_untracked_domain_content(project_root: Path, domain_dir: Path, log) -> None:
+    """域剪枝删除前对域目录内未跟踪内容 ``git clean -nd`` 干跑枚举并 WARNING
+    留痕（对齐 _clean_untracked_knowledge 的删除清单纪律，code-review
+    9f739b352197）：未跟踪内容（如用户手工草稿）无版本兜底、删后不可从 git
+    找回。git 不可用/超时/失败仅放弃留痕，不阻塞剪枝（对齐
+    _domain_has_tracked_content 的降级口径）。"""
+    try:
+        dry = subprocess.run(
+            [
+                "git",
+                "clean",
+                "-nd",
+                "--",
+                domain_dir.relative_to(project_root).as_posix(),
+            ],
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            # encoding/errors 固化（对齐 _git / _knowledge_dirty_files）：
+            # stdout 含非 UTF-8 文件名字节时 strict 解码抛 UnicodeDecodeError，
+            # 穿透 except 口径掀翻域剪枝
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if dry.returncode != 0:
+        return
+    if dry.stdout.strip():
+        log.warning(
+            "knowledge",
+            f"回填域剪枝：域 {domain_dir.name} 将删除以下未跟踪内容（不可从 "
+            f"git 找回，如含手工草稿请先移出）：" + dry.stdout.strip()[:500],
+        )
+
+
 def _prune_stale_domains(project_root: Path, domain_map: dict, log) -> list[str]:
     """以真实聚类重建域清单：不在新域集合中的既有域目录整体移除（fixture
     遗留域，如 zn-demo-domain）。含 git 已跟踪内容的域同样按白名单移除，但
     单独告警留痕——单次 LLM 域命名漂移不应静默连带删除已入库知识页，误删
-    可从 git 恢复（code-review 6736a158bcf4）。Returns: 被移除的域名清单。"""
+    可从 git 恢复（code-review 6736a158bcf4）。Returns: 被移除的域名清单
+    （仅计实际删除成功的域，删除失败留痕后不计入，code-review
+    9f739b352197）。"""
     domains_dir = project_root / KNOWLEDGE_DIR / "domains"
     removed: list[str] = []
     removed_tracked: list[str] = []
@@ -1897,10 +1936,27 @@ def _prune_stale_domains(project_root: Path, domain_map: dict, log) -> list[str]
         return removed
     for d in candidates:
         if d.is_dir() and d.name not in keep:
-            if _domain_has_tracked_content(project_root, d):
-                removed_tracked.append(d.name)
-            shutil.rmtree(d, ignore_errors=True)
+            has_tracked = _domain_has_tracked_content(project_root, d)
+            # rmtree 前对域目录内未跟踪内容枚举留痕（对齐 _clean_untracked_knowledge
+            # 的 -nd 干跑纪律，code-review 9f739b352197）：域内未跟踪内容（用户
+            # 手工草稿）无版本兜底，tracked 删除可被 git restore 还原而它删后
+            # 不可追溯
+            _warn_untracked_domain_content(project_root, d, log)
+            try:
+                shutil.rmtree(d)
+            except OSError as e:
+                # ignore_errors=True 会把删除失败的域计入 removed（移除报告
+                # 失真）：逐域捕获留痕，仅实际删除成功才计入清单（code-review
+                # 9f739b352197）；失败域保留在盘上待人工核查
+                log.warning(
+                    "knowledge",
+                    f"回填域剪枝：域 {d.name} 目录删除失败，保留在盘请人工核查："
+                    f"{e}",
+                )
+                continue
             removed.append(d.name)
+            if has_tracked:
+                removed_tracked.append(d.name)
     if removed:
         log.warning(
             "knowledge", f"回填自举重建域清单，移除遗留域：{', '.join(removed)}"

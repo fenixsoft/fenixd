@@ -1,7 +1,8 @@
 """core.tui_format — TUI 报告脚本共享的展示层格式化助手。
 
 bin/fenix_status.py 与 bin/fenix_process.py（/fenix-status、/fenix-process
-数据源）共用的时长/时间戳格式化单点（code-review item 50a1202e3e91：此前
+数据源）及 bin/fenix_dashboard.py（/fenix-dashboard 报告，仅用 local_ts）
+共用的时长/时间戳格式化单点（code-review item 50a1202e3e91：此前
 _fmt_dur/_local_ts 在两个脚本各持一份，小时段补零口径漂移 2h05m vs 2h5m，
 同一 SPEC 时长在两份报告里显示不一致，修口径须改多处）。
 """

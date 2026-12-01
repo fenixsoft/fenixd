@@ -515,18 +515,30 @@ class SpecReviewManager:
         # spec-review 链路熔断窗口内直接返回不派发；冷却到期自动恢复重试。
         breaker = getattr(self.pm_engine, "infra_breaker", None)
         if breaker is not None:
-            cond = breaker.condition("spec-review")
-            if cond == "broken":
-                remaining = breaker.cooldown_remaining("spec-review")
-                self.logger.info(
-                    "spec_review", f"评审派发熔断短路: {spec_name}，冷却剩余 {remaining}s"
+            # 熔断判定异常 fail-closed 拒派（code-review item 85629a9b4db3）：
+            # 与下方 reviewer_in_flight 同款收口——替身缺成员/门面转发断链/
+            # 瞬态 IO 时异常若逃出 dispatch_review，不进 _classify_run_failure
+            # 也不递增 _review_attempts；评审自身派发宁可不发。
+            try:
+                cond = breaker.condition("spec-review")
+                if cond == "broken":
+                    remaining = breaker.cooldown_remaining("spec-review")
+                    self.logger.info(
+                        "spec_review",
+                        f"评审派发熔断短路: {spec_name}，冷却剩余 {remaining}s",
+                    )
+                    return False
+                if cond == "recovered":
+                    # 冷却到期自动恢复：落恢复 SIGNAL 记录（D3）
+                    self.pm_engine._emit_infra_breaker_event(
+                        "recovered", spec_name, "", breaker.get_state("spec-review")
+                    )
+            except Exception as e:
+                self.logger.warning(
+                    "spec_review",
+                    f"熔断状态判定异常 '{spec_name}'（fail-closed 拒派）: {e}",
                 )
                 return False
-            if cond == "recovered":
-                # 冷却到期自动恢复：落恢复 SIGNAL 记录（D3）
-                self.pm_engine._emit_infra_breaker_event(
-                    "recovered", spec_name, "", breaker.get_state("spec-review")
-                )
         # 防重派（fix-spec-review-blocking-dispatch 2.4 改口径）：
         # ① ``_active_reviews`` 命中 → 拒绝：覆盖「条目已出队、锚点尚未落盘」
         #    的窗口。异步化后本入口只由 worker（``_run_spec_review_worker``）
@@ -545,9 +557,23 @@ class SpecReviewManager:
         # 放行，评审不被自己挡住（spec-review-recovery spec Scenario「续
         # attempt 不被自身在飞登记否决」）。
         pm_engine = self.pm_engine
-        if pm_engine is not None and pm_engine.is_review_in_flight(spec_name):
-            self.logger.info("spec_review", f"评审条目已在飞（队列/未收口）: {spec_name}")
-            return False
+        if pm_engine is not None:
+            # 判定异常 fail-closed 拒派（code-review item 85629a9b4db3）：与
+            # 下方 reviewer_in_flight 同款收口，避免替身/门面断链异常逃出
+            # dispatch_review 绕过尝试计数；与防重派判据同型入口口径统一。
+            try:
+                in_flight = pm_engine.is_review_in_flight(spec_name)
+            except Exception as e:
+                self.logger.warning(
+                    "spec_review",
+                    f"评审队列在飞判定异常 '{spec_name}'（fail-closed 拒派）: {e}",
+                )
+                return False
+            if in_flight:
+                self.logger.info(
+                    "spec_review", f"评审条目已在飞（队列/未收口）: {spec_name}"
+                )
+                return False
         entry = self.state_machine.read_one(spec_name)
         if not entry:
             self.logger.warning("spec_review", f"SPEC 不存在: {spec_name}")
@@ -1230,7 +1256,11 @@ class SpecReviewManager:
                 # _prev_error_section 注入复评 prompt（复评者据此区分
                 # 「前提证伪」与「文档不一致」）。
                 if self.agent_runner is not None and self.pm_engine is not None:
-                    self.pm_engine._enqueue(spec_name, "spec-review")
+                    # 守卫入口收敛（code-review item 1284f8171aee）：与
+                    # _enqueue_review_now 同口径——缺 _enqueue 成员时 WARNING
+                    # 降级交 daemon recovery 兜底，不因 AttributeError 使
+                    # 已提交的 transition/字段写拿不到返回值。
+                    self._enqueue_review_now(self.pm_engine, spec_name)
                 return True
 
             # 达上限：方向确不成立，冻结转人工（原语义）；评审专用冻结前缀
@@ -2397,7 +2427,11 @@ class SpecReviewManager:
         # recovery 的 reviewing 分支拾取。in-process（daemon 侧）场景：
         # 入队 spec-review 由队列接力在 worker 线程派发，re_review 立即返回。
         if self.agent_runner is not None and self.pm_engine is not None:
-            self.pm_engine._enqueue(spec_name, "spec-review")
+            # 守卫入口收敛（code-review item 1284f8171aee）：与
+            # _enqueue_review_now 同口径——上面 blocked→reviewing 与计数清零
+            # 已提交，缺 _enqueue 成员时按 WARNING 降级交 daemon recovery
+            # 兜底，不因 AttributeError 让调用方拿不到返回值。
+            self._enqueue_review_now(self.pm_engine, spec_name)
 
         return True, "重新评审已触发"
 

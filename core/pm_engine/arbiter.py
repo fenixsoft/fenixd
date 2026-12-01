@@ -2885,13 +2885,13 @@ def install_freeze_hook() -> None:
             except RuntimeError as e:
                 # 链队列满显式报错：留痕回落直派（不吞成「已入链」）
                 if lane.logger is not None:
-                    lane.logger.warning(
-                        COMPONENT, f"处置链冻结触发登记失败（回落直派）: {e}"
+                    lane._log(
+                        "warning", f"处置链冻结触发登记失败（回落直派）: {e}"
                     )
             except Exception as e:
                 if lane.logger is not None:
-                    lane.logger.warning(
-                        COMPONENT, f"处置链冻结触发异常（回落直派，非阻塞）: {e}"
+                    lane._log(
+                        "warning", f"处置链冻结触发异常（回落直派，非阻塞）: {e}"
                     )
         try:
             lane.submit_trigger(
@@ -2907,10 +2907,10 @@ def install_freeze_hook() -> None:
         except RuntimeError as e:
             # 排队登记失败显式留痕（吞掉会变成「看起来注册了其实没排上」）
             if lane.logger is not None:
-                lane.logger.warning(COMPONENT, f"arbiter 冻结触发登记失败: {e}")
+                lane._log("warning", f"arbiter 冻结触发登记失败: {e}")
         except Exception as e:  # 触发面故障不回滚冻结本身（与告警容错同口径）
             if lane.logger is not None:
-                lane.logger.warning(COMPONENT, f"arbiter 冻结触发异常（非阻塞）: {e}")
+                lane._log("warning", f"arbiter 冻结触发异常（非阻塞）: {e}")
 
     _sm.set_arbiter_freeze_hook(_on_machine_freeze)
 

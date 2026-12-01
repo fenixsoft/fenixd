@@ -3900,6 +3900,15 @@ class DistillManager:
                 e,
             )
             return 0
+        # 测试环境守卫（与 dispatch_distill / dispatch_distill_batch 入口同型，
+        # code-review e7b49bf3a7dd）：pytest 下 daemon 启动恢复经 _MANAGER 单例
+        # （spawn 未注入替身 = _default_spawn）不再重派，防 e2e daemon 集成测试
+        # 的 tmp 项目带 pending 台账时真实拉起 claude 子进程；替身注入
+        # （spawn=替身）与入口守卫「替身注入时绕开本守卫」口径一致地豁免
+        # （既有单测经 stub spawn 验证恢复路径，不受影响）。
+        if _in_pytest() and self._spawn is _default_spawn:
+            logger.debug("knowledge-distill 恢复跳过（测试环境不派发）: %s", proot)
+            return 0
         recovered = 0
         labels = []
         for item in batches:

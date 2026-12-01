@@ -267,6 +267,7 @@ def new_change(project_root: Path, name: str) -> Path:
         change_dir.mkdir(parents=True)
     except FileExistsError:
         raise ValueError(f"Change '{name}' already exists at {change_dir}") from None
+    # [fenix-ignore:e81928515ea8] .spec.yaml created 属渲染/对账面（无计算消费方）：本地裸日期与 fix-cr 草稿（code_review now_local().strftime，SPEC-B 批④收拢）及 evo 草稿（evolution，item d5d52cddf5d6「不用 UTC 日期」）同族同口径，单改 UTC 反致同树双口径；date.today() 不在 timelib AST 守卫禁用面。
     metadata = f"schema: {DEFAULT_SCHEMA}\ncreated: {date.today().isoformat()}\n"
     try:
         (change_dir / ".spec.yaml").write_text(metadata, encoding="utf-8")

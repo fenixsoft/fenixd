@@ -719,8 +719,12 @@ class RecoveryWatch:
                 active_dispatch = False
                 dispatch_probe_exc = None
                 try:
-                    active_dispatch = bool(
+                    # is True 严格判定（同 _transition_defer_due D1 / family 口径）：
+                    # recovery-watch 夹具的 worktree_manager 为 MagicMock，
+                    # bool(MagicMock()) 恒真会误判「已恢复推进」提前关闭观察项。
+                    active_dispatch = (
                         self._pm.agent_runner.worktree_manager.has_active_worktree(spec_name)
+                        is True
                     )
                 except Exception as _probe_err:
                     # except ... as 名字在块尾被隐式删除，须转存才能在块外引用
@@ -781,8 +785,10 @@ class RecoveryWatch:
                 # 故重读时一并重探，避免误升级。
                 reprobe_exc = None
                 try:
-                    active_dispatch_now = bool(
+                    # 同第 2 层：is True 严格判定，防 MagicMock 弱真值误判。
+                    active_dispatch_now = (
                         self._pm.agent_runner.worktree_manager.has_active_worktree(spec_name)
+                        is True
                     )
                 except Exception as _reprobe_err:
                     # 同第 2 层探测失败口径：按无活跃派发保守处置，记 WARNING

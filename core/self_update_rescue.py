@@ -59,11 +59,32 @@ RESCUE_DISABLE_REASON = "skipped"
 
 # ── 判定 ─────────────────────────────────────────────────────────────
 
+def _read_updates_seg(st: Optional[dict]) -> dict:
+    """updates 段双形态兼容判读（单源：_update_pending/build_rescue_task）。
+
+    status.json 实际由 update_status/_merge_status 以扁平顶层键
+    （framework/plugins/apply）写入，无任何写方产出嵌套 updates 段——
+    嵌套键存在且为 dict 时优先（防御写方未来收拢），updates 键整体缺失
+    （扁平形态常态）则回退顶层段。判读口径同 self_update.refresh_live_
+    versions（v0.2.21 修复的同款 fixture-shape 失配）。非 dict 快照返回
+    {}。
+    """
+    if not isinstance(st, dict):
+        return {}
+    nested = st.get("updates")
+    return nested if isinstance(nested, dict) else st
+
+
 def _update_pending(st: dict) -> bool:
-    """快照口径「还有更新未落」：框架本地≠远端，或插件边可更新。"""
-    updates = st.get("updates") or {}
-    if not isinstance(updates, dict):
-        return True  # 快照缺失（老版本 status）宁可信有更新
+    """快照口径「还有更新未落」：框架本地≠远端，或插件边可更新。
+
+    updates 段经 _read_updates_seg 双形态兼容判读，fw/pl 按扁平段判定；
+    快照整体缺失（非 dict）宁可信有更新（漏救代价 > 误派，误派另有
+    频控+跨进程锁兜底）。
+    """
+    if not isinstance(st, dict):
+        return True  # 快照缺失宁可信有更新
+    updates = _read_updates_seg(st)
     fw = updates.get("framework")
     if isinstance(fw, dict) and fw.get("remote_version") \
             and fw.get("local_version") \
@@ -178,11 +199,11 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
     """自包含修复任务书（口径=2026-11-30 客户端实测修复报告）。"""
     root_s = str(Path(root))
     parent_s = str(Path(root).parent)
-    # updates 段逐层 isinstance 校验（同 _update_pending 口径，code-review
-    # 78adbdb9df9b）：status.json 的 updates 被写成 list/str 时链式 .get 抛
-    # AttributeError → maybe_spawn_rescue 吞成 None，救援通道静默失效
-    updates = st.get("updates") if isinstance(st, dict) else None
-    fw = updates.get("framework") if isinstance(updates, dict) else None
+    # updates 段经 _read_updates_seg 双形态兼容判读（同 _update_pending
+    # 单源口径，code-review 78adbdb9df9b 的逐层 isinstance 防御由 helper
+    # 内的 isinstance 校验承担）：status.json 为扁平结构（无嵌套 updates
+    # 段），直取 st["updates"] 会在扁平快照上落空 → 本地/远端版本恒「未知」
+    fw = _read_updates_seg(st).get("framework")
     if not isinstance(fw, dict):
         fw = {}
     local = fw.get("local_version") or "未知"
@@ -392,7 +413,11 @@ def spawn_rescue_agent(root: Path, reason: dict, st: Optional[dict],
     log_path = update_dir / f"rescue-{ts}.log"
     task_text = build_rescue_task(root, reason, st)
     try:
-        task_path.write_text(task_text, encoding="utf-8")
+        # 原子写收口（同 save_rescue_state 口径，fs_utils mkstemp +
+        # os.replace）：编排/dashboard 进程在写入中途被杀（正是本模块兜底
+        # 的树杀场景）不留半截任务书——半截文件经 launcher 以 stdin 喂给
+        # 全权救援 agent 即截断的修复步骤指令
+        atomic_write_text(task_path, task_text)
     except OSError as e:
         return {"ok": False, "error": f"任务书写入失败: {e}"}
     _prune_rescue_task_files(update_dir)

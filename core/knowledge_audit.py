@@ -1380,23 +1380,36 @@ def _scan_pages(project_root: Path) -> dict:
         drop_lines: list[int] = []
         drop_texts: dict[int, str] = {}  # 各待删行扫描时刻文本，删行前复核防快照错位
         missing_sources: list[str] = []
-        if marker and marker.get("sources") and archives is not None:
-            names = [s for s in re.split(r"[,，]", marker["sources"]) if s]
-            if (marker.get("origin") or "archive") == "prehistoric":
-                # 史前页 sources 是 git 区间锚点（origin=prehistoric，core.knowledge
-                # 校验器支持，无对应归档目录）：按锚点形态校验，与
-                # validate_knowledge 的 prehistoric 分支同口径（起始 ref 是否可解析
-                # 由校验器带预算降级处理，扫描侧不查）。仍按归档基名比对会把每个
-                # 合法锚点判悬空，_apply_mechanical 保留原值后逐日产「marker
-                # sources 全部悬空待人工」误报并推高 pending_manual。
-                missing_sources = [s for s in names if not _GIT_ANCHOR_RE.match(s.strip())]
-            else:
-                # 两态等价（move-distill-trigger-to-push 3.3）：sources 指向
-                # archive/ 在盘目录或 changes/ 在盘目录均非悬空
-                missing_sources = [
-                    s for s in names
-                    if not _source_target_exists(project_root, s, archives)
-                ]
+        if archives is not None:
+            # 全量 marker 口径（code-review 93def3c76680）：修复侧 _clean_sources
+            # 经 _MARKER_RE.sub 作用于页内全部 marker，扫描侧若只取首个 marker
+            # （_parse_marker 仅 search 首个）的 sources，首个合法而后续 marker
+            # 悬空且页内无悬空引用行时页面不进 dangling_pages，该悬空溯源既不
+            # 被剔除也不转待人工。finditer 逐 marker 解析（同一 _parse_marker
+            # 截断防御生效）并合并 missing_sources，与修复侧全量作用域对齐；
+            # 各 marker 按自身 origin 分流，判定单源 _source_target_exists 不变。
+            for mk in _MARKER_RE.finditer(text):
+                fields = _parse_marker(mk.group(0))
+                if not fields or not fields.get("sources"):
+                    continue
+                names = [s for s in re.split(r"[,，]", fields["sources"]) if s]
+                if (fields.get("origin") or "archive") == "prehistoric":
+                    # 史前页 sources 是 git 区间锚点（origin=prehistoric，core.knowledge
+                    # 校验器支持，无对应归档目录）：按锚点形态校验，与
+                    # validate_knowledge 的 prehistoric 分支同口径（起始 ref 是否可解析
+                    # 由校验器带预算降级处理，扫描侧不查）。仍按归档基名比对会把每个
+                    # 合法锚点判悬空，_apply_mechanical 保留原值后逐日产「marker
+                    # sources 全部悬空待人工」误报并推高 pending_manual。
+                    missing_sources.extend(
+                        s for s in names if not _GIT_ANCHOR_RE.match(s.strip())
+                    )
+                else:
+                    # 两态等价（move-distill-trigger-to-push 3.3）：sources 指向
+                    # archive/ 在盘目录或 changes/ 在盘目录均非悬空
+                    missing_sources.extend(
+                        s for s in names
+                        if not _source_target_exists(project_root, s, archives)
+                    )
         # marker 跨度行不进 drop_lines（code-review 0b78fcd778e3）：marker 的
         # sources 项是全路径（archive 态 ``spec/archive/<名>``、push 态
         # ``spec/changes/<名>``），归档目录被删后 marker 行自身就会命中
@@ -1960,7 +1973,15 @@ def _apply_mechanical(
     # 按同一切列规则重定位），不碰标题/摘要列，大小写一律对齐为规范小写形
     index_path = Path(project_root) / KNOWLEDGE_DIR / "adr" / "index.md"
     mismatches = scan["adr"]["status_mismatch"]
-    if mismatches and index_path.is_file():
+    if mismatches and not index_path.is_file():
+        # 盘面已变（code-review f31e367b49b2）：扫描时刻 index 在盘产出
+        # status_mismatch、机械修复前被删除（或 is_file 探测失败）时，总闸
+        # 直接跳过整段、无任何处置留痕。补登记转待人工，与悬空段/格式段的
+        # 「盘面已变转待人工」及下方读取失败分支口径对齐。
+        manual.append(
+            "adr/index.md：盘面已变（文件不可读或已删除），索引状态对齐转待人工"
+        )
+    elif mismatches and index_path.is_file():
         # 同悬空段/格式段口径：扫描后盘面已变（文件不可读/已删除）时转待人工，
         # 不让 OSError 中断本轮机械修复（code-review 174ffbb6ce28）；读入走
         # strict 辅助（code-review cbd86b36d5c1），非 UTF-8 的 index 不整页回写。

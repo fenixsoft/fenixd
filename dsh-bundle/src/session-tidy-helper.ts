@@ -179,7 +179,10 @@ export async function invokeArchiveSession(invocation: ArchiveInvocation): Promi
   try {
     base = new URL(invocation.url);
   } catch {
-    return done(EXIT_FATAL, "fatal", `--url 非法：${JSON.stringify(invocation.url)}`);
+    // 对齐 modelConfig.ts redactBaseURLForError 脱敏口径：解析失败的串可能是
+    // 携带凭据（userinfo / query 内嵌 token）的 URL 被截断/误写后的形态，整串
+    // 回显会经 detail 落入 daemon 留痕日志——只回显占位符，原值不进 detail。
+    return done(EXIT_FATAL, "fatal", "--url 非法：<unparsable-url>");
   }
   if (base.pathname !== "/" && base.pathname !== "") {
     return done(EXIT_FATAL, "fatal", `--url 不应携带路径（收到 ${base.pathname}）`);
