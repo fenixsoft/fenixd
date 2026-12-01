@@ -1974,7 +1974,10 @@ class ProviderCircuit:
                 return
             failed = sorted(self._transient_probe_failed)
             for fp in failed:
-                self._bump_unseal_count(fp, now)
+                # cfg 已在手（本方法开头整读 _unseal_cfg）：透传 stable 与
+                # _apply_unseal_counts_and_hold 口径对齐，逐指纹循环内不重复
+                # 支付五键配置整读（code-review item 86827a5d9f10）。
+                self._bump_unseal_count(fp, now, cfg["stable"])
             self._transient_probe_failed = set()
             self._transient_probe_fps = set()
             self._transient_release_next_at = 0.0
@@ -2480,7 +2483,12 @@ class ProviderCircuit:
         # 条目不回收：冷却截止仍可能被恢复排程/观测读侧消费，保守不越界。
         # 现存集合快照锁外读取（state_machine.read_all 是 STATE.md 文件 IO），
         # 临界区内只做纯内存字典裁剪；快照不可得（None）跳过本轮回收。
-        live_specs = self._live_state_spec_names()
+        # 空表守卫（code-review item d1a910340471）：_signal_kill 无任何待巡检
+        # 条目时直接以 None 跳过回收段，不在常态路径支付 STATE.md 整读与解析；
+        # fail-open 语义不变。
+        live_specs = (
+            self._live_state_spec_names() if self._signal_kill else None
+        )
         # 记账加锁（code-review item e31564a633e9）：setdefault + count 读改写 +
         # cooldown_until 置位收进 _signal_kill_lock，防同 spec 并发收尾交错丢自增；
         # 临界区内只记账与读配置、打日志，告警（AdminStore 文件 IO）留锁外。
