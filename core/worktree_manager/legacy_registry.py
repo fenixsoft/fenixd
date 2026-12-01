@@ -895,8 +895,17 @@ class G2LegacyRegistryMixin:
                 # 相反——非数值/缺键按「无法证明未过期」保守放回出册位并
                 # 跳过本条（纯防御：快照侧已要求数值 ts 才入 expired，登记
                 # 写侧 _register_legacy_unlocked 恒写数值 registered_at）。
+                # 非 dict 记录守卫（code-review item e051b762213e，与同文件
+                # 其余 _legacy 读取点 16a559a09f44 / 873493c07398 等的
+                # isinstance 先行纪律对齐）：快照与 pop 之间 _legacy[spec]
+                # 被换入异形记录时 rec.get 在持锁临界区内抛 AttributeError、
+                # 中断整轮启动期宽限期回收循环——非 dict 记录按「无法证明
+                # 未过期」同款保守放回出册位并跳过本条（纯防御：快照侧
+                # fcc9cbe538f2 已要求 isinstance(rec, dict) 才入 expired，
+                # 登记写侧恒产出 dict）。
                 if rec is not None and (
-                    not isinstance((ts := rec.get("registered_at")), (int, float))
+                    not isinstance(rec, dict)
+                    or not isinstance((ts := rec.get("registered_at")), (int, float))
                     or now - ts <= LEGACY_GRACE_SECONDS
                 ):
                     self._legacy.setdefault(spec, rec)
