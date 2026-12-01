@@ -1707,6 +1707,7 @@ class PMEngine:
         project_root = self.project_root
         spec_dir = Path(project_root) / "spec" / "changes" / spec_name
         sup_path = spec_dir / "SUPERSEDED.md"
+        # [fenix-ignore:cca113c3eaca] 全表扫描实际开销为一次 iterdir+逐目录 stat（read_text 仅对真实含 SUPERSEDED.md 的目录触发，实践中极少数），数百规模为亚毫秒级且未实测瓶颈；短窗缓存会把陈旧窗口双向外溢进派发拦截门（新收敛 spec 窗口内多派一次、已收敛 spec 恢复晚一个窗口）并引入并发面，风险大于 info 级收益。
         scan = _scan_superseded_docs(project_root)
         peers = _superseded_name_peers(spec_name, scan)
         named_by = [
@@ -2456,9 +2457,24 @@ class PMEngine:
     # ── 修复申报受理指纹门（judge-repair-claim-gate / design D1-D2）──────
 
     def _read_fix_impl_result_for_gate(self, fix_spec_name: str):
-        """fix SPEC 实现者结果（探针标注取数源）：verify-progress 快照优先，
+        """fix SPEC 实现者结果（探针标注取数源）：verify-progress 快照优先
+        （spec 戳严格校验，对齐 _read_impl_result_for_gate 门禁读点口径），
         共享结果文件（spec 戳门，``_read_implementer_result``）兜底；均缺
         返回 None。"""
+        # 路径安全守卫（code-review item 8959c390b719，对齐
+        # _check_superseded_convergence / _write_impl_result_snapshot 同款守卫）：
+        # fix_spec_name 直接内插 verify-progress/<名>/ 探测路径，含路径分隔符
+        # 或 '..' 分量的名字会把读取引到快照目录之外。不安全名直接走共享
+        # 文件兜底（其路径固定、spec 名仅用于 stamp 比对）。
+        from core.pm_engine.verification.serving import _spec_name_path_error
+
+        unsafe_reason = _spec_name_path_error(fix_spec_name)
+        if unsafe_reason:
+            self.logger.warning(
+                "pm_engine",
+                f"fix 实现者结果快照跳过（不安全名）'{fix_spec_name}': {unsafe_reason}",
+            )
+            return self._read_implementer_result(fix_spec_name)
         snapshot = (
             self.project_root / ".fenix" / "verify-progress"
             / fix_spec_name / "impl-result.json"
@@ -2466,7 +2482,21 @@ class PMEngine:
         try:
             data = json.loads(snapshot.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return data
+                # 快照 stamp 严格校验（code-review item 8959c390b719，同
+                # _read_impl_result_for_gate fail-closed 口径）：畸形/残留/
+                # 错位快照不得被采信为 fix SPEC 的探针申报——stamp 缺失或不符
+                # （不符另记 WARNING）一律回落共享结果文件（其自身另有 spec 戳门）。
+                stamped = data.get("spec")
+                if isinstance(stamped, str) and stamped and stamped != fix_spec_name:
+                    self.logger.warning(
+                        "pm_engine",
+                        f"Ignoring stale impl-result snapshot {snapshot}: "
+                        f"spec='{stamped}' != '{fix_spec_name}'",
+                    )
+                elif data.get("spec") == fix_spec_name:
+                    return data
+        # UnicodeDecodeError 补捕（对齐 _read_impl_result_for_gate 同款先例）：
+        # 结果文件来自 agent（半受信输入），损坏含非 UTF-8 字节时异常不得穿透
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             pass
         return self._read_implementer_result(fix_spec_name)
@@ -5242,9 +5272,12 @@ class PMEngine:
                 "pm_engine", f"Dependency '{dep_name}' not found for '{spec_name}'"
             )
         else:
+            # 接受态清单由常量动态拼装（code-review item b0560f051cfe）：
+            # 文案随 DEPENDENCY_ACCEPTED_STATUSES 单点演进，杜绝双清单漂移。
             self.logger.info(
                 "pm_engine",
-                f"'{spec_name}' blocked: dependency '{dep_name}' is '{dep_status}' (need done/pushed/implemented/verified)",
+                f"'{spec_name}' blocked: dependency '{dep_name}' is '{dep_status}' "
+                f"(need {'/'.join(DEPENDENCY_ACCEPTED_STATUSES)})",
             )
         return False
 
