@@ -262,7 +262,10 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
     # _commit_archived 单源化口径一致；拆分前不得改变任一返回形态的键集合。
     from core.agent_runner.liveness import AGENT_TERMINATE_GRACE_SECONDS
     # SPEC_DELETE_STOP_WAIT_TOTAL_SECONDS 已在模块顶层导入（测试可 patch 覆盖）
-    from .admin_actions import running_run_ids_for_spec
+    from .admin_actions import (
+        RUN_SCAN_INTERRUPTED_SENTINEL,
+        running_run_ids_for_spec,
+    )
     proot = Path(project_root)
     # 防穿越（code-review item 8d9727c5ef7a）：spec 名拼进 spec/changes/<spec>
     # 与 spec/archive/<spec>-<Unix秒>（下方 shutil.move）前先过 kebab-case
@@ -309,20 +312,33 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
                 "pending": None,
                 "stopped": None,
             }
-        # 有在跑 agent → 经回调请求停止，有界等待终态
-        initial_running_count = len(running_ids)
-        try:
-            stop_callback(running_ids)
-        except Exception as e:
-            return {
-                "found": True,
-                "running": True,
-                "archived": False,
-                "archive_path": None,
-                "error": f"停止回调执行失败: {e}",
-                "pending": running_ids,
-                "stopped": 0,
-            }
+        # 哨兵甄别（code-review item 8a4860e16442）：runs 目录扫描中断时
+        # running_run_ids_for_spec 返回 RUN_SCAN_INTERRUPTED_SENTINEL 单元素
+        # 保守哨兵列表，哨兵不是真实 run 产物 stem——不得作为 run_id 传给
+        # stop_callback（对不存在的 run 徒劳终止），也不得进入 pending 外显
+        # 或「N 个 run」计数文案。哨兵在场仍按「未知即有在跑」保守不删除：
+        # 下方等待循环对哨兵恒判非空、只会走到超时专用文案，不放行删除。
+        # 哨兵在场且无真实 run 时跳过回调（无可终止对象），等待循环照常有界
+        # 重扫：扫描恢复且确认无在跑 → 放行删除；扫描持续失败 → 走超时分支
+        # 的「扫描失败无法确认」专用文案，保守不删除（既有 fail-closed 不变）
+        real_running_ids: list = [
+            rid for rid in running_ids if rid != RUN_SCAN_INTERRUPTED_SENTINEL
+        ]
+        initial_running_count = len(real_running_ids)
+        if real_running_ids:
+            # 有真实在跑 agent → 经回调请求停止，有界等待终态
+            try:
+                stop_callback(real_running_ids)
+            except Exception as e:
+                return {
+                    "found": True,
+                    "running": True,
+                    "archived": False,
+                    "archive_path": None,
+                    "error": f"停止回调执行失败: {e}",
+                    "pending": real_running_ids,
+                    "stopped": 0,
+                }
         # 有界等待：每 AGENT_TERMINATE_GRACE_SECONDS 轮询一次，总上限。
         # 在跑判定每轮复用 running_run_ids_for_spec（code-review item
         # 4b5e9fa50b3a：与初始判定单源同口径，不内联重写末行终态判定；
@@ -351,18 +367,34 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
             running_ids = running_run_ids_for_spec(proot, spec)
         if running_ids:
             # 超时仍有 run 未终止 → 返回失败，不改 STATE/目录
+            # 超时形态同样先剔哨兵（code-review item 8a4860e16442）：pending
+            # 不外显哨兵字符串、stopped 差值不把哨兵当真实 run；哨兵在场时
+            # error 改用「扫描失败无法确认在跑状态」专用语义（等待窗口内扫描
+            # 始终未恢复，无法证明无在跑），混有真实 run 时附已知计数。
+            timeout_scan_interrupted = (
+                RUN_SCAN_INTERRUPTED_SENTINEL in running_ids
+            )
+            real_pending: list = [
+                rid for rid in running_ids if rid != RUN_SCAN_INTERRUPTED_SENTINEL
+            ]
+            if timeout_scan_interrupted:
+                timeout_error = "runs 目录扫描失败，无法确认在跑状态，保守不删除"
+                if real_pending:
+                    timeout_error += f"（已知仍有 {len(real_pending)} 个 run 未终止）"
+            else:
+                timeout_error = f"等待超时仍有 {len(running_ids)} 个 run 未终止"
             return {
                 "found": True,
                 "running": True,
                 "archived": False,
                 "archive_path": None,
-                "error": f"等待超时仍有 {len(running_ids)} 个 run 未终止",
-                "pending": running_ids,
+                "error": timeout_error,
+                "pending": real_pending,
                 # 已终止计数 = 回调前在跑数 - 复查后仍未终止数（code-review
                 # item d09db0e81f6a：硬编码 0 与「已停止计数」语义不符）
                 # 复查是全量重扫，等待窗口内新派发的 run 可能混入，钳 0
                 # 防止负值（code-review item c1a66669c252）
-                "stopped": max(0, initial_running_count - len(running_ids)),
+                "stopped": max(0, initial_running_count - len(real_pending)),
             }
         # 全部已终止，继续正常删除流程
 
