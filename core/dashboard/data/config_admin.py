@@ -246,10 +246,14 @@ def _echo_agents_view(config: dict) -> dict:
     # 不展示运行时永不生效的原始值（对齐 impl_run_budget_max 经归一化回显的
     # 既有范式；_echo_agents_int_keys 对 float 不透传，本键须在此单独回显）
     _tcr = agents_section.get("token_conserve_ratio")
+    # code-review item 7251d4be73d4：超长 int（10**400，YAML/JSON 均可产生）
+    # 经 float() 抛 OverflowError 使读接口 500——对齐写路径前置校验（item
+    # 44501f66912b）口径：int 不转 float 直接比较（int 在 (0,1] 恰为 1，语义
+    # 逐值等价；inf/nan 比较恒 False 照旧判非法）
     if (
         isinstance(_tcr, (int, float))
         and not isinstance(_tcr, bool)
-        and 0.0 < float(_tcr) <= 1.0
+        and 0 < _tcr <= 1
     ):
         out["token_conserve_ratio"] = float(_tcr)
     # fix-agent-lane-efficiency D1：子代理模型覆盖键回显（str 剥空白，非法类型
@@ -429,10 +433,12 @@ def _managed_key_sources(raw: dict) -> dict:
         # project（脏值读侧回退缺省 None 不标 project，徽标与展示值不矛盾，
         # 对齐上方 impl_run_budget_max 同口径）
         _tcr_src = agents_raw.get("token_conserve_ratio")
+        # code-review item 1285d44ecfc8：同 item 7251d4be73d4——超长 int 经
+        # float() 抛 OverflowError，去 float() 直接比较（与写路径校验同口径）
         if (
             isinstance(_tcr_src, (int, float))
             and not isinstance(_tcr_src, bool)
-            and 0.0 < float(_tcr_src) <= 1.0
+            and 0 < _tcr_src <= 1
         ):
             sources["agents.token_conserve_ratio"] = "project"
         # fix-provider-transient-backoff（D6）：瞬断治理五键显式定义 → project
