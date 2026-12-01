@@ -252,11 +252,13 @@ def promote_drafted(
     title_violations = _lint_title(project_root, spec_name, logger)
     # 1.5 步判定目录缺失：两项 lint 对缺失目录必返回空（fail-open），此处
     # 显式合成违规条目交由第 4 步统一处理（写前复查 + error 直写 + violations 返回）
+    dir_missing_violation = None
     if spec_dir_missing:
-        violations = [
+        dir_missing_violation = (
             f"SPEC 目录缺失：spec/changes/{spec_name}/ 不存在"
-            "（STATE 残留或归档竞态遗留），三项晋升 lint 门禁无法执行",
-        ] + list(violations)
+            "（STATE 残留或归档竞态遗留），三项晋升 lint 门禁无法执行"
+        )
+        violations = [dir_missing_violation] + list(violations)
 
     # 4. 违规判定：有违规 → 写 STATE error + 返回失败
     # 合并式只在此合成一次（含目录缺失合成条目，已在上一步拼入 violations
@@ -265,8 +267,20 @@ def promote_drafted(
     all_violations = violations + tasks_violations + title_violations
     if violations or tasks_violations or title_violations:
         msgs = []
-        if violations:
-            msgs.append("Deliverables 声明 lint 未通过：" + "；".join(violations))
+        # 目录缺失合成条目（1.5 步拼入 violations 头部）自带完整句式，归因
+        # 在「SPEC 目录已缺失」而非 Deliverables 声明形态——单列成段组装，
+        # 不并入 Deliverables lint 前缀段（code-review item 758a4bd17467，
+        # 避免人工按声明整改方向排查无果）。violations 本体不动（仍含合成
+        # 条目），下方 all_violations 各失败分支返回清单不漂移的口径不变。
+        deliverable_violations = [
+            v for v in violations if v != dir_missing_violation
+        ]
+        if dir_missing_violation:
+            msgs.append(dir_missing_violation)
+        if deliverable_violations:
+            msgs.append(
+                "Deliverables 声明 lint 未通过：" + "；".join(deliverable_violations)
+            )
         if tasks_violations:
             msgs.append(TASKS_LINT_MSG_PREFIX + "：" + "；".join(tasks_violations))
         if title_violations:
@@ -414,6 +428,7 @@ def _lint_title(project_root: Path, spec_name: str, logger) -> list:
     活跃 `.spec.yaml` yaml.safe_load 后 `title` 为非空 str 即通过（判定谓词
     与读侧单点 core/dashboard/data/spec_docs.read_spec_title 同源——晋升时
     change 目录必在活跃侧，无需归档回退）；文件缺失 / YAML 解析失败 /
+    顶层非映射（标量/列表损坏形态，末行追加处方不适用，须重建）/
     值空白 / 非 str → 违规。机械网取 fail-closed 而非 `_lint` 族的
     fail-open：本门职责正是兜住「读侧证明不了 title 存在」的一切形态
     （提示词级纪律的会话快照盲区），异常放行等于门空转；补写一行即自愈，
@@ -446,6 +461,17 @@ def _lint_title(project_root: Path, spec_name: str, logger) -> list:
             raw = data.get("title")
             if isinstance(raw, str) and raw.strip():
                 return []
+        if not detail and data is not None and not isinstance(data, dict):
+            # 顶层非映射（整文件为标量/列表的损坏形态，code-review item
+            # 7238f649c7d3）：_TITLE_PRESCRIPTION 的「末行追加 title: 行」
+            # 对非映射顶层不成立（追加后 safe_load 仍非映射或解析失败），
+            # 故不走末行统一处方拼接，单列文案指引重建结构自愈。
+            return [
+                ".spec.yaml 顶层非映射结构（整文件为标量/列表的损坏形态）；"
+                "处方不适用，请重建 .spec.yaml 为键值映射"
+                "（含 title: <5-25字中文标题> 行），"
+                "保存后由 30 分钟周期扫描自动重试晋升"
+            ]
         if not detail:
             detail = "title 字段缺失、为空白或非字符串"
     return [f"{detail}；{_TITLE_PRESCRIPTION}"]
