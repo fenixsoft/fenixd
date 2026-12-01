@@ -565,8 +565,9 @@ def stop_daemon(root: str | None = None) -> dict:
       unit 被手工卸载）：
         ②' 保留既有直接信号链——经 /proc 定位向该项目 daemon 发 SIGTERM。
         `systemctl stop` 对未启动 unit 是 no-op，不能以此谎报成功。
-      两条轨共用 ③④ 与 ⑤ 清除 `.fenix/stop`（无论成败；hosted 补杀过
-        SIGKILL 时延后到 unit 复核 inactive——Restart=on-failure 在 RestartSec
+      两条轨共用 ③④ 与 ⑤ 清除 `.fenix/stop`（无论成败；凡补杀过
+        SIGKILL——含 systemctl 不可用降级轨——延后到 unit 复核 inactive
+        （item 238a79832d58）：Restart=on-failure 在 RestartSec
         后拉回 supervisor，早清挡板会让拉回方重新拉起 daemon）。
     幂等：`is_running` 为假时直接返回 was_running=False，不写 stop 文件。
     tmux kill-session 兜底已退役（tmux 承载退役，无回退）。
@@ -717,8 +718,10 @@ def stop_daemon(root: str | None = None) -> dict:
                 kill_errors.append(
                     "无法定位停止目标（/proc 不可用）且项目仍判定为运行中，daemon 可能未退出"
                 )
-        # ⑤ 清除 stop（无论成败）。hosted 且补杀过 SIGKILL 时先复核 unit 已
-        # 进入 inactive 再清（item 671b62a5d8ee）：SIGKILL 属非干净退出，
+        # ⑤ 清除 stop（无论成败）。凡补杀过 SIGKILL 即先复核 unit 已
+        # 进入 inactive 再清（item 671b62a5d8ee；门条件不限 hosted——
+        # systemctl 不可用降级轨同样补杀过 SIGKILL，一并纳入复核，
+        # item 238a79832d58）：SIGKILL 属非干净退出，
         # Restart=on-failure 会在 RestartSec 后拉回 supervisor，早于该窗口清
         # 挡板＝拉回的 supervisor 见不到 stop 重新拉起 daemon，停止语义被静默
         # 反转；且 SIGKILL 后 unit 先落 failed/排程重启，立即 is-active 会把
@@ -726,7 +729,7 @@ def stop_daemon(root: str | None = None) -> dict:
         # 活跃或状态不可判（SystemdHostingError）时保留挡板并计入 error——
         # 拉回的 supervisor 见挡板 exit 0 自退（on-failure 不拉回），残留挡板
         # 由 start_daemon 入口的陈旧标记清理兜底。
-        if hosted and sigkilled:
+        if sigkilled:
             time.sleep(STOP_UNIT_RECHECK_RESTART_SEC)
             unit_recheck_deadline = time.monotonic() + 10
             stop_flag_clearable = False
