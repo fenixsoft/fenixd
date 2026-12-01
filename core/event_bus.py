@@ -1592,11 +1592,23 @@ class EventBus:
         与 ``_known_specs`` 共用同一轮读数。名单判据：status=drafted（None
         归一口径同 ``_diff_specs``）且 STATE error 含
         ``_TASKS_LINT_WAKE_PHRASE``（子串匹配，见常量注释）。整体替换字典
-        对象——status 推进/错误清除的 spec 自然出名单；空读降级（STATE 被
-        外部截断/清空）时保留既有名单待下一轮确认，与 ``_diff_specs`` 的
-        空读守卫同口径。
+        对象——status 推进/错误清除的 spec 自然出名单；空读降级分档（与
+        ``_diff_specs`` 空读守卫同口径）：疑似截断/清空保留既有名单待下一轮
+        确认（有意保守）；``_empty_changes_registry()`` 判定合法空态（全新
+        空项目/全部 SPEC 已归档，code-review item f00dbaa944ac）时收敛清空
+        三表——此刻已无任何非空 diff 轮可刷新名单，滞留名单会使 watch 每
+        2s 对已归档 spec 持续做 tasks.md checksum 巡检（对齐快照守卫
+        「读数确认后放行收敛」语义）。
         """
         if not current_specs:
+            if self._empty_changes_registry():
+                # 合法空态收敛：_tasks_wake_list 整体替换空字典（写侧既有
+                # 契约同形）；checksums/read_failed 用 clear() 就地清空——
+                # 单操作 C 级原子调用，不与 watch 单写线程的无锁单操作写
+                # （登记/更新/增删）交错产生读改写竞态，表对象身份不变。
+                self._tasks_wake_list = {}
+                self._tasks_wake_checksums.clear()
+                self._tasks_wake_read_failed.clear()
             return
         wake: Dict[str, dict] = {}
         for name, entry in current_specs.items():
@@ -1868,8 +1880,9 @@ class EventBus:
             )
             # tasks.md 唤醒名单随每轮 diff 刷新（evo-promotion-lint-wakeup
             # 2.1）：与 _known_specs 同一读数、同一临界区，整体替换名单；
-            # 空读降级轮不刷新（_refresh_tasks_wake_list 自守卫，口径同快照
-            # 保留既有名单待下一轮确认）。
+            # 空读降级轮不按读数刷新（_refresh_tasks_wake_list 自守卫：
+            # 疑似截断保留名单待下一轮确认、合法空态收敛清空，口径同
+            # _diff_specs 空读守卫）。
             self._refresh_tasks_wake_list(current_specs)
 
         # Hook 分发（锁外，code-review item 592f948a8b25）：锁内只采集事件，
@@ -1972,11 +1985,24 @@ class EventBus:
         # （_snapshot_baseline docstring 记录的 2026-09-07 连环触发事故形态）。
         # 此处保留既有快照、跳过本轮 diff 与快照重写，待下一轮读数确认。
         if not current_specs:
-            self.logger.warning(
-                "event_bus",
-                "STATE.md 读出空段（可能被外部截断/清空）：跳过本轮 diff，"
-                "保留既有快照待下一轮确认",
-            )
+            # 空态二义消解（code-review item 0faeabb6ae06）：与
+            # _update_known_state 的 755406bad371 同款口径，复用
+            # _empty_changes_registry() 区分合法空态（全新空项目/全部 SPEC
+            # 已归档，debug 降级）与疑似截断/清空（维持 warning）——消歧助手
+            # 已在场却只被两条空读路径之一消费，会让 STATE 恒为空的项目每轮
+            # 全扫重复重刷文案与真实原因相反的误导告警。
+            if self._empty_changes_registry():
+                self.logger.debug(
+                    "event_bus",
+                    "STATE.md 读出空段：spec/changes 无在册 SPEC，"
+                    "按合法空态处理（跳过本轮 diff，守卫口径不变）",
+                )
+            else:
+                self.logger.warning(
+                    "event_bus",
+                    "STATE.md 读出空段（可能被外部截断/清空）：跳过本轮 diff，"
+                    "保留既有快照待下一轮确认",
+                )
             return [], [], [], []
 
         # Check for new or changed SPECs
