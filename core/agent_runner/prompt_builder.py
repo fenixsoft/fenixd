@@ -1371,7 +1371,13 @@ class PromptBuilder:
             "收工。merge-back 成功后框架侧车道会对增量自动重审，你 **MUST NOT** "
             "自己跑 ocr。\n"
         )
-        return "".join(lines)
+        # 聚合总量再截断（code-review item baceba51c93f）：单条 600 字上限只
+        # 约束逐条 finding 的 content，条数不设限——findings 与 code-fix
+        # {items} 的 description/suggestion 同源（审查 agent 自由文本产物），
+        # 跨条目叠加总量随条目数线性膨胀。与 code-fix 车道（de15b8f3f03e）/
+        # evolution 车道（6ca1fec001f5）聚合截断先例同口径：对渲染后段落整体
+        # 再过一次 _bounded_evidence，保证本段注入长度有界；上限内原样返回。
+        return _bounded_evidence("".join(lines))
 
     def _quality_gates_section(self, spec_name: str) -> str:
         """质量门禁落盘契约段（add-quality-gates-visibility，任务 3.1）。
@@ -1636,6 +1642,13 @@ class PromptBuilder:
             return ""
         if not content:
             return ""
+        # 注入体量上限（code-review item 91d1cebc5009）：地图全文 f-string
+        # 注入 planner prompt 原无上限——地图由项目声明生成器产出（写侧同样
+        # 无尺寸约束），大仓多入口项目输出可随入口数线性膨胀，复现 2026-10-24
+        # evidence 撑爆提示词（API 400 prompt_too_long 首轮即拒）同型故障。
+        # 复用 _bounded_evidence 单源截断（20 万字符上限＋截断注记），与同文件
+        # todo_md/evidence/code-fix items 注入面既有口径对齐；上限内原样返回。
+        content = _bounded_evidence(content)
         return (
             f"\n\n## 路由地图（已知入口索引、非穷尽清单）\n\n"
             f"{content}\n\n"
