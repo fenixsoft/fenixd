@@ -730,7 +730,15 @@ def _verify_verdict_evidence(pipeline, spec_name: str, retry_judge: bool = False
             if dedup is not None and dedup.get("ok") is False:
                 # 场景级回炉闭环收口：与首轮/重合成轮共用单源实现
                 return _rejection_closure(pipeline, spec_name, report2, dedup, "（重试轮）")
-            return _adopt_report(pipeline, spec_name, report2, "裁决重试")
+            _ret = _adopt_report(pipeline, spec_name, report2, "裁决重试")
+            # 重派 run 归因带出（code-review item d1ca2a793956）：被采纳的
+            # 裁决产物实由本轮重派 judge（re_judge）产出——主路径采纳尾段以
+            # verdict_judge_run 记账（tester_run/trigger_run_id），不带出会
+            # 错位到白跑的首轮 run（与 _read_verdict_failclosed 内部重派已
+            # 修复的 1f072888eb4d 口径对齐）。
+            if isinstance(_ret, dict):
+                _ret["dispatch_run_id"] = getattr(re_judge, "run_id", None)
+            return _ret
         # 真·二次违规（重试确实发生）：violations 携带 validate_report 原始明细，
         # 由调用方按既有语义处置（blocked + verdict_evidence_invalid 告警）。
         pipeline._context.logger.error(

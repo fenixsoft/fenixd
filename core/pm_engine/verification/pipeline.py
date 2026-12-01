@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 # judge-scenario-repair：judge 原地场景修复预算（_SCENARIO_REPAIR_MAX_ROUNDS）
 # 单点定义见 core.state_machine（与 escalation.py 同源，防两侧调参漂移）。
@@ -1166,14 +1167,48 @@ class VerificationPipeline:
             return
         if cause in ("dispatch_frozen", "dispatch_cancelled"):
             # ── 让位语义（design D2 / fix-verdict-retry-misattribution）──
-            # frozen 门/取消旗标 = 人工已接管：零写入（不 update_spec——不写
-            # status/error、不触 _cancelled_hold）、不发任何人工升级告警；
-            # 留痕已在上游方法内以 INFO 完成，此处补充采纳侧结论供日志对账。
+            # frozen 门/取消旗标 = 人工已接管：不发任何人工升级告警；留痕已在
+            # 上游方法内以 INFO 完成，此处补充采纳侧结论供日志对账。
+            # hold 标记持久化（code-review item 21d58d557f9b）：与首派 judge
+            # 车道 _yield_on_agent_failure 及 _read_verdict_failclosed 的
+            # fail-closed 重派路径（同文件 1560-1586）对齐同一写字段集合——
+            # frozen → mark_frozen_hold（不落 _frozen_hold 则解冻后
+            # unfreeze_spec 的续做判定不触发，b7f86878b739）；cancelled →
+            # error + _cancelled_hold（fix-cancel-holdstate-recovery D1：不落
+            # 标记则恢复链路 event_bus 派发早退/admin_monitor 取消保持/
+            # unfreeze 续做判定不按人工接管语义处置，可能对刚被取消/冻结的
+            # spec 直接自动重派）。此前本车道仅 INFO 留痕零写入，与同一函数
+            # 调用链内首派车道让位持久化语义分叉——重派 judge（常态 15-50
+            # 分钟）期间的人工冻结/取消不带 hold 标记。
+            if cause == "dispatch_frozen":
+                # frozen 分支与 _yield_on_agent_failure 同口径：mark_frozen_hold
+                # 不改 status、不清锚点（保持原状），无 _discard_if_not_testing
+                # 前置（冻结语义对任何当前状态成立）。
+                self._context.state_machine.mark_frozen_hold(
+                    spec_name,
+                    "judge 重派因 spec 冻结让位（进度保全，解冻后续做）",
+                )
+            else:
+                # cancelled 分支与 _yield_on_agent_failure 同款写盘前状态复核：
+                # 窗口内 spec 已漂移出 testing（admin 冻结/改态）时静默让位
+                # 不落盘（判据已 DEBUG 留痕），不在漂移态留 _cancelled_hold
+                # 幽灵标记。
+                if _discard_if_not_testing(self, spec_name, None, "dispatch_cancelled"):
+                    return
+                self._context.state_machine.update_spec(
+                    spec_name,
+                    {
+                        "error": "run 被人工取消（judge 重派车道让位）",
+                        # 取消保持持久标记（fix-cancel-holdstate-recovery D1）。
+                        "_cancelled_hold": True,
+                    },
+                )
             self._context.logger.info(
                 "pm_engine",
                 f"裁决证据校验重试派发被"
                 f"{'取消旗标' if cause == 'dispatch_cancelled' else 'frozen 门'}"
-                f"拦截 '{spec_name}' — 让位：spec 保持 testing 原状，"
+                f"拦截 '{spec_name}' — 让位："
+                f"{'已落 cancel hold 标记' if cause == 'dispatch_cancelled' else '已落 frozen hold 标记'}，"
                 f"不写 blocked、不发告警（cause={cause}）",
             )
             return
@@ -2735,7 +2770,9 @@ class VerificationPipeline:
                 retry_at = int(time.time()) + _SCENARIO_REPAIR_REVERIFY_DELAY_SECONDS
                 retry_iso = from_epoch(retry_at).isoformat()
                 _schedule_scenario_repair_reverify(self, spec_name)
-                self._context.state_machine.update_spec(
+                # 返回值核对（code-review item 4c676401654b，对齐同文件
+                # 0e6e822b6a92 写点惯例）：False = 条目缺失/原子写失败。
+                if self._context.state_machine.update_spec(
                     spec_name,
                     {
                         "error": (
@@ -2744,13 +2781,23 @@ class VerificationPipeline:
                         ),
                         SCENARIO_REPAIR_EXHAUSTED_FIELD: 1,
                     },
-                )
-                self._context.logger.warning(
-                    "pm_engine",
-                    f"'{spec_name}' judge 场景修复预算耗尽 "
-                    f"（{_SCENARIO_REPAIR_MAX_ROUNDS} 轮）— 已排程重验"
-                    f"（{retry_iso}），不再重入",
-                )
+                ):
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' judge 场景修复预算耗尽 "
+                        f"（{_SCENARIO_REPAIR_MAX_ROUNDS} 轮）— 已排程重验"
+                        f"（{retry_iso}），不再重入",
+                    )
+                else:
+                    # 写盘失败对账：排程定时器已落但耗尽计数未持久——下轮
+                    # 受理门按未耗尽放行重入，不落「已排程重验」宣称性日志
+                    # （dashboard 不再显示与盘上状态不符的陈旧信息）。
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' judge 场景修复预算耗尽排程写盘失败："
+                        f"update_spec 返回 False（条目缺失/原子写失败）— "
+                        f"排程已落、error/计数未落盘，下轮按未耗尽重入",
+                    )
             else:
                 # 再次耗尽（已给过一次重验仍不收敛）：走既有升级通道呼叫人工，
                 # 保持 testing，不排程（升级通道见 _escalate_scenario_repair_exhausted）。
@@ -2758,7 +2805,10 @@ class VerificationPipeline:
                 # 非 testing 时 DEBUG 丢弃并结束，不覆写较新状态、不误发升级。
                 if _discard_if_not_testing(self, spec_name, None, "scenario-repair-exhausted"):
                     return True
-                self._context.state_machine.update_spec(
+                # 返回值核对（code-review item 4c676401654b，同上）：False 时
+                # WARNING 留痕并跳过「已升级人工」宣称性日志（升级告警通道
+                # _escalate_scenario_repair_exhausted 不受写盘成败影响）。
+                if self._context.state_machine.update_spec(
                     spec_name,
                     {
                         "error": (
@@ -2766,12 +2816,19 @@ class VerificationPipeline:
                             f"且重验后仍不收敛 — 升级人工裁决，spec 保持 testing"
                         ),
                     },
-                )
-                self._context.logger.error(
-                    "pm_engine",
-                    f"'{spec_name}' judge 场景修复预算再次耗尽 "
-                    f"（{_SCENARIO_REPAIR_MAX_ROUNDS} 轮）— 升级人工，不再排程",
-                )
+                ):
+                    self._context.logger.error(
+                        "pm_engine",
+                        f"'{spec_name}' judge 场景修复预算再次耗尽 "
+                        f"（{_SCENARIO_REPAIR_MAX_ROUNDS} 轮）— 升级人工，不再排程",
+                    )
+                else:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' judge 场景修复预算再次耗尽写盘失败："
+                        f"update_spec 返回 False（条目缺失/原子写失败）— "
+                        f"error 未落盘，升级告警通道照常",
+                    )
                 _escalate_scenario_repair_exhausted(self, spec_name)
             return True
         # ── fix-judge-budget-counters-alignment D1：修复通道受理门（无修复
@@ -2821,7 +2878,11 @@ class VerificationPipeline:
             # 本无周期驱动达成。停泊原因经 error 留痕（dashboard/人工核查面），
             # 退出锚点三处：人工处置（unfreeze）、新修复 run 落地、场景集
             # 变更（state_machine 咽喉接线，见 unfreeze_spec/update_spec）。
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 4c676401654b，同上）：停泊位写盘
+            # 失败时 spec 实际仍处无停泊位的无驱动 testing 态（正是
+            # evo-pure-attribution-parking-recovery-guard 要避免的形态），
+            # MUST NOT 落「已停泊」宣称性日志。
+            if self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "error": (
@@ -2832,14 +2893,21 @@ class VerificationPipeline:
                     ),
                     FROZEN_HOLD_FIELD: True,
                 },
-            )
-            self._context.logger.warning(
-                "pm_engine",
-                f"'{spec_name}' 修复预算已耗尽，转纯归因停泊 — 拒收 judge "
-                f"scenario-repaired 申报（场景文件不改写、不重入执行，"
-                f"test-defect 仅记录于裁决产物；停泊退出锚点：人工处置/"
-                f"新修复 run 落地/场景集变更）",
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 修复预算已耗尽，转纯归因停泊 — 拒收 judge "
+                    f"scenario-repaired 申报（场景文件不改写、不重入执行，"
+                    f"test-defect 仅记录于裁决产物；停泊退出锚点：人工处置/"
+                    f"新修复 run 落地/场景集变更）",
+                )
+            else:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 纯归因停泊位写盘失败：update_spec 返回 "
+                    f"False（条目缺失/原子写失败）— FROZEN_HOLD_FIELD/error "
+                    f"未落盘，spec 仍处无停泊位 testing 态",
+                )
             return True
         # ── judge-repair-scenario-writeback-gate D1/D2：受理预检（fail-closed
         # 整批结构校验门）──
@@ -2866,7 +2934,9 @@ class VerificationPipeline:
                 return True
             _record_repair_claim(self, spec_name, rejected=True)
             reject_detail = "；".join(precheck_errors[:3])
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 4c676401654b，同上）：False 时
+            # WARNING 留痕并跳过「已拒收」宣称性日志。
+            if self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "error": (
@@ -2876,14 +2946,21 @@ class VerificationPipeline:
                         "testing，按错误清单定向重修后重新申报"
                     ),
                 },
-            )
-            self._context.logger.warning(
-                "pm_engine",
-                f"'{spec_name}' judge scenario-repaired 申报被写端校验门拒收 "
-                f"（共 {len(precheck_errors)} 条违规，场景集不收编、不重入执行）: "
-                f"{reject_detail}",
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' judge scenario-repaired 申报被写端校验门拒收 "
+                    f"（共 {len(precheck_errors)} 条违规，场景集不收编、不重入执行）: "
+                    f"{reject_detail}",
+                )
+            else:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 写端校验拒收写盘失败：update_spec 返回 "
+                    f"False（条目缺失/原子写失败）— error 未落盘，保持 testing",
+                )
             return True
+        freeze_except_reason = None
         try:
             # judge-repair-scenario-writeback-gate D3：受理采纳成对落盘——
             # pair_writeback=True 要求受理采纳写回满足成对纪律（备份与主文件
@@ -2899,6 +2976,13 @@ class VerificationPipeline:
                 f"修复轮场景冻结记账跳过 '{spec_name}'（异常不阻断）: {e}",
             )
             freeze_result = None
+            # 异常面记账（code-review item c53b006d9770）：写回异常与下方
+            # freeze_skipped 早退同语义面——异常若发生在冻结写回落盘之前，
+            # 盘上仍是 judge 修复前旧集，重入轮消费的并非 judge 修复集（
+            # 「修复集未实际收编重执行」，与 1b66493bb66c 拒收口径对齐）。
+            # 此前异常路径落 freeze_result=None 被受理分支误计受理并发放
+            # 一次性修复豁免旗标，封顶治理口径被虚增侵蚀。
+            freeze_except_reason = f"{type(e).__name__}: {e}"
         if isinstance(freeze_result, dict) and freeze_result.get("aborted"):
             # ── 空集显式兜底（evo-planner-scenario-schema-alignment 3.7）──
             # judge 原地修复后场景集为空（写前预校验整批拒绝）：MUST 拒绝
@@ -2915,7 +2999,9 @@ class VerificationPipeline:
             # 写端校验拒收分支同口径。
             _record_repair_claim(self, spec_name, rejected=True)
             reject_detail = "、".join(freeze_result.get("rejected") or [])[:400]
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 4c676401654b，同上）：False 时
+            # WARNING 留痕并跳过「已拒收」宣称性日志。
+            if self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "error": (
@@ -2924,12 +3010,18 @@ class VerificationPipeline:
                         f"保持 testing 待人工/下轮处置: {reject_detail}"
                     ),
                 },
-            )
-            self._context.logger.error(
-                "pm_engine",
-                f"judge 场景修复后无合法场景 '{spec_name}' — 拒绝重入，"
-                f"0 场景不进入阶段2: {reject_detail}",
-            )
+            ):
+                self._context.logger.error(
+                    "pm_engine",
+                    f"judge 场景修复后无合法场景 '{spec_name}' — 拒绝重入，"
+                    f"0 场景不进入阶段2: {reject_detail}",
+                )
+            else:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 空集拒收写盘失败：update_spec 返回 False"
+                    f"（条目缺失/原子写失败）— error 未落盘，保持 testing",
+                )
             return True
         # code-review item 1b66493bb66c：早退形态判别——_apply_scenario_freeze
         # 在场景文件缺失/解析失败/顶层非列表三个早退路径返回带
@@ -2946,14 +3038,19 @@ class VerificationPipeline:
             if isinstance(freeze_result, dict)
             else None
         )
-        if freeze_skipped_reason:
+        if freeze_skipped_reason or freeze_except_reason:
             _record_repair_claim(self, spec_name, rejected=True)
+            _fail_reason = (
+                f"freeze_skipped={freeze_skipped_reason}"
+                if freeze_skipped_reason
+                else f"冻结写回异常: {freeze_except_reason}"
+            )
             self._context.logger.warning(
                 "pm_engine",
-                f"'{spec_name}' judge scenario-repaired 申报轮冻结早退"
-                f"（freeze_skipped={freeze_skipped_reason}，场景文件缺失/损坏，"
-                f"修复集未实际收编重执行）— 按拒收记账、不发修复豁免旗标，"
-                f"重入照常（损坏文件走 corrupt→env_blocked 升级）",
+                f"'{spec_name}' judge scenario-repaired 申报轮冻结收编失败"
+                f"（{_fail_reason}，修复集未确认收编重执行）— 按拒收记账、"
+                f"不发修复豁免旗标，重入照常"
+                f"{'（损坏文件走 corrupt→env_blocked 升级）' if freeze_skipped_reason else ''}",
             )
         else:
             # 受理：生命周期修复申报计数照常递增（受理与拒收均计，D3/D4 预算
@@ -5008,6 +5105,15 @@ class VerificationPipeline:
         # 第三元素=实际产出裁决产物的 judge run（重派成功时为 retry_judge，
         # code-review item 1f072888eb4d）：下游采纳尾段以它记账。
         verifier_result, verifier_status, verdict_judge_run = verdict_read
+        # 重派轮归因覆盖（code-review item d1ca2a793956）：_verify_verdict_evidence
+        # 在首轮产物不合规时内部经 run_planner 重派新 judge 并以重派轮产物完成
+        # 采纳（verdict_evidence 重试链），重派 run_id 经 dispatch_run_id 随
+        # 返回 dict 带出——下游采纳尾段（tester_run/trigger_run_id）以重派
+        # run 记账，不再错位到白跑的首轮 run（与上方 1f072888eb4d 修复口径
+        # 对齐；下游仅消费 run_id，轻量载体足够）。
+        _rerun_run_id = verdict_ret.get("dispatch_run_id")
+        if _rerun_run_id:
+            verdict_judge_run = SimpleNamespace(run_id=_rerun_run_id)
         # ── 阶段3+ 场景原地修复通道（judge-scenario-repair，见 _handle_scenario_repaired）──
         if self._handle_scenario_repaired(spec_name, verifier_status, _repair_depth):
             return
