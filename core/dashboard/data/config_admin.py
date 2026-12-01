@@ -1602,18 +1602,25 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         if not isinstance(merged.get("admin"), dict):
             merged["admin"] = {}
         existing_sr = merged["admin"].get("self_review")
-        if not isinstance(existing_sr, dict):
-            existing_sr = {}
-        sr = dict(existing_sr)
+        sr = dict(existing_sr) if isinstance(existing_sr, dict) else {}
+        _sr_applied = False
         for field in ("enabled", "read_todo"):
             if field in _self_review_patch and isinstance(_self_review_patch[field], bool):
                 sr[field] = _self_review_patch[field]
+                _sr_applied = True
         run_at = _self_review_patch.get("run_at")
         from core.config import ConfigLoader as _CL
 
         if _CL.is_valid_hhmm(run_at):
             sr["run_at"] = run_at
-        merged["admin"]["self_review"] = sr
+            _sr_applied = True
+        # 零子键命中不落空段（code-review item 4cdab7c197f1）：此前无条件回写
+        # 合并体，非法/未知子键全被丢弃时把空 {} 段落盘——_managed_key_sources
+        # 按 isinstance dict 存在性把该空段标为 project，设置页来源徽标与回显
+        # 缺省值矛盾。仅合法子键命中才写；存量已是 dict 时 merged 深拷贝已含
+        # 该段，无需回写。
+        if _sr_applied:
+            merged["admin"]["self_review"] = sr
     # add-code-review-agent-and-quality-tab：admin.code_review 受管子段（enabled
     # 严格 bool、max_files 正整数；非法值由 write_config 前置校验拒绝，此处只
     # 应用合法值——对齐 self_review 合并语义）。code-review item baa0aad69634：
@@ -1660,12 +1667,13 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         if not isinstance(merged.get("admin"), dict):
             merged["admin"] = {}
         existing_reg = merged["admin"].get("regression")
-        if not isinstance(existing_reg, dict):
-            existing_reg = {}
-        reg = dict(existing_reg)
+        # 零子键命中不落空段（code-review item 4cdab7c197f1，与 self_review
+        # 分支同款）：enabled 非 bool 被丢弃时不再把空 {} 段落盘；存量已是
+        # dict 时 merged 深拷贝已含该段，无需回写。
         if isinstance(_regression_patch.get("enabled"), bool):
+            reg = dict(existing_reg) if isinstance(existing_reg, dict) else {}
             reg["enabled"] = _regression_patch["enabled"]
-        merged["admin"]["regression"] = reg
+            merged["admin"]["regression"] = reg
     # add-settings-system-tab：admin.* 受管键合并（只动受管键，保留未知键）
     if "admin" in patch and isinstance(patch["admin"], dict):
         if not isinstance(merged.get("admin"), dict):
@@ -2604,9 +2612,34 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
     # 会原样透传），非 dict 子段在合并分支（isinstance dict 前置）被静默跳过致
     # sync 返回 ok 却未落盘——与顶层同款拒绝
     if isinstance(config_patch.get("admin"), dict):
-        for _nk in ("code_review", "code_review_fix"):
-            if _nk in config_patch["admin"] and not isinstance(config_patch["admin"][_nk], dict):
-                return fail(f"admin.{_nk} must be an object: {config_patch['admin'][_nk]!r}")
+        _adm = config_patch["admin"]
+        for _nk in ("code_review", "code_review_fix", "regression", "self_review"):
+            if _nk in _adm and not isinstance(_adm[_nk], dict):
+                return fail(f"admin.{_nk} must be an object: {_adm[_nk]!r}")
+        # code-review item 4cdab7c197f1：嵌套 admin.regression / admin.self_review
+        # 的 dict 子值补齐谓词前置校验——合并分支对非法子值是「跳过」语义，
+        # 缺此前置校验会退回 ok:true 静默丢弃（D7 同款缺口）。谓词与文案对齐
+        # _validate_merged_view 既有口径（enabled/read_todo 严格 bool、
+        # run_at 经 is_valid_hhmm；None 按「未提交」口径放行）。
+        _regp = _adm.get("regression")
+        if isinstance(_regp, dict):
+            _re = _regp.get("enabled")
+            if _re is not None and not isinstance(_re, bool):
+                return fail(f"admin.regression.enabled must be a boolean: {_re!r}")
+        _srp = _adm.get("self_review")
+        if isinstance(_srp, dict):
+            for _sk in ("enabled", "read_todo"):
+                _sv = _srp.get(_sk)
+                if _sv is not None and not isinstance(_sv, bool):
+                    return fail(f"admin.self_review.{_sk} must be a boolean: {_sv!r}")
+            _sra = _srp.get("run_at")
+            if _sra is not None:
+                from core.config import ConfigLoader as _CL
+
+                if not _CL.is_valid_hhmm(_sra):
+                    return fail(
+                        f"admin.self_review.run_at must be HH:MM (00:00-23:59): {_sra!r}"
+                    )
 
     # add-harness-adapter-layer 6.3：agent.harness 前置校验（tasks.md「同校验、
     # dsh 值保存被拦」）——合并分支对形态外值是跳过语义，缺此校验会退回 ok:true
