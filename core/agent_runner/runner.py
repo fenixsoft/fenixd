@@ -2227,8 +2227,15 @@ class AgentRunner:
 
         add-planner-efficiency（planner-generation-throttle 2.1）：配置键
         ``verify.planner_max_concurrent``。热更新生效——每次 run_planner
-        重新读配置，上限变化即重建 BoundedSemaphore（既有占位按新上限重计）。
+        重新读配置，上限变化即重建 BoundedSemaphore。
         返回 None 表示未开启节流（调用方不获取、直接派发）。
+
+        热更新权衡（code-review item 0c7a13607c46 登记）：重建不迁移旧实例
+        上的既有占位——旧信号量仍持槽在跑的 planner run 不占新实例槽位
+        （新实例以满槽启动），旧 run 全部收工之前实际并发 = 旧持槽数 +
+        新上限，可短暂越过新配置上限（如 2→1 时瞬时并发 3）。精确收敛需
+        记录旧实例内部计数并按差额构造补偿信号量，复杂度不划算：节流属
+        软保护、越限窗口仅为旧 run 剩余时长，按「注释登记不补偿」处置。
         """
         global _PLANNER_SEMAPHORE, _PLANNER_SEMAPHORE_LIMIT
         limit = self._get_config("verify.planner_max_concurrent", 0) or 0
@@ -2240,6 +2247,8 @@ class AgentRunner:
             return None
         with _PLANNER_SEMAPHORE_LOCK:
             if _PLANNER_SEMAPHORE is None or _PLANNER_SEMAPHORE_LIMIT != limit:
+                # 重建不迁移旧实例占位（权衡登记见 docstring）：过渡窗口内
+                # 实际并发可短暂越过新上限（旧持槽数 + 新上限）。
                 _PLANNER_SEMAPHORE = threading.BoundedSemaphore(limit)
                 _PLANNER_SEMAPHORE_LIMIT = limit
                 self.logger.info(
@@ -5968,7 +5977,11 @@ class AgentRunner:
         # attempt、不创建本 attempt 的 worktree；残留 worktree 按终态失败
         # 同语义清理。
         if self._cancel_is_requested(run_id):
-            meta = self._cancel_meta.get(run_id, {})
+            # 取键归一化（code-review item 1e67deafae83）：对齐 run_planner
+            # 排队取消收口（item 22156e558ea2）/ _planner_throttle_acquire
+            # （item e2bc9f6456fe）既有口径，旗标判定与 meta 取值收敛到同一
+            # base 键，防未来调用方传带 -a/-r 后缀 id 时 reason 静默退化空串。
+            meta = self._cancel_meta.get(self._normalize_run_id(run_id), {})
             st.cancel_reason = meta.get("reason", "")
             self.logger.warning(
                 "agent_runner",
@@ -9175,24 +9188,29 @@ class AgentRunner:
                         "agent_runner",
                         f"stall-budget-terminated 终态行落盘失败（不阻断判停收口）: {e}",
                     )
+            # dsh 会话归档登记（add-dsh-session-title-archive 3.3）：终态
+            # session_id 逐 attempt 登记进 base run_id 键下的列表
+            #（_register_dsh_session_id；fix-dsh-tidy-attempt-sessions：多次
+            # attempt 各 spawn 独立 dsh 会话，列表追加不覆盖）。置于 finally
+            # 内收尾（code-review item 1930eb601d4a）：原五条强杀 raise 之前
+            # 的函数体登记点覆盖不到轮询环 except 分支末尾的原样 re-raise——
+            # 异常在 finally 执行完毕后直接向外传播，控制流不再到达函数体
+            # 登记段，被崩溃终止的 run 已 spawn 的 dsh 会话漏归档（终态收尾
+            # _dsh_session_tidy_on_terminal 按「登记无键=从未 spawn」静默零
+            # 动作）。finally 对全部退出路径生效：cancel/frozen/stall/timeout/
+            # turn-limit 五条强杀收口与轮询环崩溃路径统一覆盖，且仍处五条
+            # raise 传播必经之路（item 184d64b6c0a6「上移到强杀 raise 之前」
+            # 的意图不回退）。reader_stuck 同口径守护（对齐下方
+            # observed_result）：读线程残留存活时不消费共享 last_result，
+            # None 占位走「键在值 None」WARN 面。None 一并登记（消费侧据此
+            # 留痕，区别于键不在=从未 spawn 的零动作）。登记幂等（同 id
+            # 去重）且纯观测（纯内存 dict 操作无 I/O），MUST NOT 影响任何
+            # 终态语义。
+            _kill_session_id = (
+                last_result.get("session_id")
+                if last_result and not reader_stuck else None)
+            self._register_dsh_session_id(run_id, _kill_session_id)
             # 产物文件可能因崩溃等遗留为"活动但不再增长"，清理时按时间淘汰即可
-
-        # dsh 会话归档（add-dsh-session-title-archive 3.3）：终态 session_id
-        # 逐 attempt 登记进 base run_id 键下的列表（_register_dsh_session_id；
-        # fix-dsh-tidy-attempt-sessions：多次 attempt 各 spawn 独立 dsh 会话，
-        # 列表追加不覆盖）。登记点上移到五条强杀 raise 之前（code-review
-        # item 184d64b6c0a6）：cancel/frozen/stall/timeout/turn-limit 五条
-        # 收口直接 raise、原常规路径登记点不可达——被击杀 run 已 spawn 的
-        # dsh 会话同样进入归档投递，不再按「登记无键=从未 spawn」静默零
-        # 动作。reader_stuck 同口径守护（对齐下方 observed_result）：读线程
-        # 残留存活时不消费共享 last_result，None 占位走「键在值 None」WARN
-        # 面。None 一并登记（消费侧据此留痕，区别于键不在=从未 spawn 的
-        # 零动作）。登记幂等（同 id 去重）且纯观测，MUST NOT 影响任何终态
-        # 语义；下方常规路径不再重复登记。
-        _kill_session_id = (
-            last_result.get("session_id")
-            if last_result and not reader_stuck else None)
-        self._register_dsh_session_id(run_id, _kill_session_id)
 
         if cancel_error is not None:
             raise cancel_error
