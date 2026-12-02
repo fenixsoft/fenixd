@@ -4,7 +4,7 @@
 能力；``sys.platform`` 判断在 core/ 全库仅本文件一处（静态守卫
 tests/test_platform_guard.py 断言平台判断面零回潮，本包为唯一豁免）。
 
-分发语义：win32 → ``core.platform.win32``（SPEC-2 占位后端）；其余平台
+分发语义：win32 → ``core.platform.win32``（SPEC-2 W8 全后端）；其余平台
 （linux 及一切非 Windows 形态）→ ``core.platform.linux``（既有行为逐字
 平移的缺省后端）。选出的后端实现注入 ``core.platform.api`` 契约模块命名
 空间——api 既是六组接口契约（Protocol + 异常）也是业务门面。

@@ -754,7 +754,9 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
     shell 分支入口形态守卫与 linux 后端同款（d99d44c4a26c 两后端同步）：
     既有契约是 cli_runner 的 [str(cmd)] 单元素表——空序列原 cmd[0] 会
     IndexError、多元素序列其余命令段静默丢弃、首元素非 str 静默接受，
-    非「str 或单元素 [串] 序列」显式 ValueError。
+    非「str 或单元素 [串] 序列」显式 ValueError。argv 分支 str 命令宽容
+    折 ``[cmd]`` 同与 linux 后端同步（290f18d02fe0；code-review item
+    98ca676c5f77）：防 *cmd 逐字符展开误用，入口形态守卫跨后端一致。
     """
     flags = _pop_creationflags(kwargs)
     if new_session:
@@ -770,6 +772,12 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
             cmd = cmd[0]
         return await asyncio.create_subprocess_shell(
             cmd, cwd=cwd, env=env, **kwargs)
+    # argv 形态对 str 命令做宽容折算（与 linux 后端同款，290f18d02fe0 两后端
+    # 同步）：*cmd 原样展开会把整串拆成逐字符 argv（"git status" → 程序名
+    # "g"），以误导性 FileNotFoundError 失败；折 [cmd] 单元素表＝整串作
+    # 可执行名，入口拦截误用（code-review item 98ca676c5f77）
+    if isinstance(cmd, str):
+        cmd = [cmd]
     return await asyncio.create_subprocess_exec(
         *cmd, cwd=cwd, env=env, **kwargs)
 
@@ -1323,6 +1331,15 @@ def find_port_owner(port: int) -> Optional[dict]:
             f"（判定不唯一，按无占用者处理）\n")
         return None
     if owners:
+        if unknown_pid:
+            # 混合占用形态（code-review item 5d96bda4913c）：可归属占用者与
+            # 不可归属（无管理员权限）监听并存——单一占用者结论成立，但他方
+            # 监听归属未核实，补留痕防静默吞险（接管决策按单一占用者进行，
+            # 风险面随留痕显性化）
+            sys.stderr.write(
+                f"dashboard 端口 {port_int} 归属占用者 PID {owners[0]['pid']}"
+                f" 之外尚有归属不可判的监听条目（需要管理员权限）——按单一"
+                f"占用者结论返回，他方监听归属未核实。\n")
         return owners[0]
     if unknown_pid:
         sys.stderr.write(
@@ -1403,6 +1420,11 @@ def is_alive_with_identity(pid: int, identity) -> Optional[bool]:
     ``cwd_prefix`` 锚经 psutil cwd + realpath 归一。读不到 → None，消费
     端保守方向各自保留，本接口不代选。
     """
+    if identity is None:
+        # None 型占位与空列表同口径折进契约异常（code-review item
+        # ea0161a9722e，linux 后端同函数收口平移）：裸 list(None) 的
+        # TypeError 不穿透三态契约面
+        raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
     alternatives = [identity] if isinstance(identity, dict) else list(identity)
     if not alternatives:
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
@@ -2189,7 +2211,7 @@ def install_unit(root, env=None) -> dict:
     # 缺省 USERPROFILE 注入集（本 SPEC）：已装路径过 LocalSystem 守卫、
     # 新装路径恒注入；显式 env 同名键以显式值优先（合并序＝缺省在前）。
     default_env, userprofile_skip = _default_service_env(
-        name, env, already_installed=state is not None and state != 0)
+        name, env, already_installed=state is not None)
     effective_env = {**default_env, **dict(env or {})}
     if failure is not None:
         # 告警分级（design D1 / C4）：「not_installed」（sc query 退出码 1060，
@@ -2206,7 +2228,7 @@ def install_unit(root, env=None) -> dict:
             _logger.warning(
                 "install_unit: %s 状态查询失败（%s）—按未安装走安装决策，"
                 "若服务实际已装由 install 失败复查纠偏", name, failure)
-    if state is not None and state != 0:
+    if state is not None:
         # already 路径：env 注入照常落（read-modify-write 合并），运行中
         # 服务由 _apply_service_env 提示 restart 后生效。
         _apply_service_env(name, effective_env)
@@ -2257,7 +2279,7 @@ def install_unit(root, env=None) -> dict:
             # 复查一次状态纠偏——确认在位按 already=True 走启动路径返回
             # （幂等承诺在 sc 瞬时失败下仍成立）；确认不在位才按真失败上抛。
             state = _service_state(name)
-            if state is not None and state != 0:
+            if state is not None:
                 _logger.warning(
                     "install_unit: nssm install 失败但 %s 复查已在位"
                     "（state=%d）——按已安装纠偏走启动路径", name, state)
@@ -2383,6 +2405,14 @@ def stop(root) -> None:
         # 失败面按 SystemdHostingError 契约消费。
         raise SystemdHostingError(f"nssm stop {name} 执行失败: {e}") from e
     if proc.returncode != 0:
+        # FAILED 1062（SERVICE_NOT_ACTIVE）＝服务已不在运行：「先查 state 再
+        # nssm stop」两步窗口内服务可能自行退出（崩溃/外部停止），停步语义
+        # 已达成，竞态无害视为成功（code-review item 73e238426ed2；与
+        # core/systemd_hosting.windows_service_stop 的 1062 容错先例、linux
+        # 后端 systemctl stop 对已停 unit 的幂等成功同口径；数字码文本识别
+        # 不随本地化漂移）。
+        if "1062" in ((proc.stdout or "") + (proc.stderr or "")).upper():
+            return
         raise SystemdHostingError(
             f"nssm stop {name} 失败: "
             f"{(proc.stderr or proc.stdout or '').strip()}")

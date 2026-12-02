@@ -492,7 +492,19 @@ def write_config_if_unresolved(project_root: Path, detection: dict) -> dict:
         try:
             # errors="replace" 同 _read_existing_config：非 UTF-8 编码不抛
             # UnicodeDecodeError（ValueError 族不在下方 except 内）
-            old_lines = cfg_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            degraded_text = cfg_path.read_text(encoding="utf-8", errors="replace")
+            # U+FFFD 预检（code-review item 6f5eb7c26d45）：与 PyYAML 路径同口径，
+            # 非 UTF-8 字节读取时已被替换为 U+FFFD，原样重组写回会把篡改后的
+            # 文本持久化——宁可漏写，中止写入以免静默篡改既有配置
+            if "�" in degraded_text:
+                return {
+                    "wrote": False,
+                    "reason": (
+                        "config.yaml 含非 UTF-8 字节（读取时已被替换为 U+FFFD），"
+                        "中止写入以免静默篡改既有配置"
+                    ),
+                }
+            old_lines = degraded_text.splitlines()
         except OSError as e:
             # 读取失败即中止写入：以空列表起步组装新内容会把用户既有配置整份
             # 清成仅含 worktree 两键，与 PyYAML 路径「无法解析即中止写入」对齐
@@ -616,11 +628,18 @@ def write_config_if_unresolved(project_root: Path, detection: dict) -> dict:
         while i < wt_end:
             line = old_lines[i]
             stripped = line.strip()
-            if stripped.startswith("has_build_artifacts:"):
+            # 段级锚定（code-review item 048d73a17e9f）：更深层嵌套映射下的同名键
+            # （如 worktree: → builder: → has_build_artifacts:）不属段级两键，
+            # 原位替换会把它漂移到段级缩进并丢失原嵌套结构——缩进深于段级
+            # indent 时按兄弟行原样保留、不记已写（循环外照常追加段级新键），
+            # 与 PyYAML 路径「只写段级两键、嵌套键原样保留」语义对齐
+            raw_indent = line[: len(line) - len(line.lstrip(" "))]
+            nested = len(raw_indent) > len(indent)
+            if not nested and stripped.startswith("has_build_artifacts:"):
                 new_lines.append(has_line)  # 原位替换（旧 null 空值行同此更新）
                 wrote_has = True
                 i += 1
-            elif stripped.startswith("build_artifact_paths:"):
+            elif not nested and stripped.startswith("build_artifact_paths:"):
                 new_lines.append(paths_line)  # 原位替换
                 wrote_paths = True
                 i += 1

@@ -41,6 +41,7 @@ def _resolve_cli_locale(args) -> str:
     if env in _CLI_LANGS:
         return env
     try:
+        # [fenix-ignore:7001a8b55c00] 此处构造链已带 .expanduser().resolve()（自 d24d045d4 引入即在位），与 _resolve_project_root 口径一致，波浪线路径下 locale 读取不会失效
         from core.config import ConfigLoader
 
         proot = Path(getattr(args, "project", None) or Path.cwd()).expanduser().resolve()

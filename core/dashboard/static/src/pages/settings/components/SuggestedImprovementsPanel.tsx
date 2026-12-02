@@ -525,10 +525,15 @@ const SuggestedImprovementsPanel = forwardRef<
     // scope/project 变化而组件被复用时重置一次性门，让新作用域重新落默认
     hasAppliedDefaultFilter.current = false;
     // 项目/日期过滤同轮复位（code-review item 13a40d66481c）：filterProject
-    // 残留旧作用域值时 matchesFilter 会把新作用域条目整体排除（表格假空态）；
-    // filterStatus 不在此复位——由缺省过滤 effect 随新作用域数据重新落定
+    // 残留旧作用域值时 matchesFilter 会把新作用域条目整体排除（表格假空态）
     setFilterProject(undefined);
     setFilterDateRange(null);
+    // filterStatus 同轮复位（code-review item 3fce93397f3a）：缺省过滤
+    // effect 对空数据集提前 return 不落默认，从「缺省已落定 pending」的
+    // 作用域切到空作用域时上一作用域的状态过滤会滞留在下拉里（statusOptions
+    // 还会为残留值合成选项）——复位后非空数据到达时缺省过滤 effect 本就会
+    // 重新落定；同作用域内的用户选择（13a40d66481c 保留意图）不受影响
+    setFilterStatus(undefined);
   }, [scope, project]);
   useEffect(() => {
     if (hasAppliedDefaultFilter.current) return;

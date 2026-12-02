@@ -32,7 +32,10 @@ const buildFormValues = (cfg: ConfigData) => {
 
 interface MiscSettingsPanelProps {
   config: ConfigData;
-  onSave: (values: Partial<ConfigData>) => Promise<void>;
+  /** 父级 index.handleSave（返回 Promise<boolean>），与 useGatedFormPanel
+   *  onSave 契约同型（Promise<boolean | void>）——收窄为 Promise<void> 会在
+   *  渲染处产生 TS2322（BranchGcPanel 头注点名的同款历史误差，本面板不新增）。 */
+  onSave: (values: Partial<ConfigData>) => Promise<boolean | void>;
   /** 当前项目名；项目级作用域才显示「同步用户级设置」按钮 */
   project?: string;
   /** 同步成功后回填配置（父组件 setConfig 驱动表单刷新） */

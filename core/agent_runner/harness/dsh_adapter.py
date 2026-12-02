@@ -490,11 +490,14 @@ class DshEventProjector:
             reason = entry.get("reason") or {}
             if isinstance(reason, dict) and reason.get("kind") == "error":
                 err = reason.get("error") or {}
-                message = (
-                    err.get("message")
-                    if isinstance(err, dict)
-                    else None
-                ) or json.dumps(reason, ensure_ascii=False)
+                # 判型降级同 _project_final 口径（code-review item
+                # dcae2cb445a1）：message 须为非空 str，非 str（dict/list/
+                # 数值）/空回退整 reason JSON 投影——否则经 f-string 以
+                # repr 形态拼入错误文本，与姊妹分支 JSON 形态漂移。
+                raw = err.get("message") if isinstance(err, dict) else None
+                message = raw if isinstance(raw, str) and raw else (
+                    json.dumps(reason, ensure_ascii=False)
+                )
                 code = err.get("code") if isinstance(err, dict) else None
                 # 前缀族统一（code-review aa5477b222f6）：两分支同走
                 # ``dsh: `` 族且保留 turn_end 相位词。带 code 形态刻意维持
@@ -1292,9 +1295,11 @@ class DshAdapter:
         # 方向别被带偏；两通道皆空才落 version '' 分支）。首行可能带前缀
         # 文案/构建信息（如「dsh 0.2.2-rc.1」），整行精确比对对输出格式
         # 脆弱（code-review 6a1a3649e5d1）——改用正则从首行提取 semver
-        # 形态再比对兼容下限：多候选时优先取兼容命中者（容忍行内含其它
-        # 版本样数字段），提取不到 semver 则维持整行原样落失败分支
-        # （报错文案仍呈现原始现场）。
+        # 形态再比对兼容下限：多候选时判定锚定行内第一个可解析候选
+        # （item b80deb1dc90e——不挑「过下限」者，否则行内更大版本样
+        # 字段（node 运行时/构建日期等，semver 解析恒过下限）会掩盖
+        # 真实偏低版本放行，与 fail-loud 相悖），提取不到 semver 则维持
+        # 整行原样落失败分支（报错文案仍呈现原始现场）。
         first_line = ""
         for stream in (proc.stdout, proc.stderr):
             stripped = (stream or "").strip()
@@ -1306,7 +1311,7 @@ class DshAdapter:
         # ``0.2.2-rc.1`` 而非 ``0.2.2-rc.1.``）。
         candidates = re.findall(r"\d+\.\d+\.\d+(?:-\w+)*(?:\.\w+)*", first_line)
         version = next(
-            (c for c in candidates if dsh_version_supported(c)),
+            (c for c in candidates if parse_dsh_version(c) is not None),
             candidates[0] if candidates else first_line,
         )
         if not dsh_version_supported(version):

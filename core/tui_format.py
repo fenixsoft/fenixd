@@ -65,3 +65,22 @@ def fmt_dur(seconds) -> str:
     if s < 86400:
         return f"{s // 3600}h{(s % 3600) // 60}m"
     return f"{s // 86400}d{(s % 86400) // 3600}h{(s % 3600) // 60}m"
+
+
+# SPEC 状态图标单点（code-review item adfc14a13458）：此前在
+# bin/fenix_process.py / bin/fenix_status.py / bin/fenix_dashboard.py 三处
+# 逐字复制，新增状态只改部分副本会让三份报告图标不一致——同一套展示收口
+# 单点（与 fmt_dur/local_ts 同库，_fmt_dur 口径漂移事故同型预防）。
+STATUS_ICONS = {
+    "drafted": "📝",
+    "ready": "📌",
+    "implementing": "🔨",
+    "implemented": "🧪",
+    "testing": "🔍",
+    "verified": "✅",
+    "reviewing": "⚖️",
+    "bug-found": "🐛",
+    "blocked": "🧊",
+    "done": "🎯",
+    "pushed": "🚀",
+}

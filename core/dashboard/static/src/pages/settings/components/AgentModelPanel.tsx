@@ -163,7 +163,10 @@ function RowFieldsSync({
 
 interface AgentModelPanelProps {
   config: ConfigData;
-  onSave: (values: Partial<ConfigData>) => Promise<void>;
+  /** 父级 index.handleSave（返回 Promise<boolean>），与 useGatedFormPanel
+   *  onSave 契约同型（Promise<boolean | void>）——收窄为 Promise<void> 会在
+   *  渲染处产生 TS2322（先例注见 BranchGcPanelProps）。 */
+  onSave: (values: Partial<ConfigData>) => Promise<boolean | void>;
   /** 当前项目名；项目级作用域才显示「同步用户级设置」按钮 */
   project?: string;
   /** 同步成功后回填配置（父组件 setConfig 驱动表单刷新） */
@@ -591,7 +594,7 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
       if (missing.length > 0) {
         return intl.formatMessage(
           { id: 'settings.agents.checkValues.noAvailableModel' },
-          { roles: missing.join('、') },
+          { roles: missing.join(intl.formatMessage({ id: 'settings.llm.listSeparator' })) },
         );
       }
       return undefined; // 通过：显式收口（noImplicitReturns）

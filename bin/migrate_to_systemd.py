@@ -626,8 +626,26 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
                     )
         else:
             try:
-                keys = sh.capture_env_candidate(dash_pid, sh.dashboard_env_file(froot))
+                # 与 execute project 分支同口径（code-review item 2cd41965c154）：
+                # path_report/home_report 收集实际追加目录/补齐 HOME 值，摘要
+                # 后追加两条卫生结论行——编排日志与 dry-run 预演输出（607-626
+                # 行）对齐，dashboard 侧卫生留痕不因 execute 模式缺席
+                path_report: list = []
+                home_report: list = []
+                keys = sh.capture_env_candidate(
+                    dash_pid, sh.dashboard_env_file(froot),
+                    path_report=path_report, home_report=home_report)
                 plan.append(_env_summary(keys, sh.dashboard_env_file(froot)))
+                plan.append(
+                    "PATH 卫生：完整（基线目录齐备）"
+                    if not path_report
+                    else f"PATH 卫生：补齐 {'、'.join(path_report)}（候选稿头部留痕原因）"
+                )
+                plan.append(
+                    "HOME 卫生：完整（捕获源已带 HOME）"
+                    if not home_report
+                    else f"HOME 卫生：补齐 {home_report[0]}（候选稿头部留痕原因）"
+                )
             except sh.SystemdHostingError as e:
                 errors.append(str(e))
     else:
