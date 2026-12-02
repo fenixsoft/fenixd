@@ -88,7 +88,11 @@ class ServingRegistry:
             return []
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            # RecursionError 非 OSError 系（RuntimeError 系）：手改深嵌套
+            # servers.json 触发 json.loads 递归超限时不降级会沿 _mutate/
+            # entries 上穿 register/sweep，击穿「读失败不制造新失败」容错
+            # 纪律——与其他解析失败同口径降级为空表（口径同 signals.py 读侧）
             return []
         if not isinstance(data, list):
             return []
