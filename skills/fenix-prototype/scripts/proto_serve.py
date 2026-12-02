@@ -35,13 +35,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
-import shlex
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 # Windows 控制台编码兜底（fenix-init 同款）：SSH 会话/旧式控制台下 stdout
@@ -58,108 +53,27 @@ if sys.platform == "win32":
 # 仓库根即框架主树（bin/fenix_dashboard.py 同树；第三方项目经 .fenix 软链
 # 自举时仓库根下是 .fenix/bin/fenix_dashboard.py）
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# 单源复用框架内的 dashboard 探活/端口候选链/输出助手（core.dashboard
+# .serve_common，与会话落盘 uidebug_io 同层；skill 脚本不内联复制探活与
+# 引用纪律规则）。接缝装配与 uidebug_serve.py 同构（sys.path 指向仓库根，
+# ``Path(__file__).resolve()`` 穿透 skill 软链落在框架主树）；导入放模块
+# 顶层：测试以 ``proto_serve.<助手>`` 模块属性直调这批助手。
+sys.path.insert(0, str(REPO_ROOT))
 
-
-def _dashboard_py() -> Path | None:
-    """框架 dashboard 入口脚本：优先主树 bin/，退回 .fenix/bin 自举软链。"""
-    for cand in (REPO_ROOT / "bin" / "fenix_dashboard.py",
-                 REPO_ROOT / ".fenix" / "bin" / "fenix_dashboard.py"):
-        if cand.is_file():
-            return cand
-    return None
-
-DEFAULT_PORT = 8787
-PROBE_TIMEOUT = 2.0        # /api/projects 探测窗口
-VERIFY_TIMEOUT = 5.0       # 原型 URL 可达性验证窗口
-
-
-def parse_yaml_port(text: str) -> int | None:
-    """从 dashboard.yaml 文本解析顶层 ``port:``（无缩进、跳过注释行）。
-
-    只认顶层键（缩进行是 projects 等子键下的内容，不误吞）；解析失败或
-    越界返回 None，调用方落回默认端口。
-    """
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if line[:1].isspace():
-            continue  # 缩进行：非顶层键
-        m = re.match(r"^port:\s*(\d{1,5})\s*(?:#.*)?$", line.strip())
-        if m:
-            port = int(m.group(1))
-            return port if 1 <= port <= 65535 else None
-    return None
-
-
-def config_port_candidates(explicit: int | None, config_path: Path) -> list[int]:
-    """端口候选链：显式 > 用户配置 > 默认；去重保序。"""
-    ports: list[int] = []
-    if explicit:
-        ports.append(explicit)
-    try:
-        from_yaml = parse_yaml_port(config_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # ValueError：坏编码（GBK 等）触发 UnicodeDecodeError，按解析失败
-        # 同口径静默落回默认端口，不升级为工具崩溃
-        from_yaml = None
-    if from_yaml:
-        ports.append(from_yaml)
-    ports.append(DEFAULT_PORT)
-    return list(dict.fromkeys(ports))
-
-
-def fetch_json(url: str, timeout: float) -> tuple[int | None, object | None]:
-    """GET 并解析 JSON；HTTP 4xx/5xx 透出状态码，传输层失败返回
-    (None, None)，解码失败返回 (status, None)。"""
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            status = resp.status
-            body = resp.read()
-    except urllib.error.HTTPError as exc:
-        # HTTPError（4xx/5xx）：状态码可知，透出供调用方区分「路由不存在」
-        # 与「连不通」（HTTPError 是 URLError 子类，须先于 URLError 捕获）
-        return exc.code, None
-    except (urllib.error.URLError, OSError):
-        # URLError（连不通：DNS/拒绝/超时）：传输层失败，状态码不可知
-        return None, None
-    try:
-        return status, json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return status, None
-
-
-def probe_dashboard(port: int) -> dict | None:
-    """探测 <port> 上是否存活 fenix dashboard：/api/projects 返回 200 且
-    JSON 含 projects 列表（与 fenix-dashboard skill 的存活判定同口径）。"""
-    status, payload = fetch_json(f"http://127.0.0.1:{port}/api/projects",
-                                 PROBE_TIMEOUT)
-    if status == 200 and isinstance(payload, dict) \
-            and isinstance(payload.get("projects"), list):
-        return payload
-    return None
-
-
-def match_registered_project(projects: list, root: Path) -> str | None:
-    """在 /api/projects 结果里按项目根路径（realpath 口径）匹配注册名。"""
-    real = os.path.realpath(str(root))
-    for entry in projects:
-        if not isinstance(entry, dict):
-            continue
-        path = entry.get("path")
-        # path 缺失/为空/非字符串时直接跳过：realpath("") 会退化为当前
-        # 工作目录且不抛异常，调用方以 ``--project .`` 出题时该条目会被
-        # 误判命中并生成指向错误注册名的原型 URL
-        if not isinstance(path, str) or not path.strip():
-            continue
-        try:
-            entry_real = os.path.realpath(os.path.expanduser(path))
-        except (OSError, ValueError):
-            continue
-        if entry_real == real:
-            name = entry.get("name")
-            return str(name) if name else None
-    return None
+from core.dashboard.serve_common import (  # noqa: E402
+    DEFAULT_PORT,
+    VERIFY_TIMEOUT,
+    config_port_candidates,
+    dashboard_entry_script,
+    emit_json as _emit,
+    fail as _fail,
+    fetch_json,
+    launch_hint,
+    match_registered_project,
+    parse_yaml_port,
+    probe_dashboard,
+    quote_cmd_path as _quote_cmd_path,
+)
 
 
 def build_url(port: int, project: str, spec: str, page: str, round_: int) -> str:
@@ -171,9 +85,10 @@ def build_url(port: int, project: str, spec: str, page: str, round_: int) -> str
 
     路径段逐段 percent 编码后再拼（quote 只作用于路径段，query 串不动）：
     中文 spec 名 / 项目注册名在本仓语境并不罕见，原样内插会让 http.client
-    编码请求行时抛 UnicodeEncodeError（属 ValueError 族，fetch_json 的
-    异常表接不住，端到端验证直接崩）。服务端按单次 unquote 解析路径，
-    与 annotator.js 按 pathname 原样推导批注端点的口径一致。
+    编码请求行时抛 UnicodeEncodeError——属 ValueError 族，会被 fetch_json
+    的传输层兜底折叠成「失联」误报（定性全面劣化），编码前置规避。服务端
+    按单次 unquote 解析路径，与 annotator.js 按 pathname 原样推导批注端点
+    的口径一致。
     """
     project_seg = urllib.parse.quote(project, safe="")
     spec_seg = urllib.parse.quote(spec, safe="")
@@ -184,41 +99,6 @@ def build_url(port: int, project: str, spec: str, page: str, round_: int) -> str
     else:
         path = f"/proto/{project_seg}/{spec_seg}/{page_seg}"
     return f"http://127.0.0.1:{port}{path}?proto_round={round_}"
-
-
-def _emit(payload: dict, pretty: bool) -> None:
-    print(json.dumps(payload, ensure_ascii=False,
-                     indent=2 if pretty else None))
-
-
-def _fail(code: int, error: str, message: str, hint: str | None = None,
-         pretty: bool = False, extra: dict | None = None) -> int:
-    payload: dict = {"ok": False, "error": error, "message": message}
-    if hint:
-        payload["hint"] = hint
-    if extra:
-        payload.update(extra)
-    _emit(payload, pretty)
-    return code
-
-
-def _quote_cmd_path(p) -> str:
-    """hint 命令行路径引用：POSIX 用 shlex.quote，Windows cmd.exe 不认单
-    引号退回双引号（Windows 路径不含双引号字符）。框架仓被第三方安装在
-    含空格目录（win32 带空格路径常见）时，照抄执行的命令不被 shell 拆词
-    （code-review item 0658175de18d：launch/注册 hint 的框架脚本路径与
-    项目根路径共用同一引用纪律，不再两种引用并存）。"""
-    return '"%s"' % p if sys.platform == "win32" else shlex.quote(str(p))
-
-
-def _launch_hint() -> str:
-    dashboard_py = _dashboard_py()
-    lines = []
-    if dashboard_py:
-        lines.append(
-            f"python3 {_quote_cmd_path(dashboard_py)} --serve  # 前台手工实例")
-    lines.append("sudo systemctl start fenix-dashboard  # systemd 承载")
-    return "；或 ".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -259,7 +139,10 @@ def main(argv: list[str] | None = None) -> int:
     tried: list[int] = []
     alive_ports: list[int] = []
     validation_failures: list[tuple[int, int, str]] = []
-    for port in config_port_candidates(args.dashboard_port, config_path):
+    # DEFAULT_PORT 以本模块全局显式传入：测试 monkeypatch 本模块属性钉死
+    # 候选链（隔离宿主机常驻 8787 实例），传参补丁才落到链上
+    for port in config_port_candidates(args.dashboard_port, config_path,
+                                       DEFAULT_PORT):
         tried.append(port)
         payload = probe_dashboard(port)
         if payload is None:
@@ -309,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
                           "的 dashboard 版本",
                      pretty=args.pretty)
     if alive_ports:
-        add_py = _dashboard_py()
+        add_py = dashboard_entry_script(REPO_ROOT)
         # hint 供用户照抄执行：项目根与框架脚本路径统一走 _quote_cmd_path
         # 引用（含空格路径不被 shell 拆词，引用纪律单源）
         quoted_root = _quote_cmd_path(root)
@@ -323,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
                      pretty=args.pretty)
     return _fail(3, "dashboard-not-alive",
                  f"dashboard 不存活（探测端口：{tried}）",
-                 hint=_launch_hint(),
+                 hint=launch_hint(REPO_ROOT),
                  pretty=args.pretty)
 
 
