@@ -611,10 +611,11 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
             static_dir or STATIC_DIR,
         )
     except OSError as e:
-        # 「地址已占用」类 errno 闭集（W13 端口语义平台化）：Linux 98=EADDRINUSE
-        # / 48=ADDRINUSE(macOS) / 56=CONNRESET；Windows 同语义补编
+        # 「地址已占用」类 errno 闭集（W13 端口语义平台化）：98=Linux EADDRINUSE、
+        # 48=macOS EADDRINUSE、56=macOS ECONNRESET 与 Linux EALREADY（按平台
+        # 各有所指，见下段逐值注记）；Windows 同语义补编
         # 10048=WSAEADDRINUSE / 10013=WSAEACCES（SO_EXCLUSIVEADDRUSE 占用形
-        # 态）/ 10054=WSAECONNRESET。Linux 三值不动（行为逐位不变）。
+        # 态）/ 10054=WSAECONNRESET。三值判据不动（行为逐位不变）。
         if e.errno not in (98, 48, 56, 10013, 10048, 10054):
             # 非「地址已占用」错误（如权限）直接抛出。
             # code-review item fde33bdc20b2：旧写法 `not isinstance(e, OSError) or ...`
