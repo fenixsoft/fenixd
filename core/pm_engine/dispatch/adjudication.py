@@ -3217,12 +3217,42 @@ class VAdjudicationMixin:
             for ed in st.executed_verdicts
             if ed.get("verdict") == "typo"
         } | set(st.deferred_typo_elements)
-        # 同轮只取一条（sorted 首条）参与计数（code-review f6a837457bb8）：
-        # _writeback_recur_streak 是单值字段且「换路径清零」，同轮多条复发
-        # 路径逐条 bump 会互相清零（每轮 streak 恒为 1）致熔断永不触发；
-        # 每轮只计首条，单路径行为不变，多路径同轮持续复发由持续在场的一
-        # 条累计到上限触发。
-        for recur_path in sorted(set(remaining_paths) & typo_touched)[:1]:
+        # 同轮只取一条参与计数（code-review f6a837457bb8）：_writeback_recur_
+        # streak 是单值字段且「换路径清零」，同轮多条复发路径逐条 bump 会互
+        # 相清零（每轮 streak 恒为 1）致熔断永不触发；每轮只计一条，单路径
+        # 行为不变。选取哪一条优先沿用 STATE 已登记的 _writeback_recur_path
+        # （code-review item e2be65e840b3）：登记路径仍在当前交集内 ⇔ 该路
+        # 径持续复发，沿用之延续 streak——纯 sorted 首条选取在交集成员逐轮
+        # 波动（如 A、B 两条修正间歇性生效于读取基准）时会交替落在不同路径
+        # 上，「换路径清零」令 streak 每轮归 1、熔断阈值永不可达（本机制为
+        # 兜 31h 空转型死循环，该形态下防护失效）；仅当未登记（STATE 行式
+        # 存储读回 None 为 'null'，_writeback_recur_reset 同判）或登记路径
+        # 已退出交集（该路径修正已生效，非持续复发）才回退 sorted 首条。只
+        # 改选取不改计数口径——仍每轮只 bump 一条，「同轮多条互相清零」不
+        # 回归。
+        recur_candidates = sorted(set(remaining_paths) & typo_touched)
+        recur_select = []
+        if recur_candidates:
+            try:
+                _prev_recur = (
+                    self._pm.state_machine.read_one(spec_name) or {}
+                ).get("_writeback_recur_path")
+            except Exception as e:
+                # 选取读失败回退 sorted 首条、不穿透裁决主体（对齐下方熔断
+                # 分支读侧守卫 1c0416852462 口径），仅 streak 延续退化一轮。
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"复发计数路径选取读 STATE 失败 '{spec_name}'"
+                    f"（回退 sorted 首条）: {type(e).__name__}: {e}",
+                )
+                _prev_recur = None
+            if _prev_recur in recur_candidates and _prev_recur not in (
+                None, "", "null",
+            ):
+                recur_select = [_prev_recur]
+            else:
+                recur_select = recur_candidates[:1]
+        for recur_path in recur_select:
             if not self._writeback_recur_bump(spec_name, recur_path):
                 continue
             # 解析口径收敛三车道单一读取器 repair_lane._max_retries（code-

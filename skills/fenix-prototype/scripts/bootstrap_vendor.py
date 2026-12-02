@@ -135,11 +135,21 @@ def pinned(version_range: str) -> str | None:
 
     prerelease 后缀保留为完整精确版本（``19.2.7-beta.1`` → ``19.2.7-beta.1``）：
     该串本身即可精确安装，截断成稳定段会静默装到错误版本、缓存键也随之漂移。
-    无法从中提取精确版本的 range（如 ``>=18 <20``）返回 None：原样拼进
-    ``react@<range>`` 会产出错误的安装参数，调用方须显式跳过 npm 精确
-    安装路径再降级。
+    无法从中提取精确版本的 range 返回 None：原样拼进 ``react@<range>`` 会产出
+    错误的安装参数，调用方须显式跳过 npm 精确安装路径再降级。该类除
+    ``>=18 <20`` 这类无点号 range 外，还包括复合 range（``>=18.0.0 <19.0.0``、
+    ``^18.0.0 || ^19.0.0`` 等含范围比较操作符 / OR / 空白分隔多版本段的输入）：
+    截取首个带点版本段会把 npm 精确安装与缓存键静默锚到范围下界而非范围
+    意图版本，与无点号形态同走「不可精确化」降级路径。
     """
-    match = re.search(r"\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?", version_range or "")
+    s = (version_range or "").strip()
+    # 范围比较操作符（>= > <= <）/ OR（||）/ 任意空白分隔（npm range、
+    # hyphen range、操作符后带空格）均视为复合 range：意图是「满足约束的
+    # 最新版」，截取首个带点版本段会静默窄化安装与缓存键口径，一律返回
+    # None 走不可精确化降级（调用方日志显式可见），不做截取
+    if not s or re.search(r"[<>]|\|\|", s) or re.search(r"\s", s):
+        return None
+    match = re.search(r"\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?", s)
     return match.group(0) if match else None
 
 

@@ -262,18 +262,23 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
     stderr 等 kwargs 原样透传。
 
     入口形态守卫（290f18d02fe0）：缺省分支接受 str 命令宽容折 ``[cmd]`` 单
-    元素表（防逐字符 argv 展开误用）；shell 分支空序列显式 ValueError。
+    元素表（防逐字符 argv 展开误用）；shell 分支非「str 或单元素 [串]
+    序列」显式 ValueError（d99d44c4a26c：多元素序列的其余命令段会被静默
+    丢弃、首元素非 str 被静默接受，均属误用形态，与 win32 后端同步拒绝）。
     """
     if shell:
         # shell 形态接受 str 或单元素列表（cli_runner 5.2 以 [str(cmd)] 单元素
         # 表表达「原 shell 串」——解包取串，避免 create_subprocess_shell 落
-        # list 形态的 ValueError）；空序列在此显式折算 ValueError（原样 cmd[0]
-        # 会 IndexError，误导为索引越界而非命令缺省；code-review item
-        # 290f18d02fe0 入口形态守卫）
+        # list 形态的 ValueError）；非「str 或单元素 [串] 序列」在此显式折算
+        # ValueError（原样 cmd[0] 会 IndexError 误导为索引越界、多元素序列
+        # 其余命令段静默丢弃致命令语义悄变；code-review item 290f18d02fe0 /
+        # d99d44c4a26c 入口形态守卫）
         if not isinstance(cmd, str):
-            if not cmd:
+            if (not isinstance(cmd, (list, tuple)) or len(cmd) != 1
+                    or not isinstance(cmd[0], str)):
                 raise ValueError(
-                    f"shell=True 需要非空命令（str 或非空序列），得到：{cmd!r}")
+                    "shell=True 需要字符串命令或单元素 [shell 串] 序列，"
+                    f"得到：{cmd!r}")
             cmd = cmd[0]
         return await asyncio.create_subprocess_shell(
             cmd, cwd=cwd, env=env, start_new_session=new_session, **kwargs)
@@ -329,7 +334,11 @@ def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) 
     2. ``pgid <= 0``（仅直传型可达）——``os.killpg(0, sig)`` 经
        ``kill(-pgid)`` 折算等价 ``kill(0, sig)``＝向调用者自身进程组广播，
        数值上 ``0 != os.getpgid(0)`` 挡不住；负值折算为对任意 pid 的误投递
-       （如 ``killpg(-1)`` ≡ ``kill(1)``）。
+       （如 ``killpg(-1)`` ≡ ``kill(1)``）。非数值 pgid（None/str 型占位
+       怪值）经入口 int() 收口同出口拒绝——与族纪律（pid_alive_signal
+       726fe43ce12d / kill_group_alive b75e7b05ba5d）及 win32 后端同款收口
+       （3fb18dd7a86c）对齐，占位 pid 流入清场链路不得崩溃调用方
+       （code-review item c40e6213c535 补 linux 侧不对称遗漏）。
 
     返回 True＝信号已发出；False＝守卫拒绝或组已不存在（ESRCH 语义），
     调用方一律按既有「组已不存在」路径静默返回，不改变控制流。
@@ -337,6 +346,20 @@ def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) 
     本实现为 core/proc_utils.py guard_killpg 的逐字平移（W3 上收 pal 单源）；
     os.killpg 的全库唯一直调位点随迁至此。
     """
+    try:
+        target_pid = int(target_pid)
+    except (TypeError, ValueError, OverflowError):
+        # 非数值目标 pid（None/str 型占位怪值）：resolve=True 下
+        # os.getpgid(None/str) 抛 TypeError 不在捕获面、resolve=False 下
+        # pgid <= 0 比较抛 TypeError，均会崩溃调用方；按「组已不存在」
+        # 语义返回 False（code-review item c40e6213c535）。OverflowError
+        # 同口径（int(inf) 非 ValueError，4d631e6c6be2）。
+        _logger.warning(
+            "killpg self-guard: caller=%s 非数值目标 pid=%r（替身怪值流入"
+            "清场链路）— 拒绝发信号，按组不存在静默返回",
+            caller, target_pid,
+        )
+        return False
     if resolve:
         try:
             pgid = os.getpgid(target_pid)
@@ -568,13 +591,20 @@ def read_procfile(relpath: str) -> Optional[bytes]:
     """读 /proc/<relpath> 原始字节（杂项消费点单点：/proc/self/* 等）。
 
     relpath 为相对 /proc 的多段路径（如 "self/status"、"meminfo"）；
-    ".." 段与绝对形态拒绝（None），读取失败 → None。
+    ".." 段、绝对形态与 root 段拒绝（None），读取失败 → None。
     """
     rel = str(relpath).strip().lstrip("/")
-    if not rel or ".." in rel.split("/"):
+    segs = rel.split("/")
+    if not rel or ".." in segs:
+        return None
+    if "root" in segs:
+        # procfs 的 /proc/<pid>/root、/proc/self/root 是指向进程宿主根目录的
+        # 符号链接，"self/root/etc/shadow" 借其穿越读宿主任意文件，".." 段
+        # 校验拦不住（code-review item 7e21e3584025）。本接口消费面均为
+        # self/* 常量路径，含 root 段一律拒绝，把穿越面关死（纵深防御）。
         return None
     try:
-        return Path(PROCFS_ROOT, *rel.split("/")).read_bytes()
+        return Path(PROCFS_ROOT, *segs).read_bytes()
     except (OSError, ValueError):
         # ValueError 同口径收口（code-review item af71b8c7347f）：Path 段含
         # 嵌入 null 字节时 read_bytes 抛 ValueError("embedded null byte")，

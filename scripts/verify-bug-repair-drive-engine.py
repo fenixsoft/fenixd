@@ -157,6 +157,20 @@ def _first_round(engine: PMEngine, sm: StateMachine, proot: Path, spec_name: str
 def test_first_round(spec_name: str):
     with _case_env({}) as (proot, sm, engine):
         result = _first_round(engine, sm, proot, spec_name)
+        # 关键行为断言硬门（code-review item 9e4001f3ee7f）：与 restart-persist
+        # /derive-loop/hot-switch 的既有失败契约对齐——断言不达标时带 case 归因
+        # print 错误 JSON + exit 1，防仅看退出码的驱动方把行为回归放行；
+        # fix_spawned=False 属 inplace 缺省预期行为，不做硬门。
+        if (result["rounds"] != 1 or result["status"] != "implementing"
+                or not result["has_verify_section"]):
+            print(json.dumps({
+                "error": "first-round behavior assertion failed",
+                "case": "first-round",
+                "rounds": result["rounds"],
+                "status": result["status"],
+                "has_verify_section": result["has_verify_section"],
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps(result, ensure_ascii=False))
 
 
@@ -169,9 +183,23 @@ def test_second_round(spec_name: str):
         _trigger_bug_found(engine, spec_name)
 
         entry = sm.read_one(spec_name) or {}
+        rounds = int(entry.get("_verify_fail_rounds", 0))
+        status = entry.get("status")
+        # 关键行为断言硬门（code-review item 9e4001f3ee7f，失败契约同
+        # restart-persist/derive-loop/hot-switch）：第二轮计数必须从 1 递增到 2
+        # 且 inplace 打回生效（status 重置 implementing）；depth/fix_spawned
+        # 属 inplace 模式下预期为 0/False 的 informational 观测，不做硬门。
+        if rounds != 2 or status != "implementing":
+            print(json.dumps({
+                "error": "second-round behavior assertion failed",
+                "case": "second-round",
+                "rounds": rounds,
+                "status": status,
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps({
-            "rounds": int(entry.get("_verify_fail_rounds", 0)),
-            "status": entry.get("status"),
+            "rounds": rounds,
+            "status": status,
             "depth": _fix_depth(engine, spec_name),
             "fix_spawned": sm.read_one(f"fix-{spec_name}") is not None,
         }, ensure_ascii=False))
@@ -223,10 +251,24 @@ def test_third_round(spec_name: str):
                   if a.get("signal_type") == "verify_fail_escalation"
                   and a.get("spec") == spec_name]
 
+        rounds = int(entry.get("_verify_fail_rounds", 0))
+        alerted = len(alerts) > 0
+        # 关键行为断言硬门（code-review item 9e4001f3ee7f，失败契约同
+        # restart-persist/derive-loop/hot-switch）：第三轮必须递增到 3（达
+        # MAX_VERIFY_FAIL_ROUNDS）且升级闸门告警 verify_fail_escalation 落盘；
+        # alert_count 为 informational 观测，不做硬门。
+        if rounds != 3 or not alerted:
+            print(json.dumps({
+                "error": "third-round escalation gate assertion failed",
+                "case": "third-round",
+                "rounds": rounds,
+                "alerted": alerted,
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps({
-            "rounds": int(entry.get("_verify_fail_rounds", 0)),
+            "rounds": rounds,
             "status": entry.get("status"),
-            "alerted": len(alerts) > 0,
+            "alerted": alerted,
             "alert_count": len(alerts),
         }, ensure_ascii=False))
 

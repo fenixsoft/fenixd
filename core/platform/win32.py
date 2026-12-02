@@ -750,6 +750,11 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
     显式 SelectorEventLoop 下 create_subprocess_* 会 RuntimeError 上抛
     （属调用方装配错误，不在本层吞）。asyncio.Process 无稳定句柄缝，
     不做 Job Object attach（整树兜底走 Toolhelp）。
+
+    shell 分支入口形态守卫与 linux 后端同款（d99d44c4a26c 两后端同步）：
+    既有契约是 cli_runner 的 [str(cmd)] 单元素表——空序列原 cmd[0] 会
+    IndexError、多元素序列其余命令段静默丢弃、首元素非 str 静默接受，
+    非「str 或单元素 [串] 序列」显式 ValueError。
     """
     flags = _pop_creationflags(kwargs)
     if new_session:
@@ -757,6 +762,11 @@ async def spawn_detached_async(cmd, cwd=None, env=None, *, new_session: bool = T
     kwargs["creationflags"] = flags
     if shell:
         if not isinstance(cmd, str):
+            if (not isinstance(cmd, (list, tuple)) or len(cmd) != 1
+                    or not isinstance(cmd[0], str)):
+                raise ValueError(
+                    "shell=True 需要字符串命令或单元素 [shell 串] 序列，"
+                    f"得到：{cmd!r}")
             cmd = cmd[0]
         return await asyncio.create_subprocess_shell(
             cmd, cwd=cwd, env=env, **kwargs)
@@ -1236,9 +1246,12 @@ def find_port_owner(port: int) -> Optional[dict]:
     pid 视「无法判定」（探测失败≠无占用者）返回 None 并 stderr 留痕，
     与 linux「匹配不上即不接管」保守语义同构。starttime 即
     proc_start_ticks 单源（接管方 kill 前身份复核，防 PID 复用误杀）。
-    同端口多个带 pid 占用者（wildcard+具体地址并存、SO_REUSE 共享监听）
+    同端口多个**不同进程**的带 pid 占用者（SO_REUSE 跨进程共享监听等）
     按判定不唯一返回 None，与 linux 后端多占用者保守语义对齐
-    （code-review item ccd773f6c5da）。
+    （code-review item ccd773f6c5da）。同进程多地址/多 socket 并发监听
+    （wildcard+具体地址并存等）按 pid 去重不触发多占用者判定——linux
+    后端 /proc/<pid>/fd 扫描天然按 pid 去重，两后端对同一现场结论须
+    一致（code-review item 956854d66f50）。
 
     地址匹配面与 linux 后端存在显式差异（code-review item 556695ae9288）：
     本平台按端口匹配 psutil 枚举的全部 LISTEN 条目——绑到具体非环回
@@ -1274,6 +1287,7 @@ def find_port_owner(port: int) -> Optional[dict]:
         return None
     unknown_pid = False
     owners: List[dict] = []
+    seen_pids: set = set()
     try:
         for conn in psutil.net_connections(kind="inet"):
             laddr = getattr(conn, "laddr", None)
@@ -1285,6 +1299,13 @@ def find_port_owner(port: int) -> Optional[dict]:
             if not pid:
                 unknown_pid = True  # 无管理员权限形态：条目在、归属不可判
                 continue
+            if int(pid) in seen_pids:
+                # 同进程多条 LISTEN 条目（同时绑 0.0.0.0 与 127.0.0.1 等多
+                # 地址/多 socket 形态）：按 pid 去重跳过，仅「不同进程各持
+                # 一条 LISTEN」触发多占用者判定（code-review item
+                # 956854d66f50，与 linux 后端按 pid 去重行为对齐）。
+                continue
+            seen_pids.add(int(pid))
             argv = cmdline_argv(pid) or []
             owners.append({"pid": int(pid), "cmdline": " ".join(argv).strip(),
                            "starttime": proc_start_ticks(pid)})

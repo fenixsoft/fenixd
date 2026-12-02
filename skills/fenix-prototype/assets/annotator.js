@@ -513,6 +513,19 @@
         // 服务器列表即真相源：成功后整表刷新（含其他轮次/页面条目），
         // 不再走本地 remember 渲染
         refreshServerList();
+        // 同一意见此前提交失败残留的未送达条目在此移除（与原型模式分支
+        // 同款按 anchor + text + round 同键匹配，delivered !== "server"
+        // 覆盖未送达的全部形态）：uidebug 失败条目只进 state.pending
+        // （供导出回流，不经 remember 落意见列表、无 DOM 节点可回收），
+        // 残留会让 setStatus 持久误报「N 条未送达服务器」，且未被导出过
+        // 的残留条目会被后续导出重复携带、与服务器已入库的同一条形成
+        // 重复副本
+        state.pending = state.pending.filter(function (a) {
+          return !(a.delivered !== "server" &&
+                   a.anchor === annotation.anchor &&
+                   a.text === annotation.text &&
+                   a.round === annotation.round);
+        });
       } else {
         // 同一意见此前提交失败残留的未送达条目在此移除（按 anchor + text +
         // round 同键匹配，delivered !== "server" 覆盖未送达的全部形态——

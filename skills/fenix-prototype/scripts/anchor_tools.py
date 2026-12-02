@@ -82,6 +82,13 @@ class _AnchorParser(HTMLParser):
         # id -> {"id","tag","text","count"}（保持首现顺序）
         self.anchors: dict[str, dict] = {}
         self._stack: list[tuple[str, str | None, list[str]]] = []
+        # <script> CDATA 文本段（按出现顺序）：js-literal 字面量扫描仅作用
+        # 于这些区间——生成代码字面量只存在于脚本内容里，对整份 HTML 原文
+        # 扫描会把被注释掉的旧版生成代码、HTML 注释/正文说明里同形态的
+        # 字符串误收录为幽灵锚（重生成时注释被移除即判 dropped，
+        # verify_unaffected 机械门假阳性且稀释 kept_ratio）
+        self.script_texts: list[str] = []
+        self._in_script = False
 
     @staticmethod
     def _anchor_from_attrs(attrs) -> str | None:
@@ -91,6 +98,10 @@ class _AnchorParser(HTMLParser):
         return None
 
     def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            # HTMLParser 对 script 进入 CDATA 模式：内容整体经 handle_data
+            # 到达（内部形似标签的文本不作解析），至 </script> 结束
+            self._in_script = True
         anchor_id = self._anchor_from_attrs(attrs)
         if tag in _VOID_TAGS:
             # void 元素没有闭合标签（不会弹栈）：带锚在开始标签处直接记录，
@@ -115,6 +126,8 @@ class _AnchorParser(HTMLParser):
         return " ".join(" ".join(texts).split())
 
     def handle_endtag(self, tag):
+        if tag == "script":
+            self._in_script = False
         if tag in _VOID_TAGS:
             return
         # 弹栈到匹配标签（容错：标签未闭合/错配时不抛错）
@@ -137,6 +150,8 @@ class _AnchorParser(HTMLParser):
                 return
 
     def handle_data(self, data):
+        if self._in_script:
+            self.script_texts.append(data)
         if not data.strip():
             return
         # 文本归给栈内所有锚帧（textContent 口径）：annotator.js
@@ -187,28 +202,31 @@ def extract_anchors(html: str) -> dict[str, dict]:
     ``setAttribute('data-proto-id', ...)`——渲染前只存在于 ``<script>`` 文本里，
     渲染后由运行时注入 DOM）。后者用字面量扫描补充收录（无标签/文本快照，
     ``source: "js-literal"``），保证重生成锚保持比对对真实原型形态可用。
+    字面量扫描仅作用于 ``<script>`` CDATA 区间（HTML 注释经 handle_comment
+    到达、不进 script_texts，天然排除），避免注释里的字面量成幽灵锚。
     """
     parser = _AnchorParser()
     parser.feed(html)
     parser.close()
     anchors = parser.anchors
-    for match in _JS_LITERAL_ANCHOR.finditer(html):
-        anchor_id = (match.group(1) or match.group(2) or "").strip()
-        if not anchor_id:
-            continue
-        entry = anchors.get(anchor_id)
-        if entry is not None:
-            # 同一字面量多次出现（对应运行时注入的多个同锚元素）：与
-            # _record 同款累加出现次数，两种来源的 count 语义一致
-            entry["count"] += 1
-            continue
-        anchors[anchor_id] = {
-            "id": anchor_id,
-            "tag": "js-literal",
-            "text": "",
-            "count": 1,
-            "source": "js-literal",
-        }
+    for script_text in parser.script_texts:
+        for match in _JS_LITERAL_ANCHOR.finditer(script_text):
+            anchor_id = (match.group(1) or match.group(2) or "").strip()
+            if not anchor_id:
+                continue
+            entry = anchors.get(anchor_id)
+            if entry is not None:
+                # 同一字面量多次出现（对应运行时注入的多个同锚元素）：与
+                # _record 同款累加出现次数，两种来源的 count 语义一致
+                entry["count"] += 1
+                continue
+            anchors[anchor_id] = {
+                "id": anchor_id,
+                "tag": "js-literal",
+                "text": "",
+                "count": 1,
+                "source": "js-literal",
+            }
     return anchors
 
 

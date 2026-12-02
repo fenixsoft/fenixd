@@ -408,12 +408,13 @@ class BBackoffMixin:
         with self._queue_lock:
             # 判重登记表（spec_name -> Timer）：仅本退避通道登记；merge-only
             # 重试定时器走 queue.py _schedule_merge_retry 同构站点共用
-            # ``_backoff_timers``，不进本表、不受本判重约束。
-            pending: dict = getattr(self, "_backoff_timer_specs", None)
-            if pending is None:
-                pending = self._backoff_timer_specs = {}
+            # ``_backoff_timers``，不进本表、不受本判重约束。两表均由
+            # queue.__init__ 构造期建齐（code-review item b5275c14411d，
+            # 对齐 19ce372be8d3 队列状态纪律），读写两侧直读，不再 getattr
+            # 惰性建表/防御。
+            pending = self._backoff_timer_specs
             stale = pending.pop(spec_name, None)
-            self._backoff_timers = [t for t in getattr(self, "_backoff_timers", []) if t.is_alive()]
+            self._backoff_timers = [t for t in self._backoff_timers if t.is_alive()]
             # code-review item 879ad0f12602：对 stale 无条件 cancel（对齐
             # _schedule_recovery_timer_locked 的重排路径）——cancel 对未 start
             # 的 Timer 同样生效（run 见 finished 已置位即跳过回调）；原 is_alive()
@@ -439,7 +440,7 @@ class BBackoffMixin:
                 # 的 Timer 未运行，残留登记只占位（下轮排程会替换）。timer 尚未
                 # 入 ``_backoff_timers``（start 成功后才登记，code-review item
                 # 63b3527d20ca），无需摘除。
-                if getattr(self, "_backoff_timer_specs", {}).get(spec_name) is timer:
+                if self._backoff_timer_specs.get(spec_name) is timer:
                     self._backoff_timer_specs.pop(spec_name, None)
             self._pm.logger.warning(
                 "pm_engine",
@@ -469,9 +470,7 @@ class BBackoffMixin:
         的集合 discard 摘无可摘）。
         """
         with self._queue_lock:
-            if timer is not None and getattr(
-                self, "_backoff_timer_specs", {}
-            ).get(spec_name) is timer:
+            if timer is not None and self._backoff_timer_specs.get(spec_name) is timer:
                 self._backoff_timer_specs.pop(spec_name, None)
         self._fire_recovery_callback(
             spec_name,
@@ -834,10 +833,24 @@ class BBackoffMixin:
                 # 旧回调幂等（摘标记+重入派发链），至多多一次重入。
                 pass
         if scheduled_log is not None:
-            self._pm.logger.info(
-                "pm_engine",
-                scheduled_log.format(spec_name=spec_name, delay=int(delay)),
-            )
+            # 模板渲染守卫（code-review item 3f49ffbbf43d，对齐同函数
+            # resolve_delay / resolve_deadline / start 失败的逐一窄捕口径）：
+            # 当前两处模板均为受控字面量（仅 {spec_name}/{delay}），但调用方
+            # 传入含未知占位符（KeyError）/多余花括号（ValueError）的模板时，
+            # 异常会在定时器已 start 之后沿 _schedule_recovery_timer → 调用方
+            # 排程链外泄——排程本身已完成，仅排程 INFO 缺失，WARNING（含
+            # 模板原文）留痕后返回，不穿透派发主链。
+            try:
+                message = scheduled_log.format(spec_name=spec_name, delay=int(delay))
+            except Exception as e:  # noqa: BLE001 — 模板漂移按「仅日志缺失」处置
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"recovery timer scheduled_log format failed for "
+                    f"'{spec_name}'（定时器已排程，仅排程 INFO 缺失）: "
+                    f"{type(e).__name__}: {e}; template={scheduled_log!r}",
+                )
+                return
+            self._pm.logger.info("pm_engine", message)
 
     def _fire_recovery_callback(
         self, spec_name: str, timers: set, fired_log: str,

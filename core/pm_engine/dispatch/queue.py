@@ -392,6 +392,11 @@ class QQQueueMixin:
         self._active_priority_counts: Dict[int, int] = {}  # priority → 活动 run 数
         # 派发锁冲突退避定时器（_schedule_backoff_retry 维护，死定时器惰性清理）。
         self._backoff_timers: list = []
+        # 退避通道 spec 判重登记表（BBackoffMixin._schedule_backoff_retry 维护）：
+        # {spec_name: threading.Timer}，与上表同批构造期建齐（code-review item
+        # b5275c14411d，对齐 _merge_retry_timer_specs 的 19ce372be8d3 队列状态
+        # 纪律），读写两侧直读，不再 getattr 惰性建表/防御。
+        self._backoff_timer_specs: Dict[str, threading.Timer] = {}
         # 秒挂冷却恢复定时器（cli-retry-backoff 2.2）：{spec_name}，幂等排程防重复。
         # 冷却到期由定时器重入 _on_spec_ready，不依赖 30 分钟全量扫描兜底。
         self._instant_fail_timers: set = set()
@@ -624,11 +629,21 @@ class QQQueueMixin:
         _enqueue_front 与 _rollback_dispatch_slot 共享的档首定位单一落点
         （code-review item 335bc27adb77：回滚重入队此前是 insert(0, ...) 绝对
         队首，与队首重入队路径的档内顺序语义漂移，统一为同款档首插入）。
+
+        方向词表（code-review item 4f4cac27e20b）：priority 数值越小 = 越高
+        优（见 _aging_bonus docstring）。本插入**跳过队头连续的更高优条目**
+        （e[0] < priority），落在首个同档或更低优（e[0] >= priority）条目
+        **之前**——不是落在更高优条目之前。取舍：档首插入的插队语义**优先
+        于同档 FCFS**——队列不按优先级有序（_enqueue 恒 append），若队列
+        前部已存在更早入队的同档条目（如被在飞评审顺延的兄弟条目），本插入
+        会插到其之前，不保回滚/重入队条目的原 FCFS 位次（条目不丢与宽松
+        优先级闸门不受影响，仅残余同档顺序公平性差异）。
         """
         priority = entry[0]
-        # 插入到同优先级档的最前面（保持同一档内的顺序）：落在同档队首/
-        # 更高档之前（code-review item 80516624eaa2：原 ==/＞ 两分支动作
-        # 逐字相同，合并为一个 >= 判断，语义不变）。
+        # 插入到同优先级档的最前面：跳过数值更小（按本文件词表即更高优）
+        # 的条目，落在首个同档/更低优条目之前（code-review item 80516624eaa2：
+        # 原 ==/＞ 两分支动作逐字相同，合并为一个 >= 判断，语义不变；
+        # item 4f4cac27e20b：方向表述与插队取舍见 docstring）。
         insert_idx = 0
         for i, e in enumerate(self._run_queue):
             if e[0] >= priority:
@@ -686,7 +701,9 @@ class QQQueueMixin:
         """Insert a run request at the front of its priority bucket (thread-safe).
 
         在优先级调度下，「队首」语义改为同档优先：verifier 与 implementer
-        属于同一 SPEC、同一 priority，插入后落回同一档且保持档内 FCFS。
+        属于同一 SPEC、同一 priority，插入后落回同一档的档首（同档 FCFS
+        在队列前部已有更早入队同档条目时不保——插队语义取舍见
+        _insert_at_bucket_front docstring，code-review item 4f4cac27e20b）。
         """
         priority = self._pm._get_spec_priority(spec_name)
         entry = (priority, spec_name, agent_type, time.time())
@@ -4293,10 +4310,17 @@ class QQQueueMixin:
                     # _merge_retry_count 已由上方 bump_counters 原子递增落盘，
                     # 此处不再并写（防并发写回互相覆盖丢增量）
                     "_merge_retry_first_at": int(first_f),
+                    # error 有界截断（code-review item 3952b51f0045，对齐
+                    # _record_wip_defer_retry_failure 的 [:160] 与
+                    # _clip_failure_text 单一落点口径）：本写点逐轮顺延覆写，
+                    # merge 拒绝原文（如超长 would be overwritten 清单）可达
+                    # 数 KB，完整原文已由 worktree_manager 失败出口
+                    # （mergeback.py `Merge failed for branch ...`）logger
+                    # 留痕，STATE error 只留有界归因。
                     "error": (
                         f"{defer_wait_text}"
                         f"（{count} 轮，首轮 {int(first_f)}；成因: {cause_label}）"
-                        f": {merge_error}"
+                        f": {_clip_failure_text(merge_error)}"
                     ),
                 },
             )
@@ -5301,7 +5325,12 @@ class QQQueueMixin:
             return
         fp = self._pm._merge_fingerprint(merge_error)
         prev_fp = spec_entry.get("_merge_fp")
-        final_error = f"Merge-back failed (fp={fp}): {merge_error}"
+        # final_error 有界截断（code-review item 3952b51f0045，对齐
+        # _clip_failure_text 单一落点口径）：fp 为短指纹无膨胀面，merge_error
+        # 原文可达数 KB，下方冲突留痕/熔断/ready 降级三个 STATE error 写点
+        # 共用本值，统一在构造点截断；完整原文已由 worktree_manager 失败
+        # 出口（mergeback.py `Merge failed for branch ...`）logger 留痕。
+        final_error = f"Merge-back failed (fp={fp}): {_clip_failure_text(merge_error)}"
         # _merge_streak 走锁内原子递增（bump_counters 返回写后值参与阈值判定，
         # 仿 repair_lane._fallback_after_repair 对 _retry_count 的同型修复，
         # code-review item 6c89067c172a）：原先「read_one 读 → 算 +1 → 并进

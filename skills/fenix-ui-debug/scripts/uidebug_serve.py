@@ -32,9 +32,9 @@ dashboard、验证 wrapper 与代理入口可达，输出客户端可直接打�
 4 = 项目未注册（hint 指引 ``--add-project``；仅当全部存活候选实例都
 未注册目标项目才判 4）；5 = uidebug wrapper 验证失败（dashboard 存活
 但 /uidebug/ 路由返回 4xx/5xx——dashboard 版本过旧）；6 = 目标页不可达
-（代理返回 502 或上游回答非 200——target 地址/端口/路径不对）；1 = 工具
-自身未捕获异常（崩溃路径向 stderr 输出 ``ok: false`` JSON，不占用上方
-语义）。
+（代理返回 502 或上游回答非 200——target 地址/端口/路径不对；或验证请
+求传输层失联〔重试后状态码仍不可知〕）；1 = 工具自身未捕获异常（崩溃
+路径向 stderr 输出 ``ok: false`` JSON，不占用上方语义）。
 """
 
 from __future__ import annotations
@@ -177,8 +177,11 @@ def match_registered_project(projects: list, root: Path) -> str | None:
 
 def slug_session(netloc: str) -> str:
     """由 target host:port slug 化缺省会话名：非 [A-Za-z0-9._-] 一律折叠
-    为「-」（host 里不会出现「..」，产物恒过 session 段校验）。"""
+    为「-」；纯点号串（形如 ``http://../x`` 解析出的 netloc ``..``）再
+    折叠为「-」，产物恒过 session 段校验（显式拒绝「.」「..」）。"""
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", netloc.strip().lower())
+    if slug.strip(".") == "":
+        slug = "-"
     return slug.strip("-") or "debug"
 
 
