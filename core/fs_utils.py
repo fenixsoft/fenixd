@@ -44,7 +44,8 @@ _logger = logging.getLogger("fenixd.fs_utils")
 
 
 def atomic_write_text(path, content: "str | bytes", inherit_existing_mode: bool = False,
-                      *, apply_mode: bool = True, fsync_parent: bool = True) -> None:
+                      *, apply_mode: bool = True, fsync_parent: bool = True,
+                      new_file_mode: int = 0o644) -> None:
     """mkstemp 唯一临时文件 + fsync + os.replace 原子写（单点实现）。
 
     固定 ``<name>.tmp`` 临时名在并发写同一目标时会互相截断：进程 A 完成
@@ -57,6 +58,12 @@ def atomic_write_text(path, content: "str | bytes", inherit_existing_mode: bool 
     附属属性）。``apply_mode=False`` 跳过 chmod（产物保持 mkstemp 0600，
     平移自 runner/claude_adapter/state_machine 三份私有原子写的现行口径，
     W2 收敛时以参数显式表达而非默认放宽）。
+
+    ``new_file_mode``（默认 0644，现网行为不变）：``inherit_existing_mode=True``
+    且目标不存在（无既有权限可继承）时落盘的新文件权限。消费方对新文件
+    有更保守口径时以该参数显式表达（registry.save 传 0600：dashboard.yaml
+    含本机项目路径清单，其原私有实现回退 mkstemp 0600，收编到单点时
+    不放宽），而非在调用方模块内私留原子写拷贝。
 
     ``content`` 支持 bytes（str 先按 utf-8 编码落盘由 ``"w"`` 模式承担，
     bytes 直接 ``"wb"`` 写原始字节——runner 平移口径，不因文本模式编解码
@@ -99,14 +106,15 @@ def atomic_write_text(path, content: "str | bytes", inherit_existing_mode: bool 
         if apply_mode:
             try:
                 if inherit_existing_mode:
-                    # 单次 os.stat，以 FileNotFoundError 区分「不存在→0644」与
-                    # 「其他 OSError→跳过 chmod 留 debug 日志」；先 exists() 再
+                    # 单次 os.stat，以 FileNotFoundError 区分「不存在→
+                    # new_file_mode（默认 0644）」与「其他 OSError→跳过
+                    # chmod 留 debug 日志」；先 exists() 再
                     # stat() 的双探测在两步间目标被并发删除时会连带跳过 chmod，
                     # 产物静默保持 0600（item 7b94b65d0f0c）
                     try:
                         mode = os.stat(path).st_mode & 0o777
                     except FileNotFoundError:
-                        mode = 0o644
+                        mode = new_file_mode
                 else:
                     mode = 0o644
                 os.chmod(tmp_path, mode)
