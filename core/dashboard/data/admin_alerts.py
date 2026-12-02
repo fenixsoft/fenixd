@@ -559,6 +559,20 @@ def chain_overview(project_root) -> dict:
     }
 
 
+def disposition_run_key(rec) -> str:
+    """DISPOSITION 记录的归并键（无 admin_run_id 时合成占位键，单源）。
+
+    ``f"run-{id(rec)}"`` 合成键此前在 merge_dispositions_by_run 与
+    timeline._admin_events_for_spec 各内联一份（code-review item
+    f4edc776acb8 收敛为本单点）：时间轴消费方以 ``best_by_run[rid][1]
+    is rec`` 比对记录身份，任一侧单独调整键形态会令该比对恒假、无
+    admin_run_id 的处置记录从时间轴静默消失——键表达式归此单点，消费方
+    勿再内联复制。合成键依赖同批 spec_records 全程存活（id 复用角依赖
+    与既有行为一致）。
+    """
+    return rec.get("admin_run_id") or f"run-{id(rec)}"
+
+
 def merge_dispositions_by_run(records) -> dict:
     """DISPOSITION 记录按 admin_run_id 挑代表记录（best_by_run 归并单点）。
 
@@ -585,7 +599,7 @@ def merge_dispositions_by_run(records) -> dict:
     for rec in records:
         if rec.get("kind") != DISPOSITION:
             continue
-        rid = rec.get("admin_run_id") or f"run-{id(rec)}"
+        rid = disposition_run_key(rec)
         # status 优先与单源 _merge_admin_runs（core/admin_monitor.py）一致
         status = rec.get("status") or rec.get("result")
         is_pending = status == "pending"

@@ -148,7 +148,10 @@ def _admin_events_for_spec(project_root, spec_name: str) -> list:
     nodes: list[dict] = []
     for rec in spec_records:
         if rec.get("kind") == DISPOSITION:
-            rid = rec.get("admin_run_id") or f"run-{id(rec)}"
+            # 归并键与 merge_dispositions_by_run 同源单点（键形态漂移会令
+            # 下方身份比对恒假、无 admin_run_id 处置记录从时间轴静默消失，
+            # code-review item f4edc776acb8）
+            rid = _facade.disposition_run_key(rec)
             if best_by_run.get(rid, (False, None))[1] is not rec:
                 continue  # 该 pending 已被最终处置替代
         node = {
@@ -994,7 +997,7 @@ def _ts_delta(a: str, b: str, signed: bool = False):
 
 
 def _timeline_with_retry(timeline: list, project_root, entry: dict) -> list:
-    """把 spec 当前实现重试轮次附到时间轴最后一个运行节点（retry-display）。
+    """把 spec 当前实现重试轮次附到时间轴最后一个 impl run 节点（retry-display）。
 
     重派计数是 spec 级状态（STATE.md `_retry_count`），run 产物无逐节点历史
     快照——只在最新 run 节点呈现当前值（>0 时），历史节点不伪造。分母取
@@ -1027,7 +1030,14 @@ def _timeline_with_retry(timeline: list, project_root, entry: dict) -> list:
         # max_retries 配出非数值——回退默认 3，展示信号不阻断时间轴
         pass
     for e in reversed(timeline):
-        if e.get("kind") == "run":
+        # 只附挂 implementer 车道 run 节点（code-review item 50e056cadb70）：
+        # _retry_count 是 spec 级实现重试计数（dispatch 侧 impl attempt 循环），
+        # reversed 命中的最后一个 run 可以是 verifier/tester/administrator/
+        # arbiter/impl-ocr 等任意车道，而前端 SpecTimeline 对任何
+        # retry_count>0 的 run 节点渲染重试 Tag（无 agent_type 过滤）——
+        # 无车道校验时计数会语义错挂到非 impl 节点。时间轴无 impl run
+        # 节点时不附挂（非 impl 节点保持不带 retry 字段）。
+        if e.get("kind") == "run" and e.get("agent_type") == "implementer":
             e["retry_count"] = count
             e["retry_max"] = max_r
             break
