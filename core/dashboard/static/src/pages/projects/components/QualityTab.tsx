@@ -136,6 +136,16 @@ const STATUS_FILTER_OPTIONS = [
   { value: 'ignored', label: 'projects.quality.status.ignored' },
 ];
 
+// 查表自有键防御单源（code-review item a566f22db9e8，口径同 projectHomeShared
+// .prismLanguageFor / RegressionTab.kindLabel）：severity/status/resolution/
+// review_kind 皆后端下发的自由字符串，裸下标查找恰命中 Object.prototype 继承键
+// （constructor/toString 等）时拿到函数且 truthy，`|| 'default'`/`??` 兜底被
+// 短路——函数被当 Tag color 传入，或 formatMessage({ id: 函数 }) 渲染期抛错。
+// 命中自有键返回表值，未命中返回 fallback（各调用点既有兜底值逐字不变）。
+function lookupOwn<T>(table: Record<string, T>, key: string, fallback: T): T {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : fallback;
+}
+
 // resolved 条目核销来源徽标（evo-code-review-snapshot-writeoff-integrity
 // R4）：code-fix-auto=已修复（合回修复核销）/ snapshot_closed=快照关闭
 // （本轮未再观测而关闭，非修复成果）；resolution 缺失（存量历史条目）按
@@ -146,7 +156,7 @@ const RESOLUTION_BADGE: Record<string, { text: string; color: string }> = {
 };
 
 function resolutionBadgeOf(rec: CodeReviewItem): { text: string; color: string } {
-  return RESOLUTION_BADGE[rec.resolution ?? ''] ?? { text: 'projects.quality.resolution.snapshotClosed', color: 'default' };
+  return lookupOwn(RESOLUTION_BADGE, rec.resolution ?? '', { text: 'projects.quality.resolution.snapshotClosed', color: 'default' });
 }
 
 // ── 「问题」列单元格：两行堆叠 + 内容行悬浮浮层 ──────────────────────
@@ -329,11 +339,11 @@ function ProblemCellMobile({ rec }: { rec: CodeReviewItem }) {
   return (
     <Space direction="vertical" size={4} style={{ width: '100%' }}>
       <Space size={4} wrap>
-        <Tag color={SEVERITY_COLOR[rec.severity] || 'default'} style={{ marginInlineEnd: 0 }}>
+        <Tag color={lookupOwn(SEVERITY_COLOR, rec.severity, 'default')} style={{ marginInlineEnd: 0 }}>
           {rec.severity}
         </Tag>
-        <Tag color={STATUS_COLOR[rec.status] || 'default'} style={{ marginInlineEnd: 0 }}>
-          {STATUS_TEXT[rec.status] || rec.status}
+        <Tag color={lookupOwn(STATUS_COLOR, rec.status, 'default')} style={{ marginInlineEnd: 0 }}>
+          {lookupOwn(STATUS_TEXT, rec.status, rec.status)}
         </Tag>
         {/* resolved 来源徽标（R4）：快照核销与合回修复在移动端同样分列 */}
         {badge && (
@@ -1360,7 +1370,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
           // 在分页形态下只重排当页 10 行，排序语义失真。
           sorter: true,
           sortOrder: sortField === 'severity' ? sortOrder : undefined,
-          render: (sev: string) => <Tag color={SEVERITY_COLOR[sev] || 'default'}>{sev}</Tag>,
+          render: (sev: string) => <Tag color={lookupOwn(SEVERITY_COLOR, sev, 'default')}>{sev}</Tag>,
         },
         {
           title: intl.formatMessage({ id: 'projects.quality.col.problem' }),
@@ -1380,8 +1390,8 @@ export default function QualityTab({ project, active }: QualityTabProps) {
             const badge = status === 'resolved' ? resolutionBadgeOf(rec) : null;
             return (
               <Space size={4} wrap>
-                <Tag color={STATUS_COLOR[status] || 'default'}>
-                  {STATUS_TEXT[status] || status}
+                <Tag color={lookupOwn(STATUS_COLOR, status, 'default')}>
+                  {lookupOwn(STATUS_TEXT, status, status)}
                 </Tag>
                 {/* resolved 核销来源徽标（R4）：code-fix-auto=已修复 /
                     snapshot_closed=快照关闭 / 缺失按快照关闭口径解读 */}
@@ -1576,7 +1586,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
               <Typography.Text strong>
                 {intl.formatMessage(
                   { id: 'projects.quality.reviewRunning' },
-                  { kind: (() => { const k = REVIEW_KIND_TEXT[progress.review_kind || '']; return k ? intl.formatMessage({ id: k }) : progress.review_kind || 'code-review'; })() },
+                  { kind: (() => { const k = lookupOwn(REVIEW_KIND_TEXT, progress.review_kind || '', ''); return k ? intl.formatMessage({ id: k }) : progress.review_kind || 'code-review'; })() },
                 )}
               </Typography.Text>
               <Button size="small" loading={actionPending} onClick={() => void handleCancel()}>
