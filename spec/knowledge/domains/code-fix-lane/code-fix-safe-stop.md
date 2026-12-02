@@ -2,6 +2,7 @@
 
 <!-- knowledge: capability=code-fix-safe-stop rev=1
      sources=spec/knowledge/_inbox/done/code-fix-lane-safe-stop-procedure.md -->
+<!-- disputed: since=2026-11-25 fps=0c3b2f19,84f8546e,f1dd85aa -->
 
 code-fix 链需人工强制停止时的开关失效面判别、顺序敏感停车程序与根因类批量失败下的台账处置纪律。
 

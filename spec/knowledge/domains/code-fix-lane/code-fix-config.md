@@ -2,7 +2,7 @@
 
 <!-- knowledge: capability=code-fix-config rev=4
      sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-30-evo-add-codefix-severity-batch-gate -->
-<!-- disputed: since=2026-09-30 fps=ab9ffbf3,ee9114d2 -->
+<!-- disputed: since=2026-09-30 fps=0c3b2f19,84f8546e,ab9ffbf3,ee9114d2,f1dd85aa -->
 
 `admin.code_review_fix.*` 配置段：自动修复总开关、批大小、定向重试轮上限、批收尾回归分流开关与发现分级门限三键（总开关/门限档位/周批天数），含校验与缺省语义；前四键另有 Dashboard 读写与设置页 UI。
 
