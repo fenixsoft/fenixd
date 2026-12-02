@@ -20,10 +20,11 @@ import json
 import os
 import re
 import shlex
-import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from core.platform import api as pal
 
 DEFAULT_PORT = 8787
 PROBE_TIMEOUT = 2.0        # /api/projects 探测窗口
@@ -153,7 +154,7 @@ def quote_cmd_path(p) -> str:
     含空格目录（win32 带空格路径常见）时，照抄执行的命令不被 shell 拆词
     （code-review item 0658175de18d：launch/注册 hint 的框架脚本路径与
     项目根路径共用同一引用纪律，不再两种引用并存）。"""
-    return '"%s"' % p if sys.platform == "win32" else shlex.quote(str(p))
+    return '"%s"' % p if pal.IS_WINDOWS else shlex.quote(str(p))
 
 
 def dashboard_entry_script(repo_root: Path) -> Path | None:
