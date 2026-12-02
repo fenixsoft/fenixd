@@ -88,6 +88,14 @@ function paramSummary(h: HookConfig): string {
   }
 }
 
+// 审计记录时间格式化单源（code-review item 63ae10b45cd9）：移动端 List 与桌面
+// Table ts 列共用，防格式/占位口径单边漂移。dayjs 解析失败不抛异常而是返回
+// Invalid Date，须显式判 isValid，失败兜底原文。
+function formatAuditTime(ts: string): string {
+  const d = dayjs(ts);
+  return d.isValid() ? d.format('YYYY-MM-DD HH:mm:ss') : ts;
+}
+
 // 动作→消费参数白名单（code-review item 65e012b8404d）：Modal 内按动作条件
 // 渲染的参数字段（antd Form.Item 缺省 preserve=true）卸载后值仍留在 form
 // store，validateFields 会把旧动作的参数一并带出（如 webhook 改 commit 后
@@ -277,6 +285,16 @@ export default function HookManager({
         message: (allowed.includes('message') && values.message) || undefined,
         timeout_seconds: (allowed.includes('timeout_seconds') && values.timeout_seconds) || undefined,
         target: (allowed.includes('target') && values.target) || undefined,
+        // item 710498523338: paths 为 commit/commit-push 专属可选键（git pathspec，
+        // 不在表单白名单 ACTION_PARAM_KEYS，仅随上方 spread 承接存量条目）——
+        // 动作切到其他动作后该键会陈旧残留并随配置持久化（后端 validate_hook_entry
+        // 不拒绝动作外多余键），paramSummary 也不展示、用户无感知渠道。按动作
+        // 显式收敛：仅 commit/commit-push 透传存量 paths，其余动作置 undefined
+        // 剔除，维持「非本动作消费的键不写入 entry」白名单不变量
+        paths:
+          editIdx !== null && (values.action === 'commit' || values.action === 'commit-push')
+            ? hooks[editIdx].paths
+            : undefined,
       };
       let next: HookConfig[];
       if (editIdx !== null) {
@@ -745,7 +763,7 @@ export default function HookManager({
               <div style={{ width: '100%', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    {(() => { const d = dayjs(item.ts); return d.isValid() ? d.format('YYYY-MM-DD HH:mm:ss') : item.ts; })()}
+                    {formatAuditTime(item.ts)}
                   </Text>
                   <Tag color={AUDIT_STATUS_COLORS[item.status] || 'default'}>
                     {AUDIT_STATUS_LABELS[item.status] || item.status}
@@ -782,11 +800,7 @@ export default function HookManager({
               dataIndex: 'ts',
               key: 'ts',
               width: '12%',
-              render: (ts: string) => {
-                // dayjs 解析失败不抛异常而是返回 Invalid Date，须显式判 isValid
-                const d = dayjs(ts);
-                return d.isValid() ? d.format('YYYY-MM-DD HH:mm:ss') : ts;
-              },
+              render: (ts: string) => formatAuditTime(ts),
             },
             { title: 'SPEC', dataIndex: 'spec', key: 'spec', width: '18%' },
             {
