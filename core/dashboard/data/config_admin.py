@@ -182,6 +182,26 @@ _AGENTS_SOURCE_KEYS = (
 # 合并写回键（数值标量透传；与来源键同集合）
 _AGENTS_MERGE_KEYS = _AGENTS_SOURCE_KEYS
 
+# code-review item a1fa2e086d10：以下三组键名字面量元组此前在回显/来源标注/
+# 合并/merged 视图校验/sync 白名单多处重复登记，漏一处即本文件 docstring 点名的
+# 「界面可填、保存被静默吞掉」或回显/标注缺键（本文件记载的 5607e1eab677 缺
+# targeted_retry_max、63cd90ee7a6d 缺 severity 门限三键两次漂移均属同类清单漏
+# 同步）——仿 _AGENTS_MERGE_KEYS 先例收编为模块级单一常量。
+# fix-provider-transient-backoff（D6）：瞬断治理五键（回显/来源标注/合并/sync
+# 白名单共用；merged 视图校验走四数值键子集，schedule 为 str 键单独校验）
+_TRANSIENT_KEYS = (
+    "transient_backoff_schedule",
+    "transient_redispatch_delay_seconds",
+    "transient_break_threshold",
+    "transient_break_window_seconds",
+    "transient_break_cooldown_seconds",
+)
+_TRANSIENT_NUMERIC_KEYS = _TRANSIENT_KEYS[1:]
+# add-arbiter-lane：arbiter 节三正整数键（来源标注/合并/前置校验/merged 校验共用）
+_ARBITER_INT_KEYS = ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures")
+# add-escalation-chain-admin-arbiter 5.3：chain 节三正整数键（同上四处共用）
+_CHAIN_INT_KEYS = ("admin_attempts", "arbiter_rulings", "reset_window_days")
+
 def _is_int_not_bool(v) -> bool:
     """数值标量校验助手：仅接受真 int。
 
@@ -193,12 +213,24 @@ def _is_int_not_bool(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 def _echo_agents_int_keys(agents_src) -> dict:
-    """回显 agents 数值标量键（仅真 int 值回显，缺省/非法由缺省 dict 兜底）。"""
+    """回显 agents 数值标量键（仅真 int 值回显，缺省/非法由缺省 dict 兜底）。
+
+    code-review item 94811b5fce10：token_conserve_ratio 虽登记于
+    _AGENTS_SOURCE_KEYS（合并语义共用），但合法域为浮点 (0,1]——仅按
+    _is_int_not_bool 类型判定会把写路径拒绝的 0/负数/越界正整数等脏
+    int 原样透传（运行时视为未配置=禁用，等于展示永不生效的原始值）；
+    对该键复刻写路径 (0,1] 范围过滤，非法 int 不透传（合法值随后仍由
+    _echo_agents_view 专用分支覆盖为 float，行为不变）。
+    """
     out = {}
     if isinstance(agents_src, dict):
         for k in _AGENTS_SOURCE_KEYS:
-            if _is_int_not_bool(agents_src.get(k)):
-                out[k] = agents_src[k]
+            _v = agents_src.get(k)
+            if not _is_int_not_bool(_v):
+                continue
+            if k == "token_conserve_ratio" and not 0 < _v <= 1:
+                continue
+            out[k] = _v
     return out
 
 
@@ -267,13 +299,7 @@ def _echo_agents_view(config: dict) -> dict:
     # fix-provider-transient-backoff（D6）：瞬断治理五键回显到 agents 段
     # （缺省填充，语义与 get_transient_config 一致——非法值回退缺省）
     _transient = ConfigLoader.get_transient_config(config)
-    for _tk in (
-        "transient_backoff_schedule",
-        "transient_redispatch_delay_seconds",
-        "transient_break_threshold",
-        "transient_break_window_seconds",
-        "transient_break_cooldown_seconds",
-    ):
+    for _tk in _TRANSIENT_KEYS:
         out[_tk] = _transient[_tk]
     # 规模预检三键回显（agents.scale_precheck，缺省填充 + 非法值回退同读侧归一化）
     from core.fast_track_result import get_scale_precheck_config as _get_sp
@@ -412,6 +438,12 @@ def _managed_key_sources(raw: dict) -> dict:
             # 夹紧值、键仍生效照标 project。
             if _ak == "impl_run_budget_max" and _av < 1:
                 continue
+            # code-review item 94811b5fce10：token_conserve_ratio 合法域为浮点
+            # (0,1]（int 形态合法值恰为 1）——true int 脏值（0/负数/越界）写路径
+            # 拒绝、运行时视为未配置，不标 project（下方专用分支对合法值照标，
+            # 回显侧 _echo_agents_int_keys 同款过滤，徽标与展示值不矛盾）
+            if _ak == "token_conserve_ratio" and not 0 < _av <= 1:
+                continue
             # code-review item 3d8fff271d42：max_same_cause_redispatches 经读侧
             # get_max_same_cause_redispatches 归一化（正整数 1–100，越界回退
             # 缺省 3，键实际不生效）——仅 _is_int_not_bool 判定会把越界脏值标
@@ -445,13 +477,7 @@ def _managed_key_sources(raw: dict) -> dict:
         # code-review item 0a9ded5f9c32：同上改按类型合法值判定（与
         # ConfigLoader.get_transient_config 归一化/写侧前置校验同口径：
         # schedule 为 str、四数值键为非负数），脏值读侧回退缺省不标 project
-        for _tk in (
-            "transient_backoff_schedule",
-            "transient_redispatch_delay_seconds",
-            "transient_break_threshold",
-            "transient_break_window_seconds",
-            "transient_break_cooldown_seconds",
-        ):
+        for _tk in _TRANSIENT_KEYS:
             _tv = agents_raw.get(_tk)
             if _tv is None:
                 continue
@@ -621,7 +647,7 @@ def _managed_key_sources(raw: dict) -> dict:
     if isinstance(arb_raw, dict):
         if isinstance(arb_raw.get("enabled"), bool):
             sources["arbiter.enabled"] = "project"
-        for _akey in ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures"):
+        for _akey in _ARBITER_INT_KEYS:
             _aval = arb_raw.get(_akey)
             if isinstance(_aval, int) and not isinstance(_aval, bool) and _aval > 0:
                 sources[f"arbiter.{_akey}"] = "project"
@@ -702,7 +728,7 @@ def _managed_key_sources(raw: dict) -> dict:
     # 与缺省等价不构成「项目级显式覆盖」信号）
     ch_raw = raw.get("chain")
     if isinstance(ch_raw, dict):
-        for _ckey in ("admin_attempts", "arbiter_rulings", "reset_window_days"):
+        for _ckey in _CHAIN_INT_KEYS:
             _cval = ch_raw.get(_ckey)
             if isinstance(_cval, int) and not isinstance(_cval, bool) and _cval > 0:
                 sources[f"chain.{_ckey}"] = "project"
@@ -1438,13 +1464,7 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         # （merged 视图校验对该五键带 is not None 前置、null 放行），对齐
         # gates 四键同款「显式 null = 未提交不落盘」约定；sync 路径另由
         # _SYNC_PAGE_APPLY_PREDICATES 的 agents 段对 null 报错拒绝。
-        for _tk in (
-            "transient_backoff_schedule",
-            "transient_redispatch_delay_seconds",
-            "transient_break_threshold",
-            "transient_break_window_seconds",
-            "transient_break_cooldown_seconds",
-        ):
+        for _tk in _TRANSIENT_KEYS:
             if patch["agents"].get(_tk) is not None:
                 merged["agents"][_tk] = patch["agents"][_tk]
         # fix-agent-lane-efficiency D1：子代理模型覆盖合并分支。
@@ -1754,7 +1774,7 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         arb_p = patch["arbiter"]
         if arb_p.get("enabled") is not None:
             merged["arbiter"]["enabled"] = arb_p["enabled"]
-        for _akey in ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures"):
+        for _akey in _ARBITER_INT_KEYS:
             if arb_p.get(_akey) is not None:
                 merged["arbiter"][_akey] = arb_p[_akey]
     # add-escalation-chain-admin-arbiter 5.3：chain 节四键合并（前置校验已拒绝
@@ -1766,7 +1786,7 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         if not isinstance(merged.get("chain"), dict):
             merged["chain"] = {}
         ch_p = patch["chain"]
-        for _ckey in ("admin_attempts", "arbiter_rulings", "reset_window_days"):
+        for _ckey in _CHAIN_INT_KEYS:
             if ch_p.get(_ckey) is not None:
                 merged["chain"][_ckey] = ch_p[_ckey]
         if ch_p.get("blacklist") is not None:
@@ -2469,7 +2489,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
         _arb_p = config_patch["arbiter"]
         if "enabled" in _arb_p and _arb_p["enabled"] is not None and not isinstance(_arb_p["enabled"], bool):
             return fail(f"arbiter.enabled must be a boolean: {_arb_p['enabled']!r}")
-        for _akey in ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures"):
+        for _akey in _ARBITER_INT_KEYS:
             if _akey in _arb_p and _arb_p[_akey] is not None:
                 _av = _arb_p[_akey]
                 # 严格 int（code-review item 9b1926345dd9）：运行时
@@ -2487,7 +2507,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
     # 不静默落盘，同 arbiter 同款契约）
     if isinstance(config_patch.get("chain"), dict):
         _chn_p = config_patch["chain"]
-        for _ckey in ("admin_attempts", "arbiter_rulings", "reset_window_days"):
+        for _ckey in _CHAIN_INT_KEYS:
             if _ckey in _chn_p and _chn_p[_ckey] is not None:
                 _cv = _chn_p[_ckey]
                 # 严格 int（code-review item 9b1926345dd9，同 arbiter 前置）：
@@ -2924,12 +2944,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                         f"{_sp_higher} >= {_sp_full}"
                     )
             # fix-provider-transient-backoff D6：瞬断治理四数值键非负数值校验（非法拒绝 400）
-            for _tk in (
-                "transient_redispatch_delay_seconds",
-                "transient_break_threshold",
-                "transient_break_window_seconds",
-                "transient_break_cooldown_seconds",
-            ):
+            for _tk in _TRANSIENT_NUMERIC_KEYS:
                 if _tk in agents and agents[_tk] is not None:
                     _tv = agents[_tk]
                     if isinstance(_tv, bool) or not isinstance(_tv, (int, float)) or _tv < 0:
@@ -3178,7 +3193,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                     raise ValueError(
                         f"arbiter.enabled must be a boolean: {arb_m['enabled']!r}"
                     )
-                for _akey in ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures"):
+                for _akey in _ARBITER_INT_KEYS:
                     if _akey in arb_m and arb_m[_akey] is not None:
                         _av = arb_m[_akey]
                         # 严格 int（code-review item 9b1926345dd9）：运行时
@@ -3193,7 +3208,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
             # （兜底防绕过前置校验的直连调用，与 arbiter 同模式）
             ch_m = merged.get("chain")
             if isinstance(ch_m, dict):
-                for _ckey in ("admin_attempts", "arbiter_rulings", "reset_window_days"):
+                for _ckey in _CHAIN_INT_KEYS:
                     if _ckey in ch_m and ch_m[_ckey] is not None:
                         _cv = ch_m[_ckey]
                         # 严格 int 同前置（code-review item 9b1926345dd9，运行时
@@ -3480,13 +3495,8 @@ _SYNC_PAGE_KEYS = {
             # add-alert-self-heal-marking 5.2：自愈安静窗口随系统页签同步
             "self_heal_quiet_minutes",
         ],
-        "agents": [
-            "transient_backoff_schedule",
-            "transient_redispatch_delay_seconds",
-            "transient_break_threshold",
-            "transient_break_window_seconds",
-            "transient_break_cooldown_seconds",
-        ],
+        # code-review item a1fa2e086d10：瞬断五键名单收编 _TRANSIENT_KEYS 单源
+        "agents": list(_TRANSIENT_KEYS),
     },
 }
 
