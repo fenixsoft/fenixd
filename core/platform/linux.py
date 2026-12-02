@@ -299,11 +299,21 @@ def terminate_graceful(proc, grace_s: float = TERM_GRACE_SECONDS) -> None:
     本接口为其单进程兜底形态：terminate 后限时等待，逾期 kill 补刀；收尾
     （communicate 排空等）差异化留调用方。
     """
-    proc.terminate()
+    try:
+        proc.terminate()
+    except (ProcessLookupError, OSError):
+        # 竞态退出窗口（returncode 尚未观测到 pid 已失效）：目标已亡即优雅
+        # 终止语义已达，静默落入下方 wait 回收即可，不穿透本接口
+        # （code-review item 48aa8189672f，与 win32 侧补刀路径守卫对齐）
+        pass
     try:
         proc.wait(timeout=grace_s)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        try:
+            proc.kill()
+        except (ProcessLookupError, OSError):
+            # 补刀时进程已自然退出：终止语义已达，静默收口（同 item 48aa8189672f）
+            pass
 
 
 def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) -> bool:
@@ -597,11 +607,14 @@ def read_procfile(relpath: str) -> Optional[bytes]:
     segs = rel.split("/")
     if not rel or ".." in segs:
         return None
-    if "root" in segs:
-        # procfs 的 /proc/<pid>/root、/proc/self/root 是指向进程宿主根目录的
-        # 符号链接，"self/root/etc/shadow" 借其穿越读宿主任意文件，".." 段
-        # 校验拦不住（code-review item 7e21e3584025）。本接口消费面均为
-        # self/* 常量路径，含 root 段一律拒绝，把穿越面关死（纵深防御）。
+    # procfs 符号链接产出段闭集拒绝（code-review item b9a3f0c02313）：root
+    # 指向进程宿主根目录（/proc/<pid>/root，"self/root/etc/shadow" 借其穿越
+    # 读宿主任意文件，".." 段校验拦不住，item 7e21e3584025）、cwd/exe 指向
+    # 进程工作目录与可执行文件、fd/ 各项指向打开文件、ns/ 各项指向命名空间
+    # 句柄——均为可借链接解析离开 /proc 命名空间的逃逸面（如
+    # "self/cwd/etc/passwd"、"self/fd/3"），与 root 同口径一律拒绝，把穿越
+    # 面关死（纵深防御）。本接口消费面均为 self/* 常量路径，不受影响。
+    if {"root", "cwd", "exe", "fd", "ns"} & set(segs):
         return None
     try:
         return Path(PROCFS_ROOT, *segs).read_bytes()
@@ -1068,6 +1081,11 @@ def is_alive_with_identity(pid: int, identity) -> Optional[bool]:
     调用方对 None 按各自保守方向处置（登记制→视存活、清扫→跳过等），
     本接口不代选。
     """
+    if identity is None:
+        # None 型占位与空列表同口径折进契约异常（code-review item
+        # ea0161a9722e）：裸 list(None) 的 TypeError 穿透本接口以 ValueError
+        # 表达的契约面，与同族占位怪值收口纪律一致
+        raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
     alternatives = [identity] if isinstance(identity, dict) else list(identity)
     if not alternatives:
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
@@ -1510,7 +1528,12 @@ def fsync_dir(path) -> None:
     except OSError:
         pass
     finally:
-        os.close(dir_fd)
+        try:
+            os.close(dir_fd)
+        except OSError:
+            # close 竞态失败同样纳入静默口径（code-review item 832893631c49）：
+            # 尽力而为契约不应被 close 阶段的 OSError 穿透
+            pass
 
 
 def atomic_replace(src, dst) -> None:
