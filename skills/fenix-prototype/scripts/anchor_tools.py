@@ -121,9 +121,12 @@ class _AnchorParser(HTMLParser):
 
     @staticmethod
     def _snapshot(texts: list[str]) -> str:
-        # 与 annotator.js elementSnapshot 同口径：段间空格合并后压缩空白
-        # （等价 replace(/\s+/g, " ").trim()），两工具产出可交叉比对
-        return " ".join(" ".join(texts).split())
+        # 与 annotator.js elementSnapshot 同口径：帧内各段为 handle_data
+        # 原文（未 strip、空白段也入帧），按文档序无缝拼接即完整复现
+        # textContent，整串压缩空白（等价 replace(/\s+/g, " ").trim()），
+        # 两工具产出可交叉比对。段间不得补空格——紧凑 HTML（相邻文本节点
+        # 间无空白）的 textContent 没有该空格，补了即与运行时快照漂移
+        return re.sub(r"\s+", " ", "".join(texts)).strip()
 
     def handle_endtag(self, tag):
         if tag == "script":
@@ -152,18 +155,19 @@ class _AnchorParser(HTMLParser):
     def handle_data(self, data):
         if self._in_script:
             self.script_texts.append(data)
-        if not data.strip():
-            return
         # 文本归给栈内所有锚帧（textContent 口径）：annotator.js
         # elementSnapshot 取 node.textContent（锚元素全部后代文本），嵌套锚
         # 时外层锚的快照须含内层锚所辖文本——只归最近锚帧会让外层快照缺失
         # 内层文本（如「前文 内文 后文」产出「前文 后文」），与运行时快照
         # 交叉比对漂移；逐段按文档序 append 到各帧，外层帧拼接顺序天然正确。
-        # 无嵌套锚时栈内仅一帧带锚，与旧的「最近锚帧」口径等价
-        text = data.strip()
+        # 无嵌套锚时栈内仅一帧带锚，与旧的「最近锚帧」口径等价。
+        # append 原文不 strip、空白段也入帧：帧内容须完整复现 textContent
+        # （段间有无空白由帧内容自身携带），空白折叠统一由 _snapshot 收口
+        # 做——帧内预 strip 会在紧凑 HTML（相邻文本节点间无空白）里丢失
+        # 「无空白」事实，经段间拼接后被放大成伪空格差异
         for _, anchor_id, texts in self._stack:
             if anchor_id is not None:
-                texts.append(text)
+                texts.append(data)
 
     def _record(self, anchor_id: str, tag: str, text: str,
                 source: str | None = None) -> None:

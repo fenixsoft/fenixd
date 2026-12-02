@@ -29,14 +29,18 @@ from core.worktree_manager import (  # noqa: E402
     WT_REBUILDABLE,
     WT_UNAVAILABLE,
 )
+from core.worktree_manager.constants import WT_NAME_PREFIXES
 from core.worktree_manager.lifecycle import worktree_add_with_collision_retry
 
 # worktree 载体前缀词表（code-review de964a886af5 单源化）：历史上两处内联
 # 各自为政，词表缺 judge 出过 a800466bdff4 事故（judge 载体无法归属 spec、
-# 清扫侧保守永不清删，目录只增不减）。_spec_from_worktree_name /
-# _wt_name_matches_spec 统一引用本常量，create_worktree_on_branch 的合法
-# prefix 取值同源——新增载体前缀只改这一处。
-_WT_NAME_PREFIXES = ("impl", "verify", "repair", "judge")
+# 清扫侧保守永不清删，目录只增不减）。词表字面量已收敛至 constants.
+# WT_NAME_PREFIXES 零依赖单源（code-review item 2723c75733e0：shape.py 锚 2
+# 同源派生，消除自持词表漂移面；本模块以 _WT_NAME_PREFIXES 别名保持既有
+# 单源访问点与全部引用不变）。_spec_from_worktree_name /
+# _wt_name_matches_spec 统一引用本别名，create_worktree_on_branch 的合法
+# prefix 取值同源——新增载体前缀只改 constants 一处。
+_WT_NAME_PREFIXES = WT_NAME_PREFIXES
 
 
 # porcelain 渲染解析单源（code-review item 5a95e5fdb8a7）：包内五处采集点

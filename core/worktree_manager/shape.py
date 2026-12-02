@@ -1,7 +1,9 @@
 """shape.py — worktree 载体分支形状判定（verifier 族 / 实现族消歧）。
 
-零包内依赖的叶模块（design D1 叶模块惯例，防循环导入）：lifecycle /
-legacy_registry / pm_engine.engine 三处形状判定单源。
+叶模块（design D1 叶模块惯例，防循环导入）：仅依赖零依赖常量模块
+constants（包内词表单源所在，MUST NOT 导入包内其他模块、可在包初始化
+任意阶段安全加载，故不引入环）；lifecycle / legacy_registry /
+pm_engine.engine 三处形状判定单源。
 
 背景（实证事故 2026-10-14 dsh-plugins admin-global-1791999865）：spec 名自身
 以 ``verify-`` 开头（如 ``verify-dsh-plugins-live``）时，其实现分支按
@@ -21,8 +23,11 @@ verifier 分支形状前缀（``fenix/verify-``）撞车。cleanup finally 段�
      ``_impl_branch_owned_by_spec``（3f168f91d3af）实现语义全等判定同源；
   2. worktree 目录名前缀：create() 按 agent_type 定前缀（verifier →
      ``verify-``、其余 → ``impl-``），与 spec 名无关，**从无歧义**——
-     ``impl-`` 判实现族、``verify-`` 判 verifier 族、``repair-``/``judge-``
-     为不登记锁的载体（返回 None）；
+     ``impl-`` 判实现族、``verify-`` 判 verifier 族、词表内其余前缀
+     （``repair-``/``judge-`` 等）为不登记锁的载体（返回 None）。载体
+     词表单源 constants.WT_NAME_PREFIXES（与 queries._WT_NAME_PREFIXES
+     同一词表，code-review item 2723c75733e0）：新增载体前缀只改词表
+     一处，锚 2 自动识别归入 None 语义，不再降级锚 3/4 误判；
   3. 分支自结构：验证语义剥 ``verify-`` 得 spec 锚后全等判别（锚不可得
      或分支非本框架命名时回落 4）——对 verify- 开头 spec 名的实现分支
      同样**不可解歧**（确定性误判为 verifier 族，维持历史判定语义，
@@ -33,7 +38,18 @@ verifier 分支形状前缀（``fenix/verify-``）撞车。cleanup finally 段�
 
 from __future__ import annotations
 
-_WT_NAME_FAMILY_PREFIXES = ("repair-", "judge-")
+from core.worktree_manager.constants import WT_NAME_PREFIXES
+
+# 锚 2「不登记锁载体」前缀族（code-review item 2723c75733e0 单源派生）：
+# 词表内 impl/verify 两族有明确家族映射（实现族 / verifier 族，见锚 2 分支），
+# 其余前缀（repair-/judge- 及未来新增载体前缀）均为不登记锁的载体、形状
+# 不可辨（返回 None）——由 constants 零依赖词表派生而非自持字面量，queries
+# 侧词表新增前缀时锚 2 自动识别并归入 None 语义，不再降级锚 3/4 按分支
+# 形状误判为实现族。
+_WT_NAME_FAMILY_PREFIXES = tuple(
+    f"{prefix}-" for prefix in WT_NAME_PREFIXES
+    if prefix not in ("impl", "verify")
+)
 
 
 def branch_shape_is_verifier(
