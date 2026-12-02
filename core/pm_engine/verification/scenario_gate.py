@@ -718,7 +718,7 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
             # 3.6：写回相关异常须 ERROR 留痕（外层 except 仅记 WARNING）
             pipeline._context.logger.error(
                 "pm_engine",
-                f"补齐场景写回失败 '{spec_name}'（spec 可能仍以未过滤文件" f"进入阶段2）: {e}",
+                f"补齐场景写回失败 '{spec_name}'（spec 可能仍以未过滤文件进入阶段2）: {e}",
             )
             # frozen_writeback_ok（item 11794e988b20）：写失败轮阶段2 实际
             # 执行的是 planner 原始未过滤文件——降标记 + change_lines 留痕，
@@ -1133,7 +1133,9 @@ def preflight_contract_serve_sync(pipeline, spec_name: str, scenario_kinds=None)
         pipeline: VerificationPipeline（context 承载 project_root/config/logger）。
         spec_name: SPEC 名。
         scenario_kinds: 调用方已解析的产物 kind 集；None（缺省）= 从
-            verify-progress/<spec>/test_scenarios.json 现读（fail-open）。
+            verify-progress/<spec>/test_scenarios.json 现读（fail-open）；
+            显式传空集 = 本次产物解析出零个 kind，按「零情报放行」直接
+            放行（不回落磁盘现读）。
 
     Returns:
         True = 命中缺口且前置信号在账（本次新出或已有未处理记录）；
@@ -1142,8 +1144,7 @@ def preflight_contract_serve_sync(pipeline, spec_name: str, scenario_kinds=None)
     try:
         from core.pm_engine.verification.report_gate import verify_progress_dir
 
-        kinds = {str(k) for k in (scenario_kinds or ())}
-        if not kinds:
+        if scenario_kinds is None:
             # 调用方未传 kind 集：从产物文件现读（缺省读盘形态，供写盘点/
             # 验收点零参数复用）。
             scenarios_path = (
@@ -1165,6 +1166,14 @@ def preflight_contract_serve_sync(pipeline, spec_name: str, scenario_kinds=None)
             kinds = {
                 str(sc.get("kind") or "web") for sc in data if isinstance(sc, dict)
             }
+            if not kinds:
+                return False
+        else:
+            # 调用方显式传 kind 集（code-review item 65d7c63d56b9）：空集=
+            # 本次产物解析出零个 kind（如产物全为移除声明），按「零情报
+            # 放行」直接放行，不回落磁盘现读——盘上残留文件不代表本次
+            # 产物形态，据其出情报信号会与 docstring 承诺相悖。
+            kinds = {str(k) for k in scenario_kinds}
             if not kinds:
                 return False
         start_cmd = str(pipeline._context.config_reader("commands.start", "") or "")

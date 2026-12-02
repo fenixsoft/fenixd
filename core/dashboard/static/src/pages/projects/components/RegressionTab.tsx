@@ -103,6 +103,15 @@ function kindLabel(kind: string): string {
     ? intl.formatMessage({ id: KIND_LABEL[kind] })
     : kind;
 }
+// 「分类」Tag 配色渲染单源（code-review item 72b68cafadf7）：桌面「分类」列
+// 与移动端堆叠卡共用。kind 来自后端快照自由字符串，裸下标查找会命中
+// Object.prototype 继承键（如 'constructor'）拿到函数——truthy 且非
+// undefined，`|| 'default'` 兜底被短路、函数对象被当 Tag color 传入——
+// hasOwnProperty 自有键防御（同上方 kindLabel 口径），命中返回配色，未命中
+// 回 'default'（兜底语义不变）。
+function kindColor(kind: string): string {
+  return Object.prototype.hasOwnProperty.call(KIND_COLOR, kind) ? KIND_COLOR[kind] : 'default';
+}
 
 // ── 概览状态 Tag：颜色/文案查找表（code-review item a22a55ff970a：嵌套
 // 三元违反项目风格规则，改查找表单源；failed 与未知态缺省 = 红 / 存在失败）──
@@ -187,7 +196,10 @@ export function statusTagRow(snapshot: RegressionResult | null) {
     : 'projects.regression.status.failed';
   return (
     <Space size={8}>
-      <Tag color={STATUS_TAG_COLOR[status] ?? 'red'}>
+      {/* STATUS_TAG_COLOR 同款自有键防御（code-review item 72b68cafadf7）：status
+          来自后端快照自由字符串，普通下标命中原型链继承键拿到函数时 `??`
+          兜底被 truthy 函数短路，函数被当 Tag color 传入 */}
+      <Tag color={Object.prototype.hasOwnProperty.call(STATUS_TAG_COLOR, status) ? STATUS_TAG_COLOR[status] : 'red'}>
         {intl.formatMessage({ id: statusLabelId })}
       </Tag>
       {isSubsetSnapshot(snapshot) ? <Tag color="blue">{intl.formatMessage({ id: SUBSET_TAG_TEXT })}</Tag> : null}
@@ -1091,7 +1103,7 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
                 </Typography.Text>
               ) : null}
               <Space size={8}>
-                <Tag color={KIND_COLOR[rec.kind] || 'default'} style={{ marginInlineEnd: 0 }}>
+                <Tag color={kindColor(rec.kind)} style={{ marginInlineEnd: 0 }}>
                   {kindLabel(rec.kind)}
                 </Tag>
                 {/* 耗时口径对齐概览 fmtDuration（code-review item 1cc6e8c1c34f） */}
@@ -1143,7 +1155,7 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
           key: 'kind',
           width: 100,
           render: (kind: string) => (
-            <Tag color={KIND_COLOR[kind] || 'default'}>{kindLabel(kind)}</Tag>
+            <Tag color={kindColor(kind)}>{kindLabel(kind)}</Tag>
           ),
         },
       ];

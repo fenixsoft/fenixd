@@ -230,6 +230,18 @@ class H18UpdateRoutesMixin:
             return
         from core.self_update_apply import rebind_desktop_profile
 
+        # 写前重读复核（code-review item a6481c57af3c，比照 dismiss 端点的
+        # item 7fcc68c4f1f6 口径）：入口快照判空闲与 pnpm install 实际起跑
+        # 之间若 spawn_apply 恰好受理新一轮编排（phase 已翻 queued/running），
+        # 两端点会并发操作服务停起/安装面。复核不过回同一 409 形态，竞态
+        # 窗口收敛到复核读与挂接执行之间（与 dismiss 的残余窗口同源；
+        # 编排互斥由 apply.lock 既有锁面承担）。
+        cur = ((read_status() or {}).get("apply") or {}).get("phase")
+        if cur in ("queued", "running"):
+            self._coded_error(409, "更新编排进行中，挂接请在编排结束后重试",
+                              "update-locked")
+            return
+
         try:
             result = rebind_desktop_profile()
         except Exception:  # noqa: BLE001 — 挂接面未知异常固定文案

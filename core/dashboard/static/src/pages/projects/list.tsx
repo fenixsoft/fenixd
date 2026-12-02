@@ -208,6 +208,18 @@ function SpecInfoIcon({
         aria-label={t('projects.list.specInfoAria')}
         data-testid="spec-info-icon"
         onClick={(e) => e.stopPropagation()}
+        // 键盘可达（code-review item 76dae8db925f，可达性口径对齐 SpecNameCell
+        // item 3e07fb4c2b30 / VerifyCell item aa30f83d0d76）：role=button 触发器
+        // 补 tabIndex 可聚焦，Enter/Space 合成 click 等价点击开弹层（复用 antd
+        // Popover click 触发链，span 自身 onClick 的 stopPropagation 同步阻断
+        // 行导航）——错误完整文本与清除按钮都在弹层内，键盘用户读得到也清得掉。
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.currentTarget.click();
+          }
+        }}
         style={{
           display: 'inline-flex',
           alignItems: 'center',

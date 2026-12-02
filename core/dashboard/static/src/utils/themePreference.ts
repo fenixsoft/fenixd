@@ -162,7 +162,10 @@ function notify(): void {
 }
 
 /** system 档媒体查询监听对称挂载/卸载（need=false 即拆，防监听泄漏）。
- * 宿主档生效时系统外观不参与解析（宿主优先），监听一并拆除。 */
+ * 宿主档生效时系统外观不参与解析（宿主优先）；宿主档运行期注入入口
+ * applyHostTheme 走 refresh({ rearmMedia: false })，不触发 need=false 拆除
+ * 分支——已挂载的监听保留到 dispose（URL 参数初始档在 init 即注入、监听
+ * 本就未挂载），解析被 hostScheme 短路故保留无行为影响。 */
 function rearmMedia(): void {
   const need = !(embedMode && hostScheme) && currentPreference === 'system';
   if (need && mediaHandler === null) {

@@ -1197,16 +1197,26 @@ def _probe_dist_freshness(pipeline, spec_name: str) -> str:
         return ""  # served dist 从未构建：交既有 prepare 流程兜底
 
     # rglob 枚举与 stat 之间存在文件系统竞态（并发构建清理、编辑器临时文件
-    # 消失、权限变化）：单文件 stat 失败跳过该文件，不向上抛 OSError——
-    # 探针恒直通或判滞后，不制造新失败模式（code-review item 77b966f9c240）。
+    # 消失、权限变化）：单文件 stat 失败跳过该文件；rglob 本身是惰性生成器，
+    # 枚举期间子目录被并发删除/权限收紧触发的 os.scandir OSError 会在迭代
+    # 处上抛——枚举迭代整体纳入容错，枚举失败亦直通。探针恒直通或判滞后，
+    # 不向上抛 OSError、不制造新失败模式（code-review item 77b966f9c240）。
     src_mtimes: list = []
-    for p in src_root.rglob("*"):
-        if not p.is_file():
-            continue
-        try:
-            src_mtimes.append(p.stat().st_mtime)
-        except OSError:
-            continue
+    try:
+        for p in src_root.rglob("*"):
+            if not p.is_file():
+                continue
+            try:
+                src_mtimes.append(p.stat().st_mtime)
+            except OSError:
+                continue
+    except OSError as exc:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"dist 新鲜度探针枚举 src 树失败 '{spec_name}'（{exc}）— "
+            "按「src 树无可 stat 文件」直通处理",
+        )
+        return ""  # src 树枚举失败（竞态清空/权限抖动）：直通
     if not src_mtimes:
         return ""  # src 树无可 stat 文件（竞态清空）：直通
     src_latest = max(src_mtimes)

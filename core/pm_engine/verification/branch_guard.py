@@ -381,6 +381,26 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
         )
         typed = extract_paths_typed(fallback_dir)
         decl_source = "extracted"
+    # 元素形态归一（code-review item afa1903eff78）：上方 494a5643c206 仅做
+    # 容器级 isinstance(list) 归一，元素本身未归一——typed 提取器/正则回退
+    # 契约漂移产出非 str 路径元素时，_exists_on_branch 的 try 兜底只兜得住
+    # 查询点：non-delete 分支按 not None 判 missing 后，violations.sort
+    # （str/非 str 混排）与 missing_refs 的 ', '.join 会抛 TypeError 冲出
+    # 守卫，破坏「任何异常保守放行/留痕」口径。比照 entries 条目级防御与
+    # 494a5643c206 的「漂移即过滤 + WARNING 留痕」同款风格：过滤非 str
+    # 元素并回写 typed，保证收缩防护通道（check_declaration_shrinkage）
+    # 收到同口径归一结果；归一点放在 resolved 与 extract_paths_typed 回退
+    # 两路汇合之后，单点覆盖双来源。str 元素原样通过，正常路径行为不变。
+    for _field in ("deliverables", "references"):
+        _paths = typed[_field]
+        _bad = [p for p in _paths if not isinstance(p, str)]
+        if _bad:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"交付物守卫声明解析结果 '{_field}' 含非 str 路径元素 {_bad!r}"
+                f"（spec '{spec_name}'，疑似上游契约漂移，过滤后继续）",
+            )
+            typed[_field] = [p for p in _paths if isinstance(p, str)]
     declared = typed["deliverables"]
     references = typed["references"]
     if not declared and not references:

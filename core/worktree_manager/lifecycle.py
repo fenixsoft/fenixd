@@ -2115,17 +2115,33 @@ class G1LifecycleMixin:
             repair_alive = self._spec_process_alive(
                 spec_name, prefixes=("repair",)
             )
+            default_fresh = False
             repair_fresh = False
             if not (default_alive or repair_alive):
                 # 流新鲜度作为进程双探针均未命中时的二次确认（与在册锁路径
                 # 「进程扫描未命中但流仍在增长」的保守口径同款）。
+                # impl/verify 缺省族同款兜底（code-review item e271d71259f8）：
+                # 进程扫描系统性落空时（pgrep 缺失/超时、spec 名含 slug 词表
+                # 外字符白名单守卫直接按无进程返回、claude 进程识别失配），在飞
+                # implementer/verifier 的 run 流仍在增长——只对 repair 族补流
+                # 新鲜度会把该情形判为无锁，派发闸门放行同 spec 第二个 run
+                # （双派发）；在册锁路径（下方 mtime 复核）与 repair 族均把
+                # 「进程未命中但流仍在增长」保守视为持锁，同一保护口径在此对
+                # 缺省两族补齐。阈值与判断复用 repair 族同款
+                # STALE_LOCK_IDLE_SECONDS（_latest_stream_mtime 缺省 prefixes
+                # 即 impl/verify 两族），不发明新阈值；流亦停增时照旧放行，
+                # 不新增永久阻塞面。
+                default_mtime = self._latest_stream_mtime(spec_name)
+                default_fresh = default_mtime is not None and (
+                    time.time() - default_mtime
+                ) <= STALE_LOCK_IDLE_SECONDS
                 repair_mtime = self._latest_stream_mtime(
                     spec_name, prefixes=("repair",)
                 )
                 repair_fresh = repair_mtime is not None and (
                     time.time() - repair_mtime
                 ) <= STALE_LOCK_IDLE_SECONDS
-            if default_alive or repair_alive or repair_fresh:
+            if default_alive or repair_alive or default_fresh or repair_fresh:
                 self._register_spec_locks(
                     spec_name,
                     extra_families=(

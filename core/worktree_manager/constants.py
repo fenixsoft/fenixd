@@ -54,3 +54,15 @@ DASHBOARD_STATIC_ROOT = "core/dashboard/static/"
 WT_AVAILABLE = "available"  # 分支可解析 + 目录在场 + git worktree 注册有效 → 原地可用
 WT_REBUILDABLE = "rebuildable"  # 分支可解析但目录缺失/未注册 → 可在既有分支上重建
 WT_UNAVAILABLE = "unavailable"  # 分支不可解析（已并入/已清扫/typo）→ 不可用，调用方降级
+
+# ── worktree 载体目录名前缀词表（code-review de964a886af5 单源化 →
+# 2723c75733e0 收敛至本零依赖模块）────────────────────────────────────────────
+# 载体目录名前缀（create_worktree_on_branch 按 agent_type 定前缀）。历史上两处
+# 内联各自为政，词表缺 judge 出过 a800466bdff4 事故（judge 载体无法归属 spec、
+# 清扫侧保守永不清删，目录只增不减）。消费点：queries._WT_NAME_PREFIXES
+# （别名保持既有单源访问点不变：_spec_from_worktree_name / _wt_name_matches_spec
+# / create_worktree_on_branch 的合法 prefix 取值）与 shape.py 锚 2 的载体族
+# 前缀派生——新增载体前缀只改这一处。置于本模块是因 queries 经 lifecycle
+# 传递依赖 shape，shape 反向 import queries 会成环（零依赖单源见本模块
+# docstring 约束）。
+WT_NAME_PREFIXES = ("impl", "verify", "repair", "judge")

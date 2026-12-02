@@ -198,12 +198,14 @@ from core.agent_runner.maintenance_runs import (
     _delete_evolution_out,
     _delete_self_review_out,
     _get_admin_model,
+    _log_lane_run_metrics,
     _read_admin_disposition,
     _read_code_review_out,
     _read_self_review_out,
     _stderr_tail_summary,
     _unique_code_review_run_id,
     admin_disposition_path,
+    clamp_turn_cap,
     run_administrator,
     run_arbiter,
     run_code_review,
@@ -1860,8 +1862,18 @@ class AgentRunner:
         max_turns = self._clamped_max_turns()
 
         start_time = time.time()
+        # 终态富指标行素材（code-review item e29d74671fe4，比照 maintenance_runs
+        # run_arbiter 先例）：turns/usage/latency 仅收工路径由候选环返回值回填，
+        # 失败收口按零样本语义取初值；run_ok 逐收口分支置位（与 AgentRunResult.
+        # success 同源）。started_monotonic 单独取 monotonic 时钟——_log_lane_
+        # run_metrics 按该钟计 duration，不与 start_time 的 wall clock 混用。
+        _lane_started_monotonic = time.monotonic()
+        turns = 0
+        usage_info: dict = {}
+        _stall_latency = None
+        run_ok = False
         try:
-            output, turns, _session_id, _usage, _latency, provider_name, model_override = self._run_agent_with_chain_failover(
+            output, turns, _session_id, usage_info, _stall_latency, provider_name, model_override = self._run_agent_with_chain_failover(
                 run_id=run_id,
                 spec_name=spec_name,
                 agent_type="dispute-judge",
@@ -1871,6 +1883,7 @@ class AgentRunner:
                 fallback_model=DEFAULT_GATEWAY_MODEL,
                 max_turns=max_turns,
             )
+            run_ok = True
             # 收工后补写 run stamp（code-review item 01d1335a9902）：结果文件按
             # spec 固定路径跨轮复用且内容不带 run id——派发前 unlink 失败 +
             # 本轮 judge 未写盘时，读取侧会误消费上一轮裁决。此处确定性补写
@@ -1992,9 +2005,31 @@ class AgentRunner:
                 exit_code=getattr(e, "exit_code", None),
             )
         finally:
+            # 终态富指标行（code-review item e29d74671fe4，比照 run_arbiter 的
+            # _log_lane_run_metrics 收尾咽喉先例）：本车道此前只有 _run_agent
+            # 内置 context metrics 行（无 terminal/provider/harness 键），离群
+            # 初筛与品牌投影读侧缺维度。落点在本 finally 顶、登记摘除之前——
+            # _log_run_metrics 仍能从 _run_harness / _run_toolface 登记消费
+            # 品牌/工具面维度（消费即摘除的既有口径），落行失败由其内部吞掉
+            # 不阻断下方登记摘除。组装期早退（输入落盘/prompt 构建失败）不经
+            # 本 finally，零 turns/零时长行不落（对齐 helper 组装期早退不落
+            # 行约定）。
+            _log_lane_run_metrics(
+                self,
+                run_id=run_id,
+                spec_name=spec_name,
+                agent_type="dispute-judge",
+                started_monotonic=_lane_started_monotonic,
+                turns=turns,
+                usage_info=usage_info,
+                run_ok=run_ok,
+                provider_name=provider_name,
+                latency=_stall_latency,
+            )
             # 品牌登记随直调车道终态外口摘除（code-review item 7d45c6cd8be2，
             # 对齐 _execute_agent finally 的惰性回退写法）：本车道不经
-            # _execute_agent、也无 _log_lane_run_metrics 收尾咽喉，不摘则
+            # _execute_agent 终态外口（终态指标行见上方 _log_lane_run_metrics
+            # 收尾），不摘则
             # _run_harness 条目（run_id → adapter 名）随 dispute-judge run 数
             # 在长驻 daemon 中无界累积。覆盖成功/取消/冻结/判停/异常全部
             # 收口；组装期早退（_run_agent 从未进入）无登记，pop 幂等无副作用。
@@ -2101,8 +2136,18 @@ class AgentRunner:
         max_turns = self._clamped_max_turns()
 
         start_time = time.time()
+        # 终态富指标行素材（code-review item e29d74671fe4，镜像 run_dispute_
+        # judge 同款装配）：turns/usage/latency 仅收工路径由候选环返回值回填，
+        # 失败收口按零样本语义取初值；run_ok 逐收口分支置位（与 AgentRunResult.
+        # success 同源）。started_monotonic 单独取 monotonic 时钟——_log_lane_
+        # run_metrics 按该钟计 duration，不与 start_time 的 wall clock 混用。
+        _lane_started_monotonic = time.monotonic()
+        turns = 0
+        usage_info: dict = {}
+        _stall_latency = None
+        run_ok = False
         try:
-            output, turns, _session_id, _usage, _latency, provider_name, model_override = self._run_agent_with_chain_failover(
+            output, turns, _session_id, usage_info, _stall_latency, provider_name, model_override = self._run_agent_with_chain_failover(
                 run_id=run_id,
                 spec_name=spec_name,
                 agent_type="spec-review",
@@ -2112,6 +2157,7 @@ class AgentRunner:
                 fallback_model=DEFAULT_GATEWAY_MODEL,
                 max_turns=max_turns,
             )
+            run_ok = True
             return AgentRunResult(
                 run_id, spec_name, "spec-review",
                 success=True, duration_seconds=time.time() - start_time,
@@ -2205,9 +2251,30 @@ class AgentRunner:
                 exit_code=getattr(e, "exit_code", None),
             )
         finally:
+            # 终态富指标行（code-review item e29d74671fe4，镜像 run_dispute_
+            # judge 同款收尾）：本车道此前只有 _run_agent 内置 context metrics
+            # 行（无 terminal/provider/harness 键）。落点在本 finally 顶、登记
+            # 摘除之前——_log_run_metrics 仍能从 _run_harness / _run_toolface
+            # 登记消费品牌/工具面维度（消费即摘除的既有口径），落行失败由其
+            # 内部吞掉不阻断下方登记摘除。组装期早退（目录创建/prompt 构建
+            # 失败）不经本 finally，零 turns/零时长行不落（对齐 helper 组装
+            # 期早退不落行约定）。
+            _log_lane_run_metrics(
+                self,
+                run_id=run_id,
+                spec_name=spec_name,
+                agent_type="spec-review",
+                started_monotonic=_lane_started_monotonic,
+                turns=turns,
+                usage_info=usage_info,
+                run_ok=run_ok,
+                provider_name=provider_name,
+                latency=_stall_latency,
+            )
             # 品牌登记随直调车道终态外口摘除（code-review item 7d45c6cd8be2，
             # 对齐 _execute_agent finally 的惰性回退写法）：本车道不经
-            # _execute_agent、也无 _log_lane_run_metrics 收尾咽喉，不摘则
+            # _execute_agent 终态外口（终态指标行见上方 _log_lane_run_metrics
+            # 收尾），不摘则
             # _run_harness 条目（run_id → adapter 名）随 spec-review run 数
             # 在长驻 daemon 中无界累积。覆盖成功/取消/冻结/判停/异常全部
             # 收口；组装期早退（_run_agent 从未进入）无登记，pop 幂等无副作用。
@@ -2219,8 +2286,9 @@ class AgentRunner:
             getattr(self, "_run_harness", {}).pop(
                 self._normalize_run_id(run_id), None)
             # 工具面/回落归因登记随本终态 finally 一并摘除（code-review item
-            # b1648030cbd6，镜像 dispute-judge finally 同口径）：本车道不经
-            # _log_run_metrics 收尾，spawn 装配登记的 _run_toolface /
+            # b1648030cbd6，镜像 dispute-judge finally 同口径）：上方 _log_run_
+            # metrics 收尾已对两表消费即摘除，此处 pop 为登记缺失/打桩替身
+            # 未落行时的兜底——spawn 装配登记的 _run_toolface /
             # _run_provider_source 键不摘则长驻 daemon 下无界增长（键经
             # _normalize_run_id 归一；pop 幂等，组装期早退零副作用）。
             _sr_base = self._normalize_run_id(run_id)
@@ -9759,17 +9827,11 @@ class AgentRunner:
 
         消费方 run_dispute_judge / run_spec_review / _impl_turn_budget——钳制
         块此前三处逐字复制，收敛为单点防后续单独改动产生行为漂移（code-review
-        item b52339ebef51）。
+        item b52339ebef51）。钳制核心为 maintenance_runs.clamp_turn_cap 纯
+        函数（维护车道调用点同源；本方法保留门面形态，供不经 maintenance
+        调用点的消费方与实例属性打桩使用）。
         """
-        value = self._get_config("agents.max_turns", default)
-        try:
-            turns = int(value)
-        except (TypeError, ValueError):
-            return default
-        # 非正整数（0/负数）同为非法：cap<=0 时轮询环首轮即触轮数上限、
-        # 扩容步长恒 0 空转——回落缺省，对齐 instant_fail 系列读点
-        # max(1, v) 下限钳制惯例。
-        return turns if turns > 0 else default
+        return clamp_turn_cap(self._get_config("agents.max_turns", default), default)
 
     def _impl_turn_budget(self, spec_name: Optional[str],
                           agent_type: Optional[str]) -> tuple:
@@ -11059,7 +11121,21 @@ class AgentRunner:
             try:
                 if proc.poll() is not None:
                     continue
-                proc.terminate()  # SIGTERM
+                # 整组投递（code-review item 95b8ec2f2e77，对齐 attempt 清场
+                # 单点 _signal_attempt_child / ADR-291「新增清场点必须走守
+                # 卫」）：车道子进程 start_new_session=True 独立成组（ocr 车
+                # 道先例，bin/ocr_review.py 并发拉起 scan 孙进程），只杀组长
+                # 会让组内孙进程持管道写端残留——车道线程 communicate 读不
+                # 到 EOF、正常兜底清场要等满 lane_timeout，daemon 先退出时
+                # 孙进程以孤儿形态继续消耗 API 配额。登记表不记录 spawn 旗
+                # 标，传 True 仅表整组意图：helper 投递前运行期核实 pgid==
+                # pid，非组长车道（pgid!=pid）自动回退 send_signal 直杀直接
+                # 子进程，既有非组车道语义逐位不变；守卫拒绝/组已不存在按
+                # guard_killpg 契约静默收口。SIGTERM→grace 宽限→SIGKILL 序列
+                # 与原日志语义不变。
+                self._signal_attempt_child(
+                    proc, True, pal.SIGTERM,
+                    caller="runner.terminate_lane_processes")
                 try:
                     proc.wait(timeout=max(grace, 0.0))
                 except subprocess.TimeoutExpired:
@@ -11068,7 +11144,9 @@ class AgentRunner:
                         f"lane process did not exit within {grace}s, SIGKILL: {key}",
                     )
                     try:
-                        proc.kill()
+                        self._signal_attempt_child(
+                            proc, True, pal.SIGKILL,
+                            caller="runner.terminate_lane_processes")
                         proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         pass

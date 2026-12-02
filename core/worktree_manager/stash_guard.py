@@ -1575,8 +1575,17 @@ class G6StashGuardMixin:
                         f"Self-heal (identical) aborted: '{path}' missing in " f"main tree",
                     )
                     return False
+                # refs/heads 显式限定（code-review item 8c96ea4aad5e，与
+                # queries.branch_exists e15c05dd4ab5 / branch_tip
+                # 285f9f841681 / mergeback._branch_changed_files
+                # ec768810aff1 同源口径）：git DWIM 解析 refs/tags 先于
+                # refs/heads，分支被同名 tag 遮蔽时裸短名取到 tag 树内容、
+                # 字节比对基准失真——自愈保守返回 False 方向安全（无数据
+                # 损失），但该路径自愈对被遮蔽分支确定性失效，合回白走冲突
+                # 分类转 repair 车道。显式限定后 rc!=0 容错语义不变。
                 show = subprocess.run(
-                    ["git", "-C", str(self.project_root), "show", f"{branch}:{path}"],
+                    ["git", "-C", str(self.project_root), "show",
+                     f"refs/heads/{branch}:{path}"],
                     capture_output=True,
                     timeout=30,
                 )

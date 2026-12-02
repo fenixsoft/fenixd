@@ -306,10 +306,15 @@ async function request<T>(
   // 新语言走 200 落新条目）。
   const lang = currentAcceptLanguage();
   const cachedEntry = isGet ? etagCache.get(etagKey(path, lang)) : undefined;
-  const reqHeaders = new Headers(init?.headers);
-  if (cachedEntry) reqHeaders.set('If-None-Match', cachedEntry.etag);
-  reqHeaders.set('Accept-Language', lang);
   try {
+    // Headers 装配纳入 try（code-review item 7b5052a8a861）：超时定时器与
+    // 外部 abort 监听器已在上方装配，new Headers 对非法头名/头值同步抛
+    // TypeError 的路径若留在 try 外，finally 不执行——定时器挂到 timeoutMs
+    // 不清理、外部 signal 永久持有监听器直至 GC。纳入后任何同步抛错路径
+    // 均经 finally 清理。
+    const reqHeaders = new Headers(init?.headers);
+    if (cachedEntry) reqHeaders.set('If-None-Match', cachedEntry.etag);
+    reqHeaders.set('Accept-Language', lang);
     let res: Response;
     try {
       // fetch 路径经 embedMount 单点前缀化（add-dashboard-embed-mode 1.2）：

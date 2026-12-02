@@ -1167,11 +1167,26 @@ class VerificationPipeline:
                 and isinstance(violations[0], dict)
                 else ""
             )
-            self._context.logger.warning(
-                "pm_engine",
-                f"批量归因查重拒绝采纳 '{spec_name}'（重合成预算耗尽）— "
-                f"已 blocked 等待人工裁决: {detail}",
-            )
+            # 对账文案按 blocked 落盘事实改写（code-review item
+            # b66b884fa71f）：升级出口返回 dict 附 blocked_persisted 键——
+            # blocked 落盘容错分支（update_spec 返回 False/抛异常）下 spec
+            # 仍 testing，不得宣称「已 blocked」；缺键旧形态兜 True 保持
+            # 既有文案。WARNING 级别与告警面不变（admin 升级告警已在升级
+            # 出口照发，本分支仅日志对账）。
+            blocked_persisted = bool(verdict_ret.get("blocked_persisted", True))
+            if blocked_persisted:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"批量归因查重拒绝采纳 '{spec_name}'（重合成预算耗尽）— "
+                    f"已 blocked 等待人工裁决: {detail}",
+                )
+            else:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"批量归因查重拒绝采纳 '{spec_name}'（重合成预算耗尽）— "
+                    f"blocked 未落盘（SPEC 条目缺失/写盘失败），未 blocked、"
+                    f"spec 仍 testing，升级告警已照发等待人工介入: {detail}",
+                )
             return
         if cause in ("dispatch_frozen", "dispatch_cancelled"):
             # ── 让位语义（design D2 / fix-verdict-retry-misattribution）──

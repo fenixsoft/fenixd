@@ -292,7 +292,21 @@ class G2LegacyRegistryMixin:
             else:
                 lock_family = "verifier" if _shape else "non-verifier"
         # 收工清扫：agent 已退出，杀掉残留测试子进程（目录保留，进程不留）
-        self._kill_worktree_strays(wt_path.name)
+        try:
+            self._kill_worktree_strays(wt_path.name)
+        except Exception as e:
+            # 杀残留异常隔离（code-review item cf7571aa1fb1，与
+            # _physically_reclaim_legacy 的 6bea25616b59 整改口径对齐）：
+            # 删除/保留目录四路径（cleanup / cleanup_orphans /
+            # _physically_reclaim_legacy / keep_for_reuse）中唯一裸调点——
+            # 残余未预期异常穿出会跳过下方 register_legacy（清扫豁免）与
+            # _release_spec_locks_of（摘锁），spec 锁泄漏后重派 create() 即
+            # 撞锁（shape.py docstring 记录的同因重派循环 → spec 冻结事故
+            # 形态）。WARNING 留痕后照常登记与摘锁收尾。
+            self.logger.warning(
+                "worktree_manager",
+                f"keep_for_reuse stray-kill failed for '{spec_name}': {e}",
+            )
         self.register_legacy(spec_name, wt_path, branch)
         # 登记生效判定（code-review item a35088c8bdbb）：不能只凭 rec 非 None——
         # 同 spec 已有更早遗产记录（如前次死亡登记后经 resolve_resume_site 续做/

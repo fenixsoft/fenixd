@@ -15,22 +15,6 @@ const TONE_AQUA = '#13c2c2';
  *  可读档 #8b8f94（theme.ts 深档常量，配色单源）。 */
 const MUTED_NEUTRAL = { light: '#595959', dark: '#8b8f94' } as const;
 
-// tone→antd 预设色映射（单源：topology/index.tsx 大屏状态 Tag 消费，避免
-// 内联副本取值风格漂移——code-review item 5f88cf8a2a02；原 detail.tsx 头部
-// 消费方已迁移 OutlinedTag，宿主对齐改造 2026-11-03）。键覆盖
-// services/dashboard STATUS_META 全部 6 种 tone，色相与 TONE_HEX / 列表页
-// TONE_DOT 同语义（warning 橙、aqua 青、info 蓝；item 7d6e6be9876c）。
-// 大屏域自持配色（DESIGN.md 例外域），不经此改造换轨。antd 预设名随
-// darkAlgorithm 语义档自适应，双档同表。
-export const TONE_TAG_COLOR: Record<string, string> = {
-  muted: 'default',
-  info: 'processing',
-  warning: 'warning',
-  critical: 'error',
-  good: 'success',
-  aqua: 'cyan',
-};
-
 export function OutlinedTag({
   tone,
   children,

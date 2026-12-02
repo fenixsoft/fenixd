@@ -64,9 +64,13 @@ export const CAUSE_COLOR: Record<string, string> = {
  * 信号类型代号 → 展示名（2026-11-13 用户指令：运维页事件代号改显示名，让
  * 用户看懂运维 agent 处置的是什么问题）。词表=activities SIGNAL_LABEL 全集
  * 迁入 + 后端全量 escalation signal_type 字面（core/pm_engine/verification/
- * escalation.py、judge_gate.py、pipeline.py、dispatch/fast_track.py、
- * admin_monitor.py、agent_runner/provider_circuit.py、worktree_manager/
- * stray_wip.py 等发射点普查）；未收录代号回退原码（前端不臆造语义）。
+ * escalation.py、judge_gate.py、pipeline.py、core/pm_engine/dispatch/
+ * fast_track.py、core/admin_monitor.py、core/pm_engine/engine.py、
+ * core/agent_runner/provider_circuit.py、maintenance_runs.py、result_gate.py、
+ * core/worktree_manager/stray_wip.py 与 mergeback.py、core/code_fix.py 等
+ * 发射点普查）。code-review item ed375a95c0ce：初版普查基线的发射点路径
+ * 与实际布局不符且词表已漂移，按 core/ 全仓 signal_type 发射点重跑普查，
+ * 缺口见词表尾部「全仓普查补齐族」；未收录代号回退原码（前端不臆造语义）。
  * activities/index.tsx 旧本地 SIGNAL_LABEL 已并表至此（单源纪律）。
  * i18n 修复轮 batch-A：值改 getter 存消息 id（键=signal_type 代号原样），
  * 经 intlText 访问期取值，键枚举语义不变。
@@ -135,6 +139,56 @@ export const SIGNAL_TYPE_LABEL: Record<string, string> = {
   get code_fix_night_quiet_window() { return intlText('components.alert.signal.code_fix_night_quiet_window'); },
   get code_fix_switch_window_deferred() { return intlText('components.alert.signal.code_fix_switch_window_deferred'); },
   get code_fix_zero_progress_paused() { return intlText('components.alert.signal.code_fix_zero_progress_paused'); },
+  // 全仓普查补齐族（code-review item ed375a95c0ce）：上表词表与后端发射点
+  // 漂移的存量缺口，按 core/ 全仓 signal_type 发射点重跑普查补录，显示名
+  // 取义各发射点告警文案主题。
+  // 契约/产物族（scenario_gate、settings_routes、mergeback、result_gate）
+  get verify_contract_missing() { return intlText('components.alert.signal.verify_contract_missing'); },
+  get verify_contract_redraft() { return intlText('components.alert.signal.verify_contract_redraft'); },
+  get verify_regression_missing() { return intlText('components.alert.signal.verify_regression_missing'); },
+  get build_artifact_paths_missing() { return intlText('components.alert.signal.build_artifact_paths_missing'); },
+  get artifact_gate_task_degraded() { return intlText('components.alert.signal.artifact_gate_task_degraded'); },
+  // 状态机/运行管理族（admin_monitor、state_machine、runner、token_budget）
+  get orphaned_state() { return intlText('components.alert.signal.orphaned_state'); },
+  get restart_failed() { return intlText('components.alert.signal.restart_failed'); },
+  get run_cancelled() { return intlText('components.alert.signal.run_cancelled'); },
+  get token_budget() { return intlText('components.alert.signal.token_budget'); },
+  // mergeback/WIP 族（worktree_manager/mergeback）
+  get spec_amendment_inflight() { return intlText('components.alert.signal.spec_amendment_inflight'); },
+  get mergeback_spec_dir_inflight_stuck() { return intlText('components.alert.signal.mergeback_spec_dir_inflight_stuck'); },
+  get mergeback_wip_defer_stuck() { return intlText('components.alert.signal.mergeback_wip_defer_stuck'); },
+  // 评审族（admin_monitor 评审看门狗/覆盖缺口、maintenance_runs 429 风暴）
+  get run_infra_failure() { return intlText('components.alert.signal.run_infra_failure'); },
+  get review_429_storm() { return intlText('components.alert.signal.review_429_storm'); },
+  get review_subagent_ratelimit() { return intlText('components.alert.signal.review_subagent_ratelimit'); },
+  get review_stall_watchdog() { return intlText('components.alert.signal.review_stall_watchdog'); },
+  get code_review_stall() { return intlText('components.alert.signal.code_review_stall'); },
+  get code_review_empty_product() { return intlText('components.alert.signal.code_review_empty_product'); },
+  get code_review_coverage_gap() { return intlText('components.alert.signal.code_review_coverage_gap'); },
+  get code_review_coverage_gap_unresolved() { return intlText('components.alert.signal.code_review_coverage_gap_unresolved'); },
+  get api_round_stall_escalated() { return intlText('components.alert.signal.api_round_stall_escalated'); },
+  get lane_stall_daily_budget() { return intlText('components.alert.signal.lane_stall_daily_budget'); },
+  // 运行器/供应商族（provider_circuit、lane_preflight、dispatch/queue、engine）
+  get transient_break_storm() { return intlText('components.alert.signal.transient_break_storm'); },
+  get provider_fallback_frozen() { return intlText('components.alert.signal.provider_fallback_frozen'); },
+  get provider_quota_freeze() { return intlText('components.alert.signal.provider_quota_freeze'); },
+  get push_failed() { return intlText('components.alert.signal.push_failed'); },
+  // 环境/视觉/自省/知识族（admin_monitor、verify_engine、self_review、
+  // evolution、knowledge）
+  get env_fix_receipt_unverified() { return intlText('components.alert.signal.env_fix_receipt_unverified'); },
+  get visual_baseline_suspicious() { return intlText('components.alert.signal.visual_baseline_suspicious'); },
+  get self_review_failed() { return intlText('components.alert.signal.self_review_failed'); },
+  get self_review_phantom_failure() { return intlText('components.alert.signal.self_review_phantom_failure'); },
+  get 'self-evolution'() { return intlText('components.alert.signal.self-evolution'); },
+  get knowledge_distill_retry_stale() { return intlText('components.alert.signal.knowledge_distill_retry_stale'); },
+  get impl_unattainable_tasks() { return intlText('components.alert.signal.impl_unattainable_tasks'); },
+  get superseded_generation() { return intlText('components.alert.signal.superseded_generation'); },
+  // code-fix 族（code_fix）
+  get code_fix_wip_gate_deferred() { return intlText('components.alert.signal.code_fix_wip_gate_deferred'); },
+  get code_fix_wip_gate_defer_expired() { return intlText('components.alert.signal.code_fix_wip_gate_defer_expired'); },
+  get code_fix_retry_budget_exhausted() { return intlText('components.alert.signal.code_fix_retry_budget_exhausted'); },
+  get code_fix_regression_failed() { return intlText('components.alert.signal.code_fix_regression_failed'); },
+  get code_fix_batch_discarded() { return intlText('components.alert.signal.code_fix_batch_discarded'); },
 };
 
 /**

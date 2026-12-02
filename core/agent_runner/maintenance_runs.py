@@ -266,6 +266,34 @@ def _write_lane_provider_marker(
             )
 
 
+def clamp_turn_cap(value, default: int = 300) -> int:
+    """``agents.max_turns`` 值的类型钳制核心（全部读点单点，DRY）。
+
+    ConfigLoader.get 不做类型归一化，配置误写成字符串（如 max_turns: "300"）
+    传进 _run_agent 后，轮询环 ``turn_count[0] >= current_turn_cap`` 在 int
+    与 str 之间比较抛 TypeError，run 收口为与真实死因（配置非法）无关的
+    错误形态（code-review item 63835b81527f）。非法值统一回落缺省；非正
+    整数（0/负数）同为非法回落，对齐 instant_fail 系列读点 max(1, v) 下限
+    钳制惯例。
+
+    放本模块（runner import 本模块、反向禁 import，D2b 规则 1）：维护车道
+    调用点写 ``clamp_turn_cap(runner._get_config("agents.max_turns", 300))``
+    而非 ``runner._clamped_max_turns()``——精简 duck-typed 测试替身只提供
+    ``_get_config`` 门面、不提供 ``_clamped_max_turns`` 方法（重试轮回归
+    教训：直调方法令替身路径在调用点求值即 AttributeError，run 未发起即
+    崩）；门面方法 ``AgentRunner._clamped_max_turns`` 经本纯函数收敛同一
+    钳制语义，消费方（dispute-judge / spec-review / _impl_turn_budget）
+    不经本模块调用点、保持方法形态不变。
+    """
+    try:
+        turns = int(value)
+    except (TypeError, ValueError):
+        return default
+    # 非正整数（0/负数）同为非法：cap<=0 时轮询环首轮即触轮数上限、
+    # 扩容步长恒 0 空转——回落缺省。
+    return turns if turns > 0 else default
+
+
 def _run_lane_agent_with_failover(
     runner, run_id: str, roles, prompt: str, cwd, fallback_model,
     spec_name: str, agent_type=None,
@@ -712,7 +740,7 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
             fallback_model=runner._get_admin_model(),
             spec_name=spec,
             agent_type="administrator",
-            max_turns=runner._get_config("agents.max_turns", 300),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -1119,7 +1147,7 @@ def run_arbiter(runner, trigger: dict) -> dict:
             fallback_model=ARBITER_PINNED_MODEL,
             spec_name=spec,
             agent_type="arbiter",
-            max_turns=runner._get_config("agents.max_turns", 300),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -1526,7 +1554,7 @@ def run_self_review(
             spec_name="self-review",
             marker_spec_name="self-review",
             marker_agent_type="self-review",
-            max_turns=runner._get_config("agents.max_turns", 300),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -2811,7 +2839,7 @@ def run_evolution(
             marker_spec_name="evolution",
             marker_agent_type="evolution",
             post_provider_env={"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"},
-            max_turns=runner._get_config("agents.max_turns", 300),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         run_ok = True
         error = ""
@@ -4090,6 +4118,15 @@ def run_code_review(
                         "code-review",
                         f"读取失败折算后抢救失败（run {run_id}）: {_salv_e}",
                     )
+            # 批次计划收尾对账（code-review item 2457291c5053，补齐 1.3 对账
+            # 执行面）：本「读取产物失败」折算路径发生在 if run_ok 体内，折算
+            # 后既到不了下方 run_ok 主链的对账点、也不进外层 error 收场 else
+            # 分支，「计划缺批/无计划可对账」观测在该失败形态下曾静默丢失。
+            # 对账只留痕不改失败终态（helper 契约：MUST NOT 改变既有
+            # success/partial 终态判定），实参与既有两处对账调用点逐字同形。
+            plan_missing_batches = _reconcile_review_batch_plan(
+                runner.project_root, run_id, getattr(runner, "logger", None)
+            )
         # `_read_code_review_out` 所有返回路径都是 list（缺失文件返回 []），
         # 旧写法 `findings is not None` 是恒真判断（code-review item d315670fb35f），
         # 会误导读者以为存在 None 返回路径。直接判 run_ok。
@@ -4107,6 +4144,61 @@ def run_code_review(
                 # 落账异常不应穿透；整轮视为失败带原因
                 run_ok = False
                 error = f"审查落账异常: {e}"
+                # 落账异常路径抢救（code-review item ea213319b834，对齐上方
+                # 读取失败折算路径 / error 收场抢救的「中途死亡不等于零产出」
+                # 取向）：此刻 findings 已完整读入内存，框架侧落账断链不等于
+                # 零产出——best-effort 重试一次落账（upsert_findings 按指纹
+                # 去重，首跑半写行重试折为 updated，不产生重复行；仍失败只
+                # 留痕不改失败终态），部分落账成功时按同形写 pending-writeoff
+                # 锚（reason 区分落锚来源）。红线与既有抢救一致：不核销、不
+                # 激活 code-fix 检查点（快照核销分支与检查点门均以 run_ok 为
+                # 门，run_ok 仍 False）。批次计划对账无须另补——本 except 返回
+                # 后控制流继续落入同块内下方 _reconcile_review_batch_plan 调用
+                # （不受 upsert 成败影响），与「error 收场同样留痕计划缺批」
+                # 口径一致。
+                if findings:
+                    try:
+                        stats = upsert_findings(
+                            runner.project_root,
+                            findings,
+                            review_id=run_id,
+                            review_kind=review_kind,
+                        )
+                        inserted = stats.get("inserted", 0)
+                        updated = stats.get("updated", 0)
+                        error = (
+                            f"{error}；落账异常后重试落账 inserted={inserted} "
+                            f"updated={updated}（部分覆盖，未做全仓快照核销）"
+                        )
+                        if inserted or updated:
+                            try:
+                                from core.code_review import write_pending_writeoff
+
+                                write_pending_writeoff(
+                                    runner.project_root,
+                                    {
+                                        "run_id": run_id,
+                                        "inserted": inserted,
+                                        "updated": updated,
+                                        "at": datetime.now(timezone.utc).isoformat(),
+                                        "reason": "upsert_failure_salvage",
+                                    },
+                                )
+                            except Exception as _anchor_e:  # noqa: BLE001 — 写锚失败不改变失败终态
+                                _log = getattr(runner, "logger", None)
+                                if _log is not None:
+                                    _log.warning(
+                                        "code-review",
+                                        f"落账异常抢救 pending-writeoff 锚写入失败"
+                                        f"（run {run_id}）: {_anchor_e}",
+                                    )
+                    except Exception as _retry_e:  # noqa: BLE001 — 重试失败不改原失败终态
+                        _log = getattr(runner, "logger", None)
+                        if _log is not None:
+                            _log.warning(
+                                "code-review",
+                                f"落账异常后重试落账失败（run {run_id}）: {_retry_e}",
+                            )
             # ── 批次计划声明收尾对账（evo-code-review-writeoff-coverage-
             # enforcement 1.3）────────────────────────────────────────
             # agent 派发批次前落 plan-<run_id>.json；收尾与「分片+主产物」

@@ -1119,6 +1119,12 @@ def _escalate_dedup_resynthesis(
 
     error 携带多轮违规摘要；spec 置 blocked 后自动链路对 status 的改写被
     update_spec 剥离（人工接管），MUST NOT 无限重试重合成。
+
+    Returns:
+        {"ok", "cause", "violations", "dispatch_error", "blocked_persisted"}
+        （与 ``_verify_verdict_evidence`` 同契约外加落盘事实键；
+        cause 恒为 batch_attribution_dedup，blocked 落盘事实由
+        blocked_persisted 键如实携带，pipeline 消费分支据实改写对账文案）。
     """
     # 与 _verdict_violations_evidence 同口径截断（20 条 + 总数注明，经
     # _truncated_violation_view 单源，[fenix-code-fix:f3722c91f574]）：违规
@@ -1167,6 +1173,10 @@ def _escalate_dedup_resynthesis(
     # 消费侧语义是「blocked + 升级均已落盘」，会误导调用方认为 SPEC 已
     # blocked。现按落盘事实分叉（比照 judge_gate._judge_hard_cap_freeze 的
     # freeze_persisted 范式），notifier 文案与 evidence 明确未落盘形态。
+    # code-review item b66b884fa71f：结构化返回值同步携带 blocked_persisted
+    # 键——cause 字符串保持 batch_attribution_dedup 不变（不破坏既有匹配），
+    # pipeline 消费分支据该键改写对账文案（未落盘时不再宣称「已 blocked」，
+    # 与 _rejection_closure docstring 的消费侧语义前提判据一致）。
     blocked_persisted = False
     try:
         blocked_persisted = bool(
@@ -1198,7 +1208,8 @@ def _escalate_dedup_resynthesis(
     # warning（人工唤起仍有 blocked_stuck 兜底）；裸外溢会沿
     # _handle_attr_dedup_rejection → _rejection_closure 的 except 折算为
     # cause=requeue_error，admin store 无任何升级记录（区别于本函数正常
-    # 返回的 cause=batch_attribution_dedup——彼时 blocked + 升级均已落盘）。
+    # 返回的 cause=batch_attribution_dedup——彼时升级已照发、blocked 落盘
+    # 事实以返回 dict 的 blocked_persisted 键如实随行）。
     try:
         pipeline._context.escalation_notifier(
             spec_name=spec_name,
@@ -1226,6 +1237,9 @@ def _escalate_dedup_resynthesis(
         "cause": "batch_attribution_dedup",
         "violations": violations,
         "dispatch_error": "",
+        # blocked 落盘事实随行（item b66b884fa71f）：消费分支据此改写对账
+        # 文案，未落盘形态不再宣称「已 blocked」（spec 仍 testing）。
+        "blocked_persisted": blocked_persisted,
     }
 
 
@@ -1252,7 +1266,9 @@ def _handle_attr_dedup_rejection(
     Returns:
         {"ok", "cause", "violations", "dispatch_error"}（与
         ``_verify_verdict_evidence`` 同契约；cause=pass 时重合成已闭环
-        采纳，其余 cause 由调用方按既有语义处置）。
+        采纳，其余 cause 由调用方按既有语义处置）。升级出口
+        （``_escalate_dedup_resynthesis``）另附 blocked_persisted 键随行
+        透传（item b66b884fa71f，消费分支据实改写对账文案）。
     """
     from core.verdict_check import (
         validate_report,
