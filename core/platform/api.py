@@ -13,7 +13,10 @@ docs/superpowers/specs/2026-11-10-windows-native-support-pal-design.md §5）：
 
 - A 进程生命周期：spawn_detached / run_detached / spawn_detached_async /
   terminate_graceful / kill_tree（killpg 自保护守卫内置）/ bind_to_parent
-  （PR_SET_PDEATHSIG）
+  （PR_SET_PDEATHSIG）/ kill_group_alive（组探活三态语义与锚定探活同
+  闭集，详见 B 组锚定段）/ stdin_eof（分层终止第一跳：stdin 管道 EOF
+  优雅层，已关/无管道幂等 False）/ exit_code_signal_name（退出码→信号
+  死法标记名反解，None＝非信号死法形态）
 - B 进程情报：低位读原语（read_cmdline_raw / cmdline_argv / proc_stat_fields /
   proc_start_ticks / pid_alive_stat / pid_alive_signal / readlink_cwd /
   parent_comm / proc_dir_mtime / read_procfile / proc_pids /
