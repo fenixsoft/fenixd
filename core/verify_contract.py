@@ -970,20 +970,20 @@ def _load_verify_contract_with_raw(
             # ``..\\outside`` 形态，``Path(项目根) / evidence_dir`` 静默漂移
             # 出项目根；POSIX 宿主判定语义不变。
             bad_reason = _relative_path_bad_reason(cand)
-            # 归一后指向项目根本体 / .fenix 状态目录的声明值同口径拒绝
-            # （code-review item 2702f2f7aef0，对齐上方 serve.root 同款守卫
-            # da39113f486a/a0f130f354fc）：``evidence_dir: .`` / ``.fenix``
-            # 等形态不踩绝对路径与 ".." 段判定、此前被静默放行——证据
-            # （扫描结果/转储/探针产物）会散落主树根部成散件噪声，或与
-            # config.yaml、runs 档案等状态文件混居，违背「落点在主树内
-            # 受控目录」声明语义。.fenix 段切分按宿主分隔符（同 serve.root
-            # 守卫）：Windows normpath 产出反斜杠形态，POSIX split("/")
-            # 漏判。
+            # 归一后指向项目根本体 / .fenix 状态目录本体的声明值同口径拒绝
+            # （code-review item 2702f2f7aef0）：``evidence_dir: .`` /
+            # ``.fenix``（``./.fenix``、``.fenix/.`` 经 normpath 归一同形）
+            # 不踩绝对路径与 ".." 段判定、此前被静默放行——证据（扫描结果/
+            # 转储/探针产物）会散落主树根部成散件噪声，或与 config.yaml、
+            # runs 档案等状态文件混居，违背「落点在主树内受控目录」声明
+            # 语义。判定按 normpath 全串精确等于（而非首段 == ".fenix"）：
+            # 与 serve.root 的 loopback 暴露面理由（a0f130f354fc）不同，
+            # evidence_dir 的缺省受控落点 .fenix/verify-evidence/<spec>/
+            # 本就在 .fenix 之下（模板示例行「声明即逐字语义」契约，
+            # test_verify_evidence_placement），仅状态目录本体须拒。
             if not bad_reason and os.path.normpath(cand) == ".":
                 bad_reason = "指向项目根本体（证据将散落主树根部成散件噪声）"
-            elif not bad_reason and os.path.normpath(cand).split(
-                "\\" if pal.IS_WINDOWS else "/"
-            )[0] == ".fenix":
+            elif not bad_reason and os.path.normpath(cand) == ".fenix":
                 bad_reason = (
                     "指向 .fenix 状态目录（证据与 config.yaml、runs 档案等"
                     "状态文件混居）"
