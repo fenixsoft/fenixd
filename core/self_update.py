@@ -535,11 +535,17 @@ def fetch_latest_release(
         payload = json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
         raise QueryError(f"查询 {repo} 响应非合法 JSON: {e}") from e
+    if not isinstance(payload, dict):
+        # 根非对象（数组/字符串/数字，代理故障页或 API 形态变化）→
+        # 归因 QueryError（响应畸形），不裸抛 AttributeError
+        raise QueryError(f"查询 {repo} 响应根非对象（非 releases/latest 形态）")
     tag = payload.get("tag_name")
     if not isinstance(tag, str) or not tag.strip():
         raise QueryError(f"查询 {repo} 响应缺 tag_name（非 releases/latest 形态）")
     assets = {}
     for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue  # 资产形态异常（非对象）跳过，与下方 name/url 口径一致
         name = asset.get("name")
         url = asset.get("browser_download_url")
         if isinstance(name, str) and isinstance(url, str):
