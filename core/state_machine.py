@@ -558,7 +558,9 @@ def load_frozen_scenario_hashes(project_root, spec_name: str) -> dict:
     )
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        # 深嵌套损坏 JSON 可抛 RecursionError（同 dd04a4b26bf0 口径），
+        # 按「读失败=无变更证据」降级返回空表
         return {}
     if not isinstance(raw, list):
         return {}
@@ -590,7 +592,10 @@ def parse_env_exemptions(entry) -> list:
     else:
         try:
             items = json.loads(str(raw))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
+            # 深嵌套损坏值（STATE.md 手改）可抛 RecursionError，不在
+            # ValueError 捕获面内——同 _normalize_depends_on（dd04a4b26bf0）
+            # 口径降级为空清单，维持 fail-closed 契约
             return []
     if not isinstance(items, list):
         return []
@@ -2337,7 +2342,10 @@ class StateMachine:
                             if isinstance(refunded_raw, str)
                             else []
                         )
-                    except (json.JSONDecodeError, TypeError, ValueError):
+                    except (json.JSONDecodeError, TypeError, ValueError,
+                            RecursionError):
+                        # 深嵌套损坏锚点值可抛 RecursionError（同
+                        # dd04a4b26bf0 口径），降级为空表不退款
                         refunded = []
                     if not isinstance(refunded, list):
                         refunded = []

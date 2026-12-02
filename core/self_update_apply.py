@@ -2012,9 +2012,16 @@ def _run_dsh(ctx: ApplyContext, args: list) -> "tuple[int, str, str]":
     """dsh CLI 调用（注入缝供测试；插件注册属进程外 CLI，无 daemon 纠缠）。"""
     if ctx.dsh_runner is not None:
         return ctx.dsh_runner(args)
+    dsh = shutil.which("dsh")
+    if not dsh:
+        return 1, "", "dsh 未找到（不在 PATH）"
+    # Windows npm shim（.cmd 入口）须 cmd /c：CreateProcess 不解析 PATHEXT
+    # （同 _resolve_dsh/_run_pnpm_default 先例）
+    argv = ["cmd", "/c", dsh, *args] if dsh.lower().endswith(
+        (".cmd", ".bat")) else [dsh, *args]
     try:
         proc = subprocess.run(
-            ["dsh", *args], capture_output=True, text=True,
+            argv, capture_output=True, text=True,
             timeout=DSH_CLI_TIMEOUT_S, check=False,
         )
         return proc.returncode, proc.stdout or "", proc.stderr or ""

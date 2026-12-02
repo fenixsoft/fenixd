@@ -138,7 +138,7 @@ from urllib.request import Request, urlopen
 import yaml
 
 from core.platform import api as pal
-from core.fs_utils import flock_exclusive, flock_release
+from core.fs_utils import flock_exclusive, flock_release, fsync_parent_dir
 from core.proc_utils import find_free_port, kill_process_group
 
 CONTRACT_FILENAME = "verify.yaml"
@@ -952,10 +952,11 @@ def _load_verify_contract_with_raw(
             )
     # evidence_dir（add-verify-evidence-placement-contract 1.1）：可选。未
     # 声明/空 → ""（走缺省 .fenix/verify-evidence/<spec>/）。非法值（非字符串/
-    # 绝对路径/含 ".." 段）记 warning 后回退缺省——绝对路径会让消费方
-    # ``Path(项目根) / evidence_dir`` 静默漂移到项目根之外（Path("/p") /
-    # "/abs" == /abs），".." 段同理逃出主树；「落点在主树内受控目录」的语义
-    # 由加载层单点守卫（对齐 deps_mode「告警＋回退」惯例）。
+    # 绝对路径/含 ".." 段/归一后指向项目根本体或 .fenix 状态目录）记 warning
+    # 后回退缺省——绝对路径会让消费方 ``Path(项目根) / evidence_dir`` 静默
+    # 漂移到项目根之外（Path("/p") / "/abs" == /abs），".." 段同理逃出主树；
+    # 「落点在主树内受控目录」的语义由加载层单点守卫（对齐 deps_mode
+    # 「告警＋回退」惯例）。
     evidence_dir = ""
     raw_evidence_dir = data.get("evidence_dir")
     if raw_evidence_dir is not None:
@@ -969,6 +970,24 @@ def _load_verify_contract_with_raw(
             # ``..\\outside`` 形态，``Path(项目根) / evidence_dir`` 静默漂移
             # 出项目根；POSIX 宿主判定语义不变。
             bad_reason = _relative_path_bad_reason(cand)
+            # 归一后指向项目根本体 / .fenix 状态目录的声明值同口径拒绝
+            # （code-review item 2702f2f7aef0，对齐上方 serve.root 同款守卫
+            # da39113f486a/a0f130f354fc）：``evidence_dir: .`` / ``.fenix``
+            # 等形态不踩绝对路径与 ".." 段判定、此前被静默放行——证据
+            # （扫描结果/转储/探针产物）会散落主树根部成散件噪声，或与
+            # config.yaml、runs 档案等状态文件混居，违背「落点在主树内
+            # 受控目录」声明语义。.fenix 段切分按宿主分隔符（同 serve.root
+            # 守卫）：Windows normpath 产出反斜杠形态，POSIX split("/")
+            # 漏判。
+            if not bad_reason and os.path.normpath(cand) == ".":
+                bad_reason = "指向项目根本体（证据将散落主树根部成散件噪声）"
+            elif not bad_reason and os.path.normpath(cand).split(
+                "\\" if pal.IS_WINDOWS else "/"
+            )[0] == ".fenix":
+                bad_reason = (
+                    "指向 .fenix 状态目录（证据与 config.yaml、runs 档案等"
+                    "状态文件混居）"
+                )
         if bad_reason:
             if logger:
                 logger.warning(
@@ -3163,6 +3182,13 @@ def rewrite_scenarios_origin(scenarios_path: Path, base_url: str, logger=None) -
             except OSError:
                 pass
             os.replace(tmp_path, scenarios_path)
+            # rename 生效后刷父目录项（code-review item 6ead4e862150，与
+            # verdict_check._atomic_write_json 同口径）：临时文件 fsync 只保证
+            # 内容落盘，rename 的目录项变更是否持久化取决于父目录是否刷盘，
+            # 不刷则掉电后冻结场景集可能整体回退旧 origin 形态。fsync_parent_dir
+            # 内部吞 EINVAL 等目录 fsync 不支持的异常（尽力而为），不会误触发
+            # 上方 OSError 清理分支。
+            fsync_parent_dir(scenarios_path)
         except OSError:
             try:
                 os.unlink(tmp_path)

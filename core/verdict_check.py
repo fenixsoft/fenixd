@@ -1141,12 +1141,13 @@ def _scenario_has_substantive_evidence(scenario: dict) -> bool:
     screenshots = evidence.get("screenshots") or scenario.get("screenshots") or []
     if isinstance(screenshots, list) and any(isinstance(s, str) and s.strip() for s in screenshots):
         return True
-    # screenshot_labels 非 dict 按空处理（与 compute_attribution_level 的
-    # item 6151f22ae34d 防御同口径：非 dict 真值在此被当「有算法标签」
-    # 会把纯推测归因抬升为 evidence-backed，旁路 speculative 抑制门）。
-    labels = scenario.get("screenshot_labels") or {}
-    if not isinstance(labels, dict):
-        labels = {}
+    # 归一引擎嵌套形态为扁平标签并集（code-review item d884d1f2a190，与
+    # compute_attribution_level 的 has_labels 口径一致）：引擎嵌套形态
+    # （{截图路径: 标签dict}，classify_screenshot 判定异常时内层为空 dict）
+    # 归一后为空、不构成实质证据——否则 truthy 嵌套 dict 即被当「有算法
+    # 标签」抬升归因级别，旁路 speculative 抑制门；非 dict 按空处理的
+    # 既有防御（item 6151f22ae34d）已并入助手。
+    labels = _flatten_screenshot_labels(scenario.get("screenshot_labels"))
     if labels:
         return True
     ffs = evidence.get("first_failed_step")
