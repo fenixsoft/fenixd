@@ -205,6 +205,7 @@ from core.agent_runner.maintenance_runs import (
     _stderr_tail_summary,
     _unique_code_review_run_id,
     admin_disposition_path,
+    clamp_turn_cap,
     run_administrator,
     run_arbiter,
     run_code_review,
@@ -9826,17 +9827,11 @@ class AgentRunner:
 
         消费方 run_dispute_judge / run_spec_review / _impl_turn_budget——钳制
         块此前三处逐字复制，收敛为单点防后续单独改动产生行为漂移（code-review
-        item b52339ebef51）。
+        item b52339ebef51）。钳制核心为 maintenance_runs.clamp_turn_cap 纯
+        函数（维护车道调用点同源；本方法保留门面形态，供不经 maintenance
+        调用点的消费方与实例属性打桩使用）。
         """
-        value = self._get_config("agents.max_turns", default)
-        try:
-            turns = int(value)
-        except (TypeError, ValueError):
-            return default
-        # 非正整数（0/负数）同为非法：cap<=0 时轮询环首轮即触轮数上限、
-        # 扩容步长恒 0 空转——回落缺省，对齐 instant_fail 系列读点
-        # max(1, v) 下限钳制惯例。
-        return turns if turns > 0 else default
+        return clamp_turn_cap(self._get_config("agents.max_turns", default), default)
 
     def _impl_turn_budget(self, spec_name: Optional[str],
                           agent_type: Optional[str]) -> tuple:

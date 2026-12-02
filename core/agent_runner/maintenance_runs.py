@@ -266,6 +266,34 @@ def _write_lane_provider_marker(
             )
 
 
+def clamp_turn_cap(value, default: int = 300) -> int:
+    """``agents.max_turns`` 值的类型钳制核心（全部读点单点，DRY）。
+
+    ConfigLoader.get 不做类型归一化，配置误写成字符串（如 max_turns: "300"）
+    传进 _run_agent 后，轮询环 ``turn_count[0] >= current_turn_cap`` 在 int
+    与 str 之间比较抛 TypeError，run 收口为与真实死因（配置非法）无关的
+    错误形态（code-review item 63835b81527f）。非法值统一回落缺省；非正
+    整数（0/负数）同为非法回落，对齐 instant_fail 系列读点 max(1, v) 下限
+    钳制惯例。
+
+    放本模块（runner import 本模块、反向禁 import，D2b 规则 1）：维护车道
+    调用点写 ``clamp_turn_cap(runner._get_config("agents.max_turns", 300))``
+    而非 ``runner._clamped_max_turns()``——精简 duck-typed 测试替身只提供
+    ``_get_config`` 门面、不提供 ``_clamped_max_turns`` 方法（重试轮回归
+    教训：直调方法令替身路径在调用点求值即 AttributeError，run 未发起即
+    崩）；门面方法 ``AgentRunner._clamped_max_turns`` 经本纯函数收敛同一
+    钳制语义，消费方（dispute-judge / spec-review / _impl_turn_budget）
+    不经本模块调用点、保持方法形态不变。
+    """
+    try:
+        turns = int(value)
+    except (TypeError, ValueError):
+        return default
+    # 非正整数（0/负数）同为非法：cap<=0 时轮询环首轮即触轮数上限、
+    # 扩容步长恒 0 空转——回落缺省。
+    return turns if turns > 0 else default
+
+
 def _run_lane_agent_with_failover(
     runner, run_id: str, roles, prompt: str, cwd, fallback_model,
     spec_name: str, agent_type=None,
@@ -712,7 +740,7 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
             fallback_model=runner._get_admin_model(),
             spec_name=spec,
             agent_type="administrator",
-            max_turns=runner._clamped_max_turns(),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -1119,7 +1147,7 @@ def run_arbiter(runner, trigger: dict) -> dict:
             fallback_model=ARBITER_PINNED_MODEL,
             spec_name=spec,
             agent_type="arbiter",
-            max_turns=runner._clamped_max_turns(),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -1526,7 +1554,7 @@ def run_self_review(
             spec_name="self-review",
             marker_spec_name="self-review",
             marker_agent_type="self-review",
-            max_turns=runner._clamped_max_turns(),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         success = True
         error = ""
@@ -2811,7 +2839,7 @@ def run_evolution(
             marker_spec_name="evolution",
             marker_agent_type="evolution",
             post_provider_env={"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"},
-            max_turns=runner._clamped_max_turns(),
+            max_turns=clamp_turn_cap(runner._get_config("agents.max_turns", 300)),
         )
         run_ok = True
         error = ""
