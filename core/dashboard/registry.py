@@ -20,12 +20,11 @@ registry.py — 多项目发现与注册（dashboard-server D3）。
 
 import errno
 import logging
-import os
-import stat
-import tempfile
 import threading
 import yaml
 from pathlib import Path
+
+from core.fs_utils import atomic_write_text
 
 # 可传播到 fenixd 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
 # 收敛旁路裸 getLogger(__name__)=core.dashboard.registry，保证 WARNING 落盘）
@@ -43,27 +42,6 @@ try:
 except (OSError, RuntimeError, TypeError, ValueError) as _home_exc:
     logger.warning("无法解析用户主目录作为默认配置路径，降级为相对路径: %s", _home_exc)
     DEFAULT_CONFIG = Path(".config") / "fenixd" / "dashboard.yaml"
-
-
-def _fsync_parent_dir(path: Path) -> None:
-    """rename 原子替换后刷父目录项，保证替换结果掉电不回退（尽力而为）。
-
-    与 core/admin_store.py 的同名 helper 同款（code-review item 1c3cd3c55252）：
-    临时文件 fsync 只保证文件内容落盘，rename 的目录项变更是否持久化取决于
-    父目录是否刷盘——不刷则掉电重启后配置可能整体回退为旧内容。目录 fsync
-    在个别文件系统上不支持或失败（EINVAL 等），静默忽略，此时仍保留进程级
-    崩溃安全保证。
-    """
-    try:
-        dfd = os.open(str(path.parent), os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(dfd)
-    except OSError:
-        pass
-    finally:
-        os.close(dfd)
 
 
 class Registry:
@@ -255,52 +233,26 @@ class Registry:
     def save(self, data: dict):
         """写回配置（确保目录存在；原子替换，唯一临时路径）。
 
-        用 ``tempfile.mkstemp`` 取进程唯一临时名 + ``os.replace`` 原子替换：
-        旧实现固定借用 ``<config>.yaml.tmp``，两个并发 save 会写同一文件并
-        互相截断（code-review item 2f4301b32a85）。
+        组装 YAML 文本后委托 core.fs_utils.atomic_write_text 单点完成
+        mkstemp 唯一临时名 + fsync + os.replace + 权限继承 + 父目录 fsync
+        的整套原子写纪律（code-review item 543bde70b1a8：原私有
+        _fsync_parent_dir 与手写原子写是 fs_utils 收口迁移遗漏的第三份
+        拷贝，已收编）。旧实现固定借用 ``<config>.yaml.tmp``，两个并发
+        save 会写同一文件并互相截断（code-review item 2f4301b32a85），
+        单点的唯一临时名纪律继承该修复。
         """
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_str = tempfile.mkstemp(
-            prefix=f".{self.config_path.name}.", suffix=".tmp", dir=str(self.config_path.parent)
+        text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+        # 权限口径（code-review item c8ce90893a51）：目标已存在时继承原权限
+        # 模式，用户手工 chmod 的语义不被写回静默改写；新文件经 fs_utils 的
+        # new_file_mode 传 0600，保持旧实现回退 mkstemp 的缺省——dashboard.yaml
+        # 含本机项目路径清单，0600 比单点的 0644 缺省更保守，口径差异以
+        # fs_utils 显式参数表达而非模块内私留拷贝。
+        atomic_write_text(
+            self.config_path,
+            text,
+            inherit_existing_mode=True,
+            new_file_mode=0o600,
         )
-        try:
-            try:
-                f = open(fd, "w", encoding="utf-8")
-            except OSError:
-                # open 失败不会接管 fd（code-review item e55c2da78214）：不显式
-                # 关闭则描述符泄漏——finally 只负责 unlink 临时文件。close 自身
-                # 再失败（fd 已坏）不吞掉原始异常。
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-                raise
-            with f:
-                f.write(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
-                f.flush()
-                os.fsync(f.fileno())
-            # 权限保留（code-review item c8ce90893a51）：mkstemp 固定创建 0600
-            # 临时文件，os.replace 原子替换后配置文件的权限会被静默重置为
-            # 0600——用户此前手工 chmod 放宽（如组共享阅读）在任一次写回时
-            # 意外收紧。目标已存在时把原权限模式复制到临时文件再替换，写回
-            # 不改变既有权限语义；stat/chmod 失败（首次创建、竞态删除、EIO
-            # 等）回退 mkstemp 默认 0600，不阻断写回。
-            try:
-                os.chmod(
-                    tmp_str,
-                    stat.S_IMODE(os.stat(str(self.config_path)).st_mode),
-                )
-            except OSError:
-                pass
-            os.replace(tmp_str, str(self.config_path))
-            _fsync_parent_dir(self.config_path)
-        finally:
-            tmp_path = Path(tmp_str)
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
 
     def _save_or_error(self, data: dict):
         """写方法的 save 契约包装（code-review item 30ea99a516eb）。

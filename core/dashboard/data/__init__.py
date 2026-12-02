@@ -41,6 +41,8 @@ test_deferred_findings_fixes.py 即以其为打桩点）。当前已知清单（
                          code-review 20ad589a3bc4),
     merge_dispositions_by_run (admin_alerts.py，timeline.py 经门面解析；
                                code-review 55336c2a40af),
+    disposition_run_key  (admin_alerts.py 归并键助手，timeline.py 经门面解析；
+                          code-review f4edc776acb8),
     compute_run_cost      (runs.py，timeline.py 经门面解析),
     count_scenarios       (spec_docs.py，summary.py 经门面解析),
     daemon_health         (summary.py),
@@ -309,6 +311,7 @@ from .admin_alerts import (
     get_admin_activities,
     get_archived_activities,
     merge_dispositions_by_run,
+    disposition_run_key,
     chain_overview,
 )
 

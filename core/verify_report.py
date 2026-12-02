@@ -1165,12 +1165,18 @@ def render_verification_report(
         run_id = _md_cell(str(degrade_annotation.get("run_id") or "未知 run"))
         duration_s = degrade_annotation.get("duration_seconds")
         cost_usd = degrade_annotation.get("cost_usd")
-        if isinstance(duration_s, (int, float)):
+        # code-review 1052a461bf7f：bool 是 int 子类——旧 isinstance(duration_s,
+        # (int, float)) 放行 duration_seconds: true（float(True)/60 →「0.0min」），
+        # cost_usd is not None 放行 cost_usd: true（float(True) →「$1.00」）。
+        # 与 _summary_counts_usable._parsable、_derive_status 对 bool 异形值的
+        # fail-closed 拒收同口径显式排除，非数值走既有「时长未知」/空 cost_part
+        # 分支（合法写侧 judge_gate._write_degrade_context 已 float 归一，不受影响）。
+        if isinstance(duration_s, (int, float)) and not isinstance(duration_s, bool):
             minutes = f"{float(duration_s) / 60:.1f}min"
         else:
             minutes = "时长未知"
         cost_part = ""
-        if cost_usd is not None:
+        if cost_usd is not None and not isinstance(cost_usd, bool):
             try:
                 cost_part = f"/${float(cost_usd):.2f}"
             except (TypeError, ValueError):

@@ -243,7 +243,9 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
         abandon 执行器的成功分类）。
     """
     # ── 阶段结构总览（code-review item 6c0e162da277，拆分方向注记）──
-    # 本函数约 340 行、八个返回 dict 形态，七个阶段顺序内联：
+    # 本函数体量较大、返回 dict 形态多处（含 {found: False} 早退等，具体
+    # 行数不注记以防与代码规模再漂移，code-review item eb50dc81f86b），
+    # 七个阶段顺序内联：
     #   ① 预检：名字白名单 + found 判定（含归档清单），非法/未注册名幂等
     #      {found: False}，零文件操作
     #   ② 运行中保护：在跑扫描 + stop_callback 有界等待（失败形态含
@@ -530,26 +532,42 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
         # is_spec_archived 因活跃目录存在判 False）；目录留在 archive 与已删
         # 条目、清单旧条目的可见性口径自洽，重试即可完成清单清理。
         if archived and state_present:
-            try:
-                shutil.move(archive_path, str(spec_dir))
-                # 回滚嵌套落位复核（code-review item 4f7878f4ef0f，与
-                # _rollback_nested_archive_move 同口径）：回滚窗口内原位若被
-                # 并发重建为目录，shutil.move 会把归档目录静默嵌套移入其内部
-                # （spec_dir/<归档名>/）且不抛异常——按回滚失败记账并带实际
-                # 落点（docstring「回滚亦失败时 archived/archive_path 保留
-                # 滞留位置并写入 error」），不按回滚成功清账。
-                nested = spec_dir / Path(archive_path).name
-                if nested.exists():
-                    rollback_err = (
-                        "回滚移回原位时原位已被并发重建，归档目录嵌套滞留"
-                        "（请手工核对处置）"
-                    )
-                    archive_path = str(nested)
-                else:
-                    archived = False
-                    archive_path = None
-            except Exception as re_:
-                rollback_err = str(re_)
+            # 回滚次序与 _rollback_nested_archive_move 单源对齐（code-review
+            # item 479ff3e0c0c5）：先检原位是否已被并发重建再移动，消除与本
+            # 助手「先检再动 / 先动再检」两种次序并存。原位在册时移回会被
+            # shutil.move 嵌套进重建目录内部（层级二次漂移），与助手版同款
+            # 裁决放弃移动：归档目录保留在 archive 原位（archive_path 不变，
+            # archived 保持 True 仍按滞留归档入库），按回滚失败记账带落点
+            # 供人工核对。不直接复用助手本身：本路径的 error 文案契约
+            # （「移除 STATE.md 条目失败…；归档目录回滚失败（滞留于…）」）
+            # 与 archived/archive_path 记账形式有别，仅对齐处置次序。
+            if spec_dir.is_dir():
+                rollback_err = (
+                    f"回滚放弃: 原位 {spec_dir} 已被并发重建为目录，"
+                    "归档目录保留在原归档位置（请手工核对处置）"
+                )
+            else:
+                try:
+                    shutil.move(archive_path, str(spec_dir))
+                    # 回滚嵌套落位复核（code-review item 4f7878f4ef0f，与
+                    # _rollback_nested_archive_move 同口径）：预检与移动之间
+                    # 原位若被并发重建为目录，shutil.move 会把归档目录静默
+                    # 嵌套移入其内部（spec_dir/<归档名>/）且不抛异常——按
+                    # 回滚失败记账并带实际落点（docstring「回滚亦失败时
+                    # archived/archive_path 保留滞留位置并写入 error」），
+                    # 不按回滚成功清账。
+                    nested = spec_dir / Path(archive_path).name
+                    if nested.exists():
+                        rollback_err = (
+                            "回滚移回原位时原位已被并发重建，归档目录嵌套滞留"
+                            "（请手工核对处置）"
+                        )
+                        archive_path = str(nested)
+                    else:
+                        archived = False
+                        archive_path = None
+                except Exception as re_:
+                    rollback_err = str(re_)
         error = f"移除 STATE.md 条目失败: {e}"
         if state_entry_removed and in_manifest:
             # 双源两步非原子的部分完成事实：STATE 条目已删而清单小节残留、
@@ -1104,13 +1122,15 @@ def _scan_stale_dirs(proot: Path) -> dict | None:
     - ② 孤儿目录：STATE 无条目的活跃目录（无条件列示，满足 R3 判据者归档
       后自然移出清单）。
 
-    changes 根 iterdir 失败（权限/IO 等 OSError）时返回 None 表示本轮扫描
-    未完成（调用方不消耗 24h 去重水位，下一周期重试）。
+    changes 根缺失/不可见（环境异常窗口，code-review item 8f11e0d6240f）或
+    iterdir 失败（权限/IO 等 OSError）时返回 None 表示本轮扫描未完成（调用方
+    不消耗 24h 去重水位，下一周期重试）——根缺失与 iterdir 失败同按扫描失败
+    降级，与 backfill_archived_entries/_archive_aged_specs 的 changes 根防护
+    口径一致，不把环境异常窗口记成「零滞留干净」而白白消耗去重水位。
     """
     changes_root = proot / "spec" / "changes"
     if not changes_root.is_dir():
-        return {"terminal_unarchived": 0, "oldest_terminal_age_days": None,
-                "orphans": []}
+        return None
     specs = parse_state(proot)
     now = time.time()
     # 终态水位：与 R1 阈值统计同口径（终态条目 + 活跃目录仍在），逐目录

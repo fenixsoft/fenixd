@@ -54,7 +54,10 @@ def _existing_created(req_path) -> str | None:
             # 写手字段的降级口径），与签名 -> str | None 一致。
             created = existing.get("created")
             return None if created is None else str(created)
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    # RecursionError 并入容错口径（item ed2f9b30e8e3）：深嵌套损坏 JSON 触发
+    # json.loads RecursionError 时同样保持 None，不击穿「读失败不抛异常」契约，
+    # 对齐 maintenance_ledger._parse_lines_to_entries 双捕先例。
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         pass
     return None
 
@@ -445,7 +448,10 @@ def parse_verify_progress(project_root, spec_name) -> dict:
                 error if error is None or isinstance(error, str) else str(error),
                 "file",
             )
-        except (json.JSONDecodeError, TypeError, ValueError):
+        # RecursionError 并入 corrupt 降级（item 2230aac82960）：深嵌套损坏
+        # 进度文件触发 json.loads RecursionError 时与其他解析失败同口径落
+        # _corrupt_progress()，不击穿本函数「不抛异常」容错契约。
+        except (json.JSONDecodeError, TypeError, ValueError, RecursionError):
             return _corrupt_progress()
     # 进度文件缺失：fast-track 回退合成（场景为空维持空态，不抛异常）。
     # 延迟导入与解析一并包容错（item 7e28cf4a6e20）：artifacts 模块损坏/其

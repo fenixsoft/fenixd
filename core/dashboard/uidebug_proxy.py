@@ -348,7 +348,7 @@ RUNTIME_PATCH_JS = r'''
     if (!root || root.nodeType !== 1) return;
     fixAttrs(root);
     var list;
-    try { list = root.querySelectorAll("[src],[href],[action],[poster]"); }
+    try { list = root.querySelectorAll("[src],[href],[action],[poster],[srcset]"); }
     catch (e) { return; }
     for (var i = 0; i < list.length; i++) fixAttrs(list[i]);
   }

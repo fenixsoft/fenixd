@@ -1525,7 +1525,19 @@ def runs_retention_check(project_root, config: dict | None = None, logger=None) 
     """
     proot = Path(project_root)
     runs_dir = proot / ".fenix" / "runs"
-    if not runs_dir.is_dir():
+    # 入口探测容错（code-review item 14883c3d4e8b）：is_dir() 仅吞 ENOENT/ENOTDIR
+    # 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）会直接上抛 OSError——
+    # get_runs 入口同款缺口已修（item 7872b23e2dcb），此处对齐：探测失败按
+    # 空目录落零动作空态，且把降级经返回值 error 摘要上报（见 docstring），不再
+    # 恒 None、降级对调用方可观测。
+    probe_error: str | None = None
+    try:
+        runs_dir_missing = not runs_dir.is_dir()
+    except OSError as e:
+        runs_dir_missing = True
+        probe_error = f"活跃目录探测失败: {e}"
+        _retention_log(logger, "warning", f"runs 保留: 活跃目录探测失败: {e}")
+    if runs_dir_missing:
         return {
             "moved": 0,
             "deleted": 0,
@@ -1533,7 +1545,7 @@ def runs_retention_check(project_root, config: dict | None = None, logger=None) 
             "deleted_names": [],
             "dedup_deleted": 0,
             "dedup_deleted_names": [],
-            "error": None,
+            "error": probe_error,
         }
 
     # 1. 终态 run 移入归档（同 run_id 归档副本已存在时改为删除顶层副本——

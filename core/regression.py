@@ -524,11 +524,15 @@ def read_result(project_root) -> Dict[str, Any]:
         return {"status": "never_run"}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError, RecursionError) as e:
         # UnicodeDecodeError（code-review item 2ad57cac768d）属 ValueError 族、
         # 非 OSError 子类：非 UTF-8 快照（外部写手）原本会穿出本函数、违背
         # docstring「损坏返回 parse_error」契约。与 is_regression_running/
         # read_progress 捕 ValueError 的口径对齐，在源头归一损坏降级。
+        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：
+        # 深嵌套损坏快照 json.loads 递归爆栈（RuntimeError 系、非 OSError
+        # 子类），不拦会击穿「损坏返回 parse_error」契约（同 signals.py/
+        # maintenance_ledger 先例口径）。
         return {"status": "parse_error", "reason": str(e)}
     # code-review item 222752de454d：合法 JSON 但根非对象（null/[]/字符串，
     # 外部写手可产生此形态）原样外溢非 dict 值，防御责任会外溢到每个消费方
@@ -554,10 +558,12 @@ def _read_json_file(path: Path) -> Dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError, RecursionError):
         # 同 read_result（code-review item 2ad57cac768d）：补捕非 UTF-8 文件的
         # UnicodeDecodeError，归一为空 dict，不让异常穿破「损坏返回空 dict」
         # 契约（坏档 state.json 曾令 admin_monitor 回归检查点每周期报错）。
+        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
+        # 损坏文件 json.loads 递归爆栈（RuntimeError 系），同口径归一空 dict。
         return {}
     # code-review item 10dcd2a6d170：合法 JSON 但根非对象（[]/字符串/null，
     # 外部写手）没有 .get，消费侧（admin_monitor 同日防重 state.get）会
@@ -680,7 +686,11 @@ def is_regression_running(project_root) -> bool:
         # （如 10**9）会让新鲜度判定永不超窗、409 守卫被长期锁死，与本
         # 函数防锁死目标相悖——超限按 stale 处置。
         timeout_seconds = min(int(meta.get("timeout_seconds", 1800)), 86400)
-    except (json.JSONDecodeError, ValueError, TypeError, OSError):
+    except (json.JSONDecodeError, ValueError, TypeError, OSError, RecursionError):
+        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
+        # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会渗入
+        # POST /api/regression/run 的 409 守卫，与上方不可解析 marker 同按
+        # stale 处置。
         return False
     life = timelib.now_utc() - started
     life_seconds = life.total_seconds()
@@ -792,7 +802,11 @@ def read_progress(project_root) -> Dict[str, Any]:
             ),
             1,
         )
-    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+    except (OSError, json.JSONDecodeError, ValueError, TypeError, RecursionError):
+        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
+        # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会击穿本函数
+        # docstring「读侧 MUST NOT 抛异常」契约（dashboard data 层不设防二次
+        # 兜底），与其他解析失败同按空态降级。
         pass
     # 上次快照：分母（total）、估算基准（duration）、stdout 日志路径（output）
     try:

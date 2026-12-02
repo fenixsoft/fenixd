@@ -1,0 +1,8 @@
+{
+  "topic": "llm-health-check 重定向语义收窄（探测 POST 不跟随任何重定向）",
+  "domain": "provider-models",
+  "capability": "llm-health-check",
+  "source": "code-review-fix 367719a43327 (fenix/code-review-fix-1796241387)",
+  "date": "2026-12-03",
+  "summary": "llm-health-check.md 规则第 15 行「同主机重定向放行」已因 code-review 修复收窄为「探测 POST 不跟随任何重定向（301/302/303 一律返回 None）」。依据：urllib HTTPRedirectHandler 对 301/302/303 + POST 会新建不携带 data 的 Request（丢请求体降级为无 body 的 GET），同主机网关重定向 /v1/messages 时跟随得到与真实端点无关的响应，误分类 http_error/empty_reply。修复后 3xx 直接落 http_error 分类（status=3xx）,Location 由 HTTPError 响应头拼进诊断片段；跨主机/https 降级检查保留，仅对非 POST 生效（当前探测恒为 POST）。知识页该规则须在回填批次同步改写。"
+}

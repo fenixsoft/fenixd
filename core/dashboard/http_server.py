@@ -99,6 +99,18 @@ class DashboardHTTPServer(ThreadingHTTPServer):
 
     def _release_request_slot(self):
         with self._slots_lock:
+            if self._request_slots <= 0:
+                # 记账异常可观测（code-review item e5b3900dbc71）：release 必须
+                # 与成功 acquire 配对，此处计数本应 ≥ 1；出现 ≤ 0 说明存在
+                # 重复释放或未 acquire 先释放的路径，无声钳回 0 会掩盖错误并
+                # 滑向并发上限旁路（_try_acquire 的 ≥ 上限判定永不触发），
+                # 故钳制同时打 warning 暴露记账错误。
+                from core.dashboard import server as _server_mod
+
+                _server_mod.logger.warning(
+                    "请求槽位记账异常：release 未与 acquire 配对（当前计数=%d），已钳回 0",
+                    self._request_slots,
+                )
             self._request_slots = max(0, self._request_slots - 1)
 
     def projects(self) -> list:

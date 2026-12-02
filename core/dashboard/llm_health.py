@@ -79,9 +79,17 @@ class _NoCrossHostRedirectHandler(urllib.request.HTTPRedirectHandler):
     由表单直传，跨主机重定向（误配 http→https、开放重定向等）会把探测密钥泄漏
     给第三方。同主机重定向照常放行，但 https 降级为明文协议（http/ftp）除外——
     降级后同一密钥以明文重发，链路上被动观察者可见；http→https 升级无泄漏，维持放行。
+
+    探测请求恒为 POST，POST 的重定向一律不跟随——urllib 对 301/302/303 + POST
+    会丢请求体降级为无 body 的 GET（Request 新建时不携带 data），跟随得到的
+    4xx/HTML 与真实端点状态无关；下方的跨主机/降级检查因此仅对非 POST 请求生效。
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # 探测端点不应跟随任何重定向：返回 None 让 3xx 直接落 http_error 分类
+        # （Location 由 HTTPError 响应头透出），诊断口径更真实
+        if req.get_method() == "POST":
+            return None
         origin = urllib.parse.urlsplit(req.full_url)
         target = urllib.parse.urlsplit(newurl)
         try:
@@ -244,6 +252,14 @@ def run_llm_health_check(baseurl: str, apikey: str, model: str) -> dict:
         except (OSError, http.client.HTTPException):
             # 错误体读取中断（如 IncompleteRead）同样只是拿不到片段，兜底空串
             snippet = ""
+        # 3xx 被探测端拒绝跟随（探测 POST 不跟随任何重定向）：响应体常为空或短
+        # HTML，拼上 Location 让「路径被重定向」直接可见（非 3xx 响应通常无此头，
+        # 零影响）
+        location = e.headers.get("Location") if e.headers is not None else None
+        if location:
+            snippet = _truncate(
+                f"{snippet} (Location: {location})" if snippet else f"Location: {location}"
+            )
         return _fail(started, "http_error", error=snippet or f"HTTP {e.code}", status=e.code)
     except urllib.error.URLError as e:
         # urlopen 阶段的超时会包成 URLError(reason=TimeoutError)，须与连接类

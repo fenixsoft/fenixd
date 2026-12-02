@@ -1169,7 +1169,11 @@ def cleanup_orphans(logger=None, worktree_base=None, project_root=None) -> int:
                 )
             continue
         if proc_start_ticks(pid) != ticks_snapshot:
-            if logger:
+            # 竞态复查（对齐 reconcile 收割路径 c5c01487138f/a9776777a028
+            # 口径）：探测→快照→复核窗口内进程自然消亡时 proc_start_ticks
+            # 返回 None、同样命中失配——那是期望结果而非 pid 复用，静默
+            # 跳过；仅复查仍存活才留痕 pid reused。
+            if _pid_alive(pid) and logger:
                 logger.warning(
                     "v2_dev_server",
                     f"orphan sweep skip kill pid={pid}: start_ticks changed "
@@ -1487,8 +1491,8 @@ def reconcile_v2_servers(project_root, logger=None, worktree_base=None) -> int:
         pid = entry.get("pid")
         wt_text = str(entry.get("wt_path") or "")
         if not _registry_pid_valid(pid):
-            # 形状非法条目（含 bool 形态）：丢弃——同型静默丢弃不留痕
-            #（8815f0169338），与本函数其余摘登记分支及
+            # 形状非法条目（含 bool 形态）：丢弃——旧实现同型静默丢弃不留痕
+            #（8815f0169338），本分支改为留痕，与本函数其余摘登记分支及
             # load_v2_server_entries 条目级留痕口径对齐。
             if logger:
                 preview = repr(entry)
