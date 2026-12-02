@@ -41,11 +41,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 # Windows 控制台编码兜底（fenix-init 同款）：SSH 会话/旧式控制台下 stdout
@@ -63,116 +61,9 @@ if sys.platform == "win32":
 # 自举时仓库根下是 .fenix/bin/fenix_dashboard.py）
 REPO_ROOT = Path(__file__).resolve().parents[3]
 # 单源复用框架内的会话落盘/校验逻辑（normalize/write/load 全在
-# core.dashboard.uidebug_io；skill 脚本不内联复制校验规则）
+# core.dashboard.uidebug_io）与 dashboard 探活/端口候选链/输出助手（同层
+# core.dashboard.serve_common）；skill 脚本不内联复制校验/探活规则
 sys.path.insert(0, str(REPO_ROOT))
-
-DEFAULT_PORT = 8787
-PROBE_TIMEOUT = 2.0        # /api/projects 探测窗口
-VERIFY_TIMEOUT = 5.0       # wrapper / 代理入口可达性验证窗口
-
-
-def _dashboard_py() -> Path | None:
-    """框架 dashboard 入口脚本：优先主树 bin/，退回 .fenix/bin 自举软链。"""
-    for cand in (REPO_ROOT / "bin" / "fenix_dashboard.py",
-                 REPO_ROOT / ".fenix" / "bin" / "fenix_dashboard.py"):
-        if cand.is_file():
-            return cand
-    return None
-
-
-def parse_yaml_port(text: str) -> int | None:
-    """从 dashboard.yaml 文本解析顶层 ``port:``（无缩进、跳过注释行）。
-
-    只认顶层键（缩进行是 projects 等子键下的内容，不误吞）；解析失败或
-    越界返回 None，调用方落回默认端口。
-    """
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if line[:1].isspace():
-            continue  # 缩进行：非顶层键
-        m = re.match(r"^port:\s*(\d{1,5})\s*(?:#.*)?$", line.strip())
-        if m:
-            port = int(m.group(1))
-            return port if 1 <= port <= 65535 else None
-    return None
-
-
-def config_port_candidates(explicit: int | None, config_path: Path) -> list[int]:
-    """端口候选链：显式 > 用户配置 > 默认；去重保序。"""
-    ports: list[int] = []
-    if explicit:
-        ports.append(explicit)
-    try:
-        from_yaml = parse_yaml_port(config_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # ValueError：坏编码（GBK 等）触发 UnicodeDecodeError，按解析失败
-        # 同口径静默落回默认端口，不升级为工具崩溃
-        from_yaml = None
-    if from_yaml:
-        ports.append(from_yaml)
-    ports.append(DEFAULT_PORT)
-    return list(dict.fromkeys(ports))
-
-
-def fetch_status(url: str, timeout: float) -> int | None:
-    """GET 取最终状态码（urllib 自动跟随重定向；代理侧 30x 的 Location
-    已被 rebase 回 dashboard 同源，因此跟随仍落在代理通道内）。传输层
-    失败（DNS/拒绝/超时）返回 None。"""
-    req = urllib.request.Request(url)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            resp.read()
-            return resp.status
-    except urllib.error.HTTPError as exc:
-        # HTTPError（4xx/5xx）：状态码可知（HTTPError 是 URLError 子类，
-        # 须先于 URLError 捕获）
-        return exc.code
-    except (urllib.error.URLError, OSError, ValueError):
-        return None
-
-
-def probe_dashboard(port: int) -> dict | None:
-    """探测 <port> 上是否存活 fenix dashboard：/api/projects 返回 200 且
-    JSON 含 projects 列表（与 fenix-dashboard skill 的存活判定同口径）。"""
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/projects",
-                                 headers={"Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT) as resp:
-            status = resp.status
-            body = resp.read()
-    except (urllib.error.URLError, OSError):
-        return None
-    try:
-        payload = json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return None
-    if status == 200 and isinstance(payload, dict) \
-            and isinstance(payload.get("projects"), list):
-        return payload
-    return None
-
-
-def match_registered_project(projects: list, root: Path) -> str | None:
-    """在 /api/projects 结果里按项目根路径（realpath 口径）匹配注册名。"""
-    real = os.path.realpath(str(root))
-    for entry in projects:
-        if not isinstance(entry, dict):
-            continue
-        path = entry.get("path")
-        # path 缺失/为空/非字符串时直接跳过：realpath("") 会退化为当前
-        # 工作目录且不抛异常，调用方以 ``--project .`` 出题时该条目会被
-        # 误判命中并生成指向错误注册名的会话 URL
-        if not isinstance(path, str) or not path.strip():
-            continue
-        try:
-            entry_real = os.path.realpath(os.path.expanduser(path))
-        except (OSError, ValueError):
-            continue
-        if entry_real == real:
-            name = entry.get("name")
-            return str(name) if name else None
-    return None
 
 
 def slug_session(netloc: str) -> str:
@@ -207,43 +98,23 @@ def build_urls(port: int, project: str, session: str, entry: str,
     return wrapper, proxy
 
 
-def _emit(payload: dict, pretty: bool) -> None:
-    print(json.dumps(payload, ensure_ascii=False,
-                     indent=2 if pretty else None))
-
-
-def _fail(code: int, error: str, message: str, hint: str | None = None,
-         pretty: bool = False, extra: dict | None = None) -> int:
-    payload: dict = {"ok": False, "error": error, "message": message}
-    if hint:
-        payload["hint"] = hint
-    if extra:
-        payload.update(extra)
-    _emit(payload, pretty)
-    return code
-
-
-def _quote_cmd_path(p) -> str:
-    """hint 命令行路径引用：POSIX 用 shlex.quote，Windows cmd.exe 不认单
-    引号退回双引号（Windows 路径不含双引号字符）。"""
-    import shlex
-    return '"%s"' % p if sys.platform == "win32" else shlex.quote(str(p))
-
-
-def _launch_hint() -> str:
-    dashboard_py = _dashboard_py()
-    lines = []
-    if dashboard_py:
-        lines.append(
-            f"python3 {_quote_cmd_path(dashboard_py)} --serve  # 前台手工实例")
-    lines.append("sudo systemctl start fenix-dashboard  # systemd 承载")
-    return "；或 ".join(lines)
-
-
 def main(argv: list[str] | None = None) -> int:
     # 框架包导入放 main 内：任何导入失败落 __main__ 崩溃兜底（退出码 1），
-    # 不产生 traceback
+    # 不产生 traceback。serve_common 探活/输出助手以别名延用脚本内原名，
+    # 调用点零改
     from core.dashboard import uidebug_io
+    from core.dashboard.serve_common import (
+        VERIFY_TIMEOUT,
+        config_port_candidates,
+        dashboard_entry_script,
+        emit_json as _emit,
+        fail as _fail,
+        fetch_status,
+        launch_hint,
+        match_registered_project,
+        probe_dashboard,
+        quote_cmd_path as _quote_cmd_path,
+    )
 
     parser = argparse.ArgumentParser(
         description="把任意 http(s) URL 注册为 fenix dashboard 批注框架的"
@@ -368,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
                           "多实例环境下可核对各存活实例的 dashboard 版本",
                      pretty=args.pretty)
     if alive_ports:
-        add_py = _dashboard_py()
+        add_py = dashboard_entry_script(REPO_ROOT)
         quoted_root = _quote_cmd_path(root)
         add_hint = (f"python3 {_quote_cmd_path(add_py)} "
                     f"--add-project {quoted_root}"
@@ -381,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
                      pretty=args.pretty)
     return _fail(3, "dashboard-not-alive",
                  f"dashboard 不存活（探测端口：{tried}）",
-                 hint=_launch_hint(),
+                 hint=launch_hint(REPO_ROOT),
                  pretty=args.pretty)
 
 

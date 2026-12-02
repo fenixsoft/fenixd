@@ -25,6 +25,12 @@ import type { ConfigData } from '@/services/dashboard';
 // 日期。dayjs 判定用 duck-typing（对象值且带 format 方法，Date/普通对象均无
 // 此方法），避免为此引入 dayjs 依赖；递归只深入数组与普通对象（原型为
 // Object.prototype/null），Date 等其它对象原样透传，序列化行为与此前一致。
+// 值域契约（code-review item eee0335b6613）：按 'HH:mm' 收敛是无差别的
+// duck-typing，仅覆盖当前消费面的 HH:mm TimePicker 值。date-only（DatePicker）
+// 或含秒的 dayjs 值会与不同内容折叠成同一键，回填门控据此把真实配置变化
+// 误判为「内容未变」而跳过 setFieldsValue，表单停留旧值且无提示。接入含
+// 此类字段的面板前须按字段语义扩展归一（date-only 用 'YYYY-MM-DD'、含秒
+// 补 ss），不可直接复用本助手。
 const toBackfillKeyValues = (values: unknown): Record<string, unknown> => {
   const normalize = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(normalize);

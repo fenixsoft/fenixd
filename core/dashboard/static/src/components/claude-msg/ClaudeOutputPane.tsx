@@ -156,9 +156,6 @@ const TERMINAL_STATUS_SOURCE: Array<[string, string]> = [
   ['frozen-terminated', 'interrupted'],
   ['stall-budget-terminated', 'interrupted'],
 ];
-// Map 而非对象字面量（code-review item aaf2897625a6）：`ev.type in obj` 沿
-// Object.prototype 原型链查找，'toString'/'constructor' 等键也会命中而误判终态；
-// Map 的 has/get 不走原型链，与下方 TERMINAL_RUN_STATUSES 的 Set.has 口径对齐。
 const TERMINAL_EVENT_STATUS = new Map<string, string>(TERMINAL_STATUS_SOURCE);
 
 // REST 拉取返回的 run status 终态集合（空态分支判定用），与 onRunStatus 契约
