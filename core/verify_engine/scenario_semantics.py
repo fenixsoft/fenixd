@@ -354,6 +354,31 @@ _EXPECT_KEYS = {"expected", "mode"}
 # 换靶（旧检查点删除 + 新检查点按旧期望落点），按 relax 判（与「断言
 # 删除 = relax」同一判定哲学）；timeout 等真形态字段变更才 neutral。
 _SEMANTIC_LOCATOR_KEYS = ("json_path", "selector", "url")
+# 断言语义核验面补遗：extra 经 Assertion.to_dict 平铺断言顶层后承载检查
+# 点语义但非定位键的字段——任一变更即换靶/裁决反转（旧检查点删除 + 新
+# 检查点按旧期望落点，或正向断言失败经翻转洗白为通过），与定位字段同
+# 口径按 relax：
+# - negate：cli output_match/file_content/json_output 的裁决方向反转
+#   （cli_assertions._normalize_negate 消费）；
+# - path：file_content/json_output 的文件/JSON 靶；
+# - stream：output_match 的 stdout↔stderr 换检查面；
+# - attribute/header：attribute_match/response_header 的属性/响应头靶。
+# 缺省值按各断言运行时缺省归一（缺键与显式缺省同值不作差异，防机械门
+# 误报换靶）。
+_SEMANTIC_PAYLOAD_KEY_DEFAULTS = {
+    "negate": False,
+    "path": "",
+    "stream": "combined",
+    "attribute": "",
+    "header": "",
+}
+_SEMANTIC_PAYLOAD_KEYS = tuple(_SEMANTIC_PAYLOAD_KEY_DEFAULTS)
+# prompt_text 是 dialog accept 时向 window.prompt 提交的输入载荷（browser.py
+# dialog 分支与 click 内联 dialog 处理均经 _register_dialog_handler 消费
+# step.get("prompt_text")）——与 value 同型的载荷本体：改写提交文本即可让
+# 场景向不同对象提交确认输入而 target/value 未动（与 type 的 value「键入
+# 内容是副作用载荷」同型的通道），按载荷 relax 同口径出账。
+_PROMPT_TEXT_ACTIONS = frozenset({"dialog", "click"})
 
 
 def _step_text(step: dict) -> str:
@@ -432,6 +457,13 @@ def _runtime_default_mode(assertion: dict) -> str:
     return "contains" if a_type in _RUNTIME_CONTAINS_DEFAULT_TYPES else "exact"
 
 
+def _semantic_payload_value(assertion: dict, key: str):
+    """断言核验面补遗键的归一取值：显式 None 视同缺键，回落运行时缺省
+    （negate/path/stream 等消费侧的归一口径均如此）。"""
+    v = assertion.get(key)
+    return _SEMANTIC_PAYLOAD_KEY_DEFAULTS[key] if v is None else v
+
+
 def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
     """成对断言三分类（期望语义 / 选择器 / 注记边界）。"""
     if old == new:
@@ -501,16 +533,23 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
             if old_mode == "regex" and new_mode in ("exact", "contains"):
                 return TIGHTEN, f"期望匹配收紧（regex→{new_mode}）"
         if old_exp == new_exp and old_mode == new_mode:
-            # 期望与模式均未变时，core 差异若落在语义定位字段即为换靶
-            # 形态（含把检查点挪到恰好通过的路径、期望向实际看齐的自证
-            # 变体，隐含旧检查点删除），按 relax；仅 timeout 等真形态
-            # 字段变更才 neutral。
+            # 期望与模式均未变时，core 差异若落在语义定位字段（或核验面
+            # 补遗的换靶/裁决反转字段，见 _SEMANTIC_PAYLOAD_KEY_DEFAULTS）
+            # 即为换靶形态（含把检查点挪到恰好通过的路径、期望向实际看
+            # 齐的自证变体，隐含旧检查点删除），按 relax；仅 timeout 等
+            # 真形态字段变更才 neutral。
             moved_locators = [k for k in _SEMANTIC_LOCATOR_KEYS
                               if old.get(k) != new.get(k)]
-            if moved_locators:
+            # 补遗键按运行时缺省归一后再比较（缺键与显式缺省同值不作
+            # 差异，防机械门误报换靶）。
+            moved_payload_keys = [
+                k for k in _SEMANTIC_PAYLOAD_KEYS
+                if _semantic_payload_value(old, k)
+                != _semantic_payload_value(new, k)]
+            if moved_locators or moved_payload_keys:
                 return RELAX, (
-                    f"断言语义定位字段变更（{'/'.join(moved_locators)}）"
-                    "——断言换靶，回归面收窄")
+                    f"断言语义字段变更（{'/'.join(moved_locators + moved_payload_keys)}）"
+                    "——断言换靶/裁决反转，回归面收窄")
             return NEUTRAL, "期望语义未变（仅形态字段变更）"
         return RELAX, f"期望语义变更未归入已知收紧形态（{old_mode}:{old_exp!r}→{new_mode}:{new_exp!r}）"
 
@@ -600,6 +639,18 @@ def _url_route(url: str) -> str:
     return route
 
 
+def _payload_drift(action: str, old: dict, new: dict) -> bool:
+    """步骤载荷本体差异：value 承载动作（_PAYLOAD_VALUE_ACTIONS）的
+    value，以及 dialog/click 的 prompt_text 提交文本（见
+    _PROMPT_TEXT_ACTIONS 注）——两者同属改写即翻转场景对生产端作用面的
+    载荷本体。"""
+    if action in _PAYLOAD_VALUE_ACTIONS \
+            and old.get("value") != new.get("value"):
+        return True
+    return action in _PROMPT_TEXT_ACTIONS \
+        and old.get("prompt_text") != new.get("prompt_text")
+
+
 def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
     """成对步骤三分类（等待时序 / 端点重绑定 / 选择器 / 守卫收紧）。"""
     if old == new:
@@ -666,20 +717,20 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
                                           str(new.get("target") or ""))
             # 选择器判中性（字面变体/作用域收紧）不豁免同步骤的载荷
             # 漂移：value 承载载荷本体的动作（键入内容/mock 响应体/
-            # 对话框处理意图）改写时 relax 优先于选择器 neutral 出账，
-            # 防 target 改写到恰好判中性时遮蔽 value 改写绕过机械门。
-            if cls == NEUTRAL and action in _PAYLOAD_VALUE_ACTIONS \
-                    and old.get("value") != new.get("value"):
-                return RELAX, "载荷（value）改写未经证明收紧"
+            # 对话框处理意图）与 dialog/click 的 prompt_text（提交文本）
+            # 改写时 relax 优先于选择器 neutral 出账，防 target 改写到
+            # 恰好判中性时遮蔽载荷改写绕过机械门。
+            if cls == NEUTRAL and _payload_drift(action, old, new):
+                return RELAX, "载荷（value/prompt_text）改写未经证明收紧"
             return cls, note
         # value 承载载荷本体的动作（type/select 键入内容——向确认输入框
         # 键入项目名/确认文案等副作用载荷、mock_api 模拟响应体、dialog
-        # 对话框处理意图）：目标与断言全不变时改写载荷即可改变场景对
-        # 生产端的实际作用面，与 run 步骤 stdin/value 改写按 relax 同型
-        # 出账（先于守卫差异出口，防新增守卫遮蔽载荷 relax）。
-        if action in _PAYLOAD_VALUE_ACTIONS \
-                and old.get("value") != new.get("value"):
-            return RELAX, "载荷（value）改写未经证明收紧"
+        # 对话框处理意图）与 dialog/click 的 prompt_text（window.prompt
+        # 提交文本）：目标与断言全不变时改写载荷即可改变场景对生产端
+        # 的实际作用面，与 run 步骤 stdin/value 改写按 relax 同型出账
+        # （先于守卫差异出口，防新增守卫遮蔽载荷 relax）。
+        if _payload_drift(action, old, new):
+            return RELAX, "载荷（value/prompt_text）改写未经证明收紧"
         # 目标未变不豁免守卫差异：守卫删除/改写即确认面收窄，与
         # http_request 分支同口径三分类（relax 已在统一前置短路）
         if guard is not None:
@@ -692,17 +743,21 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
         # stdin/value 脚本体（cli run 步骤 stdin 由 _execute_run 注入标准
         # 输入，词表允许携带）时，脚本体改写到恰好通过即检查点未动、
         # 产出面被改的自证变体，与文件头「期望随检查点同步改写须拒」
-        # 同型，按 relax 拒（宁误拒不误放）。
+        # 同型，按 relax 拒（宁误拒不误放）。env（_execute_run 经
+        # _build_env 注入子进程的环境变量）是命令的执行参数面——环境
+        # 开关驱动的探针分支翻转与脚本体改写同型，并入同款出账；None
+        # 与空表归一（显式空 env 与缺省同义，不作差异）。
         if old.get("stdin") != new.get("stdin") \
-                or old.get("value") != new.get("value"):
-            return RELAX, "探针脚本体（stdin/value）改写未经证明收紧"
+                or old.get("value") != new.get("value") \
+                or (old.get("env") or {}) != (new.get("env") or {}):
+            return RELAX, "探针脚本/执行前提（stdin/value/env）改写未经证明收紧"
         return guard or (NEUTRAL, "探针脚本内部改写（command 未变）")
     # 无 target 步骤（dialog 属交互词表但不要求 target）先对账载荷 relax：
-    # value 承载载荷本体的动作改写不得落兜底「附属字段调整」中性放行，
-    # 与 target 分支载荷 relax 同口径（宁误拒不误放）。
-    if action in _PAYLOAD_VALUE_ACTIONS \
-            and old.get("value") != new.get("value"):
-        return RELAX, "载荷（value）改写未经证明收紧"
+    # value 承载载荷本体的动作与 dialog 的 prompt_text（提交文本）改写
+    # 不得落兜底「附属字段调整」中性放行，与 target 分支载荷 relax 同
+    # 口径（宁误拒不误放）。
+    if _payload_drift(action, old, new):
+        return RELAX, "载荷（value/prompt_text）改写未经证明收紧"
     return guard or (NEUTRAL, "步骤附属字段调整")
 
 
