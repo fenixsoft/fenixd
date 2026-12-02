@@ -230,7 +230,10 @@ def project_summary(name: str, path: str, specs=None) -> dict:
         "path": str(path),
         "daemon": _facade.daemon_health(proot),
         "hosting": _facade.hosting_state(proot),
-        "spec_count": len(specs) + len(archived_specs),
+        # evict_spec「先清单、后活跃」两步的崩溃窗口内同名条目两侧并存
+        # （读侧活跃优先、存量回填收敛），按名去重计数与 SummaryIndex 的
+        # 活跃∪清单合并口径一致，避免窗口内计数虚高
+        "spec_count": len(set(specs) | set(archived_specs)),
         "status_counts": status_counts,
         "task_done": grand_done,
         "task_total": grand_total,
