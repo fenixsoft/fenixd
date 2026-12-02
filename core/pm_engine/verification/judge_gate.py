@@ -625,12 +625,13 @@ def _judge_dispatch_gate(pipeline, spec_name: str):
             # 「基线+剩余额度」即走既有 hard cap 冻结路径（预算面不产生冻结，
             # 冻结仍由计数触顶触发，文案注明预算近满）。基线高于当前计数
             # （verified 清零等计数回退）时重锚定，防陈旧基线抬高额度。
+            # 读侧统一走 _safe_read_entry 降级（STATE 瞬态 IO/解析异常不再
+            # 从派发门上抛；读失败按空条目继续 → base=-1 → 重锚定为当前计数）。
+            conserve_entry = _safe_read_entry(
+                pipeline, spec_name, "预算压缩基线读取"
+            )
             try:
-                base = int(
-                    (pipeline._context.state_machine.read_one(spec_name) or {}).get(
-                        "_judge_conserve_base", -1
-                    )
-                )
+                base = int(conserve_entry.get("_judge_conserve_base", -1))
             except (TypeError, ValueError):
                 base = -1
             pre = pipeline._judge_rerun_count(spec_name)
@@ -1305,7 +1306,17 @@ def _last_planner_run_cost(pipeline, spec_name: str) -> str:
         人类可读成本摘要（如 ``累计 $176.65 / 2.61亿 tokens；最近 planner
         run 5.3 小时``）；无数据返回空串。
     """
-    spec = pipeline._context.state_machine.read_one(spec_name) or {}
+    # STATE 取数失败按空条目降级（比照 _judge_hard_cap_freeze 同款读侧包裹，
+    # 与本函数 docstring 的 fail-open 宣言一致：取数失败不阻断升级告警）。
+    try:
+        spec = pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — 取数失败按空条目降级返回空串
+        spec = {}
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"planner run 成本取数失败（STATE 读取异常，按空条目降级，"
+            f"不阻断升级告警）'{spec_name}': {type(e).__name__}: {e}",
+        )
     parts: list[str] = []
     try:
         cost = float(spec.get("_cost_usd") or 0)
@@ -1314,7 +1325,9 @@ def _last_planner_run_cost(pipeline, spec_name: str) -> str:
             cost_txt = f"${cost:.2f}" if cost > 0 else "费用未回传"
             tokens_txt = f"{tokens_in/1e6:.1f}M tokens" if tokens_in else "tokens 未记录"
             parts.append(f"累计 {cost_txt} / {tokens_txt}")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError 同族补齐：_cost_usd/_tokens_in 被编辑成巨大数值时
+        # float()/int()/除法的溢出亦按取数失败降级，fail-open 契约不穿帮。
         pass
     try:
         runs_dir = pipeline._context.project_root / ".fenix" / "runs"
