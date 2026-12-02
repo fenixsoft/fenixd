@@ -39,22 +39,13 @@ from core.dashboard import data  # noqa: E402
 # 私有名，core 侧重命名即整份报告 import 期崩溃）；展示层助手单点在
 # core.tui_format（_local_ts 默认 fmt 契约由 test_cli_time_display 钉死）。
 from core.dashboard.data.summary import normalize_depends_on  # noqa: E402
-from core.tui_format import fmt_dur as _fmt_dur, local_ts as _local_ts  # noqa: E402
+from core.tui_format import (  # noqa: E402
+    STATUS_ICONS,
+    fmt_dur as _fmt_dur,
+    local_ts as _local_ts,
+)
 from core.timelib import from_epoch  # noqa: E402
 
-STATUS_ICONS = {
-    "drafted": "📝",
-    "ready": "📌",
-    "implementing": "🔨",
-    "implemented": "🧪",
-    "testing": "🔍",
-    "verified": "✅",
-    "reviewing": "⚖️",
-    "bug-found": "🐛",
-    "blocked": "🧊",
-    "done": "🎯",
-    "pushed": "🚀",
-}
 RUN_ICONS = {
     "administrator": "🛡️",
     "planner": "📋",

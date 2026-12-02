@@ -58,7 +58,7 @@ from core.timelib import now_local  # noqa: E402
 # 展示层助手单点在 core.tui_format（code-review item 50a1202e3e91 同款
 # 收拢）：私有 _local_ts 副本退役，转发 tui_format.local_ts（内部渲染
 # 边界走 timelib.fmt_display；[:19] 回退契约由 test_cli_time_display 钉死）。
-from core.tui_format import local_ts as _local_ts  # noqa: E402
+from core.tui_format import STATUS_ICONS, local_ts as _local_ts  # noqa: E402
 
 PROGRESS_DIR = PROJECT_ROOT / ".fenix" / "verify-progress"
 
@@ -76,19 +76,6 @@ DIM = "\033[2m"
 RESET = "\033[0m"
 BG_BLUE = "\033[44m"
 
-STATUS_ICONS = {
-    "drafted": "📝",
-    "ready": "📌",
-    "implementing": "🔨",
-    "implemented": "🧪",
-    "testing": "🔍",
-    "verified": "✅",
-    "reviewing": "⚖️",
-    "bug-found": "🐛",
-    "blocked": "🧊",
-    "done": "🎯",
-    "pushed": "🚀",
-}
 STATUS_COLORS = {
     "implementing": YELLOW,
     "testing": CYAN,

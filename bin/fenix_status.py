@@ -40,22 +40,13 @@ from core.dashboard import data  # noqa: E402
 from core.timelib import parse_ts  # noqa: E402
 # 展示层助手单点在 core.tui_format（code-review item 50a1202e3e91：此前本脚本
 # 的 _fmt_dur 小时段补零输出 2h05m，与 fenix_process 的 2h5m 口径漂移）
-from core.tui_format import fmt_dur as _fmt_dur, local_ts  # noqa: E402
+from core.tui_format import (  # noqa: E402
+    STATUS_ICONS,
+    fmt_dur as _fmt_dur,
+    local_ts,
+)
 
 TERMINAL = ("done", "pushed")
-STATUS_ICONS = {
-    "drafted": "📝",
-    "ready": "📌",
-    "implementing": "🔨",
-    "implemented": "🧪",
-    "testing": "🔍",
-    "verified": "✅",
-    "reviewing": "⚖️",
-    "bug-found": "🐛",
-    "blocked": "🧊",
-    "done": "🎯",
-    "pushed": "🚀",
-}
 SEV_MARK = {"red": "🔴", "warn": "⚠️", "info": "ℹ️"}
 VERIFY_STALL_MINUTES = 30  # 验证停滞阈值：进度文件 mtime 停滞 / 缺失超时共用（事故校准口径；mtime 口径勿改用 STATE updated）
 
