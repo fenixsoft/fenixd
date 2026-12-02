@@ -41,6 +41,9 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
     const textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.style.position = 'fixed';
+    // 固定到视口原点，避免 select() 聚焦把可滚动视口拉到页面底部
+    textarea.style.top = '0';
+    textarea.style.left = '0';
     textarea.style.opacity = '0';
     // select()/execCommand 抛异常时也要移除已插入的节点，否则透明定位的隐藏
     // textarea 会在 body 中残留累积（code-review item 8df2dd69b7bc）

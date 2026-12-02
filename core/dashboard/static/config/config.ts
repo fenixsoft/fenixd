@@ -58,11 +58,14 @@ export const FIRST_FRAME_THEME_SCRIPT = `
  *   3. `system` 档先清 `umi_locale`（清键走浏览器判定）——但 umi
  *      baseNavigator 只对 navigator.language **原样匹配**（en-GB/ja 等值域外
  *      locale 不在目录列表，getIntl 对未知 locale 回退 default zh-CN messages，
- *      英文浏览器会错落中文），故清键后按 navigator.languages 首选归一映射
- *      （zh 系→zh-CN、en 系→en-US、其余→zh-CN）落受支持档键——持久化层落键
+ *      英文浏览器会错落中文），故清键后按 navigator.languages 逐项扫描取
+ *      第一个命中 zh/en 前缀归一映射（zh 系→zh-CN、en 系→en-US、其余→zh-CN；
+ *      与 resolveBrowserLocale 逐字对齐，含 languages 缺省/空回退
+ *      navigator.language 的取值序）落受支持档键——持久化层落键
  *      与「跟随系统判定」语义一致（归一映射即判定规则的实现载体）。
  * 改本脚本 MUST 同步 localePreference.ts 及其直载测试
- * （tests/localePreference.test.mjs 提取本脚本源码执行断言三输入组合）。
+ * （tests/localePreference.test.mjs 提取本脚本源码执行断言三输入组合与
+ * 偏好序同构用例）。
  * 解析失败（异常）保持不写键 = umi 缺省 zh-CN，与无脚本时行为一致。
  */
 export const FIRST_FRAME_LOCALE_SCRIPT = `
@@ -73,8 +76,12 @@ export const FIRST_FRAME_LOCALE_SCRIPT = `
     if (pref !== 'zh-CN' && pref !== 'en-US' && pref !== 'system') pref = 'system';
     if (pref === 'system') {
       try { window.localStorage.removeItem('umi_locale'); } catch (e) {}
-      var nav = (navigator.languages && navigator.languages.length > 0 ? navigator.languages[0] : navigator.language) || '';
-      var target = /^zh/i.test(nav) ? 'zh-CN' : (/^en/i.test(nav) ? 'en-US' : 'zh-CN');
+      var langs = (navigator.languages && navigator.languages.length > 0) ? navigator.languages : (navigator.language ? [navigator.language] : []);
+      var target = 'zh-CN';
+      for (var i = 0; i < langs.length; i++) {
+        if (/^zh/i.test(langs[i])) { target = 'zh-CN'; break; }
+        if (/^en/i.test(langs[i])) { target = 'en-US'; break; }
+      }
       try { window.localStorage.setItem('umi_locale', target); } catch (e) {}
     } else {
       try { window.localStorage.setItem('umi_locale', pref); } catch (e) {}

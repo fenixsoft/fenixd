@@ -59,6 +59,7 @@ test('缺省（无键）= system：浏览器 zh 系/en 系/其余归一映射（
   assert.equal(locale.resolveBrowserLocale(['zh-CN']), 'zh-CN');
   assert.equal(locale.resolveBrowserLocale(['zh-TW', 'en']), 'zh-CN');
   assert.equal(locale.resolveBrowserLocale(['en-GB', 'zh']), 'en-US');
+  assert.equal(locale.resolveBrowserLocale(['fr-FR', 'en-US']), 'en-US', '首选值域外、次选 en 命中（逐项扫描取第一个命中前缀）');
   assert.equal(locale.resolveBrowserLocale(['en']), 'en-US');
   assert.equal(locale.resolveBrowserLocale(['ja', 'fr']), 'zh-CN', '值域外语言回退 zh-CN');
   assert.equal(locale.resolveBrowserLocale([]), 'zh-CN');
@@ -204,6 +205,12 @@ test('内联脚本：system 档按 navigator 归一落键（zh 系/en 系/值域
   assert.equal(await runInlineScript({ stored: undefined, nav: ['zh-CN'] }), 'zh-CN');
   assert.equal(await runInlineScript({ stored: undefined, nav: ['en-GB', 'zh'] }), 'en-US');
   assert.equal(await runInlineScript({ stored: undefined, nav: ['ja', 'fr'] }), 'zh-CN', '值域外归一回退 zh-CN');
+});
+
+test('内联脚本：system 档逐项扫描偏好序（首选值域外、后续项命中）与 resolveBrowserLocale 同构', async () => {
+  assert.equal(await runInlineScript({ stored: undefined, nav: ['fr-FR', 'en-US'] }), 'en-US', '首帧即落 en-US（非仅看 languages[0]）');
+  assert.equal(await runInlineScript({ stored: undefined, nav: ['fr', 'en'] }), 'en-US');
+  assert.equal(await runInlineScript({ stored: undefined, nav: ['en', 'fr-FR', 'zh'] }), 'en-US', '第一个命中项生效（en 先于 zh）');
 });
 
 test('内联脚本：非法偏好值归一 system 后走浏览器判定（与状态机同构）', async () => {

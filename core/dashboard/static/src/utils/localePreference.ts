@@ -13,7 +13,8 @@
 // **与首帧防闪烁内联脚本同构**（design D2，config/config.ts
 // FIRST_FRAME_LOCALE_SCRIPT）：内联脚本按同一套规则解析——显式档写 umi 内建
 // `umi_locale` 键；`system` 档先清 `umi_locale`（清键走浏览器判定）再按
-// navigator 归一落键。**归一的根因**：umi baseNavigator 只对
+// navigator.languages 逐项扫描取第一个命中前缀归一落键（resolveBrowserLocale
+// 同序同则）。**归一的根因**：umi baseNavigator 只对
 // navigator.language 原样匹配（en-GB/ja 等值域外 locale 不在目录列表，
 // getIntl 对未知 locale warning 后回退 default zh-CN messages——英文浏览器
 // 会错落中文），必须先归一成受支持档再落键。两处注释互指——改本文件解析

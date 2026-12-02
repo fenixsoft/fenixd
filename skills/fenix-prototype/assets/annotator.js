@@ -102,6 +102,7 @@
     annotateMode: true,      // true=点选批注（拦截点击）；false=浏览（放行点击）
   };
   var editingId = null;     // uidebug 重编辑态：正在改写的批注 id（原型模式恒 null）
+  var deleteInFlight = false; // uidebug 删除在飞防重：挂起窗口内重复点击不再叠加 DELETE
 
   // ── 工具 ─────────────────────────────────────────────────────────────
   function el(tag, cls, text) {
@@ -343,12 +344,26 @@
 
   function refreshServerList() {
     if (!UIDEBUG) return;
-    nativeFetch(FEEDBACK_URL, { method: "GET" }).then(function (resp) {
+    // 超时纪律与提交/更新路径对齐：服务器长时间不回包时 8 秒中止，避免
+    // 列表 promise 永不 settle、面板停留旧数据且状态行无任何反馈
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 8000);
+    nativeFetch(FEEDBACK_URL, {
+      method: "GET",
+      signal: controller.signal,
+    }).then(function (resp) {
+      clearTimeout(timer);
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       return resp.json();
     }).then(function (data) {
       renderServerList((data && data.feedback) || []);
-    }).catch(function () {
+    }).catch(function (err) {
+      clearTimeout(timer);
+      if (err && err.name === "AbortError") {
+        renderServerList([], "列表加载超时（8 秒无响应）。");
+        setStatus("列表加载超时（8 秒无响应），请稍后重试。", true);
+        return;
+      }
       renderServerList([], "无法加载已提交批注（服务器不可达）。");
     });
   }
@@ -368,14 +383,31 @@
   }
 
   function deleteEntry(id) {
+    if (deleteInFlight) return; // 在飞防重：8 秒超时窗口内重复点击不再重复 DELETE
     if (!window.confirm("删除这条批注？删除后不可恢复。")) return;
-    nativeFetch(FEEDBACK_URL + "?id=" + encodeURIComponent(id),
-                { method: "DELETE" }).then(function (resp) {
+    // 超时纪律与提交/更新路径对齐：服务器长时间不回包时 8 秒中止，避免
+    // 删除请求永不 settle、点击后无任何结果反馈
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 8000);
+    deleteInFlight = true;
+    nativeFetch(FEEDBACK_URL + "?id=" + encodeURIComponent(id), {
+      method: "DELETE",
+      signal: controller.signal,
+    }).then(function (resp) {
+      clearTimeout(timer);
+      deleteInFlight = false;
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       if (editingId === id) setEditing(null); // 删的正是编辑中条目 → 退出编辑态
       refreshServerList();
       setStatus("已删除批注。");
     }).catch(function (err) {
+      clearTimeout(timer);
+      deleteInFlight = false;
+      // 失败归因与提交/更新路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
+      if (err && err.name === "AbortError") {
+        setStatus("删除超时（8 秒无响应），请重试。", true);
+        return;
+      }
       var notFound = err && err.message === "HTTP 404";
       setStatus(notFound ? "该批注已不存在（可能已被删除），列表已刷新。"
                          : "删除失败，请重试。", !notFound);

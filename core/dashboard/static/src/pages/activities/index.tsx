@@ -719,9 +719,18 @@ function AlertPanel({
       },
     });
   };
-  // 顶部操作栏按钮（根因筛选右侧，danger）：两形态共用同一确认闭包
+  // 顶部操作栏按钮（根因筛选右侧，danger）：两形态共用同一确认闭包。
+  // item be5b048f1a0b：alertsData 为 null（告警数据从未成功上屏，如首载失败）时
+  // clearAllCount 回退为 0，确认弹窗会呈现「清理 0 条」，但 clearAllAlerts 实际
+  // 清理的是后端全部项目的未处理告警（单向不可撤销）——禁用清理入口避免误导确认
   const clearAllButton = (
-    <Button size="small" danger onClick={confirmClearAll} data-testid="alert-clear-all">
+    <Button
+      size="small"
+      danger
+      onClick={confirmClearAll}
+      data-testid="alert-clear-all"
+      disabled={alertsData === null}
+    >
       {intl.formatMessage({ id: 'ops.alerts.clearAll' })}
     </Button>
   );
