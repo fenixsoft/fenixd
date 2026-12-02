@@ -59,6 +59,11 @@ const ADMIN_ANNOTATIONS: {
   type: AdminFieldControl;
   /** 输入单位（addonAfter 附加框）；开关 / 下拉项无单位 */
   unit?: string;
+  /** select 形态的选项词表（code-review item 6621dd32376c 参数化）：value
+   * + 消息键 labelId，select 分支经 t 渲染期取 intl——词表内聚到注解项，
+   * 新增 type:'select' 条目漏配时表现为空下拉（可见异常）而非静默错拿
+   * 他键词表 */
+  options?: { value: string; labelId: string }[];
   /** 校验规则工厂（i18n batch-S）：文案渲染期经 t 注入，组件内求值 */
   rule?: (t: TranslateFn) => Rule[];
 }[] = [
@@ -113,6 +118,10 @@ const ADMIN_ANNOTATIONS: {
     type: 'select',
     label: 'settings.system.admin.bugRepair.label',
     note: 'settings.system.admin.bugRepair.desc',
+    options: [
+      { value: 'inplace', labelId: 'settings.system.admin.bugRepair.inplace' },
+      { value: 'derive', labelId: 'settings.system.admin.bugRepair.derive' },
+    ],
   },
   // consolidate-alerts-to-ops-page 4.4：告警叙事三键（narrative_enabled/
   // narrative_timeout_seconds/narrative_model）控件已随调查叙事生成链退役移除
@@ -141,12 +150,14 @@ function renderAdminField(
     type,
     unit,
     rule,
+    options,
   }: {
     key: string;
     label: string;
     type: AdminFieldControl;
     unit?: string;
     rule?: Rule[];
+    options?: { value: string; labelId: string }[];
   },
   t: TranslateFn,
 ) {
@@ -178,10 +189,7 @@ function renderAdminField(
         <Select
           data-testid={`system-control-${key}`}
           style={{ width: '100%' }}
-          options={[
-            { value: 'inplace', label: t('settings.system.admin.bugRepair.inplace') },
-            { value: 'derive', label: t('settings.system.admin.bugRepair.derive') },
-          ]}
+          options={(options ?? []).map((o) => ({ value: o.value, label: t(o.labelId) }))}
         />
       </Form.Item>
     );

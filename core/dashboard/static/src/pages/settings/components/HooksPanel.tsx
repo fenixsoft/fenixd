@@ -27,8 +27,11 @@ const { Text } = Typography;
 interface HooksPanelProps {
   /** 当前项目级配置数据（config.hooks 供本面板读写） */
   config: ConfigData;
-  /** 设置页统一保存回调（写回 /api/config） */
-  onSave: (values: Partial<ConfigData>) => Promise<void> | void;
+  /** 设置页统一保存回调（写回 /api/config）。父级 index.handleSave 返回
+   *  Promise<boolean>，与 useGatedFormPanel onSave 契约同型
+   *  （Promise<boolean | void>）——收窄为 Promise<void> 会在渲染处产生
+   *  TS2322（BranchGcPanel 头注点名的同款历史误差，本面板不新增）。 */
+  onSave: (values: Partial<ConfigData>) => Promise<boolean | void>;
   /** 项目级作用域的项目名（本面板仅项目级可达） */
   project: string;
 }
