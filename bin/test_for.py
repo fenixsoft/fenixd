@@ -274,8 +274,8 @@ def find_affected_tests(
         print(
             f"Warning: {depth_truncated} matched test module(s) sit at the BFS "
             f"depth limit (max_depth={max_depth}); import chains passing through "
-            "them are not followed, so tests 4+ hops away may be missed. Raise "
-            "max_depth if deeper coverage is needed.",
+            "them are not followed, so tests beyond this depth may be missed. "
+            "Raise it via the --max-depth flag if deeper coverage is needed.",
             file=sys.stderr,
         )
     return affected
@@ -370,7 +370,9 @@ def _sweep_process_group(proc: subprocess.Popen) -> None:
 
     W9 平台化收口：击杀经 pal.kill_tree（守卫单点 + Windows 分层终止；
     resolve 型——start_new_session=True ⇒ pgid==pid 成员形态）。组已
-    不存在时 pal 静默 False，与原 killpg 的 OSError 静默同向。
+    不存在时 pal 静默 False，与原 killpg 的 OSError 静默同向。阶梯执行
+    期间再次 Ctrl-C 被吞掉以保证阶梯幂等走完，不留半截清扫的孤儿；首次
+    Ctrl-C 仍由调用方（run_bounded）原样重抛（code-review item b19468cab880）。
     """
     try:
         pal.kill_tree(proc.pid, pal.SIGTERM,
@@ -380,6 +382,11 @@ def _sweep_process_group(proc: subprocess.Popen) -> None:
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
+        pass
+    except KeyboardInterrupt:
+        # 宽限窗口内再次 Ctrl-C：吞掉，保证下方 SIGKILL 补杀+收割阶梯走完
+        # （忽略 SIGTERM 的孙进程不因半截清扫成孤儿占端口），首次 Ctrl-C
+        # 由调用方原样重抛（code-review item b19468cab880）。
         pass
     # 宽限期结束无论组长是否已退出都对整组补发 SIGKILL：pytest 组长通常
     # 即刻响应 SIGTERM 退出（上方 wait 正常返回），SIGKILL 若只留在 wait
@@ -401,6 +408,10 @@ def _sweep_process_group(proc: subprocess.Popen) -> None:
             f"[test_for] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
             file=sys.stderr,
         )
+    except KeyboardInterrupt:
+        # 同上：收割等待被再次 Ctrl-C 打断时吞掉继续（SIGKILL 已补发完，
+        # 至多少一次僵尸收割，本进程退出后由 init 兜底回收）。
+        pass
 
 
 def run_bounded(cmd: List[str], cwd, timeout: int = SUBPROCESS_TIMEOUT_SECONDS) -> tuple:
@@ -523,6 +534,13 @@ def main():
         "--dry-run", action="store_true", help="list affected tests without running them"
     )
     parser.add_argument("--all", action="store_true", help="run all tests")
+    parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=3,
+        help="BFS depth limit for import-chain analysis (default: 3); raise "
+        "it if the depth-truncation warning reports missed deep tests",
+    )
     args = parser.parse_args()
 
     dry_run = args.dry_run
@@ -596,8 +614,11 @@ def main():
             )
             continue
 
-        # Find tests through import analysis
-        tests = find_affected_tests(target_module, import_graph)
+        # Find tests through import analysis（--max-depth 透传：为 BFS 截断
+        # 告警的调高深度指引提供可操作 CLI 入口，code-review item 10f9dbf1893c）
+        tests = find_affected_tests(
+            target_module, import_graph, max_depth=args.max_depth
+        )
         if not tests:
             # 单目标零命中：增量选测可能漏掉该文件，告警提示（不改变退出码）。
             print(

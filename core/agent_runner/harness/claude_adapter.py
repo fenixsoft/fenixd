@@ -126,11 +126,24 @@ def build_isolated_settings(
             loaded = json.loads(agent_settings.read_text(encoding="utf-8"))
             if isinstance(loaded, dict) and isinstance(loaded.get("hooks"), dict):
                 settings["hooks"] = loaded["hooks"]
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            else:
+                # 读侧降级与写侧 e207cc39ba4b 同口径 WARNING 留痕（item
+                # e473eff35cba）：无留痕则运维无法察觉 agent 以缺 PreToolUse
+                # hook（block-image-read 等）的降级配置运行。
+                logger.warning(
+                    "build_isolated_settings: %s 缺合法 hooks 段"
+                    "（顶层非 dict 或 hooks 非 dict），隔离配置以无 hooks"
+                    "降级", agent_settings,
+                )
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
             # RecursionError 非 ValueError 子类（RuntimeError 系）：手编文件
             # 数千层嵌套时 json 解析递归爆栈，与坏 JSON 同路降级（口径对齐
-            # core/knowledge.py b100c02039bb）。
-            pass
+            # core/knowledge.py b100c02039bb）。降级留痕与写侧 e207cc39ba4b
+            # 同口径（item e473eff35cba），不改变降级行为本身。
+            logger.warning(
+                "build_isolated_settings: %s 读取失败，隔离配置以无 hooks"
+                "降级: %s", agent_settings, e,
+            )
 
     if provider_model:
         # provider 作用域内重建的子代理模型映射（非复制宿主 cc-switch 映射）。
@@ -442,8 +455,10 @@ def build_env(req: SpawnRequest) -> Optional[Dict[str, str]]:
     # worktree 交给 PreToolUse 守卫 hook（block-main-tree-write.py），拦截
     # 「skill 注入的主树绝对路径被模型锚定为项目根」导致的写主树。无 worktree
     # 的 run（cwd == 项目根）置空，hook 全放行、行为不变。
-    # project_root 真值判断与上方 verify-progress 段同口径（code-review item
-    # 9316c944b27f）：None/空置空串（hook 全放行），不注入字面量 "None"。
+    # project_root 真值判断与 build_spawn_spec 的 verify-progress 段（code-
+    # review item 9316c944b27f）对齐「None 不注入字面量 "None"」的意图，但
+    # falsy 兜底不同：此处 None/空置空串（hook 全放行），彼处回退相对
+    # Path('.fenix/verify-progress')。
     env["FENIX_RUN_PROJECT_ROOT"] = (
         str(req.project_root) if req.project_root else ""
     )

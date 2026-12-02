@@ -2327,32 +2327,45 @@ class FenixDaemon:
         为空同样无操作。持久化失败仅 ERROR 留痕（对齐值已在内存生效，不阻断运行）。
         """
         from core.config import ConfigLoader
-        from core.dashboard.data import write_config
-
         try:
-            aligned = ConfigLoader.take_supervision_alignment()
+            # 整体降级包裹（code-review item 66a787207f85，对齐 initialize
+            # 5.1/7.5/8/9 装配段与 start() 各步骤 non-blocking 口径）：daemon
+            # 进程对 core.dashboard.data 的首次导入（安装残缺/字节码损坏/
+            # rsync/patch 自更新热窗口下可抛）、float(aligned) 与 write_config
+            # 执行任一失败均不击穿 initialize()——对齐值已在内存生效，丢失
+            # 的只是配置文件持久化，ERROR 留痕后返回（防 main() FATAL 退出、
+            # supervisor 拉起即再崩循环）。
+            from core.dashboard.data import write_config
+
+            try:
+                aligned = ConfigLoader.take_supervision_alignment()
+            except Exception as e:
+                self.logger.error("fenixd", f"supervision 对齐记录读取失败: {e}")
+                return
+            if aligned is None:
+                return
+            aligned_value = int(aligned) if float(aligned).is_integer() else float(aligned)
+            res = write_config(
+                PROJECT_ROOT,
+                {"agents": {"timeout_supervision": {"absolute_max_seconds": aligned_value}}},
+            )
+            if not res.get("ok"):
+                self.logger.error(
+                    "fenixd",
+                    f"supervision 自动对齐持久化失败: {res.get('error')} "
+                    f"（对齐值 {aligned_value}s 已在内存生效，配置文件未更新）",
+                )
+                return
+            self.logger.info(
+                "fenixd",
+                f"supervision absolute_max_seconds 自动对齐已持久化至 {res.get('path')} "
+                f"（={aligned_value}s）",
+            )
         except Exception as e:
-            self.logger.error("fenixd", f"supervision 对齐记录读取失败: {e}")
-            return
-        if aligned is None:
-            return
-        aligned_value = int(aligned) if float(aligned).is_integer() else float(aligned)
-        res = write_config(
-            PROJECT_ROOT,
-            {"agents": {"timeout_supervision": {"absolute_max_seconds": aligned_value}}},
-        )
-        if not res.get("ok"):
             self.logger.error(
                 "fenixd",
-                f"supervision 自动对齐持久化失败: {res.get('error')} "
-                f"（对齐值 {aligned_value}s 已在内存生效，配置文件未更新）",
+                f"supervision 自动对齐持久化降级（非阻塞）: {type(e).__name__}: {e}",
             )
-            return
-        self.logger.info(
-            "fenixd",
-            f"supervision absolute_max_seconds 自动对齐已持久化至 {res.get('path')} "
-            f"（={aligned_value}s）",
-        )
 
     def _register_code_stale_flag(self) -> None:
         """陈旧旗标共享通道注册（evo-add-key-path-stale-code-preflight 1.2）。
@@ -5236,6 +5249,40 @@ class FenixDaemon:
         with self._singleflight_lock(f"{name}_lock", f"{name}_fallback_lock"):
             setattr(monitor, flag_attr, False)
 
+    def _manual_worker_with_pool_stats(self, worker, flag_attr: str,
+                                       count_pool_stats: bool = False) -> None:
+        """手动车道 worker「try 执行 → finally 池统计收口 + 单飞复位」单点收口。
+
+        code_review 与 regression 两车道的 _worker_with_flag 闭包此前逐字重复
+        （仅旗标名 _code_review_in_flight / _regression_in_flight 差异），收口
+        此处（code-review item 8a48f144f709；参数化先例
+        _singleflight_check_and_set / _submit_pool_task——该样板家族历史上已
+        两度出缺陷，见 _submit_pool_task docstring 所引 item 5786fd76ad49 /
+        8232ac14d5d8），后续池统计口径或复位语义调整只改本助手，两处同步
+        漏改即行为漂移的风险消除。
+
+        - finally 池在途收口（code-review item c979d0ffe6f8）：与 submit 前的
+          submitted 递增配对，completed/failed 收口保证
+          submitted ≥ completed + failed（_is_idle 池在途推导不失真）。
+          仅 count_pool_stats=True（后台池路径）计数——同步兜底
+          （admin.workers=0）同步完成无重叠窗口不计池统计（对齐
+          _submit_approve_push 既有口径）。
+        - 复位与置位同锁（item d51f639c500c）：经 _singleflight_reset。
+
+        worker 抛出时不吞不换形：finally 收口后原样上抛（调用点按各自语义
+        落痕 / 回滚单飞）。
+        """
+        _ok = False
+        try:
+            worker()
+            _ok = True
+        finally:
+            if count_pool_stats:
+                with self._admin_pool_lock:
+                    self._admin_pool_stats[
+                        "completed" if _ok else "failed"] += 1
+            self._singleflight_reset(flag_attr)
+
     # 手动触发判定结果的中文文案（add-code-review-trigger-ack 1.2/1.4，
     # 对齐 CODE_FIX_RESULT_MESSAGES 先例）：reason slug → 面向用户的 message
     CODE_REVIEW_RESULT_MESSAGES = {
@@ -5536,22 +5583,10 @@ class FenixDaemon:
                 self.logger.error("fenixd", f"code_review 手动审查异常: {e}")
 
         def _worker_with_flag(count_pool_stats=False):
-            _ok = False
-            try:
-                _worker()
-                _ok = True
-            finally:
-                # 池在途收口（code-review item c979d0ffe6f8）：与 submit 前的
-                # submitted 递增配对，completed/failed 收口保证
-                # submitted ≥ completed + failed（_is_idle 池在途推导不失真）。
-                # 仅后台池路径计数——同步兜底（admin.workers=0）同步完成无重叠
-                # 窗口不计池统计（对齐 _submit_approve_push 既有口径）。
-                if count_pool_stats:
-                    with self._admin_pool_lock:
-                        self._admin_pool_stats[
-                            "completed" if _ok else "failed"] += 1
-                # 复位与置位同锁（item d51f639c500c）：见 _singleflight_reset
-                self._singleflight_reset("_code_review_in_flight")
+            # 「try 执行 → finally 池统计收口 + 单飞复位」样板单点收口
+            # （code-review item 8a48f144f709）：见 _manual_worker_with_pool_stats
+            self._manual_worker_with_pool_stats(
+                _worker, "_code_review_in_flight", count_pool_stats)
 
         try:
             self.logger.info(
@@ -5578,7 +5613,16 @@ class FenixDaemon:
                 self._submit_pool_task(_worker_with_flag, True)
             else:
                 # 无池兜底（同步执行）：受理先于执行落盘；run 终态不回写结果
-                # 文件（design D1），执行完毕后结果仍停留 started
+                # 文件（design D1），执行完毕后结果仍停留 started。
+                # 阻塞代价承认（code-review item 0ab83e643521，对齐
+                # _check_evolution_checkpoint 同型同步回退注记）：
+                # admin.workers=0 逃生门下无后台池可投递，整场 run_code_review
+                # （manifest 收集 + full/window LLM 审查，本仓存在 8.5k 行切批
+                # 长尾形态）在主循环线程内同步执行、无车道级时长上界，期间
+                # 全部 1s 粒度文件信号车道（admin_invoke / cancel_run /
+                # approve_push / spec_delete / regression / code_fix 等）与
+                # 陈旧自愈 tick 全部停摆——为显式配置选择，按既有口径接受
+                # 该代价。
                 self._write_code_review_request_result(requested_at, "started", None)
                 _worker_with_flag()
         except Exception as e:
@@ -5775,22 +5819,10 @@ class FenixDaemon:
                 self.logger.error("fenixd", f"回归手动执行异常: {e}")
 
         def _worker_with_flag(count_pool_stats=False):
-            _ok = False
-            try:
-                _worker()
-                _ok = True
-            finally:
-                # 池在途收口（code-review item c979d0ffe6f8）：与 submit 前的
-                # submitted 递增配对，completed/failed 收口保证
-                # submitted ≥ completed + failed（_is_idle 池在途推导不失真）。
-                # 仅后台池路径计数——同步兜底（admin.workers=0）同步完成无重叠
-                # 窗口不计池统计（对齐 _submit_approve_push 既有口径）。
-                if count_pool_stats:
-                    with self._admin_pool_lock:
-                        self._admin_pool_stats[
-                            "completed" if _ok else "failed"] += 1
-                # 复位与置位同锁（item d51f639c500c）：见 _singleflight_reset
-                self._singleflight_reset("_regression_in_flight")
+            # 「try 执行 → finally 池统计收口 + 单飞复位」样板单点收口
+            # （code-review item 8a48f144f709）：见 _manual_worker_with_pool_stats
+            self._manual_worker_with_pool_stats(
+                _worker, "_regression_in_flight", count_pool_stats)
 
         # 单飞：已有回归在跑 → 忽略请求（不排队、不并发）。置位/复位统一经
         # _singleflight_lock 取同一把锁（item d51f639c500c，同 code-review 路径）。
@@ -5831,6 +5863,14 @@ class FenixDaemon:
                 # 收口单飞复位与留痕。
                 self._submit_pool_task(_worker_with_flag, True)
             else:
+                # 无池兜底（同步执行）——阻塞代价承认（code-review item
+                # 0ab83e643521，对齐 _check_evolution_checkpoint 同型同步回退
+                # 注记）：admin.workers=0 逃生门下无后台池可投递，整场
+                # run_regression（全量回归）在主循环线程内同步执行、无车道级
+                # 时长上界，期间全部 1s 粒度文件信号车道（admin_invoke /
+                # cancel_run / approve_push / spec_delete / code_review /
+                # code_fix 等）与陈旧自愈 tick 全部停摆——为显式配置选择，
+                # 按既有口径接受该代价。
                 _worker_with_flag()
         except Exception as e:
             self._singleflight_reset("_regression_in_flight")
