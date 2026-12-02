@@ -524,6 +524,27 @@ def reap_lane_processes(runner) -> None:
                 continue
 
 
+def _reap_spawned_proc(proc) -> None:
+    """单进程两段式收割（reap_lane_processes 的单进程形态）：judge 车道走
+    run_one_shot 无 runner 句柄，兜底超时收割登记的是 spawn 回调观测到的
+    Popen——SIGTERM→wait(5)→SIGKILL→wait(5) 同语义收割。"""
+    if proc is None or proc.poll() is not None:
+        return
+    for sig in (pal.SIGTERM, pal.SIGKILL):
+        try:
+            if not pal.kill_tree(proc.pid, sig,
+                                 caller="dsh_acceptance._reap_spawned_proc",
+                                 resolve=True):
+                break
+        except (ProcessLookupError, PermissionError, OSError):
+            break
+        try:
+            proc.wait(timeout=5)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def _read_jsonl_entries(path: Path) -> Tuple[List[Dict[str, Any]], int]:
     """jsonl 逐行容错解析（与 _last_jsonl_type 同口径）：坏行/非 dict 行跳过
     并计数，不抛异常——证据解析失败不放大成装置失败。返回 (entries, 坏行数)。"""
@@ -724,7 +745,8 @@ def _check_health_with_retry(adapter) -> None:
 def run_agent_lane(*, lane: str, device: Dict[str, Any], fixture: Dict[str, Any],
                    mock: MockModelServer, timeout: float,
                    defer_result_gate: bool = False,
-                   skip_health_check: bool = False) -> Dict[str, Any]:
+                   skip_health_check: bool = False,
+                   runner_sink=None) -> Dict[str, Any]:
     """implementer/verifier 车道：经 AgentRunner._run_agent 的全链驱动
     （dispatch 面 adapter 装配 + 健康门 → 真实 dsh spawn → 在飞判定 → 终态
     收口 → 产物硬门）。证据只取既有机制产物。
@@ -757,6 +779,10 @@ def run_agent_lane(*, lane: str, device: Dict[str, Any], fixture: Dict[str, Any]
     prompt = lane_prompt(lane, fixture)
     logger = EvidenceLogger()
     runner = build_runner(Path(fixture["project_root"]), logger, timeout)
+    if runner_sink is not None:
+        # 兜底超时收割登记（code-review item 0df5709864be）：并发 smoke 对
+        # 挂起车道线程持有的 runner 补 reap_lane_processes，正常路径不消费
+        runner_sink(runner)
 
     box: Dict[str, Any] = {}
     # 车道收口事件：观测窗等待的事件驱动出口（车道线程终态即时唤醒，
@@ -890,7 +916,8 @@ def run_agent_lane(*, lane: str, device: Dict[str, Any], fixture: Dict[str, Any]
 
 
 def run_judge_lane(*, device: Dict[str, Any], fixture: Dict[str, Any],
-                   mock: MockModelServer, timeout: float) -> Dict[str, Any]:
+                   mock: MockModelServer, timeout: float,
+                   proc_sink=None) -> Dict[str, Any]:
     """监督 judge 车道：经 harness.run_one_shot（claude 通道 judge 通道的
     dsh 同构——adapter 只换不分支）。dsh stdout 为 NDJSON 事件流，终文本取
     final 事件 text（claude 的整体 JSON payload 形态同样兼容解析）。
@@ -912,6 +939,10 @@ def run_judge_lane(*, device: Dict[str, Any], fixture: Dict[str, Any],
         inflight["cmdline"] = cmdline
         if "dsh" in cmdline and "--profile" in cmdline:
             inflight["observed"] = True
+        if proc_sink is not None:
+            # 兜底超时收割登记（code-review item 0df5709864be）：run_one_shot
+            # 无 runner 句柄，登记在飞 spawn 供超时路径两段式收割
+            proc_sink(proc)
 
     request = SpawnRequest(
         judge_prompt(),
@@ -1473,6 +1504,11 @@ def run_smoke(args: argparse.Namespace) -> int:
             # ——健康门在车道起步前已过，撕裂源头交织不再落在被测车道窗口内。
             _check_health_with_retry(shared_adapter)
             lane_evs: Dict[str, Dict[str, Any]] = {}
+            # 车道资源登记（code-review item 0df5709864be）：兜底超时路径据此
+            # 对仍挂起车道线程持有的 mock/runner 做有界收割；车道正常收口
+            # （with 退出，mock 已 stop）即注销，超时收割只作用于挂起者
+            lane_mocks: Dict[str, Any] = {}
+            lane_reapers: Dict[str, Any] = {}
 
             def _drive_lane(lane: str) -> None:
                 ev: Dict[str, Any]
@@ -1481,15 +1517,26 @@ def run_smoke(args: argparse.Namespace) -> int:
                     # 步骤脚本启动前落盘（服务器启动时一次性加载）
                     steps = lane_steps(lane, fixture)
                     with MockModelServer(steps, workdir / lane) as mock:
-                        if lane == "judge":
-                            ev = run_judge_lane(device=device, fixture=fixture,
-                                                mock=mock, timeout=args.timeout)
-                        else:
-                            ev = run_agent_lane(lane=lane, device=device,
-                                                fixture=fixture, mock=mock,
-                                                timeout=args.timeout,
-                                                defer_result_gate=True,
-                                                skip_health_check=True)
+                        lane_mocks[lane] = mock
+                        try:
+                            if lane == "judge":
+                                ev = run_judge_lane(
+                                    device=device, fixture=fixture,
+                                    mock=mock, timeout=args.timeout,
+                                    proc_sink=lambda proc: lane_reapers.update(
+                                        {lane: lambda: _reap_spawned_proc(proc)}))
+                            else:
+                                ev = run_agent_lane(
+                                    lane=lane, device=device,
+                                    fixture=fixture, mock=mock,
+                                    timeout=args.timeout,
+                                    defer_result_gate=True,
+                                    skip_health_check=True,
+                                    runner_sink=lambda runner: lane_reapers.update(
+                                        {lane: lambda: reap_lane_processes(runner)}))
+                        finally:
+                            lane_mocks.pop(lane, None)
+                            lane_reapers.pop(lane, None)
                 except Exception as e:  # noqa: BLE001 — 车道装置失败入证据 fail-loud
                     ev = {"lane": lane, "error": repr(e)}
                 lane_evs[lane] = ev
@@ -1517,6 +1564,24 @@ def run_smoke(args: argparse.Namespace) -> int:
             for th in lane_threads:
                 th.join(timeout=max(0.0, lane_join_deadline - time.time()))
                 if th.is_alive():
+                    # 兜底超时的有界收割（code-review item 0df5709864be）：仍
+                    # 挂起车道线程持有的 runner/mock 不在任何 finally 链上
+                    # （daemon 线程不随主进程退出收尾），直接 raise 会让该车道
+                    # 拉起的 node 假端点与在飞 dsh headless 进程在主进程退出
+                    # 后成孤儿驻留——raise 前对仍登记的车道资源补一次 reap +
+                    # mock stop（正常收口车道此刻已注销登记；与挂起车道线程
+                    # 并发访问由收割原语的 poll/ProcessLookupError 防护兜住，
+                    # 逐项吞掉异常不放大装置失败收口）
+                    for _reap in list(lane_reapers.values()):
+                        try:
+                            _reap()
+                        except Exception:  # noqa: BLE001 — 收割失败不阻断收口
+                            pass
+                    for _mock in list(lane_mocks.values()):
+                        try:
+                            _mock.stop()
+                        except Exception:  # noqa: BLE001 — 收割失败不阻断收口
+                            pass
                     raise RuntimeError(
                         f"smoke 车道线程 {th.name} 兜底超时未归"
                         f"（run_timeout_seconds={int(args.timeout)}+180s，"

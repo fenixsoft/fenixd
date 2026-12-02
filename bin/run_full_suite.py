@@ -435,6 +435,13 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
         except Exception:
             drainer = None
         timed_out = False
+        # 清理阶梯内的二次 Ctrl-C 护栏（code-review item 38675d2c4a3c）：
+        # SIGINT 只送达本脚本前台进程组——SIGTERM 宽限等待（5s）或 SIGKILL
+        # 收割等待（10s）期间的第二次 KeyboardInterrupt 若从阶梯内直接冒出，
+        # 会跳过 SIGKILL 补杀与收割（忽略 SIGTERM 的幸存孙进程成孤儿，恰是
+        # 模块 docstring 要防的损坏形态）并以裸 traceback 收场；阶梯内吞掉
+        # 继续走完，阶梯尾原样重抛（同型护栏见 bin/test_for._sweep_process_group）
+        sweep_ki = None
         try:
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -452,6 +459,8 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
+            except KeyboardInterrupt as ki:
+                sweep_ki = ki
             # [fenix-ignore:58de4e6a75c9] 双文件同构阶梯系书面记录的既定取舍；抽共享助手属跨文件重构，待任一侧下次实际改动时再收敛
             # 宽限期结束无论组长是否已退出都对整组补发 SIGKILL（与
             # bin/test_for.run_bounded 同构）：组长通常即刻响应 SIGTERM 退出，
@@ -474,6 +483,18 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                     f"[run_full_suite] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
                     file=sys.stderr,
                 )
+            except KeyboardInterrupt as ki:
+                sweep_ki = ki
+            if sweep_ki is not None:
+                # 重抛前同款收尾（下方 Ctrl-C 分支 7957e75848fa 同口径）：
+                # 不走回读，置 None 哨兵无回读竞争面
+                stop_drain.set()
+                if drainer is not None:
+                    drainer.join(timeout=5)
+                    if drainer.is_alive():
+                        for i in range(len(fds)):
+                            fds[i] = None
+                raise sweep_ki
         except KeyboardInterrupt:
             # 终端 Ctrl-C 的 SIGINT 只送达本脚本的前台进程组（子进程
             # start_new_session=True 独立成组，不收该信号）：proc.wait 被中断
@@ -492,6 +513,10 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
+            except KeyboardInterrupt:
+                # 二次 Ctrl-C 落在宽限等待内：吞掉继续走完阶梯，原始中断由
+                # 分支尾部裸 raise 重抛（38675d2c4a3c 同款护栏）
+                pass
             try:
                 pal.kill_tree(proc.pid, pal.SIGKILL,
                               caller="bin.run_full_suite.run_bounded",
@@ -505,6 +530,8 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                     f"[run_full_suite] 组内进程 SIGKILL 后 10s 仍存活，未完成收割 pid={proc.pid}",
                     file=sys.stderr,
                 )
+            except KeyboardInterrupt:
+                pass  # 同上：吞掉继续走完收尾，原始中断由尾部裸 raise 重抛
             # 重抛前同款收尾（code-review item 7957e75848fa）：裸 raise 会
             # 直接穿出 with 块关闭临时文件，收割线程只能等下一轮 os.fstat
             # 抛 OSError 才走既有 except 停机，关闭到下一轮轮询之间存在
