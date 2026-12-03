@@ -111,10 +111,10 @@
 - [x] 7.1 pytest tests/test_docs_lint.py tests/test_dashboard_help_api.py 通过；全量 pytest 无新增失败；docs lint 与 llms --check 双零违规
 - [x] 7.2 Deliverables 对账：新文件全在盘、llms.txt 覆盖=全集、四新章互链与登记核对、知识页四文件变更齐
 
-## 验证修复（原地打回第 1 轮）
+## 验证修复（原地打回第 2 轮）
 
-- [x] 先复核失败有效性：逐条核对 `spec/changes/expand-help-docs-coverage-ux/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：docs-api-reference-matches-routes 属真实文档缺陷——修复前探针逐字复现派单签名 exit 1 + 9 端点缺失清单，文档 0 提及/代码全在场；help-toc-render-jump-highlight 属 flaky 非缺陷——场景选择器与 index.tsx:689 逐字一致、同实例重试 34ms 即过，已列入豁免清单，不改产品不改场景）
-- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（修复 18-api-reference.md：补 command-center×6 新「指挥中心」节、run-cancel、spec-freeze/spec-unfreeze 专行（spec-freeze 原仅被子串巧合覆盖）、修正「其他」节 SSE 错记——/api/stream 才是 SSE 端点、/api/events 为 JSON 轮询且已有专行）
-- [x] 修复后重跑验证确认通过（修复后同款探针 API-REF-COVERED 93 exit 0；docs lint 0 违规；llms.txt --check 一致；tests/test_docs_lint.py + test_dashboard_help_api.py + test_help_doc_registry.py 50 passed）
-- 派单失败指纹（受理比对基线）：docs-api-reference-matches-routes=5418ffc6f641、help-toc-render-jump-highlight=31c958051783
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/expand-help-docs-coverage-ux/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：help-toc-render-jump-highlight=73556135dd51
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
