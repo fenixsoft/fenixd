@@ -4,6 +4,23 @@
    可点击语义由 li 内的真实 <button> 承担（见下方 button reset），
    li 保留列表项角色。 */
 
+.help-menu-sections {
+  padding: 4px 0;
+}
+
+/* 分组标题：小号次级色，分隔四组与附录（组内序号由各 ol 计数器独立生成） */
+.help-menu-group-title {
+  padding: 8px 16px 2px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.help-menu-group + .help-menu-group {
+  margin-top: 4px;
+}
+
 .help-menu {
   list-style: none;
   margin: 0;
