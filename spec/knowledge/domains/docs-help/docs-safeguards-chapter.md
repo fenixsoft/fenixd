@@ -1,13 +1,13 @@
 # 治理与保障文档篇（docs/help/guides/07-governance-safeguards.md）
 
-<!-- knowledge: capability=docs-safeguards-chapter rev=2
+<!-- knowledge: capability=docs-safeguards-chapter rev=3
      sources=spec/archive/2026-09-15-add-safeguards-docs-chapter,spec/changes/restructure-help-docs-ia -->
 
 帮助文档中系统回答「框架靠什么机制保证不出事」以及「这些机制背后的数值口径」的篇章：按纵深防御叙事讲解各类保障机制的目的、原理与控制点，并在同篇给出预算、退避、告警分级等调度治理参数。
 
 ## 规则
 
-- 篇章定位：`docs/help/guides/07-governance-safeguards.md` 是「治理与保障」单篇，同篇两节——「保障机制」节讲防御机制的目的、原理与控制点，「调度治理规则」节讲数值口径与调度流程规则。原先独立的 06 章「调度与治理规则」已并入本篇，不再存在 `docs/help/guides/06-governance.md`。
+- 篇章定位：`docs/help/guides/07-governance-safeguards.md` 是「治理与保障」单篇，同篇两节——「保障机制」节讲防御机制的目的、原理与控制点，「调度治理规则」节讲数值口径与调度流程规则；文档集不设独立的调度治理章，调度治理规则只以本篇第二节形态存在。
 - 机制覆盖面：覆盖五类保障机制——lint（交付物声明 lint、晋升 lint、任务格式解析）、门禁（plan-ready/verdict 等产物硬门、晋升门、环境门、verdict 读侧 fail-closed 等状态机转移门）、守卫（收工守卫对账、PreToolUse hook 拦截、场景出题分批等运行时守护）、自愈（boot recovery、restart 协议、run sweeper、watchdog、autostash 回收等恢复链路）、告警（分级流向、escalation 冷却）。该清单是起点不设上限：维护时对照代码盘点，未列入的机制应纳入，已退役的机制不得保留。
 - 控制点三要素：每个机制条目说清目的（防御哪类真实事故）、原理（怎么工作）、控制点（在哪拦截/检查什么/违规后果）。
 - 零幻觉纪律：篇内出现的模块名、文件名、配置键、hook 名必须能在仓库中检索实证。
