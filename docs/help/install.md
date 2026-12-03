@@ -367,7 +367,7 @@ fenixd 的每个子代理（SPEC 实现、验证 Agent 等）跑在一种 harnes
 要点：配置**热载**，只影响下一次派发（在飞 run 按原通道跑到收口，排水语义不截断）；
 `dsh` 通道派发前置健康检查校验 bundle 安装/版本/挂载，不通过该次派发 fail-fast 终态，
 **绝不静默回退 claude**；非法值回退 `claude` 并 WARNING。
-详细切换/回切运维见 `docs/help/15-dsh-harness-runbook.md`。
+详细切换/回切运维见 `runbooks/15-dsh-harness-runbook.md`。
 
 ### 5.2 Claude Code CLI 配置（两平台一致）
 
@@ -937,6 +937,6 @@ mv <框架根同级的 fenixd.old-<时间戳>> <框架根>
 systemctl start 'fenixd-*.service' fenix-dashboard.service
 ```
 
-详见帮助中心「自动更新排障 runbook」（docs/help/13-self-update.md）：status.json 字段
+详见帮助中心「自动更新排障 runbook」（runbooks/13-self-update.md）：status.json 字段
 解读、常见失败原因（限流/私库无凭证/Windows 占用/在飞 run 拒绝）与更新中断后半换装态
 的人工恢复步骤。

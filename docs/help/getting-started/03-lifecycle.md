@@ -34,7 +34,7 @@ stateDiagram-v2
 
 `/fenix-new` 创建 SPEC 后即进入 `drafted`。此时 SPEC 还停留在设计阶段，proposal、design 与 tasks.md 正在生成或等待确认；一旦设计文档与任务书完成并经晋升链校验通过，SPEC 便转入 `ready` 或 `reviewing`（依评审门禁判定分流，见下一节）。
 
-**框架自动生成的改进 SPEC**：当 `self_evolution` 自进化链路（仅自托管 daemon 启用，见[配置参考](09-config.md#self_evolution框架自进化)）判定某条目值得立项并经人工「同意」或开关打开后自动接受时，SPEC 统一使用 `evo-` 前缀（`evo-<slug>`，重名追加条目 id 短后缀）进入 `spec/changes/`，以 `drafted`（priority 5）注册 STATE——与人工 `/fenix-new` 生成的 SPEC **完全同源**：由既有 `gates.promote_mode`（本机 auto）自动晋升 → `ready` → 实现 → 验证 → `done`，终点 `pushed` 仍需人工审批（推送审批门 `gates.approve_mode` 保持缺省 `manual` 不变，`auto` 时自动推送）。接受过程「先提交后注册」（仅 add 该 spec 目录并提交后再注册），失败时不产生「已提交未注册 / 已注册未提交」半成品，条目标 `accept_failed` 可重试（见[建议改进项面板](08-dashboard.md#设置页settings)）。
+**框架自动生成的改进 SPEC**：当 `self_evolution` 自进化链路（仅自托管 daemon 启用，见[配置参考](../reference/09-config.md#self_evolution框架自进化)）判定某条目值得立项并经人工「同意」或开关打开后自动接受时，SPEC 统一使用 `evo-` 前缀（`evo-<slug>`，重名追加条目 id 短后缀）进入 `spec/changes/`，以 `drafted`（priority 5）注册 STATE——与人工 `/fenix-new` 生成的 SPEC **完全同源**：由既有 `gates.promote_mode`（本机 auto）自动晋升 → `ready` → 实现 → 验证 → `done`，终点 `pushed` 仍需人工审批（推送审批门 `gates.approve_mode` 保持缺省 `manual` 不变，`auto` 时自动推送）。接受过程「先提交后注册」（仅 add 该 spec 目录并提交后再注册），失败时不产生「已提交未注册 / 已注册未提交」半成品，条目标 `accept_failed` 可重试（见[建议改进项面板](../guides/08-dashboard.md#设置页settings)）。
 
 ### reviewing（方案评审中）
 
@@ -76,7 +76,7 @@ planner-judge 门禁判定通过后 SPEC 进入 `verified`，随即自动推进�
 
 ### verified 滞留与回炉路径（task-gap）
 
-`verified → done` 推进前会过任务完成度门禁（`_task_completion_blocker`）：若该 SPEC 的 `tasks.md` 存在**未勾选的数字任务**（且实现者没有 TaskUpdate 完成记录），门禁会以 `task-gap:` 前缀的错误把 SPEC 拦截在 `verified`——error 形如 `task-gap:未完成任务：4.5、5.1`。这是**结构性形态**而非故障：文档 / Dashboard UI / 补充测试类任务天然没有验证场景，验证 23/23 全绿与任务书 17 项未完成可以并存；实现者收工时刻的产物硬门（见[调度与治理规则](06-governance.md#实现者任务书完成度硬门)）已在源头拦截「没做完却报 success」，但存量/边界情况仍可能滞留 verified。
+`verified → done` 推进前会过任务完成度门禁（`_task_completion_blocker`）：若该 SPEC 的 `tasks.md` 存在**未勾选的数字任务**（且实现者没有 TaskUpdate 完成记录），门禁会以 `task-gap:` 前缀的错误把 SPEC 拦截在 `verified`——error 形如 `task-gap:未完成任务：4.5、5.1`。这是**结构性形态**而非故障：文档 / Dashboard UI / 补充测试类任务天然没有验证场景，验证 23/23 全绿与任务书 17 项未完成可以并存；实现者收工时刻的产物硬门（见[调度与治理规则](../guides/06-governance.md#实现者任务书完成度硬门)）已在源头拦截「没做完却报 success」，但存量/边界情况仍可能滞留 verified。
 
 **人工回炉入口**（消除「改 STATE.md 手工作业」）：
 
@@ -138,7 +138,7 @@ planner-judge 门禁判定通过后 SPEC 进入 `verified`，随即自动推进�
 
 - **有意等待，不是故障**：恢复链路（daemon 重启回退、孤儿清理、重派扫描）对保持态 SPEC 一律跳过——不复位、不重派、不递增重验计数；
 - **与冻结并列**：`_cancelled_hold` 与 `_frozen_hold` 是两个互不读写的独立标记；对冻结中的 SPEC 执行终止时，会先清掉取消保持标记；
-- **唯一出路是显式复位**：Dashboard SPEC 详情行的「恢复运行」动作（见 [Dashboard 操作手册](08-dashboard.md)）是保持态的正规出口——先判定能否保留实现分支：命中则保留分支续做（打 `_recovery_resume` 标记、清零相关计数）并即时唤醒派发；未命中则降级为普通重派。终态（done/pushed）、冻结或非保持态的 SPEC 调用它会被幂等拒绝。
+- **唯一出路是显式复位**：Dashboard SPEC 详情行的「恢复运行」动作（见 [Dashboard 操作手册](../guides/08-dashboard.md)）是保持态的正规出口——先判定能否保留实现分支：命中则保留分支续做（打 `_recovery_resume` 标记、清零相关计数）并即时唤醒派发；未命中则降级为普通重派。终态（done/pushed）、冻结或非保持态的 SPEC 调用它会被幂等拒绝。
 
 ## blocked 的两种语义：冻结 vs 阻塞
 
@@ -162,7 +162,7 @@ planner-judge 门禁判定通过后 SPEC 进入 `verified`，随即自动推进�
 
 评审否决/耗尽冻结的 SPEC（error 内嵌「原状态 reviewing」）人工恢复路径为：**修订方案后解冻**——Dashboard/CLI 解冻经 `parse_orig_status` 解析「原状态 reviewing」→ `unfreeze_spec(status=reviewing)` → daemon 事件链（`reviewing → spec_reviewing` → `_on_spec_reviewing` → `dispatch_review`）自动重派评审，评审收口字段（`reviewer_run`/`_review_attempts`）已在冻结时清空，重派无残留。注意 **`re_review`（重新评审入口）对 frozen spec 保持拒绝**（既有冻结保护契约，见 `test_dashboard_api.py` 的 `test_re_review_frozen_rejected`）——评审类冻结的恢复走解冻而非 re_review；未冻结的历史评审 blocked（旧版裸 blocked 条目）仍可走 `re_review`。
 
-> 告警的存放、分级与自动闭环见[保障机制](07-safeguards.md#告警系统自愈无法覆盖时升级人工)：冻结转人工的告警（severity major 及以上）进人工待处理队列，spec 解冻离开 blocked 即自动闭环。
+> 告警的存放、分级与自动闭环见[保障机制](../guides/07-governance-safeguards.md#告警系统自愈无法覆盖时升级人工)：冻结转人工的告警（severity major 及以上）进人工待处理队列，spec 解冻离开 blocked 即自动闭环。
 
 ## Daemon 重启中断恢复
 
@@ -185,16 +185,16 @@ SPEC 处于中断状态（`implementing`/`testing`/`reviewing`）时，daemon �
 
 ## STATE.md 与时间轴
 
-每个 SPEC 的状态字段、优先级、创建/更新时间、run 引用、error 等都记录在项目的 `.fenix/STATE.md` 中，格式详见 [文件与数据地图](10-artifacts.md)。时间轴有两个观察入口：Dashboard「运维记录」页展示 Administrator 活动时间线，`/fenix-process <name>` 展示单个 SPEC 的时间线。
+每个 SPEC 的状态字段、优先级、创建/更新时间、run 引用、error 等都记录在项目的 `.fenix/STATE.md` 中，格式详见 [文件与数据地图](../reference/10-artifacts.md)。时间轴有两个观察入口：Dashboard「运维记录」页展示 Administrator 活动时间线，`/fenix-process <name>` 展示单个 SPEC 的时间线。
 
 ## 状态变化事件与 Hook
 
-SPEC 每次状态转换（包括 Dashboard 处置、人工冻结这类不经状态机 `transition()` 的跨进程写入）都会在 ≤5 秒内发布一条状态变化事件，事件类型即目标状态（11 状态枚举，另含项目级伪事件 `all-done`——全部 SPEC 到达终态时发布的项目级事件）。你可以用 hook 订阅这些事件，在 SPEC 进入指定状态时自动执行动作：重启 daemon / dashboard、git 提交与推送、webhook 通知、任意 shell 命令。订阅分全局与 SPEC 级两级，配置存于 `.fenix/config.yaml` 的 `hooks` 段（30 秒热更新生效），完整配置参考见[配置参考](09-config.md#hooks)，Dashboard 操作入口见[Dashboard 操作手册](08-dashboard.md)，执行审计见[文件与数据地图](10-artifacts.md)。
+SPEC 每次状态转换（包括 Dashboard 处置、人工冻结这类不经状态机 `transition()` 的跨进程写入）都会在 ≤5 秒内发布一条状态变化事件，事件类型即目标状态（11 状态枚举，另含项目级伪事件 `all-done`——全部 SPEC 到达终态时发布的项目级事件）。你可以用 hook 订阅这些事件，在 SPEC 进入指定状态时自动执行动作：重启 daemon / dashboard、git 提交与推送、webhook 通知、任意 shell 命令。订阅分全局与 SPEC 级两级，配置存于 `.fenix/config.yaml` 的 `hooks` 段（30 秒热更新生效），完整配置参考见[配置参考](../reference/09-config.md#hooks)，Dashboard 操作入口见[Dashboard 操作手册](../guides/08-dashboard.md)，执行审计见[文件与数据地图](../reference/10-artifacts.md)。
 
 > 不要在 hook 动作里修改 SPEC 状态，状态变化会再次发布事件形成自激循环；框架不对 hook 做熔断，只能靠审计与告警事后暴露。
 
 ## 相关文档
 
-- [验证体系](05-verification.md) — 三步流水线与门禁判定细节
-- [调度与治理规则](06-governance.md) — 预算、熔断、人工恢复
-- [FAQ 与故障排查](12-faq.md) — SPEC 卡住怎么办
+- [验证体系](../guides/05-verification.md) — 三步流水线与门禁判定细节
+- [调度与治理规则](../guides/06-governance.md) — 预算、熔断、人工恢复
+- [FAQ 与故障排查](../runbooks/12-faq.md) — SPEC 卡住怎么办

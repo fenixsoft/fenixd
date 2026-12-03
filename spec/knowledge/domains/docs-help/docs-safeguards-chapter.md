@@ -1,4 +1,4 @@
-# 保障机制文档专章（docs/help/07-safeguards.md）
+# 保障机制文档专章（docs/help/guides/07-governance-safeguards.md）
 
 <!-- knowledge: capability=docs-safeguards-chapter rev=1
      sources=spec/archive/2026-09-15-add-safeguards-docs-chapter -->
@@ -7,7 +7,7 @@
 
 ## 规则
 
-- 章节定位：`docs/help/07-safeguards.md` 为「保障机制」章，紧随 06 章「调度与治理规则」之后。
+- 章节定位：`docs/help/guides/07-governance-safeguards.md` 为「保障机制」章，紧随 06 章「调度与治理规则」之后。
 - 机制覆盖面：覆盖五类保障机制——lint（交付物声明 lint、晋升 lint、任务格式解析）、门禁（plan-ready/verdict 等产物硬门、晋升门、环境门、verdict 读侧 fail-closed 等状态机转移门）、守卫（收工守卫对账、PreToolUse hook 拦截、场景出题分批等运行时守护）、自愈（boot recovery、restart 协议、run sweeper、watchdog、autostash 回收等恢复链路）、告警（分级流向、escalation 冷却）。该清单是起点不设上限：维护时对照代码盘点，未列入的机制应纳入，已退役的机制不得保留。
 - 控制点三要素：每个机制条目说清目的（防御哪类真实事故）、原理（怎么工作）、控制点（在哪拦截/检查什么/违规后果）。
 - 零幻觉纪律：章内出现的模块名、文件名、配置键、hook 名必须能在仓库中检索实证。

@@ -12,7 +12,7 @@
 - scope 作用于 `start_after` 取值域**全部阻塞态**：具体未来时间与哨兵 `manual` 一律按当前 scope 决定是否按住晋升/评审入口，不得只对定时值生效而让哨兵恒定按住晋升。
 - `manual` 哨兵在 `dispatch` 档下的语义：SPEC 立即晋升并（按评审判定）起评审，评审通过后停在 `ready`，由实现派发口的无条件 `start_after` 门拦住不实现，直到人工激活（`start_after` 置 null）——「哨兵不自动实现」的保证恒成立，变的只是「是否提前跑评审」。`full` 档下哨兵 SPEC 停留 `drafted`（不晋升、不评审、不实现），直到人工激活。
 - scope 不影响实现派发口：`ready` 态 SPEC 的派发筛选（`_on_spec_ready`、派发队列候选筛选）与恢复派发（`_recover_ready`）对未到期/哨兵 SPEC 恒跳过，与 scope 取值无关——scope 只控制「是否需要提前晋升/评审」，不控制「是否到点才实现」（后者是 `start_after` 的无条件本职语义）。
-- 文档同步：治理文档（docs/help/06-governance.md）定时拾取小节描述两档语义与缺省值；配置文档（docs/help/09-config.md）的 `gates.*` 键表登记该键（取值、缺省、一句话说明），与 getter 缺省一致。
+- 文档同步：治理文档（docs/help/guides/07-governance-safeguards.md）定时拾取小节描述两档语义与缺省值；配置文档（docs/help/reference/09-config.md）的 `gates.*` 键表登记该键（取值、缺省、一句话说明），与 getter 缺省一致。
 
 ## 溯源
 

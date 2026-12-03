@@ -13,7 +13,7 @@
 - 同一时间窗内先后激活两个 SPEC 互不阻塞：两个唤醒信号均成功写入，两者都被即时派发，不出现后者被丢弃。
 - 激活幂等且拒绝误操作：对 `start_after` 非 `manual` 的 SPEC（定时值或 null）返回 `ok: false` 附原因且不修改 `start_after`（避免误清定时值）；对不在 STATE.md 的 SPEC 返回未找到；对终态（done/pushed）SPEC 拒绝。
 - 设为待激活的入口（仓库内四条）：`/fenix-new` 执行时机确认三选一（立即 / 定时 / 手工激活，经 `add_spec` attrs 写入哨兵）；自进化「同意立项」弹窗三选一（`POST /api/evolution/accept` 接受哨兵值并透传 `accept_item`）；Dashboard「修改状态」弹窗对 ready 态 SPEC 双向操作（待激活时显示「激活（立即调度）」，非待激活时显示「设为待激活」）；CLI `bin/fenix_cli.py activate <spec>` 子命令（非待激活态输出拒绝原因并 exit 1）。
-- 仓库外人工步骤：`/fenix-ready` 放行时可一并选择「设为待激活」——该 skill 位于 `~/.claude/skills/` 不属本仓库交付物，改动要点由治理文档（docs/help/06-governance.md）记录、人工在主树同步。
+- 仓库外人工步骤：`/fenix-ready` 放行时可一并选择「设为待激活」——该 skill 位于 `~/.claude/skills/` 不属本仓库交付物，改动要点由治理文档（docs/help/guides/07-governance-safeguards.md）记录、人工在主树同步。
 - 待激活 SPEC 与定时拾取、冻结同属「有意等待」族：60s 定时到期检测 `check_scheduling_deadlines` 跳过哨兵 SPEC（不误判「已到期待唤起」）；admin 无待派发巡检与孤儿 ready 恢复将其视为按计划等待——不写 error、不计孤儿、不产生告警。
 
 ## 溯源

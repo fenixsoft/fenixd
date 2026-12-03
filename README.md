@@ -9,7 +9,7 @@ Harness 中立的自动化软件开发循环框架：把一句自然语言需求
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey)](#环境要求)
 [![Release](https://img.shields.io/github/v/release/fenixsoft/fenixd)](https://github.com/fenixsoft/fenixd/releases)
 
-[快速上手](#快速上手) · [为什么是 Fenixd](#为什么是-fenixd) · [界面速览](#界面速览) · [工作原理](#工作原理) · [完整文档](docs/help/README.md) · [FAQ](docs/help/12-faq.md)
+[快速上手](#快速上手) · [为什么是 Fenixd](#为什么是-fenixd) · [界面速览](#界面速览) · [工作原理](#工作原理) · [完整文档](docs/help/README.md) · [FAQ](docs/help/runbooks/12-faq.md)
 
 </div>
 
@@ -50,7 +50,7 @@ fenixd 的诊断是：两堵墙同源，**没有事实源，所以慢；没有�
 
 ## 界面速览
 
-[Fenix Dashboard](docs/help/08-dashboard.md) 让整个闭环实时可见。跨项目概览见顶部大图；下面三张，对应三条核心机制在真实运行中的样子：
+[Fenix Dashboard](docs/help/guides/08-dashboard.md) 让整个闭环实时可见。跨项目概览见顶部大图；下面三张，对应三条核心机制在真实运行中的样子：
 
 **SPEC 台账（每条需求一行）**：状态、执行模式（fast-track / full）、验证通过数、端到端耗时。哪个 6 分钟推送、哪个卡在验证，一眼可见。
 
@@ -124,11 +124,11 @@ flowchart LR
     B -- "方向性风险" --> F["blocked<br/>转人工裁决"]
 ```
 
-**SPEC 状态机。** 每个需求是一个 SPEC，从 `drafted` 到 `pushed` 的每一步都受合法转移表约束，状态写在 `.fenix/STATE.md`。验证不过就原地打回 `implementing`（连续 3 轮未过则熔断转人工）；评审否决、预算耗尽、merge 冲突等无法自愈的情形一律停靠 `blocked` 并告警。框架不会半路丢弃一个 SPEC，要么推到终点，要么带着明确证据停下来等你。完整 11 状态全景见[生命周期与状态机](docs/help/03-lifecycle.md)。
+**SPEC 状态机。** 每个需求是一个 SPEC，从 `drafted` 到 `pushed` 的每一步都受合法转移表约束，状态写在 `.fenix/STATE.md`。验证不过就原地打回 `implementing`（连续 3 轮未过则熔断转人工）；评审否决、预算耗尽、merge 冲突等无法自愈的情形一律停靠 `blocked` 并告警。框架不会半路丢弃一个 SPEC，要么推到终点，要么带着明确证据停下来等你。完整 11 状态全景见[生命周期与状态机](docs/help/getting-started/03-lifecycle.md)。
 
-**三步验证流水线。** 规划 Agent 把验收标准翻译成结构化测试场景（存档冻结，防止修复轮偷偷放水）→ 零 LLM 的确定性引擎逐断言执行 → 裁决 Agent 给出带证据链的结论，每个失败必须归因（产品缺陷 / 测试缺陷 / 环境抖动）。被测应用如何构建、何时算就绪，由项目根的 `.fenix/verify.yaml` 声明式描述。细节见[验证体系](docs/help/05-verification.md)。
+**三步验证流水线。** 规划 Agent 把验收标准翻译成结构化测试场景（存档冻结，防止修复轮偷偷放水）→ 零 LLM 的确定性引擎逐断言执行 → 裁决 Agent 给出带证据链的结论，每个失败必须归因（产品缺陷 / 测试缺陷 / 环境抖动）。被测应用如何构建、何时算就绪，由项目根的 `.fenix/verify.yaml` 声明式描述。细节见[验证体系](docs/help/guides/05-verification.md)。
 
-**守护与自愈。** PM Engine 按优先级、依赖与预算调度全部 Agent；轻量监视器检测到困境先自动处置，处置不了交仲裁车道裁决，仍不行升级为人工告警。后台另有两条质量车道常驻：周期性代码审查沉淀台账，缺陷修复车道按批修复、全量回归通过才合回主干。规则见[调度与治理](docs/help/06-governance.md)与[保障机制](docs/help/07-safeguards.md)。
+**守护与自愈。** PM Engine 按优先级、依赖与预算调度全部 Agent；轻量监视器检测到困境先自动处置，处置不了交仲裁车道裁决，仍不行升级为人工告警。后台另有两条质量车道常驻：周期性代码审查沉淀台账，缺陷修复车道按批修复、全量回归通过才合回主干。规则见[调度与治理](docs/help/guides/06-governance.md)与[保障机制](docs/help/guides/07-governance-safeguards.md)。
 
 ## 文档
 
@@ -136,13 +136,13 @@ flowchart LR
 
 | 文档 | 什么时候读 |
 |------|-----------|
-| [快速上手](docs/help/01-quick-start.md) | 第一次使用，5 分钟跑通端到端流程 |
-| [核心概念与架构](docs/help/02-concepts.md) | 想理解闭环原理、Agent 分工与执行模式 |
-| [全新环境部署手册](docs/install.md) | 在干净的 Linux / Windows 机器上从零装好 |
-| [CLI 操作手册](docs/help/04-cli.md) | 查每个 `/fenix-*` 命令的参数与行为 |
-| [配置参考](docs/help/09-config.md) | 想调预算、模型分配、审批模式等全部配置 |
-| [文件与数据地图](docs/help/10-artifacts.md) | SPEC 卡住了，想查状态文件与运行产物 |
-| [FAQ 与故障排查](docs/help/12-faq.md) | 按现象定位根因与处置 |
+| [快速上手](docs/help/getting-started/01-quick-start.md) | 第一次使用，5 分钟跑通端到端流程 |
+| [核心概念与架构](docs/help/getting-started/02-concepts.md) | 想理解闭环原理、Agent 分工与执行模式 |
+| [全新环境部署手册](docs/help/install.md) | 在干净的 Linux / Windows 机器上从零装好 |
+| [CLI 操作手册](docs/help/reference/04-cli.md) | 查每个 `/fenix-*` 命令的参数与行为 |
+| [配置参考](docs/help/reference/09-config.md) | 想调预算、模型分配、审批模式等全部配置 |
+| [文件与数据地图](docs/help/reference/10-artifacts.md) | SPEC 卡住了，想查状态文件与运行产物 |
+| [FAQ 与故障排查](docs/help/runbooks/12-faq.md) | 按现象定位根因与处置 |
 
 ## 常用配置
 
@@ -157,7 +157,7 @@ gates:
   approve_mode: manual   # manual=推送前人工审批 / auto=done 后自动推送
 ```
 
-全键说明与分级合并规则见[配置参考](docs/help/09-config.md)；Dashboard「设置」页可对受管配置做可视化编辑。
+全键说明与分级合并规则见[配置参考](docs/help/reference/09-config.md)；Dashboard「设置」页可对受管配置做可视化编辑。
 
 <details>
 <summary><strong>项目结构</strong>（点开查看）</summary>
@@ -166,7 +166,7 @@ gates:
 fenixd/
 ├── fenixd.py               # 守护进程主入口
 ├── core/                   # 核心模块：状态机 / PM Engine / AgentRunner / 验证引擎 / Dashboard 等
-├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/02-concepts.md）
+├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/getting-started/02-concepts.md）
 ├── skills/                 # 9 个 /fenix-* Claude Code 命令
 ├── dsh-bundle/             # DSH harness 适配层与事件投影
 ├── docs/help/              # 用户帮助文档（16 篇）与部署手册

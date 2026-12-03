@@ -49,7 +49,7 @@
 **界面与文档**
 
 - 设置页「审批」页签提供「草稿晋升模式」单选（manual/auto，与 approve_mode 单选同构），位于审批模式设置项上方；说明文字注明 manual 下可经 `/fenix-ready`、项目页按钮或 CLI promote 放行。
-- 治理文档（docs/help/06-governance.md）记录人工放行流程；配置文档（docs/help/08-config.md）登记该键取值、缺省与热更新属性。
+- 治理文档（docs/help/guides/07-governance-safeguards.md）记录人工放行流程；配置文档（docs/help/reference/09-config.md）登记该键取值、缺省与热更新属性。
 
 ## 溯源
 

@@ -69,7 +69,7 @@ graph TB
 
 从图上可以看出分工：PM Engine 是调度中枢，做派发决策并唤起 Agent Pool 中的各类 Agent；State Machine 维护 SPEC 的状态转移；Admin Monitor 监视困境信号，必要时唤起 Administrator 自愈；File Watcher 监听文件变化反馈给 PM Engine，Periodic Scan 则按固定间隔做兜底全量扫描，捞出监听器漏掉的事件与没有事件源的孤儿态。对外则由 REST API 把状态暴露给 Web UI 展示。
 
-两条入边的分工是理解调度的关键：**正常唤醒靠文件监听（2 秒级），兜底扫描只是安全网**。各唤醒源的间隔、成本实测与已知盲区见[调度与治理规则](06-governance.md#调度节拍spec-何时被唤醒)。
+两条入边的分工是理解调度的关键：**正常唤醒靠文件监听（2 秒级），兜底扫描只是安全网**。各唤醒源的间隔、成本实测与已知盲区见[调度与治理规则](../guides/06-governance.md#调度节拍spec-何时被唤醒)。
 
 ## 十四类 Agent 角色
 
@@ -124,7 +124,7 @@ fast-track 把实现与验证合并为单次 Agent 调用，省去独立的 veri
 
 ## LLM Provider 隔离
 
-Agent 角色的模型通道由配置决定：`llm.providers` 注册 Provider，`agents.models` 按角色分配（键参考见[配置参考](09-config.md#llm)）。**配置了 Provider 分配的角色**，daemon 派发子进程时会注入该 Provider 的 `ANTHROPIC_BASE_URL / API_KEY / MODEL`，并把 `CLAUDE_CONFIG_DIR` 指向项目根（主树）`.fenix/agent-config/<provider>/` 的独立配置目录，分配谁就走谁，与用户会话完全隔离（不同账号、配额与故障域）。目录按 Provider 名区分、按需幂等生成，全部 worktree 的 run 共用同一份。
+Agent 角色的模型通道由配置决定：`llm.providers` 注册 Provider，`agents.models` 按角色分配（键参考见[配置参考](../reference/09-config.md#llm)）。**配置了 Provider 分配的角色**，daemon 派发子进程时会注入该 Provider 的 `ANTHROPIC_BASE_URL / API_KEY / MODEL`，并把 `CLAUDE_CONFIG_DIR` 指向项目根（主树）`.fenix/agent-config/<provider>/` 的独立配置目录，分配谁就走谁，与用户会话完全隔离（不同账号、配额与故障域）。目录按 Provider 名区分、按需幂等生成，全部 worktree 的 run 共用同一份。
 
 ### 为什么必须换整个配置根目录
 
@@ -173,5 +173,5 @@ Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `
 
 - [快速上手](01-quick-start.md) — 端到端流程实操
 - [生命周期与状态机](03-lifecycle.md) — 11 状态详细转移规则
-- [验证体系](05-verification.md) — 三步流水线与 verify.yaml 契约
-- [调度与治理规则](06-governance.md) — 预算、熔断、告警分级
+- [验证体系](../guides/05-verification.md) — 三步流水线与 verify.yaml 契约
+- [调度与治理规则](../guides/06-governance.md) — 预算、熔断、告警分级

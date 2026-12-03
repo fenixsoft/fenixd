@@ -25,7 +25,7 @@
 
 ### 模板与文档
 - `.fenix/config.template.yaml` 含 `admin.code_review_fix` 段示例（`enabled: false` / `batch_size: 20` / `targeted_retry_max: 3`（注释注明合理区间 1-5）/ `targeted_regression: true`）；该入库文件的 admin 段以整段注释的惰性形态存在，不得写成未注释的活配置（那会改变所有项目的生效缺省）。
-- `docs/help/09-config.md` 的「Dashboard 设置页与配置键映射」表含各键映射行（`targeted_retry_max` 行含取值区间与热更新语义），并有专节说明语义与缺省。
+- `docs/help/reference/09-config.md` 的「Dashboard 设置页与配置键映射」表含各键映射行（`targeted_retry_max` 行含取值区间与热更新语义），并有专节说明语义与缺省。
 
 ### 设置页 UI
 - 设置页「质量」页签的「代码质量」卡片内、「周期性代码审查」之后渲染「自动修复代码问题」开关与批大小输入：开关绑定 `code_review_fix_enabled`（回填自 `config.code_review_fix?.enabled === true`）；批大小绑定 `code_review_fix_batch_size`（数值输入，合法范围 1–1000，缺失回填 20）；回归分流开关绑定 `code_review_fix_targeted_regression`（回填自 `config.code_review_fix?.targeted_regression !== false`，即缺省视为开，仅显式 false 才为关）。

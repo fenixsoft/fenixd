@@ -34,7 +34,7 @@
 
 ### 3. 提交就绪
 
-设计确认后，SPEC 自动流转至 `ready`，进入调度池等待派发。这段时间你可以随时打开 Dashboard 查看它的状态（服务未启动时先运行 `/fenix-dashboard`，详见[Dashboard 操作手册](08-dashboard.md)）。
+设计确认后，SPEC 自动流转至 `ready`，进入调度池等待派发。这段时间你可以随时打开 Dashboard 查看它的状态（服务未启动时先运行 `/fenix-dashboard`，详见[Dashboard 操作手册](../guides/08-dashboard.md)）。
 
 ### 4. 自动循环
 
@@ -81,4 +81,4 @@ flowchart TD
 
 - [核心概念与架构](02-concepts.md) — 理解闭环原理与 Agent 角色
 - [生命周期与状态机](03-lifecycle.md) — 11 状态全景
-- [Dashboard 操作手册](08-dashboard.md) — 图形界面操作
+- [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面操作

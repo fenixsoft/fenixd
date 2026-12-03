@@ -13,7 +13,7 @@
 - 模型分配面板：Dashboard「模型分配」页为 `architect` 提供与其它角色一致的 provider/模型候选链编辑卡片；保存写入 `agents.models.architect` 并经既有配置热更新生效。
 - 自进化页签设置卡片：含启用开关（`admin.architect.enabled`）与审查窗口上限（`admin.architect.window_max_hours`），两者为项目级配置键、与 `admin.self_review` 同作用域；用户级作用域下卡片只读、`collect()` 返回空补丁，不把项目级键写入用户级配置。写入走完整受管键链路（合并分支、前置校验、来源标注、缺省回显四处齐全），保存后热更新生效且重读配置时值仍在（不被白名单合并静默丢弃）。
 - 统计与对账隔离：architect run 的 run_id 前缀从自省 run 统计（`collect_runs_stats`）中排除，不改变自省数据聚合口径、不点亮「窗口内零 SPEC 活动则跳过自省」判定。run 失败（异常/超时/非零退出）与自省同款处置：记失败告警、当日不重试、次日 run_at 后自然重试。token 用量归账到独立成本类目，条目标注 `agent_type: "architect"`。
-- 文档同步：`docs/help/02-concepts.md` 的 Agent 类型表与 `docs/help/09-config.md` 中 `agents.models` 的角色枚举含 `architect`，且无与新角色数不符的表述。
+- 文档同步：`docs/help/getting-started/02-concepts.md` 的 Agent 类型表与 `docs/help/reference/09-config.md` 中 `agents.models` 的角色枚举含 `architect`，且无与新角色数不符的表述。
 
 ## 溯源
 

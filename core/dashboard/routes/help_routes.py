@@ -69,9 +69,12 @@ class H8HelpRoutesMixin:
     def _api_help_docs(self) -> dict:
         """GET /api/help/docs
 
-        列出框架仓库 docs/help/ 下全部合法 .md 文档，返回 [{name, title}]。
+        列出框架仓库 docs/help/ 下全部合法 .md 文档（递归覆盖组内子目录），
+        返回 [{name, title, group}]。
+        - name 为相对 docs/help/ 的 POSIX 路径（如 guides/07-governance-safeguards.md）
+        - group 取路径首段目录名；根级文档（README.md / install.md）为空字符串
         - 按 HELP_DOC_ORDER 显式顺序（阅读动线，与文件名字典序无关）；
-          未列入清单的文档按文件名字典序追加在末尾（README.md 在顺序表首位）
+          未列入清单的文档按相对路径字典序追加在末尾（README.md 在顺序表首位）
         - 目录缺失 / 为空 → 空列表（前端空态）
         - 非 .md 文件跳过不计入清单
         """
@@ -80,9 +83,7 @@ class H8HelpRoutesMixin:
         if not help_dir.is_dir():
             return {"docs": []}
         try:
-            files = list(
-                p for p in help_dir.iterdir() if p.is_file() and _server_mod.HELP_DOC_NAME_RE.match(p.name)
-            )
+            files = sorted(p for p in help_dir.rglob("*.md") if p.is_file())
         except OSError as exc:
             # 枚举失败可达：pathlib 的 is_file() 只吞 ENOENT/ENOTDIR/EBADF/
             # ELOOP，EACCES/EIO 会直接上抛（同 watcher._is_dir 固化的结论）。
@@ -97,12 +98,17 @@ class H8HelpRoutesMixin:
         # 不符，故不设。（上方枚举段的 except OSError 是另一回事：EACCES/EIO
         # 等会穿透 is_file 的吞错白名单，该分支可达，见其降级留痕注释）
         for f in files:
+            rel = f.relative_to(help_dir).as_posix()
+            if not _server_mod.HELP_DOC_NAME_RE.match(rel):
+                continue
             title = ""
             try:
                 title = self._help_doc_title(f.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 title = ""
-            docs.append({"name": f.name, "title": title or f.name[:-3]})
+            # 组标识取路径首段目录名（restructure-help-docs-ia D5）；根级文档为空串
+            group = rel.split("/", 1)[0] if "/" in rel else ""
+            docs.append({"name": rel, "title": title or rel[:-3], "group": group})
         order = {name: i for i, name in enumerate(_server_mod.HELP_DOC_ORDER)}
         docs.sort(key=lambda d: (order.get(d["name"], len(order)), d["name"]))
         return {"docs": docs}
@@ -112,7 +118,12 @@ class H8HelpRoutesMixin:
         r"""GET /api/help/doc?name=<file>
 
         返回单篇帮助文档 Markdown 原文 {name, content, title}。
-        - 名字不匹配白名单（[A-Za-z0-9._-]+\.md）→ 400（防穿越，不泄露信息）
+        - 名字不匹配白名单（[A-Za-z0-9._/-]+\.md，允许一层组目录）→ 400
+          （防穿越，不泄露信息）
+        - 路径段含 `..` / `.` / 空段（`//`、首尾斜杠）或超过一层组目录 → 400：
+          正则的字符类含 `.` 与 `/`，`getting-started/../README.md` 这类片段
+          能通过字符面初筛且 resolve 后仍在 docs/help 内，故须在归属校验前
+          显式拒绝 `..` 片段（restructure-help-docs-ia D5 契约）
         - 解析后 real path 不在 docs/help/ 内 → 400
         - 目录缺失 / 文件不存在 → 404
         - 存在但读取失败（权限/IO）→ 500，不与「不存在」混淆
@@ -120,6 +131,11 @@ class H8HelpRoutesMixin:
         from core.dashboard import server as _server_mod  # noqa: E402 — D3
         name = query.get("name", [None])[0] or ""
         if not name or not _server_mod.HELP_DOC_NAME_RE.match(name):
+            self._error(400, "invalid help doc name")
+            return
+        parts = name.split("/")
+        # 一层组目录上限 + 拒绝 `..`/`.`/空段（见 docstring 防穿越说明）
+        if len(parts) > 2 or any(p in ("", ".", "..") for p in parts):
             self._error(400, "invalid help doc name")
             return
         help_dir = _server_mod.HELP_DOCS_DIR.resolve()

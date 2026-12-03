@@ -98,13 +98,13 @@
 
 ## 1. 阶段一：结构迁移与后端机械适配（同批交付，保证全量测试绿）
 
-- [ ] 1.1 按 design D1 映射表建立四组目录并 git mv 迁移 16 篇正文（编号文件名不改）；`git mv docs/install.md docs/help/install.md`（根级附录）；images/ 保持根级不动；06-governance.md 本阶段暂随迁移入 guides/06-governance.md（内容合并见 3.1，先不删除以免治理数值在合并前丢失；阶段一以组内路径将其暂登记进 HELP_DOC_ORDER，阶段三合并后删除并摘除登记）
-- [ ] 1.2 全部文档（含 README 与 install.md）交叉链接与 #锚点修订：以当前文档所在目录为基改写相对路径（跨组 `../`、组内直连、根级 `../README.md`），完成后全仓 grep 16 个旧平铺文件名与 `docs/install.md` 旧路径零命中（覆盖面：docs/help、spec/knowledge、README.md、skills/、core/ 内文档指引 prose 除外——后者按 design D4 不改）
+- [x] 1.1 按 design D1 映射表建立四组目录并 git mv 迁移 16 篇正文（编号文件名不改）；`git mv docs/install.md docs/help/install.md`（根级附录）；images/ 保持根级不动；06-governance.md 本阶段暂随迁移入 guides/06-governance.md（内容合并见 3.1，先不删除以免治理数值在合并前丢失；阶段一以组内路径将其暂登记进 HELP_DOC_ORDER，阶段三合并后删除并摘除登记）
+- [x] 1.2 全部文档（含 README 与 install.md）交叉链接与 #锚点修订：以当前文档所在目录为基改写相对路径（跨组 `../`、组内直连、根级 `../README.md`），完成后全仓 grep 16 个旧平铺文件名与 `docs/install.md` 旧路径零命中（覆盖面：docs/help、spec/knowledge、README.md、skills/、core/ 内文档指引 prose 除外——后者按 design D4 不改）
 
-- [ ] 1.3 core/dashboard/server.py：HELP_DOC_ORDER 改组内相对路径清单（含 README.md 与 install.md 登记，动线顺序保持阅读逻辑：README→getting-started→guides→reference→runbooks→附录；guides/06-governance.md 为阶段一临时登记项，阶段三合并后摘除）；HELP_DOC_NAME_RE 升级为 `^[A-Za-z0-9._/-]+\.md$`（现状 `^[A-Za-z0-9._-]+\.md$` 不含 `/`，本项为升级非维持）并核对 resolve 归属校验对子目录路径生效（`..` 片段仍 400）
-- [ ] 1.4 core/dashboard/routes/help_routes.py：清单端点每项返回相对路径 name + 一级标题 title + group（路径首段，根级为空字符串）；排序动线不变、未登记兜底保留；清单来源从 iterdir 平铺扫盘改为覆盖组内子目录（递归或按 ORDER 展开）
-- [ ] 1.5 tests/test_help_doc_registry.py 新建守卫：递归 `**/*.md`（排除 images/）与 HELP_DOC_ORDER 双向强一致断言；tests/test_dashboard_help_api.py 用例适配：组内文档读取（合法 200、`..` 穿越 400、不存在 404）、清单含 group 字段且动线排序、根级 README/install 可达
-- [ ] 1.6 阶段一收尾：`pytest tests/test_help_doc_registry.py tests/test_dashboard_help_api.py` 通过（文档迁移与后端适配必须同批交付——迁移后清单端点平铺扫盘与既有 API 用例必然失败，纯文档提交会被 full-suite 质量门拦截）
+- [x] 1.3 core/dashboard/server.py：HELP_DOC_ORDER 改组内相对路径清单（含 README.md 与 install.md 登记，动线顺序保持阅读逻辑：README→getting-started→guides→reference→runbooks→附录；guides/06-governance.md 为阶段一临时登记项，阶段三合并后摘除）；HELP_DOC_NAME_RE 升级为 `^[A-Za-z0-9._/-]+\.md$`（现状 `^[A-Za-z0-9._-]+\.md$` 不含 `/`，本项为升级非维持）并核对 resolve 归属校验对子目录路径生效（`..` 片段仍 400）
+- [x] 1.4 core/dashboard/routes/help_routes.py：清单端点每项返回相对路径 name + 一级标题 title + group（路径首段，根级为空字符串）；排序动线不变、未登记兜底保留；清单来源从 iterdir 平铺扫盘改为覆盖组内子目录（递归或按 ORDER 展开）
+- [x] 1.5 tests/test_help_doc_registry.py 新建守卫：递归 `**/*.md`（排除 images/）与 HELP_DOC_ORDER 双向强一致断言；tests/test_dashboard_help_api.py 用例适配：组内文档读取（合法 200、`..` 穿越 400、不存在 404）、清单含 group 字段且动线排序、根级 README/install 可达
+- [x] 1.6 阶段一收尾：`pytest tests/test_help_doc_registry.py tests/test_dashboard_help_api.py` 通过（文档迁移与后端适配必须同批交付——迁移后清单端点平铺扫盘与既有 API 用例必然失败，纯文档提交会被 full-suite 质量门拦截）
 
 ## 2. 阶段二：前端适配
 

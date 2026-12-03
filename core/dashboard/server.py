@@ -76,9 +76,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 # 帮助文档目录：core/dashboard/ 上两级 = 框架根（add-dashboard-help-center D2）
 FRAMEWORK_ROOT = Path(__file__).resolve().parents[2]
 HELP_DOCS_DIR = FRAMEWORK_ROOT / "docs" / "help"
-# 文档名白名单（add-dashboard-help-center D2）：限定字母/数字/._- + .md，
-# 从根上拒绝路径穿越片段；配合 real path 归属校验双保险
-HELP_DOC_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.md$")
+# 文档名白名单（add-dashboard-help-center D2；restructure-help-docs-ia D5 升级）：
+# 相对路径允许一层组目录（如 getting-started/01-quick-start.md），`..` 穿越字符
+# 全在字符类内——本正则只做字符面与后缀初筛，归属安全由 resolve() 归属校验兜底
+# （help_routes._api_help_doc 的第二道防线）
+HELP_DOC_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+\.md$")
 # 帮助图片路径白名单（fix-help-center-delivery 1.1）：相对路径允许 images/ 一层
 # 子目录。`..` 穿越字符全在字符类内（与文档白名单同思路）：本正则只承担扩展名
 # 白名单与字符面初筛，归属安全由 help_routes._api_help_image 的 resolve()
@@ -97,24 +99,28 @@ HELP_IMAGE_MIME = {
 }
 # 帮助中心菜单显式顺序（阅读动线，不再依赖文件名字典序）；未列入的文档
 # 按文件名字典序追加在有序文档之后（新增文档不登记也会出现在清单末尾）
+# 阅读动线（restructure-help-docs-ia D5）：组内相对路径清单，顺序为
+# README → 入门 → 指南 → 参考 → 运维手册 → 附录（install.md），组内按编号自然序。
+# 阶段一临时登记 guides/06-governance.md（内容合并进 07 后摘除，守卫双向断言强制对齐）。
 HELP_DOC_ORDER = [
-    "README.md",            # 一、Fenix 帮助中心（默认文档）
-    "01-quick-start.md",    # 快速上手
-    "02-concepts.md",       # 核心概念与架构
-    "03-lifecycle.md",      # 生命周期与状态机
-    "06-governance.md",     # 调度与治理规则
-    "05-verification.md",   # 验证体系
-    "07-safeguards.md",     # 保障机制
-    "09-config.md",         # 配置参考
-    "11-logs.md",           # 日志体系
-    "14-knowledge-atlas.md",  # 知识真相源
-    "10-artifacts.md",      # 文件与数据地图
-    "04-cli.md",            # CLI 操作手册
-    "08-dashboard.md",      # Dashboard 操作手册
-    "12-faq.md",            # FAQ 与故障排查
-    "13-self-update.md",    # 自动更新排障 runbook（add-auto-update 4.4）
-    "16-prototype-annotation.md",  # 界面批注：原型批注 + 页面调试（fix-help-center-delivery 1.2，阅读动线：批注与页面调试属日常使用章节）
-    "15-dsh-harness-runbook.md",  # dsh 通道运行手册
+    "README.md",                                    # 帮助中心目录索引（默认文档）
+    "getting-started/01-quick-start.md",            # 快速上手
+    "getting-started/02-concepts.md",               # 核心概念与架构
+    "getting-started/03-lifecycle.md",              # 生命周期与状态机
+    "guides/05-verification.md",                    # 验证体系
+    "guides/06-governance.md",                      # 调度与治理规则（阶段一临时项，合并后摘除）
+    "guides/07-governance-safeguards.md",           # 治理与保障（07 为载体，吸收 06）
+    "guides/08-dashboard.md",                       # Dashboard 操作手册
+    "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
+    "reference/04-cli.md",                          # CLI 操作手册
+    "reference/09-config.md",                       # 配置参考
+    "reference/10-artifacts.md",                    # 文件与数据地图
+    "reference/11-logs.md",                         # 日志体系
+    "reference/14-knowledge-atlas.md",              # 知识真相源
+    "runbooks/12-faq.md",                           # FAQ 与故障排查
+    "runbooks/13-self-update.md",                   # 自动更新排障 runbook
+    "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
+    "install.md",                                   # 附录：全新环境部署手册（自 docs/install.md 收编）
 ]
 
 # 连接上限（dashboard-connection-limit D6，模块常量供测试 monkeypatch）

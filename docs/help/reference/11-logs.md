@@ -178,7 +178,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### 验证车道产物（verify-progress/ 与 verify-serving/）
 
-验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因）——这些归[验证体系](05-verification.md)章节管辖，此处不展开。
+验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因）——这些归[验证体系](../guides/05-verification.md)章节管辖，此处不展开。
 
 ## 写入方式与可靠性速览
 
@@ -212,11 +212,11 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 | 历史上某天发生过什么 | PROJECT_LOG.md 时间线（精确状态以 STATE.md 为准） |
 | 运维车道花了多少钱 | cost/*.json |
 
-现象→根因→处置的完整手册见 [FAQ 与故障排查](12-faq.md)。
+现象→根因→处置的完整手册见 [FAQ 与故障排查](../runbooks/12-faq.md)。
 
 ## 相关文档
 
 - [文件与数据地图](10-artifacts.md) — 全部文件的定位地图
-- [调度与治理规则](06-governance.md) — 告警分级与处置语义（admin_alerts.json 的上游）
-- [验证体系](05-verification.md) — 验证产物语义
-- [FAQ 与故障排查](12-faq.md) — 按现象直连处置
+- [调度与治理规则](../guides/06-governance.md) — 告警分级与处置语义（admin_alerts.json 的上游）
+- [验证体系](../guides/05-verification.md) — 验证产物语义
+- [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置

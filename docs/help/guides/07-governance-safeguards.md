@@ -123,7 +123,7 @@ daemon 进程持有的是启动时刻的代码副本（Python import 后不重�
 - **冷却**：`cooldown_window_seconds`（缺省 1800s）窗口内自愈重启次数 ≥ `cooldown_threshold`（缺省 3），**或**冷却锁存未到期（自首次进入冷却起 `cooldown_duration_seconds`，缺省 600s）→ 跳过触发并清零 idle 计时。锁存是「冷却持续 10 分钟」的落地点：只有窗口计数会因条目老化提前回落，锁存确保冷却期满前不再触发。首次进入冷却（状态边沿）落一条 `signal_type: stale_selfheal_cooldown`、`severity: warning` 的 escalation 告警（1s 粒度 tick 不重复堆积）；冷却期间陈旧告警仍保持显示，只是不再触发重启。
 - **自触发识别**：距上次自愈重启不足 `self_triggered_window_seconds`（缺省 300s）又检测到陈旧再现 → 判为自触发型陈旧，只记一条 WARNING、**不写** `restart_request`（此刻重启只会延长循环），本周期标记为自触发，窗口过期后由后续周期照常收尾（同一段连续空闲即触发，不再额外重算）。连续自触发次数以「重启周期」为单位持久化累计：窗口内延续的重启 streak + 1，距上条 ≥ 窗口的过期重启使 streak 归零（循环已断）；streak 达 `self_triggered_threshold`（缺省 3）的那一次升 `signal_type: stale_selfheal_loop`、`severity: critical` 告警，交人工判断是否为 evo run / 代码更新形成的循环。计数只放进程内存则阈值恒不可达（每次自触发都伴随一次重启、新进程归零），故必须持久化。
 
-两机制**无独立开关**：整体关闭即 `stale_code_selfheal.enabled: false`（向后兼容，缺省行为不变）。五个新键经 `.fenix/config.yaml` 配置 + 30s 热更新生效（缺省 1800 / 3 / 600 / 300 / 3，非正整数回退缺省，`0` 不等效关闭），Dashboard 面板未暴露，详见[配置参考](09-config.md#stale_code_selfheal代码陈旧自愈)。
+两机制**无独立开关**：整体关闭即 `stale_code_selfheal.enabled: false`（向后兼容，缺省行为不变）。五个新键经 `.fenix/config.yaml` 配置 + 30s 热更新生效（缺省 1800 / 3 / 600 / 300 / 3，非正整数回退缺省，`0` 不等效关闭），Dashboard 面板未暴露，详见[配置参考](../reference/09-config.md#stale_code_selfheal代码陈旧自愈)。
 
 **悬空超时硬上限**：陈旧自愈在「非空闲」时会一直等；但若陈旧为真却始终等不到空闲窗口（悬空）超过 `stale_code_selfheal.max_dangling_seconds`（缺省 14400 秒 = 4 小时，`0` = 关闭，`fenixd.py`），就不再等全空闲，而是直接走规划性重启。超时触发时落 `stale_code_dangling_timeout` 告警（warning 级，进人工待处理视图，60 分钟去重），提示「自愈被长期非空闲状态压制，已强制重启」。
 
@@ -155,4 +155,4 @@ daemon 进程持有的是启动时刻的代码副本（Python import 后不重�
 
 ## 机制衔接：纵深防御的完整链条
 
-回顾五类机制的衔接：声明 lint 在 SPEC 撰写阶段拦截格式与路径错误（零成本拦截，不消耗 Agent run）；门禁在状态转换和报告校验时做结构化硬校验（只信数据结构，不信 LLM 判断）；运行时守卫在 Agent 执行期间拦截越权操作（worktree 隔离 + 图片读取禁止 + 场景分批）；自愈链路在异常中断后自动恢复到可调度状态（boot recovery + 恢复复查 + sweeper + autostash 回收）；告警系统在自愈无法覆盖时升级人工。每一层都为下一层兜底，每一层的失效模式都被下一层覆盖。需要了解具体阈值与运维参数时，参见[调度与治理规则](06-governance.md)；需要了解配置项的完整清单，参见[配置参考](09-config.md)。
+回顾五类机制的衔接：声明 lint 在 SPEC 撰写阶段拦截格式与路径错误（零成本拦截，不消耗 Agent run）；门禁在状态转换和报告校验时做结构化硬校验（只信数据结构，不信 LLM 判断）；运行时守卫在 Agent 执行期间拦截越权操作（worktree 隔离 + 图片读取禁止 + 场景分批）；自愈链路在异常中断后自动恢复到可调度状态（boot recovery + 恢复复查 + sweeper + autostash 回收）；告警系统在自愈无法覆盖时升级人工。每一层都为下一层兜底，每一层的失效模式都被下一层覆盖。需要了解具体阈值与运维参数时，参见[调度与治理规则](06-governance.md)；需要了解配置项的完整清单，参见[配置参考](../reference/09-config.md)。

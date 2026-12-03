@@ -10,7 +10,7 @@
 - 读写闭环：`read_config` 将 admin 段纳入受管白名单（返回 5 键当前值，含缺省值）；设置页保存经既有 `write_config` 通道写回项目级 `.fenix/config.yaml` 并刷新回显；白名单扩展不改变既有 llm / agents / verify 段的返回结构。
 - 写入校验：布尔键须为 bool、interval_minutes 正数、escalation_cooldown_minutes 非负数、merge_breaker_threshold 正整数、shutdown_drain_seconds 非负整数；非法输入拒绝保存并返回明确错误（沿用既有错误返回形态），配置文件不被写入。
 - 新项目配置模板 `admin.shutdown_drain_seconds` 默认值为 0（快速停机 + interrupted 标记续做兜底），避免 1-2 小时级 implementer/planner 在飞场景每次重启等满排水窗口；注释说明 0 值语义与 resume 兜底路径。
-- admin 段键的说明（含排水窗口「daemon 排水 / supervisor 强杀等待 = 值 + 120s」的双侧行为与 0 值语义）记录于 `docs/help/08-config.md`，与模板注解一致。
+- admin 段键的说明（含排水窗口「daemon 排水 / supervisor 强杀等待 = 值 + 120s」的双侧行为与 0 值语义）记录于 `docs/help/reference/09-config.md`，与模板注解一致。
 
 ## 溯源
 
