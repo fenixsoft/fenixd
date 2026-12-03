@@ -113,6 +113,7 @@ HELP_DOC_ORDER = [
     "08-dashboard.md",      # Dashboard 操作手册
     "12-faq.md",            # FAQ 与故障排查
     "13-self-update.md",    # 自动更新排障 runbook（add-auto-update 4.4）
+    "16-prototype-annotation.md",  # 界面批注：原型批注 + 页面调试（fix-help-center-delivery 1.2，阅读动线：批注与页面调试属日常使用章节）
     "15-dsh-harness-runbook.md",  # dsh 通道运行手册
 ]
 
