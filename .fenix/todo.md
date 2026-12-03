@@ -1070,6 +1070,11 @@
 - （当日无）
 
 ### 可改进
+- **[arbiter:expand-h] arbiter 存量回扫入口对链终点=arbiter-escalated 的 pending 告警缺不回派抑制（daemon 重启后重复唤起同因调查）**
+  - 影响：每次重启 daemon，链终点=arbiter-escalated 的 pending 告警被回扫重新派发 arbiter 重复调查（本次第 3 次，单次成本 1.6-3.2 USD）；同签名告警人工未消费前每次重启都复发；arbiter 复现配额耗尽后回扫入口仍可绕过升级面失效风险
+  - 证据：.fenix/logs/fenixd.log 两行互证：05:43:29.343「链终点件抑制 arbiter 回派（自环守卫，停留人工裁决面）: sig=expand-help-docs-coverage-ux::verify_fail_escalation alert=255b48b5d4c8 endpoint=arbiter-escalated」；05:48:39.321「arbiter 触发入队（单飞串行）: sig=…::verify_fail_escalation alert=255b48b5d4c8 source=startup」（重启后存量回扫派发本 run 1796276919）；归档 run arbiter-…-1796275619/-1796276209 两份同因裁决在案；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276919（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 startup）
+  - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：存量回扫候选筛选复用链终点件不回派守卫（endpoint_kind=arbiter-escalated 的 pending 告警回扫跳过或降级为告警面板提醒）；或回扫派发前查同签名近期 arbiter ruling 台账做防抖（对齐 escalation-chain 的 last_rescue_fingerprint 语义，escalate 结论同样计入防抖指纹）
 - **[arbiter:expand-h] 升级闸门冻结落地与修复链在飞 run 缺互斥协调（承接/分流互斥滞后）**
   - 影响：bug-found 修复链已受理派发时，升级闸门按 fail_rounds 机械冻结不重检「修复在飞」态，误杀在飞修复 run：浪费 impl 预算（本例 budget_used 已 3）并丢弃可能已完成的修复进度；同型场景每次「第 3 轮失败恰逢修复链在飞」都会复现。
   - 证据：.fenix/STATE.md _impl_diagnosis={terminal:error,attribution:'spec frozen',tasks_checked:23}+updated=05:27:00Z；run 归档 impl-expand-help-docs-coverage-ux-1796274806-a1 于 05:13:26Z 启动；code-fix-fastlane 04:58:25Z 受理修复并派发；升级闸门 fail_rounds=3 在 round3 判定后延迟至 05:13-05:27 间落地冻结，终止在飞修复 impl run。两源互证：STATE 终止归因字段与 run 归档/分支零提交对账。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276209（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 chain-handoff:escalation-alert）
