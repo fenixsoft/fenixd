@@ -26,7 +26,7 @@ import { getHelpDocs, getHelpDoc } from '@/services/dashboard';
 import type { HelpDocMeta, HelpDocItem } from '@/services/dashboard';
 import { isPageAnchor, markdownComponents, SafeLink } from '@/pages/projects/components/SpecDocModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { isEmbedMode } from '@/utils/embedMount';
+import { isEmbedMode, withApiBase } from '@/utils/embedMount';
 import { useIntl } from '@umijs/max'; // 文案目录接线（add-framework-i18n-zh-en 3.4）
 // 选中底色单源（theme.ts；help.css 纯 CSS 无法 import，经内联样式注入，见 HelpMenu）。
 // 2026-11-04 用户统一裁决：目录菜单选中底与侧栏/设置菜单看齐（DSH_MENU_SELECTED_BG，
@@ -335,6 +335,25 @@ function buildHelpComponents(onNavigate: (docName: string, anchor?: string) => v
       // 其它链接：复用 SafeLink 的协议白名单兜底（非白名单协议/无效 URL 降级为纯文本），
       // 与 SpecDocModal 的 markdown 链接安全口径保持一致
       return <SafeLinkComp href={href} {...rest}>{children}</SafeLinkComp>;
+    },
+    // 图片（fix-help-center-delivery 1.3）：http(s) 外链 src 原样输出不经代理；
+    // 其余（相对路径）src 锚定 docs/help 根目录转图片端点 URL 后渲染。
+    // ⚠ 锚定根目录假设：P0 帮助文档平铺于 docs/help 根一层（相对 src 如
+    // `images/16-*.png` 锚定根即锚定当前文档所在目录）；P1 IA 分组重组后文档
+    // 移入子目录，此处 MUST 改为锚定当前文档所在目录（P1 spec 已 depend_on
+    // 本 SPEC，迁移责任已声明）。
+    img({ node: _node, src, alt, ...rest }: ComponentProps<'img'> & ExtraProps) {
+      if (!src) return null;
+      if (/^https?:\/\//i.test(src)) {
+        return <img src={src} alt={alt ?? ''} {...rest} />;
+      }
+      return (
+        <img
+          src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(src)}`}
+          alt={alt ?? ''}
+          {...rest}
+        />
+      );
     },
   };
 }
