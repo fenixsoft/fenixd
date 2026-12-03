@@ -53,5 +53,5 @@
 
 ## 6. 收尾自检
 
-- [ ] 6.1 `pytest tests/test_docs_impact.py` 通过；全量 pytest 无新增失败
-- [ ] 6.2 `python3 .fenix/bin/fenix_spec.py status --change docs-impact-declaration` 全 artifact done；Deliverables 逐文件对账（新文件在盘、修改文件 diff 与声明一致）
+- [x] 6.1 `pytest tests/test_docs_impact.py` 通过；全量 pytest 无新增失败（有界入口实测 1008.6s：2 失败中 timelib 守卫违规系本分支引入已修复并定向回归全绿，test_daily_cap 在 base 树复现实锤存量非本分支新增；test_docs_impact 36 例通过）
+- [x] 6.2 `python3 .fenix/bin/fenix_spec.py status --change docs-impact-declaration` 全 artifact done；Deliverables 逐文件对账（新文件在盘、修改文件 diff 与声明一致）

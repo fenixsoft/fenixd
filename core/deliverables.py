@@ -62,6 +62,7 @@ from typing import Iterable, List
 # 第二份（语法扩展只有 run_task_track 一处改动点）。run_task_track 仅依赖
 # stdlib，无循环导入。
 from core.run_task_track import _TASK_ID_PATTERN
+from core.timelib import parse_ts
 
 # 模块级 logger（add-declaration-relocation-protocol D1，统一审计留痕入口）。
 # 实际绑定在 _LenientLogAdapter 类定义之后设置（见文件下方），此处的中间
@@ -3739,10 +3740,11 @@ def _docs_impact_created_date(value) -> "_date | None":
     if isinstance(value, _date):
         return value
     if isinstance(value, str):
-        try:
-            return _date.fromisoformat(value.strip()[:10])
-        except ValueError:
-            return None
+        # 时间原语收拢（time-semantics 域）：ISO 解析走 timelib 单源
+        # parse_ts（纯日期串按本地零点 aware 语义，跨 3.10/3.11 对齐），
+        # 不得裸用 _date.fromisoformat。
+        dt = parse_ts(value.strip()[:10])
+        return dt.date() if dt is not None else None
     return None
 
 
