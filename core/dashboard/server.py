@@ -36,6 +36,7 @@ server.py — Fenix Web Dashboard 服务器（dashboard-server）。
     POST /api/prompts?project=<name> → 保存项目附加提示词（body: {"agent_type","content"}；白名单校验、自引用项目拒绝 403）
     GET /api/help/docs → 帮助文档清单 [{name, title}]（docs/help/ 动态读盘，README 置顶）
     GET /api/help/doc?name=<file> → 单篇帮助文档 Markdown 原文（白名单 + 防穿越）
+    GET /api/help/image?name=<相对路径> → 帮助文档引用的本地图片字节（扩展名白名单 + MIME + 防穿越）
     GET /api/alerts?project=<name> → Administrator 告警/处置记录（缺省跨项目聚合未处理告警）
     POST /api/alerts/<id>/handled?project=<name> → 标记升级告警已处理
     POST /api/alerts/clear → 清理所有事件：全部项目未处理告警一次标记已处理
@@ -78,6 +79,22 @@ HELP_DOCS_DIR = FRAMEWORK_ROOT / "docs" / "help"
 # 文档名白名单（add-dashboard-help-center D2）：限定字母/数字/._- + .md，
 # 从根上拒绝路径穿越片段；配合 real path 归属校验双保险
 HELP_DOC_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.md$")
+# 帮助图片路径白名单（fix-help-center-delivery 1.1）：相对路径允许 images/ 一层
+# 子目录。`..` 穿越字符全在字符类内（与文档白名单同思路）：本正则只承担扩展名
+# 白名单与字符面初筛，归属安全由 help_routes._api_help_image 的 resolve()
+# 归属校验兜底（D1 双保险第二道）。扩展名显式枚举 6 种、小写面值，未知扩展名
+# 直接 400 而非猜测 Content-Type（无 re.IGNORECASE：大写扩展名拒绝，MIME 表
+# 键集与之一一对应，无需归一）。
+HELP_IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+\.(png|jpg|jpeg|gif|webp|svg)$")
+# 图片扩展名 → MIME 映射（键集与 HELP_IMAGE_NAME_RE 捕获组枚举一致）
+HELP_IMAGE_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+}
 # 帮助中心菜单显式顺序（阅读动线，不再依赖文件名字典序）；未列入的文档
 # 按文件名字典序追加在有序文档之后（新增文档不登记也会出现在清单末尾）
 HELP_DOC_ORDER = [

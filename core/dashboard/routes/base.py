@@ -356,6 +356,12 @@ def _get_help_docs(s, p, q, m):
 def _get_help_doc(s, p, q, m):
     s._api_help_doc(q)
 
+def _get_help_image(s, p, q, m):
+    # _api_help_image 是自含响应 handler：成功分支自写图片字节、错误分支自写
+    # _error——不得再包 _json 双重写响应（keep-alive 下残留第二响应 200+null
+    # 污染下一请求，同 _get_spec_doc 注记）
+    s._api_help_image(q)
+
 def _get_evolution_items(s, p, q, m):
     s._api_evolution_items(q)
 
@@ -723,6 +729,7 @@ _API_GET_ROUTES = [
     ("exact", "/api/spec-doc",         _get_spec_doc),
     ("exact", "/api/help/docs",        _get_help_docs),
     ("exact", "/api/help/doc",         _get_help_doc),
+    ("exact", "/api/help/image",       _get_help_image),
     ("exact", "/api/evolution/items",  _get_evolution_items),
     ("exact", "/api/evolution/analysis", _get_evolution_analysis),
     ("exact", "/api/evolution/draft",  _get_evolution_draft),
