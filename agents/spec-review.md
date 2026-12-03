@@ -54,6 +54,15 @@ SPEC `{spec_name}` 已完成草案（drafted），即将进入实现阶段。框
   坏事件分类统计至少其二（允许按平台等价替代，如无独立解码器时以采集回调 dump
   等价物），与功能交付同批验收；缺失按「severity 判定标准」处置——能在 SPEC
   文档内补条款的判 `repairable` 就地修补，机制性缺失判 `blocking` 打回。
+- **注册日期晚于 `DOCS_IMPACT_CUTOFF`（定义于 core/deliverables.py，随
+  docs-impact-declaration SPEC 落地）的 SPEC 必须通过文档影响核查**：核查
+  ①proposal 的 `## Docs Impact` 声明块存在且所列路径真实存在（与晋升 lint
+  同判据、纵深防御；映射找没找全对照 docs-map.md，判断归属本核查项）；
+  ②声明与 tasks 一致——声明任一路径数组非空而 tasks.md 无对应文档修订任务
+  视为脱节；③`.spec.yaml` `created` 早于 `DOCS_IMPACT_CUTOFF` 的 SPEC 无
+  声明块属截止豁免，零 finding。缺失与脱节按「severity 判定标准」处置——
+  文档内可补（补块/修路径/拆文档任务）判 `repairable` 就地修补，机制性缺失
+  （变更实质影响文档面却整体未声明且评审者无法就地补全）判 `blocking` 打回。
 
 ### 3. regression（是否会波及其他场景）
 - 改动是否会影响现有功能？

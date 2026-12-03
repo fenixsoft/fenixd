@@ -313,6 +313,13 @@ python3 .fenix/bin/fenix_spec.py status --change <name>   # Windows: py -3 .feni
      坏事件分类统计至少其二，与功能交付同批验收，不待问题出现后补插桩；
      允许按平台等价替代（如无独立解码器时以采集回调 dump 等价物）。
 
+     **涉及帮助文档或知识面的 SPEC 必须认真填写 `## Docs Impact` 声明块**（强制）：
+     按能力面→帮助文档映射表 docs-map.md 逐篇核对后填写 proposal 的声明块
+     （格式契约见 docs-impact-declaration SPEC 及其模板骨架，此处只引用不复制
+     字段清单）；确认无影响时 `no_impact` 也必须落字，不得留空壳；
+     声明任一路径数组非空时，tasks 必须拆出对应文档
+     修订任务并纳入 Deliverables——「声明了没改」由评审门文档影响核查项拦截。
+
 2. 每完成一个 artifact 后重跑 `status`，继续处理下一个 `ready` artifact。
 3. 重复直到所有 artifact 为 `done`（`isComplete` 为 true，`applyRequires` 的 `tasks` 就绪）。
 
