@@ -21,6 +21,10 @@
 - llms.txt 生成器：`scripts/gen_llms_txt.py`（generate / --check）
 - 前端 slug 同源：`core/dashboard/static/src/pages/help/helpUtils.ts`（githubSlug / extractHeadings）
 
+## 相关能力
+
+- **docs-claims（语义防线）**：本检查器守结构存在性（键名在场/链接可达/锚点解析），守不了「值漂移」——文档写下的数值/排序/注册面承诺是否仍与代码一致由 docs-claims 断言测试承载（`tests/test_docs_claims.py`，锚点登记表与扩展棘轮纪律见 docs-claims.md）。分工判据：查「存在吗」找 lint（本页），查「对吗」找 claims；两脚本独立运行面分离（lint 挂收尾自检车道，claims 进 pytest full-suite），知识页交叉引用但不共享代码。
+
 ## 溯源
 
 - 2026-12-03 expand-help-docs-coverage-ux（spec/changes/expand-help-docs-coverage-ux/） — 建立本能力：五项检查器（链接/锚点/图片/哨兵/知识页符号）、D6 slug 双端同算法约定与零违规基线、哨兵伴随维护口径、llms.txt --check 同门接入
