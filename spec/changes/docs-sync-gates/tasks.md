@@ -17,8 +17,8 @@
 
 ## 1. 起草义务条目（skills/fenix-new/SKILL.md）
 
-- [ ] 1.1 §3.2 交付段强制条目族（:303-319 一带，platform-port 条目 :311 旁）新增文档影响条目：按 docs-map.md 填 `## Docs Impact` 块、无影响 `no_impact` 落字、声明非空→tasks 拆文档任务并进 Deliverables；措辞引用契约来源不复制字段清单（design D1）
-- [ ] 1.2 条目格式与相邻强制条目逐项对齐（编号序、句式、加粗形态）
+- [x] 1.1 §3.2 交付段强制条目族（:303-319 一带，platform-port 条目 :311 旁）新增文档影响条目：按 docs-map.md 填 `## Docs Impact` 块、无影响 `no_impact` 落字、声明非空→tasks 拆文档任务并进 Deliverables；措辞引用契约来源不复制字段清单（design D1）
+- [x] 1.2 条目格式与相邻强制条目逐项对齐（编号序、句式、加粗形态）
 
 ## 2. 评审核查项（agents/spec-review.md）
 
