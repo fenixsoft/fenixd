@@ -1145,3 +1145,7 @@
   - 证据：续审 run code-review-1796154304 终态 run_metrics turns=681/text_turns=38（5.6%）、model=glm-5.3-flash，manifest 实测 redispatch_of=code-review-1796151001、reason=writeoff_resume、files 147 个（writeoff 锚扣除被杀 run 已完成部分，非全仓 387 文件形态）；code-fix 五 run 终态行逐一度核：1796151736 87/290（30.0%）、1796153064 50/345（14.5%）、1796157459 127/373（34.0%）、1796160722 54/519（10.4%）、1796166297 39/444（8.8%），均未过双条件线。
   - 调查评估：观察条目（2026-11-30#可改进#5、2026-12-01#可改进#6、2026-12-02#可改进#1）第四窗回访，观察挂起。已核实事实：全部样本占比与 model 字段按档案双源核对一致；1796154304 的 manifest 字段证实其为限流终局续跑形态（writeoff 锚续审）而非全仓审查——占比与轮数结构性低于全仓形态（上窗全仓 2309 轮 49.2% vs 本窗续审 681 轮 5.6%），不可作为纪律节生效或失效的证据。与存量关系：evo-add-review-lane-text-turn-convergence 已归档入库；止损判据（连续 3 轮占比无压降转模型对照）对 code-review 全仓形态的计数本窗不推进也不归零（无样本），code-fix 半边持续低位。结论：本窗如实记录观察挂起，处置条件留待下窗全仓样本复验；本条为观察留痕，零代码动作。
   - 建议：下窗夜审若恢复全仓形态且占比 ≥45%，按止损判据对 code-review 车道转模型版本对照处置（按 run_metrics 的 model 字段出对照报告），不在提示词层继续迭代；code-fix 半边维持观察。
+
+## 2026-12-04
+### 知识真相源
+- [ ] knowledge-distill 重试：归档 docs-impact-declaration — run 失败: claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window. [claude-code:unrecognized_model] {"model":"glm-5.3-flash","query_source":"sdk"}；拒识形态 unrecognized_model（生效模型名 glm-5.3-flash，显式传名仍被拒属确定性失败），不重试
