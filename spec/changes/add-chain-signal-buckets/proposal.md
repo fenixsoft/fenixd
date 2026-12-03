@@ -37,7 +37,7 @@
 
 ### R3 读侧注册表回退（双通道补全）
 
-`core/dashboard/data/admin_alerts.py` 新增单点助手：记录 dict 的 `choices` 键缺失或为 None 时注入 `choices_for(signal_type)` 非空结果（视图级拷贝、不落盘）；**显式 `[]` 不回退**（对齐 alert-resolve 先例 code-review item 9c88822928cb：发射点注册表为空快照=本意不可裁决，后注册不追溯放行）。应用两处：`alerts_overview`（`merged` 派生三视图前，告警记录页签即时浮现）与 `chain_overview`（escalations 派生 queue 前，人工队列即时浮现）。
+`core/dashboard/data/admin_alerts.py` 新增单点助手：记录 dict 的 `choices` 键缺失或为 None 时注入 `choices_for(signal_type)` 非空结果（视图级拷贝、不落盘）；**显式 `[]` 不回退**（对齐 alert-resolve 先例 code-review item 9c88822928cb：发射点注册表为空快照=本意不可裁决，后注册不追溯放行）。应用两处：`alerts_overview`（未处理视图派生前应用、已解决视图不注入——对齐 spec 约束与 tasks 2.1 口径，告警记录页签即时浮现）与 `chain_overview`（escalations 派生后、auto_exec 投影后、queue 推导前的精确窗口，人工队列即时浮现——窗口理由见 design D3）。
 
 ### R4 知识页口径分离语义（最小治理）
 

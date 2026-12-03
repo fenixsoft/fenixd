@@ -22,7 +22,7 @@ scenario_defect_reroute_exhausted 的选项集直接对齐两发射点 `recommen
 
 候选位对比：
 
-- **数据层单点助手（选定）**：`core/dashboard/data/admin_alerts.py` 新增 `_with_registry_choices(records)`（命名随实现），`alerts_overview` 在未处理视图派生前、`chain_overview` 在 escalations 派生（queue 由此继承）前各调用一次。覆盖面天然完整：`/api/alerts` 聚合与单项目读路径都经 `alerts_overview` 或同源记录派生，`/api/chain` 经 `chain_overview`。
+- **数据层单点助手（选定）**：`core/dashboard/data/admin_alerts.py` 新增 `_with_registry_choices(records)`（命名随实现），`alerts_overview` 在未处理视图派生前、`chain_overview` 在 escalations 列表派生后、auto_exec 投影后、queue 推导前的精确窗口各调用一次。chain_overview 窗口 MUST NOT 再提前：escalations 元素为 `dict(rec)` 拷贝、queue 为其同对象子集自然继承（注入不提前也可见），而 auto_exec 投影经 `extract_recommended_choice`（core/admin_auto_exec.py:227，判据①候选集取记录 `choices[]` 快照）读同一记录——提前注入会让存量滞留件的 auto_exec 推荐徽标从 None 误变为有推荐，策略引擎却读原始存储不执行，观测徽标与实际策略脱节（与 tasks 2.1「投影不受影响」注记同口径）。覆盖面天然完整：`/api/alerts` 聚合与单项目读路径都经 `alerts_overview` 或同源记录派生，`/api/chain` 经 `chain_overview`。
 - 前端回退（否决）：注册表在后端，前端无从取表；且需改 Select 渲染、队列过滤两处，点多易漏。
 - API 路由层注入（否决）：`_api_alerts`/`_api_chain` 各自重复注入，漏掉未来新增消费路由。
 
