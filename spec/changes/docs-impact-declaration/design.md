@@ -30,7 +30,7 @@ no_impact: <理由>        # 与前两项至少一项并存；两者皆空时必
 
 ### D2 机械校验点：晋升 lint 链第四项，复用 `_lint` fail-open 执行器
 
-- `core/deliverables.py` 新增 `lint_docs_impact(project_root, spec_name) -> list[str]`（签名约定对齐 `_lint` 执行器对 fn 的调用形态，与 `lint_declared`/`lint_tasks_parseable` 同族），内部经 `extract_docs_impact(proposal_text)` 提取。
+- `core/deliverables.py` 新增 `lint_docs_impact(spec_dir, project_root) -> list[str]`（签名 MUST 对齐 `_lint` 执行器对 fn 的实际调用形态 `getattr(deliverables, fn_name)(spec_dir, project_root)`，promotion.py:394，与 `lint_declared`/`lint_tasks_parseable` 同族 `(spec_dir, project_root)`；评审修正：原稿误写 `(project_root, spec_name)`，照此实现执行器会把 spec_dir/project_root 错位传入，撞上任务 1.3 ②「无 proposal.md 放行」致门静默空转），内部经 `extract_docs_impact(proposal_text)` 提取。
 - `promotion.py` 第 3 步并列第四项 `_lint_docs_impact`，违规消息前缀 `docs-impact 声明 lint 未通过：`，拼接段沿用 :265-293 既有违规汇聚模式。
 - **措辞纪律**：本文件 lint 消息前缀是 EventBus 唤醒匹配的字面量敏感面（:10-17 TASKS_LINT_MSG_PREFIX 注释警示的同类风险）——新前缀为独立字面量，不与 tasks 前缀共用拼接，注释显式登记「全库唯一生成点」。
 - 校验基准 = 主树（proposal 阶段无实现分支）；fail-open 语义沿用执行器（lint 自身异常非阻塞放行 + WARNING 留痕）；块缺失/结构非法是确定性判定而非故障，照样违规。
@@ -57,6 +57,14 @@ platform-port-observability-checklist 刻意不落模板与 spec_gen（其约束
 
 `impacted_docs` 路径必须落在 `docs/help/` 下（P1 合并后含组目录前缀），`knowledge_pages` 必须落在 `spec/knowledge/` 下；越界路径判违规（防声明块变成任意文件存在性检查器）。路径不存在 → 违规并列出路径（起草期常见笔误的确定性拦截）。
 
+### D8 程序化生成通道：生成端补静态 no_impact 块（不做前缀豁免）
+
+存在两条不经 `schemas/spec-driven/templates/proposal.md` 的程序化 proposal 生成通道，模板为 Python 内硬编码四段（实测均无 Docs Impact 块）：`core/code_review.py` `_proposal_md`（约 :3059，审查发现机械生成 `fix-cr-<slug>` SPEC）与 `core/pm_engine/family.py` `_do_legacy_fix_spec_bug_found`（约 :229，验证失败生成 `fix-{parent}`/`fix-fix-*` SPEC）。两者流经 promote_drafted（先例：promotion.py:435-437 title 门正是为此豁免 `fix-cr-`）。截止常量落值后若无处置，两条自动修复链生成的每个 SPEC 都会被本门拦下，陷入 30 分钟晋升重试循环直至人工补块。
+
+处置：**生成端补块**——两个模板各内置一个静态 `## Docs Impact` 块，`impacted_docs`/`knowledge_pages` 空数组 + 非空 `no_impact` 常量理由（「程序化生成 SPEC，无起草者判断影响面，文档同步由 docs-sync-gates 收尾自检兜底」）。机械 SPEC 由此显式落字、满足「不允许缺块」义务，门的语义无缺口；真实影响面由五层机制的闸门层（docs-sync-gates 收尾自检）覆盖。
+
+Alternatives（弃）：**名称前缀豁免**（对齐 title 门 `fix-cr-` 先例）——`fix-cr-` 精确豁免遗漏 family 通道；`fix-` 泛前缀豁免扩大绕门面（任意手工 SPEC 以 fix- 开头即可跳门），与 title 门「不豁免 `fix-*` 泛前缀」的保守立场相悖；且新程序化通道出现时须逐个登记豁免。生成端补块一次到位，后续新通道抄模板即合规。
+
 ## Risks / Trade-offs
 
 - [晋升链新增 lint 增加起草摩擦] → 模板骨架使合规成本≈填空；`no_impact` 给纯代码/纯机制类 SPEC 一行逃生口。
@@ -66,7 +74,7 @@ platform-port-observability-checklist 刻意不落模板与 spec_gen（其约束
 ## Migration Plan
 
 1. 落 `extract_docs_impact`/`lint_docs_impact` + 测试（纯增量，无行为变化）。
-2. 晋升链挂第四项 lint + 截止常量落值（合并日）——存量 SPEC 全豁免，线上零感知。
+2. 晋升链挂第四项 lint + 截止常量落值（合并日）+ D8 两处程序化模板补块同批落——存量 SPEC 全豁免、新生成 fix SPEC 自带合规块，无「门已上线而生成端未补」的窗口期，线上零感知。
 3. 模板骨架 + docs-map 知识页——此后新起草的 SPEC 自然带块。
 
 ## Open Questions

@@ -26,6 +26,11 @@
 - **WHEN** 声明块三项全空、或 yaml 不可解析、或 `impacted_docs` 含 `docs/help/` 与 `spec/knowledge/` 之外的路径
 - **THEN** lint 返回非空违规，逐条列出问题路径与期望形态
 
+#### Scenario: 程序化生成的 fix SPEC 自带合规声明块
+
+- **WHEN** 程序化生成通道（`core/code_review.py` `_proposal_md` 产出的 `fix-cr-*`、`core/pm_engine/family.py` `_do_legacy_fix_spec_bug_found` 产出的 `fix-{parent}`）生成 proposal.md
+- **THEN** 产物内置 `## Docs Impact` 声明块，`no_impact` 为非空常量理由（design D8），`extract_docs_impact` 返回非 None、`lint_docs_impact` 零违规；程序化 SPEC 不以名称前缀豁免于本门
+
 ### Requirement: docs-impact 晋升 lint 门
 
 `core/pm_engine/promotion.py` `promote_drafted` 的晋升 lint 步骤 MUST 并列第四项 docs-impact 校验（复用 `_lint` fail-open 执行器，fn 名解析自 `core.deliverables` 模块）。存在违规时晋升被拦，违规消息以 `docs-impact 声明 lint 未通过：` 为前缀汇入既有违规通道；该前缀为本文件独立字面量（全库唯一生成点，EventBus 唤醒匹配敏感面）。注册日期早于截止常量的 SPEC MUST 全数豁免（lint 返回空）；`.spec.yaml` 缺 `created` 或不可解析时按未豁免处理。

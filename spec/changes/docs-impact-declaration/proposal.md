@@ -9,6 +9,7 @@
 ## What Changes
 
 - proposal 模板（`schemas/spec-driven/templates/proposal.md`）新增 `## Docs Impact` 段与 fenced yaml 声明块骨架：`impacted_docs`（受影响 docs/help 篇目路径）、`knowledge_pages`（受影响知识页路径）、`no_impact`（显式无影响理由），三者语义为「必须声明，包括声明无影响」。
+- 两条程序化 proposal 生成通道（`core/code_review.py` `_proposal_md` 的 `fix-cr-*`、`core/pm_engine/family.py` `_do_legacy_fix_spec_bug_found` 的 `fix-{parent}`，硬编码模板不经 schemas/ 模板文件）各内置静态 `no_impact` 声明块——机械生成 SPEC 同样落字满足「不允许缺块」，不做名称前缀豁免（design D8）。
 - `core/deliverables.py` 新增纯函数 `extract_docs_impact` / `lint_docs_impact`：从 proposal.md 提取声明块，校验结构合法性与声明路径在主树存在性；内置注册日期截止常量，截止前注册的存量 SPEC 一律豁免（零豁免棘轮，自到期无持久豁免清单）。
 - `core/pm_engine/promotion.py` 晋升链挂第四项 lint（`_lint_docs_impact`，复用 `_lint` fail-open 执行器），缺块/结构非法/路径不存在拦截 drafted→ready 晋升。
 - 知识域 docs-help 新增 `docs-map.md` 能力面→帮助文档映射表（起草时的查表依据，纯参考，lint 不消费）。
@@ -24,7 +25,7 @@
 
 ## Impact
 
-- 代码：`core/deliverables.py`（新增提取与 lint 纯函数）、`core/pm_engine/promotion.py`（晋升 lint 链第四项）、`schemas/spec-driven/templates/proposal.md`（模板骨架）。
+- 代码：`core/deliverables.py`（新增提取与 lint 纯函数）、`core/pm_engine/promotion.py`（晋升 lint 链第四项）、`core/code_review.py` 与 `core/pm_engine/family.py`（程序化生成模板补静态声明块，design D8）、`schemas/spec-driven/templates/proposal.md`（模板骨架）。
 - 知识：`spec/knowledge/domains/docs-help/docs-map.md`（新建映射表）、`spec/knowledge/domains/docs-help/_domain.md`（索引行）。
 - 测试：`tests/test_docs_impact.py`（新建）。
 - 行为影响面：截止日常量设定后，所有新注册 SPEC 的 drafted→ready 晋升需通过声明校验；存量在飞 SPEC（含 fix-help-center-delivery / restructure-help-docs-ia / expand-help-docs-coverage-ux）经截止豁免不受影响。
