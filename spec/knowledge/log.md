@@ -302,3 +302,4 @@
 ## [2026-12-03 11:30 UTC+8] distill | restructure-help-docs-ia（第 1 轮，自动提交落库，折叠入库 2 条）
 ## [2026-12-03 15:00 UTC+8] distill | expand-help-docs-coverage-ux（第 1 轮，自动提交落库）
 ## [2026-12-03 23:47 UTC+8] distill | docs-claims-tests（第 1 轮，自动提交落库）
+## [2026-12-04 00:03 UTC+8] distill | docs-impact-declaration 失败：claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tokens
