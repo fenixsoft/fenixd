@@ -1,7 +1,7 @@
 # web_runner 断言求值时机分层与视图快照归因
 
 <!-- knowledge: capability=web-runner-assertion-eval rev=1
-     sources=spec/changes/evo-web-runner-assertion-eval-timing -->
+     sources=spec/archive/2026-12-03-evo-web-runner-assertion-eval-timing -->
 
 web_runner 验证引擎的断言求值编排规则：交互可用性类断言在视图切换感知的求值窗口内即时求值，流程级断言保持后置统一求值；交互断言失败载荷附视图快照供 judge 归因。
 
@@ -22,4 +22,4 @@ web_runner 验证引擎的断言求值编排规则：交互可用性类断言在
 
 ## 溯源
 
-- 2026-11-16 evo-web-runner-assertion-eval-timing（spec/changes/evo-web-runner-assertion-eval-timing/） — 新增本页：断言求值时机按类型分层（交互桶视图切换感知求值窗口、流程桶后置不变）、全程不可见回退后置、交互断言失败载荷视图快照归因。背景：断言批后置统一求值使导航切视图类场景的 no_click_interception 在错误视图下求值，同族误报跨轮再生 3 例、耗 rerun 修复轮 ≥3。
+- 2026-11-16 evo-web-runner-assertion-eval-timing（spec/archive/2026-12-03-evo-web-runner-assertion-eval-timing/） — 新增本页：断言求值时机按类型分层（交互桶视图切换感知求值窗口、流程桶后置不变）、全程不可见回退后置、交互断言失败载荷视图快照归因。背景：断言批后置统一求值使导航切视图类场景的 no_click_interception 在错误视图下求值，同族误报跨轮再生 3 例、耗 rerun 修复轮 ≥3。
