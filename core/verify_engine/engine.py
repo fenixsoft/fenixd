@@ -197,6 +197,28 @@ class VerifyEngine:
                     acceptance_errors.append(
                         f"场景[{i}] dict 解析失败: {type(e).__name__}: {e}"
                     )
+            elif hasattr(s, "to_dict"):
+                # 跨代际场景对象机械收编（admin 修 2026-12-03 docs-sync-gates）：
+                # 常驻进程 _reload_verify_engine_modules 热重载会在验证轮入口
+                # 重绑 TestScenario 类对象；并发验证轮在重载前装载的旧代际实例
+                # 对本代类 isinstance 恒 False 且 type 名相同——落入下方 else
+                # 被整批静默跳过，引擎以 0 场景产出「场景集为空」假环境错误
+                # （实证：2026-12-03 docs-sync-gates 与 add-chain-signal-buckets
+                # 并发验证轮，即 pipeline.py 窄竞窗注记 9a936cc6529d 的静默跳过
+                # 变体，非异常变体）。凡携带 to_dict 的场景形对象一律收编：
+                # 经 to_dict→from_dict 以本代类重建，走与 dict 分支同一解析
+                # 容错与下方验收门出口，不弱化任何校验。
+                self.logger.warning(
+                    "verify_engine",
+                    f"场景[{i}] 跨代际 TestScenario 对象（热重载类身份失配），"
+                    "经 to_dict 重建收编",
+                )
+                try:
+                    normalized.append(TestScenario.from_dict(s.to_dict()))
+                except Exception as e:
+                    acceptance_errors.append(
+                        f"场景[{i}] 跨代际对象解析失败: {type(e).__name__}: {e}"
+                    )
             else:
                 self.logger.warning(
                     "verify_engine",

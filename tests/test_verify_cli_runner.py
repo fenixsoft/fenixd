@@ -306,6 +306,41 @@ class TestEngineCliDispatch(unittest.TestCase):
         self.assertNotIn("web", engine._runners)
         self.assertIsNone(engine.browser)
 
+    def test_engine_rescues_cross_generation_scenario_objects(self):
+        """跨代际场景对象机械收编（admin 修 2026-12-03 docs-sync-gates）。
+
+        常驻进程热重载（_reload_verify_engine_modules）重绑 TestScenario 类
+        对象后，并发验证轮在重载前装载的旧代际实例对本代类 isinstance 恒
+        False 且 type 名相同——修复前整批静默跳过，引擎以 0 场景产出
+        「场景集为空」假环境错误；修复后凡携带 to_dict 的场景形对象经
+        to_dict→from_dict 以本代类重建收编，照常执行与验收。
+        """
+        real = Scenario.from_dict({
+            "id": "c1", "kind": "cli",
+            "steps": [{"action": "run", "command": "true"}],
+            "assertions": [{"type": "exit_code", "expected": 0}],
+        })
+
+        class TestScenario:  # 同名不同源：模拟热重载前的旧代际类
+            def __init__(self, src):
+                self._src = src
+
+            def to_dict(self):
+                return self._src.to_dict()
+
+        stale = TestScenario(real)
+        self.assertNotIsInstance(stale, Scenario)
+        engine = self._engine()
+        report = asyncio.run(engine.run([stale]))
+        self.assertEqual(report["summary"]["total"], 1)
+        self.assertEqual(report["summary"]["passed"], 1)
+
+    def test_engine_still_skips_true_non_scenario_objects(self):
+        """无 to_dict 的真非场景对象维持既有跳过语义（收编分支不放宽校验面）。"""
+        engine = self._engine()
+        report = asyncio.run(engine.run(["not-a-scenario"]))
+        self.assertEqual(report["summary"]["total"], 0)
+
     def test_cli_layer3_failure_is_fail(self):
         """CLI 第 3 层断言失败 → fail（进入 product-bug 归因管道）。"""
         scenarios = [
