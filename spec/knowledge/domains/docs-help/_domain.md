@@ -14,4 +14,5 @@
 | [help-doc-registry-guard](help-doc-registry-guard.md) | HELP_DOC_ORDER 注册守卫（docs/help 递归全集与阅读动线清单双向机械一致，漏登/幽灵登记即构建失败） | 2026-12-03 11:25 |
 | [docs-safeguards-chapter](docs-safeguards-chapter.md) | 治理与保障文档篇（保障机制 + 调度治理规则同篇两节） | 2026-12-03 11:25 |
 | [docs-lint](docs-lint.md) | 帮助文档机械检查器（五项检查：链接/锚点 slug 双端同源/图片/哨兵双写/知识页符号；零违规基线与哨兵伴随维护口径；llms.txt --check 同门接入） | 2026-12-03 11:18 |
+| [docs-map](docs-map.md) | 能力面→帮助文档映射表（起草时查表填 docs-impact 声明块；纯参考、lint 不消费、映射质量归评审门） | 2026-12-03 14:00 |
 | [help-docs-improvement-baseline](help-docs-improvement-baseline.md) | 帮助文档改进基线（缺口清单与改进主线） | 2026-12-03 09:29 |

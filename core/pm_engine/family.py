@@ -226,6 +226,14 @@ class FamilyGovernor:
         # 派单指纹段（随单附指纹，1.1）：仅在有基线时注入（含段标题），
         # 无基线零注入（legacy 链模板零变化）
         _fp_section = self._repair_claim_fingerprint_section(parent_spec_name)
+        # Docs Impact 静态声明块（docs-impact-declaration D8）：程序化生成
+        # 通道不经 schemas/ 模板，截止常量落值后若无处置，每个 fix-{parent}
+        # SPEC 都会被晋升 docs-impact 门拦下陷入晋升重试循环——生成端补块
+        # 一次到位，不做名称前缀豁免（泛前缀扩大绕门面）。no_impact 静态
+        # 理由单源 core.deliverables.DOCS_IMPACT_NO_IMPACT_REASON（code_
+        # review 通道同文案，延迟导入防循环导入）。
+        from core.deliverables import DOCS_IMPACT_NO_IMPACT_REASON
+
         proposal = (
             f"# Proposal: 修复 {parent_spec_name} 验证发现的缺陷\n\n"
             f"## Why\n\n"
@@ -240,7 +248,13 @@ class FamilyGovernor:
             f"{_fp_section}"
             f"## Impact\n\n"
             f"- **代码**：按复核结论修复场景缺陷或真实产品缺陷\n"
-            f"- **行为**：修复后，父 SPEC 验证报告中失败的场景应转为通过\n"
+            f"- **行为**：修复后，父 SPEC 验证报告中失败的场景应转为通过\n\n"
+            f"## Docs Impact\n\n"
+            f"```yaml\n"
+            f"impacted_docs: []\n"
+            f"knowledge_pages: []\n"
+            f"no_impact: {DOCS_IMPACT_NO_IMPACT_REASON}\n"
+            f"```\n"
         )
         # 收尾任务按仓库形态适配：`npm run build` 与 `scripts/package.sh` 是
         # 早期浏览器扩展项目的收尾流程，对无 package.json 的项目（如纯 Python）

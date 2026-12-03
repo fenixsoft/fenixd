@@ -3059,6 +3059,10 @@ def _unique_deliverable_paths(items: List[dict]) -> List[str]:
 
 
 def _proposal_md(name: str, items: List[dict]) -> str:
+    # Docs Impact 静态声明块的理由单源（docs-impact-declaration D8）；延迟
+    # 导入防循环导入（deliverables 为纯函数模块，导入期无回环）
+    from core.deliverables import DOCS_IMPACT_NO_IMPACT_REASON
+
     lines = [
         "## Why",
         "",
@@ -3092,6 +3096,20 @@ def _proposal_md(name: str, items: List[dict]) -> str:
         "## Impact",
         "",
         "- 修改 `## Deliverables` 声明段所列文件。",
+        "",
+        # Docs Impact 静态声明块（docs-impact-declaration D8）：程序化生成
+        # 通道不经 schemas/ 模板，截止常量落值后若无处置，每个 fix-cr-* SPEC
+        # 都会被晋升 docs-impact 门拦下陷入晋升重试循环——生成端补块一次
+        # 到位，不做名称前缀豁免（泛前缀扩大绕门面）。no_impact 静态理由
+        # 单源 core.deliverables.DOCS_IMPACT_NO_IMPACT_REASON（family 通道
+        # 同文案，延迟导入防循环导入）。
+        "## Docs Impact",
+        "",
+        "```yaml",
+        "impacted_docs: []",
+        "knowledge_pages: []",
+        f"no_impact: {DOCS_IMPACT_NO_IMPACT_REASON}",
+        "```",
         "",
     ]
     return "\n".join(lines)
