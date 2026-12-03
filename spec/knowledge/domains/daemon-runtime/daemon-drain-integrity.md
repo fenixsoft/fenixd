@@ -1,7 +1,7 @@
 # daemon 启动终态补写与排水一致性
 
 <!-- knowledge: capability=daemon-drain-integrity rev=4
-     sources=spec/archive/2026-09-12-fix-daemon-lifecycle-races,spec/archive/2026-10-04-evo-supervisor-drift-log-dedup,spec/knowledge/_inbox/done/distill-econnreset-misattrib-recover-sweep-race.md,spec/changes/evo-fix-supervisor-drift-alert-pid-liveness-gate -->
+     sources=spec/archive/2026-09-12-fix-daemon-lifecycle-races,spec/archive/2026-10-04-evo-supervisor-drift-log-dedup,spec/knowledge/_inbox/done/distill-econnreset-misattrib-recover-sweep-race.md,spec/archive/2026-12-03-evo-fix-supervisor-drift-alert-pid-liveness-gate -->
 
 daemon 在启动窗口内自证运行记录完整、并核对自身与 supervisor 的排水配置一致，防止 SIGKILL 遗留的 run 永久悬挂「在跑」、排水被静默截断；自检告警落项目日志经窗口去重防重启刷屏。
 
@@ -24,4 +24,4 @@ daemon 在启动窗口内自证运行记录完整、并核对自身与 superviso
 - 2026-09-12 fix-daemon-lifecycle-races（spec/archive/2026-09-12-fix-daemon-lifecycle-races） — 新增启动时终态补写扫描、supervisor SIGKILL 等待窗口自报与 drain 窗口一致性自检
 - 2026-10-04 evo-supervisor-drift-log-dedup（spec/archive/2026-10-04-evo-supervisor-drift-log-dedup） — 排水一致性自检告警的 PROJECT_LOG 追加新增 60 分钟跨重启窗口去重（AdminStore 状态承载、族级键判定、命中留痕、状态源不可用降级照常追加）
 - 2026-11-04 distill-econnreset-misattrib-recover-sweep-race（spec/knowledge/_inbox/done/distill-econnreset-misattrib-recover-sweep-race.md） — 折叠恢复重派先于启动清扫的顺序缺口：初始化尾部 recover_pending 派发的新 run 被清扫毫秒级误补 interrupted，含判读签名（同秒终态补写、顶层副本重试续写触发保留告警）
-- 2026-11-16 evo-fix-supervisor-drift-alert-pid-liveness-gate（spec/changes/evo-fix-supervisor-drift-alert-pid-liveness-gate） — 漂移分支改经 pid 存活门控分级（存活降级 info 伴生通道、死亡/复用维持残留 warning）、伴生 info 条目纳入窗口去重与 ℹ️ 留痕、去重标记记录按轮次形态分叉 severity 与 recommended_action；判定矩阵由 supervisor-hosting 能力页承载
+- 2026-11-16 evo-fix-supervisor-drift-alert-pid-liveness-gate（spec/archive/2026-12-03-evo-fix-supervisor-drift-alert-pid-liveness-gate） — 漂移分支改经 pid 存活门控分级（存活降级 info 伴生通道、死亡/复用维持残留 warning）、伴生 info 条目纳入窗口去重与 ℹ️ 留痕、去重标记记录按轮次形态分叉 severity 与 recommended_action；判定矩阵由 supervisor-hosting 能力页承载

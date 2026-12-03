@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-11-27 18:25 UTC+8
+> 最后更新：2026-12-03 09:38 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -9,13 +9,13 @@
 
 > 分组与编号为**纯导航层展示**：域 slug、目录名与机器接口不变；组归属由蒸馏 run 维护，重组须用户定调。
 
-### 1 项目与规格（4 域 · 43 能力）
+### 1 项目与规格（4 域 · 44 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
 | 1.1 | [project-management](domains/project-management/_domain.md) | 项目的发现接入、描述信息与生命周期控制（daemon 启停 systemctl 双轨/软删除）。含项目初始化骨架播种与针对 SPEC 的冻结/删除停止语义。 | 8 | 2026-11-27 17:28 |
 | 1.2 | [planning-generation](domains/planning-generation/_domain.md) | SPEC 的原生生成链路：从需求澄清到 proposal/design/tasks 成文。planner 出题阶段的产物硬门、契约情报与性能治理同属此域。 | 6 | 2026-10-03 04:59 |
-| 1.3 | [ui-prototyping](domains/ui-prototyping/_domain.md) | 界面原型确认环：SPEC 起草阶段用「真组件、假数据」的高保真原型对齐界面意图，浏览器批注迭代至批准入库。批准后以双通道契约约束后续 AI 实现与评审（原型纯视觉参照、无约束力），原型控制台 vendor DEV 警告非缺陷判读。 | 3 | 2026-11-10 14:28 |
+| 1.3 | [ui-prototyping](domains/ui-prototyping/_domain.md) | 界面原型确认环：SPEC 起草阶段用「真组件、假数据」的高保真原型对齐界面意图，浏览器批注迭代至批准入库。批准后以双通道契约约束后续 AI 实现与评审（原型纯视觉参照、无约束力），原型控制台 vendor DEV 警告非缺陷判读；任意 http(s) 活页 URL 的界面调试批注环（fenix-ui-debug，dashboard 反向代理同源接入）同在此域。 | 4 | 2026-12-03 09:17 |
 | 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 中文标题（display name）也在此域。 | 26 | 2026-11-16 21:55 |
 
 ### 2 执行车道（6 域 · 185 能力）
@@ -29,7 +29,7 @@
 | 2.5 | [code-review-lane](domains/code-review-lane/_domain.md) | 周期性代码审查车道：注册/调度（夜间静默窗跨窗顺延）、scope 两档、分片直写落盘、进度聚合与停滞看门狗。审查发现台账与质量分面（快照核销/三态分派）、发现转修复 SPEC 生成、全仓审查并发约束与 429 三层节流（缺省降档/跨 run 记忆折减/run 内记忆条款）与限流终局续跑、覆盖缺口终态降格与续审武装（批次计划声明收尾对账）、重启排水 checkpoint 旗标批边界响应与 writeoff 锚即时续审。实现期收尾 ocr 审查（异步车道 + join 门）及其配置调优。 | 20 | 2026-11-27 17:55 |
 | 2.6 | [code-fix-lane](domains/code-fix-lane/_domain.md) | 缺陷修复车道：两路激活与批循环编排、批内并行处置、批收尾回归门与失败明细映射。合并门纯标记放行与弃件留证、回归异常熔断与零失败面收口、修复批自愈重试预算分档、disabled 终态收口双面登记（告警+todo、判重与重触发窗口重置）。合回冲突定向救回、夜间静默窗投递守卫、审查发现分级修复节奏与链安全停车程序同在此域。 | 30 | 2026-11-27 17:55 |
 
-### 3 运行时与守护（6 域 · 130 能力）
+### 3 运行时与守护（6 域 · 131 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
@@ -37,8 +37,8 @@
 | 3.2 | [harness-integration](domains/harness-integration/_domain.md) | 多 harness 接入：以进程边界为唯一接缝（SpawnSpec 进、归一化事件出），把「换 harness」收窄为「实现 adapter + 部署注册」。HarnessAdapter 协议与 claude 字节级平移、fenix-dsh Bundle 与 DshAdapter 事件投影、切换治理、dsh web 会话组织（分组判据/registry 写约束/归档 API 通道/会话流 append 闸）、dsh-web 重启对在飞会话 turn 的 dispose 语义与会话内自重启禁令，与 fenixd 侧会话自动卫生（确定性标题/run 终态多 attempt 全量归档）。run jsonl 以 claude stream-json 形状为唯一 canon；CLAUDE_PID watchdog 为显式豁免面。 | 9 | 2026-11-27 17:42 |
 | 3.3 | [run-resilience](domains/run-resilience/_domain.md) | 运行守护与失败韧性：超时监督与挂死判别、失败分类与错误归因降噪、失败计数与预算分档。运行清扫、重派循环治理、诚实退出收敛、状态写原子性与幂等、孤儿态探测（含纯归因停泊豁免）、纯归因停泊与恢复重派防重放、CLI 重试退避与环境阻塞止损。arbiter 车道故障分级（infra/judgment）与前置自检复位也在此域。 | 32 | 2026-11-16 23:57 |
 | 3.4 | [recovery-continuity](domains/recovery-continuity/_domain.md) | 中断恢复与续做：daemon 中断、停机与重启后的完整恢复链——现场保全、保留分支续做、存活核验、遗留处置。恢复监视告警、取消保持恢复与验证断点。 | 15 | 2026-11-17 08:43 |
-| 3.5 | [daemon-runtime](domains/daemon-runtime/_domain.md) | daemon 进程生命周期、单例与托管链、启动序列与排水语义、计划内重启排水窗与在飞 run 保护（checkpoint 旗标批边界响应、writeoff 锚即时续审）。托管链 systemd 承载层（unit 安装、on-failure 重启策略与 supervisor 退出码协议、EnvironmentFile 环境承载与捕获 PATH 卫生）同属此域。结构化日志单事件读写治理。宿主环境已知脆弱面登记。Windows 原生承载链（PowerShell 安装链、安装链可观测性与制品骨架完整性、harness CLI 解析单源与确定性 spawn 失败分类、服务环境注入与自检、dockur 过机验收通道与双平台 CI）也在此域。框架与插件自动更新闭环（版本发现、周期检查、一键换装与回滚、源码形态降级）也在此域。 | 20 | 2026-11-27 17:42 |
-| 3.6 | [worktree-vc](domains/worktree-vc/_domain.md) | 实现工作树的隔离、播种、回读与卫生：spec 锁终态释放与陈锁清扫、已合并分支宽限期自动回收、分支基线解析单源口径、冻结 spec 清理豁免。实现分支合回主树与推送的全生命周期纪律（推送 git 子进程凭证双腿确定性、推送 git 环境预检 N/A 终局短路、done 态退避周期扫描续推、推送交付完整性守护 tip 前进断言与启动领先对账）；主树 WIP 占用归因单源、周期盘点与滞留升级、untracked 散件自动认领、白名单文件脱落巡检、升级告警指纹入库认领自动核销。 | 35 | 2026-11-27 17:36 |
+| 3.5 | [daemon-runtime](domains/daemon-runtime/_domain.md) | daemon 进程生命周期、单例与托管链、启动序列与排水语义、计划内重启排水窗与在飞 run 保护（checkpoint 旗标批边界响应、writeoff 锚即时续审）。托管链 systemd 承载层（unit 安装、on-failure 重启策略与 supervisor 退出码协议、EnvironmentFile 环境承载与捕获 PATH 卫生）同属此域。结构化日志单事件读写治理。宿主环境已知脆弱面登记。Windows 原生承载链（PowerShell 安装链、安装链可观测性与制品骨架完整性、harness CLI 解析单源与确定性 spawn 失败分类、服务环境注入与自检、dockur 过机验收通道与双平台 CI）也在此域。框架与插件自动更新闭环（版本发现、周期检查、一键换装与回滚、源码形态降级、镜像下载通道、编排进程韧性与救援兜底）也在此域。 | 23 | 2026-12-03 09:23 |
+| 3.6 | [worktree-vc](domains/worktree-vc/_domain.md) | 实现工作树的隔离、播种、回读与卫生：spec 锁终态释放与陈锁清扫、已合并分支宽限期自动回收、分支基线解析单源口径、冻结 spec 清理豁免。实现分支合回主树与推送的全生命周期纪律（推送 git 子进程凭证双腿确定性、推送 git 环境预检 N/A 终局短路、done 态退避周期扫描续推、推送交付完整性守护 tip 前进断言与启动领先对账）；主树 WIP 占用归因单源、周期盘点与滞留升级、untracked 散件自动认领、白名单文件脱落巡检、升级告警指纹入库认领自动核销；交互会话主树 git 操作纪律（并发会话 stash 污染防线）。 | 36 | 2026-12-03 09:17 |
 
 ### 4 模型与成本（2 域 · 36 能力）
 
@@ -51,8 +51,8 @@
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 5.1 | [dashboard-frontend](domains/dashboard-frontend/_domain.md) | 跨项目仪表盘前端。覆盖现产六页（概览/项目列表/SPEC 详情/配置/运维/帮助）与指挥中心的页面规则、全站统一标题栏与 chrome 染色、全站浅/深双主题（三档偏好缺省跟随系统、首帧防闪烁、嵌入宿主跟随、token 单源、ProLayout 主色族 scope 按档切双通道）、全站界面语言中英双语（三档语言偏好缺省跟随系统、首帧语言防闪烁、en 目录 zh spread 回退、三层消息面单源边界、后端组装标签路由层翻译与目录键登记守卫、嵌入态宿主跟随）、antd 表格与滚动纪律、行内弹层点击与行级导航隔离（portal 合成事件冒泡）、移动端卡片流编排、SPEC 状态标签（含 blocked 处置相位三态）。另有 dsh 面板桥集成（嵌入挂载/工作区行项目导航含上游断供静默分支与陈旧会话判读/右缘页签直达/设置停靠/插件宿主偏好跟随的 cordis 服务闸）、dsh web 访问面（入口账号密码登录、连接基线、设置 UI 契约、侧栏同款新会话按钮、非安全上下文剪贴板写降级）、Bento 磁贴视觉条款（12px 圆角、跨域镜像不引用）与帮助文档体系。 | 52 | 2026-11-27 17:49 |
-| 5.2 | [dashboard-platform](domains/dashboard-platform/_domain.md) | 跨项目 Web 仪表盘的服务端与平台层：独立服务进程、实例生命周期（常驻承载唯一支点=unit、双轨重启协议）、增量数据管线。按需生成类任务与指挥中心聚合同属此域。 | 16 | 2026-11-27 17:16 |
+| 5.1 | [dashboard-frontend](domains/dashboard-frontend/_domain.md) | 跨项目仪表盘前端。覆盖现产六页（概览/项目列表/SPEC 详情/配置/运维/帮助）与指挥中心的页面规则、全站统一标题栏与 chrome 染色、全站浅/深双主题（三档偏好缺省跟随系统、首帧防闪烁、嵌入宿主跟随、token 单源、ProLayout 主色族 scope 按档切双通道）、全站界面语言中英双语（三档语言偏好缺省跟随系统、首帧语言防闪烁、en 目录 zh spread 回退、三层消息面单源边界、后端组装标签路由层翻译与目录键登记守卫、嵌入态宿主跟随）、antd 表格与滚动纪律、行内弹层点击与行级导航隔离（portal 合成事件冒泡）、移动端卡片流编排、SPEC 状态标签（含 blocked 处置相位三态）。另有 dsh 面板桥集成（嵌入挂载/工作区行项目导航含上游断供静默分支与陈旧会话判读/右缘页签直达/设置停靠/插件宿主偏好跟随的 cordis 服务闸）、dsh web 访问面（入口账号密码登录、连接基线、设置 UI 契约、侧栏同款新会话按钮、非安全上下文剪贴板写降级）、Bento 磁贴视觉条款（12px 圆角、跨域镜像不引用）与帮助文档体系。 | 52 | 2026-12-03 09:35 |
+| 5.2 | [dashboard-platform](domains/dashboard-platform/_domain.md) | 跨项目 Web 仪表盘的服务端与平台层：独立服务进程、实例生命周期（常驻承载唯一支点=unit、双轨重启协议）、增量数据管线、分块请求体解码派发。按需生成类任务与指挥中心聚合同属此域。 | 16 | 2026-12-03 09:23 |
 | 5.3 | [mobile-adaptation](domains/mobile-adaptation/_domain.md) | dashboard 前端在窄屏视口（<768px）下的适配规则：断点统一、信息密度、触控目标、渐进披露与越界布局优先。 | 8 | 2026-11-16 20:42 |
 
 ### 6 运维与自愈（2 域 · 62 能力）
@@ -71,12 +71,19 @@
 | 7.3 | [codebase-structure](domains/codebase-structure/_domain.md) | core 后端代码的结构组织与结构类重构纪律：包分层、门面转发契约、巨型类与超长函数拆分。平台抽象层（PAL 单点分发、POSIX syscall 零散落守卫、全库进程模型不变量与 win32 双后端）也在此域。 | 5 | 2026-11-16 20:55 |
 | 7.4 | [time-semantics](domains/time-semantics/_domain.md) | 全链时间语义：时间原语单源、时区分层约定（存储 aware UTC / 渲染本地）、naive 时间戳唯一解读策略。静态守卫防回潮（零豁免棘轮 + 已知红基线临时登记、epoch 日分桶 UTC 日桶口径）与存量调用点迁移稳态。 | 2 | 2026-11-27 17:55 |
 
-### 8 文档与知识（2 域 · 20 能力）
+### 8 文档与知识（2 域 · 22 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 8.1 | [docs-help](domains/docs-help/_domain.md) | 面向人类的框架使用文档体系：`docs/help/` 文档集的内容契约。Dashboard 帮助中心功能与保障机制专章。 | 5 | 2026-11-07 21:43 |
+| 8.1 | [docs-help](domains/docs-help/_domain.md) | 面向人类的框架使用文档体系：`docs/help/` 文档集的内容契约。Dashboard 帮助中心功能与保障机制专章（文档/图片伺服 API 与 HELP_DOC_ORDER 注册守卫）；对标调研产出的帮助文档改进基线也在此域。 | 7 | 2026-12-03 09:38 |
 | 8.2 | [knowledge-atlas](domains/knowledge-atlas/_domain.md) | 知识真相源（`spec/knowledge/`）子系统：目录契约（含代码锚点段与退役即删不墓碑）、归档蒸馏管线（含重试台账自动闭环）与 `_inbox/` 候选区回填管道、ADR 决策索引、项目知识页签与配置开关等机制能力。存量回填、周期体检（锚点目录级放行、待人工发现 todo 逐页登记）、退役 runbook、Graphify 关系图等维护车道与 index-first 消费纪律；真相源只装当前生效业务规则，归档 SPEC 承担历史职责，两者以溯源链接互指。 | 15 | 2026-11-27 18:17 |
+
+
+### 9 框架定位与对标（1 域 · 1 能力）
+
+| 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
+| --- | --- | --- | --- | --- |
+| 9.1 | [framework-positioning](domains/framework-positioning/_domain.md) | 框架对外定位口径与能力对标基线：独有领先支柱、系统性差距边与优先级需求清单的登记面，供立项排期与对外宣传检索。 | 1 | 2026-12-03 09:29 |
 
 
 ## 决策记录

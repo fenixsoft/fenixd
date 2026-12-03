@@ -1,5 +1,5 @@
 # 仪表盘服务
-> 最后更新：2026-11-27 17:16 UTC+8
+> 最后更新：2026-12-03 09:23 UTC+8
 
 跨项目 Web 仪表盘的服务端与平台层：独立服务进程、实例生命周期、增量数据管线、前端壳层基建、按需生成类任务与指挥中心聚合。
 
@@ -7,7 +7,7 @@
 
 | 能力页 | 简介 | 更新时间 |
 | --- | --- | --- |
-| [dashboard-server](dashboard-server.md) | dashboard 服务端（含 API 验证取证纪律：禁破坏性 POST、404 分层、真实项目名探测、fixture 实例配方；前端静态入口产物完整性：dist/index.html 缺失全站 404、pnpm build 重建免重启） | 2026-11-16 00:37 |
+| [dashboard-server](dashboard-server.md) | dashboard 服务端（含 API 验证取证纪律：禁破坏性 POST、404 分层、真实项目名探测、fixture 实例配方；前端静态入口产物完整性：dist/index.html 缺失全站 404、pnpm build 重建免重启；分块请求体解码派发：POST+chunked 解码、其余 TE 维持 411、恒 close_connection、远端报错本机不可复现先查非常规报文处置分支） | 2026-12-03 09:23 |
 | [fenix-dashboard-skill](fenix-dashboard-skill.md) | dashboard 技能入口 | 2026-11-05 04:11 |
 | [dashboard-instance-lifecycle](dashboard-instance-lifecycle.md) | dashboard 实例生命周期（端口接管豁免 unit/tmux 两支/看门狗、双向验证铁律、常驻承载唯一支点=unit 禁其它服务 cgroup 子进程形态（宿主服务重启连坐死亡无拉回、/api/projects 502 为上游死亡签名）、承载形态双轨重启协议 systemctl/respawn-window、陈旧进程判读含路由层 404/混代 500 签名、代码版本首次 import 固化与 ASCII 指纹取证） | 2026-11-27 17:16 |
 | [dashboard-push-restart](dashboard-push-restart.md) | pushed 终态自动重启 dashboard（内置 hook/去抖/unit 缺席静默跳过/逃生键/tmux 托管盲态与收口方向） | 2026-11-06 18:13 |
