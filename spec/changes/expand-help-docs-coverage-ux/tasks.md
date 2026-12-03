@@ -113,8 +113,8 @@
 
 ## 验证修复（原地打回第 2 轮）
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/expand-help-docs-coverage-ux/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/expand-help-docs-coverage-ux/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：断言与 SPEC help-center 小节目录联动契约逐条相符，确属产品缺陷——引擎 headless 环境平滑滚动动画停滞致落点迟到 3-4s 越过断言窗，高亮联动因落点缺席而缺席；探针证据 `.fenix/verify-evidence/expand-help-docs-coverage-ux/repair2-toc-convergence-guard.json`）
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（真实产品缺陷修产品代码：index.tsx scrollToAnchor 增收敛守卫——平滑优先，1.6s 未落 scrollMarginTop 上缘带即瞬时补落，高亮经既有 scroll→rAF 路径回正；场景文件零改动）
+- [x] 修复后重跑验证确认通过（真引擎 WebRunner 直驱冻结场景对修复后产物（worktree 重建 dist + 全新实例）5/5 pass，相邻 3 场景（搜索直达/上下篇切换/文档切换回归）防回归探针全 pass；探针签名=pass 与派单指纹 73556135dd51 不一致，matches_dispatch=false）
 - 派单失败指纹（受理比对基线）：help-toc-render-jump-highlight=73556135dd51
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
