@@ -41,7 +41,7 @@ fenixd 的诊断是：两堵墙同源，**没有事实源，所以慢；没有�
 |------|------|
 | **规格驱动开发（SDD）** | 需求澄清为 proposal / design / specs / tasks 四件套，验收标准先于实现冻结存档 |
 | **闭环验证** | 规划测试场景 → 零 LLM 引擎执行（web=真实浏览器 / api=HTTP / cli=进程）→ 带证据链裁决，未过原地打回 |
-| **多 Agent 协作** | 12 类 Agent 角色按状态机接力；简单需求走 fast-track 单 Agent 直达 |
+| **多 Agent 协作** | 14 类 Agent 角色按状态机接力；简单需求走 fast-track 单 Agent 直达 |
 | **文件即状态** | `.fenix/STATE.md` 是唯一状态真源，无数据库、无外部服务，天然可恢复 |
 | **预算与熔断** | 循环次数与花费全部有上限，耗尽即停靠等人工，绝不无限重试 |
 | **唯一人工门禁** | 全自动推进到 done，只有推送前需要你审批（`gates.approve_mode: auto` 时连这一步也可自动） |
@@ -166,7 +166,7 @@ gates:
 fenixd/
 ├── fenixd.py               # 守护进程主入口
 ├── core/                   # 核心模块：状态机 / PM Engine / AgentRunner / 验证引擎 / Dashboard 等
-├── agents/                 # 17 个 Agent 角色提示词模板（12 类运行时角色）
+├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/02-concepts.md）
 ├── skills/                 # 9 个 /fenix-* Claude Code 命令
 ├── dsh-bundle/             # DSH harness 适配层与事件投影
 ├── docs/help/              # 用户帮助文档（16 篇）与部署手册
