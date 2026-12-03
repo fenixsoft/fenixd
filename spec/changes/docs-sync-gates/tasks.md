@@ -42,5 +42,5 @@
 
 ## 6. 收尾自检
 
-- [ ] 6.1 `pytest tests/test_docs_sync_prompts.py` 通过；全量 pytest 无新增失败；确认主树 `scripts/docs_lint.py` 在场（前置依赖 expand-help-docs-coverage-ux 已落地，第三闸门非空转）
-- [ ] 6.2 `python3 .fenix/bin/fenix_spec.py status --change docs-sync-gates` 全 artifact done；Deliverables 逐文件对账
+- [x] 6.1 `pytest tests/test_docs_sync_prompts.py` 通过；全量 pytest 无新增失败；确认主树 `scripts/docs_lint.py` 在场（前置依赖 expand-help-docs-coverage-ux 已落地，第三闸门非空转）
+- [x] 6.2 `python3 .fenix/bin/fenix_spec.py status --change docs-sync-gates` 全 artifact done；Deliverables 逐文件对账
