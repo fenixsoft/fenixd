@@ -104,6 +104,61 @@ def _merge_auto_exec_fields(records: list, grace_minutes: int) -> list:
     return out
 
 
+def _with_registry_choices(records: list) -> list:
+    """渲染读侧注册表回退（add-chain-signal-buckets 2.1，双通道补全）。
+
+    「快照与实时解析双通道」此前只在 alert-resolve 执行面实现
+    （alert_routes.py：键缺失/None 回退 ``choices_for``、显式 ``[]`` 不
+    回退）；渲染读侧（告警记录页签 / 处置链人工队列）只读记录快照，
+    裁决桶登记前的存量滞留件在裁决面不可见。本助手把同一判别式补全到
+    视图派生（判别式与先例逐条对齐）：
+
+    - 记录 ``choices`` 键**缺失或为 None**（``isinstance(ch, list)`` 判别式
+      对齐 alert_routes.py 先例，MUST NOT ``or`` 判空混同）且
+      ``choices_for(signal_type)`` 非空 → 对 ``dict(rec)`` 防御拷贝注入
+      注册表选项副本；
+    - **显式 ``[]`` 不回退**（code-review item 9c88822928cb 同语义）：发射
+      时刻注册表为空的快照=本意不可裁决，事后登记不追溯放行；
+    - 记录已有列表值不动（快照优先，add-chain-signal-buckets design D5：
+      发射时刻裁决空间不漂移，注册表演进不追溯已发射件）；
+    - signal_type 缺失/未注册按 ``choices_for`` 空集天然跳过。
+
+    视图级、不落盘：AdminStore.read_all 每次调用重新解析文件、返回独立
+    列表，与内部状态无共享引用（core/admin_store.py read_records/read_all
+    docstring），注入施加在独立解析对象上无落盘风险；助手仍对被改记录做
+    ``dict(rec)`` 防御拷贝，防未来 read_all 改共享缓存时视图污染存储。
+
+    消费窗口（design D3）：alerts_overview 在未处理视图派生前应用（已
+    解决视图不消费选项、不注入）；chain_overview 在 escalations 派生后、
+    auto_exec 投影后、queue 推导前的精确窗口应用——投影经
+    extract_recommended_choice 读同一记录的 choices 快照，提前注入会让
+    存量滞留件的 auto_exec 推荐徽标从 None 误变为有推荐，而策略引擎
+    （admin_auto_exec）全部读路径直连 AdminStore.read_all 原始存储、不经
+    视图，观测徽标与实际策略将脱节。
+    """
+    from core.dashboard.data.adjudication_choices import choices_for
+
+    out: list = []
+    for rec in records:
+        if not isinstance(rec, dict):
+            out.append(rec)
+            continue
+        ch = rec.get("choices")
+        if isinstance(ch, list):
+            out.append(rec)  # 快照优先（含显式 []：不回退、不追溯放行）
+            continue
+        registry = choices_for(rec.get("signal_type"))
+        if not registry:
+            out.append(rec)  # 未注册/桶 0：与发射面口径一致，不携带
+            continue
+        item = dict(rec)
+        # choices_for 返回逐项拷贝，此处 list() 装配即视图级注入，永不
+        # 触碰注册表与存储记录本体
+        item["choices"] = list(registry)
+        out.append(item)
+    return out
+
+
 def get_alerts(project_root) -> list:
     """读取项目全部 Administrator 告警/处置记录（最新在前）。缺失/损坏返回 []。
 
@@ -295,13 +350,20 @@ def alerts_overview(project_root, resolved_limit: int = 50) -> dict:
     投影（add-adjudication-auto-exec 5.1，grace 一次解析两视图共用；
     投影在过滤后套用、单函数读路径同序）；summary["latest"] 取投影前
     记录对象（摘要只消费计数/严重度/latest 基础字段，不含投影键）。
+    unhandled 视图派生前经读侧注册表回退注入（add-chain-signal-buckets
+    2.1，_with_registry_choices：无快照存量件即时携带注册表选项；已解决
+    视图不注入），视图级、不落盘。
     """
     from core.admin_store import AdminStore
 
     merged = _merge_narrative_sidecars(
         project_root, AdminStore(project_root).read_all()
     )
-    unhandled = _unhandled_records(merged)
+    # 读侧注册表回退（add-chain-signal-buckets 2.1）：未处理视图派生前
+    # 应用——告警记录页签 Select 渲染消费选项，存量无快照件即时浮现裁决
+    # 下拉；已解决视图不消费选项，注入收窄在未处理列表上、resolved 仍
+    # 派生自未注入的 merged。
+    unhandled = _with_registry_choices(_unhandled_records(merged))
     summary = _summary_from_unhandled(unhandled)
     _grace = _auto_exec_grace_minutes(project_root)
     return {
@@ -409,6 +471,10 @@ def chain_overview(project_root) -> dict:
     admin_run_id，均不可得 None）。联查询数据缺失一律置 None 不阻断视图。
     signatures 条目附 ``esc_total``/``esc_pending``（同签名上升件总数与
     待人工数，spec 分组组头聚合与链上结果标签的联查基础）。
+    escalations 在 auto_exec 投影后、queue 推导前经读侧注册表回退注入
+    （add-chain-signal-buckets 2.1，_with_registry_choices：链终点存量
+    无快照件即时携带注册表选项进入人工队列；投影不受影响），视图级、
+    不落盘。
     """
     from core.admin_store import AdminStore
     from core.pm_engine.escalation_chain import ChainQuotaStore, load_chain_state
@@ -455,6 +521,15 @@ def chain_overview(project_root) -> dict:
                 row["auto_exec"] = None
     except Exception:
         pass
+    # 读侧注册表回退（add-chain-signal-buckets 2.1，design D3 精确窗口）：
+    # escalations 派生后、auto_exec 投影后、queue 推导前——投影经
+    # extract_recommended_choice 读记录 choices 快照判推荐，提前注入会让
+    # 存量滞留件的 auto_exec 推荐徽标从 None 误变为有推荐（策略引擎读
+    # 原始存储不经视图、并不执行，观测与策略脱节）；此窗口注入后 queue
+    # 为同对象子集自然继承，链终点存量滞留件即时进入人工队列。
+    # esc_stats/problem 归桶口径只消费 chain/description/created/handled，
+    # 注入拷贝不改变其取值。
+    escalations = _with_registry_choices(escalations)
     queue = [r for r in escalations if not r.get("handled")]
 
     # 同签名链上结果计数与 problem 摘要索引（redesign-chain-panel-ui 1.1）：
