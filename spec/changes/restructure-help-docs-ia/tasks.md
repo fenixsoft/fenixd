@@ -130,5 +130,5 @@
 
 ## 6. 收尾自检
 
-- [ ] 6.1 `pytest tests/test_help_doc_registry.py tests/test_dashboard_help_api.py` 通过；前端 `pnpm build`（core/dashboard/static/）通过（dist 为 reference 不提交）；全量 pytest 无新增失败
-- [ ] 6.2 Deliverables 对账：新路径 16 项全部存在（15 篇正文新路径 + install.md；06 无新路径，内容并入 07 载体）、旧路径 17 全部不存在、原地修改文件均已变更；旧文件名与 docs/install.md 旧路径全仓 grep 零命中；全部相对链接与 #锚点解析有效
+- [x] 6.1 `pytest tests/test_help_doc_registry.py tests/test_dashboard_help_api.py` 通过；前端 `pnpm build`（core/dashboard/static/）通过（dist 为 reference 不提交）；全量 pytest 无新增失败
+- [x] 6.2 Deliverables 对账：新路径 16 项全部存在（15 篇正文新路径 + install.md；06 无新路径，内容并入 07 载体）、旧路径 17 全部不存在、原地修改文件均已变更；旧文件名与 docs/install.md 旧路径全仓 grep 零命中；全部相对链接与 #锚点解析有效
