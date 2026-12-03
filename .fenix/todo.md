@@ -1070,6 +1070,11 @@
 - （当日无）
 
 ### 可改进
+- **[arbiter:expand-h] 升级闸门冻结落地与修复链在飞 run 缺互斥协调（承接/分流互斥滞后）**
+  - 影响：bug-found 修复链已受理派发时，升级闸门按 fail_rounds 机械冻结不重检「修复在飞」态，误杀在飞修复 run：浪费 impl 预算（本例 budget_used 已 3）并丢弃可能已完成的修复进度；同型场景每次「第 3 轮失败恰逢修复链在飞」都会复现。
+  - 证据：.fenix/STATE.md _impl_diagnosis={terminal:error,attribution:'spec frozen',tasks_checked:23}+updated=05:27:00Z；run 归档 impl-expand-help-docs-coverage-ux-1796274806-a1 于 05:13:26Z 启动；code-fix-fastlane 04:58:25Z 受理修复并派发；升级闸门 fail_rounds=3 在 round3 判定后延迟至 05:13-05:27 间落地冻结，终止在飞修复 impl run。两源互证：STATE 终止归因字段与 run 归档/分支零提交对账。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276209（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 chain-handoff:escalation-alert）
+  - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：升级闸门冻结落地前重检该 spec 是否有在飞 impl/code-fix 修复 run（在飞则顺延一个扫描周期再判）；或 judge 受理修复申报（_repair_dispatch_fingerprint 登记后）至修复 run 终态期间挂起升级闸门计数。
 - **[arbiter:expand-h] 修复申报受理指纹门新鲜侧可取自不含修复的盘面轮次**
   - 影响：受理门的「指纹已变化=进展」判据对失败面漂移产生假阳性受理：修复未被任何含修复的构建验证即被判进展，与升级闸门的「仍在失败」结论同秒并存，受理语义失真并放大无效重派。
   - 证据：fenixd.log 2026-12-03T05:26:59Z 同秒两条互斥结论：「修复申报受理放行（fastlane 子集重验指纹已变化 8dc8a9fd9ca0≠派单 73556135dd51，判进展）」与「升级闸门连续失败第 3 轮→冻结」；STATE _judge_repair_last_fresh_fp=8dc8a9fd9ca0 源自该子集重验轮，而该轮执行根为未含修复的 main 树——指纹变化实为滚动失败面非确定性漂移（对照：早期 warning 期同实例复验 34ms MATCHED，judge 第5轮同代码确定性 y=25825）。能力页 judge-repair-claim-gate 已防「缓存作新鲜侧」，未防「新鲜轮不含修复」。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
