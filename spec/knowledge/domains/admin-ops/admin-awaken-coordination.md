@@ -1,7 +1,7 @@
 # admin 唤起并发认领守卫
 
 <!-- knowledge: capability=admin-awaken-coordination rev=1
-     sources=spec/changes/evo-admin-awaken-inflight-claim-guard -->
+     sources=spec/archive/2026-12-03-evo-admin-awaken-inflight-claim-guard -->
 
 admin run 唤起链路的并发协调防线：提交点二次复查与进程内派发认领集合共同闭合「互斥守卫判定与在飞标记落库异时点」的 TOCTOU 竞态，杜绝共享池排队窗口内的同 spec 并发 admin run。
 
@@ -27,4 +27,4 @@ admin run 唤起链路的并发协调防线：提交点二次复查与进程内�
 
 ## 溯源
 
-- 2026-11-16 evo-admin-awaken-inflight-claim-guard（spec/changes/evo-admin-awaken-inflight-claim-guard/） — 新增本页：提交点二次复查与复查双前置门、进程内派发认领集合（复查登记同锁原子、属主令牌释放、存活界）、让位语义与恢复面不变、命中计数可观测。背景：2026-11-14 两条唤起 18 秒内先后成 run、span 重叠约 3.07 分钟的 TOCTOU 实例（结论相同零损害，竞态敞口实锤）。
+- 2026-11-16 evo-admin-awaken-inflight-claim-guard（spec/archive/2026-12-03-evo-admin-awaken-inflight-claim-guard/） — 新增本页：提交点二次复查与复查双前置门、进程内派发认领集合（复查登记同锁原子、属主令牌释放、存活界）、让位语义与恢复面不变、命中计数可观测。背景：2026-11-14 两条唤起 18 秒内先后成 run、span 重叠约 3.07 分钟的 TOCTOU 实例（结论相同零损害，竞态敞口实锤）。
