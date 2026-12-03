@@ -34,6 +34,8 @@
 # 帮助中心体验（前端 + 端点）
 - path: core/dashboard/routes/help_routes.py
   kind: modify
+- path: core/dashboard/server.py
+  kind: modify  # HELP_DOC_ORDER 定义处（server.py:83），任务 2.1 登记新章必改
 - path: core/dashboard/static/src/pages/help/index.tsx
   kind: modify
 - path: core/dashboard/static/src/locales/zh-CN.ts
@@ -96,7 +98,7 @@
 
 ## 5. llms.txt 通道
 
-- [ ] 5.1 scripts/gen_llms_txt.py：生成模式（解析 README 分组目录表取简介，产出全集索引）+ --check 模式（差异非零退出）
+- [ ] 5.1 scripts/gen_llms_txt.py：生成模式（解析 README 分组目录表取简介，产出全集索引；README 自身等表外条目用内置固定简介兜底）+ --check 模式（差异非零退出）
 - [ ] 5.2 生成 docs/help/llms.txt 入库；覆盖断言用例并入 tests/test_docs_lint.py（索引集合与文档全集双向一致，排除 images/、CHANGELOG.md、llms.txt 自身）
 
 ## 6. 知识页同步

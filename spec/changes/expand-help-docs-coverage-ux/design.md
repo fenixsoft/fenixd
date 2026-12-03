@@ -39,7 +39,7 @@ lint 的锚点解析 slug 算法与帮助中心前端 heading id 必须一致，
 
 ### D7 llms.txt：入库静态产物 + --check + 覆盖断言
 
-`docs/help/llms.txt` 作为静态产物入库（agent 与人都能直接读）；`scripts/gen_llms_txt.py` 生成 + `--check` 双模式；覆盖断言并入 `tests/test_docs_lint.py` 随 full-suite 门执行（比挂在 CI 单独步骤更贴近现有门结构）。简介取自 README 分组目录表的一句话描述，生成器解析 README 表格获得，不另维护第二份描述（避免双写）。
+`docs/help/llms.txt` 作为静态产物入库（agent 与人都能直接读）；`scripts/gen_llms_txt.py` 生成 + `--check` 双模式；覆盖断言并入 `tests/test_docs_lint.py` 随 full-suite 门执行（比挂在 CI 单独步骤更贴近现有门结构）。简介取自 README 分组目录表的一句话描述，生成器解析 README 表格获得，不另维护第二份描述（避免双写）。README 自身条目及分组表未覆盖的根级文档（如 install.md 若表外）由生成器内置固定简介兜底，不因表外条目失败。
 
 ### D8 双语最小集实现位置
 

@@ -4,7 +4,7 @@
 
 报告一（docs/plans/2026-12-02-help-docs-improvement-benchmark.md）P2 层改进：九家一流 AI-Native SDLC 平台文档体系普遍具备的四样东西，fenix 当前缺失——
 
-1. **覆盖缺口**：安全与隐私、API 参考、升级与迁移、最佳实践四类内容没有任何成篇文档（散落在 install.md §12、13-faq、02-concepts 等处），而这是对标平台标配章节。
+1. **覆盖缺口**：安全与隐私、API 参考、升级与迁移、最佳实践四类内容没有任何成篇文档（散落在 install.md §12、12-faq 与 13-self-update、02-concepts 等处），而这是对标平台标配章节。
 2. **体验缺口**：帮助中心只有全文渲染——无小节目录（长文导航靠滚动）、无搜索（找内容靠通读）、无上下篇（读完一篇即断头）、无反馈通道（读者卡住无处可说）；对标平台全部具备小节 TOC + 站内搜索 + 阅读动线 + 反馈。
 3. **防劣化缺口**：P0 修掉的裂图断链、P1 收敛的双写漂移，如果没有机械检查器，开发过程中还会再犯。九家平台全部在 CI 里跑文档 lint（断链/锚点/图片检查）。fenix 需要一个 `scripts/docs_lint.py` 把这些检查固化进 pytest full-suite。
 4. **LLM 通道缺口**：Anthropic/Claude Code/Fastly 等均提供 llms.txt 作为 agent 可读文档索引；fenix 的文档对 agent 消费无此通道。需要静态 `docs/help/llms.txt`（目录 + 每篇路径 + 一句话简介）与 100% 覆盖断言。

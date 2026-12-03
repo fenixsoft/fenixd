@@ -10,10 +10,10 @@
 | --- | --- | --- | --- |
 | `guides/17-safety-privacy.md` | guides | 安全与隐私 | 防自批与治理闭环的保障面、数据落盘位置与敏感面、外部模型调用的数据边界、运行用户与权限假设 |
 | `reference/18-api-reference.md` | reference | API 参考 | Dashboard 全量 HTTP API 清单（路径/方法/参数/响应码），与 `core/dashboard/routes/` 实现一一对应 |
-| `runbooks/19-upgrade-migration.md` | runbooks | 升级与迁移 | 版本升级步骤与回退、数据与配置迁移、破坏性变更应对，吸收 install.md §12 与 13-faq 中升级迁移散点后互链 |
+| `runbooks/19-upgrade-migration.md` | runbooks | 升级与迁移 | 版本升级步骤与回退、数据与配置迁移、破坏性变更应对，吸收 install.md §12 与 12-faq、13-self-update 中升级迁移散点后互链 |
 | `guides/20-best-practices.md` | guides | 最佳实践 | SPEC 粒度与拆分、验收标准写法、知识回填纪律、常见反模式，取材既有文档结论并互链 |
 
-四新章 MUST：遵循 help-docs 能力既有全部契约（以代码为准、相对链接有效、锚点真实、mermaid 按需）；在正文中与既有相关篇目互链（17↔07、18↔04、19↔install.md 与 13、20↔02 与 14）；登记进 HELP_DOC_ORDER 与 README 分组目录表。
+四新章 MUST：遵循 help-docs 能力既有全部契约（以代码为准、相对链接有效、锚点真实、mermaid 按需）；在正文中与既有相关篇目互链（17↔07、18↔04、19↔install.md 与 12-faq、13-self-update、20↔02 与 14）；登记进 HELP_DOC_ORDER 与 README 分组目录表。
 
 #### Scenario: 新章在场且互链
 - **WHEN** 检查 docs/help 目录树
