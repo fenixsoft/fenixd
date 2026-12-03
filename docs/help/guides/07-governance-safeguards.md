@@ -477,3 +477,4 @@ flowchart TD
 - [配置参考](../reference/09-config.md) — 上述全部键的默认值/范围/生效方式
 - [Dashboard 操作手册](08-dashboard.md) — 告警横幅处置入口
 - [文件与数据地图](../reference/10-artifacts.md) — admin_alerts.json 告警记录位置
+- [安全与隐私](17-safety-privacy.md) — 防自批设计底线、数据落盘敏感面与外部调用边界

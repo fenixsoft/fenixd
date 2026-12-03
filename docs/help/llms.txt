@@ -1,0 +1,26 @@
+# Fenix 帮助中心
+
+> Agent 可读的文档索引。由 `scripts/gen_llms_txt.py` 生成，勿手工编辑；
+> 新增/移除帮助文档后运行该脚本重新生成（`--check` 随 pytest 全量门校验漂移）。
+
+- [README](README.md): 帮助中心总索引：分组目录、阅读路径与以代码为准声明
+- [01-quick-start](getting-started/01-quick-start.md): 从零到交付的端到端流程
+- [02-concepts](getting-started/02-concepts.md): 闭环原理、Agent 角色、执行模式
+- [03-lifecycle](getting-started/03-lifecycle.md): 11 状态全景与合法转移
+- [05-verification](guides/05-verification.md): 三步流水线、verify.yaml 契约
+- [07-governance-safeguards](guides/07-governance-safeguards.md): 保障机制（lint/门禁/守卫/自愈/告警）与调度治理数值口径
+- [08-dashboard](guides/08-dashboard.md): 六页面板与操作指南
+- [16-prototype-annotation](guides/16-prototype-annotation.md): 原型确认（fenix-prototype）与页面调试（fenix-ui-debug）双通道浏览器批注
+- [17-safety-privacy](guides/17-safety-privacy.md): 防自批与治理闭环、数据落盘敏感面、外部模型调用边界、运行权限假设
+- [20-best-practices](guides/20-best-practices.md): SPEC 粒度与拆分、验收标准写法、知识回填纪律、常见反模式
+- [install](install.md): 在干净的 Linux / Windows 机器上从零安装 fenixd 与全部依赖
+- [04-cli](reference/04-cli.md): 8 个 /fenix-* skill 详解
+- [09-config](reference/09-config.md): 常用键速查、全键参考与合并规则
+- [10-artifacts](reference/10-artifacts.md): STATE.md、runs、日志在哪查
+- [11-logs](reference/11-logs.md): 各日志的用途、格式、轮转与归档
+- [14-knowledge-atlas](reference/14-knowledge-atlas.md): 知识页 schema、蒸馏/体检/回填车道与 index-first 消费纪律
+- [18-api-reference](reference/18-api-reference.md): Dashboard 全量 HTTP API 清单（路径/方法/参数/响应码）
+- [12-faq](runbooks/12-faq.md): 现象→根因→处置，含模型链摘除、吞吐与排水调优、审查车道看门狗
+- [13-self-update](runbooks/13-self-update.md): 更新失败原因排查与中断后人工恢复
+- [15-dsh-harness-runbook](runbooks/15-dsh-harness-runbook.md): agent 执行通道切换 dsh 与回切 claude 的运维手册
+- [19-upgrade-migration](runbooks/19-upgrade-migration.md): 版本升级步骤与回退、数据与配置迁移、破坏性变更应对

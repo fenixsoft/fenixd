@@ -3143,6 +3143,19 @@ export async function getHelpDoc(name: string): Promise<HelpDocItem> {
   return request<HelpDocItem>(`/api/help/doc${q}`);
 }
 
+/** 帮助文档反馈（expand-help-docs-coverage-ux 3.5）：verdict ∈ {useful, useless}，comment 可选 ≤500 字符 */
+export async function postHelpFeedback(payload: {
+  doc: string;
+  verdict: 'useful' | 'useless';
+  comment?: string;
+}): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>('/api/help/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 // ── 项目级自由会话（dashboard-live-session） ───────────────────────────────
 
 // 会话事件是 claude CLI stream-json 原始事件（与 RunEvent 同构），扩展

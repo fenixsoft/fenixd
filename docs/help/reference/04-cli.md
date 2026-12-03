@@ -121,3 +121,4 @@ SPEC 立项时（/fenix-new）按四维标准评估复杂度，Agent 给出明�
 - [快速上手](../getting-started/01-quick-start.md) — 端到端流程实操
 - [核心概念与架构](../getting-started/02-concepts.md) — Agent 角色与模式原理
 - [关键配置](09-config.md) — gates.approve_mode 等开关
+- [API 参考](18-api-reference.md) — Dashboard HTTP API 清单（与命令行通道的边界）

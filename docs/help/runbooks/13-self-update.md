@@ -220,6 +220,7 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 ## 相关文档
 
 - [部署手册 · §12 更新与版本演进](../install.md) — 工作方式、CLI、版本门、desktop 半步、回滚
+- [升级与迁移](19-upgrade-migration.md) — 升级动作序列、数据迁移原则与手动回退步骤
 - [帮助目录](../README.md) — 帮助中心总索引
 - [配置参考 update 段](../reference/09-config.md#update自动更新add-auto-update) — 三键配置
 - [日志体系](../reference/11-logs.md) — daemon 日志与结构化事件（编排异常的服务端留痕）

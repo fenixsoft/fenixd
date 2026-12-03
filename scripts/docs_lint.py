@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""docs_lint.py — 帮助文档机械检查器（expand-help-docs-coverage-ux 4.1）。
+
+对 docs/help/ 全目录执行五项检查，任一失败以非零退出码结束并逐条输出违规
+（文件路径 + 行号 + 违规描述）：
+
+1. 相对链接解析：`.md` 文件内指向 `.md` 的相对链接（含 `../` 前缀）解析到
+   真实存在的文件（以当前文档所在目录为基，与帮助中心前端页内导航同口径）；
+2. 锚点解析：链接中的 `#锚点` 片段能在目标文档的标题 slug 中找到——slug
+   算法与帮助中心前端渲染的 heading id 一致（design D6：小写化、去标点保留
+   CJK、空白转连字符、重复标题 -1/-2 去重；前端单源
+   core/dashboard/static/src/pages/help/helpUtils.ts，两端一致性由本检查器
+   对全库零违规基线回归兜底）；
+3. 图片在场：`![...](相对路径)` 引用的图片文件存在于 docs/help/ 目录树内；
+4. 哨兵值双写检测：内置哨兵清单（design D4，每条 = 正则模式 + 口径描述 +
+   基准文件），哨兵口径在基准文件之外的文档命中即告警（列出全部命中位置）；
+5. 知识页↔代码一致性：spec/knowledge/domains/docs-help/ 知识页引用的代码
+   锚点（反引号 `file.py` + 括注符号名形态）在代码树中能检索到同名文件与
+   符号（只校验存在性，不校验行号漂移——design D5）。
+
+独立运行：``python3 scripts/docs_lint.py``（对当前仓库跑全量检查）。
+pytest 门：tests/test_docs_lint.py 包装本模块入口，随 full-suite 执行。
+
+新增哨兵的维护口径见知识页 spec/knowledge/domains/docs-help/docs-lint.md：
+新数值口径入哨兵是文档任务的伴随动作。
+"""
+from __future__ import annotations
+
+import argparse
+import posixpath
+import re
+import sys
+from pathlib import Path
+
+# 仓库根（scripts/ 上一级）；docs/help 与知识页目录均由其派生，测试可注入覆盖
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DOCS_DIR = REPO_ROOT / "docs" / "help"
+KNOWLEDGE_DIR = REPO_ROOT / "spec" / "knowledge" / "domains" / "docs-help"
+
+# 排除目录：图片资产不作为文档参与扫描
+EXCLUDED_DIRS = {"images"}
+
+# 哨兵清单（design D4）：正则模式匹配「键名 + 数值口径声明（缺省/默认/模板）」
+# 的同行形态——只拦口径声明双写，放过键名指路与现象举例（如 FAQ 的
+# `shutdown_drain_seconds: 0` 处置例子），保证零误报。基准文件 = P1 重叠内容
+# 单源收敛后的唯一数值口径文档（治理数值 → 07；配置数值 → 09-config）。
+SENTINELS: list[dict] = [
+    {
+        "pattern": r"escalation_cooldown_minutes[^\n]{0,40}(?:代码缺省|缺省|默认|模板)\s*\d",
+        "desc": "Administrator 唤起冷却期（admin.escalation_cooldown_minutes）数值口径",
+        "baseline": "guides/07-governance-safeguards.md",
+    },
+    {
+        "pattern": r"impl_run_budget[^\n]{0,40}(?:代码缺省|缺省|默认|模板)\s*\d",
+        "desc": "实现尝试预算（agents.impl_run_budget）数值口径",
+        "baseline": "reference/09-config.md",
+    },
+    {
+        "pattern": r"max_turns[^\n]{0,40}(?:代码缺省|缺省|默认|模板)\s*\d",
+        "desc": "run 最大轮数（agents.max_turns）数值口径",
+        "baseline": "reference/09-config.md",
+    },
+    {
+        "pattern": r"daily_run_limit[^\n]{0,40}(?:代码缺省|缺省|默认|模板)\s*\d",
+        "desc": "每日运行上限（agents.daily_run_limit）数值口径",
+        "baseline": "reference/09-config.md",
+    },
+    {
+        "pattern": r"shutdown_drain_seconds[^\n]{0,40}(?:代码缺省|缺省|默认|模板)\s*\d",
+        "desc": "计划性关停排水窗（admin.shutdown_drain_seconds）数值口径",
+        "baseline": "reference/09-config.md",
+    },
+]
+
+# 知识页代码锚点形态：反引号代码路径 + 紧随全角括注的符号清单（/ 分隔）。
+# 仅校验 .py/.ts/.tsx/.mjs/.sh 等代码后缀路径（.md 为文档互引，归帮助文档
+# 链接检查口径，不在本检查器范围）。
+_CODE_PATH_RE = re.compile(r"`([^`\n]+\.(?:py|ts|tsx|mjs|sh|yaml|yml|json))`(?:\s*（([^）\n]*)）)?")
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_CODE_SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".sh", ".yaml", ".yml", ".json"}
+
+# markdown 提取正则（与前端解析同口径的常见形态子集）
+_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+
+
+def github_slug(text: str) -> str:
+    """GitHub 风格 slug：小写化、去标点（保留 Unicode 字母/数字/空格/连字符/
+    下划线，CJK 保留）、空白转连字符；剔除后为空回退 "section"（与前端
+    helpUtils.githubSlug 同算法，D6 单源约定）。"""
+    slug = text.strip().lower()
+    slug = re.sub(r"[^\w\s-]", "", slug, flags=re.UNICODE)
+    slug = re.sub(r"\s+", "-", slug)
+    return slug or "section"
+
+
+def extract_headings(content: str) -> list[tuple[int, str, str]]:
+    """提取 markdown 全部 ATX 标题（#–######），返回 [(level, text, id)]。
+
+    与前端渲染管线一致的两个口径（D6）：
+    - 围栏代码块（```/~~~，缩进≤3）与缩进≥4 的代码块内 `#` 行不参与；
+    - slug 去重计数覆盖全部层级标题（渲染时 h1–h6 共享同一计数序，
+      只模拟 h2/h3 会与 DOM 实际 id 错位）。
+    """
+    counts: dict[str, int] = {}
+    out: list[tuple[int, str, str]] = []
+    in_fence = False
+    fence_marker = ""
+    for raw_line in content.split("\n"):
+        expanded = raw_line.replace("\t", "    ")
+        bare = expanded.lstrip(" ")
+        indent = len(expanded) - len(bare)
+        if indent <= 3 and bare.startswith(("```", "~~~")):
+            marker = bare[:3]
+            if not in_fence:
+                in_fence, fence_marker = True, marker
+            elif marker == fence_marker:
+                in_fence, fence_marker = False, ""
+            continue
+        if in_fence or indent >= 4:
+            continue
+        m = _HEADING_RE.match(bare.rstrip())
+        if not m:
+            continue
+        level = len(m.group(1))
+        text = _inline_plain(m.group(2))
+        if not text:
+            continue
+        base = github_slug(text)
+        n = counts.get(base, 0)
+        counts[base] = n + 1
+        anchor = base if n == 0 else f"{base}-{n}"
+        out.append((level, text, anchor))
+    return out
+
+
+def _inline_plain(md: str) -> str:
+    """剥离行内格式为纯文本（与前端 nodeText 口径对齐）：图片/链接取锚文本、
+    强调与行内代码剥标记保留内容。"""
+    md = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    md = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    md = md.replace("**", "").replace("`", "")
+    return md.strip()
+
+
+def iter_doc_files(docs_dir: Path) -> list[Path]:
+    """docs/help/ 递归 .md 全集（排除 images/ 等资产目录，POSIX 排序稳定）。"""
+    if not docs_dir.is_dir():
+        return []
+    files = []
+    for p in sorted(docs_dir.rglob("*.md")):
+        if not p.is_file():
+            continue
+        rel_parts = p.relative_to(docs_dir).parts
+        if rel_parts and rel_parts[0] in EXCLUDED_DIRS:
+            continue
+        files.append(p)
+    return files
+
+
+def resolve_from_doc(current_rel: str, target: str) -> str:
+    """以当前文档所在目录为基解析相对目标（与前端 resolveFromDoc 同口径）。"""
+    if target.startswith("/"):
+        return target.lstrip("/")
+    base = posixpath.dirname(current_rel)
+    return posixpath.normpath(posixpath.join(base, target)) if base or target else target
+
+
+def run_lint(
+    repo_root: Path | None = None,
+    docs_dir: Path | None = None,
+    knowledge_dir: Path | None = None,
+    sentinels: list[dict] | None = None,
+) -> list[str]:
+    """执行五项检查，返回违规列表（空 = 通过）。测试注入 tmp 目录复用同入口。"""
+    root = (repo_root or REPO_ROOT).resolve()
+    docs = (docs_dir or (root / "docs" / "help")).resolve()
+    knowledge = (knowledge_dir or (root / "spec" / "knowledge" / "domains" / "docs-help")).resolve()
+    sentinel_list = sentinels if sentinels is not None else SENTINELS
+    violations: list[str] = []
+
+    files = iter_doc_files(docs)
+    texts: dict[Path, str] = {}
+    for f in files:
+        try:
+            texts[f] = f.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            violations.append(f"{_rel(docs, f)}:0 读取失败: {exc}")
+            texts[f] = ""
+    heading_ids: dict[Path, set[str]] = {
+        f: {h[2] for h in extract_headings(t)} for f, t in texts.items()
+    }
+
+    for f, content in texts.items():
+        rel = _rel(docs, f)
+        lines = content.split("\n")
+        for lineno, line in enumerate(lines, start=1):
+            for img in _IMAGE_RE.finditer(line):
+                target = img.group(2)
+                if target.startswith(("http://", "https://", "data:", "mailto:")):
+                    continue
+                resolved = resolve_from_doc(rel, target.split("#")[0])
+                if not resolved:
+                    continue
+                tp = (docs / resolved).resolve()
+                if not tp.is_relative_to(docs.resolve()):
+                    violations.append(f"{rel}:{lineno} 图片引用越出 docs/help/：{target}")
+                    continue
+                if not tp.is_file():
+                    violations.append(f"{rel}:{lineno} 图片文件不存在：{target}")
+            for link in _LINK_RE.finditer(line):
+                target = link.group(2)
+                if target.startswith(("http://", "https://", "mailto:", "data:")):
+                    continue
+                file_part, _, anchor = target.partition("#")
+                if not file_part:
+                    # 纯页内锚点：必须在本文档标题 slug 集合内
+                    if anchor and anchor not in heading_ids.get(f, set()):
+                        violations.append(
+                            f"{rel}:{lineno} 锚点不存在（本篇）：#{anchor}"
+                        )
+                    continue
+                if not file_part.endswith(".md"):
+                    continue  # 非 .md 相对目标（如截图 HTML）不在检查范围
+                resolved = resolve_from_doc(rel, file_part)
+                tp = (docs / resolved).resolve()
+                if not tp.is_relative_to(docs.resolve()):
+                    violations.append(f"{rel}:{lineno} 链接越出 docs/help/：{target}")
+                    continue
+                if not tp.is_file():
+                    violations.append(f"{rel}:{lineno} 链接目标不存在：{target}")
+                    continue
+                if anchor and anchor not in heading_ids.get(tp, set()):
+                    violations.append(
+                        f"{rel}:{lineno} 锚点不存在（{resolved}）：#{anchor}"
+                    )
+
+    # 检查 4：哨兵值双写（基准文件之外的命中即扩散）
+    for s in sentinel_list:
+        pattern = re.compile(s["pattern"])
+        baseline = s.get("baseline", "")
+        hits: list[tuple[str, int]] = []
+        for f, content in texts.items():
+            rel = _rel(docs, f)
+            if rel == baseline:
+                continue
+            for lineno, line in enumerate(content.split("\n"), start=1):
+                if pattern.search(line):
+                    hits.append((rel, lineno))
+        if hits:
+            loc = "、".join(f"{r}:{n}" for r, n in hits)
+            violations.append(
+                f"哨兵双写：{s['desc']} 在基准（{baseline}）之外的文档命中 → {loc}"
+            )
+
+    # 检查 5：知识页 ↔ 代码符号存在性（只查存在性，design D5）
+    if knowledge.is_dir():
+        for kf in sorted(knowledge.glob("*.md")):
+            try:
+                ktext = kf.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                violations.append(f"{_rel(root, kf)}:0 读取失败: {exc}")
+                continue
+            krel = _rel(root, kf)
+            for m in _CODE_PATH_RE.finditer(ktext):
+                code_rel = m.group(1)
+                syms = [x.strip() for x in (m.group(2) or "").split("/") if x.strip()]
+                code_abs = (root / code_rel).resolve()
+                if not code_abs.is_file():
+                    violations.append(f"{krel} 代码锚点文件不存在：{code_rel}")
+                    continue
+                if not syms:
+                    continue
+                try:
+                    code_text = code_abs.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    code_text = ""
+                for sym in syms:
+                    if not _IDENT_RE.match(sym):
+                        continue  # 中文注记等非标识符形态不校验
+                    if sym not in code_text:
+                        violations.append(
+                            f"{krel} 代码锚点符号不存在：{code_rel} 中找不到 {sym}"
+                        )
+
+    return violations
+
+
+def _rel(base: Path, p: Path) -> str:
+    try:
+        return p.relative_to(base).as_posix()
+    except ValueError:
+        return str(p)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="帮助文档机械检查器（五项检查）")
+    parser.add_argument("--repo-root", default=str(REPO_ROOT), help="仓库根（默认脚本上级目录）")
+    args = parser.parse_args(argv)
+    violations = run_lint(repo_root=Path(args.repo_root))
+    if violations:
+        for v in violations:
+            print(f"VIOLATION: {v}")
+        print(f"docs lint: {len(violations)} violation(s)")
+        return 1
+    print("docs lint: OK (0 violations)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -37,6 +37,7 @@ server.py — Fenix Web Dashboard 服务器（dashboard-server）。
     GET /api/help/docs → 帮助文档清单 [{name, title}]（docs/help/ 动态读盘，README 置顶）
     GET /api/help/doc?name=<file> → 单篇帮助文档 Markdown 原文（白名单 + 防穿越）
     GET /api/help/image?name=<相对路径> → 帮助文档引用的本地图片字节（扩展名白名单 + MIME + 防穿越）
+    POST /api/help/feedback → 帮助文档反馈落盘（body: {"doc","verdict","comment"?}；doc 须在清单内、verdict ∈ {useful,useless}、comment 可选 ≤500 字符；追加写 .fenix/help_feedback.jsonl，400 校验 / 500 写失败）
     GET /api/alerts?project=<name> → Administrator 告警/处置记录（缺省跨项目聚合未处理告警）
     POST /api/alerts/<id>/handled?project=<name> → 标记升级告警已处理
     POST /api/alerts/clear → 清理所有事件：全部项目未处理告警一次标记已处理
@@ -110,15 +111,20 @@ HELP_DOC_ORDER = [
     "guides/07-governance-safeguards.md",           # 治理与保障（07 为载体，吸收 06）
     "guides/08-dashboard.md",                       # Dashboard 操作手册
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
+    "guides/17-safety-privacy.md",                  # 安全与隐私（expand-help-docs-coverage-ux）
+    "guides/20-best-practices.md",                  # 最佳实践（P2 覆盖收尾，随 guides 尾）
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图
     "reference/11-logs.md",                         # 日志体系
     "reference/14-knowledge-atlas.md",              # 知识真相源
+    "reference/18-api-reference.md",                # API 参考（P2 覆盖补全）
     "runbooks/12-faq.md",                           # FAQ 与故障排查
     "runbooks/13-self-update.md",                   # 自动更新排障 runbook
     "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
+    "runbooks/19-upgrade-migration.md",             # 升级与迁移（P2 覆盖补全）
     "install.md",                                   # 附录：全新环境部署手册（自仓库根 install.md 收编）
+    "CHANGELOG.md",                                 # 附录：帮助文档变更记录（根级附录位，install.md 之后）
 ]
 
 # 连接上限（dashboard-connection-limit D6，模块常量供测试 monkeypatch）

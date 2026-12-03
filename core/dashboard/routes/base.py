@@ -362,6 +362,10 @@ def _get_help_image(s, p, q, m):
     # 污染下一请求，同 _get_spec_doc 注记）
     s._api_help_image(q)
 
+# expand-help-docs-coverage-ux 3.4：帮助文档反馈落盘
+def _post_help_feedback(s, p, q, m):
+    s._api_help_feedback_post(q)
+
 def _get_evolution_items(s, p, q, m):
     s._api_evolution_items(q)
 
@@ -815,6 +819,8 @@ _API_POST_ROUTES = [
     ("exact", "/api/spec-re-review",      _post_spec_re_review),
     ("exact", "/api/spec-approve-push",   _post_spec_approve_push),
     ("exact", "/api/alerts/clear",        _post_alerts_clear),
+    # expand-help-docs-coverage-ux 3.4：帮助文档反馈落盘（追加写 .fenix/help_feedback.jsonl）
+    ("exact", "/api/help/feedback",       _post_help_feedback),
     # add-human-adjudication-choices 4.1：告警内嵌下拉「选完即闭环」裁决端点
     ("exact", "/api/alert-resolve",       _post_alert_resolve),
     ("exact", "/api/evolution/accept",    _post_evolution_accept),

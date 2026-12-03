@@ -860,6 +860,8 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
 > 已按 §1–§8 完成初装的**制品形态**用户（框架根有 `VERSION` 文件）无需重走整本手册：
 > 框架自带自动更新引擎，周期检查新版本、一键应用、失败自动回滚。源码形态（git clone）
 > 用户不参与自动更新——升级请在框架目录执行 `git pull`（见 §12.5）。
+>
+> 升级动作序列、数据迁移原则与手动回退的汇总视角见[升级与迁移](runbooks/19-upgrade-migration.md)（runbook，含与 FAQ、更新排障的互链）。
 
 ### 12.1 工作方式（周期检查 → 提示 → 确认应用）
 
