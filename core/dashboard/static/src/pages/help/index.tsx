@@ -775,8 +775,10 @@ function FeedbackBar({ docName }: { docName: string }) {
       await postHelpFeedback({ doc: docName, verdict, comment: comment.trim() || undefined });
       setDone(true);
     } catch (e) {
-      // 失败态呈现 + 保留已填内容可重试（spec：写入失败前端提示可重试）
-      setError(e instanceof Error ? e.message : intl.formatMessage({ id: 'help.index.feedbackFailed' }));
+      // 失败态呈现 + 保留已填内容可重试（spec：写入失败前端提示可重试）。
+      // error 只存原始异常文本（展示处统一加「提交失败，请重试」前缀）——
+      // 否则非 Error 抛出物在此处落入同款文案，展示处会重复拼两遍
+      setError(e instanceof Error ? e.message : '');
     } finally {
       setSubmitting(false);
     }
