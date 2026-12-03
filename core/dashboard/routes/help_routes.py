@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import logging
 import re
+from pathlib import Path
 
 logger = logging.getLogger("fenixd.dashboard.routes.help_routes")
 
@@ -153,4 +154,65 @@ class H8HelpRoutesMixin:
                 "content": content,
             }
         )
+
+    def _api_help_image(self, query):
+        r"""GET /api/help/image?name=<相对路径>（fix-help-center-delivery 1.1）
+
+        返回 docs/help/ 内文档引用的本地图片文件字节（当前消费方：帮助页
+        markdown img 渲染——前端把相对 src 锚定 docs/help 根目录转成本端点）。
+        安全口径与 _api_help_doc 同构（D1）：
+        - 相对路径不匹配白名单 ^[A-Za-z0-9._/-]+\.(png|jpg|jpeg|gif|webp|svg)$
+          → 400（扩展名显式枚举 6 种，未知扩展名拒绝而非猜测 Content-Type）
+        - resolve() 后不落在 docs/help/ 内 → 400（`..` 穿越字符全在字符类内，
+          归属校验是安全兜底的第二道防线）
+        - 目录缺失 / 文件不存在 → 404
+        - is_file() 通过后读取遇 ENOENT/ENOTDIR（检查与读取之间被删的竞态）
+          仍按 404；其余 OSError → 500，响应体只给泛化文案，errno 与绝对路径
+          仅 logger.warning 留痕（对齐 _api_help_doc 既有惯例：code-review
+          4c1dd43dbfbd / e22ab64135ac）
+        """
+        from core.dashboard import server as _server_mod  # noqa: E402 — D3
+        name = query.get("name", [None])[0] or ""
+        if not name or not _server_mod.HELP_IMAGE_NAME_RE.match(name):
+            self._error(400, "invalid help image name")
+            return
+        mime = _server_mod.HELP_IMAGE_MIME.get(Path(name).suffix)
+        # 白名单正则限定小写扩展名 ∈ MIME 表键集，此处兜底防御未来两表脱钩
+        if mime is None:
+            self._error(400, "invalid help image name")
+            return
+        help_dir = _server_mod.HELP_DOCS_DIR.resolve()
+        target = (help_dir / name).resolve()
+        # 防穿越同 _api_help_doc：解析后必须仍位于 docs/help/ 内
+        if not target.is_relative_to(help_dir):
+            self._error(400, "invalid help image name")
+            return
+        if not target.is_file():
+            self._error(404, "help image not found")
+            return
+        try:
+            data = target.read_bytes()
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                self._error(404, "help image not found")
+            else:
+                # OSError 文本含 errno 与服务器绝对路径，不得内嵌进响应体——
+                # 详情 logger.warning 留痕，响应只给泛化文案
+                logger.warning("help image read failed (%s): %s", name, exc)
+                self._error(500, "help image read failed")
+            return
+        # 二进制成功响应：不经 _json/_maybe_gzip（图片字节压缩无收益）。手工
+        # 对齐 _json 的响应纪律——_mark_response_started / Content-Length /
+        # close_connection 声明 / HEAD 分支不写体（keep-alive 失步防护同源）
+        self._mark_response_started()
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        # 实时读盘口径与文档端点一致：编辑图片后刷新即生效，关闭中介缓存
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(data)))
+        if getattr(self, "close_connection", False):
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
 

@@ -7,7 +7,13 @@ Tests for Dashboard help documentation API (add-dashboard-help-center D1/D2).
 - 目录穿越（`..`）/ 非 .md / 不存在文档 → 拒绝（400/404）
 - docs/help/ 缺失 → 清单空列表 / 单篇 404
 - 目录为空 → 清单空列表
+- GET /api/help/image 图片端点（fix-help-center-delivery 1.4）：
+  合法 200+MIME+字节、白名单外/穿越 400（两道防线形态分别覆盖）、
+  不存在 404、读失败 500（泛化文案，不泄露 errno/绝对路径）
 """
+import base64
+import errno
+import json
 import sys
 from pathlib import Path
 
@@ -208,3 +214,108 @@ class TestNameWhitelist:
         for name in ["../x.md", "a/b.md", "x.txt", ".md", "README", "x.md.exe",
                      "a\nb.md", "x%2Fy.md", ""]:
             assert not HELP_DOC_NAME_RE.match(name), name
+
+
+# ── 图片端点 GET /api/help/image?name=<相对路径>（fix-help-center-delivery 1.4）───
+
+# 最小合法 PNG（1x1 透明，base64 解码）——断言响应字节逐位一致
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
+assert PNG_BYTES[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+class TestHelpImage:
+    @staticmethod
+    def _seed_image(help_dir, rel="images/16-proto.png"):
+        p = help_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(PNG_BYTES)
+        return rel
+
+    def test_image_normal(self, server_fx, help_dir, monkeypatch):
+        rel = self._seed_image(help_dir)
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, ctype, body = srv.get(f"/api/help/image?name={rel}", raw=True)
+        assert status == 200
+        assert ctype == "image/png"
+        assert body == PNG_BYTES
+
+    def test_image_svg_mime(self, server_fx, help_dir, monkeypatch):
+        self._seed_image(help_dir, "images/logo.svg")
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, ctype, body = srv.get("/api/help/image?name=images/logo.svg", raw=True)
+        assert status == 200
+        assert ctype == "image/svg+xml"
+
+    def test_image_whitelist_rejected(self, server_fx, help_dir, monkeypatch):
+        # 扩展名白名单直接拒绝形态（正则不匹配，不读任何文件内容）
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        for bad in ["secret.py", "../README.md", "images/x.txt",
+                    "images/y.png.bak", "images/z", ""]:
+            status, data = srv.get(f"/api/help/image?name={bad}")
+            assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
+
+    def test_image_traversal_blocked_by_resolve(self, server_fx, help_dir, monkeypatch):
+        # 「匹配白名单正则、仅 resolve 归属校验拦截」形态：`..` 字符全在
+        # 字符类内，第二道防线（resolve 归属）必须兜住
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        for bad in ["../images/x.png", "images/../../16-proto.png",
+                    "images/../../core/config.py"]:
+            status, data = srv.get(f"/api/help/image?name={bad}")
+            assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
+
+    def test_image_not_found(self, server_fx, help_dir, monkeypatch):
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, data = srv.get("/api/help/image?name=images/missing.png")
+        assert status == 404
+        assert "not found" in data["error"].lower()
+
+    def test_image_missing_dir_404(self, server_fx, tmp_path, monkeypatch):
+        missing = tmp_path / "no-such-help"
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", missing)
+        _, srv = server_fx
+        status, data = srv.get("/api/help/image?name=images/missing.png")
+        assert status == 404
+
+    @staticmethod
+    def _patch_read_bytes(monkeypatch, exc):
+        def _raise(_self):
+            raise exc
+        monkeypatch.setattr(Path, "read_bytes", _raise)
+
+    def test_image_read_failed_500_generalized(self, server_fx, help_dir, monkeypatch):
+        # is_file() 通过后读取遇权限/IO 故障 → 500；响应体为泛化文案，
+        # errno 与绝对路径仅 logger.warning 留痕、不进响应体
+        self._seed_image(help_dir)
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        self._patch_read_bytes(
+            monkeypatch,
+            PermissionError(errno.EACCES, "Permission denied", "/leaked/abs/path.png"),
+        )
+        _, srv = server_fx
+        status, data = srv.get("/api/help/image?name=images/16-proto.png")
+        assert status == 500
+        assert data["error"] == "help image read failed"
+        dumped = json.dumps(data, ensure_ascii=False)
+        assert "/leaked" not in dumped
+        assert str(help_dir) not in dumped
+        assert "eaccs" not in dumped.lower()
+
+    def test_image_read_enoent_race_404(self, server_fx, help_dir, monkeypatch):
+        # is_file() 通过后文件被删的竞态（ENOENT/ENOTDIR）仍按 404，
+        # 对齐 _api_help_doc 既有惯例
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        self._patch_read_bytes(
+            monkeypatch,
+            FileNotFoundError(errno.ENOENT, "No such file", "/leaked/abs/gone.png"),
+        )
+        _, srv = server_fx
+        status, data = srv.get("/api/help/image?name=images/16-proto.png")
+        assert status == 404
+        assert "not found" in data["error"].lower()

@@ -2,7 +2,8 @@
 
 框架与 dsh-plugins 自动更新（add-auto-update）的排障手册：状态字段解读、常见失败
 原因与处置、私库凭证前置、更新中断后半换装态的人工恢复。工作方式与 CLI 用法见
-安装手册 §12（[docs/install.md](../install.md) §12）；配置键见
+帮助中心目录（[帮助目录](README.md)；完整部署手册位于仓库 `docs/install.md`
+942 行，其 §12 覆盖更新与版本演进——收编进帮助文档集由后续 P1 承载）；配置键见
 [配置参考](09-config.md) 的 `update` 段。
 
 ## 状态与审计文件位置
@@ -217,6 +218,6 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 
 ## 相关文档
 
-- [安装手册 §12 更新与版本演进](../install.md) — 工作方式、CLI、版本门、desktop 半步、回滚
+- [帮助目录](README.md) — 完整部署手册位于仓库 `docs/install.md`（§12 更新与版本演进：工作方式、CLI、版本门、desktop 半步、回滚）
 - [配置参考 update 段](09-config.md#update自动更新add-auto-update) — 三键配置
 - [日志体系](11-logs.md) — daemon 日志与结构化事件（编排异常的服务端留痕）

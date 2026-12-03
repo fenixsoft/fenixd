@@ -26,4 +26,4 @@
 | 15 | [dsh 通道运行手册](15-dsh-harness-runbook.md) | agent 执行通道切换 dsh 与回切 claude 的运维手册 |
 | 16 | [界面批注](16-prototype-annotation.md) | 原型确认（fenix-prototype）与页面调试（fenix-ui-debug）双通道浏览器批注 |
 
-> **以代码为准**：Fenix 行为以仓库代码实现为唯一事实来源。README.md 与 config.template.yaml 存在若干过时描述，本帮助文档已按实际代码行为校正，易混淆点见 [配置参考](09-config.md#模板值与代码缺省不一致)。
+> **以代码为准**：Fenix 行为以仓库代码实现为唯一事实来源。`.fenix/config.template.yaml` 注释已与代码缺省对齐，实际生效值以项目 `.fenix/config.yaml` 为准（未配置键按代码缺省）；键语义易混淆点见 [配置参考](09-config.md#模板值与代码缺省不一致)。

@@ -85,7 +85,8 @@ agents:
   # 实现尝试总预算（add-fail-counter-budget D2/D3）：每 spec 跨修复周期的实现
   # run 启动次数上限（含首次实现与每轮修复重派、含单次派发的重试 attempt）。
   # 达到预算 → 状态 blocked + 人工裁决告警，不再自动重派，需人工处置。
-  # 合法范围 1 至 agents.impl_run_budget_max（缺省 100）。留空/注释即采用缺省值 4。
+  # 合法范围 1 至 agents.impl_run_budget_max（缺省 100）。留空/注释即采用缺省值 6
+  # （DEFAULT_IMPL_RUN_BUDGET = 6，core/pm_engine/budget.py）。
   # 修改后约 30s 配置热更新生效。
   impl_run_budget: 4
   # 实现尝试预算的可配置上限（open-impl-budget-ceiling）：per-spec 覆盖值与
@@ -119,10 +120,12 @@ agents:
   # 合法范围 0-1000；设为 0 表示关闭预算检查。留空即采用缺省值 50。
   token_budget_millions: 50
   # Maximum turns per Agent invocation (claude -p --max-turns)
-  # 默认 400：单次 Agent 运行轮次上限（覆盖旧默认值 50/150/300）。该值为「上限」而非目标，
-  # 超时/强杀保护仍在；对 32 场景级别验证为合理预算。
+  # 代码缺省 300（所有读点 _clamped_max_turns 等均以 300 为缺省口径）：单次 Agent
+  # 运行轮次上限。该值为「上限」而非目标，超时/强杀保护仍在；对 32 场景级别验证为
+  # 合理预算。模板显式设 400（高于代码缺省，属有意保留的开箱语义）。
   max_turns: 400
-  # Daily limit on total Agent runs (0 = unlimited)
+  # Daily limit on total Agent runs (0 = unlimited)。代码缺省 50（agents.daily_run_limit
+  # 未配置该键时）；模板显式设 300（有意保留的开箱语义）。
   daily_run_limit: 300
   # Timeout in seconds for a single Agent run
   run_timeout_seconds: 9000
@@ -474,6 +477,8 @@ admin:
   # 0 = 不排水、快速停机（在飞任务标记 interrupted，重启后继续做）。
   # supervisor 的 SIGKILL 等待 = 本值 + 120s 余量。新项目缺省 0：避免 1-2 小时级
   # implementer/planner 在飞场景每次重启必等满排水窗口；有特殊需求可手改大值。
+  # 代码缺省 1800；此处 0 为 fenix-init 新项目开箱快速停机的有意配置（存量项目
+  # 未配置该键时仍按代码缺省 1800 排水）。
   shutdown_drain_seconds: 0
 
   # ---- 周期性代码审查（add-code-review-agent-and-quality-tab，可选）----
@@ -583,6 +588,8 @@ admin:
 
 # ---- Agent Run 超时护栏（可选）----
 # timeout_supervision 监控单次 Agent 运行的墙钟上限，防止超时参数再次与 run 超时脱钩。
+# 本顶层键仅是回退开关，canonical 位置为 agents.timeout_supervision（两处同时配置时
+# 以 agents 段为准）。
 # 护栏联动（supervision-timeout-config-consistency）：absolute_max_seconds MUST ≥
 # max(生效超时) + (max_extensions + 2) × extension_seconds（配置校验层全部署最大
 # 可达下限，见 core/config.py supervision_config_floor；+2 覆盖 fast-track higher
