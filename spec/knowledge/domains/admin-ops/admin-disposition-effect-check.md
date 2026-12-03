@@ -1,7 +1,7 @@
 # 孤儿处置生效核查代际判定
 
 <!-- knowledge: capability=admin-disposition-effect-check rev=1
-     sources=spec/changes/evo-admin-orphan-effect-generation-aware -->
+     sources=spec/archive/2026-12-04-evo-admin-orphan-effect-generation-aware -->
 
 AdminMonitor 对终态处置组的只读生效核查判定：判「处置是否真正达成目标」时识别状态代际更替，处置已生效、其后被新一轮验证合法前移再冻结的 spec 不再误判为处置失效，假告警不进人工面。滞留组补记收敛（backfill）语义见 [admin-orphan-disposition-effect-check](admin-orphan-disposition-effect-check.md)。
 
@@ -26,4 +26,4 @@ AdminMonitor 对终态处置组的只读生效核查判定：判「处置是否�
 
 ## 溯源
 
-- 2026-11-16 evo-admin-orphan-effect-generation-aware（spec/changes/evo-admin-orphan-effect-generation-aware/） — 新建本页：生效核查代际感知判定（STATE 快照禁单源、组内最新 created 代际锚点、推进轨迹判「被新代际取代」、消解簿记与回链、fail-closed 边界零变化），消解 2026-11-11 web-browser-client 假告警同型误判
+- 2026-11-16 evo-admin-orphan-effect-generation-aware（spec/archive/2026-12-04-evo-admin-orphan-effect-generation-aware/） — 新建本页：生效核查代际感知判定（STATE 快照禁单源、组内最新 created 代际锚点、推进轨迹判「被新代际取代」、消解簿记与回链、fail-closed 边界零变化），消解 2026-11-11 web-browser-client 假告警同型误判

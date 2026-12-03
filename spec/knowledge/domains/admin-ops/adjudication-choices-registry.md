@@ -1,7 +1,7 @@
 # 裁决选项静态注册表
 
-<!-- knowledge: capability=adjudication-choices-registry rev=12
-     sources=spec/archive/2026-09-27-add-human-adjudication-choices,spec/archive/2026-10-09-evo-fix-global-signal-choice-execution,spec/archive/2026-10-08-fix-env-exemption-exit-reachability,spec/archive/2026-10-15-evo-fix-env-exemption-gate-conflict-and-scenario-revision-exit,spec/archive/2026-10-26-evo-add-commit-stray-wip-choice,spec/archive/2026-10-27-evo-recurring-stray-remediation,spec/archive/2026-10-31-fix-admin-choice-payload-and-scenario-pairing,spec/archive/2026-11-16-register-revise-scenario-choice-on-intervention-signals,spec/archive/2026-11-25-add-adjudication-auto-exec,spec/archive/2026-12-04-evo-block-admin-direct-exclusive-choice,spec/changes/evo-register-warning-stale-triage-bucket -->
+<!-- knowledge: capability=adjudication-choices-registry rev=13
+     sources=spec/archive/2026-09-27-add-human-adjudication-choices,spec/archive/2026-10-09-evo-fix-global-signal-choice-execution,spec/archive/2026-10-08-fix-env-exemption-exit-reachability,spec/archive/2026-10-15-evo-fix-env-exemption-gate-conflict-and-scenario-revision-exit,spec/archive/2026-10-26-evo-add-commit-stray-wip-choice,spec/archive/2026-10-27-evo-recurring-stray-remediation,spec/archive/2026-10-31-fix-admin-choice-payload-and-scenario-pairing,spec/archive/2026-11-16-register-revise-scenario-choice-on-intervention-signals,spec/archive/2026-11-25-add-adjudication-auto-exec,spec/archive/2026-12-04-evo-block-admin-direct-exclusive-choice,spec/changes/evo-register-warning-stale-triage-bucket,spec/changes/add-chain-signal-buckets -->
 
 按 signal_type 映射裁决选项集的纯静态注册表（`core/dashboard/data/adjudication_choices.py`），是人工下拉处置与 Administrator 自动处置共用的裁决空间。
 
@@ -15,6 +15,8 @@
 | `impl_budget_exhausted` | continue_auto_fix（解冻+调大预算继续）/ manual_fixed_reverify（人工已修复，重置验证重跑）/ force_advance（接受现状收尾推进）/ abandon（撤销丢弃） |
 | `judge_rerun_cap` | manual_fixed_reverify / force_advance / abandon |
 | `verify_fail_escalation`（验证失败升级闸门） | continue_auto_fix（解冻+重置失败轮计数）/ manual_fixed_reverify / force_advance / abandon |
+| `verify_repeat_failure`（连续 ≥2 轮同签名验证失败，Arbiter 早期调查后链终点上升为人工裁决包） | ignore（知情确认·保持冻结不动作仅关告警）/ manual_fixed_reverify（人工链外修复后重置验证重跑，主出口）/ force_advance（跳过重验直接收尾，人类专属）/ abandon（撤销丢弃，人类专属） |
+| `scenario_defect_reroute_exhausted`（验证失败清单全为场景缺陷且改道重派预算耗尽） | revise_scenario_reverify（修订场景/过时重出题重验，requires_payload）/ continue_auto_fix（确认真产品缺陷打回 implementer 续做）/ manual_fixed_reverify（人工处置完成后重验）/ abandon（撤销丢弃，人类专属） |
 | `inconclusive_loop`（env 豁免握手 inconclusive 升级停车） | grant_env_exemption（确认失败属环境且不可修复：写 spec 级 STATE 豁免落放行+重置重验，下轮 verified 合法生效带豁免回链）/ revise_scenario_reverify（修订场景定义与夹具供给层文件·重验，白名单路径，上限 2 次超限冻结转人工；唯一 requires_payload 选项）/ manual_fixed_reverify / abandon |
 | `manual-intervention`（Administrator 处置请求转人工边，携带具体 spec） | revise_scenario_reverify（唯一选项，与 inconclusive_loop 桶共享同一单源条目，语义同上） |
 | `verify_env_blocked`（pipeline 争议/环境阻塞转人工边，携带具体 spec） | revise_scenario_reverify（同上） |
@@ -27,11 +29,13 @@
 | `maintree_stray_wip_stale`（主树散件 WIP 滞留升级，全局信号） | commit_stray_wip（提交散件 WIP：核对归属后直接提交主树信号清单内散件改动，与 stash 类动作互斥，处置记录附提交 hash）/ untrack_stray_wip（根治·散件出库：对信号清单内文件执行 git rm --cached 出库、.gitignore 追加条目（已存在则不重复写）并以独立提交落地，此后该路径改动由 ignore 规则自然吸收，结果附 untrack 清单与提交 hash） |
 
 - 消费通道：上表除 `build_artifact_paths_missing`、`maintree_stray_wip_stale` 外，各信号告警为 `kind=ESCALATION`（经 freeze_for_human/升级告警入口成对写入），进前端告警区渲染下拉；`build_artifact_paths_missing` 与 `maintree_stray_wip_stale` 的发射点分别在 mergeback（`_maybe_signal_build_artifact_paths_missing`）与主树散件宽限升级（`worktree_manager/stray_wip.py`），写 `kind=SIGNAL` 记录（后者经 admin_monitor 三表登记接入 Administrator 自动唤起）——SIGNAL 记录不进前端告警区（`get_unhandled_alerts`/`AdminStore.unhandled()` 仅含 ESCALATION），其 choices 由 Administrator 处置契约消费。
-- 发射点接线：预算耗尽与 token 告警（`budget.py` / `token_budget.py`）、升级闸门（`family.py`）、评审否决上限与评审器失败上限（`spec_review.py`）、judge 重跑上限（`judge_gate.py`）、同因重派熔断（`dispatch/queue.py`、`dispatch/fast_track.py`）、配置裁决（`mergeback.py`）、验证分诊升级（`verification/escalation.py`）、主树散件滞留升级（`worktree_manager/stray_wip.py`）写告警时同时写入 `choices` 字段；`admin_monitor.py`（SIGNAL 摄取侧与桶 0 发射侧）不携带。
+- 发射点接线：预算耗尽与 token 告警（`budget.py` / `token_budget.py`）、升级闸门（`family.py`）、评审否决上限与评审器失败上限（`spec_review.py`）、judge 重跑上限（`judge_gate.py`）、同因重派熔断（`dispatch/queue.py`、`dispatch/fast_track.py`）、配置裁决（`mergeback.py`）、验证升级族（`verification/escalation.py`：分诊升级 `warning_stale_triage`、链终点 `verify_repeat_failure` 与 `scenario_defect_reroute_exhausted` 均经 escalation_notifier 单点）、主树散件滞留升级（`worktree_manager/stray_wip.py`）写告警时同时写入 `choices` 字段；`admin_monitor.py`（SIGNAL 摄取侧与桶 0 发射侧）不携带。
 - `maintree_stray_wip_stale` 落库记录自带 choices 快照（照 mergeback 先例），`recommended_action` 文案带出选项 id，并与 `admin_monitor.py` 的 SIGNAL_RECOMMENDATION 同文同步（防双处漂移）。
 - 桶 0 知情/自愈类信号（`stale_code`、`transient_break_storm`、`run_infra_failure` 自动恢复、`run_cancelled`、误报类）不携带 `choices`，前端按「知道了」类渲染。
-- `choices` 字段可缺省：无该字段的存量告警记录，读取与渲染路径兼容不抛异常；选项面按「快照与实时解析双通道」语义处理（键缺失回退 `choices_for` 实时表），信号注册后存量告警在裁决面即时获得新选项、无需重发。
-- 快照与实时解析双通道：前端人工下拉对存量告警维持发稿时 choices 快照集，注册表后续扩桶不回溯旧记录（记录缺快照时回退 `choices_for` 实时表）；Administrator 自动处置通道走 `resolve_choice` 实时解析、不受快照限制——新注册桶注册即对自动处置可达。
+- `choices` 字段可缺省：无该字段的存量告警记录，读取与渲染路径兼容不抛异常；选项面按「快照与实时解析双通道」语义处理，信号注册后存量滞留件在各裁决面即时获得新选项、无需重发。
+- 快照与实时解析双通道贯通三个消费面：渲染读侧（`alerts_overview` / `chain_overview` 视图派生，单点助手 `_with_registry_choices`）、alert-resolve 执行面（`alert_routes.py` 键缺失/None 回退 `choices_for`）、Administrator 自动处置通道（`resolve_choice` 实时解析、不受快照限制——新注册桶注册即对自动处置可达）。
+- 读侧回退判别式（渲染面与执行面同口径，`isinstance(ch, list)` 区分「缺失」与「显式空」，禁 `or` 判空混同）：记录 `choices` 键缺失或为 None 且 `choices_for(signal_type)` 非空 → 注入注册表选项副本；显式 `[]` → 不回退不追溯（发射时刻注册表为空=本意不可裁决，事后登记不放行）；记录已有列表值 → 快照优先（发射时刻裁决空间声明，注册表演进——改 desc、增删选项——不追溯已发射件）。
+- 渲染读侧注入为视图级拷贝，不写回 `admin_alerts.json` 存储记录；注入窗口钉死：`alerts_overview` 应用于未处理视图派生前（已解决视图不消费选项、不注入），`chain_overview` 应用于 escalations 派生后、auto_exec 投影后、queue 推导前——注入永不先于投影，auto_exec 推荐徽标与策略引擎判据不受注入影响（策略引擎读原始存储记录，语义见 [adjudication-auto-exec](adjudication-auto-exec.md)）。
 - 查询未注册的 signal_type 返回空选项集，不抛异常。
 - 每个选项显式声明可选字段 `spec_scoped`：True=spec 作用域动作（动作语义针对具体 spec 的状态机，如 retry_review/force_advance/abandon），False=非作用域（不绑定具体 spec 状态机：确认/观察/写项目配置，乃至对主树工作区的受限 git 写如 commit_stray_wip）；字段缺省按 True 保守处理。可能全局形态的已注册桶，其选项集必须至少含一个非 spec_scoped 选项，否则全局信号下该桶选项永远无法执行。
 - 每个选项声明可选布尔键 `requires_payload`：true=该选项的动作执行 MUST 以 JSON 载荷为输入（载荷经处置记录 `choice_payload` 或人工裁决 note 传入），未声明按 false。`requires_payload` 为与 id/label/desc/action 同级同源的纯静态声明（无 LLM 生成、无运行时写入）；载荷要求判定收敛注册表单源——消费侧（处置产物硬门、自动执行通道）从 `resolve_choice` 解析结果读取该位，MUST NOT 各自硬编码选项名单（新增载荷型选项时双处漏改即复发）。当前仅 `revise_scenario_reverify` 置 true。
@@ -50,6 +54,16 @@
 - 命中排除集的信号不静默收口：升级链路径的越界复核先行（不执行、转单 Arbiter、不计失败），执行机器守卫为第二层设防；直派/自动执行通道命中拒绝时 disposition 记 handoff_reason、信号保持 pending，交既有升级链/Arbiter 接管。未来若要把某人类专属 choice 开放给 agent 执行，必须显式从排除集移除并补测试，不得旁路绕过。
 - 链上白名单对空集二分归因：`_admin_choice_allowlist` 区分「signal_type 未注册裁决桶（注册缺口）」与「已注册但选项被人类专属排除集全部过滤（权限边界）」两种空集形态，越界转单文案分别写「信号未注册裁决桶: <id>」与「choice 越界（人类拍板面专属）: <id>」；两种形态拒绝行为一致，归因细化不改变拒绝语义、不扩权。
 - 升级信号发射面新增 signal_type 时注册表 MUST 同步登记桶：缺桶是结构性空转——链上白名单为空使 Admin 任何产出判越界转单 Arbiter、人工 alert-resolve 因空选项集直接 400，一条信号烧两条 agent run 且信号最终仍不收口。
+- 链终点两桶（`verify_repeat_failure` / `scenario_defect_reroute_exhausted`）选项全部按引用复用既有单源常量（`ignore` 沿 token_budget 同款五元组形态，desc 与发射点 `recommended_action` 出口文案互为印证），链上 Admin 白名单面分别为 `ignore`+`manual_fixed_reverify` 与 `revise_scenario_reverify`+`continue_auto_fix`+`manual_fixed_reverify`（force_advance/abandon 属人类专属排除集，链上不可达）。
+- 人工链外完成的修复操作，裁决面只接「已修复」事实（`manual_fixed_reverify` 以重置验证重跑核验），不为人工操作新增 Agent 代行执行器动词（Agent 禁代行产品分支 merge）。
+
+## 代码锚点
+
+- 注册表与解析单源：`core/dashboard/data/adjudication_choices.py`（ADJUDICATION_CHOICES、`choices_for`/`resolve_choice`、import 期一致性自检与 MappingProxyType 冻结）
+- 渲染读侧注入单点：`core/dashboard/data/admin_alerts.py`（`_with_registry_choices`；alerts_overview / chain_overview 两处消费窗口）
+- 执行面回退：`core/dashboard/routes/alert_routes.py`（alert-resolve 键缺失/None 回退 `choices_for`、显式 `[]` 拒绝）
+- 消费方：`core/admin_auto_exec.py`（自动执行判据①读原始存储记录 choices 快照，不经视图）
+- 守卫测试：`tests/test_adjudication_choices.py`（桶基线 17/白名单面/冻结）、`tests/test_chain_signal_buckets.py`（注入判别式/不落盘/auto-exec 隔离边界）
 
 ## 溯源
 
@@ -64,3 +78,4 @@
 - 2026-11-11 add-adjudication-auto-exec（spec/archive/2026-11-25-add-adjudication-auto-exec/） — 全部 38 选项声明 risk_tier 三档（reversible-experiment/state-advance/terminal，choice_risk_tier 单点 terminal 兜底），一致性自检扩五元组钉跨桶档位；档位供自动执行策略引擎判据②消费（仅 reversible 档自动执行）与 human-only 老化升级定档
 - 2026-11-16 evo-block-admin-direct-exclusive-choice（spec/archive/2026-12-04-evo-block-admin-direct-exclusive-choice/） — 人类专属拍板面执行边界从「仅升级链路径复核」收口为全部 agent 驱动通道：排除集口径扩为共用执行排除集（is_human_exclusive_choice 助手），边界门下沉执行机器入口（拒绝形态 ok=false+skipped+「人类拍板面专属」error），直派命中记 handoff_reason 信号保持 pending，人工 Dashboard 通道放行语义不变
 - 2026-11-16 evo-register-warning-stale-triage-bucket（spec/changes/evo-register-warning-stale-triage-bucket/） — 新增 warning_stale_triage 裁决桶（ack_triage 分诊确认·留痕收口 + 单源共享 revise_scenario_reverify，验证分诊升级信号终结缺桶空转），链上白名单空集二分归因（未注册裁决桶 vs 人类拍板面专属），拒绝语义不变
+- 2026-12-03 add-chain-signal-buckets（spec/changes/add-chain-signal-buckets/） — 新增 verify_repeat_failure 与 scenario_defect_reroute_exhausted 两链终点信号裁决桶（全部按引用复用单源常量、ignore 复用 token_budget 形态，desc 对齐发射点出口文案；人工链外修复只接事实不新增代行动词）；双通道补全到渲染读侧（`_with_registry_choices`：键缺失/None 回退注册表、显式 [] 不追溯、快照优先、视图级不落盘；chain_overview 注入窗口钉在 auto_exec 投影后 queue 推导前，投影判据不受注入影响）
