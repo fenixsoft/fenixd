@@ -5,7 +5,7 @@
 
 - 文件名白名单：仅允许匹配 `^[A-Za-z0-9._/-]+\.(png|jpg|jpeg|gif|webp|svg)$` 的相对路径（允许 images/ 一层子目录），且 `resolve()` 后必须 `is_relative_to(docs/help/)`，否则 400；
 - MIME 按扩展名映射：png→image/png、jpg/jpeg→image/jpeg、gif→image/gif、webp→image/webp、svg→image/svg+xml；
-- 文件不存在 → 404；读取失败 → 500。
+- 文件不存在 → 404；读取失败 → 500。读失败响应体 MUST 为泛化文案（errno 与绝对路径仅 logger.warning 留痕、不进响应体）；`is_file()` 通过后读取遇 ENOENT/ENOTDIR 的竞态仍按 404——对齐 `_api_help_doc` 既有惯例（help_routes.py 内 code-review 4c1dd43dbfbd / e22ab64135ac 两项修复）。
 
 #### Scenario: 合法图片返回
 - **WHEN** GET /api/help/image?name=images/16-proto-annotator.png
