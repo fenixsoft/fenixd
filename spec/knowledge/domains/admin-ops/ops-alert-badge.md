@@ -1,7 +1,7 @@
 # 运维菜单告警徽标
 
-<!-- knowledge: capability=ops-alert-badge rev=1
-     sources=spec/archive/2026-11-27-consolidate-alerts-to-ops-page -->
+<!-- knowledge: capability=ops-alert-badge rev=2
+     sources=spec/archive/2026-11-27-consolidate-alerts-to-ops-page,spec/changes/add-chain-signal-buckets -->
 
 侧栏「运维」菜单项上的红点数字徽标：让用户不进运维页也能看到当前有多少告警等待人工裁决，是告警消费面（运维页告警记录页签之外）的唯一常驻提示位。
 
@@ -12,6 +12,12 @@
 - **数据源单源**：复用 `GET /api/alerts` 跨项目聚合口径（含夹具告警过滤），客户端按「choices 非空」过滤计数，与运维页告警列表天然同源，不设独立徽标端点；不消费 `total_unhandled`（该口径含知情类，与徽标语义不符）。
 - **刷新管线**：SSE `alerts`/`admin_activities` 事件驱动、合帧 500ms 防抖；SSE 永久断连降级 30s 周期轮询（连接恢复回到事件驱动）；页面不可见时暂停、恢复可见时补拉一次；拉取失败保留上次计数，序号守卫防过期响应覆写。
 - **嵌入态豁免**：`embed=1`（menuRender 关闭，无侧栏）时徽标组件不挂载，hook 不运行，零请求零 SSE 连接，MUST NOT 产生报错或控制台异常。
+- **badge 与页面待办口径分离（add-chain-signal-buckets 4.1）**：badge 与运维页各面数字**可以不同且各有含义**，数字不同不属缺陷：
+  - badge = 全裁决面计数：全部 choices 非空未处理告警（含处置链人工队列件与仅告警记录页签可见的非链上件）；
+  - 处置链页签人工队列 = 链上升件子集：携带链关联键的 escalations 中未收口且 choices 非空者（读侧注册表回退生效后，无快照存量链终点件即时浮现）；
+  - 告警记录页签 = 全量未处理告警（choices 非空件 + 知情类件）。
+  - 「何时数字不同属正常」判定：badge > 链队列数 = 存在不在链上（choices 快照齐全不在链上、或链件已收口但告警未关）的 choices 非空件，属正常；badge < 告警记录页签计数 = 存在知情类（choices 缺省/显式空）件，属正常。任何单面数字为 0 而他面非 0 同理，不构成回归。
+  - 登记实例：2026-12-03 add-chain-signal-buckets 登记 verify_repeat_failure / scenario_defect_reroute_exhausted 两链终点信号裁决桶并补读侧注册表回退后，fenixd 项目 badge 2→4、处置链人工队列 0→2——数字跳变是修复本体（存量滞留件即时浮现可裁决），非回归。
 
 ## 代码锚点
 
@@ -23,3 +29,4 @@
 ## 溯源
 
 - 2026-11-12 consolidate-alerts-to-ops-page（spec/archive/2026-11-27-consolidate-alerts-to-ops-page/） — 新增本能力：红点数字徽标计数口径（未处理且 choices 非空；知情/已处理/失效不计、归零隐匿、99+ 封顶）、复用 GET /api/alerts 客户端计数不新增端点、壳级刷新管线（SSE 合帧+断连降级轮询+可见性门控）与 embed 豁免
+- 2026-12-03 add-chain-signal-buckets（spec/changes/add-chain-signal-buckets/） — 增补 badge 与页面待办口径分离段：badge=全裁决面计数、链人工队列=链上升件子集、告警记录页签=全量未处理，三面数字可不同各有含义并记两链终点信号桶登记实例（badge 2→4、队列 0→2 属修复本体）；badge 口径本身不变（零 UI 改动）

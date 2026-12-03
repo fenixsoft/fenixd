@@ -1,6 +1,6 @@
 # 成本观测与金额展示
 <!-- knowledge: capability=cost-observability rev=4
-     sources=spec/archive/2026-09-06-add-cost-observability,spec/archive/2026-09-11-add-model-billing-cost-display,spec/knowledge/_inbox/done/memory-distill-diagnostic-signatures.md,spec/changes/evo-add-token-budget-escalation-tiers -->
+     sources=spec/archive/2026-09-06-add-cost-observability,spec/archive/2026-09-11-add-model-billing-cost-display,spec/knowledge/_inbox/done/memory-distill-diagnostic-signatures.md,spec/archive/2026-12-03-evo-add-token-budget-escalation-tiers -->
 
 按 SPEC 累计 token 用量并本地计价展示金额，配预算阈值告警，使单 spec 烧钱可观测、可预警、不伪造。
 
@@ -22,4 +22,4 @@
 - 2026-09-06 2026-09-06-add-cost-observability（spec/archive/2026-09-06-add-cost-observability） — 改立 per-spec usage 累计与 STATE.md 持久字段，新增 Dashboard/报告展示、预算阈值告警与降噪分级，确立「不伪造金额」口径。
 - 2026-09-11 2026-09-11-add-model-billing-cost-display（spec/archive/2026-09-11-add-model-billing-cost-display） — 金额口径改为本地单价计算为唯一依据（网关回传展示口径已随该归档废止），新增 run 级本地计价、SPEC 详情成本展示与时间轴节点成本标注。
 - 2026-11-04 memory-distill-diagnostic-signatures（spec/knowledge/_inbox/done/memory-distill-diagnostic-signatures.md） — 折叠 usage 全零判读签名：网关路由模型的 stream-json usage 恒 0 属数据形态事实，取证先核对 model@provider 是否经网关再谈采集缺陷
-- 2026-11-16 evo-add-token-budget-escalation-tiers（spec/changes/evo-add-token-budget-escalation-tiers/） — 预算告警阈值口径由两档（80%/100% 警告）扩为三档（新增 95% major）；分级制动细则由 token-budget-governance 能力页承载
+- 2026-11-16 evo-add-token-budget-escalation-tiers（spec/archive/2026-12-03-evo-add-token-budget-escalation-tiers/） — 预算告警阈值口径由两档（80%/100% 警告）扩为三档（新增 95% major）；分级制动细则由 token-budget-governance 能力页承载

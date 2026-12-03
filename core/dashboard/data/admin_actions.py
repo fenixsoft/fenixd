@@ -1835,6 +1835,13 @@ VERIFY_CHAIN_SIGNAL_TYPES = frozenset({
     # 不下发 spec 作用域词表——白名单与桶同源，不新增第二份名单。
     "blocked_stuck",
     "verify_env_blocked",
+    # add-chain-signal-buckets 1.1/2.2：链终点信号两注册桶同源补全（同
+    # blocked_stuck 1.4 先例——两桶均含 manual_fixed_reverify →
+    # reset_verification，缺位则 alert-resolve 桶内放行后在本白名单被拒，
+    # 桶接线形同虚设；读侧回退后存量滞留件「人工已修复重置重跑」主出口
+    # 即依赖此门放行）。
+    "verify_repeat_failure",
+    "scenario_defect_reroute_exhausted",
 })
 _VERIFY_CHAIN_ERROR_MARKERS = (
     "judge", "验证", "重派", "预算", "verify", "inconclusive", "env",

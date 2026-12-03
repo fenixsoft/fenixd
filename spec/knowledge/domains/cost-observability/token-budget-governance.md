@@ -1,7 +1,7 @@
 # spec 级 token 预算治理
 
 <!-- knowledge: capability=token-budget-governance rev=1
-     sources=spec/changes/evo-add-token-budget-escalation-tiers -->
+     sources=spec/archive/2026-12-03-evo-add-token-budget-escalation-tiers -->
 
 spec 级 token 预算的分级观测与制动体系：预算消费告警三档分级、judge 判定面联动（近满额度压缩）与近满收敛复验（验证子集化）。预算比例 ratio = spec 条目 `_tokens_in` / `agents.token_budget_millions`（per-spec 计数、项目级阈值）。
 
@@ -28,4 +28,4 @@ spec 级 token 预算的分级观测与制动体系：预算消费告警三档�
 
 ## 溯源
 
-- 2026-11-16 evo-add-token-budget-escalation-tiers（spec/changes/evo-add-token-budget-escalation-tiers/） — 新增本页：95% major 档与独立判定条件（跳变补发）、幂等标志常量集与 raise_budget 遍历复位、judge 近满额度压缩、预算收敛复验（子集复用 fastlane 基建、空子集回落全量、通道优先级仲裁）、token_conserve_ratio 受管登记与 (0,1] 校验。背景：单重型 spec 预算烧至 99.9% 全程仅 warning 告警，唯一人工干预 raise_budget 翻倍后续烧至 99.9M，止损通道事实缺位。
+- 2026-11-16 evo-add-token-budget-escalation-tiers（spec/archive/2026-12-03-evo-add-token-budget-escalation-tiers/） — 新增本页：95% major 档与独立判定条件（跳变补发）、幂等标志常量集与 raise_budget 遍历复位、judge 近满额度压缩、预算收敛复验（子集复用 fastlane 基建、空子集回落全量、通道优先级仲裁）、token_conserve_ratio 受管登记与 (0,1] 校验。背景：单重型 spec 预算烧至 99.9% 全程仅 warning 告警，唯一人工干预 raise_budget 翻倍后续烧至 99.9M，止损通道事实缺位。
