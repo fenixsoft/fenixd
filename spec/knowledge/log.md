@@ -294,3 +294,4 @@
 ## [2026-12-03 09:17 UTC+8] fold | 2026-11-28-frp-dashboard-public-port-18787-to-8787.md 折叠失败滞留：spec/knowledge/domains/daemon-runtime/daemon-drain-integrity.md: sources 指向不存在的目录: spec/changes/evo
 ## [2026-12-03 09:23 UTC+8] fold | 2026-11-28-uidebug-annotation-loop.md 折叠入库
 ## [2026-12-03 09:29 UTC+8] fold | 2026-11-28-update-mirror-source-select.md 折叠入库
+## [2026-12-03 09:35 UTC+8] fold | ai-native-sdlc-benchmark-2026-12.md 折叠入库
