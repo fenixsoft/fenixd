@@ -230,10 +230,44 @@ function nodeText(node: MdNodeLike): string {
 /** GitHub 风格 slug 与去重 id 分配已抽至 ./helpUtils（D6 单源：TOC 提取、渲染
  * 管线、Python lint 侧三方同算法），此处仅导入使用——本地实现已删除，防止双写漂移。 */
 
-/** 平滑滚动到文档内锚点；锚点不存在时静默。 */
+/** 平滑滚动收敛守卫句柄：连续跳转时作废上一跳的在途守卫，防陈旧目标延迟补落。 */
+let anchorConvergeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 收敛守卫判定窗：无头/降帧环境下平滑滚动动画可能停滞数秒（验证引擎实测
+ * scrollY 迟到 3-4s，越过断言窗口；help-toc-render-jump-highlight 打回根因）。
+ * 跳转后超窗未到位即瞬时补落——真实浏览器 <1s 收敛，守卫不触发、平滑体验
+ * 保持；仅动画停滞环境以跳变换落点及时性。 */
+const ANCHOR_CONVERGE_TIMEOUT_MS = 1600;
+
+/** 收敛判定容差（px）：标题视口顶已落 scrollMarginTop 上缘带即视为到位。 */
+const ANCHOR_CONVERGE_EPSILON = 2;
+
+/**
+ * 平滑滚动到文档内锚点；锚点不存在时静默。
+ *
+ * 平滑优先（scrollIntoView behavior:'smooth'），随后挂收敛守卫：超窗后检查
+ * 标题视口顶是否已落 scrollMarginTop 上缘带（到位判定不依赖滚动动画自身的
+ * 帧推进），未到位即瞬时补落——instant/auto 滚动同步更新 scrollY 并派发
+ * scroll 事件，既有滚动联动高亮（scroll 事件 → rAF compute）随即回正。
+ * 保证「点击跳转落点及时」不依赖平滑动画推进速率（降帧环境落点迟到会让
+ * 滚动联动高亮一同缺席，验证链打回实证）。文档触底钳制场景 scrollIntoView
+ * 原生处理，守卫的二次补落在已钳位置为无害空操作。
+ */
 function scrollToAnchor(anchor: string) {
   try {
-    document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const el = document.getElementById(anchor);
+    if (!el) return;
+    const marginTop = parseFloat(getComputedStyle(el).scrollMarginTop || '0') || 0;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (anchorConvergeTimer !== null) clearTimeout(anchorConvergeTimer);
+    anchorConvergeTimer = setTimeout(() => {
+      anchorConvergeTimer = null;
+      // 元素已被卸载（切文档等）则不作补落
+      if (!el.isConnected) return;
+      if (el.getBoundingClientRect().top > marginTop + ANCHOR_CONVERGE_EPSILON) {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    }, ANCHOR_CONVERGE_TIMEOUT_MS);
   } catch {
     // 元素未挂载等异常：静默
   }
