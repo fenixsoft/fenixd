@@ -4,11 +4,11 @@
 
 ### Requirement: 配置缺省值文档断言
 
-`tests/test_docs_claims.py` MUST 断言 `docs/help/09-config.md` 「模板值与代码缺省不一致」漂移表每一行的代码缺省列与代码实际缺省一致：`agents.impl_run_budget` → `core/pm_engine/budget.py:34`（6）、`agents.max_turns` → `core/agent_runner/runner.py:9817`（300）、`agents.daily_run_limit` → `core/agent_runner/runner.py:9578`（50）、`admin.shutdown_drain_seconds` → 代码缺省（1800，实现时定位常量定义处）。表格行按配置键名定位（禁行号锚点）。同类锚点族 MUST 含冷却期秒数承诺：保障章节文档化的冷却期数值 ↔ 代码常量（键名锚点定位）。
+`tests/test_docs_claims.py` MUST 断言 `docs/help/09-config.md` 中按配置键名定位的「代码缺省」承诺与代码实际缺省一致：`impl_run_budget` → `core/pm_engine/budget.py:34`（6）、`max_turns` → `core/agent_runner/runner.py:9817`（300）、`daily_run_limit` → `core/agent_runner/runner.py:9578`（50），三键承诺面为 agents 配置键表「代码缺省 N（模板 M）」单元格（P0 fix-help-center-delivery 已将其移出漂移表）；漂移表 `admin.shutdown_drain_seconds` 行 → 代码缺省（1800，实现时定位常量定义处）；漂移表 timeout_supervision 行为键语义指针（非数值承诺），豁免断言。表格行按配置键名定位（禁行号锚点）。同类锚点族 MUST 含冷却期秒数承诺：保障章节文档化的冷却期数值 ↔ 代码常量（键名锚点定位）。
 
 #### Scenario: 漂移表与代码一致时通过
 
-- **WHEN** 漂移表各行代码缺省列与代码常量一致且文档无解析故障
+- **WHEN** agents 配置键表三键与漂移表 shutdown_drain_seconds 行的代码缺省承诺均与代码常量一致且文档无解析故障
 - **THEN** 配置缺省断言组全部通过（零违规基线）
 
 #### Scenario: 代码缺省变更未同步文档时失败
@@ -23,30 +23,30 @@
 
 ### Requirement: 阅读动线排序断言
 
-测试 MUST 断言帮助文档声明的阅读动线排序语义与帮助清单排序行为一致：登记文档按 `HELP_DOC_ORDER` 清单序返回，未登记文档按文件名字典序追加末尾（`core/dashboard/routes/help_routes.py:105-106` 排序语义）。代码侧取证 MUST 取真实现（import 纯函数）或语义复刻并注释登记同步义务，MUST NOT 经 HTTP 层。
+测试 MUST 断言两面：(a) 帮助 README「完整目录」表登记的章节集合与 `HELP_DOC_ORDER` 登记集合一致（编号章双向不漏不幽灵）；(b) 排序兜底行为语义为登记文档按 `HELP_DOC_ORDER` 清单序、未登记文档按文件名字典序追加末尾（`core/dashboard/routes/help_routes.py:106-107` 排序键语义），以 import `HELP_DOC_ORDER`（先例 `tests/test_help_doc_registry.py`）+ 静态扫描排序键表达式取证并注释登记同步义务，MUST NOT 经 HTTP 层。二者**有意不同序**（HELP_DOC_ORDER 按阅读动线倒挂：06 前置 05、16 前置 15，`core/dashboard/server.py:98-118`），MUST NOT 断言「文档目录序 == 排序输出序」。
 
-#### Scenario: 动线承诺与排序行为一致
+#### Scenario: 目录登记与排序登记集合一致且兜底语义成立
 
-- **WHEN** 文档化动线清单与排序函数输出一致
+- **WHEN** README「完整目录」表章节集合与 HELP_DOC_ORDER 集合双向一致，且排序键「清单序 + 字典序追加」语义在场并复刻自证成立
 - **THEN** 排序断言通过
 
 #### Scenario: 排序语义变更未同步文档时失败
 
-- **WHEN** 排序实现变更（如新增分组排序层）而文档动线承诺未更新
+- **WHEN** 排序实现变更（如新增分组排序层）致清单序+字典序追加语义不再在场，或 README 目录表新增/删除章节致集合失配
 - **THEN** 排序断言失败，失败消息含三元组
 
 ### Requirement: CLI 注册面断言
 
-测试 MUST 静态扫描 `bin/fenix_cli.py` 源码文本提取 `add_parser` 注册的子命令集与各子命令 `add_argument` 旗标集，断言 `docs/help/04-cli.md` 文档化的子命令与旗标均在注册面内。MUST NOT import CLI 模块或经 subprocess 执行（副作用防线）。
+测试 MUST 静态扫描 `bin/fenix_cli.py` 源码文本提取 `add_parser` 注册的子命令集与 `add_argument` 旗标集（文件级字面量集合即可，循环内统一添加的旗标以字面量入集），断言 `docs/help/04-cli.md` 「bin/ 辅助脚本」表 `fenix_cli.py` 行文档化的子命令与旗标均在注册面内（断言面 MUST 限定该表格行——文档其余部分为 /fenix-* skill 与其他 bin/ 脚本条目，不在 fenix_cli.py 注册面内）。MUST NOT import CLI 模块或经 subprocess 执行（副作用防线）。
 
 #### Scenario: 文档化命令均有注册
 
-- **WHEN** 04-cli.md 所列子命令与旗标与静态扫描注册面比对
+- **WHEN** 04-cli.md「bin/ 辅助脚本」表 fenix_cli.py 行所列子命令与旗标与静态扫描注册面比对
 - **THEN** 全部命中，断言通过
 
 #### Scenario: 文档提及未注册命令时失败
 
-- **WHEN** 04-cli.md 出现静态扫描不到的子命令或旗标
+- **WHEN** 04-cli.md fenix_cli.py 行出现静态扫描不到的子命令或旗标
 - **THEN** 断言失败，失败消息列出未注册名与其文档位置（三元组）
 
 ### Requirement: 失败消息三元组契约

@@ -17,11 +17,11 @@
 
 ### D2 手写轻量解析，锚点选稳定结构禁散文句
 
-解析用正则/行扫描（与 docs_lint 同哲学），无 markdown AST 依赖。解析锚点必须是结构稳定面：表格行（以配置键名或表头定位）、fenced yaml 块、清单行；禁止以散文句子或行号定位（行号随编辑漂移，散文句随措辞漂移）。例：漂移表按「含 `agents.impl_run_budget` 的表格行」定位，冷却期按「含配置键名的表格行」定位，不按「第 586 行」定位。
+解析用正则/行扫描（与 docs_lint 同哲学），无 markdown AST 依赖。解析锚点必须是结构稳定面：表格行（以配置键名或表头定位）、fenced yaml 块、清单行；禁止以散文句子或行号定位（行号随编辑漂移，散文句随措辞漂移）。例：agents 配置键表按「含 `impl_run_budget` 的表格行」定位，漂移表按「含 `shutdown_drain_seconds` 的表格行」定位，冷却期按「含配置键名的表格行」定位，不按「第 586 行」定位。
 
 ### D3 flake 防线：纯取证面清单
 
-允许的取证面：模块常量（`core/pm_engine/budget.py:34` 等）、纯函数（help_routes 排序语义，必要时抽出可注入测试）、静态源码扫描（`bin/fenix_cli.py` 的 `add_parser`/`add_argument` 调用面）。禁止：网络、文件系统时序、随机、执行 CLI 进程（import fenix_cli 或 subprocess 均禁——import 有模块级副作用风险，静态扫描源码文本足够）。动线排序断言复现 `help_routes.py:105-106` 的排序语义（清单序 + 未登记 `order.get(name, len(order))` 字典序追加），直接 import 该排序逻辑所在函数（纯函数无副作用）或在测试内复刻语义并注释登记同步义务——实现时择一，优先 import 真实现。
+允许的取证面：模块常量（`core/pm_engine/budget.py:34` 等）、模块级登记清单（`core/dashboard/server.py:100 HELP_DOC_ORDER`，import 先例见 `tests/test_help_doc_registry.py`）、静态源码扫描（`bin/fenix_cli.py` 的 `add_parser`/`add_argument` 调用面；`help_routes.py` 的排序键表达式）。禁止：网络、文件系统时序、随机、执行 CLI 进程（import fenix_cli 或 subprocess 均禁——import 有模块级副作用风险，静态扫描源码文本足够）。排序兜底语义断言：import `HELP_DOC_ORDER` 清单 + 静态扫描 `help_routes.py:106-107` 排序键表达式（`order.get(...)` + `len(order)` 形态）锁定「清单序 + 未登记字典序追加」语义在场，并在测试内对该排序键复刻执行（HELP_DOC_ORDER + 合成未登记名）自证语义成立。注：排序逻辑是 handler 实例方法 `_api_help_docs`（含 docs/help 目录枚举，非纯函数），「抽出可注入测试」式改造会触碰 core/dashboard——超出本 SPEC Impact 声明面（dashboard 不受影响），禁止。
 
 ### D4 失败消息三元组契约
 
