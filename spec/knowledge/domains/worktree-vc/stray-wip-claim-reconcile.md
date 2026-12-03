@@ -1,7 +1,7 @@
 # 主树散件升级告警指纹入库认领核销
 
 <!-- knowledge: capability=stray-wip-claim-reconcile rev=1
-     sources=spec/changes/evo-add-stray-wip-claim-reconcile -->
+     sources=spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile -->
 
 maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领主树直改形态后，周期盘点机械探测「指纹文件集全部入库」并自动核销悬置告警条目——终结「人工已处置但告警永久挂账、复发升级逐度空转消耗 admin run 处置预算」的悬置面。
 
@@ -48,4 +48,4 @@ maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领�
 
 ## 溯源
 
-- 2026-11-16 evo-add-stray-wip-claim-reconcile（spec/changes/evo-add-stray-wip-claim-reconcile） — 新建本页：升级条目落库附结构化指纹清单；周期盘点挂认领探测（空集早退前插桩、全覆盖+集合 clean 判据）；存量 evidence 回提取；核销署名 auto-resolve-claim 与复发台账互斥
+- 2026-11-16 evo-add-stray-wip-claim-reconcile（spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile） — 新建本页：升级条目落库附结构化指纹清单；周期盘点挂认领探测（空集早退前插桩、全覆盖+集合 clean 判据）；存量 evidence 回提取；核销署名 auto-resolve-claim 与复发台账互斥

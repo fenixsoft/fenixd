@@ -1,7 +1,7 @@
 # 原型批注环
 
-<!-- knowledge: capability=prototype-annotation-loop rev=3
-     sources=spec/archive/2026-11-02-fenix-prototype,spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md,spec/knowledge/_inbox/done/proto-serving-via-dashboard.md -->
+<!-- knowledge: capability=prototype-annotation-loop rev=4
+     sources=spec/archive/2026-11-02-fenix-prototype,spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md,spec/knowledge/_inbox/done/proto-serving-via-dashboard.md,spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md -->
 
 原型草稿的会话内批注迭代闭环：dashboard 常驻进程承载原型伺服、注入式批注器收集意见、`feedback.json` 回流驱动修订，直到用户明示批准入库并冻结。
 
@@ -12,7 +12,7 @@
 - 原型不独立启动 HTTP 服务器：原型目录 `<工程根>/.fenix/prototypes/<spec>/` 由 fenix dashboard 常驻进程经 `GET /proto/<project>/<spec>/<file>` 路由伺服，恒 no-cache——改原型即时生效，无需重启 dashboard。
 - 原型伺服依赖 dashboard 的 `/proto/` 路由；不带该路由的旧版本 dashboard 对原型 URL 返回 404（proto_serve 退出码 5 的典型成因，hint 提示升级/核对）。
 - 原型伺服零生命周期管理：dashboard 由 systemd 常驻（unit `fenix-dashboard.service`），无起服、回收与残留进程问题；批准入库流程不含「回收服务器」步骤。
-- 远程访问只需一条指向 dashboard 端口的既有隧道（dashboard 只绑 127.0.0.1、端口固定），即可覆盖所有原型，不按原型逐个转发随机端口。
+- dashboard 只绑 127.0.0.1（端口固定），公网入口由既有 FRP 隧道透传，一条隧道即覆盖所有原型，不按原型逐个转发随机端口：`home.icyfenix.cn:8787`（frpc@remote.service → frps 64.90.17.236，配置 `/etc/frp/frpc-remote.toml`）与 `frp.icyfenix.cn:8787`（frpc.service → frps 134.175.54.198，配置 `/etc/frp/frpc.toml`）；隧道改配后以 `systemctl restart frpc` / `systemctl restart frpc@remote` 生效，禁 nohup 裸进程。
 
 ### 批注落盘端点
 
@@ -32,6 +32,13 @@
 - 验证链：探测 `GET /api/projects`（200 且含 `projects` 列表）→ 按 realpath 匹配已注册项目名 → 端到端 GET 原型 URL 验证 200 才输出。
 - 退出码：0 ok / 2 输入错（原型目录缺失、无 HTML）/ 3 dashboard 不存活 / 4 项目未注册 / 5 URL 验证失败（含旧版 dashboard 无 `/proto/` 路由的情形）。
 - 兼容旧调用形态的 `--json` 为无副作用占位开关，输出恒为 JSON。
+
+### 公网交付地址
+
+- 对外交付用户的评审地址一律用公网形态 `http://home.icyfenix.cn:8787/proto/<project>/<spec>/?proto_round=N`；proto_serve.py 输出的 `http://127.0.0.1:8787/...` 仅作服务器本机自检，不直接交付——替换主机部分即可，路径与 `?proto_round=N` 参数不变。纯 HTTP 无 TLS，禁用 https。
+- 公网入口端口为 8787：历史端口 18787 已回收下线，旧公网地址连接失败属预期；既有文档与 ADR 记载的 18787 为当时事实，不回改。
+- 公网纯 HTTP 非 secure context：`navigator.clipboard` 整体缺失，依赖剪贴板的交互按既有降级路径工作（ADR-361 裁定），该前提不随端口迁移变化。
+- fenix-ui-debug 的对外交付地址同口径（`http://home.icyfenix.cn:8787/uidebug/...`）。
 
 ### 批注器与会话内迭代
 
@@ -62,3 +69,4 @@
 - 2026-11-02 fenix-prototype（spec/archive/2026-11-02-fenix-prototype） — 新增本能力：独立简易服务器与 PID 三态生命周期、注入式批注器与本地导出降级、feedback.json 会话内迭代闭环、批准入库与冻结语义。
 - 2026-11-07 ops-mobile-nested-bento-removal（spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md） — 新增控制台噪音判读条款：vendor React DEV「数组 key」警告为非缺陷信号，排查先对照旧版原型控制台、勿据其返工
 - 2026-11-10 proto-serving-via-dashboard（spec/knowledge/_inbox/done/proto-serving-via-dashboard.md） — 伺服形态覆盖重写：独立 HTTP 服务器与 PID 生命周期管理退役，改由 dashboard 常驻进程 `/proto/` 路由承载（恒 no-cache、静态白名单、批注端点 `/api/` 前缀硬约束、prototype_io 落盘单源），skill 侧 proto_serve 只做地址生成与验证（退出码 0/2/3/4/5），远程访问单隧道覆盖全部原型
+- 2026-11-28 2026-11-28-frp-dashboard-public-port-18787-to-8787（spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md） — 折叠公网入口与交付地址条款：dashboard 公网入口由两条 FRP 隧道透传本机 127.0.0.1:8787，公网端口 18787→8787（旧端口下线、历史记录不回改），对外交付地址一律 http://home.icyfenix.cn:8787 纯 HTTP 禁 https（fenix-ui-debug 同口径），附 frpc 改配 systemctl 重启纪律
