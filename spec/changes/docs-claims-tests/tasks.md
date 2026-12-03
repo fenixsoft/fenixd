@@ -49,5 +49,5 @@
 
 ## 7. 收尾自检
 
-- [ ] 7.1 `pytest tests/test_docs_claims.py` 全绿（零违规基线起步）；full-suite 无新增失败；flake 自检（无网络/时序/随机/import 副作用取证面，design D3 逐项核对）
-- [ ] 7.2 `python3 .fenix/bin/fenix_spec.py status --change docs-claims-tests` 全 artifact done；Deliverables 逐文件对账
+- [x] 7.1 `pytest tests/test_docs_claims.py` 全绿（零违规基线起步）；full-suite 无新增失败；flake 自检（无网络/时序/随机/import 副作用取证面，design D3 逐项核对）
+- [x] 7.2 `python3 .fenix/bin/fenix_spec.py status --change docs-claims-tests` 全 artifact done；Deliverables 逐文件对账
