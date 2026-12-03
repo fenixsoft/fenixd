@@ -585,18 +585,14 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 
 ## 模板值与代码缺省不一致
 
-`.fenix/config.template.yaml`（随仓库入库的配置模板）与代码缺省存在若干差异，**实际生效值以项目 config.yaml 为准**（未配置该键时以代码缺省为准）。易混淆点集中列出：
+`.fenix/config.template.yaml`（随仓库入库的配置模板）注释已与代码缺省对齐，**实际生效值以项目 config.yaml 为准**（未配置该键时以代码缺省为准）；模板与代码缺省的残余差异仅为有意保留的开箱语义，键语义集中列出：
 
 | 键 | .fenix/config.template.yaml 值 | 代码缺省 | 差异说明 |
 |----|------------------------|---------|---------|
-| agents.impl_run_budget | 4 | **6** | 模板注释也称「缺省 4」，实际代码缺省 6（`DEFAULT_IMPL_RUN_BUDGET = 6`） |
-| agents.max_turns | 400 | **300** | 模板注释亦称「默认 400」，实际所有读点均以 300 为缺省（`_clamped_max_turns` 等） |
-| agents.daily_run_limit | 300 | **50** | 模板默认 300，代码缺省 50（`agents.daily_run_limit` 未配置时） |
-| agents.token_budget_millions | 50 | **50** | 一致 |
 | admin.shutdown_drain_seconds | 0 | **1800** | 模板（fenix-init 新项目）开箱即得快速停机；存量项目未配置该键时仍按代码缺省 1800 排水 |
 | 顶层 timeout_supervision | enabled: false | 以 `agents.timeout_supervision` 为准 | 顶层键仅是回退开关，`agents.timeout_supervision` 是 canonical 位置 |
 
-**结论**：不要凭模板注释理解缺省值。判断某个键的实际生效值，应查看项目 `.fenix/config.yaml` 是否配置了该键：配置了以配置值为准，未配置则按代码缺省。
+**结论**：判断某个键的实际生效值，应查看项目 `.fenix/config.yaml` 是否配置了该键：配置了以配置值为准，未配置则按代码缺省。
 
 ## Dashboard 设置页与配置键映射
 
