@@ -11,8 +11,8 @@
  * 纯文档名 → 切换文档；`doc.md#锚点` → 切换文档后滚动到小节；
  * `#锚点` → 当前文档页内滚动（heading 按 GitHub slug 规则注入 id）。
  */
-import { Empty, Skeleton, Alert, Drawer, Button, Card } from 'antd';
-import { MenuOutlined } from '@ant-design/icons';
+import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse, message } from 'antd';
+import { MenuOutlined, SearchOutlined, LikeOutlined, DislikeOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Markdown from 'react-markdown';
@@ -22,7 +22,7 @@ import { PageTitleBar } from '@/components/PageTitleBar';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AnchorHTMLAttributes, ComponentProps, ComponentType, ReactElement, ReactNode } from 'react';
 
-import { getHelpDocs, getHelpDoc } from '@/services/dashboard';
+import { getHelpDocs, getHelpDoc, postHelpFeedback } from '@/services/dashboard';
 import type { HelpDocMeta, HelpDocItem } from '@/services/dashboard';
 import { isPageAnchor, markdownComponents, SafeLink } from '@/pages/projects/components/SpecDocModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -37,6 +37,9 @@ import { useIntl } from '@umijs/max'; // 文案目录接线（add-framework-i18n
 const DSH_MENU_SELECTED_BG = 'var(--fenix-menu-selected-bg)';
 import { MERMAID_INIT_CONFIG, MERMAID_INIT_CONFIG_DARK } from './mermaidInit';
 import { useThemeScheme } from '@/utils/themeHooks';
+// slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
+import { githubSlug, allocHeadingId, extractTocHeadings, tokenize, excerptAround } from './helpUtils';
+import type { HelpHeading } from './helpUtils';
 import './help.css';
 
 // SafeLink 声明为 react-markdown 的宽联合类型 Components['a']，兜底分支直接作 JSX
@@ -224,26 +227,8 @@ function nodeText(node: MdNodeLike): string {
   return '';
 }
 
-/** GitHub 风格 slug：小写、去标点（保留 Unicode 字母/数字/空格/连字符/下划线）、空格转连字符。 */
-function githubSlug(text: string): string {
-  const slug = text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-    .replace(/\s+/g, '-');
-  // 纯标点/emoji 标题剔除后为空串：回退 GitHub 同款 "section"，避免产出 id="" 的
-  // 无效 HTML 且锚点永远找不到目标；多个此类标题由 allocHeadingId 去重为 section-1…
-  return slug || 'section';
-}
-
-// 重复标题 slug 去重计数（GitHub 规则：同名依次追加 -1、-2…）。
-// 计数 Map 由 buildHelpComponents 在闭包内每轮新建（不写模块级可变量，
-// 消除渲染期对模块态的副作用）；heading 内以 useState 惰性初始化缓存首次分配结果，重渲染不重复递增。
-function allocHeadingId(counts: Map<string, number>, base: string): string {
-  const n = counts.get(base) ?? 0;
-  counts.set(base, n + 1);
-  return n === 0 ? base : `${base}-${n}`;
-}
+/** GitHub 风格 slug 与去重 id 分配已抽至 ./helpUtils（D6 单源：TOC 提取、渲染
+ * 管线、Python lint 侧三方同算法），此处仅导入使用——本地实现已删除，防止双写漂移。 */
 
 /** 平滑滚动到文档内锚点；锚点不存在时静默。 */
 function scrollToAnchor(anchor: string) {
@@ -440,6 +425,413 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
   );
 }
 
+// ── 站内搜索（expand-help-docs-coverage-ux 3.2，design D2：纯前端内存倒排）──
+
+/** 单篇文档的搜索索引切片：文档级 token 集 + 小节切片（含标题锚点与 token 集）。 */
+interface IndexedDoc {
+  meta: HelpDocMeta;
+  docTokens: Set<string>;
+  sections: Array<{ title: string; anchor: string; tokens: Set<string>; text: string }>;
+}
+
+/** 查询结果：命中文档（按命中数降序）+ 命中小节（top2，含摘录）。 */
+interface SearchHit {
+  meta: HelpDocMeta;
+  score: number;
+  sections: Array<{ title: string; anchor: string; excerpt: string }>;
+}
+
+/**
+ * 把正文按小节标题切片：从每个 h2/h3 标题行起，到下一个任意层级标题行止。
+ * 与 extractTocHeadings 同源（helpUtils.extractHeadings），锚点 id 与渲染 DOM 严格一致。
+ */
+function sliceSections(content: string): Array<{ title: string; anchor: string; text: string }> {
+  // 粗切片：行级扫描，围栏内的 `#` 行不视为标题（与 helpUtils 同口径，但这里
+  // 只需分界，不需要逐标题 slug——锚点 id 从 extractTocHeadings 取）
+  const lines = content.split('\n');
+  const out: Array<{ title: string; anchor: string; text: string }> = [];
+  let inFence = false;
+  let fenceMarker = '';
+  let cur: { title: string; anchor: string; buf: string[] } | null = null;
+  const headings = extractTocHeadings(content);
+  let hIdx = 0;
+  for (const rawLine of lines) {
+    const expanded = rawLine.replace(/\t/g, '    ');
+    const bare = expanded.replace(/^ +/, '');
+    const indent = expanded.length - bare.length;
+    if (indent <= 3 && (bare.startsWith('```') || bare.startsWith('~~~'))) {
+      const marker = bare.slice(0, 3);
+      if (!inFence) { inFence = true; fenceMarker = marker; }
+      else if (marker === fenceMarker) { inFence = false; fenceMarker = ''; }
+      if (cur) cur.buf.push(rawLine);
+      continue;
+    }
+    const isHeading = !inFence && indent < 4 && /^#{1,6}\s+/.test(bare);
+    if (isHeading) {
+      if (cur) out.push({ title: cur.title, anchor: cur.anchor, text: cur.buf.join('\n') });
+      // extractTocHeadings 与本扫描的标题序一致（同围栏口径）；根级前置内容
+      // 的 heading 序号对齐由下方 hIdx 顺序消费保证
+      const h = headings[hIdx];
+      cur = h ? { title: h.text, anchor: h.id, buf: [] } : null;
+      hIdx++;
+      continue;
+    }
+    if (cur) cur.buf.push(rawLine);
+  }
+  if (cur) out.push({ title: cur.title, anchor: cur.anchor, text: cur.buf.join('\n') });
+  return out;
+}
+
+/** 建索引：拉取全部文档正文（清单已知后逐篇并发），切片 + 切词。 */
+async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> }> {
+  const items = await Promise.all(
+    docs.map(async (meta) => {
+      try {
+        const d = await getHelpDoc(meta.name);
+        const secs = sliceSections(d.content).map((s) => {
+          const tokens = new Set(tokenize(`${s.title}\n${s.text}`));
+          return { ...s, tokens };
+        });
+        const docTokens = new Set<string>();
+        for (const s of secs) s.tokens.forEach((t) => docTokens.add(t));
+        // 无小节文档（如短 README）：整篇作为一个可命中条目
+        if (!secs.length && d.content) {
+          const tokens = new Set(tokenize(`${meta.title}\n${d.content}`));
+          secs.push({ title: meta.title, anchor: '', tokens, text: d.content });
+          tokens.forEach((t) => docTokens.add(t));
+        }
+        return { meta, docTokens, sections: secs };
+      } catch {
+        // 单篇拉取失败：该篇不参与搜索（不阻塞索引构建）
+        return { meta, docTokens: new Set<string>(), sections: [] };
+      }
+    }),
+  );
+  const inverted = new Map<string, Set<number>>();
+  items.forEach((it, i) => {
+    it.docTokens.forEach((t) => {
+      let s = inverted.get(t);
+      if (!s) { s = new Set(); inverted.set(t, s); }
+      s.add(i);
+    });
+  });
+  return { sections: items, inverted };
+}
+
+/** 搜索框 + 结果面板（结果含文档标题、命中小节与 ±40 字符摘录，点击直达）。 */
+function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void }) {
+  const intl = useIntl();
+  const [index, setIndex] = useState<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> } | null>(null);
+  const [query, setQuery] = useState('');
+  // 索引构建：进入帮助中心（docs 清单就绪）时一次性拉全量正文
+  useEffect(() => {
+    if (!docs.length) return;
+    let cancelled = false;
+    setIndex(null);
+    buildSearchIndex(docs)
+      .then((idx) => { if (!cancelled) setIndex(idx); })
+      .catch(() => { if (!cancelled) setIndex({ sections: [], inverted: new Map() }); });
+    return () => { cancelled = true; };
+  }, [docs]);
+
+  const hits: SearchHit[] = useMemo(() => {
+    const q = query.trim();
+    if (!index || !q) return [];
+    const rawTokens = Array.from(new Set(tokenize(q)));
+    if (!rawTokens.length) return [];
+    // 英文词按词边界前缀展开（spec「按词边界匹配」）：查询 token 之外，把索引中
+    // 以其为词首的 token 一并纳入（「depend」命中 depends/depends_on 等长词）——
+    // 索引 token 量级为千级，遍历成本可忽略；中文 bigram 查询精确命中不受影响。
+    const qTokens = rawTokens.slice();
+    for (const t of rawTokens) {
+      for (const key of index.inverted.keys()) {
+        if (key !== t && key.startsWith(t)) qTokens.push(key);
+      }
+    }
+    // 倒排求交（AND）；交集空回退并集按命中 token 数排序（单 token 查询两者等价）
+    const sets = qTokens.map((t) => index.inverted.get(t));
+    let docIds: number[] = [];
+    if (sets.every(Boolean)) {
+      const inter = new Set<number>(sets[0]!);
+      for (const s of sets.slice(1)) {
+        for (const id of Array.from(inter)) if (!s!.has(id)) inter.delete(id);
+      }
+      docIds = Array.from(inter);
+    }
+    const orScores = new Map<number, number>();
+    if (!docIds.length) {
+      for (const t of qTokens) {
+        for (const id of index.inverted.get(t) ?? []) orScores.set(id, (orScores.get(id) ?? 0) + 1);
+      }
+      docIds = Array.from(orScores.entries()).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+    }
+    return docIds
+      .map((id) => {
+        const it = index.sections[id];
+        // 小节命中：含任一查询 token，按命中 token 数排序取 top2
+        const secHits = it.sections
+          .map((s) => {
+            let n = 0;
+            for (const t of qTokens) if (s.tokens.has(t)) n++;
+            return { s, n };
+          })
+          .filter((x) => x.n > 0)
+          .sort((a, b) => b.n - a.n)
+          .slice(0, 2)
+          .map(({ s }) => ({ title: s.title, anchor: s.anchor, excerpt: excerptAround(s.text, qTokens) }));
+        let score = secHits.reduce((acc, _, i) => acc + secHits.length - i, 0);
+        if (!orScores.size) score += qTokens.length; // AND 全命中加权置顶
+        return { meta: it.meta, score, sections: secHits };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8);
+  }, [index, query]);
+
+  const hasQuery = query.trim().length > 0;
+  return (
+    <div style={{ position: 'relative', maxWidth: 520, width: '100%' }}>
+      <Input
+        allowClear
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={intl.formatMessage({ id: 'help.index.searchPlaceholder' })}
+        prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
+      />
+      {hasQuery && (
+        <Card
+          size="small"
+          style={{
+            position: 'absolute', top: 40, left: 0, right: 0, zIndex: 20,
+            maxHeight: 420, overflowY: 'auto',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+          }}
+          styles={{ body: { padding: '4px 8px' } }}
+        >
+          {!index && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchIndexBuilding' })}</div>}
+          {index && !hits.length && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchEmpty' })}</div>}
+          {index && hits.map((hit) => (
+            <div key={hit.meta.name} style={{ padding: '6px 4px', borderBottom: '1px solid var(--ant-color-border-secondary)' }}>
+              <a
+                onClick={(e) => { e.preventDefault(); onNavigate(hit.meta.name); setQuery(''); }}
+                style={{ color: 'var(--ant-color-link)', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {hit.meta.title}
+              </a>
+              {hit.sections.map((s) => (
+                <div key={`${hit.meta.name}#${s.anchor}`} style={{ marginTop: 2 }}>
+                  <a
+                    onClick={(e) => { e.preventDefault(); onNavigate(hit.meta.name, s.anchor || undefined); setQuery(''); }}
+                    style={{ color: 'var(--ant-color-link)', cursor: 'pointer', fontSize: 12 }}
+                  >
+                    {s.title}
+                  </a>
+                  <div style={{ fontSize: 12, color: 'var(--ant-color-text-description)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {s.excerpt}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ── 小节目录 TOC（expand-help-docs-coverage-ux 3.1）─────────────────
+
+/** 文档小节目录：h2/h3 提取 + 点击平滑滚动 + 滚动高亮联动（文档级滚动监听）。 */
+function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string) => void }) {
+  const intl = useIntl();
+  const headings = useMemo(() => extractTocHeadings(content || ''), [content]);
+  const [activeId, setActiveId] = useState('');
+  useEffect(() => {
+    // 滚动高亮：页面为文档级滚动（滚动条跨标题区域），监听 window scroll。
+    // rAF 节流；判定口径为「最后一个顶部已越过标题带下缘（96px 阈值）的标题」。
+    let raf = 0;
+    const compute = () => {
+      raf = 0;
+      let current = '';
+      for (const h of headings) {
+        const el = document.getElementById(h.id);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= 96) current = h.id;
+        else break;
+      }
+      setActiveId(current);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(compute);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    compute();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [headings]);
+  if (!headings.length) return null;
+  const jump = (anchor: string) => {
+    if (onJump) onJump(anchor);
+    else scrollToAnchor(anchor);
+  };
+  const list = (
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 12, lineHeight: 1.8 }}>
+      {headings.map((h: HelpHeading) => (
+        <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0 }}>
+          <a
+            onClick={(e) => { e.preventDefault(); jump(h.id); }}
+            style={{
+              cursor: 'pointer',
+              display: 'block',
+              color: h.id === activeId ? 'var(--ant-color-link)' : 'var(--ant-color-text)',
+              fontWeight: h.id === activeId ? 600 : 400,
+              borderLeft: `2px solid ${h.id === activeId ? 'var(--ant-color-link)' : 'transparent'}`,
+              paddingLeft: 8,
+            }}
+            title={h.text}
+          >
+            {h.text}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div>
+      <div style={{ fontWeight: 600, fontSize: 13, padding: '0 8px 8px', color: 'var(--ant-color-text-description)' }}>
+        {intl.formatMessage({ id: 'help.index.pageToc' })}
+      </div>
+      {list}
+    </div>
+  );
+}
+
+// ── 上下篇导航（expand-help-docs-coverage-ux 3.3：按 HELP_DOC_ORDER 动线）──
+
+function PrevNextNav({ docs, currentDoc, onDocChange }: {
+  docs: HelpDocMeta[];
+  currentDoc: string;
+  onDocChange: (name: string) => void;
+}) {
+  const intl = useIntl();
+  const idx = docs.findIndex((d) => d.name === currentDoc);
+  if (idx < 0) return null;
+  const prev = idx > 0 ? docs[idx - 1] : null;
+  const next = idx < docs.length - 1 ? docs[idx + 1] : null;
+  if (!prev && !next) return null;
+  const item = (d: HelpDocMeta | null, dir: 'prev' | 'next') => {
+    if (!d) return <div style={{ flex: 1 }} />;
+    const isPrev = dir === 'prev';
+    return (
+      <a
+        onClick={(e) => { e.preventDefault(); onDocChange(d.name); }}
+        style={{
+          flex: 1, cursor: 'pointer', minWidth: 0,
+          display: 'flex', flexDirection: 'column', alignItems: isPrev ? 'flex-start' : 'flex-end',
+          color: 'var(--ant-color-text)', textAlign: isPrev ? 'left' : 'right',
+          padding: '8px 12px', borderRadius: 6, background: 'var(--ant-color-fill-quaternary)',
+        }}
+      >
+        <span style={{ fontSize: 12, color: 'var(--ant-color-text-description)' }}>
+          {isPrev ? (
+            <><ArrowLeftOutlined /> {intl.formatMessage({ id: 'help.index.prevDoc' })}</>
+          ) : (
+            <>{intl.formatMessage({ id: 'help.index.nextDoc' })} <ArrowRightOutlined /></>
+          )}
+        </span>
+        <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{d.title}</span>
+      </a>
+    );
+  };
+  return (
+    <div style={{ display: 'flex', gap: 12, marginTop: 32, paddingTop: 16, borderTop: '1px solid var(--ant-color-border-secondary)' }}>
+      {item(prev, 'prev')}
+      {item(next, 'next')}
+    </div>
+  );
+}
+
+// ── 文档反馈（expand-help-docs-coverage-ux 3.5：有用/没用 + 可选文字）──
+
+type FeedbackVerdict = 'useful' | 'useless';
+
+function FeedbackBar({ docName }: { docName: string }) {
+  const intl = useIntl();
+  const [verdict, setVerdict] = useState<FeedbackVerdict | null>(null);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+  // 切换文档重置反馈态（每篇独立反馈）
+  useEffect(() => {
+    setVerdict(null); setComment(''); setSubmitting(false); setDone(false); setError('');
+  }, [docName]);
+  const submit = useCallback(async () => {
+    if (!verdict || submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await postHelpFeedback({ doc: docName, verdict, comment: comment.trim() || undefined });
+      setDone(true);
+    } catch (e) {
+      // 失败态呈现 + 保留已填内容可重试（spec：写入失败前端提示可重试）
+      setError(e instanceof Error ? e.message : intl.formatMessage({ id: 'help.index.feedbackFailed' }));
+    } finally {
+      setSubmitting(false);
+    }
+  }, [verdict, submitting, docName, comment, intl]);
+  return (
+    <div style={{ marginTop: 24, padding: '16px', borderRadius: 6, background: 'var(--ant-color-fill-quaternary)' }}>
+      {done ? (
+        <div style={{ color: 'var(--ant-color-success)', fontWeight: 600 }}>
+          {intl.formatMessage({ id: 'help.index.feedbackSuccess' })}
+        </div>
+      ) : (
+        <>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>{intl.formatMessage({ id: 'help.index.feedbackQuestion' })}</div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: verdict ? 8 : 0 }}>
+            <Button
+              size="small"
+              icon={<LikeOutlined />}
+              type={verdict === 'useful' ? 'primary' : 'default'}
+              onClick={() => setVerdict('useful')}
+            >
+              {intl.formatMessage({ id: 'help.index.feedbackUseful' })}
+            </Button>
+            <Button
+              size="small"
+              icon={<DislikeOutlined />}
+              type={verdict === 'useless' ? 'primary' : 'default'}
+              onClick={() => setVerdict('useless')}
+            >
+              {intl.formatMessage({ id: 'help.index.feedbackUseless' })}
+            </Button>
+          </div>
+          {verdict && (
+            <>
+              <Input.TextArea
+                rows={2}
+                maxLength={500}
+                showCount
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder={intl.formatMessage({ id: 'help.index.feedbackPlaceholder' })}
+              />
+              <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
+                <Button size="small" type="primary" loading={submitting} onClick={() => void submit()}>
+                  {intl.formatMessage({ id: 'help.index.feedbackSubmit' })}
+                </Button>
+                {error && <span style={{ color: 'var(--ant-color-error)', fontSize: 12 }}>{intl.formatMessage({ id: 'help.index.feedbackFailed' })}{error ? `：${error}` : ''}</span>}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function HelpPage() {
   const intl = useIntl(); // hook 订阅 locale 变更（useIntl 全树订阅纪律）
   const isMobile = useIsMobile();
@@ -629,6 +1021,26 @@ export default function HelpPage() {
 
   // 移动端布局：正文 + 顶部目录切换 Drawer
   if (isMobile) {
+    // 本页正文就绪（docData 归属当前文档且无加载/错误态）才渲染 TOC 与页脚组件
+    const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
+    const tocNode = contentReady && docData!.content ? (
+      <Collapse
+        ghost
+        size="small"
+        style={{ marginBottom: 12 }}
+        items={[{
+          key: 'toc',
+          label: intl.formatMessage({ id: 'help.index.pageToc' }),
+          children: <DocToc content={docData!.content} />,
+        }]}
+      />
+    ) : null;
+    const footerNode = contentReady && docs.length ? (
+      <>
+        <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
+        <FeedbackBar docName={currentDoc} />
+      </>
+    ) : null;
     return (
       <>
         {/* 统一标题栏声明（unified-page-title-bar 2.1）：移动端顶栏纯品牌，
@@ -656,8 +1068,14 @@ export default function HelpPage() {
         >
           <HelpMenu docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
         </Drawer>
+        {/* 站内搜索（expand-help-docs-coverage-ux 3.2，D9：搜索框置于帮助页头部） */}
+        <div style={{ marginBottom: 8 }}>
+          <HelpSearch docs={docs} onNavigate={onNavigate} />
+        </div>
         <Card style={{ fontSize: 14, lineHeight: 1.65 }} styles={{ body: { padding: '12px 16px' } }}>
+          {tocNode}
           {renderContent()}
+          {footerNode}
         </Card>
         </PageContainer>
       </>
@@ -671,12 +1089,26 @@ export default function HelpPage() {
   // 跳转不受影响。目录列外壳撑满列高（右缘分隔线全长），目录本体 sticky 钉在
   // 标题带下缘不随页面滚走（2026-11-05 用户指令「菜单/目录不能滚走」）；
   // 长目录超出视口时目录自滚兜底（overflowY auto 仅此 fallback 生效，正文无内滚）。
+  // expand-help-docs-coverage-ux 3.1/3.3/3.5：正文列右侧加小节 TOC 列（sticky），
+  // 正文底部按动线渲染上下篇导航与文档反馈组件（D9 阅读区页脚）。
+  const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
+  const hasDocToc = contentReady && !!docData!.content && extractTocHeadings(docData!.content).length > 0;
+  const footerNode = contentReady && docs.length ? (
+    <>
+      <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
+      <FeedbackBar docName={currentDoc} />
+    </>
+  ) : null;
   return (
     <>
       {/* 统一标题栏声明（unified-page-title-bar 2.1）：standalone 顶栏承载，
           embed 自动落内容区首行行壳位 */}
       <PageTitleBar title={intl.formatMessage({ id: 'menu.help' })} />
       <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
+      {/* 站内搜索（expand-help-docs-coverage-ux 3.2，D9：搜索框置于帮助页头部） */}
+      <div style={{ marginBottom: 12 }}>
+        <HelpSearch docs={docs} onNavigate={onNavigate} />
+      </div>
       <Card styles={{ body: { padding: 0 } }}>
         <div style={{ display: 'flex' }}>
           {/* 左侧目录列 */}
@@ -705,7 +1137,25 @@ export default function HelpPage() {
           {/* 右侧正文：padding-top 归 0（2026-11-04 用户指令，24 → 0；底部 24 呼吸保留） */}
           <div style={{ flex: 1, minWidth: 0, padding: '0 32px 24px', fontSize: 14, lineHeight: 1.65 }}>
             {renderContent()}
+            {footerNode}
           </div>
+          {/* 小节 TOC 列（expand-help-docs-coverage-ux 3.1）：仅当前文档含 h2/h3
+              时渲染；sticky 钉位同左侧目录列对称 */}
+          {hasDocToc ? (
+            <div style={{ width: 200, flexShrink: 0, borderLeft: '1px solid var(--ant-color-border-secondary)' }}>
+              <div
+                style={{
+                  position: 'sticky',
+                  top: HELP_TOC_STICKY_TOP,
+                  maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 16px)`,
+                  padding: '16px 8px',
+                  overflowY: 'auto',
+                }}
+              >
+                <DocToc content={docData!.content} />
+              </div>
+            </div>
+          ) : null}
         </div>
       </Card>
       </PageContainer>

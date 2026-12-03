@@ -9,11 +9,24 @@ D5 约定：各组方法采用 mixin 模式，DashboardHandler 继承各组 mixi
 from __future__ import annotations
 
 import errno
+import json
 import logging
 import re
+import threading
 from pathlib import Path
 
 logger = logging.getLogger("fenixd.dashboard.routes.help_routes")
+
+# 反馈结论枚举（expand-help-docs-coverage-ux 3.4 / design D3）：白名单外的
+# verdict 一律 400，不做模糊接受
+HELP_FEEDBACK_VERDICTS = ("useful", "useless")
+# 可选文字长度上限（字符数，超长 400 不截断——截断会让读者以为写全了）
+HELP_FEEDBACK_COMMENT_MAX = 500
+
+# 反馈文件追加写互斥锁：多 HTTP 线程并发提交时行内容不得交织（jsonl 单行
+# 完整性靠「整行一次 write + 进程内锁串行」保证；跨进程不互斥——反馈只有
+# dashboard 单写者，与 admin_alerts 等运行时面惯例一致）
+_FEEDBACK_WRITE_LOCK = threading.Lock()
 
 
 class H8HelpRoutesMixin:
@@ -231,4 +244,58 @@ class H8HelpRoutesMixin:
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def _api_help_feedback_post(self, query):
+        r"""POST /api/help/feedback（expand-help-docs-coverage-ux 3.4）
+
+        帮助文档反馈落盘：body JSON ``{"doc", "verdict", "comment"?}`` 追加写
+        框架根 ``.fenix/help_feedback.jsonl``（每行含 doc/verdict/comment/ts，
+        不含用户身份信息——帮助中心无登录态；消费与告警面归 Non-Goal，
+        本期只落盘，design D3）。
+        - doc 不在 HELP_DOC_ORDER 清单内 / 缺键 → 400（防清单外路径借道落盘）
+        - verdict ∉ {useful, useless} → 400
+        - comment 超长（>500 字符）或非字符串 → 400
+        - 落盘目录创建或追加写失败 → 500（泛化文案，不泄露路径与 errno）
+        - 成功 → 200 + {ok: true}
+        """
+        from core.dashboard import server as _server_mod  # noqa: E402 — D3
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._error(400, "invalid feedback payload")
+            return
+        doc = body.get("doc")
+        verdict = body.get("verdict")
+        comment = body.get("comment", "")
+        if not isinstance(doc, str) or not doc or doc not in _server_mod.HELP_DOC_ORDER:
+            self._error(400, "unknown help doc")
+            return
+        if verdict not in HELP_FEEDBACK_VERDICTS:
+            self._error(400, "verdict must be useful or useless")
+            return
+        if not isinstance(comment, str) or len(comment) > HELP_FEEDBACK_COMMENT_MAX:
+            self._error(400, "comment must be a string of at most 500 characters")
+            return
+        from core.timelib import now_utc, to_storage  # noqa: E402 — D3
+        record = {
+            "doc": doc,
+            "verdict": verdict,
+            "comment": comment,
+            "ts": to_storage(now_utc()),
+        }
+        feedback_path = _server_mod.FRAMEWORK_ROOT / ".fenix" / "help_feedback.jsonl"
+        try:
+            feedback_path.parent.mkdir(parents=True, exist_ok=True)
+            line = json.dumps(record, ensure_ascii=False)
+            with _FEEDBACK_WRITE_LOCK:
+                with open(feedback_path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+        except OSError as exc:
+            # OSError 文本含 errno 与绝对路径，不得内嵌进响应体——详情
+            # logger.warning 留痕，响应只给泛化文案（对齐图片端点惯例）
+            logger.warning("help feedback write failed (%s): %s", doc, exc)
+            self._error(500, "help feedback write failed")
+            return
+        self._json({"ok": True})
 

@@ -368,3 +368,116 @@ class TestHelpImage:
         status, data = srv.get("/api/help/image?name=images/16-proto.png")
         assert status == 404
         assert "not found" in data["error"].lower()
+
+# ── 反馈端点 POST /api/help/feedback（expand-help-docs-coverage-ux 3.4）───
+
+class TestHelpFeedback:
+    @pytest.fixture()
+    def feedback_env(self, server_fx, tmp_path, monkeypatch):
+        """清单指向真实 HELP_DOC_ORDER 的子集，FRAMEWORK_ROOT 指向 tmp_path
+        （反馈落盘 <tmp>/.fenix/help_feedback.jsonl，不污染真实框架根）。"""
+        monkeypatch.setattr(server_mod, "FRAMEWORK_ROOT", tmp_path)
+        monkeypatch.setattr(server_mod, "HELP_DOC_ORDER", [
+            "README.md", "guides/05-verification.md",
+        ])
+        _, srv = server_fx
+        return tmp_path, srv
+
+    def _read_lines(self, tmp_path):
+        p = tmp_path / ".fenix" / "help_feedback.jsonl"
+        if not p.exists():
+            return None
+        return p.read_text(encoding="utf-8").splitlines()
+
+    def test_feedback_useful_with_comment(self, feedback_env):
+        tmp_path, srv = feedback_env
+        status, data = srv.post_json("/api/help/feedback", {
+            "doc": "guides/05-verification.md", "verdict": "useful",
+            "comment": "第 3 节讲得很清楚",
+        })
+        assert status == 200
+        assert data == {"ok": True}
+        lines = self._read_lines(tmp_path)
+        assert lines is not None and len(lines) == 1
+        rec = json.loads(lines[0])
+        assert rec["doc"] == "guides/05-verification.md"
+        assert rec["verdict"] == "useful"
+        assert rec["comment"] == "第 3 节讲得很清楚"
+        assert rec["ts"]  # 时间戳在场（aware UTC 存储形态）
+
+    def test_feedback_useless_comment_optional(self, feedback_env):
+        tmp_path, srv = feedback_env
+        status, data = srv.post_json("/api/help/feedback", {
+            "doc": "README.md", "verdict": "useless",
+        })
+        assert status == 200
+        rec = json.loads(self._read_lines(tmp_path)[0])
+        assert rec["comment"] == ""
+
+    def test_feedback_appends_not_overwrites(self, feedback_env):
+        tmp_path, srv = feedback_env
+        for verdict in ("useful", "useless"):
+            status, _ = srv.post_json("/api/help/feedback", {
+                "doc": "README.md", "verdict": verdict,
+            })
+            assert status == 200
+        lines = self._read_lines(tmp_path)
+        assert len(lines) == 2
+        assert [json.loads(l)["verdict"] for l in lines] == ["useful", "useless"]
+
+    def test_feedback_doc_not_in_order_400_no_write(self, feedback_env):
+        tmp_path, srv = feedback_env
+        for bad in ["99-not-registered.md", "", "README", "../README.md"]:
+            status, data = srv.post_json("/api/help/feedback", {
+                "doc": bad, "verdict": "useful",
+            })
+            assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
+        assert self._read_lines(tmp_path) is None  # 拒绝不落盘
+
+    def test_feedback_invalid_verdict_400(self, feedback_env):
+        tmp_path, srv = feedback_env
+        for bad in ["good", "USEFUL", None, 1]:
+            status, data = srv.post_json("/api/help/feedback", {
+                "doc": "README.md", "verdict": bad,
+            })
+            assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
+        assert self._read_lines(tmp_path) is None
+
+    def test_feedback_comment_too_long_400(self, feedback_env):
+        tmp_path, srv = feedback_env
+        status, data = srv.post_json("/api/help/feedback", {
+            "doc": "README.md", "verdict": "useful", "comment": "字" * 501,
+        })
+        assert status == 400
+        assert self._read_lines(tmp_path) is None
+
+    def test_feedback_comment_non_string_400(self, feedback_env):
+        tmp_path, srv = feedback_env
+        status, data = srv.post_json("/api/help/feedback", {
+            "doc": "README.md", "verdict": "useful", "comment": 123,
+        })
+        assert status == 400
+        assert self._read_lines(tmp_path) is None
+
+    def test_feedback_missing_verdict_400(self, feedback_env):
+        tmp_path, srv = feedback_env
+        status, data = srv.post_json("/api/help/feedback", {"doc": "README.md"})
+        assert status == 400
+        assert self._read_lines(tmp_path) is None
+
+    def test_feedback_write_failed_500_generalized(self, server_fx, tmp_path, monkeypatch):
+        # 落点父目录不可创建（FRAMEWORK_ROOT 指向普通文件）→ 500 泛化文案，
+        # errno 与绝对路径仅日志留痕不进响应体
+        blocker = tmp_path / "not-a-dir"
+        blocker.write_text("block", encoding="utf-8")
+        monkeypatch.setattr(server_mod, "FRAMEWORK_ROOT", blocker)
+        monkeypatch.setattr(server_mod, "HELP_DOC_ORDER", ["README.md"])
+        _, srv = server_fx
+        status, data = srv.post_json("/api/help/feedback", {
+            "doc": "README.md", "verdict": "useful",
+        })
+        assert status == 500
+        assert data["error"] == "help feedback write failed"
+        dumped = json.dumps(data, ensure_ascii=False)
+        assert str(blocker) not in dumped
+        assert "eaccs" not in dumped.lower() or "notadir" not in dumped.lower()

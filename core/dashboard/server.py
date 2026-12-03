@@ -37,6 +37,7 @@ server.py — Fenix Web Dashboard 服务器（dashboard-server）。
     GET /api/help/docs → 帮助文档清单 [{name, title}]（docs/help/ 动态读盘，README 置顶）
     GET /api/help/doc?name=<file> → 单篇帮助文档 Markdown 原文（白名单 + 防穿越）
     GET /api/help/image?name=<相对路径> → 帮助文档引用的本地图片字节（扩展名白名单 + MIME + 防穿越）
+    POST /api/help/feedback → 帮助文档反馈落盘（body: {"doc","verdict","comment"?}；doc 须在清单内、verdict ∈ {useful,useless}、comment 可选 ≤500 字符；追加写 .fenix/help_feedback.jsonl，400 校验 / 500 写失败）
     GET /api/alerts?project=<name> → Administrator 告警/处置记录（缺省跨项目聚合未处理告警）
     POST /api/alerts/<id>/handled?project=<name> → 标记升级告警已处理
     POST /api/alerts/clear → 清理所有事件：全部项目未处理告警一次标记已处理

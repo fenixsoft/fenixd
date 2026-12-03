@@ -242,6 +242,20 @@ export const enOverrides: Record<string, string> = {
   'help.index.group.reference': "Reference",
   'help.index.group.runbooks': "Runbooks",
   'help.index.group.appendix': "Appendix",
+  // ── Help center UX quintet (expand-help-docs-coverage-ux 3.6) ──
+  'help.index.searchPlaceholder': "Search help docs",
+  'help.index.searchIndexBuilding': "Building search index…",
+  'help.index.searchEmpty': "No matching content",
+  'help.index.pageToc': "On this page",
+  'help.index.prevDoc': "Previous",
+  'help.index.nextDoc': "Next",
+  'help.index.feedbackQuestion': "Was this page helpful?",
+  'help.index.feedbackUseful': "Yes",
+  'help.index.feedbackUseless': "No",
+  'help.index.feedbackPlaceholder': "Optional: what was clear, what was missing (up to 500 chars)",
+  'help.index.feedbackSubmit': "Submit feedback",
+  'help.index.feedbackSuccess': "Thanks for the feedback!",
+  'help.index.feedbackFailed': "Submit failed, please retry",
 
   // ── activities 页壳收口（3.4）──
   // key moved to ops.error.combinedLoadFailed (code-review item b3a9bb7c899d)

@@ -254,6 +254,20 @@ const zhCN = {
   'help.index.group.reference': "参考",
   'help.index.group.runbooks': "运维手册",
   'help.index.group.appendix': "附录",
+  // ── 帮助中心五项体验（expand-help-docs-coverage-ux 3.6：搜索/TOC/上下篇/反馈）──
+  'help.index.searchPlaceholder': "搜索帮助文档",
+  'help.index.searchIndexBuilding': "搜索索引构建中…",
+  'help.index.searchEmpty': "未找到相关内容",
+  'help.index.pageToc': "本页目录",
+  'help.index.prevDoc': "上一篇",
+  'help.index.nextDoc': "下一篇",
+  'help.index.feedbackQuestion': "这篇文档对您有帮助吗？",
+  'help.index.feedbackUseful': "有用",
+  'help.index.feedbackUseless': "没用",
+  'help.index.feedbackPlaceholder': "可选：哪里讲清楚了、哪里没讲清（500 字以内）",
+  'help.index.feedbackSubmit': "提交反馈",
+  'help.index.feedbackSuccess': "感谢反馈！",
+  'help.index.feedbackFailed': "提交失败，请重试",
 
   // 批次：activities 页壳收口（3.4；横幅合并透出文案）
   // 键已迁 ops.error.combinedLoadFailed（code-review item b3a9bb7c899d：归位 ops 命名空间）
