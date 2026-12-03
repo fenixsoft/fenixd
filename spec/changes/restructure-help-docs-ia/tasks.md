@@ -132,3 +132,11 @@
 
 - [x] 6.1 `pytest tests/test_help_doc_registry.py tests/test_dashboard_help_api.py` 通过；前端 `pnpm build`（core/dashboard/static/）通过（dist 为 reference 不提交）；全量 pytest 无新增失败
 - [x] 6.2 Deliverables 对账：新路径 16 项全部存在（15 篇正文新路径 + install.md；06 无新路径，内容并入 07 载体）、旧路径 17 全部不存在、原地修改文件均已变更；旧文件名与 docs/install.md 旧路径全仓 grep 零命中；全部相对链接与 #锚点解析有效
+
+## 验证修复（原地打回第 1 轮）
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/restructure-help-docs-ia/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：cli-stale-paths-zero-hit=49d66efe0b20、cli-cooldown-single-source=34af630efc58、cli-config-restructure-sections=0b9301d26016、cli-live-read-no-rebuild=b6e62c6e3ce7
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
