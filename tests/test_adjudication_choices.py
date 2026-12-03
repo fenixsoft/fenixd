@@ -65,6 +65,12 @@ _EXPECTED_CHOICE_IDS = {
     # evo-env-fix-reverify-linkage 1.3：blocked_stuck 悬置升级单选项桶
     # （manual_fixed_reverify：已修复→重置验证重跑复位直通道）
     "blocked_stuck": {"manual_fixed_reverify"},
+    # add-chain-signal-buckets 1.1：链终点信号两裁决桶（升级面新增
+    # signal_type 注册表同步登记，终结缺桶结构性空转）
+    "verify_repeat_failure": {"ignore", "manual_fixed_reverify", "force_advance", "abandon"},
+    "scenario_defect_reroute_exhausted": {
+        "revise_scenario_reverify", "continue_auto_fix", "manual_fixed_reverify", "abandon",
+    },
 }
 # 桶 0（知情/自愈类）：注册表不覆盖，告警不携 choices
 _BUCKET0_SIGNAL_TYPES = ("stale_code", "transient_break_storm", "run_infra_failure", "run_cancelled")
@@ -123,12 +129,14 @@ def _entry(proot: Path, spec: str) -> dict:
 
 
 class TestRegistry:
-    def test_covers_exactly_15_signal_types(self):
+    def test_covers_exactly_17_signal_types(self):
         # evo-register-warning-stale-triage-bucket：13 → 14
         # （新增 warning_stale_triage 分诊桶）
         # evo-env-fix-reverify-linkage 1.3：14 → 15（新增 blocked_stuck 桶）
+        # add-chain-signal-buckets 1.1：15 → 17（新增链终点信号
+        # verify_repeat_failure / scenario_defect_reroute_exhausted 两桶）
         assert set(registered_signal_types()) == set(_EXPECTED_CHOICE_IDS)
-        assert len(ADJUDICATION_CHOICES) == len(_EXPECTED_CHOICE_IDS) == 15
+        assert len(ADJUDICATION_CHOICES) == len(_EXPECTED_CHOICE_IDS) == 17
 
     def test_per_signal_choice_id_sets(self):
         for sig, expected in _EXPECTED_CHOICE_IDS.items():
@@ -178,6 +186,68 @@ class TestRegistry:
 
     def test_signal_channel_only_build_artifact_paths_missing(self):
         assert SIGNAL_CHANNEL_SIGNAL_TYPES == ("build_artifact_paths_missing",)
+
+
+class TestChainSignalBuckets:
+    """add-chain-signal-buckets 1.2：链终点信号两裁决桶登记断言。"""
+
+    # 链上 Admin 拍板面（choices_for_admin_chain = 注册表全量滤除
+    # ADMIN_CHAIN_EXCLUDED_CHOICE_IDS 人类专属排除集）的期望白名单面：
+    # verify_repeat_failure 桶 force_advance/abandon 被滤除；
+    # scenario_defect_reroute_exhausted 桶仅 abandon 被滤除。
+    _EXPECTED_ADMIN_CHAIN_FACES = {
+        "verify_repeat_failure": {"ignore", "manual_fixed_reverify"},
+        "scenario_defect_reroute_exhausted": {
+            "revise_scenario_reverify", "continue_auto_fix", "manual_fixed_reverify",
+        },
+    }
+
+    def test_buckets_registered_and_adjudicable(self):
+        from core.dashboard.data.adjudication_choices import is_adjudicable
+
+        assert is_adjudicable("verify_repeat_failure") is True
+        assert is_adjudicable("scenario_defect_reroute_exhausted") is True
+        assert choices_for("verify_repeat_failure") != ()
+        assert choices_for("scenario_defect_reroute_exhausted") != ()
+
+    def test_verify_repeat_failure_choice_ids_exact(self):
+        from core.dashboard.data.adjudication_choices import choices_for
+
+        got = {c["id"] for c in choices_for("verify_repeat_failure")}
+        assert got == {"ignore", "manual_fixed_reverify", "force_advance", "abandon"}
+
+    def test_scenario_defect_choice_ids_exact_and_payload_gate(self):
+        """四选项精确 + revise_scenario_reverify requires_payload 载荷门原样生效。"""
+        from core.dashboard.data.adjudication_choices import choices_for
+
+        by_id = {c["id"]: c for c in choices_for("scenario_defect_reroute_exhausted")}
+        assert set(by_id) == {
+            "revise_scenario_reverify", "continue_auto_fix",
+            "manual_fixed_reverify", "abandon",
+        }
+        assert by_id["revise_scenario_reverify"]["requires_payload"] is True
+        # ② 出口语义：打回 implementer（与发射点 recommended_action 文案互为印证）
+        assert "implementer" in by_id["continue_auto_fix"]["desc"]
+
+    def test_admin_chain_allowlist_faces(self):
+        """链上 Admin 白名单面：人类专属排除集过滤后各桶仅剩非排除集子集。"""
+        from core.dashboard.data.adjudication_choices import choices_for_admin_chain
+
+        for sig, expected in self._EXPECTED_ADMIN_CHAIN_FACES.items():
+            got = {c["id"] for c in choices_for_admin_chain(sig)}
+            assert got == expected, f"{sig} 链上白名单面漂移: {got}"
+
+    def test_registry_frozen_mapping_proxy(self):
+        """import 后注册表外层与全部选项均为 MappingProxyType（只读契约）。"""
+        from types import MappingProxyType
+
+        from core.dashboard.data.adjudication_choices import ADJUDICATION_CHOICES
+
+        assert isinstance(ADJUDICATION_CHOICES, MappingProxyType)
+        for sig, choices in ADJUDICATION_CHOICES.items():
+            assert isinstance(choices, tuple)
+            for c in choices:
+                assert isinstance(c, MappingProxyType), f"{sig} 选项未冻结"
 
 
 class TestStrayWipCommitChoice:
@@ -817,10 +887,11 @@ class TestRequiresPayloadChoice:
         assert choice_requires_payload("", "inconclusive_loop") is False
 
     def test_only_revise_scenario_reverify_declares_payload(self):
-        """全表仅 revise_scenario_reverify 置 true：四桶共享同一单源常量
+        """全表仅 revise_scenario_reverify 置 true：五桶共享同一单源常量
         （register-revise-scenario-choice-on-intervention-signals 1.3 三桶 +
-        evo-register-warning-stale-triage-bucket 新增 warning_stale_triage），
-        恰四处 (sig, id) 声明且 id 同一，无第五处。"""
+        evo-register-warning-stale-triage-bucket 新增 warning_stale_triage +
+        add-chain-signal-buckets 1.1 新增 scenario_defect_reroute_exhausted），
+        恰五处 (sig, id) 声明且 id 同一，无第六处。"""
         declared = {
             (sig, c["id"])
             for sig, choices in ADJUDICATION_CHOICES.items()
@@ -832,6 +903,7 @@ class TestRequiresPayloadChoice:
             ("manual-intervention", "revise_scenario_reverify"),
             ("verify_env_blocked", "revise_scenario_reverify"),
             ("warning_stale_triage", "revise_scenario_reverify"),
+            ("scenario_defect_reroute_exhausted", "revise_scenario_reverify"),
         }
 
     def test_declaration_is_pure_static_bool(self):
