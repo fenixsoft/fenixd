@@ -312,6 +312,64 @@ _ADJUDICATION_REGISTRY: dict = {
         _FORCE_ADVANCE,
         _ABANDON,
     ),
+    # ── 链终点信号裁决桶（add-chain-signal-buckets 1.1）─────────────────
+    # 升级面新增 signal_type 注册表 MUST 同步登记桶（registry 契约）：
+    # 缺桶是结构性空转——链上白名单空集使 Admin 任何产出判越界转单
+    # Arbiter、人工 alert-resolve 因空选项集直接 400，一条信号烧两条
+    # agent run 且信号最终仍不收口（warning_stale_triage / blocked_stuck
+    # 同族先例）。登记后发射点 family.py _send_human_escalation_alert 的
+    # choices 快照单点自动取到新桶，发射点代码零改动。
+    #
+    # verify_repeat_failure：连续 ≥2 轮同失败签名直发 Arbiter 早期调查
+    # （verification/escalation.py maybe_emit_verify_repeat_failure），
+    # 链终点 arbiter-escalated 上升为人工裁决包。存量实弹（fenixd 链
+    # chain-1796275619558-f757c7c0）：3/3 轮同签名，唯一收敛动作=人工合回
+    # 已验证修复分支——红线 3 禁 Agent 代行 merge 产品分支，故不新增
+    # merge 执行器动词，manual_fixed_reverify（人工已修复，重置验证重跑）
+    # 语义已覆盖「人工链外合回 → 解冻重验」完整出口（系统只接「已修复」
+    # 事实，人类操作在系统外）。
+    "verify_repeat_failure": (
+        # 知情确认（保持冻结不动作）：复用 token_budget 同款五元组形态
+        # （action=ignore / spec_scoped=False / reversible-experiment），
+        # desc 带信号特定文案就地声明（头注约定：desc 差异不强行合并）。
+        {
+            "id": "ignore",
+            "label": "知情确认",
+            "desc": "确认保持冻结不动作（如人工已在链外接管），仅关闭本条告警",
+            "action": "ignore",
+            "spec_scoped": False,
+            # 纯知情确认零状态触碰，问题复发自然再告警（自限，同 token_budget）
+            "risk_tier": "reversible-experiment",
+        },
+        # 主出口：人工在链外完成合回后解冻重置验证重跑（单源常量按引用复用）。
+        _MANUAL_FIXED_REVERIFY,
+        # 降级出口（人类专属排除集）：跳过重验直接推进收尾。
+        _FORCE_ADVANCE,
+        _ABANDON,
+    ),
+    # scenario_defect_reroute_exhausted：验证失败清单全为场景缺陷
+    # （product-bug=0）且改道重派预算耗尽，升级人工（verification/
+    # escalation.py 改道止损 :2103 与场景原地修复再次耗尽 :3325 两发射点，
+    # 均经 escalation_notifier 单点）。选项集与两发射点 recommended_action
+    # 文案已列人工出口①②③④一一对应，文案与注册表互为印证。
+    "scenario_defect_reroute_exhausted": (
+        # ①③：场景修复 / 场景集过时删除冻结集重新出题——单源常量按引用
+        # 复用，requires_payload=True 载荷门原样生效。
+        _REVISE_SCENARIO_REVERIFY,
+        # ②：确认为真产品缺陷，打回 implementer 续做（解冻清重试计数 →
+        # ready 重派实现车道，修真缺陷而非场景）。
+        {
+            "id": "continue_auto_fix",
+            "label": "打回实现·继续修复",
+            "desc": "确认为真产品缺陷：解冻并清重试计数，打回 implementer 续做",
+            "action": "continue_auto_fix",
+            "spec_scoped": True,
+            "risk_tier": "reversible-experiment",
+        },
+        # ④：人工处置完成后重置验证重跑（单源常量按引用复用）。
+        _MANUAL_FIXED_REVERIFY,
+        _ABANDON,
+    ),
     # ── env 豁免握手 inconclusive 停车族（fix-env-exemption-exit-reachability
     # 4.1）────────────────────────────────────────────────────────
     # judge 已裁决全部失败归 env、豁免握手拦截（无 admin 放行记录不落
