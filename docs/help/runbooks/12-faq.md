@@ -151,3 +151,4 @@
 - [核心概念与架构](../getting-started/02-concepts.md)、[生命周期与状态机](../getting-started/03-lifecycle.md)
 - [验证体系](../guides/05-verification.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
 - [配置参考](../reference/09-config.md)、[文件与数据地图](../reference/10-artifacts.md)
+- [升级与迁移](19-upgrade-migration.md) — 版本升级动作序列、数据迁移与回退

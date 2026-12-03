@@ -159,3 +159,4 @@ Dashboard 设置页（配置 → 归档页签）的「真相源」卡片提供�
 - [配置参考 · knowledge](09-config.md#knowledge项目知识真相源) — 真相源开关与蒸馏车道配置键
 - [文件与数据地图](10-artifacts.md) — `spec/knowledge/` 在项目文件地图中的位置
 - [归档蒸馏与知识页签](../guides/08-dashboard.md) — Dashboard 侧的浏览与操作入口
+- [最佳实践 · 知识回填纪律](../guides/20-best-practices.md#知识回填纪律) — 回填与消费纪律的实践汇总

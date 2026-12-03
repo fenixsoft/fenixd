@@ -67,9 +67,12 @@ def test_registry_has_no_duplicates():
 
 
 def test_root_index_and_appendix_registered():
-    """根级 README.md（索引）与 install.md（附录）必须在清单中登记。"""
+    """根级 README.md（索引）与附录区文档（install.md / CHANGELOG.md）必须在清单中登记。"""
     assert "README.md" in HELP_DOC_ORDER
     assert "install.md" in HELP_DOC_ORDER
+    # CHANGELOG.md 附录位锚（expand-help-docs-coverage-ux 2.1：install.md 之后）
+    assert "CHANGELOG.md" in HELP_DOC_ORDER
+    assert HELP_DOC_ORDER.index("CHANGELOG.md") > HELP_DOC_ORDER.index("install.md")
 
 
 def test_reading_flow_group_order():
@@ -81,9 +84,10 @@ def test_reading_flow_group_order():
         "reference": 3,
         "runbooks": 4,
     }
+    appendix_entries = {"install.md", "CHANGELOG.md"}  # 附录区（根级非索引文档）
     ranks = []
     for name in HELP_DOC_ORDER:
-        if name == "install.md":
+        if name in appendix_entries:
             ranks.append(5)        # 附录压尾
             continue
         group = name.split("/", 1)[0] if "/" in name else ""

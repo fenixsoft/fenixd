@@ -110,15 +110,20 @@ HELP_DOC_ORDER = [
     "guides/07-governance-safeguards.md",           # 治理与保障（07 为载体，吸收 06）
     "guides/08-dashboard.md",                       # Dashboard 操作手册
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
+    "guides/17-safety-privacy.md",                  # 安全与隐私（expand-help-docs-coverage-ux）
+    "guides/20-best-practices.md",                  # 最佳实践（P2 覆盖收尾，随 guides 尾）
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图
     "reference/11-logs.md",                         # 日志体系
     "reference/14-knowledge-atlas.md",              # 知识真相源
+    "reference/18-api-reference.md",                # API 参考（P2 覆盖补全）
     "runbooks/12-faq.md",                           # FAQ 与故障排查
     "runbooks/13-self-update.md",                   # 自动更新排障 runbook
     "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
+    "runbooks/19-upgrade-migration.md",             # 升级与迁移（P2 覆盖补全）
     "install.md",                                   # 附录：全新环境部署手册（自仓库根 install.md 收编）
+    "CHANGELOG.md",                                 # 附录：帮助文档变更记录（根级附录位，install.md 之后）
 ]
 
 # 连接上限（dashboard-connection-limit D6，模块常量供测试 monkeypatch）

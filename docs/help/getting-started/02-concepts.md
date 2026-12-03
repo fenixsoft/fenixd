@@ -157,3 +157,4 @@ Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `
 - [生命周期与状态机](03-lifecycle.md) — 11 状态详细转移规则
 - [验证体系](../guides/05-verification.md) — 三步流水线与 verify.yaml 契约
 - [调度与治理规则](../guides/07-governance-safeguards.md) — 预算、熔断、告警分级
+- [最佳实践](../guides/20-best-practices.md) — SPEC 粒度、验收写法与常见反模式
