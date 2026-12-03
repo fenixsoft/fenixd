@@ -47,12 +47,12 @@ const DEFAULT_DOC = 'README.md';
 
 // ── 分组 IA 与相对路径解析（restructure-help-docs-ia D5）──────────────
 // 侧栏固定分组顺序与组标题（group="" 归附录区，README 索引位在附录区顶部）。
-const HELP_DOC_GROUPS: Array<{ key: string; label: string }> = [
-  { key: 'getting-started', label: '入门' },
-  { key: 'guides', label: '指南' },
-  { key: 'reference', label: '参考' },
-  { key: 'runbooks', label: '运维手册' },
-  { key: '', label: '附录' },
+const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
+  { key: 'getting-started', labelId: 'help.index.group.gettingStarted' },
+  { key: 'guides', labelId: 'help.index.group.guides' },
+  { key: 'reference', labelId: 'help.index.group.reference' },
+  { key: 'runbooks', labelId: 'help.index.group.runbooks' },
+  { key: '', labelId: 'help.index.group.appendix' },
 ];
 
 /** 取 POSIX 风格相对路径的目录部分（无目录返回空串）。 */
@@ -403,8 +403,9 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
   currentDoc: string;
   onDocChange: (name: string) => void;
 }) {
-  // 按组固定顺序分节渲染（组标题：入门/指南/参考/运维手册/附录）；docs 已由
-  // 后端按 HELP_DOC_ORDER 排好序，这里只做稳定分组，组内顺序不变。
+  // 按组固定顺序分节渲染（组标题经 intl 目录：入门/指南/参考/运维手册/附录）；
+  // docs 已由后端按 HELP_DOC_ORDER 排好序，这里只做稳定分组，组内顺序不变。
+  const intl = useIntl();
   const sections = HELP_DOC_GROUPS
     .map((g) => ({ ...g, items: docs.filter((d) => (d.group ?? '') === g.key) }))
     .filter((s) => s.items.length > 0);
@@ -412,7 +413,7 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
     <div className="help-menu-sections">
       {sections.map((section) => (
         <div key={section.key || 'appendix'} className="help-menu-group">
-          <div className="help-menu-group-title">{section.label}</div>
+          <div className="help-menu-group-title">{intl.formatMessage({ id: section.labelId })}</div>
           <ol className="help-menu">
             {section.items.map((d) => (
               <li
