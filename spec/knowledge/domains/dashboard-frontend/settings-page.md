@@ -1,5 +1,5 @@
-<!-- knowledge: capability=settings-page rev=10
-     sources=spec/archive/2026-09-08-add-v3-settings-page,spec/knowledge/_inbox/done/settings-help-document-scroll-unify.md,spec/knowledge/_inbox/done/settings-menu-renamed-config-1105.md,spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md,spec/knowledge/_inbox/done/mobile-ui-fixes-1107.md,spec/knowledge/_inbox/done/2026-11-16-spec-list-icon-buttons-and-settings-deeplink.md,spec/changes/add-dashboard-dark-theme,spec/changes/add-framework-i18n-zh-en,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md -->
+<!-- knowledge: capability=settings-page rev=11
+     sources=spec/archive/2026-09-08-add-v3-settings-page,spec/knowledge/_inbox/done/settings-help-document-scroll-unify.md,spec/knowledge/_inbox/done/settings-menu-renamed-config-1105.md,spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md,spec/knowledge/_inbox/done/mobile-ui-fixes-1107.md,spec/knowledge/_inbox/done/2026-11-16-spec-list-icon-buttons-and-settings-deeplink.md,spec/changes/add-dashboard-dark-theme,spec/changes/add-framework-i18n-zh-en,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
 
 # 设置页
 
@@ -14,6 +14,7 @@
 - 页面基底融入（透明化贯穿）：包裹卡壳（bordered={false} 外层 Card）、左菜单列、右面板列与 Menu 本体一律 `background: 'transparent'`，透出页面基底（深档 #151517、浅档白）——浅档渲染零变化、无需按档条件化；取色走页面基底 token，禁硬编码 #000（ui-theme 纪律）。antd Menu 自带 colorBgContainer 底色，只透明化容器列不够，Menu 本体必须一并 transparent。内层 `.ant-card-bordered` 卡不在此列，灰底准例（`--fenix-settings-card-bg`，global.less 单源）维持不变。
 - 左菜单列弹性宽随卡体缩放：`width: '15%'` + `maxWidth: 224`（宽屏维持现态的上限）+ `minWidth: 70`（5×14px 汉字宽兜底）；卡体 paddingLeft 归零使菜单列贴内容左缘（右面板自带 paddingLeft 24 不受影响）。
 - UpdatePanel 动作行（立即检查等）右对齐：antd Space 默认 inline-flex 收缩贴左，容器改 `{ display: 'flex', justifyContent: 'flex-end' }` 推到面板右缘。
+- UpdatePanel 下载源选择的受控 Radio.Group「纯 UI 选择态」必须独立 state：受控 value 从数据推导（命中预设 id→预设 / 非空未命中→custom / 空→official）时，「选自定义但不落盘」的中间态不能只靠 onChange 设草稿——value 仍被推导值顶回，Radio 视觉不选中、条件渲染的输入框永远不出现。正解=独立 `customActive` state 并入推导链首位（`customActive ? 'custom' : derived`），预设点选时 `setCustomActive(false)`。真机 playwright 点选即暴露（snapshot 显示 `[active]` 而非 `[checked]`），纯代码审查难发现。
 - `/settings` 路由采用 account/settings 风格布局：左侧竖向子项菜单（LLM Provider / Agent 模型分配 / Prompts / 并行度设置 / Token 预算 / 验证 / 代码质量 / 审批模式 / 杂项 / 系统 / 自进化 / 决策者车道 / 界面风格 / 界面语言，页签顺序与键以 `BASE_MENU_ITEMS` 单源为准，项目级作用域追加自省/项目/Hook 三页签），右侧为当前子项面板；默认选中「LLM Provider」。页面纵向滚动为文档级（滚动条跨标题区域），左菜单列 sticky 钉住不随页面滚走——滚动形态与钉位常数细则由 dashboard-frontend 域 `document-scroll-unify` 单源承载。
 - 标题栏作用域控件移动端瘦身：顶栏 filters 槽位「作用域：」标签在移动端（<768px）不渲染，作用域 Select 宽度按视口分档——移动档 130（对齐 v2 配置页移动档同值）、桌面档 200；顶栏窄幅下标签+宽下拉会把标题行挤到换行，故移动端收窄。
 - 配置经 `GET /api/config?project=<name>` 读取（复用 v1 后端，零后端改动）；支持用户级（无项目参数，写 `~/.fenix/config.yaml`）与项目级（写 `.fenix/config.yaml`）作用域切换，页面首屏默认用户级作用域；无配置文件时展示提示且表单为默认值；受管键在响应 `sources` 中标记 `user` 时，面板展示「继承自用户级」提示。
@@ -32,6 +33,7 @@
 - 主实现（左菜单 BASE_MENU_ITEMS 单源 + 右面板路由）：core/dashboard/static/src/pages/settings/index.tsx
 - 「界面风格」子项控件与嵌入锁定态：core/dashboard/static/src/pages/settings/components/ThemePanel.tsx
 - 「界面语言」子项控件：core/dashboard/static/src/pages/settings/components/LocalePanel.tsx
+- 更新卡与下载源选择（customActive 独立选择态）：core/dashboard/static/src/pages/settings/components/UpdatePanel.tsx
 
 ## 溯源
 
@@ -45,3 +47,4 @@
 - 2026-11-25 add-framework-i18n-zh-en（spec/changes/add-framework-i18n-zh-en/） — 新增「界面语言」子项规则（三档单选、localStorage `fenix.locale`、即时生效不刷新页面、不参与 PUT /api/config、嵌入态不随宿主）；子项菜单全集补登记界面语言；语言机制细则归 locale-i18n 页单源
 - 2026-11-27 cordis-runtime-inject-service-gate-for-host-locale-theme（spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md） — 「界面语言」嵌入条款覆盖改写：控件嵌入态不锁定但生效档随宿主（「嵌入态不随宿主」旧规则退役），机制细则归 locale-i18n 页
 - 2026-11-28 2026-11-28-uidebug-annotation-loop（spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md） — 新增页面基底融入条款（包裹壳/两列/Menu 本体透明、Menu colorBgContainer 坑、内层灰底准例不受影响）、左菜单列弹性宽（15% / maxWidth 224 / minWidth 70、卡体 paddingLeft 归零）与 UpdatePanel 动作行右对齐；「浅灰卡底」口径收窄为内层 bordered 卡
+- 2026-11-28 2026-11-28-update-mirror-source-select（spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md） — 新增下载源受控 Radio.Group 条款：「纯 UI 选择态」必须独立 state（customActive 并入推导链首位，onChange 草稿会被推导值顶回）、真机点选暴露签名 [active]≠[checked]；UpdatePanel 锚点补登记
