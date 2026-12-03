@@ -32,6 +32,8 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | POST | `/api/spec-delete` | `?project=&spec=` | 软删除（移入 archive，STATE 剔除）；运行中 409 |
 | POST | `/api/spec-archive` | `?project=&spec=` | 归档终态 SPEC；仅 done/pushed，否则 403 |
 | POST | `/api/spec-admin-invoke` | `?project=&spec=` | 手动唤起 Admin；进行中 409 |
+| POST | `/api/spec-freeze` | `?project=&spec=` | 人工冻结 SPEC（status→blocked，error 置「用户指令冻结：」前缀，同时停掉冻结时刻在跑的 agent）；404 不存在 |
+| POST | `/api/spec-unfreeze` | `?project=&spec=` | 解冻：恢复冻结前状态并清空 error；未冻结为幂等 no-op；404 不存在 |
 | POST | `/api/spec-start-after` | `?project=&spec=`，body `{"value": iso\|null}` | 定时拾取；非法 400 / 终态 403 |
 | POST | `/api/spec-freeze-config` | `?project=&spec=`，body `{"mode": permanent\|scheduled\|unfreeze, "until"?: iso}` | 冻结管理；非法 400 / 非冻结 409 |
 | POST | `/api/spec-budget` | `?project=&spec=`，body `{"budget": 整数\|null}` | per-spec 实现尝试预算覆盖；缺键/非法 400 / 终态 403 |
@@ -50,6 +52,7 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | GET | `/api/runs/<run_id>/prompt` | `?project=` | run 头部提示词（prompt-viewer） |
 | POST | `/api/runs/<run_id>/watch` | `?project=` | 关注 run（时间轴可见性） |
 | DELETE | `/api/runs/<run_id>/watch` | `?project=` | 取消关注 |
+| POST | `/api/run-cancel` | `?project=&run_id=`，可选 `reason` | 人工取消 run（写取消信号文件，daemon 下一轮拾取执行）；run_id 缺失 400 / 未运行 400、已有未消费请求或 daemon 未托管 409、项目不存在 404 |
 | GET | `/api/events` | `?project=&minutes=N` | 最近 N 分钟结构化事件 |
 | GET | `/api/chain` | `?project=` | 处置链只读视图（在办/队列/配额水位） |
 | GET | `/api/admin-activities` | `?project=` | Administrator 活动记录时间线；304 协商 |
@@ -95,6 +98,19 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | POST | `/api/alerts/clear` | — | 全部项目未处理告警一次标记已处理 |
 | POST | `/api/alert-resolve` | body：裁决选择 | 人工裁决选择题提交（含人类专属执行排除集校验） |
 | GET | `/api/arbiter/status` | `?project=` | Arbiter 自主裁决车道状态 |
+
+## 指挥中心
+
+跨项目聚合只读端点（指挥中心页数据源）：`?project=` 可选指定单项目，缺省跨项目聚合；项目不存在返回 200 + `error` 字典（有意契约，同告警端点）；均无 ETag 协商（无条件 200）。
+
+| 方法 | 路径 | 参数 | 说明与关键响应码 |
+| --- | --- | --- | --- |
+| GET | `/api/command-center/kpi` | `?project=` | KPI 四指标 + 网关配置态 |
+| GET | `/api/command-center/pipeline` | `?project=` | SPEC 状态五列看板 |
+| GET | `/api/command-center/ledger` | `?project=` | 跨项目最近 50 条 run 台账 |
+| GET | `/api/command-center/inbox` | `?project=` | 裁决收件箱只读装配（执行走 `POST /api/alert-resolve`，本端点不执行） |
+| GET | `/api/command-center/org` | `?project=&window=today\|7d\|all` | 组织网格车道卡 + 产品团队汇总（window 非法值防御性回落 today） |
+| GET | `/api/command-center/spec-runs` | `?project=&spec=&window=` | 单 SPEC 轮次聚合；project 与 spec **均必填**，缺失返回 200 + error 体、不回落跨项目聚合 |
 
 ## 代码审查与缺陷修复
 
@@ -176,7 +192,7 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | 方法 | 路径 | 参数 | 说明与关键响应码 |
 | --- | --- | --- | --- |
 | GET | `/` | — | v3 dashboard 首页（静态资源经 `/` 前缀伺服） |
-| GET | `/api/events`（SSE） | — | 结构化事件流经同路径按客户端协商分流（SSE 连接有上限，超限降级轮询） |
+| GET | `/api/stream`（SSE） | — | 常驻 SSE 结构化事件长连接（首帧 hello 携带 cid 供前端订阅 run 增量）；连接数达上限 503，客户端应降级为轮询 `/api/events` |
 | GET | `/screenshots/<project>/<spec>/<file>` | — | 验证截图（防路径穿越，仅限注册项目） |
 
 ## 相关文档
