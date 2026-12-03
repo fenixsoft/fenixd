@@ -1,5 +1,7 @@
 # fenixd 全新环境部署手册（Linux / Windows × Claude Code / dsh web）
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 > 目标读者：负责部署的 agent / 运维。目标：在**完全干净**的 Linux 或 Windows 机器上，
 > 从零装好 fenixd 框架（含全部依赖），并按需装配 agent 执行 harness——
 > **Claude Code**（CLI 通道，缺省）与 **dsh web**（DeepSeek Harness web GUI + 插件全家桶）二选一或双装。

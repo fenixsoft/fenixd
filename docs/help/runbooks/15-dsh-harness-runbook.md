@@ -1,5 +1,7 @@
 # dsh 通道切换与回切运行手册
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 本手册覆盖把 agent 执行通道从 `claude` 切换到 `dsh`（DeepSeek 官方 CLI）的完整运维路径：切换步骤、回切步骤、故障处置与真实验收执行指引。适配层架构背景见 ADR-271（`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`）与母设计文档（`docs/superpowers/specs/2026-10-13-multi-harness-adapter-design.md`）。
 
 本手册是依赖链第四环（`spec/archive/2026-10-30-dsh-primary-acceptance-switch/`）的交付物。依赖链前三环：

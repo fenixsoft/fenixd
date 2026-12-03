@@ -121,12 +121,12 @@
 
 ## 4. 元信息头与 README 重写
 
-- [ ] 4.1 每篇正文（16 篇）与 install.md 主标题后加元信息行 `> 最后更新：2026-12-03 ｜ 适用版本：≥ v<仓库根版本文件实况>`（版本号以仓库根版本定义为准，逐篇一致）
-- [ ] 4.2 docs/help/README.md 重写：分组目录表（四组+附录，组题：入门/指南/参考/运维手册/附录）+「新用户入门」「运维排查」两条 persona 阅读路径 + 保留 P0 修正后的「以代码为准」句（09 链接改组内路径）
+- [x] 4.1 每篇正文（16 篇）与 install.md 主标题后加元信息行 `> 最后更新：2026-12-03 ｜ 适用版本：≥ v<仓库根版本文件实况>`（版本号以仓库根版本定义为准，逐篇一致）
+- [x] 4.2 docs/help/README.md 重写：分组目录表（四组+附录，组题：入门/指南/参考/运维手册/附录）+「新用户入门」「运维排查」两条 persona 阅读路径 + 保留 P0 修正后的「以代码为准」句（09 链接改组内路径）
 
 ## 5. 知识页同步
 
-- [ ] 5.1 spec/knowledge/domains/docs-help/help-docs.md：:10 结构契约行改分组 IA 描述（四组+根级 README/install、编号为组内序号）+ 增补元信息头与单源收敛契约 + 修订「保障机制专章的契约由 docs-safeguards-chapter 能力页承载」句（06/07 合并后保障机制不再是独立专章）；docs-safeguards-chapter.md：整页结构定位改写（07-safeguards.md 已迁 guides/ 并与 06 合并为 07-governance-safeguards.md，06 章不再存在）；help-center.md：路径规则改组内相对路径、清单含 group、侧栏分组渲染描述；_domain.md 索引涉及结构描述处一并核对
+- [x] 5.1 spec/knowledge/domains/docs-help/help-docs.md：:10 结构契约行改分组 IA 描述（四组+根级 README/install、编号为组内序号）+ 增补元信息头与单源收敛契约 + 修订「保障机制专章的契约由 docs-safeguards-chapter 能力页承载」句（06/07 合并后保障机制不再是独立专章）；docs-safeguards-chapter.md：整页结构定位改写（07-safeguards.md 已迁 guides/ 并与 06 合并为 07-governance-safeguards.md，06 章不再存在）；help-center.md：路径规则改组内相对路径、清单含 group、侧栏分组渲染描述；_domain.md 索引涉及结构描述处一并核对
 
 ## 6. 收尾自检
 
