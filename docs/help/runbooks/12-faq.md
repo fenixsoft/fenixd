@@ -54,7 +54,7 @@
 
 **现象**：Dashboard 顶部横幅同一 SPEC 反复出现告警。
 
-**根因**：`admin.escalation_cooldown_minutes`（默认 60 分钟）冷却内会抑制重复告警；频响通常意味着困境真实存在，自动解决之后又复发了。
+**根因**：`admin.escalation_cooldown_minutes` 冷却内会抑制重复告警（默认值与调法统一见治理与保障篇，见下方处置链接）；频响通常意味着困境真实存在，自动解决之后又复发了。
 
 **处置**：查 admin_alerts.json 的处置记录，看自动解决的依据；再对照信号类型到治理篇查对应规则（[调度与治理规则](../guides/07-governance-safeguards.md)）。
 

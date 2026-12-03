@@ -591,7 +591,7 @@ def download_channel_urls(url: Optional[str], mirror: str) -> list:
     return [mirrored, url]
 
 
-# ── 下载源自选（2026-11-28 dashboard 设置页；实测口径见 docs/help/13-self-update.md）──
+# ── 下载源自选（2026-11-28 dashboard 设置页；实测口径见 docs/help/runbooks/13-self-update.md）──
 
 # 下载源预设：label 由前端 i18n 按 id 映射（引擎不背文案）；url 为
 # update.mirror 的实际配置值——gh-proxy 形态镜像须带 ``/https://github.com``

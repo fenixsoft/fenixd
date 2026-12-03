@@ -118,7 +118,7 @@ HELP_DOC_ORDER = [
     "runbooks/12-faq.md",                           # FAQ 与故障排查
     "runbooks/13-self-update.md",                   # 自动更新排障 runbook
     "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
-    "install.md",                                   # 附录：全新环境部署手册（自 docs/install.md 收编）
+    "install.md",                                   # 附录：全新环境部署手册（自仓库根 install.md 收编）
 ]
 
 # 连接上限（dashboard-connection-limit D6，模块常量供测试 monkeypatch）

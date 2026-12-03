@@ -16,7 +16,7 @@
 - **干净截断**：Content-Length 已知时 EOF 后实际字节数不足直接抛 `http.client.IncompleteRead` 进重试，不等 sha256 拦——早失败、重试快。
 - **check 阶段镜像健康探测**：`_probe_mirror_url` 用 Range GET 取 1 字节、10s 超时判镜像可达性——2xx/3xx 判可用（不跟随 302 再验证），异常/4xx/5xx 记原因串；run_check 恒写 status 的 `mirror_warning` 键（探测通过写 None 清旧告警）。探测失败不改变 update_available、不计 failure_count——它是「告警」不是「检查失败」，镜像失败后 apply 双通道仍会回退直连。探针 URL=mirror 值+原路径（mirror 无 `/https://github.com` 尾巴时产物不含 github.com 段）。
 - **生效链**：API 检查永不走镜像；配置变更对下一次编排受理生效、无需重启——保存 → `~/.fenix/config.yaml` update.mirror → 下一次「一键更新」编排受理读配置 → 制品/sha256 下载 URL 前缀替换。
-- **镜像实测与边界**（ghfast.top 推荐、社区镜像易死、无防篡改）见 `docs/help/13-self-update.md`「配置 update.mirror 走大陆镜像」节，真相源不重复。
+- **镜像实测与边界**（ghfast.top 推荐、社区镜像易死、无防篡改）见 `docs/help/runbooks/13-self-update.md`「配置 update.mirror 走大陆镜像」节，真相源不重复。
 
 ## 代码锚点
 
