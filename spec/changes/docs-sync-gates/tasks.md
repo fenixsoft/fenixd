@@ -22,8 +22,8 @@
 
 ## 2. 评审核查项（agents/spec-review.md）
 
-- [ ] 2.1 评审维度区 :52 平台移植条目后新增文档影响核查项：块存在+路径真实、声明↔tasks 一致性、截止豁免语义（created 早于 `core/deliverables.py` 的 DOCS_IMPACT_CUTOFF 零 finding）；核查项措辞与 SKILL 条目同源短语（守卫锚点共用）
-- [ ] 2.2 severity 处置登记：文档内可补=repairable 就地修补、机制性缺失=blocking（与 platform-port 条目处置句式一致，design D2）
+- [x] 2.1 评审维度区 :52 平台移植条目后新增文档影响核查项：块存在+路径真实、声明↔tasks 一致性、截止豁免语义（created 早于 `core/deliverables.py` 的 DOCS_IMPACT_CUTOFF 零 finding）；核查项措辞与 SKILL 条目同源短语（守卫锚点共用）
+- [x] 2.2 severity 处置登记：文档内可补=repairable 就地修补、机制性缺失=blocking（与 platform-port 条目处置句式一致，design D2）
 
 ## 3. 收尾条件注入（core/agent_runner/prompt_builder.py）
 
