@@ -16,6 +16,15 @@ from typing import Optional
 # 改措辞 = 改本常量，消费面自动跟随。
 TASKS_LINT_MSG_PREFIX = "tasks.md 可解析性 lint 未通过"
 
+# docs-impact 声明 lint 消息前缀（docs-impact-declaration D2 措辞纪律）：本
+# 模块的 docs-impact lint 拼接段（promote_drafted 第 4 步）是该前缀的**全库
+# 唯一生成点**；EventBus 的晋升失败即时唤醒识别与测试断言按字面量消费 lint
+# 失败文本（与上方 TASKS_LINT_MSG_PREFIX 注释警示的同类敏感面）——本前缀为
+# 独立字面量，不与 Deliverables/tasks 前缀共用拼接，生成点措辞漂移即令唤醒
+# 匹配失配、lint 失败的 drafted spec 静默失去秒级重评。改措辞 = 改本常量，
+# 消费面自动跟随。
+DOCS_IMPACT_LINT_MSG_PREFIX = "docs-impact 声明 lint 未通过"
+
 # dispute 审计快照读取失败的占位注记（code-review item 4d3e57ef58d4）：
 # before/after 快照 read_text 抛 OSError/UnicodeDecodeError 时不得以空串
 # 落审计 diff——空串会把「读取失败」呈现为「tasks.md 被清空」（after 侧）
@@ -90,7 +99,7 @@ def promote_drafted(
     #    _do_spec_bug_found 3965b45995f1 / arbiter 回扫的同款守卫范式）：下游
     #    软化写点（第 2 步 soften_unsatisfiable_declarations 机械改写
     #    spec/changes/<名>/tasks.md 声明行，含 before/after 快照与审计写）与
-    #    三项 lint 读点（第 3 步）均把 spec_name 直接内插路径，上游
+    #    各 lint 读点（第 3 步）均把 spec_name 直接内插路径，上游
     #    state_machine.add_spec 无字符集约束，含路径分隔符或 '..' 分量的名字
     #    会把软化写点引到规格目录之外。拼点前按分量拒绝（serving.
     #    _spec_name_path_error 同口径，不做 slug 改写、不改写其文案），三条
@@ -246,17 +255,19 @@ def promote_drafted(
         )
 
     # 3. 晋升 lint（deliverables 声明形态校验 + tasks.md 可解析性校验
-    #    + title 存在性校验，add-spec-title-promotion-gate D1）
+    #    + title 存在性校验，add-spec-title-promotion-gate D1 + docs-impact
+    #    声明块校验，docs-impact-declaration D2）
     violations = _lint_deliverable_declarations(project_root, spec_name, logger)
     tasks_violations = _lint_tasks_parseable(project_root, spec_name, logger)
     title_violations = _lint_title(project_root, spec_name, logger)
-    # 1.5 步判定目录缺失：两项 lint 对缺失目录必返回空（fail-open），此处
+    docs_impact_violations = _lint_docs_impact(project_root, spec_name, logger)
+    # 1.5 步判定目录缺失：各项 lint 对缺失目录必返回空（fail-open），此处
     # 显式合成违规条目交由第 4 步统一处理（写前复查 + error 直写 + violations 返回）
     dir_missing_violation = None
     if spec_dir_missing:
         dir_missing_violation = (
             f"SPEC 目录缺失：spec/changes/{spec_name}/ 不存在"
-            "（STATE 残留或归档竞态遗留），三项晋升 lint 门禁无法执行"
+            "（STATE 残留或归档竞态遗留），四项晋升 lint 门禁无法执行"
         )
         violations = [dir_missing_violation] + list(violations)
 
@@ -264,8 +275,10 @@ def promote_drafted(
     # 合并式只在此合成一次（含目录缺失合成条目，已在上一步拼入 violations
     # 头部），下方全部早退 return 统一引用 all_violations——新增 lint 项时
     # 只改这一行，各失败分支返回的违规清单不会随分支漂移。
-    all_violations = violations + tasks_violations + title_violations
-    if violations or tasks_violations or title_violations:
+    all_violations = (
+        violations + tasks_violations + title_violations + docs_impact_violations
+    )
+    if violations or tasks_violations or title_violations or docs_impact_violations:
         msgs = []
         # 目录缺失合成条目（1.5 步拼入 violations 头部）自带完整句式，归因
         # 在「SPEC 目录已缺失」而非 Deliverables 声明形态——单列成段组装，
@@ -286,6 +299,13 @@ def promote_drafted(
         if title_violations:
             msgs.append(
                 "中文标题存在性 lint 未通过：" + "；".join(title_violations)
+            )
+        # docs-impact 声明 lint 段（docs-impact-declaration D2）：独立前缀
+        # 常量拼接，不与 Deliverables/tasks 前缀共用（字面量敏感面见模块顶
+        # 部 DOCS_IMPACT_LINT_MSG_PREFIX 注释——全库唯一生成点）
+        if docs_impact_violations:
+            msgs.append(
+                DOCS_IMPACT_LINT_MSG_PREFIX + "：" + "；".join(docs_impact_violations)
             )
         err = "；".join(msgs)
         logger.error(
@@ -410,6 +430,16 @@ def _lint_tasks_parseable(project_root: Path, spec_name: str, logger) -> list:
     return _lint(
         project_root, spec_name, logger, "lint_tasks_parseable", "tasks.md 可解析性"
     )
+
+
+def _lint_docs_impact(project_root: Path, spec_name: str, logger) -> list:
+    """Docs Impact 声明块 lint（晋升前拦截，fail-open，docs-impact-declaration D2）。
+
+    对齐 _lint_deliverable_declarations 形态：fn 名 ``lint_docs_impact``
+    延迟解析自 core.deliverables 模块，由 _lint 公共执行器调用
+    ``getattr(deliverables, fn_name)(spec_dir, project_root)``。
+    """
+    return _lint(project_root, spec_name, logger, "lint_docs_impact", "docs-impact")
 
 
 # title 违规处方（add-spec-title-promotion-gate D5「违规消息即处方」，对齐

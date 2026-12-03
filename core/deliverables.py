@@ -52,6 +52,8 @@ import os
 import re
 import subprocess
 from contextlib import contextmanager
+from datetime import date as _date
+from datetime import datetime as _datetime
 from pathlib import Path
 from typing import Iterable, List
 
@@ -60,6 +62,7 @@ from typing import Iterable, List
 # 第二份（语法扩展只有 run_task_track 一处改动点）。run_task_track 仅依赖
 # stdlib，无循环导入。
 from core.run_task_track import _TASK_ID_PATTERN
+from core.timelib import parse_ts
 
 # 模块级 logger（add-declaration-relocation-protocol D1，统一审计留痕入口）。
 # 实际绑定在 _LenientLogAdapter 类定义之后设置（见文件下方），此处的中间
@@ -3604,3 +3607,254 @@ def _resolve_lane_for_spec_dir(spec_dir) -> str:
     except Exception:
         # 异常保守按 full（与 read_spec_mode 读侧容错语义一致）
         return "full"
+
+
+# ── Docs Impact 声明块（docs-impact-declaration D1/D3/D7）──────────────────
+#
+# proposal.md 文档影响声明块：结构提取（extract_docs_impact）与晋升 lint
+# （lint_docs_impact，晋升链第四项 promotion._lint_docs_impact，复用 _lint
+# fail-open 执行器）。块随 proposal.md 走（## Docs Impact 段 + fenced yaml
+# 三字段），把「文档要不要跟着改」从记忆义务变成晋升必经节点。程序化生成
+# 通道（code_review._proposal_md / family._do_legacy_fix_spec_bug_found）
+# 共用的 no_impact 静态理由见 DOCS_IMPACT_NO_IMPACT_REASON；docs-map.md
+# 映射表纯参考，本模块不消费（D6：映射完整性归评审门，lint 只做存在性）。
+
+# `## Docs Impact` 段标题（对齐 _DECLARED_HEADING_RE 同族先例：段边界由
+# _scan_declared_section 按 `## ` 级标题判定，本正则只负责段起点定位）。
+_DOCS_IMPACT_HEADING_RE = re.compile(r"^##\s+Docs Impact\s*$", re.IGNORECASE)
+
+# 存量豁免截止（docs-impact-declaration D3，零豁免棘轮）：落值为本 SPEC
+# 合并当日。设定缘由：截止前注册的 SPEC（含三个在飞文档 SPEC）proposal
+# 已定稿且部分过审，追溯补块无信息增量。棘轮豁免语义：lint_docs_impact
+# 读 .spec.yaml 的 created，早于本日 → 全数豁免（返回空）；created 在截止
+# 当日及之后 → 须通过声明校验。豁免面随存量 SPEC 消化自然清零（截止后
+# 注册即须声明），无持久豁免清单可腐化——对齐 time-semantics 域「零豁免
+# 棘轮 + 已知红基线临时登记」哲学。一次性日期常量，到期后无人再需要理解它。
+DOCS_IMPACT_CUTOFF = _date(2026, 12, 3)
+
+# 程序化生成通道的静态 no_impact 理由（docs-impact-declaration D8）：
+# code_review._proposal_md（fix-cr-*）与 family._do_legacy_fix_spec_bug_found
+# （fix-{parent}）两条硬编码模板通道共用，生成端补块一次到位、不做名称前缀
+# 豁免（泛前缀扩大绕门面）。机械 SPEC 由此显式落字、满足「不允许缺块」义务；
+# 真实影响面由五层机制的闸门层（docs-sync-gates 收尾自检，另立 SPEC）覆盖。
+DOCS_IMPACT_NO_IMPACT_REASON = (
+    "程序化生成 SPEC，无起草者判断影响面，文档同步由 docs-sync-gates "
+    "收尾自检兜底"
+)
+
+
+def _locate_docs_impact_block(text: str) -> "List[str] | None":
+    """定位 proposal_text 的 ``## Docs Impact`` 段内首个 fenced 块内容行。
+
+    段边界与围栏块口径单点复用 ``_scan_declared_section`` 共用核（fence-first、
+    同字符不短于开栏才闭栏、闭栏即取完、首个围栏未闭栏至 EOF 的终态清空），
+    与 tasks.md Deliverables 声明段同一围栏语义（围栏语法演进只改一处）。
+
+    Returns:
+        ``None`` = 无 Docs Impact 段；空列表 = 段内无 fenced 块（含首个围栏
+        未闭栏终态）；否则块内容行（不含开/闭栏行）。段内后续示例围栏不并入
+        （闭栏即取完）。
+    """
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if _DOCS_IMPACT_HEADING_RE.match(line):
+            start = i + 1
+            break
+    if start is None:
+        return None
+    _, block = _scan_declared_section(lines, start)
+    return block
+
+
+def extract_docs_impact(proposal_text: str) -> "dict | None":
+    """从 proposal.md 文本提取 Docs Impact 声明块（docs-impact-declaration）。
+
+    定位 ``## Docs Impact`` 段内首个 fenced yaml 块（``_locate_docs_impact_
+    block``）并解析三字段：``impacted_docs`` / ``knowledge_pages`` 路径数组
+    （可空）、``no_impact`` 理由字符串。
+
+    Returns:
+        ``{"impacted_docs": [...], "knowledge_pages": [...], "no_impact": str}``；
+        缺段 / 段内无块 / yaml 不可解析 / 顶层非 dict / 字段类型非法（路径
+        数组须为 str 列表、no_impact 须为 str）→ ``None``。本函数只做结构
+        提取，不做路径越界与主树存在性校验（归 ``lint_docs_impact`` 的 D7
+        范围）。对同文件其他 fenced 块零影响：段定位锚定 Docs Impact 标题、
+        段内闭栏即取完，其余围栏仅做状态跟踪不产出内容。
+    """
+    block = _locate_docs_impact_block(proposal_text)
+    if not block:
+        return None
+    try:
+        import yaml as _yaml
+
+        data = _yaml.safe_load("\n".join(block))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    impacted = data.get("impacted_docs")
+    knowledge = data.get("knowledge_pages")
+    no_impact = data.get("no_impact")
+    # 键缺失 / 显式空值（yaml ``key:`` 落 None）归一空值——骨架填空的宽容面
+    # （只落 no_impact 的无影响块合法）；显式给出非 list/str 类型仍判结构非法。
+    impacted = [] if impacted is None else impacted
+    knowledge = [] if knowledge is None else knowledge
+    no_impact = "" if no_impact is None else no_impact
+    if not isinstance(impacted, list) or not isinstance(knowledge, list):
+        return None
+    if any(not isinstance(p, str) for p in impacted) or any(
+        not isinstance(p, str) for p in knowledge
+    ):
+        return None
+    if no_impact is not None and not isinstance(no_impact, str):
+        return None
+    return {
+        "impacted_docs": [p.strip() for p in impacted if p.strip()],
+        "knowledge_pages": [p.strip() for p in knowledge if p.strip()],
+        "no_impact": (no_impact or "").strip(),
+    }
+
+
+# 缺块违规的补块处方（对齐 promotion._TITLE_PRESCRIPTION「违规消息即处方」
+# 先例：不留零解释 pending，立项方可零上下文补写，30 分钟周期扫描重试晋升）。
+_DOCS_IMPACT_PRESCRIPTION = (
+    "处方：在该 SPEC 的 proposal.md 末尾追加「## Docs Impact」段 + fenced "
+    "yaml 块（impacted_docs / knowledge_pages / no_impact 三字段至少一项"
+    "实质内容：受影响路径数组按 docs/help/ 或 spec/knowledge/ 下相对项目根"
+    "路径填写，映射查 spec/knowledge/domains/docs-help/docs-map.md；确认无"
+    "文档影响也 MUST 以 no_impact 落字），保存后 30 分钟周期扫描自动重试晋升"
+    "（docs-impact-declaration）"
+)
+
+
+def _docs_impact_created_date(value) -> "_date | None":
+    """解析 .spec.yaml ``created`` 为 ``date``（datetime/date/ISO 字符串）。
+
+    yaml.safe_load 会把 ISO 时间戳自动解析为 datetime/date 对象，外部直写
+    也可能留字符串——三形态都接。不可解析 → ``None``（调用方按未豁免继续，
+    fail-closed，与 promotion._lint_title 机械网取 fail-closed 取向一致）。
+    """
+    if isinstance(value, _datetime):
+        return value.date()
+    if isinstance(value, _date):
+        return value
+    if isinstance(value, str):
+        # 时间原语收拢（time-semantics 域）：ISO 解析走 timelib 单源
+        # parse_ts（纯日期串按本地零点 aware 语义，跨 3.10/3.11 对齐），
+        # 不得裸用 _date.fromisoformat。
+        dt = parse_ts(value.strip()[:10])
+        return dt.date() if dt is not None else None
+    return None
+
+
+def lint_docs_impact(spec_dir, project_root) -> List[str]:
+    """晋升 lint（drafted → ready）：Docs Impact 声明块校验（D1/D3/D7）。
+
+    ① ``.spec.yaml`` ``created`` 早于 ``DOCS_IMPACT_CUTOFF`` → 返回空（存量
+    豁免，D3 棘轮）；缺失/不可解析按未豁免继续（fail-closed）。②无
+    proposal.md → 返回空（尚未起草，非本门职责）。③缺段/缺块/yaml 不可解析
+    → 缺块违规附补块处方。④三字段全空且无 no_impact → 违规（显式无影响也
+    须落字）。⑤路径越界（不在 docs/help/ 或 spec/knowledge/ 下，D7）或主树
+    不存在 → 逐条违规并列路径。
+
+    签名 ``(spec_dir, project_root)`` 对齐 ``lint_declared`` /
+    ``lint_tasks_parseable`` 同族——promotion ``_lint`` 执行器按
+    ``getattr(deliverables, fn_name)(spec_dir, project_root)`` 调用，参数
+    错位会撞上②「无 proposal.md 放行」致门静默空转。
+
+    Returns:
+        违规描述清单；空列表 = 通过。proposal.md 读取类异常直接上抛，由
+        promotion ``_lint`` 的 fail-open 语义兜底（WARNING 留痕放行）。
+    """
+    spec_dir = Path(spec_dir)
+    project_root = Path(project_root)
+
+    # ① 存量豁免（created < cutoff 全数豁免）：.spec.yaml 缺失/不可解析按
+    #    未豁免继续（fail-closed）——吞异常不上抛，与②③的读取口径相反
+    #    （proposal.md 读取异常上抛交执行器 fail-open）。
+    created_value = None
+    try:
+        import yaml as _yaml
+
+        meta = _yaml.safe_load(
+            (spec_dir / ".spec.yaml").read_text(encoding="utf-8")
+        )
+        if isinstance(meta, dict):
+            created_value = meta.get("created")
+    except Exception:
+        created_value = None
+    created_date = _docs_impact_created_date(created_value)
+    if created_date is not None and created_date < DOCS_IMPACT_CUTOFF:
+        return []
+
+    # ② 无 proposal.md → 放行（尚未起草，非本门职责）
+    proposal = spec_dir / "proposal.md"
+    if not proposal.exists():
+        return []
+    text = proposal.read_text(encoding="utf-8")
+
+    # ③ 缺段 / 缺块 / 不可解析 → 缺块违规附补块处方
+    block = _locate_docs_impact_block(text)
+    if block is None:
+        return [
+            "缺少 Docs Impact 声明段（proposal.md 无「## Docs Impact」段）。"
+            + _DOCS_IMPACT_PRESCRIPTION
+        ]
+    if not block:
+        return [
+            "缺少 Docs Impact 声明块（「## Docs Impact」段内无 fenced yaml "
+            "块）。" + _DOCS_IMPACT_PRESCRIPTION
+        ]
+    declaration = extract_docs_impact(text)
+    if declaration is None:
+        return [
+            "Docs Impact 声明块不可解析（段内首个 fenced yaml 块须解析为"
+            " dict：impacted_docs/knowledge_pages 路径数组 + no_impact 理由"
+            "字符串）。" + _DOCS_IMPACT_PRESCRIPTION
+        ]
+
+    violations: List[str] = []
+    # ④ 三字段全空且无 no_impact（声明义务：无影响也须落字）
+    if (
+        not declaration["impacted_docs"]
+        and not declaration["knowledge_pages"]
+        and not declaration["no_impact"]
+    ):
+        violations.append(
+            "Docs Impact 声明块三字段全空：impacted_docs/knowledge_pages 均"
+            "为空数组且 no_impact 无理由——确认无文档影响也 MUST 以 "
+            "no_impact 显式落字"
+        )
+
+    # ⑤ 路径越界与存在性（D7：校验范围以 docs/help/ 与 spec/knowledge/ 为界，
+    #    防声明块变成任意文件存在性检查器）。路径双形态归一：以 base 前缀
+    #    开头按项目根相对解释，否则按 base 目录相对解释（D1 示例形态
+    #    guides/xx.md）；绝对路径与 resolve 后脱离 base 的路径（../ 穿越等）
+    #    一律判越界。
+    root_resolved = project_root.resolve()
+    for field, base in (
+        ("impacted_docs", "docs/help"),
+        ("knowledge_pages", "spec/knowledge"),
+    ):
+        base_dir = root_resolved / base
+        for p in declaration[field]:
+            if p.startswith("/"):
+                violations.append(
+                    f"Docs Impact 声明 {field} 路径越界（须为 {base}/ 下相对"
+                    f"路径，不接受绝对路径）: {p}"
+                )
+                continue
+            rel = p if p.startswith(base + "/") else f"{base}/{p}"
+            target = (project_root / rel).resolve()
+            if not target.is_relative_to(base_dir):
+                violations.append(
+                    f"Docs Impact 声明 {field} 路径越界（须为 {base}/ 下相对"
+                    f"路径）: {p}"
+                )
+            elif not (project_root / rel).is_file():
+                violations.append(
+                    f"Docs Impact 声明 {field} 路径在主树不存在"
+                    f"（按 {base}/ 相对解释）: {p}"
+                )
+    return violations
