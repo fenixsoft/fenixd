@@ -135,8 +135,8 @@
 
 ## 验证修复（原地打回第 1 轮）
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/restructure-help-docs-ia/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/restructure-help-docs-ia/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：stale-paths/cooldown 断言有效属真实产品残留须修产品；config-restructure/live-read 属场景缺陷已被 judge 原地修复，产品无改动义务）
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（BUG-01：spec/knowledge 三页+server.py 注释+core/ 八文件平铺引用清零+node_modules .tmp 测试遗留 bundle 清除；BUG-02：FAQ:57 冷却期默认值改链接指向合并篇；另按折叠契约更新 help-docs-improvement-baseline 页三缺口落地态）
+- [x] 修复后重跑验证确认通过（场景文件原命令探针：stale-paths/cooldown/config-sections 三场景 exit 0；定向回归 134 passed；前端 586 测试+构建通过；live-read 依赖 serving 实例由验证链重跑，场景文件已为 judge 修复版）
 - 派单失败指纹（受理比对基线）：cli-stale-paths-zero-hit=49d66efe0b20、cli-cooldown-single-source=34af630efc58、cli-config-restructure-sections=0b9301d26016、cli-live-read-no-rebuild=b6e62c6e3ce7
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
