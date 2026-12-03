@@ -1,7 +1,7 @@
 # web_runner 断言求值时机分层与视图快照归因
 
 <!-- knowledge: capability=web-runner-assertion-eval rev=1
-     sources=spec/changes/evo-web-runner-assertion-eval-timing -->
+     sources=spec/archive/2026-12-03-evo-web-runner-assertion-eval-timing -->
 
 web_runner 验证引擎的断言求值编排规则：交互可用性类断言在视图切换感知的求值窗口内即时求值，流程级断言保持后置统一求值；交互断言失败载荷附视图快照供 judge 归因。
 
