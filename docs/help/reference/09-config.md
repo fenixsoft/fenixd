@@ -1,12 +1,24 @@
 # 配置参考
 
-Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效。本章给出全键参考、合并规则与已知的模板漂移点。
+Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效。本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
 
-## 分级合并与热更新
+## 常用键速查
 
-配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成——模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
+最常调整的几组键及其默认值。语义、取值范围与生效方式见下方全键表对应小节。
 
-热更新方面，大部分调度/预算键约 30 秒后自动生效（daemon 热加载配置）；需重启生效的键在下表中逐键标注。
+| 想调整什么 | 配置键 | 默认值 |
+|------------|--------|--------|
+| 同时运行的 Agent 上限 | `agents.max_concurrent` | 5 |
+| 每个 SPEC 的实现尝试预算 | `agents.impl_run_budget` | 6（模板 4） |
+| 单 SPEC Token 预算（百万） | `agents.token_budget_millions` | 50 |
+| 每日 Agent 运行总数上限 | `agents.daily_run_limit` | 50（模板 300） |
+| 推送前人工审批 / 草稿人工晋升 | `gates.approve_mode` / `gates.promote_mode` | manual / auto |
+| 角色模型通道分配 | `llm.providers` / `agents.models` | 空（走默认网关） |
+| 验证契约（构建/启动/就绪） | `.fenix/verify.yaml`（独立文件，非 config.yaml） | — |
+| 自动更新通道 | `update.*` | 见 [update](#update自动更新add-auto-update) 节 |
+| 调度兜底扫描间隔 | `schedule.poll_interval_minutes` | 30 分钟 |
+
+> 完整键清单与边界值以本章下方「config.yaml 全键分组表」为准；模板注释与代码缺省不一致的点集中列在[模板值与代码缺省不一致](#模板值与代码缺省不一致)。
 
 ## config.yaml 全键分组表
 
@@ -174,7 +186,21 @@ agents:
 
 **模型名解析顺序**：链元素自带 model > 角色级 model > Provider 条目的 `model`；三者皆空的候选运行期跳过。模型名经 `--model` 直接发给网关，须填该网关支持的名字。`unrecognized_model` 报错先核对网关支持列表，多为网关瞬时故障，勿盲目改配置。
 
-**生效链路**：配置了分配的角色，其 baseurl/apikey/model 经进程环境注入 + `CLAUDE_CONFIG_DIR` 隔离目录保证绝对生效，机制与共享/隔离边界详见[核心概念 · LLM Provider 隔离](../getting-started/02-concepts.md#llm-provider-隔离)。
+**生效链路**：配置了分配的角色，其 baseurl/apikey/model 经进程环境注入 + `CLAUDE_CONFIG_DIR` 隔离目录保证绝对生效。机制背景见[核心概念 · LLM Provider 隔离](../getting-started/02-concepts.md#llm-provider-隔离)；隔离目录布局与共享/隔离边界如下。
+
+**隔离目录与共享边界**：Provider 的隔离目录固定为项目根 `.fenix/agent-config/<name>/`（`<name>` 即 Provider 条目名），按 Provider 名区分、按需幂等生成，全部 worktree 的 run 共用同一份。目录内 `settings.json` 按内容幂等重建：已存在且与将写入内容一致（含 `_schema_version` 标记）则跳过，修改宿主 `~/.claude/settings.json` 的 `enabledPlugins` 或 `.fenix/agent-settings.json` 后下次派发即按内容比对自动原子重写。共享与隔离的边界：
+
+| 内容 | 处理方式 |
+|------|---------|
+| skills / plugins | **共享**：symlink 指向 `~/.claude/`，所有 Provider 同一份技能与插件 |
+| settings.json | 按 Provider 重新生成：`enabledPlugins` 复制自 `~/.claude/settings.json`，hooks 复制自 `.fenix/agent-settings.json`；**宿主 `env` 不复制**（网关的模型映射类变量对直连 Provider 无用且有毒），分配了模型时按 Provider 写入子代理模型映射 `env`（`CLAUDE_CODE_SUBAGENT_MODEL` 与 `ANTHROPIC_DEFAULT_*_MODEL`） |
+| 会话 transcript、任务数据、session-env、shell-snapshots、`.claude.json` | **按 Provider 隔离**（API Key 只经进程环境注入，不落盘） |
+
+**为什么必须换整个配置根目录**：根因是 claude CLI 的优先级规则——`~/.claude/settings.json` 中 `env` 块的优先级高于进程环境变量。用户级 settings.json 若配置过网关地址（如 cc-switch 的 `ANTHROPIC_BASE_URL`），仅靠环境变量注入的 Provider 会被它静默覆盖，分配沦为死代码；实测 `--settings <file>` 也无法覆盖该 env 块，唯一有效手段是 `CLAUDE_CONFIG_DIR` 切换配置根目录。
+
+**隔离带来的语义**：跨 Provider 不能续跑——会话 transcript 存在于创建时的配置目录，切换 Provider 后携带旧 session id 去 `--resume` 必然「No conversation found」秒挂，规则是仅当 worktree 可复用且 Provider 未变时才续跑；`TaskCreate` 等工具族的可用性由网络路径决定（部分代理网关不提供、Provider 直连有，会话 init 时即定型）。未配置 Provider 分配的角色零隔离：不设 `CLAUDE_CONFIG_DIR`，透传 `~/.claude/settings.json` 走默认网关（官方模型名，由网关自行映射）。
+
+**观测**：每个带 Provider 分配的 run 在 run 产物写 provider_marker，SPEC 详情时间轴可见该次 run 实际驱动的 `model@provider`。
 
 ### worktree
 
@@ -298,7 +324,17 @@ deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules
 | review_stall_minutes | 30 | 正数（分钟） | 热更新 |
 | mergeback_wip_orphan_grace_minutes | 30 | 正数（分钟） | 热更新 |
 
-`admin.shutdown_drain_seconds` 双侧行为：计划性重启（supervisor 检测到 `.fenix/restart_request`）时，daemon 收到 SIGTERM 后先等，上限为本值（秒），等到期才走 terminate 收口；supervisor 的 SIGKILL 强杀等待 = 本值 + 120s。值为 0 的快速停机夹紧**仅对非规划性关停生效**：`.fenix/restart_request` 在场的规划性重启豁免该夹紧，仍按 `agents.run_drain_max_seconds`（缺省 60 秒，受 supervisor SIGKILL 等待 − 10s 收口余量上界约束）排水，不会把重启排水清零（与[FAQ 与故障排查](../runbooks/12-faq.md)相关条目口径一致）。非规划性关停值为 0 时不排水、秒级退出，在飞任务标记 interrupted、重启后继续做（快速停机 + resume 兜底路径）；配置大值（如 1800）则每次计划性重启等待满排水窗口，1-2 小时级 implementer/planner 在飞场景会明显拖慢重启。设置页「系统」页签可编辑 enabled/interval_minutes/escalation_cooldown_minutes/merge_breaker_threshold/shutdown_drain_seconds 五项；`admin.agent_model` 为 legacy 兜底键（解析链：agents.models.self-review > agents.models.administrator > admin.agent_model > 默认网关，其中 self-review 为每日自省与框架自进化（evolution）共用的分配、未配置时继承 Administrator），设置页不提供编辑，避免与「模型分配」页签的 Administrator / Self-Review 条目双入口。`admin.self_review.*` 见「自省」页签。另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
+#### admin.shutdown_drain_seconds（计划性重启排水）
+
+`admin.shutdown_drain_seconds` 双侧行为：计划性重启（supervisor 检测到 `.fenix/restart_request`）时，daemon 收到 SIGTERM 后先等，上限为本值（秒），等到期才走 terminate 收口；supervisor 的 SIGKILL 强杀等待 = 本值 + 120s。值为 0 的快速停机夹紧**仅对非规划性关停生效**：`.fenix/restart_request` 在场的规划性重启豁免该夹紧，仍按 `agents.run_drain_max_seconds`（缺省 60 秒，受 supervisor SIGKILL 等待 − 10s 收口余量上界约束）排水，不会把重启排水清零（与[FAQ 与故障排查](../runbooks/12-faq.md)相关条目口径一致）。非规划性关停值为 0 时不排水、秒级退出，在飞任务标记 interrupted、重启后继续做（快速停机 + resume 兜底路径）；配置大值（如 1800）则每次计划性重启等待满排水窗口，1-2 小时级 implementer/planner 在飞场景会明显拖慢重启。
+
+#### admin.agent_model（legacy 兜底与设置页口径）
+
+设置页「系统」页签可编辑 enabled/interval_minutes/escalation_cooldown_minutes/merge_breaker_threshold/shutdown_drain_seconds 五项；`admin.agent_model` 为 legacy 兜底键（解析链：agents.models.self-review > agents.models.administrator > admin.agent_model > 默认网关，其中 self-review 为每日自省与框架自进化（evolution）共用的分配、未配置时继承 Administrator），设置页不提供编辑，避免与「模型分配」页签的 Administrator / Self-Review 条目双入口。`admin.self_review.*` 见「自省」页签。
+
+#### admin.review_stall_minutes 与 admin.mergeback_wip_orphan_grace_minutes
+
+另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
 
 > **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/07-governance-safeguards.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
 
@@ -582,6 +618,13 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 - **不要在 hook 动作中修改 SPEC 状态**（如 shell 里直写 STATE.md）：状态变化会再次发布事件，形成自激循环；框架不对 hook 做熔断，循环只能靠审计与告警事后暴露。
 - **push / commit-push 是显式授权的自动推送**：Fenix 默认由 `/fenix-approve` 人工门禁把守推送，配置 push 类动作即表示你接受订阅范围内的自动推送，属有意为之的例外。
 - 配置修改 ≤30 秒热更新生效，无需重启。
+
+## 分级合并与热更新
+
+配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成——模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
+
+热更新方面，大部分调度/预算键约 30 秒后自动生效（daemon 热加载配置）；需重启生效的键在下表中逐键标注。
+
 
 ## 模板值与代码缺省不一致
 
