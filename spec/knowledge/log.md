@@ -304,3 +304,4 @@
 ## [2026-12-03 23:47 UTC+8] distill | docs-claims-tests（第 1 轮，自动提交落库）
 ## [2026-12-04 00:03 UTC+8] distill | docs-impact-declaration 失败：claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tokens
 ## [2026-12-04 00:04 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 56 / 过 7）
+## [2026-12-04 00:35 UTC+8] distill | docs-sync-gates（第 2 轮，自动提交落库）
