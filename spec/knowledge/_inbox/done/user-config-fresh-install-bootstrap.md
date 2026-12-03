@@ -22,7 +22,7 @@ install.ps1）只做依赖检查、skills 软链与 fenix-init 入 PATH；`fenix
   语义等价，对 daemon/设置页行为零影响，仅消除 raw_exists=False 提示。
 - 新模板随仓库入库（.gitignore 白名单 `!.fenix/config.user.template.yaml`），
   模板内引导用户参考项目级模板 `.fenix/config.template.yaml` 与
-  docs/help/09-config.md 查阅全键清单。
+  docs/help/reference/09-config.md 查阅全键清单。
 
 ## 证据
 

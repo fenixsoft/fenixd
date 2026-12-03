@@ -1,6 +1,11 @@
 # 日志体系
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。本章梳理框架运行时产出的全部日志与账本文件——它们在哪、谁在写、记什么格式、如何轮转与归档。[文件与数据地图](10-artifacts.md)回答「某个东西存在哪」，本章回答「这份日志本身是什么」。
+
+> **本篇管什么**：日志与账本的**内容语义**——谁在写、记什么格式、如何轮转与归档、怎么读。
+> **本篇不管什么**：文件与数据**放在哪**的完整目录地图，以及 STATE.md 字段、SPEC 产物结构等非日志文件。这些见[文件与数据地图](10-artifacts.md)。
 
 所有时间戳一律 UTC（`docs` 中不再重复标注）。
 
@@ -178,7 +183,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### 验证车道产物（verify-progress/ 与 verify-serving/）
 
-验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因）——这些归[验证体系](05-verification.md)章节管辖，此处不展开。
+验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因）——这些归[验证体系](../guides/05-verification.md)章节管辖，此处不展开。
 
 ## 写入方式与可靠性速览
 
@@ -212,11 +217,11 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 | 历史上某天发生过什么 | PROJECT_LOG.md 时间线（精确状态以 STATE.md 为准） |
 | 运维车道花了多少钱 | cost/*.json |
 
-现象→根因→处置的完整手册见 [FAQ 与故障排查](12-faq.md)。
+现象→根因→处置的完整手册见 [FAQ 与故障排查](../runbooks/12-faq.md)。
 
 ## 相关文档
 
 - [文件与数据地图](10-artifacts.md) — 全部文件的定位地图
-- [调度与治理规则](06-governance.md) — 告警分级与处置语义（admin_alerts.json 的上游）
-- [验证体系](05-verification.md) — 验证产物语义
-- [FAQ 与故障排查](12-faq.md) — 按现象直连处置
+- [调度与治理规则](../guides/07-governance-safeguards.md) — 告警分级与处置语义（admin_alerts.json 的上游）
+- [验证体系](../guides/05-verification.md) — 验证产物语义
+- [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置

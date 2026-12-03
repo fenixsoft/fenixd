@@ -1,5 +1,7 @@
 # CLI 操作手册
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本。前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。本章逐个讲解每个命令的用途、触发方式与产出。
 
 ## /fenix-* skill
@@ -116,6 +118,6 @@ SPEC 立项时（/fenix-new）按四维标准评估复杂度，Agent 给出明�
 
 ## 相关文档
 
-- [快速上手](01-quick-start.md) — 端到端流程实操
-- [核心概念与架构](02-concepts.md) — Agent 角色与模式原理
+- [快速上手](../getting-started/01-quick-start.md) — 端到端流程实操
+- [核心概念与架构](../getting-started/02-concepts.md) — Agent 角色与模式原理
 - [关键配置](09-config.md) — gates.approve_mode 等开关

@@ -1,12 +1,26 @@
 # 配置参考
 
-Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效。本章给出全键参考、合并规则与已知的模板漂移点。
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
 
-## 分级合并与热更新
+Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效。本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
 
-配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成——模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
+## 常用键速查
 
-热更新方面，大部分调度/预算键约 30 秒后自动生效（daemon 热加载配置）；需重启生效的键在下表中逐键标注。
+最常调整的几组键及其默认值。语义、取值范围与生效方式见下方全键表对应小节。
+
+| 想调整什么 | 配置键 | 默认值 |
+|------------|--------|--------|
+| 同时运行的 Agent 上限 | `agents.max_concurrent` | 5 |
+| 每个 SPEC 的实现尝试预算 | `agents.impl_run_budget` | 6（模板 4） |
+| 单 SPEC Token 预算（百万） | `agents.token_budget_millions` | 50 |
+| 每日 Agent 运行总数上限 | `agents.daily_run_limit` | 50（模板 300） |
+| 推送前人工审批 / 草稿人工晋升 | `gates.approve_mode` / `gates.promote_mode` | manual / auto |
+| 角色模型通道分配 | `llm.providers` / `agents.models` | 空（走默认网关） |
+| 验证契约（构建/启动/就绪） | `.fenix/verify.yaml`（独立文件，非 config.yaml） | — |
+| 自动更新通道 | `update.*` | 见 [update](#update自动更新add-auto-update) 节 |
+| 调度兜底扫描间隔 | `schedule.poll_interval_minutes` | 30 分钟 |
+
+> 完整键清单与边界值以本章下方「config.yaml 全键分组表」为准；模板注释与代码缺省不一致的点集中列在[模板值与代码缺省不一致](#模板值与代码缺省不一致)。
 
 ## config.yaml 全键分组表
 
@@ -26,7 +40,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 | poll_interval_minutes | 30 | 分钟 | 热更新 |
 | daily_report_time | `"09:00"` | HH:MM | **死键**：全仓无读点，每日报告当前未挂调度（键保留占位，配置不生效） |
 
-`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](06-governance.md#调度节拍spec-何时被唤醒)——调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
+`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)——调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
 
 ### agents
 
@@ -52,7 +66,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 
 - `impl_run_budget_max`：实现尝试预算的**上限键**（open-impl-budget-ceiling）——per-spec 覆盖（STATE 字段 `impl_run_budget_override`）与全局 `agents.impl_run_budget` 都按它夹紧；上限键自身再受硬天花板 1000 约束（防极端配置使预算闸门事实上失效）。
 - `verify_redo_budget`：daemon 重启后 testing 态恢复路径的重验预算（缺省 3）——只对「重启 → 自动重验」这一条路径计数（`bump_verify_redo_count`），超限以 `verify_redo_exhausted` 冻结转人工；正常运行轮的重验不占它。
-- `run_stall_budget_*` 三键：run 止损开关与参数（缺省关闭），语义与排查见[调度与治理规则](06-governance.md#run-止损run-stall-budget)。
+- `run_stall_budget_*` 三键：run 止损开关与参数（缺省关闭），语义与排查见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)。
 
 ### agent（harness 进程边界选型）
 
@@ -101,7 +115,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
   新 run 派发冷却（cooldown）秒并发 major 告警（15 分钟节流）；冷却到期自动恢复且
   窗口计数清零。阈值 0 关闭熔断。熔断状态进程内存、daemon 重启清零。
 
-`agents.transient_unseal_*` 五键治理熔断**解封之后**的渐进恢复（态序：冻结 > post-unseal hold > 探针观察窗 > 错峰放行 > open，机制与排查入口详见[调度与治理规则](06-governance.md#瞬断熔断与解封渐进恢复)）。注意这五键未纳入设置页「系统」页签的「瞬断治理」分组（该分组只含本节前五键），属 YAML-only。
+`agents.transient_unseal_*` 五键治理熔断**解封之后**的渐进恢复（态序：冻结 > post-unseal hold > 探针观察窗 > 错峰放行 > open，机制与排查入口详见[调度与治理规则](../guides/07-governance-safeguards.md#瞬断熔断与解封渐进恢复)）。注意这五键未纳入设置页「系统」页签的「瞬断治理」分组（该分组只含本节前五键），属 YAML-only。
 
 ### agents.timeout_supervision
 
@@ -174,7 +188,21 @@ agents:
 
 **模型名解析顺序**：链元素自带 model > 角色级 model > Provider 条目的 `model`；三者皆空的候选运行期跳过。模型名经 `--model` 直接发给网关，须填该网关支持的名字。`unrecognized_model` 报错先核对网关支持列表，多为网关瞬时故障，勿盲目改配置。
 
-**生效链路**：配置了分配的角色，其 baseurl/apikey/model 经进程环境注入 + `CLAUDE_CONFIG_DIR` 隔离目录保证绝对生效，机制与共享/隔离边界详见[核心概念 · LLM Provider 隔离](02-concepts.md#llm-provider-隔离)。
+**生效链路**：配置了分配的角色，其 baseurl/apikey/model 经进程环境注入 + `CLAUDE_CONFIG_DIR` 隔离目录保证绝对生效。机制背景见[核心概念 · LLM Provider 隔离](../getting-started/02-concepts.md#llm-provider-隔离)；隔离目录布局与共享/隔离边界如下。
+
+**隔离目录与共享边界**：Provider 的隔离目录固定为项目根 `.fenix/agent-config/<name>/`（`<name>` 即 Provider 条目名），按 Provider 名区分、按需幂等生成，全部 worktree 的 run 共用同一份。目录内 `settings.json` 按内容幂等重建：已存在且与将写入内容一致（含 `_schema_version` 标记）则跳过，修改宿主 `~/.claude/settings.json` 的 `enabledPlugins` 或 `.fenix/agent-settings.json` 后下次派发即按内容比对自动原子重写。共享与隔离的边界：
+
+| 内容 | 处理方式 |
+|------|---------|
+| skills / plugins | **共享**：symlink 指向 `~/.claude/`，所有 Provider 同一份技能与插件 |
+| settings.json | 按 Provider 重新生成：`enabledPlugins` 复制自 `~/.claude/settings.json`，hooks 复制自 `.fenix/agent-settings.json`；**宿主 `env` 不复制**（网关的模型映射类变量对直连 Provider 无用且有毒），分配了模型时按 Provider 写入子代理模型映射 `env`（`CLAUDE_CODE_SUBAGENT_MODEL` 与 `ANTHROPIC_DEFAULT_*_MODEL`） |
+| 会话 transcript、任务数据、session-env、shell-snapshots、`.claude.json` | **按 Provider 隔离**（API Key 只经进程环境注入，不落盘） |
+
+**为什么必须换整个配置根目录**：根因是 claude CLI 的优先级规则——`~/.claude/settings.json` 中 `env` 块的优先级高于进程环境变量。用户级 settings.json 若配置过网关地址（如 cc-switch 的 `ANTHROPIC_BASE_URL`），仅靠环境变量注入的 Provider 会被它静默覆盖，分配沦为死代码；实测 `--settings <file>` 也无法覆盖该 env 块，唯一有效手段是 `CLAUDE_CONFIG_DIR` 切换配置根目录。
+
+**隔离带来的语义**：跨 Provider 不能续跑——会话 transcript 存在于创建时的配置目录，切换 Provider 后携带旧 session id 去 `--resume` 必然「No conversation found」秒挂，规则是仅当 worktree 可复用且 Provider 未变时才续跑；`TaskCreate` 等工具族的可用性由网络路径决定（部分代理网关不提供、Provider 直连有，会话 init 时即定型）。未配置 Provider 分配的角色零隔离：不设 `CLAUDE_CONFIG_DIR`，透传 `~/.claude/settings.json` 走默认网关（官方模型名，由网关自行映射）。
+
+**观测**：每个带 Provider 分配的 run 在 run 产物写 provider_marker，SPEC 详情时间轴可见该次 run 实际驱动的 `model@provider`。
 
 ### worktree
 
@@ -198,7 +226,7 @@ agents:
 - `auto`（默认）：草稿晋升时全部 SPEC 进入方案评审；仅当 `mode == fast-track` 且能力目录数 ≤ 1 且交付物声明条目 ≤ 3 且非 `evo-` 前缀时跳过评审直通 `ready`。`evo-` 前缀为硬否决项（永不跳过）。
 - `never`：跳过方案评审门禁，drafted 晋升直接进入 ready 并调度（整体逃生门，行为回到无评审时代）。
 
-设置页「审批」页签可调（与草稿晋升模式相邻）。评审流程与人工恢复路径见[治理规则](06-governance.md#spec-方案评审门禁)。
+设置页「审批」页签可调（与草稿晋升模式相邻）。评审流程与人工恢复路径见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
 `gates.start_after_scope`（定时拾取覆盖范围，add-start-after-scope-config）：
 - `dispatch`（默认）：`start_after` 只约束实现派发链——定时/待激活 SPEC 立即晋升并跑方案评审，实现等到点（`fix-start-after-premature-pickup` 之前的旧行为）。
@@ -256,7 +284,7 @@ verify_engine:
   visual_retake_max: 0
 ```
 
-契约的 serve/ready 形态按场景集 kind 自动反推（多形态验证，见 `05-verification.md`）：**纯 cli 场景集**跳过 serve/ready（不回退 `commands.start`，prepare 失败仍是唯一环境门）；**含 web/api 场景**则 serve 段（或 `commands.start` 兜底）必须有效，缺失时验收报错打回 plan；**混合场景集**照常起实例，cli 场景额外获得 `FENIX_VERIFY_BASE_URL` / `FENIX_VERIFY_PORT` 注入（框架值优先）。纯 CLI 交付的项目只需 `prepare`（构建/命令可用性），无需 serve 段。
+契约的 serve/ready 形态按场景集 kind 自动反推（多形态验证，见[验证体系](../guides/05-verification.md)）：**纯 cli 场景集**跳过 serve/ready（不回退 `commands.start`，prepare 失败仍是唯一环境门）；**含 web/api 场景**则 serve 段（或 `commands.start` 兜底）必须有效，缺失时验收报错打回 plan；**混合场景集**照常起实例，cli 场景额外获得 `FENIX_VERIFY_BASE_URL` / `FENIX_VERIFY_PORT` 注入（框架值优先）。纯 CLI 交付的项目只需 `prepare`（构建/命令可用性），无需 serve 段。
 
 deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules，其他项目自动跳过、零副作用。C/C++/Java 等其他语言的依赖安装与构建经 verify.yaml 的 prepare 声明（语言无关，如 `mvn package`、`cmake --build`），依赖缓存多为用户级天然共享。
 
@@ -298,9 +326,19 @@ deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules
 | review_stall_minutes | 30 | 正数（分钟） | 热更新 |
 | mergeback_wip_orphan_grace_minutes | 30 | 正数（分钟） | 热更新 |
 
-`admin.shutdown_drain_seconds` 双侧行为：计划性重启（supervisor 检测到 `.fenix/restart_request`）时，daemon 收到 SIGTERM 后先等，上限为本值（秒），等到期才走 terminate 收口；supervisor 的 SIGKILL 强杀等待 = 本值 + 120s。值为 0 的快速停机夹紧**仅对非规划性关停生效**：`.fenix/restart_request` 在场的规划性重启豁免该夹紧，仍按 `agents.run_drain_max_seconds`（缺省 60 秒，受 supervisor SIGKILL 等待 − 10s 收口余量上界约束）排水，不会把重启排水清零（与[FAQ 与故障排查](12-faq.md)相关条目口径一致）。非规划性关停值为 0 时不排水、秒级退出，在飞任务标记 interrupted、重启后继续做（快速停机 + resume 兜底路径）；配置大值（如 1800）则每次计划性重启等待满排水窗口，1-2 小时级 implementer/planner 在飞场景会明显拖慢重启。设置页「系统」页签可编辑 enabled/interval_minutes/escalation_cooldown_minutes/merge_breaker_threshold/shutdown_drain_seconds 五项；`admin.agent_model` 为 legacy 兜底键（解析链：agents.models.self-review > agents.models.administrator > admin.agent_model > 默认网关，其中 self-review 为每日自省与框架自进化（evolution）共用的分配、未配置时继承 Administrator），设置页不提供编辑，避免与「模型分配」页签的 Administrator / Self-Review 条目双入口。`admin.self_review.*` 见「自省」页签。另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
+#### admin.shutdown_drain_seconds（计划性重启排水）
 
-> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](06-governance.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
+`admin.shutdown_drain_seconds` 双侧行为：计划性重启（supervisor 检测到 `.fenix/restart_request`）时，daemon 收到 SIGTERM 后先等，上限为本值（秒），等到期才走 terminate 收口；supervisor 的 SIGKILL 强杀等待 = 本值 + 120s。值为 0 的快速停机夹紧**仅对非规划性关停生效**：`.fenix/restart_request` 在场的规划性重启豁免该夹紧，仍按 `agents.run_drain_max_seconds`（缺省 60 秒，受 supervisor SIGKILL 等待 − 10s 收口余量上界约束）排水，不会把重启排水清零（与[FAQ 与故障排查](../runbooks/12-faq.md)相关条目口径一致）。非规划性关停值为 0 时不排水、秒级退出，在飞任务标记 interrupted、重启后继续做（快速停机 + resume 兜底路径）；配置大值（如 1800）则每次计划性重启等待满排水窗口，1-2 小时级 implementer/planner 在飞场景会明显拖慢重启。
+
+#### admin.agent_model（legacy 兜底与设置页口径）
+
+设置页「系统」页签可编辑 enabled/interval_minutes/escalation_cooldown_minutes/merge_breaker_threshold/shutdown_drain_seconds 五项；`admin.agent_model` 为 legacy 兜底键（解析链：agents.models.self-review > agents.models.administrator > admin.agent_model > 默认网关，其中 self-review 为每日自省与框架自进化（evolution）共用的分配、未配置时继承 Administrator），设置页不提供编辑，避免与「模型分配」页签的 Administrator / Self-Review 条目双入口。`admin.self_review.*` 见「自省」页签。
+
+#### admin.review_stall_minutes 与 admin.mergeback_wip_orphan_grace_minutes
+
+另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
+
+> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/07-governance-safeguards.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
 
 ### .fenix/supervisor_runtime.json 运行时自报
 
@@ -346,7 +384,7 @@ stale_code_selfheal:
   self_triggered_threshold: 3         # 连续自触发重启周期达 3 次 → critical 告警
 ```
 
-语义：daemon 每 30s 检测点比对 `fenixd.py` + `core/**/*.py` 的 mtime 与进程启动 baseline，命中即置「陈旧」持续状态，除日志 WARNING 外写一条 `signal_type: stale_code`、`severity: warning` 的 escalation 告警（写入即自动标记已处理，不进人工告警横幅/待处理队列，仅运维记录页可见；状态边沿触发，单周期内不重复堆积）。当 陈旧为真 + `enabled: true` + 项目受 supervisor 托管 + 连续空闲达到 `idle_confirm_seconds`（空闲 = 无活跃 agent run（`pm_engine._active_runs` 与 `agent_runner._running_agents` 双源，后者覆盖不占 `_active_runs` 的在飞评审 run）且无 admin 处置在途任务）时，daemon touch `.fenix/restart_request`，supervisor 执行优雅重启使新代码生效；重启后新 baseline 刷新，陈旧状态自然解除。任一活跃信号出现立即清零空闲计时。未受托管的项目（`unmanaged`）不自愈——`restart_request` 无人消费，写它只会制造死信，此时仅维持陈旧告警，等待经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管。自动重启引入的新代码若无法启动，supervisor 会在连续 3 次启动后 60 秒内崩溃时熔断停止拉起并落 critical 告警，不会无限重启（见[保障机制](07-safeguards.md#代码陈旧自愈与启动失败熔断)）。
+语义：daemon 每 30s 检测点比对 `fenixd.py` + `core/**/*.py` 的 mtime 与进程启动 baseline，命中即置「陈旧」持续状态，除日志 WARNING 外写一条 `signal_type: stale_code`、`severity: warning` 的 escalation 告警（写入即自动标记已处理，不进人工告警横幅/待处理队列，仅运维记录页可见；状态边沿触发，单周期内不重复堆积）。当 陈旧为真 + `enabled: true` + 项目受 supervisor 托管 + 连续空闲达到 `idle_confirm_seconds`（空闲 = 无活跃 agent run（`pm_engine._active_runs` 与 `agent_runner._running_agents` 双源，后者覆盖不占 `_active_runs` 的在飞评审 run）且无 admin 处置在途任务）时，daemon touch `.fenix/restart_request`，supervisor 执行优雅重启使新代码生效；重启后新 baseline 刷新，陈旧状态自然解除。任一活跃信号出现立即清零空闲计时。未受托管的项目（`unmanaged`）不自愈——`restart_request` 无人消费，写它只会制造死信，此时仅维持陈旧告警，等待经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管。自动重启引入的新代码若无法启动，supervisor 会在连续 3 次启动后 60 秒内崩溃时熔断停止拉起并落 critical 告警，不会无限重启（见[保障机制](../guides/07-governance-safeguards.md#代码陈旧自愈与启动失败熔断)）。
 
 **重启冷却与自触发识别**（`cooldown_*` / `self_triggered_*` 五键，`evo-stale-selfheal-restart-cooldown`）：每次自愈重启都会向 `.fenix/restart_history.jsonl` 追加一条 `{"ts", "self_triggered", "self_triggered_streak"}`（超 24 小时的条目在检测点自动清理）。触发重启前先查冷却：`cooldown_window_seconds`（缺省 1800s）窗口内自愈重启次数 ≥ `cooldown_threshold`（缺省 3），**或**冷却锁存未到期（自首次进入冷却起 `cooldown_duration_seconds`，缺省 600s——锁存期内即使窗口计数因条目老化回落仍保持冷却）→ 跳过触发并清零空闲计时，首次进入时落一条 `signal_type: stale_selfheal_cooldown`、`severity: warning` 的 escalation 告警（边沿一次，不逐周期堆积）。此外，距上次自愈重启不足 `self_triggered_window_seconds`（缺省 300s）又检测到陈旧再现时判为**自触发型陈旧**：只记一条 WARNING、不写 `restart_request`（此刻重启只会延长循环），该重启周期被标记为自触发，窗口过期后由后续周期照常收尾（同一段连续空闲即触发），并按持久化规则累计 `self_triggered_streak`（窗口内延续 → streak + 1；过期重启 → 归零），streak 达 `self_triggered_threshold`（缺省 3）时升 `signal_type: stale_selfheal_loop`、`severity: critical` 告警，交人工判断是否为 evo run / 代码更新循环。冷却与自触发**无独立开关**：整体关闭即 `enabled: false`。
 
@@ -370,7 +408,7 @@ self_evolution:
 
 两键均为**全局（用户级）键**：Dashboard 配置写入 API 对项目级作用域提交 `self_evolution` 返回 400（引导到用户级作用域修改），项目级配置文件不会被写入该键；读取侧的有效值取用户级 + 项目级合并后配置。节、键缺失或值非法（`auto_accept` 非布尔、`max_items_per_run` 非 1..200 整数/布尔混入）时回退缺省值，不使 daemon 启动失败，30s 热更新路径不受该节中断。`spec_run_at`（`add-evolution-timed-specs`，同为全局用户级键）：配置 `"HH:MM"` 后 evo SPEC 统一延迟到每日该时刻立项，缺省（无值/非法回退）为分析完成后立项即执行；设置页「自进化」页签「建议改进项」卡片以「立即立项 / 每日定时」模式编辑该键。
 
-语义：仅当 daemon 为自托管（`PROJECT_ROOT == FRAMEWORK_ROOT`）时启用自进化检查点（节拍复用 `admin.interval_minutes`，缺省 5 分钟）。检查点按 Dashboard registry 逐项目判定就绪（`.fenix/self_review_state.json` 的 `last_run_at` 晚于 `.fenix/evolution/state.json` 水位，且 `.fenix/todo.md` 非空），就绪即入队；无 `evo-` 分析 run 在途时立刻以队列中全部就绪项目启动一次分析 run。分析结论与草稿落在 gitignored 的 `.fenix/evolution/`（见[文件与数据地图](10-artifacts.md)）；接受后 SPEC 名统一使用 `evo-` 前缀并进入既有流水线（见[生命周期](03-lifecycle.md)）。`auto_accept` 为真时，分析落地完成后对本轮全部 `pending` 条目自动走接受路径（单条失败不影响其余），无需人工点击。
+语义：仅当 daemon 为自托管（`PROJECT_ROOT == FRAMEWORK_ROOT`）时启用自进化检查点（节拍复用 `admin.interval_minutes`，缺省 5 分钟）。检查点按 Dashboard registry 逐项目判定就绪（`.fenix/self_review_state.json` 的 `last_run_at` 晚于 `.fenix/evolution/state.json` 水位，且 `.fenix/todo.md` 非空），就绪即入队；无 `evo-` 分析 run 在途时立刻以队列中全部就绪项目启动一次分析 run。分析结论与草稿落在 gitignored 的 `.fenix/evolution/`（见[文件与数据地图](10-artifacts.md)）；接受后 SPEC 名统一使用 `evo-` 前缀并进入既有流水线（见[生命周期](../getting-started/03-lifecycle.md)）。`auto_accept` 为真时，分析落地完成后对本轮全部 `pending` 条目自动走接受路径（单条失败不影响其余），无需人工点击。
 
 ### admin.code_review（周期性代码审查）
 
@@ -583,6 +621,13 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 - **push / commit-push 是显式授权的自动推送**：Fenix 默认由 `/fenix-approve` 人工门禁把守推送，配置 push 类动作即表示你接受订阅范围内的自动推送，属有意为之的例外。
 - 配置修改 ≤30 秒热更新生效，无需重启。
 
+## 分级合并与热更新
+
+配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成——模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
+
+热更新方面，大部分调度/预算键约 30 秒后自动生效（daemon 热加载配置）；需重启生效的键在下表中逐键标注。
+
+
 ## 模板值与代码缺省不一致
 
 `.fenix/config.template.yaml`（随仓库入库的配置模板）注释已与代码缺省对齐，**实际生效值以项目 config.yaml 为准**（未配置该键时以代码缺省为准）；模板与代码缺省的残余差异仅为有意保留的开箱语义，键语义集中列出：
@@ -615,6 +660,6 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 
 ## 相关文档
 
-- [调度与治理规则](06-governance.md) — 各预算键的运行时行为
-- [Dashboard 操作手册](08-dashboard.md) — 设置页操作
-- [FAQ 与故障排查](12-faq.md) — 配置改不动/不生效排查
+- [调度与治理规则](../guides/07-governance-safeguards.md) — 各预算键的运行时行为
+- [Dashboard 操作手册](../guides/08-dashboard.md) — 设置页操作
+- [FAQ 与故障排查](../runbooks/12-faq.md) — 配置改不动/不生效排查

@@ -45,6 +45,42 @@ const SafeLinkComp = SafeLink as ComponentType<AnchorHTMLAttributes<HTMLAnchorEl
 
 const DEFAULT_DOC = 'README.md';
 
+// ── 分组 IA 与相对路径解析（restructure-help-docs-ia D5）──────────────
+// 侧栏固定分组顺序与组标题（group="" 归附录区，README 索引位在附录区顶部）。
+const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
+  { key: 'getting-started', labelId: 'help.index.group.gettingStarted' },
+  { key: 'guides', labelId: 'help.index.group.guides' },
+  { key: 'reference', labelId: 'help.index.group.reference' },
+  { key: 'runbooks', labelId: 'help.index.group.runbooks' },
+  { key: '', labelId: 'help.index.group.appendix' },
+];
+
+/** 取 POSIX 风格相对路径的目录部分（无目录返回空串）。 */
+function posixDirname(p: string): string {
+  const i = p.lastIndexOf('/');
+  return i < 0 ? '' : p.slice(0, i);
+}
+
+/** 归一化 POSIX 相对路径：消解 `.` / `..` 与重复斜杠。 */
+function normalizePosix(p: string): string {
+  const out: string[] = [];
+  for (const seg of p.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      out.pop();
+      continue;
+    }
+    out.push(seg);
+  }
+  return out.join('/');
+}
+
+/** 以当前文档所在目录为基解析文档内相对链接/图片 src。 */
+function resolveFromDoc(currentDoc: string, rel: string): string {
+  if (rel.startsWith('/')) return rel.replace(/^\/+/, '');
+  return normalizePosix(`${posixDirname(currentDoc)}/${rel}`);
+}
+
 // 目录列 sticky 钉住偏移（2026-11-05 用户指令「菜单/目录不能滚走」）：目录本体
 // 钉在固定标题带下缘——standalone = ProLayout 顶栏 56（fixed，标题承载于顶栏
 // 插槽）；embed = 统一标题栏行壳位 60（PageTitleBar sticky top:0 + minHeight 60，
@@ -238,7 +274,11 @@ function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: C
 
 // ── MarkdownComponents：扩展 markdownComponents，拦截 mermaid + 帮助文档链接 ──
 
-function buildHelpComponents(onNavigate: (docName: string, anchor?: string) => void, docs: HelpDocMeta[]): Components {
+function buildHelpComponents(
+  onNavigate: (docName: string, anchor?: string) => void,
+  docs: HelpDocMeta[],
+  currentDoc: string,
+): Components {
   const docNames = new Set(docs.map((d) => d.name));
   // 本轮文档渲染的同名标题去重计数：闭包内局部 Map，随本轮 components 的生命周期
   // 新建（重建 components 即重置），渲染期不再写模块级可变量
@@ -300,7 +340,9 @@ function buildHelpComponents(onNavigate: (docName: string, anchor?: string) => v
           </a>
         );
       }
-      // 拦截指向帮助文档的相对链接（如 ./01-quick-start.md、08-config.md#hooks）
+      // 拦截指向帮助文档的相对链接（如 ../install.md、09-config.md#hooks）。
+      // P1 分组 IA：文档内相对链接以**当前文档所在目录**为基解析（不再以
+      // docs/help/ 根为基），解析结果命中清单才做页内切换。
       if (href && !href.startsWith('http') && !href.startsWith('mailto:')) {
         let docPart = href;
         let anchor = '';
@@ -310,13 +352,8 @@ function buildHelpComponents(onNavigate: (docName: string, anchor?: string) => v
           docPart = href.slice(0, hashIdx);
         }
         let target: string | null = null;
-        if (docNames.has(docPart)) {
-          target = docPart;
-        } else {
-          // 尝试去掉 ./ 前缀
-          const cleaned = docPart.replace(/^\.\//, '');
-          if (docNames.has(cleaned)) target = cleaned;
-        }
+        const resolved = resolveFromDoc(currentDoc, docPart);
+        if (docNames.has(resolved)) target = resolved;
         if (target) {
           // {...rest} 前置：href/onClick 置于展开之后，拦截逻辑不被同名透传属性覆盖
           // （code-review item 5499a5f0770e）
@@ -336,20 +373,18 @@ function buildHelpComponents(onNavigate: (docName: string, anchor?: string) => v
       // 与 SpecDocModal 的 markdown 链接安全口径保持一致
       return <SafeLinkComp href={href} {...rest}>{children}</SafeLinkComp>;
     },
-    // 图片（fix-help-center-delivery 1.3）：http(s) 外链 src 原样输出不经代理；
-    // 其余（相对路径）src 锚定 docs/help 根目录转图片端点 URL 后渲染。
-    // ⚠ 锚定根目录假设：P0 帮助文档平铺于 docs/help 根一层（相对 src 如
-    // `images/16-*.png` 锚定根即锚定当前文档所在目录）；P1 IA 分组重组后文档
-    // 移入子目录，此处 MUST 改为锚定当前文档所在目录（P1 spec 已 depend_on
-    // 本 SPEC，迁移责任已声明）。
+    // 图片：http(s) 外链 src 原样输出不经代理；其余（相对路径）src 以**当前
+    // 文档所在目录**为基解析（P1 分组 IA，如 guides/16-*.md 的 `../images/x.png`
+    // → `images/x.png`），再转图片端点 URL（端点路径相对 docs/help/ 根）。
     img({ node: _node, src, alt, ...rest }: ComponentProps<'img'> & ExtraProps) {
       if (!src) return null;
       if (/^https?:\/\//i.test(src)) {
         return <img src={src} alt={alt ?? ''} {...rest} />;
       }
+      const resolved = resolveFromDoc(currentDoc, src);
       return (
         <img
-          src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(src)}`}
+          src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolved)}`}
           alt={alt ?? ''}
           {...rest}
         />
@@ -368,27 +403,40 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
   currentDoc: string;
   onDocChange: (name: string) => void;
 }) {
+  // 按组固定顺序分节渲染（组标题经 intl 目录：入门/指南/参考/运维手册/附录）；
+  // docs 已由后端按 HELP_DOC_ORDER 排好序，这里只做稳定分组，组内顺序不变。
+  const intl = useIntl();
+  const sections = HELP_DOC_GROUPS
+    .map((g) => ({ ...g, items: docs.filter((d) => (d.group ?? '') === g.key) }))
+    .filter((s) => s.items.length > 0);
   return (
-    <ol className="help-menu">
-      {docs.map((d) => (
-        <li
-          key={d.name}
-          className="help-menu-item"
-          aria-current={d.name === currentDoc ? 'page' : undefined}
-        >
-          {/* 真实 <button> 承担可点击语义：Enter/Space 激活由原生按钮行为提供。
-              选中底色走 theme.ts 单源冷灰（help.css 注释：primary-bg 族在黑主色
-              下派生暗色 ramp，不可用）；选中态只由底色承载，文字保持常规色 */}
-          <button
-            type="button"
-            onClick={() => onDocChange(d.name)}
-            style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
-          >
-            {d.title}
-          </button>
-        </li>
+    <div className="help-menu-sections">
+      {sections.map((section) => (
+        <div key={section.key || 'appendix'} className="help-menu-group">
+          <div className="help-menu-group-title">{intl.formatMessage({ id: section.labelId })}</div>
+          <ol className="help-menu">
+            {section.items.map((d) => (
+              <li
+                key={d.name}
+                className="help-menu-item"
+                aria-current={d.name === currentDoc ? 'page' : undefined}
+              >
+                {/* 真实 <button> 承担可点击语义：Enter/Space 激活由原生按钮行为提供。
+                    选中底色走 theme.ts 单源冷灰（help.css 注释：primary-bg 族在黑主色
+                    下派生暗色 ramp，不可用）；选中态只由底色承载，文字保持常规色 */}
+                <button
+                  type="button"
+                  onClick={() => onDocChange(d.name)}
+                  style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
+                >
+                  {d.title}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
       ))}
-    </ol>
+    </div>
   );
 }
 
@@ -524,7 +572,10 @@ export default function HelpPage() {
   }, [docData, docLoading, currentDoc]);
 
   // 依赖 docData：文档内容轮次变化时重建 components（同步重置 slug 去重计数）
-  const helpComponents = useMemo(() => buildHelpComponents(onNavigate, docs), [onNavigate, docs, docData]);
+  const helpComponents = useMemo(
+    () => buildHelpComponents(onNavigate, docs, docData?.name || currentDoc),
+    [onNavigate, docs, docData, currentDoc],
+  );
 
   const renderContent = () => {
     if (loading) return <Skeleton active paragraph={{ rows: 6 }} />;

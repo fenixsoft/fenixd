@@ -1,6 +1,11 @@
 # 文件与数据地图
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 排查问题时，第一步是知道各种状态、记录、日志分别存在哪里。本章给出 Fenix 项目的完整文件地图，以及一张「出问题去哪查」的对照表。
+
+> **本篇管什么**：状态与数据**存在哪**——目录布局、STATE.md 字段、SPEC 产物、运行记录、告警与待办等文件的路径与用途。
+> **本篇不管什么**：日志的**内容语义、格式、轮转与归档**。某份日志谁在写、记什么格式、怎么读，见[日志体系](11-logs.md)。
 
 ## 项目根目录
 
@@ -114,7 +119,7 @@
 | `_judge_rerun_count` | judge 重裁决累计次数（spec 级上限 5） |
 | `_impl_gate_task_rejections` | 收工守卫对任务书声明形态的拦截计数 |
 
-> 状态取值与转移规则见 [生命周期与状态机](03-lifecycle.md)。
+> 状态取值与转移规则见 [生命周期与状态机](../getting-started/03-lifecycle.md)。
 
 ## SPEC artifacts 与 Deliverables 声明段
 
@@ -137,18 +142,18 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 | `drafts/<id>/` | 暂存 SPEC 草稿（proposal.md / design.md / tasks.md / specs/\<capability\>/spec.md / .spec.yaml）。接受后整目录移出交由 `spec/changes/<evo-*>/`（提交并注册 STATE），拒绝时整目录删除；`draft_failed` 的草稿在 lint 未通过时即被删除 |
 | `out-<run_id>.json` | 分析 run 的契约产物（`items[]` 含判定与草稿文本），框架读取落地后即删除（与 `self_review_out-*.json` 同处理） |
 
-已接受条目的草稿会**移出暂存区**交给 `spec/changes/`（SPEC 名统一 `evo-` 前缀），草稿暂存区只保留未决定条目；`spec/changes/` 下已注册的 `evo-*` SPEC 走既有流水线（见[生命周期](03-lifecycle.md)），不再与 `.fenix/evolution/` 关联。
+已接受条目的草稿会**移出暂存区**交给 `spec/changes/`（SPEC 名统一 `evo-` 前缀），草稿暂存区只保留未决定条目；`spec/changes/` 下已注册的 `evo-*` SPEC 走既有流水线（见[生命周期](../getting-started/03-lifecycle.md)），不再与 `.fenix/evolution/` 关联。
 
 ## .fenix/spec-review/ 评审运行产物（gitignored，非交付物）
 
-方案评审门禁（见[治理规则](06-governance.md#spec-方案评审门禁)）的评审 run 产物落在 `.fenix/spec-review/<spec>/`：
+方案评审门禁（见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)）的评审 run 产物落在 `.fenix/spec-review/<spec>/`：
 
 | 文件 | 语义 |
 |------|------|
 | `.fenix-run-result.json` | 评审结果契约：`status`（`approved` / `repaired` / `rejected`）+ `findings[]`（每个含 aspect / detail / evidence，`rejected` 必有 `blocking`）+ `repairs[]`（评审者就地修补清单）+ `confidence` |
 | `snapshot.json` | 评审派发前的写入边界快照（SPEC 目录文件哈希 + 工作区脏文件哈希），收工后据此做越界检测 |
 
-评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](06-governance.md#spec-方案评审门禁)。
+评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
 ## .fenix/regression/ 全量回归产物（gitignored，非交付物）
 
@@ -171,7 +176,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 | SPEC 卡在 ready 不派发 | `.fenix/logs/fenixd.log` 的 dispatch 记录 |
 | 实现进展 | `.fenix/runs/impl-<spec>-*.jsonl` 尾部事件 |
 | SPEC 卡在 reviewing | `.fenix/runs/spec-review-<spec>-*.jsonl` 尾部事件 + `.fenix/spec-review/<spec>/.fenix-run-result.json`（评审结果契约）；仍在评审中则看评审 run 是否在跑 |
-| SPEC 因评审进 blocked | `.fenix/STATE.md` 该 spec 条目 `frozen: true` + error 字段（内嵌 `spec-review-rejected:` 需人工裁决方案；`spec-review-incomplete:` 需看评审器为什么没跑成；完整格式 `用户指令冻结：原状态 reviewing · …`），见[生命周期](03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞) |
+| SPEC 因评审进 blocked | `.fenix/STATE.md` 该 spec 条目 `frozen: true` + error 字段（内嵌 `spec-review-rejected:` 需人工裁决方案；`spec-review-incomplete:` 需看评审器为什么没跑成；完整格式 `用户指令冻结：原状态 reviewing · …`），见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞) |
 | 验证结果 | `.fenix/verify-progress/<spec>/report.json` + verification-report.md |
 | 场景失败截图 | `.fenix/verify-progress/<spec>/screenshots/` |
 | 告警与自动处置 | `.fenix/admin_alerts.json` |
@@ -191,7 +196,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 ## 相关文档
 
-- [Dashboard 操作手册](08-dashboard.md) — 图形界面看同一份数据
+- [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面看同一份数据
 - [日志体系](11-logs.md) — 各日志文件的用途、格式、轮转与归档
-- [验证体系](05-verification.md) — 验证产物语义
-- [FAQ 与故障排查](12-faq.md) — 按现象直连处置
+- [验证体系](../guides/05-verification.md) — 验证产物语义
+- [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置

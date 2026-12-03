@@ -18,7 +18,7 @@
 - 审查命令不含 `--max-tokens-budget`（按 token 硬中止会令多数文件判 failed，审查覆盖残缺）。
 - 设置页「质量」页签提供三参数读取回显与可视化编辑：`timeout_sec` 数字输入（正整数，附单位「秒」，回显 `600`）、`concurrency` 数字输入（正整数，回显 `4`）、`effort` 下拉选择（low/medium/high，回显 `low`）。
 - 三键登记进设置页受管键清单（受 sources 标注与合并回显管辖）、「同步用户级设置」按页白名单（`_SYNC_PAGE_KEYS["quality"]["verify"]`）与读/写两侧镜像；保存序列化三键写入对应作用域配置，不覆写未在表单中出现的其它配置键。
-- `.fenix/config.template.yaml` 的 `verify` 段登记三键及注释（语义 + 缺省值）；`docs/help/09-config.md` 文档化三键的语义、缺省值与合法取值范围；`docs/help/08-dashboard.md` 描述质量页签三项设置。
+- `.fenix/config.template.yaml` 的 `verify` 段登记三键及注释（语义 + 缺省值）；`docs/help/reference/09-config.md` 文档化三键的语义、缺省值与合法取值范围；`docs/help/guides/08-dashboard.md` 描述质量页签三项设置。
 
 ## 溯源
 

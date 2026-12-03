@@ -44,23 +44,32 @@ def server_fx(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def help_dir(tmp_path):
-    """临时帮助文档目录，monkeypatch 掉模块常量 HELP_DOCS_DIR。"""
+    """临时帮助文档目录（分组 IA 形态），monkeypatch 掉模块常量 HELP_DOCS_DIR。"""
     d = tmp_path / "help-ct"
-    d.mkdir(parents=True)
+    (d / "getting-started").mkdir(parents=True)
+    (d / "reference").mkdir(parents=True)
     (d / "README.md").write_text(
-        "# 帮助中心\n\n指向 [快速上手](01-quick-start.md)。\n",
+        "# 帮助中心\n\n指向 [快速上手](getting-started/01-quick-start.md)。\n",
         encoding="utf-8",
     )
-    (d / "01-quick-start.md").write_text(
+    (d / "install.md").write_text(
+        "# 全新环境部署\n\n附录正文。\n",
+        encoding="utf-8",
+    )
+    (d / "getting-started" / "01-quick-start.md").write_text(
         "# 快速上手\n\n正文内容。\n",
         encoding="utf-8",
     )
-    (d / "02-concepts.md").write_text(
+    (d / "getting-started" / "02-concepts.md").write_text(
         "先写一段无标题说明再加标题\n\n# 核心概念\n\n内容。\n",
         encoding="utf-8",
     )
-    (d / "03-lifecycle.md").write_text(
+    (d / "getting-started" / "03-lifecycle.md").write_text(
         "# SPEC 生命周期\n\n## 状态\n\n",
+        encoding="utf-8",
+    )
+    (d / "reference" / "09-config.md").write_text(
+        "# 配置参考\n\n正文。\n",
         encoding="utf-8",
     )
     (d / "notes.txt").write_text("非 md 文件，应被清单跳过", encoding="utf-8")
@@ -89,11 +98,29 @@ class TestHelpDocsList:
         status, data = srv.get("/api/help/docs")
         assert status == 200
         names = [d["name"] for d in data["docs"]]
-        # README 置顶，其余按文件名（NN- 编号自然有序）
+        # README 置顶，其余按 HELP_DOC_ORDER 阅读动线；未登记项字典序追加
         assert names[0] == "README.md"
-        assert names[1:] == ["01-quick-start.md", "02-concepts.md", "03-lifecycle.md"]
+        assert names[1:] == [
+            "getting-started/01-quick-start.md",
+            "getting-started/02-concepts.md",
+            "getting-started/03-lifecycle.md",
+            "reference/09-config.md",
+            "install.md",
+        ]
         # 非 .md 文件不进入清单
         assert "notes.txt" not in names
+
+    def test_list_group_field(self, server_fx, help_dir, monkeypatch):
+        # 组标识取路径首段目录名；根级文档为空字符串（restructure-help-docs-ia D5）
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, data = srv.get("/api/help/docs")
+        assert status == 200
+        by_name = {d["name"]: d["group"] for d in data["docs"]}
+        assert by_name["README.md"] == ""
+        assert by_name["install.md"] == ""
+        assert by_name["getting-started/01-quick-start.md"] == "getting-started"
+        assert by_name["reference/09-config.md"] == "reference"
 
     def test_titles_parsed_from_first_h1(self, server_fx, help_dir, monkeypatch):
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
@@ -102,22 +129,29 @@ class TestHelpDocsList:
         assert status == 200
         by_name = {d["name"]: d["title"] for d in data["docs"]}
         assert by_name["README.md"] == "帮助中心"
-        assert by_name["01-quick-start.md"] == "快速上手"
+        assert by_name["install.md"] == "全新环境部署"
+        assert by_name["getting-started/01-quick-start.md"] == "快速上手"
         # 02 文档首个 H1 前有普通文字 → 仍取首个 H1
-        assert by_name["02-concepts.md"] == "核心概念"
-        assert by_name["03-lifecycle.md"] == "SPEC 生命周期"
+        assert by_name["getting-started/02-concepts.md"] == "核心概念"
+        assert by_name["getting-started/03-lifecycle.md"] == "SPEC 生命周期"
 
     def test_list_explicit_order_and_unknown_append(self, server_fx, help_dir, monkeypatch):
-        # 显式顺序表（HELP_DOC_ORDER）优先于文件名字典序；未列入的文档
-        # 按文件名字典序追加在有序文档之后
+        # 显式顺序表（HELP_DOC_ORDER）优先于路径字典序；未列入的文档
+        # 按相对路径字典序追加在有序文档之后
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
-        monkeypatch.setattr(server_mod, "HELP_DOC_ORDER", ["03-lifecycle.md", "README.md", "01-quick-start.md"])
+        monkeypatch.setattr(server_mod, "HELP_DOC_ORDER", [
+            "getting-started/03-lifecycle.md", "README.md", "getting-started/01-quick-start.md",
+        ])
         _, srv = server_fx
         status, data = srv.get("/api/help/docs")
         assert status == 200
         names = [d["name"] for d in data["docs"]]
-        # 顺序表内按表序；02-concepts.md 不在表内 → 追加在末尾（字典序）
-        assert names == ["03-lifecycle.md", "README.md", "01-quick-start.md", "02-concepts.md"]
+        # 顺序表内按表序；未列入者 → 追加在末尾（相对路径字典序）
+        assert names == [
+            "getting-started/03-lifecycle.md", "README.md",
+            "getting-started/01-quick-start.md",
+            "getting-started/02-concepts.md", "install.md", "reference/09-config.md",
+        ]
 
     def test_list_missing_dir_empty(self, server_fx, tmp_path, monkeypatch):
         missing = tmp_path / "no-such-help"
@@ -151,11 +185,19 @@ class TestHelpDocContent:
     def test_doc_normal(self, server_fx, help_dir, monkeypatch):
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
         _, srv = server_fx
-        status, data = srv.get("/api/help/doc?name=01-quick-start.md")
+        status, data = srv.get("/api/help/doc?name=getting-started/01-quick-start.md")
         assert status == 200
-        assert data["name"] == "01-quick-start.md"
+        assert data["name"] == "getting-started/01-quick-start.md"
         assert data["title"] == "快速上手"
         assert "正文内容" in data["content"]
+
+    def test_doc_root_appendix_readable(self, server_fx, help_dir, monkeypatch):
+        # 根级 README / install 与组内文档同口径可达
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        for name in ["README.md", "install.md"]:
+            status, data = srv.get(f"/api/help/doc?name={name}")
+            assert status == 200, f"{name} 应可读取，got {status} {data}"
 
     def test_doc_traversal_rejected(self, server_fx, help_dir, monkeypatch):
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
@@ -163,9 +205,9 @@ class TestHelpDocContent:
         for bad in [
             "../README.md",
             "..%2FREADME.md",
-            "a/../README.md",
-            "sub/README.md",       # 含路径分隔符但以 .md 结尾
-            "01-quick-start.md/..",
+            "getting-started/../README.md",
+            "getting-started/../../outside.md",
+            "getting-started/01-quick-start.md/..",
             "",
         ]:
             status, data = srv.get(f"/api/help/doc?name={bad}")
@@ -174,17 +216,19 @@ class TestHelpDocContent:
     def test_doc_non_md_rejected(self, server_fx, help_dir, monkeypatch):
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
         _, srv = server_fx
-        for bad in ["notes.txt", "README", "README.md.bak", "a.b", "x.md.exe"]:
+        for bad in ["notes.txt", "README", "README.md.bak", "a.b", "x.md.exe",
+                    "getting-started/notes.txt"]:
             status, data = srv.get(f"/api/help/doc?name={bad}")
             assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
 
     def test_doc_not_found(self, server_fx, help_dir, monkeypatch):
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
         _, srv = server_fx
-        # 白名单内但文件不存在 → 404
-        status, data = srv.get("/api/help/doc?name=99-missing.md")
-        assert status == 404
-        assert "not found" in data["error"].lower()
+        # 白名单内但文件不存在 → 404（根级与组内同口径）
+        for missing in ["99-missing.md", "getting-started/99-missing.md"]:
+            status, data = srv.get(f"/api/help/doc?name={missing}")
+            assert status == 404
+            assert "not found" in data["error"].lower()
 
     def test_doc_missing_dir_404(self, server_fx, tmp_path, monkeypatch):
         missing = tmp_path / "no-such-help"
@@ -197,22 +241,27 @@ class TestHelpDocContent:
         import urllib.parse
         monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
         _, srv = server_fx
-        # 名字含下划线/数字（白名单字符），URL 编码后仍正常
-        status, data = srv.get(f"/api/help/doc?name={urllib.parse.quote('01-quick-start.md')}")
+        # 组内相对路径（含 /）按 URL 编码后仍正常读取
+        rel = "getting-started/01-quick-start.md"
+        status, data = srv.get(f"/api/help/doc?name={urllib.parse.quote(rel)}")
         assert status == 200
-        assert data["name"] == "01-quick-start.md"
+        assert data["name"] == rel
 
 
 # ── 白名单正则（HELP_DOC_NAME_RE）───
 
 class TestNameWhitelist:
     def test_valid_names(self):
-        for name in ["README.md", "01-quick-start.md", "a_b-c.d.md", "10-faq.md"]:
+        for name in ["README.md", "install.md", "a_b-c.d.md", "10-faq.md",
+                     "getting-started/01-quick-start.md",
+                     "reference/14-knowledge-atlas.md"]:
             assert HELP_DOC_NAME_RE.match(name), name
 
     def test_invalid_names(self):
-        for name in ["../x.md", "a/b.md", "x.txt", ".md", "README", "x.md.exe",
-                     "a\nb.md", "x%2Fy.md", ""]:
+        # 组目录已获准（/ 在字符类内），归属安全由 resolve() 归属校验兜底；
+        # 此处只断言字符面与后缀不合法的名字被正则直接拒绝
+        for name in ["x.txt", ".md", "README", "x.md.exe",
+                     "a\nb.md", "x%2Fy.md", "", "a b.md"]:
             assert not HELP_DOC_NAME_RE.match(name), name
 
 

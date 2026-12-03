@@ -14,7 +14,7 @@
 ## 附：本功能的生效链与实测口径
 
 - 生效链：保存 → `~/.fenix/config.yaml update.mirror` → 下一次「一键更新」编排受理时读配置（`self_update_apply` ctx.config.mirror）→ 制品/sha256 下载 URL 前缀替换（API 检查永不走镜像）。无需重启。
-- 镜像实测与边界（ghfast.top 推荐/社区镜像易死/无防篡改）见 `docs/help/13-self-update.md`「配置 update.mirror 走大陆镜像」节，不在此重复。
+- 镜像实测与边界（ghfast.top 推荐/社区镜像易死/无防篡改）见 `docs/help/runbooks/13-self-update.md`「配置 update.mirror 走大陆镜像」节，不在此重复。
 
 # 缺省镜像通道与下载加固（v0.2.2 通道面，2026-11-28 追加）
 
@@ -40,7 +40,7 @@
 
 - **KILL_ON_JOB_CLOSE 守护语义误伤一次性触发方**（客户端分析报告根因三，阻断级）：`_attach_job` 的 daemon 死亡联动子树自杀语义，对「受理即退」的 CLI 触发方反向成立——触发方退出=句柄表销毁=Job 关=编排进程被秒杀（零日志、status 卡 running）。修法＝`_attach_job(popen, keep_job_after_parent=False)`：assign 后 `DuplicateHandle` 把 job 句柄移交子进程自持（父→子移交，镜像先例是 bind_to_parent 的子→父）；子进程无需感知句柄，自然退出时句柄关 Job 关、KILL 落已亡进程=空操作。两后端同构签名（linux 形参对齐接收并忽略），调用方免平台分支；**瞬时触发方位点（spawn_apply）=True，常驻服务方位点不传**。教训：Windows Job 守护语义的正确形态取决于「父进程生命周期形态」，不是普适默认。
 - **check 阶段镜像健康探测**：镜像通道健康在 apply 失败前不可见（报告建议 3）。`_probe_mirror_url`（Range GET 1 字节、10s 超时、2xx/3xx=可用不跟随 302、异常/4xx/5xx=原因串）+ run_check 写 `status.mirror_warning`（恒写键，mirror 空或探测通过写 None 清旧告警）。关键边界：探测失败**不改变** update_available、不计 failure_count——它是「告警」不是「检查失败」，镜像失败后 apply 双通道仍会回退直连。测试缝沿用 `_fake_http.calls`（记 url+headers dict）；探针 URL 形态=mirror 值+原路径（mirror 无 /https://github.com 尾巴时产物不含 github.com 段——别在测试里想当然写双段形态）。
-- 文档：docs/help/13-self-update.md 增「CLI 触发编排秒退（≤v0.2.2 已治本）」节+三行排障表+「镜像健康探测」节；skill 不出现=重跑安装器（幂等）句入排障表。
+- 文档：docs/help/runbooks/13-self-update.md 增「CLI 触发编排秒退（≤v0.2.2 已治本）」节+三行排障表+「镜像健康探测」节；skill 不出现=重跑安装器（幂等）句入排障表。
 - 范围外：BOM 防御（readProfileManifest）在 dsh-app-boot 侧（dsh 仓），非 fenixd。
 
 ## 7. v0.2.4 追加：running 孤儿豁免——「在飞拒绝」守卫必须与进程死亡面成对设计

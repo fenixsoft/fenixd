@@ -3123,8 +3123,11 @@ export async function getHookAudit(
 // ── 帮助中心（/api/help/*，读取框架仓库 docs/help/）──
 
 export interface HelpDocMeta {
+  /** 相对 docs/help/ 的 POSIX 路径（如 guides/07-governance-safeguards.md） */
   name: string;
   title: string;
+  /** 组标识：路径首段目录名；根级文档为空字符串 */
+  group?: string;
 }
 
 export interface HelpDocItem extends HelpDocMeta {

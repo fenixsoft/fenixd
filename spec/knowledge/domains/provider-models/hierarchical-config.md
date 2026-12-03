@@ -16,7 +16,7 @@
 - 服务化承载漂移判读：用户级配置解析跟随**进程环境**——Windows 服务承载下是服务进程的 `USERPROFILE`/`FENIX_HOME`，不是交互登录用户的 home。`/api/config` 返回 `raw_exists=False` 且提示所附解析路径下文件实际存在，即服务环境漂移误报（非文件缺失）；修复走服务环境注入（Windows 服务承载的缺省注入与存量补救配方见 [Windows 原生运行支持](../daemon-runtime/windows-native-support.md)），或对服务注入 `FENIX_HOME` 逃生口。
 - 自举幂等红线：目标文件已存在（含符号链接形态）一律跳过、绝不覆盖——存量文件含 apikey 等用户数据。
 - 模板零默认值语义：用户级模板只含注释文档、不固化任何默认值，未显式写出的键由框架代码默认值兜底，框架升级自动跟随新默认、不被安装时点的旧默认冻结；模板 yaml 解析结果为 None，与「文件缺失按空 dict 兜底」的读取口径语义等价，对 daemon 与设置页行为零影响。模板缺失时 Linux 侧跳过生成并提示经设置页保存创建，Windows 侧按部署面完整性硬失败处理；Windows 侧复制异常降级 WARN 不阻断安装。
-- 用户级模板随仓库分发（`.gitignore` 白名单放行），模板内引导查阅项目级模板 `.fenix/config.template.yaml` 与 `docs/help/09-config.md` 获取全键清单。
+- 用户级模板随仓库分发（`.gitignore` 白名单放行），模板内引导查阅项目级模板 `.fenix/config.template.yaml` 与 `docs/help/reference/09-config.md` 获取全键清单。
 - Registry 扫描与项目注册仅以 `STATE.md` 存在为识别条件，不要求 `.fenix/config.yaml` 存在——配置完全继承用户级的项目同样可被监控与注册。
 - 排查 enabled/开关类配置问题两处物理文件都要看：用户级 `~/.fenix/config.yaml`（设置页用户模式写此处）与项目级 `.fenix/config.yaml`（daemon 经 `resolve_config` 直读合并结果）——只在设置页改过用户级、或只手改过项目级，都会造成「界面显示与 daemon 实际生效不一致」的盲区；对照 `/api/config` 响应的 `sources` 标注定位键的真实来源层。
 

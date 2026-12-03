@@ -11,6 +11,6 @@
 
 ## 证据
 - core/dashboard/static/src/pages/settings/index.tsx：BASE_MENU_ITEMS 首项 `{ key: 'interface', ... }`；渲染分支 `activeKey === 'interface'` 内 `<ThemePanel />` + `<LocalePanel />` 两面板堆叠。
-- docs/help/09-config.md：面板映射表「界面」合并行。
+- docs/help/reference/09-config.md：面板映射表「界面」合并行。
 - 待回填知识页：spec/knowledge/domains/dashboard-frontend/settings-page.md（菜单全集行、theme/locale 两子项规则行、控件路径行需按现行代码改写）；ui-theme.md 与 locale-i18n.md 的「界面风格」/「界面语言」页签入口描述同样需按现行菜单收敛。
 - 排查：SyncFromUserButton.tsx 仅按 PageKey 索引 PAGE_LABELS（theme/locale 无专用分支）；embedMount.ts 的 ?theme= / ?locale= 参数为面板参数、非页签键；tests/ 无页签键引用。

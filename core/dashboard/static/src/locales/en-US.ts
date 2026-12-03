@@ -237,6 +237,11 @@ export const enOverrides: Record<string, string> = {
   'help.index.empty': "No help documents yet",
   'help.index.contentEmpty': "Document content is empty",
   'help.index.docToc': "Document TOC",
+  'help.index.group.gettingStarted': "Getting Started",
+  'help.index.group.guides': "Guides",
+  'help.index.group.reference': "Reference",
+  'help.index.group.runbooks': "Runbooks",
+  'help.index.group.appendix': "Appendix",
 
   // ── activities 页壳收口（3.4）──
   // key moved to ops.error.combinedLoadFailed (code-review item b3a9bb7c899d)

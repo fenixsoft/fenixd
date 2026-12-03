@@ -1,5 +1,7 @@
 # 快速上手
 
+> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+
 本章带你用 5 分钟跑通 Fenix 从初始化到交付的完整流程。整个过程你只需要输入两条命令：一条创建需求，一条审批推送，中间的设计、实现与验证全部由 daemon 自动完成。
 
 ## 依赖清单
@@ -34,7 +36,7 @@
 
 ### 3. 提交就绪
 
-设计确认后，SPEC 自动流转至 `ready`，进入调度池等待派发。这段时间你可以随时打开 Dashboard 查看它的状态（服务未启动时先运行 `/fenix-dashboard`，详见[Dashboard 操作手册](08-dashboard.md)）。
+设计确认后，SPEC 自动流转至 `ready`，进入调度池等待派发。这段时间你可以随时打开 Dashboard 查看它的状态（服务未启动时先运行 `/fenix-dashboard`，详见[Dashboard 操作手册](../guides/08-dashboard.md)）。
 
 ### 4. 自动循环
 
@@ -81,4 +83,4 @@ flowchart TD
 
 - [核心概念与架构](02-concepts.md) — 理解闭环原理与 Agent 角色
 - [生命周期与状态机](03-lifecycle.md) — 11 状态全景
-- [Dashboard 操作手册](08-dashboard.md) — 图形界面操作
+- [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面操作

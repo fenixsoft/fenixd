@@ -249,6 +249,11 @@ const zhCN = {
   'help.index.empty': "暂无帮助文档",
   'help.index.contentEmpty': "文档内容为空",
   'help.index.docToc': "文档目录",
+  'help.index.group.gettingStarted': "入门",
+  'help.index.group.guides': "指南",
+  'help.index.group.reference': "参考",
+  'help.index.group.runbooks': "运维手册",
+  'help.index.group.appendix': "附录",
 
   // 批次：activities 页壳收口（3.4；横幅合并透出文案）
   // 键已迁 ops.error.combinedLoadFailed（code-review item b3a9bb7c899d：归位 ops 命名空间）
