@@ -1029,6 +1029,12 @@ class PromptBuilder:
         if agent_type in ("implementer", "fast-track"):
             prompt += self._selfcheck_section(spec_name, wt_path)
 
+        # docs-sync-gates 3.1：收尾 docs-lint 自检项——仅当项目根存在
+        # scripts/docs_lint.py 时注入；脚本缺席返回空串（prompt 逐字节不变，
+        # 对齐现有条件注入先例）。只覆盖两条实现车道。
+        if agent_type in ("implementer", "fast-track"):
+            prompt += self._docs_lint_section()
+
         # 项目级附加提示词（D2）：附加在完整 prompt（通用主体 + 动态段）之后
         prompt += self._project_extra_section(agent_type, spec_name, wt_path)
         return prompt
@@ -1570,6 +1576,37 @@ class PromptBuilder:
             "  - 非法反例：`[\"fixed\", \"fixed\"]`（字符串数组必被硬门拒绝）\n"
             f"  - 每项 `disposition` 枚举仅 {dispositions}；`rejected`/`deferred` "
             "MUST 附非空 `reason`。\n"
+        )
+
+    def _docs_lint_section(self) -> str:
+        """收尾 docs-lint 自检项（docs-sync-gates 3.1，条件注入）。
+
+        ``scripts/docs_lint.py`` 在场（以 ``project_root`` 为基准解析，MUST NOT
+        依赖进程 cwd）才追加独立自检条目；脚本缺席返回空串，收尾 prompt 逐字节
+        不变（对齐条件注入先例语义）。条目是**独立自检项**，不是
+        ``quality-gates.json`` 的 gate-id——gate-id 全集保持 3 项不变。
+
+        哨兵短语（守卫测试锚定）：``帮助文档自检（docs-lint，强制，docs-sync-gates）``。
+        本段是动态契约、不落静态模板 ``agents/implementer.md``（防双源漂移）。
+        """
+        try:
+            script = Path(self._pm.project_root) / "scripts" / "docs_lint.py"
+        except (AttributeError, TypeError):
+            # 构建路径异常（pm 缺 project_root）→ 缺段零注入，不阻断派发
+            # （与 _selfcheck_section 同族 fail-open）。
+            return ""
+        if not script.is_file():
+            return ""
+        return (
+            "\n\n## 帮助文档自检（docs-lint，强制，docs-sync-gates）\n"
+            "- **收工前必跑 docs-lint、非零退出不得收工**：本次改动涉及帮助文档"
+            "或知识页时，写好 `.fenix-run-result.json` 之前 MUST 运行：\n"
+            "  `python3 scripts/docs_lint.py`\n"
+            "  退出码 0=PASS；非零退出按输出逐条违规（相对链接/锚点/图片/哨兵"
+            "双写/知识页符号）修复后重跑，直至退出码 0 再收尾。\n"
+            "- 该检查为收尾自检项，**不是** `quality-gates.json` 的 gate-id"
+            "（gate-id 全集维持 3 项不变）；它把文档断链/锚点漂移的反馈环从 CI "
+            "提前到收工时刻。\n"
         )
 
     def _project_extra_section(
