@@ -1148,6 +1148,7 @@
 
 ## 2026-12-04
 ### 知识真相源
+- audit 语义项转写失败：contradiction（spec/knowledge/domains/ui-prototyping/prototype-annotation-loop.md × spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md），请人工核查
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/self-evolution/architect-agent.md × spec/knowledge/domains/spec-lifecycle/start-after-scope-config.md），请人工核查
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/provider-models/llm-health-check.md × spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md），请人工核查
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/code-review-lane/impl-code-review-tuning.md × spec/knowledge/domains/dispatch-scheduling/dispatch-concurrency-tuning.md），请人工核查
