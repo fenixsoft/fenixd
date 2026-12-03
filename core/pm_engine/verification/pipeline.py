@@ -3898,7 +3898,24 @@ class VerificationPipeline:
                 if exec_root_kind == "main-tree":
                     mark_verification_inflight(self._context.project_root, spec_name)
                 try:
-                    report = asyncio.run(engine.run(executed_scenarios))
+                    # admin 修 2026-12-04（docs-sync-gates 场景争议处置）：入参
+                    # 统一 dict 形态——并发验证轮的模块热重载（
+                    # _reload_verify_engine_modules，每轮入口执行）会在 A 轮
+                    # 「阶段1 加载场景」与「阶段2 执行」之间被 B 轮入口再次
+                    # 执行，A 轮持有的 TestScenario 实例即成旧类对象，本函数
+                    # 体内 import 的（reload 后）engine.run 规范化循环
+                    # isinstance 全失配 → 全部走「跳过非场景对象」→ 零场景
+                    # env 假失败（docs-sync-gates 16:15:00 实证：加载 16:13:31
+                    # 与执行 16:15:00 之间被 add-chain 轮 reload 16:14:19 插入）。
+                    # dict 是跨身份稳定交换形态，引擎对 dict 有设计内完备解析
+                    # 路径（from_dict + 验收错误通道），且 from_dict 在 reload
+                    # 后类内构造，入口之后全程同身份。reload 锁仅串行化
+                    # reload 与 reload，不覆盖本窗口（锁定义处「窄竞窗」注释
+                    # 的实际影响面修正）。
+                    report = asyncio.run(engine.run(
+                        [s.to_dict() if hasattr(s, "to_dict") else s
+                         for s in executed_scenarios]
+                    ))
                 finally:
                     if exec_root_kind == "main-tree":
                         clear_verification_inflight(self._context.project_root, spec_name)

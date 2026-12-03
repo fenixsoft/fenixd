@@ -298,11 +298,14 @@ class TestScenarioReloadAfterReachabilityHeal(unittest.TestCase):
             self.engine._run_three_stage_verification("demo-spec")
 
         self.assertIn("scenarios", captured)
+        # admin 修 2026-12-04：入参契约统一 dict 形态（pipeline 引擎传参
+        # to_dict 归一，见 pipeline.py engine.run 调用点 reload 双身份竞态
+        # 修复注）——断言同步按 dict 字段读取
         urls = [
-            st.value
+            st["value"]
             for scn in captured["scenarios"]
-            for st in scn.steps
-            if st.action == "navigate"
+            for st in scn["steps"]
+            if st["action"] == "navigate"
         ]
         self.assertEqual(urls, [
             "http://localhost:8787/#/projects/demo",
