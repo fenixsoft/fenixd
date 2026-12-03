@@ -299,3 +299,4 @@
 ## [2026-12-03 09:43 UTC+8] distill | fix-help-center-delivery（第 1 轮，自动提交落库，折叠入库 4 条）
 ## [2026-12-03 11:21 UTC+8] fold | 2026-11-28-frp-dashboard-public-port-18787-to-8787.md 折叠入库
 ## [2026-12-03 11:25 UTC+8] fold | hardlink-provision-node-modules-verify-surface.md 折叠入库
+## [2026-12-03 11:30 UTC+8] distill | restructure-help-docs-ia（第 1 轮，自动提交落库，折叠入库 2 条）
