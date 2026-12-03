@@ -101,14 +101,12 @@ HELP_IMAGE_MIME = {
 # 按文件名字典序追加在有序文档之后（新增文档不登记也会出现在清单末尾）
 # 阅读动线（restructure-help-docs-ia D5）：组内相对路径清单，顺序为
 # README → 入门 → 指南 → 参考 → 运维手册 → 附录（install.md），组内按编号自然序。
-# 阶段一临时登记 guides/06-governance.md（内容合并进 07 后摘除，守卫双向断言强制对齐）。
 HELP_DOC_ORDER = [
     "README.md",                                    # 帮助中心目录索引（默认文档）
     "getting-started/01-quick-start.md",            # 快速上手
     "getting-started/02-concepts.md",               # 核心概念与架构
     "getting-started/03-lifecycle.md",              # 生命周期与状态机
     "guides/05-verification.md",                    # 验证体系
-    "guides/06-governance.md",                      # 调度与治理规则（阶段一临时项，合并后摘除）
     "guides/07-governance-safeguards.md",           # 治理与保障（07 为载体，吸收 06）
     "guides/08-dashboard.md",                       # Dashboard 操作手册
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试

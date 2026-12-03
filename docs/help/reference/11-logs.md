@@ -217,6 +217,6 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 ## 相关文档
 
 - [文件与数据地图](10-artifacts.md) — 全部文件的定位地图
-- [调度与治理规则](../guides/06-governance.md) — 告警分级与处置语义（admin_alerts.json 的上游）
+- [调度与治理规则](../guides/07-governance-safeguards.md) — 告警分级与处置语义（admin_alerts.json 的上游）
 - [验证体系](../guides/05-verification.md) — 验证产物语义
 - [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置

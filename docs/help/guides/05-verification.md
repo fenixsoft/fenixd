@@ -165,7 +165,7 @@ ready:
 
 **你会看到什么**：验证多轮因基础设施问题（构建环境、依赖安装、端口占用等）失败，但 SPEC 没有像产品缺陷那样被三轮熔断冻结，也未重复扣减 run 预算。
 
-机制（STATE 字段见 `core/state_machine.py`，infra 判定与回拨见 `core/pm_engine/verification/infra_classify.py`，冻结判定 `MAX_VERIFY_FAIL_ROUNDS` 见 `core/pm_engine/family.py`）：判定为 infra 的验证失败轮不计入 `MAX_VERIFY_FAIL_ROUNDS` 的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（`_infra_refunded_run_ids` 记账，同一 run 不重复退）。观测字段落在 STATE.md：`_infra_failure_count`（infra 失败次数，观测不归零）、`_verify_infra_rounds`（infra 轮数，不参与冻结）、`_infra_refunded_run_ids`（退款幂等清单）。预算口径详见 [调度与治理规则](06-governance.md) 的「三类预算」。
+机制（STATE 字段见 `core/state_machine.py`，infra 判定与回拨见 `core/pm_engine/verification/infra_classify.py`，冻结判定 `MAX_VERIFY_FAIL_ROUNDS` 见 `core/pm_engine/family.py`）：判定为 infra 的验证失败轮不计入 `MAX_VERIFY_FAIL_ROUNDS` 的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（`_infra_refunded_run_ids` 记账，同一 run 不重复退）。观测字段落在 STATE.md：`_infra_failure_count`（infra 失败次数，观测不归零）、`_verify_infra_rounds`（infra 轮数，不参与冻结）、`_infra_refunded_run_ids`（退款幂等清单）。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」。
 
 ## 验证结果在哪看
 
@@ -176,6 +176,6 @@ ready:
 ## 相关文档
 
 - [生命周期与状态机](../getting-started/03-lifecycle.md) — verified/bug-found 转移与逃生门
-- [调度与治理规则](06-governance.md) — 修复循环三轮熔断
+- [调度与治理规则](07-governance-safeguards.md) — 修复循环三轮熔断
 - [文件与数据地图](../reference/10-artifacts.md) — verify-progress 目录结构
 - [FAQ 与故障排查](../runbooks/12-faq.md) — 验证反复失败怎么办

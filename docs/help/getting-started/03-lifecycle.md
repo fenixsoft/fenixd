@@ -76,7 +76,7 @@ planner-judge 门禁判定通过后 SPEC 进入 `verified`，随即自动推进�
 
 ### verified 滞留与回炉路径（task-gap）
 
-`verified → done` 推进前会过任务完成度门禁（`_task_completion_blocker`）：若该 SPEC 的 `tasks.md` 存在**未勾选的数字任务**（且实现者没有 TaskUpdate 完成记录），门禁会以 `task-gap:` 前缀的错误把 SPEC 拦截在 `verified`——error 形如 `task-gap:未完成任务：4.5、5.1`。这是**结构性形态**而非故障：文档 / Dashboard UI / 补充测试类任务天然没有验证场景，验证 23/23 全绿与任务书 17 项未完成可以并存；实现者收工时刻的产物硬门（见[调度与治理规则](../guides/06-governance.md#实现者任务书完成度硬门)）已在源头拦截「没做完却报 success」，但存量/边界情况仍可能滞留 verified。
+`verified → done` 推进前会过任务完成度门禁（`_task_completion_blocker`）：若该 SPEC 的 `tasks.md` 存在**未勾选的数字任务**（且实现者没有 TaskUpdate 完成记录），门禁会以 `task-gap:` 前缀的错误把 SPEC 拦截在 `verified`——error 形如 `task-gap:未完成任务：4.5、5.1`。这是**结构性形态**而非故障：文档 / Dashboard UI / 补充测试类任务天然没有验证场景，验证 23/23 全绿与任务书 17 项未完成可以并存；实现者收工时刻的产物硬门（见[调度与治理规则](../guides/07-governance-safeguards.md#实现者任务书完成度硬门)）已在源头拦截「没做完却报 success」，但存量/边界情况仍可能滞留 verified。
 
 **人工回炉入口**（消除「改 STATE.md 手工作业」）：
 
@@ -196,5 +196,5 @@ SPEC 每次状态转换（包括 Dashboard 处置、人工冻结这类不经状�
 ## 相关文档
 
 - [验证体系](../guides/05-verification.md) — 三步流水线与门禁判定细节
-- [调度与治理规则](../guides/06-governance.md) — 预算、熔断、人工恢复
+- [调度与治理规则](../guides/07-governance-safeguards.md) — 预算、熔断、人工恢复
 - [FAQ 与故障排查](../runbooks/12-faq.md) — SPEC 卡住怎么办

@@ -112,7 +112,7 @@
 
 ## 3. 阶段三：双写收敛与内容修订
 
-- [ ] 3.1 06/07 合并（以 07 为载体，design D3）：将 guides/06-governance.md 的内容吸收为 guides/07-governance-safeguards.md 的「调度治理规则」节（预算/重试/告警分级/冷却期/熔断数值口径），与既有「保障机制」节构成同篇两节；冷却期数值单源（06:275 与 07:140 双写点消灭）；随后 `git rm docs/help/guides/06-governance.md` 并从 HELP_DOC_ORDER 摘除其临时登记项（守卫双向断言强制对齐），全仓 grep 零命中
+- [x] 3.1 06/07 合并（以 07 为载体，design D3）：将 guides/06-governance.md 的内容吸收为 guides/07-governance-safeguards.md 的「调度治理规则」节（预算/重试/告警分级/冷却期/熔断数值口径），与既有「保障机制」节构成同篇两节；冷却期数值单源（06:275 与 07:140 双写点消灭）；随后 `git rm docs/help/guides/06-governance.md` 并从 HELP_DOC_ORDER 摘除其临时登记项（守卫双向断言强制对齐），全仓 grep 零命中
 - [ ] 3.2 02-concepts Provider 隔离节收缩为概念描述+指向 `../reference/09-config.md` 的链接；Provider 配置键名与目录路径仅在 09 出现（02 与 09:146,:177 三写点 grep 复核消灭）
 - [ ] 3.3 reference/10-artifacts.md 与 reference/11-logs.md 开头互列「本篇管什么/不管什么」边界块并互相指向
 - [ ] 3.4 reference/09-config.md 拆节重排：常用键速查→全键参考→合并规则三节；:301 附近多主题段落按单主题拆分为新增小节（遵守纪律：新标题新增、既有标题文本不改，防 `#锚点` 断裂）

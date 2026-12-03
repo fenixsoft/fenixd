@@ -141,14 +141,14 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 ## .fenix/spec-review/ 评审运行产物（gitignored，非交付物）
 
-方案评审门禁（见[治理规则](../guides/06-governance.md#spec-方案评审门禁)）的评审 run 产物落在 `.fenix/spec-review/<spec>/`：
+方案评审门禁（见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)）的评审 run 产物落在 `.fenix/spec-review/<spec>/`：
 
 | 文件 | 语义 |
 |------|------|
 | `.fenix-run-result.json` | 评审结果契约：`status`（`approved` / `repaired` / `rejected`）+ `findings[]`（每个含 aspect / detail / evidence，`rejected` 必有 `blocking`）+ `repairs[]`（评审者就地修补清单）+ `confidence` |
 | `snapshot.json` | 评审派发前的写入边界快照（SPEC 目录文件哈希 + 工作区脏文件哈希），收工后据此做越界检测 |
 
-评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](../guides/06-governance.md#spec-方案评审门禁)。
+评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
 ## .fenix/regression/ 全量回归产物（gitignored，非交付物）
 

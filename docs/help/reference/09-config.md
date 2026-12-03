@@ -26,7 +26,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 | poll_interval_minutes | 30 | 分钟 | 热更新 |
 | daily_report_time | `"09:00"` | HH:MM | **死键**：全仓无读点，每日报告当前未挂调度（键保留占位，配置不生效） |
 
-`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/06-governance.md#调度节拍spec-何时被唤醒)——调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
+`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)——调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
 
 ### agents
 
@@ -52,7 +52,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 
 - `impl_run_budget_max`：实现尝试预算的**上限键**（open-impl-budget-ceiling）——per-spec 覆盖（STATE 字段 `impl_run_budget_override`）与全局 `agents.impl_run_budget` 都按它夹紧；上限键自身再受硬天花板 1000 约束（防极端配置使预算闸门事实上失效）。
 - `verify_redo_budget`：daemon 重启后 testing 态恢复路径的重验预算（缺省 3）——只对「重启 → 自动重验」这一条路径计数（`bump_verify_redo_count`），超限以 `verify_redo_exhausted` 冻结转人工；正常运行轮的重验不占它。
-- `run_stall_budget_*` 三键：run 止损开关与参数（缺省关闭），语义与排查见[调度与治理规则](../guides/06-governance.md#run-止损run-stall-budget)。
+- `run_stall_budget_*` 三键：run 止损开关与参数（缺省关闭），语义与排查见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)。
 
 ### agent（harness 进程边界选型）
 
@@ -101,7 +101,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
   新 run 派发冷却（cooldown）秒并发 major 告警（15 分钟节流）；冷却到期自动恢复且
   窗口计数清零。阈值 0 关闭熔断。熔断状态进程内存、daemon 重启清零。
 
-`agents.transient_unseal_*` 五键治理熔断**解封之后**的渐进恢复（态序：冻结 > post-unseal hold > 探针观察窗 > 错峰放行 > open，机制与排查入口详见[调度与治理规则](../guides/06-governance.md#瞬断熔断与解封渐进恢复)）。注意这五键未纳入设置页「系统」页签的「瞬断治理」分组（该分组只含本节前五键），属 YAML-only。
+`agents.transient_unseal_*` 五键治理熔断**解封之后**的渐进恢复（态序：冻结 > post-unseal hold > 探针观察窗 > 错峰放行 > open，机制与排查入口详见[调度与治理规则](../guides/07-governance-safeguards.md#瞬断熔断与解封渐进恢复)）。注意这五键未纳入设置页「系统」页签的「瞬断治理」分组（该分组只含本节前五键），属 YAML-only。
 
 ### agents.timeout_supervision
 
@@ -198,7 +198,7 @@ agents:
 - `auto`（默认）：草稿晋升时全部 SPEC 进入方案评审；仅当 `mode == fast-track` 且能力目录数 ≤ 1 且交付物声明条目 ≤ 3 且非 `evo-` 前缀时跳过评审直通 `ready`。`evo-` 前缀为硬否决项（永不跳过）。
 - `never`：跳过方案评审门禁，drafted 晋升直接进入 ready 并调度（整体逃生门，行为回到无评审时代）。
 
-设置页「审批」页签可调（与草稿晋升模式相邻）。评审流程与人工恢复路径见[治理规则](../guides/06-governance.md#spec-方案评审门禁)。
+设置页「审批」页签可调（与草稿晋升模式相邻）。评审流程与人工恢复路径见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
 `gates.start_after_scope`（定时拾取覆盖范围，add-start-after-scope-config）：
 - `dispatch`（默认）：`start_after` 只约束实现派发链——定时/待激活 SPEC 立即晋升并跑方案评审，实现等到点（`fix-start-after-premature-pickup` 之前的旧行为）。
@@ -300,7 +300,7 @@ deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules
 
 `admin.shutdown_drain_seconds` 双侧行为：计划性重启（supervisor 检测到 `.fenix/restart_request`）时，daemon 收到 SIGTERM 后先等，上限为本值（秒），等到期才走 terminate 收口；supervisor 的 SIGKILL 强杀等待 = 本值 + 120s。值为 0 的快速停机夹紧**仅对非规划性关停生效**：`.fenix/restart_request` 在场的规划性重启豁免该夹紧，仍按 `agents.run_drain_max_seconds`（缺省 60 秒，受 supervisor SIGKILL 等待 − 10s 收口余量上界约束）排水，不会把重启排水清零（与[FAQ 与故障排查](../runbooks/12-faq.md)相关条目口径一致）。非规划性关停值为 0 时不排水、秒级退出，在飞任务标记 interrupted、重启后继续做（快速停机 + resume 兜底路径）；配置大值（如 1800）则每次计划性重启等待满排水窗口，1-2 小时级 implementer/planner 在飞场景会明显拖慢重启。设置页「系统」页签可编辑 enabled/interval_minutes/escalation_cooldown_minutes/merge_breaker_threshold/shutdown_drain_seconds 五项；`admin.agent_model` 为 legacy 兜底键（解析链：agents.models.self-review > agents.models.administrator > admin.agent_model > 默认网关，其中 self-review 为每日自省与框架自进化（evolution）共用的分配、未配置时继承 Administrator），设置页不提供编辑，避免与「模型分配」页签的 Administrator / Self-Review 条目双入口。`admin.self_review.*` 见「自省」页签。另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
 
-> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/06-governance.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
+> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/07-governance-safeguards.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
 
 ### .fenix/supervisor_runtime.json 运行时自报
 
@@ -615,6 +615,6 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 
 ## 相关文档
 
-- [调度与治理规则](../guides/06-governance.md) — 各预算键的运行时行为
+- [调度与治理规则](../guides/07-governance-safeguards.md) — 各预算键的运行时行为
 - [Dashboard 操作手册](../guides/08-dashboard.md) — 设置页操作
 - [FAQ 与故障排查](../runbooks/12-faq.md) — 配置改不动/不生效排查

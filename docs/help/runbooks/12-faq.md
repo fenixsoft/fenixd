@@ -10,7 +10,7 @@
 
 **处置**：先用 `/fenix-status` 与 Dashboard 概览页确认 daemon 健康；再查 `.fenix/logs/fenixd.log` 的 dispatch 相关记录，以及 STATE.md 中该 spec 的 `error` 与 `_impl_run_budget_used` 字段。若确认是预算耗尽，人工评估后调整 `agents.impl_run_budget`（约 30 秒热更新）并 reset spec。
 
-相关：[调度与治理规则](../guides/06-governance.md#三类预算)、[生命周期与状态机](../getting-started/03-lifecycle.md#blocked阻塞)
+相关：[调度与治理规则](../guides/07-governance-safeguards.md#三类预算)、[生命周期与状态机](../getting-started/03-lifecycle.md#blocked阻塞)
 
 ## 2. SPEC 反复打回（ready↔implementing 空转）
 
@@ -26,7 +26,7 @@
 
 **根因**：常见有三类：验证场景反复失败导致修复循环多轮重验；卡住的 run 在超时监督续期（extension）中空转；多个同根 fix 并行派生。
 
-**处置**：先把 `agents.timeout_supervision.max_extensions` 调小或置 0，压缩续期上限；再检查是否陷入修复循环，看 `.fenix/verify-progress/<spec>/` 的重验轮数与失败截图；若怀疑 run 在低效空转，可开启 `agents.run_stall_budget_*`（缺省关闭）——观测窗内持续停滞的 run 会被主动终止并写 `[run-stall-budget]` 前缀错误，而不是靠超时续期硬拖（见[调度与治理规则](../guides/06-governance.md#run-止损run-stall-budget)）；紧急止损可直接在 Dashboard 冻结该 SPEC。注意预算告警本身不会自动冻结 SPEC，处置由人工决策（[配置参考](../reference/09-config.md#agents)）。
+**处置**：先把 `agents.timeout_supervision.max_extensions` 调小或置 0，压缩续期上限；再检查是否陷入修复循环，看 `.fenix/verify-progress/<spec>/` 的重验轮数与失败截图；若怀疑 run 在低效空转，可开启 `agents.run_stall_budget_*`（缺省关闭）——观测窗内持续停滞的 run 会被主动终止并写 `[run-stall-budget]` 前缀错误，而不是靠超时续期硬拖（见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)）；紧急止损可直接在 Dashboard 冻结该 SPEC。注意预算告警本身不会自动冻结 SPEC，处置由人工决策（[配置参考](../reference/09-config.md#agents)）。
 
 ## 4. merge 冲突反复失败
 
@@ -36,7 +36,7 @@
 
 **处置**：按提示清理 git 状态（stash / 分支冲突），手动解决冲突后 reset spec 重新 merge；同时查 `merge_streak` 告警（critical 级）的证据。
 
-相关：[调度与治理规则](../guides/06-governance.md#merge-修复通道与熔断)
+相关：[调度与治理规则](../guides/07-governance-safeguards.md#merge-修复通道与熔断)
 
 ## 5. 验证反复失败（fix 修不好）
 
@@ -54,7 +54,7 @@
 
 **根因**：`admin.escalation_cooldown_minutes`（默认 60 分钟）冷却内会抑制重复告警；频响通常意味着困境真实存在，自动解决之后又复发了。
 
-**处置**：查 admin_alerts.json 的处置记录，看自动解决的依据；再对照信号类型到治理篇查对应规则（[调度与治理规则](../guides/06-governance.md)）。
+**处置**：查 admin_alerts.json 的处置记录，看自动解决的依据；再对照信号类型到治理篇查对应规则（[调度与治理规则](../guides/07-governance-safeguards.md)）。
 
 ## 7. daemon 反复重启 / 断档
 
@@ -72,7 +72,7 @@
 
 **处置**：经 Dashboard 项目卡片「更多」→「安装托管」一键执行「停止裸 daemon → 经 supervisor 启动」；或重新运行 `/fenix-setup`。安装托管后 supervisor 启动即会看到并消费残留的 restart_request，daemon 换上新代码，restart_failed 告警也可关闭。
 
-相关：[调度与治理规则](../guides/06-governance.md#重启协议)、[Dashboard 操作手册](../guides/08-dashboard.md#托管态徽标与安装托管)
+相关：[调度与治理规则](../guides/07-governance-safeguards.md#重启协议)、[Dashboard 操作手册](../guides/08-dashboard.md#托管态徽标与安装托管)
 
 ## 9. 希望人工接管某个 SPEC
 
@@ -132,7 +132,7 @@
 
 **规划性重启把在飞 run 直接杀了 / 排水为 0**：restart（`.fenix/restart_request` 触发）的排水窗口由 `agents.run_drain_max_seconds` 管（代码缺省 60 秒），且须 ≤ `admin.shutdown_drain_seconds`（shutdown>0 时；两者均显式配置且违反时配置加载直接报错）。restart 流程：停新派发 → 向每个在飞 run 广播一次 checkpoint 旗标（促使实现侧尽快落盘收尾）→ 等至多排水窗口 → 超窗 run 强杀并保全分支续做（排水集合还覆盖 ocr 等登记车道进程）。排水起止看 daemon 日志 `Drain: planned restart ...` / `Drain finished after ...` 两行；出现 WARNING `Drain: planned restart but drain window is 0s` 说明 run_drain 被显式置 0，属配置误置（在飞工作将不经排水直接终止），调回正值即可。存量部署若 `admin.shutdown_drain_seconds: 0`（旧版本会把重启排水清零、直接 SIGTERM 在飞 run），人工调为正值即可先行恢复排水。
 
-相关：[配置参考](../reference/09-config.md)、[调度与治理规则](../guides/06-governance.md)
+相关：[配置参考](../reference/09-config.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
 
 ## 16. code-fix 不派批 / 周期审查 run 僵死
 
@@ -147,5 +147,5 @@
 ## 相关文档
 
 - [核心概念与架构](../getting-started/02-concepts.md)、[生命周期与状态机](../getting-started/03-lifecycle.md)
-- [验证体系](../guides/05-verification.md)、[调度与治理规则](../guides/06-governance.md)
+- [验证体系](../guides/05-verification.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
 - [配置参考](../reference/09-config.md)、[文件与数据地图](../reference/10-artifacts.md)
