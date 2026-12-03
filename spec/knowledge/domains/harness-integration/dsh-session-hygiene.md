@@ -2,6 +2,7 @@
 
 <!-- knowledge: capability=dsh-session-hygiene rev=4
      sources=spec/archive/2026-11-17-add-dsh-session-title-archive,spec/knowledge/_inbox/done/dsh-session-created-append-gate.md,spec/knowledge/_inbox/done/dsh-tidy-attempt-session-registration.md,spec/knowledge/_inbox/done/dsh-tidy-maintenance-lane-hooks.md -->
+<!-- disputed: since=2026-11-26 fps=2a0041b4 -->
 
 fenixd 对 dsh 驱动 agent 会话的自动卫生机制：bundle 侧在会话启动期赋予确定性标题（web 不再显示「未命名」），daemon 侧在 run 终态把该 run 捕获的全部会话归档（web 默认视图不再堆积 headless 会话）——全链路失败安全，不影响 run 主链路。
 
