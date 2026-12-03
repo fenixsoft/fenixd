@@ -30,3 +30,14 @@
 - 不受影响：晋升 lint 链（promotion.py 零改动，四项 lint 维持 docs-impact-declaration 形态）；reviewer 结果契约与 severity 枚举（沿用既有值，不新增枚举）；implementer 静态模板 agents/implementer.md（动态契约细节归注入，不落静态模板，防双源漂移）。
 - 前置依赖：docs-impact-declaration（声明块格式契约）；expand-help-docs-coverage-ux（docs_lint.py 脚本体）。
 - 运行时无迁移；对既有 SPEC 审阅无追溯义务。
+
+## Docs Impact
+
+```yaml
+impacted_docs: []
+knowledge_pages:
+  - spec/knowledge/domains/spec-lifecycle/_domain.md
+no_impact: ""
+```
+
+（本 SPEC 自身即受前置 docs-impact-declaration 的声明门覆盖：knowledge_pages 登记被修改的域索引页；新增的 `docs-impact-gates.md` 为该 SPEC 的 Deliverable，晋升时尚未落盘故不列入声明路径——晋升 lint 只接受主树已存在的路径。）

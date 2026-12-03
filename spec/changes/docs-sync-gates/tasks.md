@@ -22,12 +22,12 @@
 
 ## 2. 评审核查项（agents/spec-review.md）
 
-- [ ] 2.1 评审维度区 :52 平台移植条目后新增文档影响核查项：块存在+路径真实、声明↔tasks 一致性、截止豁免语义（created 早于 DOCS_IMPACT_CUTOFF 零 finding）；核查项措辞与 SKILL 条目同源短语（守卫锚点共用）
+- [ ] 2.1 评审维度区 :52 平台移植条目后新增文档影响核查项：块存在+路径真实、声明↔tasks 一致性、截止豁免语义（created 早于 `core/deliverables.py` 的 DOCS_IMPACT_CUTOFF 零 finding）；核查项措辞与 SKILL 条目同源短语（守卫锚点共用）
 - [ ] 2.2 severity 处置登记：文档内可补=repairable 就地修补、机制性缺失=blocking（与 platform-port 条目处置句式一致，design D2）
 
 ## 3. 收尾条件注入（core/agent_runner/prompt_builder.py）
 
-- [ ] 3.1 收尾检查阶段段构建函数（:1403-1426 一带）加条件注入：`os.path` 判 `scripts/docs_lint.py` 在场→追加自检条目（命令 `python3 scripts/docs_lint.py` + 「非零退出不得收工」强制句，对齐 :1512 `_selfcheck_section` 措辞形态）；缺席→零注入（prompt 逐字节不变，对齐 :1005-1030 先例）
+- [ ] 3.1 收尾检查阶段段构建函数（:1403-1426 一带）加条件注入：以 `self._pm.project_root / "scripts" / "docs_lint.py"` 判在场（禁 cwd 相对判定）→追加独立自检条目（命令 `python3 scripts/docs_lint.py` + 「非零退出不得收工」强制句，对齐 :1512 `_selfcheck_section` 措辞形态；不得作为 quality-gates.json 的 gate-id，gate-id 全集保持 3 项）；缺席→零注入（prompt 逐字节不变，对齐 :1005-1030 先例）
 - [ ] 3.2 注入哨兵短语独立可测（守卫测试锚定该短语）；不落静态模板 agents/implementer.md（动态契约归注入，防双源漂移）
 
 ## 4. 知识页（spec/knowledge/domains/spec-lifecycle/）
@@ -42,5 +42,5 @@
 
 ## 6. 收尾自检
 
-- [ ] 6.1 `pytest tests/test_docs_sync_prompts.py` 通过；全量 pytest 无新增失败
+- [ ] 6.1 `pytest tests/test_docs_sync_prompts.py` 通过；全量 pytest 无新增失败；确认主树 `scripts/docs_lint.py` 在场（前置依赖 expand-help-docs-coverage-ux 已落地，第三闸门非空转）
 - [ ] 6.2 `python3 .fenix/bin/fenix_spec.py status --change docs-sync-gates` 全 artifact done；Deliverables 逐文件对账

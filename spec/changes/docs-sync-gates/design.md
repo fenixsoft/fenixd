@@ -23,7 +23,7 @@
 
 ### D3 收尾注入：条件注入 + 非零不得收工，不建新硬门
 
-`prompt_builder.py` 收尾检查阶段段（:1403-1426 构建函数内）加条件注入：仅当 `scripts/docs_lint.py` 存在时追加自检项，形态对齐 :1005-1030 条件注入先例（脚本缺席时 prompt 逐字节不变）与 :1512 `_selfcheck_section` 措辞（命令 + 「非零退出不得收工」强制句）。命令 `python3 scripts/docs_lint.py`。不新增独立硬门：docs_lint 已有 pytest full-suite 包装（P2 交付），注入只把反馈环从 CI 提前到收工时刻。
+`prompt_builder.py` 收尾检查阶段段（:1403-1426 构建函数内）加条件注入：仅当 `scripts/docs_lint.py` 存在时追加自检项，形态对齐 :1005-1030 条件注入先例（脚本缺席时 prompt 逐字节不变）与 :1512 `_selfcheck_section` 措辞（命令 + 「非零退出不得收工」强制句）。命令 `python3 scripts/docs_lint.py`。不新增独立硬门：docs_lint 已有 pytest full-suite 包装（P2 交付），注入只把反馈环从 CI 提前到收工时刻。存在性判定 MUST 以 `self._pm.project_root / "scripts" / "docs_lint.py"` 为基准（与 :1300、:1460 等项目级路径解析同源），MUST NOT 依赖进程 cwd；注入条目是独立自检项，MUST NOT 作为 `quality-gates.json` 的 gate-id（该文件 gate-id 全集保持 3 项不变），实现可与 `_selfcheck_section` 同处追加。
 
 ### D4 声明↔tasks 对账归评审判断，不建新 lint
 
@@ -31,7 +31,7 @@
 
 ### D5 守卫测试 = 字符串锚点独立扫描面
 
-`tests/test_docs_sync_prompts.py` 对三个文件各断言一组关键短语（SKILL 条目短语、spec-review 条目短语、prompt_builder 注入哨兵短语）。先例：task-artifact-ownership-gate。锚点短语选取原则：取条目中最稳定的语义短语（非整句），漂移时测试红并输出期望锚点。该测试是**独立扫描面**——不 import 被 mock 的运行时，只读文件断言字符串，故对提示词措辞回归提供最小但确定性的防漂移。
+`tests/test_docs_sync_prompts.py` 对三个文件各断言一组关键短语（SKILL 条目短语、spec-review 条目短语、prompt_builder 注入哨兵短语）。先例：task-artifact-ownership-gate。锚点短语选取原则：取条目中最稳定的语义短语（非整句），漂移时测试红并输出期望锚点。其中锚点断言用例是**独立扫描面**——不 import 被 mock 的运行时，只读文件断言字符串，故对提示词措辞回归提供最小但确定性的防漂移；条件注入行为用例（task 5.2）另在临时项目根上构造最小 PromptBuilder 验证在场/缺席两态，两者同文件但扫描面不同。
 
 ### D6 知识页落 spec-lifecycle 域，与 platform-port 先例平行
 

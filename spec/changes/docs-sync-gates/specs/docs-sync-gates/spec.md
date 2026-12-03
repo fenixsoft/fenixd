@@ -18,7 +18,7 @@
 
 ### Requirement: 评审阶段确定性核查项
 
-`agents/spec-review.md` 评审维度区 MUST 在平台移植条目（:52）之后新增文档影响核查项，reviewer 对注册日期晚于 `DOCS_IMPACT_CUTOFF` 的 SPEC MUST 核查：①`## Docs Impact` 声明块存在且路径真实（与晋升 lint 同判据，纵深防御）；②声明与 tasks 一致——声明非空而 tasks 无对应文档任务视为脱节。处置：文档内可补（补块/修路径/拆任务）=repairable 就地修补；机制性缺失（变更实质影响文档面却整体未声明）=blocking。注册日期早于截止常量的 SPEC（`.spec.yaml` `created`）无块属正常，MUST NOT 因此产生 finding。
+`agents/spec-review.md` 评审维度区 MUST 在平台移植条目（:52）之后新增文档影响核查项，reviewer 对注册日期晚于 `DOCS_IMPACT_CUTOFF`（定义于 `core/deliverables.py`，随前置 docs-impact-declaration 落地）的 SPEC MUST 核查：①`## Docs Impact` 声明块存在且路径真实（与晋升 lint 同判据，纵深防御）；②声明与 tasks 一致——声明非空而 tasks 无对应文档任务视为脱节。处置：文档内可补（补块/修路径/拆任务）=repairable 就地修补；机制性缺失（变更实质影响文档面却整体未声明）=blocking。注册日期早于截止常量的 SPEC（`.spec.yaml` `created`）无块属正常，MUST NOT 因此产生 finding。
 
 #### Scenario: 声明与 tasks 脱节被检出
 
@@ -51,7 +51,7 @@
 
 ### Requirement: 提示词锚点守卫
 
-`tests/test_docs_sync_prompts.py` MUST 以字符串锚点断言守卫三生效点：SKILL.md 条目短语、spec-review.md 核查项短语、prompt_builder.py 注入哨兵短语。锚点 MUST 取条目中最稳定的语义短语，断言失败时输出期望锚点文本。该测试 MUST 为独立扫描面（只读文件断言字符串，不构造运行时对象）。
+`tests/test_docs_sync_prompts.py` MUST 以字符串锚点断言守卫三生效点：SKILL.md 条目短语、spec-review.md 核查项短语、prompt_builder.py 注入哨兵短语。锚点 MUST 取条目中最稳定的语义短语，断言失败时输出期望锚点文本。其中锚点断言用例 MUST 为独立扫描面（只读文件断言字符串，不构造运行时对象）；条件注入行为用例（在场/缺席两态）可构造最小 PromptBuilder 与临时项目根验证注入，不受独立扫描面约束。
 
 #### Scenario: 锚点漂移测试变红
 
