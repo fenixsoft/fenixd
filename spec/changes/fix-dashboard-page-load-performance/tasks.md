@@ -65,3 +65,11 @@
 - [x] 4.2 新增 `core/dashboard/static/src/hooks/useSpecsPrefetch.ts`（模块级 in-flight promise 缓存，仅当目标路由为 SPEC 列表页时发射 `getSpecs(activeProject)`，activeProject 与 list.tsx 同源取自路由 query；其余路由导航不触发预取），`app.tsx` 布局层挂载；`list.tsx` 挂载 effect 优先消费预取 promise（loadSeq 迟到丢弃、SSE patch 语义不变）
 - [x] 4.3 增补 `core/dashboard/static/public/favicon.ico`（构建直出 dist 根，`/favicon.ico` 200 ≤10KB；umi 4 无 index.html 模板，如需 favicon.svg link 声明可经 config.ts favicons 配置可选补充）
 - [x] 4.4 `pnpm build` 构建并机械校验（以列表页冷加载 JS 传输口径替代验收：1282KB gzip ≤1.6MB 预算达标、图标 chunk 63KB ≤100KB、未消费图标特征检索不命中、favicon 200；「dist 全部 JS」字面口径 2800KB 未达标——减除 simple-icons 后剩余为全站功能依赖 chunk，预算基线 3.45MB 仅与冷加载口径自洽，口径矛盾待裁决，见 .fenix-run-result.json findings；后续实现轮按替代场景链验收基准复核达标后勾选闭环：dist 未漂移零重建，列表 chunk 复测 62.7KB、favicon 7935B、指纹检索不命中，与首轮浏览器实测证据 .fenix/verify-evidence/fix-dashboard-page-load-performance/probe_results.json 一致）：dist 全部 JS gzip 总量 ≤1.6MB、ProjectFileIcon 所在路由 chunk ≤100KB gzip、抽取未消费 simple-icons 图标特征 path 片段检索产物不命中；统计数字记入实现说明
+
+## 验证修复（原地打回第 1 轮）
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/fix-dashboard-page-load-performance/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：cli-overview-304-budget=a2b4c4c7ef65、cli-perf-unittests=4d69e84d4427、cli-dist-build-budget=2baf2d08c0c0、web-specs-list-prefetch-nav=d181806077e9 等共5项
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
