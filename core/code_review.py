@@ -738,12 +738,20 @@ _SEVERITY_GATE_DAY_SECONDS = 86400
 def severity_gate_rank(value) -> int:
     """severity 档位序：info(0) < minor(1) < major(2) < critical(3)。
 
+    已知漂移值域（high/medium/low）先经 normalize_severity 映射回契约四档
+    再查序（code-review item 1e41ed9db29f：外部直写/手工编辑台账上的漂移
+    档位按映射后档位参与门限与周批窗口判定，不再 rank -1 恒挂起且绕过
+    design §5 的未知档位 warn-once 留痕；与 design「normalize_severity 把
+    high/medium→major、low→minor 归一」的门限比较口径一致）。
     未知/缺失档位回 -1（低于任何门限）：词表硬编码 severity 的评审来源
     若未来出现新档位，须显式映射后才能进入选批（design §5）；缺失档位同
     口径处理（写侧 upsert_findings 经 normalize_severity 恒产词表值，缺失
     只可能来自外部直写的台账记录）。
     """
-    return _SEVERITY_GATE_RANK.get(str(value or ""), -1)
+    raw = str(value or "")
+    if not raw:
+        return -1
+    return _SEVERITY_GATE_RANK.get(normalize_severity(raw), -1)
 
 
 def _normalize_cadence(value) -> int:
@@ -836,7 +844,8 @@ def _parse_gate_ts(value) -> Optional[float]:
     """挂起时间锚解析（epoch 秒）：ISO8601；解析失败回 None（窗口按未到）。
 
     走 timelib.parse_ts 唯一解析入口（naive 串按本地时区解读——全仓唯一
-    策略；本模块挂起锚写入侧经 to_storage 落 Z 后缀 aware 串，不受影响）。
+    策略；本模块挂起锚写入侧 _now_iso() 落带 +00:00 偏移的 UTC aware 串，
+    不受影响）。
     """
     dt = parse_ts(str(value))
     if dt is None:
@@ -2416,13 +2425,21 @@ def _spec_name_conflicted(project_root, state_machine, candidate: str) -> bool:
 def _resolve_fix_spec_name(project_root, state_machine, slug: str, first_fp: str) -> Optional[str]:
     """修复 SPEC 命名消解：基名 ``fix-cr-<slug>``，冲突追加 ``-<fp[:6]>``。
 
-    仍冲突返回 None（调用方返回错误不覆盖）。
+    首条目缺 fingerprint（外部直写/手工编辑，fp 兜空串）时后缀改用时间戳
+    ``-<YYYYMMDDHHMM>``，不产出 ``fix-cr-<slug>-`` 尾随连字符形态——宽松
+    KEBAB_LOOSE_RE 放行该名落盘，但权威 KEBAB_RE 要求段内以字母数字结尾，
+    scheduling kick / verify progress 等消费点会拒判其为非法名
+    （code-review item 2af5c07bc83f）。仍冲突返回 None（调用方返回错误
+    不覆盖）。
     """
     if not isinstance(slug, str) or not _KEBAB_RE.match(slug):
         return None
     candidate = f"fix-cr-{slug}"
     if _spec_name_conflicted(project_root, state_machine, candidate):
-        candidate = f"fix-cr-{slug}-{str(first_fp)[:6]}"
+        suffix = str(first_fp or "")[:6]
+        if not suffix:
+            suffix = now_local().strftime("%Y%m%d%H%M")
+        candidate = f"fix-cr-{slug}-{suffix}"
         if _spec_name_conflicted(project_root, state_machine, candidate):
             return None
     return candidate

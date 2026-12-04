@@ -146,9 +146,13 @@ class TestSeverityGatePredicate(unittest.TestCase):
         self.assertEqual(severity_gate_rank("critical"), 3)
         # 未知/缺失档位低于任何门限（fail-open 挂起，design §5）
         self.assertEqual(severity_gate_rank("weird"), -1)
-        self.assertEqual(severity_gate_rank("high"), -1)
         self.assertEqual(severity_gate_rank(""), -1)
         self.assertEqual(severity_gate_rank(None), -1)
+        # 已知漂移值域经 normalize_severity 映射后参与门限
+        #（high/medium→major、low→minor，code-review item 1e41ed9db29f）
+        self.assertEqual(severity_gate_rank("high"), 2)
+        self.assertEqual(severity_gate_rank("medium"), 2)
+        self.assertEqual(severity_gate_rank("low"), 1)
 
     def test_regression_category_exempt(self):
         from core.code_review import is_regression_finding
@@ -321,11 +325,25 @@ class TestMixedSeveritySplit(unittest.TestCase):
         proot = _make_project_root()
         _write_items(proot, {
             "a": _item("a"),
-            "u": _item("u", severity="high"),  # 词表外漂移值未归一（外部直写）
+            "u": _item("u", severity="blocker"),  # 真未知档位（外部直写）
         })
         batch = select_batch(proot, 20, severity_gate=_GATE_DEFAULT)
         self.assertEqual([r["item_id"] for r in batch], ["a"],
                          "code-review 来源未知档位按低于门限挂起（fail-open）")
+
+    def test_drift_severity_normalized_meets_gate(self):
+        """已知漂移值域按映射档位参与门限（item 1e41ed9db29f）：high 映射
+        major 当日批放行，不再 rank -1 恒挂起且绕过未知档位留痕。"""
+        from core.code_fix import select_batch
+
+        proot = _make_project_root()
+        _write_items(proot, {
+            "a": _item("a"),
+            "u": _item("u", severity="high"),
+        })
+        batch = select_batch(proot, 20, severity_gate=_GATE_DEFAULT)
+        self.assertEqual(sorted(r["item_id"] for r in batch), ["a", "u"],
+                         "漂移值 high 映射 major 后达门限，当日批放行")
 
 
 # ── regression- 来源豁免（场景 2）─────────────────────────────────────
