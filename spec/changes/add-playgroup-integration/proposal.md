@@ -33,8 +33,9 @@ fenixd-playgroup 项目已交付可用的 Windows 工位（`~/.fenix-playgroup/r
 
 ```yaml
 impacted_docs:
-  - docs/help/guides/21-playgroup-workstation.md   # 新页：工位消费方式、面板语义、软链注册回退步骤
   - docs/help/guides/08-dashboard.md               # 增补 playgroup 条件面板小节（面板可见性说明）
 knowledge_pages: []
 no_impact: ""
+# 注：新建指南页 docs/help/guides/21-playgroup-workstation.md 为本 SPEC 实现交付物，
+# 在 tasks.md ## Deliverables 中声明（kind: new），不进 impacted_docs（存在性门只收主树既有文档）。
 ```
