@@ -1565,6 +1565,16 @@ class SummaryIndex:
 # _facade.get_spec_timeline 获取（见下方 spec_detail）。
 
 
+def _iv_declared(project_root, spec_name: str) -> bool:
+    """integration_verify 立项声明读取（fail-open：异常按未声明）。"""
+    try:
+        from core.integration_verify import spec_declares_integration_verify
+
+        return bool(spec_declares_integration_verify(project_root, spec_name))
+    except Exception:  # noqa: BLE001 — 声明读取失败按未声明，不影响详情
+        return False
+
+
 def spec_detail(project_root, spec_name: str, entry: dict) -> dict:
     """单个 SPEC 的完整详情（/api/specs/<spec>）。"""
     import core.dashboard.data as _facade
@@ -1686,6 +1696,10 @@ def spec_detail(project_root, spec_name: str, entry: dict) -> dict:
         "runs": runs,
         "verdict": verdict,
         "timeline": timeline,
+        # add-integration-verify（任务 4.3 数据源）：立项声明徽标显示与 done
+        # SPEC 触发按钮语境（声明读取 fail-open——.spec.yaml 缺失/损坏按未
+        # 声明，零行为变化）
+        "integration_verify_declared": _iv_declared(project_root, spec_name),
         # add-model-billing-cost-display：SPEC 级成本合计（计费关闭时缺省 None）
         "cost_summary": cost_summary,
         # add-cost-observability（D2）：治理区展示的累计 token 与成本可用性标记。

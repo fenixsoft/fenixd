@@ -1,0 +1,182 @@
+"""integration_verify_routes.py — H20 集成验证路由（add-integration-verify 3.1）。
+
+三个端点（路由表注册见 routes/base.py，mixin 挂载见 server.py DashboardHandler
+基类链——与既有 H2..H19 mixin 同一惯例）：
+
+- ``GET /api/integration-verify/specs/<name>/rounds?project=`` — 轮次列表
+  （merged_round_view：台账 + 实时判词流合并）+ 工位探测标志。
+- ``POST /api/integration-verify/specs/<name>/trigger?project=`` — done SPEC
+  追加一轮；工位未安装时 200 + ``{ok:false, installed:false}``（非 5xx，
+  spec「未安装降级 200+标志」）；受理后写文件信号由 daemon 车道消费。
+- ``POST /api/integration-verify/specs/<name>/rounds/<n>/stop?project=`` —
+  终止活跃轮；同样经文件信号由 daemon 车道消费（轮执行线程在 daemon 侧）。
+
+沿既有 routes 鉴权与错误惯例：project 解析缺失 404、缺参 404；playgroup 侧
+故障不产生 5xx（探测在 core.integration_verify 数据层折叠为未安装语义）。
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+
+logger = logging.getLogger("fenixd.dashboard.routes.integration_verify_routes")
+
+# SPEC 名 charset 白名单（拼台账路径防穿越；与 STATE spec 名实际形态一致：
+# [a-z0-9-] 为主，放宽到点号下划线）
+SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+class H20IntegrationVerifyRoutesMixin:
+    """H20 集成验证车道路由。"""
+
+    # ── GET /api/integration-verify/specs/<name>/rounds ───────────────
+
+    def _api_iv_rounds(self, spec: str, query) -> None:
+        """轮次列表 + 探测标志（未安装恒 200 + installed:false，非错误）。"""
+        project = self._project_from_query(query)
+        if project is None or not project.get("exists"):
+            self._error(404, "project not found")
+            return
+        proot = Path(project["path"])
+        try:
+            from core import integration_verify as iv_mod
+
+            rounds = [
+                iv_mod.merged_round_view(proot, spec, r["round"])
+                for r in iv_mod.read_rounds(proot, spec)
+            ]
+            rounds = [r for r in rounds if r is not None]
+            probe = iv_mod.probe_workstation()
+        except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
+            logger.warning("integration-verify rounds 读取失败: %s", e)
+            self._json({"installed": False, "rounds": []})
+            return
+        self._json({"installed": bool(probe.get("installed")), "rounds": rounds})
+
+    # ── POST /api/integration-verify/specs/<name>/trigger ─────────────
+
+    def _api_iv_trigger(self, spec: str, query) -> None:
+        """done SPEC 追加轮触发：写文件信号，daemon 车道消费执行。
+
+        语义（spec「done SPEC 手动触发一次性轮」+「未安装时点击有反馈」）：
+        - SPEC 非 done/pushed → 403（追加轮仅对终态 SPEC 开放）；
+        - 工位未安装 → 200 + {ok:false, installed:false}（前端提示，不发起）；
+        - daemon 未运行/未托管 → 409（信号无人消费，与 run-cancel 同口径）；
+        - 已有未消费信号 → 409（单槽信号，防重复触发）；
+        - 受理 → 200 + {ok:true, requested:true}。
+        """
+        project = self._project_from_query(query)
+        if project is None or not project.get("exists"):
+            self._error(404, "project not found")
+            return
+        proot = Path(project["path"])
+        # SPEC 状态校验（STATE 直读；沿 data 层 parse_state 惯例）
+        try:
+            from core.dashboard.data.state import parse_state
+
+            entry = parse_state(proot).get(spec)
+        except Exception:  # noqa: BLE001 — STATE 读取故障按缺条目处理
+            entry = None
+        if not isinstance(entry, dict):
+            self._error(404, "spec not found")
+            return
+        if entry.get("status") not in ("done", "pushed"):
+            self._error(403, "追加集成验证轮仅对 done/pushed SPEC 开放")
+            return
+        # 工位探测（未安装 200+标志而非 5xx，spec 硬性语义）
+        try:
+            from core import integration_verify as iv_mod
+
+            probe = iv_mod.probe_workstation()
+        except Exception:  # noqa: BLE001 — 探测故障按未安装语义
+            probe = {"installed": False}
+        if not probe.get("installed"):
+            self._json({
+                "ok": False,
+                "installed": False,
+                "reason": "工位未安装（playgroup 探测未命中），未发起轮次",
+            })
+            return
+        # daemon 托管状态守卫（沿 request_run_cancel 契约：非 managed 托管
+        # 时信号无人消费，前置拦截 409 防永久滞留锁死单槽信号）
+        try:
+            from core.fenix_session import hosting_state
+
+            state = hosting_state(str(proot))
+            if state != "managed":
+                self._error(
+                    409,
+                    f"本项目 daemon 未受 supervisor 托管（{state}），触发信号"
+                    "不会被消费；恢复托管后重试",
+                )
+                return
+        except Exception as e:  # noqa: BLE001 — 状态判读失败按可受理处理（消费端二次校验兜底）
+            logger.debug("hosting_state 判读失败（放行，消费端兜底）: %s", e)
+        # 写信号（单槽：已有未消费信号 409）
+        try:
+            from core import integration_verify as iv_mod
+
+            written = iv_mod.write_trigger_request(proot, spec)
+        except Exception as e:  # noqa: BLE001 — 信号写入失败如实回报
+            self._error(500, f"触发信号写入失败: {type(e).__name__}")
+            return
+        if not written:
+            self._error(409, "已有未消费的触发信号（等待 daemon 拾取），请稍后")
+            return
+        self._json({
+            "ok": True,
+            "requested": True,
+            "spec": spec,
+            "message": "已受理：daemon 将发起新的集成验证轮（新容器工位追加，"
+                       "不影响既有 done 结论，容器用后即毁）",
+        })
+
+    # ── POST /api/integration-verify/specs/<name>/rounds/<n>/stop ─────
+
+    def _api_iv_stop(self, spec: str, round_no: int, query) -> None:
+        """终止活跃轮：写文件信号，daemon 车道消费（中断会话 + 销毁容器）。
+
+        语义：轮不存在 404；已终态 200 + {ok:false}（幂等拒绝）；受理
+        200 + {ok:true}。终止非失败判词——立项声明 SPEC 停留 integrating。
+        """
+        project = self._project_from_query(query)
+        if project is None or not project.get("exists"):
+            self._error(404, "project not found")
+            return
+        proot = Path(project["path"])
+        try:
+            from core import integration_verify as iv_mod
+
+            record = iv_mod.read_round(proot, spec, round_no)
+        except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
+            logger.warning("integration-verify stop 读取失败: %s", e)
+            self._error(500, "轮次台账读取失败")
+            return
+        if record is None:
+            self._error(404, f"轮次不存在: {spec} #{round_no}")
+            return
+        if record.get("status") in ("passed", "failed", "stopped"):
+            self._json({
+                "ok": False,
+                "reason": f"轮次已终态（{record.get('status')}），无需终止",
+            })
+            return
+        try:
+            from core import integration_verify as iv_mod
+
+            written = iv_mod.write_stop_request(proot, spec, round_no)
+        except Exception as e:  # noqa: BLE001 — 信号写入失败如实回报
+            self._error(500, f"终止信号写入失败: {type(e).__name__}")
+            return
+        if not written:
+            self._error(409, "已有未消费的终止信号（等待 daemon 拾取），请稍后")
+            return
+        self._json({
+            "ok": True,
+            "requested": True,
+            "spec": spec,
+            "round": round_no,
+            "message": "已受理：daemon 将终止该轮（中断 agent 会话并销毁容器）",
+        })

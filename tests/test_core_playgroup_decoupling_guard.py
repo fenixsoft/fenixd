@@ -28,10 +28,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # - data/playgroup.py：模块本体
 # - routes/playgroup_routes.py：路由层（消费数据模块）
 # - server.py：mixin 挂载级接触（design D5「仅路由注册级接触」）
+# - integration_verify.py：集成验证车道本体（add-integration-verify D7——
+#   新车道对 playgroup CLI 的消费单点收编入白名单；核心车道对其余 playgroup
+#   集成模块仍零感知，扩展由 tests/test_integration_verify.py 同款守卫镜像固化）
 _INTEGRATION_FAMILY = {
     "core/dashboard/data/playgroup.py",
     "core/dashboard/routes/playgroup_routes.py",
     "core/dashboard/server.py",
+    "core/integration_verify.py",
 }
 
 # import 语句行（含 playgroup 字样）——注释/文档字符串不以 from/import 起首，

@@ -469,6 +469,35 @@ class PMEngine:
                 except Exception:
                     pass
 
+        # 集成验证车道装配（add-integration-verify 任务 2.2，回调解耦同 arbiter
+        # 先例）：车道单例注入 project_root/config/logger 与状态机读取面，终态
+        # 回调注册进 integration_verify 模块级咽喉（轮 passed/failed 的状态机
+        # 流转由本引擎回调承担，车道不回引 pm_engine）。装配故障不阻断 PMEngine
+        # 构建（车道缺席 = _maybe_start_integration_verify 保持既有 done 流转）。
+        # 启动收敛：崩溃重启遗留的 queued/running 轮置 stopped（operator=system）
+        # + iv- 前缀孤儿容器清扫（playgroup 缺席机器上 read_registry 快速路径
+        # 零子进程，缺席语义不产生任何失败）。
+        try:
+            from core import integration_verify as iv_mod
+
+            _iv_lane = iv_mod.IntegrationVerifyLane(
+                project_root, config, logger,
+            )
+            _iv_lane.set_state_machine(state_machine)
+            iv_mod.set_lane(_iv_lane)
+            iv_mod.set_terminal_hook(self._on_iv_round_terminal)
+            _iv_lane.startup_reconcile()
+        except Exception as e:
+            if logger is not None:
+                try:
+                    logger.warning(
+                        "pm_engine",
+                        f"集成验证车道装配失败（按关闭态降级，声明 SPEC 保持既有"
+                        f" done 流转）: {e}",
+                    )
+                except Exception:
+                    pass
+
         # 评审在飞查询回路注入（fix-spec-review-blocking-dispatch 3.7）：_
         # active_reviews 由 DispatchQueue 持有，reviewer_in_flight（agent_runner
         # 侧组件）需经 pm_engine 门面查询（agent_runner 不持 pm_engine）。
@@ -2148,6 +2177,15 @@ class PMEngine:
                     )
                 return
 
+            # add-integration-verify（D1/D2 声明 SPEC divert）：立项声明
+            # integration_verify 的 SPEC 机械验证通过后不直接落 done——
+            # 迁移 VERIFIED→INTEGRATING（门禁自动路径）并发起集成验证轮，
+            # 轮终态经 _on_iv_round_terminal 回调恢复既有 done 判定。车道
+            # 单例缺席（独立 CLI/测试装配）时保持既有 verified→done 行为
+            # 零变化；未声明 SPEC 在第一步即短路，全部既有路径不变。
+            if self._maybe_start_integration_verify(spec_name):
+                return
+
             self.logger.info("pm_engine", f"Verification passed: '{spec_name}' → done")
             # fix-daemon-lifecycle-races D4：transition() 对 old==new 幂等返回 True，
             # 事件回放（done→done）时此处仍会进入——total_duration 重算为同值覆盖无害，
@@ -2157,85 +2195,242 @@ class PMEngine:
             if self.state_machine.transition(
                     spec_name, "done",
                     trigger_run_id=None, agent_type=None, channel="auto"):
-                # verify-process-lifecycle D6（spec 终局驱逐）：done 落定后同步
-                # 回收该 spec 的被测实例——stop 登记服务 + 驱逐缓存 + 移除 serving
-                # worktree（幂等；主树 static 共享实例保留）。
-                try:
-                    self._evict_spec_serving(spec_name)
-                except Exception as e:
-                    self.logger.warning(
-                        "pm_engine",
-                        f"spec 终局 serving 驱逐失败 '{spec_name}'（非阻塞）: {e}",
-                    )
-                # fix-verify-late-result-terminal-clobber D2：verify 车道终局
-                # 回收（摘在队 verifier 条目 + 按完整 run 级 id 取消在飞 run）。
-                # 仅 done 落定后执行——D7 逃生门（回退 testing 断点续跑）与
-                # 「blocker 保持 verified」路径在本方法前段提前 return，不会
-                # 拆掉门禁要求续跑的在飞车道。整体 try/except 兜底：取消失败
-                # 由结果应用侧 D6 复核兜底丢弃迟到结果（防御纵深），不影响
-                # done → push 主链。
-                try:
-                    self._reclaim_verify_lane(spec_name)
-                except Exception as e:
-                    self.logger.warning(
-                        "pm_engine",
-                        f"verify 车道终局回收失败 '{spec_name}'（非阻塞）: {e}",
-                    )
-                # add-done-duration-persist（D1/D2）：done 落定时刻把总耗时快照进
-                # STATE.md，使耗时不再依赖易失的 run 产物（run 产物只增不减，
-                # 但快照保证耗时独立于产物回读路径）。
-                # 求和口径与 spec_summary 一致（duration_seconds 求和、含归档），
-                # 保证写入值 = 当时列表页显示值。done→done 幂等返回 True，重复事件
-                # 回放会重复求和覆盖，但求和口径不变结果相同（见上方 D4 注释）。
-                # code-review item 60555ef26e09：对齐上方 _evict_spec_serving /
-                # _reclaim_verify_lane 的独立非阻塞包裹——done 已落定，求和
-                # （get_runs 文件 IO）与写盘的瞬时 IO 异常不得穿出事件处理器
-                # 打断收口链（done 为终态不会再重发 verified 事件）。
-                try:
-                    total_duration = sum(
-                        int(r.get("duration_seconds") or 0)
-                        for r in get_runs(self.project_root, spec_name, include_archive=True)
-                    )
-                    # 写后核对（code-review item 1152f0912298，对齐同文件
-                    # write_ok 口径）：update_spec 返回 False＝条目缺失/原子写
-                    # 失败，耗时快照未落盘——异常路径之外补返回值路径留痕，
-                    # 避免对账把「耗时未写」误读为已写（仅展示统计面，非阻塞）。
-                    snapshot_ok = self.state_machine.update_spec(
-                        spec_name, {"total_duration": total_duration}
-                    )
-                    if not snapshot_ok:
-                        self.logger.warning(
-                            "pm_engine",
-                            f"done 总耗时快照未落盘 '{spec_name}'（update_spec "
-                            "返回 False，条目缺失/原子写失败，非阻塞）",
-                        )
-                except Exception as e:  # noqa: BLE001 — 耗时快照失败非阻塞
-                    self.logger.warning(
-                        "pm_engine",
-                        f"done 总耗时快照写入失败 '{spec_name}'（非阻塞）: "
-                        f"{type(e).__name__}: {e}",
-                    )
-                # 同步触发 spec_done 处理（fix done → 自动重新验证父 SPEC）。
-                # 背景：daemon 启动时 full_scan 在 EventBus watcher 启动前同步调度，
-                # 阻塞完成整个 fix 生命周期，使 verified→done 变化在快照初始化前发生，
-                # spec_done 事件被吞掉，父 SPEC 永远不被重新验证。这里提供同步直接
-                # 调用路径（框架原则：状态转换不能只依赖异步事件轮询）。
-                # 幂等：父 SPEC 若已非 implementing，transition 校验失败自动跳过；
-                # _enqueue 亦有去重。事件总线后续若重复发出 spec_done 亦无害。
-                # 置于 transition 成功分支内：转移被拒（如外部冻结/改判 blocked）
-                # 时 spec 并非 done，不得落完成日志或提前触发父 SPEC 重验。
-                # code-review item 60555ef26e09：父 SPEC 重验与自动推送链是 done
-                # 收口链的后续步骤，异常同样独立非阻塞降级留痕（周期兜底可补）。
-                try:
-                    self._on_spec_done(spec_name)
-                except Exception as e:  # noqa: BLE001 — done 后续处理失败非阻塞
-                    self.logger.warning(
-                        "pm_engine",
-                        f"spec_done 后续处理失败 '{spec_name}'（非阻塞）: "
-                        f"{type(e).__name__}: {e}",
-                    )
+                self._run_done_settlement(spec_name)
         finally:
             self._handling_events.discard(event_key)
+
+    # ── 集成验证衔接（add-integration-verify 任务 2.2）────────────────────
+
+    def _maybe_start_integration_verify(self, spec_name: str) -> bool:
+        """声明 SPEC 机械验证通过后的集成验证 divert；返回 True = 已 divert。
+
+        三重前置：① ``.spec.yaml`` 声明 integration_verify 严格为 True；
+        ② 车道单例在场（fenixd 装配 set_lane；缺席 = 未部署集成验证车道，
+        保持既有行为零变化）；③ VERIFIED→INTEGRATING 门禁转移被受理。
+        任一前置不满足返回 False（调用方继续既有 done 流转）；③ 被拒
+        （窗口内冻结/并发接管）时返回 True——状态已归外部管理，不得再
+        尝试 done 直写。
+        """
+        try:
+            from core import integration_verify as iv_mod
+
+            if not iv_mod.spec_declares_integration_verify(self.project_root, spec_name):
+                return False
+            lane = iv_mod.get_lane()
+            if lane is None:
+                return False
+        except Exception as e:  # noqa: BLE001 — 衔接层故障保持既有行为
+            self.logger.warning(
+                "pm_engine",
+                f"集成验证衔接层读取失败 '{spec_name}'（非阻塞，保持既有 done 流转）: "
+                f"{type(e).__name__}: {e}",
+            )
+            return False
+        # 写点前状态复核（与上方各 _discard_if_not_testing 同型 TOCTOU 防线）：
+        # 门禁链与 divert 写点之间的窗口内 spec 被外部接管时放弃 divert。
+        fresh = self.state_machine.read_one(spec_name) or {}
+        if not isinstance(fresh, dict) or fresh.get("status") != "verified":
+            self.logger.info(
+                "pm_engine",
+                f"集成验证 divert 前状态复核 '{spec_name}'：状态已为 "
+                f"{fresh.get('status') if isinstance(fresh, dict) else '不可判'}，"
+                "让位于外部进度，放弃 divert",
+            )
+            return True
+        moved = self.state_machine.transition_gate(
+            spec_name, "integrating",
+            trigger_run_id=None, agent_type=None, channel="auto",
+        )
+        if not moved:
+            self.logger.warning(
+                "pm_engine",
+                f"integrating 门禁转移被拒 '{spec_name}'（疑似冻结/并发接管）——"
+                "保留原状，不发起集成验证轮、不尝试 done 直写",
+            )
+            return True
+        self.logger.info(
+            "pm_engine",
+            f"集成验证 divert '{spec_name}'：声明 SPEC 机械验证通过，"
+            "发起集成验证轮（轮 passed 后恢复既有 done 判定）",
+        )
+        try:
+            result = lane.start_round(spec_name, iv_mod.TRIGGER_DECLARED)
+            if not result.get("ok"):
+                # infra 失败（工位未安装）：轮已落账 failed，SPEC 停留
+                # integrating 会永久阻塞 done——声明 SPEC 的降级语义是
+                # 「轮 infra 失败落账」而非回退（design D7），此处如实留痕
+                # 供人工从弹窗重新发起（触发来源=用户重发）。
+                self.logger.warning(
+                    "pm_engine",
+                    f"集成验证轮发起即失败 '{spec_name}': {result.get('reason') or '未知'}"
+                    "（SPEC 停留 integrating，可从详情页重新发起）",
+                )
+        except Exception as e:  # noqa: BLE001 — 发起失败非阻塞（轮已建则停留 integrating）
+            self.logger.warning(
+                "pm_engine",
+                f"集成验证轮发起异常 '{spec_name}'（非阻塞）: {type(e).__name__}: {e}",
+            )
+        return True
+
+    def _on_iv_round_terminal(self, project_root, spec_name: str, record: dict) -> None:
+        """集成验证轮终态回调（design D1 状态机流转；车道经 set_terminal_hook 注入）。
+
+        gate 语义：SPEC 处于 integrating 时的活跃轮为 gate 轮——passed 放行
+        既有 done 判定（含 serving 驱逐/verify 车道回收/耗时快照/spec_done
+        全套结算）；failed 迁移 bug-found 衔接既有修复车道（修复闭环重验后
+        经 divert 自动发起新一轮）；stopped 不判失败，SPEC 停留 integrating
+        经弹窗重新发起。done/pushed SPEC 的追加/重发轮一律非 gate，本回调
+        不触碰其状态。
+        """
+        from core.state_machine import SpecStatus
+
+        status = str(record.get("status") or "")
+        entry = self.state_machine.read_one(spec_name) or {}
+        if not isinstance(entry, dict) or entry.get("status") != SpecStatus.INTEGRATING:
+            # 非 gate 轮（done SPEC 追加轮等）：结果仅呈现在时间轴/台账
+            self.logger.info(
+                "pm_engine",
+                f"集成验证轮终态（非 gate 轮，SPEC 状态 "
+                f"{entry.get('status') if isinstance(entry, dict) else '不可判'}）"
+                f"'{spec_name}' #{record.get('round')} {status}——不触碰 SPEC 状态",
+            )
+            return
+        if status == "passed":
+            self.logger.info(
+                "pm_engine",
+                f"集成验证轮通过 '{spec_name}' #{record.get('round')}——"
+                "放行既有 done 判定",
+            )
+            if self.state_machine.transition(
+                    spec_name, "done",
+                    trigger_run_id=None, agent_type=None, channel="auto"):
+                self._run_done_settlement(spec_name)
+            else:
+                self.logger.warning(
+                    "pm_engine",
+                    f"integrating→done 转移被拒 '{spec_name}'（疑似冻结/并发接管）"
+                    "——保留 integrating，待下轮周期重评",
+                )
+            return
+        if status == "failed":
+            reason = str(record.get("reason") or "集成验证场景失败")
+            self.logger.warning(
+                "pm_engine",
+                f"集成验证轮失败 '{spec_name}' #{record.get('round')}: {reason}"
+                "——迁移 bug-found 衔接修复车道（修复闭环后自动发起新一轮）",
+            )
+            moved = self.state_machine.transition(
+                spec_name, "bug-found",
+                trigger_run_id=None, agent_type=None, channel="auto",
+            )
+            if not moved:
+                self.logger.warning(
+                    "pm_engine",
+                    f"integrating→bug-found 转移被拒 '{spec_name}'（疑似冻结/"
+                    "并发接管）——保留 integrating，待下轮周期重评",
+                )
+                return
+            try:
+                self._on_spec_bug_found(spec_name, failure_class="product")
+            except Exception as e:  # noqa: BLE001 — 修复衔接失败非阻塞（bug-found 已落定）
+                self.logger.warning(
+                    "pm_engine",
+                    f"集成验证失败衔接修复车道异常 '{spec_name}'（非阻塞）: "
+                    f"{type(e).__name__}: {e}",
+                )
+            return
+        # stopped：终止非失败判词——SPEC 停留 integrating，done 持续阻塞，
+        # 经弹窗重新发起新一轮（触发来源=用户重发）
+        self.logger.info(
+            "pm_engine",
+            f"集成验证轮被终止 '{spec_name}' #{record.get('round')}"
+            f"（{record.get('operator') or 'user'}）——SPEC 停留 integrating，"
+            "可从详情页重新发起",
+        )
+
+    def _run_done_settlement(self, spec_name: str) -> None:
+        """done 落定后的结算尾段（verified→done 与 integrating→done 共用单点）。
+
+        从 _on_spec_verified 原内联尾段等价搬移：serving 驱逐 / verify 车道
+        终局回收 / 总耗时快照 / spec_done 处理，四段独立非阻塞包裹不变。
+        """
+        # verify-process-lifecycle D6（spec 终局驱逐）：done 落定后同步
+        # 回收该 spec 的被测实例——stop 登记服务 + 驱逐缓存 + 移除 serving
+        # worktree（幂等；主树 static 共享实例保留）。
+        try:
+            self._evict_spec_serving(spec_name)
+        except Exception as e:
+            self.logger.warning(
+                "pm_engine",
+                f"spec 终局 serving 驱逐失败 '{spec_name}'（非阻塞）: {e}",
+            )
+        # fix-verify-late-result-terminal-clobber D2：verify 车道终局
+        # 回收（摘在队 verifier 条目 + 按完整 run 级 id 取消在飞 run）。
+        # 仅 done 落定后执行——D7 逃生门（回退 testing 断点续跑）与
+        # 「blocker 保持 verified」路径在调用方法前段提前 return，不会
+        # 拆掉门禁要求续跑的在飞车道。整体 try/except 兜底：取消失败
+        # 由结果应用侧 D6 复核兜底丢弃迟到结果（防御纵深），不影响
+        # done → push 主链。
+        try:
+            self._reclaim_verify_lane(spec_name)
+        except Exception as e:
+            self.logger.warning(
+                "pm_engine",
+                f"verify 车道终局回收失败 '{spec_name}'（非阻塞）: {e}",
+            )
+        # add-done-duration-persist（D1/D2）：done 落定时刻把总耗时快照进
+        # STATE.md，使耗时不再依赖易失的 run 产物（run 产物只增不减，
+        # 但快照保证耗时独立于产物回读路径）。
+        # 求和口径与 spec_summary 一致（duration_seconds 求和、含归档），
+        # 保证写入值 = 当时列表页显示值。done→done 幂等返回 True，重复事件
+        # 回放会重复求和覆盖，但求和口径不变结果相同（fix-daemon-lifecycle-
+        # races D4 注释）。
+        # code-review item 60555ef26e09：done 已落定，求和（get_runs 文件
+        # IO）与写盘的瞬时 IO 异常不得穿出事件处理器打断收口链（done 为
+        # 终态不会再重发 verified 事件）。
+        try:
+            total_duration = sum(
+                int(r.get("duration_seconds") or 0)
+                for r in get_runs(self.project_root, spec_name, include_archive=True)
+            )
+            # 写后核对（code-review item 1152f0912298，对齐同文件
+            # write_ok 口径）：update_spec 返回 False＝条目缺失/原子写
+            # 失败，耗时快照未落盘——异常路径之外补返回值路径留痕，
+            # 避免对账把「耗时未写」误读为已写（仅展示统计面，非阻塞）。
+            snapshot_ok = self.state_machine.update_spec(
+                spec_name, {"total_duration": total_duration}
+            )
+            if not snapshot_ok:
+                self.logger.warning(
+                    "pm_engine",
+                    f"done 总耗时快照未落盘 '{spec_name}'（update_spec "
+                    "返回 False，条目缺失/原子写失败，非阻塞）",
+                )
+        except Exception as e:  # noqa: BLE001 — 耗时快照失败非阻塞
+            self.logger.warning(
+                "pm_engine",
+                f"done 总耗时快照写入失败 '{spec_name}'（非阻塞）: "
+                f"{type(e).__name__}: {e}",
+            )
+        # 同步触发 spec_done 处理（fix done → 自动重新验证父 SPEC）。
+        # 背景：daemon 启动时 full_scan 在 EventBus watcher 启动前同步调度，
+        # 阻塞完成整个 fix 生命周期，使 verified→done 变化在快照初始化前发生，
+        # spec_done 事件被吞掉，父 SPEC 永远不被重新验证。这里提供同步直接
+        # 调用路径（框架原则：状态转换不能只依赖异步事件轮询）。
+        # 幂等：父 SPEC 若已非 implementing，transition 校验失败自动跳过；
+        # _enqueue 亦有去重。事件总线后续若重复发出 spec_done 亦无害。
+        # 置于 done 落定分支内：转移被拒（如外部冻结/改判 blocked）时 spec
+        # 并非 done，不得落完成日志或提前触发父 SPEC 重验。
+        # code-review item 60555ef26e09：父 SPEC 重验与自动推送链是 done
+        # 收口链的后续步骤，异常同样独立非阻塞降级留痕（周期兜底可补）。
+        try:
+            self._on_spec_done(spec_name)
+        except Exception as e:  # noqa: BLE001 — done 后续处理失败非阻塞
+            self.logger.warning(
+                "pm_engine",
+                f"spec_done 后续处理失败 '{spec_name}'（非阻塞）: "
+                f"{type(e).__name__}: {e}",
+            )
 
     def _on_spec_bug_found(self, spec_name: str, failure_class: str = "product", run_id: str = ""):
         """Create or reset a fix SPEC for the bug and immediately schedule it."""

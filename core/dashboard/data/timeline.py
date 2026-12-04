@@ -25,6 +25,11 @@ _LIFECYCLE_ORDER = {
     "implemented": 3,
     "testing": 4,
     "verified": 5,
+    # integrating（add-integration-verify D1）：verified 之后的集成验证阶段
+    # （轮 passed 放行 done / 轮 failed 落 bug-found）——序位夹在 verified(5)
+    # 与 done(6) 之间，verified→integrating 前向、integrating→done/bug-found
+    # 方向判定正确
+    "integrating": 5.5,
     "done": 6,
     "pushed": 7,
     # 侧挂暂停态（非链上生命周期步）：显式排全链之后（>pushed 7），逐转移位
@@ -105,6 +110,55 @@ def _load_billing_config(project_root) -> dict:
             "prices": prices if isinstance(prices, list) else [],
         }
     return table
+
+
+def _iv_events_for_spec(project_root, spec_name: str) -> list:
+    """集成验证轮次 → kind="integration-verify" 时间轴节点（add-integration-verify 3.2）。
+
+    数据源：``.fenix/iv/<spec>/<轮次>.json`` 轮次台账 + round-<n>.progress.jsonl
+    实时判词流（merged_round_view 读侧合并，运行中轮进度不依赖终态回写）。
+    每轮独立节点，多轮并列按时间排序（_timeline_sort_key 精确时间第三键）。
+
+    - 输出节点字段（对齐 admin 节点字段模式）：time=started_at、
+      kind="integration-verify"、round、endpoint、trigger、elapsed、
+      progress={done,total}、status、gate、scenario_source、reason。
+    - 仅读轮次台账，不写不清理（台账生命周期归车道管）；读取异常 fail-open
+      返回空列表，时间轴照常渲染既有节点（spec「integrating 状态 SPEC 在既有
+      数据面读取不报错」）。
+    - 台账损坏容错：read_rounds/merged_round_view 已逐条跳过损坏条目，这里
+      不再叠加额外解析防线。
+    """
+    try:
+        from core import integration_verify as iv_mod
+
+        rounds = iv_mod.read_rounds(project_root, spec_name)
+    except Exception:  # noqa: BLE001 — 台账联查失败不阻断时间轴
+        return []
+    if not rounds:
+        return []
+    nodes: list = []
+    for r in rounds:
+        try:
+            view = iv_mod.merged_round_view(project_root, spec_name, r["round"]) or r
+        except Exception:  # noqa: BLE001 — 单轮合并失败退化为台账原值
+            view = r
+        node = {
+            "time": str(view.get("started_at") or ""),
+            "kind": "integration-verify",
+            "round": view.get("round"),
+            "endpoint": str(view.get("endpoint") or view.get("expected_endpoint") or ""),
+            "trigger": str(view.get("trigger") or ""),
+            "elapsed": view.get("duration_seconds"),
+            "progress": view.get("progress")
+            if isinstance(view.get("progress"), dict)
+            else {"done": 0, "total": 0},
+            "status": str(view.get("status") or ""),
+            "gate": bool(view.get("gate")),
+            "scenario_source": str(view.get("scenario_source") or ""),
+            "reason": str(view.get("reason") or ""),
+        }
+        nodes.append(node)
+    return nodes
 
 
 def _admin_events_for_spec(project_root, spec_name: str) -> list:
@@ -794,6 +848,11 @@ def get_spec_timeline(
     # 折叠逻辑零改动：admin 节点非 state，天然打断连续前向状态折叠。
     events.extend(_admin_events_for_spec(project_root, spec_name))
 
+    # 集成验证轮次节点（add-integration-verify 3.2）：每轮独立节点多轮并列，
+    # started_at 与 admin created 同为微秒级精确时刻，排序靠精确时间第三键；
+    # 非折叠 kind（打断连续前向状态折叠链，与 admin/verify 同语义）。
+    events.extend(_iv_events_for_spec(project_root, spec_name))
+
     # 排序：解析时间戳 + 同秒内 state 先于 run（_timeline_sort_key 内注释说明根因）
     events.sort(key=_timeline_sort_key)
 
@@ -974,9 +1033,13 @@ def _timeline_sort_key(e: dict):
         return (_dt.max.replace(tzinfo=_tz.utc), 2, str(e.get("time", "")))
     # chain=1 依据：链事件（台账 created 精确时刻）叙事上先于由它触发的
     # 同秒 run 派发（见 docstring），与 admin 同级、靠第三键与 admin 分先后。
-    kind_rank = {"state": 0, "verify": 0, "admin": 1, "chain": 1, "run": 2}.get(
-        e.get("kind"), 2
-    )
+    # integration-verify=2（add-integration-verify 3.2）：轮 started_at 是
+    # 车道建轮精确时刻，同秒真实次序为「verified 状态转移 → 建轮」，与 run
+    # 同 rank=2 压在 state 之后（同秒内先后由第三键精确时间还原）。
+    kind_rank = {
+        "state": 0, "verify": 0, "admin": 1, "chain": 1,
+        "run": 2, "integration-verify": 2,
+    }.get(e.get("kind"), 2)
     # [fenix-ignore:f5e8f3498412] 误报：timelib.parse_ts 出口恒 aware（naive 入口即补本地时区），本函数与 _ledger_created_key/_ts_delta 的元组互比/减法全程同质 aware，无混合比较 TypeError 面
     return (dt.replace(microsecond=0), kind_rank, dt)
 
