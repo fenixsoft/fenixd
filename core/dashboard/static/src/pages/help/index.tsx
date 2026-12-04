@@ -552,8 +552,11 @@ async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: Indexe
   return { sections: items, inverted };
 }
 
-/** 搜索框 + 结果面板（结果含文档标题、命中小节与 ±40 字符摘录，点击直达）。 */
-function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void }) {
+/** 搜索框 + 结果面板（结果含文档标题、命中小节与 ±40 字符摘录，点击直达）。
+ *  titlebar（revise-help-page-layout 1.1）：标题栏 filters 槽位形态——280px
+ *  定宽 + small 28px 档（unified-page-title-bar 形态基准），结果面板随 28px
+ *  输入框收窄落点；缺省为正文头部独立行旧形态（移动端继续使用）。 */
+function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void; titlebar?: boolean }) {
   const intl = useIntl();
   const [index, setIndex] = useState<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> } | null>(null);
   const [query, setQuery] = useState('');
@@ -623,9 +626,10 @@ function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (na
 
   const hasQuery = query.trim().length > 0;
   return (
-    <div style={{ position: 'relative', maxWidth: 520, width: '100%' }}>
+    <div style={titlebar ? { position: 'relative', width: 280, flex: 'none' } : { position: 'relative', maxWidth: 520, width: '100%' }}>
       <Input
         allowClear
+        size={titlebar ? 'small' : undefined}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={intl.formatMessage({ id: 'help.index.searchPlaceholder' })}
@@ -635,7 +639,7 @@ function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (na
         <Card
           size="small"
           style={{
-            position: 'absolute', top: 40, left: 0, right: 0, zIndex: 20,
+            position: 'absolute', top: titlebar ? 34 : 40, left: 0, right: 0, zIndex: 20,
             maxHeight: 420, overflowY: 'auto',
             boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
           }}
@@ -1138,13 +1142,14 @@ export default function HelpPage() {
   return (
     <>
       {/* 统一标题栏声明（unified-page-title-bar 2.1）：standalone 顶栏承载，
-          embed 自动落内容区首行行壳位 */}
-      <PageTitleBar title={intl.formatMessage({ id: 'menu.help' })} />
+          embed 自动落内容区首行行壳位。站内搜索框经 filters 槽位落位
+          （revise-help-page-layout 1.1，正文头部独立行退役；位于常驻主题切换
+          图标左侧——standalone 顶栏 FiltersSlot 内 filters 先于 ThemeToggleButton） */}
+      <PageTitleBar
+        title={intl.formatMessage({ id: 'menu.help' })}
+        filters={<HelpSearch docs={docs} onNavigate={onNavigate} titlebar />}
+      />
       <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
-      {/* 站内搜索（expand-help-docs-coverage-ux 3.2，D9：搜索框置于帮助页头部） */}
-      <div style={{ marginBottom: 12 }}>
-        <HelpSearch docs={docs} onNavigate={onNavigate} />
-      </div>
       <Card styles={{ body: { padding: 0 } }}>
         <div style={{ display: 'flex' }}>
           {/* 左侧目录列 */}
