@@ -1205,9 +1205,10 @@ export default function HelpPage() {
             {renderContent()}
             {footerNode}
           </div>
-          {/* 小节 TOC 列（expand-help-docs-coverage-ux 3.1）：仅当前文档含 h2/h3
-              时渲染；sticky 钉位同左侧目录列对称 */}
-          {hasDocToc ? (
+          {/* 小节 TOC 列（expand-help-docs-coverage-ux 3.1）：默认收起不渲染
+              （revise-help-page-layout 1.3——tocOpen 会话态按钮切换），展开形态
+              为既有右栏列，正文区宽度随之变化；sticky 钉位同左侧目录列对称 */}
+          {tocOpen && hasDocToc ? (
             <div style={{ width: 200, flexShrink: 0, borderLeft: '1px solid var(--ant-color-border-secondary)' }}>
               <div
                 style={{
