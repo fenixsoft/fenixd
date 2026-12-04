@@ -49,10 +49,12 @@ const HEALTH_LABEL: Record<string, string> = {
 };
 
 // noVNC iframe src（design D3 同源反代）：path= 指向反代 WS 通道
-// （api/playgroup/viewer/<endpoint>/websockify），host/port 缺省取 iframe
+// （/api/playgroup/viewer/<endpoint>/websockify），host/port 缺省取 iframe
 // location（= dashboard origin）——本机与 frp 远程访问同一参数形态成立。
+// path MUST 带前导斜杠（绝对路径）：noVNC 相对 iframe URL 解析相对 path，
+// 会拼出 /api/playgroup/viewer/<id>/api/playgroup/viewer/<id>/websockify 重复段（404）。
 function viewerSrc(endpointId: string): string {
-  const wsPath = `api/playgroup/viewer/${encodeURIComponent(endpointId)}/websockify`;
+  const wsPath = `/api/playgroup/viewer/${encodeURIComponent(endpointId)}/websockify`;
   return `/api/playgroup/viewer/${encodeURIComponent(endpointId)}/vnc.html?autoconnect=1&resize=scale&path=${wsPath}`;
 }
 
