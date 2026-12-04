@@ -6,7 +6,7 @@ playgroup 是一个**可选独立安装**的 Windows 测试工位项目（独立
 fenixd-playgroup）：它把容器化工位与物理机端点统一成一个 CLI 操作面
 （`python3 -m playgroup ...`），供 agent 执行远程命令、驱动桌面状态。
 Fenix 框架对它是**只读消费、零硬依赖**：没装 playgroup 的机器上，框架核心
-功能完全不受影响——Dashboard 不显示工位面板，agent 技能自动回退基线车道。
+功能完全不受影响：Dashboard 不显示工位面板，agent 技能自动回退基线车道。
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 - **只读优先**：观察类操作（describe / get_desktop_state / 只读文本命令）
   优先于变更类操作。
 - 每次操作自动留痕于 `~/.fenix-playgroup/logs/<端点>.jsonl`，Dashboard
-  面板的时间线即读它——用户在 GUI 中能实际看到 agent 对工位做了什么。
+  面板的时间线即读它，用户在 GUI 中能实际看到 agent 对工位做了什么。
 
 ## 在 Dashboard 观察工位
 
@@ -60,10 +60,10 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 会出现「Windows 工位（playgroup）」条件面板（面板语义详见
 [Dashboard 操作手册](08-dashboard.md)）：
 
-- **工位状态卡**：每个端点一张卡——端点名、形态（容器/物理机）、健康状态
+- **工位状态卡**：每个端点一张卡：端点名、形态（容器/物理机）、健康状态
   （健康/不可达）与驱动在线状态；不可达端点以降级样式并列呈现，不影响其他端点。
 - **实况画面**：健康且带 viewer 的端点（容器工位）内嵌 noVNC 实况 iframe，
-  经 Dashboard 同源反向代理加载（`/api/playgroup/viewer/<端点>/`）——代理只
+  经 Dashboard 同源反向代理加载（`/api/playgroup/viewer/<端点>/`），代理只
   转发 registry 登记的 viewer 地址，其他地址一律拒绝。
 - **操作时间线**：各端点最近的 JSONL 操作记录（默认尾部 50 条、倒序展示前
   10 条），每条含时间、动作、参数摘要、结果与耗时；日志文件中被并发写入
@@ -78,7 +78,7 @@ fenixd-playgroup 是独立项目，安装步骤见其自身文档；完成安装
 一侧只需注册 agent 技能软链：
 
 ```bash
-# 方式一（推荐）：重跑框架 install.sh——skills/ 下全部技能统一软链
+# 方式一（推荐）：重跑框架 install.sh，skills/ 下全部技能统一软链
 ./install.sh
 
 # 方式二：人工注册单条软链

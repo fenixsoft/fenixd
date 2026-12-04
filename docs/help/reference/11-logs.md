@@ -2,9 +2,9 @@
 
 > 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
 
-Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。本章梳理框架运行时产出的全部日志与账本文件——它们在哪、谁在写、记什么格式、如何轮转与归档。[文件与数据地图](10-artifacts.md)回答「某个东西存在哪」，本章回答「这份日志本身是什么」。
+Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。本章梳理框架运行时产出的全部日志与账本文件：它们在哪、谁在写、记什么格式、如何轮转与归档。[文件与数据地图](10-artifacts.md)回答「某个东西存在哪」，本章回答「这份日志本身是什么」。
 
-> **本篇管什么**：日志与账本的**内容语义**——谁在写、记什么格式、如何轮转与归档、怎么读。
+> **本篇管什么**：日志与账本的**内容语义**：谁在写、记什么格式、如何轮转与归档、怎么读。
 > **本篇不管什么**：文件与数据**放在哪**的完整目录地图，以及 STATE.md 字段、SPEC 产物结构等非日志文件。这些见[文件与数据地图](10-artifacts.md)。
 
 所有时间戳一律 UTC（`docs` 中不再重复标注）。
@@ -59,7 +59,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 
 ## Agent run 流（.fenix/runs/）
 
-每个 Agent run 对应一个 JSONL 转录文件，逐行记录该次运行的全部事件——这是框架的「行车记录仪」，排查「某次 run 到底做了什么」的唯一权威来源。
+每个 Agent run 对应一个 JSONL 转录文件，逐行记录该次运行的全部事件，这是框架的「行车记录仪」，排查「某次 run 到底做了什么」的唯一权威来源。
 
 ### 命名规则
 
@@ -77,7 +77,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 | `maintenance-` | 维护车道 | `impl-ocr-` | OCR 并行实现 |
 | `evo-` | 自进化分析 | `knowledge-distiller-` | 知识蒸馏 |
 
-例外：无 spec 段的运维车道 run 不走 `<spec>-<unix秒>` 形态——自进化分析为 `evo-<unix秒>.jsonl`、每日自省为 `review-<日期>[-<n>].jsonl`、维护车道为 `maintenance-<scope>-<unix秒>.jsonl`、知识蒸馏为 `knowledge-distiller-<归档名>-<unix秒>.jsonl`、周期代码审查为 `code-review-<unix秒>.jsonl`（`core/agent_runner/maintenance_runs.py`、`core/maintenance_ledger.py`、`core/knowledge.py`）。
+例外：无 spec 段的运维车道 run 不走 `<spec>-<unix秒>` 形态：自进化分析为 `evo-<unix秒>.jsonl`、每日自省为 `review-<日期>[-<n>].jsonl`、维护车道为 `maintenance-<scope>-<unix秒>.jsonl`、知识蒸馏为 `knowledge-distiller-<归档名>-<unix秒>.jsonl`、周期代码审查为 `code-review-<unix秒>.jsonl`（`core/agent_runner/maintenance_runs.py`、`core/maintenance_ledger.py`、`core/knowledge.py`）。
 
 ### 行类型清单
 
@@ -104,7 +104,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 ### 写入与保留
 
 - **写入**：统一走 `run_files.py` 的 `append_run_line`，每行独立 `open("a")` + flush，依赖 O_APPEND 原子性，无跨进程锁；运行期间 Dashboard 即可实时轮询该文件画时间轴。
-- **保留**（fix-run-cleanup-attach-spec-archive）：终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界——SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（已取消，存量配置中的该键为死键）。
+- **保留**（fix-run-cleanup-attach-spec-archive）：终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界：SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（已取消，存量配置中的该键为死键）。
 - **取证夹具**：`stream_cut.py`、`gwcut.log`、`errcut.log` 是某次网关流中断事故的手工复现脚本与取样，非框架产物，代码零引用。
 
 ## 审计日志
@@ -117,7 +117,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 
 ### dispute_audits.jsonl — 自动裁决审计
 
-- **形态**：append-only JSONL + flock；写回前裁剪到最近 **500 条**（`core/admin_store.py` 的 `MAX_AUDIT_RECORDS`，裁掉最旧——并非无限留痕）。
+- **形态**：append-only JSONL + flock；写回前裁剪到最近 **500 条**（`core/admin_store.py` 的 `MAX_AUDIT_RECORDS`，裁掉最旧，并非无限留痕）。
 - **每行字段**：`kind: "dispute-audit"`、`created`、`spec`、`trigger_run_id`、`judge_run_id`、`verdicts`（裁决 JSON 全文，逐产物 element/verdict/reasoning）、`diff`（交付物声明修正前后对照）。
 - **用途**：dispute-judge 自动裁决与声明重定位的完整留痕，人工可复核、可回滚；与人工告警流（admin_alerts.json）刻意隔离。
 
@@ -154,7 +154,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 | 文件 | 角色 |
 |------|------|
-| `items.jsonl` | 审查发现台账（权威存储）：`item_id`、`file`/`line`、`severity`、`category`、`title`/`description`/`suggestion`、`fingerprint`（去重指纹）、`status`（`open` / `in_spec` / `resolved` / `ignored`——`fixing` 是批修复的阶段而非条目态）、`first_seen_at`/`last_seen_at`、`review_id`。按 fingerprint 去重 upsert，flock + 原子替换 |
+| `items.jsonl` | 审查发现台账（权威存储）：`item_id`、`file`/`line`、`severity`、`category`、`title`/`description`/`suggestion`、`fingerprint`（去重指纹）、`status`（`open` / `in_spec` / `resolved` / `ignored`；`fixing` 是批修复的阶段而非条目态）、`first_seen_at`/`last_seen_at`、`review_id`。按 fingerprint 去重 upsert，flock + 原子替换 |
 | `manifest-<run_id>.json` | 派发前框架写的审查范围声明（scope、files[]、window_start），审查进度 total 的权威来源 |
 | `out-<run_id>.jsonl` | 审查 agent 逐文件追加的发现流（增量落盘），run 结束后读取并入 items.jsonl 台账 |
 | `out-<run_id>-b<N>.jsonl` | code-fix 批内并行的修复分片产物（每批一个分片，N 数值升序；非 `-b<正整数>` 后缀的同形文件不被消费，`core/code_review.py` 的 `shard_paths` 是分片发现唯一入口） |
@@ -168,7 +168,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### evolution/ — 自进化台账
 
-`items.jsonl`（条目状态机，按 id 幂等更新）、`state.json`（逐项目分析水位）、`drafts/<id>/`（SPEC 草稿暂存）——语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物gitignored非交付物)。
+`items.jsonl`（条目状态机，按 id 幂等更新）、`state.json`（逐项目分析水位）、`drafts/<id>/`（SPEC 草稿暂存），语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物gitignored非交付物)。
 
 ### regression/ — 全量回归产物
 
@@ -183,7 +183,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### 验证车道产物（verify-progress/ 与 verify-serving/）
 
-验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因）——这些归[验证体系](../guides/05-verification.md)章节管辖，此处不展开。
+验证进度（`<spec>.json`）、场景报告（`report.json`）、逐轮 token（`tokens.json`）、judge 归因（`judge_attribution.json`）、被测实例登记与启动日志（`verify-serving/servers.json`、`<spec>-boot.log`，探活失败时读尾 2KB 溯因），这些归[验证体系](../guides/05-verification.md)章节管辖，此处不展开。
 
 ## 写入方式与可靠性速览
 

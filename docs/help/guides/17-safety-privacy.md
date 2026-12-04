@@ -10,7 +10,7 @@ Fenix 闭环中所有中间环节（方案评审、实现、验证、代码审�
 
 ### 唯一的人工推送门
 
-SPEC 到达 `done` 状态后不会自动合并推送，必须经 `/fenix-approve` 人工审批（快速上手的[第 5 步](../getting-started/01-quick-start.md#5-审批推送fenix-approve)）。由 `gates.approve_mode` 控制（**代码缺省 `manual`**）：`manual` 下每次推送都需要你显式批准；这是全流程中唯一无法被 agent 绕过的门——daemon 侧没有「agent 触发推送」的通道，审批信号只能来自人工执行的 `/fenix-approve`。
+SPEC 到达 `done` 状态后不会自动合并推送，必须经 `/fenix-approve` 人工审批（快速上手的[第 5 步](../getting-started/01-quick-start.md#5-审批推送fenix-approve)）。由 `gates.approve_mode` 控制（**代码缺省 `manual`**）：`manual` 下每次推送都需要你显式批准；这是全流程中唯一无法被 agent 绕过的门：daemon 侧没有「agent 触发推送」的通道，审批信号只能来自人工执行的 `/fenix-approve`。
 
 ### 闭环内的人工半步
 
@@ -26,7 +26,7 @@ SPEC 到达 `done` 状态后不会自动合并推送，必须经 `/fenix-approve
 
 ### 代码改动的可回溯性
 
-实现 agent 的一切改动都在专属 git worktree 的独立分支上进行，合并回主树（merge-back）之前有回归门与冲突预检拦截；每条 run 的完整过程（每次工具调用、每条消息）落在 `.fenix/runs/` 的 jsonl 文件中可审计（见[文件与数据地图](../reference/10-artifacts.md)）。出问题可以按分支粒度回退——自动化不触碰无分支保护的直改路径。
+实现 agent 的一切改动都在专属 git worktree 的独立分支上进行，合并回主树（merge-back）之前有回归门与冲突预检拦截；每条 run 的完整过程（每次工具调用、每条消息）落在 `.fenix/runs/` 的 jsonl 文件中可审计（见[文件与数据地图](../reference/10-artifacts.md)）。出问题可以按分支粒度回退，自动化不触碰无分支保护的直改路径。
 
 ## 数据落盘位置与敏感面
 
@@ -34,12 +34,12 @@ SPEC 到达 `done` 状态后不会自动合并推送，必须经 `/fenix-approve
 
 | 位置 | 内容 | 敏感面 |
 | --- | --- | --- |
-| `STATE.md` | 全部 SPEC 状态 | 低——标题与状态元数据 |
-| `runs/*.jsonl` | run 完整过程记录（提示词、工具调用、结果） | **高**——含仓库代码片段、错误输出等仓库内容副本 |
-| `logs/` | daemon 运行日志 | 中——含路径、状态与错误详情，不做身份记录 |
-| `config.yaml` | 项目配置 | 低——不含密钥（密钥在用户级） |
-| `help_feedback.jsonl` | 帮助中心反馈（文档路径/结论/可选文字/时间戳） | 低——**不含用户身份信息**（帮助中心无登录态），且只落本地盘、不外发 |
-| `admin_alerts.json` 等运行时面 | 告警与处置记录 | 中——含告警证据引用 |
+| `STATE.md` | 全部 SPEC 状态 | 低（标题与状态元数据） |
+| `runs/*.jsonl` | run 完整过程记录（提示词、工具调用、结果） | **高**（含仓库代码片段、错误输出等仓库内容副本） |
+| `logs/` | daemon 运行日志 | 中（含路径、状态与错误详情，不做身份记录） |
+| `config.yaml` | 项目配置 | 低（不含密钥，密钥在用户级） |
+| `help_feedback.jsonl` | 帮助中心反馈（文档路径/结论/可选文字/时间戳） | 低，**不含用户身份信息**（帮助中心无登录态），且只落本地盘、不外发 |
+| `admin_alerts.json` 等运行时面 | 告警与处置记录 | 中（含告警证据引用） |
 
 `.fenix/` 整体被框架初始化时写入项目 `.gitignore`（运行时目录不入库），不会随代码仓库外泄。
 
@@ -47,9 +47,9 @@ SPEC 到达 `done` 状态后不会自动合并推送，必须经 `/fenix-approve
 
 | 位置 | 内容 | 敏感面 |
 | --- | --- | --- |
-| `config.yaml` | 用户级全局配置，含 **LLM Provider 的 apikey** | **高**——明文密钥，文件权限沿用运行用户默认 |
+| `config.yaml` | 用户级全局配置，含 **LLM Provider 的 apikey** | **高**（明文密钥，文件权限沿用运行用户默认） |
 | `update/status.json`、`audits.jsonl` | 自动更新状态与审计 | 低 |
-| Provider 隔离目录 | 绑定 Provider 的角色的会话记录 | **高**——同 run 记录，按角色分目录隔离 |
+| Provider 隔离目录 | 绑定 Provider 的角色的会话记录 | **高**（同 run 记录，按角色分目录隔离） |
 
 ### 敏感面操作建议
 
@@ -76,9 +76,9 @@ Fenix 本身**只与 LLM 网关通信**（外加自动更新的 GitHub Release �
 
 ## 运行用户与权限假设
 
-- **单机、单运行用户**：fenixd 以普通用户身份运行（systemd user service 或前台进程），需要的文件系统权限是「读写各项目目录、`~/.fenix/`、框架目录与 worktree 基目录（`worktree.base_dir`）」——不要求 root，也不做提权操作。
+- **单机、单运行用户**：fenixd 以普通用户身份运行（systemd user service 或前台进程），需要的文件系统权限是「读写各项目目录、`~/.fenix/`、框架目录与 worktree 基目录（`worktree.base_dir`）」，不要求 root，也不做提权操作。
 - **git 凭证沿用宿主**：merge-back 与推送使用运行用户既有的 git 凭证链（credential helper / SSH key），框架不另存 git 凭证。
-- **Dashboard 无登录态**：帮助中心与全部 Dashboard API 均无认证，安全性由「仅绑定 127.0.0.1」保证——**不要把 8787 端口直接暴露到不可信网络**；需要远程访问时用 SSH 隧道等你自己信任的通道。
+- **Dashboard 无登录态**：帮助中心与全部 Dashboard API 均无认证，安全性由「仅绑定 127.0.0.1」保证，**不要把 8787 端口直接暴露到不可信网络**；需要远程访问时用 SSH 隧道等你自己信任的通道。
 - **API 路径防护**：文档/图片等文件读取端点有字符面白名单 + `resolve()` 归属校验双防线，拒绝目录穿越；这属于实现细节，对使用者的含义是「框架的文件读取面被约束在 `docs/help/` 等声明目录内」。
 
 ## 相关文档

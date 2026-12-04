@@ -6,7 +6,7 @@
 
 ## 依赖清单
 
-先安装框架本体：克隆 fenixd 框架仓库，在框架根目录运行 `bash install.sh`——脚本按下表检查依赖，把 8 个 /fenix-* skill 软链进 `~/.claude/skills/`，并把 `fenix-init` 命令装入 PATH。
+先安装框架本体：克隆 fenixd 框架仓库，在框架根目录运行 `bash install.sh`，脚本按下表检查依赖，把 8 个 /fenix-* skill 软链进 `~/.claude/skills/`，并把 `fenix-init` 命令装入 PATH。
 
 | 依赖 | 最低版本 | 用途 |
 |------|---------|------|

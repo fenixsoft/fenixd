@@ -100,7 +100,7 @@ daemon 运行状态分三态：
 | 托管态 | 判定 | 含义 |
 |--------|------|------|
 | `managed` | supervisor 与 daemon 均在运行 | daemon 受 supervisor 托管，restart_request / 审批推送等文件信号有消费方 |
-| `unmanaged` | 有 daemon 进程但无 supervisor | 裸 daemon（存量项目未经托管），文件信号无人消费——需经 Dashboard 项目页「安装托管」或 `/fenix-setup` 恢复托管 |
+| `unmanaged` | 有 daemon 进程但无 supervisor | 裸 daemon（存量项目未经托管），文件信号无人消费，需经 Dashboard 项目页「安装托管」或 `/fenix-setup` 恢复托管 |
 | `stopped` | 两者皆无 | daemon 未运行 |
 
 ## full 模式 vs fast-track 模式选择
@@ -114,7 +114,7 @@ SPEC 立项时（/fenix-new）按四维标准评估复杂度，Agent 给出明�
 | **UI / 迁移** | 含 UI 交互、数据库/配置迁移 | 无 UI、无数据迁移 |
 | **预期场景数** | 多（涉及状态机/并发/回归） | 少（≤3 个验证场景） |
 
-评估为简单即建议 fast-track——单个 Agent 一次完成实现与验证，更快更省；评估为复杂则建议 full——多个 Agent 分段实现与独立验证。
+评估为简单即建议 fast-track：单个 Agent 一次完成实现与验证，更快更省；评估为复杂则建议 full：多个 Agent 分段实现与独立验证。
 
 ## 相关文档
 

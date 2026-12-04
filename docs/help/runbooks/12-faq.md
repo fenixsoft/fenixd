@@ -28,7 +28,7 @@
 
 **根因**：常见有三类：验证场景反复失败导致修复循环多轮重验；卡住的 run 在超时监督续期（extension）中空转；多个同根 fix 并行派生。
 
-**处置**：先把 `agents.timeout_supervision.max_extensions` 调小或置 0，压缩续期上限；再检查是否陷入修复循环，看 `.fenix/verify-progress/<spec>/` 的重验轮数与失败截图；若怀疑 run 在低效空转，可开启 `agents.run_stall_budget_*`（缺省关闭）——观测窗内持续停滞的 run 会被主动终止并写 `[run-stall-budget]` 前缀错误，而不是靠超时续期硬拖（见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)）；紧急止损可直接在 Dashboard 冻结该 SPEC。注意预算告警本身不会自动冻结 SPEC，处置由人工决策（[配置参考](../reference/09-config.md#agents)）。
+**处置**：先把 `agents.timeout_supervision.max_extensions` 调小或置 0，压缩续期上限；再检查是否陷入修复循环，看 `.fenix/verify-progress/<spec>/` 的重验轮数与失败截图；若怀疑 run 在低效空转，可开启 `agents.run_stall_budget_*`（缺省关闭），观测窗内持续停滞的 run 会被主动终止并写 `[run-stall-budget]` 前缀错误，而不是靠超时续期硬拖（见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)）；紧急止损可直接在 Dashboard 冻结该 SPEC。注意预算告警本身不会自动冻结 SPEC，处置由人工决策（[配置参考](../reference/09-config.md#agents)）。
 
 ## 4. merge 冲突反复失败
 
@@ -70,7 +70,7 @@
 
 **现象**：daemon 进程在运行，但 `touch .fenix/restart_request` 后 daemon 不重启，restart_request 文件一直残留；Dashboard 概览页该项目卡片显示「运行中·未托管」；审批推送同样无响应。
 
-**根因**：项目处于 `unmanaged` 托管态——有 daemon 进程但无 supervisor（`fenixd_supervisor.py`）。supervisor 是 restart_request 的唯一消费方，裸 daemon 不检查该文件，请求信号永久滞留并锁死该项目后续全部审批推送（单槽位占位）。典型场景：存量项目未经 `/fenix-setup` 托管、或 supervisor 崩溃后无人重启。
+**根因**：项目处于 `unmanaged` 托管态：有 daemon 进程但无 supervisor（`fenixd_supervisor.py`）。supervisor 是 restart_request 的唯一消费方，裸 daemon 不检查该文件，请求信号永久滞留并锁死该项目后续全部审批推送（单槽位占位）。典型场景：存量项目未经 `/fenix-setup` 托管、或 supervisor 崩溃后无人重启。
 
 **处置**：经 Dashboard 项目卡片「更多」→「安装托管」一键执行「停止裸 daemon → 经 supervisor 启动」；或重新运行 `/fenix-setup`。安装托管后 supervisor 启动即会看到并消费残留的 restart_request，daemon 换上新代码，restart_failed 告警也可关闭。
 
@@ -116,9 +116,9 @@
 
 ## 14. 模型链上有被拒模型（unrecognized_model / model-chain-unavailable）
 
-**现象**：日志反复出现 WARNING `Unrecognized model rejected by provider ... provider='<名>' model='<模型名>'`；或 spec error / Dashboard 告警含 `[model-chain-unavailable] 全链模型不可用：provider '<名>' 拒绝模型 '<模型名>'`——文本直接点名了要摘的 provider 与模型名。
+**现象**：日志反复出现 WARNING `Unrecognized model rejected by provider ... provider='<名>' model='<模型名>'`；或 spec error / Dashboard 告警含 `[model-chain-unavailable] 全链模型不可用：provider '<名>' 拒绝模型 '<模型名>'`，文本直接点名了要摘的 provider 与模型名。
 
-**根因**：`agents.models.<角色>.provider` 候选链上存在 provider 明确拒绝的模型名，属确定性失败，与网关负载无关——重试、等待、重派都不会自愈。框架只做 run 内沿链 failover（每个被拒条目仍会让当次 run 白烧一次进程启动 + 一条失败告警），**不会**自动修改配置；链尾无更多候选时 run 以 `[model-chain-unavailable]` 归因收场，派发器不重派、不增 retry、不翻转状态机，spec 原状等人工摘除。
+**根因**：`agents.models.<角色>.provider` 候选链上存在 provider 明确拒绝的模型名，属确定性失败，与网关负载无关，重试、等待、重派都不会自愈。框架只做 run 内沿链 failover（每个被拒条目仍会让当次 run 白烧一次进程启动 + 一条失败告警），**不会**自动修改配置；链尾无更多候选时 run 以 `[model-chain-unavailable]` 归因收场，派发器不重派、不增 retry、不翻转状态机，spec 原状等人工摘除。
 
 **处置**：模型链定义在**运行时** `.fenix/config.yaml` 的 `agents.models`（模板只有注释示例，不含活动链）。人工删除被拒条目（daemon 无需重启，每次派发都重新解析链）：多角色共享同一条目时每个引用处都要摘；摘后核对各链剩余条目 ≥3（不足时先补入其它可用组合再摘）。随后清除 spec 的 `error` 字段触发重派，并在 `.fenix/todo.md` 登记摘除跟进提醒，避免数周后链纵深缩水无人知晓。摘除条目的恢复条件（全部满足才加回）：provider 侧确认支持该模型名 + 手工探针调用成功无 `unrecognized_model` + 加回后首个 run 不再出现该 WARNING；模型名变更（升级到新版本名）不算「同一模型恢复」，按新条目重新探针。
 
@@ -140,9 +140,9 @@
 
 **现象**：周期审查 run 长时间不收尾（典型形态：ocr scan 阶段网络僵死，数小时仅几十秒 CPU）；或 code-fix 台账迟迟不派新批。
 
-**根因**：两者相互独立。code-fix 批派发的守卫链（enabled / 自身单飞 / 无 open 条目 / WIP 预检 / 回归契约）**不含**「审查 run 在飞」——审查在飞不挡派批，这是结构性解耦并有回归测试钉住（`tests/test_codefix_review_decoupling.py`）；不派批最常见的原因就是台账没有 open 条目（checkpoint 如实空转）或被 WIP/回归守卫拦截。审查 run 侧的问题是没有自动收走机制时，僵死占道上界无限制，产物滞留在 `out-<run_id>.jsonl` 不入台账。
+**根因**：两者相互独立。code-fix 批派发的守卫链（enabled / 自身单飞 / 无 open 条目 / WIP 预检 / 回归契约）**不含**「审查 run 在飞」：审查在飞不挡派批，这是结构性解耦并有回归测试钉住（`tests/test_codefix_review_decoupling.py`）；不派批最常见的原因就是台账没有 open 条目（checkpoint 如实空转）或被 WIP/回归守卫拦截。审查 run 侧的问题是没有自动收走机制时，僵死占道上界无限制，产物滞留在 `out-<run_id>.jsonl` 不入台账。
 
-**处置**：审查 run 疑似僵死时，admin monitor 看门狗按「产物 mtime（含分片）+ 进程 CPU 时间」双判据判定——任一有进展即重置计时，双停持续 `admin.review_stall_minutes`（缺省 30，正整数）自动取消该 run，run 收尾后既有急救落账路径自动把滞留 findings 转正入台账，`review_stall_watchdog` 告警留痕；人工取消同样触发急救落账。看门狗误杀代价 = 急救落账后下轮重审（upsert 按指纹幂等，已完整落盘的产物不丢），项目页「代码审查」分面手动再触发一次即可；判别误杀对照告警 evidence 里的 mtime/cpu_seconds 与实际值，读数与事实不符先怀疑巡检粒度再调大阈值。阈值权衡：调小（如 15）僵死收走更快，但慢 IO/长网络等待的正常 run 误杀率上升；调大（如 60）接近零误杀，占道上界随之放大。
+**处置**：审查 run 疑似僵死时，admin monitor 看门狗按「产物 mtime（含分片）+ 进程 CPU 时间」双判据判定：任一有进展即重置计时，双停持续 `admin.review_stall_minutes`（缺省 30，正整数）自动取消该 run，run 收尾后既有急救落账路径自动把滞留 findings 转正入台账，`review_stall_watchdog` 告警留痕；人工取消同样触发急救落账。看门狗误杀代价 = 急救落账后下轮重审（upsert 按指纹幂等，已完整落盘的产物不丢），项目页「代码审查」分面手动再触发一次即可；判别误杀对照告警 evidence 里的 mtime/cpu_seconds 与实际值，读数与事实不符先怀疑巡检粒度再调大阈值。阈值权衡：调小（如 15）僵死收走更快，但慢 IO/长网络等待的正常 run 误杀率上升；调大（如 60）接近零误杀，占道上界随之放大。
 
 相关：[日志体系](../reference/11-logs.md)
 

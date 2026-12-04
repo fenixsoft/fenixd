@@ -40,7 +40,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 | poll_interval_minutes | 30 | 分钟 | 热更新 |
 | daily_report_time | `"09:00"` | HH:MM | **死键**：全仓无读点，每日报告当前未挂调度（键保留占位，配置不生效） |
 
-`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)——调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
+`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)；调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
 
 ### agents
 
@@ -64,8 +64,8 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 
 补充语义（实读 `core/config.py`、`core/pm_engine/budget.py`）：
 
-- `impl_run_budget_max`：实现尝试预算的**上限键**（open-impl-budget-ceiling）——per-spec 覆盖（STATE 字段 `impl_run_budget_override`）与全局 `agents.impl_run_budget` 都按它夹紧；上限键自身再受硬天花板 1000 约束（防极端配置使预算闸门事实上失效）。
-- `verify_redo_budget`：daemon 重启后 testing 态恢复路径的重验预算（缺省 3）——只对「重启 → 自动重验」这一条路径计数（`bump_verify_redo_count`），超限以 `verify_redo_exhausted` 冻结转人工；正常运行轮的重验不占它。
+- `impl_run_budget_max`：实现尝试预算的**上限键**（open-impl-budget-ceiling）；per-spec 覆盖（STATE 字段 `impl_run_budget_override`）与全局 `agents.impl_run_budget` 都按它夹紧；上限键自身再受硬天花板 1000 约束（防极端配置使预算闸门事实上失效）。
+- `verify_redo_budget`：daemon 重启后 testing 态恢复路径的重验预算（缺省 3），只对「重启 → 自动重验」这一条路径计数（`bump_verify_redo_count`），超限以 `verify_redo_exhausted` 冻结转人工；正常运行轮的重验不占它。
 - `run_stall_budget_*` 三键：run 止损开关与参数（缺省关闭），语义与排查见[调度与治理规则](../guides/07-governance-safeguards.md#run-止损run-stall-budget)。
 
 ### agent（harness 进程边界选型）
@@ -134,7 +134,7 @@ Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重�
 | 规则 | 说明 |
 |------|------|
 | 下限 | 覆盖值 ≥ 300 秒（`TIMEOUT_OVERRIDE_MIN_SECONDS`）；非法/越界整条忽略 + ERROR 告警，回落全局值 |
-| supervision-judge 特例 | 允许 ≥1 秒——它是内部轻量判定子进程（liveness judge 的 `judge_timeout_seconds`，缺省 120），不是长 run，不参与 absolute_max 派生 |
+| supervision-judge 特例 | 允许 ≥1 秒：它是内部轻量判定子进程（liveness judge 的 `judge_timeout_seconds`，缺省 120），不是长 run，不参与 absolute_max 派生 |
 | 优先级 | 角色覆盖值优先于全局 `run_timeout_seconds`（缺省 9000） |
 | absolute_max 派生 | 覆盖值参与该角色 `absolute_max_seconds` 的派生（生效超时 + 续期预算 × extension_seconds），超时监督按覆盖后的口径判定 |
 
@@ -198,9 +198,9 @@ agents:
 | settings.json | 按 Provider 重新生成：`enabledPlugins` 复制自 `~/.claude/settings.json`，hooks 复制自 `.fenix/agent-settings.json`；**宿主 `env` 不复制**（网关的模型映射类变量对直连 Provider 无用且有毒），分配了模型时按 Provider 写入子代理模型映射 `env`（`CLAUDE_CODE_SUBAGENT_MODEL` 与 `ANTHROPIC_DEFAULT_*_MODEL`） |
 | 会话 transcript、任务数据、session-env、shell-snapshots、`.claude.json` | **按 Provider 隔离**（API Key 只经进程环境注入，不落盘） |
 
-**为什么必须换整个配置根目录**：根因是 claude CLI 的优先级规则——`~/.claude/settings.json` 中 `env` 块的优先级高于进程环境变量。用户级 settings.json 若配置过网关地址（如 cc-switch 的 `ANTHROPIC_BASE_URL`），仅靠环境变量注入的 Provider 会被它静默覆盖，分配沦为死代码；实测 `--settings <file>` 也无法覆盖该 env 块，唯一有效手段是 `CLAUDE_CONFIG_DIR` 切换配置根目录。
+**为什么必须换整个配置根目录**：根因是 claude CLI 的优先级规则：`~/.claude/settings.json` 中 `env` 块的优先级高于进程环境变量。用户级 settings.json 若配置过网关地址（如 cc-switch 的 `ANTHROPIC_BASE_URL`），仅靠环境变量注入的 Provider 会被它静默覆盖，分配沦为死代码；实测 `--settings <file>` 也无法覆盖该 env 块，唯一有效手段是 `CLAUDE_CONFIG_DIR` 切换配置根目录。
 
-**隔离带来的语义**：跨 Provider 不能续跑——会话 transcript 存在于创建时的配置目录，切换 Provider 后携带旧 session id 去 `--resume` 必然「No conversation found」秒挂，规则是仅当 worktree 可复用且 Provider 未变时才续跑；`TaskCreate` 等工具族的可用性由网络路径决定（部分代理网关不提供、Provider 直连有，会话 init 时即定型）。未配置 Provider 分配的角色零隔离：不设 `CLAUDE_CONFIG_DIR`，透传 `~/.claude/settings.json` 走默认网关（官方模型名，由网关自行映射）。
+**隔离带来的语义**：跨 Provider 不能续跑：会话 transcript 存在于创建时的配置目录，切换 Provider 后携带旧 session id 去 `--resume` 必然「No conversation found」秒挂，规则是仅当 worktree 可复用且 Provider 未变时才续跑；`TaskCreate` 等工具族的可用性由网络路径决定（部分代理网关不提供、Provider 直连有，会话 init 时即定型）。未配置 Provider 分配的角色零隔离：不设 `CLAUDE_CONFIG_DIR`，透传 `~/.claude/settings.json` 走默认网关（官方模型名，由网关自行映射）。
 
 **观测**：每个带 Provider 分配的 run 在 run 产物写 provider_marker，SPEC 详情时间轴可见该次 run 实际驱动的 `model@provider`。
 
@@ -210,13 +210,13 @@ agents:
 |----|--------|---------|
 | base_dir | `.claude/worktrees` | 重启 |
 | implement_branch_prefix | `fenix` | 重启 |
-| verify_branch_prefix | `fenix/verify` | **死键**：全仓无读点——verify 分支创建端硬编码 `fenix/verify-<spec>-<时间戳>` 前缀，本键配置不生效（键保留占位） |
+| verify_branch_prefix | `fenix/verify` | **死键**：全仓无读点：verify 分支创建端硬编码 `fenix/verify-<spec>-<时间戳>` 前缀，本键配置不生效（键保留占位） |
 
 ### gates
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
-| require_push_approval | true | bool | **死键**：全仓无读点——push 是否人工审批由 `approve_mode` 单独决定（`auto` 即自动批准），本键配置不生效（键保留占位） |
+| require_push_approval | true | bool | **死键**：全仓无读点：push 是否人工审批由 `approve_mode` 单独决定（`auto` 即自动批准），本键配置不生效（键保留占位） |
 | approve_mode | `manual` | manual/auto | 热更新 |
 | promote_mode | `auto` | auto/manual | 热更新 |
 | spec_review_mode | `auto` | auto/never | 热更新 |
@@ -229,8 +229,8 @@ agents:
 设置页「审批」页签可调（与草稿晋升模式相邻）。评审流程与人工恢复路径见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
 `gates.start_after_scope`（定时拾取覆盖范围，add-start-after-scope-config）：
-- `dispatch`（默认）：`start_after` 只约束实现派发链——定时/待激活 SPEC 立即晋升并跑方案评审，实现等到点（`fix-start-after-premature-pickup` 之前的旧行为）。
-- `full`：`start_after` 同时约束晋升/评审入口——SPEC 停留草稿态，到期/激活才晋升并评审（`fix-start-after-premature-pickup` 之后的行为）。
+- `dispatch`（默认）：`start_after` 只约束实现派发链：定时/待激活 SPEC 立即晋升并跑方案评审，实现等到点（`fix-start-after-premature-pickup` 之前的旧行为）。
+- `full`：`start_after` 同时约束晋升/评审入口：SPEC 停留草稿态，到期/激活才晋升并评审（`fix-start-after-premature-pickup` 之后的行为）。
 
 该键同时作用于定时值与 `manual` 哨兵；未配置时等价 `dispatch`（旧行为），需要守持行为的项目须显式设 `full`。
 
@@ -252,16 +252,16 @@ agents:
 `verify.*` 与 `.fenix/verify.yaml` 的分工需要特别说明。`verify.*` 是 config.yaml 的命名空间，存放机器本地的运行时开关，不入库，随 config.yaml 热更新；而 `.fenix/verify.yaml` 是项目验证契约（prepare/serve/ready），随仓库提交、手工编辑，Dashboard 不会改写这个文件。deps_mode 也可以在 verify.yaml 顶层按项目声明 `deps_mode:`，优先于 config。
 
 `impl_code_review_timeout_sec` / `_concurrency` / `_effort`（add-impl-code-review-tuning）：
-- **`impl_code_review_timeout_sec`**：ocr LLM 单请求超时（秒，含等待响应头），写入 run 级 `ocrcfg/.opencodereview/config.json` 的 `custom_providers.fenix-impl.timeout_sec`，**确定性生效**。不配置时 ocr 走其内置 300s 默认——实测 8 路并发 + 300s 单请求超时会撞穿首字节等待导致大面积文件级 timeout（`duration_to_headers_ms` 恰 300000）。缺省 600 秒。
+- **`impl_code_review_timeout_sec`**：ocr LLM 单请求超时（秒，含等待响应头），写入 run 级 `ocrcfg/.opencodereview/config.json` 的 `custom_providers.fenix-impl.timeout_sec`，**确定性生效**。不配置时 ocr 走其内置 300s 默认；实测 8 路并发 + 300s 单请求超时会撞穿首字节等待导致大面积文件级 timeout（`duration_to_headers_ms` 恰 300000）。缺省 600 秒。
 - **`impl_code_review_concurrency`**：ocr 并发子任务上限（`--concurrency`），由框架在审查车道启动时**直接注入命令行**、确定性生效。实测 8 路并发同时打同一 provider 网关会把首字节延迟放大到撞穿超时线，2 路对大 diff 又明显喂不饱，缺省取 4。
 - **`impl_code_review_effort`**：ocr 审查力度预设（`--effort`），同样经车道命令注入确定性生效。`low` 更快更省但 recall 偏低（ocr precision 优先的刻意取舍）；`medium` 为 ocr 官方默认；`high` 深度审查。缺省 `low`，与 ocr 内置 `medium` 不同。
 
-三键的缺省取值（600/4/low）均比 ocr 官方默认值（300s/8/medium）更保守——宁慢勿废：超时更长避免大面积 timeout；并发更低避免网关排队；力度更轻以速度换覆盖，用户可随时上调。
+三键的缺省取值（600/4/low）均比 ocr 官方默认值（300s/8/medium）更保守，宁慢勿废：超时更长避免大面积 timeout；并发更低避免网关排队；力度更轻以速度换覆盖，用户可随时上调。
 
 另有三键（`add-code-review-concurrency-and-429-resilience` / `add-impl-ocr-parallel-lane`）：
 
-- **`repo_code_review_concurrency`**（缺省 2，evo-code-review-subagent-429-throttle 由 4 降档——账户级 429 风暴防线，一键两用的 `ocr scan --concurrency` 缺省并行度同步降为 2）：全仓审查（手动全库 / 手动当期 / 周期档）的并行审查度，一个键同时注入提示词侧子代理并发与请求侧节流。
-- **`impl_code_review_mode`**（缺省 `gate`）：实现收尾审查的 join 裁决双档——`gate` 为 join 时存在非 rejected findings 即走 bug-found 打回修复轮；`advisory` 把 findings 一律入 code-review 台账、不打回。
+- **`repo_code_review_concurrency`**（缺省 2，evo-code-review-subagent-429-throttle 由 4 降档；账户级 429 风暴防线，一键两用的 `ocr scan --concurrency` 缺省并行度同步降为 2）：全仓审查（手动全库 / 手动当期 / 周期档）的并行审查度，一个键同时注入提示词侧子代理并发与请求侧节流。
+- **`impl_code_review_mode`**（缺省 `gate`）：实现收尾审查的 join 裁决双档：`gate` 为 join 时存在非 rejected findings 即走 bug-found 打回修复轮；`advisory` 把 findings 一律入 code-review 台账、不打回。
 - **`impl_code_review_lane_timeout_sec`**（缺省 2400）：实现收尾触发的并行审查车道整体超时（秒）。
 
 `verify.planner_max_concurrent`（`add-planner-efficiency`，设置页「并行」页签）：`0`（缺省）不节流；配置正整数后跨 verify 管线的 planner 出题并发按该上限收敛（与 `agents.max_concurrent` 正交，后者管的是全部 run 的进程并发）。
@@ -270,7 +270,7 @@ agents:
 
 ### verify_engine（视觉校验）
 
-web 场景视觉对比（`VisualDiffer.compare`）的稳健性配置（fix-visual-baseline-settle D6）。**Dashboard 设置页暂不纳入（YAML-only）**——两键经 config.yaml 的 `verify_engine` 段声明，后续按需补设置页 UI；未配置时取代码缺省，零迁移。
+web 场景视觉对比（`VisualDiffer.compare`）的稳健性配置（fix-visual-baseline-settle D6）。**Dashboard 设置页暂不纳入（YAML-only）**，两键经 config.yaml 的 `verify_engine` 段声明，后续按需补设置页 UI；未配置时取代码缺省，零迁移。
 
 | 键 | 默认值 | 语义 |
 |----|--------|------|
@@ -336,9 +336,9 @@ deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules
 
 #### admin.review_stall_minutes 与 admin.mergeback_wip_orphan_grace_minutes
 
-另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30）——admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30）——code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
+另有两键（`core/admin_monitor.py`、`core/code_fix.py`）：`admin.review_stall_minutes`（缺省 30），admin/审查类 run 的停滞看门狗阈值，按产物 mtime + CPU 双判据判定（code-fix 审查车道解耦的配套键，见 spec `codefix-review-lane-decoupling`）；`admin.mergeback_wip_orphan_grace_minutes`（缺省 30），code-fix 车道「无主陈旧 WIP」的宽限时长，超限升级 major 告警。两键均为 YAML-only。
 
-> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/07-governance-safeguards.md)）——设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
+> **退役注记（consolidate-alerts-to-ops-page）**：admin 叙事三键 `narrative_enabled` / `narrative_timeout_seconds` / `narrative_model` 已随告警调查叙事生成链整体退役（详见[治理与告警](../guides/07-governance-safeguards.md)）；设置页与 admin 设置 schema 均不再暴露；存量用户 config 若仍携带 `narrative_*` 键，loader 按未知键忽略，不报错、不回显、不影响其余 admin 配置解析。
 
 ### .fenix/supervisor_runtime.json 运行时自报
 
@@ -352,11 +352,11 @@ supervisor 每次启动时原子覆写 `.fenix/supervisor_runtime.json`，供 da
 | `script_hash` | str | `bin/fenixd_supervisor.py` 文件内容 sha256；与磁盘版本不一致说明 supervisor 持旧代码，需重启升级 |
 | `project_root` | str | 解析出的绝对项目根（`--project-root` 参数 > `FENIX_PROJECT_ROOT` 环境变量 > `Path.cwd()`）；文件缺失或不一致均提示重启 supervisor |
 
-文件读取失败（缺字段/非 JSON）按「旧版 supervisor 进程」处理——打 WARNING，不中断 daemon 主流程。
+文件读取失败（缺字段/非 JSON）按「旧版 supervisor 进程」处理：打 WARNING，不中断 daemon 主流程。
 
 ### stale_code_selfheal（代码陈旧自愈）
 
-本项目是自我开发的，daemon 进程持有的是启动时刻的代码副本——代码落地后进程内逻辑不自动更新，「代码陈旧」是常态而非异常。本配置节控制陈旧状态下的空闲感知自动重启：
+本项目是自我开发的，daemon 进程持有的是启动时刻的代码副本，代码落地后进程内逻辑不自动更新，「代码陈旧」是常态而非异常。本配置节控制陈旧状态下的空闲感知自动重启：
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
@@ -384,9 +384,9 @@ stale_code_selfheal:
   self_triggered_threshold: 3         # 连续自触发重启周期达 3 次 → critical 告警
 ```
 
-语义：daemon 每 30s 检测点比对 `fenixd.py` + `core/**/*.py` 的 mtime 与进程启动 baseline，命中即置「陈旧」持续状态，除日志 WARNING 外写一条 `signal_type: stale_code`、`severity: warning` 的 escalation 告警（写入即自动标记已处理，不进人工告警横幅/待处理队列，仅运维记录页可见；状态边沿触发，单周期内不重复堆积）。当 陈旧为真 + `enabled: true` + 项目受 supervisor 托管 + 连续空闲达到 `idle_confirm_seconds`（空闲 = 无活跃 agent run（`pm_engine._active_runs` 与 `agent_runner._running_agents` 双源，后者覆盖不占 `_active_runs` 的在飞评审 run）且无 admin 处置在途任务）时，daemon touch `.fenix/restart_request`，supervisor 执行优雅重启使新代码生效；重启后新 baseline 刷新，陈旧状态自然解除。任一活跃信号出现立即清零空闲计时。未受托管的项目（`unmanaged`）不自愈——`restart_request` 无人消费，写它只会制造死信，此时仅维持陈旧告警，等待经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管。自动重启引入的新代码若无法启动，supervisor 会在连续 3 次启动后 60 秒内崩溃时熔断停止拉起并落 critical 告警，不会无限重启（见[保障机制](../guides/07-governance-safeguards.md#代码陈旧自愈与启动失败熔断)）。
+语义：daemon 每 30s 检测点比对 `fenixd.py` + `core/**/*.py` 的 mtime 与进程启动 baseline，命中即置「陈旧」持续状态，除日志 WARNING 外写一条 `signal_type: stale_code`、`severity: warning` 的 escalation 告警（写入即自动标记已处理，不进人工告警横幅/待处理队列，仅运维记录页可见；状态边沿触发，单周期内不重复堆积）。当 陈旧为真 + `enabled: true` + 项目受 supervisor 托管 + 连续空闲达到 `idle_confirm_seconds`（空闲 = 无活跃 agent run（`pm_engine._active_runs` 与 `agent_runner._running_agents` 双源，后者覆盖不占 `_active_runs` 的在飞评审 run）且无 admin 处置在途任务）时，daemon touch `.fenix/restart_request`，supervisor 执行优雅重启使新代码生效；重启后新 baseline 刷新，陈旧状态自然解除。任一活跃信号出现立即清零空闲计时。未受托管的项目（`unmanaged`）不自愈：`restart_request` 无人消费，写它只会制造死信，此时仅维持陈旧告警，等待经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管。自动重启引入的新代码若无法启动，supervisor 会在连续 3 次启动后 60 秒内崩溃时熔断停止拉起并落 critical 告警，不会无限重启（见[保障机制](../guides/07-governance-safeguards.md#代码陈旧自愈与启动失败熔断)）。
 
-**重启冷却与自触发识别**（`cooldown_*` / `self_triggered_*` 五键，`evo-stale-selfheal-restart-cooldown`）：每次自愈重启都会向 `.fenix/restart_history.jsonl` 追加一条 `{"ts", "self_triggered", "self_triggered_streak"}`（超 24 小时的条目在检测点自动清理）。触发重启前先查冷却：`cooldown_window_seconds`（缺省 1800s）窗口内自愈重启次数 ≥ `cooldown_threshold`（缺省 3），**或**冷却锁存未到期（自首次进入冷却起 `cooldown_duration_seconds`，缺省 600s——锁存期内即使窗口计数因条目老化回落仍保持冷却）→ 跳过触发并清零空闲计时，首次进入时落一条 `signal_type: stale_selfheal_cooldown`、`severity: warning` 的 escalation 告警（边沿一次，不逐周期堆积）。此外，距上次自愈重启不足 `self_triggered_window_seconds`（缺省 300s）又检测到陈旧再现时判为**自触发型陈旧**：只记一条 WARNING、不写 `restart_request`（此刻重启只会延长循环），该重启周期被标记为自触发，窗口过期后由后续周期照常收尾（同一段连续空闲即触发），并按持久化规则累计 `self_triggered_streak`（窗口内延续 → streak + 1；过期重启 → 归零），streak 达 `self_triggered_threshold`（缺省 3）时升 `signal_type: stale_selfheal_loop`、`severity: critical` 告警，交人工判断是否为 evo run / 代码更新循环。冷却与自触发**无独立开关**：整体关闭即 `enabled: false`。
+**重启冷却与自触发识别**（`cooldown_*` / `self_triggered_*` 五键，`evo-stale-selfheal-restart-cooldown`）：每次自愈重启都会向 `.fenix/restart_history.jsonl` 追加一条 `{"ts", "self_triggered", "self_triggered_streak"}`（超 24 小时的条目在检测点自动清理）。触发重启前先查冷却：`cooldown_window_seconds`（缺省 1800s）窗口内自愈重启次数 ≥ `cooldown_threshold`（缺省 3），**或**冷却锁存未到期（自首次进入冷却起 `cooldown_duration_seconds`，缺省 600s，锁存期内即使窗口计数因条目老化回落仍保持冷却）→ 跳过触发并清零空闲计时，首次进入时落一条 `signal_type: stale_selfheal_cooldown`、`severity: warning` 的 escalation 告警（边沿一次，不逐周期堆积）。此外，距上次自愈重启不足 `self_triggered_window_seconds`（缺省 300s）又检测到陈旧再现时判为**自触发型陈旧**：只记一条 WARNING、不写 `restart_request`（此刻重启只会延长循环），该重启周期被标记为自触发，窗口过期后由后续周期照常收尾（同一段连续空闲即触发），并按持久化规则累计 `self_triggered_streak`（窗口内延续 → streak + 1；过期重启 → 归零），streak 达 `self_triggered_threshold`（缺省 3）时升 `signal_type: stale_selfheal_loop`、`severity: critical` 告警，交人工判断是否为 evo run / 代码更新循环。冷却与自触发**无独立开关**：整体关闭即 `enabled: false`。
 
 **悬空超时**（`max_dangling_seconds`，缺省 14400 秒 = 4 小时，`0` = 关闭）：陈旧为真却长期等不到空闲窗口（悬空）超过该阈值时，不再等全空闲、直接走规划性重启，并落 `stale_code_dangling_timeout` 告警（warning 级，进人工待处理视图，60 分钟去重）。
 
@@ -412,7 +412,7 @@ self_evolution:
 
 ### admin.code_review（周期性代码审查）
 
-设置页「质量」页签的开关（`add-code-review-agent-and-quality-tab`；2026-09-19 从项目页「代码审查」分面迁来——分面只保留结果展示与手动触发）：开启后默认与每日自省**同时点**触发 `code-review` agent（触发时点 `run_at` 缺省回退 `admin.self_review.run_at`，显式配置可错峰，`add-code-review-run-at`），审查窗口内开发 SPEC 的**产品代码**质量（框架侧 manifest 已排除测试/manifest 外文档/构建产物），问题沉淀到独立台账 `.fenix/code-review/items.jsonl`，并在项目页「代码审查」分面以可复选表格呈现（支持一键生成修复 SPEC `fix-cr-<slug>`）。审查窗口与自省**同源**：`window_start` 取 `.fenix/self_review_state.json` 的 `last_run_at`（首跑/旧格式回退 `now - 24h`），即周期口径 = `admin.self_review.run_at` 时点，二者永远同窗口、不引入漂移。该同源口径限定 `scope: window`（缺省）档——`scope: full` 全仓审查不设窗口。审查路径为两步：先 `ocr scan`（**全文件扫描**，非 diff-based 的 `ocr review`）批量扫描，再由各子代理**分片直写** `out-<run_id>-b<N>.jsonl`（每批一个分片文件，读侧一律按 N 升序聚合消费，主产物 `out-<run_id>.jsonl` 仅作兜底）；产物缺失或零有效行时整轮判失败（`repo-code-review-gate`）。
+设置页「质量」页签的开关（`add-code-review-agent-and-quality-tab`；2026-09-19 从项目页「代码审查」分面迁来，分面只保留结果展示与手动触发）：开启后默认与每日自省**同时点**触发 `code-review` agent（触发时点 `run_at` 缺省回退 `admin.self_review.run_at`，显式配置可错峰，`add-code-review-run-at`），审查窗口内开发 SPEC 的**产品代码**质量（框架侧 manifest 已排除测试/manifest 外文档/构建产物），问题沉淀到独立台账 `.fenix/code-review/items.jsonl`，并在项目页「代码审查」分面以可复选表格呈现（支持一键生成修复 SPEC `fix-cr-<slug>`）。审查窗口与自省**同源**：`window_start` 取 `.fenix/self_review_state.json` 的 `last_run_at`（首跑/旧格式回退 `now - 24h`），即周期口径 = `admin.self_review.run_at` 时点，二者永远同窗口、不引入漂移。该同源口径限定 `scope: window`（缺省）档，`scope: full` 全仓审查不设窗口。审查路径为两步：先 `ocr scan`（**全文件扫描**，非 diff-based 的 `ocr review`）批量扫描，再由各子代理**分片直写** `out-<run_id>-b<N>.jsonl`（每批一个分片文件，读侧一律按 N 升序聚合消费，主产物 `out-<run_id>.jsonl` 仅作兜底）；产物缺失或零有效行时整轮判失败（`repo-code-review-gate`）。
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
@@ -429,15 +429,15 @@ admin:
     max_files: 500      # 审查 manifest 上限（正整数）：大仓全量审查超限截断，避免耗时过长/烧钱
 ```
 
-- `enabled` 只管**周期调度**（与 `admin.self_review.enabled` 同语义）：关闭时到达自省时点不派发 code-review run、不写任何产物；项目页「代码审查」分面的**手动触发**按钮（全仓库审查 / 当期提交审查）**不受此开关约束**——用户显式点击即执行（写 `.fenix/code_review_request.json` 文件信号，daemon 未受 supervisor 托管时拒绝并以明确文案返回）。
+- `enabled` 只管**周期调度**（与 `admin.self_review.enabled` 同语义）：关闭时到达自省时点不派发 code-review run、不写任何产物；项目页「代码审查」分面的**手动触发**按钮（全仓库审查 / 当期提交审查）**不受此开关约束**：用户显式点击即执行（写 `.fenix/code_review_request.json` 文件信号，daemon 未受 supervisor 托管时拒绝并以明确文案返回）。
 - 手动触发无运行中审查时返回受理；已有审查在跑时返回 409「已有审查在进行中」。
 - 模型链：`agents.models.code-review` → `agents.models.self-review` → `agents.models.administrator` → `admin.agent_model` → 默认网关。
 - token 归账到 `.fenix/cost/code_review_tokens.json`（与每日自省同结构，不写 STATE）。
-- `stall_alert_minutes`（缺省 15）：审查 run 事中「零进度」停滞告警阈值——超时无产物进展即告警（`core/code_review.py` 的 `check_progress_stall`），非法值回退缺省。
+- `stall_alert_minutes`（缺省 15）：审查 run 事中「零进度」停滞告警阈值，超时无产物进展即告警（`core/code_review.py` 的 `check_progress_stall`），非法值回退缺省。
 
 ### admin.code_review_fix（自动修复代码问题）
 
-设置页「质量」页签「代码质量」卡片内「周期性代码审查」**下方**的「自动修复代码问题」开关（`add-code-review-auto-fix`）：开启后把代码审查台账 `.fenix/code-review/items.jsonl` 的 `open` 条目按批（`batch_size` 条/批，缺省 20）派 `code-fix` agent 在独立 worktree 内修复并提交，框架在该 worktree 上跑回归（`verify.yaml` regression 段；首轮全量、定向重试轮只重跑失败子集），通过才 merge-back 主树并把该批 `fixed` 条目置 `resolved`；随后自驱动推进下一批直至无 `open` 条目。两路激活：审查 run 收尾（本轮产生新 `open` 条目时立即触发）+ full scan 周期兜底（间隔 `schedule.poll_interval_minutes`，缺省 30 分钟——该键为全局兜底扫描间隔，非 code-fix 专属键；覆盖 daemon 重启后续做）。幂等守卫：开关关闭 / 已有 `code-fix` 在跑 / 无 `open` 条目时不投递。
+设置页「质量」页签「代码质量」卡片内「周期性代码审查」**下方**的「自动修复代码问题」开关（`add-code-review-auto-fix`）：开启后把代码审查台账 `.fenix/code-review/items.jsonl` 的 `open` 条目按批（`batch_size` 条/批，缺省 20）派 `code-fix` agent 在独立 worktree 内修复并提交，框架在该 worktree 上跑回归（`verify.yaml` regression 段；首轮全量、定向重试轮只重跑失败子集），通过才 merge-back 主树并把该批 `fixed` 条目置 `resolved`；随后自驱动推进下一批直至无 `open` 条目。两路激活：审查 run 收尾（本轮产生新 `open` 条目时立即触发）+ full scan 周期兜底（间隔 `schedule.poll_interval_minutes`，缺省 30 分钟；该键为全局兜底扫描间隔，非 code-fix 专属键；覆盖 daemon 重启后续做）。幂等守卫：开关关闭 / 已有 `code-fix` 在跑 / 无 `open` 条目时不投递。
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
@@ -455,26 +455,26 @@ admin:
 ```
 
 - `enabled` 缺省 `false`：关闭时不选批、不派 run、不写进度文件（全链路零动作），旧配置零迁移。
-- `targeted_regression`（缺省 `true`，`add-codefix-affinity-batching`）：批收尾回归的两段式口径——true 时链内非末批走「首轮全量 + 失败子集定向重试」、末批恒全量兜底；false 退化为每批恒全量。设置页「质量」页签可编辑。
-- `night_quiet_window`（缺省 `"03:00-03:15,04:15-04:45"`）：静默窗命中时 code-fix 批收尾守卫、周期代码审查顺延、admin 唤起避让与自进化避让共用同一解析器——多窗以逗号/分号分隔，`off`/空串关闭；YAML-only，无设置页入口。
-- 回归契约缺失的 **fail-closed**：项目 `verify.yaml` 无有效 `regression` 段时本批不合回、不派 run——契约整体缺失发 `verify_contract_missing` 信号、仅缺段发 `verify_regression_missing` 信号，复用既有 AI 起草通道（administrator 起草/补段后下一轮 full scan 自动续做）；进度记 `phase=blocked` 与原因。
-- 回归失败处置（定向重试）：首轮回归不通过后，在同一 worktree 内定向重试最多 `targeted_retry_max`（缺省 3）轮，每轮只重跑本轮失败用例子集（失败用例 → 源码行映射失败时 fail-closed 回全量重跑；prompt 注入失败用例摘要）；耗尽后该批**现场即弃**——worktree cleanup + 放锁，不再保留现场待人工——并把该批条目写入失败保留集合（`.fenix/code-review/fix-failed.json`）防止重复派发。新 code-fix 链启动时自动释放预算内（`fail_count < FAIL_RETRY_MAX`，即 3）的失败条目重新入池重试；达到上限的条目保持跳过，一次性告警并在 `.fenix/todo.md` 登记待清理项。
-- 批内零有效修复（产物行全 `skipped` 或分支无提交）MUST NOT 合回、不核销——防「空跑白洗 resolved」。
+- `targeted_regression`（缺省 `true`，`add-codefix-affinity-batching`）：批收尾回归的两段式口径：true 时链内非末批走「首轮全量 + 失败子集定向重试」、末批恒全量兜底；false 退化为每批恒全量。设置页「质量」页签可编辑。
+- `night_quiet_window`（缺省 `"03:00-03:15,04:15-04:45"`）：静默窗命中时 code-fix 批收尾守卫、周期代码审查顺延、admin 唤起避让与自进化避让共用同一解析器：多窗以逗号/分号分隔，`off`/空串关闭；YAML-only，无设置页入口。
+- 回归契约缺失的 **fail-closed**：项目 `verify.yaml` 无有效 `regression` 段时本批不合回、不派 run：契约整体缺失发 `verify_contract_missing` 信号、仅缺段发 `verify_regression_missing` 信号，复用既有 AI 起草通道（administrator 起草/补段后下一轮 full scan 自动续做）；进度记 `phase=blocked` 与原因。
+- 回归失败处置（定向重试）：首轮回归不通过后，在同一 worktree 内定向重试最多 `targeted_retry_max`（缺省 3）轮，每轮只重跑本轮失败用例子集（失败用例 → 源码行映射失败时 fail-closed 回全量重跑；prompt 注入失败用例摘要）；耗尽后该批**现场即弃**（worktree cleanup + 放锁，不再保留现场待人工），并把该批条目写入失败保留集合（`.fenix/code-review/fix-failed.json`）防止重复派发。新 code-fix 链启动时自动释放预算内（`fail_count < FAIL_RETRY_MAX`，即 3）的失败条目重新入池重试；达到上限的条目保持跳过，一次性告警并在 `.fenix/todo.md` 登记待清理项。
+- 批内零有效修复（产物行全 `skipped` 或分支无提交）MUST NOT 合回、不核销，防「空跑白洗 resolved」。
 - `code-fix` agent 模型链复用 code-review 的 LLM 配置：`agents.models.code-fix` → `agents.models.code-review` → `agents.models.self-review` → `agents.models.administrator` → 默认网关（缺省即与 code-review 同源，显式配 `code-fix` 可独立覆盖）。
 - 进度落 `.fenix/code-review/fix-progress.json`，项目页「代码审查」分面经 `GET /api/code-review/fix-progress` 呈现「已处理 done/total 条」进度条。
 - **批内并行**：同批条目 ≤ 4 个并行修复，单写者落盘分片（`out-<run_id>-b<N>.jsonl`），协议为纯提示词约束（`core/code_fix.py`）。
-- **WIP defer 台账**：批修复完成但撞上主树 WIP 重叠无法 merge-back 时，条目登记 `.fenix/code-review/fix-deferred.json`（worktree / branch / tip_sha / item_ids / fixed_ids / defer_count / first_deferred_at / last_overlap 八字段）；双门预算——defer 累计 90 分钟（`DEFER_BUDGET_SECONDS`）或 6 次（`DEFER_RETRY_MAX`）先到为准，超限一次性告警转人工。defer 是**零预算语义**：不入失败档案、不烧 fail_count。
+- **WIP defer 台账**：批修复完成但撞上主树 WIP 重叠无法 merge-back 时，条目登记 `.fenix/code-review/fix-deferred.json`（worktree / branch / tip_sha / item_ids / fixed_ids / defer_count / first_deferred_at / last_overlap 八字段）；双门预算：defer 累计 90 分钟（`DEFER_BUDGET_SECONDS`）或 6 次（`DEFER_RETRY_MAX`）先到为准，超限一次性告警转人工。defer 是**零预算语义**：不入失败档案、不烧 fail_count。
 - **占用者协调**：defer 期间订阅占用分支的在飞 run 终态（subscriber=`code-fix-defer:<branch>`），占用者收工即自动重试 merge-back；无主 WIP 按 `admin.mergeback_wip_orphan_grace_minutes`（缺省 30 分钟）宽限后升级 major 告警。
 - **选批 WIP 预检**：选批时预检候选条目路径与主树未提交改动（WIP）的重叠，重叠条目本批跳过，不派注定失败的批（`_wip_overlap_at_select`）。
 - **批失败自愈**：批失败登记 `.fenix/code-review/fix-failed.json` 的 fail_count 预算，达 3 次（`FAIL_RETRY_MAX`）一次性告警转人工；墓碑跨链续增（同条目换链不清零），新链自动释放预算内的旧记录。
 - **salvage 兜底**：修复代码已提交但收尾流程异常时，自动提交兜底（`_salvage_commit`）保全已完成修复，不整批蒸发。
-- **LLM 拒绝出口**：code-fix 判定条目不值得修时可按固定理由拒绝——仅 `false_positive` / `not_worth_fixing` 两种理由（`IGNORE_ELIGIBLE_SKIP_REASONS` 白名单）会把条目置 `ignored` 终态；其他拒绝理由不核销条目。
-- **手动整链授权**：项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记——手动触发的链不受周期开关约束，按一次完整链执行（fenixd 主循环消费请求信号）。
+- **LLM 拒绝出口**：code-fix 判定条目不值得修时可按固定理由拒绝：仅 `false_positive` / `not_worth_fixing` 两种理由（`IGNORE_ELIGIBLE_SKIP_REASONS` 白名单）会把条目置 `ignored` 终态；其他拒绝理由不核销条目。
+- **手动整链授权**：项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记，手动触发的链不受周期开关约束，按一次完整链执行（fenixd 主循环消费请求信号）。
 - **回归一键转台账**：测试回归分面「自动修复回归问题」把异常用例按 `regression-` 前缀转 code-fix 台账（category: regression-failure / error / long-test / timeout；超时条目锚定 `verify.yaml` 的 regression 配置），复发指纹自动重开（reopen）。
 
 ### admin.regression（周期性全量回归）
 
-设置页「质量」页签的开关（`add-test-regression-tab`）：开启后与每日自省**同周期**（`admin.self_review.run_at` 时点）自动执行一次全量回归，结果落到 `.fenix/regression/last-run.json`，供项目页「测试回归」分面展示。**前置条件**：项目 `.fenix/verify.yaml` 须有有效 `regression` 段（见下节）——无段时周期检查点跳过（reason: not_configured），不会派发空跑。同自然日防重（独立状态文件 `.fenix/regression/state.json` 的 `last_run_date`，不复用自省/code-review 的防重状态）；与 implementer 收尾的全量套件互斥（抢占 `bin/run_full_suite.py` 的同一把主机级锁 `.fenix/full-suite.lock`，等待上限 600s，拿不到即放弃本次并记日志——同一主机同一时刻只跑一套完整测试）。
+设置页「质量」页签的开关（`add-test-regression-tab`）：开启后与每日自省**同周期**（`admin.self_review.run_at` 时点）自动执行一次全量回归，结果落到 `.fenix/regression/last-run.json`，供项目页「测试回归」分面展示。**前置条件**：项目 `.fenix/verify.yaml` 须有有效 `regression` 段（见下节），无段时周期检查点跳过（reason: not_configured），不会派发空跑。同自然日防重（独立状态文件 `.fenix/regression/state.json` 的 `last_run_date`，不复用自省/code-review 的防重状态）；与 implementer 收尾的全量套件互斥（抢占 `bin/run_full_suite.py` 的同一把主机级锁 `.fenix/full-suite.lock`，等待上限 600s，拿不到即放弃本次并记日志；同一主机同一时刻只跑一套完整测试）。
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
@@ -486,13 +486,13 @@ admin:
     enabled: false      # 是否启用周期性全量回归（缺省 false；手动触发不受此开关约束）
 ```
 
-- `enabled` 只管**周期调度**（与 `admin.code_review.enabled` 同语义）：关闭时到达自省时点不派发、不写任何产物；项目页「测试回归」分面的**手动触发**按钮（「立即执行全量回归」）**不受此开关约束**——用户显式点击即执行（写 `.fenix/regression_request.json` 文件信号，daemon 未受 supervisor 托管时拒绝；项目未配置 regression 段时返回 400「该项目未配置全量回归」）。
+- `enabled` 只管**周期调度**（与 `admin.code_review.enabled` 同语义）：关闭时到达自省时点不派发、不写任何产物；项目页「测试回归」分面的**手动触发**按钮（「立即执行全量回归」）**不受此开关约束**：用户显式点击即执行（写 `.fenix/regression_request.json` 文件信号，daemon 未受 supervisor 托管时拒绝；项目未配置 regression 段时返回 400「该项目未配置全量回归」）。
 - 周期性回归与每日自省同周期但**不依赖自省状态**：回归检查点独立判定 run_at 时点与独立防重，与自省/code-review 的先后顺序不敏感。
 - 回归命令在项目根执行（cwd=项目根），超时自动中止整个进程组（`start_new_session= True` 形态，仅杀直接子进程会让 shell 派生的测试森林存活）。
 
 ### verify.yaml 的 regression 段（全量回归执行声明）
 
-`.fenix/verify.yaml` 顶层可选 `regression` 段声明项目全量回归如何执行与如何解析结果（框架为通用开发框架，命令形态与测试目录由项目声明，框架只认 JUnit XML——跨语言事实标准：pytest `--junit-xml`、jest-junit、go-junit-report、maven-surefire 均可产出）：
+`.fenix/verify.yaml` 顶层可选 `regression` 段声明项目全量回归如何执行与如何解析结果（框架为通用开发框架，命令形态与测试目录由项目声明，框架只认 JUnit XML，跨语言事实标准：pytest `--junit-xml`、jest-junit、go-junit-report、maven-surefire 均可产出）：
 
 ```yaml
 regression:
@@ -583,7 +583,7 @@ hooks:
 | command | — | shell 必填 | 以 `bash -c` 在项目根执行的命令 |
 | message | `[fenix] hook: {spec} {event}` | commit/commit-push 可选 | 提交信息模板，变量 `{spec}`/`{event}`，未知变量原样保留 |
 | timeout_seconds | webhook 10 / shell 60 | 正数 | webhook 请求超时 / shell 执行超时（超时强制终止） |
-| target | `fenix-dashboard` | restart-dashboard 可选 | legacy 键（tmux 会话名，承载退役后不再消费；类型校验保留——非字符串按配置非法拦截） |
+| target | `fenix-dashboard` | restart-dashboard 可选 | legacy 键（tmux 会话名，承载退役后不再消费；类型校验保留，非字符串按配置非法拦截） |
 
 #### 七种动作
 
@@ -623,7 +623,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 
 ## 分级合并与热更新
 
-配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成——模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
+配置分两级：用户级 `~/.fenix/config.yaml` 是所有项目共享的基础配置（全新安装时由 `install.sh` / `install.ps1` 从框架模板 `.fenix/config.user.template.yaml` 自动生成，模板只含注释文档、不固化默认值，未写出的键由代码默认值兜底；文件已存在时重跑安装器不会覆盖）；项目级 `<项目根>/.fenix/config.yaml`（由 `fenix-init` 生成）覆盖用户级的同名键。合并是键级的 deep merge，项目级只覆盖自己声明的键，而不是整块替换用户级配置。
 
 热更新方面，大部分调度/预算键约 30 秒后自动生效（daemon 热加载配置）；需重启生效的键在下表中逐键标注。
 
@@ -654,7 +654,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 | 系统·瞬断治理 | agents.transient_backoff_schedule / agents.transient_redispatch_delay_seconds / agents.transient_break_threshold / agents.transient_break_window_seconds / agents.transient_break_cooldown_seconds |
 | 自进化 | stale_code_selfheal.enabled / stale_code_selfheal.idle_confirm_seconds（第一张卡片「代码陈旧自愈」）；self_evolution.auto_accept / self_evolution.max_items_per_run / self_evolution.spec_run_at（第二张卡片「建议改进项」，全局用户级键） |
 | 仲裁 | arbiter.enabled（全局决策者车道开关；处置链设置在本页签内堆叠呈现） |
-| 界面 | （无配置键：合并页签——主题偏好存浏览器 localStorage `fenix.theme`（三档 system/light/dark、缺省跟随系统；嵌入 dsh web 时跟随宿主并锁定，见 Dashboard 操作手册主题章节）；语言偏好存 localStorage `fenix.locale`（三档 system/zh-CN/en-US、缺省跟随系统；即时生效无需刷新，未翻译文案回退中文） |
+| 界面 | （无配置键：合并页签，主题偏好存浏览器 localStorage `fenix.theme`（三档 system/light/dark、缺省跟随系统；嵌入 dsh web 时跟随宿主并锁定，见 Dashboard 操作手册主题章节）；语言偏好存 localStorage `fenix.locale`（三档 system/zh-CN/en-US、缺省跟随系统；即时生效无需刷新，未翻译文案回退中文） |
 | Hook | hooks.global / hooks.specs.<spec 名>（两级订阅，见 [hooks](#hooks)） |
 | （不经设置页，YAML-only） | agents.timeout_overrides.*（按角色超时覆盖）/ agents.impl_run_budget_max / agents.verify_redo_budget / agents.run_stall_budget_enabled / agents.run_stall_budget_stalls / agents.run_stall_budget_window_minutes / agents.transient_unseal_backoff_base_seconds / agents.transient_unseal_backoff_max_seconds / agents.transient_unseal_probe_window_seconds / agents.transient_unseal_stable_window_seconds / agents.transient_unseal_release_stagger_seconds / stale_code_selfheal.max_dangling_seconds / admin.code_review.scope / admin.review_stall_minutes / admin.mergeback_wip_orphan_grace_minutes / verify.impl_code_review_lane_timeout_sec / admin.code_review_fix.night_quiet_window / knowledge.no_conflict_exempt / knowledge.escalate_after_rounds / knowledge.escalated_stale_days / knowledge.model |
 

@@ -41,7 +41,7 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix add "link:<repo>/dsh-bundle"
 DSH_HOME=$DSH_HOME dsh --profile fenix --dump-config | grep fenix
 ```
 
-**检查点**：`--dump-config` 输出可见三条 insert 与各覆盖条目。若只见 `fenix-model-config` 相关段而**无 `headless-runner` 段**，Bundle 未挂成——headless 加载器会无限等待（见故障处置 3.4）。
+**检查点**：`--dump-config` 输出可见三条 insert 与各覆盖条目。若只见 `fenix-model-config` 相关段而**无 `headless-runner` 段**，Bundle 未挂成：headless 加载器会无限等待（见故障处置 3.4）。
 
 ### 2. 配置切换
 
@@ -53,7 +53,7 @@ agent:
   dsh_profile: fenix    # 缺省 fenix（Bundle README 约定名）
   # dsh_home: /path     # 可选；缺省空 = 继承进程环境。DSH_HOME 隔离部署由此键指定
   # dsh_api: anthropic-messages
-  #                     # 可选；provider 链指向 Anthropic 端点（baseurl 含 /anthropic）时必配——
+  #                     # 可选；provider 链指向 Anthropic 端点（baseurl 含 /anthropic）时必配，
   #                     # 缺省会以 OpenAI 形状请求该端点，协议错配即 TRANSPORT 断流（启动时有 WARNING 提示）
 ```
 
@@ -71,7 +71,7 @@ python3 bin/dsh_acceptance.py accept
 python3 bin/dsh_acceptance.py smoke
 ```
 
-**检查点**：三条均应成功且无 stderr 报错。此后 daemon 的每轮 dispatch 都会在前置段自动执行 `check_health()`——健康门不过该轮 fail-fast 换道处置，不会带病 spawn。
+**检查点**：三条均应成功且无 stderr 报错。此后 daemon 的每轮 dispatch 都会在前置段自动执行 `check_health()`，健康门不过该轮 fail-fast 换道处置，不会带病 spawn。
 
 ## 二、回切步骤（dsh → claude）
 
@@ -82,7 +82,7 @@ agent:
   harness: claude
 ```
 
-同样热载生效。**在飞 run 不受影响**：每个 run 的 adapter 在 dispatch 时解析并持有，在飞的 dsh run 会以 dsh 通道继续跑到收口，不会被配置切换打断——这是既有排水语义（planned-restart-drain 同源思路：配置切换只影响后续 dispatch，不截断在飞进程）。
+同样热载生效。**在飞 run 不受影响**：每个 run 的 adapter 在 dispatch 时解析并持有，在飞的 dsh run 会以 dsh 通道继续跑到收口，不会被配置切换打断：这是既有排水语义（planned-restart-drain 同源思路：配置切换只影响后续 dispatch，不截断在飞进程）。
 
 ### 2. 排水确认
 
@@ -104,13 +104,13 @@ ps -ef | grep "dsh.*headless" | grep -v grep
 DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 ```
 
-`agent.harness: dsh` 而 Bundle 未挂载时，dispatch 前置健康门会 fail-fast（check_health 报 Bundle 挂载探测失败并附修复指引），不会静默回退 claude——回切请务必改配置，不要只卸 Bundle。
+`agent.harness: dsh` 而 Bundle 未挂载时，dispatch 前置健康门会 fail-fast（check_health 报 Bundle 挂载探测失败并附修复指引），不会静默回退 claude；回切请务必改配置，不要只卸 Bundle。
 
 ## 三、故障处置
 
 ### 3.1 版本漂移（dsh 升级后健康门拒绝）
 
-**症状**：`check_health()` 报版本低于下限（如 `dsh 版本 '0.2.1' 低于最低兼容版本 0.2.2-rc.1`）。高于下限的版本（含更高 rc）不会再被门拦截——门只拒下限之下的漂移。
+**症状**：`check_health()` 报版本低于下限（如 `dsh 版本 '0.2.1' 低于最低兼容版本 0.2.2-rc.1`）。高于下限的版本（含更高 rc）不会再被门拦截，门只拒下限之下的漂移。
 
 **处置**：下限是设计决策（design D5：防事件流 schema 漂移，2026-11-26 白名单改下限制），不做配置豁免。按序操作：
 
@@ -124,20 +124,20 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 
 **处置**：
 
-1. 429 处置属 provider 链层既有机制（circuit/failover），验收车道超时不豁免限流失败——`accept --go` 证据里 `error` 带 429 形态的，先核对 provider 链配置（`llm.providers` 多路 failover）再重跑。
+1. 429 处置属 provider 链层既有机制（circuit/failover），验收车道超时不豁免限流失败：`accept --go` 证据里 `error` 带 429 形态的，先核对 provider 链配置（`llm.providers` 多路 failover）再重跑。
 2. 错峰：避开已知断供窗口（本仓部署每日 04:30 前后有网络断供窗口先例）重跑 `accept --go`。
-3. 假端点冒烟（smoke）不依赖真实凭据，429 与它无关——smoke 失败按产品缺陷排查。
+3. 假端点冒烟（smoke）不依赖真实凭据，429 与它无关，smoke 失败按产品缺陷排查。
 
 ### 3.3 投影异常（事件投影计数/坏事件非零）
 
-**症状**：run_metrics 里 projection 计数异常——`bad_events` 四分类（`json_parse_failed`/`json_shape_mismatch`/`unknown_type`/`over_limit_truncated`）任一非零，或 `events_received_unknown` 增长。
+**症状**：run_metrics 里 projection 计数异常：`bad_events` 四分类（`json_parse_failed`/`json_shape_mismatch`/`unknown_type`/`over_limit_truncated`）任一非零，或 `events_received_unknown` 增长。
 
 **处置**：
 
 1. 先取原始事件 dump 旁路对账：`<project>/.fenix/runs/<run_id>.dsh-events.jsonl`（投影层的输入真相源）。
 2. `unknown_type` 非零 → dsh 版本事件 schema 漂移（新事件类型未入词表）：核对 dsh 版本是否仍在白名单，漂移即回 3.1 处置。
 3. `json_parse_failed` / `json_shape_mismatch` 非零 → 事件流截断/污染，或出现合法 JSON 但非对象的行（标量/数组）：单发偶发可重跑观察；连续复现按产品缺陷立案（附 dump 旁路文件）。
-4. 投影观测是旁路职责（计数失败不阻断投影），投影异常本身不判 run 失败，但验收判定（`evaluate_agent_lane`）会 fail-loud——验收报告第二节会如实呈现。
+4. 投影观测是旁路职责（计数失败不阻断投影），投影异常本身不判 run 失败，但验收判定（`evaluate_agent_lane`）会 fail-loud，验收报告第二节会如实呈现。
 
 ### 3.4 健康检查失败 / headless 挂起
 
@@ -186,7 +186,7 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 
 ## 五、验收报告模板
 
-脚本 `accept --go` 产出的报告与下述模板逐段同构（`render_report_md`）；假端点 smoke 报告同形，但第四节标注假端点证据栏。**翻转决策只认真实证据**——假端点证据与真实模型行为差异须以 `accept --go` 产出复核。
+脚本 `accept --go` 产出的报告与下述模板逐段同构（`render_report_md`）；假端点 smoke 报告同形，但第四节标注假端点证据栏。**翻转决策只认真实证据**：假端点证据与真实模型行为差异须以 `accept --go` 产出复核。
 
 ```markdown
 # dsh 通道验收报告（accept）

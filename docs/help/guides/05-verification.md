@@ -28,7 +28,7 @@ sequenceDiagram
     JUDGE->>PM: verified / bug-found
 ```
 
-整条流水线由 PM Engine 编排三个阶段。阶段 1 由 planner-plan 读取 verify.yaml 契约，生成 test_scenarios.json 场景清单；阶段 2 由 VerifyEngine 依次执行 prepare（构建）、serve（启动被测实例）、注入 BASE_URL，再逐场景执行并截图，产出验证报告；阶段 3 由 planner-judge 做门禁判定，先核应用可达性与报告完整性，再给出 verified 或 bug-found 的结论。注意出题时机：spec 进入 `ready` 时框架即**并行触发** planner-plan 出题（与实现车道并行在飞，产物标记 `parallel_plan.json`），并非等 `implemented` 之后才串行出题——实现收工时场景计划往往已就绪。
+整条流水线由 PM Engine 编排三个阶段。阶段 1 由 planner-plan 读取 verify.yaml 契约，生成 test_scenarios.json 场景清单；阶段 2 由 VerifyEngine 依次执行 prepare（构建）、serve（启动被测实例）、注入 BASE_URL，再逐场景执行并截图，产出验证报告；阶段 3 由 planner-judge 做门禁判定，先核应用可达性与报告完整性，再给出 verified 或 bug-found 的结论。注意出题时机：spec 进入 `ready` 时框架即**并行触发** planner-plan 出题（与实现车道并行在飞，产物标记 `parallel_plan.json`），并非等 `implemented` 之后才串行出题，实现收工时场景计划往往已就绪。
 
 ## verify.yaml 契约
 
@@ -88,11 +88,11 @@ ready:
 
 1. **admin 裁决**：冻结文件损坏、或修复新增了可交互元素导致覆盖缺口时，框架不自动重排，而是升级「场景计划争议」呼叫 admin 处置（扩展场景 / 声明纯展示）；
 2. **人工重置**：删除冻结文件即批准重新出题（下一轮验证走完整 planner 设计流程）；
-3. **契约版本迁移（自动）**：冻结集条目带 `contract_version` 版本戳（当前 v2：web 场景必含 `navigate` 步骤）；低版本旧集加载时由框架自动迁移——以被测实例地址合成缺失的 `navigate` 步骤插入首位（迁移后写回盖新版本戳），无法合成时该场景转待重排、全部过时则回落重新出题，全程无需人工干预。
+3. **契约版本迁移（自动）**：冻结集条目带 `contract_version` 版本戳（当前 v2：web 场景必含 `navigate` 步骤）；低版本旧集加载时由框架自动迁移：以被测实例地址合成缺失的 `navigate` 步骤插入首位（迁移后写回盖新版本戳），无法合成时该场景转待重排、全部过时则回落重新出题，全程无需人工干预。
 
 ### 并行出题与 parallel_plan.json
 
-出题也可以并行（多路 planner 同时设计）。并行进度与仲裁记录在 `.fenix/verify-progress/<spec>/parallel_plan.json`，条目状态机为 dispatched → completed / failed / cancelled / frozen，全部落定后收敛为 consumed（`core/pm_engine/engine.py`）。某一路失败时其半成品会被隔离：场景文件改名 `.parallel-discarded` 并打 discarded 标记，让位后续重试——残缺场景集不会被当成冻结集消费。
+出题也可以并行（多路 planner 同时设计）。并行进度与仲裁记录在 `.fenix/verify-progress/<spec>/parallel_plan.json`，条目状态机为 dispatched → completed / failed / cancelled / frozen，全部落定后收敛为 consumed（`core/pm_engine/engine.py`）。某一路失败时其半成品会被隔离：场景文件改名 `.parallel-discarded` 并打 discarded 标记，让位后续重试，残缺场景集不会被当成冻结集消费。
 
 ## verdict 四分类与证据链
 
@@ -102,7 +102,7 @@ ready:
 |------|------|------|
 | **pass** | 场景全部通过 | → verified → done |
 | **fail + 报告完整** | 场景失败且验证报告有证据 | → bug-found（修复循环） |
-| **blocked-env** | 环境不可达/构建失败（非产品缺陷） | → 不判 bug-found，走两级豁免握手：级一判据（judge 前全批 blocked-env）判 inconclusive 进自动重验；级二判据（judge 后断言归因全 env）在 judge 采纳前拦截、不落 verified——首次命中即升级停车等人工；豁免放行以 admin 授予的 STATE 豁免为生效源 |
+| **blocked-env** | 环境不可达/构建失败（非产品缺陷） | → 不判 bug-found，走两级豁免握手：级一判据（judge 前全批 blocked-env）判 inconclusive 进自动重验；级二判据（judge 后断言归因全 env）在 judge 采纳前拦截、不落 verified（首次命中即升级停车等人工）；豁免放行以 admin 授予的 STATE 豁免为生效源 |
 | **inconclusive** | 证据不足（全批 blocked-env 或断言归因全 env 的重验轮） | → 自动回 implemented 重派新 attempt；重验计数达 `verify_engine.inconclusive_max_attempts`（缺省 2）或升级阈值 `verify_engine.inconclusive_escalate_attempts`（缺省 4）即写 `inconclusive_loop` SIGNAL 呼 admin 后停等人工（失败签名与上一轮相同时不等计数提前升级） |
 
 > 关键防伪机制：**构建失败/环境不可达绝不判 bug-found**，防止「验证没能发生」被当成「验证发现了缺陷」→ 派生伪 fix → 修复级联空烧 token。
@@ -111,14 +111,14 @@ ready:
 
 **你会看到什么**：验证连续多轮「没有产品缺陷却停在 testing」，SPEC 反复回到 implemented 重派新验证轮；或收到「inconclusive 循环」升级告警要求人工处置。
 
-机制（`core/pm_engine/verification/escalation.py`）：环境类失败（blocked-env / 证据不足）有两级豁免防线——
+机制（`core/pm_engine/verification/escalation.py`）：环境类失败（blocked-env / 证据不足）有两级豁免防线：
 
-- **级一（judge 前）**：整批场景全部 blocked-env 且无任何 fail/error 时，本轮不出 verdict、记为 inconclusive 并回 implemented 重派新验证 attempt。级一/级二共享同一计数 `_inconclusive_attempts`：计数未达上限（`verify_engine.inconclusive_max_attempts`，缺省 2）前静默重派；计数达上限、或达升级阈值（`verify_engine.inconclusive_escalate_attempts`，缺省 4）、或失败签名与上一轮相同（无新信息）时提前升级——写入 inconclusive_loop 信号并暂停自动重验。
-- **级二（judge 后）**：judge 结论采纳前做归因断言——无 product-bug / test-defect 归因、无 flaky / 未知归因、且至少一条 env 归因（按断言级归类）即**拦截 verified 并首次命中立即升级停车**（写 inconclusive_loop 信号呼叫人工：授予环境豁免 / 修订场景后重验 / 人工修环境后重验 / 放弃），不再自动重验；断言不满足（含 flaky 归因）则结论照常生效。
+- **级一（judge 前）**：整批场景全部 blocked-env 且无任何 fail/error 时，本轮不出 verdict、记为 inconclusive 并回 implemented 重派新验证 attempt。级一/级二共享同一计数 `_inconclusive_attempts`：计数未达上限（`verify_engine.inconclusive_max_attempts`，缺省 2）前静默重派；计数达上限、或达升级阈值（`verify_engine.inconclusive_escalate_attempts`，缺省 4）、或失败签名与上一轮相同（无新信息）时提前升级，写入 inconclusive_loop 信号并暂停自动重验。
+- **级二（judge 后）**：judge 结论采纳前做归因断言：无 product-bug / test-defect 归因、无 flaky / 未知归因、且至少一条 env 归因（按断言级归类）即**拦截 verified 并首次命中立即升级停车**（写 inconclusive_loop 信号呼叫人工：授予环境豁免 / 修订场景后重验 / 人工修环境后重验 / 放弃），不再自动重验；断言不满足（含 flaky 归因）则结论照常生效。
 
-**admin 放行守卫**：对 inconclusive 循环的豁免放行以 admin 授予的 spec 级 STATE 豁免（`_env_exemptions`）为生效源——覆盖全部 env 失败场景即放行；无 STATE 豁免时回退查 AdminStore 的 DISPOSITION 存量放行记录，且须过握手时效校验——放行记录的创建时间必须晚于本轮 inconclusive_loop 信号，陈旧的放行不复用（`_handle_env_exemption_handshake`）。放行被采纳后，本轮 report.json 会写入 `admin_disposition_backlink` 回链（信号类型 / 处置 id / 动作摘要），供审计对账。
+**admin 放行守卫**：对 inconclusive 循环的豁免放行以 admin 授予的 spec 级 STATE 豁免（`_env_exemptions`）为生效源：覆盖全部 env 失败场景即放行；无 STATE 豁免时回退查 AdminStore 的 DISPOSITION 存量放行记录，且须过握手时效校验，放行记录的创建时间必须晚于本轮 inconclusive_loop 信号，陈旧的放行不复用（`_handle_env_exemption_handshake`）。放行被采纳后，本轮 report.json 会写入 `admin_disposition_backlink` 回链（信号类型 / 处置 id / 动作摘要），供审计对账。
 
-**排查指引**：「verified 卡在 implemented 反复重验」通常不是死循环——先查 `.fenix/verify-progress/<spec>/` 下的 inconclusive_loop 信号与对应 admin 处置记录；有效放行落地后，下一轮验证即正常推进。
+**排查指引**：「verified 卡在 implemented 反复重验」通常不是死循环：先查 `.fenix/verify-progress/<spec>/` 下的 inconclusive_loop 信号与对应 admin 处置记录；有效放行落地后，下一轮验证即正常推进。
 
 ## 验证报告与修复循环
 
@@ -128,7 +128,7 @@ ready:
 
 ## fastlane 小缺陷轻量通道
 
-**你会看到什么**：验证只挂了 1 个场景，修复却没走「整轮重验」，而是很快合并一个小修复、只重验少数场景——这是 fastlane 在起作用。
+**你会看到什么**：验证只挂了 1 个场景，修复却没走「整轮重验」，而是很快合并一个小修复、只重验少数场景，这是 fastlane 在起作用。
 
 机制（`core/pm_engine/verification/fastlane.py`）：小缺陷允许 code-fix 在主树直接修复 + 子集重验，跳过完整流水线。准入三条件：
 
@@ -142,7 +142,7 @@ ready:
 
 **你会看到什么**：SPEC 弹出 `judge_rerun_cap` 人工升级，或被 blocked 并提示 judge 重裁决超限。
 
-机制（`core/pm_engine/verification/judge_gate.py`、`core/pm_engine/verification/verdict_evidence.py`）：judge 重裁决受两层预算约束——
+机制（`core/pm_engine/verification/judge_gate.py`、`core/pm_engine/verification/verdict_evidence.py`）：judge 重裁决受两层预算约束：
 
 - **轮内**：一轮验证里真实派发 judge ≤ 2 次（`_JUDGE_ROUND_MAX_REAL_DISPATCHES`），超出即停派并升级人工；证据扩充每轮 ≤ 1 次且不计入真实派发；命中 fast-track 复用既有 verdict 的不重复计数。
 - **spec 级**：整个 SPEC 生命周期 judge 重裁决最多 5 次（`_MAX_JUDGE_RERUNS`），超限 SPEC blocked 转人工；计数冻结后不因重启清零（`_judge_cap_frozen`）。

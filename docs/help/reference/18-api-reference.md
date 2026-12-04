@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
 
-Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。本篇与 [CLI 操作手册](04-cli.md)的边界：**本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP 接口**，面向浏览器与脚本直连；**CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本**，面向 agent 会话与命令行操作——两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
+Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。本篇与 [CLI 操作手册](04-cli.md)的边界：**本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP 接口**，面向浏览器与脚本直连；**CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本**，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
 
 ## 通用约定
 

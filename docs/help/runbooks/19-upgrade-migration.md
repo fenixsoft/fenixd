@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
 
-fenixd 框架的版本升级、配置与数据迁移、破坏性变更应对与回退的操作手册。初装流程不在本篇——全新部署见[部署手册](../install.md)；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
+fenixd 框架的版本升级、配置与数据迁移、破坏性变更应对与回退的操作手册。初装流程不在本篇（全新部署见[部署手册](../install.md)）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
 
 ## 升级路径速查
 
@@ -11,7 +11,7 @@ fenixd 框架的版本升级、配置与数据迁移、破坏性变更应对与�
 | 制品形态（框架根有 `VERSION` 文件） | 自动更新引擎：周期检查 → 一键应用 | Dashboard「自动更新」页签 / `bin/fenix_update.py` |
 | 源码形态（git clone） | 手动 `git pull` | 框架目录命令行 |
 
-形态判定：`read_framework_version` 读框架根 `VERSION` 文件，缺失/不可读即源码形态——「自动更新」页签会显示形态标识，源码形态不出现一键更新按钮。
+形态判定：`read_framework_version` 读框架根 `VERSION` 文件，缺失/不可读即源码形态：「自动更新」页签会显示形态标识，源码形态不出现一键更新按钮。
 
 ## 制品形态：自动更新标准流程
 
@@ -31,7 +31,7 @@ Dashboard 配置页「自动更新」页签展示当前/远端版本与最近检
 2. 存在在飞 run 时拒绝执行（等 run 完成再试）；
 3. 停全部服务化进程（各项目 daemon unit + dashboard unit）；
 4. 旧框架目录保留为同级 `fenixd.old-<时间戳>` 回滚副本；
-5. staging 原位就位——**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链全部继续有效；
+5. staging 原位就位（**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链全部继续有效）；
 6. 按逆序拉起全部服务。
 
 dsh-plugins 同步更新：新版解压到旧插件目录同级，各 CLI 可管理 profile 中指向旧目录的 fenix 插件自动重注册（非 fenix 插件零触碰）。
@@ -55,7 +55,7 @@ cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装
 
 ## 数据与配置迁移
 
-升级（换装）对数据的处理原则是**「原地保留、零迁移」**——没有数据搬迁步骤：
+升级（换装）对数据的处理原则是**「原地保留、零迁移」**，没有数据搬迁步骤：
 
 | 数据 | 位置 | 换装行为 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装
 
 ### 版本门冲突（peerDependencies）
 
-更新后若新插件与已装 dsh 版本门冲突，插件挂载失败会透出在更新结果中——**不做自动放行**，按指引显式接受风险后重装：
+更新后若新插件与已装 dsh 版本门冲突，插件挂载失败会透出在更新结果中，**不做自动放行**，按指引显式接受风险后重装：
 
 ```bash
 dsh plugin --profile <P> allow-version <pkg>@<version> --dsh-version <已装dsh版本> --accept-risk
@@ -98,7 +98,7 @@ dsh plugin --profile <P> allow-version <pkg>@<version> --dsh-version <已装dsh�
 ```bash
 # 1. 停服务（systemd 系统级承载实例；unit 名按 systemctl list-unit-files 'fenixd-*' 实查）
 systemctl stop 'fenixd-*.service' fenix-dashboard.service
-# 2. 换回旧版目录（当前框架根挪到一边，回滚副本改回原名——路径必须不变）
+# 2. 换回旧版目录（当前框架根挪到一边，回滚副本改回原名，路径必须不变）
 mv <框架根> <框架根>.update-failed-手工
 mv <框架根同级的 fenixd.old-<时间戳>> <框架根>
 # 3. 拉回服务

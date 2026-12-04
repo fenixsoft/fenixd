@@ -26,9 +26,9 @@
   （可更新判定；语义化数值比较，`v0.1.10 > v0.1.7`）；
 - `last_check_at` / `last_success_at`：最近一次尝试 / 最近一次全部成功的时刻（UTC）；
 - `last_error`：最近失败原因（成功时为 null）；
-- `failure_count` / `next_check_after`：连续失败计数与退避到期时刻——**退避窗内手动
-  检查不受限**，仅 daemon 周期检查被推迟；
-- `apply`：应用编排段——`phase`（`queued` 受理 / `running` 执行中 / `success` /
+- `failure_count` / `next_check_after`：连续失败计数与退避到期时刻（**退避窗内手动
+  检查不受限**，仅 daemon 周期检查被推迟）；
+- `apply`：应用编排段，含 `phase`（`queued` 受理 / `running` 执行中 / `success` /
   `failed`）、`stages`（阶段序列：下载→校验→staging→stop→swap→start→cleanup）、
   `failed_stage` + `error`（失败定位）、`rollback`（是否已回滚）。
 
@@ -40,7 +40,7 @@
 周期检查（24h）+ 手动检查远低于此面，连续触发通常是脚本高频轮询或出口 IP 共享配额。
 
 **处置**：等下一个小时窗（配额按整点刷新）；或配置 `update.mirror` 走镜像（仅替换制品
-下载前缀，API 域名不走镜像——限流属 API 面，镜像不缓解检查限流）。检查失败不影响
+下载前缀，API 域名不走镜像；限流属 API 面，镜像不缓解检查限流）。检查失败不影响
 已安装框架的任何行为。
 
 ### 检查失败：私库无凭证（401/404）
@@ -63,7 +63,7 @@ password=<your-token>
 EOT
 ```
 
-注意：配置 `update.mirror` **不**改变 API 查询域（仍查 api.github.com）——私库检查
+注意：配置 `update.mirror` **不**改变 API 查询域（仍查 api.github.com），私库检查
 必须有凭证，镜像只加速制品下载。
 
 ### 应用失败：在飞 run 拒绝（preflight）
@@ -104,14 +104,14 @@ Windows 上用 CLI（`python3 bin/fenix_update.py apply …`）触发更新，�
 spawn 后立即消失、无任何日志，而状态文件偶见 `already running`/`running` 残留。
 根因（2026-11-28 客户端实证）：Windows 触发方为编排进程挂 KILL_ON_JOB_CLOSE
 的 Job 对象（daemon 死亡联动子树自杀的守护语义），瞬时触发方（CLI 受理即退）
-退出时句柄表销毁，Job 联动把**编排进程自己**秒杀——守护语义误伤了一次性触发
+退出时句柄表销毁，Job 联动把**编排进程自己**秒杀：守护语义误伤了一次性触发
 形态。v0.2.3 起治本：spawn 时把 Job 句柄移交编排进程自持（`keep_job_after_parent`），
 触发方退出不再联动。旧版本规避：改用 dashboard 设置页「一键更新」（网页触发，
 dashboard 服务长存不触发联动）。
 
 **running 卡死的自愈（v0.2.4 起）**：编排进程被硬杀（含上述 ≤v0.2.2 联动秒杀、
 断电、kill -9）会让 `status.json` 的 apply 段永久停留 `running`，此前无豁免会
-永久拒绝重触发。v0.2.4 起 running 与 queued 同口径孤儿豁免——`started_at` 与
+永久拒绝重触发。v0.2.4 起 running 与 queued 同口径孤儿豁免：`started_at` 与
 `stages[-1].ts` 的较新者超过 2 小时（与编排锁陈旧宽限同源）即视为孤儿，重新
 触发「一键更新」直接放行接管；状态 API 同步透出 `apply_stale` 标志，UI 在
 进行中卡片上提示「疑似异常中断，可重新触发」。
@@ -130,7 +130,7 @@ Windows CLI 触发排障速查：
 配置了 `update.mirror` 时，每次检查（手动或周期）会对镜像形态的制品 URL 做
 1 字节 Range 探测（10s 超时）：探测失败**不阻断检查**、不改变可用性判定，只在
 状态里记 `mirror_warning`（`python3 bin/fenix_update.py status` 或 dashboard
-更新页 API 可见），提示「镜像源可能停服或路径不可用」——此时应用多半会在镜像
+更新页 API 可见），提示「镜像源可能停服或路径不可用」，此时应用多半会在镜像
 通道失败后自动回退直连，告警只是把故障面提前到检查阶段暴露。镜像为空（官方
 直连）时不探测，遗留告警自动清除。
 
@@ -159,15 +159,15 @@ update:
 
 | 镜像 | 配置值 | 结果 |
 |----|----|----|
-| ghfast.top | `https://ghfast.top/https://github.com` | **15.4s 下载完成（约 0.9MB/s），sha256 校验通过**——推荐 |
-| ghproxy.net | `https://ghproxy.net/https://github.com` | 小文件 7.4s 正常；大文件 180s 仅 5.3MB（约 30KB/s）——仅作备用 |
+| ghfast.top | `https://ghfast.top/https://github.com` | **15.4s 下载完成（约 0.9MB/s），sha256 校验通过**（推荐） |
+| ghproxy.net | `https://ghproxy.net/https://github.com` | 小文件 7.4s 正常；大文件 180s 仅 5.3MB（约 30KB/s），仅作备用 |
 | ghproxy.homeboyc.cn / github.akams.cn / gh.llkk.cc / kkgithub.com / bgithub.xyz | — | 403 / 404 / 超时，不可用 |
 
 注意三点：镜像只加速制品下载，API 检查（api.github.com）仍直连；镜像站属社区
 公益服务，随时可能停服（gh-proxy.com 已于 2026-10-13 停服），失效时在设置页
-改选「GitHub official」（或把 `update.mirror` 设为空串）即回直连——注意键
+改选「GitHub official」（或把 `update.mirror` 设为空串）即回直连，注意键
 缺失与空串语义不同（键缺失=缺省镜像）；镜像同时伺服制品与 sha256 文件
-（校验同源），对镜像本身不构成完整性防篡改——对供应链有要求时优先自建代理
+（校验同源），对镜像本身不构成完整性防篡改，对供应链有要求时优先自建代理
 或走可信出口。
 
 ## 更新中断后半换装态的人工恢复
@@ -210,7 +210,7 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
   **需要用户在场批准**）→ desktop-rebind → 清理 → 终验。全程日志在
   `rescue-<时间戳>.log`，结果摘要写 `rescue-result.md`。
 - **服务收编**：停/起面同时枚举 NSSM `fenixd-*` 项目服务（含未注册进
-  registry 的项目）一并停起——旧根被僵尸服务树锁住导致换装失败的场景
+  registry 的项目）一并停起，旧根被僵尸服务树锁住导致换装失败的场景
   由编排自身治本。
 - **关闭方式**：配置 `update.enabled: false`（设置页自动检查开关）同时
   停用自动检查与救援派生；环境变量 `FENIX_RESCUE_DISABLE=1` 可单独关
