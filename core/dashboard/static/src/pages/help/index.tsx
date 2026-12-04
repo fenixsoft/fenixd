@@ -6,19 +6,23 @@
  * 原 2026-11-04 整卡定高 + 正文 div 自滚形态已整体退役；目录列本体 sticky
  * 钉在标题带下缘不随页面滚走（2026-11-05 用户指令「菜单/目录不能滚走」）。
  * 移动端（<768px）：正文上方抽屉式目录切换（Drawer）。
+ * 桌面标题栏控件（revise-help-page-layout 1.1/1.2）：站内搜索框与「本页目录」
+ * 折叠按钮经统一标题栏 filters 槽位落位（常驻主题切换图标左侧）；右栏小节
+ * 目录默认收起（tocOpen 页内会话态，不持久化），按钮切换展开/收起。
  * URL query 同步当前文档：`?doc=<name>`，缺省 README.md，刷新/直链可还原。
  * 正文 mermaid 代码块动态 import 按需渲染；相对链接改为页内切换：
  * 纯文档名 → 切换文档；`doc.md#锚点` → 切换文档后滚动到小节；
  * `#锚点` → 当前文档页内滚动（heading 按 GitHub slug 规则注入 id）。
  */
 import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse, message } from 'antd';
-import { MenuOutlined, SearchOutlined, LikeOutlined, DislikeOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { MenuOutlined, SearchOutlined, UnorderedListOutlined, LikeOutlined, DislikeOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { PageContainer } from '@ant-design/pro-components';
 import { PageTitleBar } from '@/components/PageTitleBar';
+import { DshIconButton } from '@/components/DshIconButton';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AnchorHTMLAttributes, ComponentProps, ComponentType, ReactElement, ReactNode } from 'react';
 
@@ -890,6 +894,11 @@ export default function HelpPage() {
   // 目录仅一篇文档时依赖不变化，须靠此序号触发当前文档重新加载）
   const [docRetrySeq, setDocRetrySeq] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 本页目录折叠会话态（revise-help-page-layout 1.2/D2）：默认收起、不持久化
+  // （localStorage 不落键，刷新回默认收起；切换文档状态保留——按钮仍在，
+  // 右栏列随当前文档小节重建）。仅 hasDocToc 时按钮与列渲染，无 h2/h3 文档
+  // 两处均不出现
+  const [tocOpen, setTocOpen] = useState(false);
 
   // 跨文档锚点跳转：待滚动锚点暂存，内容就绪后消费（见下方 effect）。
   // 声明前置（code-review item 50dbe62365b5）：文档加载 effect 的错误分支会
@@ -1142,12 +1151,28 @@ export default function HelpPage() {
   return (
     <>
       {/* 统一标题栏声明（unified-page-title-bar 2.1）：standalone 顶栏承载，
-          embed 自动落内容区首行行壳位。站内搜索框经 filters 槽位落位
-          （revise-help-page-layout 1.1，正文头部独立行退役；位于常驻主题切换
-          图标左侧——standalone 顶栏 FiltersSlot 内 filters 先于 ThemeToggleButton） */}
+          embed 自动落内容区首行行壳位。站内搜索框与「本页目录」折叠按钮经
+          filters 槽位落位（revise-help-page-layout 1.1/1.2，正文头部独立行退役；
+          位于常驻主题切换图标左侧——standalone 顶栏 FiltersSlot 内 filters 先于
+          ThemeToggleButton，embed 行壳位本就无主题钮）。tooltip/aria 复用既有
+          词条 help.index.pageToc（零新增键，D5），图标钮壳与主题钮同源
+          （DshIconButton，原生 title 即 tooltip + aria-label 同源） */}
       <PageTitleBar
         title={intl.formatMessage({ id: 'menu.help' })}
-        filters={<HelpSearch docs={docs} onNavigate={onNavigate} titlebar />}
+        filters={
+          <>
+            <HelpSearch docs={docs} onNavigate={onNavigate} titlebar />
+            {hasDocToc ? (
+              <DshIconButton
+                testId="help-toc-toggle"
+                title={intl.formatMessage({ id: 'help.index.pageToc' })}
+                onClick={() => setTocOpen((v) => !v)}
+              >
+                <UnorderedListOutlined />
+              </DshIconButton>
+            ) : null}
+          </>
+        }
       />
       <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
       <Card styles={{ body: { padding: 0 } }}>
