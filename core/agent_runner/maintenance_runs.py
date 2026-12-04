@@ -3641,6 +3641,62 @@ def _reconcile_review_batch_plan(project_root, run_id: str, logger) -> "list[str
     return missing
 
 
+def _salvage_upsert_and_writeoff_anchor(
+    runner,
+    *,
+    run_id: str,
+    review_kind: str,
+    findings: list,
+    anchor_reason: str,
+    anchor_fail_label: str,
+) -> "tuple[int, int]":
+    """抢救落账共用核心：重试落账 + 部分覆盖时按 reason 写 pending-writeoff 锚。
+
+    run_code_review 三处抢救段（读取失败折算 read_failure_salvage、落账异常
+    重试 upsert_failure_salvage、error 收场 error_salvage）的「upsert → 按
+    reason 写锚 → 写锚失败 WARNING 留痕」结构逐段同构，收敛于此防锚 payload
+    字段三处单边漂移（同文件 _writeoff_coverage_guard 收敛先例，code-review
+    item 02db3f352fbb）；reason 经 ``anchor_reason`` 透传区分落锚来源，写锚
+    失败文案前缀经 ``anchor_fail_label`` 透传（日志逐字不变）。
+
+    锚只承载「有部分覆盖待核销」观测事实（供完成日志标注与核销清除联动、
+    外部排查「上次抢救了多少」），不参与核销解锁判定（解锁由全仓收尾的覆盖
+    完整性守卫把关）。红线与既有抢救一致：本助手不核销、不激活 code-fix
+    检查点、不触碰 run_ok。落账异常原样上抛由调用方既有 except 收口（不改
+    变失败终态）；写锚失败只 WARNING 留痕。返回 (inserted, updated)。
+    """
+    stats = upsert_findings(
+        runner.project_root,
+        findings,
+        review_id=run_id,
+        review_kind=review_kind,
+    )
+    inserted = stats.get("inserted", 0)
+    updated = stats.get("updated", 0)
+    if inserted or updated:
+        try:
+            from core.code_review import write_pending_writeoff
+
+            write_pending_writeoff(
+                runner.project_root,
+                {
+                    "run_id": run_id,
+                    "inserted": inserted,
+                    "updated": updated,
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "reason": anchor_reason,
+                },
+            )
+        except Exception as _anchor_e:  # noqa: BLE001 — 写锚失败不改变失败终态
+            _log = getattr(runner, "logger", None)
+            if _log is not None:
+                _log.warning(
+                    "code-review",
+                    f"{anchor_fail_label}（run {run_id}）: {_anchor_e}",
+                )
+    return inserted, updated
+
+
 # ── 周期性代码审查 run（add-code-review-agent-and-quality-tab）──────
 
 
@@ -4070,47 +4126,21 @@ def run_code_review(
                 _salvage_terminal_conclusion_rows(runner, run_id)
                 findings = runner._read_code_review_out(runner.project_root, run_id)
                 if findings:
-                    stats = upsert_findings(
-                        runner.project_root,
-                        findings,
-                        review_id=run_id,
+                    # pending-writeoff 锚随共用抢救助手落（item d7b1c49a1e52
+                    # 锚语义与「不核销/不激活检查点」红线收口于助手 docstring；
+                    # reason=read_failure_salvage 区分落锚来源）。
+                    inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                        runner,
+                        run_id=run_id,
                         review_kind=review_kind,
+                        findings=findings,
+                        anchor_reason="read_failure_salvage",
+                        anchor_fail_label="读取失败抢救 pending-writeoff 锚写入失败",
                     )
-                    inserted = stats.get("inserted", 0)
-                    updated = stats.get("updated", 0)
                     error = (
                         f"{error}；读取失败后抢救落账 inserted={inserted} "
                         f"updated={updated}（部分覆盖，未做全仓快照核销）"
                     )
-                    # pending-writeoff 锚（code-review item d7b1c49a1e52，对齐
-                    # error 收场抢救路径先例）：本路径的抢救落账同样是「部分
-                    # 覆盖待核销」观测事实，原实现只在 error 收场路径落锚、
-                    # 两路径观测面分裂。锚只承载观测（供完成日志标注与核销
-                    # 清除联动、外部排查「上次抢救了多少」），不参与核销解锁
-                    # 判定（解锁由覆盖完整性守卫把关）；reason 字段区分落锚
-                    # 来源。写锚失败只留痕，不改失败终态。
-                    if inserted or updated:
-                        try:
-                            from core.code_review import write_pending_writeoff
-
-                            write_pending_writeoff(
-                                runner.project_root,
-                                {
-                                    "run_id": run_id,
-                                    "inserted": inserted,
-                                    "updated": updated,
-                                    "at": datetime.now(timezone.utc).isoformat(),
-                                    "reason": "read_failure_salvage",
-                                },
-                            )
-                        except Exception as _anchor_e:  # noqa: BLE001 — 写锚失败不改变失败终态
-                            _log = getattr(runner, "logger", None)
-                            if _log is not None:
-                                _log.warning(
-                                    "code-review",
-                                    f"读取失败抢救 pending-writeoff 锚写入失败"
-                                    f"（run {run_id}）: {_anchor_e}",
-                                )
             except Exception as _salv_e:  # noqa: BLE001 — 抢救失败不改原失败终态
                 _log = getattr(runner, "logger", None)
                 if _log is not None:
@@ -4158,40 +4188,22 @@ def run_code_review(
                 # 口径一致。
                 if findings:
                     try:
-                        stats = upsert_findings(
-                            runner.project_root,
-                            findings,
-                            review_id=run_id,
+                        # pending-writeoff 锚随共用抢救助手落（reason=
+                        # upsert_failure_salvage 区分落锚来源）；重试失败只
+                        # 留痕不改原失败终态（findings 为空时无可落账行，
+                        # 不进本 try、零动作）。
+                        inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                            runner,
+                            run_id=run_id,
                             review_kind=review_kind,
+                            findings=findings,
+                            anchor_reason="upsert_failure_salvage",
+                            anchor_fail_label="落账异常抢救 pending-writeoff 锚写入失败",
                         )
-                        inserted = stats.get("inserted", 0)
-                        updated = stats.get("updated", 0)
                         error = (
                             f"{error}；落账异常后重试落账 inserted={inserted} "
                             f"updated={updated}（部分覆盖，未做全仓快照核销）"
                         )
-                        if inserted or updated:
-                            try:
-                                from core.code_review import write_pending_writeoff
-
-                                write_pending_writeoff(
-                                    runner.project_root,
-                                    {
-                                        "run_id": run_id,
-                                        "inserted": inserted,
-                                        "updated": updated,
-                                        "at": datetime.now(timezone.utc).isoformat(),
-                                        "reason": "upsert_failure_salvage",
-                                    },
-                                )
-                            except Exception as _anchor_e:  # noqa: BLE001 — 写锚失败不改变失败终态
-                                _log = getattr(runner, "logger", None)
-                                if _log is not None:
-                                    _log.warning(
-                                        "code-review",
-                                        f"落账异常抢救 pending-writeoff 锚写入失败"
-                                        f"（run {run_id}）: {_anchor_e}",
-                                    )
                     except Exception as _retry_e:  # noqa: BLE001 — 重试失败不改原失败终态
                         _log = getattr(runner, "logger", None)
                         if _log is not None:
@@ -4492,48 +4504,23 @@ def run_code_review(
             shards = len(_cr_shard_paths(runner.project_root, run_id))
             findings = runner._read_code_review_out(runner.project_root, run_id)
             if findings:
-                stats = upsert_findings(
-                    runner.project_root,
-                    findings,
-                    review_id=run_id,
+                # pending-writeoff 锚随共用抢救助手落（evo-add-review-night-
+                # defer-snapshot-writeoff 3.2 锚语义收口于助手 docstring；
+                # reason=error_salvage 区分落锚来源，与 read_failure_salvage /
+                # restart_checkpoint 同构取证）。
+                inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                    runner,
+                    run_id=run_id,
                     review_kind=review_kind,
+                    findings=findings,
+                    anchor_reason="error_salvage",
+                    anchor_fail_label="pending-writeoff 锚写入失败",
                 )
-                inserted = stats.get("inserted", 0)
-                updated = stats.get("updated", 0)
                 if inserted or updated:
                     error = (
                         f"{error}；error 收场抢救落账 inserted={inserted} "
                         f"updated={updated}（部分覆盖，未做全仓快照核销）"
                     )
-                    # pending-writeoff 锚（evo-add-review-night-defer-
-                    # snapshot-writeoff 3.2）：部分覆盖抢救落账后记待核销现场
-                    # （覆盖写，新事故顶旧锚——只留最近一次待核销现场）。锚只
-                    # 承载「有部分覆盖待核销」观测事实（供完成日志标注与核销
-                    # 清除联动），核销解锁仍由全仓收尾的覆盖完整性守卫把关，
-                    # 本锚不参与解锁判定。写锚失败只留痕，不改变抢救既有语义。
-                    try:
-                        from core.code_review import write_pending_writeoff
-
-                        write_pending_writeoff(
-                            runner.project_root,
-                            {
-                                "run_id": run_id,
-                                "inserted": inserted,
-                                "updated": updated,
-                                "at": datetime.now(timezone.utc).isoformat(),
-                                # reason 字段区分落锚来源（与同函数
-                                # read_failure_salvage / restart_checkpoint
-                                # 两处写锚同构，外部排查可经同一字段取证）。
-                                "reason": "error_salvage",
-                            },
-                        )
-                    except Exception as e:  # noqa: BLE001 — 写锚失败不改变失败终态
-                        _log = getattr(runner, "logger", None)
-                        if _log is not None:
-                            _log.warning(
-                                "code-review",
-                                f"pending-writeoff 锚写入失败（run {run_id}）: {e}",
-                            )
                     _log = getattr(runner, "logger", None)
                     if _log is not None:
                         _log.warning(
@@ -6553,6 +6540,13 @@ def run_impl_ocr(
     artifact_path, raw_path, cursor_path = _impl_ocr_paths(
         runner.project_root, spec_name
     )
+    # 收尾富指标行原料（code-review item a63a9edfa04b）：计时起点自 run_id
+    # 派生起计——组装期早退（上方 import 失败/非法 spec 名折算路径，run_id
+    # 尚未派生）不落指标行，与 _log_lane_run_metrics「run 未派发不落零贡献
+    # 行」口径一致；usage 由成功路径回填 raw summary tokens，失败/超时路径
+    # 保持 None → usage 空 dict（零样本语义与既有车道抛出路径一致）。
+    _started_monotonic = time.monotonic()
+    _ocr_usage = None
     # 缺省失败态（成功路径显式改写）；构造收敛走 _unavailable_artifact
     # （code-review item 82141c18e5fe，与两处早退信封同源）
     artifact: dict = _unavailable_artifact(
@@ -6842,7 +6836,8 @@ def run_impl_ocr(
                             artifact["status"] = "completed"
                             artifact["findings"] = findings
                             artifact["reason"] = ""
-                            _accumulate_impl_ocr_tokens(runner, run_id, raw.get("summary"))
+                            _ocr_usage = raw.get("summary")
+                            _accumulate_impl_ocr_tokens(runner, run_id, _ocr_usage)
                             cursor_advance_pending = True
     except Exception as e:  # noqa: BLE001 — 车道内部异常折算 unavailable（任务 3.3）
         artifact["status"] = "unavailable"
@@ -6951,6 +6946,35 @@ def run_impl_ocr(
                     f"impl-ocr 车道完成（run {run_id}）: status={artifact['status']} "
                     f"findings={len(artifact['findings'])}",
                 )
+            # 收尾富指标行（code-review item a63a9edfa04b，车道终态指标行验收
+            # 口径：_log_lane_run_metrics 收尾咽喉）——impl-ocr 车道此前经
+            # LLM 消耗（_accumulate_impl_ocr_tokens 有 token 归账）却从不写
+            # 带 agent_type 的终态富指标行，离群初筛按车道分组与终态维度对本
+            # 车道持续失明。终态（产物落盘+result 事件）定型后才落行，终态与
+            # 判定一致；usage 取 raw summary 的 tokens——ocr 口径 input_tokens
+            # 已含 cache_read（_accumulate_impl_ocr_tokens 同判），原样透传
+            # 不再叠加 cache 键防重复计费；turns 本车道无轮次概念（单次审查
+            # 子进程）恒 0。调用包防护：本车道承诺「MUST NOT 抛未捕获异常」，
+            # 指标行落盘失败只 WARNING 不顶替终态收尾。
+            try:
+                _log_lane_run_metrics(
+                    runner,
+                    run_id=run_id,
+                    spec_name=spec_name,
+                    agent_type="impl-ocr",
+                    started_monotonic=_started_monotonic,
+                    turns=0,
+                    usage_info=_ocr_usage if isinstance(_ocr_usage, dict) else {},
+                    run_ok=artifact["status"] == "completed",
+                    provider_name=(artifact.get("llm") or {}).get("provider"),
+                )
+            except Exception as _metrics_e:  # noqa: BLE001 — 指标行不阻断收尾
+                if log is not None:
+                    log.warning(
+                        "agent_runner",
+                        f"impl-ocr 车道收尾指标行落盘失败（run {run_id}）: "
+                        f"{type(_metrics_e).__name__}: {_metrics_e}",
+                    )
         finally:
             # 产物+终态事件均已落盘（或尾段异常退出），通知 shutdown 收口本车道
             # 终态就绪并注销登记（terminate_lane_processes 据此 bounded 等待，
