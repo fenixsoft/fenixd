@@ -1,5 +1,5 @@
 # 仪表盘前端
-> 最后更新：2026-12-03 09:35 UTC+8
+> 最后更新：2026-12-04 11:56 UTC+8
 
 仪表盘前端。本域能力条目清单如下（能力页由存量回填批次逐步产出，落盘后此处升级为链接）。
 
@@ -59,6 +59,7 @@
 | [dsh-icon-button](dsh-icon-button.md) | dsh 图标钮壳 DshIconButton（38×38 方形外观单点外壳：0.5px 描边/12px 圆角/白底/flex 居中、onClick+title 必填且 title 双源 tooltip+aria-label、dsh 窄档同构尺寸基准、theme.ts 配色单源、global.less 伪类态 `.dsh-icon-button` 与压内联红线、getComputedStyle hover 实测纪律） | 2026-11-16 20:48 |
 | [spec-list-titlebar-buttons](spec-list-titlebar-buttons.md) | SPEC 列表页标题栏按钮组（filters 槽双钮编排：新会话钮 embed 条件渲染 + 配置钮两态恒渲染恒居最右、配置钮 SettingOutlined 16px 图标态、`/settings?project=` 深链接线） | 2026-11-16 20:48 |
 | [dsh-plugin-host-follow](dsh-plugin-host-follow.md) | dsh 插件宿主 locale/theme 跟随的 cordis 服务闸形态（服务闸=未声明服务属性访问恒抛、静态 inject 声明=激活 fence 故可选服务禁入静态清单、运行时 inject 子上下文正解、manifest 形态无效、官方插件声明先例、跟随装配纪律与自持 iframe 双仓镜像推送、语言无关判定锚点） | 2026-11-27 17:11 |
+| [dashboard-frontend-load-budget](dashboard-frontend-load-budget.md) | 仪表盘前端加载预算（构建产物不含 simple-icons 整库质量：品牌图标走 vendored 子集模块+再生成脚本、全站冷加载 JS ≤1.6MB gzip、图标 chunk ≤100KB；SPEC 列表数据壳级预取与路由 chunk 并行：跨域进列表页才发射、TTL 10s 消费即删、既有迟到丢弃守卫不变、history.listen 订阅；/favicon.ico 恒 200 ≤10KB） | 2026-12-04 11:56 |
 
 > 退役注记：v2 商业化界面域十页（v2-overview-page / v2-project-list-page / v2-project-detail-page
 > / v2-spec-detail-page / v2-config-page / v2-alerts-activities / v2-ops-page /

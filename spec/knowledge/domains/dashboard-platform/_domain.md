@@ -1,5 +1,5 @@
 # 仪表盘服务
-> 最后更新：2026-12-03 09:23 UTC+8
+> 最后更新：2026-12-04 11:56 UTC+8
 
 跨项目 Web 仪表盘的服务端与平台层：独立服务进程、实例生命周期、增量数据管线、前端壳层基建、按需生成类任务与指挥中心聚合。
 
@@ -16,9 +16,9 @@
 | [dashboard-log-offset-index](dashboard-log-offset-index.md) | 日志偏移索引 | 2026-10-03 04:59 |
 | [dashboard-spec-summary-index](dashboard-spec-summary-index.md) | SPEC 摘要内存索引（同趟聚合签名、按项目分槽锁、配置解析缓存、cleanup_runs 节流） | 2026-11-08 21:21 |
 | [dashboard-data-modules](dashboard-data-modules.md) | 数据读取模块化 | 2026-10-03 04:59 |
-| [dashboard-read-path-performance](dashboard-read-path-performance.md) | 读路径性能治理（/api/specs 单趟读、SummaryIndex 增量失效、run 尾读、runs 清扫有界） | 2026-11-08 21:21 |
-| [dashboard-overview-cache](dashboard-overview-cache.md) | /api/overview 结果缓存（TTL∨签名） | 2026-10-07 02:15 |
-| [dashboard-conditional-get](dashboard-conditional-get.md) | GET 读端点条件请求（ETag/304；specs 走取数同趟型自含协商） | 2026-11-08 21:21 |
+| [dashboard-read-path-performance](dashboard-read-path-performance.md) | 读路径性能治理（/api/specs 单趟读 + 温读响应级复用 ≤200ms、归档候选分组 memo 对症下沉、SummaryIndex 增量失效、run 尾读、runs 清扫有界） | 2026-12-04 11:56 |
+| [dashboard-overview-cache](dashboard-overview-cache.md) | /api/overview 结果缓存（TTL∨签名；304 协商签名组件复用槽内聚合、304 路径 ≤100ms） | 2026-12-04 11:56 |
+| [dashboard-conditional-get](dashboard-conditional-get.md) | GET 读端点条件请求（ETag/304；specs 走取数同趟型自含协商；304 协商路径签名复用既有内存聚合、宁缺 304 不假 304） | 2026-12-04 11:56 |
 | [dashboard-server-paging](dashboard-server-paging.md) | 读端点服务端分页 | 2026-10-07 02:25 |
 | [dashboard-connection-limit](dashboard-connection-limit.md) | 连接数上限 | 2026-10-03 04:59 |
 | [project-architecture-diagram](project-architecture-diagram.md) | 项目架构图（floorplan 按需生成） | 2026-10-04 04:57 |

@@ -307,3 +307,5 @@
 ## [2026-12-04 00:35 UTC+8] distill | docs-sync-gates（第 2 轮，自动提交落库）
 ## [2026-12-04 00:44 UTC+8] distill | add-chain-signal-buckets（第 1 轮，自动提交落库）
 ## [2026-12-04 10:05 UTC+8] distill | add-playgroup-integration（第 2 轮，自动提交落库）
+## [2026-12-04 11:56 UTC+8] distill | fix-dashboard-page-load-performance（第 1 轮）：新建 dashboard-frontend-load-budget（vendored 图标子集/冷加载 JS 预算/壳级预取/favicon）；dashboard-conditional-get rev 3→4 补协商路径成本预算；dashboard-read-path-performance、dashboard-overview-cache、ops-alert-badge 三页内容已随实现 run 带入（rev 5/2/3），本轮核对一致仅刷新域表与索引盖戳
+## [2026-12-04 12:00 UTC+8] distill | fix-dashboard-page-load-performance（第 1 轮，自动提交落库）

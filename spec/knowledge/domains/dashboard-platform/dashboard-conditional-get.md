@@ -1,9 +1,9 @@
 # GET 读端点条件请求（ETag/304）
 
-<!-- knowledge: capability=dashboard-conditional-get rev=3
-     sources=spec/archive/2026-10-07-add-dashboard-paging-and-etag,spec/knowledge/_inbox/done/specs-api-read-path-triple-scan.md,spec/archive/2026-11-17-fix-specs-api-latency -->
+<!-- knowledge: capability=dashboard-conditional-get rev=4
+     sources=spec/archive/2026-10-07-add-dashboard-paging-and-etag,spec/knowledge/_inbox/done/specs-api-read-path-triple-scan.md,spec/archive/2026-11-17-fix-specs-api-latency,spec/changes/fix-dashboard-page-load-performance -->
 
-dashboard 传输侧条件请求通道：GET 读端点带数据源签名 ETag，数据未变时以 304 空体应答，传输归零。
+dashboard 传输侧条件请求通道：GET 读端点带数据源签名 ETag，数据未变时以 304 空体应答，传输归零；协商判定路径自身也有延迟预算，签名计算复用既有内存聚合。
 
 ## 规则
 
@@ -17,6 +17,7 @@ dashboard 传输侧条件请求通道：GET 读端点带数据源签名 ETag，�
 - stat 现算纪律：文件签名每次请求现 stat，MUST NOT 以 path 为键跨请求 memo 化 stat——「写后立刻读」窗口会吐陈旧签名造成假 304。允许的安全 memo 仅两类：单次签名计算内的路径去重（同一轮重复路径只 stat 一次，随本轮即弃）与以完整签名集为键的树哈希 memo（命中校验本身仍需全量 stat，只省重复哈希，有界清空）。
 - 与计算侧缓存正交叠加：本通道只治传输，不替代 SummaryIndex 增量缓存与 `/api/overview` 结果缓存；心跳照发、前端照常重拉，未变数据的传输由 304 兜住。
 - 前端请求层：`request()` 维护模块级 `Map<url, {etag, data}>` ETag 缓存（有界，超限按最旧键淘汰），仅无副作用的 GET 走缓存通道；发起时带 `If-None-Match`，304 判定先于 `!res.ok`（304 非 ok，落入错误分支会把「数据未变」误报失败）；304 命中返回缓存数据的结构化拷贝（共享缓存条目禁直接交付，防被调用方原地污染）；仅 200 且响应带 ETag 头时写缓存。缓存键为完整请求路径（含 query），同 URL 不同参数的 ETag 互不干扰。对调用方透明、接口不变形。
+- 协商路径成本预算：304 协商判定所需的签名计算 MUST 复用既有内存聚合（SummaryIndex 槽内聚合签名、进程探针 TTL memo 等已驻留产物），未变数据源不得在协商路径重付目录遍历 / stat 风暴。`/api/overview` 304 协商路径端到端 ≤100ms（稳态实测 38–51ms；267ms 级样本系 daemon/hosting 探针 TTL miss 尖峰，非签名聚合本身成本）——overview 各项目数据源签名组件的槽内复用机制（`overview_slot_signature`，与 `/api/specs` 同槽同源）由 `/api/overview` 结果缓存能力页承载，registry 与探针组件维持既有 TTL memo。复用 MUST NOT 引入假 304：槽内签名随失效键翻变而翻变，数据源实际变化时协商 MUST 返回 200 全量体（runs 新增即 200 场景守卫）。
 
 ## 关键行为
 
@@ -34,6 +35,7 @@ dashboard 传输侧条件请求通道：GET 读端点带数据源签名 ETag，�
 
 ## 溯源
 
+- 2026-12-04 fix-dashboard-page-load-performance（spec/changes/fix-dashboard-page-load-performance/） — 新增协商路径成本预算 requirement：304 协商签名计算复用既有内存聚合（机制落 `/api/overview` 结果缓存页 `overview_slot_signature`），`/api/overview` 304 端到端 ≤100ms，复用不假 304 语义保持
 - 2026-10-07 add-dashboard-paging-and-etag（spec/archive/2026-10-07-add-dashboard-paging-and-etag） — 新增 GET 读端点 ETag/304 条件请求通道：数据源签名计算、分派层协商短路、「宁缺 304 不假 304」纪律与前端请求层 ETag 缓存
 - 2026-11-08 specs-api-read-path-triple-scan（spec/knowledge/_inbox/done/specs-api-read-path-triple-scan.md） — /api/specs 摘出表驱动通道、改取数同趟型自含协商：同趟原子发头前复核不适用、分页变体进 ETag 稳定串、签名不可得降级无条件 200
 - 2026-11-08 fix-specs-api-latency（spec/archive/2026-11-17-fix-specs-api-latency/） — 协商通道按端点分两型的正式 SPEC 入库（表驱动型默认 / specs 取数同趟型例外）：同趟聚合签名与 invalidation_signature 同构同源守卫、304 命中同时预热索引缓存、表驱动端点复核机制不动
