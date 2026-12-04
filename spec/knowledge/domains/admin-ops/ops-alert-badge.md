@@ -1,7 +1,7 @@
 # 运维菜单告警徽标
 
 <!-- knowledge: capability=ops-alert-badge rev=4
-     sources=spec/archive/2026-11-27-consolidate-alerts-to-ops-page,spec/changes/add-chain-signal-buckets,spec/changes/fix-dashboard-page-load-performance,原地修改 2026-12-04（用户指令：badge 改显处置链人工队列数） -->
+     sources=spec/archive/2026-11-27-consolidate-alerts-to-ops-page,spec/changes/add-chain-signal-buckets,spec/changes/fix-dashboard-page-load-performance -->
 
 侧栏「运维」菜单项上的红点数字徽标：让用户不进运维页也能看到当前有多少件待人工处置的链上升件，是处置人工负载的唯一常驻提示位。
 

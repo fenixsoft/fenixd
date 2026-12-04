@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-12-04 12:46 UTC+8
+> 最后更新：2026-12-04 15:47 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -29,7 +29,7 @@
 | 2.5 | [code-review-lane](domains/code-review-lane/_domain.md) | 周期性代码审查车道：注册/调度（夜间静默窗跨窗顺延）、scope 两档、分片直写落盘、进度聚合与停滞看门狗。审查发现台账与质量分面（快照核销/三态分派）、发现转修复 SPEC 生成、全仓审查并发约束与 429 三层节流（缺省降档/跨 run 记忆折减/run 内记忆条款）与限流终局续跑、覆盖缺口终态降格与续审武装（批次计划声明收尾对账）、重启排水 checkpoint 旗标批边界响应与 writeoff 锚即时续审。实现期收尾 ocr 审查（异步车道 + join 门）及其配置调优。 | 20 | 2026-11-27 17:55 |
 | 2.6 | [code-fix-lane](domains/code-fix-lane/_domain.md) | 缺陷修复车道：两路激活与批循环编排、批内并行处置、批收尾回归门与失败明细映射。合并门纯标记放行与弃件留证、回归异常熔断与零失败面收口、修复批自愈重试预算分档、disabled 终态收口双面登记（告警+todo、判重与重触发窗口重置）。合回冲突定向救回、夜间静默窗投递守卫、审查发现分级修复节奏与链安全停车程序同在此域。 | 30 | 2026-11-27 17:55 |
 
-### 3 运行时与守护（7 域 · 137 能力）
+### 3 运行时与守护（7 域 · 139 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@
 | 3.4 | [recovery-continuity](domains/recovery-continuity/_domain.md) | 中断恢复与续做：daemon 中断、停机与重启后的完整恢复链——现场保全、保留分支续做、存活核验、遗留处置。恢复监视告警、取消保持恢复与验证断点。 | 15 | 2026-11-17 08:43 |
 | 3.5 | [daemon-runtime](domains/daemon-runtime/_domain.md) | daemon 进程生命周期、单例与托管链、启动序列与排水语义、计划内重启排水窗与在飞 run 保护（checkpoint 旗标批边界响应、writeoff 锚即时续审）。托管链 systemd 承载层（unit 安装、on-failure 重启策略与 supervisor 退出码协议、EnvironmentFile 环境承载与捕获 PATH 卫生）同属此域。结构化日志单事件读写治理。宿主环境已知脆弱面登记。Windows 原生承载链（PowerShell 安装链、安装链可观测性与制品骨架完整性、harness CLI 解析单源与确定性 spawn 失败分类、服务环境注入与自检、dockur 过机验收通道与双平台 CI）也在此域。框架与插件自动更新闭环（版本发现、周期检查、一键换装与回滚、源码形态降级、镜像下载通道、编排进程韧性与救援兜底）也在此域。 | 23 | 2026-12-03 09:23 |
 | 3.6 | [worktree-vc](domains/worktree-vc/_domain.md) | 实现工作树的隔离、播种、回读与卫生：spec 锁终态释放与陈锁清扫、已合并分支宽限期自动回收、分支基线解析单源口径、冻结 spec 清理豁免。实现分支合回主树与推送的全生命周期纪律（推送 git 子进程凭证双腿确定性、推送 git 环境预检 N/A 终局短路、done 态退避周期扫描续推、推送交付完整性守护 tip 前进断言与启动领先对账）；主树 WIP 占用归因单源、周期盘点与滞留升级、untracked 散件自动认领、白名单文件脱落巡检、升级告警指纹入库认领自动核销；交互会话主树 git 操作纪律（并发会话 stash 污染防线）。 | 36 | 2026-12-03 09:17 |
-| 3.7 | [workstation-integration](domains/workstation-integration/_domain.md) | fenixd 侧对 fenixd-playgroup（独立仓）Windows 测试工位的消费集成：dashboard playgroup 条件面板（探测双面与未安装隐身、工位状态卡、viewer 同源反代 SSRF 白名单、JSONL 操作时间线）与 fenix-playgroup 探测式技能面（命中统一接口、未命中回退 win-vm 基线车道）；核心车道零感知解耦边界同在此域。 | 2 | 2026-12-04 10:02 |
+| 3.7 | [workstation-integration](domains/workstation-integration/_domain.md) | fenixd 侧对 fenixd-playgroup（独立仓）Windows 测试工位的消费集成：集成验证车道（立项声明、机械验证后自动追加与 done 追加一次性轮、integrating gate 随态判定、轮次台账与单槽信号、每轮独占容器 CLI 编排、agent 场景执行留痕、缺席降级）与其 dashboard 观察面（时间轴节点、轮次弹窗 VNC 实况/场景清单/日志尾读）；playgroup 数据面契约（探测双面、viewer 反代、JSONL 尾读）与 fenix-playgroup 探测式技能面同在此域，核心车道零感知解耦边界贯穿。 | 4 | 2026-12-04 15:47 |
 
 ### 4 模型与成本（2 域 · 36 能力）
 

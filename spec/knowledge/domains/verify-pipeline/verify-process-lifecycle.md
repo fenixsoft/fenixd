@@ -1,5 +1,5 @@
 # 验证进程生命周期管理
-<!-- knowledge: capability=verify-process-lifecycle rev=2 sources=spec/archive/2026-09-11-fix-verify-process-lifecycle;spec/changes/add-integration-verify -->
+<!-- knowledge: capability=verify-process-lifecycle rev=2 sources=spec/archive/2026-09-11-fix-verify-process-lifecycle,spec/changes/add-integration-verify -->
 
 dev-server 与被测实例的进程组、登记与清扫契约：run 终态必收割、杀树杀全、孤儿自灭、端口不污染主树。
 

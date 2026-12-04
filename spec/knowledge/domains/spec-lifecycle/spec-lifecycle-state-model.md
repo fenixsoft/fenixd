@@ -1,4 +1,4 @@
-<!-- knowledge: capability=spec-lifecycle-state-model rev=4 origin=prehistoric sources=git:44e1443ba-..2026-09-02;spec/changes/add-integration-verify -->
+<!-- knowledge: capability=spec-lifecycle-state-model rev=4 origin=prehistoric sources=git:44e1443ba-..2026-09-02 -->
 
 # SPEC 生命周期状态模型
 

@@ -1,7 +1,7 @@
 # 归档触发蒸馏管线
 
 <!-- knowledge: capability=knowledge-distill-pipeline rev=10
-     sources=spec/archive/2026-10-05-add-knowledge-atlas,spec/archive/2026-10-05-fix-knowledge-backfill-reconstruction,spec/archive/2026-10-30-evo-knowledge-distill-resume-guard,spec/knowledge/_inbox/done/memory-distill-open-gaps-hazards.md,spec/knowledge/_inbox/done/distill-econnreset-misattrib-recover-sweep-race.md,spec/knowledge/_inbox/done/distill-batch-fold-tax-and-artifact-no-content-1106.md,spec/archive/2026-11-16-add-distill-run-work-summary,spec/archive/2026-11-27-evo-fix-distill-retry-ledger-auto-close,spec/changes/evo-add-distill-retry-ledger-aging -->
+     sources=spec/archive/2026-10-05-add-knowledge-atlas,spec/archive/2026-10-05-fix-knowledge-backfill-reconstruction,spec/archive/2026-10-30-evo-knowledge-distill-resume-guard,spec/knowledge/_inbox/done/memory-distill-open-gaps-hazards.md,spec/knowledge/_inbox/done/distill-econnreset-misattrib-recover-sweep-race.md,spec/knowledge/_inbox/done/distill-batch-fold-tax-and-artifact-no-content-1106.md,spec/archive/2026-11-16-add-distill-run-work-summary,spec/archive/2026-11-27-evo-fix-distill-retry-ledger-auto-close,spec/archive/2026-12-04-evo-add-distill-retry-ledger-aging -->
 
 SPEC 归档完成后自动派发蒸馏 run，把归档 delta 蒸馏进真相源能力页的增量车道：合并语义、确定性对账、自动提交一体完成；批次在飞全程落盘在册，daemon 重启可续跑。
 
