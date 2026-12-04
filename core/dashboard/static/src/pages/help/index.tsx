@@ -14,8 +14,8 @@
  * 纯文档名 → 切换文档；`doc.md#锚点` → 切换文档后滚动到小节；
  * `#锚点` → 当前文档页内滚动（heading 按 GitHub slug 规则注入 id）。
  */
-import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse, message } from 'antd';
-import { MenuOutlined, SearchOutlined, UnorderedListOutlined, LikeOutlined, DislikeOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse } from 'antd';
+import { MenuOutlined, SearchOutlined, UnorderedListOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Markdown from 'react-markdown';
@@ -26,7 +26,9 @@ import { DshIconButton } from '@/components/DshIconButton';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AnchorHTMLAttributes, ComponentProps, ComponentType, ReactElement, ReactNode } from 'react';
 
-import { getHelpDocs, getHelpDoc, postHelpFeedback } from '@/services/dashboard';
+// postHelpFeedback 不再被页面消费（revise-help-page-layout 2.3 反馈条移除），
+// services 层导出与后端 POST /api/help/feedback 端点保留不动（D4）
+import { getHelpDocs, getHelpDoc } from '@/services/dashboard';
 import type { HelpDocMeta, HelpDocItem } from '@/services/dashboard';
 import { isPageAnchor, markdownComponents, SafeLink } from '@/pages/projects/components/SpecDocModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -806,88 +808,6 @@ function PrevNextNav({ docs, currentDoc, onDocChange }: {
   );
 }
 
-// ── 文档反馈（expand-help-docs-coverage-ux 3.5：有用/没用 + 可选文字）──
-
-type FeedbackVerdict = 'useful' | 'useless';
-
-function FeedbackBar({ docName }: { docName: string }) {
-  const intl = useIntl();
-  const [verdict, setVerdict] = useState<FeedbackVerdict | null>(null);
-  const [comment, setComment] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState('');
-  // 切换文档重置反馈态（每篇独立反馈）
-  useEffect(() => {
-    setVerdict(null); setComment(''); setSubmitting(false); setDone(false); setError('');
-  }, [docName]);
-  const submit = useCallback(async () => {
-    if (!verdict || submitting) return;
-    setSubmitting(true);
-    setError('');
-    try {
-      await postHelpFeedback({ doc: docName, verdict, comment: comment.trim() || undefined });
-      setDone(true);
-    } catch (e) {
-      // 失败态呈现 + 保留已填内容可重试（spec：写入失败前端提示可重试）。
-      // error 只存原始异常文本（展示处统一加「提交失败，请重试」前缀）——
-      // 否则非 Error 抛出物在此处落入同款文案，展示处会重复拼两遍
-      setError(e instanceof Error ? e.message : '');
-    } finally {
-      setSubmitting(false);
-    }
-  }, [verdict, submitting, docName, comment, intl]);
-  return (
-    <div style={{ marginTop: 24, padding: '16px', borderRadius: 6, background: 'var(--ant-color-fill-quaternary)' }}>
-      {done ? (
-        <div style={{ color: 'var(--ant-color-success)', fontWeight: 600 }}>
-          {intl.formatMessage({ id: 'help.index.feedbackSuccess' })}
-        </div>
-      ) : (
-        <>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>{intl.formatMessage({ id: 'help.index.feedbackQuestion' })}</div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: verdict ? 8 : 0 }}>
-            <Button
-              size="small"
-              icon={<LikeOutlined />}
-              type={verdict === 'useful' ? 'primary' : 'default'}
-              onClick={() => setVerdict('useful')}
-            >
-              {intl.formatMessage({ id: 'help.index.feedbackUseful' })}
-            </Button>
-            <Button
-              size="small"
-              icon={<DislikeOutlined />}
-              type={verdict === 'useless' ? 'primary' : 'default'}
-              onClick={() => setVerdict('useless')}
-            >
-              {intl.formatMessage({ id: 'help.index.feedbackUseless' })}
-            </Button>
-          </div>
-          {verdict && (
-            <>
-              <Input.TextArea
-                rows={2}
-                maxLength={500}
-                showCount
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={intl.formatMessage({ id: 'help.index.feedbackPlaceholder' })}
-              />
-              <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
-                <Button size="small" type="primary" loading={submitting} onClick={() => void submit()}>
-                  {intl.formatMessage({ id: 'help.index.feedbackSubmit' })}
-                </Button>
-                {error && <span style={{ color: 'var(--ant-color-error)', fontSize: 12 }}>{intl.formatMessage({ id: 'help.index.feedbackFailed' })}{error ? `：${error}` : ''}</span>}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 export default function HelpPage() {
   const intl = useIntl(); // hook 订阅 locale 变更（useIntl 全树订阅纪律）
   const isMobile = useIsMobile();
@@ -1097,10 +1017,7 @@ export default function HelpPage() {
       />
     ) : null;
     const footerNode = contentReady && docs.length ? (
-      <>
-        <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
-        <FeedbackBar docName={currentDoc} />
-      </>
+      <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
     ) : null;
     return (
       <>
@@ -1150,15 +1067,15 @@ export default function HelpPage() {
   // 跳转不受影响。目录列外壳撑满列高（右缘分隔线全长），目录本体 sticky 钉在
   // 标题带下缘不随页面滚走（2026-11-05 用户指令「菜单/目录不能滚走」）；
   // 长目录超出视口时目录自滚兜底（overflowY auto 仅此 fallback 生效，正文无内滚）。
-  // expand-help-docs-coverage-ux 3.1/3.3/3.5：正文列右侧加小节 TOC 列（sticky），
-  // 正文底部按动线渲染上下篇导航与文档反馈组件（D9 阅读区页脚）。
+  // expand-help-docs-coverage-ux 3.1/3.3：正文列右侧加小节 TOC 列（sticky，
+  // revise-help-page-layout 1.3 起默认收起、标题栏按钮切换展开），正文底部
+  // 按动线渲染上下篇导航。文档反馈条已移除（revise-help-page-layout 2.3）：
+  // 阅读区页脚仅保留上下篇导航；后端 POST /api/help/feedback 端点与
+  // .fenix/help_feedback.jsonl 落盘链路保留不动（D4，仅失去页面入口）。
   const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
   const hasDocToc = contentReady && !!docData!.content && extractTocHeadings(docData!.content).length > 0;
   const footerNode = contentReady && docs.length ? (
-    <>
-      <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
-      <FeedbackBar docName={currentDoc} />
-    </>
+    <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
   ) : null;
   return (
     <>
