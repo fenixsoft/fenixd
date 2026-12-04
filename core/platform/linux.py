@@ -611,10 +611,12 @@ def read_procfile(relpath: str) -> Optional[bytes]:
     # 指向进程宿主根目录（/proc/<pid>/root，"self/root/etc/shadow" 借其穿越
     # 读宿主任意文件，".." 段校验拦不住，item 7e21e3584025）、cwd/exe 指向
     # 进程工作目录与可执行文件、fd/ 各项指向打开文件、ns/ 各项指向命名空间
-    # 句柄——均为可借链接解析离开 /proc 命名空间的逃逸面（如
-    # "self/cwd/etc/passwd"、"self/fd/3"），与 root 同口径一律拒绝，把穿越
-    # 面关死（纵深防御）。本接口消费面均为 self/* 常量路径，不受影响。
-    if {"root", "cwd", "exe", "fd", "ns"} & set(segs):
+    # 句柄、map_files/<addr> 指向进程地址空间映射文件（同为软链接穿越面，
+    # code-review item 0e1d9d6d3c50）——均为可借链接解析离开 /proc 命名
+    # 空间的逃逸面（如 "self/cwd/etc/passwd"、"self/fd/3"），与 root 同口径
+    # 一律拒绝，把穿越面关死（纵深防御）。本接口消费面均为 self/* 常量
+    # 路径，不受影响。
+    if {"root", "cwd", "exe", "fd", "ns", "map_files"} & set(segs):
         return None
     try:
         return Path(PROCFS_ROOT, *segs).read_bytes()
@@ -1039,15 +1041,20 @@ def process_tree_cpu_seconds(proc) -> Optional[float]:
         except ValueError:
             continue
         read_any = True
-        # 逐线程 children 汇总（同 pid 多线程时 children 记录在各 task 下）
+        # 逐线程 children 汇总（同 pid 多线程时 children 记录在各 task 下）；
+        # with 形态保证迭代中断（下方 except OSError 跳过）时目录 fd 确定性
+        # 释放，不依赖解释器 GC 兜底（code-review item 47ebba19ec0e——长驻
+        # daemon 看门狗高频轮询下的句柄确定性收口）
         try:
-            for tid_dir in os.scandir(_proc_path(cur, "task")):
-                try:
-                    with _proc_path(
-                        cur, f"task/{tid_dir.name}/children").open("rb") as f:
-                        queue.extend(int(x) for x in f.read().split())
-                except (OSError, ValueError):
-                    continue
+            with os.scandir(_proc_path(cur, "task")) as task_it:
+                for tid_dir in task_it:
+                    try:
+                        with _proc_path(
+                            cur,
+                            f"task/{tid_dir.name}/children").open("rb") as f:
+                            queue.extend(int(x) for x in f.read().split())
+                    except (OSError, ValueError):
+                        continue
         except OSError:
             continue
     if not read_any:
@@ -1125,7 +1132,17 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         got = proc_start_ticks(pid)
         if got is None:
             return None  # 读不到（已退出/权限）→ 无法核实
-        if got != int(want):
+        # start_ticks 锚值非数值（str 占位、畸形反序列化产物等怪值）按
+        # 「锚值不可核实」折算 None，不穿透三态契约（code-review item
+        # a36844bb9a01，win32 后端同构点同步收口；pid_alive_signal
+        # 726fe43ce12d / kill_group_alive b75e7b05ba5d 同族双异常口径——
+        # int(None) 抛 TypeError 非 ValueError），OverflowError 同口径
+        # （int(inf) 非 ValueError，4d631e6c6be2）。
+        try:
+            want_ticks = int(want)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if got != want_ticks:
             return False  # 确定性失配：starttime 在 fork 时固定，不等即换进程
     if "cwd_real" in alt or "cwd_prefix" in alt:
         if ("cwd_real" in alt and alt["cwd_real"] is None) or (
