@@ -264,13 +264,22 @@ test('工具栏标头已取消、分支 Select 移入最近提交条右侧（202
 
 // ── 2026-11-10 第三批增强：扩展名图标库 + 面包屑按目录显示 ──────────
 
-test('文件图标：simple-icons 具名子集与安装包一致（镜像钉）', () => {
+test('文件图标：vendored simple-icons 子集覆盖全部消费 slug（镜像钉，D3 后形态）', () => {
   const src = iconTsx();
-  assert.ok(src.includes("from 'simple-icons'"), '引入 simple-icons 图标库');
-  const refs = [...new Set([...src.matchAll(/\bsi[A-Z][A-Za-z0-9]*\b/g)].map((m) => m[0]))];
-  const si = createRequire(import.meta.url)('simple-icons');
-  for (const name of refs) assert.ok(!!si[name], `simple-icons 导出 ${name}`);
-  assert.ok(refs.length >= 25, `常用扩展名图标集规模（${refs.length}）`);
+  // fix-dashboard-page-load-performance D3：原 `simple-icons` barrel 具名导入
+  // 不 tree-shake（整库 5.3MB/2.2MB gzip 进路由 chunk），改引生成式 vendored
+  // 子集本地模块（./projectFileIcons，scripts/gen-project-file-icons.mjs 生成），
+  // 依赖从产物彻底消失。守卫随迁钉住新形态：整库 barrel 导入不得回潮；
+  // EXT_TO_SI/NAME_TO_SI 消费的每个 slug 都须在 vendored 子集内（缺件即坏图标）。
+  assert.ok(src.includes("from './projectFileIcons'"), '引入 vendored simple-icons 子集模块');
+  assert.ok(!src.includes("from 'simple-icons'"), 'simple-icons 整库 barrel 导入不得回潮（D3）');
+  const siRegion = src.slice(src.indexOf('const EXT_TO_SI'), src.indexOf('const EXT_TO_ANTD'));
+  const refs = [...new Set([...siRegion.matchAll(/:\s*'([a-z][a-z0-9.+_-]*)'/g)].map((m) => m[1]))];
+  const iconsSrc = read('pages/projects/components/projectFileIcons.ts');
+  for (const slug of refs) assert.ok(iconsSrc.includes(`'${slug}':`), `vendored 子集含 ${slug}`);
+  assert.ok(refs.length >= 25, `消费 slug 集规模（${refs.length}）`);
+  const vendoredCount = (iconsSrc.match(/path: "/g) || []).length;
+  assert.ok(vendoredCount >= refs.length, `vendored 子集规模覆盖消费集（${vendoredCount}>=${refs.length}）`);
 });
 
 test('文件图标映射：扩展名/文件名两级钉（源码扫描）', () => {

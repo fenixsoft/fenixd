@@ -6,23 +6,29 @@
  * 原 2026-11-04 整卡定高 + 正文 div 自滚形态已整体退役；目录列本体 sticky
  * 钉在标题带下缘不随页面滚走（2026-11-05 用户指令「菜单/目录不能滚走」）。
  * 移动端（<768px）：正文上方抽屉式目录切换（Drawer）。
+ * 桌面标题栏控件（revise-help-page-layout 1.1/1.2）：站内搜索框与「本页目录」
+ * 折叠按钮经统一标题栏 filters 槽位落位（常驻主题切换图标左侧）；右栏小节
+ * 目录默认收起（tocOpen 页内会话态，不持久化），按钮切换展开/收起。
  * URL query 同步当前文档：`?doc=<name>`，缺省 README.md，刷新/直链可还原。
  * 正文 mermaid 代码块动态 import 按需渲染；相对链接改为页内切换：
  * 纯文档名 → 切换文档；`doc.md#锚点` → 切换文档后滚动到小节；
  * `#锚点` → 当前文档页内滚动（heading 按 GitHub slug 规则注入 id）。
  */
-import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse, message } from 'antd';
-import { MenuOutlined, SearchOutlined, LikeOutlined, DislikeOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse } from 'antd';
+import { MenuOutlined, SearchOutlined, UnorderedListOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { PageContainer } from '@ant-design/pro-components';
 import { PageTitleBar } from '@/components/PageTitleBar';
+import { DshIconButton } from '@/components/DshIconButton';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AnchorHTMLAttributes, ComponentProps, ComponentType, ReactElement, ReactNode } from 'react';
 
-import { getHelpDocs, getHelpDoc, postHelpFeedback } from '@/services/dashboard';
+// postHelpFeedback 不再被页面消费（revise-help-page-layout 2.3 反馈条移除），
+// services 层导出与后端 POST /api/help/feedback 端点保留不动（D4）
+import { getHelpDocs, getHelpDoc } from '@/services/dashboard';
 import type { HelpDocMeta, HelpDocItem } from '@/services/dashboard';
 import { isPageAnchor, markdownComponents, SafeLink } from '@/pages/projects/components/SpecDocModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -57,6 +63,15 @@ const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
   { key: 'runbooks', labelId: 'help.index.group.runbooks' },
   { key: '', labelId: 'help.index.group.appendix' },
 ];
+
+/** 目录按钮显示面剥离标题尾部一组括号后缀（revise-help-page-layout 1.5）：
+ *  全角（…）或半角 (...)，仅一层、不递归、不处理标题中部括号——「标题（副题一）
+ *  （副题二）」只剥最后一组。仅作用于 HelpMenu 按钮文本渲染面（桌面侧栏与移动
+ *  抽屉共用同一组件，两处一致）；正文 H1、搜索结果、本页目录条目、后端 meta
+ *  均不经过本 helper。 */
+function stripBracketSuffix(title: string): string {
+  return title.replace(/[（(][^（()）]*[)）]\s*$/, '');
+}
 
 /** 取 POSIX 风格相对路径的目录部分（无目录返回空串）。 */
 function posixDirname(p: string): string {
@@ -448,7 +463,8 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
                   onClick={() => onDocChange(d.name)}
                   style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
                 >
-                  {d.title}
+                  {/* 按钮显示面剥离尾部括号后缀（stripBracketSuffix，桌面+移动抽屉一致） */}
+                  {stripBracketSuffix(d.title)}
                 </button>
               </li>
             ))}
@@ -552,8 +568,11 @@ async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: Indexe
   return { sections: items, inverted };
 }
 
-/** 搜索框 + 结果面板（结果含文档标题、命中小节与 ±40 字符摘录，点击直达）。 */
-function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void }) {
+/** 搜索框 + 结果面板（结果含文档标题、命中小节与 ±40 字符摘录，点击直达）。
+ *  titlebar（revise-help-page-layout 1.1）：标题栏 filters 槽位形态——280px
+ *  定宽 + small 28px 档（unified-page-title-bar 形态基准），结果面板随 28px
+ *  输入框收窄落点；缺省为正文头部独立行旧形态（移动端继续使用）。 */
+function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void; titlebar?: boolean }) {
   const intl = useIntl();
   const [index, setIndex] = useState<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> } | null>(null);
   const [query, setQuery] = useState('');
@@ -623,9 +642,10 @@ function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (na
 
   const hasQuery = query.trim().length > 0;
   return (
-    <div style={{ position: 'relative', maxWidth: 520, width: '100%' }}>
+    <div data-testid={titlebar ? 'help-search-titlebar' : undefined} style={titlebar ? { position: 'relative', width: 280, flex: 'none' } : { position: 'relative', maxWidth: 520, width: '100%' }}>
       <Input
         allowClear
+        size={titlebar ? 'small' : undefined}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={intl.formatMessage({ id: 'help.index.searchPlaceholder' })}
@@ -635,7 +655,7 @@ function HelpSearch({ docs, onNavigate }: { docs: HelpDocMeta[]; onNavigate: (na
         <Card
           size="small"
           style={{
-            position: 'absolute', top: 40, left: 0, right: 0, zIndex: 20,
+            position: 'absolute', top: titlebar ? 34 : 40, left: 0, right: 0, zIndex: 20,
             maxHeight: 420, overflowY: 'auto',
             boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
           }}
@@ -709,10 +729,12 @@ function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string
     if (onJump) onJump(anchor);
     else scrollToAnchor(anchor);
   };
+  // 条目 li 上下各 +2px 间距（revise-help-page-layout 2.2：右栏 TOC 密度微调，
+  // 内联样式与组件既有风格一致）
   const list = (
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 12, lineHeight: 1.8 }}>
       {headings.map((h: HelpHeading) => (
-        <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0 }}>
+        <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0, paddingTop: 2, paddingBottom: 2 }}>
           <a
             onClick={(e) => { e.preventDefault(); jump(h.id); }}
             style={{
@@ -732,7 +754,7 @@ function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string
     </ul>
   );
   return (
-    <div>
+    <div data-testid="help-doc-toc">
       <div style={{ fontWeight: 600, fontSize: 13, padding: '0 8px 8px', color: 'var(--ant-color-text-description)' }}>
         {intl.formatMessage({ id: 'help.index.pageToc' })}
       </div>
@@ -786,88 +808,6 @@ function PrevNextNav({ docs, currentDoc, onDocChange }: {
   );
 }
 
-// ── 文档反馈（expand-help-docs-coverage-ux 3.5：有用/没用 + 可选文字）──
-
-type FeedbackVerdict = 'useful' | 'useless';
-
-function FeedbackBar({ docName }: { docName: string }) {
-  const intl = useIntl();
-  const [verdict, setVerdict] = useState<FeedbackVerdict | null>(null);
-  const [comment, setComment] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState('');
-  // 切换文档重置反馈态（每篇独立反馈）
-  useEffect(() => {
-    setVerdict(null); setComment(''); setSubmitting(false); setDone(false); setError('');
-  }, [docName]);
-  const submit = useCallback(async () => {
-    if (!verdict || submitting) return;
-    setSubmitting(true);
-    setError('');
-    try {
-      await postHelpFeedback({ doc: docName, verdict, comment: comment.trim() || undefined });
-      setDone(true);
-    } catch (e) {
-      // 失败态呈现 + 保留已填内容可重试（spec：写入失败前端提示可重试）。
-      // error 只存原始异常文本（展示处统一加「提交失败，请重试」前缀）——
-      // 否则非 Error 抛出物在此处落入同款文案，展示处会重复拼两遍
-      setError(e instanceof Error ? e.message : '');
-    } finally {
-      setSubmitting(false);
-    }
-  }, [verdict, submitting, docName, comment, intl]);
-  return (
-    <div style={{ marginTop: 24, padding: '16px', borderRadius: 6, background: 'var(--ant-color-fill-quaternary)' }}>
-      {done ? (
-        <div style={{ color: 'var(--ant-color-success)', fontWeight: 600 }}>
-          {intl.formatMessage({ id: 'help.index.feedbackSuccess' })}
-        </div>
-      ) : (
-        <>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>{intl.formatMessage({ id: 'help.index.feedbackQuestion' })}</div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: verdict ? 8 : 0 }}>
-            <Button
-              size="small"
-              icon={<LikeOutlined />}
-              type={verdict === 'useful' ? 'primary' : 'default'}
-              onClick={() => setVerdict('useful')}
-            >
-              {intl.formatMessage({ id: 'help.index.feedbackUseful' })}
-            </Button>
-            <Button
-              size="small"
-              icon={<DislikeOutlined />}
-              type={verdict === 'useless' ? 'primary' : 'default'}
-              onClick={() => setVerdict('useless')}
-            >
-              {intl.formatMessage({ id: 'help.index.feedbackUseless' })}
-            </Button>
-          </div>
-          {verdict && (
-            <>
-              <Input.TextArea
-                rows={2}
-                maxLength={500}
-                showCount
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={intl.formatMessage({ id: 'help.index.feedbackPlaceholder' })}
-              />
-              <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
-                <Button size="small" type="primary" loading={submitting} onClick={() => void submit()}>
-                  {intl.formatMessage({ id: 'help.index.feedbackSubmit' })}
-                </Button>
-                {error && <span style={{ color: 'var(--ant-color-error)', fontSize: 12 }}>{intl.formatMessage({ id: 'help.index.feedbackFailed' })}{error ? `：${error}` : ''}</span>}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 export default function HelpPage() {
   const intl = useIntl(); // hook 订阅 locale 变更（useIntl 全树订阅纪律）
   const isMobile = useIsMobile();
@@ -886,6 +826,11 @@ export default function HelpPage() {
   // 目录仅一篇文档时依赖不变化，须靠此序号触发当前文档重新加载）
   const [docRetrySeq, setDocRetrySeq] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 本页目录折叠会话态（revise-help-page-layout 1.2/D2）：默认收起、不持久化
+  // （localStorage 不落键，刷新回默认收起；切换文档状态保留——按钮仍在，
+  // 右栏列随当前文档小节重建）。仅 hasDocToc 时按钮与列渲染，无 h2/h3 文档
+  // 两处均不出现
+  const [tocOpen, setTocOpen] = useState(false);
 
   // 跨文档锚点跳转：待滚动锚点暂存，内容就绪后消费（见下方 effect）。
   // 声明前置（code-review item 50dbe62365b5）：文档加载 effect 的错误分支会
@@ -1072,10 +1017,7 @@ export default function HelpPage() {
       />
     ) : null;
     const footerNode = contentReady && docs.length ? (
-      <>
-        <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
-        <FeedbackBar docName={currentDoc} />
-      </>
+      <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
     ) : null;
     return (
       <>
@@ -1125,26 +1067,43 @@ export default function HelpPage() {
   // 跳转不受影响。目录列外壳撑满列高（右缘分隔线全长），目录本体 sticky 钉在
   // 标题带下缘不随页面滚走（2026-11-05 用户指令「菜单/目录不能滚走」）；
   // 长目录超出视口时目录自滚兜底（overflowY auto 仅此 fallback 生效，正文无内滚）。
-  // expand-help-docs-coverage-ux 3.1/3.3/3.5：正文列右侧加小节 TOC 列（sticky），
-  // 正文底部按动线渲染上下篇导航与文档反馈组件（D9 阅读区页脚）。
+  // expand-help-docs-coverage-ux 3.1/3.3：正文列右侧加小节 TOC 列（sticky，
+  // revise-help-page-layout 1.3 起默认收起、标题栏按钮切换展开），正文底部
+  // 按动线渲染上下篇导航。文档反馈条已移除（revise-help-page-layout 2.3）：
+  // 阅读区页脚仅保留上下篇导航；后端 POST /api/help/feedback 端点与
+  // .fenix/help_feedback.jsonl 落盘链路保留不动（D4，仅失去页面入口）。
   const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
   const hasDocToc = contentReady && !!docData!.content && extractTocHeadings(docData!.content).length > 0;
   const footerNode = contentReady && docs.length ? (
-    <>
-      <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
-      <FeedbackBar docName={currentDoc} />
-    </>
+    <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
   ) : null;
   return (
     <>
       {/* 统一标题栏声明（unified-page-title-bar 2.1）：standalone 顶栏承载，
-          embed 自动落内容区首行行壳位 */}
-      <PageTitleBar title={intl.formatMessage({ id: 'menu.help' })} />
+          embed 自动落内容区首行行壳位。站内搜索框与「本页目录」折叠按钮经
+          filters 槽位落位（revise-help-page-layout 1.1/1.2，正文头部独立行退役；
+          位于常驻主题切换图标左侧——standalone 顶栏 FiltersSlot 内 filters 先于
+          ThemeToggleButton，embed 行壳位本就无主题钮）。tooltip/aria 复用既有
+          词条 help.index.pageToc（零新增键，D5），图标钮壳与主题钮同源
+          （DshIconButton，原生 title 即 tooltip + aria-label 同源） */}
+      <PageTitleBar
+        title={intl.formatMessage({ id: 'menu.help' })}
+        filters={
+          <>
+            <HelpSearch docs={docs} onNavigate={onNavigate} titlebar />
+            {hasDocToc ? (
+              <DshIconButton
+                testId="help-toc-toggle"
+                title={intl.formatMessage({ id: 'help.index.pageToc' })}
+                onClick={() => setTocOpen((v) => !v)}
+              >
+                <UnorderedListOutlined />
+              </DshIconButton>
+            ) : null}
+          </>
+        }
+      />
       <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
-      {/* 站内搜索（expand-help-docs-coverage-ux 3.2，D9：搜索框置于帮助页头部） */}
-      <div style={{ marginBottom: 12 }}>
-        <HelpSearch docs={docs} onNavigate={onNavigate} />
-      </div>
       <Card styles={{ body: { padding: 0 } }}>
         <div style={{ display: 'flex' }}>
           {/* 左侧目录列 */}
@@ -1164,9 +1123,9 @@ export default function HelpPage() {
                 overflowY: 'auto',
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 14, padding: '0 16px 12px', color: 'var(--ant-color-text-description)' }}>
-                {intl.formatMessage({ id: 'help.index.docToc' })}
-              </div>
+              {/* 「文档目录」标题块已移除（revise-help-page-layout 1.4）：左目录
+                  直起分组列表；help.index.docToc 词条仍由移动端按钮/抽屉标题
+                  消费，无孤儿词条 */}
               <HelpMenu docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
             </div>
           </div>
@@ -1175,9 +1134,10 @@ export default function HelpPage() {
             {renderContent()}
             {footerNode}
           </div>
-          {/* 小节 TOC 列（expand-help-docs-coverage-ux 3.1）：仅当前文档含 h2/h3
-              时渲染；sticky 钉位同左侧目录列对称 */}
-          {hasDocToc ? (
+          {/* 小节 TOC 列（expand-help-docs-coverage-ux 3.1）：默认收起不渲染
+              （revise-help-page-layout 1.3——tocOpen 会话态按钮切换），展开形态
+              为既有右栏列，正文区宽度随之变化；sticky 钉位同左侧目录列对称 */}
+          {tocOpen && hasDocToc ? (
             <div style={{ width: 200, flexShrink: 0, borderLeft: '1px solid var(--ant-color-border-secondary)' }}>
               <div
                 style={{
