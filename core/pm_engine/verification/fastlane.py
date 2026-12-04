@@ -1826,6 +1826,7 @@ def dispatch_pre_freeze_fastlane(pipeline, spec_name) -> dict:
             "path": "full-round",
             "stage": "pre-freeze-failed",
             "reason": f"code-fix 定向修复派发异常: {e!r}（回落闸门路径）",
+            "fix_run_id": run_id,
             "failed_id": failed_ids[0] if failed_ids else None,
         })
         return {"dispatched": False, "converged": False, "matched": True,
