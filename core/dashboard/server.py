@@ -113,6 +113,7 @@ HELP_DOC_ORDER = [
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
     "guides/17-safety-privacy.md",                  # 安全与隐私（expand-help-docs-coverage-ux）
     "guides/20-best-practices.md",                  # 最佳实践（P2 覆盖收尾，随 guides 尾）
+    "guides/21-playgroup-workstation.md",           # Windows 工位（playgroup）使用指南（add-playgroup-integration）
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图

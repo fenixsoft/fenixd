@@ -176,6 +176,16 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | GET | `/api/help/image` | `?name=<相对路径>` | 本地图片字节（扩展名白名单 + MIME 映射 + 防穿越）；400/404/500 同上 |
 | POST | `/api/help/feedback` | body `{"doc", "verdict", "comment"?}` | 文档反馈落盘（追加写 `.fenix/help_feedback.jsonl`）；doc 不在清单/verdict 非法/comment 超长 400，写失败 500 |
 
+## Windows 工位（playgroup）
+
+只读探测面（可选 fenixd-playgroup 部署；未安装一律 200 + `installed:false` 空载荷，不 5xx）。语义见[Windows 工位（playgroup）](../guides/21-playgroup-workstation.md)。
+
+| 方法 | 路径 | 参数 | 说明与关键响应码 |
+| --- | --- | --- | --- |
+| GET | `/api/playgroup/summary` | — | 探测汇总（双面探测 + 60s TTL 缓存）：`installed` + 端点公开字段白名单（不含 SSH/凭据面） |
+| GET | `/api/playgroup/logs/<endpoint>` | 路径参数端点名 | JSONL 操作日志尾读（尾部 50 条最新在前）；端点名白名单外 400，文件缺失 200 空载荷 |
+| GET | `/api/playgroup/viewer/<endpoint>/<path>` | 路径参数端点名 + 后缀路径 | noVNC viewer 同源反代（HTTP GET 转发 + WebSocket 原始隧道）；仅转发 registry 登记地址（防 SSRF），未登记 404，上游不可达 404（不 5xx） |
+
 ## 原型与界面调试批注
 
 | 方法 | 路径 | 参数 | 说明与关键响应码 |

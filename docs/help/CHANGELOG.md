@@ -1,8 +1,12 @@
 # 帮助文档变更记录
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-04 ｜ 适用版本：≥ v0.2.30
 
 本文件记录**影响帮助文档读者行为或口径的重大变更**：一篇文档新增/退役、阅读动线与目录结构变化、内容口径的实质性修订。一行式条目（日期 + 一句话变更 + 影响篇目），最新在上；日常小修（错别字、链接微调）不在此登记。帮助中心总目录见 [README](README.md)。
+
+## 2026-12-04
+
+- 新增 [Windows 工位（playgroup）使用指南](guides/21-playgroup-workstation.md)（可选 fenixd-playgroup 工位的探测语义、skill 消费方式、Dashboard 面板与软链注册）；[Dashboard 操作手册](guides/08-dashboard.md) 概览页增补条件面板小节，[API 参考](reference/18-api-reference.md) 登记工位只读 API 三端点；影响 README 目录表与阅读动线（HELP_DOC_ORDER 同步登记）。
 
 ## 2026-12-03
 
