@@ -158,6 +158,13 @@ ARITY_WHITELIST = [
     #     引入调用点时漏补豁免，回归红灯补齐）。
     ("core/agent_runner/lane_preflight.py", "format",
      "LANE_ENV_AGED_HANDLING_NOTE"),
+    # 15. integration_verify.py 集成验证轮次结果契约文件名模板
+    #     _RESULT_FILENAME.format(n=...)（round-{n}.result.json，{n} 具名
+    #     占位全关键字展开，build_round_prompt/_parse_round_result 两处同
+    #     接收者）与 Formatter.format(self, record) 同名异签名——同族
+    #     1/4/5/6/7/8/10/11/13/14 的 str.format 误报（add-integration-verify
+    #     引入调用点时漏补豁免，回归红灯补齐）。
+    ("core/integration_verify.py", "format", "_RESULT_FILENAME"),
 ]
 
 # seam 名黑名单（unique_seams 的 blacklist 参数）：dict/Mapping.update
