@@ -104,13 +104,18 @@ const DETAIL_REMARK_PLUGINS = [remarkGfm];
 // 行渲染；色值取自当日的 v2 域 token 表——该域 2026-11-07 已退役，此处值为
 // 独立存量）。卡片皮肤与勾选块样式镜像在 global.less `.spec-bento-card` /
 // `.ov-task-check` / `.ov-mono`（圆角固定 12px，DESIGN.md 通用条款）。
-const OV_LINK = '#4176e6';
+// 任务编号链接色：原硬编码浅档 #4176e6 在深档卡底对比度不足（code-review
+// item a3d683e5e151），比照 OV_HAIRLINE 同款修法改引 global.less 主题 CSS
+// 变量 `--fenix-link`（DSH_LINK 档位镜像单源，与 list.tsx / ChainPanel 等页
+// 常量别名形态一致；浅档 #4176e6 逐字节不变、深档 #7aaaff 更亮一档）。
+const OV_LINK = 'var(--fenix-link)';
 // 任务条目描述文字（2001 行）深档不可读原地修复（2026-11-25 用户验收）：原
 // 硬编码 #475569（浅档台账次级文字）在深档 #232324 卡底同色系近隐——改消费
 // global.less `--fenix-ov-text-secondary` CSS 变量（浅档 #475569 逐字节不变，
 // 深档 #cfd3d6=任务分组标题同族灰，global.less 深档块已有定义）。
 // OV_HAIRLINE / OV_TEXT_TERTIARY 上收 @/theme 跨页单源（item b4f39b38d814，
-// 与 list.tsx / overview/ProjectTable.tsx 共用），余下一值（OV_LINK）为本页独用。
+// 与 list.tsx / overview/ProjectTable.tsx 共用）；OV_LINK 为本页独用，已随
+// item a3d683e5e151 一并改引主题 CSS 变量（见上）。
 
 // 与 v2 static/app.js renderVerdict 保持同一判定逻辑：
 // parse_verdict 的 status 串自带 emoji 前缀（如 "❌ 未通过（Bug Found）"），先剥离再判定，
@@ -1299,15 +1304,26 @@ export default function SpecDetailPage() {
   // 触发集成验证追加轮（add-integration-verify 4.3）：受理→成功提示并刷新
   // 详情；未安装→警告提示（后端 200 + {ok:false, installed:false}）；其余失败→
   // 错误提示。刷新走 handleClearInfo 同款 getSpecDetail + applyDetailRef 直拉
-  //（effect 内 load 不在组件作用域，迟响应由 nameSpecRef/appliedSeq 守卫兜底）
+  //（effect 内 load 不在组件作用域）；两次 await 返回后各设一道 nameSpecRef
+  // 迟到响应守卫（比照 handleClearInfo / 告警裁决 onResolved 同款纪律，
+  // code-review item cfc21f0a8078）：切换不重挂载本组件、闭包 name/spec 是
+  // 调用时刻值，在飞期间已切换 SPEC → 提示与详情写入一并静默丢弃，不串页
+  //（本通道的 fresh 快照会推进 appliedSeq 判等基线，序号守卫拦不住，见下）
   const handleIvTrigger = async () => {
     if (ivTriggering) return;
     setIvTriggering(true);
     try {
       const resp = await triggerIntegrationVerify(name, spec);
+      // 迟到响应守卫：等待期间已切换 SPEC → 成功/失败提示一并静默丢弃，
+      // 不弹在已切换后的页面（同 hook 保存错误提示处理口径，
+      // code-review item 1ba3cd3fac5f）
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       if (resp.ok) {
         message.success(intl.formatMessage({ id: 'projects.detail.iv.triggerOk' }));
         const fresh = await getSpecDetail(name, spec);
+        // 迟到响应守卫：二次等待期间已切换 SPEC → 丢弃旧 SPEC 详情，
+        // 不经新闭包 applyDetail 写入新页 state
+        if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
         applyDetailRef.current(fresh);
       } else if (resp.installed === false) {
         message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));
@@ -1315,6 +1331,9 @@ export default function SpecDetailPage() {
         message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: 'unknown' }));
       }
     } catch (err) {
+      // 迟到响应守卫：触发请求失败且等待期间已切换 SPEC → 错误提示一并静默
+      //（同上方成功/失败提示口径，不弹在已切换后的页面）
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       message.error(intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
     } finally {
       setIvTriggering(false);
