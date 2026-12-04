@@ -1,0 +1,62 @@
+## Deliverables
+
+```yaml
+- path: core/dashboard/routes/spec_routes.py
+  kind: modify
+- path: core/dashboard/data/summary.py
+  kind: modify
+- path: core/dashboard/routes/base.py
+  kind: modify
+- path: core/dashboard/static/src/pages/projects/components/ProjectFileIcon.tsx
+  kind: modify
+- path: core/dashboard/static/src/pages/projects/components/projectFileIcons.ts
+  kind: new
+- path: core/dashboard/static/src/pages/projects/list.tsx
+  kind: modify
+- path: core/dashboard/static/src/services/dashboard.ts
+  kind: modify
+- path: core/dashboard/static/src/hooks/useOpsAlertBadge.ts
+  kind: modify
+- path: core/dashboard/static/src/hooks/useSpecsPrefetch.ts
+  kind: new
+- path: core/dashboard/static/src/app.tsx
+  kind: modify
+- path: core/dashboard/static/public/favicon.ico
+  kind: new
+- path: tests/test_specs_api_perf_guard.py
+  kind: modify
+- path: tests/test_dashboard_api.py
+  kind: modify
+- path: tests/test_dashboard_index.py
+  kind: modify
+- path: spec/knowledge/domains/dashboard-platform/dashboard-read-path-performance.md
+  kind: modify
+- path: spec/knowledge/domains/dashboard-platform/dashboard-overview-cache.md
+  kind: modify
+```
+
+## 1. /api/specs 温读提速
+
+- [ ] 1.1 warm-path profile：对 `_get_specs` 温读路径做一次性采样（cProfile 单测或手工计时埋点），定位 441–567ms 的真实成本中心（嫌疑面：per-spec 质量门禁合成、归档 title 读取、657KB 序列化），结论记入实现说明
+- [ ] 1.2 `core/dashboard/data/summary.py` 项目槽内新增「失效签名 → 响应产物（含门禁合成产物与序列化字节）」缓存；`core/dashboard/routes/spec_routes.py` `_get_specs` 接入：同键集探针未变直接复用缓存字节附当前 ETag，探针翻变走既有 `get_with_signature()` 全趟重建并回填（分槽锁语义不变，复用读取在槽锁内）
+- [ ] 1.3 `tests/test_specs_api_perf_guard.py` 扩展：温读不重算门禁合成/摘要构建（计数器锚定）、STATE.md 翻变即重建返回新数据、温读响应 ETag 与 `invalidation_signature()` 逐字节等值；`tests/test_dashboard_index.py` 扩展槽内缓存翻变回退单测
+- [ ] 1.4 更新 `spec/knowledge/domains/dashboard-platform/dashboard-read-path-performance.md`：温读响应级复用契约、profile 定位的成本中心与实测前后数字
+
+## 2. /api/overview 协商成本
+
+- [ ] 2.1 `core/dashboard/routes/base.py` `_sig_overview` 改为复用 SummaryIndex 各项目槽内签名聚合（registry 与探针 memo 组件维持既有 TTL memo）；「宁缺 304 不假 304」语义保持
+- [ ] 2.2 `tests/test_dashboard_api.py` 扩展：304 协商路径不重付全量重聚合（计数/计时锚定，预算 ≤100ms）、runs 目录新增记录后旧 ETag 协商返回 200 全量体（假 304 守卫）
+- [ ] 2.3 更新 `spec/knowledge/domains/dashboard-platform/dashboard-overview-cache.md`：协商签名复用契约与实测前后数字
+
+## 3. 徽标轻量计数通道
+
+- [ ] 3.1 `core/dashboard/routes/base.py` 新增 `GET /api/alerts/count`：与 `_get_alerts` 同源解析 admin_alerts.json（跨项目聚合、夹具告警过滤、未处理且 choices 非空口径），响应 `{"count": n}` ≤1KB
+- [ ] 3.2 `core/dashboard/static/src/services/dashboard.ts` 新增 `getAlertsCount`；`core/dashboard/static/src/hooks/useOpsAlertBadge.ts` 的 refresh 切换到计数端点（SSE 合帧 500ms、降级 30s 轮询、可见性补拉、loadSeq 守卫全部不变）
+- [ ] 3.3 `tests/test_dashboard_api.py` 扩展：同一 fixture 下 count 端点数值 == 全量 `/api/alerts` 按口径 filter 结果（等价守卫）、响应体 ≤1KB 断言
+
+## 4. 前端加载预算与请求时序
+
+- [ ] 4.1 新增生成脚本（`core/dashboard/static/scripts/` 下，从 node_modules/simple-icons 提取、注明 CC0 与再生成方式）产出 `core/dashboard/static/src/pages/projects/components/projectFileIcons.ts` vendored 子集（~40 图标 path/hex/title）；`ProjectFileIcon.tsx` 改引本地模块并移除 `simple-icons` import，渲染语义不变
+- [ ] 4.2 新增 `core/dashboard/static/src/hooks/useSpecsPrefetch.ts`（模块级 in-flight promise 缓存，路由变化即发射 `getSpecs(activeProject)`），`app.tsx` 布局层挂载；`list.tsx` 挂载 effect 优先消费预取 promise（loadSeq 迟到丢弃、SSE patch 语义不变）
+- [ ] 4.3 增补 `core/dashboard/static/public/favicon.ico`（构建直出 dist 根，`/favicon.ico` 200 ≤10KB；既有 favicon.svg link 声明保持）
+- [ ] 4.4 `pnpm build` 构建并机械校验：dist 全部 JS gzip 总量 ≤1.6MB、ProjectFileIcon 所在路由 chunk ≤100KB gzip、抽取未消费 simple-icons 图标特征 path 片段检索产物不命中；统计数字记入实现说明
