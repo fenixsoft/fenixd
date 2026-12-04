@@ -1194,9 +1194,9 @@ export default function HelpPage() {
                 overflowY: 'auto',
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 14, padding: '0 16px 12px', color: 'var(--ant-color-text-description)' }}>
-                {intl.formatMessage({ id: 'help.index.docToc' })}
-              </div>
+              {/* 「文档目录」标题块已移除（revise-help-page-layout 1.4）：左目录
+                  直起分组列表；help.index.docToc 词条仍由移动端按钮/抽屉标题
+                  消费，无孤儿词条 */}
               <HelpMenu docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />
             </div>
           </div>
