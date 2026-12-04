@@ -47,7 +47,7 @@
 
 ## 4. 文档
 
-- [ ] 4.1 新建 `docs/help/guides/21-playgroup-workstation.md`：playgroup 消费方式（skill 用法与统一 CLI 接口）、dashboard 面板语义（状态卡/实况/时间线、未安装隐藏）、软链注册人工步骤与 install.sh 回退、远程访问 viewer 的 frp 透传注记（D3 回退场景）、凭据纪律；在 `core/dashboard/server.py` 的 `HELP_DOC_ORDER` 登记新页；`docs/help/guides/08-dashboard.md` 增补 playgroup 条件面板小节
+- [ ] 4.1 新建 `docs/help/guides/21-playgroup-workstation.md`：playgroup 消费方式（skill 用法与统一 CLI 接口）、dashboard 面板语义（状态卡/实况/时间线、未安装隐藏）、软链注册人工步骤与 install.sh 回退、远程访问 viewer 的 frp 透传注记（D3 回退场景）、凭据纪律；页面沿 docs/help 内容契约（元信息头「最后更新/适用版本」引言行、guides 组内序号顺延至 21、站内链接相对路径——full-suite 帮助文档机械检查器门检项）；在 `core/dashboard/server.py` 的 `HELP_DOC_ORDER` 登记新页（沿既有 guides 条目形态 `guides/21-playgroup-workstation.md`，递归注册守卫）；`docs/help/guides/08-dashboard.md` 增补 playgroup 条件面板小节
 
 ## 5. 解耦守卫与回归
 
