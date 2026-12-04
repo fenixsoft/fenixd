@@ -225,6 +225,23 @@ test('ClaudeOutputPane 引用单源：无硬编码流端点，EventSource 走 ST
   assert.ok(paneSource.includes('new EventSource(STREAM_URL)'), 'EventSource 须经 services 单源');
 });
 
+test('SPEC 详情截图 URL 单源走 withApiBase：嵌入态 img src 不落宿主根路径', async () => {
+  const detailSource = await readFile(
+    new URL('../src/pages/projects/detail.tsx', import.meta.url),
+    'utf8',
+  );
+  // screenshotUrl 产出 <img src> 直连后端截图路由（不经 fetch）：嵌入态
+  // （apiBase=/fenix-dashboard/ 前缀）不经单点前缀化会以根相对形态打到宿主
+  // 根路径 /screenshots/… → 宿主 404 裂图（2026-12-04 用户报告「测试截图
+  // 无法显示」；help 图片 / architectureDiagramUrl / project-files raw 同先例，
+  // embed-mount 域规则：全部后端下发 URL MUST 经唯一单点拼接）
+  assert.match(
+    detailSource,
+    /const screenshotUrl = \(project: string, spec: string, file: string\) =>\s*\n\s*withApiBase\(/,
+    'screenshotUrl 返回值必须经 withApiBase 前缀化单源',
+  );
+});
+
 // ════ unified-page-title-bar：embed=1 壳层语义 ════
 //
 // embed 形态的页面标识不再有 PageContainer 页头承接（全站摘除、面包屑退役），

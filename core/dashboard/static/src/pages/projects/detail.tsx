@@ -66,7 +66,7 @@ import { SEV_COLOR, SEV_LABEL } from '@/components/alert-shared';
 // 两页逐行重复实现抽公共模块，本页不再在组件体内每渲染重建）
 import { fmtDuration } from '@/utils/duration';
 import { requestHostNewSession } from '@/utils/embedBridge';
-import { isEmbedMode } from '@/utils/embedMount';
+import { isEmbedMode, withApiBase } from '@/utils/embedMount';
 // 刷新/心跳节奏常量与列表页共用单源（code-review item 73395d34f3de）
 import { HEARTBEAT_MS, REFRESH_THROTTLE_MS } from '@/utils/refreshPolicy';
 import { fmtEvidence } from '@/utils/evidence';
@@ -84,9 +84,16 @@ import {
 } from './qualityGates';
 
 // 测试截图 URL 单源（code-review item 53b349d82505）：本页四处拼接收敛于此，
-// 前缀如需调整（加子路径/签名参数）只改这一处
+// 前缀如需调整（加子路径/签名参数）只改这一处。返回值经 withApiBase 前缀化
+// 单源（embed-mount 域规则：后端下发 URL 一律经唯一单点拼接）——本产物是
+// <img src> 直连后端（不经 fetch），嵌入态（apiBase=/fenix-dashboard/ 反代）
+// 不加前缀会以根相对形态打到宿主根路径 → 宿主 404 裂图（2026-12-04 用户
+// 报告「测试截图无法显示」的根因；help 图片 / architectureDiagramUrl /
+// project-files raw 同先例）。缺省（独立访问）恒等，逐字节不变。
 const screenshotUrl = (project: string, spec: string, file: string) =>
-  `/screenshots/${encodeURIComponent(project)}/${encodeURIComponent(spec)}/${encodeURIComponent(file)}`;
+  withApiBase(
+    `/screenshots/${encodeURIComponent(project)}/${encodeURIComponent(spec)}/${encodeURIComponent(file)}`,
+  );
 
 // remarkPlugins 提为模块级常量（code-review item 25305c3b66d9，比照 SpecDocModal
 // SPEC_DOC_REMARK_PLUGINS 先例）：验证结论/任务背景描述两处 Markdown 共用同一
