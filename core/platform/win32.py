@@ -376,19 +376,63 @@ def _handle_valid(h) -> bool:
 
 # spawn 时登记的 Job Object（pid → (job 句柄, start_token 毫秒身份锚)）：
 # kill_tree 的 SIGKILL/SIGTERM 退化主路径（TerminateJobObject 整树）依据；
-# 身份锚供命中前核验 pid 未被复用（stale 条目不再谎报击杀成功）。条目两
-# 摘除点：自然退出由 _JobAttachedPopen 的 wait/poll 观测收尾（摘条目并关
+# 身份锚供命中前核验 pid 未被复用（stale 条目不再谎报击杀成功）。条目摘
+# 除点：自然退出由 _JobAttachedPopen 的 wait/poll 观测收尾（摘条目并关
 # job 句柄——句柄关闭即 KILL_ON_JOB_CLOSE 收口，残余孙辈随原树终止，与
-# PDEATHSIG「父亡即杀」同缝）；击杀/收尾路径由 _terminate_job_tree 摘除。
-# 未收尾的 fire-and-forget spawn 保留条目，不构成泄漏面：job 仍承担
-# daemon 死亡联动（句柄表销毁 → KILL_ON_JOB_CLOSE 兜底整树自杀）。
+# PDEATHSIG「父亡即杀」同缝）；击杀/收尾路径由 _terminate_job_tree 摘除；
+# 未被观测的 fire-and-forget 条目由 _registry_prune_dead 低频清扫（登记
+# 水位过 _JOB_PRUNE_THRESHOLD 触发，只摘探活确定性已亡的条目）。保留兜
+# 底语义不变：job 仍承担 daemon 死亡联动（句柄表销毁 → KILL_ON_JOB_CLOSE
+# 兜底整树自杀），存活存疑（pid 复用/探活异常）的条目一律不清扫
+# （code-review item 1c451effb097）。
 _JOB_REGISTRY = {}
 _JOB_LOCK = threading.Lock()
+# fire-and-forget 条目低频清扫触发线与水位：登记数较上次清扫后再涨过
+# 阈值才扫一次（摊销每 spawn O(1) 探活开销，无高频反复全表扫描）。
+_JOB_PRUNE_THRESHOLD = 256
+_JOB_PRUNE_FLOOR = 0
 
 
 def _registry_put(pid: int, job_handle, start_token: Optional[int] = None) -> None:
+    global _JOB_PRUNE_FLOOR
     with _JOB_LOCK:
         _JOB_REGISTRY[int(pid)] = (job_handle, start_token)
+        crowded = len(_JOB_REGISTRY) - _JOB_PRUNE_FLOOR >= _JOB_PRUNE_THRESHOLD
+    if crowded:
+        # 锁外清扫（逐条探活在登记临界区外做，不拉长 pop-first 竞争面）。
+        _registry_prune_dead()
+
+
+def _registry_prune_dead() -> int:
+    """摘除注册表中探活确定性已亡的 fire-and-forget 条目并关 job 句柄。
+
+    未被 wait/poll 观测的 spawn（调用方不保留 Popen 引用）条目永不自然
+    摘除，内核 job 句柄随 daemon 生命周期单调增长（code-review item
+    1c451effb097）：``_registry_put`` 在登记水位较上次清扫后再涨过
+    ``_JOB_PRUNE_THRESHOLD`` 时触发本清扫。摘除判据复用本文件探活原语
+    ``_pid_alive``（psutil.pid_exists 确定性否定 / OpenProcess 兜底）：
+    仅 False（确定性已亡）才摘条目并 CloseHandle——句柄关闭即
+    KILL_ON_JOB_CLOSE 收口残余孙辈，与自然退出收尾 _reap_job_registry
+    同缝；True（存活，含 pid 被复用误挂旧条目形态）与探活异常一律保守
+    保留，不碰 daemon 死亡联动兜底。返回摘除条数（debug 留痕用）。
+    """
+    global _JOB_PRUNE_FLOOR
+    pruned = 0
+    with _JOB_LOCK:
+        dead = [p for p in _JOB_REGISTRY if not _pid_alive(p)]
+        for pid in dead:
+            entry = _JOB_REGISTRY.pop(pid, None)
+            if entry is None:  # 与自然退出收尾/击杀路径并发，已被 pop-first 摘走
+                continue
+            _k32().CloseHandle(entry[0])
+            pruned += 1
+        remaining = len(_JOB_REGISTRY)
+        _JOB_PRUNE_FLOOR = remaining
+    if pruned:
+        _logger.debug(
+            "job registry prune: 摘除 %d 个探活已亡条目（剩余 %d）",
+            pruned, remaining)
+    return pruned
 
 
 def _registry_pop(pid: int):
@@ -1461,7 +1505,16 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         got = proc_start_ticks(pid)
         if got is None:
             return None
-        if got != int(want):
+        # start_ticks 锚值非数值（str 占位、畸形反序列化产物等怪值）按
+        # 「锚值不可核实」折算 None，不穿透三态契约（code-review item
+        # 199dd40719b5，linux 后端同构点同步收口）：int(None) 抛 TypeError
+        # 非 ValueError（726fe43ce12d / b75e7b05ba5d 同族双异常口径），
+        # OverflowError 同口径（int(inf) 非 ValueError，4d631e6c6be2）。
+        try:
+            want_ticks = int(want)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if got != want_ticks:
             return False
     if "cwd_real" in alt or "cwd_prefix" in alt:
         if ("cwd_real" in alt and alt["cwd_real"] is None) or (
@@ -2172,6 +2225,49 @@ def _apply_service_env(name: str, env) -> bool:
     return True
 
 
+def _already_installed_finish(
+    name: str, root, supervisor, effective_env: dict,
+    userprofile_skip, running: bool = False,
+) -> dict:
+    """已安装服务统一收尾（幂等重跑与 sc 抖动纠偏两分支共用单源）。
+
+    env 注入（read-modify-write 合并；sc 抖动场景下服务环境此前从未被
+    注入，照常落——code-review item c3ee353142b2）→ 服务环境自检 →
+    supervisor 脚本在位同门校验（缺席时 nssm start 仍成功、python 找不
+    到脚本立即退出、AppExit=0 Restart 无限节流重启——半坏被 ok=True
+    伪装成健康，code-review item d69cdff3ab87 / 62104cbeae23）→ start
+    拉起 → SystemdHostingError 转 dict 收尾。该约 30 行序列在 install_unit
+    两分支近乎逐字重复且已发生过一次漂移，抽此处消除复制粘贴面
+    （code-review item 169e8d77d26b）。
+
+    ``running=True``（RUNNING 在位态）短路返回不 start——进程已在跑即
+    脚本曾解析成功，拒判反破幂等承诺；纠偏分支恒 False（install 失败
+    复查在位后一律补 start，RUNNING 时 start 自身幂等即返）。
+
+    失败路径（supervisor 缺席 / start 失败）与成功路径同形附加
+    ``env_defect`` / ``userprofile_skip``（code-review item
+    20856db8906d）：env 注入与自检在 start 前已落，失败形状不收窄键集，
+    消费端 .get 防御与下标取值两形态均安全。
+    """
+    _apply_service_env(name, effective_env)
+    defects = _service_env_defects(name)
+    if running:
+        return {"ok": True, "error": None, "already": True, "unit": name,
+                "env_defect": defects, "userprofile_skip": userprofile_skip}
+    if not supervisor.is_file():
+        return {"ok": False, "error": (
+            f"supervisor 脚本缺席：{supervisor} 不存在——先完成项目部署"
+            f"（.fenix/bin 播种）再安装服务。"), "already": True, "unit": name,
+            "env_defect": defects, "userprofile_skip": userprofile_skip}
+    try:
+        start(root)
+        return {"ok": True, "error": None, "already": True, "unit": name,
+                "env_defect": defects, "userprofile_skip": userprofile_skip}
+    except SystemdHostingError as e:
+        return {"ok": False, "error": str(e), "already": True, "unit": name,
+                "env_defect": defects, "userprofile_skip": userprofile_skip}
+
+
 def install_unit(root, env=None) -> dict:
     """安装（如缺）并启动 NSSM 服务；幂等（已装且活跃不重建不重启）。
 
@@ -2193,10 +2289,11 @@ def install_unit(root, env=None) -> dict:
     ``C:\\WINDOWS\\system32\\config\\systemprofile``。
 
     Returns: {"ok": bool, "error": str|None, "already": bool, "unit": str}
-    （形状与 linux 后端 install_project_unit 逐字段同构；安装完成与幂等
-    重跑两路径附加 ``env_defect``：服务环境自检明细 [{tool, hint}]，空列表
-    ＝全解析成功——ok 仍 True，缺陷是预警面非安装失败；``userprofile_skip``
-    同两路径附加）。
+    （形状与 linux 后端 install_project_unit 逐字段同构；全部返回路径
+    统一附加 ``env_defect``：服务环境自检明细 [{tool, hint}]，空列表＝
+    全解析成功或自检未及（失败路径不收窄键集，code-review item
+    20856db8906d）——ok 仍 True 时缺陷是预警面非安装失败；
+    ``userprofile_skip`` 同口径全路径附加）。
 
     服务命令与 linux ExecStart 同源：``<python> <root>/.fenix/bin/
     fenixd_supervisor.py --project-root <root>``（AppDirectory=root）；
@@ -2230,34 +2327,20 @@ def install_unit(root, env=None) -> dict:
                 "若服务实际已装由 install 失败复查纠偏", name, failure)
     if state is not None:
         # already 路径：env 注入照常落（read-modify-write 合并），运行中
-        # 服务由 _apply_service_env 提示 restart 后生效。
-        _apply_service_env(name, effective_env)
-        defects = _service_env_defects(name)
-        if state == _SERVICE_STATE_RUNNING:
-            return {"ok": True, "error": None, "already": True, "unit": name,
-                    "env_defect": defects, "userprofile_skip": userprofile_skip}
-        # 已安装未运行（STOPPED 等）→ 拉起即可（幂等不重建；env 注入先落，
-        # start 拉起即读新环境块）。start 前同门校验 supervisor 脚本在位
-        # （code-review item d69cdff3ab87）：脚本被删/未播种时 nssm start 仍
-        # 成功（SCM 只负责拉起），python 找不到脚本立即退出、AppExit=0
-        # Restart 无限节流重启——半坏被 ok=True 伪装成健康，违背 docstring
-        # 「supervisor 脚本缺席按失败返回（可读错误，不静默半装）」的无条件
-        # 承诺。RUNNING 在位态不校验（进程已在跑即脚本曾解析成功，拒判反破
-        # 幂等承诺）。
-        if not supervisor.is_file():
-            return {"ok": False, "error": (
-                f"supervisor 脚本缺席：{supervisor} 不存在——先完成项目部署"
-                f"（.fenix/bin 播种）再安装服务。"), "already": True, "unit": name}
-        try:
-            start(root)
-            return {"ok": True, "error": None, "already": True, "unit": name,
-                    "env_defect": defects, "userprofile_skip": userprofile_skip}
-        except SystemdHostingError as e:
-            return {"ok": False, "error": str(e), "already": True, "unit": name}
+        # 服务由 _apply_service_env 提示 restart 后生效；RUNNING 在位态
+        # 短路不 start。env 注入/自检/supervisor 在位同门校验/start 收尾
+        # 序列单源 _already_installed_finish（与 sc 抖动纠偏分支共用，
+        # code-review item 169e8d77d26b）。
+        return _already_installed_finish(
+            name, root, supervisor, effective_env, userprofile_skip,
+            running=state == _SERVICE_STATE_RUNNING)
     if not supervisor.is_file():
+        # 失败路径同形附加两键（code-review item 20856db8906d）：服务尚未
+        # 安装、自检未及，env_defect 恒空列表。
         return {"ok": False, "error": (
             f"supervisor 脚本缺席：{supervisor} 不存在——先完成项目部署"
-            f"（.fenix/bin 播种）再安装服务。"), "already": False, "unit": name}
+            f"（.fenix/bin 播种）再安装服务。"), "already": False, "unit": name,
+            "env_defect": [], "userprofile_skip": userprofile_skip}
     # 新装回滚锚（code-review item 125d72161e26）：nssm install 成功后服务已
     # 实际在位且 Application 已钉 sys.executable——参数写入任一步半途失败即
     # 半装态（AppParameters 缺失时 NSSM 以裸解释器运行服务、RUNNING 形态伪装
@@ -2291,29 +2374,12 @@ def install_unit(root, env=None) -> dict:
                 default_env, userprofile_skip = _default_service_env(
                     name, env, already_installed=True)
                 effective_env = {**default_env, **dict(env or {})}
-                # 纠偏分支与 already 路径同构收尾（code-review item
-                # c3ee353142b2）：env 注入与自检照常落（sc 抖动场景下服务
-                # 环境此前从未被注入），返回形状与另两条成功路径对齐——
-                # 附 env_defect / userprofile_skip 键。
-                _apply_service_env(name, effective_env)
-                defects = _service_env_defects(name)
-                # start 前同门校验 supervisor 脚本在位（code-review item
-                # 62104cbeae23，与 already 路径 d69cdff3ab87 同款）：脚本缺席
-                # 时 nssm start 仍成功，python 找不到脚本立即退出、AppExit=0
-                # 无限节流重启——半坏被 ok=True 伪装成健康。
-                if not supervisor.is_file():
-                    return {"ok": False, "error": (
-                        f"supervisor 脚本缺席：{supervisor} 不存在——先完成"
-                        f"项目部署（.fenix/bin 播种）再安装服务。"),
-                        "already": True, "unit": name}
-                try:
-                    start(root)
-                    return {"ok": True, "error": None, "already": True,
-                            "unit": name, "env_defect": defects,
-                            "userprofile_skip": userprofile_skip}
-                except SystemdHostingError as e:
-                    return {"ok": False, "error": str(e), "already": True,
-                            "unit": name}
+                # 纠偏收尾与 already 路径同源（_already_installed_finish，
+                # code-review item 169e8d77d26b / c3ee353142b2）：env 注入与
+                # 自检照常落（sc 抖动场景下服务环境此前从未被注入），恒补
+                # start（无 RUNNING 短路，running=False）。
+                return _already_installed_finish(
+                    name, root, supervisor, effective_env, userprofile_skip)
             raise SystemdHostingError(
                 f"nssm install {name} 失败: "
                 f"{(proc.stderr or proc.stdout or '').strip()}")
@@ -2347,12 +2413,19 @@ def install_unit(root, env=None) -> dict:
     except SystemdHostingError as e:
         if nssm_installed and not params_sealed:
             _nssm_remove_rollback(nssm, name)
-        return {"ok": False, "error": str(e), "already": False, "unit": name}
+        # 失败路径同形附加两键（code-review item 20856db8906d）：此层自检
+        # 未及（_require_nssm/nssm install 失败即抛时服务环境从未注入、
+        # defects 局部未必已绑定），env_defect 恒空列表；userprofile_skip
+        # 取入口缺省注入判定（纠偏复算形态已提前经 _already_installed_finish
+        # 返回，不会落入本分支）。
+        return {"ok": False, "error": str(e), "already": False, "unit": name,
+                "env_defect": [], "userprofile_skip": userprofile_skip}
     except (subprocess.SubprocessError, OSError) as e:
         if nssm_installed and not params_sealed:
             _nssm_remove_rollback(nssm, name)
         return {"ok": False, "error": f"NSSM 服务安装失败: {e}",
-                "already": False, "unit": name}
+                "already": False, "unit": name,
+                "env_defect": [], "userprofile_skip": userprofile_skip}
 
 
 def start(root) -> None:
@@ -2410,8 +2483,13 @@ def stop(root) -> None:
         # 已达成，竞态无害视为成功（code-review item 73e238426ed2；与
         # core/systemd_hosting.windows_service_stop 的 1062 容错先例、linux
         # 后端 systemctl stop 对已停 unit 的幂等成功同口径；数字码文本识别
-        # 不随本地化漂移）。
-        if "1062" in ((proc.stdout or "") + (proc.stderr or "")).upper():
+        # 不随本地化漂移）。匹配以词边界锚定独立数字码（code-review item
+        # 06a7817e160c）：失败输出含其他错误码拼接（10623 等）、路径段内嵌
+        # 「1062」子串不再误命中为竞态成功；不加「FAILED 同行」强约束——
+        # sc（FAILED 1062:）与 nssm 两宿失败文本形态存差异，词边界收窄是
+        # 旧匹配集的真子集，只降误命中面不破既有容错面。
+        if re.search(r"\b1062\b",
+                     ((proc.stdout or "") + (proc.stderr or "")).upper()):
             return
         raise SystemdHostingError(
             f"nssm stop {name} 失败: "

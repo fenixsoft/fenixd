@@ -218,15 +218,24 @@ def latest_transcript_for_run(runs_dir, run_id: str) -> Optional[Path]:
     """按基础 run id 定位最新转录文件（attempt/-r 瞬态重试子文件含）。
 
     dispatch 侧无 sub_run_id（attempt 环内部概念），按前缀 glob + mtime
-    取最新；无匹配返回 None（调用方 fail-open）。
+    取最新；无匹配返回 None（调用方 fail-open）。单个候选文件在列举/排序
+    中被外部清理（约 15 分钟周期性外部清理窗口）不中断整个查找：该候选
+    跳过、其余有效转录照常参选（code-review item 439f084699e3）——stat
+    失败命中全部候选时才返回 None（与既有单候选竞态形态同语义）。
     """
     if not run_id:
         return None
+    ranked = []
     try:
-        candidates = sorted(
-            Path(runs_dir).glob(f"{run_id}*.jsonl"),
-            key=lambda p: p.stat().st_mtime,
-        )
+        for p in Path(runs_dir).glob(f"{run_id}*.jsonl"):
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                continue  # 竞态消失的候选跳过，不让单个文件打断取证
+            ranked.append((mtime, p))
     except OSError:
         return None
-    return candidates[-1] if candidates else None
+    if not ranked:
+        return None
+    ranked.sort(key=lambda item: item[0])
+    return ranked[-1][1]

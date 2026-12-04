@@ -31,10 +31,24 @@ SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 class H20IntegrationVerifyRoutesMixin:
     """H20 集成验证车道路由。"""
 
+    def _iv_spec_valid(self, spec: str) -> bool:
+        """SPEC 名 charset 白名单校验——模块头 SPEC_NAME_RE 的接线点。
+
+        base.py 路由适配注释承诺的 handler 侧「charset 初筛防路径穿越」：
+        路由正则 [^/]+ 匹配的是未解码 path，unquote 后的 spec 可携带 / 与
+        ..（code-review 881f278dc75a / edfeb705ae47——此前 SPEC_NAME_RE 定义
+        后从未被引用，直拼 iv_dir 台账路径构成任意目录 JSON 读取面）。
+        不匹配一律 400 拒绝，读取/写入路径一律不触达。
+        """
+        return bool(SPEC_NAME_RE.match(spec or ""))
+
     # ── GET /api/integration-verify/specs/<name>/rounds ───────────────
 
     def _api_iv_rounds(self, spec: str, query) -> None:
         """轮次列表 + 探测标志（未安装恒 200 + installed:false，非错误）。"""
+        if not self._iv_spec_valid(spec):
+            self._error(400, "invalid spec name")
+            return
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
             self._error(404, "project not found")
@@ -48,11 +62,17 @@ class H20IntegrationVerifyRoutesMixin:
                 for r in iv_mod.read_rounds(proot, spec)
             ]
             rounds = [r for r in rounds if r is not None]
-            probe = iv_mod.probe_workstation()
         except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
             logger.warning("integration-verify rounds 读取失败: %s", e)
             self._json({"installed": False, "rounds": []})
             return
+        try:
+            probe = iv_mod.probe_workstation()
+        except Exception as e:  # noqa: BLE001 — 探测故障按未安装语义（code-review
+            # 3ed1287f7fb5：探测与台账读取分 try——台账读取成功而探测抖动时
+            # 不再把已读到的轮次时间轴清成空态，排障可区分「没跑过」与「抖动」）
+            logger.warning("integration-verify 工位探测失败（按未安装折算）: %s", e)
+            probe = {"installed": False}
         self._json({"installed": bool(probe.get("installed")), "rounds": rounds})
 
     # ── POST /api/integration-verify/specs/<name>/trigger ─────────────
@@ -69,6 +89,9 @@ class H20IntegrationVerifyRoutesMixin:
         - 已有未消费信号 → 409（单槽信号，防重复触发）；
         - 受理 → 200 + {ok:true, requested:true}（触发来源由消费端按状态定）。
         """
+        if not self._iv_spec_valid(spec):
+            self._error(400, "invalid spec name")
+            return
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
             self._error(404, "project not found")
@@ -146,6 +169,9 @@ class H20IntegrationVerifyRoutesMixin:
         语义：轮不存在 404；已终态 200 + {ok:false}（幂等拒绝）；受理
         200 + {ok:true}。终止非失败判词——立项声明 SPEC 停留 integrating。
         """
+        if not self._iv_spec_valid(spec):
+            self._error(400, "invalid spec name")
+            return
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
             self._error(404, "project not found")

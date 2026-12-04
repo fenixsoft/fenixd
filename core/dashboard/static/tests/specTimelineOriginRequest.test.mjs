@@ -43,6 +43,14 @@ export const registerRunWatch = () => () => {};
 export const fixRegression = async () => ({ ok: true });
 export const getRegressionFixResult = async () => ({ status: 'none' });
 export const getRegressionResult = async () => ({ status: 'never_run' });
+
+export const IV_ROUND_STATUS_META = {
+  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
+  running: { color: 'processing', key: 'projects.iv.round.status.running' },
+  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
+  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
+  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
+};
 `;
 
 const servicesStubPlugin = {

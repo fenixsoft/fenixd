@@ -486,7 +486,11 @@ class LanePreflightCache:
                 return self._health
             health = probe_lane_health(config, logger)
             self._health = health
-            self._probed_at = now
+            # 以探测结束时刻计龄（code-review item 7ddb064ea76d）：探测前取的
+            # now 会把本次探测耗时（dsh 通道上界约 70s）计入缓存有效期，标称
+            # TTL 被悄悄缩短；dsh unhealthy 期间每次派发前置都重探，抖动面
+            # 放大而非收敛。
+            self._probed_at = time.monotonic()
             return health
 
     def invalidate(self) -> None:
@@ -657,7 +661,7 @@ def _lane_env_alert_aged_action(hours: int) -> str:
 
 
 def _upgrade_lane_env_alert_aging(store) -> int:
-    """超龄未恢复告警就地改写升级话术（幂等；返回改写条数）。
+    """超龄未恢复告警就地改写升级话术（幂等；返回实际改写条数）。
 
     判定口径复用 ``core.self_review.UNHANDLED_ESCALATION_AGING_HOURS``
     （单源，避免与每日自省龄期盘点漂移）；``created`` 缺失/不可解析按
@@ -693,18 +697,21 @@ def _upgrade_lane_env_alert_aging(store) -> int:
     if not aged_ids:
         return 0
 
-    def _upgrade(records: list) -> bool:
-        changed = False
+    def _upgrade(records: list) -> int:
+        changed = 0
         for rec in records:
             if str(rec.get("id")) not in aged_ids:
                 continue
             if rec.get("recommended_action") != target_text:
                 rec["recommended_action"] = target_text
-                changed = True
+                changed += 1
         return changed
 
-    store.update_records(_upgrade)
-    return len(aged_ids)
+    # 以 update_records 实际命中数为准（code-review item cea99d349169）：
+    # 并发下在案条目被人工处理/裁剪致 _upgrade 未命中任何记录时，
+    # len(aged_ids) 会虚报改写条数；corrupt 拒写返回 None 按未落盘记 0
+    # （update_records 契约：调用方按未落盘处理）。
+    return int(store.update_records(_upgrade) or 0)
 
 
 def ensure_lane_env_alert(

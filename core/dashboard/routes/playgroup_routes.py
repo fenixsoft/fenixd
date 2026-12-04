@@ -131,7 +131,7 @@ class H19PlaygroupRoutesMixin:
         self._proxy_viewer_http(target, target_path)
 
     def _proxy_viewer_http(self, target: dict, target_path: str) -> None:
-        """普通 HTTP GET/HEAD 转发（http.client，响应头白名单 + 体截断上限）。"""
+        """普通 HTTP GET/HEAD 转发（http.client，上游状态码透传 + 体截断上限）。"""
         import http.client
 
         conn_cls = (
@@ -162,7 +162,10 @@ class H19PlaygroupRoutesMixin:
             except OSError:
                 pass
         self._mark_response_started()
-        self.send_response(200)
+        # 上游状态码透传（code-review f7edf94d993b）：不再把上游 404/500 洗成
+        # 200——客户端（noVNC/浏览器）可按状态码走降级分支，与上方「上游不可达
+        # 映射 404」显式分支语义对称；reason 沿用上游短语（空则回落状态表）。
+        self.send_response(int(resp.status), resp.reason or None)
         self.send_header("Content-Type", content_type)
         # 实时口径：viewer 资产不引入中介缓存（与全站 no-cache 纪律一致）
         self.send_header("Cache-Control", "no-cache")

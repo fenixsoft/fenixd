@@ -13,7 +13,7 @@ import { useIntl } from '@umijs/max';
 import type { CSSProperties, ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { statusMeta } from '@/services/dashboard';
+import { IV_ROUND_STATUS_META, statusMeta } from '@/services/dashboard';
 import type { SpecDetail } from '@/services/dashboard';
 import { ClaudeOutputPane, HarnessBrandProvider } from '@/components/claude-msg';
 import { OutlinedTag } from '@/components/StatusTag';
@@ -627,14 +627,9 @@ function RunNode({
 // 「点击节点查看 VNC 实况」提示；失败节点附失败于场景 N 注记。布局与组件
 // 选型对齐 prototype/ 锚 iv-timeline / iv-node-integration-running /
 // iv-node-integration-failed（节点由用户点击手势打开弹窗——交互契约：
-// onOpenIntegrationVerify 由父页注入）。
-const IV_ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
-  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
-  running: { color: 'processing', key: 'projects.iv.round.status.running' },
-  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
-  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
-  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
-};
+// onOpenIntegrationVerify 由父页注入）。轮次状态 → Tag 色/文案键单源自
+// services/dashboard 的 IV_ROUND_STATUS_META（与 IntegrationVerifyModal 弹窗
+// 头部同源，code-review item 17e758ef4c9c）；未知值走中性 default 兜底。
 
 function IntegrationVerifyNode({
   item, cardBox, headRow, fmtTime, token, onOpen,

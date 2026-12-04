@@ -3971,6 +3971,19 @@ export interface IvRoundsResponse {
   rounds: IvRound[];
 }
 
+// 集成验证轮次状态 → Tag 色/文案键单源（code-review item 17e758ef4c9c：原
+// SpecTimeline.tsx IV_ROUND_STATUS_META 与 IntegrationVerifyModal.tsx
+// ROUND_STATUS_META 逐字重复双写，收敛于此共同消费）。键域锁死后端 IvRound
+// status 枚举（终端四态 + 排队瞬态）；文案键由消费方渲染期经 useIntl 解析，
+// 未知值走中性 default 兜底不报错（兜底渲染两消费面各自既有形态不变）。
+export const IV_ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
+  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
+  running: { color: 'processing', key: 'projects.iv.round.status.running' },
+  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
+  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
+  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
+};
+
 export async function getIntegrationVerifyRounds(
   project: string,
   spec: string,

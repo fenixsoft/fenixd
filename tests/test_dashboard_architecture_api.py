@@ -737,8 +737,10 @@ class TestArchitectureRefreshAPI:
                 return None
 
         proot = make_project(tmp_path)
+        # 替身签名跟随生产签名（code-review a8be1948c753：现按目标项目根
+        # proot 解析配置）——断言与被测行为原样保留，仅适配调用形态
         monkeypatch.setattr(
-            arch_routes, "_resolve_generation_adapter", _HealthyDsh
+            arch_routes, "_resolve_generation_adapter", lambda proot=None: _HealthyDsh()
         )
         seen = _fake_popen(monkeypatch)
         srv = _server(tmp_path, proot)
@@ -771,8 +773,10 @@ class TestArchitectureRefreshAPI:
                 )
 
         proot = make_project(tmp_path)
+        # 替身签名跟随生产签名（code-review a8be1948c753：现按目标项目根
+        # proot 解析配置）——断言与被测行为原样保留，仅适配调用形态
         monkeypatch.setattr(
-            arch_routes, "_resolve_generation_adapter", _SickDsh
+            arch_routes, "_resolve_generation_adapter", lambda proot=None: _SickDsh()
         )
         seen = _fake_popen(monkeypatch)
         srv = _server(tmp_path, proot)

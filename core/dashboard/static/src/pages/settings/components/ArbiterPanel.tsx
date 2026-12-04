@@ -1,12 +1,13 @@
 // 文案经 useIntl（i18n 修复轮 batch-S：本文件静态中文文案迁 i18n 目录）
 import { useIntl } from '@umijs/max';
 import { Card, Form, InputNumber, Switch, Typography } from 'antd';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react';
 import type { ConfigData } from '@/services/dashboard';
 import { getArbiterStatus } from '@/services/dashboard';
 import type { ArbiterStatus } from '@/services/dashboard';
 import { isEnLocale } from '@/utils/format';
 import { usePanelDirty } from '../panelDirty';
+import { useSectionBackfill } from '../useSectionBackfill';
 import type { SettingsSectionHandle } from './settingsSection';
 
 const { Text } = Typography;
@@ -59,22 +60,15 @@ const ArbiterPanel = forwardRef<SettingsSectionHandle, ArbiterPanelProps>(
   // （code-review item 8a3eb01dc2b9）
   const { setDirty } = usePanelDirty();
 
-  const initialValues = buildArbiterFormValues(config.arbiter);
-
-  // 回填门控（比照 StaleCodeSelfhealPanel cbec8303669f 同族面板）：无条件
-  // setFieldsValue 会在保存往返或父级 setConfig 刷新 config 时覆盖用户尚未
-  // 保存的输入。对回填产物做序列化比较，只在内容真变化时回填。
-  const lastBackfillRef = useRef('');
-  useEffect(() => {
-    const next = buildArbiterFormValues(config.arbiter);
-    const key = JSON.stringify(next);
-    if (key === lastBackfillRef.current) return;
-    form.setFieldsValue(next);
-    // ref 记账在回填成功之后（与 useGatedFormPanel item 51e106646c29 对齐）：
-    // setFieldsValue 抛异常时 key 不落 ref，同样的配置内容依赖下次变化仍会重试
-    lastBackfillRef.current = key;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.arbiter, form]);
+  // 回填门控收敛进 settingsSection 家族共用 hook（code-review item
+  // d6be920823de）：本面板只保留 buildArbiterFormValues 映射，序列化比较、
+  // 异常兜底（首帧 item fb5ffaf7ba2a / 回填 item 83842c2b2344）与 ref 记账
+  // 时序由 hook 单源承载（原手抄版与 useGatedFormPanel 防护不对称）。
+  const { initialValues } = useSectionBackfill(
+    form,
+    () => buildArbiterFormValues(config.arbiter),
+    [config.arbiter],
+  );
 
   // 页签唯一保存入口的收集句柄：校验通过返回本节补丁，失败返回 null
   // （antd 已在表单内渲染 explain-error，静默返回不落 console）

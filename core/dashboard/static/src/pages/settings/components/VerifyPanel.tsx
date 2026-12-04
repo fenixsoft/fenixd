@@ -77,9 +77,12 @@ function buildUserScopeArtifactsSection(
       </Text>
     );
   }
+  // hasArtifacts === true 已在上方提前 return（三态未决警告分支），执行到此处
+  // 必非 true（code-review item 05f69b780213：旧 `!== true` 子条件恒真冗余，
+  // 会误导维护者以为本分支仍可能收到 true）——只需排除 false 结案态，
+  // null/undefined 未决态渲染提示。
   return (
-    hasArtifacts !== false &&
-    hasArtifacts !== true && (
+    hasArtifacts !== false && (
       <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>
         {getIntl().formatMessage({ id: 'settings.verify.userScope.unresolvedHint' })}
       </Text>

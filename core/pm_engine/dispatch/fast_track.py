@@ -1193,7 +1193,17 @@ class FFastTrackMixin:
                     f"fast-track 锚点提前落盘失败 '{spec_name}'（非阻塞）: {e}",
                 )
             merge_info = wm.merge_back_from_branch(branch)
-            merge_ok, merge_error = merge_info
+            # code-review item 63fb789caafd：宽容解包对齐 repair_lane
+            # cc4c2006632f 同款口径——生产形态 MergeConflictInfo 带 __iter__
+            # 可解包，契约外形态（测试替身/不可迭代对象）裸解包抛 TypeError
+            # 沿 worker 外层 except 转 _rollback_failed_dispatch 通用回滚，
+            # 且令下方 rehearsed/wip_gate_blocked/spec_dir_inflight 结构化
+            # 旁路（getattr 消费）被解包异常截断不可达。
+            try:
+                merge_ok, merge_error = merge_info
+            except (TypeError, ValueError):
+                merge_ok = bool(getattr(merge_info, "success", False))
+                merge_error = getattr(merge_info, "error", "") or str(merge_info)
             if not merge_ok:
                 # （fix-fasttrack-recovery-resume 4.1 出口矩阵：merge-back 失败
                 # 分支出口——blocked 熔断 / repair 通道 / ready+重派三岔，见下）
