@@ -2,7 +2,7 @@
 
 ## Context
 
-- 现状：SPEC 验证为 zero-LLM 机械验证（`core/verify_engine/` 断言执行），通过后即进入 done 判定；playgroup 工位（add-playground-integration，已落地）提供容器化工位（`playgroup` CLI：list/create/destroy/exec/drive/describe）与 dashboard 观察面（`core/dashboard/data/playgroup.py` 双面探测、`core/dashboard/routes/playgroup_routes.py` summary/logs/viewer 同源反代、overview 页 `PlaygroupPanel`）。
+- 现状：SPEC 验证为 zero-LLM 机械验证（`core/verify_engine/` 断言执行），通过后即进入 done 判定；playgroup 工位（add-playgroup-integration，已落地）提供容器化工位（`playgroup` CLI：list/create/destroy/exec/drive/describe）与 dashboard 观察面（`core/dashboard/data/playgroup.py` 双面探测、`core/dashboard/routes/playgroup_routes.py` summary/logs/viewer 同源反代、overview 页 `PlaygroupPanel`）。
 - 用户裁决（request.md）：overview 面板移除；playgroup 服务于 SPEC 实际验证；新增「集成验证」状态，立项可选声明；done SPEC 可从详情页追加一次性轮；每轮独占容器、多 SPEC 并行；时间轴节点+弹窗观察（VNC 默认收起、点击弹独立窗口）。
 - UI 真相源（双通道已立）：`spec/changes/add-integration-verify/prototype/`（vendor 级，React 19.2.7 + antd 6.6.0，用户已批准含 round 1 批注修订）；仓库根 `DESIGN.md` 为 UI 宪法（静态渲染禁动画、tabular-nums、theme.ts 单源 token）。
 - 解耦红线（沿用 add-playgroup-integration）：fenix 核心对 playgroup 零 import/子进程/配置硬依赖；playgroup 缺席时其余车道测试全绿。
@@ -25,7 +25,7 @@
 ## Decisions
 
 ### D1：新状态 `integrating`，轮次为独立台账实体
-`core/state_machine.py` `SpecStatus` 新增 `INTEGRATING = "integrating"`。声明 SPEC 的流转：`VERIFIED → INTEGRATING →（轮 passed）→ 既有 done 判定`；轮 failed 时 SPEC 停留 `integrating` 并落 `bug-found` 衔接既有修复车道。done SPEC 手动触发**不迁移状态**——轮次是独立实体（台账 JSON），仅挂时间轴。
+`core/state_machine.py` `SpecStatus` 新增 `INTEGRATING = "integrating"`。声明 SPEC 的流转：`VERIFIED → INTEGRATING →（轮 passed）→ 既有 done 判定`；轮 failed 时 SPEC 迁移 `INTEGRATING → BUG_FOUND` 衔接既有修复车道（`BUG_FOUND → IMPLEMENTING → … → TESTING → VERIFIED` 修复闭环后自动发起新一轮；`VALID_TRANSITIONS` 相应新增 `INTEGRATING: [DONE, BUG_FOUND]`；同型依据：既有 `TESTING → BUG_FOUND` 机械验证失败落修复车道，`core/state_machine.py:269`）。轮 stopped（用户终止）不判失败——SPEC 停留 `integrating`、done 持续阻塞，经弹窗页脚重新发起新一轮（触发来源记「用户重发」）。**轮是否 gate done 由 SPEC 当前状态决定**：SPEC 处于 `integrating` 时其活跃轮为 gate 轮（passed 才放行 done），done SPEC 的追加/重发轮一律非 gate。done SPEC 手动触发**不迁移状态**——轮次是独立实体（台账 JSON），仅挂时间轴。
 *备选：不加状态只加时间轴节点——否决：用户明示要"新的状态"，且 done gate 需要 harness 级阻塞位，纯展示节点挡不住 done 流转。*
 轮次台账：`.fenix/iv/<spec>/<轮次>.json`（轮次号、端点、触发来源、状态 running/passed/failed/stopped、场景进度与判词、起止时间），与 `.fenix/runs/` 平级不混用。
 

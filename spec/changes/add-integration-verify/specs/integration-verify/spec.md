@@ -28,13 +28,13 @@ SPEC MAY 通过 `.spec.yaml` 声明 `integration_verify: true` 申请集成验�
 
 #### Scenario: 轮失败阻塞 done
 - **WHEN** 集成验证轮存在 fail 判词场景
-- **THEN** SPEC 停留 `integrating`/回退实现侧修复车道，时间轴与验证报告记录失败场景，done 被 gate 阻塞直至某轮全部通过
+- **THEN** SPEC 迁移 `bug-found` 回退实现侧修复车道（修复后经重验重新进入 `integrating` 发起新一轮），时间轴与验证报告记录失败场景，done 在修复闭环期间不可达，直至某轮全部通过
 
 ### Requirement: done SPEC 手动触发一次性轮
 已处于 done（含已 push）的 SPEC MUST 支持从 SPEC 详情页触发追加一次集成验证；触发产生的轮次为独立一次性轮，MUST NOT 改变该 SPEC 的既有 done 状态、结论与历史轮次记录，轮次结果仅作为追加记录呈现在时间轴。
 
 #### Scenario: done SPEC 触发追加
-- **WHEN** 用户对已 push 的 add-playground-integration 点击「触发集成验证」并确认
+- **WHEN** 用户对已 push 的 add-playgroup-integration 点击「触发集成验证」并确认
 - **THEN** 系统发起 `iv-add-playground-integration-<n+1>` 轮，SPEC 状态保持 done，时间轴新增该轮节点
 
 #### Scenario: 追加轮失败不影响既有结论
@@ -79,7 +79,7 @@ SPEC MAY 通过 `.spec.yaml` 声明 `integration_verify: true` 申请集成验�
 - **THEN** 与 registry 缺失同语义处理，轮次 infra 失败，无重试风暴
 
 ### Requirement: 轮次状态与生命周期
-集成验证轮 MUST 具备独立于 SPEC 状态的轮次生命周期：`running → passed | failed | stopped`，并记录轮次号、容器端点、触发来源（立项声明/done 追加）、起止时间、场景进度与判词汇总；轮次记录 MUST 落入运行时间轴并可被 GUI 轮询查询。用户 MUST 能从 GUI 终止活跃轮（stopped，容器销毁）。
+集成验证轮 MUST 具备独立于 SPEC 状态的轮次生命周期：`running → passed | failed | stopped`，并记录轮次号、容器端点、触发来源（立项声明/done 追加/用户重发）、起止时间、场景进度与判词汇总；轮次记录 MUST 落入运行时间轴并可被 GUI 轮询查询。用户 MUST 能从 GUI 终止活跃轮（stopped，容器销毁）。立项声明 SPEC 的轮 stopped 后 SPEC MUST 停留 `integrating`、done 保持阻塞，MUST 支持重新发起新一轮（触发来源记「用户重发」）。
 
 #### Scenario: 轮次全生命周期可查询
 - **WHEN** 轮次从 running 迁移到 passed
@@ -87,4 +87,4 @@ SPEC MAY 通过 `.spec.yaml` 声明 `integration_verify: true` 申请集成验�
 
 #### Scenario: 用户终止活跃轮
 - **WHEN** 用户在弹窗点击「终止验证」确认
-- **THEN** 轮次置 stopped，agent 车道会话被中断，容器销毁，时间轴记录终止时间与操作者
+- **THEN** 轮次置 stopped，agent 车道会话被中断，容器销毁，时间轴记录终止时间与操作者；立项声明 SPEC 停留 `integrating` 且可从弹窗重新发起（终止非失败判词，不迁移 `bug-found`）

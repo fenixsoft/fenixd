@@ -38,7 +38,7 @@
 - **THEN** 弹窗内场景清单状态与 JSONL 日志区随轮询刷新，无整页刷新
 
 ### Requirement: 弹窗页脚操作
-弹窗页脚 MUST 提供：活跃轮「终止验证」（危险按钮，确认后轮次 stopped、容器销毁）与「查看完整 JSONL 日志」（跳转完整日志视图）；终态失败轮「重新发起集成验证」（等价于手动触发一次性轮）。done SPEC 追加轮的弹窗 MUST NOT 出现任何会改变 SPEC done 状态的操作。
+弹窗页脚 MUST 提供：活跃轮「终止验证」（危险按钮，确认后轮次 stopped、容器销毁）与「查看完整 JSONL 日志」（跳转完整日志视图）；终态失败/被终止轮「重新发起集成验证」（等价于手动触发一次性轮；立项声明 SPEC 处于 `integrating` 时重发轮为 gate 轮——passed 才放行 done）。done SPEC 追加轮的弹窗 MUST NOT 出现任何会改变 SPEC done 状态的操作。
 
 #### Scenario: 终止与重发起入口齐备
 - **WHEN** 分别打开运行中轮与失败轮弹窗
