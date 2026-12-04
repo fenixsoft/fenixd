@@ -1490,6 +1490,8 @@ export interface SpecDetail {
     progress?: { done: number; total: number };
     gate?: boolean;
     scenario_source?: string;
+    // 失败节点注记：首个 fail 判词的场景序号（无判词不下发）
+    failed_at_scenario?: number;
   }>;
   // add-integration-verify（任务 4.3）：立项集成验证声明徽标（.spec.yaml
   // integration_verify: true 时 true；spec_detail fail-open 下发）
@@ -2042,6 +2044,9 @@ export const STATUS_META: Record<string, { label: string; tone: StatusTone }> = 
   get implemented() { return { label: intlText('services.status.implemented'), tone: 'aqua' }; },
   get testing() { return { label: intlText('services.status.testing'), tone: 'info' }; },
   get verified() { return { label: intlText('services.status.verified'), tone: 'good' }; },
+  // add-integration-verify 4.5：集成验证阶段（真实工位轮次执行中；aqua 与
+  // reviewing/implemented 同族进行中语气，非终态绿）
+  get integrating() { return { label: intlText('services.status.integrating'), tone: 'aqua' }; },
   get 'bug-found'() { return { label: intlText('services.status.bugFound'), tone: 'critical' }; },
   get blocked() { return { label: intlText('services.status.blocked'), tone: 'critical' }; },
   get done() { return { label: intlText('services.status.done'), tone: 'good' }; },

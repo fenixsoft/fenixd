@@ -157,6 +157,19 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
             "scenario_source": str(view.get("scenario_source") or ""),
             "reason": str(view.get("reason") or ""),
         }
+        # 失败于场景 N 注记（spec「多轮并列」失败节点形态）：首个 fail 判词
+        # 的场景序号；无判词（infra 失败等）省略字段
+        fail_no = None
+        for v in view.get("verdicts") or []:
+            if isinstance(v, dict) and v.get("status") == "fail":
+                try:
+                    fail_no = int(v.get("scenario") or 0) or None
+                except (TypeError, ValueError):
+                    fail_no = None
+                if fail_no:
+                    break
+        if fail_no:
+            node["failed_at_scenario"] = fail_no
         nodes.append(node)
     return nodes
 

@@ -1229,16 +1229,23 @@ class IntegrationVerifyLane:
         sm = self._state_machine()
         entry = sm.read_one(spec) if sm else None
         status = entry.get("status") if isinstance(entry, dict) else None
-        if status not in ("done", "pushed"):
+        # 受理域：done/pushed（追加轮，非 gate）+ integrating（用户重发，gate 轮
+        # ——立项声明 SPEC 停留 integrating 时弹窗重新发起新一轮，design D1）。
+        # 其余状态丢弃留痕（声明 SPEC 的自动轮经 verified divert，不经此通道）。
+        if status in ("done", "pushed"):
+            trigger = TRIGGER_DONE_APPEND
+        elif status == "integrating":
+            trigger = TRIGGER_USER_RESEND
+        else:
             self._log(
                 "warning",
-                f"集成验证触发信号拒绝 '{spec}'（状态 {status or '不可判'} 非 done/pushed，"
-                "done 追加轮仅对终态 SPEC 开放），已丢弃",
+                f"集成验证触发信号拒绝 '{spec}'（状态 {status or '不可判'} 非 "
+                "done/pushed/integrating），已丢弃",
             )
             return
-        self._log("info", f"集成验证触发信号受理 '{spec}'（done 追加轮）")
+        self._log("info", f"集成验证触发信号受理 '{spec}'（{trigger}）")
         try:
-            self.start_round(spec, TRIGGER_DONE_APPEND)
+            self.start_round(spec, trigger)
         except Exception as e:  # noqa: BLE001 — 发起失败不阻断信号循环
             self._log("error", f"集成验证触发轮发起异常 '{spec}': {type(e).__name__}: {e}")
 

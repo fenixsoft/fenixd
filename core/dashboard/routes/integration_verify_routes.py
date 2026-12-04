@@ -60,12 +60,14 @@ class H20IntegrationVerifyRoutesMixin:
     def _api_iv_trigger(self, spec: str, query) -> None:
         """done SPEC 追加轮触发：写文件信号，daemon 车道消费执行。
 
-        语义（spec「done SPEC 手动触发一次性轮」+「未安装时点击有反馈」）：
-        - SPEC 非 done/pushed → 403（追加轮仅对终态 SPEC 开放）；
+        语义（spec「done SPEC 手动触发一次性轮」+「未安装时点击有反馈」+
+        「弹窗页脚重新发起」）：
+        - SPEC 非 done/pushed/integrating → 403（追加轮仅对终态与
+          integrating 重发开放）；
         - 工位未安装 → 200 + {ok:false, installed:false}（前端提示，不发起）；
         - daemon 未运行/未托管 → 409（信号无人消费，与 run-cancel 同口径）；
         - 已有未消费信号 → 409（单槽信号，防重复触发）；
-        - 受理 → 200 + {ok:true, requested:true}。
+        - 受理 → 200 + {ok:true, requested:true}（触发来源由消费端按状态定）。
         """
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
@@ -82,8 +84,11 @@ class H20IntegrationVerifyRoutesMixin:
         if not isinstance(entry, dict):
             self._error(404, "spec not found")
             return
-        if entry.get("status") not in ("done", "pushed"):
-            self._error(403, "追加集成验证轮仅对 done/pushed SPEC 开放")
+        # 受理域：done/pushed（追加轮，非 gate）+ integrating（用户重发，gate 轮
+        # ——立项声明 SPEC 停留 integrating 时弹窗页脚「重新发起」通道，design D1；
+        # 轮终态经回调按消费时刻状态定 gate 语义， STATE 在消费端二次校验）
+        if entry.get("status") not in ("done", "pushed", "integrating"):
+            self._error(403, "追加集成验证轮仅对 done/pushed/integrating SPEC 开放")
             return
         # 工位探测（未安装 200+标志而非 5xx，spec 硬性语义）
         try:

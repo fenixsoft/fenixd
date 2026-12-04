@@ -6,7 +6,7 @@
 // 文案经 useIntl（i18n 修复轮 batch-P：本文件静态中文文案迁 i18n 目录）。
 //
 // 复用运维记录页的时间轴控件（Timeline + 盒式卡片子项：头部时间+标签行，正文着色边框）。
-import { Button, Collapse, Tag, theme, Timeline, Typography } from 'antd';
+import { Button, Collapse, Progress, Tag, theme, Timeline, Typography } from 'antd';
 import { FullscreenOutlined } from '@ant-design/icons';
 import { Fragment } from 'react';
 import { useIntl } from '@umijs/max';
@@ -622,6 +622,98 @@ function RunNode({
 // 迁至 @/utils/runVisual（add-spec-topology-bigscreen 3.1），本文件经顶部
 // import + re-export 单点转发，detail.tsx 既有 import 路径零改动。
 
+// 集成验证轮次节点（add-integration-verify 4.1，kind="integration-verify"）：
+// 轮次号 + 状态 Tag + 容器端点/时长/触发来源元信息行；活跃轮场景进度条 +
+// 「点击节点查看 VNC 实况」提示；失败节点附失败于场景 N 注记。布局与组件
+// 选型对齐 prototype/ 锚 iv-timeline / iv-node-integration-running /
+// iv-node-integration-failed（节点由用户点击手势打开弹窗——交互契约：
+// onOpenIntegrationVerify 由父页注入）。
+const IV_ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
+  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
+  running: { color: 'processing', key: 'projects.iv.round.status.running' },
+  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
+  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
+  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
+};
+
+function IntegrationVerifyNode({
+  item, cardBox, headRow, fmtTime, token, onOpen,
+}: TimelineNodeShared & { onOpen: (item: TimelineItem) => void }) {
+  const intl = useIntl();
+  const status = String(item.status || '');
+  const known = Object.prototype.hasOwnProperty.call(IV_ROUND_STATUS_META, status)
+    ? IV_ROUND_STATUS_META[status]
+    : null;
+  const roundNo = item.round ?? 0;
+  const progress = item.progress || { done: 0, total: 0 };
+  const isActive = status === 'queued' || status === 'running';
+  const ivDur = item.duration_seconds ?? item.elapsed ?? null;
+  const durText = ivDur && ivDur > 0 ? fmtDuration(ivDur) : '';
+  // 失败于场景 N 注记（失败节点）：取首个 fail 判词的 scenario 序号（后端
+  // reason 已含摘要，场景号从 progress/verdicts 推不出时省略注记）
+  const failedAt = status === 'failed' ? (item.failed_at_scenario ?? null) : null;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(item)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(item);
+        }
+      }}
+      style={{ ...cardBox(status === 'failed'), cursor: 'pointer' }}
+    >
+      <div style={headRow}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {fmtTime(item.time)}
+        </Typography.Text>
+        <Typography.Text strong style={{ fontSize: 13 }}>
+          {intl.formatMessage({ id: 'projects.timeline.iv.title' }, { round: roundNo })}
+        </Typography.Text>
+        <Tag color={known ? known.color : 'default'} style={{ marginInlineEnd: 0 }}>
+          {known ? intl.formatMessage({ id: known.key }) : status || intl.formatMessage({ id: 'projects.timeline.unknownStatus' })}
+        </Tag>
+        {item.gate && (
+          <Tag style={{ marginInlineEnd: 0, fontSize: 11 }}>
+            {intl.formatMessage({ id: 'projects.timeline.iv.gate' })}
+          </Tag>
+        )}
+      </div>
+      <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginBottom: 2 }}>
+        {[
+          item.endpoint || '',
+          durText ? intl.formatMessage({ id: 'projects.timeline.iv.duration' }, { dur: durText }) : '',
+          item.trigger || '',
+          failedAt != null ? intl.formatMessage({ id: 'projects.timeline.iv.failedAt' }, { n: failedAt }) : (item.reason || ''),
+        ].filter(Boolean).join(' · ')}
+      </div>
+      {isActive && (progress.total || 0) > 0 && (
+        <div style={{ marginTop: 4, maxWidth: 360 }}>
+          <Progress
+            percent={Math.round(((progress.done || 0) / progress.total) * 100)}
+            size="small"
+            showInfo={false}
+            strokeColor={token.colorPrimary}
+            trailColor={token.colorBorderSecondary}
+          />
+          <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
+            {intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
+            {'  '}
+            {intl.formatMessage({ id: 'projects.timeline.iv.viewHint' })}
+          </div>
+        </div>
+      )}
+      {!isActive && (
+        <div style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
+          {intl.formatMessage({ id: 'projects.timeline.iv.viewHint' })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SpecTimeline({
   timeline,
   isMobile,
@@ -630,6 +722,7 @@ export default function SpecTimeline({
   onCancelRun,
   onViewRecord,
   onOpenVerificationReport,
+  onOpenIntegrationVerify,
 }: {
   timeline: TimelineItem[];
   isMobile: boolean;
@@ -638,6 +731,7 @@ export default function SpecTimeline({
   onCancelRun: (runId: string) => void;
   onViewRecord: (runId: string, harness?: string) => void;
   onOpenVerificationReport: () => void;
+  onOpenIntegrationVerify: (item: TimelineItem) => void;
 }) {
   // 底色/边框历史口径（code-review item b64f38deac7d 曾将硬编码浅色
   // #fafafa/#fff/#f0f0f0 全部 token 化以消除暗色主题亮色补丁）；2026-11-06
@@ -715,6 +809,24 @@ export default function SpecTimeline({
         if (item.kind === 'chain') {
           const meta = chainKindMeta(item.chain_kind || '');
           return { color: meta.dot, children: <ChainNode {...shared} /> };
+        }
+
+        // 集成验证轮次节点（add-integration-verify 4.1）：失败节点红色磁贴
+        // （urgent 描边同失败 run 语义），其余状态中性磁贴；圆点运行中蓝/
+        // 失败红/通过绿/终止橙/排队灰，点击打开轮次弹窗（用户点击手势）
+        if (item.kind === 'integration-verify') {
+          const st = String(item.status || '');
+          const dot = st === 'running' || st === 'queued'
+            ? 'blue'
+            : st === 'failed'
+              ? 'red'
+              : st === 'passed'
+                ? 'green'
+                : st === 'stopped' ? 'orange' : 'gray';
+          return {
+            color: dot,
+            children: <IntegrationVerifyNode {...shared} onOpen={onOpenIntegrationVerify} />,
+          };
         }
 
         // 兜底守卫（add-timeline-admin-events）：以上各 kind 分支未处理的
