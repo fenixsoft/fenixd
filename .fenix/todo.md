@@ -1160,4 +1160,5 @@
 
 ## 2026-12-05
 ### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-frontend-load-budget.md：锚点悬空: web/cli
 - audit 待人工发现：spec/knowledge/domains/admin-ops/ops-alert-badge.md：锚点悬空: alerts/count
