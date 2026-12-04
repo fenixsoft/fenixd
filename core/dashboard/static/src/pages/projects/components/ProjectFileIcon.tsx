@@ -2,8 +2,11 @@
  * 项目首页文件类型图标（2026-11-10 第三批增强）。
  *
  * 三级映射：
- * 1. 常用扩展名/知名文件名 → simple-icons 品牌图标（具名导入，构建期仅打包被选
- *    图标的路径数据；按品牌色渲染，如 TS/Vue/Python 各自识别色）；
+ * 1. 常用扩展名/知名文件名 → simple-icons 品牌图标（vendored 子集
+ *    `./projectFileIcons`，fix-dashboard-page-load-performance D3——原
+ *    `simple-icons` barrel 具名导入假设「仅打包被选项」，实测 v16 不
+ *    tree-shake、整库 5.3MB/2.2MB gzip 进入本路由 chunk，改引本地模块后
+ *    依赖从产物彻底消失；图形/颜色语义与原 si* 导入逐字节一致）；
  * 2. 其余可识别扩展名 → @ant-design/icons 文件型图标（蓝色 antd blue-6，与
  *    文件夹图标同源，替代原次级灰）；
  * 3. 未知类型 → FileOutlined 兜底（同蓝色）。
@@ -29,39 +32,7 @@ import {
   FileZipOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
-import {
-  siC,
-  siCplusplus,
-  siCss,
-  siDart,
-  siDocker,
-  siGit,
-  siGnubash,
-  siGo,
-  siGraphql,
-  siHtml5,
-  siJavascript,
-  siJson,
-  siKotlin,
-  siLess,
-  siLua,
-  siNpm,
-  siPhp,
-  siPnpm,
-  siPython,
-  siR,
-  siReact,
-  siRuby,
-  siRust,
-  siSass,
-  siShell,
-  siSwift,
-  siToml,
-  siTypescript,
-  siVuedotjs,
-  siWebassembly,
-  siYaml,
-} from 'simple-icons';
+import { PROJECT_FILE_ICONS } from './projectFileIcons';
 import { extOf } from './projectHomeShared';
 // dashboard-dark-theme 4.2：theme.ts 常量消费改引 global.less 主题 CSS 变量
 // （值源 theme.ts 档位镜像：浅档与原字面值逐字节一致、深档=D2 映射；var()
@@ -74,40 +45,9 @@ export const ICON_BLUE = '#1677ff';
 /** 图标灰（git 忽略项 hidden 行，2026-11-11）：与主题次级文本同源 */
 export const ICON_MUTED = DSH_TEXT_TERTIARY;
 
-/** simple-icons 具名子集（slug → { path, hex, title }；仅打包被选项） */
-const SI: Record<string, { path: string; hex: string; title: string }> = {
-  c: siC,
-  cplusplus: siCplusplus,
-  css: siCss,
-  dart: siDart,
-  docker: siDocker,
-  git: siGit,
-  gnubash: siGnubash,
-  go: siGo,
-  graphql: siGraphql,
-  html5: siHtml5,
-  javascript: siJavascript,
-  json: siJson,
-  kotlin: siKotlin,
-  less: siLess,
-  lua: siLua,
-  npm: siNpm,
-  php: siPhp,
-  pnpm: siPnpm,
-  python: siPython,
-  r: siR,
-  react: siReact,
-  ruby: siRuby,
-  rust: siRust,
-  sass: siSass,
-  shell: siShell,
-  swift: siSwift,
-  toml: siToml,
-  typescript: siTypescript,
-  vuedotjs: siVuedotjs,
-  webassembly: siWebassembly,
-  yaml: siYaml,
-};
+/** simple-icons vendored 子集（slug → { path, hex, title }；本地模块，
+ *  fix-dashboard-page-load-performance D3） */
+const SI = PROJECT_FILE_ICONS;
 
 /** 扩展名 → simple-icons slug（key 均小写，消费前统一 toLowerCase） */
 const EXT_TO_SI: Record<string, string> = {

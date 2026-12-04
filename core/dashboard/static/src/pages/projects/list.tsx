@@ -59,6 +59,7 @@ import remarkGfm from 'remark-gfm';
 // SpecDocModal re-export 中转
 import { markdownComponents } from '@/components/markdown-shared';
 import { getSpecDetail, getSpecs } from '@/services/dashboard';
+import { takeSpecsPrefetch } from '@/hooks/useSpecsPrefetch';
 // 宿主对齐状态色单源（theme.ts；DESIGN.md「宿主对齐基线」）
 // dashboard-dark-theme 4.2：theme.ts 常量消费改引 global.less 主题 CSS 变量
 // （值源 theme.ts 档位镜像：浅档与原字面值逐字节一致、深档=D2 映射；var()
@@ -1947,7 +1948,13 @@ export default function SpecListPage() {
     const atPatchSeq = patchSeqRef.current;
     patchLogRef.current = patchLogRef.current.filter((e) => e.seq > atPatchSeq);
     try {
-      const d = await getSpecs(name);
+      // 数据源优先消费路由级预取（fix-dashboard-page-load-performance D4）：
+      // 从列表页域外导航进入时 useSpecsPrefetch 已在壳层发射 getSpecs 并与
+      // 路由 chunk 下载并行——此处取出消费（未就绪 await/已就绪零等待），
+      // 预取过期或不存在回退自身请求。loadSeq 迟到丢弃、loadNameRef 写侧
+      // 守卫、SSE patch 合并语义全部原样（预取只替换数据获取时机）。
+      const prefetched = takeSpecsPrefetch(name);
+      const d = prefetched ? await prefetched : await getSpecs(name);
       if (loadSeqRef.current !== seq) return;
       // 写侧守卫：在飞期间已切换项目 → 响应属旧项目整表，整体丢弃不写
       //（loadNameRef 纪律，code-review item 2503654da25f）
