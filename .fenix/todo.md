@@ -1160,5 +1160,6 @@
 
 ## 2026-12-05
 ### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status；锚点悬空: rounds/trigger/stop
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-frontend-load-budget.md：锚点悬空: web/cli
 - audit 待人工发现：spec/knowledge/domains/admin-ops/ops-alert-badge.md：锚点悬空: alerts/count
