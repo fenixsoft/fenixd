@@ -29,7 +29,7 @@
 
 - `core/dashboard/static/src/pages/help/index.tsx`：桌面分支布局重排（filters 槽位声明、tocOpen 状态、左目录标题移除、括号剥离 helper）、FeedbackBar 调用与组件移除
 - `core/dashboard/static/src/pages/help/help.css`：分组标题/条目字号与间距
-- `core/dashboard/static/src/locales/zh-CN.ts` / `en-US.ts`：feedback 词条清理（按钮 tooltip 复用既有 `help.index.docToc` 词条，零新增键）
+- `core/dashboard/static/src/locales/zh-CN.ts` / `en-US.ts`：feedback 词条清理（按钮 tooltip 复用既有 `help.index.pageToc` 词条，零新增键）
 - 守卫测试：`core/dashboard/static/tests/helpPageScroll.test.mjs` 钉定的 HELP_TOC_STICKY_TOP 56/60 常数与 flex 行结构不受影响（TOC 列保留）；`intlIdsRegistered` 词条守卫随词条清理同步
 - 后端零改动：`core/dashboard/routes/help_routes.py` 反馈端点、文档/图片端点、HELP_DOC_ORDER 注册守卫全部不动
 - 既有 SPEC 交付物 `POST /api/help/feedback`（expand-help-docs-coverage-ux）端点行为不变，仅失去页面触发入口
@@ -41,5 +41,5 @@ impacted_docs: []
 knowledge_pages:
   - spec/knowledge/domains/docs-help/help-center.md
   - spec/knowledge/domains/dashboard-frontend/unified-page-title-bar.md
-no_impact: docs/help 各篇对帮助中心的描述在本变后仍准确——08 号手册「帮助页自身用法」描述的目录+正文布局、移动端抽屉、URL 直链形态不变；反馈仅移除页面入口，POST /api/help/feedback 端点与 .fenix/help_feedback.jsonl 落盘保留，17 号安全隐私篇与 18 号 API 参考的描述继续成立；help-center 与 unified-page-title-bar 两知识页随后续批次回填更新
+no_impact: docs/help 各篇对帮助中心的描述在本变后仍准确——08 号手册「帮助页自身用法」描述的目录+正文布局、移动端抽屉、URL 直链形态不变；反馈仅移除页面入口，POST /api/help/feedback 端点与 .fenix/help_feedback.jsonl 落盘保留，17 号安全隐私篇与 18 号 API 参考的描述继续成立；help-center 与 unified-page-title-bar 两知识页随本变更 tasks §4 回填更新
 ```

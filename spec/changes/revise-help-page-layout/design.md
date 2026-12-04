@@ -29,7 +29,7 @@ helper 在渲染面剥离标题尾部一组括号：全角 `（…）` 或半角
 
 ### D5. 词条零新增
 
-「本页目录」按钮 tooltip/aria 复用既有 `help.index.docToc` 词条（中「文档目录」/英 "Document TOC"），避免新键；词条守卫 `intlIdsRegistered` 只减不增。
+「本页目录」按钮 tooltip/aria 复用既有 `help.index.pageToc` 词条（中「本页目录」/英 "On this page"，与 DocToc 列标题及移动端折叠面板标签同一词条，措辞与批注原话一致），避免新键；不复用 `help.index.docToc`（中「文档目录」）——该词条在移动端已承载「打开文档目录抽屉」按钮语义（index.tsx:1092），一词双靶会混淆。词条守卫 `intlIdsRegistered` 只减不增。
 
 ## DESIGN.md 合规
 
