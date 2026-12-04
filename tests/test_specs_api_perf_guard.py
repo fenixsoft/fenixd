@@ -223,7 +223,9 @@ class TestSpecsApiPerfGuard:
         - 签名未变温读（槽内缓存命中）不重跑摘要构建（spec_summary 计数锚定
           为 0），响应体与首轮逐字节一致（缓存直发）；
         - 温读 200 响应 ETag 与 invalidation_signature() 独立签名逐字节等值
-          （combine 空翻页串），304 空体命中；
+          （combine 缺省翻页串 page=|page_size=，与全趟路径同串组合——验证
+          BUG-01 修复锚定：两路组合串不同源会令冷→温条件请求恒 miss），
+          304 空体命中；
         - STATE.md 翻变即重建：返回变更后最新数据且重算确有发生（计数 > 0）。
         """
         import os as _os
@@ -256,7 +258,7 @@ class TestSpecsApiPerfGuard:
 
             ind = idx.invalidation_signature(proot)
             s, h, raw = srv.get_ex("/api/specs?project=perf-warm")
-            assert h.get("ETag") == f'"{_sig.combine([ind, ""])}"'
+            assert h.get("ETag") == f'"{_sig.combine([ind, "page=|page_size="])}"'
             # 复用路径 304 空体命中
             s304, _, raw304 = srv.get_ex(
                 "/api/specs?project=perf-warm", headers={"If-None-Match": h["ETag"]}

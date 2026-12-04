@@ -26,7 +26,7 @@
 //   404 回退父目录列表 + 条目命中为文件 → 内容视图（文件形态直达）。
 // - Markdown 管线复用 react-markdown + markdownComponents 安全渲染族
 //   （与 SpecDocModal 同源，SafeLink 协议白名单），MUST NOT 新写管线。
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   Alert,
@@ -41,7 +41,7 @@ import {
 import type { TableProps } from 'antd';
 import { useIntl } from '@umijs/max';
 import { FolderOutlined } from '@ant-design/icons';
-import Markdown from 'react-markdown';
+import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   ApiError,
@@ -123,12 +123,69 @@ interface ProjectHomeTabProps {
   onNavigate: (path: string) => void;
 }
 
+// Markdown 相对图片 src → 项目级 raw 通道重写（原地打回 BUG-04 产品修复）：
+// hash 路由下文档基=源根，README.md 的 `docs/images/*.png` 相对引用会落成
+// dashboard 源 `/docs/images/*.png`——图片实际在项目仓库 docs/images/ 在场、
+// dashboard 无 /docs 静态路由，恒 404 且产生控制台错误。重写到
+// fetchProjectFileRawUrl 项目级 raw 通道（扩展名白名单/包含检查后端已有）
+// 后图片真实可见且零控制台噪声。仅重写**相对形态**的 <img> src：绝对
+// http(s)/协议相对/data:/blob:/锚点/根相对一律原样放行；越出文档根的 `..`
+// 不重写（后端 raw 通道另有守卫兜底）。
+function resolveMdImagePath(baseDir: string, src: string): string | null {
+  if (!src) return null;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src) || src.startsWith('/') || src.startsWith('#')) {
+    return null;
+  }
+  let decoded = src;
+  try {
+    decoded = decodeURIComponent(src);
+  } catch {
+    // 畸形编码按原文参与段解析（decodeURIComponent 抛错不致命）
+  }
+  const segs: string[] = [];
+  for (const seg of decoded.split('/')) {
+    if (seg === '..') {
+      if (segs.length === 0) return null;
+      segs.pop();
+    } else if (seg !== '' && seg !== '.') {
+      segs.push(seg);
+    }
+  }
+  if (segs.length === 0) return null;
+  const base = baseDir ? baseDir.split('/').filter(Boolean) : [];
+  return [...base, ...segs].join('/');
+}
+
 // Markdown 渲染体（README 盒与 *.md 文件视图共用同一安全管线形态；
 // 单源组件防止两处 padding/管线漂移，管线本身仍是 markdown-shared 复用）。
-function MarkdownBody({ content }: { content: string }) {
+// contentPath 参与相对图片基准解析（README 在根目录传文件名，子目录 *.md
+// 传仓库相对路径；相对 src 按 GitHub 口径相对 md 文件所在目录合并）。
+function MarkdownBody({
+  content,
+  project,
+  contentPath,
+}: {
+  content: string;
+  project: string;
+  contentPath: string;
+}) {
+  const baseDir = contentPath.slice(0, Math.max(0, contentPath.lastIndexOf('/')));
+  const urlTransform = useMemo(() => {
+    return (url: string, key: string, node?: { tagName?: string }) => {
+      if (node?.tagName === 'img') {
+        const relPath = resolveMdImagePath(baseDir, url);
+        if (relPath !== null) return fetchProjectFileRawUrl(project, relPath);
+      }
+      return defaultUrlTransform(url);
+    };
+  }, [baseDir, project]);
   return (
     <div style={{ padding: '20px 24px 28px', fontSize: 14, lineHeight: 1.7 }}>
-      <Markdown remarkPlugins={HOME_REMARK_PLUGINS} components={markdownComponents}>
+      <Markdown
+        remarkPlugins={HOME_REMARK_PLUGINS}
+        components={markdownComponents}
+        urlTransform={urlTransform}
+      >
         {content}
       </Markdown>
     </div>
@@ -625,7 +682,9 @@ export default function ProjectHomeTab({
       let body: ReactNode;
       if (viewKind === 'markdown') {
         // *.md 经安全管线渲染（与 README 同源，MUST NOT 新写管线）
-        body = <MarkdownBody content={fileData.content ?? ''} />;
+        body = (
+          <MarkdownBody content={fileData.content ?? ''} project={project} contentPath={filePath} />
+        );
       } else if (viewKind === 'code') {
         body = (
           <div style={{ overflow: 'auto' }}>
@@ -923,7 +982,7 @@ export default function ProjectHomeTab({
               {formatBytes(readmeData.bytes)}
             </span>
           </div>
-          <MarkdownBody content={readmeData.content ?? ''} />
+          <MarkdownBody content={readmeData.content ?? ''} project={project} contentPath="README.md" />
           {readmeData.truncated && (
             <div
               style={{

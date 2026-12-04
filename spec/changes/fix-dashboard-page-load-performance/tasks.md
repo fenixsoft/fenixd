@@ -68,8 +68,8 @@
 
 ## 验证修复（原地打回第 1 轮）
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/fix-dashboard-page-load-performance/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/fix-dashboard-page-load-performance/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：BUG-01/03/04 产品实锤——ETag 温读/全趟组合串不同源、预取监听 hashchange 事件源错、README 图片 /docs 404；BUG-02 判场景缺陷——「dist 全部 JS ≤1.6MB」度量与 requirement 正文权威口径「全站冷加载 JS 传输总量 ≤1.6MB（基线 3.45MB=冷加载实测）」不符，dist 全量含非冷加载功能 chunk、3.45MB 基线仅与冷加载口径自洽；cli-overview-304-budget 维持 flaky 豁免不处置）
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（BUG-01：spec_routes.py page/page_size 稳定串提至温读分支前、两路统一 combine 同串，test_specs_api_perf_guard.py 守卫断言同步；BUG-03：useSpecsPrefetch.ts 事件源改 umi history 单例 listen（pushState 导航必触发）；BUG-04：ProjectHomeTab MarkdownBody urlTransform 相对图片 src 重写至项目级 raw 通道；BUG-02：test_scenarios.json/_scenarios_full.json 的 cli-dist-build-budget budget-check 度量改冷加载口径、dist 全量降级信息性，机械子检查与断言保留）
+- [x] 修复后重跑验证确认通过（单测三件套 196 passed exit 0；四路真机探针全绿——温读条件请求 304、冷加载 JS 传输 1306030B ≤1.6MB、点击窗口 /api/specs 1 次零控制台错误、README 4 图 raw 通道 200 且 /docs/images 零请求，证据 .fenix/verify-evidence/fix-dashboard-page-load-performance/repair_probe_results.json）
 - 派单失败指纹（受理比对基线）：cli-overview-304-budget=a2b4c4c7ef65、cli-perf-unittests=4d69e84d4427、cli-dist-build-budget=2baf2d08c0c0、web-specs-list-prefetch-nav=d181806077e9 等共5项
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { history } from '@umijs/max';
 import { getSpecs } from '@/services/dashboard';
 
 /**
@@ -14,11 +15,19 @@ import { getSpecs } from '@/services/dashboard';
  * 列表页域内移动（列表 ↔ 详情子路由）均不发射（无并行收益、避免无人消费
  * 的多余请求）。
  *
- * 路由监听用 `hashchange`（umi 4 挂根 hash 路由，config publicPath='./'、
- * URL 形态 `/#/projects/...`，全部导航都是 hash 变化）而非 React Router 的
- * useLocation——壳级挂载点 rootContainer 位处 Router 上下文**外**，hook 形
- * 态的 useLocation 在该层抛「Router context 缺失」且整树崩溃（2026-12-04
- * 冷加载探针实证）；纯事件监听无上下文依赖，语义等价。
+ * 路由监听用 umi history 单例订阅（`history.listen`；`@umijs/max` 构建期
+ * 别名到 .umi/exports 的 `./core/history` 再导出，单例与路由器同源）而非
+ * React Router 的 useLocation——壳级挂载点 rootContainer 位处 Router 上下
+ * 文**外**，hook 形态的 useLocation 在该层抛「Router context 缺失」且整树
+ * 崩溃（2026-12-04 冷加载探针实证）。
+ *
+ * **事件源修正（原地打回第 1 轮 BUG-03）**：首版监听原生 `hashchange`，
+ * 但 umi 4 hash 路由的真实菜单导航经 history.pushState 完成、原生
+ * hashchange 不发射（验证活体探针实证：trusted 点击导航后 window.__hc=0、
+ * 预取 0 命中、点击窗口 10 请求全为路由 chunk；原生 location.hash 赋值
+ * 路径预取可达——监听器活着但事件源错，预取成死代码）。history 单例是
+ * 路由器自身的订阅通道：pushState 导航、back/forward、原生 hash 赋值三路
+ * 全部触发 listen，且与 Router 上下文无关。
  *
  * 预取产物为模块级 in-flight 缓存（跨路由切换共享的单飞行语义）：
  * - 消费：list.tsx 挂载 load 经 `takeSpecsPrefetch(name)` 一次性取出（取出
@@ -47,11 +56,14 @@ function inProjectsArea(pathname: string): boolean {
   return segs.length >= 2 && segs[0] === 'projects';
 }
 
-/** 当前 hash 路由路径（`#/projects/x` → `/projects/x`；无 hash → '/'）。
- *  decodeURIComponent 可能因畸形编码抛错，调用方各自容错。 */
+/** 当前 hash 路由路径（`#/projects/x` → `/projects/x`；无 hash → '/'），
+ *  剥离 query 段（与 umi history location.pathname 同口径——预取判定只关
+ *  心路径段，query 参与比较会让 ?tab 切换误判为导航）。decodeURIComponent
+ *  可能因畸形编码抛错，调用方各自容错。 */
 function currentRoutePath(): string {
   const h = window.location.hash;
-  return h.startsWith('#') ? h.slice(1) || '/' : '/';
+  const p = h.startsWith('#') ? h.slice(1) || '/' : '/';
+  return p.split('?')[0];
 }
 
 function maybeLaunchPrefetch(prev: string, cur: string): void {
@@ -100,26 +112,27 @@ export function takeSpecsPrefetch(
 }
 
 let started = false;
-let onHashChange: (() => void) | null = null;
+let unsubHistory: (() => void) | null = null;
 
 /** 启动壳级路由监听（幂等）：首帧仅登记基线不发射（chunk 已在首包，无并行
- *  收益，避免与挂载 load 双请求）；此后每次 hash 导航按跨域判定发射/清理。
- *  返回停用函数（dispose 与启动对称）。 */
+ *  收益，避免与挂载 load 双请求）；此后每次路由导航（history v5 listen 回
+ *  调收 {action, location} update）按跨域判定发射/清理。返回停用函数
+ *  （dispose 与启动对称）。 */
 export function startSpecsPrefetch(): () => void {
   if (started) return () => {};
   started = true;
   let prev = currentRoutePath();
-  onHashChange = () => {
-    const cur = currentRoutePath();
+  const unsub = history.listen(({ location }) => {
+    const cur = location.pathname;
     if (cur === prev) return;
     maybeLaunchPrefetch(prev, cur);
     prev = cur;
-  };
-  window.addEventListener('hashchange', onHashChange);
+  });
+  unsubHistory = unsub;
   return () => {
-    if (onHashChange !== null) {
-      window.removeEventListener('hashchange', onHashChange);
-      onHashChange = null;
+    if (unsubHistory !== null) {
+      unsubHistory();
+      unsubHistory = null;
     }
     started = false;
   };

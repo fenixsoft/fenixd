@@ -143,9 +143,10 @@ function ThemeRoot({ children }: { children: ReactNode }) {
     const disposeChannel = startThemeChannel();
     const disposeLocaleChannel = startLocaleChannel();
     // SPEC 列表页路由级数据预取（fix-dashboard-page-load-performance D4）：
-    // 壳级 hashchange 监听（rootContainer 位处 Router 上下文外，hook 形态
-    // 的 useLocation 在该层整树崩溃——纯事件监听无上下文依赖）。跨域进入
-    // /projects/:name 时发射 getSpecs 与路由 chunk 下载并行。
+    // 壳级 umi history 单例订阅（rootContainer 位处 Router 上下文外，hook
+    // 形态的 useLocation 在该层整树崩溃；原生 hashchange 不随 umi4
+    // pushState 导航发射——验证 BUG-03 修复改订阅路由器自身 listen 通道）。
+    // 跨域进入 /projects/:name 时发射 getSpecs 与路由 chunk 下载并行。
     const disposePrefetch = startSpecsPrefetch();
     // 语言偏好 bootstrap（add-framework-i18n-zh-en 1.3）：umi setLocale 应用
     // 接线注册（不刷新页面）→ 读 fenix.locale 偏好按档应用生效语言。防闪烁
