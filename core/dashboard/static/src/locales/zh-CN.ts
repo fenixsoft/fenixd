@@ -2397,6 +2397,7 @@ const zhCN = {
   'projects.iv.footer.stopConfirmTitle': '终止该集成验证轮？',
   'projects.iv.footer.stopConfirm': '轮次将置为已终止：agent 会话中断、容器销毁。终止非失败判词，立项声明 SPEC 停留集成验证，可从页脚重新发起。',
   'projects.iv.footer.stopOk': '终止',
+  'projects.iv.footer.stopFailed': '终止验证受理失败：{msg}',
   'projects.iv.footer.retrigger': '重新发起集成验证',
   'projects.iv.footer.viewLogs': '查看完整 JSONL 日志',
   // 详情页头部（add-integration-verify 4.3：声明徽标 + 触发按钮）

@@ -14,12 +14,13 @@
 //
 // 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）+
 // getPlaygroupLogs 端点日志尾读。弹窗由用户点击手势打开（时间轴节点点击）。
-import { Button, Modal, Popconfirm, Progress, Space, Tag, theme, Typography } from 'antd';
+import { App, Button, Modal, Popconfirm, Progress, Space, Tag, theme, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
 import {
   getIntegrationVerifyRounds,
   getPlaygroupLogs,
+  IV_ROUND_STATUS_META,
   stopIntegrationVerifyRound,
   triggerIntegrationVerify,
 } from '@/services/dashboard';
@@ -29,15 +30,9 @@ import { fmtDuration } from '@/utils/duration';
 // 活跃轮轮询节拍（3s：进度/日志同屏刷新，无整页刷新——spec「场景与日志同屏刷新」）
 const POLL_MS = 3000;
 
-// 轮次状态 → Tag 色/文案键（终端四态 + 排队瞬态；键域锁死后端枚举，
-// 未知值走中性 default 兜底不报错）
-const ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
-  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
-  running: { color: 'processing', key: 'projects.iv.round.status.running' },
-  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
-  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
-  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
-};
+// 轮次状态 → Tag 色/文案键：单源自 services/dashboard 的
+// IV_ROUND_STATUS_META（与 SpecTimeline 时间轴节点同源，code-review item
+// 17e758ef4c9c）；未知值走中性 default 兜底不报错。
 
 // 场景判词状态 → Tag（通过/失败/跳过；运行中与待执行由场景序推算）。
 // 纯映射函数：label 由调用方传 intl 解析器注入（模块级函数无 React 上下文，
@@ -52,8 +47,8 @@ function scenarioStatusMeta(kind: string, fmt: (id: string) => string): { color:
 
 function RoundStatusTag({ status }: { status: string }) {
   const intl = useIntl();
-  const known = Object.prototype.hasOwnProperty.call(ROUND_STATUS_META, status)
-    ? ROUND_STATUS_META[status]
+  const known = Object.prototype.hasOwnProperty.call(IV_ROUND_STATUS_META, status)
+    ? IV_ROUND_STATUS_META[status]
     : null;
   return (
     <Tag color={known ? known.color : 'default'} style={{ fontSize: 12, marginInlineEnd: 0 }}>
@@ -127,11 +122,11 @@ export default function IntegrationVerifyModal({
 }) {
   const intl = useIntl();
   const { token } = theme.useToken();
+  const { message } = App.useApp();
   const [data, setData] = useState<IvRound | null>(null);
   const [logs, setLogs] = useState<{ entries: Array<Record<string, unknown>>; skipped: number }>({ entries: [], skipped: 0 });
   const [stopping, setStopping] = useState(false);
   const [retriggering, setRetriggering] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const roundNo = round?.round ?? 0;
 
@@ -155,18 +150,19 @@ export default function IntegrationVerifyModal({
     }
   }, [project, spec, roundNo]);
 
-  // 打开即拉一次；活跃轮 3s 轮询（终态停表）；关闭清表
+  // 打开即拉一次；活跃轮 3s 轮询（终态停表）；关闭清表。首载失败
+  // （dataRef 仍空）也续拉——否则首请求失败后每 tick 都因 status 为
+  // undefined 跳过 load，轮询永久停摆在默认 running 形态无法自愈
+  // （code-review item a261f1594659）
   useEffect(() => {
     if (!open || !roundNo) return;
     void load();
     const timer = setInterval(() => {
       const st = dataRef.current?.status;
-      if (st === 'queued' || st === 'running') void load();
+      if (!dataRef.current || st === 'queued' || st === 'running') void load();
     }, POLL_MS);
-    pollRef.current = timer;
     return () => {
       clearInterval(timer);
-      pollRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, roundNo, load]);
@@ -197,7 +193,15 @@ export default function IntegrationVerifyModal({
       await stopIntegrationVerifyRound(project, spec, roundNo);
       void load();
     } catch (e) {
-      // 失败提示（409 单槽冲突/网络）走全局 message 由调用侧兜底——此处保留弹窗态
+      // 受理失败（409 单槽冲突/网络）当场提示（RunCancelModal/QualityTab
+      // message.error 同口径）；原注释所指「调用侧兜底」并不存在，静默会让
+      // 用户无从得知终止未受理（code-review item ff1bc3c6fe3f）
+      message.error(
+        intl.formatMessage(
+          { id: 'projects.iv.footer.stopFailed' },
+          { msg: e instanceof Error ? e.message : String(e) },
+        ),
+      );
     } finally {
       setStopping(false);
     }
@@ -223,7 +227,9 @@ export default function IntegrationVerifyModal({
       'ivlogs', 'width=960,height=620',
     );
     if (!w) {
-      // 拦截时降级为入口卡提示（VncEntry blocked 同款语义）
+      // 拦截时降级提示（VncEntry blocked 同款文案语义；原空分支无任何反馈，
+      // code-review item cb51c63250ce）
+      message.warning(intl.formatMessage({ id: 'projects.iv.vnc.popupBlocked' }));
     }
   };
 

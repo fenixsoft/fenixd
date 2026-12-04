@@ -2374,6 +2374,7 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.footer.stopConfirmTitle': 'Stop this integration verify round?',
   'projects.iv.footer.stopConfirm': 'The round will be marked stopped: the agent session is interrupted and the container destroyed. Stopping is not a failure verdict; a declared SPEC stays integrating and can be re-triggered from the footer.',
   'projects.iv.footer.stopOk': 'Stop',
+  'projects.iv.footer.stopFailed': "Failed to request stop: {msg}",
   'projects.iv.footer.retrigger': 'Re-trigger integration verify',
   'projects.iv.footer.viewLogs': 'View full JSONL log',
   // 详情页头部（add-integration-verify 4.3：声明徽标 + 触发按钮）
