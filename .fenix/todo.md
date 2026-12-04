@@ -1007,13 +1007,6 @@
   - 调查评估：观察条目（2026-11-30#可改进#5、2026-12-01#可改进#6）第三窗回访，结论反转。已核实事实：占比与 model 字段按档案终态行核对一致，提示词装载时点与 scope 结构差异两假说均已排除。归因未定、多假说并存：全仓审查轮数与占比正相关（1564 轮 6.6% vs 2309 轮 49.2%，样本 2 个不足裁决）、模型输出行为漂移波动、纪律节对全仓审查父 run 编排形态结构性无效（该节按压缩逐轮叙述设计，批派发叙述可能不在约束面覆盖）。与存量关系：evo-add-review-lane-text-turn-convergence 已归档入库（11-27）；收敛试验承接种子 4e6e5ed0007d 已从 items 台账消失（见本窗接受闸门条目），模型对照通道无承接。结论：code-review 半边按止损判据（连续 3 轮占比无压降才转模型版本对照）尚差一窗（前两窗有压降），code-fix 半边维持正面；code-review 与 code-fix 同批装载同模型而占比分化 3-5 倍，指向形态差异而非模型行为。
   - 建议：下窗夜审若全仓审查占比仍 ≥45%，按止损判据对 code-review 车道转模型版本对照处置（按 run_metrics 的 model 字段出对照报告），不在提示词层继续迭代；code-fix 半边维持观察；随接受批次重建收敛试验承接（原种子已被清理删除）。
 
-- **幻影成功分类缺口第十一窗开放，2条自查告警挂满4天（恶化）**
-  - 自进化：问题不成立 / 建议不合理 / — 不需要
-  - 影响：死于 API 错误的 run 被收尾链按结果行存在记成 success 的分类缺口（幻影成功）连续第十一窗未修，本窗零 429 死亡零新例；对应 2 条自省升级告警挂满 4 天无人消费（即数据摘要「超24h 未处理提醒 2 条」本体）。修复缺位下每次 provider 收尾密集期复发都会再污染成功统计并新增老化告警（11-14 窗实测单次复发伴生约 35 美元 run 报废）。
-  - 证据：告警 ed8a896db812 与 f5f1e198e70e（self_review_phantom_failure 自省分类疑幻影失败信号，指向 11-27 窗两个 fast-track 秒挂 impl run）created 均 2026-11-27T16:02Z、handled=False 至窗末恰 4.0 天；代码级复核：core/agent_runner/runner.py:632 的 synthetic（CLI 断流合成占位消息）判别仍仅覆盖「Request timed out」单轮超时通道，无「exit_code≠0 且尾部 assistant 为 <synthetic> 改记 failed」的收尾分类；窗口内 runner.py 零相关改动；窗内零 429 事件。
-  - 调查评估：重述 2026-12-01#可改进#5、2026-11-29#可改进#1（持续，告警龄期 3天24h→4天）。已核实事实：两条告警台账字段、判别面代码原样、本窗零复发逐一度核。根因同前：收尾分类以结果行存在为主判据，不交叉核验退出码与尾部 synthetic 标记——402 死亡恰好带 error 行被正确归类（上窗 5 例实证），429 死亡带 result 行的形态（11-13 窗 3 例、11-27 窗 2 例实锤）仍会被记 success。与存量关系：该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码；spec/changes/ 活跃区无承接 proposal（本窗复核）。结论：确定性可修的小改，本窗零复发属 provider 面平静非防线生效。
-  - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed 或 partial」小改，使失败统计不依赖自查信号兜底；两条存量告警比照先例清账（指向的两个 run 零成本零轮次、产物无损失，核对后即可销账）。
-
 - **蒸馏欠账第15天：窗内第14拍落账、两spec仍未归档（恶化）**
   - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：两个滞留活跃区的全勾 spec（evo-impl-worktree-preservation-refs、evo-scenario-exec-tree-isolation）的知识蒸馏（归档件提炼知识页的车道）欠账进入第 15 天，窗内第 14 拍 major 级催办落账（本窗唯一 admin 信号）、窗后第 15 拍已在途，归档件知识页持续缺位；上游归档欠账连续第三窗未执行，欠账本体持续空转。
@@ -1147,6 +1140,7 @@
   - 建议：下窗夜审若恢复全仓形态且占比 ≥45%，按止损判据对 code-review 车道转模型版本对照处置（按 run_metrics 的 model 字段出对照报告），不在提示词层继续迭代；code-fix 半边维持观察。
 
 ## 2026-12-04
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md：锚点悬空: GET/POST/DELETE
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/ui-prototyping/prototype-annotation-loop.md × spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md），请人工核查
@@ -1159,6 +1153,7 @@
 - [ ] knowledge-distill 重试：归档 docs-impact-declaration — run 失败: claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window. [claude-code:unrecognized_model] {"model":"glm-5.3-flash","query_source":"sdk"}；拒识形态 unrecognized_model（生效模型名 glm-5.3-flash，显式传名仍被拒属确定性失败），不重试
 
 ## 2026-12-05
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/playgroup-panel.md：锚点悬空: 200/SSRF
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status；锚点悬空: rounds/trigger/stop
