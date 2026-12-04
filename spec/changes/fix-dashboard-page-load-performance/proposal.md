@@ -39,5 +39,6 @@ impacted_docs: []
 knowledge_pages:
   - spec/knowledge/domains/dashboard-platform/dashboard-read-path-performance.md
   - spec/knowledge/domains/dashboard-platform/dashboard-overview-cache.md
+  - spec/knowledge/domains/admin-ops/ops-alert-badge.md
 no_impact: 性能修复不改变任何用户可见功能与操作流程，docs/help/ 无对应能力页需更新
 ```

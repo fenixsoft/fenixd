@@ -23,6 +23,8 @@
   kind: modify
 - path: core/dashboard/static/public/favicon.ico
   kind: new
+- path: core/dashboard/static/scripts/gen-project-file-icons.mjs
+  kind: new
 - path: tests/test_specs_api_perf_guard.py
   kind: modify
 - path: tests/test_dashboard_api.py
@@ -32,6 +34,8 @@
 - path: spec/knowledge/domains/dashboard-platform/dashboard-read-path-performance.md
   kind: modify
 - path: spec/knowledge/domains/dashboard-platform/dashboard-overview-cache.md
+  kind: modify
+- path: spec/knowledge/domains/admin-ops/ops-alert-badge.md
   kind: modify
 ```
 
@@ -53,10 +57,11 @@
 - [ ] 3.1 `core/dashboard/routes/base.py` 新增 `GET /api/alerts/count`：与 `_get_alerts` 同源解析 admin_alerts.json（跨项目聚合、夹具告警过滤、未处理且 choices 非空口径），响应 `{"count": n}` ≤1KB
 - [ ] 3.2 `core/dashboard/static/src/services/dashboard.ts` 新增 `getAlertsCount`；`core/dashboard/static/src/hooks/useOpsAlertBadge.ts` 的 refresh 切换到计数端点（SSE 合帧 500ms、降级 30s 轮询、可见性补拉、loadSeq 守卫全部不变）
 - [ ] 3.3 `tests/test_dashboard_api.py` 扩展：同一 fixture 下 count 端点数值 == 全量 `/api/alerts` 按口径 filter 结果（等价守卫）、响应体 ≤1KB 断言
+- [ ] 3.4 更新 `spec/knowledge/domains/admin-ops/ops-alert-badge.md`：「数据源单源」规则改写为轻量计数端点口径（原「复用 GET /api/alerts 客户端过滤、不设独立徽标端点」被本 SPEC 取代），溯源段追加本 SPEC 条目
 
 ## 4. 前端加载预算与请求时序
 
-- [ ] 4.1 新增生成脚本（`core/dashboard/static/scripts/` 下，从 node_modules/simple-icons 提取、注明 CC0 与再生成方式）产出 `core/dashboard/static/src/pages/projects/components/projectFileIcons.ts` vendored 子集（~40 图标 path/hex/title）；`ProjectFileIcon.tsx` 改引本地模块并移除 `simple-icons` import，渲染语义不变
-- [ ] 4.2 新增 `core/dashboard/static/src/hooks/useSpecsPrefetch.ts`（模块级 in-flight promise 缓存，路由变化即发射 `getSpecs(activeProject)`），`app.tsx` 布局层挂载；`list.tsx` 挂载 effect 优先消费预取 promise（loadSeq 迟到丢弃、SSE patch 语义不变）
-- [ ] 4.3 增补 `core/dashboard/static/public/favicon.ico`（构建直出 dist 根，`/favicon.ico` 200 ≤10KB；既有 favicon.svg link 声明保持）
+- [ ] 4.1 新增生成脚本 `core/dashboard/static/scripts/gen-project-file-icons.mjs`（从 node_modules/simple-icons 提取、注明 CC0 与再生成方式）产出 `core/dashboard/static/src/pages/projects/components/projectFileIcons.ts` vendored 子集（~40 图标 path/hex/title）；`ProjectFileIcon.tsx` 改引本地模块并移除 `simple-icons` import，渲染语义不变
+- [ ] 4.2 新增 `core/dashboard/static/src/hooks/useSpecsPrefetch.ts`（模块级 in-flight promise 缓存，仅当目标路由为 SPEC 列表页时发射 `getSpecs(activeProject)`，activeProject 与 list.tsx 同源取自路由 query；其余路由导航不触发预取），`app.tsx` 布局层挂载；`list.tsx` 挂载 effect 优先消费预取 promise（loadSeq 迟到丢弃、SSE patch 语义不变）
+- [ ] 4.3 增补 `core/dashboard/static/public/favicon.ico`（构建直出 dist 根，`/favicon.ico` 200 ≤10KB；umi 4 无 index.html 模板，如需 favicon.svg link 声明可经 config.ts favicons 配置可选补充）
 - [ ] 4.4 `pnpm build` 构建并机械校验：dist 全部 JS gzip 总量 ≤1.6MB、ProjectFileIcon 所在路由 chunk ≤100KB gzip、抽取未消费 simple-icons 图标特征 path 片段检索产物不命中；统计数字记入实现说明
