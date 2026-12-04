@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>集成验证 · 原型 · add-weekly-report</title>
+<script src="vendor.js"></script>
+<style>
+  html,body{margin:0;padding:0;background:#f9fafb;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Helvetica,Arial,sans-serif;}
+  *{box-sizing:border-box;}
+  .tnum{font-variant-numeric:tabular-nums;}
+  .iv-page{max-width:1240px;margin:0 auto;padding:20px 15px 40px;}
+  .iv-card{background:#ffffff;border:1px solid rgba(0,0,0,0.16);border-radius:6px;padding:16px 20px;margin-bottom:12px;}
+  .iv-card-title{font-size:16px;font-weight:600;color:#0f1115;margin-bottom:12px;}
+  .iv-spec-title{font-size:18px;font-weight:700;color:#0f1115;line-height:28px;}
+  .iv-meta{font-size:12px;color:#81858c;}
+  .iv-caption{font-size:11px;color:#adb2b8;}
+  .iv-node{cursor:pointer;border-radius:4px;padding:6px 10px;margin-left:-10px;}
+  .iv-node:hover{background:#f1f3f5;}
+  .iv-node-title{font-size:14px;font-weight:600;color:#0f1115;}
+  .iv-node-meta{font-size:11px;color:#81858c;margin-top:3px;}
+  .iv-badge-dot{display:inline-block;width:6px;height:6px;border-radius:999px;background:#4176e6;margin-right:6px;vertical-align:middle;}
+  /* VNC 示意帧（静态，无动画）：桌面色取 token，黑阶全部来自 theme.ts 值域 */
+  .iv-vnc{border:1px solid rgba(0,0,0,0.16);border-radius:6px;overflow:hidden;background:#ffffff;}
+  .iv-vnc-bar{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 12px;background:#f9fafb;border-bottom:1px solid rgba(0,0,0,0.10);}
+  .iv-vnc-screen{position:relative;width:100%;aspect-ratio:16/9;background:#0f1115;}
+  .iv-win{position:absolute;left:8%;top:12%;width:58%;background:#ffffff;border:1px solid rgba(0,0,0,0.16);border-radius:4px;}
+  .iv-win-bar{height:22px;background:#f9fafb;border-bottom:1px solid rgba(0,0,0,0.10);border-radius:4px 4px 0 0;display:flex;align-items:center;padding:0 8px;font-size:11px;color:#61666b;justify-content:space-between;}
+  .iv-win-body{padding:10px 12px;}
+  .iv-win-line{height:8px;background:rgba(0,0,0,0.10);border-radius:2px;margin-bottom:7px;}
+  .iv-taskbar{position:absolute;left:0;right:0;bottom:0;height:26px;background:#2c2c2e;display:flex;align-items:center;padding:0 10px;justify-content:space-between;}
+  .iv-start{width:14px;height:14px;background:#43454a;border-radius:2px;}
+  .iv-clock{font-size:11px;color:#adb2b8;}
+  .iv-live{position:absolute;right:8px;top:8px;display:flex;align-items:center;background:rgba(0,0,0,0.16);border-radius:999px;padding:2px 8px;font-size:11px;color:#ffffff;}
+  .iv-live-dot{width:6px;height:6px;border-radius:999px;background:#ec1313;margin-right:5px;}
+  .iv-scenario{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(0,0,0,0.08);}
+  .iv-scenario-name{font-size:13px;color:#0f1115;}
+  .iv-logs{background:#f9fafb;border:1px solid rgba(0,0,0,0.10);border-radius:4px;padding:10px 12px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;line-height:1.8;color:#61666b;max-height:180px;overflow-y:auto;}
+  .iv-logs .t{color:#adb2b8;}
+  .iv-logs .op{color:#0f1115;font-weight:600;}
+  .iv-split{display:flex;gap:16px;align-items:flex-start;}
+  .iv-col-l{flex:0 0 56%;min-width:0;}
+  .iv-col-r{flex:1;min-width:0;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+(function(){
+  var h = React.createElement;
+  var useState = React.useState;
+  var _a = window.antd;
+  var ConfigProvider=_a.ConfigProvider, Tag=_a.Tag, Button=_a.Button, Timeline=_a.Timeline,
+      Modal=_a.Modal, Progress=_a.Progress, Popover=_a.Popover, Space=_a.Space, Typography=_a.Typography;
+
+  // 色值单源：全部取自 core/dashboard/static/src/theme.ts（宪法配色单源红线）
+  var C={primary:'#0f1115',hover:'#43454a',active:'#2c2c2e',link:'#4176e6',
+    success:'#22c55e',error:'#ec1313',warning:'#f59e0b',
+    text:'#0f1115',text2:'#61666b',text3:'#81858c',cap:'#adb2b8',
+    border:'rgba(0,0,0,0.16)',b3:'rgba(0,0,0,0.12)',b2:'rgba(0,0,0,0.10)',split:'rgba(0,0,0,0.08)',
+    bgBase:'#ffffff',bgSoft:'#f9fafb',bgHover:'#f1f3f5'};
+  var FONT="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Helvetica,Arial,sans-serif";
+
+  function StatusTag(props){ // kind: running|passed|failed|pending|done
+    var m={running:{c:'processing',t:'运行中'},passed:{c:'success',t:'通过'},
+      failed:{c:'error',t:'失败'},pending:{c:'default',t:'待执行'},done:{c:'success',t:'已完成'}}[props.kind];
+    return h(Tag,{color:m.c,bordered:true,style:{fontSize:12}},m.t+(props.suffix?' · '+props.suffix:''));
+  }
+
+  // ---------- VNC 实况入口卡（round1 批注：默认不展开，点击弹出窗口） ----------
+  function vncPopupDoc(props){ // 独立弹窗页：暗色桌面示意帧
+    var lines=[72,88,64,81,46].map(function(w,i){
+      return '<div style="height:8px;background:#d9d9d6;border-radius:3px;margin:10px '+(i%2?'12% 12% 0 0':'12% 6% 0 0')+'"></div>';}).join('');
+    return '<html><head><title>集成验证实况 · '+props.endpoint+'</title></head>'
+      +'<body style="margin:0;background:#111;height:100vh;display:flex;align-items:center;justify-content:center;font-family:sans-serif">'
+      +'<div style="width:82%;aspect-ratio:16/9;background:#1b1b1d;border:1px solid #333;border-radius:6px;position:relative">'
+      +'<div style="position:absolute;top:12%;left:10%;width:56%;height:56%;background:#f5f5f4;border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.5)">'
+      +'<div style="height:28px;background:#e8e8e6;border-bottom:1px solid #ddd;border-radius:4px 4px 0 0;font-size:12px;color:#555;padding:5px 10px">记事本 · draft.md</div>'
+      +'<div>'+lines+'</div></div>'
+      +'<div style="position:absolute;bottom:0;left:0;right:0;height:36px;background:#242426;border-radius:0 0 6px 6px"></div>'
+      +'<div style="position:absolute;top:10px;right:14px;font-size:12px;color:'+(props.frozen?'#81858c':'#ec1313')+'">'
+      +(props.frozen?'末帧回放':'● 实况')+'</div>'
+      +'<div style="position:absolute;top:10px;left:14px;font-size:12px;color:#81858c">noVNC 同源反代 /api/playgroup/viewer/</div>'
+      +'</div></body></html>';
+  }
+  function VncEntry(props){ // props: frozen endpoint
+    var openWin=function(){
+      var w=window.open('','ivvnc','width=960,height=620');
+      if(!w){return;}
+      w.document.write(vncPopupDoc(props)); w.document.close();
+    };
+    return h('div',{'data-proto-id':'iv-modal-vnc',
+        style:{display:'flex',alignItems:'center',gap:10,border:'1px solid '+C.b2,borderRadius:6,
+          padding:'8px 12px',background:C.bgSoft}},
+      h('span',{className:'iv-live-dot'}),
+      h('span',{className:'iv-meta tnum'},'VNC 实况 · 端点 '+props.endpoint),
+      h('span',{className:'iv-caption',style:{flex:1}},
+        props.frozen?'已冻结 · 末帧与日志回放，弹窗查看':'默认收起 · 点击弹出独立实况窗口（noVNC 同源反代）'),
+      h(Button,{size:'small',onClick:openWin},'弹出实况窗口')
+    );
+  }
+
+  // ---------- 场景清单 / 操作日志 ----------
+  function ScenarioList(props){
+    return h('div',{'data-proto-id':'iv-modal-scenarios'},
+      h('div',{className:'iv-card-title',style:{fontSize:13,marginBottom:6}},'集成场景清单（Agent 车道逐项执行）'),
+      props.items.map(function(it,i){
+        return h('div',{className:'iv-scenario',key:i},
+          h('span',{className:'iv-scenario-name'},(i+1)+'. '+it.name),
+          h(Space,{size:6},
+            it.note?h('span',{className:'iv-caption tnum'},it.note):null,
+            h(StatusTag,{kind:it.kind})
+          ));
+      }));
+  }
+  function Logs(props){
+    return h('div',{'data-proto-id':'iv-modal-logs'},
+      h('div',{className:'iv-card-title',style:{fontSize:13,marginBottom:6}},'操作日志（playgroup JSONL 尾读）'),
+      h('div',{className:'iv-logs'},props.lines.map(function(l,i){
+        return h('div',{key:i},h('span',{className:'t tnum'},l.t+'  '),h('span',{className:'op'},l.op),'  '+l.r);
+      })));
+  }
+
+  // ---------- 集成验证弹窗（时间轴节点点击打开，形态对齐 Agent 运行记录弹窗） ----------
+  function IvModal(props){
+    var d=props.data; if(!d) return null;
+    var running=d.kind==='running';
+    return h(Modal,{open:props.open,onCancel:props.onClose,footer:null,width:1120,
+      title:h('div',{style:{fontSize:16,fontWeight:600}},
+        '集成验证 · add-weekly-report · '+d.round+' ',h(StatusTag,{kind:d.kind}))},
+      h('div',{'data-proto-id':'iv-modal'},
+        h('div',{'data-proto-id':'iv-modal-meta',className:'iv-meta',
+          style:{background:C.bgSoft,border:'1px solid '+C.b2,borderRadius:6,padding:'8px 12px',marginBottom:14}},
+          '触发来源：'+d.source+'　容器：'+d.container+'（镜像 playgroup-windows:demo · 直引导就绪 02:10）　',
+          '执行：Agent 车道（LLM）　',h('span',{className:'tnum'},d.elapsed)
+        ),
+        h(VncEntry,{frozen:!running,endpoint:d.endpoint}),
+        running?h('div',{style:{margin:'10px 2px 12px'}},
+          h('div',{className:'iv-meta',style:{marginBottom:4}},
+            '场景进度 '+d.doneCount+'/'+d.total+' · 已运行 '+d.elapsed),
+          h(Progress,{percent:Math.round(d.doneCount/d.total*100),size:'small',showInfo:false,
+            strokeColor:C.link,railColor:C.b2})
+        ):null,
+        h('div',{className:'iv-split'},
+          h('div',{className:'iv-col-l'},
+            h(ScenarioList,{items:d.scenarios})
+          ),
+          h('div',{className:'iv-col-r'},
+            h(Logs,{lines:d.logs})
+          )
+        ),
+        h('div',{'data-proto-id':'iv-modal-footer',style:{textAlign:'right',marginTop:16}},
+          h(Space,{size:8},
+            running?h(Button,{danger:true,size:'small'},'终止验证'):h(Button,{type:'primary',size:'small'},'重新发起集成验证'),
+            h(Button,{size:'small',type:'text'},'查看完整 JSONL 日志'),
+            h(Button,{size:'small',onClick:props.onClose},'关闭')
+          ))
+      ));
+  }
+
+  var ROUND_RUNNING={
+    kind:'running',round:'第 2 轮',source:'立项声明（机械验证通过后自动）',
+    container:'iv-add-weekly-report-02',endpoint:'iv-add-weekly-report-02',elapsed:'已运行 04:32',doneCount:2,total:5,
+    scenarios:[
+      {name:'打开记事本并输入周报文本',kind:'passed',note:'14:31'},
+      {name:'桌面无障碍树读取（--text-only）',kind:'passed',note:'14:32'},
+      {name:'另存为对话框操作与文件落盘',kind:'running'},
+      {name:'开始菜单导出 weekly-report.docx',kind:'pending'},
+      {name:'生成集成验证报告（场景+日志+截屏留痕）',kind:'pending'}],
+    logs:[
+      {t:'14:28:11',op:'exec hostname',r:'IV-ADD-WEEKLY-REPORT-02 · ok'},
+      {t:'14:28:40',op:'drive get_desktop_state',r:'树 214 节点 · ok'},
+      {t:'14:29:03',op:'exec notepad.exe C:\\report\\draft.md',r:'ok'},
+      {t:'14:30:15',op:'drive type "周报草稿…"',r:'ok'},
+      {t:'14:32:47',op:'drive screenshot --allow-visual',r:'留痕 .history/iv2-03.png'}]};
+  var ROUND_FAILED={
+    kind:'failed',round:'第 1 轮',source:'立项声明（机械验证通过后自动）',
+    container:'iv-add-weekly-report-01',endpoint:'iv-add-weekly-report-01',elapsed:'已运行 06:03 · 失败于场景 3',doneCount:2,total:5,
+    scenarios:[
+      {name:'打开记事本并输入周报文本',kind:'passed',note:'14:02'},
+      {name:'桌面无障碍树读取（--text-only）',kind:'passed',note:'14:03'},
+      {name:'另存为对话框操作与文件落盘',kind:'failed',note:'句柄定位超时 30s'},
+      {name:'开始菜单导出 weekly-report.docx',kind:'pending'},
+      {name:'生成集成验证报告（场景+日志+截屏留痕）',kind:'pending'}],
+    logs:[
+      {t:'13:59:20',op:'exec hostname',r:'IV-ADD-WEEKLY-REPORT-01 · ok'},
+      {t:'14:02:11',op:'drive get_desktop_state',r:'树 208 节点 · ok'},
+      {t:'14:04:30',op:'drive click "另存为"',r:'timeout 30s'},
+      {t:'14:05:23',op:'verdict',r:'场景 3 失败 · 轮次标记 failed'}]};
+
+  // ---------- 页面 ----------
+  function App(){
+    var _s=useState(null); var modal=_s[0], setModal=_s[1];
+    var nodeMeta={marginBottom:2};
+    function ivNode(key,title,tag,meta,extra,onClick){
+      return h('div',{className:'iv-node','data-proto-id':key,onClick:onClick},
+        h('div',{style:nodeMeta},h('span',{className:'iv-node-title'},title),' ',tag),
+        h('div',{className:'iv-node-meta tnum'},meta),
+        extra||null);
+    }
+    return h('div',{className:'iv-page'},
+      // 页头：SPEC 概要 + 集成验证声明徽标 + done 后手动触发
+      h('div',{className:'iv-card','data-proto-id':'iv-spec-header'},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}},
+          h('div',null,
+            h('div',{className:'iv-spec-title'},'add-weekly-report',
+              h('span',{className:'iv-caption',style:{marginLeft:10}},'SPEC 详情 · 原型示意，全部数据为内联假数据')),
+            h('div',{'data-proto-id':'iv-spec-badges',style:{marginTop:8}},
+              h(Space,{size:6},
+                h(StatusTag,{kind:'done'}),
+                h(Tag,{color:'default',style:{fontSize:12}},'mode: full'),
+                h(Tag,{color:'purple',style:{fontSize:12}},'集成验证（立项声明）'))),
+            h('div',{className:'iv-meta',style:{marginTop:8,fontFamily:'monospace'}},
+              '.spec.yaml: mode: full · integration_verify: true · created: 2026-12-03')),
+          h('div',{'data-proto-id':'iv-trigger-verify'},
+            h(Popover,{trigger:'click',placement:'bottomRight',
+              content:h('div',{style:{maxWidth:280,fontSize:12,color:C.text2}},
+                '在新容器工位上追加执行一轮集成验证（Agent 车道）。不影响既有 verified/done 结论，',
+                '结果作为追加轮次记入运行时间轴；容器用后即毁。'),
+              title:'追加集成验证'},
+              h(Button,{type:'primary'},'触发集成验证'))))),
+
+      // 运行时间轴
+      h('div',{className:'iv-card','data-proto-id':'iv-timeline'},
+        h('div',{className:'iv-card-title'},'运行时间轴'),
+        h(Timeline,{items:[
+          {color:C.cap,content:h('div',null,
+            h('div',{className:'iv-node-title',style:{color:C.text3}},'立项 drafted'),
+            h('div',{className:'iv-node-meta tnum'},'12-03 10:12 · proposal 通过 · docs impact 已裁定'))},
+          {color:C.link,content:h('div',null,
+            h('div',{className:'iv-node-title'},'实现 · Agent 运行记录'),
+            h('div',{className:'iv-node-meta tnum'},'12-03 10:40 · 06:12 · 既有弹窗形态（本原型不展开）'))},
+          {color:C.success,content:h('div',null,
+            h('div',{className:'iv-node-title'},'机械验证'),
+            h('div',{className:'iv-node-meta tnum'},'12-03 17:02 · 12/12 场景通过 · 03:41 · zero-llm 断言'))},
+          {content:ivNode('iv-node-integration-failed','集成验证 · 第 1 轮',h(StatusTag,{kind:'failed'}),
+            '12-03 17:40 · iv-add-weekly-report-01 · 已运行 06:03 · 失败于场景 3（句柄定位超时）',
+            null,function(){setModal(ROUND_FAILED);})},
+          {content:ivNode('iv-node-integration-running','集成验证 · 第 2 轮',h(StatusTag,{kind:'running'}),
+            '12-04 14:28 · iv-add-weekly-report-02 · 已运行 04:32 · Agent 车道 · 容器用后即毁',
+            h('div',{style:{marginTop:6,maxWidth:420}},
+              h(Progress,{percent:40,size:'small',showInfo:false,strokeColor:C.link,railColor:C.b2}),
+              h('div',{className:'iv-caption tnum',style:{marginTop:2}},'场景进度 2/5 · 点击节点查看 VNC 实况')),
+            function(){setModal(ROUND_RUNNING);})},]}),
+        h('div',{className:'iv-caption',style:{marginTop:8}},
+          '多 SPEC 并行集成验证时各自独占容器（iv-<spec>-<轮次>），互不共享；轮次结束容器即销毁。')),
+
+      h(IvModal,{open:!!modal,data:modal,onClose:function(){setModal(null);}})
+    );
+  }
+
+  var themeToken={colorPrimary:C.primary,colorPrimaryHover:C.hover,colorPrimaryActive:C.active,
+    colorLink:C.link,colorInfo:C.link,colorSuccess:C.success,colorError:C.error,colorWarning:C.warning,
+    colorText:C.text,colorTextSecondary:C.text2,colorTextTertiary:C.text3,colorTextQuaternary:C.cap,
+    colorBorder:C.border,colorBorderSecondary:C.b2,colorSplit:C.split,
+    colorBgLayout:C.bgSoft,colorBgContainer:C.bgBase,fontFamily:FONT,controlHeight:32};
+  // 宪法：一般域不覆写 borderRadius（antd 默认 6/4/8）；静态渲染红线由页面样式自守（无 animation/transition）
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    h(ConfigProvider,{theme:{token:themeToken}},h(App)));
+})();
+</script>
+<script src="annotator.js" defer></script>
+</body>
+</html>
