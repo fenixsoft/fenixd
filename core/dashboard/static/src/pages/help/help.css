@@ -8,11 +8,12 @@
   padding: 4px 0;
 }
 
-/* 分组标题：小号次级色，分隔四组与附录（组内序号由各 ol 计数器独立生成） */
+/* 分组标题：小号次级色，分隔四组与附录（组内序号由各 ol 计数器独立生成）
+   （revise-help-page-layout 2.1：字号 12→13px，落 DESIGN.md 字号阶 13 档） */
 .help-menu-group-title {
   padding: 8px 16px 2px;
   color: var(--ant-color-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -31,16 +32,17 @@
 .help-menu-item {
   counter-increment: help-menu-item;
   color: var(--ant-color-text);
-  font-size: 14px;
+  font-size: 13px; /* revise-help-page-layout 2.1：14→13px，落 DESIGN.md 字号阶 13 档 */
   line-height: 1.5714;
 }
 
-/* button reset：抹平 UA 默认样式，视觉对齐原先 li 直接受击的形态 */
+/* button reset：抹平 UA 默认样式，视觉对齐原先 li 直接受击的形态
+   （revise-help-page-layout 2.1：上下 padding 8→5px 提升目录密度，左右不变） */
 .help-menu-item > button {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px;
+  padding: 5px 8px;
   border: 0;
   border-radius: 6px;
   background: none;
