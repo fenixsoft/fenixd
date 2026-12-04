@@ -132,7 +132,7 @@ def commit_wip_checkpoint(
     Returns: True 表示产生了一次提交；False 表示跳过（无变更）或失败。
     """
     path = str(wt_path)
-    added = False  # add 已实际发出后置 True：index 回滚仅覆盖被本函数改写过的 index
+    added = False  # add 发出前置 True（越过 status 门后）：使 add/commit 阶段超时均能进入回滚复核；index 是否确被改写由超时分支只读复核判别
     try:
         st = _git(["status", "--porcelain"], path, timeout)
         if st.returncode != 0:
