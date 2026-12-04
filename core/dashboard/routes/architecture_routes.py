@@ -128,7 +128,7 @@ def _vendored_skill_root() -> Path:
     return Path(__file__).resolve().parents[3] / "vendor" / "floorplan"
 
 
-def _resolve_generation_adapter():
+def _resolve_generation_adapter(proot: Path | None = None):
     """按 ``agent.harness`` 配置解析本轮生成的 adapter（claude/dsh 双通道）。
 
     dashboard 守护进程不做进程级 adapter 装配（装配点在 agent runner 进程
@@ -138,11 +138,17 @@ def _resolve_generation_adapter():
     dashboard。floorplan skill 本身 harness 中立（SKILL.md 原生支持
     Claude Code/Codex 等 agent，unattended 模式只跑 node 脚本+写文件），
     绑定从未在 skill 侧、在 spawn 侧。
+
+    解析根取目标项目根（code-review a8be1948c753）：本轮生成 run 的 cwd 与
+    project_root 均为 proot，项目级 ``.fenix/config.yaml`` 的 agent.harness
+    （项目级受管键，设置页可编辑）须覆盖用户级/框架仓级配置——多项目部署
+    下 dsh/claude 通道选择与该项目配置意图一致；未传 proot 时维持按框架仓
+    根解析的旧行为（缺省兼容）。
     """
     from core.config import ConfigLoader
 
     config = ConfigLoader.resolve_config(
-        Path(__file__).resolve().parents[3]
+        proot if proot is not None else Path(__file__).resolve().parents[3]
     )
     return resolve_adapter_from_config(config)
 
@@ -837,7 +843,7 @@ class ArchitectureManager:
             # runner 的 _shared_adapter_health_gate 同款消费口径）。健康不
             # 过则零 spawn 直判 failed，文案透出检查自述（截断防超长）。
             try:
-                adapter = _resolve_generation_adapter()
+                adapter = _resolve_generation_adapter(proot)
                 health_fn = getattr(adapter, "check_health", None)
                 if health_fn is not None:
                     health_fn(timeout=20)

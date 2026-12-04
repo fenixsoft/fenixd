@@ -23,6 +23,16 @@ HELP_FEEDBACK_VERDICTS = ("useful", "useless")
 # 可选文字长度上限（字符数，超长 400 不截断——截断会让读者以为写全了）
 HELP_FEEDBACK_COMMENT_MAX = 500
 
+# 图片响应体积上限（code-review 170ca14b5de0：read_bytes 全量读入内存前的
+# 防御性上限——docs/help 误放超大图片或被软链到超大文件时不至于一次性占满
+# 内存；正常帮助图片远低于此量级）。超限 413，不读不写。
+HELP_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+
+# 反馈 jsonl 机会性轮转阈值（code-review f5cee87cf224：追加写无消费面也无
+# 容量约束，长期使用会无限膨胀；写入前超限则改名 .1 单代保留——旧 .1 直接
+# 覆盖，轮转失败不阻塞本次反馈落盘）。
+HELP_FEEDBACK_ROTATE_BYTES = 5 * 1024 * 1024
+
 # 反馈文件追加写互斥锁：多 HTTP 线程并发提交时行内容不得交织（jsonl 单行
 # 完整性靠「整行一次 write + 进程内锁串行」保证；跨进程不互斥——反馈只有
 # dashboard 单写者，与 admin_alerts 等运行时面惯例一致）
@@ -199,6 +209,8 @@ class H8HelpRoutesMixin:
           仍按 404；其余 OSError → 500，响应体只给泛化文案，errno 与绝对路径
           仅 logger.warning 留痕（对齐 _api_help_doc 既有惯例：code-review
           4c1dd43dbfbd / e22ab64135ac）
+        - 读取前 stat 体积超 HELP_IMAGE_MAX_BYTES（10MB）→ 413 不读入内存
+          （code-review 170ca14b5de0）
         """
         from core.dashboard import server as _server_mod  # noqa: E402 — D3
         name = query.get("name", [None])[0] or ""
@@ -220,6 +232,12 @@ class H8HelpRoutesMixin:
             self._error(404, "help image not found")
             return
         try:
+            # 防御性体积上限（code-review 170ca14b5de0）：超限 413 不读入
+            # 内存；stat 与 read 之间文件被替换的竞态由下方 OSError 分支
+            # 兜底，读入的 data 与 Content-Length 同源于一次 read_bytes。
+            if target.stat().st_size > HELP_IMAGE_MAX_BYTES:
+                self._error(413, "help image too large")
+                return
             data = target.read_bytes()
         except OSError as exc:
             if exc.errno in (errno.ENOENT, errno.ENOTDIR):
@@ -289,6 +307,16 @@ class H8HelpRoutesMixin:
             feedback_path.parent.mkdir(parents=True, exist_ok=True)
             line = json.dumps(record, ensure_ascii=False)
             with _FEEDBACK_WRITE_LOCK:
+                # 机会性轮转（code-review f5cee87cf224）：无消费面也无上限的
+                # 追加写会无限膨胀；超阈值改名 .1 单代保留。轮转失败不阻塞
+                # 本次反馈写入（容量约束只为防失控增长，非功能语义）。
+                try:
+                    if feedback_path.stat().st_size >= HELP_FEEDBACK_ROTATE_BYTES:
+                        feedback_path.replace(
+                            feedback_path.with_name(feedback_path.name + ".1")
+                        )
+                except OSError:
+                    pass
                 with open(feedback_path, "a", encoding="utf-8") as f:
                     f.write(line + "\n")
         except OSError as exc:
