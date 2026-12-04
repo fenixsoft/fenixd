@@ -1184,9 +1184,24 @@ class PMEngine:
     PARALLEL_PLAN_MARKER_FILENAME = "parallel_plan.json"
 
     def _parallel_plan_marker_path(self, spec_name: str) -> Path:
+        # 路径单源净化（code-review item e24bda45a7aa，读侧对齐 verification
+        # 侧读单源 verify_progress_dir 与 fastlane._verify_dir 的 safe_component
+        # 纪律）：本助手被写侧（守卫放行后落盘）与读侧（fail-open 读取）共用，
+        # 病理形态 spec_name 裸拼会让读侧越出 verify-progress 目录族探路径，
+        # 读侧 fail-open 恒 {} 又掩盖与写侧守卫（029299d1083b）的分裂。惰性
+        # 导入对齐本文件守卫同款先例；safe_component 对守卫放行的正常名恒等，
+        # 读写两侧目录族自此恒一致。
+        from core.verify_engine.path_safety import safe_component
+
         return (
-            self.project_root / ".fenix" / "verify-progress" / spec_name
-            / self.PARALLEL_PLAN_MARKER_FILENAME
+            self.project_root / ".fenix" / "verify-progress"
+            / safe_component(spec_name) / self.PARALLEL_PLAN_MARKER_FILENAME
+        )
+
+    def _parallel_plan_scenarios_path(self, spec_name: str) -> Path:
+        """并行出题产物路径单源（与状态标记同目录族，同走 _parallel_plan_marker_path 净化）。"""
+        return (
+            self._parallel_plan_marker_path(spec_name).parent / "test_scenarios.json"
         )
 
     def _read_parallel_plan_marker(self, spec_name: str) -> dict:
@@ -1293,10 +1308,7 @@ class PMEngine:
                 f"并行出题产物隔离跳过（不安全名）'{spec_name}': {unsafe_reason}",
             )
             return
-        scenarios_path = (
-            self.project_root / ".fenix" / "verify-progress" / spec_name
-            / "test_scenarios.json"
-        )
+        scenarios_path = self._parallel_plan_scenarios_path(spec_name)
         if not scenarios_path.is_file():
             return
         try:
@@ -1340,10 +1352,7 @@ class PMEngine:
 
             if read_spec_mode(self.project_root, spec_name) == "fast-track":
                 return
-            scenarios_path = (
-                self.project_root / ".fenix" / "verify-progress" / spec_name
-                / "test_scenarios.json"
-            )
+            scenarios_path = self._parallel_plan_scenarios_path(spec_name)
             if scenarios_path.is_file():
                 return
             marker = self._read_parallel_plan_marker(spec_name)
@@ -1386,10 +1395,7 @@ class PMEngine:
         （pipeline 并行产物校验，任务 1.3）。状态标记全程落盘，供消费侧判定
         「在飞等待 / 产物校验 / 失败回落串行」。
         """
-        scenarios_path = (
-            self.project_root / ".fenix" / "verify-progress" / spec_name
-            / "test_scenarios.json"
-        )
+        scenarios_path = self._parallel_plan_scenarios_path(spec_name)
         marker = {
             "status": "dispatched",
             "dispatched_at": datetime.now(timezone.utc).isoformat(),
