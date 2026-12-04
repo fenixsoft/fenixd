@@ -642,7 +642,7 @@ function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[
 
   const hasQuery = query.trim().length > 0;
   return (
-    <div style={titlebar ? { position: 'relative', width: 280, flex: 'none' } : { position: 'relative', maxWidth: 520, width: '100%' }}>
+    <div data-testid={titlebar ? 'help-search-titlebar' : undefined} style={titlebar ? { position: 'relative', width: 280, flex: 'none' } : { position: 'relative', maxWidth: 520, width: '100%' }}>
       <Input
         allowClear
         size={titlebar ? 'small' : undefined}
@@ -754,7 +754,7 @@ function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string
     </ul>
   );
   return (
-    <div>
+    <div data-testid="help-doc-toc">
       <div style={{ fontWeight: 600, fontSize: 13, padding: '0 8px 8px', color: 'var(--ant-color-text-description)' }}>
         {intl.formatMessage({ id: 'help.index.pageToc' })}
       </div>
