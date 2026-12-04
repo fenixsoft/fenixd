@@ -123,6 +123,14 @@ class H3SpecRoutesMixin:
             self._json({"error": "project not found", "specs": []})
             return
         proot = Path(project["path"])
+        # page/page_size 原始值稳定串先行，温读/全趟两路共用同一组合形态
+        # （验证打回 BUG-01：温读侧曾用 combine([sig, ""]) 空串形态，与全趟
+        # combine([agg_sig, paging_part]) 不同源——同一磁盘状态冷→温第二次
+        # 条件请求 ETag 必 miss 恒 200；统一为两路同串组合后同状态同 query
+        # 产出同一 ETag，缺省 page/page_size 时该串恒为 "page=|page_size="）。
+        paging_part = "|".join(
+            f"{k}={query.get(k, [''])[0] or ''}" for k in ("page", "page_size")
+        )
         # 温读响应级复用（fix-dashboard-page-load-performance D1）：缺省 page
         # 形态（前端列表页温读形态，响应全量 specs 不带分页字段）先走槽内
         # 复用探针——invalidation_signature 同键集探针未变且槽内有缓存字节时
@@ -134,7 +142,7 @@ class H3SpecRoutesMixin:
             if hit:
                 from core.dashboard.data import signature as _sig
 
-                etag = f'"{_sig.combine([sig, ""])}"'
+                etag = f'"{_sig.combine([sig, paging_part])}"'
                 if _if_none_match_hit(self.headers.get("If-None-Match", ""), etag):
                     self._write_304(etag)
                     return
@@ -161,9 +169,6 @@ class H3SpecRoutesMixin:
         # 变体假 304）；缺省时该串恒定，无参请求仍共享同一 ETag。
         from core.dashboard.data import signature as _sig
 
-        paging_part = "|".join(
-            f"{k}={query.get(k, [''])[0] or ''}" for k in ("page", "page_size")
-        )
         etag = f'"{_sig.combine([agg_sig, paging_part])}"'
         if _if_none_match_hit(self.headers.get("If-None-Match", ""), etag):
             self._write_304(etag)
