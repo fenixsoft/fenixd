@@ -2042,6 +2042,24 @@ class AssertionRunner:
                 "error": "元素不存在",
             }
 
+        bad_entry = next(
+            (p for p in positions if not isinstance(p, dict)), None
+        )
+        if bad_entry is not None:
+            # 比照 no_overlap / in_viewport / no_overflow 的 isinstance 守卫
+            # 口径（code-review item f4180574721e）：求值 JS 演化出非 dict
+            # 列表条目时，不让下方 visible_positions 推导的 p["width"] 取键
+            # 抛 TypeError 落 run() 泛化兜底，按元素求值返回形态非法显式
+            # 失败保留 selector 定位上下文。
+            return {
+                "type": "alignment",
+                "layer": 4,
+                "selector": selector,
+                "axis": axis,
+                "pass": False,
+                "error": f"元素求值返回形态非法（{type(bad_entry).__name__}），无法读取对齐信息",
+            }
+
         # 零尺寸（display:none / 隐藏）元素的坐标不代表可视布局：剔除后仅
         # 对可见元素求对齐，全部隐藏时无可比对齐信息按确定性失败而非
         # max_diff=0 假通过（与 no_overlap / in_viewport / no_overflow 的
