@@ -1064,21 +1064,25 @@
 
 ### 可改进
 - **[arbiter:expand-h] arbiter 存量回扫入口对链终点=arbiter-escalated 的 pending 告警缺不回派抑制（daemon 重启后重复唤起同因调查）**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：每次重启 daemon，链终点=arbiter-escalated 的 pending 告警被回扫重新派发 arbiter 重复调查（本次第 3 次，单次成本 1.6-3.2 USD）；同签名告警人工未消费前每次重启都复发；arbiter 复现配额耗尽后回扫入口仍可绕过升级面失效风险
   - 证据：.fenix/logs/fenixd.log 两行互证：05:43:29.343「链终点件抑制 arbiter 回派（自环守卫，停留人工裁决面）: sig=expand-help-docs-coverage-ux::verify_fail_escalation alert=255b48b5d4c8 endpoint=arbiter-escalated」；05:48:39.321「arbiter 触发入队（单飞串行）: sig=…::verify_fail_escalation alert=255b48b5d4c8 source=startup」（重启后存量回扫派发本 run 1796276919）；归档 run arbiter-…-1796275619/-1796276209 两份同因裁决在案；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276919（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 startup）
   - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：存量回扫候选筛选复用链终点件不回派守卫（endpoint_kind=arbiter-escalated 的 pending 告警回扫跳过或降级为告警面板提醒）；或回扫派发前查同签名近期 arbiter ruling 台账做防抖（对齐 escalation-chain 的 last_rescue_fingerprint 语义，escalate 结论同样计入防抖指纹）
 - **[arbiter:expand-h] 升级闸门冻结落地与修复链在飞 run 缺互斥协调（承接/分流互斥滞后）**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：bug-found 修复链已受理派发时，升级闸门按 fail_rounds 机械冻结不重检「修复在飞」态，误杀在飞修复 run：浪费 impl 预算（本例 budget_used 已 3）并丢弃可能已完成的修复进度；同型场景每次「第 3 轮失败恰逢修复链在飞」都会复现。
   - 证据：.fenix/STATE.md _impl_diagnosis={terminal:error,attribution:'spec frozen',tasks_checked:23}+updated=05:27:00Z；run 归档 impl-expand-help-docs-coverage-ux-1796274806-a1 于 05:13:26Z 启动；code-fix-fastlane 04:58:25Z 受理修复并派发；升级闸门 fail_rounds=3 在 round3 判定后延迟至 05:13-05:27 间落地冻结，终止在飞修复 impl run。两源互证：STATE 终止归因字段与 run 归档/分支零提交对账。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276209（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 chain-handoff:escalation-alert）
   - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：升级闸门冻结落地前重检该 spec 是否有在飞 impl/code-fix 修复 run（在飞则顺延一个扫描周期再判）；或 judge 受理修复申报（_repair_dispatch_fingerprint 登记后）至修复 run 终态期间挂起升级闸门计数。
 - **[arbiter:expand-h] 修复申报受理指纹门新鲜侧可取自不含修复的盘面轮次**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：受理门的「指纹已变化=进展」判据对失败面漂移产生假阳性受理：修复未被任何含修复的构建验证即被判进展，与升级闸门的「仍在失败」结论同秒并存，受理语义失真并放大无效重派。
   - 证据：fenixd.log 2026-12-03T05:26:59Z 同秒两条互斥结论：「修复申报受理放行（fastlane 子集重验指纹已变化 8dc8a9fd9ca0≠派单 73556135dd51，判进展）」与「升级闸门连续失败第 3 轮→冻结」；STATE _judge_repair_last_fresh_fp=8dc8a9fd9ca0 源自该子集重验轮，而该轮执行根为未含修复的 main 树——指纹变化实为滚动失败面非确定性漂移（对照：早期 warning 期同实例复验 34ms MATCHED，judge 第5轮同代码确定性 y=25825）。能力页 judge-repair-claim-gate 已防「缓存作新鲜侧」，未防「新鲜轮不含修复」。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：受理点取盘面新鲜轮指纹前对账该轮执行根是否可能包含修复（分支合回状态/build_fingerprint 对账）；不可能包含时降级为「缺有效新鲜侧」按拒收/重派处理，不判进展；或在受理放行与升级计数之间加一致性仲裁（同轮不得同时产出「进展」与「同签名失败」两种记账）。
 - **[arbiter:expand-h] fastlane 纯 web 场景集子集重验前缺修复合回 main 步骤**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：fastlane 轻量修复路线对纯 web 场景集（执行根=main 树）结构性失效：修复永远无法被框架自己的受理重验看到，子集重验必败→回落整轮→叠加升级闸门可把已修复的 spec 冻结误杀（本次实毁：并行 impl 修复 run 被终止、spec 冻结、两个下游 spec 级联阻塞、judge 重跑预算烧至上限）。受影响面=所有走 fastlane 承接且失败场景含 web 类的 spec。
   - 证据：.fenix/logs/fenixd.log 2026-12-03T05:26:05Z-05:26:59Z：code-fix-fastlane run 成功后直接进入「[阶段2] fastlane 子集重验」，日志明示「执行根: main-tree（纯 web/api 集或快照不适用，不隔离）」；修复实际落在分支 fenix/expand-help-docs-coverage-ux-1796273905（fix-out-expand-help-docs-coverage-ux.jsonl status=fixed），全窗无任何 merge/合回动作行；core/pm_engine/verification/fastlane.py 的 subset_reverify→_execute_stage2 全链无合回步骤；结果：子集重验对不含修复的 main 必然复败（toc 约 6 秒再败），回落整轮并回写上一轮全量报告（report.json 内容时间戳 04:53:15、mtime 05:26:59）。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
