@@ -1,4 +1,4 @@
-<!-- knowledge: capability=push-git-env-precheck rev=1 sources=spec/changes/evo-add-push-git-env-precheck -->
+<!-- knowledge: capability=push-git-env-precheck rev=1 sources=spec/archive/2026-12-04-evo-add-push-git-env-precheck -->
 
 # 推送 git 环境预检与 N/A 短路
 
@@ -19,4 +19,4 @@ done→pushed 自动推送的 git 环境前置预检：remote 与目标分支缺
 
 ## 溯源
 
-- 2026-11-16 evo-add-push-git-env-precheck（spec/changes/evo-add-push-git-env-precheck/） — 新增本能力：推送前 remote/目标分支预检与 N/A 专用字段终局短路（废除「无 remote 退避耗尽写 error 并发 push_failed」旧形态）、续推通道审批门（manual 且零记账不自动补投）、推送目标分支去硬编码（配置键优先+当前分支探测）；退避配置分级仅测试锁定非新实现。动因实测：dsh-plugins 纯本地仓库（无 remote、分支仅 master）每日收尾推送连败 16 天，done 态续推通道装载后 4 个存量 done spec 集体必败并污染 STATE error 字段
+- 2026-11-16 evo-add-push-git-env-precheck（spec/archive/2026-12-04-evo-add-push-git-env-precheck/） — 新增本能力：推送前 remote/目标分支预检与 N/A 专用字段终局短路（废除「无 remote 退避耗尽写 error 并发 push_failed」旧形态）、续推通道审批门（manual 且零记账不自动补投）、推送目标分支去硬编码（配置键优先+当前分支探测）；退避配置分级仅测试锁定非新实现。动因实测：dsh-plugins 纯本地仓库（无 remote、分支仅 master）每日收尾推送连败 16 天，done 态续推通道装载后 4 个存量 done spec 集体必败并污染 STATE error 字段
