@@ -1,0 +1,236 @@
+"""playgroup_routes.py — H19 playgroup 工位只读路由（add-playgroup-integration 1.2）。
+
+三个 GET 端点（路由表注册见 routes/base.py _API_GET_ROUTES，mixin 挂载见
+server.py DashboardHandler 基类链——与既有 H2..H18 mixin 同一惯例）：
+
+- ``GET /api/playgroup/summary`` — 探测汇总（installed + 端点公开字段白名单）；
+  未安装恒 200 + ``installed:false`` 空载荷（spec「API 路由契约」，不 5xx）。
+- ``GET /api/playgroup/logs/<endpoint>`` — JSONL 操作日志尾读（最新在前、
+  坏行计 skipped）；端点名 charset 白名单 + resolve 归属校验双防线。
+- ``GET /api/playgroup/viewer/<endpoint>/<path>`` — noVNC viewer 同源反代
+  （design D3）：仅转发 registry 登记 viewer 地址（SSRF 白名单源
+  ``playgroup_data.get_viewer_target``）；普通 GET 经 http.client 转发，
+  WebSocket 升级请求走原始 TCP 双向隧道透传握手与帧（noVNC websockify）。
+
+解耦硬约束（design D5）：本模块与 data/playgroup 同属 playgroup 集成面，
+fenix 核心车道 MUST NOT import（守卫测试固化）；全部故障映射 200 空载荷
+或 4xx，MUST NOT 5xx、MUST NOT 拖垮其他路由（探测子进程 5s 超时 + TTL 缓存
+在 data 层承担）。
+
+viewer 反代错误语义：上游不可达/未登记一律 404（spec 明令 playgroup 侧故障
+不产生 5xx；iframe 对 4xx 与 5xx 的降级呈现一致，语义损失可接受）。
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import socket
+import threading
+import urllib.parse
+
+from core.dashboard.data import playgroup as playgroup_data
+
+logger = logging.getLogger("fenixd.dashboard.routes.playgroup_routes")
+
+# 端点名 charset 白名单（registry 端点 id 实测形态 [a-z0-9-]+ 的放宽面）：
+# 拒绝路径分隔符与空白——logs 端点用其拼文件名，viewer 端点用其查 registry，
+# 双端点共用同一初筛；``..`` 字面量被下一行显式排除 + logs 端点 resolve
+# 归属校验兜底（与 help_routes 同构双保险）
+PLAYGROUP_ENDPOINT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+# viewer HTTP 转发响应体字节上限（noVNC 静态资产 KB 级；上限只为防御
+# 上游异常时读入超大 body 拖住 HTTP 线程，超出即截断）
+_VIEWER_PROXY_MAX_BODY = 16 * 1024 * 1024
+# viewer HTTP 转发连接超时（秒）：viewer 与 dashboard 同机（127.0.0.1 绑定），
+# 10s 足够覆盖本地静态资产读取
+_VIEWER_PROXY_TIMEOUT_SECONDS = 10.0
+
+
+class H19PlaygroupRoutesMixin:
+    """H19 playgroup 工位只读路由。"""
+
+    # ── GET /api/playgroup/summary ────────────────────────────────────
+
+    def _api_playgroup_summary(self) -> dict:
+        """探测汇总：data 层双面探测 + TTL 缓存（见 playgroup_data）。
+
+        任何 playgroup 侧故障已在 data 层折叠为未安装语义，本层不抛错、
+        恒 200（spec「summary 在未安装机器返回空数据标志」）。
+        """
+        return playgroup_data.get_playgroup_summary()
+
+    # ── GET /api/playgroup/logs/<endpoint> ────────────────────────────
+
+    def _api_playgroup_logs(self, endpoint: str) -> None:
+        """JSONL 操作日志尾读（最新在前）。未安装 → 200 空载荷（非 404：
+        spec「API 未安装返回 200+空载荷」，前端按 installed 标志整块隐藏）。"""
+        endpoint = str(endpoint or "")
+        if (
+            not endpoint
+            or not PLAYGROUP_ENDPOINT_RE.match(endpoint)
+            or endpoint in (".", "..")
+        ):
+            self._error(400, "invalid playgroup endpoint")
+            return
+        summary = playgroup_data.get_playgroup_summary()
+        if not summary.get("installed"):
+            self._json(
+                {
+                    "installed": False,
+                    "endpoint": endpoint,
+                    "entries": [],
+                    "skipped": 0,
+                    "file_found": False,
+                }
+            )
+            return
+        result = playgroup_data.read_log_tail(endpoint)
+        result["installed"] = True
+        self._json(result)
+
+    # ── GET /api/playgroup/viewer/<endpoint>/<path>（design D3）───────
+
+    def _api_playgroup_viewer(self, endpoint: str, rest: str) -> None:
+        """viewer 同源反代：仅转发 registry 登记 viewer 地址（防 SSRF）。
+
+        - endpoint 未登记 / viewer 未登记（物理机端点 viewer=null）→ 404
+          拒绝，不建立转发连接（spec「非 registry 地址被代理拒绝」）；
+        - WebSocket 升级请求 → 原始 TCP 双向隧道（握手字节与后续帧全透传），
+          本 handler 阻塞至隧道断开才返回（连接由隧道独占，比照 SSE 长连接
+          先例占用请求线程；noVNC 每页面恰一条 WS，量级可接受）；
+        - 普通 GET → http.client 转发（响应体截断上限见模块常量）。
+        """
+        endpoint = str(endpoint or "")
+        if (
+            not endpoint
+            or not PLAYGROUP_ENDPOINT_RE.match(endpoint)
+            or endpoint in (".", "..")
+        ):
+            self._error(400, "invalid playgroup endpoint")
+            return
+        target = playgroup_data.get_viewer_target(endpoint)
+        if target is None:
+            # 未登记地址：SSRF 白名单拒绝（不区分「端点不存在」与「无 viewer」，
+            # 不给探测面喂信息）
+            self._error(404, "playgroup viewer not registered")
+            return
+        path_suffix = rest if rest.startswith("/") else f"/{rest or ''}"
+        raw_query = urllib.parse.urlsplit(self.path).query
+        target_path = target["base_path"].rstrip("/") + path_suffix
+        if raw_query:
+            target_path += f"?{raw_query}"
+        upgrade = (self.headers.get("Upgrade") or "").strip().lower()
+        if "websocket" in upgrade:
+            self._proxy_viewer_websocket(target, target_path)
+            return
+        if self.command not in ("GET", "HEAD"):
+            self._drain_remaining_request_body()
+            self._error(405, "Method Not Allowed")
+            return
+        self._proxy_viewer_http(target, target_path)
+
+    def _proxy_viewer_http(self, target: dict, target_path: str) -> None:
+        """普通 HTTP GET/HEAD 转发（http.client，响应头白名单 + 体截断上限）。"""
+        import http.client
+
+        conn_cls = (
+            http.client.HTTPSConnection
+            if target["scheme"] == "https"
+            else http.client.HTTPConnection
+        )
+        conn = conn_cls(target["host"], target["port"], timeout=_VIEWER_PROXY_TIMEOUT_SECONDS)
+        fwd_headers = {"Host": f"{target['host']}:{target['port']}"}
+        for name in ("Accept", "Accept-Language", "Referer"):
+            value = self.headers.get(name)
+            if value:
+                fwd_headers[name] = value
+        try:
+            conn.request(self.command or "GET", target_path, headers=fwd_headers)
+            resp = conn.getresponse()
+            data = resp.read(_VIEWER_PROXY_MAX_BODY)
+            content_type = resp.getheader("Content-Type") or "application/octet-stream"
+        except (OSError, http.client.HTTPException) as exc:
+            # 上游 viewer 不可达（端口未存活/容器已停）：按模块头注记映射
+            # 404 不产生 5xx；详情 logger.debug 留痕（低价值高频噪音）
+            logger.debug("playgroup viewer 转发失败（%s）: %s", target_path, exc)
+            self._error(404, "playgroup viewer upstream unavailable")
+            return
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+        self._mark_response_started()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        # 实时口径：viewer 资产不引入中介缓存（与全站 no-cache 纪律一致）
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(data)))
+        if getattr(self, "close_connection", False):
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD" and data:
+            self.wfile.write(data)
+
+    def _proxy_viewer_websocket(self, target: dict, target_path: str) -> None:
+        """WebSocket 升级请求透传：原始 TCP 双向隧道（design D3 主路径）。
+
+        握手请求按原头重建（仅替换 Host 指向 viewer 真实地址）——
+        Sec-WebSocket-Key/Version/Subprotocol 等握手字段逐字透传，101 响应
+        与后续帧不经解析直接双向搬运（零协议实现，websockify 语义不受影响）。
+        本方法阻塞至双向隧道任一侧断开（连接生命周期 = 隧道生命周期；
+        noVNC websockify 会话级长连接，比照 SSE 长连接占用请求线程先例）。
+        """
+        client = self.connection
+        lines = [f"GET {target_path} HTTP/1.1"]
+        for name, value in self.headers.items():
+            if name.lower() == "host":
+                continue
+            lines.append(f"{name}: {value}")
+        lines.append(f"Host: {target['host']}:{target['port']}")
+        try:
+            upstream = socket.create_connection(
+                (target["host"], target["port"]), timeout=_VIEWER_PROXY_TIMEOUT_SECONDS
+            )
+            upstream.settimeout(None)
+            client.settimeout(None)
+            # 头部为 ASCII/latin-1 面（http.server 已按 latin-1 解析），replace 兜底
+            upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1", "replace"))
+        except OSError as exc:
+            logger.debug("playgroup viewer WS 上游连接失败: %s", exc)
+            self._error(404, "playgroup viewer upstream unavailable")
+            return
+        # 隧道期连接不复用（双向字节流已失控，HTTP 层分帧失义）
+        self._mark_response_started()
+        self.close_connection = True
+
+        def _pump(src, dst) -> None:
+            try:
+                while True:
+                    data = src.recv(65536)
+                    if not data:
+                        break
+                    dst.sendall(data)
+            except OSError:
+                pass
+            finally:
+                # 任一侧断开即半关两端，逼停对向泵的阻塞 recv
+                for s in (src, dst):
+                    try:
+                        s.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+        t_up = threading.Thread(
+            target=_pump, args=(client, upstream), daemon=True, name="playgroup-ws-c2u"
+        )
+        t_down = threading.Thread(
+            target=_pump, args=(upstream, client), daemon=True, name="playgroup-ws-u2c"
+        )
+        t_up.start()
+        t_down.start()
+        # handler 不返回 = 连接保持（见 docstring）；两泵均退出（会话终结）
+        # 后才交还请求线程
+        t_up.join()
+        t_down.join()

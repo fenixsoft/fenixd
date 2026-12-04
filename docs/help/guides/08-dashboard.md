@@ -29,6 +29,10 @@ Fenix Web Dashboard（`http://localhost:8787`）是跨项目的可视化监控�
 
 概览页是打开频率最高的一页，回答「现在整体怎么样」。它聚合跨项目的 SPEC 总数与按状态分类的计数、任务完成率（task_done/task_total）、各项目的问题计数（阻塞/告警），以及正在进行的 Agent run 列表（按类型分组）。
 
+#### Windows 工位（playgroup）条件面板
+
+本机安装了可选的 fenixd-playgroup 工位项目时，统计卡行与项目清单之间会出现「Windows 工位（playgroup）」面板：每端点一张状态卡（形态/健康/驱动在线徽标）、健康容器端点的 noVNC 实况画面（经 `/api/playgroup/viewer/<端点>/` 同源反代，代理只转发 registry 登记地址）与各端点的操作时间线（JSONL 尾部 50 条、倒序展示前 10 条，坏行跳过并提示计数）。未安装或探测失败时面板**整块隐藏**（无空态占位），工位侧任何故障都不影响页面其余区块。探测语义、agent 消费方式与软链注册见[Windows 工位（playgroup）使用指南](21-playgroup-workstation.md)。
+
 ### 项目列表页（/projects）
 
 项目页列出所有已注册项目，每张卡片展示 daemon 健康状态、SPEC 数、状态分布、任务进度、验证场景数与项目简介。项目级操作也集中在这里：启停 daemon（start/stop）、安装托管（install-hosting）、软删除（delete）、重新生成简介。

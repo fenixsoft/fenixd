@@ -40,6 +40,7 @@
 | 16 | [界面批注](guides/16-prototype-annotation.md) | 原型确认（fenix-prototype）与页面调试（fenix-ui-debug）双通道浏览器批注 |
 | 17 | [安全与隐私](guides/17-safety-privacy.md) | 防自批与治理闭环、数据落盘敏感面、外部模型调用边界、运行权限假设 |
 | 20 | [最佳实践](guides/20-best-practices.md) | SPEC 粒度与拆分、验收标准写法、知识回填纪律、常见反模式 |
+| 21 | [Windows 工位（playgroup）](guides/21-playgroup-workstation.md) | 可选工位消费：skill 探测语义、统一 CLI、Dashboard 面板与软链注册 |
 
 ### 参考（reference）
 

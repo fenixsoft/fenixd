@@ -434,6 +434,51 @@ export async function getOverview(): Promise<OverviewData> {
   return request<OverviewData>('/api/overview');
 }
 
+// ── playgroup 工位（add-playgroup-integration 1.2/2.1：只读探测面 + 日志尾读）──
+// 字段为后端 data/playgroup 白名单透出口径（SSH/凭据面不下发）；
+// viewer 只给 available 布尔，前端 iframe 走同源反代路径（design D3）。
+
+export interface PlaygroupEndpoint {
+  id: string;
+  kind: string;
+  health: string;
+  viewer_available: boolean;
+  driver_daemon: boolean;
+}
+
+export interface PlaygroupSummary {
+  installed: boolean;
+  playgroup_version: string | null;
+  capabilities: Record<string, boolean> | null;
+  endpoints: PlaygroupEndpoint[];
+}
+
+export interface PlaygroupLogEntry {
+  ts?: string;
+  command?: string;
+  endpoint?: string;
+  args?: string;
+  result?: string;
+  duration_ms?: number;
+  outcome?: string;
+}
+
+export interface PlaygroupLogs {
+  installed: boolean;
+  endpoint: string;
+  entries: PlaygroupLogEntry[];
+  skipped: number;
+  file_found: boolean;
+}
+
+export async function getPlaygroupSummary(): Promise<PlaygroupSummary> {
+  return request<PlaygroupSummary>('/api/playgroup/summary');
+}
+
+export async function getPlaygroupLogs(endpoint: string): Promise<PlaygroupLogs> {
+  return request<PlaygroupLogs>(`/api/playgroup/logs/${encodeURIComponent(endpoint)}`);
+}
+
 export function startProject(name: string) {
   return request(`/api/projects/${encodeURIComponent(name)}/start`, { method: 'POST' });
 }

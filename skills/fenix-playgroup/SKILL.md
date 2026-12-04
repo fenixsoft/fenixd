@@ -1,0 +1,71 @@
+---
+name: fenix-playgroup
+description: Use when the agent needs to operate a Windows test workstation (run commands, drive UI/desktop state, check workstation health) and a fenixd-playgroup deployment may exist on this machine. Probing skill that consumes the workstation via the unified playgroup CLI when installed, and silently falls back to the win-vm baseline lane when not.
+---
+
+# Fenix: Windows 工位消费（playgroup，探测式可选技能）
+
+本技能是**探测式可选面**：fenixd-playgroup（独立仓）安装在本机时，经其统一
+CLI 消费 Windows 测试工位；未安装时**回退基线车道（win-vm skill 语义）正常
+继续，不报错终止**。本技能不要求、不 import fenixd-playgroup 仓的任何代码。
+
+## 第一步：探测（双面，缺一即未安装）
+
+1. 读 manifest：`~/.fenix-playgroup/registry.json`（0600）。文件缺失或不可解析
+   → registry 面未命中。
+2. 跑活性校验：`cd /root/fenixd-playgroup && python3 -m playgroup describe --json`
+   （子进程自然超时按失败计）。命令失败、输出非 JSON、或返回
+   `"installed": false` → describe 面未命中。
+
+**两面同时命中才视为已安装**。任一面未命中 → 走「回退基线车道」。
+
+命中后从 describe JSON 读取端点清单：每个端点含 `id` / `kind`
+（container/physical）/ `health`（healthy/unreachable）/ `viewer`（http://127.0.0.1:8006 系
+或 null）。**只对 `health: "healthy"` 的端点执行操作**；unreachable 端点跳过并在
+结论中如实标注（容器已停止属正常状态，不是错误）。
+
+## 第二步：经统一 CLI 接口消费工位（仅已安装）
+
+一切操作在 `/root/fenixd-playgroup` 目录下执行：
+
+```bash
+# 文本通道（SSH/PowerShell，无截图）：exec <端点> -- <命令>
+python3 -m playgroup exec win11 -- hostname
+python3 -m playgroup exec win11 -- powershell -NoProfile -Command "Get-Process | Select-Object -First 5"
+
+# 结构化通道（MCP over SSH，默认 --text-only 无障碍树，无截图）：
+python3 -m playgroup drive win11 -- get_desktop_state
+python3 -m playgroup drive win11 -- screenshot            # 会被默认拒绝（视觉输出关闭）
+python3 -m playgroup drive win11 -- click x=100 y=200
+```
+
+- **`--dump-dir` 留痕纪律**：需要事后核查原始 MCP 请求/响应时显式加
+  `--dump-dir <目录>`（或环境变量 `PLAYGROUP_DUMP_DIR`）——按调用落盘原始
+  请求响应与无障碍树原文。诊断类调用优先带上；常规操作可不带。
+- **drive 默认 `--text-only`**：无截图是缺省纪律；仅任务明确要求视觉帧时才加
+  `--allow-visual` 放行（放行会被日志记为 visual_call）。MUST NOT 顺手放行。
+- **超时**：exec/drive 默认单次 120s；长任务显式 `--timeout`。
+- **只读优先**：探测、观察类操作（describe / get_desktop_state / 只读文本命令）
+  优先于变更类操作；变更类操作前先与任务目标对齐。
+- 操作留痕自动写入 `~/.fenix-playgroup/logs/<endpoint>.jsonl`（dashboard
+  playgroup 面板的时间线数据源），无需手动记录。
+
+## 未安装：回退基线车道（不报错终止）
+
+任一探测面未命中时，**静默回退**到本机可用的基线车道完成同一任务：
+
+- 优先按 **win-vm skill** 语义操作本地 Windows 11 虚拟机（SSH 文本通道）。
+- win-vm 也不可用时，向用户如实说明两车道均不可用，并给出建议（安装
+  fenixd-playgroup 或修复 win-vm），不要伪造工位操作结果。
+
+MUST NOT 在未安装机器上反复重试探测或尝试安装 fenixd-playgroup（安装属
+部署动作，见 `docs/help/guides/21-playgroup-workstation.md`）。
+
+## 凭据纪律（强制）
+
+- 工位凭据（SSH 密码等）只存在于 fenixd-playgroup 仓的 gitignored `.env`
+  （权限 0600），由其 CLI 自行读取；本技能的一切指引与调用**不携带、不回显
+  凭据**。
+- 凭据 MUST NOT 出现在命令行参数、日志、转录、提交信息或 dump 产物摘要中；
+  `--dump-dir` 产物属本地诊断留痕，不在结论/回复中整段转录。
+- 需要用户提供凭据时，指引其写入 `.env`(0600)，而不是粘贴进对话。

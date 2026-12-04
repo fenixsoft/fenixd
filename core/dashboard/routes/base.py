@@ -622,6 +622,23 @@ def _get_uidebug_feedback(s, p, q, m):
         urllib.parse.unquote(m.group(2)),
     )
 
+# ── playgroup（add-playgroup-integration 1.2）─────────────────────────
+
+def _get_playgroup_summary(s, p, q, m):
+    s._json(s._api_playgroup_summary())
+
+def _get_playgroup_logs(s, p, q, m):
+    # 端点名 unquote 后交 handler 白名单校验（charset + data 层防穿越双保险）
+    s._api_playgroup_logs(urllib.parse.unquote(m.group(1)))
+
+def _get_playgroup_viewer(s, p, q, m):
+    # group(1)=端点名、group(2)=viewer 内路径后缀（含前导 /，可为 "/"）；
+    # 查询串不经 m——handler 从 self.path 原文取（WS 握手与 noVNC 参数透传）
+    s._api_playgroup_viewer(
+        urllib.parse.unquote(m.group(1)),
+        urllib.parse.unquote(m.group(2)),
+    )
+
 def _del_uidebug_feedback(s, p, q, m):
     # add-fenix-ui-debug：批注删除适配（DELETE 同路径，id 走查询参数）
     s._api_uidebug_feedback_delete(
@@ -783,6 +800,12 @@ _API_GET_ROUTES = [
     # add-fenix-ui-debug：界面调试批注列表（读侧惰性补 id，面板「已提交
     # 意见」与 agent 回收共用；无 ETag 签名——列表随批注增删改频繁变化）
     ("regex", r"^/api/uidebug/([^/]+)/([^/]+)/feedback$", _get_uidebug_feedback),
+    # playgroup（add-playgroup-integration 1.2）：工位只读数据面（GET 无副作用；
+    # viewer 反代含 WebSocket 隧道长连接——regex 条目 group(2)= 路径后缀，
+    # 无 ETag 签名，探测面 TTL 缓存在 data 层）
+    ("exact", "/api/playgroup/summary", _get_playgroup_summary),
+    ("regex", r"^/api/playgroup/logs/([^/]+)$", _get_playgroup_logs),
+    ("regex", r"^/api/playgroup/viewer/([^/]+)(/.*)$", _get_playgroup_viewer),
 ]
 
 _API_POST_ROUTES = [

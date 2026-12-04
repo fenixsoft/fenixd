@@ -113,6 +113,7 @@ HELP_DOC_ORDER = [
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
     "guides/17-safety-privacy.md",                  # 安全与隐私（expand-help-docs-coverage-ux）
     "guides/20-best-practices.md",                  # 最佳实践（P2 覆盖收尾，随 guides 尾）
+    "guides/21-playgroup-workstation.md",           # Windows 工位（playgroup）使用指南（add-playgroup-integration）
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图
@@ -223,9 +224,10 @@ from .routes.knowledge_routes import H14KnowledgeRoutesMixin  # noqa: E402
 from .routes.project_files_routes import H15ProjectFilesRoutesMixin  # noqa: E402
 from .routes.command_center_routes import H17CommandCenterRoutesMixin  # noqa: E402
 from .routes.update_routes import H18UpdateRoutesMixin  # noqa: E402
+from .routes.playgroup_routes import H19PlaygroupRoutesMixin  # noqa: E402
 
 
-class DashboardHandler(H0BaseMixin, H2ProjectRoutesMixin, H3SpecRoutesMixin, H4RunRoutesMixin, H5SettingsRoutesMixin, H6AlertRoutesMixin, H7EvolutionRoutesMixin, H8HelpRoutesMixin, H9SseRoutesMixin, H10StaticRoutesMixin, H11CodeReviewRoutesMixin, H12RegressionRoutesMixin, H13ArchitectureRoutesMixin, H14KnowledgeRoutesMixin, H15ProjectFilesRoutesMixin, H17CommandCenterRoutesMixin, H18UpdateRoutesMixin, BaseHTTPRequestHandler):
+class DashboardHandler(H0BaseMixin, H2ProjectRoutesMixin, H3SpecRoutesMixin, H4RunRoutesMixin, H5SettingsRoutesMixin, H6AlertRoutesMixin, H7EvolutionRoutesMixin, H8HelpRoutesMixin, H9SseRoutesMixin, H10StaticRoutesMixin, H11CodeReviewRoutesMixin, H12RegressionRoutesMixin, H13ArchitectureRoutesMixin, H14KnowledgeRoutesMixin, H15ProjectFilesRoutesMixin, H17CommandCenterRoutesMixin, H18UpdateRoutesMixin, H19PlaygroupRoutesMixin, BaseHTTPRequestHandler):
     """处理 GET/HEAD/POST/DELETE 请求，输出 JSON 或静态资源。
 
     protocol_version=HTTP/1.1：SSE 需要 keep-alive 长连接 + chunked 传输

@@ -413,6 +413,20 @@ export const enOverrides: Record<string, string> = {
   'overview.subtitle.monitoringPrefix': 'Monitoring ',
   'overview.subtitle.monitoringSuffix': ' projects',
   'overview.title': 'Cross-Project Overview',
+  // playgroup 工位条件面板（add-playgroup-integration 2.2：双语键成对登记）
+  'overview.playgroup.title': 'Windows Workstations (playgroup)',
+  'overview.playgroup.kind.container': 'Container',
+  'overview.playgroup.kind.physical': 'Physical',
+  'overview.playgroup.health.healthy': 'Healthy',
+  'overview.playgroup.health.unreachable': 'Unreachable',
+  'overview.playgroup.health.unknown': 'Unknown',
+  'overview.playgroup.viewer.live': 'Live',
+  'overview.playgroup.driver.daemonOn': 'Driver online',
+  'overview.playgroup.driver.daemonOff': 'Driver offline',
+  'overview.playgroup.timeline.title': 'Activity Timeline',
+  'overview.playgroup.timeline.empty': 'No activity recorded',
+  'overview.playgroup.timeline.skipped': '{count} malformed line(s) skipped',
+  'overview.playgroup.timeline.shown': 'Showing latest {shown} of {total} entries',
   'projects.specStatus.ok.approvePush': 'Approve Push',
 
 // ── projects 工作台迁移批（i18n 修复轮 batch-P，append-only，勿动上方既有键）──
