@@ -1,6 +1,6 @@
 # 验证体系
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-04 ｜ 适用版本：≥ v0.2.30
 
 Fenix 的验证不是「跑一遍测试」，而是一套三步流水线加门禁判定。理解这套体系，你才能读懂验证报告、定位伪失败、避免修复循环空转。
 
@@ -168,6 +168,20 @@ ready:
 **你会看到什么**：验证多轮因基础设施问题（构建环境、依赖安装、端口占用等）失败，但 SPEC 没有像产品缺陷那样被三轮熔断冻结，也未重复扣减 run 预算。
 
 机制（STATE 字段见 `core/state_machine.py`，infra 判定与回拨见 `core/pm_engine/verification/infra_classify.py`，冻结判定 `MAX_VERIFY_FAIL_ROUNDS` 见 `core/pm_engine/family.py`）：判定为 infra 的验证失败轮不计入 `MAX_VERIFY_FAIL_ROUNDS` 的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（`_infra_refunded_run_ids` 记账，同一 run 不重复退）。观测字段落在 STATE.md：`_infra_failure_count`（infra 失败次数，观测不归零）、`_verify_infra_rounds`（infra 轮数，不参与冻结）、`_infra_refunded_run_ids`（退款幂等清单）。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」。
+
+## 集成验证（真实工位轮次）
+
+机械验证是 zero-LLM 的纯断言，证明不了「功能在真实 Windows 工位上按预期工作」。集成验证（add-integration-verify）在 SPEC 生命周期内追加**真实工位轮次**：每个验证轮独占一个 playgroup 容器工位（端点名 `iv-<spec>-<轮次>` 形态，轮终销毁、多轮并行互不共享），由 LLM agent 车道按集成场景清单逐项实际操作 Windows（`playgroup exec/drive`），场景判词、操作 JSONL 留痕与进度全程可查。
+
+**声明语义**：SPEC 目录 `.spec.yaml` 写 `integration_verify: true` 即申请集成验证（仅接受布尔，非法值在 drafted→ready 提升预检报错；未声明的 SPEC 行为与现状完全一致）。声明的 SPEC 机械验证全部通过后**不直接落 done**——SPEC 自动迁移 `verified → integrating` 并发起第一轮集成验证。
+
+**判词与 done gate**：轮次生命周期独立于 SPEC 状态（`running → passed | failed | stopped`，台账落 `.fenix/iv/<spec>/<轮次>.json`）。gate 语义由 SPEC 当前状态决定：
+
+- SPEC 处于 `integrating` 时的活跃轮是 **gate 轮**：全部场景判词 pass 且容器销毁完成后，SPEC 恢复既有通过后流转（done 判定 / push 流程不受影响）；存在 fail 判词则 SPEC 迁移 `bug-found` 回退实现侧修复车道（修复闭环重验后自动发起新一轮），done 在修复闭环期间不可达。
+- 轮被终止（用户从弹窗停止 / agent 会话超时）**不判失败**：SPEC 停留 `integrating`、done 持续阻塞，从弹窗页脚「重新发起集成验证」恢复（触发来源记「用户重发」，该轮为 gate 轮）。
+- done/pushed SPEC 可从详情页手动触发**追加轮**：不影响既有 done 结论与历史轮次，结果仅作为追加记录呈现在时间轴（非 gate 轮，失败也不回退状态）。
+
+**场景清单来源**：优先取 SPEC tasks/design 内「集成场景」小节的声明；未声明时按交付物冒烟清单执行并在弹窗 meta 条注明来源。单场景失败重试至上限后判 fail 并记录失败原因。工位缺席（playgroup 探测未命中）时轮次立即以 infra 失败落账（原因=工位未安装），不创建容器、不影响其余车道。观察面（时间轴节点 / 轮次弹窗 / VNC 实况）见 [Dashboard 操作手册](08-dashboard.md)。
 
 ## 验证结果在哪看
 

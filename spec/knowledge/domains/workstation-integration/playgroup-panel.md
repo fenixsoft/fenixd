@@ -1,9 +1,15 @@
 # Playgroup 工位面板（dashboard 条件模块）
 
-<!-- knowledge: capability=playgroup-panel rev=1
-     sources=spec/changes/add-playgroup-integration -->
+<!-- knowledge: capability=playgroup-panel rev=2
+     sources=spec/changes/add-playgroup-integration;spec/changes/add-integration-verify -->
 
-dashboard overview 页的 playgroup 条件模块：把 fenixd-playgroup（独立仓，设计真相源 `docs/plans/2026-12-02-fenixd-playgroup.md` §9）交付的 Windows 测试工位的健康状态、桌面实况与操作留痕带进用户视野；未安装时整块隐身，对 fenix 核心零侵入。
+fenixd 侧 playgroup 观察面的探测语义与接口契约（原 overview 常驻面板能力，
+面板 UI 已随 add-integration-verify 整体移除）：把 fenixd-playgroup（独立仓，
+设计真相源 `docs/plans/2026-12-02-fenixd-playgroup.md` §9）交付的 Windows
+测试工位的健康状态、桌面实况与操作留痕带进用户视野；未安装时整块隐身，
+对 fenix 核心零侵入。面板三要求（状态卡 / viewer iframe / JSONL 时间线）
+的 UI 职责已迁 `integration-verify-timeline` 能力（SPEC 详情页时间轴节点与
+轮次弹窗），本页保留的规则段是探测/接口/解耦语义的现行真相源。
 
 ## 规则
 
@@ -36,3 +42,4 @@ dashboard overview 页的 playgroup 条件模块：把 fenixd-playgroup（独立
 ## 溯源
 
 - 2026-12-04 add-playgroup-integration（spec/changes/add-playgroup-integration/） — 新建本页：探测双面与未安装统一语义、工位状态卡、viewer 同源反代（SSRF 白名单）、JSONL 时间线尾读与载荷卫生、解耦守卫与真工位只读验证场景
+- 2026-12-04 add-integration-verify（spec/changes/add-integration-verify/） — overview 常驻面板整体移除（用户裁决：工位观察与概览页错位），探测语义与 viewer 反代契约由 integration-verify/integration-verify-timeline 能力重声明承接，`/api/playgroup/*` 三端点保留；解耦白名单收编 core/integration_verify.py（集成验证车道对 CLI 的消费单点）
