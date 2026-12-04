@@ -1888,10 +1888,10 @@ export interface CommandCenterInbox {
   error?: string;
 }
 
-function ccQuery(project?: string, window?: string): string {
+function ccQuery(project?: string, windowParam?: string): string {
   const q = new URLSearchParams();
   if (project) q.set('project', project);
-  if (window) q.set('window', window);
+  if (windowParam) q.set('window', windowParam);
   const s = q.toString();
   return s ? `?${s}` : '';
 }
