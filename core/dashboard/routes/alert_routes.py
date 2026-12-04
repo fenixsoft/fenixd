@@ -190,6 +190,31 @@ class H6AlertRoutesMixin:
             "resolved": all_resolved,
         }
 
+    def _api_alerts_count(self, query) -> dict:
+        """GET /api/alerts/count — 运维菜单徽标轻量计数（fix-dashboard-page-
+        load-performance D5）。
+
+        解析主体与 ``_api_alerts`` 聚合分支**同源单点**：同一
+        ``_aggregatable_projects``（跨项目聚合、夹具/不存在项目跳过）与同一
+        ``alerts_overview`` 单读派生视图，仅消费 unhandled 的 choices 非空
+        计数、不再组装全量列表——徽标口径（未处理且携带非空裁决 choices）与
+        全量端点客户端过滤严格等价（等价性由 test_dashboard_api 守卫钉死），
+        响应 ``{"count": n}`` 恒 ≤1KB（基线全量响应 235KB/次，徽标管线每次
+        页面加载与 SSE 事件重拉只为算这个数）。
+
+        计数谓词与前端 useOpsAlertBadge 既有过滤逐字对齐：
+        ``Array.isArray(a.choices) && a.choices.length > 0`` 的服务端等价形
+        （choices 非列表视同知情类不计入）。
+        """
+        count = 0
+        for p in self._aggregatable_projects():
+            view = dashboard_data.alerts_overview(Path(p["path"]))
+            for a in view["unhandled"]:
+                ch = a.get("choices")
+                if isinstance(ch, list) and len(ch) > 0:
+                    count += 1
+        return {"count": count}
+
     def _api_chain(self, query) -> dict:
         """处置链只读视图（add-escalation-chain-admin-arbiter 5.2）。
 

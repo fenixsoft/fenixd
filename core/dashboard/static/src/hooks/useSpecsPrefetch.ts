@@ -1,0 +1,134 @@
+import { useEffect } from 'react';
+import { getSpecs } from '@/services/dashboard';
+
+/**
+ * SPEC 列表页路由级数据预取（fix-dashboard-page-load-performance D4 /
+ * task 4.2）。
+ *
+ * 背景：`/api/specs` 由列表组件挂载 effect 触发，被路由 chunk 下载串行推迟
+ * ~0.9s（umi/max 无 remix 式 route loader）。本模块在壳级挂载（app.tsx
+ * rootContainer），监听路由切换——**仅当从列表页域外切换进 SPEC 列表页**
+ * （`/projects/:name`，与 list.tsx useParams 同源的路由段解析）时发射
+ * `getSpecs(activeProject)`，数据请求与路由 chunk 下载并行，串行瀑布消除；
+ * 其余路由导航不触发（避免无关页面导航也重拉全量 657KB 响应），首屏直达与
+ * 列表页域内移动（列表 ↔ 详情子路由）均不发射（无并行收益、避免无人消费
+ * 的多余请求）。
+ *
+ * 路由监听用 `hashchange`（umi 4 挂根 hash 路由，config publicPath='./'、
+ * URL 形态 `/#/projects/...`，全部导航都是 hash 变化）而非 React Router 的
+ * useLocation——壳级挂载点 rootContainer 位处 Router 上下文**外**，hook 形
+ * 态的 useLocation 在该层抛「Router context 缺失」且整树崩溃（2026-12-04
+ * 冷加载探针实证）；纯事件监听无上下文依赖，语义等价。
+ *
+ * 预取产物为模块级 in-flight 缓存（跨路由切换共享的单飞行语义）：
+ * - 消费：list.tsx 挂载 load 经 `takeSpecsPrefetch(name)` 一次性取出（取出
+ *   即删）——未就绪则 await（即并行后的等待）、已就绪零等待；loadSeq 迟到
+ *   丢弃、loadNameRef 写侧守卫、SSE patch 合并语义全部原样（预取只替换
+ *   数据源获取时机，不新建状态机，切项目竞态由既有守卫兜住）。
+ * - 过期与残留：条目带发射时刻，取出时超 TTL（10s）即弃（陈旧数据不得
+ *   顶替新鲜加载）；离开列表页域时整体清空；落定后仍未消费的残留经延迟
+ *   自清（比对条目引用防误删新条目）。
+ */
+
+interface PrefetchEntry {
+  promise: Promise<{ project?: string; specs?: unknown[]; error?: string }>;
+  ts: number;
+}
+
+// 预取有效期：覆盖「点击导航 → chunk 执行完成 → 列表页挂载 load 起跑」的
+// 正常时序（秒级），超期视为陈旧（场景：预取后路由又被切走、很久后才回来）
+const PREFETCH_TTL_MS = 10_000;
+
+const inflight = new Map<string, PrefetchEntry>();
+
+/** 列表页域判定：/projects/:name（含 :spec 详情子路由）同域 */
+function inProjectsArea(pathname: string): boolean {
+  const segs = pathname.split('/').filter(Boolean);
+  return segs.length >= 2 && segs[0] === 'projects';
+}
+
+/** 当前 hash 路由路径（`#/projects/x` → `/projects/x`；无 hash → '/'）。
+ *  decodeURIComponent 可能因畸形编码抛错，调用方各自容错。 */
+function currentRoutePath(): string {
+  const h = window.location.hash;
+  return h.startsWith('#') ? h.slice(1) || '/' : '/';
+}
+
+function maybeLaunchPrefetch(prev: string, cur: string): void {
+  if (!inProjectsArea(cur)) {
+    // 离开列表页域：预取不再被消费，整体清空防残留陈旧数据
+    if (inflight.size > 0) inflight.clear();
+    return;
+  }
+  // 域内移动（列表 ↔ 详情）或首帧：不发射
+  if (inProjectsArea(prev)) return;
+  // 跨域进入列表页目标：解析 activeProject（与 list.tsx useParams 同源
+  // 的路由段；畸形编码退 null 不发射）
+  const segs = cur.split('/').filter(Boolean);
+  let project: string | null = null;
+  try {
+    project = decodeURIComponent(segs[1]);
+  } catch {
+    project = null;
+  }
+  if (!project || inflight.has(project)) return;
+  const entry: PrefetchEntry = { promise: getSpecs(project), ts: Date.now() };
+  inflight.set(project, entry);
+  // 落定后仍未消费的残留延迟自清（比对引用防误删同项目新条目）
+  void entry.promise.catch(() => {}).then(() => {
+    window.setTimeout(() => {
+      const curEntry = inflight.get(project);
+      if (curEntry === entry && Date.now() - entry.ts > PREFETCH_TTL_MS) {
+        inflight.delete(project);
+      }
+    }, PREFETCH_TTL_MS);
+  });
+}
+
+/**
+ * 取出（消费即删）该项目路由段的预取 promise；无预取或已超 TTL 返回 null
+ * （调用方回退自身 getSpecs，行为与无预取时一致）。
+ */
+export function takeSpecsPrefetch(
+  project: string,
+): Promise<{ project?: string; specs?: unknown[]; error?: string } | null> | null {
+  const entry = inflight.get(project);
+  if (!entry) return null;
+  inflight.delete(project);
+  if (Date.now() - entry.ts > PREFETCH_TTL_MS) return null;
+  return entry.promise;
+}
+
+let started = false;
+let onHashChange: (() => void) | null = null;
+
+/** 启动壳级路由监听（幂等）：首帧仅登记基线不发射（chunk 已在首包，无并行
+ *  收益，避免与挂载 load 双请求）；此后每次 hash 导航按跨域判定发射/清理。
+ *  返回停用函数（dispose 与启动对称）。 */
+export function startSpecsPrefetch(): () => void {
+  if (started) return () => {};
+  started = true;
+  let prev = currentRoutePath();
+  onHashChange = () => {
+    const cur = currentRoutePath();
+    if (cur === prev) return;
+    maybeLaunchPrefetch(prev, cur);
+    prev = cur;
+  };
+  window.addEventListener('hashchange', onHashChange);
+  return () => {
+    if (onHashChange !== null) {
+      window.removeEventListener('hashchange', onHashChange);
+      onHashChange = null;
+    }
+    started = false;
+  };
+}
+
+/** React 挂载形态（任务书约定的 hook 名；供 Router 内层级未来复用）：
+ *  组件挂载时启动壳级监听、卸载时停用。app.tsx 布局层实际经
+ *  `startSpecsPrefetch()` 直接挂载（rootContainer 位处 Router 上下文外）。 */
+export function useSpecsPrefetch(): null {
+  useEffect(() => startSpecsPrefetch(), []);
+  return null;
+}

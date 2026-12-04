@@ -23,6 +23,7 @@ import logoUrl from './assets/logo-64.png';
 import defaultSettings from '../config/defaultSettings';
 import { getOverview } from './services/dashboard';
 import { useOpsAlertBadge } from './hooks/useOpsAlertBadge';
+import { startSpecsPrefetch } from './hooks/useSpecsPrefetch';
 import { isEmbedMode } from './utils/embedMount';
 import { initThemePreference, getCurrentScheme } from './utils/themePreference';
 import { startThemeChannel } from './utils/themeChannel';
@@ -141,6 +142,11 @@ function ThemeRoot({ children }: { children: ReactNode }) {
     const disposeTheme = initThemePreference();
     const disposeChannel = startThemeChannel();
     const disposeLocaleChannel = startLocaleChannel();
+    // SPEC 列表页路由级数据预取（fix-dashboard-page-load-performance D4）：
+    // 壳级 hashchange 监听（rootContainer 位处 Router 上下文外，hook 形态
+    // 的 useLocation 在该层整树崩溃——纯事件监听无上下文依赖）。跨域进入
+    // /projects/:name 时发射 getSpecs 与路由 chunk 下载并行。
+    const disposePrefetch = startSpecsPrefetch();
     // 语言偏好 bootstrap（add-framework-i18n-zh-en 1.3）：umi setLocale 应用
     // 接线注册（不刷新页面）→ 读 fenix.locale 偏好按档应用生效语言。防闪烁
     // 脚本已在首帧前写 umi_locale，本调用幂等兜底（umi updater 对等值零动作）。
@@ -152,6 +158,7 @@ function ThemeRoot({ children }: { children: ReactNode }) {
     // 同步为零动作）。
     setLocaleState(getLocale());
     return () => {
+      disposePrefetch();
       disposeChannel();
       disposeLocaleChannel();
       disposeTheme();
@@ -197,7 +204,11 @@ export function rootContainer(container: ReactNode) {
   if (typeof document !== 'undefined' && isEmbedMode()) {
     document.documentElement.setAttribute('data-embed-mode', '1');
   }
-  return <ThemeRoot>{container}</ThemeRoot>;
+  return (
+    <ThemeRoot>
+      {container}
+    </ThemeRoot>
+  );
 }
 
 /**

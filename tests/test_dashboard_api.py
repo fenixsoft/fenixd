@@ -3378,3 +3378,135 @@ class TestConfigQuickAssignAPI:
             assert status2 == 200
         finally:
             srv.stop()
+
+
+class TestOverviewNegotiationBudget:
+    """304 协商路径成本预算（fix-dashboard-page-load-performance 2.2）。
+
+    结构性锚定为主（计数），计时为辅（夹具规模硬门 + 信息打印，真实延迟
+    断言由验证链场景承担——CI 共享机抖动不作单测层误拦面）。
+    """
+
+    def test_304_negotiation_reuses_slot_aggregate(self, server_fx, monkeypatch):
+        """探针命中路径不重付全量重聚合：get_with_signature 计数锚定为 0
+        （D2 复用槽内聚合签名），304 空体，端到端 ≤100ms 预算（夹具规模）。"""
+        import time as _time
+
+        proot, srv = server_fx
+        # 首次请求建槽（表驱动协商先于 handler：本次 _sig_overview 即建槽）
+        status, headers, _ = srv.get_ex("/api/overview")
+        etag = headers.get("ETag")
+        assert status == 200
+        assert etag, "overview 必须挂 ETag（签名可得）"
+        # 探针未变 → 复用槽内聚合签名：不得触发 get_with_signature 重算
+        idx = srv.httpd.summary_index
+        calls = {"n": 0}
+        orig = idx.get_with_signature
+
+        def counting(proot_, *a, **kw):
+            calls["n"] += 1
+            return orig(proot_, *a, **kw)
+
+        monkeypatch.setattr(idx, "get_with_signature", counting)
+        t0 = _time.monotonic()
+        s304, h304, raw304 = srv.get_ex(
+            "/api/overview", headers={"If-None-Match": etag}
+        )
+        elapsed = _time.monotonic() - t0
+        assert s304 == 304
+        assert raw304 == b"", "304 响应体必须为空（≤1KB）"
+        assert calls["n"] == 0, "探针命中路径不得重付 get_with_signature 全量重聚合"
+        assert elapsed < 100, f"304 协商端到端超预算：{elapsed * 1000:.0f}ms"
+        print(
+            f"\n[perf] /api/overview 304 协商：{elapsed * 1000:.0f}ms"
+            "（预算 ≤100ms，基线 267ms）"
+        )
+
+    def test_runs_append_flips_etag_no_stale_304(self, server_fx):
+        """假 304 守卫：项目 runs 目录新增 run 记录后，携带旧 ETag 的协商
+        必须返回 200 全量体（探针覆盖 runs 树 → 槽签名翻变 → 304 miss）。"""
+        import os as _os
+
+        proot, srv = server_fx
+        _, headers, _ = srv.get_ex("/api/overview")
+        etag = headers.get("ETag")
+        assert etag
+        run_file = proot / ".fenix" / "runs" / "impl-myspec-1700000000.jsonl"
+        run_file.write_text('{"type":"init"}\n', encoding="utf-8")
+        st = (proot / ".fenix" / "runs").stat()
+        _os.utime(proot / ".fenix" / "runs", (st.st_atime + 2, st.st_mtime + 2))
+        status, _, body = srv.get_ex(
+            "/api/overview", headers={"If-None-Match": etag}
+        )
+        assert status == 200, "runs 新增后旧 ETag 不得命中 304（陈旧假 304）"
+        assert body, "翻变后必须返回全量体"
+
+
+class TestAlertsCountEndpoint:
+    """轻量计数端点等价守卫（fix-dashboard-page-load-performance 3.3）。"""
+
+    def _write_alerts(self, proot, records):
+        import json as _json
+
+        path = proot / ".fenix" / "admin_alerts.json"
+        path.write_text(
+            _json.dumps(records, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_count_equivalent_to_full_filter_and_le_1kb(self, server_fx):
+        """同 fixture 下 count 端点数值 == 全量 /api/alerts 按口径 filter 结果；
+        响应体 ≤1KB。口径面：choices 非空计入；知情类（choices 缺省/空）、
+        已处理（handled）、已失效（handled_by=superseded）不计入。"""
+        from core.admin_store import ESCALATION
+
+        proot, srv = server_fx
+        self._write_alerts(
+            proot,
+            [
+                {  # 计入：未处理 + choices 非空
+                    "id": "cnt-a1", "kind": ESCALATION, "signal_type": "s1",
+                    "severity": "major", "created": "2026-12-04T00:00:00+00:00",
+                    "choices": [{"id": "c1", "label": "x"}],
+                },
+                {  # 知情类：choices 空数组，不计入
+                    "id": "cnt-a2", "kind": ESCALATION, "signal_type": "s2",
+                    "severity": "minor", "created": "2026-12-04T00:00:01+00:00",
+                    "choices": [],
+                },
+                {  # 知情类：choices 缺省，不计入
+                    "id": "cnt-a3", "kind": ESCALATION, "signal_type": "s3",
+                    "severity": "minor", "created": "2026-12-04T00:00:02+00:00",
+                },
+                {  # 已处理：不计入
+                    "id": "cnt-a4", "kind": ESCALATION, "signal_type": "s4",
+                    "severity": "major", "created": "2026-12-04T00:00:03+00:00",
+                    "choices": [{"id": "c4", "label": "y"}],
+                    "handled": True, "handled_by": "resolved",
+                },
+                {  # 已失效（superseded）：不计入
+                    "id": "cnt-a5", "kind": ESCALATION, "signal_type": "s5",
+                    "severity": "major", "created": "2026-12-04T00:00:04+00:00",
+                    "choices": [{"id": "c5", "label": "z"}],
+                    "handled": True, "handled_by": "superseded",
+                },
+            ],
+        )
+        sc, bc = srv.get("/api/alerts/count")
+        sa, ba = srv.get("/api/alerts")
+        assert sc == 200 and sa == 200
+        # 等价锚定：count == 全量响应 alerts 按前端口径 filter（choices 非空）
+        expect = sum(
+            1
+            for a in ba.get("alerts", [])
+            if isinstance(a.get("choices"), list) and len(a["choices"]) > 0
+        )
+        assert bc.get("count") == expect, (
+            f"count 端点与全量 filter 口径失配：{bc.get('count')} != {expect}"
+        )
+        assert expect == 1, f"fixture 自检：应恰 1 条计入（a1），实得 {expect}"
+        body_bytes = len(
+            __import__("json").dumps(bc, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")
+        )
+        assert body_bytes <= 1024, f"count 响应体超预算：{body_bytes}B > 1KB"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAlerts } from '@/services/dashboard';
+import { getAlertsCount } from '@/services/dashboard';
 import { useStreamEvents } from '@/hooks/useStreamEvents';
 
 /**
@@ -7,11 +7,13 @@ import { useStreamEvents } from '@/hooks/useStreamEvents';
  *
  * 概览告警横幅退役（4.3）后，全局告警感知面收敛为运维菜单项上的红点数字
  * 徽标（未处理且 choices 非空——可裁决告警才配人工注意力）。本 hook 把原
- * overview 页的告警管线整套迁来：/api/alerts 拉取 + SSE alerts/admin_activities
+ * overview 页的告警管线整套迁来：轻量计数端点 /api/alerts/count 拉取
+ * （fix-dashboard-page-load-performance D5）+ SSE alerts/admin_activities
  * 事件驱动刷新，保留既有可靠性路数——
  *
  * - 事件合帧 500ms（item 332c514d9d76）：AdminMonitor/watcher 批量升级告警时
- *   短窗连发事件，逐事件 GET /api/alerts 会形成重拉风暴，窗口内合并为一次；
+ *   短窗连发事件，逐事件 GET /api/alerts/count 会形成重拉风暴，窗口内合并
+ *   为一次；
  * - SSE 永久停连降级 30s 轮询（item 690bc68a1883）：非 200 响应（连接数满等）
  *   会让 EventSource 永久停止重连、事件永不再到，onerror 降级为低频轮询，
  *   onopen（连接恢复）停轮询回到事件驱动（item 2303508d27ff 同类兜底先例）；
@@ -47,12 +49,14 @@ export function useOpsAlertBadge(): number {
   const refresh = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     try {
-      const d = await getAlerts();
-      // 计数口径（4.1）：未处理且 choices 非空（可裁决告警）——与后端
-      // total_unhandled 口径解耦：后者含无 choices 的知情类告警，不配红点
-      const n = (d.alerts || []).filter(
-        (a) => Array.isArray(a.choices) && a.choices.length > 0,
-      ).length;
+      // 计数通道（fix-dashboard-page-load-performance D5）：服务端轻量计数
+      // 端点 /api/alerts/count（{"count": n} ≤1KB）——口径（未处理且 choices
+      // 非空，含夹具过滤）与原「全量 /api/alerts 拉取后客户端 filter」严格
+      // 等价（后端与 _api_alerts 同源解析 + test_dashboard_api 等价守卫钉死），
+      // 取代每次加载/SSE 事件重拉 235KB 全量体只为 filter 的形态。刷新管线
+      // 语义（合帧/降级轮询/可见性补拉/loadSeq 守卫）不变。
+      const d = await getAlertsCount();
+      const n = typeof d.count === 'number' && Number.isFinite(d.count) ? d.count : 0;
       if (seq === loadSeqRef.current) setCount(n);
     } catch {
       // 拉取失败保留上次计数（徽标是弱提示面，不弹错误横幅）；下次

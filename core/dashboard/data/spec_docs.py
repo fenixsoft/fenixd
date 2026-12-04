@@ -130,7 +130,7 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
     # _read_spec_scenarios 兜底口径一致（_archive_dir_entries 内处理）。
     # 候选分组与 exact 判定单源 _archive_candidate_pairs：spec 名下的
     # 日期/后缀候选即原按名正则命中的同一目录集合。
-    pairs = _archive_candidate_pairs(_archive_dir_entries(archive_root)).get(spec, [])
+    pairs = _archive_candidates_cached(archive_root).get(spec, [])
     # 软删除墓碑形态（soft_delete_spec 的 ``<spec>-<Unix秒>`` 命名同样落
     # archive/）：目录名与 spec 名**全等**即命中——知识溯源链接以归档目录名
     # 剥日期前缀引用软删除 SPEC（无日期可剥，名字原样传入）。spec 已过
@@ -268,6 +268,48 @@ def _archive_candidate_pairs(entries) -> dict:
     return candidates
 
 
+# 候选分组 memo（fix-dashboard-page-load-performance D1 profile 对症下沉）：
+# _archive_candidate_pairs 是纯 CPU 分组（日期剥取 + 尾部数字后缀剥除正则），
+# 输入只依赖归档根子目录清单——但 resolve_spec_dir 对每个活跃目录缺失的 spec
+# 各调一次，温读路径重复重付全量分组（生产 623 spec × ~570 归档目录 ≈ 68 万次
+# 正则 match/请求，温读 419ms 的 ~78%，cProfile 实测 2026-12-04）。分组结果
+# 按「根目录签名 + TTL」memo（与 _archive_dir_entries 同款失效纪律：常规写入
+# 口径三类归档动作都是子目录增删必翻 nlink，TTL 只兜根内改名的同刻碰撞角）。
+# 值为共享只读 dict：消费方 MUST NOT mutate（archive_dir_map 的墓碑补登记经
+# 浅拷贝 + 重建 list 落笔，不写共享对象）。
+_ARCHIVE_PAIRS_TTL = 1.0  # 秒；与 _ARCHIVE_LIST_TTL 同窗口
+_ARCHIVE_PAIRS_CACHE: dict = {}  # archive_root 路径串 -> (根目录签名, 分组 dict, 构建时刻 monotonic)
+_ARCHIVE_PAIRS_LOCK = threading.Lock()
+
+
+def _archive_candidates_cached(archive_root: Path) -> dict:
+    """归档根候选分组（根目录签名 + TTL 失效 memo，单源 _archive_candidate_pairs）。
+
+    命中条件 = 根目录签名全等且未过 TTL；签名不可得（根目录 stat 失败）不
+    读写缓存、退化为现算，与 _archive_dir_entries 同口径。返回共享缓存 dict，
+    调用方只读。
+    """
+    sig = _stat_sig(archive_root)
+    key = str(archive_root)
+    now = time.monotonic()
+    if sig is not None:
+        with _ARCHIVE_PAIRS_LOCK:
+            hit = _ARCHIVE_PAIRS_CACHE.get(key)
+            if (
+                hit is not None
+                and hit[0] == sig
+                and now - hit[2] < _ARCHIVE_PAIRS_TTL
+            ):
+                return hit[1]
+    pairs = _archive_candidate_pairs(_archive_dir_entries(archive_root))
+    if sig is not None:
+        with _ARCHIVE_PAIRS_LOCK:
+            if len(_ARCHIVE_PAIRS_CACHE) > 64:
+                _ARCHIVE_PAIRS_CACHE.clear()
+            _ARCHIVE_PAIRS_CACHE[key] = (sig, pairs, now)
+    return pairs
+
+
 def _latest_candidate(pairs, extra=()) -> Path:
     r"""归档候选取用单源：exact（日期全等）优先，同层 ``sorted()[-1]`` 兜底。
 
@@ -305,7 +347,10 @@ def archive_dir_map(project_root) -> dict:
     if not archive_root.is_dir():
         return {}
     entries = _archive_dir_entries(archive_root)
-    candidates = _archive_candidate_pairs(entries)
+    # 分组走 memo 单点（fix-dashboard-page-load-performance）：共享缓存 dict
+    # 只读消费，墓碑补登记不得 mutate 共享对象——浅拷贝外层、键命中时重建
+    # list 追加（不写共享 list）。
+    candidates = dict(_archive_candidates_cached(archive_root))
     # 墓碑直构探测同步（对齐 resolve_spec_dir 的按路径直构通道）：spec 名自带
     # 日期前缀的极端形态（如 ``2024-11-24-foo``）其软删除墓碑
     # ``archive/<spec>`` 会被日期分支吞掉登记（落到剥前缀基名下），名册缺该
@@ -316,7 +361,7 @@ def archive_dir_map(project_root) -> dict:
     # 归档目录解析同源。
     for d in entries:
         if _ARCHIVE_DATE_PREFIX_RE.match(d.name) and _SPEC_NAME_RE.match(d.name):
-            candidates.setdefault(d.name, []).append((d.name, False, d))
+            candidates[d.name] = [*candidates.get(d.name, []), (d.name, False, d)]
     out: dict = {}
     for name, pairs in candidates.items():
         out[name] = _latest_candidate(pairs)

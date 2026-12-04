@@ -684,6 +684,17 @@ export async function getAlerts(): Promise<AlertsData> {
   return request<AlertsData>('/api/alerts');
 }
 
+/** 轻量计数响应（fix-dashboard-page-load-performance D5）：服务端按徽标口径
+ *  （未处理且 choices 非空）计数，响应 {"count": n} 恒 ≤1KB——取代徽标管线
+ *  每次加载/SSE 事件重拉全量 235KB /api/alerts 只为 filter 计数的形态。 */
+export interface AlertsCountData {
+  count: number;
+}
+
+export async function getAlertsCount(): Promise<AlertsCountData> {
+  return request<AlertsCountData>('/api/alerts/count');
+}
+
 /** project 必填守卫单源（code-review item 8c08f9d5e34f）：原先
  *  markAlertHandled/resolveAlert 各持一份逐字重复的守卫块（ApiError 构造
  *  与注释双重复），收拢于此——日后调整缺省错误码/文案只改本处；asserts

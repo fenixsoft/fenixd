@@ -8,6 +8,7 @@ D5 约定：各组方法采用 mixin 模式，DashboardHandler 继承各组 mixi
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -122,6 +123,27 @@ class H3SpecRoutesMixin:
             self._json({"error": "project not found", "specs": []})
             return
         proot = Path(project["path"])
+        # 温读响应级复用（fix-dashboard-page-load-performance D1）：缺省 page
+        # 形态（前端列表页温读形态，响应全量 specs 不带分页字段）先走槽内
+        # 复用探针——invalidation_signature 同键集探针未变且槽内有缓存字节时
+        # 直发（免重算摘要下游/免重序列化）；翻变或无缓存 → 落入下方既有
+        # 全趟路径并回填。带 page 变体不参与复用（低频翻页路径走全趟，槽内
+        # 单条目语义不受翻页变体污染）。
+        if query.get("page", [None])[0] is None:
+            sig, body, hit = self.server.summary_index.warm_specs_response(proot)
+            if hit:
+                from core.dashboard.data import signature as _sig
+
+                etag = f'"{_sig.combine([sig, ""])}"'
+                if _if_none_match_hit(self.headers.get("If-None-Match", ""), etag):
+                    self._write_304(etag)
+                    return
+                # keep-alive 下 handler 实例跨请求复用：_pending_etag 由
+                # _send_json_body 消费（仅 200 响应附带），异常残留由
+                # _dispatch_table 的 finally 兜底清零
+                self._pending_etag = etag
+                self._send_json_body(body)
+                return
         # 列表数据源 = 活跃 ∪ 归档清单（add-archive-state-migration 3.2/D4）：
         # 合并单点在 SummaryIndex（活跃侧优先），本端点与 watcher SSE
         # 推送同源消费——清单条目 archived=true 并经 spec_summary 透传
@@ -149,7 +171,18 @@ class H3SpecRoutesMixin:
         # keep-alive 下 handler 实例跨请求复用：_pending_etag 由 _json 消费
         # （仅 200 响应附带），异常残留由 _dispatch_table 的 finally 兜底清零
         self._pending_etag = etag
-        self._json(self._specs_payload(project, items, query))
+        payload = self._specs_payload(project, items, query)
+        # 缺省 page 形态回填温读槽（fix-dashboard-page-load-performance D1）：
+        # 以本次同趟聚合签名为键缓存序列化字节（幂等，并发回填最坏后写覆盖），
+        # 下一请求探针命中即直发。序列化参数与 _json 单源同参（ensure_ascii=
+        # False / separators 紧凑 / allow_nan=False）——缓存字节与全趟路径
+        # 逐字节同构。
+        if query.get("page", [None])[0] is None:
+            body = json.dumps(
+                payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+            self.server.summary_index.warm_put(proot, agg_sig, body)
+        self._json(payload)
 
     def _specs_payload(self, project: dict, items: list, query: dict) -> dict:
         """_api_specs 的 200 响应体构造（排序 + 服务端分页切片）。

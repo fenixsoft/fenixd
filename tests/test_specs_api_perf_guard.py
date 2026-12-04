@@ -214,3 +214,70 @@ class TestSpecsApiPerfGuard:
             )
         finally:
             srv.stop()
+
+    def test_warm_reuse_skips_rebuild_and_state_flip_rebuilds(
+        self, tmp_path, monkeypatch
+    ):
+        """D1 温读响应级复用守卫（fix-dashboard-page-load-performance 1.3）：
+
+        - 签名未变温读（槽内缓存命中）不重跑摘要构建（spec_summary 计数锚定
+          为 0），响应体与首轮逐字节一致（缓存直发）；
+        - 温读 200 响应 ETag 与 invalidation_signature() 独立签名逐字节等值
+          （combine 空翻页串），304 空体命中；
+        - STATE.md 翻变即重建：返回变更后最新数据且重算确有发生（计数 > 0）。
+        """
+        import os as _os
+
+        proot = make_scale_project(tmp_path, "perf-warm", n_active=30, n_archived=20)
+        srv = _start_server(tmp_path, [("perf-warm", proot)])
+        try:
+            idx = srv.httpd.summary_index
+            status, first = srv.get("/api/specs?project=perf-warm")
+            assert status == 200
+
+            counter = {"n": 0}
+            orig = dash_data.spec_summary
+
+            def counting(proot_, spec_name_, entry_, **kw):
+                counter["n"] += 1
+                return orig(proot_, spec_name_, entry_, **kw)
+
+            monkeypatch.setattr(dash_data, "spec_summary", counting)
+
+            # 温读两次（缓存命中）：零摘要重算、逐字节同体
+            status2, second = srv.get("/api/specs?project=perf-warm")
+            status3, third = srv.get("/api/specs?project=perf-warm")
+            assert status2 == status3 == 200
+            assert counter["n"] == 0, "温读缓存命中不得重跑 per-spec 摘要构建"
+            assert second == third, "复用路径响应体须与首轮产物逐字节一致"
+
+            # 温读 200 ETag 与 invalidation_signature() 独立签名逐字节等值
+            from core.dashboard.data import signature as _sig
+
+            ind = idx.invalidation_signature(proot)
+            s, h, raw = srv.get_ex("/api/specs?project=perf-warm")
+            assert h.get("ETag") == f'"{_sig.combine([ind, ""])}"'
+            # 复用路径 304 空体命中
+            s304, _, raw304 = srv.get_ex(
+                "/api/specs?project=perf-warm", headers={"If-None-Match": h["ETag"]}
+            )
+            assert s304 == 304
+            assert raw304 == b""
+
+            # STATE.md 翻变 → 重建返回新数据（正确性优先于缓存）
+            counter["n"] = 0
+            p = proot / ".fenix" / "STATE.md"
+            body = p.read_text(encoding="utf-8").replace(
+                "spec-0\n- status: testing", "spec-0\n- status: done"
+            )
+            assert body != p.read_text(encoding="utf-8")
+            p.write_text(body, encoding="utf-8")
+            st = p.stat()
+            _os.utime(p, (st.st_atime + 2, st.st_mtime + 2))
+            status4, fourth = srv.get("/api/specs?project=perf-warm")
+            assert status4 == 200
+            spec0 = next(x for x in fourth["specs"] if x["name"] == "spec-0")
+            assert spec0["status"] == "done", "STATE 翻变后必须重建返回最新数据"
+            assert counter["n"] > 0, "翻变后必须发生摘要重算（缓存不得吞掉变更）"
+        finally:
+            srv.stop()
