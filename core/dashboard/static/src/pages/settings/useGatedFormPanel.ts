@@ -31,7 +31,9 @@ import type { ConfigData } from '@/services/dashboard';
 // 误判为「内容未变」而跳过 setFieldsValue，表单停留旧值且无提示。接入含
 // 此类字段的面板前须按字段语义扩展归一（date-only 用 'YYYY-MM-DD'、含秒
 // 补 ss），不可直接复用本助手。
-const toBackfillKeyValues = (values: unknown): Record<string, unknown> => {
+// export（code-review item d6be920823de）：settingsSection 家族共用回填 hook
+// useSectionBackfill 复用同一归一，避免两条回填链键序列化口径分叉。
+export const toBackfillKeyValues = (values: unknown): Record<string, unknown> => {
   const normalize = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(normalize);
     if (typeof v === 'object' && v !== null) {

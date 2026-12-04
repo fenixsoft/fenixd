@@ -172,6 +172,14 @@ const EVOLUTION_DOC_LABELS: Record<EvolutionDoc, string> = {
 /** 有草稿时「查看」弹窗的第一个页签文案（消息 id）。 */
 const ANALYSIS_TAB_LABEL = 'settings.evolution.tab.analysis';
 
+// EVOLUTION_REMARK_PLUGINS 提为模块级常量（code-review item 87ba1cb98355，对齐
+// PromptsPanel PROMPTS_REMARK_PLUGINS / detail DETAIL_REMARK_PLUGINS 先例）：
+// 数组引用每渲染新建会让 react-markdown 对全文重新 parse——批量执行逐条进度
+//（setBatchProgress）、选中键修剪、过滤条变更等任意驱动本面板重渲染的状态
+// 变化，都会让已挂载的「查看」弹窗长篇正文（全设置页最长的 markdown 载荷面）
+// 整篇重 parse，即使 content 未变。
+const EVOLUTION_REMARK_PLUGINS = [remarkGfm];
+
 /** Markdown 四态正文：加载中 / 失败可重试 / 空 / 正文（两处弹窗共用）。 */
 function MarkdownBody({
   loading,
@@ -217,7 +225,7 @@ function MarkdownBody({
   }
   return (
     <div style={{ height: '100%', overflow: 'auto', fontSize: 13, lineHeight: 1.65 }}>
-      <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+      <Markdown remarkPlugins={EVOLUTION_REMARK_PLUGINS} components={markdownComponents}>
         {content}
       </Markdown>
     </div>

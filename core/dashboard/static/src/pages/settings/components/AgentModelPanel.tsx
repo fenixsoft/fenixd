@@ -184,7 +184,11 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
   // 用户编辑置脏：切页签/作用域前由 index 经 anyPanelDirty 弹丢弃确认
   // （code-review item 8a3eb01dc2b9）
   const { setDirty } = usePanelDirty();
-  const providers = config.llm.providers || [];
+  // llm?. 段缺失防护（code-review item 32345d97b66b，与 LlmProviderPanel item
+  // a635f4d4c830 同段防护口径对齐）：旧版本配置或接口降级响应可能缺 llm 段，
+  // 直接解引用会在首帧渲染抛 TypeError 使设置页白屏；本读取位于组件体顶层，
+  // 不在 hook 的 buildValues try/catch 兜底覆盖面内，必须自带可选链。
+  const providers = config.llm?.providers || [];
 
   // 「复制/粘贴」临时剪贴板：存放某个角色当前的分配（角色级默认模型 + Provider 行链）。
   // 仅存活于本组件生命周期（刷新即失效），用于把一份配置快速套用到其他角色。
