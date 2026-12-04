@@ -319,6 +319,10 @@ python3 .fenix/bin/fenix_spec.py status --change <name>   # Windows: py -3 .feni
      字段清单）；确认无影响时 `no_impact` 也必须落字，不得留空壳；
      声明任一路径数组非空时，tasks 必须拆出对应文档
      修订任务并纳入 Deliverables——「声明了没改」由评审门文档影响核查项拦截。
+     **存在性规则（docs-impact-declaration design D7，实证 add-playgroup-integration
+     2026-12-04 卡门）**：`impacted_docs` / `knowledge_pages` 只收主树**已存在**的
+     路径（起草期笔误的确定性拦截）——本 SPEC **新建**的文档/知识页不进声明块，
+     只在 tasks.md `## Deliverables` 声明（`kind: new`）。
 
 2. 每完成一个 artifact 后重跑 `status`，继续处理下一个 `ready` artifact。
 3. 重复直到所有 artifact 为 `done`（`isComplete` 为 true，`applyRequires` 的 `tasks` 就绪）。
@@ -389,15 +393,15 @@ Agent，能不能独立做完并勾选 `[x]`？」答案是否 → 按上表改�
 ```bash
 python3 -c "
 import sys; sys.path.insert(0, '.fenix')
-from core.deliverables import lint_declared, lint_tasks_parseable
-v = lint_declared('spec/changes/<name>', '.') + lint_tasks_parseable('spec/changes/<name>', '.')
+from core.deliverables import lint_declared, lint_docs_impact, lint_tasks_parseable
+v = lint_declared('spec/changes/<name>', '.') + lint_docs_impact('spec/changes/<name>', '.') + lint_tasks_parseable('spec/changes/<name>', '.')
 print('\n'.join(v) if v else 'OK')
 sys.exit(1 if v else 0)
 "
 ```
 
 - 输出 `OK`（exit 0）→ 进入 §4
-- exit 1 → 按 violation 消息就地修正 `tasks.md`（声明路径 / kind / `## <编号>. 分组` 格式），改完**重跑直到 OK**，禁止带着违规进入注册
+- exit 1 → 按 violation 消息就地修正（声明路径 / kind / `## <编号>. 分组` 格式 / Docs Impact 块），改完**重跑直到 OK**，禁止带着违规进入注册
 - 为什么不能跳过：注册（add_spec）会立即触发 daemon 晋升，声明 lint 违规会让 spec 卡 `drafted + error`，只能等 30 分钟周期扫描重试（add-spec-hooks / add-spec-scheduling-controls 双卡事故 2026-09-06：gitignore 运行时产物声明为 reference、`~` 用户级路径声明为 reference）
 
 ### 4. 注册到 STATE.md
