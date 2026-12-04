@@ -559,7 +559,28 @@ class QQQueueMixin:
 
     def _get_spec_priority(self, spec_name: str) -> int:
         """读取 SPEC 的 priority，缺省为 5。"""
-        spec = self._pm.state_machine.read_one(spec_name)
+        # 入队优先级读取守卫（code-review item 10e127178964，对齐同文件
+        # a79f230f331a / de82b1cb7b15 读取守卫同款口径）：read_one 是 flock+
+        # read_all 真实文件 IO（可抛 OSError），此前裸调——rollback/repair_lane/
+        # adjudication/fast_track/queue 内部与 escalation 的入队点虽已逐点包裹
+        # （2958ab6db4da / 3169b21378c1 等），但 engine._on_spec_ready 末段与
+        # _on_spec_drafted 晋升直调段的入队无逐点包裹，瞬时 IO 异常沿
+        # handle_event 的 handler 调用（仅 finally 无 except）外溢到 EventBus
+        # 调用方。单点收口替代逐点包裹：本函数消费面只有队列排序
+        # （_enqueue/_enqueue_front），失败回缺省 5 不丢条目不误车道——条目
+        # 仍入队照常派发，仅排序档位临时降级，且有派发队列老化
+        # （_aging_bonus 等待等效提级）兜底防饿死，比逐点窄捕的「不入队等
+        # 周期扫描兜底」更即时。WARNING 留痕。
+        try:
+            spec = self._pm.state_machine.read_one(spec_name)
+        except Exception as prio_e:  # noqa: BLE001 —— 读取 IO 失败不放大处置
+            self._pm.logger.warning(
+                "pm_engine",
+                f"SPEC priority 读取失败 '{spec_name}'"
+                f"（回缺省 P5 继续入队，交派发主链照常消费）: "
+                f"{type(prio_e).__name__}: {prio_e}",
+            )
+            return 5
         raw = spec.get("priority") if spec else None
         # bool 是 int 子类（code-review item ad674a33a659，对齐模块级
         # _normalized_int_value 刻意拒绝 bool 的归一口径）：STATE priority 误写
