@@ -1,6 +1,5 @@
-/* 帮助中心目录菜单：语义 <ol> + CSS 计数器生成「一、二、…」序号。
-   序号由列表结构与 counter style（cjk-ideographic）派生，不写入文档标题
-   文字；浏览器不支持该 counter style 时回退十进制，仅序号形态变化。
+/* 帮助中心目录菜单：语义 <ol> + 可点击 <button>（2026-12-04 用户指令：
+   不再显示「一、二、…」序号，CSS 计数器已移除，标题前无任何编号）。
    可点击语义由 li 内的真实 <button> 承担（见下方 button reset），
    li 保留列表项角色。 */
 
@@ -8,7 +7,7 @@
   padding: 4px 0;
 }
 
-/* 分组标题：小号次级色，分隔四组与附录（组内序号由各 ol 计数器独立生成）
+/* 分组标题：小号次级色，分隔四组与附录
    （revise-help-page-layout 2.1：字号 12→13px，落 DESIGN.md 字号阶 13 档） */
 .help-menu-group-title {
   padding: 8px 16px 2px;
@@ -26,11 +25,9 @@
   list-style: none;
   margin: 0;
   padding: 4px 8px;
-  counter-reset: help-menu-item;
 }
 
 .help-menu-item {
-  counter-increment: help-menu-item;
   color: var(--ant-color-text);
   font-size: 13px; /* revise-help-page-layout 2.1：14→13px，落 DESIGN.md 字号阶 13 档 */
   line-height: 1.5714;
@@ -68,7 +65,3 @@
    底色取 theme.ts 单源 DSH_INTERACTIVE_ACTIVE，经 index.tsx 内联注入——
    不用 --ant-color-primary-bg：主色改黑系 #0f1115 后该族按暗种子派生成
    暗色 ramp（#4f5254 起），黑字深底不可读（守卫 tests/darkSeedBgToken.test.mjs）。 */
-
-.help-menu-item > button::before {
-  content: counter(help-menu-item, cjk-ideographic) "、";
-}

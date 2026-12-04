@@ -64,13 +64,13 @@ const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
   { key: '', labelId: 'help.index.group.appendix' },
 ];
 
-/** 目录按钮显示面剥离标题尾部一组括号后缀（revise-help-page-layout 1.5）：
- *  全角（…）或半角 (...)，仅一层、不递归、不处理标题中部括号——「标题（副题一）
- *  （副题二）」只剥最后一组。仅作用于 HelpMenu 按钮文本渲染面（桌面侧栏与移动
- *  抽屉共用同一组件，两处一致）；正文 H1、搜索结果、本页目录条目、后端 meta
- *  均不经过本 helper。 */
-function stripBracketSuffix(title: string): string {
-  return title.replace(/[（(][^（()）]*[)）]\s*$/, '');
+/** 目录按钮显示面剥离标题中全部括号段（2026-12-04 用户指令：括号剥离对所有
+ *  标题都适用，不再限定尾部一组）——全角（…）与半角 (...) 的每一组都移除
+ *  （不递归、不处理嵌套），剩余空白折叠并去首尾。仅作用于 HelpMenu 按钮文本
+ *  渲染面（桌面侧栏与移动抽屉共用同一组件，两处一致）；正文 H1、搜索结果、
+ *  本页目录条目、后端 meta 均不经过本 helper。 */
+function stripBrackets(title: string): string {
+  return title.replace(/[（(][^（()）]*[)）]/g, '').replace(/\s{2,}/g, ' ').trim();
 }
 
 /** 取 POSIX 风格相对路径的目录部分（无目录返回空串）。 */
@@ -429,9 +429,9 @@ function buildHelpComponents(
 
 // ── 主组件 ──────────────────────────────────────────────────────────
 
-/** 目录菜单：语义 <ol>，序号由 help.css 的 CSS 计数器生成（cjk-ideographic
- * 出「一、二、…」，不写入标题文字）；可点击语义由 li 内的真实 <button> 承担，
- * 不在 li 上覆写列表项角色；选中态高亮，桌面侧栏与移动抽屉共用。 */
+/** 目录菜单：语义 <ol>（2026-12-04 用户指令：不再显示「一、二、…」序号，
+ *  help.css 的 CSS 计数器已移除）；可点击语义由 li 内的真实 <button> 承担，
+ *  不在 li 上覆写列表项角色；选中态高亮，桌面侧栏与移动抽屉共用。 */
 function HelpMenu({ docs, currentDoc, onDocChange }: {
   docs: HelpDocMeta[];
   currentDoc: string;
@@ -463,8 +463,8 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
                   onClick={() => onDocChange(d.name)}
                   style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
                 >
-                  {/* 按钮显示面剥离尾部括号后缀（stripBracketSuffix，桌面+移动抽屉一致） */}
-                  {stripBracketSuffix(d.title)}
+                  {/* 按钮显示面剥离全部括号段（stripBrackets，桌面+移动抽屉一致） */}
+                  {stripBrackets(d.title)}
                 </button>
               </li>
             ))}
