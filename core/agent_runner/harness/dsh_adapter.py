@@ -509,7 +509,15 @@ class DshEventProjector:
                 # → 不入熔断（探针结论该路径本就不期望入熔断，与旧形态
                 # ``dsh turn_end error:`` 的不入熔断语义等价，仅统一族名）。
                 if code:
-                    rendered = f"dsh: {code}: turn_end: {message}"
+                    # 同签名去重（code-review item f0d2f3596280）：message 已
+                    # 是「dsh: <code>: ...」形态（版本漂移把码拼进 message）
+                    # 时原样透传，避免「dsh: CODE: turn_end: dsh: CODE: ...」
+                    # 双重冠码；透传保持行首签名不变，translate_dsh_error_text
+                    # 锚定面不受影响。
+                    if message.startswith(f"dsh: {code}: "):
+                        rendered = message
+                    else:
+                        rendered = f"dsh: {code}: turn_end: {message}"
                 else:
                     rendered = f"dsh: turn_end: {message}"
                 out = {
@@ -661,7 +669,14 @@ class DshEventProjector:
             json.dumps(entry, ensure_ascii=False)
         )
         if code:
-            rendered = f"dsh: {code}: {rendered}"
+            # 同签名去重（code-review item f0d2f3596280）：上游 message 已是
+            # 「dsh: <code>: ...」形态（dsh 版本漂移把码拼进 message）时原样
+            # 透传，避免二次冠码产出「dsh: CODE: dsh: CODE: ...」双重前缀
+            # 污染展示与归因日志可读性。透传保持行首签名不变，
+            # translate_dsh_error_text 的锚定识别面不受影响。
+            prefix = f"dsh: {code}: "
+            if not rendered.startswith(prefix):
+                rendered = prefix + rendered
         return [
             {
                 "type": "error",
@@ -1284,9 +1299,16 @@ class DshAdapter:
                 f"dsh-bundle/README.md 部署段），或将 agent.harness 改回 claude"
             ) from e
         if proc.returncode != 0:
+            # 详情空白兜底（code-review item 922a5ac28c91）：两路输出均为
+            # 空白字符时 strip 后为空串，文案呈「exit N：——请安装」断崖
+            # 拼接，排障者拿不到任何 CLI 侧现场——补占位说明，保持修复
+            # 指引可独立执行。
+            detail = (proc.stderr or proc.stdout or '').strip()[:500]
+            if not detail:
+                detail = "无 stderr/stdout 输出"
             raise HarnessHealthError(
                 f"dsh --version 失败（exit {proc.returncode}）："
-                f"{(proc.stderr or proc.stdout or '').strip()[:500]}——请安装"
+                f"{detail}——请安装"
                 f" dsh（npm install -g @deepseek-ai/dsh@{DSH_MIN_VERSION}"
                 f"），或将 agent.harness 改回 claude"
             )
