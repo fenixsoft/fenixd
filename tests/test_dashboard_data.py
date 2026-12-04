@@ -1975,7 +1975,12 @@ class TestArchivedSpecDocReadback(unittest.TestCase):
         """
         from core.dashboard.data import resolve_spec_dir
         from core.dashboard.data import spec_docs as spec_docs_mod
-        with patch.object(spec_docs_mod, "_ARCHIVE_LIST_TTL", 0.05):
+        # resolve 路径是双层 memo（LIST 清单层 + PAIRS 分组层，
+        # fix-dashboard-page-load-performance 单源化后 resolve 消费 PAIRS
+        # 层）：TTL 兜底须两层同窗收窄，只 patch 单层会在另一层的真实 TTL
+        # 内保留陈旧窗口，3) 的改名重扫锚定即失真。
+        with patch.object(spec_docs_mod, "_ARCHIVE_LIST_TTL", 0.05), \
+                patch.object(spec_docs_mod, "_ARCHIVE_PAIRS_TTL", 0.05):
             # 归档前 None
             self.assertIsNone(resolve_spec_dir(self.tmpdir, self.SPEC))
             # 1) 正常归档落盘 → 立即可解析

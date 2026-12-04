@@ -633,6 +633,18 @@ class SpecIntegrityGate:
         frozen_hold = verdict.get("frozen_hold") or []
         budget_skipped = verdict.get("budget_skipped") or []
         if not hits and not skipped:
+            if budget_skipped:
+                # 预算耗尽未对账清单非空的空转轮（code-review 89283fed0701，
+                # 对齐 3d38467a630a「对账不完整须可见」）：本分支不调用
+                # _send_ghost_reclaim_alert，聚合告警的 budget_note 通道不可
+                # 达，warning 留痕补可见性（越过预算阈值那一刻仅一条 info，
+                # 不足以承载「本轮对账不完整」）；真零命中空转仍零日志噪音
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"幽灵对账本轮零命中但 {len(budget_skipped)} 条候选因 git "
+                    f"探测预算耗尽未对账（本轮对账不完整，保守不清退，下轮对"
+                    f"账继续）：{','.join(str(s) for s in budget_skipped)}",
+                )
             # 零命中：幂等空转（零副作用、零日志噪音——design D4）
             return {
                 "enabled": True,

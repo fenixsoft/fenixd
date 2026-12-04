@@ -47,6 +47,7 @@ GUI 轮询即可观察。
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -536,6 +537,20 @@ def list_endpoints(repo_dir=None) -> list:
     return [ep["id"] for ep in probe.get("endpoints") or []]
 
 
+# create→差集映射段串行锁（code-review item d646a6d38a2f）：CLI 不支持
+# 自定义 id 时兜底以 before/after 差集映射实际端点，而差集无法区分「本轮
+# 刚建」与「并发轮刚建」的新端点——iv.max_parallel 允许两轮同时 create，
+# 两轮的差集窗口交叠时各自把对方刚出现的端点计入差集并取到同一名
+# （sorted[0]），端点错标且轮终态销毁互删。整个观测段（before 快照→
+# create→after 快照→映射）在同一把进程内锁下串行：只锁快照不锁 create
+# 会重开窗口（并发轮可在本轮 create 期间建端点）。锁覆盖慢速 create
+# （至多 CONTAINER_CREATE_TIMEOUT_SECONDS）属有意代价：并发轮的 create
+# 排队串行，agent 会话执行段不受影响，多轮仍并行。跨进程并发 create
+# （多项目 daemon 同机共享同一 playgroup registry）不在本进程内锁覆盖
+# 内，属车道外既有共享面，不在本条目修复范围。
+_CREATE_MAPPING_LOCK = threading.Lock()
+
+
 def create_container(
     spec: str, round_no: int, repo_dir=None,
     timeout: float = CONTAINER_CREATE_TIMEOUT_SECONDS,
@@ -548,29 +563,30 @@ def create_container(
         端点为实际端点（台账映射兜底，design D3）。
     """
     want = expected_endpoint(spec, round_no)
-    before = set(list_endpoints(repo_dir=repo_dir))
-    # create 不带 --json 拼装歧义：_cli_run 统一附加 --json，CLI 不识别时
-    # 退化为普通输出——此处直接容忍两种形态（returncode 即判据）
-    cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "playgroup", "create", want],
-            cwd=cwd, capture_output=True, timeout=timeout, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return None, f"playgroup create 失败: {type(e).__name__}"
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
-        return None, f"playgroup create 非零退出: {tail or '无输出'}"
-    after = set(list_endpoints(repo_dir=repo_dir))
-    if want in after:
+    with _CREATE_MAPPING_LOCK:
+        before = set(list_endpoints(repo_dir=repo_dir))
+        # create 不带 --json 拼装歧义：_cli_run 统一附加 --json，CLI 不识别时
+        # 退化为普通输出——此处直接容忍两种形态（returncode 即判据）
+        cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "playgroup", "create", want],
+                cwd=cwd, capture_output=True, timeout=timeout, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return None, f"playgroup create 失败: {type(e).__name__}"
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
+            return None, f"playgroup create 非零退出: {tail or '无输出'}"
+        after = set(list_endpoints(repo_dir=repo_dir))
+        if want in after:
+            return want, ""
+        created = sorted(after - before)
+        if created:
+            return created[0], ""  # 台账映射兜底：实际端点 ≠ 期望名
+        # create 成功但端点未现（描述面滞后等）：不阻塞轮次——以期望名落账，
+        # 后续 exec/drive 由 agent 会话按 describe 实况处理
         return want, ""
-    created = sorted(after - before)
-    if created:
-        return created[0], ""  # 台账映射兜底：实际端点 ≠ 期望名
-    # create 成功但端点未现（描述面滞后等）：不阻塞轮次——以期望名落账，
-    # 后续 exec/drive 由 agent 会话按 describe 实况处理
-    return want, ""
 
 
 def destroy_container(
@@ -800,35 +816,69 @@ def _requests_dir(project_root) -> Path:
     return Path(project_root) / ".fenix" / IV_DIRNAME / REQUESTS_DIRNAME
 
 
+def _place_request_signal(path: Path, payload: dict) -> bool:
+    """单槽信号原子「检查+占位+换入」；已有未消费信号（占位失败）→ False。
+
+    TOCTOU 修复（code-review item 81d1a7f3a73c，对齐 signals.py
+    request_admin_invoke 先例 item 546945dbaffb）：先 exists() 再
+    atomic_write_text 的两步之间无原子占位——并发双写方都通过检查后各自
+    os.replace 覆盖同一路径，后写者覆盖先写者，先返回 True 的请求被静默
+    丢弃。改为 O_CREAT|O_EXCL 占位创建做原子「检查+占位」，占位失败即
+    False；内容随后经 atomic_write_text（mkstemp+os.replace）换入。空占位
+    窗口对消费侧无害：_consume_signal 先 rename 后解析，空占位走损坏清理
+    分支照样 unlink，换入的完整内容下一扫描周期（1s 粒度）拾取，请求不丢。
+    占位成功后的换入失败按 inode 复核尽力清理自家占位后原样上抛（防零
+    字节占位顶住单槽一个扫描周期），对齐 signals.py 占位清理契约。
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    placeholder_ino = None
+    try:
+        # 经 fd 留存自家占位 inode（对齐 signals.py）：若走 close 后的
+        # path.stat()，占位已被消费侧 rename 走、他人 O_EXCL 重建时会记下
+        # 他人 inode，清理比对照样误删。
+        placeholder_ino = os.fstat(fd).st_ino
+        os.close(fd)
+        atomic_write_text(path, json.dumps(payload, ensure_ascii=False))
+        return True
+    except Exception:
+        # fstat/close/换入失败：按 inode 复核尽力 unlink 自家占位（避免
+        # 误删他人请求/占位），最后原样上抛。
+        if placeholder_ino is not None:
+            try:
+                if path.stat().st_ino == placeholder_ino:
+                    path.unlink()
+            except OSError:
+                pass
+        raise
+
+
 def write_trigger_request(project_root, spec: str, source: str = "dashboard") -> bool:
     """写入集成验证触发信号（done SPEC 追加轮）；已有未消费信号 → False。"""
-    p = _requests_dir(project_root) / TRIGGER_REQUEST_FILENAME
-    if p.exists():
-        return False
-    d = _requests_dir(project_root)
-    d.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(p, json.dumps({
-        "spec": str(spec),
-        "source": str(source),
-        "requested_at": _now_iso(),
-    }, ensure_ascii=False))
-    return True
+    return _place_request_signal(
+        _requests_dir(project_root) / TRIGGER_REQUEST_FILENAME,
+        {
+            "spec": str(spec),
+            "source": str(source),
+            "requested_at": _now_iso(),
+        },
+    )
 
 
 def write_stop_request(project_root, spec: str, round_no: int, operator: str = "user") -> bool:
     """写入轮次终止信号；已有未消费信号 → False。"""
-    p = _requests_dir(project_root) / STOP_REQUEST_FILENAME
-    if p.exists():
-        return False
-    d = _requests_dir(project_root)
-    d.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(p, json.dumps({
-        "spec": str(spec),
-        "round": int(round_no),
-        "operator": str(operator),
-        "requested_at": _now_iso(),
-    }, ensure_ascii=False))
-    return True
+    return _place_request_signal(
+        _requests_dir(project_root) / STOP_REQUEST_FILENAME,
+        {
+            "spec": str(spec),
+            "round": int(round_no),
+            "operator": str(operator),
+            "requested_at": _now_iso(),
+        },
+    )
 
 
 def _consume_signal(path: Path) -> "dict | None":

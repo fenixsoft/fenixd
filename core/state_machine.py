@@ -2345,18 +2345,21 @@ class StateMachine:
                     missing = True
                 else:
                     entry = specs[spec_name]
-                    refunded_raw = entry.get(field) or "[]"
-                    try:
-                        refunded = (
-                            json.loads(refunded_raw)
-                            if isinstance(refunded_raw, str)
-                            else []
-                        )
-                    except (json.JSONDecodeError, TypeError, ValueError,
-                            RecursionError):
-                        # 深嵌套损坏锚点值可抛 RecursionError（同
-                        # dd04a4b26bf0 口径），降级为空表不退款
-                        refunded = []
+                    refunded_raw = entry.get(field) or []
+                    if isinstance(refunded_raw, (list, tuple)):
+                        # 进程内直写形态可能是已解析的 list/tuple，直接采纳
+                        # （同 parse_env_exemptions 对 _env_exemptions 的宽容
+                        # 口径，code-review item 98a6a4421c88）；拷贝为 list
+                        # 防 tuple 不可 append、原对象被就地改写
+                        refunded = list(refunded_raw)
+                    else:
+                        try:
+                            refunded = json.loads(refunded_raw)
+                        except (json.JSONDecodeError, TypeError, ValueError,
+                                RecursionError):
+                            # 深嵌套损坏锚点值可抛 RecursionError（同
+                            # dd04a4b26bf0 口径），降级为空表不退款
+                            refunded = []
                     if not isinstance(refunded, list):
                         refunded = []
                     try:

@@ -24,7 +24,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { PageTitleBar } from '@/components/PageTitleBar';
 import { DshIconButton } from '@/components/DshIconButton';
 import type { Components, ExtraProps } from 'react-markdown';
-import type { AnchorHTMLAttributes, ComponentProps, ComponentType, ReactElement, ReactNode } from 'react';
+import type { AnchorHTMLAttributes, ComponentProps, ComponentType, KeyboardEvent as ReactKeyboardEvent, ReactElement, ReactNode } from 'react';
 
 // postHelpFeedback 不再被页面消费（revise-help-page-layout 2.3 反馈条移除），
 // services 层导出与后端 POST /api/help/feedback 端点保留不动（D4）
@@ -427,6 +427,19 @@ function buildHelpComponents(
   };
 }
 
+// fix b4b6a0746dbe：无 href 的可点击 <a> 不进 tab 序，键盘 Enter/Space 也不触发
+// onClick——键盘用户无法激活搜索结果/本页目录/上下篇导航。对齐 activities 页
+// anchorActivate 修复模式：调用点补 role="button"+tabIndex={0} 使其可聚焦，
+// 本助手补 keydown 激活；Space 须 preventDefault 防触发同时滚动页面
+function anchorActivate(handler: () => void) {
+  return (e: ReactKeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handler();
+    }
+  };
+}
+
 // ── 主组件 ──────────────────────────────────────────────────────────
 
 /** 目录菜单：语义 <ol>（2026-12-04 用户指令：不再显示「一、二、…」序号，
@@ -665,7 +678,12 @@ function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[
           {index && !hits.length && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchEmpty' })}</div>}
           {index && hits.map((hit) => (
             <div key={hit.meta.name} style={{ padding: '6px 4px', borderBottom: '1px solid var(--ant-color-border-secondary)' }}>
+              {/* 键盘可达（fix b4b6a0746dbe）：role/tabIndex/Enter+Space 激活
+                  同 anchorActivate 口径 */}
               <a
+                role="button"
+                tabIndex={0}
+                onKeyDown={anchorActivate(() => { onNavigate(hit.meta.name); setQuery(''); })}
                 onClick={(e) => { e.preventDefault(); onNavigate(hit.meta.name); setQuery(''); }}
                 style={{ color: 'var(--ant-color-link)', fontWeight: 600, cursor: 'pointer' }}
               >
@@ -673,7 +691,11 @@ function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[
               </a>
               {hit.sections.map((s) => (
                 <div key={`${hit.meta.name}#${s.anchor}`} style={{ marginTop: 2 }}>
+                  {/* 键盘可达（fix b4b6a0746dbe）：同 anchorActivate 口径 */}
                   <a
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={anchorActivate(() => { onNavigate(hit.meta.name, s.anchor || undefined); setQuery(''); })}
                     onClick={(e) => { e.preventDefault(); onNavigate(hit.meta.name, s.anchor || undefined); setQuery(''); }}
                     style={{ color: 'var(--ant-color-link)', cursor: 'pointer', fontSize: 12 }}
                   >
@@ -735,7 +757,12 @@ function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 12, lineHeight: 1.8 }}>
       {headings.map((h: HelpHeading) => (
         <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0, paddingTop: 2, paddingBottom: 2 }}>
+          {/* 键盘可达（fix b4b6a0746dbe）：role/tabIndex/Enter+Space 激活
+              同 anchorActivate 口径 */}
           <a
+            role="button"
+            tabIndex={0}
+            onKeyDown={anchorActivate(() => jump(h.id))}
             onClick={(e) => { e.preventDefault(); jump(h.id); }}
             style={{
               cursor: 'pointer',
@@ -779,8 +806,12 @@ function PrevNextNav({ docs, currentDoc, onDocChange }: {
   const item = (d: HelpDocMeta | null, dir: 'prev' | 'next') => {
     if (!d) return <div style={{ flex: 1 }} />;
     const isPrev = dir === 'prev';
+    // 键盘可达（fix b4b6a0746dbe）：上下篇两个渲染点共用，role/tabIndex/Enter+Space 激活同 anchorActivate 口径
     return (
       <a
+        role="button"
+        tabIndex={0}
+        onKeyDown={anchorActivate(() => onDocChange(d.name))}
         onClick={(e) => { e.preventDefault(); onDocChange(d.name); }}
         style={{
           flex: 1, cursor: 'pointer', minWidth: 0,

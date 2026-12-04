@@ -110,6 +110,13 @@ const USER_SCOPE = 'user';
 // 新增项目级页签时同步登记此集合（QUALITY: code-review item 66123be10772）。
 const PROJECT_ONLY_KEYS = new Set(['self-review', 'project-profile', 'hook']);
 
+// 设置页缺省页签单源（code-review item 268abcb44002）：'llm' 是全站统一缺省
+// 哨兵而非菜单序位（菜单首项为 interface，二者无关联）——原字面量散布五处
+// （initialTabFromUrl 缺省/非法与项目级无护航两处回落、handleScopeSelect 切回
+// 用户级回落两处、syncTabToHash 删除哨兵），漏改一处即回落页签与 URL 回写
+// 哨兵不一致；现单点声明，五消费点统一取用。
+const DEFAULT_SETTINGS_TAB = 'llm';
+
 function decodeScopeValue(value: string): { scope: 'user' | 'project'; project?: string } {
   if (value.startsWith('project:')) {
     return { scope: 'project', project: value.slice('project:'.length) };
@@ -125,14 +132,14 @@ function decodeScopeValue(value: string): { scope: 'user' | 'project'; project?:
 // 仅首屏取值：state 惰性初始化只消费一次，此后作用域由受控 Select 驱动
 // （切档带丢弃确认弹窗），URL 不回写、不参与后续状态流转。
 // 首屏页签预选（2026-11-30 用户需求：自动更新换装后整页刷新，落回
-// 「自动更新」页签而非首签，免一次手点）。hash 路由，query 位于
+// 「自动更新」页签而非缺省页签，免一次手点）。hash 路由，query 位于
 // location.hash 的 '?' 之后（读法同 activities 页 initialTab 先例）；
-// 仅接受已知页签键，缺省/非法回落 'llm'（首签）。仅首屏取值：state
+// 仅接受已知页签键，缺省/非法回落 DEFAULT_SETTINGS_TAB（缺省页签）。仅首屏取值：state
 // 惰性初始化只消费一次，此后由受控 Menu 点击驱动（与 initialScope 同口径）。
 // 深链页签白名单运行时派生（code-review items 99195c79f553/6bed7ed98194）：
 // 旧手写清单与菜单键集合复制漂移，漏登记 quality/system/self-evolution/arbiter
 // 四个 BASE_MENU_ITEMS 既有页签——?tab=<键> 深链/刷新被 initialTabFromUrl 误判
-// 非法回落首签，「刷新落回同页签」对这四页静默失效。现与下方 menuItems 构造
+// 非法回落缺省页签，「刷新落回同页签」对这四页静默失效。现与下方 menuItems 构造
 // 同源派生（菜单键 + 项目级三键 + 运行时追加的 update 页签），后续新增页签
 // 只要登记 BASE_MENU_ITEMS / PROJECT_ONLY_KEYS 或 menuItems.push 即自动进白名单。
 const SETTING_TAB_KEYS = [
@@ -144,24 +151,26 @@ const SETTING_TAB_KEYS = [
 function initialTabFromUrl(): string {
   const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
   const tab = q.get('tab');
-  if (!tab || !(SETTING_TAB_KEYS as readonly string[]).includes(tab)) return 'llm';
+  if (!tab || !(SETTING_TAB_KEYS as readonly string[]).includes(tab)) {
+    return DEFAULT_SETTINGS_TAB;
+  }
   // 项目级页签须有 project 深链护航（code-review item 6a5245524ae3）：仅
   // ?tab=<项目级键> 而无 ?project= 进入时，作用域落用户级、左菜单不含该
-  // 页签、右栏面板 project 门禁不渲染——空白内容区且选中态悬空；回落首签。
+  // 页签、右栏面板 project 门禁不渲染——空白内容区且选中态悬空；回落缺省页签。
   // 带 ?project= 的深链组合不受影响，项目级页签照常生效。
-  if (PROJECT_ONLY_KEYS.has(tab) && !q.get('project')) return 'llm';
+  if (PROJECT_ONLY_KEYS.has(tab) && !q.get('project')) return DEFAULT_SETTINGS_TAB;
   return tab;
 }
 
 // 页签键 → hash query 回写（code-review item 6a5245524ae3）：Menu onClick
 // 与 handleScopeSelect 页签回落共用此唯一实现；replaceState 不加历史项，
-// query 段重建保住既有参数（project），'llm' 即删除 tab 键（首签不占参）。
+// query 段重建保住既有参数（project），缺省页签即删除 tab 键（缺省页签不占参）。
 function syncTabToHash(key: string): void {
   try {
     const h = window.location.hash || '';
     const q = h.split('?')[1] || '';
     const p = new URLSearchParams(q);
-    if (key === 'llm') { p.delete('tab'); } else { p.set('tab', key); }
+    if (key === DEFAULT_SETTINGS_TAB) { p.delete('tab'); } else { p.set('tab', key); }
     const qs = p.toString();
     const base = h.split('?')[0] || '#/settings';
     window.history.replaceState(null, '', base + (qs ? `?${qs}` : ''));
@@ -320,10 +329,10 @@ export default function SettingsPage() {
     setVerifyFocusSignal(0);
     // 项目级页签仅项目级存在：切回用户级时不能停留在已消失的页签上
     if (nextScope === 'user' && PROJECT_ONLY_KEYS.has(activeKey)) {
-      setActiveKey('llm');
+      setActiveKey(DEFAULT_SETTINGS_TAB);
       // 回落页签同步回写 ?tab=（code-review item 6a5245524ae3）：URL 残留
       // 项目级页签键时，刷新经 initialTabFromUrl 会复现同一悬空态
-      syncTabToHash('llm');
+      syncTabToHash(DEFAULT_SETTINGS_TAB);
     }
   };
 
@@ -896,7 +905,7 @@ export default function SettingsPage() {
                       setActiveKey('project-profile');
                       // hash query 回写 ?tab=project-profile（item 60996ba1d3a6）：
                       // 与 Menu onClick、作用域回落同口径——不回写则 URL 停留旧
-                      // tab 值，刷新按残留旧值落页（旧值非法/无护航时回落首签）
+                      // tab 值，刷新按残留旧值落页（旧值非法/无护航时回落缺省页签）
                       syncTabToHash('project-profile');
                       setVerifyFocusSignal(Date.now());
                     }}

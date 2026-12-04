@@ -188,6 +188,13 @@ export default function ClaudeOutputPane({
   const intl = useIntl();
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [totalEvents, setTotalEvents] = useState(0);
+  // events 列表镜像 ref（code-review item 9922a003f928）：供 SSE 增量分支在
+  // setEvents 之外纯计算去重后的实际追加条数（appended），使 updater 恢复纯
+  // 函数、移除 updater 内侧写闭包变量的 React 约定外副作用。镜像在每处
+  // events 写入点同步推进（见各 setEvents 调用点），响应分支读取时恒为最新
+  // 已写入列表——新增 events 写入点 MUST 同步推进本镜像，否则增量记账会对
+  // 过期基线误判重叠。快照路径整体替换会顺带重锚 totalEvents，镜像偏差自愈。
+  const eventsRef = useRef<RunEvent[]>([]);
   // 最近一次 run status（与 onRunStatus 上报同源记录）：空态分支据其区分
   // 「已终态但零事件」与「等待输出」（code-review item 97dcdc581245）
   const [runStatus, setRunStatus] = useState('');
@@ -238,6 +245,17 @@ export default function ClaudeOutputPane({
     };
   }, []);
 
+  // 响应币值守卫统一谓词（code-review item 89283fed0701）：「已挂载 + runId/
+  // project 与请求时捕获值一致」的三重守卫原先在 loadTail/loadOlder/loadPrompt
+  // 及 SSE 各回调逐字重复十余处，收敛为单一谓词统一口径——后续新增守卫维度
+  // （如 projectKey）只改此处，不再逐点同步防口径漂移。仅读 ref，useCallback
+  // 空依赖下引用恒定，可安全列入各回调依赖。
+  const isCurrentRequest = useCallback(
+    (reqRunId: string, reqProject: string) =>
+      isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject,
+    [],
+  );
+
   // status 上报统一入口：向本组件同步记录一份，供空态分支判断 run 是否已终态
   const reportStatus = useCallback(
     (status: string) => {
@@ -259,6 +277,7 @@ export default function ClaudeOutputPane({
     // 是单调派发计数器，保持递增即可排序新 run 各快照的先后）；loadingMore
     // 复位防上一 run 在途分页响应不再匹配 reqRunId 时「加载更早事件」永久 loading。
     setRunStatus('');
+    eventsRef.current = [];
     setEvents([]);
     setTotalEvents(0);
     setError('');
@@ -286,9 +305,10 @@ export default function ClaudeOutputPane({
         // 过期快照（item e6c332a1dc8f）：更新的重同步快照已落地时整包丢弃，
         // 防止整体替换回退列表
         if (snapSeq <= tailSnapAppliedRef.current) return;
-        if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+        if (isCurrentRequest(reqRunId, reqProject)) {
           tailSnapAppliedRef.current = snapSeq;
-          setEvents(data.events || []);
+          eventsRef.current = data.events || [];
+          setEvents(eventsRef.current);
           setTotalEvents(data.total_events || 0);
           setError('');
           reportStatus(data.status || '');
@@ -298,7 +318,7 @@ export default function ClaudeOutputPane({
         // 重同步快照已落地时，初载迟到失败不再 setError 把已加载界面打成「加载
         // 失败」，与成功路径整包丢弃口径一致
         if (snapSeq <= tailSnapAppliedRef.current) return;
-        if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+        if (isCurrentRequest(reqRunId, reqProject)) {
           setError(e instanceof Error ? e.message : String(e));
         }
       } finally {
@@ -306,7 +326,7 @@ export default function ClaudeOutputPane({
         // 跨项目同名 run 切换后，旧 run 迟到的初载 finally 若只按 runId 宽口径，
         // 会提前复位新 run 仍在途请求的 loading（界面闪「等待输出…」空态）；新
         // run 初载自身的 finally 会复位 loading，此处收窄不关闭复位路径
-        if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+        if (isCurrentRequest(reqRunId, reqProject)) {
           setLoading(false);
         }
       }
@@ -345,16 +365,19 @@ export default function ClaudeOutputPane({
         // 丢弃分支与写回分支同款三重币值守卫（code-review item 55aad362be13）：
         // 无 key 复用实例切 run（或跨项目同名 run）后，旧 run 迟到的分页响应
         // 即使注定丢弃，也不再给正在看新 run 的用户弹无关提示，静默丢弃
-        if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+        if (isCurrentRequest(reqRunId, reqProject)) {
           message.info(intl.formatMessage({ id: 'claudeMsg.outputPane.loadOlderSuperseded' }));
         }
         return;
       }
-      if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+      if (isCurrentRequest(reqRunId, reqProject)) {
         setTotalEvents(data.total_events || 0);
         reportStatus(data.status || '');
         const older = prependWithoutOverlap(data.events || [], events);
         if (older.length > 0) {
+          // 前置拼接同步推进 events 镜像（item 9922a003f928）：分页结果整体
+          // 前插，updater 保持纯函数，镜像在入队前按同一结果推进
+          eventsRef.current = [...older, ...eventsRef.current];
           setEvents((prev) => [...older, ...prev]);
         } else if (events.length < (data.total_events || 0)) {
           // 零进展提示（code-review item 1717797b5fc1）：快进流下后端窗口整体
@@ -370,7 +393,7 @@ export default function ClaudeOutputPane({
       // 失败提示与丢弃分支同款三重币值守卫（code-review item d5c8945afdd2）：
       // 无 key 复用实例切 run 后，旧 run 迟到的失败分页不再给新 run 语境弹
       // 「加载更早事件失败」，静默降级 console.error
-      if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+      if (isCurrentRequest(reqRunId, reqProject)) {
         message.error(intl.formatMessage(
           { id: 'claudeMsg.outputPane.loadOlderFailed' },
           { error: e instanceof Error ? e.message : String(e) },
@@ -382,11 +405,11 @@ export default function ClaudeOutputPane({
       // 会误重置新一次点击触发的 loadingMore（按钮 loading 提前消失）；切 run
       // 场景的复位已由 [runId, project] effect 无条件兜底（item 97dcdc581245），
       // 此处收窄不关闭重置路径
-      if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+      if (isCurrentRequest(reqRunId, reqProject)) {
         setLoadingMore(false);
       }
     }
-  }, [runId, project, tail, events, loadingMore, intl]);
+  }, [runId, project, tail, events, loadingMore, intl, isCurrentRequest]);
 
   // run watch 注册移入 SSE onmessage 的 hello 分支（需要服务端分配的连接 cid）
 
@@ -401,17 +424,17 @@ export default function ClaudeOutputPane({
     setPromptError('');
     try {
       const data = await getRunPrompt(reqRunId, reqProject);
-      if (!isMountedRef.current || activeRunIdRef.current !== reqRunId || activeProjectRef.current !== reqProject) return;
+      if (!isCurrentRequest(reqRunId, reqProject)) return;
       setPromptData(data);
     } catch (e) {
-      if (!isMountedRef.current || activeRunIdRef.current !== reqRunId || activeProjectRef.current !== reqProject) return;
+      if (!isCurrentRequest(reqRunId, reqProject)) return;
       setPromptError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (isMountedRef.current && activeRunIdRef.current === reqRunId && activeProjectRef.current === reqProject) {
+      if (isCurrentRequest(reqRunId, reqProject)) {
         setPromptLoading(false);
       }
     }
-  }, [runId, project]);
+  }, [runId, project, isCurrentRequest]);
 
   const openPrompt = useCallback(() => {
     // 重开先清上一轮内容态，让 loading 态接管（旧 run 内容不闪现）
@@ -470,12 +493,7 @@ export default function ClaudeOutputPane({
           await registerRunWatch(runId, project, cid);
           return;
         } catch (e) {
-          if (
-            attempt >= MAX_WATCH_RETRIES ||
-            !isMountedRef.current ||
-            activeRunIdRef.current !== runId ||
-            activeProjectRef.current !== project
-          ) {
+          if (attempt >= MAX_WATCH_RETRIES || !isCurrentRequest(runId, project)) {
             console.error('Failed to register run watch:', e);
             return;
           }
@@ -498,6 +516,19 @@ export default function ClaudeOutputPane({
           if (watchRetryDisposed) return;
         }
       }
+    };
+
+    // events 镜像推进 + 实际追加条数纯计算（code-review item 9922a003f928）：
+    // setEvents updater 必须保持纯函数（并发特性重放下幂等），实际追加条数
+    // 改在入队前对 eventsRef 纯计算——镜像在各 events 写入点同步推进，此处
+    // 与 hello 重同步共用同一 appendWithoutOverlap 去重口径，同批重复投递
+    // 背靠背到达时仍按最新基线剔除（重复批 total 不动，item a36d72e0b207）。
+    const syncEventsAppend = (incoming: RunEvent[]): number => {
+      const newer = appendWithoutOverlap(incoming, eventsRef.current);
+      if (newer.length > 0) {
+        eventsRef.current = [...eventsRef.current, ...newer];
+      }
+      return newer.length;
     };
 
     eventSource.onmessage = (ev: MessageEvent) => {
@@ -527,7 +558,7 @@ export default function ClaudeOutputPane({
           // 复查守卫（code-review item 17960548f21d）：注册重试耗尽返回，或等待
           // 退避期间已卸载/切 run 时，不再发起尾部重拉——响应侧虽有币值守卫兜底
           // 不会污染状态，但明知实例已失效仍发请求只产生无效流量
-          if (!isMountedRef.current || activeRunIdRef.current !== runId || activeProjectRef.current !== project) {
+          if (!isCurrentRequest(runId, project)) {
             return;
           }
           // 注册后重拉一次尾部：兜底「run 在 watch 注册前已结束」或「SSE 断线
@@ -539,7 +570,7 @@ export default function ClaudeOutputPane({
           try {
             const data = await getRunTail(runId, project, tail);
             if (snapSeq <= tailSnapAppliedRef.current) return; // 过期快照，丢弃
-            if (isMountedRef.current && activeRunIdRef.current === runId && activeProjectRef.current === project) {
+            if (isCurrentRequest(runId, project)) {
               tailSnapAppliedRef.current = snapSeq;
               setTotalEvents(data.total_events || 0);
               // 重拉成功即脱离错误态（code-review item ccb026b72fe7）：初载
@@ -548,6 +579,9 @@ export default function ClaudeOutputPane({
               setError('');
               reportStatus(data.status || '');
               const newerEvents = data.events || [];
+              // 镜像与下方 updater 同一去重口径（item 9922a003f928）：入队前
+              // 对镜像纯计算推进，updater 保持纯函数不变
+              syncEventsAppend(newerEvents);
               setEvents((prev) => {
                 const newer = appendWithoutOverlap(newerEvents, prev);
                 return newer.length > 0 ? [...prev, ...newer] : prev;
@@ -572,9 +606,10 @@ export default function ClaudeOutputPane({
             try {
               const data = await getRunTail(runId, project, tail);
               if (snapSeq <= tailSnapAppliedRef.current) return; // 过期快照，丢弃
-              if (isMountedRef.current && activeRunIdRef.current === runId && activeProjectRef.current === project) {
+              if (isCurrentRequest(runId, project)) {
                 tailSnapAppliedRef.current = snapSeq;
-                setEvents(data.events || []);
+                eventsRef.current = data.events || [];
+                setEvents(eventsRef.current);
                 setTotalEvents(data.total_events || 0);
                 // 重拉成功清错误态（code-review item ccb026b72fe7，同 hello 重同步）
                 setError('');
@@ -590,13 +625,14 @@ export default function ClaudeOutputPane({
           // 边界可能向同一连接重复投递同批事件（服务端广播与重拉竞态），直接
           // 追加会让同一条事件重复渲染且 total 双计。与 hello 重同步共用
           // appendWithoutOverlap 对界核心，只把真正新增的尾部追加进来。
-          // appended 用本批闭包变量传给下方 totalEvents updater——updater 必须
-          // 是纯函数（StrictMode/并发重放会在其中顺手 setState 双计），React 按
-          // 入队顺序执行同批 updater，此处重放时 prev 不变、结果幂等。
-          let appended = 0;
+          // appended 在 setEvents 之前对镜像 ref 纯计算（code-review item
+          // 9922a003f928）：updater 恢复纯函数、不再侧写闭包变量——并发特性下
+          // updater 可能以不同 prev 多次调用，闭包变量只保留最后一次结果，与
+          // totalEvents 记账是约定外的脆弱耦合；镜像在各 events 写入点同步
+          // 推进，本批重复投递背靠背到达时也按最新基线剔除记账。
+          const appended = syncEventsAppend(incoming);
           setEvents((prev) => {
             const newer = appendWithoutOverlap(incoming, prev);
-            appended = newer.length;
             return newer.length > 0 ? [...prev, ...newer] : prev;
           });
           // 增量同步推进总数（code-review item 7ae6c2b659c2）：watcher 的

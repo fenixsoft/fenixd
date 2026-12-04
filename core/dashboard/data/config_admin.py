@@ -17,6 +17,8 @@ import yaml
 from core.pm_engine.budget import (
     DEFAULT_IMPL_RUN_BUDGET,
     IMPL_RUN_BUDGET_MAX_DEFAULT,
+    clamp_impl_run_budget,
+    effective_impl_budget_max,
     resolve_impl_run_budget_max,
 )
 
@@ -273,6 +275,16 @@ def _echo_agents_view(config: dict) -> dict:
     out["impl_run_budget_max"] = resolve_impl_run_budget_max(
         agents_section.get("impl_run_budget_max")
     )
+    # code-review item 6f1adde85f18：实现尝试预算回显经运行时夹紧归一（与闸门
+    # _impl_run_budget / 摘要 summary 同一纯函数 clamp_impl_run_budget，上限经
+    # effective_impl_budget_max 与闸门 _impl_budget_max 同源）——手工编辑越界值
+    # 回显夹紧值、缺失/非法回退缺省（缺省兜底同样经上限夹紧，与闸门 or 链同款），
+    # 不再展示运行时永不生效的原始值（对齐上方 impl_run_budget_max 经归一化
+    # 回显的既有范式；_echo_agents_int_keys 对真 int 原样透传，越界原始值在此覆盖）
+    _budget_max = effective_impl_budget_max(config)
+    out["impl_run_budget"] = clamp_impl_run_budget(
+        agents_section.get("impl_run_budget"), _budget_max
+    ) or clamp_impl_run_budget(DEFAULT_IMPL_RUN_BUDGET, _budget_max)
     # add-token-budget-escalation-tiers 3.4：预算近满收敛阈值回显（浮点 (0,1]，
     # 缺省关闭 = None）——合法值原样回显，非法值（bool/越界/非数值）回退 None
     # 不展示运行时永不生效的原始值（对齐 impl_run_budget_max 经归一化回显的

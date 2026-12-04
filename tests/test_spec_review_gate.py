@@ -156,7 +156,8 @@ class TestReviewingTransitions(unittest.TestCase):
 
     def test_all_statuses_contains_reviewing(self):
         self.assertIn(SpecStatus.REVIEWING, SpecStatus.ALL)
-        self.assertEqual(len(SpecStatus.ALL), 11)
+        # INTEGRATING 随 add-integration-verify 工位集成车道入列，全量态 12。
+        self.assertEqual(len(SpecStatus.ALL), 12)
 
     def test_gate_transitions_excludes_reviewing(self):
         """Gate escape-hatch MUST NOT include reviewing."""

@@ -263,7 +263,9 @@ const markdownComponents = {
 };
 
 export function Markdown({ children, className, breaks = false }: MarkdownProps) {
-  const content = normalizeInlineCodeFences(String(children ?? ''));
+  // 全文正则归一化随 children memo 化，与下方 remarkPlugins/rehypePlugins/components
+  // 口径对齐，避免流式逐 token 重渲染时每次全量重跑（code-review item 75cf0b8a0f24）
+  const content = useMemo(() => normalizeInlineCodeFences(String(children ?? '')), [children]);
   const remarkPlugins = useMemo(
     () =>
       (breaks

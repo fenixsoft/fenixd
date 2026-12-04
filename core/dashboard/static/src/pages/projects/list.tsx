@@ -60,6 +60,7 @@ import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/components/markdown-shared';
 import { getSpecDetail, getSpecs } from '@/services/dashboard';
 import { takeSpecsPrefetch } from '@/hooks/useSpecsPrefetch';
+import { isEnLocale } from '@/utils/format';
 // 宿主对齐状态色单源（theme.ts；DESIGN.md「宿主对齐基线」）
 // dashboard-dark-theme 4.2：theme.ts 常量消费改引 global.less 主题 CSS 变量
 // （值源 theme.ts 档位镜像：浅档与原字面值逐字节一致、深档=D2 映射；var()
@@ -1475,7 +1476,10 @@ function DevTab({
                 ) : null}
                 {runCurrent ? (
                   <Typography.Text type="warning" style={{ marginLeft: 4 }}>
-                    {t('projects.list.runInProgressList', { list: runCurrent.join('、') })}
+                    {/* 枚举分隔符随语言取值（zh 顿号、en 半角逗号），判别消费
+                        utils/format.ts isEnLocale 单源（code-review item
+                        4d8de952c579），同 detail.tsx runInProgressList 同款 */}
+                    {t('projects.list.runInProgressList', { list: runCurrent.join(isEnLocale() ? ', ' : '、') })}
                   </Typography.Text>
                 ) : null}
                 {runActive ? (
@@ -1608,7 +1612,19 @@ function DevTab({
                 <span
                   key={c.key}
                   data-testid={`status-chip-${c.key}`}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onStatusListChange(c.key === 'all' || active ? [] : [c.key])}
+                  onKeyDown={(e) => {
+                    // 键盘可达（code-review item 326ef853163e）：Enter/Space 合成
+                    // 点击触发同一筛选切换，口径对齐同文件 SpecInfoIcon（item
+                    // 76dae8db925f）/PriorityCell（item 3ff7b6d80f6f）先例——chips
+                    // 是移动筛选区唯一键盘不可达交互点（⋮ 菜单走 antd Button 自带）
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}
                   style={{
                     flex: '0 0 auto',
                     height: 30,

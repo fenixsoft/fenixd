@@ -108,13 +108,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--docs-dir", default=str(DOCS_DIR), help="帮助文档目录（默认仓库内 docs/help）")
     args = parser.parse_args(argv)
     docs_dir = Path(args.docs_dir)
+    # 写盘/校验路径与收集口径同源：都从 docs_dir 派生（默认 docs_dir=DOCS_DIR
+    # 时即模块常量 LLMS_TXT），注入 --docs-dir 不会越界改写仓库内文件。
+    llms_txt = docs_dir / "llms.txt"
     content = generate(docs_dir)
     if args.check:
-        if not LLMS_TXT.exists() and LLMS_TXT == docs_dir / "llms.txt":
-            print("--check 失败：docs/help/llms.txt 不存在（先运行生成模式入库）")
+        if not llms_txt.exists():
+            print(f"--check 失败：{llms_txt} 不存在（先运行生成模式入库）")
             return 2
         try:
-            existing = LLMS_TXT.read_text(encoding="utf-8")
+            existing = llms_txt.read_text(encoding="utf-8")
         except OSError as exc:
             print(f"--check 失败：llms.txt 读取失败: {exc}")
             return 2
@@ -129,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print("llms.txt --check: 与文档全集不一致（运行 python3 scripts/gen_llms_txt.py 重新生成）")
         return 1
-    LLMS_TXT.write_text(content, encoding="utf-8")
+    llms_txt.write_text(content, encoding="utf-8")
     n = content.count("\n- [")
     print(f"llms.txt 已生成：{n} 条索引")
     return 0

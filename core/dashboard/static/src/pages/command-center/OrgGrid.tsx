@@ -573,7 +573,11 @@ function LaneCard({
   const badge = laneBadge(card.status);
   const activity = activityLineState(card);
   const working = card.status === 'working';
-  const IconComp = LANE_ICONS[card.lane] ?? FileUnknownOutlined;
+  // 自有键判定隔离原型链（同 shared.laneLabel，code-review item 9a893bc1068a）：
+  // 继承键取值非 undefined，裸索引 ?? 兜底不生效会以非组件值渲染崩溃
+  const IconComp = Object.prototype.hasOwnProperty.call(LANE_ICONS, card.lane)
+    ? LANE_ICONS[card.lane]
+    : FileUnknownOutlined;
   return (
     <div
       style={{
