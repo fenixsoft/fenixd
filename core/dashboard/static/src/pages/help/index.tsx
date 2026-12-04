@@ -727,10 +727,12 @@ function DocToc({ content, onJump }: { content: string; onJump?: (anchor: string
     if (onJump) onJump(anchor);
     else scrollToAnchor(anchor);
   };
+  // 条目 li 上下各 +2px 间距（revise-help-page-layout 2.2：右栏 TOC 密度微调，
+  // 内联样式与组件既有风格一致）
   const list = (
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 12, lineHeight: 1.8 }}>
       {headings.map((h: HelpHeading) => (
-        <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0 }}>
+        <li key={h.id} style={{ paddingLeft: h.level === 3 ? 12 : 0, paddingTop: 2, paddingBottom: 2 }}>
           <a
             onClick={(e) => { e.preventDefault(); jump(h.id); }}
             style={{
