@@ -1,0 +1,1 @@
+你在fenix项目中立项M3的内容。注意：1.要求fenix与playgroup不能强耦合，fenix要保持独立。2.立项后，该spec要有一个测试任务，实际使用playgroup的win工位，让我能在该spec的GUI中实际观察到具体工作。
