@@ -1172,6 +1172,15 @@ class SummaryIndex:
         # 归档清单快照（add-archive-state-migration D4）：签名变化才重新解析
         self._arch_sigs: dict = {}
         self._arch_snapshot: dict = {}
+        # /api/specs 温读响应级复用槽（fix-dashboard-page-load-performance D1）：
+        # key=项目根规范串 → {"sig": 聚合签名, "body": 序列化响应字节}。单槽
+        # 足够（签名翻变即整体替换，无多版本共存需求，与 overview 单槽同款
+        # 论证）；缺省 page 形态一项目至多 ~700KB × 项目数，内存量级可接受。
+        self._warm_resp: dict = {}
+        # /api/overview 签名组件槽（fix-dashboard-page-load-performance D2）：
+        # key=项目根规范串 → {"sig": 槽内聚合签名, "probe": project_signature
+        # 探针基线}。探针未变直接复用聚合签名，免每请求重付 per-spec 聚合。
+        self._ov_sig: dict = {}
 
     def _lock_for(self, key: str) -> threading.RLock:
         """按项目 key 取槽锁（fix-specs-api-latency D2）。
@@ -1487,8 +1496,69 @@ class SummaryIndex:
                 [("state", state_sig), ("arch", arch_sig), ("runs", all_runs), ("specs", per_spec)]
             )
 
+    def warm_specs_response(self, proot) -> tuple:
+        """温读复用探针：签名未变 → 复用槽内缓存响应字节（D1 响应级复用）。
 
-# ── SPEC 生命周期时间轴 ──────────────────────────────────────────
+        槽锁内原子完成「同键集探针 + 缓存比对」：``invalidation_signature()``
+        与缓存条目的聚合签名同键同构（RLock 可重入，同槽重入不死锁），探针
+        未变 ⇒ 上轮响应产物仍精确对应当前磁盘状态（失效键集完整性由摘要
+        缓存同一契约保证），直接复用免重算/免重序列化。返回三元组：
+
+        - ``(sig, body, True)``——探针未变且缓存命中，消费方直发 body；
+        - ``(sig, None, False)``——签名可得但无缓存/已翻变，消费方走既有
+          ``get_with_signature()`` 全趟并 ``warm_put`` 回填；
+        - ``(None, None, False)``——签名不可得（STATE/清单 stat 失败窗口），
+          消费方降级无条件 200 路径（宁缺不假）。
+        """
+        proot = Path(proot)
+        key = str(proot.resolve())
+        with self._lock_for(key):
+            sig = self.invalidation_signature(proot)
+            if sig is None:
+                return None, None, False
+            entry = self._warm_resp.get(key)
+            if entry is not None and entry["sig"] == sig:
+                return sig, entry["body"], True
+            return sig, None, False
+
+    def warm_put(self, proot, sig, body) -> None:
+        """回填温读响应槽（消费方全趟重建后调用；以本次聚合签名为键，幂等）。
+
+        并发回填最坏后写覆盖前写（两线程同 sig 重复写同一内容 / 更新数据
+        后写覆盖），无正确性面。槽内单条目：翻变即整体替换。
+        """
+        proot = Path(proot)
+        key = str(proot.resolve())
+        with self._lock_for(key):
+            self._warm_resp[key] = {"sig": sig, "body": body}
+
+    def overview_slot_signature(self, proot) -> "str | None":
+        """/api/overview 签名组件复用：探针未变直接复用槽内聚合签名（D2）。
+
+        探针基线 = ``project_signature``（STATE/归档清单/spec/changes 树/
+        runs 树/项目级与用户级 config 的整树扫描签名）——覆盖 project_summary
+        （overview 响应取数源：STATE 条目 + runs 元数据 + 场景计数 + config
+        预算）的全部文件来源；探针未变 ⇒ overview 响应数据源未变 ⇒ 缓存聚合
+        签名仍精确（聚合签名键集是探针源集的**超集**——verify-progress/
+        regression 等也参与聚合，宁多勿漏方向，无假 304）。探针翻变或无缓存
+        → ``get_with_signature()`` 重算并回填（增量失效语义保留）。
+
+        返回 None = 签名不可得（消费方降级不协商，宁缺 304 不假 304）。
+        """
+        from .signature import project_signature
+
+        proot = Path(proot)
+        key = str(proot.resolve())
+        with self._lock_for(key):
+            probe = project_signature(proot)
+            entry = self._ov_sig.get(key)
+            if entry is not None and entry["probe"] == probe:
+                return entry["sig"]
+            _, sig = self.get_with_signature(proot)
+            if sig is None:
+                return None
+            self._ov_sig[key] = {"sig": sig, "probe": probe}
+            return sig
 
 # 生命周期序与回退判定以 timeline._LIFECYCLE_ORDER 为唯一权威源（含 blocked=8
 # 侧挂态与未登记状态按前向处理），本文件不重复登记序表；时间轴数据经门面

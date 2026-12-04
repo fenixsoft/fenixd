@@ -96,7 +96,20 @@ def _sig_overview(s, q, m):
         if not p.get("exists"):
             continue
         proot = Path(p["path"])
-        parts.append(_sig.project_signature(proot))
+        # 项目数据源签名组件复用 SummaryIndex 槽内聚合（fix-dashboard-page-
+        # load-performance D2）：project_signature 探针未变 → 直接复用槽内
+        # 聚合签名（与 /api/specs 同槽同源，免每请求重付聚合哈希）；探针翻变
+        # → get_with_signature 重算回填。槽签名不可得（None）时回退
+        # project_signature 直算（宁缺不假，降级纪律同构）。
+        slot_sig = None
+        summary_index = getattr(s.server, "summary_index", None)
+        if summary_index is not None:
+            try:
+                slot_sig = summary_index.overview_slot_signature(proot)
+            except Exception:  # noqa: BLE001 —— 签名降级面（同 _route_etag 纪律）
+                logger.exception("overview 槽签名复用失败，回退 project_signature")
+                slot_sig = None
+        parts.append(slot_sig if slot_sig is not None else _sig.project_signature(proot))
         # daemon/托管态探针的 TTL memo 值直接参与哈希（宁多勿漏）：memo 翻转
         # 必须翻转 ETag，否则概览 daemon/hosting 列假 304
         parts.append(dashboard_data.daemon_health(proot))
@@ -313,6 +326,9 @@ def _get_events(s, p, q, m):
 
 def _get_alerts(s, p, q, m):
     s._json(s._api_alerts(q))
+
+def _get_alerts_count(s, p, q, m):
+    s._json(s._api_alerts_count(q))
 
 def _get_chain(s, p, q, m):
     s._json(s._api_chain(q))
@@ -734,6 +750,11 @@ _API_GET_ROUTES = [
     ("regex", r"^/api/runs/(.+)$",     _get_runs_watch),
     ("exact", "/api/events",           _get_events),
     ("exact", "/api/alerts",           _get_alerts, _sig_alerts),
+    # 徽标轻量计数端点（fix-dashboard-page-load-performance D5）：解析主体与
+    # _api_alerts 同源（alert_routes mixin 单点复用 _aggregatable_projects/
+    # alerts_overview），响应 {"count": n} ≤1KB——1KB 体协商无收益，不挂
+    # ETag 签名（3 元组条目，设计明示）。
+    ("exact", "/api/alerts/count",     _get_alerts_count),
     # 处置链只读视图（add-escalation-chain-admin-arbiter 5.2，GET 无副作用；
     # 人观测频率页面，未挂 ETag 签名——3 元组条目，_dispatch_table 容错解包）
     ("exact", "/api/chain",            _get_chain),
@@ -1628,6 +1649,16 @@ class H0BaseMixin:
         body = json.dumps(
             payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         ).encode("utf-8")
+        self._send_json_body(body, status)
+
+    def _send_json_body(self, body: bytes, status: int = 200):
+        """已序列化 JSON 字节的统一写出通道（_json 的发送半程单点）。
+
+        _json（现算现序列化）与温读复用路径（fix-dashboard-page-load-
+        performance D1：槽内缓存字节直发，免重序列化）共用本通道——响应头
+        纪律（ETag 消费/Content-Type/Cache-Control/X-Bundle-Rev/gzip/
+        Content-Length/close_connection）单源，缓存直发与现算路径逐字节同构。
+        """
         self._mark_response_started()
         self.send_response(status)
         # 条件请求通道（add-dashboard-paging-and-etag 1.2）：200 成功响应附带

@@ -451,3 +451,58 @@ class TestSummaryIndexSlotsAndSignature:
             f"聚合段产生 {calls['during_combine']} 次新 stat："
             "签名未完全复用本轮内存签名集"
         )
+
+
+class TestWarmResponseSlot:
+    """槽内温读响应缓存与 overview 槽签名复用（fix-dashboard-page-load-performance 1.3）。
+
+    /api/specs 响应级复用（D1）与 /api/overview 签名组件复用（D2）的槽内
+    翻变回退单测：handler 层守卫在 test_specs_api_perf_guard /
+    test_dashboard_api，此处锚定槽语义本身。
+    """
+
+    def test_warm_slot_hit_state_flip_miss_and_missing_sig(self, tmp_path):
+        proot = make_project(tmp_path)
+        idx = SummaryIndex()
+        _, sig = idx.get_with_signature(proot)
+        assert sig is not None
+        idx.warm_put(proot, sig, b"cached-bytes")
+        # 命中：同签名直返缓存字节
+        s2, body, hit = idx.warm_specs_response(proot)
+        assert hit is True
+        assert s2 == sig
+        assert body == b"cached-bytes"
+        # STATE.md 翻变 → 未命中（返回新签名，body None 待全趟重建回填）
+        p = proot / ".fenix" / "STATE.md"
+        p.write_text(
+            p.read_text(encoding="utf-8") + "\n<!-- flip -->\n", encoding="utf-8"
+        )
+        s3, body3, hit3 = idx.warm_specs_response(proot)
+        assert hit3 is False
+        assert body3 is None
+        assert s3 is not None and s3 != sig, "STATE 翻变后探针签名必须翻变"
+        # 翻变后全趟重建回填 → 恢复命中
+        idx.warm_put(proot, s3, b"rebuilt")
+        s4, body4, hit4 = idx.warm_specs_response(proot)
+        assert hit4 is True and body4 == b"rebuilt" and s4 == s3
+        # STATE.md 消失窗口 → 签名不可得 → (None, None, False) 降级三元组
+        p.unlink()
+        s5, body5, hit5 = idx.warm_specs_response(proot)
+        assert s5 is None and body5 is None and hit5 is False
+
+    def test_overview_slot_signature_reuse_and_probe_invalidate(self, tmp_path):
+        proot = make_project(tmp_path)
+        idx = SummaryIndex()
+        s1 = idx.overview_slot_signature(proot)
+        assert s1 is not None
+        # 探针未变：复用稳定且与槽内聚合签名同源（D2 语义同构锚定）
+        assert idx.overview_slot_signature(proot) == s1
+        assert s1 == idx.get_with_signature(proot)[1]
+        # runs 树新增记录 → project_signature 探针翻变 → 重算出新签名
+        # （假 304 守卫的数据源面：overview ETag 必须翻变）
+        run_file = proot / ".fenix" / "runs" / "impl-myspec-1700000000.jsonl"
+        run_file.write_text('{"type":"init"}\n', encoding="utf-8")
+        st = (proot / ".fenix" / "runs").stat()
+        os.utime(proot / ".fenix" / "runs", (st.st_atime + 2, st.st_mtime + 2))
+        s2 = idx.overview_slot_signature(proot)
+        assert s2 is not None and s2 != s1, "runs 新增后槽签名必须翻变（宁缺不假）"
