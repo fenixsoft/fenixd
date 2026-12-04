@@ -30,7 +30,7 @@
 ## 3. 验证与验收
 
 - [x] 3.1 静态测试与构建：`node --test core/dashboard/static/tests/` 全套通过（重点 helpPageScroll / intlIdsRegistered / noHardcodedZh / pageTitleBar / embedMount），dashboard 静态构建成功；`python3 -m pytest tests/test_dashboard_help_api.py` 通过（确认后端零改动）
-- [ ] 3.2 对照 specs/help-center/spec.md（「无标题文档无入口」子项以替代方式验收：真实文档库围栏口径全量扫描无无 h2/h3 文档，前提无实迹——以同一 hasDocToc=false 门的文档加载失败路径实测按钮/列双隐藏 + corpus 全量扫描留证，evidence `.fenix/verify-evidence/revise-help-page-layout/s4-*`；其余 Scenario 逐条字面验收通过） 全部 Scenario 逐条验收：桌面视口核验标题栏排列（搜索框 280px｜目录按钮｜主题图标靠右）、TOC 默认收起/按钮展开/正文宽度变化、无标题文档无按钮、左目录无标题文字且密度样式落阶、括号剥离仅目录按钮（以「fenixd 全新环境部署手册（Linux / Windows × Claude Code / dsh web）」条目核验）、阅读区无反馈条；移动视口核验搜索框与抽屉形态不变
+- [x] 3.2 对照 specs/help-center/spec.md（「无标题文档无入口」子项以替代方式验收：真实文档库围栏口径全量扫描无无 h2/h3 文档，前提无实迹——以同一 hasDocToc=false 门的文档加载失败路径实测按钮/列双隐藏 + corpus 全量扫描留证，evidence `.fenix/verify-evidence/revise-help-page-layout/s4-*`；其余 Scenario 逐条字面验收通过） 全部 Scenario 逐条验收：桌面视口核验标题栏排列（搜索框 280px｜目录按钮｜主题图标靠右）、TOC 默认收起/按钮展开/正文宽度变化、无标题文档无按钮、左目录无标题文字且密度样式落阶、括号剥离仅目录按钮（以「fenixd 全新环境部署手册（Linux / Windows × Claude Code / dsh web）」条目核验）、阅读区无反馈条；移动视口核验搜索框与抽屉形态不变
 - [x] 3.3 双语核验：zh-CN 与 en-US 界面无裸键、无残留 feedback 文案；「本页目录」按钮 tooltip 双语可读
 
 ## 4. 知识页回填
