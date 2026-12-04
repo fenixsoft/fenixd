@@ -306,3 +306,4 @@
 ## [2026-12-04 00:04 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 56 / 过 7）
 ## [2026-12-04 00:35 UTC+8] distill | docs-sync-gates（第 2 轮，自动提交落库）
 ## [2026-12-04 00:44 UTC+8] distill | add-chain-signal-buckets（第 1 轮，自动提交落库）
+## [2026-12-04 10:05 UTC+8] distill | add-playgroup-integration（第 2 轮，自动提交落库）

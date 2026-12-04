@@ -395,3 +395,4 @@ superseded 条目保留在列供溯源。编号接续本目录既有最大号。
 | [ADR-387](ADR-387-docs-declaration-tasks-consistency-review-judgment-not-lint.md) | accepted | Docs Impact 声明↔tasks 一致性归 spec-review 评审判断，不建机械 lint（路径字符串误报高）；文件级闭环由 Deliverables 收工门与 tasks checkbox 完成门两层硬门兜底 |
 | [ADR-388](ADR-388-human-out-of-band-repair-fact-accepting-no-new-executor-verb.md) | accepted | 人工链外修复的裁决出口接事实（manual_fixed_reverify 重置重验核验），不为人工操作新增 Agent 代行执行器动词；桶选项按引用复用单源常量、desc 与发射点出口文案互证，新增代行动词须逐案论证并补执行端守卫 |
 | [ADR-389](ADR-389-registry-fallback-viewlevel-injection-policy-engine-reads-raw-store.md) | accepted | 渲染读侧注册表回退收敛为数据层单点助手视图级注入（不落盘、窗口钉在 auto_exec 投影后），策略引擎判据读面一律直连原始存储记录——观测徽标与自动执行行为同锚 choices 快照永不错位；后续读侧富化维持视图级且不得先于投影窗口 |
+| [ADR-390](ADR-390-playgroup-decoupling-core-zero-awareness.md) | accepted | fenix-playgroup 集成解耦边界：fenix 核心车道对 playgroup 零感知（集成收敛为 dashboard 条件面板 + 探测式 skill 两边缘面，core/ 引用白名单仅三件、守卫测试固化 import/CLI 字面量/缺席环境三面），对方仓单向只读消费不改其文件，探测失败统一映射未安装语义（缺席机器零告警零重试） |

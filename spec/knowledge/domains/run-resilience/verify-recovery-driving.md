@@ -1,7 +1,7 @@
 # 纯归因停泊与 Recovery 重派防重放
 
 <!-- knowledge: capability=verify-recovery-driving rev=1
-     sources=spec/changes/evo-pure-attribution-parking-recovery-guard -->
+     sources=spec/archive/2026-12-04-evo-pure-attribution-parking-recovery-guard -->
 
 judge 拒收修复申报转「无修复纯归因模式」后，testing 态 spec 的驱动语义：停泊在不可调度保持态等待三种退出锚点，Recovery 恢复路径对指纹未变的重放轮跳过执行沿用既有归因——堵死「停泊失败无驱动→重派重放→rerun 计数递增→必然再触顶冻结」的结构性不可收敛回环。
 
@@ -25,4 +25,4 @@ judge 拒收修复申报转「无修复纯归因模式」后，testing 态 spec 
 
 ## 溯源
 
-- 2026-11-16 evo-pure-attribution-parking-recovery-guard（spec/changes/evo-pure-attribution-parking-recovery-guard/） — 新建本页：纯归因停泊态（复用 `_frozen_hold` 零新增 schema、frozen 不置位、spec_is_parked/spec_is_undriven 单点）、Recovery 防重放守卫（指纹+末轮归因+已复核记账，首次复核豁免）与三退出锚点
+- 2026-11-16 evo-pure-attribution-parking-recovery-guard（spec/archive/2026-12-04-evo-pure-attribution-parking-recovery-guard） — 新建本页：纯归因停泊态（复用 `_frozen_hold` 零新增 schema、frozen 不置位、spec_is_parked/spec_is_undriven 单点）、Recovery 防重放守卫（指纹+末轮归因+已复核记账，首次复核豁免）与三退出锚点

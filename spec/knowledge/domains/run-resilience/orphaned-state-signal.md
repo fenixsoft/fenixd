@@ -1,4 +1,4 @@
-<!-- knowledge: capability=orphaned-state-signal rev=5 sources=spec/archive/2026-09-20-add-control-plane-silent-failure-guards,spec/archive/2026-10-02-evo-add-wip-defer-merge-retry-consumer,spec/archive/2026-10-08-evo-inprocess-verify-activity-signal,spec/knowledge/_inbox/done/judge-pure-attribution-testing-hold-orphan-1111.md,spec/changes/evo-pure-attribution-parking-recovery-guard -->
+<!-- knowledge: capability=orphaned-state-signal rev=5 sources=spec/archive/2026-09-20-add-control-plane-silent-failure-guards,spec/archive/2026-10-02-evo-add-wip-defer-merge-retry-consumer,spec/archive/2026-10-08-evo-inprocess-verify-activity-signal,spec/knowledge/_inbox/done/judge-pure-attribution-testing-hold-orphan-1111.md,spec/archive/2026-12-04-evo-pure-attribution-parking-recovery-guard -->
 
 # 孤儿状态信号（状态无驱动探测）
 
@@ -25,4 +25,4 @@
 - 2026-10-02 evo-add-wip-defer-merge-retry-consumer（spec/archive/2026-10-02-evo-add-wip-defer-merge-retry-consumer） — 新增等待期豁免：带 WIP 延迟合回标志且未超限的条目跳过孤儿探测，超限降级后豁免自动失效
 - 2026-10-08 evo-inprocess-verify-activity-signal（spec/archive/2026-10-08-evo-inprocess-verify-activity-signal） — 判定并入进程内验证活性信号（spec 侧称条件⑤）：命名线程探测为主判据、进度文件独立窗口 mtime 为辅证；2026-10-02 cimbar-airgap-transfer 验证活跃期误判孤儿态致三批 23 场景交错重派的缺陷自此根治，处置复位直通道增加在飞复核
 - 2026-11-11 judge-pure-attribution-testing-hold-orphan-1111（spec/knowledge/_inbox/done/judge-pure-attribution-testing-hold-orphan-1111.md） — 折叠交互排查结论：登记多项目宿主多 fenixd.py 进程共存的 cwd 归属鉴别与进程内 verifier 线程判据的进程归属口径
-- 2026-11-16 evo-pure-attribution-parking-recovery-guard（spec/changes/evo-pure-attribution-parking-recovery-guard/） — 新增纯归因停泊豁免：停泊态（_frozen_hold 置位、frozen 不在场）属有意等待，探测不判无驱动、恢复路径不重派（结构性回环自此以停泊态消解）
+- 2026-11-16 evo-pure-attribution-parking-recovery-guard（spec/archive/2026-12-04-evo-pure-attribution-parking-recovery-guard） — 新增纯归因停泊豁免：停泊态（_frozen_hold 置位、frozen 不在场）属有意等待，探测不判无驱动、恢复路径不重派（结构性回环自此以停泊态消解）
