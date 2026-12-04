@@ -409,19 +409,9 @@ export const enOverrides: Record<string, string> = {
   'overview.subtitle.monitoringSuffix': ' projects',
   'overview.title': 'Cross-Project Overview',
   // playgroup 工位条件面板（add-playgroup-integration 2.2：双语键成对登记）
-  'overview.playgroup.title': 'Windows Workstations (playgroup)',
-  'overview.playgroup.kind.container': 'Container',
-  'overview.playgroup.kind.physical': 'Physical',
-  'overview.playgroup.health.healthy': 'Healthy',
-  'overview.playgroup.health.unreachable': 'Unreachable',
-  'overview.playgroup.health.unknown': 'Unknown',
-  'overview.playgroup.viewer.live': 'Live',
-  'overview.playgroup.driver.daemonOn': 'Driver online',
-  'overview.playgroup.driver.daemonOff': 'Driver offline',
-  'overview.playgroup.timeline.title': 'Activity Timeline',
-  'overview.playgroup.timeline.empty': 'No activity recorded',
-  'overview.playgroup.timeline.skipped': '{count} malformed line(s) skipped',
-  'overview.playgroup.timeline.shown': 'Showing latest {shown} of {total} entries',
+  // playgroup overview 常驻面板已整体移除（add-integration-verify
+  // playgroup-panel REMOVED）：overview.playgroup.* 废弃词条随之清理；
+  // 工位观察词条迁 projects.iv.*（集成验证时间轴节点与弹窗，文末成对登记）
   'projects.specStatus.ok.approvePush': 'Approve Push',
 
 // ── projects 工作台迁移批（i18n 修复轮 batch-P，append-only，勿动上方既有键）──
@@ -1640,6 +1630,8 @@ export const enOverrides: Record<string, string> = {
   'services.status.implemented': 'Implemented',
   'services.status.testing': 'Verifying',
   'services.status.verified': 'Verified',
+  // add-integration-verify 4.5：集成验证阶段（真实工位轮次执行中）
+  'services.status.integrating': 'Integrating',
   'services.status.bugFound': 'Bug found',
   'services.status.blocked': 'Blocked',
   'services.status.done': 'Done',
@@ -2339,6 +2331,61 @@ export const enOverrides: Record<string, string> = {
   // ── 收尾漏网修补批（i18n 修复轮 batch-O2b）──
   'settings.token.tokenBudget.note': " (agents.token_budget_millions, in millions, 0 = off)",
   'settings.token.dailyRunLimit.note': " (agents.daily_run_limit, 0 = unlimited)",
+
+
+  // ── 集成验证时间轴节点与弹窗（add-integration-verify 4.1/4.2：双语键成对登记）──
+  'projects.timeline.iv.title': 'Integration Verify · Round {round}',
+  'projects.timeline.iv.viewHint': 'Click the node to open live VNC',
+  'projects.timeline.iv.duration': 'ran {dur}',
+  'projects.timeline.iv.failedAt': 'failed at scenario {n}',
+  'projects.timeline.iv.gate': 'gate',
+  'projects.iv.modal.title': 'Integration Verify · {spec} · Round {round}',
+  'projects.iv.meta.trigger': 'Trigger',
+  'projects.iv.meta.container': 'Container',
+  'projects.iv.meta.endpointMapped': 'endpoint mapped',
+  'projects.iv.meta.lane': 'Executor: Agent lane (LLM)',
+  'projects.iv.meta.scenarioSource': 'Scenario source',
+  'projects.iv.progress': 'Scenario progress {done}/{total}',
+  'projects.iv.elapsed': 'ran {dur}',
+  'projects.iv.stoppedBy': 'Stopped ({operator})',
+  'projects.iv.infraFailed': 'Workstation not installed: this round settled as infra failure, no container created; re-trigger from the footer',
+  'projects.iv.vnc.live': 'VNC Live · endpoint {endpoint}',
+  'projects.iv.vnc.expand': 'Open live window',
+  'projects.iv.vnc.replayBtn': 'Open log replay',
+  'projects.iv.vnc.liveHint': 'Collapsed by default · click to open a standalone live window (noVNC same-origin proxy)',
+  'projects.iv.vnc.frozen': 'Frozen · container destroyed, click to review the operation log replay',
+  'projects.iv.vnc.popupBlocked': 'Popup blocked by the browser; allow popups for this site and retry',
+  'projects.iv.scenarios.title': 'Integration scenarios (executed one by one by the Agent lane)',
+  'projects.iv.scenarios.empty': 'No declared scenarios this round (deliverables smoke run)',
+  'projects.iv.scenario.status.pass': 'Passed',
+  'projects.iv.scenario.status.fail': 'Failed',
+  'projects.iv.scenario.status.skip': 'Skipped',
+  'projects.iv.scenario.status.running': 'Running',
+  'projects.iv.scenario.status.pending': 'Pending',
+  'projects.iv.logs.title': 'Operation log (playgroup JSONL tail)',
+  'projects.iv.logs.empty': 'No activity recorded',
+  'projects.iv.logs.skipped': '{count} malformed line(s) skipped',
+  'projects.iv.round.status.queued': 'Queued',
+  'projects.iv.round.status.running': 'Running',
+  'projects.iv.round.status.passed': 'Passed',
+  'projects.iv.round.status.failed': 'Failed',
+  'projects.iv.round.status.stopped': 'Stopped',
+  'projects.iv.footer.stop': 'Stop verification',
+  'projects.iv.footer.stopConfirmTitle': 'Stop this integration verify round?',
+  'projects.iv.footer.stopConfirm': 'The round will be marked stopped: the agent session is interrupted and the container destroyed. Stopping is not a failure verdict; a declared SPEC stays integrating and can be re-triggered from the footer.',
+  'projects.iv.footer.stopOk': 'Stop',
+  'projects.iv.footer.retrigger': 'Re-trigger integration verify',
+  'projects.iv.footer.viewLogs': 'View full JSONL log',
+  // 详情页头部（add-integration-verify 4.3：声明徽标 + 触发按钮）
+  'projects.detail.iv.badge': 'Integration Verify (declared)',
+  'projects.detail.iv.badgeTip': '.spec.yaml declares integration_verify: true: the SPEC enters the integration verify phase automatically once mechanical verification passes (done is gated on a passing round)',
+  'projects.detail.iv.trigger': 'Trigger Integration Verify',
+  'projects.detail.iv.triggerTitle': 'Append integration verify',
+  'projects.detail.iv.triggerDesc': 'Runs one more integration verify round on a fresh container workstation (Agent lane). Existing verified/done conclusions are unaffected; the result is recorded as an appended round on the timeline; the container is destroyed afterwards.',
+  'projects.detail.iv.triggerOkText': 'Start',
+  'projects.detail.iv.triggerOk': 'Accepted: the daemon will start a new integration verify round',
+  'projects.detail.iv.notInstalled': 'Workstation not installed (playgroup probe missed); no round started',
+  'projects.detail.iv.triggerFailed': 'Trigger failed: {msg}',
 
 };
 

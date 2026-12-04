@@ -15,15 +15,17 @@ export const LIST_TABS: readonly ListTab[] = [
   'knowledge',
 ];
 
-// 状态合法枚举（11 项）：值域单源（与列表「全部状态」过滤下拉同源，list.tsx 的
+// 状态合法枚举（12 项）：值域单源（与列表「全部状态」过滤下拉同源，list.tsx 的
 // Select options 直接引用此常量）。services/dashboard.ts 的 STATUS_META 键域由
 // ListStatus 类型约束（satisfies Record<ListStatus, …>）编译期锁定到本表——新增
 // 状态只改此处，彼处缺键/多键直接编译报错，两处值域不再各自维护。
 // 键序即 list.tsx 过滤下拉的既有展示序（reviewing 沿用下拉原有第三位）；
 // STATUS_META 的声明键序无消费语义，仅属顺序分叉、不构成值域漂移面。
+// integrating（add-integration-verify 4.5）：集成验证阶段（真实工位轮次执行），
+// 与 services.status.integrating 双语词条同批落（缺一 npx max build 即败）。
 const LIST_STATUS_KEYS = [
   'drafted', 'ready', 'reviewing', 'implementing', 'implemented', 'testing',
-  'verified', 'bug-found', 'blocked', 'done', 'pushed',
+  'verified', 'integrating', 'bug-found', 'blocked', 'done', 'pushed',
 ] as const;
 export type ListStatus = (typeof LIST_STATUS_KEYS)[number];
 // 既有导出签名保持 readonly string[]（下拉 options 与 URL 白名单共用）。

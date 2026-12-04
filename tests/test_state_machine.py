@@ -396,7 +396,8 @@ class TestSpecStatus(unittest.TestCase):
     """Test status constants and transition definitions."""
 
     def test_all_statuses_defined(self):
-        self.assertEqual(len(SpecStatus.ALL), 11)
+        # add-integration-verify 1.2：integrating 注册为第 12 个状态
+        self.assertEqual(len(SpecStatus.ALL), 12)
 
     def test_valid_transitions_cover_all_states(self):
         for status in SpecStatus.ALL:
@@ -423,10 +424,11 @@ class TestSpecReviewGateStateMachine(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_reviewing_in_status_enum_and_all(self):
-        """REVIEWING 是第 11 个状态且纳入 ALL（枚举总数 11）。"""
+        """REVIEWING 纳入 ALL（枚举总数 12：integrating 为 add-integration-verify
+        新增的第 12 个状态）。"""
         self.assertEqual(SpecStatus.REVIEWING, "reviewing")
         self.assertIn(SpecStatus.REVIEWING, SpecStatus.ALL)
-        self.assertEqual(len(SpecStatus.ALL), 11)
+        self.assertEqual(len(SpecStatus.ALL), 12)
 
     def test_four_new_transition_edges_valid(self):
         """四条新转移边合法：drafted→reviewing、reviewing→ready、

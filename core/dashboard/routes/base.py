@@ -663,6 +663,19 @@ def _del_uidebug_feedback(s, p, q, m):
         q,
     )
 
+# ── integration-verify（add-integration-verify 3.1）───────────────────
+
+def _get_iv_rounds(s, p, q, m):
+    # spec 名 unquote 后交 handler 白名单校验（charset 初筛防路径穿越）
+    s._api_iv_rounds(urllib.parse.unquote(m.group(1)), q)
+
+def _post_iv_trigger(s, p, q, m):
+    s._api_iv_trigger(urllib.parse.unquote(m.group(1)), q)
+
+def _post_iv_stop(s, p, q, m):
+    # group(1)=spec 名、group(2)=轮次号（\d+ 限定，非数字不达 handler）
+    s._api_iv_stop(urllib.parse.unquote(m.group(1)), int(m.group(2)), q)
+
 def _post_code_review_run(s, p, q, m):
     s._api_code_review_run(q)
 
@@ -827,6 +840,9 @@ _API_GET_ROUTES = [
     ("exact", "/api/playgroup/summary", _get_playgroup_summary),
     ("regex", r"^/api/playgroup/logs/([^/]+)$", _get_playgroup_logs),
     ("regex", r"^/api/playgroup/viewer/([^/]+)(/.*)$", _get_playgroup_viewer),
+    # integration-verify（add-integration-verify 3.1）：轮次列表（只读台账；
+    # spec 名白名单校验在 handler，探测标志随载荷下发，无 ETag 签名）
+    ("regex", r"^/api/integration-verify/specs/([^/]+)/rounds$", _get_iv_rounds),
 ]
 
 _API_POST_ROUTES = [
@@ -916,6 +932,10 @@ _API_POST_ROUTES = [
     # 清理「更新完成」卡（m04956）：apply success 段落回 idle——清卡即
     # 持久；进行中/失败段拒清
     ("exact", "/api/update/dismiss", _post_update_dismiss),
+    # integration-verify（add-integration-verify 3.1）：done 追加轮触发 /
+    # 活跃轮终止（写文件信号 daemon 消费；regex 条目置于裸 endswith 之前）
+    ("regex", r"^/api/integration-verify/specs/([^/]+)/trigger$", _post_iv_trigger),
+    ("regex", r"^/api/integration-verify/specs/([^/]+)/rounds/(\d+)/stop$", _post_iv_stop),
     # 裸 endswith（4 个，MUST 排最后——保留顺序陷阱）
     # suffix handler 的 m 恒为 True（_route_match 对 suffix 返回布尔标识而非
     # Match 对象），不得消费

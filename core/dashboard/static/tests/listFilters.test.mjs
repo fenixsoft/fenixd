@@ -12,12 +12,12 @@ import {
 
 const sp = (s) => new URLSearchParams(s);
 
-test('词表常量：状态 11 项、页签 6 项、类型 2 项', () => {
-  assert.equal(LIST_STATUSES.length, 11);
+test('词表常量：状态 12 项、页签 6 项、类型 2 项', () => {
+  assert.equal(LIST_STATUSES.length, 12);
   assert.deepEqual(
     [...LIST_STATUSES],
     ['drafted', 'ready', 'reviewing', 'implementing', 'implemented', 'testing',
-      'verified', 'bug-found', 'blocked', 'done', 'pushed'],
+      'verified', 'integrating', 'bug-found', 'blocked', 'done', 'pushed'],
   );
   assert.deepEqual(
     [...LIST_TABS],

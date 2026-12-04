@@ -9,7 +9,7 @@ import { PageTitleBar } from '@/components/PageTitleBar';
 // 形态使切档零 React 参与即时生效，同名局部常量保持既有消费点字面不变）。
 const OV_HAIRLINE = 'var(--fenix-hairline)';
 const OV_TEXT_TERTIARY = 'var(--fenix-ov-text-tertiary)';
-import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Popconfirm, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
 import { CloseOutlined, DownOutlined, ExclamationCircleFilled, InfoCircleFilled } from '@ant-design/icons';
 import { DshNewSessionButton } from '@/components/DshNewSessionButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,11 +30,11 @@ const t = (id: string, values?: Record<string, unknown>): string => {
 import dayjs from 'dayjs';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { blockedPhaseMeta, clearSpecError, getAlerts, getConfig, getHookAudit, getSpecDetail, getSpecs, markAlertHandled, saveConfig } from '@/services/dashboard';
+import { blockedPhaseMeta, clearSpecError, getAlerts, getConfig, getHookAudit, getSpecDetail, getSpecs, markAlertHandled, saveConfig, triggerIntegrationVerify } from '@/services/dashboard';
 // SSE 单源连接共享 hook（样板收敛 code-review item 97a49df83a67）：连接管理
 // / 解析守卫 / 卸载 close 移交单源，本页只留事件分发与节流/心跳
 import { useStreamEvents } from '@/hooks/useStreamEvents';
-import type { AlertItem, ConfigData, HookAuditRecord, HookConfig, HooksConfig, SpecDetail, SpecSummary } from '@/services/dashboard';
+import type { AlertItem, ConfigData, HookAuditRecord, HookConfig, HooksConfig, IvRound, SpecDetail, SpecSummary } from '@/services/dashboard';
 // 「重拉基底 + hooks 段整体替换」与设置页 HooksPanel 共用单源
 // （code-review item 7add07b1e0e8）
 import { saveHooksSection } from '@/services/hooksSection';
@@ -46,6 +46,8 @@ import type { DocType } from './components/SpecDocModal';
 // SPEC 切换列表的执行模式列共用，判据/文案/配色与列表页同源
 import { ModeTag } from './components/ModeTag';
 import RunRecordModal from './components/RunRecordModal';
+// 集成验证轮次实况弹窗（add-integration-verify 4.2；时间轴节点点击打开）
+import IntegrationVerifyModal from './components/IntegrationVerifyModal';
 import RunCancelModal from './components/RunCancelModal';
 // 运行时间轴渲染编排抽至独立子组件（code-review item fa5ce9f79354）；formatUsd
 // 随时间轴 helper 迁入该文件（本页头部信息区/降级注记仍消费，回导入避免重复实现）
@@ -975,6 +977,11 @@ export default function SpecDetailPage() {
   // add-harness-brand-projection 3.1：弹窗目标连同 run meta 的 harness 一起
   // 记录（时间轴 run 节点透出；存量 run 缺字段 → undefined → 回退链缺省 claude）
   const [recordRun, setRecordRun] = useState<{ runId: string; harness?: string } | null>(null);
+  // 集成验证轮次弹窗（add-integration-verify 4.2/4.3）：时间轴节点点击打开；
+  // 头部触发按钮与弹窗页脚重发共用 triggerIntegrationVerify 服务
+  const [ivOpen, setIvOpen] = useState(false);
+  const [ivRound, setIvRound] = useState<(Partial<IvRound> & { round: number }) | null>(null);
+  const [ivTriggering, setIvTriggering] = useState(false);
   // add-run-cancel（4.2）：终止运行确认弹窗的目标 run_id + 受理后行内反馈
   const [cancelRunId, setCancelRunId] = useState<string | null>(null);
   // 已受理取消的行内反馈（run_id → 文案）；弹窗关闭后仍保留直至再次刷新
@@ -1282,6 +1289,31 @@ export default function SpecDetailPage() {
   // repairing→修复中蓝、queued→排队中橙、缺席/null/非法值→阻塞红原样
   const statusInfo = blockedPhaseMeta(detail);
 
+  // 触发集成验证追加轮（add-integration-verify 4.3）：受理→成功提示并刷新
+  // 详情；未安装→警告提示（后端 200 + {ok:false, installed:false}）；其余失败→
+  // 错误提示。刷新走 handleClearInfo 同款 getSpecDetail + applyDetailRef 直拉
+  //（effect 内 load 不在组件作用域，迟响应由 nameSpecRef/appliedSeq 守卫兜底）
+  const handleIvTrigger = async () => {
+    if (ivTriggering) return;
+    setIvTriggering(true);
+    try {
+      const resp = await triggerIntegrationVerify(name, spec);
+      if (resp.ok) {
+        message.success(intl.formatMessage({ id: 'projects.detail.iv.triggerOk' }));
+        const fresh = await getSpecDetail(name, spec);
+        applyDetailRef.current(fresh);
+      } else if (resp.installed === false) {
+        message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));
+      } else {
+        message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: 'unknown' }));
+      }
+    } catch (err) {
+      message.error(intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setIvTriggering(false);
+    }
+  };
+
   // 下拉快速切换项：项目下除当前 SPEC 外的其他未归档 SPEC（只有当前一个时不展示箭头）。
   // archived 缺省（旧后端）按未归档处理，与列表页 !!s.archived 过滤语义一致。
   const otherSpecs = specList.filter((s) => s.name !== spec && !s.archived);
@@ -1408,6 +1440,33 @@ export default function SpecDetailPage() {
           <ModeTag mode={detail?.mode} />
           {detail?.status && (
             <OutlinedTag tone={statusInfo.tone}>{statusInfo.label}</OutlinedTag>
+          )}
+          {/* 集成验证（立项声明）徽标（add-integration-verify 4.3）：.spec.yaml
+              声明 integration_verify: true 时显示（spec_detail fail-open 下发），
+              形态对齐 prototype/ 锚 iv-spec-badges（purple Tag） */}
+          {detail?.integration_verify_declared && (
+            <Tooltip title={intl.formatMessage({ id: 'projects.detail.iv.badgeTip' })}>
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>
+                {intl.formatMessage({ id: 'projects.detail.iv.badge' })}
+              </Tag>
+            </Tooltip>
+          )}
+          {/* done/pushed/integrating SPEC 头部「触发集成验证」按钮（add-integration-
+              verify 4.3）：确认弹层说明追加轮语义（新容器工位追加一轮/不影响既有
+              done 结论/容器用后即毁，prototype 锚 iv-trigger-verify Popover 语义）；
+              未安装 playgroup 时点击给出未安装提示（后端 200+installed:false） */}
+          {(detail?.status === 'done' || detail?.status === 'pushed' || detail?.status === 'integrating') && (
+            <Popconfirm
+              title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
+              description={intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
+              okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
+              cancelText={intl.formatMessage({ id: 'common.cancel' })}
+              onConfirm={handleIvTrigger}
+            >
+              <Button type="primary" size="small" loading={ivTriggering}>
+                {intl.formatMessage({ id: 'projects.detail.iv.trigger' })}
+              </Button>
+            </Popconfirm>
           )}
           {otherSpecs.length > 0 && (
             <Dropdown trigger={['click']} placement="bottomLeft" popupRender={renderSpecSwitch} open={switchOpen} onOpenChange={setSwitchOpen}>
@@ -1552,6 +1611,7 @@ export default function SpecDetailPage() {
         onCancelRun={setCancelRunId}
         onViewRecord={(runId, harness) => setRecordRun({ runId, harness })}
         onOpenVerificationReport={() => openDocModal('verification')}
+        onOpenIntegrationVerify={(item) => { setIvRound({ ...item, round: item.round ?? 0 }); setIvOpen(true); }}
       />
     );
   };
@@ -2233,6 +2293,13 @@ export default function SpecDetailPage() {
 
       {/* 运行记录最大化弹窗（时间轴「查看运行记录」旁全屏入口） */}
       <RunRecordModal runId={recordRun?.runId ?? null} harness={recordRun?.harness} project={name} onClose={() => setRecordRun(null)} />
+      <IntegrationVerifyModal
+        open={ivOpen}
+        project={name}
+        spec={spec}
+        round={ivRound}
+        onClose={() => { setIvOpen(false); setIvRound(null); }}
+      />
 
       {/* add-run-cancel（4.2）：终止运行确认弹窗，受理后行内反馈 */}
       <RunCancelModal

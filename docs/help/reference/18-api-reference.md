@@ -1,6 +1,6 @@
 # API 参考
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-04 ｜ 适用版本：≥ v0.2.30
 
 Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。本篇与 [CLI 操作手册](04-cli.md)的边界：**本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP 接口**，面向浏览器与脚本直连；**CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本**，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
 
@@ -185,6 +185,20 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | GET | `/api/playgroup/summary` | — | 探测汇总（双面探测 + 60s TTL 缓存）：`installed` + 端点公开字段白名单（不含 SSH/凭据面） |
 | GET | `/api/playgroup/logs/<endpoint>` | 路径参数端点名 | JSONL 操作日志尾读（尾部 50 条最新在前）；端点名白名单外 400，文件缺失 200 空载荷 |
 | GET | `/api/playgroup/viewer/<endpoint>/<path>` | 路径参数端点名 + 后缀路径 | noVNC viewer 同源反代（HTTP GET 转发 + WebSocket 原始隧道）；仅转发 registry 登记地址（防 SSRF），未登记 404，上游不可达 404（不 5xx） |
+
+## 集成验证（integration-verify）
+
+集成验证车道端点（add-integration-verify）：轮次台账读侧与触发/终止信号。
+触发与终止均为「写文件信号、daemon 车道消费执行」模式（与 run-cancel 同构）；
+工位探测语义与 [Windows 工位（playgroup）](../guides/21-playgroup-workstation.md)
+一致（registry + describe 双面，未安装一律未安装语义，不 5xx）。轮次语义见
+[验证体系](../guides/05-verification.md)。
+
+| 方法 | 路径 | 参数 | 说明与关键响应码 |
+| --- | --- | --- | --- |
+| GET | `/api/integration-verify/specs/<spec>/rounds` | query `project` | 轮次列表（台账 + 实时判词流合并视图）+ `installed` 工位探测标志；未安装恒 200 空列表，非错误 |
+| POST | `/api/integration-verify/specs/<spec>/trigger` | query `project` | 发起新轮：done/pushed SPEC 追加轮（非 gate）、integrating SPEC 用户重发（gate 轮）；其余状态 403；工位未安装 **200 + `{ok:false, installed:false}`**（非 5xx）；daemon 未受托管 409；已有未消费信号 409；受理 200 + `{ok:true, requested:true}` |
+| POST | `/api/integration-verify/specs/<spec>/rounds/<n>/stop` | query `project`，路径轮次号 | 终止活跃轮（中断 agent 会话 + 销毁容器）；轮不存在 404，已终态 200 + `{ok:false}`（幂等拒绝），信号单槽冲突 409，受理 200 + `{ok:true}` |
 
 ## 原型与界面调试批注
 

@@ -1,4 +1,4 @@
-<!-- knowledge: capability=spec-lifecycle-state-model rev=3 origin=prehistoric sources=git:44e1443ba-..2026-09-02 -->
+<!-- knowledge: capability=spec-lifecycle-state-model rev=4 origin=prehistoric sources=git:44e1443ba-..2026-09-02;spec/changes/add-integration-verify -->
 
 # SPEC 生命周期状态模型
 
@@ -6,8 +6,9 @@ SPEC 生命周期由 `core/state_machine.py` 的有限状态机管理，`STATE.m
 
 ## 现行规则
 
-- 主链状态：`drafted → [reviewing →] ready → implementing → implemented → testing → verified → done → pushed`。
+- 主链状态：`drafted → [reviewing →] ready → implementing → implemented → testing → verified → [integrating →] done → pushed`。
 - 打回分支：`testing → bug-found → implementing`，缺陷原地回到实现车道重做。
+- `integrating`（add-integration-verify D1）：集成验证阶段，仅 `.spec.yaml` 声明 `integration_verify: true`（严格布尔，非法值提升预检拦截）的 SPEC 机械验证通过后进入——`VERIFIED→INTEGRATING` 是门禁自动路径（GATE_TRANSITIONS 逃生门，人工路径不可达）；`INTEGRATING: [done, bug-found]` 在 VALID_TRANSITIONS。轮次是独立台账实体（`.fenix/iv/<spec>/<n>.json`），不写入 STATE.md：轮 passed 放行既有 done 判定（与 verified→done 共用同一结算尾段）；轮 failed 迁移 bug-found 衔接修复车道（修复闭环重验后自动发起新一轮）；轮 stopped 不迁移状态（终止非失败判词），SPEC 停留 integrating、done 持续阻塞，经弹窗重新发起（重发轮仍 gate）。done SPEC 的追加/重发轮一律非 gate，不触碰状态。车道单例缺席（未部署集成验证）时声明 SPEC 保持既有 verified→done 行为零变化。
 - 合法转移集合 `VALID_TRANSITIONS` 约束人工路径；`GATE_TRANSITIONS` 是门禁自动路径额外放行的逃生门白名单，人工调用 `transition` 不得绕过 `VALID_TRANSITIONS`。
 - 伴随字段与状态并列存储，不单独立状态：
   - `blocked`：守卫拦截、环境阻塞或冻结期间的状态修饰；
@@ -24,3 +25,4 @@ SPEC 生命周期由 `core/state_machine.py` 的有限状态机管理，`STATE.m
 - 2026-09-02 史前复原（git:44e1443ba-..2026-09-02） — 迁移期已存在的基础规则
 - 2026-11-04 memory-distill-open-gaps-hazards（spec/knowledge/_inbox/done/memory-distill-open-gaps-hazards.md） — 折叠冻结现场字段保全规则与其已知开放缺口（daemon 重启后冻结 error 被清空、写入方疑似 NullLogger StateMachine 直写、未定位修复）
 - 2026-11-04 memory-distill-ops-runbook（spec/knowledge/_inbox/done/memory-distill-ops-runbook.md） — 折叠人工解冻纪律：unfreeze 显式传 status（缺省 ready 兜底陷阱）、frozen 残留半死态以 unfreeze_spec(status=原状态) 直修、先删问题文件再解冻
+- 2026-12-04 add-integration-verify（spec/changes/add-integration-verify/） — 新增 integrating 状态与 gate 轮语义：VERIFIED→INTEGRATING 门禁自动路径、INTEGRATING:[done,bug-found]、轮次独立台账不写 STATE.md、done 追加/重发轮非 gate、车道缺席零差异

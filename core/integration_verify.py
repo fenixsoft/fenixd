@@ -1,0 +1,1284 @@
+"""core/integration_verify.py — 集成验证车道核心（add-integration-verify 1.1/1.3/2.1）。
+
+SPEC 生命周期内的真实工位集成验证：立项声明读取、机械验证通过后的追加轮、
+done SPEC 的一次性触发轮、每轮独占 playgroup 容器（用后即毁）、agent 车道
+逐场景执行与留痕、探测承接与缺席降级。
+
+解耦边界（design D7，延续 tests/test_core_playgroup_decoupling_guard.py 白名单
+机制）：本模块是 core/ 树内**唯一**允许持有 ``-m playgroup`` CLI 子进程字面量
+的非 dashboard 文件（集成验证车道本体）；playgroup 缺席时全部操作折叠为轮次
+infra 失败落账（原因=工位未安装），MUST NOT 抛未捕获异常、MUST NOT 影响无关
+车道。本模块被守卫测试白名单收编（tests/test_integration_verify.py
+TestIntegrationVerifyDecouplingGuard）。
+
+轮次台账（design D1）：``.fenix/iv/<spec>/<轮次>.json``，与 ``.fenix/runs/``
+平级不混用。轮次是独立台账实体，不写入 STATE.md；done SPEC 的追加轮
+MUST NOT 触碰 SPEC 状态。
+
+轮次记录形状::
+
+    {
+      "spec": str, "round": int,
+      "trigger": "立项声明" | "done追加" | "用户重发",
+      "status": "queued" | "running" | "passed" | "failed" | "stopped",
+      "endpoint": str,           # 实际容器端点名（create 后回填）
+      "expected_endpoint": str,  # 期望端点名 iv-<spec>-<round>（CLI 不支持
+                                 # 自定义 id 时以台账映射为准并标注）
+      "endpoint_mapped": bool,   # True = 实际端点与期望名不一致（映射兜底）
+      "gate": bool,              # SPEC 处于 integrating 时的活跃轮为 gate 轮
+      "scenarios": [{"id"/"name": str, ...}],
+      "scenario_source": "spec声明" | "交付物冒烟清单",
+      "started_at": iso8601 UTC, "finished_at": iso8601|None,
+      "duration_seconds": float|None,
+      "progress": {"done": int, "total": int},
+      "verdicts": [{"scenario": int, "name": str, "status": "pass|fail|skip",
+                    "note": str, "ts": iso8601}],
+      "summary": str,
+      "failure_kind": "infra"|"scenario"|"agent"|None,
+      "reason": str,             # infra 失败原因 / 终止操作者等
+      "operator": str|None,      # stopped 轮的操作者（user/timeout）
+    }
+
+实时进度（design D4）：agent 会话逐场景向 ``.fenix/iv/<spec>/round-<n>.progress.jsonl``
+追加判词行，``merged_round_view`` 读侧实时合并——进度回写不依赖轮终态，
+GUI 轮询即可观察。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from core.config import ConfigLoader
+from core.fs_utils import atomic_write_text
+
+# ── 常量 ────────────────────────────────────────────────────────────────
+
+# 轮次台账根（相对项目根；与 .fenix/runs 平级不混用，design D1）
+IV_DIRNAME = "iv"
+
+# 轮次状态：queued（并发排队瞬态）→ running → passed | failed | stopped
+ROUND_QUEUED = "queued"
+ROUND_RUNNING = "running"
+ROUND_PASSED = "passed"
+ROUND_FAILED = "failed"
+ROUND_STOPPED = "stopped"
+ROUND_TERMINAL_STATUSES = (ROUND_PASSED, ROUND_FAILED, ROUND_STOPPED)
+
+# 触发来源（design D1 / spec「轮次状态与生命周期」）
+TRIGGER_DECLARED = "立项声明"
+TRIGGER_DONE_APPEND = "done追加"
+TRIGGER_USER_RESEND = "用户重发"
+
+# 探测超时（design D5：5s 窗口；超时按未安装语义，不重试风暴）
+PROBE_TIMEOUT_SECONDS = 5.0
+# 容器 create/destroy 子进程超时（容器基座直引导 2-5 分钟计入轮次 boot）
+CONTAINER_CREATE_TIMEOUT_SECONDS = 420.0
+CONTAINER_DESTROY_TIMEOUT_SECONDS = 60.0
+
+# 并发上限缺省（design D4：iv.max_parallel 默认 2，防多容器内存叠加失控）
+DEFAULT_MAX_PARALLEL = 2
+# 单轮 agent 会话墙钟超时缺省（超时轮置 stopped 并销毁容器；design D4
+# 「超时监督对齐既有 agent 超时治理」——收割经 harness one_shot 两段式
+# SIGTERM→SIGKILL 进程组清场，与 judge/蒸馏等一次性车道同源）
+DEFAULT_ROUND_TIMEOUT_SECONDS = 7200.0
+# 单场景失败重试上限（spec「场景失败即轮次失败候选」：重试上限后判 fail）
+SCENARIO_RETRY_LIMIT = 2
+
+# fenixd-playgroup 仓检出位置（CLI 运行 cwd；只读+生命周期消费既有契约，
+# MUST NOT 修改对方仓任何文件——沿 playgroup 数据面同款纪律）
+DEFAULT_PLAYGROUP_REPO_DIR = "/root/fenixd-playgroup"
+
+# playgroup 家目录（registry.json / logs/<endpoint>.jsonl）
+PLAYGROUP_HOME_NAME = ".fenix-playgroup"
+
+# 端点名安全字符集（期望端点名拼装与 CLI 输出解析共用；registry 端点 id
+# 实测形态 [a-z0-9-]+，此处放宽到与 dashboard 路由白名单同族）
+_ENDPOINT_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+# 期望端点名前缀（孤儿收敛判定锚：registry 中 iv- 前缀且无活跃轮对应 → 销毁）
+IV_ENDPOINT_PREFIX = "iv-"
+
+# 轮次时间戳格式（日志层 UTC aware 写入契约：aware isoformat，与
+# admin_store 既有写侧口径一致；读侧 timelib.parse_ts 兼容）
+from datetime import datetime, timezone  # noqa: E402 — 常量段之后的既有依赖
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ── 路径与声明 ──────────────────────────────────────────────────────────
+
+
+def iv_dir(project_root, spec: str) -> Path:
+    """轮次台账目录 ``<project_root>/.fenix/iv/<spec>``。"""
+    return Path(project_root) / ".fenix" / IV_DIRNAME / str(spec)
+
+
+def _round_path(project_root, spec: str, round_no: int) -> Path:
+    return iv_dir(project_root, spec) / f"{int(round_no)}.json"
+
+
+def _progress_path(project_root, spec: str, round_no: int) -> Path:
+    return iv_dir(project_root, spec) / f"round-{int(round_no)}.progress.jsonl"
+
+
+def _spec_name_safe(spec: str) -> str:
+    """SPEC 名 → 端点名安全段（非法字符折叠为 '-'；防路径分隔符注入 CLI）。"""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", str(spec or "").strip())
+    cleaned = cleaned.strip("-.") or "spec"
+    return cleaned[:80]
+
+
+def expected_endpoint(spec: str, round_no: int) -> str:
+    """期望容器端点名（design D3：``iv-<spec>-<轮次>`` 形态）。"""
+    return f"{IV_ENDPOINT_PREFIX}{_spec_name_safe(spec)}-{int(round_no)}"
+
+
+def read_spec_declaration(project_root, spec: str) -> "dict | None":
+    """读 SPEC 目录 ``.spec.yaml``（活跃侧）；缺失/解析失败/非映射 → None。"""
+    yaml_path = Path(project_root) / "spec" / "changes" / str(spec) / ".spec.yaml"
+    try:
+        import yaml
+
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — 缺失/解析失败统一按未声明
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def spec_declares_integration_verify(project_root, spec: str) -> bool:
+    """立项声明判定：``.spec.yaml`` ``integration_verify`` 严格为 True。
+
+    声明值经提升预检 lint 校验（promotion._lint_integration_verify）后落盘
+    的合法值只有布尔；读侧仍以 ``is True`` 严格判定——字符串 "true"/数字 1
+    等非法值不触发集成验证车道（校验与读侧双保险，spec「非法声明值提升
+    预检报错」）。
+    """
+    data = read_spec_declaration(project_root, spec)
+    if not data:
+        return False
+    return data.get("integration_verify") is True
+
+
+def validate_declaration_value(value) -> str:
+    """声明值合法性校验（提升预检用）；合法返回空串，非法返回错误描述。
+
+    仅接受布尔（True/False）；缺失返回空串（未声明 = 合法，行为零变化）。
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return ""
+    return (
+        f"integration_verify 声明值非法（{value!r}）：仅接受布尔 true/false；"
+        "处方：把该行改为 `integration_verify: true` 或删除该行，"
+        "保存后由 30 分钟周期扫描自动重试晋升"
+    )
+
+
+# ── 轮次台账 CRUD ───────────────────────────────────────────────────────
+
+
+def read_rounds(project_root, spec: str) -> list:
+    """读 SPEC 全部轮次记录（按轮次号升序）；目录缺失/损坏条目 fail-open。
+
+    单条损坏（非 JSON/顶层非 dict/缺 round 键）跳过不中断——台账是纯增量
+    文件，单文件损坏 MUST NOT 让时间轴与 API 整体不可用（spec「台账损坏
+    容错」）。
+    """
+    d = iv_dir(project_root, spec)
+    try:
+        files = sorted(d.glob("*.json"))
+    except OSError:
+        return []
+    rounds: list = []
+    for p in files:
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("round"), int):
+            continue
+        rounds.append(data)
+    rounds.sort(key=lambda r: r["round"])
+    return rounds
+
+
+def read_round(project_root, spec: str, round_no: int) -> "dict | None":
+    """读单轮记录；缺失/损坏 → None。"""
+    try:
+        raw = _round_path(project_root, spec, round_no).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def next_round_number(project_root, spec: str) -> int:
+    """下一轮次号 = 现有最大轮次号 + 1（空台账从 1 起）。"""
+    rounds = read_rounds(project_root, spec)
+    return (max((r["round"] for r in rounds), default=0)) + 1
+
+
+def create_round(
+    project_root, spec: str, trigger: str, gate: bool, scenarios: list,
+    scenario_source: str,
+) -> dict:
+    """创建轮次记录（status=queued，排队/执行由车道推进）并原子落盘。"""
+    round_no = next_round_number(project_root, spec)
+    record = {
+        "spec": str(spec),
+        "round": round_no,
+        "trigger": str(trigger or TRIGGER_DONE_APPEND),
+        "status": ROUND_QUEUED,
+        "endpoint": "",
+        "expected_endpoint": expected_endpoint(spec, round_no),
+        "endpoint_mapped": False,
+        "gate": bool(gate),
+        "scenarios": list(scenarios or []),
+        "scenario_source": str(scenario_source or ""),
+        "started_at": _now_iso(),
+        "finished_at": None,
+        "duration_seconds": None,
+        "progress": {"done": 0, "total": len(scenarios or [])},
+        "verdicts": [],
+        "summary": "",
+        "failure_kind": None,
+        "reason": "",
+        "operator": None,
+    }
+    save_round(project_root, spec, record)
+    return record
+
+
+def save_round(project_root, spec: str, record: dict) -> bool:
+    """轮次记录原子落盘（mkstemp + os.replace，经 fs_utils.atomic_write_text）。"""
+    try:
+        d = iv_dir(project_root, spec)
+        d.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(
+            _round_path(project_root, spec, record.get("round")),
+            json.dumps(record, ensure_ascii=False, indent=2),
+        )
+        return True
+    except OSError:
+        return False
+
+
+def update_round(project_root, spec: str, round_no: int, updates: dict) -> "dict | None":
+    """读-改-写单轮记录（整记录原子替换）；条目缺失返回 None。
+
+    并发面：同轮记录的写者只有车道执行线程自身与停止路径（stop 经 lane
+    内锁串行），读-改-写不加锁；跨进程读者（API/时间轴）经原子替换读到
+    完整旧值或完整新值。
+    """
+    record = read_round(project_root, spec, round_no)
+    if record is None:
+        return None
+    record.update(updates)
+    save_round(project_root, spec, record)
+    return record
+
+
+def finish_round(
+    project_root, spec: str, round_no: int, status: str,
+    failure_kind: "str | None" = None, reason: str = "", operator: "str | None" = None,
+) -> "dict | None":
+    """轮次落终态：置 status/finished_at/duration_seconds 与失败归因。
+
+    容器销毁由调用方（车道执行体）在落终态前完成——本函数只管台账。
+    """
+    record = read_round(project_root, spec, round_no)
+    if record is None:
+        return None
+    started = record.get("started_at") or ""
+    duration = None
+    from core.timelib import parse_ts
+
+    start_ts = parse_ts(started)
+    if start_ts is not None:
+        duration = max(0.0, (time.time() - start_ts.timestamp()))
+    record.update({
+        "status": status,
+        "finished_at": _now_iso(),
+        "duration_seconds": duration,
+        "failure_kind": failure_kind,
+        "reason": str(reason or ""),
+        "operator": operator,
+    })
+    # 终态轮以台账判词为准回填 progress（实时面 progress.jsonl 可能滞后）
+    verdicts = record.get("verdicts") or []
+    record["progress"] = {
+        "done": len(verdicts),
+        "total": len(record.get("scenarios") or []),
+    }
+    save_round(project_root, spec, record)
+    return record
+
+
+def read_progress_lines(project_root, spec: str, round_no: int) -> list:
+    """读轮次实时判词流（round-<n>.progress.jsonl）；坏行跳过不中断。
+
+    agent 会话逐场景追加的判词行（进度实时回写通道，design D4）；文件
+    缺失（轮刚建/会话尚未产出）返回空列表。
+    """
+    try:
+        raw = _progress_path(project_root, spec, round_no).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out: list = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            item = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            out.append(item)
+    return out
+
+
+def append_progress_lines(project_root, spec: str, round_no: int, items: list) -> bool:
+    """追加判词行到实时判词流（agent 会话逐场景回写通道；测试注入同用）。
+
+    追加模式写（O_APPEND 语义），坏行由读侧跳过；目录不存在自动创建。
+    """
+    try:
+        d = iv_dir(project_root, spec)
+        d.mkdir(parents=True, exist_ok=True)
+        payload = "".join(
+            json.dumps(item, ensure_ascii=False) + "\n"
+            for item in items
+            if isinstance(item, dict)
+        )
+        with _progress_path(project_root, spec, round_no).open("a", encoding="utf-8") as f:
+            f.write(payload)
+        return True
+    except OSError:
+        return False
+
+
+def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
+    """轮次记录 + 实时判词流合并视图（API/时间轴读取单点）。
+
+    实时面（progress.jsonl）非空时以流内判词覆盖台账 verdicts 并重算
+    progress.done——运行中轮的进度不依赖终态回写；终态轮台账 verdicts
+    已在 finish 时采纳流内容，两侧一致。
+    """
+    record = read_round(project_root, spec, round_no)
+    if record is None:
+        return None
+    live = read_progress_lines(project_root, spec, round_no)
+    if live:
+        record["verdicts"] = live
+        total = len(record.get("scenarios") or [])
+        record["progress"] = {
+            "done": sum(1 for v in live if str(v.get("status") or "") in ("pass", "fail", "skip")),
+            "total": total,
+        }
+    return record
+
+
+def active_rounds(project_root, spec: "str | None" = None) -> list:
+    """全部活跃（queued/running）轮次记录；spec=None 时扫全项目。"""
+    base = Path(project_root) / ".fenix" / IV_DIRNAME
+    specs = [str(spec)] if spec else [p.name for p in _safe_iterdir(base)]
+    out: list = []
+    for s in specs:
+        for r in read_rounds(project_root, s):
+            if r.get("status") in (ROUND_QUEUED, ROUND_RUNNING):
+                out.append(r)
+    return out
+
+
+def _safe_iterdir(base: Path) -> list:
+    try:
+        return [p for p in base.iterdir() if p.is_dir()]
+    except OSError:
+        return []
+
+
+def reconcile_interrupted_rounds(project_root, destroy_fn=None) -> list:
+    """daemon 启动/接管收敛：遗留 queued/running 轮置 stopped + 孤儿容器清扫。
+
+    崩溃重启后执行线程已消失，遗留「运行中」轮无人推进也无人销毁容器；
+    本函数把它们置 stopped（reason=daemon 重启中断，非失败判词——立项声明
+    SPEC 停留 integrating 经重发恢复，design D1），并对 registry 中 ``iv-``
+    前缀孤儿端点执行销毁。``destroy_fn`` 测试注入口。
+    返回被置 stopped 的轮次列表。
+    """
+    stopped: list = []
+    for r in active_rounds(project_root):
+        spec = str(r.get("spec") or "")
+        round_no = int(r.get("round") or 0)
+        if not spec or round_no <= 0:
+            continue
+        endpoint = str(r.get("endpoint") or "")
+        if endpoint and destroy_fn is not None:
+            try:
+                destroy_fn(endpoint)
+            except Exception:  # noqa: BLE001 — 销毁失败不阻断收敛
+                pass
+        update_round(project_root, spec, round_no, {
+            "status": ROUND_STOPPED,
+            "finished_at": _now_iso(),
+            "reason": "daemon 重启中断",
+            "operator": "system",
+        })
+        stopped.append(r)
+    return stopped
+
+
+# ── 探测与容器编排（仅经 playgroup CLI，design D3/D5）──────────────────
+
+
+def _playgroup_home(home=None) -> Path:
+    if home is not None:
+        return Path(home)
+    return Path.home() / PLAYGROUP_HOME_NAME
+
+
+def _cli_run(args: list, repo_dir=None, timeout: float = PROBE_TIMEOUT_SECONDS) -> "dict | None":
+    """跑 ``python3 -m playgroup <args> --json``，stdout JSON dict 或 None。
+
+    一切失败（playgroup 仓不存在/子进程超时/非零退出/stdout 非 JSON）统一
+    None——缺席语义，调用方不区分原因、不重试（design D7）。
+    """
+    cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "playgroup", *args, "--json"],
+            cwd=cwd, capture_output=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        data = json.loads(proc.stdout.decode("utf-8", errors="replace"))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_registry(home=None) -> "dict | None":
+    """探测双面之一：registry.json 存在且可解析 → dict，否则 None。"""
+    p = _playgroup_home(home) / "registry.json"
+    try:
+        raw = p.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def describe_workstation(repo_dir=None) -> "dict | None":
+    """探测双面之二：``playgroup describe --json``（5s 窗口）；失败 → None。"""
+    return _cli_run(["describe"], repo_dir=repo_dir, timeout=PROBE_TIMEOUT_SECONDS)
+
+
+def probe_workstation(home=None, repo_dir=None) -> dict:
+    """双面探测承接（原面板语义，integration-verify 能力重声明）：两面同
+    时命中才视为可用。返回::
+
+        {"installed": bool, "endpoints": [{"id","kind","health","viewer"}...]}
+
+    registry 缺失/不可解析、describe 失败/超时/``installed:false`` 一律
+    「未安装」语义（不区分原因、不重试、不告警——design D7）。探测链任何
+    意外异常（注入桩上抛等）折叠为未安装语义，不上抛。
+    """
+    try:
+        registry = read_registry(home)
+        if registry is None:
+            return {"installed": False, "endpoints": []}
+        describe = describe_workstation(repo_dir=repo_dir)
+        if not describe or describe.get("installed") is not True:
+            return {"installed": False, "endpoints": []}
+        endpoints = []
+        for ep in describe.get("endpoints") or []:
+            if isinstance(ep, dict) and ep.get("id"):
+                endpoints.append({
+                    "id": str(ep.get("id")),
+                    "kind": str(ep.get("kind") or ""),
+                    "health": str(ep.get("health") or "unknown"),
+                    "viewer": bool(ep.get("viewer")),
+                })
+        return {"installed": True, "endpoints": endpoints}
+    except Exception:  # noqa: BLE001 — 探测面故障一律未安装语义
+        return {"installed": False, "endpoints": []}
+
+
+def list_endpoints(repo_dir=None) -> list:
+    """registry 登记的端点 id 列表（孤儿收敛判定源）；探测失败 → []。
+
+    注意：探测失败返回 [] 与「registry 空」不可区分——孤儿收敛只在
+    probe_workstation().installed 为真时调用（探测未命中不做销毁，
+    防把「未安装」误判为「全部孤儿」）。
+    """
+    probe = probe_workstation(repo_dir=repo_dir)
+    if not probe.get("installed"):
+        return []
+    return [ep["id"] for ep in probe.get("endpoints") or []]
+
+
+def create_container(
+    spec: str, round_no: int, repo_dir=None,
+    timeout: float = CONTAINER_CREATE_TIMEOUT_SECONDS,
+) -> "tuple[str | None, str]":
+    """发起轮容器：``playgroup create``（期望端点名传入）→ 端点确认。
+
+    Returns:
+        (endpoint, error)：error 非空即失败（endpoint=None）。CLI 支持自定义
+        id 时实际端点 == 期望名；不支持时以 create 后 describe 新出现的
+        端点为实际端点（台账映射兜底，design D3）。
+    """
+    want = expected_endpoint(spec, round_no)
+    before = set(list_endpoints(repo_dir=repo_dir))
+    # create 不带 --json 拼装歧义：_cli_run 统一附加 --json，CLI 不识别时
+    # 退化为普通输出——此处直接容忍两种形态（returncode 即判据）
+    cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "playgroup", "create", want],
+            cwd=cwd, capture_output=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, f"playgroup create 失败: {type(e).__name__}"
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
+        return None, f"playgroup create 非零退出: {tail or '无输出'}"
+    after = set(list_endpoints(repo_dir=repo_dir))
+    if want in after:
+        return want, ""
+    created = sorted(after - before)
+    if created:
+        return created[0], ""  # 台账映射兜底：实际端点 ≠ 期望名
+    # create 成功但端点未现（描述面滞后等）：不阻塞轮次——以期望名落账，
+    # 后续 exec/drive 由 agent 会话按 describe 实况处理
+    return want, ""
+
+
+def destroy_container(
+    endpoint: str, repo_dir=None, timeout: float = CONTAINER_DESTROY_TIMEOUT_SECONDS,
+) -> "tuple[bool, str]":
+    """终态销毁：``playgroup destroy <endpoint>`` + registry 移除确认。"""
+    endpoint = str(endpoint or "")
+    if not endpoint:
+        return False, "endpoint 为空"
+    cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "playgroup", "destroy", endpoint],
+            cwd=cwd, capture_output=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"playgroup destroy 失败: {type(e).__name__}"
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
+        return False, f"playgroup destroy 非零退出: {tail or '无输出'}"
+    remaining = set(list_endpoints(repo_dir=repo_dir))
+    if endpoint in remaining:
+        return False, "销毁后端点仍在 registry（移除确认失败）"
+    return True, ""
+
+
+def sweep_orphan_endpoints(project_root, repo_dir=None, destroy_fn=None) -> list:
+    """孤儿端点巡检收敛（design D3）：registry ``iv-`` 前缀且无活跃轮对应
+    → 销毁。playgroup 未安装时不做任何销毁（防空转误判）。
+    """
+    probe = probe_workstation(repo_dir=repo_dir)
+    if not probe.get("installed"):
+        return []
+    active_endpoints = {
+        str(r.get("endpoint") or "")
+        for r in active_rounds(project_root)
+        if r.get("endpoint")
+    }
+    destroy = destroy_fn or (lambda ep: destroy_container(ep, repo_dir=repo_dir)[0])
+    swept: list = []
+    for ep in probe.get("endpoints") or []:
+        eid = str(ep.get("id") or "")
+        if not eid.startswith(IV_ENDPOINT_PREFIX) or eid in active_endpoints:
+            continue
+        try:
+            if destroy(eid):
+                swept.append(eid)
+        except Exception:  # noqa: BLE001 — 单端点销毁失败不阻断巡检
+            continue
+    return swept
+
+
+# ── 集成场景清单提取（design D4）───────────────────────────────────────
+
+_SECTION_RE = re.compile(r"^#{1,6}\s*(.*集成场景.*)$", re.M)
+
+
+def extract_integration_scenarios(project_root, spec: str) -> "tuple[list, str]":
+    """集成场景清单提取：SPEC tasks/design 内「集成场景」声明优先；缺省
+    回退交付物冒烟清单（tasks.md Deliverables yaml 路径）并注明来源
+    （spec「agent 车道场景执行与留痕」）。
+
+    Returns:
+        (scenarios, source)：scenarios 为 [{"id": "1", "name": str}]；
+        source ∈ {"spec声明", "交付物冒烟清单", "缺省冒烟"}。
+    """
+    spec_dir = Path(project_root) / "spec" / "changes" / str(spec)
+    for doc in ("tasks.md", "design.md"):
+        try:
+            text = (spec_dir / doc).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        m = _SECTION_RE.search(text)
+        if not m:
+            continue
+        # 取节头到下一个同级/更高级标题之间的列表项
+        rest = text[m.end():]
+        next_head = re.search(r"^#{1,6}\s+", rest, re.M)
+        body = rest[: next_head.start()] if next_head else rest
+        items = []
+        for line in body.splitlines():
+            s = line.strip()
+            if s.startswith("- ") or s.startswith("* "):
+                name = s[2:].strip()
+                if name:
+                    items.append({"id": str(len(items) + 1), "name": name[:200]})
+        if items:
+            return items, "spec声明"
+    # 缺省回退：tasks.md Deliverables yaml 声明的路径（冒烟清单）
+    deliverables: list = []
+    try:
+        tasks_text = (spec_dir / "tasks.md").read_text(encoding="utf-8")
+        m = re.search(r"##\s*Deliverables\s*\n+```yaml\n(.*?)```", tasks_text, re.S)
+        if m:
+            import yaml as _yaml
+
+            data = _yaml.safe_load(m.group(1))
+            for item in data if isinstance(data, list) else []:
+                if isinstance(item, dict) and item.get("path"):
+                    deliverables.append({"id": str(len(deliverables) + 1), "name": f"交付物冒烟: {item['path']}"})
+    except Exception:  # noqa: BLE001 — 回退清单提取失败不阻断建轮
+        deliverables = []
+    if deliverables:
+        return deliverables, "交付物冒烟清单"
+    return [], "缺省冒烟"
+
+
+# ── 轮次执行体（agent 会话，design D4）─────────────────────────────────
+
+# agent 会话结果契约文件名（round-<n>.result.json，会话 cwd=项目根）
+_RESULT_FILENAME = "round-{n}.result.json"
+
+
+def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
+    """构造轮次 agent 会话提示词：工位指引 + 场景清单 + 判词回写契约。
+
+    工位指引对齐 skills/fenix-playgroup 的 CLI 消费面（exec/drive 纪律：
+    默认 --text-only、--allow-visual 显式放行、dump-dir 留痕、单次 120s
+    缺省超时）；场景逐项产出 pass/fail 判词并追加实时判词流，收尾写
+    result.json。
+    """
+    spec = record.get("spec")
+    n = record.get("round")
+    scenarios = record.get("scenarios") or []
+    lines = [f"- {s.get('name')}" for s in scenarios]
+    progress_path = _progress_path(project_root, spec, n)
+    result_path = iv_dir(project_root, spec) / _RESULT_FILENAME.format(n=n)
+    return f"""你是集成验证执行 agent。本轮在一个独占的 Windows 工位容器上逐项执行集成场景并留痕。
+
+## 工位
+- 端点：{endpoint}
+- CLI 消费面（在 /root/fenixd-playgroup 下执行）：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道）、`python3 -m playgroup drive {endpoint} -- <操作>`（结构化通道）。
+- 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s，长任务显式 --timeout。
+- 只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+
+## 集成场景清单（按序逐项执行；单场景失败重试至多 {SCENARIO_RETRY_LIMIT} 次，仍失败即判 fail 并记录失败原因）
+{chr(10).join(lines) if lines else "- （本轮无声明场景：对 SPEC 交付物做冒烟验证）"}
+
+## 判词回写契约（MUST 遵守）
+1. 每完成一个场景（无论 pass/fail），立即向 {progress_path} 追加一行 JSON：
+   {{"scenario": <序号>, "name": "<场景名>", "status": "pass|fail|skip", "note": "<判词摘要/失败原因>", "ts": "<UTC ISO8601>"}}
+2. 全部场景完成后，向 {result_path} 写入 JSON：
+   {{"status": "passed|failed", "summary": "<轮次总结>", "scenarios": [{{"scenario": <序号>, "status": "pass|fail|skip", "note": "..."}}]}}
+   存在任一 fail 判词 → status 必须为 failed。
+3. 不修改工位容器之外的任何系统状态；操作留痕由 playgroup JSONL 自动记录。
+"""
+
+
+def _parse_round_result(project_root, spec: str, round_no: int) -> "dict | None":
+    """读会话 result.json（缺失/损坏/非法 status → None）。"""
+    p = iv_dir(project_root, spec) / _RESULT_FILENAME.format(n=round_no)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("status") not in ("passed", "failed"):
+        return None
+    return data
+
+
+def adopt_verdicts(project_root, spec: str, round_no: int) -> "tuple[str, list]":
+    """采纳判词：实时流（权威）+ result.json 融合为轮次 verdicts 与结论。
+
+    Returns:
+        (status, verdicts)：status ∈ passed/failed；流与 result.json 同时
+        存在时以流为准（逐场景实时判词），result.json 仅补 summary。
+    """
+    live = read_progress_lines(project_root, spec, round_no)
+    result = _parse_round_result(project_root, spec, round_no)
+    verdicts = [v for v in live if isinstance(v, dict) and v.get("status") in ("pass", "fail", "skip")]
+    if not verdicts and result:
+        verdicts = [
+            v for v in (result.get("scenarios") or [])
+            if isinstance(v, dict) and v.get("status") in ("pass", "fail", "skip")
+        ]
+    has_fail = any(v.get("status") == "fail" for v in verdicts)
+    status = ROUND_FAILED if has_fail else ROUND_PASSED
+    return status, verdicts
+
+
+# ── 车道管理器（daemon 侧单例）─────────────────────────────────────────
+
+# 终态回调（design D1 状态机流转经回调注入，车道不 import pm_engine）：
+# fn(project_root, spec, record) 在轮终态落账后由执行线程调用
+_TERMINAL_HOOK = None
+_HOOK_LOCK = threading.Lock()
+
+# daemon 侧单例（fenixd 装配时 set_lane；pm_engine/信号消费经 get_lane 取用）
+_LANE = None
+_LANE_LOCK = threading.Lock()
+
+
+def set_terminal_hook(fn) -> None:
+    """注册轮终态回调（幂等覆盖；None 注销）。线程安全。"""
+    global _TERMINAL_HOOK
+    with _HOOK_LOCK:
+        _TERMINAL_HOOK = fn
+
+
+def get_terminal_hook():
+    with _HOOK_LOCK:
+        return _TERMINAL_HOOK
+
+
+def set_lane(lane) -> None:
+    """登记 daemon 侧车道单例（幂等覆盖；None 注销）。"""
+    global _LANE
+    with _LANE_LOCK:
+        _LANE = lane
+
+
+def get_lane():
+    with _LANE_LOCK:
+        return _LANE
+
+
+# ── 文件信号（dashboard → daemon 触发通道，沿 cancel_run_request 惯例）──
+# dashboard 进程与 daemon 可能不同进程：触发/终止经原子写信号文件，daemon
+# 主循环 1s 粒度拾取消费（信号先读后删；损坏即删防卡死）。
+
+REQUESTS_DIRNAME = "requests"
+TRIGGER_REQUEST_FILENAME = "trigger.json"
+STOP_REQUEST_FILENAME = "stop.json"
+
+
+def _requests_dir(project_root) -> Path:
+    return Path(project_root) / ".fenix" / IV_DIRNAME / REQUESTS_DIRNAME
+
+
+def write_trigger_request(project_root, spec: str, source: str = "dashboard") -> bool:
+    """写入集成验证触发信号（done SPEC 追加轮）；已有未消费信号 → False。"""
+    p = _requests_dir(project_root) / TRIGGER_REQUEST_FILENAME
+    if p.exists():
+        return False
+    d = _requests_dir(project_root)
+    d.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(p, json.dumps({
+        "spec": str(spec),
+        "source": str(source),
+        "requested_at": _now_iso(),
+    }, ensure_ascii=False))
+    return True
+
+
+def write_stop_request(project_root, spec: str, round_no: int, operator: str = "user") -> bool:
+    """写入轮次终止信号；已有未消费信号 → False。"""
+    p = _requests_dir(project_root) / STOP_REQUEST_FILENAME
+    if p.exists():
+        return False
+    d = _requests_dir(project_root)
+    d.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(p, json.dumps({
+        "spec": str(spec),
+        "round": int(round_no),
+        "operator": str(operator),
+        "requested_at": _now_iso(),
+    }, ensure_ascii=False))
+    return True
+
+
+def _consume_signal(path: Path) -> "dict | None":
+    """原子消费信号文件：rename 占位后解析；损坏/缺失返回 None（已消费）。"""
+    try:
+        consumed = path.rename(path.with_name(f".{path.name}.consuming"))
+    except OSError:
+        return None
+    try:
+        data = json.loads(consumed.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        try:
+            consumed.unlink()
+        except OSError:
+            pass
+
+
+class IntegrationVerifyLane:
+    """集成验证车道：并发排队（iv.max_parallel）、轮执行线程、终止语义。
+
+    全部 playgroup 依赖经 probe_fn / cli 注入缝收敛（测试以 fake 注入，
+    无 playgroup 环境全绿）；probe_fn 缺省用本模块双面探测。
+    """
+
+    def __init__(
+        self, project_root, config: "dict | None" = None, logger=None,
+        probe_fn=None, create_fn=None, destroy_fn=None, spawn_fn=None,
+        repo_dir=None,
+    ):
+        self.project_root = Path(project_root)
+        self.config = config or {}
+        self.logger = logger
+        self._probe_fn = probe_fn or probe_workstation
+        self._create_fn = create_fn or create_container
+        self._destroy_fn = destroy_fn or destroy_container
+        self._spawn_fn = spawn_fn  # 测试注入口（缺省 run_one_shot）
+        self._repo_dir = repo_dir
+        self.max_parallel = self._int_config("iv.max_parallel", DEFAULT_MAX_PARALLEL)
+        self.round_timeout = self._float_config("iv.round_timeout", DEFAULT_ROUND_TIMEOUT_SECONDS)
+        self._lock = threading.RLock()  # 可重入：active_count 在持锁段内复用
+        self._pending: list = []  # [round_no]，FIFO 排队
+        self._threads: dict = {}  # round_no -> Thread
+        self._stop_requested: set = set()
+
+    # ── 配置读取（点号键经 ConfigLoader 导航；扁平键直读兼容——配置形态
+    # 双通道：真实 config.yaml 是嵌套 dict，测试/程序化注入可为扁平字面键；
+    # 非法值回退缺省）──────────────────────────────────────────────────
+
+    def _raw_config(self, key: str, default):
+        if isinstance(self.config, dict) and key in self.config:
+            return self.config[key]
+        return ConfigLoader.get(self.config, key, default)
+
+    def _int_config(self, key: str, default: int) -> int:
+        try:
+            val = int(self._raw_config(key, default))
+            return val if val > 0 else default
+        except (TypeError, ValueError):
+            return default
+
+    def _float_config(self, key: str, default: float) -> float:
+        try:
+            val = float(self._raw_config(key, default))
+            return val if val > 0 else default
+        except (TypeError, ValueError):
+            return default
+
+    def _log(self, level: str, msg: str) -> None:
+        if self.logger is not None:
+            getattr(self.logger, level)("integration-verify", msg)
+
+    # ── 发起与排队 ───────────────────────────────────────────────────
+
+    def active_count(self) -> int:
+        with self._lock:
+            live = 0
+            for n, t in self._threads.items():
+                if t.is_alive():
+                    live += 1
+            return live
+
+    def start_round(self, spec: str, trigger: str) -> dict:
+        """发起一轮（台账创建 + 排队/执行）。缺工位 → 轮次 infra 失败落账。
+
+        Returns:
+            {"ok": bool, "round": int|None, "queued": bool, "reason": str}
+        """
+        probe = self._safe_probe()
+        scenarios, source = extract_integration_scenarios(self.project_root, spec)
+        gate = self._spec_is_integrating(spec)
+        if not probe.get("installed"):
+            # 缺席降级（design D7）：轮次 infra 失败落账，不创建容器、不崩
+            record = create_round(self.project_root, spec, trigger, gate, scenarios, source)
+            record = update_round(self.project_root, spec, record["round"], {
+                "status": ROUND_FAILED,
+                "finished_at": _now_iso(),
+                "failure_kind": "infra",
+                "reason": "工位未安装",
+            }) or record
+            self._log("warning", f"集成验证轮 infra 失败 '{spec}' #{record['round']}: 工位未安装")
+            self._fire_terminal(record)
+            return {"ok": False, "round": record["round"], "queued": False,
+                    "reason": "工位未安装"}
+        record = create_round(self.project_root, spec, trigger, gate, scenarios, source)
+        round_no = record["round"]
+        with self._lock:
+            if self.active_count() >= self.max_parallel:
+                self._pending.append(round_no)
+                queued = True
+            else:
+                queued = False
+        if not queued:
+            self._launch(spec, round_no)
+        else:
+            self._log("info", f"集成验证轮排队 '{spec}' #{round_no}（并发已达上限 {self.max_parallel}）")
+        return {"ok": True, "round": round_no, "queued": queued, "reason": ""}
+
+    def _safe_probe(self) -> dict:
+        try:
+            return self._probe_fn() or {"installed": False, "endpoints": []}
+        except Exception:  # noqa: BLE001 — 探测面故障一律未安装语义
+            return {"installed": False, "endpoints": []}
+
+    def _spec_is_integrating(self, spec: str) -> bool:
+        from core.state_machine import SpecStatus
+
+        try:
+            sm = self._state_machine()
+            entry = sm.read_one(spec) if sm else None
+            return bool(entry and entry.get("status") == SpecStatus.INTEGRATING)
+        except Exception:  # noqa: BLE001 — 状态读取失败按非 gate 轮处理
+            return False
+
+    def _state_machine(self):
+        sm = getattr(self, "_sm", None)
+        return sm
+
+    def set_state_machine(self, sm) -> None:
+        self._sm = sm
+
+    # ── 执行线程 ─────────────────────────────────────────────────────
+
+    def _launch(self, spec: str, round_no: int) -> None:
+        update_round(self.project_root, spec, round_no, {"status": ROUND_RUNNING})
+        t = threading.Thread(
+            target=self._execute, args=(spec, round_no),
+            name=f"iv-{spec}-{round_no}", daemon=True,
+        )
+        with self._lock:
+            self._threads[round_no] = t
+        t.start()
+
+    def _execute(self, spec: str, round_no: int) -> None:
+        try:
+            self._do_execute(spec, round_no)
+        except Exception as e:  # noqa: BLE001 — 执行体任何异常折叠为轮次失败
+            self._log("error", f"集成验证轮执行异常 '{spec}' #{round_no}: {type(e).__name__}: {e}")
+            record = finish_round(self.project_root, spec, round_no, ROUND_FAILED,
+                                  failure_kind="agent", reason=f"执行异常: {type(e).__name__}")
+            if record:
+                self._fire_terminal(record)
+        finally:
+            # 线程簿记清理（终态轮的执行线程已消亡，摘除条目让 active_count
+            # 即时准确；排队排水在摘除后进行，槽位判定不受滞留条目影响）
+            with self._lock:
+                self._threads.pop(round_no, None)
+            self._drain_pending()
+
+    def _do_execute(self, spec: str, round_no: int) -> None:
+        record = read_round(self.project_root, spec, round_no)
+        if record is None:
+            return
+        if round_no in self._stop_requested:
+            self._do_stop(spec, round_no, operator="user")
+            return
+        # 1. 容器编排（design D3）：create + 端点映射
+        endpoint, err = self._create_fn(spec, round_no)
+        if err or not endpoint:
+            record = finish_round(self.project_root, spec, round_no, ROUND_FAILED,
+                                  failure_kind="infra", reason=err or "容器创建失败")
+            if record:
+                self._fire_terminal(record)
+            return
+        mapped = endpoint != record.get("expected_endpoint")
+        update_round(self.project_root, spec, round_no, {
+            "endpoint": endpoint, "endpoint_mapped": mapped,
+        })
+        # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
+        prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
+        outcome = self._spawn_agent(prompt, spec, round_no)
+        # 终止竞态守卫：会话返回前轮已被看门狗置终态（用户终止）时，容器已由
+        # 终止路径销毁、stopped 判词不得被采纳路径的 passed/failed 覆写
+        current = read_round(self.project_root, spec, round_no)
+        if current is None or current.get("status") in ROUND_TERMINAL_STATUSES:
+            with self._lock:
+                self._threads.pop(round_no, None)
+                self._stop_requested.discard(round_no)
+            return
+        if outcome == "timeout":
+            self._do_stop(spec, round_no, operator="timeout", destroy_endpoint=endpoint)
+            return
+        if outcome == "error":
+            self._destroy_quiet(endpoint)
+            rec = finish_round(self.project_root, spec, round_no, ROUND_FAILED,
+                               failure_kind="agent", reason="agent 会话调用失败")
+            if rec:
+                self._fire_terminal(rec)
+            return
+        # 3. 采纳判词并落终态
+        self._destroy_quiet(endpoint)
+        status, verdicts = adopt_verdicts(self.project_root, spec, round_no)
+        result = _parse_round_result(self.project_root, spec, round_no)
+        summary = str((result or {}).get("summary") or "")
+        reason = ""
+        failure_kind = None
+        if status == ROUND_FAILED:
+            failed = [v for v in verdicts if v.get("status") == "fail"]
+            reason = failed[0].get("note") if failed and failed[0].get("note") else "存在失败场景"
+            failure_kind = "scenario"
+        update_round(self.project_root, spec, round_no, {"verdicts": verdicts, "summary": summary})
+        rec = finish_round(self.project_root, spec, round_no, status,
+                           failure_kind=failure_kind, reason=reason)
+        if rec:
+            self._fire_terminal(rec)
+
+    def _spawn_agent(self, prompt: str, spec: str, round_no: int) -> str:
+        """spawn agent 会话；返回 "ok" | "timeout" | "error"。
+
+        缺省走 harness one_shot（claude adapter、stdin prompt、两段式超时
+        清场）；spawn_fn 注入形态（测试）返回 OneShotResult 兼容对象。
+        """
+        if self._spawn_fn is not None:
+            return self._spawn_fn(prompt, self.round_timeout)
+        try:
+            from core.agent_runner.harness import (
+                ENV_MODE_CLEAN,
+                ClaudeAdapter,
+                OneShotCommunicateError,
+            )
+            from core.agent_runner.harness.one_shot import run_one_shot
+            from core.agent_runner.harness.protocol import SpawnRequest
+
+            outcome = run_one_shot(
+                ClaudeAdapter(),
+                SpawnRequest(
+                    prompt=prompt,
+                    cwd=str(self.project_root),
+                    output_format=None,
+                    permission_mode="bypassPermissions",
+                    env_mode=ENV_MODE_CLEAN,
+                    project_root=str(self.project_root),
+                    timeout=self.round_timeout,
+                ),
+                timeout=self.round_timeout,
+            )
+        except OneShotCommunicateError as e:
+            self._log("error", f"集成验证轮 agent 通信失败 '{spec}' #{round_no}: {e.original}")
+            return "error"
+        except Exception as e:  # noqa: BLE001 — CLI 不存在等 spawn 失败
+            self._log("error", f"集成验证轮 agent 调用失败 '{spec}' #{round_no}: {type(e).__name__}: {e}")
+            return "error"
+        if outcome.timed_out:
+            return "timeout"
+        if outcome.returncode != 0:
+            self._log("warning", (
+                f"集成验证轮 agent 非零退出 '{spec}' #{round_no} "
+                f"(exit={outcome.returncode}) stderr 摘要: "
+                f"{(outcome.stderr or '').strip()[-300:]}"
+            ))
+            # 非零退出但可能已写判词/结果（会话部分完成）：交由采纳路径按
+            # 产物判定；无产物则 adopt 判 passed（无 fail 判词）——补守卫：
+            # 无任何判词与非零退出 → 按会话失败处理
+            live = read_progress_lines(self.project_root, spec, round_no)
+            if not live and _parse_round_result(self.project_root, spec, round_no) is None:
+                return "error"
+        return "ok"
+
+    def _destroy_quiet(self, endpoint: str) -> None:
+        try:
+            ok, err = self._destroy_fn(endpoint)
+            if not ok:
+                self._log("warning", f"容器销毁确认失败 '{endpoint}': {err}")
+        except Exception as e:  # noqa: BLE001 — 销毁失败不阻断终态落账
+            self._log("warning", f"容器销毁异常 '{endpoint}': {type(e).__name__}: {e}")
+
+    # ── 终止语义（spec「用户终止活跃轮」）────────────────────────────
+
+    def stop_round(self, spec: str, round_no: int, operator: str = "user") -> dict:
+        """终止活跃轮：置 stopped + 中断会话 + 销毁容器。非活跃轮幂等拒绝。
+
+        Returns:
+            {"ok": bool, "reason": str}
+        """
+        record = read_round(self.project_root, spec, round_no)
+        if record is None:
+            return {"ok": False, "reason": f"轮次不存在: {spec} #{round_no}"}
+        if record.get("status") in ROUND_TERMINAL_STATUSES:
+            return {"ok": False, "reason": "轮次已终态"}
+        # 排队轮：直接出队并置 stopped（会话未启动，无容器可销毁）
+        with self._lock:
+            if round_no in self._pending:
+                self._pending.remove(round_no)
+                pending = True
+            else:
+                pending = False
+                self._stop_requested.add(round_no)
+        if pending:
+            rec = finish_round(self.project_root, spec, round_no, ROUND_STOPPED,
+                               reason="用户终止（排队中）", operator=operator)
+            if rec:
+                self._fire_terminal(rec)
+            return {"ok": True, "reason": ""}
+        # 执行中轮：置停止旗标，执行线程在下一检查点中断（one_shot 阻塞在
+        # communicate 时以旗标触发的看门狗线程收割进程组）
+        threading.Thread(target=self._stop_watchdog, args=(spec, round_no),
+                         name=f"iv-stop-{spec}-{round_no}", daemon=True).start()
+        return {"ok": True, "reason": ""}
+
+    def _stop_watchdog(self, spec: str, round_no: int) -> None:
+        """终止看门狗：轮未在 3s 内自行收敛则直接走 stopped 落账。"""
+        for _ in range(6):
+            record = read_round(self.project_root, spec, round_no)
+            if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
+                return
+            time.sleep(0.5)
+        self._do_stop(spec, round_no, operator="user")
+
+    def _do_stop(self, spec: str, round_no: int, operator: str,
+                 destroy_endpoint: "str | None" = None) -> None:
+        record = read_round(self.project_root, spec, round_no)
+        if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
+            return
+        endpoint = destroy_endpoint or str(record.get("endpoint") or "")
+        if endpoint:
+            self._destroy_quiet(endpoint)
+        with self._lock:
+            self._threads.pop(round_no, None)
+            self._stop_requested.discard(round_no)
+        rec = finish_round(self.project_root, spec, round_no, ROUND_STOPPED,
+                           reason="用户终止" if operator == "user" else "超时终止",
+                           operator=operator)
+        if rec:
+            self._fire_terminal(rec)
+
+    # ── 排队排水（daemon 主循环 tick 或执行线程 finally 调用）─────────
+
+    def _drain_pending(self) -> None:
+        with self._lock:
+            if not self._pending or self.active_count() >= self.max_parallel:
+                return
+            nxt = self._pending.pop(0)
+        # 由轮次号反查 spec（pending 只存轮次号，spec 在记录里）
+        for r in active_rounds(self.project_root):
+            if r.get("round") == nxt:
+                self._launch(str(r.get("spec")), nxt)
+                return
+        # 记录已不在活跃态（被终止/损坏）：跳过继续排水
+        self._drain_pending()
+
+    def tick(self) -> None:
+        """周期 tick：排队排水 + 孤儿端点巡检收敛（daemon 主循环低频挂载）。"""
+        self._drain_pending()
+
+    # ── 信号消费（daemon 主循环 1s 粒度挂载）──────────────────────────
+
+    def consume_pending_requests(self) -> None:
+        """拾取并消费 trigger/stop 信号文件（每轮至多各一件，幂等）。
+
+        - trigger：SPEC 须在 STATE.md 且处于 done/pushed（done 追加语义）；
+          其余状态丢弃留痕（声明 SPEC 的自动轮不经此通道）。
+        - stop：轮须存在且未终态；stop_round 自带幂等拒绝。
+        损坏信号已按已消费删除（_consume_signal），不阻断后续信号。
+        """
+        req_dir = _requests_dir(self.project_root)
+        trigger_path = req_dir / TRIGGER_REQUEST_FILENAME
+        if trigger_path.exists():
+            payload = _consume_signal(trigger_path)
+            if payload is None:
+                self._log("warning", "集成验证触发信号损坏，已丢弃")
+            else:
+                self._handle_trigger_signal(payload)
+        stop_path = req_dir / STOP_REQUEST_FILENAME
+        if stop_path.exists():
+            payload = _consume_signal(stop_path)
+            if payload is None:
+                self._log("warning", "集成验证终止信号损坏，已丢弃")
+            else:
+                self._handle_stop_signal(payload)
+
+    def _handle_trigger_signal(self, payload: dict) -> None:
+        spec = str(payload.get("spec") or "")
+        if not spec:
+            self._log("warning", "集成验证触发信号缺 spec，已丢弃")
+            return
+        sm = self._state_machine()
+        entry = sm.read_one(spec) if sm else None
+        status = entry.get("status") if isinstance(entry, dict) else None
+        # 受理域：done/pushed（追加轮，非 gate）+ integrating（用户重发，gate 轮
+        # ——立项声明 SPEC 停留 integrating 时弹窗重新发起新一轮，design D1）。
+        # 其余状态丢弃留痕（声明 SPEC 的自动轮经 verified divert，不经此通道）。
+        if status in ("done", "pushed"):
+            trigger = TRIGGER_DONE_APPEND
+        elif status == "integrating":
+            trigger = TRIGGER_USER_RESEND
+        else:
+            self._log(
+                "warning",
+                f"集成验证触发信号拒绝 '{spec}'（状态 {status or '不可判'} 非 "
+                "done/pushed/integrating），已丢弃",
+            )
+            return
+        self._log("info", f"集成验证触发信号受理 '{spec}'（{trigger}）")
+        try:
+            self.start_round(spec, trigger)
+        except Exception as e:  # noqa: BLE001 — 发起失败不阻断信号循环
+            self._log("error", f"集成验证触发轮发起异常 '{spec}': {type(e).__name__}: {e}")
+
+    def _handle_stop_signal(self, payload: dict) -> None:
+        spec = str(payload.get("spec") or "")
+        try:
+            round_no = int(payload.get("round") or 0)
+        except (TypeError, ValueError):
+            round_no = 0
+        if not spec or round_no <= 0:
+            self._log("warning", "集成验证终止信号缺 spec/round，已丢弃")
+            return
+        operator = str(payload.get("operator") or "user")
+        self._log("info", f"集成验证终止信号受理 '{spec}' #{round_no}（{operator}）")
+        try:
+            self.stop_round(spec, round_no, operator=operator)
+        except Exception as e:  # noqa: BLE001 — 终止失败不阻断信号循环
+            self._log("error", f"集成验证轮终止异常 '{spec}' #{round_no}: {type(e).__name__}: {e}")
+
+    def startup_reconcile(self) -> None:
+        """启动收敛：遗留活跃轮置 stopped + 孤儿容器清扫（幂等，可重入）。"""
+        reconcile_interrupted_rounds(
+            self.project_root,
+            destroy_fn=lambda ep: self._destroy_fn(ep)[0],
+        )
+
+    # ── 终态回调 ─────────────────────────────────────────────────────
+
+    def _fire_terminal(self, record: dict) -> None:
+        hook = get_terminal_hook()
+        if hook is None:
+            return
+        try:
+            hook(self.project_root, str(record.get("spec") or ""), record)
+        except Exception as e:  # noqa: BLE001 — 回调异常不阻断车道
+            self._log("error", f"集成验证轮终态回调异常 '{record.get('spec')}': {type(e).__name__}: {e}")

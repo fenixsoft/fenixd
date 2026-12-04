@@ -261,6 +261,9 @@ def promote_drafted(
     tasks_violations = _lint_tasks_parseable(project_root, spec_name, logger)
     title_violations = _lint_title(project_root, spec_name, logger)
     docs_impact_violations = _lint_docs_impact(project_root, spec_name, logger)
+    # integration_verify 声明值布尔校验（add-integration-verify：声明值仅接受
+    # 布尔，非法值阻止提升——fail-closed，未声明/合法布尔零输出）
+    iv_violations = _lint_integration_verify(project_root, spec_name, logger)
     # 1.5 步判定目录缺失：各项 lint 对缺失目录必返回空（fail-open），此处
     # 显式合成违规条目交由第 4 步统一处理（写前复查 + error 直写 + violations 返回）
     dir_missing_violation = None
@@ -277,8 +280,9 @@ def promote_drafted(
     # 只改这一行，各失败分支返回的违规清单不会随分支漂移。
     all_violations = (
         violations + tasks_violations + title_violations + docs_impact_violations
+        + iv_violations
     )
-    if violations or tasks_violations or title_violations or docs_impact_violations:
+    if violations or tasks_violations or title_violations or docs_impact_violations or iv_violations:
         msgs = []
         # 目录缺失合成条目（1.5 步拼入 violations 头部）自带完整句式，归因
         # 在「SPEC 目录已缺失」而非 Deliverables 声明形态——单列成段组装，
@@ -306,6 +310,11 @@ def promote_drafted(
         if docs_impact_violations:
             msgs.append(
                 DOCS_IMPACT_LINT_MSG_PREFIX + "：" + "；".join(docs_impact_violations)
+            )
+        # integration_verify 声明值 lint 段（add-integration-verify）：独立前缀
+        if iv_violations:
+            msgs.append(
+                "integration_verify 声明 lint 未通过：" + "；".join(iv_violations)
             )
         err = "；".join(msgs)
         logger.error(
@@ -505,6 +514,39 @@ def _lint_title(project_root: Path, spec_name: str, logger) -> list:
         if not detail:
             detail = "title 字段缺失、为空白或非字符串"
     return [f"{detail}；{_TITLE_PRESCRIPTION}"]
+
+
+def _lint_integration_verify(project_root: Path, spec_name: str, logger) -> list:
+    """integration_verify 声明值布尔校验（晋升前拦截，add-integration-verify）。
+
+    `.spec.yaml` 声明 ``integration_verify`` 时值 MUST 为布尔——非法值（字符串
+    "yes"/"true"、数字等）在提升预检报错阻止提升（spec「非法声明值提升预检
+    报错」）。声明值校验单源在 core.integration_verify.validate_declaration_value
+    （与读侧 spec_declares_integration_verify 的严格 ``is True`` 判定双保险）；
+    本函数只做机械网取，形态对齐 _lint_title 的 fail-closed（校验器异常按
+    违规处理不放行——放行等于门空转）。未声明（键缺失）返回空列表零影响。
+    """
+    spec_dir = project_root / "spec" / "changes" / spec_name
+    if not spec_dir.is_dir():
+        return []
+    try:
+        from core.integration_verify import (
+            read_spec_declaration,
+            validate_declaration_value,
+        )
+
+        data = read_spec_declaration(project_root, spec_name)
+        if data is None:
+            # 文件缺失/YAML 解析失败/顶层非映射：title lint 已覆盖结构损坏面，
+            # 此处不重复产出违规（未声明语义 = 不触发集成验证车道）
+            return []
+        return [msg] if (msg := validate_declaration_value(data.get("integration_verify"))) else []
+    except Exception as e:  # noqa: BLE001 — 校验器故障按违规处理（fail-closed）
+        logger.warning(
+            "pm_engine",
+            f"integration_verify 声明校验异常 '{spec_name}'（按违规处理）: {e}",
+        )
+        return ["integration_verify 声明校验执行失败，请人工核对该行写法"]
 
 
 def should_skip_review(project_root: Path, spec_name: str, config: dict, logger) -> bool:

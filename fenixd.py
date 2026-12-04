@@ -1888,6 +1888,15 @@ class FenixDaemon:
                     self._check_regression_fix_requests()
                 except Exception as e:
                     self.logger.error("fenixd", f"regression_fix pickup failed: {e}")
+                # add-integration-verify：集成验证触发/终止文件信号拾取
+                # （dashboard 写入 .fenix/iv/requests/{trigger,stop}.json），
+                # 主循环下一轮消费（先读后删原子消费；触发校验 done/pushed、
+                # 终止幂等），与 _check_code_review_requests 同构。车道单例
+                # 缺席（装配失败）时静默让路。
+                try:
+                    self._check_integration_verify_requests()
+                except Exception as e:
+                    self.logger.error("fenixd", f"integration-verify pickup failed: {e}")
                 # 配置热更新：每 30s 检查配置文件 mtime，变更则原地重载
                 if time.time() - config_check_ts >= 30:
                     config_check_ts = time.time()
@@ -6107,6 +6116,24 @@ class FenixDaemon:
         except OSError:
             return ""
         return text[-limit:] if len(text) > limit else text
+
+    def _check_integration_verify_requests(self):
+        """主循环每轮拾取集成验证触发/终止文件信号并消费（add-integration-verify）。
+
+        dashboard 的 POST /api/integration-verify/... 原子写入
+        ``.fenix/iv/requests/{trigger,stop}.json``；本方法在主循环（1s 粒度）
+        中检测其存在并委托车道单例消费（信号先读后删原子消费、损坏即删
+        防卡死，消费语义见 IntegrationVerifyLane.consume_pending_requests）。
+        车道单例缺席（PMEngine 装配失败降级）时静默让路——信号留盘，待
+        车道恢复后下一轮消费（dashboard 侧 trigger 对 daemon 托管状态另有
+        前置拦截，双保险口径与 code-review 车道一致）。
+        """
+        from core import integration_verify as iv_mod
+
+        lane = iv_mod.get_lane()
+        if lane is None:
+            return
+        lane.consume_pending_requests()
 
     def _check_regression_fix_requests(self):
         """主循环每轮扫描手动「自动修复回归问题」文件信号并消费（3.1）。

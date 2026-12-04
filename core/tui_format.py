@@ -78,6 +78,10 @@ STATUS_ICONS = {
     "implemented": "🧪",
     "testing": "🔍",
     "verified": "✅",
+    # add-integration-verify 1.5：集成验证阶段（真实工位轮次执行中）；
+    # 该单点注释明令新增状态须三份 CLI 报告同步——图标只在此收口，消费方
+    # 均 .get(status, "❓") 兜底，缺条目仅降级不崩溃
+    "integrating": "🛰️",
     "reviewing": "⚖️",
     "bug-found": "🐛",
     "blocked": "🧊",

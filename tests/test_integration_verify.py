@@ -1,0 +1,679 @@
+"""tests/test_integration_verify.py — 集成验证车道核心契约测试（add-integration-verify 1.4）。
+
+覆盖：
+- 轮次台账生命周期与判词写入（create/read/update/finish/实时判词流合并/
+  终态采纳 adopt_verdicts）
+- 声明值布尔校验（validate_declaration_value + 提升 precheck lint 拒绝非法值）
+- 探测双面承接（registry + describe 双面命中；任一面未命中统一未安装）
+- 缺席 infra 失败（工位未安装 → 轮次 failed(infra) 落账、零容器、零未捕获异常）
+- 并发排队上限（iv.max_parallel 默认 2；第 3 轮排队、槽位释放后排水）
+- done SPEC 追加轮不改变既有状态与结论（gate=False、STATE 零写）
+- 孤儿端点收敛（iv- 前缀且无活跃轮对应 → 销毁；活跃轮端点保留）
+- 终止轮销毁容器（用户终止 → stopped + destroy 调用 + 判词不被采纳覆写）
+- 解耦守卫（design D7）：core/ 树内 -m playgroup CLI 字面量仅车道本体；
+  daemon/验证/派发车道零 import
+
+探测与 CLI 调用全部经参数注入 fake（probe_fn/create_fn/destroy_fn/spawn_fn），
+测试不依赖真实 playgroup（缺席机器同样全绿）。
+"""
+
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import integration_verify as iv
+
+
+# ── 测试基建 ────────────────────────────────────────────────────────────
+
+
+class _StubSM:
+    """最小 STATE 桩：read_one 按注册表返回条目。"""
+
+    def __init__(self, entries: dict | None = None):
+        self.entries = entries or {}
+
+    def read_one(self, spec):
+        return self.entries.get(spec)
+
+
+def _make_lane(tmp_path, *, installed=True, sm=None, spawn_fn=None,
+               max_parallel=2, scenarios=None, create_fn=None, destroy_fn=None):
+    """构造注入 fake 的车道；返回 (lane, calls)。calls 记录容器操作调用。"""
+    calls = {"create": [], "destroy": [], "spawn": []}
+    probe = {"installed": installed,
+             "endpoints": [{"id": "win11", "kind": "container",
+                            "health": "healthy", "viewer": True}]} if installed else \
+            {"installed": False, "endpoints": []}
+
+    def _probe():
+        return probe
+
+    def _create(spec, round_no):
+        calls["create"].append((spec, round_no))
+        return (iv.expected_endpoint(spec, round_no), "")
+
+    def _destroy(endpoint):
+        calls["destroy"].append(endpoint)
+        return (True, "")
+
+    if spawn_fn is None:
+        def _default_spawn(prompt, timeout):
+            calls["spawn"].append(prompt[:50])
+            return "ok"
+
+        spawn_fn = _default_spawn
+    else:
+        orig = spawn_fn
+
+        def _wrap(prompt, timeout):
+            calls["spawn"].append(prompt[:50])
+            return orig(prompt, timeout)
+
+        spawn_fn = _wrap
+    if create_fn is not None:
+        orig_c = create_fn
+
+        def _c(spec, round_no):
+            calls["create"].append((spec, round_no))
+            return orig_c(spec, round_no)
+
+        create_fn = _c
+    else:
+        create_fn = _create
+    if destroy_fn is not None:
+        orig_d = destroy_fn
+
+        def _d(endpoint):
+            calls["destroy"].append(endpoint)
+            return orig_d(endpoint)
+
+        destroy_fn = _d
+    else:
+        destroy_fn = _destroy
+
+    lane = iv.IntegrationVerifyLane(
+        tmp_path, config={"iv.max_parallel": max_parallel},
+        probe_fn=_probe, create_fn=create_fn, destroy_fn=destroy_fn,
+        spawn_fn=spawn_fn, repo_dir=str(tmp_path / "pg-repo"),
+    )
+    lane.set_state_machine(sm or _StubSM())
+    return lane, calls
+
+
+def _write_spec_scenarios(tmp_path, spec="demo-spec", scenarios=3):
+    """写 SPEC 目录 tasks.md 集成场景声明。"""
+    d = tmp_path / "spec" / "changes" / spec
+    d.mkdir(parents=True, exist_ok=True)
+    items = "\n".join(f"- 场景{i}：验证交付物 {i}" for i in range(1, scenarios + 1))
+    (d / "tasks.md").write_text(
+        f"# 任务\n\n## 集成场景\n\n{items}\n\n## 其他\n\n- 无关条目\n",
+        encoding="utf-8",
+    )
+    return d
+
+
+def _wait_terminal(tmp_path, spec, round_no, timeout=5.0):
+    """轮询至轮次终态（执行线程异步收尾；5s 上限适配 10s 单用例硬门）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = iv.read_round(tmp_path, spec, round_no)
+        if r and r.get("status") in iv.ROUND_TERMINAL_STATUSES:
+            return r
+        time.sleep(0.05)
+    raise AssertionError(f"轮次未在 {timeout}s 内落终态: {iv.read_round(tmp_path, spec, round_no)}")
+
+
+# ── 轮次台账生命周期与判词写入 ──────────────────────────────────────────
+
+
+class TestRoundLedger:
+    def test_create_read_update_finish_round(self, tmp_path):
+        rec = iv.create_round(tmp_path, "demo", iv.TRIGGER_DECLARED, True,
+                              [{"id": "1", "name": "场景1"}], "spec声明")
+        assert rec["round"] == 1
+        assert rec["status"] == iv.ROUND_QUEUED
+        assert rec["expected_endpoint"] == "iv-demo-1"
+        assert rec["gate"] is True
+        # 读回一致
+        got = iv.read_round(tmp_path, "demo", 1)
+        assert got["trigger"] == iv.TRIGGER_DECLARED
+        # 第二轮号递增
+        rec2 = iv.create_round(tmp_path, "demo", iv.TRIGGER_USER_RESEND, True, [], "")
+        assert rec2["round"] == 2
+        # update 合并写
+        upd = iv.update_round(tmp_path, "demo", 1, {"endpoint": "iv-demo-1"})
+        assert upd["endpoint"] == "iv-demo-1"
+        # finish 落终态 + duration
+        fin = iv.finish_round(tmp_path, "demo", 1, iv.ROUND_PASSED)
+        assert fin["status"] == "passed"
+        assert fin["finished_at"]
+        assert fin["duration_seconds"] is not None
+        assert fin["failure_kind"] is None
+        # 缺失条目 update 返回 None
+        assert iv.update_round(tmp_path, "demo", 99, {"x": 1}) is None
+
+    def test_corrupt_round_file_skipped(self, tmp_path):
+        d = iv.iv_dir(tmp_path, "demo")
+        d.mkdir(parents=True)
+        (d / "1.json").write_text("{broken json", encoding="utf-8")
+        (d / "2.json").write_text(json.dumps({"round": 2, "status": "passed"}), encoding="utf-8")
+        (d / "3.json").write_text(json.dumps(["not", "dict"]), encoding="utf-8")
+        rounds = iv.read_rounds(tmp_path, "demo")
+        assert [r["round"] for r in rounds] == [2]  # 损坏条目跳过不中断
+
+    def test_progress_stream_and_merged_view(self, tmp_path):
+        iv.create_round(tmp_path, "demo", iv.TRIGGER_DONE_APPEND, False,
+                        [{"id": "1", "name": "场景1"}, {"id": "2", "name": "场景2"}], "")
+        p = iv._progress_path(tmp_path, "demo", 1)
+        lines = [
+            json.dumps({"scenario": 1, "name": "场景1", "status": "pass", "note": "ok", "ts": "t1"}),
+            "not json",  # 坏行跳过
+            json.dumps({"scenario": 2, "name": "场景2", "status": "fail", "note": "句柄定位超时", "ts": "t2"}),
+        ]
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        view = iv.merged_round_view(tmp_path, "demo", 1)
+        assert view["progress"] == {"done": 2, "total": 2}
+        assert len(view["verdicts"]) == 2
+        assert view["verdicts"][1]["status"] == "fail"
+        # 文件缺失（空判词流）→ 台账原值
+        assert iv.merged_round_view(tmp_path, "demo", 2) is None
+
+    def test_adopt_verdicts_fail_wins(self, tmp_path):
+        iv.create_round(tmp_path, "demo", iv.TRIGGER_DONE_APPEND, False,
+                        [{"id": "1", "name": "场景1"}], "")
+        p = iv._progress_path(tmp_path, "demo", 1)
+        p.write_text(
+            json.dumps({"scenario": 1, "status": "fail", "note": "超时"}) + "\n",
+            encoding="utf-8",
+        )
+        status, verdicts = iv.adopt_verdicts(tmp_path, "demo", 1)
+        assert status == iv.ROUND_FAILED
+        assert verdicts[0]["status"] == "fail"
+        # result.json 兜底（判词流缺失时）
+        p.unlink()
+        rd = iv.iv_dir(tmp_path, "demo")
+        (rd / "round-1.result.json").write_text(json.dumps({
+            "status": "failed", "summary": "场景1失败",
+            "scenarios": [{"scenario": 1, "status": "fail", "note": "超时"}],
+        }), encoding="utf-8")
+        status, verdicts = iv.adopt_verdicts(tmp_path, "demo", 1)
+        assert status == iv.ROUND_FAILED and len(verdicts) == 1
+
+    def test_extract_integration_scenarios_spec_declared(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        items, source = iv.extract_integration_scenarios(tmp_path, "demo-spec")
+        assert source == "spec声明"
+        assert len(items) == 3
+        assert "场景1" in items[0]["name"]
+
+    def test_extract_scenarios_fallback_deliverables(self, tmp_path):
+        d = tmp_path / "spec" / "changes" / "demo"
+        d.mkdir(parents=True)
+        (d / "tasks.md").write_text(
+            "## Deliverables\n\n```yaml\n- path: core/foo.py\n  kind: new\n- path: core/bar.py\n  kind: modify\n```\n",
+            encoding="utf-8",
+        )
+        items, source = iv.extract_integration_scenarios(tmp_path, "demo")
+        assert source == "交付物冒烟清单"
+        assert len(items) == 2 and "core/foo.py" in items[0]["name"]
+
+
+# ── 声明值校验（提升预检布尔门）─────────────────────────────────────────
+
+
+class TestDeclarationValidation:
+    def test_bool_and_missing_legal(self, tmp_path):
+        assert iv.validate_declaration_value(None) == ""
+        assert iv.validate_declaration_value(True) == ""
+        assert iv.validate_declaration_value(False) == ""
+
+    def test_illegal_values_rejected(self):
+        for bad in ("yes", "true", 1, ["true"], {"v": True}):
+            msg = iv.validate_declaration_value(bad)
+            assert msg and "布尔" in msg
+
+    def test_promotion_lint_rejects_illegal(self, tmp_path):
+        from core.pm_engine.promotion import _lint_integration_verify
+
+        d = tmp_path / "spec" / "changes" / "demo"
+        d.mkdir(parents=True)
+        logger = type("L", (), {"warning": staticmethod(lambda *a, **k: None)})
+        (d / ".spec.yaml").write_text("integration_verify: 'yes'\n", encoding="utf-8")
+        v = _lint_integration_verify(tmp_path, "demo", logger)
+        assert v and "布尔" in v[0]
+        (d / ".spec.yaml").write_text("integration_verify: true\n", encoding="utf-8")
+        assert _lint_integration_verify(tmp_path, "demo", logger) == []
+        (d / ".spec.yaml").write_text("title: x\n", encoding="utf-8")
+        assert _lint_integration_verify(tmp_path, "demo", logger) == []
+
+    def test_spec_declares_strict_true(self, tmp_path):
+        d = tmp_path / "spec" / "changes" / "demo"
+        d.mkdir(parents=True)
+        (d / ".spec.yaml").write_text("integration_verify: 'true'\n", encoding="utf-8")
+        assert iv.spec_declares_integration_verify(tmp_path, "demo") is False
+        (d / ".spec.yaml").write_text("integration_verify: true\n", encoding="utf-8")
+        assert iv.spec_declares_integration_verify(tmp_path, "demo") is True
+
+
+# ── 探测双面承接 ────────────────────────────────────────────────────────
+
+
+class TestProbe:
+    def test_double_face_install(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: {"endpoints": []})
+        monkeypatch.setattr(
+            iv, "describe_workstation",
+            lambda repo_dir=None: {"installed": True,
+                                   "endpoints": [{"id": "win11", "health": "healthy",
+                                                  "kind": "container", "viewer": "http://x"}]},
+        )
+        probe = iv.probe_workstation()
+        assert probe["installed"] is True
+        assert probe["endpoints"][0]["id"] == "win11"
+
+    def test_any_face_miss_maps_not_installed(self, tmp_path, monkeypatch):
+        # registry 面：缺失（read_registry None）→ 未安装且零 describe
+        calls = []
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: None)
+        monkeypatch.setattr(
+            iv, "describe_workstation",
+            lambda repo_dir=None: calls.append(1) or (_ for _ in ()).throw(AssertionError("不应 spawn")),
+        )
+        assert iv.probe_workstation() == {"installed": False, "endpoints": []}
+        assert calls == []
+        # describe 面：installed:false → 未安装
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: {"endpoints": []})
+        monkeypatch.setattr(iv, "describe_workstation", lambda repo_dir=None: {"installed": False})
+        assert iv.probe_workstation()["installed"] is False
+        # describe 面：超时形态（None）→ 未安装
+        monkeypatch.setattr(iv, "describe_workstation", lambda repo_dir=None: None)
+        assert iv.probe_workstation()["installed"] is False
+
+    def test_probe_exception_folded(self, tmp_path, monkeypatch):
+        def _boom():
+            raise RuntimeError("probe exploded")
+
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: _boom())
+        assert iv.probe_workstation()["installed"] is False
+
+
+# ── 缺席 infra 失败（缺席降级，design D7）──────────────────────────────
+
+
+class TestAbsentInfraFailure:
+    def test_start_round_infra_failed_without_container(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path, installed=False)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        assert result["ok"] is False
+        assert result["reason"] == "工位未安装"
+        rec = iv.read_round(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_FAILED
+        assert rec["failure_kind"] == "infra"
+        assert "工位未安装" in rec["reason"]
+        # 零容器操作、零 agent 会话
+        assert calls["create"] == [] and calls["spawn"] == []
+        # 终态钩子被触发（状态机流转入口）
+        # （回调为模块级 None——此处仅断言落账，回调流转由 pm_engine 侧测试覆盖）
+
+    def test_probe_exception_maps_infra_failure(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path, installed=True)
+
+        def _boom():
+            raise RuntimeError("x")
+
+        lane._probe_fn = _boom
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        assert result["ok"] is False
+        rec = iv.read_round(tmp_path, "demo-spec", result["round"])
+        assert rec["failure_kind"] == "infra"
+
+
+# ── 并发排队上限（iv.max_parallel 默认 2）──────────────────────────────
+
+
+class TestParallelQueue:
+    def test_third_round_queued_then_drained(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        release = threading.Event()
+        started = threading.Event()
+
+        def _spawn(prompt, timeout):
+            started.set()
+            release.wait(10)
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn, max_parallel=2)
+        r1 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        r2 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        # 等两轮进入执行（spawn 已被调用）
+        deadline = time.time() + 5
+        while time.time() < deadline and lane.active_count() < 2:
+            time.sleep(0.02)
+        assert lane.active_count() == 2
+        r3 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        assert r3["queued"] is True
+        rec3 = iv.read_round(tmp_path, "demo-spec", r3["round"])
+        assert rec3["status"] == iv.ROUND_QUEUED
+        # 槽位释放 → 排水启动第 3 轮
+        release.set()
+        rec3 = _wait_terminal(tmp_path, "demo-spec", r3["round"])
+        assert rec3["status"] == iv.ROUND_PASSED
+        # 执行线程退出（含 finally 簿记清理）后 active_count 归零
+        deadline = time.time() + 3
+        while time.time() < deadline and lane.active_count() > 0:
+            time.sleep(0.02)
+        assert lane.active_count() == 0
+
+    def test_default_max_parallel_is_two(self, tmp_path):
+        lane = iv.IntegrationVerifyLane(tmp_path)
+        assert lane.max_parallel == 2
+        lane2 = iv.IntegrationVerifyLane(tmp_path, config={"iv.max_parallel": "bad"})
+        assert lane2.max_parallel == 2
+        lane3 = iv.IntegrationVerifyLane(tmp_path, config={"iv.max_parallel": 0})
+        assert lane3.max_parallel == 2
+
+
+# ── done SPEC 追加轮（不改变既有状态与结论）────────────────────────────
+
+
+class TestDoneAppendRound:
+    def test_trigger_signal_creates_non_gate_round(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        sm = _StubSM({"demo-spec": {"status": "done"}})
+        lane, calls = _make_lane(tmp_path, sm=sm)
+        assert iv.write_trigger_request(tmp_path, "demo-spec") is True
+        lane.consume_pending_requests()
+        # 信号已消费删除
+        assert not (iv._requests_dir(tmp_path) / iv.TRIGGER_REQUEST_FILENAME).exists()
+        rec = _wait_terminal(tmp_path, "demo-spec", 1)
+        assert rec["status"] == iv.ROUND_PASSED
+        assert rec["gate"] is False  # done SPEC 的追加轮非 gate 轮
+        assert rec["trigger"] == iv.TRIGGER_DONE_APPEND
+        # STATE 桩零写（追加轮不触碰 SPEC 状态）
+        assert sm.entries["demo-spec"]["status"] == "done"
+
+    def test_trigger_signal_rejects_non_terminal(self, tmp_path):
+        sm = _StubSM({"demo-spec": {"status": "implementing"}})
+        lane, calls = _make_lane(tmp_path, sm=sm)
+        iv.write_trigger_request(tmp_path, "demo-spec")
+        lane.consume_pending_requests()
+        # 非终态 SPEC：信号丢弃、零轮次零容器
+        assert iv.read_rounds(tmp_path, "demo-spec") == []
+        assert calls["create"] == []
+
+    def test_second_signal_conflict(self, tmp_path):
+        assert iv.write_trigger_request(tmp_path, "a") is True
+        assert iv.write_trigger_request(tmp_path, "a") is False  # 单槽占用
+
+
+# ── 孤儿端点收敛 ────────────────────────────────────────────────────────
+
+
+class TestOrphanSweep:
+    def test_orphan_destroyed_active_kept(self, tmp_path, monkeypatch):
+        # 活跃轮持端点 iv-live-1；registry 有孤儿 iv-orphan-9 与非 iv 端点 win11
+        rec = iv.create_round(tmp_path, "live", iv.TRIGGER_DECLARED, True, [], "")
+        iv.update_round(tmp_path, "live", rec["round"], {
+            "status": iv.ROUND_RUNNING, "endpoint": "iv-live-1",
+        })
+        monkeypatch.setattr(iv, "probe_workstation", lambda repo_dir=None: {
+            "installed": True,
+            "endpoints": [
+                {"id": "iv-live-1", "kind": "container", "health": "healthy", "viewer": True},
+                {"id": "iv-orphan-9", "kind": "container", "health": "stopped", "viewer": True},
+                {"id": "win11", "kind": "container", "health": "healthy", "viewer": True},
+            ],
+        })
+        destroyed = []
+        swept = iv.sweep_orphan_endpoints(
+            tmp_path, destroy_fn=lambda ep: destroyed.append(ep) or True
+        )
+        assert destroyed == ["iv-orphan-9"]
+        assert swept == ["iv-orphan-9"]
+
+    def test_not_installed_no_sweep(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(iv, "probe_workstation", lambda repo_dir=None: {
+            "installed": False, "endpoints": [],
+        })
+        destroyed = []
+        assert iv.sweep_orphan_endpoints(
+            tmp_path, destroy_fn=lambda ep: destroyed.append(ep) or True
+        ) == []
+        assert destroyed == []  # 未安装不销毁（防「全部孤儿」误判）
+
+    def test_startup_reconcile_marks_stale_rounds_stopped(self, tmp_path):
+        rec = iv.create_round(tmp_path, "stale", iv.TRIGGER_DECLARED, True, [], "")
+        iv.update_round(tmp_path, "stale", rec["round"], {
+            "status": iv.ROUND_RUNNING, "endpoint": "iv-stale-1",
+        })
+        destroyed = []
+        iv.reconcile_interrupted_rounds(
+            tmp_path, destroy_fn=lambda ep: destroyed.append(ep) or True
+        )
+        got = iv.read_round(tmp_path, "stale", rec["round"])
+        assert got["status"] == iv.ROUND_STOPPED
+        assert got["operator"] == "system"
+        assert destroyed == ["iv-stale-1"]
+
+
+# ── 轮执行与终止 ────────────────────────────────────────────────────────
+
+
+class TestRoundExecutionAndStop:
+    def test_round_pass_flow_destroys_container(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path)
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_PASSED
+        assert calls["create"] == [("demo-spec", 1)]
+        assert calls["destroy"] == ["iv-demo-spec-1"]
+        assert rec["endpoint"] == "iv-demo-spec-1"
+        assert calls["spawn"] != []  # agent 会话已 spawn
+
+    def test_scenario_fail_round_failed(self, tmp_path):
+        _write_spec_scenarios(tmp_path, scenarios=2)
+
+        def _spawn(prompt, timeout):
+            # 会话写一条 fail 判词后收尾
+            p = iv._progress_path(tmp_path, "demo-spec", 1)
+            p.write_text(
+                json.dumps({"scenario": 2, "name": "场景2", "status": "fail",
+                            "note": "句柄定位超时", "ts": "t"}) + "\n",
+                encoding="utf-8",
+            )
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn)
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_FAILED
+        assert rec["failure_kind"] == "scenario"
+        assert "句柄定位超时" in rec["reason"]
+
+    def test_user_stop_destroys_container_and_stays_stopped(self, tmp_path):
+        """用户终止：stopped + 容器销毁；采纳路径不覆写终态（竞态守卫）。"""
+        _write_spec_scenarios(tmp_path)
+        release = threading.Event()
+
+        def _spawn(prompt, timeout):
+            release.wait(10)
+            return "ok"  # 会话最终「成功」——但轮已被终止，MUST NOT 覆写 passed
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn)
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        # 等执行线程进入 spawn（容器已建）；线程句柄先于 stop 取（stop 路径
+        # 会从 _threads 摘除）
+        deadline = time.time() + 5
+        while time.time() < deadline and not calls["create"]:
+            time.sleep(0.02)
+        executor = lane._threads.get(r["round"])
+        res = lane.stop_round("demo-spec", r["round"], operator="user")
+        assert res["ok"] is True
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_STOPPED
+        assert rec["operator"] == "user"
+        assert "iv-demo-spec-1" in calls["destroy"]
+        # 放开会话；采纳路径被竞态守卫拦截，终态不被覆写
+        release.set()
+        if executor is not None:
+            executor.join(5)
+        assert iv.read_round(tmp_path, "demo-spec", r["round"])["status"] == iv.ROUND_STOPPED
+
+    def test_stop_queued_round_directly(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        release = threading.Event()
+
+        def _spawn(prompt, timeout):
+            release.wait(10)
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn, max_parallel=1)
+        r1 = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        deadline = time.time() + 5
+        while time.time() < deadline and lane.active_count() < 1:
+            time.sleep(0.02)
+        r2 = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        assert r2["queued"] is True
+        res = lane.stop_round("demo-spec", r2["round"], operator="user")
+        assert res["ok"] is True
+        rec = iv.read_round(tmp_path, "demo-spec", r2["round"])
+        assert rec["status"] == iv.ROUND_STOPPED
+        assert calls["create"] == [("demo-spec", 1)]  # 排队轮从未建容器
+        release.set()
+        _wait_terminal(tmp_path, "demo-spec", r1["round"])
+
+    def test_stop_terminal_round_idempotent_reject(self, tmp_path):
+        rec = iv.create_round(tmp_path, "demo", iv.TRIGGER_DONE_APPEND, False, [], "")
+        iv.finish_round(tmp_path, "demo", rec["round"], iv.ROUND_PASSED)
+        lane, _ = _make_lane(tmp_path)
+        res = lane.stop_round("demo", rec["round"])
+        assert res["ok"] is False and "终态" in res["reason"]
+        assert lane.stop_round("demo", 99)["ok"] is False
+
+    def test_timeout_spawn_marks_stopped(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path, spawn_fn=lambda p, t: "timeout")
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_STOPPED
+        assert rec["operator"] == "timeout"
+        assert calls["destroy"] == ["iv-demo-spec-1"]  # 超时轮容器销毁
+
+    def test_spawn_error_marks_failed(self, tmp_path):
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path, spawn_fn=lambda p, t: "error")
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_FAILED
+        assert rec["failure_kind"] == "agent"
+
+    def test_endpoint_mapping_fallback(self, tmp_path):
+        """CLI 不支持自定义 id：实际端点 ≠ 期望名时台账映射兜底。"""
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(
+            tmp_path,
+            create_fn=lambda spec, n: ("pg-random-abc", ""),
+        )
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["endpoint"] == "pg-random-abc"
+        assert rec["endpoint_mapped"] is True
+        assert rec["expected_endpoint"] == "iv-demo-spec-1"
+
+
+# ── 终态回调（状态机流转解耦）───────────────────────────────────────────
+
+
+class TestTerminalHook:
+    def test_hook_invoked_on_terminal(self, tmp_path, monkeypatch):
+        _write_spec_scenarios(tmp_path)
+        seen = []
+        monkeypatch.setattr(iv, "get_terminal_hook", lambda: (
+            lambda proot, spec, rec: seen.append((spec, rec["round"], rec["status"]))
+        ))
+        lane, _ = _make_lane(tmp_path)
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        _wait_terminal(tmp_path, "demo-spec", r["round"])
+        # 回调在 finish_round 之后由执行线程触发：轮询等（终态先于回调可见）
+        deadline = time.time() + 3
+        while time.time() < deadline and not seen:
+            time.sleep(0.02)
+        assert seen and seen[0][2] == "passed"
+
+    def test_hook_exception_swallowed(self, tmp_path, monkeypatch):
+        _write_spec_scenarios(tmp_path)
+
+        def _boom(*a):
+            raise RuntimeError("hook")
+
+        monkeypatch.setattr(iv, "get_terminal_hook", lambda: _boom)
+        lane, _ = _make_lane(tmp_path)
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_PASSED  # 回调异常不阻断车道
+
+
+# ── 解耦守卫（design D7，镜像 test_core_playgroup_decoupling_guard 白名单）──
+
+
+class TestIntegrationVerifyDecouplingGuard:
+    def test_cli_literal_only_in_lane_module(self):
+        """``-m playgroup`` CLI 子进程字面量在 core/ 树内仅允许出现在
+        集成验证车道本体与 dashboard 集成面家族（design D7）。"""
+        repo = Path(__file__).resolve().parents[1]
+        allowed = {
+            "core/integration_verify.py",
+            "core/dashboard/data/playgroup.py",
+            "core/dashboard/routes/playgroup_routes.py",
+            "core/dashboard/server.py",
+        }
+        violations = []
+        for p in sorted((repo / "core").rglob("*.py")):
+            rel = p.relative_to(repo).as_posix()
+            if rel in allowed:
+                continue
+            try:
+                text = p.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "-m playgroup" in text:
+                violations.append(rel)
+        assert not violations, f"playgroup CLI 字面量越出白名单: {violations}"
+
+    def test_core_lanes_do_not_import_lane_module(self):
+        """核心车道（daemon 主链 pm_engine/verify_engine/dispatch）不得直接
+        import core.integration_verify 的执行面——衔接仅经 engine 的事件回调
+        与守卫白名单内的衔接点（_maybe_start_integration_verify / PMEngine
+        装配段），防止验证管线对车道执行体的面状依赖。"""
+        repo = Path(__file__).resolve().parents[1]
+        # 衔接白名单：engine（事件回调+装配）、promotion（声明 lint）、
+        # dashboard 数据面（summary/timeline）、dashboard 路由
+        allowed_prefixes = (
+            "core/pm_engine/engine.py",
+            "core/pm_engine/promotion.py",
+            "core/dashboard/",
+        )
+        violations = []
+        for p in sorted((repo / "core").rglob("*.py")):
+            rel = p.relative_to(repo).as_posix()
+            if rel.startswith(allowed_prefixes) or rel == "core/integration_verify.py":
+                continue
+            try:
+                text = p.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "integration_verify" in text and ("import" in text):
+                for line in text.splitlines():
+                    if line.strip().startswith(("import", "from")) and "integration_verify" in line:
+                        violations.append(f"{rel}: {line.strip()}")
+        assert not violations, f"integration_verify import 越出衔接白名单: {violations}"

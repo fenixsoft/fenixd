@@ -1413,7 +1413,8 @@ export interface SpecDetail {
   timeline?: Array<{
     // fix-timeline-chain-nodes-invisible：处置链事件节点（kind="chain"，
     // add-escalation-chain-admin-arbiter 5.1 链事件台账联查派生）
-    kind: 'state' | 'run' | 'admin' | 'verify' | 'chain';
+    // integration-verify（add-integration-verify 4.1）：集成验证轮次节点
+    kind: 'state' | 'run' | 'admin' | 'verify' | 'chain' | 'integration-verify';
     time: string;
     from?: string;
     to?: string;
@@ -1479,7 +1480,22 @@ export interface SpecDetail {
     chain_kind?: string;
     chain_id?: string;
     signature?: string;
+    // 集成验证轮次节点（add-integration-verify 4.1，kind="integration-verify"）：
+    // 轮次台账字段透传（round/endpoint/trigger/status/progress；elapsed 复用
+    // duration_seconds 字段名，gate/scenario_source/reason 弹窗语境消费）
+    round?: number;
+    endpoint?: string;
+    trigger?: string;
+    elapsed?: number;
+    progress?: { done: number; total: number };
+    gate?: boolean;
+    scenario_source?: string;
+    // 失败节点注记：首个 fail 判词的场景序号（无判词不下发）
+    failed_at_scenario?: number;
   }>;
+  // add-integration-verify（任务 4.3）：立项集成验证声明徽标（.spec.yaml
+  // integration_verify: true 时 true；spec_detail fail-open 下发）
+  integration_verify_declared?: boolean;
   // 场景结果 — report.json 的 scenarios 平铺数组（parse_report）
   scenarios?: Array<{
     scenario_id: string;
@@ -2028,6 +2044,9 @@ export const STATUS_META: Record<string, { label: string; tone: StatusTone }> = 
   get implemented() { return { label: intlText('services.status.implemented'), tone: 'aqua' }; },
   get testing() { return { label: intlText('services.status.testing'), tone: 'info' }; },
   get verified() { return { label: intlText('services.status.verified'), tone: 'good' }; },
+  // add-integration-verify 4.5：集成验证阶段（真实工位轮次执行中；aqua 与
+  // reviewing/implemented 同族进行中语气，非终态绿）
+  get integrating() { return { label: intlText('services.status.integrating'), tone: 'aqua' }; },
   get 'bug-found'() { return { label: intlText('services.status.bugFound'), tone: 'critical' }; },
   get blocked() { return { label: intlText('services.status.blocked'), tone: 'critical' }; },
   get done() { return { label: intlText('services.status.done'), tone: 'good' }; },
@@ -3899,4 +3918,88 @@ export function dismissUpdateDone(): Promise<{
   return request<{ ok: boolean; dismissed: boolean }>('/api/update/dismiss', {
     method: 'POST',
   });
+}
+
+// ── 集成验证（add-integration-verify 3.1：rounds/trigger/stop 三端点）──
+// 轮次记录字段为后端 merged_round_view 透传（.fenix/iv/<spec>/<n>.json 台账
+// + 实时判词流合并）；trigger/stop 为文件信号受理（daemon 车道消费执行）。
+
+export interface IvScenarioVerdict {
+  scenario?: number;
+  name?: string;
+  status: 'pass' | 'fail' | 'skip' | string;
+  note?: string;
+  ts?: string;
+}
+
+export interface IvRound {
+  spec: string;
+  round: number;
+  trigger: string;
+  status: 'queued' | 'running' | 'passed' | 'failed' | 'stopped' | string;
+  endpoint: string;
+  expected_endpoint?: string;
+  endpoint_mapped?: boolean;
+  gate?: boolean;
+  scenarios?: Array<{ id?: string; name?: string }>;
+  scenario_source?: string;
+  started_at?: string;
+  finished_at?: string | null;
+  duration_seconds?: number | null;
+  progress?: { done: number; total: number };
+  verdicts?: IvScenarioVerdict[];
+  summary?: string;
+  failure_kind?: 'infra' | 'scenario' | 'agent' | null;
+  reason?: string;
+  operator?: string | null;
+}
+
+export interface IvRoundsResponse {
+  installed: boolean;
+  rounds: IvRound[];
+}
+
+export async function getIntegrationVerifyRounds(
+  project: string,
+  spec: string,
+): Promise<IvRoundsResponse> {
+  return request<IvRoundsResponse>(
+    `/api/integration-verify/specs/${encodeURIComponent(spec)}/rounds?project=${encodeURIComponent(project)}`,
+  );
+}
+
+export interface IvTriggerResponse {
+  ok: boolean;
+  requested?: boolean;
+  installed?: boolean;
+  reason?: string;
+  message?: string;
+}
+
+/** done SPEC 追加一轮集成验证（写文件信号 daemon 消费）。工位未安装时
+ *  后端恒 200 + {ok:false, installed:false}（调用方按 reason 提示，无 5xx）。 */
+export function triggerIntegrationVerify(project: string, spec: string): Promise<IvTriggerResponse> {
+  return request<IvTriggerResponse>(
+    `/api/integration-verify/specs/${encodeURIComponent(spec)}/trigger?project=${encodeURIComponent(project)}`,
+    { method: 'POST' },
+  );
+}
+
+export interface IvStopResponse {
+  ok: boolean;
+  requested?: boolean;
+  reason?: string;
+  message?: string;
+}
+
+/** 终止活跃轮（写文件信号 daemon 消费：中断 agent 会话 + 销毁容器）。 */
+export function stopIntegrationVerifyRound(
+  project: string,
+  spec: string,
+  round: number,
+): Promise<IvStopResponse> {
+  return request<IvStopResponse>(
+    `/api/integration-verify/specs/${encodeURIComponent(spec)}/rounds/${round}/stop?project=${encodeURIComponent(project)}`,
+    { method: 'POST' },
+  );
 }

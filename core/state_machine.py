@@ -38,6 +38,7 @@ class SpecStatus:
     IMPLEMENTED = "implemented"
     TESTING = "testing"
     VERIFIED = "verified"
+    INTEGRATING = "integrating"
     BUG_FOUND = "bug-found"
     BLOCKED = "blocked"
     DONE = "done"
@@ -51,6 +52,7 @@ class SpecStatus:
         IMPLEMENTED,
         TESTING,
         VERIFIED,
+        INTEGRATING,
         BUG_FOUND,
         BLOCKED,
         DONE,
@@ -282,7 +284,12 @@ VALID_TRANSITIONS: Dict[str, List[str]] = {
     ],  # implemented=fix 完成后重新验证
     SpecStatus.REVIEWING: [SpecStatus.READY, SpecStatus.BLOCKED],
     SpecStatus.BLOCKED: [SpecStatus.READY, SpecStatus.REVIEWING],  # 人工确认后恢复 / 重新评审
+    # integrating（add-integration-verify D1）：集成验证轮的两种出口——
+    # passed 放行既有 done 判定；failed 落 bug-found 衔接既有修复车道
+    # （修复闭环重验后经 VERIFIED→INTEGRATING 自动发起新一轮）。
+    # stopped 不迁移状态（终止非失败判词，SPEC 停留 integrating 经重发恢复）。
     SpecStatus.VERIFIED: [SpecStatus.DONE],
+    SpecStatus.INTEGRATING: [SpecStatus.DONE, SpecStatus.BUG_FOUND],
     SpecStatus.DONE: [SpecStatus.PUSHED],
     SpecStatus.PUSHED: [],  # terminal state
 }
@@ -291,9 +298,12 @@ VALID_TRANSITIONS: Dict[str, List[str]] = {
 # - VERIFIED→TESTING：由 _on_spec_verified 门禁拦截触发的自动回退调用，保留断点。
 # - BLOCKED→TESTING：env 阻塞冻结的 spec 在实现分支已合并时，由 admin 处置收尾
 #   框架自动调用（transition_gate + 守卫），跳过全量重实现直达重验。
+# - VERIFIED→INTEGRATING（add-integration-verify D1）：立项声明 integration_verify
+#   的 SPEC 机械验证通过后，验证管线自动发起集成验证轮的迁移（仅声明 SPEC
+#   走此路径；未声明 SPEC 行为零变化——人工路径仍不得绕过 VALID_TRANSITIONS）。
 # 人工路径（直接调 transition）仍受 VALID_TRANSITIONS 约束被拒，不得绕过。
 GATE_TRANSITIONS: Dict[str, List[str]] = {
-    SpecStatus.VERIFIED: [SpecStatus.TESTING],
+    SpecStatus.VERIFIED: [SpecStatus.TESTING, SpecStatus.INTEGRATING],
     SpecStatus.BLOCKED: [SpecStatus.TESTING],
 }
 

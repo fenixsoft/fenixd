@@ -1,0 +1,416 @@
+// IntegrationVerifyModal.tsx — 集成验证轮次实况弹窗（add-integration-verify 4.2）。
+//
+// UI 真相源：spec/changes/add-integration-verify/prototype/（vendor 级原型，
+// 用户已批准，锚 iv-modal/iv-modal-meta/iv-modal-vnc/iv-modal-scenarios/
+// iv-modal-logs/iv-modal-footer）。视觉遵循仓库根 DESIGN.md（theme.ts 单源
+// token、静态渲染禁动画、tabular-nums）。
+//
+// 结构（对齐原型）：meta 条（触发来源/容器/执行车道/时长）→ VNC 实况入口卡
+// （默认收起：状态点 + 端点 + 「弹出实况窗口」，window.open 经同源反代
+// /api/playgroup/viewer/<endpoint>/ 弹独立窗口；失败/终止轮=已冻结·日志回放
+// 语义）→ 运行中轮场景进度条 → 左列集成场景清单 + 右列操作日志（playgroup
+// JSONL 尾读，等宽时间序，坏行跳过计数）→ 页脚操作（活跃轮 终止验证；
+// 失败/被终止轮 重新发起集成验证；查看完整 JSONL 日志）。
+//
+// 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）+
+// getPlaygroupLogs 端点日志尾读。弹窗由用户点击手势打开（时间轴节点点击）。
+import { Button, Modal, Popconfirm, Progress, Space, Tag, theme, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useIntl } from '@umijs/max';
+import {
+  getIntegrationVerifyRounds,
+  getPlaygroupLogs,
+  stopIntegrationVerifyRound,
+  triggerIntegrationVerify,
+} from '@/services/dashboard';
+import type { IvRound } from '@/services/dashboard';
+import { fmtDuration } from '@/utils/duration';
+
+// 活跃轮轮询节拍（3s：进度/日志同屏刷新，无整页刷新——spec「场景与日志同屏刷新」）
+const POLL_MS = 3000;
+
+// 轮次状态 → Tag 色/文案键（终端四态 + 排队瞬态；键域锁死后端枚举，
+// 未知值走中性 default 兜底不报错）
+const ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
+  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
+  running: { color: 'processing', key: 'projects.iv.round.status.running' },
+  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
+  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
+  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
+};
+
+// 场景判词状态 → Tag（通过/失败/跳过；运行中与待执行由场景序推算）。
+// 纯映射函数：label 由调用方传 intl 解析器注入（模块级函数无 React 上下文，
+// SpecTimeline arbiterActionFieldLabel 同款纪律——存 intl id 渲染期解析）
+function scenarioStatusMeta(kind: string, fmt: (id: string) => string): { color: string; label: string } {
+  if (kind === 'pass') return { color: 'success', label: fmt('projects.iv.scenario.status.pass') };
+  if (kind === 'fail') return { color: 'error', label: fmt('projects.iv.scenario.status.fail') };
+  if (kind === 'skip') return { color: 'default', label: fmt('projects.iv.scenario.status.skip') };
+  if (kind === 'running') return { color: 'processing', label: fmt('projects.iv.scenario.status.running') };
+  return { color: 'default', label: fmt('projects.iv.scenario.status.pending') };
+}
+
+function RoundStatusTag({ status }: { status: string }) {
+  const intl = useIntl();
+  const known = Object.prototype.hasOwnProperty.call(ROUND_STATUS_META, status)
+    ? ROUND_STATUS_META[status]
+    : null;
+  return (
+    <Tag color={known ? known.color : 'default'} style={{ fontSize: 12, marginInlineEnd: 0 }}>
+      {known ? intl.formatMessage({ id: known.key }) : status}
+    </Tag>
+  );
+}
+
+// VNC 实况入口卡（round1 批注：默认收起、点击弹独立窗口；失败/终止轮=已冻结）
+function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
+  const intl = useIntl();
+  const [blocked, setBlocked] = useState(false);
+  const openWindow = () => {
+    // 活跃轮 → 同源反代 noVNC 实况；终态轮（容器已毁）→ 完整 JSONL 日志回放
+    // （design Non-Goals：无 VNC 录像存储，末帧+JSONL 回放承担失败取证）
+    const url = frozen
+      ? `/api/playgroup/logs/${encodeURIComponent(round.endpoint || '')}`
+      : `/api/playgroup/viewer/${encodeURIComponent(round.endpoint || '')}/`;
+    const w = window.open(url, 'ivvnc', 'width=960,height=620');
+    setBlocked(!w);
+  };
+  return (
+    <div
+      data-proto-id="iv-modal-vnc"
+      style={{
+        display: 'flex', alignItems: 'center', gap: 10,
+        border: '1px solid var(--fenix-hairline)', borderRadius: 6,
+        padding: '8px 12px', background: 'var(--fenix-ov-bg-soft, rgba(0,0,0,0.02))',
+        flexWrap: 'wrap',
+      }}
+    >
+      <span style={{
+        display: 'inline-block', width: 6, height: 6, borderRadius: 999,
+        background: frozen ? 'var(--fenix-ov-text-tertiary, #81858c)' : '#ec1313',
+      }} />
+      <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
+        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: round.endpoint || '-' })}
+      </span>
+      <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
+        {frozen
+          ? intl.formatMessage({ id: 'projects.iv.vnc.frozen' })
+          : intl.formatMessage({ id: 'projects.iv.vnc.liveHint' })}
+      </span>
+      <Button size="small" onClick={openWindow}>
+        {frozen
+          ? intl.formatMessage({ id: 'projects.iv.vnc.replayBtn' })
+          : intl.formatMessage({ id: 'projects.iv.vnc.expand' })}
+      </Button>
+      {blocked && (
+        <Typography.Text type="warning" style={{ fontSize: 12 }}>
+          {intl.formatMessage({ id: 'projects.iv.vnc.popupBlocked' })}
+        </Typography.Text>
+      )}
+    </div>
+  );
+}
+
+export default function IntegrationVerifyModal({
+  open,
+  project,
+  spec,
+  round,
+  onClose,
+}: {
+  open: boolean;
+  project: string;
+  spec: string;
+  // 打开时刻的时间轴轮次快照（弹窗内经轮询刷新为最新版本）
+  round: (Partial<IvRound> & { round: number }) | null;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const { token } = theme.useToken();
+  const [data, setData] = useState<IvRound | null>(null);
+  const [logs, setLogs] = useState<{ entries: Array<Record<string, unknown>>; skipped: number }>({ entries: [], skipped: 0 });
+  const [stopping, setStopping] = useState(false);
+  const [retriggering, setRetriggering] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const roundNo = round?.round ?? 0;
+
+  const load = useCallback(async () => {
+    if (!roundNo) return;
+    try {
+      const resp = await getIntegrationVerifyRounds(project, spec);
+      const cur = resp.rounds.find((r) => r.round === roundNo) || null;
+      setData(cur);
+      const endpoint = cur?.endpoint || '';
+      if (endpoint) {
+        try {
+          const lg = await getPlaygroupLogs(endpoint);
+          setLogs({ entries: lg.entries as Array<Record<string, unknown>>, skipped: lg.skipped });
+        } catch {
+          setLogs({ entries: [], skipped: 0 });
+        }
+      }
+    } catch {
+      // 轮询失败静默保留上次快照（网络抖动不打断弹窗）
+    }
+  }, [project, spec, roundNo]);
+
+  // 打开即拉一次；活跃轮 3s 轮询（终态停表）；关闭清表
+  useEffect(() => {
+    if (!open || !roundNo) return;
+    void load();
+    const timer = setInterval(() => {
+      const st = dataRef.current?.status;
+      if (st === 'queued' || st === 'running') void load();
+    }, POLL_MS);
+    pollRef.current = timer;
+    return () => {
+      clearInterval(timer);
+      pollRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, roundNo, load]);
+
+  // 轮询回调读最新 data（不进依赖避免 interval 反复重建）
+  const dataRef = useRef<IvRound | null>(null);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  if (!round) return null;
+  const status = data?.status || 'running';
+  const isActive = status === 'queued' || status === 'running';
+  const isFrozen = status === 'failed' || status === 'stopped';
+  const scenarios = data?.scenarios || [];
+  const verdicts = data?.verdicts || [];
+  const verdictByNo = new Map<number, { status: string; note?: string; ts?: string }>();
+  verdicts.forEach((v, i) => {
+    verdictByNo.set(Number(v.scenario || i + 1), { status: String(v.status || 'pending'), note: v.note, ts: v.ts });
+  });
+  const progress = data?.progress || { done: 0, total: scenarios.length || 0 };
+  const dur = data?.duration_seconds ?? null;
+  const infraFailed = status === 'failed' && data?.failure_kind === 'infra';
+
+  const handleStop = async () => {
+    setStopping(true);
+    try {
+      await stopIntegrationVerifyRound(project, spec, roundNo);
+      void load();
+    } catch (e) {
+      // 失败提示（409 单槽冲突/网络）走全局 message 由调用侧兜底——此处保留弹窗态
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const handleRetrigger = async () => {
+    setRetriggering(true);
+    try {
+      const resp = await triggerIntegrationVerify(project, spec);
+      if (resp.ok) {
+        onClose();
+      }
+    } catch {
+      // 非受理（403/409）静默保留弹窗；头部按钮通道有完整提示语境
+    } finally {
+      setRetriggering(false);
+    }
+  };
+
+  const openFullLogs = () => {
+    const w = window.open(
+      `/api/playgroup/logs/${encodeURIComponent(data?.endpoint || '')}`,
+      'ivlogs', 'width=960,height=620',
+    );
+    if (!w) {
+      // 拦截时降级为入口卡提示（VncEntry blocked 同款语义）
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      width={1120}
+      title={
+        <span style={{ fontSize: 16, fontWeight: 600 }}>
+          {intl.formatMessage({ id: 'projects.iv.modal.title' }, { spec, round: roundNo })}
+          {' '}
+          <RoundStatusTag status={status} />
+        </span>
+      }
+      footer={
+        <Space size={8} style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {isActive && (
+            <Popconfirm
+              title={intl.formatMessage({ id: 'projects.iv.footer.stopConfirmTitle' })}
+              description={intl.formatMessage({ id: 'projects.iv.footer.stopConfirm' })}
+              okText={intl.formatMessage({ id: 'projects.iv.footer.stopOk' })}
+              cancelText={intl.formatMessage({ id: 'common.cancel' })}
+              onConfirm={handleStop}
+            >
+              <Button danger size="small" loading={stopping}>
+                {intl.formatMessage({ id: 'projects.iv.footer.stop' })}
+              </Button>
+            </Popconfirm>
+          )}
+          {isFrozen && (
+            <Button
+              type="primary"
+              size="small"
+              loading={retriggering}
+              onClick={handleRetrigger}
+            >
+              {intl.formatMessage({ id: 'projects.iv.footer.retrigger' })}
+            </Button>
+          )}
+          <Button size="small" type="text" onClick={openFullLogs}>
+            {intl.formatMessage({ id: 'projects.iv.footer.viewLogs' })}
+          </Button>
+          <Button size="small" onClick={onClose}>
+            {intl.formatMessage({ id: 'common.close' })}
+          </Button>
+        </Space>
+      }
+    >
+      <div data-proto-id="iv-modal">
+        {/* meta 条（iv-modal-meta） */}
+        <div
+          data-proto-id="iv-modal-meta"
+          style={{
+            fontSize: 12, color: token.colorTextTertiary,
+            background: token.colorBgLayout, border: `1px solid ${token.colorBorderSecondary}`,
+            borderRadius: 6, padding: '8px 12px', marginBottom: 14,
+            display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center',
+          }}
+        >
+          <span>{intl.formatMessage({ id: 'projects.iv.meta.trigger' })}：{data?.trigger || '-'}</span>
+          <span className="tnum">{intl.formatMessage({ id: 'projects.iv.meta.container' })}：{data?.endpoint || data?.expected_endpoint || '-'}</span>
+          {data?.endpoint_mapped && (
+            <Tag style={{ fontSize: 11, marginInlineEnd: 0 }}>
+              {intl.formatMessage({ id: 'projects.iv.meta.endpointMapped' })}
+            </Tag>
+          )}
+          <span>{intl.formatMessage({ id: 'projects.iv.meta.lane' })}</span>
+          {data?.scenario_source && (
+            <span>{intl.formatMessage({ id: 'projects.iv.meta.scenarioSource' })}：{data.scenario_source}</span>
+          )}
+          {!!dur && dur > 0 && (
+            <span className="tnum">{intl.formatMessage({ id: 'projects.iv.elapsed' }, { dur: fmtDuration(dur) })}</span>
+          )}
+          {status === 'stopped' && data?.operator && (
+            <Typography.Text type="warning" style={{ fontSize: 12 }}>
+              {intl.formatMessage({ id: 'projects.iv.stoppedBy' }, { operator: data.operator })}
+            </Typography.Text>
+          )}
+        </div>
+        {infraFailed && (
+          <Typography.Text type="warning" style={{ fontSize: 12, display: 'block', marginBottom: 10 }}>
+            {intl.formatMessage({ id: 'projects.iv.infraFailed' })}
+          </Typography.Text>
+        )}
+        {!!data?.reason && !infraFailed && (
+          <Typography.Text type={status === 'failed' ? 'danger' : 'secondary'} style={{ fontSize: 12, display: 'block', marginBottom: 10 }}>
+            {data.reason}
+          </Typography.Text>
+        )}
+        {/* VNC 入口卡（默认收起；失败/终止轮冻结语义） */}
+        <VncEntry round={data || { ...round, endpoint: '', spec, trigger: '', status } as IvRound} frozen={isFrozen} />
+        {/* 运行中轮场景进度条（原型 iv-modal 进度段） */}
+        {isActive && (progress.total || 0) > 0 && (
+          <div style={{ margin: '10px 2px 12px' }}>
+            <div style={{ fontSize: 12, color: token.colorTextTertiary, marginBottom: 4 }} className="tnum">
+              {intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
+            </div>
+            <Progress
+              percent={Math.round(((progress.done || 0) / progress.total) * 100)}
+              size="small"
+              showInfo={false}
+              strokeColor={token.colorPrimary}
+              trailColor={token.colorBorderSecondary}
+            />
+          </div>
+        )}
+        {/* 左列场景清单 + 右列操作日志（iv-modal-scenarios / iv-modal-logs） */}
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <div style={{ flex: '0 0 56%', minWidth: 0 }} data-proto-id="iv-modal-scenarios">
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+              {intl.formatMessage({ id: 'projects.iv.scenarios.title' })}
+            </div>
+            {scenarios.length === 0 && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {intl.formatMessage({ id: 'projects.iv.scenarios.empty' })}
+              </Typography.Text>
+            )}
+            {scenarios.map((s, i) => {
+              const no = Number(s.id || i + 1);
+              const v = verdictByNo.get(no);
+              let kind = v?.status || 'pending';
+              if (!v && isActive && no === (progress.done || 0) + 1) kind = 'running';
+              const meta = scenarioStatusMeta(kind, (id) => intl.formatMessage({ id }));
+              return (
+                <div
+                  key={no}
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    gap: 8, padding: '7px 0', borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                  }}
+                >
+                  <Typography.Text style={{ fontSize: 13 }} ellipsis={{ tooltip: s.name }}>
+                    {no}. {s.name}
+                  </Typography.Text>
+                  <Space size={6}>
+                    {v?.ts && <span className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary }}>{v.ts}</span>}
+                    {v?.note && (
+                      <Typography.Text
+                        type={v.status === 'fail' ? 'danger' : 'secondary'}
+                        style={{ fontSize: 11 }}
+                        ellipsis={{ tooltip: v.note }}
+                      >
+                        {v.note}
+                      </Typography.Text>
+                    )}
+                    <Tag color={meta.color} style={{ fontSize: 12, marginInlineEnd: 0 }}>{meta.label}</Tag>
+                  </Space>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }} data-proto-id="iv-modal-logs">
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+              {intl.formatMessage({ id: 'projects.iv.logs.title' })}
+            </div>
+            <div
+              className="tnum"
+              style={{
+                background: token.colorBgLayout, border: `1px solid ${token.colorBorderSecondary}`,
+                borderRadius: 4, padding: '10px 12px', fontFamily: 'monospace',
+                fontSize: 11, lineHeight: 1.8, maxHeight: 240, overflowY: 'auto',
+              }}
+            >
+              {logs.entries.length === 0 && (
+                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  {intl.formatMessage({ id: 'projects.iv.logs.empty' })}
+                </Typography.Text>
+              )}
+              {/* 倒序载荷转正序展示（时间序，对齐原型）；字段白名单摘要渲染 */}
+              {[...logs.entries].reverse().map((e, i) => (
+                <div key={i} style={{ wordBreak: 'break-all' }}>
+                  <span style={{ color: token.colorTextTertiary }}>{String(e.ts || '')}  </span>
+                  <span style={{ fontWeight: 600 }}>{String(e.command || '')} {String(e.args || '')}</span>
+                  {'  '}
+                  <span>{String(e.result || e.outcome || '')}</span>
+                </div>
+              ))}
+            </div>
+            {logs.skipped > 0 && (
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {intl.formatMessage({ id: 'projects.iv.logs.skipped' }, { count: logs.skipped })}
+              </Typography.Text>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

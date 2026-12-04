@@ -1,5 +1,5 @@
 # 验证进程生命周期管理
-<!-- knowledge: capability=verify-process-lifecycle rev=1 sources=spec/archive/2026-09-11-fix-verify-process-lifecycle -->
+<!-- knowledge: capability=verify-process-lifecycle rev=2 sources=spec/archive/2026-09-11-fix-verify-process-lifecycle;spec/changes/add-integration-verify -->
 
 dev-server 与被测实例的进程组、登记与清扫契约：run 终态必收割、杀树杀全、孤儿自灭、端口不污染主树。
 
@@ -14,6 +14,9 @@ dev-server 与被测实例的进程组、登记与清扫契约：run 终态必�
 - repair 轮服务保障：`_v2_launch_for_worktree` 具备幂等 ensure 语义——worktree 无存活注册条目时补启 dev-server；repair 复用载体轮必有可用 dev-server 与 BASE_URL 注入，不以空 env / 主树 8787 作为测试目标。
 - 游离进程清扫升级：worktree 游离进程清扫在 cmdline 匹配外增加 `/proc/<pid>/cwd` 归属匹配（覆盖 argv 不含 worktree 路径的进程），并在 SIGTERM 宽限期后对无响应进程补 SIGKILL。
 
+- 机械验证通过后的集成验证衔接（add-integration-verify D1/D2）：`_apply_verified` 落定 verified 后事件进入 `_on_spec_verified`，声明 `integration_verify: true` 的 SPEC 在 done 直写前被 `_maybe_start_integration_verify` divert——transition_gate 到 integrating 并发起集成验证轮（车道单例经 `core.integration_verify.get_lane()`，缺席时保持既有 done 流转零差异）；轮终态经模块级咽喉 `set_terminal_hook` 回调回 pm_engine（`_on_iv_round_terminal`）做状态机流转，轮 passed 与 verified→done 共用 `_run_done_settlement` 结算尾段（serving 驱逐/verify 车道回收/耗时快照/spec_done）。未声明 SPEC 该衔接第一步即短路，验证管线行为零变化。
+
 ## 溯源
 
 - 2026-09-11 fix-verify-process-lifecycle（spec/archive/2026-09-11-fix-verify-process-lifecycle） — 新增 run 终态收割义务、进程组杀树、父绑定自杀、实例登记制与端口耗尽兜底（治理 dev-server 孙进程残留、双孤儿互引豁免失效、端口语义污染主树与 repair 轮打主树 8787）
+- 2026-12-04 add-integration-verify（spec/changes/add-integration-verify/） — 新增机械验证后追加轮衔接：声明 SPEC verified 后 divert 到 integrating 并发起集成验证轮、轮终态回调流转、done 结算尾段抽单点共用
