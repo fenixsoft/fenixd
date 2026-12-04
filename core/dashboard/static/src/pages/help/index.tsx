@@ -806,9 +806,8 @@ function PrevNextNav({ docs, currentDoc, onDocChange }: {
   const item = (d: HelpDocMeta | null, dir: 'prev' | 'next') => {
     if (!d) return <div style={{ flex: 1 }} />;
     const isPrev = dir === 'prev';
+    // 键盘可达（fix b4b6a0746dbe）：上下篇两个渲染点共用，role/tabIndex/Enter+Space 激活同 anchorActivate 口径
     return (
-      {/* 键盘可达（fix b4b6a0746dbe）：上下篇两个渲染点共用，role/tabIndex/
-          Enter+Space 激活同 anchorActivate 口径 */}
       <a
         role="button"
         tabIndex={0}
