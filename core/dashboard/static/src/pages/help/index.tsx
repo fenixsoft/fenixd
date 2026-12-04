@@ -62,6 +62,15 @@ const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
   { key: '', labelId: 'help.index.group.appendix' },
 ];
 
+/** 目录按钮显示面剥离标题尾部一组括号后缀（revise-help-page-layout 1.5）：
+ *  全角（…）或半角 (...)，仅一层、不递归、不处理标题中部括号——「标题（副题一）
+ *  （副题二）」只剥最后一组。仅作用于 HelpMenu 按钮文本渲染面（桌面侧栏与移动
+ *  抽屉共用同一组件，两处一致）；正文 H1、搜索结果、本页目录条目、后端 meta
+ *  均不经过本 helper。 */
+function stripBracketSuffix(title: string): string {
+  return title.replace(/[（(][^（()）]*[)）]\s*$/, '');
+}
+
 /** 取 POSIX 风格相对路径的目录部分（无目录返回空串）。 */
 function posixDirname(p: string): string {
   const i = p.lastIndexOf('/');
@@ -452,7 +461,8 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
                   onClick={() => onDocChange(d.name)}
                   style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
                 >
-                  {d.title}
+                  {/* 按钮显示面剥离尾部括号后缀（stripBracketSuffix，桌面+移动抽屉一致） */}
+                  {stripBracketSuffix(d.title)}
                 </button>
               </li>
             ))}
