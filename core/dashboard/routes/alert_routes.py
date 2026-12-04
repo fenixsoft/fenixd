@@ -288,6 +288,32 @@ class H6AlertRoutesMixin:
             "queue": [r for r in escalations if not r.get("handled")],
         }
 
+    def _api_chain_count(self, query) -> dict:
+        """GET /api/chain/count — 运维菜单徽标轻量计数（badge 口径 = 处置
+        链人工队列数，2026-12-04 用户指令）。
+
+        徽标数字应与处置链页「人工队列」（Manual queue）磁贴一致：badge
+        不再计「未处理且 choices 非空」的全部告警（原徽标语义，仍是
+        ``/api/alerts/count`` 的口径——该端点保留为告警侧独立读出口）。
+
+        解析主体与 ``_api_chain`` 聚合分支**同源单点**：同一
+        ``_aggregatable_projects``（跨项目聚合、夹具/不存在项目跳过）与同一
+        ``chain_overview`` 单读视图（读侧注册表回退在 queue 推导前已应用，
+        链终点存量滞留件同帧计入）。人工队列口径 = ``queue``（未 handled
+        上升件）内 choices 非空子集——与前端 ChainPanel queue useMemo 过滤
+        ``(e.choices?.length ?? 0) > 0`` 逐字对齐（原「前端是唯一收口面」的
+        服务端镜像；choices 缺省/显式 ``[]`` 视同知情类不计入）。等价性由
+        test_dashboard_api 守卫钉死；响应 ``{"count": n}`` 恒 ≤1KB（不挂
+        ETag，同 ``/api/alerts/count`` 的协商豁免理由）。
+        """
+        count = 0
+        for p in self._aggregatable_projects():
+            view = dashboard_data.chain_overview(Path(p["path"]))
+            for r in view["queue"]:
+                ch = r.get("choices")
+                if isinstance(ch, list) and len(ch) > 0:
+                    count += 1
+        return {"count": count}
 
     def _api_admin_activities(self, query) -> dict:
         """读取 Administrator 活动记录（运维记录时间线）。

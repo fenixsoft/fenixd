@@ -1,0 +1,17 @@
+{
+  "title": "SPEC 合并后长驻服务未重启：新前端 bundle 调新后端端点静默 404",
+  "date": "2026-12-04",
+  "source": "ops-badge 消失排查（add-chain-signal-buckets 落地次日）",
+  "domain": "admin-ops",
+  "type": "incident-lesson",
+  "symptom": "用户反馈「SPEC 落地了但问题并没有消失」：SPEC 后端修复实际已生效（/api/chain 已返回带 choices 的队列件），但运维菜单 badge 不显示——新前端 bundle（dist/umi.*.js 当日 11:01 重建）的 useOpsAlertBadge 调新端点 GET /api/alerts/count，而 fenix-dashboard.service 进程 09:57 启动、早于该端点合入（10:42 merge fix-dashboard-page-load-performance），路由 404。",
+  "root_cause": "fenix SPEC 流程合并后端代码后不自动重启长驻服务（systemd 单元）。前端静态文件从磁盘按请求现读（bundle 新），Python 进程代码只在启动时加载（进程旧）→ 前后端版本撕裂。",
+  "amplifier": "useOpsAlertBadge.ts refresh() 的 catch 分支「拉取失败保留上次计数（弱提示面，不弹错误横幅）」且初始 useState(0)——404 被静默吞掉，badge 永远停在 0，无任何错误表象。",
+  "resolution": "systemctl restart fenix-dashboard.service 后三端一致：/api/alerts/count={count:7}、/api/chain queue=2（各 4 choices）、/api/alerts 13 条未处理（两条链终点件带 choices=4）。",
+  "lesson": [
+    "凡 SPEC 改了 Python 路由/数据层且服务是 systemd 长驻进程，验收时 MUST 核对进程启动时间晚于最新 merge（systemctl show -p ActiveEnterTimestamp fenix-dashboard.service vs git log -1 --format=%ci）；否则 API 实测结果不代表工作树代码。",
+    "排查「修复落地但 UI 未变」类报障的固定顺序：先 curl API 看数据层 → 再查进程新旧（启动时间 vs merge 时间）→ 最后才怀疑代码本身。",
+    "静默降级的弱提示面（badge/红点）出错时无表象，排查时先直接 curl 其数据端点而非看 UI。"
+  ],
+  "related": ["ops-alert-badge", "chain-observability", "fix-dashboard-page-load-performance"]
+}

@@ -3510,3 +3510,76 @@ class TestAlertsCountEndpoint:
                                      separators=(",", ":")).encode("utf-8")
         )
         assert body_bytes <= 1024, f"count 响应体超预算：{body_bytes}B > 1KB"
+
+    def test_chain_count_equivalent_to_manual_queue_filter(self, server_fx):
+        """badge 口径守卫（2026-12-04 用户指令：徽标 = 处置链人工队列数）：
+        /api/chain/count 数值 == /api/chain queue 按 ChainPanel queue useMemo
+        口径（choices 非空）filter 结果，且与 /api/chain 队列磁贴同源同值；
+        并与 /api/alerts/count（未处理可裁决告警数）口径显式可分——非链上
+        告警件计入后者但不计入前者。响应体 ≤1KB。口径面：
+        - 计入：链上升件（chain.signature 关联）未 handled 且 choices 非空；
+        - 不计入：choices 缺省/显式 [] （知情类，含未登记信号的存量件形态）、
+          已 handled（收口件）、无 chain 关联的普通告警件（不入链视图）。"""
+        from core.admin_store import ESCALATION
+
+        proot, srv = server_fx
+        self._write_alerts(
+            proot,
+            [
+                {  # 计入：链上升件 + 未收口 + choices 非空
+                    "id": "cc-1", "kind": ESCALATION, "signal_type": "s1",
+                    "severity": "major", "created": "2026-12-04T00:00:00+00:00",
+                    "chain": {"signature": "sig-a", "chain_id": "chain-1"},
+                    "choices": [{"id": "c1", "label": "x"}],
+                },
+                {  # 不计入：链上升件但 choices 缺省（未登记信号存量件形态）
+                    "id": "cc-2", "kind": ESCALATION, "signal_type": "s2",
+                    "severity": "major", "created": "2026-12-04T00:00:01+00:00",
+                    "chain": {"signature": "sig-b", "chain_id": "chain-2"},
+                },
+                {  # 不计入：链上升件但 choices 显式 []（快照空集不回退）
+                    "id": "cc-3", "kind": ESCALATION, "signal_type": "s3",
+                    "severity": "major", "created": "2026-12-04T00:00:02+00:00",
+                    "chain": {"signature": "sig-c", "chain_id": "chain-3"},
+                    "choices": [],
+                },
+                {  # 不计入：链上升件已收口
+                    "id": "cc-4", "kind": ESCALATION, "signal_type": "s4",
+                    "severity": "major", "created": "2026-12-04T00:00:03+00:00",
+                    "chain": {"signature": "sig-d", "chain_id": "chain-4"},
+                    "choices": [{"id": "c4", "label": "y"}],
+                    "handled": True, "handled_by": "resolved",
+                },
+                {  # 不计入 chain/count：非链上告警件（无 chain 关联）——
+                    # alerts/count 口径计入、chain/count 口径不计入的分化件
+                    "id": "cc-5", "kind": ESCALATION, "signal_type": "s5",
+                    "severity": "major", "created": "2026-12-04T00:00:04+00:00",
+                    "choices": [{"id": "c5", "label": "z"}],
+                },
+            ],
+        )
+        scc, bcc = srv.get("/api/chain/count")
+        sch, bch = srv.get("/api/chain")
+        sca, bca = srv.get("/api/alerts/count")
+        assert scc == 200 and sch == 200 and sca == 200
+        # 等价锚定 1：count == /api/chain queue 按前端口径 filter（choices 非空）
+        expect = sum(
+            1
+            for r in bch.get("queue", [])
+            if isinstance(r.get("choices"), list) and len(r["choices"]) > 0
+        )
+        assert bcc.get("count") == expect, (
+            f"chain/count 与人工队列 filter 口径失配：{bcc.get('count')} != {expect}"
+        )
+        assert expect == 1, f"fixture 自检：应恰 1 条计入（cc-1），实得 {expect}"
+        # 等价锚定 2：与 alerts/count 口径显式可分（cc-5 只进 alerts/count）
+        assert bca.get("count") == 2, (
+            f"alerts/count fixture 自检失配：应 2（cc-1+cc-5），实得 {bca.get('count')}"
+        )
+        assert bcc.get("count") != bca.get("count"), (
+            "两计数端点口径分化失效：badge 源（chain/count）不得混同告警面计数"
+        )
+        body_bytes = len(
+            json.dumps(bcc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        assert body_bytes <= 1024, f"chain/count 响应体超预算：{body_bytes}B > 1KB"

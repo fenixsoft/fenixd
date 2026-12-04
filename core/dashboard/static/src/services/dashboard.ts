@@ -695,6 +695,18 @@ export async function getAlertsCount(): Promise<AlertsCountData> {
   return request<AlertsCountData>('/api/alerts/count');
 }
 
+/** 轻量链计数响应（badge 口径 = 处置链人工队列数，2026-12-04 用户指令）：
+ *  服务端镜像 ChainPanel queue useMemo 过滤（queue 内 choices 非空子集），
+ *  响应 {"count": n} 恒 ≤1KB。取代 getAlertsCount 的徽标数据源地位；
+ *  alerts/count 保留为「未处理且 choices 非空告警数」的独立读出口。 */
+export interface ChainCountData {
+  count: number;
+}
+
+export async function getChainCount(): Promise<ChainCountData> {
+  return request<ChainCountData>('/api/chain/count');
+}
+
 /** project 必填守卫单源（code-review item 8c08f9d5e34f）：原先
  *  markAlertHandled/resolveAlert 各持一份逐字重复的守卫块（ApiError 构造
  *  与注释双重复），收拢于此——日后调整缺省错误码/文案只改本处；asserts
