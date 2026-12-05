@@ -138,6 +138,10 @@ ready:
 
 重验范围 = 失败场景 ∪ 其 `depends_on` 前置链（递归）∪ 下游受影响链（递归）；未实跑的场景沿用上一轮结论并标注来源。fastlane 连续失败 2 次（`_fastlane_fail_streak`）即回落整轮验证，防止在小通道里反复打转。每次准入/回落判定记录在 `.fenix/verify-progress/<spec>/fastlane_decision.json`。注意：fastlane 只豁免整轮验证，**不豁免 code-review 与交付物门禁**，其失败同样计入验证失败轮数。
 
+**子集重验执行根含修复**：修复落在 fastlane 修复分支上，子集重验若跑在主树就会永远看不到修复（结构性空转）。因此本轮存在已受理修复（code-fix run 成功）且修复分支可见时：纯 web/api 集与 cli 快照的子集重验执行根改指向**修复分支构建实例**——被测实例在修复 worktree 内构建并探活，修复 worktree 的清理延迟到重验终态之后（重验窗口内实例可达）；cli 子集的快照基线同步改从修复分支 tip 切。修复分支在场但实例供给失败（契约缺失/构建失败等）时重验按主树执行，由下方「受理重验空转」止损兜底。
+
+**受理重验空转止损**：子集重验失败时先对账「修复分支合回状态 vs 执行根可见性」（`git merge-base --is-ancestor`）——分支在册、修复未合回且本轮执行根未包含修复（如修复 worktree 被外部清理）时，判「受理重验空转」：本轮重验结论不构成对修复的裁决，**不计入升级闸门连败计数、不追加失败台账条目、不触发升级冻结**，记诊断信号（`fastlane_decision.json` stage=`reverify-idle-deferred`）后顺延，SPEC 滞留 bug-found 由周期扫描重新判定。修复在执行根可见且仍失败，则照常计数升级。
+
 ## judge 门禁治理与 verdict 缓存
 
 **你会看到什么**：SPEC 弹出 `judge_rerun_cap` 人工升级，或被 blocked 并提示 judge 重裁决超限。
