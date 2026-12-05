@@ -982,7 +982,22 @@ def backfill_archived_entries(project_root, logger=None) -> dict:
                 f"（防终态条目整批误迁出，STATE 现有 {len(specs)} 条）",
             )
         return {"scanned": 0, "evicted": 0, "skipped": 0, "nonterminal_skipped": 0}
-    orphans = [n for n, e in specs.items() if not (changes_root / n).is_dir()]
+    orphans = []
+    for n in specs:
+        try:
+            missing = not (changes_root / n).is_dir()
+        except OSError as exc:
+            # 逐项探测失败 ≠ 目录已消失（pathlib is_dir 只吞 ENOENT/ENOTDIR
+            # 等，EIO/EACCES 上抛，registry.probe_child 有同款显式 try/except）：
+            # 不可达不可作迁出依据，本轮保守不计入孤儿（不迁出该条目），
+            # 环境恢复后下轮重查。
+            _archive_log(
+                logger, "warning",
+                f"存量回填跳过条目（活跃目录探测失败，本轮不迁出）: {n}: {exc}",
+            )
+            continue
+        if missing:
+            orphans.append(n)
 
     global _backfill_orphan_warn_ts
 
@@ -1085,7 +1100,11 @@ def _archive_aged_specs(project_root, logger=None) -> dict:
         )
         return {"orphan_archived": 0, "orphan_skipped": 0}
     for child in children:
-        if not child.is_dir():
+        try:
+            is_dir = child.is_dir()
+        except OSError:
+            continue  # 目录并发消失/不可读：本轮跳过，下轮再看（与下方 stat 同口径）
+        if not is_dir:
             continue
         name = child.name
         # 防穿越同口径预筛：白名单外的目录名不进入自动归档（archive_spec
@@ -1195,7 +1214,14 @@ def _scan_stale_dirs(proot: Path) -> dict | None:
         children = sorted(changes_root.iterdir())
     except OSError:
         return None
-    orphans = [c.name for c in children if c.is_dir() and c.name not in specs]
+    orphans = []
+    for c in children:
+        try:
+            is_dir = c.is_dir()
+        except OSError:
+            continue  # 目录并发消失/不可读：本轮跳过（与上方逐项 stat 同口径）
+        if is_dir and c.name not in specs:
+            orphans.append(c.name)
     return {
         "terminal_unarchived": terminal_count,
         "oldest_terminal_age_days": (
@@ -1331,7 +1357,13 @@ def auto_archive_check(project_root, config: dict, logger=None) -> dict:
     for name, entry in specs.items():
         if entry.get("status") not in _TERMINAL_STATUSES:
             continue
-        if not (proot / "spec" / "changes" / name).is_dir():
+        try:
+            present = (proot / "spec" / "changes" / name).is_dir()
+        except OSError:
+            # 探测失败 ≠ 已归档：保守计入候选（archive_spec 自带存在守卫，
+            # 失败落 skipped+告警），防单点 EIO 低估 total 让排水在饱和点冻结
+            present = True
+        if not present:
             continue  # 已归档，不计入
         candidates.append((name, entry))
 

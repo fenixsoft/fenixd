@@ -7,8 +7,9 @@
 - ``--check``：重新生成内容与现有文件逐行比对，不一致时非零退出并列出差异。
 
 简介单源（design D7）：解析 README 分组目录表取每篇的一句话描述，不另维护
-第二份描述；README 自身与分组表未覆盖的根级文档（install.md 等表外条目）由
-内置固定简介兜底，不因表外条目失败。
+第二份描述；README 自身（索引不入自身分组表）必走内置固定简介，
+install.md 条目则为 README 解析失败路径的防御性冗余（正常路径由 README
+附录表供给同文简介）。
 
 收录口径（与 tests/test_docs_lint.py 覆盖断言一致）：递归全部 `.md`，
 排除 ``images/``（图片资产）、``CHANGELOG.md``（变更记录非阅读文档）与
@@ -34,7 +35,8 @@ EXCLUDED_FILES = {"CHANGELOG.md", "llms.txt"}
 _TABLE_ROW_RE = re.compile(r"^\s*\|(?:[^|]*\|)+\s*$")
 _LINK_IN_ROW_RE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
 
-# 表外根级文档的固定简介兜底（design D7：表外条目不失败）
+# README 解析失败（OSError/无表格）时的固定简介兜底：README.md 为索引自身
+# 不入表必兜底；install.md 正常路径由 README 附录表供给，此处为防御性冗余
 _FALLBACK_DESCRIPTIONS: dict[str, str] = {
     "README.md": "帮助中心总索引：分组目录、阅读路径与以代码为准声明",
     "install.md": "在干净的 Linux / Windows 机器上从零安装 fenixd 与全部依赖",

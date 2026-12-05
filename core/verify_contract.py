@@ -267,6 +267,39 @@ def _relative_path_bad_reason(cand: str) -> str:
     return ""
 
 
+def _static_root_bad_reason(cand: str) -> str:
+    """serve.root 的「项目根本体/.fenix 状态目录」补充拒绝判定（纯函数）。
+
+    单点收口（code-review item 0ccf134671bd）：loader 守卫（6e6a1c4d4f7a/
+    da39113f486a/a0f130f354fc）与 validate_contract serve.root 消费点复检
+    （f1f2e997f5b2）此前各持一份近逐字复刻的「normpath 归一后等于 "." /
+    首段为 .fenix」判定与文案，规则或文案修订须两处同改、漏改即防线口径
+    漂移。调用前提与两处原判定一致：调用方已判 cand 非空且
+    _relative_path_bad_reason(cand) 为空。返回原因文案（合法为空串）。
+    evidence_dir 的同名判定语义不同（缺省受控落点本就在 .fenix 之下，仅拒
+    状态目录本体、按 normpath 全串精确等于，item 2702f2f7aef0）不并入本点。
+    """
+    if os.path.normpath(cand) == ".":
+        # 归一后等于 "." 的纯 "." 段（``root: .`` / ``./``）——URL 空间根
+        # =项目根会把 .fenix/（config.yaml、状态文件、runs 档案）与全部
+        # 源码经 loopback HTTP 暴露给本机任意进程。
+        return (
+            "指向项目根本体（会把 .fenix/ 状态目录与全部源码"
+            "经 loopback HTTP 暴露给本机任意进程）"
+        )
+    # .fenix 段切分按宿主分隔符（item 07a4a23459ca）：Windows normpath
+    # 产出反斜杠形态，POSIX split("/") 漏判。
+    if os.path.normpath(cand).split("\\" if pal.IS_WINDOWS else "/")[0] == ".fenix":
+        # 解析结果落在 .fenix 之下（``root: .fenix`` / ``./.fenix`` /
+        # ``.fenix/runs`` 等形态）：root 直指状态目录会把 config.yaml 等
+        # 含密配置与 runs 档案经同一 loopback 暴露面交予本机任意进程。
+        return (
+            "指向 .fenix 状态目录（会把 config.yaml 等含密配置与 "
+            "runs 档案经 loopback HTTP 暴露给本机任意进程）"
+        )
+    return ""
+
+
 def _prepare_cwd_bad_reason(cwd) -> str:
     """prepare.cwd 非法判定（纯函数）：返回原因文案（合法为空串）。
 
@@ -742,25 +775,15 @@ def _load_verify_contract_with_raw(
             # ..\\..\\Users`` 逃出项目根。POSIX 宿主判定语义不变。
             bad_reason = _relative_path_bad_reason(cand)
             if cand and not bad_reason:
-                if os.path.normpath(cand) == ".":
-                    bad_reason = (
-                        "指向项目根本体（会把 .fenix/ 状态目录与全部源码"
-                        "经 loopback HTTP 暴露给本机任意进程）"
-                    )
-                # .fenix 段切分按宿主分隔符（item 07a4a23459ca）：Windows
-                # normpath 产出反斜杠形态，POSIX split("/") 漏判。
-                elif os.path.normpath(cand).split(
-                    "\\" if pal.IS_WINDOWS else "/"
-                )[0] == ".fenix":
-                    # 解析结果落在 .fenix 之下（``root: .fenix`` /
-                    # ``./.fenix`` / ``.fenix/runs`` 等形态）同口径拒绝
-                    # （code-review item a0f130f354fc）：root 直指状态目录
-                    # 会把 config.yaml 等含密配置与 runs 档案经同一 loopback
-                    # 暴露面交予本机任意进程。
-                    bad_reason = (
-                        "指向 .fenix 状态目录（会把 config.yaml 等含密配置与 "
-                        "runs 档案经 loopback HTTP 暴露给本机任意进程）"
-                    )
+                # 「项目根本体/.fenix 状态目录」补充判定收口
+                # _static_root_bad_reason（code-review item 0ccf134671bd）：
+                # 与 validate_contract 消费点复检同源单点，文案与判定语义
+                # 与收口前逐字等价。解析结果落在 .fenix 之下（``root:
+                # .fenix`` / ``./.fenix`` / ``.fenix/runs`` 等形态）同口径
+                # 拒绝（code-review item a0f130f354fc）：root 直指状态目录
+                # 会把 config.yaml 等含密配置与 runs 档案经同一 loopback
+                # 暴露面交予本机任意进程。
+                bad_reason = _static_root_bad_reason(cand)
             if bad_reason:
                 if logger:
                     logger.warning(
@@ -1417,25 +1440,12 @@ def validate_contract(project_root: Path, logger=None) -> ValidateResult:
                 # 宿主判定语义不变。
                 bad_root_reason = _relative_path_bad_reason(cand_root)
                 if cand_root and not bad_root_reason:
-                    if os.path.normpath(cand_root) == ".":
-                        bad_root_reason = (
-                            "指向项目根本体（会把 .fenix/ 状态目录与全部源码"
-                            "经 loopback HTTP 暴露给本机任意进程）"
-                        )
-                    # .fenix 段切分按宿主分隔符（item 07a4a23459ca）：Windows
-                    # normpath 产出反斜杠形态，POSIX split("/") 漏判。
-                    elif os.path.normpath(cand_root).split(
-                        "\\" if pal.IS_WINDOWS else "/"
-                    )[0] == ".fenix":
-                        # 解析结果落在 .fenix 之下（``root: .fenix`` 等形态）
-                        # 同口径拒绝（code-review item a0f130f354fc）：root
-                        # 直指状态目录会把 config.yaml 等含密配置与 runs 档案
-                        # 经同一 loopback 暴露面交予本机任意进程；判定与
-                        # loader 守卫逐字对齐。
-                        bad_root_reason = (
-                            "指向 .fenix 状态目录（会把 config.yaml 等含密配置与 "
-                            "runs 档案经 loopback HTTP 暴露给本机任意进程）"
-                        )
+                    # 「项目根本体/.fenix 状态目录」补充判定收口
+                    # _static_root_bad_reason（code-review item
+                    # 0ccf134671bd）：与 loader 守卫共用单点，判定口径与
+                    # 收口前逐字对齐（``root: .fenix`` 等指向状态目录的
+                    # 形态同口径拒绝，a0f130f354fc）。
+                    bad_root_reason = _static_root_bad_reason(cand_root)
                 if bad_root_reason:
                     serve_ok = False
                     serve_error = (
@@ -1942,7 +1952,7 @@ def _run_prepare_steps_unlocked(
             return f"第 {i} 步启动失败: {e}"
         try:
             out, err = p.communicate(timeout=PREPARE_STEP_TIMEOUT)
-        except subprocess.TimeoutExpired:
+        except Exception as e:
             # 进程组清扫纪律（SIGTERM→wait→SIGKILL 补刀）单点实现在
             # core.proc_utils.kill_process_group（item 21d8a42c21c1 收口四处
             # 逐字复刻）。stdout/stderr 走 PIPE，收尸的管道排空是本调用方
@@ -1955,7 +1965,17 @@ def _run_prepare_steps_unlocked(
                 p.communicate(timeout=5)
             except Exception:
                 pass
-            return f"第 {i} 步超时（>{PREPARE_STEP_TIMEOUT}s）: {cmd}"
+            # 超时与其他异常分流（code-review item 1b49fe0b3a12）：此前仅捕
+            # TimeoutExpired，OSError 等其余异常沿 run_prepare_steps →
+            # validate_contract / serving 调用链上抛，违背「prepare 失败
+            # 返回人类可读错误串、按验证环境错误处理」的契约（validate_contract
+            # 不产 ValidateResult 而是直接崩溃）。概率低（spawn 成功后管道读
+            # 错误罕见）但降级路径缺失——其余异常与超时分支同款收尾后按
+            # 失败返回错误串（kill_process_group 对已回收进程组容错，
+            # ProcessLookupError 静默，见 core/proc_utils.py）。
+            if isinstance(e, subprocess.TimeoutExpired):
+                return f"第 {i} 步超时（>{PREPARE_STEP_TIMEOUT}s）: {cmd}"
+            return f"第 {i} 步执行异常: {e}"
         if p.returncode != 0:
             tail = (err or out or "").strip()[-300:]
             return f"第 {i} 步退出码 {p.returncode}: {cmd}\n{tail}"

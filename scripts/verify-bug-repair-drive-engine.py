@@ -228,10 +228,23 @@ def test_derive_loop(spec_name: str):
         sm.update_spec(fix_name, {"status": "done"})
         _notify_spec_done(engine, fix_name)
         parent = sm.read_one(spec_name) or {}
+        # 关键行为断言硬门（code-review item 0206070b35e5，与
+        # first/second/third-round 同口径）：子 fix 完成后父 spec 必须重验回
+        # implemented——不达标带 case 归因 print 错误 JSON + exit 1，防仅看
+        # 退出码的驱动方把 derive 闭环回归放行。
+        reverified = parent.get("status") == "implemented"
+        if not reverified:
+            print(json.dumps({
+                "error": "derive-loop behavior assertion failed",
+                "case": "derive-loop",
+                "reverified": reverified,
+                "parent_status": parent.get("status"),
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps({
             "fix_spawned": True,
             "fix_status_at_spawn": fix_entry.get("status"),
-            "reverified": parent.get("status") == "implemented",
+            "reverified": reverified,
             "parent_status": parent.get("status"),
         }, ensure_ascii=False))
 
@@ -295,8 +308,21 @@ def test_restart_persist(spec_name: str):
         _trigger_bug_found(engine2, spec_name)
 
         entry_after = sm2.read_one(spec_name) or {}
+        rounds_after = int(entry_after.get("_verify_fail_rounds", 0))
+        # 关键行为断言硬门（code-review item 0206070b35e5，与
+        # first/second/third-round 同口径）：重启重建 SM/engine 后再次打回，
+        # 计数必须递增到 2——不达标带 case 归因 print 错误 JSON + exit 1，
+        # 防仅看退出码的驱动方把计数器持久化/递增回归放行。
+        if rounds_after != 2:
+            print(json.dumps({
+                "error": "restart-persist behavior assertion failed",
+                "case": "restart-persist",
+                "rounds": rounds_after,
+                "status": entry_after.get("status"),
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps({
-            "rounds": int(entry_after.get("_verify_fail_rounds", 0)),
+            "rounds": rounds_after,
             "status": entry_after.get("status"),
         }, ensure_ascii=False))
 
@@ -327,11 +353,23 @@ def test_hot_switch(spec_name: str):
 
         _trigger_bug_found(engine, spec_name)
         entry = sm.read_one(spec_name) or {}
-
+        status_after_switch = entry.get("status")
+        # 关键行为断言硬门（code-review item 0206070b35e5，与
+        # first/second/third-round 同口径）：切回 inplace 后打回必须生效
+        # （status 重置 implementing）——不达标带 case 归因 print 错误 JSON
+        # + exit 1；rounds_after_switch 属 informational 观测，不做硬门。
+        if status_after_switch != "implementing":
+            print(json.dumps({
+                "error": "hot-switch behavior assertion failed",
+                "case": "hot-switch",
+                "status_after_switch": status_after_switch,
+                "rounds_after_switch": int(entry.get("_verify_fail_rounds", 0)),
+            }, ensure_ascii=False))
+            sys.exit(1)
         print(json.dumps({
             "fix_spawned_first": fix_spawned_first,
             "fix_spawned_after_switch": sm.read_one(f"fix-{spec_name}") is not None,
-            "status_after_switch": entry.get("status"),
+            "status_after_switch": status_after_switch,
             "rounds_after_switch": int(entry.get("_verify_fail_rounds", 0)),
         }, ensure_ascii=False))
 

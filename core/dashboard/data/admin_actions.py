@@ -3479,9 +3479,16 @@ def _write_regression_lane_marker(project_root, mode: str, note: str) -> dict:
     }
     try:
         atomic_write_text(marker, json.dumps(payload, ensure_ascii=False, indent=2))
-    except Exception as e:  # noqa: BLE001 — 写盘失败如实返回，告警由调用方保持未处理
+    except Exception as e:  # noqa: BLE001 — 写盘失败不中断裁决流，告警由调用方保持未处理
+        # 不外泄裸异常文本（code-review item e584a2ede367）：OSError 可携带
+        # errno 等内部细节，客户端（alert-resolve 端点）收固定文案，细节经
+        # 服务端日志留痕
+        logger.warning(
+            "regression_lane marker 写入失败（marker=%s）: %s: %s",
+            marker, type(e).__name__, e,
+        )
         return {"ok": False, "steps": [],
-                "error": f"marker 写入失败（{marker}）: {type(e).__name__}: {e}"}
+                "error": "marker 写入失败，详见服务端日志"}
     effect = ("code-fix 回归契约守卫不再发 verify_regression_missing 信号"
               "（批次 fail-closed 阻断行为不变）"
               if mode == "disabled"

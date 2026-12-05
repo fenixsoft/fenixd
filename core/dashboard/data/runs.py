@@ -480,14 +480,18 @@ def _first_run_event_ts(path: Path) -> "str | None":
                 if not raw:
                     break
                 # 限长读（code-review item 66541be01f3f）：无换行超长行只解析
-                # 首段，余段丢弃至行界（同 get_run_events/get_run_prompt 两处
-                # 口径），超长行不再以 1MB 分片逐个消耗 200 行读取预算
+                # 首段——首块解码留存为 line，余段仅推进到行界（同
+                # get_run_events/get_run_prompt 两处口径），超长行不再以 1MB
+                # 分片逐个消耗 200 行读取预算（code-review item b0dfbd832679：
+                # 原写法 raw 被尾块覆盖，实际解析超长行尾段而非首段，行头
+                # timestamp 丢失后回退 run_id 内嵌派发时刻，多 attempt 起点
+                # 虚增）
+                line = raw.decode("utf-8", errors="replace").strip()
                 while not raw.endswith(b"\n"):
                     nxt = f.readline(_FIRST_EVENT_LINE_BYTE_CAP)
                     if not nxt:
                         break
                     raw = nxt
-                line = raw.strip()
                 if not line:
                     continue
                 try:

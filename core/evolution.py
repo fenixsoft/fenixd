@@ -378,7 +378,12 @@ def _read_items_unlocked(path: Path) -> Dict[str, dict]:
         # 的锁内路径穿透（非 OSError、不在捕获列表内），与「单行 JSON 损坏
         # 记 WARNING 后跳过」的容错口径不一致。
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except OSError as e:
+        # code-review item 680591e64e3b：与 read_items 同口径补 WARNING 留痕——
+        # 锁内静默空集合会使 accept/ingest 的写回把仅含新记录的 dict 全量写回
+        # items.jsonl，短暂 IO 故障下既有台账被单记录覆盖且无日志可定位。
+        # 容错语义不变，只补可定位性。
+        _logger.warning("evolution: 读取 items.jsonl 失败: %s", e)
         return {}
     return _parse_items_text(text)
 
@@ -1182,10 +1187,14 @@ def _wait_push_threads(timeout: float = 5.0) -> bool:
     线程完成，主线程调用方立即返回——测试直接断言日志与状态会竞态。返回
     是否全部线程在时限内结束。
     """
+    # code-review item 8d5201e8be71：末尾判定复用 join 循环已取的快照——直接
+    # 迭代活集合会与 worker finally 的 _push_threads.discard 并发，join 超时窗
+    # 内仍有线程收尾时抛「Set changed size during iteration」穿透到测试调用方。
+    snapshot = list(_push_threads)
     deadline = time.monotonic() + timeout
-    for t in list(_push_threads):
+    for t in snapshot:
         t.join(max(0.0, deadline - time.monotonic()))
-    return all(not t.is_alive() for t in _push_threads)
+    return all(not t.is_alive() for t in snapshot)
 
 
 def _git_has_remote(git: List[str]) -> bool:

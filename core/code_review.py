@@ -192,10 +192,28 @@ def shard_paths(project_root, run_id: str) -> List[Path]:
     if rest:
         try:
             legit_re = re.compile(re.escape(f"out-{run_id}-b") + r"[0-9]+\.jsonl")
+            # 错名探测同款「确认缺失 vs 访问失败」分口（对齐 169-177 正名
+            # 分支；code-review item fcbf11fa155b）：裸 is_file() 对 stat 层
+            # 异常（权限漂移、NFS 句柄失效等）吞成 False，错名分片被静默
+            # 跳过且无留痕——瞬时访问失败 warn-once 留痕后按缺失跳过，仅
+            # FileNotFoundError 确认缺失维持静默。键用独立 stray-shard-stat
+            # 类别而非复用下方错名点名的 stray-shard 键：stat 失败若消费
+            # 点名键，其后恢复在场时的错名 WARNING 会被 warn-once 压制。
+            # 正名同形排除前置：legit 路径自有 shard-stat 分口，不在此
+            # 重复探测。
             strays = sorted(
                 p
                 for p in d.glob(f"out-{glob.escape(rest)}-b*.jsonl")
-                if p.is_file() and not legit_re.fullmatch(p.name)
+                if not legit_re.fullmatch(p.name)
+                and _stat_present_or_warn(
+                    p,
+                    ("stray-shard-stat", run_id, p.name),
+                    lambda e, p=p, run_id=run_id: (
+                        f"code_review: 访问疑似错名分片 {p} 失败（run {run_id}），"
+                        f"按缺失跳过，错名探测可能漏读: {e}"
+                    ),
+                )
+                == _STAT_PRESENT
             )
             for stray in strays:
                 if not _warn_once(("stray-shard", run_id, stray.name)):

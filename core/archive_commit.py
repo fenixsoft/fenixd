@@ -464,8 +464,12 @@ def _has_head_tracked_files(proot: Path, pathspec: str) -> bool | None:
     return bool(r.stdout.strip())
 
 
-def _has_untracked_files(proot: Path, pathspec: str) -> bool:
-    """pathspec 下是否有未忽略的未跟踪文件（--exclude-standard 对齐 git add 默认口径）。"""
+def _has_untracked_files(proot: Path, pathspec: str) -> bool | None:
+    """pathspec 下是否有未忽略的未跟踪文件（--exclude-standard 对齐 git add 默认口径）。
+
+    True/False = 探测成功（有/无）；None = 探测失败（ls-files 超时/OSError/
+    非零退出），调用方按 fail-open 处理（不据此剔除该侧）。
+    """
     try:
         r = subprocess.run(
             ["git", "ls-files", "--others", "--exclude-standard", "--", pathspec],
@@ -475,8 +479,10 @@ def _has_untracked_files(proot: Path, pathspec: str) -> bool:
             timeout=_PROBE_TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0 and bool(r.stdout.strip())
+        return None
+    if r.returncode != 0:
+        return None
+    return bool(r.stdout.strip())
 
 
 def _side_addable(proot: Path, pathspec: str) -> bool | None:
@@ -485,15 +491,18 @@ def _side_addable(proot: Path, pathspec: str) -> bool | None:
     True = 索引有跟踪文件（含已删除待 staging 形态）或存在未忽略的未跟踪
     文件；False = 两者皆无（目录不存在/空目录/仅 .gitignore 忽略项——git add
     对 matches nothing 的 pathspec fatal exit 128，会跳过整次归档提交）；
-    None = 跟踪侧探测失败（fail-open 语义，调用方维持原纳入行为，残留交
-    push 尾部兜底）。
+    None = 跟踪侧或未跟踪侧探测失败（fail-open 语义，调用方维持原纳入行为，
+    残留交 push 尾部兜底）。
     """
     tracked = _has_tracked_files(proot, pathspec)
     if tracked is None:
         return None
     if tracked:
         return True
-    return _has_untracked_files(proot, pathspec)
+    untracked = _has_untracked_files(proot, pathspec)
+    if untracked is False:
+        return False
+    return untracked  # True=有未跟踪文件；None=未跟踪侧探测失败（fail-open）
 
 
 # ── 归档移动残留扫描（共享辅助，evo-mergeback-archive-residue-selfheal 1.1）──

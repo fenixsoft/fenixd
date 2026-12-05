@@ -893,7 +893,10 @@ class BackfillLedger:
         if invalid:
             ledger.invalid_status_keys = invalid
         if bad_component:
-            ledger.invalid_component_keys = bad_component
+            # 合并而非整体赋值：上方已把真值非字符串 name 的手编行以 repr 形态
+            # 追加进留痕，整体赋值会在两类损伤键并存时覆盖丢失前段记录
+            # （code-review f7670dc96599）
+            ledger.invalid_component_keys = ledger.invalid_component_keys + bad_component
         return ledger
 
     def _new_entry(self, key: str) -> dict[str, Any]:
@@ -2290,12 +2293,22 @@ def run_backfill(
             f" pending 重跑）：{', '.join(ledger.invalid_status_keys[:5])}",
         )
     if ledger.invalid_component_keys:
+        # 两类损伤键合并留痕，按形态分组展示：引号开头为 repr 形态的非字符串
+        # name 手编行，裸键为键名成分非法条目（手编键恰以引号开头的极端碰撞
+        # 仅影响展示归组，不影响剔除与续跑）
+        repr_keys = [
+            k for k in ledger.invalid_component_keys if k[:1] in ("'", '"')
+        ]
+        bare_keys = [
+            k for k in ledger.invalid_component_keys if k[:1] not in ("'", '"')
+        ]
         log.warning(
             "knowledge",
-            f"回填台账含 {len(ledger.invalid_component_keys)} 条键名成分非法"
-            f"（含路径分隔符/点号目录等，手工编辑损伤）的条目，已作废剔除"
-            f"（reconcile 重登为 pending 重跑）："
-            f"{', '.join(ledger.invalid_component_keys[:5])}",
+            f"回填台账含键名损伤条目，已作废剔除（reconcile 重登为 pending"
+            f" 重跑）：{len(bare_keys)} 条键名成分非法（含路径分隔符/点号目录"
+            f"等，手工编辑损伤）：{', '.join(bare_keys[:5])}；"
+            f"{len(repr_keys)} 条 name 非字符串（repr 留痕）："
+            f"{', '.join(repr_keys[:5])}",
         )
     ledger.reconcile(chain_index, archives)
     # 台账落盘失败不掀翻车道（fail-open，对齐批次循环同款防护）：.fenix 只读/

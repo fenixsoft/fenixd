@@ -63,7 +63,10 @@ def atomic_write_text(path, content: "str | bytes", inherit_existing_mode: bool 
     且目标不存在（无既有权限可继承）时落盘的新文件权限。消费方对新文件
     有更保守口径时以该参数显式表达（registry.save 传 0600：dashboard.yaml
     含本机项目路径清单，其原私有实现回退 mkstemp 0600，收编到单点时
-    不放宽），而非在调用方模块内私留原子写拷贝。
+    不放宽），而非在调用方模块内私留原子写拷贝。``new_file_mode`` 仅在
+    inherit 分支生效：``inherit_existing_mode=False``（缺省）路径无条件
+    chmod 0644，此时显式传入非缺省 ``new_file_mode`` 会被入口守卫以
+    ``ValueError`` 拒绝而非静默忽略（item 4134035d1dc3）。
 
     ``content`` 支持 bytes（str 先按 utf-8 编码落盘由 ``"w"`` 模式承担，
     bytes 直接 ``"wb"`` 写原始字节——runner 平移口径，不因文本模式编解码
@@ -76,6 +79,17 @@ def atomic_write_text(path, content: "str | bytes", inherit_existing_mode: bool 
     不阻断写入（与 chmod 同为尽力而为的附属纪律）。``fsync_parent=False``
     平移自原无父目录刷盘的私有实现口径。
     """
+    # 守卫（item 4134035d1dc3）：new_file_mode 仅在 inherit 分支且目标不存在
+    # 时生效，缺省 False 路径无条件 chmod 0644——显式传入非缺省值会被静默
+    # 忽略、产物放宽。宁可 fail fast 抛 ValueError 把「参数被忽略」显式化，
+    # 也不静默吃掉调用方的保守意图。缺省值即 0o644，未传参的既有调用不受
+    # 影响；new_file_mode 为 keyword-only，非缺省必来自显式传参。
+    if not inherit_existing_mode and new_file_mode != 0o644:
+        raise ValueError(
+            "new_file_mode 仅在 inherit_existing_mode=True 时生效"
+            f"（inherit_existing_mode=False 路径无条件 chmod 0644，"
+            f"传入的 new_file_mode={new_file_mode:#o} 会被忽略）"
+        )
     path = Path(path)
     parent = path.parent
     parent.mkdir(parents=True, exist_ok=True)
