@@ -3247,6 +3247,9 @@ class PromptBuilder:
             "违规明细如下：\n"
         ]
         is_dedup = False
+        # reason/status 等文本呈现字段经 _str_field 归一（code-review item
+        # 79092a1e677b）：与本文件 error/evidence/terminal 同族口径对齐，
+        # 上游回归落结构化脏值时不以 repr 形态渲染进 judge 重试提示词。
         for v in data:
             if not isinstance(v, dict):
                 continue
@@ -3257,7 +3260,8 @@ class PromptBuilder:
                 # _str_id_list 作废回空（落单场景分支呈现，is_dedup 不误标）
                 is_dedup = True
                 lines.append(
-                    f"  - 批量归因查重违规（场景：{'、'.join(sids)}）：{v.get('reason')}\n"
+                    f"  - 批量归因查重违规（场景：{'、'.join(sids)}）："
+                    f"{_str_field(v.get('reason'))}\n"
                 )
             else:
                 # 空标识回退（code-review item df7cbbba39fe，与
@@ -3267,10 +3271,10 @@ class PromptBuilder:
                 # 无法对账的空清单行。
                 sid = v.get("scenario_id")
                 sid_disp = f"`{sid}`" if sid else "（条目缺场景标识）"
-                status_disp = v.get("status") or "?"
+                status_disp = _str_field(v.get("status")) or "?"
                 lines.append(
                     f"  - 场景 {sid_disp}（status={status_disp}）："
-                    f"{v.get('reason')}\n"
+                    f"{_str_field(v.get('reason'))}\n"
                 )
                 # 步骤失败型场景（verdict-step-failure-evidence-derivation）：
                 # 框架已由失败信号派生缺省 failed_assertions 清单，逐条抄入
@@ -3350,11 +3354,14 @@ class PromptBuilder:
             if not sids:
                 single = v.get("scenario_id")
                 sids = f"`{single}`" if single else "（条目缺场景标识）"
-            lines.append(f"  - {sids}: {v.get('reason')}\n")
+            lines.append(f"  - {sids}: {_str_field(v.get('reason'))}\n")
         lines.append(
             "- 各被拒场景的差异化素材（框架已掌握的场景局部数据，归因改写 MUST "
             "逐场景引用，MUST NOT 套用共享模板串）：\n"
         )
+        # classification/status/reason 等文本呈现字段经 _str_field 归一
+        # （code-review item 79092a1e677b）：与 _verdict_rejection_section
+        # 同族口径，畸形结构化脏值不以 repr 形态渲染进重合成指令。
         for sc in scenarios:
             if not isinstance(sc, dict):
                 continue
@@ -3363,8 +3370,8 @@ class PromptBuilder:
             step_no = sc.get("failed_step_number") or ""
             labels = "、".join(str(s) for s in (sc.get("assertion_labels") or [])) or "（无）"
             lines.append(
-                f"  - `{sid}`（classification={sc.get('classification') or '?'}，"
-                f"status={sc.get('status') or '?'}）:\n"
+                f"  - `{sid}`（classification={_str_field(sc.get('classification')) or '?'}，"
+                f"status={_str_field(sc.get('status')) or '?'}）:\n"
                 f"      first_failed_step 现状: {ffs}\n"
                 f"      失败步骤序号: {step_no or '（未提取）'}；"
                 f"断言 label: {labels}\n"
