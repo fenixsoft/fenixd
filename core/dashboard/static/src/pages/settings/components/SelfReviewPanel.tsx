@@ -17,6 +17,11 @@ const DSH_BG_ELEVATED = 'var(--fenix-bg-elevated)';
 const DSH_BORDER_SECONDARY = 'var(--fenix-border-secondary)';
 import { usePanelDirty } from '../panelDirty';
 
+// SELF_REVIEW_REMARK_PLUGINS 提为模块级常量（code-review item 9b49da329ef7，比照
+// PromptsPanel PROMPTS_REMARK_PLUGINS 先例）：数组引用每渲染新建会让 react-markdown
+// 对内容未变化的全文重新 parse，todo.md 夜间自省持续追加体量随时间增长。
+const SELF_REVIEW_REMARK_PLUGINS = [remarkGfm, remarkBreaks];
+
 const { Text } = Typography;
 const { TextArea } = Input;
 
@@ -388,7 +393,7 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
                       }}
                     >
                       {todoDraft ? (
-                        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownComponents}>
+                        <Markdown remarkPlugins={SELF_REVIEW_REMARK_PLUGINS} components={markdownComponents}>
                           {todoDraft}
                         </Markdown>
                       ) : (
