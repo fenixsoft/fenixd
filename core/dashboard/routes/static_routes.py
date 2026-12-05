@@ -15,6 +15,7 @@ add-proto-dashboard-serving：fenix-prototype skill 的独立原型服务器
 from __future__ import annotations
 
 import gzip
+import logging
 import mimetypes
 import os
 import re
@@ -39,6 +40,10 @@ from core.dashboard.uidebug_io import (  # noqa: E402 — session 文件单源
     session_segment_safe,
     update_feedback_text,
 )
+
+
+# fenixd. 层级字面量（tests/test_logger_no_bypass.py：core/ 禁 __name__ 旁路）
+logger = logging.getLogger("fenixd.dashboard.routes.static_routes")
 
 
 class H10StaticRoutesMixin:
@@ -459,7 +464,10 @@ class H10StaticRoutesMixin:
             status, headers, body = uidebug_proxy.fetch_upstream(
                 upstream_url, cookie_header=browser_cookie)
         except uidebug_proxy.UpstreamUnreachable as exc:
-            self._error(502, f"upstream unreachable: {exc}")
+            # 脱敏口径同 settings_routes/base._handle_inner：异常原文（errno、
+            # 上游 URL 解析细节）只经 logger 服务端留痕，响应给固定文案
+            logger.warning("uidebug upstream unreachable: %s", exc)
+            self._error(502, "upstream unreachable")
             return
         except uidebug_proxy.UpstreamBodyTooLarge as exc:
             self._error(502, str(exc))
