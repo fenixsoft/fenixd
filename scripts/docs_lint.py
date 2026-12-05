@@ -30,6 +30,7 @@ import argparse
 import posixpath
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 # 仓库根（scripts/ 上一级）；docs/help 与知识页目录均由其派生，测试可注入覆盖
@@ -73,11 +74,10 @@ SENTINELS: list[dict] = [
 ]
 
 # 知识页代码锚点形态：反引号代码路径 + 紧随全角括注的符号清单（/ 分隔）。
-# 仅校验 .py/.ts/.tsx/.mjs/.sh 等代码后缀路径（.md 为文档互引，归帮助文档
-# 链接检查口径，不在本检查器范围）。
+# 仅校验 .py/.ts/.tsx/.mjs/.sh/.yaml/.yml/.json 代码后缀路径（.md 为文档互引，
+# 归帮助文档链接检查口径，不在本检查器范围）。
 _CODE_PATH_RE = re.compile(r"`([^`\n]+\.(?:py|ts|tsx|mjs|sh|yaml|yml|json))`(?:\s*（([^）\n]*)）)?")
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
-_CODE_SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".sh", ".yaml", ".yml", ".json"}
 
 # markdown 提取正则（与前端解析同口径的常见形态子集）
 _IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
@@ -95,19 +95,13 @@ def github_slug(text: str) -> str:
     return slug or "section"
 
 
-def extract_headings(content: str) -> list[tuple[int, str, str]]:
-    """提取 markdown 全部 ATX 标题（#–######），返回 [(level, text, id)]。
-
-    与前端渲染管线一致的两个口径（D6）：
-    - 围栏代码块（```/~~~，缩进≤3）与缩进≥4 的代码块内 `#` 行不参与；
-    - slug 去重计数覆盖全部层级标题（渲染时 h1–h6 共享同一计数序，
-      只模拟 h2/h3 会与 DOM 实际 id 错位）。
-    """
-    counts: dict[str, int] = {}
-    out: list[tuple[int, str, str]] = []
+def _iter_prose_lines(content: str) -> Iterator[tuple[int, str]]:
+    """逐行产出 (行号, 去前导空格行)，跳过围栏代码块（```/~~~，缩进≤3 开合）
+    与缩进≥4 的代码块行——标题提取（检查 2）与链接/图片扫描（检查 1/3）共用
+    的代码块行过滤器，代码块内示例型 markdown 链接/图片/`#` 行不参与判定。"""
     in_fence = False
     fence_marker = ""
-    for raw_line in content.split("\n"):
+    for lineno, raw_line in enumerate(content.split("\n"), start=1):
         expanded = raw_line.replace("\t", "    ")
         bare = expanded.lstrip(" ")
         indent = len(expanded) - len(bare)
@@ -120,6 +114,20 @@ def extract_headings(content: str) -> list[tuple[int, str, str]]:
             continue
         if in_fence or indent >= 4:
             continue
+        yield lineno, bare
+
+
+def extract_headings(content: str) -> list[tuple[int, str, str]]:
+    """提取 markdown 全部 ATX 标题（#–######），返回 [(level, text, id)]。
+
+    与前端渲染管线一致的两个口径（D6）：
+    - 围栏代码块（```/~~~，缩进≤3）与缩进≥4 的代码块内 `#` 行不参与；
+    - slug 去重计数覆盖全部层级标题（渲染时 h1–h6 共享同一计数序，
+      只模拟 h2/h3 会与 DOM 实际 id 错位）。
+    """
+    counts: dict[str, int] = {}
+    out: list[tuple[int, str, str]] = []
+    for _, bare in _iter_prose_lines(content):
         m = _HEADING_RE.match(bare.rstrip())
         if not m:
             continue
@@ -194,8 +202,8 @@ def run_lint(
 
     for f, content in texts.items():
         rel = _rel(docs, f)
-        lines = content.split("\n")
-        for lineno, line in enumerate(lines, start=1):
+        # 检查 1/3 与 extract_headings（检查 2）共用围栏/缩进代码块行过滤器
+        for lineno, line in _iter_prose_lines(content):
             for img in _IMAGE_RE.finditer(line):
                 target = img.group(2)
                 if target.startswith(("http://", "https://", "data:", "mailto:")):
