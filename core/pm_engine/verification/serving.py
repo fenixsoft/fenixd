@@ -844,6 +844,157 @@ def _serve_command_in_main(pipeline, spec_name, contract, scenarios_path) -> tup
     return pipeline._finalize_static(srv, contract, scenarios_path, "命令主树")
 
 
+def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
+                                  tip: str, contract, scenarios_path) -> tuple:
+    """fastlane 受理重验：在修复 worktree 内构建被测实例并注册 serving 条目
+    （evo-fix-fastlane-reverify-repair-visibility 1.1）。
+
+    与 ``_serve_static_in_worktree`` / ``_serve_command_in_worktree`` 的结构性
+    差异：worktree 不新建（调用方传入已受理修复的 worktree，基线=分支 tip），
+    无 HEAD 缓存复用门（条目随重验终态由受理段整体拆除，生命周期窗口仅
+    一次重验）；prepare/serve 语义与既有路径同源。
+
+    Returns:
+        (ok, user_blocked, note)：ok=False 时 note 为人类可读原因（受理段
+        据此留痕并放空转对账兜底），不炸穿 fastlane 承接主链。
+
+    条目带 ``fastlane_repair`` 印记：``_execute_stage2`` 执行根决策据此收编
+    修复 worktree 并登记空转对账印记；``_evict_spec_serving`` 拆除形态与
+    既有条目一致（stop server；worktree 由受理段经 worktree 清理通道回收，
+    本函数不动 worktree 本体）。
+    """
+    ctx = pipeline._context
+    wt = Path(wt_path)
+    serve = contract.serve
+    scenarios_path = Path(scenarios_path)
+    # ── 依赖供给 + prepare（产物不在 git，修复 worktree 内重跑契约 prepare；
+    # 与 serving/snapshot 同一 provision+prepare 路径）──
+    prepare_steps = getattr(contract, "prepare", None)
+    if prepare_steps:
+        try:
+            provision_worktree_node_modules(
+                wt,
+                ctx.project_root,
+                sorted({(s.cwd or ".") for s in prepare_steps}),
+                mode=resolve_deps_mode(
+                    contract, ctx.config_reader("verify.deps_mode", "")
+                ),
+                logger=ctx.logger,
+            )
+        except Exception as e:  # noqa: BLE001 — 供给失败按 note 返回（不炸穿承接）
+            return False, False, f"修复分支实例依赖供给失败: {type(e).__name__}: {e}"
+        import core.pm_engine.verification as _facade
+
+        err = _facade.run_prepare_steps(contract, wt)
+        if err:
+            return False, False, f"修复分支实例契约 prepare 失败: {err}"
+    if not (serve and (serve.kind == "static" or (serve.kind == "command" and serve.cmd))):
+        # 无 serve 契约（纯 cli 集）：不建实例，执行根由快照基线（1.4）承接。
+        # 返回 ok=True 但不注册条目——受理段按返回的 registered 判定。
+        return True, False, "修复分支无 serve 契约（纯 cli 形态，快照基线承接）"
+    if serve.kind == "static":
+        root_dir = wt / serve.root
+        if not root_dir.is_dir():
+            return False, False, f"修复分支 serve.root 不存在: {root_dir}"
+        try:
+            srv = StaticVerifyServer(root_dir)
+        except OSError as e:
+            return False, False, f"修复分支静态实例启动失败: {e}"
+        cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
+        cache[spec_name] = {
+            "server": srv,
+            "wt_path": str(wt),
+            "head": tip or "",
+            "mode": "static",
+            "serve_root": serve.root,
+            "fastlane_repair": True,
+        }
+        ok, _ub, note = pipeline._finalize_static(
+            srv, contract, scenarios_path, "fastlane 修复分支"
+        )
+        if not ok:
+            # 探针失败/origin 改写失败：实例即拆（条目驱逐 + stop），受理段
+            # 按失败 note 放空转对账兜底，不持半死实例进重验。
+            pipeline._evict_spec_serving(spec_name)
+            return False, False, note
+        return True, False, note
+    # ── command 型：与 _serve_command_in_worktree 同构（端口注入 + 预检 +
+    # spawn + CommandVerifyServer 三段式发现），无缓存复用门（见 docstring）。
+    try:
+        _port_holder = hold_free_port()
+    except OSError as e:
+        return False, False, f"修复分支实例端口分配失败: {e}"
+    port = _port_holder.getsockname()[1]
+    orig_cmd = serve.cmd or ""
+    m = re.search(r"(?:--port|-p)\s+(\d+)", orig_cmd)
+    legacy_hint = (
+        None
+        if "{port}" in orig_cmd
+        else serve.port or (int(m.group(1)) if m else None)
+    )
+    preflight_err = entry_preflight_error(orig_cmd, wt)
+    if preflight_err:
+        try:
+            _port_holder.close()
+        except OSError:
+            pass
+        return False, False, preflight_err
+    pre = _legacy_probe_window_snapshot(legacy_hint)
+    cmd_str = orig_cmd.replace("{port}", str(port))
+    env = {**os.environ, "FENIX_VERIFY_PORT": str(port)}
+    try:
+        _port_holder.close()
+    except OSError:
+        pass
+    boot_log = pipeline._open_boot_log(spec_name)
+    try:
+        proc = pal.spawn_detached(
+            cmd_str,
+            shell=True,
+            cwd=str(wt),
+            stdout=boot_log,
+            stderr=boot_log,
+            new_session=True,
+            env=env,
+        )
+    except Exception as e:  # noqa: BLE001 — spawn 失败按 note 返回
+        boot_log.close()
+        return False, False, f"修复分支命令实例启动失败: {e}"
+    srv = CommandVerifyServer(
+        proc,
+        port,
+        timeout=contract.ready.timeout or 60,
+        legacy_hint=legacy_hint,
+        legacy_pre=pre,
+        boot_log=boot_log,
+    )
+    if not srv.ok:
+        boot_tail = pipeline._read_boot_log_tail(spec_name, boot_log)
+        srv.stop()
+        return (
+            False,
+            False,
+            ((srv.failure_note or "修复分支命令实例未就绪") + boot_tail),
+        )
+    cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
+    cache[spec_name] = {
+        "server": srv,
+        "wt_path": str(wt),
+        "head": tip or "",
+        "mode": "command",
+        "serve_cmd": orig_cmd,
+        "fastlane_repair": True,
+    }
+    pipeline._register_serving_instance(spec_name, srv, wt_path=str(wt))
+    ok, _ub, note = pipeline._finalize_static(
+        srv, contract, scenarios_path, "fastlane 修复分支"
+    )
+    if not ok:
+        pipeline._evict_spec_serving(spec_name)
+        return False, False, note
+    return True, False, note
+
+
 def _finalize_static(pipeline, srv, contract, scenarios_path, scope_label) -> tuple:
     """BASE_URL 注入 + 就绪探针：static 两类 scope 的共同收尾。
 
@@ -1495,6 +1646,50 @@ def _ensure_app_reachable(pipeline, spec_name: str) -> tuple:
             f"验证场景文件根非数组（场景集损坏），可达性门禁跳过: {scenarios_path}",
         )
         return True, False, ""
+
+    # ── fastlane 受理重验短路（evo-fix-fastlane-reverify-repair-visibility 1.1）──
+    # 本轮受理上下文在册（受理段在 code-fix run 成功后写入：本轮存在已受理
+    # 修复＝台账 status=fixed 事实随上下文携带）时，本函数既有契约 serving
+    # 路径（_serve_static_in_worktree 等）基线恒为主树 HEAD，MUST NOT 对修
+    # 复实例轮再跑——否则复用门按 head 失配清退修复实例并重建主树实例，
+    # 执行根含修复的前置供给被同一轮自愈动作拆除（结构性回到本 SPEC 要修
+    # 的盲区）。短路放行门两态：
+    # - 修复实例在位（``_contract_static_servers`` 带 fastlane_repair 印记且
+    #   server 存活——供给段已完成就绪探活）：短路放行；
+    # - 纯 cli 场景集（无实例形态，快照基线 1.4 承接修复可见性）：短路放行，
+    #   省去既有纯 cli 分支的主树 prepare（快照内 prepare 照跑）。
+    # 其余形态（供给失败条目被拆 / worktree 失活）：不短路——落回既有契约
+    # 路径重建主树实例，1.3 空转对账在失败面兜底对账。
+    _rr_cache = getattr(pipeline, "__dict__", {}).get("_fastlane_repair_context", {})
+    _rr_ctx = _rr_cache.get(spec_name) if isinstance(_rr_cache, dict) else None
+    if (
+        isinstance(_rr_ctx, dict)
+        and _rr_ctx.get("wt_path")
+        and Path(_rr_ctx["wt_path"]).is_dir()
+    ):
+        _rr_servers = pipeline.__dict__.get("_contract_static_servers", {})
+        _rr_entry = (
+            _rr_servers.get(spec_name) if isinstance(_rr_servers, dict) else None
+        )
+        _rr_srv = _rr_entry.get("server") if isinstance(_rr_entry, dict) else None
+        _rr_live = (
+            isinstance(_rr_entry, dict)
+            and _rr_entry.get("fastlane_repair")
+            and _rr_srv is not None
+            and getattr(_rr_srv, "ok", True)
+            and getattr(_rr_srv, "alive", True)
+        )
+        _rr_kinds = {
+            str(sc.get("kind") or "web") for sc in data if isinstance(sc, dict)
+        }
+        _rr_pure_cli = bool(_rr_kinds) and _rr_kinds <= {"cli"}
+        if _rr_live or _rr_pure_cli:
+            pipeline._context.logger.info(
+                "pm_engine",
+                f"fastlane 受理重验 '{spec_name}'：修复分支实例已就位"
+                f"（wt={_rr_ctx['wt_path']}，执行根含修复），可达性门禁短路放行",
+            )
+            return True, False, "fastlane 受理重验：修复分支实例已就位（执行根含修复）"
 
     # ── 契约形态按场景集反推（verify-runner-engine D4：serve/ready 必要性
     # 由场景集 kind 组成决定，零新增字段）──
