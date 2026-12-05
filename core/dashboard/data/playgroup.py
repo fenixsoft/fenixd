@@ -245,8 +245,9 @@ def get_viewer_target(endpoint: str, home=None) -> "dict | None":
     SSRF 防线单源（spec「viewer 实况」）：反代只允许转发到 registry 原文
     ``viewer`` 字段登记的地址——本函数是该白名单的唯一解析入口，路由层
     MUST NOT 接受任何用户提供的 host/port。viewer 为 null（物理机端点）、
-    endpoint 不在 registry、URL scheme 非 http/https 或缺 host 均返回 None
-    （调用方映射 4xx 拒绝，不建立转发连接）。
+    endpoint 不在 registry、URL scheme 非 http/https、缺 host 或 URL 本身
+    非法（超界/非数字端口、坏 IPv6 等致 urlsplit/port 抛 ValueError）均返回
+    None（调用方映射 4xx 拒绝，不建立转发连接）。
     """
     endpoint = str(endpoint or "")
     if not endpoint:
@@ -261,11 +262,16 @@ def get_viewer_target(endpoint: str, home=None) -> "dict | None":
             break
     if not viewer or not isinstance(viewer, str):
         return None
-    parsed = urllib.parse.urlsplit(viewer)
-    scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urllib.parse.urlsplit(viewer)
+        scheme = parsed.scheme.lower()
+        if scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        # registry 手工编辑可写入坏 viewer 原文（超界端口/非数字端口/坏
+        # IPv6 等）——与 scheme 非法同口径拒绝（4xx 语义），不上抛致 5xx
         return None
-    port = parsed.port or (443 if scheme == "https" else 80)
     return {
         "scheme": scheme,
         "host": parsed.hostname,
