@@ -623,8 +623,13 @@ def _verify_progress_stats(proot, archived_names, win_start, now_dt) -> dict:
             if parsed is _VP_MEMO_MISS:
                 try:
                     body = json.loads(report_path.read_text(encoding="utf-8"))
-                except (OSError, UnicodeDecodeError, ValueError):
+                except (OSError, UnicodeDecodeError):
                     continue  # 读失败不缓存（可能瞬时），下轮现读
+                except json.JSONDecodeError:
+                    # 脏 JSON 属确定性损坏（code-review item 054c24fe1de2）：与
+                    # 模块头注释口径对齐按 memo_key 缓存 None，免持续损坏文件
+                    # 逐请求重读整文件正文
+                    body = None
                 parsed = None
                 if isinstance(body, dict) and isinstance(body.get("summary"), dict):
                     ts_dt = _parse_ts(body.get("timestamp"))
