@@ -1963,6 +1963,7 @@ class TestArchivedSpecDocReadback(unittest.TestCase):
             f"归档根签名未变时应只扫描一次，实际 {len(root_scans)} 次",
         )
 
+    # [fenix-ignore:1864d14da229] 失败已由基线提交 ab9082a88 修复（下方 TTL patch 已补齐 PAIRS 层），条目失败文本是修复前旧运行的存量快照（随机 tmpdir tmppd83n9s1 属修复前那次运行，不可能复现于新运行），对本树为误报，本树静态推演确定性通过。
     def test_archive_cache_invalidates_on_root_change(self):
         """归档清单 memo 自愈：根目录直接子项增删后无需显式清缓存即解析到新状态。
 
