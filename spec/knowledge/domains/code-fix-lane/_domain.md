@@ -1,5 +1,5 @@
 # 缺陷修复
-> 最后更新：2026-12-05 10:38 UTC+8
+> 最后更新：2026-12-05 10:42 UTC+8
 
 缺陷修复。本域能力页清单如下。
 
@@ -7,13 +7,13 @@
 
 | 能力页 | 简介 | 更新时间 |
 | --- | --- | --- |
-| [code-fix-lane](code-fix-lane.md) | 自动修复车道编排（两路激活/批循环/回归契约缺失 fail-closed 与无测试体系四探针豁免结案/回归门合回与失败明细映射喂侧归一/回归失败基线对照分诊/滞后映射条目判别与处置/合回冲突定向救回/回归异常熔断与零失败面收口及证据留存/失败批重派预算分档/与审查车道调度解耦） | 2026-12-05 10:38 |
+| [code-fix-lane](code-fix-lane.md) | 自动修复车道编排（两路激活/批循环/波前定向校验门禁〔.test 对应物 esbuild+node、tsc 不承重〕/回归契约缺失 fail-closed 与无测试体系四探针豁免结案/回归门合回与失败明细映射喂侧归一/回归失败基线对照分诊/滞后映射条目判别与处置/合回冲突定向救回/回归异常熔断与零失败面收口及证据留存/失败批重派预算分档/与审查车道调度解耦） | 2026-12-05 10:42 |
 | [code-fix-merge-gate](code-fix-merge-gate.md) | 合并门纯标记提交放行与弃件留证（fixed=0 批形态核查放行 fenix-ignore 标记批/全批 ignored 收尾分支同治/拒合回弃件强制留证完整 SHA 先于清理/产物去向进链 rollup 对账） | 2026-11-16 22:13 |
 | [codefix-affinity-batching](codefix-affinity-batching.md) | 选批文件亲和性装箱、波次上限自适应、批收尾回归两段式（中间批定向/末批全量兜底） | 2026-10-06 07:29 |
 | [code-review-fix-pacing](code-review-fix-pacing.md) | 审查发现分级修复节奏（severity 门限与周批：总开关缺省旁路/达门限当日批/低于门限挂起整组周批放行/regression- 豁免/双入口同门/链收敛挂起对账） | 2026-10-30 21:01 |
 | [codefix-test-targets-sanitization](codefix-test-targets-sanitization.md) | 回归占位符回退消毒（四条回退/重试路径占位符替换缺省 tests/、判别读原件、周期回归通道豁免） | 2026-10-06 07:29 |
 | [codefix-digest-cost-metrics](codefix-digest-cost-metrics.md) | 消化链成本度量（run 工具构成指标 tool_uses/text_turns、链级 rollup 覆盖全部 run 不漏样本） | 2026-10-06 07:40 |
-| [code-fix-batch-parallel](code-fix-batch-parallel.md) | 批内并行处置（orchestrator 派子代理、单写者落盘、三级兜底、边修复边提交收尾一次验证） | 2026-10-04 05:11 |
+| [code-fix-batch-parallel](code-fix-batch-parallel.md) | 批内并行处置（orchestrator 派子代理、单写者落盘、三级兜底、波前定向校验后逐组提交、收尾一次验证不阻塞 commit） | 2026-12-05 10:42 |
 | [code-fix-api-timeout-salvage](code-fix-api-timeout-salvage.md) | 批 run API 超时签名判别与失败现场抢救（salvage 提交保全、legacy 复用接续、非超时行为保形） | 2026-10-06 02:53 |
 | [code-fix-batch-selfheal](code-fix-batch-selfheal.md) | 修复批失败自愈（现场即弃〔API 超时例外走抢救〕、三态收尾、两层跳过与按回归终局形态分档的重试预算〔含 timeout 零失败面异常形态〕、登记闭环核销与解除核销终点对齐） | 2026-10-30 20:06 |
 | [codefix-night-quiet-window](codefix-night-quiet-window.md) | 夜间静默窗投递守卫（多窗列表解析命中任一窗避让、落窗与预计跨窗双形态拦截、窗末自动放行、窗次幂等武装/解除留痕、与冷却取更晚共存、手动触发同受守卫） | 2026-10-30 21:56 |

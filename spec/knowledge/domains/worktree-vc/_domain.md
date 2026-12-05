@@ -1,5 +1,5 @@
 # 工作树与版本控制
-> 最后更新：2026-12-05 09:59 UTC+8
+> 最后更新：2026-12-05 10:42 UTC+8
 
 实现工作树（worktree）的隔离、播种、回读与卫生与 spec 锁终态释放/陈锁清扫，已合并实现/验证分支随清扫的宽限期自动回收，分支基线解析与提交数判定的单源口径，实现分支合回主树与推送的完整生命周期纪律（推送 git 子进程环境与凭证双腿确定性、推送 git 环境预检与 N/A 终局短路、done 态推送退避的周期扫描自动续推、推送交付完整性守护（tip 前进断言与启动领先对账）），主树 WIP 占用归因单源（在飞车道与活交互会话只读探测），主树流水线外未提交改动的周期盘点与滞留升级及升级告警的指纹入库认领自动核销与同族升级条目降级注写，主树 untracked 散件的滞留超限升级与自动认领、盘点时钟持久化、越阈会话归因豁免、目录 ignore 前置免疫与首现预防提示，主树白名单文件脱落的独立巡检告警，交互会话主树 git 操作纪律（并发会话 stash 污染防线）。
 
@@ -19,7 +19,7 @@
 | [mergeback-wip-active-coordination](mergeback-wip-active-coordination.md) | 合回 WIP 占用者识别与事件驱动重试（无主宽限升级） | 2026-10-09 03:24 |
 | [maintree-stray-wip-sweep](maintree-stray-wip-sweep.md) | 主树散件 WIP 周期只读盘点与滞留升级（内容指纹计时 + 无主宽限 24h 静默窗 major 告警带复发计数与裁决选项 + 会话归因留痕状态收敛 + dsh 直改盲区噪音与退场遗留按会话存续分型处置） | 2026-11-27 17:36 |
 | [stray-wip-claim-reconcile](stray-wip-claim-reconcile.md) | 散件升级告警认领收口：signal 指纹入库自动核销与同族 escalation 同步降级注写（全覆盖+集合 clean 机械判据、空集早退前插桩、判定跟随源 signal 基线不独立重判、降级三写一保持已解待确认、核销署名与复发台账互斥） | 2026-12-05 09:59 |
-| [stray-untracked-escalation](stray-untracked-escalation.md) | 主树 untracked 散件滞留超限升档 major 自动唤起认领（24h/体积双路升级 + 归档/ignore/删除三裁决） | 2026-10-30 19:51 |
+| [stray-untracked-escalation](stray-untracked-escalation.md) | 主树 untracked 散件滞留超限升档 major 自动唤起认领（24h/体积双路升级 + 归档/ignore/删除/认领登记四裁决，认领走 claimed_dirs 分区零 git 写、盘点剔除计数注记） | 2026-12-05 10:42 |
 | [stray-escalation-clock-persistence](stray-escalation-clock-persistence.md) | untracked 散件盘点注册表持久化（时钟跨重启连续、同指纹一次性跨重启去重、损坏 fail-open、惰性清理） | 2026-10-30 21:11 |
 | [untracked-stray-session-attribution](untracked-stray-session-attribution.md) | untracked 散件越阈会话归因豁免（三态处置复位宽限计时、升级 evidence 归因注记分档、keep 单键回退） | 2026-10-30 21:11 |
 | [whitelist-tracked-patrol](whitelist-tracked-patrol.md) | 主树白名单文件脱落巡检（negation 放行未跟踪＝脱落，major 告警 + 指纹去重复位 + 四处登记唤起） | 2026-10-30 20:56 |
@@ -40,6 +40,6 @@
 | [delivery-push-integrity](delivery-push-integrity.md) | 推送交付完整性守护（推送目标=实际检出分支行为级守护、tip 前进断言成功判据、up-to-date 空转不计成功不进退避、启动基分支领先对账与健康摘要聚合面、残痕兜底清痕按解析基分支） | 2026-11-17 09:17 |
 | [恢复续做基线分支可移植解析](resume-base-branch-portability.md) | 分支相对基线提交数判定单源经共享解析器（origin/HEAD → main → master → 回退 main） | 2026-10-08 04:02 |
 | [receiver-debug-artifact-ignore](receiver-debug-artifact-ignore.md) | 调试产物目录 ignore 豁免（.debug/ 目录级条目、check-ignore 命中即全链免疫、现场零扰动） | 2026-10-30 23:11 |
-| [stray-first-sight-prevention](stray-first-sight-prevention.md) | 散件首现预防提示（目录集合首现一次 info 提示带 ignore 草案、不升级不唤起、复位后再现重提示）+ 交付落盘覆盖检查点 | 2026-10-30 23:11 |
+| [stray-first-sight-prevention](stray-first-sight-prevention.md) | 散件首现预防提示（目录集合首现一次 info 提示、建议条目按目录性质分类〔内容目录不落 ignore 草案改建议入库/认领、构建产物草案收敛 tmp 子目录粒度〕、不升级不唤起、复位后再现重提示）+ 交付落盘覆盖检查点 | 2026-12-05 10:42 |
 | [worktree-lock-terminal-release](worktree-lock-terminal-release.md) | worktree spec 锁终态释放与陈锁清扫（owner 归属、失败终态即释、superseded 不释防双派发、acquire 死亡判据清扫含弃置件） | 2026-10-30 23:11 |
 | [merged-branch-gc](merged-branch-gc.md) | 已合并 fenix 分支自动回收（stale_sweep 内四条件判定、`-d` 语义硬边界、活跃豁免两守卫并集、宽限期与开关配置） | 2026-10-31 16:31 |

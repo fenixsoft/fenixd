@@ -1,7 +1,7 @@
 # 自动修复车道编排
 
-<!-- knowledge: capability=code-fix-lane rev=16
-     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss,spec/changes/evo-code-fix-no-test-system-exemption -->
+<!-- knowledge: capability=code-fix-lane rev=17
+     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss,spec/changes/evo-code-fix-no-test-system-exemption,spec/changes/evo-code-fix-wave-precommit-gate -->
 
 把代码审查落账的 `open` 缺陷条目按批自动修复、经回归门后合回主树的编排车道，由 daemon 内的编排检查点驱动。
 
@@ -51,7 +51,9 @@
 - defer 路径不触发救回：`wip_gate_blocked`（主树未提交 WIP 预检阻断）继续走 defer 零预算路径，不消耗救回次数与 fail_count 预算；救回重走合回若命中 `wip_gate_blocked`，同样按 defer 零预算处理，不计救回失败、不触发组粒度回收。
 
 ### 先 commit 再验证与收尾 salvage
-- 提示词契约（`agents/code-fix.md` 契约段，软约束）：每修复一条立即 `git commit`（分支上 commit 廉价且可回退）；后台/定向验证 MUST NOT 作为 commit 的前置条件；回合结束前 worktree 工作区必须干净（全部改动已 commit）。机械保障由收尾 salvage 承担。
+- 提示词契约（`agents/code-fix.md` 契约段，软约束）：每修复一条立即 `git commit`（分支上 commit 廉价且可回退）；每组 commit 前置波内定向校验（见下条）；收尾一次性验证与链级回归 MUST NOT 作为 commit 的前置条件；回合结束前 worktree 工作区必须干净（全部改动已 commit）。机械保障由收尾 salvage 承担。
+- 波前定向校验（每组 commit 的门内自检）：对本组触碰源文件对应的 `.test/*.test.ts` 执行 esbuild bundle 加 node 直跑（秒级），失败当场修复后再提交——把测试符号/夹具类回归拦截在提交前，而非积累到链级回归或收尾验证才暴露。对应物映射以同名同目录（`<name>.test.ts(x)`）优先、触碰文件被测试 import 时一并纳入（import 反查补充）；本组无对应物、校验超时、校验工具不可用（esbuild/node_modules 缺失）三种形态一律跳过并留痕、不阻塞提交，工具缺失不现场安装依赖。校验由 orchestrator 逐组执行（串行路径本人、并行路径收组方），子代理「MUST NOT 自行验证/提交」边界不变；条款按组粒度表述，fastlane 轻量修复车道共用同一契约模板、单组任务天然退化为单组校验。
+- 承重件与语义划界：承重件是定向 esbuild+node 校验，tsc --noEmit 不作承重门禁（.test 通常不在 tsconfig include 内，对测试文件失败形态无效）；收尾「MUST NOT 逐条验证」指收尾验证不做逐条重复——波前按组校验属提交门内自检，不属收尾验证与「验证不阻塞 commit」所指范畴；禁止全量回归套件条款原文保留（回归由框架链级回归负责）。框架 python 层不新增波间强制门禁（波次提交是 agent 侧行为，见 [ADR-399](../../adr/ADR-399-codefix-wave-precommit-validation-agent-contract-not-framework-gate.md)）。
 - 收尾 salvage 三元组检测：批收尾判定「分支相对建树点无提交」时，编排 MUST 先检测三元组——产物行存在 `status == "fixed"` ∧ 分支无提交 ∧ worktree 存在未提交改动（`git status --porcelain` 非空）。三元组同时满足 → 自动以 `orchestrator-salvage: batch <批号> run <run_id>` message 把未提交改动提交到批分支，随后按正常路径继续回归/合回裁决，MUST NOT 直接按 `no_effective_fix` 拒合回。
 - salvage 留痕与保真：salvage 事件写进度 current 与 warning 日志双留痕；提交内容与工作区源码改动一致，gitignored 噪音（运行时产物等）不被卷入。
 - 真零改动维持拒合回：三元组任一不满足（尤其产物声明 `fixed` 但工作区干净，即声明与事实不符）时 MUST 维持 `no_effective_fix` 拒合回语义，MUST NOT 空提交凑数（空提交会把声明与事实不符的批白洗成 `resolved`）。
@@ -114,3 +116,4 @@
 - 2026-11-16 evo-fix-code-fix-merge-gate-marker-loss（spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss） — 修改本页：「零有效修复拒合回」改写为纯标记核查前置——fixed=0 且批内有提交的批先过合并门形态核查，纯标记批放行合回、混合批拒合回但强制留痕弃件凭证；判据/留痕/产物去向细则独立成页 code-fix-merge-gate。
 - 2026-11-24 code-fix-stale-regression-mapping-disposition（spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md） — 新增「滞后映射条目判别与处置」：regression-error 条目三步定真伪（junit 快照取证/时间线对账/当前树实测）、确认修复处置（fixed+fix_scope=test+分层归因禁冒领、禁全 skipped）与残余暴露面补强收敛。
 - 2026-12-05 evo-code-fix-no-test-system-exemption（spec/changes/evo-code-fix-no-test-system-exemption/） — 修改本页：「回归契约缺失 fail-closed」增无测试体系豁免口——regression 段缺失先过确定性四探针（与 autodraft 清单同口径），全否按 no_test_system 结案态提前退出（不写信号/不置 blocked/不派批），任一命中维持 fail-closed；守卫/autodraft/周期回归三组件口径收敛为一（动因：无测试体系项目每 30 分钟 poll 恒发信号，四轮各烧一个处置 run 合计 6.33 美元 133 turns 且结论一致，admin 项目级停用车道仅止损、重开即复发）
+- 2026-12-05 evo-code-fix-wave-precommit-gate（spec/changes/evo-code-fix-wave-precommit-gate/） — 修改本页：「先 commit 再验证与收尾 salvage」契约段增波前定向校验条款——每组 commit 前对本组触碰面 .test 对应物执行 esbuild+node 直跑（失败当场修复）、无对应物/超时/工具缺失跳过留痕不阻塞提交、tsc --noEmit 不作承重门禁、收尾验证不阻塞与全量回归禁令原文保留；动因：一周 5+ 次同型回归重试全为波次条目改坏测试依赖的符号/夹具（11-28 追加 run 实测 $0.61/30 turns），错误积累到链级回归才暴露；见 ADR-399

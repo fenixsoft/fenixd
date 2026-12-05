@@ -1,7 +1,7 @@
 # 计划内排水窗与在飞 run 保护
 
 <!-- knowledge: capability=daemon-lifecycle rev=1
-     sources=spec/changes/evo-drain-inflight-run-protection -->
+     sources=spec/archive/2026-12-05-evo-drain-inflight-run-protection -->
 
 计划内重启悬停期间的在飞 run 保护闭环：排水窗按 supervisor SIGKILL 等待推导且不被静默夹短；无 Python 层波次循环的维护车道（code-review）在批边界自检重启旗标、单批收尾退出并落 writeoff 锚；锚由独立周期扫描即时续审，接管剩余覆盖。
 
@@ -28,4 +28,4 @@
 
 ## 溯源
 
-- 2026-11-17 evo-drain-inflight-run-protection（spec/changes/evo-drain-inflight-run-protection） — 新建本能力页：排水窗缺省 60→300 与有效窗夹短显式告警、planned restart 专用 SIGKILL 回退 310（stop 停机语义不变）、code-review 批边界旗标自检响应（退出必落锚）、writeoff 锚周期扫描即时续审（绕同日闸、留夜窗/单飞闸）、续审注记 reason 由硬编码 429 ratelimit 改 writeoff_resume
+- 2026-11-17 evo-drain-inflight-run-protection（spec/archive/2026-12-05-evo-drain-inflight-run-protection） — 新建本能力页：排水窗缺省 60→300 与有效窗夹短显式告警、planned restart 专用 SIGKILL 回退 310（stop 停机语义不变）、code-review 批边界旗标自检响应（退出必落锚）、writeoff 锚周期扫描即时续审（绕同日闸、留夜窗/单飞闸）、续审注记 reason 由硬编码 429 ratelimit 改 writeoff_resume

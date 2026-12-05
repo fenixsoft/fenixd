@@ -1,4 +1,4 @@
-<!-- knowledge: capability=graceful-restart-drain rev=3 sources=spec/archive/2026-09-27-add-pipeline-throughput-governance,spec/knowledge/_inbox/done/memory-distill-ops-runbook.md,spec/changes/evo-drain-inflight-run-protection -->
+<!-- knowledge: capability=graceful-restart-drain rev=3 sources=spec/archive/2026-09-27-add-pipeline-throughput-governance,spec/knowledge/_inbox/done/memory-distill-ops-runbook.md,spec/archive/2026-12-05-evo-drain-inflight-run-protection -->
 
 # 优雅重启排水窗口
 
@@ -18,4 +18,4 @@ daemon restart 流程等待在飞 run 排水的时长上限与 checkpoint 广播
 
 - 2026-09-27 add-pipeline-throughput-governance（spec/archive/2026-09-27-add-pipeline-throughput-governance） — 新增 restart 专用排水窗口配置并与 supervisor SIGKILL 宽限协调；restart 触发时向在飞 run 广播 checkpoint 信号
 - 2026-11-04 memory-distill-ops-runbook（spec/knowledge/_inbox/done/memory-distill-ops-runbook.md） — 折叠重启前置双条件停驻判据（进度文件 running=false≠worker 收尾、状态文件判据 MUST 配第二条件）与「冻结不能加速重启、快重启先 run-cancel」纪律
-- 2026-11-17 evo-drain-inflight-run-protection（spec/changes/evo-drain-inflight-run-protection） — 排水窗缺省 60→300、生效值改按 min(申报值, SIGKILL 等待−10s) 推导并挂有效窗夹短告警；checkpoint 广播契约补维护车道批边界自检响应（响应细节由 daemon-lifecycle 能力页承载）
+- 2026-11-17 evo-drain-inflight-run-protection（spec/archive/2026-12-05-evo-drain-inflight-run-protection） — 排水窗缺省 60→300、生效值改按 min(申报值, SIGKILL 等待−10s) 推导并挂有效窗夹短告警；checkpoint 广播契约补维护车道批边界自检响应（响应细节由 daemon-lifecycle 能力页承载）
