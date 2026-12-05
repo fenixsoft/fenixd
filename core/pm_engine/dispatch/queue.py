@@ -31,6 +31,7 @@ from core.archive_commit import (
     scan_archive_residue,
 )
 from core.state_machine import (
+    FROZEN_FIELD,
     TASK_GATE_REJECTIONS_FIELD,
     start_after_blocks_promotion,
     start_after_pending,
@@ -2759,6 +2760,15 @@ class QQQueueMixin:
                         # 分支 error 文案，零变更哨分类语义丢失），MUST NOT
                         # 放大。失败记审计后放弃本分支收尾（不重派、不翻转
                         # 状态，交由恢复/周期通道接手）；重派入队一并纳入守卫。
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 9eccfb685eed，见 _error_write_frozen_recheck，对齐
+                        # fast_track 同族站点）：已冻结即放弃 ready 写与重派
+                        # 入队，冻结现场（error「原状态 X」还原锚点）保留待
+                        # 人工解冻。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "零变更哨 ready 降级"
+                        ):
+                            return
                         try:
                             self._pm.state_machine.update_spec(spec_name, updates)
                             self._enqueue_front(spec_name, "implementer")
@@ -3184,6 +3194,14 @@ class QQQueueMixin:
                             # 分支契约违反分类 error 文案），MUST NOT 放大。失败
                             # 记审计后放弃本分支收尾（不重派、不翻转状态，交由
                             # 恢复/周期通道接手）；重派入队一并纳入守卫。
+                            # 终态 error 写盘前冻结复查（code-review item
+                            # 9eccfb685eed，见 _error_write_frozen_recheck，
+                            # 对齐 fast_track 同族站点）：已冻结即放弃 ready 写
+                            # 与重派入队，冻结现场保留待人工解冻。
+                            if self._error_write_frozen_recheck(
+                                spec_name, "契约违反 ready 降级"
+                            ):
+                                return
                             try:
                                 self._pm.state_machine.update_spec(
                                     spec_name,
@@ -3481,6 +3499,14 @@ class QQQueueMixin:
                         # admin 接手」的终态追加回滚记账，MUST NOT 放大。失败记
                         # ERROR 审计后继续本分支收尾（终态在场足以被 admin/stuck
                         # 通道接手）。
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 9eccfb685eed，见 _error_write_frozen_recheck，对齐
+                        # fast_track 同族站点）：已冻结即放弃 error 补写（本分支
+                        # 收尾本就保持原状），冻结现场保留待人工解冻。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "provider 熔断终态"
+                        ):
+                            return
                         try:
                             self._pm.state_machine.update_spec(
                                 spec_name,
@@ -3507,6 +3533,14 @@ class QQQueueMixin:
                         )
                         # 写入 error 供 dashboard 可见，但不翻转状态（error 归因
                         # 补写守卫同上段，d3a787ddcbca：失败记审计后继续排程收尾）
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 9eccfb685eed，见 _error_write_frozen_recheck，对齐
+                        # fast_track 同族站点）：已冻结即放弃 error 补写与延迟
+                        # 重派排程（不重派），冻结现场保留待人工解冻。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "provider 瞬断终态"
+                        ):
+                            return
                         try:
                             self._pm.state_machine.update_spec(
                                 spec_name,
@@ -3535,6 +3569,14 @@ class QQQueueMixin:
                         )
                         # error 归因补写守卫（d3a787ddcbca，同上两段口径）：失败
                         # 记审计后继续本分支收尾，MUST NOT 穿透回滚
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 9eccfb685eed，见 _error_write_frozen_recheck，对齐
+                        # fast_track 同族站点）：已冻结即放弃 error 补写（本分支
+                        # 收尾本就保持原状不重派），冻结现场保留待人工解冻。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "模型链不可用终态"
+                        ):
+                            return
                         try:
                             self._pm.state_machine.update_spec(
                                 spec_name,
@@ -3564,6 +3606,15 @@ class QQQueueMixin:
                             f"'{spec_name}' — terminal, budget refunded, "
                             f"no retry/redispatch/arbitration: {final_error}",
                         )
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 9eccfb685eed，见 _error_write_frozen_recheck，对齐
+                        # fast_track 同族站点「复查先于预算退款」次序）：已冻结
+                        # 即放弃 error 补写（预算退款一并跳过），冻结现场保留
+                        # 待人工解冻。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "infra-deterministic 终态"
+                        ):
+                            return
                         # refunded 为 bool 折算口径（budget.py 契约，item
                         # e536451f92c2）：True 含幂等跳过（该实现 run 早退过款）
                         # 与本次实际退款，二者不可区分（与 _exempt_dead_run_budget
@@ -3840,6 +3891,15 @@ class QQQueueMixin:
                             # MUST NOT 放大。失败记审计后放弃本分支收尾（不重派、
                             # 不翻转状态，交由恢复/周期通道接手）；重派入队一并
                             # 纳入守卫。
+                            # 终态 error 写盘前冻结复查（code-review item
+                            # 9eccfb685eed，见 _error_write_frozen_recheck，
+                            # 对齐 fast-track 自动重试同族站点）：已冻结即放弃
+                            # ready 写与重派入队（「自动重试」承诺让位冻结现场），
+                            # 保留冻结 error「原状态 X」还原锚点待人工解冻。
+                            if self._error_write_frozen_recheck(
+                                spec_name, "通用失败自动重试"
+                            ):
+                                return
                             try:
                                 self._pm.state_machine.update_spec(
                                     spec_name,
@@ -4195,6 +4255,41 @@ class QQQueueMixin:
                 f"（按空条目继续失败分类）: {type(e).__name__}: {e}",
             )
             return {}
+
+    # [fenix-ignore:0a10c498efda] 复查与调用方 update_spec 非同一临界区、毫秒级并发冻结残窗属接受性残余
+    # （docstring 已留痕读侧失败按未冻结继续）；消除须在 state_machine 新增条件写原语并迁移
+    # fast_track/queue 两车道全部写点与 adjudication 车道，info 级窗口收益不及回归风险。
+    def _error_write_frozen_recheck(self, spec_name: str, context_label: str) -> bool:
+        """终态 error 写盘前的冻结复查（code-review item 9eccfb685eed，仿
+        backoff._handle_dispatch_lock_conflict 的 440ec07a12cc / rollback
+        _rollback_frozen_recheck 030f2c204875 同型并发窗口防护，十二处终态
+        error 写点收敛单一落点）。
+
+        车道共享单一落点（code-review item ec807e7a2bff）：原挂
+        FFastTrackMixin，提升至 QQQueueMixin 后经 Dispatcher 组合 MRO 对
+        fast-track 与 full 两车道终态写点共同可见，签名与返回语义不变。
+
+        error 键不在冻结剥离范围（state_machine 冻结剥离只剥 status），
+        run 收尾分类窗口内并发 freeze_for_human 的冻结 error 内嵌
+        「原状态 X」供 parse_orig_status 解冻还原——终态写点直接覆盖会保留
+        frozen=True 而丢失还原锚点。读侧失败按未冻结继续（保既有写行为，
+        写点自身另有收尾守卫兜底）。
+
+        Returns: True = 复查发现已冻结，调用方放弃本次 error 写并按分支
+        语义收尾（不重派），冻结现场原样保留待人工解冻。
+        """
+        try:
+            entry = self._pm.state_machine.read_one(spec_name) or {}
+        except Exception:  # noqa: BLE001 —— 读侧失败按未冻结继续
+            return False
+        if not entry.get(FROZEN_FIELD):
+            return False
+        self._pm.logger.warning(
+            "pm_engine",
+            f"终态 error 写盘放弃 '{spec_name}'（{context_label}）：写盘前复查"
+            "发现已冻结——放弃 error 写与重派收尾，冻结现场保留待人工解冻还原",
+        )
+        return True
 
     def _log_freeze_for_human_failure(
         self, spec_name: str, err: Exception, warn_label: str
@@ -5501,6 +5596,14 @@ class QQQueueMixin:
             # 成功、blocked 态已落位，此处仅 error/计数清零补写——写盘失败时
             # logger.error 记审计后 return（现场 blocked 状态足以被 admin/
             # stuck 通道接手），MUST NOT 放大外溢拖垮 Timer 链。
+            # 终态 error 写盘前冻结复查（code-review item 9eccfb685eed，见
+            # _error_write_frozen_recheck，对齐 fast_track 同族站点）：blocked
+            # 落位到本补写之间的并发冻结窗口，复查发现已冻结即放弃 error/计数
+            # 补写（blocked 现场保留待人工解冻，admin/stuck 通道接手）。
+            if self._error_write_frozen_recheck(
+                spec_name, "merge 熔断收尾补写"
+            ):
+                return
             try:
                 self._pm.state_machine.update_spec(spec_name, breaker_updates)
             except Exception as e:  # noqa: BLE001 —— 收尾写盘失败不放大处置
@@ -5581,6 +5684,14 @@ class QQQueueMixin:
             # 按未降级处理——spec 仍 implementing，此刻不得 _enqueue_front
             # （状态未翻，入队即与在飞收尾竞态），logger.error 记审计后
             # return 等周期消费者重派，MUST NOT 放大外溢。
+            # 终态 error 写盘前冻结复查（code-review item 9eccfb685eed，见
+            # _error_write_frozen_recheck，对齐 fast_track 同族站点）：已冻结
+            # 即放弃 ready 写与重派入队（按未降级处理），冻结现场保留待人工
+            # 解冻。
+            if self._error_write_frozen_recheck(
+                spec_name, "merge 失败 ready 降级"
+            ):
+                return
             try:
                 self._pm.state_machine.update_spec(spec_name, ready_updates)
             except Exception as e:  # noqa: BLE001 —— 收尾写盘失败不放大处置

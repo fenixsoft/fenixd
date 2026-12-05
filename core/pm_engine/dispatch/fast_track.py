@@ -2529,37 +2529,6 @@ class FFastTrackMixin:
             ),
         )
 
-    # [fenix-ignore:0a10c498efda] 复查与调用方 update_spec 非同一临界区、毫秒级并发冻结残窗属接受性残余
-    # （docstring 已留痕读侧失败按未冻结继续）；消除须在 state_machine 新增条件写原语并迁移
-    # 本文件六处写点与 adjudication 车道，info 级窗口收益不及回归风险。
-    def _error_write_frozen_recheck(self, spec_name: str, context_label: str) -> bool:
-        """终态 error 写盘前的冻结复查（code-review item 9eccfb685eed，仿
-        backoff._handle_dispatch_lock_conflict 的 440ec07a12cc / rollback
-        _rollback_frozen_recheck 030f2c204875 同型并发窗口防护，十二处终态
-        error 写点收敛单一落点）。
-
-        error 键不在冻结剥离范围（state_machine 冻结剥离只剥 status），
-        run 收尾分类窗口内并发 freeze_for_human 的冻结 error 内嵌
-        「原状态 X」供 parse_orig_status 解冻还原——终态写点直接覆盖会保留
-        frozen=True 而丢失还原锚点。读侧失败按未冻结继续（保既有写行为，
-        写点自身另有收尾守卫兜底）。
-
-        Returns: True = 复查发现已冻结，调用方放弃本次 error 写并按分支
-        语义收尾（不重派），冻结现场原样保留待人工解冻。
-        """
-        try:
-            entry = self._pm.state_machine.read_one(spec_name) or {}
-        except Exception:  # noqa: BLE001 —— 读侧失败按未冻结继续
-            return False
-        if not entry.get(FROZEN_FIELD):
-            return False
-        self._pm.logger.warning(
-            "pm_engine",
-            f"终态 error 写盘放弃 '{spec_name}'（{context_label}）：写盘前复查"
-            "发现已冻结——放弃 error 写与重派收尾，冻结现场保留待人工解冻还原",
-        )
-        return True
-
     def _handle_fast_track_failure(
         self,
         spec_name: str,
