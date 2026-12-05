@@ -476,3 +476,88 @@ def test_anchor_file_and_line_forms_not_regressed(ktree):
     # 无尾斜杠实存目录不放行（仍按文件级判定悬空）
     assert "锚点悬空: core/platform" in findings
     assert "core/platform/\n" not in findings  # 尾斜杠同路径已放行
+
+
+# ── 场景 8：简写引用插件目录回退（evo-fix-knowledge-anchor-shorthand-
+# resolution 1.1/2.1）─────────────────────────────────────────────────────
+
+PAGE_ANCHOR_SHORTHAND = """# 插件简写能力
+
+<!-- knowledge: capability=shorthand-cap rev=1
+     sources=spec/archive/2026-01-01-demo -->
+
+插件简写能力一句话。
+
+## 规则
+
+- 示例规则。
+
+## 代码锚点
+
+- 基线样式：`tests/v0.2.2-baseline.css`
+- 符号引用：`tests/v0.2.2-baseline.css:load_baseline`
+
+## 溯源
+
+- 2026-01-01 demo（spec/archive/2026-01-01-demo/） — 新建本页
+"""
+
+
+def test_anchor_shorthand_unique_plugin_dir_hit_released(ktree):
+    """仓库根解析失败、恰好一个一级子目录命中实存文件 → 放行不报悬空。
+
+    chat-polish-feature-toggles.md 形态：简写 token tests/v0.2.2-baseline.css
+    实存于唯一插件目录 fenix-dsh-chat-polish/tests/（仓库根下无 tests/ 文件）；
+    ``路径:符号`` 形态取路径部分走同一回退，一并放行。
+    """
+    _write(ktree, "spec/knowledge/domains/dom-a/plugin.md", PAGE_ANCHOR_SHORTHAND)
+    _write(ktree, "fenix-dsh-chat-polish/tests/v0.2.2-baseline.css", "/* baseline */\n")
+    assert check_anchor_references(ktree) == []
+
+
+def test_anchor_shorthand_multiple_plugin_dir_hits_still_reported(ktree):
+    """两个及以上一级子目录同名命中（引用歧义）→ 仍报悬空交人工裁决，
+    不放行（design D1 精度保持：any-hit 会把歧义引用静默遮蔽）。"""
+    _write(ktree, "spec/knowledge/domains/dom-a/ambig.md", PAGE_ANCHOR_SHORTHAND)
+    for name in ("plugin-alpha", "plugin-beta"):
+        _write(ktree, f"{name}/tests/v0.2.2-baseline.css", "x\n")
+    findings = check_anchor_references(ktree)
+    # 同页两 token（裸路径 + :符号 形态）同路径去重为一条悬空报
+    assert len(findings) == 1
+    assert "spec/knowledge/domains/dom-a/ambig.md" in findings[0]
+    assert "锚点悬空: tests/v0.2.2-baseline.css" in findings[0]
+
+
+def test_anchor_shorthand_zero_hit_still_reported(ktree):
+    """仓库根与全部一级子目录均不存在该相对路径（零命中）→ 仍报悬空，
+    防遮蔽回归（有插件目录在场但同名路径缺席不放行）。"""
+    _write(ktree, "spec/knowledge/domains/dom-a/gone.md", PAGE_ANCHOR_SHORTHAND)
+    (ktree / "plugin-gamma").mkdir()  # 一级子目录在，但无同名相对路径
+    findings = check_anchor_references(ktree)
+    assert len(findings) == 1
+    assert "锚点悬空: tests/v0.2.2-baseline.css" in findings[0]
+
+
+def test_anchor_root_resolvable_token_unaffected_by_fallback(ktree):
+    """仓库根可直达 token 不受回退影响：根解析命中即照旧放行，插件目录
+    同名副本在场与否均不参与判定（根路径优先）。"""
+    _write(ktree, "spec/knowledge/domains/dom-a/root.md", PAGE_ANCHOR_SHORTHAND)
+    _write(ktree, "tests/v0.2.2-baseline.css", "/* root copy */\n")
+    _write(ktree, "plugin-delta/tests/v0.2.2-baseline.css", "x\n")
+    assert check_anchor_references(ktree) == []
+
+
+def test_anchor_node_modules_hit_not_counted(ktree):
+    """node_modules 等豁免目录的命中不计入唯一命中：命中须落在候选映射可达
+    的直挂形态（node_modules/tests/<path>，使 (node_modules/path).is_file()
+    为真）才实测排除守卫——pkg 深挂形态候选映射天然失配，测不出豁免分支。
+    唯一命中落在豁免目录 → 仍报悬空；豁免命中 + 一个真实插件命中 → 恰一个
+    计入，放行。"""
+    _write(ktree, "spec/knowledge/domains/dom-a/nm.md", PAGE_ANCHOR_SHORTHAND)
+    _write(ktree, "node_modules/tests/v0.2.2-baseline.css", "x\n")
+    findings = check_anchor_references(ktree)
+    assert len(findings) == 1
+    assert "锚点悬空: tests/v0.2.2-baseline.css" in findings[0]
+    # 补一个豁免目录之外的真实命中 → 计入唯一命中，放行
+    _write(ktree, "plugin-eps/tests/v0.2.2-baseline.css", "x\n")
+    assert check_anchor_references(ktree) == []
