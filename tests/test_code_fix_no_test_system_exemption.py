@@ -41,7 +41,10 @@ class _RecExecutor:
     def __init__(self):
         self.jobs = []
 
-    def submit(self, fn, *args, **kwargs):
+    def submit(self, fn, ctx=None):
+        # 显式双参形态（fn[, ctx]）对齐生产调用点 submit(fn) /
+        # submit(fn, ctx) 双形态，并满足替身保真守卫零豁免纪律
+        # （不收 *args/**kwargs——变长形参会静默吸收实参数量不符）。
         self.jobs.append(fn)
 
 
