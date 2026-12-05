@@ -864,7 +864,10 @@ def check_anchor_references(project_root) -> list:
     ``路径:<纯数字>`` 尾形态报格式违规（行号必腐，与悬空并列两类发现）；
     尾斜杠目录级引用指向实存目录时放行不报（evo-knowledge-audit-
     pending-consumption 1.1，与 :func:`validate_knowledge` sources 目录放行
-    口径对齐）；其余仓库相对路径逐一校验盘上文件存在性。``spec/archive/``、
+    口径对齐）；其余仓库相对路径逐一校验盘上文件存在性，仓库根解析失败时
+    按 ``<proot>/<一级子目录>/<path>`` 逐个一级子目录回退探测，恰好一个
+    插件子目录命中即放行、零命中或多重命中（引用歧义）维持悬空报
+    （evo-fix-knowledge-anchor-shorthand-resolution 1.1）。``spec/archive/``、
     ``spec/knowledge/_inbox/``、``node_modules/`` 前缀跳过（design D1）。
 
     枚举面与 :func:`validate_knowledge` 对齐（rglob 全层级，code-review
@@ -945,6 +948,28 @@ def check_anchor_references(project_root) -> list:
                 # 目录」）。
                 continue
             elif not (proot / path).is_file():
+                # 简写引用插件目录回退（evo-fix-knowledge-anchor-shorthand-
+                # resolution 1.1）：仓库根解析失败时按
+                # ``<proot>/<一级子目录>/<path>`` 逐个一级子目录回退探测——
+                # 形单仓（如 dsh-plugins）能力页的行内简写 token 实存于唯一
+                # 插件子目录（chat-polish-feature-toggles.md 的
+                # tests/v0.2.2-baseline.css 误报病灶）。恰好一个命中即放行；
+                # 零命中或多重命中（同名相对路径存在于多个一级子目录，引用
+                # 歧义）维持悬空报交人工裁决（design D1 精度保持：any-hit 会
+                # 把歧义引用静默遮蔽）。回退候选排除 _ANCHOR_SKIP_PREFIXES
+                # 覆盖目录（如 node_modules），与既有豁免口径对齐——豁免目录
+                # 内的命中不计入唯一命中。仓库根可直达与目录级尾斜杠放行
+                # 分支位于本回退之前，判定不受影响；回退仅作存在性放行，
+                # 「悬空不进硬门、不机械自删」语义不变。
+                hits = [
+                    d
+                    for d in sorted(proot.iterdir())
+                    if d.is_dir()
+                    and not f"{d.name}/".startswith(_ANCHOR_SKIP_PREFIXES)
+                    and (d / path).is_file()
+                ]
+                if len(hits) == 1:
+                    continue
                 msg = f"{rel_page}: 锚点悬空: {path}"
             else:
                 continue
