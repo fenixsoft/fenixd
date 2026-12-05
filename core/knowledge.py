@@ -1521,13 +1521,20 @@ def _register_todo_retry(proot: Path, archived_names: list, reason: str) -> None
     文本精确包含做幂等去重，行内嵌时间戳每次不同会使重复失败（如 claude
     CLI 缺失）每次都追加重复行、去重分支恒死；登记时刻由 todo.md 归位的
     日期节（``## YYYY-MM-DD``）承载。
+
+    行尾归因签名注记（evo-distill-retry-ledger-terminal-exit 1.1）：从
+    reason（非零退出路径已内嵌 stderr 尾部）提取归因签名与被拒模型名，以
+    行尾 HTML 注释结构化留痕（``<!-- distill-retry: cause=… model=… -->``），
+    供检查点消费侧判决复审改判读取（_adjudicate_stale_distill_line）。注记
+    只含确定性字段、不含 ISO 时刻——同一失败形态重复登记仍被整行精确去重。
     """
     names = ", ".join(archived_names)
+    line = f"[ ] knowledge-distill 重试：归档 {names} — {reason}"
+    note = _build_distill_retry_note(reason)
+    if note:
+        line = f"{line} {note}"
     try:
-        appended = append_todo_line(
-            proot,
-            f"[ ] knowledge-distill 重试：归档 {names} — {reason}",
-        )
+        appended = append_todo_line(proot, line)
         if not appended:
             logger.info("knowledge-distill 重试台账已存在同文本条目，跳过重复登记")
     except Exception as e:  # noqa: BLE001 — fail-open：台账失败不影响主流程
@@ -1603,6 +1610,63 @@ def _bare_model_name(rejected: str) -> "str | None":
     再拒，不构成可用兜底名。"""
     bare = _MODEL_ALIAS_SUFFIX_RE.sub("", rejected or "").strip()
     return bare if bare and bare != (rejected or "").strip() else None
+
+
+# ── 台账行归因签名注记（evo-distill-retry-ledger-terminal-exit 1.1/1.2）────
+# 形态：行尾 HTML 注释 ``<!-- distill-retry: cause=<签名> model=<模型名|-> -->``，
+# 后续状态迁移在同形态注记内追加键值（adjudicated=<日期> / suspended=<日期>）。
+# 注记只含确定性字段、MUST NOT 携带 ISO 登记时刻：append_todo_line 以整行
+# 精确比较做幂等去重，行内嵌时刻会让重复失败每次都追加重复行、去重分支
+# 恒死（code-review 607894da6cee 既有结论，登记时刻沿用日期节口径）；
+# 注记也不参与勾选/移除判定与行名解析（_RETRY_LINE_NAMES_RE 锚定行首）。
+
+# 注册态归因签名注记组名（键值以空白分隔，值为无空白 token）
+_DISTILL_RETRY_NOTE_RE = re.compile(r"<!--\s*distill-retry:\s*(?P<kv>[^>]*?)-->")
+
+
+def _distill_retry_note_kv(kv: dict) -> str:
+    """键值 dict 组一行 distill-retry 注记文本（纯函数；dict 序即键序）。"""
+    parts = " ".join(f"{k}={v}" for k, v in kv.items())
+    return f"<!-- distill-retry: {parts} -->"
+
+
+def _build_distill_retry_note(reason: str) -> str:
+    """从失败 reason 组登记态归因签名注记（纯函数，1.1）。
+
+    归因签名经 UNRECOGNIZED_MODEL_TEXT_PATTERNS 裸子串判别
+    （_stderr_hits_unrecognized_model 同口径；知识页登记的已知瞬态误判面，
+    spec/knowledge/domains/knowledge-atlas/knowledge-distill-pipeline.md 与
+    run-resilience/cli-stderr-noise-filtering.md）；无识别签名记
+    ``cause=unknown``（fail-open：R2 改判复审不触发）。被拒模型名经
+    _extract_rejected_model 提取，剥会话档位别名后缀存裸名（与
+    knowledge.model 配置口径同形，便于改判侧精确比对），提取不到记
+    ``model=-``。注记不含登记时刻（见节首注）。
+    """
+    reason = reason or ""
+    if _stderr_hits_unrecognized_model(reason):
+        cause = "unrecognized_model"
+        rejected = _extract_rejected_model(reason)
+        model = (_bare_model_name(rejected) or rejected) if rejected else "-"
+    else:
+        cause = "unknown"
+        model = "-"
+    return _distill_retry_note_kv({"cause": cause, "model": model})
+
+
+def _parse_distill_retry_note(line: str) -> dict:
+    """解析台账行尾全部 distill-retry 注记键值（纯函数，1.2，fail-open）。
+
+    行可携带多条注记（登记态 cause/model + 状态迁移 adjudicated/suspended），
+    逐条合并；同名键后者覆盖（状态迁移注记追加在行尾、天然覆盖登记态）。
+    无注记或形态异常返回空表——调用方按「无注记」收口（R4 保守侧）。
+    """
+    out: dict = {}
+    for m in _DISTILL_RETRY_NOTE_RE.finditer(line or ""):
+        for tok in m.group("kv").split():
+            k, _, v = tok.partition("=")
+            if k and v:
+                out[k] = v
+    return out
 
 
 # ── 重试台账龄期提醒（evo-distill-model-name-fallback 2.1）────────────────
@@ -1915,7 +1979,237 @@ def _retry_aged_display_names(entries: list, now) -> list:
     return out
 
 
-def check_retry_ledger_age(project_root, logger=None) -> dict:
+# ── 终局出口：判决复审改判 + 龄期封顶挂起
+# （evo-distill-retry-ledger-terminal-exit 2.1/2.2）───────────────────────
+# 背景知识页登记的已知瞬态误判面（cause= 词表来源）：
+# spec/knowledge/domains/knowledge-atlas/knowledge-distill-pipeline.md（spawn
+# 失败分类的已知误归因面——stderr 拒识噪声行成功 run 同样恒在场）与
+# spec/knowledge/domains/run-resilience/cli-stderr-noise-filtering.md（双形态
+# 判读：stderr 行形态为噪音）。本 SPEC 固定为 {"unrecognized_model"}，后续
+# 按知识页登记扩展；归因不属词表的行不适用改判（R4 保守侧：宁欠账不误重派）。
+TRANSIENT_MISATTRIBUTION_CAUSES = {"unrecognized_model"}
+
+# 龄期封顶阈值（2.2）：被判不重试且无自动重试路径（pending 台账无相交批次）
+# 的欠账行，登记日期节起算超 14 天自动转 suspended（停止催办发射，行与注记
+# 保留、人工复位）。阈值长于 major 升级线（RETRY_ESCALATE_AFTER=72h）——
+# 升级机制先充分暴露、封顶只承接升级之后仍无出口的真欠账。
+RETRY_SUSPEND_AFTER = timedelta(days=14)
+
+# 蒸馏批 run 产物文件名 glob（活跃 + 归档两处；_distill_run_artifact_open
+# 写侧单源形态 ``knowledge-distiller-<stem>-<ns>.jsonl``）
+_DISTILL_RUN_ARTIFACT_GLOB = "knowledge-distiller-*.jsonl"
+
+
+def _distill_result_dates(proot: Path) -> set:
+    """扫描蒸馏 run 产物中 result 终态行，返回其本地日历日集合（2.1 成功
+    证据扫描，R6 fail-open）。
+
+    覆盖 ``.fenix/runs/`` 与 ``.fenix/runs/archive/`` 两处（产物保留策略会把
+    历史 run 归档移位，登记日窗内的成功证据可能在任一处）。timestamp 经
+    timelib 唯一原语 parse_ts 解析（aware 本地，.date() 取本地日历日，与
+    日期节口径同一时钟）；产物/目录缺失、文件不可读、行损坏、timestamp
+    缺失或非法一律按无证据收口（集合为空 = 无成功证据），MUST NOT 抛。
+    """
+    out: set = set()
+    runs_root = Path(proot) / ".fenix" / "runs"
+    for d in (runs_root, runs_root / "archive"):
+        try:
+            files = sorted(d.glob(_DISTILL_RUN_ARTIFACT_GLOB))
+        except OSError:  # 目录不可枚举等：按无证据收口
+            continue
+        for f in files:
+            try:
+                text = f.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            for raw in text.splitlines():
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    ev = json.loads(raw)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(ev, dict) or ev.get("type") != "result":
+                    continue
+                ts = parse_ts(str(ev.get("timestamp") or ""))
+                if ts is not None:
+                    out.add(ts.date())
+    return out
+
+
+def _pending_batches_intersect(batches: list, names: list) -> bool:
+    """pending 台账是否存在与行内归档名相交的批次（纯函数，2.1/2.2）。
+
+    行名解析失败（空表）按不相交收口：改判侧该形态本就不派发（names 空
+    提前跳过），挂起侧按无自动重试路径处理。
+    """
+    if not names:
+        return False
+    name_set = set(names)
+    for b in batches or []:
+        bnames = (b or {}).get("names") or []
+        if name_set.intersection(bnames):
+            return True
+    return False
+
+
+def _annotate_todo_retry_line(
+    proot: Path, line_text: str, note: str, *, check_off: bool = False, log=None
+) -> bool:
+    """todo.md 重试行持锁读改写：行尾追加 distill-retry 注记，可选同时把
+    「[ ]」勾选为「[x]」（2.1/2.2 状态迁移回写）。
+
+    与 _check_off_todo_line 同款并发与提交口径：按行文本（strip 形态）精确
+    定位，持 ``_todo_write_lock``（flock）+ strict 解码读入 + ``atomic_write_
+    text`` 原子回写，实际写盘后在锁外 ``_commit_todo_after_write`` 就地提交。
+    行已勾选/移除（精确匹配不中，含被并发自动闭环抢先勾选）：幂等跳过零
+    写盘返回 False。任何写异常 fail-open（返回 False），不阻塞检查点。
+
+    注意：check_off=False 时行须为未勾选形态（``[ ]`` 在场）才匹配——挂起/
+    补注记只发生在 stale 行上，已勾选行不在其视野。
+    """
+    log = log or null_logger()
+    todo_path = Path(proot) / ".fenix" / "todo.md"
+    try:
+        wrote = False
+        with _todo_write_lock(proot):
+            try:
+                text = todo_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                return False
+            lines = text.splitlines()
+            for i, raw in enumerate(lines):
+                if raw.strip() != line_text or "[ ]" not in raw:
+                    continue
+                new_raw = raw.replace("[ ]", "[x]", 1) if check_off else raw
+                lines[i] = f"{new_raw} {note}"
+                wrote = True
+            if not wrote:
+                return False  # 已勾选/已移除：幂等零写盘
+            atomic_write_text(todo_path, "\n".join(lines).rstrip("\n") + "\n")
+        # 提交在锁外（同 _check_off_todo_line：git 子命令不进 flock 临界区）
+        _commit_todo_after_write(proot, line_text)
+        return True
+    except Exception as e:  # noqa: BLE001 — fail-open：注记失败不阻检查点
+        log.warning("knowledge", f"蒸馏重试台账注记回写失败（fail-open）: {e}")
+        return False
+
+
+def _adjudicate_stale_distill_line(
+    proot: Path,
+    line: str,
+    reg_date: date,
+    now,
+    result_dates: set,
+    pending_batches: list,
+    dispatcher,
+    log,
+) -> str:
+    """单条 stale 行判决复审改判（2.1，R2/R4）。
+
+    判据链（全部在场才改判，缺一保守跳过）：
+    - 行未带 ``adjudicated=<日期>`` 注记（同一行至多改判一次，R2 幂等）；
+    - 登记态归因签名属 TRANSIENT_MISATTRIBUTION_CAUSES（R4：非瞬态面与
+      无注记存量行不改判）；
+    - 被拒模型名与当前 ``knowledge.model`` 一致（未配置/提取不到/不一致
+      均视为无同模型证据，保守不改判）；
+    - 同蒸馏车道在该行登记日期节当日存在成功终态 run 证据（result_dates
+      含登记日）；行内归档名可解析。
+
+    改判动作经既有派发入口 dispatch_distill_batch 重派（可注入 dispatcher
+    供测试；内部同步落 pending 台账并交 worker 串行消费、继承 _gate_distill
+    门控）：
+    - pending 台账已有相交批次（「已派发未注记」崩溃窗口）：只补注记不重复
+      派发（R2 防重）；
+    - 派发成功：旧行勾选 + ``adjudicated=<今日>`` 注记（_annotate_todo_retry_
+      line 持锁读改写）；
+    - 被确定性门控拒绝（disabled/archive-dir-missing/backfill-queued/…，
+      reason 非 ``error:`` 前缀）：只追加注记以停止 300s 循环重试，行保留
+      催办；
+    - 入口内部异常（``error:`` 前缀；入口自身已登重试台账）或注记回写失败：
+      不改判，下周期重试（注记失败时批次已在 pending 台账，下周期经相交
+      检测只补注记，不重复派发）。
+
+    Returns:
+        ``dispatched``（已重派并勾选注记）/ ``annotated``（只补注记，行仍
+        欠账）/ ``skipped``（证据不全保守不改判）/ ``error``（内部异常，
+        下周期重试）。
+    """
+    note = _parse_distill_retry_note(line)
+    if note.get("adjudicated"):
+        return "skipped"  # 同一行至多改判一次（R2 幂等）
+    if note.get("cause") not in TRANSIENT_MISATTRIBUTION_CAUSES:
+        log.debug(
+            "knowledge",
+            f"蒸馏重试台账复审跳过（归因不属已知瞬态面: {note.get('cause')!r}）",
+        )
+        return "skipped"  # R4 保守反例（含无注记/cause=unknown 存量行）
+    rejected_model = note.get("model")
+    current_model = _spawn_model_from_config(proot)
+    if (
+        not rejected_model
+        or rejected_model == "-"
+        or not current_model
+        or rejected_model != current_model
+    ):
+        log.debug("knowledge", "蒸馏重试台账复审跳过（被拒模型与当前 knowledge.model 不一致或缺失）")
+        return "skipped"
+    if reg_date not in result_dates:
+        log.debug("knowledge", f"蒸馏重试台账复审跳过（登记日窗无同车道成功终态证据: {reg_date}）")
+        return "skipped"
+    names = _retry_line_names(line)
+    if not names:
+        return "skipped"  # 行名解析失败：不派发
+    today = now.date().isoformat()
+    adj_note = _distill_retry_note_kv({"adjudicated": today})
+    if _pending_batches_intersect(pending_batches, names):
+        # pending 已有相交批次 = 既有派发已落账未注记：只补注记不重复派发
+        _annotate_todo_retry_line(proot, line, adj_note, log=log)
+        log.warning(
+            "knowledge",
+            f"蒸馏重试台账改判（pending 已在册，只补注记不重派）: adjudicated={today} {names}",
+        )
+        return "annotated"
+    try:
+        r = dispatch_distill_batch(proot, names, dispatcher=dispatcher)
+    except Exception as e:  # noqa: BLE001 — R6 fail-open：异常不改判
+        log.warning(
+            "knowledge", f"蒸馏重试台账改判派发异常（不改判，下周期重试）: {e}"
+        )
+        return "error"
+    reason = str(r.get("reason") or "")
+    if r.get("dispatched"):
+        if _annotate_todo_retry_line(proot, line, adj_note, check_off=True, log=log):
+            log.warning(
+                "knowledge",
+                f"蒸馏重试台账改判重派（瞬态误判复审成立，勾选旧行 + "
+                f"adjudicated={today}）: {names}",
+            )
+            return "dispatched"
+        # 注记回写失败：批次已入 pending 台账（dispatch_distill_batch 内部
+        # 落盘），下周期经相交检测只补注记，不重复派发
+        log.warning(
+            "knowledge",
+            f"蒸馏重试台账改判派发成功但注记回写失败（pending 已在册，下周期补注记）: {names}",
+        )
+        return "error"
+    if reason.startswith("error:"):
+        # 派发入口内部异常（入口自身已登重试台账）：不改判，下周期重试
+        log.warning(
+            "knowledge", f"蒸馏重试台账改判派发失败（不改判，下周期重试）: {reason}"
+        )
+        return "error"
+    # 确定性门控拒绝：只追加注记停止 300s 循环重试，行保留欠账催办
+    _annotate_todo_retry_line(proot, line, adj_note, log=log)
+    log.warning(
+        "knowledge",
+        f"蒸馏重试台账改判被门控拒绝（{reason}，注记停止循环重试）: adjudicated={today} {names}",
+    )
+    return "annotated"
+
+
+def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dict:
     """蒸馏重试台账龄期扫描（R3）：登记超 24 小时未重试时每日至多一条提醒。
 
     超期升级（evo-add-distill-retry-ledger-aging 1.2）：欠账龄期跨过
@@ -1938,9 +2232,32 @@ def check_retry_ledger_age(project_root, logger=None) -> dict:
     落库：跳过催办并回写 todo.md 勾选（幂等可重入）。git 不可用或核验/
     回写异常 fail-open：保持现行为仍催办，不阻塞检查点。
 
+    自动闭环之后依次执行两个终局出口
+    （evo-distill-retry-ledger-terminal-exit 2.1/2.2）：
+
+    - 判决复审改判（2.1，催办发射之前）：suspended 行剔除后逐行复审——
+      归因签名属 TRANSIENT_MISATTRIBUTION_CAUSES、被拒模型与当前
+      knowledge.model 一致、同车道登记日窗内存在成功终态 run 证据，三据
+      齐备才经 dispatch_distill_batch 重派并勾选旧行 + adjudicated 注记；
+      pending 相交只补注记不重派；确定性门控拒绝只注记；异常 fail-open
+      不改判。
+    - 龄期封顶挂起（2.2，催办发射之后收口）：无相交 pending 批次且登记
+      日期节起算超 RETRY_SUSPEND_AFTER（14 天）的 stale 行追加 suspended
+      注记并从 stale 集合剔除（下一检查点起停止催办发射——suspended 行在
+      扫描早期剔除，不参与改判、催办、指纹与升级判定）；移除注记即复位，
+      行文本变化使指纹变化、复位轮重新计入催办（挂起动作后置于发射正是
+      为让复位轮的催办可被观察）。
+
+    Args:
+        project_root: 项目根目录
+        logger: 项目日志 logger（None 用 null_logger）
+        dispatcher: 蒸馏派发替身（测试隔离注入；None = 生产默认入口
+            dispatch_distill_batch 进程内单例）
+
     Returns:
         {"reminded": bool, "stale": [names...], "closed": [names...]}，
-        幂等跳过时附 ``"suppressed": True``。
+        幂等跳过时附 ``"suppressed": True``；终局出口触发时附
+        ``"adjudicated"``（改判条目）与 ``"suspended"``（封顶挂起条目）。
     """
     proot = Path(project_root)
     log = logger or null_logger()
@@ -1983,7 +2300,66 @@ def check_retry_ledger_age(project_root, logger=None) -> dict:
                 "knowledge",
                 f"蒸馏重试台账自动闭环（产物已落库，勾选 {len(closed)} 条）：{brief}",
             )
+    # ── suspended 行剔除（终局出口 2.2）─────────────────────────────
+    # stale 计算后剔除带 suspended 注记的行：不参与改判、催办、fingerprint
+    # 与升级判定（R3）。自动闭环（上文）不受影响——产物后到仍可勾选挂起行，
+    # 行被勾选后自然退出挂起视野。人工移除 suspended 注记即复位：行文本
+    # 变化使指纹变化，下一检查点重新计入催办。
+    if stale:
+        active = [
+            e for e in stale if not _parse_distill_retry_note(e[0]).get("suspended")
+        ]
+        if len(active) != len(stale):
+            log.debug(
+                "knowledge",
+                f"蒸馏重试台账挂起行剔除（suspended 不参与改判/催办，{len(stale) - len(active)} 条）",
+            )
+        stale = active
+    # ── 判决复审改判（终局出口 2.1）+ 龄期封顶挂起（2.2）────────────
+    # 改判复审先于挂起判定（同轮先改判、再挂起）：本可改判的行不被先封顶。
+    # 改判派发成功并勾选的行退出 stale（不再催办）；只补注记的行仍欠账
+    # （继续催办，adjudicated 注记使其不再复审）；单行异常 fail-open 跳过
+    # 该行、下周期重试（R6，不阻塞检查点与其余行）。
+    adjudicated: list = []
+    suspended: list = []
+    if stale:
+        pending_batches = _read_pending_ledger(proot)  # fail-open 空表口径
+        try:
+            result_dates = _distill_result_dates(proot)
+        except Exception as e:  # noqa: BLE001 — R6 fail-open：扫描异常按无证据收口
+            log.warning("knowledge", f"蒸馏 run 产物成功证据扫描异常（按无证据收口）: {e}")
+            result_dates = set()
+        remaining: list = []
+        for line, d in stale:
+            try:
+                action = _adjudicate_stale_distill_line(
+                    proot,
+                    line,
+                    d,
+                    now,
+                    result_dates,
+                    pending_batches,
+                    dispatcher,
+                    log,
+                )
+            except Exception as e:  # noqa: BLE001 — R6 fail-open：单行异常不阻检查点
+                log.warning(
+                    "knowledge", f"蒸馏重试台账复审异常（该行跳过，下周期重试）: {e}"
+                )
+                action = "error"
+            if action == "dispatched":
+                adjudicated.append((line, d))  # 已勾选：退出 stale
+            elif action == "annotated":
+                adjudicated.append((line, d))
+                remaining.append((line, d))  # 未勾选：仍欠账继续催办
+            else:
+                remaining.append((line, d))
+        stale = remaining
     out: dict = {"reminded": False, "stale": [], "closed": _retry_display_names(closed)}
+    if adjudicated:
+        out["adjudicated"] = _retry_display_names(adjudicated)
+    if suspended:
+        out["suspended"] = _retry_display_names(suspended)
     if not stale:
         return out
     names = _retry_display_names(stale)
@@ -2075,6 +2451,46 @@ def check_retry_ledger_age(project_root, logger=None) -> dict:
         "knowledge",
         f"蒸馏重试台账欠账提醒（{len(stale)} 条超 24h 未重试）：{brief}",
     )
+    # ── 龄期封顶挂起（终局出口 2.2）────────────────────────────────
+    # 无相交 pending 批次（无自动重试路径）且登记日期节起算超
+    # RETRY_SUSPEND_AFTER 的 stale 行，持锁追加 suspended=<今日> 注记并从
+    # stale 集合剔除（下一检查点起停止催办发射——suspended 行在扫描早期
+    # 被剔除，不参与改判/催办/指纹/升级）。挂起动作置于催办发射之后（而非
+    # 改判复审后立即执行）：复位语义（R3「移除挂起注记后重新计入催办」）
+    # 要求复位行在同轮先被催办管线计入、再被重新挂起——挂起先行会把复位轮
+    # 的催办发射吞掉，复位成为死操作。本轮发射路径的早退分支（节流抑制/
+    # 拒写/写入异常）顺延挂起到下一检查点，无害。注记失败保持现行为仍催办，
+    # 下周期重试（fail-open）。
+    if stale:
+        still: list = []
+        for line, d in stale:
+            if (now - _section_midnight(now, d)) > RETRY_SUSPEND_AFTER:
+                if _pending_batches_intersect(pending_batches, _retry_line_names(line)):
+                    still.append((line, d))  # pending 在册 = 有自动重试路径，不封顶
+                    continue
+                try:
+                    ok = _annotate_todo_retry_line(
+                        proot,
+                        line,
+                        _distill_retry_note_kv({"suspended": now.date().isoformat()}),
+                        log=log,
+                    )
+                except Exception:  # noqa: BLE001 — 注记异常按失败收口
+                    ok = False
+                if ok:
+                    suspended.append((line, d))
+                    log.warning(
+                        "knowledge",
+                        f"蒸馏重试台账欠账封顶挂起（超 "
+                        f"{RETRY_SUSPEND_AFTER.days} 天无自动重试路径，"
+                        f"suspended={now.date().isoformat()}，移除注记即复位）: "
+                        f"{_retry_line_names(line) or line[:80]}",
+                    )
+                    continue
+            still.append((line, d))
+        stale = still
+    if suspended:
+        out["suspended"] = _retry_display_names(suspended)
     out["reminded"] = True
     return out
 
