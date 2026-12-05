@@ -10,8 +10,8 @@ daemon_errors 升级面（同错误指纹 10 分钟窗口频次判据）纯形�
 
 ## 目标
 
-1. 豁免签名匹配 schema 增加可选 message_contains 子串维度，使签名可锚定位于错误消息中后段的判别特征（既有前缀条目行为不变）。
-2. 注册 provider 链失败签名族：按实际出错的组件拆条，message_contains 以 AND 语义锚定稳定文案「0 rounds（无 API 往返样本）」（core/agent_runner/latency.py:275 字面量）+provider 标记（Insufficient Balance/402/429/unrecognized_model/model-chain-unavailable），consumer 注明 provider 冷却过期与候选环回退重派自愈。
+1. 豁免签名匹配 schema 增加可选 message_contains 子串维度，使签名可锚定位于错误消息中后段的判别特征（既有前缀条目行为不变；message_prefix 同转可选——新条目可仅以 component+message_contains 匹配，缺前缀键跳过前缀检查）。
+2. 注册 provider 链失败签名族：按实际出错的组件拆条，message_contains 以 AND 语义锚定稳定文案「0 rounds（无 API 往返样本）」（core/agent_runner/latency.py:275 字面量）+provider 标记（Insufficient Balance/402/429/unrecognized_model/model-chain-unavailable；裸数字 402/429 锚定时 MUST 带上下文 token 如「API Error 402」——匹配发生在指纹归一化前的原文上，run-id 内嵌 epoch 时间戳可撞出相同数字段造成假豁免），consumer 注明 provider 冷却过期与候选环回退重派自愈。
 
 ## 非目标
 

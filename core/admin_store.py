@@ -84,15 +84,14 @@ SUPERSEDED_BY = "superseded"
 # 自动核销非人工处置轮，不得计入「已 N 度处置」复发口径。禁止字面量散布。
 CLAIM_RESOLVE_BY = "auto-resolve-claim"
 
-# evo-stray-escalation-claim-closeout 1.2：散件 WIP 同族升级条目指纹认领核销
-# 的 handled_by 值（不动既有 resolved/acknowledged/auto-resolve/auto-self-heal/
-# superseded/auto-resolve-claim 语义）。判定单源：写回入口
-# auto_resolve_claim_escalation 按本常量署名。与 CLAIM_RESOLVE_BY 分署
-# ——signal 条目核销走 auto_resolve_claim（CLAIM_RESOLVE_BY），同族
-# escalation 条目核销走 auto_resolve_claim_escalation（本常量），读侧按
-# 署名区分「底层信号已核销」与「升级条目收口」两类自动核销。禁止字面量
-# 散布。
-CLAIM_RESOLVE_ESCALATION_BY = "auto-resolve-claim-escalation"
+# evo-stray-wip-escalation-claim-closeout 1.2：认领复查命中后同族升级条目
+# 「降级注写」的 close_cause 署名值（先例 6aec6b094174 的 close_cause 审计
+# 分族再扩一支：随处置收口 closed-by-disposition / 链上收口 closed-by-chain /
+# 条件族自动闭环（无 close_cause）之外，本值标记「标的物已消解、降级待人工
+# 确认」形态——handled 保持 False，不是收口终态，人工确认后才闭环）。判定
+# 单源：写回入口 demote_escalations_for_claim 按本常量署名，读侧审计按本
+# 常量区分认领降级与上述三类。禁止字面量散布。
+DEGRADED_BY_CLAIM = "degraded-by-claim"
 
 # add-spec-softdelete-alert-linkage 1.1：SPEC 软删除联动关闭关联告警的
 # handled_by 值（不动既有 resolved/acknowledged/auto-resolve/auto-self-heal/
@@ -1880,50 +1879,55 @@ class AdminStore:
 
         return int(self._mutate(mutate, skip_unchanged=True) or 0)
 
-    def auto_resolve_claim_escalation(
-        self, signal_type: str, resolutions: list
-    ) -> int:
-        """散件 WIP 同族升级条目的指纹认领核销写回（evo-stray-escalation-
+    def demote_escalations_for_claim(self, signal_type: str, demotions: list) -> int:
+        """认领复查命中的同族升级条目降级注写（evo-stray-wip-escalation-
         claim-closeout 1.2）。
 
-        maintree_stray_wip_stale 族 kind=escalation 记录的消费端收口：底层
-        signal 条目已可经 auto_resolve_claim 核销，同族升级条目（admin
-        升级链在 signal 悬置期成条，无结构化指纹字段、文件集只在 evidence
-        文本）此前不在任何自动核销探测面——标的物已由人工提交认领入库、
-        工作区 clean 后仍悬挂 handled=False，每日摘要持续按「未处理」误报。
-        白名单形态与 auto_resolve_claim 同构：调用方显式传入本族
-        signal_type，方法只核销 kind=ESCALATION、signal_type 全等、未
-        handled 的记录——signal/disposition 等其余 kind 不可经本路径写回，
-        孤儿处置组 fail-closed 升级语义零变化（其 evidence 无文件清单、
-        判定端回提取自然失败根本到不了本路径）。
+        maintree_stray_wip_stale 族升级（escalation）条目的第二消费端出口：
+        既有写回面对升级族结构性缺位——auto_resolve_claim 只核销 kind=SIGNAL、
+        close_escalations_for_run/by_chain 只认处置 run 终态与链签名，认领
+        （人工以提交收编指纹文件集）命中的升级条目因此永无自动出口、跨日
+        悬挂。本方法旁置于 auto_resolve_claim（白名单单族形态同款：调用方
+        显式传入本族 signal_type，只改写 kind=ESCALATION、signal_type 全等、
+        未 handled 的记录——disposition 留痕与姊妹 info 信号一律不可经本
+        路径写回）。
 
-        resolutions: [{'id', 'resolve_note'}]（id 为条目锚点；resolve_note
-        由判定端随条目传入，含认领提交 SHA 与「标的物已消解」注记）。仅
-        改写 handled 族字段（handled=True、
-        handled_by=CLAIM_RESOLVE_ESCALATION_BY、handled_at、resolve_note），
-        不触碰其余字段，不伪造人工处理记录；MUST 跳过 handled=True 条目
-        （人工/既有处置记录不可覆盖，与 auto_resolve_claim 同款守卫）；
-        单次排他锁内读-改-写，无可核销条目零写回（mtime 不变）。返回实际
-        核销条数。
+        「已解待确认」语义（design：升级条目可能承载需人工知晓的 critical
+        历史，框架不代决收口）——三写一保持：
+          - severity 降为 info（告警条目 severity 为纯字符串，机械改写）：
+            退出人工待处理队列（HUMAN_SEVERITIES 只收 critical/major），
+            记录保留可审计；
+          - close_cause=DEGRADED_BY_CLAIM 署名（审计按本值区分认领降级与
+            既有三类闭环成因）；
+          - resolve_note=「标的物已消解」注记，佐证 commit hash 由判定端
+            （stray_wip._claim_reconcile_locked）随条目传入；
+          - handled 保持 False：待人工确认后走既有 mark_handled 闭环，
+            确认前该条目仍占 unhandled_for 去重位（同族后续升级受压制的
+            「已解待确认」自然延伸，design 边界明示非缺陷）。
+
+        demotions: [{'id', 'resolve_note'}]（id 为条目锚点，形态同
+        auto_resolve_claim 的 resolutions）。幂等：复查每轮重跑，重复命中
+        时注记覆盖自身降级结果无副作用（severity 已 info 再写同值）。已
+        handled 条目不可覆盖（人工/既有处理记录不可覆盖同款纪律）；单次
+        排他锁内读-改-写，无命中条目零写回（mtime 不变）。返回实际降级
+        条数。
         """
-        notes = self._build_resolve_notes(resolutions)
+        notes = self._build_resolve_notes(demotions)
         if not notes:
             return 0
 
         def mutate(records: list) -> int:
             n = 0
-            resolved_at = _utcnow_iso()
             for rec in records:
                 rid = rec.get("id") if isinstance(rec.get("id"), str) else None
                 if rid not in notes:
                     continue
                 if rec.get("kind") != ESCALATION or rec.get("handled"):
-                    continue  # 人工/既有处理记录不可覆盖
+                    continue  # 已处理条目不可覆盖；白名单只扩 escalation 一族
                 if rec.get("signal_type") != signal_type:
                     continue  # 白名单单族：非本族记录不可经本路径写回
-                rec["handled"] = True
-                rec["handled_at"] = resolved_at
-                rec["handled_by"] = CLAIM_RESOLVE_ESCALATION_BY
+                rec["severity"] = "info"
+                rec["close_cause"] = DEGRADED_BY_CLAIM
                 rec["resolve_note"] = notes[rid]
                 n += 1
             return n

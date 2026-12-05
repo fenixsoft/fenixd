@@ -207,6 +207,205 @@ class TestSelfHealSignatureExemption(unittest.TestCase):
         )
 
 
+class TestProviderFailureSelfhealSignatures(unittest.TestCase):
+    """provider 链失败族签名（evo-provider-failure-selfheal-signatures 3.1）。
+
+    message_contains 双子串 AND：稳定无样本文案「0 rounds（无 API 往返样本）」
+    + provider 标记（带上下文 token 的 402/429、Insufficient Balance、
+    unrecognized_model、model-chain-unavailable），component 等值，无前缀键。
+    """
+
+    NO_SAMPLE = "0 rounds（无 API 往返样本）"
+
+    def _provider_msg(self, run_id: str, latency_line: str, tail: str) -> str:
+        return (
+            "run failed: claude CLI failed: Exit code: 1 | latency: "
+            f"run {run_id}: {latency_line} | stderr_tail: {tail}"
+        )
+
+    def _assert_provider_hit_count(self, mon, expected_name, expected_count):
+        counts = mon.get_selfheal_exempt_hit_counts()
+        self.assertEqual(
+            counts.get(expected_name), expected_count,
+            f"签名 {expected_name} 命中计数 MUST 为 {expected_count}（审计面）",
+        )
+
+    # ① code-fix 组件「402 Insufficient Balance + 0 rounds」不升级且日志保留
+    def test_1_codefix_402_insufficient_balance_exempted(self):
+        now = time.time()
+        msg = self._provider_msg(
+            "code-fix-1795986223", self.NO_SAMPLE,
+            "API Error 402: Insufficient Balance",
+        )
+        tmp = Path(_mkdtemp("provider-codefix-402-"))
+        _write_error_log(tmp, [
+            ("code-fix", msg, now - 120),
+            ("code-fix", msg, now - 25),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            signals, [],
+            "code-fix 0-rounds+Insufficient Balance MUST 豁免 daemon_errors 升级",
+        )
+        raw = (tmp / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        self.assertEqual(raw.count('"level": "ERROR"'), 2, "ERROR 日志行 MUST 保留")
+        self.assertIn("Insufficient Balance", raw)
+        self.assertFalse(mon.logger.errors, "豁免 MUST NOT 产 critical 文案")
+        counts = mon.get_selfheal_exempt_hit_counts()
+        provider_hits = {
+            k: v for k, v in counts.items() if k.startswith("provider-failure-")
+        }
+        self.assertEqual(
+            sum(provider_hits.values()), 1,
+            "豁免命中计数 MUST +1（按指纹每检测轮至多一次）",
+        )
+        self.assertTrue(
+            any(
+                "自愈签名豁免" in m and "provider-failure-" in m
+                for _c, m in mon.logger.infos
+            ),
+            "豁免命中 MUST 落 INFO 留痕（含签名名）",
+        )
+
+    # ② fenixd 组件 unrecognized_model 形态不升级
+    def test_2_fenixd_unrecognized_model_exempted(self):
+        now = time.time()
+        msg = self._provider_msg(
+            "fenixd-1795987000", self.NO_SAMPLE,
+            "[claude-code:unrecognized_model] model glm-4.6 not found",
+        )
+        tmp = Path(_mkdtemp("provider-fenixd-um-"))
+        _write_error_log(tmp, [
+            ("fenixd", msg, now - 60),
+            ("fenixd", msg, now - 30),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            signals, [],
+            "fenixd 0-rounds+unrecognized_model MUST 豁免 daemon_errors 升级",
+        )
+        self._assert_provider_hit_count(
+            mon, "provider-failure-fenixd-unrecognized-model", 1,
+        )
+
+    # ③ 负例：rounds>0 的真实 run 失败仍正常升级
+    def test_3_real_failure_with_rounds_still_escalates(self):
+        now = time.time()
+        msg = self._provider_msg(
+            "code-fix-1795988000",
+            "142 rounds, median 3.2s, p90 78s, max 185s, stalls>60s=15 (26%)",
+            "API Error 402: Insufficient Balance",
+        )
+        tmp = Path(_mkdtemp("provider-real-fail-"))
+        _write_error_log(tmp, [
+            ("code-fix", msg, now - 60),
+            ("code-fix", msg, now - 30),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            len(signals), 1,
+            "rounds>0 的真实产品缺陷失败 MUST 不命中 0-rounds 签名、照常升级",
+        )
+        self.assertEqual(signals[0]["signal_type"], "daemon_errors")
+        self.assertIn("建议检查根因并重启 daemon", signals[0]["description"])
+        self.assertEqual(mon.get_selfheal_exempt_hit_counts(), {})
+
+    # ⑤ message_contains 列表部分命中不豁免（两个方向）
+    def test_5_partial_message_contains_not_exempted(self):
+        now = time.time()
+        # 方向 a：有 0-rounds 文案但无 provider 标记
+        no_provider = self._provider_msg(
+            "code-fix-1795988100", self.NO_SAMPLE, "connection reset by peer",
+        )
+        tmp_a = Path(_mkdtemp("provider-partial-a-"))
+        _write_error_log(tmp_a, [
+            ("code-fix", no_provider, now - 60),
+            ("code-fix", no_provider, now - 30),
+        ])
+        mon_a = _make_monitor(tmp_a)
+        self.assertEqual(
+            len(mon_a._detect_daemon_errors(now)), 1,
+            "仅 0-rounds 文案无 provider 标记 MUST NOT 豁免",
+        )
+
+        # 方向 b：有 provider 标记但 rounds>0（无 0-rounds 文案）
+        provider_only = self._provider_msg(
+            "code-fix-1795988200",
+            "57 rounds, median 2.0s, p90 30s, max 61s, stalls>60s=1 (2%)",
+            "API Error 429: rate limit exceeded",
+        )
+        tmp_b = Path(_mkdtemp("provider-partial-b-"))
+        _write_error_log(tmp_b, [
+            ("code-fix", provider_only, now - 60),
+            ("code-fix", provider_only, now - 30),
+        ])
+        mon_b = _make_monitor(tmp_b)
+        self.assertEqual(
+            len(mon_b._detect_daemon_errors(now)), 1,
+            "仅 provider 标记无 0-rounds 文案 MUST NOT 豁免",
+        )
+
+    # ④ 既有两条前缀签名回归不变
+    def test_4_legacy_prefix_signatures_regression(self):
+        from core.admin_monitor import _match_selfheal_signature
+
+        self.assertEqual(
+            _match_selfheal_signature(
+                "worktree_manager", f"{WIP_BLOCK_PREFIX}: overlap ['a.py']",
+            )["name"],
+            "wip-overlap-precheck-escalate",
+        )
+        self.assertEqual(
+            _match_selfheal_signature(
+                "pm_engine", f"{PROMOTION_LINT_PREFIX} 'spec-x': err",
+            )["name"],
+            "promotion-lint-failed",
+        )
+        # 前缀未命中（同组件其他 ERROR）MUST 不豁免
+        self.assertIsNone(
+            _match_selfheal_signature("worktree_manager", "unrelated error"),
+        )
+        self.assertIsNone(
+            _match_selfheal_signature("pm_engine", "promotion lint passed"),
+        )
+
+    # ⑥ 仅 component+message_contains（无 message_prefix）匹配不抛异常、
+    #    双子串全命中才豁免（message_prefix 转可选的 sig.get 缺省语义回归）
+    def test_6_prefix_optional_and_semantics(self):
+        from core.admin_monitor import _match_selfheal_signature
+
+        base = (
+            "run failed: claude CLI failed | latency: run code-fix-1: "
+            f"{self.NO_SAMPLE} | stderr_tail: "
+        )
+        # 单子串不命中（AND 语义）
+        self.assertIsNone(
+            _match_selfheal_signature("code-fix", base + "timeout"),
+        )
+        # 双子串全命中 → 命中 provider 族条目（无 message_prefix 键，零异常）
+        hit = _match_selfheal_signature(
+            "code-fix", base + "model-chain-unavailable",
+        )
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["name"], "provider-failure-code-fix-model-chain-unavailable")
+        self.assertNotIn("message_prefix", hit)
+        # 组件等值仍为必要维度
+        self.assertIsNone(
+            _match_selfheal_signature(
+                "agent_runner", base + "model-chain-unavailable",
+            ),
+        )
+
+
 class _GateStubManager:
     """_wip_overlap_gate 探针宿主：最小协作面 stub（零真实 git 触达）。"""
 

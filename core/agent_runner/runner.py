@@ -78,6 +78,7 @@ from core.agent_runner.latency import (  # noqa: F401
     entry_is_tool_result as _entry_is_tool_result,
     _percentile,
     classify_round_stall,
+    in_round_stall_info_band,
     format_latency_summary,
     iter_events,
     latency_samples_from_events,
@@ -8261,6 +8262,17 @@ class AgentRunner:
                                             f"{STALL_ROUND_WARN_SECONDS:.0f}s)",
                                             _stall_ctx,
                                         )
+                                elif in_round_stall_info_band(_sb_sample):
+                                    # evo-add-run-stall-budget-warning 1.2：
+                                    # 60~120 秒轮旁路计数——仅累加
+                                    # grade_counts["info"]，保持无逐轮事件行、
+                                    # 不进 classify_round_stall（既有 streak/
+                                    # 分级口径零改动，防 60~120s 连续样本把
+                                    # 「孤立 120~300s 轮」的 streak 续成既有
+                                    # 语义外逐轮 warning 行，见
+                                    # in_round_stall_info_band 区间注记）。
+                                    # 区间判定走 latency.py 单源函数。
+                                    latency_state["grade_counts"]["info"] += 1
                     # code-review item c6a2b45a214d：转录事件透传改单次
                     # os.write(O_APPEND) 落盘。assistant/tool_result 事件常超
                     # append_run_line 的 TextIOWrapper 内部缓冲（约 8KiB）——
@@ -8875,6 +8887,14 @@ class AgentRunner:
                         _stall_bytes_total += float(_rb)
                 stats["stall_details"] = _stall_details_out
                 stats["latency_stall_bytes_total"] = _stall_bytes_total
+                # evo-add-run-stall-budget-warning 1.3：分级计数随同一 stats
+                # 字典单源透传（transcript/log 两侧 run_metrics 行与汇总行
+                # 共用本 dict，保证 run_metrics 与汇总行两面孔口径一致）；
+                # 取副本防下游改写穿透 latency_state，缺省零样本回退 0/0
+                # （提前终态路径无分级上下文即全零）。
+                stats["latency_grade_counts"] = dict(
+                    latency_state.get("grade_counts")
+                    or {"warning": 0, "info": 0})
                 # evo-api-stall-signal-grading 1.2：汇总行行尾追加分级计数
                 # warning=N info=M（既有 stalls>60s 口径不变）。
                 latency_summary_text = format_latency_summary(
@@ -8885,7 +8905,10 @@ class AgentRunner:
                     {"run_id": run_id, "latency_rounds": stats["rounds"],
                      "latency_stalls": stats["stalls"],
                      "latency_p90": stats.get("p90"),
-                     "latency_max": stats.get("max")},
+                     "latency_max": stats.get("max"),
+                     # evo-add-run-stall-budget-warning 1.3：结构化侧与
+                     # 行文案同源同值（汇总行 warning=N info=M 的键形态）。
+                     "latency_grade_counts": stats["latency_grade_counts"]},
                 )
                 # 延迟观测自检（fix-run-latency-toolresult-parser design D4）：
                 # latency_rounds==0 但 turn_count>0 = 解析器失明的确定信号
@@ -9108,6 +9131,12 @@ class AgentRunner:
                     # 按该键求和；缺键的存量行读侧按 0 计。
                     "latency_stall_total_seconds": float(
                         stall_latency.get("latency_stall_total_seconds") or 0.0),
+                    # evo-add-run-stall-budget-warning 1.3：分级计数键恒落
+                    # （与汇总行 warning=N info=M 同源同值，读侧零回退口径
+                    # 与 stalls 总秒键一致）。
+                    "latency_grade_counts": dict(
+                        stall_latency.get("latency_grade_counts")
+                        or {"warning": 0, "info": 0}),
                     # evo-add-api-stall-request-detail 1.4：逐停滞明细数组与
                     # 停滞轮请求体积合计（同 stats 附着产物；既有聚合字段
                     # 名称与语义不变，读侧缺键按无明细/0 处理）。
@@ -9173,6 +9202,11 @@ class AgentRunner:
                         "latency_stall_total_seconds": float(
                             stall_latency.get("latency_stall_total_seconds")
                             or 0.0),
+                        # evo-add-run-stall-budget-warning 1.3：与转录行同源
+                        # 同值（同一 stall_latency 组装产物）。
+                        "latency_grade_counts": dict(
+                            stall_latency.get("latency_grade_counts")
+                            or {"warning": 0, "info": 0}),
                         # evo-add-api-stall-request-detail 1.4：与转录行同源
                         # （同一 _stall_details_out/_stall_bytes_total 组装
                         # 产物；既有键名/语义不变）。
@@ -11531,6 +11565,13 @@ class AgentRunner:
                 # 组装，单点透传即同覆盖。
                 "latency_stall_total_seconds": float(
                     latency.get("latency_stall_total_seconds") or 0.0),
+                # evo-add-run-stall-budget-warning 1.3：分级计数键恒落（与
+                # 汇总行 warning=N info=M / 转录行同源；无分级上下文的提前
+                # 终态路径零样本回退 0/0，与工具面恒落键同理由——省略键会让
+                # 「未分级」与「全零」在指标行上不可区分）。
+                "latency_grade_counts": dict(
+                    latency.get("latency_grade_counts")
+                    or {"warning": 0, "info": 0}),
             }
             # 取键经 _normalize_run_id 归一（code-review item 70a75377ee1c）：
             # 登记侧 _register_run_harness 按归一化 base 键写入，取键不归一

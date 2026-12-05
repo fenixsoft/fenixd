@@ -436,6 +436,25 @@ def _parse_commit_files(log_out: str) -> list:
     return commits
 
 
+# evo-stray-wip-escalation-claim-closeout 1.1：同族 escalation 条目跟随
+# 关联键——signal 告警 evidence 的「指纹=<hex>」段（_write_alert 写侧
+# `指纹={fp[:16]}`，升级条目发射时 evidence 逐字拷贝同段）。这是升级条目
+# 与其源 signal 条目间唯一机械可取的关联痕迹（本族 spec=None 同域、无
+# signal_id 硬链）。
+_EVIDENCE_FP_TOKEN = re.compile(r"指纹=([0-9a-fA-F]{8,64})")
+
+
+def _stray_evidence_fp_token(evidence) -> str:
+    """evidence「指纹=<hex>」段 token 提取（escalation 跟随关联单源）。
+
+    返回小写归一 token；无段/非法形态返回空串（调用方按「关联不上已命中
+    signal」保守保留原状——误降级升级条目的代价是吞掉真问题，滞留的代价
+    只是继续悬挂，保守侧正确）。
+    """
+    m = _EVIDENCE_FP_TOKEN.search(str(evidence or ""))
+    return m.group(1).lower() if m else ""
+
+
 def _numstat_rename_dst(display: str) -> str:
     """``git diff --numstat`` rename 显示形路径 → 目的端待还原路径串。
 
@@ -657,13 +676,6 @@ class MainTreeStrayWipSweeper:
         self._tracked_registry_loaded = False
         self._tracked_persisted_payload: "str | None" = None
         self._tracked_persist_suppressed = False
-        # 升级条目认领核销的文件集回提取缓存（evo-stray-escalation-claim-
-        # closeout 1.1）：条目 id → 提取成功的文件集（frozenset）。升级条目
-        # 无结构化指纹字段，文件集只能按 evidence 文本回提取，解析成本随
-        # 盘点轮重复发生——命中结果按 id 进程内缓存（升级条目 evidence 落库
-        # 后不可变，缓存安全）；失败（空集）不缓存，evidence 后续修订下一
-        # 轮自动重试。仅服务 _claim_reconcile_locked 的 escalation 扫描段。
-        self._escalation_claim_files_cache: dict = {}
         # 静默窗抑制日志去重状态（1.2）：fp → (键, 计数, 上次留痕 ts)，
         # 形态对齐 _session_attr_dedup_log 三态（键＝路径排序文件集），
         # fp 键控独立槽（防多指纹互相抑制/误复位，与归因三态分槽同理）。
@@ -948,17 +960,13 @@ class MainTreeStrayWipSweeper:
         （handled_by=CLAIM_RESOLVE_BY，resolve_note 回填最近覆盖提交 SHA
         与转向话术）。git 纪律对齐既有 ``git -C`` 只读口径，不跨仓。
 
-        升级条目扫描段（evo-stray-escalation-claim-closeout 1.1）：同族
-        kind=escalation 记录纳入同一探测——升级条目无结构化指纹字段，文件
-        集经 evidence 文本回提取取得（复用同一单源提取器，存量回填路径），
-        命中经 AdminStore.auto_resolve_claim_escalation 收口
-        （handled_by=CLAIM_RESOLVE_ESCALATION_BY，resolve_note 附认领提交
-        SHA 与「标的物已消解」注记）。覆盖判定基线取升级条目自身 created
-        （认领提交早于升级条目创建的边缘形态保守失败→继续悬置，等于现状）。
-        回提取结果按条目 id 进程内缓存（``_escalation_claim_files_cache``，
-        失败不缓存以便 evidence 修订后重试）。孤儿处置组生效核查升级的
-        evidence 无文件清单，回提取自然失败保守跳过——fail-closed 人工
-        出口零变化。
+        evo-stray-wip-escalation-claim-closeout 1.1：候选收集扩至同族未
+        处理 escalation 条目——升级条目不独立判定，跟随本轮已判命中的
+        signal 条目（文件集与 created 基线均复用 signal 条目）按 evidence
+        「指纹=」段 token 关联降级注写（severity→info、close_cause 署名、
+        「标的物已消解」注记含佐证提交 SHA；handled 保持 False 待人工
+        确认，写回走 AdminStore.demote_escalations_for_claim）。关联不上
+        已命中条目的升级条目与 disposition 留痕条目一律维持排除/保留。
 
         保守缺省（design D2）：文件集回提取失败 / created 不可解析 /
         git log 不可用 / store 不可读一律整流跳过（条目保留，行为等于
@@ -975,7 +983,13 @@ class MainTreeStrayWipSweeper:
 
         try:
             store = AdminStore(self.project_root, logger=None)
-            records = store.read_all()
+            records = [
+                rec
+                for rec in store.read_all()
+                if rec.get("kind") in (SIGNAL, ESCALATION)
+                and rec.get("signal_type") == SIGNAL_TYPE
+                and not rec.get("handled")
+            ]
         except Exception:  # noqa: BLE001 — store 不可读按保守跳过，条目保留
             self._log(
                 "warning",
@@ -983,26 +997,21 @@ class MainTreeStrayWipSweeper:
                 "保守跳过，条目保留）",
             )
             return
-        signal_recs = [
-            rec
-            for rec in records
-            if rec.get("kind") == SIGNAL
-            and rec.get("signal_type") == SIGNAL_TYPE
-            and not rec.get("handled")
-        ]
-        escalation_recs = [
-            rec
-            for rec in records
-            if rec.get("kind") == ESCALATION
-            and rec.get("signal_type") == SIGNAL_TYPE
-            and not rec.get("handled")
-        ]
         candidates: list = []
-        esc_candidates: list = []
+        followers: list = []
         probe_files: set = set()
-        for rec in signal_recs:
+        for rec in records:
             rid = rec.get("id")
             if not isinstance(rid, str) or not rid:
+                continue
+            if rec.get("kind") == ESCALATION:
+                # evo-stray-wip-escalation-claim-closeout 1.1：同族升级条目
+                # 只作跟随候选——不独立判定（文件集与 created 基线均复用
+                # 其源 signal 条目，防「升级发射晚于认领提交时，覆盖提交
+                # 早于 escalation 自身基线，按其重判永不命中」缝隙）；
+                # disposition 留痕条目在上方收集过滤即排除，维持既有
+                # 文档化设计。跟随写回在下方命中集合确定后进行。
+                followers.append(rec)
                 continue
             files = {str(p) for p in stray_claim_fingerprint_files(rec)}
             if not files:
@@ -1012,24 +1021,11 @@ class MainTreeStrayWipSweeper:
             base = _iso_to_epoch(rec.get("created"))
             if base is None:
                 continue
-            candidates.append((rid, files, base))
+            candidates.append(
+                (rid, files, base, _stray_evidence_fp_token(rec.get("evidence")))
+            )
             probe_files |= files
-        for rec in escalation_recs:
-            rid = rec.get("id")
-            if not isinstance(rid, str) or not rid:
-                continue
-            files = self._escalation_claim_files(rid, rec,
-                                                 stray_claim_fingerprint_files)
-            if not files:
-                # 回提取失败保守跳过（同上；失败不缓存，evidence 修订后
-                # 下轮自动重试）。
-                continue
-            base = _iso_to_epoch(rec.get("created"))
-            if base is None:
-                continue
-            esc_candidates.append((rid, files, base))
-            probe_files |= files
-        if not candidates and not esc_candidates:
+        if not candidates:
             return
         # 覆盖判定一问即答（design D1）：一次 git log 取回全部候选文件的
         # 触碰历史（多波覆盖＝多提交文件集并集覆盖，覆盖提交数不限）；
@@ -1051,14 +1047,13 @@ class MainTreeStrayWipSweeper:
             return
         commits = _parse_commit_files(log_out)
         dirty = _porcelain_dirty_paths(status_stdout)
-
-        def _claim_hit(files: set, base: float) -> str:
-            """两扫描段共用覆盖判定：集合干净且全部被基线后提交覆盖时返回
-            最近覆盖提交 SHA，否则返回空串（保守保留）。"""
+        resolutions: list = []
+        hit_sha_by_token: dict = {}
+        for rid, files, base, fp_token in candidates:
             if files & dirty:
                 # 集合内仍有脏文件（含 untracked 出库散落形态）：逐位保留
                 # （spec「未入库或仍脏不核销」，防半处置假闭环）。
-                return ""
+                continue
             covered: set = set()
             latest_sha = ""
             for sha, cts, cfiles in commits:
@@ -1071,13 +1066,6 @@ class MainTreeStrayWipSweeper:
                     latest_sha = sha
             if not files <= covered:
                 # 任一文件未被基线后提交覆盖（部分入库）：保留原状。
-                return ""
-            return latest_sha
-
-        resolutions: list = []
-        for rid, files, base in candidates:
-            latest_sha = _claim_hit(files, base)
-            if not latest_sha:
                 continue
             resolutions.append(
                 {
@@ -1090,77 +1078,68 @@ class MainTreeStrayWipSweeper:
                     ),
                 }
             )
-        esc_resolutions: list = []
-        for rid, files, base in esc_candidates:
-            latest_sha = _claim_hit(files, base)
-            if not latest_sha:
+            if fp_token:
+                # 同族 escalation 跟随关联键（1.1）：命中 signal 的指纹
+                # token → 最近覆盖提交 SHA（同 token 多命中取首个）。
+                hit_sha_by_token.setdefault(fp_token, latest_sha)
+        if not resolutions:
+            return
+        try:
+            resolved = store.auto_resolve_claim(SIGNAL_TYPE, resolutions)
+        except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
+            self._log(
+                "warning",
+                f"{SIGNAL_TYPE}: 认领核销写回失败（保守跳过，条目保留）",
+            )
+            return
+        if resolved:
+            self._log(
+                "info",
+                f"{SIGNAL_TYPE}: 认领核销 {resolved} 条已写回（指纹文件集"
+                f"全部入库且集合 clean，候选 {len(resolutions)} 条）",
+            )
+        # evo-stray-wip-escalation-claim-closeout 1.1：同族升级条目跟随降级
+        # （store 层写回见 AdminStore.demote_escalations_for_claim）。仅跟随
+        # 本轮已判命中的 signal 条目——关联键 = evidence「指纹=」段 token
+        # （升级条目发射时逐字拷贝源 signal evidence，见
+        # _stray_evidence_fp_token）；关联不上（token 缺失 / 对应 signal
+        # 未命中）逐位保留原状（design「同域多条 signal 部分命中时仅跟随
+        # 已命中条目，未命中 signal 名下 escalation 保留原状」）。写回失败
+        # 不阻断盘点（对齐上方核销写回保守面）。
+        demotions: list = []
+        for rec in followers:
+            sha = hit_sha_by_token.get(
+                _stray_evidence_fp_token(rec.get("evidence"))
+            )
+            if not sha:
                 continue
-            esc_resolutions.append(
+            demotions.append(
                 {
-                    "id": rid,
+                    "id": rec.get("id"),
                     "resolve_note": (
-                        f"标的物已消解: 指纹文件集({len(files)})已全部被条目"
-                        f"基线后提交覆盖（认领提交 {latest_sha}）；"
-                        "人工已以提交认领主树直改形态，请确认是否仍需"
-                        "建立 worktree 车道"
+                        "标的物已消解: 同族 signal 条目认领复查命中（指纹"
+                        f"文件集已全部被基线后提交覆盖，佐证提交 {sha}）；"
+                        "severity 降为 info 留痕，待人工确认后收口"
                     ),
                 }
             )
-        if resolutions:
-            try:
-                resolved = store.auto_resolve_claim(SIGNAL_TYPE, resolutions)
-            except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
-                self._log(
-                    "warning",
-                    f"{SIGNAL_TYPE}: 认领核销写回失败（保守跳过，条目保留）",
-                )
-            else:
-                if resolved:
-                    self._log(
-                        "info",
-                        f"{SIGNAL_TYPE}: 认领核销 {resolved} 条已写回（指纹"
-                        f"文件集全部入库且集合 clean，候选 {len(resolutions)}"
-                        " 条）",
-                    )
-        if esc_resolutions:
-            try:
-                resolved_esc = store.auto_resolve_claim_escalation(
-                    SIGNAL_TYPE, esc_resolutions
-                )
-            except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
-                self._log(
-                    "warning",
-                    f"{SIGNAL_TYPE}: 升级条目认领核销写回失败（保守跳过，"
-                    "条目保留）",
-                )
-            else:
-                if resolved_esc:
-                    self._log(
-                        "info",
-                        f"{SIGNAL_TYPE}: 升级条目认领核销 {resolved_esc} 条"
-                        "已写回（指纹文件集全部入库且集合 clean，候选 "
-                        f"{len(esc_resolutions)} 条）",
-                    )
-
-    def _escalation_claim_files(self, rid: str, rec: dict, extractor) -> frozenset:
-        """升级条目指纹文件集回提取（按条目 id 进程内缓存，失败不缓存）。
-
-        升级条目无结构化指纹字段，文件集只能按 evidence 文本回提取——
-        复用与 signal 扫描段同一单源提取器（``extractor``＝
-        admin_store.stray_claim_fingerprint_files，存量回填路径）。解析
-        成本随盘点轮重复发生，提取成功的结果按条目 id 缓存于
-        ``_escalation_claim_files_cache``（升级条目 evidence 落库后不可变，
-        缓存安全）；失败（空集）不缓存——evidence 后续修订后下一轮自动
-        重试。
-        """
-        cache = self._escalation_claim_files_cache
-        hit = cache.get(rid)
-        if hit is not None:
-            return hit
-        files = frozenset(str(p) for p in extractor(rec))
-        if files:
-            cache[rid] = files
-        return files
+        if not demotions:
+            return
+        try:
+            demoted = store.demote_escalations_for_claim(SIGNAL_TYPE, demotions)
+        except Exception:  # noqa: BLE001 — 降级写回失败不阻断盘点
+            self._log(
+                "warning",
+                f"{SIGNAL_TYPE}: 升级条目降级注写失败（保守跳过，条目保留）",
+            )
+            return
+        if demoted:
+            self._log(
+                "info",
+                f"{SIGNAL_TYPE}: 认领复查命中后同族升级条目降级注写 "
+                f"{demoted} 条（severity→info、handled 保持 False 待人工"
+                f"确认，候选 {len(demotions)} 条）",
+            )
 
     def _tracked_sweep_locked(
         self, files: list, running_run_ids=()

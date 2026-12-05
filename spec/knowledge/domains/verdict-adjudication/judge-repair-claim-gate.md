@@ -1,7 +1,7 @@
 # judge 修复申报受理指纹门
 
 <!-- knowledge: capability=judge-repair-claim-gate rev=1
-     sources=spec/changes/evo-add-repair-claim-fingerprint-gate -->
+     sources=spec/archive/2026-12-05-evo-add-repair-claim-fingerprint-gate -->
 
 bug-found 派发实现者修复后的申报受理门：随单附被修场景失败指纹、受理时比对新鲜侧指纹、实现者申报附真机探针义务——把「申报面全绿但真机无效」的零进展修复拦在白烧整轮重验之前。场景文件类修复的写回受理见 [judge 修复场景写回受理门](judge-repair-scenario-writeback-gate.md)。
 
@@ -24,4 +24,4 @@ bug-found 派发实现者修复后的申报受理门：随单附被修场景失�
 
 ## 溯源
 
-- 2026-11-16 evo-add-repair-claim-fingerprint-gate（spec/changes/evo-add-repair-claim-fingerprint-gate/） — 新增本能力：bug-found 随单附失败指纹（STATE 持久+两路派发注入）、product 修复申报受理指纹门（零进展拒收、受理时点缓存禁作新鲜侧）、实现者真机探针义务（限被修场景、须对修复后产物取证）。动因实测：add-session-advanced-search 申报面全绿而真机无效，白烧 impl+合入+部署+14 场景整轮重验并把 judge 重跑预算推至上限冻结，「申报受理不核效果」当日复发 6+ 次
+- 2026-11-16 evo-add-repair-claim-fingerprint-gate（spec/archive/2026-12-05-evo-add-repair-claim-fingerprint-gate/） — 新增本能力：bug-found 随单附失败指纹（STATE 持久+两路派发注入）、product 修复申报受理指纹门（零进展拒收、受理时点缓存禁作新鲜侧）、实现者真机探针义务（限被修场景、须对修复后产物取证）。动因实测：add-session-advanced-search 申报面全绿而真机无效，白烧 impl+合入+部署+14 场景整轮重验并把 judge 重跑预算推至上限冻结，「申报受理不核效果」当日复发 6+ 次
