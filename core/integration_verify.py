@@ -95,7 +95,11 @@ CONTAINER_DESTROY_TIMEOUT_SECONDS = 300.0
 IV_ROUND_SSH_WAIT_SECONDS = 600
 # 轮次工位基座镜像缺省（M1 烘焙镜像：内置已装磁盘，免装机直引导；
 # 可经配置 iv.base_image 覆盖——烘焙出更新镜像后改配置即可，不改代码）
-DEFAULT_IV_BASE_IMAGE = "playgroup-windows-slim:4d533f555890"
+# 回退 fat 基座（round 19 实证）：slim 镜像在本机 containerd 快照器下
+# create-from 病态（含 docker create 都可挂 >4min）且烘焙盘未被判为已有
+# 安装（容器进全新装机模式）。ISO/lean11 烘焙链保留，待 docker 升级或
+# SSD 后重接（slim tag 仍在本地）。
+DEFAULT_IV_BASE_IMAGE = "playgroup-windows:f73a5067d335"
 
 # 并发上限缺省（design D4：iv.max_parallel 默认 2，防多容器内存叠加失控）
 DEFAULT_MAX_PARALLEL = 2
