@@ -31,7 +31,12 @@ import urllib.parse
 from pathlib import Path
 
 # describe 子进程超时（design D1：5s 窗口；超时即按未安装处理，不重试）
-DESCRIBE_TIMEOUT_SECONDS = 5.0
+DESCRIBE_TIMEOUT_SECONDS = 30.0
+# 30s 预算依据（round 11 实证）：describe 默认深探测对每个不可达端点付
+# ~3s TCP 超时（playgroup/endpoint.py tcp_probe timeout=3.0），physical 与
+# img-verify 同时不可达时叠加 5.6s，5.0 旧预算必超 → 探测面整体折叠为
+# installed:false → 集成验证轮误判「工位未安装」、面板误显未安装。
+# 最坏面（3 端点全超时）≈ 10s，30s 留足裕度且仍受 60s TTL 缓存兜底。
 # 探测结果进程内缓存 TTL（design D1：避免每次面板渲染 spawn 子进程）
 CACHE_TTL_SECONDS = 60.0
 # 日志尾读默认条数（design D4：尾部最近 50 条，倒序）
