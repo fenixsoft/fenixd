@@ -117,5 +117,65 @@ class TestWaveGateContractText(unittest.TestCase):
         self.assertIn("不在此禁令之列", self.text)
 
 
+class TestWaveCapInjectionRegression(unittest.TestCase):
+    """2.2 wave_cap 分档注入回归：契约修订不改 python 链路（条款走模板注入，
+    prompt_builder.py 注入点行为不变）。"""
+
+    def test_wave_cap_for_groups_tiers(self):
+        """分档边界：≤4→4；5–8→6；≥9→8（硬上限）。"""
+        self.assertEqual(wave_cap_for_groups(0), 4)
+        self.assertEqual(wave_cap_for_groups(1), 4)
+        self.assertEqual(wave_cap_for_groups(4), 4)
+        self.assertEqual(wave_cap_for_groups(5), 6)
+        self.assertEqual(wave_cap_for_groups(8), 6)
+        self.assertEqual(wave_cap_for_groups(9), CODE_FIX_WAVE_CAP_MAX)
+        self.assertEqual(wave_cap_for_groups(12), CODE_FIX_WAVE_CAP_MAX)
+        self.assertEqual(CODE_FIX_WAVE_CAP_MAX, 8)
+
+    def test_wave_cap_for_groups_dirty_values(self):
+        """脏值回退缺省下限 4（fail-open）。"""
+        self.assertEqual(wave_cap_for_groups(None), 4)
+        self.assertEqual(wave_cap_for_groups("abc"), 4)
+
+    def _build(self, items):
+        from core.agent_runner.prompt_builder import PromptBuilder
+
+        proot = Path(_mkdtemp("wave-gate-"))
+        pb = PromptBuilder(SimpleNamespace(project_root=str(proot)))
+        return pb._build_code_fix_prompt("wave-gate-run-1", {"items": items}), proot
+
+    def test_prompt_injection_unaffected_by_revision(self):
+        """契约渲染不受修订影响：12 组 → 注入 8；占位符替换；新条款与既有
+        429 条款在渲染产物中共存。"""
+        items = [_item(f"i{i}", file=f"pkg{i}/mod.py") for i in range(12)]
+        prompt, proot = self._build(items)
+        try:
+            self.assertNotIn("{wave_cap}", prompt, "占位符应被替换")
+            self.assertIn("并发上限 8", prompt)
+            self.assertIn("**8**", prompt)
+            # 修订后的契约条款经模板注入进入渲染产物（每次派发从盘加载）
+            self.assertIn("波次提交前定向校验（MUST）", prompt)
+            self.assertIn("esbuild bundle + node 直跑", prompt)
+            self.assertIn("承重件是定向 esbuild bundle + node 直跑，不是 `tsc --noEmit`", prompt)
+            # 既有条款渲染不受修订影响
+            self.assertIn("429 记忆降档", prompt)
+            self.assertIn("MUST NOT 跑全量回归套件——回归由框架负责", prompt)
+        finally:
+            shutil.rmtree(str(proot), ignore_errors=True)
+
+    def test_prompt_injection_tiers_rendered(self):
+        """5 组 → 6；3 组 → 4：分档值逐档渲染。"""
+        for group_count, expected in ((5, 6), (3, 4)):
+            items = [
+                _item(f"i{i}", file=f"pkg{i}/mod.py") for i in range(group_count)
+            ]
+            prompt, proot = self._build(items)
+            try:
+                self.assertNotIn("{wave_cap}", prompt)
+                self.assertIn(f"并发上限 {expected}", prompt)
+            finally:
+                shutil.rmtree(str(proot), ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()
