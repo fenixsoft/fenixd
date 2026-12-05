@@ -657,6 +657,13 @@ class MainTreeStrayWipSweeper:
         self._tracked_registry_loaded = False
         self._tracked_persisted_payload: "str | None" = None
         self._tracked_persist_suppressed = False
+        # 升级条目认领核销的文件集回提取缓存（evo-stray-escalation-claim-
+        # closeout 1.1）：条目 id → 提取成功的文件集（frozenset）。升级条目
+        # 无结构化指纹字段，文件集只能按 evidence 文本回提取，解析成本随
+        # 盘点轮重复发生——命中结果按 id 进程内缓存（升级条目 evidence 落库
+        # 后不可变，缓存安全）；失败（空集）不缓存，evidence 后续修订下一
+        # 轮自动重试。仅服务 _claim_reconcile_locked 的 escalation 扫描段。
+        self._escalation_claim_files_cache: dict = {}
         # 静默窗抑制日志去重状态（1.2）：fp → (键, 计数, 上次留痕 ts)，
         # 形态对齐 _session_attr_dedup_log 三态（键＝路径排序文件集），
         # fp 键控独立槽（防多指纹互相抑制/误复位，与归因三态分槽同理）。
@@ -941,6 +948,18 @@ class MainTreeStrayWipSweeper:
         （handled_by=CLAIM_RESOLVE_BY，resolve_note 回填最近覆盖提交 SHA
         与转向话术）。git 纪律对齐既有 ``git -C`` 只读口径，不跨仓。
 
+        升级条目扫描段（evo-stray-escalation-claim-closeout 1.1）：同族
+        kind=escalation 记录纳入同一探测——升级条目无结构化指纹字段，文件
+        集经 evidence 文本回提取取得（复用同一单源提取器，存量回填路径），
+        命中经 AdminStore.auto_resolve_claim_escalation 收口
+        （handled_by=CLAIM_RESOLVE_ESCALATION_BY，resolve_note 附认领提交
+        SHA 与「标的物已消解」注记）。覆盖判定基线取升级条目自身 created
+        （认领提交早于升级条目创建的边缘形态保守失败→继续悬置，等于现状）。
+        回提取结果按条目 id 进程内缓存（``_escalation_claim_files_cache``，
+        失败不缓存以便 evidence 修订后重试）。孤儿处置组生效核查升级的
+        evidence 无文件清单，回提取自然失败保守跳过——fail-closed 人工
+        出口零变化。
+
         保守缺省（design D2）：文件集回提取失败 / created 不可解析 /
         git log 不可用 / store 不可读一律整流跳过（条目保留，行为等于
         现状）；部分入库或集合内仍脏逐位保留原状（升级节奏与人工队列
@@ -948,6 +967,7 @@ class MainTreeStrayWipSweeper:
         与本轮返回值。调用方（_sweep_locked）必须已持有主树锁。
         """
         from core.admin_store import (
+            ESCALATION,
             SIGNAL,
             AdminStore,
             stray_claim_fingerprint_files,
@@ -955,13 +975,7 @@ class MainTreeStrayWipSweeper:
 
         try:
             store = AdminStore(self.project_root, logger=None)
-            records = [
-                rec
-                for rec in store.read_all()
-                if rec.get("kind") == SIGNAL
-                and rec.get("signal_type") == SIGNAL_TYPE
-                and not rec.get("handled")
-            ]
+            records = store.read_all()
         except Exception:  # noqa: BLE001 — store 不可读按保守跳过，条目保留
             self._log(
                 "warning",
@@ -969,9 +983,24 @@ class MainTreeStrayWipSweeper:
                 "保守跳过，条目保留）",
             )
             return
+        signal_recs = [
+            rec
+            for rec in records
+            if rec.get("kind") == SIGNAL
+            and rec.get("signal_type") == SIGNAL_TYPE
+            and not rec.get("handled")
+        ]
+        escalation_recs = [
+            rec
+            for rec in records
+            if rec.get("kind") == ESCALATION
+            and rec.get("signal_type") == SIGNAL_TYPE
+            and not rec.get("handled")
+        ]
         candidates: list = []
+        esc_candidates: list = []
         probe_files: set = set()
-        for rec in records:
+        for rec in signal_recs:
             rid = rec.get("id")
             if not isinstance(rid, str) or not rid:
                 continue
@@ -985,7 +1014,22 @@ class MainTreeStrayWipSweeper:
                 continue
             candidates.append((rid, files, base))
             probe_files |= files
-        if not candidates:
+        for rec in escalation_recs:
+            rid = rec.get("id")
+            if not isinstance(rid, str) or not rid:
+                continue
+            files = self._escalation_claim_files(rid, rec,
+                                                 stray_claim_fingerprint_files)
+            if not files:
+                # 回提取失败保守跳过（同上；失败不缓存，evidence 修订后
+                # 下轮自动重试）。
+                continue
+            base = _iso_to_epoch(rec.get("created"))
+            if base is None:
+                continue
+            esc_candidates.append((rid, files, base))
+            probe_files |= files
+        if not candidates and not esc_candidates:
             return
         # 覆盖判定一问即答（design D1）：一次 git log 取回全部候选文件的
         # 触碰历史（多波覆盖＝多提交文件集并集覆盖，覆盖提交数不限）；
@@ -1007,12 +1051,14 @@ class MainTreeStrayWipSweeper:
             return
         commits = _parse_commit_files(log_out)
         dirty = _porcelain_dirty_paths(status_stdout)
-        resolutions: list = []
-        for rid, files, base in candidates:
+
+        def _claim_hit(files: set, base: float) -> str:
+            """两扫描段共用覆盖判定：集合干净且全部被基线后提交覆盖时返回
+            最近覆盖提交 SHA，否则返回空串（保守保留）。"""
             if files & dirty:
                 # 集合内仍有脏文件（含 untracked 出库散落形态）：逐位保留
                 # （spec「未入库或仍脏不核销」，防半处置假闭环）。
-                continue
+                return ""
             covered: set = set()
             latest_sha = ""
             for sha, cts, cfiles in commits:
@@ -1025,6 +1071,13 @@ class MainTreeStrayWipSweeper:
                     latest_sha = sha
             if not files <= covered:
                 # 任一文件未被基线后提交覆盖（部分入库）：保留原状。
+                return ""
+            return latest_sha
+
+        resolutions: list = []
+        for rid, files, base in candidates:
+            latest_sha = _claim_hit(files, base)
+            if not latest_sha:
                 continue
             resolutions.append(
                 {
@@ -1037,22 +1090,77 @@ class MainTreeStrayWipSweeper:
                     ),
                 }
             )
-        if not resolutions:
-            return
-        try:
-            resolved = store.auto_resolve_claim(SIGNAL_TYPE, resolutions)
-        except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
-            self._log(
-                "warning",
-                f"{SIGNAL_TYPE}: 认领核销写回失败（保守跳过，条目保留）",
+        esc_resolutions: list = []
+        for rid, files, base in esc_candidates:
+            latest_sha = _claim_hit(files, base)
+            if not latest_sha:
+                continue
+            esc_resolutions.append(
+                {
+                    "id": rid,
+                    "resolve_note": (
+                        f"标的物已消解: 指纹文件集({len(files)})已全部被条目"
+                        f"基线后提交覆盖（认领提交 {latest_sha}）；"
+                        "人工已以提交认领主树直改形态，请确认是否仍需"
+                        "建立 worktree 车道"
+                    ),
+                }
             )
-            return
-        if resolved:
-            self._log(
-                "info",
-                f"{SIGNAL_TYPE}: 认领核销 {resolved} 条已写回（指纹文件集"
-                f"全部入库且集合 clean，候选 {len(resolutions)} 条）",
-            )
+        if resolutions:
+            try:
+                resolved = store.auto_resolve_claim(SIGNAL_TYPE, resolutions)
+            except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
+                self._log(
+                    "warning",
+                    f"{SIGNAL_TYPE}: 认领核销写回失败（保守跳过，条目保留）",
+                )
+            else:
+                if resolved:
+                    self._log(
+                        "info",
+                        f"{SIGNAL_TYPE}: 认领核销 {resolved} 条已写回（指纹"
+                        f"文件集全部入库且集合 clean，候选 {len(resolutions)}"
+                        " 条）",
+                    )
+        if esc_resolutions:
+            try:
+                resolved_esc = store.auto_resolve_claim_escalation(
+                    SIGNAL_TYPE, esc_resolutions
+                )
+            except Exception:  # noqa: BLE001 — 核销写回失败不阻断盘点
+                self._log(
+                    "warning",
+                    f"{SIGNAL_TYPE}: 升级条目认领核销写回失败（保守跳过，"
+                    "条目保留）",
+                )
+            else:
+                if resolved_esc:
+                    self._log(
+                        "info",
+                        f"{SIGNAL_TYPE}: 升级条目认领核销 {resolved_esc} 条"
+                        "已写回（指纹文件集全部入库且集合 clean，候选 "
+                        f"{len(esc_resolutions)} 条）",
+                    )
+
+    def _escalation_claim_files(self, rid: str, rec: dict, extractor) -> frozenset:
+        """升级条目指纹文件集回提取（按条目 id 进程内缓存，失败不缓存）。
+
+        升级条目无结构化指纹字段，文件集只能按 evidence 文本回提取——
+        复用与 signal 扫描段同一单源提取器（``extractor``＝
+        admin_store.stray_claim_fingerprint_files，存量回填路径）。解析
+        成本随盘点轮重复发生，提取成功的结果按条目 id 缓存于
+        ``_escalation_claim_files_cache``（升级条目 evidence 落库后不可变，
+        缓存安全）；失败（空集）不缓存——evidence 后续修订后下一轮自动
+        重试。
+        """
+        cache = self._escalation_claim_files_cache
+        hit = cache.get(rid)
+        if hit is not None:
+            return hit
+        files = frozenset(str(p) for p in extractor(rec))
+        if files:
+            cache[rid] = files
+        return files
 
     def _tracked_sweep_locked(
         self, files: list, running_run_ids=()
