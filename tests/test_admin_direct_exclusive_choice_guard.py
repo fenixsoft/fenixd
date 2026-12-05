@@ -1,7 +1,7 @@
 """tests/test_admin_direct_exclusive_choice_guard.py — 直派通道人类专属裁决越界拦截。
 
 evo-block-admin-direct-exclusive-choice 2.1/2.2（含 1.4 人工通道零改动断言）：
-  1. 执行机器守卫（execute_choice_for_disposition 入口）：7 项人类专属
+  1. 执行机器守卫（execute_choice_for_disposition 入口）：9 项人类专属
      choice 全数拒绝（ok=false + skipped=true + error 含「人类拍板面专属」）
      且 execute_adjudication_choice 未被调用、ERROR 留痕；
      is_human_exclusive_choice strip 归一化成员判断；
@@ -173,7 +173,8 @@ class TestExecMachineGuard(_TempProjCase):
     """execute_choice_for_disposition 入口守卫：agent 通道 × 人类专属 choice。"""
 
     def test_all_excluded_choices_rejected_without_executor(self):
-        """7 项人类专属 choice 全数拒绝：ok=false + skipped=true + error 含
+        """9 项人类专属 choice 全数拒绝（集合迭代随
+        ADMIN_CHAIN_EXCLUDED_CHOICE_IDS 单源自动扩展）：ok=false + skipped=true + error 含
         「人类拍板面专属」，执行器零触达，ERROR 留痕。"""
         proot = _make_proot(self.tmpdir)
         for cid in sorted(ADMIN_CHAIN_EXCLUDED_CHOICE_IDS):
