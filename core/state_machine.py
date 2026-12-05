@@ -881,6 +881,20 @@ JUDGE_CAP_EXEMPT_MAX = 3
 LEGACY_DEGRADE_STREAK_FIELD = "_legacy_degrade_streak"
 LEGACY_DEGRADE_LAST_REASON_FIELD = "_legacy_degrade_last_reason"
 
+# ── 升级冻结在飞修复顺延计数（evo-add-freeze-inflight-repair-mutex）──────
+# 字段名单点定义（pm_engine.family 写侧 bump_counters 递增、fastlane
+# VERIFIED_RESET_FIELDS 与冻结写 extra_updates 清零，读侧 dashboard/STATE
+# 呈现消费）：升级闸门冻结落地前检测到在飞修复 run（impl 车道 bug-found
+# 打回链 impl run / code-fix 车道 fastlane run，双车道任一）时，本扫描周期
+# 不落地冻结并递增本字段（spec 级，持久化于 STATE 条目，对齐
+# _verify_fail_rounds 字段先例——实例/模块级计数已被证伪跨 spec 串扰）。
+# 语义为「连续顺延」轮次：连续顺延达上限（family.ESCALATION_FREEZE_DEFER_
+# MAX_ROUNDS=2）照常落地冻结且 error 注明「在飞修复等待超限」；清零点两处
+# ——冻结落地（正常/超限两路均随冻结写 extra_updates 原子复位，防跨
+# episode 残留污染后续「连续」判定）/ 验证通过落定（VERIFIED_RESET_FIELDS
+# 唯一归零点同语义：顺延后修复收敛的 episode 不留陈旧计数）。
+ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD = "_escalation_freeze_deferred_rounds"
+
 # ── inconclusive 重验轮的 judge 预算隔离（fix-env-exemption-exit-reachability
 # D3）────────────────────────────────────────────────────────────────
 # 字段名单点定义（pm_engine.verification 与 state_machine 共用，避免漂移）。
@@ -960,6 +974,8 @@ _NUMERIC_INTERNAL_FIELDS = frozenset({
     JUDGE_INCONCLUSIVE_DISPATCHES_FIELD,
     JUDGE_CAP_EXEMPT_USED_FIELD,
     LEGACY_DEGRADE_STREAK_FIELD,
+    # evo-add-freeze-inflight-repair-mutex：family 写侧 bump_counters 递增
+    ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD,
     JUDGE_RERUN_COUNT_FIELD,
     SCENARIO_REPAIR_EXHAUSTED_FIELD,
     JUDGE_REPAIR_CLAIMS_FIELD,
