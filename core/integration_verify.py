@@ -1199,15 +1199,18 @@ class IntegrationVerifyLane:
         """
         if self._spawn_fn is not None:
             return self._spawn_fn(prompt, self.round_timeout)
-        try:
-            from core.agent_runner.harness import (
-                ENV_MODE_CLEAN,
-                ClaudeAdapter,
-                OneShotCommunicateError,
-            )
-            from core.agent_runner.harness.one_shot import run_one_shot
-            from core.agent_runner.harness.protocol import SpawnRequest
+        # import 一律置于 try 之外：符号在 except 子句中引用，若在 try 内
+        # 导入失败，except 求值时名字未绑定，会把真实 ImportError 掩埋成
+        # UnboundLocalError（round 4 实证）。OneShotCommunicateError 定义于
+        # one_shot 模块（包 __init__ 未再导出）
+        from core.agent_runner.harness import ENV_MODE_CLEAN, ClaudeAdapter
+        from core.agent_runner.harness.one_shot import (
+            OneShotCommunicateError,
+            run_one_shot,
+        )
+        from core.agent_runner.harness.protocol import SpawnRequest
 
+        try:
             outcome = run_one_shot(
                 ClaudeAdapter(),
                 SpawnRequest(

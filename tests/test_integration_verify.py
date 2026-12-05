@@ -777,3 +777,26 @@ class TestContainerProjectMode:
         assert iv._compose_project_name("iv-a-b-1") == "iv-a-b-1"
         assert iv._compose_project_name("IV Spec.1") == "iv-spec-1"
         assert iv._compose_project_name("") == "iv-round"
+
+
+class TestSpawnAgentImportRobustness:
+    """_spawn_agent 的 import 必须置于 try 之外（round 4 回归）：
+
+    except OneShotCommunicateError 子句引用的符号若在 try 内导入失败，
+    求值时名字未绑定，真实 ImportError 会被掩埋成 UnboundLocalError。
+    """
+
+    def test_import_failure_surfaces_import_error(self, tmp_path, monkeypatch):
+        lane = iv.IntegrationVerifyLane(tmp_path)  # spawn_fn=None → 走 harness 路径
+        import builtins
+
+        real_import = builtins.__import__
+
+        def broken(name, *args, **kwargs):
+            if name.startswith("core.agent_runner.harness"):
+                raise ImportError("simulated harness missing")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", broken)
+        with pytest.raises(ImportError):
+            lane._spawn_agent("提示词", "spec-a", 1)
