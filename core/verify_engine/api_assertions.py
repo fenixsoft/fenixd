@@ -831,7 +831,17 @@ class ApiAssertionRunner:
                 f"某中段键为显式 null 时同样按此归因），无法与 expected 对比"
             )
         elif mode == "exact":
-            passed = actual == expected
+            # 类型一致性守卫：bool 与非 bool 跨类型判不等（True==1、
+            # True==1.0 的 Python 数值巧合是 JSON 类型语义下的假阳性
+            # 通道，口径对齐 _assert_status_code 的 invalid_actual/
+            # invalid_expected 与 sse_event_count/latency_under 的 bool
+            # 前置排除）；同为数值（int/float 均非 bool）保持既有 ==
+            # 语义（1 与 1.0 相等属 JSON 数值语义内的合理宽松，不额外
+            # 收紧）；其余类型（str/null/list/dict）维持 ==
+            if isinstance(actual, bool) != isinstance(expected, bool):
+                passed = False
+            else:
+                passed = actual == expected
         elif mode == "contains":
             # actual 不作 None 预折叠：路径命中显式 null 时经
             # _json_path_match_text 归一为 "null"，与证据侧 shown_actual 的
