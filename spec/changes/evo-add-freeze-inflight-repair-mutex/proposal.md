@@ -7,7 +7,7 @@
 - 2026-12-03 expand-help-docs-coverage-ux：code-fix-fastlane 04:58:25Z 受理修复并派发；bug-found 打回链 impl run（impl-…-1796274806-a1）05:13:26Z 启动在飞；05:26:59.654Z 升级闸门第 3 轮冻结机械落地（fenixd.log:861），05:26:59.988Z 终止在飞 impl run（fenixd.log:873；run 归档 frozen-terminated、run_metrics killed_without_cli_result(source=frozen)）。损失：impl 预算 used 3/6 事后人工重置清零（fenixd.log:1635 _budget_manual_reset_baseline:3, used:0）、同 spec fastlane 修复 run $13.76 未落地、恢复经 3 个 arbiter run + 人工解冻 + 整轮重派。
 - 2026-10-29 fenix-prototype：08:54:44 impl 派发 → 08:55:49 升级闸门冻结 → 同秒终止在飞 impl run（66 秒/7 turns，fenixd.log.3）——同根因跨日第二例。
 
-根因（已回源核实）：冻结分支（core/pm_engine/family.py:1440-1520）落地前仅做 _prewrite_guard 三查（脏值/已冻结/状态漂移，family.py:465-530），无任何「在飞 impl/code-fix 修复 run」检查；冻结落地即经 runner.py:9254-9265 frozen-terminated 链路击杀在飞子进程。
+根因（已回源核实）：冻结分支（core/pm_engine/family.py:1440-1520）落地前仅做 _prewrite_guard 三查（脏值/已冻结/状态漂移，family.py:465-530），无任何「在飞 impl/code-fix 修复 run」检查；冻结落地即经 frozen-terminated 终态链路击杀在飞子进程（写侧权威终态常量 `RUN_TERMINAL_EVENT_TYPES` 含 frozen-terminated，core/agent_runner/liveness.py:184-192；空壳击杀判定 core/pm_engine/escalation_chain.py:1640-1676；机制源出已归档 SPEC spec/archive/2026-09-25-add-freeze-stop-inflight-agents）。
 
 ## What Changes
 
@@ -26,6 +26,7 @@
 - tests/test_freeze_inflight_repair_mutex.py 新增行为测试。
 - 不改变冻结判据（fail_rounds≥3）与冻结后处置（停在飞、wip checkpoint 进度保全）；不改变 fastlane/impl 两车道自身的派发与受理逻辑。
 - 与在途 fix-verify-loop-convergence 互补（其治理打回前拒绝重派，本 SPEC 管冻结侧互斥）；与 evo-add-repair-claim-fingerprint-gate 的 _repair_dispatch_fingerprint 登记复用读取、不改其语义。
+- 范围外：env 阻塞冻结车道（core/pm_engine/verification/escalation.py，ENV_BLOCK_FREEZE_THRESHOLD 连续 2 轮 env 阻塞即冻结）存在同构的「冻结落地击杀在飞修复」风险，但其触发源为 infra/env 判定而非失败轮数升级，本 SPEC 不覆盖，留待后续独立 SPEC 评估。
 
 ## Docs Impact
 
