@@ -1,0 +1,75 @@
+# =============================================================================
+# .fenix/verify.yaml — 声明式验证契约
+# 起草：Administrator（spec=add-dsh-dashboard-bridge 验证环境阻塞（契约 serve
+# 缺失）：场景 kind 集含 api/cli/web，被测应用为「dsh web + 本仓库
+# fenix-dsh-dashboard-bridge 插件」实例。修正动作：补 serve/ready 段并扩
+# prepare，既有 prepare 段语义保留（cc-import 构建链）。
+#
+# 项目形态：dsh 第三方插件集仓库，交付物为插件包（cc-import、
+# fenix-dsh-dashboard-bridge；tsdown 构建 + vitest 单测）。api/web 场景的
+# 被测应用不是本仓库可独立服务的 HTTP 形态，而是「装入 dsh web 的插件」——
+# serve 段经 .fenix/verify-web-bridge.sh 在隔离 DSH_HOME（/root/.fenix-verify/
+# dsh-web-home，与生产 /root/.dsh 零交集、不用 /tmp——harness 对 /tmp 有
+# 不定期清扫）装配官方 web 模板 profile + 链接本仓库插件包 + loader insert
+# 条目，并 exec dsh web 于框架注入端口；ready 探针打 /fenix-dashboard/api/
+# projects——桥接反代的真实功能端点（上游 dashboard 默认 127.0.0.1:8787 须
+# 在场：tmux 常驻，由 Administrator dashboard 运维手册守护）。场景 origin 由
+# 验证引擎全量改写到本实例（BASE_URL 铁律），生产 dsh web（127.0.0.1:3080）
+# 不参与验证。
+#
+# regression 段：双插件包 vitest 全量回归（junit reporter 产出 XML）；
+# output 指向 bridge 套件（当前 spec 交付物），cc-import 套件先行执行、
+# 失败即 cmd 非零（两套件同为回归门）。
+# =============================================================================
+
+prepare:
+  - run: |
+      if [ ! -f cc-import/package.json ]; then
+        echo "[verify-contract] cc-import/ 插件包未落地，跳过构建（包本体缺失由验证场景直接暴露）"
+        exit 0
+      fi
+      pnpm --dir cc-import install
+      pnpm --dir cc-import run build
+  - run: |
+      pnpm --dir fenix-dsh-dashboard-bridge install --frozen-lockfile --prefer-offline
+      pnpm --dir fenix-dsh-dashboard-bridge run build
+  # 2026-11-12 admin（spec=add-session-advanced-search env 阻塞）：被测集新增
+  # fenix-dsh-session-advanced-search，装配链（verify-web-bridge.sh）与 prepare
+  # 构建步骤对称扩入；SAS 包声明 dsh.bundle.patch，prepare 后由 add 自动并入。
+  - run: |
+      pnpm --dir fenix-dsh-session-advanced-search install --frozen-lockfile --prefer-offline
+      pnpm --dir fenix-dsh-session-advanced-search run build
+  # 2026-12-03 admin（spec=add-float-maximize-and-session-resume env 阻塞）：
+  # 被测集新增 fenix-dsh-session-resume（纯宿主 tsdown 构建，lib/index.js 为
+  # 装配凭证——verify-web-bridge.sh 产物守卫与 fm-instance-assembly-checks
+  # 场景均断言之）；float-maximize 源文件即交付、无构建步骤，仅需 prepare
+  # 装配链 add（已在 verify-web-bridge.sh 2026-12-03 扩展注释登记）。
+  - run: |
+      pnpm --dir fenix-dsh-session-resume install --frozen-lockfile --prefer-offline
+      pnpm --dir fenix-dsh-session-resume run build
+  - run: bash .fenix/verify-web-bridge.sh prepare
+
+serve:
+  kind: command
+  cmd: bash .fenix/verify-web-bridge.sh serve {port}
+
+ready:
+  url: /fenix-dashboard/api/projects
+  expect: 200
+  # 2026-11-24 admin（spec=add-bridge-theme-channel）：120→240。serve 增设账户区
+  # 预热门（verify-web-bridge-warmup.py，握手交接前等 Account menu 按钮在场，
+  # 上限 FENIX_VERIFY_WARMUP_TIMEOUT_MS=120s）——ready 探针须经「boot(~5s)+
+  # 预热(≤120s)」才见代理 200，timeout 须覆盖两者总和留余量。
+  timeout: 240
+
+regression:
+  cmd: |
+    set -e
+    mkdir -p .fenix/regression
+    pnpm --dir cc-import install --frozen-lockfile --prefer-offline
+    pnpm --dir cc-import exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit-cc-import.xml"
+    pnpm --dir fenix-dsh-dashboard-bridge install --frozen-lockfile --prefer-offline
+    pnpm --dir fenix-dsh-dashboard-bridge exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit.xml"
+  output: .fenix/regression/junit.xml
+  format: junit
+  timeout_seconds: 1800
