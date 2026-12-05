@@ -321,3 +321,5 @@
 ## [2026-12-05 10:42 UTC+8] distill | evo-knowledge-anchor-inline-shorthand-resolution, evo-code-fix-no-test-system-exemption（第 2 轮，自动提交落库）
 ## [2026-12-05 10:48 UTC+8] distill | evo-untracked-stray-content-claim, evo-code-fix-wave-precommit-gate, evo-distill-retry-ledger-terminal-exit（第 1 轮，自动提交落库）
 ## [2026-12-05 10:52 UTC+8] distill | evo-alert-disposition-closure-linkage（第 1 轮，自动提交落库）
+## [2026-12-05 11:02 UTC+8] distill | evo-stray-escalation-claim-closeout（第 1 轮，自动提交落库）：同缺口兄弟 SPEC 撞车按 ADR-393 裁决弃用原始 delta（escalation 独立扫描+自身基线+handled=True 核销路线，代码零落库），交付语义重定向跟随降级全绿复核；stray-wip-claim-reconcile rev 3→4 仅补溯源与「认领探测无 escalation 独立核销出口」定写，索引/域表刷新盖戳
+## [2026-12-05 11:08 UTC+8] distill | evo-stray-escalation-claim-closeout（第 1 轮，自动提交落库）

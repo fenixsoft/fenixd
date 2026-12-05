@@ -1,7 +1,7 @@
 # 主树散件升级告警认领收口（signal 核销与 escalation 同步降级）
 
-<!-- knowledge: capability=stray-wip-claim-reconcile rev=3
-     sources=spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile,spec/changes/evo-stray-wip-escalation-claim-closeout,spec/changes/evo-alert-disposition-closure-linkage -->
+<!-- knowledge: capability=stray-wip-claim-reconcile rev=4
+     sources=spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile,spec/changes/evo-stray-wip-escalation-claim-closeout,spec/changes/evo-alert-disposition-closure-linkage,spec/changes/evo-stray-escalation-claim-closeout -->
 
 maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领主树直改形态后，周期盘点机械探测「指纹文件集全部入库」并自动核销悬置 signal 条目、同族 escalation 升级条目同步降级注写为已解待确认、aging 派生 disposition 痕迹经指纹链关联随批收口——终结「人工已处置但告警永久挂账、复发升级逐度空转消耗 admin run 处置预算、升级条目跨日悬挂占信号面」的悬置面。
 
@@ -30,7 +30,7 @@ maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领�
 
 ### escalation 条目跟随降级（判定跟随源 signal，不独立重判）
 
-- escalation 升级条目在本探测中只作跟随候选，**不独立判定**：判定主体恒为其源 signal 条目——指纹文件集与 created 基线均复用该 signal 条目。MUST NOT 按 escalation 自身 created 重判覆盖：升级发射晚于认领提交时（signal 挂起期间用户先提交、宽限期后才升级出条），覆盖提交早于 escalation 基线，重判将永不命中。
+- escalation 升级条目在本探测中只作跟随候选，**不独立判定**：判定主体恒为其源 signal 条目——指纹文件集与 created 基线均复用该 signal 条目。MUST NOT 按 escalation 自身 created 重判覆盖：升级发射晚于认领提交时（signal 挂起期间用户先提交、宽限期后才升级出条），覆盖提交早于 escalation 基线，重判将永不命中。认领探测中 escalation 无第二出口：不存在按自身 evidence 文件集独立判定覆盖、以 handled=True 认领核销写回的路径（本能力写回面仅 signal 核销与跟随降级两段）；升级条目的 handled=True 收口终态恒由人工确认或既有兜底链（处置 run 终态收口/链上签名收口）完成。
 - 跟随关联键＝evidence「指纹=」段 token（升级条目发射时逐字拷贝源 signal evidence，提取单点 `_stray_evidence_fp_token`）：本轮已判命中的 signal 条目按 token 记录最近覆盖提交 SHA（同 token 多命中取首个），同 token 的未处理 escalation 条目跟随降级。
 - 关联不上（token 缺失 / 对应 signal 未命中本轮判定）→ 逐位保留原状：同域多条 signal 部分命中时仅跟随已命中条目，未命中 signal 名下 escalation 保留，走既有升级路径与人工队列。
 - 降级注写「三写一保持」，写回单点 `AdminStore.demote_escalations_for_claim`：
@@ -67,3 +67,4 @@ maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领�
 - 2026-11-16 evo-add-stray-wip-claim-reconcile（spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile） — 新建本页：升级条目落库附结构化指纹清单；周期盘点挂认领探测（空集早退前插桩、全覆盖+集合 clean 判据）；存量 evidence 回提取；核销署名 auto-resolve-claim 与复发台账互斥
 - 2026-12-05 evo-stray-wip-escalation-claim-closeout（spec/changes/evo-stray-wip-escalation-claim-closeout） — 探测收集面扩至同族 escalation 条目（跟随源 signal 基线不独立重判、evidence 指纹 token 关联、降级注写三写一保持、handled 保持 False 已解待确认）；确定 escalation 条目认领收口跟随语义（ADR-393）
 - 2026-12-05 evo-alert-disposition-closure-linkage（spec/changes/evo-alert-disposition-closure-linkage/） — 候选收集面并入未处理 disposition（aging 痕经 alert_id→同族 escalation→指纹 token 跟随收口、不独立判定覆盖）；auto_resolve_claim kind 门对批内关联 id 放宽（注记含覆盖提交 SHA 与人工追认位）；废除「disposition 不属该收集面」边界，无 alert_id 的 admin 处置痕仍不纳入本探测
+- 2026-12-05 evo-stray-escalation-claim-closeout（spec/changes/evo-stray-escalation-claim-closeout/） — 同缺口并行立项撞车裁决落库：本 SPEC 原始 delta 的「escalation 独立扫描+自身 created 基线+handled=True 认领核销」路线按 ADR-393 裁决弃用（核心两文件整体取 main 跟随降级版本、分支专属测试删除），交付语义重定向为跟随降级全绿复核；规则段据核定写「认领探测无 escalation 独立核销出口」
