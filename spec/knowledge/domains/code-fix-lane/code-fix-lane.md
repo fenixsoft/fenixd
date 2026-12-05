@@ -1,7 +1,7 @@
 # 自动修复车道编排
 
-<!-- knowledge: capability=code-fix-lane rev=15
-     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss -->
+<!-- knowledge: capability=code-fix-lane rev=16
+     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss,spec/changes/evo-code-fix-no-test-system-exemption -->
 
 把代码审查落账的 `open` 缺陷条目按批自动修复、经回归门后合回主树的编排车道，由 daemon 内的编排检查点驱动。
 
@@ -56,9 +56,12 @@
 - salvage 留痕与保真：salvage 事件写进度 current 与 warning 日志双留痕；提交内容与工作区源码改动一致，gitignored 噪音（运行时产物等）不被卷入。
 - 真零改动维持拒合回：三元组任一不满足（尤其产物声明 `fixed` 但工作区干净，即声明与事实不符）时 MUST 维持 `no_effective_fix` 拒合回语义，MUST NOT 空提交凑数（空提交会把声明与事实不符的批白洗成 `resolved`）。
 
-### 回归契约缺失 fail-closed
-- 项目 `verify.yaml` 无有效 `regression` 段时不派批、不合回，按契约状态分流写信号（经 AdminStore，severity=major）：契约整体缺失（`contract is None`）→ `verify_contract_missing`（administrator 起草完整契约）；契约有效但缺 regression 段 → `verify_regression_missing`（administrator 仅补段，不得动 prepare/serve/ready）。
-- 两种缺失下进度均记 `phase=blocked`，`reason` 分别为 `regression_contract_missing` / `regression_section_missing`。
+### 回归契约缺失 fail-closed 与无测试体系豁免
+- 项目 `verify.yaml` 契约整体缺失（`contract is None`）时不派批、不合回，写 `verify_contract_missing` 信号（经 AdminStore，severity=major；administrator 起草完整契约），进度记 `phase=blocked`、`reason=regression_contract_missing`；信号写盘失败只留痕，不劫持 blocked 收尾。
+- 契约有效但缺 regression 段时先过无测试体系四探针（`_probe_test_system`，任一正向证据命中即「有测试体系」）：①package.json 可解析且 `scripts.test` 为非空字符串；②pyproject.toml 含 `[tool.pytest.ini_options]` 或 pytest 痕迹（依赖声明/配置），或根目录任一 `requirements*.txt` 含 pytest 痕迹；③go.mod 存在；④pom.xml 存在。缺文件/缺键/解析失败一律判否（要求正向证据，保守侧宁可维持 fail-closed 也不误豁免）；探针文件清单与 dashboard autodraft（regression_routes.py `_autodraft_prompt`）同口径，新组件不得自造第二套探测。
+- 四探针全否 = 项目无测试体系 → regression 段合法省略：不写信号、不置 blocked、不派批，进度记结案态（`running=False`、`phase=idle`、`reason=no_test_system`、`current` 携带人类可读说明）并 INFO 日志后提前退出检查点；MUST NOT 把 regression=None 透传进投递路径（批 worker 的 `run_regression` 以 RegressionSpec 为必需入参，None 不可运行）。项目补建测试体系并声明 regression 段后自动恢复，无需人工激活。
+- 任一探针命中（有测试体系）而缺 regression 段时维持 fail-closed：写 `verify_regression_missing` 信号（administrator 仅补段，不得动 prepare/serve/ready），进度记 `phase=blocked`、`reason=regression_section_missing`；信号写盘失败同上只留痕。
+- 豁免口边界：仅在契约成功加载且其余必填段有效、仅 regression 为 None 时生效；车道总开关（`admin.code_review_fix.enabled=false`）先于守卫返回，豁免口不与其冲突；信号在途去重门与周期 poll 节奏不受豁免影响。三组件对「无测试体系」同口径收敛：派批守卫结案、autodraft `no_test_system` marker 结案、周期回归 INFO 跳过同语义（regression 段合法省略，不告警不拒派）。
 - 起草完成后的下一轮 full scan 自动进入批次处理，不需人工再激活；不得回退框架专用脚本（如 `bin/run_full_suite.py`）作为通用项目的回归命令。
 
 ### 回归失败定向重试与丢弃
@@ -110,3 +113,4 @@
 - 2026-11-16 codefix-regression-gate-baseline-triage（spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md） — 新增「回归失败基线对照分诊」：批收尾回归失败先证归属再动手，基线对照 worktree（禁用归档导出）、零交集 diff、瞬态连跑定性三类判法与各自处置出口。
 - 2026-11-16 evo-fix-code-fix-merge-gate-marker-loss（spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss） — 修改本页：「零有效修复拒合回」改写为纯标记核查前置——fixed=0 且批内有提交的批先过合并门形态核查，纯标记批放行合回、混合批拒合回但强制留痕弃件凭证；判据/留痕/产物去向细则独立成页 code-fix-merge-gate。
 - 2026-11-24 code-fix-stale-regression-mapping-disposition（spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md） — 新增「滞后映射条目判别与处置」：regression-error 条目三步定真伪（junit 快照取证/时间线对账/当前树实测）、确认修复处置（fixed+fix_scope=test+分层归因禁冒领、禁全 skipped）与残余暴露面补强收敛。
+- 2026-12-05 evo-code-fix-no-test-system-exemption（spec/changes/evo-code-fix-no-test-system-exemption/） — 修改本页：「回归契约缺失 fail-closed」增无测试体系豁免口——regression 段缺失先过确定性四探针（与 autodraft 清单同口径），全否按 no_test_system 结案态提前退出（不写信号/不置 blocked/不派批），任一命中维持 fail-closed；守卫/autodraft/周期回归三组件口径收敛为一（动因：无测试体系项目每 30 分钟 poll 恒发信号，四轮各烧一个处置 run 合计 6.33 美元 133 turns 且结论一致，admin 项目级停用车道仅止损、重开即复发）

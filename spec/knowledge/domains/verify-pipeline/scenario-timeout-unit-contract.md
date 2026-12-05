@@ -1,6 +1,6 @@
 # 场景时长字段单位契约
 
-<!-- knowledge: capability=scenario-timeout-unit-contract rev=1 sources=spec/changes/evo-scenario-timeout-unit-contract -->
+<!-- knowledge: capability=scenario-timeout-unit-contract rev=1 sources=spec/archive/2026-12-05-evo-scenario-timeout-unit-contract -->
 
 场景步骤级时长字段（`timeout` / sse_connect `duration`）的单位与量级口径：全链以秒为唯一单位、共享同一上限常量，生成侧提示词显式承载约定，写前预校验按量级拦截并为毫秒误写提供换算嫌疑提示。
 
@@ -22,4 +22,4 @@
 
 ## 溯源
 
-- 2026-11-17 evo-scenario-timeout-unit-contract（spec/changes/evo-scenario-timeout-unit-contract/） — 新建本能力页：时长字段秒单位契约（planner-plan 提示词显式约定 + 与 `MAX_STEP_TIMEOUT` 常量的防漂移一致性守卫）、超上限报错的疑似毫秒换算嫌疑提示（值可被 1000 整除才附、运行层镜像文案不变）；量级上限与写前预校验闸门行为本身维持现状
+- 2026-11-17 evo-scenario-timeout-unit-contract（spec/archive/2026-12-05-evo-scenario-timeout-unit-contract/） — 新建本能力页：时长字段秒单位契约（planner-plan 提示词显式约定 + 与 `MAX_STEP_TIMEOUT` 常量的防漂移一致性守卫）、超上限报错的疑似毫秒换算嫌疑提示（值可被 1000 整除才附、运行层镜像文案不变）；量级上限与写前预校验闸门行为本身维持现状

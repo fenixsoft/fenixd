@@ -318,3 +318,4 @@
 ## [2026-12-05 10:18 UTC+8] distill | evo-add-plugin-regression-whitelist, evo-fix-knowledge-anchor-shorthand-resolution（第 2 轮，自动提交落库）
 ## [2026-12-05 10:24 UTC+8] distill | evo-add-api-stall-blindzone-closeout-signal, evo-add-run-terminal-artifact-salvage（第 1 轮，自动提交落库）
 ## [2026-12-05 10:32 UTC+8] distill | evo-escalation-terminal-supersede-coverage, evo-add-daemon-errors-provider-chain-exemption（第 1 轮，自动提交落库）
+## [2026-12-05 10:42 UTC+8] distill | evo-knowledge-anchor-inline-shorthand-resolution, evo-code-fix-no-test-system-exemption（第 2 轮，自动提交落库）
