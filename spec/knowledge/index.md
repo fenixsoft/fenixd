@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-12-05 10:15 UTC+8
+> 最后更新：2026-12-05 10:18 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -29,11 +29,11 @@
 | 2.5 | [code-review-lane](domains/code-review-lane/_domain.md) | 周期性代码审查车道：注册/调度（夜间静默窗跨窗顺延）、scope 两档、分片直写落盘、进度聚合与停滞看门狗。审查发现台账与质量分面（快照核销/三态分派）、发现转修复 SPEC 生成、全仓审查并发约束与 429 三层节流（缺省降档/跨 run 记忆折减/run 内记忆条款）与限流终局续跑、覆盖缺口终态降格与续审武装（批次计划声明收尾对账）、重启排水 checkpoint 旗标批边界响应与 writeoff 锚即时续审。实现期收尾 ocr 审查（异步车道 + join 门）及其配置调优。 | 20 | 2026-11-27 17:55 |
 | 2.6 | [code-fix-lane](domains/code-fix-lane/_domain.md) | 缺陷修复车道：两路激活与批循环编排、批内并行处置、批收尾回归门与失败明细映射。合并门纯标记放行与弃件留证、回归异常熔断与零失败面收口、修复批自愈重试预算分档、disabled 终态收口双面登记（告警+todo、判重与重触发窗口重置）。合回冲突定向救回、夜间静默窗投递守卫、审查发现分级修复节奏与链安全停车程序同在此域。 | 30 | 2026-11-27 17:55 |
 
-### 3 运行时与守护（7 域 · 139 能力）
+### 3 运行时与守护（7 域 · 140 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化。run 产物留存、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 20 | 2026-11-27 17:55 |
+| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化。run 产物留存与判死 run 终态产物保全捞回、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 21 | 2026-12-05 10:18 |
 | 3.2 | [harness-integration](domains/harness-integration/_domain.md) | 多 harness 接入：以进程边界为唯一接缝（SpawnSpec 进、归一化事件出），把「换 harness」收窄为「实现 adapter + 部署注册」。HarnessAdapter 协议与 claude 字节级平移、fenix-dsh Bundle 与 DshAdapter 事件投影、切换治理、dsh web 会话组织（分组判据/registry 写约束/归档 API 通道/会话流 append 闸）、dsh-web 重启对在飞会话 turn 的 dispose 语义与会话内自重启禁令，与 fenixd 侧会话自动卫生（确定性标题/run 终态多 attempt 全量归档）。run jsonl 以 claude stream-json 形状为唯一 canon；CLAUDE_PID watchdog 为显式豁免面。 | 9 | 2026-11-27 17:42 |
 | 3.3 | [run-resilience](domains/run-resilience/_domain.md) | 运行守护与失败韧性：超时监督与挂死判别、失败分类与错误归因降噪、失败计数与预算分档。运行清扫、重派循环治理、诚实退出收敛、状态写原子性与幂等、孤儿态探测（含纯归因停泊豁免）、纯归因停泊与恢复重派防重放、CLI 重试退避与环境阻塞止损。arbiter 车道故障分级（infra/judgment）与前置自检复位也在此域。 | 32 | 2026-11-16 23:57 |
 | 3.4 | [recovery-continuity](domains/recovery-continuity/_domain.md) | 中断恢复与续做：daemon 中断、停机与重启后的完整恢复链——现场保全、保留分支续做、存活核验、遗留处置。恢复监视告警、取消保持恢复与验证断点。 | 15 | 2026-11-17 08:43 |
@@ -46,7 +46,7 @@
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
 | 4.1 | [provider-models](domains/provider-models/_domain.md) | LLM provider 注册表与角色模型分配（含快速分配）、候选链与 failover（dispatch 环与八条 LLM 车道）、瞬断治理与熔断、限流配额重置感知与派发冻结。provider 引用校验与分配失效划界。计费配置、分级配置与设置界面的配置体系、Provider 手动健康检测。 | 22 | 2026-11-17 09:01 |
-| 4.2 | [cost-observability](domains/cost-observability/_domain.md) | run 成本采集与本地计价、预算与费控治理（token 预算三档告警、judge 近满额度压缩与收敛复验子集化）。延迟/进度/耗时观测（含单 run 停滞累计越线告警、车道级停滞日累计记账与阈值告警、停滞事件请求体积与逐停滞明细、扫描面含归档与对账自证）、run 记录流呈现可读性与产物保留策略。 | 15 | 2026-12-05 10:01 |
+| 4.2 | [cost-observability](domains/cost-observability/_domain.md) | run 成本采集与本地计价、预算与费控治理（token 预算三档告警、judge 近满额度压缩与收敛复验子集化）。延迟/进度/耗时观测（含单 run 停滞累计越线告警——判据纯函数单源、终态时长双源、可见性纯留痕与升级档受控重派划界、车道级停滞日累计记账与阈值告警、停滞事件请求体积与逐停滞明细、扫描面含归档与对账自证）、run 记录流呈现可读性与产物保留策略。 | 15 | 2026-12-05 10:18 |
 
 ### 5 前端交互（3 域 · 76 能力）
 

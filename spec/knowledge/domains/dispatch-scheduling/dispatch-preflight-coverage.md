@@ -1,7 +1,7 @@
 # 派发预检全车道覆盖（回落冻结与版本白名单）
 
 <!-- knowledge: capability=dispatch-preflight-coverage rev=2
-     sources=spec/changes/evo-provider-fallback-dispatch-gate,spec/changes/evo-repair-lane-credential-probe-fix,spec/changes/evo-lane-probe-steady-noise-governance -->
+     sources=spec/archive/2026-12-05-evo-provider-fallback-dispatch-gate,spec/changes/evo-repair-lane-credential-probe-fix,spec/changes/evo-lane-probe-steady-noise-governance -->
 
 车道派发前置检查的全车道一致性层：provider 预检探针覆盖回落角色（本地嗅探不可判定时降级试呼取证）、回落形态中注定死亡的派发在 spawn 前冻结拦截、探针观测面按稳态边沿降噪、dsh 版本白名单前置检查覆盖全部 agent 车道——同一环境缺陷在不同车道有一致的拦截命运，而非 spawn 后秒挂。
 
@@ -31,6 +31,6 @@
 
 ## 溯源
 
-- 2026-11-16 evo-provider-fallback-dispatch-gate（spec/changes/evo-provider-fallback-dispatch-gate/） — 新建本能力：probe② 扩展回落角色三值凭据判定（不再静默跳过）、回落首派发冻结与按角色单条告警（修订 add-harness-default-key-fallback「仅留痕不拦派发」裁定）、显式放行键兜底、版本白名单前置检查挂共享 spawn 前置段覆盖直调车道（DNS 连通预检排除维持不变）
+- 2026-11-16 evo-provider-fallback-dispatch-gate（spec/archive/2026-12-05-evo-provider-fallback-dispatch-gate/） — 新建本能力：probe② 扩展回落角色三值凭据判定（不再静默跳过）、回落首派发冻结与按角色单条告警（修订 add-harness-default-key-fallback「仅留痕不拦派发」裁定）、显式放行键兜底、版本白名单前置检查挂共享 spawn 前置段覆盖直调车道（DNS 连通预检排除维持不变）
 - 2026-11-27 evo-repair-lane-credential-probe-fix（spec/changes/evo-repair-lane-credential-probe-fix/） — 修订：默认链凭据嗅探不可判定时按 30 分钟 TTL 降级试呼取证（进程级共享单例、短超时、失败按 unhealthy fail-open，替代「纯本地检查不发 API 请求」的永久不可判定死路）、回落链凭据供给走 systemd.env ANTHROPIC_* 注入通道、lane_env 告警挂账超 24 小时 recommended_action 翻转为需人工升级（AdminStore update 就地改写、幂等）（动因：repair 车道凭据两级配置均缺显式链、探针纯本地判定 permanent indeterminable、告警挂账 62 小时「无需人工处置」话术与超时无升级通道形成死锁）
 - 2026-11-27 evo-lane-probe-steady-noise-governance（spec/changes/evo-lane-probe-steady-noise-governance/） — 修订：探针稳态边沿发射（同判三元全同不逐拍重打、每小时心跳带持续时长、形态漂移即新边沿）、双发射点一致（同判定拍至多一条 WARNING）、lane_env 告警同判稳态不重开闸（ensure_lane_env_alert 入口收口、update 改写路径放行）与正文承诺对齐实际生命周期（动因：CLI 默认档部署逐拍双发射点 WARNING 约 1.6MB/天挤占日志留存、人工 handled 后同判稳态三度重开假工单；判定结论与冻结闸拦截语义零改动）
