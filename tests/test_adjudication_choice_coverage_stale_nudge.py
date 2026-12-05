@@ -324,6 +324,9 @@ class TestCodeFixRegressionLaneGuard:
 
         _write_items(proot, {"a": _item("a")})
         _write_verify_yaml(proot, with_regression=False)  # 契约有效仅缺段
+        # 四探针正向证据（merge main 带入 no_test_system 豁免口，口径同
+        # test_code_fix.py）：探针命中才可达 lane marker 判读。
+        (proot / "requirements.txt").write_text("pytest\n", encoding="utf-8")
         runner = _FakeRunner(proot)
         orch = CodeFixOrchestrator(runner, proot, config=_CFG_ON, logger=None)
         return runner, orch
