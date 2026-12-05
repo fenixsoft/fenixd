@@ -206,7 +206,9 @@ class TestFailOpenOnAlertWriteFailure(_LinkageBase):
 
         real = AdminStore.close_alerts_for_deleted_spec
 
-        def boom(self_store, spec, resolve_note):
+        # evo-alert-disposition-closure-linkage 2.3：签名扩 handled_by 参数
+        # （软删除通道缺省 SPEC_SOFT_DELETED_BY，stub 随实际签名对齐）。
+        def boom(self_store, spec, resolve_note, handled_by=None):
             raise RuntimeError("simulated write refusal")
 
         AdminStore.close_alerts_for_deleted_spec = boom

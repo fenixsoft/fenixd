@@ -127,6 +127,25 @@ def archive_change(project_root: Path, name: str) -> dict:
         )
     result = {"from": str(change_dir), "to": str(moved)}
 
+    # 归档联动关闭关联告警（evo-alert-disposition-closure-linkage 2.3/R5，
+    # fail-open）：与 core 侧 archive_spec 成功路径同判据——spec 已归档后
+    # 关联 escalation/signal 告警失去可处置主体，按 spec 名联动关闭；归档
+    # 通道写独立注记与 SPEC_ARCHIVED_BY 署名（禁复用「已软删除」文案，与
+    # 软删除通道 SPEC_SOFT_DELETED_BY 区分）。core 从框架根导入（FRAMEWORK_
+    # ROOT 先例）；联动失败仅在返回 dict 追加告警字段，不阻断归档主流程。
+    ensure_framework_path()
+    try:
+        from core.admin_store import SPEC_ARCHIVED_BY, AdminStore
+
+        result["alerts_closed"] = AdminStore(project_root).close_alerts_for_deleted_spec(
+            name,
+            f"SPEC {name} 已归档（spec/archive/{moved.name}），关联告警联动关闭",
+            handled_by=SPEC_ARCHIVED_BY,
+        )
+    except Exception as e:  # fail-open：move 已成功，联动失败只降级为告警
+        result["alerts_closed"] = 0
+        result["alert_link_error"] = str(e)
+
     # 归档成功即迁出 STATE.md 条目（add-archive-state-migration 2.3/D3）：
     # 目录已移入 archive/ 后，把该 change 的 STATE.md 条目迁出至归档清单
     # .fenix/STATE.archive.md（archived_by=cli）。STATE 无条目（手工创建目录等）
@@ -236,6 +255,8 @@ def main():
             "rewrite_warning",
             "committed",
             "commit_warning",
+            "alerts_closed",
+            "alert_link_error",
         ):
             if key in result:
                 payload[key] = result[key]

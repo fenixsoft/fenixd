@@ -149,37 +149,67 @@ def _rollback_nested_archive_move(
     )
 
 
-def _close_linked_alerts(proot: Path, spec: str, result: dict) -> None:
-    """软删除成功后的告警联动（add-spec-softdelete-alert-linkage 1.2）。
+def _close_linked_alerts(proot: Path, spec: str, result: dict,
+                         channel: str = "soft-delete") -> None:
+    """软删除/归档成功后的告警联动（add-spec-softdelete-alert-linkage 1.2 +
+    evo-alert-disposition-closure-linkage 2.3/R5）。
 
     按 spec 名联动关闭 admin_alerts.json 中引用该 spec 的全部未处理告警
     （AdminStore.close_alerts_for_deleted_spec：escalation/signal 双 kind、
     排他锁内单次读改写、已 handled 条目逐位不动）——主体消失后这些告警
     失去可处置性，悬空会让告警推荐的 abandon 永久失败。
 
-    fail-open：告警写回失败（含 AdminStore 拒写、IO 异常）不使软删除失败、
-    不回滚目录迁移，只把失败说明落 ``alert_link_error`` 独立字段并 WARNING
-    留痕——顶层 ``error`` 是删除本体的既有失败语义键（``_exec_abandon`` 据其
-    判成功分类、删除端点据其报失败），被联动失败占用会把已成功的删除对两个
-    调用方反转成失败，重造本 SPEC 要消除的状态分裂。关闭条数如实携带于
-    ``alerts_closed``（零命中为 0，零写回）。
+    channel 区分两通道的注记与 handled_by（关闭谓词完全一致）：
+    - ``"soft-delete"``（缺省）：软删除通道，注记「已软删除」、署名
+      SPEC_SOFT_DELETED_BY（既有语义不变）；
+    - ``"archive"``：SPEC 归档通道（R5），注记「已归档（spec/archive/<目录>）」、
+      署名 SPEC_ARCHIVED_BY——两通道注记与署名 MUST 区分，审计不得把归档
+      误读为已软删除；归档通道去向取结果 dict 的 ``to``（归档目标路径，
+      archive_spec 成功形态无 archived/archive_path 键，直接复用软删除分支
+      会写出错误注记）。
 
-    resolve_note 按删除形态注记归档去向（spec.md Requirement 1 形态单源）：
-    目录迁移形态含归档目录名；目录缺失仅清状态形态如实注记无目录。
+    fail-open：告警写回失败（含 AdminStore 拒写、IO 异常）不使删除/归档
+    失败、不回滚目录迁移，只把失败说明落 ``alert_link_error`` 独立字段并
+    WARNING 留痕——顶层 ``error`` 是删除本体的既有失败语义键（
+    ``_exec_abandon`` 据其判成功分类、删除端点据其报失败），被联动失败占用
+    会把已成功的删除对两个调用方反转成失败，重造本 SPEC 要消除的状态分裂。
+    关闭条数如实携带于 ``alerts_closed``（零命中为 0，零写回）。
+
+    resolve_note 按通道与删除形态注记去向（spec.md Requirement 1 形态单源）：
+    软删除目录迁移形态含归档目录名；目录缺失仅清状态形态如实注记无目录；
+    归档通道含归档目录名。
     """
-    if result.get("archived"):
+    if channel == "archive":
+        to_path = str(result.get("to") or "")
+        archive_dir = Path(to_path).name if to_path else ""
         note = (
-            f"SPEC {spec} 已软删除"
-            f"（归档至 spec/archive/{Path(result['archive_path']).name}），"
-            "关联告警联动关闭"
+            f"SPEC {spec} 已归档"
+            + (f"（spec/archive/{archive_dir}）" if archive_dir else "")
+            + "，关联告警联动关闭"
         )
+        handled_by = "spec-archived"
     else:
-        note = f"SPEC {spec} 已软删除（无目录，仅清理状态登记），关联告警联动关闭"
+        if result.get("archived"):
+            note = (
+                f"SPEC {spec} 已软删除"
+                f"（归档至 spec/archive/{Path(result['archive_path']).name}），"
+                "关联告警联动关闭"
+            )
+        else:
+            note = f"SPEC {spec} 已软删除（无目录，仅清理状态登记），关联告警联动关闭"
+        handled_by = "spec-softdeleted"
     try:
+        from core.admin_store import SPEC_ARCHIVED_BY, SPEC_SOFT_DELETED_BY
+
+        # 通道→署名常量对账（导入成功即与 store 单源一致；import 失败走
+        # 下方 except 的 fail-open 分支）。
+        handled_by = (
+            SPEC_ARCHIVED_BY if channel == "archive" else SPEC_SOFT_DELETED_BY
+        )
         from core.admin_store import AdminStore
 
         result["alerts_closed"] = AdminStore(proot).close_alerts_for_deleted_spec(
-            spec, note
+            spec, note, handled_by=handled_by
         )
     except Exception as e:  # noqa: BLE001 — 联动失败不阻断删除本体（fail-open）
         result["alerts_closed"] = 0
@@ -187,7 +217,7 @@ def _close_linked_alerts(proot: Path, spec: str, result: dict) -> None:
         _archive_log(
             None,
             "warning",
-            f"软删除告警联动关闭失败（删除本体不受影响，spec={spec}）: "
+            f"告警联动关闭失败（删除/归档本体不受影响，spec={spec}）: "
             f"{type(e).__name__}: {e}",
         )
 
@@ -847,6 +877,14 @@ def archive_spec(
     # 溯源单点）。孤儿形态不写 STATE/清单条目（design 决策 6），其「台账」
     # 即本字段 + 调用方 _archive_log 的 info 留痕。
     result["archived_by"] = archived_by
+    # 归档联动关闭关联告警（evo-alert-disposition-closure-linkage 2.3/R5，
+    # fail-open）：镜像 abandon（软删除）通道既有语义扩展到 archive 通道——
+    # spec 已归档（终态迁出）后关联 escalation/signal 告警失去可处置性；
+    # 归档通道写独立注记与 SPEC_ARCHIVED_BY 署名，禁复用「已软删除」文案
+    # （channel 参数区分，见 _close_linked_alerts）。所有成功路径共用本入口
+    # （daemon 自动归档 / 界面归档 / 孤儿接管），孤儿形态同判据接入（关联
+    # 告警引用的 spec 目录已迁出，处置性同样消失）。
+    _close_linked_alerts(proot, spec_name, result, channel="archive")
     # 归档成功即迁出（add-archive-state-migration D3）：目录已移入 archive/，
     # 立即把 STATE.md 条目迁出至归档清单。迁出失败降级为 evict_warning——
     # 不回滚目录移动、不改 ok 语义；条目留在 STATE.md 等待存量回填下一轮迁出。
