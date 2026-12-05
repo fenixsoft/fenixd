@@ -1,4 +1,4 @@
-<!-- knowledge: capability=ui-theme rev=6 sources=spec/archive/2026-09-02-add-dashboard-theme-switch,spec/changes/add-dashboard-dark-theme,spec/changes/fix-dashboard-dark-theme-ui-defects,spec/knowledge/_inbox/done/prolayout-scope-seed-and-hot-swap-traps.md,spec/knowledge/_inbox/done/antd-v6-modal-portal-theme-trap.md -->
+<!-- knowledge: capability=ui-theme rev=6 sources=spec/archive/2026-09-02-add-dashboard-theme-switch,spec/archive/2026-12-05-add-dashboard-dark-theme,spec/changes/fix-dashboard-dark-theme-ui-defects,spec/knowledge/_inbox/done/prolayout-scope-seed-and-hot-swap-traps.md,spec/knowledge/_inbox/done/antd-v6-modal-portal-theme-trap.md -->
 
 # 界面主题（浅/深双档）
 
@@ -35,7 +35,7 @@ Dashboard 的浅/深双主题能力：三档偏好状态机、首帧防闪烁、
 ## 溯源
 
 - 2026-09-02 add-dashboard-theme-switch（spec/archive/2026-09-02-add-dashboard-theme-switch） — v1 黑白双主题（`data-theme` + CSS 变量 + 缺省深色），随 v1 面板退役
-- 2026-11-24 add-dashboard-dark-theme（spec/changes/add-dashboard-dark-theme/） — 现产规则重写：三档偏好缺省跟随系统、theme.ts 浅/深双 token 族（深色值翻译表）、首帧防闪烁 headScripts、嵌入跟随 iframe 侧契约（URL theme 参数 + postMessage + 控件锁定）、global.less `--fenix-*` 变量双档收敛
+- 2026-11-24 add-dashboard-dark-theme（spec/archive/2026-12-05-add-dashboard-dark-theme/） — 现产规则重写：三档偏好缺省跟随系统、theme.ts 浅/深双 token 族（深色值翻译表）、首帧防闪烁 headScripts、嵌入跟随 iframe 侧契约（URL theme 参数 + postMessage + 控件锁定）、global.less `--fenix-*` 变量双档收敛
 - 2026-11-25 fix-dashboard-dark-theme-ui-defects（spec/changes/fix-dashboard-dark-theme-ui-defects/） — 深档验收缺陷修复收口：ProLayout 主色族 scope 按档切双通道（runtime settings 覆写 + 布局 token 双保险 + 组件级显式 token 保险层）、反墨档扩展至勾选符号/单选圆点 colorWhite、时间轴磁贴整卡双档 token、次级文本深档双源校准 #adb2b8；随分支合入原地指令：顶栏主题切换图标 standalone 常驻（embed 不渲染）与概览统计卡次级灰 useDimColor 双档化
 - 2026-11-27 prolayout-scope-seed-and-hot-swap-traps（spec/knowledge/_inbox/done/prolayout-scope-seed-and-hot-swap-traps.md） — 折叠交互结论三项：侧栏 Menu 选中底「内层 scope + 白/黑种子须显式给值」双保险（dshLayoutTokenDark.sider.colorBgMenuItemSelected + global.less 压内联，commit d9daee94d）、切档 Fragment key={scheme} 重挂整跑运行时布局配置（取代原「热切换窗口由根主题重渲染兜底」表述，commit d9daee94d）、.ant-pro-layout-bg-list 首挂冻结装饰层深档压内联与「body 涂红反证」取证法（commit c3227a8c2）
 - 2026-11-27 antd-v6-modal-portal-theme-trap（spec/knowledge/_inbox/done/antd-v6-modal-portal-theme-trap.md） — 折叠交互结论：Agent 运行记录 pane/弹窗跟随主题不设亮锁（废「亮锁 ConfigProvider 包 Modal」口径）、antd v6 Modal portal 主题作用域陷阱与 styles 语义键（content→container 改名）亮锁配方、claude-msg pane/portal 双档变量组与 prose 深档覆盖、原生 button 底色防御、处置链横线 --fenix-chain-* 双档
