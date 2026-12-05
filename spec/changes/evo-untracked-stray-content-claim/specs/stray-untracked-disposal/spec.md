@@ -9,7 +9,7 @@
 #### Scenario: 认领后同路径退出盘点
 
 - **WHEN** 对 escalated 告警执行 claim_register_untracked_stray
-- **THEN** registry 写入 claimed_dirs 分区条目并产生独立留痕提交，resolve_note 载 registry 变更与提交 SHA；其后的周期盘点对该目录前缀剔除计数并注记 evidence
+- **THEN** registry 写入 claimed_dirs 分区条目（路径前缀/claimed_by/claimed_at），resolve_note 载 registry 变更详情；认领零 git 写、零 .gitignore 追加、不触碰内容文件本体（审计留痕=registry 条目+resolve_note）；其后的周期盘点对该目录前缀剔除计数并注记 evidence
 
 #### Scenario: 认领通道限于 escalated
 
