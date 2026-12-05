@@ -1508,6 +1508,33 @@ def _dangling_plugin_links(profiles_dir: Path) -> "list[str]":
     return out
 
 
+def _expected_root_in_use(expected_root: Path, profiles_dir: Path,
+                          framework_root: Path) -> bool:
+    """探测同名同 tag 残根是否仍被任一 profile 引用（清单 link + 实物链两层）。
+
+    逐 profile lagging 语义（caa37309d40a）下，expected_new_root 残根可能已被
+    部分 profile 引用（上轮重注册 A 成功/B 失败后本轮重下同 tag）：先
+    _rmtree 会把在用 profile 的链接目标整目录删除，就位 rename 失败（如
+    Windows 目录被桌面版占用）即插件链接永久悬空（code-review 3cd725c16c17）。
+    清单与实物两层都查——清单前移实物滞后（pnpm install 未跑成）或反向脱节
+    都可能单独在场上出现（同 _physical_plugin_roots 的双层动机）。清单层复用
+    _profile_fenix_links：以残根为 old_plugins_root 入参，指向残根之下的
+    link 归入 rebind 桶、非空即被引用。
+    """
+    expected = Path(expected_root).resolve()
+    try:
+        profile_dirs = [p for p in Path(profiles_dir).iterdir() if p.is_dir()]
+    except OSError:
+        profile_dirs = []
+    for prof in profile_dirs:
+        if _profile_fenix_links(prof, expected, framework_root)["rebind"]:
+            return True
+    for root in _physical_plugin_roots(profiles_dir):
+        if _is_under(Path(root), expected):
+            return True
+    return False
+
+
 def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
     """插件更新分支（2.6）：zip 校验 → 同级新目录 → 逐 profile 重注册 → exports 验证。
 
@@ -1605,15 +1632,46 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
             new_parent / f"plugins-staging-{time.strftime('%Y%m%d-%H%M%S')}")
         expected_new_root = new_parent / f"dsh-plugins-{release.tag_name}"
         if new_root != expected_new_root:
+            stale_sidecar = None
             if expected_new_root.exists():
                 # 幂等：上次编排可能已在「就位完成、重注册失败」处中断——同名
-                # 同 tag 新目录已残留在盘而 profiles 仍链旧根，直接 rename 会因
-                # 目标已存在确定性失败；先清理残根再就位（新内容经 sha256 强校验）
-                _rmtree(expected_new_root)
+                # 同 tag 新目录已残留在盘，直接 rename 会因目标已存在确定性
+                # 失败。但逐 profile lagging 语义下残根可能已被部分 profile 的
+                # 清单 link 或 node_modules 实物链引用：先 _rmtree 会把在用
+                # profile 的链接目标整目录删除，就位 rename 失败即插件链接
+                # 永久悬空、重启插件全失效——与下方旧根清理特意跳过
+                # old_root == expected_new_root 的口径自相矛盾
+                # （code-review 3cd725c16c17）。被引用时改为 rename 让位再就位：
+                # 就位成功后回收让位目录，就位失败原样归还放弃本轮，消除先删
+                # 后置的悬空窗口；无引用（profiles 仍链旧根的原幂等形态）才走
+                # _rmtree（新内容经 sha256 强校验）。
+                if _expected_root_in_use(expected_new_root, profiles_dir,
+                                         ctx.framework_root):
+                    stale_sidecar = new_parent / (
+                        f"plugins-stale-{time.strftime('%Y%m%d-%H%M%S')}")
+                    try:
+                        os.rename(expected_new_root, stale_sidecar)
+                    except OSError as e:
+                        raise ApplyError(
+                            "plugins",
+                            f"插件残根让位失败（保留原目录，放弃本轮就位）: {e}",
+                        ) from e
+                else:
+                    _rmtree(expected_new_root)
             try:
                 os.rename(new_root, expected_new_root)
             except OSError as e:
+                if stale_sidecar is not None:
+                    # 就位失败：让位目录原样归还在用链接的目标位（归还失败时
+                    # 残根以 plugins-stale-* 形态滞留、链接仍有效，不在
+                    # staging 清理 glob 内，等下轮重下或人工处置）
+                    try:
+                        os.rename(stale_sidecar, expected_new_root)
+                    except OSError:
+                        pass
                 raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
+            if stale_sidecar is not None:
+                _rmtree(stale_sidecar)
     except Exception:
         # 解压/就位失败：plugins-staging-* 残留先回收再上抛（半截 staging 不在
         # recover_interrupted 接管名单内、无自愈，反复失败线性累积占盘——
@@ -2253,15 +2311,18 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
             for stale in sorted(ctx.framework_root.parent.glob(
                     "fenixd-update-staging-*")):
                 _rmtree(stale)
-        if fw_error or plugins_error:
-            # 失败收口：update/downloads 下载暂存一并回收（本轮 + 崩溃残留轮）
-            # ——两侧失败路径原本只清 staging，半截归档/校验失败空目录按失败
-            # 次数线性累积占盘且无天龄兜底；apply.lock 串行化编排，盘面上
-            # 不存在并发消费方（code-review c3cb1f048bd8）
-            downloads_root = Path(ctx.update_dir) / "downloads"
-            if downloads_root.is_dir():
-                for stale in sorted(downloads_root.iterdir()):
-                    _rmtree(stale)
+        # 终态统一回收 update/downloads 下载暂存（本轮 + 崩溃残留轮；成功与
+        # 失败路径都执行——code-review 79a0e3f76b01：原仅挂失败分支，编排
+        # 进程下载中途被硬杀（SIGKILL/断电）留下半截归档目录后，下一次编排
+        # 成功收口则残留目录再无任何清理通道，崩溃与成功反复交替按次数线性
+        # 累积占盘；两侧成功路径各自只删本轮 downloads_dir，接管不到前序崩溃
+        # 轮。此时两侧编排已收口、本轮 downloads_dir 均已各自回收，盘面上仅
+        # 剩崩溃残留轮；apply.lock 串行化编排，不存在并发消费方
+        # （code-review c3cb1f048bd8 动机保持））
+        downloads_root = Path(ctx.update_dir) / "downloads"
+        if downloads_root.is_dir():
+            for stale in sorted(downloads_root.iterdir()):
+                _rmtree(stale)
 
         finished = _utcnow_iso()
         stages = list(ctx.stages)
