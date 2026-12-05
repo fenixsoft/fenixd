@@ -1,4 +1,4 @@
-<!-- knowledge: capability=delivery-push-integrity rev=1 sources=spec/changes/evo-wrapup-push-branch-guard -->
+<!-- knowledge: capability=delivery-push-integrity rev=1 sources=spec/archive/2026-12-05-evo-wrapup-push-branch-guard -->
 
 # 推送交付完整性守护
 
@@ -20,4 +20,4 @@ done→pushed 收尾推送的交付完整性守护层：推送目标锁定实际
 
 ## 溯源
 
-- 2026-11-17 evo-wrapup-push-branch-guard（spec/changes/evo-wrapup-push-branch-guard/） — 新增本能力：推送成功判据从 returncode==0 升级为远端 tip 前进断言（up-to-date 空转不再计成功、不进退避、单条告警）、daemon 启动基分支领先对账、残痕回填兜底清痕基分支去硬编码、遗留「main」表述清理；分支解析机制由 push-git-env-precheck 承载，本能力仅行为级守护。动因：cloud-phone 项目检出 master，7 次「Main push succeeded」中 5 次为 up-to-date 空转、STATE 全标 pushed 而 origin/main 缺 95 提交的静默交付悬置
+- 2026-11-17 evo-wrapup-push-branch-guard（spec/archive/2026-12-05-evo-wrapup-push-branch-guard/） — 新增本能力：推送成功判据从 returncode==0 升级为远端 tip 前进断言（up-to-date 空转不再计成功、不进退避、单条告警）、daemon 启动基分支领先对账、残痕回填兜底清痕基分支去硬编码、遗留「main」表述清理；分支解析机制由 push-git-env-precheck 承载，本能力仅行为级守护。动因：cloud-phone 项目检出 master，7 次「Main push succeeded」中 5 次为 up-to-date 空转、STATE 全标 pushed 而 origin/main 缺 95 提交的静默交付悬置

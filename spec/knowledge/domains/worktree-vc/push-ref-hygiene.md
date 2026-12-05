@@ -1,4 +1,4 @@
-<!-- knowledge: capability=push-ref-hygiene rev=4 sources=spec/archive/2026-09-02-fix-push-ref-lifecycle,spec/knowledge/_inbox/done/v014-windows-write-path-hardening.md,spec/archive/2026-12-04-evo-add-push-git-env-precheck,spec/changes/evo-wrapup-push-branch-guard -->
+<!-- knowledge: capability=push-ref-hygiene rev=4 sources=spec/archive/2026-09-02-fix-push-ref-lifecycle,spec/knowledge/_inbox/done/v014-windows-write-path-hardening.md,spec/archive/2026-12-04-evo-add-push-git-env-precheck,spec/archive/2026-12-05-evo-wrapup-push-branch-guard -->
 
 # 推送引用生命周期卫生
 
@@ -19,4 +19,4 @@ done→pushed 自动推送的引用纪律：目标分支为主交付物、分支
 - 2026-09-02 fix-push-ref-lifecycle（spec/archive/2026-09-02-fix-push-ref-lifecycle） — 固化 main 成功判据与非 fast-forward 拒绝 force、ls-remote 去重与本地分支缺席跳过、指数退避与 push_failed 困境信号、终态残痕幂等回填清理
 - 2026-11-16 v014-windows-write-path-hardening（spec/knowledge/_inbox/done/v014-windows-write-path-hardening.md） — 新增退避键缺省日志分级规则（未配置 DEBUG 静默、非 None 非法形态保留 WARNING）与无 remote 验收仓库 push_failed 属预期判读（status 保持 done、problems 不计数、配 origin 消除）
 - 2026-11-16 evo-add-push-git-env-precheck（spec/archive/2026-12-04-evo-add-push-git-env-precheck/） — 无 remote 仓库行为改道推送前环境预检 N/A 终局短路（废除「退避耗尽写 error 并发 push_failed」旧形态），推送目标分支去硬编码（`pm.push.target_branch` 优先+当前分支探测）；预检与续推审批门细节落新增能力页 push-git-env-precheck
-- 2026-11-17 evo-wrapup-push-branch-guard（spec/changes/evo-wrapup-push-branch-guard/） — 目标分支成功判据从 push 命令执行成功升级为远端 tip 前进断言（push 后远端 tip 未前进的空转不再计成功）；断言细节、空转告警与启动领先对账落新增能力页 delivery-push-integrity
+- 2026-11-17 evo-wrapup-push-branch-guard（spec/archive/2026-12-05-evo-wrapup-push-branch-guard/） — 目标分支成功判据从 push 命令执行成功升级为远端 tip 前进断言（push 后远端 tip 未前进的空转不再计成功）；断言细节、空转告警与启动领先对账落新增能力页 delivery-push-integrity
