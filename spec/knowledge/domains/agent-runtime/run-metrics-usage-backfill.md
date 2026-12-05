@@ -22,4 +22,4 @@ run 终态落盘 run_metrics 时，对「网关逐消息不回传用量」的 ru
 
 ## 溯源
 
-- 2026-11-17 evo-text-turn-inflation-response（spec/changes/evo-text-turn-inflation-response/） — 新增本页：纯文本轮离群响应端交付之一，逐消息用量全零（网关逐消息不回传 usage、真实用量仅在 result 事件）时终态 metrics 落盘收尾块从 last_result 终局回填并落 usage_source 来源标注
+- 2026-11-17 evo-text-turn-inflation-response（spec/archive/2026-12-05-evo-text-turn-inflation-response/） — 新增本页：纯文本轮离群响应端交付之一，逐消息用量全零（网关逐消息不回传 usage、真实用量仅在 result 事件）时终态 metrics 落盘收尾块从 last_result 终局回填并落 usage_source 来源标注
