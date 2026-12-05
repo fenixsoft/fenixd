@@ -253,6 +253,21 @@ _VERIFY_POSITIVE_INT_WARNED = set()
 # 同一坏点只在首次告警；去重只作用于日志、回退缺省行为不变。
 _CONFIG_READER_WARNED = set()
 
+# 上述模块级去重集合的统一容量兜底（code-review item 1e762123c512，收敛
+# code_review.py _WARN_ONCE_KEYS / _WARN_ONCE_KEYS_MAX 同款装置）：集合键含
+# repr(脏值)，持续写入不同脏值可无界增长——长驻 daemon 30s 热更新下集合
+# 只增不清（reset_stuck_threshold_state 仅测试/重启隔离时清理）。键空间
+# 正常有限（键路径 × 脏值形态），仍设上限整体清空兜底，防异常输入把集合
+# 撑爆；清空后至多重放一轮告警，可接受。
+_WARN_ONCE_KEYS_MAX = 512
+
+
+def _dedup_warn_add(store: set, key) -> None:
+    """去重集合登记单源：达容量上限整体清空兜底（至多重放一轮告警）。"""
+    if len(store) >= _WARN_ONCE_KEYS_MAX:
+        store.clear()
+    store.add(key)
+
 
 def strict_bool(value, default: bool) -> bool:
     """配置开关的严格布尔归一（code-review item 042dca2bc78d）。
@@ -274,16 +289,28 @@ def strict_bool(value, default: bool) -> bool:
     return default
 
 
-def deep_merge(base: dict, override: dict) -> dict:
+# 深合并递归深度防线（code-review item c20baaa9db44）：用户级与项目级配置在
+# 同一键路径同时含 YAML 锚点自引用 dict（如 ``a: &x {k: *x}``）时，递归分支
+# 互相咬合无限展开——单侧循环可被 deepcopy memo 兜住终止，双侧同路径循环才会
+# 触发。正常配置嵌套远达不到该深度；超限抛 ValueError，由 resolve_config 按
+# _load_optional_yaml 同款降级兜底，不击穿「解析失败不中断加载/热更新」契约。
+_DEEP_MERGE_MAX_DEPTH = 100
+
+
+def deep_merge(base: dict, override: dict, _depth: int = 0) -> dict:
     """深度合并两个配置 dict，返回新 dict（不修改入参）。
 
     规则：两值均为 dict → 递归合并（override 优先）；否则（标量 / list / None）
     → override 整体替换 base。用户级配置为基础、项目级配置为覆盖。
     """
+    if _depth > _DEEP_MERGE_MAX_DEPTH:
+        raise ValueError(
+            "deep_merge 嵌套超过 %d 层（疑似配置循环引用）" % _DEEP_MERGE_MAX_DEPTH
+        )
     result = copy.deepcopy(base)
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = deep_merge(result[key], value)
+            result[key] = deep_merge(result[key], value, _depth + 1)
         else:
             result[key] = copy.deepcopy(value)
     return result
@@ -896,7 +923,7 @@ class ConfigLoader:
         """
         dedup_key = repr(raw)
         if dedup_key not in _TRANSIENT_BACKOFF_FALLBACK_WARNED:
-            _TRANSIENT_BACKOFF_FALLBACK_WARNED.add(dedup_key)
+            _dedup_warn_add(_TRANSIENT_BACKOFF_FALLBACK_WARNED, dedup_key)
             _logger.warning(
                 "agents.transient_backoff_schedule 非法（应为逗号分隔正整数"
                 "序列字符串或其列表）：%r，回退缺省 %s",
@@ -1108,7 +1135,18 @@ class ConfigLoader:
         if cls._optional_config_present(proj_path):
             proj = cls._load_optional_yaml(proj_path, "项目级")
 
-        effective = deep_merge(user, proj)
+        try:
+            effective = deep_merge(user, proj)
+        except (ValueError, RecursionError) as e:
+            # merge 阶段病态输入（双侧同键路径锚点循环引用，c20baaa9db44）按
+            # _load_optional_yaml 同款降级：ERROR 留痕（不回显配置内容），
+            # 项目级覆盖按空 dict 兜底（等价 deep_merge(user, {})），保留已
+            # 解析成功的用户级，兑现「解析失败不中断加载」契约。
+            _logger.error(
+                "配置深合并失败，项目级覆盖按空配置处理: (%s: %s)",
+                type(e).__name__, e,
+            )
+            effective = copy.deepcopy(user)
 
         # 补全项目身份：仅项目级显式定义的 project.name 生效；否则用项目根目录名
         project = effective.get("project")
@@ -1491,7 +1529,7 @@ class ConfigLoader:
             dedup_key = (key, type(seg).__name__)
             if dedup_key in _SEGMENT_DIRTY_WARNED:
                 return {}
-            _SEGMENT_DIRTY_WARNED.add(dedup_key)
+            _dedup_warn_add(_SEGMENT_DIRTY_WARNED, dedup_key)
             _logger.error(
                 "config.%s 整段非 dict（%s），该段已忽略、按空段降级；其余配置照常生效",
                 key,
@@ -1520,7 +1558,7 @@ class ConfigLoader:
             # 前缀与顶层段键空间区分。
             dedup_key = (f"admin.{key}", type(seg).__name__)
             if dedup_key not in _SEGMENT_DIRTY_WARNED:
-                _SEGMENT_DIRTY_WARNED.add(dedup_key)
+                _dedup_warn_add(_SEGMENT_DIRTY_WARNED, dedup_key)
                 _logger.error(
                     "config.admin.%s 子段非 dict（%s），该段已忽略、按空段降级；"
                     "其余配置照常生效",
@@ -1545,7 +1583,7 @@ class ConfigLoader:
         dedup_key = (key, repr(value))
         if dedup_key in _CONFIG_READER_WARNED:
             return
-        _CONFIG_READER_WARNED.add(dedup_key)
+        _dedup_warn_add(_CONFIG_READER_WARNED, dedup_key)
         log(msg, *args)
 
     @classmethod
@@ -2047,7 +2085,7 @@ class ConfigLoader:
             # _SEGMENT_DIRTY_WARNED 范式，见 _VALIDATE_SOFT_WARNED 定义处）。
             dedup_key = ("admin.self_review", type(sr).__name__)
             if dedup_key not in _VALIDATE_SOFT_WARNED:
-                _VALIDATE_SOFT_WARNED.add(dedup_key)
+                _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                 _logger.error(
                     "admin.self_review 段非法（应为对象）：%s，按空段降级"
                     "（enabled 缺省 false）；其余配置照常生效",
@@ -2084,7 +2122,7 @@ class ConfigLoader:
                 # 进程级一次性去重（code-review item a84b10635fb2）。
                 dedup_key = ("archive.auto_threshold", type(at).__name__)
                 if dedup_key not in _VALIDATE_SOFT_WARNED:
-                    _VALIDATE_SOFT_WARNED.add(dedup_key)
+                    _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                     _logger.error(
                         "archive.auto_threshold 非法（应为非负整数，0=禁用）：%r，" "回落默认 50",
                         at,
@@ -2103,7 +2141,7 @@ class ConfigLoader:
             # 进程级一次性去重（code-review item a84b10635fb2）。
             dedup_key = ("knowledge.enabled", type(knowledge["enabled"]).__name__)
             if dedup_key not in _VALIDATE_SOFT_WARNED:
-                _VALIDATE_SOFT_WARNED.add(dedup_key)
+                _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                 _logger.error(
                     "knowledge.enabled 非法（应为布尔）：%r，回退缺省 true",
                     knowledge["enabled"],
@@ -2119,7 +2157,7 @@ class ConfigLoader:
             # 进程级一次性去重（code-review item a84b10635fb2）。
             dedup_key = ("self_evolution", type(se).__name__)
             if dedup_key not in _VALIDATE_SOFT_WARNED:
-                _VALIDATE_SOFT_WARNED.add(dedup_key)
+                _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                 _logger.error(
                     "self_evolution 段非法（应为对象）：%r，按缺省值生效",
                     type(se).__name__,
@@ -2133,7 +2171,7 @@ class ConfigLoader:
                 # 进程级一次性去重（code-review item a84b10635fb2）。
                 dedup_key = ("self_evolution.auto_accept", type(se["auto_accept"]).__name__)
                 if dedup_key not in _VALIDATE_SOFT_WARNED:
-                    _VALIDATE_SOFT_WARNED.add(dedup_key)
+                    _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                     _logger.error(
                         "self_evolution.auto_accept 非法（应为布尔）：%r，" "回退缺省 %s",
                         se["auto_accept"],
@@ -2150,7 +2188,7 @@ class ConfigLoader:
                     # 进程级一次性去重（code-review item a84b10635fb2）。
                     dedup_key = ("self_evolution.max_items_per_run", type(mip).__name__)
                     if dedup_key not in _VALIDATE_SOFT_WARNED:
-                        _VALIDATE_SOFT_WARNED.add(dedup_key)
+                        _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                         _logger.error(
                             "self_evolution.max_items_per_run 非法（应为 1..%s 整数）："
                             "%r，回退缺省 %s",
@@ -2165,7 +2203,7 @@ class ConfigLoader:
                     # 进程级一次性去重（code-review item a84b10635fb2）。
                     dedup_key = ("self_evolution.spec_run_at", type(sra).__name__)
                     if dedup_key not in _VALIDATE_SOFT_WARNED:
-                        _VALIDATE_SOFT_WARNED.add(dedup_key)
+                        _dedup_warn_add(_VALIDATE_SOFT_WARNED, dedup_key)
                         _logger.error(
                             "self_evolution.spec_run_at 非法（应为 null 或 HH:mm，"
                             "如 02:00）：%r，回退缺省（立项后立即执行）",
@@ -2367,7 +2405,7 @@ class ConfigLoader:
         """
         if agent_type in _UNKNOWN_AGENT_MODEL_KEYS_WARNED:
             return False
-        _UNKNOWN_AGENT_MODEL_KEYS_WARNED.add(agent_type)
+        _dedup_warn_add(_UNKNOWN_AGENT_MODEL_KEYS_WARNED, agent_type)
         _logger.error(
             "agents.models 含未知 agent 类型键 %r（本进程已知类型: %s）——已跳过"
             "该键校验、键保留在有效配置中。若该角色是新增派发角色，请重启 daemon "
@@ -2398,7 +2436,7 @@ class ConfigLoader:
             # model_key 已先行去重，唯此分支漏配）。
             dedup_key = ("agents.models", type(models).__name__)
             if dedup_key not in _SEGMENT_DIRTY_WARNED:
-                _SEGMENT_DIRTY_WARNED.add(dedup_key)
+                _dedup_warn_add(_SEGMENT_DIRTY_WARNED, dedup_key)
                 _logger.error(
                     "agents.models 整段非 dict（%s），该段已忽略、不参与校验；其余配置"
                     "照常应用（如需生效请修正后重启：touch .fenix/restart_request）",
@@ -2458,7 +2496,7 @@ class ConfigLoader:
                 # 重跑本校验，同一 (agent_type, provider) 坏点只在首次告警。
                 if (agent_type, unknown_name) in _UNKNOWN_PROVIDER_REF_WARNED:
                     continue
-                _UNKNOWN_PROVIDER_REF_WARNED.add((agent_type, unknown_name))
+                _dedup_warn_add(_UNKNOWN_PROVIDER_REF_WARNED, (agent_type, unknown_name))
                 _logger.error(
                     "agents.models.%s.provider 引用了未注册的 provider（该元素运行期跳过，"
                     "不阻塞加载；全部链条目未注册时该角色链判定为分配失效——派发按模型链"
@@ -2479,7 +2517,7 @@ class ConfigLoader:
                     dedup_key = (agent_type, name, idx)
                     if dedup_key in _UNRESOLVED_CHAIN_MODEL_WARNED:
                         continue
-                    _UNRESOLVED_CHAIN_MODEL_WARNED.add(dedup_key)
+                    _dedup_warn_add(_UNRESOLVED_CHAIN_MODEL_WARNED, dedup_key)
                     _logger.error(
                         "agents.models.%s.provider[%d] 无法解析出模型名（元素/model、角色级 "
                         "model、provider 条目 model 均为空），运行期将跳过该元素",
@@ -4395,7 +4433,7 @@ class ConfigLoader:
                 # 分支，下方回退行为不变）。
                 dedup_key = ("timeout_supervision.enabled", type(cfg["enabled"]).__name__)
                 if dedup_key not in _SUPERVISION_NON_BOOL_WARNED:
-                    _SUPERVISION_NON_BOOL_WARNED.add(dedup_key)
+                    _dedup_warn_add(_SUPERVISION_NON_BOOL_WARNED, dedup_key)
                     _logger.warning(
                         "timeout_supervision.enabled 非布尔（%r），回退缺省 %s",
                         cfg["enabled"],
@@ -4645,7 +4683,7 @@ class ConfigLoader:
             # 分支，下方按缺省 True 处理的行为不变）。
             dedup_key = ("agents.timeout_supervision.auto_align", type(auto_align).__name__)
             if dedup_key not in _SUPERVISION_NON_BOOL_WARNED:
-                _SUPERVISION_NON_BOOL_WARNED.add(dedup_key)
+                _dedup_warn_add(_SUPERVISION_NON_BOOL_WARNED, dedup_key)
                 _logger.warning(
                     "agents.timeout_supervision.auto_align 非布尔（%r），"
                     "按缺省 True（自动对齐）处理",
@@ -4732,7 +4770,7 @@ class ConfigLoader:
                 # 高频调用，留痕必须走既有去重范式。
                 dedup_key = ("agents.timeout_overrides", type(raw).__name__)
                 if dedup_key not in _TIMEOUT_OVERRIDE_INVALID_WARNED:
-                    _TIMEOUT_OVERRIDE_INVALID_WARNED.add(dedup_key)
+                    _dedup_warn_add(_TIMEOUT_OVERRIDE_INVALID_WARNED, dedup_key)
                     _logger.error(
                         "agents.timeout_overrides 真值非 dict（%s），全部 per-agent "
                         "超时覆盖被忽略、回退全局超时；其余配置照常生效",
@@ -4748,7 +4786,7 @@ class ConfigLoader:
             if key not in cls.TIMEOUT_OVERRIDE_KEYS:
                 dedup_key = (key, None)
                 if dedup_key not in _TIMEOUT_OVERRIDE_INVALID_WARNED:
-                    _TIMEOUT_OVERRIDE_INVALID_WARNED.add(dedup_key)
+                    _dedup_warn_add(_TIMEOUT_OVERRIDE_INVALID_WARNED, dedup_key)
                     _logger.error(
                         "agents.timeout_overrides 键 %r 非法（应为 %s 之一），"
                         "该键被忽略并回退全局默认",
@@ -4767,7 +4805,7 @@ class ConfigLoader:
             ):
                 dedup_key = (key, repr(val))
                 if dedup_key not in _TIMEOUT_OVERRIDE_INVALID_WARNED:
-                    _TIMEOUT_OVERRIDE_INVALID_WARNED.add(dedup_key)
+                    _dedup_warn_add(_TIMEOUT_OVERRIDE_INVALID_WARNED, dedup_key)
                     _logger.error(
                         "agents.timeout_overrides.%s=%r 非法（应为整数秒），"
                         "该键被忽略并回退全局默认",
@@ -4779,7 +4817,7 @@ class ConfigLoader:
             if val < min_allowed:
                 dedup_key = (key, repr(val))
                 if dedup_key not in _TIMEOUT_OVERRIDE_INVALID_WARNED:
-                    _TIMEOUT_OVERRIDE_INVALID_WARNED.add(dedup_key)
+                    _dedup_warn_add(_TIMEOUT_OVERRIDE_INVALID_WARNED, dedup_key)
                     _logger.error(
                         "agents.timeout_overrides.%s=%s 低于下限 %ss，" "该键被忽略并回退全局默认",
                         key,
@@ -4796,7 +4834,7 @@ class ConfigLoader:
             if cls._int_exceeds_float_range(val):
                 dedup_key = (key, repr(val))
                 if dedup_key not in _TIMEOUT_OVERRIDE_INVALID_WARNED:
-                    _TIMEOUT_OVERRIDE_INVALID_WARNED.add(dedup_key)
+                    _dedup_warn_add(_TIMEOUT_OVERRIDE_INVALID_WARNED, dedup_key)
                     _logger.error(
                         "agents.timeout_overrides.%s 为 %d 位数字的超长整数，"
                         "超出 float 可表示范围，该键被忽略并回退全局默认",
@@ -5090,7 +5128,7 @@ class ConfigLoader:
         if val is not None:
             dedup_key = ("verify." + key, repr(val))
             if dedup_key not in _VERIFY_POSITIVE_INT_WARNED:
-                _VERIFY_POSITIVE_INT_WARNED.add(dedup_key)
+                _dedup_warn_add(_VERIFY_POSITIVE_INT_WARNED, dedup_key)
                 _logger.warning(
                     "verify.%s 非法值 %r（应为正整数），回退缺省 %s",
                     key,
@@ -5220,7 +5258,7 @@ class ConfigLoader:
         ):
             dedup_key = ("verify.context_cost_per_turn_threshold", repr(val))
             if dedup_key not in _VERIFY_POSITIVE_INT_WARNED:
-                _VERIFY_POSITIVE_INT_WARNED.add(dedup_key)
+                _dedup_warn_add(_VERIFY_POSITIVE_INT_WARNED, dedup_key)
                 _logger.warning(
                     "verify.context_cost_per_turn_threshold 非法值 %r（应为非负整数，"
                     "0=关闭），回退缺省 %s",
