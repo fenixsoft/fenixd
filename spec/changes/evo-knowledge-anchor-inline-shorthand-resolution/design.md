@@ -2,9 +2,9 @@
 
 ## 关键决策
 
-- D1 唯一命中放行：回退探测仅当恰好一个一级子目录命中时放行（保持归档件 design D1「精确、零误报」性质）；零命中维持原判定（真悬空不漏报），多重命中说明引用有歧义、仍报待人工裁决。参考实现：在 core/knowledge.py:902 悬空判定分支前收集命中一级子目录列表（d.is_dir() and (d / path).is_file()，sorted 遍历 proot.iterdir()），长度恰为 1 时放行。
+- D1 唯一命中放行：回退探测仅当恰好一个一级子目录命中时放行（保持归档件 design D1「精确、零误报」性质）；零命中维持原判定（真悬空不漏报），多重命中说明引用有歧义、仍报待人工裁决。参考实现：在 core/knowledge.py:947 悬空判定分支（`elif not (proot / path).is_file()`）前收集命中一级子目录列表（d.is_dir() and (d / path).is_file()，sorted 遍历 proot.iterdir()），长度恰为 1 时放行。
 - D2 复杂度有界：仅对根解析失败的 token 走回退（当前知识树该形态实例极少），一级子目录数量个位数量级，每 token 一次 O(子目录数) is_file 探测，性能可忽略；不引入缓存或索引。
-- D3 落点收窄：只改 check_anchor_references 悬空判定分支；不影响 sources 校验、目录级放行分支（:892）与行号违例判定；体检消费面（病灶⑥渲染、待人工登记、todo upsert）自动吃到修正，无需另改。
+- D3 落点收窄：只改 check_anchor_references 悬空判定分支；不影响 sources 校验、目录级放行分支（:937）与行号违例判定；体检消费面（病灶⑥渲染、待人工登记、todo upsert）自动吃到修正，无需另改。
 
 ## 风险与对策
 
