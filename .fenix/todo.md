@@ -1165,6 +1165,11 @@
 - audit 待人工发现：spec/knowledge/domains/admin-ops/ops-alert-badge.md：锚点悬空: alerts/count
 
 ### 可改进
+- **[arbiter:evo-add-] env阻塞回执校验竞态归因盲区（复位被fast-track重入逆转误判处置无效）**
+  - 影响：env 阻塞族处置闭环的自动接续重验在「复位成功但被竞态逆转」形态下必产假阴性回执告警：处置者被误记无效语义、烧一次 arbiter 调查配额（本次约 $2）、升级链重复挂包（前一 arbiter 已因同根问题挂包一次）；同形态每复发一轮即重演
+  - 证据：fenixd.log 03:23:18.592 处置复位迁移 blocked→testing 落地后 190ms 内经 spec_implemented→fast-track 恢复重入→洗白门禁拦截→机器冻结写点逆转回 blocked+frozen（行 8494–8502 毫秒级连续序列）；回执校验器以 10 分钟稳态窗判「既无迁移亦无派发」落告警 b098e7981576；与已入库 todo 7b80b10a9（fast-track 重入消费陈旧报告）、fbac86eb8（冻结点绕过 freeze_for_human）为同根三联缺口，本次为三联之第三面（校验器侧）；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796444392（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::env_fix_receipt_unverified，来源 startup）
+  - 调查评估：触发信号 env_fix_receipt_unverified（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：处置回执落地校验失败：处置（run=admin-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440615-1，signal=manual-intervention，source=disposition-auto-reset）声称已修复并复位重验（预期终态 testing），但判定窗 10.0 分钟内既无 STATE 迁移亦无预期类型 run 派发——处置标记无效，不记成功语义。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：方案一：回执校验窗内若观察到 testing 段迁移（含 spec_implemented 事件）后紧跟机器冻结写点的逆转迁移对，改判「复位被竞态逆转」为 gap 归因而非「处置标记无效」，免烧 arbiter；方案二（源头消除）：处置复位落地后对 fast-track 恢复重入通道加互斥让位（复位后冷却窗内禁止重入收尾推进），使 testing 稳态存活至 verifier 自然入队
 - **[arbiter:evo-add-] fast-track恢复重入无条件消费陈旧验证报告致env阻塞伪影累积**
   - 影响：restart_request 高发窗口内已修复 spec 的重验被伪影阻塞计数反复升级，每轮烧一条 admin run 配额与成本；verified 洗白门禁兜底正确但治标不治本——同类竞态在第 2 轮直接把 spec 推入冻结转人工，自动化链路对「报告新鲜度」零防御
   - 证据：.fenix/logs/fenixd.log 两个窗口同型：03:16:52-55（daemon 重启恢复链 re-triggering verify→fast-track 恢复重入消费 02:57 陈旧 report.json→洗白门禁拦截→env 阻塞第 1 轮）与 03:23:18.621-.640（复位直通道 blocked→testing→spec_implemented 事件→fast-track 恢复重入 13ms 后再次拦截同一报告→第 2 轮→冻结）；report.json mtime 02:57:36 早于修复 commit 55989d186（03:11 落库），修复后无任何新验证轮；两个 admin run（1796440615/-1）处置记录独立上报同一观察；52 分钟内烧 3 条 admin run+1 条 Arbiter run；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440999（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::verify_env_blocked，来源 chain-handoff:escalation-alert）
