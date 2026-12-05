@@ -535,6 +535,13 @@ SIGNAL_SEVERITY = {
     # （收尾检测面同遍直发，info——provider 拥塞提示，lane+date 去重每车道
     # 每日至多一条；info 不进人工队列 HUMAN_SEVERITIES，噪声面收敛）。
     "lane_stall_daily_budget": "info",
+    # evo-add-api-stall-blindzone-closeout-signal 1.3：单 run 累计停滞收尾
+    # 盲区档（收尾检测面直发，warning——「整 run 大比例时间在无产出等待」
+    # 的可见性信号，success 终态不豁免；不携带重试/重派意图，与升级档
+    # api_round_stall_escalated 划界）。warning 不进人工队列
+    # HUMAN_SEVERITIES、未收录 STORED_SIGNAL_TYPES——纯留痕沉淀，不经摄取
+    # 循环唤起（与 lane_stall_daily_budget 同款定位）。
+    "run_stall_budget_warning": "warning",
     # fix-verify-uniform-failure-consumer：全场景同因失败（pass=0 且失败签名
     # 一致）——既可能是验证环境/夹具问题，也可能是场景本身缺陷；admin 需判类
     # 后走对应处置路径，不直接判 bug-found（同因哨有意不派生 fix）。
@@ -657,6 +664,10 @@ SIGNAL_RECOMMENDATION = {
     # code-review 车道停滞致败场景已由 stall_redispatch 受控重派自动处置
     # （上限 1 次），信号面向的是其余车道的人工判断出口。
     "api_round_stall_escalated": "API 往返停滞升级（单轮 >300s，run 已收尾）：① 查看 evidence 的 agent_type——code-review 车道停滞致败场景由 stall_redispatch 受控重派自动处置（本生命周期上限 1 次），无需人工动作；② 其余车道结合留痕（latency_max/rounds/stalls 与 run jsonl api_round_stall 事件的 input tokens/provider）判断是否 provider 长尾（网关排队/长上下文），必要时更换 provider 或重派该 run；③ dsh 投影 0 样本行 latency_max=None 不触发本信号（勿与解析盲区混淆）",
+    # evo-add-api-stall-blindzone-closeout-signal 1.3：收尾盲区档处置指引——
+    # 可见性信号（success 终态不豁免、不携带重试/重派意图），与升级档
+    # （stall_redispatch 受控重派语义）在评审中显式划界。
+    "run_stall_budget_warning": "单 run API 停滞累计越线（收尾盲区档，run 已收尾、success 终态不豁免）：本档是可见性信号、不携带重试/重派意图，观察即可——① 查看 evidence 的 stall_rounds 停滞轮清单与 duration_source（终态时长来源）判断是否 provider 长尾（网关排队/长上下文 prefill），必要时更换 provider 或在上游网关侧分流；② 与 api_round_stall_escalated（单轮 >300s 升级档）划界：后者携带 stall_redispatch 受控重派语义，本档纯留痕无处置动作；③ 占比/累计趋势可对照车道级 lane_stall_daily_budget 信息面综合判读",
     # add-blocked-reverify-lane D2：env 阻塞处置建议同步复位收敛措辞——
     # 处置范围限于环境修复，result 写入后框架自动判定复位路径（实现分支已合并→
     # 直通道 testing 重验，否则→ready），无需手动 reset spec 状态。
@@ -4729,11 +4740,20 @@ class AdminMonitor:
 
         判据（终态 run_metrics 行 ``latency_stall_total_seconds``）：
         绝对值档——累计停滞 > ``RUN_STALL_BUDGET_TOTAL_SECONDS``（300s）；
-        占比档——停滞占 run 墙钟 > ``RUN_STALL_BUDGET_WALL_RATIO``（50%），
-        墙钟经 ``_estimate_run_wallclock_seconds`` 以首行/终态行时戳差估算
-        （转录行无 duration_seconds 键，design 约定）；时戳不可得或墙钟 ≤0
-        时占比档跳过，仅按绝对值档判。任一档命中即落一条
-        ``run_stall_budget_warning`` 信号。
+        占比档——停滞占 run 墙钟 > ``RUN_STALL_BUDGET_WALL_RATIO``（50%）。
+        终态时长双源（evo-add-api-stall-blindzone-closeout-signal 1.3）：
+        优先消费终态行 ``duration_s`` 键（真实终态行恒带——runner 轮询起点
+        started_at 起算的收尾时刻差；注意与 run 状态记录侧的
+        ``duration_seconds`` 字段不同面，勿混用）；存量行缺键回退既有
+        ``_estimate_run_wallclock_seconds`` 首行/终态行时戳差估算（1.1 口径
+        不变）。两源均不可得或墙钟 ≤0 时占比档跳过，仅按绝对值档判。
+        命中判定经 ``run_stall_blindzone_verdict`` 单源纯函数（latency.py
+        1.1），消费方不复写判据。任一档命中即落一条
+        ``run_stall_budget_warning`` 信号，payload（evidence）含 run 名、
+        累计停滞秒数、占墙钟比、终态时长来源标注与停滞轮清单
+        （stall_details 各项「轮次:时长」，超 20 轮截断留轮数注记）。
+        signal_type 已登记 SIGNAL_SEVERITY（warning，不进人工队列）与
+        SIGNAL_RECOMMENDATION（可见性定位处置指引）。
 
         **success 终态不豁免本档**（design）：累计档是过程性浪费面，success
         run 同样消耗墙钟；既有单轮 >300s 档的「非 success 才升级」豁免是该
@@ -4762,19 +4782,37 @@ class AdminMonitor:
             # 后续扫描零 IO 跳过）。
             self._run_stall_budget_seen.add(run_id)
             return
-        try:
-            wallclock = _estimate_run_wallclock_seconds(path)
-        except OSError:
-            # 并发删除/归档窗口：本轮跳过且不标记（下轮重试），与既有首读
-            # 口径一致；调用方按逐候选 continue 处置（不中断当轮剩余扫描）。
-            raise
-        hit_total = stall_total > RUN_STALL_BUDGET_TOTAL_SECONDS
-        ratio = None
-        hit_ratio = False
-        if wallclock is not None and wallclock > 0:
-            ratio = stall_total / wallclock
-            hit_ratio = ratio > RUN_STALL_BUDGET_WALL_RATIO
-        if not (hit_total or hit_ratio):
+        # 终态时长双源（evo-add-api-stall-blindzone-closeout-signal 1.3）：
+        # 优先消费终态 run_metrics 行 ``duration_s`` 键（零额外 IO——真实
+        # 终态行恒带该键，runner 轮询起点 started_at 起算的收尾时刻差）；
+        # 存量行缺键/脏形态回退既有首行/终态行时戳差估算
+        # （_estimate_run_wallclock_seconds，evo-add-run-stall-budget-
+        # warning 1.1 口径不变）。两源均不可得时 verdict 占比档整体跳过、
+        # 仅按绝对值档判（design 约定）。
+        duration = row.get("duration_s")
+        duration_source = "run_metrics.duration_s"
+        if (not isinstance(duration, (int, float))
+                or isinstance(duration, bool) or duration <= 0):
+            duration_source = "timestamp_estimate"
+            try:
+                duration = _estimate_run_wallclock_seconds(path)
+            except OSError:
+                # 并发删除/归档窗口：本轮跳过且不标记（下轮重试），与既有
+                # 首读口径一致；调用方按逐候选 continue 处置（不中断当轮
+                # 剩余扫描）。
+                raise
+        # 停滞轮时长列表（行内 stall_details 各项 duration_s）与命中判定
+        # 单源委托 latency.py 收尾盲区判定纯函数（1.1）——消费方禁止复写
+        # 判据（防双处漂移）；判定阈值即上方 RUN_STALL_BUDGET_* 两线。
+        from core.agent_runner.latency import run_stall_blindzone_verdict
+
+        verdict = run_stall_blindzone_verdict(stall_total, duration, [
+            _sd.get("duration_s")
+            for _sd in (row.get("stall_details") or [])
+            if isinstance(_sd, dict)
+        ])
+        ratio = verdict["ratio"]
+        if not verdict["hit"]:
             # 负例：双档均未命中，判后登记（终态行已判，重复扫描零 IO）。
             self._run_stall_budget_seen.add(run_id)
             return
@@ -4787,7 +4825,25 @@ class AdminMonitor:
         ).hexdigest()
         agent_type = str(row.get("agent_type") or "")
         ratio_txt = f"{ratio * 100:.1f}%" if ratio is not None else "-"
-        wall_txt = f"{wallclock:.0f}s" if (wallclock or 0) > 0 else "-"
+        wall_txt = f"{duration:.0f}s" if (duration or 0) > 0 else "-"
+        # 停滞轮清单（evo-add-api-stall-blindzone-closeout-signal 1.3，
+        # spec 规则 1：payload 含停滞轮清单）——stall_details 各项
+        # 「轮次:时长」紧凑列表，evidence 承载；超 20 轮截断留轮数注记
+        # （盲区形态 run 停滞轮数可多，evidence 不因超长膨胀）。
+        _stall_rounds_items = []
+        for _sd in (row.get("stall_details") or []):
+            if not isinstance(_sd, dict):
+                continue
+            _du = _sd.get("duration_s")
+            if isinstance(_du, (int, float)) and not isinstance(_du, bool):
+                _stall_rounds_items.append(
+                    f"{_sd.get('round')}:{float(_du):.1f}s")
+        if _stall_rounds_items:
+            _stall_rounds_evidence = "|".join(_stall_rounds_items[:20])
+            if len(_stall_rounds_items) > 20:
+                _stall_rounds_evidence += f"（共 {len(_stall_rounds_items)} 轮）"
+        else:
+            _stall_rounds_evidence = "-"
         description = (
             f"单 run API 停滞累计越线：run {run_id} 累计停滞 "
             f"{float(stall_total):.0f}s 越线（占墙钟 {ratio_txt}，"
@@ -4805,13 +4861,17 @@ class AdminMonitor:
                 "description": description,
                 # 「项目名=」字段为留痕观测信息（对齐
                 # lane_stall_daily_budget 注释口径——本类型同样是纯沉淀
-                # 信号，不经摄取循环唤起）。
+                # 信号，不经摄取循环唤起；severity 映射与处置指引见
+                # SIGNAL_SEVERITY / SIGNAL_RECOMMENDATION 既有登记表）。
                 "evidence": (
                     f"项目名={self.project_root.name}; "
                     f"run jsonl 终态 run_metrics 行: run_id={run_id}, "
                     f"latency_stall_total_seconds={stall_total}, "
-                    f"wallclock_seconds={wallclock}, "
+                    f"wallclock_seconds={duration}, "
+                    f"duration_source={duration_source}, "
                     f"stall_wall_ratio={ratio}, "
+                    f"stall_rounds_count={verdict['stall_rounds']}, "
+                    f"stall_rounds={_stall_rounds_evidence}, "
                     f"latency_max={row.get('latency_max')}, "
                     f"threshold: stall_total>"
                     f"{RUN_STALL_BUDGET_TOTAL_SECONDS:.0f}s 或 "
