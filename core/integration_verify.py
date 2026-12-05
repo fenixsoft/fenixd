@@ -57,6 +57,7 @@ from pathlib import Path
 
 from core.config import ConfigLoader
 from core.fs_utils import atomic_write_text
+from core.proc_utils import kill_process_group
 
 # ── 常量 ────────────────────────────────────────────────────────────────
 
@@ -431,12 +432,14 @@ def _safe_iterdir(base: Path) -> list:
 
 
 def reconcile_interrupted_rounds(project_root, destroy_fn=None) -> list:
-    """daemon 启动/接管收敛：遗留 queued/running 轮置 stopped + 孤儿容器清扫。
+    """daemon 启动/接管收敛：遗留 queued/running 轮置 stopped + 其容器销毁。
 
     崩溃重启后执行线程已消失，遗留「运行中」轮无人推进也无人销毁容器；
     本函数把它们置 stopped（reason=daemon 重启中断，非失败判词——立项声明
-    SPEC 停留 integrating 经重发恢复，design D1），并对 registry 中 ``iv-``
-    前缀孤儿端点执行销毁。``destroy_fn`` 测试注入口。
+    SPEC 停留 integrating 经重发恢复，design D1），并只销毁被收敛轮自身
+    登记的 endpoint。registry 级 ``iv-`` 孤儿端点不在本函数范围——
+    sweep_orphan_endpoints 巡检未接线生产链路（仅测试引用），终态销毁
+    确认失败等残留的孤儿容器需人工处置。``destroy_fn`` 测试注入口。
     返回被置 stopped 的轮次列表。
     """
     stopped: list = []
@@ -594,7 +597,8 @@ def _compose_project_name(endpoint: str) -> str:
 
 def _destroy_project_quiet(project: str, repo_dir=None) -> bool:
     """create 失败后的项目收尸（``destroy --project``；失败静默——轮次本身
-    已判 infra 失败，残留容器由孤儿巡检兜底）。"""
+    已判 infra 失败，残留容器无自动兜底：孤儿巡检 sweep_orphan_endpoints
+    未接线生产链路，需人工处置）。"""
     try:
         proc = subprocess.run(
             [sys.executable, "-m", "playgroup", "destroy", project,
@@ -695,6 +699,9 @@ def destroy_container(
 def sweep_orphan_endpoints(project_root, repo_dir=None, destroy_fn=None) -> list:
     """孤儿端点巡检收敛（design D3）：registry ``iv-`` 前缀且无活跃轮对应
     → 销毁。playgroup 未安装时不做任何销毁（防空转误判）。
+
+    现状注记：本函数未接线 daemon 周期/启动链路（仅测试引用），孤儿清理
+    目前依赖人工调用。
     """
     probe = probe_workstation(repo_dir=repo_dir)
     if not probe.get("installed"):
@@ -741,9 +748,12 @@ def extract_integration_scenarios(project_root, spec: str) -> "tuple[list, str]"
         m = _SECTION_RE.search(text)
         if not m:
             continue
-        # 取节头到下一个同级/更高级标题之间的列表项
+        # 取节头到下一个同级/更高级标题之间的列表项（终点标题按节头级别
+        # 过滤：更深级子标题不截断——子标题后的条目同为节内声明，任意
+        # 级别截断会静默丢弃其后的场景条目）
+        level = len(m.group(0)) - len(m.group(0).lstrip("#"))
         rest = text[m.end():]
-        next_head = re.search(r"^#{1,6}\s+", rest, re.M)
+        next_head = re.search(r"^#{1,%d}\s+" % level, rest, re.M)
         body = rest[: next_head.start()] if next_head else rest
         items = []
         for line in body.splitlines():
@@ -1017,6 +1027,7 @@ class IntegrationVerifyLane:
         self._lock = threading.RLock()  # 可重入：active_count 在持锁段内复用
         self._pending: list = []  # [round_no]，FIFO 排队
         self._threads: dict = {}  # round_no -> Thread
+        self._procs: dict = {}  # round_no -> Popen（on_spawn 登记，终止收割锚）
         self._stop_requested: set = set()
 
     # ── 配置读取（点号键经 ConfigLoader 导航；扁平键直读兼容——配置形态
@@ -1141,6 +1152,7 @@ class IntegrationVerifyLane:
             # 即时准确；排队排水在摘除后进行，槽位判定不受滞留条目影响）
             with self._lock:
                 self._threads.pop(round_no, None)
+                self._procs.pop(round_no, None)
             self._drain_pending()
 
     def _do_execute(self, spec: str, round_no: int) -> None:
@@ -1232,6 +1244,9 @@ class IntegrationVerifyLane:
                     timeout=self.round_timeout,
                 ),
                 timeout=self.round_timeout,
+                # 进程句柄登记（on_spawn 锚，architecture autodraft 先例同
+                # 款）：用户终止/超时路径经 _do_stop 对会话进程组收割
+                on_spawn=lambda proc: self._register_proc(spec, round_no, proc),
             )
         except OneShotCommunicateError as e:
             self._log("error", f"集成验证轮 agent 通信失败 '{spec}' #{round_no}: {e.original}")
@@ -1265,8 +1280,42 @@ class IntegrationVerifyLane:
 
     # ── 终止语义（spec「用户终止活跃轮」）────────────────────────────
 
+    def _register_proc(self, spec: str, round_no: int, proc) -> None:
+        """登记会话进程句柄（run_one_shot on_spawn 锚）：终止路径收割依据。
+
+        停止请求与 spawn 存在竞态（容器 create 可达数分钟，旗标早于会话
+        就绪；看门狗 3s 收割时句柄尚未登记会空手而归）——登记后自查旗标，
+        已请求停止则就地收割会话并直接走终止落账（执行线程返回后被既有
+        终态守卫拦截，不会以 error 判词覆写 stopped）。
+        """
+        with self._lock:
+            self._procs[round_no] = proc
+            stop_requested = round_no in self._stop_requested
+        if stop_requested:
+            self._reap_agent_proc(round_no, proc)
+            self._do_stop(spec, round_no, operator="user")
+
+    def _reap_agent_proc(self, round_no: int, proc) -> None:
+        """会话进程组两段式收割：SIGTERM→宽限→SIGKILL 补刀（清场纪律收口
+        于 core.proc_utils 单点，regression 车道同款）。会话已自行退出或
+        句柄已被并发路径收割时幂等静默。"""
+        with self._lock:
+            if self._procs.pop(round_no, None) is not proc:
+                return  # 并发收割已摘除：不重复击杀
+        if proc.poll() is not None:
+            return
+        kill_process_group(
+            proc, sigkill_only_if_group_alive=True,
+            caller="integration_verify._reap_agent_proc",
+        )
+        try:
+            # 收尸窗口（SIGKILL 补刀后留收尾；regression 同款）
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
     def stop_round(self, spec: str, round_no: int, operator: str = "user") -> dict:
-        """终止活跃轮：置 stopped + 中断会话 + 销毁容器。非活跃轮幂等拒绝。
+        """终止活跃轮：置 stopped + 收割会话进程组 + 销毁容器。非活跃轮幂等拒绝。
 
         Returns:
             {"ok": bool, "reason": str}
@@ -1290,8 +1339,9 @@ class IntegrationVerifyLane:
             if rec:
                 self._fire_terminal(rec)
             return {"ok": True, "reason": ""}
-        # 执行中轮：置停止旗标，执行线程在下一检查点中断（one_shot 阻塞在
-        # communicate 时以旗标触发的看门狗线程收割进程组）
+        # 执行中轮：置停止旗标并起看门狗——3s 内轮未自行收敛则收割会话
+        # 进程组（on_spawn 登记句柄，两段式清场）+ 销毁容器 + 置 stopped；
+        # 旗标早于会话就绪的竞态由 _register_proc 就地收割兜底
         threading.Thread(target=self._stop_watchdog, args=(spec, round_no),
                          name=f"iv-stop-{spec}-{round_no}", daemon=True).start()
         return {"ok": True, "reason": ""}
@@ -1310,6 +1360,11 @@ class IntegrationVerifyLane:
         record = read_round(self.project_root, spec, round_no)
         if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
             return
+        # 会话进程组收割（先杀会话再销容器）：句柄未登记（未 spawn/
+        # spawn_fn 注入形态/已自行退出）时幂等跳过
+        proc = self._procs.get(round_no)
+        if proc is not None:
+            self._reap_agent_proc(round_no, proc)
         endpoint = destroy_endpoint or str(record.get("endpoint") or "")
         if endpoint:
             self._destroy_quiet(endpoint)
@@ -1338,7 +1393,7 @@ class IntegrationVerifyLane:
         self._drain_pending()
 
     def tick(self) -> None:
-        """周期 tick：排队排水 + 孤儿端点巡检收敛（daemon 主循环低频挂载）。"""
+        """周期 tick：排队排水（daemon 主循环低频挂载）。"""
         self._drain_pending()
 
     # ── 信号消费（daemon 主循环 1s 粒度挂载）──────────────────────────
@@ -1412,7 +1467,7 @@ class IntegrationVerifyLane:
             self._log("error", f"集成验证轮终止异常 '{spec}' #{round_no}: {type(e).__name__}: {e}")
 
     def startup_reconcile(self) -> None:
-        """启动收敛：遗留活跃轮置 stopped + 孤儿容器清扫（幂等，可重入）。"""
+        """启动收敛：遗留活跃轮置 stopped + 其登记 endpoint 销毁（幂等，可重入）。"""
         reconcile_interrupted_rounds(
             self.project_root,
             destroy_fn=lambda ep: self._destroy_fn(ep)[0],
