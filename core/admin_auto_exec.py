@@ -442,6 +442,25 @@ class AdminAutoExecEngine:
                     f"告警 {rec.get('id')} 判定异常本轮跳过: "
                     f"{type(e).__name__}: {e}",
                 )
+        # 轮末回收已收敛告警的内存判据记账（item 145d79394edf）：三个去重/
+        # 记账集合仅在判据条件消退时清键，告警被人工处置/闭环/移除后键已无
+        # 消费路径（全部读写点都在本轮 pending 循环内、以「仍 pending」为
+        # 前提），daemon 长跑下随历史告警数无界累积。轮末按本轮 pending 视
+        # 图统一回收不在场键；误清（handled 经 reopen 通道回翻等）代价仅为
+        # 去重再武装——重记一条首轮 info / skipped streak 重新累计 / 熔断留
+        # 痕重记一条，无正确性影响，与「条件消退清键再武装」既有语义同向
+        pending_ids = {str(r.get("id") or "") for r in pending}
+        pending_specs = {str(r.get("spec") or "") for r in pending}
+        # 键=alert_id:site（site 取自固定无冒号词表），rsplit 逆解 alert_id
+        self._skip_site_logged = {
+            k for k in self._skip_site_logged
+            if k.rsplit(":", 1)[0] in pending_ids
+        }
+        self._executor_skipped_streak = {
+            a: n for a, n in self._executor_skipped_streak.items()
+            if a in pending_ids
+        }
+        self._cap_fuse_logged &= pending_specs
         return executed
 
     def _process_alert(self, rec, records, pending, cfg) -> bool:
