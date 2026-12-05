@@ -3742,110 +3742,22 @@ class AdminMonitor:
           WARNING（不计配额，按既有失败路径收场升级人工）。
         重派以**原 manifest/参数**复调（幂等保障既有：聚合读侧按 file 去重 +
         提示词「不重审」纪律），并携带 ``redispatch_of`` 供运行记录标注重派缘由。
+
+        排程骨架已收敛至 ``_schedule_code_review_redispatch``（消费侧
+        ``_consume_code_review_redispatch`` 先例的登记侧同构收敛），本薄委托
+        只注入 429 通道差异点（配额属性/上限常量/消费回调/日志文案）。
         """
         from core.agent_runner.provider_circuit import RATELIMIT_REDISPATCH_MAX
 
-        run_id = str(intent.get("run_id") or "")
-        with self._code_review_lock:
-            # 升级信号已发出（evo-review-empty-product-redispatch 1.1）→ 两
-            # 通道均不再自动重派（避免与夜间顺延/抢救面叠加震荡，design 双
-            # 通道配额约束第三条）。惰性取值（getattr 缺省 False）：__new__
-            # 测试替身未走 __init__ 也判「未升级」，对齐本类惰性回退惯例。
-            if getattr(self, "_code_review_redispatch_escalated", False):
-                self.logger.warning(
-                    "admin_monitor",
-                    f"code-review 429 重派跳过：零产物升级信号已发出，两通道"
-                    f"均不再自动重派（原 run {run_id}，按既有失败路径收场）",
-                )
-                return
-            # 链登记移至守卫全过、占额与 Timer 构造成功之后（code-review item
-            # 91602e39d491）：下方配额/Timer 占用/冷却合法性任一守卫放弃都不
-            # 发生实际重派，若在此先行登记链标记却永久留存，本 run 再遭产物
-            # 硬门拦截会被 _handle_code_review_empty_product 的链命中判定误当
-            # 「重派仍零有效行」直接升级、烧掉零产物通道唯一一次重派机会。
-            if self._code_review_ratelimit_redispatches >= RATELIMIT_REDISPATCH_MAX:
-                self.logger.warning(
-                    "admin_monitor",
-                    f"code-review 429 重派跳过：已达上限 {RATELIMIT_REDISPATCH_MAX}"
-                    f"（原 run {run_id}，按既有失败路径收场）",
-                )
-                return
-            if self._code_review_redispatch_timer is not None:
-                self.logger.info(
-                    "admin_monitor",
-                    f"code-review 429 重派跳过：已有待发重派 Timer（原 run {run_id}）",
-                )
-                return
-            # code-review item 2d15a48ece2a：先解析冷却到期时刻，缺失/非法
-            # （不可解析为有限数值，NaN/inf 视同非法）时放弃排程并记 WARNING
-            # （按既有失败路径收场升级人工），不计配额、不排 Timer——旧写法
-            # `or 0.0` 会得大负数被 max(0.0, …) 归零、Timer 立即触发，在
-            # provider 限流窗口内烧掉唯一一次重派额度（重派仍 429 即按失败
-            # 收场），违背「冷却到期前 MUST NOT 重派」契约。在占额前置判定，
-            # 放弃路径无需回滚。
-            try:
-                cooldown_until_epoch = float(intent.get("cooldown_until_epoch"))
-            except (TypeError, ValueError):
-                cooldown_until_epoch = None
-            if cooldown_until_epoch is None or not math.isfinite(cooldown_until_epoch):
-                self.logger.warning(
-                    "admin_monitor",
-                    f"code-review 429 重派放弃：intent 无合法 "
-                    f"cooldown_until_epoch（原 run {run_id}，按既有失败路径"
-                    f"收场升级人工）",
-                )
-                return
-            # 登记即占额（防并发意图重复消耗/重复排队）；消费侧若因单飞放弃
-            # 不退额——防风暴优先。
-            self._code_review_ratelimit_redispatches += 1
-            delay = max(0.0, cooldown_until_epoch - time.time())
-            timer = threading.Timer(
-                delay,
-                self._consume_ratelimit_redispatch,
-                args=(manifest, review_kind, window_start, scope, run_id),
-            )
-            timer.daemon = True
-            self._code_review_redispatch_timer = timer
-            # 链登记（evo-review-empty-product-redispatch 1.1；item 91602e39d491）：
-            # 守卫全过、占额与 Timer 构造成功后才登记——登记即「本 run 链已被
-            # 429 通道重派」的事实陈述，其后再次硬门拦截只升级不再重派（双通道
-            # 互不叠加调度）。惰性建集（__dict__.setdefault，对齐
-            # _register_run_harness 惯例）。
-            if run_id:
-                self.__dict__.setdefault(
-                    "_code_review_redispatched_runs", set()).add(run_id)
-        try:
-            self.logger.info(
-                "admin_monitor",
-                f"code-review 429 重派已排程：原 run {run_id}，{int(delay)}s 后"
-                f"（provider 限流冷却到期）以原 manifest 重派一次",
-            )
-            timer.start()
-        except Exception as e:
-            # code-review item 7e5fbd614cdd：投递失败回滚，对齐下方
-            # _consume_ratelimit_redispatch 的 submit 失败回滚口径——配额占用与
-            # 句柄登记已在锁内完成，start 失败若不回滚，句柄唯一清零点（冷却回调）
-            # 永不触发 → 幽灵 Timer 句柄 + 配额已消耗，本生命周期唯一一次重派
-            # 机会被永久占用（后续意图只会命中误导性的「已达上限」跳过日志）。
-            with self._code_review_lock:
-                self._code_review_ratelimit_redispatches -= 1
-                if self._code_review_redispatch_timer is timer:
-                    self._code_review_redispatch_timer = None
-                # item ca0f35756b3f：上方锁内已完成链登记（本方法锁内
-                # _code_review_redispatched_runs 登记处），start 失败
-                # 时实际重派从未发生，链标记须与配额/句柄同口径回滚——否则本 run
-                # 再遭产物硬门拦截会被 _handle_code_review_empty_product 链命中
-                # 误判「重派仍零有效行」直接升级，烧掉配额已回滚本应保留的
-                # 唯一重派机会（登记延迟修复 91602e39d491 要防的假链命中）。
-                if run_id:
-                    self.__dict__.setdefault(
-                        "_code_review_redispatched_runs", set()).discard(run_id)
-            timer.cancel()
-            self.logger.error(
-                "admin_monitor",
-                f"code-review 429 重派排程失败: {e}（原 run {run_id}，"
-                f"已回滚重派配额、Timer 句柄与重派链登记）",
-            )
+        self._schedule_code_review_redispatch(
+            manifest, review_kind, window_start, scope, intent,
+            quota_attr="_code_review_ratelimit_redispatches",
+            max_limit=RATELIMIT_REDISPATCH_MAX,
+            consume_cb=self._consume_ratelimit_redispatch,
+            log_label="429",
+            escalated_scope_note="两通道",
+            cooldown_expiry_note="provider 限流冷却到期",
+        )
 
     def _schedule_stall_redispatch(self, manifest, review_kind, window_start,
                                    scope, intent: dict) -> None:
@@ -3865,44 +3777,92 @@ class AdminMonitor:
         - cooldown_until_epoch 缺失/非法时放弃排程并记 WARNING（不计配额）。
         重派以**原 manifest/参数**复调并携带 ``redispatch_of`` 标注重派缘由
         （分片续跑/幂等保障由消费内核共享）。
+
+        排程骨架已收敛至 ``_schedule_code_review_redispatch``（消费侧
+        ``_consume_code_review_redispatch`` 先例的登记侧同构收敛），本薄委托
+        只注入 stall 通道差异点（配额属性/上限常量/消费回调/日志文案/
+        ``latency_max`` 尾注）。
         """
         from core.agent_runner.maintenance_runs import STALL_REDISPATCH_MAX
 
+        self._schedule_code_review_redispatch(
+            manifest, review_kind, window_start, scope, intent,
+            quota_attr="_code_review_stall_redispatches",
+            max_limit=STALL_REDISPATCH_MAX,
+            consume_cb=self._consume_stall_redispatch,
+            log_label="stall",
+            escalated_scope_note="各通道",
+            cooldown_expiry_note="停滞冷却到期",
+            scheduled_extra_note=(
+                f"（latency_max={intent.get('latency_max_seconds')}s）"),
+        )
+
+    def _schedule_code_review_redispatch(self, manifest, review_kind,
+                                         window_start, scope, intent, *,
+                                         quota_attr: str, max_limit: int,
+                                         consume_cb, log_label: str,
+                                         escalated_scope_note: str,
+                                         cooldown_expiry_note: str,
+                                         scheduled_extra_note: str = "") -> None:
+        """429 / stall 双通道重派排程共享骨架（code-review 台账 c5c6075822c0）。
+
+        ``_schedule_ratelimit_redispatch`` 与 ``_schedule_stall_redispatch``
+        原为约百行逐行镜像（本文件曾三次逐侧修同一缺陷：91602e39d491、
+        7e5fbd614cdd、2d15a48ece2a，漂移风险实证），守卫链全量同构——升级
+        守卫 → 配额上限 → 待发 Timer 互斥 → 冷却解析守卫 → 占额 → Timer
+        构造 → 链登记时序 → start 失败回滚（含 ca0f35756b3f 链标记回滚）——
+        比照消费侧 ``_consume_code_review_redispatch`` 单源先例收敛，通道
+        差异点经参数注入：
+        - ``quota_attr``：通道配额计数属性名（``_code_review_*_redispatches``，
+          两通道独立计数、互不挤占）；
+        - ``max_limit``：通道重派上限常量（薄委托内各自导入）；
+        - ``consume_cb``：冷却到期消费回调（各通道薄包装，单源内核
+          ``_consume_code_review_redispatch``）；
+        - ``log_label`` / ``escalated_scope_note`` / ``cooldown_expiry_note`` /
+          ``scheduled_extra_note``：日志前缀与通道文案（日志内容与原两通道
+          逐字节一致）。
+        """
         run_id = str(intent.get("run_id") or "")
         with self._code_review_lock:
-            # 升级信号已发出（evo-review-empty-product-redispatch 1.1）→ 各
-            # 通道均不再自动重派（避免与夜间顺延/抢救面叠加震荡；同款守卫
-            # 见 _schedule_ratelimit_redispatch）。惰性取值（getattr 缺省
-            # False）：__new__ 测试替身未走 __init__ 也判「未升级」，对齐
-            # 本类惰性回退惯例。
+            # 升级信号已发出（evo-review-empty-product-redispatch 1.1）→ 两
+            # 通道均不再自动重派（避免与夜间顺延/抢救面叠加震荡，design 双
+            # 通道配额约束第三条）。惰性取值（getattr 缺省 False）：__new__
+            # 测试替身未走 __init__ 也判「未升级」，对齐本类惰性回退惯例。
             if getattr(self, "_code_review_redispatch_escalated", False):
                 self.logger.warning(
                     "admin_monitor",
-                    f"code-review stall 重派跳过：零产物升级信号已发出，各"
-                    f"通道均不再自动重派（原 run {run_id}，按既有失败路径"
-                    f"收场）",
+                    f"code-review {log_label} 重派跳过：零产物升级信号已发出，"
+                    f"{escalated_scope_note}均不再自动重派（原 run {run_id}，"
+                    f"按既有失败路径收场）",
                 )
                 return
-            # 链登记移至守卫全过、占额与 Timer 构造成功之后（item 91602e39d491，
-            # 与 _schedule_ratelimit_redispatch 同口径）：守卫放弃路径不发生实际
-            # 重派，先行登记会让本 run 再遭产物硬门拦截时被链命中判定误当
-            # 「重派仍零有效行」直接升级。
-            if self._code_review_stall_redispatches >= STALL_REDISPATCH_MAX:
+            # 链登记移至守卫全过、占额与 Timer 构造成功之后（code-review item
+            # 91602e39d491，429/stall 两登记处同口径）：下方配额/Timer 占用/
+            # 冷却合法性任一守卫放弃都不发生实际重派，若在此先行登记链标记
+            # 却永久留存，本 run 再遭产物硬门拦截会被
+            # _handle_code_review_empty_product 的链命中判定误当「重派仍零
+            # 有效行」直接升级、烧掉该通道唯一一次重派机会。
+            if getattr(self, quota_attr) >= max_limit:
                 self.logger.warning(
                     "admin_monitor",
-                    f"code-review stall 重派跳过：已达上限 {STALL_REDISPATCH_MAX}"
+                    f"code-review {log_label} 重派跳过：已达上限 {max_limit}"
                     f"（原 run {run_id}，按既有失败路径收场）",
                 )
                 return
             if self._code_review_redispatch_timer is not None:
                 self.logger.info(
                     "admin_monitor",
-                    f"code-review stall 重派跳过：已有待发重派 Timer"
+                    f"code-review {log_label} 重派跳过：已有待发重派 Timer"
                     f"（原 run {run_id}）",
                 )
                 return
-            # 冷却到期时刻解析/守卫与 429 登记处同款（item 2d15a48ece2a）：
-            # 缺失/非法放弃排程记 WARNING，不计配额、不排 Timer。
+            # code-review item 2d15a48ece2a：先解析冷却到期时刻，缺失/非法
+            # （不可解析为有限数值，NaN/inf 视同非法）时放弃排程并记 WARNING
+            # （按既有失败路径收场升级人工），不计配额、不排 Timer——旧写法
+            # `or 0.0` 会得大负数被 max(0.0, …) 归零、Timer 立即触发，在
+            # provider 限流窗口内烧掉唯一一次重派额度（重派仍 429 即按失败
+            # 收场），违背「冷却到期前 MUST NOT 重派」契约。在占额前置判定，
+            # 放弃路径无需回滚。
             try:
                 cooldown_until_epoch = float(intent.get("cooldown_until_epoch"))
             except (TypeError, ValueError):
@@ -3910,56 +3870,61 @@ class AdminMonitor:
             if cooldown_until_epoch is None or not math.isfinite(cooldown_until_epoch):
                 self.logger.warning(
                     "admin_monitor",
-                    f"code-review stall 重派放弃：intent 无合法 "
+                    f"code-review {log_label} 重派放弃：intent 无合法 "
                     f"cooldown_until_epoch（原 run {run_id}，按既有失败路径"
                     f"收场升级人工）",
                 )
                 return
             # 登记即占额（防并发意图重复消耗/重复排队）；消费侧若因单飞放弃
-            # 不退额——防风暴优先（与 429 登记处同口径）。
-            self._code_review_stall_redispatches += 1
+            # 不退额——防风暴优先（429 / stall 登记处同口径）。
+            setattr(self, quota_attr, getattr(self, quota_attr) + 1)
             delay = max(0.0, cooldown_until_epoch - time.time())
             timer = threading.Timer(
                 delay,
-                self._consume_stall_redispatch,
+                consume_cb,
                 args=(manifest, review_kind, window_start, scope, run_id),
             )
             timer.daemon = True
             self._code_review_redispatch_timer = timer
             # 链登记（evo-review-empty-product-redispatch 1.1；item 91602e39d491）：
             # 守卫全过、占额与 Timer 构造成功后才登记——登记即「本 run 链已被
-            # stall 通道重派」的事实陈述（跨通道互不叠加调度，与 429 通道登记
-            # 原 run_id 同一口径）。惰性建集（__dict__.setdefault，对齐惰性
-            # 回退惯例）。
+            # 本通道重派」的事实陈述，其后再次硬门拦截只升级不再重派（双通道
+            # 互不叠加调度）。惰性建集（__dict__.setdefault，对齐
+            # _register_run_harness 惯例）。
             if run_id:
                 self.__dict__.setdefault(
                     "_code_review_redispatched_runs", set()).add(run_id)
         try:
             self.logger.info(
                 "admin_monitor",
-                f"code-review stall 重派已排程：原 run {run_id}，{int(delay)}s 后"
-                f"（停滞冷却到期）以原 manifest 重派一次"
-                f"（latency_max={intent.get('latency_max_seconds')}s）",
+                f"code-review {log_label} 重派已排程：原 run {run_id}，"
+                f"{int(delay)}s 后（{cooldown_expiry_note}）以原 manifest 重派"
+                f"一次{scheduled_extra_note}",
             )
             timer.start()
         except Exception as e:
-            # 投递失败回滚与 429 登记处同款（item 7e5fbd614cdd）：回滚 stall
-            # 配额占用与 Timer 句柄，防幽灵句柄永久占用本生命周期唯一机会。
+            # code-review item 7e5fbd614cdd：投递失败回滚，对齐
+            # _consume_code_review_redispatch 的 submit 失败回滚口径——配额占用与
+            # 句柄登记已在锁内完成，start 失败若不回滚，句柄唯一清零点（冷却回调）
+            # 永不触发 → 幽灵 Timer 句柄 + 配额已消耗，本生命周期唯一一次重派
+            # 机会被永久占用（后续意图只会命中误导性的「已达上限」跳过日志）。
             with self._code_review_lock:
-                self._code_review_stall_redispatches -= 1
+                setattr(self, quota_attr, getattr(self, quota_attr) - 1)
                 if self._code_review_redispatch_timer is timer:
                     self._code_review_redispatch_timer = None
-                # item ca0f35756b3f：同 429 登记处——锁内链登记（本方法锁内
-                # _code_review_redispatched_runs 登记处）后 start 失败，
-                # 实际重派从未发生，链标记与配额/句柄同口径回滚，
-                # 防假链命中烧掉唯一重派机会（item 91602e39d491 同源防线）。
+                # item ca0f35756b3f：上方锁内已完成链登记（本方法锁内
+                # _code_review_redispatched_runs 登记处），start 失败
+                # 时实际重派从未发生，链标记须与配额/句柄同口径回滚——否则本 run
+                # 再遭产物硬门拦截会被 _handle_code_review_empty_product 链命中
+                # 误判「重派仍零有效行」直接升级，烧掉配额已回滚本应保留的
+                # 唯一重派机会（登记延迟修复 91602e39d491 要防的假链命中）。
                 if run_id:
                     self.__dict__.setdefault(
                         "_code_review_redispatched_runs", set()).discard(run_id)
             timer.cancel()
             self.logger.error(
                 "admin_monitor",
-                f"code-review stall 重派排程失败: {e}（原 run {run_id}，"
+                f"code-review {log_label} 重派排程失败: {e}（原 run {run_id}，"
                 f"已回滚重派配额、Timer 句柄与重派链登记）",
             )
 
