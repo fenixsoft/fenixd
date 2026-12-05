@@ -1,8 +1,8 @@
-<!-- knowledge: capability=admin-monitor rev=4 sources=spec/archive/2026-09-22-evo-orphaned-state-probe-calibration,spec/archive/2026-12-05-evo-daemon-errors-selfheal-exemption,spec/changes/evo-provider-failure-selfheal-signatures,spec/changes/evo-add-daemon-errors-provider-chain-exemption -->
+<!-- knowledge: capability=admin-monitor rev=5 sources=spec/archive/2026-09-22-evo-orphaned-state-probe-calibration,spec/archive/2026-12-05-evo-daemon-errors-selfheal-exemption,spec/changes/evo-provider-failure-selfheal-signatures,spec/changes/evo-add-daemon-errors-provider-chain-exemption,spec/changes/evo-add-adjudication-choice-coverage-and-stale-nudge -->
 
 # 异常状态探测口径（admin monitor 探针）
 
-admin monitor 的无驱动探测口径：orphaned_state 孤儿态探测的可见性，与 daemon_errors 复现升级判据的自愈签名豁免面。
+admin monitor 的无驱动探测与催办口径：orphaned_state 孤儿态探测的可见性、daemon_errors 复现升级判据的自愈签名豁免面，以及未处理升级/信号类告警的 24h 超龄附载催办与 72h severity 升档。
 
 ## 规则
 
@@ -26,16 +26,20 @@ admin monitor 的无驱动探测口径：orphaned_state 孤儿态探测的可见
 - 跨日复发维度的可见度兜底 = 消费端预算超限降级人工告警 + 命中审计计数；自愈消费者停摆演成真故障时，超限后的新形态 ERROR（换签名/持续超窗）不受豁免影响仍会升级。
 - 豁免命中留可审计计数（`get_selfheal_exempt_hit_counts`），审计面区分「已豁免的自愈链路留痕」与「未豁免的真实错误」。
 - merge-back precheck 重复拦截源头聚合：同一合回重试窗口内首条拦截保留 ERROR 作首阻取证（首阻记账 `_merge_retry_first_at` 承载，重试侧据其在场判别非首阻），后续重试落聚合 INFO 留痕（含 retry 序号与距首阻间隔），不重复进 daemon_errors 复现计数；「Merge-back blocked」文案全仓唯一消费者即该日志行本身，降级无下游解析破坏面。
+- 超龄告警催办·24h 附载：Administrator 唤起单点 `_invoke_administrator`（自动检测与手动 invoke 全覆盖；escalation_chain 链派发直调 `run_administrator`，不在附载范围）派发前扫描 `AdminStore.read_all()`，对未 handled、kind∈(ESCALATION, SIGNAL)、`created` 龄期≥24h 的告警把摘要与 `choices_for` 选项附载进 signal 的拷贝（evidence/description）：按龄期降序至多 5 条（`STALE_NUDGE_MAX_ITEMS`），单条摘要截断（`STALE_NUDGE_ITEM_TRUNC`）防 prompt 撑爆；未注册信号只附摘要（choices 为空）；created 缺失/不可解析跳过；MUST NOT 就地改写调用方 dict、MUST NOT 覆盖既有 chain_choices 键；附载自身失败 fail-open 不阻断唤起。
+- 超龄告警催办·72h 升档：`run_once` 周期巡检段 `_bump_stale_severity` 对龄期≥72h（`STALE_SEVERITY_BUMP_HOURS`）、未 handled 且 severity=major 的告警经 `AdminStore.update_records` 升为 critical 并写 `stale_severity_bumped_at` 标记，恰一次（已带标记不再改动）；仅 major 生效——critical 不变，warning/minor/info 不动（避免低档位被意外推入 HUMAN_SEVERITIES 人工队列造成告警洪泛）；升档在周期巡检执行，不在告警写入时。
+- 龄期口径单源：附载阈值与盘点助手单源在 `core/self_review.py`（`UNHANDLED_ESCALATION_AGING_HOURS=24` / `_unhandled_escalation_aging`，kind 参数化），monitor 只引用不复制；该助手对 ESCALATION 的既有过滤面与每日自省摘要渲染口径不变（SIGNAL 类龄期由 monitor 侧按 kind 集自扫，不为迁就催办改变自省过滤面）。
 
 ## 代码锚点
 
 - 主实现：`core/admin_monitor.py`（`_detect_daemon_errors` 升级判定、`SELF_HEAL_ERROR_SIGNATURES` 注册表与签名匹配、命中审计计数）
+- 超龄催办：`core/admin_monitor.py`（`_attach_stale_alert_nudge`、`_bump_stale_severity` 与 `STALE_NUDGE_MAX_ITEMS`/`STALE_NUDGE_ITEM_TRUNC`/`STALE_SEVERITY_BUMP_HOURS` 常量）；龄期口径单源：`core/self_review.py`（`UNHANDLED_ESCALATION_AGING_HOURS`/`_unhandled_escalation_aging`）
 - 稳定文案源头：`core/agent_runner/latency.py`（`format_latency_summary` 无样本「0 rounds（无 API 往返样本）」字面量）
 - marker 单源：`core/agent_runner/provider_circuit.py`（`MODEL_CHAIN_UNAVAILABLE_MARKER` 常量与 `PROVIDER_SWITCH_COOLDOWN_SECONDS` 冷却窗）；「产物文件未写出」出点：`core/evolution.py`（ContractError）
 - 注册表先例参照：`core/alert_lifecycle.py`（`SELF_HEAL_SIGNAL_TYPES`）
 - 源头聚合：`core/worktree_manager/mergeback.py`（escalate 拦截出口日志分级）
 - 自愈消费者：`core/pm_engine/dispatch/queue.py`（WIP 等待周期复查与 merge-only 重试）
-- 守卫测试：`tests/test_daemon_errors_selfheal_exemption.py`
+- 守卫测试：`tests/test_daemon_errors_selfheal_exemption.py`、`tests/test_adjudication_choice_coverage_stale_nudge.py`（附载拷贝语义/条数上限/升档恰一次/自省口径不回归）
 
 ## 溯源
 
@@ -43,3 +47,4 @@ admin monitor 的无驱动探测口径：orphaned_state 孤儿态探测的可见
 - 2026-11-16 evo-daemon-errors-selfheal-exemption（spec/archive/2026-12-05-evo-daemon-errors-selfheal-exemption/） — 新增 daemon_errors 升级面的自愈签名豁免注册表（压制升级不删日志+审计计数）与 merge-back 重复拦截源头聚合落行
 - 2026-12-05 evo-provider-failure-selfheal-signatures（spec/changes/evo-provider-failure-selfheal-signatures/） — 签名匹配 schema 增加可选 message_contains 子串维度（message_prefix 同转可选、缺键跳过不抛异常），注册 provider 链失败签名族（双子串 AND 锚定与裸数字单锚禁令）
 - 2026-12-05 evo-add-daemon-errors-provider-chain-exemption（spec/changes/evo-add-daemon-errors-provider-chain-exemption/） — 注册表补全 provider 链失败豁免签名族两条补全形态：code-fix marker 单锚（marker 单源 import、加载失败跳过登记）与 evo 产物缺失 0-rounds 双锚（完整稳定文案锚、裸「0 rounds」禁令），各自愈消费者入条目
+- 2026-12-05 evo-add-adjudication-choice-coverage-and-stale-nudge（spec/changes/evo-add-adjudication-choice-coverage-and-stale-nudge/） — 新增超龄告警催办双机制：24h 附载挂 `_invoke_administrator` 单点（5 条上限/单条截断/拷贝不就地改写/链派发不在范围）与 72h major→critical 恰一次升档（marker 防重复、低档位不动）；龄期口径单源引用 self_review（自省摘要渲染不变）

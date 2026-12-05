@@ -1,7 +1,7 @@
 # 管理员运营与告警
-> 最后更新：2026-12-05 10:48 UTC+8
+> 最后更新：2026-12-05 13:02 UTC+8
 
-管理员运营与告警：Administrator 自愈 agent、健康监视与异常探测（daemon_errors 升级面自愈签名豁免注册表，含 provider 链失败签名族双子串锚定）、处置留痕与运维记录视图、维护型工作登记台账、人工裁决选择题、告警生命周期与调查叙事读侧（生成已退役）、告警台账 disposition 闭合通路矩阵、运维菜单告警徽标、告警面板验证夹具种子、请求型信号前置探测闭环、孤儿处置生效核查收敛、环境阻塞族处置闭环自动接续重验直通道与回执落地校验、升级处置链（Admin→Arbiter→人工）的路由配额与可观测配置、链终点推荐项分级自动执行、Arbiter 自主裁决车道与处置黑名单救回机械防线、SPEC 软删除/归档双通道联动关闭关联告警与悬空告警丢弃幂等收口。本域能力页清单如下（个别条目由后续回填批次产出，落盘后升级为链接）。
+管理员运营与告警：Administrator 自愈 agent、健康监视与异常探测（daemon_errors 升级面自愈签名豁免注册表，含 provider 链失败签名族双子串锚定）与超龄告警催办（未处理升级/信号类告警 24h 附载与 72h severity 升档）、处置留痕与运维记录视图、维护型工作登记台账、人工裁决选择题、告警生命周期与调查叙事读侧（生成已退役）、告警台账 disposition 闭合通路矩阵、运维菜单告警徽标、告警面板验证夹具种子、请求型信号前置探测闭环、孤儿处置生效核查收敛、环境阻塞族处置闭环自动接续重验直通道与回执落地校验、升级处置链（Admin→Arbiter→人工）的路由配额与可观测配置、链终点推荐项分级自动执行、Arbiter 自主裁决车道与处置黑名单救回机械防线、SPEC 软删除/归档双通道联动关闭关联告警与悬空告警丢弃幂等收口。本域能力页清单如下（个别条目由后续回填批次产出，落盘后升级为链接）。
 
 ## 能力页
 
@@ -15,7 +15,7 @@
 | [admin-narrative-summary](admin-narrative-summary.md) | 处置记录叙事化摘要 | 2026-10-03 04:59 |
 | [admin-invoke-record-dialog](admin-invoke-record-dialog.md) | admin 手工调用记录弹窗 | 2026-10-03 04:59 |
 | [admin-health-monitor](admin-health-monitor.md) | 管理员健康监控视角 | 2026-10-03 04:59 |
-| [admin-monitor](admin-monitor.md) | 异常状态探测口径（admin monitor 探针：orphaned_state 孤儿态探测 + daemon_errors 升级面自愈签名豁免与重复拦截源头聚合；签名匹配双键可选、provider 链失败签名族双子串 AND 锚定与裸数字单锚禁令） | 2026-12-05 10:10 |
+| [admin-monitor](admin-monitor.md) | 异常状态探测口径（admin monitor 探针：orphaned_state 孤儿态探测 + daemon_errors 升级面自愈签名豁免与重复拦截源头聚合；签名匹配双键可选、provider 链失败签名族双子串 AND 锚定与裸数字单锚禁令）+ 超龄告警催办（24h 附载挂唤起单点、72h major→critical 恰一次升档、龄期口径单源引用 self_review） | 2026-12-05 13:02 |
 | [admin-monitoring](admin-monitoring.md) | 同 SPEC 同类型信号状态沉淀 | 2026-10-03 04:59 |
 | [admin-dispatch-failure](admin-dispatch-failure.md) | admin 派发失败专用升级信号 | 2026-10-03 04:59 |
 | [admin-disposition-failure-context](admin-disposition-failure-context.md) | admin 处置失败上下文保全 | 2026-10-03 04:59 |
@@ -23,8 +23,8 @@
 | [admin-reset-error-escalation](admin-reset-error-escalation.md) | admin 重置后错误升级路径 | 2026-10-03 04:59 |
 | [add-spec-manual-admin-invoke](add-spec-manual-admin-invoke.md) | SPEC 菜单发起管理员手工介入 | 2026-10-03 04:59 |
 | [manual-invoke-signal-passthrough](manual-invoke-signal-passthrough.md) | 手工触发信号类型透传 | 2026-10-03 04:59 |
-| [adjudication-actions](adjudication-actions.md) | 裁决动词与选择执行器（三个 spec 作用域动词 + commit_stray_wip/untrack_stray_wip 主树散件提交与根治执行器） | 2026-10-27 23:33 |
-| [adjudication-choices-registry](adjudication-choices-registry.md) | 裁决选择题注册表（选项声明 spec_scoped 作用域、requires_payload 载荷要求与 risk_tier 三档档位缺档 terminal 兜底，判定收敛注册表单源；场景争议与验证分诊信号桶单源注册修订重验出口；链终点 verify_repeat_failure / scenario_defect_reroute_exhausted 两桶复用单源常量登记、人工链外修复只接事实；快照与实时解析双通道贯通渲染读侧——键缺失回退注册表、显式 [] 不追溯、快照优先、视图级不落盘；链上白名单空集二分归因——未注册桶 vs 人类拍板面专属；人类专属七项执行排除集门收敛共用执行机器、人工通道放行） | 2026-12-04 00:40 |
+| [adjudication-actions](adjudication-actions.md) | 裁决动词与选择执行器（三个 spec 作用域动词 + commit_stray_wip/untrack_stray_wip 主树散件提交与根治执行器 + 回归提醒车道三执行器；reset_verification 适用域白名单与注册桶同源） | 2026-12-05 13:02 |
+| [adjudication-choices-registry](adjudication-choices-registry.md) | 裁决选择题注册表（选项声明 spec_scoped 作用域、requires_payload 载荷要求与 risk_tier 三档档位缺档 terminal 兜底，判定收敛注册表单源；场景争议与验证分诊信号桶单源注册修订重验出口；链终点 verify_repeat_failure / scenario_defect_reroute_exhausted 两桶复用单源常量登记、人工链外修复只接事实；快照与实时解析双通道贯通渲染读侧——键缺失回退注册表、显式 [] 不追溯、快照优先、视图级不落盘；链上白名单空集二分归因——未注册桶 vs 人类拍板面专属；人类专属九项执行排除集门收敛共用执行机器、人工通道放行；env 修复回执 spec 作用域二选与回归提醒缺失全局过渡 shim 三选补全注册） | 2026-12-05 13:02 |
 | [adjudication-ui](adjudication-ui.md) | 人工裁决操作界面 | 2026-11-12 18:23 |
 | [admin-choices-contract](admin-choices-contract.md) | 裁决选择题 admin 侧契约（choice_payload 载荷通道与缺载荷 fail-closed 硬门、场景修订禁越道手改、复发型主树散件当场根治铁律） | 2026-10-31 16:31 |
 | [adjudication-choice-scope-guard](adjudication-choice-scope-guard.md) | 裁决 choice 作用域守卫与结果前置回写（全局信号拒 spec 作用域动作、写副作用动作绑定 signal_type 收口、失败记 failed 保留待重审） | 2026-10-26 13:52 |
