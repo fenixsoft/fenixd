@@ -406,6 +406,181 @@ class TestProviderFailureSelfhealSignatures(unittest.TestCase):
         )
 
 
+class TestProviderChainExemptionSupplement(unittest.TestCase):
+    """provider 链失败豁免签名族补全两条（evo-add-daemon-errors-provider-chain-exemption 2.1）。
+
+    对应两起实测误报的补全形态：
+    - 11-27 code-fix marker-only（只含 [model-chain-unavailable]、无 0 rounds
+      文案——provider 族双 marker AND 不命中，新增单锚条目承接）；
+    - 11-28 fenixd 产物缺失 0-rounds 死（「产物文件未写出」+ 完整稳定文案
+      「0 rounds（无 API 往返样本）」、无任何 provider 标记）。
+    外加防过宽负例与注册表结构回归。
+    """
+
+    ZERO_ROUNDS = "0 rounds（无 API 往返样本）"
+
+    def _codefix_marker_only_msg(self, run_id="code-fix-1795811476"):
+        return (
+            f"code-fix run 失败（run {run_id}）: [model-chain-unavailable] "
+            "车道 code-fix（spec=code-review-fix）链上全部 2 个候选处于"
+            "冷却/不可用（未启动进程）"
+        )
+
+    def _evo_zero_rounds_msg(self, run_id="evo-1795890520", rounds_line=None):
+        tail = rounds_line or self.ZERO_ROUNDS
+        return (
+            f"自进化分析 run {run_id} 失败（水位不推进）: 产物文件未写出: "
+            "[Errno 2] No such file or directory（CLI 退出异常: claude CLI "
+            f"failed: Exit code: 1 | latency: run {run_id}: {tail}）"
+        )
+
+    # ① 11-27 实测形态：code-fix marker-only 重复 ERROR 不升级
+    def test_1_codefix_marker_only_exempted(self):
+        now = time.time()
+        msg = self._codefix_marker_only_msg()
+        tmp = Path(_mkdtemp("supp-codefix-marker-"))
+        _write_error_log(tmp, [
+            ("code-fix", msg, now - 120),
+            ("code-fix", msg, now - 25),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            signals, [],
+            "11-27 code-fix marker-only 形态（无 0 rounds 文案）MUST 豁免升级",
+        )
+        raw = (tmp / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        self.assertEqual(raw.count('"level": "ERROR"'), 2, "ERROR 日志行 MUST 保留")
+        self.assertFalse(mon.logger.errors, "豁免 MUST NOT 产 critical 文案")
+        counts = mon.get_selfheal_exempt_hit_counts()
+        self.assertEqual(
+            counts.get("codefix-chain-unavailable-marker-only"), 1,
+            "新条目豁免决策 MUST +1（按指纹每检测轮至多一次）",
+        )
+        self.assertTrue(
+            any(
+                "自愈签名豁免" in m and "codefix-chain-unavailable-marker-only" in m
+                for _c, m in mon.logger.infos
+            ),
+            "豁免命中 MUST 落 INFO 留痕（含签名名）",
+        )
+
+    # ② 11-28 实测形态：fenixd 产物缺失+0 rounds（无 provider 标记）不升级
+    def test_2_evo_product_missing_zero_rounds_exempted(self):
+        now = time.time()
+        msg = self._evo_zero_rounds_msg()
+        tmp = Path(_mkdtemp("supp-evo-0r-"))
+        _write_error_log(tmp, [
+            ("fenixd", msg, now - 60),
+            ("fenixd", msg, now - 30),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            signals, [],
+            "11-28 fenixd 产物缺失+0-rounds 形态（无 provider 标记）MUST 豁免升级",
+        )
+        counts = mon.get_selfheal_exempt_hit_counts()
+        self.assertEqual(counts.get("evo-product-missing-zero-rounds"), 1)
+        # 不误入既有 provider 族条目（无 provider 标记）
+        self.assertEqual(
+            {k for k in counts if k.startswith("provider-failure-")}, set(),
+            "无 provider 标记 MUST NOT 命中 provider 族条目",
+        )
+
+    # ③ 防过宽负例：evo 真契约失败（rounds>0）仍升级
+    def test_3_evo_real_contract_failure_still_escalates(self):
+        now = time.time()
+        msg = self._evo_zero_rounds_msg(
+            run_id="evo-1795890600",
+            rounds_line="142 rounds, median 3.2s, p90 78s, max 185s",
+        )
+        tmp = Path(_mkdtemp("supp-evo-real-"))
+        _write_error_log(tmp, [
+            ("fenixd", msg, now - 60),
+            ("fenixd", msg, now - 30),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            len(signals), 1,
+            "evo 真契约失败（有 API 往返样本）MUST NOT 豁免、照常升级",
+        )
+        self.assertEqual(signals[0]["signal_type"], "daemon_errors")
+        self.assertIn("建议检查根因并重启 daemon", signals[0]["description"])
+        self.assertEqual(mon.get_selfheal_exempt_hit_counts(), {})
+
+    # ③b 防过宽负例：裸「10 rounds」文案不得被 evo 条目豁免
+    # （「10 rounds」含子串「0 rounds」——若锚退化为裸「0 rounds」本例必误豁免，
+    # 即 design 明令禁止的双向护栏）
+    def test_3b_bare_10_rounds_not_exempted(self):
+        now = time.time()
+        msg = self._evo_zero_rounds_msg(
+            run_id="evo-1795890700",
+            rounds_line="10 rounds, median 2.8s, p90 41s",
+        )
+        tmp = Path(_mkdtemp("supp-evo-10r-"))
+        _write_error_log(tmp, [
+            ("fenixd", msg, now - 60),
+            ("fenixd", msg, now - 30),
+        ])
+        mon = _make_monitor(tmp)
+
+        signals = mon._detect_daemon_errors(now)
+
+        self.assertEqual(
+            len(signals), 1,
+            "裸「10 rounds」文案 MUST NOT 命中完整稳定文案锚、照常升级",
+        )
+        self.assertEqual(mon.get_selfheal_exempt_hit_counts(), {})
+
+    # ④ 既有签名族回归：注册表全集结构与既有条目零漂移
+    def test_4_registry_full_set_structure_unchanged(self):
+        from core.admin_monitor import SELF_HEAL_ERROR_SIGNATURES
+        from core.agent_runner.provider_circuit import (
+            MODEL_CHAIN_UNAVAILABLE_MARKER,
+        )
+
+        names = [s["name"] for s in SELF_HEAL_ERROR_SIGNATURES]
+        # 12 既有条目 + 本 SPEC 两条
+        self.assertEqual(len(names), 14)
+        # 既有两条前缀签名仍居前且键结构不变
+        self.assertEqual(names[0], "wip-overlap-precheck-escalate")
+        self.assertEqual(names[1], "promotion-lint-failed")
+        self.assertIn("message_prefix", SELF_HEAL_ERROR_SIGNATURES[0])
+        self.assertIn("message_prefix", SELF_HEAL_ERROR_SIGNATURES[1])
+        # provider 族既有 10 条名字零漂移
+        provider_names = [n for n in names if n.startswith("provider-failure-")]
+        self.assertEqual(len(provider_names), 10)
+        self.assertIn("provider-failure-code-fix-model-chain-unavailable", provider_names)
+        self.assertIn("provider-failure-fenixd-unrecognized-model", provider_names)
+        # 新增两条居尾、marker 单源（is 同一常量对象，非双写字面量）
+        self.assertEqual(names[-2], "codefix-chain-unavailable-marker-only")
+        self.assertEqual(names[-1], "evo-product-missing-zero-rounds")
+        codefix_entry = SELF_HEAL_ERROR_SIGNATURES[-2]
+        self.assertEqual(codefix_entry["component"], "code-fix")
+        self.assertIs(
+            codefix_entry["message_contains"][0], MODEL_CHAIN_UNAVAILABLE_MARKER,
+            "marker MUST 单源 import（同一常量对象），禁止双写字面量",
+        )
+        evo_entry = SELF_HEAL_ERROR_SIGNATURES[-1]
+        self.assertEqual(evo_entry["component"], "fenixd")
+        self.assertEqual(
+            evo_entry["message_contains"],
+            ["产物文件未写出", self.ZERO_ROUNDS],
+            "evo 条目 MUST 用完整稳定文案锚（裸 0 rounds 禁用）",
+        )
+        # 两条 consumer 均注明自愈消费者（R3）
+        self.assertIn("候选环回退重派", codefix_entry["consumer"])
+        self.assertIn("检查点", evo_entry["consumer"])
+
+
 class _GateStubManager:
     """_wip_overlap_gate 探针宿主：最小协作面 stub（零真实 git 触达）。"""
 
