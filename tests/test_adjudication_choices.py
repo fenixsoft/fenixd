@@ -50,10 +50,12 @@ _EXPECTED_CHOICE_IDS = {
     # evo-add-commit-stray-wip-choice 1.1：主树散件 WIP 提交（全局信号桶）
     # evo-recurring-stray-remediation 1.1：追加复发型散件当场根治 untrack 选项
     "maintree_stray_wip_stale": {"commit_stray_wip", "untrack_stray_wip"},
-    # evo-stray-untracked-escalation 3.2：untracked 散件认领三裁决（全局信号
+    # evo-stray-untracked-escalation 3.2：untracked 散件认领裁决（全局信号
     # 桶；姊妹 info 信号维持无桶——只告警不处置）
+    # evo-untracked-stray-content-claim 1.2：扩容收编认领·登记白名单第四裁决
     "maintree_untracked_stray_escalated": {
         "archive_untracked_stray", "ignore_untracked_stray", "delete_untracked_stray",
+        "claim_register_untracked_stray",
     },
     # register-revise-scenario-choice-on-intervention-signals 1.3：场景争议
     # 升级两信号获得裁决选项集（revise_scenario_reverify 三桶单源共享）
@@ -172,9 +174,10 @@ class TestRegistry:
             "ignore", "raise_budget", "open_config",
             "declare_no_artifacts", "ack_self_heal", "commit_stray_wip",
             "untrack_stray_wip",
-            # evo-stray-untracked-escalation 3.2：untracked 散件认领三裁决
+            # evo-stray-untracked-escalation 3.2：untracked 散件认领裁决
+            # evo-untracked-stray-content-claim 1.2：扩容收编认领·登记白名单
             "archive_untracked_stray", "ignore_untracked_stray",
-            "delete_untracked_stray",
+            "delete_untracked_stray", "claim_register_untracked_stray",
         }
 
     def test_unregistered_returns_empty_tuple(self):

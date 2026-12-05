@@ -511,7 +511,8 @@ SIGNAL_SEVERITY = {
     # evo-stray-untracked-escalation 2.1：untracked 散件第二档升级信号——
     # 滞留时长 ≥24h 或集合体积 ≥阈值（缺省 500MB）时由 stray_wip 盘点直发，
     # severity major、STORED_SIGNAL_TYPES 收录接入自动唤起（认领执行器：
-    # 归档/追加 .gitignore/删除三裁决）。
+    # 归档/追加 .gitignore/删除/认领登记四裁决——登记裁决为
+    # evo-untracked-stray-content-claim 1.2 增补，认领执行器收口不变）。
     "maintree_untracked_stray_escalated": "major",
     # evo-stray-first-sight-prevention 1.1：目录型产物集合首现提示——新型
     # 产物目录首次出现（首现登记无该目录记录、未被 .gitignore 覆盖）即发
@@ -646,9 +647,10 @@ SIGNAL_RECOMMENDATION = {
     "maintree_untracked_stray_stale": "主树 untracked 散件超阈值滞留（周期盘点，info 级只告警不处置，不唤起人工）：本告警不派生任何自动处置；人工按需核对主树这些 untracked 文件归属后自行决定挪入证据落位目录 .fenix/verify-evidence/<spec>/、补 ignore 规则或删除；文件清单、阈值与滞留起点见 evidence（.fenix/ negation 放行项与已 ignore 路径不计入）。同指纹一次性告警，指纹消失后盘点状态自动复位",
     # evo-stray-untracked-escalation 2.1：第二档升级处置指引——与
     # worktree_manager/stray_wip._write_untracked_escalated_alert 的 inline
-    # recommended_action 同文（文案变更两处同步，防双处漂移）；带出三裁决
-    # 选项 id（admin_actions 认领执行器，signal_type 绑定白名单仅收本信号）。
-    "maintree_untracked_stray_escalated": "主树 untracked 散件滞留升级（滞留时长超 24 小时或集合体积超阈值，major）：核对主树这些 untracked 文件归属后，执行裁决选项 archive_untracked_stray 显式归档（移入登记目录 .fenix/stray-archive/）、ignore_untracked_stray 追加 .gitignore 或 delete_untracked_stray 删除；文件清单、体积与滞留起点见 evidence（.fenix/ negation 放行项与已 ignore 路径不计入）。同一集合只升级一次，指纹消失后盘点状态自动复位",
+    # recommended_action 同文（文案变更两处同步，防双处漂移）；带出四裁决
+    # 选项 id（admin_actions 认领执行器，signal_type 绑定白名单仅收本信号；
+    # 登记裁决为 evo-untracked-stray-content-claim 1.2 增补）。
+    "maintree_untracked_stray_escalated": "主树 untracked 散件滞留升级（滞留时长超 24 小时或集合体积超阈值，major）：核对主树这些 untracked 文件归属后，执行裁决选项 archive_untracked_stray 显式归档（移入登记目录 .fenix/stray-archive/）、ignore_untracked_stray 追加 .gitignore、delete_untracked_stray 删除或 claim_register_untracked_stray 认领登记（内容目录/人工已认领目录登记进 registry claimed_dirs 分区，同路径退出盘点信号面）；文件清单、体积与滞留起点见 evidence（.fenix/ negation 放行项与已 ignore 路径不计入）。同一集合只升级一次，指纹消失后盘点状态自动复位",
     # evo-stray-first-sight-prevention 1.1：首现提示处置指引——建议面语义
     # （与 worktree_manager/stray_wip._write_first_sight_alert 的 inline
     # recommended_action 同源口径：提示只携带预防性 gitignore 草案，不自动

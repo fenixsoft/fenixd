@@ -1753,3 +1753,254 @@ def _exec_delete_untracked_stray(project_root, note: str = "", signal_type: str 
         "deleted_files": deleted,
     }
 
+
+# ── 认领·登记白名单（evo-untracked-stray-content-claim 1.3）──────────────
+
+# 升级信号字面量（stray_wip.UNTRACKED_ESCALATED_SIGNAL_TYPE 同值单源字面量
+# 形态，与 UNTRACKED_CLAIM_SIGNAL_TYPES 同款登记惯例）：resolve_note 核销面
+# 按族过滤用——只核销本族 SIGNAL 记录，姊妹 info 信号与 tracked 桶记录不可
+# 经该路径写回。
+UNTRACKED_ESCALATED_SIGNAL_TYPE = "maintree_untracked_stray_escalated"
+
+# 认领来源标识（registry 条目 claimed_by 审计字段）：登记动作的机器稳定
+# 溯源串（人工下拉与 Administrator 通道共用同一执行器，按动作名溯源）。
+CLAIM_REGISTER_BY = "adjudication:claim_register_untracked_stray"
+
+
+def _path_covered_by_prefixes(path: str, prefixes) -> bool:
+    """路径是否落入认领前缀面（恰等于前缀或位于其前缀下）。
+
+    前缀两形态（``_derive_claimed_dir_prefixes`` 产物）：目录前缀与散文件
+    路径本身——两形态共用同一匹配判据。
+    """
+    for d in prefixes:
+        if path == d or str(path).startswith(str(d) + "/"):
+            return True
+    return False
+
+
+def _derive_claimed_dir_prefixes(candidates: list, indexed: set) -> list:
+    """认领目录前缀集推导（1.3）：逐条取「最浅全 untracked 祖先目录」。
+
+    判据单源复用 ``stray_wip._shallowest_untracked_ancestor``（与首现归组
+    同一规范化根判据：``.`` 前缀 tmp 祖先优先，否则最浅全 untracked 祖先；
+    design「复用首现归组判据」）——``.`` 前缀 tmp 子目录（如
+    site/.tmp-build）下的清单条目认领收敛到该子目录，不 claim 外层项目
+    源码目录（认领过宽会遮蔽真实无主散件，design 风险条目）。两类差异：
+    - 全部祖先含 tracked 文件时**取该文件路径本身**（归组侧是 continue
+      跳过——散文件不成目录集合；认领必须给出键，落文件路径本身，
+      MUST NOT claim 到含 tracked 内容的祖先目录或仓库根，防遮蔽真实
+      无主散件）；
+    - 输入限定仍在盘且仍 untracked 的合格条目（调用方已分流出已变
+      tracked/已消失条目——tracked 路径不在 untracked 盘点面，登记它是
+      无效键）。
+
+    返回去重排序后的前缀集（同一清单推导出的根天然互不嵌套：某条目若深
+    于另一条目的 untracked 根，其最浅 untracked 祖先必更浅，推导不会选中
+    深者；去重仅为同根条目收敛）。
+    """
+    from core.worktree_manager.stray_wip import _shallowest_untracked_ancestor
+
+    tracked_dirs: set = set()
+    for p in indexed:
+        parts = str(p).split("/")
+        for i in range(1, len(parts)):
+            tracked_dirs.add("/".join(parts[:i]))
+    prefixes: dict = {}
+    for raw in candidates:
+        root = _shallowest_untracked_ancestor(str(raw).split("/"), tracked_dirs)
+        if root is None:
+            root = str(raw)  # 散文件无 untracked 祖先 → 文件路径本身
+        prefixes.setdefault(root, None)
+    return sorted(prefixes)
+
+
+def _resolve_covered_claim_signals(project_root, prefixes: list,
+                                   resolve_note: str) -> int:
+    """resolve_note 回填（1.3）：清单被认领前缀覆盖的未处理升级信号核销。
+
+    认领登记把某路径前缀面登记进 registry 后，清单条目全部落入该前缀面的
+    未处理 maintree_untracked_stray_escalated 记录其主体已被人工处置——经
+    AdminStore.auto_resolve 批量核销（handled_by=auto-resolve，与
+    auto_resolve_claim 消费端核销同署名族），resolve_note 载 registry 变更
+    详情（审计留痕＝claimed_dirs 条目 + resolve_note，spec 契约）。仅未
+    handled 条目（人工/既有处理记录不可覆盖，auto_resolve 内建守卫）；
+    store 不可读/写失败按 0 返回（核销失败不回滚已生效的登记，告警面板
+    仍有记录可人工闭环）。幂等：重复执行时已核销条目被 handled 守卫跳过。
+    """
+    from core.admin_store import SIGNAL, AdminStore
+
+    try:
+        store = AdminStore(Path(project_root), logger=None)
+        records = store.read_all()
+    except Exception:  # noqa: BLE001 — 读失败按零核销，不放大执行失败
+        return 0
+    resolutions = []
+    for rec in records:
+        if rec.get("kind") != SIGNAL or rec.get("handled"):
+            continue
+        if rec.get("signal_type") != UNTRACKED_ESCALATED_SIGNAL_TYPE:
+            continue
+        manifest = parse_stray_wip_manifest(rec.get("evidence"))
+        if not manifest:
+            continue
+        if all(_path_covered_by_prefixes(p, prefixes) for p in manifest):
+            resolutions.append(
+                {"id": rec.get("id"), "spec": None,
+                 "resolve_note": resolve_note}
+            )
+    if not resolutions:
+        return 0
+    try:
+        return int(store.auto_resolve(resolutions) or 0)
+    except Exception as e:  # noqa: BLE001 — 写失败按零核销，不放大执行失败
+        logger.warning(
+            "claim_register_untracked_stray 升级信号核销写回失败"
+            "（登记已生效，resolve_note 未回填）: %s: %s",
+            type(e).__name__, e,
+        )
+        return 0
+
+
+def _exec_claim_register_untracked_stray(project_root, note: str = "",
+                                         signal_type: str = "",
+                                         paths=None) -> dict:
+    """claim_register_untracked_stray：认领·登记白名单（零 git 写零文件触碰）。
+
+    约束（design 同款收口）：
+    - signal_type 绑定白名单（UNTRACKED_CLAIM_SIGNAL_TYPES，
+      _claim_untracked_manifest 内建守卫）：仅 maintree_untracked_stray_
+      escalated 可触达，tracked 桶与 info 信号拒绝，零 git 写零文件触碰；
+    - 文件来源 MUST 限信号记录 evidence「文件清单(N):」段（拒任意路径）；
+    - 认领零 git 写、零 .gitignore 追加、不触碰清单文件本体——registry 属
+      .gitignore ``.fenix/*`` 忽略的运行时状态、无入库变更载体
+      （_append_gitignore_and_commit 的 .gitignore pathspec 提交留痕先例
+      不适用于认领：零追加返回空提交哈希、照抄清单条目则内容目录脱库，
+      spec-review 修正）；
+    - claimed 前缀推导（_derive_claimed_dir_prefixes）：最浅全 untracked
+      祖先目录；散文件无 untracked 祖先取文件路径本身；禁 claim 含 tracked
+      内容的祖先目录与仓库根；
+    - 已变 tracked 与已消失条目跳过（不为其推导前缀）；全部条目跳过时
+      明确 error（构成逐项披露，与 archive/delete 执行器同款口径）；
+    - resolve_note 回填：清单被覆盖的未处理升级信号经 AdminStore.auto_
+      resolve 核销，注记载 registry 变更详情。
+    """
+    pre = _claim_untracked_manifest(project_root, signal_type, paths)
+    if pre["error"]:
+        return {"ok": False, "steps": [], "error": pre["error"]}
+    proot = Path(project_root)
+    # 路径纵深校验（_stray_manifest_path_escapes，认领族同款防线）：
+    # 不合规条目剔除、不阻断其余合规条目。
+    escapes = _stray_manifest_path_escapes(proot, pre["candidates"])
+    compliant = [p for p in pre["candidates"] if p not in escapes]
+    # 含逗号文件名拆散检测（_stray_manifest_comma_fragments，认领族同款）。
+    # 检测基线取「磁盘存在」口径（item 86cda9326ae7，与 archive 执行器同）。
+    comma_frags = (
+        _stray_manifest_comma_fragments(
+            compliant, lambda p: (proot / p).exists())
+        if any(not (proot / p).exists() for p in compliant) else []
+    )
+    # ls-files 一次取回（索引求交 + 前缀集推导共用，零写）。
+    try:
+        indexed = {p for p in _git_out(proot, "ls-files", "-z").split("\0") if p}
+    except (OSError, RuntimeError) as e:
+        # 不外泄裸异常文本（e584a2ede367 同口径）：细节服务端日志留痕。
+        logger.warning(
+            "claim_register_untracked_stray 读取 git 索引失败: %s: %s",
+            type(e).__name__, e,
+        )
+        return {"ok": False, "steps": [],
+                "error": "读取 git 索引失败（详见服务端日志）"}
+    # 三态分流（与 archive/delete 执行器同构）：合格（在盘且仍 untracked）
+    # 才参与前缀推导；已变 tracked / 已消失条目跳过并披露。
+    eligible, vanished, newly_tracked = [], [], []
+    for p in compliant:
+        if p in indexed:
+            newly_tracked.append(p)
+        elif not (proot / p).exists():
+            vanished.append(p)
+        else:
+            eligible.append(p)
+    if not eligible:
+        err = ("信号清单内文件均无可认领登记（同指纹一次性告警，清单陈旧）；"
+               f"清单({len(pre['manifest'])}): {', '.join(pre['manifest'])}")
+        if vanished:
+            err += f"；其中 {len(vanished)} 个已不在磁盘"
+        if newly_tracked:
+            err += f"；其中 {len(newly_tracked)} 个已变 tracked（不在 untracked 盘点面）"
+        if escapes:
+            err += f"；其中 {len(escapes)} 条路径不合规已剔除"
+        if comma_frags:
+            err += _comma_frag_error_note(comma_frags)
+        return {"ok": False, "steps": [], "error": err}
+    prefixes = _derive_claimed_dir_prefixes(eligible, indexed)
+    # 底线守卫（register_claimed_dirs 内建同款）：仓库根/空键拒绝后必须
+    # 仍有键（推导不可能产出空键——chosen 恒为非空祖先或文件路径本身）。
+    prefixes = [d for d in prefixes if d and d != "."]
+    if not prefixes:
+        return {"ok": False, "steps": [],
+                "error": "认领前缀推导为空（防御性守卫，不应达）"}
+    # 写 claimed_dirs 分区（零 git 写、零 .gitignore 追加、零文件触碰）：
+    # 临时 sweeper 实例只触 registry 读盘/写盘（worktree_manager=None），
+    # 挂既有载入/落盘路径（_load_untracked_registry / _persist_untracked_
+    # registry），跨进程与 daemon 内存态经盘上分区合并收敛。
+    from core.worktree_manager.stray_wip import MainTreeStrayWipSweeper
+
+    sweeper = MainTreeStrayWipSweeper(proot, None)
+    registered, reg_err = sweeper.register_claimed_dirs(
+        prefixes, claimed_by=CLAIM_REGISTER_BY
+    )
+    if reg_err:
+        return {"ok": False, "steps": [], "error": reg_err}
+    claimed_at_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    registry_detail = (
+        f"claimed_dirs += {{{', '.join(registered)}}}"
+        f"（claimed_by={CLAIM_REGISTER_BY}，claimed_at={claimed_at_iso}）；"
+        "零 git 写、零 .gitignore 追加、清单文件本体未触碰"
+    )
+    # resolve_note 回填：清单被前缀面覆盖的未处理升级信号核销。
+    resolved = _resolve_covered_claim_signals(proot, registered, (
+        f"认领登记核销（claim_register_untracked_stray）：registry 变更详情 "
+        f"{registry_detail}；同路径前缀已退出 untracked 盘点信号面"
+    ))
+    steps = [
+        f"认领登记 {len(registered)} 个目录前缀进 registry claimed_dirs 分区: "
+        f"{', '.join(registered)}（最浅全 untracked 祖先目录；散文件无 "
+        "untracked 祖先取文件路径本身）",
+        f"registry 变更详情（resolve_note 同源）: {registry_detail}",
+    ]
+    if vanished:
+        steps.append(
+            f"清单内已不在磁盘、跳过 {len(vanished)} 个（不为其推导前缀）: "
+            f"{', '.join(vanished)}"
+        )
+    if comma_frags:
+        steps.append(_comma_frag_steps_note(comma_frags))
+    if newly_tracked:
+        steps.append(
+            f"清单内已变 tracked、跳过 {len(newly_tracked)} 个（不在 "
+            f"untracked 盘点面）: {', '.join(newly_tracked)}"
+        )
+    if escapes:
+        steps.append(
+            f"清单内 {len(escapes)} 条路径不合规（绝对路径/越出项目根），"
+            f"跳过不触碰: {', '.join(escapes)}"
+        )
+    if resolved:
+        steps.append(
+            f"已核销 {resolved} 条清单被前缀面覆盖的未处理升级信号"
+            "（resolve_note 回填 registry 变更详情）"
+        )
+    if note:
+        steps.append(f"裁决依据：{note}")
+    return {
+        "ok": True, "steps": steps, "error": None,
+        "claimed_dirs": registered,
+        "resolve_note": (
+            f"认领登记核销（claim_register_untracked_stray）：registry "
+            f"变更详情 {registry_detail}；同路径前缀已退出 untracked "
+            "盘点信号面"
+        ),
+        "resolved_signals": resolved,
+    }
+

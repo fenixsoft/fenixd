@@ -667,8 +667,10 @@ class TestUntrackedRegistryPersistence(unittest.TestCase):
             self._registry_path(repo).read_text(encoding="utf-8")
         )
         self.assertEqual(
-            set(persisted), {"untracked", "first_sight_dirs", "whitelist"}
-        )  # 顶层三分区（两分区 + evo-whitelist-tracked-patrol 白名单分区）
+            set(persisted),
+            {"untracked", "first_sight_dirs", "whitelist", "claimed_dirs"},
+        )  # 顶层四分区（两分区 + whitelist 白名单分区 +
+        # evo-untracked-stray-content-claim claimed_dirs 认领分区）
         self.assertIn(fp, persisted["untracked"])
         self.assertEqual(set(persisted["untracked"][fp]), {
             "first_seen", "first_seen_iso", "files",
