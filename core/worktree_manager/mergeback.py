@@ -2022,7 +2022,12 @@ class G4MergebackMixin:
             # 非 ASCII 冲突路径残留带引号八进制转义形时，_artifacts.is_artifact
             # 与 _rehearsed_paths_all_ignored_du（check-ignore）拿到的是转义字面量，
             # 判定必然失真，被忽略草稿会被误判为语义冲突直通 repair。
-            paths.append(_unquote_git_path(line.strip()))
+            # 行不 strip（item 2545635b91fa，对齐 _git_output_items strip=False
+            # 与 _collect_unmerged_paths 的「路径清单不 strip」纪律）：空格非可
+            # 引号字符，git 对含首/尾空格的文件名原样输出，strip 会截掉文件名
+            # 自身的首尾空白致路径失配，产物判定与 check-ignore pathspec 均不
+            # 命中，产物冲突/被忽略草稿被误分类为语义冲突直通 repair。
+            paths.append(_unquote_git_path(line))
         return [p for p in paths if p]
 
     def _rehearsed_paths_all_ignored_du(self, paths: list) -> bool:
