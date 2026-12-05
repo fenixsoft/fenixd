@@ -182,6 +182,25 @@ _WHITELIST_PERSISTED_FIELDS = (
     "escalated_at",
 )
 
+# 认领登记注册表分区键与持久化字段白名单（evo-untracked-stray-content-claim
+# 1.1，第四分区）：人工对 escalated 告警执行认领登记裁决后，被认领的主树
+# 目录前缀退出 untracked 盘点信号面。与既有三分区（untracked 指纹注册表 /
+# first_sight_dirs 首现登记 / whitelist 白名单脱落登记）刻意分账——whitelist
+# 分区语义是「gitignore `!` 放行路径的脱落登记」（指纹键控、登记的是脱落
+# 事实），认领是「人工对内容目录的归属声明」（路径键控、登记的是认领事实），
+# 混排会撞车（design 锚点修正①）。条目键＝目录前缀（仓库相对路径，规范化
+# 去尾斜杠）；「散文件无 untracked 祖先」形态的条目键＝文件路径本身
+# （MUST NOT claim 到含 tracked 内容的祖先目录或仓库根，防遮蔽真实无主
+# 散件）。``first_seen_iso``＝该目录首次登记认领的时刻（重登记不变），
+# ``claimed_by``＝认领来源标识（adjudication 动作名），``claimed_at``＝
+# 最近认领时刻（重登记刷新）——三者即审计留痕面。
+_CLAIMED_SECTION_KEY = "claimed_dirs"
+_CLAIMED_PERSISTED_FIELDS = (
+    "first_seen_iso",
+    "claimed_by",
+    "claimed_at",
+)
+
 # tracked 流 first_seen 注册表持久化文件（相对 project_root，
 # evo-persist-stray-tracked-registry 1.1）：.fenix/ 运行时状态区，与
 # untracked 注册表（UNTRACKED_REGISTRY_RELPATH）同区异文件。D5 的
@@ -540,6 +559,59 @@ def _evidence_file_manifest(files: list) -> str:
     return f"文件清单({count}): {', '.join(shown)} 等{count}项"
 
 
+def _shallowest_untracked_ancestor(parts: list, tracked_dirs: set) -> "str | None":
+    """散件条目的规范化根目录单源判据（首现归组与认领前缀推导共用）。
+
+    ``parts``＝路径段列表（``str(path).split("/")``），``tracked_dirs``＝
+    ls-files 全量索引的目录前缀集（「目录下无 tracked 文件」＝前缀不在
+    集内，机械判据见 ``_untracked_first_sight_groups``）。逐祖先浅→深扫描：
+
+    - 命中 ``.`` 前缀的全 untracked 祖先即返回（evo-untracked-stray-content-
+      claim 2.1 归组粒度修复：构建产物 tmp 目录惯例——``site/.tmp-build``）
+      优先作规范化根，草案/认领不再扩大到外层全 untracked 的项目源码目录；
+    - 否则取最浅全 untracked 祖先（1.1 归组约定既有判据）；
+    - 全部祖先含 tracked 文件返回 None（既有目录内散文件——归组侧跳过、
+      认领侧取文件路径本身，各自语义）。
+
+    消费方：``_untracked_first_sight_groups``（首现归组）与 admin_stray_wip
+    ``_derive_claimed_dir_prefixes``（认领前缀推导，design「复用首现归组
+    判据」）——两面对同一散件集合产出同一规范化根，单源防漂移。
+    """
+    root = None
+    for i in range(1, len(parts)):
+        ancestor = "/".join(parts[:i])
+        if ancestor in tracked_dirs:
+            continue
+        if parts[i - 1].startswith("."):
+            return ancestor
+        if root is None:
+            root = ancestor
+    return root
+
+
+def _restore_claimed_entry(item) -> "dict | None":
+    """claimed 分区单条目恢复投影（evo-untracked-stray-content-claim 1.1）。
+
+    与 ``MainTreeStrayWipSweeper._restore_registry_entry`` 同型的恢复侧
+    成对单源（写侧 ``_persist_untracked_registry`` 以
+    ``_CLAIMED_PERSISTED_FIELDS`` 白名单投影落盘）：claimed 条目无计时形态
+    （无 first_seen 数值/files 列表——``_restore_registry_entry`` 的条目级
+    形态守卫不适用），独立投影：非 dict 剔除；三字段全部 or-空串缺省、
+    字符串化（键序即白名单序，与写侧投影同名单同序）。字段语义见
+    ``_CLAIMED_SECTION_KEY`` 常量注记。
+
+    供载入路径（``_load_untracked_registry``）与跨进程合并路径
+    （``_merge_claimed_from_disk``）共用——两处对同一盘上分区投影，单源
+    防漂移。
+    """
+    if not isinstance(item, dict):
+        return None
+    return {
+        name: str(item.get(name) or "")
+        for name in _CLAIMED_PERSISTED_FIELDS
+    }
+
+
 def _evidence_size_manifest(sizes: dict) -> str:
     """evidence「条目体积(字节)」段生成单源（evo-fix-stray-escalation-evidence-budget 1.1）。
 
@@ -577,7 +649,8 @@ class MainTreeStrayWipSweeper:
     空烧实证推翻，见模块 docstring D5 取代注记）——同文件两分区：
     ``tracked`` 计时注册表（_registry 落盘镜像）+ ``alert_history`` 同指纹
     24h 静默窗台账（独立分账：pop 计时条目/复位不清台账，1.2）；untracked /
-    first_sight / whitelist 三表随 ``.fenix/stray_untracked_registry.json``
+    first_sight / whitelist / claimed_dirs 四表随
+    ``.fenix/stray_untracked_registry.json``
     分区落盘。两文件均跨重启存活。细节见模块 docstring 与 ``__init__``
     各注册表条目注记。由
     ``pm_engine.sweep_maintree_stray_wip`` 包装方法驱动（供在飞 run_ids 与
@@ -638,6 +711,17 @@ class MainTreeStrayWipSweeper:
         # 标记，重启清空＝同指纹重复发射 major，故须跨重启存活），载入随
         # ``_load_untracked_registry`` 一并恢复。
         self._whitelist_registry: dict = {}
+        # 认领登记注册表（evo-untracked-stray-content-claim 1.1）：目录前缀
+        # （str）-> {"first_seen_iso": str, "claimed_by": str, "claimed_at":
+        # str}。与 tracked/untracked/first_sight/whitelist 各表分账独立（认领
+        # 是人工归属声明，无计时无指纹语义），但落盘同一持久化文件第四分区
+        # （``_CLAIMED_SECTION_KEY``），载入随 ``_load_untracked_registry`` 一并
+        # 恢复。写者双通道（跨进程收敛，见 ``_merge_claimed_from_disk``）：
+        # dashboard 进程认领执行器经 ``register_claimed_dirs`` 直写盘上分区，
+        # 本进程每轮盘点开始合并盘上新增（ ``sweep`` 挂点）——内存态对 claimed
+        # 分区是「盘上并集投影」而非独占单源，避免 dashboard 写入被本进程
+        # 收尾落盘镜像覆写。
+        self._claimed_dirs: dict = {}
         # tracked 流静默窗台账（evo-persist-stray-tracked-registry 1.2）：
         # fingerprint → {"last_alert_at": epoch 秒, "suppressed_count": int}。
         # 与 _registry（tracked 计时注册表）分账独立：_registry.pop（在飞
@@ -773,6 +857,12 @@ class MainTreeStrayWipSweeper:
             # tracked 版禁写哨兵、本进程不覆写盘上完好文件。
             self._load_untracked_registry()
             self._load_tracked_registry()
+            # 认领分区跨进程合并（evo-untracked-stray-content-claim 1.1）：
+            # claimed_dirs 的写者双通道之一在 dashboard 进程（认领裁决执行器
+            # 经 register_claimed_dirs 直写盘上分区），本进程内存态须每轮
+            # 盘点开始合并盘上新增，认领才能在下一轮盘点即生效（否则要等
+            # daemon 重启才被载入路径看到）。
+            self._merge_claimed_from_disk()
             try:
                 return self._sweep_locked(running_run_ids)
             finally:
@@ -1646,9 +1736,34 @@ class MainTreeStrayWipSweeper:
         Returns: 子 dict（并入 sweep 返回的 ``untracked`` 键）：status 取
         ``below-threshold`` / ``timed`` / ``alerted`` / ``escalated`` /
         ``session-attributed`` / ``holder-attributed``（后两个归因命中态
-        复位计时、不进宽限告警与升级判定）。六个返回分支的返回契约对称，
-        均携带 ``first_sight`` 子 dict（code-review item 26ab89c5709f）。
+        复位计时、不进宽限告警与升级判定）/ ``claimed-clean``（认领登记
+        剔除后零剩余条目，evo-untracked-stray-content-claim 1.1）。七个返回
+        分支的返回契约对称，均携带 ``first_sight`` 子 dict（code-review item
+        26ab89c5709f）；发生认领剔除的分支另带 ``claimed_note`` 注记。
         """
+        # 认领登记剔除（evo-untracked-stray-content-claim 1.1）：建档计时之前
+        # 按 claimed 目录前缀集剔除——认领条目不进阈值计数、不建档计时、不进
+        # 首现归组（下游 _untracked_first_sight 只看剩余条目），归因探测与
+        # 宽限/升级时钟语义零改动（被剔除条目从未进入本轮判定）。剔除注记
+        # 随告警 evidence 下发（「已认领登记（<claimed_at>）」），供人工判读
+        # 「条目数为何小于告警面清单」。全部条目被剔除＝视同零散件轮（与
+        # _sweep_locked 零散件早退同款双表复位语义，返回 claimed-clean 态）。
+        claimed_note = ""
+        if self._claimed_dirs:
+            entries, excluded_claimed = self._filter_claimed_entries(entries)
+            if excluded_claimed:
+                claimed_note = self._claimed_exclusion_note(excluded_claimed)
+        if not entries:
+            self._reset_untracked_registry_absent(set())
+            self._reset_first_sight_registry_absent(set())
+            return {
+                "status": "claimed-clean",
+                "files": [],
+                "count": 0,
+                "threshold": untracked_stray_threshold(self._config),
+                "first_sight": {"status": "clean", "dirs": [], "prompted": []},
+                "claimed_note": claimed_note,
+            }
         threshold = untracked_stray_threshold(self._config)
         count = len(entries)
         below_threshold = count < threshold
@@ -1702,6 +1817,7 @@ class MainTreeStrayWipSweeper:
                 "threshold": threshold,
                 "fingerprint": fp,
                 "first_sight": first_sight,
+                "claimed_note": claimed_note,
             }
         # 越阈归因探测（evo-stray-untracked-session-attribution 1.1）：命中
         # （会话归因 / 在飞车道 holder）即复位计时并返回命中态，本轮不进宽限
@@ -1717,6 +1833,8 @@ class MainTreeStrayWipSweeper:
             # 避免按既有键形态强取的消费方在归因命中轮 KeyError / 静默取不到
             # 首现提示结果。
             attributed["first_sight"] = first_sight
+            if claimed_note:
+                attributed["claimed_note"] = claimed_note
             return attributed
         grace = grace_minutes(self._config)
         elapsed_min = (now - entry["first_seen"]) / 60.0
@@ -1731,7 +1849,10 @@ class MainTreeStrayWipSweeper:
         entry["total_bytes"] = total_bytes
         alerted = False
         if elapsed_min >= grace and not entry.get("escalated_at"):
-            if self._write_untracked_alert(entry, fp, threshold, grace, elapsed_min):
+            if self._write_untracked_alert(
+                entry, fp, threshold, grace, elapsed_min,
+                claimed_note=claimed_note,
+            ):
                 entry["escalated_at"] = self._iso(now)
                 alerted = True
         # 第二档升级判定（1.2）：滞留时长 ≥24h 或集合体积 ≥阈值，或语义——
@@ -1746,6 +1867,7 @@ class MainTreeStrayWipSweeper:
                 entry, fp, threshold, total_bytes, size_threshold,
                 elapsed_min, stale_hit, size_hit,
                 attribution_note=attribution_note,
+                claimed_note=claimed_note,
             ):
                 entry["escalated_signal_at"] = self._iso(now)
                 escalation_fired = True
@@ -1765,6 +1887,7 @@ class MainTreeStrayWipSweeper:
             "size_threshold_bytes": size_threshold,
             "escalated_signal": bool(entry.get("escalated_signal_at")),
             "first_sight": first_sight,
+            "claimed_note": claimed_note,
         }
 
     def _untracked_attribution_probe(
@@ -1968,6 +2091,53 @@ class MainTreeStrayWipSweeper:
         ]:
             del self._untracked_registry[fp]
 
+    # ── 认领登记剔除（evo-untracked-stray-content-claim 1.1）────────────
+
+    def _filter_claimed_entries(self, entries: list) -> "tuple[list, list[str]]":
+        """按 claimed 目录前缀集剔除条目：返回 (保留, 被剔除)。
+
+        匹配判据＝条目路径恰等于认领键或位于其前缀下（认领键含「目录前缀」
+        与「散文件路径本身」两形态，1.3 前缀推导先形）。认领表空＝零开销
+        直通（常态轮次不付匹配成本）。
+        """
+        if not self._claimed_dirs:
+            return list(entries), []
+        kept, excluded = [], []
+        for raw in entries:
+            p = str(raw)
+            if self._claimed_dir_of(p) is None:
+                kept.append(raw)
+            else:
+                excluded.append(p)
+        return kept, excluded
+
+    def _claimed_dir_of(self, path: str) -> "str | None":
+        """路径命中的认领键（None＝未认领）：最长前缀优先。
+
+        跨期认领可合法嵌套（先认领 ``a/`` 后 ``a/b`` 下新散件再被认领），
+        注记归属取最深命中键，避免把 ``a/b`` 下条目误注记到宽前缀 ``a``
+        的认领时刻。
+        """
+        best = None
+        for d in self._claimed_dirs:
+            if path == d or path.startswith(d + "/"):
+                if best is None or len(d) > len(best):
+                    best = d
+        return best
+
+    def _claimed_exclusion_note(self, excluded: list) -> str:
+        """剔除 evidence 注记：逐命中认领键「已认领登记（<claimed_at>）」。
+
+        契约文案（spec 场景注记措辞），时刻取该认领键最近 ``claimed_at``
+        （缺失容错 ``?``——损坏容错载入允许空串条目存活）。
+        """
+        dirs = sorted({self._claimed_dir_of(str(p)) for p in excluded} - {None})
+        segs = []
+        for d in dirs:
+            at = (self._claimed_dirs.get(d) or {}).get("claimed_at") or "?"
+            segs.append(f"{d}（已认领登记（{at}））")
+        return "；".join(segs)
+
     # ── untracked 首现提示（evo-stray-first-sight-prevention 1.1/1.2）────
 
     def _untracked_first_sight(
@@ -2024,8 +2194,12 @@ class MainTreeStrayWipSweeper:
         既有盘点无归组，本判定新增：对每个含目录成分的散件条目，取其
         **最浅的全 untracked 祖先目录**为规范化根目录（即「新建产物目录」
         ——不含任何 tracked 文件的目录；git 不跟踪目录本身，以「目录下
-        无索引文件」为机械判据）；同一根目录下的条目归为一个集合。两类
-        形态不在首现面、仍走既有阈值流：顶层散文件（无目录成分，如历史
+        无索引文件」为机械判据）；同一根目录下的条目归为一个集合。
+        ``.`` 前缀子目录优先（evo-untracked-stray-content-claim 2.1 归组粒度
+        修复）：祖先扫描中命中 ``.`` 前缀的全 untracked 祖先目录（构建产物
+        tmp 惯例，如 site/.tmp-build）即以该子目录为根——外层全 untracked
+        的项目源码目录（如整站 site/）不再被草案卷入。
+        两类形态不在首现面、仍走既有阈值流：顶层散文件（无目录成分，如历史
         上入库的 build-win-configure.log 形态），与全部祖先目录都含 tracked
         文件的散件（落在既有目录内的散文件，如源码目录里的临时笔记——
         对其建议整目录 ignore 会误伤 tracked 文件）。
@@ -2056,13 +2230,9 @@ class MainTreeStrayWipSweeper:
                 tracked_dirs.add("/".join(parts[:i]))
         groups: dict = {}
         for raw in candidates:
-            parts = raw.split("/")
-            root = None
-            for i in range(1, len(parts)):
-                ancestor = "/".join(parts[:i])
-                if ancestor not in tracked_dirs:
-                    root = ancestor  # 最浅全 untracked 祖先＝规范化根目录
-                    break
+            root = _shallowest_untracked_ancestor(
+                str(raw).split("/"), tracked_dirs
+            )
             if root is None:
                 continue  # 全部祖先含 tracked 文件＝既有目录内散文件
             groups.setdefault(root, []).append(raw)
@@ -2093,12 +2263,34 @@ class MainTreeStrayWipSweeper:
         目录——evidence MUST NOT 携带 gitignore 草案（人工按 recommended_
         action 采纳草案行会把交付物目录永久遮蔽出 git 与散件盘点），改
         携带交付物注记；首现提示本身保留（提醒人工提交的信号价值仍在）。
+        内容目录分支（evo-untracked-stray-content-claim 2.1）：含 .md/.html
+        内容源文件且非 ``.`` 前缀 tmp 惯例的目录同样不落草案（误标「运行时
+        产物目录」的草案照抄会把正被创作的内容资产脱库），改建议「核对
+        归属后提交入库或认领登记」。
         建议面语义：不自动执行任何工作区动作（盘点零写副作用）。AdminStore
         拒写时返回 False（不计首现登记，下轮重试），不让提示静默蒸发。
         """
         files = list(entries)
         # 交付物形态判据（1.1）：spec 交付物根目录（spec 本身或 spec/ 前缀）。
         is_deliverable_dir = dir_path == "spec" or dir_path.startswith("spec/")
+        # 内容目录判据（evo-untracked-stray-content-claim 2.1）：含 .md/.html
+        # 内容源文件且非 `.` 前缀 tmp 目录惯例——不落「运行时产物」预防性
+        # ignore 草案（首现草案照抄会把正被创作的内容资产脱库，多条 evidence
+        # 在案），改建议「核对归属后提交入库或认领登记」。``.`` 前缀目录（构建
+        # 产物 tmp 惯例，归组粒度修复后即草案根本身）即使内含 .html 构建输出
+        # 也不算内容目录，照常走草案分支。
+        is_dot_tmp_dir = any(
+            part.startswith(".") for part in dir_path.split("/")
+        )
+        content_sources = (
+            [
+                p for p in files
+                if str(p).endswith(".md") or str(p).endswith(".html")
+            ]
+            if not is_dot_tmp_dir
+            else []
+        )
+        is_content_dir = bool(content_sources) and not is_deliverable_dir
         draft_line = f"{dir_path}/"
         draft_comment = (
             f"主树 untracked 散件首现自动起草：运行时产物目录，"
@@ -2117,6 +2309,25 @@ class MainTreeStrayWipSweeper:
                 "目录归属后提交入库（spec/ 交付物目录不应 ignore），"
                 "或按产物真实落点迁出 spec/；本提示不自动执行任何"
                 "工作区动作（提交/迁移仍走对应车道或人工）。同目录"
+                "仅提示一次，目录消失复位后再现视为新首现"
+            )
+        elif is_content_dir:
+            # 内容目录形态（2.1）：无草案行，改内容目录注记；建议提交入库/
+            # 认领登记，不提追加 .gitignore（掐断「误 ignore 内容资产」的
+            # 开药方面——11-28..30 articles/ 误标「运行时产物目录」草案实证）。
+            disposition_segment = (
+                f"内容目录注记: {dir_path}/ 含内容源文件"
+                f"（{len(content_sources)} 个 .md/.html），不应预防性 ignore"
+                "（会把正被创作的内容资产脱库）"
+            )
+            disposition_tail = "仅建议核对归属后提交入库或认领登记"
+            disposition_action = (
+                "建议面（info 级只提示不处置，不唤起人工）：人工核对"
+                "目录归属后提交入库（内容源文件不应 ignore），或待滞留"
+                "升级后对 escalated 告警执行 claim_register_untracked_"
+                "stray 认领登记（registry claimed_dirs 分区，同路径退出"
+                "untracked 盘点信号面）；本提示不自动执行任何"
+                "工作区动作（提交/登记仍走对应裁决通道或人工）。同目录"
                 "仅提示一次，目录消失复位后再现视为新首现"
             )
         else:
@@ -2170,6 +2381,12 @@ class MainTreeStrayWipSweeper:
             scale = (
                 f"{len(files)} entry / {int(total_bytes)} 字节，"
                 "spec/ 交付物目录建议提交入库（无 gitignore 草案）"
+            )
+        elif is_content_dir:
+            scale = (
+                f"{len(files)} entry / {int(total_bytes)} 字节，"
+                f"内容目录（{len(content_sources)} 个 .md/.html 源文件）"
+                "建议提交入库或认领登记（无 gitignore 草案）"
             )
         else:
             scale = (
@@ -2305,35 +2522,42 @@ class MainTreeStrayWipSweeper:
             if not isinstance(data, dict):
                 raise ValueError(f"registry payload is not an object: {type(data)}")
             # 分区适配（evo-stray-first-sight-prevention 1.2，读写同步）：新版
-            # 顶层三分区（untracked 指纹注册表 / first_sight_dirs 目录键首现
-            # 登记 / whitelist 白名单脱落注册表）；旧版扁平形态（顶层即指纹→
-            # 条目，首现登记与白名单注册表尚未存在）按 legacy 整体归入
-            # untracked 分区，另两表空表起步——旧格式缺白名单分区即载入空
+            # 顶层分区（untracked 指纹注册表 / first_sight_dirs 目录键首现
+            # 登记 / whitelist 白名单脱落注册表 / claimed_dirs 认领登记第四
+            # 分区，evo-untracked-stray-content-claim 1.1）；旧版扁平形态（顶层
+            # 即指纹→条目，首现登记与白名单注册表尚未存在）按 legacy 整体归入
+            # untracked 分区，其余表空表起步——旧格式缺白名单分区即载入空
             # 注册表，向后兼容不抛错。
             if (
                 _UNTRACKED_SECTION_KEY in data
                 or _FIRST_SIGHT_SECTION_KEY in data
                 or _WHITELIST_SECTION_KEY in data
+                or _CLAIMED_SECTION_KEY in data
             ):
                 untracked_raw = data.get(_UNTRACKED_SECTION_KEY) or {}
                 first_sight_raw = data.get(_FIRST_SIGHT_SECTION_KEY) or {}
                 whitelist_raw = data.get(_WHITELIST_SECTION_KEY) or {}
+                claimed_raw = data.get(_CLAIMED_SECTION_KEY) or {}
                 if (
                     not isinstance(untracked_raw, dict)
                     or not isinstance(first_sight_raw, dict)
                     or not isinstance(whitelist_raw, dict)
+                    or not isinstance(claimed_raw, dict)
                 ):
                     raise ValueError(
                         "registry sections must all be objects: "
                         f"{type(untracked_raw)}/{type(first_sight_raw)}/"
-                        f"{type(whitelist_raw)}"
+                        f"{type(whitelist_raw)}/{type(claimed_raw)}"
                     )
             else:
                 untracked_raw, first_sight_raw, whitelist_raw = data, {}, {}
-            # 三分区条目恢复统一经 _restore_registry_entry：以各分区持久化
-            # 字段白名单驱动投影，与写侧 _persist_untracked_registry 的投影
-            # 成对单源（code-review item c305f1664948），守卫与强制转换逐
-            # 字段等价（None＝形态守卫不过，剔除该条目）。
+                claimed_raw = {}
+            # 计时/登记三分区条目恢复统一经 _restore_registry_entry：以各分区
+            # 持久化字段白名单驱动投影，与写侧 _persist_untracked_registry 的
+            # 投影成对单源（code-review item c305f1664948），守卫与强制转换逐
+            # 字段等价（None＝形态守卫不过，剔除该条目）。claimed 分区条目
+            # 无计时形态（first_seen 数值/files 列表守卫不适用），走
+            # _restore_claimed_entry 独立投影。
             restored: dict = {}
             for fp, item in untracked_raw.items():
                 entry = self._restore_registry_entry(
@@ -2358,10 +2582,17 @@ class MainTreeStrayWipSweeper:
                 if entry is None:
                     continue
                 restored_whitelist[str(fp)] = entry
+            restored_claimed: dict = {}
+            for d, item in claimed_raw.items():
+                entry = _restore_claimed_entry(item)
+                if entry is None:
+                    continue
+                restored_claimed[str(d)] = entry
         except (ValueError, TypeError) as exc:
             self._untracked_registry = {}
             self._first_sight_dirs = {}
             self._whitelist_registry = {}
+            self._claimed_dirs = {}
             self._log(
                 "warning",
                 f"untracked 注册表持久化文件损坏，回退空表重新宽限"
@@ -2371,6 +2602,7 @@ class MainTreeStrayWipSweeper:
         self._untracked_registry.update(restored)
         self._first_sight_dirs.update(restored_dirs)
         self._whitelist_registry.update(restored_whitelist)
+        self._claimed_dirs.update(restored_claimed)
         self._prune_untracked_registry_stale_paths()
 
     def _prune_untracked_registry_stale_paths(self) -> None:
@@ -2402,19 +2634,26 @@ class MainTreeStrayWipSweeper:
         既有原子写范式）。
 
         序列化结果与上次落盘 payload 逐字节相同即跳过（无变更不写盘）。
-        顶层三分区（evo-stray-first-sight-prevention 1.2 起两分区，白名单
-        脱落注册表以 ``_WHITELIST_SECTION_KEY`` 第三分区并入，与载入适配
-        同步）：``untracked``＝指纹注册表（``_UNTRACKED_PERSISTED_FIELDS``
+        顶层分区（evo-stray-first-sight-prevention 1.2 起两分区，白名单
+        脱落注册表以 ``_WHITELIST_SECTION_KEY`` 第三分区并入，认领登记以
+        ``_CLAIMED_SECTION_KEY`` 第四分区并入
+        evo-untracked-stray-content-claim 1.1，与载入适配同步）：
+        ``untracked``＝指纹注册表（``_UNTRACKED_PERSISTED_FIELDS``
         投影），``first_sight_dirs``＝首现登记（
         ``_FIRST_SIGHT_PERSISTED_FIELDS`` 投影，目录键），``whitelist``＝
         白名单脱落注册表（``_WHITELIST_PERSISTED_FIELDS`` 投影，escalated_at
-        随盘存活使「同指纹一次性告警」跨重启成立）。sizes_bytes/total_bytes
-        等现采值不入。任何写盘失败
+        随盘存活使「同指纹一次性告警」跨重启成立），``claimed_dirs``＝
+        认领登记（``_CLAIMED_PERSISTED_FIELDS`` 投影）。sizes_bytes/
+        total_bytes 等现采值不入。落盘前先合并盘上 claimed 分区
+        （``_merge_claimed_from_disk``）：claimed 的写者双通道之一在
+        dashboard 进程，本进程收尾镜像若不带盘上新增认领，会把
+        dashboard 刚写入的认领覆写回退（跨进程收敛点）。任何写盘失败
         仅告警（fail-open）：持久化缺失的代价是重启后重新宽限（D5 被取代
         前行为），MUST NOT 放大成本轮盘点失败。临时文件放同目录（os.replace
         原子换入）且以点前缀命名，避免被任何 ``*.json`` 扫描谓词命中并发
         写入中的半程文件。
         """
+        self._merge_claimed_from_disk()
         payload = {
             _UNTRACKED_SECTION_KEY: {
                 str(fp): {k: entry[k] for k in _UNTRACKED_PERSISTED_FIELDS
@@ -2430,6 +2669,11 @@ class MainTreeStrayWipSweeper:
                 str(fp): {k: entry[k] for k in _WHITELIST_PERSISTED_FIELDS
                           if k in entry}
                 for fp, entry in self._whitelist_registry.items()
+            },
+            _CLAIMED_SECTION_KEY: {
+                str(d): {k: entry[k] for k in _CLAIMED_PERSISTED_FIELDS
+                         if k in entry}
+                for d, entry in self._claimed_dirs.items()
             },
         }
         text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
@@ -2462,6 +2706,109 @@ class MainTreeStrayWipSweeper:
             )
             return
         self._untracked_persisted_payload = text
+
+    def _merge_claimed_from_disk(self) -> None:
+        """盘上 claimed 分区并入内存（跨进程写者收敛，1.1）。
+
+        claimed_dirs 的写者双通道：① 本进程（理论预留，现无写点）；②
+        dashboard 进程认领执行器（``register_claimed_dirs`` 经临时 sweeper
+        直写盘上分区）。本进程内存态若不合并盘上新增，收尾落盘镜像会把
+        dashboard 刚写入的认领覆写回退、认领静默丢失。合并方向单向（盘上
+        →内存，union）：认领条目按目录键内容寻址、无删除通道（撤销＝人工
+        编辑 registry 文件），重复键盘上条目让位于内存（同键内容等价）。
+
+        失败容错（fail-open）：文件缺失/读取失败/JSON 层损坏一律跳过合并
+        （保持内存现状）——认领分区合并缺陷 MUST NOT 放大成本轮盘点失败，
+        与载入路径同一降级方向。字节层损坏场景由载入路径的禁写哨兵兜底
+        （禁写轮本方法仍会读盘合并——只读操作，不覆写文件，安全）。
+        """
+        try:
+            raw = self._untracked_registry_path().read_text(encoding="utf-8")
+            data = json.loads(raw)
+            claimed_raw = data.get(_CLAIMED_SECTION_KEY) if isinstance(
+                data, dict
+            ) else None
+            if not isinstance(claimed_raw, dict):
+                return
+            for d, item in claimed_raw.items():
+                entry = _restore_claimed_entry(item)
+                if entry is None:
+                    continue
+                self._claimed_dirs.setdefault(str(d), entry)
+        except (OSError, ValueError, TypeError, UnicodeDecodeError):
+            return
+
+    def register_claimed_dirs(
+        self, dirs, claimed_by: str
+    ) -> "tuple[list, str]":
+        """登记认领目录进 claimed_dirs 分区并原子落盘（1.1/1.3 执行器入口）。
+
+        dashboard 进程认领执行器（admin_stray_wip._exec_claim_register_
+        untracked_stray）经临时 sweeper 实例调用——``worktree_manager`` 句柄
+        允许 None（本方法链路只触 registry 读盘/写盘，零 git 零主树锁）。
+
+        流程：载入盘上注册表（跨进程现状）→ 逐目录登记（新键建条，
+        first_seen_iso/claimed_at 同刻；既有键只刷新 claimed_by/claimed_at
+        ——first_seen_iso 保留首登时刻，重登记不重置首见审计锚）→ 收尾
+        落盘（挂既有 ``_persist_untracked_registry``，含盘上 claimed 分区
+        合并）。**零 git 写、零 .gitignore 追加、不触碰清单文件本体**：
+        registry 属 .gitignore ``.fenix/*`` 忽略的运行时状态、无入库变更
+        载体（design/spec-review 修正：_append_gitignore_and_commit 的
+        .gitignore pathspec 提交留痕先例不适用于认领，照抄清单条目则内容
+        目录脱库）。
+
+        Args:
+            dirs: 认领目录前缀集（仓库相对路径）。空串/``.``（仓库根）条目
+                拒绝（防遮蔽真实无主散件的底线守卫，1.3 前缀推导已有同款
+                约束，此处兜底）；其余原样登记（规范化由推导侧负责）。
+            claimed_by: 认领来源标识（审计字段）。
+
+        Returns: (已登记目录列表, error)——error 非空＝无可登记条目或落盘
+        失败（调用方按失败结果上报；内存态可能已变更但盘上未持久化，重启
+        后自然收敛，不留半程 git/文件状态）。
+        """
+        now = time.time()
+        iso = self._iso(now)
+        self._load_untracked_registry()
+        written: list = []
+        for raw in dirs or []:
+            d = str(raw).strip()
+            if not d or d == ".":
+                continue  # 仓库根/空键拒绝（底线守卫）
+            entry = self._claimed_dirs.get(d)
+            if entry is None:
+                self._claimed_dirs[d] = {
+                    "first_seen_iso": iso,
+                    "claimed_by": str(claimed_by or ""),
+                    "claimed_at": iso,
+                }
+            else:
+                entry["claimed_by"] = str(claimed_by or "")
+                entry["claimed_at"] = iso
+            written.append(d)
+        if not written:
+            return [], "无可登记的认领目录（输入为空或全部为仓库根/空键）"
+        prev_payload = self._untracked_persisted_payload
+        self._persist_untracked_registry()
+        if self._untracked_persist_suppressed:
+            return written, (
+                "认领登记落盘失败（注册表载入遇字节层损坏，进程内禁写；"
+                "详见服务端日志）——内存态已登记、盘上未持久化"
+            )
+        if self._untracked_persisted_payload == prev_payload:
+            # payload 未变化＝写盘被跳过或失败。合法无变化形态仅「盘上已是
+            # 同内容」（同秒重登记幂等），按盘上实测判定：
+            try:
+                data = json.loads(
+                    self._untracked_registry_path().read_text(encoding="utf-8")
+                )
+                on_disk = data.get(_CLAIMED_SECTION_KEY) or {}
+                if all(str(d) in on_disk for d in written):
+                    return written, ""
+            except (OSError, ValueError, TypeError, UnicodeDecodeError):
+                pass
+            return written, "认领登记落盘失败（详见服务端日志）——盘上未持久化"
+        return written, ""
 
     # ── tracked 注册表持久化（evo-persist-stray-tracked-registry 1.1/1.2）──
 
@@ -2824,7 +3171,8 @@ class MainTreeStrayWipSweeper:
         )
         return True
 
-    def _write_untracked_alert(self, entry, fp, threshold, grace, elapsed_min) -> bool:
+    def _write_untracked_alert(self, entry, fp, threshold, grace, elapsed_min,
+                               claimed_note: str = "") -> bool:
         """untracked 散件滞留一次性 info 告警（经 AdminStore.append 落盘）。
 
         ``signal_type=maintree_untracked_stray_stale``：admin_monitor 仅两表
@@ -2834,6 +3182,8 @@ class MainTreeStrayWipSweeper:
         （evo-stray-untracked-escalation 修订适用边界：info 信号维持不收录、
         升级信号除外）。可见性由 AdminStore 留痕与 Dashboard 承载；evidence
         含集合体积合计（1.1，逐条目体积随注册表 ``sizes_bytes`` 同源可查）。
+        认领剔除注记段（evo-untracked-stray-content-claim 1.1，可选）：
+        ``claimed_note`` 非空时随 evidence 下发（「已认领登记（<时刻>）」）。
         AdminStore 拒写时返回 False（escalated_at 不落、下轮重试），不让告警
         静默蒸发。
         """
@@ -2852,6 +3202,8 @@ class MainTreeStrayWipSweeper:
             f"零触碰注记: 本盘点只读（未执行 stash/checkout/clean/reset），"
             f"告警发出前后主树工作区状态未变"
         )
+        if claimed_note:
+            evidence += f"; 认领剔除注记: {claimed_note}"
         rec = self._append_signal(
             signal_type=UNTRACKED_SIGNAL_TYPE,
             severity="info",
@@ -2886,6 +3238,7 @@ class MainTreeStrayWipSweeper:
     def _write_untracked_escalated_alert(
         self, entry, fp, threshold, total_bytes, size_threshold,
         elapsed_min, stale_hit, size_hit, attribution_note: str = "",
+        claimed_note: str = "",
     ) -> bool:
         """untracked 散件第二档升级 major 告警（evo-stray-untracked-escalation）。
 
@@ -2899,6 +3252,8 @@ class MainTreeStrayWipSweeper:
         归因探测注记段（evo-stray-untracked-session-attribution 1.2）：措辞
         按探测结果分档（零命中 / 命中但配置 keep 回退），供 admin 处置侧判读
         归因探测已执行（对齐 tracked 流告警归因证据段形态）。
+        认领剔除注记段（evo-untracked-stray-content-claim 1.1，可选）：
+        ``claimed_note`` 非空时随 evidence 下发（「已认领登记（<时刻>）」）。
         AdminStore 拒写时返回 False（escalated_signal_at 不落、下轮重试），
         不让升级静默蒸发。
         """
@@ -2930,6 +3285,8 @@ class MainTreeStrayWipSweeper:
             # 基串末段（零触碰注记）无尾部分隔符，追加段自带 "; " 前缀
             # （对齐 _write_alert 复发注记段形态），防两段文本粘连
             evidence += f"; 归因探测: {attribution_note}"
+        if claimed_note:
+            evidence += f"; 认领剔除注记: {claimed_note}"
         rec = self._append_signal(
             signal_type=UNTRACKED_ESCALATED_SIGNAL_TYPE,
             severity="major",
@@ -2938,14 +3295,17 @@ class MainTreeStrayWipSweeper:
                 f"{len(files)} 个 untracked entry（体积合计 "
                 f"{int(total_bytes)} 字节）滞留时长超 24 小时或集合体积"
                 "超阈值。本升级信号接入自动唤起，等待认领处置"
-                "（归档/追加 .gitignore/删除）"
+                "（归档/追加 .gitignore/删除/认领登记）"
             ),
             evidence=evidence,
             recommended_action=(
                 "核对主树这些 untracked 文件归属后，执行裁决选项 "
                 "archive_untracked_stray 显式归档（移入登记目录）、"
-                "ignore_untracked_stray 追加 .gitignore 或 "
-                "delete_untracked_stray 删除；文件清单、体积与滞留起点见 "
+                "ignore_untracked_stray 追加 .gitignore、"
+                "delete_untracked_stray 删除，或 "
+                "claim_register_untracked_stray 认领登记（内容目录/人工"
+                "已认领目录登记进 registry claimed_dirs 分区，同路径退出"
+                "盘点信号面）；文件清单、体积与滞留起点见 "
                 "evidence。同一集合只升级一次，指纹消失后盘点状态自动复位"
             ),
             choices=choices_for(UNTRACKED_ESCALATED_SIGNAL_TYPE),
