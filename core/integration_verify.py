@@ -92,7 +92,7 @@ CONTAINER_DESTROY_TIMEOUT_SECONDS = 300.0
 IV_ROUND_SSH_WAIT_SECONDS = 600
 # 轮次工位基座镜像缺省（M1 烘焙镜像：内置已装磁盘，免装机直引导；
 # 可经配置 iv.base_image 覆盖——烘焙出更新镜像后改配置即可，不改代码）
-DEFAULT_IV_BASE_IMAGE = "playgroup-windows:f73a5067d335"
+DEFAULT_IV_BASE_IMAGE = "playgroup-windows-slim:4d533f555890"
 
 # 并发上限缺省（design D4：iv.max_parallel 默认 2，防多容器内存叠加失控）
 DEFAULT_MAX_PARALLEL = 2
