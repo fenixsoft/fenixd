@@ -124,6 +124,8 @@ spec 内容必须符合 fenix-new 流程的文档格式：
 - name 和 capability 必须为 kebab-case（`^[a-z0-9][a-z0-9-]*$`）
 - 所有文档内容为纯文本（Markdown），不包含转义字符
 
+**proposal_md MUST 带 `## Docs Impact` 声明段**（晋升 lint 机械拦截项）：段内用围栏代码块写声明 yaml——`impacted_docs:`（docs/help/ 下将被本 SPEC 修订的文档）与 `knowledge_pages:`（spec/knowledge/ 下需同步的知识页）只列主树核实存在的具体路径（ls/grep 查过再写，禁止凭印象）；确不涉及任何文档/知识页时写 `no_impact: <非空理由>`，三项全空等同没写。缺该段不拦落盘（落库 lint 现只覆盖声明与任务两项），但注册后晋升 lint 必拦、条目推不了 ready、草稿卡死（2026-12-05 三个 evo 草案即栽在此）——起草时一次写对。声明了路径就须同步落任务：tasks.md 编号分组拆出对应文档修订任务、Deliverables 段纳入 `kind: modify` 路径（骨架参照 schemas/spec-driven/templates/proposal.md 的 Docs Impact 段）。
+
 **tasks_md 有两段硬性结构，缺任一即整条作废**——框架落盘后会跑与晋升同源的 lint（`core/deliverables.py`），不通过即该条目置 `draft_failed`、草稿被删、整轮白跑：
 
 1. **`## Deliverables` 声明段（必须是第一个 `## ` 分组）**：内容写在 ```yaml 围栏内，逐条两行 `- path: <具体文件>` + `  kind: <new|modify|delete|reference>`。
