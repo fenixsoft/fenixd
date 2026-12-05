@@ -66,12 +66,12 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
     // 活跃轮 → 同源反代 noVNC 实况；终态轮（容器已毁）→ 完整 JSONL 日志回放
     // （design Non-Goals：无 VNC 录像存储，末帧+JSONL 回放承担失败取证）
     const url = frozen
-      ? `/api/playgroup/logs/${encodeURIComponent(round.endpoint || '')}`
-      : `/api/playgroup/viewer/${encodeURIComponent(round.endpoint || '')}/`;
+      ? `/api/playgroup/logs/${encodeURIComponent((round.endpoint || round.expected_endpoint || ''))}`
+      : `/api/playgroup/viewer/${encodeURIComponent((round.endpoint || round.expected_endpoint || ''))}/`;
     const w = window.open(url, 'ivvnc', 'width=960,height=620');
     setBlocked(!w);
   };
-  const endpointLabel = round.endpoint || '-';
+  const endpointLabel = round.endpoint || round.expected_endpoint || '-';
   if (!frozen) {
     return (
       <div data-proto-id="iv-modal-vnc">
@@ -125,7 +125,7 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
         background: frozen ? 'var(--fenix-ov-text-tertiary, #81858c)' : '#ec1313',
       }} />
       <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
-        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: round.endpoint || '-' })}
+        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: round.endpoint || round.expected_endpoint || '-' })}
       </span>
       <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
         {frozen
