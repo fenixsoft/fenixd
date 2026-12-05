@@ -904,6 +904,15 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
                     )
     # 读取即清理自身实例文件：内容已捕获进 AdminDisposition 返回给调用方落
     # final 记录，文件不再有读者；不清理会随并行实例累积成垃圾。
+    # evo-add-run-terminal-artifact-salvage：判死终态且处置文件可解析非空时，
+    # 先改名 <disp>.failed 留档再删原路径——评估结论是「admin 处置内容已由
+    # 返回信封承载、删除不构成自省同型成品丢失」，故此处只做取证性原始文件
+    # 留档：`.failed` 后缀不匹配 ADMIN_DISPOSITION_GLOB 拾取面（不会被
+    # admin_monitor 当新处置拾取），salvage_path 随返回信封交展示面，不新增
+    # admin 专用告警通道。
+    salvage_path = ""
+    if not success and disp:
+        salvage_path = _archive_failed_artifact(disp_path) or ""
     runner._delete_admin_disposition(disp_path)
     # 收尾富指标行（对齐三车道 _log_lane_run_metrics 收尾咽喉口径）：admin
     # 车道此前从不写带 agent_type/harness 的终态富指标行——run_metrics 索引
@@ -989,6 +998,10 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
         handoff=str(disp.get("handoff") or ""),
         handoff_reason=str(disp.get("handoff_reason") or ""),
         status_after=str(disp.get("status_after") or ""),
+        # evo-add-run-terminal-artifact-salvage：判死终态原始处置文件的
+        # `.failed` 留档副本路径（未触发/改名失败为空串）。经 to_dict 进
+        # final 记录，交 admin_monitor 展示面呈现；不自动采纳。
+        salvage_path=salvage_path,
     )
 
 
@@ -1012,6 +1025,53 @@ def _delete_admin_disposition(disp_path: Path):
         disp_path.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def _archive_failed_artifact(out_path: Path) -> str | None:
+    """判死 run 的成品保全：原路径改名为 ``<out>.failed`` 同目录留档。
+
+    evo-add-run-terminal-artifact-salvage：maintenance 直调车道（self-review /
+    admin）以 error 终态收场时，产物已写盘且含有效内容就不得随终态清理一并
+    销毁——改名留档供人工/处置通道捞回（框架不自动采纳）。留档形态复用
+    evolution 车道 ``_archive_failed_evolution_out`` 先例（同目录、run 实例名
+    命名）；区别在于副本已存在时本助手追加 ``-<n>`` 计数，防同日重跑覆盖
+    既有留档（``_unique_*_run_id`` 只探测原 out 与 runs jsonl，管不到
+    ``.failed`` 副本）。留档策略同 evolution 先例：框架无自动清理与保留期，
+    由外部运维按需清理；量级=失败 run 数，极低频。
+
+    Returns:
+        留档后的路径字符串；源文件缺失或改名失败（OSError）返回 None——
+        留档尽力而为非正确性依赖，不阻塞终态清理。
+    """
+    try:
+        if not out_path.exists():
+            return None
+        failed_path = Path(f"{out_path}.failed")
+        counter = 1
+        while failed_path.exists():
+            failed_path = Path(f"{out_path}.failed-{counter}")
+            counter += 1
+        out_path.rename(failed_path)
+        return str(failed_path)
+    except OSError:
+        return None
+
+
+def _self_review_has_content(data: dict, resolved: list) -> bool:
+    """自省回顾产物是否含有效内容（零产物硬门与判死留档共用单源谓词）。
+
+    与 run_self_review 既有零产物硬门同一判据：summary 去空白非空，或
+    waste/mistakes/improvements/resolved 至少一项非空。「JSON 可解析」不足
+    以判为成品——空壳 JSON 既不该被 success 采纳，也不该被保全成「已产出
+    未采纳」；两处共用本谓词，杜绝留档侧自造弱于硬门的第二套口径。
+    """
+    return bool(
+        (data.get("summary") or "").strip()
+        or data.get("waste")
+        or data.get("mistakes")
+        or data.get("improvements")
+        or resolved
+    )
 
 
 # ── Arbiter 调查车道（add-arbiter-lane 2.1/4.1）─────────────────────────
@@ -1588,8 +1648,10 @@ def run_self_review(
     runner._accumulate_self_review_tokens(date_str, usage_info)
 
     data = runner._read_self_review_out(out_path)
-    runner._delete_self_review_out(out_path)
-    # resolved 闭环判定清单归一化：非 dict / 缺 id / 空 id / 非 str id 过滤
+    # resolved 闭环判定清单归一化：非 dict / 缺 id / 空 id / 非 str id 过滤。
+    # evo-add-run-terminal-artifact-salvage 将本次归一上移到删除/留档分流
+    # 之前：有效内容谓词与判死留档都需要归一后的 resolved，且留档必须在
+    # 「读→删」之间的同一判断窗口内完成。
     resolved = []
     for item in data.get("resolved") or []:
         if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]:
@@ -1599,6 +1661,16 @@ def run_self_review(
                     "reason": str(item.get("reason") or ""),
                 }
             )
+    has_content = _self_review_has_content(data, resolved)
+    # ── 判死终态成品保全（evo-add-run-terminal-artifact-salvage）──────────
+    # run 以 error 终态收场（success=False）且产物已写盘、含有效内容时，
+    # 在终态删除前先把 out 文件改名 <out>.failed 同目录留档，salvage_path
+    # 随返回结果交调度器写进失败告警。保全不自动采纳（不写 todo、不推进
+    # 锚点）；零产物（has_content=False）不触发留档，维持零产物硬门口径。
+    salvage_path = ""
+    if not success and has_content:
+        salvage_path = _archive_failed_artifact(out_path) or ""
+    runner._delete_self_review_out(out_path)
     # ── 产物硬门（code-review item 791f1caf55b2，对齐同族 fail-closed 先例）──
     # 同族车道均已补产物门（run_administrator 处置硬门 / _check_repo_code_
     # review_artifact / _check_code_fix_artifact），唯独本车道没有：_run_agent
@@ -1607,14 +1679,9 @@ def run_self_review(
     # 空回顾追加进 todo.md，无任何失败告警与重试信号——与本文件多处记载的
     # 「run exit 0 但零产物空跑被当成功」事故同类。判据：产物缺失/不可解析
     # 或无任何有效内容（summary 与 waste/mistakes/improvements/resolved 全空）
-    # → 折算失败，error 点名零产物（fail-closed）。
-    if success and not (
-        (data.get("summary") or "").strip()
-        or data.get("waste")
-        or data.get("mistakes")
-        or data.get("improvements")
-        or resolved
-    ):
+    # → 折算失败，error 点名零产物（fail-closed）。与上方留档共用
+    # _self_review_has_content 单源谓词。
+    if success and not has_content:
         success = False
         error = (
             f"自省零产物（fail-closed）: run 正常退出但 {out_path.name} 缺失、"
@@ -1658,6 +1725,9 @@ def run_self_review(
         resolved=resolved,
         error=error,
         output=output,
+        # evo-add-run-terminal-artifact-salvage：判死终态留档副本路径
+        # （未触发/改名失败为空串），调度器据此写失败告警的捞回指引。
+        salvage_path=salvage_path,
     )
 
 
