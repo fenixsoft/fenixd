@@ -489,7 +489,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             },
             {
               key: 'next', label: intl.formatMessage({ id: 'ops.update.autoCheck' }),
-              children: mirrorData && !mirrorData.enabled
+              // 禁用态判定优先 mirror 读侧（开关切换即时回显）；mirror 读侧
+              // 失败（mirrorData null）回退 status 返回体的 enabled 实际配置
+              //（code-review 4863dab23225：原以 mirrorData 加载成功为唯一
+              // 判据，读侧静默失败时 enabled=false 会误显示「已启用」）
+              children: !(mirrorData ? mirrorData.enabled : (data?.enabled ?? true))
                 ? intl.formatMessage({ id: 'ops.update.scheduleDisabled' })
                 : data?.next_check_after
                   ? intl.formatMessage({ id: 'ops.update.backoffNext' }, { time: fmtTs(data.next_check_after) })
