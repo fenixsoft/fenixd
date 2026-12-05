@@ -1163,3 +1163,11 @@
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status；锚点悬空: rounds/trigger/stop
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-frontend-load-budget.md：锚点悬空: web/cli
 - audit 待人工发现：spec/knowledge/domains/admin-ops/ops-alert-badge.md：锚点悬空: alerts/count
+
+### 可改进
+- **[arbiter:evo-add-] env阻塞自动冻结写点绕过freeze_for_human致机器冻结无来源标记**
+  - 影响：所有 env_block_rounds 达阈值的自动冻结在 STATE 上形态等同 dashboard 人工冻结（freeze_spec 同样不写标记）：Arbiter 冻结鉴定接单的形式判据（_frozen_source=machine）失效，每案须靠文案考古定性，机械防线退化为人肉考古、真人工冻结与 env 自动冻结不可区分；arbiter 存量回扫的机器证据半边同样缺失（配对告警被生命周期自愈收口 handled 后，frozen 无限期持续且无机器证据可捞回）
+  - 证据：core/pm_engine/verification/escalation.py:915-940：_escalate_env_blocked 冻结分支以 update_spec 直写 {status:blocked, error:FREEZE_ERROR_PREFIX文案, frozen:True}，不写 _frozen_source/_frozen_signal_type；对照 core/state_machine.py:2909 freeze_for_human 契约（机器「冻结+告警」成对单一入口，必写 _frozen_source=machine，且 unfreeze_spec :3431 对两键对称清理）。本案实证：.fenix/STATE.md 该 spec 条目 frozen=True 无 _frozen_source 键，daemon log 03:23:18.782 冻结写点 updates 键与 escalation.py entry 逐字段对应；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440999（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::verify_env_blocked，来源 chain-handoff:escalation-alert）
+  - 调查评估：触发信号 verify_env_blocked（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — 0/9 场景通过（全部失败）不得判 verified
+  > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：首选：_escalate_env_blocked 冻结分支改走 freeze_for_human 成对入口（error 文案/信号类型/严重度显式传入，alert_callback 接既有 request_admin_invoke 通道）；最小修：冻结 entry 补写 _frozen_source=machine 与 _frozen_signal_type=verify_env_blocked 两键（与 unfreeze_spec 对称清理语义兼容，不影响既有 update_spec 剥离守卫）
