@@ -36,5 +36,5 @@
 
 ## 5. 文档同步
 
-- [ ] 5.1 docs/help/reference/04-cli.md：fenix_spec.py 条目子命令清单「new change/status/instructions」补 lint 子命令（草稿目录全量晋升 lint 预检，JSON 输出、有违规退出码 1）
+- [x] 5.1 docs/help/reference/04-cli.md：fenix_spec.py 条目子命令清单「new change/status/instructions」补 lint 子命令（草稿目录全量晋升 lint 预检，JSON 输出、有违规退出码 1）
 - [ ] 5.2 spec/knowledge/domains/self-evolution/self-evolution.md：「草稿与同源 lint」条目的预检覆盖清单从「lint_declared + lint_tasks_parseable」两项更新为五项单源（kind 声明、任务可解析、title、docs-impact、integration-verify）

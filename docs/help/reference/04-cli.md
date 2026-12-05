@@ -63,7 +63,7 @@ SPEC 走完全生命周期后使用。命令把 `spec/changes/<name>/` 目录移
 | 脚本 | 用途 |
 |------|------|
 | `fenix_dashboard.py` | Dashboard 统一入口（--serve Web / --tui 终端 / --add-project 注册） |
-| `fenix_spec.py` | 原生 SPEC 生成 CLI（提供 new change/status/instructions 子命令，输出 JSON，供 fenix-new 调用） |
+| `fenix_spec.py` | 原生 SPEC 生成 CLI（提供 new change/status/instructions/lint 子命令，输出 JSON，供 fenix-new 调用；`lint --change <name>` 对草稿目录执行全量晋升 lint 预检——五项单源与引擎晋升同一实现，JSON 输出违规清单、有违规退出码 1） |
 | `fenix_process.py` | 查看指定 SPEC 的详细进展 |
 | `fenix_session.py` | 查询项目运行状态与 systemd unit 名（`running`/`path`/`unit`；tmux 会话名体系已退役，`name` 子命令拒绝并指引） |
 | `migrate_to_systemd.py` | tmux 承载存量部署 → systemd unit 一次性搬迁编排（缺省 dry-run 预演，`--execute` 真切换为人工步骤） |
