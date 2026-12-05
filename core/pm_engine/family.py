@@ -26,6 +26,63 @@ from core.pm_engine.verification.escalation import (  # noqa: E402
     VERIFY_REPEAT_FAILURE_MIN_ROUNDS,
 )
 
+# 升级冻结顺延计数 STATE 字段（evo-add-freeze-inflight-repair-mutex）：
+# 单源在 state_machine（与 FROZEN_FIELD 同源，fastlane VERIFIED_RESET_FIELDS
+# 清零集同引本常量，防三处字面量漂移）。state_machine 不反向依赖 pm_engine，
+# 模块级向下单向引用无环（同 fastlane 导入块注释口径）。
+from core.state_machine import (  # noqa: E402
+    ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD,
+    FROZEN_FIELD,
+)
+
+# 升级冻结在飞修复顺延上限（evo-add-freeze-inflight-repair-mutex 1.2）：
+# 连续顺延达到该扫描周期数后照常落地冻结（error 注明「在飞修复等待超限」），
+# 防在飞 run 异常长挂导致升级闸门永不落地。模块常量，不进 config（同
+# MAX_VERIFY_FAIL_ROUNDS 的「配置项必须带 Dashboard 界面」约束规避）。
+ESCALATION_FREEZE_DEFER_MAX_ROUNDS = 2
+
+# fastlane code-fix run 流文件 stem 归属解析（evo-add-freeze-inflight-repair-
+# mutex code-fix 车道流新鲜度探针专用）。run_id 形态单源 verification/
+# fastlane.py（dispatch_minor_defect_fastlane / dispatch_pre_freeze_fastlane
+# 两派发点）：code-fix-fastlane-<spec>-<6hex>-<unix秒> 与
+# code-fix-prefreeze-<spec>-<6hex>-<unix秒>（attempt/瞬态重试后缀 -a<n>/-r<n>
+# 由 strip_run_id_suffixes 先行剥除）。run_spec_part 对 code-fix- 前缀剥出的
+# 中段含 fastlane/prefreeze 车道 token 与 6hex 随机段、全等归属不可用——
+# 本正则锚定车道 token 后剥尾部随机+时间戳段取真实 spec 段。已知限制与
+# run_spec_part 的时间戳剥离同级：spec 名恰以 -<6hex> 结尾时误剥（spec 名
+# 合词表 [A-Za-z0-9._-] 内该形态极罕见）。
+_CODEFIX_RUN_STEM_RE = re.compile(
+    r"^code-fix-(?:fastlane|prefreeze)-(?P<spec>.+)-[0-9a-f]{6}-\d{9,}$"
+)
+
+
+def _escalate_freeze_prewrite_fresh(fresh_entry) -> bool:
+    """升级冻结写锁内纯读守卫（freeze_for_human precheck_locked 回调，
+    evo-add-freeze-inflight-repair-mutex）：_prewrite_guard 三查的漂移两查
+    在写临界区内复查。
+
+    升级闸门冻结分支在 _prewrite_guard 与冻结写之间插入了在飞修复探测
+    I/O（pgrep 兜底扫描最坏 30s 预算），「复查 → 冻结写」间隔被重新拉开
+    ——探测窗口内并发冻结/外部推进仍可能被盲写拉回 blocked+frozen
+    （code-review item 8755e13792fc 同型窗口），以既有 precheck_locked
+    机制原子化闭合（recover_interrupted 超限冻结同款先例）。
+
+    回调契约（state_machine.freeze_for_human）：MUST 只做纯读判定、锁内不落
+    日志不取锁不做文件 I/O——故为 _prewrite_guard 漂移两查的语义复制而非
+    调用复用（后者持锁内 read_one 文件 I/O 与落日志违反持锁窗口约定）；
+    三查单源纪律不受影响（判定词表仍引 _PREWRITE_RECALLABLE_STATUSES 与
+    FROZEN_FIELD 单源常量，漂移面收敛在常量引用上）。
+
+    返回 False = 放弃本冻结写（不落盘、不发告警，freeze_for_human 返回
+    False 并 WARNING 留痕）。
+    """
+    if not isinstance(fresh_entry, dict):
+        return False
+    if fresh_entry.get(FROZEN_FIELD):
+        return False
+    return fresh_entry.get("status") in _PREWRITE_RECALLABLE_STATUSES
+
+
 # fix SPEC 的「终态」状态集：_resolve_fix_spec_name 的递归派生判定与
 # _same_root_siblings 的家族宽度/兄弟互斥筛选共用（code-review item
 # 757e05f354fd：两处各写字面量后口径漂移——verified 的同根兄弟既被宽度门
@@ -794,7 +851,15 @@ class FamilyGovernor:
         try:
             ar = self._pm.agent_runner
             if hasattr(ar, "has_live_attempt"):
-                if ar.has_live_attempt(spec_name):
+                # is True 严格判定（对齐上方 has_active_worktree 同函数内
+                # 既有夹具免疫口径）：夹具替身 MagicMock 的 bool 恒真，裸
+                # 真值判定会把替身误判为「进程存活」——升级冻结在飞互斥
+                # 探测（evo-add-freeze-inflight-repair-mutex）复用本梯后，
+                # 裸真值会让 MagicMock agent_runner 夹具（test_inplace_bug_
+                # repair 等真实驱动冻结分支的既有测试）全部误判在飞、冻结
+                # 被顺延永不落地。生产实现（liveness.has_live_attempt）恒
+                # 返回真实 bool，行为无差。
+                if ar.has_live_attempt(spec_name) is True:
                     return True
         except Exception:
             pass
@@ -913,6 +978,110 @@ class FamilyGovernor:
             )
             return False
         return False
+
+    def _codefix_stream_recent(self, spec_name: str) -> bool:
+        """code-fix 车道（fastlane run）流新鲜度在飞判据（evo-add-freeze-
+        inflight-repair-mutex）。
+
+        agent_runner.has_live_attempt 的六前缀流判据（impl/verify/spec-review/
+        repair/planner-judge/dispute-judge）不含 code-fix- 前缀——fastlane run
+        流 ``code-fix-<spec>-…jsonl`` 不在其覆盖面，本探针按同构判据补收尾：
+        流 mtime 新鲜（回退窗口同源 LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_
+        SECONDS）且**末行非终态**才判在飞——mtime 新鲜只证明「近期有写活动」，
+        末行终态证明「run 已明确终结」，两条件取 AND 排除刚收口 run 在新鲜
+        窗口内的误判（RUN_TERMINAL_EVENT_TYPES 终态行同源判定）。
+
+        glob 命中后经 _CODEFIX_RUN_STEM_RE 全等归属守卫（spec 名互为前缀/
+        后缀不过配）。探测异常 fail-open 判不在飞并 WARNING 留痕——升级冻结
+        闸门可达性优先（永不落地冻结比晚落地一个周期更重；模糊态保守判活由
+        worktree 判活梯主探针承担，流探针仅是补面）。
+        """
+        import glob as _glob
+        import time as _time
+
+        try:
+            from core.agent_runner.liveness import (
+                LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS,
+                _file_tail_is_terminal,
+            )
+            from core.agent_runner.run_files import strip_run_id_suffixes
+
+            runs_dir = self._pm.project_root / ".fenix" / "runs"
+            if not runs_dir.is_dir():
+                return False
+            cutoff = _time.time() - LIVE_ATTEMPT_FALLBACK_STREAM_WINDOW_SECONDS
+            # 车道 token 夹在 code-fix- 与 spec 段之间（run_id 形态单源 =
+            # fastlane 两派发点），按两形态分别 glob；命中后再经
+            # _CODEFIX_RUN_STEM_RE 全等归属守卫（未知扩展形态不匹配即跳过）。
+            for lane_token in ("fastlane", "prefreeze"):
+                pattern = (
+                    f"code-fix-{lane_token}-{_glob.escape(spec_name)}-*.jsonl"
+                )
+                try:
+                    paths = list(runs_dir.glob(pattern))
+                except OSError as e:
+                    self._pm.logger.debug(
+                        "pm_engine",
+                        f"code-fix 流新鲜度 glob 失败（lane={lane_token}，"
+                        f"spec '{spec_name}'）: {e}",
+                    )
+                    continue
+                for p in paths:
+                    stem = strip_run_id_suffixes(p.stem)
+                    m = _CODEFIX_RUN_STEM_RE.match(stem)
+                    if not m or m.group("spec") != spec_name:
+                        continue
+                    try:
+                        if (
+                            p.stat().st_mtime >= cutoff
+                            and not _file_tail_is_terminal(p)
+                        ):
+                            return True
+                    except OSError:
+                        continue
+        except Exception as exc:  # noqa: BLE001 — 探测失败不穿透冻结闸门主链
+            self._pm.logger.warning(
+                "pm_engine",
+                f"code-fix 流新鲜度探测异常，spec '{spec_name}' 按不在飞处理"
+                f"（worktree 判活梯为主探针）: {exc}",
+            )
+        return False
+
+    def _inflight_repair_run_active(self, spec_name: str) -> tuple:
+        """升级冻结落地前的双车道在飞修复 run 探测（evo-add-freeze-inflight-
+        repair-mutex 1.1）。
+
+        - 车道一（impl）：bug-found 打回链 impl run。复用 _sibling_has_live_
+          agent 三级判活梯（worktree_manager.has_active_worktree 内存锁 →
+          agent_runner.has_live_attempt pgrep/流新鲜度 → pgrep worktree 兜底
+          扫描），内部对模糊态保守判活（pgrep 单目录超时/整轮预算触顶 → True）。
+        - 车道二（code-fix）：fastlane run。锁键 ``{spec}:code-fix`` 与
+          worktree ``impl-<spec>-<ts>`` 命名族（非 verifier 前缀恒 impl）均被
+          同一判活梯覆盖；其 run 流 ``code-fix-<spec>-….jsonl`` 不在
+          has_live_attempt 六前缀流判据内，补 _codefix_stream_recent 收尾。
+
+        判活一律以活子进程树/worktree 活跃为准，MUST NOT 以 active_runs 计数
+        为准（daemon 实测计数不可信，proposal 2026-12-03/2026-10-29 两起跨日
+        事故实证）。探测结构性异常 fail-open 判不在飞并 WARNING 留痕（闸门
+        可达性优先：夹具/接线残缺等非生产形态不得楔死冻结闸门；生产在飞态
+        的保守判活由判活梯内部承担）。
+
+        Returns: (inflight, lane_hint)。lane_hint 供顺延留痕归因：
+        "worktree"（判活梯命中）/ "code-fix-stream"（流新鲜度命中）/ ""。
+        """
+        try:
+            if self._sibling_has_live_agent(spec_name):
+                return True, "worktree"
+        except Exception as exc:  # noqa: BLE001 — 探测异常不穿透冻结闸门主链
+            self._pm.logger.warning(
+                "pm_engine",
+                f"在飞修复探测（worktree 判活梯）异常，spec '{spec_name}' "
+                f"按不在飞处理（闸门可达性优先）: {exc}",
+            )
+            return False, ""
+        if self._codefix_stream_recent(spec_name):
+            return True, "code-fix-stream"
+        return False, ""
 
     def _has_non_terminal_child_fix(self, spec_name: str) -> str:
         """判定 spec 是否已存在同根非终态子 fix（守卫一/二共用，design D4 子终态解封）。
@@ -1482,17 +1651,78 @@ class FamilyGovernor:
             )
             if not escalate_ok:
                 return
+            # ── 升级冻结前在飞修复互斥检查（evo-add-freeze-inflight-repair-
+            # mutex 1.1/1.2）：_prewrite_guard 三查之后、写 frozen 之前（SPEC
+            # 位置约束）。impl 车道（bug-found 打回链 impl run）与 code-fix
+            # 车道（fastlane run）任一在飞即本扫描周期顺延落地——冻结落地即
+            # 经 frozen-terminated 终态链路击杀在飞子进程（2026-12-03
+            # expand-help-docs-coverage-ux / 2026-10-29 fenix-prototype 两起
+            # 跨日事故根因），顺延把落地让位到在飞修复 run 终态之后；连续
+            # 顺延达上限照常落地（防在飞 run 异常长挂使闸门永不落地）。
+            inflight, inflight_lane = self._inflight_repair_run_active(spec_name)
+            defer_note = ""
+            if inflight:
+                try:
+                    deferred = self._pm.state_machine.bump_counters(
+                        spec_name,
+                        {ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD: 1},
+                    ).get(ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD, 0)
+                except Exception as derr:
+                    # 顺延计数递增失败不穿透冻结闸门（对齐上方 bump_counters
+                    # 同型非阻断口径）：WARNING 留痕后本轮按顺延处置（保护
+                    # 在飞修复 run 优先——误顺延至多让冻结晚一个周期落地，
+                    # 误落地即击杀在飞修复 run）；计数缺口由下一周期重判兜底。
+                    deferred = 1
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"顺延计数递增失败 '{spec_name}'（非阻断，本轮按顺延"
+                        f"处置）: {type(derr).__name__}: {derr}",
+                    )
+                if deferred < ESCALATION_FREEZE_DEFER_MAX_ROUNDS:
+                    # 顺延：本扫描周期不落地冻结，在飞子进程不被击杀。spec 级
+                    # 顺延计数已随 bump_counters +1 落盘（dashboard/STATE 可
+                    # 观测，1.3），留痕待下周期重判；在飞 run 到达终态（失败/
+                    # 超时/成功）后下一周期恢复照常判定。
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"升级冻结顺延：'{spec_name}' 检测到在飞修复 run"
+                        f"（车道 {inflight_lane}，活子进程树/worktree 判活），"
+                        f"本扫描周期不落地冻结、在飞 run 不被击杀，等待终态"
+                        f"（连续顺延第 {deferred} 轮/上限 "
+                        f"{ESCALATION_FREEZE_DEFER_MAX_ROUNDS}）",
+                    )
+                    return
+                # 连续顺延达上限：照常落地冻结，error 追加「在飞修复等待超限
+                # （顺延 N 轮）」（1.2 超限兜底）。落地随冻结写原子清零顺延
+                # 计数（下方 extra_updates），「连续」语义不留跨 episode 残留。
+                defer_note = (
+                    f"在飞修复等待超限（顺延 {deferred} 轮，车道 "
+                    f"{inflight_lane}）。"
+                )
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"升级冻结顺延超限：'{spec_name}' 在飞修复 run（车道 "
+                    f"{inflight_lane}）连续顺延达 {deferred} 轮仍未终态，"
+                    f"本周期照常落地冻结（error 注明等待超限）",
+                )
             try:
-                self._pm.state_machine.freeze_for_human(
+                frozen_ok = self._pm.state_machine.freeze_for_human(
                     spec_name,
                     error=(
                         f"升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决。"
-                        f"详见 `spec/changes/{spec_name}/verification-report.md`"
+                        + defer_note
+                        + f"详见 `spec/changes/{spec_name}/verification-report.md`"
                     ),
                     signal_type="verify_fail_escalation",
                     severity="major",
                     description=(
-                        f"'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，已冻结等待人工裁决"
+                        f"'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，"
+                        "已冻结等待人工裁决"
+                        + (
+                            f"；{defer_note.rstrip('。')}"
+                            if defer_note
+                            else ""
+                        )
                     ),
                     evidence=(
                         f"spec={spec_name}; "
@@ -1501,6 +1731,18 @@ class FamilyGovernor:
                     ),
                     recommended_action=_recommended_action,
                     alert_callback=self._send_human_escalation_alert,
+                    # 冻结落地随同一原子写复位顺延计数（正常落地=清残留；
+                    # 超限落地=收口「连续」链），防跨 episode 残留污染后续
+                    # 连续判定（与 VERIFIED_RESET_FIELDS 唯一归零点并存幂等）。
+                    extra_updates={ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD: 0},
+                    # 写前复查与冻结写的间隔被在飞探测 I/O 重新拉开（pgrep
+                    # 兜底扫描最坏 30s 预算）——以锁内守卫回调原子化（复用
+                    # freeze_for_human 既有 precheck_locked 机制：「复查 →
+                    # 冻结写」同一写临界区完成）。回调是三查漂移两查的纯读
+                    # 复查（脏值/已冻结/状态迁出可闸门态），不调用
+                    # _prewrite_guard：后者持锁内做 read_one 文件 I/O 与落
+                    # 日志，违反持锁窗口不含 I/O 约束（state_machine 契约）。
+                    precheck_locked=_escalate_freeze_prewrite_fresh,
                 )
             except Exception as werr:
                 # 冻结写失败不穿透升级闸门（code-review item 67f72b4464c1，
@@ -1514,10 +1756,17 @@ class FamilyGovernor:
                     f"fail_history 保留待重评）: {type(werr).__name__}: {werr}",
                 )
                 return
+            if not frozen_ok:
+                # 锁内守卫拒绝（探测窗口内并发冻结/状态漂移落盘）：冻结未
+                # 落盘、人工告警未发（state_machine 已 WARNING 留痕），让位
+                # 于外部进度——fail_history 保留待重评（对齐上方写失败分支
+                # 口径，不清侧车）。
+                return
             self._pm.logger.error(
                 "pm_engine",
                 f"升级闸门：'{spec_name}' 升级闸门连续失败第 {fail_rounds} 轮，"
-                f"冻结为 blocked，等待人工裁决",
+                f"冻结为 blocked，等待人工裁决"
+                + (f"（{defer_note.rstrip('。')}）" if defer_note else ""),
             )
             # 失败历史已被本次告警消费，清空侧车避免陈旧记录污染下一链条
             self._pm._clear_fail_history(spec_name)

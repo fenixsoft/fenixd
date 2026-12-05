@@ -62,6 +62,9 @@ from core.verify_engine.path_safety import safe_component
 from core.state_machine import (
     ENV_BLOCK_ROUNDS_FIELD,
     ENV_EXEMPTIONS_FIELD,
+    # 升级冻结在飞修复顺延计数（evo-add-freeze-inflight-repair-mutex）：
+    # verified 落定随本表清零（唯一归零点同语义，见下方表内条目）
+    ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD,
     # 人工介入终态判别（code-review item 6bb57e5ad08e）：收敛回读按仓库既有
     # 冻结双判据（FROZEN_FIELD 在位 / error 以 FREEZE_ERROR_PREFIX 开头，同
     # branch_guard.resolve_env_blocked_reset_path 口径；评审冻结等机器冻结经
@@ -136,6 +139,11 @@ VERIFIED_RESET_FIELDS = {
     # verified 不经该点，跨验证周期残留的旧连击会让后续 fastlane 首败即被
     # 误判逼近熔断阈值、提前回落整轮。与收敛点清零并存幂等。
     FASTLANE_STREAK_FIELD: 0,
+    # evo-add-freeze-inflight-repair-mutex：升级冻结在飞修复顺延计数随
+    # verified 落定清零（另一清零点=冻结落地随冻结写 extra_updates 原子
+    # 复位）——顺延后在飞修复收敛、验证通过的 episode 不留陈旧计数，
+    # 后续升级轮的「连续顺延」从 0 起算，防跨 episode 残留使上限误触。
+    ESCALATION_FREEZE_DEFERRED_ROUNDS_FIELD: 0,
     # fix-worktree-lock-release-degrade-gate D4：legacy 连续降级熔断计数随
     # 验证轮成功推进（verified 落定）清零（三个清零点之一；另两处=
     # admin 处置复位 _RETRY_COUNTER_RESETS / 人工解冻 unfreeze_spec）——

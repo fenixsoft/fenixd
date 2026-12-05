@@ -124,7 +124,7 @@ ready:
 
 验证产物集中在 `.fenix/verify-progress/<spec>/` 下。report.json 记录总体情况（summary：总场景数/通过/失败/警告/错误数）与逐场景明细（scenarios：每个场景的 kind/判定/失败信息/证据，web 为截图，CLI/API 为命令输出与 HTTP 响应体）；verification-report.md 则以 Markdown 形式汇总缺陷根因。
 
-验证失败后 SPEC 进入 `bug-found`，派生 fix 分支修复再重新验证。修复循环有三轮熔断：同一缺陷连续 3 轮验证失败即自动 blocked 转人工，防止在修不好的缺陷上无限烧钱。
+验证失败后 SPEC 进入 `bug-found`，派生 fix 分支修复再重新验证。修复循环有三轮熔断：同一缺陷连续 3 轮验证失败即自动 blocked 转人工，防止在修不好的缺陷上无限烧钱。冻结落地前还有一道**在飞修复互斥检查**：按 spec 检查 impl 车道（bug-found 打回链 impl run）与 code-fix 车道（fastlane run）是否仍有在飞修复 run（以活子进程树与 worktree 活跃状态判活），任一在飞则本扫描周期**顺延落地**——留痕「升级冻结顺延」并累计 spec 级顺延轮次（STATE 字段 `_escalation_freeze_deferred_rounds`），在飞子进程不被击杀；连续顺延 ≥2 个扫描周期仍在飞才强制落地，并在冻结 error 中注明「在飞修复等待超限（顺延 N 轮）」。在飞 run 到达终态（失败/超时/成功）后下一扫描周期恢复照常判定：失败/超时则冻结正常落地，成功则验证结果刷新失败面、闸门按新结果自然消解。顺延计数清零点：冻结落地（含超限落地）与验证通过落定。
 
 ## fastlane 小缺陷轻量通道
 
@@ -167,7 +167,7 @@ ready:
 
 **你会看到什么**：验证多轮因基础设施问题（构建环境、依赖安装、端口占用等）失败，但 SPEC 没有像产品缺陷那样被三轮熔断冻结，也未重复扣减 run 预算。
 
-机制（STATE 字段见 `core/state_machine.py`，infra 判定与回拨见 `core/pm_engine/verification/infra_classify.py`，冻结判定 `MAX_VERIFY_FAIL_ROUNDS` 见 `core/pm_engine/family.py`）：判定为 infra 的验证失败轮不计入 `MAX_VERIFY_FAIL_ROUNDS` 的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（`_infra_refunded_run_ids` 记账，同一 run 不重复退）。观测字段落在 STATE.md：`_infra_failure_count`（infra 失败次数，观测不归零）、`_verify_infra_rounds`（infra 轮数，不参与冻结）、`_infra_refunded_run_ids`（退款幂等清单）。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」。
+机制（STATE 字段见 `core/state_machine.py`，infra 判定与回拨见 `core/pm_engine/verification/infra_classify.py`，冻结判定 `MAX_VERIFY_FAIL_ROUNDS` 见 `core/pm_engine/family.py`）：判定为 infra 的验证失败轮不计入 `MAX_VERIFY_FAIL_ROUNDS` 的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（`_infra_refunded_run_ids` 记账，同一 run 不重复退）。冻结判定落地前另有在飞修复互斥检查（impl 车道 bug-found 打回链 impl run 与 code-fix 车道 fastlane run，任一在飞即本扫描周期顺延落地，连续顺延 ≥2 周期强制落地并带「等待超限」标注——详见「验证报告与修复循环」一节）；infra 轮本就不进冻结计数，顺延语义不改变 infra 豁免口径。观测字段落在 STATE.md：`_infra_failure_count`（infra 失败次数，观测不归零）、`_verify_infra_rounds`（infra 轮数，不参与冻结）、`_infra_refunded_run_ids`（退款幂等清单）。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」。
 
 ## 集成验证（真实工位轮次）
 
