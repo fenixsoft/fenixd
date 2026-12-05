@@ -17,7 +17,11 @@
   HTML/CSS 改写）；:class:`UpstreamUnreachable` 结构化上游不可达。
 
 已知边界（刻意不做，SKILL.md 同步披露）：代理只透传 GET/HEAD（批注流
-程是只读浏览+点选反馈）；WebSocket 不改写；不转发浏览器 Cookie——
+程是只读浏览+点选反馈）；WebSocket 不改写；属性改写正则（_ATTR_URL_RE
+等）按全文逐字匹配，不区分 <script>/<style>/HTML 注释区段——内联 JS
+中形如属性赋值/比较的文本（``var href = "/api/x"``、``if (src ===
+"/x")``）同样会被注入代理前缀，可能漂移页面脚本语义（路径精确比较失
+配、textContent 展示文本被污染）；不转发浏览器 Cookie——
 dashboard 与其他面板（如 dsh web）可能同源部署，浏览器在 dashboard
 origin 下的会话 cookie 会随 /uidebug 请求进入本代理，原样转发即把
 第三方凭证隧道给被调试页面（上游自身鉴权态经入口 query token 承载）。
