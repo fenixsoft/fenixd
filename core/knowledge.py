@@ -2358,8 +2358,6 @@ def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dic
     out: dict = {"reminded": False, "stale": [], "closed": _retry_display_names(closed)}
     if adjudicated:
         out["adjudicated"] = _retry_display_names(adjudicated)
-    if suspended:
-        out["suspended"] = _retry_display_names(suspended)
     if not stale:
         return out
     names = _retry_display_names(stale)
@@ -4531,9 +4529,9 @@ def dispatch_distill(project_root, archived_name, config=None, *, dispatcher=Non
 def dispatch_distill_batch(project_root, archived_names: list, config=None, *, dispatcher=None) -> dict:
     """批量派发（多条归档合并为一次 run，spec「实现裁量」）。
 
-    当前仅测试消费（code-review 5d6705c37989）：docstring 所述
-    auto_archive_check 批量合并接线未发生，生产代码零调用方；单条/批量
-    行为一致性由共用的 _gate_distill / _dispatch_via_mgr 与测试锁定。
+    生产调用方：``_adjudicate_stale_distill_line``（判决复审改判链路重派
+    蒸馏批）；docstring 所述 auto_archive_check 批量合并接线未发生。
+    单条/批量行为一致性由共用的 _gate_distill / _dispatch_via_mgr 与测试锁定。
     """
     if not archived_names:
         return {"dispatched": False, "reason": "empty"}
