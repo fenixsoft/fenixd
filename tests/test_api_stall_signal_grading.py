@@ -605,3 +605,69 @@ class TestSelfReviewStallAggregation:
             "单 run 扫描异常" in r.getMessage() and bad in r.getMessage()
             for r in caplog.records
         )
+
+
+# ── R1b: 60~120 秒旁路计数档契约（evo-add-api-stall-blindzone-closeout-
+#    signal 2.2）────────────────────────────────────────────────────────
+
+
+class TestRoundStallInfoBandContract:
+    """Scenario: 60~120 秒档进 info 桶计数、不进 warning 分级——区间边界
+    纯函数契约 + 不续 streak 的发射点契约（盲区形态的核心语义：该档轮次
+    只计数留痕，绝不进入既有 120s 线分级路径）。"""
+
+    def test_info_band_boundaries(self):
+        """区间边界：>60 且 ≤120 计入（含上界）；恰 60.0（统计线严格 >）
+        与 >120（归既有分级线）均不在档。"""
+        from core.agent_runner.latency import in_round_stall_info_band
+
+        assert in_round_stall_info_band(59.9) is False
+        assert in_round_stall_info_band(60.0) is False
+        assert in_round_stall_info_band(60.1) is True
+        assert in_round_stall_info_band(90.0) is True
+        assert in_round_stall_info_band(119.9) is True
+        assert in_round_stall_info_band(120.0) is True
+        assert in_round_stall_info_band(120.1) is False
+
+    def test_band_round_does_not_feed_classify_streak(self, tmp_path):
+        """119.9s 档轮后接孤立 150s 轮：档轮不续 streak——150s 轮按
+        streak=1 分级 info（若档轮被喂进 classify_round_stall 会连成
+        streak=2 产生 warning），零 WARNING；汇总行 warning=0 info=2。"""
+        proot = tmp_path / "proj"
+        runner = _make_runner(proot)
+        rec = _RecordingLogger()
+        runner.logger = rec
+        events = [
+            {"type": "tool_result", "timestamp": 0.0},
+            {"type": "assistant", "timestamp": 119.9},   # 60~120 档轮
+            {"type": "tool_result", "timestamp": 200.0},
+            {"type": "assistant", "timestamp": 350.0},   # 150s 孤立单轮
+        ]
+        err, _ret = _drive_run(runner, proot, "impl-band-streak-1", events)
+        assert _stall_records(rec, "warning") == []
+        infos = _stall_records(rec, "info")
+        # 仅 150s 轮产逐轮 info 事件行（119.9s 档轮保持无事件行）
+        assert len(infos) == 1, (
+            f"应恰一条逐轮 info 事件行；records={rec.records}")
+        assert infos[0][0][2]["latency_max"] == pytest.approx(150.0)
+        assert "warning=0 info=2" in str(err)
+
+    def test_consecutive_band_rounds_stay_silent(self, tmp_path):
+        """连续多轮 60~120s 档轮：全部计入 info 桶、零逐轮事件行、零
+        WARNING（不产生既有语义外的逐轮 warning 行——盲区形态下信息只
+        进收尾汇总）。"""
+        proot = tmp_path / "proj"
+        runner = _make_runner(proot)
+        rec = _RecordingLogger()
+        runner.logger = rec
+        events = []
+        t = 0.0
+        for d in (70.0, 85.5, 119.9):
+            events.append({"type": "tool_result", "timestamp": t})
+            t += d
+            events.append({"type": "assistant", "timestamp": t})
+            t += 2.0
+        err, _ret = _drive_run(runner, proot, "impl-band-quiet-1", events)
+        assert _stall_records(rec, "warning") == []
+        assert _stall_records(rec, "info") == []
+        assert "warning=0 info=3" in str(err)
