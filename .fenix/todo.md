@@ -454,7 +454,7 @@
   - 建议：①失败判读改以结构化字段为准：result 行含非空 commit 或 status=success 即成功；②定位摘要「零产出」marker 的取数点，消除对 result 文本的子串匹配；③下窗核对失败计数应归零（该 run 已成功），若仍非零说明判据未修。
 
 ### 知识真相源
-- [ ] knowledge-distill 重试：归档 evo-impl-worktree-preservation-refs, evo-scenario-exec-tree-isolation — run 失败: claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 200k tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window. [claude-code:unrecognized_model] {"model":"glm-5.3-flash","query_source":"sdk"}；拒识形态 unrecognized_model（生效模型名 glm-5.3-flash，显式传名仍被拒属确定性失败），不重试
+- [ ] knowledge-distill 重试：归档 evo-impl-worktree-preservation-refs, evo-scenario-exec-tree-isolation — run 失败: claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 200k tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window. [claude-code:unrecognized_model] {"model":"glm-5.3-flash","query_source":"sdk"}；拒识形态 unrecognized_model（生效模型名 glm-5.3-flash，显式传名仍被拒属确定性失败），不重试 <!-- distill-retry: suspended=2026-12-06 -->
 
 ## 2026-11-18
 
