@@ -79,11 +79,12 @@ TRIGGER_USER_RESEND = "用户重发"
 # 探测超时（design D5：5s 窗口；超时按未安装语义，不重试风暴）
 PROBE_TIMEOUT_SECONDS = 5.0
 # 容器 create/destroy 子进程超时：轮次工位 = compose up（本地烘焙镜像，秒级）
-# + SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS=600）。注意：镜像 VOLUME /storage
-# 使每轮容器获得全新匿名卷，docker create 会把镜像内 70GB 烘焙盘预播种进卷
-# （实测 7 分钟仍在复制，预计 10-20 分钟），compose up 才返回——
-# 子进程超时必须覆盖二者之和与预播种窗口，否则引导中的容器会被误杀
-CONTAINER_CREATE_TIMEOUT_SECONDS = 2400.0
+# + SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS=600）。注意：冷机首次 create
+# 需解包 ~30GB 镜像层到 overlay2（实测 25 分钟+，无进度事件；README
+# 「镜像跨机部署」第 3 条），镜像层缓存完成后 create 秒级——
+# 子进程超时必须覆盖 up(2400)+SSH 等待(600) 之和与解包窗口，否则
+# 引导中的容器会被误杀且镜像层缓存永远无法完成（每轮都冷启动）
+CONTAINER_CREATE_TIMEOUT_SECONDS = 3600.0
 CONTAINER_DESTROY_TIMEOUT_SECONDS = 60.0
 # create --wait-timeout 传参（烘焙镜像直引导窗口；CLI 缺省 1800 面向首次装机）
 IV_ROUND_SSH_WAIT_SECONDS = 600
