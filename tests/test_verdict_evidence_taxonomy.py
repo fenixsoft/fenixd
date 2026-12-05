@@ -153,10 +153,29 @@ class TestVerdictCheck(unittest.TestCase):
         pipeline._pm = pm
 
         self.assertFalse(pipeline._env_whitewash_gate("s1"))
-        entry = pm.state_machine.update_spec.call_args[0][1]
-        self.assertTrue(entry["frozen"])
-        self.assertEqual(entry["status"], "blocked")
-        self.assertIn("用户指令冻结", entry["error"])
+        # 冻结态改走 freeze_for_human 单一入口（machine 来源标记 + 成对
+        # 告警），不再 update_spec 直写冻结字段——机器冻结识别由结构化
+        # 标记承担，error 不再携带「用户指令冻结」人工前缀（evo-add-…
+        # stale-nudge 事故迭代：误用前缀曾令修订重验设计出口被
+        # 「用户指令冻结须先解冻」前置门拒绝）。
+        pm.state_machine.update_spec.assert_not_called()
+        ff = pm.state_machine.freeze_for_human.call_args
+        self.assertIsNotNone(ff, "冻结态必须经 freeze_for_human 落盘")
+        self.assertEqual(ff.args[0], "s1")
+        kw = ff.kwargs
+        self.assertEqual(kw["signal_type"], "verify_env_blocked")
+        self.assertEqual(kw["severity"], "critical")
+        # 成对告警：alert_callback 是 PipelineContext.from_pm 包装的
+        # _escalation_notifier（闭包转发到 pm._send_human_escalation_alert），
+        # 直呼验证转发链路成立
+        self.assertTrue(callable(kw["alert_callback"]))
+        kw["alert_callback"](
+            spec_name="s1", signal_type="verify_env_blocked", severity="critical",
+            description="d", evidence="e", recommended_action="r",
+        )
+        pm._send_human_escalation_alert.assert_called_once()
+        self.assertNotIn("用户指令冻结", kw["error"])
+        self.assertIn("冻结转人工", kw["error"])
 
     def test_env_whitewash_gate_passes_clean_report(self):
         """全 PASS 报告放行。"""

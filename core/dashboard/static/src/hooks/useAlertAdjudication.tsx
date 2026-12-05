@@ -6,7 +6,7 @@
 // 契约单源；两 surface 只注入裁决成功后的界面刷新回调。Select/Input 的容器
 // 布局差异（横幅把执行按钮放 List actions 列、详情页与控件同行为内联行）留在
 // 各自 surface，不做强行统一的视觉变更。
-import { App, Button, Popconfirm } from 'antd';
+import { App, Button, Input, Popconfirm, Typography } from 'antd';
 import { useIntl } from '@umijs/max';
 import { useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
@@ -15,6 +15,50 @@ import type { AlertChoice, AlertItem } from '@/services/dashboard';
 import { resolveAlert } from '@/services/dashboard';
 
 export type AlertResolveMsg = { text: string; tone: 'error' | 'info' | 'warning' };
+
+// ── 载荷起草裁决（evo-add-adjudication-choice-coverage-and-stale-nudge 问题2）──
+// 注册表 requires_payload 选项（revise_scenario_reverify）的载荷是唯一裁决
+// 输入通道：过去只能把 JSON 手写进附注输入框，点执行后才被后端以「需要 JSON
+// 载荷」400 拒绝（告警保持未处理）。这里收敛单源三件套：预填模板 + 客户端
+// 形校验 + 执行门禁，让「点击执行」只发生在载荷形合法时；字段级业务验收
+// （场景契约、夹具白名单、终态/冻结门）仍以后端执行器为单源——前端放行
+// 不代表后端必成功（失败告警保持未处理可调整后重试，语义不变）。
+export const ALERT_PAYLOAD_TEMPLATE = `{
+  "scenarios": [],
+  "reason": "",
+  "fixture_files": []
+}`;
+
+// 注册表驱动的载荷编辑判定（前端不硬编码业务 id，口径同 choiceNeedsConfirm
+// 对 destructive 的消费）；历史快照缺 requires_payload 字段时无从识别，
+// 维持原附注通道（与今日行为一致，不做 id 清单回退）。
+export function payloadNeedsEditor(selChoice: AlertChoice | undefined): boolean {
+  return selChoice?.requires_payload === true;
+}
+
+// 客户端形校验：只拦格式级点击报错（不可解析 / 非对象 / scenarios 空集）。
+export function validatePayloadDraft(text: string): {
+  ok: boolean;
+  code?: 'parse' | 'shape' | 'emptyScenarios';
+} {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, code: 'parse' };
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return { ok: false, code: 'shape' };
+  const scenarios = (data as { scenarios?: unknown }).scenarios;
+  if (!Array.isArray(scenarios) || scenarios.length === 0) return { ok: false, code: 'emptyScenarios' };
+  return { ok: true };
+}
+
+// note 读取走自有键防御（口径同各 surface 的 hasOwnProperty 读法，code-review
+// item c9b3c218e5e4）：告警 id 来自服务端数据，继承键（constructor 等）下
+// 普通查找会命中 Object 原型函数。
+function noteOf(adj: AlertAdjudication, id: string): string {
+  return Object.prototype.hasOwnProperty.call(adj.alertNotes, id) ? adj.alertNotes[id] : '';
+}
 
 // 不可逆/越权裁决执行前二次确认（5.3）：确认门由注册表 destructive 标志单源
 // 驱动（code-review item 19f72b875e8f，前端不硬编码业务 id）；历史告警快照
@@ -151,13 +195,22 @@ export function AlertAdjudicationExec({
   const selChoice = (alert.choices || []).find((c) => c.id === selChoiceId);
   const needsConfirm = choiceNeedsConfirm(selChoice, selChoiceId);
   const resolving = adj.resolvingAlerts.has(alert.id);
+  // 载荷执行门禁（问题2）：requires_payload 选项在载荷形不合法时禁用执行，
+  // 点击即报错的路径在源头被截断——错误反馈由 AlertPayloadEditor 内联给出。
+  const payloadInvalid =
+    payloadNeedsEditor(selChoice) && !validatePayloadDraft(noteOf(adj, alert.id)).ok;
   const execBtn = (
     <Button
       size="small"
       type={needsConfirm ? 'primary' : 'default'}
       danger={needsConfirm}
       loading={resolving}
-      disabled={!selChoiceId || resolving}
+      disabled={!selChoiceId || resolving || payloadInvalid}
+      title={
+        payloadInvalid
+          ? intl.formatMessage({ id: 'components.alertAdjudication.payloadBlocked' })
+          : undefined
+      }
       onClick={() =>
         selChoiceId && !needsConfirm && void adj.handleResolve(alert, selChoiceId, { onResolved })
       }
@@ -182,5 +235,52 @@ export function AlertAdjudicationExec({
     >
       {execBtn}
     </Popconfirm>
+  );
+}
+
+// 载荷编辑器（问题2）：surfaces 在 requires_payload 选项选中时以本控件替换
+// 附注输入框——同写 alertNotes 状态通道（handleResolve 原样作 note 上送，
+// 后端契约不变），首焦预填模板、随输入内联校验（错误红/合法绿），与执行
+// 门禁双保险。JSON 属字段级业务验收仍归后端单源，此处只保形合法。
+export function AlertPayloadEditor({ alert, adj }: { alert: AlertItem; adj: AlertAdjudication }) {
+  const intl = useIntl();
+  const value = noteOf(adj, alert.id);
+  const res = validatePayloadDraft(value);
+  return (
+    <div style={{ width: 340 }}>
+      <Input.TextArea
+        rows={10}
+        style={{ fontFamily: 'monospace', fontSize: 12 }}
+        value={value}
+        onChange={(e) => adj.setAlertNotes((s) => ({ ...s, [alert.id]: e.target.value }))}
+        onFocus={() => {
+          if (!value.trim()) adj.setAlertNotes((s) => ({ ...s, [alert.id]: ALERT_PAYLOAD_TEMPLATE }));
+        }}
+        placeholder={ALERT_PAYLOAD_TEMPLATE}
+      />
+      <div style={{ marginTop: 4 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {intl.formatMessage({ id: 'ops.alerts.payloadHint' })}
+        </Typography.Text>
+      </div>
+      <div style={{ marginTop: 2 }}>
+        {!value.trim() ? null : res.ok ? (
+          <Typography.Text type="success" style={{ fontSize: 12 }}>
+            {intl.formatMessage({ id: 'ops.alerts.payloadValid' })}
+          </Typography.Text>
+        ) : (
+          <Typography.Text type="danger" style={{ fontSize: 12 }}>
+            {intl.formatMessage({
+              id:
+                res.code === 'parse'
+                  ? 'ops.alerts.payloadInvalidParse'
+                  : res.code === 'shape'
+                    ? 'ops.alerts.payloadInvalidShape'
+                    : 'ops.alerts.payloadInvalidEmpty',
+            })}
+          </Typography.Text>
+        )}
+      </div>
+    </div>
   );
 }

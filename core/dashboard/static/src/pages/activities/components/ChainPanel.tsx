@@ -18,7 +18,7 @@
  * 跨页签双色）；时间格式化沿用 fmtDate（MM-DD HH:mm:ss，比原型 MM-DD HH:mm
  * 多秒位，属既有共享组件精度）。
  */
-import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Radio, Select, Spin, Tag, Timeline } from 'antd';
+import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Popover, Radio, Select, Spin, Tag, Timeline } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 // 文案经 useIntl / getIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案
@@ -33,6 +33,7 @@ import type {
   ChainOverviewData,
   ChainSignatureQuota,
 } from '@/services/dashboard';
+import { AlertPayloadEditor, payloadNeedsEditor } from '@/hooks/useAlertAdjudication';
 import { AlertAdjudicationExec, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 import type { AlertAdjudication } from '@/hooks/useAlertAdjudication';
 import AdminRunModal from './AdminRunModal';
@@ -659,14 +660,30 @@ function QueueRow({
                 onChange={(v: string) => adj.setAlertChoiceSels((m) => ({ ...m, [esc.id]: v }))}
                 options={(esc.choices || []).map((c) => ({ value: c.id, label: c.label, title: c.desc }))}
               />
-              <Input
-                size="small"
-                style={{ width: '100%', marginTop: 6 }}
-                maxLength={200}
-                placeholder={intl.formatMessage({ id: 'ops.chain.adjudicate.basisPlaceholder' })}
-                value={adj.alertNotes[esc.id] || ''}
-                onChange={(e) => adj.setAlertNotes((m) => ({ ...m, [esc.id]: e.target.value }))}
-              />
+              {/* requires_payload 选项（revise_scenario_reverify）以载荷编辑器
+                  替换 basis 输入（maxLength=200 会截断 JSON 载荷；问题2：
+                  过去手写 JSON 点执行才被后端 400，现预填模板+内联校验） */}
+              {payloadNeedsEditor(selChoice) ? (
+                <Popover
+                  title={intl.formatMessage({ id: 'ops.alerts.payloadTitle' })}
+                  trigger="click"
+                  content={<AlertPayloadEditor alert={alert} adj={adj} />}
+                >
+                  <Button size="small" style={{ marginTop: 6 }}>
+                    {intl.formatMessage({ id: 'ops.alerts.payload' })}
+                    {adj.alertNotes[esc.id] ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
+                  </Button>
+                </Popover>
+              ) : (
+                <Input
+                  size="small"
+                  style={{ width: '100%', marginTop: 6 }}
+                  maxLength={200}
+                  placeholder={intl.formatMessage({ id: 'ops.chain.adjudicate.basisPlaceholder' })}
+                  value={adj.alertNotes[esc.id] || ''}
+                  onChange={(e) => adj.setAlertNotes((m) => ({ ...m, [esc.id]: e.target.value }))}
+                />
+              )}
               {selChoice?.desc && (
                 <div style={{ fontSize: 12, color: T.text3, marginTop: 5 }}>{selChoice.desc}</div>
               )}

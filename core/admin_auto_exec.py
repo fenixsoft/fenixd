@@ -1,12 +1,15 @@
 """core/admin_auto_exec.py — 裁决告警推荐项分级自动执行策略引擎
 （add-adjudication-auto-exec 2.1/2.2/2.3）。
 
-pending 升级告警在「arbiter 完整调查产出明确推荐 + 推荐为可逆自限动作
+pending 升级告警在「推荐明确（arbiter 完整调查产出唯一正向推荐，或单选
+项裁决空间唯一选项即推荐）+ 推荐为可逆自限动作
 （risk_tier=reversible-experiment）+ 同 SPEC 无共存更高档 pending + 本 SPEC
 连续自动执行未超上限」四判据全过时，grace 否决窗（缺省 30 分钟，自推荐
 可用时刻起算）满仍 pending 则自动执行推荐 choice——压缩「机器已有答案、
 等人点击」的决策就绪后空转段（redesign-chain-panel-ui 事故：arbiter 推荐
-到人工点击空转 10h14m、点击内容=机器推荐原文，全链 10h36m）。
+到人工点击空转 10h14m、点击内容=机器推荐原文，全链 10h36m；evo-add-
+adjudication-choice-coverage-and-stale-nudge 事故：单选项件因无 arbiter 文
+本指认永久滞留人工，且 requires_payload 选项自动通道无载荷作者一律跳过）。
 
 设计约束（design.md 决策）：
 
@@ -34,9 +37,11 @@ pending 升级告警在「arbiter 完整调查产出明确推荐 + 推荐为可�
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 from core.admin_store import AGING_ACTOR, DISPOSITION
@@ -171,30 +176,50 @@ def _positive_mention_ids(ids: list, text: str) -> list:
     return positive
 
 
+def _sole_choice_id(rec):
+    """告警 ``choices`` 快照去重后恰一项时返回唯一选项 id，否则 None。
+
+    单选项捷径的判定单点：快照缺失/为空/多项均返回 None（宁走保守的
+    arbiter 文本指认路径）。与 extract_recommended_choice 内的快照清洗
+    同口径（去重保序、非 dict 项忽略）。
+    """
+    if not isinstance(rec, dict):
+        return None
+    raw = rec.get("choices")
+    if not isinstance(raw, list):
+        return None
+    seen: list = []
+    for c in raw:
+        if isinstance(c, dict):
+            cid = str(c.get("id") or "").strip()
+            if cid and cid not in seen:
+                seen.append(cid)
+    return seen[0] if len(seen) == 1 else None
+
+
 def extract_recommended_choice(rec) -> tuple:
     """告警记录 → ``(choice_id, 注册表解析选项, 跳过原因)``。
 
-    判据①后半的单点实现：候选集取告警 ``choices[]`` 快照 id（发射时快照
-    即该信号的裁决空间），推荐文本取 ``arbiter_upgrade.recommended_action``
-    （无则回退 ``recommended_action`` 顶层字段——arbiter_upgrade 写点两者
-    同步，顶层回退兜历史形态）。唯一正向命中方返回；零/多义命中返回
-    ``(None, None, 原因)``。
+    判据①的单点实现，两级判定：
 
-    命中项经 ``resolve_choice`` 注册表单源复核解析（告警快照与注册表可能
-    漂移——注册表后续收窄/改档时以注册表现值为准），拒绝解析按不明确
-    处理。返回选项为注册表逐项拷贝（risk_tier 等档位声明随附）。
+    - 单选项捷径（evo-add-adjudication-choice-coverage-and-stale-nudge
+      事故迭代）：快照去重后恰一项时裁决空间退化，唯一选项即推荐——
+      不要求 arbiter 文本指认（无 upgrade 痕或文本零/否定/多义提及的
+      单选项件不再永久滞留人工；arbiter 的「选择」职能在单选项空间里
+      无处着落，文本仅存调查叙述价值）。唯一性本身即「推荐明确」；
+    - 多选项：推荐文本取 ``arbiter_upgrade.recommended_action``（无则
+      回退 ``recommended_action`` 顶层字段——arbiter_upgrade 写点两者
+      同步，顶层回退兜历史形态）。唯一正向命中方返回；零/多义命中
+      返回 ``(None, None, 原因)``。
+
+    命中项均经 ``resolve_choice`` 注册表单源复核解析（告警快照与注册
+    表可能漂移——注册表后续收窄/改档时以注册表现值为准），拒绝解析
+    按不明确处理。返回选项为注册表逐项拷贝（risk_tier 等档位声明随附）。
     """
     if not isinstance(rec, dict):
         # 非 dict 记录（外部直写异常形态）按推荐不明确返回，不抛
         # AttributeError 中断读侧装配（与 grace_anchor 防御口径对齐）
         return None, None, "告警记录形态异常（非 dict），无推荐可解析"
-    raw = rec.get("arbiter_upgrade")
-    upgrade = raw if isinstance(raw, dict) else {}
-    text = str(upgrade.get("recommended_action") or "").strip()
-    if not text:
-        text = str(rec.get("recommended_action") or "").strip()
-    if not text:
-        return None, None, "无推荐文本（arbiter 未落账推荐）"
     raw_choices = rec.get("choices")
     if not isinstance(raw_choices, list):
         return None, None, "告警无 choices 快照"
@@ -208,6 +233,25 @@ def extract_recommended_choice(rec) -> tuple:
                 entries.append(cid)
     if not entries:
         return None, None, "告警 choices 快照为空"
+    if len(entries) == 1:
+        cid = entries[0]
+        try:
+            from core.dashboard.data.adjudication_choices import resolve_choice
+
+            resolved, reason = resolve_choice(
+                cid, str(rec.get("signal_type") or ""))
+        except Exception as e:  # noqa: BLE001 — 注册表不可用按不明确处理（fail-safe）
+            return None, None, f"注册表解析异常（{e}）"
+        if resolved is None:
+            return None, None, f"注册表解析拒绝（{reason}）"
+        return cid, resolved, ""
+    raw = rec.get("arbiter_upgrade")
+    upgrade = raw if isinstance(raw, dict) else {}
+    text = str(upgrade.get("recommended_action") or "").strip()
+    if not text:
+        text = str(rec.get("recommended_action") or "").strip()
+    if not text:
+        return None, None, "无推荐文本（arbiter 未落账推荐）"
     positive = _positive_mention_ids(entries, text)
     if not positive:
         return None, None, "推荐文本对全部选项零正向提及"
@@ -430,9 +474,14 @@ class AdminAutoExecEngine:
         alert_id = str(rec.get("id") or "")
         spec = str(rec.get("spec") or "")
         # 判据①前半：arbiter 完整调查痕 + 推荐文本已落账（arbiter_upgrade
-        # 原位升级写点同时携带两者；缺任一 = 调查未完成，静默等人工）
+        # 原位升级写点同时携带两者；缺任一 = 调查未完成，静默等人工）。
+        # 单选项裁决空间豁免（evo-add-… stale-nudge 事故迭代，extract
+        # 单选项捷径同依据）：唯一选项即推荐，arbiter 的选择职能无处着
+        # 落——无调查痕的单选项件照走四判据余项（grace 窗自 created 起
+        # 算，人工否决窗保留），不再永久滞留人工。
+        sole_cid = _sole_choice_id(rec)
         upgrade = rec.get("arbiter_upgrade")
-        if not (
+        if sole_cid is None and not (
             isinstance(upgrade, dict)
             and str(upgrade.get("recommended_action") or "").strip()
         ):
@@ -482,14 +531,22 @@ class AdminAutoExecEngine:
             )
             return False
         self._skip_site_logged.discard(f"{alert_id}:tier")
-        # 载荷门：requires_payload 选项自动通道无载荷，必然执行失败——前置跳过
+        # 载荷门（evo-add-… stale-nudge 事故迭代改起草通路）：requires_payload
+        # 选项不再一律前置跳过——单选项裁决空间的唯一可逆出口（如
+        # revise_scenario_reverify）常驻 requires_payload，一律跳过等于把
+        # 该类告警永久让给人工。确定性起草：从盘上现行场景集构造载荷（不
+        # 发明内容，重申现状解冻重验）；起草失败（场景文件缺失/非法/无
+        # 该动作的确定性作者）→ 保持既有 skip 等人工。
+        payload = ""
         if bool(choice.get("requires_payload", False)):
-            self._log_skip_once(
-                alert_id, "payload",
-                f"告警 {alert_id} 推荐 {cid} 为 requires_payload 选项且自动通道"
-                "无载荷，跳过等人工",
-            )
-            return False
+            payload = self._draft_choice_payload(spec, cid)
+            if not payload:
+                self._log_skip_once(
+                    alert_id, "payload",
+                    f"告警 {alert_id} 推荐 {cid} 为 requires_payload 选项且"
+                    "载荷起草失败，跳过等人工",
+                )
+                return False
         self._skip_site_logged.discard(f"{alert_id}:payload")
         # 全局形态守卫（执行机器同款消费端防线的前置）：spec_scoped 动作对
         # 全局信号无 spec 可操作
@@ -548,7 +605,7 @@ class AdminAutoExecEngine:
                 )
             return False
         self._cap_fuse_logged.discard(spec)
-        return self._execute(rec, cid, choice)
+        return self._execute(rec, cid, choice, payload=payload)
 
     def _higher_risk_conflict(self, rec, choice, pending) -> str:
         """判据③：返回共存更高档说明串（无共存返回空串）。
@@ -662,7 +719,49 @@ class AdminAutoExecEngine:
             return "closed"
         return "absent"
 
-    def _execute(self, rec, cid, choice) -> bool:
+    def _draft_choice_payload(self, spec: str, cid: str) -> str:
+        """requires_payload 选项的确定性载荷起草（自动车道载荷作者）。
+
+        事故迭代前自动通道没有能产出载荷的作者（add-payload-authoring-
+        and-verify-wip-isolation 提案定性），requires_payload 选项一律前置
+        跳过——单选项裁决空间的唯一可逆出口被永久让给人工。本方法提供
+        「重申现状」类确定性作者：不发明任何内容，把盘上现行场景集原样
+        作为载荷回传执行器（执行器全量校验/预算门/成对落盘自身兜底），
+        语义即「自动重申现行场景集并解冻重验」——env 阻塞件重申即申报
+        环境已就绪的重试验，修订预算（上限 2→超限 frozen_manual 转人工）
+        与执行失败留 pending 双层兜底收敛循环次数。
+
+        返回载荷 JSON 文本；空串 = 无确定性作者或起草数据缺失（调用方
+        保持 skip 等人工）。起草只读盘，不写任何文件。
+        """
+        if cid != "revise_scenario_reverify":
+            return ""  # 其余 requires_payload 动作暂无确定性作者，保持等人工
+        if not spec:
+            return ""
+        path = (Path(self.project_root) / ".fenix" / "verify-progress"
+                / spec / "test_scenarios.json")
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(raw, list) or not raw:
+            return ""
+        if not all(isinstance(s, dict) for s in raw):
+            return ""
+        payload = {
+            "scenarios": raw,
+            "reason": (
+                "auto-exec: 单选项裁决空间自动重申现行场景集并解冻重验"
+                f"（唯一选项 {cid}）"
+            ),
+            "fixture_files": [],
+        }
+        try:
+            return json.dumps(payload, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return ""
+
+    def _execute(self, rec, cid, choice, payload="") -> bool:
         """到点执行（2.2）：瞬时重读 → 单机器执行 → 留痕 → 闭环告警。"""
         alert_id = str(rec.get("id") or "")
         spec = str(rec.get("spec") or "")
@@ -714,13 +813,20 @@ class AdminAutoExecEngine:
                 LOG_CHANNEL, f"执行机器导入失败 alert={alert_id}: {e}",
             )
             return False
-        basis = (
-            f"auto-exec: arbiter 推荐 {cid}，grace 窗满自动执行"
-            f"（触发告警 {alert_id}）"
-        )
+        # 留痕依据文案：按推荐来源分形（单选项件无 arbiter 文本可引）
+        if isinstance(fresh.get("arbiter_upgrade"), dict):
+            basis = (
+                f"auto-exec: arbiter 推荐 {cid}，grace 窗满自动执行"
+                f"（触发告警 {alert_id}）"
+            )
+        else:
+            basis = (
+                f"auto-exec: 单选项裁决空间唯一选项 {cid}，grace 窗满自动"
+                f"执行（触发告警 {alert_id}）"
+            )
         disp = SimpleNamespace(
             choice_id=cid,
-            choice_payload="",  # 可逆档均为非载荷选项（前置门已拦）
+            choice_payload=str(payload or ""),
             actions_taken=basis,
             spec=spec,
             problem=str(fresh.get("description") or ""),

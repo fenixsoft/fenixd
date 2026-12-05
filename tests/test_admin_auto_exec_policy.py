@@ -14,6 +14,7 @@
 - 老化升级（2.3：human-only 档 warning/critical 两档 + 去重 + 可逆档不升）；
 - 连续计数派生语义（aging-watch / pending 中性跳过，人工留痕断链）。
 """
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -598,6 +599,147 @@ class TestProjectionShape:
         }
         proj = auto_exec_projection(rec, grace_minutes=30)
         assert proj["executed"] is False
+
+
+# ── 单选项裁决空间捷径（evo-add-…stale-nudge 问题1）───────────────────
+
+
+def _write_scenarios(proot: Path, spec: str = SPEC) -> None:
+    """落一份可通过 validate_scenario_dicts 验收的现行场景集（起草源）。"""
+    vp = proot / ".fenix" / "verify-progress" / spec
+    (vp / "test_scenarios.json").write_text(json.dumps([
+        {"id": "s1", "name": "导航冒烟",
+         "steps": [{"action": "navigate", "value": "https://example.com"}]},
+    ], ensure_ascii=False), encoding="utf-8")
+
+
+class TestSoleChoiceShortcut:
+    """choices 快照去重后恰一项 → 无 arbiter 痕/无文本指认也自动执行。
+
+    evo-add-adjudication-choice-coverage-and-stale-nudge：verify_env_blocked
+    桶仅 revise_scenario_reverify 一个选项，arbiter 裁决空间退化为唯一杠杆——
+    若仍要求推荐文本正向指认（此类裁决件往往根本没有 arbiter_upgrade 落账），
+    告警将永久滞留人工。唯一选项即唯一推荐。
+    """
+
+    def test_sole_choice_auto_executes_without_arbiter_trace(self, tmp_path):
+        proot = _make_proot(tmp_path)
+        _write_scenarios(proot)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical", created_minutes_ago=45.0)
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 1
+        rec = _alert(store, alert_id)
+        assert rec["handled"] is True
+        assert rec["handled_by"] == AUTO_POLICY_ACTOR
+        assert rec["action_taken"] == "revise_scenario_reverify"
+        auto = _auto_dispositions(store)
+        assert len(auto) == 1
+        assert auto[0]["choice_id"] == "revise_scenario_reverify"
+        assert auto[0]["result"] == "resolved"
+        # 真实执行链：revise 执行器解冻重验（blocked+frozen → testing）
+        from core.dashboard.data import parse_state
+
+        entry = parse_state(proot)[SPEC]
+        assert entry["status"] == "testing"
+        assert not entry.get("frozen")
+
+    def test_sole_choice_ignores_noncommittal_text(self, tmp_path):
+        """有 arbiter 痕但文本不指认唯一选项 → 捷径仍生效（文本不参与）。"""
+        proot = _make_proot(tmp_path)
+        _write_scenarios(proot)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical",
+                               upgrade=_upgrade("继续观察，无需处置"))
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 1
+        assert _alert(store, alert_id)["handled"] is True
+
+    def test_sole_choice_respects_grace_window(self, tmp_path):
+        """捷径不豁免 grace 否决窗：未到期不执行。"""
+        proot = _make_proot(tmp_path)
+        _write_scenarios(proot)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical", created_minutes_ago=5.0)
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 0
+        assert _alert(store, alert_id)["handled"] is False
+        assert _auto_dispositions(store) == []
+
+    def test_empty_choices_snapshot_still_waits_human(self, tmp_path):
+        """快照缺失/空集：不反查注册表扩面，等人工。"""
+        proot = _make_proot(tmp_path)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical", created_minutes_ago=45.0)
+        _mutate_alert(store, alert_id, choices=[])
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 0
+        assert _alert(store, alert_id)["handled"] is False
+
+    def test_multi_choice_without_recommendation_still_waits(self, tmp_path):
+        """多选项无 arbiter 痕：行为不变（捷径仅限唯一选项）。"""
+        proot = _make_proot(tmp_path)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, created_minutes_ago=45.0)
+        _mutate_alert(store, alert_id, arbiter_upgrade=None)
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 0
+        assert _alert(store, alert_id)["handled"] is False
+
+
+class TestPayloadDrafting:
+    """revise_scenario_reverify 自动载荷起草：确定性、只读盘、门禁兜底。"""
+
+    def test_draft_success_executes_with_payload(self, tmp_path):
+        """起草成功 → 载荷经 choice_payload 直传执行器，revise 真实落盘。"""
+        proot = _make_proot(tmp_path)
+        _write_scenarios(proot)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical", created_minutes_ago=45.0)
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 1
+        auto = _auto_dispositions(store)
+        assert auto[0]["result"] == "resolved"
+        # 执行器消费载荷的真实效应：修订计数 +1、场景集成对保持
+        from core.dashboard.data import parse_state
+
+        entry = parse_state(proot)[SPEC]
+        assert int(entry.get("_scenario_revision_count", 0)) == 1
+        scen = json.loads((proot / ".fenix" / "verify-progress" / SPEC
+                           / "test_scenarios.json").read_text(encoding="utf-8"))
+        assert scen and scen[0]["id"] == "s1"
+
+    def test_draft_failure_keeps_pending(self, tmp_path):
+        """场景集不可用（占位 {}）→ 起草失败 skip，保持 pending 等人工。"""
+        proot = _make_proot(tmp_path)
+        store = AdminStore(proot, FakeLogger())
+        alert_id = _make_alert(store, signal_type="verify_env_blocked",
+                               severity="critical", created_minutes_ago=45.0)
+        engine = _make_engine(proot, store)
+        assert engine.scan_once() == 0
+        assert _alert(store, alert_id)["handled"] is False
+        assert _auto_dispositions(store) == []
+
+    def test_draft_payload_shape(self, tmp_path):
+        """起草形态：scenarios=现行集整体、reason 确定性文案、fixture_files=[]。"""
+        proot = _make_proot(tmp_path)
+        _write_scenarios(proot)
+        store = AdminStore(proot, FakeLogger())
+        _make_alert(store, signal_type="verify_env_blocked",
+                    severity="critical", created_minutes_ago=45.0)
+        engine = _make_engine(proot, store)
+        payload = engine._draft_choice_payload(SPEC, "revise_scenario_reverify")
+        data = json.loads(payload)
+        assert data["scenarios"][0]["id"] == "s1"
+        assert data["fixture_files"] == []
+        assert "revise_scenario_reverify" in data["reason"]
+        # 非 revise 选项无起草作者：返回空串保持等人工
+        assert engine._draft_choice_payload(SPEC, "manual_fixed_reverify") == ""
 
 
 if __name__ == "__main__":

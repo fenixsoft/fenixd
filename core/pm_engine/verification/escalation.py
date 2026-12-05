@@ -917,10 +917,17 @@ def _escalate_env_blocked(
         # 勿合并回单个三元式），分支条件显式化——exemption_effective=True 恒有
         # frozen=False，豁免注记只在非冻结形态出现。
         if frozen:
+            # 机器冻结不携带 FREEZE_ERROR_PREFIX（evo-add-…stale-nudge 事故
+            # 迭代，fbac86eb8 todo 闭环）：该前缀是「人工有意冻结」的判据
+            # 文案，env 机器冻结误用曾连锁误伤——修订重验设计出口被「用户
+            # 指令冻结须先解冻」前置门拒绝（升级到人工后人工点击即报错）、
+            # admin_monitor 按「人工有意暂停」语义终止 admin run、arbiter
+            # 显式解冻申报被判为白名单外。自有文案 + freeze_for_human 的
+            # machine 来源标记承担全部机器冻结识别（结构化判据消费面均认
+            # _frozen_source/_frozen_signal_type）。
             error_msg = (
-                f"{FREEZE_ERROR_PREFIX}{title}连续 {rounds} 轮，"
-                f"admin 处置未奏效，转人工 — {violations_note}"
-                f"{cost_note}"
+                f"{title}连续 {rounds} 轮，admin 处置未奏效，冻结转人工"
+                f" — {violations_note}{cost_note}"
             )
         else:
             exemption_note = (
@@ -932,28 +939,95 @@ def _escalate_env_blocked(
         # 计数字段不在此回写（code-review item 3a39bcdb19d0）：非豁免轮已由
         # 上方 bump_counters 锁内原子递增并落盘，快照值合并写会覆盖并发清零；
         # 豁免轮轮次保持原值不递增，无需写。
-        entry = {
-            "status": "blocked",
-            "error": error_msg,
-        }
+        #
+        # 推荐动作文案先按形态成型：冻结态的成对人工告警由 freeze_for_human
+        # 的 alert_callback 发送（kwargs 同签名），非冻结态仍走下方
+        # escalation_notifier——两形态共用 base，冻结态追加解冻指引。
+        base_action = (
+            # add-blocked-reverify-lane D2：处置收尾框架自动复位——admin
+            # 无需手动 reset spec 状态（手动 StateMachine 旁路写法失去
+            # 必要性）。未冻结：等待框架自动重验；已冻结：人工检查环境后
+            # unfreeze 清零重试（解冻即清零 rounds）。
+            "无需手动 reset spec 状态：处置完成并写入 result 后，框架"
+            "自动判定复位路径（实现分支已合并→直接重验 testing；"
+            "否则→ready 重实现）"
+        )
+        alert_description = (
+            error_msg[:300] + ("..." if len(error_msg) > 300 else "")
+        )
+        alert_evidence = (
+            f"spec={spec_name}; "
+            f"report=spec/changes/{spec_name}/verification-report.md"
+        )
         if frozen:
-            entry[FROZEN_FIELD] = True
-        # blocked 终态落盘单独容错（code-review 1cba954feb86，比照上方
-        # bump_counters / planner_cost 的降级口径）：update_spec 含 STATE
-        # 磁盘 IO，磁盘满/权限等 IO 异常若沿函数级 except 吞成一条 WARNING
-        # 即返回，其后的 admin 自动呼叫、人工告警全部跳过——Administrator
-        # 不会被呼叫，整轮升级仅剩一条 WARNING，只能靠下一轮重触发重试。
-        # 失败 ERROR 留痕后继续收口，不让落盘失败丢弃整轮升级（spec 状态
-        # 未写成 blocked 由下一轮重派再写；后续文案只用上方已定值局部变量，
-        # 不回读 spec 状态，失败路径无二次异常）。
-        try:
-            pipeline._context.state_machine.update_spec(spec_name, entry)
-        except Exception as e:
-            pipeline._context.logger.error(
-                "pm_engine",
-                f"'{spec_name}' blocked 终态落盘失败（继续 admin 呼叫与"
-                f"人工告警，不阻断升级）: {type(e).__name__}: {e}",
+            recommended_action = (
+                base_action
+                + "；已冻结转人工：请检查环境（依赖/服务/端口）后"
+                + "unfreeze_spec 清零重试"
+                + (
+                    "；删除冻结集重新出题将重付出题成本"
+                    + (f"（{planner_cost}）" if planner_cost else "")
+                )
             )
+        else:
+            recommended_action = base_action
+        # blocked/frozen 终态落盘单独容错（code-review 1cba954feb86，比照
+        # 上方 bump_counters / planner_cost 的降级口径）：update_spec 含
+        # STATE 磁盘 IO，磁盘满/权限等 IO 异常若沿函数级 except 吞成一条
+        # WARNING 即返回，其后的 admin 自动呼叫、人工告警全部跳过——
+        # Administrator 不会被呼叫，整轮升级仅剩一条 WARNING，只能靠下一
+        # 轮重触发重试。失败 ERROR 留痕后继续收口，不让落盘失败丢弃整轮
+        # 升级（spec 状态未写成 blocked 由下一轮重派再写；后续文案只用上
+        # 方已定值局部变量，不回读 spec 状态，失败路径无二次异常）。
+        # 冻结态改走 freeze_for_human 单一入口（fix-blocked-freeze-
+        # classification D2 契约）：frozen 标记 + machine 来源标记 + 人工
+        # 告警成对原子落盘；写盘失败时降级直发人工告警（保住「状态写失败
+        # 仍通知人工」的既有降级契约，告警文案与成对形态一致）。
+        if frozen:
+            try:
+                pipeline._context.state_machine.freeze_for_human(
+                    spec_name,
+                    error=error_msg,
+                    signal_type="verify_env_blocked",
+                    severity="critical",
+                    description=alert_description,
+                    evidence=alert_evidence,
+                    recommended_action=recommended_action,
+                    alert_callback=pipeline._context.escalation_notifier,
+                )
+            except Exception as e:
+                pipeline._context.logger.error(
+                    "pm_engine",
+                    f"'{spec_name}' frozen 终态落盘失败（降级直发人工告警，"
+                    f"不阻断升级）: {type(e).__name__}: {e}",
+                )
+                try:
+                    pipeline._context.escalation_notifier(
+                        spec_name=spec_name,
+                        signal_type="verify_env_blocked",
+                        severity="critical",
+                        description=alert_description,
+                        evidence=alert_evidence,
+                        recommended_action=recommended_action,
+                    )
+                except Exception as e2:
+                    pipeline._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' env 阻塞人工告警失败: {e2}",
+                    )
+        else:
+            entry = {
+                "status": "blocked",
+                "error": error_msg,
+            }
+            try:
+                pipeline._context.state_machine.update_spec(spec_name, entry)
+            except Exception as e:
+                pipeline._context.logger.error(
+                    "pm_engine",
+                    f"'{spec_name}' blocked 终态落盘失败（继续 admin 呼叫与"
+                    f"人工告警，不阻断升级）: {type(e).__name__}: {e}",
+                )
         if frozen:
             pipeline._context.logger.error(
                 "pm_engine",
@@ -998,39 +1072,20 @@ def _escalate_env_blocked(
                 "pm_engine",
                 f"'{spec_name}' admin 自动呼叫失败（不阻塞升级）: {e}",
             )
-        try:
-            pipeline._context.escalation_notifier(
-                spec_name=spec_name,
-                signal_type="verify_env_blocked",
-                severity="critical" if frozen else "warning",
-                description=error_msg[:300] + ("..." if len(error_msg) > 300 else ""),
-                evidence=(
-                    f"spec={spec_name}; " f"report=spec/changes/{spec_name}/verification-report.md"
-                ),
-                recommended_action=(
-                    # add-blocked-reverify-lane D2：处置收尾框架自动复位——
-                    # admin 无需手动 reset spec 状态（手动 StateMachine 旁路
-                    # 写法失去必要性）。未冻结：等待框架自动重验；已冻结：
-                    # 人工检查环境后 unfreeze 清零重试（解冻即清零 rounds）。
-                    "无需手动 reset spec 状态：处置完成并写入 result 后，框架"
-                    "自动判定复位路径（实现分支已合并→直接重验 testing；"
-                    "否则→ready 重实现）"
-                    + (
-                        f"；已冻结转人工：请检查环境（依赖/服务/端口）后"
-                        f"unfreeze_spec 清零重试"
-                        + (
-                            f"；删除冻结集重新出题将重付出题成本"
-                            + (f"（{planner_cost}）" if planner_cost else "")
-                            if frozen
-                            else ""
-                        )
-                        if frozen
-                        else ""
-                    )
-                ),
-            )
-        except Exception as e:
-            pipeline._context.logger.warning("pm_engine", f"env 阻塞人工告警失败: {e}")
+        if not frozen:
+            # 非冻结形态人工告警（warning，降噪分级落库即 handled）：冻结
+            # 形态的告警已由上方 freeze_for_human 成对发送，此处不再重复
+            try:
+                pipeline._context.escalation_notifier(
+                    spec_name=spec_name,
+                    signal_type="verify_env_blocked",
+                    severity="warning",
+                    description=alert_description,
+                    evidence=alert_evidence,
+                    recommended_action=recommended_action,
+                )
+            except Exception as e:
+                pipeline._context.logger.warning("pm_engine", f"env 阻塞人工告警失败: {e}")
     except Exception as e:
         # 升级通道自身失败不得抛穿裁决流程
         pipeline._context.logger.warning("pm_engine", f"env 升级通道异常 '{spec_name}': {e}")

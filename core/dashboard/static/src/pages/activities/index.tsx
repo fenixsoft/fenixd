@@ -41,7 +41,7 @@ import type {
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 裁决选择题交互单源（add-human-adjudication-choices；v2 AlertList 同源）：
 // 选择态/附注/执行确认三件套随 hook 走，移植 m-ops r2 告警行形态时复用
-import { AlertAdjudicationExec, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, AlertPayloadEditor, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 // 乐观遮蔽/标记已处理收敛共享 hook（code-review items d9c50f5bcc38、
 // e673281b0b03）：本页告警记录与概览横幅曾同源复用；横幅已随
 // consolidate-alerts-to-ops-page 4.3 退役，本页为唯一消费者
@@ -339,6 +339,10 @@ function MobileAlertRow({
   const pal = useDshPalette();
   const [noteOpen, setNoteOpen] = useState(false);
   const hasChoices = (a.choices || []).length > 0;
+  /* requires_payload 选项（revise_scenario_reverify）以载荷编辑器替换附注
+     通道（问题2：过去手写 JSON 点执行才被后端 400，现预填模板+内联校验） */
+  const selChoice = (a.choices || []).find((c) => c.id === (adj.alertChoiceSels[a.id] || ''));
+  const payloadMode = payloadNeedsEditor(selChoice);
   return (
     <div style={{ padding: '10px 0' }}>
       <AlertTitle item={a} variant="page" />
@@ -355,19 +359,25 @@ function MobileAlertRow({
           />
           <div style={{ display: 'flex', gap: 12, marginTop: 8, alignItems: 'center' }}>
             <Popover
-              title={intl.formatMessage({ id: 'ops.alerts.noteTitle' })}
+              title={intl.formatMessage({
+                id: payloadMode ? 'ops.alerts.payloadTitle' : 'ops.alerts.noteTitle',
+              })}
               trigger="click"
               open={noteOpen}
               onOpenChange={setNoteOpen}
               content={
-                <div style={{ width: 260 }}>
-                  <Input.TextArea
-                    rows={2}
-                    value={adj.alertNotes[a.id] || ''}
-                    onChange={(e) => adj.setAlertNotes((s) => ({ ...s, [a.id]: e.target.value }))}
-                    placeholder={intl.formatMessage({ id: 'ops.alerts.notePlaceholder' })}
-                  />
-                </div>
+                payloadMode ? (
+                  <AlertPayloadEditor alert={a} adj={adj} />
+                ) : (
+                  <div style={{ width: 260 }}>
+                    <Input.TextArea
+                      rows={2}
+                      value={adj.alertNotes[a.id] || ''}
+                      onChange={(e) => adj.setAlertNotes((s) => ({ ...s, [a.id]: e.target.value }))}
+                      placeholder={intl.formatMessage({ id: 'ops.alerts.notePlaceholder' })}
+                    />
+                  </div>
+                )
               }
             >
               <a
@@ -377,7 +387,7 @@ function MobileAlertRow({
                 onKeyDown={anchorActivate(() => setNoteOpen(true))}
                 style={{ fontSize: 12, color: pal.activityFallbackText }}
               >
-                {intl.formatMessage({ id: 'ops.alerts.note' })}
+                {intl.formatMessage({ id: payloadMode ? 'ops.alerts.payload' : 'ops.alerts.note' })}
                 {adj.alertNotes[a.id] ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
               </a>
             </Popover>

@@ -493,18 +493,24 @@ class TestUnreachableFailFast(unittest.TestCase):
         schedule.assert_called_once_with("demo-spec")
         self.assertEqual(int(entry.get("_verify_infra_retry_streak", 0)), 1)
 
-    def test_env_block_frozen_error_matches_freeze_prefix(self):
-        """预算耗尽后的全价轮达冻结阈值 → frozen，error 须以 FREEZE_ERROR_PREFIX 开头。
+    def test_env_block_frozen_uses_machine_source_marker(self):
+        """预算耗尽后的全价轮达冻结阈值 → frozen，走 freeze_for_human 机器冻结契约。
 
-        回归：此前文案写作「用户指令冻结（…」——全角括号，与常量
+        回归史一：此前文案写作「用户指令冻结（…」——全角括号，与常量
         「用户指令冻结：」不匹配，实测 ``startswith`` 为 False，导致按文本契约
         判定冻结态的消费方（dashboard spec 冻结态/解冻入口）全部漏判；结构化
         frozen 字段虽已写入，但文本契约断裂本身是陷阱。
 
+        回归史二（evo-add-adjudication-choice-coverage-and-stale-nudge 事故迭代）：
+        env 机器冻结此后不再携带 FREEZE_ERROR_PREFIX（人工冻结的判据文案）——
+        误用曾令修订重验设计出口被「用户指令冻结须先解冻」前置门拒绝（升级到
+        人工后人工点击裁决即报错）、admin_monitor 按「人工有意暂停」终止 admin
+        run。机器冻结识别改由 freeze_for_human 成对写入的 machine 来源标记承担。
+
         evo-verify-infra-retry-lane：预设专用计数已达预算（streak=2，本轮 +1=3>2）
         → 决议 escalate 落穿全价路径，沿既有 _env_block_rounds 计数冻结。
         """
-        from core.state_machine import FREEZE_ERROR_PREFIX, FROZEN_FIELD
+        from core.state_machine import FROZEN_FIELD
         # infra-retry 预算已耗尽（两轮廉价重派已发）+ 上一轮全价 env 阻塞已计 1 轮
         # → 本轮决议 escalate，全价轮 rounds=2 达冻结阈值
         self.sm.update_spec("demo-spec", {"_verify_infra_retry_streak": 2,
@@ -519,11 +525,19 @@ class TestUnreachableFailFast(unittest.TestCase):
         self.assertIs(entry[FROZEN_FIELD], True)
         # 往返 int 归一（code-review 491ff5b02dfd）：数值内部字段读回 int。
         self.assertEqual(entry["_env_block_rounds"], 2)
-        self.assertTrue(
-            str(entry["error"]).startswith(FREEZE_ERROR_PREFIX),
-            f"env 阻塞冻结 error 须与 FREEZE_ERROR_PREFIX 对齐，实际={entry['error']!r}",
+        # 机器冻结结构化标记：machine 来源 + 触发信号类型（取代前缀文案判据）
+        self.assertEqual(entry.get("_frozen_source"), "machine")
+        self.assertEqual(entry.get("_frozen_signal_type"), "verify_env_blocked")
+        err = str(entry["error"])
+        self.assertNotIn(
+            "用户指令冻结", err,
+            "机器冻结不得携带人工冻结前缀——revise_scenario_reverify 等设计出口"
+            "依赖自有文案放行，误用前缀会令人工点击裁决即被「须先解冻」门拒绝",
         )
-        self.assertIn("验证环境阻塞（应用不可达）", str(entry["error"]))
+        self.assertIn("冻结转人工", err)
+        self.assertIn("验证环境阻塞（应用不可达）", err)
+        # 成对人工告警由 freeze_for_human 的 alert_callback 发送（critical 档）
+        self.engine._send_human_escalation_alert.assert_called()
 
     def test_reachable_pass_through_no_short_circuit(self):
         """可达放行：短路点不触发，VerifyEngine 照常运行，行为与现状一致。"""

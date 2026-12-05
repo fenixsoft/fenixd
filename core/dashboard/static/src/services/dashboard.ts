@@ -671,6 +671,10 @@ export interface AlertChoice {
   /** 不可逆/越权语义标记（abandon/skip_review_gate）：前端据它决定执行前
    * 二次确认（code-review item 19f72b875e8f）；历史告警快照可能缺该字段 */
   destructive?: boolean;
+  /** 载荷必填标记（revise_scenario_reverify）：前端据它把附注通道切换为
+   * 载荷编辑器并在形不合法时禁用执行（evo-add-adjudication-choice-coverage-
+   * and-stale-nudge 问题2）；历史告警快照可能缺该字段 */
+  requires_payload?: boolean;
 }
 
 export interface AlertsData {
