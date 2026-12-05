@@ -420,6 +420,11 @@ class TestStartStopHosted:
         # 停等窗口计时基准为 time.monotonic（code-review item 97a58fe0d6b5），
         # 桩目标须同步为 monotonic
         monkeypatch.setattr(fenix_session.time, "monotonic", _time_side)
+        # 补杀后 unit 复核段有一处真实 time.sleep(5)（STOP_UNIT_RECHECK_RESTART_SEC，
+        # 等 systemd RestartSec 窗口）：monotonic 桩已让 ③ 等待窗与复核窗的计时
+        # 判定即刻越线、各轮询 sleep 点本就零触达，桩掉 sleep 只消除该 5s 真实
+        # 睡眠，不改变任何路径与断言（同 test_stop_daemon_timeout_sigkill_snapshot_no_orphan）。
+        monkeypatch.setattr(fenix_session.time, "sleep", lambda *_: None)
         result = fenix_session.stop_daemon(str(proot))
         assert result["ok"] is True
         # 兜底 SIGKILL 只落在快照（旧进程）上，他路新进程零接触

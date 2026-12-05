@@ -803,10 +803,10 @@ class TestBatchRegressionBranching(unittest.TestCase):
 
         src = inspect.getsource(CodeFixOrchestrator._run_batch_created)
         self.assertIn("with _with_test_targets_env(targets):", src)
-        self.assertIn("reg = runner.run_regression(\n                eff_spec", src)
+        self.assertIn("reg = runner.run_regression(\n                    eff_spec", src)
         # 重试轮回归传消毒 spec（无占位符时零迁移原样返回）
         self.assertIn(
-            "runner.run_regression(\n                        _sanitize_test_targets(reg_spec)",
+            "runner.run_regression(\n                            _sanitize_test_targets(reg_spec)",
             src,
         )
 
