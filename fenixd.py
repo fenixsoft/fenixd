@@ -5366,26 +5366,27 @@ class FenixDaemon:
         None），消灭「先 unlink 后 payload.get」丢请求形态与 read-unlink
         窗口竞态。
         """
-        from core.fenix_session import hosting_state
-
         req_path = PROJECT_ROOT / ".fenix" / "code_review_request.json"
-        # 结果回执写入器消费前预检导入（code-review item d0302d8c84b7，同
+        # hosting_state（下方守卫段消费，item f164ca3bcf68）与结果回执写入器
+        # 消费前预检导入（code-review item d0302d8c84b7，同
         # spec_delete / regression 车道消费前预检形态）：回执链全部调用点
         # （payload 非法 on_payload_dropped、stale_created、hosting 守卫拒绝、
         # 单飞拒绝、started、failed/submit_error）都在原子消费之后，写入器
-        # 体内懒加载若在热更新窗口失败，首处异常会从 _consume_signal_payload
-        # 穿出——信号已删不可重试、结果文件从未落盘，dashboard 侧用户触发
-        # 无任何回执。失败时按信号在场分档：缺席静默让路（保留「信号缺席不
-        # import」防刷屏语义），在场则不消费、信号留盘待下轮重试
+        # 体内懒加载或守卫段 hosting_state 首导若在热更新窗口失败，首处异常
+        # 会从主循环拾取路径穿出——信号已删不可重试、结果文件从未落盘，
+        # dashboard 侧用户触发无任何回执。失败时按信号在场分档：缺席静默
+        # 让路（保留「信号缺席不 import」防刷屏语义），在场则不消费、信号
+        # 留盘待下轮重试
         try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
             from core.code_review import write_request_result  # noqa: F401 — 预检导入，实际写入仍经 _write_code_review_request_result
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
                 return
             self.logger.error(
                 "fenixd",
-                f"code_review 结果回执写入器导入失败（信号留盘待下轮重试，"
-                f"不消费）: {e}",
+                f"code_review 消费链导入失败（hosting_state/结果回执写入器，"
+                f"信号留盘待下轮重试，不消费）: {e}",
             )
             return
         # 「信号在场但 payload 非法」探测（add-code-review-trigger-ack 1.2）：
@@ -5668,10 +5669,9 @@ class FenixDaemon:
         留痕、明示积压旧请求）；本车道时间戳字段为 requested_at（writer 契约），
         缺失/非法保守按陈旧处理。
         """
-        from core.fenix_session import hosting_state
-
         req_path = PROJECT_ROOT / ".fenix" / "regression_request.json"
-        # 契约加载器懒加载前置到原子消费之前（code-review item 0f44438f3d88
+        # 契约加载器与 hosting_state（下方守卫段消费，item f164ca3bcf68）
+        # 懒加载前置到原子消费之前（code-review item 0f44438f3d88
         # 同型缺口，同 spec_delete 车道修法）：消费后（信号已删、不会重试）的
         # 首次导入失败会穿出到主循环逐任务 except，已消费的手动回归请求静默
         # 丢失。scope=issues 分支的 map_snapshot_issues_to_nodeids / read_result
@@ -5681,6 +5681,7 @@ class FenixDaemon:
         # 静默让路（保留「信号缺席不 import」防刷屏语义），在场则不消费、
         # 信号留盘待下轮重试
         try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
             from core.verify_contract import load_verify_contract
             from core.code_fix import map_snapshot_issues_to_nodeids
             from core.regression import read_result
@@ -5689,7 +5690,8 @@ class FenixDaemon:
                 return
             self.logger.error(
                 "fenixd",
-                f"regression 车道模块导入失败（信号留盘待下轮重试，不消费）: {e}",
+                f"regression 车道模块导入失败（含 hosting_state，"
+                f"信号留盘待下轮重试，不消费）: {e}",
             )
             return
         # 去重门（code-review item 11654f7b26bf，对齐 spec_delete 的 item
@@ -5990,10 +5992,26 @@ class FenixDaemon:
         期间积压的旧手动修复信号重启后仅消费、落 stale_created 结果，不投递
         checkpoint（手动授权语义锚定点击时刻）；created 缺失/非法保守按陈旧处理。
         """
-        from core.fenix_session import hosting_state
-
         req_path = PROJECT_ROOT / ".fenix" / "code_fix_request.json"
         result_path = PROJECT_ROOT / ".fenix" / "code_fix_request_result.json"
+        # hosting_state 守卫消费前预检导入（code-review item f164ca3bcf68，
+        # 同 code_review / regression / regression_fix 车道消费前预检形态）：
+        # 守卫段 hosting_state 首导若在 rsync/patch 热更新窗口或安装残缺时
+        # 失败，异常会逐秒从主循环拾取路径穿出落 pickup failed ERROR（既有
+        # 「防刷屏」纪律被旁路）。失败时按信号在场分档：缺席静默让路（保留
+        # 「信号缺席不 import」防刷屏语义），在场则不消费、信号留盘待下轮
+        # 重试
+        try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
+        except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
+            if not req_path.exists():
+                return
+            self.logger.error(
+                "fenixd",
+                f"code_fix 车道 hosting_state 导入失败（信号留盘待下轮重试，"
+                f"不消费）: {e}",
+            )
+            return
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 比照 code_review 落 invalid_payload 结果不静默（payload 已损坏、无
@@ -6173,11 +6191,10 @@ class FenixDaemon:
         积压旧信号重启后仅消费、落 stale_created 结果，不转换入账、不投递
         checkpoint（手动授权语义锚定点击时刻）；created 缺失/非法保守按陈旧处理。
         """
-        from core.fenix_session import hosting_state
-
         req_path = PROJECT_ROOT / ".fenix" / "regression_fix_request.json"
         result_path = PROJECT_ROOT / ".fenix" / "regression_fix_request_result.json"
-        # 核心模块消费前预检导入（code-review item c810c74f1a36，同
+        # 核心模块与 hosting_state（下方守卫段消费，item f164ca3bcf68）
+        # 消费前预检导入（code-review item c810c74f1a36，同
         # _check_spec_delete_requests 0f44438f3d88 / regression 车道修法）：
         # 三模块原在原子消费之后懒加载（先例 006c50651722 只下沉到「信号
         # 在场」判定之后防刷屏，未堵消费后首导失败缺口），rsync/patch 热更新
@@ -6187,6 +6204,7 @@ class FenixDaemon:
         # 静默让路（保留「信号缺席不 import」防刷屏语义），在场则不消费、
         # 信号留盘待下轮重试
         try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
             from core.code_fix import (
                 convert_regression_snapshot_to_findings,
                 regression_findings_fingerprints,
@@ -6199,8 +6217,8 @@ class FenixDaemon:
                 return
             self.logger.error(
                 "fenixd",
-                f"regression_fix 核心模块导入失败（信号留盘待下轮重试，"
-                f"不消费）: {e}",
+                f"regression_fix 核心模块导入失败（含 hosting_state，"
+                f"信号留盘待下轮重试，不消费）: {e}",
             )
             return
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
