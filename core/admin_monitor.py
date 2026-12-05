@@ -1030,6 +1030,20 @@ _API_STALL_SCAN_MAX_AGE_SECONDS = 48 * 3600
 # 视为已失活（崩溃路径未落指标行的残留文件）——标记 seen 防每轮空转尾读；
 # 在途 run 持续追加事件、mtime 恒新鲜，不受影响。
 _API_STALL_SCAN_INACTIVE_SECONDS = 1800
+
+# 单 run 累计停滞越线档·绝对值线（evo-add-run-stall-budget-warning 1.1）：
+# 终态 run_metrics 行 ``latency_stall_total_seconds`` 严格大于该值判越线。
+# 与 STALL_ROUND_ESCALATE_SECONDS（300s，单轮分级线）**同值不同义**——本线
+# 是 run 级累计线（终态盘点判据），与分级线/统计线/判停线互不相干，严禁
+# 合并或互相引用。
+RUN_STALL_BUDGET_TOTAL_SECONDS = 300.0
+# 单 run 累计停滞越线档·占比线：停滞秒数占 run 墙钟比例**严格大于**该值
+# （>50%）判越线（占比档）；墙钟估算不可得时占比档整体跳过、仅按绝对值
+# 档判（design 约定）。
+RUN_STALL_BUDGET_WALL_RATIO = 0.5
+# 墙钟估算首读窗口（字节）：run jsonl 首行（prompt）恒带 ISO 时戳，
+# 64KB 足以覆盖头部若干行取首个可解析时戳。
+_RUN_STALL_HEAD_WINDOW = 64 * 1024
 # base run_id 剥后缀复用 run_files.strip_run_id_suffixes 单源（RUN_ID_SUFFIX_RE
 # = (-(?:a|r)\d+)+$，与 runner._normalize_run_id/_spec_from_run_id 同口径，
 # 「唯一解析来源」约束见其 docstring）——旧实现「先 -r 再 -a 再补一遍 -r」的
@@ -1119,6 +1133,79 @@ def _result_event_is_success(ev: "dict | None") -> bool:
     if ev.get("is_error"):
         return False
     return ev.get("subtype", "success") not in _RESULT_ERROR_SUBTYPES
+
+
+def _parse_run_event_ts(value) -> "float | None":
+    """解析 run jsonl 行的 timestamp（ISO 字符串或 epoch 数值）；缺失/异常
+    返回 None。
+
+    与 latency._default_ts_parser / runner._parse_event_timestamp 同口径
+    （数值非布尔直通；ISO 走 timelib.parse_ts，naive 按本地时区解读）；
+    本文件不 import latency 模块（admin_monitor 侧独立消费面，且 parse_ts
+    已在顶部导入），语义一致性由测试锁定。
+    """
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    try:
+        dt = parse_ts(str(value))
+    except (ValueError, TypeError):
+        return None
+    return dt.timestamp() if dt is not None else None
+
+
+def _estimate_run_wallclock_seconds(path: Path) -> "float | None":
+    """以 run jsonl 首个/末个带 timestamp 行的时戳差估算 run 墙钟秒。
+
+    终态盘点占比档数据源（evo-add-run-stall-budget-warning 1.1）：转录行
+    run_metrics 行无 duration_seconds 键（该键实测在 daemon 结构化日志
+    metrics 行），墙钟按 design 约定以「首行 prompt 时戳 → 尾窗最后带时戳
+    行时戳」差估算。转录事件普遍自带 timestamp（harness 透传 + runner 自写
+    行），尾部窗（复用 _API_STALL_TAIL_WINDOW，256KB）最后带时戳行即终态
+    行时戳代理。起止任一不可解析或墙钟 ≤0 返回 None——调用方按占比档跳过
+    处置（仅按绝对值档判）。OSError（stat/open/读失败）向上抛出，由调用方
+    按「本轮跳过不标记（下轮重试）」处置。
+
+    读侧防护与 _read_terminal_run_metrics 同款：``"timestamp"`` 子串预筛 +
+    逐行 json.loads 容错（截断残行/转录伪命中行解析失败即跳过）。
+    """
+    with path.open("rb") as f:
+        head = f.read(_RUN_STALL_HEAD_WINDOW).decode("utf-8", "replace")
+    start_ts = None
+    for line in head.splitlines():
+        line = line.strip()
+        if "timestamp" not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(entry, dict):
+            start_ts = _parse_run_event_ts(entry.get("timestamp"))
+            if start_ts is not None:
+                break
+    first_truncated, tail = _read_tail_lines(path, _API_STALL_TAIL_WINDOW)
+    lines = tail.splitlines()
+    if first_truncated:
+        lines = lines[1:]  # mid-line 切入丢截断残行（单点契约，消费方丢首元素）
+    end_ts = None
+    for line in reversed(lines):
+        line = line.strip()
+        if "timestamp" not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(entry, dict):
+            end_ts = _parse_run_event_ts(entry.get("timestamp"))
+            if end_ts is not None:
+                break
+    if start_ts is None or end_ts is None:
+        return None
+    wall = end_ts - start_ts
+    return wall if wall > 0 else None
 
 
 def _last_tail_dict_entry(path: Path) -> "dict | None":
@@ -2261,6 +2348,15 @@ class AdminMonitor:
         # merge 一次，持久键命中仅刷 last_seen 不新增记录，去重语义不受
         # 内存记忆缺失影响。
         self._lane_stall_signal_fired: set = set()
+        # 单 run 累计停滞越线档判读记忆（evo-add-run-stall-budget-warning
+        # 1.1）：键 run 文件 stem，与 _api_stall_metrics_seen（升级档）**独
+        # 立**——评估点顺序约定（design）：本档 MUST 位于升级档
+        # latency_max≤300 短路与 success 豁免短路的控制流上游独立判读；若
+        # 复用升级档 seen 集，会被其短路标记静默吞掉「单轮均 ≤300s 但累计
+        # 越线」与「success 且累计越线」两场景，目标 1 失效。容量随每轮扫
+        # 描的在盘候选茎交集对账收敛（与 _lane_stall_accrued 同款，见
+        # _check_api_round_stall_escalated 开头）。
+        self._run_stall_budget_seen: set = set()
         # decouple-codefix-review-lanes：审查 run stall 看门狗状态（run_id →
         # {"mtime": 产物最新 mtime, "cpu": 进程树 CPU 秒, "since": 双判据开始
         # 同时无进展的 monotonic 时间}）。任一判据有进展即整体重置（design D2
@@ -4571,6 +4667,129 @@ class AdminMonitor:
             )
         return record, is_new
 
+    def _evaluate_run_stall_budget_signal(
+        self, run_id: str, path: Path, row: dict,
+    ) -> None:
+        """单 run 累计停滞越线 warning 信号判读与落盘（evo-add-run-stall-
+        budget-warning 1.1）。
+
+        判据（终态 run_metrics 行 ``latency_stall_total_seconds``）：
+        绝对值档——累计停滞 > ``RUN_STALL_BUDGET_TOTAL_SECONDS``（300s）；
+        占比档——停滞占 run 墙钟 > ``RUN_STALL_BUDGET_WALL_RATIO``（50%），
+        墙钟经 ``_estimate_run_wallclock_seconds`` 以首行/终态行时戳差估算
+        （转录行无 duration_seconds 键，design 约定）；时戳不可得或墙钟 ≤0
+        时占比档跳过，仅按绝对值档判。任一档命中即落一条
+        ``run_stall_budget_warning`` 信号。
+
+        **success 终态不豁免本档**（design）：累计档是过程性浪费面，success
+        run 同样消耗墙钟；既有单轮 >300s 档的「非 success 才升级」豁免是该
+        档（事故面）语义，不外溢到本档。
+
+        severity="warning" 不在 HUMAN_SEVERITIES（core/admin_store.py 仅
+        critical/major 进人工队列）内——warning 属留痕告警、不唤起人工待
+        处理队列，符合本档定位（亦未收录 STORED_SIGNAL_TYPES，不经摄取循
+        环唤起，与 lane_stall_daily_budget 同款纯沉淀语义）。
+
+        幂等与先落盘后登记（对齐 _mark_api_stall_metrics_seen 次序约定，
+        item c17dc9564121）：零停滞 run（stall_total ≤ 0）双档必然未命中，
+        零额外 IO 判负登记；其余判读需墙钟估算（首尾读），OSError 本轮跳过
+        **不标记**（下轮重试）；正例 merge_signal 拒写（record=None）或写盘
+        抛错时**不登记** ``_run_stall_budget_seen``，当日剩余每轮巡检重试
+        重发；跨轮重复由 merge_signal 持久键去重兜住（status_hash 以 base
+        run_id 进 hash 位——单 run 至多一条，同 run 复检仅刷 last_seen；
+        不同 run 各自成条）。既有升级档 seen 语义不变（本档独立判读）。
+        """
+        stall_total = row.get("latency_stall_total_seconds")
+        if (not isinstance(stall_total, (int, float))
+                or isinstance(stall_total, bool)):
+            stall_total = 0.0  # 缺键/脏形态按 0 计（读侧既有口径）
+        if stall_total <= 0:
+            # 零停滞 run：双档均必然未命中，零额外 IO 判负（终态行已判，
+            # 后续扫描零 IO 跳过）。
+            self._run_stall_budget_seen.add(run_id)
+            return
+        try:
+            wallclock = _estimate_run_wallclock_seconds(path)
+        except OSError:
+            # 并发删除/归档窗口：本轮跳过且不标记（下轮重试），与既有首读
+            # 口径一致；调用方按逐候选 continue 处置（不中断当轮剩余扫描）。
+            raise
+        hit_total = stall_total > RUN_STALL_BUDGET_TOTAL_SECONDS
+        ratio = None
+        hit_ratio = False
+        if wallclock is not None and wallclock > 0:
+            ratio = stall_total / wallclock
+            hit_ratio = ratio > RUN_STALL_BUDGET_WALL_RATIO
+        if not (hit_total or hit_ratio):
+            # 负例：双档均未命中，判后登记（终态行已判，重复扫描零 IO）。
+            self._run_stall_budget_seen.add(run_id)
+            return
+        base_run_id = _api_stall_base_run_id(str(row.get("run_id") or run_id))
+        # dedup 键：spec=null 以 base run_id 进 hash 位（与升级档同款键形态
+        # 的独立命名空间）——同 run 复检 merge 刷 last_seen，不新增记录（单
+        # run 至多一条）；不同 run 各自成条。
+        status_hash = hashlib.sha1(
+            f"run-stall-budget:{base_run_id}".encode("utf-8", "replace")
+        ).hexdigest()
+        agent_type = str(row.get("agent_type") or "")
+        ratio_txt = f"{ratio * 100:.1f}%" if ratio is not None else "-"
+        wall_txt = f"{wallclock:.0f}s" if (wallclock or 0) > 0 else "-"
+        description = (
+            f"单 run API 停滞累计越线：run {run_id} 累计停滞 "
+            f"{float(stall_total):.0f}s 越线（占墙钟 {ratio_txt}，"
+            f"墙钟≈{wall_txt}；agent_type={agent_type or 'unknown'}，"
+            f"rounds={row.get('latency_rounds')}，"
+            f"stalls={row.get('latency_stalls')}）——单轮均未触单轮升级线"
+            f"（或 success 终态）不影响本档：累计档是过程性浪费面"
+        )
+        record, is_new = self.store.merge_signal(
+            {
+                "kind": SIGNAL,
+                "signal_type": "run_stall_budget_warning",
+                "spec": None,
+                "severity": "warning",
+                "description": description,
+                # 「项目名=」字段为留痕观测信息（对齐
+                # lane_stall_daily_budget 注释口径——本类型同样是纯沉淀
+                # 信号，不经摄取循环唤起）。
+                "evidence": (
+                    f"项目名={self.project_root.name}; "
+                    f"run jsonl 终态 run_metrics 行: run_id={run_id}, "
+                    f"latency_stall_total_seconds={stall_total}, "
+                    f"wallclock_seconds={wallclock}, "
+                    f"stall_wall_ratio={ratio}, "
+                    f"latency_max={row.get('latency_max')}, "
+                    f"threshold: stall_total>"
+                    f"{RUN_STALL_BUDGET_TOTAL_SECONDS:.0f}s 或 "
+                    f"占墙钟>{RUN_STALL_BUDGET_WALL_RATIO * 100:.0f}%"
+                ),
+                "action_taken": (
+                    "AdminMonitor 周期节拍检测（收尾后检测面·单 run 累计档，"
+                    f"去重键 base_run_id={base_run_id}，单 run 至多一条；"
+                    "success 终态不豁免本档）"
+                ),
+                "recommended_action": (
+                    "观察即可：大上下文 run 长尾往返的墙钟税留痕（不涉报废"
+                    "与重派）；若同 provider 持续高频越线，考虑更换 provider "
+                    "或在上游网关侧分流，另行评估批次拆分策略"
+                ),
+                "escalated": False,
+            },
+            status_hash,
+        )
+        if record is not None:
+            # 先落盘后登记（item c17dc9564121）：拒写/抛错不登记，保住下一
+            # 轮重试语义；跨轮重复由持久键去重兜住，seen 集只是省刷盘优化。
+            self._run_stall_budget_seen.add(run_id)
+            if is_new:
+                self.logger.info(
+                    "admin_monitor",
+                    f"run_stall_budget_warning 信号已落：run_id={run_id}, "
+                    f"stall_total={float(stall_total):.0f}s, "
+                    f"wall_ratio={ratio_txt}"
+                    f"（去重键 base_run_id={base_run_id}）",
+                )
+
     def _emit_review_429_storm_alert(self, result) -> None:
         """审查 run 429 风暴标记的告警消费侧（evo-code-review-subagent-429-throttle 2.2）。
 
@@ -4702,6 +4921,9 @@ class AdminMonitor:
         # 目被裁→归档源重新入账」会同 run 双计、日累计虚高；双源全集基下
         # 已入账条目在归档后不被裁掉重扫，同 run 不双计。
         self._lane_stall_accrued &= {p.stem for p in candidates}
+        # 单 run 累计越线档判读记忆同款收敛（evo-add-run-stall-budget-
+        # warning 1.1）：产物被清理删除后对应条目即死重，裁掉防无界增长。
+        self._run_stall_budget_seen &= {p.stem for p in candidates}
         today = from_epoch(now).date()
         recon_basis: dict = {}
         folded_stems: set = set()
@@ -4753,6 +4975,20 @@ class AdminMonitor:
             row_day = from_epoch(mtime).date()
             if row_day == today:
                 self._fold_recon_basis(recon_basis, row, row_day)
+            # 单 run 累计停滞越线档（evo-add-run-stall-budget-warning 1.1）：
+            # 独立 seen 集独立判读，MUST 位于下方既有「升级档 latency_max≤300
+            # 短路」与「success 豁免短路」两处 mark seen+continue 的**上游**——
+            # 旁置在短路之后会让「单轮均 ≤300s 但累计越线」与「success 且累
+            # 计越线」两核心场景被既有短路静默吞掉，目标 1 失效（design 评估
+            # 点顺序约定）。既有升级档/入账面的 seen 语义、信号行为均不变
+            # （本档旁路独立，与车道×日入账面同款关系）。方法内读取失败
+            # （OSError）本轮跳过该 run 且不标记（下轮重试），亦不中断当轮
+            # 对剩余候选文件的扫描（与既有首读口径一致）。
+            if run_id not in self._run_stall_budget_seen:
+                try:
+                    self._evaluate_run_stall_budget_signal(run_id, path, row)
+                except OSError:
+                    continue
             if run_id in self._api_stall_metrics_seen:
                 continue  # 信号/入账面已定：本轮仅为对账基准复读
             # 车道×日累计入账（evo-add-lane-stall-daily-budget-accounting
