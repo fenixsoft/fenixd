@@ -1,4 +1,4 @@
-<!-- knowledge: capability=admin-monitor rev=2 sources=spec/archive/2026-09-22-evo-orphaned-state-probe-calibration,spec/changes/evo-daemon-errors-selfheal-exemption -->
+<!-- knowledge: capability=admin-monitor rev=2 sources=spec/archive/2026-09-22-evo-orphaned-state-probe-calibration,spec/archive/2026-12-05-evo-daemon-errors-selfheal-exemption -->
 
 # 异常状态探测口径（admin monitor 探针）
 
@@ -29,4 +29,4 @@ admin monitor 的无驱动探测口径：orphaned_state 孤儿态探测的可见
 ## 溯源
 
 - 2026-09-22 evo-orphaned-state-probe-calibration（spec/archive/2026-09-22-evo-orphaned-state-probe-calibration） — 修复活跃 repair run 双探测失明的误报：前缀归一全量化、存活探测覆盖 repair、admin 失败 run 证据补全与信号生命周期语义文档化
-- 2026-11-16 evo-daemon-errors-selfheal-exemption（spec/changes/evo-daemon-errors-selfheal-exemption/） — 新增 daemon_errors 升级面的自愈签名豁免注册表（压制升级不删日志+审计计数）与 merge-back 重复拦截源头聚合落行
+- 2026-11-16 evo-daemon-errors-selfheal-exemption（spec/archive/2026-12-05-evo-daemon-errors-selfheal-exemption/） — 新增 daemon_errors 升级面的自愈签名豁免注册表（压制升级不删日志+审计计数）与 merge-back 重复拦截源头聚合落行

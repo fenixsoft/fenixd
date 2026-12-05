@@ -313,3 +313,4 @@
 ## [2026-12-04 15:56 UTC+8] distill | add-integration-verify（第 1 轮，自动提交落库）
 ## [2026-12-05 00:03 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 61 / 过 7）
 ## [2026-12-05 10:01 UTC+8] distill | evo-stray-wip-escalation-claim-closeout（第 2 轮，自动提交落库）
+## [2026-12-05 10:05 UTC+8] distill | evo-add-run-stall-budget-warning（第 1 轮，自动提交落库）
