@@ -49,7 +49,8 @@ class FakeSM:
 
 class FakeReviewResult:
     def __init__(self, success=True, waste=(), mistakes=(), improvements=(),
-                 summary="s", error="", run_id="review-test-1", resolved=None):
+                 summary="s", error="", run_id="review-test-1", resolved=None,
+                 salvage_path=""):
         self.success = success
         self.waste = list(waste)
         self.mistakes = list(mistakes)
@@ -58,6 +59,7 @@ class FakeReviewResult:
         self.error = error
         self.run_id = run_id
         self.resolved = list(resolved or [])
+        self.salvage_path = salvage_path
 
 
 class FakeReviewRunner:
@@ -450,6 +452,46 @@ class TestSelfReviewFailure:
                    for r in recs)
         # 未写 todo.md
         assert not (proot / ".fenix" / "todo.md").exists()
+
+    def test_failure_with_salvage_alert_carries_path(self, proot, monkeypatch):
+        """判死且成品已保全：告警含「产物已产出未采纳」标记与副本路径，
+        台账零改写、锚点不推进（evo-add-run-terminal-artifact-salvage）。"""
+        _freeze_time(monkeypatch, datetime(2026, 9, 4, 22, 30))
+        make_run(proot, f"impl-seed-{_ts(datetime(2026, 9, 4, 10))}", "done")
+        salvage = str(
+            proot / ".fenix" / "self_review_out-review-2026-09-04.json.failed"
+        )
+        result = FakeReviewResult(
+            success=False, error="429 Too Many Requests",
+            salvage_path=salvage,
+        )
+        runner = FakeReviewRunner(result=result)
+        sched = make_scheduler(proot, run_at="22:00", runner=runner)
+        res = sched.check_and_run()
+
+        assert res["triggered"] is True and res["ok"] is False
+        assert res["salvage_path"] == salvage
+        # 台账零改写：不创建/不追加 todo.md
+        assert not (proot / ".fenix" / "todo.md").exists()
+        # 锚点不推进：失败态仅落 last_run_date，无 last_run_at
+        state = json.loads(
+            (proot / ".fenix" / "self_review_state.json").read_text()
+        )
+        assert state["last_run_date"] == "2026-09-04"
+        assert "last_run_at" not in state
+        # 告警三字段均附保全标记 / 副本路径 / 捞回指引
+        recs = AdminStore(proot, FakeLogger()).read_all()
+        rec = next(
+            r for r in recs if r.get("signal_type") == "self_review_failed"
+        )
+        assert "产物已产出未采纳" in rec["description"]
+        assert salvage in rec["description"]
+        assert salvage in rec["evidence"]
+        assert salvage in rec["recommended_action"]
+        assert "读取保全副本" in rec["recommended_action"]
+        # warning 级写入即 handled（不进人工待处理队列，与既有口径一致）
+        assert rec.get("handled")
+        assert rec.get("severity") == "warning"
 
 
 # ── 2.5 产物写入 ───────────────────────────────────────────
@@ -896,6 +938,129 @@ class TestRunSelfReviewRunner:
         runner._run_agent = fake_run_agent
         result = runner.run_self_review("2026-09-04", "摘要", None)
         assert result.resolved == []
+
+    # ── evo-add-run-terminal-artifact-salvage：判死终态成品保全 ───────
+
+    def _out_path(self, proot, date="2026-09-04"):
+        return proot / ".fenix" / f"self_review_out-review-{date}.json"
+
+    def test_run_self_review_failure_salvages_written_out(self, tmp_path):
+        """判死终态：产物已写盘且含有效内容 → 改名 <out>.failed 留档、返回
+        salvage_path；原路径清理、结果字段仍完整返回（不自动采纳）。"""
+        proot = tmp_path / "proj-salvage"
+        (proot / ".fenix").mkdir(parents=True)
+        runner = self._runner(proot)
+        out_path = self._out_path(proot)
+
+        def failing_after_write(prompt, cwd, run_id, model_override,
+                                env_overrides, max_turns, spec_name=None,
+                                agent_type=None):
+            out_path.write_text(
+                json.dumps({
+                    "date": "2026-09-04",
+                    "summary": "回顾结论",
+                    "waste": [{"impact": "i", "evidence": "e"}],
+                    "mistakes": [], "improvements": [],
+                    "resolved": [{"id": "2026-09-04#浪费#1", "reason": "r"}],
+                }),
+                encoding="utf-8")
+            raise RuntimeError("429 Too Many Requests")
+
+        runner._run_agent = failing_after_write
+        result = runner.run_self_review("2026-09-04", "摘要", None)
+
+        failed_path = Path(f"{out_path}.failed")
+        assert result.success is False
+        assert "429" in result.error
+        assert failed_path.exists()
+        assert not out_path.exists()
+        assert result.salvage_path == str(failed_path)
+        # 副本内容完整（rename 而非重写）
+        kept = json.loads(failed_path.read_text(encoding="utf-8"))
+        assert kept["summary"] == "回顾结论"
+        # 读取面不受影响：内存数据照常回填结果
+        assert result.summary == "回顾结论"
+        assert result.resolved == [{"id": "2026-09-04#浪费#1", "reason": "r"}]
+
+    def test_run_self_review_failure_empty_product_not_salvaged(self, tmp_path):
+        """产物仅可解析但有效内容全空：不触发留档（与零产物硬门同判据）。"""
+        proot = tmp_path / "proj-salvage-empty"
+        (proot / ".fenix").mkdir(parents=True)
+        runner = self._runner(proot)
+        out_path = self._out_path(proot)
+
+        def failing_after_write(prompt, cwd, run_id, model_override,
+                                env_overrides, max_turns, spec_name=None,
+                                agent_type=None):
+            out_path.write_text(
+                json.dumps({
+                    "date": "2026-09-04", "summary": "",
+                    "waste": [], "mistakes": [], "improvements": [],
+                    "resolved": [],
+                }),
+                encoding="utf-8")
+            raise RuntimeError("429 Too Many Requests")
+
+        runner._run_agent = failing_after_write
+        result = runner.run_self_review("2026-09-04", "摘要", None)
+
+        assert result.success is False
+        assert result.salvage_path == ""
+        assert not Path(f"{out_path}.failed").exists()
+        # 原路径照常清理（现状行为）
+        assert not out_path.exists()
+
+    def test_run_self_review_failure_salvage_does_not_overwrite(self, tmp_path):
+        """同日重跑判死不覆盖既有留档：追加 -<n> 计数。"""
+        proot = tmp_path / "proj-salvage-dup"
+        (proot / ".fenix").mkdir(parents=True)
+        runner = self._runner(proot)
+        out_path = self._out_path(proot)
+        first = Path(f"{out_path}.failed")
+        first.write_text('{"summary": "既有留档"}', encoding="utf-8")
+
+        def failing_after_write(prompt, cwd, run_id, model_override,
+                                env_overrides, max_turns, spec_name=None,
+                                agent_type=None):
+            out_path.write_text(
+                json.dumps({"date": "2026-09-04", "summary": "新留档",
+                            "waste": [], "mistakes": [], "improvements": []}),
+                encoding="utf-8")
+            raise RuntimeError("boom")
+
+        runner._run_agent = failing_after_write
+        result = runner.run_self_review("2026-09-04", "摘要", None)
+
+        second = Path(f"{out_path}.failed-1")
+        assert first.exists() and second.exists()
+        assert json.loads(first.read_text(encoding="utf-8"))["summary"] == "既有留档"
+        assert json.loads(second.read_text(encoding="utf-8"))["summary"] == "新留档"
+        assert result.salvage_path == str(second)
+
+    def test_run_self_review_success_not_salvaged(self, tmp_path):
+        """success 终态：采纳路径与终态清理不回归，不产生 .failed 副本。"""
+        proot = tmp_path / "proj-salvage-success"
+        (proot / ".fenix").mkdir(parents=True)
+        runner = self._runner(proot)
+        out_path = self._out_path(proot)
+
+        def fake_run_agent(prompt, cwd, run_id, model_override, env_overrides,
+                            max_turns, spec_name=None, agent_type=None):
+            out_path.write_text(
+                json.dumps({"date": "2026-09-04", "summary": "完成",
+                            "waste": ["W"], "mistakes": [],
+                            "improvements": []}),
+                encoding="utf-8")
+            return "out", 5, "sess", {"input_tokens": 1, "output_tokens": 1,
+                                      "cost_usd": 0.0}, None
+
+        runner._run_agent = fake_run_agent
+        result = runner.run_self_review("2026-09-04", "摘要", None)
+
+        assert result.success is True
+        assert result.salvage_path == ""
+        assert not Path(f"{out_path}.failed").exists()
+        assert not out_path.exists()
 
 
 class TestRunSelfReviewModelChain:
