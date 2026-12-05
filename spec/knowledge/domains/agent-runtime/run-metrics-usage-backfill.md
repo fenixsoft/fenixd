@@ -1,7 +1,7 @@
 # run_metrics 用量终局回填
 
 <!-- knowledge: capability=run-metrics-usage-backfill rev=1
-     sources=spec/changes/evo-text-turn-inflation-response -->
+     sources=spec/archive/2026-12-05-evo-text-turn-inflation-response -->
 
 run 终态落盘 run_metrics 时，对「网关逐消息不回传用量」的 run 从 run 末结果回填计量字段：保证 token 面可量化，同时不混用两套计量来源。
 

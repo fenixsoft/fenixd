@@ -1,7 +1,7 @@
 # planner-plan 车道输出纪律
 
 <!-- knowledge: capability=planner-plan-output-discipline rev=2
-     sources=spec/changes/evo-text-turn-inflation-response,spec/changes/evo-add-review-lane-text-turn-convergence -->
+     sources=spec/archive/2026-12-05-evo-text-turn-inflation-response,spec/changes/evo-add-review-lane-text-turn-convergence -->
 
 planner-plan 提示词模板的逐轮叙述性输出约束：压降纯文本轮（无工具调用的模型回复轮）的叙述膨胀，是文本轮膨胀的提示词层响应手段。检测观测面见 [self-review-midflight-signals](../self-evolution/self-review-midflight-signals.md)。
 
