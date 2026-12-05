@@ -325,3 +325,4 @@
 ## [2026-12-05 11:08 UTC+8] distill | evo-stray-escalation-claim-closeout（第 1 轮，自动提交落库）
 ## [2026-12-05 13:05 UTC+8] distill | evo-add-adjudication-choice-coverage-and-stale-nudge（第 2 轮，自动提交落库）
 ## [2026-12-05 13:16 UTC+8] distill | evo-add-spec-draft-lint-precheck（第 1 轮，自动提交落库）
+## [2026-12-05 13:22 UTC+8] distill | evo-add-freeze-inflight-repair-mutex（第 1 轮，自动提交落库）
