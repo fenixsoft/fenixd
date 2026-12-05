@@ -28,7 +28,7 @@
 
 ## 3. skill 预检条款机械化
 
-- [ ] 3.1 skills/fenix-new/SKILL.md §3.3（L389-405）：预检片段改为调用 2.1 的 lint 子命令（一条命令替代手拼 python -c），条款注明覆盖五项（含 title 与 integration-verify），保留「改完重跑直到 OK、禁止带违规进入注册」纪律；注明主树为仓库内交付面、安装副本经既有 self_update_apply 同步面下发。
+- [x] 3.1 skills/fenix-new/SKILL.md §3.3（L389-405）：预检片段改为调用 2.1 的 lint 子命令（一条命令替代手拼 python -c），条款注明覆盖五项（含 title 与 integration-verify），保留「改完重跑直到 OK、禁止带违规进入注册」纪律；注明主树为仓库内交付面、安装副本经既有 self_update_apply 同步面下发。
 
 ## 4. 测试
 
