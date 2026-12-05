@@ -261,7 +261,8 @@ _AGING_DETAIL_MAX_LINES = 5
 
 
 def _unhandled_escalation_aging(
-    records, now_dt: datetime, threshold_hours: int = UNHANDLED_ESCALATION_AGING_HOURS
+    records, now_dt: datetime, threshold_hours: int = UNHANDLED_ESCALATION_AGING_HOURS,
+    kind=None,
 ) -> list:
     """全量未 handled escalation 台账的登记龄期盘点（evo-instant-fail-storm-
     alert-closeout 2.1）。
@@ -273,14 +274,22 @@ def _unhandled_escalation_aging(
     的条目跳过（龄期不可判，不虚报）；非 escalation / 已 handled 条目跳过
     （人工处理与自动收口记录不再提醒）。``now_dt`` 为 aware datetime，由
     调用方注入（纯函数不读时钟）。
+
+    ``kind`` 参数（evo-add-adjudication-choice-coverage-and-stale-nudge
+    2.3）：盘点对象 kind 的显式入口，缺省 None 按 ESCALATION——自省摘要
+    既有调用零传参、渲染行为逐字不变；admin_monitor 的 24h 附载/72h 升档
+    以 ``kind=SIGNAL`` 复用同一龄期判定单源（SIGNAL 类不在自省摘要渲染
+    面，由 monitor 侧扫描补足，本参数只扩判定入参、MUST NOT 改变自省
+    既有过滤面）。
     """
     from .admin_store import ESCALATION  # noqa: PLC0415
 
+    kind = kind or ESCALATION
     aged = []
     for r in records or []:
         if not isinstance(r, dict):
             continue
-        if r.get("kind") != ESCALATION or r.get("handled"):
+        if r.get("kind") != kind or r.get("handled"):
             continue
         created_dt = _iso_to_aware_dt(r.get("created"))
         if created_dt is None:
