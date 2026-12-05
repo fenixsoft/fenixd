@@ -99,6 +99,18 @@ try:
 except Exception:  # pragma: no cover - 兜底同值，仅防加载顺序异常
     _RUN_TAIL_READ_WINDOW = 64 * 1024
 
+# evo-add-daemon-errors-provider-chain-exemption 1.1：code-fix 全候选冷却/
+# 链不可用豁免条目的 marker 单源（常量定义 core/agent_runner/provider_circuit.py:166）。
+# module-level try/except 与上方 liveness 同款防御：import 失败（模块加载
+# 顺序异常态）兜底取 None，注册表生成器据 None 跳过该条目登记——fail-closed
+# 回到现状升级方向，不回退双写字面量。
+try:
+    from core.agent_runner.provider_circuit import (
+        MODEL_CHAIN_UNAVAILABLE_MARKER as _MODEL_CHAIN_UNAVAILABLE_MARKER,
+    )
+except Exception:  # pragma: no cover - 兜底跳过条目登记，仅防加载顺序异常
+    _MODEL_CHAIN_UNAVAILABLE_MARKER = None
+
 # frozen-scenario-schema-migration D3：处置后自动复位集合。
 # blocked_stuck 与 env 阻塞族同语义加入自动复位：admin 处置成功
 # （result=resolved/partially-resolved）且根因已修复 → 复用
@@ -300,6 +312,54 @@ SELF_HEAL_ERROR_SIGNATURES = (
             ("unrecognized_model", "unrecognized-model"),
             ("model-chain-unavailable", "model-chain-unavailable"),
         )
+    ),
+    # ── evo-add-daemon-errors-provider-chain-exemption 1.1：两条补全条目 ──
+    # 追加在 provider 族之后（design：对同时含双形态 marker 的复合消息新旧
+    # 条目均判豁免、结论一致无行为冲突；既有 12 条条目与匹配函数零改动）。
+    # ① code-fix 全候选冷却/链不可用（11-27 指纹 2bfb500f 实测形态）：ERROR
+    #    行只含 [model-chain-unavailable]、不含「0 rounds（无 API 往返样本）」
+    #    文案，provider 族「0 rounds+provider 标记」双 marker AND 不命中——
+    #    本条仅以 marker 单锚匹配（该 marker 仅由候选环耗尽/链分配失效路径
+    #    注入，marker-only 形态实证为链耗尽自愈留痕，design 风险节已裁）。条
+    #    目登记以 message_contains 全真值为门：marker import 兜底为 None 时
+    #    跳过登记（fail-closed 回到现状升级），不回退双写字面量。
+    # ② evo 产物缺失 0-rounds 死（11-28 指纹 5035139b 实测形态）：ERROR 行含
+    #    「产物文件未写出」+「0 rounds（无 API 往返样本）」、无任何 provider
+    #    标记（402 在外层归因、不在 ERROR 行内）。禁用裸「0 rounds」作锚：
+    #    10/20/100 rounds 均含该子串会误豁免真失败，必须用完整稳定文案
+    #    （core/agent_runner/latency.py:373 生成形态）；「产物文件未写出」
+    #    出点 core/evolution.py:3258 ContractError。
+    *(
+        entry
+        for entry in (
+            {
+                "name": "codefix-chain-unavailable-marker-only",
+                "component": "code-fix",
+                "message_contains": [_MODEL_CHAIN_UNAVAILABLE_MARKER],
+                "consumer": (
+                    "provider 切换冷却 300s（PROVIDER_SWITCH_COOLDOWN_SECONDS，"
+                    "core/agent_runner/provider_circuit.py:45）过期后候选环"
+                    "回退重派命中下一候选；code-fix 编排链重投递由 "
+                    "core/code_fix.py:6141 _resubmit 承接；持续全败由命中"
+                    "审计计数（get_selfheal_exempt_hit_counts）兜底可见"
+                ),
+            },
+            {
+                "name": "evo-product-missing-zero-rounds",
+                "component": "fenixd",
+                "message_contains": [
+                    "产物文件未写出",
+                    "0 rounds（无 API 往返样本）",
+                ],
+                "consumer": (
+                    "evo 水位不推进 → 下一自进化检查点自动重试"
+                    "（fenixd.py:6695-6701 _evolution_worker）；真契约失败"
+                    "（rounds>0）不含完整组合不受豁免，防过宽沿用母 spec"
+                    "灰区对冲"
+                ),
+            },
+        )
+        if all(entry["message_contains"])
     ),
 )
 
