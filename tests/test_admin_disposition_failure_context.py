@@ -7,6 +7,7 @@ choice_payload 经 run_administrator 透传 AdminDisposition 并随 final 记录
 载荷型选项缺载荷 fail-closed 硬门（success 折算失败 + result 通道同步折算）。
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -528,3 +529,76 @@ class TestChoicePayloadHardGate:
             make_signal(signal_type="inconclusive_loop"))
         assert disp.success is True
         assert disp.result == "resolved"
+
+
+class _FailingDispWriterRunner(_DispWriterRunner):
+    """_run_agent 替身：先写处置记录再抛出（判死留档测试用）。
+
+    evo-add-run-terminal-artifact-salvage：模拟「管理员的处置终稿已写盘、
+    CLI 收尾才判死」现场。非切换类异常按 _run_agent_with_chain_failover
+    契约原样上抛进 run_administrator 的 except。
+    """
+
+    def __init__(self, tmp_path, disposition: dict,
+                 error="claude CLI failed: 429 Too Many Requests"):
+        super().__init__(tmp_path, disposition)
+        proot = self.runner.project_root
+
+        def run_agent(prompt, cwd, run_id, model_override, env_overrides,
+                      max_turns, spec_name=None, agent_type=None):
+            admin_disposition_path(proot, run_id).write_text(
+                json.dumps(disposition), encoding="utf-8")
+            raise RuntimeError(error)
+
+        self.runner._run_agent = run_agent
+
+
+class TestAdminDispositionSalvage:
+    """admin 车道判死终态取证性留档（evo-add-run-terminal-artifact-salvage）。
+
+    处置内容已由 AdminDisposition 返回信封承载；本组只验证 error 终态时
+    原始处置文件以 `.failed` 后缀留档、salvage_path 随信封（to_dict）交
+    展示面，且不留 admin 专用告警通道、success 路径不产生副本。
+    """
+
+    def test_failed_run_archives_disposition(self, tmp_path):
+        holder = _FailingDispWriterRunner(tmp_path, {
+            "result": "resolved",
+            "summary": "管理员已写结论",
+            "actions_taken": "已重置状态",
+        })
+        disp = holder.runner.run_administrator(
+            make_signal(signal_type="stuck"))
+
+        assert disp.success is False
+        assert disp.salvage_path
+        failed_path = Path(disp.salvage_path)
+        assert failed_path.exists()
+        assert failed_path.name.endswith(".failed")
+        # 原始内容完整保留（rename 而非重写）
+        kept = json.loads(failed_path.read_text(encoding="utf-8"))
+        assert kept["summary"] == "管理员已写结论"
+        # 原实例文件已清理（读取即清理现状不变）
+        assert not failed_path.with_name(
+            failed_path.name[: -len(".failed")]
+        ).exists()
+        # `.failed` 后缀不匹配 admin_disposition-*.json 拾取面
+        assert not failed_path.match("admin_disposition-*.json")
+        # 返回信封 to_dict 同步输出该键（admin_monitor 展示面）
+        assert disp.to_dict()["salvage_path"] == disp.salvage_path
+
+    def test_success_disposition_not_archived(self, tmp_path):
+        holder = _DispWriterRunner(tmp_path, {
+            "result": "resolved", "summary": "完成",
+        })
+        disp = holder.runner.run_administrator(
+            make_signal(signal_type="stuck"))
+
+        assert disp.success is True
+        assert disp.salvage_path == ""
+        assert disp.to_dict()["salvage_path"] == ""
+        leftover = list(
+            holder.runner.project_root.joinpath(".fenix").glob(
+                "admin_disposition-*.failed*")
+        )
+        assert leftover == []
