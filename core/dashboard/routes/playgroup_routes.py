@@ -179,18 +179,32 @@ class H19PlaygroupRoutesMixin:
     def _proxy_viewer_websocket(self, target: dict, target_path: str) -> None:
         """WebSocket 升级请求透传：原始 TCP 双向隧道（design D3 主路径）。
 
-        握手请求按原头重建（仅替换 Host 指向 viewer 真实地址）——
-        Sec-WebSocket-Key/Version/Subprotocol 等握手字段逐字透传，101 响应
-        与后续帧不经解析直接双向搬运（零协议实现，websockify 语义不受影响）。
+        握手请求按白名单重建（仅替换 Host 指向 viewer 真实地址）——只透传
+        Sec-WebSocket-Key/Version/Subprotocol/Extensions 等握手字段与
+        Upgrade/Connection/Origin，剥离 Cookie/Authorization 等其余请求头
+        （code-review ac2d4c905cfc：与 uidebug_proxy.cookie_header_from 同款
+        安全决策——dashboard 与其他面板可能同源部署，浏览器在 dashboard
+        origin 下的会话 cookie 不得随握手外泄给 registry 登记 viewer 主机；
+        与 _proxy_viewer_http 白名单形态对齐）。101 响应与后续帧不经解析
+        直接双向搬运（零协议实现，websockify 语义不受影响）。
         本方法阻塞至双向隧道任一侧断开（连接生命周期 = 隧道生命周期；
         noVNC websockify 会话级长连接，比照 SSE 长连接占用请求线程先例）。
         """
         client = self.connection
         lines = [f"GET {target_path} HTTP/1.1"]
+        # 白名单透传（凭证剥离面见 docstring）：Sec-WebSocket-* 前缀覆盖
+        # Key/Version/Protocol(Subprotocol)/Extensions，缺 Key/Upgrade/
+        # Connection 任一项握手即失败，故全部保留
         for name, value in self.headers.items():
-            if name.lower() == "host":
+            lowered = name.lower()
+            if lowered == "host":
                 continue
-            lines.append(f"{name}: {value}")
+            if lowered.startswith("sec-websocket-") or lowered in (
+                "upgrade",
+                "connection",
+                "origin",
+            ):
+                lines.append(f"{name}: {value}")
         lines.append(f"Host: {target['host']}:{target['port']}")
         try:
             upstream = socket.create_connection(
