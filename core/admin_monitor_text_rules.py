@@ -44,11 +44,12 @@ import re
 # 词常在先导子句、回拨声明在后子句（「本次验证失败实为 infra 误计入
 # fail_rounds，回拨 2 轮」——tests/test_infra_budget_exempt.py 既有夹具），
 # 分句变细会让合法声明整体漏判，「更漏不误」对逗号不成立。逗号并列句内的
-# 「首命中取到历史数字」改由 _pick_current_reclassify_match 在句内取「本次
-# 声明」命中解决（仅 infra 回拨侧有数字提取，waiver 无此故障模式）。
+# 「首命中取到历史数字」改由 infra_reclassify_rounds 的 current_form/
+# fallback_form 两档择取在句内取「本次声明」命中解决（仅 infra 回拨侧有
+# 数字提取，waiver 无此故障模式）。
 # 半角句末标点 ! ? . 并入分句（code-review c6d5b79edb5c）：模块同时服务英文
 # 回拨模式（reclassify N (infra) rounds），半角句号行文下「本次处置」句级限
-# 定退化为段落级、_pick_current_reclassify_match 的逗号子句限定无从建立，
+# 定退化为段落级、infra_reclassify_rounds 两档择取的逗号子句限定无从建立，
 # 回退分支会把历史数字当本次声明。`.` 以负向环视 (?<!\d)\.(?!\d) 收录——
 # 小数/版本号（1.5、v2.0）不被腰斩；分句更细只收紧句级限定边界（子句是原句
 # 子串，限定判定只会更严），全角主路径文本不含半角句末标点、结果不变。
