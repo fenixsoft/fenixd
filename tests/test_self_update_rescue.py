@@ -7,6 +7,7 @@
 FENIX_RESCUE_DISABLE=1，spawn 侧 monkeypatch）、maybe 门禁矩阵、sc
 query 解析。
 """
+import datetime
 import json
 import time
 
@@ -80,7 +81,14 @@ class TestRescueGuards:
             tmp_path, now=now + rescue.RESCUE_MIN_INTERVAL_S + 1) is None
 
     def test_daily_cap(self, tmp_path):
-        now = time.time()
+        # 基准时刻钳到当日 10:00（定向重试轮回归修复）：cap 门校验须把基准
+        # 前推 RESCUE_MIN_INTERVAL_S(6h) 以越过 recent 门，真值 now 落在本地
+        # 18:00 后运行时 now+6h 必跨自然日 → core 日桶重置（should_run_rescue
+        # 的文档化设计「按自然日粗分桶，跨日即重置当日桶」）使 cap 门被合法
+        # 绕过，用例按运行时刻确定性失败。钳定后校验时刻与记账同桶，所测
+        # 即 cap 门本身。
+        now = datetime.datetime.now().replace(
+            hour=10, minute=0, second=0, microsecond=0).timestamp()
         for _ in range(rescue.RESCUE_MAX_PER_24H):
             rescue.record_rescue(tmp_path, now=now)
         skip = rescue.should_run_rescue(

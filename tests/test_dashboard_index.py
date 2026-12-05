@@ -291,15 +291,22 @@ class TestSummaryIndexSlotsAndSignature:
         proot_b = make_project(tmp_path, "proj-b")
         idx = SummaryIndex()
 
-        slow_seconds = 1.0
+        # 拖延时长的取值（定向重试轮回归修复）：满载回归环境下 B 自身冷重建
+        # 的调度噪声实测可达 0.664s，1.0s/0.5s 墙钟门判别裕度过窄（时敏抖动
+        # 误报跨槽阻塞）；放大到 4.0s 后阻塞形态（≥~4s）与无阻塞形态
+        # （≪2.0s 门）裕度拉开一个量级。替身改用可唤醒等待而非 sleep——
+        # B 测完即放行 A，拖延时长不再计入用例墙钟（用例总耗时反而下降），
+        # 也不会逼近 regression-long-test 阈值。
+        slow_seconds = 4.0
         entered = threading.Event()
+        release_a = threading.Event()
         orig = dash_data.spec_summary
 
         def slow_for_a(proot_, spec_name_, entry_, **kw):
             if Path(proot_).resolve() == proot_a.resolve():
                 # 仅项目 A 的摘要重算被拖延（替身发生在槽锁内，等价慢速 IO）
                 entered.set()
-                time.sleep(slow_seconds)
+                release_a.wait(timeout=slow_seconds)
             return orig(proot_, spec_name_, entry_, **kw)
 
         monkeypatch.setattr(dash_data, "spec_summary", slow_for_a)
@@ -309,6 +316,7 @@ class TestSummaryIndexSlotsAndSignature:
         start = time.monotonic()
         items_b = idx.get(proot_b)
         elapsed_b = time.monotonic() - start
+        release_a.set()
         builder.join(timeout=10)
         assert not builder.is_alive()
         assert {s["name"] for s in items_b} == {"myspec", "otherspec"}
