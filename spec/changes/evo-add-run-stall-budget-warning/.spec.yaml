@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-02
+mode: fast-track
+title: 单 run 停滞累计越线 warning 信号
