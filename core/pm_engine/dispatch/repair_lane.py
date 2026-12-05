@@ -505,7 +505,11 @@ class PRepairLaneMixin:
                 spec_name,
                 {
                     "_repair_round": round_no,
-                    "_repair_merge_error": getattr(merge_info, "error", "") or "",
+                    # 有界截断（code-review item adde84b5f8bf，对齐 queue.py
+                    # _clip_failure_text 0ffcb8c1c584 口径）：error 在契约外
+                    # 形态可为任意长 repr，STATE 字段落盘前统一截断防单条
+                    # 膨胀拖累 read_all；读侧仅清零消费，无全文比较面。
+                    "_repair_merge_error": str(getattr(merge_info, "error", "") or "")[:600],
                     "_repair_merge_fp": fp,
                     "_repair_base_tip": base_tip,
                     # 进入下一轮 repair：上一轮若曾写入「待 re-merge」标记则一并清除
@@ -1481,7 +1485,16 @@ class PRepairLaneMixin:
                     f"（streak 记账延迟一轮，轮次上限兜底）: "
                     f"{type(e).__name__}: {e}",
                 )
-        final_error = f"Merge-back failed (fp={fp}): {merge_error}"
+        # final_error 有界截断（code-review item adde84b5f8bf，对齐 queue.py
+        # _handle_merge_back_real_failure 同族熔断写点 0ffcb8c1c584 的
+        # _clip_failure_text 单一落点口径）：fp 为短指纹无膨胀面，merge_error
+        # 在契约外形态下可取 str(remerge_info) 整体 repr（上方解包回退分支），
+        # 深层链式异常/长冲突清单原文无界，下方熔断 blocked 与 fallback 的
+        # STATE error 写点共用本值，统一在构造点截断。完整原文已由
+        # worktree_manager 失败出口 logger 留痕。_clip_failure_text 定义于
+        # queue.py（其模块顶反向 import 本文件，本文件模块级再导入成环），
+        # 故按同款 ``str(...)[:600]`` 内联截断，正常短文案输出不变。
+        final_error = f"Merge-back failed (fp={fp}): {str(merge_error or '')[:600]}"
         # 配置侧 int() 归一（code-review item a8c4f9dfc7a0，对齐 fast_track
         # 同键 74317ab4a77a 治理）：字符串/null 配置裸用于比较抛 TypeError
         # 中断 merge 失败处置，非法值回退缺省。归一规则单一落点
