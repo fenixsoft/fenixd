@@ -412,6 +412,47 @@ _CONFIG_HEADER_COMMENT = (
     "\n"
 )
 
+
+def _atomic_write_yaml(path: Path, data: dict, ensure_dir: bool = True) -> None:
+    """config_admin 四个 yaml 写入点（_write_config_locked /
+    _write_update_mirror_locked / _write_update_enabled_locked /
+    clear_project_page_keys）共用的原子写盘单源助手。
+
+    收编 mkdir + mkstemp + header 注释 + safe_dump + flush/fsync + os.replace +
+    失败 unlink 全流程（code-review item 0ef1001a4fd1：该样板此前四处近复制，
+    f264136fda60 补 fsync 时须逐处手改、漏一处即该写入路径失去掉电保护；
+    后续新增写入函数经本助手委托，不再扩大复制面）。
+
+    ensure_dir：write_config / update 两个写入点落盘前建父目录（用户级
+    config.yaml 可能首次创建）；clear_project_page_keys 前置已保证文件存在
+    （父目录必然在）原实现不 mkdir——差异以本参数承载、不统一行为。
+    OSError 不在本函数吞：原样穿透给调用方的 except OSError → 各自 fail()
+    结构化返回（与原四处外层 try/except 同效）。
+    """
+    config_dir = path.parent
+    if ensure_dir:
+        config_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(_CONFIG_HEADER_COMMENT)
+            yaml.safe_dump(
+                data, f, allow_unicode=True, default_flow_style=False, sort_keys=False
+            )
+            # code-review item f264136fda60：replace 前 flush+fsync（仓库原子
+            # 写惯例，与 _atomic_write_text / _atomic_write_request 同口径），
+            # 防掉电后 rename 落盘空/半截 yaml 成正式配置
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def _managed_key_sources(raw: dict) -> dict:
     """计算每个受管键的来源层级：在该文件中显式定义 → "project"，否则 "user"。
 
@@ -1898,7 +1939,6 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
         config_path = _facade.USER_CONFIG_PATH
     else:
         config_path = Path(scope_root) / ".fenix" / "config.yaml"
-    config_dir = config_path.parent
     fail = lambda err: {"ok": False, "error": err, "scope": scope, "path": str(config_path)}
 
     # 1. 读取现有配置（若不存在则为空 dict，写入时创建）
@@ -3268,26 +3308,8 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
     # 创建失败（权限收走/被并发移除/只读挂载等）同走 fail() 结构化返回，
     # 不再以异常穿透 write_config 破坏 {ok, error} 契约
     try:
-        config_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(_CONFIG_HEADER_COMMENT)
-                yaml.safe_dump(
-                    merged, f, allow_unicode=True, default_flow_style=False, sort_keys=False
-                )
-                # code-review item f264136fda60：replace 前 flush+fsync（仓库原子
-                # 写惯例，与 _atomic_write_text / _atomic_write_request 同口径），
-                # 防掉电后 rename 落盘空/半截 yaml 成正式配置
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, config_path)
-        except Exception:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+        # code-review item 0ef1001a4fd1：原子写流程收编 _atomic_write_yaml 单源
+        _atomic_write_yaml(config_path, merged)
     except OSError as e:
         return fail(f"写入配置文件失败: {e}")
 
@@ -3316,7 +3338,6 @@ def _write_update_mirror_locked(mirror: str) -> dict:
     import core.dashboard.data as _facade
 
     config_path = _facade.USER_CONFIG_PATH
-    config_dir = config_path.parent
 
     def fail(err: str) -> dict:
         return {"ok": False, "error": err, "mirror": mirror,
@@ -3344,23 +3365,8 @@ def _write_update_mirror_locked(mirror: str) -> dict:
     raw["update"] = seg
 
     try:
-        config_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(_CONFIG_HEADER_COMMENT)
-                yaml.safe_dump(
-                    raw, f, allow_unicode=True, default_flow_style=False, sort_keys=False
-                )
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, config_path)
-        except Exception:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+        # code-review item 0ef1001a4fd1：原子写流程收编 _atomic_write_yaml 单源
+        _atomic_write_yaml(config_path, raw)
     except OSError as e:
         return fail(f"写入配置文件失败: {e}")
 
@@ -3382,7 +3388,6 @@ def _write_update_enabled_locked(enabled: bool) -> dict:
     import core.dashboard.data as _facade
 
     config_path = _facade.USER_CONFIG_PATH
-    config_dir = config_path.parent
 
     def fail(err: str) -> dict:
         return {"ok": False, "error": err, "enabled": enabled,
@@ -3407,23 +3412,8 @@ def _write_update_enabled_locked(enabled: bool) -> dict:
     raw["update"] = seg
 
     try:
-        config_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(_CONFIG_HEADER_COMMENT)
-                yaml.safe_dump(
-                    raw, f, allow_unicode=True, default_flow_style=False, sort_keys=False
-                )
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, config_path)
-        except Exception:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+        # code-review item 0ef1001a4fd1：原子写流程收编 _atomic_write_yaml 单源
+        _atomic_write_yaml(config_path, raw)
     except OSError as e:
         return fail(f"写入配置文件失败: {e}")
 
@@ -3916,6 +3906,15 @@ def sync_config_from_user(project_root, page: str) -> dict:
                         and _keys_patch[_pk] is None
                     ):
                         del _keys_patch[_pk]
+            # code-review item a91bff3698ea：裁剪后整段空 dict（如用户级 llm 段
+            # 仅 providers: null，del 后残留 {"llm": {}}）= 该段实际未落盘任何
+            # 键，synced 回执照含空段即向调用方虚报该段已同步（fd7178c8666c /
+            # b2d71ba3d9f9 / 002d3c8a7fb0 同款「synced 与实际落盘一致」口径）。
+            # patch 段仅在 picked 非空时构造，空段必为上方显式 null 裁剪产物；
+            # list() 拷贝迭代以支持迭代中删段
+            for _sec in list(patch):
+                if not patch[_sec]:
+                    del patch[_sec]
         return {
             "ok": result["ok"],
             "error": result.get("error"),
@@ -3990,26 +3989,11 @@ def clear_project_page_keys(project_root, page: str) -> dict:
             # 没有可删的键：不重写文件（保留原文件 mtime，避免无意义触碰配置热更新）
             return {"ok": True, "error": None, "cleared": {}, "path": str(config_path)}
 
-        config_dir = config_path.parent
         try:
-            fd, tmp_path = tempfile.mkstemp(dir=str(config_dir), prefix=".config-", suffix=".yaml.tmp")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(_CONFIG_HEADER_COMMENT)
-                    yaml.safe_dump(
-                        raw, f, allow_unicode=True, default_flow_style=False, sort_keys=False
-                    )
-                    # code-review item f264136fda60：replace 前 flush+fsync（仓库
-                    # 原子写惯例，与 write_config 同口径），防掉电后半截 yaml 换入
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_path, config_path)
-            except Exception:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
+            # code-review item 0ef1001a4fd1：原子写流程收编 _atomic_write_yaml
+            # 单源（前置已保证 config.yaml 存在、父目录必然在，ensure_dir=False
+            # 维持原「不 mkdir」行为，不借收编统一）
+            _atomic_write_yaml(config_path, raw, ensure_dir=False)
         except OSError as e:
             return fail(f"写入配置文件失败: {e}")
 
