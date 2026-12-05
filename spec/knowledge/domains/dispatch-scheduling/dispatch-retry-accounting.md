@@ -1,6 +1,6 @@
 # 调度重试计数记账
 <!-- knowledge: capability=dispatch-retry-accounting rev=1
-     sources=spec/changes/evo-unfreeze-retry-counter-reset -->
+     sources=spec/archive/2026-12-05-evo-unfreeze-retry-counter-reset -->
 
 调度重试计数（`_retry_count`）是 SPEC 派发失败预算的单一账本：连续失败递增、达上限冻结转人工、解冻与管理复位清零、冻结陈述如实呈现；done 态推送的人工重推计入同一记账纪律。
 
@@ -22,4 +22,4 @@
 
 ## 溯源
 
-- 2026-11-17 evo-unfreeze-retry-counter-reset（spec/changes/evo-unfreeze-retry-counter-reset/） — 新增本能力：解冻与管理复位清零集补 `_retry_count`、冻结文案已试次数取真实计数（五处收敛 `freeze_counter_note` 单点、越限注明「已越限」）、人工重推 source 记账与 push_failed 同 SPEC 未决信号去重
+- 2026-11-17 evo-unfreeze-retry-counter-reset（spec/archive/2026-12-05-evo-unfreeze-retry-counter-reset/） — 新增本能力：解冻与管理复位清零集补 `_retry_count`、冻结文案已试次数取真实计数（五处收敛 `freeze_counter_note` 单点、越限注明「已越限」）、人工重推 source 记账与 push_failed 同 SPEC 未决信号去重
