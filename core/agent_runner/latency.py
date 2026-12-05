@@ -90,6 +90,72 @@ def classify_round_stall(streak: int, round_seconds: float) -> str:
     return "info"
 
 
+# ── 单 run 收尾盲区档（evo-add-api-stall-blindzone-closeout-signal 1.1）──
+# 单 run 累计停滞越线档·绝对值线：终态盘点判据——run 收尾落账后，单 run
+# 累计停滞秒数严格大于该值判命中（盲区形态实证：2026-11-26 累计 322.6s
+# / 11-29 累计 480.7s 的 run 全部 60~120s 停滞轮、无单轮 ≥120s 分级样本、
+# 且车道日累计未到阈值——四道既有信号面全盲）。与 STALL_ROUND_ESCALATE_
+# SECONDS（300s，单轮分级线）**同值不同义**——本线是 run 级累计线（收尾
+# 盲区档），与既有分级线/统计线/告警线/判停线互不相干，严禁合并或互相
+# 引用。
+RUN_STALL_BLINDZONE_TOTAL_SECONDS = 300.0
+# 单 run 收尾盲区档·占比线：停滞秒数占 run 墙钟比例严格大于该值判命中
+# （绝对值线兜长 run、占比线兜「总时长短但停滞占比高」的小 run——11-27
+# 形态 140.8s/34.1% 双档均不命中的标定反例）。墙钟不可得时占比档整体
+# 跳过、仅按绝对值档判。
+RUN_STALL_BLINDZONE_WALL_RATIO = 0.5
+
+
+def run_stall_blindzone_verdict(
+    stall_total, duration, stall_round_durations=None,
+) -> dict:
+    """单 run 收尾盲区档判定纯函数（evo-add-api-stall-blindzone-closeout-
+    signal 1.1）。
+
+    判定输入为终态 run_metrics 行的三面数据：累计停滞秒（``stall_total``）、
+    run 终态墙钟秒（``duration``——转录行 ``duration_s`` 键；不可得传 None
+    或 ≤0，占比档整体跳过仅按绝对值档判）、逐停滞轮时长列表
+    （``stall_round_durations``——行内 ``stall_details`` 各项 ``duration_s``，
+    仅用于盲区形态统计，不影响命中判定）。
+
+    判据（严格 > 比较，与既有升级档/统计线口径一致）：
+    - 绝对值档：``stall_total > RUN_STALL_BLINDZONE_TOTAL_SECONDS``（300s）；
+    - 占比档：``duration`` 有效（非负数值且 >0）且
+      ``stall_total / duration > RUN_STALL_BLINDZONE_WALL_RATIO``（50%）。
+
+    ``stall_total`` 缺键/脏形态（非数值）按 0 计（读侧既有口径）——零停滞
+    run 双档必然未命中。
+
+    Returns: 判定字典 ``{"hit": bool, "hit_total": bool, "hit_ratio": bool,
+    "ratio": float | None, "info_band_rounds": int, "stall_rounds": int}``：
+    ``hit`` = 双档任一命中（收尾盲区档判读结论）；``ratio`` = 占墙钟比
+    （墙钟不可得为 None）；``info_band_rounds`` = 60~120s 旁路计数区间轮数
+    （in_round_stall_info_band 口径——盲区档的特征形态计数，供 payload
+    留痕）；``stall_rounds`` = 传入停滞轮总数。
+    纯函数：不做 I/O、不读全局状态；admin_monitor 收尾检测与测试共用本
+    单源判定，禁止在消费方复写判据（防双处漂移）。
+    """
+    if not isinstance(stall_total, (int, float)) or isinstance(stall_total, bool):
+        stall_total = 0.0
+    hit_total = stall_total > RUN_STALL_BLINDZONE_TOTAL_SECONDS
+    ratio = None
+    hit_ratio = False
+    if (isinstance(duration, (int, float)) and not isinstance(duration, bool)
+            and duration > 0):
+        ratio = stall_total / duration
+        hit_ratio = ratio > RUN_STALL_BLINDZONE_WALL_RATIO
+    rounds = [d for d in (stall_round_durations or [])
+              if isinstance(d, (int, float)) and not isinstance(d, bool)]
+    return {
+        "hit": hit_total or hit_ratio,
+        "hit_total": hit_total,
+        "hit_ratio": hit_ratio,
+        "ratio": ratio,
+        "info_band_rounds": sum(1 for d in rounds if in_round_stall_info_band(d)),
+        "stall_rounds": len(rounds),
+    }
+
+
 def iter_events(entries):
     """逐条 yield（兼容既有调用方传 list 或生成器）。"""
     yield from entries
@@ -294,6 +360,14 @@ def format_latency_summary(run_id: str, stats: dict, grade_counts: dict | None =
     ``, stall_total=X.Xs`` 与 ``, stall_bytes=N``；两键缺失（手工构造的
     stats——latency_stats 恒带前者、恒不带后者）时行形态与历史逐字节
     一致。
+
+    ``stall_wall``（evo-add-api-stall-blindzone-closeout-signal 1.2）：
+    stats 字典携带 ``latency_stall_wall_ratio``（单 run 累计停滞占墙钟比，
+    runner 收尾块以终态时长计算后附着）时在行尾追加
+    ``, stall_wall=P.P%``；键缺失（bin/analyze_run_latency.py 等无终态
+    上下文的调用方、墙钟不可得的收尾路径）时行形态与既有形态逐字节
+    一致——append-only 契约（键在场才追加、缺键回退历史形态），存量
+    消费方的行形态断言零破坏。
     """
     if stats.get("rounds", 0) <= 0:
         return f"run {run_id}: 0 rounds（无 API 往返样本）"
@@ -321,4 +395,10 @@ def format_latency_summary(run_id: str, stats: dict, grade_counts: dict | None =
             f", warning={int(grade_counts.get('warning') or 0)}"
             f" info={int(grade_counts.get('info') or 0)}"
         )
+    # evo-add-api-stall-blindzone-closeout-signal 1.2：单 run 累计停滞占
+    # 墙钟比（runner 侧附着键）行尾追加——收尾盲区档的汇总可见性面。
+    # 键在场才追加、缺键回退既有形态（append-only，与上方两键同契约）。
+    _stall_wall_ratio = stats.get("latency_stall_wall_ratio")
+    if _stall_wall_ratio is not None:
+        line += f", stall_wall={float(_stall_wall_ratio) * 100:.1f}%"
     return line
