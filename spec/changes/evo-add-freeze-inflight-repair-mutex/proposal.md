@@ -1,0 +1,28 @@
+# Proposal: add-freeze-inflight-repair-mutex
+
+## Why
+
+升级闸门（verify 连续 3 轮失败升级冻结）冻结落地前不检查该 spec 是否有在飞修复 run，落地即击杀在飞修复，已跨日实锤两次：
+
+- 2026-12-03 expand-help-docs-coverage-ux：code-fix-fastlane 04:58:25Z 受理修复并派发；bug-found 打回链 impl run（impl-…-1796274806-a1）05:13:26Z 启动在飞；05:26:59.654Z 升级闸门第 3 轮冻结机械落地（fenixd.log:861），05:26:59.988Z 终止在飞 impl run（fenixd.log:873；run 归档 frozen-terminated、run_metrics killed_without_cli_result(source=frozen)）。损失：impl 预算 used 3/6 事后人工重置清零（fenixd.log:1635 _budget_manual_reset_baseline:3, used:0）、同 spec fastlane 修复 run $13.76 未落地、恢复经 3 个 arbiter run + 人工解冻 + 整轮重派。
+- 2026-10-29 fenix-prototype：08:54:44 impl 派发 → 08:55:49 升级闸门冻结 → 同秒终止在飞 impl run（66 秒/7 turns，fenixd.log.3）——同根因跨日第二例。
+
+根因（已回源核实）：冻结分支（core/pm_engine/family.py:1440-1520）落地前仅做 _prewrite_guard 三查（脏值/已冻结/状态漂移，family.py:465-530），无任何「在飞 impl/code-fix 修复 run」检查；冻结落地即经 runner.py:9254-9265 frozen-terminated 链路击杀在飞子进程。
+
+## What Changes
+
+- **冻结前在飞修复检查**：升级闸门冻结分支（_prewrite_guard 三查之后、写 frozen 之前）新增检查——按 spec 查 impl 车道（bug-found 打回链 impl run）与 code-fix 车道（fastlane run）双车道在飞状态（活子进程树/worktree 活跃判定，不使用不可信的 active_runs 计数）；任一在飞则本扫描周期不落地冻结，顺延一个周期重判并留痕「升级冻结顺延」。
+- **顺延上限**：连续顺延 ≥2 个扫描周期后照常落地冻结（error 注明「在飞修复等待超限」），防在飞 run 异常长挂导致闸门永不落地；在飞 run 到达终态（失败/超时/成功）后下一周期照常判定。
+
+## Capabilities
+
+### escalation-freeze-inflight-check
+
+见 specs/escalation-freeze-inflight-check/spec.md。
+
+## Impact
+
+- core/pm_engine/family.py 升级闸门冻结分支新增在飞检查与顺延分支。
+- tests/test_freeze_inflight_repair_mutex.py 新增行为测试。
+- 不改变冻结判据（fail_rounds≥3）与冻结后处置（停在飞、wip checkpoint 进度保全）；不改变 fastlane/impl 两车道自身的派发与受理逻辑。
+- 与在途 fix-verify-loop-convergence 互补（其治理打回前拒绝重派，本 SPEC 管冻结侧互斥）；与 evo-add-repair-claim-fingerprint-gate 的 _repair_dispatch_fingerprint 登记复用读取、不改其语义。
