@@ -44,7 +44,7 @@ const DSH_MENU_SELECTED_BG = 'var(--fenix-menu-selected-bg)';
 import { MERMAID_INIT_CONFIG, MERMAID_INIT_CONFIG_DARK } from './mermaidInit';
 import { useThemeScheme } from '@/utils/themeHooks';
 // slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
-import { githubSlug, allocHeadingId, extractTocHeadings, tokenize, excerptAround } from './helpUtils';
+import { githubSlug, allocHeadingId, extractTocHeadings, inlinePlainText, tokenize, excerptAround } from './helpUtils';
 import type { HelpHeading } from './helpUtils';
 import './help.css';
 
@@ -509,7 +509,8 @@ interface SearchHit {
  * 与 extractTocHeadings 同源（helpUtils.extractHeadings），锚点 id 与渲染 DOM 严格一致。
  */
 function sliceSections(content: string): Array<{ title: string; anchor: string; text: string }> {
-  // 粗切片：行级扫描，围栏内的 `#` 行不视为标题（与 helpUtils 同口径，但这里
+  // 粗切片：行级扫描，围栏内的 `#` 行不视为标题（标题行判定与 helpUtils
+  // extractHeadings 完全同口径——同一正则 + inlinePlainText 非空校验；这里
   // 只需分界，不需要逐标题 slug——锚点 id 从 extractTocHeadings 取）
   const lines = content.split('\n');
   const out: Array<{ title: string; anchor: string; text: string }> = [];
@@ -529,7 +530,11 @@ function sliceSections(content: string): Array<{ title: string; anchor: string; 
       if (cur) cur.buf.push(rawLine);
       continue;
     }
-    const isHeading = !inFence && indent < 4 && /^#{1,6}\s+/.test(bare);
+    // 标题判定复用 extractHeadings 的完整口径（同一正则 + inlinePlainText 非空
+    // 校验）：空标题行（「## 」、图片锚文本为空等）不算小节分界，保证本扫描的
+    // 分界序与 extractTocHeadings 的收录序一一对应，hIdx 顺序消费不错位
+    const hm = bare.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const isHeading = !inFence && indent < 4 && !!hm && !!inlinePlainText(hm[2]);
     if (isHeading) {
       if (cur) out.push({ title: cur.title, anchor: cur.anchor, text: cur.buf.join('\n') });
       // extractTocHeadings 与本扫描的标题序一致（同围栏口径）；根级前置内容
