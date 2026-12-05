@@ -1986,6 +1986,14 @@ def evaluate_pre_freeze_diversion(pipeline, spec_name) -> dict:
         _file, line = parse_line_level(bug.get("location"))
         if not line:
             _file, line = parse_line_level(root_cause)
+        # 行级定位 file 形态与 items 构造同口径（code-review item
+        # ef8d0a74013a）：build_fastlane_items 对含 .. 路径段或绝对路径
+        # 形态的 file 会连 file/line 一并清空，门若只判 line 非空即放行
+        # 分流，实际派发的 code-fix item 缺 file/line，定向修复退化按
+        # 描述修复白耗预算——复用 _affected_path_reject_reason，file
+        # 不合法视为「无行级定位」不满足分流形态（保守回落原闸门冻结）。
+        if _affected_path_reject_reason(_file):
+            line = None
         if not root_cause or not line:
             matched = False
             reasons.append(

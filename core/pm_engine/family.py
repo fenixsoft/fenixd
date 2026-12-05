@@ -1426,12 +1426,22 @@ class FamilyGovernor:
                 )
                 if not guard_ok:
                     return
-                self._pm.state_machine.update_spec(
-                    spec_name,
-                    {
-                        "error": f"修复由子 fix '{carrier}' 承载，抑制重实现重置",
-                    },
-                )
+                try:
+                    self._pm.state_machine.update_spec(
+                        spec_name,
+                        {
+                            "error": f"修复由子 fix '{carrier}' 承载，抑制重实现重置",
+                        },
+                    )
+                except Exception as werr:
+                    # 抑制文案写失败不穿透主链（code-review item 6555c2015933，
+                    # 对齐下方重置写 67f72b4464c1 收口）：WARNING 留痕后放行，
+                    # 缺口由周期重评兜底，异常不上抛中断本轮 bug-found 处理。
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"守卫一抑制文案写失败 '{spec_name}'（非阻断）: "
+                        f"{type(werr).__name__}: {werr}",
+                    )
                 return
             # 派生闭环（守卫一 + 族谱 governor + _resolve_fix_spec_name 在函数内生效）
             self._do_legacy_fix_spec_bug_found(spec_name)
@@ -2021,10 +2031,23 @@ class FamilyGovernor:
 
                     latest_fix = self._pm.state_machine.read_one(fix_spec_name) or {}
                     if not latest_fix.get(FROZEN_FIELD):
-                        self._pm.state_machine.update_spec(
-                            fix_spec_name,
-                            {"error": "fix SPEC 模板落盘失败待下轮重试"},
-                        )
+                        try:
+                            self._pm.state_machine.update_spec(
+                                fix_spec_name,
+                                {"error": "fix SPEC 模板落盘失败待下轮重试"},
+                            )
+                        except Exception as werr:
+                            # error 留痕写失败不穿透派生链（code-review item
+                            # 6555c2015933，对齐下方重置写 67f72b4464c1 收口）：
+                            # WARNING 留痕后继续——紧随其后的豁免回补
+                            # _restore_waiver_if_consumed 必须照常执行，门拦截
+                            # 放行额度不因留痕写失败白烧。
+                            self._pm.logger.warning(
+                                "pm_engine",
+                                f"fix SPEC '{fix_spec_name}' 模板落盘失败的 "
+                                f"STATE error 留痕写失败（非阻断）: "
+                                f"{type(werr).__name__}: {werr}",
+                            )
                 # 豁免回补（code-review item ec0c0f2bf16f）：门拦截放行轮的
                 # 豁免位已在上方消费，此处提前 return 意味着放行未兑现（fix
                 # spec 文件未落地）——按 _consume_family_waiver 同款锁内 CAS
@@ -2728,11 +2751,23 @@ class FamilyGovernor:
             # 共同写入口（预算耗尽/升级闸门/评审两族/judge 重跑上限/同因重派
             # 熔断/恢复期 human_alert_callback 均汇聚于此），注册表未覆盖的
             # 信号（桶 0 知情/自愈类等）返回空集、不写该字段——MUST NOT 携带。
-            from core.dashboard.data.adjudication_choices import choices_for
+            try:
+                from core.dashboard.data.adjudication_choices import choices_for
 
-            choices = choices_for(signal_type)
-            if choices:
-                entry["choices"] = list(choices)
+                choices = choices_for(signal_type)
+                if choices:
+                    entry["choices"] = list(choices)
+            except Exception as e:
+                # choices 快照失败不丢告警本体（code-review item d0d0b681ced4，
+                # 对齐 escalation_chain._fallback_write_escalation 同款导入的
+                # fail-open 收口）：dashboard 模块加载故障时 WARNING 留痕后
+                # 不带 choices 字段继续 store.append 落盘告警本体——链失能/
+                # 黑名单/队列满回落等降级态的升级告警对人工不零落盘，链终点
+                # 件也不会被 _endpoint_escalate 按 landed=False 误标拒写。
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"告警 choices 快照失败（缺 choices 字段落盘告警本体）: {e}",
+                )
             # consolidate-alerts-to-ops-page 1.2：叙事生成链退役——告警以
             # 机械文案落盘后零后台派发（不再调度任何调查叙事生成；历史侧车
             # 与 arbiter 报告由读侧合并渲染保留）。facts 仅作链头派发 payload

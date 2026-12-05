@@ -3836,6 +3836,9 @@ export interface UpdateStatusData {
   last_error?: string | null;
   failure_count?: number;
   next_check_after?: string | null;
+  /** 自动检查开关实际配置（update.enabled；与 /api/update/mirror 的 enabled
+   *  同源——mirror 读侧失败时「自动检查」行据此兜底判定禁用态） */
+  enabled?: boolean;
   apply?: UpdateApplyState | null;
   /** running 且最后活动超龄（编排进程疑似被硬杀未收尾）——UI 提示可重触发 */
   apply_stale?: boolean;

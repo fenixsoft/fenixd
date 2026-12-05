@@ -2922,12 +2922,12 @@ class MainTreeStrayWipSweeper:
         if not written:
             return [], "无可登记的认领目录（输入为空或全部为仓库根/空键）"
         prev_payload = self._untracked_persisted_payload
-        self._persist_untracked_registry()
         if self._untracked_persist_suppressed:
             return written, (
                 "认领登记落盘失败（注册表载入遇字节层损坏，进程内禁写；"
                 "详见服务端日志）——内存态已登记、盘上未持久化"
             )
+        self._persist_untracked_registry()
         if self._untracked_persisted_payload == prev_payload:
             # payload 未变化＝写盘被跳过或失败。合法无变化形态仅「盘上已是
             # 同内容」（同秒重登记幂等），按盘上实测判定：

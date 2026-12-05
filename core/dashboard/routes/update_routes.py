@@ -24,16 +24,27 @@ class H18UpdateRoutesMixin:
     """H18 self-update（add-auto-update 3.1，design D7 三路由）。"""
 
     def _api_update_status(self, q: dict) -> None:
-        """GET /api/update/status：读框架级更新状态（缺文件 → never-checked 形态）。"""
+        """GET /api/update/status：读框架级更新状态（缺文件 → never-checked 形态）。
+
+        附带 ``enabled``（update.enabled 实际配置；code-review 4863dab23225）：
+        mirror 读侧失败时前端「自动检查」行以此兜底判定禁用态，不再以
+        mirrorData 是否加载成功为唯一判据。
+        """
         import json as _json
 
         from core.self_update import (
             PROGRESS_PATH,
             STATUS_PATH,
+            load_update_config,
             read_status,
             refresh_live_versions,
         )
 
+        try:
+            enabled = bool(load_update_config().enabled)
+        except Exception:  # noqa: BLE001 — 配置损坏回引擎缺省，logger 留痕
+            logger.exception("update status config read failed")
+            enabled = True  # 引擎缺省 enabled=True（键缺失=启用周期检查）
         st = refresh_live_versions(read_status())
         if not st:
             # never-checked 形态：前端据此渲染「尚未检查」空态而非报错
@@ -44,12 +55,14 @@ class H18UpdateRoutesMixin:
                 "plugins": None,
                 "apply": None,
                 "progress": None,
+                "enabled": enabled,
             })
             return
         self._json({"checked": True, **st,
                     "apply_stale": self._apply_running_stale(st.get("apply") or {}),
                     "progress": self._read_download_progress(
-                        st.get("apply") or {}, PROGRESS_PATH, _json)})
+                        st.get("apply") or {}, PROGRESS_PATH, _json),
+                    "enabled": enabled})
 
     @staticmethod
     def _apply_running_stale(apply_state: dict) -> bool:

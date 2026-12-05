@@ -498,6 +498,51 @@ def _project_hosting_pid(proot: Path) -> int | None:
     return None
 
 
+def _env_hygiene_lines(env: dict) -> list:
+    """dry-run 预演形态的 PATH/HOME 卫生结论行（两行并列，3.3）。
+
+    HOME 结论行（fix-push-credential-env-and-retry-rearm 3.2，与 PATH 结论
+    并列）：捕获源缺 HOME 时以解析器单源取补齐值，三级皆空时显式警示不注入。
+    与 execute 落盘报告形态（_env_hygiene_lines_from_reports）同口径、文案
+    单点维护，防 dry-run 与 execute 结论行漂移。
+    """
+    lines = []
+    missing = sh.path_baseline_missing(env.get("PATH", ""))
+    lines.append(
+        "PATH 卫生：完整（基线目录齐备）"
+        if not missing
+        else f"PATH 卫生：补齐 {'、'.join(missing)}（候选稿头部留痕原因）"
+    )
+    if (env.get("HOME") or "").strip():
+        lines.append("HOME 卫生：完整（捕获源已带 HOME）")
+    else:
+        resolved = sh.resolve_baseline_home(env)
+        lines.append(
+            f"HOME 卫生：补齐 {resolved}（候选稿头部留痕原因）"
+            if resolved
+            else "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
+            "启动后自检将告警，建议人工补 Environment=HOME）"
+        )
+    return lines
+
+
+def _env_hygiene_lines_from_reports(path_report: list, home_report: list) -> list:
+    """execute 落盘形态的 PATH/HOME 卫生结论行（两行并列，3.3）。
+
+    path_report 收集实际追加目录（3.1 基线并集）、home_report 收集实际补齐
+    HOME 值，据此出「完整」/「补齐 <清单>」结论行；与 dry-run 预演形态
+    （_env_hygiene_lines）同口径、文案单点维护。
+    """
+    return [
+        "PATH 卫生：完整（基线目录齐备）"
+        if not path_report
+        else f"PATH 卫生：补齐 {'、'.join(path_report)}（候选稿头部留痕原因）",
+        "HOME 卫生：完整（捕获源已带 HOME）"
+        if not home_report
+        else f"HOME 卫生：补齐 {home_report[0]}（候选稿头部留痕原因）",
+    ]
+
+
 def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
     """① 写 unit 文件与 EnvironmentFile 候选稿（不 enable）。
 
@@ -531,25 +576,9 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
                 healed, _ = sh.apply_path_baseline(sh.filter_session_identity(env))
                 healed, _ = sh.apply_home_baseline(healed)
                 plan.append(_env_summary(healed, sh.project_env_file(proot)))
-                # PATH 卫生结论行（add-dispatch-precheck-true-fallback 3.3）
-                missing = sh.path_baseline_missing(env.get("PATH", ""))
-                plan.append(
-                    "PATH 卫生：完整（基线目录齐备）"
-                    if not missing
-                    else f"PATH 卫生：补齐 {'、'.join(missing)}（候选稿头部留痕原因）"
-                )
-                # HOME 卫生结论行（fix-push-credential-env-and-retry-rearm 3.2，
-                # 与 PATH 结论并列）：捕获源缺 HOME 时以解析器单源取补齐值
-                if (env.get("HOME") or "").strip():
-                    plan.append("HOME 卫生：完整（捕获源已带 HOME）")
-                else:
-                    resolved = sh.resolve_baseline_home(env)
-                    plan.append(
-                        f"HOME 卫生：补齐 {resolved}（候选稿头部留痕原因）"
-                        if resolved
-                        else "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
-                        "启动后自检将告警，建议人工补 Environment=HOME）"
-                    )
+                # PATH/HOME 卫生结论行（add-dispatch-precheck-true-fallback 3.3
+                # 等，两形态文案单点实现在模块级辅助函数）
+                plan.extend(_env_hygiene_lines(env))
         else:
             try:
                 # path_report 收集实际追加目录（3.1 基线并集）、home_report
@@ -561,16 +590,7 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
                     sup_pid, sh.project_env_file(proot),
                     path_report=path_report, home_report=home_report)
                 plan.append(_env_summary(keys, sh.project_env_file(proot)))
-                plan.append(
-                    "PATH 卫生：完整（基线目录齐备）"
-                    if not path_report
-                    else f"PATH 卫生：补齐 {'、'.join(path_report)}（候选稿头部留痕原因）"
-                )
-                plan.append(
-                    "HOME 卫生：完整（捕获源已带 HOME）"
-                    if not home_report
-                    else f"HOME 卫生：补齐 {home_report[0]}（候选稿头部留痕原因）"
-                )
+                plan.extend(_env_hygiene_lines_from_reports(path_report, home_report))
             except sh.SystemdHostingError as e:
                 errors.append(str(e))
     elif sh.project_env_file(proot).exists():
@@ -608,44 +628,21 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
                 healed, _ = sh.apply_home_baseline(healed)
                 plan.append(_env_summary(healed, sh.dashboard_env_file(froot)))
                 # PATH/HOME 卫生结论行与 project 分支并列同口径
-                missing = sh.path_baseline_missing(env.get("PATH", ""))
-                plan.append(
-                    "PATH 卫生：完整（基线目录齐备）"
-                    if not missing
-                    else f"PATH 卫生：补齐 {'、'.join(missing)}（候选稿头部留痕原因）"
-                )
-                if (env.get("HOME") or "").strip():
-                    plan.append("HOME 卫生：完整（捕获源已带 HOME）")
-                else:
-                    resolved = sh.resolve_baseline_home(env)
-                    plan.append(
-                        f"HOME 卫生：补齐 {resolved}（候选稿头部留痕原因）"
-                        if resolved
-                        else "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
-                        "启动后自检将告警，建议人工补 Environment=HOME）"
-                    )
+                plan.extend(_env_hygiene_lines(env))
         else:
             try:
                 # 与 execute project 分支同口径（code-review item 2cd41965c154）：
                 # path_report/home_report 收集实际追加目录/补齐 HOME 值，摘要
-                # 后追加两条卫生结论行——编排日志与 dry-run 预演输出（607-626
-                # 行）对齐，dashboard 侧卫生留痕不因 execute 模式缺席
+                # 后追加两条卫生结论行——编排日志与 dry-run 预演输出
+                # （_env_hygiene_lines）对齐，dashboard 侧卫生留痕不因 execute
+                # 模式缺席
                 path_report: list = []
                 home_report: list = []
                 keys = sh.capture_env_candidate(
                     dash_pid, sh.dashboard_env_file(froot),
                     path_report=path_report, home_report=home_report)
                 plan.append(_env_summary(keys, sh.dashboard_env_file(froot)))
-                plan.append(
-                    "PATH 卫生：完整（基线目录齐备）"
-                    if not path_report
-                    else f"PATH 卫生：补齐 {'、'.join(path_report)}（候选稿头部留痕原因）"
-                )
-                plan.append(
-                    "HOME 卫生：完整（捕获源已带 HOME）"
-                    if not home_report
-                    else f"HOME 卫生：补齐 {home_report[0]}（候选稿头部留痕原因）"
-                )
+                plan.extend(_env_hygiene_lines_from_reports(path_report, home_report))
             except sh.SystemdHostingError as e:
                 errors.append(str(e))
     else:

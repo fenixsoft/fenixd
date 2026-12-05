@@ -44,7 +44,7 @@ export interface HelpHeading {
  * 从 markdown 源文本剥离行内格式为纯文本：图片/链接取锚文本、强调与行内代码
  * 剥标记保留内容。口径对齐 react-markdown 渲染树 nodeText（heading slug 输入）。
  */
-function inlinePlainText(md: string): string {
+export function inlinePlainText(md: string): string {
   return md
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

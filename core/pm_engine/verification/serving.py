@@ -913,9 +913,17 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
             srv, contract, scenarios_path, "fastlane 修复分支"
         )
         if not ok:
-            # 探针失败/origin 改写失败：实例即拆（条目驱逐 + stop），受理段
-            # 按失败 note 放空转对账兜底，不持半死实例进重验。
-            pipeline._evict_spec_serving(spec_name)
+            # 探针失败/origin 改写失败：实例即拆（stop + 缓存条目驱逐），受理段
+            # 按失败 note 放空转对账兜底，不持半死实例进重验。清退走
+            # _retire_cached_instance 而非 _evict_spec_serving（code-review
+            # 25bd047502a9）：后者对带 wt_path 条目一律 _remove_serving_worktree
+            # 强删，本条目 wt_path 正是调用方传入的受理修复 worktree——本体回收
+            # 归受理段清理通道（docstring 口径），与同函数预检/启动失败等
+            # 不动 worktree 的失败分支对齐。
+            _retire_cached_instance(
+                pipeline, spec_name, cache[spec_name], cache,
+                on_fail_note="失败返回", evict=True,
+            )
             return False, False, note
         return True, False, note
     # ── command 型：与 _serve_command_in_worktree 同构（端口注入 + 预检 +
@@ -990,7 +998,13 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
         srv, contract, scenarios_path, "fastlane 修复分支"
     )
     if not ok:
-        pipeline._evict_spec_serving(spec_name)
+        # 同 static 失败分支口径（code-review 25bd047502a9）：清退只 stop
+        # 实例 + 驱逐缓存条目，不动受理修复 worktree 本体（归受理段清理
+        # 通道）——_evict_spec_serving 会经 _remove_serving_worktree 强删。
+        _retire_cached_instance(
+            pipeline, spec_name, cache[spec_name], cache,
+            on_fail_note="失败返回", evict=True,
+        )
         return False, False, note
     return True, False, note
 

@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     # 调用点零改
     from core.dashboard import uidebug_io
     from core.dashboard.serve_common import (
+        DEFAULT_PORT,
         VERIFY_TIMEOUT,
         config_port_candidates,
         dashboard_entry_script,
@@ -165,7 +166,10 @@ def main(argv: list[str] | None = None) -> int:
     tried: list[int] = []
     alive_ports: list[int] = []
     wrapper_failures: list[tuple[int, int, str]] = []
-    for port in config_port_candidates(args.dashboard_port, config_path):
+    # DEFAULT_PORT 以本模块全局显式传入：测试 monkeypatch 本模块属性钉死
+    # 候选链（隔离宿主机常驻 8787 实例），传参补丁才落到链上
+    for port in config_port_candidates(args.dashboard_port, config_path,
+                                       DEFAULT_PORT):
         tried.append(port)
         payload = probe_dashboard(port)
         if payload is None:

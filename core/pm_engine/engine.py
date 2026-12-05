@@ -3097,6 +3097,21 @@ class PMEngine:
         被其它 spec 成功覆盖后门禁「无法证伪即放行」静默放行带未勾任务的 spec。
         快照是同 spec 的持久证据，不随共享文件覆盖而蒸发。
         """
+        # 路径安全守卫（code-review item 4d22d1bfe90d，对齐
+        # _read_fix_impl_result_for_gate 同款守卫）：spec_name 直接拼
+        # .fenix/verify-progress/<名>/ 快照探测路径，含路径分隔符或 '..'
+        # 分量的名字会把读取引到快照目录族之外。不安全名记 WARNING 后
+        # 直接走共享文件兜底（其路径固定、spec 名仅用于 stamp 比对）。
+        from core.pm_engine.verification.serving import _spec_name_path_error
+
+        unsafe_reason = _spec_name_path_error(spec_name)
+        if unsafe_reason:
+            self.logger.warning(
+                "pm_engine",
+                f"impl-result 快照读取跳过（不安全名）'{spec_name}': "
+                f"{unsafe_reason}",
+            )
+            return self._read_implementer_result(spec_name)
         # 1) per-spec 快照优先
         snap_path = (
             self.project_root / ".fenix" / "verify-progress" / spec_name / "impl-result.json"
@@ -3144,6 +3159,21 @@ class PMEngine:
         幂等：已勾选的条目跳过（只增不减）；无 run 产物 / 工作树不干净时
         直接返回（不报错、不产生空 commit）。任何异常由调用方捕获，不阻塞主流程。
         """
+        # 路径安全守卫（code-review item 3be2cf4ea800，对齐
+        # _write_impl_result_snapshot 同款降级形态）：spec_name 直接拼
+        # spec/changes/<名>/tasks.md 回写路径，含路径分隔符或 '..' 分量的
+        # 名字会把下方原子覆写与 _git_commit 引到规格目录之外（门禁侧
+        # parse_tasks_md 已设防，写侧同步设防）。不安全名记 WARNING +
+        # 跳过回写（无写无提交，与快照写失败降级同口径）。
+        from core.pm_engine.verification.serving import _spec_name_path_error
+
+        unsafe_reason = _spec_name_path_error(spec_name)
+        if unsafe_reason:
+            self.logger.warning(
+                "pm_engine",
+                f"任务回写跳过（不安全名）'{spec_name}': {unsafe_reason}",
+            )
+            return
         tasks_path = self.project_root / "spec" / "changes" / spec_name / "tasks.md"
         if not tasks_path.exists():
             self.logger.debug("pm_engine", f"任务回写跳过（无 tasks.md）：{spec_name}")

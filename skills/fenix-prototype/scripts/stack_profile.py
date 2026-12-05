@@ -319,8 +319,11 @@ def extract_css_custom_props(
     files: list[Path] | None = None,
     warnings: list[str] | None = None,
 ) -> tuple[dict[str, str], list[str]]:
-    """提取 :root 级 CSS 自定义属性（less/scss/css 同口径），返回 (tokens, sources)。
+    """提取 CSS 自定义属性（less/scss/css 同口径），返回 (tokens, sources)。
 
+    收集口径是全文件按名称前缀命中即收（含局部/主题覆盖块，如 ``.dark``
+    主题覆盖、组件类内局部 token），不定位 ``:root`` 块：下游勿把主题局部
+    覆盖值当全局基调，整体按「快照、非生效值」解读。
     键名保留原始大小写：CSS 自定义属性名按规范大小写敏感，统一转小写会让
     下游按画像生成 ``var(--xxx)`` 时引用不存在的变量而静默回退；去重另用
     小写键比较。

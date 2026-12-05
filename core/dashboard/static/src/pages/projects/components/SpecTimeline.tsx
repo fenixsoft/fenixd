@@ -709,6 +709,26 @@ function IntegrationVerifyNode({
   );
 }
 
+// 集成验证轮次状态 → 时间轴圆点色（add-integration-verify 4.1）：运行中/排队
+// 蓝、失败红、通过绿、终止橙，unknown 兜底 gray。比照 CHAIN_KIND_META 先例提为
+// 模块级查找表（code-review item 1d868e72849f：原四层嵌套三元违反本文件
+// 「禁止嵌套三元」口径）；键查找 hasOwnProperty 自有键防御（同 chainKindMeta，
+// code-review item 5f9331c7ecae 口径）。
+const IV_ROUND_DOT_COLOR: Record<string, string> = {
+  running: 'blue',
+  queued: 'blue',
+  failed: 'red',
+  passed: 'green',
+  stopped: 'orange',
+};
+
+function ivRoundDotColor(status: string): string {
+  if (Object.prototype.hasOwnProperty.call(IV_ROUND_DOT_COLOR, status)) {
+    return IV_ROUND_DOT_COLOR[status];
+  }
+  return 'gray';
+}
+
 export default function SpecTimeline({
   timeline,
   isMobile,
@@ -810,16 +830,8 @@ export default function SpecTimeline({
         // （urgent 描边同失败 run 语义），其余状态中性磁贴；圆点运行中蓝/
         // 失败红/通过绿/终止橙/排队灰，点击打开轮次弹窗（用户点击手势）
         if (item.kind === 'integration-verify') {
-          const st = String(item.status || '');
-          const dot = st === 'running' || st === 'queued'
-            ? 'blue'
-            : st === 'failed'
-              ? 'red'
-              : st === 'passed'
-                ? 'green'
-                : st === 'stopped' ? 'orange' : 'gray';
           return {
-            color: dot,
+            color: ivRoundDotColor(String(item.status || '')),
             children: <IntegrationVerifyNode {...shared} onOpen={onOpenIntegrationVerify} />,
           };
         }

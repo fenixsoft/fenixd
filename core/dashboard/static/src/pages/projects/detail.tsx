@@ -1332,7 +1332,7 @@ export default function SpecDetailPage() {
           void getSpecDetail(name, spec).then((later) => {
             if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
             applyDetailRef.current(later);
-          });
+          }).catch(() => {});
         }, 5000);
       } else if (resp.installed === false) {
         message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));

@@ -748,6 +748,9 @@ class ArbiterLane:
                 # 探针拦截累计（d488eb0ddbeb）：与在飞 dedup 在返回字上同
                 # 形态，单列供运维读出「派发被车道环境不可用拦住」
                 "preflight_blocked_total": self._preflight_blocked_total,
+                # infra 通道每签名停机计数（harden-arbiter-lane-resilience
+                # 2.1）：与 failure_counts 同款副本导出，读侧免直读私有属性
+                "infra_failure_counts": dict(self._infra_failure_counts),
             }
 
     def _pending_machine_alerts(self) -> Dict[str, dict]:
