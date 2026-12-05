@@ -16,4 +16,4 @@
 
 ## 2. 测试
 
-- [ ] 2.1 tests/test_stray_wip_escalation_claim_closeout.py：覆盖五类用例——文件集全部入库即核销并回填 SHA；部分入库不核销且升级节奏不变；evidence 回提取失败保守跳过；孤儿处置组升级（无文件集）不受影响；已 handled 条目（人工处置在先）不覆写。
+- [x] 2.1 tests/test_stray_wip_escalation_claim_closeout.py：覆盖五类用例——文件集全部入库即核销并回填 SHA；部分入库不核销且升级节奏不变；evidence 回提取失败保守跳过；孤儿处置组升级（无文件集）不受影响；已 handled 条目（人工处置在先）不覆写。
