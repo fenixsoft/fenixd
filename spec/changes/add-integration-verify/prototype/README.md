@@ -7,3 +7,7 @@
 - 数据全部为内联假数据（SPEC 名 add-weekly-report 为虚构示例）。
 - 稳定锚：iv-spec-header、iv-spec-badges、iv-trigger-verify、iv-timeline、iv-node-integration-failed、iv-node-integration-running、iv-modal、iv-modal-meta、iv-modal-vnc、iv-modal-scenarios、iv-modal-logs、iv-modal-footer。
 - 本地伺服：python3 .fenix/bin/proto_serve.py（对外评审地址按用户级约定换 http://home.icyfenix.cn:8787）。
+
+## Revision 2（2026-12-05，用户批注）
+
+「vnc实况默认是展开的，改为点击可以弹出窗口」被用户本人收回：运行轮的 VNC 改回**默认嵌入展开**（弹窗打开节点即见 Windows 桌面实时操作，iv-modal-vnc 为 16:9 嵌入画面），「弹出独立窗口」降为辅助按钮；终态轮保持冻结卡（日志回放）。实现按本原型执行（IntegrationVerifyModal.tsx 同步修订）。

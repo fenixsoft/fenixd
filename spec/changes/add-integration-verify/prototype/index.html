@@ -90,14 +90,30 @@
       if(!w){return;}
       w.document.write(vncPopupDoc(props)); w.document.close();
     };
+    // round2 修订（2026-12-05 用户批注）：运行轮 VNC 默认嵌入展开——点开节点
+    // 即见 Windows 桌面实时操作；弹出独立窗口降为辅助按钮；终态轮保持冻结卡。
+    if (!props.frozen) return h('div',{'data-proto-id':'iv-modal-vnc'},
+      h('div',{style:{position:'relative',width:'100%',aspectRatio:'16/9',maxHeight:480,background:'#000',
+        border:'1px solid '+C.b2,borderRadius:6,display:'flex',alignItems:'center',
+        justifyContent:'center',color:'#81858c',fontSize:12}},
+        h('div',{style:{textAlign:'center'}},
+          h('div',{style:{marginBottom:6}},'noVNC 实况 · '+props.endpoint),
+          h('div',{},'Windows 11 桌面实时画面（时钟与本地时间同步，agent 操作可见）')),
+        h('div',{className:'iv-live-dot',style:{position:'absolute',top:10,left:10}})),
+      h('div',{style:{display:'flex',alignItems:'center',gap:10,marginTop:6}},
+        h('span',{className:'iv-meta tnum'},'VNC 实况 · 端点 '+props.endpoint),
+        h('span',{className:'iv-caption',style:{flex:1}},
+          '实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）'),
+        h(Button,{size:'small',onClick:openWin},'弹出独立窗口'))
+    );
     return h('div',{'data-proto-id':'iv-modal-vnc',
         style:{display:'flex',alignItems:'center',gap:10,border:'1px solid '+C.b2,borderRadius:6,
           padding:'8px 12px',background:C.bgSoft}},
       h('span',{className:'iv-live-dot'}),
       h('span',{className:'iv-meta tnum'},'VNC 实况 · 端点 '+props.endpoint),
       h('span',{className:'iv-caption',style:{flex:1}},
-        props.frozen?'已冻结 · 末帧与日志回放，弹窗查看':'默认收起 · 点击弹出独立实况窗口（noVNC 同源反代）'),
-      h(Button,{size:'small',onClick:openWin},'弹出实况窗口')
+        props.frozen?'已冻结 · 末帧与日志回放，弹窗查看':'实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）'),
+      h(Button,{size:'small',onClick:openWin},props.frozen?'打开日志回放':'弹出独立窗口')
     );
   }
 

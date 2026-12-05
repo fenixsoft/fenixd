@@ -57,7 +57,8 @@ function RoundStatusTag({ status }: { status: string }) {
   );
 }
 
-// VNC 实况入口卡（round1 批注：默认收起、点击弹独立窗口；失败/终止轮=已冻结）
+// VNC 实况（round2 修订：运行轮默认嵌入展开——时间轴节点点开即见 Windows
+// 桌面实时操作，另留弹出独立窗口按钮；失败/终止轮=已冻结，日志回放取证）
 function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
   const intl = useIntl();
   const [blocked, setBlocked] = useState(false);
@@ -70,6 +71,45 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
     const w = window.open(url, 'ivvnc', 'width=960,height=620');
     setBlocked(!w);
   };
+  const endpointLabel = round.endpoint || '-';
+  if (!frozen) {
+    return (
+      <div data-proto-id="iv-modal-vnc">
+        <iframe
+          title={`VNC Live · ${endpointLabel}`}
+          src={`/api/playgroup/viewer/${encodeURIComponent(endpointLabel)}/`}
+          style={{
+            display: 'block', width: '100%', aspectRatio: '16 / 9',
+            maxHeight: 480, border: '1px solid var(--fenix-hairline)',
+            borderRadius: 6, background: '#000',
+          }}
+        />
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10,
+          marginTop: 6, flexWrap: 'wrap',
+        }}>
+          <span style={{
+            display: 'inline-block', width: 6, height: 6, borderRadius: 999,
+            background: '#ec1313',
+          }} />
+          <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
+            {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: endpointLabel })}
+          </span>
+          <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
+            {intl.formatMessage({ id: 'projects.iv.vnc.embeddedHint' })}
+          </span>
+          <Button size="small" onClick={openWindow}>
+            {intl.formatMessage({ id: 'projects.iv.vnc.expand' })}
+          </Button>
+          {blocked && (
+            <Typography.Text type="warning" style={{ fontSize: 12 }}>
+              {intl.formatMessage({ id: 'projects.iv.vnc.popupBlocked' })}
+            </Typography.Text>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-proto-id="iv-modal-vnc"
