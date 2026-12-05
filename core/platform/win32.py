@@ -399,7 +399,8 @@ def _registry_put(pid: int, job_handle, start_token: Optional[int] = None) -> No
         _JOB_REGISTRY[int(pid)] = (job_handle, start_token)
         crowded = len(_JOB_REGISTRY) - _JOB_PRUNE_FLOOR >= _JOB_PRUNE_THRESHOLD
     if crowded:
-        # 锁外清扫（逐条探活在登记临界区外做，不拉长 pop-first 竞争面）。
+        # 锁外清扫（_registry_prune_dead 临界区内只快照，逐条探活在锁外做，
+        # 不拉长 spawn/pop 路径的等待面）。
         _registry_prune_dead()
 
 
@@ -415,17 +416,32 @@ def _registry_prune_dead() -> int:
     KILL_ON_JOB_CLOSE 收口残余孙辈，与自然退出收尾 _reap_job_registry
     同缝；True（存活，含 pid 被复用误挂旧条目形态）与探活异常一律保守
     保留，不碰 daemon 死亡联动兜底。返回摘除条数（debug 留痕用）。
+
+    三段执行：锁内只快照 pid→条目值（psutil/OpenProcess 逐条探活耗时与
+    表长成正比，持锁做会拉长 spawn (_registry_put) 与击杀/收尾
+    (_registry_pop) 路径的等待窗口）→ 锁外逐条探活 → 摘除经单锁窗口
+    核验快照条目仍在位且同值才 pop（与 _registry_pop 同款 pop-first 单点
+    语义：与自然退出收尾/击杀路径并发时后到者拿 None 跳过，不双关句柄；
+    值失配＝探活判死后条目已被同 pid 新 spawn 覆盖——PID 复用窗口，误摘
+    并关句柄会 KILL_ON_JOB_CLOSE 整树误杀无关新 occupant，故不碰）。
     """
     global _JOB_PRUNE_FLOOR
     pruned = 0
     with _JOB_LOCK:
-        dead = [p for p in _JOB_REGISTRY if not _pid_alive(p)]
-        for pid in dead:
-            entry = _JOB_REGISTRY.pop(pid, None)
-            if entry is None:  # 与自然退出收尾/击杀路径并发，已被 pop-first 摘走
+        snapshot = dict(_JOB_REGISTRY)
+    dead = [pid for pid in snapshot if not _pid_alive(pid)]
+    for pid in dead:
+        snap_entry = snapshot[pid]
+        with _JOB_LOCK:
+            cur = _JOB_REGISTRY.get(pid)
+            if cur is None or cur != snap_entry:
+                # None：与自然退出收尾/击杀路径并发，已被 pop-first 摘走；
+                # 值失配：条目已被同 pid 新 spawn 覆盖（PID 复用窗口）。
                 continue
-            _k32().CloseHandle(entry[0])
-            pruned += 1
+            del _JOB_REGISTRY[pid]
+        _k32().CloseHandle(cur[0])
+        pruned += 1
+    with _JOB_LOCK:
         remaining = len(_JOB_REGISTRY)
         _JOB_PRUNE_FLOOR = remaining
     if pruned:
