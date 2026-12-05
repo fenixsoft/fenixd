@@ -39,7 +39,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from core.admin_store import DISPOSITION
+from core.admin_store import AGING_ACTOR, DISPOSITION
 from core.config import ConfigLoader
 from core.timelib import parse_ts
 
@@ -49,8 +49,11 @@ LOG_CHANNEL = "admin_auto_exec"
 # 自动执行处置留痕 actor（任务书 2.2：留痕与人工同构，仅 actor 不同）
 AUTO_POLICY_ACTOR = "auto-policy"
 # 老化升级活动记录 actor（2.3：只做可见性不执行动作；独立 actor 使连续
-# auto-exec 计数走查中性跳过，不误计也不误重置）
-AGING_ACTOR = "aging-watch"
+# auto-exec 计数走查中性跳过，不误计也不误重置）。evo-alert-disposition-
+# closure-linkage 1.1：单源收编至上方 from core.admin_store import AGING_ACTOR
+# （mark_handled 的 disposition-aging 放宽面与 aging 痕迹闭合共用同一判别
+# 常量，防字面量漂移）；本模块命名空间仍导出同名符号（tests 与引擎内引用
+# 面 `from core.admin_auto_exec import AGING_ACTOR` 兼容不变）。
 
 # severity 排序（判据③「共存更高严重度」；与 admin_alerts._summary_from_
 # unhandled 同一张表语义，此处独立字面量避免读层反向依赖）
@@ -61,6 +64,11 @@ _SEVERITY_RANK = {"critical": 3, "major": 2, "minor": 1}
 # 永不熔断，被永久拦截的可逆档告警无老化升级可见性——按 alert_id 记连续
 # skipped 轮数，达阈值放行 _maybe_aging_escalate 的可逆档老化记录）
 _EXECUTOR_SKIPPED_ROUNDS = 3
+
+# STATE 状态表按轮缓存的「未装配」哨兵（evo-alert-disposition-closure-
+# linkage 2.2：终态预检的快照生命周期 = 单个扫描轮，scan_once 轮首复位；
+# None = 读失败缓存、本轮按「无法确认」处理不重试重读）
+_SPECS_CACHE_UNSET = object()
 
 # ── 推荐文本正向提及匹配 ────────────────────────────────────────────
 # 否定语境词表（specs/adjudication-auto-exec：「不推荐/不选/勿选/不作为」
@@ -294,6 +302,9 @@ class AdminAutoExecEngine:
         # 执行器连续 skipped 记忆（item bc6ee272d49d）：skipped 出口零留痕，
         # 持续 skipped 的可逆档告警需据此放行老化升级可见性
         self._executor_skipped_streak: dict = {}
+        # STATE 状态表按轮快照（evo-alert-disposition-closure-linkage 2.2：
+        # 终态预检消费；scan_once 轮首复位，轮内逐告警零重复解析）
+        self._specs_cache = _SPECS_CACHE_UNSET
 
     # ── 生命周期 ────────────────────────────────────────────────────
 
@@ -363,6 +374,8 @@ class AdminAutoExecEngine:
                 )
             return 0
         self._disabled_logged = False
+        # 轮首失效 STATE 快照缓存（2.2 终态预检的按轮生命周期）
+        self._specs_cache = _SPECS_CACHE_UNSET
         try:
             records = self.store.read_all()
         except Exception as e:  # noqa: BLE001 — 读失败整轮放弃
@@ -884,6 +897,44 @@ class AdminAutoExecEngine:
         )
         return False
 
+    def _specs_snapshot(self):
+        """STATE 状态表按轮快照（终态预检消费；读失败缓存 None）。
+
+        scan_once 轮首复位（_SPECS_CACHE_UNSET 哨兵），轮内逐告警共享同一
+        次解析结果——终态预检在升级候选在场时才触发，频次受既有扫描节拍
+        约束（design 风险对策），不新增常态读盘。
+        """
+        if self._specs_cache is _SPECS_CACHE_UNSET:
+            try:
+                from core.dashboard.data.state import parse_state
+
+                self._specs_cache = parse_state(self.project_root)
+            except Exception:  # noqa: BLE001 — 读失败按「无法确认」保守处理
+                self._specs_cache = None
+        return self._specs_cache
+
+    def _spec_status_terminal(self, spec) -> bool:
+        """主体 spec 终态预检（evo-alert-disposition-closure-linkage 2.2/R4）。
+
+        返回 True = 主体已终态（done/pushed，TERMINAL_SPEC_STATUSES 同口径）
+        ——调用方跳过升级；False = 未终态或无法确认（spec 缺失/None/global/
+        不在状态表/STATE 读取失败）——保守维持既有升级行为，不误跳过
+        （「无法确认即升级」与 auto-exec 引擎 fail-open 纪律同向：误跳过的
+        代价是吞掉真告警的可见性，误升级的代价只是多一条留痕）。
+        """
+        name = str(spec or "")
+        if not name or name == "global":
+            return False  # daemon 级/无主体：无法确认终态
+        specs = self._specs_snapshot()
+        if not specs:
+            return False
+        entry = specs.get(name)
+        if not isinstance(entry, dict):
+            return False  # spec 不在状态表：无法确认终态
+        from core.alert_lifecycle import TERMINAL_SPEC_STATUSES
+
+        return str(entry.get("status") or "") in TERMINAL_SPEC_STATUSES
+
     # ── 2.3：human-only 档老化升级 ──────────────────────────────────
 
     def _maybe_aging_escalate(self, rec, cfg, records) -> None:
@@ -913,6 +964,36 @@ class AdminAutoExecEngine:
         )
 
         tier = choice_risk_tier(choice)
+        # evo-alert-disposition-closure-linkage 2.2（R4）：主体 spec 存在性/
+        # 终态预检（年龄计算前）——主体已终态即跳过升级（aging 可见性对已
+        # 终态主体失去意义：pending 无法再被人工处置为有效动作），并静默
+        # 闭合本告警名下 aging 派生的未处理 DISPOSITION 痕迹（写
+        # close_cause=CLOSED_BY_TERMINAL_SPEC 留痕；幂等，重复轮次零写回）。
+        # MUST NOT 关闭源 escalation/signal——源告警是否仍需人工判断不由
+        # 主体终态单独决定。spec 缺失/None/global/STATE 不可读视为「无法
+        # 确认」，维持既有升级行为不误跳过。
+        alert_id = str(rec.get("id") or "")
+        if self._spec_status_terminal(rec.get("spec")):
+            try:
+                closed = self.store.close_aging_disposition_traces(
+                    alert_id,
+                    f"主体 spec {rec.get('spec')} 已终态，跳过老化升级并闭合 "
+                    "aging 痕迹（源告警不动，留人工判断）",
+                )
+            except Exception as e:  # noqa: BLE001 — 痕迹闭合失败不影响跳过
+                closed = 0
+                self.logger.warning(
+                    LOG_CHANNEL,
+                    f"aging 痕迹闭合失败 alert={alert_id}: "
+                    f"{type(e).__name__}: {e}",
+                )
+            if closed:
+                self.logger.info(
+                    LOG_CHANNEL,
+                    f"主体 spec 已终态，闭合告警 {alert_id} 名下 aging 痕迹 "
+                    f"{closed} 条（源告警不动）",
+                )
+            return
         created = parse_alert_time(rec.get("created"))
         if created is None:
             return
@@ -929,7 +1010,6 @@ class AdminAutoExecEngine:
             level, minutes, severity = "warning", warn, "major"
         else:
             return
-        alert_id = str(rec.get("id") or "")
         if tier == RISK_TIER_REVERSIBLE:
             # 可逆档由 grace 窗自动执行语义负责，不走老化升级；但自动执行
             # 通道对该告警「实际不可达成」时该语义失效（永不被自动执行、
