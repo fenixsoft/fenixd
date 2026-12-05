@@ -176,7 +176,7 @@ export default function IntegrationVerifyModal({
   if (!round) return null;
   const status = data?.status || 'running';
   const isActive = status === 'queued' || status === 'running';
-  const isFrozen = status === 'failed' || status === 'stopped';
+  const isFrozen = status !== 'queued' && status !== 'running';
   const scenarios = data?.scenarios || [];
   const verdicts = data?.verdicts || [];
   const verdictByNo = new Map<number, { status: string; note?: string; ts?: string }>();

@@ -9,7 +9,7 @@ import { PageTitleBar } from '@/components/PageTitleBar';
 // 形态使切档零 React 参与即时生效，同名局部常量保持既有消费点字面不变）。
 const OV_HAIRLINE = 'var(--fenix-hairline)';
 const OV_TEXT_TERTIARY = 'var(--fenix-ov-text-tertiary)';
-import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Popconfirm, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Popconfirm, Popover, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
 import { CloseOutlined, DownOutlined, ExclamationCircleFilled, InfoCircleFilled } from '@ant-design/icons';
 import { DshNewSessionButton } from '@/components/DshNewSessionButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -58,7 +58,7 @@ import { OutlinedTag } from '@/components/StatusTag';
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 告警裁决交互共享 hook + 执行按钮（与 overview AlertBanner 同源，
 // code-review item f86171cc149d）
-import { AlertAdjudicationExec, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, AlertPayloadEditor, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 // 告警严重度标签/配色走告警展示单源（code-review item a6db9e33af09：本地副本
 // 缺 warning 键与单源漂移，warning 告警在本页误渲染灰色标签）
 import { SEV_COLOR, SEV_LABEL } from '@/components/alert-shared';
@@ -1325,6 +1325,15 @@ export default function SpecDetailPage() {
         // 不经新闭包 applyDetail 写入新页 state
         if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
         applyDetailRef.current(fresh);
+        // 轮次台账落盘异步于受理响应（daemon 消费信号 → 开轮写 <n>.json），
+        // 紧随其后的首轮刷新可能早于台账创建而看不到新轮节点；延时补一次
+        window.setTimeout(() => {
+          if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
+          void getSpecDetail(name, spec).then((later) => {
+            if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
+            applyDetailRef.current(later);
+          });
+        }, 5000);
       } else if (resp.installed === false) {
         message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));
       } else {
@@ -1976,15 +1985,32 @@ export default function SpecDetailPage() {
                             disabled={resolving}
                             options={(a.choices || []).map((c) => ({ value: c.id, label: c.label, title: c.desc }))}
                           />
-                          <Input
-                            size="small"
-                            style={{ width: 200, flex: '1 1 160px' }}
-                            maxLength={200}
-                            placeholder={intl.formatMessage({ id: 'projects.detail.placeholder.dispositionBasis' })}
-                            value={selNote}
-                            onChange={(e) => setAlertNotes((m) => ({ ...m, [a.id]: e.target.value }))}
-                            disabled={resolving}
-                          />
+                          {payloadNeedsEditor(selChoice) ? (
+                            /* requires_payload 选项（revise_scenario_reverify）
+                               以载荷编辑器替换 basis 输入（maxLength=200 会截断
+                               JSON 载荷；问题2：过去手写 JSON 点执行才被后端
+                               400，现预填模板+内联校验+执行门禁） */
+                            <Popover
+                              title={intl.formatMessage({ id: 'ops.alerts.payloadTitle' })}
+                              trigger="click"
+                              content={<AlertPayloadEditor alert={a} adj={adj} />}
+                            >
+                              <Button size="small">
+                                {intl.formatMessage({ id: 'ops.alerts.payload' })}
+                                {selNote ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
+                              </Button>
+                            </Popover>
+                          ) : (
+                            <Input
+                              size="small"
+                              style={{ width: 200, flex: '1 1 160px' }}
+                              maxLength={200}
+                              placeholder={intl.formatMessage({ id: 'projects.detail.placeholder.dispositionBasis' })}
+                              value={selNote}
+                              onChange={(e) => setAlertNotes((m) => ({ ...m, [a.id]: e.target.value }))}
+                              disabled={resolving}
+                            />
+                          )}
                           <AlertAdjudicationExec
                             alert={a}
                             adj={adj}
