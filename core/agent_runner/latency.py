@@ -43,6 +43,27 @@ STALL_ROUND_WARN_SECONDS = 120.0
 STALL_ROUND_ESCALATE_SECONDS = 300.0
 
 
+# 60~120 秒旁路计数区间（evo-add-run-stall-budget-warning 1.2）：该区间轮
+# 在调用点（runner.py 逐轮段 grade_counts 累加处）旁路计入 info 计数——
+# **不进** classify_round_stall 分级（既有 streak 口径遇 ≤120s 样本重置、
+# 连续 ≥2 轮打 warning，只服务 120s 以上分级；若把 60~120s 样本放进分级
+# 入口，60~120s 连续样本会把既有「孤立 120~300s 轮」的 streak 续上、产生
+# 既有语义外的逐轮 warning 行），且保持无逐轮事件行。下界即统计线
+# LATENCY_STALL_SECONDS、上界即期内告警线 STALL_ROUND_WARN_SECONDS——
+# 同值不同义常量组「禁止合并/互相改写」的既有约束不变，下方函数仅做区间
+# 引用判定，不重声明、不改写任一线。
+def in_round_stall_info_band(round_seconds: float) -> bool:
+    """单轮样本是否落在 60~120s 旁路计数区间（evo-add-run-stall-budget-warning 1.2）。
+
+    区间语义：``STALL_ROUND_WARN_SECONDS >= round_seconds >
+    LATENCY_STALL_SECONDS``（含 120 上界、不含 60 下界——恰 60.0s 不超统计
+    线不计，与 stalls/总秒求和的严格比较口径一致）。调用点命中 →
+    ``grade_counts["info"] += 1``、无逐轮事件行；MUST NOT 把区间内样本喂给
+    classify_round_stall（防 streak 语义外扩，见上方区间注记）。
+    """
+    return STALL_ROUND_WARN_SECONDS >= round_seconds > LATENCY_STALL_SECONDS
+
+
 def classify_round_stall(streak: int, round_seconds: float) -> str:
     """单轮停滞信号分级纯函数（evo-api-stall-signal-grading 1.1）。
 
@@ -261,7 +282,10 @@ def format_latency_summary(run_id: str, stats: dict, grade_counts: dict | None =
     warning-escalated 两级信号，info 桶为降级只计数的孤立单轮）；传入时在
     行尾追加 ``, warning=N info=M``（既有 stalls>60s 口径不变；不传则行形态
     与历史逐字节一致——bin/analyze_run_latency.py 等无分级上下文的调用方
-    零改动）。
+    零改动）。info 桶口径扩容（evo-add-run-stall-budget-warning 1.2）：
+    自此同时容纳「孤立单轮 120~300s」与「60~120s 旁路计数轮」（后者无逐轮
+    事件行，见 in_round_stall_info_band）两种形态，汇总行消费方按总量读、
+    不区分形态。
 
     ``stall_total``/``stall_bytes``（evo-add-api-stall-request-detail 1.5）：
     stats 字典携带 ``latency_stall_total_seconds``（停滞合计秒）/

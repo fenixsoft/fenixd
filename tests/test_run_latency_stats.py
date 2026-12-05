@@ -723,14 +723,16 @@ class TestStallRoundWarn:
     def test_stats_unchanged_by_grading(self, tmp_path):
         """纯读侧：分级落日志不改变 stats——与纯函数对同一事件序列的计算
         逐字段一致（样本序列未被告警/分级改变）；汇总行附分级计数
-        warning=0 info=1（孤立 251.1s 单轮降级 info）。"""
+        warning=0 info=2（孤立 251.1s 单轮降级 info；119.9s 轮自
+        evo-add-run-stall-budget-warning 1.2 起落入 60~120s 旁路计数区间，
+        仍静默无逐轮事件行但计入 info 计数）。"""
         proot = tmp_path / "proj"
         runner = self._make_runner(proot)
         rec = _RecordingLogger()
         runner.logger = rec
         events = [
             {"type": "tool_result", "timestamp": 0.0},
-            {"type": "assistant", "timestamp": 119.9},   # ≤120s：静默
+            {"type": "assistant", "timestamp": 119.9},   # ≤120s：旁路计数 info、无事件行
             {"type": "tool_result", "timestamp": 1000.0},
             {"type": "assistant", "timestamp": 1251.1},  # 251.1s：孤立单轮 → info
         ]
@@ -740,21 +742,22 @@ class TestStallRoundWarn:
         with mock.patch.object(rmod, "subprocess", fake_ns):
             with pytest.raises(RuntimeError) as cm:
                 runner._run_agent("prompt", proot, "impl-stall-pure-1")
-        # 无 WARNING；恰一条 info 级分级日志，序数为第 2 个有效样本
+        # 无 WARNING；仅 251.1s 孤立单轮产生一条 info 级分级日志（119.9s
+        # 轮保持零事件行），序数为第 2 个有效样本
         assert self._stall_warns(rec) == []
         infos = self._stall_infos(rec)
         assert len(infos) == 1
         assert infos[0][0][2]["latency_round"] == 2
         assert infos[0][0][2]["grade"] == "info"
         # run 末摘要与纯函数结果逐字段一致（拼入 error 上下文的同一文本，
-        # 行尾附分级计数 warning=0 info=1）。evo-add-api-stall-request-
+        # 行尾附分级计数 warning=0 info=2）。evo-add-api-stall-request-
         # detail 1.5：run 侧 stats 在收尾块附着 latency_stall_bytes_total
         # （停滞轮 request_bytes 求和），汇总行于 stalls 段后、分级计数段
         # 前追加 stall_bytes 段——纯函数既有键不变，expected 补同一附着键
         # 即复现行内位置（逐字段一致断言意图不变）。
         expected["latency_stall_bytes_total"] = 171.0
         expected_text = format_latency_summary(
-            "impl-stall-pure-1", expected, {"warning": 0, "info": 1})
+            "impl-stall-pure-1", expected, {"warning": 0, "info": 2})
         assert f" | latency: {expected_text}" in str(cm.value)
 
 
