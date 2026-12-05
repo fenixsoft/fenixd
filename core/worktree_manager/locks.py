@@ -443,6 +443,33 @@ class G3LockMixin:
         self._proc_scan_cache[cache_key] = (now + PROCESS_SCAN_CACHE_SECONDS, alive)
         return alive
 
+    def _base_dir_leaf(self) -> str:
+        """worktree 基目录末段目录名（slug 守卫，code-review item 5d78cd7f95e0）。
+
+        _pgrep_spec_process / _worktree_has_live_process 的 pgrep pattern 与
+        _kill_worktree_strays 的 cmdline token 原硬编码字面 ``worktrees/``，
+        而 worktree.base_dir 可配置（fenixd.py 缺省 ``.claude/worktrees``，
+        state_machine.py 亦可注入任意路径）——末段不叫 worktrees 时字面匹配
+        恒落空（cmdline 归属判活只剩 run 流新鲜度兜底，残留清扫只剩 cwd
+        分支），且无告警提示该耦合。改为按 self.base_dir 真实末段拼装：
+        末段非空且属 slug 词表（[A-Za-z0-9._-]，单源
+        _pgrep_name_in_slug_whitelist）才采用；否则回落 ``worktrees``（与
+        旧字面行为一致）并 WARNING 留痕——词表外目录名拼入 pgrep pattern
+        须转义，其反斜杠形在 POSIX ERE 中语义未定义，守卫依据与
+        _pgrep_spec_process 的 spec 名白名单同源。
+        """
+        leaf = os.path.basename(os.path.normpath(str(self.base_dir)))
+        if _pgrep_name_in_slug_whitelist(leaf):
+            return leaf
+        self.logger.warning(
+            "worktree_manager",
+            f"worktree.base_dir '{self.base_dir}' leaf segment is empty or "
+            "outside slug whitelist [A-Za-z0-9._-]; pgrep/stray-sweep "
+            "cmdline matching falls back to literal 'worktrees/' "
+            "(code-review item 5d78cd7f95e0)",
+        )
+        return "worktrees"
+
     def _pgrep_spec_process(
         self, spec_name: str, prefixes: tuple[str, ...] = ("impl", "verify"),
     ) -> bool:
@@ -490,8 +517,12 @@ class G3LockMixin:
             # 转义，其余字符原样按字面放入，pattern 不含 POSIX 未定义形态，
             # 跨 ERE 引擎（glibc/busybox pgrep）语义自洽。
             escaped = spec_name.replace(".", r"\.")
+            # 基目录末段动态拼装（code-review item 5d78cd7f95e0）：不再
+            # 硬编码 worktrees/ 字面，base_dir 配置改名后匹配不静默降级；
+            # 末段同为 slug 词表，「.」同款转义纪律
+            base_leaf = self._base_dir_leaf().replace(".", r"\.")
             pattern = (
-                f"worktrees/{prefix}-{escaped}"
+                f"{base_leaf}/{prefix}-{escaped}"
                 f"-[[:digit:]]+([/[:space:]\"']|$)"
             )
             try:
@@ -624,7 +655,10 @@ class G3LockMixin:
         # 是 ERE 特殊字符需转义，其余字符原样按字面放入，pattern 不含 POSIX
         # 未定义形态，跨 ERE 引擎（glibc/busybox pgrep）语义自洽。
         escaped = wt_name.replace(".", r"\.")
-        pattern = f"worktrees/{escaped}([/[:space:]\"']|$)"
+        # 基目录末段动态拼装（code-review item 5d78cd7f95e0），理由与
+        # _pgrep_spec_process 同款；「.」转义纪律同上
+        base_leaf = self._base_dir_leaf().replace(".", r"\.")
+        pattern = f"{base_leaf}/{escaped}([/[:space:]\"']|$)"
         try:
             res = subprocess.run(
                 ["pgrep", "-f", pattern],
@@ -692,7 +726,10 @@ class G3LockMixin:
         日志按 cmdline/cwd 归因分组，便于事后排查误杀/漏杀。
         """
         me = os.getpid()
-        token = f"worktrees/{wt_name}"
+        # 基目录末段动态拼装（code-review item 5d78cd7f95e0），不再硬编码
+        # worktrees/ 字面；token 为纯字面串（下游 Python re 消费点各自
+        # re.escape），无需 pgrep 侧的「.」转义
+        token = f"{self._base_dir_leaf()}/{wt_name}"
         # token 的 realpath 归一形态（与 _pid_in_project_worktrees 的
         # base_real 同范式），供 cwd 归一后按目录边界精确归属
         token_real = os.path.realpath(os.path.join(str(self.base_dir), wt_name))
