@@ -3432,6 +3432,7 @@ from .admin_stray_wip import (  # noqa: F401
     _exec_archive_untracked_stray,
     _exec_ignore_untracked_stray,
     _exec_delete_untracked_stray,
+    _exec_claim_register_untracked_stray,
 )
 
 
@@ -3593,6 +3594,12 @@ def execute_adjudication_choice(project_root, spec: str, choice_id: str,
             # evo-stray-untracked-escalation 3.1：untracked 散件文件删除
             # （destructive，仅普通文件；绑定白名单同款收口，零 git 写）。
             r = _exec_delete_untracked_stray(project_root, note, sig)
+        elif action == "claim_register_untracked_stray":
+            # evo-untracked-stray-content-claim 1.3：untracked 散件认领·登记
+            # 白名单（registry claimed_dirs 分区；零 git 写、零 .gitignore
+            # 追加、不触碰文件本体；绑定白名单同款收口，resolve_note 回填
+            # registry 变更详情）。
+            r = _exec_claim_register_untracked_stray(project_root, note, sig)
         else:
             r = {"ok": False, "steps": [],
                  "error": f"注册表 action '{action}' 无执行器映射"}
