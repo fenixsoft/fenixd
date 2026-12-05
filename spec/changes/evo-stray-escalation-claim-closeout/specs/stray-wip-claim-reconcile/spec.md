@@ -16,6 +16,11 @@
 - **WHEN** 文件集任一未入库、evidence 回提取失败、或非 git 仓库
 - **THEN** 条目保持原状，升级节奏与人工出口零变化
 
+#### Scenario: 已处置条目不覆写
+
+- **WHEN** 升级条目已 handled=True（人工处置或既有处理记录在先）
+- **THEN** 不覆写既有 handled 族字段、不重复核销
+
 ### Requirement: 存量升级条目回填
 
 旧形态无结构化指纹字段的 escalation 条目按 evidence 回提取参与同一探测，失败保守跳过。
