@@ -714,13 +714,14 @@ class TestUntrackedClaimExecutor(unittest.TestCase):
         self.assertTrue((repo / self.STRAYS[0]).exists())
 
     def test_escalation_choices_registered(self):
-        """升级桶登记三裁决（注册表单源）：id/action 齐备、删除项 destructive、
-        全部 spec_scoped=False（全局信号硬约束）。"""
+        """升级桶登记认领裁决（注册表单源）：id/action 齐备、删除项
+        destructive、全部 spec_scoped=False（全局信号硬约束）；
+        evo-untracked-stray-content-claim 1.2 扩容收编认领·登记白名单。"""
         by_id = {c["id"]: c for c in choices_for(_UNTRACKED_ESCALATED)}
         self.assertEqual(
             sorted(by_id),
-            ["archive_untracked_stray", "delete_untracked_stray",
-             "ignore_untracked_stray"],
+            ["archive_untracked_stray", "claim_register_untracked_stray",
+             "delete_untracked_stray", "ignore_untracked_stray"],
         )
         for c in by_id.values():
             self.assertTrue(c["label"].strip() and c["desc"].strip())
@@ -729,6 +730,9 @@ class TestUntrackedClaimExecutor(unittest.TestCase):
         self.assertTrue(by_id["delete_untracked_stray"].get("destructive") is True)
         self.assertFalse(by_id["archive_untracked_stray"].get("destructive", False))
         self.assertFalse(by_id["ignore_untracked_stray"].get("destructive", False))
+        self.assertFalse(
+            by_id["claim_register_untracked_stray"].get("destructive", False)
+        )
 
 
 if __name__ == "__main__":

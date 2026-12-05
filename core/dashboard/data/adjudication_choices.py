@@ -220,10 +220,11 @@ _UNTRACK_STRAY_WIP = {
     "risk_tier": "state-advance",
 }
 
-# evo-stray-untracked-escalation 3.2：untracked 散件认领三裁决（全局信号，
+# evo-stray-untracked-escalation 3.2：untracked 散件认领裁决（全局信号，
 # spec 恒 None）。tracked 桶的 commit/untrack 不可复用：git rm --cached 对
 # untracked 路径无语义、git add/commit 会把散件转正式 tracked 内容——认领
-# 语义是「显式归档 / 补 ignore / 删除」三选一。spec_scoped=False 硬约束同款
+# 语义是「显式归档 / 补 ignore / 删除 / 认领登记」四选一（登记为
+# evo-untracked-stray-content-claim 1.2 增补）。spec_scoped=False 硬约束同款
 # （全局信号守卫拒 spec_scoped 选项）；执行端 signal_type 绑定白名单双保险
 # （admin_actions.UNTRACKED_CLAIM_SIGNAL_TYPES 仅收录 maintree_untracked_stray_
 # escalated，姊妹 info 信号与 tracked 桶信号拒绝、零 git 写零文件触碰，
@@ -263,6 +264,31 @@ _DELETE_UNTRACKED_STRAY = {
     # 拦自动执行引擎，删除对象限信号清单内普通文件；与 abandon 档位差异
     # （spec 状态机终局弃单、不可归约）见排除集常量处注释。
     "risk_tier": "terminal",
+}
+
+# evo-untracked-stray-content-claim 1.2：认领·登记白名单（第四裁决，全局信号）。
+# 既有三裁决对内容型散件全部错配（proposal 实证）：归档对持续创作无效
+# （fenixd-website articles/ 归档后次日同路径再现且内容增长）、ignore 方向性
+# 错误（把正被创作的内容资产脱库）、删除不可逆。认领登记＝人工对主树目录
+# 的归属声明：清单内散件按「最浅全 untracked 祖先目录」推导目录前缀集登记
+# 进 stray_wip registry claimed_dirs 分区（零 git 写、零 .gitignore 追加、
+# 不触碰文件本体），登记后同路径前缀退出 untracked 盘点信号面；撤销＝人工
+# 编辑 registry 文件删除条目（resolve_note 留痕可回溯）。仅接 escalated
+# 通道——first_sight/stale 姊妹 info 信号维持只告警设计（收录即降噪破防的
+# 既定注记不破）。
+_CLAIM_REGISTER_UNTRACKED_STRAY = {
+    "id": "claim_register_untracked_stray",
+    "label": "认领·登记白名单",
+    "desc": "把信号清单内 untracked 散件按「最浅全 untracked 祖先目录」推导"
+            "目录前缀集，登记进 stray_wip registry claimed_dirs 认领分区"
+            "（零 git 写、零 .gitignore 追加、不触碰文件本体），登记后同路径"
+            "退出 untracked 盘点信号面；散文件无 untracked 祖先时登记该文件"
+            "路径本身，不会 claim 到含 tracked 内容的祖先目录或仓库根",
+    "action": "claim_register_untracked_stray",
+    "spec_scoped": False,
+    # 认领过宽会遮蔽真实无主散件（依赖人工归属判断）；registry 条目载
+    # claimed_by/claimed_at 可审计、删条目可撤销（非终局，非 destructive）
+    "risk_tier": "state-advance",
 }
 
 _ADJUDICATION_REGISTRY: dict = {
@@ -563,11 +589,13 @@ _ADJUDICATION_REGISTRY: dict = {
     # ── 主树 untracked 散件滞留升级族（evo-stray-untracked-escalation 3.2）──
     # 全局信号（spec 恒 None，stray_wip 第二档升级发射）。姊妹 info 信号
     # maintree_untracked_stray_stale 维持无桶（只告警不处置）——本桶仅登记
-    # 在升级信号上，三裁决由认领执行器消费（绑定白名单收口）。
+    # 在升级信号上，四裁决由认领执行器消费（绑定白名单收口；登记裁决为
+    # evo-untracked-stray-content-claim 1.2 增补）。
     "maintree_untracked_stray_escalated": (
         _ARCHIVE_UNTRACKED_STRAY,
         _IGNORE_UNTRACKED_STRAY,
         _DELETE_UNTRACKED_STRAY,
+        _CLAIM_REGISTER_UNTRACKED_STRAY,
     ),
 }
 

@@ -504,15 +504,16 @@ class TestUntrackedEscalation(unittest.TestCase):
         self.assertIn("体积合计=", evidence)
         self.assertIn("文件清单(6):", evidence)
         self.assertIn("滞留时长≥24小时", evidence)
-        # 升级记录附三裁决 choices 快照（发射点快照，注册表单源）
+        # 升级记录附四裁决 choices 快照（发射点快照，注册表单源；
+        # evo-untracked-stray-content-claim 1.2 扩容收编认领·登记白名单）
         self.assertEqual(
             [c.get("id") for c in rec.get("choices") or []],
             ["archive_untracked_stray", "ignore_untracked_stray",
-             "delete_untracked_stray"],
+             "delete_untracked_stray", "claim_register_untracked_stray"],
         )
         recommended = rec.get("recommended_action") or ""
         for cid in ("archive_untracked_stray", "ignore_untracked_stray",
-                    "delete_untracked_stray"):
+                    "delete_untracked_stray", "claim_register_untracked_stray"):
             self.assertIn(cid, recommended)
         self.assertIn("24 小时", rec.get("description") or "")
         # 注册表双档标记：escalated_signal_at 落档
