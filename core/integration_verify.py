@@ -78,9 +78,16 @@ TRIGGER_USER_RESEND = "用户重发"
 
 # 探测超时（design D5：5s 窗口；超时按未安装语义，不重试风暴）
 PROBE_TIMEOUT_SECONDS = 5.0
-# 容器 create/destroy 子进程超时（容器基座直引导 2-5 分钟计入轮次 boot）
-CONTAINER_CREATE_TIMEOUT_SECONDS = 420.0
+# 容器 create/destroy 子进程超时：轮次工位 = compose up（本地烘焙镜像，秒级）
+# + SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS，烘焙镜像 2-5 分钟就绪，600s
+# 含余量），子进程超时必须覆盖二者之和，否则引导中的容器会被误杀
+CONTAINER_CREATE_TIMEOUT_SECONDS = 900.0
 CONTAINER_DESTROY_TIMEOUT_SECONDS = 60.0
+# create --wait-timeout 传参（烘焙镜像直引导窗口；CLI 缺省 1800 面向首次装机）
+IV_ROUND_SSH_WAIT_SECONDS = 600
+# 轮次工位基座镜像缺省（M1 烘焙镜像：内置已装磁盘，免装机直引导；
+# 可经配置 iv.base_image 覆盖——烘焙出更新镜像后改配置即可，不改代码）
+DEFAULT_IV_BASE_IMAGE = "playgroup-windows:f73a5067d335"
 
 # 并发上限缺省（design D4：iv.max_parallel 默认 2，防多容器内存叠加失控）
 DEFAULT_MAX_PARALLEL = 2
@@ -538,45 +545,99 @@ def list_endpoints(repo_dir=None) -> list:
 
 
 # create→差集映射段串行锁（code-review item d646a6d38a2f）：CLI 不支持
-# 自定义 id 时兜底以 before/after 差集映射实际端点，而差集无法区分「本轮
-# 刚建」与「并发轮刚建」的新端点——iv.max_parallel 允许两轮同时 create，
-# 两轮的差集窗口交叠时各自把对方刚出现的端点计入差集并取到同一名
-# （sorted[0]），端点错标且轮终态销毁互删。整个观测段（before 快照→
-# create→after 快照→映射）在同一把进程内锁下串行：只锁快照不锁 create
-# 会重开窗口（并发轮可在本轮 create 期间建端点）。锁覆盖慢速 create
-# （至多 CONTAINER_CREATE_TIMEOUT_SECONDS）属有意代价：并发轮的 create
-# 排队串行，agent 会话执行段不受影响，多轮仍并行。跨进程并发 create
-# （多项目 daemon 同机共享同一 playgroup registry）不在本进程内锁覆盖
-# 内，属车道外既有共享面，不在本条目修复范围。
+# 项目模式下端点名即 compose 项目名（--name/--project 同名传入），端点
+# 不会歧义；但 before/after 差集观测段仍可能把「并发轮刚建」的端点计入
+# 差集——iv.max_parallel 允许两轮同时 create，两轮的差集窗口交叠时各自
+# 把对方刚出现的端点计入差集并取到同一名（sorted[0]），端点错标且轮终态
+# 销毁互删。整个观测段（before 快照→create→after 快照→映射）在同一把
+# 进程内锁下串行：只锁快照不锁 create 会重开窗口（并发轮可在本轮 create
+# 期间建端点）。锁覆盖慢速 create（至多 CONTAINER_CREATE_TIMEOUT_SECONDS）
+# 属有意代价：并发轮的 create 排队串行，agent 会话执行段不受影响，多轮
+# 仍并行。跨进程并发 create（多项目 daemon 同机共享同一 playgroup
+# registry）不在本进程内锁覆盖内，属车道外既有共享面，不在本条目修复范围。
 _CREATE_MAPPING_LOCK = threading.Lock()
+
+
+def _alloc_free_port() -> int:
+    """向内核申请一个当前空闲的 TCP 端口（bind 127.0.0.1:0 后立即释放）。
+
+    分配与 compose 实际绑定之间存在 TOCTOU 窗口：端口被并发抢占时
+    compose up 会绑定失败 → create 非零退出 → 轮次 infra 失败落账
+    （fail-loud，不静默重试换端口）。
+    """
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _compose_project_name(endpoint: str) -> str:
+    """端点名 → compose 项目名（docker 项目名约束折叠兜底；端点名本就是
+    ``iv-<spec>-<n>`` 安全形态，正常路径原样直通）。"""
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", str(endpoint or "").strip())
+    cleaned = cleaned.strip("-_").lower() or "iv-round"
+    return cleaned[:64]
+
+
+def _destroy_project_quiet(project: str, repo_dir=None) -> bool:
+    """create 失败后的项目收尸（``destroy --project``；失败静默——轮次本身
+    已判 infra 失败，残留容器由孤儿巡检兜底）。"""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "playgroup", "destroy", project,
+             "--project", project],
+            cwd=str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR,
+            capture_output=True, timeout=CONTAINER_DESTROY_TIMEOUT_SECONDS,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def create_container(
     spec: str, round_no: int, repo_dir=None,
     timeout: float = CONTAINER_CREATE_TIMEOUT_SECONDS,
+    base_image: "str | None" = None,
 ) -> "tuple[str | None, str]":
-    """发起轮容器：``playgroup create``（期望端点名传入）→ 端点确认。
+    """发起轮容器：``playgroup create --name <期望名> --project <项目>``。
+
+    轮次工位走 CLI 项目模式（compose/iv-round.yml + 独立 compose 项目）：
+    每轮独立容器/端口（内核分配空闲端口）/容器名，与常规工位（win11 等）
+    完全隔离，多轮并行互不复用端口。CLI 不支持 ``--project`` 的旧版本会
+    非零退出 → 轮次 infra 失败落账——有意不做「无隔离降级创建」：共享
+    compose 项目下第二轮会重建常规工位容器，属事故而非降级。
 
     Returns:
-        (endpoint, error)：error 非空即失败（endpoint=None）。CLI 支持自定义
-        id 时实际端点 == 期望名；不支持时以 create 后 describe 新出现的
-        端点为实际端点（台账映射兜底，design D3）。
+        (endpoint, error)：error 非空即失败（endpoint=None）。create 失败
+        （非零退出/超时）后对 compose 项目收尸，不留无主容器。
     """
     want = expected_endpoint(spec, round_no)
+    project = _compose_project_name(want)
+    ssh_port, viewer_port, rdp_port = (_alloc_free_port() for _ in range(3))
+    argv = [
+        sys.executable, "-m", "playgroup", "create",
+        "--name", want, "--project", project,
+        "--ssh-port", str(ssh_port), "--viewer-port", str(viewer_port),
+        "--rdp-port", str(rdp_port),
+        "--wait-timeout", str(IV_ROUND_SSH_WAIT_SECONDS),
+    ]
+    if base_image:
+        argv += ["--base-image", str(base_image)]
     with _CREATE_MAPPING_LOCK:
         before = set(list_endpoints(repo_dir=repo_dir))
-        # create 不带 --json 拼装歧义：_cli_run 统一附加 --json，CLI 不识别时
-        # 退化为普通输出——此处直接容忍两种形态（returncode 即判据）
         cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "playgroup", "create", want],
-                cwd=cwd, capture_output=True, timeout=timeout, check=False,
+                argv, cwd=cwd, capture_output=True, timeout=timeout, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
+            _destroy_project_quiet(project, repo_dir=repo_dir)
             return None, f"playgroup create 失败: {type(e).__name__}"
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
+            _destroy_project_quiet(project, repo_dir=repo_dir)
             return None, f"playgroup create 非零退出: {tail or '无输出'}"
         after = set(list_endpoints(repo_dir=repo_dir))
         if want in after:
@@ -592,15 +653,21 @@ def create_container(
 def destroy_container(
     endpoint: str, repo_dir=None, timeout: float = CONTAINER_DESTROY_TIMEOUT_SECONDS,
 ) -> "tuple[bool, str]":
-    """终态销毁：``playgroup destroy <endpoint>`` + registry 移除确认。"""
+    """终态销毁：``playgroup destroy <endpoint>`` + registry 移除确认。
+
+    轮次工位（``iv-`` 前缀）附 ``--project`` 走项目模式下线——共享 compose
+    项目的无差别 ``down`` 会连带停掉常规工位容器，必须按项目隔离。
+    """
     endpoint = str(endpoint or "")
     if not endpoint:
         return False, "endpoint 为空"
     cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
+    argv = [sys.executable, "-m", "playgroup", "destroy", endpoint]
+    if endpoint.startswith(IV_ENDPOINT_PREFIX):
+        argv += ["--project", _compose_project_name(endpoint)]
     try:
         proc = subprocess.run(
-            [sys.executable, "-m", "playgroup", "destroy", endpoint],
-            cwd=cwd, capture_output=True, timeout=timeout, check=False,
+            argv, cwd=cwd, capture_output=True, timeout=timeout, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"playgroup destroy 失败: {type(e).__name__}"
@@ -915,12 +982,26 @@ class IntegrationVerifyLane:
         self.config = config or {}
         self.logger = logger
         self._probe_fn = probe_fn or probe_workstation
-        self._create_fn = create_fn or create_container
-        self._destroy_fn = destroy_fn or destroy_container
+        self.base_image = None  # __init__ 尾部经配置解析（_str_config 就绪后）
+        if create_fn is not None:
+            self._create_fn = create_fn
+        else:
+            self._create_fn = (
+                lambda spec, round_no: create_container(
+                    spec, round_no, repo_dir=self._repo_dir,
+                    base_image=self.base_image))
+        if destroy_fn is not None:
+            self._destroy_fn = destroy_fn
+        else:
+            self._destroy_fn = (
+                lambda endpoint: destroy_container(
+                    endpoint, repo_dir=self._repo_dir))
         self._spawn_fn = spawn_fn  # 测试注入口（缺省 run_one_shot）
         self._repo_dir = repo_dir
         self.max_parallel = self._int_config("iv.max_parallel", DEFAULT_MAX_PARALLEL)
         self.round_timeout = self._float_config("iv.round_timeout", DEFAULT_ROUND_TIMEOUT_SECONDS)
+        self.base_image = str(self._raw_config(
+            "iv.base_image", DEFAULT_IV_BASE_IMAGE) or DEFAULT_IV_BASE_IMAGE)
         self._lock = threading.RLock()  # 可重入：active_count 在持锁段内复用
         self._pending: list = []  # [round_no]，FIFO 排队
         self._threads: dict = {}  # round_no -> Thread

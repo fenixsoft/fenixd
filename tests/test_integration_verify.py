@@ -677,3 +677,103 @@ class TestIntegrationVerifyDecouplingGuard:
                     if line.strip().startswith(("import", "from")) and "integration_verify" in line:
                         violations.append(f"{rel}: {line.strip()}")
         assert not violations, f"integration_verify import 越出衔接白名单: {violations}"
+
+
+class _Completed:
+    """subprocess.run 结果 stub（仅 returncode 形状，测试不需 stdout/stderr）。"""
+
+    def __init__(self, returncode):
+        self.returncode = returncode
+        self.stdout = b""
+        self.stderr = b""
+
+
+class TestContainerProjectMode:
+    """轮次容器 CLI 项目模式（修复：create 位置参数不被旧 CLI 接受；
+    共享 compose 项目下第二轮会重建常规工位容器——必须 -p 项目隔离）。"""
+
+    @staticmethod
+    def _fake_run(monkeypatch, calls, returncode=0):
+        def fake(argv, **kw):
+            calls.append(list(argv))
+            return _Completed(returncode)
+        monkeypatch.setattr(iv.subprocess, "run", fake)
+
+    def test_create_uses_name_and_project_flags(self, tmp_path, monkeypatch):
+        """create 以 --name/--project/独立端口/--base-image 传参（不再位置传名）。"""
+        calls = []
+        self._fake_run(monkeypatch, calls)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        endpoint, err = iv.create_container("evo-code-fix-wave-precommit-gate", 1)
+        assert err == ""
+        assert endpoint == "iv-evo-code-fix-wave-precommit-gate-1"
+        argv = calls[0]
+        assert argv[1:4] == ["-m", "playgroup", "create"]
+        assert "iv-evo-code-fix-wave-precommit-gate-1" in argv
+        i = argv.index("--project")
+        assert argv[i + 1] == "iv-evo-code-fix-wave-precommit-gate-1"
+        for flag in ("--ssh-port", "--viewer-port", "--rdp-port"):
+            assert flag in argv
+        assert "--wait-timeout" in argv
+        # 端口三者互不相同（内核分配）
+        ports = [int(argv[argv.index(f) + 1])
+                 for f in ("--ssh-port", "--viewer-port", "--rdp-port")]
+        assert len(set(ports)) == 3
+
+    def test_create_passes_base_image(self, tmp_path, monkeypatch):
+        calls = []
+        self._fake_run(monkeypatch, calls)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        iv.create_container("spec-a", 1, base_image="playgroup-windows:demo")
+        assert "playgroup-windows:demo" in calls[0]
+        assert calls[0][calls[0].index("--base-image") + 1] == "playgroup-windows:demo"
+
+    def test_create_failure_sweeps_project(self, tmp_path, monkeypatch):
+        """create 非零退出 → 项目收尸（destroy --project）+ infra 错误回传。"""
+        calls = []
+        self._fake_run(monkeypatch, calls, returncode=2)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        swept = []
+        monkeypatch.setattr(iv, "_destroy_project_quiet",
+                            lambda project, repo_dir=None: swept.append(project) or True)
+        endpoint, err = iv.create_container("spec-a", 1)
+        assert endpoint is None
+        assert "非零退出" in err
+        assert swept == ["iv-spec-a-1"]
+
+    def test_destroy_iv_endpoint_passes_project(self, tmp_path, monkeypatch):
+        """iv- 前缀端点销毁必须附 --project（防共享项目无差别 down 连坐）。"""
+        calls = []
+        self._fake_run(monkeypatch, calls)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        ok, err = iv.destroy_container("iv-spec-a-1")
+        assert ok is True
+        argv = calls[0]
+        assert argv[1:4] == ["-m", "playgroup", "destroy"]
+        assert argv[argv.index("--project") + 1] == "iv-spec-a-1"
+
+    def test_destroy_non_iv_endpoint_no_project(self, tmp_path, monkeypatch):
+        """常规端点（win11）销毁保持旧形态（无 --project）。"""
+        calls = []
+        self._fake_run(monkeypatch, calls)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        iv.destroy_container("win11")
+        assert "--project" not in calls[0]
+
+    def test_lane_default_create_carries_base_image(self, tmp_path, monkeypatch):
+        """车道缺省 create 注入 iv.base_image 配置（缺省烘焙镜像）。"""
+        captured = {}
+
+        def fake_create(spec, round_no, repo_dir=None, base_image=None):
+            captured["base_image"] = base_image
+            return "iv-x-1", ""
+
+        monkeypatch.setattr(iv, "create_container", fake_create)
+        lane = iv.IntegrationVerifyLane(tmp_path)
+        lane._create_fn("x", 1)
+        assert captured["base_image"] == iv.DEFAULT_IV_BASE_IMAGE
+
+    def test_compose_project_name_sanitized(self):
+        assert iv._compose_project_name("iv-a-b-1") == "iv-a-b-1"
+        assert iv._compose_project_name("IV Spec.1") == "iv-spec-1"
+        assert iv._compose_project_name("") == "iv-round"
