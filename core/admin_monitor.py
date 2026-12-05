@@ -230,7 +230,12 @@ DAEMON_ERROR_RESTART_COOLDOWN_MINUTES = 30
 # 被升级成建议重启 daemon 的 critical 属系统性误导（家族实证：WIP 重叠 precheck
 # escalate 拦截 4 天 4 条 critical，实际每次都在预算内被 wip 周期消费者自动合
 # 回闭环；promotion lint 两条 ERROR 实际只召唤了一次 Administrator）。
-# 注册表条目={name, component, message_prefix, consumer}，形态仿
+# 注册表条目={name, component, consumer, message_prefix?, message_contains?}：
+# component 等值恒为必要维度；message_prefix（前缀）与 message_contains
+# （子串列表，列表内全部命中 AND）均为可选匹配键，条目缺某键即跳过该维度
+# 检查（evo-provider-failure-selfheal-signatures 1.1：provider 族判别特征位
+# 于消息中后段、无稳定前缀可锚，须仅以 component+message_contains 匹配）。
+# 形态仿
 # core/alert_lifecycle.py SELF_HEAL_SIGNAL_TYPES 既有注册表先例（模块级常量
 # 单源、不入 config，规避「新增配置项必须带 Dashboard UI」约束）。
 # 灰区对冲：若消费者失效成真故障，命中审计计数（_selfheal_exempt_hits /
@@ -258,21 +263,70 @@ SELF_HEAL_ERROR_SIGNATURES = (
             "（self_review._unhandled_escalation_aging）兜底可见"
         ),
     },
+    # ── evo-provider-failure-selfheal-signatures 2.1：provider 链失败签名族 ──
+    # provider 一次瞬断（欠费 402 / 限流 429 / 模型下线 / 全候选冷却）会在
+    # runner 层留下数条 0-rounds ERROR；判别特征位于消息中后段、无稳定前缀
+    # 可锚，故按组件拆条并以 message_contains 双子串 AND 锚定：
+    #   1) latency.format_latency_summary 自身生成的稳定无样本文案；
+    #   2) provider 标记子串。裸数字 402/429 MUST NOT 单独作锚——匹配发生在
+    #      指纹归一化前的原文上，run-id 内嵌 epoch 时间戳（实证形态
+    #      `run code-fix-1795986223`）可撞出相同数字段造成假豁免，数字标记
+    #      必须带上下文 token（API Error 402 / Insufficient Balance）。
+    # 「0 rounds」与 provider 标记缺一不豁免：rounds>0 的真实产品缺陷失败
+    # （design 误豁免防线）与 daemon 自身故障形态均不含完整组合。
+    # 自愈消费者：provider 冷却窗过期（如 bigmodel 300s 冷却）后候选环回退
+    # 重派自动命中下一候选；持续全败由命中审计计数与消费端预算超限降级人工
+    # 告警兜底可见（母 spec 灰区对冲沿用）。
+    *(
+        {
+            "name": f"provider-failure-{component}-{slug}",
+            "component": component,
+            "message_contains": [
+                "0 rounds（无 API 往返样本）",
+                marker,
+            ],
+            "consumer": (
+                "provider 冷却窗过期（402/429/过载）后候选环回退派命中下一候选；"
+                "持续全败由命中审计计数"
+                "（get_selfheal_exempt_hit_counts）与消费端预算超限降级"
+                "人工告警兜底可见"
+            ),
+        }
+        for component in ("code-fix", "fenixd")
+        for marker, slug in (
+            ("Insufficient Balance", "insufficient-balance"),
+            ("API Error 402", "api-402"),
+            ("API Error 429", "api-429"),
+            ("unrecognized_model", "unrecognized-model"),
+            ("model-chain-unavailable", "model-chain-unavailable"),
+        )
+    ),
 )
 
 
 def _match_selfheal_signature(component, message):
-    """豁免签名匹配（1.1）：component 等值 + message 前缀匹配，返回签名条目或 None。
+    """豁免签名匹配（1.1）：component 等值 + 可选前缀/子串匹配，命中返回条目或 None。
 
-    前缀匹配面收窄设计（design Risks）：前缀含 policy=escalate 字面与组件名
-    等值双条件，防过宽误伤真实故障（如 worktree_manager 的其他 ERROR 骨架）。
+    匹配序（evo-provider-failure-selfheal-signatures 1.1）：component 等值
+    → message_prefix（有键才查，sig.get 缺省语义；provider 族条目无前缀可锚，
+    直取键会 KeyError 打崩 _detect_daemon_errors 逐行匹配）→ message_contains
+    逐项 ``in``（有键才查，列表内全部命中才豁免，AND 语义防单值误豁免）。
+    两可选键均缺省的既有两条条目行为回归零变化。匹配输入为指纹归一化前的
+    原始 message（_normalize_error_message 仅用于指纹计算，不影响本匹配）。
     纯函数零副作用，供 _detect_daemon_errors 升级 append 前调用。
     """
     comp = str(component or "")
     msg = str(message or "")
     for sig in SELF_HEAL_ERROR_SIGNATURES:
-        if comp == sig["component"] and msg.startswith(sig["message_prefix"]):
-            return sig
+        if comp != sig["component"]:
+            continue
+        prefix = sig.get("message_prefix")
+        if prefix is not None and not msg.startswith(prefix):
+            continue
+        contains = sig.get("message_contains") or ()
+        if not all(substr in msg for substr in contains):
+            continue
+        return sig
     return None
 
 
