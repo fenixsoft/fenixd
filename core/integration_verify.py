@@ -85,7 +85,9 @@ PROBE_TIMEOUT_SECONDS = 5.0
 # 子进程超时必须覆盖 up(2400)+SSH 等待(600) 之和与解包窗口，否则
 # 引导中的容器会被误杀且镜像层缓存永远无法完成（每轮都冷启动）
 CONTAINER_CREATE_TIMEOUT_SECONDS = 3600.0
-CONTAINER_DESTROY_TIMEOUT_SECONDS = 60.0
+# 销毁预算须覆盖 compose stop_grace_period(30s)+Windows 容器 QEMU 停止+compose 收尾；
+# 60s 会把 grace 内的正常停止误判为超时，容器存活（round 6 实证）
+CONTAINER_DESTROY_TIMEOUT_SECONDS = 300.0
 # create --wait-timeout 传参（烘焙镜像直引导窗口；CLI 缺省 1800 面向首次装机）
 IV_ROUND_SSH_WAIT_SECONDS = 600
 # 轮次工位基座镜像缺省（M1 烘焙镜像：内置已装磁盘，免装机直引导；
