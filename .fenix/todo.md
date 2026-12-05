@@ -1186,3 +1186,7 @@
   - 影响：env 阻塞连续 2 轮自动冻结（转人工）后，升级告警单选项桶的唯一出口 revise_scenario_reverify 被执行器「用户指令冻结前置拒绝」门必拒——设计出口结构性失效；pending 选项被 admin_monitor 与 admin_auto_exec 双通道按分钟重试、每拍落 2 条 ERROR，达升级阈值烧一条 admin run 召唤（本案 04:20-04:21 两拍 4 条 ERROR）；auto_exec 达 cap=2 转人工等待后，人工面点击同一选项仍撞同一堵点，每轮 2 轮冻结转人工都重演
   - 证据：fenixd.log 03:23:18.782 冻结写点 error="用户指令冻结：验证环境阻塞连续 2 轮…"（FREEZE_ERROR_PREFIX 在场；写点 core/pm_engine/verification/escalation.py:915-940 已由 arbiter todo fbac86eb8 定位）；守卫 core/dashboard/data/admin_actions.py:3071-3076 以 error.startswith(FREEZE_ERROR_PREFIX) 拒绝，其注释假设「自动冻结（场景争议/env 阻塞/预算闸门）写自有文案不携带该前缀」被 escalation.py 实际行为证伪；04:20:52/04:21:52 admin_monitor+admin_auto_exec 双通道 4 条 ERROR 触发 daemon_errors 召唤（处置记录 .fenix/admin_disposition-admin-global-1796444694.json）；本案解套靠 arbiter 车道 04:25:35 显式解冻清空 error、04:25:36 洗白门禁回写无前缀「第 1 轮」文案后，04:26:39 修订出口才成功——运气收敛非设计保证
   - 建议：与 fbac86eb8 合并立项：冻结写点统一走 freeze_for_human 成对入口（机器冻结写结构化 _frozen_source/_frozen_signal_type 标记、error 不携带「用户指令冻结：」前缀，前缀保留给真实人工冻结）；守卫侧把「用户指令冻结前置拒绝」判据从文案前缀改读结构化 _frozen_source（键缺失回退前缀判兼容存量），使机器冻结的修订重验出口恢复可达
+
+## 2026-12-06
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
