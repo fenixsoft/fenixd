@@ -1,5 +1,5 @@
 # 缺陷修复
-> 最后更新：2026-12-05 13:19 UTC+8
+> 最后更新：2026-12-05 13:22 UTC+8
 
 缺陷修复。本域能力页清单如下。
 
@@ -30,7 +30,7 @@
 | [robustness](robustness.md) | 代码审查健壮性缺陷修复批（CR 台账机械生成） | 2026-09-27 18:05 |
 | [robustness-edge-cases](robustness-edge-cases.md) | 边界场景健壮性修复批 | 2026-10-03 04:59 |
 | [deferred-findings-fixes](deferred-findings-fixes.md) | 审查遗留缺陷修复消化 | 2026-10-03 04:59 |
-| [minor-defect-fastlane](minor-defect-fastlane.md) | 轻微缺陷快车道 | 2026-10-03 04:59 |
+| [minor-defect-fastlane](minor-defect-fastlane.md) | 轻微缺陷快车道（三条件阈值判定、子集重验场景集〔前置链+下游递归〕、执行根含修复分支〔延迟清理+cli 快照基线同切〕、受理重验空转止损不计升级连败、连续两次失败强制回落整轮、审查门不豁免） | 2026-12-05 13:22 |
 | [inplace-bug-repair](inplace-bug-repair.md) | 验证发现缺陷的原位修复（bug-found 打回链 tasks.md 注入/失败轮数计数与 3 轮升级冻结闸门/冻结落地前 impl+code-fix 双车道在飞修复互斥顺延〔上限 2 周期〕/derive 派生模式分流） | 2026-12-05 13:19 |
 | [bug-repair-mode-config](bug-repair-mode-config.md) | 缺陷修复模式配置 | 2026-10-03 04:59 |
 | [repair-commit-enforcement](repair-commit-enforcement.md) | 修复必须落提交的强制门 | 2026-10-03 04:59 |

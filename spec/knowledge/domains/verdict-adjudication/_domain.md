@@ -1,5 +1,5 @@
 # 验证裁决与证据
-> 最后更新：2026-12-03 11:21 UTC+8
+> 最后更新：2026-12-05 13:22 UTC+8
 
 验证裁决与证据：覆盖裁决产物的产生与门检、证据分类与归因可信度、裁决结果与失败语义、查重与重合成、缓存复验、env 类失败的豁免握手与场景修订处置出口、judge 场景修复写回受理门（fail-closed 整批校验与成对落盘）、judge 修复申报受理指纹门（零进展拒收与实现者探针义务）、env 归因证据门（量测+窗外对照双要件）与 judge 重跑硬上限的修复推进豁免，以及裁决在 Dashboard 的可见性与结果文件兜底读取。
 
@@ -11,7 +11,7 @@
 | [verdict-contract-singularity](verdict-contract-singularity.md) | 裁决契约单一性 | 2026-10-03 04:59 |
 | [verdict-result-integrity](verdict-result-integrity.md) | 裁决结果完整性（fail-closed 读取） | 2026-10-03 04:59 |
 | [verdict-failure-semantics](verdict-failure-semantics.md) | 裁决失败语义 | 2026-10-03 04:59 |
-| [verdict-failure-passthrough](verdict-failure-passthrough.md) | 失败结论透传 | 2026-10-03 04:59 |
+| [verdict-failure-passthrough](verdict-failure-passthrough.md) | 失败结论透传（violations 明细入告警、error 按 cause 生成、fail_history 失败历史侧车、升级告警失败分型与轮间 diff、双轮次口径限定、受理重验空转豁免形态不追加失败条目不计 fail_rounds） | 2026-12-05 13:22 |
 | [verdict-evidence-taxonomy](verdict-evidence-taxonomy.md) | 裁决证据分类 | 2026-10-03 04:59 |
 | [verdict-attribution-evidence-gate](verdict-attribution-evidence-gate.md) | 裁决归因证据门 | 2026-10-03 04:59 |
 | [attribution-freshness-governance](attribution-freshness-governance.md) | 归因新鲜度治理 | 2026-10-03 04:59 |
