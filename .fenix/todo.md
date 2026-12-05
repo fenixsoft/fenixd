@@ -1149,23 +1149,27 @@
 
 ### 可改进
 - **[arbiter:evo-add-] env阻塞回执校验竞态归因盲区（复位被fast-track重入逆转误判处置无效）**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：env 阻塞族处置闭环的自动接续重验在「复位成功但被竞态逆转」形态下必产假阴性回执告警：处置者被误记无效语义、烧一次 arbiter 调查配额（本次约 $2）、升级链重复挂包（前一 arbiter 已因同根问题挂包一次）；同形态每复发一轮即重演
   - 证据：fenixd.log 03:23:18.592 处置复位迁移 blocked→testing 落地后 190ms 内经 spec_implemented→fast-track 恢复重入→洗白门禁拦截→机器冻结写点逆转回 blocked+frozen（行 8494–8502 毫秒级连续序列）；回执校验器以 10 分钟稳态窗判「既无迁移亦无派发」落告警 b098e7981576；与已入库 todo 7b80b10a9（fast-track 重入消费陈旧报告）、fbac86eb8（冻结点绕过 freeze_for_human）为同根三联缺口，本次为三联之第三面（校验器侧）；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796444392（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::env_fix_receipt_unverified，来源 startup）
   - 调查评估：触发信号 env_fix_receipt_unverified（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：处置回执落地校验失败：处置（run=admin-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440615-1，signal=manual-intervention，source=disposition-auto-reset）声称已修复并复位重验（预期终态 testing），但判定窗 10.0 分钟内既无 STATE 迁移亦无预期类型 run 派发——处置标记无效，不记成功语义。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：方案一：回执校验窗内若观察到 testing 段迁移（含 spec_implemented 事件）后紧跟机器冻结写点的逆转迁移对，改判「复位被竞态逆转」为 gap 归因而非「处置标记无效」，免烧 arbiter；方案二（源头消除）：处置复位落地后对 fast-track 恢复重入通道加互斥让位（复位后冷却窗内禁止重入收尾推进），使 testing 稳态存活至 verifier 自然入队
 - **[arbiter:evo-add-] fast-track恢复重入无条件消费陈旧验证报告致env阻塞伪影累积**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：restart_request 高发窗口内已修复 spec 的重验被伪影阻塞计数反复升级，每轮烧一条 admin run 配额与成本；verified 洗白门禁兜底正确但治标不治本——同类竞态在第 2 轮直接把 spec 推入冻结转人工，自动化链路对「报告新鲜度」零防御
   - 证据：.fenix/logs/fenixd.log 两个窗口同型：03:16:52-55（daemon 重启恢复链 re-triggering verify→fast-track 恢复重入消费 02:57 陈旧 report.json→洗白门禁拦截→env 阻塞第 1 轮）与 03:23:18.621-.640（复位直通道 blocked→testing→spec_implemented 事件→fast-track 恢复重入 13ms 后再次拦截同一报告→第 2 轮→冻结）；report.json mtime 02:57:36 早于修复 commit 55989d186（03:11 落库），修复后无任何新验证轮；两个 admin run（1796440615/-1）处置记录独立上报同一观察；52 分钟内烧 3 条 admin run+1 条 Arbiter run；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440999（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::verify_env_blocked，来源 chain-handoff:escalation-alert）
   - 调查评估：触发信号 verify_env_blocked（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — 0/9 场景通过（全部失败）不得判 verified
   > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：fast-track 恢复重入收尾推进前校验报告新鲜度：report 生成时刻早于该 spec 场景集指纹最近变更时刻（或 verify-progress 最近写点/修复 commit 时刻）即不消费、改派 verifier 实跑重验；辅助：恢复重入前比对报告轮次与 STATE 验证记账字段一致性（_verify_infra_rounds/_verify_redo_count），不一致按陈旧报告拒消费
 - **[arbiter:evo-add-] env阻塞自动冻结写点绕过freeze_for_human致机器冻结无来源标记**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：所有 env_block_rounds 达阈值的自动冻结在 STATE 上形态等同 dashboard 人工冻结（freeze_spec 同样不写标记）：Arbiter 冻结鉴定接单的形式判据（_frozen_source=machine）失效，每案须靠文案考古定性，机械防线退化为人肉考古、真人工冻结与 env 自动冻结不可区分；arbiter 存量回扫的机器证据半边同样缺失（配对告警被生命周期自愈收口 handled 后，frozen 无限期持续且无机器证据可捞回）
   - 证据：core/pm_engine/verification/escalation.py:915-940：_escalate_env_blocked 冻结分支以 update_spec 直写 {status:blocked, error:FREEZE_ERROR_PREFIX文案, frozen:True}，不写 _frozen_source/_frozen_signal_type；对照 core/state_machine.py:2909 freeze_for_human 契约（机器「冻结+告警」成对单一入口，必写 _frozen_source=machine，且 unfreeze_spec :3431 对两键对称清理）。本案实证：.fenix/STATE.md 该 spec 条目 frozen=True 无 _frozen_source 键，daemon log 03:23:18.782 冻结写点 updates 键与 escalation.py entry 逐字段对应；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440999（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::verify_env_blocked，来源 chain-handoff:escalation-alert）
   - 调查评估：触发信号 verify_env_blocked（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — 0/9 场景通过（全部失败）不得判 verified
   > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：首选：_escalate_env_blocked 冻结分支改走 freeze_for_human 成对入口（error 文案/信号类型/严重度显式传入，alert_callback 接既有 request_admin_invoke 通道）；最小修：冻结 entry 补写 _frozen_source=machine 与 _frozen_signal_type=verify_env_blocked 两键（与 unfreeze_spec 对称清理语义兼容，不影响既有 update_spec 剥离守卫）
 - **[admin:evo-add-] env阻塞2轮冻结文案携带「用户指令冻结：」前缀，与revise_scenario_reverify用户指令冻结守卫相撞致verify_env_blocked设计出口结构性堵死**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：env 阻塞连续 2 轮自动冻结（转人工）后，升级告警单选项桶的唯一出口 revise_scenario_reverify 被执行器「用户指令冻结前置拒绝」门必拒——设计出口结构性失效；pending 选项被 admin_monitor 与 admin_auto_exec 双通道按分钟重试、每拍落 2 条 ERROR，达升级阈值烧一条 admin run 召唤（本案 04:20-04:21 两拍 4 条 ERROR）；auto_exec 达 cap=2 转人工等待后，人工面点击同一选项仍撞同一堵点，每轮 2 轮冻结转人工都重演
   - 证据：fenixd.log 03:23:18.782 冻结写点 error="用户指令冻结：验证环境阻塞连续 2 轮…"（FREEZE_ERROR_PREFIX 在场；写点 core/pm_engine/verification/escalation.py:915-940 已由 arbiter todo fbac86eb8 定位）；守卫 core/dashboard/data/admin_actions.py:3071-3076 以 error.startswith(FREEZE_ERROR_PREFIX) 拒绝，其注释假设「自动冻结（场景争议/env 阻塞/预算闸门）写自有文案不携带该前缀」被 escalation.py 实际行为证伪；04:20:52/04:21:52 admin_monitor+admin_auto_exec 双通道 4 条 ERROR 触发 daemon_errors 召唤（处置记录 .fenix/admin_disposition-admin-global-1796444694.json）；本案解套靠 arbiter 车道 04:25:35 显式解冻清空 error、04:25:36 洗白门禁回写无前缀「第 1 轮」文案后，04:26:39 修订出口才成功——运气收敛非设计保证
   - 建议：与 fbac86eb8 合并立项：冻结写点统一走 freeze_for_human 成对入口（机器冻结写结构化 _frozen_source/_frozen_signal_type 标记、error 不携带「用户指令冻结：」前缀，前缀保留给真实人工冻结）；守卫侧把「用户指令冻结前置拒绝」判据从文案前缀改读结构化 _frozen_source（键缺失回退前缀判兼容存量），使机器冻结的修订重验出口恢复可达
