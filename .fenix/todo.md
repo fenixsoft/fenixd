@@ -1082,7 +1082,7 @@
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：受理点取盘面新鲜轮指纹前对账该轮执行根是否可能包含修复（分支合回状态/build_fingerprint 对账）；不可能包含时降级为「缺有效新鲜侧」按拒收/重派处理，不判进展；或在受理放行与升级计数之间加一致性仲裁（同轮不得同时产出「进展」与「同签名失败」两种记账）。
 - **[arbiter:expand-h] fastlane 纯 web 场景集子集重验前缺修复合回 main 步骤**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：fastlane 轻量修复路线对纯 web 场景集（执行根=main 树）结构性失效：修复永远无法被框架自己的受理重验看到，子集重验必败→回落整轮→叠加升级闸门可把已修复的 spec 冻结误杀（本次实毁：并行 impl 修复 run 被终止、spec 冻结、两个下游 spec 级联阻塞、judge 重跑预算烧至上限）。受影响面=所有走 fastlane 承接且失败场景含 web 类的 spec。
   - 证据：.fenix/logs/fenixd.log 2026-12-03T05:26:05Z-05:26:59Z：code-fix-fastlane run 成功后直接进入「[阶段2] fastlane 子集重验」，日志明示「执行根: main-tree（纯 web/api 集或快照不适用，不隔离）」；修复实际落在分支 fenix/expand-help-docs-coverage-ux-1796273905（fix-out-expand-help-docs-coverage-ux.jsonl status=fixed），全窗无任何 merge/合回动作行；core/pm_engine/verification/fastlane.py 的 subset_reverify→_execute_stage2 全链无合回步骤；结果：子集重验对不含修复的 main 必然复败（toc 约 6 秒再败），回落整轮并回写上一轮全量报告（report.json 内容时间戳 04:53:15、mtime 05:26:59）。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
