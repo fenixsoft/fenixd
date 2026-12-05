@@ -98,7 +98,12 @@ class TestSiblingRepairActive(unittest.TestCase):
         """implementing 状态的兄弟视为 actionable。"""
         self.sm.add_spec("fix-x", {"status": "ready"})
         self.sm.add_spec("fix-fix-x", {"status": "implementing"})
-        carrier = self.engine._family._sibling_repair_active("fix-x")
+        # 存活探测显式开启（evo-add-freeze-inflight-repair-mutex：判活梯的
+        # has_live_attempt 分支收紧为 is True 严格判定后，MagicMock 默认
+        # 返回值不再被当作「存活」——本用例的在飞意图改为显式 stub 表达，
+        # 与下方 not_active 用例的显式关闭镜像对称）
+        with patch.object(self.engine, "_sibling_has_live_agent", return_value=True):
+            carrier = self.engine._family._sibling_repair_active("fix-x")
         self.assertEqual(carrier, "fix-fix-x")
 
     def test_ready_sibling_with_queue_entry_is_active(self):
