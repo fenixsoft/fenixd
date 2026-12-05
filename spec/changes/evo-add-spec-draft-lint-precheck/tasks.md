@@ -32,7 +32,7 @@
 
 ## 4. 测试
 
-- [ ] 4.1 tests/test_spec_lint_precheck.py：覆盖①kind 非法值（modified）草稿被 lint_draft 与 CLI 同时拦下；②缺 title 草稿被 1.1 公开包装与 CLI 拦下（case1 回归）；③缺 Docs Impact 段被拦下（case2 回归）；④零违规目录 CLI 退出码 0 且 JSON 违规清单为空；⑤既有合法草稿经扩展后 lint_draft 不误报（回归，参照 tests/test_deliverable_lint.py 惯例）。
+- [x] 4.1 tests/test_spec_lint_precheck.py：覆盖①kind 非法值（modified）草稿被 lint_draft 与 CLI 同时拦下；②缺 title 草稿被 1.1 公开包装与 CLI 拦下（case1 回归）；③缺 Docs Impact 段被拦下（case2 回归）；④零违规目录 CLI 退出码 0 且 JSON 违规清单为空；⑤既有合法草稿经扩展后 lint_draft 不误报（回归，参照 tests/test_deliverable_lint.py 惯例）。
 
 ## 5. 文档同步
 
