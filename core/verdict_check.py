@@ -1560,6 +1560,11 @@ def scenario_attribution_summary(sc: dict) -> str:
     拼接为 ≤200 字摘要，供逐场景条目落盘与场景级查重判定审计。字段缺失时
     返回空串（调用方按缺归因处理）。
     """
+    # 非 dict 入参防御（与 compute_attribution_level / is_scenario_exemptible
+    # 同款防御口径）：sc.get 直接抛 AttributeError，会被门禁「异常不阻断」
+    # 分支吞掉而静默缺失归因摘要；非 dict 无归因可言，按字段缺失口径返回空串
+    if not isinstance(sc, dict):
+        return ""
     parts = []
     cls = sc.get("classification")
     if isinstance(cls, str) and cls:
