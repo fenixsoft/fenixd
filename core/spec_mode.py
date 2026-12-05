@@ -79,7 +79,11 @@ def read_spec_mode(project_root, spec_name: str) -> str:
     if yaml_path.is_file():
         try:
             data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError):
+            # RecursionError 并入容错口径（item 061e7c5a8e6c）：深嵌套/损坏的
+            # .spec.yaml 触发 yaml.safe_load RecursionError 时与其他解析失败
+            # 同口径落缺省模式，不击穿读侧「解析失败不抛异常」契约（对齐
+            # signals.py 对 _existing_created 与 parse_verify_progress 的既有口径）。
             data = None
         if isinstance(data, dict) and data.get("mode") in VALID_SPEC_MODES:
             mode = data["mode"]
