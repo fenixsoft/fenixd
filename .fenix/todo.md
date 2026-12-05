@@ -1069,30 +1069,27 @@
   - 证据：.fenix/logs/fenixd.log 两行互证：05:43:29.343「链终点件抑制 arbiter 回派（自环守卫，停留人工裁决面）: sig=expand-help-docs-coverage-ux::verify_fail_escalation alert=255b48b5d4c8 endpoint=arbiter-escalated」；05:48:39.321「arbiter 触发入队（单飞串行）: sig=…::verify_fail_escalation alert=255b48b5d4c8 source=startup」（重启后存量回扫派发本 run 1796276919）；归档 run arbiter-…-1796275619/-1796276209 两份同因裁决在案；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276919（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 startup）
   - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：存量回扫候选筛选复用链终点件不回派守卫（endpoint_kind=arbiter-escalated 的 pending 告警回扫跳过或降级为告警面板提醒）；或回扫派发前查同签名近期 arbiter ruling 台账做防抖（对齐 escalation-chain 的 last_rescue_fingerprint 语义，escalate 结论同样计入防抖指纹）
+
 - **[arbiter:expand-h] 升级闸门冻结落地与修复链在飞 run 缺互斥协调（承接/分流互斥滞后）**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：bug-found 修复链已受理派发时，升级闸门按 fail_rounds 机械冻结不重检「修复在飞」态，误杀在飞修复 run：浪费 impl 预算（本例 budget_used 已 3）并丢弃可能已完成的修复进度；同型场景每次「第 3 轮失败恰逢修复链在飞」都会复现。
   - 证据：.fenix/STATE.md _impl_diagnosis={terminal:error,attribution:'spec frozen',tasks_checked:23}+updated=05:27:00Z；run 归档 impl-expand-help-docs-coverage-ux-1796274806-a1 于 05:13:26Z 启动；code-fix-fastlane 04:58:25Z 受理修复并派发；升级闸门 fail_rounds=3 在 round3 判定后延迟至 05:13-05:27 间落地冻结，终止在飞修复 impl run。两源互证：STATE 终止归因字段与 run 归档/分支零提交对账。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796276209（签名 expand-help-docs-coverage-ux::verify_fail_escalation，来源 chain-handoff:escalation-alert）
   - 调查评估：触发信号 verify_fail_escalation（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 升级闸门连续失败第 3 轮，已冻结等待人工裁决。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：升级闸门冻结落地前重检该 spec 是否有在飞 impl/code-fix 修复 run（在飞则顺延一个扫描周期再判）；或 judge 受理修复申报（_repair_dispatch_fingerprint 登记后）至修复 run 终态期间挂起升级闸门计数。
+
 - **[arbiter:expand-h] 修复申报受理指纹门新鲜侧可取自不含修复的盘面轮次**
   - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：受理门的「指纹已变化=进展」判据对失败面漂移产生假阳性受理：修复未被任何含修复的构建验证即被判进展，与升级闸门的「仍在失败」结论同秒并存，受理语义失真并放大无效重派。
   - 证据：fenixd.log 2026-12-03T05:26:59Z 同秒两条互斥结论：「修复申报受理放行（fastlane 子集重验指纹已变化 8dc8a9fd9ca0≠派单 73556135dd51，判进展）」与「升级闸门连续失败第 3 轮→冻结」；STATE _judge_repair_last_fresh_fp=8dc8a9fd9ca0 源自该子集重验轮，而该轮执行根为未含修复的 main 树——指纹变化实为滚动失败面非确定性漂移（对照：早期 warning 期同实例复验 34ms MATCHED，judge 第5轮同代码确定性 y=25825）。能力页 judge-repair-claim-gate 已防「缓存作新鲜侧」，未防「新鲜轮不含修复」。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：受理点取盘面新鲜轮指纹前对账该轮执行根是否可能包含修复（分支合回状态/build_fingerprint 对账）；不可能包含时降级为「缺有效新鲜侧」按拒收/重派处理，不判进展；或在受理放行与升级计数之间加一致性仲裁（同轮不得同时产出「进展」与「同签名失败」两种记账）。
+
 - **[arbiter:expand-h] fastlane 纯 web 场景集子集重验前缺修复合回 main 步骤**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：fastlane 轻量修复路线对纯 web 场景集（执行根=main 树）结构性失效：修复永远无法被框架自己的受理重验看到，子集重验必败→回落整轮→叠加升级闸门可把已修复的 spec 冻结误杀（本次实毁：并行 impl 修复 run 被终止、spec 冻结、两个下游 spec 级联阻塞、judge 重跑预算烧至上限）。受影响面=所有走 fastlane 承接且失败场景含 web 类的 spec。
   - 证据：.fenix/logs/fenixd.log 2026-12-03T05:26:05Z-05:26:59Z：code-fix-fastlane run 成功后直接进入「[阶段2] fastlane 子集重验」，日志明示「执行根: main-tree（纯 web/api 集或快照不适用，不隔离）」；修复实际落在分支 fenix/expand-help-docs-coverage-ux-1796273905（fix-out-expand-help-docs-coverage-ux.jsonl status=fixed），全窗无任何 merge/合回动作行；core/pm_engine/verification/fastlane.py 的 subset_reverify→_execute_stage2 全链无合回步骤；结果：子集重验对不含修复的 main 必然复败（toc 约 6 秒再败），回落整轮并回写上一轮全量报告（report.json 内容时间戳 04:53:15、mtime 05:26:59）。；触发 run_id=arbiter-expand-help-docs-coverage-ux-1796275619（签名 expand-help-docs-coverage-ux::verify_repeat_failure，来源 chain-handoff:verify-repeat-failure）
   - 调查评估：触发信号 verify_repeat_failure（spec=expand-help-docs-coverage-ux）：'expand-help-docs-coverage-ux' 连续 3 轮同失败签名（早期介入路由），Arbiter 早期调查介入。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：三选一或组合：①子集重验前若修复分支存在且台账 status=fixed，先经框架合回门（merge gate）将修复合回 main 再执行子集重验（合回即受理前置条件）；②纯 web 集子集重验执行根改指向修复分支的构建实例（复用 verify-serving 隔离通道），通过后再合回；③子集重验败时先对账「修复分支合回状态 vs 执行根可见性」再计入失败轮次/升级——合回缺失时不得计入升级闸门连败计数，改记「受理重验空转」诊断信号。
-- **daemon_errors同指纹686b77d6第四窗再落critical，豁免注册表仍2签名**
-  - 自进化：问题成立 / 建议部分合理 / — 不需要
-  - 影响：5 个 run 死于 deepseek 402 的失败 ERROR 被 daemon_errors 升级面（daemon 日志同错误指纹 10 分钟窗口复现即升级 critical 的探测）判为「复现 3 次」，新落一条 critical 告警并建议重启 daemon——彼时台账修复批 9 个 glm run 与夜审续审正在飞，按建议重启即杀在飞工作。这是同指纹第四窗再犯（11-27 指纹 2bfb500f、11-28 指纹 5035139b、11-29 与本窗同指纹 686b77d6 两条），3 条 daemon_errors 误报 critical 积压无人清账。
-  - 证据：告警 9c7e6a0a2ee4（daemon_errors signal/disposition 成对的 disposition 条目，2026-12-01T18:30:02Z 创建）原文「fenixd 日志同错误（指纹 686b77d6）在 10 分钟窗口内复现 3 次，建议检查根因并重启 daemon」，handled=False；源 ERROR 即 402 失败 run 的「run 失败: claude CLI failed: Exit code: 1 | 0 rounds」类留痕，档案实证真实死因是 deepseek 402、daemon 全程健康（同窗 9 个 glm run 正常收尾、续审跑满 1.57 小时成功）。代码级复核：core/admin_monitor.py:239 的 SELF_HEAL_ERROR_SIGNATURES（自愈签名豁免注册表）实测仍仅 wip-overlap-precheck-escalate 与 promotion-lint-failed 两条签名，provider 链失败族不在列；同指纹旧告警 6eeaf39fdf9f（11-29）与 e023cd996ad7（指纹 2bfb500f，11-27）均 handled=False 挂账。
-  - 调查评估：在 code-fix 台账修复批 402 三连败（下游留痕）暴露，重述 2026-12-02#可改进#7、2026-12-01#可改进#1（再犯：同族第四窗，同指纹 686b77d6 第二条 critical）。已核实事实：告警原文与指纹、源 ERROR 与 402 真实死因（11/11 档案尾部）、注册表签名清单（源码逐条读出）、旧告警积压状态逐一度核。根因同前三窗：升级判据纯形态级（同指纹+频次+间隔），不区分「daemon 自身故障」与「provider 链失败的下游留痕」；注册表机制本体（含命中审计与超限降级兜底）已入库且按设计工作，缺的只是签名条目补全，属既有交付面的边界补全非新能力。与存量关系：豁免补全建议连续四窗未落地，每窗 provider 收尾期复发即多产一条 critical 误导告警——本窗实测应验（新落 9c7e6a0a2ee4）。结论：确定性可修的小改，同指纹重复落账还放大了告警台账积压（见可改进#2）。
-  - 建议：把「run 失败…provider 402/429/余额/quota」签名族加入 SELF_HEAL_ERROR_SIGNATURES（component=agent_runner、message_prefix 匹配「run 失败」类 ERROR，consumer 注明自愈消费者是 provider 冷却过期与候选环回退重派）；人工清账 3 条积压误报（e023cd996ad7、6eeaf39fdf9f、9c7e6a0a2ee4）。
 
 - **告警台账未处理积压实测95条，上窗成批清账6条但存量结构曝光**
   - 自进化：问题成立 / 建议部分合理 / — 不需要
@@ -1108,26 +1105,12 @@
   - 调查评估：在 worktree-vc 主树 WIP 盘点车道暴露，本窗新形态（既往 untracked 提示均为零星真实散件）。已核实事实：29 条告警同秒批量、目录现存与 ignore 匹配、.gitignore 历史清白、注册表复位时刻逐一度核。根因未定、多假说并存：该轮 porcelain 输出了这些目录说明当时 ignore 规则未在 git 视角生效——假说 a：该轮 git 命令执行环境异常（cwd 错位/excludesFile 覆盖等，00:16:30Z daemon 刚经陈旧自愈重启装载台账修复批新代码）；假说 b：重启装载的 stray_wip.py 当批两个提交（1c9f06db9、237cf7da2）在 untracked 收集路径引入回归——但若是稳定 bug 应每轮复现而当日仅此一轮；假说 c：并行 git 操作的瞬态 index 状态。三假说证据均不足，不预设。文案中的「gitignore 草案」是归组器机械生成的建议文本，不能作为规则当时缺失的证据。与存量关系：untracked 首现提示机制本体（evo-stray-first-sight-prevention）按「同目录仅提示一次、目录消失复位」设计工作，本次 29 条恰是复位逻辑对一次性异常输出的正常消费；此前 11-05 窗的「逐分钟全量刷日志」聚合改造针对持续重刷，本窗是一次性批量冲击，形态不同不重复立项。结论：单窗零星事件+根因未定，先取证再定是否立项；实害为告警面 29 条噪音与 54KB 日志，若 03:27-13:29 复位前每轮盘点对越阈集合做内容级哈希则另有锁内读盘成本（轮次未核实，不量化）。
   - 建议：①取证优先：在盘点器对 porcelain 输出加一条防回归预检（单轮 untracked 路径数超阈值如 1 万即记 WARNING 并抽样核对 check-ignore，命中即为环境/代码回归取证留痕），同时对首现提示的单轮落账条数设上限（如单轮至多 5 条、余量聚合计数一行），避免同类批量冲击告警面；②29 条存量告警随可改进#2 的批量清账一并处理（构建产物目录均已消失复位、无需处置）。
 
-- **蒸馏欠账第16天两拍major落账，两全勾spec仍未归档**
-  - 自进化：问题成立 / 建议部分合理 / — 不需要
-  - 影响：两个滞留活跃区的全勾 spec（evo-impl-worktree-preservation-refs、evo-scenario-exec-tree-isolation）的知识蒸馏（归档件提炼知识页的车道）欠账进入第 16 天，窗内第 16/17 两拍 major 级催办告警落账均无人处置，归档件知识页持续缺位；上游归档欠账连续第四窗未执行（上窗为第 15 天），欠账本体持续空转。
-  - 证据：告警 5548018900f3（2026-12-01T16:02Z，knowledge_distill_retry_stale 蒸馏重试台账欠账催办信号）与 357c4573f4db（12-02T16:04Z，欠账 16 天）均 handled=False；重试状态文件 .fenix/knowledge-distill-retry-state.json 实测 last_severity=major、last_reminded_date=2026-12-03（窗后第 18 拍已在途）；ls 实测两 spec 仍在 spec/changes/ 活跃区、spec/archive/ 无匹配，tasks.md 实测全勾（3/3 与 5/5，零未勾项）；git log 窗内两 spec 零归档与补账提交。旁证：evo-1796150252 复核自述确认台账占位与在途 SPEC 状态未变。
-  - 调查评估：重述 2026-12-02#可改进#3、2026-12-01#可改进#2（恶化：15→16 天）。已核实事实：两拍催办、状态文件、两 spec 目录位置与全勾状态、零提交逐一度核。根因同前窗更正后结论：两 spec 全勾后滞留活跃区未归档则蒸馏缺触发前置，欠账的上游是归档欠账而非蒸馏通道本身；「决定不重试」行无终局出口的缺口有承接种子 ca76b8f7b18c 但滞留 pending 队列（见可改进#6）。与存量关系：evo-fix-distill-retry-ledger-auto-close（已合入）范围外明文「不自动重试蒸馏」；催办与 major 升级机制按设计工作且 13 拍告警全部积压进台账（见可改进#2 的 13 条积压）。结论：人工一次归档动作即可让蒸馏自然触发消解欠账，持续空转纯因人工闭环未动；顺带清掉 12 条已过时催办告警只留最新一拍。
-  - 建议：①人工归档两个全勾 spec（归档后蒸馏自然触发，欠账随之消解）；②随自进化接受批次放行 ca76b8f7b18c 落地「决定不重试行终局出口+unrecognized_model 瞬态改判」；③清账历史催办告警仅保留最新一拍。
-
 - **幻影成功2条自查告警已清账，收尾分类缺口第十二窗未修**
   - 自进化：问题不成立 / 建议不合理 / — 不需要
   - 影响：死于 API 错误的 run 被收尾链按 result 行存在记成 success 的分类缺口（幻影成功）连续第十二窗未修；但挂账 4 天的 2 条自省升级告警已由人工清账（上窗条目的告警空转半边已解），本窗 11 个失败 run 全部带 error 行被正确记账（失败统计 11 与档案逐一吻合、零失真），零新例零告警。修复缺位下每次 429 收尾期复发仍会污染成功统计（429 死亡带 result 行的形态，11-13 窗 3 例、11-27 窗 2 例实锤）。
   - 证据：告警 ed8a896db812 与 f5f1e198e70e（self_review_phantom_failure，自省分类疑幻影失败信号，指向 11-27 窗两个 fast-track 秒挂 impl run）实测 handled=True、handled_at 均为 2026-12-02T02:16:43Z（同秒成批清账，与归档冻结 2 条、车道预算 2 条同批）；本窗 11 个失败 run 终态全部 terminal=error 进入失败统计（与档案逐一核对吻合）；上窗代码级结论（core/agent_runner/runner.py 的 synthetic 判别仅覆盖「Request timed out」单轮超时通道，无「exit_code≠0 且尾部 assistant 为 <synthetic> 改记 failed」收尾分类）本窗窗口内无相关代码改动。
   - 调查评估：重述 2026-12-02#可改进#2（部分好转：告警面已清、缺口未修）。已核实事实：两告警清账时刻、本窗失败记账正确性（11/11 档案核对）、代码零改动逐一度核。根因同前十窗：收尾分类以 result 行存在为主判据、不交叉核验 exit_code 与尾部 synthetic 标记——本窗 402 死亡恰好都带 error 行所以被正确归类，记账正确性依赖死亡形态而非防线。与存量关系：该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码；告警面清账说明人工通道活跃，但代码修复不在其中。结论：确定性可修的小改，告警清账不消除缺口本身，429 复发时仍会重现污染+新告警（比照先例清账即可，代价可控）。
   - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed 或 partial」小改，使失败统计不依赖自查信号兜底；落地前若再现 429 死亡 run，按 12-02 清账先例及时销账新建的自查告警。
-
-- **接受闸门空转pending涨至26条，上窗自省产出直接入队滞留**
-  - 自进化：问题成立 / 建议合理 / — 不需要
-  - 影响：自进化接受闸门（worth_spec 条目等用户在设置页点同意才物化为 SPEC 的人工环节）连续约 6 天无接受批次，pending 队列从 24 条涨至 26 条、最老批次 2026-11-27T19:08 登记（约 6 天）；新增 2 条恰是上窗自省产出的承接种子（散件升级不收口、API 停滞越线零告警），自省发现直接进队滞留，闭环链路在最后人工环节断流。
-  - 证据：.fenix/evolution/items.jsonl 实测 pending 恰 26 条（上窗 24）；12-01 后新增 2 条：「散件升级已解不收口至 37.7 小时，critical 跨日悬挂」与「API 停滞双越线零告警，记账半已闭合告警半缺」（均为 12-02 窗自省产出）；最老批次 4 条同为 2026-11-27T19:08 登记；接受闸门空转期间本窗自进化复核 run（evo-1796141847、evo-1796150252）产出的 10+ 条复核全部 worth_spec=false（同主题草稿占位判定），零新增 worth_spec 侧压力。另 evo-provider-fallback-dispatch-gate（tasks 6 勾 0 空勾）实测滞留 spec/changes/ 活跃区未归档。
-  - 调查评估：重述 2026-12-02#可改进#4（持续：24→26 条）。已核实事实：pending 计数、新增条目标题与来源、最老批次时刻逐一度核。根因同前五窗：接受是设计内人工闸门（self-evolution 域能力页明文 auto_accept 缺省假时保持 pending 等用户决定），非调度故障；队列反向增长证明纯提醒无法收敛，且本窗新增的两条正是上窗自省对「散件 WIP 升级已解不收口」与「车道预算告警漏拍」的发现——发现链畅通、落地链断流。与存量关系：机制种子蒸发问题（上窗 12-02#可改进#4 记录）本窗未再发生（evo-evolution-item-retention-pending-quota 保护件已实现合回但滞留活跃区）；多个机制缺口（蒸馏终局出口 ca76b8f7b18c、告警联动 bff2ae6556ae、c1a2beb174b7）全部滞留此队列。结论：一次批量裁决即可释放全部机制种子，持续空转纯因人工面未动作。
-  - 建议：在 dashboard 设置页自进化页签对 26 条 pending 批量裁决（优先放行 ca76b8f7b18c 蒸馏终局出口、bff2ae6556ae 归档撤销终态告警联动、c1a2beb174b7 失效升级告警收口三个机制种子），或打开 self_evolution.auto_accept 根除排队；顺带归档 tasks 全勾的 evo-provider-fallback-dispatch-gate。
 
 - **audit仲裁欠账持续，17条escalated零消费仲裁文件仍未创建**
   - 自进化：问题成立 / 建议合理 / — 不需要
@@ -1188,5 +1171,6 @@
   - 建议：与 fbac86eb8 合并立项：冻结写点统一走 freeze_for_human 成对入口（机器冻结写结构化 _frozen_source/_frozen_signal_type 标记、error 不携带「用户指令冻结：」前缀，前缀保留给真实人工冻结）；守卫侧把「用户指令冻结前置拒绝」判据从文案前缀改读结构化 _frozen_source（键缺失回退前缀判兼容存量），使机器冻结的修订重验出口恢复可达
 
 ## 2026-12-06
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
