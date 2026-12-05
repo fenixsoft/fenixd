@@ -1078,11 +1078,30 @@ def reclassify_infra_rounds(
                 target_status = resolve_env_blocked_reset_path(entry, project_root)
             else:
                 target_status = None
-            if target_status is not None:
-                state_machine.unfreeze_spec(spec_name, status=target_status)
-            state_machine.update_spec(
-                spec_name, {"_verify_fail_rounds": new_fail_rounds}
-            )
+            try:
+                if target_status is not None:
+                    state_machine.unfreeze_spec(spec_name, status=target_status)
+                state_machine.update_spec(
+                    spec_name, {"_verify_fail_rounds": new_fail_rounds}
+                )
+            except Exception as e:
+                # 收尾写容错（code-review item 63d19bd5b31e）：磁盘满/权限类
+                # 异常不穿出，维持 docstring 恒返回 dict 的契约——WARNING 留痕
+                # 后返回 ok=False 形态；幂等键已在盘，重试经 already_applied
+                # 对账补偿收敛（fail_rounds 报扣减前值、applied=0＝未落地）。
+                if logger is not None:
+                    logger.warning(
+                        "pm_engine",
+                        f"infra 回拨对账补偿写失败 '{spec_name}': "
+                        f"{type(e).__name__}: {e}",
+                    )
+                return {
+                    "ok": False,
+                    "reason": f"reconcile write failed: {type(e).__name__}",
+                    "fail_rounds": current_now,
+                    "status": entry.get("status", ""),
+                    "applied": 0,
+                }
             if logger is not None:
                 logger.warning(
                     "pm_engine",
@@ -1182,10 +1201,29 @@ def reclassify_infra_rounds(
 
     # ── 原子写入 ──
     updates = {"_verify_fail_rounds": new_fail_rounds}
-    if target_status is not None:
-        # unfreeze_spec 清零相关计数器 + 恢复 status
-        state_machine.unfreeze_spec(spec_name, status=target_status)
-    state_machine.update_spec(spec_name, updates)
+    try:
+        if target_status is not None:
+            # unfreeze_spec 清零相关计数器 + 恢复 status
+            state_machine.unfreeze_spec(spec_name, status=target_status)
+        state_machine.update_spec(spec_name, updates)
+    except Exception as e:
+        # 收尾写容错（code-review item 63d19bd5b31e）：磁盘满/权限类异常不
+        # 穿出，维持 docstring 恒返回 dict 的契约——WARNING 留痕后返回
+        # ok=False 形态；append 幂等键已在盘，重试走 already_applied 对账
+        # 补偿收敛（fail_rounds 报扣减前值、applied=0＝本轮未落地）。
+        if logger is not None:
+            logger.warning(
+                "pm_engine",
+                f"infra 回拨扣减/解冻收尾写失败 '{spec_name}': "
+                f"{type(e).__name__}: {e}",
+            )
+        return {
+            "ok": False,
+            "reason": f"final write failed: {type(e).__name__}",
+            "fail_rounds": current,
+            "status": entry.get("status", ""),
+            "applied": 0,
+        }
     if logger is not None:
         logger.warning(
             "pm_engine",
