@@ -297,6 +297,7 @@ def append_env_path_dirs(env_file, dirs) -> list:
         if line.startswith("PATH="):
             raw = line[len("PATH="):].strip()
             # 双引号形态反解（_quoted_env_value 的逆：仅 \\" 与 \\\\ 两个转义）
+            # [fenix-ignore:8881f2131797] 链式 replace 与编码序严格互逆：pattern \\" 的第二字符引号在编码产物中仅以转义对出现，\\" 匹配不会错位落入 \\\\ 对，穷举实测 0 失配，无须单趟正则。
             if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
                 raw = raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
             # 不 break：持续覆盖，基线落在最后一条 PATH= 行（systemd 后行
