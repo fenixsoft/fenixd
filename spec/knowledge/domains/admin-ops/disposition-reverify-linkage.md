@@ -1,4 +1,4 @@
-<!-- knowledge: capability=disposition-reverify-linkage rev=1 sources=spec/changes/evo-env-fix-reverify-linkage -->
+<!-- knowledge: capability=disposition-reverify-linkage rev=1 sources=spec/archive/2026-12-05-evo-env-fix-reverify-linkage -->
 
 # 处置闭环与重验直通道联动（环境阻塞族）
 
@@ -24,4 +24,4 @@
 
 ## 溯源
 
-- 2026-11-16 evo-env-fix-reverify-linkage（spec/changes/evo-env-fix-reverify-linkage/） — 新建本页：环境阻塞族处置闭环自动接续重验直通道、互斥跳过待重评周期消费、处置回执落地校验句柄、blocked_stuck 选项桶与白名单同源补全
+- 2026-11-16 evo-env-fix-reverify-linkage（spec/archive/2026-12-05-evo-env-fix-reverify-linkage/） — 新建本页：环境阻塞族处置闭环自动接续重验直通道、互斥跳过待重评周期消费、处置回执落地校验句柄、blocked_stuck 选项桶与白名单同源补全

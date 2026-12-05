@@ -1,7 +1,7 @@
 # 管理员运营与告警
-> 最后更新：2026-12-04 11:56 UTC+8
+> 最后更新：2026-12-05 10:10 UTC+8
 
-管理员运营与告警：Administrator 自愈 agent、健康监视与异常探测（daemon_errors 升级面自愈签名豁免注册表）、处置留痕与运维记录视图、维护型工作登记台账、人工裁决选择题、告警生命周期与调查叙事读侧（生成已退役）、运维菜单告警徽标、告警面板验证夹具种子、请求型信号前置探测闭环、孤儿处置生效核查收敛、环境阻塞族处置闭环自动接续重验直通道与回执落地校验、升级处置链（Admin→Arbiter→人工）的路由配额与可观测配置、链终点推荐项分级自动执行、Arbiter 自主裁决车道与处置黑名单救回机械防线、SPEC 软删除联动关闭关联告警与悬空告警丢弃幂等收口。本域能力页清单如下（个别条目由后续回填批次产出，落盘后升级为链接）。
+管理员运营与告警：Administrator 自愈 agent、健康监视与异常探测（daemon_errors 升级面自愈签名豁免注册表，含 provider 链失败签名族双子串锚定）、处置留痕与运维记录视图、维护型工作登记台账、人工裁决选择题、告警生命周期与调查叙事读侧（生成已退役）、运维菜单告警徽标、告警面板验证夹具种子、请求型信号前置探测闭环、孤儿处置生效核查收敛、环境阻塞族处置闭环自动接续重验直通道与回执落地校验、升级处置链（Admin→Arbiter→人工）的路由配额与可观测配置、链终点推荐项分级自动执行、Arbiter 自主裁决车道与处置黑名单救回机械防线、SPEC 软删除联动关闭关联告警与悬空告警丢弃幂等收口。本域能力页清单如下（个别条目由后续回填批次产出，落盘后升级为链接）。
 
 ## 能力页
 
@@ -15,7 +15,7 @@
 | [admin-narrative-summary](admin-narrative-summary.md) | 处置记录叙事化摘要 | 2026-10-03 04:59 |
 | [admin-invoke-record-dialog](admin-invoke-record-dialog.md) | admin 手工调用记录弹窗 | 2026-10-03 04:59 |
 | [admin-health-monitor](admin-health-monitor.md) | 管理员健康监控视角 | 2026-10-03 04:59 |
-| [admin-monitor](admin-monitor.md) | 异常状态探测口径（admin monitor 探针：orphaned_state 孤儿态探测 + daemon_errors 升级面自愈签名豁免与重复拦截源头聚合） | 2026-11-16 23:46 |
+| [admin-monitor](admin-monitor.md) | 异常状态探测口径（admin monitor 探针：orphaned_state 孤儿态探测 + daemon_errors 升级面自愈签名豁免与重复拦截源头聚合；签名匹配双键可选、provider 链失败签名族双子串 AND 锚定与裸数字单锚禁令） | 2026-12-05 10:10 |
 | [admin-monitoring](admin-monitoring.md) | 同 SPEC 同类型信号状态沉淀 | 2026-10-03 04:59 |
 | [admin-dispatch-failure](admin-dispatch-failure.md) | admin 派发失败专用升级信号 | 2026-10-03 04:59 |
 | [admin-disposition-failure-context](admin-disposition-failure-context.md) | admin 处置失败上下文保全 | 2026-10-03 04:59 |
