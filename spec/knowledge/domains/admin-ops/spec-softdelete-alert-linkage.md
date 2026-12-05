@@ -1,7 +1,7 @@
 # SPEC 软删除与告警台账一致性
 
 <!-- knowledge: capability=spec-softdelete-alert-linkage rev=3
-     sources=spec/changes/add-spec-softdelete-alert-linkage,spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md,spec/changes/evo-alert-disposition-closure-linkage -->
+     sources=spec/archive/2026-12-05-add-spec-softdelete-alert-linkage,spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md,spec/changes/evo-alert-disposition-closure-linkage -->
 
 SPEC 软删除事件与告警台账的事件式一致性契约：软删除成功即联动关闭引用该 spec 的全部未处理告警，对已不存在 spec 的丢弃裁决幂等成功——告警条目不因主体消失而悬空成死循环入口。
 
@@ -37,6 +37,6 @@ SPEC 软删除事件与告警台账的事件式一致性契约：软删除成功
 
 ## 溯源
 
-- 2026-11-17 add-spec-softdelete-alert-linkage（spec/changes/add-spec-softdelete-alert-linkage/） — 新建本页：软删除成功联动关闭引用该 spec 的未处理告警（spec-softdeleted 独立署名、fail-open 独立错误字段不占删除本体 error 键）、对已不存在 spec 的 abandon 幂等成功出口
+- 2026-11-17 add-spec-softdelete-alert-linkage（spec/archive/2026-12-05-add-spec-softdelete-alert-linkage/） — 新建本页：软删除成功联动关闭引用该 spec 的未处理告警（spec-softdeleted 独立署名、fail-open 独立错误字段不占删除本体 error 键）、对已不存在 spec 的 abandon 幂等成功出口
 - 2026-11-17 spec-softdelete-escalation-alert-linkage（spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md） — 折叠排查候选：补归档通道目录命名判别指纹；条目中「删除不联动关闭告警」「对已软删除 spec 执行 abandon 必败」两条结论已被本页 SPEC 实现规则取代，不再保留
 - 2026-12-05 evo-alert-disposition-closure-linkage（spec/changes/evo-alert-disposition-closure-linkage/） — 废除「archive_spec 归档通道不联动」范围边界：归档成功路径经 `_close_linked_alerts` 通道参数接入同款联动，注记与 handled_by 独立（SPEC_ARCHIVED_BY）不误标「已软删除」；关闭谓词与匹配口径不变，细则移交 [告警台账闭合联动通路](alert-lifecycle-closure.md)
