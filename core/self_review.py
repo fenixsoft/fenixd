@@ -2501,8 +2501,15 @@ class SelfReviewScheduler:
             return {"triggered": True, "ok": False, "reason": f"exception: {e}", "date": today}
 
         if not result.success:
+            # evo-add-run-terminal-artifact-salvage：run 判死后若成品已写盘并被
+            # 框架保全为 <out>.failed，告警附「产物已产出未采纳」标记与副本路径
+            # 捞回指引。不自动采纳——台账（todo.md）零改写、锚点不推进，与
+            # 无损失败路径一致（getattr 兼容无该字段的旧结果替身）。
+            salvage_path = getattr(result, "salvage_path", "") or ""
             self._record_failure_alert(
-                f"{today}: 自省 run 失败（run_id={result.run_id}）: {result.error}"
+                f"{today}: 自省 run 失败（run_id={result.run_id}）: {result.error}",
+                salvage_path=salvage_path,
+                run_id=result.run_id,
             )
             self._save_state(today, advance_anchor=False)
             return {
@@ -2511,6 +2518,7 @@ class SelfReviewScheduler:
                 "reason": "run_failed",
                 "date": today,
                 "run_id": result.run_id,
+                "salvage_path": salvage_path,
             }
 
         try:
@@ -3668,12 +3676,52 @@ class SelfReviewScheduler:
 
     # ── 失败处理（design D5：静默降级为告警，24h 内不重试） ───────
 
-    def _record_failure_alert(self, message: str) -> None:
+    def _record_failure_alert(
+        self,
+        message: str,
+        *,
+        salvage_path: str = "",
+        run_id: str = "",
+    ) -> None:
         """自省失败记 admin WARNING 告警（含原因）。
 
         warning 级不进人工待处理队列（与 token_budget 告警同策略：写入即标记
         handled，仅留历史记录），避免自省失败刷屏人工队列。
+
+        ``salvage_path`` 非空时（evo-add-run-terminal-artifact-salvage）表示
+        本轮回顾产物已产出但未被采纳、框架已保全为 ``<out>.failed`` 副本：
+        告警 description/evidence/recommended_action 附「产物已产出未采纳」
+        标记、副本路径与读取指引。捞回由人工/处置通道显式触发，本告警不
+        自动采纳，也不新增推送通道。
         """
+        description = f"每日自省失败：{message}"
+        evidence = f"date={local_today_str()}"
+        # code-review item 1117a2f63c9f：删除状态文件的当日重试通道仅对状态
+        # 文件写盘成功的失败形态生效；写盘失败形态（bff315ccd916 兜底置位的
+        # 类级内存当日标记）下删除文件不解除该标记，须重启 daemon 进程才能
+        # 当日重试——文案补充该边界，避免运维指引在该失败形态下静默失效。
+        recommended_action = (
+            "次日 run_at 后自然重试；如需当日立即重试，删除 "
+            ".fenix/self_review_state.json 后等下一轮巡检"
+            "（该通道仅当状态文件写盘成功时有效；若失败源于"
+            "状态文件写盘失败，进程级当日内存标记仍在，删除"
+            "文件不解除，须重启 daemon 进程后方可当日重试）"
+        )
+        if salvage_path:
+            description = (
+                f"每日自省失败（产物已产出未采纳）：{message}；"
+                f"保全副本 {salvage_path}"
+            )
+            evidence = (
+                f"date={local_today_str()}; salvage_path={salvage_path}"
+                + (f"; run_id={run_id}" if run_id else "")
+            )
+            recommended_action = (
+                "本轮回顾产物已写盘但未采纳（未写 todo、未推进锚点）。"
+                f"如需捞回，直接读取保全副本 {salvage_path}，"
+                "按人工/处置通道显式采纳（框架不自动重放）。"
+                + recommended_action
+            )
         try:
             from .admin_store import ESCALATION
 
@@ -3683,20 +3731,9 @@ class SelfReviewScheduler:
                     "signal_type": "self_review_failed",
                     "spec": None,
                     "severity": "warning",
-                    "description": f"每日自省失败：{message}",
-                    "evidence": f"date={local_today_str()}",
-                    # code-review item 1117a2f63c9f：删除状态文件的当日重试
-                    # 通道仅对状态文件写盘成功的失败形态生效；写盘失败形态
-                    # （bff315ccd916 兜底置位的类级内存当日标记）下删除文件
-                    # 不解除该标记，须重启 daemon 进程才能当日重试——文案
-                    # 补充该边界，避免运维指引在该失败形态下静默失效。
-                    "recommended_action": (
-                        "次日 run_at 后自然重试；如需当日立即重试，删除 "
-                        ".fenix/self_review_state.json 后等下一轮巡检"
-                        "（该通道仅当状态文件写盘成功时有效；若失败源于"
-                        "状态文件写盘失败，进程级当日内存标记仍在，删除"
-                        "文件不解除，须重启 daemon 进程后方可当日重试）"
-                    ),
+                    "description": description,
+                    "evidence": evidence,
+                    "recommended_action": recommended_action,
                 }
             )
             # code-review item a0a2041358c8：append 被下限保护拒写时返回
