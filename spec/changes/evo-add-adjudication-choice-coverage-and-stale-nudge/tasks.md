@@ -48,4 +48,4 @@
 
 ## 4. 存量消化
 
-- [ ] 4.1 机制落地后人工消化 fenixd-website 存量 4 条（4d9d041fd54c 宿主已终态 done 径直 `env_fix_confirm_resolved`；其余按新选项逐条裁决），操作留痕进处置记录
+- [x] 4.1 机制落地后人工消化 fenixd-website 存量 4 条（4d9d041fd54c 宿主已终态 done 径直 `env_fix_confirm_resolved`；其余按新选项逐条裁决），操作留痕进处置记录
