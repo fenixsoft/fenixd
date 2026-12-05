@@ -116,7 +116,10 @@ export function useAlertAdjudication(): AlertAdjudication {
       return n;
     });
     try {
-      const r = await resolveAlert(a.project, a.id, choiceId, alertNotes[a.id] || '');
+      // note 读取同 noteOf 防御口径（code-review item dd55faad55b5）：告警 id
+      // 命中继承键时普通查找会取到原型函数对象作 note 上送。
+      const note = Object.prototype.hasOwnProperty.call(alertNotes, a.id) ? alertNotes[a.id] : '';
+      const r = await resolveAlert(a.project, a.id, choiceId, note);
       const steps = Array.isArray(r.steps) ? r.steps : [];
       // 步骤串接与 caveat 包裹标点随语言取值（zh 全角「：；」，en 半角）
       const joiner = (intl.locale || '').startsWith('en') ? '; ' : '；';
