@@ -1,4 +1,4 @@
-<!-- knowledge: capability=failover-dispatch rev=8 sources=spec/archive/2026-09-02-add-provider-failover,spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/archive/2026-10-06-evo-add-code-review-ratelimit-resume,spec/knowledge/_inbox/done/memory-distill-diagnostic-signatures.md,spec/archive/2026-11-17-add-maintenance-lane-provider-failover,spec/changes/evo-quota-reset-dispatch-freeze -->
+<!-- knowledge: capability=failover-dispatch rev=8 sources=spec/archive/2026-09-02-add-provider-failover,spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/archive/2026-10-06-evo-add-code-review-ratelimit-resume,spec/knowledge/_inbox/done/memory-distill-diagnostic-signatures.md,spec/archive/2026-11-17-add-maintenance-lane-provider-failover,spec/archive/2026-12-05-evo-quota-reset-dispatch-freeze -->
 
 # provider 故障切换派发（failover 链推进与可观测）
 
@@ -29,4 +29,4 @@ attempt 失败后的链推进决策与留痕：切换类错误驱动候选链前
 - 2026-11-10 add-maintenance-lane-provider-failover（spec/archive/2026-11-17-add-maintenance-lane-provider-failover） — 候选环接入六条维护车道与两条判官范式车道（判定/冷却/分类与 dispatch 环共用单一原语，marker 真实链下标，非切换错误不换候选，未配链 fail-open 单发）；429 重派意图 additive 携带 chain_len/失败候选、复跑按当时冷却重新解析链不固定复用链首；车道环选点加 skip_indexes 本地记账防簿记缺失时重复候选
 - 2026-11-10 add-maintenance-lane-provider-failover 验证修复（原地打回第 1 轮，同 SPEC findings.md F8） — 拒模型记账词表扩纳网关「Model not found: <model>」HTTP 400 正文形态（与切换类词表第三条共用收窄正则单源 `MODEL_NOT_FOUND_TEXT_PATTERN`）：车道候选环拒模型记账 WARNING 恢复、dispatch `_record_4xx_or_transient` 该形态不再误入 4xx 熔断计数；本地错误形态不命中、「拒模型 ⊆ 切换类」真子集保持
 - 2026-11-10 add-maintenance-lane-provider-failover（spec/archive/2026-11-17-add-maintenance-lane-provider-failover/） — 能力页分治：车道侧规则（八车道候选环接入/链路可观测/429 重派按链解析）拆分至独立能力页 maintenance-lane-provider-failover，本页保留 dispatch attempt 环口径与两环适用面声明
-- 2026-11-17 evo-quota-reset-dispatch-freeze（spec/changes/evo-quota-reset-dispatch-freeze/） — 429 限流冷却到期时间补 max(固定冷却, 报文重置时刻) 语义（重置时刻驱动的冻结/闸门/汇总告警细则拆分至独立能力页 provider-quota-awareness），既有固定冷却与链前进语义不变
+- 2026-11-17 evo-quota-reset-dispatch-freeze（spec/archive/2026-12-05-evo-quota-reset-dispatch-freeze/） — 429 限流冷却到期时间补 max(固定冷却, 报文重置时刻) 语义（重置时刻驱动的冻结/闸门/汇总告警细则拆分至独立能力页 provider-quota-awareness），既有固定冷却与链前进语义不变
