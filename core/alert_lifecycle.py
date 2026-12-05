@@ -92,6 +92,10 @@ BACKFILL_SIGNAL_TYPES = (
     "verify_fail_escalation",
     "blocked_stuck",
     "inconclusive_loop",
+    # env_fix_receipt_unverified（evo-escalation-terminal-supersede-coverage 1.1）：
+    # 回填经注册表同条件（spec_delivered_adjudicated 严格分支）判定——仅终态
+    # 收口，在途态不提前闭环（evaluate_alert 两分支对称，无宽松回落）。
+    "env_fix_receipt_unverified",
 )
 # 回填扩展约束：回填条目在 evaluate_alert 内与在册条目同走 effective_condition
 # 判定（两条件分支对称、无 has_trigger 前置）——新增回填类型按其在册映射
@@ -171,6 +175,17 @@ _SIGNAL_CONDITIONS = {
     # 自动埋点，未来产生的该族条目自动携带 trigger；存量无 trigger 条目经
     # BACKFILL_SIGNAL_TYPES 回填按同一条件收口。
     "inconclusive_loop": CONDITION_SPEC_VERIFIED,
+    # env_fix_receipt_unverified（evo-escalation-terminal-supersede-coverage
+    # 1.1，terminal-only 族）：处置回执落地校验失败升级告警——诉求 SPEC 到达
+    # 终态（done/pushed/archived）即「诉求已完成、告警前提消失」，自动 supersede
+    # 收口留痕。MUST NOT 挂 spec_terminal_or_unblocked：该条件对非 blocked
+    # spec 一律判「已解除」，而本信号产生时诉求 SPEC 往往仍在在途重验
+    # （expected testing 迁移结构性不可能满足的形态即产生于在途期），挂宽松
+    # 条件会提前收口在途告警（instant_fail_storm 处反例同款）。写入点
+    # （admin_monitor env_fix_receipt 核验失败升级）已调 attach_trigger，
+    # 注册即自动埋点；存量无 trigger 条目经 BACKFILL_SIGNAL_TYPES 回填按同
+    # 条件收口（daemon 启动首轮一次性语义）。
+    "env_fix_receipt_unverified": CONDITION_SPEC_DELIVERED_ADJUDICATED,
 }
 
 
@@ -500,10 +515,10 @@ def evaluate_alert(
         return f"存量回填：{reason}" if not has_trigger else reason
     # 与 spec_verified 分支同款走 effective_condition 判定（两分支对在册与
     # 回填两种条目形态口径归一）：在册 trigger 条件优先，无 trigger 存量回填
-    # 经 _SIGNAL_CONDITIONS 推断。当前 BACKFILL_SIGNAL_TYPES 无映射到本条件
-    # 的类型，故对回填条目不可达、行为与旧 has_trigger 前置口径等价；日后把
-    # terminal-only 类型纳入回填集合时，其存量条目落本严格分支而非下方
-    # terminal_or_unblocked 宽松路径（MUST NOT 回落宽松分支——回填扩展约束）。
+    # 经 _SIGNAL_CONDITIONS 推断。env_fix_receipt_unverified（evo-escalation-
+    # terminal-supersede-coverage 1.1）已把 terminal-only 类型纳入回填集合，
+    # 其存量条目落本严格分支而非下方 terminal_or_unblocked 宽松路径
+    # （MUST NOT 回落宽松分支——回填扩展约束）。
     if effective_condition == CONDITION_SPEC_DELIVERED_ADJUDICATED:
         # 独立条件（alert-noise-governance 1.4 登记 spec_delivered_no_content；
         # evo-instant-fail-storm-alert-closeout 1.1 扩展至 instant_fail_storm）：
@@ -524,9 +539,9 @@ def evaluate_alert(
         )
         reason = _append_updated_note(reason, entry)
         # 存量回填形态注记带前缀（与 spec_verified 分支同款，code-review
-        # c7cb713dba99）：当前 BACKFILL_SIGNAL_TYPES 无映射到本条件、对回填
-        # 条目不可达；日后续接回填扩展（上方注释明示的方向）时收口记录
-        # 不缺溯源注记，审计可区分在册埋点条目与回填推断条目。
+        # c7cb713dba99）：env_fix_receipt_unverified 回填扩展后本分支对回填
+        # 条目可达，收口记录不缺溯源注记，审计可区分在册埋点条目与回填推断
+        # 条目。
         return f"存量回填：{reason}" if not has_trigger else reason
     if status == "blocked":
         return None  # 条件未解除
