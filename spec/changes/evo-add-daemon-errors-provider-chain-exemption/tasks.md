@@ -11,7 +11,7 @@
 
 ## 1. 豁免注册表补全 provider 链失败签名族
 
-- [ ] 1.1 core/admin_monitor.py：在既有 `SELF_HEAL_ERROR_SIGNATURES`（约 :239-303，已含 `message_prefix`/`message_contains` 可选 schema 与 provider 族条目）追加两条条目，复用既有 schema，**不重构条目结构与匹配函数**：
+- [x] 1.1 core/admin_monitor.py：在既有 `SELF_HEAL_ERROR_SIGNATURES`（约 :239-303，已含 `message_prefix`/`message_contains` 可选 schema 与 provider 族条目）追加两条条目，复用既有 schema，**不重构条目结构与匹配函数**：
   - ① `component="code-fix"`、`message_contains=[MODEL_CHAIN_UNAVAILABLE_MARKER]`——marker 单源 import 自 core/agent_runner/provider_circuit.py:166 的 `MODEL_CHAIN_UNAVAILABLE_MARKER`（admin_monitor.py:96-100 已有同包模块级 try/except import 先例；import 失败兜底跳过该条目登记，不回退双写字面量）；
   - ② `component="fenixd"`、`message_contains=["产物文件未写出", "0 rounds（无 API 往返样本）"]`（组件确为 fenixd，出点 fenixd.py:6698）；MUST 用完整文案「0 rounds（无 API 往返样本）」，禁用裸 `"0 rounds"`（`10 rounds`/`20 rounds`/`100 rounds` 含该子串会误豁免）；
   - 两条目 `consumer` 分别注明：provider 切换冷却 300s 过期后候选环回退重派（core/agent_runner/provider_circuit.py:45；code-fix 编排链 core/code_fix.py:6141 `_resubmit`）；evo 水位不推进 → 下一自进化检查点重试（fenixd.py:6695-6701）。不得引用 result_gate.py:437-449 的 429/停滞冷却信封作本族消费者。
