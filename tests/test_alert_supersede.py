@@ -23,11 +23,23 @@ from core.admin_monitor import SIGNAL_CAUSE_MAP, AdminMonitor
 from core.admin_store import (
     AUTO_RESOLVE_BY,
     DEFAULT_ALERT_CAUSE,
+    ESCALATION,
     SIGNAL,
     SUPERSEDED_BY,
     AdminStore,
 )
 from core.agent_runner.runner import AgentRunner
+from core.alert_lifecycle import (
+    BACKFILL_SIGNAL_TYPES,
+    CONDITION_INFRA_TRANSIENT_SELF_HEALED,
+    CONDITION_SPEC_DELIVERED_ADJUDICATED,
+    CONDITION_SPEC_TERMINAL_OR_UNBLOCKED,
+    CONDITION_SPEC_VERIFIED,
+    _SIGNAL_CONDITIONS,
+    build_trigger,
+    evaluate_alert,
+    find_resolvable,
+)
 
 from tests.helpers import FakeLogger
 from test_provider_ref_validation import _RunnerStub, _cfg, _providers
@@ -456,6 +468,224 @@ class PanelViewTest(unittest.TestCase):
             any("revert-supersede" in p for p in patterns),
             f"revert-supersede 路由未注册: {patterns}",
         )
+
+
+# ═════════════════════════════════════════════════════════════════
+# evo-escalation-terminal-supersede-coverage：env_fix_receipt_unverified
+# 终态自动收口扩容（tasks 1.1 / 2.1）
+# ═════════════════════════════════════════════════════════════════
+
+_DONE_AT = "2026-12-05T03:00:00+00:00"
+_EFR_SIGNAL = "env_fix_receipt_unverified"
+
+
+class EnvFixReceiptTerminalCloseoutTest(unittest.TestCase):
+    """处置回执未验证升级告警挂 terminal-only 族自动收口。
+
+    - 注册进 _SIGNAL_CONDITIONS（spec_delivered_adjudicated）并扩进
+      BACKFILL_SIGNAL_TYPES（存量无 trigger 条目回填）；
+    - 诉求 SPEC 终态（done/pushed/archived）→ 自动收口且留痕
+      （handled_by=auto-resolve、注记含终态与状态变更时刻）；
+    - 在途态不提前收口（R4）；spec=None 收敛升级族不注册不收口（R3）；
+    - backfill=False 常规巡检轮对无 trigger 存量条目不收口
+      （design D2 回填一次性语义负例锚）；
+    - 既有九类注册条目条件与评估结果不回归。
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.proot = Path(tmp.name) / "proj"
+        self.proot.mkdir()
+        self.store = AdminStore(self.proot, FakeLogger())
+
+    def _seed(self, spec="website-home", trigger=True):
+        """台账落一条 env_fix_receipt_unverified 升级告警（4d9d041fd54c 同型）。"""
+        entry = {
+            "kind": ESCALATION,
+            "signal_type": _EFR_SIGNAL,
+            "spec": spec,
+            "severity": "major",
+            "description": "处置回执落地校验失败：判定窗内既无 STATE 迁移亦无预期类型 run 派发",
+            "evidence": "expected_status=testing; expected_run_type=code-fix; window_minutes=180",
+        }
+        if trigger:
+            entry["trigger"] = build_trigger(_EFR_SIGNAL, spec)
+        return self.store.append(entry)
+
+    def _alert(self, spec="website-home", trigger=True) -> dict:
+        alert = {
+            "id": "efr-1",
+            "kind": ESCALATION,
+            "signal_type": _EFR_SIGNAL,
+            "spec": spec,
+            "handled": False,
+            "description": "处置回执落地校验失败",
+            "evidence": "expected_status=testing; window_minutes=180",
+        }
+        if trigger:
+            alert["trigger"] = build_trigger(_EFR_SIGNAL, spec)
+        return alert
+
+    # ── 1.1 注册表与埋点 ────────────────────────────────────
+
+    def test_registry_registration_and_trigger_shape(self):
+        self.assertEqual(
+            _SIGNAL_CONDITIONS.get(_EFR_SIGNAL),
+            CONDITION_SPEC_DELIVERED_ADJUDICATED,
+        )
+        self.assertIn(_EFR_SIGNAL, BACKFILL_SIGNAL_TYPES)
+        # 写入点埋点推导同一条件（attach_trigger 经注册表统一出口，
+        # admin_monitor env_fix_receipt 核验失败升级点已调 attach_trigger）
+        self.assertEqual(
+            build_trigger(_EFR_SIGNAL, "website-home"),
+            {
+                "type": _EFR_SIGNAL,
+                "spec": "website-home",
+                "condition": CONDITION_SPEC_DELIVERED_ADJUDICATED,
+            },
+        )
+
+    # ── 2.1 终态收口与留痕 ──────────────────────────────────
+
+    def test_terminal_done_auto_resolves_with_trace(self):
+        rec = self._seed()
+        specs = {"website-home": {"status": "done", "updated": _DONE_AT}}
+        resolvable = find_resolvable(self.store.read_all(), specs)
+        self.assertEqual(len(resolvable), 1)
+        self.assertEqual(self.store.auto_resolve(resolvable), 1)
+        after = {r["id"]: r for r in self.store.read_all()}[rec["id"]]
+        self.assertTrue(after["handled"])
+        self.assertEqual(after["handled_by"], AUTO_RESOLVE_BY)
+        self.assertTrue(after["handled_at"])
+        # 留痕不删 + 注记含 spec 名、终态、状态变更时刻、signal_type
+        self.assertIn("website-home", after["resolve_note"])
+        self.assertIn("终态 done", after["resolve_note"])
+        self.assertIn(_DONE_AT, after["resolve_note"])
+        self.assertIn(_EFR_SIGNAL, after["resolve_note"])
+        # 本体字段不被伪造
+        self.assertEqual(after["signal_type"], _EFR_SIGNAL)
+        self.assertTrue(after["description"].startswith("处置回执落地校验失败"))
+
+    def test_terminal_pushed_and_archived_also_resolve(self):
+        for status in ("pushed", "archived"):
+            note = evaluate_alert(self._alert(), {"website-home": {"status": status}})
+            self.assertIsNotNone(note, status)
+            self.assertIn(f"终态 {status}", note)
+
+    def test_inflight_statuses_not_resolved(self):
+        """R4 负例锚：在途态一律保持原状（MUST NOT 挂宽松 unblocked 条件）。"""
+        alert = self._alert()
+        for status in ("drafted", "ready", "implementing", "implemented",
+                       "testing", "blocked", ""):
+            self.assertIsNone(
+                evaluate_alert(alert, {"website-home": {"status": status}}),
+                f"status={status!r} 在途态不得提前收口",
+            )
+
+    # ── R3 收敛升级族豁免 ───────────────────────────────────
+
+    def test_convergence_escalation_family_stays_manual(self):
+        """spec=None 的孤儿处置收敛核查升级族（verify_regression_missing）
+        不注册：不埋点、不回填、保持人工三选一裁决出口（fail-closed）。"""
+        self.assertNotIn("verify_regression_missing", _SIGNAL_CONDITIONS)
+        self.assertNotIn("verify_regression_missing", BACKFILL_SIGNAL_TYPES)
+        self.assertIsNone(build_trigger("verify_regression_missing", None))
+        legacy = {
+            "id": "vr-1", "kind": ESCALATION,
+            "signal_type": "verify_regression_missing", "spec": None,
+            "handled": False,
+        }
+        self.assertEqual(find_resolvable([legacy], {}, backfill=True), [])
+        # 本类型自身 spec=None 形态无法关联主体，同样保持原状
+        self.assertIsNone(evaluate_alert(self._alert(spec=None), {}))
+
+    # ── 2.1 存量回填（D2 两半）──────────────────────────────
+
+    def test_backfill_resolves_triggerless_legacy_when_terminal(self):
+        legacy = self._seed(trigger=False)
+        specs = {"website-home": {"status": "done", "updated": _DONE_AT}}
+        resolvable = find_resolvable(self.store.read_all(), specs, backfill=True)
+        self.assertEqual(len(resolvable), 1)
+        self.assertEqual(self.store.auto_resolve(resolvable), 1)
+        after = {r["id"]: r for r in self.store.read_all()}[legacy["id"]]
+        self.assertTrue(after["handled"])
+        self.assertEqual(after["handled_by"], AUTO_RESOLVE_BY)
+        self.assertTrue(after["resolve_note"].startswith("存量回填"))
+        self.assertIn("终态 done", after["resolve_note"])
+        self.assertIn(_DONE_AT, after["resolve_note"])
+
+    def test_backfill_non_terminal_stays(self):
+        """回填同走严格分支：诉求 SPEC 在途（testing）不收口。"""
+        self._seed(trigger=False)
+        specs = {"website-home": {"status": "testing"}}
+        self.assertEqual(
+            find_resolvable(self.store.read_all(), specs, backfill=True), [])
+
+    def test_regular_scan_without_backfill_leaves_legacy(self):
+        """D2 一次性语义负例锚：backfill=False 的常规巡检轮对无 trigger
+        存量条目不收口（即便诉求 SPEC 已终态——收口只发生在启动首轮回填）。"""
+        legacy = self._seed(trigger=False)
+        specs = {"website-home": {"status": "done"}}
+        self.assertEqual(
+            find_resolvable(self.store.read_all(), specs, backfill=False), [])
+        rec = {r["id"]: r for r in self.store.read_all()}[legacy["id"]]
+        self.assertFalse(rec["handled"])
+
+    # ── 既有九类不回归 ──────────────────────────────────────
+
+    def test_preexisting_registry_conditions_unchanged(self):
+        expected = {
+            "verify_fail_escalation": CONDITION_SPEC_TERMINAL_OR_UNBLOCKED,
+            "blocked_stuck": CONDITION_SPEC_TERMINAL_OR_UNBLOCKED,
+            "spec_content_missing": CONDITION_SPEC_TERMINAL_OR_UNBLOCKED,
+            "spec_delivered_no_content": CONDITION_SPEC_DELIVERED_ADJUDICATED,
+            "instant_fail_storm": CONDITION_SPEC_DELIVERED_ADJUDICATED,
+            "inconclusive_loop": CONDITION_SPEC_VERIFIED,
+        }
+        for sig, cond in expected.items():
+            self.assertEqual(_SIGNAL_CONDITIONS.get(sig), cond, sig)
+        # 自愈族三类型条件不变（安静判定通道，非 spec 附着终态判定）
+        for sig in ("daemon_errors", "run_infra_failure", "self-evolution"):
+            self.assertEqual(
+                _SIGNAL_CONDITIONS.get(sig),
+                CONDITION_INFRA_TRANSIENT_SELF_HEALED,
+                sig,
+            )
+        # 既有九类 + 本次恰好一类新注册（不多不少，防止顺手扩面）
+        self.assertEqual(len(_SIGNAL_CONDITIONS), 10)
+
+    def test_preexisting_evaluation_behavior_unchanged(self):
+        """评估行为抽样：三条件族既有语义逐位不动。"""
+        # 宽松族：离开 blocked（testing 在途）仍收口（中性解除表述）
+        vf = {
+            "id": "vf-1", "kind": ESCALATION,
+            "signal_type": "verify_fail_escalation", "spec": "s",
+            "handled": False,
+            "trigger": build_trigger("verify_fail_escalation", "s"),
+        }
+        note = evaluate_alert(vf, {"s": {"status": "testing"}})
+        self.assertIsNotNone(note)
+        self.assertIn("已非 blocked", note)
+        # terminal-only 既有条目：spec_delivered_no_content 在途不收口
+        dnc = {
+            "id": "dnc-1", "kind": ESCALATION,
+            "signal_type": "spec_delivered_no_content", "spec": "s",
+            "handled": False,
+            "trigger": build_trigger("spec_delivered_no_content", "s"),
+        }
+        self.assertIsNone(evaluate_alert(dnc, {"s": {"status": "ready"}}))
+        note = evaluate_alert(dnc, {"s": {"status": "done"}})
+        self.assertIsNotNone(note)
+        # 翻绿族：verified 收口、implemented 不收口
+        icl = {
+            "id": "icl-1", "kind": ESCALATION,
+            "signal_type": "inconclusive_loop", "spec": "s",
+            "handled": False,
+            "trigger": build_trigger("inconclusive_loop", "s"),
+        }
+        self.assertIsNotNone(evaluate_alert(icl, {"s": {"status": "verified"}}))
+        self.assertIsNone(evaluate_alert(icl, {"s": {"status": "implemented"}}))
 
 
 if __name__ == "__main__":
