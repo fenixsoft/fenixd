@@ -710,6 +710,15 @@ def extract_failed_node_ids(text: str) -> list:
     ids = []
     for m in _FAILED_NODE_RE.finditer(text or ""):
         nid = m.group(1).split(" - ", 1)[0].strip()
+        # 形态守卫（code-review item a81d5561caf0，对齐 _fix_diff_files 的
+        # commit 形态校验防注入先例）：token 来自场景失败文本，受控失败输出
+        # 可携带「--deselect=<真实失败用例>」「--junitxml=path::x」等选项形态
+        # 单 token；以 "-" 开头的 token 会被 pytest 当作命令行选项解析（剔除
+        # 真实失败用例洗白复跑结果 / 向任意路径写文件），fail-closed 丢弃、
+        # 不纳入复跑清单——真实失败保留在原失败证据里走既有链路，不遮蔽。
+        # 合法 node id 恒含 "::"（_FAILED_NODE_RE 已约束）且不以 "-" 开头。
+        if nid.startswith("-"):
+            continue
         if nid and nid not in ids:
             ids.append(nid)
         if len(ids) >= ANCHOR_RERUN_MAX_NODES:
