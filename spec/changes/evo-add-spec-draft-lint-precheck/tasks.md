@@ -24,7 +24,7 @@
 
 ## 2. CLI 预检子命令
 
-- [ ] 2.1 bin/fenix_spec.py：新增 lint 子命令，对指定 spec/changes/<name> 目录执行 1.2 单源全量 lint；沿用 bin/ argparse+JSON+FRAMEWORK_ROOT 惯例，JSON 输出违规清单、有违规退出码 1、零违规退出码 0，供 fenix-new skill §3.3 与人工起草收尾提交前调用。
+- [x] 2.1 bin/fenix_spec.py：新增 lint 子命令，对指定 spec/changes/<name> 目录执行 1.2 单源全量 lint；沿用 bin/ argparse+JSON+FRAMEWORK_ROOT 惯例，JSON 输出违规清单、有违规退出码 1、零违规退出码 0，供 fenix-new skill §3.3 与人工起草收尾提交前调用。
 
 ## 3. skill 预检条款机械化
 
