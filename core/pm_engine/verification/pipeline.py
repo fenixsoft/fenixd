@@ -217,6 +217,7 @@ from core.pm_engine.verification.serving import (
     _rewrite_scenario_port,
     _serve_command_in_main,
     _serve_command_in_worktree,
+    _serve_repair_branch_instance,
     _serve_static_in_main,
     _serve_static_in_worktree,
     _serving_port_for_spec,
@@ -515,10 +516,51 @@ def create_exec_snapshot_worktree(pipeline, spec_name: str) -> dict:
     # 后缀用纳秒时间戳（与 serving worktree 同款：秒级后缀在「上轮清理失败
     # 目录残留 + 本轮同秒重建」时撞名，worktree add 因路径已存在直接失败）
     wt = snap_root / f"{spec_name}-{time.time_ns()}"
+    # ── 快照基线切修复分支（evo-fix-fastlane-reverify-repair-visibility 1.4）──
+    # 本轮受理上下文在册（fastlane 受理重验）且修复分支 tip 可解析时，快照
+    # 基线改从修复分支 tip 切（替代 HEAD），消除 cli 子集对分支内修复的同类
+    # 盲区（基线 HEAD 不含分支提交 ⇒ 锚位断言读不到修复后源码）。tip 解析
+    # 失败（分支被外部清理等）按 HEAD 基线零感知回落——空转对账（1.3）在
+    # 失败面兜底，快照层不为分支不可达制造新失败模式。
+    _baseline = "HEAD"
+    _repair_ref = None
+    _rcache_snap = getattr(pipeline, "__dict__", {}).get("_fastlane_repair_context", {})
+    _rc_snap = (
+        _rcache_snap.get(spec_name)
+        if isinstance(_rcache_snap, dict) else None
+    )
+    if isinstance(_rc_snap, dict):
+        _branch = str(_rc_snap.get("branch") or "").strip()
+        if _branch:
+            try:
+                _tip_res = subprocess.run(
+                    ["git", "-C", str(project_root), "rev-parse", "--verify", _branch],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=EXEC_SNAPSHOT_GIT_TIMEOUT_SECONDS,
+                )
+                if _tip_res.returncode == 0 and _tip_res.stdout.strip():
+                    _repair_ref = _tip_res.stdout.strip()
+                    _baseline = _repair_ref
+                else:
+                    logger and logger.warning(
+                        "pm_engine",
+                        f"受理重验快照基线解析修复分支失败（按 HEAD 回落）"
+                        f"'{spec_name}': {_branch} — "
+                        f"{(_tip_res.stderr or _tip_res.stdout).strip()[-120:]}",
+                    )
+            except (OSError, subprocess.SubprocessError) as _e:
+                logger and logger.warning(
+                    "pm_engine",
+                    f"受理重验快照基线解析修复分支异常（按 HEAD 回落）"
+                    f"'{spec_name}': {_branch}: {type(_e).__name__}: {_e}",
+                )
     t0 = time.monotonic()
     try:
         r = subprocess.run(
-            ["git", "-C", str(project_root), "worktree", "add", "--detach", str(wt), "HEAD"],
+            ["git", "-C", str(project_root), "worktree", "add", "--detach", str(wt), _baseline],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -534,6 +576,8 @@ def create_exec_snapshot_worktree(pipeline, spec_name: str) -> dict:
         )
     ctx["root"] = wt
     ctx["kind"] = "snapshot"
+    if _repair_ref:
+        ctx["repair_baseline"] = _repair_ref
     # ── 产物准备（分叉落点显式约定）：deps 为 venv 级可共享（provision 幂等
     # 复用主树供给），prepare 步骤在快照内重跑——build artifacts 不在 git，
     # 主树 prepare 产物不随快照迁移。D9：经包命名空间延迟解析，patch(
@@ -880,6 +924,10 @@ class VerificationPipeline:
         "_serve_static_in_worktree": _serve_static_in_worktree,
         "_serve_command_in_worktree": _serve_command_in_worktree,
         "_serve_command_in_main": _serve_command_in_main,
+        # evo-fix-fastlane-reverify-repair-visibility 1.1：fastlane 受理重验
+        # 在修复 worktree 内构建被测实例并注册 serving 条目（fastlane_repair
+        # 印记），执行根经既有 serving-worktree 决策路收编修复分支。
+        "_serve_repair_branch_instance": _serve_repair_branch_instance,
         "_finalize_static": _finalize_static,
         "_remove_serving_worktree": _remove_serving_worktree,
         "_register_serving_instance": _register_serving_instance,
@@ -3802,9 +3850,39 @@ class VerificationPipeline:
             # 回 _run_three_stage_verification → 本阶段2；生产侧 VerifyEngine
             # 构造点唯一（tests 单源 AST 守卫固化），无并行决策点。
             scenario_root = None
+            # ── fastlane 受理重验执行根（evo-fix-fastlane-reverify-repair-visibility
+            # 1.1/1.3）──本轮受理上下文在册（受理段写入：本轮存在已受理修复＝
+            # fastlane 台账 status=fixed 事实随上下文携带）且修复 worktree 存活
+            # 时，执行根优先指向修复分支构建实例：serving 条目由受理段
+            # （fastlane._ensure_repair_branch_serving）注册到同一
+            # ``_contract_static_servers`` 缓存——下方既有 serving-worktree 分支
+            # 原样承接，不新建实例体系。修复条目带 ``fastlane_repair`` 印记：
+            # 目录失活（外部清扫竞窗）时不收编死路径，落空走既有决策，1.3
+            # 空转对账在失败面兜底；exec_root_saw_repair 印记供空转对账判定
+            # 「本轮执行根是否实际包含修复」。
+            _repair_ctx_cache = self.__dict__.get("_fastlane_repair_context", {})
+            _repair_ctx = (
+                _repair_ctx_cache.get(spec_name)
+                if isinstance(_repair_ctx_cache, dict) else None
+            )
             _sv_cache = self.__dict__.get("_contract_static_servers", {})
             _sv_entry = _sv_cache.get(spec_name)
-            if isinstance(_sv_entry, dict):
+            if (
+                isinstance(_sv_entry, dict)
+                and _sv_entry.get("fastlane_repair")
+                and isinstance(_repair_ctx, dict)
+            ):
+                _rp_wt = _sv_entry.get("wt_path")
+                if _rp_wt and Path(_rp_wt).is_dir():
+                    scenario_root = Path(_rp_wt)
+                    _repair_ctx["exec_root_saw_repair"] = True
+                else:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"受理重验修复 worktree 失活（不收编死路径，执行根落回"
+                        f"既有决策，空转对账兜底）'{spec_name}': {_rp_wt}",
+                    )
+            elif isinstance(_sv_entry, dict):
                 _wt_path = _sv_entry.get("wt_path")
                 if _wt_path:
                     scenario_root = Path(_wt_path)
@@ -3815,6 +3893,14 @@ class VerificationPipeline:
                 if snapshot_ctx.get("root") is not None:
                     scenario_root = snapshot_ctx["root"]
                     exec_root_kind = "snapshot"
+                    # 1.4：快照基线改从修复分支 tip 切（受理上下文在册且
+                    # create_exec_snapshot_worktree 实际采用）＝执行根含修复，
+                    # 与 serving 形态同口径登记空转对账印记。
+                    if (
+                        snapshot_ctx.get("repair_baseline")
+                        and isinstance(_repair_ctx, dict)
+                    ):
+                        _repair_ctx["exec_root_saw_repair"] = True
                 else:
                     exec_root_kind = "main-tree"
             if exec_root_kind == "snapshot":
@@ -3834,9 +3920,14 @@ class VerificationPipeline:
                     f"{VERIFY_EXEC_START_MARKER} main-tree '{spec_name}'{_why}",
                 )
             else:
+                _rp_note = (
+                    "（fastlane 受理重验：执行根=修复分支实例）"
+                    if isinstance(_sv_entry, dict) and _sv_entry.get("fastlane_repair")
+                    else ""
+                )
                 self._context.logger.info(
                     "pm_engine",
-                    f"{VERIFY_EXEC_START_MARKER} serving-worktree '{spec_name}'",
+                    f"{VERIFY_EXEC_START_MARKER} serving-worktree '{spec_name}'{_rp_note}",
                 )
             try:
                 engine = VerifyEngine(
