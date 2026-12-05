@@ -1,5 +1,5 @@
 # judge env 归因证据门（量测 + 窗外对照）
-<!-- knowledge: capability=judge-env-attribution rev=2 sources=spec/changes/evo-env-attribution-evidence-gate,spec/knowledge/_inbox/done/hardlink-provision-node-modules-verify-surface.md -->
+<!-- knowledge: capability=judge-env-attribution rev=2 sources=spec/archive/2026-12-05-evo-env-attribution-evidence-gate,spec/knowledge/_inbox/done/hardlink-provision-node-modules-verify-surface.md -->
 
 judge 对场景失败作出 env 归因的接受门：accept 须同时引用可复核环境量测与验证窗口外对照样本，缺证降级 requeue 进回炉重检闭环——无对照的 env 结论不得入档、不得驱动豁免握手把真问题以环境豁免放行。
 
@@ -25,5 +25,5 @@ judge 对场景失败作出 env 归因的接受门：accept 须同时引用可�
 
 ## 溯源
 
-- 2026-11-17 evo-env-attribution-evidence-gate（spec/changes/evo-env-attribution-evidence-gate/） — 新建本页：env 归因 accept 双要件（可复核量测+窗外对照）、主门拒绝并入 requeue 回炉闭环（不驱动豁免握手）、辅门截断恢复判据收紧与产物 schema 证据引用字段（向后兼容）。动因实测：judge 仅凭两轮同窗自测 fps 即把失败归因 env 并 accept 入档，驱动豁免握手与 judge_rerun_cap 二次冻结后仍需人工收口，真缺陷以 env-accept 进终态
+- 2026-11-17 evo-env-attribution-evidence-gate（spec/archive/2026-12-05-evo-env-attribution-evidence-gate/） — 新建本页：env 归因 accept 双要件（可复核量测+窗外对照）、主门拒绝并入 requeue 回炉闭环（不驱动豁免握手）、辅门截断恢复判据收紧与产物 schema 证据引用字段（向后兼容）。动因实测：judge 仅凭两轮同窗自测 fps 即把失败归因 env 并 accept 入档，驱动豁免握手与 judge_rerun_cap 二次冻结后仍需人工收口，真缺陷以 env-accept 进终态
 - 2026-12-03 hardlink-provision-node-modules-verify-surface（spec/knowledge/_inbox/done/hardlink-provision-node-modules-verify-surface.md） — 折叠量测证据锚定口径：量测锚定失败现场命中文件清单，禁止主树工作区清点数字巧合替代（数字对上 ≠ 机制成立；分类侥幸正确时按错误叙述走修复方向仍无效）

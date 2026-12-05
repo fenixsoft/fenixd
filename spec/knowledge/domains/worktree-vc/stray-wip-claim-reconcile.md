@@ -1,15 +1,15 @@
 # 主树散件升级告警认领收口（signal 核销与 escalation 同步降级）
 
-<!-- knowledge: capability=stray-wip-claim-reconcile rev=2
-     sources=spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile,spec/changes/evo-stray-wip-escalation-claim-closeout -->
+<!-- knowledge: capability=stray-wip-claim-reconcile rev=3
+     sources=spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile,spec/changes/evo-stray-wip-escalation-claim-closeout,spec/changes/evo-alert-disposition-closure-linkage -->
 
-maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领主树直改形态后，周期盘点机械探测「指纹文件集全部入库」并自动核销悬置 signal 条目、同族 escalation 升级条目同步降级注写为已解待确认——终结「人工已处置但告警永久挂账、复发升级逐度空转消耗 admin run 处置预算、升级条目跨日悬挂占信号面」的悬置面。
+maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领主树直改形态后，周期盘点机械探测「指纹文件集全部入库」并自动核销悬置 signal 条目、同族 escalation 升级条目同步降级注写为已解待确认、aging 派生 disposition 痕迹经指纹链关联随批收口——终结「人工已处置但告警永久挂账、复发升级逐度空转消耗 admin run 处置预算、升级条目跨日悬挂占信号面」的悬置面。
 
 ## 规则
 
 ### 探测范围与文件集来源
 
-- 探测挂 maintree_stray_wip_stale 族（signal_type 全等白名单单族）未处理（handled=False）条目，收集面覆盖 kind=SIGNAL 与 kind=ESCALATION 两类（照告警自动闭环先例 [ADR-043](../../adr/ADR-043-alert-auto-resolve-condition-whitelist.md)）；disposition 留痕记录无文件集且不属该收集面，不参与，其闭合走既有链上台账机制；姊妹 info 信号（首现/滞留）不属本族，亦不可经本能力任何写回路径触碰。
+- 探测挂 maintree_stray_wip_stale 族（signal_type 全等白名单单族）未处理（handled=False）条目，收集面覆盖 kind=SIGNAL、kind=ESCALATION 与 kind=DISPOSITION 三类（照告警自动闭环先例 [ADR-043](../../adr/ADR-043-alert-auto-resolve-condition-whitelist.md)）；disposition 无文件集，只作跟随候选、不独立判定覆盖——aging 派生痕迹经 disposition.alert_id → 同族 escalation →「指纹=」token 关联到本轮命中 signal 后随批收口，关联不上逐位保留；无 alert_id 的 admin 处置痕不纳入本探测，其闭合走 [告警台账闭合联动通路](../admin-ops/alert-lifecycle-closure.md) 的 admin_run_id 通道；姊妹 info 信号（首现/滞留）不属本族，亦不可经本能力任何写回路径触碰。
 - signal 条目指纹文件集以结构化字段 `fingerprint_files` 为准（升级条目落库时写入，与 evidence「文件清单(N):」段同源）；无结构化字段的存量条目按 evidence 段回提取——提取单点 `admin_store.stray_claim_fingerprint_files`（复用段级解析 `parse_stray_wip_manifest`，禁另写路径正则双处解析）。两者皆不可得＝回提取失败，保守跳过（条目保留原状）。
 - 探测只消费结构化字段或可回提取的 evidence 文本，不依赖自然语言全文理解。
 
@@ -23,7 +23,7 @@ maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领�
 ### signal 条目自动核销写回
 
 - 命中即核销：handled=True、handled_by="auto-resolve-claim"、handled_at、resolve_note 回填最近覆盖提交 SHA（多波覆盖取最近覆盖提交）与转向话术「人工已以提交认领主树直改形态，请确认是否仍需建立 worktree 车道」。
-- 写回单点 `AdminStore.auto_resolve_claim`：只核销 kind=SIGNAL 且未 handled 的记录（人工/既有处理记录不可覆盖），只改 handled 族字段、不伪造人工处理记录；单次排他锁内读-改-写，无可核销条目零写回（mtime 不变）。
+- 写回单点 `AdminStore.auto_resolve_claim`：核销 kind=SIGNAL（signal_type 全等）且未 handled 的记录；kind 门对批内显式传入、经关联链校验的 aging 派生 disposition id 放宽（注记含覆盖提交 SHA 与人工追认位；非 aging 子集的处置留痕不入批即不受影响，处置留痕本体维持只读）；人工/既有处理记录不可覆盖，只改 handled 族字段、不伪造人工处理记录；单次排他锁内读-改-写，无可核销条目零写回（mtime 不变）。
 - 消费端核销与人工后续裁决分离：核销不自动建立 worktree 车道，只在 resolve_note 转向提示人工确认（入库 commit 是机械证据，与告警生命周期「只认机械证据」宪章一致）。
 - 核销后旧条目出账：退出悬置面（人工队列与悬置视图按 handled=False 收纳），不再消耗该条目的处置预算；同文件此后新产生的散件波按既有盘点口径独立告警，与本能力无关。
 - 复发计数台账检索（`_prior_stray_rounds`）MUST 跳过 handled_by="auto-resolve-claim" 的记录：自动核销不是人工处置轮，计入会使下次同文件告警误带「已 N 度处置」复发根治口径（人工从未处置过该文件；untrack 根治对源码清单属仓库损伤）。
@@ -53,16 +53,17 @@ maintree_stray_wip_stale 升级告警的消费端闭环：人工以提交认领�
 
 ## 关键行为
 
-- 单轮探测流程：读 store 取本族未处理 SIGNAL+ESCALATION 条目 → signal 条目逐条取文件集与基线时刻，escalation 条目只入跟随候选集 → 一次 `git log --name-only` 取回全部候选文件触碰史 → 逐条判「集合 ∩ 脏集为空 ∧ 文件 ⊆ 基线后覆盖集」→ 命中组装 resolutions（最近覆盖提交 SHA + 转向话术）+ 按 token 记录 hit_sha 映射 → `auto_resolve_claim` 批量核销 → 关联上命中 token 的 escalation 条目组装降级清单 → `demote_escalations_for_claim` 批量降级注写。插桩位置在 status 取回后、一切空集早退之前；两段写回各自失败互不阻断、条目保留。
+- 单轮探测流程：读 store 取本族未处理 SIGNAL+ESCALATION+DISPOSITION 条目 → signal 条目逐条取文件集与基线时刻，escalation 与 disposition 条目只入跟随候选集 → 一次 `git log --name-only` 取回全部候选文件触碰史 → 逐条判「集合 ∩ 脏集为空 ∧ 文件 ⊆ 基线后覆盖集」→ 命中组装 resolutions（最近覆盖提交 SHA + 转向话术）+ 按 token 记录 hit_sha 映射 + aging 痕按 alert_id→escalation→token 关联并入 resolutions → `auto_resolve_claim` 批量核销 → 关联上命中 token 的 escalation 条目组装降级清单 → `demote_escalations_for_claim` 批量降级注写。插桩位置在 status 取回后、一切空集早退之前；两段写回各自失败互不阻断、条目保留。
 
 ## 代码锚点
 
 - 主实现：core/worktree_manager/stray_wip.py（`_claim_reconcile_locked` 认领探测与 escalation 跟随候选收集、`_write_alert` 落库附 `fingerprint_files`、`_stray_evidence_fp_token` 跟随关联键提取单点、`_prior_stray_rounds` 署名互斥跳过）
 - 写回单点：core/admin_store.py（`auto_resolve_claim` / `CLAIM_RESOLVE_BY` / `demote_escalations_for_claim` / `DEGRADED_BY_CLAIM` / `stray_claim_fingerprint_files`）
 - 消费面：core/admin_monitor.py（escalated 未处理条目摄取豁免与 unhandled_for 去重位，核销后 handled=True 出账、降级注写后 severity=info 退出人工队列）
-- 守卫测试：tests/test_stray_wip_claim_reconcile.py（核销/保守反例/插桩断言/署名互斥）、tests/test_stray_wip_escalation_closeout.py（跟随降级/disposition 排除/部分命中不写回三例）、tests/test_maintree_stray_wip_sweep.py（盘点侧零回归）
+- 守卫测试：tests/test_stray_wip_claim_reconcile.py（核销/保守反例/插桩断言/署名互斥）、tests/test_stray_wip_escalation_closeout.py（跟随降级/无关联链 disposition 保留/部分命中不写回三例）、tests/test_alert_disposition_closure.py（aging 痕关联收口注记含覆盖提交 SHA、关联不上保留）、tests/test_maintree_stray_wip_sweep.py（盘点侧零回归）
 
 ## 溯源
 
 - 2026-11-16 evo-add-stray-wip-claim-reconcile（spec/archive/2026-12-03-evo-add-stray-wip-claim-reconcile） — 新建本页：升级条目落库附结构化指纹清单；周期盘点挂认领探测（空集早退前插桩、全覆盖+集合 clean 判据）；存量 evidence 回提取；核销署名 auto-resolve-claim 与复发台账互斥
 - 2026-12-05 evo-stray-wip-escalation-claim-closeout（spec/changes/evo-stray-wip-escalation-claim-closeout） — 探测收集面扩至同族 escalation 条目（跟随源 signal 基线不独立重判、evidence 指纹 token 关联、降级注写三写一保持、handled 保持 False 已解待确认）；确定 escalation 条目认领收口跟随语义（ADR-393）
+- 2026-12-05 evo-alert-disposition-closure-linkage（spec/changes/evo-alert-disposition-closure-linkage/） — 候选收集面并入未处理 disposition（aging 痕经 alert_id→同族 escalation→指纹 token 跟随收口、不独立判定覆盖）；auto_resolve_claim kind 门对批内关联 id 放宽（注记含覆盖提交 SHA 与人工追认位）；废除「disposition 不属该收集面」边界，无 alert_id 的 admin 处置痕仍不纳入本探测

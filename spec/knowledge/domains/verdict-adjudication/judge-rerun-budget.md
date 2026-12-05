@@ -1,5 +1,5 @@
 # judge 重跑硬上限的修复推进豁免
-<!-- knowledge: capability=judge-rerun-budget rev=1 sources=spec/changes/evo-judge-rerun-cap-repair-exempt -->
+<!-- knowledge: capability=judge-rerun-budget rev=1 sources=spec/archive/2026-12-05-evo-judge-rerun-cap-repair-exempt -->
 
 spec 级 judge 重跑硬上限（`_MAX_JUDGE_RERUNS=5`）的修复推进豁免额度：修复申报受理授予一次性超额派发放行，接近真实收敛点的修复链不再被计数冻结打断；冻结告警附失败集轨迹供人工解冻决策。轮内派发治理见 [judge-rerun-governance](judge-rerun-governance.md)，修复预算口径见 [judge-repair-budget-alignment](judge-repair-budget-alignment.md)。
 
@@ -24,4 +24,4 @@ spec 级 judge 重跑硬上限（`_MAX_JUDGE_RERUNS=5`）的修复推进豁免�
 
 ## 溯源
 
-- 2026-11-17 evo-judge-rerun-cap-repair-exempt（spec/changes/evo-judge-rerun-cap-repair-exempt/） — 新建本页：修复申报受理置一次性推进豁免（两处冻结判定同接、消费封顶 3、主计数不回退、三类终态清零点成对清除）与冻结告警 evidence 附失败集轨迹。动因实测：修复闭环后的首轮裁决恰被计数冻结打断（redesign-chain-panel-ui 单次验证链 40.64 美元 + Arbiter 裁决再耗 4.56 美元，历史同形态 4 次 episode 复发）
+- 2026-11-17 evo-judge-rerun-cap-repair-exempt（spec/archive/2026-12-05-evo-judge-rerun-cap-repair-exempt/） — 新建本页：修复申报受理置一次性推进豁免（两处冻结判定同接、消费封顶 3、主计数不回退、三类终态清零点成对清除）与冻结告警 evidence 附失败集轨迹。动因实测：修复闭环后的首轮裁决恰被计数冻结打断（redesign-chain-panel-ui 单次验证链 40.64 美元 + Arbiter 裁决再耗 4.56 美元，历史同形态 4 次 episode 复发）

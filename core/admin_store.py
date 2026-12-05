@@ -136,6 +136,56 @@ CLOSED_BY_DISPOSITION = "closed-by-disposition"
 # （CLOSED_BY_DISPOSITION）、条件族自动闭环（无 close_cause）三分审计。
 CLOSED_BY_CHAIN = "closed-by-chain"
 
+# evo-alert-disposition-closure-linkage 2.1（R7）：既有滞留 disposition 幂等
+# 对账的 close_cause 字段值——按 admin_run_id 分组，组内存在 resolved/
+# partially-resolved 终态兄弟时滞留记录被收口。与随处置收口
+# （CLOSED_BY_DISPOSITION，run 收尾联动触发）区分：本值标记「对账补齐」
+# 形态（历史 run 无收尾触发面，由周期巡检回溯）。审计按本值区分两类
+# disposition 闭环。禁止字面量散布。
+CLOSED_BY_SIBLING_RECONCILE = "closed-by-sibling-reconcile"
+
+# evo-alert-disposition-closure-linkage 2.2（R4）：aging 升级器终态预检的
+# close_cause 字段值——主体 spec 已终态，跳过升级并静默闭合 aging 派生的
+# 未处理 DISPOSITION 痕迹（源 escalation/signal 不动）。审计按本值区分
+# 「主体终态驱动的痕迹闭合」与上述三类。禁止字面量散布。
+CLOSED_BY_TERMINAL_SPEC = "closed-by-terminal-spec"
+
+# evo-alert-disposition-closure-linkage 2.3（R5）：SPEC 归档（archive 通道）
+# 联动关闭关联告警的 handled_by 值，与软删除通道 SPEC_SOFT_DELETED_BY
+# 区分——审计按本取值区分「归档事件驱动联动」与「软删除事件驱动联动」，
+# 归档通道 MUST NOT 复用「已软删除」文案。判定单源：archive 通道写回入口
+# （spec_archive._close_linked_alerts channel="archive" /
+# bin/fenix_archive.py::archive_change）按本常量署名。禁止字面量散布。
+SPEC_ARCHIVED_BY = "spec-archived"
+
+# evo-alert-disposition-closure-linkage 1.1：disposition-aging 子集判别常量
+# （actor=aging-watch 且 action_taken 以 aging-escalated: 开头的 DISPOSITION
+# 记录，写点 core/admin_auto_exec.py::_maybe_aging_escalate）。admin_store
+# 为叶子模块，常量单源落本模块、admin_auto_exec 反向引入防字面量漂移；
+# mark_handled 的 disposition 放宽面与 aging 痕迹闭合定位共用下方判定。
+AGING_ACTOR = "aging-watch"
+AGING_ESCALATED_ACTION_PREFIX = "aging-escalated:"
+
+
+def is_aging_disposition(rec) -> bool:
+    """disposition-aging 子集判定（mark_handled 放宽面与 aging 痕闭合共用）。
+
+    仅 actor=AGING_ACTOR 且 action_taken 以 AGING_ESCALATED_ACTION_PREFIX
+    开头的 kind=DISPOSITION 记录命中；其余 disposition 记录（人工处置留痕
+    本体与 admin 终态记录）不命中，维持只读。非 dict / 脏形态按不命中处理
+    （与 close_escalations_by_chain 的 chain 脏形态防御同向）。
+    """
+    if not isinstance(rec, dict):
+        return False
+    if rec.get("kind") != DISPOSITION:
+        return False
+    return (
+        str(rec.get("actor") or "") == AGING_ACTOR
+        and str(rec.get("action_taken") or "").startswith(
+            AGING_ESCALATED_ACTION_PREFIX
+        )
+    )
+
 
 # ── 叙事侧车 IO（upgrade-narrative-to-investigation 3.2/3.3/3.4；
 # consolidate-alerts-to-ops-page 1.4 自 adjudication_narrative 语义逐字迁入
@@ -1217,16 +1267,29 @@ class AdminStore:
         return [e for e in self.read_all() if e.get("kind") == ESCALATION and not e.get("handled")]
 
     def mark_handled(self, alert_id: str) -> bool:
-        """将某条升级告警标记为已处理。返回是否找到并更新。"""
+        """将某条告警标记为已处理。返回是否找到并更新。
+
+        匹配面（evo-alert-disposition-closure-linkage 1.1 放宽）：kind=
+        ESCALATION（既有人工告警闭环锚点，语义不变），或 disposition-aging
+        子集（is_aging_disposition：actor=aging-watch 且 action_taken 以
+        aging-escalated: 开头的 DISPOSITION 记录）——dashboard alert-resolve
+        端点对 aging 可见性留痕由此获得清账出口（其余 disposition 记录维持
+        只读，仅可经处置收尾联动 / 滞留对账 / 指纹收编按链路收口）。既有
+        调用方（self_review/token_budget/escalation_chain/family）传的都是
+        自身新建 ESCALATION 的 id，id 唯一不会串门，语义无回归。
+        """
 
         def mutate(records):
             changed = False
             for rec in records:
-                if rec.get("id") == alert_id and rec.get("kind") == ESCALATION:
-                    if not rec.get("handled"):
-                        rec["handled"] = True
-                        rec["handled_at"] = _utcnow_iso()
-                        changed = True
+                if rec.get("id") != alert_id:
+                    continue
+                if rec.get("kind") != ESCALATION and not is_aging_disposition(rec):
+                    continue
+                if not rec.get("handled"):
+                    rec["handled"] = True
+                    rec["handled_at"] = _utcnow_iso()
+                    changed = True
             return changed
 
         return self._mutate(mutate, skip_unchanged=True)
@@ -1516,6 +1579,142 @@ class AdminStore:
 
         return self._mutate(mutate, skip_unchanged=True)
 
+    def close_dispositions_for_run(self, admin_run_id: str, resolve_note: str) -> int:
+        """关闭某 admin run 名下的全部未处理 disposition 记录（随最终处置闭环）。
+
+        evo-alert-disposition-closure-linkage 1.1（R2，镜像
+        close_escalations_for_run 的匹配与 close_cause 审计写法）：处置收尾
+        result 为 resolved/partially-resolved 时由 AdminMonitor 在
+        append_admin_final 之后调用，同 admin_run_id 组的 pending 处置中标记
+        与终态处置记录一并收口——终态 resolved 记录在册而同组 pending 占位
+        仍挂未处理队列的矛盾形态不再依赖人工逐条清账。仅改写 handled 族字段
+        并附 close_cause=CLOSED_BY_DISPOSITION 成因标记（handled_by 沿用
+        AUTO_RESOLVE_BY 与 auto_resolve 同署，审计按 close_cause 区分闭环族）；
+        已处理条目不可覆盖。
+
+        匹配口径 = kind=DISPOSITION 且 admin_run_id 精确相等；无 admin_run_id
+        的记录（aging 升级痕迹等）不纳入本路径（归终态预检 close_aging_
+        disposition_traces / 指纹收编 auto_resolve_claim 面），入参
+        admin_run_id 为空返回 0。返回关闭数量。
+        """
+        if not admin_run_id:
+            return 0
+
+        def mutate(records):
+            changed = 0
+            closed_at = _utcnow_iso()
+            for rec in records:
+                if (
+                    rec.get("kind") == DISPOSITION
+                    and not rec.get("handled")
+                    and rec.get("admin_run_id") == admin_run_id
+                ):
+                    rec["handled"] = True
+                    rec["handled_by"] = AUTO_RESOLVE_BY
+                    rec["handled_at"] = closed_at
+                    rec["resolve_note"] = resolve_note
+                    # 显式成因标记：审计按本字段区分随处置收口与条件族自动闭环
+                    rec["close_cause"] = CLOSED_BY_DISPOSITION
+                    changed += 1
+            return changed
+
+        return self._mutate(mutate, skip_unchanged=True)
+
+    def close_dispositions_with_resolved_siblings(self) -> int:
+        """既有滞留 disposition 幂等对账（evo-alert-disposition-closure-linkage
+        2.1，R7）。
+
+        close_dispositions_for_run 只在 run 收尾时触发，对已完成的历史 run
+        不回溯——「组内终态已 resolved、记录仍挂未处理」的存量滞留链由本
+        对账补齐。按 admin_run_id 分组（无 admin_run_id 的记录不参与，归
+        aging 痕迹面 close_aging_disposition_traces），组内存在 result ∈
+        (resolved, partially-resolved) 的终态记录时，关闭该组全部未 handled
+        的 disposition（pending 中标记与终态记录本体一并纳入）；组内终态仅
+        failed/escalated（人工仍需知情）、或无终态兄弟的在飞组逐位保留。
+
+        幂等：只改 handled 族字段、已 handled 条目逐位不动，挂 AdminMonitor
+        巡检每轮重跑零写回（mtime 不变）。写 close_cause=
+        CLOSED_BY_SIBLING_RECONCILE 与 resolve_note 注记（handled_by 沿用
+        AUTO_RESOLVE_BY 同署惯例）。返回关闭数量。
+        """
+        resolved_results = ("resolved", "partially-resolved")
+
+        def mutate(records):
+            # 第一遍：按组判定应收口 id 集（组级判据，组内 resolved 终态
+            # 兄弟在册才收口；failed/escalated-only 组与在飞组整组保留）。
+            groups: dict = {}
+            for rec in records:
+                if rec.get("kind") != DISPOSITION:
+                    continue
+                rid = rec.get("admin_run_id")
+                if not isinstance(rid, str) or not rid:
+                    continue  # 无 admin_run_id（aging 痕等）不参与对账
+                groups.setdefault(rid, []).append(rec)
+            close_ids = set()
+            for members in groups.values():
+                if not any(m.get("result") in resolved_results for m in members):
+                    continue
+                for m in members:
+                    mid = m.get("id")
+                    if isinstance(mid, str) and mid and not m.get("handled"):
+                        close_ids.add(mid)
+            if not close_ids:
+                return 0
+            # 第二遍：统一收口（同一次 _mutate 内，无跨读竞态）。
+            changed = 0
+            closed_at = _utcnow_iso()
+            for rec in records:
+                if (
+                    rec.get("kind") == DISPOSITION
+                    and not rec.get("handled")
+                    and rec.get("id") in close_ids
+                ):
+                    rec["handled"] = True
+                    rec["handled_by"] = AUTO_RESOLVE_BY
+                    rec["handled_at"] = closed_at
+                    rec["resolve_note"] = (
+                        "滞留对账: 同 run 组存在 resolved/partially-resolved "
+                        "终态兄弟记录，按 admin_run_id 幂等收口"
+                    )
+                    rec["close_cause"] = CLOSED_BY_SIBLING_RECONCILE
+                    changed += 1
+            return changed
+
+        return self._mutate(mutate, skip_unchanged=True)
+
+    def close_aging_disposition_traces(self, alert_id: str, resolve_note: str) -> int:
+        """静默闭合某源告警名下 aging 派生的未处理 DISPOSITION 痕迹（R4/2.2）。
+
+        主体 spec 已终态时升级器跳过升级，其此前留下的 aging 可见性痕迹
+        失去存活依据——由本方法按 alert_id=源告警 id + is_aging_disposition
+        （actor=aging-watch 且 action_taken 以 aging-escalated: 开头）双条件
+        定位闭合，写 resolve_note 与 close_cause=CLOSED_BY_TERMINAL_SPEC
+        留痕（handled_by 沿用 AUTO_RESOLVE_BY 同署惯例）。MUST NOT 触碰源
+        escalation/signal——源告警是否仍需人工判断不由主体终态单独决定；
+        其余 disposition 记录（人工处置留痕本体等）不在匹配面内。已 handled
+        条目不可覆盖，重复调用幂等零写回。返回闭合数量。
+        """
+        if not alert_id:
+            return 0
+
+        def mutate(records):
+            changed = 0
+            closed_at = _utcnow_iso()
+            for rec in records:
+                if rec.get("alert_id") != alert_id:
+                    continue
+                if rec.get("handled") or not is_aging_disposition(rec):
+                    continue
+                rec["handled"] = True
+                rec["handled_by"] = AUTO_RESOLVE_BY
+                rec["handled_at"] = closed_at
+                rec["resolve_note"] = resolve_note
+                rec["close_cause"] = CLOSED_BY_TERMINAL_SPEC
+                changed += 1
+            return changed
+
+        return self._mutate(mutate, skip_unchanged=True)
+
     def close_escalations_by_chain(self, signature: str, resolve_note: str) -> int:
         """收口某链签名名下的全部未处理上升件（处置链闭环自动收口）。
 
@@ -1556,7 +1755,8 @@ class AdminStore:
 
         return self._mutate(mutate, skip_unchanged=True)
 
-    def close_alerts_for_deleted_spec(self, spec: str, resolve_note: str) -> int:
+    def close_alerts_for_deleted_spec(self, spec: str, resolve_note: str,
+                                      handled_by: str = SPEC_SOFT_DELETED_BY) -> int:
         """SPEC 软删除联动关闭该 spec 名下的全部未处理告警。
 
         add-spec-softdelete-alert-linkage 1.1：软删除成功即联动关闭
@@ -1564,9 +1764,16 @@ class AdminStore:
         （kind=escalation 与 kind=signal 同治）——主体消失后这些告警失去
         可处置性（其推荐的 abandon 此后只会 found=False）。与 auto_resolve
         并列的独立写回路径（不复用不改其语义），仅改写 handled 族字段：
-          handled=True、handled_by=SPEC_SOFT_DELETED_BY、handled_at=联动时刻、
-        resolve_note=删除事实与归档去向注记（由调用方按删除形态传入：目录
-        迁移形态含归档目录名，目录缺失仅清状态形态如实注记无目录）。
+          handled=True、handled_by=handled_by 参数（缺省 SPEC_SOFT_DELETED_
+          BY）、handled_at=联动时刻、resolve_note=删除事实与归档去向注记
+        （由调用方按删除形态传入：目录迁移形态含归档目录名，目录缺失仅清
+        状态形态如实注记无目录）。
+
+        evo-alert-disposition-closure-linkage 2.3（R5）：``handled_by`` 参数
+        供 SPEC 归档通道（archive_spec / bin/fenix_archive.py）以
+        SPEC_ARCHIVED_BY 署名复用同一关闭谓词——关闭面与匹配口径完全一致，
+        仅署名与注记区分「归档事件驱动」与「软删除事件驱动」，审计不得把
+        归档误读为已软删除。缺省值保持软删除通道既有语义零变化。
 
         匹配口径 = ``spec`` 字段精确匹配（不解析 description 自然语言）；
         ``spec`` 为空/``global`` 的全局条目经 ``is_global_spec`` 单源谓词跳过
@@ -1594,7 +1801,7 @@ class AdminStore:
                     and rec.get("spec") == spec
                 ):
                     rec["handled"] = True
-                    rec["handled_by"] = SPEC_SOFT_DELETED_BY
+                    rec["handled_by"] = handled_by
                     rec["handled_at"] = closed_at
                     rec["resolve_note"] = resolve_note
                     changed += 1
@@ -1843,13 +2050,22 @@ class AdminStore:
         clean）后，由 stray_wip 周期盘点探测命中并经本路径写回。白名单
         形态照 auto_resolve_by_type_fingerprint 单族先例：调用方显式传入
         本族 signal_type，方法只核销 kind=SIGNAL、signal_type 全等、未
-        handled 的记录——姊妹 info 信号与 disposition 留痕一律不可经本
-        路径写回。
+        handled 的记录——姊妹 info 信号一律不可经本路径写回。
+
+        evo-alert-disposition-closure-linkage 1.3（R3）：kind 门对批内
+        kind=DISPOSITION 的条目放宽——指纹收编入库时，与命中链关联的
+        aging 派生未处理 disposition 条目随批收口或注记。放宽面仅限调用方
+        （stray_wip._claim_reconcile_locked）显式传入的本批 id（aging 痕
+        经 alert_id→同族 escalation→「指纹=」token 关联到已命中 signal 后
+        才并入 resolutions，非关联条目不入批）；handled 条目仍不可覆盖。
+        未经关联链校验的 disposition 条目不入批即不受影响，非 aging 子集
+        的 disposition 留痕本体仍无差别只读。
 
         resolutions: [{'id', 'resolve_note'}]（id 为条目锚点；resolve_note
         由判定端随条目传入，含认领覆盖提交 SHA 与转向话术「人工已以提交
         认领主树直改形态，请确认是否仍需建立 worktree 车道」——消费端
-        核销与人工后续裁决分离）。仅改写 handled 族字段（handled=True、
+        核销与人工后续裁决分离；disposition 条目的注记含覆盖提交 SHA 与
+        人工追认位）。仅改写 handled 族字段（handled=True、
         handled_by=CLAIM_RESOLVE_BY、handled_at、resolve_note），不触碰
         其余字段，不伪造人工处理记录；MUST 跳过 handled=True 条目（与
         auto_resolve 同款「人工/既有处理记录不可覆盖」）；单次排他锁内
@@ -1866,10 +2082,16 @@ class AdminStore:
                 rid = rec.get("id") if isinstance(rec.get("id"), str) else None
                 if rid not in notes:
                     continue
-                if rec.get("kind") != SIGNAL or rec.get("handled"):
+                kind = rec.get("kind")
+                if rec.get("handled"):
                     continue  # 人工/既有处理记录不可覆盖
-                if rec.get("signal_type") != signal_type:
-                    continue  # 白名单单族：非本族记录不可经本路径写回
+                if kind == SIGNAL:
+                    if rec.get("signal_type") != signal_type:
+                        continue  # 白名单单族：非本族 signal 不可经本路径写回
+                elif kind == DISPOSITION:
+                    pass  # 1.3 放宽面：批内 aging 痕随指纹收编收口（见 docstring）
+                else:
+                    continue  # 其余 kind 维持排除（escalation 走 demote 面）
                 rec["handled"] = True
                 rec["handled_at"] = resolved_at
                 rec["handled_by"] = CLAIM_RESOLVE_BY

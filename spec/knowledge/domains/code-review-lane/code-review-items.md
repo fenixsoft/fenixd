@@ -1,7 +1,7 @@
 # 代码审查问题台账（items.jsonl）
 
 <!-- knowledge: capability=code-review-items rev=5
-     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-10-06-evo-add-code-review-ratelimit-resume,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/evo-drain-inflight-run-protection -->
+     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-10-06-evo-add-code-review-ratelimit-resume,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/archive/2026-12-05-evo-drain-inflight-run-protection -->
 
 代码审查发现跨轮持久化的唯一台账：以 JSONL 逐条记录问题、按指纹去重、按全仓快照核销，向修复 SPEC 生成与 code-fix 车道供料。
 
@@ -33,4 +33,4 @@
 - 2026-10-30 evo-add-review-night-defer-snapshot-writeoff（spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff） — 核销资格从「仅 manual_full」放宽为「manual_full 或全仓收集的 scheduled（window_start=None）」（窗口档与一切 error 收场绝不核销红线不变）；error 收场抢救落账写 pending-writeoff 待核销锚（覆盖写、核销执行或覆盖完整收尾清锚）；审查完成日志追加部分覆盖待核销标注（观测走日志）。
 - 2026-10-30 evo-review-night-window-resume-hardening — 待核销锚驱动剃余续审（剩余清单派发、空剩余跳过派发、剃余失败回退全量但仍标注 redispatch_of）；调度侧跨窗顺延时长估计均值改 max（详见 [code-review-agent](code-review-agent.md)）。
 - 2026-11-04 memory-distill-unspec-landed-rules（spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md） — severity 写读双归一（写侧 normalize_severity 接入 upsert_findings、读侧返回前就地归一治愈存量漂移、不参与指纹）；ignored 增 code-fix 拒绝出口（mark_ignored 仅 open 可降、记 ignored_by/reason/at）。
-- 2026-11-17 evo-drain-inflight-run-protection（spec/changes/evo-drain-inflight-run-protection） — 锚消费提为 AdminMonitor 巡检 tick 独立周期扫描即时续审（绕同日防重闸与 run_at 时点门、留夜窗/单飞闸，覆盖空窗从次日节拍压缩到分钟级）；重启旗标响应退出路径成为锚的第二写入口（success 收场亦落锚）；续审 run 档案注记 reason 由硬编码 429 ratelimit 改 writeoff_resume 与对账键一致
+- 2026-11-17 evo-drain-inflight-run-protection（spec/archive/2026-12-05-evo-drain-inflight-run-protection） — 锚消费提为 AdminMonitor 巡检 tick 独立周期扫描即时续审（绕同日防重闸与 run_at 时点门、留夜窗/单飞闸，覆盖空窗从次日节拍压缩到分钟级）；重启旗标响应退出路径成为锚的第二写入口（success 收场亦落锚）；续审 run 档案注记 reason 由硬编码 429 ratelimit 改 writeoff_resume 与对账键一致

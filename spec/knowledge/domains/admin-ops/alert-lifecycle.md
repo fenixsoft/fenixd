@@ -1,7 +1,7 @@
 # 告警生命周期自动闭环
 
-<!-- knowledge: capability=alert-lifecycle rev=5
-     sources=spec/archive/2026-09-06-add-alert-auto-resolve,spec/archive/2026-10-25-add-alert-self-heal-marking,spec/archive/2026-10-27-evo-add-signal-subject-terminal-close,spec/archive/2026-11-16-add-inconclusive-alert-verified-close,spec/archive/2026-11-16-add-provider-validation-alert-governance -->
+<!-- knowledge: capability=alert-lifecycle rev=6
+     sources=spec/archive/2026-09-06-add-alert-auto-resolve,spec/archive/2026-10-25-add-alert-self-heal-marking,spec/archive/2026-10-27-evo-add-signal-subject-terminal-close,spec/archive/2026-11-16-add-inconclusive-alert-verified-close,spec/archive/2026-11-16-add-provider-validation-alert-governance,spec/changes/evo-escalation-terminal-supersede-coverage -->
 
 告警条目与底层 spec 状态的状态联动收口机制：spec 附着族（升级条目与信号条目皆然）按条件解除自动消解，基础设施瞬态族按签名安静自愈标注；告警携带根因标签（cause），同根因修复观测点通过时未处理告警批量失效（superseded 旁路）；自动收口只作用于人工甄别面的告警条目，不触碰 disposition 台账。
 
@@ -25,8 +25,10 @@
 
 **spec 附着族：条件解除自动消解（auto-resolve）**
 
-- 条件注册表 `_SIGNAL_CONDITIONS`（signal_type → condition 单源映射，登记即经 `attach_trigger` 自动埋点）：verify_fail_escalation / blocked_stuck / spec_content_missing 挂 `spec_terminal_or_unblocked`（关联 spec 到达终态或离开 blocked 即解除）；spec_delivered_no_content / instant_fail_storm 挂 `spec_delivered_adjudicated`，仅当关联 spec 到达终态才自动闭环（信号产生时 SPEC 停在待裁决/秒挂冷却等在途状态，宽松解除条件会被下一轮立即消解、使人工无从看见）；daemon_errors / run_infra_failure / self-evolution 登记 `infra_transient_self_healed`（仅供埋点，判定由自愈分支承接）；inconclusive_loop 挂 `spec_verified`。映射之外的类型不写 trigger、永不自动闭环（保守缺省）。
-- 收口通道按 kind×条件族双重界定：kind=escalation 一律走本判定；kind=signal 仅当属 spec 附着条件族（trigger 条件已识别，或存量回填口径下 signal_type ∈ {verify_fail_escalation, blocked_stuck, inconclusive_loop}）才进入。签名安静自愈族与未登记族的 signal 条目不进本通道，仍归自愈判定或人工闭环——收口面按条件族白名单而非全部 kind=signal，防「主体终态但仍需人工关注的信号」被误收口。族判定为单源谓词，判定端 kind 门与盘点通道 pending 过滤共用。
+- 条件注册表 `_SIGNAL_CONDITIONS`（signal_type → condition 单源映射，登记即经 `attach_trigger` 自动埋点）：verify_fail_escalation / blocked_stuck / spec_content_missing 挂 `spec_terminal_or_unblocked`（关联 spec 到达终态或离开 blocked 即解除）；spec_delivered_no_content / instant_fail_storm / env_fix_receipt_unverified 挂 `spec_delivered_adjudicated`，仅当关联 spec 到达终态（done/pushed/archived）才自动闭环（信号产生时 SPEC 停在待裁决/秒挂冷却/回执待落地等在途状态，宽松解除条件会被下一轮立即消解、使人工无从看见）；daemon_errors / run_infra_failure / self-evolution 登记 `infra_transient_self_healed`（仅供埋点，判定由自愈分支承接）；inconclusive_loop 挂 `spec_verified`。映射之外的类型不写 trigger、永不自动闭环（保守缺省）。
+- 处置回执落地校验升级（env_fix_receipt_unverified，env 阻塞族处置闭环「声称已修复并复位重验」回执的未落地形态）挂 terminal-only 族收口：诉求 SPEC 到达终态即「诉求已完成、告警前提消失」，终态是强于回执预期迁移的落地证据（done 以全量重验翻绿的洗白门禁为前提；`spec_terminal_or_unblocked` 宽松族对非 blocked 在途 SPEC 一律判解除、会把在途告警提前收口，不可挂）——收口依据是诉求真实完成，不放宽回执预期。写回 handled_by=auto-resolve、注记含终态与状态变更时刻；新告警经创建点既有 attach_trigger 自动携带对账锚点，存量无 trigger 条目经启动回填按同条件收口。
+- 收敛核查升级族不注册自动收口：孤儿处置生效核查升级（verify_regression_missing）主体无 spec（spec=None），不进条件注册表、永不自动闭环——出口保持人工三选一裁决，自动收口会架空孤儿处置生效核查的 fail-closed 防线。
+- 收口通道按 kind×条件族双重界定：kind=escalation 一律走本判定；kind=signal 仅当属 spec 附着条件族（trigger 条件已识别，或存量回填口径下 signal_type ∈ {verify_fail_escalation, blocked_stuck, inconclusive_loop, env_fix_receipt_unverified}）才进入。签名安静自愈族与未登记族的 signal 条目不进本通道，仍归自愈判定或人工闭环——收口面按条件族白名单而非全部 kind=signal，防「主体终态但仍需人工关注的信号」被误收口。族判定为单源谓词，判定端 kind 门与盘点通道 pending 过滤共用。
 - 闭环判定以关联 spec 为锚：主体 spec 仍处 blocked 时信号保持原状，升级与派发行为不变；处置组形态的升级滞留（主体非 spec）不在自动解除覆盖面，须人工闭环。
 - 收口注记附主体终态/解除时刻（取 specs 状态表 entry 的 `updated` 字段，即最后状态变更时刻，非精确终态时间戳；字段缺失时保持既有表述、不硬造时刻）。spec 未达终态而解除（如已回 ready/implementing）时注记用中性表述（「当前状态 X，已非 blocked（视为解除）」），不断言该 spec 的历史 blocked 路径。
 - 验证翻绿条件 `spec_verified`（inconclusive_loop，env 豁免握手停车族）：关联 spec 状态到达 `verified`（或其后终态 `done`/`pushed`）即自动收口。收口=「豁免裁决问题的前提已消失」，证据是验证引擎的 verified 判定（洗白门禁背书），不信任任何 agent 处置自述、不替代人工裁决——环境修不好就永不 verified、告警永不收口，fail-closed 由结构自带。双 kind 同治：escalation 与 kind=signal 条目同走本条件。
@@ -46,7 +48,7 @@
 **扫描、回填与视图**
 
 - 闭环扫描内联于周期巡检执行（spec 附着条件判定与 spec-less 自愈判定双通道），不引入独立线程或定时器；通道一 pending 集为「未 handled 的 kind=escalation ∪ 未 handled 且属 spec 附着条件族的 kind=signal」，两通道互斥不双重判定；单轮扫描复杂度为 O(未闭环告警数)，无可闭环条目时零 IO 开销（不写回 admin_alerts.json，mtime 不变）。
-- 存量回填双轨（daemon 启动首轮一次性，异常路径不消耗回填标志、下轮重试）：spec 附着条目按 signal_type ∈ {verify_fail_escalation, blocked_stuck, inconclusive_loop} ＋ spec 字段推断条件闭环，回填推断条件与在册映射恒一致（inconclusive_loop 回填按 `spec_verified` 翻绿三态判定，MUST NOT 回落 terminal_or_unblocked 宽松口径）；无 trigger 字段的 spec-less 条目按 signal_type ∈ 自愈覆盖族推断参与自愈判定，resolve_note 注明存量回填。无法关联或条件无法判定的保持原状，保留「历史遗留」语义。
+- 存量回填双轨（daemon 启动首轮一次性，异常路径不消耗回填标志、下轮重试）：spec 附着条目按 signal_type ∈ {verify_fail_escalation, blocked_stuck, inconclusive_loop, env_fix_receipt_unverified} ＋ spec 字段推断条件闭环，回填推断条件与在册映射恒一致（inconclusive_loop 按 `spec_verified` 翻绿三态判定、env_fix_receipt_unverified 按 `spec_delivered_adjudicated` 终态严格分支判定，回填与在册条目同走 effective_condition 判定，MUST NOT 回落 terminal_or_unblocked 宽松口径）；无 trigger 字段的 spec-less 条目按 signal_type ∈ 自愈覆盖族推断参与自愈判定，resolve_note 注明存量回填。无法关联或条件无法判定的保持原状，保留「历史遗留」语义。
 - 管理员视图按处理状态区分：待处理（handled=False）置顶显著展示，已处理折叠或分区展示、可展开查看 resolve_note 与 handled_at，不与待处理项混排；`handled_by=auto-self-heal` 渲染「已自愈」徽标（与「自动解决」徽标可辨），已自愈条目自然落入已处理视图。安静窗口在 Dashboard 设置页「系统」页签可调（非法值服务端拒绝不落盘）。
 
 ## 溯源
@@ -57,3 +59,4 @@
 - 2026-10-27 evo-add-signal-subject-terminal-close（spec/archive/2026-10-27-evo-add-signal-subject-terminal-close） — spec 附着条件族的 kind=signal 记录（blocked_stuck 等）纳入主体终态自动收口：判定端 kind 门按条件族白名单放宽、盘点通道 pending 纳入该族信号、写回端 auto_resolve kind 门开至 escalation+signal，收口注记附主体终态/解除时刻；签名安静族、escalation 既有闭环与 stuck 检测卫生逻辑不回归
 - 2026-11-08 add-inconclusive-alert-verified-close（spec/archive/2026-11-16-add-inconclusive-alert-verified-close） — spec_verified 条件族：inconclusive_loop 接入验证翻绿自动收口（翻绿状态集 verified/done/pushed、escalation/signal 双 kind 同治、BACKFILL 收录且回填与在册同条件），废除其「永不自动闭环」排除；自愈注册表维持排除（安静≠翻绿），收口注记附翻绿依据与状态变更时刻
 - 2026-11-08 add-provider-validation-alert-governance（spec/archive/2026-11-16-add-provider-validation-alert-governance/） — 新增根因标签 cause（封闭枚举、与 signal_type/severity 正交、存量回填）与 superseded 批量失效终态旁路（每根因可判定观测点、model-chain 双半判据、unknown 硬拒、面板「已失效」折叠组与人工撤销面）；auto-resolve / self-heal / terminal-close 语义不变
+- 2026-12-05 evo-escalation-terminal-supersede-coverage（spec/changes/evo-escalation-terminal-supersede-coverage/） — env_fix_receipt_unverified 注册进条件注册表（挂 spec_delivered_adjudicated terminal-only 族，创建点既有埋点自动携带锚点）并扩进 BACKFILL_SIGNAL_TYPES 存量回填（回填与在册同走终态严格分支）；收敛核查升级族（verify_regression_missing，spec=None）显式排除自动收口、维持人工裁决出口；宽松族条件与既有注册条目评估行为不变

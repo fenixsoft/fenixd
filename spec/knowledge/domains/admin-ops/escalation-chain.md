@@ -1,7 +1,7 @@
 # 升级处置链（Admin→Arbiter→人工）
 
 <!-- knowledge: capability=escalation-chain rev=12
-     sources=spec/archive/2026-11-16-add-escalation-chain-admin-arbiter,spec/knowledge/_inbox/done/escalation-chain-orphan-watchdog-double-path.md,spec/archive/2026-11-16-fix-escalation-chain-watchdog-yield-gaps,spec/knowledge/_inbox/done/chain-arbiter-rulings-default-3.md,spec/knowledge/_inbox/done/escalation-chain-disposition-ledger-gap.md,spec/archive/2026-11-16-fix-escalation-chain-ledger-closure,spec/archive/2026-11-25-add-adjudication-auto-exec,spec/knowledge/_inbox/done/alert-narrative-generation-chain-retired.md,spec/archive/2026-11-27-add-arbiter-blacklist-disposition,spec/changes/evo-escalation-endpoint-loop-suppression -->
+     sources=spec/archive/2026-11-16-add-escalation-chain-admin-arbiter,spec/knowledge/_inbox/done/escalation-chain-orphan-watchdog-double-path.md,spec/archive/2026-11-16-fix-escalation-chain-watchdog-yield-gaps,spec/knowledge/_inbox/done/chain-arbiter-rulings-default-3.md,spec/knowledge/_inbox/done/escalation-chain-disposition-ledger-gap.md,spec/archive/2026-11-16-fix-escalation-chain-ledger-closure,spec/archive/2026-11-25-add-adjudication-auto-exec,spec/knowledge/_inbox/done/alert-narrative-generation-chain-retired.md,spec/archive/2026-11-27-add-arbiter-blacklist-disposition,spec/archive/2026-12-05-evo-escalation-endpoint-loop-suppression -->
 
 升级边信号的默认消费通道：两级自动化处置（Admin 受限运维先行、Arbiter 全局拍板兜底）逐级收敛，人工裁决只是链终点失败后的例外出口。
 
@@ -55,4 +55,4 @@
 - 2026-11-11 add-adjudication-auto-exec（spec/archive/2026-11-25-add-adjudication-auto-exec/） — 链终点等待语义分级自动执行入页（本页保留链级摘要与 testing 派发指引；判据/窗锚/计数/降级/读面投影细则归 adjudication-auto-exec 能力页，外部 →testing 跃迁即时派发归 dispatch-scheduling 域 testing-dispatch-liveness 能力页）
 - 2026-11-12 alert-narrative-generation-chain-retired（spec/knowledge/_inbox/done/alert-narrative-generation-chain-retired.md） — 折叠链头派发让位判定单源迁居（`core/pm_engine/family.py` 的 `yielded_to_arbiter`，判定与叙事槽位解耦入页）；fail-open 降级口径去掉 narrative 补叙尾注（叙事生成链已退役）
 - 2026-11-12 add-arbiter-blacklist-disposition（spec/archive/2026-11-27-add-arbiter-blacklist-disposition/） — 新增早期介入路由（`verify_repeat_failure` 加性信号面：同签名验证失败 ≥2 轮冻结前直达 Arbiter，跳过 Admin，与冻结路径去重不双派）与救回防抖（`last_rescue_fingerprint` 同指纹不重派、签名变化重获资格）两规则；配额与复位窗语义不变、冻结路径零变化
-- 2026-11-17 evo-escalation-endpoint-loop-suppression（spec/changes/evo-escalation-endpoint-loop-suppression/） — 新增链终点防自环双防线：升级咽喉直派段对链终点件抑制 arbiter 回派（升级件语义回归「给人类的裁决包」、复现配额不再被自环回派消耗为唯一停止机制）与 `submit_for_alert` 入口链上下文短路（否定哨兵 excluded）；链队列满回落兜底件与存量回扫通道均不受守卫触碰
+- 2026-11-17 evo-escalation-endpoint-loop-suppression（spec/archive/2026-12-05-evo-escalation-endpoint-loop-suppression/） — 新增链终点防自环双防线：升级咽喉直派段对链终点件抑制 arbiter 回派（升级件语义回归「给人类的裁决包」、复现配额不再被自环回派消耗为唯一停止机制）与 `submit_for_alert` 入口链上下文短路（否定哨兵 excluded）；链队列满回落兜底件与存量回扫通道均不受守卫触碰

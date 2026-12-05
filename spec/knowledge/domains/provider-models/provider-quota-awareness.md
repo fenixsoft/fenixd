@@ -1,5 +1,5 @@
 # provider 配额重置感知与派发冻结
-<!-- knowledge: capability=provider-quota-awareness rev=1 sources=spec/changes/evo-quota-reset-dispatch-freeze -->
+<!-- knowledge: capability=provider-quota-awareness rev=1 sources=spec/archive/2026-12-05-evo-quota-reset-dispatch-freeze -->
 
 供应商返回携带重置时间戳的限流响应（429 配额耗尽）时，框架解析重置时刻并把该 provider 的派发冻结至重置时刻——小时级配额窗口内不再按固定冷却反复「到期→再试→再死」白烧。
 
@@ -23,4 +23,4 @@
 
 ## 溯源
 
-- 2026-11-17 evo-quota-reset-dispatch-freeze（spec/changes/evo-quota-reset-dispatch-freeze/） — 新建本页：限流报文重置时刻解析（naive 本地时区解读+墙钟差换算单调截止、冷却取 max 固定冷却）、全链无可用候选时的派发廉价失败（配额冻结归因注记、不计失败与预算）、单条汇总告警（infra breaker link 维度扩展）与闸门查询路径到期翻转收口
+- 2026-11-17 evo-quota-reset-dispatch-freeze（spec/archive/2026-12-05-evo-quota-reset-dispatch-freeze/） — 新建本页：限流报文重置时刻解析（naive 本地时区解读+墙钟差换算单调截止、冷却取 max 固定冷却）、全链无可用候选时的派发廉价失败（配额冻结归因注记、不计失败与预算）、单条汇总告警（infra breaker link 维度扩展）与闸门查询路径到期翻转收口

@@ -2671,6 +2671,24 @@ class AdminMonitor:
             self._recover_orphaned_dispositions()
         except Exception as e:
             self.logger.error("admin_monitor", f"Orphaned-disposition recovery failed: {e}")
+        # evo-alert-disposition-closure-linkage 2.1（R7）：既有滞留 disposition
+        # 幂等对账（同拍挂既有巡检循环，不新增线程/定时器；任何异常只记日志
+        # 不阻断巡检）——close_dispositions_for_run 只在 run 收尾触发，对已
+        # 完成历史 run 不回溯，「组内终态已 resolved、记录仍挂未处理」的存量
+        # 滞留由本对账补齐；failed/escalated-only 组与在飞组保留，已 handled
+        # 逐位不动，每轮重跑零写回。
+        try:
+            closed_stale = self.store.close_dispositions_with_resolved_siblings()
+            if closed_stale:
+                self.logger.info(
+                    "admin_monitor",
+                    f"Reconciled {closed_stale} stale disposition record(s) "
+                    "(resolved sibling present in run group)",
+                )
+        except Exception as e:
+            self.logger.error(
+                "admin_monitor", f"Stale-disposition reconcile failed: {e}"
+            )
         # add-escalation-chain-admin-arbiter 1.2（design 决策 1）：兜底看护对象
         # 扩展全链在办件——处置链在办登记（.fenix/escalation_chain_state.json
         # in_flight 区）超时清除挂既有巡检循环（不新增线程/定时器）；底层
@@ -11067,6 +11085,33 @@ class AdminMonitor:
                             "admin_monitor",
                             f"Closed {closed} stale escalation(s) for run {disp.run_id} "
                             f"(final result={disp.result})",
+                        )
+
+                # evo-alert-disposition-closure-linkage 1.2（R2）：处置收尾
+                # result 为 resolved/partially-resolved 时，同 admin_run_id 组
+                # 的 pending 处置中标记与终态处置记录一并联动闭合（写
+                # close_cause 审计留痕）。调用点位于 append_admin_final 之后
+                # （同上方闭合块位置）——终态 DISPOSITION 先落盘，闭合才能把
+                # 同组终态记录一并纳入。failed/escalated 保守保留（处置未成功
+                # 闭环，人工仍需知情），与上方 escalation 闭合的保留判据同向；
+                # 无 admin_run_id 的 aging 痕迹不纳入本路径（归终态预检面）。
+                if disp.result in ("resolved", "partially-resolved"):
+                    try:
+                        closed_disp = self.store.close_dispositions_for_run(
+                            disp.run_id,
+                            f"随处置最终记录闭环（run {disp.run_id} 最终 result={disp.result}）",
+                        )
+                    except Exception as e:  # noqa: BLE001 — 闭环失败不阻塞处置落痕
+                        closed_disp = 0
+                        self.logger.error(
+                            "admin_monitor",
+                            f"Failed to close dispositions for run {disp.run_id}: {e}",
+                        )
+                    if closed_disp:
+                        self.logger.info(
+                            "admin_monitor",
+                            f"Closed {closed_disp} disposition record(s) for run "
+                            f"{disp.run_id} (final result={disp.result})",
                         )
 
                 if disp.escalate:
