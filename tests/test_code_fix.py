@@ -958,12 +958,17 @@ class TestOrchestratorGuards(unittest.TestCase):
         self.assertIn("verify_contract_missing", types)
 
     def test_regression_section_missing_blocks_and_signals(self):
+        # evo-code-fix-no-test-system-exemption 1.1：夹具 MUST 带测试体系
+        # 痕迹（requirements.txt 声明 pytest）——探针命中才保持 fail-closed；
+        # 无测试体系裸目录缺段现走 no_test_system 豁免结案
+        # （test_code_fix_no_test_system_exemption.py 覆盖）。
         from core.code_fix import CodeFixOrchestrator, read_progress
         from core.admin_store import AdminStore
 
         proot = _make_project_root()
         _write_items(proot, {"a": _item("a")})
         _write_verify_yaml(proot, with_regression=False)  # 契约有效仅缺段
+        (proot / "requirements.txt").write_text("pytest\n", encoding="utf-8")
         runner = _FakeRunner(proot)
         orch = CodeFixOrchestrator(runner, proot, config=_CFG_ON, logger=None)
         res = orch.checkpoint()
