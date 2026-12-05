@@ -20,7 +20,7 @@
 ## 1. 单源全量 lint 入口
 
 - [x] 1.1 core/pm_engine/promotion.py：为 title 存在性检查新增公开薄包装（如 lint_title(project_root, spec_name)），内部复用既有 _lint_title（promotion.py:464-516）实现、fail-closed 口径与 fix-cr- 豁免，行为不变，使 deliverables/evolution 侧可 import（现状私有导致本地预检无法覆盖 title，即 case1 漏检的结构性根因）。
-- [ ] 1.2 core/evolution.py：lint_draft（:1698）从覆盖 lint_declared+lint_tasks_parseable 两项扩至五项单源——补 lint_docs_impact、1.1 公开的 title 检查、integration_verify；保持既有 fail-open 单项跳过口径（lint 函数自身异常记 WARNING 跳过）与 List[str] 返回契约不变。
+- [x] 1.2 core/evolution.py：lint_draft（:1698）从覆盖 lint_declared+lint_tasks_parseable 两项扩至五项单源——补 lint_docs_impact、1.1 公开的 title 检查、integration_verify；保持既有 fail-open 单项跳过口径（lint 函数自身异常记 WARNING 跳过）与 List[str] 返回契约不变。
 
 ## 2. CLI 预检子命令
 
