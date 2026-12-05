@@ -468,7 +468,8 @@ def _label_signal_death(
     （supervision 超时/轮次上限强杀）由 _record_signal_kill_or_label 内部排除；
     其余 143/负信号 → ``[signal-kill: …]`` 标签 + spec 维度信号冷却计数。
     两个门面方法经 getattr 判空（车道单测打桩 runner 未必提供），归类属辅助
-    留痕——方法内部次生异常 MUST NOT 顶替原始失败归因，静默保留 error 原文。
+    留痕——方法内部次生异常 MUST NOT 顶替原始失败归因，静默保留 error 原文
+    （两门面统一纳入同一 try/except 兑现，item a74a5cc31d2e）。
     标注协议演进只改本助手，车道间终态归因口径不漂移。
 
     车道覆盖面：administrator/arbiter/self-review/evolution 四条车道首批接入；
@@ -478,15 +479,25 @@ def _label_signal_death(
     """
     run_file = runner.project_root / ".fenix" / "runs" / f"{run_id}.jsonl"
     _interrupted = getattr(runner, "_run_was_interrupted", None)
-    if getattr(runner, "shutting_down", False) or (
-            callable(_interrupted) and _interrupted(run_file)):
-        return f"[shutdown-interrupted] {error}"
     _label = getattr(runner, "_record_signal_kill_or_label", None)
-    if callable(_label):
-        try:
+    # 两个门面方法统一纳入同一 try/except（item a74a5cc31d2e）：此前仅
+    # _record_signal_kill_or_label 有防护，_interrupted(run_file) 裸调会让
+    # 替身/第三方 runner 的实现抛次生异常顶替原始失败归因穿透
+    # _lane_run_failure_epilogue 收尾段——docstring 自述不变量对两者一致成立。
+    try:
+        if getattr(runner, "shutting_down", False) or (
+                callable(_interrupted) and _interrupted(run_file)):
+            return f"[shutdown-interrupted] {error}"
+        if callable(_label):
             return _label(spec_key, error, exit_code)
-        except Exception:
-            pass
+    except Exception:
+        _log = getattr(runner, "logger", None)
+        if _log is not None:
+            _log.debug(
+                "agent_runner",
+                f"信号死法归类门面方法次生异常，保留原 error 不顶替归因"
+                f"（item a74a5cc31d2e）spec='{spec_key}'",
+            )
     return error
 
 
