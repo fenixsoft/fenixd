@@ -4152,6 +4152,57 @@ def write_regression_signal(project_root, signal_type: str, logger=None) -> None
                 pass
 
 
+def _probe_test_system(project_root) -> bool:
+    """确定性四探针：项目是否具备测试体系（任一正向证据命中即 True）。
+
+    evo-code-fix-no-test-system-exemption 1.1：regression 守卫豁免口的判定
+    前提。文件清单与口径对齐 regression_routes.py ``_autodraft_prompt`` 的
+    测试体系识别清单（package.json scripts.test / pyproject.toml 或
+    requirements*.txt 的 pytest / go.mod / pom.xml），使守卫与 autodraft
+    （周期回归同语义）对「无测试体系」同一情形收敛为同一口径。
+
+    判定口径（保守侧：宁可维持 fail-closed 发信号，也不误豁免）：
+    - package.json：可解析且 ``scripts.test`` 为非空字符串；
+    - Python：pyproject.toml 含 ``[tool.pytest.ini_options]`` 或全文出现
+      pytest 痕迹（依赖声明/配置）；或根目录任一 ``requirements*.txt``
+      出现 pytest 痕迹；
+    - go.mod / pom.xml：文件存在即命中。
+    缺文件 / 缺键 / 解析失败一律判否（要求正向证据）。
+    """
+    root = Path(project_root)
+    # 探针 1：package.json 的 scripts.test 非空（Jest/Vitest 等）
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if isinstance(data, dict):
+            scripts = data.get("scripts")
+            if isinstance(scripts, dict) and str(scripts.get("test") or "").strip():
+                return True
+    # 探针 2：Python 测试体系痕迹（pyproject.toml 或 requirements*.txt）
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            text = pyproject.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if "[tool.pytest.ini_options]" in text or re.search(r"\bpytest\b", text):
+            return True
+    for req in sorted(root.glob("requirements*.txt")):
+        try:
+            text = req.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if re.search(r"\bpytest\b", text):
+            return True
+    # 探针 3/4：go.mod / pom.xml 存在即命中
+    if (root / "go.mod").is_file() or (root / "pom.xml").is_file():
+        return True
+    return False
+
+
 def write_regression_failed_alert(
     project_root, item_ids, worktree, failures_summary: str,
     branch="", tip_sha="", logger=None,
@@ -6029,6 +6080,46 @@ class CodeFixOrchestrator:
                 )
                 return {"triggered": False, "reason": "regression_contract_missing"}
             if contract.regression is None:
+                # 豁免口（evo-code-fix-no-test-system-exemption R1）：契约有效
+                # 仅缺 regression 段时，先做无测试体系四探针。项目确无测试
+                # 体系 → regression 段合法省略（与 autodraft no_test_system
+                # 结案、周期回归 INFO 跳过同口径收敛），不写信号、不置
+                # blocked、不派批，按结案态提前退出检查点。MUST NOT 落入下方
+                # 投递路径：批 worker 的 run_regression 以 RegressionSpec 为
+                # 必需入参（core/agent_runner/maintenance_runs.py），regression
+                # =None 透传到执行层不可运行。
+                if not _probe_test_system(root):
+                    current = (
+                        "项目无测试体系（package.json scripts.test / "
+                        "pyproject.toml 或 requirements*.txt 的 pytest / "
+                        "go.mod / pom.xml 四探针均无痕迹），verify.yaml "
+                        "regression 段合法省略：修复车道按 no_test_system "
+                        "结案收尾、不派批；项目补建测试体系并声明 regression "
+                        "段后自动恢复"
+                    )
+                    self._log(
+                        "info",
+                        "code-fix 派批守卫：项目无测试体系（四探针全否），"
+                        "regression 段合法省略，按 no_test_system 结案不派批",
+                    )
+                    write_progress(
+                        root,
+                        running=False,
+                        phase="idle",
+                        reason="no_test_system",
+                        current=current,
+                        activation_id=activation_id,
+                        total=total,
+                        done=done,
+                        worktree=None,
+                        run_id=None,
+                        batch_total=None,
+                        manual_authorized=False,
+                        chain_skipped=chain_skipped,
+                        **self._chain_terminal_fields("no_test_system"),
+                    )
+                    return {"triggered": False, "reason": "no_test_system"}
+                # 有测试体系而漏配 regression 段 → 保持 fail-closed 原路径。
                 # 同上（code-review item 2ab1bb5633f0）：告警写盘失败不劫持收尾。
                 try:
                     write_regression_signal(
