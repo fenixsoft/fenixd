@@ -260,6 +260,7 @@ class AdminDisposition:
         handoff: str = "",
         handoff_reason: str = "",
         status_after: str = "",
+        salvage_path: str = "",
     ):
         self.run_id = run_id
         self.spec = spec
@@ -301,6 +302,11 @@ class AdminDisposition:
         # 2.3：处置成功后的显式解冻目标状态（链侧按 SpecStatus.ALL 校验，
         # 拒绝 parse 兜底——缺显式 status 留冻结待人工，与 Arbiter 同型纪律）。
         self.status_after = (status_after or "").strip()
+        # evo-add-run-terminal-artifact-salvage：判死终态时原始处置文件的
+        # `.failed` 留档副本路径（未触发/改名失败为空串）。仅供展示面呈现
+        # 取证性副本，不自动采纳、不新增 admin 专用告警通道；随 to_dict 进
+        # final 记录落盘。缺省空串，存量构造零迁移。
+        self.salvage_path = salvage_path or ""
 
     def to_dict(self) -> dict:
         return {
@@ -320,6 +326,7 @@ class AdminDisposition:
             "handoff": self.handoff,
             "handoff_reason": self.handoff_reason,
             "status_after": self.status_after,
+            "salvage_path": self.salvage_path,
         }
 
 
@@ -344,6 +351,7 @@ class SelfReviewResult:
         resolved: list | None = None,
         error: str = "",
         output: str = "",
+        salvage_path: str = "",
     ):
         self.run_id = run_id
         self.date = date
@@ -355,6 +363,11 @@ class SelfReviewResult:
         self.resolved = list(resolved or [])
         self.error = error
         self.output = output
+        # evo-add-run-terminal-artifact-salvage：判死终态时回顾产物的
+        # `.failed` 留档副本路径（未触发/改名失败为空串）。调度器据此在失败
+        # 告警里给出捞回指引；不自动采纳（不写 todo、不推进锚点）。缺省空串，
+        # 存量构造零迁移。
+        self.salvage_path = salvage_path or ""
 
 
 class EvolutionResult:

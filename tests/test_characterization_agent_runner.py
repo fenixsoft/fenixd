@@ -121,6 +121,9 @@ class TestResultClassesChar:
             "handoff": "",
             "handoff_reason": "",
             "status_after": "",
+            # evo-add-run-terminal-artifact-salvage：判死终态留档副本路径
+            # 进 to_dict（admin_monitor 展示面消费）
+            "salvage_path": "",
         }
         assert a.family_waiver is True  # 内部字段，不进 to_dict
 
