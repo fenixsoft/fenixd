@@ -945,7 +945,7 @@
 
 ### 可改进
 - **daemon_errors升级面provider失败误报第三例（指纹686b77d6），豁免注册表仅2签名拖延再犯**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：4 个死于 deepseek 402 的 run 失败 ERROR 被 daemon_errors 升级面（daemon 日志同错误指纹 10 分钟窗口复现即升级 critical 的探测）判为「复现 4 次」成 critical 告警并建议重启 daemon——彼时夜间审查 run code-review-1795968205 正在飞（4.6 小时长跑），按建议重启即杀夜审。这是同族第三例（11-27 指纹 2bfb500f、11-28 指纹 5035139b、本窗 11-29 指纹 686b77d6），豁免注册表补全建议拖延一窗即再产一条 critical 误导告警，两条本窗新告警至今 handled=False 挂账。
   - 证据：告警 d709cb0f9df5 与 6eeaf39fdf9f（daemon_errors signal/disposition 成对，2026-11-29T21:06:30Z 创建，handled=False）description 原文「fenixd 日志同错误（指纹 686b77d6）在 10 分钟窗口内复现 4 次，建议检查根因并重启 daemon」；其源 ERROR 4 条全为「run 失败: claude CLI failed: Exit code: 1 | 0 rounds」形态，档案实证真实死因是 deepseek 402 Insufficient Balance、daemon 全程健康（同窗 4 个 glm run 正常收尾、夜审跑满 4.6 小时成功）；代码级实锤：core/admin_monitor.py:255 SELF_HEAL_ERROR_SIGNATURES（自愈签名豁免注册表，evo-daemon-errors-selfheal-exemption 交付）仅含 wip-overlap-precheck-escalate 与 promotion-lint-failed 两条签名，provider 链失败族不在列。
   - 调查评估：在 code-review 台账修复批 4 连败（402 下游留痕）暴露，重述 2026-11-30#可改进#1（恶化：第二例→第三例）。已核实事实：告警原文与指纹、源 ERROR 与 402 真实死因（档案尾部）、注册表签名清单（源码逐条读出）、daemon 健康对照（同窗救回 run）逐一度核。根因：daemon_errors 判据纯形态级（同指纹+频次+间隔），不区分「daemon 自身故障」与「provider 链失败的下游留痕」；上窗建议的「provider 链失败/全链冷却（402/429/model-chain-unavailable）签名族加入注册表」未落地，同族三例证实该签名族是高频误报源。与存量关系：豁免注册表机制本体（含命中审计计数与超限降级兜底）已入库且按设计工作，缺的只是签名条目补全，属边界补全非新能力。结论：确定性可修的小改，每拖一窗多产一条 critical 误导告警。
