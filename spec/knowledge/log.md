@@ -315,3 +315,4 @@
 ## [2026-12-05 10:01 UTC+8] distill | evo-stray-wip-escalation-claim-closeout（第 2 轮，自动提交落库）
 ## [2026-12-05 10:05 UTC+8] distill | evo-add-run-stall-budget-warning（第 1 轮，自动提交落库）
 ## [2026-12-05 10:12 UTC+8] distill | evo-provider-failure-selfheal-signatures（第 2 轮，自动提交落库）
+## [2026-12-05 10:18 UTC+8] distill | evo-add-plugin-regression-whitelist, evo-fix-knowledge-anchor-shorthand-resolution（第 2 轮，自动提交落库）

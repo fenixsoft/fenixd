@@ -1,7 +1,7 @@
 # 出题产物契约 serve/ready 段位同步前置校验
 
 <!-- knowledge: capability=verify-contract-serve-sync rev=1
-     sources=spec/changes/evo-verify-contract-serve-sync-precheck -->
+     sources=spec/archive/2026-12-05-evo-verify-contract-serve-sync-precheck -->
 
 出题产物（场景集）的场景 kind 需求与验证契约（`.fenix/verify.yaml`）serve/ready 段位之间的同步缺口，在出题轮内的产物写盘点与验收点即以 info 级情报信号前置暴露，实现期即可安排补段，不必等消费期静态门打回再消耗 admin run 代起草与验证时延。
 
@@ -44,4 +44,4 @@
 
 ## 溯源
 
-- 2026-11-16 evo-verify-contract-serve-sync-precheck（spec/changes/evo-verify-contract-serve-sync-precheck/） — 新建本能力页：出题产物写盘/验收点前置校验（info 级一次性 + 定向补段情报、不拦截不 replan），信号通道 severity 参数化，消费期门确认最后防线不变（此前 kind 集扩容与契约段位的同步缺口要到实现合并消费期才被打回，4 天三度缺口各耗一次 admin run 代起草）
+- 2026-11-16 evo-verify-contract-serve-sync-precheck（spec/archive/2026-12-05-evo-verify-contract-serve-sync-precheck/） — 新建本能力页：出题产物写盘/验收点前置校验（info 级一次性 + 定向补段情报、不拦截不 replan），信号通道 severity 参数化，消费期门确认最后防线不变（此前 kind 集扩容与契约段位的同步缺口要到实现合并消费期才被打回，4 天三度缺口各耗一次 admin run 代起草）

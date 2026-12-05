@@ -1,7 +1,7 @@
 # 周期 audit 体检与淘汰纠错
 
-<!-- knowledge: capability=knowledge-audit rev=7
-     sources=spec/archive/2026-10-05-add-knowledge-atlas-maintenance,spec/archive/2026-10-06-evo-add-knowledge-audit-finding-ledger,spec/archive/2026-10-07-evo-add-knowledge-audit-escalation-consumption,spec/archive/2026-11-16-add-knowledge-anchor-lint-and-prune,spec/changes/evo-knowledge-audit-pending-consumption,spec/changes/evo-knowledge-audit-reminder-frequency-decay,spec/changes/evo-add-knowledge-audit-reminder-downfreq -->
+<!-- knowledge: capability=knowledge-audit rev=8
+     sources=spec/archive/2026-10-05-add-knowledge-atlas-maintenance,spec/archive/2026-10-06-evo-add-knowledge-audit-finding-ledger,spec/archive/2026-10-07-evo-add-knowledge-audit-escalation-consumption,spec/archive/2026-11-16-add-knowledge-anchor-lint-and-prune,spec/changes/evo-knowledge-audit-pending-consumption,spec/changes/evo-knowledge-audit-reminder-frequency-decay,spec/changes/evo-add-knowledge-audit-reminder-downfreq,spec/changes/evo-fix-knowledge-anchor-shorthand-resolution -->
 
 对知识真相源做每日全量体检的维护车道：检测病灶、分级处置，疑点判定跨日记忆，超龄疑点转人工仲裁闭环，防真相源腐烂与膨胀。
 
@@ -9,7 +9,7 @@
 
 - 调度：每日一次、自然日语义（对齐自省调度先例），挂 daemon 主循环自然日检查点（与自动归档同款周期检查模式）。`knowledge.audit_enabled`（布尔，缺省 true）为 false 时当日不派发，无告警与日志噪音；配置改动经既有 30s 热更新生效。设置页「归档」页签的 knowledge 设置卡片承载该开关。
 - 体检范围——六类病灶：①同页或跨页规则矛盾（同一事实两处陈述不一致）；②溯源链接悬空（指向不存在的归档目录）；③跨页重复规则（同一规则在多个能力页重复陈述）；④超 150 行硬顶页；⑤ADR 病灶（supersede 链断裂、accepted 正文被改动、index 状态与条目头不一致，状态词汇 accepted|superseded|retired）；⑥锚点悬空（能力页「代码锚点」段内路径悬空与行号形态违例）。
-- 病灶⑥检测口径：只扫能力页 `## 代码锚点` 段内的路径 token（`路径:符号` 形态取路径部分；`路径:<纯数字>` 行号尾形态报「行号必腐」格式违规，与悬空并列两类发现），逐一生成仓库相对路径校验盘上存在性；`spec/archive/`、`spec/knowledge/_inbox/`、`node_modules/` 前缀跳过（历史/候选区/第三方不受锚点纪律约束）。目录级引用放行：token 以 `/` 结尾且指向实存目录时不判悬空（与 validate_knowledge 对 sources 的 is_dir 放行口径对齐——能力页代码锚点段合法使用尾斜杠目录级引用）；指向不存在路径（含目录）仍报悬空，文件级判定与行号违例判定行为不变。悬空与格式违例进体检报告「待人工」档计数与明细。两道纪律边界：不机械自删悬空锚点行——修复需语义判断定位新位置，脚本删除丢信息；不并入 `validate_knowledge` 硬门——折叠前置校验跑全树，一处陈旧锚点会硬阻塞全树折叠校验，把内容问题放大成管线阻塞。
+- 病灶⑥检测口径：只扫能力页 `## 代码锚点` 段内的路径 token（`路径:符号` 形态取路径部分；`路径:<纯数字>` 行号尾形态报「行号必腐」格式违规，与悬空并列两类发现），逐一生成仓库相对路径校验盘上存在性；`spec/archive/`、`spec/knowledge/_inbox/`、`node_modules/` 前缀跳过（历史/候选区/第三方不受锚点纪律约束）。目录级引用放行：token 以 `/` 结尾且指向实存目录时不判悬空（与 validate_knowledge 对 sources 的 is_dir 放行口径对齐——能力页代码锚点段合法使用尾斜杠目录级引用）。行内简写引用回退：仓库根文件级解析失败时按 `<仓库根>/<一级子目录>/<path>` 逐个一级子目录回退探测，恰好一个非豁免一级子目录以相同相对路径实存文件即放行；零命中或两个及以上一级子目录同名命中（引用歧义）维持「锚点悬空」报交人工裁决，MUST NOT 退化为 any-hit 或前缀形态放行（会静默遮蔽歧义与真悬空）；回退候选一级子目录排除 `_ANCHOR_SKIP_PREFIXES` 覆盖目录（如 node_modules，其内命中不计入唯一命中）。回退仅限文件级存在性判定：仓库根可直达 token、尾斜杠目录级放行与行号违例判定行为不变；指向不存在路径（含目录）仍报悬空。悬空与格式违例进体检报告「待人工」档计数与明细。两道纪律边界：不机械自删悬空锚点行——修复需语义判断定位新位置，脚本删除丢信息；不并入 `validate_knowledge` 硬门——折叠前置校验跑全树，一处陈旧锚点会硬阻塞全树折叠校验，把内容问题放大成管线阻塞。
 - 待人工发现登记进 todo：锚点悬空与行数硬顶两类待人工发现以独立前缀**逐页一行**登记进项目 todo.md（行内逐发现列明可定位路径），不止步于报告渲染；沿用 upsert 替换语义——发现集变化整组替换登记行、页内发现清零即摘除该页整行，MUST NOT 残留陈旧欠账行；新前缀 MUST NOT 与 escalated 聚合行前缀构成前缀关系（防批量清理误伤）。两类发现刻意不写 findings 台账（避免与 escalated 提醒降频面的台账结构交叠）；跨仓引用与概念词形 token 两类非目录悬空属接受的可见噪声，登记行驻留至人工处置，不为其加豁免/白名单机制。
 - 报告档位标签与实际通路一致：报告档位措辞 MUST 与真实实现通路对齐，不得出现无实现通路的处置档位（如「定向转写」无对应通路即不出现）。
 - ADR 引用断链按前缀匹配：检查知识页 ADR 引用时按 `ADR-\d{3}` 前缀匹配盘上 slug 形态文件名（如 `ADR-015-<slug>.md`），存在对应 slug 文件的引用不得判断链——精确名比对会对 slug 形态文件永久误报。
@@ -39,3 +39,4 @@
 - 2026-11-27 evo-knowledge-audit-pending-consumption（spec/changes/evo-knowledge-audit-pending-consumption/） — 修订本能力页：锚点检查器实存目录放行（消除尾斜杠目录级引用恒定误报——与 validate_knowledge sources 口径对称）、两类待人工发现接入 todo.md 逐页登记（upsert 整组替换/清零摘除、独立前缀不写 findings 台账）、报告移除无实现通路的「定向转写」措辞（动因：锚点悬空与行数硬顶发现「计数+渲染即终点」，连续 11 天零消费重报且「待人工」最高 41 条无任何登记面）
 - 2026-11-27 evo-knowledge-audit-reminder-frequency-decay（spec/changes/evo-knowledge-audit-reminder-frequency-decay/） — 修订本能力页：escalated 聚合提醒降频节拍（超龄且持续零消费降为每 stale_days 天一拍、行尾降频注记、集合变化/空集/状态损坏旁路当日拍、消费后恢复每日节拍、状态三键记账与写失败不刷新重试、空串跳拍禁令）；聚合行「每日重述」表述废止——欠账恒在时行不再逐日触碰，欠账信号由 disputed 注记、报告汇总与仲裁消费检查点保底。同域重叠 SPEC evo-add-knowledge-audit-reminder-downfreq 以本 SPEC 实现为基线择一归档，其独立状态键与测试文件未落地
 - 2026-11-27 evo-add-knowledge-audit-reminder-downfreq（spec/changes/evo-add-knowledge-audit-reminder-downfreq/） — 已审阅本 SPEC（同域重叠兄弟 SPEC，终态仅 verification-report 入库，无 proposal/design/specs delta）：7 天降频节拍语义与 frequency-decay 口径一致，已由本页既有降频规则承载；其差异实现面在合并解析中未落地、当前树不成立——独立状态键 last_escalated_reminder_date/last_escalated_set（实存为三键 last_escalated_reminded_date/last_escalated_fingerprint_set/last_escalated_consumed_date）、行尾 next_remind_date「下次提醒」尾注（实存仅降频注记与跳拍日志内联下次提醒日）、聚合行被人工删除后的在场性兜底强制拍（现行节拍判定不含行在场输入）、独立降频测试文件与探针脚本（实存仅 test_knowledge_audit_reminder_decay.py）——无可蒸馏新规则，规则段零改动
+- 2026-12-05 evo-fix-knowledge-anchor-shorthand-resolution（spec/changes/evo-fix-knowledge-anchor-shorthand-resolution/） — 修订本能力页：病灶⑥锚点检查器增行内简写引用有界回退（唯一插件子目录命中放行、零/多重命中维持悬空报交人工、豁免目录命中不计入唯一命中），消除 dsh-plugins 能力页「插件目录内实存、仓库根不存在」简写引用的恒定误报
