@@ -77,7 +77,10 @@ TRIGGER_DONE_APPEND = "done追加"
 TRIGGER_USER_RESEND = "用户重发"
 
 # 探测超时（design D5：5s 窗口；超时按未安装语义，不重试风暴）
-PROBE_TIMEOUT_SECONDS = 5.0
+# describe 深探测对每个不可达端点 tcp_probe 各 3s（endpoint.py:313），
+# physical+img-verify 同时不可达 ≈ 6s+；round 18 实证 5s 必超时误判
+# "工位未安装"（dashboard 面已同批抬到 30s，此处为车道自己的预算）。
+PROBE_TIMEOUT_SECONDS = 30.0
 # 容器 create/destroy 子进程超时：轮次工位 = compose up（本地烘焙镜像，秒级）
 # + SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS=600）。注意：冷机首次 create
 # 需解包 ~30GB 镜像层到 overlay2（实测 25 分钟+，无进度事件；README
