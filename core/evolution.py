@@ -1695,21 +1695,65 @@ def _spec_summary(spec: dict) -> str:
 # ── 任务 3.2：同源 lint 预检 ────────────────────────────────────────
 
 
-def lint_draft(draft_dir_: Path, project_root) -> List[str]:
-    """对草稿目录执行与 daemon 晋升同源的 lint 预检（3.2）。
+def draft_lint_items(spec_dir: Path, project_root) -> List[Tuple[str, Any]]:
+    """五项晋升同源 lint 装配（evo-add-spec-draft-lint-precheck 1.2 单源）。
 
-    ``sys.path`` 指向项目 ``.fenix/`` 后调用 ``core.deliverables.lint_declared``
-    与 ``core.deliverables.lint_tasks_parseable``（与 fenixd.py 启动时同款
-    sys.path 注入），返回合并后的 violation 清单。MUST NOT 自实现第二套声明
-    解析。
+    返回 ``[(标签, 零参可调用)]``：调用方逐项执行 ``fn()`` 得 ``List[str]``
+    违规清单。五项与 promote_drafted 组合段（core/pm_engine/promotion.py
+    晋升 lint 组合）同序同源：① Deliverables 声明（lint_declared）
+    ② tasks 可解析（lint_tasks_parseable）③ 中文标题
+    （promotion.lint_title_dir，含 fix-cr- 目录名豁免）④ docs-impact
+    （lint_docs_impact）⑤ integration_verify 声明值
+    （promotion.lint_integration_verify_dir）。
+
+    导入失败显式上抛（框架安装残缺 / ``sys.path`` 错是确定性环境故障而非
+    lint 抖动，沿用 lint_draft 既有口径）；单项执行异常的处置策略
+    （fail-open 跳过 vs CLI lint-error 条目）由调用方决定，本函数不做合并。
+
+    ``spec_dir`` 形态：已注册 SPEC 目录（spec/changes/<name>）或未注册草稿
+    目录（.fenix/evolution/drafts/<id>/ 等）皆可——五项判定全部以目录为锚，
+    title 与 integration_verify 走 promotion 目录形态公开包装（1.1）。
+    """
+    from core.deliverables import (
+        lint_declared,
+        lint_docs_impact,
+        lint_tasks_parseable,
+    )
+    from core.pm_engine.promotion import (
+        lint_integration_verify_dir,
+        lint_title_dir,
+    )
+
+    d = Path(spec_dir)
+    return [
+        ("Deliverables 声明", lambda: lint_declared(d, project_root)),
+        ("tasks.md 可解析性", lambda: lint_tasks_parseable(d, project_root)),
+        ("中文标题", lambda: lint_title_dir(d)),
+        ("docs-impact", lambda: lint_docs_impact(d, project_root)),
+        ("integration_verify 声明", lambda: lint_integration_verify_dir(d)),
+    ]
+
+
+def lint_draft(draft_dir_: Path, project_root) -> List[str]:
+    """对草稿目录执行与 daemon 晋升同源的 lint 预检（3.2；1.2 扩至五项）。
+
+    ``sys.path`` 指向项目 ``.fenix/`` 后经 draft_lint_items 五项装配调用
+    ``core.deliverables`` 与 ``core.pm_engine.promotion`` 目录形态公开包装
+    （与 fenixd.py 启动时同款 sys.path 注入），返回合并后的 violation 清单。
+    MUST NOT 自实现第二套声明解析。
+
+    五项覆盖（evo-add-spec-draft-lint-precheck 1.2）：Deliverables 声明形态
+    （kind 枚举）、tasks 可解析、中文标题、docs-impact、integration_verify
+    声明值——此前仅前两项，title/docs-impact/integration-verify 违规的机器
+    生成草稿要晚到晋升端才暴露（2026-12-04/05 两例各耗一笔人工补丁提交
+    即此白跑一轮）。
 
     两级失败语义（code-review item 2beb5528e1b9 收拢后口径）：lint 函数
-    自身故障（lint_declared / lint_tasks_parseable 内部异常）fail-open——
-    记 WARNING 跳过该函数，不阻塞；``core.deliverables`` 导入失败（框架
-    安装残缺 / sys.path 错，确定性环境故障而非 lint 抖动）显式上抛——
-    门禁静默放行会让带缺陷草稿照常立项，代价是一轮完整 run 后才在晋升/
-    守卫暴露。本函数是唯一实现（code_review._lint_draft 薄委托至此），
-    单点演进防再漂移。
+    自身故障（单项 lint 内部异常）fail-open——记 WARNING 跳过该项，不阻塞
+    其余项；框架模块导入失败（框架安装残缺 / sys.path 错，确定性环境故障
+    而非 lint 抖动）显式上抛——门禁静默放行会让带缺陷草稿照常立项，代价
+    是一轮完整 run 后才在晋升/守卫暴露。本函数是唯一实现（机器草稿落库
+    闸门与 code_review._lint_draft 薄委托至此），单点演进防再漂移。
 
     注入的实际解析范围（如实标注）：常驻进程（daemon）中顶层包 ``core`` 早已
     进 ``sys.modules``，``from core.deliverables import ...`` 的子模块解析走已
@@ -1723,12 +1767,12 @@ def lint_draft(draft_dir_: Path, project_root) -> List[str]:
     if injected:
         sys.path.insert(0, fenix_dir)
     try:
-        from core.deliverables import lint_declared, lint_tasks_parseable
+        items = draft_lint_items(draft_dir_, proot)
 
         violations: List[str] = []
-        for fn in (lint_declared, lint_tasks_parseable):
+        for _label, fn in items:
             try:
-                violations.extend(fn(draft_dir_, proot) or [])
+                violations.extend(fn() or [])
             except Exception as e:
                 _logger.warning("evolution: 草稿 lint 异常（非阻塞放行）: %s", e)
         return violations

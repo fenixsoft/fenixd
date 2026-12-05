@@ -1862,9 +1862,19 @@ class TestEvolutionIngestDraftFailed(unittest.TestCase):
         return item
 
     def _valid_spec(self):
+        # evo-add-spec-draft-lint-precheck 1.2：lint_draft 扩至五项（含 title
+        # 与 docs-impact）后，走 ingest 接受路径的夹具草稿须满足新起草契约
+        # （title_cn MUST 提供、proposal 带 Docs Impact 声明块），否则落库
+        # 闸门正确拦下置 draft_failed
         return {
             "name": "add-evo-x", "capability": "evo-cap",
-            "proposal_md": "# P", "design_md": "# D", "spec_md": "# S",
+            "title_cn": "自进化条目立项夹具",
+            "proposal_md": (
+                "# P\n\n## Docs Impact\n\n```yaml\n"
+                "impacted_docs: []\nknowledge_pages: []\n"
+                "no_impact: 测试夹具无文档影响\n```\n"
+            ),
+            "design_md": "# D", "spec_md": "# S",
             "tasks_md": (
                 "## Deliverables\n\n"
                 "```yaml\n- path: a.txt\n  kind: new\n```\n\n"
@@ -1966,9 +1976,17 @@ class TestEvolutionWorthGate(unittest.TestCase):
             "analysis_md": "## 分析",
         }
         if worth:
+            # evo-add-spec-draft-lint-precheck 1.2：五项落库闸门生效后夹具
+            # 草稿补 title_cn 与 Docs Impact 声明块（新起草契约义务）
             item["spec"] = {
                 "name": name, "capability": "evo-cap",
-                "proposal_md": "# P", "design_md": "# D", "spec_md": "# S",
+                "title_cn": "自进化条目立项夹具",
+                "proposal_md": (
+                    "# P\n\n## Docs Impact\n\n```yaml\n"
+                    "impacted_docs: []\nknowledge_pages: []\n"
+                    "no_impact: 测试夹具无文档影响\n```\n"
+                ),
+                "design_md": "# D", "spec_md": "# S",
                 "tasks_md": (
                     "## Deliverables\n\n"
                     "```yaml\n- path: a.txt\n  kind: new\n```\n\n"

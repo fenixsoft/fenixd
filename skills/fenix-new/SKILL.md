@@ -386,23 +386,19 @@ python3 .fenix/bin/fenix_spec.py status --change <name>   # Windows: py -3 .feni
 **自检**：写完 tasks.md 后逐条自问「这条任务，一个在隔离 worktree 内、无人可问、无外部凭据的
 Agent，能不能独立做完并勾选 `[x]`？」答案是否 → 按上表改写，MUST NOT 保留原样。
 
-### 3.3 晋升 lint 预检（提案即校验，daemon 同源规则）
+### 3.3 晋升 lint 预检（提案即校验，daemon 同源规则，一条命令）
 
-全部 artifact `done` 后、**注册（§4）之前** MUST 运行与 daemon 晋升同源的 lint 预检（`sys.path` 指向 `.fenix/` 部署副本，与 daemon 审的是同一份 `core/deliverables.py`）：
+全部 artifact `done` 后、**注册（§4）之前** MUST 运行与 daemon 晋升同源的全量 lint 预检——一条命令替代手拼 `python -c`，规则单源即引擎晋升 lint 同一份实现，覆盖五项：Deliverables 声明（含 kind 枚举）、tasks.md 可解析、中文标题（`.spec.yaml` `title:`）、Docs Impact 声明块、integration_verify 声明值：
 
 ```bash
-python3 -c "
-import sys; sys.path.insert(0, '.fenix')
-from core.deliverables import lint_declared, lint_docs_impact, lint_tasks_parseable
-v = lint_declared('spec/changes/<name>', '.') + lint_docs_impact('spec/changes/<name>', '.') + lint_tasks_parseable('spec/changes/<name>', '.')
-print('\n'.join(v) if v else 'OK')
-sys.exit(1 if v else 0)
-"
+python3 .fenix/bin/fenix_spec.py lint --change <name>
 ```
 
-- 输出 `OK`（exit 0）→ 进入 §4
-- exit 1 → 按 violation 消息就地修正（声明路径 / kind / `## <编号>. 分组` 格式 / Docs Impact 块），改完**重跑直到 OK**，禁止带着违规进入注册
-- 为什么不能跳过：注册（add_spec）会立即触发 daemon 晋升，声明 lint 违规会让 spec 卡 `drafted + error`，只能等 30 分钟周期扫描重试（add-spec-hooks / add-spec-scheduling-controls 双卡事故 2026-09-06：gitignore 运行时产物声明为 reference、`~` 用户级路径声明为 reference）
+- JSON `violations` 为空（**exit 0**）→ 进入 §4
+- **exit 1** → 按 `violations` 消息就地修正（声明路径 / kind / `## <编号>. 分组` 格式 / 缺中文标题 → 补 `.spec.yaml` `title:` 行 / 缺 `## Docs Impact` 段 / integration_verify 非布尔），改完**重跑直到 OK**，禁止带着违规进入注册
+- `violations` 中出现 `lint-error（…校验执行失败…）` 条目 = 该项 lint 自身故障（非内容违规）：人工复核该单项后重跑，MUST NOT 视为通过
+- 为什么不能跳过：注册（add_spec）会立即触发 daemon 晋升，声明 lint 违规会让 spec 卡 `drafted + error`，只能等 30 分钟周期扫描重试（add-spec-hooks / add-spec-scheduling-controls 双卡事故 2026-09-06：gitignore 运行时产物声明为 reference、`~` 用户级路径声明为 reference；2026-12-04/05 两例漏 title / kind 非法值+漏 Docs Impact 各耗一笔人工补丁提交，即本命令要拦的形态）
+- 命令经 `.fenix/` 部署副本调用：主树 `bin/fenix_spec.py` 与 skill 文本同为仓库内交付面，安装副本（`.fenix/` 软链接）由既有 self_update_apply 同步面统一下发，无需手工同步
 
 ### 4. 注册到 STATE.md
 

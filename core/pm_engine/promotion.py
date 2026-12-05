@@ -461,8 +461,24 @@ _TITLE_PRESCRIPTION = (
 )
 
 
-def _lint_title(project_root: Path, spec_name: str, logger) -> list:
-    """中文标题存在性 lint（晋升前拦截，add-spec-title-promotion-gate D2/D4）。
+class _NullLogger:
+    """无 logger 上下文时的静默兜底（公开包装缺省形态用）。
+
+    公开目录形态包装（lint_integration_verify_dir 等）允许 ``logger=None``
+    （独立 CLI / 测试形态无 daemon logger 可传）；异常分支仍需调用
+    ``.warning`` 留痕接口，此兜底吞掉调用不落盘——违规条目照常返回，告警
+    缺席只影响日志面、不影响判定面。
+    """
+
+    def warning(self, *args, **kwargs):
+        pass
+
+
+_NULL_LOGGER = _NullLogger()
+
+
+def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
+    """中文标题存在性 lint 判定核心（目录形态单源，add-spec-title-promotion-gate D2/D4）。
 
     活跃 `.spec.yaml` yaml.safe_load 后 `title` 为非空 str 即通过（判定谓词
     与读侧单点 core/dashboard/data/spec_docs.read_spec_title 同源——晋升时
@@ -477,7 +493,6 @@ def _lint_title(project_root: Path, spec_name: str, logger) -> list:
     容错契约不变）。SPEC 目录缺失返回空列表——目录缺失已由 promote_drafted
     入口 1.5 步拦截，不重复产出违规条目。
     """
-    spec_dir = project_root / "spec" / "changes" / spec_name
     if not spec_dir.is_dir():
         return []
     # D4 豁免口径先于一切读取判定
@@ -516,8 +531,44 @@ def _lint_title(project_root: Path, spec_name: str, logger) -> list:
     return [f"{detail}；{_TITLE_PRESCRIPTION}"]
 
 
-def _lint_integration_verify(project_root: Path, spec_name: str, logger) -> list:
-    """integration_verify 声明值布尔校验（晋升前拦截，add-integration-verify）。
+def _lint_title(project_root: Path, spec_name: str, logger) -> list:
+    """中文标题存在性 lint（晋升前拦截）——spec 名形态入口。
+
+    委托 _lint_title_dir 目录形态单源（公开薄包装 lint_title /
+    lint_title_dir 共用，evo-add-spec-draft-lint-precheck 1.1）；logger
+    形参保留晋升调用点签名（本判定过程零日志输出，形参未消费）。
+    """
+    return _lint_title_dir(project_root / "spec" / "changes" / spec_name, spec_name)
+
+
+def lint_title(project_root: Path, spec_name: str, logger=None) -> list:
+    """中文标题存在性 lint 公开薄包装（evo-add-spec-draft-lint-precheck 1.1）。
+
+    内部复用既有 _lint_title 实现，fail-closed 口径与 ``fix-cr-`` 豁免
+    不变——此前 title lint 模块私有，deliverables/evolution 侧本地预检
+    import 不到（2026-12-04 build-ablation-eval-harness 漏 title 要到晋升
+    端才暴露即此结构性缺口）。未注册草稿目录
+    （.fenix/evolution/drafts/<id>/ 等）用目录形态 lint_title_dir。
+    """
+    return _lint_title(project_root, spec_name, logger)
+
+
+def lint_title_dir(spec_dir: Path, spec_name: str = "", logger=None) -> list:
+    """中文标题存在性 lint 公开薄包装（目录形态，evo-add-spec-draft-lint-precheck 1.1）。
+
+    对任意 SPEC 目录（含尚未注册的机器草稿目录）执行与晋升端同款判定；
+    ``spec_name`` 仅参与 ``fix-cr-`` 前缀豁免判定，缺省取目录名——code-fix
+    草稿目录名（fix-cr-<slug>.<pid>.<ts>）以 fix-cr- 开头，豁免语义与晋升
+    端一致；evo 草稿目录名（条目 id）不含该前缀，title 照常强制（起草契约
+    ``title_cn`` 为 MUST 提供字段，agents/evolution.md）。logger 形参仅保持
+    包装族签名一致（本判定零日志输出）。
+    """
+    d = Path(spec_dir)
+    return _lint_title_dir(d, spec_name or d.name)
+
+
+def _lint_integration_verify_dir(spec_dir: Path, logger) -> list:
+    """integration_verify 声明值布尔校验核心（目录形态单源，add-integration-verify）。
 
     `.spec.yaml` 声明 ``integration_verify`` 时值 MUST 为布尔——非法值（字符串
     "yes"/"true"、数字等）在提升预检报错阻止提升（spec「非法声明值提升预检
@@ -525,28 +576,56 @@ def _lint_integration_verify(project_root: Path, spec_name: str, logger) -> list
     （与读侧 spec_declares_integration_verify 的严格 ``is True`` 判定双保险）；
     本函数只做机械网取，形态对齐 _lint_title 的 fail-closed（校验器异常按
     违规处理不放行——放行等于门空转）。未声明（键缺失）返回空列表零影响。
+    ``.spec.yaml`` 读侧语义与 core.integration_verify.read_spec_declaration
+    同形（文件缺失/YAML 解析失败/顶层非映射按未声明返回空——结构损坏面由
+    title lint 覆盖，不重复产出违规）。
     """
-    spec_dir = project_root / "spec" / "changes" / spec_name
+    spec_dir = Path(spec_dir)
     if not spec_dir.is_dir():
         return []
+    lg = logger if logger is not None else _NULL_LOGGER
     try:
-        from core.integration_verify import (
-            read_spec_declaration,
-            validate_declaration_value,
-        )
-
-        data = read_spec_declaration(project_root, spec_name)
-        if data is None:
-            # 文件缺失/YAML 解析失败/顶层非映射：title lint 已覆盖结构损坏面，
-            # 此处不重复产出违规（未声明语义 = 不触发集成验证车道）
+        yaml_path = spec_dir / ".spec.yaml"
+        if not yaml_path.is_file():
             return []
-        return [msg] if (msg := validate_declaration_value(data.get("integration_verify"))) else []
+        import yaml
+
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return []
+        from core.integration_verify import validate_declaration_value
+
+        msg = validate_declaration_value(data.get("integration_verify"))
+        return [msg] if msg else []
     except Exception as e:  # noqa: BLE001 — 校验器故障按违规处理（fail-closed）
-        logger.warning(
+        lg.warning(
             "pm_engine",
-            f"integration_verify 声明校验异常 '{spec_name}'（按违规处理）: {e}",
+            f"integration_verify 声明校验异常 '{spec_dir.name}'（按违规处理）: {e}",
         )
         return ["integration_verify 声明校验执行失败，请人工核对该行写法"]
+
+
+def _lint_integration_verify(project_root: Path, spec_name: str, logger) -> list:
+    """integration_verify 声明值布尔校验（晋升前拦截，add-integration-verify）。
+
+    spec 名形态入口，委托 _lint_integration_verify_dir 目录形态单源
+    （公开薄包装 lint_integration_verify_dir 共用，evo-add-spec-draft-lint-precheck
+    1.2）；未声明（键缺失）返回空列表零影响。
+    """
+    return _lint_integration_verify_dir(
+        project_root / "spec" / "changes" / spec_name, logger
+    )
+
+
+def lint_integration_verify_dir(spec_dir: Path, logger=None) -> list:
+    """integration_verify 声明值 lint 公开薄包装（目录形态，
+    evo-add-spec-draft-lint-precheck 1.2）。
+
+    对任意 SPEC 目录（含尚未注册的机器草稿目录）执行与晋升端同款声明值
+    校验；``logger=None`` 时异常分支走静默兜底（违规条目照常返回，仅日志
+    面缺席）。
+    """
+    return _lint_integration_verify_dir(spec_dir, logger)
 
 
 def should_skip_review(project_root: Path, spec_name: str, config: dict, logger) -> bool:
