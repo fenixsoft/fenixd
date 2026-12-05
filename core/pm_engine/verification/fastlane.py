@@ -741,6 +741,288 @@ def subset_reverify(pipeline, spec_name: str, subset_ids: list) -> dict:
 PREFLIGHT_DEFERRED_ERROR_PREFIX = "dispatch deferred: connectivity preflight failed"
 
 
+# ── 受理重验执行根含修复（evo-fix-fastlane-reverify-repair-visibility）──────
+# 受理上下文（pipeline 实例属性键；并发验证轮按 spec_name 键控隔离，与
+# _stage2_user_blocked 同范式）。值形态：
+# {"branch": 修复分支名, "wt_path": 修复 worktree 路径, "tip": 分支 tip sha,
+#  "run_id": code-fix run id, "exec_root_saw_repair": bool(阶段2 执行根决策
+#  回填——本轮执行根是否实际包含修复), "serving_note": str(实例供给留痕)}
+# 「fastlane 台账 status=fixed」事实随上下文写入携带：写点唯一在 code-fix
+# run success 之后（dispatch_minor_defect_fastlane 受理段），无 success 即无
+# 上下文——执行根决策/可达性门禁/空转对账均按上下文缺席零感知走既有口径。
+FASTLANE_REPAIR_CONTEXT_ATTR = "_fastlane_repair_context"
+# fastlane 轻量修复 run_id 前缀（受理段派发写点单源；runner._finalize_success
+# 延迟清理判据与此逐字一致——runner 侧经延迟导入本常量消费，勿双写漂移）。
+FASTLANE_RUN_ID_PREFIX = "code-fix-fastlane-"
+
+
+def _get_repair_reverify_context(pipeline, spec_name: str):
+    """读取本轮受理上下文；缺席/异形返回 None（零感知口径）。"""
+    cache = getattr(pipeline, "__dict__", {}).get(FASTLANE_REPAIR_CONTEXT_ATTR)
+    entry = cache.get(spec_name) if isinstance(cache, dict) else None
+    if isinstance(entry, dict) and entry.get("wt_path") and entry.get("branch"):
+        return entry
+    return None
+
+
+def _clear_repair_reverify_context(pipeline, spec_name: str) -> None:
+    """清本轮受理上下文（幂等；缓存 dict 本体保留——并发轮其它 spec 条目不动）。"""
+    cache = getattr(pipeline, "__dict__", {}).get(FASTLANE_REPAIR_CONTEXT_ATTR)
+    if isinstance(cache, dict):
+        cache.pop(spec_name, None)
+
+
+def _set_repair_reverify_context(pipeline, spec_name: str, *, branch: str,
+                                 wt_path: str, run_id: str) -> dict | None:
+    """写入受理上下文（分支 tip 就地 rev-parse；失败返回 None 不写上下文）。
+
+    「台账 status=fixed」＝code-fix run success 受理事实的载体：写点唯一在
+    受理段（fix_result.success 之后），上下文在册即受理在册。
+    """
+    ctx = pipeline._context
+    try:
+        r = subprocess_run_git_tip(ctx.project_root, branch)
+    except Exception as e:  # noqa: BLE001 — tip 解析失败不写上下文（零感知回落）
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理上下文写入失败（tip 解析异常，重验按既有 main 域执行）"
+            f"'{spec_name}': {branch}: {type(e).__name__}: {e}",
+        )
+        return None
+    if not r:
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理上下文写入失败（修复分支 tip 不可解析，重验按既有 main 域"
+            f"执行，空转对账失败面兜底）'{spec_name}': {branch}",
+        )
+        return None
+    entry = {
+        "branch": branch,
+        "wt_path": str(wt_path),
+        "tip": r,
+        "run_id": str(run_id or ""),
+        "exec_root_saw_repair": False,
+        "serving_note": "",
+    }
+    pipeline.__dict__.setdefault(FASTLANE_REPAIR_CONTEXT_ATTR, {})[spec_name] = entry
+    ctx.logger.info(
+        "pm_engine",
+        f"受理上下文已登记 '{spec_name}': 分支={branch} tip={r[:12]} "
+        f"wt={wt_path}（受理重验执行根含修复）",
+    )
+    return entry
+
+
+def subprocess_run_git_tip(project_root, ref: str) -> str:
+    """``git rev-parse --verify <ref>`` 薄封装；成功返回 tip sha，失败空串。"""
+    import subprocess
+
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(project_root), "rev-parse", "--verify", str(ref)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if r.returncode == 0:
+        return r.stdout.strip()
+    return ""
+
+
+def _ensure_repair_branch_serving(pipeline, spec_name: str) -> str:
+    """在修复 worktree 内构建被测实例并注册 serving 条目（1.1 主案供给侧）。
+
+    复用 ``_serve_repair_branch_instance``（serving 单源）：static/command 两
+    型按契约承接，实例就绪探活与场景 origin 改写经既有 ``_finalize_static``
+    收尾。返回留痕 note（空串=无 serve 契约，纯 cli 形态由快照基线承接）。
+    失败不炸穿承接主链——note 留痕后子集重验按既有 main 域执行，空转对账
+    （1.3）在失败面兜底。
+    """
+    entry = _get_repair_reverify_context(pipeline, spec_name)
+    if entry is None:
+        return ""
+    ctx = pipeline._context
+    wt_path = str(entry["wt_path"])
+    if not Path(wt_path).is_dir():
+        note = f"修复 worktree 不存在（受理段供给跳过）: {wt_path}"
+        entry["serving_note"] = note
+        ctx.logger.warning("pm_engine", f"受理重验实例供给跳过 '{spec_name}': {note}")
+        return note
+    try:
+        from core.pm_engine.verification import load_verify_contract
+
+        contract = load_verify_contract(ctx.project_root, ctx.logger)
+    except Exception as e:  # noqa: BLE001 — 契约读取异常按无契约回落（同 _ensure_app_reachable 口径）
+        contract = None
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理重验契约读取异常（按无契约回落）'{spec_name}': "
+            f"{type(e).__name__}: {e}",
+        )
+    if contract is None or not getattr(contract, "serve", None):
+        note = "修复分支无 serve 契约（纯 cli 形态，快照基线承接）"
+        entry["serving_note"] = note
+        ctx.logger.info("pm_engine", f"受理重验实例供给 '{spec_name}': {note}")
+        return note
+    canonical = _verify_dir(ctx.project_root, spec_name) / "test_scenarios.json"
+    try:
+        ok, _ub, note = pipeline._serve_repair_branch_instance(
+            spec_name, wt_path, entry.get("tip") or "", contract, canonical,
+        )
+    except Exception as e:  # noqa: BLE001 — 供给异常不炸穿承接主链
+        ok, note = False, f"修复分支实例供给异常: {type(e).__name__}: {e}"
+    entry["serving_note"] = note
+    if ok:
+        ctx.logger.info(
+            "pm_engine",
+            f"受理重验修复分支实例已就位 '{spec_name}': {note}",
+        )
+    else:
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理重验修复分支实例供给失败（重验按既有 main 域执行，空转对账"
+            f"失败面兜底）'{spec_name}': {note}",
+        )
+    return note
+
+
+def _repair_reverify_idle_audit(pipeline, spec_name: str) -> dict | None:
+    """受理重验空转对账（1.3 防御层）：修复对执行根不可见时返回诊断载荷。
+
+    判据（三条全满足才判空转；任一不满足返回 None＝修复在执行根可见或
+    失败与修复可见性无关，照常计数升级）：
+
+    ① 本轮受理上下文在册（台账 status=fixed 事实随上下文携带）；
+    ② 执行根未含修复（``exec_root_saw_repair`` 未置位——阶段2 决策点在
+       修复 serving 收编/快照基线切修复分支时置位；主树域/HEAD 快照域
+       执行均不可见分支内修复）；
+    ③ 修复分支 ref 仍存在且 tip 未合回 main（``git merge-base --is-ancestor
+       tip HEAD`` 非祖先——已合回则修复经 main 域可见，失败是真失败）；
+       分支 ref 已消失（修复永久丢失）不判空转，照常计数走整轮重修。
+    """
+    entry = _get_repair_reverify_context(pipeline, spec_name)
+    if entry is None:
+        return None
+    if entry.get("exec_root_saw_repair"):
+        return None
+    ctx = pipeline._context
+    branch = str(entry.get("branch") or "")
+    tip = str(entry.get("tip") or "")
+    tip_now = subprocess_run_git_tip(ctx.project_root, branch)
+    if not tip_now:
+        return None  # 分支 ref 已消失：修复永久丢失，照常计数（非空转）
+    if tip and tip_now != tip:
+        tip = tip_now  # 重验窗内分支被推进：以现 tip 为准
+    import subprocess
+
+    try:
+        mb = subprocess.run(
+            ["git", "-C", str(ctx.project_root),
+             "merge-base", "--is-ancestor", tip, "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        merged_back = mb.returncode == 0
+    except (OSError, subprocess.SubprocessError) as e:
+        # 对账原语异常：不判空转（保守照常计数，宁多计不误豁免——豁免会
+        # 绕过升级闸门连败口径，误豁免方向与 infra_classify 同纪律）
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理重验空转对账 merge-base 异常（按不空转照常计数）"
+            f"'{spec_name}': {type(e).__name__}: {e}",
+        )
+        return None
+    if merged_back:
+        return None  # 已合回：修复经 main 域可见，失败照常计数
+    return {
+        "branch": branch,
+        "tip": tip[:12],
+        "wt_path": str(entry.get("wt_path") or ""),
+        "serving_note": str(entry.get("serving_note") or ""),
+        "reason": (
+            "受理重验空转：修复分支在册（台账 status=fixed）且未合回 main"
+            f"（tip {tip[:12]} 非 HEAD 祖先），但执行根未含修复"
+            f"（exec_root_saw_repair=False{serving_tail(entry)}）——"
+            "本轮重验结论不构成对修复的裁决，不计升级连败、顺延重判"
+        ),
+    }
+
+
+def serving_tail(entry) -> str:
+    """空转诊断载荷的实例供给尾注（serving_note 有值时拼 ``，note=``）。"""
+    note = str(entry.get("serving_note") or "")
+    return f"，note={note}" if note else ""
+
+
+def _record_reverify_idle_deferral(pipeline, spec_name: str, audit: dict,
+                                   failed_id: str | None = None) -> dict:
+    """受理重验空转顺延出口（对齐 PREFLIGHT_DEFERRED infra 顺延形态）。
+
+    记账纪律（1.3 条款逐字兑现）：
+    - 不递增 ``_verify_fail_rounds``（升级闸门连败）：返回 ``dispatched=True``
+      短路调用方 ``on_spec_bug_found``（family._do_spec_bug_found 单一写点
+      不触达），也不追加 fail_history 条目——升级冻结无从触发；
+    - 车道私有 streak（``_fastlane_fail_streak``）照常递增：它防的是车道
+      打转（连续 2 次空转后既有熔断回落整轮，届时升级闸门按既有口径接管），
+      与升级闸门连败计数是两个口径——不递增则持久空转（如修复构建持续失败）
+      无界循环白烧 code-fix 预算；递增失败按快照+1 降档（同
+      ``_bump_fail_streak`` 容错口径，不阻断顺延）；
+    - 诊断信号：record_decision（stage=reverify-idle-deferred，入
+      _MINOR_DEFECT_FALLBACK_STAGES 互斥白名单——本事件已由承接派发处置过
+      一轮 code-fix，冻结前分流不得对同一事件重复分流）+ WARNING 留痕；
+      ``failed_id`` 随记录携带（互斥守卫对账键，形态同 _bump_fail_streak
+      写点），None 时守卫按不互斥 fail-open（既有豁免语义）；
+    - 顺延：spec 滞留 bug-found，由 event_bus 周期恢复对滞留 bug-found 态
+      re-trigger spec_bug_found 重判（既有周期重判通道，零新增机制）。
+    """
+    ctx = pipeline._context
+    sm = ctx.state_machine
+    streak = 1
+    try:
+        final = sm.bump_counters(spec_name, {FASTLANE_STREAK_FIELD: 1})
+        streak = int(final.get(FASTLANE_STREAK_FIELD, 0) or 0)
+    except Exception as e:
+        try:
+            streak = int((sm.read_one(spec_name) or {}).get(
+                FASTLANE_STREAK_FIELD, 0) or 0) + 1
+        except Exception:
+            streak = 1
+        ctx.logger.warning(
+            "pm_engine",
+            f"'{spec_name}' 空转顺延车道 streak 递增失败（按快照+1 降档，"
+            f"非阻断）: {type(e).__name__}: {e}",
+        )
+    ctx.logger.warning(
+        "pm_engine",
+        f"受理重验空转 '{spec_name}': {audit.get('reason')}（不计升级连败、"
+        f"不追加 fail_history，车道 streak={streak}，滞留 bug-found 周期重判）",
+    )
+    record_decision(pipeline, spec_name, {
+        "eligible": True,
+        "path": "fastlane",
+        "stage": "reverify-idle-deferred",
+        "reason": audit.get("reason"),
+        "branch": audit.get("branch"),
+        "tip": audit.get("tip"),
+        "streak": streak,
+        "failed_id": failed_id,
+    })
+    return {
+        "dispatched": True,
+        "converged": False,
+        "idle_deferred": True,
+        "reason": audit.get("reason"),
+        "streak": streak,
+    }
+
+
 def _is_connectivity_preflight_deferral(error_text) -> bool:
     """判别 code-fix 承接派发失败是否为派发前连通预检顺延（infra 瞬断）。
 
@@ -973,17 +1255,92 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
             f"code-fix 轻量修复失败: {getattr(fix_result, 'error', '')!r}（回落整轮）"
         )
 
-    # ②③ 子集重验 + 收敛（evo-fix-fastlane-items-dispatch：与冻结前分流共用
-    # 通道 _fastlane_reverify_and_converge，回落记账仍走本车道 _bump_fail_streak）
-    subset_ids = [str(s) for s in decision.get("subset_ids") or [failed_id] if s]
-    return _fastlane_reverify_and_converge(
-        pipeline, spec_name,
-        run_id=run_id, subset_ids=subset_ids,
-        record_failure=_bump_fail_streak,
-        # failed_id 透传（code-review item f666adbe31a1）：收敛段异常抛穿前
-        # 补写的承接处置记录携带本事件对账键，互斥守卫据此拦截二次分流。
-        failed_id=failed_id or None,
+    # ── 受理上下文 + 修复分支实例（evo-fix-fastlane-reverify-repair-visibility
+    # 1.1/1.2 主案）──code-fix run success（＝fastlane 台账 status=fixed 受理
+    # 事实）后：① runner 侧延迟清理已保留修复 worktree（_finalize_success 按
+    # FASTLANE_RUN_ID_PREFIX 前缀交接 handed_off，不再即时删目录——12-03 实证
+    # 重验前约 47s 目录已被清）；② 此处登记受理上下文并在修复 worktree 内构建
+    # 被测实例注册 serving 条目，子集重验执行根经既有 serving-worktree 决策路
+    # （pipeline._execute_stage2）收编修复分支。供给失败不阻断承接主链（重验
+    # 按既有 main 域执行，1.3 空转对账在失败面兜底）。
+    _repair_setup = _setup_repair_reverify(pipeline, spec_name, fix_result, run_id)
+    try:
+        # ②③ 子集重验 + 收敛（evo-fix-fastlane-items-dispatch：与冻结前分流共用
+        # 通道 _fastlane_reverify_and_converge，回落记账仍走本车道 _bump_fail_streak）
+        subset_ids = [str(s) for s in decision.get("subset_ids") or [failed_id] if s]
+        return _fastlane_reverify_and_converge(
+            pipeline, spec_name,
+            run_id=run_id, subset_ids=subset_ids,
+            record_failure=_bump_fail_streak,
+            # failed_id 透传（code-review item f666adbe31a1）：收敛段异常抛穿前
+            # 补写的承接处置记录携带本事件对账键，互斥守卫据此拦截二次分流。
+            failed_id=failed_id or None,
+        )
+    finally:
+        # 1.2 后半：受理重验终态后清理照常回收（收敛/回落/异常抛穿全出口覆盖；
+        # 修复分支保留供 merge-back，终态与 runner cleanup(success=True) 一致）。
+        _teardown_repair_reverify(pipeline, spec_name, _repair_setup)
+
+
+def _setup_repair_reverify(pipeline, spec_name: str, fix_result, run_id: str) -> dict:
+    """受理段：受理上下文写入 + 修复分支实例构建（返回回收留痕摘要）。
+
+    实例定位失败（runner 未回传 wt_path / 目录已失联 / tip 不可解析）零
+    上下文零供给——子集重验按既有 main 域执行，1.3 空转对账失败面兜底。
+    """
+    branch = str(getattr(fix_result, "branch", "") or "")
+    wt_path = str(getattr(fix_result, "worktree_path", "") or "")
+    setup = {"branch": branch, "wt_path": wt_path, "ctx": None, "serving_note": ""}
+    if not branch or not wt_path or not Path(wt_path).is_dir():
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"受理重验实例定位失败（零上下文，重验按既有 main 域执行）"
+            f"'{spec_name}': branch={branch!r} wt_path={wt_path!r} "
+            f"exists={Path(wt_path).is_dir() if wt_path else False}",
+        )
+        return setup
+    entry = _set_repair_reverify_context(
+        pipeline, spec_name, branch=branch, wt_path=wt_path, run_id=run_id,
     )
+    setup["ctx"] = entry
+    if entry is not None:
+        setup["serving_note"] = _ensure_repair_branch_serving(pipeline, spec_name)
+    return setup
+
+
+def _teardown_repair_reverify(pipeline, spec_name: str, setup: dict | None = None) -> None:
+    """受理重验终态后清理照常回收（1.2 后半；全出口覆盖、逐项容错）。
+
+    - 被测实例拆除：``_evict_spec_serving`` 单点（stop 实例/注销 servers.json
+      登记/驱逐缓存条目；幂等，无条目安全空转）；
+    - 修复 worktree 回收：``git worktree remove --force``（``_remove_serving_
+      worktree`` 薄封装）——**分支保留供 merge-back**，终态与 runner 侧
+      ``cleanup(success=True)`` 一致；runner 延迟清理交接的目录由本点回收，
+      回收失败仅 WARNING 留痕（分支仍在，不阻断收口；滞留目录由既有
+      stale sweep 周期兜底）；
+    - 受理上下文清除：异常路径同样清除（防上下文跨轮残留把后续无关验证轮
+      的执行根误指向已回收目录——执行根决策/可达性门禁均按上下文在册短路）。
+    """
+    entry = _get_repair_reverify_context(pipeline, spec_name)
+    ctx = pipeline._context
+    try:
+        pipeline._evict_spec_serving(spec_name)
+    except Exception as e:  # noqa: BLE001 — 实例拆除失败不阻断 worktree 回收
+        ctx.logger.warning(
+            "pm_engine",
+            f"受理重验实例拆除失败（非阻塞）'{spec_name}': {type(e).__name__}: {e}",
+        )
+    wt_path = str((entry or {}).get("wt_path") or (setup or {}).get("wt_path") or "")
+    if wt_path and Path(wt_path).is_dir():
+        try:
+            pipeline._remove_serving_worktree(wt_path)
+        except Exception as e:  # noqa: BLE001 — 回收失败留痕（分支仍在，sweep 兜底）
+            ctx.logger.warning(
+                "pm_engine",
+                f"受理重验修复 worktree 回收失败（非阻塞，分支保留）"
+                f"'{spec_name}': {wt_path}: {type(e).__name__}: {e}",
+            )
+    _clear_repair_reverify_context(pipeline, spec_name)
 
 
 def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
@@ -1068,6 +1425,25 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
 
     try:
         reverify = subset_reverify(pipeline, spec_name, subset_ids)
+    except Exception as _rev_err:
+        _record_dispatch_failed_before_reraise("子集重验段", _rev_err)
+        raise
+    if not reverify.get("ok"):
+        # ── 受理重验空转对账（evo-fix-fastlane-reverify-repair-visibility 1.3
+        # 防御层）──先于指纹门拒收与失败记账：修复提交不在执行根可见域时，
+        # 本轮重验结论不构成对修复的裁决（无论失败形态），指纹门「指纹未
+        # 变化」拒收与车道连败/升级闸门计数都不适用——判「受理重验空转」：
+        # 不追加 fail_history、不计 fail_rounds、不触发升级冻结，诊断信号
+        # 留痕后顺延（滞留 bug-found 由周期恢复 re-trigger 重判）。修复在
+        # 执行根可见（audit 返回 None）时落回下方既有记账口径照常计数。
+        _idle_audit = _repair_reverify_idle_audit(pipeline, spec_name)
+        if _idle_audit is not None:
+            _restore_prev_report("空转顺延")
+            return _record_reverify_idle_deferral(
+                pipeline, spec_name, _idle_audit, failed_id=failed_id or None,
+            )
+
+    try:
         # ── 修复申报受理指纹门（evo-add-repair-claim-fingerprint-gate 2.1·
         # fastlane 子集重验消费点）──
         # product 类修复申报受理记账 + 前置比对：无派单基线（首轮修复/旧链）跳过
@@ -1131,13 +1507,13 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
                             source=f"fastlane 子集重验指纹已变化（{_detail}）",
                         )
     except Exception as _rev_err:
-        _record_dispatch_failed_before_reraise("子集重验/指纹门段", _rev_err)
+        _record_dispatch_failed_before_reraise("指纹门段", _rev_err)
         raise
     if not reverify.get("ok"):
         # 回落整轮前回写上一轮全量报告：子集重验经 _execute_stage2 已把仅含
         # 子集场景的报告覆写规范 report.json，不回写则时间轴与报告消费方读到
         # 失真的 total/passed/failed 直到下一次全量验证（与成功路径 merged
-        # 落盘对称）。
+        # 落盘对称）。空转顺延分支（上方）同口径回写后顺延，不落此记账。
         _restore_prev_report("失败")
         return record_failure(f"fastlane 子集重验未收敛: {reverify.get('reason')}")
 
@@ -1335,7 +1711,16 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
 # 分流触发阈值：失败场景数上限（design：失败场景数 ≤3 且 judge 根因行级定位）
 FASTLANE_DIVERSION_MAX_FAILED_SCENARIOS = 3
 # minor-defect 承接失败回落的判定记录 stage 集合（承接/分流互斥判据）
-_MINOR_DEFECT_FALLBACK_STAGES = ("dispatch-failed", "streak-circuit-break")
+_MINOR_DEFECT_FALLBACK_STAGES = (
+    "dispatch-failed",
+    "streak-circuit-break",
+    # 受理重验空转顺延（evo-fix-fastlane-reverify-repair-visibility 1.3）：
+    # 本事件已由承接派发处置过一轮 code-fix（重验因修复不可见而裁决无效，
+    # 顺延周期重判），冻结前分流 MUST NOT 对同一事件重复分流——与承接失败
+    # 回落同一互斥白名单。记录带 failed_id 对账键（_record_reverify_idle_
+    # deferral 写点），守卫三项判据原样适用。
+    "reverify-idle-deferred",
+)
 # 根因行级定位识别（分流判据）：仓库相对路径:行号 形态（如 core/runner.py:123）。
 # 覆盖常见源码/配置/文档后缀；判据只要求「能定位到行」，非穷举语言清单——
 # 新后缀按需扩充。

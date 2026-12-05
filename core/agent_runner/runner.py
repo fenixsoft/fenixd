@@ -6288,6 +6288,25 @@ class AgentRunner:
             except Exception:  # noqa: BLE001 — logger 二次异常静默
                 pass
 
+    def _is_fastlane_repair_run(self, agent_type: str, run_id: str) -> bool:
+        """是否 fastlane 轻量修复 run（受理重验延迟清理判据，1.2 判据单点）。
+
+        前缀常量单源在 fastlane.FASTLANE_RUN_ID_PREFIX（受理段派发写点）；
+        延迟导入消费（模块加载期导入会经 core.pm_engine 包 __init__ 拉起
+        engine 依赖链，与 agent_runner 加载序耦合——run 终态时点全链已就绪，
+        延迟导入零风险）。导入失败按字面量兜底（注释锚定同一字符串，防
+        单源缺口静默漂移；该形态仅测试桩场景可达）。
+        """
+        if agent_type != "code-fix":
+            return False
+        rid = str(run_id or "")
+        try:
+            from core.pm_engine.verification.fastlane import FASTLANE_RUN_ID_PREFIX
+
+            return rid.startswith(FASTLANE_RUN_ID_PREFIX)
+        except Exception:  # noqa: BLE001 — 兜底字面量与 fastlane 常量逐字一致
+            return rid.startswith("code-fix-fastlane-")
+
     def _finalize_success(self, spec_name: str, agent_type: str, run_id: str,
                           attempt_run_id: str, attempt: int, start_time: float,
                           turns: int, usage_info: dict, provider_name, model,
@@ -6352,6 +6371,26 @@ class AgentRunner:
             # 延迟清理：worktree 与 dev-server 均由 dispatch 层处置；
             # 有意交接 → 不参与本 run 终态收割
             handed_off.add(wt_path)
+        elif agent_type == "code-fix" and self._is_fastlane_repair_run(
+            agent_type, run_id
+        ):
+            # fastlane 受理重验延迟清理（evo-fix-fastlane-reverify-repair-visibility
+            # 1.2）：fastlane 轻量修复（run_id 前缀 code-fix-fastlane-，派发写点
+            # fastlane.dispatch_minor_defect_fastlane 单源）成功后不按既有
+            # cleanup(success=True) 即时删目录——修复分支实例是紧随其后的子集
+            # 重验的执行根（受理段在修复 worktree 内构建被测实例），重验前清理
+            # 即「修复对受理重验结构性不可见」（12-03 实测 cleanup 与 reverify
+            # 相隔约 47s）。清理移交 pm_engine 侧受理段在重验终态后执行
+            # （fastlane._teardown_repair_reverify_context：实例拆除 + worktree
+            # remove + 分支保留供 merge-back，与 cleanup(success=True) 终态一致）；
+            # 交接 → 不参与本 run 终态收割。run_id 前缀是车道判据单源（其他
+            # code-fix 载具如 code-review-fix 不受影响，照走既有 cleanup）。
+            handed_off.add(wt_path)
+            self.logger.info(
+                "agent_runner",
+                f"fastlane 修复延迟清理 '{spec_name}'：worktree 保留供受理重验"
+                f"（执行根含修复），重验终态后由受理段回收 {wt_path}",
+            )
         else:
             self._v2_stop_for_worktree(wt_path)
             # 成果继承（fix-redispatch-loop-governance D4）：implementer 成功
@@ -6417,13 +6456,20 @@ class AgentRunner:
         )
         # run 收尾清理取消旗标（add-run-cancel D5：正常完成也清，防泄漏）
         self._cancel_clear(run_id)
+        # worktree_path 回传（evo-fix-fastlane-reverify-repair-visibility 1.2）：
+        # fast-track/repair 既有延迟清理面之外，fastlane 受理重验延迟清理的
+        # code-fix run 同样回传 wt_path——受理段（pm_engine fastlane）据此
+        # 定位修复分支实例的执行根与终态回收对象。
+        _hand_off_wt = self._is_fastlane_repair_run(agent_type, run_id) or (
+            agent_type in ("fast-track", "repair")
+        )
         return AgentRunResult(
             attempt_run_id, spec_name, agent_type,
             success=True, duration_seconds=duration,
             turns_used=turns, output=output,
             branch=branch, provider_used=provider_name, model_used=model,
             worktree_dirty=wt_dirty,
-            worktree_path=(wt_path if agent_type in ("fast-track", "repair") else None),
+            worktree_path=(wt_path if _hand_off_wt else None),
         )
 
     def _should_keep_worktree_for_partial(self, spec_name: str, wt_path) -> bool:
