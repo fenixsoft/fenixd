@@ -73,6 +73,12 @@ _EXPECTED_CHOICE_IDS = {
     "scenario_defect_reroute_exhausted": {
         "revise_scenario_reverify", "continue_auto_fix", "manual_fixed_reverify", "abandon",
     },
+    # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：env 处置回执
+    # 校验失败二选（读侧注册表回退注入）+ 回归契约缺段全局三选（过渡 shim）
+    "env_fix_receipt_unverified": {"env_fix_confirm_resolved", "env_fix_reenv_reverify"},
+    "verify_regression_missing": {
+        "disable_regression_lane", "draft_minimal_regression", "waive_regression_missing",
+    },
 }
 # 桶 0（知情/自愈类）：注册表不覆盖，告警不携 choices
 _BUCKET0_SIGNAL_TYPES = ("stale_code", "transient_break_storm", "run_infra_failure", "run_cancelled")
@@ -131,14 +137,16 @@ def _entry(proot: Path, spec: str) -> dict:
 
 
 class TestRegistry:
-    def test_covers_exactly_17_signal_types(self):
+    def test_covers_exactly_19_signal_types(self):
         # evo-register-warning-stale-triage-bucket：13 → 14
         # （新增 warning_stale_triage 分诊桶）
         # evo-env-fix-reverify-linkage 1.3：14 → 15（新增 blocked_stuck 桶）
         # add-chain-signal-buckets 1.1：15 → 17（新增链终点信号
         # verify_repeat_failure / scenario_defect_reroute_exhausted 两桶）
+        # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：17 → 19
+        # （新增 env_fix_receipt_unverified / verify_regression_missing 两桶）
         assert set(registered_signal_types()) == set(_EXPECTED_CHOICE_IDS)
-        assert len(ADJUDICATION_CHOICES) == len(_EXPECTED_CHOICE_IDS) == 17
+        assert len(ADJUDICATION_CHOICES) == len(_EXPECTED_CHOICE_IDS) == 19
 
     def test_per_signal_choice_id_sets(self):
         for sig, expected in _EXPECTED_CHOICE_IDS.items():
@@ -178,6 +186,10 @@ class TestRegistry:
             # evo-untracked-stray-content-claim 1.2：扩容收编认领·登记白名单
             "archive_untracked_stray", "ignore_untracked_stray",
             "delete_untracked_stray", "claim_register_untracked_stray",
+            # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：回归
+            # 提醒车道全局三选（action 与 id 同名新动词）
+            "disable_regression_lane", "draft_minimal_regression",
+            "waive_regression_missing",
         }
 
     def test_unregistered_returns_empty_tuple(self):
@@ -187,8 +199,13 @@ class TestRegistry:
         assert choices_for(None) == ()
         assert choices_for("") == ()
 
-    def test_signal_channel_only_build_artifact_paths_missing(self):
-        assert SIGNAL_CHANNEL_SIGNAL_TYPES == ("build_artifact_paths_missing",)
+    def test_signal_channel_types(self):
+        # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：
+        # verify_regression_missing 同为 SIGNAL 通道（Administrator 契约 +
+        # 24h 附载消费，不入告警区）
+        assert SIGNAL_CHANNEL_SIGNAL_TYPES == (
+            "build_artifact_paths_missing", "verify_regression_missing",
+        )
 
 
 class TestChainSignalBuckets:
@@ -197,12 +214,16 @@ class TestChainSignalBuckets:
     # 链上 Admin 拍板面（choices_for_admin_chain = 注册表全量滤除
     # ADMIN_CHAIN_EXCLUDED_CHOICE_IDS 人类专属排除集）的期望白名单面：
     # verify_repeat_failure 桶 force_advance/abandon 被滤除；
-    # scenario_defect_reroute_exhausted 桶仅 abandon 被滤除。
+    # scenario_defect_reroute_exhausted 桶仅 abandon 被滤除；
+    # verify_regression_missing 桶 disable/waive 两项（项目级持久静默，
+    # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1 入人类专属
+    # 排除集）被滤除，链上 Admin 仅可选 draft_minimal_regression。
     _EXPECTED_ADMIN_CHAIN_FACES = {
         "verify_repeat_failure": {"ignore", "manual_fixed_reverify"},
         "scenario_defect_reroute_exhausted": {
             "revise_scenario_reverify", "continue_auto_fix", "manual_fixed_reverify",
         },
+        "verify_regression_missing": {"draft_minimal_regression"},
     }
 
     def test_buckets_registered_and_adjudicable(self):
@@ -449,8 +470,15 @@ class TestEmissionWiring:
 
         gov = FamilyGovernor.__new__(FamilyGovernor)
         gov._pm = SimpleNamespace(project_root=proot, logger=FakeLogger())
-        wired = [s for s in registered_signal_types()
-                 if s not in ("token_budget", "build_artifact_paths_missing")]
+        # evo-add-adjudication-choice-coverage-and-stale-nudge 3.2：排除集改用
+        # SIGNAL_CHANNEL_SIGNAL_TYPES 单源——新增 SIGNAL 通道信号不再被误断言
+        # 为 ESCALATION（verify_regression_missing 生产发射点写 kind=SIGNAL，
+        # 不经 family 中心 choices 快照单点）；token_budget 维持显式排除
+        # （独立直写通道，2.6 有专属测试）。
+        wired = [
+            s for s in registered_signal_types()
+            if s not in ("token_budget", *SIGNAL_CHANNEL_SIGNAL_TYPES)
+        ]
         for sig in wired:
             gov._send_human_escalation_alert(
                 "spec-x", sig, "critical", "d", "e", "r",

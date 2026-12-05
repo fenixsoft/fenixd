@@ -1835,6 +1835,12 @@ VERIFY_CHAIN_SIGNAL_TYPES = frozenset({
     # 不下发 spec 作用域词表——白名单与桶同源，不新增第二份名单。
     "blocked_stuck",
     "verify_env_blocked",
+    # evo-add-adjudication-choice-coverage-and-stale-nudge 1.2：env 处置回执
+    # 校验失败信号同源补全——该桶含 env_fix_reenv_reverify →
+    # reset_verification（仅冻结/blocked 宿主放行），缺位则 alert-resolve
+    # 桶内放行后在本白名单被拒、选项接线形同虚设（同上方 blocked_stuck 1.4
+    # 先例：白名单与注册桶同源，不新增第二份名单）。
+    "env_fix_receipt_unverified",
     # add-chain-signal-buckets 1.1/2.2：链终点信号两注册桶同源补全（同
     # blocked_stuck 1.4 先例——两桶均含 manual_fixed_reverify →
     # reset_verification，缺位则 alert-resolve 桶内放行后在本白名单被拒，
@@ -3436,6 +3442,117 @@ from .admin_stray_wip import (  # noqa: F401
 )
 
 
+# ── 回归提醒车道裁决执行器（evo-add-adjudication-choice-coverage-and-stale-
+# nudge 1.2）──────────────────────────────────────────────────────────────
+# verify_regression_missing（全局 SIGNAL，不入告警区）三选的执行面：
+# disable_regression_lane / waive_regression_missing 写项目级 marker 文件
+# .fenix/regression_lane.json（code_fix 回归契约守卫在发射前读取——disabled
+# 只跳过信号发射、waived 视同 regression 段已满足；删除文件即恢复）；
+# draft_minimal_regression 清最新一条未 handled 记录的 escalated 标记重投
+# （下一轮 _detect_family_explosion 摄取重投一次，走既有「仅补 regression
+# 段」补段流程；MUST NOT 批量清历史记录，防重投风暴）。三项均为回归根治件
+# 落地前的过渡 shim（注册表 desc 同源注明），根治件归档后随注册一并摘除。
+# marker 属项目配置写（无 git 写副作用），沿 declare_no_artifacts 先例不做
+# signal_type 绑定守卫。
+
+REGRESSION_LANE_MARKER_RELPATH = os.path.join(".fenix", "regression_lane.json")
+
+
+def _write_regression_lane_marker(project_root, mode: str, note: str) -> dict:
+    """写回归提醒车道 marker（原子落盘，mkstemp+os.replace 单点）。
+
+    ``mode`` 仅接受 "disabled" / "waived"（fail-closed：脏值拒绝，不留痕
+    半态文件）。content 形态对齐 design：``{"mode", "reason", "created"}``；
+    删除该文件即恢复默认行为（code_fix 读侧缺失/损坏 fail-open）。
+    """
+    from core.fs_utils import atomic_write_text  # noqa: PLC0415
+
+    if mode not in ("disabled", "waived"):
+        return {"ok": False, "steps": [],
+                "error": f"非法 mode {mode!r}（仅 disabled/waived）"}
+    proot = Path(project_root)
+    marker = proot / REGRESSION_LANE_MARKER_RELPATH
+    payload = {
+        "mode": mode,
+        "reason": (note or "").strip() or f"人工裁决：回归提醒车道 {mode}",
+        "created": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        atomic_write_text(marker, json.dumps(payload, ensure_ascii=False, indent=2))
+    except Exception as e:  # noqa: BLE001 — 写盘失败如实返回，告警由调用方保持未处理
+        return {"ok": False, "steps": [],
+                "error": f"marker 写入失败（{marker}）: {type(e).__name__}: {e}"}
+    effect = ("code-fix 回归契约守卫不再发 verify_regression_missing 信号"
+              "（批次 fail-closed 阻断行为不变）"
+              if mode == "disabled"
+              else "缺失 regression 段视同已豁免（不再发信号、不再阻断批次）")
+    return {
+        "ok": True,
+        "steps": [
+            f"已写 {REGRESSION_LANE_MARKER_RELPATH} mode={mode}（删除该文件即恢复）",
+            f"生效语义：{effect}",
+        ],
+        "error": None,
+        "marker_path": str(marker),
+        "mode": mode,
+    }
+
+
+def _exec_draft_minimal_regression(project_root, note: str = "") -> dict:
+    """清最新一条未 handled 的 verify_regression_missing 记录 escalated 标记。
+
+    按 evidence「项目名=」（core.admin_store.evidence_project 解析单源）与
+    project_root 名全等匹配、取 created 最新一条未 handled 记录，经
+    ``store.update_records`` 单锁内只清该一条的 escalated（MUST NOT 批量清
+    历史记录，防重投风暴）——下一轮 _detect_family_explosion 摄取重投
+    Administrator，走既有 SIGNAL_RECOMMENDATION「仅补 regression 段」补段
+    流程（补段成功由前置探测自动闭环；补段失败回归既有信号节流）。
+    """
+    from core.admin_store import SIGNAL, AdminStore, evidence_project  # noqa: PLC0415
+
+    proot = Path(project_root)
+    project_name = proot.name
+    store = AdminStore(proot, logger=None)
+    candidates = [
+        r for r in store.read_all()
+        if isinstance(r, dict)
+        and r.get("kind") == SIGNAL
+        and r.get("signal_type") == "verify_regression_missing"
+        and not r.get("handled")
+        and evidence_project(str(r.get("evidence") or "")) == project_name
+    ]
+    if not candidates:
+        return {"ok": False, "steps": [],
+                "error": (f"未找到项目 '{project_name}' 未 handled 的 "
+                          "verify_regression_missing 记录（可能已收口或"
+                          "evidence 缺「项目名=」字段）")}
+    candidates.sort(key=lambda r: str(r.get("created") or ""), reverse=True)
+    target = candidates[0]
+    target_id = target.get("id")
+
+    def _clear_one(records):
+        for r in records:
+            if isinstance(r, dict) and r.get("id") == target_id:
+                r["escalated"] = False
+                return True
+        return False
+
+    written = store.update_records(_clear_one)
+    if written is None:
+        return {"ok": False, "steps": [],
+                "error": "告警存储拒写（corrupt 下限保护），escalated 未清除"}
+    was_escalated = bool(target.get("escalated"))
+    steps = [
+        f"已清记录 {target_id} 的 escalated 标记（仅此一条，未批量清历史）",
+        "下一轮巡检摄取重投 Administrator，走既有「仅补 regression 段」补段流程"
+        "（补段成功由前置探测自动闭环）",
+    ]
+    if not was_escalated:
+        steps.append("目标记录本就未标记 escalated（幂等确认，重投语义不变）")
+    return {"ok": True, "steps": steps, "error": None,
+            "record_id": target_id, "escalated_cleared": was_escalated}
+
+
 def execute_adjudication_choice(project_root, spec: str, choice_id: str,
                                 note: str = "", signal_type: str = "") -> dict:
     """choice_id → 后端动作统一映射执行器（add-human-adjudication-choices 4.1/4.2）。
@@ -3600,6 +3717,20 @@ def execute_adjudication_choice(project_root, spec: str, choice_id: str,
             # 追加、不触碰文件本体；绑定白名单同款收口，resolve_note 回填
             # registry 变更详情）。
             r = _exec_claim_register_untracked_stray(project_root, note, sig)
+        elif action == "disable_regression_lane":
+            # evo-add-adjudication-choice-coverage-and-stale-nudge 1.2：停用
+            # 回归提醒车道（写 marker mode=disabled；守卫 fail-closed 语义
+            # 不变，仅不再发信号）。失败返回 ok=False——调用方按 not-ok
+            # 保持告警未处理，不误关。
+            r = _write_regression_lane_marker(project_root, "disabled", note)
+        elif action == "waive_regression_missing":
+            # 同上 1.2：框架豁免回归段（marker mode=waived，契约守卫把缺失
+            # regression 段视同已满足，不发射、不阻断批次）。
+            r = _write_regression_lane_marker(project_root, "waived", note)
+        elif action == "draft_minimal_regression":
+            # 同上 1.2：清最新一条未 handled 记录 escalated 重投补段（仅此
+            # 一条，不批量清历史防重投风暴）。
+            r = _exec_draft_minimal_regression(project_root, note)
         else:
             r = {"ok": False, "steps": [],
                  "error": f"注册表 action '{action}' 无执行器映射"}

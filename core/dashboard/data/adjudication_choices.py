@@ -291,6 +291,80 @@ _CLAIM_REGISTER_UNTRACKED_STRAY = {
     "risk_tier": "state-advance",
 }
 
+# evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：env 处置回执校验
+# 失败族二选（spec 作用域）。发射点 admin_monitor._check_env_fix_receipts 直接
+# store.append（kind=ESCALATION），不经 family 中心 choices 快照单点——选项由
+# 读侧 _with_registry_choices 在告警区渲染与 alert-resolve 回退时注入。二选
+# 语义：确认已修复（action=ignore 仅关告警，落地判定过窄误报的一键收口，
+# proposal 实证 fenixd-website 宿主已终态 done 的回执告警滞留 47.7~60.8h
+# 无法一键关闭）/ 环境仍阻塞（复用既有 reset_verification 执行器，仅冻结/
+# blocked 宿主放行——终态宿主走前者收口，reenv 重验对终态 spec 必败）。
+_ENV_FIX_CONFIRM_RESOLVED = {
+    "id": "env_fix_confirm_resolved",
+    "label": "确认已修复·收口",
+    "desc": "确认宿主 spec 环境问题已修复或已终态收敛：仅关闭本条回执校验"
+            "告警，不改动 spec 状态（终态宿主唯一收口）",
+    "action": "ignore",
+    "spec_scoped": True,
+    # 「确认已修复」是判断性声明（误关会遮蔽真实未落地处置），非自限
+    "risk_tier": "state-advance",
+}
+_ENV_FIX_REENV_REVERIFY = {
+    "id": "env_fix_reenv_reverify",
+    "label": "环境仍阻塞·重置重验",
+    "desc": "确认环境仍阻塞：复用重置验证重跑执行器（仅宿主 spec 冻结/"
+            "blocked 时可用，终态 spec 请用「确认已修复·收口」）",
+    "action": "reset_verification",
+    "spec_scoped": True,
+    # 复位执行器自带冻结/blocked 前置门（非冻结态执行必败），「环境仍阻塞」
+    # 是判断性声明，非自限
+    "risk_tier": "state-advance",
+}
+
+# evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：回归契约缺段信号
+# 全局三选（spec_scoped=False 硬约束——verify_regression_missing 是 spec=None
+# 的全局信号，spec_scoped 动作会被全局信号守卫拒、永远执行不了）。三项均为
+# 回归根治件落地前的过渡 shim（desc 注明让位关系）：根治件归档后连同注册桶
+# 一并摘除（摘除不影响已 resolve 记录）。disable/waive 属项目级持久静默
+# （类比 grant_env_exemption），已列入 ADMIN_CHAIN_EXCLUDED_CHOICE_IDS——
+# 链上 Admin 对本信号仅可选 draft_minimal_regression（清 escalated 重投走
+# 既有「仅补 regression 段」补段流程，下一轮摄取重投一次，补段成功由
+# pre-probe 自动闭环，补段失败回归既有信号节流不成风暴）。
+_DISABLE_REGRESSION_LANE = {
+    "id": "disable_regression_lane",
+    "label": "停用回归提醒车道",
+    "desc": "写 .fenix/regression_lane.json mode=disabled：code-fix 回归契约"
+            "守卫不再发 verify_regression_missing 信号（fail-closed 阻断行为"
+            "不变），删除该文件即恢复；过渡 shim——回归根治件落地后摘除",
+    "action": "disable_regression_lane",
+    "spec_scoped": False,
+    # 项目级持久静默（提醒车道停用），依赖人工拍板
+    "risk_tier": "state-advance",
+}
+_DRAFT_MINIMAL_REGRESSION = {
+    "id": "draft_minimal_regression",
+    "label": "补最小测试体系",
+    "desc": "清当前信号 escalated 标记重投 Administrator，走既有「仅补 "
+            "regression 段」流程补最小可产出 JUnit XML 的测试命令（不批量清"
+            "历史记录，防重投风暴）；过渡 shim——回归根治件落地后摘除",
+    "action": "draft_minimal_regression",
+    "spec_scoped": False,
+    # 重投一次走既有节流与前置探测闭环（补段成功自动收口），非自限程度最低
+    # 但仍依赖 Administrator 补段判断
+    "risk_tier": "state-advance",
+}
+_WAIVE_REGRESSION_MISSING = {
+    "id": "waive_regression_missing",
+    "label": "框架豁免回归段",
+    "desc": "写 .fenix/regression_lane.json mode=waived：回归契约守卫把缺失 "
+            "regression 段视同已豁免（不再发信号、不再阻断批次），删除该"
+            "文件即恢复；过渡 shim——回归根治件落地后摘除",
+    "action": "waive_regression_missing",
+    "spec_scoped": False,
+    # 项目级持久豁免（质量闸门让位语义），依赖人工拍板
+    "risk_tier": "state-advance",
+}
+
 _ADJUDICATION_REGISTRY: dict = {
     # ── 验证循环耗尽族 ────────────────────────────────────────────
     "impl_budget_exhausted": (
@@ -597,6 +671,31 @@ _ADJUDICATION_REGISTRY: dict = {
         _DELETE_UNTRACKED_STRAY,
         _CLAIM_REGISTER_UNTRACKED_STRAY,
     ),
+    # ── env 处置回执校验失败族（evo-add-adjudication-choice-coverage-and-
+    # stale-nudge 1.1）────────────────────────────────────────────
+    # env_fix_receipt_unverified（kind=ESCALATION，记录带 spec；发射点
+    # admin_monitor._check_env_fix_receipts 直接 store.append，不经 family
+    # 中心 choices 快照单点——选项由读侧 _with_registry_choices 在告警区
+    # 渲染与 alert-resolve 回退时注入）。二选一：确认已修复收口（action=
+    # ignore 仅关告警）/ 环境仍阻塞重置重验（复用 reset_verification，仅
+    # 冻结/blocked 宿主放行；终态宿主用前者收口）。
+    "env_fix_receipt_unverified": (
+        _ENV_FIX_CONFIRM_RESOLVED,
+        _ENV_FIX_REENV_REVERIFY,
+    ),
+    # ── 回归契约缺段信号族（evo-add-adjudication-choice-coverage-and-
+    # stale-nudge 1.1）────────────────────────────────────────────
+    # verify_regression_missing（kind=SIGNAL，spec=None 全局信号，发射点
+    # code_fix.write_regression_signal，不入告警区——选项消费面是
+    # Administrator 处置契约与 24h 附载，不承诺出现于 Dashboard 告警区
+    # 下拉）。全局三选：停用提醒车道 / 补最小测试体系（链上 Admin 唯一
+    # 可达项）/ 框架豁免。均为回归根治件落地前的过渡 shim，根治件归档后
+    # 连同注册一并摘除。
+    "verify_regression_missing": (
+        _DISABLE_REGRESSION_LANE,
+        _DRAFT_MINIMAL_REGRESSION,
+        _WAIVE_REGRESSION_MISSING,
+    ),
 }
 
 # 只读契约结构化（code-review item fb6a53a88d08）：构造期先以普通 dict 组装
@@ -681,10 +780,17 @@ def _assert_registry_consistency() -> None:
 
 _assert_registry_consistency()
 
-# 消费通道约定（registry spec.md）：除 build_artifact_paths_missing 外，各信号的
-# 告警记录均为 kind=ESCALATION（进前端告警区渲染下拉）；build_artifact_paths_missing
-# 写 kind=SIGNAL 记录，不进前端告警区，其 choices 由 Administrator 处置契约消费。
-SIGNAL_CHANNEL_SIGNAL_TYPES = ("build_artifact_paths_missing",)
+# 消费通道约定（registry spec.md）：除下列 SIGNAL 通道信号外，各信号的告警
+# 记录均为 kind=ESCALATION（进前端告警区渲染下拉）；SIGNAL 通道信号写
+# kind=SIGNAL 记录，不进前端告警区，其 choices 由 Administrator 处置契约
+# （与 24h 附载）消费。
+SIGNAL_CHANNEL_SIGNAL_TYPES = (
+    "build_artifact_paths_missing",
+    # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：
+    # verify_regression_missing 同为 SIGNAL 通道（发射点
+    # code_fix.write_regression_signal，spec=None 全局信号）。
+    "verify_regression_missing",
+)
 
 
 def _norm_signal_type(signal_type) -> str:
@@ -742,6 +848,12 @@ ADMIN_CHAIN_EXCLUDED_CHOICE_IDS: frozenset = frozenset({
     "raise_budget",         # 预算上调（成本拍板，人类专属）
     "revise_reproposal",    # 方案重提案（spec 内容裁决，人类专属）
     "skip_review_gate",     # 评审闸门跳过（质量闸门裁决，人类专属）
+    # evo-add-adjudication-choice-coverage-and-stale-nudge 1.1：回归提醒
+    # 车道的项目级持久静默/豁免（写 .fenix/regression_lane.json，删除文件
+    # 即恢复）属人类拍板面专属（类比 grant_env_exemption）——链上 Admin
+    # 对 verify_regression_missing 仅可选 draft_minimal_regression。
+    "disable_regression_lane",   # 停用回归提醒车道（项目级持久静默，人类专属）
+    "waive_regression_missing",  # 框架豁免回归段（质量闸门让位，人类专属）
 })
 
 

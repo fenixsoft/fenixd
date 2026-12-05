@@ -4096,6 +4096,27 @@ def _signal_inflight(store, signal_type: str, project_name: str) -> bool:
     return False
 
 
+def read_regression_lane_mode(project_root) -> str:
+    """读回归提醒车道 marker（``.fenix/regression_lane.json``）的 mode。
+
+    evo-add-adjudication-choice-coverage-and-stale-nudge 1.3：返回
+    ``"disabled"`` / ``"waived"``（写端单源 admin_actions.
+    ``_write_regression_lane_marker``，仅两合法值）；文件缺失/损坏/mode 非
+    法一律返回空串（fail-open——调用方按未配置走既有行为，不因 marker 半
+    损坏改变守卫 fail-closed 语义）。裁决动词写端（disable/waive 两执行器）
+    经 execute_adjudication_choice 落盘；删除该文件即恢复默认行为。
+    """
+    try:
+        raw = (
+            Path(project_root) / ".fenix" / "regression_lane.json"
+        ).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):  # noqa: BLE001 — 缺失/损坏 fail-open
+        return ""
+    mode = data.get("mode") if isinstance(data, dict) else None
+    return mode if mode in ("disabled", "waived") else ""
+
+
 def write_regression_signal(project_root, signal_type: str, logger=None) -> None:
     """写回归契约缺失信号（AdminStore kind=SIGNAL 通道，fail-closed 附属动作）。
 
@@ -6087,7 +6108,8 @@ class CodeFixOrchestrator:
                 # blocked、不派批，按结案态提前退出检查点。MUST NOT 落入下方
                 # 投递路径：批 worker 的 run_regression 以 RegressionSpec 为
                 # 必需入参（core/agent_runner/maintenance_runs.py），regression
-                # =None 透传到执行层不可运行。
+                # =None 透传到执行层不可运行。无测试体系是结案终态，优先于
+                # 下方回归提醒车道 marker 判读（waived 只免催补段，不免结案）。
                 if not _probe_test_system(root):
                     current = (
                         "项目无测试体系（package.json scripts.test / "
@@ -6119,34 +6141,45 @@ class CodeFixOrchestrator:
                         **self._chain_terminal_fields("no_test_system"),
                     )
                     return {"triggered": False, "reason": "no_test_system"}
-                # 有测试体系而漏配 regression 段 → 保持 fail-closed 原路径。
-                # 同上（code-review item 2ab1bb5633f0）：告警写盘失败不劫持收尾。
-                try:
-                    write_regression_signal(
-                        root, "verify_regression_missing", logger=self._logger
+                # 有测试体系而漏配 regression 段 → 回归提醒车道 marker
+                # （evo-add-adjudication-choice-coverage-and-stale-nudge 1.3）：
+                # disabled 只跳过 verify_regression_missing 发射（守卫
+                # fail-closed 语义不变，本批仍 blocked 等补段）；waived 视同
+                # regression 段已满足——不发射、不阻断，批次照常投递（批
+                # worker 侧对 reg_spec=None 跳过收尾回归，见
+                # _run_batch_created）。文件缺失/损坏/mode 非法 fail-open
+                # 按原行为（发射 + 阻断）。
+                _lane_mode = read_regression_lane_mode(root)
+                if _lane_mode != "waived":
+                    if _lane_mode != "disabled":
+                        # 同上（code-review item 2ab1bb5633f0）：告警写盘失败
+                        # 不劫持收尾。
+                        try:
+                            write_regression_signal(
+                                root, "verify_regression_missing", logger=self._logger
+                            )
+                        except Exception as e:  # noqa: BLE001 — 信号通道失败只留痕
+                            self._log(
+                                "warning",
+                                f"code-fix 回归段缺失信号写盘异常（收尾不受影响）: {e}",
+                            )
+                    write_progress(
+                        root,
+                        running=False,
+                        phase="blocked",
+                        reason="regression_section_missing",
+                        current="等待 verify.yaml regression 段补写完成",
+                        activation_id=activation_id,
+                        total=total,
+                        done=done,
+                        worktree=None,
+                        run_id=None,
+                        batch_total=None,
+                        manual_authorized=False,
+                        chain_skipped=chain_skipped,
+                        **self._chain_terminal_fields("regression_section_missing"),
                     )
-                except Exception as e:  # noqa: BLE001 — 信号通道失败只留痕
-                    self._log(
-                        "warning",
-                        f"code-fix 回归段缺失信号写盘异常（收尾不受影响）: {e}",
-                    )
-                write_progress(
-                    root,
-                    running=False,
-                    phase="blocked",
-                    reason="regression_section_missing",
-                    current="等待 verify.yaml regression 段补写完成",
-                    activation_id=activation_id,
-                    total=total,
-                    done=done,
-                    worktree=None,
-                    run_id=None,
-                    batch_total=None,
-                    manual_authorized=False,
-                    chain_skipped=chain_skipped,
-                    **self._chain_terminal_fields("regression_section_missing"),
-                )
-                return {"triggered": False, "reason": "regression_section_missing"}
+                    return {"triggered": False, "reason": "regression_section_missing"}
 
             # 投递：置单飞 → 写运行中进度 → 批 worker（经 executor 或同步）。
             # 异常安全（ocr 收尾审查）：置位后任一步（进度盘写 / executor.submit）
@@ -7969,11 +8002,20 @@ class CodeFixOrchestrator:
                         f"code-fix 第 {batch_no} 批救回进度写盘失败"
                         f"（救回流程不受影响）: {e}",
                     )
-                with _with_test_targets_env(targets):
-                    reg = runner.run_regression(
-                        eff_spec, reason="code-fix", project_root=wt, lock_root=root
-                    )
-                if getattr(reg, "status", "") == "passed":
+                if eff_spec is None:
+                    # 回归段豁免批（evo-add-adjudication-choice-coverage-and-
+                    # stale-nudge 1.3：regression_lane mode=waived）：本批无
+                    # 回归可跑（主路径已按豁免跳过），rebase 成功即视同回归
+                    # 满足，直接重走合回——不进 run_regression（None 必挂）。
+                    reg = None
+                    reg_ok = True
+                else:
+                    with _with_test_targets_env(targets):
+                        reg = runner.run_regression(
+                            eff_spec, reason="code-fix", project_root=wt, lock_root=root
+                        )
+                    reg_ok = getattr(reg, "status", "") == "passed"
+                if reg_ok:
                     self._log("info", f"code-fix 第 {batch_no} 批救回回归通过，重走合回")
                     info = wm.merge_back(wt)
                     if getattr(info, "success", False):
@@ -8142,11 +8184,16 @@ class CodeFixOrchestrator:
                 f"code-fix 第 {batch_no} 批组粒度回收进度写盘失败"
                 f"（回收集已就绪，救回流程不受影响）: {e}",
             )
-        with _with_test_targets_env(targets):
-            reg = runner.run_regression(
-                eff_spec, reason="code-fix", project_root=wt, lock_root=root
-            )
-        if getattr(reg, "status", "") != "passed":
+        # 回归段豁免批（regression_lane mode=waived）eff_spec=None：无回归可跑，
+        # 回收集就绪即视同回归满足（与主路径豁免跳过同口径），不进 run_regression。
+        reg_ok = True
+        if eff_spec is not None:
+            with _with_test_targets_env(targets):
+                reg = runner.run_regression(
+                    eff_spec, reason="code-fix", project_root=wt, lock_root=root
+                )
+            reg_ok = getattr(reg, "status", "") == "passed"
+        if not reg_ok:
             return _give_up(
                 f"回收集二次回归未通过（{getattr(reg, 'status', '')}）",
                 carrier=carrier,
@@ -8377,362 +8424,385 @@ class CodeFixOrchestrator:
         # 取提交归属 run：快路径回落首轮（裸引用在快路径抛 UnboundLocalError，
         # 批 worker 收尾整体中断，2026-09-25 验证打回实证）。
         retry_run_id = ""
-        reg_mode = "定向回归" if targeted else "全量回归"
-        # 中间阶段写点显式清 reason（code-review item 48ee3596117c）：合并写
-        # 语义下 checkpoint 的 disabled 提示写点（reason="disabled"）会一直
-        # 粘到批收尾，前端按 reason 分级渲染会把仍在推进的批误显示成终止态
-        # ——与批收尾成功写点的 reason="" 同口径。
-        write_progress(
-            root,
-            phase="regressing",
-            reason="",
-            current=f"第 {batch_no} 批{reg_mode}中（{len(items)} 条）",
-        )
-        # FENIX_TEST_TARGETS 双轨导出（3.3，{port} 先例）：仅回归窗口内设置，
-        # 空目标零触碰（全量回归路径零环境变更）。
-        with _with_test_targets_env(targets):
-            reg = runner.run_regression(
-                eff_spec, reason="code-fix", project_root=wt, lock_root=root
+        if reg_spec is None:
+            # 回归段豁免（evo-add-adjudication-choice-coverage-and-stale-
+            # nudge 1.3：regression_lane mode=waived）——verify.yaml 缺
+            # regression 段视同已满足：本批不跑收尾回归、不进定向重试
+            # 循环，直接进入下方 5.8 合回路径（与首轮回归 passed 同构）。
+            # disabled 模式不进本分支——守卫在 checkpoint 层 fail-closed
+            # 拦批（仅不再发信号），批 worker 行为不变。eff_spec/targets
+            # 已由 _resolve_batch_regression_spec 对 None 安全归一（None/[]）。
+            write_progress(
+                root,
+                phase="regressing",
+                reason="",
+                current=(
+                    f"第 {batch_no} 批跳过收尾回归"
+                    "（回归段已豁免：regression_lane mode=waived）"
+                ),
             )
-        if reg.status != "passed":
-            # 定向重试轮循环（add-codefix-targeted-retry 2.2，D4）：重试轮从
-            # 「整批重做 + 全量回归」改为「定向修复（只修失败用例相关问题，
-            # 可修测试本身）+ 失败用例子集回归」，上限 targeted_retry_max
-            # （缺省 3）。首轮与重试轮复用既有 _preset_run_id/write_progress
-            # 机制，进度 phase 沿用 retrying（轮次号入文案）。
-            retry_max = self._targeted_retry_max()
-            cumulative: list[dict] = []   # 轮间累计明细注入集（2.3）
-            last_detail_ref = ""          # 最后一轮明细引用（入失败档案，4.4）
-            exhausted = False
-            # 回归异常熔断计数（add-codefix-parse-error-breaker 1.2/1.3）：
-            # 同批连续异常计数，首轮与每个定向轮回归都进计数窗口；真实测试
-            # 失败（有明细）清零不计数、回归 passed 天然离开循环；批 worker
-            # 局部变量——跨批/跨链不累计（D4）。anomaly_rounds 留各异常轮的
-            # status 与明细形态，供熔断 WARNING 日志呈现触发判据（2.1）。
-            anomaly_streak = 0
-            anomaly_rounds: list[str] = []
-            breaker_triggered = False
-            # 首轮熔断标记（code-review item 5706217c6a9d）：True = 收口块
-            # 面对的 reg 已在循环顶部 ① 提取落盘，复用 ① 结果不再重提取。
-            first_round_ingested = False
-            for attempt in range(1, retry_max + 1):
-                # ① 失败明细提取 + 合并 + 落盘（1.1/1.2/2.3）：本轮注入的
-                # reg 为上一轮回归结果；映射失败（非 pytest 形态、classname
-                # 不足以唯一重构、无明细）→ fallback_full，重试侧回退全量
-                # 重试（fail-closed）。文件名含该轮回归 run_id。
-                fail_items, mapped, detail_rel, cumulative = _ingest_failure_round(
-                    root, reg, cumulative, wt)
-                if detail_rel:
-                    last_detail_ref = detail_rel
-                # 首轮回归计数（1.3）：此处 reg 即首轮回归、fail_items 即其
-                # 提取明细，与定向轮同口径（1.2）。evo-codefix-zero-face-
-                # regression-hardening 1.2：阈值按形态取值后，timeout 形态
-                # 首轮单次计数即达阈值，须在此接同款短路判断——否则首轮全量
-                # 回归即 timeout 零失败面（2026-10-08 批 1 实际形态）时仍会
-                # 先派 1 个定向 run 并再烧一轮 1800s 全量回归才熔断，违背
-                # 「首记即收口」。parse_error/failed 阈值 2 下首轮不可能达
-                # 阈值，判断对它们是零开销直通。
-                if attempt == 1:
-                    if _is_regression_anomaly(reg, fail_items):
+            self._log(
+                "info",
+                f"code-fix 第 {batch_no} 批跳过收尾回归"
+                "（regression_lane mode=waived 豁免）",
+            )
+        else:
+            reg_mode = "定向回归" if targeted else "全量回归"
+            # 中间阶段写点显式清 reason（code-review item 48ee3596117c）：合并写
+            # 语义下 checkpoint 的 disabled 提示写点（reason="disabled"）会一直
+            # 粘到批收尾，前端按 reason 分级渲染会把仍在推进的批误显示成终止态
+            # ——与批收尾成功写点的 reason="" 同口径。
+            write_progress(
+                root,
+                phase="regressing",
+                reason="",
+                current=f"第 {batch_no} 批{reg_mode}中（{len(items)} 条）",
+            )
+            # FENIX_TEST_TARGETS 双轨导出（3.3，{port} 先例）：仅回归窗口内设置，
+            # 空目标零触碰（全量回归路径零环境变更）。
+            with _with_test_targets_env(targets):
+                reg = runner.run_regression(
+                    eff_spec, reason="code-fix", project_root=wt, lock_root=root
+                )
+            if reg.status != "passed":
+                # 定向重试轮循环（add-codefix-targeted-retry 2.2，D4）：重试轮从
+                # 「整批重做 + 全量回归」改为「定向修复（只修失败用例相关问题，
+                # 可修测试本身）+ 失败用例子集回归」，上限 targeted_retry_max
+                # （缺省 3）。首轮与重试轮复用既有 _preset_run_id/write_progress
+                # 机制，进度 phase 沿用 retrying（轮次号入文案）。
+                retry_max = self._targeted_retry_max()
+                cumulative: list[dict] = []   # 轮间累计明细注入集（2.3）
+                last_detail_ref = ""          # 最后一轮明细引用（入失败档案，4.4）
+                exhausted = False
+                # 回归异常熔断计数（add-codefix-parse-error-breaker 1.2/1.3）：
+                # 同批连续异常计数，首轮与每个定向轮回归都进计数窗口；真实测试
+                # 失败（有明细）清零不计数、回归 passed 天然离开循环；批 worker
+                # 局部变量——跨批/跨链不累计（D4）。anomaly_rounds 留各异常轮的
+                # status 与明细形态，供熔断 WARNING 日志呈现触发判据（2.1）。
+                anomaly_streak = 0
+                anomaly_rounds: list[str] = []
+                breaker_triggered = False
+                # 首轮熔断标记（code-review item 5706217c6a9d）：True = 收口块
+                # 面对的 reg 已在循环顶部 ① 提取落盘，复用 ① 结果不再重提取。
+                first_round_ingested = False
+                for attempt in range(1, retry_max + 1):
+                    # ① 失败明细提取 + 合并 + 落盘（1.1/1.2/2.3）：本轮注入的
+                    # reg 为上一轮回归结果；映射失败（非 pytest 形态、classname
+                    # 不足以唯一重构、无明细）→ fallback_full，重试侧回退全量
+                    # 重试（fail-closed）。文件名含该轮回归 run_id。
+                    fail_items, mapped, detail_rel, cumulative = _ingest_failure_round(
+                        root, reg, cumulative, wt)
+                    if detail_rel:
+                        last_detail_ref = detail_rel
+                    # 首轮回归计数（1.3）：此处 reg 即首轮回归、fail_items 即其
+                    # 提取明细，与定向轮同口径（1.2）。evo-codefix-zero-face-
+                    # regression-hardening 1.2：阈值按形态取值后，timeout 形态
+                    # 首轮单次计数即达阈值，须在此接同款短路判断——否则首轮全量
+                    # 回归即 timeout 零失败面（2026-10-08 批 1 实际形态）时仍会
+                    # 先派 1 个定向 run 并再烧一轮 1800s 全量回归才熔断，违背
+                    # 「首记即收口」。parse_error/failed 阈值 2 下首轮不可能达
+                    # 阈值，判断对它们是零开销直通。
+                    if attempt == 1:
+                        if _is_regression_anomaly(reg, fail_items):
+                            anomaly_streak += 1
+                            anomaly_rounds.append(
+                                _anomaly_round_form(reg, mapped, fail_items))
+                        else:
+                            anomaly_streak = 0
+                            anomaly_rounds.clear()
+                        if anomaly_streak >= _anomaly_breaker_threshold(
+                                getattr(reg, "status", "")):
+                            # 首记即收口：显式置位再 break（for-else 语义——
+                            # break 跳过 else 分支，exhausted 不会自动置位，下方
+                            # 耗尽收口块依赖它）。首轮命中 → 未派任何定向 run、
+                            # 不再烧第二轮全量回归。
+                            breaker_triggered = True
+                            exhausted = True
+                            # 首轮明细已在循环顶部 ① 提取落盘（code-review item
+                            # 5706217c6a9d）：标记收口块复用 ① 的结果，不再对同
+                            # 一 reg 重复提取重写明细文件。
+                            first_round_ingested = True
+                            self._log(
+                                "warning",
+                                f"code-fix 第 {batch_no} 批回归异常熔断触发"
+                                f"（连续 {anomaly_streak} 次未产出可用失败明细："
+                                f"{'；'.join(anomaly_rounds)}），首轮全量回归即收口"
+                                f"（0/{retry_max} 轮定向重试，不再派发）",
+                            )
+                            break
+                    # ③ 定向轮 run_id 预生成 + 进度刷新（沿用 5.6 机制）：exclude
+                    # 排除首轮与本批此前各轮（同 worktree 内主树残留判据覆盖不到，
+                    # 同秒撞名会复用 out 文件）。
+                    retry_run_id = _preset_run_id(runner, exclude=(run_id, *attempt_run_ids))
+                    chain_runs.append(retry_run_id)
+                    write_progress(
+                        root,
+                        phase="retrying",
+                        reason="",
+                        current=(
+                            f"第 {batch_no} 批定向重试 {attempt}/{retry_max}"
+                            f"（失败 {len(cumulative)} 例"
+                            + ("，子集回归）" if mapped else "，明细不可映射，全量回归）")
+                        ),
+                        run_id=retry_run_id,
+                        chain_run_ids=list(chain_runs),
+                    )
+                    # ④ 派定向轮 run（同一 worktree）：prompt 注入累计失败明细
+                    # （2.3）+ 只修失败相关的硬指令；映射失败时注入旧式摘要。
+                    summary = (
+                        _render_targeted_retry_brief(cumulative)
+                        if mapped and cumulative
+                        else _failure_summary(reg)
+                    )
+                    self._log(
+                        "warning",
+                        f"code-fix 第 {batch_no} 批回归未通过（{reg.status}），"
+                        f"定向重试 {attempt}/{retry_max}"
+                        + (f"（{len(fail_items)} 例子集）" if mapped else "（回退全量）"),
+                    )
+                    retry_result = runner.run_code_fix(
+                        wt, items, failure_summary=summary, run_id=retry_run_id
+                    )
+                    if not retry_result.success:
+                        self._log(
+                            "error",
+                            f"code-fix 重试 run 失败（run {retry_result.run_id}）: {retry_result.error}",
+                        )
+                        # run 失败（本轮回归根本没跑）≠ 回归均失败：不入失败
+                        # 档案（不烧跨轮预算），与首次 run 失败同语义——条目入
+                        # chain_skipped；清理 worktree 释放 spec 锁（否则
+                        # code-review-fix:code-fix 被永久持有，下一批 create() 恒返回
+                        # None，车道首批后即死）；consumed：链继续。
+                        _safe_cleanup(wm, wt, success=False, logger=self._logger)
+                        self._consumed_progress(
+                            current=f"第 {batch_no} 批失败已跳过（重试 run 失败）— 继续后续批次",
+                            reason=f"regression_retry_run_failed: {retry_result.error}"[:500],
+                            chain_skip_ids=item_ids,
+                        )
+                        return "consumed"
+                    attempt_run_ids.append(retry_result.run_id)
+                    # ⑤ 回归：映射成功 → 只重跑失败子集（2.1，范围=本轮失败集，
+                    # 非累计集——上一轮已通过的用例不重跑）；映射失败 → 全量
+                    # （fail-closed 到现状语义）。
+                    write_progress(
+                        root,
+                        phase="regressing",
+                        reason="",
+                        current=(
+                            f"第 {batch_no} 批定向轮 {attempt} 回归中"
+                            + (f"（子集 {len(fail_items)} 例）" if mapped else "（全量）")
+                        ),
+                    )
+                    # 回退路径消毒（add-codefix-test-targets-fallback-sanitization）：
+                    # 重试轮两态（mapped 真假）原共用 ctx 原件 reg_spec，占位符
+                    # 在参数位时字面透传必挂——统一改用消毒副本（无占位符零
+                    # 迁移）。FENIX_TEST_TARGETS 窗口只在 mapped 态进入：env 形态
+                    # cmd 的实际收集通道就是该变量，mapped=False 声明全量重试时
+                    # 仍导出首轮映射的陈旧 targets 会把收集面静默收窄成子集、
+                    # 不可映射的失败用例未复跑即合回（code-review item
+                    # 5f88b3b78f7c）。mapped 态子集语义不变：subset_nodeids 由
+                    # 门面按消毒后 cmd 的既有收集目标替换（消毒后 tests/ 成为
+                    # 可替换目标），targets 保持同值双轨。
+                    with _with_test_targets_env(targets if mapped else []):
+                        reg = runner.run_regression(
+                            _sanitize_test_targets(reg_spec),
+                            reason="code-fix", project_root=wt, lock_root=root,
+                            subset_nodeids=[i["nodeid"] for i in fail_items] if mapped else None,
+                        )
+                    if reg.status == "passed":
+                        break
+                    # 定向轮回归计数（1.3，passed-break 的对偶位置）：本轮明细
+                    # 尚未进 ① 的提取点（那是在为下一轮注入准备本轮之前的明细），
+                    # 按本轮 snapshot 现提取，与首轮计数同口径（1.2）。
+                    round_items, round_mapped = _map_junit_failures_to_nodeids(
+                        # 同经归一入口（fix-codefix-mapping-dotted-file-poison
+                        # 1.2）：点分 file 兜底不毒化熔断计数口径——真实失败
+                        # （有明细）MUST NOT 被误计 anomaly。
+                        _snapshot_failures_for_mapping(
+                            (getattr(reg, "snapshot", None) or {}).get("failures") or []),
+                        exec_root=wt)
+                    if _is_regression_anomaly(reg, round_items):
                         anomaly_streak += 1
                         anomaly_rounds.append(
-                            _anomaly_round_form(reg, mapped, fail_items))
+                            _anomaly_round_form(reg, round_mapped, round_items))
+                        # 阈值按形态取值（evo-codefix-zero-face-regression-
+                        # hardening 1.2）：timeout 首记即收口（1），其余维持 2。
+                        if anomaly_streak >= _anomaly_breaker_threshold(
+                                getattr(reg, "status", "")):
+                            # 熔断（add-codefix-parse-error-breaker 2.1）：不再
+                            # 派发下一轮定向 run 与全量回归，以 exhausted 等价
+                            # 状态进入既有现场即弃收口块（入档/清理/告警零分叉
+                            # 复用）。WARNING 含各异常轮 status 与明细形态。
+                            breaker_triggered = True
+                            exhausted = True
+                            self._log(
+                                "warning",
+                                f"code-fix 第 {batch_no} 批回归异常熔断触发"
+                                f"（连续 {anomaly_streak} 次未产出可用失败明细："
+                                f"{'；'.join(anomaly_rounds)}），提前终止定向重试"
+                                f"（已执行 {len(attempt_run_ids)}/{retry_max} 轮），"
+                                "不再派发下一轮 run 与全量回归",
+                            )
+                            break
                     else:
+                        # 真实测试失败（有明细）不进熔断计数且清零（D1）——
+                        # 「偶发一次异常后恢复正常」不应累积误杀。
                         anomaly_streak = 0
                         anomaly_rounds.clear()
-                    if anomaly_streak >= _anomaly_breaker_threshold(
-                            getattr(reg, "status", "")):
-                        # 首记即收口：显式置位再 break（for-else 语义——
-                        # break 跳过 else 分支，exhausted 不会自动置位，下方
-                        # 耗尽收口块依赖它）。首轮命中 → 未派任何定向 run、
-                        # 不再烧第二轮全量回归。
-                        breaker_triggered = True
-                        exhausted = True
-                        # 首轮明细已在循环顶部 ① 提取落盘（code-review item
-                        # 5706217c6a9d）：标记收口块复用 ① 的结果，不再对同
-                        # 一 reg 重复提取重写明细文件。
-                        first_round_ingested = True
-                        self._log(
-                            "warning",
-                            f"code-fix 第 {batch_no} 批回归异常熔断触发"
-                            f"（连续 {anomaly_streak} 次未产出可用失败明细："
-                            f"{'；'.join(anomaly_rounds)}），首轮全量回归即收口"
-                            f"（0/{retry_max} 轮定向重试，不再派发）",
-                        )
-                        break
-                # ③ 定向轮 run_id 预生成 + 进度刷新（沿用 5.6 机制）：exclude
-                # 排除首轮与本批此前各轮（同 worktree 内主树残留判据覆盖不到，
-                # 同秒撞名会复用 out 文件）。
-                retry_run_id = _preset_run_id(runner, exclude=(run_id, *attempt_run_ids))
-                chain_runs.append(retry_run_id)
-                write_progress(
-                    root,
-                    phase="retrying",
-                    reason="",
-                    current=(
-                        f"第 {batch_no} 批定向重试 {attempt}/{retry_max}"
-                        f"（失败 {len(cumulative)} 例"
-                        + ("，子集回归）" if mapped else "，明细不可映射，全量回归）")
-                    ),
-                    run_id=retry_run_id,
-                    chain_run_ids=list(chain_runs),
-                )
-                # ④ 派定向轮 run（同一 worktree）：prompt 注入累计失败明细
-                # （2.3）+ 只修失败相关的硬指令；映射失败时注入旧式摘要。
-                summary = (
-                    _render_targeted_retry_brief(cumulative)
-                    if mapped and cumulative
-                    else _failure_summary(reg)
-                )
-                self._log(
-                    "warning",
-                    f"code-fix 第 {batch_no} 批回归未通过（{reg.status}），"
-                    f"定向重试 {attempt}/{retry_max}"
-                    + (f"（{len(fail_items)} 例子集）" if mapped else "（回退全量）"),
-                )
-                retry_result = runner.run_code_fix(
-                    wt, items, failure_summary=summary, run_id=retry_run_id
-                )
-                if not retry_result.success:
+                else:
+                    exhausted = True
+                if exhausted:
+                    if first_round_ingested:
+                        # 首轮熔断（attempt==1 分支 break）收口：reg 即循环顶部
+                        # ① 刚提取过的同一首轮回归（code-review item
+                        # 5706217c6a9d）——重提取只会原样重写同 run_id 明细文件
+                        # （仅 created_at 变化）并对 cumulative 重复合并（去重
+                        # 幂等），直接复用 ① 的提取与落盘结果。
+                        final_fail_items, detail_rel = fail_items, last_detail_ref
+                    else:
+                        # 最后一轮（耗尽轮）的回归失败明细补落盘（1.1：每个定
+                        # 向轮回归非 passed 时各落一份——循环顶部的提取点覆盖
+                        # 不到它），随后该轮明细引用随现场即弃入失败档案。最终
+                        # 轮明细同时是 reg_form 判定源（零失败面=anomaly，有真
+                        # 实失败面=mapped）。
+                        final_fail_items, _, detail_rel, _ = _ingest_failure_round(
+                            root, reg, cumulative, wt)
+                    if detail_rel:
+                        last_detail_ref = detail_rel
+                    # 耗尽 targeted_retry_max 轮仍失败 → 现场即弃（selfheal D2
+                    # 语义逐字沿用）：cleanup **前**把 branch/tip_sha 连同 reason
+                    # 与最后一轮明细引用写入失败档案（fail_count 预算），随后清理
+                    # worktree 释放锁——不再保留现场待人工（锁死车道），丢弃的
+                    # 修复提交由下轮重试重新生成，tip_sha 留作 reflog 追溯。
+                    # consumed：条目已入档案（离开可选池），链继续推进下一批。
                     self._log(
                         "error",
-                        f"code-fix 重试 run 失败（run {retry_result.run_id}）: {retry_result.error}",
+                        (
+                            f"code-fix 第 {batch_no} 批回归异常熔断收口（连续 "
+                            f"{anomaly_streak} 次未产出可用失败明细，实际执行 "
+                            f"{len(attempt_run_ids)}/{retry_max} 轮定向重试）"
+                            if breaker_triggered else
+                            f"code-fix 第 {batch_no} 批定向重试 {retry_max} 轮耗尽仍失败"
+                        )
+                        + f"，现场即弃（branch/tip_sha/明细引用入档案，worktree 清理: {wt}）",
                     )
-                    # run 失败（本轮回归根本没跑）≠ 回归均失败：不入失败
-                    # 档案（不烧跨轮预算），与首次 run 失败同语义——条目入
-                    # chain_skipped；清理 worktree 释放 spec 锁（否则
-                    # code-review-fix:code-fix 被永久持有，下一批 create() 恒返回
-                    # None，车道首批后即死）；consumed：链继续。
+                    summary2 = _failure_summary(reg)
+                    tip_sha = _worktree_head(wt)
+                    branch = _worktree_branch(wt)
+                    # LLM 拒绝出口在耗尽路径同样生效（code-review item
+                    # 95a9442e0a55）：本路径提前 return，到不了下方合回路径的产物
+                    # 行分区/mark_ignored——入档前走与合回路径共用的
+                    # _apply_llm_reject_exits（首轮 + 各定向轮并集，同款分区），
+                    # 把 skipped 且标注误报/不值得修的条目先置 ignored 终态（链级
+                    # 核销计数同口径累加），再从入档集合排除——已终态条目 MUST
+                    # NOT 随批烧 fail_count 预算/进告警名录（与 merge_back_conflict
+                    # 路径 pending_ids 排除 ignored 的口径一致）。
+                    exhaust_ignored, exhaust_ignore_set, _ = _apply_llm_reject_exits(
+                        root, wt, [result.run_id, *attempt_run_ids], item_ids,
+                        logger=self._logger,
+                    )
+                    if exhaust_ignored:
+                        self._chain_bump(root, chain_ignored=exhaust_ignored)
+                    archive_ids = [
+                        iid for iid in item_ids if iid not in exhaust_ignore_set
+                    ]
+                    # 失败档案只收未终态条目（code-review item c94a1770a477，与
+                    # _downgrade_deferred / 主路径核销前过滤同口径）：选批到重试
+                    # 耗尽之间被人工置终态（resolved/in_spec/ignored）的条目不随
+                    # 批入档、不进回归失败告警名录——fail_count 预算与达上限一次
+                    # 性告警的名录须与真实失败条目一致；子集为空则跳过入档与告警。
+                    open_ids = _open_ids_for_archive(root, archive_ids)
+                    # 入档写盘失败兜底（code-review item 3de742f89765）：异常被吞后
+                    # 条目未进失败档案，随后的 _consumed_progress 把 open_ids 并入
+                    # chain_skipped，保住「确定性失败本链离开可选池」不变量（否则
+                    # select_batch 下轮立即重选同批，烧预算/告警语义静默失效）。
+                    archived_ok = not open_ids
+                    if open_ids:
+                        # 告警写盘失败不得劫持 consumed 收尾（code-review item
+                        # ff69fd3d36ec，同下方 write_regression_failed_alert 手法）：
+                        # record_failed_batch 锁外的触顶/降档告警经 AdminStore 落盘，
+                        # OSError 上抛会跳过紧随的 _consumed_progress——经批 worker
+                        # 兜底把「链继续推进」改成 halt。
+                        try:
+                            record_failed_batch(
+                                root, open_ids, wt,
+                                # "regression_failed_twice" 是历史兼容名（定向重试上线前的
+                                # 两次全量回归语义）：存量档案与告警检索依赖此标识，不改名；
+                                # 熔断收口取新名 "regression_parse_error_breaker"
+                                # （add-codefix-parse-error-breaker 2.2，消费侧无
+                                # regression_failed_twice 全等匹配依赖，tasks 2.3 已核）。
+                                reason=(
+                                    "regression_parse_error_breaker" if breaker_triggered
+                                    else "regression_failed_twice"
+                                ), branch=branch, tip_sha=tip_sha,
+                                detail_ref=last_detail_ref, logger=self._logger,
+                                # 回归终局形态入档（evo-add-codefix-anomaly-redispatch-
+                                # budget 1.1）：按最后一轮（耗尽轮）回归判定；重试收敛
+                                # 事实快照（批 worker 局部计数的终值）随档留存供审计。
+                                reg_form=(
+                                    REG_FORM_ANOMALY
+                                    if _is_regression_anomaly(reg, final_fail_items)
+                                    else REG_FORM_MAPPED
+                                ),
+                                reg_detail={
+                                    "anomaly_streak": anomaly_streak,
+                                    "retry_rounds": len(attempt_run_ids),
+                                    "breaker_triggered": breaker_triggered,
+                                },
+                            )
+                            # 入档成功置位（698bb643077b，与 _defer_merge_back
+                            # 5767 / _downgrade_deferred 5820 先例同款）：否则
+                            # archived_ok 恒 False，下方 chain_skip_ids 的 None
+                            # 分支不可达，入档成功的条目被重复并入链内跳过集。
+                            archived_ok = True
+                        except Exception as e:  # noqa: BLE001 — 入档/告警写盘失败只留痕
+                            archived_ok = False
+                            self._log(
+                                "warning",
+                                f"code-fix 回归耗尽入档案/告警写盘异常"
+                                f"（consumed 收尾不受影响）: {e}",
+                            )
+                        # 告警写盘失败不得劫持 consumed 收尾（code-review item
+                        # 2ab1bb5633f0，同 _defer_merge_back 手法）：异常上穿会经
+                        # 批 worker 兜底把「链继续推进」改成 halt，本轮剩余批次不跑。
+                        try:
+                            write_regression_failed_alert(
+                                root, open_ids, wt, summary2,
+                                branch=branch, tip_sha=tip_sha, logger=self._logger,
+                                # 实际执行轮数（add-codefix-parse-error-breaker
+                                # 2.3）：耗尽路径 = retry_max（行为不变）；熔断
+                                # 路径 < retry_max，按实际执行轮数如实传入。
+                                retry_rounds=len(attempt_run_ids),
+                            )
+                        except Exception as e:  # noqa: BLE001 — 告警失败只留痕
+                            self._log(
+                                "warning",
+                                f"code-fix 回归失败告警写盘异常（收尾不受影响）: {e}",
+                            )
                     _safe_cleanup(wm, wt, success=False, logger=self._logger)
+                    # 收口 reason 按熔断标志分流（add-codefix-parse-error-breaker
+                    # 2.2）：轮数耗尽路径 "regression_failed_twice: <status>" 逐字
+                    # 不变；熔断路径取 "regression_parse_error_breaker"。
                     self._consumed_progress(
-                        current=f"第 {batch_no} 批失败已跳过（重试 run 失败）— 继续后续批次",
-                        reason=f"regression_retry_run_failed: {retry_result.error}"[:500],
-                        chain_skip_ids=item_ids,
+                        current=(
+                            f"第 {batch_no} 批失败已跳过（"
+                            + (
+                                f"回归异常熔断（连续 {anomaly_streak} 次 "
+                                "未产出可用失败明细）"
+                                if breaker_triggered else
+                                f"回归 {retry_max} 轮定向重试未通过"
+                            )
+                            + f"）— 继续后续批次"
+                        ),
+                        reason=(
+                            "regression_parse_error_breaker" if breaker_triggered
+                            else "regression_failed_twice"
+                        ) + f": {reg.status}",
+                        # 入档失败的条目并入链内跳过集（code-review item
+                        # 3de742f89765）：失败档案未写成时这是本链唯一排除源。
+                        chain_skip_ids=None if archived_ok else open_ids,
                     )
                     return "consumed"
-                attempt_run_ids.append(retry_result.run_id)
-                # ⑤ 回归：映射成功 → 只重跑失败子集（2.1，范围=本轮失败集，
-                # 非累计集——上一轮已通过的用例不重跑）；映射失败 → 全量
-                # （fail-closed 到现状语义）。
-                write_progress(
-                    root,
-                    phase="regressing",
-                    reason="",
-                    current=(
-                        f"第 {batch_no} 批定向轮 {attempt} 回归中"
-                        + (f"（子集 {len(fail_items)} 例）" if mapped else "（全量）")
-                    ),
-                )
-                # 回退路径消毒（add-codefix-test-targets-fallback-sanitization）：
-                # 重试轮两态（mapped 真假）原共用 ctx 原件 reg_spec，占位符
-                # 在参数位时字面透传必挂——统一改用消毒副本（无占位符零
-                # 迁移）。FENIX_TEST_TARGETS 窗口只在 mapped 态进入：env 形态
-                # cmd 的实际收集通道就是该变量，mapped=False 声明全量重试时
-                # 仍导出首轮映射的陈旧 targets 会把收集面静默收窄成子集、
-                # 不可映射的失败用例未复跑即合回（code-review item
-                # 5f88b3b78f7c）。mapped 态子集语义不变：subset_nodeids 由
-                # 门面按消毒后 cmd 的既有收集目标替换（消毒后 tests/ 成为
-                # 可替换目标），targets 保持同值双轨。
-                with _with_test_targets_env(targets if mapped else []):
-                    reg = runner.run_regression(
-                        _sanitize_test_targets(reg_spec),
-                        reason="code-fix", project_root=wt, lock_root=root,
-                        subset_nodeids=[i["nodeid"] for i in fail_items] if mapped else None,
-                    )
-                if reg.status == "passed":
-                    break
-                # 定向轮回归计数（1.3，passed-break 的对偶位置）：本轮明细
-                # 尚未进 ① 的提取点（那是在为下一轮注入准备本轮之前的明细），
-                # 按本轮 snapshot 现提取，与首轮计数同口径（1.2）。
-                round_items, round_mapped = _map_junit_failures_to_nodeids(
-                    # 同经归一入口（fix-codefix-mapping-dotted-file-poison
-                    # 1.2）：点分 file 兜底不毒化熔断计数口径——真实失败
-                    # （有明细）MUST NOT 被误计 anomaly。
-                    _snapshot_failures_for_mapping(
-                        (getattr(reg, "snapshot", None) or {}).get("failures") or []),
-                    exec_root=wt)
-                if _is_regression_anomaly(reg, round_items):
-                    anomaly_streak += 1
-                    anomaly_rounds.append(
-                        _anomaly_round_form(reg, round_mapped, round_items))
-                    # 阈值按形态取值（evo-codefix-zero-face-regression-
-                    # hardening 1.2）：timeout 首记即收口（1），其余维持 2。
-                    if anomaly_streak >= _anomaly_breaker_threshold(
-                            getattr(reg, "status", "")):
-                        # 熔断（add-codefix-parse-error-breaker 2.1）：不再
-                        # 派发下一轮定向 run 与全量回归，以 exhausted 等价
-                        # 状态进入既有现场即弃收口块（入档/清理/告警零分叉
-                        # 复用）。WARNING 含各异常轮 status 与明细形态。
-                        breaker_triggered = True
-                        exhausted = True
-                        self._log(
-                            "warning",
-                            f"code-fix 第 {batch_no} 批回归异常熔断触发"
-                            f"（连续 {anomaly_streak} 次未产出可用失败明细："
-                            f"{'；'.join(anomaly_rounds)}），提前终止定向重试"
-                            f"（已执行 {len(attempt_run_ids)}/{retry_max} 轮），"
-                            "不再派发下一轮 run 与全量回归",
-                        )
-                        break
-                else:
-                    # 真实测试失败（有明细）不进熔断计数且清零（D1）——
-                    # 「偶发一次异常后恢复正常」不应累积误杀。
-                    anomaly_streak = 0
-                    anomaly_rounds.clear()
-            else:
-                exhausted = True
-            if exhausted:
-                if first_round_ingested:
-                    # 首轮熔断（attempt==1 分支 break）收口：reg 即循环顶部
-                    # ① 刚提取过的同一首轮回归（code-review item
-                    # 5706217c6a9d）——重提取只会原样重写同 run_id 明细文件
-                    # （仅 created_at 变化）并对 cumulative 重复合并（去重
-                    # 幂等），直接复用 ① 的提取与落盘结果。
-                    final_fail_items, detail_rel = fail_items, last_detail_ref
-                else:
-                    # 最后一轮（耗尽轮）的回归失败明细补落盘（1.1：每个定
-                    # 向轮回归非 passed 时各落一份——循环顶部的提取点覆盖
-                    # 不到它），随后该轮明细引用随现场即弃入失败档案。最终
-                    # 轮明细同时是 reg_form 判定源（零失败面=anomaly，有真
-                    # 实失败面=mapped）。
-                    final_fail_items, _, detail_rel, _ = _ingest_failure_round(
-                        root, reg, cumulative, wt)
-                if detail_rel:
-                    last_detail_ref = detail_rel
-                # 耗尽 targeted_retry_max 轮仍失败 → 现场即弃（selfheal D2
-                # 语义逐字沿用）：cleanup **前**把 branch/tip_sha 连同 reason
-                # 与最后一轮明细引用写入失败档案（fail_count 预算），随后清理
-                # worktree 释放锁——不再保留现场待人工（锁死车道），丢弃的
-                # 修复提交由下轮重试重新生成，tip_sha 留作 reflog 追溯。
-                # consumed：条目已入档案（离开可选池），链继续推进下一批。
-                self._log(
-                    "error",
-                    (
-                        f"code-fix 第 {batch_no} 批回归异常熔断收口（连续 "
-                        f"{anomaly_streak} 次未产出可用失败明细，实际执行 "
-                        f"{len(attempt_run_ids)}/{retry_max} 轮定向重试）"
-                        if breaker_triggered else
-                        f"code-fix 第 {batch_no} 批定向重试 {retry_max} 轮耗尽仍失败"
-                    )
-                    + f"，现场即弃（branch/tip_sha/明细引用入档案，worktree 清理: {wt}）",
-                )
-                summary2 = _failure_summary(reg)
-                tip_sha = _worktree_head(wt)
-                branch = _worktree_branch(wt)
-                # LLM 拒绝出口在耗尽路径同样生效（code-review item
-                # 95a9442e0a55）：本路径提前 return，到不了下方合回路径的产物
-                # 行分区/mark_ignored——入档前走与合回路径共用的
-                # _apply_llm_reject_exits（首轮 + 各定向轮并集，同款分区），
-                # 把 skipped 且标注误报/不值得修的条目先置 ignored 终态（链级
-                # 核销计数同口径累加），再从入档集合排除——已终态条目 MUST
-                # NOT 随批烧 fail_count 预算/进告警名录（与 merge_back_conflict
-                # 路径 pending_ids 排除 ignored 的口径一致）。
-                exhaust_ignored, exhaust_ignore_set, _ = _apply_llm_reject_exits(
-                    root, wt, [result.run_id, *attempt_run_ids], item_ids,
-                    logger=self._logger,
-                )
-                if exhaust_ignored:
-                    self._chain_bump(root, chain_ignored=exhaust_ignored)
-                archive_ids = [
-                    iid for iid in item_ids if iid not in exhaust_ignore_set
-                ]
-                # 失败档案只收未终态条目（code-review item c94a1770a477，与
-                # _downgrade_deferred / 主路径核销前过滤同口径）：选批到重试
-                # 耗尽之间被人工置终态（resolved/in_spec/ignored）的条目不随
-                # 批入档、不进回归失败告警名录——fail_count 预算与达上限一次
-                # 性告警的名录须与真实失败条目一致；子集为空则跳过入档与告警。
-                open_ids = _open_ids_for_archive(root, archive_ids)
-                # 入档写盘失败兜底（code-review item 3de742f89765）：异常被吞后
-                # 条目未进失败档案，随后的 _consumed_progress 把 open_ids 并入
-                # chain_skipped，保住「确定性失败本链离开可选池」不变量（否则
-                # select_batch 下轮立即重选同批，烧预算/告警语义静默失效）。
-                archived_ok = not open_ids
-                if open_ids:
-                    # 告警写盘失败不得劫持 consumed 收尾（code-review item
-                    # ff69fd3d36ec，同下方 write_regression_failed_alert 手法）：
-                    # record_failed_batch 锁外的触顶/降档告警经 AdminStore 落盘，
-                    # OSError 上抛会跳过紧随的 _consumed_progress——经批 worker
-                    # 兜底把「链继续推进」改成 halt。
-                    try:
-                        record_failed_batch(
-                            root, open_ids, wt,
-                            # "regression_failed_twice" 是历史兼容名（定向重试上线前的
-                            # 两次全量回归语义）：存量档案与告警检索依赖此标识，不改名；
-                            # 熔断收口取新名 "regression_parse_error_breaker"
-                            # （add-codefix-parse-error-breaker 2.2，消费侧无
-                            # regression_failed_twice 全等匹配依赖，tasks 2.3 已核）。
-                            reason=(
-                                "regression_parse_error_breaker" if breaker_triggered
-                                else "regression_failed_twice"
-                            ), branch=branch, tip_sha=tip_sha,
-                            detail_ref=last_detail_ref, logger=self._logger,
-                            # 回归终局形态入档（evo-add-codefix-anomaly-redispatch-
-                            # budget 1.1）：按最后一轮（耗尽轮）回归判定；重试收敛
-                            # 事实快照（批 worker 局部计数的终值）随档留存供审计。
-                            reg_form=(
-                                REG_FORM_ANOMALY
-                                if _is_regression_anomaly(reg, final_fail_items)
-                                else REG_FORM_MAPPED
-                            ),
-                            reg_detail={
-                                "anomaly_streak": anomaly_streak,
-                                "retry_rounds": len(attempt_run_ids),
-                                "breaker_triggered": breaker_triggered,
-                            },
-                        )
-                        # 入档成功置位（698bb643077b，与 _defer_merge_back
-                        # 5767 / _downgrade_deferred 5820 先例同款）：否则
-                        # archived_ok 恒 False，下方 chain_skip_ids 的 None
-                        # 分支不可达，入档成功的条目被重复并入链内跳过集。
-                        archived_ok = True
-                    except Exception as e:  # noqa: BLE001 — 入档/告警写盘失败只留痕
-                        archived_ok = False
-                        self._log(
-                            "warning",
-                            f"code-fix 回归耗尽入档案/告警写盘异常"
-                            f"（consumed 收尾不受影响）: {e}",
-                        )
-                    # 告警写盘失败不得劫持 consumed 收尾（code-review item
-                    # 2ab1bb5633f0，同 _defer_merge_back 手法）：异常上穿会经
-                    # 批 worker 兜底把「链继续推进」改成 halt，本轮剩余批次不跑。
-                    try:
-                        write_regression_failed_alert(
-                            root, open_ids, wt, summary2,
-                            branch=branch, tip_sha=tip_sha, logger=self._logger,
-                            # 实际执行轮数（add-codefix-parse-error-breaker
-                            # 2.3）：耗尽路径 = retry_max（行为不变）；熔断
-                            # 路径 < retry_max，按实际执行轮数如实传入。
-                            retry_rounds=len(attempt_run_ids),
-                        )
-                    except Exception as e:  # noqa: BLE001 — 告警失败只留痕
-                        self._log(
-                            "warning",
-                            f"code-fix 回归失败告警写盘异常（收尾不受影响）: {e}",
-                        )
-                _safe_cleanup(wm, wt, success=False, logger=self._logger)
-                # 收口 reason 按熔断标志分流（add-codefix-parse-error-breaker
-                # 2.2）：轮数耗尽路径 "regression_failed_twice: <status>" 逐字
-                # 不变；熔断路径取 "regression_parse_error_breaker"。
-                self._consumed_progress(
-                    current=(
-                        f"第 {batch_no} 批失败已跳过（"
-                        + (
-                            f"回归异常熔断（连续 {anomaly_streak} 次 "
-                            "未产出可用失败明细）"
-                            if breaker_triggered else
-                            f"回归 {retry_max} 轮定向重试未通过"
-                        )
-                        + f"）— 继续后续批次"
-                    ),
-                    reason=(
-                        "regression_parse_error_breaker" if breaker_triggered
-                        else "regression_failed_twice"
-                    ) + f": {reg.status}",
-                    # 入档失败的条目并入链内跳过集（code-review item
-                    # 3de742f89765）：失败档案未写成时这是本链唯一排除源。
-                    chain_skip_ids=None if archived_ok else open_ids,
-                )
-                return "consumed"
 
         # 5.8 零有效修复守卫（合回之前）：产物行至少一条 fixed 且分支相对
         # 建树点有提交。merge_back 对「分支已是 HEAD 祖先」返回成功——无此

@@ -2384,6 +2384,20 @@ def code_review_writeoff_counts_note(result) -> str:
     return f"snapshot_closed={closed}, fixed={fx}"
 
 
+# ── 超龄告警催办（evo-add-adjudication-choice-coverage-and-stale-nudge 2.1/2.2）──
+# 24h 附载：Administrator 唤起单点对未 handled 且龄期 ≥24h 的升级/信号类告警
+# 附载摘要与 choices（未注册信号只附摘要），单次上限与单条截断防 prompt 撑爆。
+# 龄期判定阈值/助手单源在 core/self_review（UNHANDLED_ESCALATION_AGING_HOURS /
+# _unhandled_escalation_aging，2.3 起 kind 参数化），此处只引用不复制。
+STALE_NUDGE_MAX_ITEMS = 5
+STALE_NUDGE_ITEM_TRUNC = 160
+# 72h 升档：龄期 ≥72h、未 handled、severity=major 的告警经 update_records
+# 升为 critical 并写 stale_severity_bumped_at 防重复。仅对 major 生效——
+# critical 不变；warning/minor/info 不动（避免被意外推入 HUMAN_SEVERITIES
+# 人工队列造成告警洪泛）。
+STALE_SEVERITY_BUMP_HOURS = 72
+
+
 class AdminMonitor:
     """困境信号检测 + 节流 + 唤起调度。run_once() 为单次检测入口。"""
 
@@ -2736,6 +2750,14 @@ class AdminMonitor:
             self._run_alert_lifecycle(specs)
         except Exception as e:
             self.logger.error("admin_monitor", f"Alert lifecycle scan failed: {e}")
+
+        # evo-add-adjudication-choice-coverage-and-stale-nudge 2.2：72h 升档
+        # 巡检（周期巡检段执行、不在告警写入时；挂在既有巡检循环，不新增
+        # 线程/定时器；任何异常只记日志不阻断巡检）。
+        try:
+            self._bump_stale_severity()
+        except Exception as e:
+            self.logger.error("admin_monitor", f"Stale-severity bump failed: {e}")
 
         # add-daily-self-review：每日自省调度检查点（design D1，挂在既有巡检
         # 循环，不新增线程/定时器）。enabled && 本地时间 ≥ run_at && 今日未执行
@@ -10563,6 +10585,137 @@ class AdminMonitor:
                 error_context,
             )
 
+    def _attach_stale_alert_nudge(self, signal: dict) -> dict:
+        """24h 超龄告警附载（evo-add-adjudication-choice-coverage-and-stale-
+        nudge 2.1）：signal 浅拷贝后把未 handled 且龄期 ≥24h 的升级/信号类
+        告警摘要与裁决选项追加进拷贝的 evidence。
+
+        扫描源 ``store.read_all()``，kind∈(escalation, signal)；created 缺失/
+        不可解析的条目跳过（龄期不可判，不虚报）；按龄期降序取至多
+        ``STALE_NUDGE_MAX_ITEMS`` 条，单条摘要截断防 prompt 撑爆（总量由
+        prompt_builder ``_bounded_evidence`` 注入上限兜底）。未注册信号只附
+        摘要（choices 为空）。MUST NOT 就地改写调用方 dict、MUST NOT 覆盖
+        既有 ``chain_choices`` 键（本助手只写拷贝的 evidence）。escalation_
+        chain 链派发直调 run_administrator，不经本附载（非目标）。
+
+        异常 fail-open 返回原 signal——附载是催办增强，失败不阻断派发。
+        """
+        try:
+            from core.self_review import (  # noqa: PLC0415 — 口径单源复用（2.3）
+                UNHANDLED_ESCALATION_AGING_HOURS,
+                _format_escalation_age,
+                _unhandled_escalation_aging,
+            )
+            from core.dashboard.data.adjudication_choices import choices_for
+
+            now_dt = datetime.now(timezone.utc)
+            records = self.store.read_all()
+            # SIGNAL 类由 monitor 侧带 kind 参数补扫（self_review 助手缺省
+            # 只收 ESCALATION，过滤面不为其改变——design 第 5 点）。
+            aged = (
+                _unhandled_escalation_aging(records, now_dt, kind=ESCALATION)
+                + _unhandled_escalation_aging(records, now_dt, kind=SIGNAL)
+            )
+            aged.sort(key=lambda pair: pair[0], reverse=True)
+            aged = aged[:STALE_NUDGE_MAX_ITEMS]
+            if not aged:
+                return signal
+            lines = [
+                f"【24h 超龄催办】以下 {len(aged)} 条告警已登记超 "
+                f"{UNHANDLED_ESCALATION_AGING_HOURS} 小时未处理（按龄期降序），"
+                "请在处置本信号之余按所附裁决选项核查催办收口：",
+            ]
+            for age_hours, rec in aged:
+                stype = rec.get("signal_type")
+                choices = choices_for(stype)
+                choice_txt = ""
+                if choices:
+                    choice_txt = " 可选裁决: " + "、".join(
+                        f"{c['id']}（{c['label']}）" for c in choices
+                    )
+                desc = str(rec.get("description") or "")[:STALE_NUDGE_ITEM_TRUNC]
+                lines.append(
+                    f"- [{rec.get('kind')}/{stype}] id={rec.get('id')} "
+                    f"spec={rec.get('spec')} 已登记 "
+                    f"{_format_escalation_age(age_hours)}未处理：{desc}"
+                    f"{choice_txt}"
+                )
+            nudge = "\n".join(lines)
+            attached = dict(signal)
+            base_ev = str(attached.get("evidence") or "")
+            attached["evidence"] = (
+                f"{base_ev}\n{nudge}" if base_ev else nudge
+            )
+            return attached
+        except Exception as e:  # noqa: BLE001 — 附载失败不阻断派发
+            self.logger.warning(
+                "admin_monitor",
+                f"24h 超龄附载构建失败（原样派发）: {type(e).__name__}: {e}",
+            )
+            return signal
+
+    def _bump_stale_severity(self) -> int:
+        """72h severity 升档（evo-add-adjudication-choice-coverage-and-stale-
+        nudge 2.2，run_once 周期巡检段）：龄期 ≥
+        ``STALE_SEVERITY_BUMP_HOURS``、未 handled、severity=major 的告警经
+        ``store.update_records`` 原地升为 critical 并写
+        ``stale_severity_bumped_at`` 标记防重复（已带标记的记录不再改动——
+        恰一次语义）。
+
+        仅对 major 生效：critical 不变（已是最高档）；warning/minor/info
+        不动（升 major 会把它们意外推入 HUMAN_SEVERITIES 人工队列造成告警
+        洪泛）。返回本次升档条数（审计/测试）。异常由 run_once 挂载点兜底。
+        """
+        from core.self_review import _unhandled_escalation_aging  # noqa: PLC0415
+
+        now_dt = datetime.now(timezone.utc)
+        records = self.store.read_all()
+        aged = (
+            _unhandled_escalation_aging(
+                records, now_dt, threshold_hours=STALE_SEVERITY_BUMP_HOURS,
+                kind=ESCALATION,
+            )
+            + _unhandled_escalation_aging(
+                records, now_dt, threshold_hours=STALE_SEVERITY_BUMP_HOURS,
+                kind=SIGNAL,
+            )
+        )
+        bump_ids = {
+            r.get("id")
+            for _, r in aged
+            if str(r.get("severity") or "").lower() == "major"
+            and not r.get("stale_severity_bumped_at")
+            and r.get("id")
+        }
+        if not bump_ids:
+            return 0
+
+        bump_ts = datetime.now(timezone.utc).isoformat()
+
+        def _bump(recs):
+            n = 0
+            for r in recs or []:
+                if isinstance(r, dict) and r.get("id") in bump_ids:
+                    r["severity"] = "critical"
+                    r["stale_severity_bumped_at"] = bump_ts
+                    n += 1
+            return n
+
+        written = self.store.update_records(_bump)
+        if written is None:
+            self.logger.warning(
+                "admin_monitor",
+                "72h 升档写盘被拒（corrupt 下限保护），本轮未升档",
+            )
+            return 0
+        self.logger.info(
+            "admin_monitor",
+            f"72h 升档：{written} 条未处理 major 告警龄期 ≥"
+            f"{STALE_SEVERITY_BUMP_HOURS}h → critical"
+            "（stale_severity_bumped_at 已标记防重复）",
+        )
+        return written
+
     def _invoke_administrator(self, signal: dict, signal_rec: dict):
         """唤起 Administrator 处置；失败或升级时落升级告警。
 
@@ -10725,7 +10878,13 @@ class AdminMonitor:
         def _worker():
             try:
                 try:
-                    disp = self.agent_runner.run_administrator(signal)
+                    # 24h 超龄附载（evo-add-adjudication-choice-coverage-and-
+                    # stale-nudge 2.1）：拷贝后附载，只进本次 prompt 输入
+                    # （evidence 注入面），不就地改写调用方 dict、不污染下
+                    # 方失败升级/落账路径使用的原 signal。
+                    disp = self.agent_runner.run_administrator(
+                        self._attach_stale_alert_nudge(signal)
+                    )
                 except Exception as e:
                     self.logger.error(
                         "admin_monitor",
