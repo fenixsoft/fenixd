@@ -5,6 +5,10 @@
   kind: modify
 - path: core/pm_engine/verification/pipeline.py
   kind: modify
+- path: core/pm_engine/verification/serving.py
+  kind: modify
+- path: core/agent_runner/runner.py
+  kind: modify
 - path: tests/test_fastlane_reverify_repair_visibility.py
   kind: new
 - path: docs/help/guides/05-verification.md
