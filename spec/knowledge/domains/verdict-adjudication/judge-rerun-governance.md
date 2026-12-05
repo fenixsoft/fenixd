@@ -1,4 +1,4 @@
-<!-- knowledge: capability=judge-rerun-governance rev=2 sources=spec/archive/2026-09-27-add-verify-lane-throughput,spec/changes/evo-judge-rerun-cap-repair-exempt -->
+<!-- knowledge: capability=judge-rerun-governance rev=2 sources=spec/archive/2026-09-27-add-verify-lane-throughput,spec/archive/2026-12-05-evo-judge-rerun-cap-repair-exempt -->
 
 # judge 重跑治理
 
@@ -15,4 +15,4 @@
 ## 溯源
 
 - 2026-09-27 add-verify-lane-throughput（spec/archive/2026-09-27-add-verify-lane-throughput） — 确立（spec, 验证轮）重裁决计数与阈值 2 停派升级、低置信证据扩充优先（每轮至多 1 次）与 judge fast-track 命中率 summary 字段
-- 2026-11-17 evo-judge-rerun-cap-repair-exempt（spec/changes/evo-judge-rerun-cap-repair-exempt/） — 补注 spec 级硬上限的修复推进豁免交叉引用（豁免细则拆分至独立能力页 judge-rerun-budget），轮内阈值/停派/证据扩充规则不变
+- 2026-11-17 evo-judge-rerun-cap-repair-exempt（spec/archive/2026-12-05-evo-judge-rerun-cap-repair-exempt/） — 补注 spec 级硬上限的修复推进豁免交叉引用（豁免细则拆分至独立能力页 judge-rerun-budget），轮内阈值/停派/证据扩充规则不变
