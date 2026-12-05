@@ -13,4 +13,4 @@
 
 ## 2. 测试
 
-- [ ] 2.1 tests/test_alert_supersede.py：新增用例——诉求 SPEC done 后该类型告警自动收口且留痕（handled_by=auto-resolve）；SPEC 在途态不收口；spec=None 收敛升级不收口；BACKFILL 路径对存量无 trigger 记录按同条件收口；既有九类注册条目评估结果不回归。
+- [ ] 2.1 tests/test_alert_supersede.py：新增用例——诉求 SPEC done 后该类型告警自动收口且留痕（handled_by=auto-resolve）；SPEC 在途态不收口；spec=None 收敛升级不收口；BACKFILL 路径对存量无 trigger 记录按同条件收口；backfill=False 的常规巡检轮对无 trigger 存量条目不收口（回填一次性语义负例锚，守护 design D2 时机口径）；既有九类注册条目评估结果不回归。
