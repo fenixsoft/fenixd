@@ -327,3 +327,4 @@
 ## [2026-12-05 13:16 UTC+8] distill | evo-add-spec-draft-lint-precheck（第 1 轮，自动提交落库）
 ## [2026-12-05 13:22 UTC+8] distill | evo-add-freeze-inflight-repair-mutex（第 1 轮，自动提交落库）
 ## [2026-12-05 13:26 UTC+8] distill | evo-fix-fastlane-reverify-repair-visibility（第 1 轮，自动提交落库）
+## [2026-12-06 00:04 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 52 / 过 7）
