@@ -8895,6 +8895,22 @@ class AgentRunner:
                 stats["latency_grade_counts"] = dict(
                     latency_state.get("grade_counts")
                     or {"warning": 0, "info": 0})
+                # evo-add-api-stall-blindzone-closeout-signal 1.2：单 run
+                # 累计停滞占墙钟比附着进同一 stats 字典（format_latency_
+                # summary 键在场才追加、缺键回退历史形态的 append-only 契约
+                # 消费本键）。终态时长与 run_metrics 行 duration_s 同源——
+                # 轮询起点 started_at 起算至收尾时刻的差（读线程 join 后的
+                # 本收尾块引用 started_at 与上方 offset_s 补算同款安全性）；
+                # 墙钟不可得（≤0）时键不附着，汇总行回退既有形态。
+                # bin/analyze_run_latency.py 等无终态上下文的调用方不经此
+                # 附着点，行形态零变化。
+                _stall_wall_seconds = max(0.0, time.time() - started_at)
+                _stall_wall_total = stats.get("latency_stall_total_seconds")
+                if (_stall_wall_seconds > 0
+                        and isinstance(_stall_wall_total, (int, float))
+                        and not isinstance(_stall_wall_total, bool)):
+                    stats["latency_stall_wall_ratio"] = (
+                        float(_stall_wall_total) / _stall_wall_seconds)
                 # evo-api-stall-signal-grading 1.2：汇总行行尾追加分级计数
                 # warning=N info=M（既有 stalls>60s 口径不变）。
                 latency_summary_text = format_latency_summary(

@@ -761,6 +761,163 @@ class TestStallRoundWarn:
         assert f" | latency: {expected_text}" in str(cm.value)
 
 
+# ── 单 run 收尾盲区档（evo-add-api-stall-blindzone-closeout-signal 2.1）──
+
+
+class TestBlindzoneCloseoutVisibility:
+    """Scenario: 盲区形态（多轮 64~118 秒停滞、无单轮 ≥120 秒分级样本）——
+    60~120s 轮计入 info 桶且零逐轮事件行；汇总行行尾恰追加 stall_wall
+    占墙钟比段（位置锁定：分级计数段之后，append-only）；admin 收尾盲区
+    档 warning 照发（payload 含停滞轮清单与终态时长来源标注）。"""
+
+    def _make_runner(self, proot):
+        import threading
+
+        from test_agent_runner import make_runner
+        runner = make_runner(proot)
+        runner.config = {"agents": {"run_timeout_seconds": 3600}}
+        runner._cancel_requested = set()
+        runner._cancel_requested_lock = threading.Lock()
+        runner._cancel_meta = {}
+        return runner
+
+    _fake_subprocess = staticmethod(TestRunClaudeIntegration._fake_subprocess)
+
+    @staticmethod
+    def _read_metrics_row(run_file):
+        """读 run jsonl 内最近一条 run_metrics 转录行（检测数据源形态）。"""
+        found = None
+        for line in run_file.read_text(encoding="utf-8").splitlines():
+            if '"type": "run_metrics"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "run_metrics":
+                found = entry
+        return found
+
+    def test_blindzone_shape_info_counting_and_wall_ratio_segment(
+            self, tmp_path):
+        """6 轮 64~118s 停滞（无 ≥120s 轮）：零 WARNING、零逐轮事件行；
+        汇总行 warning=0 info=6 且 stall_wall 段恰在分级计数段之后追加；
+        run_metrics 行分级计数与逐停滞明细同落（盲区形态全留痕）。"""
+        proot = tmp_path / "proj"
+        runner = self._make_runner(proot)
+        rec = _RecordingLogger()
+        runner.logger = rec
+        stall_durs = [64.5, 76.3, 88.1, 99.7, 108.4, 117.5]  # 合计 554.5s
+        events = []
+        t = 0.0
+        for d in stall_durs:
+            events.append({"type": "tool_result", "timestamp": t})
+            t += d
+            events.append({"type": "assistant", "timestamp": t})
+            t += 1.0
+        fake_ns, _proc = self._fake_subprocess(events)
+        import core.agent_runner.runner as rmod
+        with mock.patch.object(rmod, "subprocess", fake_ns):
+            with pytest.raises(RuntimeError) as cm:
+                runner._run_agent("prompt", proot, "impl-blindzone-shape-1")
+        # 零 WARNING（无 ≥120s 分级样本）、零逐轮停滞事件行（60~120s
+        # 旁路计数区间保持静默）
+        assert TestStallRoundWarn._stall_warns(rec) == []
+        assert TestStallRoundWarn._stall_infos(rec) == []
+        text = str(cm.value)
+        assert "warning=0 info=6" in text
+        assert "stall_total=554.5s" in text
+        # evo-add-api-stall-blindzone-closeout-signal 1.2：stall_wall 段
+        # 恰在分级计数段之后追加（位置锁定；占比为真实墙钟比值，合成快
+        # 跑下分母极小、仅断言段形态不锁数值）。
+        assert "warning=0 info=6, stall_wall=" in text, text
+        # run_metrics 转录行：分级计数与逐停滞明细同落
+        run_file = proot / ".fenix" / "runs" / "impl-blindzone-shape-1.jsonl"
+        row = self._read_metrics_row(run_file)
+        assert row is not None, "失败路径应落终态 run_metrics 行"
+        assert row["latency_grade_counts"] == {"warning": 0, "info": 6}
+        assert row["latency_stall_total_seconds"] == pytest.approx(554.5)
+        details = row["stall_details"]
+        assert len(details) == 6
+        assert [round(_d["duration_s"], 1) for _d in details] == stall_durs
+        assert all(60.0 < _d["duration_s"] <= 120.0 for _d in details)
+
+    def test_blindzone_shape_closeout_warning_fires(self, tmp_path):
+        """盲区形态 run 收尾（11-29 实证形态 480.7s/86.6%、6 轮 64~118s、
+        无单轮 ≥120s）：admin 收尾盲区档 warning 照发，payload 含停滞轮
+        清单与终态时长来源标注；同 run 复检去重至多一条。"""
+        from core.admin_monitor import SIGNAL, AdminMonitor
+        from core.admin_store import AdminStore, severity_needs_human
+
+        class _FakeSM:
+            def read_all(self):
+                return {}
+
+            def read_one(self, name):
+                return None
+
+        class _MonLogger:
+            def debug(self, *a, **k):
+                pass
+
+            def info(self, *a, **k):
+                pass
+
+            def warning(self, *a, **k):
+                pass
+
+            def error(self, *a, **k):
+                pass
+
+        runs_dir = tmp_path / ".fenix" / "runs"
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        stall_durs = [64.5, 72.4, 80.3, 88.2, 96.1, 79.2]  # 合计 480.7s
+        stall_details = [
+            {"round": i + 1, "ts": 1000.0 + i * 90.0, "duration_s": d,
+             "request_bytes": None, "input_tokens": None,
+             "cache_read_input_tokens": None, "usage_source": "unavailable"}
+            for i, d in enumerate(stall_durs)
+        ]
+        rows = [
+            {"type": "run_metrics", "run_id": "impl-blindzone-admin-1",
+             "agent_type": "implementer", "duration_s": 555.3,
+             "turns": 30, "latency_rounds": 8, "latency_stalls": 6,
+             "latency_max": 117.5,  # ≤300：既有升级档不触发
+             "latency_stall_total_seconds": 480.7,
+             "stall_details": stall_details},
+        ]
+        f = runs_dir / "impl-blindzone-admin-1.jsonl"
+        f.write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        mon_logger = _MonLogger()
+        mon = AdminMonitor(
+            {}, _FakeSM(), tmp_path, mon_logger,
+            store=AdminStore(tmp_path, mon_logger), agent_runner=None)
+        mon._check_api_round_stall_escalated()
+        sigs = [r for r in mon.store.read_records()
+                if r.get("kind") == SIGNAL
+                and r.get("signal_type") == "run_stall_budget_warning"]
+        assert len(sigs) == 1, (
+            f"收尾盲区档应发 warning；records={mon.store.read_records()}")
+        rec_sig = sigs[0]
+        assert rec_sig["severity"] == "warning"
+        assert not severity_needs_human(rec_sig["severity"])
+        assert "impl-blindzone-admin-1" in rec_sig["description"]
+        assert "481" in rec_sig["description"]  # {480.7:.0f} 渲染
+        assert "86.6%" in rec_sig["description"]  # 480.7/555.3 ≈ 86.6%
+        # payload 停滞轮清单（stall_details「轮次:时长」）与终态时长来源
+        assert (
+            "stall_rounds=1:64.5s|2:72.4s|3:80.3s|4:88.2s|5:96.1s|6:79.2s"
+            in rec_sig["evidence"]), rec_sig["evidence"]
+        assert "duration_source=run_metrics.duration_s" in rec_sig["evidence"]
+        # 同 run 复检去重：至多一条
+        mon._check_api_round_stall_escalated()
+        assert len([
+            r for r in mon.store.read_records()
+            if r.get("kind") == SIGNAL
+            and r.get("signal_type") == "run_stall_budget_warning"]) == 1
+
+
 # ── 事后分析脚本（bin/analyze_run_latency.py）──────────────────────
 
 

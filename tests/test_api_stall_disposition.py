@@ -895,5 +895,191 @@ class TestCheckpointWorkerStallDispatch(unittest.TestCase):
         self.assertEqual(calls["ratelimit"], [])
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# 4.2b 单 run 收尾盲区档（evo-add-api-stall-blindzone-closeout-signal 2.3）
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+def _write_blindzone_run(runs_dir: Path, run_id: str, *, stall_total: float,
+                         duration_s, latency_max: float,
+                         stall_details=None, agent_type="implementer",
+                         terminal_result: dict | None = None,
+                         with_timestamps: bool = False) -> Path:
+    """写含终态 run_metrics 行（duration_s + stall_details）的 run jsonl。
+
+    with_timestamps=False 时全行不带时戳——占比档只能走 duration_s 源，
+    用于锁定「duration_s 优先消费」契约（若实现仍依赖时戳差估算则占比档
+    静默跳过、测试必败）。terminal_result 非空时追加 result 终态行。
+    """
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    row = {
+        "type": "run_metrics", "run_id": run_id, "agent_type": agent_type,
+        "turns": 40, "latency_rounds": 8, "latency_stalls": 6,
+        "latency_max": latency_max,
+        "latency_stall_total_seconds": stall_total,
+    }
+    if duration_s is not None:
+        row["duration_s"] = duration_s
+    if stall_details is not None:
+        row["stall_details"] = stall_details
+    rows = []
+    if with_timestamps:
+        rows.append({"type": "prompt", "text": "demo",
+                     "timestamp": "2026-12-05T00:00:00Z"})
+    rows.append(row)
+    if terminal_result is not None:
+        rows.append(terminal_result)
+    f = runs_dir / f"{run_id}.jsonl"
+    f.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8")
+    return f
+
+
+def _budget_signals(store: AdminStore) -> list[dict]:
+    return [r for r in store.read_records()
+            if r.get("kind") == SIGNAL
+            and r.get("signal_type") == "run_stall_budget_warning"]
+
+
+class TestBlindzoneCloseoutSignal(unittest.TestCase):
+    """AdminMonitor 收尾盲区档（success 不豁免 + 阈值标定反例 + 终态时长
+    双源 + payload/登记/阈值单源契约）。"""
+
+    def setUp(self):
+        self.proot = _mk_repo()
+
+    def tearDown(self):
+        shutil.rmtree(str(self.proot), ignore_errors=True)
+
+    def test_signal_type_registered_with_severity_and_recommendation(self):
+        """signal_type 进既有登记表（severity 映射 warning + 处置指引
+        非空——未登记则记录落 store 后无呈现面，历史同款落空模式）。"""
+        self.assertEqual(SIGNAL_SEVERITY.get("run_stall_budget_warning"),
+                         "warning")
+        self.assertTrue(SIGNAL_RECOMMENDATION.get("run_stall_budget_warning"))
+
+    def test_threshold_constants_single_source_with_latency(self):
+        """admin 阈值两线与 latency.py 盲区档常量同源同值（判定逻辑经
+        纯函数单源委托，阈值面防双处漂移）。"""
+        from core.admin_monitor import (
+            RUN_STALL_BUDGET_TOTAL_SECONDS,
+            RUN_STALL_BUDGET_WALL_RATIO,
+        )
+        from core.agent_runner.latency import (
+            RUN_STALL_BLINDZONE_TOTAL_SECONDS,
+            RUN_STALL_BLINDZONE_WALL_RATIO,
+        )
+        self.assertEqual(RUN_STALL_BUDGET_TOTAL_SECONDS,
+                         RUN_STALL_BLINDZONE_TOTAL_SECONDS)
+        self.assertEqual(RUN_STALL_BUDGET_WALL_RATIO,
+                         RUN_STALL_BLINDZONE_WALL_RATIO)
+
+    def test_success_terminal_blindzone_still_fires(self):
+        """success 终态 + 盲区形态（11-29 实证 480.7s/86.6%、6 轮 64~118s、
+        无单轮 ≥120s 分级样本）：既有升级档 success 豁免保留（零升级信号），
+        收尾盲区档照发 warning——两档独立划界（spec 规则 2）。"""
+        runs_dir = self.proot / ".fenix" / "runs"
+        stall_durs = [64.5, 72.4, 80.3, 88.2, 96.1, 79.2]  # 合计 480.7s
+        stall_details = [
+            {"round": i + 1, "duration_s": d}
+            for i, d in enumerate(stall_durs)]
+        _write_blindzone_run(
+            runs_dir, "impl-blindzone-success-1",
+            stall_total=480.7, duration_s=555.3,
+            stall_details=stall_details, latency_max=117.5,
+            terminal_result={"type": "result", "subtype": "success",
+                             "is_error": False, "result": "done"})
+        mon = _mk_monitor(self.proot)
+        mon._check_api_round_stall_escalated()
+        self.assertEqual(_stall_signals(mon.store), [],
+                         "既有升级档 success 豁免语义不变")
+        sigs = _budget_signals(mon.store)
+        self.assertEqual(len(sigs), 1, "success 终态不应豁免收尾盲区档")
+        rec = sigs[0]
+        self.assertEqual(rec["severity"], "warning")
+        self.assertIsNone(rec["spec"])
+        self.assertIn("impl-blindzone-success-1", rec["description"])
+        self.assertIn("86.6%", rec["description"])  # 480.7/555.3 ≈ 86.6%
+        # payload 停滞轮清单（stall_details「轮次:时长」紧凑列表）
+        self.assertIn(
+            "stall_rounds=1:64.5s|2:72.4s|3:80.3s|4:88.2s|5:96.1s|6:79.2s",
+            rec["evidence"])
+        # 复检：同 run 至多一条（merge 刷 last_seen 不新增）
+        mon._check_api_round_stall_escalated()
+        self.assertEqual(len(_budget_signals(mon.store)), 1)
+
+    def test_1127_shape_does_not_trigger(self):
+        """11-27 形态反例（累计 140.8s、占墙钟 34.1%）：绝对值档与占比档
+        双未命中 → 零信号（阈值标定的不触发侧，design 阈值依据）。"""
+        runs_dir = self.proot / ".fenix" / "runs"
+        _write_blindzone_run(
+            runs_dir, "impl-blindzone-quiet-1",
+            stall_total=140.8, duration_s=412.9,
+            stall_details=[{"round": 1, "duration_s": 140.8}],
+            latency_max=140.8)
+        mon = _mk_monitor(self.proot)
+        mon._check_api_round_stall_escalated()
+        mon._check_api_round_stall_escalated()
+        self.assertEqual(_budget_signals(mon.store), [])
+        # 判负登记：重复巡检零 IO 跳过
+        self.assertIn("impl-blindzone-quiet-1", mon._run_stall_budget_seen)
+
+    def test_1126_shape_fires_absolute_band(self):
+        """11-26 形态（累计 322.6s、占墙钟 42.7%）：绝对值档单独命中触发
+        （占比档未越线，单档归因可判）。"""
+        runs_dir = self.proot / ".fenix" / "runs"
+        _write_blindzone_run(
+            runs_dir, "impl-blindzone-abs-1",
+            stall_total=322.6, duration_s=755.5,
+            stall_details=[{"round": 1, "duration_s": 322.6}],
+            latency_max=200.0)
+        mon = _mk_monitor(self.proot)
+        mon._check_api_round_stall_escalated()
+        sigs = _budget_signals(mon.store)
+        self.assertEqual(len(sigs), 1, "绝对值档越线应触发")
+        self.assertIn("42.7%", sigs[0]["description"])  # 322.6/755.5 ≈ 42.7%
+
+    def test_duration_s_source_preferred_without_timestamps(self):
+        """全行无时戳：占比档走 duration_s 源照常判读（总时长短、占比高的
+        小 run：120s/200s = 60%）——evidence 标注终态时长来源。"""
+        runs_dir = self.proot / ".fenix" / "runs"
+        _write_blindzone_run(
+            runs_dir, "impl-blindzone-dur-1",
+            stall_total=120.0, duration_s=200.0,
+            stall_details=[{"round": 1, "duration_s": 120.0}],
+            latency_max=120.0)
+        mon = _mk_monitor(self.proot)
+        mon._check_api_round_stall_escalated()
+        sigs = _budget_signals(mon.store)
+        self.assertEqual(len(sigs), 1, "占比档应触发（60% > 50%）")
+        self.assertIn("duration_source=run_metrics.duration_s",
+                      sigs[0]["evidence"])
+        self.assertIn("60.0%", sigs[0]["description"])
+
+    def test_legacy_row_falls_back_to_timestamp_estimate(self):
+        """存量行缺 duration_s：回退首行/终态行时戳差估算（占比档仍判读，
+        evidence 标注 timestamp_estimate 来源——1.1 口径不变）。"""
+        runs_dir = self.proot / ".fenix" / "runs"
+        f = runs_dir / "impl-blindzone-legacy-1.jsonl"
+        rows = [
+            {"type": "prompt", "text": "demo",
+             "timestamp": "2026-12-05T00:00:00Z"},
+            {"type": "run_metrics", "run_id": "impl-blindzone-legacy-1",
+             "agent_type": "implementer", "latency_max": 110.0,
+             "latency_stall_total_seconds": 200.0},
+            {"type": "result", "subtype": "success", "is_error": False,
+             "timestamp": "2026-12-05T00:05:00Z"},  # 墙钟 300s → 66.7%
+        ]
+        f.write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        mon = _mk_monitor(self.proot)
+        mon._check_api_round_stall_escalated()
+        sigs = _budget_signals(mon.store)
+        self.assertEqual(len(sigs), 1, "缺 duration_s 存量行应回退时戳差估算")
+        self.assertIn("duration_source=timestamp_estimate", sigs[0]["evidence"])
+        self.assertIn("66.7%", sigs[0]["description"])
+
+
 if __name__ == "__main__":
     unittest.main()
