@@ -84,6 +84,16 @@ SUPERSEDED_BY = "superseded"
 # 自动核销非人工处置轮，不得计入「已 N 度处置」复发口径。禁止字面量散布。
 CLAIM_RESOLVE_BY = "auto-resolve-claim"
 
+# evo-stray-escalation-claim-closeout 1.2：散件 WIP 同族升级条目指纹认领核销
+# 的 handled_by 值（不动既有 resolved/acknowledged/auto-resolve/auto-self-heal/
+# superseded/auto-resolve-claim 语义）。判定单源：写回入口
+# auto_resolve_claim_escalation 按本常量署名。与 CLAIM_RESOLVE_BY 分署
+# ——signal 条目核销走 auto_resolve_claim（CLAIM_RESOLVE_BY），同族
+# escalation 条目核销走 auto_resolve_claim_escalation（本常量），读侧按
+# 署名区分「底层信号已核销」与「升级条目收口」两类自动核销。禁止字面量
+# 散布。
+CLAIM_RESOLVE_ESCALATION_BY = "auto-resolve-claim-escalation"
+
 # add-spec-softdelete-alert-linkage 1.1：SPEC 软删除联动关闭关联告警的
 # handled_by 值（不动既有 resolved/acknowledged/auto-resolve/auto-self-heal/
 # superseded/auto-resolve-claim 语义）。判定单源：写回入口
@@ -1864,6 +1874,56 @@ class AdminStore:
                 rec["handled"] = True
                 rec["handled_at"] = resolved_at
                 rec["handled_by"] = CLAIM_RESOLVE_BY
+                rec["resolve_note"] = notes[rid]
+                n += 1
+            return n
+
+        return int(self._mutate(mutate, skip_unchanged=True) or 0)
+
+    def auto_resolve_claim_escalation(
+        self, signal_type: str, resolutions: list
+    ) -> int:
+        """散件 WIP 同族升级条目的指纹认领核销写回（evo-stray-escalation-
+        claim-closeout 1.2）。
+
+        maintree_stray_wip_stale 族 kind=escalation 记录的消费端收口：底层
+        signal 条目已可经 auto_resolve_claim 核销，同族升级条目（admin
+        升级链在 signal 悬置期成条，无结构化指纹字段、文件集只在 evidence
+        文本）此前不在任何自动核销探测面——标的物已由人工提交认领入库、
+        工作区 clean 后仍悬挂 handled=False，每日摘要持续按「未处理」误报。
+        白名单形态与 auto_resolve_claim 同构：调用方显式传入本族
+        signal_type，方法只核销 kind=ESCALATION、signal_type 全等、未
+        handled 的记录——signal/disposition 等其余 kind 不可经本路径写回，
+        孤儿处置组 fail-closed 升级语义零变化（其 evidence 无文件清单、
+        判定端回提取自然失败根本到不了本路径）。
+
+        resolutions: [{'id', 'resolve_note'}]（id 为条目锚点；resolve_note
+        由判定端随条目传入，含认领提交 SHA 与「标的物已消解」注记）。仅
+        改写 handled 族字段（handled=True、
+        handled_by=CLAIM_RESOLVE_ESCALATION_BY、handled_at、resolve_note），
+        不触碰其余字段，不伪造人工处理记录；MUST 跳过 handled=True 条目
+        （人工/既有处置记录不可覆盖，与 auto_resolve_claim 同款守卫）；
+        单次排他锁内读-改-写，无可核销条目零写回（mtime 不变）。返回实际
+        核销条数。
+        """
+        notes = self._build_resolve_notes(resolutions)
+        if not notes:
+            return 0
+
+        def mutate(records: list) -> int:
+            n = 0
+            resolved_at = _utcnow_iso()
+            for rec in records:
+                rid = rec.get("id") if isinstance(rec.get("id"), str) else None
+                if rid not in notes:
+                    continue
+                if rec.get("kind") != ESCALATION or rec.get("handled"):
+                    continue  # 人工/既有处理记录不可覆盖
+                if rec.get("signal_type") != signal_type:
+                    continue  # 白名单单族：非本族记录不可经本路径写回
+                rec["handled"] = True
+                rec["handled_at"] = resolved_at
+                rec["handled_by"] = CLAIM_RESOLVE_ESCALATION_BY
                 rec["resolve_note"] = notes[rid]
                 n += 1
             return n
