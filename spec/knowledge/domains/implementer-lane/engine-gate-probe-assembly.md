@@ -1,7 +1,7 @@
 # 引擎受理门行为探针装配纪律
 
 <!-- knowledge: capability=engine-gate-probe-assembly rev=1
-     sources=spec/changes/evo-add-repair-claim-fingerprint-gate,spec/knowledge/_inbox/done/engine-gate-probe-stub-worktree-manager.md -->
+     sources=spec/archive/2026-12-05-evo-add-repair-claim-fingerprint-gate,spec/knowledge/_inbox/done/engine-gate-probe-stub-worktree-manager.md -->
 
 PMEngine 引擎受理门（修复申报受理等派发链闸门）的 fail-open 语义，以及为这些门写行为测试与验证探针时的装配纪律：门体把异常静默转成放行，装配缺陷会伪装成「应拒收却放行」，本页给出判别入口与强制装配口径。
 
