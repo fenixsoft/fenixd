@@ -1,0 +1,49 @@
+--- verify-yaml.before.yaml	2026-12-05 10:00:39.771471522 +0800
++++ verify-yaml.after.yaml	2026-12-05 10:01:43.331133937 +0800
+@@ -47,6 +47,13 @@
+   - run: |
+       pnpm --dir fenix-dsh-session-resume install --frozen-lockfile --prefer-offline
+       pnpm --dir fenix-dsh-session-resume run build
++  # 2026-12-05（spec=evo-add-plugin-regression-whitelist）：prepare 补
++  # fenix-dsh-session-grouper 装配——session 插件族与 advanced-search/resume
++  # 同型入库；检查器观测面=prepare∩¬regression，grouper 两段均缺席则永不
++  # 进观测面，先补 prepare 再由 regression 收编（见 regression 段注记）。
++  - run: |
++      pnpm --dir fenix-dsh-session-grouper install --frozen-lockfile --prefer-offline
++      pnpm --dir fenix-dsh-session-grouper run build
+   - run: bash .fenix/verify-web-bridge.sh prepare
+ 
+ serve:
+@@ -63,6 +70,16 @@
+   timeout: 240
+ 
+ regression:
++  # 【收编一致性】（regression_coverage_gap 预检）新增被测插件进 prepare
++  # （pnpm --dir <pkg> install / run build 装配其依赖）时 MUST 同步在本段
++  # 注册该插件的 install+test 条目（--frozen-lockfile --prefer-offline 形态，
++  # 先例见同文件既有插件条目）——prepare 装配了包而 regression cmd 全文无
++  # 该包引用时，契约装载即发 regression_coverage_gap WARNING（缺口清单+
++  # regression 段行号指引，不阻断加载）：只装不测的插件在回归中零执行。
++  # 2026-12-05（spec=evo-add-plugin-regression-whitelist）：收编三会话插件
++  # （advanced-search / session-grouper / session-resume；resume 的 prepare
++  # 2026-12-03 已入场，属「只装不测」存量缺口一并清零）；各套件 outputFile
++  # 互异（junit-<pkg 短名>.xml），MUST NOT 复用 bridge 专用 junit.xml。
+   cmd: |
+     set -e
+     mkdir -p .fenix/regression
+@@ -70,6 +87,15 @@
+     pnpm --dir cc-import exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit-cc-import.xml"
+     pnpm --dir fenix-dsh-dashboard-bridge install --frozen-lockfile --prefer-offline
+     pnpm --dir fenix-dsh-dashboard-bridge exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit.xml"
++    # 2026-12-05 收编三会话插件（evo-add-plugin-regression-whitelist）：
++    # vitest 套件自此入回归门；outputFile 互异，不复用 regression.output 的
++    # junit.xml（bridge 套件专用，覆写会污染回归报告门读取面）。
++    pnpm --dir fenix-dsh-session-advanced-search install --frozen-lockfile --prefer-offline
++    pnpm --dir fenix-dsh-session-advanced-search exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit-advanced-search.xml"
++    pnpm --dir fenix-dsh-session-grouper install --frozen-lockfile --prefer-offline
++    pnpm --dir fenix-dsh-session-grouper exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit-session-grouper.xml"
++    pnpm --dir fenix-dsh-session-resume install --frozen-lockfile --prefer-offline
++    pnpm --dir fenix-dsh-session-resume exec vitest run --reporter=junit --outputFile="$PWD/.fenix/regression/junit-session-resume.xml"
+   output: .fenix/regression/junit.xml
+   format: junit
+   timeout_seconds: 1800
