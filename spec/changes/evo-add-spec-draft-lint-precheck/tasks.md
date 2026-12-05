@@ -11,6 +11,10 @@
   kind: modify
 - path: tests/test_spec_lint_precheck.py
   kind: new
+- path: docs/help/reference/04-cli.md
+  kind: modify
+- path: spec/knowledge/domains/self-evolution/self-evolution.md
+  kind: modify
 ```
 
 ## 1. 单源全量 lint 入口
@@ -29,3 +33,8 @@
 ## 4. 测试
 
 - [ ] 4.1 tests/test_spec_lint_precheck.py：覆盖①kind 非法值（modified）草稿被 lint_draft 与 CLI 同时拦下；②缺 title 草稿被 1.1 公开包装与 CLI 拦下（case1 回归）；③缺 Docs Impact 段被拦下（case2 回归）；④零违规目录 CLI 退出码 0 且 JSON 违规清单为空；⑤既有合法草稿经扩展后 lint_draft 不误报（回归，参照 tests/test_deliverable_lint.py 惯例）。
+
+## 5. 文档同步
+
+- [ ] 5.1 docs/help/reference/04-cli.md：fenix_spec.py 条目子命令清单「new change/status/instructions」补 lint 子命令（草稿目录全量晋升 lint 预检，JSON 输出、有违规退出码 1）
+- [ ] 5.2 spec/knowledge/domains/self-evolution/self-evolution.md：「草稿与同源 lint」条目的预检覆盖清单从「lint_declared + lint_tasks_parseable」两项更新为五项单源（kind 声明、任务可解析、title、docs-impact、integration-verify）

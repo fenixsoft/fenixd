@@ -26,3 +26,16 @@
 - tests/test_freeze_inflight_repair_mutex.py 新增行为测试。
 - 不改变冻结判据（fail_rounds≥3）与冻结后处置（停在飞、wip checkpoint 进度保全）；不改变 fastlane/impl 两车道自身的派发与受理逻辑。
 - 与在途 fix-verify-loop-convergence 互补（其治理打回前拒绝重派，本 SPEC 管冻结侧互斥）；与 evo-add-repair-claim-fingerprint-gate 的 _repair_dispatch_fingerprint 登记复用读取、不改其语义。
+
+## Docs Impact
+
+```yaml
+impacted_docs:
+  - docs/help/guides/05-verification.md
+knowledge_pages:
+  - spec/knowledge/domains/code-fix-lane/inplace-bug-repair.md
+no_impact: null
+```
+
+- docs/help/guides/05-verification.md：「修复循环三轮熔断」与冻结判定机制描述需补在飞检查顺延语义（05-verification.md:127、:170）。
+- spec/knowledge/domains/code-fix-lane/inplace-bug-repair.md：「失败轮数升级闸门」条目（inplace-bug-repair.md:16）需补「达阈值且无在飞修复才落地，否则顺延（上限 2 周期）」。

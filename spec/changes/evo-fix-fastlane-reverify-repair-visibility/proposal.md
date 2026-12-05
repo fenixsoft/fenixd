@@ -25,3 +25,18 @@ fastlane 轻量修复路线的受理重验（子集重验）对分支内修复�
 - core/pm_engine/verification/pipeline.py（_execute_stage2 执行根决策扩展 + 空转记账）
 - tests/test_fastlane_reverify_repair_visibility.py（新增）
 - 不改变合回主线纪律（verified 后才合回）；不改变升级闸门判据本身（其与在飞修复的互斥由 add-freeze-inflight-repair-mutex 承接）；与 evo-add-repair-claim-fingerprint-gate 的受理指纹门互补——本 SPEC 保证其新鲜轮指纹来源真的包含修复。
+
+## Docs Impact
+
+```yaml
+impacted_docs:
+  - docs/help/guides/05-verification.md
+knowledge_pages:
+  - spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md
+  - spec/knowledge/domains/verdict-adjudication/verdict-failure-passthrough.md
+no_impact: null
+```
+
+- docs/help/guides/05-verification.md：fastlane 段（05-verification.md:131-139）需补执行根含修复分支与「受理重验空转」止损口径。
+- spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md：「子集重验与回落」节需补执行根与空转止损条目。
+- spec/knowledge/domains/verdict-adjudication/verdict-failure-passthrough.md：fail_history / 升级闸门计数口径（verdict-failure-passthrough.md:11-13）需补空转豁免形态（不追加失败条目、不计 fail_rounds）。

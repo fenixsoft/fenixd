@@ -19,3 +19,16 @@
 - 不改晋升 lint 五项规则本体：规则供给方（在途 SPEC docs-impact-declaration、既有 core/deliverables.py 实现）不动，晋升链路行为零变化。
 - 不做 add_spec 注册门：引擎接触点（spec_drafted 事件）已亚秒级即时 lint（promotion.py:65 组合五项，30 分钟周期扫描仅是修复后重试兜底），且注册天然晚于起草 git 提交——注册闸门只能加速反馈、不能前置拦截，前置拦截的唯一位置是起草会话自身（skill 条款 + CLI 命令）。
 - 不引入 admin 派单 checklist：引擎不派发新 SPEC 起草单（admin_auto_exec/admin_choice_exec 无起草提示词，admin 车道只起草 verify.yaml 契约且有 bin/fenix_verify_contract.py 自证先例），交互面唯一插入点是 fenix-new skill。
+
+## Docs Impact
+
+```yaml
+impacted_docs:
+  - docs/help/reference/04-cli.md
+knowledge_pages:
+  - spec/knowledge/domains/self-evolution/self-evolution.md
+no_impact: null
+```
+
+- docs/help/reference/04-cli.md：fenix_spec.py 条目（04-cli.md:66）子命令清单需补 lint 子命令。
+- spec/knowledge/domains/self-evolution/self-evolution.md：「草稿与同源 lint」条目（self-evolution.md:20）预检覆盖清单需从「lint_declared + lint_tasks_parseable」两项更新为五项单源。
