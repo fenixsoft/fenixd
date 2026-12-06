@@ -34,8 +34,8 @@ export function OutlinedTag({
   if (filled) {
     // ant-tag-filled：浅色同色系填充底 + 原色文字（antd useColor 对自定义 hex 计算 l=0.95 背景）。
     // 深档改自绘同色 alpha 填充（dashboard-dark-theme 4.3 六页核查：antd filled
-    // 对自定义 hex 恒算浅色 l=0.95 底，深档下呈白块残留——15% alpha 底 + 原色
-    // 文字在深底可读且语义色相不变）；浅档保持 antd filled 渲染逐字节不变。
+    // 对自定义 hex 恒算浅色 l=0.95 底，深档下呈白块残留——约 10% alpha 底
+    // （0x1a≈10.2%，即 `${hex}1a`）+ 原色文字在深底可读且语义色相不变）；浅档保持 antd filled 渲染逐字节不变。
     const filledStyle = { ...shared, fontWeight: 'normal' } as const;
     if (scheme === 'dark') {
       return hex ? (
