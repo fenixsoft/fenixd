@@ -1143,8 +1143,11 @@
 
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/playgroup-panel.md：锚点悬空: 200/SSRF
+
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status；锚点悬空: rounds/trigger/stop
+
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-frontend-load-budget.md：锚点悬空: web/cli
+
 - audit 待人工发现：spec/knowledge/domains/admin-ops/ops-alert-badge.md：锚点悬空: alerts/count
 
 ### 可改进
@@ -1154,6 +1157,7 @@
   - 证据：fenixd.log 03:23:18.592 处置复位迁移 blocked→testing 落地后 190ms 内经 spec_implemented→fast-track 恢复重入→洗白门禁拦截→机器冻结写点逆转回 blocked+frozen（行 8494–8502 毫秒级连续序列）；回执校验器以 10 分钟稳态窗判「既无迁移亦无派发」落告警 b098e7981576；与已入库 todo 7b80b10a9（fast-track 重入消费陈旧报告）、fbac86eb8（冻结点绕过 freeze_for_human）为同根三联缺口，本次为三联之第三面（校验器侧）；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796444392（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::env_fix_receipt_unverified，来源 startup）
   - 调查评估：触发信号 env_fix_receipt_unverified（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：处置回执落地校验失败：处置（run=admin-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440615-1，signal=manual-intervention，source=disposition-auto-reset）声称已修复并复位重验（预期终态 testing），但判定窗 10.0 分钟内既无 STATE 迁移亦无预期类型 run 派发——处置标记无效，不记成功语义。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：方案一：回执校验窗内若观察到 testing 段迁移（含 spec_implemented 事件）后紧跟机器冻结写点的逆转迁移对，改判「复位被竞态逆转」为 gap 归因而非「处置标记无效」，免烧 arbiter；方案二（源头消除）：处置复位落地后对 fast-track 恢复重入通道加互斥让位（复位后冷却窗内禁止重入收尾推进），使 testing 稳态存活至 verifier 自然入队
+
 - **[arbiter:evo-add-] fast-track恢复重入无条件消费陈旧验证报告致env阻塞伪影累积**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：restart_request 高发窗口内已修复 spec 的重验被伪影阻塞计数反复升级，每轮烧一条 admin run 配额与成本；verified 洗白门禁兜底正确但治标不治本——同类竞态在第 2 轮直接把 spec 推入冻结转人工，自动化链路对「报告新鲜度」零防御
@@ -1161,20 +1165,45 @@
   - 调查评估：触发信号 verify_env_blocked（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — 0/9 场景通过（全部失败）不得判 verified
   > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：fast-track 恢复重入收尾推进前校验报告新鲜度：report 生成时刻早于该 spec 场景集指纹最近变更时刻（或 verify-progress 最近写点/修复 commit 时刻）即不消费、改派 verifier 实跑重验；辅助：恢复重入前比对报告轮次与 STATE 验证记账字段一致性（_verify_infra_rounds/_verify_redo_count），不一致按陈旧报告拒消费
-- **[arbiter:evo-add-] env阻塞自动冻结写点绕过freeze_for_human致机器冻结无来源标记**
-  - 自进化：问题成立 / 建议合理 / — 不需要
-  - 影响：所有 env_block_rounds 达阈值的自动冻结在 STATE 上形态等同 dashboard 人工冻结（freeze_spec 同样不写标记）：Arbiter 冻结鉴定接单的形式判据（_frozen_source=machine）失效，每案须靠文案考古定性，机械防线退化为人肉考古、真人工冻结与 env 自动冻结不可区分；arbiter 存量回扫的机器证据半边同样缺失（配对告警被生命周期自愈收口 handled 后，frozen 无限期持续且无机器证据可捞回）
-  - 证据：core/pm_engine/verification/escalation.py:915-940：_escalate_env_blocked 冻结分支以 update_spec 直写 {status:blocked, error:FREEZE_ERROR_PREFIX文案, frozen:True}，不写 _frozen_source/_frozen_signal_type；对照 core/state_machine.py:2909 freeze_for_human 契约（机器「冻结+告警」成对单一入口，必写 _frozen_source=machine，且 unfreeze_spec :3431 对两键对称清理）。本案实证：.fenix/STATE.md 该 spec 条目 frozen=True 无 _frozen_source 键，daemon log 03:23:18.782 冻结写点 updates 键与 escalation.py entry 逐字段对应；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440999（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::verify_env_blocked，来源 chain-handoff:escalation-alert）
-  - 调查评估：触发信号 verify_env_blocked（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — 0/9 场景通过（全部失败）不得判 verified
-  > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
-  - 建议：首选：_escalate_env_blocked 冻结分支改走 freeze_for_human 成对入口（error 文案/信号类型/严重度显式传入，alert_callback 接既有 request_admin_invoke 通道）；最小修：冻结 entry 补写 _frozen_source=machine 与 _frozen_signal_type=verify_env_blocked 两键（与 unfreeze_spec 对称清理语义兼容，不影响既有 update_spec 剥离守卫）
-- **[admin:evo-add-] env阻塞2轮冻结文案携带「用户指令冻结：」前缀，与revise_scenario_reverify用户指令冻结守卫相撞致verify_env_blocked设计出口结构性堵死**
-  - 自进化：问题成立 / 建议部分合理 / — 不需要
-  - 影响：env 阻塞连续 2 轮自动冻结（转人工）后，升级告警单选项桶的唯一出口 revise_scenario_reverify 被执行器「用户指令冻结前置拒绝」门必拒——设计出口结构性失效；pending 选项被 admin_monitor 与 admin_auto_exec 双通道按分钟重试、每拍落 2 条 ERROR，达升级阈值烧一条 admin run 召唤（本案 04:20-04:21 两拍 4 条 ERROR）；auto_exec 达 cap=2 转人工等待后，人工面点击同一选项仍撞同一堵点，每轮 2 轮冻结转人工都重演
-  - 证据：fenixd.log 03:23:18.782 冻结写点 error="用户指令冻结：验证环境阻塞连续 2 轮…"（FREEZE_ERROR_PREFIX 在场；写点 core/pm_engine/verification/escalation.py:915-940 已由 arbiter todo fbac86eb8 定位）；守卫 core/dashboard/data/admin_actions.py:3071-3076 以 error.startswith(FREEZE_ERROR_PREFIX) 拒绝，其注释假设「自动冻结（场景争议/env 阻塞/预算闸门）写自有文案不携带该前缀」被 escalation.py 实际行为证伪；04:20:52/04:21:52 admin_monitor+admin_auto_exec 双通道 4 条 ERROR 触发 daemon_errors 召唤（处置记录 .fenix/admin_disposition-admin-global-1796444694.json）；本案解套靠 arbiter 车道 04:25:35 显式解冻清空 error、04:25:36 洗白门禁回写无前缀「第 1 轮」文案后，04:26:39 修订出口才成功——运气收敛非设计保证
-  - 建议：与 fbac86eb8 合并立项：冻结写点统一走 freeze_for_human 成对入口（机器冻结写结构化 _frozen_source/_frozen_signal_type 标记、error 不携带「用户指令冻结：」前缀，前缀保留给真实人工冻结）；守卫侧把「用户指令冻结前置拒绝」判据从文案前缀改读结构化 _frozen_source（键缺失回退前缀判兼容存量），使机器冻结的修订重验出口恢复可达
 
 ## 2026-12-06
 
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
+
+## 2026-12-07
+
+### 浪费
+- **维护窗口两次外部停机连杀在飞code-fix批worker，约38分钟run作废**
+  - 影响：12-06 凌晨维护窗口内两次停机各 SIGTERM 杀死一个在飞的 code-review 台账修复 run，合计约 2266 秒（37.8 分钟）run 时长作废并重派；交付零损失（分支与 preservation ref 保全、修复提交继续落库），实损为两个报废 attempt 与重派成本，并暴露外部停机路径零排水的守卫残余缺口。
+  - 证据：日志 18:34:40Z「code-fix 批在飞，自愈跳过（不杀批 worker/回归）」声明后 7.4 秒即 Shutting down、2 秒后 SIGTERM 杀 code-fix-1796494989（code-fix 台账修复 run，duration 701.2s、165 轮）；20:44:30Z 同型声明后 4.1 秒 Shutting down、SIGTERM 杀 code-fix-1796501912（同车道 run，turns=246、duration 1565.1s、停滞 396 秒）；两档案尾部均为 interrupted(reason=daemon shutdown)+error「Exit code: 143」（143 成批=排水屠杀签名），cleanup_orphans（停机后孤儿 worktree 清扫）保护集 0 项、仅 preservation ref（保全引用锚）挂分支；重启后警告「agents.run_drain_max_seconds 申报 300，admin.shutdown_drain_seconds 0」；三次停机（18:34/20:17/20:44Z）均无「陈旧自愈触发」与「Drain: planned restart」行，对照同窗四次正规自愈重启（22:12/03:01/03:57/04:28Z）drain window 300.0s 全部生效且零在飞被杀。
+  - 调查评估：在 code-review 台账修复密集批（窗口内约 60 个台账修复/merge 提交）收尾期暴露。已核实事实：两次杀 run 的守卫声明与实际行为矛盾（声明跳过后数秒内仍停机）、排水窗被绕过（无 Drain 行、SIGTERM 距 Shutting down 仅 2-4 秒）、保护集为空、对照组四次正规自愈排水 300s 全部生效，均逐行核实。根因分层：直接诱因指向人工维护窗口——收件箱知识页 spec/knowledge/_inbox/pending/integration-verify-container-ops.md 自述「data-root 已迁 NVMe（2026-12-06）」流程含 systemctl stop docker，迁移操作时窗与三次停机吻合；且 13:01:13Z 一次重启后的新进程 PATH 混入 .vscode-server 路径并致 harness 可执行文件 claude 不可达 93 分钟（告警 625cf1dee2b6，lane_env_unavailable 环境不可用信号，arbiter/repair 车道前置自检拦截派发，14:35:27Z 探针转 healthy 自动关闭，期间零 arbiter 派发需求故零实损）——人工从会话环境执行重启的旁证强、无直接操作日志，触发源未逐项核实不预设。系统性缺口在外部停机路径：planned restart 的 300 秒排水窗（evo-add-drain-inflight-run-protection 交付）与「批在飞自愈跳过」守卫只约束自愈链自身，外部 systemctl 停机走 admin.shutdown_drain_seconds=0 零排水、绕过守卫、无 WIP checkpoint。与存量关系：2026-11-04 窗「重启杀在飞 run」条目建议的排水窗 ≥300s 已对自愈/planned restart 路径落地并经本窗四次零损失验证；外部停机是其未覆盖半边，属该家族首次人工维护形态实证。结论：一次性诱因+守卫面残余缺口，代价可控，敞口=每次人工停机撞上批在飞即再现。
+  - 建议：①把 admin.shutdown_drain_seconds 同调至 300（重启警告已自述此调法），使外部停机同样享受排水窗与批在飞等待；②迁移/维护类 runbook 增补「停机前检查批在飞」步骤；③cleanup_orphans 对停机杀死的批 worker worktree 复用 drain-preserve 落 WIP checkpoint，替代仅 preservation ref 锚引用。
+
+- **API停滞22窗回落至57.6分钟，新落账的单run越线告警7条全部无人消费**
+  - 影响：窗口内 9 个 run 累计 API 停滞（单轮 API 往返等待超 60 秒的记账段）3457.3 秒约 57.6 分钟纯墙钟等待，为廿二窗序列（…126.7→23.0→101.6→57.6）的回落窗，零失败零金额损失；新事实是单 run 停滞累计越线告警面首次真实落账 7 条 warning 且全部 handled=False，若持续无人消费将复刻告警尾账积压模式（12-03 窗该台账未处理量曾实测 95 条）。
+  - 证据：车道级日汇总四行相加 130.1+998.4+1567.7+761.1=3457.3 秒；夜审 code-review-1796486672（夜间全仓代码审查 run）stalls=20、合计 1567.7s、墙钟 8296s 占 18.9%——26.1 分钟逼近 30 分钟车道预算线未破，零预算告警与摘要口径一致；7 条「单 run API 停滞累计越线」告警（如 9c399888c4ba 指向 code-fix-1796501912 停滞 396s 占墙钟 25.3%）2026-12-06T14:36:21Z 同秒批量落账、全部 handled=False；窗口内 provider 换道零出现（全日志末条 provider switched 停在 12-05T02:03Z）。
+  - 调查评估：在夜审与 code-fix 台账修复批两车道暴露。已核实事实：合计按车道日汇总相加重算、越线告警原文与台账 handled 状态逐一度核；出口试验按 2026-11-14 修正口径（停滞合计连续回升两窗才动）：上窗 101.6 回落本窗 57.6，条件不成立。与存量关系：检测/记账/车道日预算三层（evo-add-lane-stall-daily-budget-accounting，已归档入库）按设计工作；单 run 累计越线告警面（承接件 evo-add-run-stall-budget-warning 滞留活跃区）本窗首次产生真实信号——但其消费出口未定义（warning 级留痕、无自动过期、无聚合出口），与历史 info 级车道预算告警积压 6 窗才人工清账的先例同构。结论：走势留痕零代码动作，唯一可行动面是给新告警面定义常规出口。
+  - 建议：维持纯读侧不干预与「连续回升两窗」触发口径不动；为单 run 越线 warning 定义常规出口（同类告警随 run 归档自动过期、或按日聚合为单条），避免复刻尾账积压；存量 7 条随出口落地一并出清。
+
+### 失误
+- （当日无）
+
+### 可改进
+- **env阻塞三联缺口修复过半：冻结面已修闭环，恢复重入新鲜度与回执竞态归因两面仍开放（持续）**
+  - 影响：12-05 窗 arbiter 挂账的 env 阻塞同根缺口中，冻结写点与冻结文案两面已修闭环，但 fast-track 恢复重入消费陈旧验证报告（伪影阻塞累积）与回执校验竞态归因盲区两面连续第二窗未修；复发敞口为每次 restart 高发窗内的 env 阻塞伪影重演——首次实测 52 分钟烧 3 条 admin run 加 1 条 arbiter run。
+  - 证据：已修实锤：core/pm_engine/verification/escalation.py:982-988 冻结态改走 freeze_for_human（机器「冻结+告警」成对单一入口）并写 _frozen_source/_frozen_signal_type 结构化标记，925-936 行注释明示「机器冻结不携带 FREEZE_ERROR_PREFIX……fbac86eb8 todo 闭环」；承接 spec evo-add-adjudication-choice-coverage-and-stale-nudge 已实现合回（merge c47ea29ac）且知识已蒸馏（提交 60b098866）。未修实锤：core/pm_engine/verification/fastlane.py 全文无「报告新鲜度校验」逻辑（1459-1485 仍为既有受理指纹门），core/admin_monitor.py:1734 env_fix_receipt_landed（env 修复回执落地校验器）判据仅放宽为「STATE 迁移或预期类型 run 在场任一」，无「复位被 fast-track 重入逆转」的竞态归因改判。
+  - 调查评估：在 evo-add-adjudication-choice-coverage-and-stale-nudge（env 阻塞处置链）暴露，重述 2026-12-05#可改进#1 与 #2（持续，本窗零复发属窗内无 env 阻塞事件、非防线生效）。已核实事实：两面已修（代码+merge+蒸馏三源互证，判 resolved 见 resolved 数组）与两面未修（源码逐段读出）如上。根因同前窗结论：fast-track 恢复重入通道对「report 生成时刻早于修复 commit 时刻」零防御；回执校验器对「testing 迁移后紧跟机器冻结逆转」的迁移对不做竞态归因。与存量关系：#1/#2 不在该 spec 交付面（tasks 只覆盖注册表扩桶/超时催办/测试/存量消化），spec/changes/ 53 个活跃件无承接。结论：两面确定性可修、建议方向未变。
+  - 建议：①fast-track 恢复重入收尾推进前校验报告新鲜度（report mtime 早于该 spec 最近修复 commit 即拒消费、改派 verifier 实跑重验）；②回执校验窗内观察到「testing 段迁移后紧跟机器冻结写点的逆转迁移对」时改判「复位被竞态逆转」而非「处置标记无效」；两面可随 env 阻塞处置链下次交付顺带落地。
+
+- **蒸馏欠账docs-impact-declaration第3天major催办：终局出口两通道均落地但该行两不沾**
+  - 影响：docs-impact-declaration（帮助文档影响声明 spec）的知识蒸馏（归档件提炼知识页的车道）自 12-04 失败后欠账第 3 天，窗末催办告警升级 major 且 handled=False，知识页持续缺位；终局出口机制已实现合回且旧账行已被龄期挂起，但本行落入「cause 在瞬态词表却无批次可改判、龄期未满 14 天不可挂起」的缝隙，催办将按 24 小时节拍再空转约 11 天。
+  - 证据：告警 8005d4376a32（knowledge_distill_retry_stale 蒸馏重试欠账催办信号，2026-12-06T16:02:02Z，major，「docs-impact-declaration（登记 2026-12-04，欠账 3 天）升级为 major」）handled=False；.fenix/knowledge-distill-retry-state.json 实测 last_severity=major、last_reminded_date=2026-12-07；终局出口实现 core/knowledge.py:1989 TRANSIENT_MISATTRIBUTION_CAUSES={"unrecognized_model"}（该行失败 cause 恰在词表）、:1993 RETRY_SUSPEND_AFTER=14 天；.fenix/knowledge-distill-pending.json 实测 batches=[]（无待蒸馏批次，改判后无重试路径）；对照 todo.md 457 行旧账（登记 11-17 已满 14 天）带 suspended=2026-12-06 注记——挂起通道已真实工作。
+  - 调查评估：在蒸馏车道消费面暴露，重述 2026-12-04#知识真相源#9（持续，欠账第 3 天）。已核实事实：催办告警、状态文件、词表与封顶常量、pending 台账空、旧账挂起注记逐一度核。根因：终局出口（evo-distill-retry-ledger-terminal-exit，merge af6113ac4、tasks 全勾、知识已蒸馏 38aef78b2）按设计工作——挂起需登记日起 14 天（12-18 才到）、改判需可重试路径（pending 台账空）——但「12-04 unrecognized_model 拒识已被 11-17/11-18 窗同日 8 连成功证伪为瞬态」的既有结论不会自动应用到尚不满封顶的 active 行，机制闭环与事实修复之间留有空转窗。与存量关系：闭环（auto-close）+终局出口两层均已入库，本窗缝隙在其设计留白处非缺陷。结论：人工一次动作即可消解，机制面可留一枚小改进。
+  - 建议：①人工登记一次 docs-impact-declaration 补蒸馏批次（归档件知识页随即补齐、催办止住，登记 pending 批次同时解锁改判通道）；②机制小改：cause 在瞬态词表且登记日后同车道有成功蒸馏证据（_distill_result_dates 扫描已存在）的 active 行允许提前转 suspended 或直接重试一次，不等 14 天封顶。
+
+- **audit待人工52条语义疑点与13条锚点悬空行恒定，简写回退落地后剩余形态逐轮仍报（持续）**
+  - 影响：知识体检（knowledge audit，知识真相源周期巡检）的人工消费面持续积压：52 条语义疑点（contradiction 50 条加 duplicate 2 条）零仲裁，人工仲裁登记文件至今不存在；锚点悬空类本窗末体检仍新登记 1 条（adjudication-choices-registry 的 env/verify 斜杠简写被当路径锚点），此前登记的锚点行（12-04 节 uidebug-annotation-loop 的 GET/POST/DELETE、12-05 节四页）也原样在档——简写引用回退（evo-knowledge-anchor-inline-shorthand-resolution）只消化了部分形态，复发敞口为每轮体检对未覆盖形态重复登记、人工欠账零收敛。
+  - 证据：findings 台账 .fenix/knowledge_audit_findings.json 实测 52 条语义项（escalated 27、suspected 5、exempt 20），12-04 新报的 7 条 contradiction（知识页互相矛盾）first_seen=2026-12-04 全部 escalated 在档；仲裁文件 .fenix/knowledge_audit_arbitration.json 实测不存在；todo.md 12-04/12-05/12-06 三节锚点悬空行全部在档（12-06 节 env/verify 系本窗末体检 2026-12-06T16:02Z 新登记）；体检日志「修 0 / 转写 0 / 待人工 52」12-05 与 12-06 两轮完全一致。
+  - 调查评估：重述 2026-12-04#知识真相源#1-8、2026-12-05#知识真相源#1-4、2026-12-06#知识真相源#1（持续）。已核实事实如上；本轮特别更正一个易误判点：体检登记实现（core/knowledge_audit.py:606-610）是「发现集变化整行替换、页内发现清零整行摘除」的 upsert 语义——登记行仍在 todo 等价于本轮体检仍发现该悬空，不能以「不再新增行」推断已修复；据此本窗对历史锚点条目全部不判闭环（行在档即未修复），shorthand-resolution 判据（merge 99e1c9e80、蒸馏 94f2a3186 于 12-05 落地）未覆盖 GET/POST/DELETE、200/SSRF、web/cli、env/verify 等斜杠组合形态。根因同前窗：语义矛盾仲裁与锚点修正只能人工执行，每周一拍降频提醒已生效但欠账本体不动。结论：人工欠账为主、判据补全为辅。
+  - 建议：①人工按 findings 台账 27 条 escalated 指纹在 .fenix/knowledge_audit_arbitration.json 登记仲裁决定（框架检查点自动消费后提醒即停）；②把斜杠组合简写（GET/POST/DELETE、200/SSRF、web/cli、env/verify）纳入锚点简写回退词表（既有 shorthand spec 的边界补全）；③锚点行按 knowledge-atlas 域锚点目录级放行规则逐页核查销账。
