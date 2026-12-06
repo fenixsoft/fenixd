@@ -31,6 +31,11 @@ class H4RunRoutesMixin:
         - daemon 未受托管（unmanaged）→ 409；未运行（daemon_down）→ 400
         - 受理 → 200 + {"requested": true}
         """
+        # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
+        # （code-review item db428a40e6a0：下方 conflict/unmanaged/daemon_down/
+        # 兜底四分支原各自重复同一局部导入，收敛为函数体开头一次导入共用）
+        from core.i18n import resolve_locale, t
+
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
             self._error(404, "project not found")
@@ -103,8 +108,6 @@ class H4RunRoutesMixin:
         if result.get("conflict"):
             # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
             # （_coded_error 无 key 通道，fallback 文本在调用点经目录展开）
-            from core.i18n import resolve_locale, t
-
             _locale = resolve_locale(self.headers.get("Accept-Language"))
             self._coded_error(
                 409,
@@ -119,8 +122,6 @@ class H4RunRoutesMixin:
         # 同类守卫（unmanaged → 409、stopped → 400），error 文案透传数据层
         if result.get("unmanaged"):
             # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
-            from core.i18n import resolve_locale, t
-
             _locale = resolve_locale(self.headers.get("Accept-Language"))
             self._error(
                 409,
@@ -130,16 +131,12 @@ class H4RunRoutesMixin:
             return
         if result.get("daemon_down"):
             # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
-            from core.i18n import resolve_locale, t
-
             _locale = resolve_locale(self.headers.get("Accept-Language"))
             self._error(400, result.get("error") or t("error.daemon_not_running", _locale))
             return
         if not result.get("ok"):
             # 兜底：数据层其余拒绝态一律不假受理（仅 ok:True 才回 requested）
             # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
-            from core.i18n import resolve_locale, t
-
             _locale = resolve_locale(self.headers.get("Accept-Language"))
             self._error(500, result.get("error") or t("error.cancel_write_failed", _locale))
             return
