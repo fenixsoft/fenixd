@@ -93,12 +93,21 @@ def _cmd_apply(args) -> int:
 
     local = read_framework_version(_FRAMEWORK_ROOT)
     if local.form == FORM_SOURCE:
-        print("框架为源码形态（无 VERSION 文件），不参与制品更新——请 git pull")
+        if args.json:
+            # 早退分支同样兑现 --json（item 830a0c8010d1）：与 check --json
+            # 的全路径 JSON 口径对齐，按契约编写的 CI/批量消费方在这两个场景
+            # 拿到可解析的失败原因而非纯文本，退出码仍走失败/无更新通道。
+            print(json.dumps({"ok": False, "reason": "source_form"}, ensure_ascii=False, indent=1))
+        else:
+            print("框架为源码形态（无 VERSION 文件），不参与制品更新——请 git pull")
         return EXIT_FAILURE
     st = read_status() or {}
     framework = st.get("framework") or {}
     if not framework.get("update_available"):
-        print("无可用的框架更新（请先执行 check）")
+        if args.json:
+            print(json.dumps({"ok": False, "reason": "no_update"}, ensure_ascii=False, indent=1))
+        else:
+            print("无可用的框架更新（请先执行 check）")
         return EXIT_NO_UPDATE
     result = spawn_apply(framework_root=_FRAMEWORK_ROOT, source="cli")
     if args.json:
