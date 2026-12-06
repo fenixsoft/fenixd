@@ -2482,6 +2482,32 @@ def accept_item(
                 "error": rec["draft_failed_reason"],
             }
         dest = Path(project_root) / "spec" / "changes" / name
+        # 探测经 _path_access_error 三态口径（code-review item d74262af79fb，
+        # 同 resolve_spec_name._conflicted / resolve_accepted_spec_dir 既有口径）：
+        # 裸 exists() 只吞 ENOENT/ENOTDIR 类，EACCES/EIO 会直接上抛冲出 _do 与
+        # _with_lock——auto_accept 车道仅以原始异常计入 failed 并告警，台账记录
+        # 保持 pending、下轮重试复现同一异常。不可访问时 WARNING 留痕后
+        # fail-closed（置 accept_failed + 告警）；可访问时保持原存在性语义。
+        dest_acc_err = _path_access_error(dest)
+        if dest_acc_err is not None:
+            _logger.warning(
+                "evolution: 条目 %s 探测 spec/changes/%s 失败，保守按接受失败处理: %s",
+                item_id_, name, dest_acc_err,
+            )
+            rec["status"] = "accept_failed"
+            rec["draft_failed_reason"] = f"spec/changes/{name} 探测不可访问: {dest_acc_err}"
+            _persist(rec)
+            _write_admin_warning(
+                project_root,
+                f"自进化条目 {item_id_} 接受失败：探测 spec/changes/{name} 不可访问"
+                f"（{dest_acc_err}），保守按接受失败处理，本条目未做任何改动",
+            )
+            return {
+                "ok": False,
+                "status": "accept_failed",
+                "spec_name": None,
+                "error": rec["draft_failed_reason"],
+            }
         if dest.exists():
             # code-review item 41d71f597331：resolve_spec_name 的冲突检查与本点
             # 之间无锁覆盖 items.jsonl 之外的外部写入者（人工 fenix-new 立项等），
@@ -2567,6 +2593,31 @@ def accept_item(
             # 一次性重试兜底；重试仍失败交回下方既有分支处置，不掩盖真实故障。
             for _race_retry in range(2):
                 try:
+                    # 草稿面探测同口径经 _path_access_error 三态探测（code-review
+                    # item d74262af79fb）：不可访问（EACCES/EIO）时 WARNING 留痕后
+                    # fail-closed 置 accept_failed + 告警，不误报「目录缺失」也不
+                    # 上抛冲出 _do；不存在类（含顶替窗口瞬时缺位）仍返回 None，
+                    # 由下方 is_dir/重试分支按原语义处置。
+                    src_acc_err = _path_access_error(src)
+                    if src_acc_err is not None:
+                        _logger.warning(
+                            "evolution: 条目 %s 草稿目录 %s 不可访问，保守按接受失败处理: %s",
+                            item_id_, src, src_acc_err,
+                        )
+                        rec["status"] = "accept_failed"
+                        rec["draft_failed_reason"] = f"暂存草稿目录不可访问: {src_acc_err}"
+                        _persist(rec)
+                        _write_admin_warning(
+                            project_root,
+                            f"自进化条目 {item_id_} 接受失败：暂存草稿目录不可访问"
+                            f"（{src_acc_err}），保守按接受失败处理",
+                        )
+                        return {
+                            "ok": False,
+                            "status": "accept_failed",
+                            "spec_name": None,
+                            "error": rec["draft_failed_reason"],
+                        }
                     if src.is_dir():
                         shutil.copytree(src, dest)
                         break
