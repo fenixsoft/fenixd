@@ -40,7 +40,7 @@ class H20IntegrationVerifyRoutesMixin:
         后从未被引用，直拼 iv_dir 台账路径构成任意目录 JSON 读取面）。
         不匹配一律 400 拒绝，读取/写入路径一律不触达。
         """
-        return bool(SPEC_NAME_RE.match(spec or ""))
+        return bool(re.fullmatch(SPEC_NAME_RE, spec or ""))
 
     # ── GET /api/integration-verify/specs/<name>/rounds ───────────────
 
