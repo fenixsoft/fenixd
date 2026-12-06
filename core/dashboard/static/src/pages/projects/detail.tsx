@@ -1642,6 +1642,7 @@ export default function SpecDetailPage() {
         timeline={timeline}
         isMobile={isMobile}
         name={name}
+        spec={spec}
         cancelNotices={cancelNotices}
         onCancelRun={setCancelRunId}
         onViewRecord={(runId, harness) => setRecordRun({ runId, harness })}

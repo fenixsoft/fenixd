@@ -10,6 +10,7 @@ import { Button, Collapse, Progress, Tag, theme, Timeline, Typography } from 'an
 import { FullscreenOutlined } from '@ant-design/icons';
 import { Fragment } from 'react';
 import { useIntl } from '@umijs/max';
+import IntegrationVerifyInline from './IntegrationVerifyInline';
 import type { CSSProperties, ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -632,8 +633,8 @@ function RunNode({
 // 头部同源，code-review item 17e758ef4c9c）；未知值走中性 default 兜底。
 
 function IntegrationVerifyNode({
-  item, cardBox, headRow, fmtTime, token, onOpen,
-}: TimelineNodeShared & { onOpen: (item: TimelineItem) => void }) {
+  item, cardBox, headRow, fmtTime, token, onOpen, name, spec,
+}: TimelineNodeShared & { onOpen: (item: TimelineItem) => void; name: string; spec?: string }) {
   const intl = useIntl();
   const status = String(item.status || '');
   const known = Object.prototype.hasOwnProperty.call(IV_ROUND_STATUS_META, status)
@@ -647,19 +648,11 @@ function IntegrationVerifyNode({
   // 失败于场景 N 注记（失败节点）：取首个 fail 判词的 scenario 序号（后端
   // reason 已含摘要，场景号从 progress/verdicts 推不出时省略注记）
   const failedAt = status === 'failed' ? (item.failed_at_scenario ?? null) : null;
+  // 用户指令（2026-12-06 m02998）：VNC 嵌在时间轴节点内展开（对齐 run 节点
+  // 「查看运行记录」内嵌 Collapse 形态），不再整卡点击弹窗；完整弹窗降级为
+  // 折叠头右侧全屏按钮副入口（onOpen 手势保留在该按钮上）
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpen(item)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen(item);
-        }
-      }}
-      style={{ ...cardBox(status === 'failed'), cursor: 'pointer' }}
-    >
+    <div style={{ ...cardBox(status === 'failed') }}>
       <div style={headRow}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {fmtTime(item.time)}
@@ -695,15 +688,44 @@ function IntegrationVerifyNode({
           />
           <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
             {intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
-            {'  '}
-            {intl.formatMessage({ id: 'projects.timeline.iv.viewHint' })}
           </div>
         </div>
       )}
-      {!isActive && (
-        <div style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
-          {intl.formatMessage({ id: 'projects.timeline.iv.viewHint' })}
-        </div>
+      {name && spec && (
+        <Collapse
+          ghost
+          size="small"
+          defaultActiveKey={[`iv-inline-${roundNo}`]}
+          items={[
+            {
+              key: `iv-inline-${roundNo}`,
+              label: (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {intl.formatMessage({ id: 'projects.timeline.iv.viewRecord' })}
+                  <Button
+                    type="text"
+                    size="small"
+                    title={intl.formatMessage({ id: 'projects.timeline.maximizeView' })}
+                    icon={<FullscreenOutlined />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpen(item);
+                    }}
+                  />
+                </span>
+              ),
+              children: (
+                <IntegrationVerifyInline
+                  endpoint={item.endpoint || ''}
+                  status={status}
+                  spec={spec}
+                  roundNo={roundNo}
+                  onOpenFull={() => onOpen(item)}
+                />
+              ),
+            },
+          ]}
+        />
       )}
     </div>
   );
@@ -733,6 +755,7 @@ export default function SpecTimeline({
   timeline,
   isMobile,
   name,
+  spec,
   cancelNotices,
   onCancelRun,
   onViewRecord,
@@ -742,6 +765,7 @@ export default function SpecTimeline({
   timeline: TimelineItem[];
   isMobile: boolean;
   name: string;
+  spec?: string;
   cancelNotices: Record<string, string>;
   onCancelRun: (runId: string) => void;
   onViewRecord: (runId: string, harness?: string) => void;
@@ -832,7 +856,14 @@ export default function SpecTimeline({
         if (item.kind === 'integration-verify') {
           return {
             color: ivRoundDotColor(String(item.status || '')),
-            children: <IntegrationVerifyNode {...shared} onOpen={onOpenIntegrationVerify} />,
+            children: (
+              <IntegrationVerifyNode
+                {...shared}
+                name={name}
+                spec={spec}
+                onOpen={onOpenIntegrationVerify}
+              />
+            ),
           };
         }
 
