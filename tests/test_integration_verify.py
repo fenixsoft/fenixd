@@ -18,6 +18,7 @@
 """
 
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -809,3 +810,116 @@ class TestSpawnAgentImportRobustness:
         monkeypatch.setattr(builtins, "__import__", broken)
         with pytest.raises(ImportError):
             lane._spawn_agent("提示词", "spec-a", 1)
+
+
+# ── 孤儿自动销毁接线（2026-12-06 用户指令「孤儿卷要被自动销毁」）──────
+
+@pytest.fixture(autouse=True)
+def _no_real_prune(monkeypatch):
+    """全模块缺省掐断 prune 后台线程的 subprocess（既有测试保持密闭）；
+    接线测试自行覆写为记录桩。"""
+    monkeypatch.setattr(iv.IntegrationVerifyLane, "_prune_orphans_async",
+                        lambda self: None)
+
+
+_ORIG_PRUNE = iv.IntegrationVerifyLane.__dict__["_prune_orphans_async"]
+
+
+def _join_prune_thread(timeout=5.0):
+    for t in threading.enumerate():
+        if t.name == "iv-prune":
+            t.join(timeout)
+
+
+class TestOrphanPruneWiring:
+    def test_start_round_triggers_prune(self, tmp_path, monkeypatch):
+        lane, _calls = _make_lane(tmp_path, installed=False)
+        seen = []
+
+        def _rec(self, _seen=seen):
+            _seen.append(True)
+
+        monkeypatch.setattr(iv.IntegrationVerifyLane,
+                            "_prune_orphans_async", _rec)
+        lane.start_round("demo-spec", "user")
+        assert seen == [True]
+
+    def test_startup_reconcile_triggers_prune(self, tmp_path, monkeypatch):
+        lane, _calls = _make_lane(tmp_path)
+        seen = []
+
+        def _rec(self, _seen=seen):
+            _seen.append(True)
+
+        monkeypatch.setattr(iv.IntegrationVerifyLane,
+                            "_prune_orphans_async", _rec)
+        lane.startup_reconcile()
+        assert seen == [True]
+
+    def test_prune_thread_invokes_cli_with_guard(self, tmp_path, monkeypatch):
+        lane, _calls = _make_lane(tmp_path)
+        monkeypatch.setattr(iv.IntegrationVerifyLane,
+                            "_prune_orphans_async", _ORIG_PRUNE)
+        seen = []
+
+        def fake_run(argv, cwd=None, capture_output=True, timeout=None,
+                     check=False):
+            seen.append((list(argv), cwd, timeout))
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=b'{"projects_removed": []}', stderr=b"")
+
+        monkeypatch.setattr(iv.subprocess, "run", fake_run)
+        lane._prune_orphans_async()
+        _join_prune_thread()
+        assert seen, "prune 线程未执行 CLI"
+        argv, cwd, timeout = seen[0]
+        assert argv[:4] == [sys.executable, "-m", "playgroup", "prune"]
+        assert "--max-age" in argv and "3600" in argv
+        assert cwd == str(tmp_path / "pg-repo")
+        assert timeout == 600.0
+
+    def test_prune_thread_swallows_timeout(self, tmp_path, monkeypatch):
+        lane, _calls = _make_lane(tmp_path)
+        monkeypatch.setattr(iv.IntegrationVerifyLane,
+                            "_prune_orphans_async", _ORIG_PRUNE)
+        logs = []
+
+        class _Logger:
+            def warning(self, tag, msg):
+                logs.append(("warning", msg))
+
+            def info(self, tag, msg):
+                logs.append(("info", msg))
+
+        lane.logger = _Logger()
+
+        def boom(*args, **kwargs):
+            raise subprocess.TimeoutExpired(cmd="prune", timeout=600)
+
+        monkeypatch.setattr(iv.subprocess, "run", boom)
+        lane._prune_orphans_async()
+        _join_prune_thread()
+        assert any(lv == "warning" and "prune" in msg for lv, msg in logs)
+
+    def test_prune_thread_logs_nonzero_rc_as_warning(self, tmp_path, monkeypatch):
+        lane, _calls = _make_lane(tmp_path)
+        monkeypatch.setattr(iv.IntegrationVerifyLane,
+                            "_prune_orphans_async", _ORIG_PRUNE)
+        logs = []
+
+        class _Logger:
+            def warning(self, tag, msg):
+                logs.append(("warning", msg))
+
+            def info(self, tag, msg):
+                logs.append(("info", msg))
+
+        lane.logger = _Logger()
+        monkeypatch.setattr(
+            iv.subprocess, "run",
+            lambda *a, **k: subprocess.CompletedProcess(a[0], 1,
+                                                        stdout=b"[]",
+                                                        stderr=b"down rc=1"))
+        lane._prune_orphans_async()
+        _join_prune_thread()
+        assert any(lv == "warning" for lv, _ in logs)

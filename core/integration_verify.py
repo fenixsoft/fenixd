@@ -1062,7 +1062,13 @@ class IntegrationVerifyLane:
 
     def _log(self, level: str, msg: str) -> None:
         if self.logger is not None:
-            getattr(self.logger, level)("integration-verify", msg)
+            logger = self.logger
+            if not callable(logger) and not hasattr(logger, level):
+                return  # 注入形状不符（缺该级别方法）→ 静默，不让日志毁车道
+            if callable(logger):
+                logger("integration-verify", f"[{level}] {msg}")
+            else:
+                getattr(logger, level)("integration-verify", msg)
 
     # ── 发起与排队 ───────────────────────────────────────────────────
 
@@ -1081,6 +1087,10 @@ class IntegrationVerifyLane:
             {"ok": bool, "round": int|None, "queued": bool, "reason": str}
         """
         probe = self._safe_probe()
+        # 孤儿自动销毁（2026-12-06 用户指令）：触发轮即后台清扫一次——
+        # 长驻 daemon 两次重启之间也会积累中断链残留（未注册容器/孤儿卷），
+        # 只靠 startup_reconcile 覆盖不到。best-effort 不阻断本流程。
+        self._prune_orphans_async()
         scenarios, source = extract_integration_scenarios(self.project_root, spec)
         gate = self._spec_is_integrating(spec)
         if not probe.get("installed"):
@@ -1497,8 +1507,38 @@ class IntegrationVerifyLane:
             self.project_root,
             destroy_fn=lambda ep: self._destroy_fn(ep)[0],
         )
+        self._prune_orphans_async()
 
     # ── 终态回调 ─────────────────────────────────────────────────────
+
+    def _prune_orphans_async(self) -> None:
+        """后台触发 playgroup prune：清扫 iv-* 残留容器/匿名卷/registry 残条。
+
+        孤儿来源：被杀 create 链遗留的未注册容器、daemon 重启中断轮的半途
+        资源（reconcile 只销毁台账登记 endpoint，覆盖不到 create 中途）、
+        compose down 失败半途的 32GB 级播种卷（down -v 修复前的存量实测
+        39 卷 ≈570G）。best-effort：CLI 失败仅告警不阻断车道；--max-age
+        3600s 护栏防误杀新建轮的秒龄容器。
+        """
+        repo = self._repo_dir or DEFAULT_PLAYGROUP_REPO_DIR
+
+        def _run() -> None:
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "playgroup", "prune",
+                     "--max-age", "3600"],
+                    cwd=str(repo), capture_output=True, timeout=600.0,
+                    check=False)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self._log("warning",
+                          f"playgroup prune 失败（忽略）: {type(e).__name__}: {e}")
+                return
+            tail = (proc.stdout or b"").decode(
+                "utf-8", errors="replace").strip()[-200:]
+            level = "info" if proc.returncode == 0 else "warning"
+            self._log(level, f"playgroup prune rc={proc.returncode}: {tail}")
+
+        threading.Thread(target=_run, daemon=True, name="iv-prune").start()
 
     def _fire_terminal(self, record: dict) -> None:
         hook = get_terminal_hook()
