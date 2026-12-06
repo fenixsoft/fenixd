@@ -438,6 +438,12 @@ class FileWatcher:
             # 不抛错——「基线推进即事件已成功送达」的回滚安全前提由该时序固化；
             # 改动 _handle_run_change 的推进时序或 broadcast 异常面时须同步复核
             # 此前提，否则 run 增量事件会静默丢失。
+            # _iv_sigs 同样有意豁免回滚（code-review item 0941d97452f4）：与
+            # _log_sigs 同为轻量 refresh 信号通道（iv 变化只广播 refresh，详情
+            # 页节流重拉），_scan_iv 先提交基线再返回、广播在其后，回滚安全
+            # 前提与 _run_base 同构——hub.broadcast 经 conn.send 全容错不抛错，
+            # 基线推进即送达；改动 broadcast 异常面或 _scan_iv 提交时序时须
+            # 同步复核此前提，否则 iv 时间轴增量会静默丢失。
             top_sigs.clear()
             top_sigs.update(prev_top_sigs)
             spec_dirs.clear()
