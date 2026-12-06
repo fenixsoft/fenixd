@@ -889,7 +889,7 @@
 
 ### 可改进
 - **daemon_errors升级面provider链失败误报第二例（5035139b），豁免注册表补全拖延再犯**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：是
   - 影响：两个自进化分析 run 死于 provider 402 后，daemon_errors 升级面（daemon 日志同错误指纹 10 分钟复现 2 次即升级 critical 的探测）把「provider 链失败」误判为 daemon 故障：告警 3117413dbd5e（critical）文案「建议检查根因并重启 daemon」——彼时按建议重启只会硬杀正在跑的复核 run（evo-1795890821）。这是同族第二例（上窗指纹 2bfb500f 同型告警已人工清账），豁免注册表补全建议拖延一窗即再产一条 critical 误导告警。
   - 证据：告警 3117413dbd5e（2026-11-28T18:28:54Z 创建，handled=False）description 原文「fenixd 日志同错误（指纹 5035139b）在 10 分钟窗口内复现 2 次，建议检查根因并重启 daemon」；其源 ERROR 即两条「自进化分析 run 失败：产物文件未写出（CLI 退出异常 Exit code 1）」，而档案实证死因是 deepseek 402 Insufficient Balance、daemon 全程健康（同窗续跑与复核 run 正常收尾）；上窗同族告警 4139fed2e9fe（指纹 2bfb500f）本窗实测已人工清账（handled=True）。
   - 调查评估：在自进化复核车道两个 run 的 provider 失败暴露。已核实事实：告警原文、指纹、源 ERROR 与 402 真实死因（档案尾部）、上窗同族告警清账状态逐一度核。根因：daemon_errors 判据纯形态级（同指纹+频次+间隔），不区分「daemon 自身故障」与「provider 链失败的下游留痕」；admin-ops 域 admin-monitor 能力页已有自愈签名豁免注册表，上窗浪费#1 建议把「model-chain-unavailable 全链冷却」签名加入注册表未落地，本窗新指纹 5035139b 即再犯——同族两例（2bfb500f、5035139b）证实该签名族是高频误报源。结论：确定性可修的注册表边界补全，每拖一窗多产一条 critical 误导告警。
