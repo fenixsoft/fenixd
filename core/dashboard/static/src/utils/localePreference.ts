@@ -7,7 +7,8 @@
 //
 // 偏好三档 `system | zh-CN | en-US`，持久化 localStorage 键 `fenix.locale`
 // （值域即三档字符串）；缺省（无键/非法值）= `system`，跟随浏览器语言并经
-// 归一映射落受支持档（zh 系→zh-CN、en 系→en-US、其余→zh-CN）。// 浏览器语言运行期热变化不实时跟随（跟随档在解析时刻取值——design
+// 归一映射落受支持档（zh 系→zh-CN、en 系→en-US、其余→zh-CN）。
+// 浏览器语言运行期热变化不实时跟随（跟随档在解析时刻取值——design
 // Non-Goals 与主题 matchMedia 监听不同，接受该简化）。
 //
 // **与首帧防闪烁内联脚本同构**（design D2，config/config.ts
@@ -103,8 +104,12 @@ export function resolveBrowserLocale(
 }
 
 /** 偏好档 → 生效档：嵌入态宿主档优先（i18n 宿主跟随轮：宿主显式语言覆盖
- * 本地偏好，不污染 fenix.locale/umi_locale 独立存储——themePreference
- * hostScheme 同构语义）；宿主未广播（bridge 不支持/未就绪）时回退既有链：
+ * 本地偏好——themePreference hostScheme 同构语义）。隔离边界如实口径
+ * （code-review item 3362f32b4301）：fenix.locale 独立偏好键宿主跟随全程
+ * 不读写；但生效档经 applyLocale→umi setLocale 应用，umi locale 插件会同步
+ * 持久化 umi_locale 键（宿主档残留）——独立访问时首帧防闪烁脚本先于 umi
+ * 插件初始化按独立偏好重写/清除该键，残留不影响独立会话生效档，属已知
+ * 行为而非隔离缺陷。宿主未广播（bridge 不支持/未就绪）时回退既有链：
  * 显式档直落；`system` 档按当前浏览器语言归一。 */
 export function resolveTarget(preference: LocalePreference): ResolvedLocale {
   if (hostLocale !== null) return hostLocale;
