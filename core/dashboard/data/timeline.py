@@ -153,6 +153,7 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
             if isinstance(view.get("progress"), dict)
             else {"done": 0, "total": 0},
             "status": str(view.get("status") or ""),
+            "phase": str(view.get("phase") or ""),
             "gate": bool(view.get("gate")),
             "scenario_source": str(view.get("scenario_source") or ""),
             "reason": str(view.get("reason") or ""),

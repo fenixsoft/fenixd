@@ -2368,6 +2368,7 @@ export const enOverrides: Record<string, string> = {
   'projects.timeline.iv.viewRecord': 'View integration verify',
   'projects.iv.inline.fullView': 'Open full view',
   'projects.iv.inline.starting': 'Container booting — live view appears when ready',
+  'projects.iv.phase.creating': 'Container provisioning (~5-15 min on HDD) — live view connects when ready',
   'projects.iv.scenarios.title': 'Integration scenarios (executed one by one by the Agent lane)',
   'projects.iv.scenarios.empty': 'No declared scenarios this round (deliverables smoke run)',
   'projects.iv.scenario.status.pass': 'Passed',

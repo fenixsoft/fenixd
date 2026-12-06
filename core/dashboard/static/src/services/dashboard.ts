@@ -3956,6 +3956,7 @@ export interface IvRound {
   round: number;
   trigger: string;
   status: 'queued' | 'running' | 'passed' | 'failed' | 'stopped' | string;
+  phase?: string;
   endpoint: string;
   expected_endpoint?: string;
   endpoint_mapped?: boolean;

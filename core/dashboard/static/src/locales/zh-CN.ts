@@ -2391,6 +2391,7 @@ const zhCN = {
   'projects.timeline.iv.viewRecord': '查看集成验证过程',
   'projects.iv.inline.fullView': '打开完整视图',
   'projects.iv.inline.starting': '容器启动中，画面就绪后自动显示',
+  'projects.iv.phase.creating': '容器创建中 · 磁盘播种约 5-15 分钟，完成后自动接入实况',
   'projects.iv.scenarios.title': '集成场景清单（Agent 车道逐项执行）',
   'projects.iv.scenarios.empty': '本轮无声明场景（按交付物冒烟执行）',
   'projects.iv.scenario.status.pass': '通过',

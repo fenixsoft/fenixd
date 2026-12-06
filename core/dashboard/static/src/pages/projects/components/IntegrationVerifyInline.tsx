@@ -8,19 +8,21 @@
 // 数据零请求：endpoint 直接取时间轴 item（timeline.py 节点构造已做
 // endpoint || expected_endpoint 归并，运行中未映射轮也有端点可示）；
 // 完整数据（场景判词/日志尾读/终止与重发起操作）在弹窗副入口。
-import { Button, Tag, Typography, theme } from 'antd';
+import { Button, Spin, Tag, Typography, theme } from 'antd';
 import { useEffect, useState } from 'react';
 import { useIntl } from '@umijs/max';
 
 export default function IntegrationVerifyInline({
   endpoint,
   status,
+  phase,
   spec,
   roundNo,
   onOpenFull,
 }: {
   endpoint: string;
   status: string;
+  phase?: string;
   spec: string;
   roundNo: number;
   onOpenFull: () => void;
@@ -28,6 +30,7 @@ export default function IntegrationVerifyInline({
   const intl = useIntl();
   const { token } = theme.useToken();
   const isActive = status === 'queued' || status === 'running';
+  const creating = isActive && phase === 'creating';
   // 自愈刷新（isActive 限 15s 一跳）：容器 create 尾段端点尚未注册时 viewer
   // 反代返回 not registered 文案，画面就绪后无需手动收起重开即自动出画
   const [tick, setTick] = useState(0);
@@ -52,7 +55,14 @@ export default function IntegrationVerifyInline({
         padding: 8,
       }}
     >
-      {isActive ? (
+      {creating ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 0' }}>
+          <Spin size="small" />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {intl.formatMessage({ id: 'projects.iv.phase.creating' })}
+          </Typography.Text>
+        </div>
+      ) : isActive ? (
         endpoint ? (
           <>
             <iframe

@@ -147,6 +147,7 @@ class FileWatcher:
         self._last_summaries = {}  # project path -> {spec_name: summary dict}（增量 diff 基线）
         self._run_base = {}  # (project path, run_id) -> {"size": int, "status": str}
         self._log_sigs = {}  # project path -> {log_path: (mtime_ns, size)}
+        self._iv_sigs = {}  # project path -> {spec: signature}（集成验证台账，_scan_iv）
         # project path -> 上次扫描失败告警时刻（monotonic 秒；缺键 = 从未告警，
         # 首条失败即时留痕，此后 5 分钟节流）
         self._proj_scan_warn = {}
@@ -378,6 +379,10 @@ class FileWatcher:
             # run 产物：小集合逐文件 size 比对（增量推送基线）
             run_changed = self._scan_runs(proot)
 
+            # 集成验证台账（用户指令 m02998）：轮创建/phase/进度变化即时广播，
+            # 时间轴节点不再等 30s 心跳
+            iv_changed = self._scan_iv(proot)
+
             # ── 第二级：spec 目录级签名（每轮 O(N) 目录 stat，不做文件级） ──
             spec_dir_changed, spec_removed = self._scan_spec_dirs(proot)
 
@@ -386,6 +391,9 @@ class FileWatcher:
             cur = None
             if state_changed or vp_changed or spec_dir_changed or spec_removed:
                 cur = self._handle_state_change(name, proot, removed=spec_removed)
+            #   集成验证台账变化 → refresh（详情页节流重拉，时间轴节点即时上屏）
+            if iv_changed:
+                self.hub.broadcast({"type": "refresh"})
             #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）
             elif logs_changed:
                 self.hub.broadcast(
@@ -592,6 +600,49 @@ class FileWatcher:
         for k in [k for k in self._run_base if k[0] == proot.as_posix() and k[1] not in active]:
             del self._run_base[k]
         return run_changed
+
+    def _scan_iv(self, proot: Path) -> bool:
+        """集成验证轮台账（.fenix/iv/**）签名比对；任一变化返回 True。
+
+        用户指令（2026-12-06 m02998 追加）：触发集成验证后时间轴节点必须
+        即时出现——车道台账（轮创建/phase 推进/progress.jsonl 追加）不在
+        既有数据源集合内，变化只能靠 30s 心跳兜底才上屏。两级轻指纹：
+        .fenix/iv 顶层 + 每 spec 子目录（原子替换更新目录 mtime，可捕获
+        轮创建/台账更新）；spec 目录内逐文件签名捕获 progress.jsonl 追加
+        （append 不更新目录 mtime）。iv 树有界（每 spec 轮次数十个文件），
+        每秒 stat 成本可忽略。变化广播 refresh（详情页 500ms 节流重拉 +
+        ETag，时间轴节点/phase 即时上屏）。
+        """
+        iv_dir = proot / ".fenix" / "iv"
+        try:
+            if not iv_dir.is_dir():
+                # 整目录缺失 = 本项目无集成验证轮：清基线（口径同 _scan_logs
+                # 的目录消失分支），恢复后按新增处理
+                if self._iv_sigs.pop(proot.as_posix(), None) is not None:
+                    return True
+                return False
+            sigs = {}
+            for spec_d in sorted(iv_dir.iterdir()):
+                if not spec_d.is_dir():
+                    sigs[spec_d.name] = _dir_sig(spec_d)
+                    continue
+                inner = [_dir_sig(spec_d)]
+                for f in sorted(spec_d.iterdir()):
+                    fsig = _file_sig(f)
+                    inner.append((f.name, fsig))
+                sigs[spec_d.name] = tuple(inner)
+        except OSError as e:
+            self._warn_throttled(
+                self._proj_scan_warn, proot.as_posix(),
+                "dashboard watcher 扫描项目 %s 集成验证台账失败，跳过本轮比对: %s: %s",
+                proot, type(e).__name__, e,
+            )
+            return False
+        key = proot.as_posix()
+        if sigs != self._iv_sigs.get(key):
+            self._iv_sigs[key] = sigs
+            return True
+        return False
 
     def _scan_logs(self, proot: Path) -> bool:
         """fenixd*.log 文件签名比对；任一变化（追加/轮转）返回 True。"""

@@ -262,6 +262,7 @@ def create_round(
         "round": round_no,
         "trigger": str(trigger or TRIGGER_DONE_APPEND),
         "status": ROUND_QUEUED,
+        "phase": "queued",
         "endpoint": "",
         "expected_endpoint": expected_endpoint(spec, round_no),
         "endpoint_mapped": False,
@@ -401,6 +402,9 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
     record = read_round(project_root, spec, round_no)
     if record is None:
         return None
+    # phase 缺省回填（旧台账无 phase 字段）：running 视为 agent（场景执行），
+    # 其余按 status 对应初值——前端 phase 文案不因旧数据空转
+    record.setdefault("phase", "agent" if record.get("status") == ROUND_RUNNING else "queued")
     live = read_progress_lines(project_root, spec, round_no)
     if live:
         record["verdicts"] = live
@@ -1129,7 +1133,10 @@ class IntegrationVerifyLane:
     # ── 执行线程 ─────────────────────────────────────────────────────
 
     def _launch(self, spec: str, round_no: int) -> None:
-        update_round(self.project_root, spec, round_no, {"status": ROUND_RUNNING})
+        # phase=creating（用户指令 m02998）：容器播种/引导可达 5-15 分钟
+        # （HDD init 整拷），时间轴节点在此阶段即显示创建进度而非空转
+        update_round(self.project_root, spec, round_no,
+                     {"status": ROUND_RUNNING, "phase": "creating"})
         t = threading.Thread(
             target=self._execute, args=(spec, round_no),
             name=f"iv-{spec}-{round_no}", daemon=True,
@@ -1173,6 +1180,7 @@ class IntegrationVerifyLane:
         mapped = endpoint != record.get("expected_endpoint")
         update_round(self.project_root, spec, round_no, {
             "endpoint": endpoint, "endpoint_mapped": mapped,
+            "phase": "agent",
         })
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)

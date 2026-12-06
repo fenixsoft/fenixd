@@ -687,7 +687,9 @@ function IntegrationVerifyNode({
             trailColor={token.colorBorderSecondary}
           />
           <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
-            {intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
+            {isActive && item.phase === 'creating'
+              ? intl.formatMessage({ id: 'projects.iv.phase.creating' })
+              : intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
           </div>
         </div>
       )}
@@ -718,6 +720,7 @@ function IntegrationVerifyNode({
                 <IntegrationVerifyInline
                   endpoint={item.endpoint || ''}
                   status={status}
+                  phase={item.phase || ''}
                   spec={spec}
                   roundNo={roundNo}
                   onOpenFull={() => onOpen(item)}
