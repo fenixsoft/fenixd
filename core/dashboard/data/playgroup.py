@@ -30,7 +30,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-# describe 子进程超时（design D1：5s 窗口；超时即按未安装处理，不重试）
+# describe 子进程超时（design D1；提额后 30s，依据见下）；超时即按未安装处理，不重试
 DESCRIBE_TIMEOUT_SECONDS = 30.0
 # 30s 预算依据（round 11 实证）：describe 默认深探测对每个不可达端点付
 # ~3s TCP 超时（playgroup/endpoint.py tcp_probe timeout=3.0），physical 与
@@ -44,8 +44,9 @@ DEFAULT_LOG_TAIL_LIMIT = 50
 # 日志尾读窗口字节上限：JSONL 为操作流水（单行 KB 级），2MB 窗口足以覆盖
 # 默认 50 条 + 大量坏行扫描余量，同时为超大历史文件兜住内存与读取耗时
 _LOG_TAIL_WINDOW_BYTES = 2 * 1024 * 1024
-# 日志条目字符串字段截断上限（载荷卫生）：JSONL 的 args/result 可能携带大段
-# 命令输出；时间线只做摘要展示，原文完整性由 JSONL 文件本体承担（只读不动）
+# 日志条目字段截断上限（载荷卫生）：JSONL 的 args/result 可能携带大段命令
+# 输出（常为 list/dict，超限时先序列化为字符串再截断）；时间线只做摘要展示，
+# 原文完整性由 JSONL 文件本体承担（只读不动）
 _LOG_FIELD_TRUNC = 600
 # 日志条目透传字段白名单：JSONL 由对方仓写入，未来新增字段（可能含敏感面）
 # 不自动透传进 dashboard API
@@ -283,14 +284,24 @@ def get_viewer_target(endpoint: str, home=None) -> "dict | None":
 # ── JSONL 操作日志尾读（design D4，纯只读）────────────────────────────
 
 def _sanitize_log_entry(entry: dict) -> dict:
-    """JSONL 条目 → 白名单字段 + 长字符串截断（载荷卫生，见模块头注记）。"""
+    """JSONL 条目 → 白名单字段 + 超长值截断（载荷卫生，见模块头注记）。"""
     out: dict = {}
     for key in _LOG_ENTRY_FIELDS:
         if key not in entry:
             continue
         value = entry[key]
-        if isinstance(value, str) and len(value) > _LOG_FIELD_TRUNC:
-            value = value[:_LOG_FIELD_TRUNC] + f"…(+{len(value) - _LOG_FIELD_TRUNC} 字符)"
+        if isinstance(value, str):
+            text = value
+        else:
+            # 结构化值（args/result 常为 list/dict）序列化后按同一上限测长，
+            # 超限才替换为截断串（短值如 duration_ms 保持原类型透传）；
+            # 序列化失败兜底 str()
+            try:
+                text = json.dumps(value, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                text = str(value)
+        if len(text) > _LOG_FIELD_TRUNC:
+            value = text[:_LOG_FIELD_TRUNC] + f"…(+{len(text) - _LOG_FIELD_TRUNC} 字符)"
         out[key] = value
     return out
 
@@ -313,8 +324,14 @@ def read_log_tail(endpoint: str, home=None, limit: int = DEFAULT_LOG_TAIL_LIMIT)
     endpoint = str(endpoint or "")
     empty = {"endpoint": endpoint, "entries": [], "skipped": 0, "file_found": False}
     # 防穿越初筛（路由层还有 charset 白名单 + resolve 归属校验双保险）：
-    # 端点名不允许路径分隔符与相对段字面量
-    if not endpoint or "/" in endpoint or "\\" in endpoint or endpoint in (".", ".."):
+    # 端点名不允许路径分隔符、空字节与相对段字面量
+    if (
+        not endpoint
+        or "/" in endpoint
+        or "\\" in endpoint
+        or endpoint in (".", "..")
+        or "\x00" in endpoint
+    ):
         return empty
     logs_dir = _resolve_playgroup_home(home) / "logs"
     p = logs_dir / f"{endpoint}.jsonl"

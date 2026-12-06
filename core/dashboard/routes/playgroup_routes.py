@@ -68,7 +68,7 @@ class H19PlaygroupRoutesMixin:
         endpoint = str(endpoint or "")
         if (
             not endpoint
-            or not PLAYGROUP_ENDPOINT_RE.match(endpoint)
+            or not re.fullmatch(PLAYGROUP_ENDPOINT_RE, endpoint)
             or endpoint in (".", "..")
         ):
             self._error(400, "invalid playgroup endpoint")
@@ -104,7 +104,7 @@ class H19PlaygroupRoutesMixin:
         endpoint = str(endpoint or "")
         if (
             not endpoint
-            or not PLAYGROUP_ENDPOINT_RE.match(endpoint)
+            or not re.fullmatch(PLAYGROUP_ENDPOINT_RE, endpoint)
             or endpoint in (".", "..")
         ):
             self._error(400, "invalid playgroup endpoint")

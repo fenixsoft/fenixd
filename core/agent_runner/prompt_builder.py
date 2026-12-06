@@ -1097,8 +1097,11 @@ class PromptBuilder:
                 continue
             rid = f.get("rule_id") or "?"
             sev = f.get("severity") or "?"
-            msg = f.get("message") or ""
-            ev = f.get("evidence") or ""
+            # message/evidence 过 _bounded_evidence 单源截断（code-review item
+            # 2eb8a336d5f5，与 verdict 缓存/ocr findings 注入口径同族）：检出的
+            # evidence 类自由文本写侧无机械上限，病理肥大条目不得撑爆 prompt。
+            msg = _bounded_evidence(_str_field(f.get("message")))
+            ev = _bounded_evidence(_str_field(f.get("evidence")))
             lines.append(f"- `{rid}` [{sev}]: {msg}" + (f"\n  evidence: {ev}" if ev else ""))
         lines += [
             "",
@@ -2815,12 +2818,17 @@ class PromptBuilder:
         if not legacy:
             return ""
         path = legacy.get("path", "")
-        branch = legacy.get("branch", "")
+        branch = legacy.get("branch") or ""
+        # None 值防御（code-review item 3d209a1b2914，与 _recovery_resume_note
+        # 的 ``rec.get("branch") or ""`` 同口径）：.get 缺省值仅在键缺席时生效，
+        # 键在值为 None 时按字面渲染会产出无法对账的 `None` 分支名继承指令；
+        # 为空时以「（分支未登记）」占位渲染（与「条目缺场景标识」回退形态一致）。
+        branch_disp = branch or "（分支未登记）"
         if path:
             location = (
                 f"### 遗产位置\n"
                 f"- 路径（只读参考，绝对路径）: `{path}`\n"
-                f"- 分支名: `{branch}`\n\n"
+                f"- 分支名: `{branch_disp}`\n\n"
                 f"### 脏文件快照（git status --short，继承自上轮未完成的工作）\n"
                 f"```\n{self._legacy_dirty_snapshot(path)}\n```\n\n"
             )
@@ -2831,7 +2839,7 @@ class PromptBuilder:
         else:
             location = (
                 f"### 遗产位置\n"
-                f"- 分支名: `{branch}`（worktree 已按成功收工清理，仅分支留存完整"
+                f"- 分支名: `{branch_disp}`（worktree 已按成功收工清理，仅分支留存完整"
                 f"已提交成果）\n\n"
                 f"### 分支提交快照（相对基线分支的新增提交，git log --oneline）\n"
                 f"```\n{self._legacy_branch_snapshot(branch)}\n```\n\n"
@@ -2857,15 +2865,15 @@ class PromptBuilder:
             f"inspect 遗产后，自行决定：\n"
             f"1. **收编 (salvage)**：若遗产中的成果有价值，把对应内容引入你自己的"
             f" worktree（worktree 模式：复制文件内容并适配后提交；仅分支模式："
-            f"`git cherry-pick <commit>` 或 `git checkout {branch} -- <path>`）、"
+            f"`git cherry-pick <commit>` 或 `git checkout {branch_disp} -- <path>`）、"
             f"适配后提交，并在提交信息中注明来源分支，格式：\n"
-            f"   `[fenix] {spec_name}: <改动> (salvaged from {branch})`\n"
+            f"   `[fenix] {spec_name}: <改动> (salvaged from {branch_disp})`\n"
             f"   ——便于事后溯源，且验证链会照常全量验收你的产出（收编不豁免测试）。\n"
             f"2. **弃用 (discard)**：若遗产为破碎半成品或不值收编，从你自己的干净状态重做，"
             f"并在最终产出说明中注明弃用理由（无强制格式，一句话即可）。\n\n"
             f"### 响应格式要求\n"
             f"在你的任务书响应中明确声明本次选择了哪条路径：\n"
-            f"- 收编：列出你从遗产移植的文件与其来源分支 `{branch}`；\n"
+            f"- 收编：列出你从遗产移植的文件与其来源分支 `{branch_disp}`；\n"
             f"- 弃用：简述弃用理由。\n"
             f"若未使用遗产（首次实现 / 遗产已被兜底回收），本段不会出现，正常实现即可。\n"
         )
@@ -3289,8 +3297,12 @@ class PromptBuilder:
                     )
                     for d in derived:
                         if isinstance(d, dict):
+                            # 逐条 JSON 注入过 _bounded_evidence 单源截断
+                            # （code-review item 2eb8a336d5f5，同族注入口径）
                             lines.append(
-                                "      - " + json.dumps(d, ensure_ascii=False) + "\n"
+                                "      - "
+                                + _bounded_evidence(json.dumps(d, ensure_ascii=False))
+                                + "\n"
                             )
         lines.append(
             "- ⚠️ report.json 中已存在的 classification/evidence（上一轮残留）"
@@ -3366,9 +3378,17 @@ class PromptBuilder:
             if not isinstance(sc, dict):
                 continue
             sid = sc.get("scenario_id") or "?"
-            ffs = sc.get("first_failed_step") or ""
+            # 归因素材过 _bounded_evidence 单源截断（code-review item
+            # 2eb8a336d5f5，同族注入口径）：first_failed_step/断言 label 源于
+            # 裁决自由文本，病理肥大条目不得撑爆 judge prompt。
+            ffs = _bounded_evidence(_str_field(sc.get("first_failed_step")))
             step_no = sc.get("failed_step_number") or ""
-            labels = "、".join(str(s) for s in (sc.get("assertion_labels") or [])) or "（无）"
+            labels = (
+                _bounded_evidence(
+                    "、".join(str(s) for s in (sc.get("assertion_labels") or []))
+                )
+                or "（无）"
+            )
             lines.append(
                 f"  - `{sid}`（classification={_str_field(sc.get('classification')) or '?'}，"
                 f"status={_str_field(sc.get('status')) or '?'}）:\n"
@@ -3719,9 +3739,11 @@ class PromptBuilder:
         for f in findings:
             if not isinstance(f, dict):
                 continue
+            # message 过 _bounded_evidence 单源截断（code-review item
+            # 2eb8a336d5f5，同族注入口径）
             lines.append(
                 f"- `{f.get('scenario_id')}` [{f.get('rule_id')} "
-                f"{f.get('location')}]: {f.get('message')}"
+                f"{f.get('location')}]: {_bounded_evidence(_str_field(f.get('message')))}"
             )
         lines += [
             "",
@@ -3766,10 +3788,13 @@ class PromptBuilder:
         counts = data.get("counts") or {}
         if not isinstance(counts, dict):
             counts = {}
-        failed_ids = data.get("failed_ids") or []
-        if not isinstance(failed_ids, list) or not failed_ids:
+        # 清单经 _str_id_list 归一（code-review item 461ea5a824be，与
+        # _requeue_manifest_section 同族口径）：非 list 作废回空、滤 falsy，
+        # null/空串场景 id 不再以字面 None/空段渲染进 judge 强制修复清单。
+        requeue_ids = _str_id_list(data.get("failed_ids"))
+        if not requeue_ids:
             return ""
-        id_line = "、".join(str(s) for s in failed_ids)
+        id_line = "、".join(requeue_ids)
         counts_txt = (
             "、".join(f"{k}={v}" for k, v in counts.items()) if counts else "全 test-defect"
         )

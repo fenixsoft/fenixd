@@ -81,6 +81,7 @@ class H15ProjectFilesRoutesMixin:
         # 兜底（BrokenPipeError 静默、其余留痕且不再写 500）——对齐
         # _stream_file_response 口径（BrokenPipeError 上抛、仅探测/读取捕 OSError）。
         not_found = False
+        payload = None
         try:
             if relpath != "":
                 # 集合校验（containment 双保险之外的第二道，design D3）：
@@ -96,6 +97,14 @@ class H15ProjectFilesRoutesMixin:
             if not not_found and not abs_path.is_dir():
                 # 文件路径不经列表通道（notes.txt 等）——集合内文件同样 404
                 not_found = True
+            if not not_found:
+                # 正式取数与预检同窗容错（code-review item 110ebdb5e191）：
+                # list_directory 首行会再次 visible_files(root)，预检与正式
+                # 读取之间存在同一失败类第二窗口（EACCES/EIO、并发删除竞态），
+                # 取数 OSError 与预检同口径降级 404（对齐本端点 docstring
+                # 「探测失败按缺失降级，不 500」契约）。_json 写出仍在 try 外：
+                # 写出阶段 OSError 不得折叠成缺失再写第二响应（上方注释契约）
+                payload = list_directory(root, relpath)
         except OSError:
             # containment 通过后的探测竞态/权限抖动（EACCES/EIO、并发删除）：
             # 探测失败按缺失降级，不 500、不外泄路径细节（对齐 content
@@ -104,7 +113,7 @@ class H15ProjectFilesRoutesMixin:
         if not_found:
             self._error(404, "path not found")
             return
-        self._json(list_directory(root, relpath))
+        self._json(payload)
 
     def _api_project_files_content(self, query):
         """GET /api/project-files/content?project=<name>&path=<relpath>

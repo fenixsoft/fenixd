@@ -677,7 +677,16 @@ class H2ProjectRoutesMixin:
         # c6597d26ac7c 钉住的双档契约
         name = query.get("project", [None])[0]
         if not name:
-            self._error(400, "缺少 project 参数")
+            # add-framework-i18n-zh-en：文案经消息目录（code-review item
+            # 4df8620b3280，key/context 用法对齐 _project_query_or_error 同
+            # 语义分支）；400 状态码与下方 unknown project 分档契约
+            # （c6597d26ac7c）不变
+            self._error(
+                400,
+                "缺少 project 参数（项目简介生成为项目级文件）",
+                key="error.project_missing_context",
+                context="项目简介生成",
+            )
             return
         project = self._project_from_query(query)
         if project is None:

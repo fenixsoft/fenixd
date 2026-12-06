@@ -33,6 +33,13 @@ export default function ToolCard({ message }: { message: ChatMessage }) {
   const resultText = useMemo(() => resultContentToText(message.toolResult), [message.toolResult]);
   const resultTruncated = resultText.length > RESULT_RENDER_LIMIT;
   const resultShown = resultTruncated ? resultText.slice(0, RESULT_RENDER_LIMIT) : resultText;
+  // 输入正文同上限口径（code-review item b78f32013202）：Write/Edit 的
+  // content/file_path 输入与大文本 Bash command 经 prettyJson 序列化后同样
+  // 可达数十万字符，与结果区共用 RESULT_RENDER_LIMIT 截断，标题行同款
+  // 长度标注（截断口径单侧不对称会保留同型同步布局卡顿）。
+  const inputText = useMemo(() => prettyJson(parsedInput), [parsedInput]);
+  const inputTruncated = inputText.length > RESULT_RENDER_LIMIT;
+  const inputShown = inputTruncated ? inputText.slice(0, RESULT_RENDER_LIMIT) : inputText;
 
   return (
     <div className="px-3 py-0.5">
@@ -85,9 +92,18 @@ export default function ToolCard({ message }: { message: ChatMessage }) {
             <div className="overflow-hidden rounded-lg border border-border bg-muted/50">
               <div className="px-3 pt-2 text-[10px] font-medium text-muted-foreground">
                 {intl.formatMessage({ id: 'claudeMsg.toolCard.inputLabel' })}
+                {inputTruncated && (
+                  <span className="font-normal">
+                    {' '}
+                    {intl.formatMessage(
+                      { id: 'claudeMsg.toolCard.resultTruncated' },
+                      { count: inputText.length },
+                    )}
+                  </span>
+                )}
               </div>
               <pre className="overflow-x-auto p-3 text-xs leading-relaxed">
-                <code className="whitespace-pre font-mono text-foreground">{prettyJson(parsedInput)}</code>
+                <code className="whitespace-pre font-mono text-foreground">{inputShown}</code>
               </pre>
             </div>
           )}

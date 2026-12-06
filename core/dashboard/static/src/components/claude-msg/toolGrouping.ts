@@ -231,6 +231,15 @@ export function toolIcon(toolName: string): string {
   return TOOL_ICONS[toolName] || toolName.slice(0, 1).toUpperCase();
 }
 
+// 组头类图标单源（code-review item 30c470894be5）：从 TOOL_ICONS 对应工具项
+// 取值，ToolGroupContainer 组头类图标不再本地复制字面量——未来调整某工具
+// 图标时卡片与同类组头恒同步，头注释「与 ToolCard 共源」的声明成立。
+export const TOOL_CLASS_ICONS: Record<ToolClass, string> = {
+  read: TOOL_ICONS.Read,
+  bash: TOOL_ICONS.Bash,
+  edit: TOOL_ICONS.Edit,
+};
+
 // 同组判定：同类（read/bash/edit）连续即可成组；类外工具沿用同名连续
 function sameGrouping(firstToolName: string, firstClass: ToolClass | null, candidate: ChatMessage & { toolName: string }): boolean {
   if (firstClass != null) {

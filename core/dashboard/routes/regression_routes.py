@@ -1061,9 +1061,26 @@ class H12RegressionRoutesMixin:
                 and contract_after is None
                 and _probe_is_file(proot / ".fenix" / "verify.yaml")
             )
+            # 删除形态对称检测（item 98ccd9c45c1e）：起草前契约有效（即
+            # contract 非 None，full_contract=False）而起草后 verify.yaml 整个
+            # 消失，与「写坏」（518fe776d2bd）同一威胁模型——违反边界的起草
+            # 进程销毁了既有有效契约。判据不含 full_contract=True 场景（起草前
+            # 本无契约，起草后盘上无文件是合法 no_test_system 结案），不误伤
+            # 常规仅补段路径。
+            pre_contract_deleted = (
+                not full_contract
+                and contract_after is None
+                and not _probe_is_file(proot / ".fenix" / "verify.yaml")
+            )
             if pre_contract_broken:
                 logger.warning(
                     f"仅补段起草后 verify.yaml 不可解析，既有契约文件被写坏"
+                    f"（project={project['name']}，marker={marker!r}）；"
+                    f"stdout 尾部: {stdout_tail[-400:]}",
+                )
+            elif pre_contract_deleted:
+                logger.warning(
+                    f"仅补段起草后既有 verify.yaml 文件消失，契约文件被起草进程删除"
                     f"（project={project['name']}，marker={marker!r}）；"
                     f"stdout 尾部: {stdout_tail[-400:]}",
                 )
@@ -1080,6 +1097,9 @@ class H12RegressionRoutesMixin:
                         "AI 生成未成功：既有 .fenix/verify.yaml 被本轮起草改坏为不可解析"
                         "（可重试，将走整契约路径重写以恢复），可查看服务端日志"
                         if pre_contract_broken
+                        else "AI 生成未成功：既有 .fenix/verify.yaml 文件被本轮起草删除"
+                        "（可经 git 恢复原文件，或重试——将走整契约路径重建），可查看服务端日志"
+                        if pre_contract_deleted
                         else "AI 生成未成功：regression 段未通过自证落位，可重试或查看服务端日志"
                     ),
                 }

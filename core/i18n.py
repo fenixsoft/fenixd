@@ -143,6 +143,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "zh": "item_ids 不能为空",
         "en": "item_ids must not be empty",
     },
+    "error.start_after_invalid": {
+        "zh": "start_after 非法 ISO8601: {value}",
+        "en": "Invalid ISO8601 start_after: {value}",
+    },
     "error.fix_spec_failed": {
         "zh": "生成修复 SPEC 失败（详见服务端日志）",
         "en": "Failed to generate the fix SPEC (see server logs)",

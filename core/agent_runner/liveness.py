@@ -1734,7 +1734,13 @@ class LivenessSupervisor:
         """
         from core.config import ConfigLoader
 
-        return ConfigLoader.judge_timeout_seconds(self._pm.config)
+        # 缺 config 防御（code-review item d35afe52f975）：测试/最小门面可能未
+        # 暴露 config 属性，直取抛 AttributeError 沿监督判定主路径冒泡、被误归
+        # 因为 run thread crashed；getattr 与 _supervision_deadline_action 内
+        # ``cfg = getattr(self._pm, "config", None)`` 同口径（judge_timeout_
+        # seconds 对 None/非 dict 经 normalize_timeout_overrides 回退缺省）。
+        return ConfigLoader.judge_timeout_seconds(
+            getattr(self._pm, "config", None))
 
     def _supervision_settings(self) -> dict:
         """超时监督配置（D3）：canonical ``agents.timeout_supervision``，回退旧顶层键。
@@ -1753,7 +1759,12 @@ class LivenessSupervisor:
         """
         from core.config import ConfigLoader
 
-        return ConfigLoader.supervision_settings(self._pm.config)
+        # 缺 config 防御（code-review item d35afe52f975，与上方 judge timeout
+        # 取数点同口径）：ConfigLoader.supervision_settings 对 None/非 dict config
+        # 经 _supervision_segment isinstance 守卫回退 SUPERVISION_DEFAULTS，
+        # 正常配置行为零变化。
+        return ConfigLoader.supervision_settings(
+            getattr(self._pm, "config", None))
 
     def _output_zero_growth_seconds(self, task_id: str, size, now: float, mtime) -> float | None:
         """跨采样记忆输出文件 size，返回已零增长秒数（1.5）。

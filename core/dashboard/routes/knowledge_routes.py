@@ -113,10 +113,14 @@ def _safe_knowledge_file(proot: Path, rel: str) -> Path | None:
         return None
     kroot = (proot / KNOWLEDGE_DIR).resolve()
     try:
-        # resolve 自身对含 NUL 字节的 rel 抛 ValueError，与越界共用同一拒绝分支（恒 400）
+        # resolve 对含 NUL 字节的 rel 抛 ValueError；符号链接环抛 RuntimeError
+        # （3.13 前不并入 ValueError/OSError），个别平台/挂载形态还可能抛
+        # OSError——容错清单对齐 registry._norm 同一 resolve 调用面
+        # （code-review item cef7a6bf0ee3），与越界共用同一拒绝分支
+        # （恒 400，不泄露存在性）
         resolved = (kroot / rel).resolve()
         resolved.relative_to(kroot)
-    except ValueError:
+    except (ValueError, OSError, RuntimeError):
         return None
     return resolved
 
