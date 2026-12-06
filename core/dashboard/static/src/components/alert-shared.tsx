@@ -197,7 +197,9 @@ export const SIGNAL_TYPE_LABEL: Record<string, string> = {
  */
 export function signalTypeLabel(code?: string | null): string {
   if (!code) return '—';
-  return SIGNAL_TYPE_LABEL[code] || code;
+  // code-review item 427f0472b543：自有键判定，防未知 code 沿原型链命中
+  // constructor/toString 等继承键被当作标签返回；先例同 services/dashboard.ts。
+  return Object.hasOwn(SIGNAL_TYPE_LABEL, code) ? SIGNAL_TYPE_LABEL[code] : code;
 }
 
 /**
