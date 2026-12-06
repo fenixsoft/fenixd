@@ -190,6 +190,20 @@ export default function IntegrationVerifyModal({
     }
   }, [project, spec, roundNo]);
 
+  // 跨轮次切换清态（code-review item 69ed161def70，口径同 ArchitectureTab
+  // b015dc9cde42 / CodeFixProgressCard 1d0b747da6b2）：弹窗随 detail.tsx 常驻
+  // 挂载（仅 open/round 受控），data 只在 load 响应里写入——先后打开不同轮次
+  // 时上一轮终态/日志快照滞留到新轮首拉返回（标题写新轮次却挂旧轮状态 Tag、
+  // 误显终止/重新发起按钮），新轮首拉持续失败时（catch 静默保留快照）旧帧
+  // 无限期滞留。对 roundNo 专门 effect 清空 data/logs，回落 running 缺省形态
+  // 直至新轮数据到达。声明序在轮询 effect 之前：roundNo 变化时清空先于新
+  // 轮询首拉执行，不会误清新轮刚取到的快照；同一轮次重开不消态（快照归属
+  // 轮次未变，轮询 effect 因 open 变化重启即刷新）。
+  useEffect(() => {
+    setData(null);
+    setLogs({ entries: [], skipped: 0 });
+  }, [roundNo]);
+
   // 打开即拉一次；活跃轮 3s 轮询（终态停表）；关闭清表。首载失败
   // （dataRef 仍空）也续拉——否则首请求失败后每 tick 都因 status 为
   // undefined 跳过 load，轮询永久停摆在默认 running 形态无法自愈

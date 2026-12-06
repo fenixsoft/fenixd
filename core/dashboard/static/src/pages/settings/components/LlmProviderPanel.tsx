@@ -29,10 +29,17 @@ interface EnvEntry {
 // 无 provider 字段；四项单价允许空，保存时校验）
 interface PriceRowValues {
   model?: string;
-  input_per_million?: number | null;
-  output_per_million?: number | null;
-  cache_read_per_million?: number | null;
-  cache_creation_per_million?: number | null;
+  // 四项单价运行时可为字符串形态：价格 InputNumber 的 parser 返回字符串
+  // （JSX 处 InputNumber<number | string>），form store 可残留空串与 "1.2"
+  // 等字符串——类型声明须与运行时一致，否则 isBlankPriceRow /
+  // beforeValidate 的 `v === ''` 守卫被 tsc 判恒假（TS2367），误导后续维护
+  // 者按 number-only 语义删掉看似恒假的守卫（code-review item
+  // fc413acb0527）。保存链路统一 Number() 收敛（beforeValidate 拦不可解析、
+  // toProviders 落盘前转换），此处不收敛。
+  input_per_million?: number | string | null;
+  output_per_million?: number | string | null;
+  cache_read_per_million?: number | string | null;
+  cache_creation_per_million?: number | string | null;
 }
 
 interface ProviderRowValues extends Partial<LlmProvider> {
