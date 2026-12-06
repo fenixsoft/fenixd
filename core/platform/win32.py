@@ -1270,9 +1270,14 @@ def proc_pids() -> List[str]:
     """全量 pid 枚举（psutil.pids 数字字符串列表；枚举失败异常上抛不吞）。
 
     linux 契约「OSError 上抛不吞」逐位对齐：吞成空表会把「无法枚举」
-    伪装成「无进程」，破坏调用方降级语义。
+    伪装成「无进程」，破坏调用方降级语义。psutil 缺失折算 OSError 上抛
+    （linux 契约类型口径同面）——ImportError 直穿会被只捕 OSError 的跨
+    平台调用方击穿，本函数不设降级路径、但上抛类型与 linux 同一。
     """
-    import psutil
+    try:
+        import psutil
+    except ImportError as e:
+        raise OSError("psutil 缺失：Windows 后端无法枚举进程 pid") from e
     return [str(p) for p in psutil.pids()]
 
 
@@ -1485,7 +1490,13 @@ def is_alive_with_identity(pid: int, identity) -> Optional[bool]:
         # ea0161a9722e，linux 后端同函数收口平移）：裸 list(None) 的
         # TypeError 不穿透三态契约面
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
-    alternatives = [identity] if isinstance(identity, dict) else list(identity)
+    try:
+        alternatives = [identity] if isinstance(identity, dict) else list(identity)
+    except TypeError as e:
+        # 不可迭代占位怪值（int/float 等）list() 抛裸 TypeError：收口进
+        # 三态契约 ValueError 面（与上方 None 收口同文案，linux 后端同构
+        # 点同步收口 c9484b17d167；code-review item dec5b730852c）
+        raise ValueError("identity 须为至少一个锚定字典（或其非空列表）") from e
     if not alternatives:
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
     try:
