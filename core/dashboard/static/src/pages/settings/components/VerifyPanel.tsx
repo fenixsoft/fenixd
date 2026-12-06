@@ -12,7 +12,11 @@ import { useGatedFormPanel } from '../useGatedFormPanel';
 const { Text } = Typography;
 
 // 产物路径逐项前端校验（与后端 validate_build_artifact_paths 同口径，仅为即时报错；
-// 写入权威仍在后端，非法项在 POST /api/config 被 400 拒绝）。
+// 写入权威仍在后端，非法项在 POST /api/config 被 400 拒绝）。判定权威是后端
+// normalize_artifact_patterns 的 kept 集——本规则逐项对齐其全部丢弃规则：空值、
+// 绝对路径、含 '..' 段、以 './' 开头、前缀未以 '/' 结尾、通配以 '/' 结尾、含
+// 内部空路径段或 '.' 段（code-review item fa2f8a07dd9b：原实现缺 './' 前缀、
+// 通配尾斜杠、内部空段/'.' 段四类，前端放行、后端 400，「即时报错」落空）。
 function artifactPathRule(_rule: unknown, value: unknown): Promise<void> {
   const intl = getIntl();
   const v = typeof value === 'string' ? value.trim() : '';
@@ -23,8 +27,26 @@ function artifactPathRule(_rule: unknown, value: unknown): Promise<void> {
   // '..' 子串的合法目录名放行，与后端一致。旧注释误称后端为 `".." in item`
   // 子串判定（code-review item c30b8b2c0662），曾使前端比后端更严。
   if (v.split('/').includes('..')) return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.dotdotSegment' })));
-  if (!v.includes('*') && !v.endsWith('/'))
+  // 以 './' 开头的项丢弃（后端同款规则：git 树内相对路径永不以 './' 开头，
+  // 该形态判定恒假）
+  if (v.startsWith('./')) return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.dotPrefix' })));
+  if (v.includes('*')) {
+    // 通配形态（含 *）：后端额外拒绝以 '/' 结尾（对不带尾斜杠的文件路径
+    // fnmatch 恒不命中）与含内部空路径段或 '.' 段（对 git 树内相对路径恒
+    // 不命中），保存前即时报错
+    if (v.endsWith('/'))
+      return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.globTrailingSlash' })));
+    if (v.split('/').includes('') || v.split('/').includes('.'))
+      return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.pathSegment' })));
+    return Promise.resolve();
+  }
+  // 前缀形态（不含 *）：须以 '/' 结尾；段检查排除尾斜杠产生的末空段
+  // （后端口径 `"" in item[:-1].split("/")` / `"." in item[:-1].split("/")`）
+  if (!v.endsWith('/'))
     return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.prefixFormat' })));
+  const segments = v.slice(0, -1).split('/');
+  if (segments.includes('') || segments.includes('.'))
+    return Promise.reject(new Error(intl.formatMessage({ id: 'settings.verify.artifactPath.pathSegment' })));
   return Promise.resolve();
 }
 

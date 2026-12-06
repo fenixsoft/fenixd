@@ -207,7 +207,7 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
       return;
     }
     // 加载失败态已由上方归属对账覆盖（code-review item e092a8069ea2）：失败路径
-    // 不认领草稿归属（todoDraftOwnerRef 保持 undefined），恒被 165 行守卫拦截；
+    // 不认领草稿归属（todoDraftOwnerRef 保持 undefined），恒被上方归属对账守卫拦截；
     // 「已阻止保存」的用户说明由页面上的 todo-load-error-alert Alert 承担
     savingRef.current = true;
     // 固化提交快照（code-review item d1a83d92adf1）：与下方 saveTodo 载荷读

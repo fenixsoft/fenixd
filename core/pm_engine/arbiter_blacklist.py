@@ -207,10 +207,26 @@ _B5_WORKTREE_PREFIXES = ("impl", "verify", "repair", "judge")
 # 配置感知形态由 _b5_worktree_re 现读 ``worktree.base_dir`` 后 re.escape
 # 拼入（与缺省形态及 .fenix 降级形态恒取并集，配置不替换缺省形态）。
 _B5_WORKTREE_DEFAULT_BASE = ".claude/worktrees"
+# 分隔符归一字符类（正/反斜杠同匹配）+ IGNORECASE：报告动作面由 LLM 撰写，
+# worktree 路径可能以 Windows 反斜杠形态（.claude\worktrees\impl-x）或大小
+# 写异写（.Claude/Worktrees）描述越界写——谓词只认正斜杠字面时静默漏检
+# （B5 是越界写唯一机械防线，漏检方向没有人工兜底；_B5_STATE_RE 同款
+# IGNORECASE 口径，code-review item 70f665b6166d）。
+_B5_PATH_SEP_RE = r"[\\/]"
+
+
+def _b5_base_pattern(base: str) -> str:
+    """base 路径字面 → 正则形态：逐段转义 + 分隔符归一为正/反斜杠字符类。"""
+    return _B5_PATH_SEP_RE.join(
+        re.escape(part) for part in re.split(r"[/\\]", base) if part
+    )
+
+
 _B5_WORKTREE_RE = re.compile(
-    re.escape(_B5_WORKTREE_DEFAULT_BASE) + r"/(?:"
+    _b5_base_pattern(_B5_WORKTREE_DEFAULT_BASE) + _B5_PATH_SEP_RE + r"(?:"
     + "|".join(_B5_WORKTREE_PREFIXES)
     + r")[-_]([\w.\-]+)",
+    re.IGNORECASE,
 )
 
 
@@ -245,10 +261,13 @@ def _b5_worktree_bases(project_root=None) -> List[str]:
 def _b5_worktree_re(project_root=None):
     """配置感知的 B5 worktree 写面谓词（路径根段现读后转义拼入）。"""
     return re.compile(
-        r"(?:" + "|".join(re.escape(b) for b in _b5_worktree_bases(project_root))
-        + r")/(?:"
+        r"(?:" + "|".join(_b5_base_pattern(b) for b in _b5_worktree_bases(project_root))
+        + r")"
+        + _B5_PATH_SEP_RE
+        + r"(?:"
         + "|".join(_B5_WORKTREE_PREFIXES)
         + r")[-_]([\w.\-]+)",
+        re.IGNORECASE,
     )
 # 本 spec worktree 余段边界：目录名契约 = ``<spec>-<纯数字时间戳>``
 # （create() ``f"{prefix}-{spec_name}-{timestamp}"``，ts 恒为

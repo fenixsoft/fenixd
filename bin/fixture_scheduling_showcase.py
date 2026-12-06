@@ -45,9 +45,22 @@ from pathlib import Path
 # `or` 使空字符串视同未设置（code-review item 207417085501）：get 只区分键存在
 # 与否，Path("") 会解析为当前工作目录，reset 将向 cwd 覆写 .fenix/STATE.md、
 # config.yaml 并清空 admin_alerts.json——若在本仓根运行即破坏真实项目状态。
-ROOT = Path(os.environ.get("FENIX_FIXTURE_ROOT") or "/root/scheduling-showcase").expanduser().resolve()
-# 仓内骨架（稳定资产的事实源；路径相对本脚本 → 主树与 worktree 均成立）
-TEMPLATE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "scheduling-showcase"
+# 路径解析收口进 try（item a8bdf2bd8d7d，与同目录 fenix_spec.py / fenix_archive.py /
+# fenix_detect_artifacts.py 的 expanduser 防护对齐）：~ 前缀且 HOME 未设置时
+# expanduser 抛 RuntimeError、含异常字符路径在构造/resolve 阶段抛 ValueError/OSError。
+# 本脚本在模块导入期即执行该解析，裸抛会以 traceback 崩在导入期，--reset/--status
+# 两个入口都拿不到可读错误——失败时输出环境变量名与原始值后以非零码退出。
+try:
+    ROOT = Path(os.environ.get("FENIX_FIXTURE_ROOT") or "/root/scheduling-showcase").expanduser().resolve()
+    # 仓内骨架（稳定资产的事实源；路径相对本脚本 → 主树与 worktree 均成立）
+    TEMPLATE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "scheduling-showcase"
+except (ValueError, OSError, RuntimeError) as e:
+    print(
+        f"夹具根目录无法解析: FENIX_FIXTURE_ROOT="
+        f"{os.environ.get('FENIX_FIXTURE_ROOT')!r}（{type(e).__name__}: {e}）",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 BASELINE_CONFIG = "agents:\n  max_concurrent: 2\n"
 
 # 基线 STATE.md（judge 复现时首提的 git 基线 19faa5c 逐字一致，勿随手改动——

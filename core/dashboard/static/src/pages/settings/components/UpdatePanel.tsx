@@ -280,7 +280,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
           message={intl.formatMessage({ id: 'ops.update.done' }, { version: a.version ?? '' })}
           description={
             <>
-              <div>{intl.formatMessage({ id: 'ops.update.rollbackKept' }, { dir: a.old_dir ? String(a.old_dir).split('/').pop() : '' })}</div>
+              <div>{intl.formatMessage({ id: 'ops.update.rollbackKept' }, { dir: a.old_dir ? String(a.old_dir).split(/[\\/]/).pop() : '' })}</div>
               {a.plugins?.status === 'success' && (
                 <div>{intl.formatMessage({ id: 'ops.update.pluginsUpdated' }, { version: a.plugins.version })}</div>
               )}
@@ -369,7 +369,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
         {pg && (
           <div style={{ marginBottom: 16 }} data-testid="update-download-progress">
             <Progress
-              percent={pg.total != null && pg.percent != null ? pg.percent : 0}
+              percent={pg.percent ?? 0}
               status="active"
               size="small"
             />

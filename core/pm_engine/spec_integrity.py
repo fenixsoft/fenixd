@@ -481,7 +481,13 @@ class SpecIntegrityGate:
             升级），budget_skipped 为本轮因 git 探测预算耗尽未对账的候选
             名清单（保守不清退，下轮对账继续）。
         """
-        now = now or datetime.now(timezone.utc)
+        if now is None:
+            now = datetime.now(timezone.utc)
+        elif now.tzinfo is None:
+            # naive now 与 aware created 直接相减抛 TypeError、从逐条循环
+            # 冒出致整轮幽灵清退失败——与 entry_age_minutes 对 created 的
+            # 归一口径同策略（调用方误传 datetime.now() 形态时入口收口）。
+            now = now.astimezone()
         hits: list = []
         skipped: list = []
         anchored: list = []

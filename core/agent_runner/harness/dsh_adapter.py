@@ -1159,8 +1159,11 @@ class DshAdapter:
             ),
             "cost_usd": cost_val,
             # usage 分支标记随 usage_info 流转（runner _log_run_metrics 按该键
-            # 落 usage_source 指标；available=step_end 求和，unavailable=降级）
-            "usage_source": last.get("usage_source") or "available",
+            # 落 usage_source 指标；available=step_end 求和，unavailable=降级）。
+            # 缺键只可能来自误喂外族（如 claude 形状）result 事件——溯源不明
+            # 按 unavailable 兜底，不冒充「step_end 求和可得」（与同函数内
+            # usage 判型降级、cost 钳制的保守方向一致）
+            "usage_source": last.get("usage_source") or "unavailable",
         }
         return {
             "observed": True,
@@ -1175,7 +1178,7 @@ class DshAdapter:
             "subtype": last.get("subtype") or "",
             "api_error_status": last.get("api_error_status"),
             "result_text": str(last.get("result") or ""),
-            "usage_source": last.get("usage_source") or "available",
+            "usage_source": last.get("usage_source") or "unavailable",
         }
 
     def process_patterns(self) -> List[str]:

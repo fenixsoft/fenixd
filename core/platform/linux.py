@@ -1093,7 +1093,15 @@ def is_alive_with_identity(pid: int, identity) -> Optional[bool]:
         # ea0161a9722e）：裸 list(None) 的 TypeError 穿透本接口以 ValueError
         # 表达的契约面，与同族占位怪值收口纪律一致
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
-    alternatives = [identity] if isinstance(identity, dict) else list(identity)
+    try:
+        alternatives = [identity] if isinstance(identity, dict) else list(identity)
+    except TypeError as e:
+        # 不可迭代占位怪值（int/float 等）list() 抛裸 TypeError：收口进本
+        # 接口 ValueError 契约面（与上方 None 收口及空容器分支同文案，同族
+        # 占位怪值统一 ValueError 纪律——str 形态经 list('abc') 折成字符
+        # 备选再撞下方 ValueError，int 型怪值不再击穿只捕 ValueError 的
+        # 调用方；code-review item c9484b17d167）
+        raise ValueError("identity 须为至少一个锚定字典（或其非空列表）") from e
     if not alternatives:
         raise ValueError("identity 须为至少一个锚定字典（或其非空列表）")
     try:

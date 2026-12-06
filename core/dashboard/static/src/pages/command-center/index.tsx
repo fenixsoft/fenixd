@@ -184,12 +184,15 @@ export default function CommandCenterPage() {
       {/* 滚动条浅色细杆（2026-11-04 嵌入改版）：仅 .cmdcenter-* 页内滚动容器
           作用域——嵌入后页面不再是独立文档，原 html/body 级注入会泄漏全
           应用，随暗色域整体退役；页内竖向/横向滚动条统一浅灰细杆（webkit
-          细节 + Firefox scrollbar-width/scrollbar-color 兜底）。 */}
+          细节 + Firefox scrollbar-width/scrollbar-color 兜底）。thumb 配色
+          挂 global.less 的滚动条专用主题变量（中性灰 alpha 双档通用）随
+          深浅档切换，与本页其余配色单源纪律一致（code-review item
+          6300118faff7：原硬编码黑色 rgba 在深色档深底上不可见）。 */}
       <style>{`
         .cmdcenter-hscroll::-webkit-scrollbar, .cmdcenter-lanescroll::-webkit-scrollbar { width: 8px; height: 8px; }
-        .cmdcenter-hscroll::-webkit-scrollbar-thumb, .cmdcenter-lanescroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.18); border-radius: 4px; }
-        .cmdcenter-hscroll::-webkit-scrollbar-thumb:hover, .cmdcenter-lanescroll::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.3); }
-        .cmdcenter-hscroll, .cmdcenter-lanescroll { scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.18) transparent; }
+        .cmdcenter-hscroll::-webkit-scrollbar-thumb, .cmdcenter-lanescroll::-webkit-scrollbar-thumb { background: var(--fenix-scrollbar-thumb); border-radius: 4px; }
+        .cmdcenter-hscroll::-webkit-scrollbar-thumb:hover, .cmdcenter-lanescroll::-webkit-scrollbar-thumb:hover { background: var(--fenix-scrollbar-thumb-hover); }
+        .cmdcenter-hscroll, .cmdcenter-lanescroll { scrollbar-width: thin; scrollbar-color: var(--fenix-scrollbar-thumb) transparent; }
       `}</style>
       <div
         style={{

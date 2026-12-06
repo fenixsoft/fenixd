@@ -66,3 +66,27 @@ class Dispatcher(
     本类仅组合各组，无类级状态；实例状态由 Q 组 mixin 的 __init__
     在实例化时经 MRO 初始化。
     """
+
+    def __init__(self, pm):
+        super().__init__(pm)
+        # MRO 初始化契约的运行期断言（code-review item ecf287672a5d）：
+        # 实例状态唯一供给方是 QQQueueMixin.__init__，mixin 顺序漂移或某
+        # mixin 私加 __init__ 而不走 super() 链时会静默丢状态、只在运行期
+        # 暴露——实例化即折算 RuntimeError 显式失败，不靠注释维持隐式契约。
+        if not hasattr(self, "_queue_lock"):
+            raise RuntimeError(
+                "Dispatcher 实例状态未初始化：QQQueueMixin.__init__ 未被 "
+                "MRO 命中，检查 mixin 组合顺序"
+            )
+        own_inits = [
+            c.__name__
+            for c in type(self).__mro__
+            if c not in (Dispatcher, object) and "__init__" in vars(c)
+        ]
+        if own_inits != ["QQQueueMixin"]:
+            raise RuntimeError(
+                "Dispatcher mixin 组合契约破坏：自定义 __init__ 的类为 "
+                f"{own_inits}（当前契约仅允许 QQQueueMixin）；其余 mixin "
+                "不得自带 __init__，新增初始化需求须经 super() 链协作并"
+                "同步修订本断言"
+            )

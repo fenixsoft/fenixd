@@ -207,7 +207,9 @@ export default function SpecStatusModal({
         <div style={{ whiteSpace: 'pre-wrap' }}>
           {intl.formatMessage({ id: 'projects.specStatus.confirmArchiveHead' }, { name: summary.name })}
           {intl.formatMessage({ id: 'projects.specStatus.archivePrefix' })}{' '}<Typography.Text code>spec/changes/{summary.name}/</Typography.Text>{intl.formatMessage({ id: 'projects.specStatus.archiveMid' })}
-          （<Typography.Text code>archive/YYYY-MM-DD-{summary.name}/</Typography.Text>），{intl.formatMessage({ id: 'projects.specStatus.archiveSuffix' })}
+          {/* 全角/半角括号与逗号随 locale（并入 archiveMid/archiveSuffix 键值，
+              code-review item 81d35a1b4d07），组件内不再硬编码 CJK 标点 */}
+          <Typography.Text code>archive/YYYY-MM-DD-{summary.name}/</Typography.Text>{intl.formatMessage({ id: 'projects.specStatus.archiveSuffix' })}
           {'\n'}{intl.formatMessage({ id: 'projects.specStatus.archiveTail' })}
         </div>
       ),
@@ -391,8 +393,13 @@ export default function SpecStatusModal({
   const handleReflow = useCallback(() => {
     if (!summary) return;
     const err = summary.error || '';
+    // 括号随 locale（zh 全角 / en 半角，code-review item 81d35a1b4d07）：
+    // 经 reflowGapNote 键生成，组件内不硬编码 CJK 标点
     const gapNote = err.startsWith(TASK_GAP_ERROR_PREFIX)
-      ? `（${err.slice(TASK_GAP_ERROR_PREFIX.length)}）`
+      ? intl.formatMessage(
+          { id: 'projects.specStatus.reflowGapNote' },
+          { detail: err.slice(TASK_GAP_ERROR_PREFIX.length) },
+        )
       : '';
     appModal.confirm({
       title: intl.formatMessage({ id: 'projects.specStatus.title.reflow' }),

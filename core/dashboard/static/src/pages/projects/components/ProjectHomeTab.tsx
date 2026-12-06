@@ -440,7 +440,7 @@ export default function ProjectHomeTab({
     return () => {
       cancelled = true;
     };
-  }, [active, dir, project]);
+  }, [active, dir, project, intl]); // intl 入参（code-review item 5c9056b18297）：locale 切换重跑，目录加载错误文案随新 locale
 
   // ── 文件内容加载（打开文件时；缓存命中免请求）───────────────────────
   useEffect(() => {
@@ -472,7 +472,7 @@ export default function ProjectHomeTab({
     return () => {
       cancelled = true;
     };
-  }, [filePath, active, project]);
+  }, [filePath, active, project, intl]); // intl 入参（code-review item 5c9056b18297）：locale 切换重跑，文件加载错误文案随新 locale
 
   // ── README 加载（根目录且未打开文件时按 readme 字段拉内容通道）───────
   // 拉取失败静默降级为不渲染 README 盒（无 README 项目不渲染空盒的边界延伸）。
@@ -982,7 +982,9 @@ export default function ProjectHomeTab({
               {formatBytes(readmeData.bytes)}
             </span>
           </div>
-          <MarkdownBody content={readmeData.content ?? ''} project={project} contentPath="README.md" />
+          {/* contentPath 与拉取/缓存键同源（code-review item fa1b8858a2d7）：
+              readme 携子目录路径时相对图片基准目录随实际文件名解析 */}
+          <MarkdownBody content={readmeData.content ?? ''} project={project} contentPath={dirData.readme} />
           {readmeData.truncated && (
             <div
               style={{

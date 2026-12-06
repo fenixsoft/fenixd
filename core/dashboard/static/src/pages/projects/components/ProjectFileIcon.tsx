@@ -196,7 +196,10 @@ export function fileIconKind(name: string): FileIconKind {
   const byName = Object.prototype.hasOwnProperty.call(NAME_TO_SI, lower)
     ? NAME_TO_SI[lower]
     : null;
-  if (byName) return { type: 'si', slug: byName };
+  // 与 byExt 同款 vendored 存在性守卫（code-review item a67a23e68be9）：
+  // simple-icons 升级改名/裁剪 slug 时与扩展名分支一致回落 antd/generic
+  // 降级，而非渲染期 SI[slug] 查无此项解引用 g.title 抛 TypeError
+  if (byName && SI[byName]) return { type: 'si', slug: byName };
   // extOf 内部已整体 toLowerCase，返回值恒为小写，无需再补一层。
   const ext = extOf(lower);
   const byExt = Object.prototype.hasOwnProperty.call(EXT_TO_SI, ext)

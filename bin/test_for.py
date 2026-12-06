@@ -22,6 +22,7 @@ import argparse
 import ast
 import os
 import sys
+from collections import deque
 from pathlib import Path
 from typing import Set, Dict, List, Optional
 import subprocess
@@ -238,14 +239,16 @@ def find_affected_tests(
     # 出口处再按可执行命名过滤），成员判断已含该口径。
     if target_module in import_graph:
         affected.add(target_module)
-    queue = [(match_target, 0)]
+    # deque + popleft（item c17938698c1d）：list.pop(0) 头部弹出 O(n)，整轮
+    # BFS 最坏 O(n²)；deque 头弹 O(1)，append 入队侧语义不变。
+    queue = deque([(match_target, 0)])
     visited = set()
     # 因 max_depth 截断未继续展开的命中项计数（code-review item bddfaa7fe44c）：
     # 深层导入链被静默漏选构成虚假绿色风险，出口处按计数告警
     depth_truncated = 0
 
     while queue:
-        module, depth = queue.pop(0)
+        module, depth = queue.popleft()
 
         if module in visited or depth > max_depth:
             continue

@@ -55,8 +55,10 @@ export function validatePayloadDraft(text: string): {
 
 // note 读取走自有键防御（口径同各 surface 的 hasOwnProperty 读法，code-review
 // item c9b3c218e5e4）：告警 id 来自服务端数据，继承键（constructor 等）下
-// 普通查找会命中 Object 原型函数。
-function noteOf(adj: AlertAdjudication, id: string): string {
+// 普通查找会命中 Object 原型函数。导出为各 surface 的单源读取 helper：
+// MobileAlertRow / QueueRow 等 surface 的「已填」判定与输入框 value 一律经本
+// 函数读，禁止裸读 adj.alertNotes[id]（code-review item 8a697255430f）。
+export function noteOf(adj: AlertAdjudication, id: string): string {
   return Object.prototype.hasOwnProperty.call(adj.alertNotes, id) ? adj.alertNotes[id] : '';
 }
 

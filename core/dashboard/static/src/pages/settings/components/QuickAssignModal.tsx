@@ -32,7 +32,10 @@ interface QuickAssignRow extends ChainRow {
 function targetLabel(r: QuickAssignResult, formatMessage: (id: string, values?: Record<string, string | number>) => string): string {
   return r.scope === 'user'
     ? formatMessage('settings.quickAssign.scopeUser')
-    : formatMessage('settings.quickAssign.scopeProject', { project: r.project });
+    // project 在 QuickAssignResult 契约上可选（services/dashboard.ts）：契约
+    // 异常（scope=project 却缺 project）时以空串兜底，避免插值渲染出
+    // 「项目 undefined」（code-review item e4ad1adba2d3）
+    : formatMessage('settings.quickAssign.scopeProject', { project: r.project ?? '' });
 }
 
 // 弹窗内容拆出纯展示组件（default export 持状态并与 Modal 组装）：antd Modal

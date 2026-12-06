@@ -161,6 +161,31 @@ function RowFieldsSync({
   return null;
 }
 
+// 保存按钮行样式（code-review item afb40be7b9f8）：移动端吸附条 / 项目级 /
+// 用户级三分支原以内嵌嵌套三元书写，违反前端「禁止嵌套三元」审查规则——
+// 比照同目录 SystemPanel renderAdminField、ProjectProfilePanel
+// renderAutodraftButton 同款整改抽具名函数以 if/else 表达，JSX 内只留一次
+// 调用。各分支样式语义出处见渲染处注释。
+function buildSaveRowStyle(isMobile: boolean, project?: string): React.CSSProperties {
+  if (isMobile) {
+    return {
+      position: 'sticky',
+      bottom: 0,
+      zIndex: 20,
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+      margin: '16px -4px -24px',
+      padding: '10px 16px calc(10px + env(safe-area-inset-bottom))',
+      background: DSH_BG_ELEVATED, // 壳卡同源（antd colorBgContainer 对应变量，深档经 --fenix-bg-elevated 映射）
+      borderTop: `1px solid ${DSH_SPLIT}`,
+      borderRadius: '0 0 10px 10px',
+    };
+  }
+  if (project) return SETTINGS_ACTIONS_ROW_STYLE;
+  return { textAlign: 'right', marginTop: 24 };
+}
+
 interface AgentModelPanelProps {
   config: ConfigData;
   /** 父级 index.handleSave（返回 Promise<boolean>），与 useGatedFormPanel
@@ -1156,27 +1181,7 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
                   占据文档流不永久遮挡内容。负边距两端耦合 index.tsx 移动端右栏
                   padding '12px 4px 24px'（-4 吃横距、-24 吃底距落页底），右栏
                   padding 调整须同步本处；圆角随壳卡灰底准例 10px 收口。 */}
-              <div
-                style={
-                  isMobile
-                    ? {
-                        position: 'sticky',
-                        bottom: 0,
-                        zIndex: 20,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        margin: '16px -4px -24px',
-                        padding: '10px 16px calc(10px + env(safe-area-inset-bottom))',
-                        background: DSH_BG_ELEVATED, // 壳卡同源（antd colorBgContainer 对应变量，深档经 --fenix-bg-elevated 映射）
-                        borderTop: `1px solid ${DSH_SPLIT}`,
-                        borderRadius: '0 0 10px 10px',
-                      }
-                    : project
-                      ? SETTINGS_ACTIONS_ROW_STYLE
-                      : { textAlign: 'right', marginTop: 24 }
-                }
-              >
+              <div style={buildSaveRowStyle(isMobile, project)}>
                 {project && onConfigSynced && (
                   <SyncFromUserButton project={project} page="agents" onSynced={onConfigSynced} />
                 )}
