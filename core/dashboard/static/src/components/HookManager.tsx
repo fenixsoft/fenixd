@@ -477,6 +477,63 @@ export default function HookManager({
     },
   ], [intl]);
 
+  // ── 最近执行记录表格列（桌面端）──────────────────────────────
+  // 与主表格 columns/effectiveColumns 同口径 memo 化（item e4958d3d0aed）：
+  // 列定义仅依赖 intl 与模块级常量/getter 表（formatAuditTime/
+  // HOOK_ACTION_LABELS/AUDIT_STATUS_COLORS/AUDIT_STATUS_LABELS）；
+  // 列宽百分比分配口径见表格使用处注释
+  const auditColumns = useMemo(() => [
+    {
+      title: intl.formatMessage({ id: 'components.hookManager.colTime' }),
+      dataIndex: 'ts',
+      key: 'ts',
+      width: '12%',
+      render: (ts: string) => formatAuditTime(ts),
+    },
+    { title: 'SPEC', dataIndex: 'spec', key: 'spec', width: '18%' },
+    {
+      title: intl.formatMessage({ id: 'components.hookManager.labelAction' }),
+      dataIndex: 'action',
+      key: 'action',
+      width: '12%',
+      render: (a: string) => HOOK_ACTION_LABELS[a as HookAction] || a,
+    },
+    {
+      title: intl.formatMessage({ id: 'components.hookManager.colResult' }),
+      dataIndex: 'status',
+      key: 'status',
+      width: '5%',
+      render: (s: string) => (
+        <Tag color={AUDIT_STATUS_COLORS[s] || 'default'}>
+          {AUDIT_STATUS_LABELS[s] || s}
+        </Tag>
+      ),
+    },
+    {
+      title: intl.formatMessage({ id: 'components.hookManager.colDuration' }),
+      dataIndex: 'duration_ms',
+      key: 'duration_ms',
+      width: '5%',
+      render: (ms: number) => ms != null ? `${ms}ms` : '—',
+    },
+    {
+      title: intl.formatMessage({ id: 'components.hookManager.colSummary' }),
+      dataIndex: 'detail',
+      key: 'detail',
+      width: '48%',
+      // 换行渲染（与移动端视图口径一致）；列宽由 colgroup 百分比定，
+      // 不再需要 maxWidth 钳制
+      render: (d: string) => (
+        <Text
+          type="secondary"
+          style={{ display: 'block', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
+        >
+          {d || '—'}
+        </Text>
+      ),
+    },
+  ], [intl]);
+
   return (
     <div>
       {/* ── 生效合并视图（spec 详情页，含来源标注） ───────────── */}
@@ -794,57 +851,7 @@ export default function HookManager({
           // 列宽为显式百分比分配（用户指定 colgroup：时间12/SPEC18/动作12/
           // 结果5/耗时5/摘要48）；不用 scroll max-content，max-content 定宽
           // 会被 detail 单行（命令输出 ≤2KB）撑爆整表
-          columns={[
-            {
-              title: intl.formatMessage({ id: 'components.hookManager.colTime' }),
-              dataIndex: 'ts',
-              key: 'ts',
-              width: '12%',
-              render: (ts: string) => formatAuditTime(ts),
-            },
-            { title: 'SPEC', dataIndex: 'spec', key: 'spec', width: '18%' },
-            {
-              title: intl.formatMessage({ id: 'components.hookManager.labelAction' }),
-              dataIndex: 'action',
-              key: 'action',
-              width: '12%',
-              render: (a: string) => HOOK_ACTION_LABELS[a as HookAction] || a,
-            },
-            {
-              title: intl.formatMessage({ id: 'components.hookManager.colResult' }),
-              dataIndex: 'status',
-              key: 'status',
-              width: '5%',
-              render: (s: string) => (
-                <Tag color={AUDIT_STATUS_COLORS[s] || 'default'}>
-                  {AUDIT_STATUS_LABELS[s] || s}
-                </Tag>
-              ),
-            },
-            {
-              title: intl.formatMessage({ id: 'components.hookManager.colDuration' }),
-              dataIndex: 'duration_ms',
-              key: 'duration_ms',
-              width: '5%',
-              render: (ms: number) => ms != null ? `${ms}ms` : '—',
-            },
-            {
-              title: intl.formatMessage({ id: 'components.hookManager.colSummary' }),
-              dataIndex: 'detail',
-              key: 'detail',
-              width: '48%',
-              // 换行渲染（与移动端视图口径一致）；列宽由 colgroup 百分比定，
-              // 不再需要 maxWidth 钳制
-              render: (d: string) => (
-                <Text
-                  type="secondary"
-                  style={{ display: 'block', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
-                >
-                  {d || '—'}
-                </Text>
-              ),
-            },
-          ]}
+          columns={auditColumns}
         />
       )}
     </div>
