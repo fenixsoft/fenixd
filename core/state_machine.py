@@ -1264,8 +1264,10 @@ class _ArchiveManifestParseLogger:
 class StateReadTearError(RuntimeError):
     """STATE.md 空读撕窗守卫重试耗尽（code-review b8c063c7e5bc）。
 
-    仅写路径（_mutate_locked 的 fail_on_tear 读取）收到：空快照全量回写会
-    把其余条目（branch/run 锚点与预算计数）物理抹掉，与
+    仅写路径（_mutate_locked 与各锁内写原语的 fail_on_tear 读取，code-review
+    e9ae04f7abee 扩面）收到：空快照全量回写会把其余条目（branch/run 锚点与
+    预算计数）物理抹掉，或诱使写者把真实存在的条目误判为 SPEC 缺失而静默
+    丢弃本次写，与
     fenix-ignore:164c26159833「读失败拒绝降级空 dict」同一 fail-loud 口径
     ——上抛使写者一并放弃本写、损坏文件得以保全。扫描类读者不感知
     （既有「返回空串跳过本轮」降级保留）。
@@ -1896,8 +1898,9 @@ class StateMachine:
         """Read all SPEC entries from STATE.md.
 
         ``fail_on_tear``（code-review b8c063c7e5bc）：True 时空读撕窗重试
-        耗尽上抛 ``StateReadTearError``——写路径 _mutate_locked 专用，拒绝
-        以空快照全量回写抹掉其余条目；缺省 False 维持扫描类读者
+        耗尽上抛 ``StateReadTearError``——写路径专用（_mutate_locked 与各
+        锁内写原语，e9ae04f7abee 扩面），拒绝以空快照全量回写抹掉其余条目
+        或把真实条目误判为 SPEC 缺失；缺省 False 维持扫描类读者
         「返回 {} 跳过本轮」的既有降级。
 
         防御层（fix-dispatch-orphan D3）：解析结果必须被规范化为
@@ -2159,7 +2162,11 @@ class StateMachine:
             with open(lock_path, "w") as lock_f:
                 flock_exclusive(lock_f)
                 try:
-                    specs = self.read_all()
+                    # fail_on_tear（code-review e9ae04f7abee，与 _mutate_locked
+                    # 同口径）：空读撕窗耗尽上抛 StateReadTearError 整体放弃
+                    # 本写，不以空快照把真实条目判为 SPEC 缺失而静默丢增量
+                    # （调用方均有既有非阻断降级）。
+                    specs = self.read_all(fail_on_tear=True)
                     if spec_name not in specs:
                         # 锁内不落日志（持锁窗口不含 I/O），告警带出锁外再记
                         missing = True
@@ -2278,7 +2285,9 @@ class StateMachine:
         with open(lock_path, "w") as lock_f:
             flock_exclusive(lock_f)
             try:
-                specs = self.read_all()
+                # fail_on_tear（code-review e9ae04f7abee）：撕窗耗尽上抛放弃
+                # 本写，不以空快照把真实条目误判缺失而静默丢条件写。
+                specs = self.read_all(fail_on_tear=True)
                 if spec_name not in specs:
                     # 锁内不落日志（持锁窗口不含 I/O），告警带出锁外再记
                     missing = True
@@ -2354,7 +2363,9 @@ class StateMachine:
         with open(lock_path, "w") as lock_f:
             flock_exclusive(lock_f)
             try:
-                specs = self.read_all()
+                # fail_on_tear（code-review e9ae04f7abee）：撕窗耗尽上抛放弃
+                # 本次退款，不以空快照把真实条目误判缺失而静默丢退款。
+                specs = self.read_all(fail_on_tear=True)
                 if spec_name not in specs:
                     # 锁内不落日志（持锁窗口不含 I/O，见 _log_update_applied
                     # docstring），SPEC-not-found 告警带出锁外再记
@@ -2453,7 +2464,9 @@ class StateMachine:
         with open(lock_path, "w") as lock_f:
             flock_exclusive(lock_f)
             try:
-                specs = self.read_all()
+                # fail_on_tear（code-review e9ae04f7abee）：撕窗耗尽上抛放弃
+                # 本次归零，不以空快照把真实条目误判缺失而静默跳过。
+                specs = self.read_all(fail_on_tear=True)
                 if spec_name not in specs:
                     # 锁内不落日志（持锁窗口不含 I/O，见 _log_update_applied
                     # docstring），SPEC-not-found 告警带出锁外再记
@@ -3808,7 +3821,9 @@ class StateMachine:
 
         1. 锁内 ``read_all`` 重读校验：条目不在 → ``found: False`` 幂等返回
            （已迁出/从未存在，不报错、不改清单）；非终态（非 done/pushed）→
-           拒绝迁出；
+           拒绝迁出；空读撕窗重试耗尽上抛 ``StateReadTearError``（不以空快照
+           得出「已迁出/未知」的假幂等结论，code-review e9ae04f7abee，调用方
+           既有 fail-open 降级承担）；
         2. 先把条目（+ ``archived_at`` UTC ISO 与 ``archived_by``）写入清单
            （同名幂等覆盖，写入含 fsync）；
         3. 再经 ``_write_all_locked`` 重写 STATE.md 移除该条目。
@@ -3844,7 +3859,9 @@ class StateMachine:
         with open(lock_path, "w") as lock_f:
             flock_exclusive(lock_f)
             try:
-                specs = self.read_all()
+                # fail_on_tear（code-review e9ae04f7abee）：撕窗耗尽上抛，不
+                # 以空快照把真实条目误判为「已迁出/未知」的假幂等结论。
+                specs = self.read_all(fail_on_tear=True)
                 if spec_name not in specs:
                     # 幂等：迁出已迁出/未知 SPEC 不报错、不改清单
                     return not_found
