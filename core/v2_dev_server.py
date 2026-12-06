@@ -906,8 +906,12 @@ def _worktree_has_live_referencing_process(wt_root: Path, exclude_pid: int,
     # 可经未解析软链（tmp 软链等），内核 cwd 恒为解析后路径，直接相等失配
     # 时按归一路径再比对一次，防维度结构性落空。
     wt_real = os.path.realpath(wt_root)
+    # 4.1：成员枚举经 pal.proc_pids 单点（业务代码零 /proc 字面量；win32
+    # 后端 psutil 枚举、cwd 探针 procfs 形态恒 None，循环空转同归 False）。
+    # OSError 降级方向保持既有 return False（procfs 不可用按无 cwd 引用计，
+    # 交 argv 维度与登记对账兜底）。
     try:
-        proc_ids = os.listdir("/proc")
+        proc_ids = pal.proc_pids()
     except OSError:
         return False
     for name in proc_ids:
