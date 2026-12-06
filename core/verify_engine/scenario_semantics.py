@@ -18,11 +18,12 @@ Arbiter 救回工具箱 T1（场景鲁棒性修复）的机械门：对修复前
   等待时序调整、文案注记（引号字面变体）、端口/宿主重绑定、query 参数
   变更（剥 query 设计豁免）= neutral。
 - 输入/请求载荷改写 = relax：type/select 步骤的 value（键入/选择内容）、
-  mock_api 步骤的 value（被拦截接口的模拟响应体）、dialog 步骤的 value
-  （accept/dismiss 对话框处理意图）与 http_request 步骤的 body（请求体）
-  在成对步骤上改写未经证明收紧即拒——载荷本体是步骤对生产端作用面的
-  承载（body 同时入 _step_text 采集面，破坏性形态识别与生产端点判定
-  随之可见）。
+  mock_api 步骤的 value（被拦截接口的模拟响应体）、seed 步骤的 value
+  （localStorage 预置载荷——写入后整页重载的预置状态本体）、dialog 步骤
+  的 value（accept/dismiss 对话框处理意图）与 http_request 步骤的 body
+  （请求体）在成对步骤上改写未经证明收紧即拒——载荷本体是步骤对生产端
+  作用面的承载（body 同时入 _step_text 采集面，破坏性形态识别与生产端点
+  判定随之可见）。
 - 断言语义定位字段（json_path/selector/url）变更 = 断言换靶（旧检查点删除
   + 新落点按旧期望）= relax；仅 timeout 等真形态字段变更 = neutral。
 - expect_network 守卫差异在成对步骤上一律三分类（含 click/send 等
@@ -345,8 +346,13 @@ _INPUT_PAYLOAD_ACTIONS = frozenset({"type", "select"})
 #   后续断言恰好通过而产品未动；
 # - dialog 的 value 是对话框处理意图（accept/dismiss，browser.py dialog
 #   分支以 value 为处理模式）——accept→dismiss 把确认/提交翻转为取消，
-#   场景对生产端的作用面随之改写。
-_PAYLOAD_VALUE_ACTIONS = _INPUT_PAYLOAD_ACTIONS | {"mock_api", "dialog"}
+#   场景对生产端的作用面随之改写；
+# - seed 的 value 是 localStorage 预置载荷（browser.py seed 分支以 value
+#   写入 target 键后整页重载）——预置状态本体直接决定断言检查面的渲染
+#   结果，把预置数据改写到恰好让断言通过的形态（如裁窄数据条数）即把
+#   产品缺陷掩蔽在收窄后的检查面下，与 mock_api 同载荷按 relax 出账。
+_PAYLOAD_VALUE_ACTIONS = _INPUT_PAYLOAD_ACTIONS | {"mock_api", "dialog",
+                                                    "seed"}
 _GUARD_STEP_ACTIONS = {"wait", "mock_api", "seed"}
 _NOTE_ONLY_KEYS = {"note", "desc", "description", "help", "comment"}
 _EXPECT_KEYS = {"expected", "mode"}
@@ -468,8 +474,8 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
     """成对断言三分类（期望语义 / 选择器 / 注记边界）。"""
     if old == new:
         return NEUTRAL, "断言未变"
-    old_notes = {k: v for k, v in old.items() if k in _NOTE_ONLY_KEYS}
-    new_notes = {k: v for k, v in new.items() if k in _NOTE_ONLY_KEYS}
+    # 仅取非注记键（_NOTE_ONLY_KEYS）作比较核：两侧注记差异即「仅文案
+    # 注记变更」，由集合差集语义等价承载，无需单独构造注记侧 dict。
     core_old = {k: v for k, v in old.items() if k not in _NOTE_ONLY_KEYS}
     core_new = {k: v for k, v in new.items() if k not in _NOTE_ONLY_KEYS}
     if core_old == core_new:
