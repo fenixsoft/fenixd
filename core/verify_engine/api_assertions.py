@@ -1252,7 +1252,7 @@ class ApiAssertionRunner:
         if not isinstance(raw_events, list):
             return {
                 "type": "sse_event_matches",
-                "expected": a.get("expected", ""),
+                "expected": a.get("expected"),
                 "mode": a.get("mode", "contains"),
                 "actual_hits": [],
                 "hit_count": 0,
@@ -1266,7 +1266,7 @@ class ApiAssertionRunner:
         if non_dict:
             return {
                 "type": "sse_event_matches",
-                "expected": a.get("expected", ""),
+                "expected": a.get("expected"),
                 "mode": a.get("mode", "contains"),
                 "actual_hits": [],
                 "hit_count": 0,
