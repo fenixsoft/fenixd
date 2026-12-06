@@ -18,7 +18,8 @@
 - dsh CLI 缺失时降级：任务书仍落盘（rescue-task-*.md），日志留痕，不抛错。
 
 门禁总口径：update.enabled 关闭（用户关掉自动检查开关）时整体不派生；
-phase=failed 但本地已是远端版本（用户手工解过）不再派生。
+phase=failed 但本地已是远端版本（用户手工解过）、或框架为源码形态
+（form=source，制品换装结构性不适用）时不再派生。
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ from typing import Optional
 from core.fs_utils import atomic_write_text
 from core.platform import api as pal
 from core.self_update import (
+    FORM_SOURCE,
     UPDATE_DIR,
     UpdateLock,
     latest_activity_ts,
@@ -107,6 +109,19 @@ def needs_rescue(st) -> Optional[dict]:
         return None
     phase = apply_seg.get("phase")
     if phase == "failed":
+        # 源码形态（检查快照 framework.form=source，写侧 _check_framework）
+        # 下制品换装结构性不适用（apply preflight 即硬失败，重派全权救援
+        # agent 只会重演同一失败，频控只能节流无法终局终止）：视为「无事
+        # 可做」不派生并留痕（code-review e4eac33f1c29）。判定取检查快照
+        # 而非现场 read_framework_version——swap 败且回滚失败（本通道的
+        # 核心救援面）时框架根正缺 VERSION，现场读会被 OSError 误判成
+        # source 恰好漏救；快照无 form 字段的老安装保持原「视为待更新」
+        # 口径不变。
+        fw = _read_updates_seg(st).get("framework")
+        if isinstance(fw, dict) and fw.get("form") == FORM_SOURCE:
+            logger.info("rescue skipped: framework form=source "
+                        "(artifact swap not applicable)")
+            return None
         if not _update_pending(st):
             return None  # 已是最新（用户手工解过）→ 无事可做
         return {"reason": "apply-failed",
