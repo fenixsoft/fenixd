@@ -197,6 +197,24 @@ def _sole_choice_id(rec):
     return seen[0] if len(seen) == 1 else None
 
 
+def _recommendation_text(rec) -> str:
+    """推荐文本单点（code-review item 9ca35f1737a9）。
+
+    ``arbiter_upgrade.recommended_action`` 优先，顶层 ``recommended_action``
+    回退兜历史形态（arbiter_upgrade 写点两者同步）——判据①前半门与
+    extract_recommended_choice 多选项路径共用本单点，执行路径与老化路径
+    对同一记录的推荐可得性判定不再分叉。
+    """
+    if not isinstance(rec, dict):
+        return ""
+    raw = rec.get("arbiter_upgrade")
+    upgrade = raw if isinstance(raw, dict) else {}
+    text = str(upgrade.get("recommended_action") or "").strip()
+    if not text:
+        text = str(rec.get("recommended_action") or "").strip()
+    return text
+
+
 def extract_recommended_choice(rec) -> tuple:
     """告警记录 → ``(choice_id, 注册表解析选项, 跳过原因)``。
 
@@ -245,11 +263,7 @@ def extract_recommended_choice(rec) -> tuple:
         if resolved is None:
             return None, None, f"注册表解析拒绝（{reason}）"
         return cid, resolved, ""
-    raw = rec.get("arbiter_upgrade")
-    upgrade = raw if isinstance(raw, dict) else {}
-    text = str(upgrade.get("recommended_action") or "").strip()
-    if not text:
-        text = str(rec.get("recommended_action") or "").strip()
+    text = _recommendation_text(rec)
     if not text:
         return None, None, "无推荐文本（arbiter 未落账推荐）"
     positive = _positive_mention_ids(entries, text)
@@ -332,6 +346,11 @@ class AdminAutoExecEngine:
         # 锁覆盖，双方都可在对方留痕落盘前读到「无 prior」致同一告警双重
         # 执行副作用（code-review item 5f451a88eda2）
         self._scan_lock = threading.Lock()
+        # 生命周期锁（code-review item 25b943a48278）：start 的存活检查与
+        # _thread 赋值非原子时并发 start 双建扫描线程、后者覆盖引用致首
+        # 线程失管且 stop 只收口最后一个——检查+建线程收进同一临界区，
+        # 不复用 _scan_lock（扫描互斥与线程生命周期语义分离，防锁语义混淆）
+        self._lifecycle_lock = threading.Lock()
         self._thread = None
         self._disabled_logged = False
         # cap 熔断首轮留痕去重（per-spec 键；item ebc607b58e99：熔断态每轮
@@ -359,13 +378,17 @@ class AdminAutoExecEngine:
 
     def start(self):
         """启动后台扫描线程（daemon 线程；重复 start 复用存活线程）。"""
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._loop, name="fenixd-admin-auto-exec", daemon=True,
-        )
-        self._thread.start()
+        # item 25b943a48278：存活检查+建线程纳入 _lifecycle_lock 同一临界
+        # 区；thread.start() 须留在锁内——未 start 的线程 is_alive() 为
+        # False，锁外启动会留「建好未起、并发 start 再双建」的窄窗口
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._loop, name="fenixd-admin-auto-exec", daemon=True,
+            )
+            self._thread.start()
         self.logger.info(
             LOG_CHANNEL,
             f"裁决自动执行策略引擎已启动（扫描间隔 {self.interval_seconds}s）",
@@ -373,9 +396,12 @@ class AdminAutoExecEngine:
 
     def stop(self):
         """收口扫描线程（daemon 收尾调用；有界 join 不阻塞关停）。"""
-        self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
+        # item 25b943a48278：同锁串行生命周期，与 start 互斥（_loop 不取
+        # 本锁，有界 join 无死锁风险）
+        with self._lifecycle_lock:
+            self._stop_event.set()
+            if self._thread is not None:
+                self._thread.join(timeout=2.0)
 
     def _loop(self):
         # 首轮先睡一个间隔：避让 daemon 启动风暴，也让 pending 告警的
@@ -492,18 +518,19 @@ class AdminAutoExecEngine:
         """四判据全过且 grace 窗满 → 执行推荐 choice。返回是否执行。"""
         alert_id = str(rec.get("id") or "")
         spec = str(rec.get("spec") or "")
-        # 判据①前半：arbiter 完整调查痕 + 推荐文本已落账（arbiter_upgrade
-        # 原位升级写点同时携带两者；缺任一 = 调查未完成，静默等人工）。
+        # 判据①前半：推荐文本已落账。文本来源与 extract_recommended_choice
+        # 多选项路径共用 _recommendation_text 单点（item 9ca35f1737a9）：
+        # arbiter_upgrade 原位升级文本优先、顶层 recommended_action 回退兜
+        # 历史形态——此前门只认 arbiter_upgrade 内文本，仅顶层推荐文本的
+        # 历史形态多选项件在本执行路径被拦成永久等人工，而老化路径直调
+        # extract 却能解析定档，两路判定分叉；收口单点后一致（仅顶层文本
+        # 件 grace 窗自 created 起算，语义与 grace_anchor 回退一致）。
         # 单选项裁决空间豁免（evo-add-… stale-nudge 事故迭代，extract
         # 单选项捷径同依据）：唯一选项即推荐，arbiter 的选择职能无处着
         # 落——无调查痕的单选项件照走四判据余项（grace 窗自 created 起
         # 算，人工否决窗保留），不再永久滞留人工。
         sole_cid = _sole_choice_id(rec)
-        upgrade = rec.get("arbiter_upgrade")
-        if sole_cid is None and not (
-            isinstance(upgrade, dict)
-            and str(upgrade.get("recommended_action") or "").strip()
-        ):
+        if sole_cid is None and not _recommendation_text(rec):
             self.logger.debug(
                 LOG_CHANNEL,
                 f"告警 {alert_id} 无 arbiter 完整调查/推荐痕，等待人工",
