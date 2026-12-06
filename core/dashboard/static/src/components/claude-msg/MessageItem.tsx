@@ -72,6 +72,33 @@ function toolErrorSummaryText(message: ChatMessage): string {
   return resultContentToText(message.toolResult);
 }
 
+// 摘要行截断上限（code-review item abcfdb0a987f）：错误摘要行常显渲染且无
+// CSS 兜底，失败 Bash/Read 类工具动辄数十万字符 stderr 整段进入常显区，
+// 触发 ToolCard RESULT_RENDER_LIMIT 注释载明的同款同步布局卡顿——摘要行取
+// 更小的摘要级上限截断，完整内容经上方 ToolCard 展开区（64KiB 口径）查看。
+const TOOL_ERROR_SUMMARY_LIMIT = 500;
+
+function ToolErrorSummaryLine({ message }: { message: ChatMessage }) {
+  const intl = useIntl();
+  const full = toolErrorSummaryText(message);
+  const truncated = full.length > TOOL_ERROR_SUMMARY_LIMIT;
+  const text = truncated ? full.slice(0, TOOL_ERROR_SUMMARY_LIMIT) : full;
+  return (
+    <div className="mx-3 mt-1 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+      {text}
+      {truncated && (
+        <>
+          {' '}
+          {intl.formatMessage(
+            { id: 'claudeMsg.toolCard.summaryTruncated' },
+            { count: full.length },
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // 复制统一复用 Markdown.tsx 的 copyToClipboard（item 562395f77242）：带
 // execCommand 降级路径，非安全上下文（如 http://<局域网IP> 访问 dashboard，
 // navigator.clipboard 为 undefined）下复制不再静默失效
@@ -204,11 +231,7 @@ const MessageItem = memo(({ message, prevMessage, showThinking = false }: Messag
                   </Markdown>
                 )}
                 <ToolCard message={message} />
-                {message.toolResult?.isError && (
-                  <div className="mx-3 mt-1 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    {toolErrorSummaryText(message)}
-                  </div>
-                )}
+                {message.toolResult?.isError && <ToolErrorSummaryLine message={message} />}
               </>
             ) : message.isThinking ? (
               <Reasoning

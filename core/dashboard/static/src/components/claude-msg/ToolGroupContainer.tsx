@@ -7,16 +7,10 @@ import { useMemo, useState } from 'react';
 import { useIntl } from '@umijs/max';
 
 import type { ChatMessage } from './types';
-import type { ToolClass, ToolGroupItem } from './toolGrouping';
-import { editFilePaths, toolCardPreview, toolIcon } from './toolGrouping';
+import type { ToolGroupItem } from './toolGrouping';
+import { editFilePaths, TOOL_CLASS_ICONS, toolCardPreview, toolIcon } from './toolGrouping';
 import MessageItem from './MessageItem';
 import ToolCard from './ToolCard';
-
-const CLASS_ICONS: Record<ToolClass, string> = {
-  read: '📄',
-  bash: '$',
-  edit: '✏️',
-};
 
 // 非编辑组收起态预览的消息条数上限
 const PREVIEW_COUNT = 2;
@@ -36,8 +30,10 @@ export default function ToolGroupContainer({
   const intl = useIntl();
   // 同类组用语义化标题（组名已含计数，省去 xN 徽标）；同名连续组沿用工具名
   const label = group.groupTitle || group.toolName;
+  // 组头类图标经 toolGrouping.TOOL_CLASS_ICONS 单源（code-review item
+  // 30c470894be5）：不再本地复制字面量，与 ToolCard 卡片图标共源
   const icon = group.groupKind
-    ? CLASS_ICONS[group.groupKind]
+    ? TOOL_CLASS_ICONS[group.groupKind]
     : toolIcon(group.toolName);
 
   const preview = useMemo(() => {

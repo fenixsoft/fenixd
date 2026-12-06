@@ -366,7 +366,10 @@ const zhCN = {
   'ops.alerts.noteTitle': '处置附注',
   'ops.alerts.payload': '载荷',
   'ops.alerts.payloadHint':
-    '格式：{"scenarios":[…场景集整体替换…],"reason":"…","fixture_files":[{"path","content"}]}；fixture_files 可省略',
+    // ICU MessageFormat 语法字符转义（code-review item 4cadc7f00cd0）：JSON
+    // 示例整体置入单引号字面量，花括号不再被解析为参数语法——此前每次
+    // formatMessage 渲染都走解析错误回退并产生 console.error。
+    '格式：\'{"scenarios":[…场景集整体替换…],"reason":"…","fixture_files":[{"path","content"}]}\'；fixture_files 可省略',
   'ops.alerts.payloadInvalidEmpty': 'scenarios 须为非空数组',
   'ops.alerts.payloadInvalidParse': 'JSON 解析失败',
   'ops.alerts.payloadInvalidShape': '载荷须为 JSON 对象',
@@ -2327,6 +2330,8 @@ const zhCN = {
   'claudeMsg.toolCard.result': '结果',
   'claudeMsg.toolCard.inputLabel': '输入',
   'claudeMsg.toolCard.resultTruncated': '· 内容过长已截断，共 {count} 字符',
+  'claudeMsg.toolCard.summaryTruncated':
+    '· 错误输出过长已截断（共 {count} 字符），完整内容见上方工具卡片展开区',
   // claudeMsg.reasoning.*：Reasoning 思考过程。
   'claudeMsg.reasoning.thinkingNow': '思考中…',
   // claudeMsg.outputPane.*：ClaudeOutputPane run 输出面板。

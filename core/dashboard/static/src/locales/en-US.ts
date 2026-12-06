@@ -289,7 +289,11 @@ export const enOverrides: Record<string, string> = {
   'ops.alerts.noteTitle': 'Disposition note',
   'ops.alerts.payload': 'Payload',
   'ops.alerts.payloadHint':
-    'Shape: {"scenarios":[…full scenario set…],"reason":"…","fixture_files":[{"path","content"}]}; fixture_files optional',
+    // ICU MessageFormat syntax-char escaping (code-review item c8829fcd6323):
+    // JSON example wrapped in a quoted literal so braces parse as text, not
+    // argument syntax — previously every formatMessage render logged a parse
+    // error and fell back to the raw source.
+    'Shape: \'{"scenarios":[…full scenario set…],"reason":"…","fixture_files":[{"path","content"}]}\'; fixture_files optional',
   'ops.alerts.payloadInvalidEmpty': 'scenarios must be a non-empty array',
   'ops.alerts.payloadInvalidParse': 'JSON parse error',
   'ops.alerts.payloadInvalidShape': 'Payload must be a JSON object',
@@ -1907,6 +1911,8 @@ export const enOverrides: Record<string, string> = {
   'claudeMsg.toolCard.result': 'Result',
   'claudeMsg.toolCard.inputLabel': 'Input',
   'claudeMsg.toolCard.resultTruncated': '· truncated for length, {count} chars total',
+  'claudeMsg.toolCard.summaryTruncated':
+    '· error output truncated ({count} chars total) — expand the tool card above for the full content',
   'claudeMsg.reasoning.thinkingNow': 'Thinking…',
   'claudeMsg.outputPane.waiting': 'Run in progress, waiting for output…',
   'claudeMsg.outputPane.loadOlderSuperseded': 'Earlier events from this round were overwritten by a stream resync; please retry shortly',
