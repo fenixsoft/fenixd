@@ -78,6 +78,11 @@ class H9SseRoutesMixin:
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
             self.send_header("Transfer-Encoding", "chunked")
+            # 8787 前置 nginx（本机反代/frp 透传）：nginx proxy_buffering 默认
+            # 开启，会把 chunked SSE 体攒满缓冲再发——远端用户的事件延迟成
+            # 30s 级批量到达（时间轴即时节点被吞，round 26 实证）。该响应级
+            # 头让 nginx 对本流禁用缓冲（无需改 nginx 配置），事件 ~1s 到达。
+            self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
             self._sse_send({"type": "hello", "cid": conn.id})
             last_heartbeat = time.monotonic()
