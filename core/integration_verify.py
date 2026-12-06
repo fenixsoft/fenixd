@@ -813,6 +813,7 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
 - 端点：{endpoint}
 - CLI 消费面（在 /root/fenixd-playgroup 下执行）：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道）、`python3 -m playgroup drive {endpoint} -- <操作>`（结构化通道）。
 - 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s，长任务显式 --timeout。
+- 可观察性（用户在 VNC 上观看本轮执行）：关键执行步骤（交付物落盘、脚本/测试运行等实质性动作）优先以**可见 PowerShell 窗口**执行——`exec <endpoint> -- powershell -Command "Start-Process powershell -ArgumentList '-NoExit','-Command','<实际命令>'"`，让观察者在桌面看到窗口与输出；纯探测/只读检查可走后台静默方式。窗口内命令完成后可自行关闭（观察者看到的是过程，不依赖窗口存留）。
 - 只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
 
 ## 集成场景清单（按序逐项执行；单场景失败重试至多 {SCENARIO_RETRY_LIMIT} 次，仍失败即判 fail 并记录失败原因）
