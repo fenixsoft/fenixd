@@ -19,7 +19,7 @@ import json
 from itertools import islice
 from pathlib import Path
 
-from .api_assertions import _MISSING, evaluate_json_path
+from .api_assertions import _MISSING, _json_path_match_text, evaluate_json_path
 from .regex_safety import compile_regex, has_nested_quantifier
 from .scenarios import CLI_ASSERTION_LAYERS
 
@@ -196,7 +196,10 @@ class CliAssertionRunner:
 
     # ── 匹配辅助 ──────────────────────────────────────────────
 
-    def _match(self, actual, expected, mode: str, negate: bool, *, exact_strip: bool = True) -> bool:
+    def _match(
+        self, actual, expected, mode: str, negate: bool, *,
+        exact_strip: bool = True, json_text_normalize: bool = False,
+    ) -> bool:
         """exact/contains/regex 匹配单一实现（output_match / file_content /
         json_output 共用，防双实现漂移）。
 
@@ -208,9 +211,15 @@ class CliAssertionRunner:
             bool 与非 bool（含 int）交叉判不等——bool 是 int 子类，
             True == 1 会被 == 判等，布尔字段 true→1 的类型回归须显式失败，
             不属 5.0 == 5 那类数值等价的有意口径。
-        contains/regex：actual 为 str 时原样参与（既有调用方传入恒为 str，
-            与原 `actual or ""` 兜底等价），非 str（仅 json_output）先 str()
-            字符串化（与既有 json_output 行为一致）。
+        contains/regex：json_text_normalize=False（缺省，output_match /
+            file_content 文本断言）actual 为 str 时原样参与（调用方传入恒为
+            str），非 str 兜底 str()；=True（仅 json_output）经 api 侧单源
+            _json_path_match_text 归一——容器 dict/list 按 json.dumps
+            （ensure_ascii=False）、bool/None 按 true/false/null 文本形态、
+            标量维持 str()（纯字符串 actual 行为不变）——与 api 侧 json_path
+            子串匹配同口径。此前非 str 一律 str() 走 Python repr 单引号形态，
+            同一 planner 写出的 JSON 容器子串断言在 api 场景可匹配、在 cli
+            json_output 场景恒失配（code-review item 882af69cdb67）。
         """
         # 配置错误可见化：未知 mode 显式走断言异常通道（与 api 侧
         # sse_event_matches「未知 mode」及 run()「未知断言类型」口径对齐），
@@ -226,7 +235,13 @@ class CliAssertionRunner:
                 # json_output exact 静默放过——一侧为 bool 另一侧非 bool 即判不等
                 m = actual == expected and isinstance(actual, bool) == isinstance(expected, bool)
         else:
-            text = actual if isinstance(actual, str) else str(actual)
+            # json_output 路径按 api 侧容器序列化口径归一匹配文本（详见
+            # docstring）；文本断言路径维持既有 str 兜底不变
+            text = (
+                _json_path_match_text(actual)
+                if json_text_normalize
+                else actual if isinstance(actual, str) else str(actual)
+            )
             if mode == "regex":
                 # 高危形态预检：灾难性回溯正则（嵌套量词类）可在 MB 级文本上
                 # 长时间占住断言协程。显式拒绝走断言异常通道而非静默执行（与
@@ -257,7 +272,14 @@ class CliAssertionRunner:
                     raise ValueError(f"非法正则表达式: {expected!r}（{regex_error}）")
                 m = bool(pattern.search(text))
             else:  # contains（缺省）
-                m = str(expected) in text
+                # expected 同经归一（api 侧 contains 双侧同款处理）；str/数值
+                # 标量归一恒等原样，仅容器/bool/None 形态变化
+                needle = (
+                    _json_path_match_text(expected)
+                    if json_text_normalize
+                    else str(expected)
+                )
+                m = needle in text
         return (not m) if negate else m
 
     def _normalize_bool_field(self, raw, field: str) -> bool:
@@ -1029,8 +1051,14 @@ class CliAssertionRunner:
                 "error": "缺少 expected 字段",
             }
         # 匹配逻辑与 _match 共用单一实现；exact 走结构相等（JSON 值可非字符串，
-        # 不做 str()/strip），与文本断言的 strip 语义以 exact_strip 开关区分
-        passed = self._match(actual, expected, mode, negate, exact_strip=False)
+        # 不做 str()/strip），与文本断言的 strip 语义以 exact_strip 开关区分；
+        # contains/regex 以 json_text_normalize 走 _json_path_match_text 归一
+        # （容器 json.dumps、bool/None 按 true/false/null），对齐 api 侧
+        # json_path 子串匹配口径（code-review item 882af69cdb67）
+        passed = self._match(
+            actual, expected, mode, negate,
+            exact_strip=False, json_text_normalize=True,
+        )
         result = {
             "type": "json_output",
             "layer": 3,
