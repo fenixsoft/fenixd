@@ -1029,9 +1029,11 @@ class IntegrationVerifyLane:
         self.base_image = str(self._raw_config(
             "iv.base_image", DEFAULT_IV_BASE_IMAGE) or DEFAULT_IV_BASE_IMAGE)
         self._lock = threading.RLock()  # 可重入：active_count 在持锁段内复用
-        self._pending: list = []  # [round_no]，FIFO 排队
-        self._threads: dict = {}  # round_no -> Thread
-        self._procs: dict = {}  # round_no -> Popen（on_spawn 登记，终止收割锚）
+        # 簿记键一律 (spec, round_no)：跨 SPEC 轮次号各自从小到大（round 26/27
+        # 实证同号轮互覆 → active_count 少计、finally 误摘他人条目）
+        self._pending: list = []  # [(spec, round_no)]，FIFO 排队
+        self._threads: dict = {}  # (spec, round_no) -> Thread
+        self._procs: dict = {}  # (spec, round_no) -> Popen（on_spawn 登记，终止收割锚）
         self._stop_requested: set = set()
 
     # ── 配置读取（点号键经 ConfigLoader 导航；扁平键直读兼容——配置形态
@@ -1093,11 +1095,24 @@ class IntegrationVerifyLane:
             self._fire_terminal(record)
             return {"ok": False, "round": record["round"], "queued": False,
                     "reason": "工位未安装"}
+        # 每 SPEC 轮互斥（design D4 轮次串行）：同 SPEC 已有 queued/running 轮时
+        # 拒绝新触发（round 26/27 实证：节点上屏延迟期用户连点两次 → 双轮并行
+        # 双容器）。跨 SPEC 并行不受影响（全局并发仍由 max_parallel 约束）。
+        busy = active_rounds(self.project_root, spec)
+        if busy:
+            b = busy[0]
+            bno = int(b.get("round") or 0)
+            self._log("info",
+                      f"集成验证轮拒绝 '{spec}'（轮 #{bno} {b.get('status')} 在途，"
+                      "每 SPEC 轮互斥）")
+            return {"ok": False, "round": None, "queued": False,
+                    "reason": (f"已有进行中的轮次（#{bno} {b.get('status')}）"
+                               "——等待其终态或先终止")}
         record = create_round(self.project_root, spec, trigger, gate, scenarios, source)
         round_no = record["round"]
         with self._lock:
             if self.active_count() >= self.max_parallel:
-                self._pending.append(round_no)
+                self._pending.append((spec, round_no))
                 queued = True
             else:
                 queued = False
@@ -1142,7 +1157,7 @@ class IntegrationVerifyLane:
             name=f"iv-{spec}-{round_no}", daemon=True,
         )
         with self._lock:
-            self._threads[round_no] = t
+            self._threads[(spec, round_no)] = t
         t.start()
 
     def _execute(self, spec: str, round_no: int) -> None:
@@ -1158,15 +1173,15 @@ class IntegrationVerifyLane:
             # 线程簿记清理（终态轮的执行线程已消亡，摘除条目让 active_count
             # 即时准确；排队排水在摘除后进行，槽位判定不受滞留条目影响）
             with self._lock:
-                self._threads.pop(round_no, None)
-                self._procs.pop(round_no, None)
+                self._threads.pop((spec, round_no), None)
+                self._procs.pop((spec, round_no), None)
             self._drain_pending()
 
     def _do_execute(self, spec: str, round_no: int) -> None:
         record = read_round(self.project_root, spec, round_no)
         if record is None:
             return
-        if round_no in self._stop_requested:
+        if (spec, round_no) in self._stop_requested:
             self._do_stop(spec, round_no, operator="user")
             return
         # 1. 容器编排（design D3）：create + 端点映射
@@ -1190,8 +1205,8 @@ class IntegrationVerifyLane:
         current = read_round(self.project_root, spec, round_no)
         if current is None or current.get("status") in ROUND_TERMINAL_STATUSES:
             with self._lock:
-                self._threads.pop(round_no, None)
-                self._stop_requested.discard(round_no)
+                self._threads.pop((spec, round_no), None)
+                self._stop_requested.discard((spec, round_no))
             return
         if outcome == "timeout":
             self._do_stop(spec, round_no, operator="timeout", destroy_endpoint=endpoint)
@@ -1297,18 +1312,18 @@ class IntegrationVerifyLane:
         终态守卫拦截，不会以 error 判词覆写 stopped）。
         """
         with self._lock:
-            self._procs[round_no] = proc
-            stop_requested = round_no in self._stop_requested
+            self._procs[(spec, round_no)] = proc
+            stop_requested = (spec, round_no) in self._stop_requested
         if stop_requested:
-            self._reap_agent_proc(round_no, proc)
+            self._reap_agent_proc(spec, round_no, proc)
             self._do_stop(spec, round_no, operator="user")
 
-    def _reap_agent_proc(self, round_no: int, proc) -> None:
+    def _reap_agent_proc(self, spec: str, round_no: int, proc) -> None:
         """会话进程组两段式收割：SIGTERM→宽限→SIGKILL 补刀（清场纪律收口
         于 core.proc_utils 单点，regression 车道同款）。会话已自行退出或
         句柄已被并发路径收割时幂等静默。"""
         with self._lock:
-            if self._procs.pop(round_no, None) is not proc:
+            if self._procs.pop((spec, round_no), None) is not proc:
                 return  # 并发收割已摘除：不重复击杀
         if proc.poll() is not None:
             return
@@ -1335,12 +1350,12 @@ class IntegrationVerifyLane:
             return {"ok": False, "reason": "轮次已终态"}
         # 排队轮：直接出队并置 stopped（会话未启动，无容器可销毁）
         with self._lock:
-            if round_no in self._pending:
-                self._pending.remove(round_no)
+            if (spec, round_no) in self._pending:
+                self._pending.remove((spec, round_no))
                 pending = True
             else:
                 pending = False
-                self._stop_requested.add(round_no)
+                self._stop_requested.add((spec, round_no))
         if pending:
             rec = finish_round(self.project_root, spec, round_no, ROUND_STOPPED,
                                reason="用户终止（排队中）", operator=operator)
@@ -1370,15 +1385,15 @@ class IntegrationVerifyLane:
             return
         # 会话进程组收割（先杀会话再销容器）：句柄未登记（未 spawn/
         # spawn_fn 注入形态/已自行退出）时幂等跳过
-        proc = self._procs.get(round_no)
+        proc = self._procs.get((spec, round_no))
         if proc is not None:
-            self._reap_agent_proc(round_no, proc)
+            self._reap_agent_proc(spec, round_no, proc)
         endpoint = destroy_endpoint or str(record.get("endpoint") or "")
         if endpoint:
             self._destroy_quiet(endpoint)
         with self._lock:
-            self._threads.pop(round_no, None)
-            self._stop_requested.discard(round_no)
+            self._threads.pop((spec, round_no), None)
+            self._stop_requested.discard((spec, round_no))
         rec = finish_round(self.project_root, spec, round_no, ROUND_STOPPED,
                            reason="用户终止" if operator == "user" else "超时终止",
                            operator=operator)
@@ -1391,12 +1406,13 @@ class IntegrationVerifyLane:
         with self._lock:
             if not self._pending or self.active_count() >= self.max_parallel:
                 return
-            nxt = self._pending.pop(0)
-        # 由轮次号反查 spec（pending 只存轮次号，spec 在记录里）
-        for r in active_rounds(self.project_root):
-            if r.get("round") == nxt:
-                self._launch(str(r.get("spec")), nxt)
-                return
+            entry = self._pending.pop(0)
+        p_spec, p_round = entry
+        # 落排水前复核台账仍在活跃态（被终止/损坏则跳过）
+        rec = read_round(self.project_root, p_spec, p_round)
+        if rec is not None and rec.get("status") in (ROUND_QUEUED, ROUND_RUNNING):
+            self._launch(p_spec, p_round)
+            return
         # 记录已不在活跃态（被终止/损坏）：跳过继续排水
         self._drain_pending()
 

@@ -353,19 +353,27 @@ class TestParallelQueue:
 
         lane, calls = _make_lane(tmp_path, spawn_fn=_spawn, max_parallel=2)
         r1 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
-        r2 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        # 每 SPEC 轮互斥（round 26/27 实证）：同 SPEC 第二触发被拒，不建台账
+        r_dup = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        assert r_dup["ok"] is False and r_dup["round"] is None
+        assert "已有进行中的轮次" in r_dup["reason"]
+        # 跨 SPEC 不受限（全局并发仍归 max_parallel）
+        _write_spec_scenarios(tmp_path, spec="other-spec")
+        r2 = lane.start_round("other-spec", iv.TRIGGER_DONE_APPEND)
+        assert r2["ok"] is True
         # 等两轮进入执行（spawn 已被调用）
         deadline = time.time() + 5
         while time.time() < deadline and lane.active_count() < 2:
             time.sleep(0.02)
         assert lane.active_count() == 2
-        r3 = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        _write_spec_scenarios(tmp_path, spec="third-spec")
+        r3 = lane.start_round("third-spec", iv.TRIGGER_DONE_APPEND)
         assert r3["queued"] is True
-        rec3 = iv.read_round(tmp_path, "demo-spec", r3["round"])
+        rec3 = iv.read_round(tmp_path, "third-spec", r3["round"])
         assert rec3["status"] == iv.ROUND_QUEUED
         # 槽位释放 → 排水启动第 3 轮
         release.set()
-        rec3 = _wait_terminal(tmp_path, "demo-spec", r3["round"])
+        rec3 = _wait_terminal(tmp_path, "third-spec", r3["round"])
         assert rec3["status"] == iv.ROUND_PASSED
         # 执行线程退出（含 finally 簿记清理）后 active_count 归零
         deadline = time.time() + 3
@@ -542,11 +550,12 @@ class TestRoundExecutionAndStop:
         deadline = time.time() + 5
         while time.time() < deadline and lane.active_count() < 1:
             time.sleep(0.02)
-        r2 = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        _write_spec_scenarios(tmp_path, spec="other-spec")
+        r2 = lane.start_round("other-spec", iv.TRIGGER_DECLARED)
         assert r2["queued"] is True
-        res = lane.stop_round("demo-spec", r2["round"], operator="user")
+        res = lane.stop_round("other-spec", r2["round"], operator="user")
         assert res["ok"] is True
-        rec = iv.read_round(tmp_path, "demo-spec", r2["round"])
+        rec = iv.read_round(tmp_path, "other-spec", r2["round"])
         assert rec["status"] == iv.ROUND_STOPPED
         assert calls["create"] == [("demo-spec", 1)]  # 排队轮从未建容器
         release.set()
