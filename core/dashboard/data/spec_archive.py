@@ -187,7 +187,6 @@ def _close_linked_alerts(proot: Path, spec: str, result: dict,
             + (f"（spec/archive/{archive_dir}）" if archive_dir else "")
             + "，关联告警联动关闭"
         )
-        handled_by = "spec-archived"
     else:
         if result.get("archived"):
             note = (
@@ -197,12 +196,13 @@ def _close_linked_alerts(proot: Path, spec: str, result: dict,
             )
         else:
             note = f"SPEC {spec} 已软删除（无目录，仅清理状态登记），关联告警联动关闭"
-        handled_by = "spec-softdeleted"
     try:
         from core.admin_store import SPEC_ARCHIVED_BY, SPEC_SOFT_DELETED_BY
 
         # 通道→署名常量对账（导入成功即与 store 单源一致；import 失败走
-        # 下方 except 的 fail-open 分支）。
+        # 下方 except 的 fail-open 分支）。handled_by 首次赋值在本 try 内、
+        # 不设字面量初值：except 分支不消费该值，字面量初值在两条路径上
+        # 均不可达（死赋值，code-review item 5aedb738288c）。
         handled_by = (
             SPEC_ARCHIVED_BY if channel == "archive" else SPEC_SOFT_DELETED_BY
         )

@@ -3321,9 +3321,10 @@ def write_update_mirror(mirror: str) -> dict:
 
     与 write_config 同锁（_CONFIG_WRITE_LOCK 串行化并发读改写，防并发保存
     互覆盖丢段）、同守卫（顶层非映射拒改防整文件覆盖）、同原子写惯例
-    （mkstemp + header 注释 + fsync + replace）。mirror 空串删除该键（回
-    官方直连）；非空值必须已过 ``core.self_update.normalize_mirror`` 校验
-    （镜像值语义单源在引擎，本函数不重复校验只落盘）。
+    （mkstemp + header 注释 + fsync + replace）。mirror 空串持久化为显式
+    空键（= 官方直连；键缺失才回退缺省镜像通道，本函数永不删除该键，与
+    实现行内注释一致）；非空值必须已过 ``core.self_update.normalize_mirror``
+    校验（镜像值语义单源在引擎，本函数不重复校验只落盘）。
 
     Returns: {"ok": bool, "error": str|null, "mirror": str, "path": str}
     """
