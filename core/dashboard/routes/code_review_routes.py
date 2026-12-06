@@ -675,7 +675,10 @@ class H11CodeReviewRoutesMixin:
         start_after = body.get("start_after")
         ok_sa, normalized_sa, sa_err = _normalize_start_after(start_after)
         if not ok_sa:
-            self._error(400, sa_err)
+            # add-framework-i18n-zh-en 4.4：文案经消息目录，按 Accept-Language 展开
+            # （value 透传原值，与目录 {value} 占位符对应；key 缺目录时回落 sa_err 原文）
+            self._error(400, sa_err,
+                        key="error.start_after_invalid", value=repr(start_after))
             return
 
         proot = Path(project["path"])
