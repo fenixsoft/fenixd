@@ -1608,11 +1608,18 @@ class TestFirstIncidentTimeline(unittest.TestCase):
             n = len(dispatch_calls) + 1
             dispatch_calls.append(dict(item))
             run_id = f"adm-{n}"
-            self._append_pending_aged(run_id, "verify_env_blocked", 20)
+            # 写序对齐生产不变量（定向重试轮回归修复）：run_administrator 经
+            # _unique_admin_run_id 以 O_CREAT|O_EXCL 先落 runs/<id>.jsonl 占位、
+            # 之后才写 pending disposition（maintenance_runs.py），即「pending
+            # 在场 ⇒ run 文件在场」。看护孤儿巡检的文件缺失门按该不变量把
+            # 「pending 无 run 文件」判为 interrupted 终结（item 8075b441970d）；
+            # 替身若先落 pending 后落文件，巡检在两写之间扫描会把在飞 run 误
+            # 终结（本用例偶发失败根因，复现率约 10%）。
             self._write_run(run_id, [
                 {"type": "assistant", "message": {"content": []}},
                 {"type": "error", "error": "boom"},
             ])
+            self._append_pending_aged(run_id, "verify_env_blocked", 20)
             if n == 2:
                 assert gate.wait(timeout=30), "dispatch gate 超时"
             return AdminDisposition(
@@ -1701,11 +1708,18 @@ class TestFirstIncidentTimeline(unittest.TestCase):
             n = len(dispatch_calls) + 1
             dispatch_calls.append(dict(item))
             run_id = f"adm-{n}"
-            self._append_pending_aged(run_id, "verify_env_blocked", 20)
+            # 写序对齐生产不变量（定向重试轮回归修复）：run_administrator 经
+            # _unique_admin_run_id 以 O_CREAT|O_EXCL 先落 runs/<id>.jsonl 占位、
+            # 之后才写 pending disposition（maintenance_runs.py），即「pending
+            # 在场 ⇒ run 文件在场」。看护孤儿巡检的文件缺失门按该不变量把
+            # 「pending 无 run 文件」判为 interrupted 终结（item 8075b441970d）；
+            # 替身若先落 pending 后落文件，巡检在两写之间扫描会把在飞 run 误
+            # 终结（本用例偶发失败根因，复现率约 10%）。
             self._write_run(run_id, [
                 {"type": "assistant", "message": {"content": []}},
                 {"type": "error", "error": "boom"},
             ])
+            self._append_pending_aged(run_id, "verify_env_blocked", 20)
             if n == 2:
                 assert gate.wait(timeout=30)
             return AdminDisposition(
