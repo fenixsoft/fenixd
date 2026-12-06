@@ -600,6 +600,50 @@ def _consume_unreadable_verdict(
     return
 
 
+def _block_gate_write(
+    pipeline, spec_name, run_id, blocker, gate_label,
+    block_log_level, block_log_message,
+) -> bool:
+    """闸门阻断写点收敛单点（code-review item 45cbe929e40e）。
+
+    bug-found 守卫链报告闸门与 verified 分支进度核对/报告闸门三处同构
+    写点（update_spec 写 tester_run/error → 返回 False 时 WARNING 留痕
+    → 记闸门阻断日志）收敛于此：写点契约单点维护，未来演进（如仿
+    _block_legacy_verdict 增加 applied_out 剥离核对）只改一处，防漏改
+    其一造成车道/分支行为分叉（与 _block_legacy_verdict/
+    _discard_if_not_testing 收敛动机一致）。
+
+    ``blocker``：闸门阻断原因原文（写入 error 字段）；
+    ``gate_label``：写盘失败 WARNING 文案中的闸门名（报告闸门/验证进度
+    核对）；``block_log_level``/``block_log_message``：闸门阻断日志级别
+    与已格式化文案（三处出口级别与文案结构不同，由调用点承载）。
+    恒返回 False，调用方直接结束本轮处置。
+    """
+    if not pipeline._context.state_machine.update_spec(
+        spec_name,
+        {
+            # 写 tester_run 供 dashboard/审计在闸门阻断时仍可见触发本轮
+            # 的 run（code-review item a0eff51179fd）。
+            "tester_run": run_id,
+            "error": blocker,
+        },
+    ):
+        # code-review item 46a958493b68：核对 update_spec 返回值，
+        # False = 条目缺失/原子写失败——如实留痕，不改处置结论
+        # （spec 仍停留 testing，full_scan recovery 兜底重验）。
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"legacy {gate_label}阻断写盘失败：update_spec 返回 False"
+            f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
+            f"spec 仍停留 testing",
+        )
+    getattr(pipeline._context.logger, block_log_level)(
+        "pm_engine",
+        block_log_message,
+    )
+    return False
+
+
 def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     """bug-found 采纳前守卫链（code-review item aa548c9ac9d5 从
     _run_legacy_verification verdict bug-found 分支整体搬移，纯结构搬移
@@ -628,30 +672,14 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     # 验证报告产物闸门（add-verify-report-gate，legacy 路径同闸门）
     report_blocker = pipeline._ensure_verification_report(spec_name)
     if report_blocker:
-        if not pipeline._context.state_machine.update_spec(
-            spec_name,
-            {
-                # 对齐 verified 分支同构闸门阻断：写 tester_run
-                # 供 dashboard/审计在报告闸门阻断时仍可见触发本轮的 run
-                # （code-review item a0eff51179fd）。
-                "tester_run": result.run_id,
-                "error": report_blocker,
-            },
-        ):
-            # code-review item 46a958493b68：核对 update_spec 返回值，
-            # False = 条目缺失/原子写失败——如实留痕，不改处置结论
-            # （spec 仍停留 testing，full_scan recovery 兜底重验）。
-            pipeline._context.logger.warning(
-                "pm_engine",
-                f"legacy 报告闸门阻断写盘失败：update_spec 返回 False"
-                f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
-                f"spec 仍停留 testing",
-            )
-        pipeline._context.logger.error(
-            "pm_engine",
-            f"验证报告闸门: '{spec_name}' 阻止推进 bug-found — {report_blocker}",
+        return _block_gate_write(
+            pipeline, spec_name, result.run_id, report_blocker,
+            gate_label="报告闸门",
+            block_log_level="error",
+            block_log_message=(
+                f"验证报告闸门: '{spec_name}' 阻止推进 bug-found — {report_blocker}"
+            ),
         )
-        return False
 
     # ── 在飞 verify 结果状态判据（fix-daemon-lifecycle-races D6）──
     # 结果应用前 spec 已非 testing（stale-result 防护拨回 implemented /
@@ -1050,49 +1078,27 @@ def _run_legacy_verification(pipeline, spec_name: str):
             # D6: legacy 路径同样前置进度核对：done>=total 才晋级
             vblocker = pipeline._check_verification_gate(spec_name)
             if vblocker:
-                if not pipeline._context.state_machine.update_spec(
-                    spec_name,
-                    {
-                        "tester_run": result.run_id,
-                        "error": vblocker,
-                    },
-                ):
-                    # code-review item 46a958493b68：核对 update_spec
-                    # 返回值，False = 条目缺失/原子写失败——如实留痕，
-                    # 不改处置结论（full_scan recovery 兜底重验）。
-                    pipeline._context.logger.warning(
-                        "pm_engine",
-                        f"legacy 验证进度核对阻断写盘失败：update_spec 返回"
-                        f" False（条目缺失/原子写失败）'{spec_name}' — "
-                        f"error 未落盘，spec 仍停留 testing",
-                    )
-                pipeline._context.logger.warning(
-                    "pm_engine",
-                    f"验证未完成 (legacy) '{spec_name}'，阻止晋级 verified: {vblocker}",
+                _block_gate_write(
+                    pipeline, spec_name, result.run_id, vblocker,
+                    gate_label="验证进度核对",
+                    block_log_level="warning",
+                    block_log_message=(
+                        f"验证未完成 (legacy) '{spec_name}'，"
+                        f"阻止晋级 verified: {vblocker}"
+                    ),
                 )
                 return
             # 验证报告产物闸门（add-verify-report-gate，legacy 路径同闸门）
             report_blocker = pipeline._ensure_verification_report(spec_name)
             if report_blocker:
-                if not pipeline._context.state_machine.update_spec(
-                    spec_name,
-                    {
-                        "tester_run": result.run_id,
-                        "error": report_blocker,
-                    },
-                ):
-                    # code-review item 46a958493b68：核对 update_spec
-                    # 返回值，False = 条目缺失/原子写失败——如实留痕，
-                    # 不改处置结论（full_scan recovery 兜底重验）。
-                    pipeline._context.logger.warning(
-                        "pm_engine",
-                        f"legacy 报告闸门阻断写盘失败：update_spec 返回 False"
-                        f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘，"
-                        f"spec 仍停留 testing",
-                    )
-                pipeline._context.logger.error(
-                    "pm_engine",
-                    f"验证报告闸门: '{spec_name}' 阻止晋级 verified — {report_blocker}",
+                _block_gate_write(
+                    pipeline, spec_name, result.run_id, report_blocker,
+                    gate_label="报告闸门",
+                    block_log_level="error",
+                    block_log_message=(
+                        f"验证报告闸门: '{spec_name}' 阻止晋级 verified"
+                        f" — {report_blocker}"
+                    ),
                 )
                 return
 

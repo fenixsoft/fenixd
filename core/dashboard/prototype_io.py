@@ -95,7 +95,7 @@ class FeedbackWriteRejected(Exception):
 def spec_segment_safe(raw: str) -> bool:
     """URL 解码后的单段路径安全校验（与 _serve_screenshot 同口径单源）。
 
-    拒绝空段 / 「.」「..」组件 / 解码后还原出的「..」组件 / 绝对路径段 /
+    拒绝空段 / 「.」「..」组件 / 绝对路径段 /
     多段路径（含「/」，含反斜杠折叠产物）/ NUL 字节（%00 解码产物会让
     Path.resolve 抛 ValueError 穿透为 500）。
     """
@@ -104,6 +104,9 @@ def spec_segment_safe(raw: str) -> bool:
         bool(norm)
         and "/" not in norm
         and norm not in (".", "..")
+        # 防御性冗余：上行已保证 norm 不含「/」且非「..」，split 恒为单元素
+        # 列表，此条件恒真；仅为「不含斜杠」前置不变式日后放宽时兜底拦截
+        # 「..」组件而保留，非实际拦截面（code-review item 828de07362c9）。
         and ".." not in norm.split("/")
         and not norm.startswith("/")
         and "\x00" not in raw
@@ -247,7 +250,13 @@ def append_feedback(proto_dir: Path, annotation: dict) -> tuple[Path, str | None
             atomic_write_text(target, text)
         except OSError as exc:
             # 写盘失败（磁盘满/目录只读/目标被占用等）：转 FeedbackWriteRejected，
-            # 交调用方走结构化错误通道回包。
-            raise FeedbackWriteRejected(
-                500, f"feedback.json 写入失败：{exc}") from exc
+            # 交调用方走结构化错误通道回包。corrupt 路径此时已完成隔离（隔离
+            # 只能先于落盘：它按 target 本体改名，先写后隔离会把刚写入的
+            # 新文件挪进 .bak），历史内容已在 .bak 而 feedback.json 缺位——
+            # 隔离提示必须拼进错误信息一并回传，否则客户端只看到写入失败、
+            # 误判历史批注丢失（code-review item 523051ccd007）。
+            message = f"feedback.json 写入失败：{exc}"
+            if note:
+                message = f"{message}；{note}"
+            raise FeedbackWriteRejected(500, message) from exc
     return target, note

@@ -193,16 +193,18 @@ export const markdownComponents: Components = {
   // react-markdown v10 无 inline prop：以 className（language-*）或内容含换行
   // 判围栏块（CommonMark 围栏内容恒以换行结尾），其余按内联 chip 渲染
   code: ({ node: _node, className, children, ...props }) => {
-    // 换行探测只对字符串 children 做（code-review 0ead74c7ce53）：children 为
-    // 含 React 元素的数组时 String() 会把元素 type（映射组件下是函数）String
-    // 化出函数源码字符串、常含换行，可能把内联 code 误判为块级
+    // 换行探测只取字符串片段（code-review 0ead74c7ce53）：含 React 元素的
+    // children 不直接 String()——元素 type（映射组件下是函数）会 String 化出
+    // 函数源码字符串、常含换行，可能把内联 code 误判为块级；数组场景收集全部
+    // 字符串片段统一检测，混合数组也能正确判块级（code-review f7b04940fbdd）
     const isBlock =
       (typeof className === 'string' && className.includes('language-')) ||
       (typeof children === 'string'
         ? /\n/.test(children)
         : Array.isArray(children) &&
-          children.every((c) => typeof c === 'string') &&
-          /\n/.test(children.join('')));
+          /\n/.test(
+            children.filter((c) => typeof c === 'string').join(''),
+          ));
     const chipStyle = useCodeChipStyle();
     if (isBlock) {
       return (

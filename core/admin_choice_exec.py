@@ -281,6 +281,18 @@ def execute_choice_for_disposition(project_root, signal: dict, disp, logger
         # 被拦截（fail-closed，信号保留待重审）
         return {"ok": False, "skipped": False, "steps": [],
                 "action": None, "error": f"choice 执行异常: {e}"}
+    if not isinstance(result, dict):
+        # 执行器违约返回非 dict（含 None）时同款防御（code-review item
+        # 0b45e668b00e）：按既有失败出口上报并记 ERROR 留痕，不穿透本函数
+        # 令终态回写与失败留痕双双缺席（pending 处置记录滞留孤儿）
+        logger.error(
+            "admin_monitor",
+            f"处置 choice 执行返回异常形态 choice_id={choice_id} "
+            f"spec='{spec}': {type(result).__name__}",
+        )
+        return {"ok": False, "skipped": False, "steps": [],
+                "action": None,
+                "error": f"choice 执行返回异常形态: {type(result).__name__}"}
     if result.get("ok"):
         logger.info(
             "admin_monitor",

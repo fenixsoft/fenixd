@@ -1739,6 +1739,43 @@ def _validate_web(scenario: TestScenario) -> list[str]:
                     f"场景'{scenario.id}'断言{i}: 类型 'no_overlap' 的 threshold "
                     f"须为 (0,1) 开区间内数值，收到 {a.threshold!r}"
                 )
+        # element_count count/expected 形态验收（code-review item 2a9c08d81271）：
+        # from_dict 对 count（非规范键落 extra，透传不丢键）与 expected 原样
+        # 透传、词表校验零形态检查，坏档（count: "two" / 2.5 / true）过验收
+        # 白烧一整轮验证后，才在运行期 _assert_element_count 以「非法 count」
+        # 结构化失败——与同处 no_overlap threshold（77ee8f1bc273）确立的
+        # 「坏档验收期前移」同型缺口，且 element_count 是使用面最大的 web
+        # 断言。判据逐字对齐运行层 _int_or_none：bool 显式排除（int 子类否则
+        # 被静默折算成 1）、int() 可转（含 OverflowError：int(float('inf'))）、
+        # 非整数值 float（2.5）拒绝不予截断放行（整数值 float 300.0 合法）；
+        # import 方向是 assertions → scenarios（断言层读词表单源），运行层
+        # _int_or_none 无法反向复用，故比照 77ee8f1bc273 / 393e9d4cbfc3 先例
+        # 内联逐字镜像。字段消费口径同运行层：count 声明即独占（"count" in a
+        # 优先、不回读 expected），expected 仅在 count 缺席时消费，双缺省合法
+        # （运行层缺省 1；expected=None ⇔ to_dict 丢键 ⇔ 缺省，故 None 放行）
+        # 不拦；count/expected 均仅 element_count 消费，不扩大拦截范围（消费
+        # 面对齐先例 ed59b43fbd40）。
+        if a.type == "element_count":
+            count_declared = "count" in (a.extra or {})
+            raw = a.extra.get("count") if count_declared else a.expected
+            if count_declared or raw is not None:
+                if isinstance(raw, bool):
+                    coerced = None
+                else:
+                    try:
+                        coerced = int(raw)
+                    except (TypeError, ValueError, OverflowError):
+                        coerced = None
+                    else:
+                        if isinstance(raw, float) and coerced != raw:
+                            coerced = None
+                if coerced is None:
+                    field_name = "count" if count_declared else "expected"
+                    errors.append(
+                        f"场景'{scenario.id}'断言{i}: 类型 'element_count' 的 "
+                        f"{field_name} 须为数值（可 int 化，非整数值浮点拒绝），"
+                        f"收到 {raw!r}"
+                    )
 
     # navigate URL 验收（2026-08-28：相对路径导致浏览器白屏、整轮断言全灭）
     nav_steps = [s for s in scenario.steps if s.action == "navigate"]

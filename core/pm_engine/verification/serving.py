@@ -890,7 +890,10 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
             return False, False, f"修复分支实例契约 prepare 失败: {err}"
     if not (serve and (serve.kind == "static" or (serve.kind == "command" and serve.cmd))):
         # 无 serve 契约（纯 cli 集）：不建实例，执行根由快照基线（1.4）承接。
-        # 返回 ok=True 但不注册条目——受理段按返回的 registered 判定。
+        # 返回 ok=True 但不注册条目——调用方仅消费 ok/note 做 serving_note
+        # 留痕与日志（fastlane._ensure_repair_branch_serving）；登记状态由
+        # 缓存条目 fastlane_repair 印记承载（本分支不产生条目即无登记），
+        # 空转对账按 exec_root_saw_repair 判定。
         return True, False, "修复分支无 serve 契约（纯 cli 形态，快照基线承接）"
     if serve.kind == "static":
         root_dir = wt / serve.root
@@ -2089,7 +2092,10 @@ def _legacy_selfheal_start(
             # 「探针全部通过后才改写」纪律）——改写经 atomic_write_text
             # 持久落盘且无回滚，复核失败时残留的「外来端口→base_port」改写
             # 会让场景文件从此指向不被服务的端口、影响后续轮次。
-            if all(_probe_url(u, http_error_ok=True) for u in urls_new):
+            # code-review 097294e18f0d：复核探针并发化（经 _probe_urls_responding
+            # 单点，http_error_ok=True 口径与 max_workers 单源，对齐首轮探活/
+            # 探活环既有墙钟纪律；判定语义与串行 all(...) 一致）
+            if _probe_urls_responding(urls_new):
                 # code-review c0637b767434：改写成败向上反馈——持久化失败时
                 # 内存探针虽通过，场景文件仍指向旧端口（下一轮复现同一
                 # 「不可达→改写」循环），成功文案降级为可判别的警告性 note
@@ -2138,7 +2144,10 @@ def _legacy_selfheal_start(
             urls_new = [
                 re.sub(r":%d" % base_port + _PORT_BOUNDARY, f":{port}", u) for u in urls
             ]
-            if all(_probe_url(u, http_error_ok=True) for u in urls_new):
+            # code-review 097294e18f0d：复核探针并发化（同上，经
+            # _probe_urls_responding 单点）——否则每个候选端口对全量 URL
+            # 串行重探，最坏 |ports|×|urls|×2s 卡在可达性自愈尾部
+            if _probe_urls_responding(urls_new):
                 # code-review ce8aa74526a7：登记端口按探测结果修正——上方
                 # 以 hint_port=base_port 登记，实际监听端口是 port；不修正
                 # 的话 _current_instance_base_url（无契约形态）按登记端口

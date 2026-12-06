@@ -597,10 +597,6 @@ class CliRunner(VerifyRunner):
 
         try:
             gathered = await asyncio.wait_for(_collect(), timeout=timeout)
-            if stdin_pump is not None and not stdin_pump.done():
-                # 主命令已退出，stdin 送达机会已结束：收掉仍阻塞在 drain()
-                # 的泵送任务（孙进程持读端不读的病态形态），不留悬挂任务
-                stdin_pump.cancel()
             stdout_b, stdout_read_truncated = gathered[0]
             stderr_b, stderr_read_truncated = gathered[1]
         except asyncio.TimeoutError:
@@ -654,6 +650,59 @@ class CliRunner(VerifyRunner):
                 + ("（stdout 已截断 64KB）" if stdout_truncated else "")
                 + ("（stderr 已截断 64KB）" if stderr_truncated else ""),
             }
+        except Exception as e:
+            # _collect 非超时异常（_read_capped 在 stream.read 上遇传输层
+            # 异常关闭等罕见形态，item fe248994c174）：不捕会沿 _execute_run
+            # 裸穿，被引擎 gather(return_exceptions=True) 兜成无步骤定位的
+            # 裸 error，本步骤与同场景其余步骤证据全丢——spawn OSError 守卫
+            # （item 1cf6a3ab4c62）同款所避形态，归一为本步骤结构化失败，
+            # 判 error 与信号死亡同口径，不进 product-bug 管道
+            # （item 74368415e965）
+            # 读侧异常不证明子进程已亡：与超时路径同规强杀进程组收口（防
+            # 孤儿进程组持管道），_kill_process_group 对已亡/守卫拒绝静默；
+            # 证据照搬超时路径两段叠加回收（闭包外层容器前缀 + 强杀后传输
+            # 层缓冲残余），64KB 证据纪律口径不变
+            self._kill_process_group(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=5)
+            except Exception:
+                pass
+            stdout_b = b"".join(stdout_chunks) + await self._drain_after_kill(
+                proc.stdout
+            )
+            stderr_b = b"".join(stderr_chunks) + await self._drain_after_kill(
+                proc.stderr
+            )
+            stdout, stdout_truncated = _truncate(stdout_b.decode(errors="replace"))
+            stderr, stderr_truncated = _truncate(stderr_b.decode(errors="replace"))
+            evidence_note = (
+                "（输出证据为强杀后残余，可能不完整）"
+                if not stdout_chunks and not stderr_chunks
+                else ""
+            )
+            return {
+                "success": False,
+                "action": "run",
+                "error_level": "error",
+                "error_type": "exception",
+                "stdout": stdout,
+                "stderr": stderr,
+                "error": f"命令输出采集异常（{e!r}），已强杀进程组: {cmd}"
+                + evidence_note
+                + ("（stdout 已截断 64KB）" if stdout_truncated else "")
+                + ("（stderr 已截断 64KB）" if stderr_truncated else ""),
+            }
+        finally:
+            if stdin_pump is not None and not stdin_pump.done():
+                # stdin 泵送收口统一到此（item fe248994c174）：主命令已退出
+                # （成功/超时/采集异常殊途同归），stdin 送达机会已结束，收掉
+                # 仍阻塞在 drain() 的泵送任务（孙进程持读端不读的病态形态）
+                # 不留悬挂任务——原成功/超时路径各自收口，非超时异常路径曾
+                # 漏网。cancel 只请求不等待（对齐超时路径收口写法）：
+                # CancelledError 属 BaseException 不被 _pump_stdin 的
+                # except Exception 吞掉，任务按取消终态结束、finally 照常
+                # 关写端；超时路径已 cancel 过的任务此处重复 cancel 安全无害
+                stdin_pump.cancel()
 
         exit_code = proc.returncode
         if exit_code is not None and exit_code < 0:

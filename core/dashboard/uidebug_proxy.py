@@ -161,8 +161,12 @@ _SRCSET_RE = re.compile(
     r"(\ssrcset\s*=\s*)(\"([^\"]*)\"|'([^']*)'|[^\s>]+)",
     re.IGNORECASE,
 )
+# style 属性值同 _ATTR_URL_RE 口径：引号包裹 + 无引号形态（无引号值如
+# <div style=background:url(/x)> 止于空白或「>」），分组结构与 _ATTR_URL_RE
+# 一致以复用 _attr_value（code-review item c8b1e3b71838：只匹配引号形态会
+# 漏改无引号 style 里的根相对 url()，落 dashboard origin 404）
 _STYLE_ATTR_RE = re.compile(
-    r"(\sstyle\s*=\s*)(\"[^\"]*\"|'[^']*')",
+    r"(\sstyle\s*=\s*)(\"([^\"]*)\"|'([^']*)'|[^\s>]+)",
     re.IGNORECASE,
 )
 _STYLE_BLOCK_RE = re.compile(
@@ -200,6 +204,14 @@ def _sub_attr_srcset(match: "re.Match[str]", prefix: str) -> str:
     return match.group(1) + _rebase_srcset(raw, prefix)
 
 
+def _sub_style_attr(match: "re.Match[str]", prefix: str) -> str:
+    raw = match.group(2)
+    if raw[:1] in ("\"", "'"):
+        return (match.group(1) + raw[0]
+                + rebase_css(_attr_value(match), prefix) + raw[-1])
+    return match.group(1) + rebase_css(raw, prefix)
+
+
 def rebase_html(html: str, prefix: str) -> str:
     """把 HTML 里根相对的引用改写到代理前缀下（纯函数，不注入脚本）。"""
     html = _BASE_TAG_RE.sub("<!-- fenix-ui-debug: base stripped -->", html)
@@ -209,11 +221,7 @@ def rebase_html(html: str, prefix: str) -> str:
         lambda m: m.group(1) + rebase_css(m.group(2), prefix) + m.group(3),
         html,
     )
-    html = _STYLE_ATTR_RE.sub(
-        lambda m: m.group(1) + m.group(2)[0]
-        + rebase_css(_attr_value(m), prefix) + m.group(2)[-1],
-        html,
-    )
+    html = _STYLE_ATTR_RE.sub(lambda m: _sub_style_attr(m, prefix), html)
     return html
 
 

@@ -1201,32 +1201,35 @@ class AssertionRunner:
         )
         selector = a.get("selector", "")
 
-        if not text:
-            # 显式失败而非静默恒真：缺参时 text 为空串，selector 分支的
-            # `"" in t` 与页面级降级的 `"" in content` 对任意内容恒真，
-            # 会产出假通过；与 dom_structure 的缺参口径（确定性失败）
-            # 保持一致，给出可定位提示。
-            return {
-                "type": "text_contains",
-                "layer": 3,
-                "text": text,
-                "pass": False,
-                "error": "缺少 text/expected 字段",
-            }
-
-        if not isinstance(text, str):
+        if text is not None and not isinstance(text, str):
             # 非字符串 text/expected（planner 误写 JSON 数字/布尔等）是确定性
             # 配置错误：selector 分支的 `text in (t or "")` 抛 TypeError 会被
             # 下方 except 吞成无 error 归因的普通失败，页面级分支 get_by_text
             # 抛错落入保底后 `text in content` 二次抛 TypeError 逃逸到 run()
             # 被包成「断言执行异常」；与 text_match 非字符串 expected 的预检
-            # 口径一致，进匹配前显式失败。
+            # 口径一致，进匹配前显式失败。预检先于下方缺参分支：falsy 非 str
+            # （0/false/[]）经上方透传后同样命中此处按「非法」归因，不被
+            # `not text` 误归因「缺少字段」（code-review item 89244ae92752）。
             return {
                 "type": "text_contains",
                 "layer": 3,
                 "text": text,
                 "pass": False,
                 "error": f"非法 text/expected: {text!r}，须为字符串",
+            }
+
+        if not text:
+            # 显式失败而非静默恒真：缺参时 text 为空串，selector 分支的
+            # `"" in t` 与页面级降级的 `"" in content` 对任意内容恒真，
+            # 会产出假通过；与 dom_structure 的缺参口径（确定性失败）
+            # 保持一致，给出可定位提示。此处只收真缺失（双键缺失/空串/
+            # 显式 None），非 str 假值已被上方预检拦截。
+            return {
+                "type": "text_contains",
+                "layer": 3,
+                "text": text,
+                "pass": False,
+                "error": "缺少 text/expected 字段",
             }
 
         # 逐元素取数触顶标注（页面级降级分支不产生），随结果 note 带出

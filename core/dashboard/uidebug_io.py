@@ -51,7 +51,9 @@ def normalize_target(raw: str) -> str | None:
 
     - scheme 白名单 http/https（file://、ftp://、ws:// 等一律拒绝——代理
       通道只为「浏览器可打开的页面」服务）；
-    - 必须含 host（netloc），fragment 丢弃（不影响上游寻址）；
+    - 必须含 host（netloc），fragment 与 query 一并丢弃（不影响上游寻址；
+      登录参数须经 split_target_url 先拆到 entry_query 固化，勿把含 query
+      的 URL 直接传给本函数——query 会被静默丢弃）；
     - 返回形态去掉尾部「/」（空路径保持空），供代理拼接子路径使用；
     - 路径含「.」「..」组件一律拒绝（点段会语义逃出 base 前缀，上游按
       原样路径请求时不存在可信的「留在 base 内」保证）；原始与

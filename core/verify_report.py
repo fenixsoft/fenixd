@@ -259,11 +259,11 @@ def _sum_verify_chain_tokens(project_root, spec_name):
             continue
         try:
             total_in += int(r.get("input_tokens", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             pass
         try:
             total_out += int(r.get("output_tokens", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             pass
     return {"input": total_in, "output": total_out}
 
@@ -610,7 +610,7 @@ def _derive_status(run_result, report) -> str:
                     return "bug-found"
                 try:
                     declared_failures += int(_raw)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     return "bug-found"
             if declared_failures > 0:
                 # code-review item efb8b1419948：豁免轮形态（失败场景全部被
@@ -702,7 +702,7 @@ def _summary_counts(report):
             return None
         try:
             return int(val)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
 
     return _num("passed"), _num("failed"), _num("errors"), _num("total")

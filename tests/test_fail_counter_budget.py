@@ -356,7 +356,11 @@ class TestBudgetCounterAtomicity(_Base):
         reads = {"n": 0}
         real_read_all = self.sm.read_all
 
-        def flaky_read_all():
+        # 形参对齐（定向重试轮回归修复，code-review e9ae04f7abee）：锁内写
+        # 原语读快照现接 fail_on_tear=True（撕窗耗尽 fail-loud 口径），替身
+        # 须接受该形参——本替身模拟的是并发覆盖丢失（CAS 基线漂移），与撕窗
+        # 判定正交，形参收下不改变注入时序。
+        def flaky_read_all(fail_on_tear=False):
             specs = real_read_all()
             reads["n"] += 1
             # 第 2 次 read_all = 第一次 bump 的回读校验、第 3 次 = 重试时的

@@ -8,7 +8,8 @@
   killpg``、``os.setsid(``、``start_new_session=``、``prctl``、``/proc/``。
   ``/proc/`` 按裸字面量口径断言字符串常量（含 f-string 常量段、排除
   docstring）——任务书实测：存量 16 个命中文件中 6 个为单引号/f-string 形态，
-  双引号前缀 grep 口径仅命中 10 个、会漏检回潮。systemd_hosting 两处渲染
+  双引号前缀 grep 口径仅命中 10 个、会漏检回潮；裸 ``"/proc"``（无尾斜杠，
+  ``os.listdir("/proc")`` 枚举形态，item 23c37faeb74e）同罪。systemd_hosting 两处渲染
   payload（unit 注释行 + environ 捕获失败错误文案，渲染逐字段一致是验收
   约束）按文件级豁免登记并双向钉计数防漂移。
 
@@ -30,8 +31,9 @@ CORE_DIR = Path(__file__).resolve().parent.parent / "core"
 # 唯一位点（数量面由 test_killpg_self_guard 的 _GUARD_MODULE_SITES 另行钉死）。
 POSIX_EXEMPT_FILES = {"core/platform/linux.py"}
 
-# ① 组 /proc/ 字符串面的文件级豁免（值＝该文件内含 "/proc/" 的非 docstring
-# 字符串常量数量，断言双向钉死：回潮或消失都判漂移）——systemd unit 注释行
+# ① 组 /proc/ 字符串面的文件级豁免（值＝该文件内命中 procfs 检测口径——
+# 含 "/proc/" 子串或恰为裸 "/proc"——的非 docstring 字符串常量数量，
+# 断言双向钉死：回潮或消失都判漂移）——systemd unit 注释行
 # payload + environ 捕获失败错误文案，渲染逐字段一致是 SPEC 验收约束。
 PROCFS_PAYLOAD_EXEMPT = {"core/systemd_hosting.py": 2}
 
@@ -105,14 +107,16 @@ def _module_aliases(tree):
 # ① 组每个检测的命中都必然以这些 ASCII 子串之一出现在源文本里——import
 # 词面与 from os import 形态的导入名（fcntl/pwd/killpg/setsid 本名，别名
 # 形态 ``import fcntl as f`` / ``import os as o; o.killpg()`` 仍含本名）、
-# start_new_session 关键字、prctl Attribute/Name 词、"/proc/" 字符串常量
+# start_new_session 关键字、prctl Attribute/Name 词、"/proc" 字符串常量
 # （含 f-string 常量段）。源文本不含任一 token 的文件不可能有任何 ① 组
 # 命中，整体跳过 ast.parse+walk——零漏检：只有 AST 能排除的 docstring
-# 命中也必然含 "/proc/" 子串，仍会进 AST 精查，预筛只丢「确认无罪」的
+# 命中也必然含 "/proc" 子串，仍会进 AST 精查，预筛只丢「确认无罪」的
 # 文件。实测 core/ 241 个文件仅 36 个含任一 token（全量 parse ~2.0s →
-# ~0.19s），是 ① 组用例耗时的主要杠杆。
+# ~0.19s），是 ① 组用例耗时的主要杠杆。token 取 "/proc"（裸字面量口径）
+# 而非 "/proc/"：裸 "/proc"（无尾斜杠）是 "/proc/" 前缀形态的超集，两类
+# 检测面都被同一预筛覆盖。
 _POSIX_PRESCREEN_TOKENS = (
-    "fcntl", "pwd", "killpg", "setsid", "start_new_session", "prctl", "/proc/",
+    "fcntl", "pwd", "killpg", "setsid", "start_new_session", "prctl", "/proc",
 )
 
 
@@ -132,7 +136,7 @@ def _scan_posix_face():
     """
     syntax = []        # ① 组语法词面（fcntl/pwd 导入、killpg/setsid、prctl）
     sns_hits = []      # ① 组 start_new_session 关键字位点（豁免钉计数数据源）
-    procfs = {}        # ① 组非 docstring "/proc/" 字符串常量 {rel: [(lineno, repr)]}
+    procfs = {}        # ① 组非 docstring procfs 字符串常量 {rel: [(lineno, repr)]}
     for rel, path in _iter_core_files():
         if rel in POSIX_EXEMPT_FILES:                         # ① 组整文件豁免
             continue
@@ -179,7 +183,10 @@ def _scan_posix_face():
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and id(node) not in ds
-                and "/proc/" in node.value
+                # 裸 "/proc"（无尾斜杠，os.listdir("/proc") 枚举形态）与
+                # 前缀形态同罪（item 23c37faeb74e：仅 "/proc/" 子串口径对
+                # 此漏检）；恰等判定不误伤 "/proc_utils" 类路径串。
+                and ("/proc/" in node.value or node.value == "/proc")
             ):
                 procfs.setdefault(rel, []).append((lineno, node.value[:60]))
     return {"syntax": syntax, "sns_hits": sns_hits, "procfs": procfs}
@@ -241,10 +248,11 @@ def _posix_syntax_violations():
 
 
 def _procfs_string_hits():
-    """全 core/ 非 docstring 含 "/proc/" 的字符串常量：{rel: [(lineno, repr)]}。
+    """全 core/ 非 docstring 的 procfs 字符串常量：{rel: [(lineno, repr)]}。
 
     ast.walk 覆盖 f-string（JoinedStr）内的 Constant 常量段——单引号/f-string
-    形态的回潮同罪（双引号前缀 grep 口径漏检面的补齐）。
+    形态的回潮同罪（双引号前缀 grep 口径漏检面的补齐）；裸 "/proc"（无尾
+    斜杠，os.listdir("/proc") 枚举形态）恰等命中同罪（item 23c37faeb74e）。
     """
     return _scan_posix_face()["procfs"]
 
@@ -300,7 +308,8 @@ class TestPosixFaceBusinessClean:
         )
 
     def test_procfs_string_constants_zero_with_pinned_exempt(self):
-        """/proc/ 字符串常量零回潮；豁免文件计数双向钉死（漂移即人工核对）。"""
+        """procfs 字符串常量零回潮（含 "/proc/" 子串或恰为裸 "/proc" 字面
+        量）；豁免文件计数双向钉死（漂移即人工核对）。"""
         hits = _procfs_string_hits()
         drifted = {
             rel: len(hits.get(rel, [])) for rel in PROCFS_PAYLOAD_EXEMPT
@@ -316,7 +325,8 @@ class TestPosixFaceBusinessClean:
             for lineno, snippet in found
         ]
         assert not violations, (
-            "core/ 出现 \"/proc/\" 字符串常量（须改走 pal B 组原语 / "
+            "core/ 出现 \"/proc/\" 子串或裸 \"/proc\" 字符串常量（须改走 "
+            "pal B 组原语 / "
             "PROCFS_ROOT 常量化；渲染 payload 须登记 PROCFS_PAYLOAD_EXEMPT）：\n"
             + "\n".join(violations)
         )

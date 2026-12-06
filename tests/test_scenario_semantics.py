@@ -259,6 +259,23 @@ class TestRejectDirection:
                               "url": "http://127.0.0.1:6000/api/other"}], [])
         assert not prove_scenario_fix([old], [new]).passed
 
+    def test_seed_value_rewrite_rejects(self):
+        # seed 的 value 是 localStorage 预置载荷本体（写入 target 键后整页
+        # 重载，直接决定断言检查面的渲染结果）：把预置数据改写到恰好让
+        # 断言通过的形态（如裁窄条数）即掩蔽产品缺陷，与 mock_api 模拟
+        # 响应体同型，按 relax 拒（宁误拒不误放）
+        old = _web("web-seed", [
+            _nav("http://127.0.0.1:6000/#/ops"),
+            {"action": "seed", "target": "ops.dataset",
+             "value": "[1,2,3,4,5,6,7,8,9,10]"},
+        ], [])
+        new = _web("web-seed", [
+            _nav("http://127.0.0.1:6000/#/ops"),
+            {"action": "seed", "target": "ops.dataset",
+             "value": "[1,2,3,4]"},
+        ], [])
+        assert not prove_scenario_fix([old], [new]).passed
+
     def test_expect_network_brace_quantifier_tail_rejects(self):
         # 模式包含旧模式的花括号量词化扩写（abc→abc{1,}）文本子串成立
         # 而匹配面是旧模式超集（abcc 等新入集），与 */+ 量词头同族，

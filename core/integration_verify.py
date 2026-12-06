@@ -47,6 +47,7 @@ GUI 轮询即可观察。
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -1050,13 +1051,18 @@ class IntegrationVerifyLane:
         try:
             val = int(self._raw_config(key, default))
             return val if val > 0 else default
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError：YAML ``.inf`` 解析为 float inf，int(inf) 抛
+            # OverflowError 而非 ValueError（与 event_bus._normalize_poll_interval
+            # 等归一口径对齐）。
             return default
 
     def _float_config(self, key: str, default: float) -> float:
         try:
             val = float(self._raw_config(key, default))
-            return val if val > 0 else default
+            # isfinite 拒非有限值：inf>0 恒真，不拒则 iv.round_timeout: .inf
+            # 会把 SpawnRequest/run_one_shot 的墙钟超时静默解除（回缺省）。
+            return val if math.isfinite(val) and val > 0 else default
         except (TypeError, ValueError):
             return default
 

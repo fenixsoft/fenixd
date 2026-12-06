@@ -5006,7 +5006,12 @@ class VerificationPipeline:
                         self, spec_name, None, "freeze-reject-budget-exhausted"
                     ):
                         return
-                    self._context.state_machine.update_spec(
+                    # 返回值核对（code-review item 0e6e822b6a92，对齐同文件
+                    # 其余结果写点 68e657c999fe/46a958493b68 口径）：False =
+                    # 条目缺失/原子写失败——WARNING 留痕，跳过「显式结束
+                    # （保持 implemented）」宣称性日志（日志宣称不得与落盘
+                    # 事实分叉）。
+                    if not self._context.state_machine.update_spec(
                         spec_name,
                         {
                             "status": "implemented",
@@ -5017,13 +5022,20 @@ class VerificationPipeline:
                                 f"{reject_detail[:280]}"
                             ),
                         },
-                    )
-                    self._context.logger.error(
-                        "pm_engine",
-                        f"场景集为空且重排预算耗尽 '{spec_name}' — 显式结束本轮"
-                        f"（保持 implemented 等待人工），0 场景不进入阶段2: "
-                        f"{reject_detail[:200]}",
-                    )
+                    ):
+                        self._context.logger.warning(
+                            "pm_engine",
+                            f"空集兜底预算耗尽收口写盘失败：update_spec 返回 False"
+                            f"（条目缺失/原子写失败）'{spec_name}' — "
+                            f"error/status 未落盘，spec 仍停留 testing",
+                        )
+                    else:
+                        self._context.logger.error(
+                            "pm_engine",
+                            f"场景集为空且重排预算耗尽 '{spec_name}' — 显式结束本轮"
+                            f"（保持 implemented 等待人工），0 场景不进入阶段2: "
+                            f"{reject_detail[:200]}",
+                        )
                     return
 
                 # ── 交互契约覆盖校验（add-interaction-contract-and-per-assert-triage 1.3）──
@@ -5185,7 +5197,12 @@ class VerificationPipeline:
                         self, spec_name, None, "env-replan-budget-exhausted"
                     ):
                         return
-                    self._context.state_machine.update_spec(
+                    # 返回值核对（code-review item 0e6e822b6a92，对齐同文件
+                    # 其余结果写点 68e657c999fe/46a958493b68 口径）：False =
+                    # 条目缺失/原子写失败——WARNING 留痕，跳过「保持
+                    # implemented 等待人工」宣称性日志（日志宣称不得与落盘
+                    # 事实分叉）。
+                    if not self._context.state_machine.update_spec(
                         spec_name,
                         {
                             "status": "implemented",
@@ -5196,12 +5213,19 @@ class VerificationPipeline:
                                 f"{env_error[:280]}"
                             ),
                         },
-                    )
-                    self._context.logger.error(
-                        "pm_engine",
-                        f"场景验收连续失败 '{spec_name}' — 保持 implemented 等待人工: "
-                        f"{env_error}",
-                    )
+                    ):
+                        self._context.logger.warning(
+                            "pm_engine",
+                            f"场景验收重排预算耗尽收口写盘失败：update_spec 返回"
+                            f" False（条目缺失/原子写失败）'{spec_name}' — "
+                            f"error/status 未落盘，spec 仍停留 testing",
+                        )
+                    else:
+                        self._context.logger.error(
+                            "pm_engine",
+                            f"场景验收连续失败 '{spec_name}' — 保持 implemented 等待人工: "
+                            f"{env_error}",
+                        )
                     return
                 if frozen is not None:
                     # 冻结复用路径：执行期场景异常不重新出题（量尺一致原则），

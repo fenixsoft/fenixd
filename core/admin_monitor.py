@@ -3667,10 +3667,17 @@ class AdminMonitor:
                 # 相交判定对齐 code-fix 守卫口径：派发时刻已落窗（任一窗
                 # start<=cur<end）或预计结束越过尚未开始的窗起点（严格
                 # 大于——恰压线视作不相交，批次在窗起点整点前收尾）。
+                # 次日实例臂（code-review item cd34fba7e699）：cur >= w[1] 的
+                # 窗按当日分钟数判「今日已结束」，但深夜派发的预计在飞区间
+                # 跨午夜时撞入的是该窗的次日实例——cur_s + est 折算到次日
+                # （窗起点 +1440 分钟）同样计入相交，防 23:50 类深夜派发穿
+                # 03:00-04:45 等晨窗被断窗击杀。三臂按 cur 与 w[0]/w[1] 关系
+                # 互斥划分（窗解析恒保证 start<end），同日两臂语义不变。
                 crossing = [
                     w for w in windows
                     if (w[0] <= cur < w[1])
                     or (cur < w[0] and cur_s + est > w[0] * 60)
+                    or (cur >= w[1] and cur_s + est > (w[0] + 1440) * 60)
                 ]
                 sample_note = f"近几轮实测最大时长 {est:.0f} 秒"
             if not crossing:
@@ -3685,6 +3692,15 @@ class AdminMonitor:
                     f"{(end_s // 3600) % 24:02d}:{(end_s % 3600) // 60:02d}"
                 )
             next_ts = _local_window_end_epoch(max(w[1] for w in crossing))
+            # 次日实例臂（code-review item cd34fba7e699）配套：经次日臂命中
+            # 的窗（cur >= w[1]）当日窗末已过，_local_window_end_epoch 按当日
+            # 日期构造会把「下一可派发时刻」落在过去——抬到次日窗末，否则
+            # 429/stall 重派 Timer 路径 delay=max(0, …)=0 会立即重派即穿窗、
+            # 并原地零延迟热旋重排到午夜日期翻转。同日两臂命中时窗末必在
+            # 未来，此抬升不生效（保持既有行为）。86400 直加跨 DST 有 ±1h
+            # 误差，对派发顺延属可接受近似。
+            if next_ts <= time.time():
+                next_ts += 86400
             return (
                 "code-review: 预计审查区间与夜间静默窗相交，本轮顺延不派发"
                 f"（预计区间 {span}，{sample_note}；窗区间 "
@@ -4162,7 +4178,14 @@ class AdminMonitor:
                     "admin_monitor",
                     f"code-review {label}完成：redispatch_of={original_run_id}, "
                     f"run_id={result.run_id}, inserted={result.inserted}, "
-                    f"updated={result.updated}, shards={result.shards}"
+                    # 核销两计数分列（evo-code-review-snapshot-writeoff-
+                    # integrity R3，code-review item 8bdcd55a7f7e）：
+                    # snapshot_closed=快照核销（非修复成果）、fixed=合回
+                    # 修复核销，与共享骨架 _dispatch_code_review_checkpoint_
+                    # worker 完成行字段对齐。
+                    f"updated={result.updated}, "
+                    f"{code_review_writeoff_counts_note(result)}, "
+                    f"shards={result.shards}"
                     f"（剃余续跑 {len(shaved_manifest)}/{len(manifest)} 文件）"
                     + self._pending_writeoff_note()
                     + (f", error={result.error}" if result.error else ""),
@@ -4370,7 +4393,13 @@ class AdminMonitor:
                     "admin_monitor",
                     f"code-review 零产物重派完成：redispatch_of={original_run_id}, "
                     f"run_id={result.run_id}, inserted={result.inserted}, "
-                    f"updated={result.updated}, shards={result.shards}"
+                    # 核销两计数分列与 pending-writeoff 标注（code-review item
+                    # 8bdcd55a7f7e）：与共享骨架完成行字段对齐（R3 口径同
+                    # _consume_code_review_redispatch 完成行）。
+                    f"updated={result.updated}, "
+                    f"{code_review_writeoff_counts_note(result)}, "
+                    f"shards={result.shards}"
+                    + self._pending_writeoff_note()
                     + (f", error={result.error}" if result.error else ""),
                 )
                 # 重派产物仍零有效行 → 升级信号并停止自动重派（spec「重派仍
@@ -4861,13 +4890,13 @@ class AdminMonitor:
         if (not isinstance(duration, (int, float))
                 or isinstance(duration, bool) or duration <= 0):
             duration_source = "timestamp_estimate"
-            try:
-                duration = _estimate_run_wallclock_seconds(path)
-            except OSError:
-                # 并发删除/归档窗口：本轮跳过且不标记（下轮重试），与既有
-                # 首读口径一致；调用方按逐候选 continue 处置（不中断当轮
-                # 剩余扫描）。
-                raise
+            # OSError（并发删除/归档窗口）不做降级、原样向上抛出（code-review
+            # item 7f6cab16d80d：try/except 后原样 raise 与不写 try 语义完全
+            # 相同，去除无效包装只留意图注释）——调用方
+            # _check_api_round_stall_escalated 按逐候选 except OSError
+            # continue 处置：本轮跳过且不标记（下轮重试），不中断当轮剩余
+            # 扫描。
+            duration = _estimate_run_wallclock_seconds(path)
         # 停滞轮时长列表（行内 stall_details 各项 duration_s）与命中判定
         # 单源委托 latency.py 收尾盲区判定纯函数（1.1）——消费方禁止复写
         # 判据（防双处漂移）；判定阈值即上方 RUN_STALL_BUDGET_* 两线。
@@ -6956,9 +6985,17 @@ class AdminMonitor:
         # 跨日记忆 _daemon_fp_last_failure 的同款修复（33042541a50c）保持
         # 同口径：重插使插入序=最近唤起时刻序，淘汰对齐「最早」的真实语义
         # （最近唤起时刻最旧）。
+        # 写侧半初始化兜底（code-review item f010bceb9f16）：__new__ 直构
+        # （单测）无 __init__ 时直接访问即 AttributeError、中断当轮全部
+        # daemon_errors 检测——与同方法姊妹 memo 同款 getattr 就地建空
+        # dict（_selfheal_exempt_hits / _daemon_fp_last_failure 先例），
+        # 半初始化实例在代码内自愈，测试 fixture 免手工补挂属性。
+        escalated_at = getattr(self, "_daemon_fp_escalated_at", None)
+        if escalated_at is None:
+            escalated_at = self._daemon_fp_escalated_at = {}
         for fp, *_ in escalating:
-            self._daemon_fp_escalated_at.pop(fp, None)
-            self._daemon_fp_escalated_at[fp] = now
+            escalated_at.pop(fp, None)
+            escalated_at[fp] = now
         # 容量上限（code-review item e6516ce88dc9）：与姊妹记忆
         # _daemon_fp_last_failure 同款封顶（DAEMON_ERROR_FP_MEMORY_LIMIT，超限
         # 按插入序淘汰最早一半）——本 dict 此前任何路径都不淘汰，长驻 daemon
@@ -6966,7 +7003,6 @@ class AdminMonitor:
         # 治理口径一致）；「已知指纹」判定（_daemon_fp_known 成员查询）语义
         # 不变，被淘汰的老指纹冷却对账回落 store 既有记录路径（fail-open：
         # 最坏重启冷却窗内多召唤一次）。
-        escalated_at = self._daemon_fp_escalated_at
         if len(escalated_at) > DAEMON_ERROR_FP_MEMORY_LIMIT:
             for k in list(escalated_at)[: DAEMON_ERROR_FP_MEMORY_LIMIT // 2]:
                 escalated_at.pop(k, None)
@@ -7897,6 +7933,21 @@ class AdminMonitor:
                 for st in STALLED_ESCALATION_SIGNAL_TYPES
             ):
                 continue
+            # 在飞反证（code-review item 765b36c03301）：同 spec 存在在飞/
+            # 待派发 admin 处置 run 时跳过本次强制升级——admin 处置耗时不受
+            # 时限约束（_recover_orphaned_dispositions 2026-09-18 取证：实测
+            # 152 轮/63 分钟，超时≠死亡），120 分钟悬置直接断言「自动通道已
+            # 被冷却压制」会在长跑处置正常推进时误发 critical 人工升级。命中
+            # 仅 INFO 留痕，待在飞 run 终态后由既有检测循环自然重评。快照
+            # 透传（records）免逐候选重读全库（item 41086d72c513 同款口径）。
+            if self._has_active_admin_run_for_spec(name, records=records):
+                self.logger.info(
+                    "admin_monitor",
+                    f"Skipping stalled force-escalation for '{name}': admin "
+                    f"disposition run still in flight (stalled "
+                    f"{int(stalled_minutes)}m, re-evaluated after it finalizes)",
+                )
+                continue
             # 单点扫描（code-review 0abcbd87e154）：一次遍历同时取「信号首见
             # 时间」与「最新底层信号类型」，不再对每条命中 spec 先后做两次
             # 全量扫描；悬置族过滤条件改动只落 _stalled_signal_first_and_latest
@@ -8306,8 +8357,17 @@ class AdminMonitor:
             # spec=None 的既有未处理升级。组 DISPOSITION 落盘保留原形，不在
             # 归一范围。
             sig_query = _orphan_signal_query_spec(spec, sig_type)
-            if self.store.unhandled_for(sig_query, sig_type) is not None:
-                continue
+
+            # 升级类出口去重（code-review item b2066d649adb，自组处理入口
+            # 收窄至两处「即将 append 新 ESCALATION」的升级路径）：unhandled_
+            # for 让位不再前置拦截整组——非升级终结（死亡证据门文件缺失终结/
+            # 终态门让行、interrupted 重派/终结、链痕让行、链对账补记）不产生
+            # 重复升级，先于去重放行；否则同 (归一 spec, signal_type) 的任一
+            # 未处理升级（含与本 run 无关、从不终结组的 _force_escalate_stalled
+            # blocked_stuck 升级）会把 pending 组每轮整体跳过、永不终结，令
+            # _has_active_admin_run_for_spec 恒真、提交点复查/家族爆炸摄取/
+            # 派发重试/处置收尾复位的全部互斥守卫持续让位。升级出口的去重
+            # 语义不变（见下方两个升级落盘点）。
 
             # 死亡证据门（2026-09-18 误报取证修复，与 fix-graceful-shutdown-agents
             # 的 interrupted 判定同源扩展）：admin 处置耗时不受 grace 约束，故
@@ -8378,6 +8438,12 @@ class AdminMonitor:
                         # 不再自动重派，升级人工（kind=escalation, severity=critical，
                         # description 注明中断/重派次数），并为该 run 追加非 pending
                         # 终结记录，防同一孤儿每轮巡检重复升级。
+                        # 升级类出口去重①（item b2066d649adb，原组处理入口
+                        # 的 unhandled_for 让位收窄至此）：已有同 (归一 spec,
+                        # signal_type) 未处理升级时不再重复成条，组保持原状
+                        # 待下轮重评。
+                        if self.store.unhandled_for(sig_query, sig_type) is not None:
+                            continue
                         self.store.append(
                             attach_trigger(
                                 {
@@ -8610,6 +8676,11 @@ class AdminMonitor:
             # 实证生成（废弃「疑似 daemon 重启/崩溃连带杀死 admin」固定模板
             # ——首例事件 run 终态 frozen-terminated 与模板归因不符，误导
             # 排查方向）。interrupted 已知中断口径原样前置（上方分支）。
+            # 升级类出口去重②（item b2066d649adb，原组处理入口的
+            # unhandled_for 让位收窄至此）：既有未处理升级在位时不再重复
+            # 成条、不消耗归因取证，组保持原状待下轮重评。
+            if self.store.unhandled_for(sig_query, sig_type) is not None:
+                continue
             attribution, terminal_excerpt = self._orphan_run_attribution(rid)
             self.store.append(
                 attach_trigger(
@@ -8984,8 +9055,17 @@ class AdminMonitor:
                     source="recheck-consume",
                     logger=self.logger,
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                # 对齐姊妹调用点 _reset_env_blocked_after_disposition 口径
+                # （code-review item a69cd3ed3eca）：回执句柄写入失败不阻断
+                # 标记消费（fail-open 控制流不变），但 MUST WARNING 留痕——
+                # 静默吞掉会让「声称已修复并复位重验」的处置得不到
+                # _check_env_fix_receipts 的落地核验（不核验、不告警、不标
+                # 记 invalid），回执校验链对该次复位静默失效且不可观测。
+                self.logger.warning(
+                    "admin_monitor",
+                    f"处置回执句柄写入失败（不阻塞标记消费）: {e}",
+                )
             self.logger.info(
                 "admin_monitor",
                 f"env 阻塞复位待重评标记消费完成 '{spec}': {summary}"

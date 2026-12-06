@@ -190,7 +190,12 @@ def attach_dispatch_fingerprint(pipeline, spec_name, *, dispatch_run_id: str = "
             "at": int(time.time()),
             "run": str(dispatch_run_id or ""),
         }
-        pipeline._context.state_machine.update_spec(
+        # 返回值核对（与 legacy.py 同族写点 46a958493b68/68e657c999fe 口径
+        # 一致）：False = 条目缺失/原子写失败——envelope 未落盘，INFO「派单
+        # 指纹已附」会与落盘事实分叉（受理门 load_dispatch_fingerprint 读
+        # 不到按无基线放行，指纹门对该轮静默失效且日志面零线索），降级
+        # WARNING 如实留痕；不改 fail-open 处置结论（不阻断派发）。
+        envelope_written = pipeline._context.state_machine.update_spec(
             spec_name,
             {
                 REPAIR_DISPATCH_FINGERPRINT_FIELD: json.dumps(
@@ -199,7 +204,14 @@ def attach_dispatch_fingerprint(pipeline, spec_name, *, dispatch_run_id: str = "
             },
         )
         try:
-            if fps:
+            if not envelope_written:
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"派单指纹写盘失败 '{spec_name}'：update_spec 返回 False"
+                    "（条目缺失/原子写失败）— envelope 未落盘，本轮受理门按"
+                    "无基线放行（指纹门该轮跳过比对）",
+                )
+            elif fps:
                 pipeline._context.logger.info(
                     "pm_engine",
                     f"派单指纹已附 '{spec_name}': {fingerprint_brief(fps)}"

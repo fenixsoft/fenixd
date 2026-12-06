@@ -468,6 +468,15 @@ class DshSessionTidySubmitter:
         |"abandoned"（放弃阈值触顶）|"fatal"（致命失败不入队）
         |"error"（未入队：意外异常且兜底入队自身失败，或队列读失败轮
         放弃入队写回）。"""
+        # session_id str 归一（code-review item c26815c74dcd）：与装载侧
+        # （_normalize_entry）及抽干侧（_drain_due_entries）的既有 str()
+        # 归一口径对齐——若调用方误传 int 等非字符串，首轮入队条目下次
+        # 装载即被归一为 str，同入参后续 submit/_drop_entry 按原始类型
+        # == 匹配恒失配，每轮重复新建条目形成永不命中、靠放弃阈值才能
+        # 清退的重复堆积；入口统一归一后，队列匹配、落盘与删除三方键
+        # 空间一致。None 非合法入参（唯一调用方对未捕获形态已拦截不入
+        # 队，_invoke_helper 本就 str() 传参），无条件归一无行为变化。
+        session_id = str(session_id)
         # 判定退出码随调用传递（per-call 单元素槽位，code-review item
         # b39ebecae50a）：不经实例共享字段跨临界区传值，异常兜底只读本
         # 调用自己的判定——同实例并发 submit 交错下不存在读到他人判定
