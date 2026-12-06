@@ -161,7 +161,11 @@ def _probe_default_chain_via_trial(config) -> Tuple[str, str]:
             if (now - probed_at) < DEFAULT_CHAIN_TRIAL_TTL_S:
                 return verdict, detail
         verdict, detail = _trial_default_chain_credentials(config)
-        _credential_trial_cache = (now, verdict, detail)
+        # 以试呼结束时刻计龄（code-review item e1d7c76570df，比照
+        # LanePreflightCache.get_or_probe 已修口径 7ddb064ea76d）：探测前取的
+        # now 会把试呼时长（DEFAULT_CHAIN_TRIAL_TIMEOUT_S 宽预算）计入缓存
+        # 有效期，标称 TTL 被悄悄缩短，indeterminable 的实际静默窗相应拉长。
+        _credential_trial_cache = (time.monotonic(), verdict, detail)
         return verdict, detail
 
 

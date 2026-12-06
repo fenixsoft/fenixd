@@ -550,11 +550,18 @@ def _lane_run_failure_epilogue(
             context = {"run_id": run_id, "error": error}
             if warn_extra:
                 context.update(warn_extra)
-            _log.warning(
-                warn_component,
-                f"{warn_prefix} run {run_id} failed: {error}",
-                context,
-            )
+            # 日志调用纳入 try（code-review item c4a674fe8dd4）：打桩或第三方
+            # runner 的 logger 签名不匹配/内部抛错时，异常不得从 except 收尾段
+            # 穿透顶替原始失败归因——与 _log_review_warning 及本文件其它留痕
+            # 点「日志失败不影响收尾」防御口径对齐。
+            try:
+                _log.warning(
+                    warn_component,
+                    f"{warn_prefix} run {run_id} failed: {error}",
+                    context,
+                )
+            except Exception:  # noqa: BLE001 — 日志失败不影响收尾
+                pass
     return error, provider_name, usage_info
 
 
@@ -5838,7 +5845,14 @@ def run_code_fix(
         if agent_env:
             _log = getattr(runner, "logger", None)
             if _log is not None:
-                _log.info("code-fix", f"agent_env 注入: {sorted(agent_env)}")
+                # 键序列化后再排序（code-review item 8c04020f2ede）：yaml 键类型
+                # 混排（如 int 与 str 并存）时裸 sorted 跨类型比较抛 TypeError
+                # 穿透组装段，使整批 code-fix 启动失败——留痕观测点不应强于
+                # 注入主链容错（下方 str(_k) 同口径），降级为留痕键转 str。
+                _log.info(
+                    "code-fix",
+                    f"agent_env 注入: {sorted(str(k) for k in agent_env)}",
+                )
 
         # 结构化失败签名（evo-code-fix-api-timeout-salvage 1.2）：先于 try 初始化——
         # run_ok 也可能被产物硬门/计数读取置 False（此时 except 未执行），三值须有定义。
