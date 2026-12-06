@@ -11,3 +11,14 @@
 ## Revision 2（2026-12-05，用户批注）
 
 「vnc实况默认是展开的，改为点击可以弹出窗口」被用户本人收回：运行轮的 VNC 改回**默认嵌入展开**（弹窗打开节点即见 Windows 桌面实时操作，iv-modal-vnc 为 16:9 嵌入画面），「弹出独立窗口」降为辅助按钮；终态轮保持冻结卡（日志回放）。实现按本原型执行（IntegrationVerifyModal.tsx 同步修订）。
+
+## Revision 3（2026-12-06，用户指令 m02998 直接确认）
+
+「VNC界面应该嵌入在运行时间轴中，不是显示在界面最上方」——实现形态对齐时间轴
+run 节点「查看运行记录」的内嵌 Collapse：iv 节点折叠头「查看集成验证过程」+
+右侧全屏按钮（完整弹窗降级为副入口），面板默认展开（defaultActiveKey），
+运行轮内嵌 noVNC iframe（endpoint 取时间轴 item 归并值，零请求，15s 自愈刷新），
+终态轮显示已冻结卡。锚 iv-timeline / iv-node-integration-* 的「点击开弹窗」
+交互语义自本版起由「点击展开内嵌面板」取代；弹窗锚（iv-modal-*）保留为
+全屏视图语义。实证截图：.history/iv-round24-inline-vnc-tile.png（Round 24
+运行中，时间轴节点内实时 Windows 桌面，提交 198334797）。
