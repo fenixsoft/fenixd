@@ -10,6 +10,7 @@ import SyncFromUserButton from './SyncFromUserButton';
 import { SETTINGS_ACTIONS_ROW_STYLE } from '../styles';
 import { usePanelDirty } from '../panelDirty';
 import { useGatedFormPanel } from '../useGatedFormPanel';
+import type { Rule } from 'antd/es/form';
 
 const { Text } = Typography;
 
