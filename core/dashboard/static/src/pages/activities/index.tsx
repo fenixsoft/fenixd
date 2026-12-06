@@ -41,7 +41,7 @@ import type {
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 裁决选择题交互单源（add-human-adjudication-choices；v2 AlertList 同源）：
 // 选择态/附注/执行确认三件套随 hook 走，移植 m-ops r2 告警行形态时复用
-import { AlertAdjudicationExec, AlertPayloadEditor, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, AlertPayloadEditor, noteOf, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 // 乐观遮蔽/标记已处理收敛共享 hook（code-review items d9c50f5bcc38、
 // e673281b0b03）：本页告警记录与概览横幅曾同源复用；横幅已随
 // consolidate-alerts-to-ops-page 4.3 退役，本页为唯一消费者
@@ -372,7 +372,10 @@ function MobileAlertRow({
                   <div style={{ width: 260 }}>
                     <Input.TextArea
                       rows={2}
-                      value={adj.alertNotes[a.id] || ''}
+                      // note 读取经 hook 导出的 noteOf 自有键防御（code-review
+                      // item 8a697255430f）：告警 id 命中继承键时裸读会取到
+                      // 原型函数对象，误显「已填」并作 TextArea value
+                      value={noteOf(adj, a.id)}
                       onChange={(e) => adj.setAlertNotes((s) => ({ ...s, [a.id]: e.target.value }))}
                       placeholder={intl.formatMessage({ id: 'ops.alerts.notePlaceholder' })}
                     />
@@ -388,7 +391,7 @@ function MobileAlertRow({
                 style={{ fontSize: 12, color: pal.activityFallbackText }}
               >
                 {intl.formatMessage({ id: payloadMode ? 'ops.alerts.payload' : 'ops.alerts.note' })}
-                {adj.alertNotes[a.id] ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
+                {noteOf(adj, a.id) ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
               </a>
             </Popover>
             {hasNarrativeReport(a) ? <AlertReportButton text={a.narrative.text} /> : null}

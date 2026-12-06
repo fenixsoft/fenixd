@@ -34,7 +34,7 @@ import type {
   ChainSignatureQuota,
 } from '@/services/dashboard';
 import { AlertPayloadEditor, payloadNeedsEditor } from '@/hooks/useAlertAdjudication';
-import { AlertAdjudicationExec, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, noteOf, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 import type { AlertAdjudication } from '@/hooks/useAlertAdjudication';
 import AdminRunModal from './AdminRunModal';
 import { SEV_COLOR, SEV_LABEL, fmtDate, signalTypeLabel } from '@/components/alert-shared';
@@ -671,7 +671,10 @@ function QueueRow({
                 >
                   <Button size="small" style={{ marginTop: 6 }}>
                     {intl.formatMessage({ id: 'ops.alerts.payload' })}
-                    {adj.alertNotes[esc.id] ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
+                    {/* note 读取经 hook 导出的 noteOf 自有键防御（code-review
+                        item fa8fc6a4a774，同 MobileAlertRow 口径）：esc.id 命中
+                        继承键时裸读会取到原型函数对象误判真值 */}
+                    {noteOf(adj, esc.id) ? intl.formatMessage({ id: 'ops.alerts.noteFilled' }) : ''}
                   </Button>
                 </Popover>
               ) : (
@@ -680,7 +683,7 @@ function QueueRow({
                   style={{ width: '100%', marginTop: 6 }}
                   maxLength={200}
                   placeholder={intl.formatMessage({ id: 'ops.chain.adjudicate.basisPlaceholder' })}
-                  value={adj.alertNotes[esc.id] || ''}
+                  value={noteOf(adj, esc.id)}
                   onChange={(e) => adj.setAlertNotes((m) => ({ ...m, [esc.id]: e.target.value }))}
                 />
               )}

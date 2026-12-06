@@ -60,6 +60,7 @@ import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/components/markdown-shared';
 import { getSpecDetail, getSpecs } from '@/services/dashboard';
 import { takeSpecsPrefetch } from '@/hooks/useSpecsPrefetch';
+import { useStreamEvents } from '@/hooks/useStreamEvents';
 import { isEnLocale } from '@/utils/format';
 // 宿主对齐状态色单源（theme.ts；DESIGN.md「宿主对齐基线」）
 // dashboard-dark-theme 4.2：theme.ts 常量消费改引 global.less 主题 CSS 变量
@@ -79,7 +80,6 @@ import {
   setSpecPriority,
   setSpecStartAfter,
   statusMeta,
-  STREAM_URL,
 } from '@/services/dashboard';
 import type { SpecDetail, SpecSummary, StatusTone } from '@/services/dashboard';
 // 时长格式化与详情页共用单源（code-review item f8307715a795）
@@ -2044,26 +2044,24 @@ export default function SpecListPage() {
     }
   }, [flushPatches]);
 
+  // SSE 订阅移交 useStreamEvents 共享单源（code-review item b0378a42abe8，
+  // 比照 QualityTab/detail.tsx 迁移方式）：连接管理（STREAM_URL 单源、name
+  // 缺失经 enabled 门控不订阅、切换项目经 resetKey 重建）、JSON 解析守卫
+  // （含字面量 "null"/非对象帧丢弃，原本地 ed3395a6c054 守卫随之退役）与
+  // 卸载 close 由 hook 承担；onerror 维持原空缺——EventSource 原生自动重连
+  // + 30s 心跳兜底已覆盖断连面，无降级动作
+  const registerStreamEvent = useStreamEvents<{
+    type?: string;
+    project?: string;
+    specs?: Array<{ spec?: string; summary?: SpecSummary | null }>;
+  }>({ enabled: !!name, resetKey: name });
+
   // SSE 增量驱动：state 事件入 patch 队列；run_meta 节流兜底重拉；refresh 不
   // 处理（由 30s 心跳兜底）
   useEffect(() => {
     void load();
-    const es = new EventSource(STREAM_URL);
-    es.onmessage = (ev: MessageEvent) => {
-      let msg: {
-        type?: string;
-        project?: string;
-        specs?: Array<{ spec?: string; summary?: SpecSummary | null }>;
-      } = {};
-      try {
-        msg = JSON.parse(ev.data);
-      } catch {
-        return;
-      }
-      // 字面量 "null"/非对象帧守卫（code-review item ed3395a6c054，对齐
-      // useStreamEvents.ts:76 同款口径）：parse 产物为 null 或非对象时直接
-      // 忽略，防下方 msg.type 访问抛未捕获 TypeError 污染控制台
-      if (!msg || typeof msg !== 'object') return;
+    // 报文经 hook 的解析与非对象守卫后到达此处，本处只留 type/project 过滤
+    registerStreamEvent((msg) => {
       if (msg.type === 'state' && msg.project === name) {
         // 增量形态：specs 为 [{spec, summary|null}]，逐条入 patch 队列
         const items = msg.specs || [];
@@ -2091,9 +2089,8 @@ export default function SpecListPage() {
         lastRefreshRef.current = now;
         void load();
       }
-    };
+    });
     return () => {
-      es.close();
       // 清理时 MUST 把 ref 置回 null 并清空待处理队列（code-review item
       // cf865713d17b）：旧实现只 clearTimeout 不置 null，而 enqueuePatch 仅在
       // `patchTimerRef.current === null || === undefined` 时创建新定时器——该 effect 一旦因路由
@@ -2105,7 +2102,7 @@ export default function SpecListPage() {
       patchTimerRef.current = null;
       pendingPatchesRef.current = {};
     };
-  }, [load, name, enqueuePatch]);
+  }, [load, name, enqueuePatch, registerStreamEvent]);
 
   // 30s 兜底心跳 + visibilitychange 立即校准（3.3）：SSE 断线 / 丢帧时列表仍刷新
   useEffect(() => {
