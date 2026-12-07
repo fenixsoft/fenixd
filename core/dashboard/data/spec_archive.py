@@ -525,13 +525,17 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
             result["commit_warning"] = cr["warning"]
 
     try:
-        if spec in specs:
-            # 以 remove_spec 真实返回值驱动（code-review item f57d00940d1d）：
-            # specs 是 stop_callback 有界等待前的快照，等待期间条目可能已被
-            # 并发迁出（如同周期先跑的 backfill_archived_entries），remove_spec
-            # 幂等空转返回 False——不得再恒置 True，否则异常路径的半态提示
-            # 「STATE.md 条目已删除但归档清单小节未移除」会与事实不符。
-            state_entry_removed = sm.remove_spec(spec)
+        # 无条件调用、以 remove_spec 真实返回值驱动（code-review item
+        # f57d00940d1d / 9aa62f27206d）：specs 是 stop_callback 有界等待前的
+        # 快照，等待窗口内条目可能已被并发迁出（如同周期先跑的
+        # backfill_archived_entries，remove_spec 幂等空转返回 False），也可能
+        # 被并发重新登记进活跃 STATE（自动化/人工恢复，快照中无此名）——
+        # 按陈旧快照预判跳过剔除会留下「STATE 有条目 + 活跃目录已迁入
+        # archive」的不可收敛半态。remove_spec 在锁内对缺席条目幂等返回
+        # False、无副作用，不得恒置 True 也不得以快照预判代替真实调用：
+        # 半态提示与回滚守卫（下方 not state_entry_removed 的 in-STATE
+        # 复核）均按真实返回值驱动。
+        state_entry_removed = sm.remove_spec(spec)
         if in_manifest:
             # 清单小节移除在 .STATE.md.lock 的 flock 内执行（与迁出/回填的
             # 清单写入同锁，避免并发竞态，design D6）
@@ -689,8 +693,19 @@ def is_spec_archived(
     if validated_spec_name(spec_name) is None:
         return False
     # 先查目录：未归档 spec 短路返回 False，不额外读 STATE.md（性能敏感路径，
-    # /api/specs 对全部 spec 逐个调用）；目录缺席再合取双源条目校验
-    if (Path(project_root) / "spec" / "changes" / spec_name).is_dir():
+    # /api/specs 对全部 spec 逐个调用）；目录缺席再合取双源条目校验。
+    # 探测容错（code-review item 7589045ec4a9，与 get_runs /
+    # runs_retention_check 入口探测同族口径）：is_dir() 仅吞 ENOENT/ENOTDIR
+    # 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）会上抛并沿 spec_summary
+    # （summary.py 调用点无 try）穿透成 /api/specs 500。探测失败按既有
+    # 「未归档」形态返回 False 降级：本函数只读，不可达不作归档判定依据，
+    # 环境恢复后下轮自愈（对齐上方白名单非法名同样返回 False 的形态；不落
+    # 下方双源条目校验，防活跃条目在探测失败窗口被误判已归档）。
+    try:
+        active = (Path(project_root) / "spec" / "changes" / spec_name).is_dir()
+    except OSError:
+        return False
+    if active:
         return False
     if state_entries is None:
         state_entries = parse_state(project_root)
@@ -974,7 +989,22 @@ def backfill_archived_entries(project_root, logger=None) -> dict:
     # 失败告警同频次口径）；单目录缺失才属正常迁出形态。环境异常轮次跳过
     # 下方水位裁剪无碍：裁剪前置仅约束健康轮次（baa62bc38436），恢复后
     # 首个健康轮次即补裁剪。
-    if not changes_root.is_dir():
+    try:
+        root_missing = not changes_root.is_dir()
+    except OSError as exc:
+        # 根探测失败（pathlib is_dir 只吞 ENOENT/ENOTDIR 等存在性 errno，
+        # EIO/EACCES 上抛，与下方逐项探测同口径；code-review item
+        # 7589045ec4a9）：不可见≠缺失，但同按扫描失败降级——本轮零计数
+        # 返回不迁出，亦不落下方水位裁剪（与根缺失分支同契约，恢复后首个
+        # 健康轮次补裁剪）。
+        if specs:
+            _archive_log(
+                logger, "warning",
+                f"存量回填跳过本轮: spec/changes/ 根探测失败: {exc}"
+                f"（防终态条目整批误迁出，STATE 现有 {len(specs)} 条）",
+            )
+        return {"scanned": 0, "evicted": 0, "skipped": 0, "nonterminal_skipped": 0}
+    if root_missing:
         if specs:
             _archive_log(
                 logger, "warning",
@@ -1186,7 +1216,15 @@ def _scan_stale_dirs(proot: Path) -> dict | None:
     口径一致，不把环境异常窗口记成「零滞留干净」而白白消耗去重水位。
     """
     changes_root = proot / "spec" / "changes"
-    if not changes_root.is_dir():
+    # 根探测容错（code-review item 7589045ec4a9）：is_dir() 仅吞 ENOENT/
+    # ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）上抛——探测
+    # 失败与根缺失同按 docstring「根缺失/不可见」的扫描失败降级口径返回
+    # None，调用方不消耗 24h 去重水位，下一周期重试。
+    try:
+        root_missing = not changes_root.is_dir()
+    except OSError:
+        return None
+    if root_missing:
         return None
     specs = parse_state(proot)
     now = time.time()
