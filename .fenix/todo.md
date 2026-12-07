@@ -927,7 +927,7 @@
 
 ### 浪费
 - **deepseek欠费402级联第二窗：换道撞余额连杀5run含Administrator唤起，台账修复批靠glm回退救回**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：拒绝 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：拒绝 · 删除：是
   - 影响：候选链第二档 provider deepseek-flash（备用模型通道）账户余额耗尽（HTTP 402 Insufficient Balance）本窗再杀 5 个 run：台账修复 run code-fix-1795984792 的 glm 段 180 轮/23 分钟工作死于连接故障后，换道 deepseek 仅 20 秒即死 402 本轮报废；3 个自动重派（code-fix-1795986199/1795986211/1795986223）与 daemon_errors 升级唤起的 Administrator run（admin-global-1795986390）各 2 秒秒死于同一 402，Administrator 之死又触发孤儿看护升级人工。台账修复批靠 glm 候选回退救回（4 个 run 共 122 条发现处置全绿），交付零损失；实损为 1 个报废 glm 段（约 23 分钟/180 轮）加 4 个秒挂加 5 条告警链噪音，且 402 摘除建议连续第二窗未落地即再犯并扩大（上窗 3 例、本窗 5 例）。
   - 证据：5 个档案尾部终态链一致「result: API Error: 402 Insufficient Balance（带 request_id）→ error: Exit code: 1」，daemon 记 terminal=error（日志 run metrics 行实证，失败统计 5 与档案吻合零记账失真）；编排换道日志 2026-11-29T21:02:51Z「provider switched（车道候选环）: code-fix-1795984792 前候选=bigmodel.cn@glm-5.3-flash（原因=conn）→ 后候选=deepseek@deepseek-flash」；三个重派 21:03:22/33/45 每 11 秒一个全部直选 deepseek 秒死；告警 3bc055c0f48d（Administrator 处置中标记）后 admin-global-1795986390 于 21:06:32 秒死 402，21:26:31 告警 bfb153655e64（孤儿看护升级人工，「处置终态未收口需人工介入」）与 57262da80486（孤儿处置组升级）落账；救回面：code-fix-1795986514/1795989320/1795992904/1795995327 四 run 终态 model 均 glm-5.3-flash、合计 122 条发现处置全绿，台账修复提交 60 余条经 3 次 merge 合回主树（c454c7b4a、980020c8c、5322aee82）。
   - 调查评估：在 code-review 台账修复批（spec=code-review-fix）与 daemon 全局处置链暴露，重述 2026-11-30#浪费#1（恶化：3 例→5 例、新增 Administrator 唤起死+孤儿升级两层）。已核实事实：5 档案 402 原文与 request_id、换道与三重派时刻、admin 唤起秒死、孤儿升级链、4 个救回 run 的 glm 回退与 122 条处置成果逐一度核。根因分层：402 是账户欠费（确定性失败、不自愈），deepseek 欠费后仍留在候选链参与换道与重派——21:03 至 21:06 三分钟内 4 个 run 白挨同一枪，摘除/回退直到约 21:08 后续派发回落 glm 才实际发生；且 code-fix 车道的连续失败记忆未被 Administrator 车道共享（21:06:32 唤起仍直选 deepseek），跨车道无熔断记忆共享。与存量关系：上窗建议①（充值或摘除）未执行、②（402 命中即冷却摘除）未立项，spec/changes/ 无承接（本窗复核）；provider-models 域候选链 failover 与瞬断治理已入库但 402 无摘除语义（上窗已核实）。结论：确定性可防的运营+框架双缺口，第二窗复发证明单靠告警无法自愈。
@@ -945,7 +945,7 @@
 
 ### 可改进
 - **daemon_errors升级面provider失败误报第三例（指纹686b77d6），豁免注册表仅2签名拖延再犯**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：是
   - 影响：4 个死于 deepseek 402 的 run 失败 ERROR 被 daemon_errors 升级面（daemon 日志同错误指纹 10 分钟窗口复现即升级 critical 的探测）判为「复现 4 次」成 critical 告警并建议重启 daemon——彼时夜间审查 run code-review-1795968205 正在飞（4.6 小时长跑），按建议重启即杀夜审。这是同族第三例（11-27 指纹 2bfb500f、11-28 指纹 5035139b、本窗 11-29 指纹 686b77d6），豁免注册表补全建议拖延一窗即再产一条 critical 误导告警，两条本窗新告警至今 handled=False 挂账。
   - 证据：告警 d709cb0f9df5 与 6eeaf39fdf9f（daemon_errors signal/disposition 成对，2026-11-29T21:06:30Z 创建，handled=False）description 原文「fenixd 日志同错误（指纹 686b77d6）在 10 分钟窗口内复现 4 次，建议检查根因并重启 daemon」；其源 ERROR 4 条全为「run 失败: claude CLI failed: Exit code: 1 | 0 rounds」形态，档案实证真实死因是 deepseek 402 Insufficient Balance、daemon 全程健康（同窗 4 个 glm run 正常收尾、夜审跑满 4.6 小时成功）；代码级实锤：core/admin_monitor.py:255 SELF_HEAL_ERROR_SIGNATURES（自愈签名豁免注册表，evo-daemon-errors-selfheal-exemption 交付）仅含 wip-overlap-precheck-escalate 与 promotion-lint-failed 两条签名，provider 链失败族不在列。
   - 调查评估：在 code-review 台账修复批 4 连败（402 下游留痕）暴露，重述 2026-11-30#可改进#1（恶化：第二例→第三例）。已核实事实：告警原文与指纹、源 ERROR 与 402 真实死因（档案尾部）、注册表签名清单（源码逐条读出）、daemon 健康对照（同窗救回 run）逐一度核。根因：daemon_errors 判据纯形态级（同指纹+频次+间隔），不区分「daemon 自身故障」与「provider 链失败的下游留痕」；上窗建议的「provider 链失败/全链冷却（402/429/model-chain-unavailable）签名族加入注册表」未落地，同族三例证实该签名族是高频误报源。与存量关系：豁免注册表机制本体（含命中审计计数与超限降级兜底）已入库且按设计工作，缺的只是签名条目补全，属边界补全非新能力。结论：确定性可修的小改，每拖一窗多产一条 critical 误导告警。
