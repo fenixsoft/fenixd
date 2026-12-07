@@ -1107,10 +1107,23 @@ def swap_in_place(
         except OSError as e:
             last_err = e
     if last_err is not None:
-        raise ApplyError(
-            "swap",
-            f"旧根 rename 失败（占用未排净，重试 2 次仍失败）: {last_err}",
-        ) from last_err
+        # rename 重试穷尽：此刻各 daemon/dashboard 已停（stop 段已成功收口）、
+        # last_swap_old_dir 尚未绑定（编排面回滚分支因无回滚对象跳过）——
+        # 比照上方 stop 失败路径对已停 unit 尽力重启再上抛，避免零改动失败
+        # 形态叠加全服务停机（code-review 542f92d7b2e2；重启失败并入失败
+        # 消息留痕，不阻断失败收口）
+        try:
+            if ctx.start_units_fn is not None:
+                rescue = ctx.start_units_fn(daemon_roots, dashboard_hosted)
+            else:
+                rescue = _default_start_units(daemon_roots, dashboard_hosted)
+            rescue_errors = rescue.get("errors") or []
+        except Exception as e:  # noqa: BLE001 — 尽力而为，不影响失败上抛
+            rescue_errors = [str(e)]
+        detail = f"旧根 rename 失败（占用未排净，重试 2 次仍失败）: {last_err}"
+        if rescue_errors:
+            detail += f"；已停 unit 尽力重启失败: {rescue_errors}"
+        raise ApplyError("swap", detail) from last_err
     ctx.last_swap_old_dir = old_dir
     ctx.record_stage("swap", True, f"旧根已保留为 {old_dir.name}")
 
@@ -1348,11 +1361,15 @@ def _profile_fenix_links(profile_dir: Path, old_plugins_root: Path,
                          framework_root: Path) -> dict:
     """解析单 profile 的 fenix 插件 link 依赖，三类分拣。
 
-    Returns: ``{"rebind": [(pkg, dirname)], "framework_internal": [pkg],
+    Returns: ``{"rebind": [(pkg, dirname, root_form)], "framework_internal": [pkg],
     "foreign": 0}``——rebind=link 指向旧插件目录（参与重注册）；
     framework_internal=link 目标位于框架根内（随框架换装一并就位，检出
     不参与独立插件更新，design D6 边界）；foreign=非 fenix 插件（零触碰）。
+    root_form=link 指向版本根本身（dsh-plugins-<tag>）而非其下插件子目录
+    （与 rebind_desktop_profile 的双形态处理同口径，code-review 7df46d9bfa21）。
     """
+    from core.self_update import plugins_version_from_dirname
+
     pkg_path = profile_dir / "package.json"
     try:
         payload = json.loads(pkg_path.read_text(encoding="utf-8"))
@@ -1384,7 +1401,9 @@ def _profile_fenix_links(profile_dir: Path, old_plugins_root: Path,
         if _is_under(resolved, fw_root):
             result["framework_internal"].append(pkg)
         elif _is_under(resolved, old_root):
-            result["rebind"].append((pkg, resolved.name))
+            result["rebind"].append(
+                (pkg, resolved.name,
+                 bool(plugins_version_from_dirname(resolved.name))))
         else:
             result["foreign"] += 1
     return result
@@ -1707,8 +1726,12 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
                 f"{pname}: {len(links['framework_internal'])} 个插件 link 指向框架根内"
                 "（随框架换装，跳过重注册）"
             )
-        for pkg, dirname in links["rebind"]:
-            new_target = expected_new_root / dirname
+        for pkg, dirname, root_form in links["rebind"]:
+            # root_form（link 指向版本根本身）的重注册目标就是新版本根，
+            # 与 rebind_desktop_profile 双形态处理对齐——按子目录拼接会推出
+            # 新根内不存在的 dsh-plugins-<旧tag> 路径，恒报缺插件
+            # （code-review 7df46d9bfa21）
+            new_target = expected_new_root if root_form else expected_new_root / dirname
             if not new_target.exists():
                 errors.append(f"{pname}/{pkg}: 新目录缺插件 {dirname}")
                 continue

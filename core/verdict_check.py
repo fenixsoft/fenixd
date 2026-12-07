@@ -2140,16 +2140,36 @@ def validate_fast_track_result(result: dict, designed_ids: Optional[list] = None
 
 
 def _validate_spec_name(spec_name: str) -> str:
-    """spec_name 形状防护：为空或含路径分隔符/「..」即抛 ValueError。
+    """spec_name 形状防护：为空/纯点成分或含路径分隔符/「..」/控制字符即抛 ValueError。
 
-    与 core/verify_scenarios.py 的 _validate_spec_name 同口径（code-review
+    与 core/verify_scenarios.py 的 _validate_spec_name 基线同口径（code-review
     c9cd12d16927）：这类 spec_name 经 load_report / save_report /
     _verdict_cache_path 会拼出 verify-progress 目录之外的读写路径
     （save_report 还会对拼接出的 parent 递归 mkdir），不合法即拒绝、
     不拼逃逸路径。
+
+    纯点成分与控制字符（code-review item 9a8937e99238，对齐 verify_scenarios
+    先例 8ebd2c6f0dfb/dd738494d33a）一并拒绝：``.`` 经 pathlib 归一会折叠进
+    共享父目录，使 load_report / save_report 实际读写
+    .fenix/verify-progress/report.json（跨 spec 共享位置，绕开按 spec 隔离
+    的目录约定）；含 NUL 的 spec_name 通过校验后，load_report 的
+    path.exists() 在 try 块之外抛 ValueError（embedded null byte），击穿
+    「不可用返回 None」的 fail-open 契约。不委托
+    core.spec_naming.validate_spec_name 严格白名单：其 kebab-case 权威正则
+    会拒掉历史宽松形态（KEBAB_LOOSE_RE 放行的前导数字等存量合法名），本函数
+    保持黑名单式防护、只拒绝已证实有害的病理形态。
     """
-    if not spec_name or "/" in spec_name or "\\" in spec_name or ".." in spec_name:
-        raise ValueError(f"非法 spec 名（为空或含路径分隔符/..）: {spec_name!r}")
+    if (
+        not spec_name
+        or not spec_name.strip(".")
+        or "/" in spec_name
+        or "\\" in spec_name
+        or ".." in spec_name
+        or re.search(r"[\x00-\x1f\x7f]", spec_name)
+    ):
+        raise ValueError(
+            f"非法 spec 名（为空/纯点成分/含路径分隔符或../控制字符）: {spec_name!r}"
+        )
     return spec_name
 
 

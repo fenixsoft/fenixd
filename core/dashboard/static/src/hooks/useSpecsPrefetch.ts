@@ -112,24 +112,33 @@ export function takeSpecsPrefetch(
 }
 
 let started = false;
+let refCount = 0;
+let prevRoute = '';
 let unsubHistory: (() => void) | null = null;
 
-/** 启动壳级路由监听（幂等）：首帧仅登记基线不发射（chunk 已在首包，无并行
- *  收益，避免与挂载 load 双请求）；此后每次路由导航（history v5 listen 回
- *  调收 {action, location} update）按跨域判定发射/清理。返回停用函数
- *  （dispose 与启动对称）。 */
+/** 启动壳级路由监听（引用计数式）：首帧仅登记基线不发射（chunk 已在首包，无
+ *  并行收益，避免与挂载 load 双请求）；此后每次路由导航（history v5 listen
+ *  回调收 {action, location} update）按跨域判定发射/清理。每次调用返回各自
+ *  对称的 dispose（幂等，可安全重复调用），全部持有方释放（计数归零）才真正
+ *  注销 history.listen——首个持有者先卸载不会关掉其余持有方仍依赖的监听。 */
 export function startSpecsPrefetch(): () => void {
-  if (started) return () => {};
-  started = true;
-  let prev = currentRoutePath();
-  const unsub = history.listen(({ location }) => {
-    const cur = location.pathname;
-    if (cur === prev) return;
-    maybeLaunchPrefetch(prev, cur);
-    prev = cur;
-  });
-  unsubHistory = unsub;
+  refCount += 1;
+  if (!started) {
+    started = true;
+    prevRoute = currentRoutePath();
+    unsubHistory = history.listen(({ location }) => {
+      const cur = location.pathname;
+      if (cur === prevRoute) return;
+      maybeLaunchPrefetch(prevRoute, cur);
+      prevRoute = cur;
+    });
+  }
+  let disposed = false;
   return () => {
+    if (disposed) return;
+    disposed = true;
+    refCount -= 1;
+    if (refCount > 0) return;
     if (unsubHistory !== null) {
       unsubHistory();
       unsubHistory = null;

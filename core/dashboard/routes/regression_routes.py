@@ -37,7 +37,7 @@ from pathlib import Path
 
 from core.dashboard import data as dashboard_data
 # add-harness-adapter-layer 8.2：autodraft 起草收编 run_one_shot，命令构造
-# 唯一入口经 ClaudeAdapter；env 剔除口径承自原 architecture_routes
+# 唯一入口经 ClaudeAdapter。
 
 
 # 手动触发回链结果的路由层翻译（label.zone.* / code_review_routes 同款收口）：
@@ -64,9 +64,10 @@ def _localize_regression_fix_result(payload, locale: str):
     if reason and key in CATALOG:
         payload["message"] = t(key, locale)
     return payload
-# ._build_spawn_env（item c6630211c148），现由 ENV_MODE_CLEAN 数据化承接。
-# 延迟解析不可用（模块级 import）：core.agent_runner 包 __init__ 拉入 runner
-# 重链，但 dashboard routes 仅由 dashboard 服务进程装配，不构成环。
+# env 剔除口径承自原 architecture_routes._build_spawn_env（item
+# c6630211c148），现由 ENV_MODE_CLEAN 数据化承接。延迟解析不可用（模块级
+# import）：core.agent_runner 包 __init__ 拉入 runner 重链，但 dashboard
+# routes 仅由 dashboard 服务进程装配，不构成环。
 from core.agent_runner.harness import (
     ENV_MODE_CLEAN,
     PROMPT_TRANSPORT_ARGV,
@@ -91,29 +92,16 @@ from core.dashboard.routes.route_i18n import (
     _CODE_FIX_RESULT_KEY_PREFIX,
     _i18n_locale,
 )
+# 文件系统探测 OSError 容错助手收口共享模块（item 137f7de019ac：本模块与
+# knowledge_routes 各持一份逐字重复的 _probe_is_file，随 route_i18n /
+# hosting_guard 同款零依赖共享助手收口）；本模块 re-import 保持属性路径
+# 可解析。
+from core.dashboard.routes.route_probes import _probe_is_file
 from core.proc_utils import guard_killpg
 
 # 模块级 logger（函数内免外传；handler 无 logger 属性，getattr 恒 None 会使
 # 失败留痕永不生效，见 code-review item 3f7d5ad37689）
 logger = logging.getLogger("fenixd.dashboard.routes.regression_routes")
-
-
-def _probe_is_file(path: Path) -> bool:
-    """``is_file()`` 的 OSError 容错包装：探测失败按 False + WARNING。
-
-    同 knowledge_routes._probe_is_file / registry._state_md_is_file 容错
-    口径：裸 is_file() 只吞 ENOENT/ENOTDIR/EBADF/ELOOP，遇 EACCES/EIO
-    （挂载点抖动、权限异常）会上抛——config 端点会穿成 500，违背 server.py
-    模块头「所有 API 容错：数据源损坏以字段标记返回，不 500」契约；
-    autodraft 端点内穿出则破坏其「执行失败走 HTTP 200 + {error}」契约。
-    探测失败按「文件不存在」降级，维持字段级 / 兜底分支语义
-    （code-review item a14761651d30）。
-    """
-    try:
-        return path.is_file()
-    except OSError as exc:
-        logger.warning("regression 文件探测失败 %s: %s", path, exc)
-        return False
 
 
 class _ContractLoggerAdapter:

@@ -21,6 +21,12 @@ from pathlib import Path
 
 logger = logging.getLogger("fenixd.dashboard.routes.knowledge_routes")
 
+# 文件系统探测 OSError 容错助手收口共享模块（item 137f7de019ac：本模块与
+# regression_routes 各持一份逐字重复的 _probe_is_file，_probe_is_dir 同口径
+# 一并收口；随 route_i18n / hosting_guard 同款零依赖共享助手收口）；
+# 本模块 re-import 保持属性路径可解析。
+from core.dashboard.routes.route_probes import _probe_is_dir, _probe_is_file
+
 # ADR 头部字段（模块级编译，_parse_adr_head / _adr_titles_from_index 用）
 # [fenix-ignore:8d914361107d] 展示层有意宽松取原值下发：前端已无 adrs[].status
 # 消费方（KnowledgeTab.tsx 全文无 .status 引用，ADR 清单视图已移除，仅保留
@@ -123,31 +129,6 @@ def _safe_knowledge_file(proot: Path, rel: str) -> Path | None:
     except (ValueError, OSError, RuntimeError):
         return None
     return resolved
-
-
-def _probe_is_file(path: Path) -> bool:
-    """``is_file()`` 的 OSError 容错包装：探测失败按 False + WARNING。
-
-    同 registry._state_md_is_file 容错口径：裸 is_file() 遇 EIO/EACCES
-    （挂载点抖动、网络 home 目录）会上抛，穿透 _api_knowledge_index 被
-    base 层兜成 500，违反 server.py 模块头「所有 API 容错：数据源损坏以
-    字段标记返回，不 500」契约；按缺失降级维持 initialized/nav_exists
-    字段级语义。
-    """
-    try:
-        return path.is_file()
-    except OSError as exc:
-        logger.warning("knowledge 文件探测失败 %s: %s", path, exc)
-        return False
-
-
-def _probe_is_dir(path: Path) -> bool:
-    """``is_dir()`` 的 OSError 容错包装，口径同 :func:`_probe_is_file`。"""
-    try:
-        return path.is_dir()
-    except OSError as exc:
-        logger.warning("knowledge 目录探测失败 %s: %s", path, exc)
-        return False
 
 
 class H14KnowledgeRoutesMixin:
@@ -299,7 +280,8 @@ class H14KnowledgeRoutesMixin:
         白名单（domains/、adr/ 前缀）内的单文件内容。违规路径（``..``、
         绝对路径、越界前缀、穿越）恒 400 且不泄露存在性；白名单内但文件
         缺失 → 404。文件非 UTF-8 编码 → 200 + decode_error 标记 + content
-        为引用块空态（字段级降级，对齐 /index 端点容错口径，不 500）。
+        为引用块空态；读取期 IO 故障（探测/读取竞态窗口）→ 200 +
+        read_error 标记（同为字段级降级，对齐 /index 端点容错口径，不 500）。
         """
         project = self._project_from_query(query)
         if project is None or not project.get("exists"):
@@ -335,8 +317,22 @@ class H14KnowledgeRoutesMixin:
             )
             return
         except OSError as exc:
+            # 探测（_probe_is_file）与读取之间的竞态窗口（并发删除、EACCES/
+            # EIO 抖动）内读取失败：比照上方 UnicodeDecodeError 分支按字段级
+            # 降级下发（item 3fca64f5654a），不 500——对齐 server.py 模块头
+            # 「数据源损坏以字段标记返回，不 500」契约。content 保持 string
+            # 形态（前端 getKnowledgeFile/KnowledgeTab 消费方类型硬性要求，
+            # null 会穿透 stripHtmlComments 渲染链），read_error 标记供后续
+            # 消费方甄别；文案不含异常细节，与原 500 泛化口径同等不泄细节。
             logger.warning("knowledge 文件读取失败（%s）: %s", rel, exc)
-            self._error(500, "failed to read file")
+            self._json(
+                {
+                    "project": project["name"],
+                    "path": Path(rel).as_posix(),
+                    "content": "> 文件读取失败，内容无法展示\n",
+                    "read_error": True,
+                }
+            )
             return
         self._json(
             {

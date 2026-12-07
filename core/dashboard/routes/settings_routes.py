@@ -351,16 +351,17 @@ class H5SettingsRoutesMixin:
                "targets": [{"scope": "user"} | {"scope": "project", "project": <名>}],
                "source_scope": {"scope": "user"} | {"scope": "project", "project": <名>}}
 
-        请求级非法（body 非 dict、assignment/targets/source_scope 形态非法、
-        项目名未注册/不可解析）→ 400 且不调用数据层、不写任何目标；执行
+        请求级非法（assignment/targets/source_scope 形态非法、项目名
+        未注册/不可解析）→ 400 且不调用数据层、不写任何目标；执行
         阶段（含部分目标失败）恒 200 逐项回报（spec 部分成功语义）。
         """
         body = self._read_json_body()
         if body is None:
             return
-        if not isinstance(body, dict):
-            self._error(400, "body 必须为 JSON 对象")
-            return
+        # 非 dict body 已由 base._read_json_body 统一 400「Request body must
+        # be a JSON object」并返回 None（chunked 与 Content-Length 两路径同
+        # 保证），此处不再冗余判型（item 2a1751b9c432，对齐其余 POST 端点
+        # 直接消费 body 的口径）。
 
         # ── assignment 校验 ──
         assignment = body.get("assignment")

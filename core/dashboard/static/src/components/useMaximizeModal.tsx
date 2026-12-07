@@ -17,8 +17,13 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 // 无法表达 CSS 声明级回退，故与先例一致直接用 dvh 不留 vh 回退。
 export const MAXIMIZED_WIDTH = '100%';
 export const MAXIMIZED_MODAL_STYLE: CSSProperties = { top: 0, maxWidth: '100%', paddingBottom: 0 };
-// 80px = 标题栏 + 留白；带 footer 的弹窗再扣掉操作区，否则整窗超出视口
-export const maximizedBodyHeight = (footerHeight = 0): string => `calc(100dvh - ${80 + footerHeight}px)`;
+// 80px = 标题栏 + 留白；带 footer 的弹窗再扣掉操作区，否则整窗超出视口。
+// footerHeight 防御：负数/非数值（NaN、Infinity）会产出小于标题栏预算的高度
+// 甚至 calc(100dvh - NaNpx) 非法 CSS，异常输入回退 0（无 footer 扣减）
+export const maximizedBodyHeight = (footerHeight = 0): string => {
+  const safe = Number.isFinite(footerHeight) && footerHeight > 0 ? footerHeight : 0;
+  return `calc(100dvh - ${80 + safe}px)`;
+};
 
 interface UseMaximizeModalOptions {
   // 还原态尺寸

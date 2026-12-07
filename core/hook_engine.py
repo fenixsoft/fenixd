@@ -863,6 +863,14 @@ class HookEngine:
         插到 global[0]，按注入后视图编号会使定位符相对 config.yaml 偏移一位、
         去重键随之漂移（用户在坏条目前插入合法条目即重复落审计）；注入条目恒为
         dict、本就不参与该审计，直接读原始配置即可。
+
+        每次迁移的指纹重算成本取舍（code-review item eb7bc6592fd7）：去重比对
+        依赖当前内容指纹，已去重条目每次仍须重算 repr 才能识别「内容变化后
+        重新审计」——把去重判断前置、省略该计算即丢失重审计语义（条目改回
+        原样或换位后不再留痕）。该开销仅在坏条目存在期间发生（好配置下
+        malformed 为空、零 repr 成本；全段枚举本身是坏条目检测的固有成本），
+        坏配置长期不修时为每次状态迁移一次的轻量常量成本，接受现状、不做
+        指纹缓存。
         """
         # isinstance 守卫对齐 hook_config：config/hooks 段非 dict 时视为无配置
         hooks = self.config.get("hooks") if isinstance(self.config, dict) else None

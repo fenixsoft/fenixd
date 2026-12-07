@@ -609,9 +609,18 @@ def _derive_status(run_result, report) -> str:
                 if isinstance(_raw, bool):
                     return "bug-found"
                 try:
-                    declared_failures += int(_raw)
+                    _val = int(_raw)
                 except (TypeError, ValueError, OverflowError):
                     return "bug-found"
+                # code-review 7883f0a5c162：负计数与 bool 同属异形值（合法
+                # 场景计数恒非负），fail-closed 判 bug-found——负值会让
+                # 下方 >0 与 ==0 两分支都不命中，落到场景计数兜底循环；
+                # 场景明细缺失/为空时循环体不执行、末行 return "verified"
+                # 把损坏 summary 合成 ✅ 假通过（03296ed3a49e/cbea2bb63e40
+                # 同族漏网形态）
+                if _val < 0:
+                    return "bug-found"
+                declared_failures += _val
             if declared_failures > 0:
                 # code-review item efb8b1419948：豁免轮形态（失败场景全部被
                 # 豁免、终局 verified 合法保留失败计数）不得判 bug-found——

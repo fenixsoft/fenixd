@@ -60,6 +60,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.pm_engine import TASK_GAP_ERROR_PREFIX
+from core.pm_engine.project_log import append_project_log_text
 from core.run_task_track import is_task_id
 from core.state_machine import FROZEN_FIELD
 
@@ -335,12 +336,18 @@ def reflow_spec(
         proot = Path(project_root)
         log_path = proot / ".fenix" / "PROJECT_LOG.md"
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        with open(log_path, "a", encoding="utf-8") as f:
-            f.write(
-                f"\n- [{timestamp}] 回炉(task-reflow, 来源={source}): "
-                f"SPEC「{spec_name}」verified→ready（task-gap 缺口，人工回炉）；"
-                f"缺口任务: {', '.join(gap_tasks) if gap_tasks else '见 error 原文'}"
-            )
+        # 经共享串行化写助手落盘（code-review item 47073f2c15cb）：与
+        # engine._write_blocker_report/_append_project_log 及
+        # reporting.generate_daily_report 共用 project_log 的模块级写锁
+        # 临界区（87e3e1de58ff）——裸 open 直写的多行留痕可与 daemon 侧
+        # 并发追加互相插行；CLI 独立进程场景亦与 daemon 进程内写点保持
+        # 同一代码路径。
+        append_project_log_text(
+            log_path,
+            f"\n- [{timestamp}] 回炉(task-reflow, 来源={source}): "
+            f"SPEC「{spec_name}」verified→ready（task-gap 缺口，人工回炉）；"
+            f"缺口任务: {', '.join(gap_tasks) if gap_tasks else '见 error 原文'}",
+        )
     except OSError as e:
         logger.warning(
             "pm_engine",

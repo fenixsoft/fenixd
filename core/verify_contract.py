@@ -2869,7 +2869,10 @@ def _probe_vacuity_note(
     探针通过后再请求一个随机不存在路径，状态码与 body（截断 64KB，code-review
     item fb3484712e44：旧 4KB 窗口下「共享模板前缀、差异落在窗口之后」的
     合法页面会被确定性误判为无鉴别力，对齐 _evidence._truncate 口径）完全
-    一致即判探针无鉴别力（确定性无效形态，与晋升 lint 同哲学）。任意路径 404
+    一致即判探针无鉴别力（确定性无效形态，与晋升 lint 同哲学）；body 比较
+    前两路请求均以 Accept-Encoding: identity 禁服务端压缩（code-review
+    item b11d09fb5ff5——压缩字节内嵌 mtime/压缩器参数随请求差异，同内容
+    字节级比较几乎恒不等，会让本自检漏检 SPA fallback）。任意路径 404
     等 HTTPError ＝ 路径有鉴别力；自检自身异常一律放行（fail-open，不因自检
     网络抖动牵连主判定）。
 
@@ -2881,7 +2884,18 @@ def _probe_vacuity_note(
         req = Request(
             f"{base_url.rstrip('/')}{rand_path}",
             method="GET",
-            headers={"User-Agent": "fenix-verify-contract"},
+            # Accept-Encoding: identity（code-review item b11d09fb5ff5）：
+            # urllib 不自动解压 Content-Encoding，被测实例（serve.kind=
+            # command 的自定义服务可带 compression 中间件）对两路都回
+            # gzip/brotli 时，压缩字节内嵌 mtime/OS 字段与压缩器参数随
+            # 请求差异、同内容字节级比较几乎恒不等，`body != probe_body`
+            # 恒成立 → 误判「有鉴别力」、SPA fallback 漏检。显式声明
+            # identity 禁压缩，与 probe_ready 侧探针请求同头，保证两路
+            # body 同编码可比
+            headers={
+                "User-Agent": "fenix-verify-contract",
+                "Accept-Encoding": "identity",
+            },
         )
         # 自检探测同样受 deadline 预算钳制（code-review item 56a1b7ebc12b）：
         # 旧实现固定 timeout=3，探针在 deadline 将尽时才命中的话，鉴别力自检
@@ -2939,7 +2953,18 @@ def probe_ready(base_url: str, ready: ReadyProbe) -> tuple:
         # 63-64s，突破声明时限）。
         budget = deadline - time.monotonic()
         try:
-            req = Request(url, method="GET", headers={"User-Agent": "fenix-verify-contract"})
+            # Accept-Encoding: identity（code-review item b11d09fb5ff5）：
+            # 与 _probe_vacuity_note 的随机路径请求同头——urllib 不自动解压，
+            # 服务端若压缩响应，两路字节级比较因压缩器差异恒不等，鉴别力
+            # 自检漏检 SPA fallback；显式 identity 禁压缩保证 body 可比
+            req = Request(
+                url,
+                method="GET",
+                headers={
+                    "User-Agent": "fenix-verify-contract",
+                    "Accept-Encoding": "identity",
+                },
+            )
             with urlopen(req, timeout=min(3.0, budget)) as resp:
                 if resp.status == ready.expect:
                     # 64KB 比较窗口（item fb3484712e44，与 _probe_vacuity_note

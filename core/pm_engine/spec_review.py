@@ -602,9 +602,17 @@ class SpecReviewManager:
                 )
                 self.state_machine.update_spec(spec_name, {"reviewer_run": None})
         # 检查评审尝试次数
+        # 尝试计数类型守卫（code-review item 16a16fb0b8be）：STATE 被外部写
+        # 成 .inf/1e400 形态 float 时 int(inf) 抛 OverflowError（int(nan)
+        # 才是 ValueError），异常逃出 dispatch_review 中断评审派发收口；脏
+        # 值持久在 STATE 时 recovery 的 reviewing 分支每轮重拾重派每轮同
+        # 败，MAX_REVIEW_ATTEMPTS 冻结兜底永不触达，spec 永久卡 reviewing。
+        # 补捕回 0（重新计数），与 _content_retry_backoff_seconds（item
+        # 851ba3eeed41）、recovery due 守卫及 infra_breaker.threshold（item
+        # 8c2855513307）的 OverflowError 补捕同口径。
         try:
             attempts = int(entry.get("_review_attempts", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             attempts = 0
         if attempts >= MAX_REVIEW_ATTEMPTS:
             # 耗尽即转冻结转人工（fix-blocked-freeze-classification 2.2）：

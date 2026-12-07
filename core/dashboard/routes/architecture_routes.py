@@ -306,12 +306,14 @@ def _extract_component_count(stdout: str | None) -> int | None:
     return None
 
 
-def _node_count_from_arch_json(arch_dir: Path) -> int | None:
-    """从 floorplan 产物 architecture.json 机械提取顶层节点数（len(nodes)）。
+def _load_arch_json(arch_dir: Path) -> dict | None:
+    """读取并解析 floorplan 产物 architecture.json，返回对象或 None。
 
-    code-review item 175b089efbb6：判定链哲学为不信生成进程自述，顶层节点
-    数同理从文件机械读数而非采信 stdout marker 自报值；文件缺失/损坏/
-    键形不符（nodes 非列表）→ None，由调用方回退 marker 自报值。
+    code-review item d1f3bad7f146：判定链内 external 汇点校验与顶层节点数
+    提取消费同一份文件——读取+解析收口本单点，``_judge_artifact`` 只做
+    一次 IO/解析，消除同文件双读双解析、两处重复的「读取+isinstance」
+    样板，及两次读取之间文件被并发修改的理论窗口。文件缺失/损坏/非
+    JSON 对象 → None（best-effort，与下方两个纯函数的键形不符同哲学）。
     """
     arch = arch_dir / MAP_DIRNAME / "architecture.json"
     try:
@@ -320,7 +322,20 @@ def _node_count_from_arch_json(arch_dir: Path) -> int | None:
         return None
     if not isinstance(data, dict):
         return None
-    nodes = data.get("nodes")
+    return data
+
+
+def _node_count_from_arch_json(arch_json: dict | None) -> int | None:
+    """从已解析的 architecture.json 机械提取顶层节点数（len(nodes)）。
+
+    code-review item 175b089efbb6：判定链哲学为不信生成进程自述，顶层节点
+    数同理从文件机械读数而非采信 stdout marker 自报值；入参为
+    ``_load_arch_json`` 的解析结果（缺失/损坏 → None）；键形不符（nodes
+    非列表）→ None，由调用方回退 marker 自报值。
+    """
+    if not isinstance(arch_json, dict):
+        return None
+    nodes = arch_json.get("nodes")
     if not isinstance(nodes, list):
         return None
     return len(nodes)
@@ -344,26 +359,21 @@ def _is_selfcontained_html(path: Path) -> bool:
     return text.startswith("<!doctype html") or text.startswith("<html")
 
 
-def _external_sink_violation(arch_dir: Path) -> str | None:
-    """best-effort 校验 external 汇点契约。
+def _external_sink_violation(arch_json: dict | None) -> str | None:
+    """best-effort 校验 external 汇点契约（入参为 ``_load_arch_json`` 的
+    解析结果）。
 
     floorplan viewer 把 ``kind==='external'`` 节点钉在 ELK LAST 层（纯汇
     点），以 external 为起点的边会让整张图渲染崩溃
     （UnsupportedConfigurationException，2026-11-25 fenixd 图实测），
     而 build.mjs 只校验 schema 不校验边方向（上游盲区）——故判定链在此
-    补一道机械校验：``{arch_dir}/{MAP_DIRNAME}/architecture.json`` 可解析
-    且存在以 external 节点为 ``from`` 的边 → 返回该边描述；文件缺失/损坏/
-    键形不符 → None 放行（与 marker 缺失同哲学：形态校验尽力而为，不
-    阻塞尽力产出的图）。
+    补一道机械校验：architecture.json 可解析且存在以 external 节点为
+    ``from`` 的边 → 返回该边描述；文件缺失/损坏/键形不符 → None 放行
+    （与 marker 缺失同哲学：形态校验尽力而为，不阻塞尽力产出的图）。
     """
-    arch = arch_dir / MAP_DIRNAME / "architecture.json"
-    try:
-        data = json.loads(arch.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    if not isinstance(arch_json, dict):
         return None
-    if not isinstance(data, dict):
-        return None
-    nodes, edges = data.get("nodes"), data.get("edges")
+    nodes, edges = arch_json.get("nodes"), arch_json.get("edges")
     if not isinstance(nodes, list) or not isinstance(edges, list):
         return None
     externals = {
@@ -421,8 +431,13 @@ def _judge_artifact(
             "生成产物不是自包含 HTML（缺少 <!DOCTYPE html>/<html> 起始特征）",
             None,
         )
+    # code-review item d1f3bad7f146：architecture.json 判定链内只读+解析
+    # 一次——下方 external 汇点校验与顶层节点数提取共用同一份解析结果，
+    # 消除同文件双 IO/双解析与两处重复的「读取+isinstance」样板（两次
+    # 读取之间文件被并发修改的理论窗口随之消除）。
+    arch_json = _load_arch_json(arch_dir) if arch_dir is not None else None
     if arch_dir is not None:
-        bad_edge = _external_sink_violation(arch_dir)
+        bad_edge = _external_sink_violation(arch_json)
         if bad_edge is not None:
             if logger is not None:
                 logger.warning(
@@ -442,9 +457,7 @@ def _judge_artifact(
     # 回退链：文件缺失/损坏/键形不符 → marker 自报值（尽力而为的降级）；
     # 两者皆缺 → 记 null 放行（沿用 design D5：无法提取节点数时不阻塞
     # 尽力产出的图）。
-    file_count = (
-        _node_count_from_arch_json(arch_dir) if arch_dir is not None else None
-    )
+    file_count = _node_count_from_arch_json(arch_json)
     marker_count = _extract_component_count(stdout)
     # 交叉校验：marker 与文件机械读数不一致只记日志，以文件读数为准。
     if (

@@ -407,7 +407,12 @@ def _parse_run_tail_lines(raw_lines) -> list:
     for line in raw_lines:
         try:
             parsed = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, MemoryError, RecursionError):
+            # 深嵌套畸形行可令 json.loads 抛 RecursionError/MemoryError（json
+            # 模块文档明示，捕获面同 _load_state/_rescue_structured_entry）：
+            # 单条坏行只跳过，不让异常沿 _iter_window_classified_runs 上穿
+            # check_and_run 顶层兜底、令当日自省整轮记失败（code-review item
+            # 95d17243c4ad）
             continue
         if isinstance(parsed, dict):
             lines.append(parsed)
@@ -1754,8 +1759,8 @@ def _scan_run_midflight(path, max_lines: int = MIDFLIGHT_SCAN_MAX_LINES) -> Dict
         for _i, line in _iter_bounded_lines(path, max_lines, state):
             try:
                 entry = json.loads(line)
-            except (json.JSONDecodeError, ValueError):
-                continue  # 坏行跳过不抛异常
+            except (json.JSONDecodeError, ValueError, MemoryError, RecursionError):
+                continue  # 坏行跳过不抛异常（含深嵌套 RecursionError，item 95d17243c4ad）
             if not isinstance(entry, dict):
                 continue
             etype = entry.get("type")
@@ -1941,8 +1946,8 @@ def _scan_run_stall_totals(
         for _i, line in _iter_bounded_lines(path, max_lines, state):
             try:
                 entry = json.loads(line)
-            except (json.JSONDecodeError, ValueError):
-                continue  # 坏行跳过不抛异常
+            except (json.JSONDecodeError, ValueError, MemoryError, RecursionError):
+                continue  # 坏行跳过不抛异常（含深嵌套 RecursionError，item 95d17243c4ad）
             if isinstance(entry, dict):
                 # 车道归属同遍捕获（2.1）：取窗口内最近一条 run_metrics
                 # 行（重试链多条时新值胜出，与 _read_terminal_run_metrics
@@ -2125,7 +2130,8 @@ def _collect_rescue_traces(
             for line in f:
                 try:
                     entry = json.loads(line)
-                except (json.JSONDecodeError, ValueError):
+                except (json.JSONDecodeError, ValueError, MemoryError, RecursionError):
+                    # 坏行跳过不抛异常（含深嵌套 RecursionError，item 95d17243c4ad）
                     continue
                 if not isinstance(entry, dict):
                     continue
@@ -2192,7 +2198,8 @@ def collect_log_errors(
                 for line in f:
                     try:
                         entry = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, MemoryError, RecursionError):
+                        # 坏行跳过不抛异常（含深嵌套 RecursionError，item 95d17243c4ad）
                         continue
                     if not isinstance(entry, dict):
                         continue
