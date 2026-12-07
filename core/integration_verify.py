@@ -1063,7 +1063,10 @@ class IntegrationVerifyLane:
             # isfinite 拒非有限值：inf>0 恒真，不拒则 iv.round_timeout: .inf
             # 会把 SpawnRequest/run_one_shot 的墙钟超时静默解除（回缺省）。
             return val if math.isfinite(val) and val > 0 else default
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError：巨型整数（如 400 位数字，YAML 合法 int）超出
+            # float 表示范围，float() 抛 OverflowError 而非 ValueError
+            # （与 _int_config 及 hook_engine._log_timeout_capped 口径对齐）。
             return default
 
     def _log(self, level: str, msg: str) -> None:
@@ -1302,12 +1305,18 @@ class IntegrationVerifyLane:
                 f"(exit={outcome.returncode}) stderr 摘要: "
                 f"{(outcome.stderr or '').strip()[-300:]}"
             ))
-            # 非零退出但可能已写判词/结果（会话部分完成）：交由采纳路径按
-            # 产物判定；无产物则 adopt 判 passed（无 fail 判词）——补守卫：
-            # 无任何判词与非零退出 → 按会话失败处理
-            live = read_progress_lines(self.project_root, spec, round_no)
-            if not live and _parse_round_result(self.project_root, spec, round_no) is None:
-                return "error"
+        # 产物守卫（非零/零退出统一口径）：会话既未追加实时判词也未写
+        # result.json → 未执行任何场景（非零退出=部分完成即失败；零退出=
+        # 提示词被误解/提前自认完成），按会话失败处理。有产物则交采纳路径
+        # 按产物判定；无产物若直接采纳，adopt_verdicts 空判词判 ROUND_PASSED
+        # 会产生假阳性通过轮
+        live = read_progress_lines(self.project_root, spec, round_no)
+        if not live and _parse_round_result(self.project_root, spec, round_no) is None:
+            self._log("warning", (
+                f"集成验证轮 agent 零判词零结果 '{spec}' #{round_no} "
+                f"(exit={outcome.returncode})：无任何场景执行留痕，按会话失败处理"
+            ))
+            return "error"
         return "ok"
 
     def _destroy_quiet(self, endpoint: str) -> None:
