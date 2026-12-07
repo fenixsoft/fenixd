@@ -542,6 +542,15 @@ def fetch_latest_release(
     tag = payload.get("tag_name")
     if not isinstance(tag, str) or not tag.strip():
         raise QueryError(f"查询 {repo} 响应缺 tag_name（非 releases/latest 形态）")
+    tag = tag.strip()
+    # tag_name 字符白名单（code-review d20da54291db）：tag 直接参与本地路径
+    # 构造（下载资产名 dsh-plugins-<tag>.zip、就位目录 dsh-plugins-<tag> 并
+    # os.rename），含路径分隔符或 ``..`` 的畸形 tag 可越出目标目录写删路径
+    # ——与本模块归档成员的对抗面校验（_safe_archive_members）防线对齐，
+    # 不合法按 QueryError 拒绝本轮更新
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", tag):
+        raise QueryError(
+            f"查询 {repo} 响应 tag_name 含非法字符（拒绝用于本地路径构造）: {tag}")
     assets = {}
     for asset in payload.get("assets") or []:
         if not isinstance(asset, dict):
@@ -550,7 +559,7 @@ def fetch_latest_release(
         url = asset.get("browser_download_url")
         if isinstance(name, str) and isinstance(url, str):
             assets[name] = url
-    return ReleaseInfo(repo=repo, tag_name=tag.strip(), assets=assets)
+    return ReleaseInfo(repo=repo, tag_name=tag, assets=assets)
 
 
 def apply_mirror_url(url: Optional[str], mirror: str) -> Optional[str]:
@@ -818,7 +827,12 @@ def read_status(status_path=None) -> Optional[dict]:
         return None
     try:
         st = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError 并入损坏归一口径（code-review ab91499eea41）：本文件
+        # 为外部可写共享状态，深嵌套畸形 JSON 使 json.loads 抛 RecursionError
+        # （RuntimeError 系，不被 ValueError 捕获）——与 regression.read_result /
+        # self_review._load_state / signals 的容错口径对齐，维持「缺失/损坏
+        # 返回 None」契约不击穿
         return None
     return st if isinstance(st, dict) else None
 
