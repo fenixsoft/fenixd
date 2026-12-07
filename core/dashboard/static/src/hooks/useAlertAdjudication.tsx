@@ -62,6 +62,20 @@ export function noteOf(adj: AlertAdjudication, id: string): string {
   return Object.prototype.hasOwnProperty.call(adj.alertNotes, id) ? adj.alertNotes[id] : '';
 }
 
+// 裁决选择题/执行回显 map 读取同 noteOf 防御口径（code-review item
+// 79cb1e1a82e6 / cae956fca7d0）：告警 id 命中继承键（constructor 等）时裸读
+// 会取到 Object 原型函数——选择题 value 显示异常且 selChoice find 落空后
+// needsConfirm 误判「无需确认」，回显 msg 恒真值渲染空 div。各 surface 与
+// AlertAdjudicationExec 一律经本组 helper 读，禁止裸读 adj.alertChoiceSels[id]
+// / adj.alertResolveMsgs[id]。
+export function choiceSelOf(adj: AlertAdjudication, id: string): string {
+  return Object.prototype.hasOwnProperty.call(adj.alertChoiceSels, id) ? adj.alertChoiceSels[id] : '';
+}
+
+export function alertResolveMsgOf(adj: AlertAdjudication, id: string): AlertResolveMsg | undefined {
+  return Object.prototype.hasOwnProperty.call(adj.alertResolveMsgs, id) ? adj.alertResolveMsgs[id] : undefined;
+}
+
 // 不可逆/越权裁决执行前二次确认（5.3）：确认门由注册表 destructive 标志单源
 // 驱动（code-review item 19f72b875e8f，前端不硬编码业务 id）；历史告警快照
 //（D2 不回写）缺该字段时按已知不可逆 id 回退保底——回退清单 import shared.ts
@@ -196,7 +210,7 @@ export function AlertAdjudicationExec({
   onResolved?: () => void;
 }) {
   const intl = useIntl();
-  const selChoiceId = adj.alertChoiceSels[alert.id] || '';
+  const selChoiceId = choiceSelOf(adj, alert.id);
   const selChoice = (alert.choices || []).find((c) => c.id === selChoiceId);
   const needsConfirm = choiceNeedsConfirm(selChoice, selChoiceId);
   const resolving = adj.resolvingAlerts.has(alert.id);
