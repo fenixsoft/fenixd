@@ -1307,7 +1307,13 @@ class FFastTrackMixin:
                 # repair_lane._merge_breaker_threshold 单一读取器（code-review
                 # item b45d9375b2d4，与 full/repair 车道同源）。
                 breaker_threshold = _merge_breaker_threshold(self._pm)
-                final_error = f"Merge-back failed (fp={fp}): {merge_error}"
+                # final_error 有界截断（对齐 repair_lane._handle_remerge_failure
+                # 同型收口，三车道 merge-back 失败处置家族 MUST 同步）：fp 为短
+                # 指纹无膨胀面，merge_error 在契约外形态下可取 str(merge_info)
+                # 整体 repr（上方解包回退分支），深层链式异常/长冲突清单原文无
+                # 界，下方熔断与 ready 两处 STATE error 写点共用本值，统一在
+                # 构造点截断，正常短文案输出不变。
+                final_error = f"Merge-back failed (fp={fp}): {str(merge_error or '')[:600]}"
                 if streak >= breaker_threshold:
                     # fix-observability-gaps 2.2：repair/fast-track merge 熔断 blocked
                     # （code-review item 9e02c14cb283）本车道 blocked 归因

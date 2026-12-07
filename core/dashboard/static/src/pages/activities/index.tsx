@@ -41,7 +41,7 @@ import type {
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 裁决选择题交互单源（add-human-adjudication-choices；v2 AlertList 同源）：
 // 选择态/附注/执行确认三件套随 hook 走，移植 m-ops r2 告警行形态时复用
-import { AlertAdjudicationExec, AlertPayloadEditor, noteOf, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, AlertPayloadEditor, choiceSelOf, noteOf, payloadNeedsEditor, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 // 乐观遮蔽/标记已处理收敛共享 hook（code-review items d9c50f5bcc38、
 // e673281b0b03）：本页告警记录与概览横幅曾同源复用；横幅已随
 // consolidate-alerts-to-ops-page 4.3 退役，本页为唯一消费者
@@ -341,7 +341,10 @@ function MobileAlertRow({
   const hasChoices = (a.choices || []).length > 0;
   /* requires_payload 选项（revise_scenario_reverify）以载荷编辑器替换附注
      通道（问题2：过去手写 JSON 点执行才被后端 400，现预填模板+内联校验） */
-  const selChoice = (a.choices || []).find((c) => c.id === (adj.alertChoiceSels[a.id] || ''));
+  // 选择题读取经 hook 导出的 choiceSelOf 自有键防御（code-review item
+  // 79cb1e1a82e6）：同 note 通道 noteOf 口径，id 撞继承键时裸读会取到原型
+  // 函数对象，value 显示异常且 needsConfirm 误判；下方 Select value 同走
+  const selChoice = (a.choices || []).find((c) => c.id === choiceSelOf(adj, a.id));
   const payloadMode = payloadNeedsEditor(selChoice);
   return (
     <div style={{ padding: '10px 0' }}>
@@ -353,7 +356,7 @@ function MobileAlertRow({
             size="small"
             placeholder={intl.formatMessage({ id: 'ops.alerts.choicePlaceholder' })}
             style={{ width: '100%', marginTop: 8 }}
-            value={adj.alertChoiceSels[a.id] || undefined}
+            value={choiceSelOf(adj, a.id) || undefined}
             onChange={(v) => adj.setAlertChoiceSels((s) => ({ ...s, [a.id]: v }))}
             options={(a.choices || []).map((c) => ({ value: c.id, label: c.label, title: c.desc }))}
           />

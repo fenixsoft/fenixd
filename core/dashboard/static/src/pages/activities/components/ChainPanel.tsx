@@ -34,7 +34,7 @@ import type {
   ChainSignatureQuota,
 } from '@/services/dashboard';
 import { AlertPayloadEditor, payloadNeedsEditor } from '@/hooks/useAlertAdjudication';
-import { AlertAdjudicationExec, noteOf, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
+import { AlertAdjudicationExec, alertResolveMsgOf, choiceSelOf, noteOf, useAlertAdjudication } from '@/hooks/useAlertAdjudication';
 import type { AlertAdjudication } from '@/hooks/useAlertAdjudication';
 import AdminRunModal from './AdminRunModal';
 import { SEV_COLOR, SEV_LABEL, fmtDate, signalTypeLabel } from '@/components/alert-shared';
@@ -588,9 +588,12 @@ function QueueRow({
   const intl = useIntl();
   const isMobile = useIsMobile();
   const alert = esc as unknown as AlertItem;
-  const selChoiceId = adj.alertChoiceSels[esc.id] || '';
+  // 选择题/执行回显读取经 hook 导出的 choiceSelOf/alertResolveMsgOf 自有键
+  // 防御（code-review item cae956fca7d0）：同 note 通道 noteOf 口径，id 撞
+  // 继承键时裸读会取到原型函数对象，msg 恒真值渲染空 div
+  const selChoiceId = choiceSelOf(adj, esc.id);
   const selChoice = (esc.choices || []).find((c) => c.id === selChoiceId);
-  const msg = adj.alertResolveMsgs[esc.id];
+  const msg = alertResolveMsgOf(adj, esc.id);
   // 消息色调映射（嵌套三元展开为 if/else：项目清单禁嵌套三元，
   // code-review item 97ea9c6cbb9c）
   let msgColor: string | undefined = undefined;

@@ -83,14 +83,38 @@ if (typeof window !== 'undefined' && !(window as { __fenixChunkReloadHooked__?: 
   (window as { __fenixChunkReloadHooked__?: boolean }).__fenixChunkReloadHooked__ = true;
   const looksLikeChunk = (url: string) =>
     /(\.async\.|chunk|vendors|p__|t__)/.test(url || '');
-  const reloadForStaleChunk = () => {
-    try {
-      if (sessionStorage.getItem(CHUNK_RELOAD_FLAG)) return;
-      sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1');
-    } catch {
-      /* 隐私模式等 storage 异常：仍刷新，接受极小概率循环 */
+  /**
+   * reload 前先确认失败资源确实已被新部署移除（code-review 9385d6dded58）：
+   * error 事件上「弱网/离线等瞬时加载失败」与「自动更新后旧 hash chunk
+   * 404」不可区分，前者整页 reload 会丢弃页面内未保存状态。fetch 同一 URL
+   * 只看状态码：dashboard 服务端对 dist/ 下缺失文件直接答 404（无 SPA
+   * fallback），404/410 才算真过期；200（资源其实还在）或 fetch 自身网络
+   * 层失败按瞬时故障处理不刷新。瞬时失败也因此不再消耗下面的 sessionStorage
+   * 一次性标志，同一标签页后续真正的过期 chunk 仍能自动恢复。
+   */
+  const isChunkReallyGone = (url: string) =>
+    fetch(url, { cache: 'no-store' })
+      .then((resp) => resp.status === 404 || resp.status === 410)
+      .catch(() => false);
+  const reloadForStaleChunk = (chunkUrl?: string) => {
+    const doReload = () => {
+      try {
+        if (sessionStorage.getItem(CHUNK_RELOAD_FLAG)) return;
+        sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1');
+      } catch {
+        /* 隐私模式等 storage 异常：仍刷新，接受极小概率循环 */
+      }
+      window.location.reload();
+    };
+    // 拿不到可探测的资源地址时维持原直刷兜底；有地址则先探测确认真 404
+    // 再刷，瞬时失败零副作用。
+    if (!chunkUrl) {
+      doReload();
+      return;
     }
-    window.location.reload();
+    void isChunkReallyGone(chunkUrl).then((gone) => {
+      if (gone) doReload();
+    });
   };
   window.addEventListener(
     'error',
@@ -98,7 +122,7 @@ if (typeof window !== 'undefined' && !(window as { __fenixChunkReloadHooked__?: 
       const t = ev.target as (HTMLElement & { src?: string; href?: string }) | null;
       if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
         const url = t.src || t.href || '';
-        if (looksLikeChunk(url)) reloadForStaleChunk();
+        if (looksLikeChunk(url)) reloadForStaleChunk(url);
       }
     },
     true,
@@ -110,7 +134,12 @@ if (typeof window !== 'undefined' && !(window as { __fenixChunkReloadHooked__?: 
       | undefined;
     const text =
       typeof reason === 'string' ? reason : `${reason?.name || ''} ${reason?.message || ''}`;
-    if (/ChunkLoadError|Loading chunk/i.test(text)) reloadForStaleChunk();
+    if (/ChunkLoadError|Loading chunk/i.test(text)) {
+      // ChunkLoadError 消息通常带出失败请求的完整 URL，能提取则同样先探测；
+      // 提取不到才退回直刷兜底。
+      const urlMatch = text.match(/https?:\/\/[^\s'"]+/);
+      reloadForStaleChunk(urlMatch ? urlMatch[0] : undefined);
+    }
   });
 }
 

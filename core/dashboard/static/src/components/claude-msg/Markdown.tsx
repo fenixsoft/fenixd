@@ -114,7 +114,10 @@ const CodeBlock = ({ node: _node, className, children, forceBlock, ...props }: C
   const scheme = useThemeScheme();
   // Fenced blocks carry a trailing newline in the tree; trim it so the
   // highlighter doesn't render an empty final line.
-  const raw = (Array.isArray(children) ? children.join('') : String(children ?? '')).replace(/\n$/, '');
+  // 子节点文本化经 childrenToText 归一（code-review item 476d9f88f529）：数组
+  // 直 join 在子节点含元素（上游映射/插件变化引入高亮分片组件等）时会序列化
+  // 出 '[object Object]' 进 SyntaxHighlighter，静默破坏代码块内容
+  const raw = childrenToText(children).replace(/\n$/, '');
   // react-markdown v9+ dropped the `inline` prop: block code is whatever the
   // `pre` renderer hands us (forceBlock). Multiline is kept as a safety net.
   const shouldInline = !forceBlock && !/[\r\n]/.test(raw);

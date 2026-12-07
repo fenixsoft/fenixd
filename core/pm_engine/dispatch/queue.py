@@ -2624,12 +2624,13 @@ class QQQueueMixin:
                             self._pm._cleanup_shared_result_file(spec_name)
                         # verifier 入队写点守卫（code-review item c996c1f81a0c，
                         # 对齐 _finalize_merge_success 67a4576e66d5 同款包裹）：
-                        # _enqueue_front 内经 _get_spec_priority 触发 STATE
-                        # read_one 真实文件 IO，裸调瞬时抛错沿 worker 外层 except
-                        # 逃逸——已 implemented 的 spec 丢失 verifier 续做锚点
-                        # （入队是本分支关键续做点，不入队则条目 status 前置
-                        # 不满足、永不派发）。失败仅 WARNING 留痕，交 full_scan
-                        # 周期兜底。
+                        # 优先级读取已在 _get_spec_priority 内单点收口
+                        # （item 10e127178964：read_one 失败回缺省 5 不外抛
+                        # STATE IO），本包裹为纵深防御——入队链其余异常仍会沿
+                        # worker 外层 except 逃逸，已 implemented 的 spec 丢失
+                        # verifier 续做锚点（入队是本分支关键续做点，不入队则
+                        # 条目 status 前置不满足、永不派发）。失败仅 WARNING
+                        # 留痕，交 full_scan 周期兜底。
                         try:
                             self._enqueue_front(spec_name, "verifier")
                         except Exception as e:  # noqa: BLE001 —— 入队失败不放大处置
@@ -3228,7 +3229,21 @@ class QQQueueMixin:
                     conflict_files = []
                     if result.branch:
                         merge_info = wm.merge_back_from_branch(result.branch)
-                        merge_ok, merge_error = merge_info  # 兼容 (bool, str) 解包
+                        # 宽容解包（code-review item e65cd69b0a9e，对齐
+                        # fast_track 63fb789caafd / repair_lane cc4c2006632f
+                        # 同款口径）：生产形态 MergeConflictInfo 带 __iter__
+                        # 可解包，契约外形态（测试替身/不可迭代对象）裸解包抛
+                        # TypeError，沿 worker 外层 except 转
+                        # _rollback_failed_dispatch 通用回滚，且截断下方
+                        # rehearsed / wip_gate_blocked / spec_dir_inflight
+                        # 结构化旁路（getattr 消费）；宽容后可达结构化旁路。
+                        try:
+                            merge_ok, merge_error = merge_info
+                        except (TypeError, ValueError):
+                            merge_ok = bool(getattr(merge_info, "success", False))
+                            merge_error = (
+                                getattr(merge_info, "error", "") or str(merge_info)
+                            )
                         # guard 段内 pop 冲突自愈丢弃的用户改动清单（admin 告警用）。
                         # getattr 守卫（code-review item 8a0aae40bbf3，与
                         # _retry_merge_back_only 消费点同型收口）：该属性是
@@ -5724,9 +5739,10 @@ class QQQueueMixin:
             except Exception:
                 channel = "implementer"
             # 入队写点守卫（code-review item 1acd8310ea87，对齐上方 update_spec
-            # 守卫与本文件 67a4576e66d5 / c996c1f81a0c 同款包裹）：_enqueue_front
-            # 经 _get_spec_priority 触发 STATE read_one 真实文件 IO，裸调瞬时
-            # 抛错在 worker 路径沿外层 except 转 _rollback_failed_dispatch
+            # 守卫与本文件 67a4576e66d5 / c996c1f81a0c 同款包裹）：优先级读取
+            # 已在 _get_spec_priority 内单点收口（item 10e127178964：read_one
+            # 失败回缺省 5 不外抛 STATE IO），本包裹为纵深防御——入队链其余
+            # 异常在 worker 路径沿外层 except 转 _rollback_failed_dispatch
             # （status 已写 ready、回滚无法复原），merge-only 重试 Timer 路径
             # 则杀死回调且不再排程新 Timer——条目滞留 ready 只能等周期性
             # full_scan 降级兜底（正是上方注释明言要避免的「只翻状态不入队」
@@ -6033,8 +6049,9 @@ class QQQueueMixin:
             )
         # Immediately queue verifier at FRONT so it runs next.
         # verifier 入队写点守卫（code-review item 67a4576e66d5，对齐上方异常
-        # 恢复尾段与 repair_lane 成功尾段同款包裹）：_enqueue_front 内经
-        # _get_spec_priority 触发 STATE read_one 真实文件 IO，裸调瞬时抛错经
+        # 恢复尾段与 repair_lane 成功尾段同款包裹）：优先级读取已在
+        # _get_spec_priority 内单点收口（item 10e127178964：read_one 失败回
+        # 缺省 5 不外抛 STATE IO），本包裹为纵深防御——入队链其余异常经
         # merge-only 重试 Timer 线程进入时会杀死回调且不再排程新 Timer、
         # verifier 条目丢失（worker 路径 status 已 implemented 仅外层留痕）——
         # 失败仅 WARNING 留痕，交 full_scan 周期兜底。

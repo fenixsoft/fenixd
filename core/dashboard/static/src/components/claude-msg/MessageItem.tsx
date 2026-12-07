@@ -78,6 +78,13 @@ function toolErrorSummaryText(message: ChatMessage): string {
 // 更小的摘要级上限截断，完整内容经上方 ToolCard 展开区（64KiB 口径）查看。
 const TOOL_ERROR_SUMMARY_LIMIT = 500;
 
+// JSON 正文展示截断上限（code-review item c10c6645a6eb）：error 类型消息正文
+// 常为整段 API 错误 JSON，JSON.parse + indent=2 美化后体积进一步膨胀，整段
+// 注入无虚拟化消息列表会触发 ToolCard RESULT_RENDER_LIMIT 注释载明的同款
+// 同步布局卡顿（同型问题第三处）——套用 ToolCard 同口径 64KiB；仅展示层
+// 截断，完整正文仍在 message.content 不受影响。
+const JSON_BODY_RENDER_LIMIT = 64 * 1024;
+
 function ToolErrorSummaryLine({ message }: { message: ChatMessage }) {
   const intl = useIntl();
   const full = toolErrorSummaryText(message);
@@ -160,6 +167,19 @@ const MessageItem = memo(({ message, prevMessage, showThinking = false }: Messag
     }
     return null;
   }, [formattedMessageContent]);
+
+  // 展示文本派生（截断下沉 memo，code-review item c10c6645a6eb）：气泡渲染与
+  // 复制按钮共用同一截断文本，保持「剪贴板 == 气泡所见」口径不漂移；全文与
+  // 总长度经 totalLength 供截断提示展示
+  const jsonBodyView = useMemo(() => {
+    if (jsonFormattedContent === null) return null;
+    const truncated = jsonFormattedContent.length > JSON_BODY_RENDER_LIMIT;
+    return {
+      text: truncated ? jsonFormattedContent.slice(0, JSON_BODY_RENDER_LIMIT) : jsonFormattedContent,
+      truncated,
+      totalLength: jsonFormattedContent.length,
+    };
+  }, [jsonFormattedContent]);
 
   const formattedTime = useMemo(() => {
     // 非法 timestamp（缺失/格式错）解析得 Invalid Date，toLocaleTimeString 会把
@@ -255,15 +275,26 @@ const MessageItem = memo(({ message, prevMessage, showThinking = false }: Messag
               <div dir="auto" className="text-sm text-foreground">
                 {(() => {
                   // JSON 探测/格式化结果已 memo 化（item 14eea692ef38），此处只做分支渲染
-                  if (jsonFormattedContent !== null) {
+                  if (jsonBodyView !== null) {
                     return (
                       <div className="my-2">
                         <div className="overflow-hidden rounded-lg border border-border bg-muted">
                           <pre className="overflow-x-auto p-4">
                             <code className="block whitespace-pre font-mono text-sm text-foreground">
-                              {jsonFormattedContent}
+                              {jsonBodyView.text}
                             </code>
                           </pre>
+                          {/* 截断提示（code-review item c10c6645a6eb）：文案复用
+                              ToolCard 同款 resultTruncated（截断口径一致，提示
+                              措辞同源） */}
+                          {jsonBodyView.truncated && (
+                            <div className="px-4 pb-2 text-[10px] text-muted-foreground">
+                              {intlText(
+                                'claudeMsg.toolCard.resultTruncated',
+                                { count: jsonBodyView.totalLength },
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -285,15 +316,13 @@ const MessageItem = memo(({ message, prevMessage, showThinking = false }: Messag
               !message.isToolUse &&
               String(message.content || '').trim().length > 0 && (
                 /* 复制口径与气泡展示同源（item 1c90277944ce）：气泡渲染的是
-                   formatUsageLimitText 后的文本（JSON 正文分支则为美化后的
-                   jsonFormattedContent，item d49ecef4bdd2），复制同源格式化
-                   文本，保证「剪贴板 == 气泡所见」（用户消息侧同理复制其原样
-                   展示的 content） */
+                   formatUsageLimitText 后的文本（JSON 正文分支则为截断后的
+                   jsonBodyView.text，item d49ecef4bdd2 / c10c6645a6eb），复制
+                   同源格式化文本，保证「剪贴板 == 气泡所见」（用户消息侧同理
+                   复制其原样展示的 content） */
                 <div className="group mt-1 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
                   <MessageCopyControl
-                    content={
-                      jsonFormattedContent !== null ? jsonFormattedContent : formattedMessageContent
-                    }
+                    content={jsonBodyView !== null ? jsonBodyView.text : formattedMessageContent}
                   />
                 </div>
               )}

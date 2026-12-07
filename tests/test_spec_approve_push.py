@@ -194,8 +194,16 @@ class TestCheckApprovePushRequests:
         }), encoding="utf-8")
         return req_path
 
-    def _pickup(self, monkeypatch, proot, daemon):
-        """设置 PROJECT_ROOT 后触发消费。"""
+    def _pickup(self, monkeypatch, proot, daemon, hosting="managed"):
+        """设置 PROJECT_ROOT 后触发消费。
+
+        消费侧 hosting_state 守卫（code-review item 7d89c15b0bee）在 stopped/
+        unmanaged 时丢弃信号不执行推送；测试环境临时项目无 supervisor，真实
+        探测恒判 stopped。对齐兄弟车道测试口径（test_dashboard_api.py 经
+        core.fenix_session 绑定 patch），缺省注入 managed 形态；守卫拒绝
+        用例经 hosting 形参注入 stopped/unmanaged。
+        """
+        monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: hosting)
         monkeypatch.setattr(_fenixd_mod, "PROJECT_ROOT", proot)
         daemon._check_approve_push_requests()
 
@@ -248,6 +256,19 @@ class TestCheckApprovePushRequests:
         self._pickup(monkeypatch, proot, daemon)
         assert not req.exists()
         assert any("缺少 spec" in str(a) for a in logger.warnings)
+
+    def test_stopped_hosting_guard_discards_signal_without_push(self, tmp_path, monkeypatch):
+        """消费侧 hosting_state 守卫（item 7d89c15b0bee）：stopped → 信号已消费
+        丢弃、不执行推送、落 WARNING（对齐 code_review 兄弟车道守卫语义）。"""
+        proot, _ = _make_done_project(tmp_path)
+        mock_engine = type("MockEngine", (), {"approve_push": lambda self, spec, source="auto": True})()
+        logger = FakeLogger()
+        daemon = _FakeDaemon(proot, mock_engine, logger)
+        req = self._write_signal(proot, "done-spec")
+        self._pickup(monkeypatch, proot, daemon, hosting="stopped")
+        assert not req.exists()
+        assert not any("消费审批推送信号" in str(a) for a in logger.infos)
+        assert any("被丢弃" in str(a) for a in logger.warnings)
 
     def test_pm_engine_none_discards_request(self, tmp_path, monkeypatch):
         """pm_engine 未初始化 → WARNING，丢弃，文件已删。"""
@@ -356,6 +377,8 @@ class TestApprovePushIdempotency:
         mock_engine = type("MockEngine", (), {"approve_push": fake_approve_push})()
         logger = FakeLogger()
         daemon = _FakeDaemon(proot, mock_engine, logger)
+        # 消费侧 hosting_state 守卫（item 7d89c15b0bee）同 _pickup 口径注入 managed
+        monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: "managed")
         monkeypatch.setattr(_fenixd_mod, "PROJECT_ROOT", proot)
         daemon._check_approve_push_requests()
         # approve_push 被调用且返回 True（不触发 error 路径）

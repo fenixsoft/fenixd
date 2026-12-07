@@ -55,7 +55,7 @@ def test_llms_txt_covers_all_docs_bidirectionally():
             assert ": " in line, f"索引条目缺简介: {line}"
 
 
-def test_gen_llms_txt_check_detects_drift(tmp_path, monkeypatch):
+def test_gen_llms_txt_check_detects_drift(tmp_path):
     """--check 拦截漂移：文档全集变化后未重新生成 → 非零退出并列出未收录路径。"""
     import scripts.gen_llms_txt as g
 
@@ -69,7 +69,6 @@ def test_gen_llms_txt_check_detects_drift(tmp_path, monkeypatch):
     (docs / "getting-started").mkdir()
     (docs / "getting-started" / "01-quick-start.md").write_text("# 快速上手\n", encoding="utf-8")
     (docs / "llms.txt").write_text(generate(docs), encoding="utf-8")
-    monkeypatch.setattr(g, "LLMS_TXT", docs / "llms.txt")
     # 全集新增一篇但未重新生成 → --check 非零
     (docs / "getting-started" / "02-new.md").write_text("# 新文档\n", encoding="utf-8")
     rc = g.main(["--check", "--docs-dir", str(docs)])

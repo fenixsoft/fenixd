@@ -2728,7 +2728,14 @@ class TestAdminInvokePickup:
 
     @staticmethod
     def _pickup(monkeypatch, proot: Path, daemon):
-        """monkeypatch 模块全局 PROJECT_ROOT 后执行一次主循环拾取。"""
+        """monkeypatch 模块全局 PROJECT_ROOT 后执行一次主循环拾取。
+
+        消费侧 hosting_state 守卫（code-review item 7d89c15b0bee）在 stopped/
+        unmanaged 时丢弃信号；测试环境临时项目无 supervisor，真实探测恒判
+        stopped。对齐兄弟车道测试口径（test_dashboard_api.py 经
+        core.fenix_session 绑定 patch）注入 managed 形态。
+        """
+        monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: "managed")
         monkeypatch.setattr(_fenixd_mod, "PROJECT_ROOT", proot)
         daemon._check_admin_invoke_requests()
 

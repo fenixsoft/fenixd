@@ -115,8 +115,15 @@ def _fresh_created() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _pickup(monkeypatch, proot: Path, daemon, spec="myspec"):
-    """写请求文件并执行一次主循环拾取。"""
+def _pickup(monkeypatch, proot: Path, daemon, spec="myspec", hosting="managed"):
+    """写请求文件并执行一次主循环拾取。
+
+    消费侧 hosting_state 守卫（code-review item 7d89c15b0bee）在 stopped/
+    unmanaged 时丢弃信号不执行唤起；测试环境临时项目无 supervisor，真实探测
+    恒判 stopped。对齐兄弟车道测试口径（test_dashboard_api.py 经
+    core.fenix_session 绑定 patch）注入 managed 形态；守卫拒绝场景经
+    hosting 形参注入。
+    """
     req = proot / ".fenix" / "admin_invoke_request.json"
     req.write_text(
         json.dumps(
@@ -124,6 +131,7 @@ def _pickup(monkeypatch, proot: Path, daemon, spec="myspec"):
         ),
         encoding="utf-8",
     )
+    monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: hosting)
     monkeypatch.setattr(fenixd, "PROJECT_ROOT", proot)
     daemon._check_admin_invoke_requests()
     return req
@@ -273,6 +281,7 @@ class TestDaemonPassthrough:
             "created": _fresh_created(),
             "underlying_signal_type": "verify_env_blocked",
         }), encoding="utf-8")
+        monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: "managed")
         monkeypatch.setattr(fenixd, "PROJECT_ROOT", proot)
         daemon._check_admin_invoke_requests()
 
@@ -300,6 +309,7 @@ class TestDaemonPassthrough:
             "created": _fresh_created(),
             "underlying_signal_type": "warning_stale_triage",
         }), encoding="utf-8")
+        monkeypatch.setattr("core.fenix_session.hosting_state", lambda p: "managed")
         monkeypatch.setattr(fenixd, "PROJECT_ROOT", proot)
         daemon._check_admin_invoke_requests()
 
