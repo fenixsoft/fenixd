@@ -16,6 +16,7 @@
 // 命名纪律（settings-page 能力页）：页面整体叫「配置」、控件名「界面语言」，
 // 不触「设置」避让词汇面。面板文案经 useIntl（本面板即双语切换的自样例）。
 import { Card, Radio, Space, Typography } from 'antd';
+import { useState } from 'react';
 import { useIntl } from '@umijs/max';
 import {
   getCurrentPreference,
@@ -35,10 +36,14 @@ const LOCALE_OPTIONS: { value: LocalePreference; id: string; hintId: string }[] 
 
 export default function LocalePanel() {
   const intl = useIntl();
-  // 当前偏好渲染期读取（模块态单一事实源 localePreference.getCurrentPreference；
-  // 不直读 localStorage——隐私模式等 setItem 抛错场景下模块态已切新档而存储
-  // 仍是旧值，直读会让控件选中档跳回旧档、与实际生效语言脱节）
-  const preference = getCurrentPreference();
+  // 偏好档本地镜像（渲染态，初始值同源 getCurrentPreference）：选择与当前
+  // 生效语言相同的档位时（如中文浏览器下 system 档点「中文」），umi
+  // setLocale 因 getLocale() 等值短路不发 LANG_CHANGE_EVENT，ThemeRoot 事件
+  // 回调同值被 React bail-out，纯渲染期直取模块态的选中框与提示会滞留旧档——
+  // onChange 先同步本地 state 保证点击即反馈；模块态仍为单一事实源
+  // （localePreference.setLocalePreference 内部更新，code-review item
+  // b7ef5bde4a17）
+  const [preference, setPreference] = useState<LocalePreference>(getCurrentPreference);
 
   return (
     <div>
@@ -48,7 +53,11 @@ export default function LocalePanel() {
         <Space direction="vertical" size={12} style={{ display: 'flex' }}>
           <Radio.Group
             value={preference}
-            onChange={(e) => setLocalePreference(e.target.value as LocalePreference)}
+            onChange={(e) => {
+              const next = e.target.value as LocalePreference;
+              setPreference(next);
+              setLocalePreference(next);
+            }}
             options={LOCALE_OPTIONS.map((o) => ({
               value: o.value,
               label: intl.formatMessage({ id: o.id }),
