@@ -45,6 +45,14 @@ _VIEWER_PROXY_MAX_BODY = 16 * 1024 * 1024
 # viewer HTTP 转发连接超时（秒）：viewer 与 dashboard 同机（127.0.0.1 绑定），
 # 10s 足够覆盖本地静态资产读取
 _VIEWER_PROXY_TIMEOUT_SECONDS = 10.0
+# viewer target_path 控制字符拒绝面（code-review e4d58fba5fec）：与 http.client
+# 对请求 URL 的 InvalidURL 校验（[\x00-\x20\x7f]）同一拒绝面——CR/LF/裸空格/
+# C0 控制字符/DEL 一律 400 拒绝。_proxy_viewer_http 路径本受 http.client 校验
+# 天然保护；WebSocket 隧道路径以原始字节自拼请求行（无任何解析层兜底），缺
+# 同等防线即构成请求行注入/请求走私（dashboard 为无鉴权管理 API，攻击成本低），
+# 故在入口对拼接结果（base_path + path_suffix + 查询串）统一校验，两条路径
+# 防线对齐。
+_VIEWER_TARGET_FORBIDDEN_RE = re.compile(r"[\x00-\x20\x7f]")
 
 
 class H19PlaygroupRoutesMixin:
@@ -96,10 +104,13 @@ class H19PlaygroupRoutesMixin:
 
         - endpoint 未登记 / viewer 未登记（物理机端点 viewer=null）→ 404
           拒绝，不建立转发连接（spec「非 registry 地址被代理拒绝」）；
-        - WebSocket 升级请求 → 原始 TCP 双向隧道（握手字节与后续帧全透传），
-          本 handler 阻塞至隧道断开才返回（连接由隧道独占，比照 SSE 长连接
-          先例占用请求线程；noVNC 每页面恰一条 WS，量级可接受）；
-        - 普通 GET → http.client 转发（响应体截断上限见模块常量）。
+        - 仅 GET/HEAD 放行（其余方法 405；方法校验先于 Upgrade 分支——
+          code-review 0e518bd14052：非 GET 请求携带 Upgrade 头不得借道
+          隧道绕过方法纪律、被静默改写为 GET）；
+        - GET + Upgrade:websocket → 原始 TCP 双向隧道（握手字节与后续帧全
+          透传），本 handler 阻塞至隧道断开才返回（连接由隧道独占，比照
+          SSE 长连接先例占用请求线程；noVNC 每页面恰一条 WS，量级可接受）；
+        - 其余普通 GET/HEAD → http.client 转发（响应体截断上限见模块常量）。
         """
         endpoint = str(endpoint or "")
         if (
@@ -120,13 +131,20 @@ class H19PlaygroupRoutesMixin:
         target_path = target["base_path"].rstrip("/") + path_suffix
         if raw_query:
             target_path += f"?{raw_query}"
-        upgrade = (self.headers.get("Upgrade") or "").strip().lower()
-        if "websocket" in upgrade:
-            self._proxy_viewer_websocket(target, target_path)
+        if _VIEWER_TARGET_FORBIDDEN_RE.search(target_path):
+            # 控制字符注入拒绝面（code-review e4d58fba5fec）：rest 经路由层
+            # unquote 后可能携带 CR/LF 等字面量；HTTP 路径由 http.client 的
+            # InvalidURL 校验兜底，隧道路径自拼请求行无解析层保护，统一在
+            # 入口 400 拒绝（错误语义与 endpoint charset 校验的 400 同构）
+            self._error(400, "invalid playgroup viewer path")
             return
         if self.command not in ("GET", "HEAD"):
             self._drain_remaining_request_body()
             self._error(405, "Method Not Allowed")
+            return
+        upgrade = (self.headers.get("Upgrade") or "").strip().lower()
+        if "websocket" in upgrade:
+            self._proxy_viewer_websocket(target, target_path)
             return
         self._proxy_viewer_http(target, target_path)
 
