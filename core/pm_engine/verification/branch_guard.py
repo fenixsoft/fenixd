@@ -117,6 +117,20 @@ def _branch_commit_count(pipeline, result) -> int | None:
     branch = getattr(result, "branch", None)
     if not branch:
         return None
+    # 引用名形态校验（code-review item 12bdd5196c3e）：branch 取自 run 结果/
+    # 人工可编辑 STATE.md，以 "-" 开头的值拼进 rev 形态 f"{base}..{branch}" 后
+    # 整体不以 '-' 开头，git 会按未知 revision 非零退出走下方既有 fail-open
+    # 返回 None（方向安全），但同文件 _branch_merged_into_tree
+    # （item 870d1209f969）与 _tasks_md_relint_from_branch（item d0c32d7685ef）
+    # 双落点均对该形态显式拒绝，本落点此前静默无留痕。比照
+    # _tasks_md_relint_from_branch 口径补校验：命中时 WARNING 留痕并按既有
+    # fail-open 契约返回 None，保持同文件三种 git 判定口径同步。
+    if str(branch).startswith("-"):
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"分支提交数查询跳过（branch 非法形态，前导 '-'）：{branch!r}",
+        )
+        return None
     root = str(pipeline._context.project_root)
     # 先解析后 rev-list 一次（无 remote 的 master 主干仓库直接命中，省去
     # 旧实现「main 失败 → 探 origin/HEAD 再试」的第二次探测子进程）。
@@ -296,12 +310,24 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
             worktree_path = pipeline._pm.agent_runner.worktree_manager.find_worktree_path(branch)
         except Exception:
             worktree_path = None
-    resolved = resolve_effective_declaration(
-        spec_name,
-        branch=branch,
-        worktree_path=worktree_path,
-        project_root=project_root,
-    )
+    # 异常包裹（code-review item 5789df8a5e2e）：比照同函数
+    # load_declaration_baseline 的包裹口径——上游解析契约漂移抛错时异常不得
+    # 冲出守卫（部分调用点如 dispatch/fast_track 零变更哨外层无 try 兜底），
+    # WARNING 留痕后按既有「声明解析失败→保守放行」语义返回 []。
+    try:
+        resolved = resolve_effective_declaration(
+            spec_name,
+            branch=branch,
+            worktree_path=worktree_path,
+            project_root=project_root,
+        )
+    except Exception as e:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"交付物守卫声明解析失败 '{spec_name}'"
+            f"（疑似上游契约漂移，保守放行）: {e}",
+        )
+        return []
     # .get 访问（code-review item 2037be0ba28e）：resolve_effective_declaration
     # 契约漂移（键改名/缺键）时直接下标会让 KeyError 从守卫冲出，不走守卫既有
     # 的保守放行路径——比照同契约消费方 estimate_spec_scale 的 .get 口径，按键
@@ -379,7 +405,18 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
         fallback_dir = resolved.get("spec_dir") or (
             project_root / "spec" / "changes" / spec_name
         )
-        typed = extract_paths_typed(fallback_dir)
+        # 异常包裹（code-review item 5789df8a5e2e）：回退提取同为声明解析面，
+        # 比照同函数 load_declaration_baseline 口径——失败 WARNING 留痕后按
+        # 既有「无路径 SPEC 跳过守卫」fail-open 语义返回 []。
+        try:
+            typed = extract_paths_typed(fallback_dir)
+        except Exception as e:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"交付物守卫声明解析失败 '{spec_name}'"
+                f"（extract_paths_typed 回退异常，保守放行）: {e}",
+            )
+            return []
         decl_source = "extracted"
     # 元素形态归一（code-review item afa1903eff78）：上方 494a5643c206 仅做
     # 容器级 isinstance(list) 归一，元素本身未归一——typed 提取器/正则回退
@@ -489,13 +526,25 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
             f"保守不误伤正常轮次）",
         )
     else:
-        removed_items = check_declaration_shrinkage(
-            baseline,
-            typed,
-            entries or [],
-            branch,
-            project_root,
-        )
+        # 异常包裹（code-review item 5789df8a5e2e）：比照同函数
+        # load_declaration_baseline 的包裹口径——收缩判定上游契约漂移抛错时
+        # 异常不得冲出守卫，WARNING 留痕后按「基线不可用」既有降级语义处置
+        # （removed_items 置空，本轮不产出违规、不误伤正常轮次）。
+        try:
+            removed_items = check_declaration_shrinkage(
+                baseline,
+                typed,
+                entries or [],
+                branch,
+                project_root,
+            )
+        except Exception as e:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"收缩防护判定异常 '{spec_name}'"
+                f"（按基线不可用降级保守，本轮不产出违规）: {e}",
+            )
+            removed_items = []
         if removed_items:
             pipeline._context.logger.warning(
                 "pm_engine",
