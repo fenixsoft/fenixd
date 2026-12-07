@@ -12,7 +12,8 @@ import IntroduceRow from './components/IntroduceRow';
 import ProjectTable from './components/ProjectTable';
 
 // dashboard-sse-refresh 3.3：overview 轮询 2s → 30s 心跳校准 + visibilitychange 补刷
-const HEARTBEAT_MS = 30000;
+// 心跳常量与 spec 列表/详情页共用单源（code-review item 0f1ca17ed327）
+import { HEARTBEAT_MS } from '@/utils/refreshPolicy';
 
 export default function OverviewPage() {
   const intl = useIntl();

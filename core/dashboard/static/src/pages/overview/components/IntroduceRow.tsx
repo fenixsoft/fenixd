@@ -2,13 +2,19 @@ import { InfoCircleOutlined } from '@ant-design/icons';
 import { Area } from '@ant-design/plots';
 import { Card, Progress, Tooltip, Typography } from 'antd';
 import type { ReactNode } from 'react';
-// 文案经 useIntl / getIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案
-// 迁 i18n 目录；normalizedBar 段悬浮等模块级纯函数渲染期取值走 getIntl）
-import { getIntl, useIntl } from '@umijs/max';
+// 文案经 useIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案迁 i18n
+// 目录；渲染期经 useIntl 取当前 locale 文案）
+import { useIntl } from '@umijs/max';
 import type { OverviewTotals, TokenUsageItem } from '@/services/dashboard';
 // 百分比帮助函数单源（code-review item 0ccf867a0bdb）：原与 ProjectCards 各持
 // 逐字相同的本地定义，收敛到 @/utils/percent（对齐 @/utils/duration 抽单源先例）
 import { pct } from '@/utils/percent';
+// Token 数值压缩格式单源（code-review item 9f5c2aa7de40）：原本地 compactTokens
+// 与 @/utils/format 的 compactWan 万/亿、K/M/B 阶梯及提前升档阈值逐字同口径但已
+// 漂移——本地版缺 Number.isFinite 非有限值守卫（NaN 直出「NaN」进 DOM），locale
+// 判定 ==='en-US' 与单源 isEnLocale 的 startsWith('en') 口径不一致；删除本地副本
+// 改消费单源（渲染期求值，语言切换即时生效语义不变），后续修口径只改单源
+import { compactWan } from '@/utils/format';
 import { useDshPalette, useThemeScheme } from '@/utils/themeHooks';
 
 /**
@@ -28,39 +34,6 @@ function useDimColor(lightValue: string): string {
   const pal = useDshPalette();
   const scheme = useThemeScheme();
   return scheme === 'dark' ? pal.textSecondary : lightValue;
-}
-
-function compactTokens(n: number): string {
-  // en 档走国际 K/M/B 千分位阶梯（getIntl 渲染期取当前 locale）；zh 档万/亿
-  // 阶梯及其进位守卫逐字节保留，两档断点独立互不影响（add-framework-i18n-zh-en
-  // 3.4：数字单位后缀不做键迁移——万/亿换档需要不同除数阶梯，直接按 locale 分支）
-  if (getIntl().locale === 'en-US') {
-    // 进位守卫（code-review item 019ce1b5d8ba，比照 zh 档同款动机）：M 档换算值
-    // n/1e6 ∈ [999.95,1000) 时 toFixed(1) 会进位成 "1000.0M"（如 999999999），
-    // 与下一档 B 自相矛盾 → 用未舍入值提前升档按 B 显示（n ≥ 1e9 自然落入此支）
-    // 得 "1.0B"；B 档之上无更高档
-    if (n / 1e6 >= 999.95) return (n / 1e9).toFixed(1) + 'B';
-    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-    // K→M 边界同理：K 档换算值 n/1e3 ∈ [999.95,1000) 时 toFixed(1) 会进位成
-    // "1000.0K"（如 999960），与 n ≥ 1e6 档的 "1.0M" 数值相同却跨档自相矛盾
-    // → 对称提前升档按 M 显示得 "1.0M"；守卫区间 [999950,1e6) 输出恒为
-    // "1.0M"，与 M 档下沿衔接一致，无需例外归一
-    if (n / 1e3 >= 999.95) return (n / 1e6).toFixed(1) + 'M';
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
-    return String(n);
-  }
-  // 进位守卫：未舍入换算值 ≥9999.95 时 toFixed(1) 会进位成 "10000.0万"（如 99999999），
-  // 与下一档亿自相矛盾 → 用未舍入值提前升档按亿显示（n ≥ 1e8 自然落入此支）得 "1.0亿"；
-  // 亿档之上无更高档
-  if (n / 1e4 >= 9999.95) return (n / 1e8).toFixed(1) + '亿';
-  if (n >= 1e4) return (n / 1e4).toFixed(1) + '万';
-  // K→万边界同理：K 档换算值 n/1e3 ∈ [9.95,10) 时 toFixed(1) 会进位成 "10.0K"（如 9999.6），
-  // 与 n ≥ 1e4 档的 "1.0万" 数值相同却跨档自相矛盾 → 对称提前升档按万显示得 "1.0万"；
-  // 档内下沿值 n/1e4=0.995（如 9950）实测 toFixed(1) 亦进位得 "1.0"，故该支对整个档位
-  // [9950,10000) 输出恒为 "1.0万"，与 n ≥ 1e4 档衔接一致，无需例外归一
-  if (n / 1e3 >= 9.95) return (n / 1e4).toFixed(1) + '万';
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
-  return String(n);
 }
 
 function Tile({
@@ -342,11 +315,11 @@ function TokenTile({ recent }: { recent: TokenUsageItem[] }) {
           margin: '4px 0 6px',
         }}
       >
-        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{compactTokens(sum)}</span>
+        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{compactWan(sum)}</span>
         <span style={{ whiteSpace: 'nowrap' }}>
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.avgPerSpec' })}</Typography.Text>
           <Typography.Text strong>
-            {compactTokens(recent.length ? Math.round(sum / recent.length) : 0)}
+            {compactWan(recent.length ? Math.round(sum / recent.length) : 0)}
           </Typography.Text>
         </span>
       </div>

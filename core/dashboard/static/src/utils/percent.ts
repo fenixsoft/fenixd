@@ -2,6 +2,9 @@
 // overview 页 IntroduceRow 与 ProjectCards 原先各自维护逐字相同的实现，
 // 修口径（舍入方向/除零守卫）需两处同步，收敛到本模块
 // （对齐 @/utils/duration 的抽单源先例）。
+// 已知例外：pages/projects/progressPhase.ts 因零 import 约束（node
+// type-stripping 直载）保留同语义本地 pct 镜像，守卫口径两处互指同步，
+// 勿单方演进（code-review item 02c9dd04e25e）。
 
 export function pct(done: number, total: number): number {
   // 非有限值（NaN/±Infinity）回 0、结果钳下限（code-review item 9b5f4f881c7f）：

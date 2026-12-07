@@ -2151,7 +2151,7 @@ export const enOverrides: Record<string, string> = {
   'settings.agents.emptyChain': 'Unassigned',
   'settings.agents.healthCheck.exceptionShort': 'Failed · request exception',
   'settings.agents.healthCheck.failed': 'Failed',
-  'settings.agents.healthCheck.failedDetail': 'Health check failed: {error}',
+  'settings.agents.healthCheck.failedDetail': 'Health check failed: {detail}',
   'settings.agents.healthCheck.inFlight': 'The check for this row is still in progress',
   'settings.agents.healthCheck.passed': 'Health check passed: {model} {result}',
   'settings.agents.healthCheck.requestFailed': 'Health check request failed: {msg}',

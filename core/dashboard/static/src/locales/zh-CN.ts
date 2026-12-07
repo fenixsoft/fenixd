@@ -636,7 +636,7 @@ const zhCN = {
   'settings.agents.emptyChain': '未分配',
   'settings.agents.healthCheck.exceptionShort': '失败 · 请求异常',
   'settings.agents.healthCheck.failed': '失败',
-  'settings.agents.healthCheck.failedDetail': '健康检测失败：{error}',
+  'settings.agents.healthCheck.failedDetail': '健康检测失败：{detail}',
   'settings.agents.healthCheck.inFlight': '该行的检测仍在进行中',
   'settings.agents.healthCheck.passed': '健康检测通过：{model} {result}',
   'settings.agents.healthCheck.requestFailed': '健康检测请求失败：{msg}',
