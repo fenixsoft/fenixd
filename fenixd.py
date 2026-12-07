@@ -4229,8 +4229,33 @@ class FenixDaemon:
         「已消费未执行」的其余丢弃分支（payload 非法 / 缺 spec / spec 名不合法）
         同口径落 failed disposition（item 56e8d99e9b0a，对齐陈旧信号
         on_stale 回调），不再只留 daemon 日志。
+
+        hosting_state 守卫（code-review item 7d89c15b0bee，对齐 code_review /
+        regression / code_fix / regression_fix 四条兄弟车道补齐手动车道防护
+        深度）：daemon stopped/unmanaged 时信号无人消费，WARNING 留痕并落
+        failed disposition 不投递唤起（1 小时时效分档只兜长停机，盖不住阈值
+        内窗口）；探测异常放行（同 code_review 车道 item 832fa99b8eeb：本
+        消费方即 daemon，守卫目标已天然满足）。
         """
         req_path = PROJECT_ROOT / ".fenix" / "admin_invoke_request.json"
+        # hosting_state 守卫消费前预检导入（code-review item 7d89c15b0bee，
+        # 同 code_review / regression / code_fix / regression_fix 车道消费前
+        # 预检形态 item f164ca3bcf68）：守卫段 hosting_state 首导若在
+        # rsync/patch 热更新窗口或安装残缺时失败，异常会逐秒从主循环拾取路径
+        # 穿出落 pickup failed ERROR（既有「防刷屏」纪律被旁路）。失败时按
+        # 信号在场分档：缺席静默让路（保留「信号缺席不 import」防刷屏语义），
+        # 在场则不消费、信号留盘待下轮重试
+        try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
+        except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
+            if not req_path.exists():
+                return
+            self.logger.error(
+                "fenixd",
+                f"admin_invoke 车道 hosting_state 导入失败（信号留盘待下轮重试，"
+                f"不消费）: {e}",
+            )
+            return
         # 「信号在场但 payload 非法」留痕（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试）一样静默丢弃
@@ -4295,6 +4320,35 @@ class FenixDaemon:
                 "Administrator；如仍需处置请在 dashboard 重新发起",
             ),
         ):
+            return
+
+        # 守卫（code-review item 7d89c15b0bee，对齐 code_review / regression /
+        # code_fix / regression_fix 兄弟车道补齐手动车道防护深度）：daemon
+        # stopped/unmanaged 时信号无人消费——停机/未托管窗口内写入的手动唤起
+        # 不重放为 Administrator 唤起（上面 1 小时 _drop_stale_signal 时效分档
+        # 只兜长停机，盖不住阈值内窗口）。hosting_state 探测异常不按 stopped
+        # 丢弃（同 code_review 车道 item 832fa99b8eeb）：本消费方即 daemon，
+        # 守卫目标已天然满足，异常时放行而非按未托管拒绝
+        hs = None
+        try:
+            hs = hosting_state(PROJECT_ROOT)
+        except Exception:
+            pass
+        if hs in ("stopped", "unmanaged"):
+            self.logger.warning(
+                "fenixd",
+                f"admin_invoke 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+                "写入的窗口态",
+            )
+            # 已消费未执行（item 56e8d99e9b0a 同口径，对齐同车道陈旧/投递被拒
+            # 路径）：落 failed disposition 供前端时间线/告警可见，不再只留
+            # daemon 日志
+            self._record_failed_admin_disposition(
+                spec,
+                f"daemon 停机/未托管（状态 {hs}）窗口内写入的唤起信号已丢弃，"
+                "未唤起 Administrator；如仍需处置请在 dashboard 重新发起",
+            )
             return
 
         # 底层 signal_type 透传（fix-manual-invoke-signal-type-passthrough 1.1 +
@@ -4808,8 +4862,33 @@ class FenixDaemon:
         审批信号重启后仅消费不执行（warning 留痕、明示积压旧审批）；created
         缺失/非法保守按陈旧处理。消费本身已由 _consume_request_file 占位完成，
         时效只决定「是否执行推送」。
+
+        hosting_state 守卫（code-review item 7d89c15b0bee，对齐 code_review /
+        regression / code_fix / regression_fix 四条兄弟车道补齐手动车道防护
+        深度）：daemon stopped/unmanaged 时信号无人消费，WARNING 留痕不执行
+        推送（1 小时时效分档只兜长停机，盖不住阈值内窗口；推送为破坏性
+        git push，防护深度对齐兄弟车道）；探测异常放行（同 code_review 车道
+        item 832fa99b8eeb：本消费方即 daemon，守卫目标已天然满足）。
         """
         req_path = PROJECT_ROOT / ".fenix" / "approve_push_request.json"
+        # hosting_state 守卫消费前预检导入（code-review item 7d89c15b0bee，
+        # 同 code_review / regression / code_fix / regression_fix 车道消费前
+        # 预检形态 item f164ca3bcf68）：守卫段 hosting_state 首导若在
+        # rsync/patch 热更新窗口或安装残缺时失败，异常会逐秒从主循环拾取路径
+        # 穿出落 pickup failed ERROR（既有「防刷屏」纪律被旁路）。失败时按
+        # 信号在场分档：缺席静默让路（保留「信号缺席不 import」防刷屏语义），
+        # 在场则不消费、信号留盘待下轮重试
+        try:
+            from core.fenix_session import hosting_state  # 下方守卫段消费
+        except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
+            if not req_path.exists():
+                return
+            self.logger.error(
+                "fenixd",
+                f"approve_push 车道 hosting_state 导入失败（信号留盘待下轮重试，"
+                f"不消费）: {e}",
+            )
+            return
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -4841,6 +4920,28 @@ class FenixDaemon:
             f"spec='{spec}'（积压旧审批，如仍需推送请在 dashboard 重新发起）",
         ):
             return
+
+        # 守卫（code-review item 7d89c15b0bee，对齐 code_review / regression /
+        # code_fix / regression_fix 兄弟车道补齐手动车道防护深度）：daemon
+        # stopped/unmanaged 时信号无人消费——停机/未托管窗口内写入的审批推送
+        # 不重放为 git push（上面 1 小时 _drop_stale_signal 时效分档只兜长停机，
+        # 盖不住阈值内窗口）。hosting_state 探测异常不按 stopped 丢弃（同
+        # code_review 车道 item 832fa99b8eeb）：本消费方即 daemon，守卫目标
+        # 已天然满足，异常时放行而非按未托管拒绝
+        hs = None
+        try:
+            hs = hosting_state(PROJECT_ROOT)
+        except Exception:
+            pass
+        if hs in ("stopped", "unmanaged"):
+            self.logger.warning(
+                "fenixd",
+                f"approve_push 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+                "写入的窗口态",
+            )
+            return
+
         if self.pm_engine is None:
             self.logger.warning("fenixd", "pm_engine 未初始化，丢弃 approve_push 请求")
             return
