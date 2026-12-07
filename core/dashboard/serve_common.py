@@ -16,6 +16,7 @@ fenix-prototype 与 fenix-ui-debug 两个 skill 的 ``*_serve.py`` 地址生成�
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -76,17 +77,23 @@ def config_port_candidates(explicit: int | None, config_path: Path,
 def _fetch(url: str, timeout: float,
            headers: dict | None = None) -> tuple[int | None, bytes | None]:
     """GET 取（状态码, 响应体）：HTTPError（4xx/5xx）状态码可知照常透出，
-    传输层失败（DNS/拒绝/超时）返回 (None, None)。HTTPError 是 URLError
-    子类，须先于 URLError 捕获；非法 URL 的 ValueError 同按传输层失败
-    折叠（与 uidebug 侧原口径一致，proto 侧从「异常逃逸崩退出 1」收敛为
-    「失联重试定性」）。"""
+    传输层失败（DNS/拒绝/超时/畸形响应）返回 (None, None)。HTTPError 是
+    URLError 子类，须先于 URLError 捕获；候选端口上跑非 HTTP 服务吐出的
+    垃圾字节触发 http.client.HTTPException 族（BadStatusLine 等，非
+    OSError 子类），按传输层失败同口径折叠；非法 URL 的 ValueError 同按
+    传输层失败折叠（与 uidebug 侧原口径一致，proto 侧从「异常逃逸崩退出
+    1」收敛为「失联重试定性」）。"""
     req = urllib.request.Request(url, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, None
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, http.client.HTTPException, OSError,
+            ValueError):
+        # HTTPException（BadStatusLine/LineTooLong/IncompleteRead 等）不
+        # 是 OSError 子类，须显式列出：不折叠会在端口候选链探测非 HTTP
+        # 服务时外泄裸 traceback，serve 脚本崩退出 1 而非定性「不存活」
         return None, None
 
 
