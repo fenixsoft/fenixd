@@ -17,8 +17,9 @@
 //
 // 数据纪律：
 // - active 门控：仅选中本分面发首次列表请求（对齐 QualityTab/KnowledgeTab
-//   按需加载语义），未选中零请求；切离后在飞结果经 cancelled 闭包静默丢弃
-//   （不报错弹窗）。
+//   按需加载语义），未选中零请求；切离后在飞结果静默丢弃（不报错弹窗；
+//   loadDir/内容/README 经 cancelled 闭包，seed 直达链经 seedEpochRef 序号
+//   守卫，见主 effect 注）。
 // - 进程内缓存：同 path 的列表/内容结果入 useRef Map（组件卸载即弃），
 //   回分面/往返目录不重复请求。
 // - 浏览位置持久化：initialPath 为 URL `?path=` 挂载初值（list.tsx 持有），
@@ -271,6 +272,20 @@ export default function ProjectHomeTab({
   const listCacheRef = useRef<Map<string, ProjectFilesListData>>(new Map());
   const contentCacheRef = useRef<Map<string, ProjectFileContentData>>(new Map());
 
+  // seed 直达回退链的过期序号（code-review item c691feef6853）：链内落定
+  // 动作不用 effect 生命周期闭包 cancelled 判过期——setDir(parent) 落定即
+  // 触发主 effect 依赖变化重跑、旧闭包在 cleanup 中恒置真，而探测请求的
+  // 响应必然晚于该重跑落地，await 之后的 setFile 永不执行（截断目录文件
+  // 直达静默落回列表，「路径不存在」定性一并被吞）。序号只在链真正该作废
+  // 的时机推进：切离分面 / 切项目清态 / 卸载 / 用户页内导航；dir 重跑以及
+  // 由此引发的本 effect 重跑均不作废同源链。
+  const seedEpochRef = useRef(0);
+  // 卸载即作废（含 StrictMode 双挂载第一轮）：防组件卸载后在飞链响应落地
+  // 仍 setState。
+  useEffect(() => () => {
+    seedEpochRef.current += 1;
+  }, []);
+
   // 跨项目切换清态（code-review item 9b27c5dad1f5）：本组件随 Tab 常驻挂载
   // （list.tsx 挂载无 key={name}，refs 不随项目切换重建，project 变化只重启
   // 加载 effect、不卸载组件，口径同 KnowledgeTab setView 复位 /
@@ -298,6 +313,9 @@ export default function ProjectHomeTab({
     setFileLoading(false);
     listCacheRef.current.clear();
     contentCacheRef.current.clear();
+    // 在飞 seed 直达链一并作废（序号见 seedEpochRef 声明注）：切项目后旧链
+    // 响应落定不得再 setDir/setFile 串显进新项目视图。
+    seedEpochRef.current += 1;
   }, [project]);
 
   // initialPath 直达解析只做一次（挂载初值快照）：空串视为无 seed（常规根
@@ -316,9 +334,13 @@ export default function ProjectHomeTab({
   }
 
   // ── 目录列表加载（active + dir 双门控；缓存命中免请求）──────────────
-  // active=false 时零请求；切离分面触发本 effect cleanup（cancelled=true），
-  // 在飞响应落地前被静默丢弃。
+  // active=false 时零请求；常规 loadDir 在飞结果经本 effect cleanup
+  // （cancelled=true）静默丢弃。seed 直达回退链例外：以 seedEpochRef 序号
+  // 判过期（见声明注）——本链 setDir 落定引发的重跑不作废链自身
+  // （c691feef6853），否则截断目录文件直达的探测响应注定被 cleanup 作废、
+  // setFile 永不执行。
   useEffect(() => {
+    if (!active) seedEpochRef.current += 1; // 切离分面：在飞 seed 链照旧丢弃
     if (!active) return;
     let cancelled = false;
 
@@ -353,10 +375,15 @@ export default function ProjectHomeTab({
     seedRef.current = null;
     if (seed !== null) {
       setLoading(true);
+      // 链内落定以序号判过期而非闭包 cancelled：本链 setDir 引发的主 effect
+      // 重跑会跑 cleanup 置真闭包，而后续 await 的响应必然晚于该重跑落地，
+      // 闭包判定会让链的全部落定动作失效（c691feef6853）。
+      const myEpoch = ++seedEpochRef.current;
+      const seedStale = () => seedEpochRef.current !== myEpoch;
       void (async () => {
         try {
           const d = await fetchProjectFileList(project, seed);
-          if (cancelled) return;
+          if (seedStale()) return;
           listCacheRef.current.set(seed, d);
           setDir(seed);
           return;
@@ -367,7 +394,7 @@ export default function ProjectHomeTab({
           // ——不再把任意失败一律当作非目录，避免现存目录在瞬时故障下落入
           // 回退链后被误报「路径不存在」。
           if (!(e instanceof ApiError && e.status === 404)) {
-            if (!cancelled) {
+            if (!seedStale()) {
               setError(dirLoadErrorMessage(e, intl));
               setLoading(false);
             }
@@ -375,12 +402,15 @@ export default function ProjectHomeTab({
           }
           /* 404 → 非目录，走文件形态回退探测 */
         }
-        if (cancelled) return;
+        if (seedStale()) return;
         const { dir: parent, name } = splitHomePath(seed);
         try {
           const pd = await fetchProjectFileList(project, parent);
-          if (cancelled) return;
+          if (seedStale()) return;
           listCacheRef.current.set(parent, pd);
+          // 此处 setDir(parent) 触发的主 effect 重跑不作废本链（序号守卫，
+          // 见上）：否则下方探测 await 之后的 setFile 永不执行，截断目录
+          // 文件直达静默落回父目录列表（c691feef6853）。
           setDir(parent);
           const inList = pd.entries.some((en) => en.name === name && !en.dir);
           if (inList || pd.truncated_count) {
@@ -396,7 +426,7 @@ export default function ProjectHomeTab({
               try {
                 probed = await fetchProjectFileContent(project, seed);
               } catch (pe) {
-                if (cancelled) return;
+                if (seedStale()) return;
                 if (pe instanceof ApiError && pe.status === 404) {
                   setError(intl.formatMessage({ id: 'projects.home.pathMissing' }));
                 } else {
@@ -407,14 +437,13 @@ export default function ProjectHomeTab({
                 }
                 return;
               }
-              if (cancelled) return;
+              if (seedStale()) return;
             }
             setFile(name);
             // 图片文件不经 content 通道（直显走 raw <img>），免无意义请求。
             // 列表命中（probed 为 null）时不再在此自行拉取内容：setFile 先行
             // 已触发内容加载 effect 以空缓存发请求，此处再 await 同一文件即
-            // 并发重复请求，且 setDir 触发的主 effect 重跑已置 cancelled、该
-            // 响应注定被丢弃（code-review item 05c49e2d3251）——内容拉取统一
+            // 并发重复请求（code-review item 05c49e2d3251）——内容拉取统一
             // 交由内容加载 effect 按既有 fileError 口径承担；此处仅把 404
             // 定性探测的成功响应入缓存免二次请求。
             if (fileKind(seed) !== 'image' && probed) {
@@ -426,14 +455,15 @@ export default function ProjectHomeTab({
         } catch (e) {
           // 回退分支父目录列表失败与 loadDir 同口径三档归类（code-review
           // item ec8b11395f54）：不再无差别误报「路径不存在」误导排查方向。
-          if (!cancelled) setError(dirLoadErrorMessage(e, intl));
+          if (!seedStale()) setError(dirLoadErrorMessage(e, intl));
         } finally {
-          if (!cancelled) setLoading(false);
+          if (!seedStale()) setLoading(false);
         }
       })();
-      return () => {
-        cancelled = true;
-      };
+      // seed 链不挂 cleanup：闭包 cancelled 判定已弃用，过期统一由
+      // seedEpochRef 序号承担——dir 重跑引发的 cleanup 不再作废同源链
+      // （c691feef6853），切离/切项目/卸载/用户导航各有显式推进点。
+      return;
     }
 
     void loadDir(dir);
@@ -503,7 +533,12 @@ export default function ProjectHomeTab({
   // ── 导航动作（原地更新列表，不整页刷新、不改路由路径）───────────────
   // fileLoading 一并复位：图片文件的内容 effect 在取数前短路返回，在飞
   // 文本请求被 cancel 后不会回调 setFileLoading(false)，不复位会永久 Spin。
+  // 三个导航动作同时推进 seedEpochRef：用户已明确改道，挂载直达链若仍在
+  // 飞（父目录列表渲染后、探测响应落地前存在可交互窗口），其落定动作
+  // （setFile 回 seed 文件）不得顶掉用户新开的视图——此作废职责原由
+  // cleanup cancelled 承担，改序号守卫后移到显式推进点。
   const openDir = (name: string) => {
+    seedEpochRef.current += 1;
     const next = dir ? `${dir}/${name}` : name;
     setFile(null);
     setFileData(null);
@@ -513,6 +548,7 @@ export default function ProjectHomeTab({
     onNavigate(next);
   };
   const openFile = (name: string) => {
+    seedEpochRef.current += 1;
     setFile(name);
     setFileData(null);
     setFileError('');
@@ -521,6 +557,7 @@ export default function ProjectHomeTab({
   };
   /** 面包屑回退：depth=0 回根目录，n 回前 n 段目录。 */
   const goDepth = (depth: number) => {
+    seedEpochRef.current += 1;
     const next = homeCrumbs(dir).slice(0, depth).join('/');
     setFile(null);
     setFileData(null);

@@ -35,7 +35,9 @@ export default function IntegrationVerifyInline({
   // 尾段端点尚未注册时 viewer 反代返回 not registered 文案，15s 自愈覆盖该
   // 窗口；onLoad 对失败文案同样触发（错误体也是同源文档），故以文档文本含
   // 反代失败签名判「未出画」、否则判画面就绪并停止周期重载——正常态不再
-  // 每 15s 整帧重挂、反复断开重连 noVNC 流。
+  // 每 15s 整帧重挂、反复断开重连 noVNC 流。签名有二（playgroup_routes.py
+  // 已文档化契约）：SSRF 白名单拒绝的 not registered、上游 viewer 不可达
+  // （端口未存活/容器已停）映射的 upstream unavailable。
   const [tick, setTick] = useState(0);
   const [frameReady, setFrameReady] = useState(false);
   useEffect(() => {
@@ -46,7 +48,14 @@ export default function IntegrationVerifyInline({
 
   const handleFrameLoad = (e: SyntheticEvent<HTMLIFrameElement>) => {
     const text = e.currentTarget.contentDocument?.documentElement?.textContent ?? '';
-    setFrameReady(!text.includes('playgroup viewer not registered'));
+    // 两个反代 404 失败签名任一命中都判未出画、保留 15s 自愈重载
+    // （item 89cba7b0ed48）：只认 not registered 时，viewer 容器在轮次中途
+    // 死亡会加载 upstream unavailable 错误体，被判画面就绪、停掉自愈，
+    // 用户整轮面对死错误帧且无任何恢复。
+    setFrameReady(
+      !text.includes('playgroup viewer not registered') &&
+        !text.includes('playgroup viewer upstream unavailable'),
+    );
   };
 
   const openPopup = () => {

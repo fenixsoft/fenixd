@@ -88,7 +88,10 @@ def normalize_entry(raw: str) -> str | None:
     空/None 合法（入口=代理根）；拒绝绝对段、「.」「..」组件、反斜杠、
     NUL（与 spec_segment_safe 同一威胁模型——entry 会拼进代理子路径，
     虽然 build_upstream_url 不落盘无穿越面，但禁止其逃出 target base
-    路径前缀的语义必须在此收敛）。
+    路径前缀的语义必须在此收敛）。点段守卫与 normalize_target / 代理侧
+    sub_path 守卫（static_routes，item 5d660bb39b5c）同一口径：原始与
+    unquote 形态都查——字面段检查拦不住 %2e%2e，编码形态经上游归一化
+    同样逃出 target base 前缀（item c6d56cea9385）。
     """
     if raw is None or raw == "":
         return ""
@@ -98,7 +101,11 @@ def normalize_entry(raw: str) -> str | None:
     if not norm:
         return ""
     segs = norm.split("/")
-    if any(s in (".", "..") or not s for s in segs):
+    # unquote 复查与 normalize_target 同款：unquote 后反斜杠（%5c）仍按
+    # 注册侧口径视作段分隔；空段沿用本函数既有守卫（编码引入的段分隔符
+    # 同样不得放行，注册侧比代理侧更严= fail closed）。
+    unquoted_segs = urllib.parse.unquote(norm).replace("\\", "/").split("/")
+    if any(s in (".", "..") or not s for s in segs + unquoted_segs):
         return None
     return "/".join(segs)
 
@@ -315,8 +322,15 @@ def _mutate_feedback(proto_dir: Path, mutate) -> tuple[str, str | None]:
         try:
             atomic_write_text(target, text)
         except OSError as exc:
-            raise FeedbackWriteRejected(
-                500, f"feedback.json 写入失败：{exc}") from exc
+            # 写失败路径与 append_feedback（item 523051ccd007）同款：corrupt
+            # 时隔离只能先于落盘（按 target 本体改名），此刻历史内容已在
+            # .bak 而 feedback.json 缺位——隔离提示必须拼进错误信息一并
+            # 回传，否则客户端只看到写入失败、误判批注历史丢失
+            #（item e10b5f8fc358）。
+            message = f"feedback.json 写入失败：{exc}"
+            if note:
+                message = f"{message}；{note}"
+            raise FeedbackWriteRejected(500, message) from exc
     return "ok", note
 
 
@@ -356,11 +370,15 @@ def load_feedback(proto_dir: Path) -> tuple[list, str | None]:
     return [], note
 
 
-def update_feedback_text(proto_dir: Path, fb_id: str, text: str) -> dict | None:
-    """按 id 重写批注文本（重编辑）；返回被改条目，未命中/文件缺失返回 None。
+def update_feedback_text(proto_dir: Path, fb_id: str,
+                         text: str) -> tuple[dict | None, str | None]:
+    """按 id 重写批注文本（重编辑）；返回 (被改条目, 隔离提示 note)。
 
-    只动 text 并补 ``edited`` 时间戳；anchor/round/element 等既有字段保持
-    （批注锚点不因改文案而漂移）。
+    未命中/文件缺失返回 (None, note)；文件原为损坏且本次调用已将其改名
+    隔离为 .bak 时 note 带提示，调用方须透传给客户端——隔离发生后
+    feedback.json 已缺位，本响应是客户端得知批注历史去向的唯一通道
+    （item e10b5f8fc358）。只动 text 并补 ``edited`` 时间戳；anchor/
+    round/element 等既有字段保持（批注锚点不因改文案而漂移）。
     """
     from datetime import datetime as _dt, timezone as _tz
 
@@ -376,12 +394,17 @@ def update_feedback_text(proto_dir: Path, fb_id: str, text: str) -> dict | None:
                 return True
         return False
 
-    _mutate_feedback(proto_dir, rewrite)
-    return found
+    _result, note = _mutate_feedback(proto_dir, rewrite)
+    return found, note
 
 
-def delete_feedback(proto_dir: Path, fb_id: str) -> bool:
-    """按 id 删除单条批注；删除成功返回 True，未命中/文件缺失返回 False。"""
+def delete_feedback(proto_dir: Path, fb_id: str) -> tuple[bool, str | None]:
+    """按 id 删除单条批注；返回 (是否删除成功, 隔离提示 note)。
+
+    删除成功返回 True；未命中/文件缺失返回 False（文件原为损坏且本次
+    调用已将其改名隔离为 .bak 时 note 带提示，调用方须透传——item
+    e10b5f8fc358，与 update_feedback_text 同口径）。
+    """
     def drop(entries: list) -> bool:
         for i, entry in enumerate(entries):
             if isinstance(entry, dict) and entry.get("id") == fb_id:
@@ -389,5 +412,5 @@ def delete_feedback(proto_dir: Path, fb_id: str) -> bool:
                 return True
         return False
 
-    result, _note = _mutate_feedback(proto_dir, drop)
-    return result == "ok"
+    result, note = _mutate_feedback(proto_dir, drop)
+    return result == "ok", note

@@ -30,9 +30,15 @@ export type PhaseRecord = {
   gates_total?: number;
 };
 
+// pct 与 @/utils/percent 单源同语义（0-100 钳制、Math.round、非有限值守卫）：
+// 本文件按头注保持零 import（node type-stripping 直载），守卫为镜像实现，
+// 两处口径演进须互相同步勿单方漂移（code-review item 02c9dd04e25e）。
 export function pct(done: number, total: number): number {
-  // 统一钳制 0-100：后端计数漂移（done > total）时不让排序键与进度条超出
-  return total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0;
+  // 非有限值（NaN/±Infinity）回 0：异常计数不透传 NaN 给进度条 percent 与列
+  // 排序键（守卫口径与 @/utils/percent 的 pct 一致）；统一钳制 0-100：后端
+  // 计数漂移（done > total）时不让排序键与进度条超出
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
 }
 
 // gates 阶段用门禁完成度（done 含 skipped——后端 done 同口径），verify 阶段

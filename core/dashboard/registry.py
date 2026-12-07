@@ -147,7 +147,8 @@ class Registry:
 
         返回 (data, load_error)：
           load_error=None —— 文件不存在（返回干净的默认结构，可正常写回），
-            或读取解析成功；
+            内容为空白或纯注释（无可丢失内容，按「文件不存在」同口径可写回，
+            code-review item 239e19e3d10d），或读取解析成功；
           load_error=exc  —— 文件存在但 read_text 抛 OSError、YAML 解析失败
             （含用户手改产生的语法错误），或解析成功但顶层不是映射
             （code-review item 4656307bf332：手改成列表/标量的文件同样带毒，
@@ -171,9 +172,23 @@ class Registry:
         if config_absent:
             return defaults, None
         try:
-            data = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
+            content = self.config_path.read_text(encoding="utf-8")
+            # code-review item 239e19e3d10d：空文件/纯空白文件没有任何可丢失
+            # 内容，yaml.safe_load 对其返回 None，若落入下方「顶层非映射」
+            # 分支会被判带毒，add_project/add_ignored/mark_fixture/
+            # remove_project 全部注册写入口被拒，只能靠手工改文件解除——
+            # touch 出或外部工具留下的空配置会卡死整个注册面。按「文件
+            # 不存在」同口径返回 (defaults, None) 允许正常写回；非空内容
+            # 的解析失败保留带毒拒写语义不变。
+            if not content.strip():
+                return defaults, None
+            data = yaml.safe_load(content)
         except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
             return defaults, exc
+        if data is None:
+            # 纯注释（或显式 null）文档：strip() 非空但 safe_load 返回 None，
+            # 同为无可丢失内容，同口径放行写回（item 239e19e3d10d）。
+            return defaults, None
         if not isinstance(data, dict):
             # code-review item 4656307bf332：合法 YAML 但顶层非映射（如整份
             # 列表/标量）与解析失败同毒——旧实现返回 (defaults, None) 会使

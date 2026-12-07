@@ -1384,12 +1384,16 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
         # reason_tag 注入，防单侧漂移——VERIFIED_RESET_FIELDS 注释自述的
         # fastlane streak 两处各自补漏即同类前车）。prev_report 为 None
         # （本就无报告/不可读）按无报告语义跳过写盘；回写失败仅 WARNING
-        # 留痕、不阻断回落记账（整轮验证随后会重写报告）。
+        # 留痕、不阻断回落记账（整轮验证随后会重写报告）。宽捕 Exception
+        # 而非仅 OSError（code-review item 0e0851974092）：save_report 经
+        # _atomic_write_json 对序列化失败可抛 TypeError/ValueError/
+        # RecursionError，而下方重验/指纹门/收敛三段异常抛穿路径也复用本
+        # helper，回写自身失败 MUST NOT 顶替原始异常改变抛穿语义。
         if prev_report is None:
             return
         try:
             save_report(ctx.project_root, spec_name, prev_report)
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001 — 回写失败留痕，不阻断回落/抛穿
             ctx.logger.warning(
                 "pm_engine",
                 f"fastlane {reason_tag}回落回写上一轮报告失败 '{spec_name}': {e!r}",
@@ -1434,6 +1438,18 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     try:
         reverify = subset_reverify(pipeline, spec_name, subset_ids)
     except Exception as _rev_err:
+        # 抛穿前回写上一轮全量报告（code-review item 0e0851974092）：本段经
+        # subset_reverify 内 _execute_stage2 已把仅含子集场景的报告覆写规范
+        # report.json（engine._save_report），异常沿 _apply_bug_found 的
+        # except 回落 family → dispatch_pre_freeze_fastlane 时，
+        # evaluate_pre_freeze_diversion / _minor_defect_lane_handled_current_
+        # event 经 _failed_scenario_ids 读到的正是子集残缺报告——失败场景 id
+        # 集失真会同时污染分流形态判定与承接/分流互斥守卫的 failed_id 对账
+        # （rid ∉ 失真集 → 守卫失效 → 同一已花一轮 code-fix 预算的事件可能
+        # 被二次分流，恰是补写记录要防的形态）。回写失败非阻断（helper 内部
+        # 吞掉自身异常），不影响下方补记与原异常抛穿；重验早段（报告尚未
+        # 覆写）抛穿时回写为幂等重写，无副作用。
+        _restore_prev_report("子集重验段异常抛穿")
         _record_dispatch_failed_before_reraise("子集重验段", _rev_err)
         raise
     if not reverify.get("ok"):
@@ -1515,6 +1531,10 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
                             source=f"fastlane 子集重验指纹已变化（{_detail}）",
                         )
     except Exception as _rev_err:
+        # 抛穿前回写上一轮全量报告（code-review item 0e0851974092）：本段只
+        # 消费 reverify 内存报告、自身不落盘，此刻盘上仍是子集重验覆写的
+        # 残缺报告，回落读侧失真与补记口径同上方重验段；回写失败非阻断。
+        _restore_prev_report("指纹门段异常抛穿")
         _record_dispatch_failed_before_reraise("指纹门段", _rev_err)
         raise
     if not reverify.get("ok"):
@@ -1551,8 +1571,14 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     # 抛穿前先写 stage ∈ _MINOR_DEFECT_FALLBACK_STAGES 的承接处置记录，
     # 再原样 raise——调用方可见行为不变（仍回落整轮），仅保证异常窗口内
     # 承接/分流互斥判据同样成立。
+    _merged_saved = False
     try:
         save_report(ctx.project_root, spec_name, merged)
+        # 落盘成功分界（code-review item 0e0851974092）：save_report 原子写
+        # （temp+replace），此后抛穿时盘上已是全量 merged 报告（非子集残缺
+        # 报告），except 不再回写上一轮报告；仅 save_report 自身抛穿（盘上
+        # 仍是子集重验的覆写态）时在 except 内回写。
+        _merged_saved = True
         # 状态机合法性：bug-found 状态下复用 _apply_verified 的 transition 到
         # verified 是非法转换（VALID_TRANSITIONS：BUG_FOUND 仅允许
         # [IMPLEMENTING, IMPLEMENTED]，转换被拒返回 False 而 _apply_verified 不
@@ -1610,6 +1636,13 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     except Exception as _conv_err:
         # 抛穿前补写承接处置记录（共用写点 _record_dispatch_failed_
         # before_reraise，补记失败非阻断），随后原样 raise 保抛穿语义。
+        # save_report 自身抛穿（merged 未落盘，盘上仍是子集重验覆写的残缺
+        # 报告）时同样回写上一轮全量报告（code-review item 0e0851974092，
+        # 口径同重验/指纹门段）；merged 已落盘的抛穿不回写——盘上已是全量
+        # 报告，非「子集残缺」形态。回写失败非阻断（helper 内部吞掉自身
+        # 异常），不影响下方补记与原异常抛穿。
+        if not _merged_saved:
+            _restore_prev_report("收敛段落盘失败")
         _record_dispatch_failed_before_reraise("收敛段", _conv_err)
         raise
     # _apply_verified 内部六处门禁静默 early-return（env 豁免握手/进度核对/

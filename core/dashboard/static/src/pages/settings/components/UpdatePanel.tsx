@@ -20,6 +20,9 @@ import type {
 } from '@/services/dashboard';
 // 文案经 useIntl/getIntl（i18n 修复轮 batch-A：本文件静态中文文案迁 i18n 目录）
 import { intlText } from '@/utils/intlText.ts';
+// 显式色从 theme.ts 单源取（ThemePanel 头注释同款纪律）：apply 结果卡内
+// 警示/错误描述行经 useDshPalette 按档取色，随浅/深主题自适应
+import { useDshPalette } from '@/utils/themeHooks';
 
 // 节标题说明用（2026-11-28 设置页同构改版引入裸 <Text>）。MUST 解构——裸
 // 标识符 Text 在浏览器运行时解析到 DOM 全局 Text 接口，JSX 经自动运行时
@@ -76,6 +79,7 @@ const MIRROR_LABEL: Record<string, string> = {
 export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const { message, modal } = App.useApp();
   const intl = useIntl();
+  const pal = useDshPalette();
   const [data, setData] = useState<UpdateStatusData | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
@@ -288,13 +292,13 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                 <div>{intl.formatMessage({ id: 'ops.update.desktopRebindDone' }, { version: a.plugins.desktop_rebind.version ?? '' })}</div>
               )}
               {a.plugins?.desktop_rebind?.status === 'failed' && (
-                <div style={{ color: '#d46b08' }}>
+                <div style={{ color: pal.warning }}>
                   {intl.formatMessage({ id: 'ops.update.desktopRebindFailSoft' }, { reason: a.plugins.desktop_rebind.detail ?? '' })}
                 </div>
               )}
               {a.plugins?.status === 'skipped' && <div>{a.plugins.detail}</div>}
               {a.plugins_error && (
-                <div style={{ color: '#cf1322' }}>{intl.formatMessage({ id: 'ops.update.pluginsFailed' }, { err: a.plugins_error })}</div>
+                <div style={{ color: pal.error }}>{intl.formatMessage({ id: 'ops.update.pluginsFailed' }, { err: a.plugins_error })}</div>
               )}
               {a.framework === 'skipped' && (
                 <div>{intl.formatMessage({ id: 'ops.update.frameworkSkipped' }, { version: a.version ?? '' })}</div>
@@ -533,7 +537,9 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                 <Space wrap size={16}>
                   {mirrorData.presets.map((p) => (
                     <Radio key={p.id} value={p.id}>
-                      {intl.formatMessage({ id: MIRROR_LABEL[p.id] ?? 'ops.update.mirror.preset.custom' })}
+                      {MIRROR_LABEL[p.id]
+                        ? intl.formatMessage({ id: MIRROR_LABEL[p.id] })
+                        : p.id /* 未知预设 id 回退原始 id，不冒充「自定义」标签 */}
                     </Radio>
                   ))}
                   <Radio value="custom">

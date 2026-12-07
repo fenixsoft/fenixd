@@ -4778,9 +4778,12 @@ class VerificationPipeline:
                         # 按失败类别生成收尾指引（evo-scenario-product-toplevel-
                         # contract 2.2）：格式类给「最小修复」指引，内容类保留
                         # 「重新输出全部场景」（见 _replan_feedback_text）。
-                        fb.write_text(
+                        # tmp+replace 原子写（与本模块其余回读侧车同口径）：
+                        # 裸写中途中断会留截断反馈，planner 读到半截指引降低
+                        # 重排针对性（code-review item 992faf1c4026）。
+                        atomic_write_text(
+                            fb,
                             self._replan_feedback_text(replan_feedback, spec_name),
-                            encoding="utf-8",
                         )
                     except OSError as e:
                         # 反馈写入失败不中止验证轮（code-review item

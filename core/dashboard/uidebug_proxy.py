@@ -30,7 +30,6 @@ origin 下的会话 cookie 会随 /uidebug 请求进入本代理，原样转发�
 from __future__ import annotations
 
 import codecs
-import gzip
 import http.client
 import json
 import re
@@ -310,6 +309,12 @@ RUNTIME_PATCH_JS = r'''
     var ES = window.EventSource;
     var PES = function (url, cfg2) { return new ES(rebase(url), cfg2); };
     PES.prototype = ES.prototype;
+    // CONNECTING/OPEN/CLOSED 是构造器自身的静态属性（WHATWG 规范），不在
+    // prototype 上：不复制则 EventSource.CONNECTING 变 undefined，页面
+    // 「readyState === EventSource.CONNECTING」类重连判断恒 false
+    PES.CONNECTING = ES.CONNECTING;
+    PES.OPEN = ES.OPEN;
+    PES.CLOSED = ES.CLOSED;
     window.EventSource = PES;
   }
   ["pushState", "replaceState"].forEach(function (name) {
@@ -440,7 +445,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# 显式空 ProxyHandler 强制直连（code-review item 98cb016e650d，与
+# env_gate._DIRECT_OPENER 同口径）：urllib 缺省按 getproxies() 采纳
+# http_proxy/https_proxy 环境变量，而 uidebug 注册目标多为本机/内网开发
+# 服务器——daemon 携带代理变量时上游请求会被导去代理，代理不可达内网
+# 目标即整会话 502，且行为随环境变量漂移难以定位。
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                      _NoRedirect)
 
 # 浏览器 UA（部分开发服务器/网关对默认 Python-UA 拒绝服务）；追加
 # fenix-uidebug 标记便于目标侧日志识别代理流量
@@ -562,19 +573,51 @@ def response_charset(headers) -> str:
     return "utf-8"
 
 
+# 单次解压输出分块（1MB）：decompress 的 max_length 限制每次调用物化的
+# 输出量，配合下面的累计上限逐段推进（gzip 炸弹防线，item acf48864d4f3）
+_GUNZIP_CHUNK = 1 << 20
+
+
 def maybe_gunzip(body: bytes, headers) -> bytes:
     """防御性解压：个别服务器无视 Accept-Encoding: identity 强推 gzip。
 
-    解压失败一律回落原 body 不打断代理：BadGzipFile（OSError 子类）=
-    头部损坏，EOFError = gzip 流被截断，zlib.error = 数据损坏——三者
-    都不是可上抛的致命错误，外抛会把「解压失败降级」变成路由层 500。
+    解压失败一律回落原 body 不打断代理：头部损坏（BadGzipFile/zlib.error）、
+    流被截断（gzip.decompress 的 EOFError，此处对应解压结束仍未到流尾）、
+    数据损坏（zlib.error）——都不是可上抛的致命错误，外抛会把「解压失败
+    降级」变成路由层 500。
+
+    解压输出超 :data:`MAX_UPSTREAM_BODY` 同样回落原 body：_read_capped 的
+    64MB 上限作用于压缩字节，gzip.decompress 一次性解压不限输出，高压缩比
+    载荷（gzip 炸弹）可把 64MB 输入膨胀到数十 GB 直接 OOM 工作进程——
+    分块解压累计输出字节数，超限即停。回落原压缩体与解压失败同一出口，
+    rewrite_response 对 gzip 未解开的响应跳过改写原样透传（同一口径）。
     """
-    if (headers.get("Content-Encoding") or "").strip().lower() == "gzip":
-        try:
-            return gzip.decompress(body)
-        except (OSError, EOFError, zlib.error):
-            return body
-    return body
+    if (headers.get("Content-Encoding") or "").strip().lower() != "gzip":
+        return body
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        # wbits = 16 + MAX_WBITS：gzip 包装形态（含多成员拼接）；单流
+        # 结束后 unused_data 为下一成员（通常为空），重建 decompressobj
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        data = body
+        while data:
+            piece = d.decompress(data, _GUNZIP_CHUNK)
+            total += len(piece)
+            if total > MAX_UPSTREAM_BODY:
+                return body   # 解压输出超限（gzip 炸弹）：按解压失败回落
+            chunks.append(piece)
+            if d.eof:
+                data = d.unused_data
+                if data:
+                    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            else:
+                data = d.unconsumed_tail
+        if not d.eof:
+            return body   # 流被截断：同 gzip.decompress 的 EOFError 口径
+    except (OSError, EOFError, zlib.error):
+        return body
+    return b"".join(chunks)
 
 
 def rewrite_response(content_type: str, body: bytes, headers,

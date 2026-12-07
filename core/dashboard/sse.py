@@ -31,6 +31,7 @@ class SSEConnection:
         if self.queue.full():
             try:
                 self.queue.get_nowait()
+                # [fenix-ignore:06c37ced0b34] send 唯一调用方 hub.broadcast 持 self._lock 串行派发，自增已在锁内无并发竞态，且计数暂无消费方
                 self.dropped += 1
             except queue.Empty:
                 pass

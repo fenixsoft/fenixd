@@ -1543,7 +1543,13 @@ def maybe_emit_verify_repeat_failure(
     - ``"lane-unavailable"``：Arbiter 车道未装配，或装配/提交异常（不发射
       不落侧车）；
     - ``"queued"``/``"deduped"``（链/车道返回）：已发射（deduped=签名
-      dedup 兜底命中，同样记侧车——本次触发已被在飞件合并）。
+      dedup 兜底命中，同样记侧车——本次触发已被在飞件合并）；
+    - ``"recurrence-escalated"``（车道返回）：同签名配额耗尽/dead-man
+      直产裁决包上升——确有派发，同样记侧车；
+    - ``"disabled"``/``"excluded"``（车道返回）：车道关闭态（零侵扰）/
+      黑名单或 spec 名路径不安全——零派发，不落侧车（item 8ca1cee65deb：
+      侧车是 24h 去重锚，把「车道暂不可用」固化成去重窗会在车道恢复/
+      黑名单移除后吞掉同签名复现的早期介入）。
     """
     try:
         if int(fail_rounds or 0) < VERIFY_REPEAT_FAILURE_MIN_ROUNDS:
@@ -1691,6 +1697,14 @@ def maybe_emit_verify_repeat_failure(
                 f"verify_repeat_failure 车道直派失败 '{spec_name}'（不阻断）: {e}",
             )
             return "lane-unavailable"
+    # 侧车落盘前按处置字过滤（item 8ca1cee65deb）：仅确有派发或在飞合并
+    # 的处置字（queued/deduped/recurrence-escalated）写指纹侧车；车道
+    # disabled/excluded 等零派发处置字不落侧车，让下一轮同签名可重试发射
+    # （关闭态零侵扰纪律下 disabled 零写入；写点原注释「发射已成功」只对
+    # 白名单形态成立）。preflight 拦截按车道契约同返回 deduped（零新契约，
+    # 返回值层不可区分），随 deduped 记侧车，车道侧闭环靠回扫候选重扫重喂。
+    if str(outcome) not in ("queued", "deduped", "recurrence-escalated"):
+        return str(outcome)
     # 侧车落盘（写失败仅告警——发射已成功，侧车缺失只损失下轮去重）
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

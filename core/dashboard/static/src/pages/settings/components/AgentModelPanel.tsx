@@ -396,13 +396,13 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
           ),
         );
       } else {
-        const errorDetail = r.error
-          ? intl.formatMessage({ id: 'settings.agents.healthCheck.failedDetail' }, { error: r.error })
-          : '';
+        // 失败原因（error_kind+error 原文）进主反馈通道：detail 拼接口径与
+        // LlmProviderPanel healthCheckFailed 同款；此前实参传给无占位符的
+        // 『失败』词条被 react-intl 静默丢弃（code-review item d31ad22ef7ad）
         message.error(
           intl.formatMessage(
-            { id: 'settings.agents.healthCheck.failed' },
-            { errorKind: r.error_kind || '', errorDetail },
+            { id: 'settings.agents.healthCheck.failedDetail' },
+            { detail: `${r.error_kind || ''}${r.error ? `（${r.error}）` : ''}` },
           ),
         );
       }

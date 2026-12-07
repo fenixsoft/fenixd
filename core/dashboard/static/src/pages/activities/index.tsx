@@ -61,8 +61,8 @@ import {
   hasNarrativeReport,
   signalTypeLabel,
 } from '@/components/alert-shared';
-
-const REFRESH_THROTTLE_MS = 500;
+// 刷新节流窗口常量与 spec 列表/详情页共用单源（code-review item 0f1ca17ed327）
+import { REFRESH_THROTTLE_MS } from '@/utils/refreshPolicy';
 
 // SSE 连续重连失败阈值（fix 8fa2edf72bc5）：EventSource 自动重连期间 error 事件
 // 会频繁触发，累积到阈值才展示「实时刷新已断开」提示条，避免瞬态抖动闪烁

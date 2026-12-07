@@ -314,6 +314,7 @@ class FileWatcher:
             self._spec_dirs,
             self._last_summaries,
             self._log_sigs,
+            self._iv_sigs,
             self._proj_scan_warn,
         ):
             for k in [k for k in cache if k not in live]:

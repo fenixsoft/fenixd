@@ -122,6 +122,11 @@ const ChainPanel = forwardRef<SettingsSectionHandle, ChainPanelProps>(
   }, []);
   useEffect(() => {
     if (!project) return;
+    // 项目切换先复位水位卡再拉新数据：面板实例跨项目复用（index 未按 project
+    // 加 key），不清空会在新项目响应返回前短暂错显上一项目 in_flight/queue 等
+    // 水位（与 QualityPanel.setRegressionCfg(null) 切项目先复位口径对齐，
+    // code-review item 5e2e78de4a26）
+    setStatus(null);
     let alive = true;
     void loadStatus(project, () => !alive);
     // 30s 轮询：观测水位自然演进（在办件收口/配额累计），与处置链视图页同拍

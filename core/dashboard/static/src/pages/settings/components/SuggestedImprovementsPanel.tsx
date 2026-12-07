@@ -908,13 +908,19 @@ const SuggestedImprovementsPanel = forwardRef<
 
    * 与 runBatch 的选择读取/预筛/确认弹窗解耦——失败明细「重试失败项」重跑的
    * 是失败清单本身（此时条目可能是 draft_failed 等被预筛拦下的状态，重试
-   * 语义必须绕过预筛直接执行，accept 附 retry 标记走服务端原地重入）。 */
+   * 语义必须绕过预筛直接执行，accept 附 retry 标记走服务端原地重入），
+   * 故 opts.retry 仅由该失败弹窗 onOk 重入传 true；首跑批量同意不携带该
+   * 标志（后端契约：retry 是失败明细重试按钮专用参数，缺省 False）。 */
   const executeBatch = async (
     action: BatchAction,
     runnable: EvolutionItem[],
-    opts?: { skippedCount?: number },
+    opts?: { skippedCount?: number; retry?: boolean },
   ): Promise<void> => {
     const skippedCount = opts?.skippedCount ?? 0;
+    // retry 仅失败清单「重试失败项」重跑传 true（draft_failed 原地重入的
+    // 重试按钮专用标志，见上方注释与后端 _api_evolution_accept 契约）；
+    // 首跑批量同意缺省 false，accept 报文不含 retry
+    const retry = opts?.retry ?? false;
     // unmount 守卫（code-review item 0af3924642db）：确认弹窗由 antd 静态
     // 方法挂在 body 门户，弹窗停留期间面板可能已卸载，此时仍可点「确定」，
     // 入口 setState 不得打到已卸载实例——与下方 finally 收口及 loadItems/
@@ -944,7 +950,7 @@ const SuggestedImprovementsPanel = forwardRef<
           item,
           action,
           action === 'accept' ? configStartAfter() : null,
-          action === 'accept',
+          action === 'accept' && retry,
         );
         if (result.ok) {
           succeeded += 1;
@@ -989,7 +995,7 @@ const SuggestedImprovementsPanel = forwardRef<
           // onOk 返回 Promise：antd 保持弹窗开启直到重试跑完（进度条在表格
           // 上方同步展示）；重试仅 accept 带 retry 标记（draft_failed 原地
           // 重入），reject/delete 失败重跑同一路径
-          onOk: () => executeBatch(action, failedItems),
+          onOk: () => executeBatch(action, failedItems, { retry: true }),
           content: (
             <ul style={{ paddingLeft: 18, marginBottom: 0 }}>
               {failures.map((f) => (

@@ -71,8 +71,28 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
     const w = window.open(url, 'ivvnc', 'width=960,height=620');
     setBlocked(!w);
   };
-  const endpointLabel = round.endpoint || round.expected_endpoint || '-';
+  const rawEndpoint = round.endpoint || round.expected_endpoint || '';
+  const endpointLabel = rawEndpoint || '-';
   if (!frozen) {
+    // 空端点守卫（code-review item 064e3150dfd9，IntegrationVerifyInline
+    // 同款形态）：首拉返回前（fallback round 端点置空）或端点尚未映射时
+    // 不渲染 iframe——viewer 反代对空端点恒 400 invalid playgroup endpoint，
+    // 黑底帧内常驻错误文本直至映射成功；此处回落「启动中」占位
+    if (!rawEndpoint) {
+      return (
+        <div
+          data-proto-id="iv-modal-vnc"
+          style={{
+            border: '1px solid var(--fenix-hairline)', borderRadius: 6,
+            padding: '8px 12px', background: 'var(--fenix-ov-bg-soft, rgba(0,0,0,0.02))',
+          }}
+        >
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {intl.formatMessage({ id: 'projects.iv.inline.starting' })}
+          </Typography.Text>
+        </div>
+      );
+    }
     return (
       <div data-proto-id="iv-modal-vnc">
         <iframe
@@ -267,6 +287,14 @@ export default function IntegrationVerifyModal({
       const resp = await triggerIntegrationVerify(project, spec);
       if (resp.ok) {
         onClose();
+      } else if (resp.installed === false) {
+        // 200 + ok:false（工位未安装等）是契约内的受理拒绝而非异常：
+        // 按 reason 提示，对齐 detail.tsx handleIvTrigger 分支口径——
+        // 静默会让按钮转圈结束回到原样，用户无法区分已受理与被拒
+        //（code-review item df02cf84cdee）
+        message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));
+      } else {
+        message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: 'unknown' }));
       }
     } catch {
       // 非受理（403/409）静默保留弹窗；头部按钮通道有完整提示语境
