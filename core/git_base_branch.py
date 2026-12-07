@@ -131,7 +131,9 @@ def resolve_base_branch(
         # fallback，MUST NOT 写缓存——否则一次启动期抖动即把错误基线钉死
         # 到进程生命周期（重启前无法自愈，potplayer-base 同类事故的隐蔽
         # 变体）。失败期间每次闸门判定重探：快失败路径（非 git 目录/
-        # 非零退出/OSError）毫秒级零成本，仅 git 真挂起时最坏 3×timeout；
+        # 非零退出/OSError）毫秒级零成本，仅 git 真挂起时最坏 4×timeout
+        # （origin/HEAD、refs/heads/<name> 校验、main、master 串行各一次
+        # 子进程，每调用各有 timeout 上限，item 8a2f60c305b3）；
         # 调用方均为逐次闸门/恢复判定、无轮询热路径压力（见模块
         # docstring），不值得为此引入负缓存退避。
         return fallback

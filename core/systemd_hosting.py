@@ -495,7 +495,7 @@ def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=
 
 
 def _validate_unit_path(path_value, label: str) -> None:
-    """裸插值进 unit 文本的路径校验：含空白/引号/%/行尾反斜杠即拒绝，不静默产出坏 unit。
+    """裸插值进 unit 文本的路径校验：含空白/引号/%/$/行尾反斜杠即拒绝，不静默产出坏 unit。
 
     unit 名一侧已有 _sanitize_unit_component 折叠非法字符，文件内路径一侧
     的防线与之对称：systemd 的 ExecStart 按空白切分参数（含空格的路径被拆
@@ -504,8 +504,10 @@ def _validate_unit_path(path_value, label: str) -> None:
     则破坏 systemd 自身的引号语义——模板侧无法安全转义，只能拒绝安装并
     给可读错误。此外 systemd 对设置值做 specifier 展开（%p/%i/%n 等被替换、
     字面 % 须写作 %%），含 % 的路径会把 WorkingDirectory/ExecStart 指到
-    展开后的错误目标；行尾反斜杠是续行符，会吞掉下一行指令（如把
-    EnvironmentFile= 并入上一条）——两者同空白/引号口径拒绝安装
+    展开后的错误目标；ExecStart 命令行另做基本变量展开（$VAR/${VAR}，未
+    定义变量替换为空串），含 $ 的路径是同类插值缺口（code-review item
+    28c37453039a）；行尾反斜杠是续行符，会吞掉下一行指令（如把
+    EnvironmentFile= 并入上一条）——三者同空白/引号口径拒绝安装
     （code-review item b6442308e794）。派生路径（supervisor/env_file 等）
     继承 root 前缀，校验入口一处即覆盖
     WorkingDirectory/ExecStart/EnvironmentFile/Description 全部插值位。
@@ -521,6 +523,12 @@ def _validate_unit_path(path_value, label: str) -> None:
         raise SystemdHostingError(
             f"{label}含百分号说明符（%），systemd 会展开 specifier 把路径"
             f"指向错误目标，拒绝安装: {text}"
+        )
+    if "$" in text:
+        raise SystemdHostingError(
+            f"{label}含美元符（$），systemd 会对 ExecStart 命令行做基本变量"
+            f"展开（$VAR/${{VAR}}，未定义变量替换为空串）把路径指向错误"
+            f"目标，拒绝安装: {text}"
         )
     if text.endswith("\\"):
         raise SystemdHostingError(

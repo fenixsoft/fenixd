@@ -530,7 +530,18 @@ def scenario_fail_signature(sc: dict) -> str:
     """单场景完整签名片段 ``<场景id>:<签名体>``（跨轮比较口径，与升级通道一致）。"""
     if not isinstance(sc, dict):
         return ""
-    sid = str(sc.get("scenario_id") or sc.get("id") or "?")
+    # 场景 id 口径单源在 verdict_check._scenario_id_of（code-review item
+    # 301e8f7ce8cf）：仅 scenario_id 为 None 才回退 id，再为 None/空串才落
+    # 占位符——数字 id 0/False 属合法 falsy 值，or 链会把它吞成占位符，而
+    # 消费侧（verdict_check whitewash_violations）走 _scenario_id_of 得
+    # "0"，豁免键的 id 粒度必须一致否则匹配恒落空。不直接 import：
+    # verdict_check 反向（函数级）import 本模块，本模块是被依赖的低层单源，
+    # 反向引入即双向耦合（同上方 normalize_env_exemption_signature 的内联
+    # 先例）；两处口径演进 MUST 同步（此处注释即同步锚点）。
+    raw = sc.get("scenario_id")
+    if raw is None:
+        raw = sc.get("id")
+    sid = (str(raw) if raw is not None else "") or "?"
     return f"{sid}:{scenario_fail_signature_body(sc)}"
 
 
