@@ -251,6 +251,10 @@ export default function HookManager({
     // 防重复提交门控（code-review item 336b12c207dc）：首次提交立即置位，
     // 窗口内的再次 onOk 直接丢弃
     if (submitting) return;
+    // 保存窗口并发门控（对齐 opLocked 与 onCancel/maskClosable 的守卫口径）：
+    // 父级 saving 期间 hooks prop 尚未回写，此窗口内的 onOk 会基于旧列表
+    // 计算 next 整体覆盖丢失前一笔保存
+    if (saving) return;
     setSubmitting(true);
     form.validateFields().then(async (values) => {
       // 编辑目标越界兜底（code-review item eb7f14194f39）：Modal 打开期间 hooks
