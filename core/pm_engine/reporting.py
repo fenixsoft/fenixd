@@ -13,13 +13,22 @@ from core.state_machine import (
     PUSH_ATTEMPTS_FIELD,
     PUSH_BACKOFF_NEXT_RETRY_AT_FIELD,
 )
+from core.pm_engine.project_log import append_project_log_text
 
 
 def _coerce_int(value):
     """宽松 int 转换：缺失/非法（含经 STATE.md 往返的 str/None）回 None。"""
     try:
         return int(value)
-    except (TypeError, ValueError):
+    # 补捕 OverflowError（code-review item abf2ddd38f62）：STATE/priority 等
+    # 字段经 YAML 往返可携带 .inf/1e400 形态的 float inf，int(inf) 抛
+    # OverflowError（int(nan) 才是 ValueError）——priority=.inf 时
+    # generate_report 的 _priority_key 崩掉整份报告；push 退避字段被外部
+    # 直改为 .inf 时 _is_push_backoffed/_get_push_retry_count 在
+    # approve_push 持锁路径上抛异常。三个调用点经本助手统一回 None（按
+    # 缺失处置），与文件内 fad622117935 对 float(next_retry) 的
+    # OverflowError 防御同口径。
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -133,8 +142,12 @@ class ReportBuilder:
         # 降级范围，ValueError 覆盖 read_text 编码损坏的 UnicodeDecodeError。
         try:
             report = self._pm.generate_report()
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(f"\n\n---\n\n{report}\n")
+            # 经共享串行化写助手落盘（code-review item 2e28eaf7801f）：与
+            # engine._write_blocker_report/_append_project_log 共用
+            # project_log.append_project_log_text 的模块级写锁临界区
+            # （87e3e1de58ff）——裸 open 直写时多行日报可与 blocker 报告/
+            # run 收尾单行日志并发追加互相插行，正是该锁要消除的形态。
+            append_project_log_text(log_path, f"\n\n---\n\n{report}\n")
         except (OSError, ValueError) as e:
             self._pm.logger.warning(
                 "pm_engine",

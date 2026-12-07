@@ -47,6 +47,7 @@ from core.pm_engine.spec_integrity import SpecIntegrityGate
 from core.pm_engine.verification import VerificationPipeline
 from core.pm_engine.dispatch import Dispatcher
 from core.pm_engine.recovery import RecoveryWatch
+from core.pm_engine.project_log import append_project_log_text as _append_project_log_text
 from core.pm_engine.reporting import ReportBuilder
 from core.pm_engine import TASK_GAP_ERROR_PREFIX  # noqa: E402
 from core.state_machine import (
@@ -215,20 +216,13 @@ def _superseded_name_peers(spec_name: str, scan: dict) -> list:
 _NEW_VERIFIER_FALLBACK_COUNT = 0
 _NEW_VERIFIER_FALLBACK_LOCK = threading.Lock()
 
-# PROJECT_LOG.md 追加写串行化（code-review item 87e3e1de58ff）：EventBus 巡检
-# 线程（_write_blocker_report 的 blocker 报告）与 worker/push 线程
-# （_append_project_log 的 run 收尾日志）可并发追加同一文件，O_APPEND 只保证
-# 写入偏移原子、Linux 对常规文件的大块 write 不保证与其它 write 内容不交错
-# ——模块级锁把「格式化后的单次 write」收进同一临界区，避免长报告与单行
-# 日志在文件内互相插行（损伤仅限日志观测面）。
-_PROJECT_LOG_WRITE_LOCK = threading.Lock()
-
-
-def _append_project_log_text(log_path: Path, text: str) -> None:
-    """PROJECT_LOG.md 单次追加写共享助手（两处写点复用，串行化见上锁注释）."""
-    with _PROJECT_LOG_WRITE_LOCK:
-        with open(log_path, "a", encoding="utf-8") as f:
-            f.write(text)
+# PROJECT_LOG.md 追加写串行化助手（code-review item 87e3e1de58ff）已提为
+# 包级叶子模块 project_log.append_project_log_text（本文件顶部别名导入为
+# _append_project_log_text，_write_blocker_report / _append_project_log 两处
+# 调用点不变）：reporting.generate_daily_report 与 task_reflow.reflow_spec
+# 的直写点（code-review item 2e28eaf7801f / 47073f2c15cb）改经同一临界区，
+# 全库 PROJECT_LOG.md 追加写只走一个临界区——本文件顶部已 imports
+# reporting，助手留驻本模块会令 reporting 反向导入成环。
 
 
 class PMEngine:
@@ -2102,6 +2096,22 @@ class PMEngine:
                             "pm_engine",
                             f"门禁逃生门写盘前冻结复查：'{spec_name}' 已冻结"
                             "——放弃回退 testing 的 error 写，留待解冻后重评",
+                        )
+                        return
+                    # 写前状态复核（code-review item b0cf1367158e，与下方
+                    # task-gap 保持 verified 分支 49044ee6e490 同口径）：
+                    # transition_gate 成功到此写之间的窗口内
+                    # _recover_testing/验证器并发可把 testing 推进到
+                    # verified 等状态——「验证进度不完整，回退重新验证」
+                    # error 落在已推进状态的 spec 上会误导事后对账与看板。
+                    # 状态非 testing 即放弃本次 error 写，让位于在飞验证
+                    # 进度（缺口留待下轮周期重评）。
+                    if latest.get("status") != "testing":
+                        self.logger.info(
+                            "pm_engine",
+                            f"门禁逃生门写盘前状态复核：'{spec_name}' 状态已为 "
+                            f"'{latest.get('status')}'，让位于在飞验证进度，"
+                            "跳过本次 error 写入（缺口留待下轮周期重评）",
                         )
                         return
                     # 保留 implementer_run 与既有 progress 断点（D7），仅置 error 摘要

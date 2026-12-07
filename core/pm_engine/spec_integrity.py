@@ -182,7 +182,14 @@ def git_path_has_commits(project_root, spec_name: str) -> bool:
                 f"spec/changes/{spec_name}",
             ],
             capture_output=True,
-            text=True,
+            # errors="replace"（code-review item fa51caa25359，与
+            # engine._git_commit/_git_porcelain_lines 的 022c2e4ced2a 先例
+            # 同款）：text=True 缺省按 locale 严格解码，git log 输出含非
+            # UTF-8 字节的提交信息/路径时抛 UnicodeDecodeError（ValueError
+            # 族，不在下方 except 元组），异常从 detect_ghost_entries 逐条
+            # 循环冒出中止整轮对账且坏提交持续在场——每轮 full_scan 的
+            # 幽灵清退均失败。替换坏字节保守判读，不清退取向不变。
+            text=True, encoding="utf-8", errors="replace",
             timeout=15,
             check=False,
         )
