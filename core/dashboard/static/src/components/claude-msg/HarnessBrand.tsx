@@ -33,7 +33,11 @@ export type HarnessBrandValue = {
 // （内部不固定尺寸，缺省 w-5 h-5），避免缺省类与内部固定类互相冲突。
 function makeInitialLetterBrand(name: string, letter: string): HarnessBrandValue {
   const InitialLetterBadge = ({ className = 'w-5 h-5' }: { className?: string }) => (
+    // role="img"（code-review item 527a2aa12333）：无 role 元素上的 aria-label
+    // 多数辅助技术会忽略，品牌名对读屏用户不可达；与 ClaudeLogo/DshLogo 的
+    // role="img"+aria-label 组合同款
     <div
+      role="img"
       aria-label={name}
       className={`flex items-center justify-center rounded-full bg-gray-500 text-sm font-medium text-white ${className}`}
     >
