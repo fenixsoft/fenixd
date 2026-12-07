@@ -569,10 +569,20 @@ class VisualDiffer:
                     # 先复制到同目录临时文件——copy 可能因磁盘满/只读失败，
                     # 此阶段 std 路径均未动，任一步失败维持 best 即无错位；
                     # 两步就绪后再 os.replace（同目录 rename，原子且不占
-                    # 新空间）提交，保证任一步失败不留半套错位证据。
+                    # 新空间）提交。注意 POSIX 无跨两文件的原子提交
+                    # （code-review item 9e837bd2785f）：首步 diff replace
+                    # 成功而第二步 current 截图 replace 失败时旧 diff 已被
+                    # 覆盖、无从回滚，会留下「diff 新轮 / current 旧轮」
+                    # 半套错位证据——故 diff replace 前先把旧 std_diff 备份
+                    # 到同目录临时文件，第二步失败时 os.replace 回滚还原
+                    # 旧值；备份 copy 本身失败（磁盘满/只读）则放弃本次
+                    # 提交、维持 best（std 路径未动，无错位）。
                     cand_diff = cand.get("diff_image")
                     tmp_shot = current_path.with_name(current_path.name + ".retake_tmp")
                     tmp_diff = None
+                    bak_diff = None
+                    std_diff = None
+                    replaced_diff = False
                     try:
                         cand["current_image"] = str(current_path)
                         if cand_diff:
@@ -580,15 +590,46 @@ class VisualDiffer:
                             tmp_diff = std_diff.with_name(std_diff.name + ".retake_tmp")
                             shutil.copy(str(cand_diff), str(tmp_diff))
                             cand["diff_image"] = str(std_diff)
+                            if std_diff.exists():
+                                # 旧 diff 备份（item 9e837bd2785f）：std_diff
+                                # 尚不存在（首轮对比未产出差异图）时无需备份，
+                                # 回滚按「还原为不存在」处理（见 except 分支）
+                                bak_diff = std_diff.with_name(
+                                    std_diff.name + ".retake_bak"
+                                )
+                                shutil.copy(str(std_diff), str(bak_diff))
                         shutil.copy(str(retake_shot), str(tmp_shot))
                         if tmp_diff is not None:
                             os.replace(str(tmp_diff), str(std_diff))
+                            replaced_diff = True
                         os.replace(str(tmp_shot), str(current_path))
+                        if bak_diff is not None:
+                            # 提交成功：旧 diff 备份使命完成，不留残盘
+                            self._unlink_best_effort(bak_diff, "重拍差异图备份")
                         best = cand
                     except OSError as e:
+                        if replaced_diff:
+                            # 截图 replace 失败但 diff 已换新（item
+                            # 9e837bd2785f）：回滚 std_diff 旧值，恢复
+                            # 「返回 best 分数与磁盘标准路径证据对应」不变式
+                            try:
+                                if bak_diff is not None:
+                                    os.replace(str(bak_diff), str(std_diff))
+                                else:
+                                    std_diff.unlink(missing_ok=True)
+                            except OSError:
+                                self._log_warning(
+                                    "重拍入选回写失败后 std_diff 旧值回滚失败"
+                                    "（磁盘差异图与返回 best 分数可能错位，"
+                                    "需人工核验）"
+                                )
                         if tmp_diff is not None:
                             self._unlink_best_effort(tmp_diff, "重拍差异图临时文件")
                         self._unlink_best_effort(tmp_shot, "重拍截图临时文件")
+                        if bak_diff is not None:
+                            # 回滚成功时 bak 已被 replace 消费；回滚失败时
+                            # 此处清掉旧值残留副本（错位已告警，不留残盘）
+                            self._unlink_best_effort(bak_diff, "重拍差异图备份")
                         self._log_warning(
                             f"重拍入选回写标准证据路径失败（维持现有 best，"
                             f"不采纳落盘失败候选）: {e}"

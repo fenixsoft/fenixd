@@ -504,8 +504,10 @@ def url_matches_network_pattern(url: str, pattern: str) -> bool:
         # item ee72d324ea15）：re: 前缀 pattern 由 planner 生成（有幻觉正则
         # 原语前科），裸 stdlib re.search 对嵌套量词类病态模式在长 URL（长
         # query 串等）上可指数回溯，长时间占住引擎事件循环。regex 库可用时
-        # search 带 1s 时限，超时按不匹配收场；库缺失时回退嵌套量词高危形态
-        # 预检拒绝（与 cli_assertions 同款），再退 stdlib re。
+        # search 带按匹配面体积分档的匹配预算（见 regex_safety.
+        # _regex_match_budget：基准 1.0s 每 64KB 匹配面线性加成、封顶 8.0s），
+        # 超时按不匹配收场；库缺失时回退嵌套量词高危形态预检拒绝（与
+        # cli_assertions 同款），再退 stdlib re。
         if regex_lib is None and has_nested_quantifier(body):
             return False
         cached = _NETWORK_PATTERN_COMPILE_CACHE.get(body)
