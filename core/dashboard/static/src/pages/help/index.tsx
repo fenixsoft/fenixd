@@ -534,12 +534,13 @@ function sliceSections(content: string): Array<{ title: string; anchor: string; 
     // 校验）：空标题行（「## 」、图片锚文本为空等）不算小节分界，保证本扫描的
     // 分界序与 extractTocHeadings 的收录序一一对应，hIdx 顺序消费不错位
     const hm = bare.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    // 分界层级收紧为 h2/h3（code-review item 9fed2f12cae3）：正则命中全部层级
-    // 而下方消费的 headings 只收 h2/h3，h1 主标题（全部帮助文档首行）与 h4 等
-    // 若也消耗 hIdx 槽位，会把其后所有小节的 title/anchor 整体后错一位、含 h4
-    // 的文档错位逐个累积——仅 h2/h3 计入分界即与 extractTocHeadings 收录序
-    // 恢复一一对应
-    const isHeading = !inFence && indent < 4 && !!hm && hm[1].length <= 3 && !!inlinePlainText(hm[2]);
+    // 分界层级恰为 h2/h3（code-review item 9fed2f12cae3 收紧、2a04b2395aec 补漏）：
+    // 正则命中全部层级而下方消费的 headings 只收 h2/h3，h1 主标题（全部帮助
+    // 文档首行）或 h4 等若也消耗 hIdx 槽位，会把其后所有小节的 title/anchor
+    // 整体后错一位、尾部小节因 headings[hIdx] 为 undefined 整体丢弃——上一轮
+    // 收紧写成 `<= 3` 仍漏排 h1（length=1 亦 <= 3），须恰好 2/3 才与
+    // extractTocHeadings 收录序恢复一一对应
+    const isHeading = !inFence && indent < 4 && !!hm && (hm[1].length === 2 || hm[1].length === 3) && !!inlinePlainText(hm[2]);
     if (isHeading) {
       if (cur) out.push({ title: cur.title, anchor: cur.anchor, text: cur.buf.join('\n') });
       // extractTocHeadings 与本扫描的标题序一致（同围栏口径）；根级前置内容

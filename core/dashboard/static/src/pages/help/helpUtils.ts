@@ -41,12 +41,16 @@ export interface HelpHeading {
 }
 
 /**
- * 从 markdown 源文本剥离行内格式为纯文本：图片/链接取锚文本、强调与行内代码
- * 剥标记保留内容。口径对齐 react-markdown 渲染树 nodeText（heading slug 输入）。
+ * 从 markdown 源文本剥离行内格式为纯文本：图片整段剔除（渲染侧 img 组件产出
+ * 无 children 的 <img>，nodeText 取空串——锚文本若保留，含图片标题两侧 slug
+ * 失配、TOC/搜索锚点与 DOM id 错位，code-review item 3a7a34a88b16）、链接取
+ * 锚文本、强调与行内代码剥标记保留内容。口径对齐 react-markdown 渲染树
+ * nodeText（heading slug 输入）；图片口径与 docs_lint 侧 _inline_plain（仍取
+ * 锚文本）仅对无图片标题等价，含图片标题以渲染 DOM 为准。
  */
 export function inlinePlainText(md: string): string {
   return md
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
