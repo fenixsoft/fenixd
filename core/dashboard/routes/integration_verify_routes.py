@@ -181,7 +181,10 @@ class H20IntegrationVerifyRoutesMixin:
             from core import integration_verify as iv_mod
 
             record = iv_mod.read_round(proot, spec, round_no)
-        except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
+        except Exception as e:  # noqa: BLE001 — 台账读取故障如实回报 500（与
+            # rounds 读侧「降级 200+空载荷」有意不同：stop 须读到轮次记录
+            # 才能校验终态再写终止信号，读不到时无法受理，降级空载荷会被
+            # 下方 record is None 分支伪装成「轮次不存在」误导排障）
             logger.warning("integration-verify stop 读取失败: %s", e)
             self._error(500, "轮次台账读取失败")
             return
@@ -194,6 +197,16 @@ class H20IntegrationVerifyRoutesMixin:
                 "reason": f"轮次已终态（{record.get('status')}），无需终止",
             })
             return
+        # 有意不设 trigger 同款 hosting_state 守卫（item c7486eb51587）：
+        # stop 受理对象是台账显示活跃（未终态）的轮，活跃轮的执行线程就在
+        # daemon 侧——能受理终止本身即说明 daemon 刚在跑或刚崩溃，两种形态
+        # 下信号都仍有意义：daemon 在跑则主循环即时拾取；daemon 崩溃则该
+        # 信号恰好在复启后被消费成崩溃残局轮的收尾（置 stopped + 销毁容器）。
+        # 滞留信号无「误终止」风险：消费端 consume_pending_requests 对 stop
+        # 自带「轮须存在且未终态 + stop_round 幂等拒绝」校验，对已终态轮次
+        # 的滞留信号会拒绝留痕而非终止。前置 409 反而会把崩溃残局轮锁死在
+        # running——与 trigger「凭空发起新轮、daemon 缺席时滞留纯有害」的
+        # 守卫依据语义不同，故 stop 有意不守卫。
         try:
             from core import integration_verify as iv_mod
 
