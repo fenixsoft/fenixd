@@ -25,7 +25,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = REPO_ROOT / "docs" / "help"
-LLMS_TXT = DOCS_DIR / "llms.txt"
 
 # 与覆盖断言/守卫同口径的排除集
 EXCLUDED_DIRS = {"images"}
@@ -95,8 +94,10 @@ def generate(docs_dir: Path) -> str:
     collect_docs 的 POSIX 路径序）。"""
     descriptions = parse_readme_descriptions(docs_dir / "README.md")
     rels = collect_docs(docs_dir)
-    # README 置顶（索引位），其余保持路径序
-    rels = ["README.md"] + [r for r in rels if r != "README.md"]
+    # README 置顶（索引位），其余保持路径序；docs_dir 无 README.md 时跳过
+    # 该条，避免索引指向不存在的文档
+    if (docs_dir / "README.md").is_file():
+        rels = ["README.md"] + [r for r in rels if r != "README.md"]
     lines = [ _HEADER.rstrip("\n"), "" ]
     for rel in rels:
         summary = descriptions.get(rel) or _FALLBACK_DESCRIPTIONS.get(rel) or ""
@@ -110,8 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--docs-dir", default=str(DOCS_DIR), help="帮助文档目录（默认仓库内 docs/help）")
     args = parser.parse_args(argv)
     docs_dir = Path(args.docs_dir)
-    # 写盘/校验路径与收集口径同源：都从 docs_dir 派生（默认 docs_dir=DOCS_DIR
-    # 时即模块常量 LLMS_TXT），注入 --docs-dir 不会越界改写仓库内文件。
+    # 写盘/校验路径与收集口径同源：都从 docs_dir 派生，注入 --docs-dir
+    # 不会越界改写仓库内文件。
     llms_txt = docs_dir / "llms.txt"
     content = generate(docs_dir)
     if args.check:
