@@ -1047,6 +1047,14 @@ export default function SpecDetailPage() {
   // markHandledInFlightRef 同帧原子短路口径）：网络往返窗口内连点「清除」只
   // 放行首个调用，不并发重复 clearSpecError、不弹多条「已清除」toast
   const clearingRef = useRef(false);
+  // 集成验证触发在飞防重守卫（code-review item 75bbdc61fb9c，比照 clearingRef /
+  // markHandledInFlightRef 同帧原子短路口径）：ivTriggering state 的渲染生效存在
+  // 调度间隙，拦不住同帧连点；ref 检查+同步置位只放行首个调用，ivTriggering
+  // state 仅保留按钮 loading 视觉用途
+  const ivTriggeringRef = useRef(false);
+  // 集成验证 5 秒延时补拉定时器句柄（code-review item 2d35d309e22a）：真卸载
+  // 清理里 clearTimeout，离开页面后不再补发无意义请求
+  const ivRefreshTimerRef = useRef<number | undefined>(undefined);
   // 组件卸载守卫（code-review item 3715a5ab7677）：loadSpecAlerts / 告警裁决
   // onResolved 的迟到响应只靠 nameSpecRef 路由值比对，该 ref 卸载后仍保持最后
   // 值，拦不住卸载后的 setState。置位须在仅真卸载触发的清理里——主 effect 的
@@ -1058,6 +1066,8 @@ export default function SpecDetailPage() {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      // 5 秒延时补拉定时器随真卸载一并取消（code-review item 2d35d309e22a）
+      window.clearTimeout(ivRefreshTimerRef.current);
     };
   }, []);
 
@@ -1310,7 +1320,10 @@ export default function SpecDetailPage() {
   // 调用时刻值，在飞期间已切换 SPEC → 提示与详情写入一并静默丢弃，不串页
   //（本通道的 fresh 快照会推进 appliedSeq 判等基线，序号守卫拦不住，见下）
   const handleIvTrigger = async () => {
-    if (ivTriggering) return;
+    // 在飞防重：ivTriggeringRef 同帧原子短路（比照 clearingRef 口径，
+    // code-review item 75bbdc61fb9c），state 型守卫拦不住同帧连点
+    if (ivTriggeringRef.current) return;
+    ivTriggeringRef.current = true;
     setIvTriggering(true);
     try {
       const resp = await triggerIntegrationVerify(name, spec);
@@ -1327,9 +1340,13 @@ export default function SpecDetailPage() {
         applyDetailRef.current(fresh);
         // 轮次台账落盘异步于受理响应（daemon 消费信号 → 开轮写 <n>.json），
         // 紧随其后的首轮刷新可能早于台账创建而看不到新轮节点；延时补一次
-        window.setTimeout(() => {
+        ivRefreshTimerRef.current = window.setTimeout(() => {
+          // 卸载守卫：5 秒内已离开页面 → 不再补拉（句柄另在卸载清理 effect
+          // 中 clearTimeout，双保险）（code-review item 2d35d309e22a）
+          if (unmountedRef.current) return;
           if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
           void getSpecDetail(name, spec).then((later) => {
+            if (unmountedRef.current) return;
             if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
             applyDetailRef.current(later);
           }).catch(() => {});
@@ -1345,6 +1362,7 @@ export default function SpecDetailPage() {
       if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       message.error(intl.formatMessage({ id: 'projects.detail.iv.triggerFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
     } finally {
+      ivTriggeringRef.current = false;
       setIvTriggering(false);
     }
   };
