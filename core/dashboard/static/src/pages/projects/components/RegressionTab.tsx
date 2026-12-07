@@ -864,8 +864,10 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
         if (projectRef.current !== project) return;
         // 剩余预算兜底（code-review item f2aaab239120，同 QualityTab
         // handleTriggerFixRun 口径）：睡眠返回后剩余预算 ≤0 时不再发起
-        // 本轮请求，跳出走「尚未就绪」兜底分支
-        const remainMs = Math.min(deadline - Date.now(), FIX_POLL_LIMIT_MS);
+        // 本轮请求，跳出走「尚未就绪」兜底分支。deadline 在循环入口即
+        // 定为入口时刻+FIX_POLL_LIMIT_MS，此处剩余量恒不超预算上限，
+        // 不再叠加 Math.min 顶钳（code-review item 8feabaa2387c）
+        const remainMs = deadline - Date.now();
         if (remainMs <= 0) break;
         try {
           // 单次请求超时收敛到剩余预算（code-review item 082b4f2fb7bc）：
