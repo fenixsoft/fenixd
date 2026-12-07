@@ -117,10 +117,12 @@ export default function SpecStatusModal({
   // code-review item 51344ba010ba：写动作按钮统一的双 prop 口径（自身动作
   // loading、其他动作在飞时 disabled，见上方 pendingAction 单值不变式）收敛
   // 为单一 helper 展开使用，新增动作只写一处，防漏写 disabled 半边造成
-  // 「可并发触发」回归。个别按钮的额外校验条件以覆盖 prop 接在展开后合并。
-  const actionButtonProps = (key: string) => ({
+  // 「可并发触发」回归。个别按钮的额外校验条件（code-review item 284949d179a1）
+  // 经可选的 extraDisabled 参数在同一 helper 内统一合并（OR 语义），不在
+  // 渲染体内二次调用 helper 手工合并。
+  const actionButtonProps = (key: string, extraDisabled = false) => ({
     loading: pendingAction === key,
-    disabled: pendingAction !== null && pendingAction !== key,
+    disabled: (pendingAction !== null && pendingAction !== key) || extraDisabled,
   });
 
   const frozen = isFrozen(summary);
@@ -883,12 +885,11 @@ export default function SpecStatusModal({
                 >
                   {intl.formatMessage({ id: 'projects.specStatus.btn.save' })}
                 </Button>
-                {/* 「恢复跟随全局」额外校验条件（未改值禁用）以覆盖 prop 与
-                    helper 合并，布尔语义与原内联表达式完全一致 */}
+                {/* 「恢复跟随全局」额外校验条件（未改值禁用）经 helper 的
+                    extraDisabled 参数统一合并，布尔语义与原内联表达式完全一致 */}
                 <Button
                   onClick={() => void handleBudgetReset()}
-                  {...actionButtonProps('budget-reset')}
-                  disabled={budgetOverride === null || actionButtonProps('budget-reset').disabled}
+                  {...actionButtonProps('budget-reset', budgetOverride === null)}
                 >
                   {intl.formatMessage({ id: 'projects.specStatus.btn.followGlobal' })}
                 </Button>
