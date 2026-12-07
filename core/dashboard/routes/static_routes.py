@@ -572,14 +572,22 @@ class H10StaticRoutesMixin:
             self._error(400, "批注删除必须携带 id 查询参数")
             return
         try:
-            deleted = delete_feedback(sdir, fb_id)
+            deleted, note = delete_feedback(sdir, fb_id)
         except FeedbackWriteRejected as exc:
             self._error(exc.status, exc.message)
             return
         if not deleted:
+            # 损坏隔离提示随 404 带出（item e10b5f8fc358）：原 feedback.json
+            # 已被改名 .bak，本响应是客户端得知批注历史去向的唯一通道
+            if note:
+                self._error(404, f"feedback not found；{note}")
+                return
             self._error(404, "feedback not found")
             return
-        self._json({"ok": True, "deleted": fb_id})
+        payload: dict = {"ok": True, "deleted": fb_id}
+        if note:
+            payload["warning"] = note
+        self._json(payload)
 
     def _api_uidebug_feedback(self, project_name: str, session: str,
                               query: dict) -> None:
@@ -609,14 +617,22 @@ class H10StaticRoutesMixin:
                 self._error(400, "批注必须包含非空 text 字段")
                 return
             try:
-                updated = update_feedback_text(sdir, fb_id.strip(), text.strip())
+                updated, note = update_feedback_text(
+                    sdir, fb_id.strip(), text.strip())
             except FeedbackWriteRejected as exc:
                 self._error(exc.status, exc.message)
                 return
             if updated is None:
+                # 损坏隔离提示随 404 带出（item e10b5f8fc358，同 delete 通道）
+                if note:
+                    self._error(404, f"feedback not found；{note}")
+                    return
                 self._error(404, "feedback not found")
                 return
-            self._json({"ok": True, "updated": fb_id.strip()})
+            payload: dict = {"ok": True, "updated": fb_id.strip()}
+            if note:
+                payload["warning"] = note
+            self._json(payload)
             return
         # 追加分支：id 由服务端单点补发（批注器不带；手工 curl 也不依赖）
         if not isinstance(annotation.get("id"), str) or not annotation["id"]:
