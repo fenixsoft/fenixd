@@ -10,7 +10,7 @@ import math
 import os
 import threading
 import time
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # infra 轮次/失败计数常量子段（spec_summary/spec_detail 补推断口）
@@ -1041,9 +1041,17 @@ def _spec_dep_sigs(proot: Path, spec_name: str, entry: dict, runs_sigs: dict) ->
     目录整体入签名，依赖文件集合单向全覆盖。
     """
     sigs: dict = {}
-    changes = proot / "spec" / "changes" / spec_name
-
+    # 防穿越（code-review item 7f2962b002b8）：spec_name 来自可手工编辑的
+    # STATE.md 小节名，拼进 spec/changes/<spec_name>、.fenix/verify-progress/
+    # <spec_name> 等路径做 stat/rglob 前先过 kebab-case 白名单——含 ``..``/
+    # 路径分隔符（或绝对路径）的小节名会使拼接落到项目目录之外。非法名只返回
+    # 条目指纹（与读侧 resolve_spec_dir / parse_quality_gates / 写侧
+    # validated_spec_name 同源防线的 fail-open 形态一致，不抛异常）。
     import core.dashboard.data as _facade
+
+    if _facade.validated_spec_name(spec_name) is None:
+        return {"__entry__": _entry_fingerprint(entry)}
+    changes = proot / "spec" / "changes" / spec_name
 
     def add(p: Path):
         sig = _stat_sig(p)
