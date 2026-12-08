@@ -185,6 +185,47 @@ def _fence_transition(
     return "content", fence_char
 
 
+def _locate_section_heading(lines: List[str], heading_re) -> "int | None":
+    """段标题定位的 fence-aware 单点助手（返回首个围栏外标题行索引）。
+
+    消费方（``_extract_declared_block`` / ``_locate_declared_section`` /
+    ``_locate_docs_impact_block``）原各自对整份文本做裸 ``_DECLARED_HEADING_RE``
+    / ``_DOCS_IMPACT_HEADING_RE`` 行扫描、不跟踪围栏状态，而标题定位之后的段内
+    扫描（``_scan_declared_section``）却是 fence-first 的——段前示例围栏内的
+    同名标题（真实文档形态，如 spec/changes/docs-impact-declaration/design.md
+    D1 块结构示例的围栏内 ``## Docs Impact``）会把锚点带偏：段内扫描从示例
+    围栏内起算，把示例围栏的闭合行误当成新的开栏一路吞到 EOF，首个围栏按
+    终态检查被清空后解析返回 ``None``（守卫静默回退正则语境猜测）、lint 给出
+    指向错误块/错误原因的违规、改写侧 before/after 审计 diff 从示例围栏内
+    起算（code-review item f52e71148e04）。本助手逐行以 ``_FENCE_RE`` /
+    ``_fence_transition`` 维护围栏状态（与 ``_scan_declared_section`` 同一
+    判定单点），只在围栏外匹配标题；标题语义仍由调用方传入的 ``heading_re``
+    决定（Deliverables / Docs Impact 两族正则共用）。
+
+    Args:
+        lines: 文档行列表。
+        heading_re: 段标题正则（``^##\\s+<段名>\\s*$`` 形态，锚定行首）。
+
+    Returns:
+        首个围栏外标题行的索引；未命中 ``None``。
+    """
+    fence_char = ""  # 当前开栏标记 run；空串 = 未在围栏内
+    for i, line in enumerate(lines):
+        m = _FENCE_RE.match(line)
+        if m:
+            # 围栏标记行先迁移状态再跳过（verdict 无需区分——标记行本身
+            # 不可能命中 ``##`` 标题正则，围栏内外状态由返回的 fence_char
+            # 完整承载，与 _scan_declared_section 同一判定单点）
+            _, fence_char = _fence_transition(
+                fence_char, m.group(1), line[m.end(1):]
+            )
+            continue
+        if not fence_char and heading_re.match(line):
+            return i
+        # 围栏内容行（fence_char 非空）是块内容而非段标题，不参与定位
+    return None
+
+
 # 「路径：」/「路径:」前缀行（中文/英文冒号，前后允许空白与装饰）。标签可被
 # Markdown 加粗包裹（``**路径：core/x.py**``）：行首第二个 ``*`` 由可选
 # ``(?:\*\*)?`` 前缀组吃掉（旧实现仅单字符装饰类 + ``\s*``，加粗行不命中、
@@ -638,8 +679,10 @@ def _scan_declared_section(lines, start):
     CommonMark「未闭合围栏延伸到文档尾」口径不变（改写侧不受影响）。
 
     Args:
-        lines: tasks.md 行列表（调用方先以 ``_DECLARED_HEADING_RE`` 定位声明
-            标题行，``start`` 传标题行的下一行索引）。
+        lines: tasks.md 行列表（调用方先以 fence-aware 单点
+            ``_locate_section_heading`` 定位声明标题行——裸行扫描会被段前示例
+            围栏内的同名标题锚偏，code-review item f52e71148e04；``start`` 传
+            标题行的下一行索引）。
         start: 扫描起点行索引。
 
     Returns:
@@ -701,7 +744,9 @@ def _extract_declared_block(text: str) -> "tuple[List[str] | None, str | None]":
     一份扫描拷贝，fence 语法或段边界规则单点演进（如 ``~~~`` 支持、标题别名）会
     解析漂移——lint 放行的块下游解析为 None 静默回退正则猜测，恰是规则 0 要消灭
     的形态）；改写侧 ``_locate_declared_section`` 的段边界同源于该共用核
-    （code-review item e5c782cc14bb）。
+    （code-review item e5c782cc14bb）。标题定位同单点走 fence-aware
+    ``_locate_section_heading``（code-review item f52e71148e04：原裸行扫描会被
+    段前示例围栏内的同名标题锚偏，详见该助手 docstring）。
 
     围栏语义（code-review item 8741b4b84c82）：只取节内**首个**围栏作为声明块
     （开栏即记标记字符、同字符才闭栏、闭栏即取完）——节内后续示例/说明性围栏
@@ -721,13 +766,13 @@ def _extract_declared_block(text: str) -> "tuple[List[str] | None, str | None]":
         ``None``，消费语义不同故不下沉。
     """
     lines = (text or "").splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if _DECLARED_HEADING_RE.match(line):
-            start = i + 1
-            break
-    if start is None:
+    # 标题定位单点走 fence-aware 助手（code-review item f52e71148e04：原裸行
+    # 扫描会被段前示例围栏内的同名标题锚偏，段内 fence-first 扫描从示例围栏
+    # 内起算后整段漂移——语义详见 _locate_section_heading）。
+    heading = _locate_section_heading(lines, _DECLARED_HEADING_RE)
+    if heading is None:
         return None, None
+    start = heading + 1
 
     # 块抽取委托 fence-first 共用核（围栏语义注释随实现收口于
     # _scan_declared_section，解析与改写段边界同源，item e5c782cc14bb）。
@@ -1945,7 +1990,9 @@ def _declared_entry_end(lines, path_idx, end):
 def _locate_declared_section(lines):
     """定位 tasks.md 行列表中 ``## Deliverables`` 声明段边界（单点助手）。
 
-    「``_DECLARED_HEADING_RE`` 定位 start（标题行下一行）→ fence-first 扫描
+    「``_locate_section_heading`` fence-aware 定位标题行（start = 标题行下一行，
+    段前示例围栏内的同名标题不参与定位，code-review item f52e71148e04）→
+    fence-first 扫描
     end（``_scan_declared_section`` 共用核：首个**未开栏** ``## `` 行——围栏内
     ``##`` 行是块内容而非节边界，无则 ``len(lines)``）」段边界前导的唯一实现——
     声明段三处文本改写（replace_declared_path / soften_declared_kind /
@@ -1965,13 +2012,13 @@ def _locate_declared_section(lines):
     Returns:
         ``(start, end)``；无声明段标题返回 ``None``（调用方按各自语境上抛）。
     """
-    start = None
-    for i, line in enumerate(lines):
-        if _DECLARED_HEADING_RE.match(line):
-            start = i + 1
-            break
-    if start is None:
+    # 标题定位单点走 fence-aware 助手（code-review item f52e71148e04：原裸行
+    # 扫描会被段前示例围栏内的同名标题锚偏，before/after 审计 diff 从示例
+    # 围栏内起算——语义详见 _locate_section_heading）。
+    heading = _locate_section_heading(lines, _DECLARED_HEADING_RE)
+    if heading is None:
         return None
+    start = heading + 1
     end, _ = _scan_declared_section(lines, start)
     return start, end
 
@@ -3620,7 +3667,8 @@ def _resolve_lane_for_spec_dir(spec_dir) -> str:
 # 映射表纯参考，本模块不消费（D6：映射完整性归评审门，lint 只做存在性）。
 
 # `## Docs Impact` 段标题（对齐 _DECLARED_HEADING_RE 同族先例：段边界由
-# _scan_declared_section 按 `## ` 级标题判定，本正则只负责段起点定位）。
+# _scan_declared_section 按 `## ` 级标题判定，本正则只负责段起点定位——
+# 经 fence-aware 单点 _locate_section_heading 消费，item f52e71148e04）。
 _DOCS_IMPACT_HEADING_RE = re.compile(r"^##\s+Docs Impact\s*$", re.IGNORECASE)
 
 # 存量豁免截止（docs-impact-declaration D3，零豁免棘轮）：落值为本 SPEC
@@ -3649,6 +3697,9 @@ def _locate_docs_impact_block(text: str) -> "List[str] | None":
     段边界与围栏块口径单点复用 ``_scan_declared_section`` 共用核（fence-first、
     同字符不短于开栏才闭栏、闭栏即取完、首个围栏未闭栏至 EOF 的终态清空），
     与 tasks.md Deliverables 声明段同一围栏语义（围栏语法演进只改一处）。
+    段标题定位同走 fence-aware 单点 ``_locate_section_heading``（code-review
+    item f52e71148e04：段前示例围栏内的同名 ``## Docs Impact`` 不再锚偏解析
+    起点）。
 
     Returns:
         ``None`` = 无 Docs Impact 段；空列表 = 段内无 fenced 块（含首个围栏
@@ -3656,14 +3707,14 @@ def _locate_docs_impact_block(text: str) -> "List[str] | None":
         （闭栏即取完）。
     """
     lines = text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if _DOCS_IMPACT_HEADING_RE.match(line):
-            start = i + 1
-            break
-    if start is None:
+    # 标题定位单点走 fence-aware 助手（code-review item f52e71148e04：原裸行
+    # 扫描会被段前示例围栏内的同名 ``## Docs Impact`` 锚偏——真实文档形态见
+    # docs-impact-declaration design.md D1 块结构示例——段内 fence-first 扫描
+    # 从示例围栏内起算后整段漂移；语义详见 _locate_section_heading）。
+    heading = _locate_section_heading(lines, _DOCS_IMPACT_HEADING_RE)
+    if heading is None:
         return None
-    _, block = _scan_declared_section(lines, start)
+    _, block = _scan_declared_section(lines, heading + 1)
     return block
 
 

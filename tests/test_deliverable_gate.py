@@ -658,6 +658,30 @@ class TestExtractDeclared(unittest.TestCase):
         self.assertEqual(typed["deliverables"], ["core/good.py"])
         self.assertEqual(typed["references"], [])
 
+    def test_example_heading_inside_fence_before_section_ignored(self):
+        """段前示例围栏内的同名 ``## Deliverables`` 不参与段定位（item f52e71148e04）。
+
+        旧裸行扫描锚进段前示例围栏（```` 外栏 + ``` yaml 内栏的标准嵌套排版），
+        声明块被解析成示例条目（``core/example.py``）而非真实声明。修复后标题
+        定位 fence-aware，锚定围栏外的真实声明段。
+        """
+        self.write_tasks(
+            "# Tasks\n\n声明块形态示例：\n\n"
+            "````markdown\n"
+            "## Deliverables\n\n"
+            "```yaml\n"
+            "- path: core/example.py\n  kind: new\n"
+            "```\n"
+            "````\n\n"
+            "## Deliverables\n\n"
+            "```yaml\n"
+            "- path: core/dashboard/data.py\n  kind: modify\n"
+            "```\n"
+        )
+        typed = extract_declared(self.spec_dir)
+        self.assertEqual(typed["deliverables"], ["core/dashboard/data.py"])
+        self.assertEqual(typed["references"], [])
+
 
 class TestGateDeclaredOverride(_GateFixture):
     """声明段优先于正则提取：勾选行里的运行时目标被声明段纠偏为 reference。"""
