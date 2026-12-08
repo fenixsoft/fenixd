@@ -227,6 +227,10 @@ def _rewrite_request_payload(path, payload):
     兑现本车道「不静默丢请求」不变量，把 payload 原样写回信号文件留待下轮
     消费（requested_at 保留原值，写回轮的陈旧判定照常兜底）。写失败抛出，
     由调用方 WARNING 兜底（降级为仅 INFO 留痕的旧行为）。
+
+    code-review item c5ece90a6335：车道调用方 MUST 经
+    _rewrite_request_payload_if_current（写回前重读 path 校验同代）后再写
+    回——本函数不再被信号车道直接调用。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
@@ -242,6 +246,35 @@ def _rewrite_request_payload(path, payload):
         except OSError:
             pass
         raise
+
+
+def _rewrite_request_payload_if_current(path, payload, created_field, created) -> bool:
+    """带同代校验的信号 payload 原子写回（code-review item c5ece90a6335）。
+
+    复用 scheduling_kick 消费器「删除前重读 path 校验 created 同代」先例
+    （item 6888607ae472）：消费（_consume_request_file 原子取走）到写回之间
+    隔着磁盘 I/O 与单飞/投递判定，窗口内 dashboard 可能原子重写 path 落下
+    新一代请求——直接 _rewrite_request_payload 会以旧 payload 覆盖之，新
+    请求从未被消费，违背车道「不静默丢请求」不变量。故写回前重读 path：
+    仅当文件缺席（或重读到的仍是本次已消费的同一代 payload）才写回；读到
+    新一代 payload，或在场但无法判定（损坏/IO 异常，对齐 scheduling_kick
+    重读判定「无法判定不再触碰」）时跳过写回并返回 False，现场留待下轮
+    照常消费（留痕由调用方承担）。created_field 为本车道 writer 契约的
+    代际时间戳字段名（regression 车道为 requested_at）。写回本身沿用
+    _rewrite_request_payload 原子替换，写失败异常原样上抛由调用方兜底。
+    """
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            current = json.load(f)
+    except FileNotFoundError:
+        current = None  # 缺席：无新一代请求，安全写回
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return False  # 在场但无法判定：不触碰，留待下轮
+    else:
+        if not (isinstance(current, dict) and current.get(created_field) == created):
+            return False  # 新一代请求已在盘：保留现场，下轮照常消费
+    _rewrite_request_payload(path, payload)
+    return True
 
 
 # 评审锚点候选的短 TTL 缓存（fix-state-atomicity-and-selfheal-restart D3/3.3）：
@@ -985,10 +1018,13 @@ class FenixDaemon:
         self._config_snapshot = self._config_mtimes()
 
         # 代码陈旧检测 baseline（improve-hot-reload-robustness D4）：一次性 glob
-        # fenixd.py + core/**/*.py 缓存文件列表并取 max st_mtime_ns。热重载检测点
+        # fenixd.py + core/**/*.py 取 max st_mtime_ns 作启动 baseline。热重载检测点
         # （_maybe_reload_config）据此判定磁盘代码较启动时更新 → 每进程一次 WARNING。
-        self._code_files = code_tracked_files(FENIX_DIR)
-        self._code_baseline_ns = max_code_mtime_ns(self._code_files)
+        # 受跟踪文件列表不在启动期缓存（code-review item b7eb79c92327：固定列表
+        # 对「只新增 core/**/*.py」的更新形态失明），由 _update_stale_code_state
+        # 在检测点重新 glob；_code_files 属性仅保留为测试/运维显式覆盖比对集的
+        # 注入口（缺省不设 → 检测点自动 glob）。
+        self._code_baseline_ns = max_code_mtime_ns(code_tracked_files(FENIX_DIR))
 
         # 陈旧旗标共享通道（evo-add-key-path-stale-code-preflight 1.2）：启动
         # 即注册，core/ 关键路径模块（收尾提交/蒸馏派发/admin choice 执行）经
@@ -2395,7 +2431,10 @@ class FenixDaemon:
         """代码陈旧持续状态更新（add-stale-code-selfheal 1.1/1.2/1.3）。
 
         每检测周期（既有 30s 配置热更新检测点）重算 self._code_stale：磁盘代码
-        mtime 超启动 baseline → 为真；否则为假。取代「命中后永久跳过检测」的
+        mtime 超启动 baseline → 为真；否则为假。受跟踪文件集在检测点以
+        code_tracked_files 重新 glob（item b7eb79c92327：启动缓存的固定列表
+        对「只新增/只删除 core/**/*.py」的更新形态失明），baseline 仍取启动
+        时刻。取代「命中后永久跳过检测」的
         一次性旗标语义，按状态边沿记录：
           - 假→真：落一次 WARNING（保留 improve-hot-reload-robustness D4 文案），
             并经 AdminStore 写入一条 signal_type: stale_code 告警——陈旧成为
@@ -2417,10 +2456,27 @@ class FenixDaemon:
             不产生新告警；既有历史告警可经既有处置流程关闭。
         """
         baseline = getattr(self, "_code_baseline_ns", None)
-        files = getattr(self, "_code_files", None)
-        if baseline is None or not files:
+        if baseline is None:
             return
         try:
+            # 检测点重新 glob（code-review item b7eb79c92327）：启动一次性缓存
+            # 的固定列表对「只新增/只删除 core/**/*.py」的更新形态永久失明——
+            # 新增文件 mtime 必然超启动 baseline 却不在缓存列表内，
+            # code_files_changed_since 恒判 False，stale_code 告警与陈旧自愈
+            # 重启均不触发（恰是本检测目标场景的一个子类：框架自更新/热修复
+            # 只新增新模块/新包、未触碰任何既有 .py）。检测点以当下文件集重扫
+            # （core/ 体量小，code_files_changed_since 注释自证「约 60 次 stat
+            # 代价可忽略」，每 30s 一次 rglob 同量级），删除文件随之自然退出
+            # 比对；根锚定 FENIX_DIR（fenixd.py + core/ 所在仓根，与 initialize
+            # baseline 同根，MUST NOT 用 PROJECT_ROOT——信号根下无 core/，全量
+            # 缺失会被缺失忽略规则吞成恒 False）。glob 失败按既有口径静默跳过。
+            # _code_files 为显式覆盖口（测试/运维注入受控比对集；initialize
+            # 不再写该属性），缺省 None → 自动 glob。
+            files = getattr(self, "_code_files", None)
+            if files is None:
+                files = code_tracked_files(FENIX_DIR)
+            if not files:
+                return
             changed = code_files_changed_since(baseline, files)
         except Exception:  # noqa: BLE001 — 陈旧检测非关键路径，失败静默跳过
             return
@@ -4214,6 +4270,36 @@ class FenixDaemon:
             on_stale()
         return True
 
+    def _hosting_state_reject(self, hosting_state, lane, message, on_reject=None) -> bool:
+        """六条信号车道 hosting_state 守卫块单点收口（code-review item
+        aa296276788a，同 _consume_signal_payload / _reject_invalid_spec_name /
+        _drop_stale_signal 样板家族，item 2af9f5f0af71）。
+
+        「探测 daemon hosting_state → stopped/unmanaged 时 WARNING 边沿留痕 +
+        车道收尾回调 + 返回 True 供调用方直接 return」此前在 admin_invoke /
+        approve_push / code_review / regression / code_fix / regression_fix
+        六条车道逐字重复、仅文案与收尾回调不同（该样板家族历史上已两度出
+        缺陷，复制漏改即行为漂移），收口此处。探测函数由各车道经消费前预检
+        导入块传入（预检导入段保持各车道现状不动——「导入失败时信号留盘
+        不消费」的分档语义不因收口改变，item f164ca3bcf68 / c810c74f1a36）；
+        探测异常放行返回 False，不按 stopped 丢弃（同 code_review 车道
+        item 832fa99b8eeb：本消费方即 daemon，守卫目标已天然满足）。
+        message 为 str 模板，按 {lane}/{hs} 插值——文案各车道原样传入，本
+        助手不做二次措辞；on_reject 可选车道收尾回调（落结果回执 / failed
+        disposition），接收 hs 供 reason 分档。
+        """
+        hs = None
+        try:
+            hs = hosting_state(PROJECT_ROOT)
+        except Exception:
+            pass
+        if hs not in ("stopped", "unmanaged"):
+            return False
+        self.logger.warning("fenixd", message.format(lane=lane, hs=hs))
+        if on_reject is not None:
+            on_reject(hs)
+        return True
+
     def _check_admin_invoke_requests(self):
         """主循环每轮扫描手动唤起 Admin 的文件信号并投递后台执行。
 
@@ -4329,26 +4415,21 @@ class FenixDaemon:
         # 只兜长停机，盖不住阈值内窗口）。hosting_state 探测异常不按 stopped
         # 丢弃（同 code_review 车道 item 832fa99b8eeb）：本消费方即 daemon，
         # 守卫目标已天然满足，异常时放行而非按未托管拒绝
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"admin_invoke 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
-                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
-                "写入的窗口态",
-            )
-            # 已消费未执行（item 56e8d99e9b0a 同口径，对齐同车道陈旧/投递被拒
-            # 路径）：落 failed disposition 供前端时间线/告警可见，不再只留
-            # daemon 日志
-            self._record_failed_admin_disposition(
+        # 已消费未执行（item 56e8d99e9b0a 同口径，对齐同车道陈旧/投递被拒
+        # 路径）：落 failed disposition 供前端时间线/告警可见，不再只留
+        # daemon 日志（经 on_reject 收尾回调，item aa296276788a 收口）
+        if self._hosting_state_reject(
+            hosting_state,
+            "admin_invoke",
+            "{lane} 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+            "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+            "写入的窗口态",
+            on_reject=lambda hs: self._record_failed_admin_disposition(
                 spec,
                 f"daemon 停机/未托管（状态 {hs}）窗口内写入的唤起信号已丢弃，"
                 "未唤起 Administrator；如仍需处置请在 dashboard 重新发起",
-            )
+            ),
+        ):
             return
 
         # 底层 signal_type 透传（fix-manual-invoke-signal-type-passthrough 1.1 +
@@ -4928,18 +5009,13 @@ class FenixDaemon:
         # 盖不住阈值内窗口）。hosting_state 探测异常不按 stopped 丢弃（同
         # code_review 车道 item 832fa99b8eeb）：本消费方即 daemon，守卫目标
         # 已天然满足，异常时放行而非按未托管拒绝
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"approve_push 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
-                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
-                "写入的窗口态",
-            )
+        if self._hosting_state_reject(
+            hosting_state,
+            "approve_push",
+            "{lane} 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+            "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+            "写入的窗口态",
+        ):
             return
 
         if self.pm_engine is None:
@@ -5574,23 +5650,19 @@ class FenixDaemon:
         # 已天然满足，异常时放行而非按未托管拒绝，亦不落 daemon_not_running
         # 的误导回执（对照 stale 自愈同型探测按未托管跳过重启的「宁紧勿松」，
         # 本处守卫方向相反）
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"code_review 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
-                "与 approve_push 同判据），用户可能看到端点已返回拒绝但信号仍被"
-                "写入的窗口态",
-            )
-            # 守卫拒绝落 dropped 结果（add-code-review-trigger-ack 1.2）：
-            # reason 区分 daemon_not_running / daemon_unmanaged
-            self._write_code_review_request_result(
+        # 守卫拒绝落 dropped 结果（add-code-review-trigger-ack 1.2）：
+        # reason 区分 daemon_not_running / daemon_unmanaged（经 on_reject
+        # 收尾回调，item aa296276788a 收口）
+        if self._hosting_state_reject(
+            hosting_state,
+            "code_review",
+            "{lane} 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+            "与 approve_push 同判据），用户可能看到端点已返回拒绝但信号仍被"
+            "写入的窗口态",
+            on_reject=lambda hs: self._write_code_review_request_result(
                 requested_at, "dropped",
-                "daemon_not_running" if hs == "stopped" else "daemon_unmanaged")
+                "daemon_not_running" if hs == "stopped" else "daemon_unmanaged"),
+        ):
             return
 
         # 单飞：已有 code-review run 在跑
@@ -5840,18 +5912,13 @@ class FenixDaemon:
         # 守卫：daemon 未运行或 unmanaged 时信号无人消费。hosting_state 探测
         # 异常不按 stopped 丢弃（同 code_review 车道，code-review item
         # 832fa99b8eeb）：本消费方即 daemon，守卫目标已天然满足，异常时放行
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"regression 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
-                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
-                "写入的窗口态",
-            )
+        if self._hosting_state_reject(
+            hosting_state,
+            "regression",
+            "{lane} 信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+            "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+            "写入的窗口态",
+        ):
             return
 
         # 校验项目 verify.yaml 的 regression 段存在且有效（无效/缺失 →
@@ -5951,12 +6018,23 @@ class FenixDaemon:
             # worker 收尾复位单飞旗标后下一轮照常消费（requested_at 保留原值，
             # 写回轮 _drop_stale_signal 照常兜底积压旧请求）。
             try:
-                _rewrite_request_payload(req_path, payload)
-                self.logger.info(
-                    "fenixd",
-                    "regression 手动触发被忽略：已有回归在跑（请求已原子写回，"
-                    "待本轮回归收尾后下轮消费）",
-                )
+                # 写回前同代校验（code-review item c5ece90a6335，复用
+                # scheduling_kick item 6888607ae472 判定）：消费到写回窗口内
+                # dashboard 重写的新一代请求不得被旧 payload 覆盖
+                if _rewrite_request_payload_if_current(
+                    req_path, payload, "requested_at", created
+                ):
+                    self.logger.info(
+                        "fenixd",
+                        "regression 手动触发被忽略：已有回归在跑（请求已原子写回，"
+                        "待本轮回归收尾后下轮消费）",
+                    )
+                else:
+                    self.logger.info(
+                        "fenixd",
+                        "regression 手动触发被忽略：已有回归在跑，且消费窗口内"
+                        "已出现新一代请求，跳过写回（新请求留待下轮消费）",
+                    )
             except Exception as e:
                 self.logger.warning(
                     "fenixd",
@@ -5994,7 +6072,17 @@ class FenixDaemon:
             # 文件待下轮消费——单飞已复位、写回轮 created 时效分档与只读
             # 预检门照常兜底；写回失败降级 WARNING（单飞拒绝路径同款）
             try:
-                _rewrite_request_payload(req_path, payload)
+                # 写回前同代校验（code-review item c5ece90a6335，同单飞拒绝
+                # 路径）：消费窗口内已出现新一代请求时跳过写回避免覆盖，
+                # 新请求留待下轮照常消费
+                if not _rewrite_request_payload_if_current(
+                    req_path, payload, "requested_at", created
+                ):
+                    self.logger.info(
+                        "fenixd",
+                        "regression 投递被拒：消费窗口内已出现新一代请求，"
+                        "跳过写回（新请求留待下轮消费）",
+                    )
             except Exception as we:
                 self.logger.warning(
                     "fenixd",
@@ -6153,23 +6241,19 @@ class FenixDaemon:
         # hosting_state 探测异常不按 stopped 丢弃（同 code_review 车道
         # item 832fa99b8eeb）：本消费方即 daemon，守卫目标已天然满足，异常时
         # 放行而非按未托管拒绝
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"code_fix 手动触发信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
-                "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
-                "写入的窗口态",
-            )
-            # 守卫拒绝落 dropped 结果（reason 区分 daemon_not_running /
-            # daemon_unmanaged，同 code_review 车道 add-code-review-trigger-ack 1.2）
-            self._write_code_fix_request_result(
+        # 守卫拒绝落 dropped 结果（reason 区分 daemon_not_running /
+        # daemon_unmanaged，同 code_review 车道 add-code-review-trigger-ack
+        # 1.2；经 on_reject 收尾回调，item aa296276788a 收口）
+        if self._hosting_state_reject(
+            hosting_state,
+            "code_fix",
+            "{lane} 手动触发信号被丢弃：daemon 状态为 {hs}（信号无人消费，"
+            "与 code_review 同判据），用户可能看到端点已返回拒绝但信号仍被"
+            "写入的窗口态",
+            on_reject=lambda hs: self._write_code_fix_request_result(
                 result_path, request_created, False,
-                "daemon_not_running" if hs == "stopped" else "daemon_unmanaged")
+                "daemon_not_running" if hs == "stopped" else "daemon_unmanaged"),
+        ):
             return
 
         # 编排器未装配不静默：落 orchestrator_missing 结果，用户可见明确原因
@@ -6246,9 +6330,33 @@ class FenixDaemon:
         车道单例缺席（PMEngine 装配失败降级）时静默让路——信号留盘，待
         车道恢复后下一轮消费（dashboard 侧 trigger 对 daemon 托管状态另有
         前置拦截，双保险口径与 code-review 车道一致）。
-        """
-        from core import integration_verify as iv_mod
 
+        消费前预检导入（code-review item 6ec36d6463d2）：对齐其余七条信号
+        车道已统一的「消费前预检导入、信号缺席静默让路」防线——信号缺席时
+        不 import，导入失败不消费、信号留盘待下轮重试。
+        """
+        # 先探测 trigger/stop 信号是否在场（文件名镜像 core/integration_verify.py
+        # 的 TRIGGER/STOP_REQUEST_FILENAME writer 契约）：缺席直接 return 不
+        # import（code-review item 6ec36d6463d2，对齐兄弟车道样板
+        # f164ca3bcf68 / 0f44438f3d88 / c810c74f1a36——安装残缺或 rsync/patch
+        # 自更新热窗口内导入持续失败时，原实现方法体首句即无条件 import，
+        # 即使无任何信号异常也逐秒穿出主循环逐任务 except 落 pickup failed
+        # ERROR 刷屏）。目录缺席 exists() 返回 False、不抛异常（稳态零开销）。
+        iv_req_dir = PROJECT_ROOT / ".fenix" / "iv" / "requests"
+        if not (
+            (iv_req_dir / "trigger.json").exists()
+            or (iv_req_dir / "stop.json").exists()
+        ):
+            return
+        try:
+            from core import integration_verify as iv_mod
+        except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
+            self.logger.error(
+                "fenixd",
+                f"integration-verify 车道模块导入失败（信号留盘待下轮重试，"
+                f"不消费）: {e}",
+            )
+            return
         lane = iv_mod.get_lane()
         if lane is None:
             return
@@ -6365,22 +6473,17 @@ class FenixDaemon:
         # 内窗口）。hosting_state 探测异常不按 stopped 丢弃（同 code_review
         # 车道 item 832fa99b8eeb）：本消费方即 daemon，守卫目标已天然满足，
         # 异常时放行而非按未托管拒绝
-        hs = None
-        try:
-            hs = hosting_state(PROJECT_ROOT)
-        except Exception:
-            pass
-        if hs in ("stopped", "unmanaged"):
-            self.logger.warning(
-                "fenixd",
-                f"regression_fix 手动触发信号被丢弃：daemon 状态为 {hs}（信号"
-                "无人消费，与 code_review 同判据），用户可能看到端点已返回拒绝"
-                "但信号仍被写入的窗口态",
-            )
-            self._write_result_message(
+        if self._hosting_state_reject(
+            hosting_state,
+            "regression_fix",
+            "{lane} 手动触发信号被丢弃：daemon 状态为 {hs}（信号"
+            "无人消费，与 code_review 同判据），用户可能看到端点已返回拒绝"
+            "但信号仍被写入的窗口态",
+            on_reject=lambda hs: self._write_result_message(
                 result_path, request_created, False,
                 "daemon_not_running" if hs == "stopped" else "daemon_unmanaged",
-                self.REGRESSION_FIX_RESULT_MESSAGES)
+                self.REGRESSION_FIX_RESULT_MESSAGES),
+        ):
             return
 
         # 编排器未装配不静默（且 MUST NOT 先入账再落结果——入账前置检查）

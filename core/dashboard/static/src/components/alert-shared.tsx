@@ -238,6 +238,19 @@ function handledBadgeText(item: AlertItem): string {
   return item.handled_by || intlText('components.alert.badge.manual');
 }
 
+/**
+ * 映射表自有键查找（code-review item f277341bf109）：SEV/CAUSE 四组映射的键
+ * 来自后端账本（或存量/损坏记录），对普通对象字面量直接索引时 'constructor'、
+ * 'toString' 等值会命中 Object.prototype 上的继承函数——取到函数作为 React
+ * 子节点触发「Functions are not valid as a React child」，作为 Tag color 传入
+ * 还会异常配色。统一先做 Object.hasOwn 自有键判定（口径同本文件
+ * signalTypeLabel 的 item 427f0472b543 先例），未命中的未知值返回 undefined
+ * 走调用方现有回退分支。仅服务本文件这四组映射，不外溢。
+ */
+function safeLookup(map: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 /** 告警标题：SEV 标签 +（已解决时）解决方式 + 项目 +（page 变体）spec + 时间 */
 export function AlertTitle({
   item,
@@ -251,8 +264,8 @@ export function AlertTitle({
   const isPage = variant === 'page';
   return (
     <Space wrap size={6}>
-      <Tag color={SEV_COLOR[item.severity || ''] || 'default'} style={{ marginInlineEnd: 0 }}>
-        {SEV_LABEL[item.severity || ''] || item.severity || intlText('common.status.unknown')}
+      <Tag color={safeLookup(SEV_COLOR, item.severity || '') || 'default'} style={{ marginInlineEnd: 0 }}>
+        {safeLookup(SEV_LABEL, item.severity || '') || item.severity || intlText('common.status.unknown')}
       </Tag>
       {resolved ? (
         <Tag style={{ marginInlineEnd: 0 }} color={handledBadgeColor(item)}>
@@ -262,10 +275,10 @@ export function AlertTitle({
       {item.cause ? (
         <Tag
           style={{ marginInlineEnd: 0 }}
-          color={CAUSE_COLOR[item.cause] || 'default'}
+          color={safeLookup(CAUSE_COLOR, item.cause) || 'default'}
           data-testid="alert-cause-tag"
         >
-          {intlText('components.alert.causeTag', { cause: CAUSE_LABEL[item.cause] || item.cause })}
+          {intlText('components.alert.causeTag', { cause: safeLookup(CAUSE_LABEL, item.cause) || item.cause })}
         </Tag>
       ) : null}
       {item.project ? <Tag style={{ marginInlineEnd: 0 }}>{item.project}</Tag> : null}

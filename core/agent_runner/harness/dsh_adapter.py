@@ -869,8 +869,28 @@ class DshAdapter:
                 )
             patch_path = self._write_model_patch(model=model, base_url=base_url)
 
+        # argv[0] 解析单源化（fix-spawn-attribution-hardening A3 同款，与
+        # claude_adapter.build_spawn_spec 对齐）：仅 win32 用 which 结果替换
+        # 裸名（npm 全局 dsh 仅有 .cmd/.ps1 shim，裸名直达 CreateProcess 只
+        # 补 .exe，必败 WinError 2）；POSIX 裸名逐位不变（快照金样本不失配，
+        # 可达性由预检层负责）。与 check_health 探针消费同一解析结果——消
+        # 除「健康门 which 通过 → 真实 spawn 裸名失败」的可达性口径分裂；
+        # 解析不到按 claude 通道同口径 fail-fast（HarnessCliUnavailableError，
+        # 消息带 HARNESS_CLI_UNAVAILABLE_MARKER，dispatch 按标记持态）。
+        # （函数级导入：包 __init__ 先 import 本模块、后定义该单源，模块级
+        # 导入会撞 partially-initialized 循环——check_health 同款约束。）
+        from core.agent_runner.harness import (
+            HarnessCliUnavailableError,
+            harness_unavailable_message,
+            spawn_argv0,
+        )
+
+        _argv0 = spawn_argv0(self._config.dsh_bin)
+        if _argv0 is None:
+            raise HarnessCliUnavailableError(
+                harness_unavailable_message(self._config.dsh_bin))
         argv: List[str] = [
-            self._config.dsh_bin,
+            _argv0,
             "--profile",
             self._config.profile,
         ]

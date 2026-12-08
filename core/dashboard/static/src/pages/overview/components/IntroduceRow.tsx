@@ -350,12 +350,16 @@ function TokenTile({ recent }: { recent: TokenUsageItem[] }) {
 /** 卡5：问题/阻塞 已按需求删除（阻塞信息保留在项目列表行内） */
 
 export default function IntroduceRow({
-  totals,
+  totals: totalsProp,
   tokenRecent,
 }: {
   totals: OverviewTotals;
   tokenRecent: TokenUsageItem[];
 }) {
+  // item 9a04a96c354f：totals 缺失/非对象（旧后端或异常响应的契约漂移形态）时
+  // 归一空对象——各 Tile 字段消费均有 `?? 0` / `|| {}` 兜底链（同 token_usage
+  // 的 ?. 兜底口径），归一后磁贴显示 0 值而非 totals.spec_count 直接 TypeError 整页崩溃
+  const totals = totalsProp && typeof totalsProp === 'object' ? totalsProp : ({} as OverviewTotals);
   return (
     // 网格布局迁 global.less（2026-11-06 用户指令：移动端对齐 v2 概览 2×2 磁贴，
     // inline 样式会挡住移动断点媒体查询；桌面 auto-fit 口径不变）

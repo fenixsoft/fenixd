@@ -31,6 +31,11 @@ import re
 import sys
 from pathlib import Path
 
+# 同目录 skill 脚本：可精确化判定复用 bootstrap_vendor.pinned（单源同口径）。
+# script 直跑时脚本目录自动在 sys.path，测试由 tests 显式插入 scripts 目录；
+# 该模块仅依赖标准库、不反向依赖 stack_profile，无循环导入
+import bootstrap_vendor
+
 # Windows 控制台编码兜底（proto_serve.py 同款）：画像 JSON 含从工程源文件
 # 提取的任意文本（CSS 变量值、antd token 值、DESIGN.md 摘录，可含 emoji 等
 # 不可 GBK 编码字符），SSH 会话/旧式控制台下 stdout 默认回落本地 ANSI 代码页
@@ -123,9 +128,6 @@ class ReactAntdProbe(StackProbe):
 
     name = "react-antd"
 
-    #: 与 bootstrap_vendor.pinned 同口径：能从中提取 ``X.Y[.Z]`` 的 range 才可精确化
-    _PINNABLE_VERSION = re.compile(r"\d+\.\d+(\.\d+)?")
-
     def detect(self, deps: dict[str, str]) -> dict | None:
         if "react" not in deps or "antd" not in deps:
             return None
@@ -135,10 +137,13 @@ class ReactAntdProbe(StackProbe):
         framework = {"name": "react", "version": react_version}
         if "react-dom" in deps:
             framework["dom_version"] = deps["react-dom"]
+        # 可精确化判定与 bootstrap_vendor.pinned 单源同口径：含范围比较操作符
+        # （< / >）、OR（||）或任意空白分隔的复合 range 返回 None，须提前标注
+        # vendor/CDN 降级提示，避免降级被笼统的安装失败掩盖
         unpinnable = [
             f"{dep}@{version}" for dep, version in (
                 ("react", react_version), ("antd", antd_version),
-            ) if not self._PINNABLE_VERSION.search(version)
+            ) if bootstrap_vendor.pinned(version) is None
         ]
         detected = {
             "profile": self.name,
@@ -389,8 +394,10 @@ def extract_antd_tokens(
             # 跨文件先到优先：与 extract_css_custom_props 同口径的「快照、
             # 非运行时实际生效值」（antd theme.token 以代码中最终执行的
             # ConfigProvider 配置为准，本快照按先扫到的文件收录）；文件内
-            # 同键重复由 found 字典推导后出现覆盖先出现，与跨文件层级口径
-            # 不同，详见上方 css 收集器的口径标注
+            # 同键重复由 found.setdefault 逐条填充，同样是先到先得（后出现
+            # 的同键值被丢弃），两层级优先方向一致；css 收集器文件内则是
+            # dict 推导后出现覆盖先出现，两处文件内口径方向相反，消费侧
+            # 均按「快照、非生效值」解读
             for key, value in found.items():
                 tokens.setdefault(key, value)
             rel = path.relative_to(project).as_posix()

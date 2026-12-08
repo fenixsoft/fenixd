@@ -59,3 +59,15 @@ entries:
     timeout_seconds: 60
     reason: 真实 dsh + node mock 端点三车道全链（内部超时 150s 口径），空载
       3.1s，全量负载下子进程启动与端口往返放大越 10s 门（run9 实证）
+  # code-fix 定向重试轮（regression-1796764356）实证超时源：signal 法在
+  # protocol 级装表（pytest_runtest_protocol），setup+_make_repo git 子进程链
+  # （init/bare remote/remote add/push）+ call + teardown rmtree 共享 10s
+  # 预算，隔离复跑 0.6s 全过，全量回归负载下 fork+exec 放大累计越门——
+  # 失败在 teardown 相位但预算非 teardown 独占。与
+  # test_page_size_capped_at_200（2026-11-08 定向重试轮实证）负载敏感族
+  # 同口径，30s 留 50x 余量，断言零改动。
+  - nodeid: tests/test_wrapup_push_branch_guard.py::TestStartupBaseBranchAheadReconcile::test_zero_ahead_info_not_warning
+    timeout_seconds: 30
+    reason: git 子进程链用例整协议共享 10s 预算（signal 法 protocol 级计时），
+      空载 0.6s，全量回归负载下累计放大越门（teardown 相位实证），负载敏感
+      族同口径

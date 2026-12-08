@@ -108,6 +108,22 @@ class TestStackProfileReactAntd:
         assert rc == 0
         assert json.loads(out.read_text(encoding="utf-8"))["profile"] == "react-antd"
 
+    def test_compound_range_is_unpinnable(self, tmp_path):
+        # 复合 range 与 bootstrap_vendor.pinned 同口径不可精确化：须提前标注
+        # vendor/CDN 降级提示，而非宽松 search 误判可精确化漏告警
+        root = self._make_project(tmp_path)
+        _write_package_json(root, {
+            "react": ">=18.0.0 <19.0.0",
+            "react-dom": ">=18.0.0 <19.0.0",
+            "antd": "^18.0.0 || ^19.0.0",
+        })
+        profile = stack_profile.build_profile(root)
+        assert profile["profile"] == "react-antd"
+        joined = "、".join(profile["warnings"])
+        assert "react@>=18.0.0 <19.0.0" in joined
+        assert "antd@^18.0.0 || ^19.0.0" in joined
+        assert "vendor/CDN" in joined
+
 
 class TestStackProfileUnknown:
     """任务 1.1：识别失败返回 unknown 并给出降级标记。"""

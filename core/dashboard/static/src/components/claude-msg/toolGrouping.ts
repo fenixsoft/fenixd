@@ -137,6 +137,10 @@ const TOOL_CLASS_BY_NAME: Record<string, ToolClass> = {
 };
 
 export function toolClassOf(toolName: string): ToolClass | null {
+  // toolName 来自 run 事件流（外部工具注册数据，非受控枚举），先做自有键判定
+  // （同 signalTypeLabel 先例）：'constructor'/'toString' 等继承键若直索引会命中
+  // Object.prototype 上的函数，被误当合法工具类走进编辑组分支
+  if (!Object.hasOwn(TOOL_CLASS_BY_NAME, toolName)) return null;
   return TOOL_CLASS_BY_NAME[toolName] ?? null;
 }
 
@@ -228,6 +232,8 @@ const TOOL_ICONS: Record<string, string> = {
 };
 
 export function toolIcon(toolName: string): string {
+  // 同 toolClassOf：自有键判定防继承键命中 Object.prototype 函数被当 React 子节点
+  if (!Object.hasOwn(TOOL_ICONS, toolName)) return toolName.slice(0, 1).toUpperCase();
   return TOOL_ICONS[toolName] || toolName.slice(0, 1).toUpperCase();
 }
 

@@ -91,6 +91,7 @@ export class TaskStore {
 
   create(sessionId: string, input: TaskCreateInput): FenixTask {
     const subject = requireNonEmptyString(input?.subject, "subject");
+    // [fenix-ignore:6b2b2e02a0cb] input 缺位时首句 require*（subject 必填校验）即抛字段化错误，后续直接解引用不可达，不存在裸 TypeError 路径
     const description = optionalString(input.description, "description");
     const activeForm = optionalString(input.activeForm, "activeForm");
     // 入库即拷贝（仅首层解引用）：嵌套对象/数组仍与调用方共享引用，调用方原地
