@@ -2557,7 +2557,7 @@ class QQQueueMixin:
                         # 本形态（守卫放行）」出口（_writeback_recur_bump
                         # docstring 不变量），旧 _writeback_recur_streak 不带进
                         # 后续 episode。清零写自带非阻塞 try/except。
-                        self._pm._writeback_recur_reset(spec_name)
+                        self._writeback_recur_reset(spec_name)
                         # fix-observability-gaps 2.2：零变更哨成功收口，run context 可标注
                         # 收口前 ready 态兜底（code-review item 78ceeef7f56c）：与
                         # _finalize_merge_success 同口径（evo-spec-concurrency-
@@ -3016,7 +3016,7 @@ class QQQueueMixin:
                     # 首轮同路径 bump 即再熔断）。清零写自带非阻塞 try/except
                     # （裁决放行路径 _all_clear_proceed 已清过一次，此处幂等
                     # 零写盘）。
-                    self._pm._writeback_recur_reset(spec_name)
+                    self._writeback_recur_reset(spec_name)
 
                 # ── tasks.md 收口复检门禁（add-tasksmd-relint-gate）──────────────
                 # 2026-09-11 add-impl-terminal-nocommit-gate 事故：implementer 用 sed
