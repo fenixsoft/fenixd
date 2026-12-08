@@ -1032,9 +1032,18 @@ class RRollbackMixin:
                 "git fsck --unreachable 在 gc 前尝试定位"
             )
         overlap = list(getattr(merge_info, "wip_overlap", []) or [])
+        # overlap 清单有界展示（code-review item 8c78f6617f67，对齐同文件
+        # _report_mergeback_wip_overlap 的 overlap_display 口径）：主树大范围
+        # 脏时 wip_overlap 可达数十/数百条路径，整列表内插进告警 description
+        # 无界膨胀（与上方 conflict_files 有界展示 617120e8ad2e 的治理目标
+        # 同理）。description 只留前 10 条 + 总数摘要，完整清单经 admin
+        # evidence 的 wip_overlap 键全量保留。
+        overlap_display = (
+            f"{overlap[:10]}…共 {len(overlap)} 个" if len(overlap) > 10 else overlap
+        )
         overlap_desc = (
             f"；merge-back 前 WIP 重叠预检命中 {len(overlap)} 文件"
-            f"（可能与本次丢弃相关）：{overlap}"
+            f"（可能与本次丢弃相关）：{overlap_display}"
             if overlap
             else ""
         )
