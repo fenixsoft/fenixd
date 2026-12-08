@@ -105,10 +105,11 @@ export function assertModelExplicit(segment: unknown): FenixModelSegment | null 
   // baseURL 形态守卫（与下方可选字段守卫同型，收口在校验期）：缺 scheme
   // （如 "127.0.0.1:18787/v1"）或含空格等畸形值若放行，会经 buildProviderSegment
   // 原样透传进 providers 配置、首个 LLM 请求期才失败——定位成本远高于启动期拦截。
-  // 校验与透传同用 trim 后的值：WHATWG URL 解析会剥离入参首尾空白（及内嵌
-  // tab/LF/CR），若仍按原值透传，校验基于规范化形态而下游拿到未规范化原值，
-  // 带空白端点会推迟到首个 LLM 请求期才暴露。
-  const normalizedBaseURL = (seg.baseURL as string).trim();
+  // 校验与透传同用规范化后的值：WHATWG URL 解析会剥离入参首尾空白与内嵌
+  // tab/LF/CR，而 trim 只去首尾空白、不剥离内嵌控制符——先剥离内嵌 tab/LF/CR
+  // 再 trim，确保校验所用形态与透传给下游的一致，带空白端点收口在校验期，
+  // 不再以含内嵌换行的原值写进 providers 配置、推迟到首个 LLM 请求期才暴露。
+  const normalizedBaseURL = (seg.baseURL as string).replace(/[\t\n\r]/g, "").trim();
   let parsedBaseURL: URL;
   try {
     parsedBaseURL = new URL(normalizedBaseURL);
