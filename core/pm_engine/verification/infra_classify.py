@@ -571,7 +571,11 @@ def _detect_uniform_verify_failure(pipeline, spec_name: str, report: dict) -> bo
                 if isinstance(st, dict) and st.get("success") is False:
                     sig = str(st.get("error") or st.get("detail") or "")
                     break
-        sigs.add(_normalize_fail_signature(sig)[:120])
+        # 比较层用完整归一化签名（code-review item 2b018a140235）：超时/
+        # 断言类错误前 120 字符常完全一致、差异在 selector/期望值尾部，
+        # 截断会把异因失败误判「全场景同因」连续触发误升级；120 字符
+        # 截断只保留在 _uniform_failure_evidence / note 等展示层。
+        sigs.add(_normalize_fail_signature(sig))
     if len(sigs) != 1:
         # 失败签名不一致（混合失败轮）：非同因失败轮，连续计数回落为 0
         _reset_uniform_fail_streak(pipeline, spec_name)

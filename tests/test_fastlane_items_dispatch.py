@@ -489,5 +489,38 @@ class TestPreFreezeDiversion(unittest.TestCase):
         assert entry.get("frozen") is True
 
 
+class TestAffectedPathRegex(unittest.TestCase):
+    """code-review item 5d0fa93f52e8 回归：影响面正则要求 `/` 目录前缀。
+
+    两分支都必须匹配带 `/` 目录前缀的文本才采信——点分模块链末段
+    （…verification.fastlane.py）此前会被裸文件名分支误提取成
+    fastlane.py，违背「纯点分模块链不计入影响面」声明，并被
+    build_fastlane_items 单失败场景兜底用作 item["file"] 指向仓库根
+    不存在/错误路径。
+    """
+
+    def test_dotted_module_chain_not_extracted(self):
+        text = (
+            "根因位于 core.pm_engine.verification.fastlane.py 的 "
+            "build_fastlane_items，与 tests.test_fastlane_items_dispatch 相关"
+        )
+        self.assertEqual(fl.extract_affected_files(text), [])
+
+    def test_bare_filename_not_extracted(self):
+        self.assertEqual(
+            fl.extract_affected_files("见 fastlane.py 与 README.md"), []
+        )
+
+    def test_directory_prefixed_paths_still_extracted(self):
+        self.assertEqual(
+            fl.extract_affected_files("见 core/pm_engine/verification/fastlane.py"),
+            ["core/pm_engine/verification/fastlane.py"],
+        )
+        self.assertEqual(
+            fl.extract_affected_files("apps/web/src/App.tsx 与 config/settings.py 需同步"),
+            ["apps/web/src/App.tsx", "config/settings.py"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

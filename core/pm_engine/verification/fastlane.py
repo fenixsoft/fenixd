@@ -159,11 +159,15 @@ VERIFIED_RESET_FIELDS = {
 
 # 仓库相对路径形态（judge 归因文本中的影响面文件）：
 # 目录前缀形态（core/…、tests/…、bin/…；前缀后必须出现路径分隔符，
-# 纯点分模块链如 core.pm_engine.verification.x 不计入影响面）或带可识别
-# 扩展名的文件名。
+# 纯点分模块链如 core.pm_engine.verification.x 不计入影响面）或任意
+# 目录前缀 + 可识别扩展名的文件名。两分支都要求匹配文本带 `/` 目录
+# 前缀才采信（code-review item 5d0fa93f52e8）：裸文件名分支会把点分
+# 模块链末段（…verification.fastlane.py）误提取成 fastlane.py，与上方
+# 「纯点分模块链不计入影响面」声明相反，且被 build_fastlane_items 单
+# 失败场景兜底用作 item["file"] 指向仓库根不存在/错误路径。
 _AFFECTED_PATH_RE = re.compile(
     r"\b(?:core|bin|docs|tests|agents|scripts|src|fenixd)[\w\-]*/[\w\-./]*\.[A-Za-z0-9]+"
-    r"|\b[A-Za-z0-9_\-]+\.(?:py|md|ya?ml|json|toml|ts|tsx|js|jsx|vue|html|css|scss|svelte)\b"
+    r"|[\w\-]+(?:/[\w\-]+)+\.(?:py|md|ya?ml|json|toml|ts|tsx|js|jsx|vue|html|css|scss|svelte)\b"
 )
 
 
