@@ -242,7 +242,8 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
         目录）；全部终止 → 继续正常删除。
     - 正常：remove_spec 原子剔除条目；目录若存在则 shutil.move 到
       spec/archive/<name>-<Unix秒>/；目录缺失仅清状态（幂等）。
-    - 目录移动失败（OSError）：返回含 ``error``（``归档移动失败: ...``）的
+    - 目录移动失败（OSError，含目录存在性探测失败，code-review item
+      a39b3f02d484）：返回含 ``error``（``归档移动失败: ...``）的
       失败 dict（不裸抛异常）；STATE.md 尚未改动、目录留在原位。
     - STATE 剔除失败（OSError 或其他异常）：重读活跃 STATE 确认条目仍在册时
       尽力把已归档目录移回 ``spec/changes/<name>`` 并返回含 ``error`` 的失败
@@ -444,7 +445,25 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
     archive_root = proot / "spec" / "archive"
     archived = False
     archive_path = None
-    if spec_dir.is_dir():
+    # 入口探测容错（code-review item a39b3f02d484，与下方移动失败分支及
+    # archive_spec/is_spec_archived 入口探测同族口径）：pathlib is_dir() 仅吞
+    # ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）会上抛，
+    # 破坏本函数「以返回 dict 报错、不裸抛异常」契约。按既有「归档移动失败」
+    # 失败形态返回：STATE.md 尚未改动、目录留在原位（不落仅清状态形态，防
+    # 探测失败窗口把仍在册条目误清状态），环境恢复后重试自愈。
+    try:
+        spec_dir_present = spec_dir.is_dir()
+    except OSError as e:
+        return {
+            "found": True,
+            "running": False,
+            "archived": False,
+            "archive_path": None,
+            "error": f"归档移动失败: {e}",
+            "pending": None,
+            "stopped": initial_running_count if initial_running_count else None,
+        }
+    if spec_dir_present:
         ts = int(time.time())
         base_name = f"{spec}-{ts}"
         dest = archive_root / base_name
@@ -778,6 +797,9 @@ def archive_spec(
           ``to`` 为内容实际落点、error 带落点留人工核对）
         - 移动失败（OSError）→ {"ok": False, "found": True, "move_failed": True}
           （权限/磁盘等基础设施故障，code-review item d3e801b3c737）
+        - 活跃目录探测失败（EACCES/EIO 等 OSError）→ 同 move_failed 标志
+          （code-review item a39b3f02d484：探测失败≠已归档，按基础设施故障
+          降级，不误落 archived_already 的业务拒绝语义）
         - 成功 → {"ok": True, "found": True, "from": 原路径, "to": 目标路径,
           "archived_by": <溯源值>}
           附 ``state_evicted``（迁出成功）或 ``evict_warning``（迁出失败降级）；
@@ -831,7 +853,25 @@ def archive_spec(
     # 由调用方（_archive_aged_specs 的 R3 分流）承担。
 
     change_dir = proot / "spec" / "changes" / spec_name
-    if not change_dir.is_dir():
+    # 入口探测容错（code-review item a39b3f02d484，与 is_spec_archived /
+    # backfill_archived_entries 入口探测同族口径）：pathlib is_dir() 仅吞
+    # ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）会上抛，
+    # 破坏本函数「以返回 dict 报错、不裸抛异常」契约（HTTP 层与 daemon 周期
+    # 任务双调用方）。探测失败≠目录已归档，按既有 move_failed 结构化标志
+    # 降级（基础设施故障语义，HTTP 层据此选 500 而非误落 archived_already
+    # 的 409 业务拒绝），环境恢复后重试自愈。
+    try:
+        change_dir_present = change_dir.is_dir()
+    except OSError as e:
+        return {
+            "ok": False,
+            "found": True,
+            "from": None,
+            "to": None,
+            "move_failed": True,
+            "error": f"归档目录探测失败: {e}",
+        }
+    if not change_dir_present:
         return {
             "ok": False,
             "found": True,
@@ -1209,9 +1249,10 @@ def _scan_stale_dirs(proot: Path) -> dict | None:
     - ② 孤儿目录：STATE 无条目的活跃目录（无条件列示，满足 R3 判据者归档
       后自然移出清单）。
 
-    changes 根缺失/不可见（环境异常窗口，code-review item 8f11e0d6240f）或
-    iterdir 失败（权限/IO 等 OSError）时返回 None 表示本轮扫描未完成（调用方
-    不消耗 24h 去重水位，下一周期重试）——根缺失与 iterdir 失败同按扫描失败
+    changes 根缺失/不可见（环境异常窗口，code-review item 8f11e0d6240f）、
+    iterdir 失败或终态水位逐目录探测失败（权限/IO 等 OSError）时返回 None
+    表示本轮扫描未完成（调用方不消耗 24h 去重水位，下一周期重试）——根缺失
+    与 iterdir 失败同按扫描失败
     降级，与 backfill_archived_entries/_archive_aged_specs 的 changes 根防护
     口径一致，不把环境异常窗口记成「零滞留干净」而白白消耗去重水位。
     """
@@ -1237,7 +1278,19 @@ def _scan_stale_dirs(proot: Path) -> dict | None:
         if entry.get("status") not in _TERMINAL_STATUSES:
             continue
         spec_dir = changes_root / name
-        if not spec_dir.is_dir():
+        # 逐目录探测容错（code-review item a39b3f02d484，与上方根探测/下方
+        # 孤儿循环逐项探测同族口径）：is_dir() 仅吞 ENOENT/ENOTDIR 等存在性
+        # errno，EACCES/EIO（权限收紧、挂载抖动）上抛会穿出本函数（调用链
+        # _daily_stale_audit → auto_archive_check 均无 try），破坏「扫描失败
+        # 返回 None」契约。探测失败≠已归档，与根缺失/iterdir 失败同按扫描
+        # 失败降级返回 None 触发本轮跳过——静默跳过该目录会低估终态水位，
+        # 可能把异常窗口记成「零滞留干净」而白白消耗 24h 去重水位；下周期
+        # 重试自愈。
+        try:
+            dir_present = spec_dir.is_dir()
+        except OSError:
+            return None
+        if not dir_present:
             continue  # 已归档，不计入水位
         terminal_count += 1
         try:
