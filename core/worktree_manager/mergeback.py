@@ -118,7 +118,12 @@ def detect_spec_amended_inflight(project_root, branch: str, spec: str) -> list:
     rel = f"spec/changes/{spec}"
     # 采集口径单源 _git_output_items（item 198a795d56e6：显式 UTF-8/超时/
     # 反转义内聚在 helper，命令失败/超时统一返回 None）。
-    mb = _git_output_items(project_root, ["merge-base", "HEAD", branch])
+    # refs/heads 显式限定（code-review item d40c21c3ece3）：DWIM 解析 refs/tags
+    # 先于 refs/heads，同名 tag 遮蔽时分叉点会作用到 tag 指向的错误引用；
+    # 分支不可解时命令失败 → 静默跳过（既有「缺分支不报错」口径不变）。
+    mb = _git_output_items(
+        project_root, ["merge-base", "HEAD", f"refs/heads/{branch}"]
+    )
     # merge-base 失败（分支不存在/已清理/仓库异常）→ 静默跳过（关键约束：
     # 检测依赖实现分支存活，缺分支不报错、不告警）。
     if not mb:
@@ -1122,12 +1127,25 @@ class G4MergebackMixin:
             # 防御）。「Merge-back blocked」文案全仓唯一消费者即本 logger 调用
             # 本身（无下游解析），降级无破坏面；聚合行保留完整 error 文本
             # （含 overlap 清单与处置指引），grep 原前缀仍可检索全部拦截现场。
-            retry_n = int(merge_retry_count or 0)
+            # 重试记账容错（code-review item f8eb19ed58f5，与 queue.
+            # _parse_defer_accounting 同口径）：STATE 条目被外部编辑/污染成非
+            # 数值脏值时 ValueError/TypeError 不得穿出闸门——本调用点位于
+            # merge_back_from_branch 包住 ensure_clean_tree/_merge_back_from_
+            # branch_locked 的 try 之外，异常穿出会把确定性 WIP 拦截降级成调用
+            # 方通用 merge 重试异常（结构化失败语义与重试降噪失效）。脏值回退
+            # 0/None（gap 留空）不改变闸门判定：字段仅消费于日志分级。
+            try:
+                retry_n = int(merge_retry_count or 0)
+            except (TypeError, ValueError):
+                retry_n = 0
             if retry_n > 0:
                 gap_txt = ""
                 if merge_retry_first_at is not None:
-                    gap_s = max(0, int(time.time() - float(merge_retry_first_at)))
-                    gap_txt = f"，距首阻 {gap_s}s"
+                    try:
+                        gap_s = max(0, int(time.time() - float(merge_retry_first_at)))
+                        gap_txt = f"，距首阻 {gap_s}s"
+                    except (TypeError, ValueError):
+                        pass
                 self.logger.info(
                     "worktree_manager",
                     f"[merge-back 重试拦截聚合 retry={retry_n}{gap_txt}] "
@@ -1293,14 +1311,19 @@ class G4MergebackMixin:
             # 采集口径单源 _git_output_items（item 198a795d56e6：merge-base
             # 两点式 + --name-only 行清单的编码/超时/反转义内聚在 helper；
             # 失败/超时返回 None，本函数处于 merge_back_from_branch 闸门段）。
+            # refs/heads 显式限定（code-review item d40c21c3ece3）：DWIM 解析
+            # refs/tags 先于 refs/heads，同名 tag 遮蔽时 merge-base/diff 会作用
+            # 到 tag 指向的错误引用（重叠集合按错误树求交）；裸名不可解时命令
+            # 失败 → 返回空列表放行（对齐 _branch_changed_files 收紧口径）。
             mb = _git_output_items(
-                self.project_root, ["merge-base", "HEAD", branch]
+                self.project_root,
+                ["merge-base", "HEAD", f"refs/heads/{branch}"],
             )
             if not mb:
                 return []
             diff = _git_output_items(
                 self.project_root,
-                ["diff", "--name-only", mb[0], branch],
+                ["diff", "--name-only", mb[0], f"refs/heads/{branch}"],
                 # 路径清单不 strip（item 69cbfd28dd62）：上方 dirty 来自
                 # _list_dirty_tracked_files（路径段不 strip），分支侧同口径
                 # 对齐后求交，含首尾空格文件名才可能命中重叠。
@@ -1680,10 +1703,14 @@ class G4MergebackMixin:
                 # :1194 声明 MUST NOT 的「活跃会话吞掉滞留散件」形态。先滤后
                 # 判只会减少误归因（宁缺勿滥方向），不影响真人会话归因。
                 continue
+            # 路径清单不 strip（code-review item 97323e447155，对齐
+            # _git_output_items strip=False 口径）：仅滤空行直用原文——strip 会
+            # 截掉文件名自身的首尾空白，使该类散件路径与 overlap 求交恒失配，
+            # 会话归因对该类路径确定性失效。
             files = {
-                _unquote_git_path(ln.strip())
+                _unquote_git_path(ln)
                 for ln in lines[1:]
-                if ln.strip()
+                if ln
             }
             if not (
                 self._identity_matches(an, ae, name, email)
@@ -1949,7 +1976,12 @@ class G4MergebackMixin:
                     "--write-tree",
                     "--name-only",
                     "HEAD",
-                    branch,
+                    # refs/heads 显式限定（code-review item d40c21c3ece3）：DWIM
+                    # 解析 refs/tags 先于 refs/heads，实现分支被同名 tag 遮蔽时
+                    # 预演会对 tag 指向的错误提交求冲突集；裸名不可解时命令失败
+                    # → 按既有失败降级返回 None 放行现行流程（对齐 merge-base
+                    # 幂等判定与 _branch_changed_files 的同族收紧口径）。
+                    f"refs/heads/{branch}",
                 ],
                 capture_output=True,
                 text=True,
@@ -2659,7 +2691,6 @@ class G4MergebackMixin:
         )
         if not added:
             return None
-        added_paths = added
 
         # 主树中存在该路径、且未被 index 跟踪（untracked）才纳入备份。
         # 批量口径（code-review item d307bc3bd39e）：主树存在性是纯文件系统
@@ -2674,7 +2705,7 @@ class G4MergebackMixin:
         # would be overwritten），_parse_merge_blockers 的两级自愈（untrack /
         # identical 比对）也处置不了悬空链接——合回会被反复卡住。
         existing = [
-            rel for rel in added_paths
+            rel for rel in added
             if os.path.lexists(self.project_root / rel)
         ]
         if not existing:
@@ -2803,8 +2834,20 @@ class G4MergebackMixin:
             )
             return  # 保留备份目录，供人工决策
 
+        # rmtree 失败留痕（code-review item e14cfc3cc0bc）：权限/占用/只读挂载
+        # 等导致删除失败（可能只删了一半）时保留备份并 WARNING 留痕（写明
+        # backup 路径）供人工裁决，不与父目录清理同 try 静默吞掉；仅空父目录
+        # 清理（rmdir 非空抛 OSError）属预期忽略形态。
         try:
             shutil.rmtree(str(backup))
+        except OSError as e:
+            self.logger.warning(
+                "worktree_manager",
+                f"merge-back 备份目录删除失败，保留备份供人工裁决："
+                f"backup='{backup}'：{e}",
+            )
+            return
+        try:
             parent = backup.parent
             if parent.exists():
                 parent.rmdir()  # 空父目录一并清理；非空时抛 OSError 忽略
@@ -2922,9 +2965,20 @@ class G4MergebackMixin:
                 f"backup='{backup}'，未移回路径={failed}，非常规条目={unhandled}",
             )
             return
-        # 全部移回成功才清空并移除备份目录（含残留空父目录）
+        # 全部移回成功才清空并移除备份目录（含残留空父目录）。
+        # rmtree 失败留痕（code-review item e14cfc3cc0bc，对齐 _drop_backup）：
+        # 删除失败（可能只删了一半）时保留备份并 WARNING 留痕；仅空父目录清理
+        # 属预期忽略形态。
         try:
             shutil.rmtree(str(backup))
+        except OSError as e:
+            self.logger.warning(
+                "worktree_manager",
+                f"merge-back 备份目录删除失败，保留备份供人工裁决："
+                f"backup='{backup}'：{e}",
+            )
+            return
+        try:
             parent = backup.parent
             if parent.exists():
                 parent.rmdir()  # 空父目录一并清理；非空时抛 OSError 忽略

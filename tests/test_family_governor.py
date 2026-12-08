@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.admin_monitor import AdminMonitor
 from core.admin_store import AdminStore, SIGNAL
-from core.state_machine import StateMachine
+from core.state_machine import FREEZE_ERROR_PREFIX, StateMachine
 
 # 默认上限（未配置 config 时）：pm.family.max_depth=3 / max_width=2
 DEFAULT_MAX_DEPTH = 3
@@ -395,6 +395,32 @@ class TestBugRepairModeSplit(unittest.TestCase):
         self.assertEqual(int(entry.get("_verify_fail_rounds", 0)), 1)
         self.assertIsNone(self.sm.read_one("fix-spec-b"), "切换后不再派生")
         self.engine._enqueue.assert_called_once_with("spec-b", "implementer")
+
+    def test_legacy_text_frozen_parent_blocks_derive(self):
+        """legacy 文本冻结父 SPEC（blocked + FREEZE_ERROR_PREFIX 前缀 error，
+        无 frozen 结构化字段）的滞后 bug-found 事件不得派生 fix 子 SPEC 并入队
+        （code-review item b5b47749ecf9：derive 冻结判定收编
+        engine._frozen_state 双判据单源，覆盖字段化之前的存量冻结件）。"""
+        self.engine.config = {"admin": {"bug_repair_mode": "derive"}}
+        self.sm.add_spec("spec-frozen", {
+            "priority": 5,
+            "status": "blocked",
+            "error": f"{FREEZE_ERROR_PREFIX}等待人工裁决",
+        })
+
+        self.engine._family._do_spec_bug_found("spec-frozen")
+
+        self.assertIsNone(
+            self.sm.read_one("fix-spec-frozen"),
+            "legacy 文本冻结父 SPEC 不得派生 fix 子 SPEC",
+        )
+        self.engine._enqueue.assert_not_called()
+        entry = self.sm.read_one("spec-frozen")
+        self.assertEqual(entry["status"], "blocked", "父 SPEC 冻结现场不被触碰")
+        self.assertTrue(
+            str(entry.get("error") or "").startswith(FREEZE_ERROR_PREFIX),
+            "父 SPEC 冻结 error 不得被派生链覆写",
+        )
 
 
 # ── AdminMonitor 摄取 family_explosion 信号 ─────────────────

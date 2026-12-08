@@ -1668,6 +1668,15 @@ class SpecReviewManager:
                 # 拦截行为不变（fail-closed），避免排障时把「模型漏写字段」
                 # 误读为「模型试图越界写盘」。
                 return f"repairs 路径字段缺失或为空: {path!r}"
+            if "\x00" in path:
+                # NUL 字节（如 JSON 的 \u0000）会让下方 resolve()（及 exists()/
+                # is_file() 底层 os.stat）抛 ValueError 而非返回错误串——异常
+                # 逃出本方法与 consume_review_result 的裸调用点，绕过
+                # content_failure 收口与 _review_attempts 计数（MAX_REVIEW_
+                # ATTEMPTS 冻结兜底失效）。显式拒绝，维持「任何非法产物都按
+                # 边界错误收口」的 fail-closed 契约。{path!r} 转义回显，避免
+                # 裸 NUL 进日志/状态文件。
+                return f"repairs 路径非法（含 NUL 字节）: {path!r}"
             candidate = Path(path)
             if candidate.is_absolute():
                 return f"repairs 路径越界（绝对路径）: {path}"

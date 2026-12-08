@@ -333,7 +333,9 @@ def _claude_watchdog_loop(
     watchdog 由收割口（stop_all_claude_watchdogs / conftest autouse）在用例
     边界停掉，MUST NOT 让泄漏线程在套件收尾阶段执行 on_death 自杀扳机
     （2026-10-07 团灭事故：89 个泄漏 watchdog 在负载窗口误判死亡，齐射
-    os.kill(自身, SIGTERM) 团灭全量回归）。
+    os.kill(自身, SIGTERM) 团灭全量回归）。wait 超时后的置位可能落在 /proc
+    读取窗口内（code-review item 65657f8327d5），故每次判死扳机前再复核一次
+    is_set，确保置位后任何路径都不再触发 on_death。
 
     code-review item 2086ce927c5e：区分「进程不存在」与「/proc 读取失败」。
     _proc_starttime 在 OSError（如 /proc 重挂载、fd 耗尽）下也返回 None，原实现
@@ -358,6 +360,8 @@ def _claude_watchdog_loop(
             continue
         if cur is not None:
             # 读到不同 starttime（PID 复用实锤）→ 立即判死
+            if stop_event is not None and stop_event.is_set():
+                return  # 收割停止：置位后不再触发 on_death（item 65657f8327d5）
             on_death()
             return
         # starttime 读不到：区分「目录确证不存在（进程真死）」与「瞬时读取
@@ -369,6 +373,8 @@ def _claude_watchdog_loop(
         try:
             Path(f"{pal.PROCFS_ROOT}/{pid}").stat()
         except FileNotFoundError:
+            if stop_event is not None and stop_event.is_set():
+                return  # 收割停止：置位后不再触发 on_death（item 65657f8327d5）
             on_death()
             return
         except OSError:
@@ -382,6 +388,8 @@ def _claude_watchdog_loop(
                 f"连续 {read_failures}/3 次）——暂不判死，继续观察。\n"
             )
         if read_failures >= 3:
+            if stop_event is not None and stop_event.is_set():
+                return  # 收割停止：置位后不再触发 on_death（item 65657f8327d5）
             on_death()
             return
 

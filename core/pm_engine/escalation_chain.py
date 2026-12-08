@@ -895,6 +895,19 @@ class EscalationChain:
             )
             return "disabled"
         sig, granularity = chain_signature(spec, signal_type, payload)
+        # worker 先行（item 2a4ecd1f9641）：_ensure_worker 的失败点必须先于
+        # 「入队 + 登记 _active」临界区。旧形态把启动放在登记发布之后、失败
+        # 再回滚——发布与回滚之间并发同签名触发会命中 _active 判 deduped
+        # （family._send_human_escalation_alert 按契约零落盘零推送直接返回），
+        # 回滚随后把本件登记待丢弃由 worker 取件丢弃，两次调用既无链内处置
+        # 也无人工告警，升级信号被静默吞掉。失败点前移后启动失败直接抛错，
+        # 此刻件未入队、签名未登记，「抛错即零副作用」（item b167017a0687）
+        # 由构造成立、无需回滚；登记一经发布必有存活消费者，deduped 判定
+        # 不再有误导窗口（f60fb2744c07 的公开语义回滚机械与 befd222bedd6 的
+        # worker 取件丢弃分支保留作防御，本路径不再产生登记件）。worker 已
+        # 存活时本调用直接复用（幂等）；启动失败沿 family 非 RuntimeError
+        # except 分支回落既有落盘路径（item 86a673123955）。
+        self._ensure_worker()
         with self._lock:
             if sig in self._active:
                 self._log("info", f"处置链 dedup（同签名在飞/排队）: sig={sig}")
@@ -921,25 +934,6 @@ class EscalationChain:
                     f"触发登记失败 spec={spec} signal={signal_type}"
                 )
             self._active.add(sig)
-        try:
-            self._ensure_worker()
-        except Exception:
-            # worker 启动失败（如线程资源耗尽）回滚入队副作用，保证「抛错
-            # 即零副作用」（item b167017a0687）：否则 item 已入队且签名已
-            # 登记但无 worker 消费，同签名后续信号恒判 deduped（调用方按
-            # 契约不落人工告警），该升级信号被永久吞掉。此刻必有异常路径
-            # 上无存活 worker（_ensure_worker 在既有 worker 存活时直接
-            # return 不抛），队列暂无消费者，登记本件无消费竞态。回滚走
-            # 公开语义（item f60fb2744c07）：不直取 _queue.mutex/_queue.queue
-            # 摘件——绕过公开 API 摘元素漏回退 unfinished_tasks 计数，未来
-            # 引入 join()/join 超时语义会在进程内静默挂死，且耦合标准库
-            # 实现细节；改按对象身份登记待丢弃集合，由 worker 取件时命中
-            # 丢弃（_worker_loop 头部判定，finally 配平 task_done）。
-            with self._lock:
-                self._active.discard(sig)
-            with self._pending_discard_lock:
-                self._pending_discard[id(item)] = item
-            raise
         self._log(
             "info",
             f"升级信号入处置链（链头 Admin）: sig={sig} granularity={granularity} "
@@ -1275,8 +1269,7 @@ class EscalationChain:
         - phase="frozen-arbiter"：冻结改道出口（用户定调 2026-11-05「告警、
           阻塞到人类之前一定要先经过 arbiter」）——spec 冻结预检（1.3）或
           frozen-terminated 空壳击杀（1.4）命中，Admin 车道冻结态不可动作
-          （不派发不计配额），item["frozen_skip_admin"] 置位，链 worker 直达
-          Arbiter 相冻结鉴定接单。
+          （不派发不计配额），链 worker 直达 Arbiter 相冻结鉴定接单。
         """
         spec = str(item.get("spec") or "")
         sig = str(item.get("signature") or "")
@@ -1316,7 +1309,6 @@ class EscalationChain:
             # 链内零痕迹静默等人工），改道 Arbiter 相——冻结态恰是 Admin（受限
             # 运维）不可动作、Arbiter（显式解冻许可+全局视野）可鉴定处置的状态。
             if self._spec_frozen(spec):
-                item["frozen_skip_admin"] = True
                 return trail, "frozen-arbiter"
             # 在飞互斥守卫复用（task 1.2）：同 spec 已有在飞 admin run 不双派，
             # 让行并留痕（yield_to=被让行对象标识，看护扫描重派消费）
@@ -1482,7 +1474,6 @@ class EscalationChain:
                     f"Admin run frozen-terminated 空壳击杀（0 轮，不计失败）: "
                     f"sig={sig} run={disp.run_id}——转 Arbiter 冻结鉴定",
                 )
-                item["frozen_skip_admin"] = True
                 return trail, "frozen-arbiter"
             # 失败计一次（run 崩溃/超时/终态失败）
             attempts = self._quota.count_admin_attempt(sig)
@@ -2619,7 +2610,13 @@ def get_chain(project_root=None, logger=None, pm=None) -> Optional[EscalationCha
                 f"new={Path(project_root)}",
             )
         elif logger is not None and _CHAIN.logger is None:
+            # 配额存储 logger 同源回填（item 6d774d6b57b1）：_quota 持有的是
+            # 构造参数 logger（实例字段，构造时赋定），链级晚绑定只回填
+            # _CHAIN.logger 不同步它的话，_mutate 写盘失败告警与状态文件脏值
+            # 归一告警经 _log_warning（logger 为 None 直接 return）全部静默
+            # ——配额重复消耗与脏数据降级不可见。
             _CHAIN.logger = logger
+            _CHAIN._quota.logger = logger
         if pm is not None and _CHAIN._resolve_pm() is None:
             _CHAIN.set_pm(pm)
         return _CHAIN

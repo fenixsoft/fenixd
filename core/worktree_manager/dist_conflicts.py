@@ -982,7 +982,16 @@ class G5DistConflictsMixin:
                 if paths:
                     break  # 空行＝路径段结束
                 continue
-            text = line.strip().lstrip("\t").strip()
+            # 路径段不 strip（code-review item 4b2c83b56c2e，口径对齐
+            # _collect_unmerged_paths 980508d0cc99 / _list_unmerged_files
+            # 4d158f275b1c「真实路径允许首尾空格」）：阻塞路径行固定为「单个
+            # 分隔 tab + 路径原文」（unpack-trees.c add_rejected_path 输出
+            # ``\t<path>\n``，splitlines 已去换行），removeprefix 只去分隔
+            # tab；strip 会剥掉路径真实首尾空格，下游 untrack（check-ignore
+            # --stdin 精确匹配）/ discard（show <branch>:<path>）自愈 pathspec
+            # 静默不命中，两级自动自愈整体失效。哨兵行（Please commit 等）
+            # 不带 tab 前缀，removeprefix 对其为 no-op，终止判定不受影响。
+            text = line.removeprefix("\t")
             if not text or text.startswith(("Please commit", "Aborting", "error:", "Merge with")):
                 break
             # code-review item 66c36ab8700a：core.quotePath 缺省开启，git 对

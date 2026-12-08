@@ -1828,11 +1828,26 @@ class PMEngine:
                         orig = parse_orig_status(fresh.get("error"))
                         before = fresh.get(FROZEN_UNTIL_FIELD)
                         try:
-                            self.state_machine.unfreeze_spec(name, status=orig)
+                            moved = self.state_machine.unfreeze_spec(name, status=orig)
                         except Exception as e:
                             self.logger.error(
                                 "pm_engine",
                                 f"定时解冻写回失败 '{name}'（留待下轮重试）: {e}",
+                            )
+                            continue
+                        if not moved:
+                            # 返回值收口（code-review item 80371e5efafc）：
+                            # unfreeze_spec 对条目缺失（上方写前重读到本写之间
+                            # 被归档/删除）返回 False 且不抛异常——原样落到此处
+                            # 会照常追加 unfrozen 并写「定时解冻」项目日志与
+                            # 事件流，审计面对并未发生的解冻记成功、返回值
+                            # unfrozen 列表也误导调用方。moved 为 False 即写未
+                            # 生效：记 WARNING 跳过，不追加 unfrozen、不写项目
+                            # 日志与事件流，留待下轮重评。
+                            self.logger.warning(
+                                "pm_engine",
+                                f"定时解冻未生效 '{name}'（竞争后条目缺失/写未落盘）"
+                                "——不落解冻成功留痕，留待下轮重评",
                             )
                             continue
                         unfrozen.append(name)
@@ -3339,13 +3354,47 @@ class PMEngine:
                         f.flush()
                         os.fsync(f.fileno())
                     os.replace(str(tmp_path), str(tasks_path))
-                    rolled_back = True
                 finally:
                     if tmp_path.exists():
                         try:
                             tmp_path.unlink()
                         except OSError:
                             pass
+                # index 收口（code-review item 7474375f0f1f，对齐
+                # core/verify_report._commit_verification_report 先例
+                # 1ae6ca68e2b9）：_git_commit 的 git add 已先于 commit 成功
+                # 执行，勾选内容已进 index——只还原工作树不清暂存的话 index
+                # 仍持有已勾选版本，_worktree_is_dirty（porcelain 含 staged
+                # 差异）恒 True，「恢复干净、下个调度周期重试」永不成立，
+                # 回写通道被全树级脏判据静默停摆。故对同一路径补 git reset
+                # 撤销暂存，工作树与 index 均恢复才视为已回滚；reset 失败只
+                # 追加告警，不掩盖原 commit 失败日志（先例同姿态）。
+                try:
+                    reset = subprocess.run(
+                        ["git", "reset", "-q", "--", str(tasks_path)],
+                        cwd=str(self.project_root),
+                        capture_output=True,
+                        text=True, encoding="utf-8", errors="replace",
+                        timeout=30,
+                    )
+                    if reset.returncode == 0:
+                        rolled_back = True
+                    else:
+                        self.logger.warning(
+                            "pm_engine",
+                            f"任务回写 commit 失败 '{spec_name}': {err}；"
+                            f"暂存回滚失败: "
+                            f"{reset.stderr.strip() or f'git reset exit {reset.returncode}'}"
+                            "——index 仍留已勾选版本的 staged 残留，需人工 git"
+                            " reset 后回写才能重试",
+                        )
+                except Exception as reset_exc:  # noqa: BLE001 — reset 失败不掩盖原 commit 失败
+                    self.logger.warning(
+                        "pm_engine",
+                        f"任务回写 commit 失败 '{spec_name}': {err}；暂存回滚异常: "
+                        f"{reset_exc}——index 仍留 staged 残留，需人工 git reset"
+                        "后回写才能重试",
+                    )
             except OSError as e:
                 self.logger.warning(
                     "pm_engine",
@@ -5904,30 +5953,6 @@ class PMEngine:
                         # 实现卡住且可能从未运行（implementer_run=null）：不得伪标 implemented
                         # 直接推给 verifier——「无实现即验证」会产出伪 bug 并派生 fix 级联
                         # （本事故 5 代 fix 链的肇因）。回 ready 重新排队实现器。
-                        # 死亡 run 豁免（fix-budget-counting-semantics D1）：恢复链路在此
-                        # 确认 run 异常死亡（滞留 implementing 超阈值且无存活子进程＝无收工
-                        # 结果产出），回退本次启动的预算计数并递增豁免侧车。
-                        # fix-run-hang-amplification D2：run_reason 传入豁免判据，
-                        # 此路径为基础设施性死亡（无存活子进程/无 run-result），应豁免。
-                        # 豁免返回值必须接收（code-review item bb5ff51ff512，对齐
-                        # rollback.py 的 exempt_applied/exempt_result 同款口径）：
-                        # _exempt_dead_run_budget 对拒绝/幂等跳过/记账异常均静默
-                        # 返回指纹、不抛异常，忽略返回值会把未生效的豁免当已豁免。
-                        exempt_result = self._exempt_dead_run_budget(
-                            spec_name,
-                            f"auto-recovery: stuck implementing "
-                            f"{b['elapsed_minutes']}m, no live child (no run-result)",
-                            run_reason=f"auto-recovery: stuck implementing " f"{b['elapsed_minutes']}m",
-                        )
-                        exempt_applied = exempt_result == "applied"
-                        self.logger.info(
-                            "pm_engine",
-                            f"budget_exempt_audit: spec={spec_name}, "
-                            f"auto-recovery stuck implementing, "
-                            f"exempt_applied={exempt_applied}, "
-                            f"exempt_result={exempt_result}, "
-                            f"elapsed_minutes={b['elapsed_minutes']}",
-                        )
                         # （fix-fasttrack-recovery-resume D5 区分注释）本处清锚点属**有意
                         # 重置**——判据已确认「滞留 implementing 超阈值且无存活子进程」
                         # （上方 _attempt_still_alive 已核验）即 run 已死，拉回 ready 全新
@@ -5966,6 +5991,38 @@ class PMEngine:
                                 "恢复写，让位于在飞进度，留待下轮周期重评",
                             )
                             continue
+                        # 死亡 run 豁免（fix-budget-counting-semantics D1）：恢复链路在此
+                        # 确认 run 异常死亡（滞留 implementing 超阈值且无存活子进程＝无收工
+                        # 结果产出），回退本次启动的预算计数并递增豁免侧车。
+                        # 时点（code-review item 78cc01e6e9b6）：豁免置于上方
+                        # frozen/status 写前复核**之后**——退款以复核确认仍
+                        # implementing 为前提。豁免先于复核时，两次复核只能阻止
+                        # 随后的 ready 复位写、无法撤销已发生的退款，run 在复核
+                        # 与豁免之间合法收工转 implemented（budget.py 契约「正常
+                        # 失败收工（有收工结果产出）不豁免」）仍被错误退款，实现
+                        # 尝试预算上限被静默放宽；状态漂移路径已在上方 continue，
+                        # 走到此处即维持「无收工结果产出」的死亡判定。
+                        # fix-run-hang-amplification D2：run_reason 传入豁免判据，
+                        # 此路径为基础设施性死亡（无存活子进程/无 run-result），应豁免。
+                        # 豁免返回值必须接收（code-review item bb5ff51ff512，对齐
+                        # rollback.py 的 exempt_applied/exempt_result 同款口径）：
+                        # _exempt_dead_run_budget 对拒绝/幂等跳过/记账异常均静默
+                        # 返回指纹、不抛异常，忽略返回值会把未生效的豁免当已豁免。
+                        exempt_result = self._exempt_dead_run_budget(
+                            spec_name,
+                            f"auto-recovery: stuck implementing "
+                            f"{b['elapsed_minutes']}m, no live child (no run-result)",
+                            run_reason=f"auto-recovery: stuck implementing " f"{b['elapsed_minutes']}m",
+                        )
+                        exempt_applied = exempt_result == "applied"
+                        self.logger.info(
+                            "pm_engine",
+                            f"budget_exempt_audit: spec={spec_name}, "
+                            f"auto-recovery stuck implementing, "
+                            f"exempt_applied={exempt_applied}, "
+                            f"exempt_result={exempt_result}, "
+                            f"elapsed_minutes={b['elapsed_minutes']}",
+                        )
                         # 写后核对（code-review item ff63348fcda4，对齐
                         # _on_spec_ready 收敛拦截的 write_ok 口径与
                         # rollback._rollback_write_guarded）：update_spec 返回

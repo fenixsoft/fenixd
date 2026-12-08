@@ -287,7 +287,13 @@ class FileWatcher:
                     self._warn_throttled(
                         self._proj_scan_warn, key,
                         "dashboard watcher 扫描项目 %s 失败: %s: %s",
-                        proj["name"], type(e).__name__, e,
+                        # 条目形态异常（如缺 name 的 dict）正是进入本分支的常见
+                        # 原因，日志参数不得再直接索引 proj["name"] 让错误处理
+                        # 自身二次抛错、冒泡到 _loop 并拖垮本轮剩余项目扫描
+                        # （code-review item 54720ac04b7f）；与上方 key 的兜底
+                        # 口径对齐，异常处理分支自身不可抛。
+                        proj.get("name") if isinstance(proj, dict) else proj,
+                        type(e).__name__, e,
                     )
                 continue
         # 项目集变化后剔除消失项目的缓存（长驻进程防无界累积）
@@ -388,15 +394,26 @@ class FileWatcher:
             spec_dir_changed, spec_removed = self._scan_spec_dirs(proot)
 
             # 汇总分发
+            #   集成验证台账变化 → refresh（详情页节流重拉，时间轴节点即时上屏）。
+            #   先于下方可抛异常的 _handle_state_change 广播（code-review item
+            #   4d6e91f7e684）：_scan_iv 已提交 _iv_sigs 基线且该通道豁免回滚
+            #   （见分发段 except 注释），广播若排在其后，异常轮既不广播、基线
+            #   也不回滚，本轮 iv 变化就此静默丢失。仅 iv refresh 前移；日志
+            #   空增量留在 handler 之后（见下方其门槛注释）。
+            if iv_changed:
+                self.hub.broadcast({"type": "refresh"})
             #   spec 内容/存在相关信号 → SummaryIndex 文件级 diff（新增/变更/删除）
             cur = None
             if state_changed or vp_changed or spec_dir_changed or spec_removed:
                 cur = self._handle_state_change(name, proot, removed=spec_removed)
-            #   集成验证台账变化 → refresh（详情页节流重拉，时间轴节点即时上屏）
-            if iv_changed:
-                self.hub.broadcast({"type": "refresh"})
-            #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）
-            elif logs_changed:
+            #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）。
+            #   MUST 留在 _handle_state_change 之后并沿用「本轮未推 state 事件
+            #   （not cur）」门槛：log+state 同轮变化（如归档：项目日志追加 +
+            #   STATE 条目迁出）时若抢先广播 specs=[] 空增量，前端会把列表刷空
+            #   ——上一轮 4d6e91f7e684 修复误将本段与 iv 广播一起前移引发回归
+            #   （test_archive_state_migration evict 用例）。空增量广播自身
+            #   不可抛，排在 handler 之后不影响上方 iv 广播的时序前提。
+            if logs_changed and not cur:
                 self.hub.broadcast(
                     {
                         "project": name,
@@ -441,10 +458,13 @@ class FileWatcher:
             # 此前提，否则 run 增量事件会静默丢失。
             # _iv_sigs 同样有意豁免回滚（code-review item 0941d97452f4）：与
             # _log_sigs 同为轻量 refresh 信号通道（iv 变化只广播 refresh，详情
-            # 页节流重拉），_scan_iv 先提交基线再返回、广播在其后，回滚安全
-            # 前提与 _run_base 同构——hub.broadcast 经 conn.send 全容错不抛错，
-            # 基线推进即送达；改动 broadcast 异常面或 _scan_iv 提交时序时须
-            # 同步复核此前提，否则 iv 时间轴增量会静默丢失。
+            # 页节流重拉），_scan_iv 先提交基线再返回，refresh 广播紧随其后、
+            # 先于可抛异常的 _handle_state_change（item 4d6e91f7e684：广播原排
+            # 在状态处理之后，异常轮基线已推进而广播被吞，iv 增量静默丢失，故
+            # 前移），回滚安全前提与 _run_base 同构——hub.broadcast 经 conn.send
+            # 全容错不抛错，基线推进即送达；改动 broadcast 异常面、_scan_iv 提交
+            # 时序或该广播在分发段的位置时须同步复核此前提，否则 iv 时间轴增量
+            # 会静默丢失。
             top_sigs.clear()
             top_sigs.update(prev_top_sigs)
             spec_dirs.clear()

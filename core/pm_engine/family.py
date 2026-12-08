@@ -530,8 +530,9 @@ class FamilyGovernor:
     ) -> tuple:
         """写前复查三查单点（code-review item 00a00a7b1b3d：收编守卫一抑制
         写、inplace 打回首查、升级闸门冻结复查与打回二次复查四处逐字重复的
-        「read_one 判非 dict → 判 FROZEN_FIELD → 判 status ∈ 可打回词表否则
-        让位」复查骨架，与 _restore_waiver_if_consumed 同款收编纪律）。
+        「read_one 判非 dict → 判冻结（_frozen_state 双判据单源）→ 判
+        status ∈ 可打回词表否则让位」复查骨架，与 _restore_waiver_if_consumed
+        同款收编纪律）。
 
         返回 (ok, latest)：ok=False 时三查已失败，本助手已按各点 label/action
         落 WARNING（非 dict/冻结）或 INFO（状态漂移）留痕，调用方直接 return
@@ -543,8 +544,6 @@ class FamilyGovernor:
         回补副作用）与新建分支父 SPEC 冻结复查（双 SPEC 形态）差异过大，不
         收编本助手，保留各自成段。
         """
-        from core.state_machine import FROZEN_FIELD
-
         latest = self._pm.state_machine.read_one(spec_name) or {}
         # STATE 坏条目防御（code-review item 5ec56d4389d8，_resolve_fix_spec_name
         # 131-137 行同款范式）：read_one 返回非 dict 脏值时无法判冻结/状态
@@ -557,7 +556,13 @@ class FamilyGovernor:
                 f"非 dict（脏值）——{action}，待条目修复后周期重评",
             )
             return False, latest
-        if latest.get(FROZEN_FIELD):
+        # 冻结判定收编 engine.PMEngine._frozen_state 双判据单源（code-review
+        # item b5b47749ecf9）：此前只查 FROZEN_FIELD 结构化标记，漏判 legacy
+        # 文本冻结件（status=blocked 且 error 以 FREEZE_ERROR_PREFIX 开头）
+        # ——字段化之前冻结且至今未解冻的存量 spec 被判未冻结，三查放行。
+        # 经 self._pm 复用引擎静态助手（recovery/event_bus 同款消费先例），
+        # 与 escalation_chain._frozen_state（item a2a461c051d1）双判据同口径。
+        if self._pm._frozen_state(latest):
             self._pm.logger.warning(
                 "pm_engine",
                 f"{giveup_label}：'{spec_name}' {round_label}发现已冻结——"
@@ -2124,10 +2129,12 @@ class FamilyGovernor:
                 # 现场保留待人工解冻）再核 status：仅仍处可重置态
                 # （drafted/ready/bug-found）才写，状态已漂移即让位于外部
                 # 进度，bug-found 事件留待后续周期重评兜底。
-                from core.state_machine import FROZEN_FIELD
-
                 latest_fix = self._pm.state_machine.read_one(fix_spec_name) or {}
-                if latest_fix.get(FROZEN_FIELD):
+                # 冻结判定收编 engine._frozen_state 双判据单源（code-review
+                # item b5b47749ecf9）：只查 FROZEN_FIELD 结构化标记漏判 legacy
+                # 文本冻结件，判定口径与全仓单源（engine/escalation_chain 的
+                # frozen 字段 OR blocked+FREEZE_ERROR_PREFIX 双判据）不一致。
+                if self._pm._frozen_state(latest_fix):
                     self._pm.logger.warning(
                         "pm_engine",
                         f"legacy fix 重置放弃：'{fix_spec_name}' 写盘前复查发现"
@@ -2148,7 +2155,13 @@ class FamilyGovernor:
                 # 「scheduling」项目日志误导审计），冻结现场保留待人工解冻，
                 # bug-found 事件留待解冻后周期重评。
                 latest_parent = self._pm.state_machine.read_one(spec_name) or {}
-                if latest_parent.get(FROZEN_FIELD):
+                # 冻结判定收编 engine._frozen_state 双判据单源（code-review
+                # item b5b47749ecf9）：此前只查 FROZEN_FIELD 结构化标记，字段化
+                # 之前冻结且至今未解冻的存量父 SPEC（仅 blocked+冻结 error）被
+                # 判未冻结——滞后 bug-found 事件仍会 ready 重置 fix 子 SPEC 并
+                # 入队（本分支后续无父 status 复查兜底），绕过人工冻结。双判据
+                # 与 escalation_chain._frozen_state（item a2a461c051d1）同口径。
+                if self._pm._frozen_state(latest_parent):
                     self._pm.logger.warning(
                         "pm_engine",
                         f"legacy fix 重置放弃：父 SPEC '{spec_name}' 写盘前复查"
@@ -2207,10 +2220,14 @@ class FamilyGovernor:
             # 修复」语义在该分支失效。发现冻结即放弃派生与入队（提前 return，
             # 不落尾部「scheduling」项目日志误导审计），冻结现场保留待人工
             # 解冻，bug-found 事件留待解冻后周期重评。
-            from core.state_machine import FROZEN_FIELD
-
             latest_parent = self._pm.state_machine.read_one(spec_name) or {}
-            if latest_parent.get(FROZEN_FIELD):
+            # 冻结判定收编 engine._frozen_state 双判据单源（code-review item
+            # b5b47749ecf9，同上方重置分支父 SPEC 复查口径）：只查 FROZEN_FIELD
+            # 结构化标记漏判 legacy 文本冻结件（status=blocked 且 error 以
+            # FREEZE_ERROR_PREFIX 开头）——存量冻结父 SPEC 的滞后 bug-found
+            # 事件仍会新建 fix 子 SPEC 并入队、派发器对子 SPEC 正常放行，
+            # 绕过人工冻结的「停止自动修复」语义。
+            if self._pm._frozen_state(latest_parent):
                 self._pm.logger.warning(
                     "pm_engine",
                     f"legacy 派生放弃：'{spec_name}' 写盘前复查发现已冻结"

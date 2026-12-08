@@ -715,7 +715,11 @@ class G1LifecycleMixin:
                 resolve_deps_mode,
             )
 
-            contract = load_verify_contract(self.project_root)
+            # logger 透传（code-review item 166b904b6d99）：契约解析异常/
+            # 顶层非映射时 _load_verify_contract_with_raw 仅在 logger 为真
+            # 才 WARNING，缺省 None 即静默拿 None、供给无声跳过；与
+            # dist_conflicts.run_dist_build 的传参口径对齐。
+            contract = load_verify_contract(self.project_root, self.logger)
             sub_dirs = sorted({(s.cwd or ".") for s in contract.prepare}) if contract else []
             if sub_dirs:
                 provision_worktree_node_modules(
@@ -1647,7 +1651,10 @@ class G1LifecycleMixin:
                     raise OSError(
                         (others.stderr or "").strip() or "ls-files failed"
                     )
-                ut_paths = [ln for ln in others.stdout.split("\0") if ln.strip()]
+                # 判空不 strip（code-review item 610982454bb1）：-z 输出以
+                # \0 结尾，split 后末元素必为空串，if ln 即可滤掉空记录；
+                # strip 会把文件名仅由空白组成的合法 untracked 路径判空丢弃。
+                ut_paths = [ln for ln in others.stdout.split("\0") if ln]
             except (subprocess.TimeoutExpired, OSError) as ue:
                 self.logger.warning(
                     "worktree_manager",
