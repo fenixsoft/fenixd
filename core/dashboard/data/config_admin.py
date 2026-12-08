@@ -214,6 +214,21 @@ def _is_int_not_bool(v) -> bool:
     """
     return isinstance(v, int) and not isinstance(v, bool)
 
+def _is_finite_int_valued_number(v) -> bool:
+    """数值标量校验助手：接受真 int 或有限整值浮点（整值浮点按整数接受）。
+
+    code-review item 39f246a24c08：瞬断治理四数值键的 merged 视图校验/
+    来源标注/sync 预检三层共用判定，与运行时 _normalize_int_value
+    （core/config.py，经 _normalize_transient_seconds 收口）接受集同
+    口径——非整值浮点（2.5）与非有限浮点（.inf/.nan）运行时一律回退
+    缺省不生效，旧 (int, float) 判定放行即「保存成功落盘却永不生效」。
+    isfinite 仅对 float 调用（int 恒有限、不转 float 以免超长 int 抛
+    OverflowError，与 1912ddad3b4f 同款口径）。
+    """
+    if isinstance(v, int) and not isinstance(v, bool):
+        return True
+    return isinstance(v, float) and math.isfinite(v) and v.is_integer()
+
 def _echo_agents_int_keys(agents_src) -> dict:
     """回显 agents 数值标量键（仅真 int 值回显，缺省/非法由缺省 dict 兜底）。
 
@@ -362,7 +377,7 @@ def _echo_verify_view(config: dict) -> dict:
     out["impl_code_review_mode"] = ConfigLoader.get_impl_code_review_mode(config)
     # ocr 审查 finding#1：车道级硬超时生效值回显（非法值回退缺省 2400）
     out["impl_code_review_lane_timeout_sec"] = ConfigLoader.get_impl_code_review_lane_timeout_sec(config)
-    # fix-agent-lane-efficiency D3：上下文经济性告警阈值回显（正整数才回显，
+    # fix-agent-lane-efficiency D3：上下文经济性告警阈值回显（非负整数才回显，
     # 缺省 200000 由缺省段兜底；0 = 关闭告警）
     _cct = verify_section.get("context_cost_per_turn_threshold")
     if isinstance(_cct, int) and not isinstance(_cct, bool) and _cct >= 0:
@@ -530,6 +545,10 @@ def _managed_key_sources(raw: dict) -> dict:
         # code-review item 0a9ded5f9c32：同上改按类型合法值判定（与
         # ConfigLoader.get_transient_config 归一化/写侧前置校验同口径：
         # schedule 为 str、四数值键为非负数），脏值读侧回退缺省不标 project
+        # code-review item 39f246a24c08：四数值键收紧为「有限且整值」判定
+        # （运行时对非整值浮点 2.5 / 非有限浮点 .inf/.nan 一律回退缺省
+        # 不生效，旧 (int, float) 判定会把这类落盘脏值标成 project，徽标
+        # 与回显互相矛盾）
         for _tk in _TRANSIENT_KEYS:
             _tv = agents_raw.get(_tk)
             if _tv is None:
@@ -537,7 +556,7 @@ def _managed_key_sources(raw: dict) -> dict:
             if _tk == "transient_backoff_schedule":
                 if isinstance(_tv, str):
                     sources[f"agents.{_tk}"] = "project"
-            elif isinstance(_tv, (int, float)) and not isinstance(_tv, bool) and _tv >= 0:
+            elif _is_finite_int_valued_number(_tv) and _tv >= 0:
                 sources[f"agents.{_tk}"] = "project"
         # supervision-timeout-config-consistency：超时监督段显式定义 → project
         # （映射段，isinstance 判定对齐 agents.models 同款）
@@ -2996,10 +3015,15 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                         f"{_sp_higher} >= {_sp_full}"
                     )
             # fix-provider-transient-backoff D6：瞬断治理四数值键非负数值校验（非法拒绝 400）
+            # code-review item 39f246a24c08：收紧为「有限且整值」判定——运行时
+            # _normalize_transient_seconds → _normalize_int_value 对非整值浮点
+            # （2.5）与非有限浮点（.inf/.nan）一律回退缺省，旧 (int, float)
+            # 判定放行即「保存成功落盘却永不生效」且 sources 已标 project
+            # （与来源标注/sync 预检三层同款口径，消息串不变保持逐字对齐）
             for _tk in _TRANSIENT_NUMERIC_KEYS:
                 if _tk in agents and agents[_tk] is not None:
                     _tv = agents[_tk]
-                    if isinstance(_tv, bool) or not isinstance(_tv, (int, float)) or _tv < 0:
+                    if not _is_finite_int_valued_number(_tv) or _tv < 0:
                         raise ValueError(f"agents.{_tk} must be a non-negative number: {_tv!r}")
             if (
                 "transient_backoff_schedule" in agents
@@ -3696,6 +3720,9 @@ _SYNC_PAGE_APPLY_PREDICATES = {
     # 直接报错拒绝」契约在 agents 段不成立。谓词与 get_transient_config 归一
     # 化 / merged 视图校验同口径（schedule 为 str、四数值键为非负数非 bool，
     # 消息串逐字对齐 merged 校验文案）。
+    # code-review item 39f246a24c08：四数值键谓词收紧为「有限且整值」——
+    # 运行时归一化对非整值浮点（2.5）与非有限浮点（.inf/.nan）一律回退
+    # 缺省，预检放行即 sync 假成功；与 merged 校验/来源标注三层同款。
     # agents 标量键（parallel/token 页 max_concurrent 等九键）不登记：其显式
     # null 已由 _AGENTS_MERGE_KEYS 合并循环的 is not None 守卫视为未提交
     # 不落盘（code-review item 98e14b733859——原豁免依据「merged 视图逐键
@@ -3709,19 +3736,19 @@ _SYNC_PAGE_APPLY_PREDICATES = {
             "must be a comma-separated seconds string",
         ),
         "transient_redispatch_delay_seconds": (
-            lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0,
+            lambda v: _is_finite_int_valued_number(v) and v >= 0,
             "must be a non-negative number",
         ),
         "transient_break_threshold": (
-            lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0,
+            lambda v: _is_finite_int_valued_number(v) and v >= 0,
             "must be a non-negative number",
         ),
         "transient_break_window_seconds": (
-            lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0,
+            lambda v: _is_finite_int_valued_number(v) and v >= 0,
             "must be a non-negative number",
         ),
         "transient_break_cooldown_seconds": (
-            lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0,
+            lambda v: _is_finite_int_valued_number(v) and v >= 0,
             "must be a non-negative number",
         ),
     },
