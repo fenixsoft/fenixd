@@ -165,6 +165,12 @@ ARITY_WHITELIST = [
     #     1/4/5/6/7/8/10/11/13/14 的 str.format 误报（add-integration-verify
     #     引入调用点时漏补豁免，回归红灯补齐）。
     ("core/integration_verify.py", "format", "_RESULT_FILENAME"),
+    # 16. fenixd.py _hosting_state_reject 收口助手（code-fix aa296276788a）
+    #     的 message.format(lane=..., hs=...)——六条信号车道文案模板参数，
+    #     {lane}/{hs} 具名占位全关键字展开，与 Formatter.format(self, record)
+    #     同名异签名——同族 1/4/5/6/7/8/10/11/13/14/15 的 str.format 误报
+    #    （收口引入调用点时补豁免，回归红灯补齐）。
+    ("fenixd.py", "format", "message"),
 ]
 
 # seam 名黑名单（unique_seams 的 blacklist 参数）：dict/Mapping.update
