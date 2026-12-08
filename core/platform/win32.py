@@ -396,8 +396,21 @@ _JOB_PRUNE_FLOOR = 0
 def _registry_put(pid: int, job_handle, start_token: Optional[int] = None) -> None:
     global _JOB_PRUNE_FLOOR
     with _JOB_LOCK:
+        # 同 pid 让位：pop 旧条目后写新值。唯一调用点在 spawn 路径，同 pid
+        # 覆盖＝旧进程已亡、pid 被系统复用（活进程不会拿到重复 pid）——
+        # 旧条目因 fire-and-forget 无人 wait/poll 而滞留时，旧 job 句柄
+        # 覆盖即泄漏且 KILL_ON_JOB_CLOSE 永不触发（code-review item
+        # da568876d0f4）。摘除侧 _registry_prune_dead 的「值失配不碰」是
+        # 防误摘新 occupant，与本处覆盖侧让位互补：新条目此刻已就位，
+        # 关闭旧 job 只收口原树残员，不波及新 spawn。
+        old_entry = _JOB_REGISTRY.pop(int(pid), None)
         _JOB_REGISTRY[int(pid)] = (job_handle, start_token)
         crowded = len(_JOB_REGISTRY) - _JOB_PRUNE_FLOOR >= _JOB_PRUNE_THRESHOLD
+    if old_entry is not None and old_entry[0] is not None:
+        try:
+            _k32().CloseHandle(old_entry[0])
+        except Exception:  # noqa: BLE001 — 句柄已失效：收口目标已达成
+            pass
     if crowded:
         # 锁外清扫（_registry_prune_dead 临界区内只快照，逐条探活在锁外做，
         # 不拉长 spawn/pop 路径的等待面）。
@@ -880,10 +893,12 @@ def terminate_graceful(proc, grace_s: float = TERM_GRACE_SECONDS) -> None:
         return
     except subprocess.TimeoutExpired:
         pass
-    try:
-        proc.kill()  # TerminateProcess 直接子进程
-    except OSError:
-        pass
+    # 补刀直接子进程走 _hard_kill_pid（exit code = TERMINATE_EXIT_CODE_
+    # EXTERNAL 死法闭集，code-review item 3f9e95e9d129）：Popen.kill 在
+    # Windows 是 TerminateProcess(handle, 1)，returncode 落 1 偏离
+    # exit_code_signal_name 依赖的死法闭集；内部已吞已亡/权限异常，
+    # 语义与原 proc.kill()+except OSError 静默降级等价。
+    _hard_kill_pid(proc.pid)
     if _terminate_job_tree(proc.pid) is False:
         # job 未登记（attach 失败形态）：Toolhelp 兜底整树。stale 失配
         # （None，pid 已复用归无关新 occupant）跳过——按旧 pid 枚举+硬杀
@@ -1544,11 +1559,16 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         if got != want_ticks:
             return False
     if "cwd_real" in alt or "cwd_prefix" in alt:
-        if ("cwd_real" in alt and alt["cwd_real"] is None) or (
-                "cwd_prefix" in alt and alt["cwd_prefix"] is None):
-            return None  # cwd 锚值为 None → 无法核实（与 start_ticks 锚 None
-            # 分流同构，防 realpath(str(None)) 折算字面 'None' 产出确定性
-            # False 误杀锚定消费方，code-review item a186408cbdac）
+        if ("cwd_real" in alt and (
+                alt["cwd_real"] is None or not str(alt["cwd_real"]).strip())) or (
+                "cwd_prefix" in alt and (
+                    alt["cwd_prefix"] is None
+                    or not str(alt["cwd_prefix"]).strip())):
+            return None  # cwd 锚值为 None/空白串 → 无法核实（与 start_ticks
+            # 锚 None 分流同构，防 realpath(str(None)) 折算字面 'None' 或
+            # realpath("") 折算调用者 cwd 产出确定性 False 失配/前缀假命中
+            # 误杀锚定消费方，code-review item a186408cbdac / e872032e77ad；
+            # linux 后端同构点同口径）
         link = readlink_cwd(pid)
         if not link:
             return None  # 读不到 → 无法核实（不折算调用者 cwd，防身份误锚）
@@ -2200,12 +2220,44 @@ _SERVICE_ENV_PROBES = (
 )
 
 
+def _service_env_system_path() -> Optional[str]:
+    """机器级系统 PATH（HKLM Session Manager Environment 的 Path）。
+
+    服务实际继承的是 LocalSystem/服务账户的环境（机器级系统 PATH），
+    与安装者进程（交互式管理员，叠加用户级 PATH）的 ``os.environ``
+    PATH 可不同——A7 自检的回退取机器级同源值，避免「安装者 PATH 含
+    claude/git/python 而服务 PATH 不含」的假阴性放行（code-review item
+    b3dce02d0099）。winreg 仅 win32 存在：Linux 上返回 None（seam 替身
+    测试注入面，真值读取不触达）；注册表不可达/值非字符串返回 None，
+    由调用方落回安装者进程 PATH（假阴性边界见 _service_env_defects
+    docstring）。
+    """
+    try:
+        import winreg
+    except ImportError:  # Linux：seam 替身测试注入面，真值读取不触达
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            0, winreg.KEY_READ,
+        ) as key:
+            value, _typ = winreg.QueryValueEx(key, "Path")
+    except OSError:
+        return None
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _service_env_defects(name: str, _resolve=None) -> list:
     """服务 PATH 视角解析 claude/git/python，缺失即缺陷明细（A7 自检）。
 
     服务 PATH＝AppEnvironmentExtra 内 PATH 条目（手工/install_unit 注入的
-    最小集），未配置回退系统 PATH。Returns: [{tool, hint}]，全解析成功为
-    []。``_resolve`` seam：谓词注入面（tool, path_value）→ bool，测试替身
+    最小集），未配置回退机器级系统 PATH（HKLM Session Manager
+    Environment，LocalSystem 服务实际继承的同源取值）；机器级读取失败
+    （Linux seam 测试宿主、注册表不可达）才落回安装者进程 PATH——该
+    边界接受假阴性：安装者 PATH 是服务 PATH 超集时自检可能漏报（留此
+    docstring 对账）。Returns: [{tool, hint}]，全解析成功为 []。
+    ``_resolve`` seam：谓词注入面（tool, path_value）→ bool，测试替身
     用；生产经 shutil.which 按 PATHEXT 解析（.cmd shim 可见，与 spawn 侧
     spawn_argv0 同一解析口径）。
     """
@@ -2217,7 +2269,7 @@ def _service_env_defects(name: str, _resolve=None) -> list:
     # PATH，服务视角缺陷假阴性。
     path_value = next(
         (v for k, v in env.items() if str(k).casefold() == "path"), None
-    ) or os.environ.get("PATH", "")
+    ) or _service_env_system_path() or os.environ.get("PATH", "")
     defects = []
     for tool, hint in _SERVICE_ENV_PROBES:
         if not resolve(tool, path_value):

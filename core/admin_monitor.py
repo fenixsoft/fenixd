@@ -1835,9 +1835,19 @@ def execute_env_blocked_reset(spec: str, reset_path: str, *, spec_entry,
                 f"env 阻塞处置复位（直通道）：'{spec}' transition_gate(testing)"
                 "幂等（pm_engine 缺失，未入队 verifier）",
             )
-        return "transition_gate(testing) + 清 error" + (
-            " + verifier 入队重验" if pm_engine is not None else ""
-        )
+        # 返回摘要按实际派发动作生成（对齐 _reset_orphaned_after_disposition
+        # 的「留痕与实际派发事实一致」措辞修复，code-review 233a99718452）：
+        # 在飞跳过分支不得无条件宣称「入队重验」——摘要被消费方直接打进
+        # 「待重评标记消费完成」日志，虚报会与「跳过本次 verifier 重派」
+        # 日志同轮自相矛盾，误导对账/排障。
+        if pm_engine is None:
+            return (
+                "transition_gate(testing) + 清 error"
+                "（pm_engine 缺失，未入队 verifier）"
+            )
+        if verify_inflight:
+            return "transition_gate(testing) + 清 error（在飞验证，跳过重派）"
+        return "transition_gate(testing) + 清 error + verifier 入队重验"
     sm.transition(
         spec, "ready",
         trigger_run_id=None, agent_type=None, channel="recovery",
@@ -6326,7 +6336,8 @@ class AdminMonitor:
     def _detect_repeated_failures(self, now: float) -> list:
         """窗口内同 spec 失败 run ≥ 阈值。
 
-        只扫描 .fenix/runs 统计失败 run，不依赖当轮状态表（specs）。
+        扫描 .fenix/runs 顶层 ∪ archive/ 统计失败 run，不依赖当轮状态表
+        （specs）。
         """
         from core.agent_runner.harness import HARNESS_CLI_UNAVAILABLE_MARKER
 
@@ -6336,12 +6347,21 @@ class AdminMonitor:
         runs_dir = self.project_root / ".fenix" / "runs"
         if not runs_dir.is_dir():
             return signals
+        # 双源候选（对齐 _check_api_round_stall_escalated 的「顶层 ∪ archive」
+        # 口径）：终态失败 run 一收尾即被 runs_retention_check（约 300s 一拍，
+        # _RETENTION_ARCHIVABLE_STATUSES 含 error）移入 archive/——只扫顶层
+        # 会把 30 分钟窗口实际压窄到约一个保留周期（≈5 分钟），常见「失败间隔
+        # 数分钟」场景永远凑不满阈值（repeated_failures 假阴性）。归档 rename
+        # 保留 mtime，既有 cutoff 窗口过滤对归档源语义不变；archive/ 不存在时
+        # pathlib glob 返回空序列不抛错。
         try:
-            files = list(runs_dir.glob("*.jsonl"))
+            files = sorted(runs_dir.glob("*.jsonl")) + sorted(
+                (runs_dir / "archive").glob("*.jsonl"))
         except OSError:
             return signals
 
         per_spec: dict = {}
+        seen_stems: set = set()
         for p in files:
             # stat 守卫（code-review item 57cb3554af55）：glob 与 stat 之间
             # .fenix/runs 会被 runs 保留清理并发删除/归档（archive/），文件被
@@ -6355,6 +6375,13 @@ class AdminMonitor:
                 continue
             if mtime < cutoff:
                 continue
+            # 顶层与 archive 同名并存（归档移动的瞬时窗）按 stem 只折叠一次
+            # （对齐 _check_api_round_stall_escalated 的 folded_stems），防
+            # 同一失败 run 双计凑阈值。置 mtime 过滤之后：顶层副本在 stat/
+            # mtime 间被并发移档消失时不占坑，本轮仍可由归档副本入账。
+            if p.stem in seen_stems:
+                continue
+            seen_stems.add(p.stem)
             # orphaned-state-probe-calibration：失败计数 MUST 用失败前缀子集
             # （_RUN_PREFIXES），不能随归一默认改用全量前缀——否则 planner-/
             # test- 失败 run 会被纳入 3 次/30 分钟计数、产生新告警类别
@@ -10604,12 +10631,17 @@ class AdminMonitor:
         error_label 用于落盘失败日志文案区分（mutex-skip / cooldown-skip /
         window-avoidance）；error_context 为落盘失败日志附加上下文。
         """
+        # 有效 spec 单点解析（item 6747352cc380）：记录体与落盘失败日志统一
+        # 用同一值——此前日志直取形参 spec，_invoke_administrator 三个调用点
+        # 以缺省 spec=None 传入（signal 自带 spec），append 一旦抛异常会把
+        # 带 spec 的信号误报为 'daemon'，与记录体实际主体分叉。
+        effective_spec = spec if spec is not None else signal.get("spec")
         try:
             self.store.append(
                 {
                     "kind": DISPOSITION,
                     "signal_type": signal.get("signal_type"),
-                    "spec": spec if spec is not None else signal.get("spec"),
+                    "spec": effective_spec,
                     "severity": (
                         severity if severity is not None
                         else signal.get("severity")
@@ -10626,7 +10658,7 @@ class AdminMonitor:
             self.logger.error(
                 "admin_monitor",
                 f"Failed to persist {error_label} disposition for "
-                f"'{spec or 'daemon'}': {e}",
+                f"'{effective_spec or 'daemon'}': {e}",
                 error_context,
             )
 

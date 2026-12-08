@@ -288,8 +288,12 @@ def _static_root_bad_reason(cand: str) -> str:
             "经 loopback HTTP 暴露给本机任意进程）"
         )
     # .fenix 段切分按宿主分隔符（item 07a4a23459ca）：Windows normpath
-    # 产出反斜杠形态，POSIX split("/") 漏判。
-    if os.path.normpath(cand).split("\\" if pal.IS_WINDOWS else "/")[0] == ".fenix":
+    # 产出反斜杠形态，POSIX split("/") 漏判。首段按 casefold 比较（item
+    # 3ce1e7c2624f）：NTFS/APFS 默认大小写不敏感，``.FENIX``/``.Fenix``
+    # 变体经加载层守卫与本消费点复检后 is_dir() 为真，状态目录仍会被
+    # StaticVerifyServer 经 loopback HTTP 暴露；纯字符串归一跨平台一致
+    # （os.path.normcase 在 POSIX 为恒等，承担不了该语义，故不取）。
+    if os.path.normpath(cand).split("\\" if pal.IS_WINDOWS else "/")[0].casefold() == ".fenix":
         # 解析结果落在 .fenix 之下（``root: .fenix`` / ``./.fenix`` /
         # ``.fenix/runs`` 等形态）：root 直指状态目录会把 config.yaml 等
         # 含密配置与 runs 档案经同一 loopback 暴露面交予本机任意进程。
@@ -1006,7 +1010,9 @@ def _load_verify_contract_with_raw(
             # test_verify_evidence_placement），仅状态目录本体须拒。
             if not bad_reason and os.path.normpath(cand) == ".":
                 bad_reason = "指向项目根本体（证据将散落主树根部成散件噪声）"
-            elif not bad_reason and os.path.normpath(cand) == ".fenix":
+            # 本体判定同步 casefold（item 3ce1e7c2624f）：大小写不敏感文件
+            # 系统上 ``.FENIX`` 变体即状态目录本体，证据会写进状态目录。
+            elif not bad_reason and os.path.normpath(cand).casefold() == ".fenix":
                 bad_reason = (
                     "指向 .fenix 状态目录（证据与 config.yaml、runs 档案等"
                     "状态文件混居）"
@@ -1707,6 +1713,7 @@ class _PrepareHostLock:
     def acquire(self) -> bool:
         """尝试获取主机级锁；True=已持有，False=未获（bypassed/fail_reason
         属性区分锁文件不可用降级、等待超时与永久性 flock 错误）。"""
+        fd = None
         try:
             self._lock_path.parent.mkdir(parents=True, exist_ok=True)
             # O_RDWR｜O_CREAT、MUST NOT O_TRUNC：等待方 open 截断会抹掉持有者
@@ -1714,6 +1721,17 @@ class _PrepareHostLock:
             fd = os.open(str(self._lock_path), os.O_RDWR | os.O_CREAT, 0o644)
             self._file = os.fdopen(fd, "r+")
         except OSError as e:
+            # fdopen 失败兜底（code-review item 72d44f1f1d9f）：os.open 已
+            # 取得裸 fd 而 fdopen 自身抛 OSError（资源耗尽等基础设施故障）
+            # 时 fd 未转交文件对象，显式关闭防长期运行 daemon 每次退化泄漏
+            # 一个 fd（对齐 core.fs_utils.atomic_write_text /
+            # rewrite_scenarios_origin 的 fdopen 失败接管范式；fd 已被
+            # fdopen 关闭时 EBADF 静默容忍）。self._file 仍为 None 即未转交。
+            if fd is not None and self._file is None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
             self._bypassed = True
             self._log(f"verify-prepare: 无法创建主机级锁文件（跳过锁，无串行保证）: {e}")
             return False
@@ -2540,7 +2558,9 @@ def _run_npm_provision(argv: list, cwd: Path) -> subprocess.CompletedProcess:
     防 wait 回收 leader 后 getpgid 失效；超时 SIGTERM 组 → wait(5) →
     SIGKILL 组补刀 → 补 communicate 排空管道收尸，随后按 subprocess.run 同
     约定向调用方抛 TimeoutExpired（由既有 ``except (SubprocessError,
-    OSError)`` 清理路径接管）。Popen 的 OSError 同样交由调用方捕获。
+    OSError)`` 清理路径接管）。communicate 的非超时异常（OSError 等）出口
+    同款收组排空后原样上抛（item d25e90ad7a09），任何异常出口都先收掉进程
+    组。Popen 的 OSError 同样交由调用方捕获。
     """
     p = pal.spawn_detached(
         argv,
@@ -2559,11 +2579,18 @@ def _run_npm_provision(argv: list, cwd: Path) -> subprocess.CompletedProcess:
     )
     try:
         out, err = p.communicate(timeout=NPM_PROVISION_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    except Exception:
         # 进程组清扫纪律（SIGTERM→wait→SIGKILL 补刀）单点实现在
         # core.proc_utils.kill_process_group（item 21d8a42c21c1 收口四处
         # 逐字复刻）。stdout/stderr 走 PIPE，收尸的管道排空是本调用方
         # 差异化收尾，留在本处。
+        # except 扩为 Exception（item d25e90ad7a09，对齐
+        # _run_prepare_steps_unlocked 的 item 1b49fe0b3a12 纪律）：非超时
+        # 异常（OSError 等）出口同样先收组再原样上抛——否则异常直冲调用方
+        # ``except (SubprocessError, OSError)`` 时进程组未收，npm 派生的
+        # node 孙进程可继续写 node_modules，与紧随的
+        # _cleanup_partial_node_modules 的 rmtree 竞态（item
+        # 79741f3caf63）。
         kill_process_group(p)
         # 收尸：补一次 communicate 排空 stdout/stderr 管道并回收退出状态。
         try:

@@ -73,6 +73,18 @@ ROUND_FAILED = "failed"
 ROUND_STOPPED = "stopped"
 ROUND_TERMINAL_STATUSES = (ROUND_PASSED, ROUND_FAILED, ROUND_STOPPED)
 
+# 判词行合法 status 变体归一表（code-review item 882ccf57203d）：agent 常把
+# 判词状态写成 passed/failed 及大小写变体（同仓 fast_track_result.
+# SCENARIO_STATUSES 特意收录 pass/passed、fail/failed 双词表并注明这是
+# agent 常见输出形态，verdict_check._FAST_TRACK_SCENARIO_STATUSES 同款容错）。
+# 归一后参与 fail 判定与台账落账；归一后仍无有效判词一律判失败（fail-closed），
+# 见 adopt_verdicts。
+VERDICT_STATUS_ALIASES = {
+    "pass": "pass", "passed": "pass",
+    "fail": "fail", "failed": "fail",
+    "skip": "skip",
+}
+
 # 触发来源（design D1 / spec「轮次状态与生命周期」）
 TRIGGER_DECLARED = "立项声明"
 TRIGGER_DONE_APPEND = "done追加"
@@ -301,9 +313,10 @@ def save_round(project_root, spec: str, record: dict) -> bool:
 def update_round(project_root, spec: str, round_no: int, updates: dict) -> "dict | None":
     """读-改-写单轮记录（整记录原子替换）；条目缺失返回 None。
 
-    并发面：同轮记录的写者只有车道执行线程自身与停止路径（stop 经 lane
-    内锁串行），读-改-写不加锁；跨进程读者（API/时间轴）经原子替换读到
-    完整旧值或完整新值。
+    并发面：同轮记录的写者有车道执行线程自身与停止路径，读-改-写不加锁
+    （车道内锁只护 _procs/_threads 簿记，不串行化本函数）；终态覆写互斥
+    不在此处，由 finish_round 持模块级锁读后复核拒绝（item 47580db78388）；
+    跨进程读者（API/时间轴）经原子替换读到完整旧值或完整新值。
     """
     record = read_round(project_root, spec, round_no)
     if record is None:
@@ -313,6 +326,18 @@ def update_round(project_root, spec: str, round_no: int, updates: dict) -> "dict
     return record
 
 
+# 终态落账互斥（code-review item 47580db78388）：停止路径 _do_stop（看门狗
+# 线程）与执行线程收尾（_do_execute 采纳/会话失败、_execute 异常兜底）的
+# 「检查非终态 → 落终态 → _fire_terminal」check-then-act 序列全程不在车道
+# 锁内（车道内锁只护 _procs/_threads 簿记），轮次收尾窗口（容器销毁可达
+# 数百秒、判词采纳与落账耗数秒）用户终止时两线程可同时通过非终态检查，
+# 后落者覆写先落终态并二次触发终态回调（gate 轮台账 stopped 与 SPEC 已按
+# passed 完成 integrating→done 结算分叉）。finish_round 持本锁读后复核：
+# 已终态记录拒绝覆写并返回 None，调用方判空跳过 _fire_terminal——每轮
+# 终态落账与终态回调恰好一次。
+_FINISH_LOCK = threading.Lock()
+
+
 def finish_round(
     project_root, spec: str, round_no: int, status: str,
     failure_kind: "str | None" = None, reason: str = "", operator: "str | None" = None,
@@ -320,33 +345,39 @@ def finish_round(
     """轮次落终态：置 status/finished_at/duration_seconds 与失败归因。
 
     容器销毁由调用方（车道执行体）在落终态前完成——本函数只管台账。
+    已终态记录拒绝覆写并返回 None（读后复核持 _FINISH_LOCK，item
+    47580db78388）：先落者胜出并独占终态回调，后到者（如停止看门狗对
+    执行线程采纳收尾窗口的终止）不得以 stopped 覆写 passed/failed。
     """
-    record = read_round(project_root, spec, round_no)
-    if record is None:
-        return None
-    started = record.get("started_at") or ""
-    duration = None
-    from core.timelib import parse_ts
+    with _FINISH_LOCK:
+        record = read_round(project_root, spec, round_no)
+        if record is None:
+            return None
+        if record.get("status") in ROUND_TERMINAL_STATUSES:
+            return None
+        started = record.get("started_at") or ""
+        duration = None
+        from core.timelib import parse_ts
 
-    start_ts = parse_ts(started)
-    if start_ts is not None:
-        duration = max(0.0, (time.time() - start_ts.timestamp()))
-    record.update({
-        "status": status,
-        "finished_at": _now_iso(),
-        "duration_seconds": duration,
-        "failure_kind": failure_kind,
-        "reason": str(reason or ""),
-        "operator": operator,
-    })
-    # 终态轮以台账判词为准回填 progress（实时面 progress.jsonl 可能滞后）
-    verdicts = record.get("verdicts") or []
-    record["progress"] = {
-        "done": len(verdicts),
-        "total": len(record.get("scenarios") or []),
-    }
-    save_round(project_root, spec, record)
-    return record
+        start_ts = parse_ts(started)
+        if start_ts is not None:
+            duration = max(0.0, (time.time() - start_ts.timestamp()))
+        record.update({
+            "status": status,
+            "finished_at": _now_iso(),
+            "duration_seconds": duration,
+            "failure_kind": failure_kind,
+            "reason": str(reason or ""),
+            "operator": operator,
+        })
+        # 终态轮以台账判词为准回填 progress（实时面 progress.jsonl 可能滞后）
+        verdicts = record.get("verdicts") or []
+        record["progress"] = {
+            "done": len(verdicts),
+            "total": len(record.get("scenarios") or []),
+        }
+        save_round(project_root, spec, record)
+        return record
 
 
 def read_progress_lines(project_root, spec: str, round_no: int) -> list:
@@ -842,21 +873,45 @@ def _parse_round_result(project_root, spec: str, round_no: int) -> "dict | None"
     return data
 
 
+def _verdict_status(item) -> "str | None":
+    """判词行归一化 status（大小写/passed/failed 变体入合法集，item
+    882ccf57203d，双词表口径同 fast_track_result.SCENARIO_STATUSES 前例）；
+    非法/缺失 → None（该行不参与采纳）。"""
+    if not isinstance(item, dict):
+        return None
+    return VERDICT_STATUS_ALIASES.get(str(item.get("status") or "").strip().lower())
+
+
 def adopt_verdicts(project_root, spec: str, round_no: int) -> "tuple[str, list]":
     """采纳判词：实时流（权威）+ result.json 融合为轮次 verdicts 与结论。
+
+    判词行 status 经变体归一后落账（台账只存 pass/fail/skip 规范值）。
 
     Returns:
         (status, verdicts)：status ∈ passed/failed；流与 result.json 同时
         存在时以流为准（逐场景实时判词），result.json 仅补 summary。
+        归一后仍无有效判词一律判 failed（fail-closed，item 882ccf57203d）：
+        全无效判词行（变体以外乱写）不得经 has_fail=False 判成假阳性
+        passed 放行 gate 轮。
     """
     live = read_progress_lines(project_root, spec, round_no)
     result = _parse_round_result(project_root, spec, round_no)
-    verdicts = [v for v in live if isinstance(v, dict) and v.get("status") in ("pass", "fail", "skip")]
+    verdicts = []
+    for v in live:
+        norm = _verdict_status(v)
+        if norm is not None:
+            out = dict(v)
+            out["status"] = norm
+            verdicts.append(out)
     if not verdicts and result:
-        verdicts = [
-            v for v in (result.get("scenarios") or [])
-            if isinstance(v, dict) and v.get("status") in ("pass", "fail", "skip")
-        ]
+        for v in (result.get("scenarios") or []):
+            norm = _verdict_status(v)
+            if norm is not None:
+                out = dict(v)
+                out["status"] = norm
+                verdicts.append(out)
+    if not verdicts:
+        return ROUND_FAILED, verdicts
     has_fail = any(v.get("status") == "fail" for v in verdicts)
     status = ROUND_FAILED if has_fail else ROUND_PASSED
     return status, verdicts
@@ -1247,8 +1302,17 @@ class IntegrationVerifyLane:
         failure_kind = None
         if status == ROUND_FAILED:
             failed = [v for v in verdicts if v.get("status") == "fail"]
-            reason = failed[0].get("note") if failed and failed[0].get("note") else "存在失败场景"
-            failure_kind = "scenario"
+            if failed and failed[0].get("note"):
+                reason = failed[0]["note"]
+                failure_kind = "scenario"
+            elif not verdicts:
+                # fail-closed 无有效判词（item 882ccf57203d）：产物在但归一后
+                # 无任何合法判词行——agent 产出归因，非场景失败
+                reason = "无有效判词（判词流与结果均不含合法场景状态）"
+                failure_kind = "agent"
+            else:
+                reason = "存在失败场景"
+                failure_kind = "scenario"
         update_round(self.project_root, spec, round_no, {"verdicts": verdicts, "summary": summary})
         rec = finish_round(self.project_root, spec, round_no, status,
                            failure_kind=failure_kind, reason=reason)
@@ -1308,8 +1372,8 @@ class IntegrationVerifyLane:
         # 产物守卫（非零/零退出统一口径）：会话既未追加实时判词也未写
         # result.json → 未执行任何场景（非零退出=部分完成即失败；零退出=
         # 提示词被误解/提前自认完成），按会话失败处理。有产物则交采纳路径
-        # 按产物判定；无产物若直接采纳，adopt_verdicts 空判词判 ROUND_PASSED
-        # 会产生假阳性通过轮
+        # 按产物判定；判词行全为非法状态时由 adopt_verdicts 归一后仍无有效
+        # 判词一律 fail-closed 判失败（item 882ccf57203d），不在此重复校验
         live = read_progress_lines(self.project_root, spec, round_no)
         if not live and _parse_round_result(self.project_root, spec, round_no) is None:
             self._log("warning", (

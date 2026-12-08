@@ -162,8 +162,12 @@ def fsync_parent_dir(path: Path) -> None:
     公共名。目录 fsync 在个别文件系统上不支持或失败（EINVAL 等），静默
     忽略，此时仍保留进程级崩溃安全保证。
 
+    ``path`` 是**文件**路径：本函数取 ``path.parent`` 刷其父目录（全部调用
+    方传 rename 目标文件路径，不支持下传目录路径——传目录会刷到其祖父级，
+    持久化保证落空且无报错）。
+
     W3 起为 pal.fsync_dir 薄委托（O_DIRECTORY 口径统一，E 组单点；调用方
-    传目录路径，行为与原 O_RDONLY 形态逐位等价）。
+    传文件路径，行为与原 O_RDONLY 形态逐位等价）。
     """
     pal.fsync_dir(path.parent)
 

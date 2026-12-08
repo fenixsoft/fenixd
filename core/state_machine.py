@@ -3235,8 +3235,14 @@ class StateMachine:
                         : max(0, FROZEN_HOLD_ERROR_MAX_LEN - len(_trunc_prefix))
                     ]
             else:
-                # 仅既有 error 为空白时才写本次文案。
-                new_error = stop_reason
+                # 仅既有 error 为空白时才写本次文案。stop_reason 同样取自
+                # 调用方 error 实参（judge/provider 原文等动态长文本），
+                # 首写路径同样无界——同按 FROZEN_HOLD_ERROR_MAX_LEN 头部
+                # 封顶（code-review 3f9dcc902b0e；prev_error 为空白时无
+                # 既有冻结锚点需保留，首 300 字符头段在后续追加截断时
+                # 仍按 HEAD_KEEP 保留），使「任何输入下 new_error 不超
+                # 上限」对追加/首写两分支均成立。
+                new_error = stop_reason[:FROZEN_HOLD_ERROR_MAX_LEN]
             found = self._apply_updates_entry(
                 specs,
                 spec_name,

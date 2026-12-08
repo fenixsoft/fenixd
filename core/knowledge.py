@@ -1244,6 +1244,14 @@ def append_knowledge_log(project_root, op: str, subject: str, detail: "str | Non
     body = f"## [{stamp} {tz}] {op} | {_log_subject_safe(subject)}\n"
     if detail:
         body += _log_subject_safe(detail, 400) + "\n"
+    # 编码预清洗（code-review item 38b7db7dcfa9）：subject/detail 可携带文件
+    # 系统 surrogateescape 解码出的孤立代理符（\udXXX），_log_subject_safe 只
+    # 压平控制字符不拦代理符；strict UTF-8 写入会抛 UnicodeEncodeError
+    # （ValueError 系，非 OSError 子类）穿出本函数，折叠段的 3 处调用均未包
+    # try，会把候选文件名的编码异常升级为整批执行异常。对齐
+    # run_files.append_run_line 既有先例（模块顶部 import 注记同口径）一次性
+    # 预清洗为合法 UTF-8 文本（不可编码符降级为 ?），保证日志写失败不升级。
+    body = body.encode("utf-8", "replace").decode("utf-8")
     path = knowledge_log_path(proot)
     try:
         with _knowledge_log_lock(proot):
@@ -1253,7 +1261,7 @@ def append_knowledge_log(project_root, op: str, subject: str, detail: "str | Non
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(body)
         return True
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         logger.warning("knowledge-log 编年账追加失败（%s）: %s", _log_subject_safe(f"{op} {subject}", 80), e)
         return False
 
@@ -2487,6 +2495,26 @@ def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dic
                     continue
             still.append((line, d))
         stale = still
+        if suspended:
+            # 指纹回写（code-review item 9ab04dee6967）：发射收口落盘的
+            # fingerprint 取自挂起前的 stale 集合；挂起把部分行移出
+            # 催办集合，下一检查点在扫描早期即剔除 suspended 行，复算指纹
+            # 必然与落盘值不同，「指纹变化放行」据此在同日再发射一条重复
+            # 提醒（典型为首条 major、随后一条 warning）——变化来自挂起
+            # 移除而非新增欠账，与 docstring「同日至多一条」口径不符。此处
+            # 以最终 stale 重算指纹并回写，使落盘指纹始终与「实际仍在催办
+            # 的欠账集合」一致。last_reminded_date/last_severity 复写同值
+            # 无副作用；失败不阻断（下一周期至多重发一条，与发射收口的
+            # 降级口径一致）。
+            try:
+                _save_retry_remind_state(
+                    proot, today.isoformat(), _stale_retry_fingerprint(stale), severity
+                )
+            except OSError as e:
+                log.warning(
+                    "knowledge",
+                    f"蒸馏催办挂起后指纹回写失败（下一周期重发至多一条）: {e}",
+                )
     if suspended:
         out["suspended"] = _retry_display_names(suspended)
     out["reminded"] = True

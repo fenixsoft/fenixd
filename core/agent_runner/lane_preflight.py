@@ -110,21 +110,33 @@ def _trial_default_chain_credentials(
     成功（CLI 退出码 0）→ ``(ok, 成功 detail)``；超时/异常/非零退出 →
     ``(indeterminable, detail 含错误尾部)``——探针按 unhealthy 消费，MUST
     NOT 抛出、MUST NOT 无界阻塞（``subprocess.run`` 带 ``timeout``）。
+    argv[0] 经 :func:`resolve_harness_executable` 与真实 spawn 同源解析
+    （解析不到 → ``(indeterminable, 解析失败 detail)``；Windows 裸名直达
+    CreateProcess 只补 .exe，npm 形态 claude 仅有 .cmd/.ps1 shim，不解析
+    则试呼恒失败、默认档被误判 indeterminable）。
     「纯本地默认链」语义在此处唯一例外：仅 env 嗅探不可判定时调用。
     """
     try:
-        from core.agent_runner.harness import HARNESS_EXECUTABLE_NAMES
+        from core.agent_runner.harness import (
+            HARNESS_EXECUTABLE_NAMES,
+            resolve_harness_executable,
+        )
         from core.config import ConfigLoader
 
         harness = ConfigLoader.get_harness(config or {})
         executable = HARNESS_EXECUTABLE_NAMES.get(harness) or harness
+        resolved = resolve_harness_executable(executable)
+        if resolved is None:
+            return FALLBACK_VERDICT_INDETERMINABLE, (
+                f"降级试呼可执行文件 {executable!r} 解析失败"
+                "（不在当前 PATH 中，默认档不可用）")
         env = os.environ.copy()
         # root 部署下 CLI 的 IS_SANDBOX 兜底与 adapter 层同口径（试呼不注入
         # 任何 ANTHROPIC_* 覆写——探的就是现状默认档）
         if getattr(os, "geteuid", None) is not None and os.geteuid() == 0:
             env.setdefault("IS_SANDBOX", "1")
         proc = subprocess.run(
-            [executable, "-p", DEFAULT_CHAIN_TRIAL_PROMPT],
+            [resolved, "-p", DEFAULT_CHAIN_TRIAL_PROMPT],
             capture_output=True,
             text=True,
             encoding="utf-8",  # CLI 产物恒为 UTF-8，勿随 daemon locale（GBK 下解码崩溃→可用默认档误判 indeterminable）

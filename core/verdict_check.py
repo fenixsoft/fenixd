@@ -1460,8 +1460,10 @@ def enforce_blank_screenshot_direction(scenario: dict) -> Optional[str]:
 def should_suppress_bug_found(report: dict) -> bool:
     """打回依据全部为 speculative 时抑制 bug-found 打回（Task 2.2）。
 
-    当全部「驱动打回的场景」（classification ∈ product-bug/test-defect，
-    即会作为 bug 依据打回 implementer 的场景）的 attribution_level 均为
+    当全部「驱动打回的场景」（场景级 classification ∈ product-bug/test-defect，
+    或 assertion_triage 中任一断言归类 ∈ 该集合——即会作为 bug 依据打回
+    implementer 的场景；后者对应 enforce_status_mapping「单条 product-bug
+    断言强制 failed」却不提升场景级分类的驱动形态）的 attribution_level 均为
     speculative（无任何 evidence-backed / pending-visual）时，返回 True——
     应抑制 bug-found 打回：转重验一次或写 error「归因证据不足待人工复核」，
     不得带推测信号打回 implementer。
@@ -1481,7 +1483,21 @@ def should_suppress_bug_found(report: dict) -> bool:
         if status in ("pass", "passed"):
             continue
         classification = sc.get("classification")
-        if classification not in FORCE_FAILED_CLASSES:
+        # 断言级归因同样计入驱动（code-review item 6fb8f8b89cd3）：
+        # enforce_status_mapping 对「场景级分类为 flaky/env，但
+        # assertion_triage 中任一断言归类 ∈ FORCE_FAILED_CLASSES」的场景
+        # 强制 status=failed（单条 product-bug 断言阻止场景级豁免，D3），
+        # 却不提升场景级 classification——本门原先只看场景级分类，会把
+        # 这类断言驱动的 failed 场景当非驱动场景跳过；批次恰只剩
+        # speculative 场景级驱动场景时会据后者返回 True，把带证据的真实
+        # product-bug 断言一并压制、不驱动打回。判据与 enforce_status_mapping
+        # 的断言级强制口径（triage_entries · classification ∈
+        # FORCE_FAILED_CLASSES）同源，与 is_scenario_exemptible 经
+        # has_product_bug_assertion 阻止豁免的断言级判定对齐。
+        if classification not in FORCE_FAILED_CLASSES and not any(
+            t.get("classification") in FORCE_FAILED_CLASSES
+            for t in triage_entries(sc)
+        ):
             continue  # 非驱动场景（env/flaky 等）不参与打回判定
         driver_count += 1
         level = sc.get("attribution_level") or ATTRIBUTION_LEVEL_SPECULATIVE

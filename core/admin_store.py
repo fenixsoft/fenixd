@@ -2261,7 +2261,15 @@ class AdminStore:
                     continue
                 if rec.get("cause"):
                     continue
+                # signal_type 脏形态防御（code-review 37e8a871aae7）：非 str
+                # 真值（人工修补/外部误写）作映射键抛 TypeError: unhashable
+                # type，整轮 mutate 原子回滚致一条 cause 都回填不了、启动
+                # 首轮一次性回填每轮巡检重复尝试；与 _build_resolve_notes/
+                # close_escalations_by_chain 同款 isinstance 口径，脏形态
+                # 记录跳过而非拖垮整批回填。
                 signal_type = rec.get("signal_type")
+                if not isinstance(signal_type, str):
+                    continue
                 cause = mapping.get(signal_type)
                 if not cause:
                     continue
@@ -2414,8 +2422,18 @@ class AdminStore:
         }
 
         def _rec_paths(r) -> set:
+            # host_change_paths 元素级脏形态防御（code-review
+            # b2f2832cb085）：仅判 list 不够——元素为 dict/list 等不可哈希
+            # 脏值时 set() 抛 TypeError: unhashable type，经 append_if_absent
+            # 锁内穿透致回滚义务告警静默漏发；非 str 元素按不可匹配处理
+            # 跳过，与 _build_resolve_notes/close_escalations_by_chain
+            # 同款 isinstance 口径。
             rp = r.get("host_change_paths")
-            return set(rp) if isinstance(rp, list) else set()
+            return (
+                {x for x in rp if isinstance(x, str) and x}
+                if isinstance(rp, list)
+                else set()
+            )
 
         return self.append_if_absent(
             entry,

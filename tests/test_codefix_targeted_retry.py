@@ -565,6 +565,25 @@ class TestApplyPytestSubset(unittest.TestCase):
         self.assertIsNone(_apply_pytest_subset(
             "pytest tests/ -q | tee out.log", ["tests/test_x.py::test_a"]))
 
+    def test_attached_shell_operators_return_none(self):
+        """无空格附着的控制操作符（code-review item fa2b3b5eab6e）：shlex
+        不拆分 ``tests/;`` 等附着 token，独立 token 精确匹配拦不住 → 任一
+        token 含 ``;``/``|``/``&`` 字面即 fail-closed 回退全量，链式检查
+        步骤（mypy 等）不得被静默改写丢弃。"""
+        from core.agent_runner.maintenance_runs import _apply_pytest_subset
+
+        for cmd in (
+            "pytest tests/; ./check.sh",
+            "pytest tests/; mypy .",
+            "pytest tests/&&echo done",
+            "pytest tests/|tee out.log",
+            "pytest tests/&lint",
+        ):
+            self.assertIsNone(
+                _apply_pytest_subset(cmd, ["tests/test_x.py::test_a"]),
+                f"附着 shell 操作符形态应 fail-closed 回退全量: {cmd!r}",
+            )
+
 
 class TestFacadeSubsetRegression(unittest.TestCase):
     """run_regression 门面 subset_nodeids 透传（2.1）：替换生效或 fail-closed。"""

@@ -669,10 +669,28 @@ def unit_installed(unit: str) -> bool:
     """unit 是否已安装（list-unit-files 有该条目）。
 
     systemctl 不可用抛 SystemdHostingError——「装没装」在无 systemd 环境不可判，
-    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。
+    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。执行类非零
+    返回同样抛（code-review item 3e4336bb0e56）：returncode==0 且输出为空才是
+    确定性未安装（systemd 对无匹配条目正常返回 0、仅空列表），非零时无法
+    区分「未安装」与「查询失败」。
     """
     r = _run_systemctl(["list-unit-files", "--no-legend", unit], timeout=15)
-    return r.returncode == 0 and bool(r.stdout.strip())
+    if r.returncode != 0:
+        # item 3e4336bb0e56：list-unit-files 正常执行但返回非零（dbus 瞬断等）
+        # 曾静默判 False，install_* 的幂等守卫（unit_installed and unit_active）
+        # 会在 unit_active 半边恰好判活时整体为 False，对真实活跃的服务重写
+        # unit 并 enable --now 触发计划外重启——与 unit_active 的 fail-closed
+        # （item 42389fdad80f）同口径上抛。消费面核实（均既有
+        # SystemdHostingError 承接，无新增未捕获路径）：fenix_session.start
+        # 安装段与 stop 双轨容错、migrate 前置检查与 install 编排两处、
+        # hook_engine restart-dashboard 的 failure 承接、self_update_apply
+        # collect_hosted_targets 宽 except 降级。
+        raise SystemdHostingError(
+            f"systemctl list-unit-files {unit} 返回非零（returncode={r.returncode}，"
+            f"stdout={(r.stdout or '').strip()!r}，stderr={(r.stderr or '').strip()!r}），"
+            "无法区分未安装与查询失败，拒绝按未安装处理（幂等守卫 fail-closed）"
+        )
+    return bool(r.stdout.strip())
 
 
 # is-active 状态文本枚举（systemctl is-active <unit> 的 stdout 单词，查询单个
@@ -852,7 +870,12 @@ def windows_service_stop(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
     """``sc stop``（异步语义天然 no-block：STOP_PENDING 排水不阻塞调用线程）。"""
     if not pal.IS_WINDOWS:
         return
-    r = _run_sc(["stop", service])
+    try:
+        r = _run_sc(["stop", service])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        # sc 缺失（OSError）/挂起（超时）按失败语义包装（code-review item
+        # 1d3477b2b615）：动作面失败保持可见、调用方 errors 可归因，不裸穿。
+        raise SystemdHostingError(f"sc stop {service} 失败: {e}") from e
     if r.returncode != 0:
         # FAILED 1062（SERVICE_NOT_ACTIVE）＝服务已不在运行：编排「判 RUNNING
         # 后才 stop」的窗口里服务可能自行退出（崩溃/外部停止），停步语义已
@@ -899,7 +922,12 @@ def windows_service_start(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
     """``sc start``（异步语义同 stop；就绪确认由调用方端口探测承担）。"""
     if not pal.IS_WINDOWS:
         return
-    r = _run_sc(["start", service])
+    try:
+        r = _run_sc(["start", service])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        # 同 stop 面：动作面异常包装为 SystemdHostingError（item 1d3477b2b615），
+        # 1056 竞态容错等调用方契约按异常类型分派不受裸 OSError/超时干扰。
+        raise SystemdHostingError(f"sc start {service} 失败: {e}") from e
     if r.returncode != 0:
         raise SystemdHostingError(
             f"sc start {service} 失败: {(r.stderr or r.stdout).strip()}"
@@ -931,9 +959,12 @@ def windows_list_services(prefix: str = "fenixd") -> "dict[str, str]":
         if line.startswith("SERVICE_NAME:"):
             name = line.split(":", 1)[1].strip()
         elif line.startswith("STATE") and name:
-            # 形如 "STATE              : 4  RUNNING"
+            # 形如 "STATE              : 4  RUNNING"；冒号后无值（本地化/
+            # 异常输出）时 tokens 为空 → 记空状态而非抛 IndexError（code-
+            # review item e892d9373bf0：解析对任意 sc 输出形态不抛）。
             parts = line.split(":", 1)
-            state = parts[1].strip().split()[-1].upper() if len(parts) > 1 else ""
+            tokens = parts[1].split() if len(parts) > 1 else []
+            state = tokens[-1].upper() if tokens else ""
             if name.startswith(prefix):
                 services[name] = state
             name = None

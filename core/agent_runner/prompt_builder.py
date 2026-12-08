@@ -1112,7 +1112,13 @@ class PromptBuilder:
             "合法设计（如 start 为 dev 形态、serve 为构建产物形态），核实后再动。",
             "",
         ]
-        return "\n".join(lines)
+        # 聚合总量再截断（code-review item d3c9367e166b）：单条 message/evidence
+        # 的 200k 上限只约束逐条情报文本，条数不设限，join 后段落总量随条目数
+        # 线性膨胀。与同族聚合截断先例（_ocr_findings_section baceba51c93f /
+        # code-fix {items} de15b8f3f03e / _build_evolution_prompt 6ca1fec001f5）
+        # 同口径：对渲染后段落整体再过一次 _bounded_evidence，保证情报段注入
+        # 长度有界；上限内原样返回（prompt 与现状逐字节一致）。
+        return _bounded_evidence("\n".join(lines))
 
     def _harness_notes(self) -> str:
         """当前 harness 的行为注记（{harness_notes} 注入值，add-dsh-adapter-
@@ -2006,16 +2012,27 @@ class PromptBuilder:
             if not isinstance(path, str) or not path or not kind:
                 continue
             # 存在性检查锚定收口（code-review item 629fa1e0c090）：声明 path 由
-            # LLM/人维护，误写绝对路径（/abs/...）时 pathlib 拼接语义是整体替换，
-            # 存在性检查逃出主树基准、会把文件系统任意位置的文件误标「主树存在」；
-            # 含 .. 上跳成分同理。绝对路径剥掉前导 / 后按主树相对位置检查，剥后
-            # 仍含 .. 成分（或剥空）视为不可锚定 → exists=False（下游按「主树
-            # 不存在，疑似声明笔误」呈现），存在性检查恒锚定主树根；candidates
-            # 匹配只取 basename（match_basename_in_tree 自 project_root 遍历），
-            # 原样传入无逃逸面。
-            parts = Path(path).parts
-            if parts and parts[0] == "/":
-                parts = parts[1:]
+            # LLM/人维护，误写绝对路径时 pathlib 拼接语义是整体替换，存在性检查
+            # 逃出主树基准、会把文件系统任意位置的文件误标「主树存在」；含 ..
+            # 上跳成分同理。锚定口径（code-review item fa58c356430e）：含
+            # drive/root 成分即统一剥除 PurePath.anchor（POSIX 前导 /、Windows
+            # 盘符绝对 C:\、无盘符反斜杠根 \、UNC 共享前缀）后按主树相对位置
+            # 检查——旧实现只比对 parts[0] == "/"，Windows 宿主（仓库已含
+            # Windows 原生承载链）盘符/反斜杠根形态 parts[0] 非 "/" 漏剥，
+            # pathlib 拼接整体替换仍逃主树基准、把任意位置文件误标「主树存在」；
+            # 剥后仍含 .. 成分或剥空（含剥 anchor 抛 ValueError 的不可锚定
+            # 形态）一律 exists=False（下游按「主树不存在，疑似声明笔误」呈现），
+            # 存在性检查恒锚定主树根；candidates 匹配只取 basename
+            # （match_basename_in_tree 自 project_root 遍历），原样传入无逃逸面。
+            # POSIX 宿主行为逐位不变：drive 恒空、root 非空 ⇔ 绝对路径，与旧
+            # parts[0] == "/" 判定等价，剥除结果同为前导 / 之后的相对成分。
+            declared = Path(path)
+            if declared.drive or declared.root:
+                try:
+                    declared = declared.relative_to(declared.anchor)
+                except ValueError:  # 防御：drive/root 非空时路径必以 anchor 开头，剥除失败即不可锚定
+                    declared = None
+            parts = () if declared is None else declared.parts
             if parts and ".." not in parts:
                 exists = bool((self._pm.project_root / Path(*parts)).exists())
             else:
@@ -3756,7 +3773,13 @@ class PromptBuilder:
             "执行证据核实，非缺陷项在 evidence 中说明即可。",
             "",
         ]
-        return "\n".join(lines)
+        # 聚合总量再截断（code-review item d3c9367e166b）：单条 message 的 200k
+        # 上限只约束逐条情报文本，条数不设限，join 后段落总量随条目数线性膨胀。
+        # 与同族聚合截断先例（_ocr_findings_section baceba51c93f / code-fix
+        # {items} de15b8f3f03e / _build_evolution_prompt 6ca1fec001f5）同口径：
+        # 对渲染后段落整体再过一次 _bounded_evidence，保证情报段注入长度有界；
+        # 上限内原样返回（prompt 与现状逐字节一致）。
+        return _bounded_evidence("\n".join(lines))
 
     def _scenario_reroute_directive_section(self, spec_name: str) -> str:
         """场景缺陷改道指令段（add-scenario-defect-triage-gate D2）。
