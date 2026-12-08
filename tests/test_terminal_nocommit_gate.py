@@ -94,7 +94,7 @@ class TestTerminalNoCommitGate:
         write_run_transcript(root, "impl-demo-test-a1", "Done implementing.")
         with pytest.raises(AgentArtifactGateError, match=r"\[terminal-no-commit\]") as ei:
             runner._check_terminal_no_commit_gate(
-                spec_name="demo", agent_type="implementer", wt_path=wt,
+                spec_name="demo", agent_type="implementer",
                 branch=branch, wt_dirty=["new_file.py"],
                 sub_run_id="impl-demo-test-a1")
         assert "未提交即收工" in str(ei.value) or "格式回退截断" in str(ei.value)
@@ -114,7 +114,7 @@ class TestTerminalNoCommitGate:
 
         runner = make_runner_for_test(root)
         runner._check_terminal_no_commit_gate(
-            spec_name="demo", agent_type="implementer", wt_path=wt,
+            spec_name="demo", agent_type="implementer",
             branch=branch, wt_dirty=["extra.py"],
             sub_run_id="impl-demo-test-a1")
 
@@ -128,7 +128,7 @@ class TestTerminalNoCommitGate:
         assert ahead_count(root, branch) == 0
         runner = make_runner_for_test(root)
         runner._check_terminal_no_commit_gate(
-            spec_name="demo", agent_type="implementer", wt_path=wt,
+            spec_name="demo", agent_type="implementer",
             branch=branch, wt_dirty=[], sub_run_id="impl-demo-test-a1")
 
     def test_non_implementer_no_intercept(self, tmp_path):
@@ -142,7 +142,7 @@ class TestTerminalNoCommitGate:
         runner = make_runner_for_test(root)
         for at in ("fast-track", "repair", "verifier"):
             runner._check_terminal_no_commit_gate(
-                spec_name="demo", agent_type=at, wt_path=wt,
+                spec_name="demo", agent_type=at,
                 branch=branch, wt_dirty=["dirty.py"],
                 sub_run_id="impl-demo-test-a1")
 
@@ -236,7 +236,7 @@ class TestAttribution:
         ))
         with pytest.raises(AgentArtifactGateError, match=r"\[terminal-no-commit\]") as ei:
             runner._check_terminal_no_commit_gate(
-                spec_name="demo", agent_type="implementer", wt_path=wt,
+                spec_name="demo", agent_type="implementer",
                 branch=branch, wt_dirty=["file.py"], sub_run_id="xml-run")
         assert "格式回退截断" in str(ei.value)
 

@@ -580,6 +580,18 @@ class ConfigLoader:
         from urllib.parse import urlparse
 
         parsed = urlparse(text)
+        # 端口合法性（code-review item d34044f414ec）：urllib 对
+        # http://host:abc / http://host:99999 的 hostname/path 解析均成功、
+        # 仅访问 parsed.port 才抛 ValueError——不显式访问会把非法端口静默
+        # 放行给 session-tidy 归档投递；本键属部署错误，fail-fast 优于静默
+        # 打错端点（docstring 同口径）。
+        try:
+            parsed.port  # 访问属性即触发端口解析（非整数/越出 0-65535 抛 ValueError）
+        except ValueError:
+            raise ValueError(
+                f"agent.dsh_web_url 配置值不支持：{raw!r}"
+                f"（须为 http(s)://host:port 形态基址，端口为 0-65535 整数）"
+            ) from None
         if (
             parsed.scheme not in ("http", "https")
             or not parsed.hostname
@@ -1688,14 +1700,20 @@ class ConfigLoader:
         # 不把缺省值变成地雷）。
         if "run_drain_max_seconds" in agents and agents["run_drain_max_seconds"] is not None:
             rdm = agents["run_drain_max_seconds"]
+            # 超长整数预检（code-review item f629ebfd61b8，同族先例
+            # admin.shutdown_drain_seconds item 1f6ab3be81a9）：10**400 形态
+            # int 是 bool/类型/非有限浮点守卫的漏网之鱼，运行期 float(raw)
+            # 抛 OverflowError 被读取器吞掉后静默回退缺省——加载期即拒绝。
             if (
                 isinstance(rdm, bool)
                 or not isinstance(rdm, (int, float))
                 or (isinstance(rdm, float) and not math.isfinite(rdm))
                 or rdm < 0
+                or cls._int_exceeds_float_range(rdm)
             ):
                 raise ValueError(
-                    f"agents.run_drain_max_seconds must be a non-negative number: {rdm!r}"
+                    f"agents.run_drain_max_seconds must be a non-negative number "
+                    f"within float range: {rdm!r}"
                 )
             _sd = admin.get("shutdown_drain_seconds")
             if (
@@ -1989,7 +2007,14 @@ class ConfigLoader:
         # Validate admin.* (optional — 缺省使用默认值，见 get_admin_config)；
         # 段入口同样经 _segment_or_empty 归一（code-review item 06352a414cf4），
         # 此处复用上方已取的 admin 局部变量（code-review item ea7c504c6ed9）。
-        if "enabled" in admin and not isinstance(admin["enabled"], bool):
+        # 显式 null 按缺省跳过（code-review item 4095bc890806）：与同段
+        # self_review 等布尔键的 `is not None` 短路及 get_admin_config 读取器
+        # （null 当非 bool 回退缺省 True）同口径，null 不再硬拒绝整份配置。
+        if (
+            "enabled" in admin
+            and admin["enabled"] is not None
+            and not isinstance(admin["enabled"], bool)
+        ):
             raise ValueError(f"admin.enabled must be a boolean: {admin['enabled']}")
         for field in (
             "interval_minutes",
@@ -2643,7 +2668,6 @@ class ConfigLoader:
                     f"全部链条目引用未注册 provider: {', '.join(sorted(set(unknown)))}"
                 ),
             }
-        role_model = assignment.get("model")
         resolved_chain = cls.get_agent_model_assignment(config, agent_type) or []
         return {"status": "ok", "chain": resolved_chain, "raw_provider": raw_provider}
 
@@ -2881,6 +2905,21 @@ class ConfigLoader:
         """
         sd_raw = admin.get("shutdown_drain_seconds") if isinstance(admin, dict) else None
         if sd_raw is None or isinstance(sd_raw, bool):
+            return 1800.0
+        # 非整值浮点回退缺省（code-review item 75aa17231fb5）：与 get_admin_config
+        # 同键守卫（item e3dbb81371ea）同款口径——5.5 若在此放行，admin 视图为
+        # 1800 而排水夹紧/告警推导读到 5.5，生效值分叉。.nan/.inf 的
+        # is_integer() 恒 False 同在此回缺省；按「回退必告警」经 _warn_reader_once
+        # 留痕（进程级去重只作用于日志）。
+        if isinstance(sd_raw, float) and not sd_raw.is_integer():
+            cls._warn_reader_once(
+                "admin.shutdown_drain_seconds",
+                sd_raw,
+                _logger.warning,
+                "admin.shutdown_drain_seconds 非整值浮点 %r（应为整数秒），"
+                "回退缺省 1800",
+                sd_raw,
+            )
             return 1800.0
         try:
             shutdown = float(sd_raw)
@@ -4593,6 +4632,12 @@ class ConfigLoader:
         # 超时比较恒 False，supervision 的无条件终止兜底失效——非有限浮点与
         # 未配置同口径返回 None（消费方按各自默认），与 effective_stuck_threshold_seconds
         # 的 .nan 防御（code-review d9e9a238696f）同款范式。
+        # bool 排除（code-review item f51507dd0a2a）：bool 是 int 子类，
+        # false=0 / true=1 会进入下方下限比较被当作合法数值——与 _num /
+        # _normalize_int_value 等同文件数值读取的 bool 护栏同口径，按未配置
+        # 处理返回 None。
+        if isinstance(configured, bool):
+            return None
         if not isinstance(configured, (int, float)) or (
             isinstance(configured, float) and not math.isfinite(configured)
         ):
@@ -4656,6 +4701,21 @@ class ConfigLoader:
         if sup is None:
             return
         configured = sup.get("absolute_max_seconds")
+        # bool 排除（code-review item f51507dd0a2a）：bool 是 int 子类，
+        # false=0 / true=1 会进入下方下限比较——false 触发自动对齐把用户显式
+        # 布尔值静默改写为下限并待持久化，auto_align=false 时直接拒绝加载。
+        # 按未配置口径跳过校验，并按「回退必告警」经进程级去重留痕一次。
+        if isinstance(configured, bool):
+            dedup_key = ("agents.timeout_supervision.absolute_max_seconds", "bool")
+            if dedup_key not in _SUPERVISION_NON_BOOL_WARNED:
+                _dedup_warn_add(_SUPERVISION_NON_BOOL_WARNED, dedup_key)
+                _logger.warning(
+                    "agents.timeout_supervision.absolute_max_seconds 布尔值 %r"
+                    "（应为数值秒数），按未配置处理跳过下限校验，消费方按各自"
+                    "默认生效",
+                    configured,
+                )
+            return
         # code-review 56eecd2ea903：非有限浮点（.nan/.inf）与未配置同口径不校验，
         # 防 NaN 穿透 >= 比较误入对齐/fail-fast 分支产生「低于下限」的误导性诊断
         if not isinstance(configured, (int, float)) or (

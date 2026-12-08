@@ -316,7 +316,7 @@ class TestRatelimitClassification:
         now = 1000.0
         monkeypatch.setattr(runner, "_now", lambda: now)
         error, is_transient, may_switch = runner._record_4xx_or_transient(
-            self.REAL_429_FIXTURE, p, "implementer", [], 1, False,
+            self.REAL_429_FIXTURE, p, [], 1, False,
         )
         # 非瞬态（不进原地退避重试——冷却期内原地重试只会继续撞 429）、可切链
         assert is_transient is False

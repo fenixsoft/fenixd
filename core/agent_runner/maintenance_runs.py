@@ -150,7 +150,14 @@ def _admin_failure_evidence(runner, run_id: str, exc: Exception) -> dict:
                 for line in run_f:
                     try:
                         entry = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError):
+                        # RecursionError 口径（code-review item 00653c99e30e，
+                        # 对齐 _read_arbiter_report/_read_admin_disposition/
+                        # _read_terminal_message 既有防御）：超深嵌套转录行
+                        # 令 json.loads 抛 RecursionError（RuntimeError 系，
+                        # JSONDecodeError 拦不住）——本函数挂在失败收尾路径，
+                        # 不吞会顶替 AdminDisposition/失败信封返回；按
+                        # docstring「只影响可定位性」降级跳过该行。
                         continue
                     if not isinstance(entry, dict):
                         continue
@@ -3299,7 +3306,15 @@ def _salvage_evolution_out(out_path: Path) -> int | None:
                     tmp_path.unlink()
                 except OSError:
                     pass
-    except OSError:
+    except (OSError, ValueError, TypeError):
+        # ValueError/TypeError 口径（code-review item 89123e39fab5）：分片经
+        # json.loads 还原出的 \udXXX 孤代理使 dumps(ensure_ascii=False) 的
+        # 结果在 _write_claim_placeholder 的 utf-8 写入抛 UnicodeEncodeError
+        # （ValueError 系、非 OSError）；dumps 对不可序列化异型抛 TypeError。
+        # 只捕 OSError 会绕过「写回失败返回 None」契约上穿 run_evolution 落地
+        # 兜底（归因混叠成「分析落地异常」、contract=None、finally 随即删
+        # .parts 丢恢复现场）——对齐本函数读取段（3266/3272）与 impl-ocr
+        # 产物落盘的既有防御口径。
         return None
     return len(items)
 
@@ -5085,10 +5100,28 @@ def _salvage_terminal_conclusion_rows(runner, run_id: str) -> list:
 
         opath = cr_out_path(runner.project_root, run_id)
         opath.parent.mkdir(parents=True, exist_ok=True)
+        written: list = []
         with opath.open("a", encoding="utf-8") as f:
             for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        return rows
+                try:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                except (ValueError, TypeError) as e:
+                    # 单行坏数据跳过续写（code-review item 0310ae15f6c3，
+                    # ValueError/TypeError 口径对齐 _persist_terminal_message_
+                    # trace 与 impl-ocr 产物落盘同族防御）：结论行含 JSON
+                    # 转义还原的 \udXXX 孤代理时，json.dumps(ensure_ascii=
+                    # False) 结果在 utf-8 写入抛 UnicodeEncodeError（ValueError
+                    # 系）——不单行隔离会被外层 except 把整段已提取结论行
+                    # 抢救整体判失败返回 []，此前写入的行还因文件关闭部分残留。
+                    _log = getattr(runner, "logger", None)
+                    if _log is not None:
+                        _log.warning(
+                            "code-review",
+                            f"终局消息结论行单行补写失败已跳过（run {run_id}）: {e}",
+                        )
+                    continue
+                written.append(row)
+        return written
     except Exception as e:  # noqa: BLE001 — 抢救失败不改变 run 原失败判定
         _log = getattr(runner, "logger", None)
         if _log is not None:
@@ -5395,6 +5428,16 @@ def _apply_pytest_subset(cmd, subset_nodeids):
     # 挤掉真实收集目标。任一 token 含 ``>``/``<`` 字符即按复杂 shell 形态
     # fail-closed（回退全量）。
     if any(">" in t or "<" in t for t in tokens):
+        return None
+    # 附着形态控制操作符（code-review item fa2b3b5eab6e）：shlex 不拆分无
+    # 空格附着的控制操作符（``pytest tests/; ./check.sh`` → ['pytest',
+    # 'tests/;', './check.sh']），``tests/;``/``tests/&&echo``/``tests/|tee``
+    # 等既不命中上面的独立 token 精确匹配、也不含上方替换/重定向记号，会被
+    # 下方收集目标判定误收——首个误判位置被替换成 nodeids、其余收集目标与
+    # 链式检查步骤（mypy 等强制校验）被静默删除 → 定向回归假通过。任一
+    # token 含 ``;``/``|``/``&`` 字面即按复杂 shell 形态 fail-closed（回退
+    # 全量；``&&``/``||`` 由单字符包含覆盖）。
+    if any(op in t for t in tokens for op in (";", "|", "&")):
         return None
 
     target_indexes = []
@@ -6165,6 +6208,20 @@ def _read_ocr_exclude_patterns(project_root, logger=None) -> list:
             encoding="utf-8"
         )
     except OSError:
+        return []
+    except ValueError as e:
+        # ValueError 口径（code-review item d637cca4c571，对齐
+        # _read_admin_disposition/_reconcile_review_batch_plan 的既有防御）：
+        # UnicodeDecodeError 属 ValueError 系——排除域文件由部署方编辑、
+        # 编码不可约束，含非法 UTF-8 字节时 read_text 直接抛出；不吞会穿透
+        # run_impl_ocr 主 try 兜底，把本可「忽略排除域继续审查」的车道整体
+        # 折算为 unavailable。编码损坏按 docstring「读失败 → 空列表零注入」
+        # 继续，WARNING 留痕（logger 缺省时仅降级不告警）。
+        if logger is not None:
+            logger.warning(
+                "impl-ocr",
+                f"ocr-exclude.txt 编码损坏，按空排除域继续（零注入）: {e}",
+            )
         return []
     patterns: list = []
     for ln in text.splitlines():

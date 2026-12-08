@@ -405,7 +405,7 @@ _PLANNER_THROTTLE_CANCEL_POLL_SECONDS = 5.0
 _NO_MAIN_TREE_VERIFY_PROGRESS_LANES = ("implementer", "repair", "spec-review")
 
 
-def _route_map_head(wt_path: Path, logger) -> str:
+def _route_map_head(wt_path: Path) -> str:
     """读取 worktree 当前 HEAD（git rev-parse），失败返回空串（不阻断生成）。"""
     try:
         res = subprocess.run(
@@ -452,7 +452,7 @@ def ensure_route_map(wt_path: Path, project_root: Path, logger,
         return None
     out = Path(wt_path) / ROUTE_MAP_REL
     marker = Path(wt_path) / ROUTE_MAP_HEAD_MARKER_REL
-    head = _route_map_head(wt_path, logger)
+    head = _route_map_head(wt_path)
     # HEAD 键控复用：地图与 HEAD 标记同时存在且标记 == 当前 HEAD → 跳过生成器
     if head and out.is_file() and marker.is_file():
         try:
@@ -2790,6 +2790,14 @@ class AgentRunner:
             provider, model_override = chain[idx]
             attempt += 1
             provider_name = provider.get("name")
+            # 当日 provider attempt 计数（design D5 / spec 4.2）：与 dispatch
+            # attempt 环（_resolve_provider_candidate）同口径——本候选环每次实际
+            # 尝试候选前计一次。缺此记账时，经本环派发的 dispute-judge / spec-review
+            # 与维护车道对 pm.failover.daily_attempts_warn 的当日超额 WARNING 失明。
+            # 簿记面 fail-open（R7）：替身 runner 缺方法时 getattr 探测跳过。
+            daily_attempt_fn = getattr(self, "_record_daily_provider_attempt", None)
+            if callable(daily_attempt_fn):
+                daily_attempt_fn(provider_name)
             env = dict(provider_env or {})
             _apply_provider_env(env, provider, model_override, self)
             if post_provider_env:
@@ -2988,7 +2996,7 @@ class AgentRunner:
             return False
 
     def _check_terminal_no_commit_gate(self, spec_name: str, agent_type: str,
-                                       wt_path, branch, wt_dirty: list,
+                                       branch, wt_dirty: list,
                                        sub_run_id: str) -> None:
         """终态零提交门判定（add-impl-terminal-nocommit-gate D2）。
 
@@ -4379,7 +4387,6 @@ class AgentRunner:
                         _nc_dirty = self._git_status_porcelain(wt_path)
                         self._check_terminal_no_commit_gate(
                             spec_name=spec_name, agent_type=agent_type,
-                            wt_path=wt_path,
                             branch=self.worktree_manager.get_branch_name(wt_path),
                             wt_dirty=_nc_dirty, sub_run_id=sub_run_id)
                     success = True
@@ -4627,7 +4634,7 @@ class AgentRunner:
                     # 透传 attempt 元信息（spec_name / attempt_run_id，均在该
                     # 作用域内）供瞬断记账聚合注入（evo-transient-storm-alert-context D1）
                     error, is_transient, _may_switch = self._record_4xx_or_transient(
-                        error, provider_name, agent_type,
+                        error, provider_name,
                         getattr(e, "stderr_lines", None),
                         getattr(e, "exit_code", None),
                         getattr(e, "has_result", None),
@@ -5211,7 +5218,7 @@ class AgentRunner:
     # 无跨边界 continue/break/return（D2 边界），可安全提取。
     # 模块级名 PROVIDER_CIRCUIT_4XX / PROVIDER_CIRCUIT_THRESHOLD / 实例方法
     # 均保持从 runner.py 模块全局访问（D7 patch 缝隙）。
-    def _record_4xx_or_transient(self, error, provider_name, agent_type,
+    def _record_4xx_or_transient(self, error, provider_name,
                                  exc_stderr, exc_exit, exc_has_result,
                                  spec_name=None, run_id=None,
                                  exc=None) -> tuple:

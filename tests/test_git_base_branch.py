@@ -190,7 +190,7 @@ class TestTerminalNoCommitGateMaster(_TmpRepoCase):
         runner = self._runner(root)
         with self.assertRaises(AgentArtifactGateError) as ctx:
             runner._check_terminal_no_commit_gate(
-                "fix-x", "implementer", root, "fenix/fix-x-123",
+                "fix-x", "implementer", "fenix/fix-x-123",
                 ["uncommitted.py"], "impl-fix-x-1")
         self.assertIn("[terminal-no-commit]", str(ctx.exception))
 
@@ -200,7 +200,7 @@ class TestTerminalNoCommitGateMaster(_TmpRepoCase):
         make_impl_branch(root, "master", "fenix/fix-x-123", commits=1)
         runner = self._runner(root)
         runner._check_terminal_no_commit_gate(
-            "fix-x", "implementer", root, "fenix/fix-x-123",
+            "fix-x", "implementer", "fenix/fix-x-123",
             ["uncommitted.py"], "impl-fix-x-1")
 
 

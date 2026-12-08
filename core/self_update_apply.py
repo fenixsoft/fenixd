@@ -350,9 +350,18 @@ class ApplyContext:
         """阶段推进即落盘 status.apply.stages（每步完成即更新，design D5）。"""
         self.stages.append({"stage": stage, "ok": ok, "detail": detail,
                             "ts": _utcnow_iso()})
+        # mark_apply_phase→update_status 对 apply 段做整段替换：不透传编排
+        # 启动时写入的 started_at/recovery，首个阶段落盘即抹掉两者
+        # （code-review 2007a9020909）——读旧 apply 段把两者原样带回传，
+        # 不动 _merge_status 的段级合并语义（其余调用方不受影响）
+        prev = (read_status(self.resolved_status_path()) or {}).get("apply") or {}
+        seg = {"trigger": self.source, "stages": list(self.stages)}
+        for key in ("started_at", "recovery"):
+            if prev.get(key) is not None:
+                seg[key] = prev[key]
         mark_apply_phase(
             APPLY_PHASE_RUNNING,
-            {"trigger": self.source, "stages": list(self.stages)},
+            seg,
             status_path=self.resolved_status_path(),
         )
 
@@ -447,10 +456,22 @@ class UpdateProgressWriter:
             fd, tmp = tempfile.mkstemp(
                 dir=str(self._path.parent), prefix=".progress-")
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(payload, f, ensure_ascii=False)
-                    f.flush()
-                    os.fsync(f.fileno())
+                # fdopen 失败路径显式接管裸 fd（与 fs_utils.atomic_write_text
+                # 的 f is None 兜底同款范式）：with 的 close 只在 fdopen 成功
+                # 后才生效，fdopen 自身抛错时裸 fd 无人关闭
+                f = None
+                try:
+                    f = os.fdopen(fd, "w", encoding="utf-8")
+                    with f:
+                        json.dump(payload, f, ensure_ascii=False)
+                        f.flush()
+                        os.fsync(f.fileno())
+                finally:
+                    if f is None:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
                 os.replace(tmp, self._path)
             except BaseException:
                 try:
@@ -796,6 +817,18 @@ def extract_to_staging(archive: Path, staging_base: Path) -> Path:
                     f"制品归档含链接成员（{links[:3]}…），拒绝解压"
                     if len(links) > 3 else
                     f"制品归档含链接成员（{links}），拒绝解压",
+                )
+            # 特殊文件成员（chr/blk/fifo）拒绝：py<3.12 TypeError 回退裸
+            # extractall 时 tarfile 会为这类成员调 mknod（root 下可成功落盘
+            # 设备节点/FIFO）——先行显式拒绝使「data filter 为第二道」的
+            # 前提在 3.10/3.11 上同样成立（code-review a15d70255160）
+            specials = [m.name for m in members if m.isdev()]
+            if specials:
+                raise ApplyError(
+                    "staging",
+                    f"制品归档含特殊文件成员（{specials[:3]}…），拒绝解压"
+                    if len(specials) > 3 else
+                    f"制品归档含特殊文件成员（{specials}），拒绝解压",
                 )
             try:
                 tf.extractall(staging_base, filter="data")
@@ -1681,13 +1714,26 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
                 os.rename(new_root, expected_new_root)
             except OSError as e:
                 if stale_sidecar is not None:
-                    # 就位失败：让位目录原样归还在用链接的目标位（归还失败时
-                    # 残根以 plugins-stale-* 形态滞留、链接仍有效，不在
-                    # staging 清理 glob 内，等下轮重下或人工处置）
+                    # 就位失败：让位目录原样归还在用链接的目标位——归还成功
+                    # 即链接恢复有效；归还失败则 expected_new_root 保持缺失
+                    # （残根以 plugins-stale-* 形态滞留，不在 staging 清理
+                    # glob 内，等下轮重下或人工处置），在用插件链接此刻悬空，
+                    # 且本路径 raise 后不再走末尾 _dangling_plugin_links
+                    # 巡检——记 WARNING 并并入错误面（plugins_error →
+                    # status.detail）
                     try:
                         os.rename(stale_sidecar, expected_new_root)
-                    except OSError:
-                        pass
+                    except OSError as restore_err:
+                        logger.warning(
+                            "apply: 插件残根归还失败（%s 未归位 %s），"
+                            "在用插件链接悬空待人工处置: %s",
+                            stale_sidecar, expected_new_root, restore_err)
+                        raise ApplyError(
+                            "plugins",
+                            f"插件新目录就位失败: {e}；残根归还亦失败，"
+                            f"在用插件链接悬空待人工处置（{stale_sidecar.name}"
+                            f" 未归位）",
+                        ) from e
                 raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
             if stale_sidecar is not None:
                 _rmtree(stale_sidecar)

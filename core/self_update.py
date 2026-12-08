@@ -166,13 +166,6 @@ def _coerce_positive_number(value, default: float) -> float:
     return default
 
 
-def _coerce_str(value, default: str = "") -> str:
-    """宽松字符串归一：str 原样（strip），其余回退缺省。"""
-    if isinstance(value, str):
-        return value.strip()
-    return default
-
-
 def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
     """读 ``update:`` 段（enabled/interval_hours/mirror），非法值回退缺省。
 
@@ -1026,9 +1019,12 @@ def _check_plugins(profiles_dir, cfg: UpdateConfig,
         name for name, info in (state.get("profiles") or {}).items()
         if name == "desktop" and info.get("version"))
     if not state.get("version"):
+        # form 仅在解析出插件版本时置 FORM_ARTIFACT（version=None 时恒为
+        # unknown），不能作两句文案的判据；改按 profiles 是否非空独立判定
+        # （有 profile 目录但无 link: dsh-plugins-* 依赖 ≠ 未使用 dsh harness）。
         seg["reason"] = (
             "未在任何 dsh profile 中发现 link: 指向 dsh-plugins-* 的插件"
-            if seg["form"] != "unknown" else "未发现 dsh profiles（dsh harness 未使用）"
+            if seg["profiles"] else "未发现 dsh profiles（dsh harness 未使用）"
         )
         return seg
     info = fetch_latest_release(PLUGINS_REPO, http_get=http_get)
@@ -1054,8 +1050,8 @@ def run_check(
 
     检查锁被占（他方检查进行中）→ 不重复发起，返回 ``{"skipped":
     "locked"}`` 并附现有状态（多 daemon 幂等共享，spec 周期检查 Scenario）。
-    框架与插件两目标独立捕获失败：单边失败不阻断另一边；全部所需查询失败
-    才计入失败退避。
+    框架与插件两目标独立捕获失败：单边失败不阻断另一边；任一目标查询失败
+    即计入失败退避。
 
     Returns: 落盘后的完整状态 dict（或 skipped 短路结果）。
     """
@@ -1112,9 +1108,13 @@ def run_check(
             prev_status = read_status(status_path) or {}
             mirror_warning = prev_status.get("mirror_warning") or None
 
-        errors = [e for e in (fw_error, plugins_error) if e]
+        # 错误面统一 is not None 哨兵口径（None=该边未失败；异常消息可能为
+        # 空串，真值过滤会把它当未失败 → 失败轮误写 last_success_at /
+        # result=success 且跳过该边段写入，code-review 8222e3c6fcaa）
+        errors = [e for e in (fw_error, plugins_error) if e is not None]
+        failed = bool(errors)
         failure_count = 0
-        if errors:
+        if failed:
             prev = read_status(status_path) or {}
             try:
                 # 状态文件 failure_count 脏值（非数值 / float inf）回退 0，
@@ -1123,7 +1123,8 @@ def run_check(
             except (TypeError, ValueError, OverflowError):
                 failure_count = 1
         finished = now_utc()
-        reason = "；".join(errors) if errors else None
+        reason = ("；".join(e or "<异常无消息>" for e in errors)
+                  if failed else None)
         updates = {
             "last_check_at": to_storage(finished),
             "last_error": reason,
@@ -1138,7 +1139,7 @@ def run_check(
         if plugins_error is None:
             updates["plugins"] = plugins_seg
         # 失败退避：next_check_after = finished + backoff；成功则保持清空
-        if errors:
+        if failed:
             backoff = _backoff_hours(failure_count, cfg.interval_hours)
             updates["next_check_after"] = to_storage(finished + timedelta(hours=backoff))
         else:
@@ -1146,7 +1147,7 @@ def run_check(
         status = update_status(updates, status_path)
         append_audit({
             "kind": "check", "source": source, "ts": to_storage(finished),
-            "result": "failure" if errors else "success",
+            "result": "failure" if failed else "success",
             "reason": reason,
             "framework_local": fw_seg.get("local_version"),
             "framework_remote": fw_seg.get("remote_version"),
