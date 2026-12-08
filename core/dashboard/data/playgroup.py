@@ -75,7 +75,9 @@ def read_registry(registry_path=None, home=None) -> "dict | None":
         p = _resolve_playgroup_home(home) / "registry.json"
     try:
         raw = p.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
+        # UnicodeDecodeError 是 ValueError 子类而非 OSError：registry 被
+        # 手工损坏/编码错误时同样按「registry 面未命中」返回 None，不上抛
         return None
     try:
         data = json.loads(raw)
@@ -256,8 +258,14 @@ def get_viewer_target(endpoint: str, home=None) -> "dict | None":
     registry = read_registry(home=home)
     if registry is None:
         return None
+    # endpoints 形态守卫：registry 手工编辑可写入标量真值（true/5 等），
+    # 直接迭代抛 TypeError 成 500；与 _public_endpoint 的形态守卫同口径，
+    # 非列表一律按未登记处理（None → 调用方 4xx，不 5xx）
+    endpoints = registry.get("endpoints")
+    if not isinstance(endpoints, list):
+        return None
     viewer = None
-    for ep in registry.get("endpoints") or []:
+    for ep in endpoints:
         if isinstance(ep, dict) and str(ep.get("id") or "") == endpoint:
             viewer = ep.get("viewer")
             break
