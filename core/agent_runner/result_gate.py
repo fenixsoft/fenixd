@@ -1066,7 +1066,9 @@ def _verify_progress_candidate_paths(
       替身无效：其任意属性恒 truthy，`isinstance` 判定才能拦下替身，防
       json.loads(mock.read_text()) 抛 TypeError 逸出）；
     - 按 Path.resolve() 去重（wt_path == project_root / 测试用 tmp_path 同时
-      充当两者），保留**先出现者**。
+      充当两者），保留**先出现者**；resolve() 抛 OSError/RuntimeError（symlink
+      环等，code-review item c62353d9f8b1）时该候选以未解析 path 字符串作
+      去重键兜底，不逸出异常。
 
     返回 (path, location 标签) 序列：worktree 候选恒标 ``"worktree"``；主树
     候选标签由 ``main_label`` 指定（impl-code-review 门一侧是判定模式
@@ -1085,7 +1087,15 @@ def _verify_progress_candidate_paths(
     seen: set = set()
     dedup_candidates: list[tuple[Path, str]] = []
     for path, label in candidates:
-        resolved = path.resolve()
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError):
+            # resolve() 期环境异常兜底（code-review item c62353d9f8b1）：
+            # symlink 环抛 RuntimeError（非 OSError 子类）、stat 期
+            # EACCES/EIO 抛 OSError——去重键回退为未解析 path 字符串、
+            # 候选照常保留，异常不得逸出共享助手（软对账侧
+            # _check_quality_gates_soft 契约 MUST NOT 产生失败终态）。
+            resolved = str(path)
         if resolved in seen:
             continue
         seen.add(resolved)
@@ -1368,10 +1378,21 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
     # 候选收集 + resolve() 去重收进共享助手（code-review item 4325bdfed213，
     # 与 _check_impl_code_review_artifact 同源，防双份手写逻辑单侧漂移）；
     # 告警落库的漂移副本标记（worktree / main-tree）经 main_label 原样保留。
-    candidates = _verify_progress_candidate_paths(
-        spec_name, wt_path, getattr(runner, "project_root", None),
-        "quality-gates.json", main_label="main-tree",
-    )
+    try:
+        candidates = _verify_progress_candidate_paths(
+            spec_name, wt_path, getattr(runner, "project_root", None),
+            "quality-gates.json", main_label="main-tree",
+        )
+    except Exception as e:  # noqa: BLE001
+        # fail-open 兜底（与 _check_host_changes_summary_soft 的整体
+        # except Exception 同口径，code-review item c62353d9f8b1）：候选
+        # 收集/去重自身故障不得击穿本函数「MUST NOT 产生任何失败终态」
+        # 契约，记 WARNING 留痕后按无候选降级放行（「缺载体不校验」）。
+        _logger.warning(
+            "quality-gates 候选路径收集失败（宽松对账，fail-open 放行）: %s: %s",
+            type(e).__name__, e,
+        )
+        return None
     for path, location in candidates:
         try:
             if not path.is_file():

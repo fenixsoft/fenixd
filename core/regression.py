@@ -1347,13 +1347,24 @@ def run_regression(
                         )
                     else:
                         started_ts = parsed_started.timestamp()
+                        # 文件系统时间粒度容差（code-review item 208a541a1fa4）：
+                        # started_at 为带微秒小数秒的 ISO 串，而 st_mtime 的
+                        # 粒度取决于文件系统（ext4/xfs 纳秒；FAT/部分 NFS/CIFS
+                        # 等整秒截断）。整秒粒度上同秒内完成并写出 XML 时
+                        # st_mtime 被截到该秒起点，恒小于带小数秒的 started_ts，
+                        # 会把真实新鲜的结果误判 stale_xml（fail-closed 错误
+                        # 否决合法 run）。容差取 1.0s：恰好覆盖最粗的整秒截断
+                        # （截断损失 <1s）并留少量时钟偏移余量，又远小于测试
+                        # run 实际时长量级——mtime 仍早于 started_ts-1s 的结果
+                        # 不可能出自本次命令，fail-closed 语义保留。
                         stale_reason = (
                             f"陈旧结果 fail-closed（stale_xml）: JUnit XML mtime "
                             f"（{xml_mtime:.3f}）早于本次命令 started_at"
-                            f"（{started_ts:.3f}），不采信非本次执行产出的结果"
+                            f"（{started_ts:.3f}，已扣 1s 文件系统时间粒度容差），"
+                            f"不采信非本次执行产出的结果"
                             f"（按 parse_error 处置）"
                         )
-                        stale = xml_mtime < started_ts
+                        stale = xml_mtime < started_ts - 1.0
                 except OSError as e:
                     stale = True
                     stale_reason = (

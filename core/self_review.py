@@ -2320,6 +2320,13 @@ def _load_existing_with_head_rescue(
 # 的可核实结论）可分辨。
 TODO_ENTRIES_NOT_COLLECTED = "（read_todo 关闭，未收集既有条目）"
 
+# read_todo=true 但 todo.md 实存而读取失败（OSError，瞬时 IO/权限抖动）时的
+# 显式未收集陈述（code-review item 3f3d461588e7）：同样必须与空清单渲染的
+# 「（近3日窗口内无既有条目）」（真收集后的可核实结论）可分辨——读失败
+# （todo.md 可能实存窗口内条目）不得以「窗口无条目」误导回顾 agent 跳过
+# 本轮闭环判定与移除。
+TODO_ENTRIES_READ_FAILED = "（todo.md 读取失败，本轮未收集既有条目）"
+
 
 def render_todo_entries(entries: List[Dict[str, str]]) -> str:
     """把闭环判定条目渲染为 ID 标注清单（注入 self-review prompt 用）。"""
@@ -2506,8 +2513,17 @@ class SelfReviewScheduler:
         todo_entries = TODO_ENTRIES_NOT_COLLECTED
         if sr.get("read_todo"):
             todo_md = self._read_todo()
-            cleanup_entries = self._collect_recent_entries(today)
-            todo_entries = render_todo_entries(cleanup_entries)
+            collected = self._collect_recent_entries(today)
+            if collected is None:
+                # 读失败（item 3f3d461588e7）：注入显式「读取失败未收集」
+                # 陈述而非空窗口结论——读失败时 todo.md 可能实存窗口内条目，
+                # 「近3日窗口内无既有条目」会误导回顾 agent 跳过闭环判定；
+                # 闭环移除清单按空处理（fail-open，不误删）。
+                cleanup_entries = []
+                todo_entries = TODO_ENTRIES_READ_FAILED
+            else:
+                cleanup_entries = collected
+                todo_entries = render_todo_entries(collected)
 
         try:
             result = self.agent_runner.run_self_review(today, daily_summary, todo_md, todo_entries)
@@ -3083,18 +3099,25 @@ class SelfReviewScheduler:
         return [f"- {c}" for c in commits]
 
     def _read_todo(self) -> Optional[str]:
-        """读取 .fenix/todo.md 全文（read_todo=true 时注入 prompt 用）。"""
+        """读取 .fenix/todo.md 全文（read_todo=true 时注入 prompt 用）。
+
+        缺失返回 None（等同无全文可注入）；实存但 OSError 读失败记 WARNING
+        后返回 None（item 3f3d461588e7，静默吞掉异常会让故障不可见）。
+        """
         todo = self.project_root / ".fenix" / "todo.md"
         if not todo.is_file():
             return None
         try:
             return todo.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError as e:
+            self.logger.warning(
+                "self_review", f"todo.md 全文读取失败（本轮不注入全文）: {e}"
+            )
             return None
 
     # ── 闭环移除（自省启动时处理前 CLEANUP_WINDOW_DAYS 天记录） ──
 
-    def _collect_recent_entries(self, today: str) -> List[Dict[str, str]]:
+    def _collect_recent_entries(self, today: str) -> Optional[List[Dict[str, str]]]:
         """收集运行日前 CLEANUP_WINDOW_DAYS 天窗口内的既有条目（闭环判定对象）。
 
         返回 ``[{id, date, section, text}]``：id 形如 ``2026-09-04#失误#2``
@@ -3102,14 +3125,22 @@ class SelfReviewScheduler:
         strip）——移除时按 (日期, 小节, 原文) 三元组匹配，防运行期间文件被
         并发编辑（如 dashboard /api/todo）后按序号错删。「（当日无）」占位
         与窗口外日期节不收集。
+
+        文件不存在返回 ``[]``（确实无条目的可核实结论）；实存但 OSError
+        读失败记 WARNING 后返回 ``None``（item 3f3d461588e7）——调用方须
+        与「真收集为空」区分（prompt 注入显式读取失败陈述，不得渲染空窗口
+        结论），闭环移除清单仍按空处理（fail-open）。
         """
         todo = self.project_root / ".fenix" / "todo.md"
         if not todo.is_file():
             return []
         try:
             text = todo.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return []
+        except OSError as e:
+            self.logger.warning(
+                "self_review", f"todo.md 读取失败（本轮既有条目未收集）: {e}"
+            )
+            return None
         base = datetime.strptime(today, "%Y-%m-%d").date()
         window = {(base - timedelta(days=k)).isoformat() for k in range(1, CLEANUP_WINDOW_DAYS + 1)}
         _preamble, blocks = parse_todo_blocks(text)
