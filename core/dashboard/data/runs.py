@@ -5,12 +5,11 @@ refactor-dashboard-data-module D3 分组：本模块承载 run 记录/事件/成
 
 import hashlib
 import json
-import os
 import re
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import timezone
 from pathlib import Path
 
 # run 产物 agent 类型推断（原 data.py 顶层导入，随 runs 组迁移）
@@ -242,10 +241,10 @@ def _load_run_metric_index(project_root: Path) -> dict:
 # 槽只增不回收——每个被查询过的项目永久占一槽（槽内是整份轮转日志的索引），
 # 项目移除后槽仍保留，多项目长驻 daemon 内存随「历史项目数 × 单轮转日志 run
 # 数」单调增长。超限按槽插入序（=项目首查序）淘汰最旧槽：整槽 del 而非清条目，
-# 下次访问走首扫全量重建即自愈（轮转日志冻结、size 键语义，重建即正确），无
+# 下次访问走首扫全量重建即自愈（轮转日志冻结、size+首块指纹键语义，重建即正确），无
 # 主索引那种「清索引不推进 key 丢增量段」的顾虑；仍在轮询的被淘汰项目仅多一次
 # 全量重扫。
-_ROTATED_METRIC_INDEX: dict = {}  # {str(log_path): {"key": (size,), "index": {run_id: ctx}}}
+_ROTATED_METRIC_INDEX: dict = {}  # {str(log_path): {"key": (size, 首块指纹), "index": {run_id: ctx}}}
 _ROTATED_METRIC_INDEX_MAX_SLOTS = 256
 
 
@@ -254,20 +253,22 @@ def _load_rotated_run_metric_index(project_root: Path) -> dict:
 
     主日志索引只覆盖最近一次轮转之后的行，轮转前收尾的旧 run 终态只在
     .fenixd.log.1（evo-fix-self-review-phantom-failed-samples 2.1）。轮转
-    日志写入后冻结、下次轮转被整体替换，每槽按 size 键增量维护：
-    size 变化（含被新轮转替换）仅重建本槽。槽总数上限
+    日志写入后冻结、下次轮转被整体替换，每槽按 (size, 首块指纹) 键增量
+    维护：键变化（含被新轮转替换；指纹覆盖新旧文件恰好同尺寸的替换盲区，
+    与主索引 _log_head_fingerprint 同款探测口径）仅重建本槽。槽总数上限
     _ROTATED_METRIC_INDEX_MAX_SLOTS，超限按插入序淘汰最旧槽。
 
     并发：与主索引同款，读改写段（定槽 fast path/落账推进 key）经
     _RUN_METRIC_INDEX_LOCK 串行化，扫描 IO 在锁外；落账前 re-stat 复核
-    size 未变再落账（防 stat→open 撞上轮转的键内容错位）。
+    size/首块指纹未变再落账（防 stat→open 撞上轮转的键内容错位）。
     """
     log_path = Path(project_root) / ".fenix" / "logs" / "fenixd.log.1"
     try:
         size = log_path.stat().st_size
     except OSError:
         return {}
-    key = (size,)
+    head_hash = _log_head_fingerprint(log_path)
+    key = (size, head_hash)
     # 段 1（锁内，纯内存）：定槽 + fast path（key 未变直接返回）。与主索引
     # _load_run_metric_index 同款并发口径：落账（换引用推进 key）是非幂等
     # 读改写，经 _RUN_METRIC_INDEX_LOCK 串行化，扫描 IO 留在段 2 锁外。
@@ -284,7 +285,7 @@ def _load_rotated_run_metric_index(project_root: Path) -> dict:
         scanned_ok = True
     except OSError:
         pass
-    # 段 3（锁内）：落账前 re-stat 复核 size 未变——本文件会被下一次轮转整体
+    # 段 3（锁内）：落账前 re-stat 复核 size/首块指纹未变——本文件会被下一次轮转整体
     # 替换，stat→open 竞态可把一轮的扫描结果以另一轮的 size 键落账，此后
     # key 恒命中、陈旧索引要等再下一次轮转才自愈（code-review 95a3f6dcf9d2）。
     # size 已变/文件暂不可见（轮转窗口）则本轮只返回现扫结果不落账，下轮按
@@ -295,7 +296,10 @@ def _load_rotated_run_metric_index(project_root: Path) -> dict:
     # 命中空索引，直到下一次轮转替换文件才自愈；保留旧 key 触发下轮重扫。
     with _RUN_METRIC_INDEX_LOCK:
         try:
-            unchanged = log_path.stat().st_size == size
+            unchanged = (
+                log_path.stat().st_size == size
+                and _log_head_fingerprint(log_path) == head_hash
+            )
         except OSError:
             unchanged = False
         if unchanged and scanned_ok:
