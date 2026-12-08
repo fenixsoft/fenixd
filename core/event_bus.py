@@ -1609,8 +1609,11 @@ class EventBus:
           ``_build_known_snapshot`` 写）才放行收敛——持续性收缩（人工批量
           归档过半等）在第二轮读数持平时确认，残缺写窗口内逐轮增长的读数
           与拦截轮读数不相等、始终拦截。
-        - 冷启动旁路：``snapshot_size`` 为 0（无既有快照可保）或读数锚为 0
-          （尚无非空读）时不判收缩，读数即真相（b5a3c198c9c3 同口径）。
+        - 冷启动旁路：``snapshot_size`` 为 0（无既有快照可保）时不判收缩，
+          读数即真相（b5a3c198c9c3 同口径）。对照锚并入快照规模后不再单设
+          「读数锚为 0」旁路——快照非空而读数锚尚为 0 的轮次同样须受守卫
+          保护，否则首轮残缺读直接重写快照（回归用例
+          test_two_different_partial_reads_then_recovery_keeps_snapshot 钉住）。
 
         返回 True 表示本轮读数疑似残缺收缩，调用方应跳过重写/重建并保留
         既有状态待下一轮确认。
@@ -1618,7 +1621,6 @@ class EventBus:
         authority = max(self._last_read_specs_count, snapshot_size)
         return (
             bool(snapshot_size)
-            and bool(self._last_read_specs_count)
             and current_count * 2 < authority
             and self._shrink_pending_count != current_count
         )

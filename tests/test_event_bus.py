@@ -758,8 +758,9 @@ class TestShrinkGuardConsecutivePartialReads(unittest.TestCase):
         snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
         self.assertEqual(len(snap), 40)
         self.assertIsNone(bus._shrink_pending_count)
-        # 收敛后稳态读数不再触发守卫。
-        snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
+        # 收敛后稳态读数不再触发守卫（真实调用序传已收敛的快照——
+        # _dispatch_changes 以当前 _known_specs 为 prev_known）。
+        snap = bus._build_known_snapshot(self._specs(40), dict(snap))
         self.assertEqual(len(snap), 40)
 
     def test_wake_list_survives_second_different_partial_read(self):
