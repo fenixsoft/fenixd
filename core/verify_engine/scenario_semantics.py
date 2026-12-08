@@ -718,6 +718,21 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
             return guard or (NEUTRAL, "请求仅宿主/端口重绑定（路径等价）")
         return RELAX, "请求端点路径变更未经证明收紧"
     if "target" in old or "target" in new:
+        # cli run 步骤携带 extraneous target（词表不拒步骤多余字段，
+        # TestStep.target 对全部 kind 原样落库）：本分支先于下方 run 分支
+        # 生效，探针本体（command/stdin/value/env）若不在此核对，会被选择
+        # 器中性 /「目标未变」出口整体遮蔽成中性、证明器判 pass，run 分支
+        # 的探针核验被绕过（宁误拒不误放）——与 run 分支同判据镜像，在
+        # 两处中性出口前核验，relax 出账。
+        run_probe_note = None
+        if action == "run":
+            if old.get("command") != new.get("command"):
+                run_probe_note = "探针命令变更未经证明收紧"
+            elif old.get("stdin") != new.get("stdin") \
+                    or old.get("value") != new.get("value") \
+                    or (old.get("env") or {}) != (new.get("env") or {}):
+                run_probe_note = ("探针脚本/执行前提（stdin/value/env）"
+                                  "改写未经证明收紧")
         if old.get("target") != new.get("target"):
             cls, note = _compare_selector(str(old.get("target") or ""),
                                           str(new.get("target") or ""))
@@ -726,9 +741,13 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
             # 对话框处理意图）与 dialog/click 的 prompt_text（提交文本）
             # 改写时 relax 优先于选择器 neutral 出账，防 target 改写到
             # 恰好判中性时遮蔽载荷改写绕过机械门。
+            if cls == NEUTRAL and run_probe_note:
+                return RELAX, run_probe_note
             if cls == NEUTRAL and _payload_drift(action, old, new):
                 return RELAX, "载荷（value/prompt_text）改写未经证明收紧"
             return cls, note
+        if run_probe_note:
+            return RELAX, run_probe_note
         # value 承载载荷本体的动作（type/select 键入内容——向确认输入框
         # 键入项目名/确认文案等副作用载荷、mock_api 模拟响应体、dialog
         # 对话框处理意图）与 dialog/click 的 prompt_text（window.prompt

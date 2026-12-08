@@ -891,6 +891,15 @@ class VisualDiffer:
                 entry = streaks.get(scenario_id)
                 if not isinstance(entry, dict):
                     entry = {"count": 0, "suspicious": False, "ssims": []}
+                # 脏 suspicious 容错（code-review item a8c71a93a7b4）：侧车被
+                # 手改/历史写手写成 "false"/0/"0" 等非布尔真值时，
+                # `not entry.get("suspicious")` 恒为 False，newly_suspicious
+                # 永不置位，_mark_suspicious/_alert_suspicious 被永久静默
+                # （连续 diff_detected 的污染基线不再告警）。口径与下方
+                # count/ssims 的脏值容错一致：仅接受 True/False，其余按
+                # False 归一后再参与判定与写回。
+                if not isinstance(entry.get("suspicious"), bool):
+                    entry["suspicious"] = False
                 # 脏 count 容错（code-review item c106c112a806）：侧车仅校验
                 # 顶层 dict，条目内 count 可能为 null/非数值（历史写手/手改），
                 # 与 _settle_timeout_ms/_retake_max 同惯例回退 0，防脏值击穿对比
@@ -927,9 +936,14 @@ class VisualDiffer:
                 # DOM 有真实失败：该轮不累计，计数清零；已标记的 suspicious
                 # 保留待人工（仅在 SSIM 恢复时撤除，见下方 pass/warning 分支）
                 prev = streaks.get(scenario_id)
+                prev_suspicious = (
+                    prev.get("suspicious") if isinstance(prev, dict) else None
+                )
+                # 脏 suspicious 同款严格布尔归一（code-review item
+                # a8c71a93a7b4）：非布尔真值不原样继承保留
                 streaks[scenario_id] = {
                     "count": 0,
-                    "suspicious": bool(isinstance(prev, dict) and prev.get("suspicious")),
+                    "suspicious": prev_suspicious is True,
                     "ssims": [],
                 }
         elif status in ("pass", "warning"):

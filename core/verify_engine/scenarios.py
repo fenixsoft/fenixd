@@ -2064,6 +2064,57 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
                         f"场景'{scenario.id}'断言{i}: 类型 'sse_event_count' 的 min "
                         f"须为正整数（事件数下限），收到 {raw_min!r}"
                     )
+        # status_code / latency_under expected 形态验收（code-review item
+        # 854b4d90016e）：单源表对两者 expected 仅登记 include_zero 存在性，
+        # "abc"/200.0/true 等不可整型形态均能过验收，白烧一整轮验证后才在
+        # 运行期 _assert_status_code 的 invalid_expected / _assert_latency_under
+        # 的 limit=None 分支以确定性配置失败收场——与同函数 no_overlap
+        # threshold、element_count、sse_event_count 已确立的「坏档验收期
+        # 前移」同口径（运行期均有定向 error）。判据逐字镜像运行层，缺失/
+        # 空串已由上方必填检查报告，此处不重复报错。
+        elif a.type == "status_code":
+            raw = a.expected
+            if raw not in ("", None):
+                # _numeric 同款归一（int(str().strip())）：200.0 float 经
+                # str 转 "200.0" 归一失败原值保留，与运行层 invalid_expected
+                # 同判非法（bool 经 str 转 "True" 同样归一失败）
+                try:
+                    norm = int(str(raw).strip())
+                except (TypeError, ValueError):
+                    norm = raw
+                if not isinstance(norm, int) or isinstance(norm, bool):
+                    errors.append(
+                        f"场景'{scenario.id}'断言{i}: 类型 'status_code' 的 expected "
+                        f"须为整型状态码（不支持通配形态），收到 {raw!r}"
+                    )
+        elif a.type == "latency_under":
+            raw = a.expected
+            if raw not in ("", None):
+                # bool 显式排除（int 子类否则被静默折算成 1 毫秒上限，口径
+                # 同 sse_event_count 的 min）；数字串运行层经 int() 合法消费
+                # 故不收紧；非整数值 float 的 int() 截断会静默放宽上限，
+                # 与运行层同款拒绝（整数值 float 放行）；<=0 上限对非负
+                # latency_ms 恒假，与运行层 non_positive_limit 同款拦截。
+                if isinstance(raw, bool):
+                    problem = "非数字（毫秒），无法与延迟上限对比"
+                else:
+                    try:
+                        limit = int(raw)
+                    except (TypeError, ValueError):
+                        problem = "非数字（毫秒），无法与延迟上限对比"
+                    else:
+                        if isinstance(raw, float) and limit != raw:
+                            problem = ("须为整数毫秒（延迟上限），"
+                                       "非整数值浮点会被 int() 截断放宽上限")
+                        elif limit <= 0:
+                            problem = "须为正整数毫秒（延迟上限）"
+                        else:
+                            problem = None
+                if problem:
+                    errors.append(
+                        f"场景'{scenario.id}'断言{i}: 类型 'latency_under' 的 expected "
+                        f"{problem}，收到 {raw!r}"
+                    )
     return errors
 
 
