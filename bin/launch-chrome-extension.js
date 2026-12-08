@@ -17,14 +17,22 @@
  *   --output <path>       输出 JSON 文件路径 (默认: stdout)
  *   --detect <spec-dir>   仅检测 SPEC 是否需要 Tier 2 验证后退出，不启动浏览器
  *
- * 输出 JSON:
+ * 输出 JSON（与 launchChromeExtension 返回的 result 单源同步，异常路径为 catch 分支形态）:
  *   {
  *     "success": true/false,
- *     "extensionLoaded": true/false/null,  // null = 超时收卷且一条 UI 测试都未跑，扩展加载未经任何验证（不确定态，非 false）
+ *     "extensionLoaded": true/false/null,  // null = 扩展加载未经任何验证的不确定态（非 false）：
+ *                                          //   成功路径 = 超时收卷且一条 UI 测试都未跑；
+ *                                          //   异常路径 = 浏览器已启动后才发生的采集/测试异常
+ *                                          //   （浏览器未启动成功的异常才断言 false）
+ *     "extensionId": "<扩展 ID，异常路径为 null>",
+ *     "manifestPath": "<manifest.json 路径>",
+ *     "userDataDir": "<--debug 时保留的 Chromium profile 路径，否则 null；异常路径无此字段>",
  *     "networkLog": [...],
  *     "anomalies": [...],
+ *     "uiTests": [...],  // UI 用例明细，每项含 status: pass/fail/error；fail/error 计入 success 判定
  *     "duration": <ms>,
  *     "timedOut": true/false,
+ *     "summary": {...},  // 分档统计：anomalies 按 severity 分档 + uiTestFailures 等 UI 用例汇总
  *     "error": "<message if success=false>"
  *   }
  */
