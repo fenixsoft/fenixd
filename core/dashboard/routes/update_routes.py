@@ -59,10 +59,23 @@ class H18UpdateRoutesMixin:
             })
             return
         self._json({"checked": True, **st,
-                    "apply_stale": self._apply_running_stale(st.get("apply") or {}),
+                    "apply_stale": self._apply_running_stale(
+                        self._apply_segment(st)),
                     "progress": self._read_download_progress(
-                        st.get("apply") or {}, PROGRESS_PATH, _json),
+                        self._apply_segment(st), PROGRESS_PATH, _json),
                     "enabled": enabled})
+
+    @staticmethod
+    def _apply_segment(st) -> dict:
+        """status.apply 段类型归一（code-review item 9c8369085a4f）。
+
+        status.json 为外部可写共享状态，read_status 只保证顶层是 dict；
+        手工编辑出合法 JSON 但 apply 为字符串/列表时，对其 .get 会
+        AttributeError 兜成不透明 500——非 dict 一律按空段降级（与「数据
+        源损坏降级 / 固定文案」容错口径一致）。
+        """
+        seg = (st or {}).get("apply")
+        return seg if isinstance(seg, dict) else {}
 
     @staticmethod
     def _apply_running_stale(apply_state: dict) -> bool:
@@ -236,7 +249,7 @@ class H18UpdateRoutesMixin:
         from core.self_update import read_status
 
         st = read_status()
-        apply_state = (st or {}).get("apply") or {}
+        apply_state = self._apply_segment(st)
         if apply_state.get("phase") in ("queued", "running"):
             self._coded_error(409, "更新编排进行中，挂接请在编排结束后重试",
                               "update-locked")
@@ -249,7 +262,7 @@ class H18UpdateRoutesMixin:
         # 两端点会并发操作服务停起/安装面。复核不过回同一 409 形态，竞态
         # 窗口收敛到复核读与挂接执行之间（与 dismiss 的残余窗口同源；
         # 编排互斥由 apply.lock 既有锁面承担）。
-        cur = ((read_status() or {}).get("apply") or {}).get("phase")
+        cur = self._apply_segment(read_status()).get("phase")
         if cur in ("queued", "running"):
             self._coded_error(409, "更新编排进行中，挂接请在编排结束后重试",
                               "update-locked")
@@ -287,7 +300,7 @@ class H18UpdateRoutesMixin:
         from core.self_update import mark_apply_phase, read_status
 
         st = read_status() or {}
-        phase = (st.get("apply") or {}).get("phase")
+        phase = self._apply_segment(st).get("phase")
         if phase not in ("success", "failed"):
             self._json({"ok": True, "dismissed": False})
             return
@@ -296,7 +309,7 @@ class H18UpdateRoutesMixin:
         # 放弃本次清卡——apply 段是整段覆盖写，无条件置 idle 会把在飞编排
         # 相位抹掉。复核不过回既有 dismissed=False 形态（幂等语义不变），
         # 竞态窗口收敛到复核读与 mark_apply_phase 落盘之间。
-        cur = ((read_status() or {}).get("apply") or {}).get("phase")
+        cur = self._apply_segment(read_status()).get("phase")
         if cur not in ("success", "failed"):
             self._json({"ok": True, "dismissed": False})
             return

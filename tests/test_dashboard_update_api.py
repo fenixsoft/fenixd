@@ -90,6 +90,16 @@ class TestUpdateStatusRoute:
         assert body["framework"]["update_available"] is True
         assert body["plugins"]["local_version"] == "v0.1.2"
 
+    def test_malformed_apply_segment_degrades(self, server_fx, update_env):
+        # code-review item 9c8369085a4f：apply 段为合法 JSON 非对象（手工
+        # 编辑产物）时按空段降级，不再 AttributeError 兜成不透明 500
+        _, srv = server_fx
+        _write_status(update_env, {"checked": True, "apply": "running"})
+        status, body = srv.get("/api/update/status")
+        assert status == 200
+        assert body["apply_stale"] is False
+        assert body["progress"] is None
+
 
 class TestUpdateCheckRoute:
     def test_check_success(self, server_fx, update_env, monkeypatch):

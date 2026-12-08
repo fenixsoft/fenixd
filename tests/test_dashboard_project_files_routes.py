@@ -152,3 +152,22 @@ class TestProjectFilesServing:
         status, headers, _ = srv.get_ex("/files/ws-a/mydeck/index.html")
         assert status == 200
         assert "no-store" in headers.get("Cache-Control", "")
+
+    def test_fenix_internal_files_not_served(self, ws_srv):
+        # code-review item dba6c30c98f2（security）：.fenix/ 下内部 JSON 状态
+        # （admin_alerts / feedback.json 等）不经本通道读出——以 . 开头的
+        # 隐藏路径段一律拒绝，与 /proto/ 通道对 feedback.json 的设防同口径
+        root, srv = ws_srv
+        (root / ".fenix" / "prototypes" / "s1").mkdir(parents=True, exist_ok=True)
+        (root / ".fenix" / "admin_alerts.json").write_text(
+            '{"secret": 1}', encoding="utf-8")
+        (root / ".fenix" / "prototypes" / "s1" / "feedback.json").write_text(
+            '{"anchor": 1}', encoding="utf-8")
+        assert srv.get(
+            "/files/ws-a/.fenix/admin_alerts.json", raw=True)[0] in (403, 404)
+        assert srv.get(
+            "/files/ws-a/.fenix/prototypes/s1/feedback.json",
+            raw=True)[0] in (403, 404)
+        # URL 编码的隐藏段（%2E = .）同样拒绝
+        assert srv.get(
+            "/files/ws-a/%2Efenix/admin_alerts.json", raw=True)[0] in (403, 404)
