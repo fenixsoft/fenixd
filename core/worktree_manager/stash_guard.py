@@ -1697,6 +1697,11 @@ class G6StashGuardMixin:
                     str(self.project_root),
                     "diff",
                     "--name-only",
+                    # --no-renames（item df2d006abcc1，对照 mergeback
+                    # _backup_untracked_spec_files 同口径）：缺省 rename 检测下
+                    # rename 到 ignored 草稿名的路径记为 R 而非 A，purge 会静默
+                    # 跳过该 victims 候选。
+                    "--no-renames",
                     "--diff-filter=A",
                     f"{old_head}..HEAD",
                 ],
