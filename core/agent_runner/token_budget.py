@@ -137,8 +137,14 @@ class TokenAccountant:
         # 随每轮累加永久滞留。比照 session.py _extract_usage_info 的负值钳制
         # （c105598101d1）与 _check_token_budget 配置侧负数处置
         # （d988dcfea775）：数值分项为负按缺失处理回 0 并记 warning 后重算
-        # 总量；非数值负形态（如 "-100" 字符串经 _to_int 仍得负）由下方总量
-        # 负值守卫兜底跳过本轮累计。
+        # 总量。code-review item 1dcb6ff9c1ae：负值识别在原数值形态之外，把
+        # "-100" 等可解析负字符串一并纳入（_to_int("-100") == -100）——原仅
+        # isinstance((int, float)) 识别时该形态穿透分项钳制，混合正负分项下
+        # 总量仍为正、下方总量负值守卫放行，负字符串经缓存分项 _to_int 裸值
+        # 相加把 _cache_read_tokens/_cache_creation_tokens 累计拉负且无留痕，
+        # 缓存命中率展示失真；解析失败（非法字符串、-inf/负超大 float 的
+        # OverflowError）回 0 不 <0，非法/缺失不计入，非可解析负 float 仍由
+        # 原数值分支兜住钳 0。
         _neg_fields = [
             field
             for field in (
@@ -147,9 +153,12 @@ class TokenAccountant:
                 "cache_read_input_tokens",
                 "output_tokens",
             )
-            if isinstance(usage_info.get(field, 0), (int, float))
-            and not isinstance(usage_info.get(field, 0), bool)
-            and usage_info.get(field, 0) < 0
+            if _to_int(usage_info.get(field, 0)) < 0
+            or (
+                isinstance(usage_info.get(field, 0), (int, float))
+                and not isinstance(usage_info.get(field, 0), bool)
+                and usage_info.get(field, 0) < 0
+            )
         ]
         if _neg_fields:
             self._pm.logger.warning(
@@ -181,9 +190,9 @@ class TokenAccountant:
             )
             return
 
-        # code-review item a2edbf09f39c：负总量兜底（非数值负形态如 "-100"
-        # 字符串经 _to_int 仍得负、或分项钳制后的混合路径）——与上方超大值
-        # 钳制同款「记 warning 后跳过本轮累计」口径，负值不入 STATE。
+        # code-review item a2edbf09f39c：负总量兜底——与上方超大值钳制同款
+        # 「记 warning 后跳过本轮累计」口径，负值不入 STATE。可解析负字符串
+        # 形态已由上方分项负值识别钳 0（1dcb6ff9c1ae），本守卫退化为纯纵深。
         if tokens_in < 0 or tokens_out < 0:
             self._pm.logger.warning(
                 "agent_runner",
@@ -285,7 +294,19 @@ class TokenAccountant:
                 "_tokens_in": new_in,
                 "_tokens_out": new_out,
             }
-            if abs(new_cache_read) <= sys.float_info.max:
+            # code-review item 1dcb6ff9c1ae：分项累计 <0 时（上方分项负值识别
+            # 覆盖同字段、_neg_prev 自愈钳制既有值后理论不可达）仍独立守卫，
+            # 不依赖「分项 ⊆ 负值识别清单」的包含关系（比照下方超大值钳制
+            # 9890bca7e211 的独立钳制思路）：记 warning 后跳过该分项累计
+            # （键不进 updates），与既有负值/超大值处置口径对齐。
+            if new_cache_read < 0:
+                self._pm.logger.warning(
+                    "agent_runner",
+                    f"token 缓存分项累计值负值畸形 '{spec_name}'"
+                    f"（_cache_read_tokens 累计={new_cache_read!r}），"
+                    f"跳过该分项累计",
+                )
+            elif abs(new_cache_read) <= sys.float_info.max:
                 updates["_cache_read_tokens"] = new_cache_read
             else:
                 self._pm.logger.warning(
@@ -294,7 +315,14 @@ class TokenAccountant:
                     f"'{spec_name}'（_cache_read_tokens 累计={new_cache_read!r}），"
                     f"跳过该分项累计",
                 )
-            if abs(new_cache_creation) <= sys.float_info.max:
+            if new_cache_creation < 0:
+                self._pm.logger.warning(
+                    "agent_runner",
+                    f"token 缓存分项累计值负值畸形 '{spec_name}'"
+                    f"（_cache_creation_tokens 累计={new_cache_creation!r}），"
+                    f"跳过该分项累计",
+                )
+            elif abs(new_cache_creation) <= sys.float_info.max:
                 updates["_cache_creation_tokens"] = new_cache_creation
             else:
                 self._pm.logger.warning(

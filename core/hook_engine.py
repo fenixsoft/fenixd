@@ -597,6 +597,15 @@ def validate_hooks_config(config: dict) -> Optional[str]:
     """校验配置 hooks 段全部条目（tasks 1.1 / 4.2 共用）。
 
     违规返回首个错误描述；合法返回 None。忽略非 dict 的段落结构（视为空）。
+
+    id 唯一性（code-review item c20b3cbef050）：global 全段、specs 每 spec
+    列表内分别查重——执行期 _find_live_hook 按 id 遍历候选返回首个匹配项，
+    同作用域内重复 id 的后续条目 action/paths/message 永不执行（两线程重叠时
+    还会被 _inflight_begin 按裸 id 去重记 skipped），用户复制条目忘记改 id
+    时配置被静默忽略；故在保存期显式拒绝。跨作用域（global 与 spec 列表、
+    不同 spec 列表之间）同 id 合法：_find_live_hook 按作用域各自寻址互不干扰。
+    仅非空字符串 id 参与查重（缺省/None 及空串在执行期均按无 id 处理、不经
+    id 寻址，可多条并存；其余非字符串类型已由 validate_hook_entry 拦截）。
     """
     hooks = config.get("hooks")
     if hooks is None:
@@ -606,20 +615,28 @@ def validate_hooks_config(config: dict) -> Optional[str]:
     globals_ = hooks.get("global")
     if globals_ is not None and not isinstance(globals_, list):
         return "hooks.global 必须为列表"
+    seen_global_ids: Dict[str, int] = {}
     for idx, h in enumerate(globals_ or []):
         err = validate_hook_entry(h)
         if err:
             return f"hooks.global[{idx}] {err}"
+        dup = _dup_hook_id_error(h, "hooks.global", idx, seen_global_ids)
+        if dup:
+            return dup
     specs = hooks.get("specs")
     if specs is not None and not isinstance(specs, dict):
         return "hooks.specs 必须为对象（spec 名 → hook 列表）"
     for spec_name, hook_list in (specs or {}).items():
         if not isinstance(hook_list, list):
             return f"hooks.specs.{spec_name} 必须为列表"
+        seen_spec_ids: Dict[str, int] = {}
         for idx, h in enumerate(hook_list):
             err = validate_hook_entry(h)
             if err:
                 return f"hooks.specs.{spec_name}[{idx}] {err}"
+            dup = _dup_hook_id_error(h, f"hooks.specs.{spec_name}", idx, seen_spec_ids)
+            if dup:
+                return dup
             # spec 级订阅伪事件 all-done 判非法（code-review item 354176967a91）：
             # validate_hook_entry 不感知作用域（all-done 在 VALID_EVENTS 中供
             # global 段校验），而 match_hooks 对 all-done 提前返回、只查 global
@@ -630,6 +647,31 @@ def validate_hooks_config(config: dict) -> Optional[str]:
                     f"hooks.specs.{spec_name}[{idx}] events 含伪事件 all-done"
                     f"（all-done 仅全局作用域生效，请订阅至 hooks.global）"
                 )
+    return None
+
+
+def _dup_hook_id_error(
+    h: dict, prefix: str, idx: int, seen: Dict[str, int]
+) -> Optional[str]:
+    """同作用域列表内 hook id 重复检测（code-review item c20b3cbef050）。
+
+    seen 为「已登记 id → 首现下标」映射，由调用方按作用域各自持有（global
+    全段、specs 每 spec 列表分别建，跨作用域同 id 合法）。h 必为已通过
+    validate_hook_entry 的 dict（id 为字符串或 None）；None/空串按无 id 处理
+    （执行期 _find_live_hook 对 falsy id 直接返回 None、走 matched_cfg 执行，
+    不存在遮蔽，故不参与查重）。重复时返回含首现下标的错误描述并即拒，合法
+    时登记 id、返回 None。
+    """
+    hook_id = h.get("id")
+    if not hook_id:
+        return None
+    first_idx = seen.get(hook_id)
+    if first_idx is not None:
+        return (
+            f"{prefix}[{idx}] id 重复: {hook_id!r}"
+            f"（与 {prefix}[{first_idx}] 重复，执行期按 id 仅取首条、本条永不执行，请改用其他 id）"
+        )
+    seen[hook_id] = idx
     return None
 
 
@@ -858,7 +900,14 @@ class HookEngine:
         段级形态损坏（code-review item 72f28ce36fe1）：hooks.global 非列表 /
         hooks.specs 非对象在 match_hooks 同样被整段按空处理、蒸发面比条目级更大，
         一并记 failure 审计（validate_hooks_config 只覆盖 dashboard 保存路径，
-        手改文件不经过该闸门）。枚举基于原始 self.config 的 hooks 段而非
+        手改文件不经过该闸门）。
+
+        id 重复暴露（code-review item c20b3cbef050）：validate_hooks_config 已
+        在保存期拒绝同作用域列表内重复 id，但直改 config.yaml 不经该闸门——
+        重复 id 条目 events 合法、能被 match_hooks 投递成执行线程，却因
+        _find_live_hook 按 id 只取首条而永不执行（两线程重叠时还被在飞去重按
+        裸 id 记 skipped），同样静默蒸发；按同一定位/去重机制记 failure 留痕
+        （仅非空字符串 id 参与查重，口径对齐 _dup_hook_id_error）。枚举基于原始 self.config 的 hooks 段而非
         hook_config 注入视图（code-review item f28092ccd3bf）：注入会把内置条目
         插到 global[0]，按注入后视图编号会使定位符相对 config.yaml 偏移一位、
         去重键随之漂移（用户在坏条目前插入合法条目即重复落审计）；注入条目恒为
@@ -875,6 +924,37 @@ class HookEngine:
         # isinstance 守卫对齐 hook_config：config/hooks 段非 dict 时视为无配置
         hooks = self.config.get("hooks") if isinstance(self.config, dict) else None
         malformed: List[Tuple[str, str, str]] = []  # (scope, 条目定位, 条目指纹)
+        dup_reasons: Dict[str, str] = {}  # 条目定位 → id 重复文案（code-review c20b3cbef050）
+
+        def _collect_dup_id_entries(
+            entries: Any, scope: str, prefix: str
+        ) -> Tuple[List[Tuple[str, str, str]], Dict[str, str]]:
+            """同列表内非空字符串 id 重复的条目收集（item c20b3cbef050 补充）。
+
+            仅非空字符串 id 参与查重（None/空串执行期按无 id 处理、互不遮蔽；
+            非字符串 id 由 validate_hook_entry 在执行链按配置非法拦截）；首条
+            之外的同 id 条目按定位记 failure，文案含首现下标。
+            """
+            out: List[Tuple[str, str, str]] = []
+            reasons: Dict[str, str] = {}
+            seen: Dict[str, int] = {}
+            for idx, h in enumerate(entries or []):
+                if not isinstance(h, dict):
+                    continue
+                hid = h.get("id")
+                if not isinstance(hid, str) or not hid:
+                    continue
+                if hid in seen:
+                    where = f"{prefix}[{idx}]"
+                    out.append((scope, where, _truncate(repr(h), 512)))
+                    reasons[where] = (
+                        f"id 重复: {hid!r}"
+                        f"（与 {prefix}[{seen[hid]}] 重复，执行期按 id 仅取首条、本条永不执行）"
+                    )
+                else:
+                    seen[hid] = idx
+            return out, reasons
+
         g = hooks.get("global") if isinstance(hooks, dict) else None
         if g is not None and not isinstance(g, list):
             # 段级：非列表 global 被按空处理、整段未执行，补审计留痕
@@ -885,6 +965,9 @@ class HookEngine:
                 for idx, h in enumerate(g or [])
                 if not isinstance(h, dict)
             )
+            dup_entries, dup_rs = _collect_dup_id_entries(g, "global", "hooks.global")
+            malformed.extend(dup_entries)
+            dup_reasons.update(dup_rs)
         specs = hooks.get("specs") if isinstance(hooks, dict) else None
         if specs is not None and not isinstance(specs, dict):
             # 段级：非对象 specs 被按空处理、整段未执行，补审计留痕
@@ -905,6 +988,11 @@ class HookEngine:
                     for idx, h in enumerate(lst)
                     if not isinstance(h, dict)
                 )
+                dup_entries, dup_rs = _collect_dup_id_entries(
+                    lst, "spec", f"hooks.specs.{name}"
+                )
+                malformed.extend(dup_entries)
+                dup_reasons.update(dup_rs)
         for scope, where, fingerprint in malformed:
             key = (scope, where)
             if self._malformed_hook_audited.get(key) == fingerprint:
@@ -923,6 +1011,10 @@ class HookEngine:
                 # 值级形态（code-review item bcb37ab638ff）：hooks.specs.<name>
                 # 非列表（无下标定位符），文案口径对齐 validate_hooks_config
                 section_reason = "必须为列表（非列表值不参与匹配，未执行）"
+            if section_reason is None:
+                # id 重复（code-review item c20b3cbef050）：定位符收在
+                # dup_reasons，文案由收集处按首现下标生成
+                section_reason = dup_reasons.get(where)
             detail = (
                 f"hook 配置非法（不执行）: {where} {section_reason}"
                 if section_reason
@@ -1865,14 +1957,21 @@ class HookEngine:
         event 字段恒取 to_status（事件源即状态迁移的新状态，伪事件 all-done
         也以 to_status 传入），二者恒等故不设独立 event 参数。
         """
+        # hook_id/action 归一为字符串（code-review item 485d8238e068）：二者原样
+        # 取自配置，手改 config.yaml 把 id 写成无引号日期（safe_load 解析为
+        # datetime.date）等非字符串时，validate_hook_entry 的「配置非法」failure
+        # 审计先在此处 json.dumps 抛 TypeError（非 OSError）——首次抛出穿到
+        # _execute_one 通用兜底后以同一值二次调 _audit 再抛、被其内层 except 吞掉，
+        # failure 审计与告警双双静默蒸发；非法配置恰是最需要留痕的场景，故在
+        # 组装处归一。缺省 None 保持 None（无 id 手写 hook 的既有审计口径）。
         rec = {
             "ts": _utcnow_iso(),
             "spec": spec,
             "event": to_status,
             "from_status": from_status,
             "to_status": to_status,
-            "hook_id": hook_id,
-            "action": action,
+            "hook_id": str(hook_id) if hook_id is not None else None,
+            "action": str(action) if action is not None else None,
             "scope": scope,
             "status": status,
             "detail": _truncate(detail),
@@ -1890,14 +1989,19 @@ class HookEngine:
                     flock_exclusive(lf)
                     try:
                         with path.open("a", encoding="utf-8") as f:
-                            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                            # default=str 兜底其余字段的不可序列化值（上溯归一已
+                            # 覆盖 hook_id/action，此处为防御性双保险，同 item
+                            # 485d8238e068）；TypeError 与 OSError 并入同一捕获
+                            # 面——审计失败只降级为 error 日志，绝不穿出执行链
+                            # 使 failure 留痕/告警静默蒸发
+                            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
                             f.flush()
                             # 与 DisputeAuditStore/_trim_unlocked 落盘口径统一：
                             # SIGKILL/掉电时最新一条审计行不因页缓存未刷而丢失
                             os.fsync(f.fileno())
                     finally:
                         flock_release(lf)
-        except OSError as e:
+        except (OSError, TypeError) as e:
             self._log_error(f"审计写入失败: {e}")
 
     def _alert_failure(self, spec: str, event: str, action: str, scope: str, detail: str) -> None:
