@@ -1320,6 +1320,11 @@ class H0BaseMixin:
                     # 伺服（须先于 SPA fallback——无扩展名原型路径不得被
                     # 前端路由接管）
                     self._serve_prototype(path)
+                elif path.startswith("/files/"):
+                    # add-project-files-serving：已注册工作区根直射
+                    # （fenix-ppt 等「工作区即产物」场景；同须先于 SPA
+                    # fallback）
+                    self._serve_project_file(path)
                 elif path.startswith("/uidebug"):
                     # add-fenix-ui-debug：任意 URL 界面调试批注（wrapper 页 /
                     # 反向代理 / 批注器资产；同须先于 SPA fallback）

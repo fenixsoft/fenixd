@@ -278,6 +278,72 @@ class H10StaticRoutesMixin:
         # 时浏览器行为未定义，曾致旧原型驻留磁盘缓存（frp 链路尤甚）
         self._send_file(target, ctype, cache="no-store, max-age=0")
 
+    def _serve_project_file(self, path: str):
+        # GET /files/<project>/<relpath>（add-project-files-serving）：
+        # 把**已注册工作区根**直接映射到 URL 路径段，伺服工作区内任意
+        # 白名单后缀文件。与 /proto/ 的区别：不限定在 .fenix/prototypes/
+        # 下，页面相对引用（如 deck 的 ../assets/）按工作区根解析，无需
+        # 改写。服务于 fenix-ppt 这类「工作区即产物」的场景（deck 直接
+        # 伺服源目录，不做暂存副本）。
+        # 防护口径镜像 _serve_prototype：项目段校验 → 项目须注册且目录
+        # 存在 → resolve + 包含检查（跟随 symlink，越界 403）→ NUL 拒绝
+        # → 后缀白名单（源码/密钥/可执行不经本通道外泄）→ no-store。
+        parts = path.split("/")
+        # ['', 'files', project, relpath...]（relpath 允许为空：目录形态）
+        if len(parts) < 4:
+            self._error(404, "Not Found")
+            return
+        project_name = urllib.parse.unquote(parts[2])
+        if not spec_segment_safe(project_name):
+            self._error(403, "Forbidden")
+            return
+        rel_part = urllib.parse.unquote("/".join(parts[3:]))
+        if "\x00" in rel_part:
+            self._error(403, "Forbidden")
+            return
+
+        project = self.server.project_by_name(project_name)
+        if project is None or not project.get("exists"):
+            self._error(404, "project not found")
+            return
+        root = Path(project["path"]).resolve()
+        if rel_part:
+            target = (root / rel_part).resolve()
+        else:
+            target = root
+        # 纵深防御：解码还原的「..」、绝对段、symlink 搬迁均在此兜住
+        if not target.is_relative_to(root):
+            self._error(403, "Forbidden")
+            return
+        if target.is_dir():
+            if not path.endswith("/"):
+                # 目录形态无尾斜杠 → 301 补斜杠：页面相对资源以文档 URL
+                # 为基解析，缺尾斜杠会落到上级目录；query 原样携带
+                raw, sep, query = self.path.partition("?")
+                self._mark_response_started()
+                self.send_response(301)
+                self.send_header("Location", raw + "/" + (sep + query if sep else ""))
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            target = (target / "index.html").resolve()
+            # 目录分支拼接 index.html 后重做包含检查（同 _serve_prototype：
+            # index.html 可以是指向根外的 symlink）
+            if not target.is_relative_to(root):
+                self._error(403, "Forbidden")
+                return
+        if not target.is_file():
+            self._error(404, "Not Found")
+            return
+        ctype = PROTOTYPE_FILE_TYPES.get(target.suffix.lower())
+        if ctype is None:
+            # 后缀白名单：工作区内含源码/配置/密钥类文件，不经本通道外泄
+            # （404 与「文件不存在」不可区分）
+            self._error(404, "Not Found")
+            return
+        self._send_file(target, ctype, cache="no-store, max-age=0")
+
     def _api_proto_feedback(self, project_name: str, spec: str,
                             query: dict) -> None:
         # POST /api/proto/<project>/<spec>/feedback（add-proto-dashboard-
