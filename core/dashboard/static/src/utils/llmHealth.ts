@@ -29,15 +29,24 @@ export interface ResolveHealthCheckOptions {
   roleModel?: string;
 }
 
+// 非字符串真值防御（code-review item 473564fefc8b）：`(123 as string) || ''`
+// 仍为 123，随后 .trim() 不存在会抛 TypeError 中断整个解析，调用方拿不到
+// { error } 降级结果。Provider 字段来自配置/接口快照，可能被写成非字符串，
+// 故统一经本助手读取（口径同 utils/evidence.ts fmtEvidence 与 agentModels
+// 的缺字段补空串，畸形输入归一空串而非抛错）。
+function asTrimmedString(v: unknown): string {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
 function byName(
   list: Array<Partial<LlmProvider>> | undefined,
   name: string,
 ): Partial<LlmProvider> | undefined {
-  return (list || []).find((p) => ((p?.name as string) || '').trim() === name);
+  return (list || []).find((p) => asTrimmedString(p?.name) === name);
 }
 
 export function resolveHealthCheckParams(opts: ResolveHealthCheckOptions): HealthCheckResolution {
-  const providerName = (opts.providerName || '').trim();
+  const providerName = asTrimmedString(opts.providerName);
   if (!providerName) {
     return { error: intlText('utils.llmHealth.noProvider') };
   }
@@ -47,19 +56,19 @@ export function resolveHealthCheckParams(opts: ResolveHealthCheckOptions): Healt
   if (!provider) {
     return { error: intlText('utils.llmHealth.providerMissing', { name: providerName }) };
   }
-  const baseurl = ((provider.baseurl as string) || '').trim();
+  const baseurl = asTrimmedString(provider.baseurl);
   if (!baseurl) {
     return { error: intlText('utils.llmHealth.missingBaseUrl', { name: providerName }) };
   }
-  const apikey = ((provider.apikey as string) || '').trim();
+  const apikey = asTrimmedString(provider.apikey);
   if (!apikey) {
     return { error: intlText('utils.llmHealth.missingApiKey', { name: providerName }) };
   }
   // 模型链（design D6）：行内模型 → 角色级默认模型 → Provider 默认模型
   const model =
-    (opts.rowModel || '').trim() ||
-    (opts.roleModel || '').trim() ||
-    ((provider.model as string) || '').trim();
+    asTrimmedString(opts.rowModel) ||
+    asTrimmedString(opts.roleModel) ||
+    asTrimmedString(provider.model);
   if (!model) {
     return {
       error: intlText('utils.llmHealth.modelEmpty', { name: providerName }),
