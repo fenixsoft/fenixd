@@ -459,6 +459,11 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
     if (mountedRef.current) setRegressionDrafting(true);
     try {
       const res = await autodraftRegression(project);
+      // 项目切换守卫（code-review item 8d035490f1c1）：数分钟级长请求返回时
+      // 用户可能已切换项目（projectRef 已更新、闭包 project 未变），旧项目的
+      // 结果提示会落在新项目的设置页上；对齐下方重拉回调与 ProjectProfilePanel
+      // autodraft 路径的对账口径，切换后静默放弃提示与后续重拉
+      if (projectRef.current !== project) return;
       if (res.ok) {
         if (res.status === 'success') {
           message.success(res.message || t('settings.quality.autodraftDone'));
