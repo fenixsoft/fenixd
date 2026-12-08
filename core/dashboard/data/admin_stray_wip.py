@@ -213,7 +213,12 @@ def _git_status_paths(project_root) -> set:
         # copy 的 orig path 跟随在独立 NUL 字段（无 XY 前缀），显式消费。
         if len(tok) >= 4 and tok[2] == " ":
             paths.add(tok[3:])
-            if tok[0] in ("R", "C") and i < len(tokens):
+            # R/C 不只出现在索引侧 X 位（worktree 侧 Y 位亦可为 R/C），orig
+            # path 字段的跟随规则与列位无关，任一侧命中都须消费——否则该
+            # token 落回主循环会被误当作状态行解析出幽灵路径（code-review
+            # item 2025f23ba40a）。
+            if (tok[0] in ("R", "C") or tok[1] in ("R", "C")) \
+                    and i < len(tokens):
                 paths.add(tokens[i])
                 i += 1
     return paths
@@ -948,7 +953,9 @@ def _exec_untrack_stray_wip(project_root, note: str = "", signal_type: str = "",
                f"（untrack_stray_wip 出库 {len(to_untrack)} 文件）")
         if note:
             msg += f"\n\n裁决依据：{note}"
-        _git_out(proot, "commit", "-m", msg)
+        # stdout 留存供下方本动作提交哈希锚点解析（code-review item
+        # 377c9b05c77e，与 _exec_commit_stray_wip 同口径）。
+        commit_out = _git_out(proot, "commit", "-m", msg)
         # 提交集合复核（code-review item cf800d2e5f17）：上方 staged 子集
         # 守卫取的是 diff --cached 时刻快照，其后到裸 commit 之间的窗口内
         # 被并发暂存的条目（人工 git 操作或 AdminMonitor 自动处置并发执行）
@@ -957,14 +964,27 @@ def _exec_untrack_stray_wip(project_root, note: str = "", signal_type: str = "",
         # ``git reset --soft HEAD^`` 撤销提交（索引回到提交前暂存态，外来
         # 暂存保留），再走 _abort 整体还原并如实报错。
         try:
-            # 本动作提交哈希锚点（code-review item 0d4a75feb221）：commit
-            # 成功即刻读回，是唯一能证明下方复核读取对象就是本动作提交的
-            # 锚点——既有撤销前锚定校验（22360152e787）比较的两枚哈希均在
-            # 提交之后读取，并发提交若插在 commit 与复核读取之间，两次
-            # 读取会一致指向并发提交：hijacked 判定对象错位、锚定校验恒
-            # 通过、reset --soft HEAD^ 恰摘除他人提交。读失败并入本 try
-            # 既有「跳过复核」fail-open 分支（提交已落库不动历史，最保守）。
-            my_commit_hash = _git_out(proot, "rev-parse", "HEAD").strip()
+            # 本动作提交哈希锚点（code-review item 0d4a75feb221）：既有撤销
+            # 前锚定校验（22360152e787）比较的两枚哈希均在提交之后读取，并发
+            # 提交若插在 commit 与复核读取之间，两次读取会一致指向并发提交：
+            # hijacked 判定对象错位、锚定校验恒通过、reset --soft HEAD^ 恰
+            # 摘除他人提交。锚点取 commit 自身 stdout 摘要行内嵌短哈希按对象
+            # 名解全哈希、与 HEAD 时点无关（code-review item 377c9b05c77e，
+            # 对齐 _exec_commit_stray_wip / eb7d53869643 口径）；仅摘要行
+            # 缺失/解析失败降级回落 rev-parse HEAD（旧时点假设仅存于此降级
+            # 路径），复核读取失败仍并入本 try 既有「跳过复核」fail-open
+            # 分支（提交已落库不动历史，最保守）。
+            my_commit_hash = ""
+            try:
+                my_commit_hash = _resolve_commit_output_hash(proot, commit_out)
+            except (OSError, RuntimeError) as e:
+                # 不外泄裸异常文本（item e584a2ede367 同口径）。
+                logger.warning(
+                    "untrack_stray_wip 提交哈希捕获失败: %s: %s",
+                    type(e).__name__, e,
+                )
+            if not my_commit_hash:
+                my_commit_hash = _git_out(proot, "rev-parse", "HEAD").strip()
             committed_out = _git_out(
                 proot, "show", "--name-only", "--format=", "HEAD")
             committed = {
