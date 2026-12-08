@@ -212,9 +212,12 @@ def parse_tasks_md(project_root, spec_name) -> tuple[list, set]:
         return [], set()
     except (OSError, UnicodeDecodeError, ValueError) as e:
         # FileNotFoundError 是 OSError 子类，except 子句序保证缺失路径不落此；
-        # ValueError：_spec_name_path_error 只拦分隔符与 '..' 分量不拦 NUL，
-        # 含 NUL 的 spec 名会让 read_text 抛 ValueError（embedded null byte，
-        # 非 OSError 子类，code-review item 10823fe2d23e）——按同一
+        # ValueError 为纵深防御兜底（保留不删，code-review item 8589b62ab6f7
+        # 拨正归因）：本函数在拼路径/读文件前已先行调 _spec_name_path_error
+        # 单点校验（serving 现行实现显式拒绝 NUL/分隔符/'..' 分量，非 None
+        # 即提前返回空结果），故「含 NUL 的 spec 名令 read_text 抛 ValueError
+        # （embedded null byte，当年 item 10823fe2d23e 立项依据）」的场景
+        # 当前不可达——本分支现仅兜校验前置形态或未来校验漂移，按同一
         # 「无缺口概念」降级留痕，不从产物硬门逸出。
         # 消息带 spec 名与路径 + 异常类型摘要（lazy %s，对齐 run_files 惯例）。
         _logger.warning(
