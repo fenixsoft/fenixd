@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.agent_runner import prompt_builder as pb_module
 from core.agent_runner.prompt_builder import PromptBuilder
+from core.pm_engine.engine import PMEngine
 from core.pm_engine.family import FamilyGovernor
 from core.pm_engine.verification import fastlane as fl
 from core.state_machine import StateMachine
@@ -185,6 +186,9 @@ def _mk_governor(tmp_path: Path, pipe, failed_ids: list, *,
         logger=FakeLogger(),
         state_machine=sm,
         config={},
+        # 替身对齐真实 PMEngine 接口（item b5b47749ecf9 回归修复）：family
+        # 冻结复查经 self._pm._frozen_state 复用引擎静态双判据，替身须提供
+        _frozen_state=PMEngine._frozen_state,
         _verification=pipe,
         _failed_scenario_ids=lambda spec: list(failed_ids),
         _append_fail_history=MagicMock(),

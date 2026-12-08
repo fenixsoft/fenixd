@@ -28,6 +28,7 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.pm_engine.engine import PMEngine
 from core.pm_engine.family import (
     ESCALATION_FREEZE_DEFER_MAX_ROUNDS,
     FamilyGovernor,
@@ -91,6 +92,9 @@ def _mk_governor(tmp_path: Path, *, fail_rounds: int = 2,
         logger=FakeLogger(),
         state_machine=sm,
         config={},
+        # 替身对齐真实 PMEngine 接口（item b5b47749ecf9 回归修复）：family
+        # 冻结复查经 self._pm._frozen_state 复用引擎静态双判据，替身须提供
+        _frozen_state=PMEngine._frozen_state,
         agent_runner=agent_runner,
         _verification=None,
         _failed_scenario_ids=lambda spec: ["s0"],
@@ -381,6 +385,8 @@ class TestMagicMockFixtureParity(unittest.TestCase):
             logger=FakeLogger(),
             state_machine=sm,
             config={},
+            # 同上：替身须提供真实 _frozen_state（item b5b47749ecf9 回归修复）
+            _frozen_state=PMEngine._frozen_state,
             agent_runner=_MM(),  # 裸 MagicMock（bool 恒真替身）
             _verification=None,
             _failed_scenario_ids=lambda spec: ["s0"],

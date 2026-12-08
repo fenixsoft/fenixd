@@ -395,14 +395,25 @@ class FileWatcher:
 
             # 汇总分发
             #   集成验证台账变化 → refresh（详情页节流重拉，时间轴节点即时上屏）。
-            #   与日志空增量一起先于下方可抛异常的 _handle_state_change 广播
-            #   （code-review item 4d6e91f7e684）：_scan_iv 已提交 _iv_sigs 基线
-            #   且该通道豁免回滚（见分发段 except 注释），广播若排在其后，异常轮
-            #   既不广播、基线也不回滚，本轮 iv 变化就此静默丢失。
+            #   先于下方可抛异常的 _handle_state_change 广播（code-review item
+            #   4d6e91f7e684）：_scan_iv 已提交 _iv_sigs 基线且该通道豁免回滚
+            #   （见分发段 except 注释），广播若排在其后，异常轮既不广播、基线
+            #   也不回滚，本轮 iv 变化就此静默丢失。仅 iv refresh 前移；日志
+            #   空增量留在 handler 之后（见下方其门槛注释）。
             if iv_changed:
                 self.hub.broadcast({"type": "refresh"})
-            #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）
-            elif logs_changed:
+            #   spec 内容/存在相关信号 → SummaryIndex 文件级 diff（新增/变更/删除）
+            cur = None
+            if state_changed or vp_changed or spec_dir_changed or spec_removed:
+                cur = self._handle_state_change(name, proot, removed=spec_removed)
+            #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）。
+            #   MUST 留在 _handle_state_change 之后并沿用「本轮未推 state 事件
+            #   （not cur）」门槛：log+state 同轮变化（如归档：项目日志追加 +
+            #   STATE 条目迁出）时若抢先广播 specs=[] 空增量，前端会把列表刷空
+            #   ——上一轮 4d6e91f7e684 修复误将本段与 iv 广播一起前移引发回归
+            #   （test_archive_state_migration evict 用例）。空增量广播自身
+            #   不可抛，排在 handler 之后不影响上方 iv 广播的时序前提。
+            if logs_changed and not cur:
                 self.hub.broadcast(
                     {
                         "project": name,
@@ -412,10 +423,6 @@ class FileWatcher:
                         "overview": None,
                     }
                 )
-            #   spec 内容/存在相关信号 → SummaryIndex 文件级 diff（新增/变更/删除）
-            cur = None
-            if state_changed or vp_changed or spec_dir_changed or spec_removed:
-                cur = self._handle_state_change(name, proot, removed=spec_removed)
             # spec 目录变化额外推详情（列表摘要归 state 事件；详情供详情弹窗刷新）；
             # 传入本轮 _handle_state_change 已解析的 cur 复用（spec_dir_changed 非空
             # 时该 handler 必已执行，cur 非 None），避免 O(N) 次全量重解析。
