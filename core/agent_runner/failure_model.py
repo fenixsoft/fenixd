@@ -24,6 +24,7 @@ tmp_path 注入。runner/dispatch 两侧消费同一分类（分类表挂在 cor
 
 from __future__ import annotations
 
+import glob
 import json
 from pathlib import Path
 from typing import Optional, Sequence, Union
@@ -155,6 +156,10 @@ def stderr_tail_window(
     if not text:
         return ""
     encoded = text.encode("utf-8", errors="replace")
+    if limit <= 0:
+        # 截尾 0（或负）字节即空尾窗：[-0:] 切片等价于 [0:]，不守卫会
+        # 退化全量返回、截尾契约静默失效（code-review item 17231084eefc）
+        return ""
     if len(encoded) > limit:
         encoded = encoded[-limit:]
         # 尾窗起点可能劈开多字节字符：回退到合法字符边界（跳过 UTF-8
@@ -227,7 +232,10 @@ def latest_transcript_for_run(runs_dir, run_id: str) -> Optional[Path]:
         return None
     ranked = []
     try:
-        for p in Path(runs_dir).glob(f"{run_id}*.jsonl"):
+        # glob.escape 防 run_id 内元字符（[、*、?）被 glob 当模式解释——
+        # 上游 spec 名无字符集约束，元字符入模式会错配/漏配转录
+        # （code-review item 9b2281fcf4d1）；尾部 *.jsonl 通配保持前缀匹配
+        for p in Path(runs_dir).glob(f"{glob.escape(run_id)}*.jsonl"):
             try:
                 mtime = p.stat().st_mtime
             except OSError:

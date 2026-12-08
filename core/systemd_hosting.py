@@ -852,7 +852,12 @@ def windows_service_stop(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
     """``sc stop``（异步语义天然 no-block：STOP_PENDING 排水不阻塞调用线程）。"""
     if not pal.IS_WINDOWS:
         return
-    r = _run_sc(["stop", service])
+    try:
+        r = _run_sc(["stop", service])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        # sc 缺失（OSError）/挂起（超时）按失败语义包装（code-review item
+        # 1d3477b2b615）：动作面失败保持可见、调用方 errors 可归因，不裸穿。
+        raise SystemdHostingError(f"sc stop {service} 失败: {e}") from e
     if r.returncode != 0:
         # FAILED 1062（SERVICE_NOT_ACTIVE）＝服务已不在运行：编排「判 RUNNING
         # 后才 stop」的窗口里服务可能自行退出（崩溃/外部停止），停步语义已
@@ -899,7 +904,12 @@ def windows_service_start(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
     """``sc start``（异步语义同 stop；就绪确认由调用方端口探测承担）。"""
     if not pal.IS_WINDOWS:
         return
-    r = _run_sc(["start", service])
+    try:
+        r = _run_sc(["start", service])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        # 同 stop 面：动作面异常包装为 SystemdHostingError（item 1d3477b2b615），
+        # 1056 竞态容错等调用方契约按异常类型分派不受裸 OSError/超时干扰。
+        raise SystemdHostingError(f"sc start {service} 失败: {e}") from e
     if r.returncode != 0:
         raise SystemdHostingError(
             f"sc start {service} 失败: {(r.stderr or r.stdout).strip()}"
@@ -931,9 +941,12 @@ def windows_list_services(prefix: str = "fenixd") -> "dict[str, str]":
         if line.startswith("SERVICE_NAME:"):
             name = line.split(":", 1)[1].strip()
         elif line.startswith("STATE") and name:
-            # 形如 "STATE              : 4  RUNNING"
+            # 形如 "STATE              : 4  RUNNING"；冒号后无值（本地化/
+            # 异常输出）时 tokens 为空 → 记空状态而非抛 IndexError（code-
+            # review item e892d9373bf0：解析对任意 sc 输出形态不抛）。
             parts = line.split(":", 1)
-            state = parts[1].strip().split()[-1].upper() if len(parts) > 1 else ""
+            tokens = parts[1].split() if len(parts) > 1 else []
+            state = tokens[-1].upper() if tokens else ""
             if name.startswith(prefix):
                 services[name] = state
             name = None
