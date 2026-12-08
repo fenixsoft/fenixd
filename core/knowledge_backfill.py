@@ -1672,11 +1672,18 @@ def _valid_domain_component(v: object) -> bool:
     不为点号目录。``_prune_stale_domains`` 的白名单与
     ``_missing_prehistoric_pages`` 的路径拼接共用——畸形值（带斜杠/相对
     引用）不得参与路径语义（code-review 9bd4d8ede459）。
+
+    反斜杠与平台 altsep 一并拒绝（对齐 serving._spec_name_path_error 单点
+    口径）：Windows 上 pathlib 把含 ``\\`` 的单个字符串分量再按分隔符切
+    分，``..\\..\\x`` 可越出 domains 目录，``is_file`` 探测到域外同名文件
+    会把缺页能力误判已覆盖。
     """
     return (
         isinstance(v, str)
         and bool(v)
         and "/" not in v
+        and not (os.altsep and os.altsep in v)
+        and "\\" not in v
         and v not in (".", "..")
     )
 
