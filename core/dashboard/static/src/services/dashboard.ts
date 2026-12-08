@@ -2643,15 +2643,24 @@ export interface HooksConfig {
   specs?: Record<string, HookConfig[]>;
 }
 
-export const HOOK_ACTION_LABELS: Record<HookAction, string> = {
-  get 'restart-daemon'() { return intlText('services.hookAction.restartDaemon'); },
-  get 'restart-dashboard'() { return intlText('services.hookAction.restartDashboard'); },
-  get commit() { return intlText('services.hookAction.commit'); },
-  get push() { return intlText('services.hookAction.push'); },
-  get 'commit-push'() { return intlText('services.hookAction.commitPush'); },
-  get webhook() { return intlText('services.hookAction.webhook'); },
-  get shell() { return intlText('services.hookAction.shell'); },
-};
+export const HOOK_ACTION_LABELS: Record<HookAction, string> = Object.setPrototypeOf(
+  {
+    get 'restart-daemon'() { return intlText('services.hookAction.restartDaemon'); },
+    get 'restart-dashboard'() { return intlText('services.hookAction.restartDashboard'); },
+    get commit() { return intlText('services.hookAction.commit'); },
+    get push() { return intlText('services.hookAction.push'); },
+    get 'commit-push'() { return intlText('services.hookAction.commitPush'); },
+    get webhook() { return intlText('services.hookAction.webhook'); },
+    get shell() { return intlText('services.hookAction.shell'); },
+  },
+  null,
+);
+// null 原型（code-review item 9871b17fa164）：消费侧（HookManager.tsx，不在本
+// 文件内）以裸 `LABELS[a] || a` 取值，而 HookAuditRecord.action 显式容忍
+// HookAction | string；action 恰为 'constructor'/'toString' 等继承键名时会命中
+// Object 原型函数（真值）绕过回退，函数对象入 React 子节点渲染即崩。断原型链
+// 使继承键名恒得 undefined、落入消费侧 `|| a` 原样回退；自有 getter 与
+// Object.entries 枚举（选项下拉）均不受影响。口径同 EVOLUTION_STATUS_LABELS。
 
 export interface ConfigData {
   llm: LlmConfig;
