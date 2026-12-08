@@ -132,12 +132,26 @@ def extract_imports_from_file(file_path: str, package: Optional[str] = None) -> 
     return imports
 
 
-def _is_executable_test_module(module_path: str) -> bool:
+def _is_executable_test_module(module_path: str, tests_dir: str) -> bool:
     """模块键是否对应 pytest 可收集执行的测试文件（末段 test_* / *_test 命名）。
 
     图节点含 conftest/helpers/__init__ 等非测试命名中转模块，仅在最终把
     选中项转成可执行文件列表（及 conftest 作用域选测）时按此口径过滤。
+
+    判定与 _module_suffix_to_test_file 同一口径：键内的 "." 既可能是目录
+    边界，也可能是文件名自带的点号（tests/test_v1.2.py → tests.test_v1.2），
+    直接 rsplit 取末段会把点号文件名截成 "2" 而误判为非测试模块、在出口
+    被丢弃漏跑（code-review item fe4865bb5b9c）。因此先按同一套逐位置探测
+    把键回转成实际文件、以真实文件名去 .py 后的完整末段判定；键回转不出
+    任何实际文件（如显式映射指向不存在路径）时退回 rsplit 末段口径，维持
+    「命名不合法」与「文件不存在」两类出口告警的既有分流。两个调用方（
+    conftest 作用域选测、main 出口过滤）传入的键均带 tests. 前缀，与
+    module_path[6:] 的切片约定一致。
     """
+    test_file = _module_suffix_to_test_file(Path(tests_dir), module_path[6:])
+    if test_file is not None:
+        stem = test_file.stem
+        return stem.startswith("test_") or stem.endswith("_test")
     last_segment = module_path.rsplit(".", 1)[-1]
     return last_segment.startswith("test_") or last_segment.endswith("_test")
 
@@ -201,7 +215,10 @@ def _module_suffix_to_test_file(base: Path, module_suffix: str) -> Optional[Path
 
 
 def find_affected_tests(
-    target_module: str, import_graph: Dict[str, Set[str]], max_depth: int = 3
+    target_module: str,
+    import_graph: Dict[str, Set[str]],
+    tests_dir: str,
+    max_depth: int = 3,
 ) -> Set[str]:
     """Find tests affected by changes to target module.
 
@@ -217,7 +234,9 @@ def find_affected_tests(
     if target_module.endswith(".conftest"):
         scope_prefix = target_module[: -len(".conftest")] + "."
         for test_module in import_graph:
-            if _is_executable_test_module(test_module) and test_module.startswith(scope_prefix):
+            if _is_executable_test_module(
+                test_module, tests_dir
+            ) and test_module.startswith(scope_prefix):
                 affected.add(test_module)
     # __init__.py 目标特判：包 __init__（core/__init__.py、tests/pkg/__init__.py）
     # 归一后以 .__init__ 结尾（core.__init__），而导入图依赖边只有包（core）或
@@ -620,7 +639,7 @@ def main():
         # Find tests through import analysis（--max-depth 透传：为 BFS 截断
         # 告警的调高深度指引提供可操作 CLI 入口，code-review item 10f9dbf1893c）
         tests = find_affected_tests(
-            target_module, import_graph, max_depth=args.max_depth
+            target_module, import_graph, str(tests_dir), max_depth=args.max_depth
         )
         if not tests:
             # 单目标零命中：增量选测可能漏掉该文件，告警提示（不改变退出码）。
@@ -666,7 +685,7 @@ def main():
             # 图中非测试命名节点（conftest/helpers/__init__ 等中转模块）不转
             # 可执行文件——pytest 选中它们只会空跑或报错；选中项出口统一按
             # test_*.py / *_test.py 命名过滤（显式映射来的模块同样过此关）。
-            if not _is_executable_test_module(test_module):
+            if not _is_executable_test_module(test_module, str(tests_dir)):
                 # conftest.py 身为目标是受支持的输入（self-inclusion 口径进入
                 # 选中集），其作用域测试已由 find_affected_tests 的 conftest
                 # 特判选中；此处静默跳过，避免对合法目标打出误导性告警

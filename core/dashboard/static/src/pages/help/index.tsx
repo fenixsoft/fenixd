@@ -44,7 +44,7 @@ const DSH_MENU_SELECTED_BG = 'var(--fenix-menu-selected-bg)';
 import { MERMAID_INIT_CONFIG, MERMAID_INIT_CONFIG_DARK } from './mermaidInit';
 import { useThemeScheme } from '@/utils/themeHooks';
 // slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
-import { githubSlug, allocHeadingId, extractTocHeadings, inlinePlainText, tokenize, excerptAround } from './helpUtils';
+import { githubSlug, allocHeadingId, extractTocHeadings, createHelpLineScanner, tokenize, excerptAround } from './helpUtils';
 import type { HelpHeading } from './helpUtils';
 import './help.css';
 
@@ -509,42 +509,34 @@ interface SearchHit {
  * 与 extractTocHeadings 同源（helpUtils.extractHeadings），锚点 id 与渲染 DOM 严格一致。
  */
 function sliceSections(content: string): Array<{ title: string; anchor: string; text: string }> {
-  // 粗切片：行级扫描，围栏内的 `#` 行不视为标题（标题行判定与 helpUtils
-  // extractHeadings 完全同口径——同一正则 + inlinePlainText 非空校验；这里
-  // 只需分界，不需要逐标题 slug——锚点 id 从 extractTocHeadings 取）
+  // 粗切片：行级扫描复用 helpUtils.createHelpLineScanner 单一函数（code-review
+  // item 0439bb2be1ce：围栏判定与标题行判定与 extractHeadings 完全同源，收敛
+  // 此处复制粘贴的双份维护；围栏口径修正见 96bd0bbdcafe）。这里只需分界，
+  // 不需要逐标题 slug——锚点 id 从 extractTocHeadings 取
   const lines = content.split('\n');
   const out: Array<{ title: string; anchor: string; text: string }> = [];
-  let inFence = false;
-  let fenceMarker = '';
   let cur: { title: string; anchor: string; buf: string[] } | null = null;
   const headings = extractTocHeadings(content);
   let hIdx = 0;
+  const scanLine = createHelpLineScanner();
   for (const rawLine of lines) {
-    const expanded = rawLine.replace(/\t/g, '    ');
-    const bare = expanded.replace(/^ +/, '');
-    const indent = expanded.length - bare.length;
-    if (indent <= 3 && (bare.startsWith('```') || bare.startsWith('~~~'))) {
-      const marker = bare.slice(0, 3);
-      if (!inFence) { inFence = true; fenceMarker = marker; }
-      else if (marker === fenceMarker) { inFence = false; fenceMarker = ''; }
-      if (cur) cur.buf.push(rawLine);
-      continue;
-    }
-    // 标题判定复用 extractHeadings 的完整口径（同一正则 + inlinePlainText 非空
-    // 校验）：空标题行（「## 」、图片锚文本为空等）不算小节分界，保证本扫描的
-    // 分界序与 extractTocHeadings 的收录序一一对应，hIdx 顺序消费不错位
-    const hm = bare.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const s = scanLine(rawLine);
+    // 非边界行（围栏开合行、围栏内代码行、缩进≥4 代码块行、普通正文行）的
+    // heading 恒为 null：不作分界，原样进小节文本
+    const hm = s.heading;
+    // 空标题行（「## 」、图片锚文本为空等）经 scanner 的 inlinePlainText 非空
+    // 校验（heading.text 为空串）不算小节分界，保证本扫描的分界序与
+    // extractTocHeadings 的收录序一一对应，hIdx 顺序消费不错位。
     // 分界层级恰为 h2/h3（code-review item 9fed2f12cae3 收紧、2a04b2395aec 补漏）：
-    // 正则命中全部层级而下方消费的 headings 只收 h2/h3，h1 主标题（全部帮助
-    // 文档首行）或 h4 等若也消耗 hIdx 槽位，会把其后所有小节的 title/anchor
-    // 整体后错一位、尾部小节因 headings[hIdx] 为 undefined 整体丢弃——上一轮
-    // 收紧写成 `<= 3` 仍漏排 h1（length=1 亦 <= 3），须恰好 2/3 才与
-    // extractTocHeadings 收录序恢复一一对应
-    const isHeading = !inFence && indent < 4 && !!hm && (hm[1].length === 2 || hm[1].length === 3) && !!inlinePlainText(hm[2]);
+    // 下方消费的 headings 只收 h2/h3，h1 主标题（全部帮助文档首行）或 h4 等
+    // 若也消耗 hIdx 槽位，会把其后所有小节的 title/anchor 整体后错一位、尾部
+    // 小节因 headings[hIdx] 为 undefined 整体丢弃——须恰好 2/3 才与
+    // extractTocHeadings 收录序一一对应
+    const isHeading = !!hm && (hm.level === 2 || hm.level === 3) && !!hm.text;
     if (isHeading) {
       if (cur) out.push({ title: cur.title, anchor: cur.anchor, text: cur.buf.join('\n') });
-      // extractTocHeadings 与本扫描的标题序一致（同围栏口径）；根级前置内容
-      // 的 heading 序号对齐由下方 hIdx 顺序消费保证
+      // extractTocHeadings 与本扫描的标题序一致（同一 scanner 围栏口径）；
+      // 根级前置内容的 heading 序号对齐由下方 hIdx 顺序消费保证
       const h = headings[hIdx];
       cur = h ? { title: h.text, anchor: h.id, buf: [] } : null;
       hIdx++;

@@ -8,6 +8,17 @@
 // code-review item 3a7a34a88b16：inlinePlainText 曾把 ![alt](x) 替换为锚文本
 // alt，而渲染侧 img 组件产出无 children 的 <img>、nodeText 取空串——含图片
 // 标题两侧 slug 失配、TOC/搜索锚点与 DOM id 错位。锁定「图片整段剔除」不回潮。
+// code-review item 96bd0bbdcafe：围栏判定曾取前 3 字符等值判定闭合，4+ 反引号
+// 围栏内的 ``` 行提前闭合、「```bash」带 info string 行被误判闭合——围栏内
+// `#` 行被误提为标题、锚点与 DOM 错位。锁定 CommonMark 口径（同一字符、长度
+// ≥开启长度、闭合行后仅空白）不回潮。
+// code-review item 3669a02127f2：inlinePlainText 曾未剥离 `_x_`/`__x__` 下划线
+// 强调（渲染侧剥标记），标题 slug 与 DOM id 失配。锁定下划线剥离 + 词内下划线
+// 保持字面不回潮。
+// code-review item 0439bb2be1ce：sliceSections 的围栏/标题扫描已收敛至
+// helpUtils.createHelpLineScanner 单一函数（与 extractHeadings 共用），index.tsx
+// 不再保留行级判定副本；分界层级表达式随收敛改为 hm.level 形态，源码扫描断言
+// 同步更新。
 //
 // sliceSections 在 index.tsx（含 JSX，node 原生 type-stripping 无法加载
 // .tsx），index.tsx 侧按 helpPageScroll.test.mjs 习语做源码扫描锁定分界条件
@@ -53,9 +64,58 @@ test('extractTocHeadings 只收 h2/h3：h1 首行与 h4 不进收录序（sliceS
 
 test('sliceSections 分界层级恰为 h2/h3：h1/h4-h6 不得消耗 headings 槽位（2a04b2395aec）', () => {
   const text = readHelpPage();
-  assert.match(text, /hm\[1\]\.length === 2 \|\| hm\[1\]\.length === 3/);
+  assert.match(text, /hm\.level === 2 \|\| hm\.level === 3/);
   // 上一轮收紧的 `<= 3` 误含 h1（length=1），不得回潮
-  assert.doesNotMatch(text, /hm\[1\]\.length <= 3/);
+  assert.doesNotMatch(text, /hm\.level <= 3/);
+  // 0439bb2be1ce：行级扫描单一函数收敛，sliceSections 不再复制围栏/标题判定副本
+  assert.match(readFileSync(join(STATIC_ROOT, 'src', 'pages', 'help', 'helpUtils.ts'), 'utf8'), /export function createHelpLineScanner/);
+  assert.match(text, /createHelpLineScanner\(\)/);
+  assert.doesNotMatch(text, /fenceMarker/);
+});
+
+test('围栏判定为 CommonMark 口径：长度不足闭合与带 info string 的 ``` 行不提前闭合（96bd0bbdcafe）', () => {
+  // ① 4 反引号围栏内的 ``` 行（长度 < 开启长度）不是闭合：其后 `#` 行仍在围栏内
+  const longFence = [
+    '## Before',
+    '',
+    '````',
+    '```',
+    '# 围栏内伪标题（长度不足闭合，不得提取）',
+    '````',
+    '',
+    '## After',
+  ].join('\n');
+  assert.deepEqual(
+    extractTocHeadings(longFence).map((h) => h.text),
+    ['Before', 'After'],
+  );
+  // ② 闭合围栏后只能有空白：「```bash」带 info string 的行不是合法闭合围栏
+  const infoString = [
+    '## Before',
+    '',
+    '```ts',
+    'const a = 1;',
+    '```bash',
+    '# 围栏内伪标题（带 info string 不闭合，不得提取）',
+    '```',
+    '',
+    '## After',
+  ].join('\n');
+  assert.deepEqual(
+    extractTocHeadings(infoString).map((h) => h.text),
+    ['Before', 'After'],
+  );
+});
+
+test('inlinePlainText 剥离下划线强调：与渲染侧 nodeText（em/strong 剥标记）同口径（3669a02127f2）', () => {
+  assert.equal(inlinePlainText('_foo_'), 'foo');
+  assert.equal(inlinePlainText('__foo__'), 'foo');
+  assert.equal(inlinePlainText('前 _中_ 后'), '前 中 后');
+  // 词内下划线不构成强调（CommonMark）：渲染保持字面，slug 同样保留下划线
+  assert.equal(inlinePlainText('foo_bar_baz'), 'foo_bar_baz');
+  assert.equal(inlinePlainText('snake_case_name'), 'snake_case_name');
+  // CJK 紧邻的词内 _ 同样失格（JS \w 不含 CJK，边界判定须 Unicode 感知）
+  assert.equal(inlinePlainText('装_config_配'), '装_config_配');
 });
 
 test('inlinePlainText 对图片整段剔除：与渲染侧 nodeText（<img> 无文本子节点）同口径（3a7a34a88b16）', () => {

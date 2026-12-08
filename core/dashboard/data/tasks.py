@@ -35,7 +35,14 @@ def find_implementer_worktree(project_root, spec_name):
         # 对 iterdir 的 OSError 兜底同口径）
         wt_entries = []
     for d in wt_entries:
-        if d.is_dir() and d.name.startswith(prefix):
+        try:
+            is_dir = d.is_dir()
+        except OSError:
+            # 单项探测失败（EACCES/EIO 等，pathlib 只吞 ENOENT/ENOTDIR 一类，
+            # 其余 OSError 会重抛）按无候选处理：与上方 iterdir 兜底同口径，
+            # 不放大为 parse_tasks → 摘要组装 → HTTP 链路 500
+            continue
+        if is_dir and d.name.startswith(prefix):
             # 归属精确化（与 worktree_manager.queries.find_implementer_worktree
             # 同口径）：前缀后的余段 MUST 为纯数字时间戳（创建端恒为
             # int(time.time())）。spec 名互为前缀（如 login vs login-page）时，
@@ -136,7 +143,14 @@ def parse_tasks(project_root, spec_name, spec_status: str = "", *, live: bool = 
         wt = find_implementer_worktree(project_root, spec_name)
         if wt:
             wt_tasks = wt / "spec" / "changes" / spec_name / "tasks.md"
-            if wt_tasks.exists():
+            try:
+                wt_has_tasks = wt_tasks.exists()
+            except OSError:
+                # 存在性探测失败（EACCES/EIO 等挂载抖动，非 ENOENT 的 OSError
+                # 会被 pathlib 重抛）按「worktree 内无 tasks.md」降级回主树
+                # 路径，与 find_implementer_worktree 的 OSError 兜底同口径
+                wt_has_tasks = False
+            if wt_has_tasks:
                 tasks_path = wt_tasks
     if not tasks_path.exists():
         return []

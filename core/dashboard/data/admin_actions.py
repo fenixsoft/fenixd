@@ -3537,9 +3537,15 @@ def _exec_draft_minimal_regression(project_root, note: str = "") -> dict:
     target = candidates[0]
     target_id = target.get("id")
 
+    was_escalated = False
+
     def _clear_one(records):
+        nonlocal was_escalated
         for r in records:
             if isinstance(r, dict) and r.get("id") == target_id:
+                # 取锁内新读快照的真实前置值（而非 read_all 旧快照），
+                # 读-写两次锁获取之间 escalated 可能已被其他写者改动
+                was_escalated = bool(r.get("escalated"))
                 r["escalated"] = False
                 return True
         return False
@@ -3548,7 +3554,13 @@ def _exec_draft_minimal_regression(project_root, note: str = "") -> dict:
     if written is None:
         return {"ok": False, "steps": [],
                 "error": "告警存储拒写（corrupt 下限保护），escalated 未清除"}
-    was_escalated = bool(target.get("escalated"))
+    if not written:
+        # read_all 快照与单锁改写之间的并发窗口：目标记录已被其他写者
+        # 整体重写/裁剪出活跃记录集，_clear_one 未命中（写回无变更）——
+        # 如实回报失败，调用方按 not-ok 保持告警未处理，不误标 handled
+        return {"ok": False, "steps": [],
+                "error": (f"目标记录 {target_id} 已变化（并发收口或被裁剪出"
+                          "活跃记录集），escalated 未清除，请刷新后重试")}
     steps = [
         f"已清记录 {target_id} 的 escalated 标记（仅此一条，未批量清历史）",
         "下一轮巡检摄取重投 Administrator，走既有「仅补 regression 段」补段流程"

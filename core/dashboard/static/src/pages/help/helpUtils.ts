@@ -44,9 +44,9 @@ export interface HelpHeading {
  * 从 markdown 源文本剥离行内格式为纯文本：图片整段剔除（渲染侧 img 组件产出
  * 无 children 的 <img>，nodeText 取空串——锚文本若保留，含图片标题两侧 slug
  * 失配、TOC/搜索锚点与 DOM id 错位，code-review item 3a7a34a88b16）、链接取
- * 锚文本、强调与行内代码剥标记保留内容。口径对齐 react-markdown 渲染树
- * nodeText（heading slug 输入）；图片口径与 docs_lint 侧 _inline_plain（仍取
- * 锚文本）仅对无图片标题等价，含图片标题以渲染 DOM 为准。
+ * 锚文本、强调（`*` 系与 `_` 系）与行内代码剥标记保留内容。口径对齐
+ * react-markdown 渲染树 nodeText（heading slug 输入）；图片口径与 docs_lint
+ * 侧 _inline_plain（仍取锚文本）仅对无图片标题等价，含图片标题以渲染 DOM 为准。
  */
 export function inlinePlainText(md: string): string {
   return md
@@ -54,14 +54,88 @@ export function inlinePlainText(md: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
+    // 下划线强调剥离（code-review item 3669a02127f2）：渲染侧 `_x_`/`__x__`
+    // 同样产出 <em>/<strong>（标记剥除），此前只处理 * 系会让「## _foo_」提取
+    // 出 id=_foo_ 而 DOM 实际 id=foo。边界用 Unicode 感知的 (?<![\p{L}\p{N}])…
+    // (?![\p{L}\p{N}]) 而非 ASCII \w——CommonMark 词内 _ 不构成强调（开/合侧
+    // 紧邻字母/数字即失格，含 CJK 紧邻：装_x_指 渲染保持字面；JS \w 不含 CJK
+    // 会误剥造成反向失配），紧邻标点/空白/行首尾仍剥；__ 强形式先于 _ 剥
+    .replace(/(?<![\p{L}\p{N}])__([^_]+)__(?![\p{L}\p{N}])/gu, '$1')
+    .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, '$1')
     .replace(/`([^`]+)`/g, '$1');
+}
+
+// ── 行级围栏/标题扫描（extractHeadings 与 index.tsx sliceSections 单一共用）──
+
+/** 单行扫描结果：围栏开合状态与 ATX 标题匹配（围栏行/围栏内行 heading 恒为 null）。 */
+export interface HelpLineScan {
+  /** 本行是围栏开/合行（开合行不作标题分界） */
+  isFence: boolean;
+  /** 消费本行后是否处于围栏内（围栏内代码行 heading 恒为 null） */
+  inFence: boolean;
+  /** 非围栏行且缩进≤3 时的 ATX 标题匹配；text 已过 inlinePlainText（可能为空串） */
+  heading: { level: number; text: string } | null;
+}
+
+/**
+ * 行级围栏/标题扫描器工厂：TOC/锚点提取（extractHeadings）与搜索小节切片
+ * （index.tsx sliceSections）共用的单一扫描函数（code-review item 0439bb2be1ce
+ * 收敛两处复制粘贴的双份维护）。围栏判定为 CommonMark 口径（96bd0bbdcafe）：
+ * 开启行为缩进≤3、同一字符连续 ≥3 个；闭合行须同一字符、长度≥开启长度且其后
+ * 只有空白——此前「取前 3 字符等值判定」会把 4+ 反引号围栏内的 ``` 行提前闭合、
+ * 把「```bash」带 info string 行误判为闭合，围栏内 `#` 行被误提为标题、锚点与
+ * DOM 错位。注意：Python lint 侧 docs_lint._iter_prose_lines 仍为旧口径（既有
+ * docs 无病态围栏、基线零违规不受影响），不得把旧判定同步回本函数。
+ */
+export function createHelpLineScanner(): (rawLine: string) => HelpLineScan {
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  return (rawLine) => {
+    const expanded = rawLine.replace(/\t/g, '    ');
+    const bare = expanded.replace(/^ +/, '');
+    const indent = expanded.length - bare.length;
+    const fenceMatch = indent <= 3 ? bare.match(/^(`{3,}|~{3,})(.*)$/) : null;
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+        fenceLen = len;
+        return { isFence: true, inFence: true, heading: null };
+      }
+      if (ch === fenceChar && len >= fenceLen && !fenceMatch[2].trim()) {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
+        return { isFence: true, inFence: false, heading: null };
+      }
+      // 围栏内伪围栏行（字符不同/长度不足/带 info string）：代码内容，仍在围栏内
+      return { isFence: false, inFence: true, heading: null };
+    }
+    if (inFence) {
+      return { isFence: false, inFence: true, heading: null };
+    }
+    if (indent >= 4) {
+      // 缩进 ≥4 的代码块行（不在围栏内）：同样不是散文/标题行，inFence 保持 false
+      return { isFence: false, inFence: false, heading: null };
+    }
+    const m = bare.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    return {
+      isFence: false,
+      inFence: false,
+      heading: m ? { level: m[1].length, text: inlinePlainText(m[2]) } : null,
+    };
+  };
 }
 
 /**
  * 提取 markdown 全部 ATX 标题（#–######）并按渲染管线同款规则分配去重 id。
  *
  * 与渲染一致性要点：
- * - 围栏代码块（```/~~~）内的 `#` 行不参与（渲染管线同样把代码块排除在标题外）；
+ * - 围栏代码块（```/~~~）内的 `#` 行不参与（渲染管线同样把代码块排除在标题外；
+ *   围栏开合判定经 createHelpLineScanner 单一函数，CommonMark 口径）；
  * - slug 去重计数覆盖**全部层级**标题（渲染时 h1–h6 共享同一 counts Map，
  *   只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带 -1 后缀）；
  * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与。
@@ -69,31 +143,12 @@ export function inlinePlainText(md: string): string {
 export function extractHeadings(content: string): HelpHeading[] {
   const counts = new Map<string, number>();
   const out: HelpHeading[] = [];
-  let inFence = false;
-  let fenceMarker = '';
+  const scanLine = createHelpLineScanner();
   for (const rawLine of content.split('\n')) {
-    const expanded = rawLine.replace(/\t/g, '    ');
-    const bare = expanded.replace(/^ +/, '');
-    const indent = expanded.length - bare.length;
-    if (indent <= 3 && (bare.startsWith('```') || bare.startsWith('~~~'))) {
-      const marker = bare.slice(0, 3);
-      if (!inFence) {
-        inFence = true;
-        fenceMarker = marker;
-      } else if (marker === fenceMarker) {
-        inFence = false;
-        fenceMarker = '';
-      }
-      continue;
-    }
-    if (inFence || indent >= 4) continue;
-    const m = bare.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (!m) continue;
-    const level = m[1].length;
-    const text = inlinePlainText(m[2]);
-    if (!text) continue;
-    const id = allocHeadingId(counts, githubSlug(text));
-    out.push({ level, text, id });
+    const { inFence, heading } = scanLine(rawLine);
+    if (inFence || !heading || !heading.text) continue;
+    const id = allocHeadingId(counts, githubSlug(heading.text));
+    out.push({ level: heading.level, text: heading.text, id });
   }
   return out;
 }

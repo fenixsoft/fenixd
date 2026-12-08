@@ -697,7 +697,11 @@ def collect_failed_tests(stdout: str, stderr: str = "") -> list:
         entries = []
         for line in lines:
             s = line.strip()
-            m = re.match(r"FAILED\s+(\S+)", s)
+            # nodeid 可含空格（parametrize 参数带空格时形如 test[a b]），\S+ 会
+            # 截断标识，两侧同前缀不同用例被折叠后 cur ⊆ base 判定可把本次引入
+            # 误归「存量」（code-review item 8a6def893ed8）：按摘要行的「 - 」
+            # 分隔符取完整 nodeid，无分隔符（崩溃截断输出）时退回整行。
+            m = re.match(r"FAILED\s+(.+?)(?:\s+-\s|$)", s)
             if m and _is_test_path(m.group(1)):
                 entries.append(m.group(1))
                 continue
@@ -721,7 +725,9 @@ def collect_failed_tests(stdout: str, stderr: str = "") -> list:
                 continue
             if re.match(r"=+.*=+$", s):
                 break
-            m = re.match(r"FAILED\s+(\S+)", s)
+            # 与窄匹配分支同口径：按「 - 」分隔符取完整 nodeid，含空格的
+            # parametrize 用例不被截断（code-review item 8a6def893ed8）。
+            m = re.match(r"FAILED\s+(.+?)(?:\s+-\s|$)", s)
             if m:
                 entries.append(m.group(1))
                 continue
@@ -1106,7 +1112,21 @@ def main(argv=None) -> int:
                 "error": f"套件运行期 IO 错误: {exc}",
             }
         if args.json:
-            print(json_dumps(result))
+            # 兜底文档输出同样不裸冒管道异常（code-review item 4bed8a8cb0fb）：
+            # 此处 print 抛 BrokenPipeError 会从 except OSError 处理器内冒出，
+            # 已产出的 error/current_failures 文档以 traceback 收场。失败时向
+            # stderr 留痕，仍走下方 return 1 的确定性非零退出。
+            try:
+                print(json_dumps(result))
+            except OSError:
+                try:
+                    print(
+                        f"[run_full_suite] {result['error']}"
+                        "（JSON 文档输出失败：stdout 管道已关闭）",
+                        file=sys.stderr,
+                    )
+                except OSError:
+                    pass  # stderr 亦关闭，仅剩退出码可表达
         else:
             print(f"[run_full_suite] {result['error']}", file=sys.stderr)
         return 1
@@ -1203,7 +1223,25 @@ def main(argv=None) -> int:
             pass  # 管道已关闭，展示日志丢弃不影响最终 JSON 文档输出
 
     if args.json:
-        print(json_dumps(result))
+        # 最终 JSON 文档输出不裸冒管道异常（code-review item 4bed8a8cb0fb，与
+        # 日志通道防护 90f7505f5399/1b84bd832fa0 同型）：current_failures 清单
+        # 较大使文档超出 stdout 管道缓冲、--json 消费方已提前关闭读端时，
+        # print 在冲刷时当场抛 BrokenPipeError——整轮（默认 1 小时量级）采得的
+        # current_failures/classification/verdict 以 traceback 收场，退出码
+        # 语义一并丢失。此处向 stderr 留痕并以确定性非零码 70 退出（套件结果
+        # 码域为 0-5/124/128+信号，70 不与之混淆）。
+        try:
+            print(json_dumps(result))
+        except OSError:
+            try:
+                print(
+                    "[run_full_suite] 最终 JSON 文档输出失败"
+                    "（stdout 管道已关闭），结果不可用，以退出码 70 报告",
+                    file=sys.stderr,
+                )
+            except OSError:
+                pass  # stderr 亦关闭，仅剩退出码可表达
+            return 70
 
     # 退出码：挂起=124；有未归类失败/引入回归=1；否则 0。
     if current.get("timed_out"):

@@ -79,7 +79,8 @@ from core.fenix_session import (  # noqa: E402
 )
 
 # 旧 tmux 链拆除专用参数（与退役前 stop_daemon 同值）：轮询上界 30s、补杀后
-# 复核 2s；dashboard 端口释放等待 15s（dashboard 无排水窗，秒级退出足够）
+# 复核 2s；dashboard 退场等待（快照 pid 探活，端口仅辅助证据）15s（dashboard
+# 无排水窗，秒级退出足够）
 _STOP_POLL_SECONDS = 30
 _STOP_POLL_INTERVAL = 0.5
 _SIGKILL_RECHECK_SECONDS = 2
@@ -371,8 +372,9 @@ def teardown_old_dashboard(froot: Path, dry_run: bool) -> dict:
     """拆旧 dashboard 实例：旧配方直接 kill pid 并等待端口释放。
 
     不走 systemctl（unit 尚未接管）、不走 serve 接管守卫（那是启动方语义）——
-    搬迁编排 own 旧实例生命周期。SIGTERM → 等端口释放（≤15s）→ 残留 SIGKILL
-    → 再等（≤5s）。dashboard 无排水窗，SIGTERM 即干净退出 0。
+    搬迁编排 own 旧实例生命周期。SIGTERM → 等 pid 退场（≤15s）→ 残留 SIGKILL
+    → pid 复核（≤5s）；端口释放只作辅助证据（code-review item
+    120b54c6ad25）。dashboard 无排水窗，SIGTERM 即干净退出 0。
     """
     pid = sh.find_framework_dashboard_pid()
     if pid is None:
@@ -432,12 +434,16 @@ def teardown_old_dashboard(froot: Path, dry_run: bool) -> dict:
             "detail": None,
         }
     errors = []
+    # 等待与退场判定以快照 pid 探活为准（code-review item 120b54c6ad25），
+    # 端口释放只作辅助证据：port 来自迁移时点的 config 解析（解析异常回退
+    # 8787），旧实例实际监听端口与之不一致（config 在进程启动后被改、
+    # ConfigLoader.load 异常回退默认值等）时端口探测会立即判「已释放」，
+    # 仅凭端口判定会跳过整个补杀分支并对未复核退场的 pid 谎报成功——口径
+    # 对齐项目链拆解路径（_alive_pids 复核进程全退才宣称成功）。
     deadline = time.monotonic() + _DASHBOARD_RELEASE_SECONDS
-    while time.monotonic() < deadline:
-        if not port_occupied(port):
-            break
+    while _alive_pids([pid]) and time.monotonic() < deadline:
         time.sleep(0.5)
-    if port_occupied(port):
+    if _alive_pids([pid]):
         # 补杀前复核（code-review item 79f638ff7e7e）：False（cmdline 已非
         # dashboard serve 形态，疑似 pid 复用）跳过补杀计入 error；None
         # （/proc 不可读，进程已退出/不可判）照旧尝试，由 ProcessLookupError
@@ -455,11 +461,18 @@ def teardown_old_dashboard(froot: Path, dry_run: bool) -> dict:
                 pass
             except PermissionError as e:
                 errors.append(f"SIGKILL 旧 dashboard pid {pid} 权限不足: {e}")
+        # 补杀后短轮询复核 pid（原仅轮询端口：端口先释放而 pid 未退时漏检）
         recheck = time.monotonic() + 5
-        while port_occupied(port) and time.monotonic() < recheck:
+        while _alive_pids([pid]) and time.monotonic() < recheck:
             time.sleep(0.5)
-        if port_occupied(port):
-            errors.append(f"旧 dashboard 退出后 :{port} 仍未释放（疑似被无关进程占用）")
+        for leftover in _alive_pids([pid]):
+            errors.append(
+                f"SIGKILL pid {leftover} 后仍存活（疑似不可中断态），dashboard 可能未退出"
+            )
+    # 端口辅助证据：pid 已全退而 :port 仍被占＝无关进程接管或配置端口漂移，
+    # 如实计入 error（成功结论仍隐含 :port 已释放，detail 文案不变）
+    if not _alive_pids([pid]) and port_occupied(port):
+        errors.append(f"旧 dashboard 退场后 :{port} 仍被占用（疑似无关进程接管或配置端口漂移）")
     # 失败路径不宣称成功（code-review item 0a68686e45bb）：errors 非空时
     # detail=None，migrate() 失败分支只打印真实 error，口径对齐
     # stage3/stage4 失败路径
@@ -498,56 +511,75 @@ def _project_hosting_pid(proot: Path) -> int | None:
     return None
 
 
+# HOME 卫生三态的「缺失且无法解析」哨兵（共享文案构造 _hygiene_lines 的
+# 入参编码；仅 dry-run 形态可达——execute 捕获链无法解析时不注入且
+# home_report 为空，落盘结论行按既有口径仍是「完整」）
+_HOME_UNRESOLVED = object()
+
+
+def _hygiene_lines(path_missing: list, home_filled) -> list:
+    """PATH/HOME 卫生结论行共享文案（dry-run 与 execute 单点实现，3.3）。
+
+    两个入口（_env_hygiene_lines / _env_hygiene_lines_from_reports）只把各自
+    输入规约成 (path_missing, home_filled) 后调到这里，结论行字面量只此一份：
+    path_missing＝缺失基线目录清单（空＝完整）；home_filled＝None（捕获源
+    已带 HOME）｜补齐值字符串｜_HOME_UNRESOLVED（缺失且三级皆空，候选稿
+    不注入的显式警示）。
+    """
+    lines = [
+        "PATH 卫生：完整（基线目录齐备）"
+        if not path_missing
+        else f"PATH 卫生：补齐 {'、'.join(path_missing)}（候选稿头部留痕原因）"
+    ]
+    if home_filled is None:
+        lines.append("HOME 卫生：完整（捕获源已带 HOME）")
+    elif home_filled is _HOME_UNRESOLVED:
+        lines.append(
+            "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
+            "启动后自检将告警，建议人工补 Environment=HOME）"
+        )
+    else:
+        lines.append(f"HOME 卫生：补齐 {home_filled}（候选稿头部留痕原因）")
+    return lines
+
+
 def _env_hygiene_lines(env: dict) -> list:
     """dry-run 预演形态的 PATH/HOME 卫生结论行（两行并列，3.3）。
 
     HOME 结论行（fix-push-credential-env-and-retry-rearm 3.2，与 PATH 结论
     并列）：捕获源缺 HOME 时以解析器单源取补齐值，三级皆空时显式警示不注入。
-    与 execute 落盘报告形态（_env_hygiene_lines_from_reports）同口径、文案
-    单点维护，防 dry-run 与 execute 结论行漂移。
+    只做输入规约（env dict → (path_missing, home_filled)），文案单点在
+    _hygiene_lines（与 execute 落盘报告形态共享，机制性防结论行漂移）。
     """
-    lines = []
     missing = sh.path_baseline_missing(env.get("PATH", ""))
-    lines.append(
-        "PATH 卫生：完整（基线目录齐备）"
-        if not missing
-        else f"PATH 卫生：补齐 {'、'.join(missing)}（候选稿头部留痕原因）"
-    )
     if (env.get("HOME") or "").strip():
-        lines.append("HOME 卫生：完整（捕获源已带 HOME）")
+        home_filled = None
     else:
-        resolved = sh.resolve_baseline_home(env)
-        lines.append(
-            f"HOME 卫生：补齐 {resolved}（候选稿头部留痕原因）"
-            if resolved
-            else "HOME 卫生：缺失且无法解析（三级皆空，候选稿不注入——"
-            "启动后自检将告警，建议人工补 Environment=HOME）"
-        )
-    return lines
+        home_filled = sh.resolve_baseline_home(env) or _HOME_UNRESOLVED
+    return _hygiene_lines(missing, home_filled)
 
 
 def _env_hygiene_lines_from_reports(path_report: list, home_report: list) -> list:
     """execute 落盘形态的 PATH/HOME 卫生结论行（两行并列，3.3）。
 
     path_report 收集实际追加目录（3.1 基线并集）、home_report 收集实际补齐
-    HOME 值，据此出「完整」/「补齐 <清单>」结论行；与 dry-run 预演形态
-    （_env_hygiene_lines）同口径、文案单点维护。
+    HOME 值，规约成 (path_missing, home_filled) 后走共享文案 _hygiene_lines
+    （与 dry-run 预演形态同一实现）。
     """
-    return [
-        "PATH 卫生：完整（基线目录齐备）"
-        if not path_report
-        else f"PATH 卫生：补齐 {'、'.join(path_report)}（候选稿头部留痕原因）",
-        "HOME 卫生：完整（捕获源已带 HOME）"
-        if not home_report
-        else f"HOME 卫生：补齐 {home_report[0]}（候选稿头部留痕原因）",
-    ]
+    return _hygiene_lines(
+        path_report,
+        home_report[0] if home_report else None,
+    )
 
 
 def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
     """① 写 unit 文件与 EnvironmentFile 候选稿（不 enable）。
 
     dry-run 零副作用：env 只读进程 environ 出键名摘要（不落候选稿文件）、
-    unit 只打印全文不写 systemd 目录。
+    unit 只打印全文不写 systemd 目录。execute 模式 env 捕获失败（errors
+    非空）时跳过 unit 落盘直接返回失败——失败迁移不在系统目录留已安装未
+    enable 的 unit 残留（失败路径回滚配方 disable --now 对从未 enable 的
+    unit 是 no-op、不会移除文件，code-review item 6b11d2a8ccb7）。
     """
     errors = []
     plan = []
@@ -652,6 +684,19 @@ def stage1_write_units_and_env(proot: Path, froot: Path, dry_run: bool) -> dict:
     project_unit = sh.unit_name_for(proot)
     project_text = sh.render_project_unit(proot)
     dashboard_text = sh.render_dashboard_unit(froot)
+    # env 捕获已失败时跳过 unit 落盘（code-review item 6b11d2a8ccb7）：execute
+    # 模式下失败迁移不得再往 SYSTEMD_UNIT_DIR 写 unit，plan 也不留「已写入」
+    # 方向行误导排查。dry-run 本就不写盘，预演输出（含 unit 全文与方向行）不受
+    # 影响。
+    if errors and not dry_run:
+        return {
+            "ok": False,
+            "error": "; ".join(errors),
+            "plan": plan,
+            "project_unit": project_unit,
+            "project_unit_text": project_text,
+            "dashboard_unit_text": dashboard_text,
+        }
     if not dry_run:
         try:
             sh.write_unit_file(project_unit, project_text)

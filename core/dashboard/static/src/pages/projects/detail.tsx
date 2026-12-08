@@ -2255,11 +2255,16 @@ export default function SpecDetailPage() {
                   {intl.formatMessage({ id: 'projects.detail.currentPrefix' }, { value: detail.quality_gates.current })}
                 </Typography.Text>
               ) : null}
-              {normalizeGateItems(detail.quality_gates.items).map((item, idx) => (
+              {normalizeGateItems(detail.quality_gates.items).map((item, idx) => {
                 // 行渲染对齐任务清单 v2 形态（2026-11-06 用户指令）：完成=蓝底
                 // 勾选块、未完成=空心圆，发丝线行分隔；状态语义保留——failed 红
                 // 字 / pending·unknown 灰字（gateTextColor 数据语义色不随视觉
                 // 换轨），后缀与 detail 文案原样
+                // gateSuffix 返回 intl 目录键而非展示文案（batch-P 契约），空串
+                // 键不传 formatMessage，此处解析（对齐 SpecTimeline ocrJoinNote
+                // 消费习语，code-review item 37251e9c9951）
+                const suffixId = gateSuffix(item);
+                return (
                 <div
                   key={item.id || idx}
                   data-testid="quality-gate-item"
@@ -2269,7 +2274,7 @@ export default function SpecDetailPage() {
                   <div style={{ minWidth: 0, fontSize: 13 }}>
                     <span style={{ color: gateTextColor(item) }}>
                       {item.desc}
-                      {gateSuffix(item)}
+                      {suffixId ? intl.formatMessage({ id: suffixId }) : ''}
                     </span>
                     {gateDetailText(item) ? (
                       <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
@@ -2278,7 +2283,8 @@ export default function SpecDetailPage() {
                     ) : null}
                   </div>
                 </div>
-              ))}
+                );
+                })}
             </>
           ) : (
             <Typography.Text type="secondary">{intl.formatMessage({ id: 'projects.detail.empty.noQualityGates' })}</Typography.Text>

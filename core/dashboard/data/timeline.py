@@ -569,7 +569,18 @@ def get_spec_timeline(
     status_updates: list[tuple] = []
     verify_start_ts = ""  # 最近一轮 verify_engine「开始验证」日志时刻（报告只有完成时刻）
 
-    if logs_dir.is_dir():
+    # 入口探测容错（code-review item f10e4064d54d）：is_dir() 仅吞 ENOENT/
+    # ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）会直接上抛
+    # OSError——本函数对 _rotated_log_files（紧邻 except OSError）与逐文件
+    # 读取（except OSError continue）均有防护，唯独入口探测裸奔；本函数经
+    # summary.spec_detail 在 /api/specs/<spec> 链路上被无 try 调用，探测失败
+    # 会把本应 fail-open 的时间轴构建放大成整接口 500。按 runs.get_runs 同款
+    # 口径（item 9fde9916c324）：探测失败按 False 处理，跳过日志扫描。
+    try:
+        logs_dir_exists = logs_dir.is_dir()
+    except OSError:
+        logs_dir_exists = False
+    if logs_dir_exists:
         try:
             # 旧→新 枚举（含轮转备份 fenixd.log.N，_rotated_log_files 内注释
             # 说明 glob "fenixd*.log" 漏掉轮转产物导致开段缺失的根因）
@@ -781,8 +792,16 @@ def get_spec_timeline(
         # summary.get 抛 AttributeError 沿时间轴接口穿透 500。
         summary = report.get("summary") if isinstance(report.get("summary"), dict) else {}
         rep_ts = str(report.get("timestamp", "") or "")
-        # 时间优先取日志「开始验证」行（引擎开始时刻）；缺失退化报告完成时刻
-        v_time = verify_start_ts or rep_ts
+        # 时间优先取日志「开始验证」行（引擎开始时刻）；缺失退化报告完成时刻。
+        # rep_ts < verify_start_ts 是多轮验证进行中的正常时序（report.json 每轮
+        # 覆盖写、新一轮开始时旧报告仍在盘上）：此时报告属于上一轮，节点时间
+        # 保留报告自身完成时刻，不用本轮开始时刻覆盖；仅 rep_ts >= verify_start_ts
+        # （报告与该轮开始配对，或日志行缺失无法判属）时才取引擎开始时刻
+        v_time = (
+            verify_start_ts
+            if verify_start_ts and (not rep_ts or rep_ts >= verify_start_ts)
+            else rep_ts
+        )
         if v_time:
             v_node: dict = {
                 "time": v_time,
@@ -794,8 +813,9 @@ def get_spec_timeline(
                 "errors": summary.get("errors"),
             }
             if verify_start_ts and rep_ts:
-                # 带符号差值：报告完成时刻早于「开始验证」时刻（时钟回拨等
-                # 异常时序）时长为负，非负守卫真正生效——丢弃而不下发
+                # 带符号差值：报告完成时刻早于「开始验证」时刻为验证进行中的
+                # 正常时序（该报告属上一轮，节点时间已保留为报告完成时刻），
+                # 时长为负，非负守卫真正生效——丢弃而不下发
                 d = _ts_delta(rep_ts, verify_start_ts, signed=True)
                 if d is not None and d >= 0:
                     v_node["duration_seconds"] = int(d)
