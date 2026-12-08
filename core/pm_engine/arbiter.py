@@ -333,8 +333,10 @@ class ArbiterLane:
         # 无轮转，全量读盘解析成本随台账线性增长且在 submit_trigger 关键
         # 路径上——按（mtime_ns, size）失效缓存 (signature, kind) 投影，
         # 台账新写即整体失效重读（不持有全量记录 dict，内存只随签名数线性）。
-        self._ledger_cache_key: Optional[tuple] = None
-        self._ledger_sig_pairs: Optional[List[tuple]] = None
+        # 键与投影收单个元组原子赋值（item e4f01005b5fa）：分字段两步写在
+        # 「两线程中间隔一次 append 的并发 miss」下可交错出键值错配（key 属
+        # 新版本、pairs 属旧版本），单引用赋值后命中态自洽。
+        self._ledger_cache: Optional[tuple] = None
 
     # ── 配置读取（热更新语义：每次触发/run 读取时即时解析）─────────────
 
@@ -772,6 +774,12 @@ class ArbiterLane:
         except Exception as e:
             self._log("warning", f"arbiter 回扫告警索引读取失败（按空集降级）: {e}")
             return {}
+        # 黑名单单趟预读（item d9c16741bb47）：回扫内 blacklist 配置不变，
+        # 逐条 in_trigger_surface 会按告警量重复走 _chain_cfg→quota_config
+        # 磁盘解析；入口一次预读后循环内直接判定，口径与 in_trigger_surface
+        # 一致（strip 归一 + 非黑名单即入；读取失败 _chain_cfg 自回空名单
+        # fail-open）。
+        blacklist = set(self._chain_cfg().get("blacklist") or [])
         out: Dict[str, dict] = {}
         for rec in records:
             if not isinstance(rec, dict) or rec.get("kind") != ESCALATION:
@@ -779,7 +787,7 @@ class ArbiterLane:
             if rec.get("handled"):
                 continue
             signal_type = str(rec.get("signal_type") or "")
-            if not self.in_trigger_surface(signal_type):
+            if signal_type.strip() in blacklist:
                 continue
             spec = str(rec.get("spec") or "")
             if spec and spec not in out:
@@ -806,8 +814,9 @@ class ArbiterLane:
         台账新写任一键变化即整体失效重读，未变时零读盘复用。stat 失败
         （文件不存在）不缓存、每次直读（读侧 fail-open 空集，台账创建后
         自然进入缓存轨道）；读盘瞬时失败（strict 上抛）同款不缓存直读。
-        缓存读写均为原子引用赋值，并发 miss 的重复读盘幂等（后写覆盖
-        同值），不加锁。
+        缓存读写均为单引用原子赋值（键与投影收在同一元组内，item
+        e4f01005b5fa——两线程中间隔一次 append 的并发 miss 下分字段两步写
+        会交错出键值错配），并发 miss 的重复读盘幂等（后写覆盖同值），不加锁。
         """
         path = arbiter_ledger_path(self.project_root)
         try:
@@ -817,10 +826,10 @@ class ArbiterLane:
             cache_key = None
         if (
             cache_key is not None
-            and self._ledger_cache_key == cache_key
-            and self._ledger_sig_pairs is not None
+            and self._ledger_cache is not None
+            and self._ledger_cache[0] == cache_key
         ):
-            pairs = self._ledger_sig_pairs
+            pairs = self._ledger_cache[1]
         else:
             try:
                 records = load_arbiter_ledger(self.project_root, strict=True)
@@ -837,8 +846,10 @@ class ArbiterLane:
                     for rec in records
                 ]
                 if cache_key is not None:
-                    self._ledger_cache_key = cache_key
-                    self._ledger_sig_pairs = pairs
+                    # 单元组一次赋值（item e4f01005b5fa）：键与投影恒同快照，
+                    # 并发写交错后缓存整体属其中一方的完整版本，不再出现
+                    # 「新键配旧投影」的错配命中。
+                    self._ledger_cache = (cache_key, pairs)
         return {sig for sig, kind in pairs if kind in kinds}
 
     def _backlog_candidates(self, sm) -> List[dict]:
@@ -1517,21 +1528,34 @@ class ArbiterLane:
             self._active.discard(sig)
             self._dispositioned.add(sig)
             self._consume_pending_bind(sig, trigger)
+        side = self._apply_disposition_side_effects(trigger, report)
+        # 链注记（escalation_chain._run_arbiter_phase 消费）：解冻结果回写
+        # 触发 dict，链据此判断闭环 side-effects 是否已含解冻。
+        if side.get("unfrozen"):
+            trigger["_chain_unfrozen"] = True
+        if side.get("unfreeze_error"):
+            # 解冻未生效、spec 仍冻结（item 1485bef7cd44）：resolved 硬门可能
+            # 已被其余证据放行，但不能把原告警零噪音终态化——人工在运维页
+            # pending 看不到该冻结、只能等重启存量回扫兜底。复用 _on_escalate
+            # 原位升级原告警+产裁决包（自带拍板配额计数与台账 kind=escalation
+            # 留痕），本路径不再重复计配额。
+            reason = (
+                "resolved 证据达标但解冻未生效，spec 仍冻结待人工"
+                f"（{side['unfreeze_error']}）"
+            )
+            self._on_escalate(trigger, result, budget, reason=reason)
+            return "escalated"
         # 复现配额记账（add-escalation-chain-admin-arbiter 3.3）：拍板一次计
         # 一次（持久化 chain 状态文件；配额耗尽后同签名复发由 submit_trigger
         # 判定强制上升）。进程内 _dispositioned 集合保留仅供 snapshot() 水位
-        # 展示，不再参与派发判定。
+        # 展示，不再参与派发判定。置于解冻复核之后：解冻未生效走升级时由
+        # _on_escalate 自计数，避免双计。
         quota = self._chain_quota()
         if quota is not None:
             try:
                 quota.count_arbiter_ruling(sig)
             except Exception as e:
                 self._log("warning", f"拍板配额计数失败（fail-open）: sig={sig} {e}")
-        side = self._apply_disposition_side_effects(trigger, report)
-        # 链注记（escalation_chain._run_arbiter_phase 消费）：解冻结果回写
-        # 触发 dict，链据此判断闭环 side-effects 是否已含解冻。
-        if side.get("unfrozen"):
-            trigger["_chain_unfrozen"] = True
         alert_id = trigger.get("alert_id")
         evidence_ref = self._join_report_strings(
             report.get("evidence_refs"), "evidence_refs"
