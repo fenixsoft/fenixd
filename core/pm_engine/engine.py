@@ -326,6 +326,14 @@ class PMEngine:
         "_clear_fail_history": ("_verification", "_clear_fail_history"),
         "_failed_scenario_ids": ("_verification", "_failed_scenario_ids"),
         "_dispatch_backoff_schedule": ("_dispatcher", "_dispatch_backoff_schedule"),
+        # 评审 worker 四步链外异常收口的派发退避窗（code-review item
+        # 4cfd81f3fda2，与 rollback.py spec-review 回滚分支 9d6d6fc2cbf4 同口径）：
+        # queue.py 收口分支经门面取 RRollbackMixin 真身，漏注册即门面转发契约
+        # 硬门不可解析（与 _dispatch_backoff_schedule 同款注册表转发）。
+        "_dispatch_rollback_backoff_seconds": (
+            "_dispatcher",
+            "_dispatch_rollback_backoff_seconds",
+        ),
         "_handle_dispatch_lock_conflict": ("_dispatcher", "_handle_dispatch_lock_conflict"),
         "_schedule_backoff_retry": ("_dispatcher", "_schedule_backoff_retry"),
         # 评审 content 短退避接线（code-review item f5dde260460c）：
