@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -301,42 +302,52 @@ def _serve_static_in_main(pipeline, spec_name, contract, scenarios_path) -> tupl
         return False, False, f"验证契约 serve.root 不存在: {contract.serve.root}"
     pipeline._evict_spec_serving(spec_name)
     cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
-    srv = cache.get(_SHARED_MAIN_STATIC_KEY)
-    if (
-        srv is None
-        or srv.root != root_dir.resolve()
-        # code-review 44136ea7d6c0：静态服务线程存活门（对齐 worktree 侧
-        # 3d75f84caf3c 同款，getattr 容缺属性）——ThreadingHTTPServer 服务
-        # 线程意外退出后不再把死实例逐轮复用（否则 _finalize_static 探针
-        # 每轮打已死 base_url 判失败，且无任何分支重建，static+main 作用域
-        # 的验证轮持续 env 失败直至 daemon 重启）；门不过时 stop 旧实例并
-        # 重建，与 worktree 静态路径对齐
-        or not getattr(srv, "alive", False)
-    ):
-        if srv is not None:
-            # code-review 1f6c032a0802：存活门不过恰在「旧实例线程意外死亡」
-            # 的异常态触发，stop() 失败（socket 关闭等）不得炸穿 static+main
-            # 作用域的整条供给路径——对齐同文件其余 stop 调用点 try/except +
-            # warning 样板，把可自愈的死实例重建照常走完
+    # code-review eebbe4ee6341：共享实例的查-建-存与 stop+重建为无锁序列时，
+    # 并发验证轮（同一 pipeline 实例可并发跑不同 spec，pipeline/scenario_gate
+    # 既有口径）在冷启动窗口同时读到 None 会各自构造 StaticVerifyServer、后写
+    # 覆盖先写——先建实例的服务线程与监听 socket 失去引用且无 stop 路径；
+    # root 变化重建分支同样可能停掉另一 spec 正在使用的共享实例。以实例级锁
+    # 串行化该临界区（_finalize_static 探针/静置在锁外，不串行化整轮验证）。
+    _lock = pipeline.__dict__.setdefault(
+        "_shared_main_static_lock", threading.Lock()
+    )
+    with _lock:
+        srv = cache.get(_SHARED_MAIN_STATIC_KEY)
+        if (
+            srv is None
+            or srv.root != root_dir.resolve()
+            # code-review 44136ea7d6c0：静态服务线程存活门（对齐 worktree 侧
+            # 3d75f84caf3c 同款，getattr 容缺属性）——ThreadingHTTPServer 服务
+            # 线程意外退出后不再把死实例逐轮复用（否则 _finalize_static 探针
+            # 每轮打已死 base_url 判失败，且无任何分支重建，static+main 作用域
+            # 的验证轮持续 env 失败直至 daemon 重启）；门不过时 stop 旧实例并
+            # 重建，与 worktree 静态路径对齐
+            or not getattr(srv, "alive", False)
+        ):
+            if srv is not None:
+                # code-review 1f6c032a0802：存活门不过恰在「旧实例线程意外死亡」
+                # 的异常态触发，stop() 失败（socket 关闭等）不得炸穿 static+main
+                # 作用域的整条供给路径——对齐同文件其余 stop 调用点 try/except +
+                # warning 样板，把可自愈的死实例重建照常走完
+                try:
+                    srv.stop()
+                except Exception as stop_err:
+                    pipeline._context.logger.warning(
+                        "pm_engine",
+                        f"停止旧静态服务实例 'main' 失败（不影响重建）: {stop_err}",
+                    )
+            # code-review 46f18dea34ee：构造抛 OSError（端口连续 EADDRINUSE、
+            # bind 权限异常等）时收口为 (False, False, err) 失败返回——与
+            # command 侧端口分配失败（36ef6311efcc）同口径走可达性 fail-fast/
+            # infra-retry 廉价重派通道，不炸穿阶段 2.5
             try:
-                srv.stop()
-            except Exception as stop_err:
+                srv = StaticVerifyServer(root_dir)
+            except OSError as e:
                 pipeline._context.logger.warning(
-                    "pm_engine",
-                    f"停止旧静态服务实例 'main' 失败（不影响重建）: {stop_err}",
+                    "pm_engine", f"静态服务实例构造失败（主树）: {e}"
                 )
-        # code-review 46f18dea34ee：构造抛 OSError（端口连续 EADDRINUSE、
-        # bind 权限异常等）时收口为 (False, False, err) 失败返回——与
-        # command 侧端口分配失败（36ef6311efcc）同口径走可达性 fail-fast/
-        # infra-retry 廉价重派通道，不炸穿阶段 2.5
-        try:
-            srv = StaticVerifyServer(root_dir)
-        except OSError as e:
-            pipeline._context.logger.warning(
-                "pm_engine", f"静态服务实例构造失败（主树）: {e}"
-            )
-            return False, False, f"静态实例启动失败: {e}"
-        cache[_SHARED_MAIN_STATIC_KEY] = srv
+                return False, False, f"静态实例启动失败: {e}"
+            cache[_SHARED_MAIN_STATIC_KEY] = srv
     return pipeline._finalize_static(srv, contract, scenarios_path, "主树")
 
 
@@ -904,6 +915,18 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
         except OSError as e:
             return False, False, f"修复分支静态实例启动失败: {e}"
         cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
+        # code-review b272092b3f78：覆写前清退上一验证轮遗留的 spec 键旧条目
+        # （worktree static/command 或 main command 形态）——否则旧 server
+        # 线程/进程与 servers.json 登记失去引用，本函数失败分支的
+        # _retire_cached_instance 只清退新写条目。复用 _retire_cached_instance
+        # 既有通道（对齐重启分支 73a34755ac94 口径；不调 _evict_spec_serving
+        # ——其对带 wt_path 条目一律强删 serving worktree，旧条目目录清退归
+        # serving_reclaim 周期兜底），evict=True 后随即写入修复分支条目。
+        old = cache.get(spec_name)
+        if old is not None:
+            _retire_cached_instance(
+                pipeline, spec_name, old, cache, on_fail_note="重建", evict=True
+            )
         cache[spec_name] = {
             "server": srv,
             "wt_path": str(wt),
@@ -988,6 +1011,14 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
             ((srv.failure_note or "修复分支命令实例未就绪") + boot_tail),
         )
     cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
+    # code-review b272092b3f78：同 static 写点——覆写前清退上一验证轮遗留的
+    # spec 键旧条目（unregister + stop 既有通道），不拖延到
+    # serving_registry 周期清扫；evict=True 后随即写入修复分支条目。
+    old = cache.get(spec_name)
+    if old is not None:
+        _retire_cached_instance(
+            pipeline, spec_name, old, cache, on_fail_note="重启", evict=True
+        )
     cache[spec_name] = {
         "server": srv,
         "wt_path": str(wt),

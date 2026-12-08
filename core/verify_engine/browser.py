@@ -1845,7 +1845,8 @@ class BrowserManager:
     async def _wait_stable(self, page):
         """等待页面布局稳定。
 
-        0. 等待首帧真实渲染（body 出现非空文本）
+        0. 等待首帧真实渲染（body 出现非空文本，或存在可见 canvas/SVG
+           等无文本可视内容）
         1. 等待布局偏移分数（CLS）稳定
         （networkidle 等待已移除，见下）
 
@@ -1854,9 +1855,12 @@ class BrowserManager:
         尚未执行完），而空白页没有任何布局偏移 → CLS 恒「稳定」，本方法
         立即返回，白屏原样穿透到断言窗口（元素不存在＝伪失败；重载机器
         上冷浏览器首帧渲染实测超出 500ms+5s 断言窗口，judge 复现实证）。
-        先等 body 出现非空文本再进入 CLS 判定：已渲染页面立即通过（零
-        附加延迟，不影响既有场景断言时点），空白页最多等 8s（渲染失败/
-        纯画布等极端形态退化为原行为，不放大失败）。
+        先等 body 出现非空文本（或可见 canvas/SVG 等无文本可视内容——
+        纯画布应用无 DOM 文本，仅按文本判据会恒等满 8s 落首帧失败、被
+        env_gate 误降级 blocked-env，code-review item 5ef6d91002c2）再进入
+        CLS 判定：已渲染页面立即通过（零附加延迟，不影响既有场景断言
+        时点），完全空白页（无文本且无可见 canvas/SVG）最多等 8s（渲染
+        失败退化为原行为，不放大失败）。
 
         admin 修 2026-08-29（fix-fix-stashpop 族谱爆炸根因之一）：dashboard
         页面常驻 SSE 连接（/api/stream；mock 场景中被 _hold_sse 永久挂起，
@@ -1868,10 +1872,14 @@ class BrowserManager:
            → bug-found → 派生 fix 子 SPEC 空转完整周期（族谱爆炸推手）。
         稳定性判定改为完全依赖 CLS 稳定 + 场景显式 wait 步骤。
         """
-        # 首帧真实渲染：等待 body 出现非空文本（空白页 CLS 恒稳定，见 docstring）
+        # 首帧真实渲染：等待 body 出现非空文本，或存在可见 canvas/SVG
+        # （clientWidth/Height > 0）——纯画布/纯 SVG 应用无 DOM 文本，
+        # 仅按文本判据会恒等满 8s 落首帧失败（见 docstring）
         try:
             handle = await page.wait_for_function(
-                "() => (document.body && document.body.innerText || '').trim().length > 0",
+                "() => (document.body && document.body.innerText || '').trim().length > 0"
+                " || [...document.querySelectorAll('canvas,svg')].some("
+                "el => el.clientWidth > 0 && el.clientHeight > 0)",
                 timeout=8000,
             )
         # [fenix-ignore:088471e0a93e] 崩溃类异常与白屏同落 blocked-env 正是 env_gate 设计归因（真崩溃经 _escalate_env_blocked 升级送人工、不进产品归因），无精度弱化
@@ -1880,7 +1888,8 @@ class BrowserManager:
             # 不再完全无声——返回 False，navigate 步骤据此落 first_frame_ok=False，
             # env_gate.is_blank_render_candidate 据此把白屏场景降级 blocked-env
             # （客户端渲染失败不进产品/场景归因）。「不在此处判失败」的原语义
-            # 保留：极端形态（纯画布等）仍走 CLS 退化，不放大为步骤失败。
+            # 保留：只有完全空白页（无文本且无可见 canvas/SVG）才落首帧
+            # 失败，不放大为步骤失败。
             return False
 
         # 句柄释放（code-review item f1f6353374a1）：wait_for_function 返回包裹

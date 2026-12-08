@@ -1456,6 +1456,14 @@ def _handle_attr_dedup_rejection(
     # 5) 合规采纳：清 violations + 清 directive + 清回炉清单 + 状态映射
     #    重写 + 裁决缓存
     adopted = _adopt_report(pipeline, spec_name, report2, "重合成采纳")
+    # 重合成 run 归因带出（code-review item fb10b5441102，对齐重试轮
+    # d1ca2a793956 口径）：被采纳的裁决产物实由本轮重合成 judge（re_judge）
+    # 产出——不带出该键，主路径 verdict_judge_run 会错位到白跑的最初 run
+    # （tester_run/trigger_run_id 随之失真）。嵌套递归经 _rejection_closure /
+    # _handle_scenario_requeue 原样上抛该键，最内层（实际产出报告的）重合成
+    # run 归因正确。
+    if isinstance(adopted, dict):
+        adopted["dispatch_run_id"] = getattr(re_judge, "run_id", None)
     pipeline._context.logger.warning(
         "pm_engine",
         f"重合成产物合规 '{spec_name}' — 已按既有语义采纳推进",

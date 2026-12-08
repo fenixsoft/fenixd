@@ -26,6 +26,15 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = REPO_ROOT / "docs" / "help"
 
+# 生成落盘复用 core.fs_utils.atomic_write_text 原子写单点（mkstemp 唯一临时
+# 文件 + fsync + os.replace），避免 write_text 先截断后写在磁盘满/中断时留下
+# 截断的 llms.txt；sys.path 注入后导入为 scripts/verify-bug-repair-drive-engine.py
+# 同式先例（core.platform 后端同为 stdlib-only，导入无重依赖）。
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core.fs_utils import atomic_write_text  # noqa: E402
+
 # 与覆盖断言/守卫同口径的排除集
 EXCLUDED_DIRS = {"images"}
 EXCLUDED_FILES = {"CHANGELOG.md", "llms.txt"}
@@ -135,7 +144,11 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print("llms.txt --check: 与文档全集不一致（运行 python3 scripts/gen_llms_txt.py 重新生成）")
         return 1
-    llms_txt.write_text(content, encoding="utf-8")
+    try:
+        atomic_write_text(llms_txt, content)
+    except OSError as exc:
+        print(f"llms.txt 写入失败：{exc}")
+        return 2
     n = content.count("\n- [")
     print(f"llms.txt 已生成：{n} 条索引")
     return 0

@@ -20,7 +20,7 @@
  */
 import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Popover, Radio, Select, Spin, Tag, Timeline } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 // 文案经 useIntl / getIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案
 // 迁 i18n 目录；sevTag/outcomeChips 等模块级纯函数渲染期取值走 getIntl）
 import { getIntl, useIntl } from '@umijs/max';
@@ -38,6 +38,7 @@ import { AlertAdjudicationExec, alertResolveMsgOf, choiceSelOf, noteOf, useAlert
 import type { AlertAdjudication } from '@/hooks/useAlertAdjudication';
 import AdminRunModal from './AdminRunModal';
 import { SEV_COLOR, SEV_LABEL, fmtDate, signalTypeLabel } from '@/components/alert-shared';
+import { fmtDuration } from '@/utils/duration';
 // dashboard-dark-theme 4.2：theme.ts 常量消费改引 global.less 主题 CSS 变量
 // （值源 theme.ts 档位镜像：浅档与原字面值逐字节一致、深档=D2 映射；var()
 // 形态使切档零 React 参与即时生效，同名局部常量保持既有消费点字面不变）。
@@ -122,11 +123,12 @@ function sevTag(sev?: string) {
   );
 }
 
-/** 耗时格式化（原型 fmtDur：<60 显 Xm，否则 Xh Ym）；分钟不可得显「—」 */
+/** 耗时格式化：分钟不可得显「—」不伪 0；数值段改走 utils.duration 共享单源
+ * fmtDuration（code-review item 50f7d9f31fde：硬编码 m/h 单位经 i18n 词条取值，
+ * 与全站时长口径一致） */
 function fmtDur(min: number | null) {
   if (min == null) return '—';
-  if (min < 60) return `${min}m`;
-  return `${Math.floor(min / 60)}h ${min % 60}m`;
+  return fmtDuration(min * 60);
 }
 
 /** 入链耗时（started_at → 分钟；脏值/缺失 null——显「—」不伪 0） */
@@ -280,13 +282,11 @@ function EscRow({
   esc,
   sig,
   onClick,
-  style,
 }: {
   esc: ChainEscalationItem;
   /** 同签名配额条目（联查上限；缺省 null 上限显「—」不伪 0） */
   sig: ChainSignatureQuota | null;
   onClick: () => void;
-  style?: CSSProperties;
 }) {
   // 链痕计数（chain_context 终点时刻配额快照；链外记录缺 chain 显「—」）
   const usedAdmin = esc.chain?.admin_attempts_used;
@@ -305,7 +305,7 @@ function EscRow({
       role="button"
       tabIndex={0}
       onKeyDown={keyActivate(onClick)}
-      style={{ padding: '10px 14px', cursor: 'pointer', ...style }}
+      style={{ padding: '10px 14px', cursor: 'pointer' }}
       onMouseEnter={(e) => (e.currentTarget.style.background = T.hover)}
       onMouseLeave={(e) => (e.currentTarget.style.background = '')}
     >

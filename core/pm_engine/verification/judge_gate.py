@@ -34,7 +34,9 @@ from core.pm_engine.verification.report_gate import verify_progress_dir
 
 # 修复预算上下文字段（fix-judge-budget-counters-alignment D4：硬上限冻结
 # 告警 evidence 取数；单点定义在 state_machine，与 pipeline 受理门写点同源，
-# 避免裸串漂移）。
+# 避免裸串漂移）。JUDGE_RERUN_COUNT_FIELD 同款单源（code-review item
+# b6eea2c9c9b7：_judge_rerun_count 读写改引常量，防字段重命名只改常量侧
+# 静默漏改本模块）。
 from core.state_machine import (
     JUDGE_CAP_EXEMPT_USED_FIELD,
     JUDGE_CAP_FROZEN_FIELD,
@@ -42,6 +44,7 @@ from core.state_machine import (
     JUDGE_REPAIR_CLAIMS_FIELD,
     JUDGE_REPAIR_LAST_SUMMARY_FIELD,
     JUDGE_REPAIR_REJECTED_FIELD,
+    JUDGE_RERUN_COUNT_FIELD,
     SCENARIO_REPAIR_EXHAUSTED_FIELD,
 )
 
@@ -164,10 +167,18 @@ def _budget_conserve_state(pipeline, spec_name: str) -> dict:
         ):
             # 0=关闭 / 负数 / NaN / inf：预算面不可用，不启用压缩
             return state
-    except (TypeError, ValueError, OverflowError):
+    except Exception:
+        # 捕获放宽为 Exception（code-review item 9ec1ee10ecc1，与上方阈值
+        # 读取段同口径）：config_reader 系 context 晚绑定转发，可抛
+        # AttributeError 等非转换类异常（escalation._read_int_config 同因
+        # 放宽先例）——本函数承诺「判定永不向裁决路径抛异常」。
         return state
+    # STATE 读点统一走 _safe_read_entry 降级（code-review item 9ec1ee10ecc1）：
+    # read_one 直读 STATE.md 含磁盘 IO 且不吞 OSError，裸调会在派发门主路径
+    # 被 IO 抖动上抛中断本轮 verdict 处置；读失败按空条目降级（tokens_in=0
+    # → near_full=False 的零行为分支），比照本模块各 STATE 读点口径。
+    entry = _safe_read_entry(pipeline, spec_name, "预算近满 token 读")
     try:
-        entry = pipeline._context.state_machine.read_one(spec_name) or {}
         raw_tokens_in = entry.get("_tokens_in")
         # 脏值口径与同文件 _read_infra_retry_max / _summary_real_int 等严格读点
         # 一致（code-review item 781f128a1c98）：bool 属 int 子类但不参与计数，
@@ -273,17 +284,28 @@ def _judge_round_state(pipeline, spec_name: str) -> dict:
         # [fenix-ignore:77163ea07645] update_spec 与 bump_counters 同锁域（各自都在 .STATE.md.lock 的 flock(LOCK_EX) 内读改写），且本重置写的是常量 0 而非锁外快照计算值，无丢增量窗口。
         # 写失败容错（code-review item f4ca8b4c7df2，与 _judge_round_bump 的
         # 「写失败不阻断派发门」同款防护）：update_spec 属 IO 且不吞 OSError，
-        # 磁盘满/权限异常仅 WARNING 留痕——重置语义按内存返回值成立（计数从
-        # 零起），落盘缺失只影响下次重入的计数连续性，不得放大为整轮验证降级。
+        # 磁盘满/权限异常仅 WARNING 留痕，不放大为整轮验证降级；但落盘缺失
+        # 时持久计数基线不再可信（可能仍是上一判定上下文已到上限的陈旧值）
+        # ——返回值以 reset_persisted=False 显式标注（code-review item
+        # d5ee0b2e81d7），派发门据此保守放行本次派发且不递增，避免陈旧基线
+        # 上的 bump 误触轮内停派。
+        reset_persisted = True
         try:
             pipeline._context.state_machine.update_spec(spec_name, reset)
         except Exception as e:
+            reset_persisted = False
             pipeline._context.logger.warning(
                 "pm_engine",
                 f"judge 轮次计数重置写入失败 '{spec_name}'（不阻断派发门）: "
                 f"{type(e).__name__}: {e}",
             )
-        return {"round": current_round, "real": 0, "expanded": 0, "escalated": False}
+        return {
+            "round": current_round,
+            "real": 0,
+            "expanded": 0,
+            "escalated": False,
+            "reset_persisted": reset_persisted,
+        }
     return {
         "round": current_round,
         "real": _int_or(entry.get(_JUDGE_ROUND_REAL_FIELD)),
@@ -469,21 +491,75 @@ def _judge_round_escalate(
             "交由下一门入重新判定",
         )
         return
-    # 标记写入失败不得炸穿派发门（code-review fa230eb24c59，与
-    # _judge_inconclusive_cap_escalate 对齐）：锁竞争超时/IO 错误仅 WARNING
-    # 留痕，不阻断停车——「停止派发、人工升级、spec 保持 testing」的停车
-    # 语义由下方告警与返回 False 兑现，STATE 旗标缺失只影响去重（重复命中
-    # 时重复告警一次，可接受）。
-    try:
-        pipeline._context.state_machine.update_spec(
-            spec_name, {_JUDGE_ROUND_ESCALATED_FIELD: True}
+    # 置标记与 fresh 复核收进同一把 .STATE.md.lock（code-review item
+    # 93956b8a2204，复用 _consume_judge_cap_repair_exempt 的单次锁内 CAS
+    # 范式）：原先 fresh 重读与 escalated 写入分处两次独立临界区，并发新
+    # 执行轮可在两读之间重置轮次键，使 escalated=True 盲落到新判定上下文
+    # ——合法新执行轮的首派即被 _judge_dispatch_gate 的 escalated 短路拦下
+    # （须待上下文再变一次才自愈）。锁内复核轮次键仍等于 fresh 观测的上下文、
+    # 且锁内最新轮内计数仍达阈值才写标记，任一不成立即放弃本次升级（与上方
+    # fresh 守卫同款「交由下一门入重新判定」）。锁内不落日志、不做 IO
+    # （baseline 键在入锁前读取），告警与留痕仍在锁外。
+    sm = pipeline._context.state_machine
+    baseline_round = fresh["round"]
+    baseline_key = _judge_report_context_key(pipeline, spec_name)
+    applied: dict = {}
+    context_drifted = False
+
+    def _mutate(specs):
+        nonlocal context_drifted
+        entry = specs.get(spec_name)
+        if not isinstance(entry, dict):
+            return False, False
+        try:
+            same_round = int(entry.get(_JUDGE_ROUND_ID_FIELD)) == baseline_round
+        except (TypeError, ValueError):
+            same_round = False
+        # stored 键统一 str 归一后比对；任一侧缺失跳过比对（与
+        # _judge_round_state 同口径）。
+        stored_key = entry.get(_JUDGE_ROUND_REPORT_KEY_FIELD)
+        stored_key = str(stored_key).strip() if stored_key is not None else None
+        key_matches = (
+            stored_key is None or baseline_key is None
+            or stored_key == baseline_key
         )
+        try:
+            locked_real = int(entry.get(_JUDGE_ROUND_REAL_FIELD) or 0)
+        except (TypeError, ValueError):
+            locked_real = 0
+        if not same_round or not key_matches or locked_real < round_cap:
+            # 两临界区之间判定上下文已被并发重置（或锁内计数低于阈值）——
+            # 升级前提不复成立，带出锁外放弃本次升级。
+            context_drifted = True
+            return False, False
+        found = sm._apply_updates_entry(
+            specs, spec_name, {_JUDGE_ROUND_ESCALATED_FIELD: True}, applied
+        )
+        return found, found
+
+    marked = False
+    try:
+        # 写入失败不得炸穿派发门（code-review fa230eb24c59，与
+        # _judge_inconclusive_cap_escalate 对齐）：锁竞争超时/IO 错误仅
+        # WARNING 留痕，不阻断停车——「停止派发、人工升级、spec 保持
+        # testing」的停车语义由下方告警兑现，STATE 旗标缺失只影响去重
+        # （重复命中时重复告警一次，可接受）。
+        marked = sm._mutate_locked(_mutate)
+        if marked:
+            sm._log_update_applied(spec_name, applied)
     except Exception as e:
         pipeline._context.logger.warning(
             "pm_engine",
             f"judge 轮内停派升级标记写入失败 '{spec_name}'（不阻断停车）: "
             f"{type(e).__name__}: {e}",
         )
+    if context_drifted:
+        pipeline._context.logger.info(
+            "pm_engine",
+            f"judge 轮内升级前提已失效 '{spec_name}'（置标记前锁内复核发现"
+            "判定上下文已被并发重置）— 放弃本次升级，交由下一门入重新判定",
+        )
+        return
     history = _judge_round_verdict_history(pipeline, spec_name)
     pipeline._context.logger.error(
         "pm_engine",
@@ -561,7 +637,9 @@ def _judge_dispatch_gate(pipeline, spec_name: str):
       - None：正常派发 judge（已记一次真实派发）；**例外**——report.json 缺失
         （无判定上下文可治理）分支同样返回 None，但放行且不计数：真实派发与
         轮内派发计数均不记账，spec 级硬上限仍然兜底（code-review item
-        f131ee6d88f6，消费方 MUST NOT 据 None 反推已记账）；
+        f131ee6d88f6，消费方 MUST NOT 据 None 反推已记账）；轮次计数重置
+        落盘失败分支同款放行且不计数（item d5ee0b2e81d7：持久基线不可信，
+        不在陈旧基线上递增）；
       - AgentRunResult：verdict 稳定复用的合成结果（调用方直接采纳）；
       - False：硬上限已 blocked，或轮内重裁决停派（人工升级已发），调用方应
         return 让位。
@@ -678,7 +756,15 @@ def _judge_dispatch_gate(pipeline, spec_name: str):
             return None
         # 轮次键校验（_judge_round_state：验证轮/判定上下文变化即重置）的
         # 副作用必须保留在 bump 之前，否则陈旧高计数会直接误触停派。
-        _judge_round_state(pipeline, spec_name)
+        round_state = _judge_round_state(pipeline, spec_name)
+        if not round_state.get("reset_persisted", True):
+            # 重置落盘失败（code-review item d5ee0b2e81d7）：持久轮内计数
+            # 基线未知（可能仍是上一判定上下文已到上限的陈旧值），随后
+            # bump_counters 锁内读最新持久值 +1 会落在陈旧基线上——旧上下文
+            # 真实派发已达 round_cap 时，新上下文首派即被误判越限走停派。
+            # 保守放行本次派发且不递增（None = 放行且不计数，与上方 report
+            # 缺失分支同款消费语义），spec 级硬上限（上方已 delta=1）仍兜底。
+            return None
         # 先 bump 后判定（code-review item b4a9c787b557，与上方 inconclusive
         # 分支 bb1f09ccbeb9 及 infra_classify.resolve_infra_retry_decision 同
         # 口径）：原先锁外快照判 state["real"] >= round_cap 通过后才经
@@ -1113,7 +1199,7 @@ def _judge_rerun_count(pipeline, spec_name: str, delta: int = 0) -> int:
     frozen = delta and _state_flag_true(entry, JUDGE_CAP_FROZEN_FIELD)
     count = 0
     try:
-        count = int(entry.get("_judge_rerun_count", 0) or 0)
+        count = int(entry.get(JUDGE_RERUN_COUNT_FIELD, 0) or 0)
     except (TypeError, ValueError):
         count = 0
     if frozen:
@@ -1130,8 +1216,8 @@ def _judge_rerun_count(pipeline, spec_name: str, delta: int = 0) -> int:
         # 计数缺失只影响上限判定精度，不阻断派发门。
         try:
             return pipeline._context.state_machine.bump_counters(
-                spec_name, {"_judge_rerun_count": delta}
-            ).get("_judge_rerun_count", 0)
+                spec_name, {JUDGE_RERUN_COUNT_FIELD: delta}
+            ).get(JUDGE_RERUN_COUNT_FIELD, 0)
         except Exception as e:
             pipeline._context.logger.warning(
                 "pm_engine",

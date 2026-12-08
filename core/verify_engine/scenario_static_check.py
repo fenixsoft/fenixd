@@ -927,6 +927,17 @@ def scan_scenarios(
                 if not isinstance(sc, dict):
                     continue
                 kind = sc.get("kind") or "web"
+                # kind 非 str 守卫（code-review item 93d2afb47d05）：list/dict
+                # 等不可哈希形态（test_scenarios.json 被手工改坏/回扫目录内
+                # 任意文件）对下方 set 求成员先抛 TypeError，而该成员判断
+                # 位于逐场景 try 之外，会被顶层 fail-open 捕获后整轮 return
+                # []，同批其它场景的全部 findings 一并清零（「覆盖缩水」在
+                # 调用方表现为零缺陷），与 docstring「任意规则/场景异常被
+                # 隔离捕获」相悖——口径同 engine.run 对 scenario.kind 的 str
+                # 守卫：非 str 跳过该场景（kind 已坏，词表规则对其无可判定
+                # 面），不让单场景坏档拖垮整批扫描。
+                if not isinstance(kind, str):
+                    continue
                 if kind not in rule["kinds"]:
                     continue
                 try:

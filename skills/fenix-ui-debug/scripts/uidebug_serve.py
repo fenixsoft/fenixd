@@ -27,7 +27,8 @@ dashboard、验证 wrapper 与代理入口可达，输出客户端可直接打�
 （regex 解析，不引入 YAML 依赖）> 8787 默认。
 
 退出码：0 = ok（``url`` 字段可直接交用户打开）；2 = 输入错误（项目根不
-存在 / URL 非法或非 http(s) / session 名非法）；3 = dashboard 不存活
+存在 / URL 非法或非 http(s) / session 名非法 / ``--round`` 小于 1）；
+3 = dashboard 不存活
 （含探活通过但验证阶段失联的 ``dashboard-lost-after-probe`` 形态）；
 4 = 项目未注册（hint 指引 ``--add-project``；仅当全部存活候选实例都
 未注册目标项目才判 4）；5 = uidebug wrapper 验证失败（dashboard 存活
@@ -68,8 +69,9 @@ sys.path.insert(0, str(REPO_ROOT))
 
 def slug_session(netloc: str) -> str:
     """由 target host:port slug 化缺省会话名：非 [A-Za-z0-9._-] 一律折叠
-    为「-」；纯点号串（形如 ``http://../x`` 解析出的 netloc ``..``）再
-    折叠为「-」，产物恒过 session 段校验（显式拒绝「.」「..」）。"""
+    为「-」；纯点号串（形如 ``http://../x`` 解析出的 netloc ``..``）折叠
+    为「-」后 strip 落空，最终回落缺省名 ``debug``。产物恒过 session 段
+    校验（显式拒绝「.」「..」）。"""
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", netloc.strip().lower())
     if slug.strip(".") == "":
         slug = "-"
@@ -80,11 +82,15 @@ def build_urls(port: int, project: str, session: str, entry: str,
                round_: int, entry_query: str = "") -> tuple[str, str]:
     """拼 wrapper 与代理入口地址（段逐个 percent 编码，query 串不动；
     中文注册名原样内插会让 http.client 编码请求行时抛 UnicodeEncodeError，
-    与 proto_serve.build_url 同款纪律）。入口 query（token URL 等鉴权
-    参数）随 wrapper 的 proto_round 一并挂上。"""
+    与 proto_serve.build_url 同款纪律）。entry 已是 URL 形态
+    （split_target_url → normalize_entry 保留原始 percent-encoding），safe
+    含「%」保住既有 %XX 转义只补编码裸空格/非 ASCII——代理侧 sub_path
+    按「percent-encoding 原样透传」拼上游（build_upstream_url 不做
+    unquote/re-quote），%→%25 会让上游收到字面 %XX 串而请求落空。入口
+    query（token URL 等鉴权参数）随 wrapper 的 proto_round 一并挂上。"""
     project_seg = urllib.parse.quote(project, safe="")
     session_seg = urllib.parse.quote(session, safe="")
-    entry_seg = urllib.parse.quote(entry, safe="/") if entry else ""
+    entry_seg = urllib.parse.quote(entry, safe="/%") if entry else ""
     wrapper = f"http://127.0.0.1:{port}/uidebug/{project_seg}/{session_seg}"
     if entry_query:
         wrapper += "?" + entry_query + f"&proto_round={round_}"
@@ -129,11 +135,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dashboard-port", type=int, default=None,
                         help="dashboard 端口（缺省走配置与默认端口探测）")
     parser.add_argument("--round", type=int, default=1,
-                        help="迭代轮次（写入 URL proto_round 参数，默认 1）")
+                        help="迭代轮次（写入 URL proto_round 参数，须 ≥1，"
+                             "默认 1）")
     parser.add_argument("--pretty", action="store_true", help="JSON 缩进输出")
     parser.add_argument("--json", action="store_true",
                         help="本脚本输出恒为 JSON，此开关无副作用")
     args = parser.parse_args(argv)
+
+    # 非 ≥1 轮次会被下游静默忽略（dashboard 侧按 \d+ 解析 proto_round、
+    # wrapper 侧 >0 才挂载），脚本仍退 0 造成轮次静默丢失，输入侧拒绝
+    if args.round < 1:
+        return _fail(2, "invalid-round",
+                     f"--round 须为 ≥1 的整数（实际 {args.round}）",
+                     pretty=args.pretty)
 
     root = Path(args.project).expanduser()
     if not root.is_dir():

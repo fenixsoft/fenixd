@@ -72,9 +72,17 @@ def _read_int_config(pipeline, key: str, default: int) -> int:
     """读取整数配置并防御性转换（code-review f65f6eeec868）。
 
     原 `int(config_reader(...) or N)` 模式：yaml 误配非数字串时 int() 抛
-    ValueError 沿裁决路径上抛；且 `or N` 把合法的 0 归一为缺省，无法用 0
-    关闭自动重验。此处与 _handle_*_inconclusive 的 attempts 解析同款防御：
-    None 显式判空回退缺省、非数字回退缺省、0 原样透传。
+    ValueError 沿裁决路径上抛；且 `or N` 把合法的 0 归一为缺省。此处与
+    _handle_*_inconclusive 的 attempts 解析同款防御：None 显式判空回退
+    缺省、非数字回退缺省。
+
+    bool 替身显式排除、非正值回退缺省（code-review item c90c49ee8fad，
+    口径对齐 infra_classify._read_infra_retry_max / family._family_gate_int）：
+    bool 虽为 int 子类，误配 `inconclusive_max_attempts: true` 经 int(True)
+    得 1（缺省 2）且 1>0 成立，首次 blocked-env 轮即升级停车；负值使升级
+    分支 `attempts >= max_attempts` 恒真、0 使 credibility_gate 重试预算
+    不可达——同为对重验/门禁预算的静默收窄，统一回退缺省（原「0 原样
+    透传」随本口径取消：0 与负值同型，属误配而非合法关闭位）。
 
     捕获放宽为 Exception（code-review item 30923a7afa18，口径对齐
     infra_classify._read_infra_retry_max / item da53efad04e1）：config_reader
@@ -88,7 +96,11 @@ def _read_int_config(pipeline, key: str, default: int) -> int:
         value = pipeline._context.config_reader(key, default)
         if value is None:
             return default
-        return int(value)
+        # bool 替身显式排除（bool 虽为 int 子类不参与，同
+        # infra_classify._read_infra_retry_max 口径）。
+        if isinstance(value, bool):
+            return default
+        n = int(value)
     except Exception as e:
         pipeline._context.logger.warning(
             "pm_engine",
@@ -96,6 +108,7 @@ def _read_int_config(pipeline, key: str, default: int) -> int:
             f"{type(e).__name__}: {e}",
         )
         return default
+    return n if n > 0 else default
 
 
 def _summary_count(pipeline, spec_name: str, summary: dict, field: str) -> int:

@@ -401,7 +401,10 @@ export default function ExecutionLedger({
           size="small"
           rowKey={(r) => ledgerRowKeys.get(r) ?? ''}
           columns={columns}
-          dataSource={ledger.data.rows}
+          // rows 非数组兜底（与移动端 Array.isArray 口径对称）：契约漂移下发
+          // 非数组真值时 rc-table 对 dataSource 执行数组方法会抛错白屏
+          // （code-review f59d0f0b9cf7）
+          dataSource={Array.isArray(ledger.data.rows) ? ledger.data.rows : []}
           // 单页纯展示（后端台账恒 ≤50 行，specs「执行台账派生」）；不分页
           // ——分页交互不在指挥中心场景集内，不引入未声明交互元素
           pagination={false}

@@ -242,15 +242,24 @@ class TestEquivalenceRegression:
         }])
         assert errs
 
-    def test_latency_under_zero_legal(self):
-        """latency_under expected=0 合法（include_zero 语义）。"""
+    def test_latency_under_zero_rejected_at_acceptance(self):
+        """latency_under expected=0 验收期拦截（镜像运行层 non_positive_limit）。
+
+        include_zero 语义是存在性口径（expected=0 不报「缺少/空串」，单源表
+        code-review item 2b2865714191），非 0 合法性背书：运行层 _assert_latency_under
+        对 <=0 上限报「须为正整数毫秒」（0 上限对 latency_ms>=0 恒假），验收期
+        形态前移同判（code-review item 854b4d90016e）。
+        """
         errs = validate_scenario_dicts([{
             "id": "x", "kind": "api",
             "steps": [{"action": "http_request", "method": "GET",
                        "url": "http://localhost/"}],
             "assertions": [{"type": "latency_under", "expected": 0}],
         }])
-        assert errs == []
+        assert errs
+        assert any("须为正整数毫秒" in e for e in errs)
+        # include_zero 存在性语义保持：0 走到形态检查而非缺失检查
+        assert not any("缺少" in e or "空串" in e for e in errs)
 
     def test_latency_under_empty_invalid(self):
         """latency_under expected="" 非法。"""

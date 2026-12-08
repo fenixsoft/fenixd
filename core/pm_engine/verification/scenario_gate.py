@@ -185,7 +185,6 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
         只读 aborted 键，新增键向后兼容）。
     """
     from core.verify_scenarios import (
-        load_scenario_set,
         diff_planner_output,
         save_scenario_set,
     )

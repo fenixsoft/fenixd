@@ -301,6 +301,14 @@ class H10StaticRoutesMixin:
         if "\x00" in rel_part:
             self._error(403, "Forbidden")
             return
+        # code-review item dba6c30c98f2（security）：本通道把已注册工作区根
+        # 整体映射为 URL 段，.fenix/ 下内部 JSON 状态（feedback.json、
+        # ui-debug session.json、admin_alerts.json 等）不得经静态通道读出
+        # （与 _serve_prototype 对 feedback.json 的设防同口径）——任何以
+        # . 开头的隐藏路径段一律拒绝（403，与越界语义一致）
+        if any(seg.startswith(".") for seg in rel_part.split("/")):
+            self._error(403, "Forbidden")
+            return
 
         project = self.server.project_by_name(project_name)
         if project is None or not project.get("exists"):

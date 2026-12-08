@@ -348,6 +348,45 @@ class TestRebase:
         assert out.index("window.__FENIX_UIDEBUG__") < out.index("</head>")
 
 
+# ── skill 侧入口地址（uidebug_serve.build_urls）───────────────────────
+
+
+class TestServeScriptBuildUrls:
+    """skill 脚本 build_urls 与代理侧透传口径对齐：entry 经
+    split_target_url → normalize_entry 保留用户写在 URL 里的原始
+    percent-encoding，而代理 sub_path 原样透传给上游——skill 侧二次编码
+    会让上游收到字面 %25XX 串而落空（item 4d1d90a2604d）。"""
+
+    @staticmethod
+    def _load():
+        import importlib.util
+        script = (Path(__file__).resolve().parents[1]
+                  / "skills" / "fenix-ui-debug" / "scripts"
+                  / "uidebug_serve.py")
+        spec = importlib.util.spec_from_file_location(
+            "uidebug_serve_test", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_entry_percent_encoding_not_double_encoded(self):
+        mod = self._load()
+        _wrapper, proxy = mod.build_urls(8787, "proj-a", "s1",
+                                         "my%20page.html", 1)
+        assert proxy.endswith("/uidebug/proj-a/s1/~/my%20page.html")
+        assert "%25" not in proxy
+
+    def test_entry_bare_space_and_non_ascii_still_encoded(self):
+        # safe 含「%」只豁免既有转义：裸空格/非 ASCII 仍编码，保住
+        # http.client 请求行可安全编码的纪律
+        mod = self._load()
+        _wrapper, proxy = mod.build_urls(8787, "proj-a", "s1",
+                                         "中文 页.html", 1)
+        assert proxy.endswith(
+            "/uidebug/proj-a/s1/~/"
+            "%E4%B8%AD%E6%96%87%20%E9%A1%B5.html")
+
+
 # ── 路由守卫 ───────────────────────────────────────────────────────────
 
 

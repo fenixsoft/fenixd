@@ -630,3 +630,82 @@ class TestInconclusiveLaneIsolation(unittest.TestCase):
             "车道旁路不得写入 inconclusive_loop SIGNAL")
         self.assertFalse(
             (Path(self.tmpdir) / ".fenix" / "admin_invoke_request.json").exists())
+
+
+class TestUniformFailureSignaturePrecision(unittest.TestCase):
+    """code-review item 2b018a140235 回归：同因签名比较用完整归一化签名。
+
+    超时/断言类错误前 120 字符常完全一致（Timeout … Call log: - waiting
+    for …），差异在 selector/期望值尾部——比较层若仍按 120 字符截断，
+    多个异因失败场景会被误判「全场景同因」并连续触发 major 误升级；
+    截断只保留在 _uniform_failure_evidence 等展示层。
+    """
+
+    _COMMON_PREFIX = (
+        "Timeout exceeded waiting for locator Call log: waiting for locator "
+        * 3
+    )
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
+
+    def _report(self, errors):
+        scenarios = [
+            {
+                "scenario_id": f"s{i}",
+                "status": "fail",
+                "assertion_results": [{"pass": False, "error": e}],
+            }
+            for i, e in enumerate(errors)
+        ]
+        return {
+            "summary": {
+                "passed": 0,
+                "failed": len(errors),
+                "errors": 0,
+                "total": len(errors),
+            },
+            "scenarios": scenarios,
+        }
+
+    def _pipeline(self):
+        pipeline = mock.MagicMock()
+        pipeline._context.state_machine.read_one.return_value = {}
+        pipeline._context.state_machine.bump_counters.return_value = {
+            "_uniform_fail_attempts": 1
+        }
+        pipeline._context.project_root = Path(self.tmpdir)
+        return pipeline
+
+    def test_same_prefix_different_tail_not_uniform(self):
+        from core.pm_engine.verification.infra_classify import (
+            _detect_uniform_verify_failure,
+        )
+
+        errors = [
+            self._COMMON_PREFIX + "selector=#btn-a expected visible",
+            self._COMMON_PREFIX + "selector=#btn-b expected hidden",
+            self._COMMON_PREFIX + "selector=#btn-c expected attached",
+        ]
+        self.assertGreater(
+            len(errors[0]), 120, "固件公共前缀须超 120 字符才覆盖旧截断面"
+        )
+        self.assertFalse(
+            _detect_uniform_verify_failure(self._pipeline(), "s1",
+                                           self._report(errors)),
+            "前缀相同、尾部不同的异因失败不得判「全场景同因」",
+        )
+
+    def test_identical_signature_still_uniform(self):
+        from core.pm_engine.verification.infra_classify import (
+            _detect_uniform_verify_failure,
+        )
+
+        err = self._COMMON_PREFIX + "selector=#btn-a expected visible"
+        self.assertTrue(
+            _detect_uniform_verify_failure(
+                self._pipeline(), "s1", self._report([err, err, err])
+            ),
+            "真同因轮仍应命中哨（完整签名比较不改变既有判定）",
+        )

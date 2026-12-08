@@ -1758,6 +1758,16 @@ class VerificationPipeline:
                     if not verdict_ret["ok"]:
                         self._handle_verdict_evidence_rejection(spec_name, verdict_ret)
                         return None
+                    # 内部重派轮归因覆盖（code-review item f1ebc603886e，对齐
+                    # 主路径 d1ca2a793956 口径）：_verify_verdict_evidence 在
+                    # 重派轮产物仍不合规时内部再派 judge 并以重派轮产物完成
+                    # 采纳，实际采纳 run 经 dispatch_run_id 随返回 dict 带出
+                    # ——不回写会让下游 _apply_bug_found/_apply_verified 以
+                    # 白跑的首个重派 run 记账（tester_run/trigger_run_id 错位；
+                    # 下游仅消费 run_id，轻量载体足够）。
+                    _rerun_run_id = verdict_ret.get("dispatch_run_id")
+                    if _rerun_run_id:
+                        _verdict_judge_run = SimpleNamespace(run_id=_rerun_run_id)
                     # 校验合规会按分类-状态映射强制重写 report.json 的 status
                     # （verdict_evidence D3 采纳收口），复读一次使 verifier_status
                     # 与盘上产物一致（与主路径「先校验后读取」顺序对齐）；复读
@@ -3226,7 +3236,13 @@ class VerificationPipeline:
             return None
         try:
             out = subprocess.run(
-                ["git", "diff", "--name-only", f"{head_at_write}..HEAD"],
+                # -c core.quotepath=false（code-review item 57421baad79a）：
+                # 与 extract_scenario_source_files 的原样路径口径一致——默认
+                # quotepath=true 把非 ASCII 路径输出为带引号八进制转义串，
+                # 交集必不命中，失效场景被误采信缓存跳过（违反 4.3 存疑即照
+                # 跑）。先例：core/knowledge_backfill.py 同款 -c。
+                ["git", "-c", "core.quotepath=false", "diff",
+                 "--name-only", f"{head_at_write}..HEAD"],
                 cwd=str(self._context.project_root),
                 capture_output=True,
                 text=True,

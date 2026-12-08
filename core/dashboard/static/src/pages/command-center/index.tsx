@@ -6,7 +6,7 @@
 // theme.ts dshAlignedTheme 白底单源；页面级配色常量在 shared.ts 换白底族）。
 // 三 Tab（组织总览默认）各屏数据独立加载、独立错误降级（错误占位 + 重试，
 // 互不拖垮）、60s 常量静默轮询（useScreen 单点）——交互与数据面零变化；
-// Agent 卡随嵌入缩宽（shared.LANE_CARD_WIDTH）。
+// Agent 卡随嵌入缩宽（shared.LANE_CARD_MIN_WIDTH）。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max'; // 文案目录接线（add-framework-i18n-zh-en 3.4）

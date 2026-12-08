@@ -347,8 +347,11 @@ class H7EvolutionRoutesMixin:
                                     value=repr(raw_start_after))
                         return _EVOLUTION_ACTION_RESPONDED
                     start_after = raw_start_after
-            retry = bool(body.get("retry"))
-            if body.get("async"):
+            # code-review item 35cc44d98612：retry/async 只认严格布尔 true
+            # （对齐 code_review_routes confirm 的先例）——裸真值判断会把
+            # JSON 字符串 "false"/"0"（非空串真值为真）误当作开启
+            retry = body.get("retry") is True
+            if body.get("async") is True:
                 # [fenix-ignore:abbfd5e74b27] 预检与入队间的 check-then-act 竞态属良性（后台终态错误可经 accept-status 显式反馈），维持现状仅作记录
                 # 轻量存在性预检（读台账，无副作用）：未知条目直接 404，
                 # 不留一个注定失败的 running 任务在注册表里
