@@ -1882,8 +1882,11 @@ export default function SpecListPage() {
   const [archivedOnly, setArchivedOnly] = useState(initialFilters.archivedOnly);
   const lastRefreshRef = useRef(0);
 
-  // 增量 patch 队列：同 spec 1s 内多事件只应用最新（3.1 去重合并）。
-  const pendingPatchesRef = useRef<Record<string, { summary: SpecSummary | null; seq: number }>>({});
+  // 增量 patch 队列：同 spec 1s 内多事件只应用最新（3.1 去重合并）。队列键为
+  // SPEC 名，无原型空对象防 __proto__ 裸键吞写（code-review item 0e47b987cd4f）
+  const pendingPatchesRef = useRef<
+    Record<string, { summary: SpecSummary | null; seq: number }>
+  >(Object.create(null));
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 整表 load 与 SSE patch 的时序守卫（code-review item 5509401e08f0）：load 响应
   // 是请求时刻的服务端快照，若请求在飞期间有 patch 被 flush 应用，晚到的旧快照
@@ -1978,7 +1981,13 @@ export default function SpecListPage() {
       if (d.error) {
         setError(d.error);
       } else {
-        const next: Record<string, SpecSummary> = {};
+        // 无原型空对象承载 SPEC 名键（code-review item 0e47b987cd4f）：spec 名源于
+        // 目录名、字符集不受限，恰为 __proto__ 时裸键写普通对象会命中原型 setter 而
+        // 非生成自有属性，该行自 Object.values(specMap) 静默缺失、SSE 增量 patch 随之
+        // 丢弃（constructor/toString 等继承键赋值仍生成自有属性，不受影响）。同口径：
+        // pendingPatchesRef 的初始化与两处重置、flushPatches 的表拷贝改 Object.assign
+        // （spread 字面量会退回带原型的普通对象）。
+        const next: Record<string, SpecSummary> = Object.create(null);
         for (const s of d.specs || []) next[s.name] = s;
         // 快照落地前重放「请求在飞期间应用」的 patch（code-review item
         // 5509401e08f0）：旧快照不再把较新增量行覆盖回旧值或抹掉新增行。
@@ -2008,7 +2017,7 @@ export default function SpecListPage() {
   const flushPatches = useCallback(() => {
     patchTimerRef.current = null;
     const patches = pendingPatchesRef.current;
-    pendingPatchesRef.current = {};
+    pendingPatchesRef.current = Object.create(null);
     // 已应用的 patch 记入日志供在飞 load 响应合并（见 patchLogRef 注释）。
     // flush 定时器互斥且每批收尽此前入队事件，故日志追加序与 seq 单调序一致，
     // 响应侧按序覆盖即得同 spec 最新值。
@@ -2016,7 +2025,7 @@ export default function SpecListPage() {
       patchLogRef.current.push({ seq: p.seq, spec, summary: p.summary });
     }
     setSpecMap((prev) => {
-      const next = { ...prev };
+      const next: Record<string, SpecSummary> = Object.assign(Object.create(null), prev);
       let changed = false;
       for (const [spec, p] of Object.entries(patches)) {
         if (p.summary === null) {
@@ -2100,7 +2109,7 @@ export default function SpecListPage() {
       // 新项目的 specMap，造成跨项目行污染。
       if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
       patchTimerRef.current = null;
-      pendingPatchesRef.current = {};
+      pendingPatchesRef.current = Object.create(null);
     };
   }, [load, name, enqueuePatch, registerStreamEvent]);
 
