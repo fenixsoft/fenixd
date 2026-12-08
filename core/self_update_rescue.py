@@ -13,7 +13,8 @@
   编排进程此刻仍存活可派生）；②dashboard 常驻扫描线程（编排被杀/status
   卡死、以及 dashboard 被 NSSM 重启后的补扫）。
 - 状态守卫防风暴：update/rescue-state.json 记最近派生时间与次数——
-  MIN_INTERVAL（默认 6h）内不重复派生、24h 窗口最多 MAX_PER_24H 次、
+  MIN_INTERVAL（默认 6h）内不重复派生、每自然日最多 MAX_PER_DAY 次
+  （按自然日分桶，跨日重置当日桶；非 24h 滚动窗口）、
   apply 成功即清零计数。
 - dsh CLI 缺失时降级：任务书仍落盘（rescue-task-*.md），日志留痕，不抛错。
 
@@ -47,7 +48,7 @@ logger = logging.getLogger("fenixd.self_update_rescue")
 
 # 派生频控与判定阈值
 RESCUE_MIN_INTERVAL_S = 6 * 3600      # 同一轮事故不重复派生
-RESCUE_MAX_PER_24H = 3                # 24h 滚动窗口硬顶
+RESCUE_MAX_PER_DAY = 3                # 每自然日硬顶（跨日重置当日桶，非 24h 滚动窗口）
 RESCUE_STALL_S = 3600                 # running/queued 停滞判定（1h 无推进）
 RESCUE_SCAN_INTERVAL_S = 900          # dashboard 常驻扫描周期（15min）
 RESCUE_ENV_DISABLE = "FENIX_RESCUE_DISABLE"  # 测试/受控环境总开关
@@ -157,7 +158,7 @@ def load_rescue_state(update_dir: Path) -> dict:
 def save_rescue_state(update_dir: Path, state: dict) -> None:
     # 原子写收口（fs_utils mkstemp + os.replace，code-review 9861967a256e）：
     # 进程中途被杀不留半截 JSON——半截态会让下次 load 解析失败清零
-    # attempts/last_rescue_ts，RESCUE_MIN_INTERVAL_S/RESCUE_MAX_PER_24H 频控随之失效
+    # attempts/last_rescue_ts，RESCUE_MIN_INTERVAL_S/RESCUE_MAX_PER_DAY 频控随之失效
     try:
         atomic_write_text(_state_path(update_dir),
                           json.dumps(state, ensure_ascii=False, indent=1))
@@ -181,13 +182,14 @@ def should_run_rescue(update_dir: Path, now: Optional[float] = None) -> Optional
     last = state.get("last_rescue_ts")
     if isinstance(last, (int, float)) and now - last < RESCUE_MIN_INTERVAL_S:
         return f"recent rescue {int(now - last)}s ago (<{RESCUE_MIN_INTERVAL_S}s)"
-    # 24h 滚动计数：按自然日粗分桶（够用；跨日即重置当日桶）
+    # 每自然日上限计数：按自然日粗分桶，跨日即重置当日桶
+    # （非 24h 滚动窗口——最坏跨午夜前后合计可放行 2×上限次）
     day = time.strftime("%Y%m%d", time.localtime(now))
     attempts_day = state.get("attempts_day")
     attempts = state.get("attempts", 0)
     if attempts_day == day and isinstance(attempts, int) \
-            and attempts >= RESCUE_MAX_PER_24H:
-        return f"daily cap reached ({RESCUE_MAX_PER_24H})"
+            and attempts >= RESCUE_MAX_PER_DAY:
+        return f"daily cap reached ({RESCUE_MAX_PER_DAY})"
     return None
 
 
@@ -472,7 +474,10 @@ def maybe_spawn_rescue(*, framework_root=None, status_path=None,
                        reason_hint: Optional[dict] = None) -> Optional[dict]:
     """总门禁 + 派生（编排收口点与 dashboard 扫描线程共用）。
 
-    返回派生结果 dict；None=未派生（无故障/已禁用/频控/总开关）。永不抛。
+    返回派生结果 dict；None=未派生（无故障/已禁用/总开关/内部兜底）。
+    注意：频控命中与跨进程锁被他方持有时返回非 None 的
+    {"skipped": <原因>} 字典而非 None——调用方判定「未派生」不能只看
+    is None，须同时识别 skipped 键。永不抛。
     """
     try:
         if os.environ.get(RESCUE_ENV_DISABLE):

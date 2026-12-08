@@ -89,7 +89,7 @@ class TestRescueGuards:
         # 即 cap 门本身。
         now = datetime.datetime.now().replace(
             hour=10, minute=0, second=0, microsecond=0).timestamp()
-        for _ in range(rescue.RESCUE_MAX_PER_24H):
+        for _ in range(rescue.RESCUE_MAX_PER_DAY):
             rescue.record_rescue(tmp_path, now=now)
         skip = rescue.should_run_rescue(
             tmp_path, now=now + rescue.RESCUE_MIN_INTERVAL_S + 1)

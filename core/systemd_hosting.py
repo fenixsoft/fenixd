@@ -669,10 +669,28 @@ def unit_installed(unit: str) -> bool:
     """unit 是否已安装（list-unit-files 有该条目）。
 
     systemctl 不可用抛 SystemdHostingError——「装没装」在无 systemd 环境不可判，
-    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。
+    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。执行类非零
+    返回同样抛（code-review item 3e4336bb0e56）：returncode==0 且输出为空才是
+    确定性未安装（systemd 对无匹配条目正常返回 0、仅空列表），非零时无法
+    区分「未安装」与「查询失败」。
     """
     r = _run_systemctl(["list-unit-files", "--no-legend", unit], timeout=15)
-    return r.returncode == 0 and bool(r.stdout.strip())
+    if r.returncode != 0:
+        # item 3e4336bb0e56：list-unit-files 正常执行但返回非零（dbus 瞬断等）
+        # 曾静默判 False，install_* 的幂等守卫（unit_installed and unit_active）
+        # 会在 unit_active 半边恰好判活时整体为 False，对真实活跃的服务重写
+        # unit 并 enable --now 触发计划外重启——与 unit_active 的 fail-closed
+        # （item 42389fdad80f）同口径上抛。消费面核实（均既有
+        # SystemdHostingError 承接，无新增未捕获路径）：fenix_session.start
+        # 安装段与 stop 双轨容错、migrate 前置检查与 install 编排两处、
+        # hook_engine restart-dashboard 的 failure 承接、self_update_apply
+        # collect_hosted_targets 宽 except 降级。
+        raise SystemdHostingError(
+            f"systemctl list-unit-files {unit} 返回非零（returncode={r.returncode}，"
+            f"stdout={(r.stdout or '').strip()!r}，stderr={(r.stderr or '').strip()!r}），"
+            "无法区分未安装与查询失败，拒绝按未安装处理（幂等守卫 fail-closed）"
+        )
+    return bool(r.stdout.strip())
 
 
 # is-active 状态文本枚举（systemctl is-active <unit> 的 stdout 单词，查询单个
