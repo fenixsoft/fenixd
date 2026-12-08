@@ -88,6 +88,7 @@ class _NoCrossHostRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # 探测端点不应跟随任何重定向：返回 None 让 3xx 直接落 http_error 分类
         # （Location 由 HTTPError 响应头透出），诊断口径更真实
+        # [fenix-ignore:12a19ae8d127] 同主机/降级检查系保留的守卫口径（hook_engine._WebhookRedirectGuard 显式对齐引用），docstring 已明示「仅对非 POST 请求生效」，与类文档不矛盾
         if req.get_method() == "POST":
             return None
         origin = urllib.parse.urlsplit(req.full_url)

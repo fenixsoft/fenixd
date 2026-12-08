@@ -699,7 +699,19 @@ class RecoveryWatch:
                 # 语义保持：单条失败仅跳过该条并记 WARNING，其余观察项继续）。
                 # pop + 落盘整体持锁（code-review item 1fa5c6b99aad）与 pop 前身份
                 # 比对（code-review item bbfc26f4c0c3）收编进 _pop_item_if_current。
-                self._pop_item_if_current(spec_name, item)
+                # 身份比对失败（code-review item 47c8bffb752d）：条目已被并发
+                # register_recovery_watch 整条覆盖重新登记（或被另一轮巡检弹出），
+                # 不再继续用旧快照 entry/item 完成本条判定——否则会对刚重新登记、
+                # 观察窗口刚复位的 spec 发出重复/误报 dispatch_stalled（新登记
+                # 条目仍保留，下轮照常复查）。跳过并记 WARNING 留痕，口径同上方
+                # 过渡窗口/重试在途/评审在飞顺延分支（9741c3f0bdc0）。
+                if not self._pop_item_if_current(spec_name, item):
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"Recovery watch recheck skipped for '{spec_name}'"
+                        f"（条目已被并发重新登记取代，跳过本条判定）",
+                    )
+                    continue
                 if not entry:
                     continue  # spec 已消失（被人工清理）：观察项静默关闭（2.4 不变）
                 status = entry.get("status")

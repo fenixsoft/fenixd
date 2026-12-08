@@ -64,6 +64,10 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
   // 此时输入已恢复可用、用户可能正在输入下一条提示词，终态迁移不得再无声清空
   // 输入框（与 runDoneRef 同型，b165d0c1b6da 的同类保护）
   const runStalledRef = useRef(false);
+  // 停滞判定时刻的事件数水位（code-review item 29f72dbe6d0e）：判定后事件数
+  // 增长越过该水位即证明输出已恢复、停滞推断被证伪，由下方 effect 解除停滞；
+  // 每次停滞触发时以当时 eventCount 覆写，读取前必先被写入，无需随各复位点清理
+  const stalledAtEventRef = useRef(0);
   // 「处置进行中」（inProgress = invoked && !runDone && !locateTimedOut）的同步
   // 镜像：回车延后触发的 handleSend 回调持有按键那帧的闭包，读 state 拿到的是
   // 旧值——终态事件恰在按键与回调之间被处理时，守卫会按旧值误判「处置进行中」
@@ -237,12 +241,16 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
   // 非终态时 ClaudeOutputPane 永不上报 TERMINAL_RUN_STATUSES，「进行中」会把输入
   // 与按钮锁死到弹窗关闭。eventCount 在依赖里，任一新事件即重置计时——持续
   // RUN_STALL_TIMEOUT_MS 既无新事件也未上报终态才触发；runDone/runStalled 置位、
-  // 重新发起（runId 置空）或弹窗关闭时由清理函数移除计时器
+  // 重新发起（runId 置空）或弹窗关闭时由清理函数移除计时器；停滞置位后输出
+  // 恢复的解除与计时重置由下方 effect 承接（code-review item 29f72dbe6d0e）
   useEffect(() => {
     if (!open || !runId || runDone || runStalled) return;
     let stopped = false;
     const timer = setTimeout(() => {
       if (stopped) return;
+      // 记录判定时刻的事件数水位，供下方解除 effect 识别「判定后输出恢复」；
+      // 计时器随每次 eventCount 变化重新武装，触发时闭包值即当前值
+      stalledAtEventRef.current = eventCount;
       inProgressRef.current = false;
       runStalledRef.current = true;
       setRunStalled(true);
@@ -253,6 +261,19 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
       clearTimeout(timer);
     };
   }, [open, runId, runDone, runStalled, eventCount, message, intl]);
+
+  // 停滞判定后输出恢复（事件数越过判定时刻水位）即解除停滞（code-review item
+  // 29f72dbe6d0e）：停滞只是「可能已中断」的兜底推断，run 继续产出事件即被
+  // 证伪，叠加在恢复输出之上的错误条/等待层停滞文案随解除消失；runStalled
+  // 翻转使上方 effect 重新武装计时。解除即回到「进行中」，输入与按钮重新
+  // 锁回，须同步 inProgressRef 供回车守卫读取。runStalledRef 保持置位不清：
+  // 停滞解除至终态到达之间用户可能已在输入提示词，迟到的终态仍不得无声
+  // 清空（由 handleRunStatus 终态分支复位）
+  useEffect(() => {
+    if (!runStalled || eventCount <= stalledAtEventRef.current) return;
+    inProgressRef.current = true;
+    setRunStalled(false);
+  }, [runStalled, eventCount]);
 
   const handleRunStatus = (status: string) => {
     // interrupted/cancelled：终态但非崩溃（daemon 停机/人工取消），同样解除
@@ -276,6 +297,13 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
         setPrompt('');
       }
       runDoneRef.current = true;
+      // 停滞后迟到的终态同样解除停滞标记（code-review item 29f72dbe6d0e）：
+      // 否则「处置可能已中断」错误条常驻在已完成的输出上，runStalledRef 也
+      // 留待下一次发起才复位。上方输入框守卫读的是复位前的 runStalledRef，
+      // 停滞窗口内输入的提示词仍不被本终态清空；后续重复终态上报已被
+      // runDoneRef 拦截，此处复位不影响该保护
+      runStalledRef.current = false;
+      setRunStalled(false);
     }
   };
 
