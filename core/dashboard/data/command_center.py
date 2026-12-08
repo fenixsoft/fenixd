@@ -222,6 +222,23 @@ def _run_files_since(proot: Path, since_epoch: float) -> list:
     return kept
 
 
+def _probe_is_dir(path: Path) -> bool:
+    """``Path.is_dir()`` 的 OSError 容错探测（code-review item 746deda55483）。
+
+    pathlib 的 ``is_dir()`` 只吞 ENOENT/ENOTDIR/EBADF/ELOOP，EACCES/EIO 会
+    上抛：目录可读但缺执行权限（如 mode 0400）时 ``iterdir()`` 可成功而
+    逐条 stat 抛 PermissionError，沿 aggregate_org/aggregate_kpi 穿透成
+    500，违背本模块「脏产物不冒异常、不中断聚合」口径。与
+    ``_run_files_since`` 的 glob/stat 降级同款：探测失败按 False 处理
+    （该条目跳过），使 iterdir 列表构建、逐条目录探测与 report.json
+    stat 三处降级口径一致。
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def _window_runs(proot: Path, since_epoch: float, include_archive: bool = True) -> list:
     """入窗 run 行（get_runs 既有元数据口径：status/started/duration/
     agent_type/spec；live+archive 同 stem 活跃副本优先去重）。本模块消费方
@@ -528,7 +545,7 @@ def _delivered_spec_names(proot: Path, win_start: datetime, now_dt: datetime) ->
         m = _ARCHIVE_PREFIX_RE.match(d.name)
         if not m:
             continue
-        if not d.is_dir():
+        if not _probe_is_dir(d):
             # 归档落位形态是整目录 rename；带日期前缀的散落文件（人工备份/
             # 压缩包等）不算已交付 SPEC（code-review item 0e9c1f83f31e）
             continue
@@ -606,7 +623,7 @@ def _verify_progress_stats(proot, archived_names, win_start, now_dt) -> dict:
         name = entry.name
         if name.startswith("."):  # 原子写 tmp 残留等隐藏文件
             continue
-        if entry.is_dir():
+        if _probe_is_dir(entry):
             # 终态轮：`<spec>/report.json`（spec 目录内其余产物忽略）
             spec = name
             if archived_names and spec in archived_names:
