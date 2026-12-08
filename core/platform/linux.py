@@ -1153,12 +1153,16 @@ def _identity_alternative_match(pid: int, alt: dict) -> Optional[bool]:
         if got != want_ticks:
             return False  # 确定性失配：starttime 在 fork 时固定，不等即换进程
     if "cwd_real" in alt or "cwd_prefix" in alt:
-        if ("cwd_real" in alt and alt["cwd_real"] is None) or (
-                "cwd_prefix" in alt and alt["cwd_prefix"] is None):
-            return None  # cwd 锚值为 None → 无法核实（与 start_ticks 锚 None
-            # 分流同构：realpath(str(None)) 会折成相对调用者 cwd 的字面
-            # 路径 'None'，产出确定性 False 误杀锚定消费方，code-review
-            # item a186408cbdac）
+        if ("cwd_real" in alt and (
+                alt["cwd_real"] is None or not str(alt["cwd_real"]).strip())) or (
+                "cwd_prefix" in alt and (
+                    alt["cwd_prefix"] is None
+                    or not str(alt["cwd_prefix"]).strip())):
+            return None  # cwd 锚值为 None/空白串 → 无法核实（与 start_ticks
+            # 锚 None 分流同构：realpath(str(None)) 会折成相对调用者 cwd 的
+            # 字面路径 'None'、realpath("") 直接折成调用者 cwd，产出确定性
+            # False 失配/前缀假命中误杀锚定消费方，code-review item
+            # a186408cbdac / 01418820ec5a；win32 后端同构点同口径）
         link = readlink_cwd(pid)
         if not link:
             return None  # 空串（僵尸态）或读不到 → 无法核实（realpath("") 会
