@@ -273,7 +273,6 @@ def _b5_worktree_re(project_root=None):
 # （create() ``f"{prefix}-{spec_name}-{timestamp}"``，ts 恒为
 # int(time.time())），故 spec 名之后只允许空段或 ``-<纯数字>``。
 _B5_OWN_WORKTREE_SUFFIX_RE = re.compile(r"-\d+")
-_REPORT_SPEC_STRIP_RE = re.compile(r"[^A-Za-z0-9._\-]")
 
 
 def _surface_texts(report: dict) -> List[tuple]:
@@ -501,7 +500,13 @@ def _scan_b5(report: dict, texts: List[tuple], project_root=None) -> List[dict]:
     优先，见下方 worktree 分支注记）。project_root 传入时 worktree 写面
     路径根段自有效配置现读（见 _b5_worktree_bases）。"""
     worktree_re = _b5_worktree_re(project_root)
-    spec_norm = _REPORT_SPEC_STRIP_RE.sub("", str(report.get("spec") or ""))
+    # 归属判定用原始 spec 名（item 2f5e5176af75）：不再剥除非 ASCII 字符——
+    # 「abc」与「abc中文」经 strip 归一后同名，写进他 spec worktree
+    # （impl-abc中文-<ts>）的路径会被误判为本 spec 而漏报，B5 作为越界写
+    # 唯一机械防线被绕过。仅保留首尾空白归一；ASCII spec 名下行为不变
+    # （strip 对纯 ASCII 名恒为恒等）。owner 侧同口径用捕获原文（捕获类
+    # [\w.\-] 已排除分隔符与空白，无需二次归一）。
+    spec_name = str(report.get("spec") or "").strip()
     hits: List[dict] = []
     seen: set = set()
     plain, decls = _split_declarations(texts)
@@ -525,8 +530,8 @@ def _scan_b5(report: dict, texts: List[tuple], project_root=None) -> List[dict]:
                 )
             break
         for m in worktree_re.finditer(text):
-            owner = _REPORT_SPEC_STRIP_RE.sub("", m.group(1))
-            if not spec_norm:
+            owner = m.group(1)
+            if not spec_name:
                 # 报告缺 spec 字段（resolved 申报漏填）：无法判归属也**不跳过**
                 # ——此前 spec_norm 为空串时整个归属分支不执行、任何
                 # .claude/worktrees/impl-<x> 写面与写动词共现都不命中，恰是
@@ -544,13 +549,13 @@ def _scan_b5(report: dict, texts: List[tuple], project_root=None) -> List[dict]:
             if owner:
                 # 本 spec 判定按目录名契约收紧（双向子串松匹配会让共享前缀
                 # 的异名 spec 互相豁免，如 add-arbiter-blacklist 与
-                # …-disposition、同族 fix-* 变体）：owner 全等 spec_norm，
-                # 或 spec_norm 为 owner 前缀且余段恰为 ``-<纯数字时间戳>``
+                # …-disposition、同族 fix-* 变体）：owner 全等 spec_name，
+                # 或 spec_name 为 owner 前缀且余段恰为 ``-<纯数字时间戳>``
                 # （见 _B5_OWN_WORKTREE_SUFFIX_RE 契约注记），其余形态一律
-                # 判他 spec。
+                # 判他 spec。两侧均为原始名，非 ASCII 差异保持区分度。
                 rest = (
-                    owner[len(spec_norm):]
-                    if owner.startswith(spec_norm) else None
+                    owner[len(spec_name):]
+                    if owner.startswith(spec_name) else None
                 )
                 if rest is None or not (
                     rest == "" or _B5_OWN_WORKTREE_SUFFIX_RE.fullmatch(rest)
