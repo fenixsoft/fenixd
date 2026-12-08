@@ -1166,11 +1166,6 @@
   > [成本参考] 重新出题成本：累计 $16.93 / 27.1M tokens。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：fast-track 恢复重入收尾推进前校验报告新鲜度：report 生成时刻早于该 spec 场景集指纹最近变更时刻（或 verify-progress 最近写点/修复 commit 时刻）即不消费、改派 verifier 实跑重验；辅助：恢复重入前比对报告轮次与 STATE 验证记账字段一致性（_verify_infra_rounds/_verify_redo_count），不一致按陈旧报告拒消费
 
-## 2026-12-06
-
-### 知识真相源
-- audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
-
 ## 2026-12-07
 
 ### 浪费
@@ -1268,3 +1263,70 @@
   - 证据：core/pm_engine/verification/fastlane.py 窗口内零改动、全文仍无报告新鲜度校验（1459-1485 仍为既有受理指纹门）；core/admin_monitor.py:1734 env_fix_receipt_landed（env 修复回执落地校验器）判据原文仍为「STATE 迁移到预期终态 或 预期类型 run 文件 mtime≥created_at」两通道任一，无「复位被 fast-track 重入逆转」的竞态归因改判；窗口内 admin_monitor.py 唯一改动 7a9d703ed（code-fix 台账批提交，内容为静默窗次日臂、writeoff 计数分列、在飞 admin run 反证等）不触及回执校验。
   - 调查评估：重述 2026-12-07#可改进#1（其已合并 2026-12-05#可改进#1 与 #2）（持续）。已核实事实：两文件窗口内改动面与判据原文逐段读出。根因同前窗：恢复重入通道对「report 生成时刻早于修复 commit 时刻」零防御；回执校验器对「testing 迁移后紧跟机器冻结逆转」迁移对不做竞态归因。与存量关系：两面不在 evo-add-adjudication-choice-coverage-and-stale-nudge 交付面（tasks 只覆盖注册表扩桶、超时催办、测试与存量消化）；spec/changes/ 活跃区无承接 proposal。结论：两面确定性可修、建议方向未变。
   - 建议：①fast-track 恢复重入收尾推进前校验报告新鲜度（report 生成时刻早于该 spec 最近修复 commit 即拒消费、改派 verifier 实跑重验）；②回执校验窗内观察到「testing 段迁移后紧跟机器冻结写点的逆转迁移对」时改判「复位被竞态逆转」而非「处置标记无效」；两面可随 env 阻塞处置链下次交付顺带落地。
+
+## 2026-12-09
+
+### 浪费
+- **API停滞第24窗微回升至20.1分钟，台账修复单run停滞16分钟占79%**
+  - 影响：窗口内 3 个 run 累计 API 停滞（单轮 API 往返等待超 60 秒的记账段）1208.6 秒约 20.1 分钟纯墙钟等待，为廿四窗序列（…101.6→57.6→14.9→20.1）的回升第一窗；零失败零金额损失，损失面全在墙钟，其中台账修复 run 单 run 停滞 958 秒占其 57 分钟墙钟的 28.1%。
+  - 证据：数据摘要第 6 节 api-stall 三行相加 957.9+63.2+187.5=1208.6 秒；抽 3 run 档案终态 run_metrics（run 结束时写入档案的结构化计量行）核对吻合：code-fix-1796662477（台账修复 run，31 条条目 fixed 30/skipped 1）stalls=11/合计 957.9s/max=200.7s、evo-1796660102（自进化复核 run）1 次 63.2s、evo-1796667145 2 次 187.5s；其余 5 个 run 终态行停滞均为 0（含夜审 code-review-1796659259 全程零停滞）；全窗最长单轮 200.7 秒低于 300 秒升级线，api_round_stall_escalated（单轮停滞超 300 秒的人工升级信号）窗内零出现。
+  - 调查评估：在 code-review 台账修复批与自进化复核两车道暴露。已核实事实：合计按摘要聚合行相加、3 run 档案终态行逐项吻合、停滞集中于 code-fix-1796662477 一个 run（占 79%）。该 run 同时触发本窗唯一一条新增单 run 越线告警（见可改进#1）。根因沿用多假说并存口径（网关排队/长上下文/本地网络/provider 限流，2026-11-02-evo-add-api-stall-disposition-closeout 归档留痕），本窗无新增归因证据（夜审零停滞、429 仅三处短促被既有机制救回），不预设。出口试验按 2026-11-14 修正口径（停滞合计连续回升两窗才动）：上窗 14.9 为序列新低、本窗 20.1 是回升第一窗，条件不成立。与存量关系：检测、记账与车道日预算三层（evo-add-lane-stall-daily-budget-accounting，已归档入库）按设计工作，本窗两车道日累计均远低于 30 分钟预算线、零预算告警。结论：微回升留痕，零代码动作。
+  - 建议：维持纯读侧不干预与「连续回升两窗」触发口径不动；下窗若再回升即按 run_metrics 的 model 字段出停滞-限流时段对照报告。
+
+- **外部停机排水守卫建议未落地，本窗唯一重启排水0秒靠时机零实损**
+  - 影响：12-07#浪费#1（维护窗口两次外部停机硬杀在飞 code-fix 批 worker，约 38 分钟 run 作废）的三项建议本窗复核均未落地；本窗 12-08 01:46 唯一一次重启排水 0 秒，零在飞 run 被杀纯属时机（凌晨批已收尾），「外部停机撞批在飞即再现」的敞口原样保留，复发单次代价参照上次实测约 38 分钟 run 作废加重派。
+  - 证据：本窗唯一停机链：12-08T01:46:52Z「Shutting down...」→ 01:46:55Z「Drain finished after 0s, remaining runs: []」，无 SIGTERM 行（窗内全部 run 已于 02:55 前收尾，排水无对象）；admin.shutdown_drain_seconds（外部停机排水窗配置）在 .fenix/settings.json 与 agent-settings.json 均无显式配置（grep 零命中），12-07 窗重启警告自述的「调至 300」未执行；窗内台账修复批对 core/config.py 的提交（含 shutdown_drain 注释行）是 code-review 条目修复非该建议落地。
+  - 调查评估：在 daemon 托管链暴露，为 2026-12-07#浪费#1 的持续重述（本窗零复发属批已收尾的时机非防线生效）。已核实事实：唯一重启的排水行、配置缺显式值、窗内 run 收尾时间线逐一度核。根因同上窗：planned restart 的 300 秒排水窗（evo-add-drain-inflight-run-protection 交付）只约束自愈链自身，外部 systemctl 停机走 admin.shutdown_drain_seconds=0 零排水，该配置建议未落地。与存量关系：本窗凌晨批次已自然收尾使重启无冲突对象，12-08 白天起的交互会话 WIP（见可改进#8）若遇同类外部停机仍裸奔。结论：敞口稳定、建议三条全部开放，重申不另立项。
+  - 建议：重申 2026-12-07#浪费#1 三建议：①admin.shutdown_drain_seconds 显式调至 300；②迁移/维护类 runbook 增补「停机前检查批在飞」步骤；③cleanup_orphans 对停机杀死的批 worker worktree 落 WIP checkpoint 替代仅 preservation ref 锚引用。
+
+### 失误
+- （当日无）
+
+### 可改进
+- **单run停滞越线告警积压9条（8→9），承接立项滞留pending队列等人工接受**
+  - 影响：单 run API 停滞累计越线告警（run_stall_budget_warning，warning 级可见性信号：success 终态不豁免、纯留痕无处置动作）台账积压 9 条全部 handled=False，较上窗 8 条再增 1 条；承接条目已在 pending 队列（自进化复核立项的告警消费出口方案）滞留待人工接受，复发敞口为越线判据（单 run 累计停滞超 300 秒）每窗继续落新告警、只进不出。
+  - 证据：admin_alerts.json（告警台账）实测 9 条单 run 越线告警全 handled=False：12-06T14:36 同秒批量 7 条与 82c350345965（12-06T18:55）为存量，新增 3c49ad4ce6d7（12-07T17:54:10Z 落账）指向本窗 code-fix-1796662477「累计停滞 958s 越线（占墙钟 28.1%，墙钟≈3413s）」与该 run 档案终态行 stalls=11/合计 957.9 秒逐项吻合；承接链实测：evo-1796660102（本窗自进化复核 run）复核输出立项「run-stall-warning-consumption-exit（单 run 停滞告警消费出口）」，对应条目 4ff9d350d19d 实测 status=pending 等人工接受；spec/changes/evo-add-run-stall-budget-warning（承接 spec）tasks 4/4 全勾仍滞留活跃区未归档。
+  - 调查评估：重述 2026-12-08#可改进#3（恶化：8→9 条），并覆盖 2026-12-07#浪费#2 的告警半边。已核实事实：9 条 handled 状态、新增告警与档案终态行互证、承接条目 pending 状态、承接 spec 滞留逐一度核。根因同前窗：告警面无消费出口——无随 run 归档的自动过期、无按日聚合，越线判据每窗必然产生新条目；承接方案本窗已有立项动作但卡在接受闸门（self-evolution 域能力页明文 auto_accept 缺省假时保持 pending 等用户在设置页决定）。与存量关系：与历史 info 级车道预算告警积压六窗才人工清账的先例同构；本窗未处理告警总量 13 条（越线 9+蒸馏催办 3+散件 info 1），人工清账节奏在改善但该族增长会持续抵消。结论：出口缺口确定性可修，承接已在途、当前卡点是人工接受动作。
+  - 建议：①在 dashboard 设置页自进化页签接受 4ff9d350d19d（run-stall-warning-consumption-exit）落「对应 run 档案已归档即自动收口告警或按日聚合」出口，并顺带归档 evo-add-run-stall-budget-warning；②存量 9 条随出口落地一并出清，或先行人工批量清账（底层停滞窗口均已翻页）。
+
+- **蒸馏欠账docs-impact-declaration第5天，三拍major催办积压无人登记补蒸馏**
+  - 影响：docs-impact-declaration（帮助文档影响声明 spec）的知识蒸馏（归档件提炼知识页的车道）欠账进入第 5 天（登记 2026-12-04），窗内三拍 major 级催办告警全部挂账无人处置，归档件知识页持续缺位；按终局出口的 14 天龄期挂起线（12-18 到期）推算，若人工仍不动作将再空转约 9 天。
+  - 证据：告警 8005d4376a32（12-06T16:02Z，欠账 3 天）、128a771c9527（12-07T16:02Z，欠账 4 天）、86a8be45137c（12-08T16:03Z，欠账 5 天）三拍全部 handled=False；.fenix/knowledge-distill-retry-state.json 实测 last_severity=major、last_reminded_date=2026-12-09；.fenix/knowledge-distill-pending.json 实测 batches=[]（无待蒸馏批次——既往多窗建议的人工登记补蒸馏批次动作持续未发生，双证据改判通道因此无从解锁）；终局出口两通道（core/knowledge.py 的 TRANSIENT_MISATTRIBUTION_CAUSES 瞬态词表双证据改判 + RETRY_SUSPEND_AFTER 14 天龄期挂起）按设计工作但该行两不沾。
+  - 调查评估：重述 2026-12-08#可改进#4、2026-12-07#可改进#2（恶化：第 4→5 天，积压拍数 2→3）。已核实事实：三拍告警、状态文件、pending 台账空逐一度核。根因同前窗：12-04 的 unrecognized_model 拒识已被历史同日 8 连成功证伪为瞬态，但改判需先有人登记 pending 批次、挂起需等 12-18 龄期——机制闭环与事实修复之间的空转窗只能靠人工一次动作消解。与存量关系：终局出口（evo-distill-retry-ledger-terminal-exit）已合入入库按设计工作，催办与 major 升级机制正常；「瞬态词表且有同车道成功蒸馏证据即提前挂起」的机制小改进连续四窗未承接。结论：人工一次登记即消解，持续空转纯因人工闭环未动。
+  - 建议：①人工登记一次 docs-impact-declaration 补蒸馏批次（归档件知识页补齐、催办止住、同时解锁改判通道）；或等 12-18 龄期挂起自然止拍；②机制小改（瞬态词表且登记日后同车道有成功蒸馏证据的 active 行提前转挂起）可随蒸馏车道下次交付顺带落地。
+
+- **main推送通道缺位复现：一批顺带推送后新批43提交再滞留约23小时**
+  - 影响：本地 main 领先 origin/main 43 个提交（12-08 01:01 起的台账修复批及其 merge 与体检留痕），滞留至今约 23 小时未上远端——这批交付为单机孤本，备份缺失风险随滞留时长累积；上窗滞留的 49 个提交中约 6 个已被顺带推送带走，证明通道问题不在推送能力而在触发面，新聚合提交滞留同族缺口原样复发。
+  - 证据：git rev-list --count origin/main..main 实测 43，origin/main 指针已推进到 d4bf6d451（12-08 00:42「[fenix] evolution: 自进化标记回写」）——上窗条目点名的 12-07 02:13 起存量已随该次推送上远端；最老未推送提交 7e9711669 等位于 12-08 01:01-01:07（台账修复批），最新 f8b2e0f96（02:55 merge）；todo-marker-commit-on-write 能力页载 todo 写后后台推送通道——d4bf6d451 即 todo 标记提交，写后推送顺带带走整批；01:01 起的批无 todo 触发、spec 终态推送不覆盖（code-review-fix 早已终态），滞留至今。
+  - 调查评估：重述 2026-12-08#可改进#1（部分好转+缺口原样）：上窗的「49 提交滞留」已被一次 todo 通道顺带推送消解大半，但 01:01 起的新批再滞留 23 小时——同一根因（main 聚合提交无常规推送通道，仅 todo push 等偶发通道顺带覆盖）的复发实证。已核实事实：领先数、origin/main 指针、最老未推送提交时间、todo 通道语义逐一度核。与存量关系：本窗 evo-1796660102 复核对上窗该条目裁「不立项，同主题 add-push-rejection-classify-and-stall-alert 草稿在途且现势已自愈」——「现势已自愈」的判断被新批滞留部分推翻（顺带推送属偶发非修复），该承接种子（91b761057028/dsh-plugins 仓登记、add-push-rejection-classify-and-stall-alert 立项）仍在 pending/drafts 等接受，方向仍正确且应把 fenixd 本仓「零尝试静默滞留」亚型一并纳入。结论：系统性缺口第三窗持续，功能零损失、备份单点风险线性放大。
+  - 建议：①随接受批次放行 add-push-rejection-classify-and-stall-alert 时把 fenixd 本仓亚型纳入判据，落「main 聚合提交滞留超阈值（如 1 小时）自动续推或落 admin 信号」通道；②短期可人工手动 git push 一次出清 43 提交存量。
+
+- **夜审全仓纯文本占比48.8%续震荡跌破初筛线，区间未收敛处置条件不成立**
+  - 影响：夜间全仓代码审查 run（code-review-1796659259，402 文件 2250 轮 53.5 分钟）纯文本轮（无工具调用的模型回复轮）1097/2250 占 48.8%，较上窗 55.1% 回落且跌破 50% 初筛双条件线，但仍处纪律节落地前基线区间（49.2%-58.2%）下沿——输出纪律节（agents/code-review.md 逐轮叙述性输出约束）对全仓形态的压降效果震荡未收敛；每窗千轮级无工具调用轮次的 token 空耗敞口原样。
+  - 证据：本窗夜审档案终态 run_metrics turns=2250/text_turns=1097/model=glm-5.3-flash（零停滞、零 429、402/402 文件全覆盖 82 条发现——交付面健康）；全仓形态序列回源逐一度核：12-01 窗 code-review-1795968205 1564 轮 6.6%、12-02 窗 code-review-1796054416 2309 轮 49.2%、12-06 窗 code-review-1796486672 1577 轮 65 纯文本 4.1%（本次抽核吻合）、12-08 窗 code-review-1796572912 2646 轮 1457 纯文本 55.1%（本次抽核吻合）、本窗 48.8%；同窗 code-fix 车道 3 run 纯文本占比 15.2%/17.9%/26.5% 全部低位。
+  - 调查评估：重述 2026-12-08#可改进#2（持续，方向略好转但区间未收敛）。已核实事实：本窗占比与历史四个全仓样本按档案终态行重新回源（含对上窗引用的 55.1% 与 12-06 窗 4.1% 的抽核复核，数值吻合）。止损判据（planner-plan-output-discipline 能力页：连续 3 轮观察窗占比无压降才转模型版本对照）不成立——序列高低震荡无连续 3 轮无压降段，既不能转模型对照也不能判纪律节失效。根因未定、多假说并存：全仓父 run 的批派发叙述不在纪律节约束面（12-02 窗留痕假说）、模型输出行为波动、批次结构差异，不预设。与存量关系：evo-add-review-lane-text-turn-convergence 已归档入库；收敛试验承接种子已被保留清理删除（12-02 窗结论），模型对照通道仍无承接。结论：震荡留痕，零代码动作；code-fix 半边本窗三 run 全低位、正面信号维持。
+  - 建议：继续按止损判据观察；随接受批次重建收敛试验承接条目（原种子已被清理删除），使全仓形态若再现连续无压降时有模型对照通道可走。
+
+- **audit语义疑点52条零仲裁持续；锚点悬空行全部摘除且UpdatePanel真悬空锚点已修（半边好转）**
+  - 影响：知识体检（knowledge audit，知识真相源周期巡检）的人工消费面：52 条语义疑点（contradiction 知识页互斥 50 + duplicate 2）零仲裁持续，仲裁登记文件至今不存在，escalated 27 条最长龄期 66 天；锚点悬空半边实质好转——todo 登记行已全部摘除，12-01 窗核实的真悬空例 UpdatePanel.tsx 锚点已修正入库。
+  - 证据：findings 台账 .fenix/knowledge_audit_findings.json 实测 52 条（escalated 27/exempt 20/suspected 5，contradiction 50+duplicate 2、anchor 类零条）；仲裁文件 .fenix/knowledge_audit_arbitration.json 实测不存在；todo.md 第 4 行聚合提醒「27 条待人工仲裁（最长龄期 66 天）……已降频为每周一拍、欠账仍在」；最新体检日志 12-08T16:03Z「修 0 / 转写 0 / 豁免 4 / 待人工 52 / 过 7」与前三轮逐字一致；锚点半边：spec/knowledge/domains/daemon-runtime/auto-update.md 第 39 行现指向 core/dashboard/static/src/pages/settings/components/UpdatePanel.tsx（实测存在的正确路径，git -S 追溯该字符串经体检留痕提交 b2381a335 于 12-09 00:03 本地入库），todo「锚点悬空」现行登记行 grep 零命中。
+  - 调查评估：重述 2026-12-08#可改进#5、2026-12-07#可改进#3（部分好转+持续）：语义疑点半边连续多窗零进展（escalated 27 恒定、仲裁文件从未创建），锚点悬空半边本窗清零——todo 行全部摘除且真悬空例已修正，符合体检 upsert 语义（页内发现清零整行摘除）。锚点清零的动作归属未定（人工交互会话修正混入体检留痕提交 vs 体检自动修复——体检日志「修 0」口径不含锚点，不预设）；斜杠组合简写（GET/POST/DELETE、env/verify 等）未被简写回退词表覆盖的判据缺口无新复发（本轮体检已不再报，方式未核实）。根因（语义半边）：仲裁只能由人工按指纹登记，用户侧持续未执行，属人工闭环缺失非框架缺陷。结论：锚点欠账已大头出清，语义矛盾悬置是剩余主欠账。
+  - 建议：①人工一次性按 findings 台账 27 条 escalated 指纹在 .fenix/knowledge_audit_arbitration.json 登记仲裁决定，框架检查点自动消费后提醒即停；②锚点清零的动作归属与斜杠组合形态是否需补词表，在下窗体检若复报时一并核查。
+
+- **env阻塞两面缺口连续第四窗未修，本窗承接已立项待接受（持续）**
+  - 影响：fast-track 恢复重入消费陈旧验证报告（伪影阻塞累积）与回执校验竞态归因盲区两面连续第四窗未修；本窗零 env 阻塞事件零复发（窗内无 restart 高发窗事件、非防线生效），复发敞口为首次实测的 52 分钟烧 3 条 admin run 加 1 条 arbiter run 同型重演；差异是本窗自进化复核已对立项承接种子完成裁决。
+  - 证据：core/pm_engine/verification/fastlane.py 窗内唯一改动 a43b729f7（12-08 01:38 code-review 台账修复：回落回写宽捕 Exception+抛穿前回写上一轮报告）不触及报告新鲜度校验（1459-1485 受理指纹门原样）；core/admin_monitor.py:1734 env_fix_receipt_landed（env 修复回执落地校验器）判据窗内零改动、无「复位被 fast-track 重入逆转」的竞态归因改判；承接实测：evo-1796660102 复核输出立项「fasttrack-freshness-gate-receipt-race-attribution」（对应 pending 条目 5acdd348d1f1/6d204378abf0 实测 status=pending）。
+  - 调查评估：重述 2026-12-08#可改进#6、2026-12-07#可改进#1（持续+承接进展）。已核实事实：两文件窗内改动面逐条读出（a43b729f7 为台账条目修复非两面修复）、承接条目 pending 状态核实。根因同前窗：恢复重入通道对「report 生成时刻早于修复 commit 时刻」零防御；回执校验器对「testing 迁移后紧跟机器冻结写点的逆转迁移对」不做竞态归因。与存量关系：两面不在 evo-add-adjudication-choice-coverage-and-stale-nudge 交付面；本窗复核立项把建议转为正式种子，当前唯一卡点是接受闸门。结论：确定性可修、承接在途，待人工接受后自然闭环。
+  - 建议：在 dashboard 设置页自进化页签接受 env 阻塞承接条目（fasttrack-freshness-gate-receipt-race-attribution），落地「恢复重入前校验报告新鲜度改派 verifier 实跑」与「回执校验窗内竞态逆转对改判归因」两面。
+
+- **散件升级处置闭环后尾账3条告警未联动清账（处置中标记×2+info留痕×1）**
+  - 影响：主树 untracked 散件（未跟踪文件）滞留升级事件已于窗内被 Administrator 处置闭环（7 个散件收编入库、指纹消失、盘点复位），但其链上 3 条关联告警仍挂账：处置中标记 2 条与 info 留痕首现 1 条，将继续挂超期提醒面；「问题已解、告警不灭」家族的处置闭环半边再添实例（单次代价 3 条人工清账，先例为 12-03 窗该族曾积压至 15 条）。
+  - 证据：处置闭环实锤：日志 12-07T17:58:43Z「处置终态（result=resolved）已回写信号 handled=true（id=8b0265d5014d，maintree_untracked_stray_escalated）」，源升级信号已联动清账；收编提交 7add59b0b 与 9635e0aa7（均 12-08 01:57，docs/plans 两份对标报告与 _inbox/pending 5 份投递件）；admin-fenixd-1796666050 处置结论自述「7 个散件均已入库、指纹已消失、盘点状态自动复位」。尾账实锤：处置中标记 a2d2eb1358f2（12-07T17:54:10Z）与 b2d27d6cd763（17:58:43Z）handled=False，info 留痕 61c396a5d7e6（12-06 首现提示，自述「仅留痕」）handled=False。
+  - 调查评估：在本窗 maintree_untracked_stray_escalated 升级链（主树未跟踪文件滞留超阈值的升级处置链）收尾时暴露。已核实事实：处置回写日志、两条收编提交、三条尾账 handled 状态逐一度核；源 signal 已清而 disposition 类标记与 info 留痕未清。根因：告警生命周期联动（admin-ops 域「告警台账 disposition 闭合通路矩阵」含处置收尾 run 组联动）已覆盖源 signal 回写，但处置中标记在 run 终态后的收口与 info 留痕类的终局出口未覆盖本形态——处置中标记滞留是历史已知形态（12-03 窗 15 条先例），info 留痕类无终局出口同属已知。与存量关系：与「归档 spec 冻结告警不联动」「散件 WIP 链上悬置」同族，机制种子 bff2ae6556ae（归档撤销终态联动）与 c1a2beb174b7（失效升级收口）仍在 pending 队列；本例触发面（处置收尾联动对 disposition 标记的遗漏）为同族补充证据非新缺口。结论：量级小、家族证据再增一条，随既有种子立项一并覆盖。
+  - 建议：①把处置收尾 run 组联动扩展到同链 disposition 处置中标记（run 已有终态 resolved 即自动收口标记留痕）；②untracked info 留痕告警补终局出口（指纹消失复位时联动清账）；③短期人工把 3 条尾账按先例清账（注记指向收编提交 7add59b0b/9635e0aa7）。
+
+- **主树/files路由WIP 71行无run无spec滞留约14小时，来源未定**
+  - 影响：主树工作区滞留 3 个未提交文件（core/dashboard/routes/base.py +5 行、core/dashboard/routes/static_routes.py +66 行、tests/test_dashboard_project_files_routes.py 新增 /files/ 工作区直射路由测试），文件 mtime 12-08 09:41-09:42（窗内全部 run 收尾于 02:55 前，无任何 run 承接），spec/changes/ 无对应 spec，滞留至今约 14.5 小时；主树裸改动会触发 merge-back WIP overlap precheck（实现分支合回主树前的用户改动重叠预检）拦截在飞合回（11-17 窗先例实测 12 分钟空转）。
+  - 证据：git status 实测 2 modified+1 untracked；文件内容自述「add-project-files-serving：GET /files/<project>/<relpath> 把已注册工作区根映射到 URL 路径段」（测试文件头注释）；ls spec/changes/ 无 project-files/files-serving 相关 spec；窗内 8 个 run（夜审/台账修复×3/evo 复核×2/admin 处置/自省）均不动 dashboard 路由且收尾时间早于文件 mtime；窗内在飞 run 仅夜审与自省（亦不涉该面）。
+  - 调查评估：在 worktree-vc 主树 WIP 盘点车道暴露（主树未提交改动的归因与滞留治理面）。已核实事实：文件清单、行数、mtime 与窗内 run 时间线的先后关系、spec 缺位逐一度核。根因未定、假说并存：①用户交互会话 WIP（白天手工开发，按 maintree WIP 占用归因规则归到活会话后合法、宽限计时复位）——形态上最可能；②某收尾 run 遗留（与 run 时间线不符，弱）。归因到活会话则属设计内合法状态不处置；若会话已退场则按滞留升级链走（30 分钟宽限→24h 升级，12-07 窗 8b0265d5014d 先例即同链）。与存量关系：untracked 部分会被周期盘点登记，modified 部分属 git 归因面，均无需框架新能力；真实代价是若其滞留至下一批实现 merge-back 时形成 precheck 拦截空转。结论：轻量观察条目，主因大概率是合法会话 WIP，登记留痕防漏判。
+  - 建议：①若为交互会话在飞 WIP 无需动作（盘点器会自动归因复位）；②下窗体检时核对该批改动是否已提交或已归因，若仍滞留且会话已退场，按散件滞留升级链处置（收编或提醒用户）；③避免在其滞留期间派发需要 merge-back 的实现批，防 precheck 拦截空转。
