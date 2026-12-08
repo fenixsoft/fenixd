@@ -974,22 +974,29 @@ class AdminAutoExecEngine:
         本引擎是 auto-policy actor 的唯一写点，留痕在场的告警必已经历过
         一次自动执行。读失败由调用方按不可判定跳过（勿重复执行）。
         ``records`` 传入时复用调用方快照不重复读盘（item 759200e8f986）。
-        返回匹配集中最新一条（AdminStore append 序即时间序，从最新向前
-        遍历，与 _consecutive_auto_exec 口径对齐）：失败→重试成功序列下
-        以最新留痕为幂等判据，不回看已失效的旧 failed 留痕重复执行副作用。
+        返回匹配集中最新一条（不依赖快照预排序方向——显式按 created 升序
+        排后取尾条，与 _consecutive_auto_exec 口径对齐；item e4bfd0fa19e6：
+        read_all 快照本即 created 降序最新在前，旧实现对其再 reversed 恰取
+        到最旧留痕）：失败→重试成功序列下以最新留痕为幂等判据，不回看已
+        失效的旧 failed 留痕重复执行副作用。
         """
         from core.admin_store import DISPOSITION
 
         if records is None:
             records = self.store.read_all()
-        for r in reversed(records):
+        matched = [
+            r for r in records
             if (
                 r.get("kind") == DISPOSITION
                 and str(r.get("alert_id") or "") == alert_id
                 and str(r.get("actor") or "") == AUTO_POLICY_ACTOR
-            ):
-                return r
-        return None
+            )
+        ]
+        if not matched:
+            return None
+        # created 字典序即时间序（AdminStore 写侧 UTC 单一后缀族同款口径）
+        matched.sort(key=lambda r: str(r.get("created") or ""))
+        return matched[-1]
 
     def _close_alert(self, alert_id: str, action: str) -> bool:
         """自动执行成功后的告警闭环：handled_by=auto-policy（5.1 徽标派生键）。

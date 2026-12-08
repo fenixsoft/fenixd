@@ -63,8 +63,11 @@ export function formatRelativeTime(iso: string, now: number = Date.now()): Relat
  *  两位小数；GB 档两位小数（2026-11-10 增强批次补 GB 档，供列表大小列）。
  *  数值一律按 1024 进制（即 KiB/MiB/GiB 口径）计算，标签沿用 KB/MB/GB——
  *  1024 进制配十进制标签是业界惯用展示，非严格 SI 十进制口径，勿据此
- *  「修正」；输出由 tests/projectHomeTab.test.mjs 逐字钉住。 */
+ *  「修正」；输出由 tests/projectHomeTab.test.mjs 逐字钉住。
+ *  非有限值（NaN/Infinity）或负数回退「—」（后端 bytes 异常/缺失时的
+ *  空值占位惯例，不伪造 '0 B'；正常路径逐字不变）。 */
 export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return '—';
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;

@@ -137,12 +137,21 @@ function resolveMdImagePath(baseDir: string, src: string): string | null {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src) || src.startsWith('/') || src.startsWith('#')) {
     return null;
   }
-  let decoded = src;
+  // 剥查询串与锚点（code-review item 4cd3978c96f7）：`![](docs/img.png?raw=true)`
+  // 或带 #锚点的相对 src 若把查询串并入文件名段，fetchProjectFileRawUrl 会把整段
+  // 经 encodeURIComponent 塞进 path 参数，后端按含问号的真实路径查文件必然 404。
+  // 与 KnowledgeTab.resolveKnowledgePath 的 split(/[?#]/) 同口径；解码后再剥一次
+  // 覆盖 %3F/%23 解码形态。截断后空串返回 null（交 defaultUrlTransform 原样放行）。
+  const stripped = src.split(/[?#]/, 1)[0];
+  if (!stripped) return null;
+  let decoded = stripped;
   try {
-    decoded = decodeURIComponent(src);
+    decoded = decodeURIComponent(stripped);
   } catch {
     // 畸形编码按原文参与段解析（decodeURIComponent 抛错不致命）
   }
+  decoded = decoded.split(/[?#]/, 1)[0];
+  if (!decoded) return null;
   const segs: string[] = [];
   for (const seg of decoded.split('/')) {
     if (seg === '..') {

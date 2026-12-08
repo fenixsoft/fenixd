@@ -2397,6 +2397,7 @@ const zhCN = {
   'projects.iv.vnc.embeddedHint': '实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）',
   'projects.iv.vnc.frozen': '已冻结 · 容器已销毁，点击查看操作日志回放',
   'projects.iv.vnc.popupBlocked': '弹窗被浏览器拦截，请允许本站弹出窗口后重试',
+  'projects.iv.endpointNotReady': '端点未就绪，暂无法打开日志',
   'projects.timeline.iv.viewRecord': '查看集成验证过程',
   'projects.iv.inline.fullView': '打开完整视图',
   'projects.iv.inline.starting': '容器启动中，画面就绪后自动显示',

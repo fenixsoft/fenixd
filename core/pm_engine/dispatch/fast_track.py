@@ -581,6 +581,11 @@ class FFastTrackMixin:
                     f"且分支零提交（已并入 main），走成功收口（不重派）"
                     f"run={getattr(result, 'run_id', '') or ''}",
                 )
+                # 守卫放行出口复发计数清零（code-review item da89fb23a969，
+                # 与 full 车道 queue.py 同款）：确认型 no-op 成功收口同属
+                # 「SPEC 退出本形态（守卫放行）」出口（_writeback_recur_bump
+                # docstring 不变量）。清零写自带非阻塞 try/except。
+                self._writeback_recur_reset(spec_name)
                 # ── 硬校验（code-review item bc6d97288a27）：确认型 no-op 收口
                 # 与正常成功路径同防线——verification 段结构/场景覆盖/证据在
                 # merge 前 fail-closed 校验后才推进 verified。_env_whitewash_gate
@@ -642,6 +647,14 @@ class FFastTrackMixin:
             )
             if adjudication.get("action") != "proceed":
                 return
+
+        # 守卫放行出口复发计数清零（code-review item da89fb23a969，与 full
+        # 车道 queue.py 同款）：缺件空清单（未进裁决链）与裁决放行都落到
+        # 这里——正常 fast-track 派发守卫通过不进裁决链，旧
+        # _writeback_recur_streak 跨 episode 滞留续计（解冻后首轮同路径
+        # bump 即再熔断）。清零写自带非阻塞 try/except（裁决放行路径
+        # _all_clear_proceed 已清过一次，此处幂等零写盘）。
+        self._writeback_recur_reset(spec_name)
 
         # ── tasks.md 收口复检门禁（add-tasksmd-relint-gate）──────────────
         # 与 full 车道同语义的事后复检：fast-track 成功收口前以 worktree 内

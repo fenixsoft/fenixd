@@ -722,7 +722,9 @@ class UpdateLock:
         先把陈锁 rename 到同目录唯一临时名（原子「从锁路径摘除」，保留
         inode），复核临时名 inode 与先前 stat 一致后再删——并发清扫竞态下
         他方可能已删旧锁并占位新锁，rename 摘到的是他方在位新锁，此时
-        inode 不一致即原样放回、放弃清扫；「复核后、删锁前他方已删旧占新
+        inode 不一致即复核后原样放回、放弃清扫（放回前复核锁路径仍空，
+        他方已新占则让位不回置、残留惰性临时文件，code-review
+        68d118499c90）；「复核后、删锁前他方已删旧占新
         仍按路径 unlink 误删新锁」的窗口由 rename 的一次原子性消除（同判
         超龄的并发方只有一方 rename 成功，另一方 ENOENT 即放弃；对齐
         ``release()`` 的 inode 复核口径，code-review a848da93d54d）。
@@ -747,12 +749,25 @@ class UpdateLock:
             return True  # 摘除物已他方删（仅本进程知晓该名，理论不可达），路径已空
         if cur.st_ino != st.st_ino:
             # 首次 stat 与 rename 之间锁已被他方换新（释放/他方清扫后重占）：
-            # 摘到的是他方在位新锁，原样放回并放弃清扫（放回失败残留惰性
-            # 临时文件，按持锁退避不参与占位）
+            # 摘到的是他方在位新锁，复核后原样放回并放弃清扫（放回失败残留
+            # 惰性临时文件，按持锁退避不参与占位）。放回前复核锁路径仍为空：
+            # rename 摘除后路径短暂为空，若他方已用 O_EXCL 在空路径占位，
+            # 放回 rename 会原子覆盖其新锁（被覆盖方 release 因 inode 不符
+            # 不清理，双方同认持锁、编排互斥失效）——路径已被占则保留临时
+            # 文件让位不回置（惰性残留同上，code-review 68d118499c90）
             try:
-                os.rename(tmp, self.path)
+                self.path.stat()
             except OSError:
-                pass
+                try:
+                    os.rename(tmp, self.path)
+                except OSError:
+                    pass
+            else:
+                logger.warning(
+                    "self_update: 陈锁放回遇路径已被他方新占，让位不回置 "
+                    "%s（残留 %s）",
+                    self.path, tmp,
+                )
             return False
         try:
             tmp.unlink()

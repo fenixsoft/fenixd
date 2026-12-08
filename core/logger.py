@@ -303,8 +303,14 @@ class FlockRotatingFileHandler(RotatingFileHandler):
                 return
             super().doRollover()
         finally:
-            flock_release(lock_fd)
-            os.close(lock_fd)
+            # 嵌套 finally：flock_release 契约为失败原样上抛（core/fs_utils），
+            # 顺序收尾会在 LOCK_UN 抛 OSError 时跳过 close，裸 fd 无 file 对象
+            # 回收路径，daemon 长期运行下每次轮转泄漏一个且可能仍持锁；
+            # 与 knowledge_backfill 各锁收尾的嵌套 finally 纪律同口径
+            try:
+                flock_release(lock_fd)
+            finally:
+                os.close(lock_fd)
 
 
 class Logger:

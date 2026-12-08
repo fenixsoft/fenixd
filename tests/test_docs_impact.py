@@ -187,6 +187,36 @@ class TestExtractDocsImpact(unittest.TestCase):
         r = extract_docs_impact(_PROPOSAL_WITH_BLOCK)
         self.assertEqual(r["no_impact"], "")
 
+    def test_example_heading_inside_fence_before_section_ignored(self):
+        """段前示例围栏内的同名 ``## Docs Impact`` 不参与段定位（item f52e71148e04）。
+
+        真实文档形态（docs-impact-declaration design.md D1 块结构示例：围栏内
+        排版 ``## Docs Impact`` 样例）。旧裸行扫描锚进示例围栏，段内 fence-first
+        扫描把示例围栏闭合行误当新开栏吞到 EOF——本例锚定的是示例块（返回
+        ``impacted_docs: []`` / 示例 no_impact）而非真实声明。修复后标题定位
+        fence-aware，锚定围栏外的真实段。
+        """
+        text = (
+            "## Decisions\n\n块结构示例：\n\n"
+            "````markdown\n"
+            "## Docs Impact\n\n"
+            "```yaml\n"
+            "impacted_docs: []\n"
+            "no_impact: 示例占位\n"
+            "```\n"
+            "````\n\n"
+            "## Docs Impact\n\n"
+            "```yaml\n"
+            "impacted_docs: [docs/help/README.md]\n"
+            "knowledge_pages: []\n"
+            "no_impact: ''\n"
+            "```\n"
+        )
+        r = extract_docs_impact(text)
+        self.assertIsNotNone(r)
+        self.assertEqual(r["impacted_docs"], ["docs/help/README.md"])
+        self.assertEqual(r["no_impact"], "")
+
 
 class TestLintDocsImpact(unittest.TestCase):
     """5.2 lint_docs_impact（tmp 项目根构造）。"""

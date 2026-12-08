@@ -489,11 +489,15 @@ function RunNode({
             {intl.formatMessage({ id: 'projects.timeline.cancelRun' })}
           </Button>
         )}
-        {item.run_id && cancelNotices[item.run_id] && (
-          <Typography.Text type="success" style={{ fontSize: 12 }}>
-            {cancelNotices[item.run_id]}
-          </Typography.Text>
-        )}
+        {/* cancelNotices 查表同文件其余后端无类型字段查表口径（SEV_LABEL 等）：
+            hasOwnProperty 自有键防御，run_id 来自后端，避免命中继承键 */}
+        {item.run_id &&
+          Object.prototype.hasOwnProperty.call(cancelNotices, item.run_id) &&
+          cancelNotices[item.run_id] && (
+            <Typography.Text type="success" style={{ fontSize: 12 }}>
+              {cancelNotices[item.run_id]}
+            </Typography.Text>
+          )}
       </div>
       {/* 终态原因（run 产物 error/interrupted/cancelled/superseded/
           gate-blocked 事件的人类可读原因）：不展开运行记录即可见死因；

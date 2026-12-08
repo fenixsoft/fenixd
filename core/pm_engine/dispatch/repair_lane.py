@@ -1446,8 +1446,10 @@ class PRepairLaneMixin:
             # 记账失败不阻塞熔断分类（code-review item 2917c609d8ad，对齐
             # queue.py _handle_merge_back_real_failure 同型守卫 941b22736836）：
             # 递增未落盘时按读取侧旧值+1 内存参与阈值判定（本轮失败仍计数），
-            # streak_bumped 置 False——下方分支经既有 not streak_bumped 路径
-            # 绝对写回，尽力补落盘。bump_counters 是真实文件 IO（flock +
+            # streak_bumped 置 False——熔断出口与续链 repair 出口经 not
+            # streak_bumped 路径绝对写回，尽力补落盘（fallback 出口的
+            # updates 字段表不含本组字段，该出口计数延迟一轮，轮次上限
+            # 兜底）。bump_counters 是真实文件 IO（flock +
             # read_all + write_all），OSError 沿 _run_repair_worker 外层
             # except 逃逸会把「re-merge 已真实失败」现场兜底成
             # _fallback_after_repair 全新重派，指纹熔断与续链 repair 的
@@ -1568,6 +1570,17 @@ class PRepairLaneMixin:
             # （retries 未达上限时）——刚完成的熔断转移被撤销，且 _merge_fp
             # 未持久化致下一轮指纹比对走重置路径、熔断计数实质丢失。失败时
             # 仅 WARNING 留痕并早退：spec 已 blocked，熔断目的已达成。
+            # 终态 error 写盘前冻结复查（code-review item b8828565661f，见
+            # _error_write_frozen_recheck，对齐 queue.py 同族熔断分支的
+            # 9eccfb685eed 站点）：blocked 落位到本补写之间的并发冻结窗口，
+            # update_spec 的冻结剥离只剥 status 键、error 照常落地，冻结
+            # error 内嵌「原状态 X」的解冻还原锚点被覆盖后人工解冻无法还原
+            # 原状态——命中即保留冻结现场早退（blocked 态已落位，交
+            # admin/stuck 通道接手），不再补写计数与 error。
+            if self._error_write_frozen_recheck(
+                spec_name, "repair re-merge 熔断补写"
+            ):
+                return False
             try:
                 self._pm.state_machine.update_spec(spec_name, breaker_updates)
             except Exception as e:  # noqa: BLE001 —— 记账 IO 失败不放大处置
@@ -1585,6 +1598,28 @@ class PRepairLaneMixin:
             )
             return False
         if self._pm._should_enter_repair(spec_name, remerge_info, streak, breaker_threshold):
+            # 同指纹 bump 失败一型的 streak 补落盘（code-review item
+            # fc2f859f80b5，对齐 fast_track/queue 孪生 repair 出口的「派发前
+            # 补写记账」结构）：_dispatch_repair_lane 只写 _repair_* 轮次
+            # 字段、不触达 _merge_streak，本出口不补写则 bump_counters 失败
+            # 轮的内存计数（读取侧旧值+1，已参与上方阈值判定）不落盘，下一轮
+            # re-merge 同指纹失败从陈旧 streak 继续 bump，熔断晚一轮触发、
+            # 多烧一轮实现 run。仅 not streak_bumped 需要补写（指纹切换轮已在
+            # 上方切换点绝对落盘、bump 成功轮已由 bump_counters 原子落盘），
+            # 落盘值用内存兜底值 streak。写失败仅 WARNING：计数延迟一轮，
+            # 轮次上限兜底，有界性无损。
+            if not streak_bumped:
+                try:
+                    self._pm.state_machine.update_spec(
+                        spec_name, {"_merge_streak": streak},
+                    )
+                except Exception as e:  # noqa: BLE001 —— 补落盘失败不放大处置
+                    self._pm.logger.warning(
+                        "pm_engine",
+                        f"repair 续链前 streak 补落盘失败 '{spec_name}'"
+                        f"（计数延迟一轮，轮次上限兜底）: "
+                        f"{type(e).__name__}: {e}",
+                    )
             # 锁移交（code-review item ec22643fa99a）：True = 下一轮 repair 已
             # 派发并在 _claim_repair_site 重新认领同名锁，worker finally 跳过释放。
             return bool(self._pm._dispatch_repair_lane(
@@ -1793,6 +1828,17 @@ class PRepairLaneMixin:
                     f"推进为 '{orig_status}'——跳过冻结（不裹住在飞/已推进状态）",
                 )
                 return
+            # 终态 error 写盘前冻结复查（code-review item b8828565661f，见
+            # _error_write_frozen_recheck，对齐 queue/fast_track 同族终态写点
+            # 9eccfb685eed 口径）：上方 status 复查拦不住 FROZEN_FIELD 置位的
+            # 并发冻结（冻结剥离只剥 status 键），freeze_for_human 的
+            # extra_updates 并入同一原子写会把冻结 error 内嵌「原状态 X」的
+            # 解冻还原锚点覆盖/裹入二次冻结——命中即保留冻结现场早退（交
+            # 人工解冻接手）。
+            if self._error_write_frozen_recheck(
+                spec_name, "repair 链回退冻结转人工"
+            ):
+                return
             # 冻结收尾守卫（code-review item e8f1fac9cbc8，对齐同文件 66588fe4ac71
             # / _enqueue_front 851-860 守卫范式）：本方法可能运行在 worker 的
             # except 兜底内（4ba308cf06fe），freeze_for_human 裸调抛错会从失败
@@ -1887,6 +1933,13 @@ class PRepairLaneMixin:
                 f"推进为 '{_cur_status}'——跳过 ready 覆写与重派入队（不回退在飞"
                 f"状态）",
             )
+            return
+        # 终态 error 写盘前冻结复查（code-review item b8828565661f，同上方
+        # 冻结转人工分支口径）：status 复查拦不住 FROZEN_FIELD 置位的并发
+        # 冻结，ready 覆写会把冻结 error 内嵌「原状态 X」的解冻还原锚点抹掉
+        # ——命中即保留冻结现场早退，跳过 ready 覆写与重派入队（交人工解冻
+        # 接手）。
+        if self._error_write_frozen_recheck(spec_name, "repair 链回退 ready 回退"):
             return
         try:
             self._pm.state_machine.update_spec(

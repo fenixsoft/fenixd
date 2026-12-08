@@ -579,12 +579,16 @@ class RRollbackMixin:
                 self._requeue_after_rollback(spec_name, "verifier", "implemented")
             elif agent_type == "spec-review" and status == "reviewing":
                 # 评审 worker 异常回滚（fix-spec-review-blocking-dispatch 1.8
-                # 双保险）：四步链之外异常（构造失败/快照路径异常）时 spec 可能
-                # 停在 reviewing 且 reviewer_run 未被推进——清锚点、保持
-                # reviewing。MUST NOT 在此处重新入队：_run_spec_review_worker
-                # 已在四步链外异常路径显式入队（tasks 1.8），此处作为
-                # defense-in-depth 兜底仅清理状态，避免双入队导致无限重派
-                # （worker 异常 → 入队 → 再 worker 异常 → 再入队…）。
+                # 双保险）：四步链之外异常时 spec 可能停在 reviewing 且
+                # reviewer_run 未被推进——清锚点、保持 reviewing。异常来源分流
+                # （code-review item acb5a1fddf36 文档对齐）：快照/日志路径异常
+                # 发生在 dispatch_review 内，由 _run_spec_review_worker 函数内
+                # 显式收口清锚点+退避+重新入队；构造 SpecReviewManager 失败发生
+                # 在该函数 try 之前（构造在释放前），不进其显式收口、沿
+                # _run_agent_worker 外层 except 落到本分支。MUST NOT 在此处重新
+                # 入队：快照路径异常已由 worker 显式入队（tasks 1.8），构造失败
+                # 则由 recovery 的 reviewing 分支兜底拾取——此处重入队会双入队
+                # 导致无限重派（worker 异常 → 入队 → 再 worker 异常 → 再入队…）。
                 # 未入队的残余场景由 recovery 的 reviewing 分支兜底拾取。
                 # 派发退避与另两条回滚车道同口径（code-review item
                 # 9d6d6fc2cbf4）：reviewing 的恢复链（recovery 重触发
@@ -1028,9 +1032,18 @@ class RRollbackMixin:
                 "git fsck --unreachable 在 gc 前尝试定位"
             )
         overlap = list(getattr(merge_info, "wip_overlap", []) or [])
+        # overlap 清单有界展示（code-review item 8c78f6617f67，对齐同文件
+        # _report_mergeback_wip_overlap 的 overlap_display 口径）：主树大范围
+        # 脏时 wip_overlap 可达数十/数百条路径，整列表内插进告警 description
+        # 无界膨胀（与上方 conflict_files 有界展示 617120e8ad2e 的治理目标
+        # 同理）。description 只留前 10 条 + 总数摘要，完整清单经 admin
+        # evidence 的 wip_overlap 键全量保留。
+        overlap_display = (
+            f"{overlap[:10]}…共 {len(overlap)} 个" if len(overlap) > 10 else overlap
+        )
         overlap_desc = (
             f"；merge-back 前 WIP 重叠预检命中 {len(overlap)} 文件"
-            f"（可能与本次丢弃相关）：{overlap}"
+            f"（可能与本次丢弃相关）：{overlap_display}"
             if overlap
             else ""
         )

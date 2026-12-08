@@ -165,6 +165,13 @@ class EventBus:
         # 仅存内存：daemon 重启后 start() 以空 prev_known 冷启动重建基线，守卫
         # 天然旁路、读数即真相，持久化该计数无收益。
         self._last_read_specs_count = 0
+        # 残缺读回缩守卫的「连续两轮一致」确认锚（code-review item
+        # 88ef661cbf0b）：上一次被守卫拦截轮的读数条目数（None=上一轮不处于
+        # 收缩区间）。守卫判据要求连续两轮读数一致处于同一收缩区间才放行
+        # 收敛，只由 ``_build_known_snapshot`` 写（名单侧经共用判据助手只读，
+        # 调用序契约见 ``_dispatch_changes``）；与读数锚同由 _state_lock
+        # 串行化（两条调用链均持锁），仅存内存，重启后随守卫冷启动旁路。
+        self._shrink_pending_count = None
         # tasks.md 变化即时唤醒面（evo-promotion-lint-wakeup 2.1/2.2）：
         # ``_tasks_wake_list`` 为「drafted 且 STATE error 含 tasks.md lint
         # 短语」的 spec 名单（name → 最近一次读到的 entry），由
@@ -1585,6 +1592,39 @@ class EventBus:
             )
             return ""
 
+    def _shrink_guard_triggered(self, current_count: int, snapshot_size: int) -> bool:
+        """非空残缺读回缩守卫判据（快照侧与唤醒名单侧共用单点，须同步演进）。
+
+        MUST 在 ``_state_lock`` 内调用（两条调用链均持锁）。判据三要素
+        （code-review item 88ef661cbf0b 修订 9065a4c92064 的锚定口径）：
+
+        - 收缩对照锚取「上一轮读数」``_last_read_specs_count`` 与既有快照
+          规模 ``snapshot_size`` 的较大者：读数锚在守卫触发轮会被刷新为
+          本轮残缺读数，仅以它为判据时，第二次不同规模的残缺读（仍不足
+          既有快照一半、但已达上次残缺读一半以上）会被误判权威读数而放行
+          收缩；并入快照规模（只在被接受的读数轮重写、守卫轮不缩）使对照
+          锚在残缺写窗口内保持事前规模。
+        - 连续两轮确认：上一轮也被守卫拦截且读数与本轮一致
+          （``_shrink_pending_count == current_count``，该锚仅由
+          ``_build_known_snapshot`` 写）才放行收敛——持续性收缩（人工批量
+          归档过半等）在第二轮读数持平时确认，残缺写窗口内逐轮增长的读数
+          与拦截轮读数不相等、始终拦截。
+        - 冷启动旁路：``snapshot_size`` 为 0（无既有快照可保）时不判收缩，
+          读数即真相（b5a3c198c9c3 同口径）。对照锚并入快照规模后不再单设
+          「读数锚为 0」旁路——快照非空而读数锚尚为 0 的轮次同样须受守卫
+          保护，否则首轮残缺读直接重写快照（回归用例
+          test_two_different_partial_reads_then_recovery_keeps_snapshot 钉住）。
+
+        返回 True 表示本轮读数疑似残缺收缩，调用方应跳过重写/重建并保留
+        既有状态待下一轮确认。
+        """
+        authority = max(self._last_read_specs_count, snapshot_size)
+        return (
+            bool(snapshot_size)
+            and current_count * 2 < authority
+            and self._shrink_pending_count != current_count
+        )
+
     def _refresh_tasks_wake_list(self, current_specs: dict):
         """重建 tasks.md 即时唤醒名单（evo-promotion-lint-wakeup 2.1）。
 
@@ -1595,10 +1635,13 @@ class EventBus:
         对象——status 推进/错误清除的 spec 自然出名单；空读降级分档（与
         ``_diff_specs`` 空读守卫同口径）：疑似截断/清空保留既有名单待下一轮
         确认（有意保守）；非空残缺读同守卫（code-review item f9f8ee35506c，
-        快照侧 5ce21736ef35 的名单侧对齐）：本轮读数较上一轮骤减过半时保留
-        既有名单待下一轮确认，否则残缺读中消失的 lint 拒绝 drafted spec 会被
-        移出名单并摘除 checksum 登记，文件恢复后再次入名单按「首见登记不
-        触发」处理——人工修复 tasks.md 的即时唤醒通道对该 spec 静默失效；
+        快照侧 5ce21736ef35 的名单侧对齐）：本轮读数较收缩对照锚骤减过半时
+        保留既有名单待下一轮确认（88ef661cbf0b 修订：判据单点
+        ``_shrink_guard_triggered``——对照锚并入既有快照规模、连续两轮读数
+        一致才放行收敛，与快照侧同步演进），否则残缺读中消失的 lint 拒绝
+        drafted spec 会被移出名单并摘除 checksum 登记，文件恢复后再次入名单
+        按「首见登记不触发」处理——人工修复 tasks.md 的即时唤醒通道对该
+        spec 静默失效；
         ``_empty_changes_registry()`` 判定合法空态（全新
         空项目/全部 SPEC 已归档，code-review item f00dbaa944ac）时收敛清空
         三表——此刻已无任何非空 diff 轮可刷新名单，滞留名单会使 watch 每
@@ -1606,9 +1649,11 @@ class EventBus:
         「读数确认后放行收敛」语义）。
 
         调用方 MUST 先于 ``_diff_specs`` 调用本方法（同一锁、同一轮读数）：
-        收缩判据复用 ``_build_known_snapshot`` 的「上一轮读数」锚
-        ``_last_read_specs_count``，而后于 diff 调用则锚已被本轮刷新、骤减
-        判据恒为假、守卫永不触发。
+        收缩判据单点 ``_shrink_guard_triggered``（与 ``_build_known_snapshot``
+        共用），消费「上一轮读数」锚 ``_last_read_specs_count`` 与「连续两轮
+        一致」确认锚 ``_shrink_pending_count``——二者均由守卫轮尾的
+        ``_build_known_snapshot`` 写；而后于 diff 调用则锚已被本轮刷新/改写、
+        骤减判据恒为假、守卫永不触发。
         """
         if not current_specs:
             if self._empty_changes_registry():
@@ -1620,22 +1665,22 @@ class EventBus:
                 self._tasks_wake_checksums.clear()
                 self._tasks_wake_read_failed.clear()
             return
-        # 非空残缺读守卫（code-review item f9f8ee35506c，判据与
-        # _build_known_snapshot 的回缩守卫同款，须同步演进）：本轮读数较
-        # 「上一轮读数」锚骤减过半视为外部残缺写中间态而非权威删除——
-        # 照常重建会移出既有名单条目并摘除其 checksum 登记（恢复后按
-        # 「首见」重新登记不触发），保留既有名单待下一轮读数持平时放行
-        # 收敛。bool(prev_read_count) 同快照守卫的冷启动旁路口径（锚为 0
-        # 时不判收缩）；锚在本方法调用后的 _diff_specs 内刷新（调用序契约
-        # 见 docstring），本方法不自行维护锚。
-        if (
-            self._tasks_wake_list
-            and self._last_read_specs_count
-            and len(current_specs) * 2 < self._last_read_specs_count
+        # 非空残缺读守卫（code-review item f9f8ee35506c，判据单点
+        # _shrink_guard_triggered，88ef661cbf0b 修订：对照锚并入既有快照
+        # 规模 + 连续两轮读数一致才放行收敛，与 _build_known_snapshot 同步
+        # 演进）：本轮读数较收缩对照锚骤减过半视为外部残缺写中间态而非权威
+        # 删除——照常重建会移出既有名单条目并摘除其 checksum 登记（恢复后
+        # 按「首见」重新登记不触发），保留既有名单待下一轮确认。快照规模取
+        # _known_specs（仅在被接受的读数轮重写、守卫轮不缩），与快照侧守卫
+        # 同锚同判据；锚由本方法调用后的 _diff_specs 内刷新（调用序契约见
+        # docstring），本方法不自行维护锚。
+        if self._tasks_wake_list and self._shrink_guard_triggered(
+            len(current_specs), len(self._known_specs)
         ):
             self.logger.warning(
                 "event_bus",
-                f"STATE.md 读出条目数骤减（{self._last_read_specs_count} → "
+                f"STATE.md 读出条目数骤减（对照锚 "
+                f"{max(self._last_read_specs_count, len(self._known_specs))} → "
                 f"{len(current_specs)}，可能为外部残缺写中间态）：跳过本轮"
                 f"唤醒名单重建，保留既有名单待下一轮确认",
             )
@@ -1750,23 +1795,30 @@ class EventBus:
           双保险；``elif name in`` 而非 .get 缺省 None，避免把 None 引入
           快照（a1210ff24c15 归一口径）。
         - 回缩守卫（code-review 5ce21736ef35，空段守卫 3838697ca747 /
-          601892dd73ec 的非空残缺变体；锚定修正 9065a4c92064）：本轮条目数
-          较**上一轮读数**（非既有快照）骤减过半视为异常残缺读而非权威删除
-          ——原样返回既有快照（缺失条目不剔除）。「上一轮读数」锚在守卫触发
-          轮同样刷新，故持续性收缩（人工批量归档过半等）在下一轮读数持平时
-          即放行重写收敛；文件在中间态窗口后恢复则读数回升放行、快照从未
-          收缩——两种走向都不会把存量 SPEC 误判「新出现」重放 hook 事件。
+          601892dd73ec 的非空残缺变体；锚定修正 9065a4c92064、二次残缺读
+          修订 88ef661cbf0b）：判据单点 ``_shrink_guard_triggered``——本轮
+          条目数较收缩对照锚（「上一轮读数」与既有快照规模的较大者）骤减
+          过半视为异常残缺读而非权威删除，原样返回既有快照（缺失条目不剔
+          除）；且须连续两轮读数一致处于同一收缩区间才放行收敛——对照锚若
+          只取守卫触发轮刚刷新的残缺读数，第二次不同规模的残缺读（仍不足
+          既有快照一半）会被误当权威读数收缩快照。持续性收缩（人工批量归
+          档过半等）在第二轮读数持平时确认放行；文件在中间态窗口后恢复则
+          读数回升放行、快照从未收缩——两种走向都不会把存量 SPEC 误判
+          「新出现」重放 hook 事件。
         """
         # 非原子外部写者（手工编辑器 truncate+write 中间态、第三方工具）的
         # truncate 后 write 前中间态可产出「可解析但残缺」的非空读数：部分
         # 条目从本轮消失，照常重写快照会剔除它们——文件恢复后 watcher 感知
         # checksum 变化，这些条目 old_status=None 被判「新出现」，hook 事件
         # （from=None）被重放（PM 队列侧有 status 过滤兜底，hook 无吸收）。
-        # 本轮条目数较上一轮读数骤减过半即跳过重写并留痕（单次读数间隔内
+        # 本轮条目数较收缩对照锚骤减过半即跳过重写并留痕（单次读数间隔内
         # 合法删除不会消失过半；锚随每轮读数刷新——含守卫触发轮——人工批量
-        # 清理属低频显式动作，下一轮读数持平即放行收敛确认，
+        # 清理属低频显式动作，连续两轮读数持平即放行收敛确认；
         # code-review item 9065a4c92064：旧实现较快照比较、锚永不收缩，
-        # 永久性收缩无收敛路径、warning 每轮重刷）。
+        # 永久性收缩无收敛路径、warning 每轮重刷。88ef661cbf0b：对照锚须
+        # 并入既有快照规模并要求连续两轮一致，否则守卫触发轮刷新的残缺锚
+        # 会让第二次不同规模的残缺读绕过守卫收缩快照、恢复后把存量 SPEC
+        # 误判「新出现」重放 hook 事件）。
         # 冷启动残余窗口（code-review item b5a3c198c9c3）：本守卫要求
         # bool(prev_known) 为真，冷启动基线（prev_known 空）天然旁路——
         # start() 的三次短窗重试只拦「解析成功但读出空段」与异常，基线窗口
@@ -1777,20 +1829,28 @@ class EventBus:
         # 与 _update_known_state 已登记的空基线残余窗口同属启动期未覆盖面，
         # 实际概率未核实，留待后续治理排期（如首轮/次轮读数稳定比对后再落
         # 基线）。
+        # 判据须先于读数锚刷新计算（守卫触发轮锚会被改写为本轮残缺读数，
+        # 后算则骤减判据恒为假）；warning 文案复用刷新前的锚值，与判据
+        # 所示对照锚一致。
         prev_read_count = self._last_read_specs_count
-        shrinking = (
-            bool(prev_known) and bool(prev_read_count)
-            and len(specs) * 2 < prev_read_count
-        )
+        shrinking = self._shrink_guard_triggered(len(specs), len(prev_known))
         self._last_read_specs_count = len(specs)
         if shrinking:
+            # 登记本轮拦截读数供下一轮「连续两轮一致」确认（确认锚唯一写点
+            # 在本方法，名单侧只读——调用序契约见 _refresh_tasks_wake_list
+            # docstring 与 _dispatch_changes 注释）。
+            self._shrink_pending_count = len(specs)
             self.logger.warning(
                 "event_bus",
-                f"STATE.md 读出条目数骤减（{prev_read_count} → {len(specs)}，"
-                f"可能为外部残缺写中间态）：跳过本轮快照重写，保留既有快照；"
-                f"下一轮读数持平即放行收敛",
+                f"STATE.md 读出条目数骤减（对照锚 "
+                f"{max(prev_read_count, len(prev_known))} → "
+                f"{len(specs)}，可能为外部残缺写中间态）：跳过本轮快照重写，"
+                f"保留既有快照；连续两轮读数一致才放行收敛",
             )
             return dict(prev_known)
+        # 非收缩轮（含确认放行轮）清空确认锚：收缩序列一旦被正常读数打断，
+        # 下一次收缩须重新积累连续两轮一致，不沿用旧拦截轮的读数。
+        self._shrink_pending_count = None
         next_known = {}
         for name, entry in specs.items():
             if isinstance(entry, dict):
@@ -1910,10 +1970,12 @@ class EventBus:
             # 空读降级轮不按读数刷新（_refresh_tasks_wake_list 自守卫：
             # 疑似截断保留名单待下一轮确认、合法空态收敛清空，口径同
             # _diff_specs 空读守卫）。先于 _diff_specs 调用（code-review
-            # item f9f8ee35506c）：名单的残缺读守卫复用快照侧「上一轮读数」
-            # 锚 _last_read_specs_count，若后于 diff 调用则锚已被
-            # _build_known_snapshot 刷新为本轮读数、骤减判据恒为假——
-            # 先消费后刷新，名单与快照两侧对同一轮残缺读数守卫口径一致。
+            # item f9f8ee35506c）：名单的残缺读守卫与快照侧共用判据单点
+            # _shrink_guard_triggered（消费「上一轮读数」锚
+            # _last_read_specs_count 与确认锚 _shrink_pending_count，二者
+            # 均由守卫轮尾的 _build_known_snapshot 写），若后于 diff 调用
+            # 则锚已被本轮刷新/改写、骤减判据恒为假——先消费后刷新，名单
+            # 与快照两侧对同一轮残缺读数守卫口径一致。
             self._refresh_tasks_wake_list(current_specs)
             events, accepted_names, hook_events, testing_transitions = (
                 self._diff_specs(current_specs)

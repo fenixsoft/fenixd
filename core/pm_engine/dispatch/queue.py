@@ -1417,8 +1417,9 @@ class QQQueueMixin:
             # handled、命中计数清零、breaker link 误复位。锁内复核对齐方法
             # 首段的锁内查询先例；close 的 AdminStore IO 置于锁内对齐
             # _record_quota_freeze_hits 的 upsert 锁内先例（update_records→
-            # append check-then-act 整体在临界区内）。复核仍冻结或查询异常的
-            # provider 不 pop 不收口，留待下次闸门查询再收口（自愈有界）。
+            # append check-then-act 整体在临界区内）。复核仍冻结、查询异常或
+            # 收口写回被拒（code-review item 5ca064af7635）的 provider 不 pop
+            # 不收口，留待下次闸门查询再收口（自愈有界）。
             with self._quota_freeze_lock:
                 try:
                     still_frozen = runner.is_switch_cooldown(name)
@@ -1426,8 +1427,7 @@ class QQQueueMixin:
                     continue
                 if still_frozen:
                     continue
-                self._quota_freeze_watch.pop(name, None)
-                count = self._quota_freeze_hit_counts.pop(name, 0)
+                count = self._quota_freeze_hit_counts.get(name, 0)
                 if breaker is not None:
                     try:
                         breaker.reset(f"{QUOTA_FREEZE_BREAKER_LINK_PREFIX}{name}")
@@ -1436,7 +1436,17 @@ class QQQueueMixin:
                             "pm_engine",
                             f"quota freeze breaker link 复位失败 provider={name}: {e}",
                         )
-                self._close_quota_freeze_alert(name, count)
+                # 写回返回值收口（code-review item 5ca064af7635）：
+                # update_records corrupt 拒写返回 None——告警并未被置 handled。
+                # 原实现先 pop watch/命中计数再收口、且无视返回值照常 closed/INFO
+                # 「已收口」：拒写后既无重试路径（watch 已清）、日志又与实际
+                # 不符，告警永不闭环持续召唤 admin。改为收口成功才 pop——写回
+                # 失败保留 watch 与计数，下次闸门查询重试（自愈有界，与上方
+                # 「复核仍冻结不 pop 不收口」同款语义）。
+                if not self._close_quota_freeze_alert(name, count):
+                    continue
+                self._quota_freeze_watch.pop(name, None)
+                self._quota_freeze_hit_counts.pop(name, None)
             closed += 1
             self._pm.logger.info(
                 "pm_engine",
@@ -1445,8 +1455,14 @@ class QQQueueMixin:
             )
         return closed
 
-    def _close_quota_freeze_alert(self, name: str, count: int) -> None:
-        """收口某 provider 的配额冻结汇总告警（既有生命周期：handled 族字段）。"""
+    def _close_quota_freeze_alert(self, name: str, count: int) -> bool:
+        """收口某 provider 的配额冻结汇总告警（既有生命周期：handled 族字段）。
+
+        返回是否实际收口（code-review item 5ca064af7635）：True = update_records
+        写回成功（含 mutate 命中 0 条——告警本已 handled 或本周期从未 upsert，
+        无账可收即视同闭环）；False = corrupt 拒写（update_records 返回 None，
+        告警未被置 handled）或写回抛异常——交调用方保留 watch 下次闸门查询重试。
+        """
         link = f"{QUOTA_FREEZE_BREAKER_LINK_PREFIX}{name}"
         try:
             store = AdminStore(self._pm.project_root, self._pm.logger)
@@ -1481,12 +1497,18 @@ class QQQueueMixin:
                     changed += 1
                 return changed
 
-            store.update_records(mutate)
+            write_result = store.update_records(mutate)
+            # corrupt 拒写返回 None（core/admin_store.update_records 契约
+            # refuse_returns_none=True，item 2b5f3ceb9ba4）——此时告警未被置
+            # handled，按未收口处置返回 False，MUST NOT 伪装成功（code-review
+            # item 5ca064af7635）。
+            return write_result is not None
         except Exception as e:  # noqa: BLE001 — 收口写失败降级不阻断派发
             self._pm.logger.warning(
                 "pm_engine",
                 f"quota freeze 汇总告警收口写回失败 provider={name}: {e}",
             )
+            return False
 
     def _process_queue(self):
         """Process the run queue — relaxed-priority parallel scheduling.
@@ -1895,18 +1917,41 @@ class QQQueueMixin:
                         f"provider 配额冻结闸门回滚 '{spec_name}' ({agent_type})"
                         f" — 已回滚派发登记并保留条目等待重置时刻",
                     )
-                    self._record_quota_freeze_hits(frozen_quota, spec_name)
-                    freeze_until = max(
-                        float(f.get("reset_wall") or 0.0) for f in frozen_quota
-                    )
-                    names = "、".join(str(f.get("name") or "?") for f in frozen_quota)
-                    self._pm.logger.info(
-                        "pm_engine",
-                        f"provider 配额冻结闸门：'{spec_name}' ({agent_type}) "
-                        f"候选链全冻结（{names}），保持排队等待重置时刻 "
-                        f"{from_epoch(freeze_until).isoformat()}，本轮不派发"
-                        f"（不计失败重试与预算）",
-                    )
+                    # 回滚后置观测段独立守卫（code-review item 56292a93b3b2）：
+                    # 下方命中记账/重置时刻换算/收口日志若抛异常（from_epoch 对
+                    # 越界/非法 epoch fail-fast——timelib 明确抛
+                    # ValueError/OverflowError；provider 冻结报文给出非数值的
+                    # reset_wall），会落上方外层 except 再次
+                    # _rollback_dispatch_failure——该助手不幂等（每次锁内退还
+                    # 准入、实现车道再减 _active_runs/档位计数、豁免条目再重入
+                    # 队），二次回滚会把 _active_runs 打成负数并破坏
+                    # 「priority ∈ _active_priorities ⟺ 计数 > 0」不变量，
+                    # slots_full 判定失真（并发可突破 max_concurrent）。回滚已
+                    # 完成、条目已保留队列，观测段沿用本文件「记账失败不阻塞」
+                    # 范式（_record_quota_freeze_hits 内部同款）：失败仅
+                    # WARNING 留痕，主链 suppressed/continue 语义不变。
+                    try:
+                        self._record_quota_freeze_hits(frozen_quota, spec_name)
+                        freeze_until = max(
+                            float(f.get("reset_wall") or 0.0) for f in frozen_quota
+                        )
+                        names = "、".join(
+                            str(f.get("name") or "?") for f in frozen_quota
+                        )
+                        self._pm.logger.info(
+                            "pm_engine",
+                            f"provider 配额冻结闸门：'{spec_name}' ({agent_type}) "
+                            f"候选链全冻结（{names}），保持排队等待重置时刻 "
+                            f"{from_epoch(freeze_until).isoformat()}，本轮不派发"
+                            f"（不计失败重试与预算）",
+                        )
+                    except Exception as e:  # noqa: BLE001 — 观测失败不阻塞主链
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"provider 配额冻结闸门回滚后置记账/留痕失败 "
+                            f"'{spec_name}'（条目已回滚保留队列，主链不受影响）: "
+                            f"{type(e).__name__}: {e}",
+                        )
                     suppressed.add((spec_name, agent_type))
                     continue
 
@@ -2128,10 +2173,15 @@ class QQQueueMixin:
                 # 校验，design D7）。异常收口分两层（design 风险段）：
                 #   ① 四步链内部异常已由 dispatch_review 内 except 自吞并走
                 #      _handle_review_failure（重试/冻结），行为与改造前逐字一致；
-                #   ② 四步链之外异常（构造失败/快照路径异常）落本分支 except：
-                #      清 reviewer_run、保持 reviewing、重新入队（spec-review-
-                #      recovery spec Scenario「worker 内异常走统一回滚」），
-                #      MUST NOT 只记日志了事。
+                #   ② 四步链之外异常（快照/日志路径异常）落 _run_spec_review_
+                #      worker 函数内 except：清 reviewer_run、保持 reviewing、
+                #      写派发退避、重新入队（spec-review-recovery spec
+                #      Scenario「worker 内异常走统一回滚」），MUST NOT 只记日志
+                #      了事；构造 SpecReviewManager 失败发生在其 try 之前（构造
+                #      在释放前），沿本方法外层 except 落 _rollback_failed_
+                #      dispatch 的 spec-review 分支兜底（清锚点+退避、不重入队
+                #      ，由 recovery 的 reviewing 分支拾取）——文档对齐
+                #      code-review item acb5a1fddf36。
                 self._run_spec_review_worker(spec_name)
 
             elif agent_type == "fast-track":
@@ -2502,6 +2552,12 @@ class QQQueueMixin:
                             f"零提交（已并入 main），走成功收口（不重派）"
                             f"run={result.run_id}",
                         )
+                        # 守卫放行出口复发计数清零（code-review item
+                        # da89fb23a969）：确认型 no-op 成功收口同属「SPEC 退出
+                        # 本形态（守卫放行）」出口（_writeback_recur_bump
+                        # docstring 不变量），旧 _writeback_recur_streak 不带进
+                        # 后续 episode。清零写自带非阻塞 try/except。
+                        self._writeback_recur_reset(spec_name)
                         # fix-observability-gaps 2.2：零变更哨成功收口，run context 可标注
                         # 收口前 ready 态兜底（code-review item 78ceeef7f56c）：与
                         # _finalize_merge_success 同口径（evo-spec-concurrency-
@@ -2950,6 +3006,17 @@ class QQQueueMixin:
                             )
                             if adjudication.get("action") != "proceed":
                                 return
+
+                    # 守卫放行出口复发计数清零（code-review item da89fb23a969）：
+                    # 缺件空清单（未进裁决链）与裁决放行（action=proceed）都从
+                    # if missing 块落到这里。_writeback_recur_bump docstring
+                    # 「SPEC 退出本形态（守卫放行）即清零」不变量此前只覆盖裁决
+                    # 链内放行（_all_clear_proceed / typo 复检通过），正常派发
+                    # 守卫通过不进裁决链、旧 streak 跨 episode 滞留续计（解冻后
+                    # 首轮同路径 bump 即再熔断）。清零写自带非阻塞 try/except
+                    # （裁决放行路径 _all_clear_proceed 已清过一次，此处幂等
+                    # 零写盘）。
+                    self._writeback_recur_reset(spec_name)
 
                 # ── tasks.md 收口复检门禁（add-tasksmd-relint-gate）──────────────
                 # 2026-09-11 add-impl-terminal-nocommit-gate 事故：implementer 用 sed
@@ -4006,10 +4073,13 @@ class QQQueueMixin:
                     # （评审条目从未递增它们）。幂等 discard：worker 的
                     # _run_spec_review_worker 已在调用 dispatch_review 前释放
                     # （释放时点 ≤ 锚点落盘，design D4 重入安全性），finally
-                    # 再执行一次兜底（覆盖异常路径）。异常路径不触发重排队列
-                    # ——_rollback_failed_dispatch 不含 spec-review 分支时
-                    # 由 recovery 的 reviewing 分支兜底拾取（spec-review-recovery
-                    # spec Scenario「未完成状态可被恢复通道重新拾取」）。
+                    # 再执行一次兜底（覆盖异常路径）。异常路径不触发本 finally
+                    # 重排队列：_rollback_failed_dispatch 的 spec-review 分支已
+                    # 兜底（清锚点+退避、明文不重入队），worker 显式收口路径的
+                    # 重入队接力条目与未入队残余分别由该条目出队重扫 / recovery
+                    # 的 reviewing 分支拾取（spec-review-recovery spec Scenario
+                    # 「未完成状态可被恢复通道重新拾取」；文档对齐 code-review
+                    # item acb5a1fddf36）。
                     self._active_reviews.discard(spec_name)
                 elif agent_type == "planner-plan":
                     # 并行出题条目释放（add-verify-lane-throughput 2.1）：仅摘除
@@ -6383,6 +6453,13 @@ class QQQueueMixin:
                 f"ocr join pending 标记写入失败 '{spec_name}'（fail-open 放行）: "
                 f"{type(e).__name__}: {e}",
             )
+            # pass 语义 = 修复义务消费完毕（code-review item d9c00e2d0da8）：
+            # 与下方车道缺席 fail-open 出口统一收尾——上一轮 _ocr_join_reject
+            # 写入的 ocr_findings_directive.json 若不清，会被同 spec 后续无关
+            # 实现轮的 prompt_builder 误读注入（finding#5 残留 directive 形态）。
+            # 清 pending 幂等（本分支 pending 本就未落盘，清理无害）；两步均
+            # 内部吞异常，不破坏 pass 返回契约。
+            self._ocr_join_cleanup(spec_name)
             return "pass"
         started = None
         try:
@@ -6936,12 +7013,19 @@ class QQQueueMixin:
           并发派发窗口；收尾 finally 幂等释放，重试接力不被延迟；
         - 四步链**内部**异常已由 ``dispatch_review`` 自吞并走
           ``_handle_review_failure``（重试/冻结），不会传播到这里；
-        - 四步链**之外**异常（构造 SpecReviewManager 失败、快照/日志路径异常
-          等）：此时 spec 可能停在 reviewing 且 reviewer_run 未被推进，MUST
-          显式收口——清 ``reviewer_run``、保持 ``reviewing``、重新入队
+        - 四步链**之外**异常（快照/日志路径异常等）：此时 spec 可能停在
+          reviewing 且 reviewer_run 未被推进，MUST 显式收口——清
+          ``reviewer_run``、保持 ``reviewing``、写 ``_dispatch_backoff_until``
+          （与 rollback.py spec-review 回滚分支同口径，9d6d6fc2cbf4 /
+          4cfd81f3fda2：紧随其后的 ``_enqueue`` 重入队条目会被本 worker
+          finally 的 ``_process_queue`` 立即重扫放行，缺退避字段时确定性异常
+          形成「派发→异常→入队→立即再派发」紧凑循环）、重新入队
           （spec-review-recovery spec Scenario「worker 内异常走统一回滚」），
-          MUST NOT 只记日志了事（``_rollback_failed_dispatch`` 不含
-          spec-review 分支，直接复用等同于只记日志）。
+          MUST NOT 只记日志了事。注意构造 ``SpecReviewManager`` 失败发生在本
+          函数 try 之前（构造在释放前，见下），不进本显式收口——沿
+          ``_run_agent_worker`` 外层 except 落 ``_rollback_failed_dispatch``
+          的 spec-review 分支兜底（清锚点+退避、明文不重入队，由 recovery 的
+          reviewing 分支拾取）。
         """
         # 构造在释放前：构造失败时登记仍保留，由上层 finally 兜底释放。
         from core.pm_engine.spec_review import SpecReviewManager
@@ -6969,13 +7053,32 @@ class QQQueueMixin:
                 "pm_engine", f"评审 worker 异常（四步链外）: {spec_name}: {e}"
             )
             try:
+                # 退避窗先于收口写求值（rollback.py 8db6f4463d58 同款独立守卫）：
+                # 配置消费异常回退缺省 300s，不中止下方清锚点/重入队收口。
+                now_ts = int(time.time())
+                try:
+                    backoff_until = (
+                        now_ts + self._pm._dispatch_rollback_backoff_seconds()
+                    )
+                except Exception:  # noqa: BLE001 — 回退缺省退避窗
+                    backoff_until = now_ts + 300
                 # 显式收口：清锚点、保持 reviewing、重新入队由队列接力
                 # （recovery 的 reviewing 分支作为最终兜底拾取）。
+                # 派发退避与 rollback.py spec-review 回滚分支同口径（code-review
+                # item 4cfd81f3fda2，先例 9d6d6fc2cbf4）：重入队条目随后被
+                # _run_agent_worker finally 的 _process_queue 立即重扫——此刻
+                # _active_reviews 已在前述锁段 discard、_reviews_dispatching 由
+                # 本函数 finally 摘除后才重扫，spec 仍 reviewing，
+                # _review_entry_ready 会立即放行再派发；确定性异常（状态机 IO/
+                # 快照路径反复抛错）将形成「派发→异常→入队→立即再派发」紧凑
+                # 循环（连扫描间隔都没有）。退避期内条目留队列被
+                # _dispatch_backoffed 拦下，过期自然恢复。
                 self._pm.state_machine.update_spec(
                     spec_name,
                     {
                         "reviewer_run": None,
                         "error": f"spec-review-incomplete: worker 异常: {e}",
+                        "_dispatch_backoff_until": backoff_until,
                     },
                 )
                 entry = self._pm.state_machine.read_one(spec_name) or {}

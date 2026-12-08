@@ -117,14 +117,19 @@ SPEC_YAML_TEMPLATE = "schema: spec-driven\ncreated: {created}\nmode: fast-track\
 # title 值以裸文本拼接（``title: <值>`` 无引号包裹），strip 后以这些 YAML
 # 指示符开头会使行结构漂移（引号标量/块序列/标签/锚点别名/流程集合等），
 # 校验关卡按非法处理省略 title 行，不交给生成纪律（code-review item
-# 3bd3a0e05e82）。
+# 3bd3a0e05e82）。fc6489d306fb 补 ``#``（值开头即被解析成行尾注释，title
+# 为 null）与 ``]``/``}``/`,`（块上下文值开头即 ParserError，实测 PyYAML）。
 _YAML_UNSAFE_TITLE_PREFIX = (
     '"',
     "'",
+    "#",
     "- ",
     "? ",
     "[",
     "{",
+    "]",
+    "}",
+    ",",
     "&",
     "*",
     "!",
@@ -154,6 +159,13 @@ def _valid_title_cn(value) -> bool:
     引入）、strip 后命中 _YAML_UNSAFE_TITLE_PREFIX 指示符开头的形态同样
     在本校验关卡按非法处理（不再依赖生成纪律），命中走既有「省略
     title 行」路径；不含上述形态的合法中文标题判定结果不变。
+
+    尾冒号与前导流指示符补齐（code-review item fc6489d306fb，实测 PyYAML）：
+    值以半角冒号结尾时标量在行尾冒号处截断，截断后的 ``:``+换行构成第二个
+    mapping 值符号（ScannerError「mapping values are not allowed here」，整份
+    .spec.yaml 解析失败）；值以 ``#`` 开头被解析成行尾注释（title 为 null），
+    以 ``]``/``}``/`,` 开头抛 ParserError。上述形态按非法处理；全角
+    「：」「，」等标点不影响解析，合法标题判定结果不变。
     """
     return (
         isinstance(value, str)
@@ -163,6 +175,7 @@ def _valid_title_cn(value) -> bool:
         and ": " not in value
         and ":\t" not in value
         and " #" not in value.strip()
+        and not value.strip().endswith(":")
         and not value.strip().startswith(_YAML_UNSAFE_TITLE_PREFIX)
     )
 
@@ -171,10 +184,10 @@ def spec_yaml_text(created: str, title_cn=None) -> str:
     """装配 .spec.yaml 文本：模板三行 + 可选 title 行。
 
     title_cn 形态合法（str 且 5-25 字且不含换行/易碎 YAML 形态）时追加
-    ``title: <值>`` 行（strip 后纯文本形态；含半角冒号+空白/`` #``/
-    引号或 YAML 指示符开头等行结构漂移形态由 _valid_title_cn 校验关卡
-    拒绝（code-review item 3bd3a0e05e82），不再依赖生成纪律）；非法/
-    缺省省略该行，草稿照常落盘。
+    ``title: <值>`` 行（strip 后纯文本形态；含半角冒号+空白/`` #``/尾半角
+    冒号/引号或 YAML 指示符（含 ``#``/``]``/``}``/`,`）开头等行结构漂移
+    形态由 _valid_title_cn 校验关卡拒绝（code-review item 3bd3a0e05e82、
+    fc6489d306fb），不再依赖生成纪律）；非法/缺省省略该行，草稿照常落盘。
     保持 SPEC_YAML_TEMPLATE
     的 str.format 接收者形态（callsite arity guard 白名单键
     ("core/evolution.py", "format", "SPEC_YAML_TEMPLATE") 不含行号），
@@ -503,8 +516,19 @@ def advance_watermark(project_root, project: str, snapshot_at: str, run_id: str)
                 # 下方容错分支——UnicodeDecodeError 非 OSError、不在捕获列表
                 # 内（与 365a1932a94c 同口径，code-review item 649eda334961）
                 loaded = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            except (OSError, json.JSONDecodeError):
+            except json.JSONDecodeError:
                 loaded = {}
+            except OSError as e:
+                # code-review item e3e14d958b9c：可 stat 但不可读（如权限 000
+                # 而父目录可写、瞬时 EIO）的读取故障不能静默当空水位——空水
+                # 位容错推进会把只含本项目的 current 整体写回，抹掉其他项目
+                # 的水位（正是 d580a40d6824 要防的形态，且无任何留痕）。
+                # WARNING 留痕后放弃本次推进（不写回），下一检查点自然重试。
+                _logger.warning(
+                    "evolution: 水位 state.json 不可读，放弃本次水位推进（不写回）: %s: %s",
+                    path, e,
+                )
+                return
             # 归一化收口到 _normalize_watermarks（与读写路径同口径防形态漂移，
             # item bd65361dc103；code-review item c1bd7a65fa15 删内联副本）
             current = _normalize_watermarks(loaded)
@@ -2163,7 +2187,14 @@ def resolve_spec_name(name: str, item_id_: str, project_root, state_machine) -> 
     candidate = f"evo-{name}"
     if _conflicted(candidate):
         candidate = f"evo-{name}-{str(item_id_)[:6]}"
-        if _conflicted(candidate):
+        # code-review item b702f0107c52：item_id 形态不受控（历史库内条目仍
+        # 可能携带任意形态 id，accept_item 的 _safe_draft_dir 校验在调用之后
+        # 才生效），后缀候选名须先过 _KEBAB_RE 再探测——含 NUL 的脏 id 会让
+        # _conflicted 的 Path.stat 抛 ValueError（"embedded null byte"，非
+        # OSError、不被 _path_access_error 捕获）直接穿出 _with_lock；含
+        # ``/``、``..`` 的脏 id 也会以候选路径形态探测 spec/changes。非法即
+        # 走既有「SPEC 名无法消解冲突」返回 None 路径。
+        if not _KEBAB_RE.match(candidate) or _conflicted(candidate):
             return None
     return candidate
 
@@ -2344,9 +2375,10 @@ def accept_item(
     （如 STATE 读取故障、冲突窗口）消失后重试即成；无 spec 内容/名非法类
     重试仍会再置 draft_failed 并带回同因错误，语义自洽。
 
-    顺序固定：前置状态校验 → resolve_spec_name → 复制到 spec/changes →
-    仅 add 该目录并提交 → add_spec(drafted, priority=5[, start_after]) →
-    删暂存草稿 → 标 accepted/auto_accepted。校验到写回全程持 items.jsonl
+    顺序固定：前置状态校验（含草稿目录路径越界校验，code-review item
+    b702f0107c52 将其前置到名消解之前）→ resolve_spec_name → 复制到
+    spec/changes → 仅 add 该目录并提交 → add_spec(drafted, priority=5[,
+    start_after]) → 删暂存草稿 → 标 accepted/auto_accepted。校验到写回全程持 items.jsonl
     同一把 flock（compare-and-set，code-review item fba717748316）：daemon
     自动接受与 dashboard 人工同意并发时只有先到者通过 pending 校验并立项，
     后到者锁内重读即见最终状态、按幂等语义返回现状。失败分支：
@@ -2452,23 +2484,14 @@ def accept_item(
                 "spec_name": None,
                 "error": rec["draft_failed_reason"],
             }
-        name = resolve_spec_name(spec.get("name"), item_id_, project_root, state_machine)
-        if name is None:
-            rec["status"] = "draft_failed"
-            rec["draft_failed_reason"] = "SPEC 名无法消解冲突"
-            _persist(rec)
-            _write_admin_warning(project_root, f"自进化条目 {item_id_} 接受失败：SPEC 名冲突无法消解")
-            return {
-                "ok": False,
-                "status": "draft_failed",
-                "spec_name": None,
-                "error": rec["draft_failed_reason"],
-            }
-
         # 路径越界校验（code-review item 79a8a0a141f5）：eid 可携 ``..``/分隔符
         # （agent 产出 JSON 未校验 id），拼路径可越出 drafts 基目录——成功后
         # ``shutil.rmtree(src)`` 会删任意目录。与 reject_item/delete_item 同款
         # _safe_draft_dir 防护，越界置 accept_failed 并告警。
+        # 前置到 resolve_spec_name 之前（code-review item b702f0107c52）：脏
+        # id 不得在校验前经后缀候选名进入 spec/changes 路径探测——NUL 会让
+        # _conflicted 的 Path.stat 抛 ValueError（非 OSError）穿出 _with_lock，
+        # auto_accept 逐条捕获后条目不落终态、每轮复现。
         src = _safe_draft_dir(project_root, str(item_id_ or ""))
         if src is None:
             rec["status"] = "accept_failed"
@@ -2478,6 +2501,18 @@ def accept_item(
             return {
                 "ok": False,
                 "status": "accept_failed",
+                "spec_name": None,
+                "error": rec["draft_failed_reason"],
+            }
+        name = resolve_spec_name(spec.get("name"), item_id_, project_root, state_machine)
+        if name is None:
+            rec["status"] = "draft_failed"
+            rec["draft_failed_reason"] = "SPEC 名无法消解冲突"
+            _persist(rec)
+            _write_admin_warning(project_root, f"自进化条目 {item_id_} 接受失败：SPEC 名冲突无法消解")
+            return {
+                "ok": False,
+                "status": "draft_failed",
                 "spec_name": None,
                 "error": rec["draft_failed_reason"],
             }

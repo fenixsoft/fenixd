@@ -600,7 +600,9 @@ const SuggestedImprovementsPanel = forwardRef<
     total: number;
     current: string;
   } | null>(null);
-  // 「清理所有项目自省内容」：全局动作，与条目多选/批量无关，单独一个在飞标志
+  // 「清理所有项目自省内容」：全局动作，单独一个在飞标志；与批量/单条决策
+  // 写操作经 disabled 互斥（code-review item 57306c0cb767）——并发在飞时
+  // 两类操作的成功/失败提示会交错
   const [clearingTodo, setClearingTodo] = useState(false);
 
   // 过滤条件变化即清空选中：否则「先全选、再改过滤」会让批量作用到看不见的行上
@@ -1094,11 +1096,13 @@ const SuggestedImprovementsPanel = forwardRef<
     const dis = getActionDisabled(item.status);
     // 批量在飞时整组菜单项一并禁用（code-review item 10ff05c46ff6）：单条
     // 决策不得与批量串行写并发，否则逐条完成后的 loadItems 会自增请求序号，
-    // 把批量收尾的刷新当过期丢弃，列表短暂滞后于批量结果汇报
+    // 把批量收尾的刷新当过期丢弃，列表短暂滞后于批量结果汇报；
+    // 清理在飞同理并入（code-review item 57306c0cb767）：清理 todo.md 与
+    // 单条决策同为自演进数据面全局写，并发时成功/失败提示交错
     return ACTIONS.map((a) => ({
       key: a.key,
       label: t(a.label),
-      disabled: dis[a.key] || batchRunning,
+      disabled: dis[a.key] || batchRunning || clearingTodo,
       danger: 'danger' in a ? a.danger : undefined,
       onClick: () => {
         if (a.key === 'view') openView(item);
@@ -1481,12 +1485,15 @@ const SuggestedImprovementsPanel = forwardRef<
         {/* 全局动作：清空所有项目的 todo.md。
             置于 Form 之外——antd 的 Form disabled 只作用于表单控件，普通 Button
             放进去不会随项目级作用域禁用；这里显式用 isUserScope 控制（「所有项目」
-            本就是全局范围，与卡片其余配置项的项目级只读语义一致）。 */}
+            本就是全局范围，与卡片其余配置项的项目级只读语义一致）。
+            batchRunning 并入 disabled（code-review item 57306c0cb767）：批量
+            串行执行（逐条写 items.jsonl + git commit）期间清理不得并发在飞，
+            两类自演进全局写的成功/失败提示会交错 */}
         <div style={{ marginTop: 24, borderTop: `1px solid ${DSH_BORDER_SECONDARY}`, paddingTop: 16 }}>
           <Button
             type="primary"
             danger
-            disabled={!isUserScope || clearingTodo}
+            disabled={!isUserScope || clearingTodo || batchRunning}
             loading={clearingTodo}
             onClick={handleClearAllTodo}
             data-testid="self-evolution-clear-todo"
@@ -1553,8 +1560,10 @@ const SuggestedImprovementsPanel = forwardRef<
           </Button>
         )}
         <span style={{ flex: 1 }} />
+        {/* clearingTodo 并入 disabled（code-review item 57306c0cb767）：清理
+            todo.md 在飞时批量不得并发，与清理按钮并入 batchRunning 互为同口径 */}
         <Button
-          disabled={selectedRowKeys.length === 0 || batchRunning}
+          disabled={selectedRowKeys.length === 0 || batchRunning || clearingTodo}
           loading={batchRunning && batchAction === 'accept'}
           onClick={() => runBatch('accept')}
           style={{ minWidth: 96 }}
@@ -1564,7 +1573,7 @@ const SuggestedImprovementsPanel = forwardRef<
         </Button>
         <Button
           danger
-          disabled={selectedRowKeys.length === 0 || batchRunning}
+          disabled={selectedRowKeys.length === 0 || batchRunning || clearingTodo}
           loading={batchRunning && batchAction === 'reject'}
           onClick={() => runBatch('reject')}
           style={{ minWidth: 96 }}
@@ -1576,7 +1585,7 @@ const SuggestedImprovementsPanel = forwardRef<
         <Button
           type="primary"
           danger
-          disabled={selectedRowKeys.length === 0 || batchRunning}
+          disabled={selectedRowKeys.length === 0 || batchRunning || clearingTodo}
           loading={batchRunning && batchAction === 'delete'}
           onClick={() => runBatch('delete')}
           style={{ minWidth: 96 }}
@@ -1649,17 +1658,19 @@ const SuggestedImprovementsPanel = forwardRef<
              拒绝 = 描边红字（danger），删除 = 实心红底白字（danger + primary），
              两者破坏性层级不同，须一眼可分。
              batchRunning 并入 disabled（code-review item 10ff05c46ff6）：批量
-             串行在飞时单条决策不得并发写，与操作列菜单同口径 */
+             串行在飞时单条决策不得并发写，与操作列菜单同口径；clearingTodo
+             同理并入（code-review item 57306c0cb767）：清理 todo.md 在飞时
+             单条决策同样不得并发 */
           <Space>
             <Button
-              disabled={viewActionDisabled.accept || batchRunning}
+              disabled={viewActionDisabled.accept || batchRunning || clearingTodo}
               onClick={() => viewItem && handleAccept(viewItem, closeView)}
             >
               {t('settings.evolution.action.accept')}
             </Button>
             <Button
               danger
-              disabled={viewActionDisabled.reject || batchRunning}
+              disabled={viewActionDisabled.reject || batchRunning || clearingTodo}
               onClick={() => viewItem && handleReject(viewItem, closeView)}
             >
               {t('settings.evolution.action.reject')}
@@ -1667,7 +1678,7 @@ const SuggestedImprovementsPanel = forwardRef<
             <Button
               type="primary"
               danger
-              disabled={viewActionDisabled.delete || batchRunning}
+              disabled={viewActionDisabled.delete || batchRunning || clearingTodo}
               onClick={() => viewItem && handleDelete(viewItem, closeView)}
             >
               {t('settings.evolution.action.delete')}

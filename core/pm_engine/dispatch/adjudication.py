@@ -864,41 +864,29 @@ class VAdjudicationMixin:
         分支时被显式清零，且 ``resolve_env_blocked_reset_path`` 会把本类 loop
         的 blocked 复位为 ready 续走重实现（事故态实证：31 小时在飞期间
         ``_retry_count`` 恒为 0，既有封顶从未生效）。独立字段不随 blocked→ready
-        / 恢复续做清零——**仅在 typo 修正复检通过**（``_writeback_recur_reset``）
-        **或 SPEC 退出本形态**（守卫放行）时清零。同路径延续 streak、换路径重置。
+        / 恢复续做 / 人工解冻清零——清零点全在「SPEC 退出本形态」：typo 修正
+        复检通过（``_writeback_recur_reset``）、裁决链守卫全清放行
+        （``_all_clear_proceed``）与 full/fast-track 正常派发守卫通过收口
+        （queue.py / fast_track.py 守卫通过处直调 reset，code-review item
+        da89fb23a969 补齐——正常成功不进裁决链，此前三类出口漏清致旧 streak
+        跨 episode 滞留续计，解冻后首轮同路径 bump 即再熔断）。同路径延续
+        streak、换路径重置。
 
         Returns:
             True 表示已达 ``agents.max_retries`` 上限（调用方置 blocked，
             不再自动重派）。
         """
         try:
-            # 换路径判定读侧保留（同路径延续 streak、换路径重置）；递增本体收进
-            # bump_counters 锁内原子读改写（code-review item 3fd0da2d3385，对齐
-            # _redispatch_with_retry 的 _retry_count 同型修复 3dae7ab671a1）：原
-            # 「read_one 读 → 算 +1 → update_spec 写回」读与写分处两次 STATE 锁
-            # 临界区，与并发 _writeback_recur_reset 交错时可丢一次递增或把递增
-            # 清零，复发熔断晚一轮触发。
-            entry = self._pm.state_machine.read_one(spec_name) or {}
-            # STATE.md 行式存储读回值可能为任意字符串，裸 int() 遇非数字文本抛
-            # ValueError（code-review item 9a6271490cdd）：异常回退 0。
-            try:
-                old_streak = int(entry.get("_writeback_recur_streak") or 0)
-            except (TypeError, ValueError):
-                old_streak = 0
-            same_path = entry.get("_writeback_recur_path") == path
-            # 换路径清零经「负 delta 补差」（delta = 1 - 旧值）与递增落在同一
-            # 临界区——bump_counters 负 delta 结果下限 0，串行下恒得 1（等价原
-            # 「先清零再 +1」），且不引入「清零被旧值覆盖」的窗口。
-            delta = 1 if same_path else 1 - old_streak
-            streak = self._pm.state_machine.bump_counters(
-                spec_name, {"_writeback_recur_streak": delta}
-            ).get("_writeback_recur_streak", 0)
-            if not same_path:
-                # 路径字段与递增分写（bump_counters 只收 int delta）：置后写，
-                # 写失败时下轮按「换路径」从 1 重计，不带旧路径 streak 误续。
-                self._pm.state_machine.update_spec(
-                    spec_name, {"_writeback_recur_path": path}
-                )
+            # same_path 判定与递增应用同收 state_machine 锁内原子原语
+            # （code-review item dc656c103648）：旧形态锁外 read_one 预读旧值
+            # 算 delta、bump_counters 锁内应用——临界区只覆盖增量应用、未覆盖
+            # delta 计算，与并发 _writeback_recur_reset（绝对写 0/None）交错时
+            # 换路径分支按锁外旧值补差可落 max(0, 0 + (1 - 旧值)) = 0（期望
+            # 1），本轮复发少计一次。bump_recur_streak 锁内现读现判（同路径
+            # +1 / 换路径置 1 并同批写回 path 字段），STATE.md 非数字读回按 0
+            # 计（item 9a6271490cdd 回退口径收进原语）；异常仍由下方 except
+            # 收口（非阻塞口径不变）。
+            streak = self._pm.state_machine.bump_recur_streak(spec_name, path)
             # 解析口径收敛三车道单一读取器 repair_lane._max_retries（code-
             # review item f68ba79c3e07 双写收敛 + item 00af54aa1442 跨通道
             # 统一：无下限 0=不自动重试、拒 bool/非整值浮点）。
@@ -924,6 +912,10 @@ class VAdjudicationMixin:
 
     def _writeback_recur_reset(self, spec_name: str) -> None:
         """复发计数清零（Task 5.1）：typo 修正复检通过 / SPEC 退出本形态时调用。
+
+        调用点三类（code-review item da89fb23a969 补齐正常出口）：typo 修正
+        复检通过、裁决链守卫全清放行（``_all_clear_proceed``）与 full/fast-
+        track 正常派发守卫通过收口（queue.py / fast_track.py 直调）。
 
         先读后条件写（无残留字段时零写盘，避免每轮 typo 修正多余一次 STATE 写）。
         """
