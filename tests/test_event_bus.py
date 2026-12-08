@@ -687,3 +687,103 @@ class TestRecoverOrphanReady(unittest.TestCase):
             self.bus._ready_has_live_child("spec-run"),
             "末行非终态且 mtime 新鲜应视为存活（活 run 不被误杀）",
         )
+
+
+class TestShrinkGuardConsecutivePartialReads(unittest.TestCase):
+    """88ef661cbf0b：两次不同规模的残缺读后恢复，快照与唤醒名单都不得收缩。
+
+    事故序列（2026-09-07 hook 重放同族）：快照 100 条 → 残缺读 3 条（守卫
+    拦截，「上一轮读数」锚被刷新为 3）→ 外部写者分块写入中残缺读 40 条
+    ——旧判据只对照刚被刷新的残缺锚（40*2 < 3 为假）便当作权威读数收缩
+    快照 → 文件写完读得 100 条，其余 60 条 old_status=None 被判「新 SPEC
+    appeared」逐条重放 from=None 的 hook 事件。修复后判据单点
+    ``_shrink_guard_triggered``：对照锚并入既有快照规模 + 连续两轮读数一致
+    才放行收敛——中间任何一轮残缺读都被拦截，恢复轮原样重建快照（同值无
+    「新出现」残差）；唤醒名单侧共用同一判据，同型序列不得摘除 lint 失败
+    spec 的 checksum 登记（否则人工修复 tasks.md 的即时唤醒通道对该 spec
+    静默失效，f9f8ee35506c 同型）。
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        (Path(self.tmpdir) / ".fenix").mkdir(parents=True, exist_ok=True)
+        self.state_path = Path(self.tmpdir) / ".fenix" / "STATE.md"
+        self.logger = MagicMock()
+        self.sm = StateMachine(self.state_path, self.logger)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _bus(self):
+        from core.event_bus import EventBus
+        return EventBus(self.state_path, self.sm, MagicMock(), {}, self.logger)
+
+    @staticmethod
+    def _specs(count):
+        """读数形态：STATE 解析产物（name → entry dict）。"""
+        return {f"s{i}": {"status": "drafted"} for i in range(count)}
+
+    @staticmethod
+    def _snapshot(count):
+        """快照形态：_known_specs 登记口径（name → status str）。"""
+        return {f"s{i}": "drafted" for i in range(count)}
+
+    def test_two_different_partial_reads_then_recovery_keeps_snapshot(self):
+        """回归主序列：残缺读 3 → 残缺读 40 → 恢复读 100，快照全程不缩。"""
+        bus = self._bus()
+        prev_known = self._snapshot(100)
+        # 第一轮残缺读 3 条：守卫拦截，快照保留、读数锚刷新为残缺读数。
+        snap = bus._build_known_snapshot(self._specs(3), dict(prev_known))
+        self.assertEqual(len(snap), 100)
+        self.assertEqual(bus._last_read_specs_count, 3)
+        self.assertEqual(bus._shrink_pending_count, 3)
+        # 第二轮残缺读 40 条（外部写者分块写入中）：必须仍拦截——旧判据在
+        # 此放行（40*2 < 3 为假）并收缩快照，为本条目的核心回归断言。
+        snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
+        self.assertEqual(len(snap), 100)
+        self.assertEqual(bus._shrink_pending_count, 40)
+        # 文件写完恢复读 100 条：放行重建，同值快照不产生「新出现」残差。
+        snap = bus._build_known_snapshot(self._specs(100), dict(prev_known))
+        self.assertEqual(snap, prev_known)
+        self.assertIsNone(bus._shrink_pending_count)
+
+    def test_legitimate_shrink_converges_after_two_consistent_rounds(self):
+        """收敛出口保留：人工批量归档过半在连续两轮读数持平时确认重写。"""
+        bus = self._bus()
+        prev_known = self._snapshot(100)
+        # 第一轮：拦截保留快照（持续性收缩尚无两轮一致证据）。
+        snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
+        self.assertEqual(len(snap), 100)
+        # 第二轮读数持平：确认收敛，快照重写、确认锚清空。
+        snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
+        self.assertEqual(len(snap), 40)
+        self.assertIsNone(bus._shrink_pending_count)
+        # 收敛后稳态读数不再触发守卫。
+        snap = bus._build_known_snapshot(self._specs(40), dict(prev_known))
+        self.assertEqual(len(snap), 40)
+
+    def test_wake_list_survives_second_different_partial_read(self):
+        """名单侧同型回归：第二次残缺读不得重建名单摘除 checksum 登记。
+
+        按 _dispatch_changes 真实调用序驱动（_refresh_tasks_wake_list 先于
+        _build_known_snapshot，同一轮读数），覆盖名单侧与快照侧共锚协同。
+        """
+        bus = self._bus()
+        bus._known_specs = self._snapshot(100)
+        bus._tasks_wake_list = {
+            "s0": {"status": "drafted", "error": "tasks.md lint failed"}
+        }
+        bus._tasks_wake_checksums["s0"] = "digest-before-fix"
+        for read_count in (3, 40):
+            bus._refresh_tasks_wake_list(self._specs(read_count))
+            bus._build_known_snapshot(
+                self._specs(read_count), dict(bus._known_specs)
+            )
+            self.assertIn(
+                "s0", bus._tasks_wake_list,
+                f"残缺读 {read_count} 条轮次不得移出唤醒名单",
+            )
+            self.assertIn(
+                "s0", bus._tasks_wake_checksums,
+                f"残缺读 {read_count} 条轮次不得摘除 checksum 登记",
+            )
