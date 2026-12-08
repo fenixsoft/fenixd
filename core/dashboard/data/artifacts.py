@@ -622,7 +622,12 @@ def parse_bugs(project_root, spec_name) -> list:
             if not isinstance(scenario_ids, list):
                 scenario_ids = []
             assertion_type = bug.get("assertion_type") or ""
-            raw_severity = bug.get("severity") or ""
+            # severity 查表前收敛为 str（同段字段归一口径）：dict/list 等不可哈希
+            # 真值直接 severity_map.get() 会抛 TypeError 使本端点 500，非 str 一律
+            # 按未知档位回 "major"。
+            raw_severity = bug.get("severity")
+            if not isinstance(raw_severity, str):
+                raw_severity = ""
             bugs.append(
                 {
                     "source": "run-result",
