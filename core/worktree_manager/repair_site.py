@@ -246,6 +246,11 @@ class G9RepairSiteMixin:
             # registered_at，此为纯防御）。
             if rec is not None and (
                 not isinstance((ts := rec.get("registered_at")), (int, float))
+                # bool 是 int 子类，须显式排除（否则 registered_at=True 会通过
+                # 数值判定且距今远超宽限期而被误摘，与下方「无法证明过期保守
+                # 放回」承诺相反；state_machine _verify_parallel_override 布尔
+                # 拒绝先例同款守卫）
+                or isinstance(ts, bool)
                 or time.time() - ts <= LEGACY_GRACE_SECONDS
             ):
                 self._legacy.setdefault(spec_name, rec)
