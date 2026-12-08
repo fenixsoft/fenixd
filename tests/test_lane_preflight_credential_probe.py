@@ -83,7 +83,11 @@ class TestDefaultChainCredentialTrial(_TrialBase):
         self.assertEqual((v1, d1), (v2, d2))
         self.assertEqual(len(calls), 1, "TTL 内 MUST 仅试呼一次")
         args, kwargs = calls[0]
-        self.assertEqual(args[0], "claude")
+        # argv[0] 经 resolve_harness_executable 同源解析（item a58fc42bc9c9）：
+        # Windows .cmd shim 形态下裸名不可达，试呼 MUST 用解析后绝对路径
+        from core.agent_runner.harness import resolve_harness_executable
+        self.assertEqual(args[0], resolve_harness_executable("claude"))
+        self.assertNotEqual(args[0], "claude")
         self.assertIn("-p", args)
         # 试呼独立宽预算（一次完整 API 往返），不复用 5s 可达性探针口径
         self.assertEqual(

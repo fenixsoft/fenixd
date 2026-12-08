@@ -372,7 +372,11 @@ class TestParallelQueue:
         assert r3["queued"] is True
         rec3 = iv.read_round(tmp_path, "third-spec", r3["round"])
         assert rec3["status"] == iv.ROUND_QUEUED
-        # 槽位释放 → 排水启动第 3 轮
+        # 槽位释放 → 排水启动第 3 轮（fail-closed 契约 item 882ccf57203d：
+        # 排水前为 third-spec 轮补写 pass 判词，零产物不再假阳性 passed）
+        iv.append_progress_lines(tmp_path, "third-spec", r3["round"], [
+            {"scenario": 1, "name": "场景1", "status": "pass", "ts": "t"},
+        ])
         release.set()
         rec3 = _wait_terminal(tmp_path, "third-spec", r3["round"])
         assert rec3["status"] == iv.ROUND_PASSED
@@ -398,7 +402,19 @@ class TestDoneAppendRound:
     def test_trigger_signal_creates_non_gate_round(self, tmp_path):
         _write_spec_scenarios(tmp_path)
         sm = _StubSM({"demo-spec": {"status": "done"}})
-        lane, calls = _make_lane(tmp_path, sm=sm)
+
+        def _spawn(prompt, timeout):
+            # 会话写一条 pass 判词后收尾（fail-closed 契约，item 882ccf57203d：
+            # 零产物不再假阳性 passed，替身需产出合法判词）
+            p = iv._progress_path(tmp_path, "demo-spec", 1)
+            p.write_text(
+                json.dumps({"scenario": 1, "name": "场景1", "status": "pass",
+                            "ts": "t"}) + "\n",
+                encoding="utf-8",
+            )
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, sm=sm, spawn_fn=_spawn)
         assert iv.write_trigger_request(tmp_path, "demo-spec") is True
         lane.consume_pending_requests()
         # 信号已消费删除
@@ -480,7 +496,18 @@ class TestOrphanSweep:
 class TestRoundExecutionAndStop:
     def test_round_pass_flow_destroys_container(self, tmp_path):
         _write_spec_scenarios(tmp_path)
-        lane, calls = _make_lane(tmp_path)
+
+        def _spawn(prompt, timeout):
+            # 会话写一条 pass 判词后收尾（fail-closed 契约，item 882ccf57203d）
+            p = iv._progress_path(tmp_path, "demo-spec", 1)
+            p.write_text(
+                json.dumps({"scenario": 1, "name": "场景1", "status": "pass",
+                            "ts": "t"}) + "\n",
+                encoding="utf-8",
+            )
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn)
         r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
         rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
         assert rec["status"] == iv.ROUND_PASSED
@@ -611,7 +638,18 @@ class TestTerminalHook:
         monkeypatch.setattr(iv, "get_terminal_hook", lambda: (
             lambda proot, spec, rec: seen.append((spec, rec["round"], rec["status"]))
         ))
-        lane, _ = _make_lane(tmp_path)
+
+        def _spawn(prompt, timeout):
+            # 会话写一条 pass 判词后收尾（fail-closed 契约，item 882ccf57203d）
+            p = iv._progress_path(tmp_path, "demo-spec", 1)
+            p.write_text(
+                json.dumps({"scenario": 1, "name": "场景1", "status": "pass",
+                            "ts": "t"}) + "\n",
+                encoding="utf-8",
+            )
+            return "ok"
+
+        lane, _ = _make_lane(tmp_path, spawn_fn=_spawn)
         r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
         _wait_terminal(tmp_path, "demo-spec", r["round"])
         # 回调在 finish_round 之后由执行线程触发：轮询等（终态先于回调可见）
@@ -627,7 +665,18 @@ class TestTerminalHook:
             raise RuntimeError("hook")
 
         monkeypatch.setattr(iv, "get_terminal_hook", lambda: _boom)
-        lane, _ = _make_lane(tmp_path)
+
+        def _spawn(prompt, timeout):
+            # 会话写一条 pass 判词后收尾（fail-closed 契约，item 882ccf57203d）
+            p = iv._progress_path(tmp_path, "demo-spec", 1)
+            p.write_text(
+                json.dumps({"scenario": 1, "name": "场景1", "status": "pass",
+                            "ts": "t"}) + "\n",
+                encoding="utf-8",
+            )
+            return "ok"
+
+        lane, _ = _make_lane(tmp_path, spawn_fn=_spawn)
         r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
         rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
         assert rec["status"] == iv.ROUND_PASSED  # 回调异常不阻断车道
