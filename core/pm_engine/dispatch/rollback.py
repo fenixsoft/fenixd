@@ -579,12 +579,16 @@ class RRollbackMixin:
                 self._requeue_after_rollback(spec_name, "verifier", "implemented")
             elif agent_type == "spec-review" and status == "reviewing":
                 # 评审 worker 异常回滚（fix-spec-review-blocking-dispatch 1.8
-                # 双保险）：四步链之外异常（构造失败/快照路径异常）时 spec 可能
-                # 停在 reviewing 且 reviewer_run 未被推进——清锚点、保持
-                # reviewing。MUST NOT 在此处重新入队：_run_spec_review_worker
-                # 已在四步链外异常路径显式入队（tasks 1.8），此处作为
-                # defense-in-depth 兜底仅清理状态，避免双入队导致无限重派
-                # （worker 异常 → 入队 → 再 worker 异常 → 再入队…）。
+                # 双保险）：四步链之外异常时 spec 可能停在 reviewing 且
+                # reviewer_run 未被推进——清锚点、保持 reviewing。异常来源分流
+                # （code-review item acb5a1fddf36 文档对齐）：快照/日志路径异常
+                # 发生在 dispatch_review 内，由 _run_spec_review_worker 函数内
+                # 显式收口清锚点+退避+重新入队；构造 SpecReviewManager 失败发生
+                # 在该函数 try 之前（构造在释放前），不进其显式收口、沿
+                # _run_agent_worker 外层 except 落到本分支。MUST NOT 在此处重新
+                # 入队：快照路径异常已由 worker 显式入队（tasks 1.8），构造失败
+                # 则由 recovery 的 reviewing 分支兜底拾取——此处重入队会双入队
+                # 导致无限重派（worker 异常 → 入队 → 再 worker 异常 → 再入队…）。
                 # 未入队的残余场景由 recovery 的 reviewing 分支兜底拾取。
                 # 派发退避与另两条回滚车道同口径（code-review item
                 # 9d6d6fc2cbf4）：reviewing 的恢复链（recovery 重触发

@@ -2375,6 +2375,7 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.vnc.embeddedHint': 'Live view embedded · real-time Windows desktop (noVNC same-origin proxy)',
   'projects.iv.vnc.frozen': 'Frozen · container destroyed, click to review the operation log replay',
   'projects.iv.vnc.popupBlocked': 'Popup blocked by the browser; allow popups for this site and retry',
+  'projects.iv.endpointNotReady': 'Endpoint not ready yet; the log cannot be opened',
   'projects.timeline.iv.viewRecord': 'View integration verify',
   'projects.iv.inline.fullView': 'Open full view',
   'projects.iv.inline.starting': 'Container booting — live view appears when ready',

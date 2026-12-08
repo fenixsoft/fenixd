@@ -2086,7 +2086,11 @@ def _read_progress_with_manifest(project_root) -> tuple:
         tail = _read_run_tail(run_file, max_lines=3)
         last_ev = tail[-1] if tail else None
         terminal = _terminal_status_map()
-        if isinstance(last_ev, dict) and last_ev.get("type") in terminal:
+        # c3bef177adc7 同款守卫（对齐 runs.py classify_run）：type 值为不可
+        # 哈希类型（合法 JSON 但数组/对象，手工编辑/半损坏 run 文件）时 dict
+        # 成员判定抛 TypeError——非 str 按非终态降级，走下方 mtime stale 判定
+        ev_type = last_ev.get("type") if isinstance(last_ev, dict) else None
+        if isinstance(ev_type, str) and ev_type in terminal:
             running = False
         else:
             # 末行非终态 → 看 mtime 是否超 stale 阈值（SPEC-B 批④：

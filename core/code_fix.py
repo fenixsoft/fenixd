@@ -3174,6 +3174,45 @@ _REGRESSION_TIMEOUT_SUGGESTION = (
 )
 
 
+def _snapshot_file_anchor(value) -> str:
+    """回归快照 ``file`` 字段 → 台账条目 file 锚点归一（code-review item
+    b0c8734f31b6）。
+
+    快照 ``file`` 来自 ``parse_junit_xml``/``_resolve_file`` 的「file 属性
+    或 classname」兜底：本项目 pytest junitxml 不产 file 属性，该字段实为
+    点分 classname（如 ``tests.test_knowledge_audit``）——与
+    ``_snapshot_failures_for_mapping``/``map_snapshot_issues_to_nodeids``
+    已定性的「点分 ≠ 路径」毒化面同源。原样落台账会使修复 Agent 的 file
+    锚点失真、``_map_fix_files_to_tests`` 对它走 product 分支映射不出真实
+    测试面（定向回归退化为全量）、台账文件亲和性分组按假文件聚簇。
+
+    归一口径（不置空——``upsert_findings`` 对缺 file 的条目整条跳过，置空
+    即回归条目不入账，比毒化锚点更伤）：
+
+    - 含路径分隔符或以 ``.py`` 结尾：真实路径形态（jest-junit 路径形
+      classname、go-junit-report file 属性等），原样保留；
+    - 点分且各段均为 Python 标识符：沿 ``_map_junit_failures_to_nodeids``
+      无 ``exec_root`` 的同款「最长模块前缀」启发式重构为模块文件路径
+      （首个大写开头段起为类链，前缀段转 ``/`` 分隔 ``.py`` 路径）；
+    - 其余（空串 / 首段即大写＝无模块段 / 非标识符形态）：不可重构，原样
+      保留（fail-open，不因归一失败丢条目）。
+    """
+    text = str(value or "").strip()
+    if not text or "/" in text or "\\" in text or text.endswith(".py"):
+        return text
+    segs = text.split(".")
+    if not all(s and s.isidentifier() for s in segs):
+        return text
+    boundary = len(segs)
+    for i, s in enumerate(segs):
+        if s[:1].isupper():
+            boundary = i
+            break
+    if boundary == 0:
+        return text
+    return "/".join(segs[:boundary]) + ".py"
+
+
 def convert_regression_snapshot_to_findings(snapshot, output_excerpt: str = "") -> list:
     """回归快照 → code-fix 台账 findings 列表（纯函数，add-regression-auto-fix 1.1）。
 
@@ -3182,6 +3221,10 @@ def convert_regression_snapshot_to_findings(snapshot, output_excerpt: str = "") 
       kind=error → ``regression-error``；severity 均为 high；title 取用例名；
       description 携带分类、耗时与失败 message（截断 500 字）。
     - long_tests 逐条：category ``regression-long-test``、severity medium。
+    - failures/long_tests 条目 file 经 ``_snapshot_file_anchor`` 归一
+      （code-review item b0c8734f31b6）：点分 classname 兜底形态重构为真实
+      模块文件路径再落 file，MUST NOT 原样落台账（毒化修复 Agent 锚点、
+      ``_map_fix_files_to_tests`` 测试面映射与文件亲和性分组）。
     - status=timeout：追加单条 ``regression-timeout``（severity high，file 固定
       ``.fenix/verify.yaml``，title「回归整体超时」），description 携带 reason 与
       输出摘要（``output_excerpt`` 由消费端预读快照 output 字段指向的日志文件
@@ -3211,7 +3254,7 @@ def convert_regression_snapshot_to_findings(snapshot, output_excerpt: str = "") 
                 f"信息：{_regression_excerpt(item.get('message'))}"
             )
             findings.append({
-                "file": str(item.get("file") or ""),
+                "file": _snapshot_file_anchor(item.get("file")),
                 "line": item.get("line"),
                 "severity": "high",
                 "category": category,
@@ -3231,7 +3274,7 @@ def convert_regression_snapshot_to_findings(snapshot, output_excerpt: str = "") 
             name = str(item.get("name") or "").strip() or "unnamed"
             time_text = _regression_time_text(item.get("time"))
             findings.append({
-                "file": str(item.get("file") or ""),
+                "file": _snapshot_file_anchor(item.get("file")),
                 "line": item.get("line"),
                 "severity": "medium",
                 "category": f"{REGRESSION_CATEGORY_PREFIX}long-test",
@@ -5028,11 +5071,17 @@ class CodeFixOrchestrator:
         return parsed
 
     def _chain_recent_duration_mean(self, chain_run_ids):
-        """同链近批实测时长均值（秒）；无有效样本返回 None（fail-open 依据）。
+        """同链近 run 实测时长均值（秒）；无有效样本返回 None（fail-open 依据）。
 
-        样本源：链级 run 清单（chain_run_ids）最近
-        ``NIGHT_QUIET_DURATION_SAMPLE_LIMIT`` 批的 run 归档末条 run_metrics
+        样本源：链级 run 清单（chain_run_ids）末
+        ``NIGHT_QUIET_DURATION_SAMPLE_LIMIT`` 个 run 的归档末条 run_metrics
         行 ``duration_s``（evo-add-night-window-inflight-guard 1.2 补记字段）。
+        样本粒度是 run 而非批（code-review item a67727c894a0）：清单由批
+        worker 逐 run 追加（定向重试 run 同样入列，与批首轮 run 同权），
+        重试密集的链上末段样本可能被较短的重试 run 占据、均值偏乐观——
+        预计跨窗判定更易漏判「窗前派出、窗中在飞」形态；守卫本身尽力而为
+        （缺样即放行），该偏乐观按可接受处置，按批粒度取样（如首轮 run
+        打标过滤）留待拦截概率实测数据再做。
         历史行缺该字段/归档两处皆缺/负值/非有限数值一律剔除——「近批无有效
         样本」（新链冷启动/历史行未记时长）即回退既有「仅判派发时刻落窗」
         判定（design D1，MUST NOT 因缺样阻塞投递）。取均值而非最快样本：
@@ -5363,19 +5412,14 @@ class CodeFixOrchestrator:
                         # 进度，终止语义与真实在飞状态互相矛盾。改为仅追加
                         # reason=disabled 的提示性 current（合并写保留 running
                         # 与批上下文），终态改写留给批收尾后的下一次 checkpoint
-                        # （自驱动 _resubmit 或下一轮 full scan）。提示文案按
-                        # 手动授权分流：手动链收尾后的 checkpoint（无 override）
-                        # 凭 chain_authorized 越过 enabled 守卫继续派批，写
-                        # 「终止链」会与实际继续跑批矛盾。
-                        if chain_authorized:
-                            current = (
-                                "自动修复总开关已关闭，本链由手动授权，"
-                                "批收尾后将继续跑完剩余条目"
-                            )
-                        else:
-                            current = (
-                                "自动修复总开关已关闭，本批收尾后终止链（不再投递后续批次）"
-                            )
+                        # （自驱动 _resubmit 或下一轮 full scan）。提示文案无
+                        # 授权分流（code-review item dbd1c4c08162）：本块整体
+                        # 在「非手动授权」筛除之内——chain_authorized 为真的
+                        # 链不进 disabled 分支（由授权语义直接放行续批），能
+                        # 走到这里即非手动授权链，恒写终止链文案。
+                        current = (
+                            "自动修复总开关已关闭，本批收尾后终止链（不再投递后续批次）"
+                        )
                         write_progress(
                             self.project_root,
                             reason="disabled",

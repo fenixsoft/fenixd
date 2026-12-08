@@ -30,6 +30,13 @@ import { fmtDuration } from '@/utils/duration';
 // 活跃轮轮询节拍（3s：进度/日志同屏刷新，无整页刷新——spec「场景与日志同屏刷新」）
 const POLL_MS = 3000;
 
+// 端点取值 helper（code-review item 97d470cce215）：实际映射端点优先回落
+// 声明端点，两者皆空返回空串——VncEntry 与 openFullLogs 共用同一回退口径
+// （openFullLogs 原先只取 endpoint、漏 expected_endpoint 回退）。
+function roundEndpoint(round: { endpoint?: string; expected_endpoint?: string } | null | undefined): string {
+  return round?.endpoint || round?.expected_endpoint || '';
+}
+
 // 轮次状态 → Tag 色/文案键：单源自 services/dashboard 的
 // IV_ROUND_STATUS_META（与 SpecTimeline 时间轴节点同源，code-review item
 // 17e758ef4c9c）；未知值走中性 default 兜底不报错。
@@ -61,17 +68,25 @@ function RoundStatusTag({ status }: { status: string }) {
 // 桌面实时操作，另留弹出独立窗口按钮；失败/终止轮=已冻结，日志回放取证）
 function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
   const intl = useIntl();
+  const { message } = App.useApp();
   const [blocked, setBlocked] = useState(false);
   const openWindow = () => {
     // 活跃轮 → 同源反代 noVNC 实况；终态轮（容器已毁）→ 完整 JSONL 日志回放
     // （design Non-Goals：无 VNC 录像存储，末帧+JSONL 回放承担失败取证）
+    const endpoint = roundEndpoint(round);
+    if (!endpoint) {
+      // 空端点不拼 URL（后端 400 invalid playgroup endpoint，窗口内只见
+      // 错误体）：infra 失败轮未创建容器、端点全空即属此态
+      message.warning(intl.formatMessage({ id: 'projects.iv.endpointNotReady' }));
+      return;
+    }
     const url = frozen
-      ? `/api/playgroup/logs/${encodeURIComponent((round.endpoint || round.expected_endpoint || ''))}`
-      : `/api/playgroup/viewer/${encodeURIComponent((round.endpoint || round.expected_endpoint || ''))}/`;
+      ? `/api/playgroup/logs/${encodeURIComponent(endpoint)}`
+      : `/api/playgroup/viewer/${encodeURIComponent(endpoint)}/`;
     const w = window.open(url, 'ivvnc', 'width=960,height=620');
     setBlocked(!w);
   };
-  const rawEndpoint = round.endpoint || round.expected_endpoint || '';
+  const rawEndpoint = roundEndpoint(round);
   const endpointLabel = rawEndpoint || '-';
   if (!frozen) {
     // 空端点守卫（code-review item 064e3150dfd9，IntegrationVerifyInline
@@ -145,7 +160,7 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
         background: frozen ? 'var(--fenix-ov-text-tertiary, #81858c)' : '#ec1313',
       }} />
       <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
-        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: round.endpoint || round.expected_endpoint || '-' })}
+        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: roundEndpoint(round) || '-' })}
       </span>
       <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
         {frozen
@@ -190,23 +205,45 @@ export default function IntegrationVerifyModal({
 
   const roundNo = round?.round ?? 0;
 
+  // 请求序号守卫（对齐 QualityTab loadSeqRef / RegressionTab / ArchitectureTab
+  // seqRef，code-review item 8b3682f17539）：load 打开时与 handleStop 后直调、
+  // interval 又每 3s 触发一次，请求耗时超过一个节拍时两轮 load 重叠，较早
+  // 发起但较晚返回的响应会把较新的轮次状态/场景判词/日志覆盖回旧值（终态
+  // 被旧帧改回 running 后 interval 重新恢复拉取）。入口取号，setData/setLogs
+  // 前复核仍是最新一次，过期响应丢弃。
+  const loadSeqRef = useRef(0);
+  // 在飞去重计数（对齐 RegressionTab/ArchitectureTab 计数器口径）：上一轮
+  // load 未落定时 interval 跳过本轮 tick，避免在飞请求随 3s 节拍堆积（seq
+  // 守卫只拦过期响应写状态，不拦请求堆积本身）。计数而非布尔：打开首拉与
+  // handleStop 刷新可与在飞轮询重叠，先落定的旧请求在 finally 提前复位会让
+  // 仍在飞的新请求失去去重保护。用 ref 而非 state：不参与渲染，关闭清理
+  // 路径无需额外复位（入口 +1 与 finally −1 严格成对，不泄漏）。
+  const loadInFlightRef = useRef(0);
+
   const load = useCallback(async () => {
     if (!roundNo) return;
+    const seq = ++loadSeqRef.current;
+    loadInFlightRef.current += 1;
     try {
       const resp = await getIntegrationVerifyRounds(project, spec);
+      if (seq !== loadSeqRef.current) return; // 过期响应丢弃（陈旧覆盖防护）
       const cur = resp.rounds.find((r) => r.round === roundNo) || null;
       setData(cur);
       const endpoint = cur?.endpoint || '';
       if (endpoint) {
         try {
           const lg = await getPlaygroupLogs(endpoint);
+          if (seq !== loadSeqRef.current) return;
           setLogs({ entries: lg.entries as Array<Record<string, unknown>>, skipped: lg.skipped });
         } catch {
+          if (seq !== loadSeqRef.current) return;
           setLogs({ entries: [], skipped: 0 });
         }
       }
     } catch {
       // 轮询失败静默保留上次快照（网络抖动不打断弹窗）
+    } finally {
+      loadInFlightRef.current -= 1;
     }
   }, [project, spec, roundNo]);
 
@@ -224,19 +261,26 @@ export default function IntegrationVerifyModal({
     setLogs({ entries: [], skipped: 0 });
   }, [roundNo]);
 
-  // 打开即拉一次；活跃轮 3s 轮询（终态停表）；关闭清表。首载失败
-  // （dataRef 仍空）也续拉——否则首请求失败后每 tick 都因 status 为
-  // undefined 跳过 load，轮询永久停摆在默认 running 形态无法自愈
-  // （code-review item a261f1594659）
+  // 轮询定时器句柄（终态停表 effect 据此清表，见下方）
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // 打开即拉一次；活跃轮 3s 轮询（终态停表，见下方 status effect）；关闭
+  // 清表。首载失败（dataRef 仍空）也续拉——否则首请求失败后每 tick 都因
+  // status 为 undefined 跳过 load，轮询永久停摆在默认 running 形态无法
+  // 自愈（code-review item a261f1594659）。tick 前置在飞去重：上一轮 load
+  // 未落定则跳过本轮（loadInFlightRef 计数口径，见上方声明）。
   useEffect(() => {
     if (!open || !roundNo) return;
     void load();
     const timer = setInterval(() => {
+      if (loadInFlightRef.current > 0) return;
       const st = dataRef.current?.status;
       if (!dataRef.current || st === 'queued' || st === 'running') void load();
     }, POLL_MS);
+    pollTimerRef.current = timer;
     return () => {
       clearInterval(timer);
+      pollTimerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, roundNo, load]);
@@ -245,6 +289,20 @@ export default function IntegrationVerifyModal({
   const dataRef = useRef<IvRound | null>(null);
   useEffect(() => {
     dataRef.current = data;
+  }, [data]);
+
+  // 终态停表（文件头/节拍注释声明「活跃轮 3s 节拍；终态停表」，code-review
+  // item bb60b1f8310a）：此前终态仅 tick 内跳过 load，interval 本身仍每 3s
+  // 空转唤醒。观测到终态即清掉定时器；弹窗关闭/轮次切换由轮询 effect 的
+  // cleanup 清表，重开时重建。终态不可逆（seq 守卫拦住旧帧回写 running），
+  // 本 effect 无需重建定时器。
+  useEffect(() => {
+    if (!data) return;
+    const st = data.status;
+    if (st !== 'queued' && st !== 'running' && pollTimerRef.current !== null) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
   }, [data]);
 
   if (!round) return null;
@@ -304,8 +362,16 @@ export default function IntegrationVerifyModal({
   };
 
   const openFullLogs = () => {
+    const endpoint = roundEndpoint(data);
+    if (!endpoint) {
+      // 首拉返回前/端点仅落 expected_endpoint 或全空时不打开空端点 URL
+      // （后端 400 invalid playgroup endpoint，窗口内只见错误体；code-review
+      // item 97d470cce215，VncEntry openWindow 同款守卫）
+      message.warning(intl.formatMessage({ id: 'projects.iv.endpointNotReady' }));
+      return;
+    }
     const w = window.open(
-      `/api/playgroup/logs/${encodeURIComponent(data?.endpoint || '')}`,
+      `/api/playgroup/logs/${encodeURIComponent(endpoint)}`,
       'ivlogs', 'width=960,height=620',
     );
     if (!w) {

@@ -876,6 +876,16 @@ JUDGE_CAP_REPAIR_EXEMPT_AVAIL_FIELD = "_judge_cap_repair_exempt_avail"
 JUDGE_CAP_EXEMPT_USED_FIELD = "_judge_cap_exempt_used"
 JUDGE_CAP_EXEMPT_MAX = 3
 
+# ── 声明修正复发计数（writeback-recur 独立计数，字段名单点定义）──────────
+# 读写方为 pm_engine.dispatch.adjudication：递增走下方 bump_recur_streak
+# 原语（same_path 判定与递增同一临界区），清零/路径选取读侧仍在
+# adjudication（_writeback_recur_reset 条件写、_settle_dispute_outcome 读）。
+# 独立计数不随 blocked→ready / 恢复续做 / 人工解冻清零，清零点全在
+# 「SPEC 退出本形态（守卫放行 / typo 修正复检通过）」，生命周期语义以
+# adjudication._writeback_recur_bump docstring 为准，此处不复制。
+WRITEBACK_RECUR_STREAK_FIELD = "_writeback_recur_streak"
+WRITEBACK_RECUR_PATH_FIELD = "_writeback_recur_path"
+
 # ── legacy verifier 连续降级熔断计数（fix-worktree-lock-release-degrade-gate
 # D4）────────────────────────────────────────────────────────────────
 # 字段名单点定义（pm_engine 与 state_machine 共用，避免两处漂移）：
@@ -2249,6 +2259,60 @@ class StateMachine:
             return verify
         # 重试后仍不匹配：返回磁盘实际值（以落盘为准），由调用方审计
         return verify
+
+    def bump_recur_streak(self, spec_name: str, path: str) -> int:
+        """声明修正复发计数原语：同路径延续 +1、换路径重置为 1（锁内原子）。
+
+        same_path 判定（条目 ``_writeback_recur_path`` 与传入 path 比较）与
+        递增应用同处一把 ``.STATE.md.lock`` 临界区（code-review item
+        dc656c103648）：调用方此前「锁外 read_one 预读旧值 → 锁外算 delta →
+        bump_counters 锁内应用」的形态，锁内原子只覆盖增量应用、不覆盖锁外
+        delta 计算——与并发 ``_writeback_recur_reset``（绝对写 0/None）交错
+        时，换路径分支按锁外旧值补差（delta = 1 - 旧值）可落
+        ``max(0, 0 + (1 - 旧值)) = 0``（期望 1），本轮复发少计一次。本原语
+        锁内现读现判：同路径 ``max(0, 旧值 + 1)``、换路径恒置 1，并把 path
+        字段与 streak 同批写回（不再分写——旧形态路径字段经 update_spec
+        二次写，写失败时 streak/path 短暂失配；同批写后两者原子一致）。
+
+        Returns: 递增/重置后的 ``_writeback_recur_streak``；SPEC 不存在时
+        记 warning 并返回 0（bump_counters 同口径，不抛异常）。
+        """
+        lock_path = self._lockfile
+        result_streak = 0
+        missing = False
+        with open(lock_path, "w") as lock_f:
+            flock_exclusive(lock_f)
+            try:
+                specs = self.read_all(fail_on_tear=True)
+                if spec_name not in specs:
+                    # SPEC 缺失告警带出锁外再记（锁内不落日志）
+                    missing = True
+                else:
+                    entry = specs[spec_name]
+                    # STATE.md 行式存储读回值可能为任意字符串，裸 int() 遇
+                    # 非数字文本抛 ValueError（code-review item
+                    # 9a6271490cdd 同款回退）：异常按 0 计。
+                    try:
+                        current = int(entry.get(WRITEBACK_RECUR_STREAK_FIELD) or 0)
+                    except (TypeError, ValueError):
+                        current = 0
+                    same_path = entry.get(WRITEBACK_RECUR_PATH_FIELD) == path
+                    if same_path:
+                        result_streak = max(0, current + 1)
+                    else:
+                        result_streak = 1
+                        entry[WRITEBACK_RECUR_PATH_FIELD] = path
+                    entry[WRITEBACK_RECUR_STREAK_FIELD] = result_streak
+                    entry["updated"] = datetime.now(timezone.utc).isoformat()
+                    self._write_all_locked(specs)
+            finally:
+                flock_release(lock_f)
+        if missing:
+            self.logger.warning(
+                "state_machine",
+                f"bump_recur_streak failed: SPEC not found: {spec_name}",
+            )
+        return result_streak
 
     def bump_impl_budget(self, spec_name: str, delta: int) -> int:
         """实现尝试预算计数原子增减（``_impl_run_budget_used``）。
