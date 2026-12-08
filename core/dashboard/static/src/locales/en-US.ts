@@ -902,7 +902,7 @@ export const enOverrides: Record<string, string> = {
   'settings.scs.idle.label': 'Idle confirmation window (seconds)',
   'settings.scs.idle.required': 'Enter the idle confirmation window in seconds',
   'settings.scs.idle.range': 'Must be a positive integer of 1-{max} seconds',
-  'settings.scs.idle.desc': 'Defaults to {seconds} seconds. "Idle" = no active agent run (planner / implementer / verifier /judge in all forms) and no admin disposition in flight; any active signal resets the timer immediately. If auto-restart loads new code that fails to start, the supervisor trips a breaker and stops relaunching after 3 crashes within 60 seconds each, raising an alert instead of restarting forever.',
+  'settings.scs.idle.desc': 'Defaults to {seconds} seconds. "Idle" = no active agent run (planner / implementer / verifier / judge in all forms) and no admin disposition in flight; any active signal resets the timer immediately. If auto-restart loads new code that fails to start, the supervisor trips a breaker and stops relaunching after 3 crashes within 60 seconds each, raising an alert instead of restarting forever.',
   'settings.scs.unit.seconds': 'sec',
   'settings.sync.currentTab': 'current tab',
   'settings.sync.done': 'Synced user-level "{label}" settings to project "{project}"',
