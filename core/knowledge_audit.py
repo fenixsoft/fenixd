@@ -1004,13 +1004,21 @@ def consume_arbitration(
             f"note={item.get('note')!r}，台账条目已删除，恢复自动复核",
         )
     if new_warned:
-        # 已告警键集合回写：持 _state_write_lock 重读盘上状态再合并（对齐下方
-        # arbitration_history 段口径），另一进程并发落盘的历史/日戳不被本方
-        # 快照覆盖；无新告警时零写，保持检查点未命中路径的轻量。
+        # 已告警键集合回写：持 _state_write_lock 重读盘上状态，以刚读到的盘上
+        # 键集合为基底并上本方新增键（对齐下方 arbitration_history 段口径）
+        # ——锁外快照 warned 仅作本段告警降噪判重，不参与回写基底，另一进程
+        # 并发落盘的告警键/历史/日戳不被本方快照覆盖；无新告警时零写，保持
+        # 检查点未命中路径的轻量。
         with _state_write_lock(project_root):
             state = _read_state(project_root)
+            fresh = state.get("arbitration_warned")
+            fresh_keys = (
+                {k for k in fresh if isinstance(k, str)}
+                if isinstance(fresh, list)
+                else set()
+            )
             state["arbitration_warned"] = sorted(
-                set(warned) | set(new_warned)
+                fresh_keys | set(new_warned)
             )[-ARBITRATION_WARNED_CAP:]
             _write_state(project_root, state)
     if not consumed:
@@ -1572,8 +1580,10 @@ def _adr_status_slot(ln: str) -> Optional[tuple[int, int, str]]:
     为准。
     - 表格行（``|`` 分列）：状态列整列即状态词（真实 index 列序「编号、状态、
       摘要」），取内容恰为 accepted/superseded 的列；
-    - 非表格行（列表项「— accepted」尾缀形态）：状态词缀在行尾，取整行
-      **末次**出现，同理避开标题用词。
+    - 非表格行（列表项「— accepted」尾缀形态）：状态词缀在行尾——取整行
+      **末次**出现，且要求其后仅剩行尾空白（后缀锚定）；锚不上行尾（描述
+      正文再次出现状态词，如「- ADR-015 accepted（早期曾记 superseded）」）
+      返回 None 跳过比对/改写，避免按末次出现误改人工摘要，同理避开标题用词。
 
     匹配直接在原行/原列上做（``_STATUS_WORD_RE`` 为 IGNORECASE，code-review
     207f63fc872e）：先 ``lower()`` 再取偏移，会在 str.lower() 变长字符
@@ -1593,6 +1603,12 @@ def _adr_status_slot(ln: str) -> Optional[tuple[int, int, str]]:
     if not matches:
         return None
     m = matches[-1]
+    # 状态词缀必须锚在行尾（其后仅剩空白）：末次出现若落在描述正文（如
+    # 「- ADR-015 accepted（早期曾记 superseded，已更正）」），槽位会指向
+    # 摘要词，机械对齐将把人工摘要改写成 expected 状态词。锚不上行尾返回
+    # None 跳过比对/改写（该行状态对齐交人工），不按末次出现盲取。
+    if ln[m.end():].strip():
+        return None
     return (m.start(), m.end(), m.group(1).lower())
 
 
