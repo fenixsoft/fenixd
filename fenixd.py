@@ -1018,10 +1018,13 @@ class FenixDaemon:
         self._config_snapshot = self._config_mtimes()
 
         # 代码陈旧检测 baseline（improve-hot-reload-robustness D4）：一次性 glob
-        # fenixd.py + core/**/*.py 缓存文件列表并取 max st_mtime_ns。热重载检测点
+        # fenixd.py + core/**/*.py 取 max st_mtime_ns 作启动 baseline。热重载检测点
         # （_maybe_reload_config）据此判定磁盘代码较启动时更新 → 每进程一次 WARNING。
-        self._code_files = code_tracked_files(FENIX_DIR)
-        self._code_baseline_ns = max_code_mtime_ns(self._code_files)
+        # 受跟踪文件列表不在启动期缓存（code-review item b7eb79c92327：固定列表
+        # 对「只新增 core/**/*.py」的更新形态失明），由 _update_stale_code_state
+        # 在检测点重新 glob；_code_files 属性仅保留为测试/运维显式覆盖比对集的
+        # 注入口（缺省不设 → 检测点自动 glob）。
+        self._code_baseline_ns = max_code_mtime_ns(code_tracked_files(FENIX_DIR))
 
         # 陈旧旗标共享通道（evo-add-key-path-stale-code-preflight 1.2）：启动
         # 即注册，core/ 关键路径模块（收尾提交/蒸馏派发/admin choice 执行）经
@@ -2457,18 +2460,21 @@ class FenixDaemon:
             return
         try:
             # 检测点重新 glob（code-review item b7eb79c92327）：启动一次性缓存
-            # 的固定列表（initialize 的 _code_files）对「只新增/只删除
-            # core/**/*.py」的更新形态永久失明——新增文件 mtime 必然超启动
-            # baseline 却不在缓存列表内，code_files_changed_since 恒判 False，
-            # stale_code 告警与陈旧自愈重启均不触发（恰是本检测目标场景的
-            # 一个子类：框架自更新/热修复只新增新模块/新包、未触碰任何既有
-            # .py）。检测点以当下文件集重扫（core/ 体量小，
-            # code_files_changed_since 注释自证「约 60 次 stat 代价可忽略」，
-            # 每 30s 一次 rglob 同量级），删除文件随之自然退出比对；根锚定
-            # FENIX_DIR（fenixd.py + core/ 所在仓根，与 initialize baseline
-            # 同根，MUST NOT 用 PROJECT_ROOT——信号根下无 core/，全量缺失
-            # 会被缺失忽略规则吞成恒 False）。glob 失败按既有口径静默跳过。
-            files = code_tracked_files(FENIX_DIR)
+            # 的固定列表对「只新增/只删除 core/**/*.py」的更新形态永久失明——
+            # 新增文件 mtime 必然超启动 baseline 却不在缓存列表内，
+            # code_files_changed_since 恒判 False，stale_code 告警与陈旧自愈
+            # 重启均不触发（恰是本检测目标场景的一个子类：框架自更新/热修复
+            # 只新增新模块/新包、未触碰任何既有 .py）。检测点以当下文件集重扫
+            # （core/ 体量小，code_files_changed_since 注释自证「约 60 次 stat
+            # 代价可忽略」，每 30s 一次 rglob 同量级），删除文件随之自然退出
+            # 比对；根锚定 FENIX_DIR（fenixd.py + core/ 所在仓根，与 initialize
+            # baseline 同根，MUST NOT 用 PROJECT_ROOT——信号根下无 core/，全量
+            # 缺失会被缺失忽略规则吞成恒 False）。glob 失败按既有口径静默跳过。
+            # _code_files 为显式覆盖口（测试/运维注入受控比对集；initialize
+            # 不再写该属性），缺省 None → 自动 glob。
+            files = getattr(self, "_code_files", None)
+            if files is None:
+                files = code_tracked_files(FENIX_DIR)
             if not files:
                 return
             changed = code_files_changed_since(baseline, files)
