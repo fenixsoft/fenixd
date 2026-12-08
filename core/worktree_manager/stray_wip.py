@@ -738,9 +738,18 @@ class MainTreeStrayWipSweeper:
         # 恢复。写者双通道（跨进程收敛，见 ``_merge_claimed_from_disk``）：
         # dashboard 进程认领执行器经 ``register_claimed_dirs`` 直写盘上分区，
         # 本进程每轮盘点开始合并盘上新增（ ``sweep`` 挂点）——内存态对 claimed
-        # 分区是「盘上并集投影」而非独占单源，避免 dashboard 写入被本进程
-        # 收尾落盘镜像覆写。
+        # 分区是「盘上权威投影」（盘上分区重建 ∪ dirty 键，见下与
+        # ``_merge_claimed_from_disk``）而非独占单源，避免 dashboard 写入被
+        # 本进程收尾落盘镜像覆写、盘上刷新/删键被并集方向丢弃。
         self._claimed_dirs: dict = {}
+        # 待落盘 dirty 键（code-review item 41ec697279e6/a5cebb4dca3a）：
+        # register_claimed_dirs 登记后、persist 成功写盘前窗口内「内存比盘上
+        # 新」的键集合。_merge_claimed_from_disk 以盘上分区为权威重建内存投影
+        # 时，dirty 键让位于内存条目（否则刚登记未落盘的内容会被盘上旧投影
+        # 冲掉）；成功落盘后清空（跳过写盘分支不清，由尾部盘上实测判定兜底）。
+        # daemon 本进程对 claimed 无写点（见上注记），集合恒空＝投影完全跟随
+        # 盘上——人工删键撤销在 daemon 运行期即生效。
+        self._claimed_dirty_keys: "set[str]" = set()
         # tracked 流静默窗台账（evo-persist-stray-tracked-registry 1.2）：
         # fingerprint → {"last_alert_at": epoch 秒, "suppressed_count": int}。
         # 与 _registry（tracked 计时注册表）分账独立：_registry.pop（在飞
@@ -2762,7 +2771,63 @@ class MainTreeStrayWipSweeper:
             else:
                 del self._untracked_registry[fp]
 
-    def _persist_untracked_registry(self) -> None:
+    def _adopt_disk_non_claimed_sections(self) -> None:
+        """落盘前以盘上现状重读 untracked/first_sight/whitelist 三分区。
+
+        dashboard 进程认领执行器写路径专用（``register_claimed_dirs`` 经
+        ``_persist_untracked_registry(adopt_disk_sections=True)`` 挂点）：
+        该链路对三分区零本进程改动（只写 claimed），若以载入时的整份文件
+        快照全量回写四分区，daemon 在 load→persist 窗口内完成自己的落盘时，
+        其三分区新数据（first_seen/升级标记等）会被本进程旧快照回退，且
+        daemon 侧 payload 缓存比较不重读盘上其它分区、回退不会被自动纠正
+        （重启后由旧快照载入＝重计时/重复告警，code-review item
+        a5cebb4dca3a）。落盘前重读盘上三分区并以其为准（读-改-写收窄），
+        并发落盘的新数据不再被打回；条目恢复经 ``_restore_registry_entry``
+        既有投影（与写侧白名单成对单源），本进程内存相对盘上的三分区差异
+        （若有）随之丢弃——临时 sweeper 对三分区无写点，替换即收敛。
+
+        失败容错（fail-open）：读盘失败/字节层损坏/JSON 层损坏一律保持
+        内存现状（与 ``_merge_claimed_from_disk`` 同一降级方向——认领写
+        路径的并发收敛缺陷 MUST NOT 放大成登记失败）。旧版扁平格式（无
+        任何分区键在场）不动：载入路径 legacy 适配已把顶层归入 untracked
+        分区，此处按空表替换会误丢 legacy 时钟数据。
+        """
+        try:
+            raw = self._untracked_registry_path().read_text(encoding="utf-8")
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                return
+            if not (
+                _UNTRACKED_SECTION_KEY in data
+                or _FIRST_SIGHT_SECTION_KEY in data
+                or _WHITELIST_SECTION_KEY in data
+                or _CLAIMED_SECTION_KEY in data
+            ):
+                return  # 旧版扁平形态：载入 legacy 适配已归入 untracked
+            for key, fields, attr in (
+                (_UNTRACKED_SECTION_KEY, _UNTRACKED_PERSISTED_FIELDS,
+                 "_untracked_registry"),
+                (_FIRST_SIGHT_SECTION_KEY, _FIRST_SIGHT_PERSISTED_FIELDS,
+                 "_first_sight_dirs"),
+                (_WHITELIST_SECTION_KEY, _WHITELIST_PERSISTED_FIELDS,
+                 "_whitelist_registry"),
+            ):
+                section_raw = data.get(key) or {}
+                if not isinstance(section_raw, dict):
+                    continue  # 损坏形态：该分区保持内存现状
+                restored: dict = {}
+                for fp, item in section_raw.items():
+                    entry = self._restore_registry_entry(item, fields)
+                    if entry is None:
+                        continue
+                    restored[str(fp)] = entry
+                setattr(self, attr, restored)
+        except (OSError, ValueError, TypeError, UnicodeDecodeError):
+            return
+
+    def _persist_untracked_registry(
+        self, adopt_disk_sections: bool = False,
+    ) -> None:
         """注册表变更时原子落盘（tempfile + os.replace，沿 core/signals.py
         既有原子写范式）。
 
@@ -2777,15 +2842,26 @@ class MainTreeStrayWipSweeper:
         白名单脱落注册表（``_WHITELIST_PERSISTED_FIELDS`` 投影，escalated_at
         随盘存活使「同指纹一次性告警」跨重启成立），``claimed_dirs``＝
         认领登记（``_CLAIMED_PERSISTED_FIELDS`` 投影）。sizes_bytes/
-        total_bytes 等现采值不入。落盘前先合并盘上 claimed 分区
+        total_bytes 等现采值不入。落盘前先重建盘上 claimed 分区投影
         （``_merge_claimed_from_disk``）：claimed 的写者双通道之一在
         dashboard 进程，本进程收尾镜像若不带盘上新增认领，会把
-        dashboard 刚写入的认领覆写回退（跨进程收敛点）。任何写盘失败
-        仅告警（fail-open）：持久化缺失的代价是重启后重新宽限（D5 被取代
-        前行为），MUST NOT 放大成本轮盘点失败。临时文件放同目录（os.replace
-        原子换入）且以点前缀命名，避免被任何 ``*.json`` 扫描谓词命中并发
-        写入中的半程文件。
+        dashboard 刚写入的认领覆写回退（跨进程收敛点）。成功写盘后清空
+        claimed dirty 键集合（内容已随投影落盘，投影重回完全跟随盘上）。
+        任何写盘失败仅告警（fail-open）：持久化缺失的代价是重启后重新
+        宽限（D5 被取代前行为），MUST NOT 放大成本轮盘点失败。临时文件放
+        同目录（os.replace 原子换入）且以点前缀命名，避免被任何
+        ``*.json`` 扫描谓词命中并发写入中的半程文件。
+
+        Args:
+            adopt_disk_sections: dashboard 写者链路（``register_claimed_
+                dirs``）置 True——落盘前以盘上现状重读 untracked/
+                first_sight/whitelist 三分区并以其为准（读-改-写收窄，
+                ``_adopt_disk_non_claimed_sections``，消除跨进程丢失更新
+                code-review item a5cebb4dca3a）；daemon 本进程是三分区
+                独占写者（内存态为单源），缺省 False 保持既有镜像语义。
         """
+        if adopt_disk_sections:
+            self._adopt_disk_non_claimed_sections()
         self._merge_claimed_from_disk()
         payload = {
             _UNTRACKED_SECTION_KEY: {
@@ -2839,21 +2915,35 @@ class MainTreeStrayWipSweeper:
             )
             return
         self._untracked_persisted_payload = text
+        # claimed dirty 键已随投影落盘（写盘失败路径不清，下轮重试）；
+        # 跳过写盘分支（payload 无变化）同样不清——尾部盘上实测判定兜底，
+        # 残留仅存于临时 sweeper 实例（即弃），daemon 集合恒空。
+        self._claimed_dirty_keys.clear()
 
     def _merge_claimed_from_disk(self) -> None:
-        """盘上 claimed 分区并入内存（跨进程写者收敛，1.1）。
+        """盘上 claimed 分区重建内存投影（跨进程写者收敛，1.1）。
 
         claimed_dirs 的写者双通道：① 本进程（理论预留，现无写点）；②
         dashboard 进程认领执行器（``register_claimed_dirs`` 经临时 sweeper
         直写盘上分区）。本进程内存态若不合并盘上新增，收尾落盘镜像会把
-        dashboard 刚写入的认领覆写回退、认领静默丢失。合并方向单向（盘上
-        →内存，union）：认领条目按目录键内容寻址、无删除通道（撤销＝人工
-        编辑 registry 文件），重复键盘上条目让位于内存（同键内容等价）。
+        dashboard 刚写入的认领覆写回退、认领静默丢失。合并方向以盘上分区
+        为权威重建（code-review item 41ec697279e6）：register_claimed_dirs
+        对既有键刷新 claimed_by/claimed_at（同键内容不再等价），无差别
+        setdefault 并集会把盘上刷新静默丢弃、收尾又以内存旧条目回写，击穿
+        「claimed_at＝最近认领时刻」语义；且并集方向令人工删键撤销在 daemon
+        运行期不生效（删除的键被内存并集复活）。重建后内存＝盘上全量投影
+        ∪ dirty 键内存条目（``_claimed_dirty_keys``——登记后未落盘窗口的
+        本进程新增/刷新让位于内存，dashboard 写链路专用；daemon 无写点＝
+        集合恒空＝内存完全跟随盘上，删键撤销下轮盘点即生效，无须重启），
+        并同步更新内存（合并即重建，无分叉窗口）。
 
-        失败容错（fail-open）：文件缺失/读取失败/JSON 层损坏一律跳过合并
-        （保持内存现状）——认领分区合并缺陷 MUST NOT 放大成本轮盘点失败，
-        与载入路径同一降级方向。字节层损坏场景由载入路径的禁写哨兵兜底
-        （禁写轮本方法仍会读盘合并——只读操作，不覆写文件，安全）。
+        失败容错（fail-open）：文件读取失败/字节层损坏/JSON 层损坏一律跳过
+        合并（保持内存现状）——认领分区合并缺陷 MUST NOT 放大成本轮盘点
+        失败，与载入路径同一降级方向。分区缺失（旧版扁平格式无 claimed
+        分区，或人工编辑删除整个分区）按空表重建——前者载入路径本就空表
+        起步，后者正是删键撤销形态；分区在场但非 dict（损坏形态）跳过。
+        字节层损坏场景由载入路径的禁写哨兵兜底（禁写轮本方法仍会读盘
+        合并——只读操作，不覆写文件，安全）。
         """
         try:
             raw = self._untracked_registry_path().read_text(encoding="utf-8")
@@ -2861,13 +2951,21 @@ class MainTreeStrayWipSweeper:
             claimed_raw = data.get(_CLAIMED_SECTION_KEY) if isinstance(
                 data, dict
             ) else None
+            if claimed_raw is None:
+                claimed_raw = {}  # 分区缺失＝空表（旧格式/人工删整个分区）
             if not isinstance(claimed_raw, dict):
                 return
+            merged: dict = {}
             for d, item in claimed_raw.items():
                 entry = _restore_claimed_entry(item)
                 if entry is None:
                     continue
-                self._claimed_dirs.setdefault(str(d), entry)
+                merged[str(d)] = entry
+            for dk in self._claimed_dirty_keys:
+                mem = self._claimed_dirs.get(dk)
+                if mem is not None:
+                    merged[dk] = mem
+            self._claimed_dirs = merged
         except (OSError, ValueError, TypeError, UnicodeDecodeError):
             return
 
@@ -2882,10 +2980,14 @@ class MainTreeStrayWipSweeper:
 
         流程：载入盘上注册表（跨进程现状）→ 逐目录登记（新键建条，
         first_seen_iso/claimed_at 同刻；既有键只刷新 claimed_by/claimed_at
-        ——first_seen_iso 保留首登时刻，重登记不重置首见审计锚）→ 收尾
-        落盘（挂既有 ``_persist_untracked_registry``，含盘上 claimed 分区
-        合并）。**零 git 写、零 .gitignore 追加、不触碰清单文件本体**：
-        registry 属 .gitignore ``.fenix/*`` 忽略的运行时状态、无入库变更
+        ——first_seen_iso 保留首登时刻，重登记不重置首见审计锚；登记键记
+        入 ``_claimed_dirty_keys``，落盘前盘上分区重建投影时让位于内存）→
+        收尾落盘（挂既有 ``_persist_untracked_registry``，adopt 模式：落盘
+        前以盘上现状重读 untracked/first_sight/whitelist 三分区并以其为准
+        ——本链路对三分区零写点，读-改-写收窄防 daemon 并发落盘被本进程
+        旧快照回退；claimed 分区含盘上重建合并）。**零 git 写、零
+        .gitignore 追加、不触碰清单文件本体**：registry 属
+        .gitignore ``.fenix/*`` 忽略的运行时状态、无入库变更
         载体（design/spec-review 修正：_append_gitignore_and_commit 的
         .gitignore pathspec 提交留痕先例不适用于认领，照抄清单条目则内容
         目录脱库）。
@@ -2921,13 +3023,18 @@ class MainTreeStrayWipSweeper:
             written.append(d)
         if not written:
             return [], "无可登记的认领目录（输入为空或全部为仓库根/空键）"
+        # dirty 键（41ec697279e6）：登记内容在落盘前属「内存比盘上新」，
+        # _merge_claimed_from_disk 的盘上权威重建投影须让位于内存条目，
+        # 否则刚登记的内容会被盘上旧投影冲掉（成功写盘后由 persist 清空）。
+        self._claimed_dirty_keys.update(written)
         prev_payload = self._untracked_persisted_payload
         if self._untracked_persist_suppressed:
             return written, (
                 "认领登记落盘失败（注册表载入遇字节层损坏，进程内禁写；"
                 "详见服务端日志）——内存态已登记、盘上未持久化"
             )
-        self._persist_untracked_registry()
+        # adopt 模式（a5cebb4dca3a）：三分区以盘上现状为准，读-改-写收窄。
+        self._persist_untracked_registry(adopt_disk_sections=True)
         if self._untracked_persisted_payload == prev_payload:
             # payload 未变化＝写盘被跳过或失败。合法无变化形态仅「盘上已是
             # 同内容」（同秒重登记幂等），按盘上实测判定：
