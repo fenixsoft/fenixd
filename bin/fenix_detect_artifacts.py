@@ -427,7 +427,12 @@ def write_config_if_unresolved(project_root: Path, detection: dict) -> dict:
                         "中止写入以免静默篡改既有配置"
                     ),
                 }
-            config = yaml.safe_load(raw_text) or {}
+            # 不能写 `or {}`：会把假值型顶层非映射（[]/0/false/""）折叠成空
+            # dict，令下方 isinstance 守卫恒真、绕过中止写入契约；仅 None
+            # （空文件/null 文档）视为空配置起步，其余假值原样交给类型校验
+            config = yaml.safe_load(raw_text)
+            if config is None:
+                config = {}
         except FileNotFoundError:
             config = {}  # 文件尚不存在，空配置起步不损失任何内容
         except (OSError, yaml.YAMLError) as e:
