@@ -259,7 +259,7 @@ export default function SettingsPage() {
     } finally {
       loadingProjectsRef.current = false;
     }
-  }, [message]);
+  }, [intl, message]);
   useEffect(() => {
     loadProjects();
   }, [loadProjects]);
