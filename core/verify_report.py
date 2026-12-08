@@ -436,6 +436,24 @@ def _acquire_advisory_lock(lf, spec_name, timeout: float = _VERDICT_LOCK_WAIT) -
             time.sleep(0.05)
 
 
+def _report_file_identity(path):
+    """读-改-写身份复核用：文件在盘返回 (st_mtime_ns, st_size)，不在盘或
+    stat 抖动（OSError）返回 None。
+
+    None 的语义按调用方基线分流：空壳创建分支（写前文件不应在盘）基线即
+    None，复核得 None 视为身份未变、放行写入；读了底稿的分支基线非 None，
+    复核得 None（文件消失/身份不可知）一律视为已变、放弃写入（code-review
+    923fd79f53a4）。mtime 取 st_mtime_ns 纳秒精度——引擎写侧
+    atomic_write_json 走 mkstemp+os.replace，同内容重写也会刷新 mtime，
+    (mtime_ns, size) 足以区分窗口内是否发生过并发改写。
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def _persist_degrade_annotation(project_root, spec_name, annotation) -> None:
     """把降级标注注入 report.json 顶层并落盘（持久化，D3/D4）。
 
@@ -450,12 +468,18 @@ def _persist_degrade_annotation(project_root, spec_name, annotation) -> None:
     _load_report_json 因 scenarios/summary 双不可用而拒收，不构成假通过。
 
     读-改-写在伴生 ``.lock`` 的 fcntl 排他锁内完成（record_verdict_round 同款
-    范式）：_atomic_write 只保证文件不撕裂，不保证读-改-写原子；验证引擎同窗
-    重写 report.json（每轮刷新 timestamp 属常规路径）时，无锁读改写会以读到的
-    旧底稿覆盖引擎新写的报告，丢掉新报告的场景明细/计数。锁文件不可用、限时
-    未抢到锁（他方持锁滞留，LOCK_NB 轮询不无限阻塞）、或 flock 本身抛 OSError
-    （特殊文件系统不支持等）时降级为无锁读改写——annotation 是纯观测量，
-    尽力而为不阻断合成主流程。
+    范式）：该锁只串行化本模块自身消费，**不防验证引擎覆盖**——引擎写
+    report.json 走 ``core.verify_engine`` 的 ``atomic_write_json``，不取这把
+    锁（code-review 923fd79f53a4），「读取底稿后、写回前」引擎刷新 report.json
+    （每轮刷新 timestamp 属常规路径）的窗口真实存在，以读到的旧底稿整档覆盖
+    回写会丢掉引擎新报告的场景明细/计数。兜底是**写前文件身份复核**：记录
+    读取底稿时的 (st_mtime_ns, st_size)，写回前重新 stat 对比，不一致（含
+    文件消失、空壳创建分支窗口内引擎新落盘）即放弃本次 annotation 并留
+    WARNING——annotation 是纯观测量，宁可丢弃标注也不用旧底稿/仅含标注的
+    空壳覆盖引擎新写报告；复核只把覆盖窗口压缩到 stat→replace 之间，属缩小
+    而非消除。锁文件不可用、限时未抢到锁（他方持锁滞留，LOCK_NB 轮询不
+    无限阻塞）、或 flock 本身抛 OSError（特殊文件系统不支持等）时降级为无锁
+    读改写，身份复核仍生效——尽力而为不阻断合成主流程。
     """
     report_path = (
         Path(project_root)
@@ -481,7 +505,18 @@ def _persist_degrade_annotation(project_root, spec_name, annotation) -> None:
                 lf.close()
                 lf = None
             data = {}
+            # 写前身份复核的基线（code-review 923fd79f53a4）：读了底稿则以
+            # 读取时刻身份为基线（先 stat 后读——读前窗口内引擎写入时，写前
+            # 复核以身份变化放弃，安全侧误放弃优于误覆盖）；空壳创建分支
+            # （report.json 不在盘）基线为 None，写前文件已在盘即放弃，不用
+            # 仅含标注的空壳覆盖窗口内新落盘的引擎报告
+            baseline = None
             if report_path.is_file():
+                baseline = _report_file_identity(report_path)
+                if baseline is None:
+                    # is_file 为真而 stat 失败（身份不可知）：同下方不可读
+                    # 处置，放弃本次持久化，不冒险覆盖
+                    return
                 try:
                     loaded = json.loads(report_path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError, UnicodeDecodeError):
@@ -496,6 +531,20 @@ def _persist_degrade_annotation(project_root, spec_name, annotation) -> None:
                     return
                 data = loaded
             data["degrade_annotation"] = annotation
+            # 写前身份复核：伴生锁只串行化本模块自身（见 docstring），验证引擎
+            # 写 report.json 不取这把锁；「读取底稿后、写回前」引擎刷新（每轮
+            # 刷新 timestamp 属常规路径）时，旧底稿整档覆盖回写会丢掉引擎新
+            # 报告的场景明细/计数，身份不一致即放弃并留 WARNING——annotation
+            # 是纯观测量，丢弃不阻断合成主流程（误放弃可从事后日志对账）
+            if _report_file_identity(report_path) != baseline:
+                _logger.warning(
+                    "verify_report 降级标注放弃落盘（spec=%s）：report.json "
+                    "在读-改-写窗口内被并发改写（mtime/size 身份复核不一致，"
+                    "伴生锁不防验证引擎覆盖），丢弃纯观测量标注以保全引擎"
+                    "新写报告",
+                    spec_name,
+                )
+                return
             # mkstemp 唯一临时文件原子写（_atomic_write）：进程中途崩溃不会留下
             # 截断的 report.json；固定 .tmp 名并发写会互相截断后 replace
             _atomic_write(report_path, json.dumps(data, ensure_ascii=False, indent=2))
