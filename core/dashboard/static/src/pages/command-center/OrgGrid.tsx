@@ -743,6 +743,14 @@ export default function OrgGrid({
     specRuns && specSel && specRuns.project === specSel.project && specRuns.spec === specSel.spec
       ? specRuns
       : null;
+  // 错误体展示与选中一致性解耦（code-review 3aa8740ff4d1）：project-not-found
+  // 错误体（_command_center_scope 有意 200 契约）只回显 project 不带 spec，
+  // specRunsForSel 会因 spec undefined 判不一致返回 null，错误 Alert 被守卫
+  // 吞掉、车道活动区停留「加载中」。错误透出仅需 project 匹配即可锁定当前
+  // 选中语境（前端请求恒带 project+spec）；lanes 渲染仍走 specRunsForSel
+  // 严格守卫，错误体不带 lanes 不受影响
+  const specRunsErrorForSel =
+    specRuns && specSel && specRuns.project === specSel.project ? specRuns : null;
   // 需求数量格下拉开合（受控 Popover；选中态点击=退出而非重开下拉）
   const [pickerOpen, setPickerOpen] = useState(false);
   // 下拉搜索词受控提升至此（code-review feca3dc3ae8d）：Popover 隐藏不销毁
@@ -873,17 +881,19 @@ export default function OrgGrid({
       ) : null}
       {/* spec-runs 响应内嵌 error 字典（未知项目/必填缺失的 200 同族契约）：
           与 specRunsError 同形态内联透出，否则静默落「加载中」占位空态；
-          specRunsForSel 一致性守卫已保证错误体不进 lanes 渲染
-          （code-review e8779917ea12）。Alert 同消费守卫结果而非原始
-          specRuns——切换选中后新响应到达前旧响应（含旧错误体）仍残留于
-          hook data，直读会把上一选择的错误透出到当前选中语境
-          （code-review 856d8fca7fca） */}
-      {specSel && specRunsForSel?.error ? (
+          错误体不进 lanes 渲染仍由 specRunsForSel 一致性守卫保证
+          （code-review e8779917ea12）。Alert 消费 specRunsErrorForSel
+          守卫结果而非原始 specRuns——切换选中后新响应到达前旧响应（含旧
+          错误体）仍残留于 hook data，直读会把上一选择的错误透出到当前
+          选中语境（code-review 856d8fca7fca）；错误守卫按 project 匹配，
+          覆盖只回显 project 的 project-not-found 错误体
+          （code-review 3aa8740ff4d1） */}
+      {specSel && specRunsErrorForSel?.error ? (
         <Alert
           style={{ marginBottom: 12 }}
           type="warning"
           showIcon
-          message={intl.formatMessage({ id: 'commandCenter.org.specRoundsQueryFailed' }, { error: specRunsForSel.error })}
+          message={intl.formatMessage({ id: 'commandCenter.org.specRoundsQueryFailed' }, { error: specRunsErrorForSel.error })}
         />
       ) : null}
       {/* 双向滚动容器（2026-10-28 定稿：五线不换行，宽度不足出横向滚动条；
