@@ -895,6 +895,13 @@ class EscalationChain:
             )
             return "disabled"
         sig, granularity = chain_signature(spec, signal_type, payload)
+        # 跨驱动 dedup 读侧（item e51e0132ab56）：对侧 lane 的在飞签名在锁外
+        # 读取（读侧说明见 _lane_active_signatures）。冻结咽喉在链失能窗/
+        # 队列满回落 lane 直派（lane._active 登记）、告警咽喉随后的同签名
+        # 触发赶上下链翻正入链的混合切换窗内，双咽喉各走一套在飞记账
+        # （lane._active 与 chain._active 互不可见），不交叉核验会双驱动各
+        # 跑一次 _run_investigation（双倍调查预算、台账双记、拍板配额双计）。
+        lane_active = _lane_active_signatures()
         # worker 先行（item 2a4ecd1f9641）：_ensure_worker 的失败点必须先于
         # 「入队 + 登记 _active」临界区。旧形态把启动放在登记发布之后、失败
         # 再回滚——发布与回滚之间并发同签名触发会命中 _active 判 deduped
@@ -911,6 +918,14 @@ class EscalationChain:
         with self._lock:
             if sig in self._active:
                 self._log("info", f"处置链 dedup（同签名在飞/排队）: sig={sig}")
+                return "deduped"
+            if sig in lane_active:
+                # 同签名 lane 直派在飞：按 deduped 退回——调用方（冻结/告警
+                # 咽喉回调）按「已入链」零落盘直接返回、不回落直派；实际
+                # 处置由在飞的 lane 直派承担（item e51e0132ab56 跨驱动单源）
+                self._log(
+                    "info", f"处置链 dedup（同签名 lane 直派在飞）: sig={sig}"
+                )
                 return "deduped"
             item = {
                 "spec": str(spec or ""),
@@ -2442,14 +2457,34 @@ class EscalationChain:
         for item in stale:
             started_idle = _days_since(str(item.get("started_at") or ""))
             if started_idle is None:
-                started_idle = _days_since(str(item.get("deferred_at") or ""))
-            if started_idle is None:
-                self._log(
-                    "warning",
-                    "处置链在办条目 started_at/deferred_at 均缺失或不可解析"
-                    f"（保守保留不按超时清理）: chain_id={item.get('chain_id')} "
-                    f"phase={entry_phase(item)} spec={item.get('spec')}",
-                )
+                # started_at 脏值：以 deferred_at 兜底计龄并补一次阈值判定
+                # （item a43821b270ae）。stale_in_flight 对 started_at 不可解析
+                # 的条目恒选入 stale 集合（读侧「不可证实在办→入选」，与看板
+                # 排除集共用入选结果），本物理清除点若不重新判阈值，deferred
+                # 让行发生未达 CHAIN_INFLIGHT_STALE_S 的条目也会被立即清除
+                # ——重派锚点（item_signal 快照）过早丢弃、该件不再被看护
+                # 重派，且触发超时清除 warning 误报。未达阈值与双方均不可
+                # 解析一样保守保留，到龄后由下一轮巡检再清。started_at 可
+                # 解析分支无此缺口：stale_in_flight 已按 started_at 计龄
+                # >= stale_s 入选，本处重算同值，天然满足阈值。
+                deferred_idle = _days_since(str(item.get("deferred_at") or ""))
+                if deferred_idle is None:
+                    self._log(
+                        "warning",
+                        "处置链在办条目 started_at/deferred_at 均缺失或不可解析"
+                        f"（保守保留不按超时清理）: chain_id={item.get('chain_id')} "
+                        f"phase={entry_phase(item)} spec={item.get('spec')}",
+                    )
+                elif deferred_idle * 86400.0 < CHAIN_INFLIGHT_STALE_S:
+                    self._log(
+                        "warning",
+                        "处置链在办条目 started_at 不可解析，deferred_at 兜底计龄"
+                        f"未达超时阈值（保守保留，到龄后下一轮巡检再清）: "
+                        f"chain_id={item.get('chain_id')} "
+                        f"phase={entry_phase(item)} spec={item.get('spec')}",
+                    )
+                else:
+                    droppable.append(item)
             else:
                 droppable.append(item)
         if not droppable:
@@ -2573,6 +2608,46 @@ class EscalationChain:
 
 _CHAIN: Optional[EscalationChain] = None
 _CHAIN_LOCK = threading.Lock()
+
+
+def peek_chain_signatures(project_root) -> set:
+    """读取既有链单例的在飞/排队签名快照（item e51e0132ab56 跨驱动 dedup 读侧）。
+
+    只读 ``_CHAIN``、MUST NOT 触发 get_chain 的懒创建（lane 侧 dedup 的读侧
+    检查零装配副作用）；单例缺席或归属项目不符按空集——多项目交错下单例
+    可能是别项目的链，按 get_chain 的归属警示同款核实，不匹配不读。读失败
+    fail-open 空集：dedup 是防双派的收窄，读不到不改变既有派发语义。
+    """
+    with _CHAIN_LOCK:
+        chain = _CHAIN
+    if chain is None or chain.project_root != Path(project_root):
+        return set()
+    try:
+        return set(chain._active)
+    except Exception:
+        return set()
+
+
+def _lane_active_signatures() -> set:
+    """读取 ArbiterLane 在飞签名集（跨驱动 dedup 读侧；读失败按空集 fail-open）。
+
+    get_lane 只读既有 lane 不创建；lane._active 取快照不取 lane._lock——
+    lane 侧存在持 lane._lock 的临界区（submit_trigger/process_chain_handoff），
+    持链锁再取 lane 锁会与「lane 侧持 lane 锁后经 peek 读链单例」形成锁序
+    倒置面；集合快照读不持锁是 GIL 原子判定，dedup 提示语义容忍瞬间陈旧。
+    """
+    try:
+        from core.pm_engine.arbiter import get_lane
+
+        lane = get_lane()
+    except Exception:
+        return set()
+    if lane is None:
+        return set()
+    try:
+        return set(getattr(lane, "_active", None) or ())
+    except Exception:
+        return set()
 
 
 def get_chain(project_root=None, logger=None, pm=None) -> Optional[EscalationChain]:
