@@ -1385,6 +1385,16 @@ class BrowserManager:
                         # status: true 被静默折算成 HTTP 状态码 1
                         if isinstance(raw_status, bool):
                             raise ValueError(raw_status)
+                        # 非整数值浮点显式拦截（code-review item
+                        # 435a41ad84a3，与 cli_assertions._assert_exit_code
+                        # 的 is_integer 口径同款，is_integer 对 nan/inf 恒
+                        # False 天然一并拦截）：status: 200.5 此前被 int()
+                        # 静默截成 200，而同值字符串 '200.5' 走 ValueError
+                        # 结构化拒绝，同一配置值两种书写形态裁决分叉
+                        if isinstance(raw_status, float) and (
+                            not raw_status.is_integer()
+                        ):
+                            raise ValueError(raw_status)
                         mock_status = 200 if raw_status is None else int(raw_status)
                     except (TypeError, ValueError):
                         # 不静默回退 200（code-review 修）：场景意图的 4xx/5xx
@@ -1701,6 +1711,16 @@ class BrowserManager:
                         for v in (raw_hold, raw_dwell, raw_via_wait)
                     ):
                         raise ValueError
+                    # 非整数值浮点显式拦截（code-review item 435a41ad84a3，
+                    # 与 _assert_exit_code 的 is_integer 口径同款，is_integer
+                    # 对 nan/inf 恒 False 天然一并拦截）：hold: 450.5 此前被
+                    # int() 静默截成 450ms，而同值字符串 '450.5' 走
+                    # ValueError 结构化拒绝，同一配置值两种书写形态裁决分叉
+                    if any(
+                        isinstance(v, float) and not v.is_integer()
+                        for v in (raw_hold, raw_dwell, raw_via_wait)
+                    ):
+                        raise ValueError
                     hold = int(raw_hold)
                     dwell = int(raw_dwell)
                     via_wait = int(raw_via_wait)
@@ -1715,7 +1735,7 @@ class BrowserManager:
                         "target": target,
                         "error_type": "invalid_drag_config",
                         "error": (
-                            f"drag 配置 hold/dwell/via_wait 必须为数值（毫秒）: "
+                            f"drag 配置 hold/dwell/via_wait 必须为整数（毫秒）: "
                             f"hold={cfg.get('hold')!r} dwell={cfg.get('dwell')!r} "
                             f"via_wait={cfg.get('via_wait')!r}"
                         ),
