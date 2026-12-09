@@ -60,6 +60,30 @@ from .regex_safety import (  # noqa: F401 - re-export 供既有引用面使用
 )
 
 
+def _stdlib_fallback_regex_reject(expected) -> "str | None":
+    """regex 库缺失（stdlib re 回退）时嵌套量词病态正则的定向预检。
+
+    TimeoutRegex 在 regex 库缺失时 search 走 stdlib re 无超时执行
+    （regex_safety.TimeoutRegex.search 的回退分支），而 install.sh 与
+    requirements-win32.txt 均未安装 regex 包——标准部署即走该回退路径；
+    planner 生成的嵌套量词病态模式（有幻觉正则原语前科）对 1MB JSON
+    载荷 / 64KB body 可指数回溯、无限阻塞验证事件循环。regex 库可用时
+    其引擎自带线性化保护与 timeout，无须预检（宁少拦不误拦）。四处
+    内容断言 regex 分支（json_path / response_header / body_contains /
+    sse_event_matches）进匹配前统一调用，返回拒绝文案（None 表示放行）；
+    口径对齐 scenarios.url_matches_network_pattern 与 cli_assertions._match
+    的回退兜底（code-review item 3605c276c232）。
+    """
+    if _regex_lib is None and has_nested_quantifier(str(expected)):
+        return (
+            f"正则含嵌套量词高危形态（组内变长量词再被无上界量词化，"
+            f"灾难性回溯风险），regex 库缺失时 stdlib re 回退无超时上界，"
+            f"已拒绝执行: {expected!r}；改写建议：把无上界量词上提为顶层"
+            f"有界重复，如 (?:\\d{{1,3}}\\.)* → (?:[0-9]{{1,3}}\\.){{0,20}}"
+        )
+    return None
+
+
 # ── json_schema 断言防护（pattern 回溯预检 + 校验超时兜底）────────
 
 # jsonschema.validate 的墙上时钟上限（秒）：schema 的 pattern/patternProperties
@@ -318,6 +342,33 @@ def _json_path_match_text(value: Any) -> str:
     if value is None:
         return "null"
     return str(value)
+
+
+def _json_exact_equal(actual, expected) -> bool:
+    """json_path exact 的 JSON 语义严格相等（任意层级 bool 交叉拦截）。
+
+    顶层 isinstance(bool) 守卫只拦两侧同为标量的形态，容器内部仍走
+    Python ==（bool 是 int 子类，True == 1 沿容器递归成立），嵌套布尔
+    字段的类型回归（path=obj、{"enabled": true} 被 {"enabled": 1} 满足，
+    [true] 与 [1] 同样判等）会产出假绿。容器逐元素递归、bool 与非 bool
+    在任意层级交叉判不等；同为数值（int/float 均非 bool）保持既有 ==
+    语义（1 与 1.0 相等属 JSON 数值语义内的合理宽松，不额外收紧，与
+    exact 分支顶层守卫声明同口径）；其余标量（str/null 及跨类型）维持
+    ==。dict 键集合不等（含 mock/手写 capture 的非字符串键形态）与
+    list 长度不等直接判不等（与 dict/list == 的既有行为一致）。
+    （code-review item 8036772a1adf）
+    """
+    if isinstance(actual, bool) != isinstance(expected, bool):
+        return False
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        if set(actual.keys()) != set(expected.keys()):
+            return False
+        return all(_json_exact_equal(actual[k], expected[k]) for k in actual)
+    if isinstance(actual, list) and isinstance(expected, list):
+        if len(actual) != len(expected):
+            return False
+        return all(_json_exact_equal(a, b) for a, b in zip(actual, expected))
+    return actual == expected
 
 
 class ApiAssertionRunner:
@@ -837,11 +888,11 @@ class ApiAssertionRunner:
             # invalid_expected 与 sse_event_count/latency_under 的 bool
             # 前置排除）；同为数值（int/float 均非 bool）保持既有 ==
             # 语义（1 与 1.0 相等属 JSON 数值语义内的合理宽松，不额外
-            # 收紧）；其余类型（str/null/list/dict）维持 ==
-            if isinstance(actual, bool) != isinstance(expected, bool):
-                passed = False
-            else:
-                passed = actual == expected
+            # 收紧）；其余类型（str/null/list/dict）维持 ==。该拦截在
+            # 嵌套容器内部同样成立（bool 是 int 子类，True == 1 沿 ==
+            # 递归成立、顶层守卫拦不到），exact 比较统一走递归严格
+            # 相等单源 _json_exact_equal（code-review item 8036772a1adf）
+            passed = _json_exact_equal(actual, expected)
         elif mode == "contains":
             # actual 不作 None 预折叠：路径命中显式 null 时经
             # _json_path_match_text 归一为 "null"，与证据侧 shown_actual 的
@@ -853,7 +904,14 @@ class ApiAssertionRunner:
             # 下方证据侧 shown_actual 同形（匹配文本 = judge 看到的证据文本）
             passed = _json_path_match_text(expected) in _json_path_match_text(actual)
         else:  # regex
-            pattern, regex_error = _compile_regex(str(expected))
+            # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态正则
+            # 定向拒绝，口径对齐 scenarios / cli_assertions 的回退兜底
+            # （code-review item 3605c276c232，详见 helper docstring）
+            guard = _stdlib_fallback_regex_reject(expected)
+            if guard is not None:
+                pattern, regex_error = None, guard
+            else:
+                pattern, regex_error = _compile_regex(str(expected))
             if pattern is not None:
                 try:
                     # 匹配文本不预折叠显式 null（口径对齐上方 contains 分支，
@@ -990,7 +1048,14 @@ class ApiAssertionRunner:
                 # expected 一并 str 归一（数值/布尔形态不抛 TypeError）
                 passed = str(expected) in str(actual)
             elif mode == "regex":
-                pattern, regex_error = _compile_regex(str(expected))
+                # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态
+                # 正则定向拒绝，口径对齐 scenarios / cli_assertions 的回退
+                # 兜底（code-review item 3605c276c232，详见 helper docstring）
+                guard = _stdlib_fallback_regex_reject(expected)
+                if guard is not None:
+                    pattern, regex_error = None, guard
+                else:
+                    pattern, regex_error = _compile_regex(str(expected))
                 if pattern is not None:
                     try:
                         passed = bool(pattern.search(str(actual)))
@@ -1074,7 +1139,14 @@ class ApiAssertionRunner:
             # sse_event_matches 口径对齐）
             passed = str(expected) in str(body)
         elif mode == "regex":
-            pattern, regex_error = _compile_regex(str(expected))
+            # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态正则
+            # 定向拒绝，口径对齐 scenarios / cli_assertions 的回退兜底
+            # （code-review item 3605c276c232，详见 helper docstring）
+            guard = _stdlib_fallback_regex_reject(expected)
+            if guard is not None:
+                pattern, regex_error = None, guard
+            else:
+                pattern, regex_error = _compile_regex(str(expected))
             if pattern is not None:
                 try:
                     passed = bool(pattern.search(str(body)))
@@ -1239,6 +1311,24 @@ class ApiAssertionRunner:
 
     async def _assert_sse_event_matches(self, resp, a: dict) -> dict:
         """断言 SSE 窗口内存在与期望匹配的事件（data 字段）。"""
+        # 定向提示：http_request 捕获（{status, headers, body, json, latency_ms}）
+        # 无 events，直接落下方形态预检的「events 字段非法: 须为 list，实际
+        # NoneType」，judge 无法区分「断言挂错捕获类型」与 capture 结构畸形；
+        # 口径对齐 _assert_sse_event_count 的反向分支（code-review item
+        # 53f408ed7954）
+        if resp.get("type") != "sse":
+            return {
+                "type": "sse_event_matches",
+                "expected": a.get("expected"),
+                "mode": a.get("mode", "contains"),
+                "actual_hits": [],
+                "hit_count": 0,
+                "pass": False,
+                "error": (
+                    "sse_event_matches 断言不支持 http_request 捕获（无 events）；"
+                    "事件内容断言请引用 sse_connect 捕获"
+                ),
+            }
         raw_events = resp.get("events")
         # 形态预检：events 为 None/int/float/bool 等非 list 形态时 enumerate
         # 直接抛 TypeError 被包成笼统「断言执行异常」（mock/手写 capture 来源
@@ -1301,9 +1391,16 @@ class ApiAssertionRunner:
         # 静默吞 re.error 会与「无事件匹配」混淆、误归因为产品缺陷
         pattern = None
         if mode == "regex" and error is None:
-            pattern, regex_error = _compile_regex(str(expected))
-            if pattern is None:
-                error = regex_error
+            # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态正则
+            # 定向拒绝，口径对齐 scenarios / cli_assertions 的回退兜底
+            # （code-review item 3605c276c232，详见 helper docstring）
+            guard = _stdlib_fallback_regex_reject(expected)
+            if guard is not None:
+                error = guard
+            else:
+                pattern, regex_error = _compile_regex(str(expected))
+                if pattern is None:
+                    error = regex_error
         hits = []
         for ev in events:
             # 以 is not None 判空：or 会把 0/False 等 falsy 合法值折叠为 ""，

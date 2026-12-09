@@ -1557,7 +1557,18 @@ def _collect_scenario_entry_urls(pipeline, data) -> tuple:
     for u in urls:
         # urlparse 对 IPv6 字面量去方括号归一（http://[::1]:x/ → ::1），
         # 与 _LOCAL_PROBE_HOSTS 同一口径
-        if (urlparse(u).hostname or "").lower() in _LOCAL_PROBE_HOSTS:
+        try:
+            hostname = (urlparse(u).hostname or "").lower()
+        except ValueError:
+            # code-review bc018033bd35：畸形 IPv6 字面量（如 http://[::1）令
+            # urlparse 抛 ValueError，http 前缀过滤拦不住，无兜底会从可达性
+            # 门禁外溢到阶段2 调用点，绕过「不可达→自愈/升级」通道。对齐
+            # _probe_url 全异常兜底口径：不可解析 URL 无法断定本机 origin，
+            # 按外链同款归入 external_urls 跳过判定（经下方外链 WARNING 留痕
+            # 且原文可见；不落空集静默分支，serve 必要性判定照走）。
+            external_urls.append(u)
+            continue
+        if hostname in _LOCAL_PROBE_HOSTS:
             probe_urls.append(u)
         else:
             external_urls.append(u)

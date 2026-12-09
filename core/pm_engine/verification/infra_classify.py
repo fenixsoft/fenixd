@@ -1074,7 +1074,6 @@ def reclassify_infra_rounds(
             and current_now == before
         ):
             applied = min(n, before)
-            new_fail_rounds = before - applied
             if entry.get("status") == "blocked" and not entry.get(FROZEN_FIELD):
                 # 与主路径同款目标状态判定：当前值仍冻结形态则按最新条目
                 # 重新解析复位路径（主路径解析过的 target_status 不复用，
@@ -1085,9 +1084,19 @@ def reclassify_infra_rounds(
             try:
                 if target_status is not None:
                     state_machine.unfreeze_spec(spec_name, status=target_status)
-                state_machine.update_spec(
-                    spec_name, {"_verify_fail_rounds": new_fail_rounds}
+                # 锁内原子扣减（code-review item 83076f2e4d37，与主路径同款
+                # 原语）：快照读（幂等短路 _safe_read_one）与收尾写之间
+                # family._do_spec_bug_found 的 bump_counters(+1) 并发递增
+                # 不再被快照绝对值整体覆盖；applied 以返回的落盘终值反推
+                # （终值 >0 按快照差值反推；终值 =0 扣减前磁盘值已 ≤ applied，
+                # 真实扣减量不可观测，取扣减前读数上限）
+                final = state_machine.bump_counters(
+                    spec_name, {"_verify_fail_rounds": -applied}
+                ).get("_verify_fail_rounds", 0)
+                applied = (
+                    (current_now - final) if final > 0 else min(applied, current_now)
                 )
+                new_fail_rounds = final
             except Exception as e:
                 # 收尾写容错（code-review item 63d19bd5b31e）：磁盘满/权限类
                 # 异常不穿出，维持 docstring 恒返回 dict 的契约——WARNING 留痕
@@ -1203,13 +1212,27 @@ def reclassify_infra_rounds(
             "applied": 0,
         }
 
-    # ── 原子写入 ──
-    updates = {"_verify_fail_rounds": new_fail_rounds}
+    # ── 原子扣减（bump_counters 负 delta，锁内读改写）──
+    # 扣减改为锁内原子原语（code-review item 83076f2e4d37）：update_spec 只
+    # 在写阶段持锁、写入调用方预算好的绝对值——上方快照读（_safe_read_one）
+    # 与本写隔着 store.append 的 admin_alerts.json 读改写 + fsync，窗口内
+    # family._do_spec_bug_found 的 bump_counters(+1) 并发递增会被快照值整体
+    # 覆盖（如 3→4 被回写 1，丢该轮失败增量，MAX_VERIFY_FAIL_ROUNDS 冻结
+    # 预算偏小）。负 delta 锁内以落盘现值扣减（下限 0），并发增量并入后
+    # 仍成立；applied 以返回的落盘终值反推（终值 >0 按快照差值反推；终值
+    # =0 扣减前磁盘值已 ≤ applied 或 SPEC 缺失，真实扣减量不可观测，取
+    # 扣减前读数上限）。unfreeze_spec 不清零 _verify_fail_rounds（清零清单
+    # 见其 updates 集），先解冻后扣减的既有次序语义不变；审计 append 的
+    # action_taken 仍为写前预测值（append 先行的幂等序不变）。
     try:
         if target_status is not None:
             # unfreeze_spec 清零相关计数器 + 恢复 status
             state_machine.unfreeze_spec(spec_name, status=target_status)
-        state_machine.update_spec(spec_name, updates)
+        final = state_machine.bump_counters(
+            spec_name, {"_verify_fail_rounds": -applied}
+        ).get("_verify_fail_rounds", 0)
+        applied = (current - final) if final > 0 else min(applied, current)
+        new_fail_rounds = final
     except Exception as e:
         # 收尾写容错（code-review item 63d19bd5b31e）：磁盘满/权限类异常不
         # 穿出，维持 docstring 恒返回 dict 的契约——WARNING 留痕后返回

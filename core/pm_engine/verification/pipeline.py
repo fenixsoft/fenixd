@@ -16,6 +16,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import functools
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -1561,6 +1562,7 @@ class VerificationPipeline:
         )
 
         primary, shared = verify_progress_result_paths(self, spec_name)
+        # [fenix-ignore:55bffbf0f5d0] judge success 以产物硬门为前置（result_gate mtime 新鲜度门 + 派发前留档改名），primary 残留不可能被采信；稳定性复用系设计内采信，套 stale 复核反误触 run_id 不可解析退化计数
         if primary.exists() or not shared.exists():
             return verifier_result
         # 单次读取贯穿戳校验与 mtime 陈旧判定（code-review item 4f8399493b45）：
@@ -4653,9 +4655,20 @@ class VerificationPipeline:
             self._PARALLEL_PLAN_WAIT_TIMEOUT_DEFAULT,
         )
         try:
-            return max(0.0, float(raw))
-        except (TypeError, ValueError):
+            v = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError：巨型整数（YAML/JSON 合法 int）超出 float 表示
+            # 范围，按缺省回退而非穿出（对齐 hook_engine timeout 归一的同
+            # 字段捕获口径）。
             return float(self._PARALLEL_PLAN_WAIT_TIMEOUT_DEFAULT)
+        # 非有限值守卫：YAML .inf、字符串 "inf"、溢出字面量 1e400 经 float()
+        # 变 ±inf，放行会使 _consume_parallel_plan_product 的 deadline =
+        # time.monotonic() + inf 恒为 inf——在飞并行出题等待永不超时，
+        # 「超时即取消转串行重出」的有界等待兜底失效；NaN 一并按缺省回退
+        # （对齐 hook_engine 与 config.py 的 .nan/.inf 守卫先例）。
+        if not math.isfinite(v):
+            return float(self._PARALLEL_PLAN_WAIT_TIMEOUT_DEFAULT)
+        return max(0.0, v)
 
     def _validate_parallel_product(self, spec_name: str, verify_dir) -> tuple:
         """并行产物就绪校验（同一文件、既有校验口径：可解析 + 验收通过）。

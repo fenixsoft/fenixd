@@ -722,8 +722,28 @@ class ApiRunner(VerifyRunner):
                         "error": f"SSE 连接失败: HTTP {resp.status_code}",
                     }
                 deadline = time.monotonic() + duration
-                async for line in resp.aiter_lines():
-                    if time.monotonic() > deadline:
+                # 静默流收窗（code-review item 0b823f92b52e）：deadline 此前
+                # 只在 aiter_lines 交付新行时才检查，服务端 200 后不再发数据
+                # 时循环阻塞至 read 超时 max(10, duration+10) 才按 ReadTimeout
+                # 收窗——默认 5s 窗口实际占用 ~15s、小窗口至少 ~10s，偏离
+                # docstring「duration=收集窗口秒数」语义并单步骤长期占住并行
+                # 槽与浏览器 context。改为每次 anext 以「剩余窗口」为超时上限，
+                # 预算耗尽即按正常收窗结束迭代；read 超时与下方 ReadTimeout
+                # 分支保留为兜底，不删。
+                line_iter = resp.aiter_lines()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        line = await asyncio.wait_for(
+                            line_iter.__anext__(), timeout=remaining
+                        )
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        # 窗口耗尽：与 deadline 截止同口径，按正常收窗结束，
+                        # 不作异常上抛。
                         break
                     line = (line or "").rstrip("\r")
                     if line and ":" not in line:

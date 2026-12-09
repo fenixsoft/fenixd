@@ -217,7 +217,7 @@ def _env_exemption_matches(pipeline, spec_name: str, report: dict, entry: dict,
                            hashes: dict) -> list:
     """逐个非 pass 场景查有效 STATE 豁免，返回全部命中豁免清单。
 
-    ``_env_exemptions_cover`` 与握手豁免回链共用的判定内核
+    与握手豁免回链共用的判定内核
     （code-review 9fc208d8395a：覆盖判定与回链组装走同一循环，防两处
     谓词漂移）：调用前提级二已命中（报告失败全部被裁决 env）——任一非
     pass 场景未命中有效豁免（场景 id+归一化失败签名+定义 hash+时效，
@@ -247,19 +247,6 @@ def _env_exemption_matches(pipeline, spec_name: str, report: dict, entry: dict,
             return []
         matches.append(ex)
     return matches
-
-
-def _env_exemptions_cover(pipeline, spec_name: str, report: dict, entry: dict,
-                          hashes: dict) -> bool:
-    """本轮全部 env 失败场景是否都有有效 STATE 豁免命中（双门同源判定）。
-
-    调用前提：级二已命中（报告失败全部被裁决 env）。判定内核收拢至
-    ``_env_exemption_matches``——全部命中且至少一个豁免对象即覆盖，
-    任一未命中（fail-closed）→ 不覆盖。
-    """
-    return bool(_env_exemption_matches(
-        pipeline, spec_name, report, entry, hashes
-    ))
 
 
 def _escalate_inconclusive_parking(
@@ -3005,7 +2992,7 @@ def _handle_env_exemption_handshake(
 
       0. **spec 级 STATE 豁免（本 SPEC 1.3 主放行通道，唯一生效源）**：
          本轮全部 env 失败场景命中有效豁免（场景 id+归一化失败签名+场景定义
-         hash+时效，``_env_exemptions_cover`` 经 ``find_env_exemption`` 同一
+         hash+时效，``_env_exemption_matches`` 经 ``find_env_exemption`` 同一
          纯函数——与白化门禁同源，消除「握手认可、门禁拒绝」双门矛盾）→
          报告保留豁免回链后返回 False，放行走既有 verified 链。STATE 读失败
          =无豁免（fail-closed，绝不 fail-open 到 verified）。

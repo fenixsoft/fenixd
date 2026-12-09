@@ -294,6 +294,47 @@ class ServingRegistry:
                 )
             return []
 
+    def entries_strict(self) -> list:
+        """当前全部登记项（只读快照）——读取/解析失败原样上抛（可抛错通道）。
+
+        entries() 的可抛错孪生（code-review item 776f6803d7fb）：entries() 按
+        「读失败不制造新失败」纪律把锁获取 OSError 与登记文件读取/解析失败
+        统一降级空表，对 sweep 等消费方正确；但 verification/serving_reclaim
+        的 is_registered_in_servers / is_spec_registered_in_servers 保留判据
+        契约是「无法判定时返回 True（fail-safe）」，降级空表会把读取失败
+        伪装成「未登记」，外层 except 永远看不到失败——宽限期过后仍在写的
+        boot.log 证据会被误删（unlink 后 fd 续写已删 inode）。本通道保留
+        entries() 的锁序（线程锁 → 文件排他锁 → 快照 → finally 释放），仅
+        取消降级：异常上抛由调用方自行落 fail-safe 方向。不改变 entries()
+        对既有调用方的返回语义。
+        """
+        with self._thread_lock:
+            with self._lock() as lf:
+                flock_exclusive(lf)
+                try:
+                    return self._read_unlocked_strict(self.path)
+                finally:
+                    flock_release(lf)
+
+    @staticmethod
+    def _read_unlocked_strict(path: Path) -> list:
+        """_read_unlocked 的可抛错孪生：读/解析失败与非列表顶层上抛。
+
+        文件不存在 → []（登记表惰性创建，缺文件＝空表，非失败，口径同
+        _read_unlocked 的 exists 前置）；其余 OSError、JSON 解析失败
+        （JSONDecodeError/UnicodeDecodeError/RecursionError）原样上抛；
+        顶层非列表视为登记文件损坏，上抛 ValueError。条目过滤口径与
+        _read_unlocked 一致（非 dict 条目剔除）。
+        """
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return []
+        data = json.loads(raw)
+        if not isinstance(data, list):
+            raise ValueError(f"servers.json 顶层非列表: {path}")
+        return [e for e in data if isinstance(e, dict)]
+
 
 # ── 进程存活与收割助手（/proc liveness）──────────────────────────────
 

@@ -31,7 +31,14 @@ from .scenarios import ASSERTIONS_REQUIRING_SELECTOR, WEB_ASSERTION_LAYERS
 # 超时转 TimeoutRegexError（re.error 子类）定向归因、预编译产物随轮询
 # 复用，超时预算/归因文案/预编译口径单源不漂移；regex_safety 零内部
 # 依赖，本文件已依赖 scenarios（其反向依赖 regex_safety），无 import 环。
-from .regex_safety import TimeoutRegex, compile_regex
+# regex_lib/has_nested_quantifier（公共 API 名）供下方 text_match 预检的
+# 「库缺失时嵌套量词高危形态拒绝」兜底复用（与 scenarios/cli 同款口径）。
+from .regex_safety import (
+    TimeoutRegex,
+    compile_regex,
+    has_nested_quantifier,
+    regex_lib,
+)
 
 # 轮询类断言（text_match/attribute_match）timeout/interval 的钳制边界
 # （code-review item e396300682b6）：timeout 上界对齐 element_count/
@@ -1081,6 +1088,31 @@ class AssertionRunner:
         # 「双配置错误归因偏离」场景在当前代码中不存在。
         regex_compiled = None
         if mode == "regex":
+            # regex 第三方库缺失时的回溯安全兜底（code-review item
+            # de86e77d5dfd，与 scenarios url_matches_network_pattern / cli
+            # _match 同款高危形态预检）：库缺失时 TimeoutRegex 退化为 stdlib
+            # re 无超时 search，嵌套量词类病态正则（planner 生成、有幻觉正则
+            # 原语前科）在长元素文本上可指数回溯并同步阻塞验证事件循环——
+            # install.sh/requirements-win32.txt 均未安装 regex 包，标准部署
+            # 即走该回退。故库缺失时预检直接拒绝高危形态，走带 selector 的
+            # 定向失败（fail-closed 可见化，不静默按失配收场）；库可用时
+            # TimeoutRegex 的超时防护已收口，不再拦（宁少拦不误拦）。
+            if regex_lib is None and has_nested_quantifier(expected):
+                return {
+                    "type": "text_match",
+                    "layer": 3,
+                    "selector": selector,
+                    "expected": expected,
+                    "actual": "",
+                    "mode": mode,
+                    "pass": False,
+                    "error": (
+                        f"正则含嵌套量词高危形态（当前环境缺 regex 库、无超时"
+                        f"兜底，灾难性回溯风险），已拒绝执行: {expected!r}；"
+                        f"改写建议：把无上界量词上提为顶层有界重复，如 "
+                        f"(?:\\d{{1,3}}\\.)* → (?:[0-9]{{1,3}}\\.){{0,20}}"
+                    ),
+                }
             regex_compiled, invalid_regex_error = compile_regex(expected)
             if regex_compiled is None:
                 return {

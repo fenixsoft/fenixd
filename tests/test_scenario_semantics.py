@@ -173,6 +173,28 @@ class TestPassDirection:
                      "mode": "contains"}])
         assert prove_scenario_fix([old], [new]).passed
 
+    def test_page_level_assertion_timeout_only_change_neutral(self):
+        # 页面级断言（无 expected/selector）仅改 timeout 等真形态字段 =
+        # neutral，不得经兜底「未归入已知中性形态」误拒
+        old = _web("web-1", [_nav()], [
+            {"type": "no_console_error", "timeout": 5000},
+        ])
+        new = _web("web-1", [_nav()], [
+            {"type": "no_console_error", "timeout": 8000},
+        ])
+        assert prove_scenario_fix([old], [new]).passed
+
+    def test_page_level_assertion_label_only_change_neutral(self):
+        # label 是报告文案注记（Assertion.label「用于报告」），仅其变更 =
+        # neutral，与 note/desc 同口径
+        old = _web("web-1", [_nav()], [
+            {"type": "no_console_error", "label": "控制台无报错"},
+        ])
+        new = _web("web-1", [_nav()], [
+            {"type": "no_console_error", "label": "控制台零报错"},
+        ])
+        assert prove_scenario_fix([old], [new]).passed
+
     def test_added_scenario_is_tighten(self):
         v = prove_scenario_fix([_badge_old()],
                                [_badge_old(),
@@ -289,6 +311,49 @@ class TestRejectDirection:
             "expect_network": {"url_pattern": "re:abc{1,}"},
         }], [])
         assert not prove_scenario_fix([old], [new]).passed
+
+    def test_text_contains_text_rewrite_rejects(self):
+        # text_contains 的 text 是核验文本本体：selector 未变、expected 不
+        # 在场时不得经「仅形态字段变更」中性出口放行改写后的核验文本
+        old = _web("web-1", [_nav()], [
+            {"type": "text_contains", "selector": ".ops-status",
+             "text": "已处理"},
+        ])
+        new = _web("web-1", [_nav()], [
+            {"type": "text_contains", "selector": ".ops-status",
+             "text": "未处理"},
+        ])
+        v = prove_scenario_fix([old], [new])
+        assert not v.passed
+        assert any("text" in e["note"] for e in v.unjustified)
+
+    def test_element_count_count_rewrite_rejects(self):
+        # element_count 的 count（运行时缺省 1，count 优先 expected 兼容）
+        # 是数量检查面本体：改写期望行数即放宽检查，selector 未变也须拒
+        old = _web("web-1", [_nav()], [
+            {"type": "element_count", "selector": "tbody tr", "count": 3},
+        ])
+        new = _web("web-1", [_nav()], [
+            {"type": "element_count", "selector": "tbody tr", "count": 9},
+        ])
+        v = prove_scenario_fix([old], [new])
+        assert not v.passed
+        assert any("count" in e["note"] for e in v.unjustified)
+
+    def test_no_overlap_threshold_rewrite_rejects(self):
+        # no_overlap 的 threshold（运行时缺省 0.2）调高即放宽「多大重叠
+        # 才算失败」的判定面，selector 未变也须拒
+        old = _web("web-1", [_nav()], [
+            {"type": "no_overlap", "selector": ".ops-badge",
+             "threshold": 0.2},
+        ])
+        new = _web("web-1", [_nav()], [
+            {"type": "no_overlap", "selector": ".ops-badge",
+             "threshold": 0.9},
+        ])
+        v = prove_scenario_fix([old], [new])
+        assert not v.passed
+        assert any("threshold" in e["note"] for e in v.unjustified)
 
 
 # ── 3. B1 合规化 carve-out（事故主形态）──────────────────────────────

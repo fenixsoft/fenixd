@@ -1667,7 +1667,22 @@ def _fastlane_reverify_and_converge(pipeline, spec_name, *, run_id, subset_ids,
     # transition 合法性校验，对滞留 testing 无副作用矛盾）。
     # status 缺失（不可观测，如无 status 字段的桩 store）按既有收敛行为放行：
     # 生产 STATE 记录恒带 status，「缺失」不构成门禁拒绝的证据，不据此误回落。
-    _applied_entry = sm.read_one(spec_name) or {}
+    # 回读容错（code-review item 4fb91bf13ff6）：read_one 经 read_all 直读
+    # STATE.md，磁盘 IO/权限异常直接穿出（同仓 infra_classify._safe_read_one
+    # docstring 口径），而本行已越过上方收敛段 try/except——两次 transition
+    # 与 _apply_verified 已成功、spec 已落 verified/done/pushed，异常若冒到
+    # pipeline._apply_bug_found 的 except 会对已收敛 spec 走整轮 bug-found
+    # 处置。与「status 缺失按既有收敛行为放行」同语义：读失败按空条目继续
+    # （不改变已成功的收敛结论），WARNING 留排查线索。
+    try:
+        _applied_entry = sm.read_one(spec_name) or {}
+    except Exception as e:
+        ctx.logger.warning(
+            "pm_engine",
+            f"'{spec_name}' fastlane 收敛回读 STATE 失败"
+            f"（按空条目放行既有收敛结论）: {type(e).__name__}: {e}",
+        )
+        _applied_entry = {}
     _applied_status = str(_applied_entry.get("status", "") or "")
     if _applied_status and _applied_status not in ("verified", "done", "pushed"):
         # 人工介入终态豁免（code-review item 6bb57e5ad08e）：status 非收敛且
@@ -1898,15 +1913,18 @@ def build_fastlane_items(pipeline, spec_name, failed_ids: list,
         # 信任边界，注入 item["file"] 前过 _affected_path_reject_reason，
         # 不合法置空 + WARNING 留痕（file 退化为下方影响面兜底/留空；
         # line 同步清零——行号隶属该被丢弃路径，保留会让影响面兜底文件
-        # 携带错位行号组成伪定位注入 code-fix）。
-        _reject = _affected_path_reject_reason(file)
-        if _reject:
-            pipeline._context.logger.warning(
-                "pm_engine",
-                f"fastlane 行级定位文件不合法已丢弃（{_reject}）: {file}",
-            )
-            file = ""
-            line = None
+        # 携带错位行号组成伪定位注入 code-fix）。judge 未给行级定位时 file
+        # 为空串属常见正常形态，先判空跳过校验（code-review item e4934d4f7e7e）：
+        # 空路径不算「不合法已丢弃」，不打误导排障方向的 WARNING。
+        if file:
+            _reject = _affected_path_reject_reason(file)
+            if _reject:
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"fastlane 行级定位文件不合法已丢弃（{_reject}）: {file}",
+                )
+                file = ""
+                line = None
         description_parts = []
         if not file:
             # 影响面文件与失败场景无位置对应关系（code-review 5084894b255d）：

@@ -1178,22 +1178,39 @@ def _escalate_dedup_resynthesis(
     # pipeline 消费分支据该键改写对账文案（未落盘时不再宣称「已 blocked」，
     # 与 _rejection_closure docstring 的消费侧语义前提判据一致）。
     blocked_persisted = False
+    # applied_out 核对（code-review item f8640e33a2ef，与 legacy
+    # ad803fa72d56 / task_reflow b7a0f425b6bb 同款消费）：update_spec 返回
+    # True 只代表条目存在且部分字段生效——本写与冻结落盘之间存在窗口，条目
+    # 恰被并发冻结时 _apply_updates_entry 剥离 status 写（error 照常落盘）
+    # 而 update_spec 照常返回 True，此刻「已 blocked」宣称与落盘事实解耦
+    # （spec 仍停留 testing/冻结态）。blocked_persisted 改判「返回 True 且
+    # _stripped 不在场」，未生效时按落盘事实分叉留痕并改写 notifier 文案
+    # （下方 blocked_state）。
+    _applied: dict = {}
     try:
-        blocked_persisted = bool(
-            pipeline._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "status": "blocked",
-                    "error": error,
-                },
-            )
+        _update_ok = pipeline._context.state_machine.update_spec(
+            spec_name,
+            {
+                "status": "blocked",
+                "error": error,
+            },
+            applied_out=_applied,
         )
+        blocked_persisted = bool(_update_ok) and "_stripped" not in _applied
         if not blocked_persisted:
-            pipeline._context.logger.error(
-                "pm_engine",
-                f"重合成预算耗尽 blocked 未落盘 '{spec_name}'（SPEC 条目缺失/"
-                f"被并发删除，spec 状态未变更、升级告警照发可人工介入）",
-            )
+            if _update_ok:
+                pipeline._context.logger.error(
+                    "pm_engine",
+                    f"重合成预算耗尽 blocked 未生效 '{spec_name}'（update_spec "
+                    f"返回 True 但 status='blocked' 写被并发冻结剥离，error 已随"
+                    f"更新落盘、spec 状态未变更，升级告警照发可人工介入）",
+                )
+            else:
+                pipeline._context.logger.error(
+                    "pm_engine",
+                    f"重合成预算耗尽 blocked 未落盘 '{spec_name}'（SPEC 条目缺失/"
+                    f"被并发删除，spec 状态未变更、升级告警照发可人工介入）",
+                )
     except Exception as e:
         pipeline._context.logger.error(
             "pm_engine",
@@ -1201,7 +1218,9 @@ def _escalate_dedup_resynthesis(
             f"升级告警照发可人工介入）: {type(e).__name__}: {e}",
         )
     blocked_state = (
-        "已 blocked" if blocked_persisted else "blocked 未落盘（条目缺失/写盘失败）"
+        "已 blocked"
+        if blocked_persisted
+        else "blocked 未落盘（条目缺失/冻结剥离/写盘失败）"
     )
     # 升级通道自身失败不得抛穿裁决流程（与 escalation.py 升级路径的包裹
     # 模式对齐）：blocked 处置已在上方 update_spec 落盘，notifier 抛异常仅记

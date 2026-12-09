@@ -19,7 +19,12 @@ import json
 from itertools import islice
 from pathlib import Path
 
-from .api_assertions import _MISSING, _json_path_match_text, evaluate_json_path
+from .api_assertions import (
+    _MISSING,
+    _json_exact_equal,
+    _json_path_match_text,
+    evaluate_json_path,
+)
 from .regex_safety import compile_regex, has_nested_quantifier
 from .scenarios import CLI_ASSERTION_LAYERS
 
@@ -208,7 +213,8 @@ class CliAssertionRunner:
         exact_strip=False（json_output）：exact 直接结构相等比较——actual 是
             JSON 子树，可为 int/bool/None/list/dict，字符串化会改变语义
             （如 5.0 == 5 成立而 "5.0" != "5"），故不做 str() 也不 strip；
-            bool 与非 bool（含 int）交叉判不等——bool 是 int 子类，
+            bool 与非 bool（含 int）在任意层级交叉判不等（api 侧单源
+            _json_exact_equal，嵌套容器内同样拦截）——bool 是 int 子类，
             True == 1 会被 == 判等，布尔字段 true→1 的类型回归须显式失败，
             不属 5.0 == 5 那类数值等价的有意口径。
         contains/regex：json_text_normalize=False（缺省，output_match /
@@ -230,10 +236,15 @@ class CliAssertionRunner:
             if exact_strip:
                 m = (actual or "").strip() == str(expected).strip()
             else:
-                # bool 交叉拦截：bool 是 int 子类，True == 1 / False == 0 会被
-                # == 判等，布尔语义字段（如 enabled）true→1 的类型回归会被
-                # json_output exact 静默放过——一侧为 bool 另一侧非 bool 即判不等
-                m = actual == expected and isinstance(actual, bool) == isinstance(expected, bool)
+                # bool 交叉拦截走 api 侧单源 _json_exact_equal（递归严格相等，
+                # code-review item eee98ae36d50）：bool 是 int 子类，True == 1 /
+                # False == 0 会被 == 判等，布尔语义字段（如 enabled）true→1 的
+                # 类型回归会被 json_output exact 静默放过——顶层 isinstance 守卫
+                # 只拦两侧同为标量的形态，容器内部仍沿 Python == 递归判等
+                # （{"enabled": true} 与 {"enabled": 1} 判等），故以递归实现
+                # 令任意层级 bool 与非 bool 交叉判不等，与 api 侧 json_path
+                # exact 同一实现防双实现漂移
+                m = _json_exact_equal(actual, expected)
         else:
             # json_output 路径按 api 侧容器序列化口径归一匹配文本（详见
             # docstring）；文本断言路径维持既有 str 兜底不变
@@ -534,6 +545,30 @@ class CliAssertionRunner:
             # 「invalid literal」报错定位不到是哪个边界写错
             raise ValueError(
                 f"min/max 非法，须为整数: min={minimum!r}, max={maximum!r}"
+            )
+        # fail-closed：min/max 同时缺省时 ok_min/ok_max 恒真（下方两行对
+        # None 短路），无论 glob 命中 0 条还是任意条都判 pass——词表对本断言
+        # 只登记 glob 必填（ASSERTION_REQUIRED_FIELDS），glob-only 写法是框架
+        # 可见的无信息假绿断言，与「缺少 glob 字段」的缺参失败口径对齐拒绝
+        # （code-review item a13dd28913b3）
+        if min_n is None and max_n is None:
+            return {
+                "type": "dir_contains",
+                "layer": 1,
+                "glob": glob,
+                "count": count,
+                "pass": False,
+                "error": (
+                    "缺少 min/max 字段（同时缺省时断言恒通过，无信息量）；"
+                    "声明 min（如 min: 1）或 max 以明确裁决边界"
+                ),
+            }
+        # min 非正（<=0）恒真（count 恒 >= 0）与同缺省同型假绿，按
+        # sse_event_count 的正整数下限 fail-closed 口径显式拒绝（max=0 是
+        # 「零命中」合法断言，不在此误伤）
+        if min_n is not None and min_n <= 0:
+            raise ValueError(
+                f"min 非法，须为正整数（min<=0 时下限恒真）: min={minimum!r}"
             )
         ok_min = min_n is None or count >= min_n
         ok_max = max_n is None or count <= max_n

@@ -580,9 +580,20 @@ def reject_repair_claim(pipeline, spec_name, *, verdict_detail: str,
         f"不重入执行，保持当前验证态，按指纹差异定向重修后重新申报"
     )
     try:
-        target._context.state_machine.update_spec(
+        # 返回值核对（与同文件 attach_dispatch_fingerprint 写点口径一致）：
+        # False = 条目缺失/原子写失败——error 未落盘，下轮无法从 error 字段
+        # 读到拒收原因且日志面仅有先前拒收 WARNING、缺「error 未落盘」线索，
+        # 降级 WARNING 如实留痕；不改拒收完成语义（不阻断）。
+        error_written = target._context.state_machine.update_spec(
             spec_name, {"error": error_text}
         )
+        if not error_written:
+            target._context.logger.warning(
+                "pm_engine",
+                f"指纹门拒收 error 留痕写盘失败 '{spec_name}'：update_spec "
+                "返回 False（条目缺失/原子写失败）— rejected 记账已落、"
+                "error 未落盘，拒收原因下轮不可从 error 字段回传",
+            )
     except Exception as e:  # noqa: BLE001
         try:
             target._context.logger.warning(

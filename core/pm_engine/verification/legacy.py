@@ -776,10 +776,18 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
             )
             # cur 读取与本 update_spec 之间存在 TOCTOU 窗口：窗口内
             # spec 被并发拨回/冻结时，本次 error 覆写会抹掉冻结标记性
-            # error（本文件多处注释承认的同款事故风险）→ 与其余写点
-            # 同款，复核收敛于 _discard_if_not_testing（code-review
-            # item f18ca78e5203——此前全文件唯一未复核写点）。
-            if _discard_if_not_testing(pipeline, spec_name, result, "bug-found"):
+            # error（本文件多处注释承认的同款事故风险）。复核不收敛于
+            # _discard_if_not_testing（code-review item f18ca78e5203
+            # 曾采用）：其判据是「status != testing 即丢弃」，对本分支
+            # （cur=ready/implementing）恒真——error 写点不可达，且
+            # DEBUG 会把「重实现在飞」误标成 stale 丢弃（code-review
+            # item 90ae0f38dd5c）。改为定向复核（f18ca78e5203 原始意图
+            # 保留）：重读 status，仅当仍为原 cur 时才写 error 留痕，
+            # 漂移即放弃覆写，处置结论（跳过派生、return False）不变。
+            _now = (pipeline._context.state_machine.read_one(spec_name) or {}).get(
+                "status", ""
+            )
+            if _now != cur:
                 return False
             # 返回值核对（code-review item 68e657c999fe，与同文件其余写点
             # 46a958493b68 口径一致）：False = 条目缺失/原子写失败——如实

@@ -667,6 +667,18 @@ class CliRunner(VerifyRunner):
                 await asyncio.wait_for(proc.wait(), timeout=5)
             except Exception:
                 pass
+            # 非超时异常路径 reader 任务收口（item e36ebe42a3ae）：gather 单路
+            # 抛异常只向上传播、不取消另一路（仅 gather 自身被取消才连带取消
+            # 子任务），不收口则另一路 _read_capped 仍持 StreamReader 在读，
+            # 与下方 _drain_after_kill 并发读同一流——残余证据被拆两处（join
+            # 快照之后读者 append 的字节进不了结果），未取消任务的异常也可能
+            # 无人取回。超时路径 wait_for 取消 _collect 连带取消 gather 子任务，
+            # 无此问题。逐个 cancel 后以 return_exceptions=True 收尾：已完成
+            # 任务 cancel 是无害 no-op，CancelledError 随 return_exceptions
+            # 归入结果列表不外穿；保证证据回收前同一 StreamReader 无并发读者
+            for reader in readers:
+                reader.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
             stdout_b = b"".join(stdout_chunks) + await self._drain_after_kill(
                 proc.stdout
             )
