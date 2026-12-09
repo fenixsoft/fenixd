@@ -106,10 +106,15 @@ def is_registered_in_servers(wt_path: Path, project_root: Path) -> bool:
     两侧均 Path.resolve() 后全等匹配。worktree 为空串的登记项不参与匹配
     （serving_registry.register 未传 wt_path 时写空串）。
     无法判定时返回 True（fail-safe）。
+
+    code-review item 776f6803d7fb：entries() 对锁获取 OSError 与登记文件
+    读取/解析失败统一降级空表（登记制「读失败不制造新失败」纪律），读取
+    失败会被伪装成「未登记」，本判据声明的 fail-safe 永远不触发——改走
+    entries_strict()（可抛错孪生），失败原样上穿由下方 except 落 True。
     """
     try:
         resolved = wt_path.resolve()
-        for entry in ServingRegistry(project_root, logger=None).entries():
+        for entry in ServingRegistry(project_root, logger=None).entries_strict():
             registered_path = entry.get("worktree", "")
             if not registered_path:
                 continue
@@ -211,9 +216,13 @@ def is_spec_registered_in_servers(spec: str, project_root: Path) -> bool:
     spec 已归档且 boot.log 静默超宽限期时仍存活实例的证据日志会被
     unlink——fd 继续写已删 inode，证据不可再读）。
     无法判定时返回 True（fail-safe）。
+
+    code-review item 776f6803d7fb：同 is_registered_in_servers，读取走
+    entries_strict() 可抛错通道（entries() 的降级空表会把读取/解析失败
+    伪装成「未登记」，fail-safe 形同虚设），失败上穿由下方 except 落 True。
     """
     try:
-        for entry in ServingRegistry(project_root, logger=None).entries():
+        for entry in ServingRegistry(project_root, logger=None).entries_strict():
             registered_path = entry.get("worktree", "")
             if not registered_path:
                 # 空串 worktree 形态：spec 全等且登记 pid 仍存活 → 命中保留
