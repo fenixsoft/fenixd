@@ -120,10 +120,23 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
     if not isinstance(spec, str) or not _SPEC_NAME_RE.match(spec):
         return None
     active = Path(project_root) / "spec" / "changes" / spec
-    if active.is_dir():
-        return active
+    try:
+        if active.is_dir():
+            return active
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182）：pathlib 的 is_dir/exists
+        # 只吞存在性 errno（ENOENT/ENOTDIR 等），EACCES/EIO（权限收紧、挂载
+        # 抖动）会上抛击穿读侧 fail-open 契约——count_scenarios 对本函数的
+        # 调用位于其自身 try 块之外，summary 摘要链无自兜底。探测失败按
+        # 「无命中」降级，落归档回退（口径同 _archive_dir_entries 的 iterdir
+        # 失败退空表）。
+        pass
     archive_root = Path(project_root) / "spec" / "archive"
-    if not archive_root.is_dir():
+    try:
+        if not archive_root.is_dir():
+            return None
+    except OSError:
+        # 同上守卫（item 986e87b0f182）：归档根探测失败等价无归档命中
         return None
     # 归档根清单走签名失效 memo（模块头注释）：签名未变零 iterdir，不再
     # 每 spec 全量扫描归档根。遍历失败（IO/权限等）等价无归档命中，与
@@ -139,7 +152,11 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
     # 只依赖助手名册：spec 名自带日期前缀的极端形态会被日期分支吞掉登记，
     # 直构通道不漏；与名册重复登记无害（取用 sorted 取最大）。
     tombstone = archive_root / spec
-    extra = [tombstone] if tombstone.is_dir() else []
+    try:
+        extra = [tombstone] if tombstone.is_dir() else []
+    except OSError:
+        # 同上守卫（item 986e87b0f182）：墓碑探测失败按无墓碑降级
+        extra = []
     if not pairs and not extra:
         return None
     # exact 优先 + sorted 兜底的取用单源 _latest_candidate（全等目录名优先
@@ -215,8 +232,15 @@ def read_spec_title(project_root, spec_name, archive_dirs: dict | None = None) -
     if spec_name is None:
         return None
     active = Path(project_root) / "spec" / "changes" / spec_name
-    if active.is_dir():
-        return _read_title_file(active / ".spec.yaml")
+    try:
+        if active.is_dir():
+            return _read_title_file(active / ".spec.yaml")
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182）：EACCES/EIO 等非存在性
+        # errno 上抛会击穿 docstring 明言的「读侧容错一律返回 None」契约，
+        # 探测失败按无命中降级返回 None（_read_title_file 自身读侧容错，
+        # 正常不外抛）。
+        return None
     if archive_dirs is not None:
         arc = archive_dirs.get(spec_name)
         if arc is None:
@@ -541,7 +565,13 @@ def _load_planned_scenarios(project_root, spec_name) -> "list | None":
     if spec_name is None:
         return None
     pf = Path(project_root) / ".fenix" / "verify-progress" / spec_name / "test_scenarios.json"
-    if not pf.exists():
+    try:
+        if not pf.exists():
+            return None
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182）：exists 的非存在性 errno
+        # （EACCES/EIO）上抛会击穿 fail-open（出题进度纯展示信号，任何解析
+        # 异常不阻断摘要），探测失败按缺失降级返回 None。
         return None
     try:
         data = json.loads(pf.read_text(encoding="utf-8"))

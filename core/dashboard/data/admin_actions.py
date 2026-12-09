@@ -3285,6 +3285,17 @@ def _exec_revise_scenario_reverify(project_root, spec: str, note: str = "") -> d
                 restore[SCENARIO_REVISION_COUNT_FIELD] = cleared[
                     SCENARIO_REVISION_COUNT_FIELD]
             for k in _RETRY_COUNTER_RESETS:
+                if k == SCENARIO_REVISION_PENDING_FIELD:
+                    # 修订重验旗标单独判残留（code-review item a24da2f2c5bd）：
+                    # 步骤 6 在 _RETRY_COUNTER_RESETS 清 False 基础上覆盖置
+                    # True（_mutate_revision_bookkeeping 顺序敏感覆盖），残留
+                    # 判据须按步骤 6 实际写入值 True 匹配——沿用复位默认值
+                    # False 判等，True != False 恒不匹配，旗标滞留 True 不还
+                    # 原（下次升级被误判修订 re-entry 追加重验轮）；并发写者
+                    # 已清旗标（False）时反被误判残留覆写回 cleared 陈旧值。
+                    if fresh.get(k) is True:
+                        restore[k] = cleared[k]
+                    continue
                 if fresh.get(k) == _RETRY_COUNTER_RESETS[k]:
                     restore[k] = cleared[k]
             if fresh.get("frozen") is False:
