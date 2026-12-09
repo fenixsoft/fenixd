@@ -215,6 +215,27 @@ def _recommendation_text(rec) -> str:
     return text
 
 
+def _resolve_via_registry(cid: str, rec: dict) -> tuple:
+    """注册表单源复核解析（extract_recommended_choice 单/多选项两路径共用）。
+
+    抽取自原先单选项捷径与多选项唯一正向命中路径各自内联的同一段
+    「import resolve_choice → 解析 → 异常归不明确 / 拒绝归不明确」复核块
+    （code-review item 3479ad3fc515）：后续调整拒绝口径（如新增
+    signal_type 校验面）只改本助手一处，两路径不再同步漂移。行为与原
+    两块逐字等价：返回 ``(resolved, reason)``，解析异常/拒绝时 resolved
+    为 None 且 reason 为不明确原因文案，命中时 reason 为空串。
+    """
+    try:
+        from core.dashboard.data.adjudication_choices import resolve_choice
+
+        resolved, reason = resolve_choice(cid, str(rec.get("signal_type") or ""))
+    except Exception as e:  # noqa: BLE001 — 注册表不可用按不明确处理（fail-safe）
+        return None, f"注册表解析异常（{e}）"
+    if resolved is None:
+        return None, f"注册表解析拒绝（{reason}）"
+    return resolved, ""
+
+
 def extract_recommended_choice(rec) -> tuple:
     """告警记录 → ``(choice_id, 注册表解析选项, 跳过原因)``。
 
@@ -253,15 +274,9 @@ def extract_recommended_choice(rec) -> tuple:
         return None, None, "告警 choices 快照为空"
     if len(entries) == 1:
         cid = entries[0]
-        try:
-            from core.dashboard.data.adjudication_choices import resolve_choice
-
-            resolved, reason = resolve_choice(
-                cid, str(rec.get("signal_type") or ""))
-        except Exception as e:  # noqa: BLE001 — 注册表不可用按不明确处理（fail-safe）
-            return None, None, f"注册表解析异常（{e}）"
+        resolved, reason = _resolve_via_registry(cid, rec)
         if resolved is None:
-            return None, None, f"注册表解析拒绝（{reason}）"
+            return None, None, reason
         return cid, resolved, ""
     text = _recommendation_text(rec)
     if not text:
@@ -272,14 +287,9 @@ def extract_recommended_choice(rec) -> tuple:
     if len(positive) > 1:
         return None, None, f"推荐文本正向提及多个选项（{'/'.join(positive)}），判歧义"
     cid = positive[0]
-    try:
-        from core.dashboard.data.adjudication_choices import resolve_choice
-
-        resolved, reason = resolve_choice(cid, str(rec.get("signal_type") or ""))
-    except Exception as e:  # noqa: BLE001 — 注册表不可用按不明确处理（fail-safe）
-        return None, None, f"注册表解析异常（{e}）"
+    resolved, reason = _resolve_via_registry(cid, rec)
     if resolved is None:
-        return None, None, f"注册表解析拒绝（{reason}）"
+        return None, None, reason
     return cid, resolved, ""
 
 

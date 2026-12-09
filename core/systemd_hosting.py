@@ -236,31 +236,46 @@ def apply_path_baseline(env: dict) -> tuple:
     return healed, missing
 
 
-def resolve_baseline_home(env: dict | None = None) -> str | None:
+def resolve_baseline_home(env: dict | None = None,
+                          config: "dict | None" = None) -> "str | None":
     """HOME 基线取值（fix-push-credential-env-and-retry-rearm 3.1）。
 
     经 ``core.git_env.resolve_git_env`` 单源解析（env → pwd → 配置三级序），
     与推送子进程 env 注入共用同一判定，防承载层与运行时双源漂移。env 缺省
-    取当前进程 environ。三级皆空返回 None（调用方不注入、不写保底值）。
+    取当前进程 environ。``config`` 缺省 None＝跳过配置级（两级解析）；调用方
+    有项目根上下文时传 ``ConfigLoader.resolve_config(project_root)`` 解析结果
+    启用第三级 ``pm.push.credential_home`` 配置覆盖（code-review item
+    fa2a996fcd70——此前恒以 config=None 调用，docstring 声称的三级序配置级
+    永不生效、承诺与实现双口径）。三级皆空返回 None（调用方不注入、不写
+    保底值）。
     """
     from core.git_env import resolve_git_env
 
-    return resolve_git_env(None, env=env if env is not None else None).resolved_home
+    return resolve_git_env(
+        config, env=env if env is not None else None
+    ).resolved_home
 
 
-def apply_home_baseline(env: dict) -> tuple:
+def apply_home_baseline(env: dict, config: "dict | None" = None) -> tuple:
     """env dict 的 HOME 基线补齐，返回 ``( healed dict, 补齐的 HOME 值或 None )``。
 
     fix-push-credential-env-and-retry-rearm 3.1（与 apply_path_baseline
     并列新增，PATH 产物逐字节不变）：捕获源 env 缺失或为空 HOME 时以
     ``resolve_baseline_home`` 单源补 ``HOME=<resolved>``；已含非空 HOME 时
-    原值原样返回（补齐值为 None，产物与无此机制时逐字节一致）。三级解析
+    原值原样返回（补齐值为 None，产物与无此机制时逐字节一致）。``config``
+    透传 ``resolve_baseline_home`` 启用配置级（item fa2a996fcd70）。三级解析
     全空时不注入（行为回退现状，补齐值为 None），由启动自检就该状态告警。
     """
     home = env.get("HOME")
     if isinstance(home, str) and home.strip():
         return env, None
-    resolved = resolve_baseline_home(env)
+    if config is not None:
+        resolved = resolve_baseline_home(env, config=config)
+    else:
+        # config 未提供：保持既有单参调用形态——本函数的测试缝以
+        # ``lambda e=None`` 形态替身 resolve_baseline_home
+        # （test_systemd_env_path_hygiene.py），双参调用会顶穿替身签名。
+        resolved = resolve_baseline_home(env)
     if not resolved:
         return env, None
     healed = dict(env)
@@ -412,6 +427,13 @@ def _atomic_write_file(text: str, target: Path, mode: int, err_label: str) -> Pa
         try:
             f = os.fdopen(tmp_fd, "w", encoding="utf-8")
             f.write(text)
+            # fsync 临时文件（code-review item a0f661cf48ef，对齐
+            # fs_utils.atomic_write_text 的持久化纪律）：flush 只保证内容进入
+            # page cache，未 fsync 则整机断电/内核崩溃后写成功返回也可能回退
+            # 旧内容或留下零长新文件——EnvironmentFile 承载网关密钥与
+            # PATH/HOME 基线、unit 是托管链唯一入口，不允许掉电丢文件。
+            f.flush()
+            os.fsync(f.fileno())
         finally:
             if f is not None:
                 f.close()
@@ -422,6 +444,14 @@ def _atomic_write_file(text: str, target: Path, mode: int, err_label: str) -> Pa
                     pass
         os.chmod(tmp, mode)
         os.replace(tmp, target)
+        # rename 后 fsync 父目录（code-review item a0f661cf48ef，同
+        # fs_utils.atomic_write_text / fsync_parent_dir 纪律）：fsync 临时文件
+        # 只保证内容持久，replace 的目录项变更须 fsync 父目录才在断电后有
+        # 持久化保证。尽力而为——fsync_parent_dir 内部对不支持/失败的文件
+        # 系统静默容错（与 chmod 同为附属纪律），失败不改变写入成功终态。
+        from core.fs_utils import fsync_parent_dir
+
+        fsync_parent_dir(target)
     except (OSError, ValueError) as e:
         raise SystemdHostingError(err_label.format(target=target, e=e)) from e
     finally:
@@ -453,7 +483,8 @@ def write_env_file(text: str, target: Path) -> Path:
     return _atomic_write_file(text, target, 0o600, err_label)
 
 
-def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=None) -> dict:
+def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=None,
+                          project_root=None) -> dict:
     """从在跑进程捕获 env → denylist 过滤 → PATH/HOME 基线 → 写 0600 候选稿。
 
     返回过滤后的键集（供 migrate 预演打印摘要；PATH 已含基线并集，HOME
@@ -465,6 +496,12 @@ def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=
     目录清单与原因」；完整 PATH 产物逐字节不变。``path_report`` 传 list 时
     收集实际追加目录（migrate 摘要 3.3「完整」/「补齐 <清单>」结论行的
     判定单源）。
+
+    ``project_root``（code-review item fa2a996fcd70）：传项目根时经
+    ``ConfigLoader.resolve_config`` 解析有效配置启用 HOME 三级解析的配置级
+    （``pm.push.credential_home``，与推送子进程 env 注入同参）——捕获 env
+    无 HOME 且无 passwd 条目的容器/uid 形态下候选稿也能落到配置保底；
+    未传（缺省）保持 env → pwd 两级解析，既有调用形态行为不变。
 
     HOME 卫生（fix-push-credential-env-and-retry-rearm 3.1）：捕获源 env
     缺失 HOME 时以解析器单源补齐并留痕；已含 HOME 时产物逐字节不变。
@@ -481,7 +518,18 @@ def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=
     healed, appended = apply_path_baseline(filtered)
     if path_report is not None:
         path_report.extend(appended)
-    healed, home_added = apply_home_baseline(healed)
+    home_config = None
+    if project_root is not None:
+        # 配置级解析失败回退两级解析（fail-open，与 git_env._resolve_home
+        # 级内容错口径一致）；resolve_config 自带「解析失败不阻断」降级，
+        # 此处兜底只防未预期异常顶穿捕获主路径。
+        try:
+            from core.config import ConfigLoader
+
+            home_config = ConfigLoader.resolve_config(project_root)
+        except Exception:  # noqa: BLE001 — 配置解析失败按两级解析收场
+            home_config = None
+    healed, home_added = apply_home_baseline(healed, config=home_config)
     if home_report is not None:
         home_report.extend([home_added] if home_added else [])
     write_env_file(
@@ -568,9 +616,19 @@ def render_project_unit(root, python_executable: str | None = None) -> str:
     # 保底 PATH 被截断为首段目录片段而静默失效（code-review item d48e60fc2dc9）。
     _validate_unit_path(fallback_path, "PATH 保底值")
     # HOME 保底（fix-push-credential-env-and-retry-rearm 3.1）：经解析器单源
-    # 取值（env → pwd → 配置三级序）；三级皆空时不写保底行（无值可写，
-    # fail-open 回退现状），由启动自检就该状态告警。
-    resolved_home = resolve_baseline_home()
+    # 取值（env → pwd → 配置三级序）——配置级经项目根解析有效配置启用
+    # （code-review item fa2a996fcd70：此前恒以 config=None 调用，三级序的
+    # 第三级 pm.push.credential_home 永不生效、与 docstring 承诺双口径；
+    # resolve_config 与 state_machine 载体重建先例同参，用户级+项目级深合并）。
+    # 三级皆空时不写保底行（无值可写，fail-open 回退现状），由启动自检就
+    # 该状态告警。
+    try:
+        from core.config import ConfigLoader
+
+        home_config = ConfigLoader.resolve_config(proot)
+    except Exception:  # noqa: BLE001 — 配置解析失败回退两级解析（级内 fail-open 同 git_env 口径）
+        home_config = None
+    resolved_home = resolve_baseline_home(config=home_config)
     home_block = ""
     if resolved_home:
         # HOME 插值位与项目根/解释器同防线（code-review item 999ae142018c 与

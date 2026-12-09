@@ -167,6 +167,24 @@ MAX_RESCHEDULE = 2
 # 重派仍零有效行按 admin 升级信号收场，MUST NOT 无限重派（重派风暴防线）。
 CODE_REVIEW_EMPTY_PRODUCT_REDISPATCH_MAX = 1
 
+# code-review 台账 96b18b22c66c：error_salvage/重启类 writeoff 锚续审环的
+# 派发轮次上限。coverage_gap 锚在写入侧自带 attempts 收口（core/agent_runner/
+# maintenance_runs._maintain_coverage_gap_anchor 先例：重派收尾递增 attempts、
+# 达 CODE_REVIEW_COVERAGE_GAP_MAX_RESUME 清锚并升级告警），而 error/读取失败/
+# 落账异常抢救与重启旗标锚写入侧不带 attempts、不设上限——续审 run 反复零落
+# 账失败（429 打死、零产物硬门拦截等锚不被抢救重写的形态）时锚恒在册，锚
+# 续审每巡检周期（缺省 5 分钟）重派一次完整剩余清单审查 run，无界烧钱。
+# 比照 coverage_gap 先例以锚上 attempts 计数封顶（计数位置对齐先例的锚字段
+# 承载；写入侧收口在 run 收尾、消费侧派发前递增），达限清锚并发升级告警，
+# 续审环与三通道止损口径一致、失败形态下有界收敛。模块常量不入 config
+# （对齐本层既有做法，规避「新增配置项必须带 Dashboard UI」约束）。
+CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME = 2
+# 达限升级告警的 signal_type（append_if_absent 按锚 run 去重，形态对齐
+# maintenance_runs 的 CODE_REVIEW_COVERAGE_GAP_UNRESOLVED_SIGNAL 先例）。
+CODE_REVIEW_WRITEOFF_RESUME_UNRESOLVED_SIGNAL = (
+    "code_review_writeoff_resume_unresolved"
+)
+
 # admin-signal-consolidation D2：悬置强制升级的信号族（blocked_stuck + ENV 阻塞族）。
 # 悬置类信号 = spec 保持 blocked 状态过久、自动处置通道已被冷却压制——此时
 # 强制升级真人（突破 latest_signal 冷却）。其他信号类型（stuck/flapping/
@@ -2995,6 +3013,28 @@ class AdminMonitor:
                 _anchor = {}
             _anchor_run = str(_anchor.get("run_id") or "")
             if _anchor_run:
+                # 零产物止损升级标记复核（code-review 台账 96b18b22c66c，与
+                # 锚续审扫描同闸）：coverage_gap 锚除外（其续审轮次自带写入
+                # 侧 attempts 收口）。命中即本轮不派——同日防重照写（当日不
+                # 重试，对齐下方空剩余分支口径），锚保持原样由人工核查收场。
+                if (str(_anchor.get("reason") or "") != "coverage_gap"
+                        and getattr(
+                            self, "_code_review_redispatch_escalated", False)):
+                    with self._code_review_lock:
+                        self._code_review_in_flight = False
+                    save_code_review_state(self.project_root, local_today_str())
+                    self.logger.warning(
+                        "admin_monitor",
+                        f"code-review: 锚驱动续审跳过——零产物升级信号已发出，"
+                        f"续审通道不再自动重派（锚 run {_anchor_run}，按既有"
+                        f"失败路径收场；防重照写，当日不再自动派发）",
+                    )
+                    return {
+                        "triggered": True,
+                        "ok": True,
+                        "reason": "writeoff_resume_escalated",
+                        "date": local_today_str(),
+                    }
                 # 剃余骨架经共享方法单源（item 0f189197ba98）；失败回退全量
                 # 清单（宁锁勿白洗：redispatch_of 仍标注——收尾守卫按原
                 # manifest 判覆盖，对齐 429 车道剃余失败回退口径）。
@@ -3021,6 +3061,19 @@ class AdminMonitor:
                         "triggered": True,
                         "ok": True,
                         "reason": "writeoff_resume_no_remaining",
+                        "date": local_today_str(),
+                    }
+                # 锚上 attempts 配额（code-review 台账 96b18b22c66c，与锚续审
+                # 扫描同款）：达限清锚并升级告警、本轮不派。防重不写——锚已
+                # 清，本检查点下一次评估即普通全仓常规周期（「下一个常规审查
+                # 周期兜底」口径）。
+                if not self._claim_writeoff_resume_dispatch(_anchor_run):
+                    with self._code_review_lock:
+                        self._code_review_in_flight = False
+                    return {
+                        "triggered": True,
+                        "ok": False,
+                        "reason": "writeoff_resume_attempts_exhausted",
                         "date": local_today_str(),
                     }
                 # 结构化续审日志（evo-review-night-window-resume-hardening
@@ -3379,7 +3432,11 @@ class AdminMonitor:
           的常规派发仍由每日检查点承担，本方法不重复其职责）。
         - 续审 run 自身再失败（429/停滞/零产物）时锚保持或由抢救重写，
           下一 tick 单飞闸空出后本扫描自然重入——周期节拍即天然重试环，
-          意图转发（429/stall/empty）与每日路径同语义保留。
+          意图转发（429/stall/empty）与每日路径同语义保留。重试环有止损
+          封顶（code-review 台账 96b18b22c66c）：零产物升级标记在册即整轮
+          跳过（coverage_gap 锚除外——其续审轮次自带写入侧 attempts 收口）；
+          error/重启类锚按锚上 attempts 配额派发，达
+          CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME 清锚并升级告警。
 
         返回调度结果 dict（供测试断言；巡检本身不消费返回值）。
         """
@@ -3404,6 +3461,39 @@ class AdminMonitor:
         anchor_run = str(anchor.get("run_id") or "")
         if not anchor_run:
             return {"triggered": False, "reason": "no_anchor"}
+
+        # 零产物止损升级标记复核（code-review 台账 96b18b22c66c）：429/stall/
+        # empty 三通道派发前均复核 _code_review_redispatch_escalated，锚续审
+        # 环此前缺位——续审 run 反复零落账失败（锚不被抢救重写、覆盖零增长、
+        # 收尾覆盖守卫不清锚的形态）时锚恒在册，本扫描每巡检周期重派一次
+        # 完整剩余清单审查 run，与零产物止损「自动重派已停止，须人工核查」
+        # 的语义直接矛盾。coverage_gap 锚不在本闸范围（其续审轮次自带写入侧
+        # attempts 收口、达限清锚升级，见 _claim_writeoff_resume_dispatch；
+        # 若拦下会让该锚悬置且其收敛升级永不触发）。
+        if str(anchor.get("reason") or "") != "coverage_gap" and getattr(
+            self, "_code_review_redispatch_escalated", False
+        ):
+            memo = getattr(self, "_writeoff_resume_escalated_quiet_runids", None)
+            if memo is None:
+                memo = self._writeoff_resume_escalated_quiet_runids = set()
+            # 容量封顶（同上方 _writeoff_resume_quiet_runids 的姊妹 memo
+            # 口径）：本集合只防同锚逐轮 WARNING 刷屏，超限整体清空即可
+            # （最多多打一条，无正确性影响）。
+            if len(memo) > DAEMON_ERROR_FP_MEMORY_LIMIT:
+                memo.clear()
+            if anchor_run not in memo:
+                memo.add(anchor_run)
+                self.logger.warning(
+                    "admin_monitor",
+                    f"code-review 锚续审跳过：零产物升级信号已发出，续审通道"
+                    f"不再自动重派（锚 run {anchor_run}，按既有失败路径收场，"
+                    f"须人工核查后清锚或手动重派）",
+                )
+            return {
+                "triggered": False,
+                "reason": "writeoff_resume_escalated",
+                "resume_of": anchor_run,
+            }
 
         # 夜窗顺延（保留闸）：预计在飞区间与任一夜间静默窗相交即本轮不派
         # ——与每日检查点同一判定单源，命中留痕文案一致。
@@ -3482,6 +3572,20 @@ class AdminMonitor:
                     "resume_of": anchor_run,
                 }
 
+            # 锚上 attempts 配额（code-review 台账 96b18b22c66c）：error 抢救/
+            # 读取失败/落账异常/重启旗标类锚写入侧不带 attempts、不设上限
+            # ——派发前消费侧计数（对齐 coverage_gap 先例的锚上 attempts 语义），
+            # 达 CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME 清锚并升级告警、本轮
+            # 不派，失败形态下续审环有界收敛。
+            if not self._claim_writeoff_resume_dispatch(anchor_run):
+                with self._code_review_lock:
+                    self._code_review_in_flight = False
+                return {
+                    "triggered": False,
+                    "reason": "writeoff_resume_attempts_exhausted",
+                    "resume_of": anchor_run,
+                }
+
             # 结构化续审日志（与每日锚路径同键 reason=writeoff_resume，检索
             # 对账一致）——骨架经共享方法单源（item 0f189197ba98）。
             self._log_writeoff_resume_dispatch(
@@ -3537,6 +3641,139 @@ class AdminMonitor:
                 f"code-review 锚续审异常（单飞标志已复位）: {e}",
             )
             return {"triggered": True, "ok": False, "reason": f"exception: {e}"}
+
+    def _claim_writeoff_resume_dispatch(self, anchor_run: str) -> bool:
+        """error_salvage/重启类 writeoff 锚续审派发前的 attempts 配额判定与递增。
+
+        coverage_gap 锚自带写入侧收口（core.agent_runner.maintenance_runs.
+        _maintain_coverage_gap_anchor：重派 run 收尾递增 attempts、达
+        CODE_REVIEW_COVERAGE_GAP_MAX_RESUME 清锚并升级告警），不经本消费侧
+        配额，恒放行。其余 reason 锚（error_salvage / read_failure_salvage /
+        upsert_failure_salvage / restart_checkpoint——写入侧均不带 attempts、
+        不设上限，code-review 台账 96b18b22c66c）在派发前于锚上递增 attempts
+        （覆盖写原子落盘，计数承载位置对齐 coverage_gap 先例的锚字段），达
+        ``CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME`` 清锚并发升级告警
+        （``_escalate_writeoff_resume_unresolved``）——续审 run 反复零落账失败
+        （锚不被抢救重写）时续审环有界收敛，与 coverage_gap 先例及
+        429/stall/empty 三通道止损口径一致。
+
+        锚换写世代即计数清零（抢救重写新锚不带 attempts）：计数只封顶
+        「零进展重派」——续审轮落了部分覆盖会被抢救重写为新锚，链条有进展
+        不受旧计数压制。锚读取失败放行（fail-open：配额记账失效不阻断续审，
+        宁多派一轮也不把审查链路锁死）。返回 True＝允许派发（达限以外场景，
+        attempts 已按需递增落盘）；False＝达限（锚已清、升级告警已落，调用方
+        MUST NOT 派发）。单飞复位与防重状态由调用方自理（两调用点侧效应口径
+        不同）。
+        """
+        from core.code_review import (
+            clear_pending_writeoff,
+            read_pending_writeoff,
+            write_pending_writeoff,
+        )
+
+        try:
+            anchor = read_pending_writeoff(self.project_root) or {}
+        except Exception:  # noqa: BLE001 — 锚读取失败放行（fail-open）
+            return True
+        if str(anchor.get("reason") or "") == "coverage_gap":
+            return True
+        if str(anchor.get("run_id") or "") != anchor_run:
+            # 锚已被换写/清除（与调用方取到的锚不同代）：不计数不拦截，本轮
+            # 按调用方既有决策派发（redispatch_of 指向的链根覆盖对账仍由收尾
+            # 守卫按锚 run manifest 判定）。
+            return True
+        try:
+            attempts = int(anchor.get("attempts", 0))
+        except (TypeError, ValueError):
+            attempts = 0
+        if attempts >= CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME:
+            try:
+                clear_pending_writeoff(self.project_root)
+            except Exception as e:  # noqa: BLE001 — 清锚失败只留痕不改判定
+                self.logger.error(
+                    "admin_monitor",
+                    f"code-review 锚续审达上限清锚失败（锚 run {anchor_run}）"
+                    f": {e}",
+                )
+            self._escalate_writeoff_resume_unresolved(anchor_run, attempts)
+            self.logger.warning(
+                "admin_monitor",
+                f"code-review 锚续审连续 {attempts} 轮派发未收敛，达上限 "
+                f"{CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME}，已清锚停止自动"
+                f"续审（锚 run {anchor_run}，等待下一个常规审查周期或人工补齐）",
+            )
+            return False
+        anchor["attempts"] = attempts + 1
+        anchor["at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            write_pending_writeoff(self.project_root, anchor)
+        except Exception as e:  # noqa: BLE001 — 记账失败放行（fail-open）
+            self.logger.warning(
+                "admin_monitor",
+                f"code-review 锚续审 attempts 记账失败（锚 run {anchor_run}）"
+                f": {e}",
+            )
+        return True
+
+    def _escalate_writeoff_resume_unresolved(self, anchor_run: str,
+                                             attempts: int) -> None:
+        """error_salvage/重启类锚续审达上限的升级告警（code-review 台账
+        96b18b22c66c）。
+
+        对齐 maintenance_runs._emit_review_coverage_gap_unresolved_alert 先例
+        （kind=ESCALATION、``append_if_absent`` 按锚 run 去重）：清锚是停止
+        自动续审的收口，本告警把「需要人工兜底」的终局外露。写盘异常只
+        WARNING 留痕（fail-open，不改变清锚动作）。
+        """
+        dedup_key = (
+            f"{CODE_REVIEW_WRITEOFF_RESUME_UNRESOLVED_SIGNAL}:{anchor_run}"
+        )
+
+        def _inflight(rec: dict) -> bool:
+            return (
+                rec.get("kind") == ESCALATION
+                and rec.get("signal_type")
+                == CODE_REVIEW_WRITEOFF_RESUME_UNRESOLVED_SIGNAL
+                and rec.get("dedup_key") == dedup_key
+                and not rec.get("handled")
+            )
+
+        try:
+            self.store.append_if_absent(
+                {
+                    "kind": ESCALATION,
+                    "signal_type": CODE_REVIEW_WRITEOFF_RESUME_UNRESOLVED_SIGNAL,
+                    "dedup_key": dedup_key,
+                    "spec": None,
+                    "severity": "critical",
+                    "description": (
+                        f"code-review 锚续审连续 {attempts} 轮派发未收敛（锚 "
+                        f"run {anchor_run}）——已清锚停止自动续审，等待下一个"
+                        f"常规审查周期或人工补齐"
+                    ),
+                    "evidence": (
+                        f"项目名={self.project_root.name}; "
+                        f"run_id={anchor_run}; attempts={attempts}; "
+                        f"dedup_key={dedup_key}"
+                    ),
+                    "action_taken": (
+                        "清除 pending-writeoff 锚，锚续审扫描自然空转"
+                        "（消费侧派发前 attempts 配额收口，对齐 coverage_gap "
+                        "达限清锚先例）"
+                    ),
+                    "recommended_action": (
+                        "人工核查锚链剩余清单的续审失败成因（429 打死/零产物"
+                        "硬门拦截等），必要时手动触发全仓审查"
+                    ),
+                },
+                _inflight,
+            )
+        except Exception as e:  # noqa: BLE001 — 告警 fail-open，不影响清锚收口
+            self.logger.warning(
+                "admin_monitor",
+                f"code-review 锚续审未收敛升级告警写入失败（锚 run "
+                f"{anchor_run}）: {e}",
+            )
 
     # ── 周期审查跨窗顺延（evo-add-review-night-defer-snapshot-writeoff 2.1）──
 
