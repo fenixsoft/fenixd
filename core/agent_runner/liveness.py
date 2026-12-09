@@ -2081,7 +2081,10 @@ class LivenessSupervisor:
         分支的一次性收尾宽限发放（见下方该分支注记）。
 
         Returns: {"action": "extend"|"kill", "reason", "extension_seconds"?,
-                  "extension_index"?, "evidence", "settings", "remaining_tasks"}
+                  "extension_index"?, "evidence", "settings", "remaining_tasks",
+                  "death_kind"?（仅 kill 分支携带，取值 DEATH_KIND_SUPERVISION /
+                  DEATH_KIND_INFRA；消费方：runner 终态错误文本组装
+                  [death-kind:...] 标记、budget._is_exemptable_reason 豁免判定）}
         """
         sup = self._supervision_settings()
         evidence = ""
