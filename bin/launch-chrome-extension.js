@@ -368,6 +368,20 @@ async function launchChromeExtension(distPath, opts = {}) {
     };
   }
 
+  // manifest.json 单次读取解析（code-review item 928cd2a4e0cf）：getExtensionId/
+  // manifestOverridesNewtab/manifestParseError 原各持一份 readFileSync +
+  // JSON.parse，成功路径一轮验证最多重复解析 3 次；入口存在性检查通过后解析
+  // 一次，对象与错误信息下发各消费方。解析失败 manifest=null、manifestError
+  // 记错误文本（与原 manifestParseError 的 catch 口径一致，manifestPath 存在
+  // 性已在上分支校验，落到 catch 的必然是内容非法）。
+  let manifest = null;
+  let manifestError = null;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+  } catch (e) {
+    manifestError = e.message || String(e);
+  }
+
   // mkdtemp 生成含随机后缀的临时 profile 目录，避免 Date.now() 可预测命名在共享主机上的符号链接占位风险
   const userDataDir = fs.mkdtempSync('/tmp/fenix-ext-profile-');
   let browserContext = null;
@@ -465,7 +479,7 @@ async function launchChromeExtension(distPath, opts = {}) {
       // 且 networkLog 为空无 anomaly，success 将乐观判 true（假通过）；把解析
       // 错误作为独立 UI 测试 error 传入，阻止 success 判 true
       //（code-review item 011fd29ae6e6）
-      return runUITests(browserContext, newtabPage, consoleErrors, manifestOverridesNewtab(absoluteDist), manifestParseError(absoluteDist));
+      return runUITests(browserContext, newtabPage, consoleErrors, manifestOverridesNewtab(manifest), manifestError);
     };
 
     // 用剩余预算作总超时；超时后用已采集到的 networkLog 提前收卷
@@ -522,7 +536,7 @@ async function launchChromeExtension(distPath, opts = {}) {
       success: !hasCriticalAnomalies && !hasUiTestFailures && !timedOut,
       // 超时收卷且一条 UI 测试都未跑时，扩展加载未经任何验证，置 null 表示不确定而非乐观通过
       extensionLoaded: timedOut && uiResults.length === 0 ? null : true,
-      extensionId: await getExtensionId(absoluteDist, browserContext),
+      extensionId: await getExtensionId(browserContext, manifest),
       manifestPath,
       userDataDir: debug ? userDataDir : null,
       networkLog,
@@ -706,12 +720,9 @@ function setupNetworkLogging(context, networkLog) {
 // 扩展 ID 获取
 // ============================================================================
 
-async function getExtensionId(distPath, context) {
+async function getExtensionId(context, manifest) {
   try {
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(distPath, 'manifest.json'), 'utf-8')
-    );
-    const extName = manifest.name || 'unknown';
+    const extName = manifest?.name || 'unknown';
 
     // 尝试从 service worker 获取扩展 ID
     const workers = context.serviceWorkers();
@@ -742,28 +753,11 @@ async function getExtensionId(distPath, context) {
 // manifest 是否声明接管 newtab（chrome_url_overrides.newtab）。不接管 newtab 的
 // 扩展形态（popup/选项页等）下 newtabPage 恒停留 about:blank 空页，依赖页面内容
 // 的 UI 判据在此形态不适用（code-review item 76c6793dbf48）
-function manifestOverridesNewtab(distPath) {
-  try {
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(distPath, 'manifest.json'), 'utf-8')
-    );
-    return Boolean(manifest.chrome_url_overrides?.newtab);
-  } catch {
-    return false;
-  }
-}
-
-// manifest.json 解析探测：解析成功返回 null，失败返回错误信息。main 入口已校验
-// 文件存在（launchChromeExtension 的 manifestPath 存在性检查），落到 catch 的必然
-// 是内容非法（JSON 语法错误等），错误信息由 runUITests 计入 UI 测试 error
-//（code-review item 011fd29ae6e6）
-function manifestParseError(distPath) {
-  try {
-    JSON.parse(fs.readFileSync(path.join(distPath, 'manifest.json'), 'utf-8'));
-    return null;
-  } catch (e) {
-    return e.message || String(e);
-  }
+function manifestOverridesNewtab(manifest) {
+  // manifest 为 null（入口单次解析失败）时按未接管 newtab 处理（与原 catch
+  // 回退 false 同向）：解析失败形态下 Chromium 不会加载扩展，UI 判据本就
+  // 依赖 manifestError 独立拦截 success
+  return Boolean(manifest?.chrome_url_overrides?.newtab);
 }
 
 async function runUITests(context, page, consoleErrors = [], overridesNewtab = false, manifestError = null) {
