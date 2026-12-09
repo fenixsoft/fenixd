@@ -730,7 +730,19 @@ def _tasks_md_relint_from_worktree(pipeline, spec_name: str, worktree_path) -> l
             f"tasks.md relint 读取失败（fail-open）'{spec_name}': {e}",
         )
         return []
-    return _relint_tasks_text(pipeline, spec_name, text)
+    # lint 调用兜底（code-review item c40509e733eb）：docstring 的「任何异常
+    # → WARNING + fail-open」契约要求覆盖到复检全程——_relint_tasks_text 内
+    # 含函数内 import（core.deliverables / core.spec_mode）与实现层缺陷抛面，
+    # 裸 return 会沿调用链外溢破坏契约。与读取失败分开留痕，保持两类失败
+    # 可区分。
+    try:
+        return _relint_tasks_text(pipeline, spec_name, text)
+    except Exception as e:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"tasks.md relint 复检失败（fail-open）'{spec_name}': {e}",
+        )
+        return []
 
 
 def _disputed_deliverables(pipeline, impl_result, missing) -> list:
