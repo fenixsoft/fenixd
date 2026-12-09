@@ -95,7 +95,9 @@ def _normalize_int_config_value(
                 f"配置 {key} 非法（应为整数，{reason}）: {value!r}，"
                 f"回退缺省 {default}",
             )
-        return default
+        # 非法早退同收敛下限（e5b61222566f：docstring 声明「含缺省路径统一
+        # max(result, min_value)」，早退路径此前未经下限）。
+        return default if min_value is None else max(default, min_value)
     if normalized > _INT_CONFIG_UPPER_BOUND:
         # 上界守卫（244132a988de，与负值分支并列）：原生 int 与
         # int(str(...)) 分支对任意大小整数照常采信，巨型值使熔断/冻结
@@ -106,7 +108,8 @@ def _normalize_int_config_value(
                 f"配置 {key} 非法（超出合理上界 {_INT_CONFIG_UPPER_BOUND}）: "
                 f"{value!r}，回退缺省 {default}",
             )
-        return default
+        # 上界早退同收敛下限（e5b61222566f，与非法早退分支同口径）。
+        return default if min_value is None else max(default, min_value)
     if min_value is not None:
         # 下限保护：min_value 策略由调用方表达，负数/超下限配置收敛到下限。
         return max(normalized, min_value)
@@ -482,7 +485,7 @@ class PRepairLaneMixin:
         round_no = repair_round + 1
         # ── 基准 tip 记录（fix-repair-commit-enforcement D2）─────────────
         # repair 派发前记录分支 tip，repair 后 worker 复核「tip 是否前进」。
-        # 与 _repair_round/_repair_merge_fp 同处一次 update_spec 落盘，
+        # 与 _repair_round 同处一次 update_spec 落盘，
         # 语义一致（统一 repair 轮次元数据）。
         # code-review item 5859406dd4b6：此处已认领现场（{spec}:repair 锁 +
         # legacy 摘除）而 _repair_round 尚未持久化，裸调一旦抛错会越过后方
@@ -510,7 +513,6 @@ class PRepairLaneMixin:
                     # 形态可为任意长 repr，STATE 字段落盘前统一截断防单条
                     # 膨胀拖累 read_all；读侧仅清零消费，无全文比较面。
                     "_repair_merge_error": str(getattr(merge_info, "error", "") or "")[:600],
-                    "_repair_merge_fp": fp,
                     "_repair_base_tip": base_tip,
                     # 进入下一轮 repair：上一轮若曾写入「待 re-merge」标记则一并清除
                     # （fix-recovery-branch-anchor D3 清除点 2/4）。
@@ -1439,9 +1441,9 @@ class PRepairLaneMixin:
         # 写分处两次 STATE 锁临界区，merge-only 重试通道并发进入同一 spec 时各持
         # 相同旧值写回、丢一次递增，同指纹熔断晚一轮触发。指纹切换属重置语义
         # （绝对写 1，无丢增量面），不 bump、在本分支内直接落盘（code-review
-        # item ff450a695794：后续两条非熔断出口——续链 repair 只写
-        # _repair_merge_fp、fallback 的 updates 不含本组字段——原「随后续
-        # update_spec 落盘」的说法不成立，链内 streak 会恒为 1）。
+        # item ff450a695794：后续两条非熔断出口——续链 repair 与 fallback 的
+        # updates 均不含本组字段——原「随后续 update_spec 落盘」的说法不成立，
+        # 链内 streak 会恒为 1）。
         if prev_fp == fp:
             # 记账失败不阻塞熔断分类（code-review item 2917c609d8ad，对齐
             # queue.py _handle_merge_back_real_failure 同型守卫 941b22736836）：
