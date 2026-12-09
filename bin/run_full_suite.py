@@ -604,7 +604,10 @@ def run_suite(
         basetemp_unique: 主机锁获取失败时置 True——回退 pid 唯一 basetemp，
             防并发套件互相清空对方临时目录。
     """
-    started = time.time()
+    # 耗时度量用 monotonic（code-review item a63f18cc5180）：与同文件其余等待/
+    # 时限（读取时限、收割轮询等）统一时钟口径，NTP 校时回拨时 elapsed 不为负
+    # 或虚大；仅影响展示与汇总统计，不影响 run_command 的相对超时判定。
+    started = time.monotonic()
     if cmd_override is not None:
         cmd = list(cmd_override)
     else:
@@ -615,7 +618,7 @@ def run_suite(
     rc, out, err, timed_out = run_command(
         cmd, timeout, cwd=project_root, env=env if env is not None else _suite_env()
     )
-    elapsed = round(time.time() - started, 1)
+    elapsed = round(time.monotonic() - started, 1)
     hanging = extract_hanging_test(err) if timed_out else None
     # 失败集合须在截断**前**从完整原始输出提取（code-review item c00c0572529d）：
     # pytest 的 FAILED 摘要集中在输出末段，失败条目多时最早的 FAILED 行会被
