@@ -526,7 +526,10 @@ def capture_env_candidate(pid: int, target: Path, path_report=None, home_report=
         try:
             from core.config import ConfigLoader
 
-            home_config = ConfigLoader.resolve_config(project_root)
+            # env 捕获是托管链读路径：report_alerts=False 关闭 resolve_config
+            # 尾部的 provider 引用告警写面（admin_alerts.json + lock），避免
+            # 捕获链污染项目 .fenix（与迁移 dry-run 零副作用同款约束）。
+            home_config = ConfigLoader.resolve_config(project_root, report_alerts=False)
         except Exception:  # noqa: BLE001 — 配置解析失败按两级解析收场
             home_config = None
     healed, home_added = apply_home_baseline(healed, config=home_config)
@@ -625,7 +628,10 @@ def render_project_unit(root, python_executable: str | None = None) -> str:
     try:
         from core.config import ConfigLoader
 
-        home_config = ConfigLoader.resolve_config(proot)
+        # unit 渲染是纯文本构造（迁移 dry-run 亦复用）：report_alerts=False
+        # 关闭 resolve_config 尾部的 provider 引用告警写面，渲染不得在项目
+        # .fenix 落 admin_alerts.json.lock（零副作用约束）。
+        home_config = ConfigLoader.resolve_config(proot, report_alerts=False)
     except Exception:  # noqa: BLE001 — 配置解析失败回退两级解析（级内 fail-open 同 git_env 口径）
         home_config = None
     resolved_home = resolve_baseline_home(config=home_config)

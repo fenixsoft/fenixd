@@ -1165,7 +1165,7 @@ class ConfigLoader:
         return True
 
     @classmethod
-    def resolve_config(cls, project_root) -> Dict[str, Any]:
+    def resolve_config(cls, project_root, *, report_alerts: bool = True) -> Dict[str, Any]:
         """解析某项目的有效配置：用户级 + 项目级深合并（项目级优先）。
 
         读取用户级 `~/.fenix/config.yaml` 与项目级 `<project_root>/.fenix/config.yaml`，
@@ -1173,6 +1173,12 @@ class ConfigLoader:
         有效配置缺失 `project.name`（或为非字符串/空白名）时以项目根目录名补齐
         （用户级 project 键不参与身份）。
         校验采用宽松模式（require_project=False）：不强制顶层必填键，已存在键做值级校验。
+
+        ``report_alerts=False``（只读语境专用）：跳过加载尾部的 provider 引用
+        告警发射/自动复位（``_report_provider_ref_alerts`` 会写
+        ``.fenix/admin_alerts.json`` 及其锁文件）——unit 渲染/env 捕获等
+        「零副作用」路径（含迁移 dry-run） MUST 传 False，避免把告警写面带进
+        只读链路（code-fix 批验证发现：dry-run 落 admin_alerts.json.lock）。
 
         Returns: 有效配置 dict，始终含 `project.name`。
         """
@@ -1223,7 +1229,9 @@ class ConfigLoader:
         # add-provider-validation-alert-governance 1.2：加载路径 provider 引用
         # 校验告警（未注册引用 → 按角色+坏名指纹发 major 配置告警；修复后指纹
         # 消失自动复位）。fail-open：告警发射失败不阻断配置加载。
-        cls._report_provider_ref_alerts(proot, effective)
+        # 只读语境（report_alerts=False）跳过本写面，其余行为不变。
+        if report_alerts:
+            cls._report_provider_ref_alerts(proot, effective)
         return effective
 
     @classmethod
