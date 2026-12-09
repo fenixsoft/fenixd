@@ -341,10 +341,13 @@ def _verifier_result_is_stale(
     ok, _reason = _verifier_stamp_gate(data, spec_name, require_verifier_role=require_role)
     if not ok:
         return True
-    raw_run_id = getattr(result, "run_id", "") or ""
-    # run_id 经 getattr 默认 + or "" 双兜底恒为 str，search 无 TypeError 路径、
-    # \d{10,} 纯数字匹配使 int() 无 ValueError 路径（code-review item
-    # 47b679542d23：原 try/except (TypeError, ValueError) 属永不命中的死防御）。
+    raw_run_id = str(getattr(result, "run_id", "") or "")
+    # run_id 经 str(getattr 默认) + or "" 双兜底恒为 str：真值非字符串
+    # （契约漂移）也被转成 str，落入下方 run_start is None 降级分支而非在
+    # search 处抛 TypeError（code-review item c96289c5273f）；search 无
+    # TypeError 路径、\d{10,} 纯数字匹配使 int() 无 ValueError 路径
+    # （code-review item 47b679542d23：原 try/except (TypeError, ValueError)
+    # 属永不命中的死防御）。
     m = RUN_ID_EPOCH_PATTERN.search(raw_run_id)
     run_start = int(m.group(1)) if m else None
     if run_start is None:
