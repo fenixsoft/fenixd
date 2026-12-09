@@ -175,6 +175,21 @@ export async function invokeArchiveSession(invocation: ArchiveInvocation): Promi
     exitCode,
     result: { ok: exitCode === EXIT_OK, session_id: sessionId, outcome, detail },
   });
+  // 参数校验前置（code-review item a5dca8aa3f48）：NaN/Infinity/非正数交给
+  // setTimeout 会落成 1ms 级溢出定时器，请求刚发出即被 AbortController 中止，
+  // 最终以 retryable「连接超时」收尾——参数事故被伪装成可重试网络瞬态。
+  // CLI 入口 parseArgs 已做 isFinite 校验，但本函数对外导出，直调方不可假设
+  // 其上游已校验，函数级入口同设防。
+  if (
+    !Number.isFinite(invocation.timeoutMilliseconds) ||
+    invocation.timeoutMilliseconds <= 0
+  ) {
+    return done(
+      EXIT_FATAL,
+      "fatal",
+      `timeoutMilliseconds 非法：须为正有限数值（收到 ${String(invocation.timeoutMilliseconds)}）`,
+    );
+  }
   let base: URL;
   try {
     base = new URL(invocation.url);
