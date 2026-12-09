@@ -64,6 +64,7 @@ PROTOTYPE_FILE_TYPES = {
     ".woff2": "font/woff2",
     ".ttf": "font/ttf",
     ".otf": "font/otf",
+    ".pdf": "application/pdf",
 }
 
 # 截图路由的后缀白名单（static_routes._serve_screenshot 消费，server.py 同名
