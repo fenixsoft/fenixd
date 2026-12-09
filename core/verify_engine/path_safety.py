@@ -10,6 +10,7 @@ engine / judge_files / scenario_static_check 拼接 ``.fenix/verify-progress``
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 
@@ -18,23 +19,35 @@ import re
 # 防异常超长 spec 名拼出超限成分令 mkdir/open 抛 OSError（进度与报告静默缺失）。
 _MAX_COMPONENT_BYTES = 200
 
+# 超长截断时附加的唯一定长后缀（``-`` + sha1 原名前 8 位 hex = 9 字节）：
+# 纯字节截断会让仅在 200 字节之后才不同的两个原名折叠为同一成分，共用
+# verify-progress 目录 / 同名文件而互相覆盖；截断预算相应让位给后缀，
+# 总长仍不超 ``_MAX_COMPONENT_BYTES``。
+_TRUNCATION_SUFFIX_BYTES = 9
+
 
 def safe_component(name: str) -> str:
     """净化单个路径成分：分隔符（``/`` 与 ``\\``）与控制字符（含 NUL，
     ``\\x00-\\x1f`` 与 DEL）替换为下划线；剥除空白后为空或全由 ``.`` 组成
     的成分（含 ``.`` / ``..``）归一为下划线，避免拼接后逃出预期目录
     （code-review item b2c8a1c36121）。产出再截断到 ``_MAX_COMPONENT_BYTES``
-    字节——只在多字节字符中间截断时回退到字符边界，正常 kebab-case 名
-    不受影响。读写两侧路径同走本函数，截断口径天然一致。
+    字节——只在多字节字符中间截断时回退到字符边界，超长时另附加原名
+    sha1 前 8 位 hex 后缀保持唯一（code-review item 3375e13dae62），正常
+    kebab-case 名不受影响。读写两侧路径同走本函数，截断与后缀口径
+    天然一致（sha1 对同一原名恒定，确定性映射）。
     """
     stripped = str(name).strip()
     if not stripped or not stripped.strip("."):
         return "_"
     cleaned = re.sub(r"[\\/\x00-\x1f\x7f]", "_", stripped)
-    encoded = cleaned.encode("utf-8", errors="ignore")[:_MAX_COMPONENT_BYTES]
+    encoded = cleaned.encode("utf-8", errors="ignore")
+    suffix = ""
+    if len(encoded) > _MAX_COMPONENT_BYTES:
+        suffix = "-" + hashlib.sha1(encoded).hexdigest()[:8]
+        encoded = encoded[:_MAX_COMPONENT_BYTES - _TRUNCATION_SUFFIX_BYTES]
     while encoded:
         try:
-            return encoded.decode("utf-8") or "_"
+            return (encoded.decode("utf-8") or "_") + suffix
         except UnicodeDecodeError:
             encoded = encoded[:-1]
-    return "_"
+    return "_" + suffix
