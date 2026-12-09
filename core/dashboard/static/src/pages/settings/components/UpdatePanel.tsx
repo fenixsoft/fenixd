@@ -81,6 +81,14 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const intl = useIntl();
   const pal = useDshPalette();
   const [data, setData] = useState<UpdateStatusData | null>(null);
+  // 首载失败标记（code-review item 774b1ba26de1）：load 的 catch 原本对所有
+  // 失败静默，data 停留 null 时面板渲染成「从未执行过检查」的正常空态，用户
+  // 无法区分「后端确实没检查过」与「请求失败/daemon 掉线」，排查方向被带偏。
+  // 首载失败渲染错误 Alert + 重试入口；轮询期失败仍静默保留旧数据。
+  const [loadError, setLoadError] = useState(false);
+  // data 镜像 ref：load 是 useCallback([]) 稳定引用，闭包内 data 恒为首帧
+  // null；失败分支需按「当前是否已有数据」区分首载失败与轮询失败
+  const dataRef = useRef<UpdateStatusData | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -102,9 +110,14 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const load = useCallback(async () => {
     try {
       const st = await getUpdateStatus();
+      dataRef.current = st;
       setData(st);
+      setLoadError(false);
     } catch {
-      // 轮询失败静默保留旧数据（下次轮询自愈）；首载失败展示空态提示
+      // 轮询失败静默保留旧数据（下次轮询自愈）；仅尚无任何数据的首载失败置
+      // 错误标记（错误 Alert + 重试入口），不再把请求失败渲染成「从未执行过
+      // 检查」的误导性空态
+      if (dataRef.current === null) setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -424,6 +437,20 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       <Text type="secondary">{intl.formatMessage({ id: 'ops.update.sectionDesc' })}</Text>
       {renderApplyState(apply)}
       <Card style={{ marginTop: 12 }}>
+        {loadError ? (
+          <Alert
+            type="error"
+            showIcon
+            message={intl.formatMessage({ id: 'ops.update.statusLoadFailed' })}
+            description={intl.formatMessage({ id: 'ops.update.statusLoadFailedHint' })}
+            action={
+              <Button size="small" onClick={() => void load()}>
+                {intl.formatMessage({ id: 'ops.update.statusLoadRetry' })}
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        ) : null}
         {!data?.checked ? (
           <Alert
             type="info"
