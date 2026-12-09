@@ -1299,10 +1299,9 @@ class G8QueryMixin:
                     pass
         if not candidates:
             return None
-        # 排序键显式取 mtime（code-review item 59ebdf72d4c4）：元素为
-        # (st_mtime, Path) 元组，裸 reverse=True 在两个目录 mtime 完全相等时
-        # （低精度文件系统同一秒内创建的两个 worktree）会比较第二个元素
-        # Path——pathlib 的 PurePath 未实现 < 排序（仅相等性），抛 TypeError
-        # 沿 repair 认领调用链上抛，违背本方法 non-blocking 降级口径。
+        # 排序键显式取 mtime（code-review item 59ebdf72d4c4）：排序键语义
+        # 显式、只按 mtime 比较；两个目录 mtime 完全相等时（低精度文件系统
+        # 同一秒内创建的两个 worktree）Python 排序稳定、按元素插入序返回，
+        # 不引入 (st_mtime, Path) 元组第二元素的隐式逐元素比较。
         candidates.sort(key=lambda t: t[0], reverse=True)
         return candidates[0][1]

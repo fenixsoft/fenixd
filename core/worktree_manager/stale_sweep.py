@@ -120,7 +120,13 @@ class G7StaleSweepMixin:
             [
                 "git", "-C", str(self.project_root),
                 "for-each-ref",
-                "--format=%(refname:short)%09%(committerdate:unix)",
+                # lstrip=2 自 refs/heads 命名空间取短名，不用 refname:short：
+                # 仓库存在与分支同名的 tag 时 short 名被消歧成 heads/<branch>，
+                # prefixes 前缀判定失配 → 该分支既不计数也不进删除面，静默
+                # 滞留（code-review item 78ededb3fc65，与 queries
+                # find_branches_by_spec 2ab250db7a00 同源口径）。无同名 tag
+                # 时两字段输出逐字相同、零行为漂移。
+                "--format=%(refname:lstrip=2)%09%(committerdate:unix)",
                 "refs/heads/",
             ],
             capture_output=True,
@@ -157,7 +163,11 @@ class G7StaleSweepMixin:
                 # fallback 基线名下无本地分支时此处非零退出走 GC 整体异常
                 # 兜底（保守不删，与 -d 拒绝语义同向）。
                 "for-each-ref", f"--merged=refs/heads/{base}",
-                "--format=%(refname:short)",
+                # lstrip=2 取短名（code-review item 78ededb3fc65）：理由同
+                # 上方 snap 采集点——同名 tag 并存时 short 名消歧致 merged
+                # 集成员名与 tip 快照失配；两处采集点同步 lstrip=2，分支名
+                # 口径恒一致（与 queries 侧同源）。
+                "--format=%(refname:lstrip=2)",
                 "refs/heads/",
             ],
             capture_output=True,
