@@ -27,12 +27,26 @@ from .alert_lifecycle import DEFAULT_SELF_HEAL_QUIET_MINUTES
 # （core/dashboard/data.USER_CONFIG_PATH = 本常量 / "config.yaml"），
 # 禁止旁路 Path.home() 重复推导；import 期一次性绑定（进程环境在服务
 # 生命周期内视为稳定，FENIX_HOME 是重配手段非运行时热切换开关）。
-USER_CONFIG_DIR = (
-    Path(os.environ["FENIX_HOME"]) / ".fenix"
-    if os.environ.get("FENIX_HOME") else Path.home() / ".fenix"
-)
-
 _logger = logging.getLogger("fenixd.config")
+
+# import 期守卫（code-review item d0b04910abae，仿 core/dashboard/registry.py
+# DEFAULT_CONFIG 的 item 6a253f87f603 同款守卫写法）：HOME 未设置且 passwd 无
+# 对应用户的容器/服务账号环境下 Path.home() 抛 RuntimeError，会使 import
+# core.config 本身直接失败——daemon、CLI、dashboard 等以本模块为底层依赖的
+# 入口在启动前即崩。按 registry 同款异常口径降级为相对路径 `.fenix`
+# （通常不存在，用户级配置读取视为缺失）并 WARNING 留痕；FENIX_HOME 覆盖
+# 语义与 import 期一次性绑定不变。
+try:
+    USER_CONFIG_DIR = (
+        Path(os.environ["FENIX_HOME"]) / ".fenix"
+        if os.environ.get("FENIX_HOME") else Path.home() / ".fenix"
+    )
+except (OSError, RuntimeError, TypeError, ValueError) as _home_exc:
+    _logger.warning(
+        "无法解析用户主目录，USER_CONFIG_DIR 降级为相对路径 .fenix: %s",
+        _home_exc,
+    )
+    USER_CONFIG_DIR = Path(".fenix")
 
 # ── fix-stuck-threshold-unify：stuck 阈值单源派生 ──────────────────
 # D1：派生宽限常量（秒），非配置项。阈值 = run_timeout_seconds + 该宽限，
@@ -407,6 +421,16 @@ class ConfigLoader:
     # 五键缺省值（design D6 表）。消费方（runner/provider_circuit/dispatch）经
     # _get_config 读取，非法值由本类防御式规范化回退缺省。
     TRANSIENT_BACKOFF_SCHEDULE_DEFAULT = "30,60,120"  # 原地退避秒序列（长度=原地重试上限）
+    # 取值上界（code-review item 7a16f93c5f08）：消费侧 time.sleep(backoff)
+    # （core/agent_runner/runner.py 原地退避与 worktree 锁退避两处）可行域由
+    # CPython _PyTime_t 的 int64 纳秒表示决定——本机（Python 3.10.12）实测
+    # time.sleep 超过约 9.223e9 秒即抛 OverflowError（timestamp too large to
+    # convert to C _PyTime_t），远紧于 _int_exceeds_float_range 的 float 上界
+    # （约 1.8e308），14 位数字串（如 "10000000000000"）在 float 范围内合法
+    # 通过加载与归一后仍可在消费侧复现同一 OverflowError。上界取保守的
+    # 9e9 秒（约 285 年，远超任何合理退避），_validate 各元素分支与
+    # normalize_transient_backoff_schedule 两处同口径预检。
+    TRANSIENT_BACKOFF_SECONDS_MAX = 9_000_000_000
     TRANSIENT_REDISPATCH_DELAY_DEFAULT = 600  # dispatch 排程等待秒
     TRANSIENT_BREAK_THRESHOLD_DEFAULT = 3  # 熔断窗口内同指纹次数
     TRANSIENT_BREAK_WINDOW_DEFAULT = 600  # 熔断窗口秒
@@ -885,6 +909,20 @@ class ConfigLoader:
         return False
 
     @classmethod
+    def _exceeds_backoff_sleep_bound(cls, value) -> bool:
+        """退避秒值是否超出消费侧 time.sleep 可行域（item 7a16f93c5f08）。
+
+        _int_exceeds_float_range 只拦 float 溢出（约 1.8e308），而消费侧
+        time.sleep(backoff)（core/agent_runner/runner.py 两处退避等待）在值
+        超过 TRANSIENT_BACKOFF_SECONDS_MAX（CPython _PyTime_t int64 纳秒表示
+        上限的保守取值，本机实测约 9.223e9 秒见溢出）即抛 OverflowError——
+        原危害在 float 范围内的取值（如 14 位数字串）上仍复现。供 _validate
+        各元素分支与 normalize_transient_backoff_schedule 同口径预检；float
+        溢出必超本上界（约 1.8e308 > 9e9），故对本组判据是严格更强的替换。
+        """
+        return value > cls.TRANSIENT_BACKOFF_SECONDS_MAX
+
+    @classmethod
     def _normalize_stall_budget_positive(cls, config: Dict[str, Any], key: str,
                                          default, integer: bool):
         """停滞预算数值键归一：正数（integer=True 时须整值），非法回退缺省。
@@ -982,11 +1020,14 @@ class ConfigLoader:
                 val = int(part)
             except (TypeError, ValueError):
                 return cls._warn_backoff_schedule_fallback(raw_orig)
-            # 超长整数预检（code-review item e587b1518432）：400 位数字串
-            # int() 解析成功且 >0，此前原样拼入生效秒序列，消费侧
-            # time.sleep(backoff) 抛 OverflowError（等效永久挂起）——与
-            # _validate 加载期预检同口径，超界整条回缺省留痕。
-            if val <= 0 or cls._int_exceeds_float_range(val):
+            # 取值预检（code-review item e587b1518432 超长整数 + item
+            # 7a16f93c5f08 收紧上界到消费侧可行域）：400 位数字串与 14 位
+            # 数字串（如 "10000000000000"）均 int() 解析成功且 >0、原样拼入
+            # 生效秒序列，消费侧 time.sleep(backoff) 抛 OverflowError（等效
+            # 永久挂起）——float 上界拦不住后者（_PyTime_t int64 纳秒上限
+            # 约 9.223e9 秒），预检上界收紧为 TRANSIENT_BACKOFF_SECONDS_MAX，
+            # 与 _validate 加载期预检同口径，超界整条回缺省留痕。
+            if val <= 0 or cls._exceeds_backoff_sleep_bound(val):
                 return cls._warn_backoff_schedule_fallback(raw_orig)
             parts.append(str(val))
         if not parts:
@@ -1370,7 +1411,14 @@ class ConfigLoader:
                 provider_names = sorted(cls._registry_by_name(providers))
                 agents = effective.get("agents")
                 models = agents.get("models") if isinstance(agents, dict) else {}
-                for role in sorted(report):
+                # 角色键按 str 排序（code-review item 9dd7bf2011c0，与
+                # d7b53d99d782「告警面整体不执行」同型）：collect_unregistered_
+                # provider_refs 不守卫 models 键类型，YAML 手改的非字符串角色键
+                # （如 123）可与字符串角色键并存，sorted(report) 对混合类型键
+                # 比较抛 TypeError、被外层 except 吃成一条 WARNING——本轮未注册
+                # 引用告警发射与指纹消失后的 auto_resolve 复位整体跳过。
+                # key=str 使排序与角色键类型无关（合法字符串键行为不变）。
+                for role in sorted(report, key=str):
                     bad_names = sorted(set(report[role]))
                     fp = f"{role}:{','.join(bad_names)}"
                     active_fps.add(fp)
@@ -1843,10 +1891,12 @@ class ConfigLoader:
                         # 把同一超长值原样写入生效秒序列——同一坏值因书写形态
                         # 不同两种命运，正是 int 元素分支注释声称已在 str 元素
                         # 上消除的形态在 str 路径的残留。报错句式沿用 int 分支。
-                        if _seconds <= 0 or cls._int_exceeds_float_range(_seconds):
+                        if _seconds <= 0 or cls._exceeds_backoff_sleep_bound(
+                            _seconds
+                        ):
                             raise ValueError(
                                 "agents.transient_backoff_schedule list elements "
-                                "must be positive integers within float range "
+                                "must be positive integers within sleep bound "
                                 "(str elements parsed like the runtime "
                                 f"normalizer): element #{_idx} {_el!r} in "
                                 f"{schedule_val!r}"
@@ -1860,11 +1910,11 @@ class ConfigLoader:
                     # 替换」形态在 int 元素上的残留。按既有文案句式报错并指明
                     # 下标，使加载期拒绝集与运行期解析集一致。
                     if isinstance(_el, int) and (
-                        _el <= 0 or cls._int_exceeds_float_range(_el)
+                        _el <= 0 or cls._exceeds_backoff_sleep_bound(_el)
                     ):
                         raise ValueError(
                             "agents.transient_backoff_schedule list elements "
-                            "must be positive integers within float range "
+                            "must be positive integers within sleep bound "
                             "(int elements checked like the runtime "
                             f"normalizer): element #{_idx} {_el!r} in "
                             f"{schedule_val!r}"
@@ -1880,11 +1930,11 @@ class ConfigLoader:
                     # 护栏拒绝，本分支只处理有限整值浮点。按既有文案句式
                     # 报错并指明下标。
                     if isinstance(_el, float) and (
-                        _el <= 0 or cls._int_exceeds_float_range(int(_el))
+                        _el <= 0 or cls._exceeds_backoff_sleep_bound(int(_el))
                     ):
                         raise ValueError(
                             "agents.transient_backoff_schedule list elements "
-                            "must be positive integers within float range "
+                            "must be positive integers within sleep bound "
                             "(float elements checked like the runtime "
                             f"normalizer): element #{_idx} {_el!r} in "
                             f"{schedule_val!r}"
@@ -1907,11 +1957,13 @@ class ConfigLoader:
                         _seconds = int(_part)
                     except ValueError:
                         _seconds = 0
-                    if _seconds <= 0 or cls._int_exceeds_float_range(_seconds):
+                    if _seconds <= 0 or cls._exceeds_backoff_sleep_bound(
+                        _seconds
+                    ):
                         raise ValueError(
                             "agents.transient_backoff_schedule must be "
-                            "comma-separated positive integers within float "
-                            "range (string form parsed like the runtime "
+                            "comma-separated positive integers within "
+                            "sleep bound (string form parsed like the runtime "
                             f"normalizer): {schedule_val!r}"
                         )
 
