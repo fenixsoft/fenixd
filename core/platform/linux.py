@@ -373,7 +373,10 @@ def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) 
     if resolve:
         try:
             pgid = os.getpgid(target_pid)
-        except (ProcessLookupError, OSError):
+        except (ProcessLookupError, OSError, OverflowError):
+            # OverflowError 同口径（超 C long 范围大整数 pid，如 1e300 经
+            # int() 转换成功，在系统调用边界溢出，code-review item
+            # 28aeea311756），与 pid_alive_signal 的收口对齐。
             return False  # 组已不存在：既有静默语义，逐位保持
     else:
         pgid = target_pid
@@ -397,7 +400,10 @@ def kill_tree(target_pid: int, sig: int, *, caller: str, resolve: bool = False) 
         return False
     try:
         os.killpg(pgid, sig)
-    except (ProcessLookupError, OSError):
+    except (ProcessLookupError, OSError, OverflowError):
+        # OverflowError 同口径（超 C long 范围大整数 pgid 在系统调用边界
+        # 溢出，code-review item 28aeea311756），与 pid_alive_signal 收口
+        # 对齐。
         return False  # 组已不存在：既有静默语义，逐位保持
     return True
 
@@ -656,7 +662,11 @@ def kill_group_alive(pgid: int) -> Optional[bool]:
     try:
         os.killpg(pgid, 0)
         return True
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
+        # OverflowError 同口径（超 C long 范围大整数 pgid，如 1e300 经 int()
+        # 转换成功，在系统调用边界溢出，code-review item 6da14ae86215）：
+        # 确定性否定按组不存在计，不穿透三态契约，与 kill_tree /
+        # pid_alive_signal 的族纪律对齐。
         return False
     except (OSError, ValueError):
         return None

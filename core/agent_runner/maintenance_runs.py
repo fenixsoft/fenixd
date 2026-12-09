@@ -6995,10 +6995,14 @@ def run_impl_ocr(
         artifact["status"] = "unavailable"
         artifact["reason"] = f"车道内部异常: {type(e).__name__}: {e}"
         if log is not None:
-            log.warning(
-                "agent_runner",
-                f"impl-ocr 车道内部异常（run {run_id}）: {type(e).__name__}: {e}",
-            )
+            try:
+                log.warning(
+                    "agent_runner",
+                    f"impl-ocr 车道内部异常（run {run_id}）: "
+                    f"{type(e).__name__}: {e}",
+                )
+            except Exception:  # noqa: BLE001 — logger 抛错不顶替折算信封（任务 3.3）
+                pass
     except BaseException as e:  # noqa: BLE001 — BaseException 穿透同样折算收尾（code-review item 67a6a431c7d8）
         # KeyboardInterrupt/SystemExit 等 BaseException（如 register_lane_process
         # 失败分支显式 raise、线程内 sys.exit）原会越过 except 与尾段：artifact
@@ -7009,11 +7013,14 @@ def run_impl_ocr(
         artifact["status"] = "unavailable"
         artifact["reason"] = f"车道内部异常: {type(e).__name__}: {e}"
         if log is not None:
-            log.warning(
-                "agent_runner",
-                f"impl-ocr 车道 BaseException 穿透（run {run_id}）: "
-                f"{type(e).__name__}: {e}",
-            )
+            try:
+                log.warning(
+                    "agent_runner",
+                    f"impl-ocr 车道 BaseException 穿透（run {run_id}）: "
+                    f"{type(e).__name__}: {e}",
+                )
+            except Exception:  # noqa: BLE001 — logger 抛错不顶替折算信封（任务 3.3）
+                pass
         raise
     finally:
         # 停跳兜底（1.2 全路径覆盖）：心跳启动后任何未预期异常路径（含降级
@@ -7093,11 +7100,15 @@ def run_impl_ocr(
             if cursor_advance_pending and artifact_persisted:
                 _write_ocr_cursor(cursor_path, head_commit, run_id, logger=log)
             if log is not None:
-                log.info(
-                    "agent_runner",
-                    f"impl-ocr 车道完成（run {run_id}）: status={artifact['status']} "
-                    f"findings={len(artifact['findings'])}",
-                )
+                try:
+                    log.info(
+                        "agent_runner",
+                        f"impl-ocr 车道完成（run {run_id}）: "
+                        f"status={artifact['status']} "
+                        f"findings={len(artifact['findings'])}",
+                    )
+                except Exception:  # noqa: BLE001 — 收尾日志失败不穿透（任务 3.3）
+                    pass
             # 收尾富指标行（code-review item a63a9edfa04b，车道终态指标行验收
             # 口径：_log_lane_run_metrics 收尾咽喉）——impl-ocr 车道此前经
             # LLM 消耗（_accumulate_impl_ocr_tokens 有 token 归账）却从不写

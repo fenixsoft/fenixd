@@ -161,6 +161,39 @@ def test_missing_image_detected(lint_env):
     assert any("图片文件不存在" in x and "gone.png" in x for x in v), v
 
 
+def test_inline_code_link_example_not_flagged(lint_env):
+    """反引号内的 markdown 链接写法示例是文档内容，不是真实引用（检查 1/3
+    剥离行内代码后不参与链接/图片扫描；行外真实链接仍正常检查）。"""
+    root, docs, _ = lint_env
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n正文。\n\n写法示范：`[标题](不存在.md)` 保持字面。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("01-guide.md" in x for x in v), v
+    # 剥离不放过真违规：行外真实坏链仍被捕获
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n写法示范：`[标题](不存在.md)` 保持字面。\n\n指向 [缺](缺失.md)。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert any("缺失.md" in x for x in v), v
+
+
+def test_heading_slug_strips_image_and_underline_emphasis(lint_env):
+    """标题纯文本提取与前端 inlinePlainText 同口径（图片整段剔除、下划线强调
+    剥标记）：含图片/下划线强调的标题与前端渲染算出同一 id，锚点命中不误报。"""
+    root, docs, _ = lint_env
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n正文。\n\n"
+        "## 图标加图片的标题 ![图](../images/pic.png)\n\n"
+        "## 下划线 _emph_ 标题\n\n跳转 [甲](#图标加图片的标题) 与 [乙](#下划线-emph-标题)。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("01-guide.md" in x for x in v), v
+
+
 def test_sentinel_spread_detected(lint_env):
     root, docs, knowledge = lint_env
     # 基准文件之外的文档声明同一数值口径 → 哨兵双写违规

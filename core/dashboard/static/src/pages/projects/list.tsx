@@ -1293,7 +1293,11 @@ function DevTab({
       { key: 'all', label: t('projects.list.filter.all'), n: statusTotal },
       ...LIST_STATUSES.map((k) => ({ key: k, label: statusMeta(k).label, n: statusCounts[k] ?? 0 })),
     ],
-    [statusCounts, statusTotal],
+    // locale 纳入依赖（item c0543456ff77）：label 链含访问期翻译文案（模块级
+    // t 与 statusMeta(k).label 均渲染期经 getIntl() 解析），本仓 locale 经
+    // setLocale(target, false) 不刷新页面热切换——locale 不在 deps 时 memo
+    // 返回缓存数组，chips 的「全部」与状态标签滞留旧语言，直到计数变化才自愈
+    [statusCounts, statusTotal, getIntl().locale],
   );
 
   // 九列 width 合计归一 100%（code-review item dafbe62b7e29）：原合计 110%

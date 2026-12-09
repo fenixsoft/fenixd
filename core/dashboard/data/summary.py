@@ -884,23 +884,31 @@ def _runs_by_spec_sigs(proot: Path) -> dict:
     from core.agent_runner.run_files import run_spec_part
 
     runs_dir = proot / ".fenix" / "runs"
-    if not runs_dir.is_dir():
+    # is_dir() 仅吞 ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、
+    # 挂载抖动）会直接上抛 OSError——get_runs 入口同款缺口（item
+    # 7872b23e2dcb 先例）：探测失败沿 spec_summary / SummaryIndex 链穿透成
+    # /api/specs 500。按「目录缺失」落空签名返回，与下方 glob 容错同口径
+    # 保持读侧 fail-open。（code-review item 6395deb33daa）
+    try:
+        if not runs_dir.is_dir():
+            return {}
+    except OSError:
         return {}
     out: dict = {}
     try:
         paths = list(runs_dir.glob("*.jsonl"))
     except OSError:
         return out
-    # archive 目录 glob 单独容错（code-review item 1099eaeec4cf）：主目录
-    # glob 已成功时，archive glob 抛 OSError 不再整批丢弃已收集的主 runs
-    # 签名（否则下游把所有 run 判为消失 → 摘要全量失效、短暂显示零活跃
-    # run），降级为仅缺归档侧签名继续分组。
+    # archive 目录探测与 glob 单独容错（code-review item 1099eaeec4cf、
+    # 6395deb33daa）：主目录 glob 已成功时，archive 探测/glob 抛 OSError 不再
+    # 整批丢弃已收集的主 runs 签名（否则下游把所有 run 判为消失 → 摘要全量
+    # 失效、短暂显示零活跃 run），降级为仅缺归档侧签名继续分组。
     arc = runs_dir / "archive"
-    if arc.is_dir():
-        try:
+    try:
+        if arc.is_dir():
             paths.extend(arc.glob("*.jsonl"))
-        except OSError:
-            pass
+    except OSError:
+        pass
     for p in paths:
         # dsh 原始事件 dump 旁路（<run_id>.dsh-events.jsonl）非 run 产物，不入
         # spec 分组（与 get_runs 读侧排除同口径，code-review item c8be48d57864）。
@@ -1078,12 +1086,15 @@ def _spec_dep_sigs(proot: Path, spec_name: str, entry: dict, runs_sigs: dict) ->
     add(changes / ".spec.yaml")
     add(changes / "verification-report.md")
     specs_dir = changes / "specs"
-    if specs_dir.is_dir():
-        try:
+    # 探测与 rglob 同一容错块（code-review item 6395deb33daa）：is_dir() 对
+    # EACCES/EIO 会直接上抛，失败降级为跳过 specs/ 整体签名项，与 runs 预扫
+    # glob 容错同口径保持读侧 fail-open。
+    try:
+        if specs_dir.is_dir():
             for sf in specs_dir.rglob("*.md"):
                 add(sf)
-        except OSError:
-            pass
+    except OSError:
+        pass
     # 归档回退副本树（code-review item e12df74cd57f/f089eea36163）：活跃目录
     # 缺失时 tasks.md/场景计数/模式等经 resolve_spec_dir 回退读
     # spec/archive/<date>-<spec>/（与 signature.spec_detail_signature 的归档
@@ -1091,7 +1102,15 @@ def _spec_dep_sigs(proot: Path, spec_name: str, entry: dict, runs_sigs: dict) ->
     # 前提取舍：归档目录常规视为一次写入不可变，故扫描仅落在活跃目录缺失的
     # spec 上（活跃态零额外开销）；已归档 spec 自身的逐请求重复深扫经
     # _arch_tree_sigs（目录签名粗判 + TTL memo，67356f2fde4f）降为低频操作。
-    if not changes.is_dir():
+    # 探测失败（EACCES/EIO 等非存在性 OSError）按「活跃目录在」跳过归档回退
+    # （code-review item 6395deb33daa）：回退分支 resolve_spec_dir 对同一活跃
+    # 路径的 is_dir 会再次上抛同款 errno，只降级为漏归档副本树签名项，保持
+    # 读侧 fail-open 不 500。
+    try:
+        changes_present = changes.is_dir()
+    except OSError:
+        changes_present = True
+    if not changes_present:
         arc_dir = _facade.resolve_spec_dir(proot, spec_name)
         if arc_dir is not None:
             for rel, mtime_ns, size in _arch_tree_sigs(arc_dir):

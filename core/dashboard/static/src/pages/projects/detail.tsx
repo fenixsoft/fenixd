@@ -1593,8 +1593,13 @@ export default function SpecDetailPage() {
     markHandledInFlightRef.current.set(a.id, true);
     try {
       await markAlertHandled(a.project, a.id);
+      // 迟到响应守卫（item b684b590330a，比照 handleIvTrigger 口径）：await
+      // 返回后已切换 SPEC 时静默丢弃提示——SPEC 下拉快速切换不重挂载本
+      // 组件，在飞期间切换后提示会弹在已切换的新 SPEC 页面上
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       message.success(intl.formatMessage({ id: 'projects.detail.markHandled' }));
     } catch (err) {
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       message.error(intl.formatMessage({ id: 'projects.detail.markFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
     } finally {
       markHandledInFlightRef.current.delete(a.id);
@@ -1614,9 +1619,15 @@ export default function SpecDetailPage() {
       try {
         await clearSpecError(name, spec);
       } catch (err) {
+        // 迟到响应守卫（item b684b590330a）：等待期间已切换 SPEC 时静默丢弃
+        // 失败提示，不弹在已切换后的新 SPEC 页面（与 handleIvTrigger 同口径）
+        if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
         message.error(intl.formatMessage({ id: 'projects.detail.clearFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
         return;
       }
+      // 迟到响应守卫（item b684b590330a）：spec 级操作的「已清除」确认弹在
+      // 已切换后的新 SPEC 页面上误导更直接
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       message.success(intl.formatMessage({ id: 'projects.detail.cleared' }));
       try {
         const fresh = await getSpecDetail(name, spec);
@@ -1626,6 +1637,8 @@ export default function SpecDetailPage() {
         // 前发出的在飞旧快照被序号守卫整表丢弃（code-review item bb989e8b9dff）
         applyDetailRef.current(fresh);
       } catch (err) {
+        // 刷新失败提示同守卫：切换后的 warning 同样不该弹在新 SPEC 页面
+        if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
         message.warning(intl.formatMessage({ id: 'projects.detail.clearedRefreshFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
       }
     } finally {
@@ -2266,7 +2279,10 @@ export default function SpecDetailPage() {
                 const suffixId = gateSuffix(item);
                 return (
                 <div
-                  key={item.id || idx}
+                  // 复合 key（item a5c8442ab8ef，沿用本文件既有口径）：空 id
+                  // 条目（qualityGates.ts 归一允许空串）在 SSE 增量刷新下纯
+                  // 索引 key 按位置错位复用节点，desc/status 渲染可能串位
+                  key={`gate-${item.id || item.desc}-${idx}`}
                   data-testid="quality-gate-item"
                   style={{ display: 'flex', gap: 10, padding: '7px 0', borderBottom: `1px solid ${OV_HAIRLINE}` }}
                 >

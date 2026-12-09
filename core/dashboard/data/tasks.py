@@ -23,7 +23,15 @@ logger = logging.getLogger("fenixd.dashboard.data.tasks")
 def find_implementer_worktree(project_root, spec_name):
     """Find the newest implementer worktree for a SPEC, or None."""
     wt_dir = Path(project_root) / ".claude" / "worktrees"
-    if not wt_dir.is_dir():
+    # is_dir() 仅吞 ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO 会直接上抛
+    # OSError——本函数对 iterdir/逐项 is_dir/stat 均有 OSError 兜底，唯独
+    # 入口探测裸奔；探测失败沿 task_progress → 摘要组装链穿透成 500。按
+    # get_runs 同款容错口径（item 7872b23e2dcb）探测失败按无候选返回 None。
+    # （code-review item 262aee561fc2）
+    try:
+        if not wt_dir.is_dir():
+            return None
+    except OSError:
         return None
     prefix = f"impl-{spec_name}-"
     candidates = []
@@ -152,7 +160,13 @@ def parse_tasks(project_root, spec_name, spec_status: str = "", *, live: bool = 
                 wt_has_tasks = False
             if wt_has_tasks:
                 tasks_path = wt_tasks
-    if not tasks_path.exists():
+    # 存在性探测同上方 wt_tasks.exists() 的 OSError 兜底口径：EACCES/EIO
+    # 等非 ENOENT 的 OSError 会被 pathlib 重抛，按「文件缺失」降级返回空
+    # （code-review item 262aee561fc2）
+    try:
+        if not tasks_path.exists():
+            return []
+    except OSError:
         return []
     groups = []
     current_group = None
@@ -283,7 +297,13 @@ def tasks_note(project_root, spec_name, spec_status: str = "", groups=None):
     if _facade.validated_spec_name(spec_name) is None:
         return None
     tasks_path = _tasks_md_path(project_root, spec_name)
-    if not tasks_path.exists():
+    # 存在性探测同 parse_tasks 的 OSError 兜底口径：EACCES/EIO 等非 ENOENT
+    # 的 OSError 会被 pathlib 重抛，按「无 tasks.md」降级返回 None
+    # （code-review item 262aee561fc2）
+    try:
+        if not tasks_path.exists():
+            return None
+    except OSError:
         return None
     if groups is None:
         groups = parse_tasks(project_root, spec_name, spec_status)

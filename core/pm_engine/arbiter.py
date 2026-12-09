@@ -529,6 +529,12 @@ class ArbiterLane:
         quota = self._chain_quota()
         rulings = self._safe_rulings(quota, sig)
         rulings_cap = self._arbiter_rulings_quota()
+        # 跨驱动 dedup 读侧（item e51e0132ab56）：链在飞/排队签名集锁外读取
+        # （读侧说明见 _chain_active_signatures）。链接受派发后链级失能窗
+        # （chain_active 配置 30s 周期热更新翻转）回落直派的混合切换窗内，
+        # 链 worker 与 lane worker 会各跑一次调查 run——命中下方锁内判定按
+        # deduped 退回，告警咽喉按既有 dedup 消费形态零落盘直接返回。
+        chain_active_sigs = _chain_active_signatures(self.project_root)
         recurrence_payload: Optional[dict] = None
         recurrence_bind = False
         with self._lock:
@@ -539,6 +545,17 @@ class ArbiterLane:
                 self._log(
                     "info",
                     f"arbiter 触发 dedup（同签名在飞/排队）: sig={sig} alert={alert_id}",
+                )
+                return "deduped"
+            if sig in chain_active_sigs:
+                # 同签名链在飞/排队：只绑 alert，不重复派发（与上方 lane 在飞
+                # dedup 同消费形态——实际处置由链 worker 承担，item e51e0132ab56
+                # 跨驱动单源）
+                if alert_id:
+                    self._bind_alert(sig, alert_id)
+                self._log(
+                    "info",
+                    f"arbiter 触发 dedup（同签名链在飞/排队）: sig={sig} alert={alert_id}",
                 )
                 return "deduped"
             rec_at = self._recurrence_inflight.get(sig)
@@ -2868,6 +2885,23 @@ def reset_lane() -> None:
 
 
 # ── state_machine 咽喉回调解耦（1.1 的注册端）────────────────────────────
+
+def _chain_active_signatures(project_root) -> set:
+    """读取处置链单例在飞/排队签名快照（item e51e0132ab56 跨驱动 dedup 读侧）。
+
+    经 escalation_chain.peek_chain_signatures 只读既有单例（不触发 get_chain
+    的懒创建，读侧零装配副作用）；读失败/缺席按空集 fail-open——dedup 是
+    防双派的收窄，读不到不改变既有派发语义。锁外读取（与 _ledger_sigs 的
+    慢盘取舍同先例）：锁内读会引入 lane→chain 锁序，链 worker 侧的对称
+    交叉核验持链锁读 lane._active 快照，双向均不取对方锁即无倒置。
+    """
+    try:
+        from core.pm_engine.escalation_chain import peek_chain_signatures
+
+        return peek_chain_signatures(project_root)
+    except Exception:
+        return set()
+
 
 def install_freeze_hook() -> None:
     """把 freeze_for_human 咽喉的链/Arbiter 派发回调注册进 state_machine。

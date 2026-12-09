@@ -10,7 +10,7 @@
  */
 
 import { Buffer } from "node:buffer";
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { truncateUtf8ByBytes } from "./utf8.ts";
 
@@ -35,9 +35,35 @@ export const AGENTS_MD_MAX_BYTES = 128 * 1024;
  * 软链循环等）在宿主 logger 可得时留一条可归因的 warning——通道缺省（裸 ctx/
  * 单测）时宁可舍弃诊断也不写 stderr（通道选择同 approval.ts warnUnreadable）。
  */
+/**
+ * 缺省载体读取：有界读（code-review item 5780139acf8c）——readFileSync 整文件
+ * 读入在载体异常膨胀（误粘贴大段日志/构建产物达数百 MB）时无内存上限，而
+ * AGENTS_MD_MAX_BYTES 本为该事故面设防、却只护得住最终 prompt 长度。改为
+ * openSync + readSync 至上限 +3 字节：多读的少量字节保证截断边界处的多字节
+ * UTF-8 字符完整进缓冲，下游 truncateUtf8ByBytes 的字符边界截断与旧「整读后
+ * 截断」行为逐位一致，读入阶段内存上限即闭环。ENOENT 等错误形态原样上抛，
+ * 由 agentsMdSectionText 既有 catch 分支区分处置（软链经 openSync 照常跟随）。
+ */
+function boundedReadUtf8(p: string): string {
+  const fd = openSync(p, "r");
+  try {
+    const cap = AGENTS_MD_MAX_BYTES + 3;
+    const buf = Buffer.alloc(cap);
+    let total = 0;
+    while (total < cap) {
+      const n = readSync(fd, buf, total, cap - total, total);
+      if (n <= 0) break;
+      total += n;
+    }
+    return buf.subarray(0, total).toString("utf-8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function agentsMdSectionText(
   root: string,
-  readFile: (p: string) => string = (p) => readFileSync(p, "utf-8"),
+  readFile: (p: string) => string = boundedReadUtf8,
   logger?: { warn(...args: unknown[]): unknown },
 ): string {
   const path = join(root, "AGENTS.md");

@@ -675,6 +675,7 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                     }}
                     role="button"
                     tabIndex={0}
+                    aria-expanded={envOpen}
                     data-testid={`env-collapse-${index}`}
                   >
                     <span>
@@ -756,6 +757,7 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                     }}
                     role="button"
                     tabIndex={0}
+                    aria-expanded={billingOpen}
                     data-testid={`billing-collapse-${index}`}
                   >
                     <span>

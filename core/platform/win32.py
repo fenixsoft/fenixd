@@ -423,11 +423,14 @@ def _registry_prune_dead() -> int:
     未被 wait/poll 观测的 spawn（调用方不保留 Popen 引用）条目永不自然
     摘除，内核 job 句柄随 daemon 生命周期单调增长（code-review item
     1c451effb097）：``_registry_put`` 在登记水位较上次清扫后再涨过
-    ``_JOB_PRUNE_THRESHOLD`` 时触发本清扫。摘除判据复用本文件探活原语
-    ``_pid_alive``（psutil.pid_exists 确定性否定 / OpenProcess 兜底）：
-    仅 False（确定性已亡）才摘条目并 CloseHandle——句柄关闭即
-    KILL_ON_JOB_CLOSE 收口残余孙辈，与自然退出收尾 _reap_job_registry
-    同缝；True（存活，含 pid 被复用误挂旧条目形态）与探活异常一律保守
+    ``_JOB_PRUNE_THRESHOLD`` 时触发本清扫。摘除判据用 ``_pid_alive`` 的
+    摘除专用保守形态 ``_pid_deterministically_dead``：仅 psutil.pid_exists
+    确定性否定才摘条目并 CloseHandle——句柄关闭即 KILL_ON_JOB_CLOSE 收口
+    残余孙辈，与自然退出收尾 _reap_job_registry 同缝。``_pid_alive`` 的
+    OpenProcess 兜底 False 混入「句柄打不开的存活进程」（受保护进程/
+    受限 DACL），按它摘除即 KILL_ON_JOB_CLOSE 整树误杀仍存活的 spawn 树，
+    故摘除路径不用（code-review item c69f2ee90f5a）；True（存活，含 pid
+    被复用误挂旧条目形态）与无法核实（psutil 缺失/探活异常）一律保守
     保留，不碰 daemon 死亡联动兜底。返回摘除条数（debug 留痕用）。
 
     三段执行：锁内只快照 pid→条目值（psutil/OpenProcess 逐条探活耗时与
@@ -442,7 +445,7 @@ def _registry_prune_dead() -> int:
     pruned = 0
     with _JOB_LOCK:
         snapshot = dict(_JOB_REGISTRY)
-    dead = [pid for pid in snapshot if not _pid_alive(pid)]
+    dead = [pid for pid in snapshot if _pid_deterministically_dead(pid)]
     for pid in dead:
         snap_entry = snapshot[pid]
         with _JOB_LOCK:
@@ -688,6 +691,33 @@ def _pid_alive(pid: int) -> bool:
     except Exception:  # noqa: BLE001 — 句柄收尾尽力而为，不影响存在性判定
         pass
     return True
+
+
+def _pid_deterministically_dead(pid: int) -> bool:
+    """摘除路径专用判死：仅 psutil.pid_exists 确定性否定才返回 True。
+
+    与 ``_pid_alive`` 的差异：psutil 缺失时后者落 OpenProcess 兜底，其
+    False 同时涵盖「已亡」与「句柄打不开的存活进程」（受保护进程/受限
+    DACL——psutil 侧 AccessDenied 折 True），并非确定性否定；摘除路径把
+    该 False 当已亡摘条目并 CloseHandle 会经 KILL_ON_JOB_CLOSE 整树误杀
+    仍存活的 spawn 树（code-review item c69f2ee90f5a）。故本函数在
+    psutil 缺失与探活异常时一律返回 False（无法核实 ⇒ 保守不摘），仅
+    psutil 可用且 pid_exists 返回 False 才放行摘除。kill_tree 守卫等
+    其余 ``_pid_alive`` 消费方失败方向安全（False＝拒杀/不动作），不受
+    本形态影响。
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, OSError, ValueError, OverflowError):
+        return False
+    try:
+        import psutil
+    except ImportError:
+        return False  # psutil 缺失：OpenProcess 兜底 False 非确定性，保守不摘
+    try:
+        return not psutil.pid_exists(pid)
+    except (OSError, ValueError):
+        return False  # 探活异常：保守不摘
 
 
 def _descendant_pids(root_pid: int) -> List[int]:

@@ -217,7 +217,17 @@ export function evaluatePreToolCall(
   }
   if (toolName === "write") {
     const content = typeof args.content === "string" ? args.content : "";
-    const hit = scenarioBatchingDecision(filePath, content, fileExists(filePath));
+    // 存在性探测与主树守卫同坐标系（相对路径按 env.worktree 解析，对齐
+    // mainTreeWriteDecision 的落点基准）。spawn 保证 CWD = worktree 时两者
+    // 本就一致；装配/测试场景偏离该不变量时，fileExists 按进程 CWD 解析会
+    // 静默失真——已存在的骨架误判不存在而拦截合法全量重写，或 CWD 恰有
+    // 同名文件而目标不存在时放行首次全量落盘。resolve 空基准段落回 cwd，
+    // 与无 env 直通时的既有语义一致。
+    const probePath =
+      filePath && !filePath.startsWith("/")
+        ? resolve(env.worktree || process.cwd(), filePath)
+        : filePath;
+    const hit = scenarioBatchingDecision(probePath, content, fileExists(probePath));
     if (hit.blocked) return hit;
   }
   return { blocked: false };

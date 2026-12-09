@@ -3722,8 +3722,13 @@ class PromptBuilder:
             # 体量上限（code-review item 51afdd0563fd）：命中条目的
             # evidence/assertion_triage 复用 _bounded_evidence 单源截断＋注记，
             # 与 admin evidence 预算截断口径一致，防上轮肥大信号线性膨胀 judge prompt。
+            # classification 同族归一＋截断（code-review item 9360ef0b82e1）：与
+            # evidence/assertion_triage 及 _verdict_rejection_section 的
+            # status/reason 口径对齐——verdict_cache.json 属落盘 JSON 读侧，
+            # 上游回归落 dict/list/超长脏值时不以 repr 或未截断原文形态渲染。
             lines.append(
-                f"  - `{sid}`: classification={entry.get('classification')}, "
+                f"  - `{sid}`: "
+                f"classification={_bounded_evidence(_str_field(entry.get('classification')))}, "
                 f"evidence={_bounded_evidence(json.dumps(entry.get('evidence'), ensure_ascii=False))}, "
                 f"assertion_triage={_bounded_evidence(json.dumps(entry.get('assertion_triage'), ensure_ascii=False))}\n"
             )

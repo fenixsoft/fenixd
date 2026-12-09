@@ -144,10 +144,18 @@ def extract_headings(content: str) -> list[tuple[int, str, str]]:
 
 
 def _inline_plain(md: str) -> str:
-    """剥离行内格式为纯文本（与前端 nodeText 口径对齐）：图片/链接取锚文本、
-    强调与行内代码剥标记保留内容。"""
-    md = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    """剥离行内格式为纯文本（与前端 helpUtils.inlinePlainText 口径对齐）：
+    图片整段剔除（前端 replace 成空串——图片不产出文本节点）、链接取锚文本、
+    星号强调与行内代码剥标记保留内容；下划线强调按前端同款 Unicode 词边界
+    剥离（CommonMark 词内 _ 不构成强调；[^\W_] 即字母/数字不含下划线，与前端
+    (?<![\p{L}\p{N}]) 语义一致，避免 ASCII \w 误剥 CJK 紧邻形态）。两端同口径
+    保证标题 slug 一致（github_slug 与前端 githubSlug 都保留下划线，纯文本
+    阶段的下划线强调必须先剥净，否则含图片/下划线强调的标题两端算出不同
+    id，锚点校验假阳性/漏报）。"""
+    md = re.sub(r"!\[([^\]]*)\]\([^)]*\)", "", md)
     md = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    md = re.sub(r"(?<![^\W_])__([^_]+)__(?![^\W_])", r"\1", md)
+    md = re.sub(r"(?<![^\W_])_([^_]+)_(?![^\W_])", r"\1", md)
     md = md.replace("**", "").replace("`", "")
     return md.strip()
 
@@ -204,6 +212,12 @@ def run_lint(
         rel = _rel(docs, f)
         # 检查 1/3 与 extract_headings（检查 2）共用围栏/缩进代码块行过滤器
         for lineno, line in _iter_prose_lines(content):
+            # 行内代码先剥离（code-review item ad580425afc8）：反引号内展示的
+            # markdown 链接/图片写法示例（如「[标题](文件.md)」）不是真实引用，
+            # 不剥离会被链接/图片正则命中并对不存在目标报违规——漏一条文档就
+            # 要改代码的假阳性。不成对落单的反引号不被该正则消费（渲染器对
+            # 未闭合反引号按字面处理），保持字面行参与扫描。
+            line = re.sub(r"`[^`]*`", "", line)
             for img in _IMAGE_RE.finditer(line):
                 target = img.group(2)
                 if target.startswith(("http://", "https://", "data:", "mailto:")):

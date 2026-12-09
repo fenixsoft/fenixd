@@ -482,9 +482,14 @@ def ensure_route_map(wt_path: Path, project_root: Path, logger,
         return None
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(result.stdout, encoding="utf-8")
+        # 原子写（对齐 _copyback_run_result._write_atomic 手法）：write_text
+        # 直接覆盖写在中途崩溃/磁盘满时残留截断地图，而上方复用检查只验
+        # marker 内容与 out.is_file()、不验地图完整性——截断地图会被 HEAD
+        # 键控复用且永不重生成；mkstemp+os.replace 保证发布点前后全有全无。
+        # 次序保持先地图后标记（标记是复用判据，必须最后落）。
+        atomic_write_text(out, result.stdout, apply_mode=False, fsync_parent=False)
         if head:
-            marker.write_text(head, encoding="utf-8")
+            atomic_write_text(marker, head, apply_mode=False, fsync_parent=False)
     except OSError as e:
         logger.warning("agent_runner", f"route-map 写入失败（fail-open）: {e}")
         return None
