@@ -85,6 +85,8 @@ _STOP_POLL_SECONDS = 30
 _STOP_POLL_INTERVAL = 0.5
 _SIGKILL_RECHECK_SECONDS = 2
 _DASHBOARD_RELEASE_SECONDS = 15
+# dashboard 补杀后的 pid 复核上界（与 docstring「pid 复核（≤5s）」同一口径）
+_DASHBOARD_KILL_RECHECK_SECONDS = 5
 # 旧版固定 session 名（LEGACY_SESSION，退役前 _legacy_session_matches 兜底对象）
 LEGACY_SESSION = "fenixd"
 # ④ 验收探测：进程就绪轮询与端口 HTTP 探测上界（unit enable --now 后 supervisor
@@ -462,7 +464,7 @@ def teardown_old_dashboard(froot: Path, dry_run: bool) -> dict:
             except PermissionError as e:
                 errors.append(f"SIGKILL 旧 dashboard pid {pid} 权限不足: {e}")
         # 补杀后短轮询复核 pid（原仅轮询端口：端口先释放而 pid 未退时漏检）
-        recheck = time.monotonic() + 5
+        recheck = time.monotonic() + _DASHBOARD_KILL_RECHECK_SECONDS
         while _alive_pids([pid]) and time.monotonic() < recheck:
             time.sleep(0.5)
         for leftover in _alive_pids([pid]):
