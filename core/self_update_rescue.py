@@ -19,14 +19,17 @@
 - dsh CLI 缺失时降级：任务书仍落盘（rescue-task-*.md），日志留痕，不抛错。
 
 门禁总口径：update.enabled 关闭（用户关掉自动检查开关）时整体不派生；
-phase=failed 但本地已是远端版本（用户手工解过）、或框架为源码形态
-（form=source，制品换装结构性不适用）时不再派生。
+phase=failed 但本地已是远端版本（用户手工解过）、框架为源码形态
+（form=source，制品换装结构性不适用）、或 failed_stage 不属机械死亡
+白名单（RESCUE_FAILED_STAGES——本地零改动失败重派全权 agent 无益）
+时不再派生。
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
+import shlex
 import shutil
 import time
 from pathlib import Path
@@ -50,6 +53,13 @@ logger = logging.getLogger("fenixd.self_update_rescue")
 RESCUE_MIN_INTERVAL_S = 6 * 3600      # 同一轮事故不重复派生
 RESCUE_MAX_PER_DAY = 3                # 每自然日硬顶（跨日重置当日桶，非 24h 滚动窗口）
 RESCUE_STALL_S = 3600                 # running/queued 停滞判定（1h 无推进）
+# failed 收口派生白名单（code-review 30219811b439）：仅机械死亡阶段（swap/
+# start/verify-after 失败、未知异常）本地安装可能已实质改动，全权救援 agent
+# 才有活可干；preflight（在飞 run 门拒绝）、download/verify/staging/stop 等
+# 本地零改动失败只保留 failed 状态——重派只会重演同一失败，preflight 在飞
+# run 场景救援停树还会打断在飞验证 run
+RESCUE_FAILED_STAGES = frozenset(
+    {"swap", "start", "verify-after", "unexpected"})
 RESCUE_SCAN_INTERVAL_S = 900          # dashboard 常驻扫描周期（15min）
 RESCUE_ENV_DISABLE = "FENIX_RESCUE_DISABLE"  # 测试/受控环境总开关
 
@@ -102,7 +112,12 @@ def _update_pending(st: dict) -> bool:
 
 
 def needs_rescue(st) -> Optional[dict]:
-    """status 快照 → 是否需要救援（返回原因 dict / None）。"""
+    """status 快照 → 是否需要救援（返回原因 dict / None）。
+
+    failed 分支按 failed_stage 白名单收窄（RESCUE_FAILED_STAGES）：仅
+    机械死亡阶段派生全权 agent；本地零改动失败（preflight/download/
+    verify/staging/stop 等）只保留 failed 状态。
+    """
     if not isinstance(st, dict):
         return None
     apply_seg = st.get("apply")
@@ -125,9 +140,18 @@ def needs_rescue(st) -> Optional[dict]:
             return None
         if not _update_pending(st):
             return None  # 已是最新（用户手工解过）→ 无事可做
+        stage = apply_seg.get("failed_stage") or ""
+        if stage not in RESCUE_FAILED_STAGES:
+            # 本地零改动失败（preflight/download/verify/staging/stop 等）：
+            # 重派全权救援 agent 无活可干，preflight 在飞 run 门被拒的场景
+            # 救援停树还会打断在飞验证 run——只保留 failed 状态不派生
+            # （code-review 30219811b439）
+            logger.info("rescue skipped: failed_stage=%r not in mechanical-"
+                        "death whitelist", stage)
+            return None
         return {"reason": "apply-failed",
                 "phase": phase,
-                "failed_stage": apply_seg.get("failed_stage") or "",
+                "failed_stage": stage,
                 "error": str(apply_seg.get("error") or "")[:300]}
     if phase in ("queued", "running"):
         ts = latest_activity_ts(apply_seg)
@@ -254,7 +278,12 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
             "   → supervisor 会 TERM 其 daemon 并退出、NSSM 重启循环里"
             "见旗标即不再拉起\n"
             "   → 轮询确认相关 python/nssm 进程全部退出（约 1 分钟）。")
-        cd_cmd = f"cd /d {parent_s}"
+        # 路径引号/转义（code-review 949a3dae269c）：Windows 常见带空格框架
+        # 根（C:\Users\John Doe\...）无引号即 cd 错目录、python -c 收错参数；
+        # root 经 argv[1] 传入（双引号包裹）替代拼进 r'' 字面量——路径含
+        # 单引号时后者直接语法错误
+        cd_cmd = f'cd /d "{parent_s}"'
+        root_arg = f'"{root_s}"'
         cli_apply = "python bin\\fenix_update.py apply"
         relaunch = (
             "5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix\\stop 旗标 → NSSM 重启\n"
@@ -297,7 +326,8 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
             "不被拉回）\n"
             "   → 轮询确认相关 python 进程全部退出（约 1 分钟）；unit 仍 active 的可\n"
             "   `systemctl stop fenixd-<项目名>.service --no-block` 补停。")
-        cd_cmd = f"cd {parent_s}"
+        cd_cmd = f"cd {shlex.quote(parent_s)}"
+        root_arg = shlex.quote(root_s)
         cli_apply = "python3 bin/fenix_update.py apply"
         relaunch = (
             "5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix/stop 旗标 → 逐项目\n"
@@ -335,7 +365,7 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
    直调编排入口：
    ```
    {cd_cmd}
-   python -c "import sys; root=r'{root_s}'; sys.path.insert(0, root); from core.self_update_apply import main; raise SystemExit(main(['--framework-root', root, '--source', 'rescue']))"
+   python -c "import sys; root=sys.argv[1]; sys.path.insert(0, root); from core.self_update_apply import main; raise SystemExit(main(['--framework-root', root, '--source', 'rescue']))" {root_arg}
    ```
    成功判据：EXIT=0，status.json apply.phase=success、VERSION=远端版本。
    （本机框架 ≥v0.2.7 时 `{cli_apply}` 亦可。）

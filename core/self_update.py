@@ -803,15 +803,20 @@ class UpdateLock:
 
 
 def latest_activity_ts(apply_seg: dict) -> Optional[float]:
-    """apply 段「最后活动时刻」（epoch 秒）：started_at 与 stages[-1].ts
-    取较新者；全部缺失/不可解析返回 None（宁可不判停滞/不判孤儿）。
+    """apply 段「最后活动时刻」（epoch 秒）：queued_at、started_at 与
+    stages[-1].ts 取较新者；全部缺失/不可解析返回 None（宁可不判停滞/
+    不判孤儿）。
 
     单源消费两处宽限判定（code-review 8cd289c74ee8）：
     ``self_update_apply.apply_running_orphaned``（running 孤儿判定）与
     ``self_update_rescue``（running/queued 停滞判定）——防两处手写遍历
-    各自漂移，对同一份 status 给出不一致结论。
+    各自漂移，对同一份 status 给出不一致结论。queued_at 参与判定是 queued
+    形态停滞可达的前提（code-review 31487eb5b786）：spawn_apply 写入的
+    queued 段只有 trigger/queued_at（mark RUNNING 整段替换 apply 段），
+    缺此项时 queued 停滞分支恒不可达。
     """
-    cands = [apply_seg.get("started_at") or ""]
+    cands = [apply_seg.get("queued_at") or "",
+             apply_seg.get("started_at") or ""]
     stages = apply_seg.get("stages")
     if isinstance(stages, list) and stages:
         tail = stages[-1]
