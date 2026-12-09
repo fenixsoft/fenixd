@@ -397,7 +397,21 @@ def collapse_wip_commits(
             str(project_root),
             timeout,
         )
-        if log.returncode != 0 or not log.stdout.strip():
+        if log.returncode != 0:
+            # 命令失败（对象库异常、并发 ref 删除等）与「区间无提交」不再同归
+            # 静默（item 82510ddba44a）：前者按 D6「所有 git 操作失败仅 WARNING
+            # 留痕」留痕——静默会让塌缩被跳过、WIP 提交进入主树合并历史，且
+            # 事后无法从日志判别是「无需塌缩」还是「塌缩失败」。stdout 为空
+            # 按正常零动作静默返回（分支已并入、无可塌缩提交）。
+            logger.warning(
+                "wip_checkpoint",
+                f"WIP collapse for branch '{branch}' git log failed "
+                f"(rc={log.returncode}): "
+                f"{log.stderr.strip() or log.stdout.strip()} — merge-back "
+                f"continues on uncollapsed branch (non-blocking)",
+            )
+            return False
+        if not log.stdout.strip():
             return False
         commits = []
         for line in log.stdout.splitlines():

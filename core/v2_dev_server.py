@@ -1265,6 +1265,20 @@ def load_v2_server_entries(project_root, logger=None) -> list:
         data = json.loads(text)
     except ValueError:
         data = None
+    except RecursionError:
+        # 深嵌套 JSON 的 json.loads 抛 RecursionError（RuntimeError 系、不在
+        # ValueError 捕获面内；item 7df9f3198c89，同仓 verdict_check.load_report
+        # /load_verdict_cache 对深嵌套载荷的 fail-open 同款先例）：docstring
+        # 「损坏返回空」契约不被 best-effort 调用方兜底依赖，WARNING 留痕后
+        # 按损坏口径返回空表（下次 register 重写自愈）。
+        if logger:
+            logger.warning(
+                "v2_dev_server",
+                f"v2 server registry file corrupt (deeply nested JSON: "
+                f"RecursionError), treating as empty: {path} — 重启前在册条目"
+                f"线索丢失，对账覆盖缺口留痕（下次 register 重写自愈）",
+            )
+        return []
     if not isinstance(data, list):
         if logger:
             logger.warning(

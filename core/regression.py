@@ -166,9 +166,15 @@ _XML_ROOT_START_RE = re.compile(rb"<[A-Za-z_:]")
 _XML_MAX_FILE_BYTES = 64 * 1024 * 1024
 # failures 条数截断上限（同 item 2dbc878d98e5）：百万级 testcase 的全量
 # failures 会把快照写入与 dashboard 读侧一并撑爆——与裁决侧对违规清单的
-# 截断纪律同风格，截断后在结果 dict 置 failures_truncated 随快照注明；
-# cases 侧不截断（total/分类计数不失真）。
+# 截断纪律同风格，截断后在结果 dict 置 failures_truncated 随快照注明。
 _XML_FAILURES_MAX = 1000
+# cases 条数截断上限（item c5edcc17c298）：约 22 字节的 `<testcase/>` 解析成
+# 含 6 键 dict（数百字节），64MB 文件上限挡不住解析后的内存放大——cases 从不
+# 截断可把上限内的 JUnit 膨胀为数百 MB 至 GB 常驻，而解析同步跑在同时服务
+# dashboard 的 daemon 进程里。与 failures 同款截断：超限停止收集并置
+# cases_truncated，total/分类计数改循环内独立累加保持不失真；截断只影响
+# cases/long_tests 的明细覆盖面（计数与状态判定不受影响）。
+_XML_CASES_MAX = 1000
 
 
 def _find_prolog_end(data: bytes) -> Optional[int]:
@@ -243,7 +249,8 @@ def parse_junit_xml(path: Union[str, Path]) -> Dict[str, Any]:
     - failures: 失败/错误用例列表（name/file/line/time/kind/message），
       超过 _XML_FAILURES_MAX 条截断并置 failures_truncated（item
       2dbc878d98e5）
-    - cases: 全部用例（供 extract_long_tests 消费）
+    - cases: 用例明细（供 extract_long_tests 消费），超过 _XML_CASES_MAX
+      条截断并置 cases_truncated（item c5edcc17c298；计数不受截断影响）
 
     文件缺失抛出 FileNotFoundError；其余解析期文件异常（XML 存在但
     打开/读取失败等）与格式错误均归一为 ValueError（调用方据此归为
@@ -320,6 +327,10 @@ def parse_junit_xml(path: Union[str, Path]) -> Dict[str, Any]:
     failures: List[Dict[str, Any]] = []
     cases: List[Dict[str, Any]] = []
     failures_truncated = False
+    cases_truncated = False
+    # 计数累加变量（item c5edcc17c298）：与 cases 收集解耦——cases 超限截断
+    # 后计数仍按全部 testcase 独立累计不失真。
+    total = failed = errors = skipped = 0
 
     for tc in _iter_testcases(root):
         name = tc.get("name") or tc.get("classname") or "unnamed"
@@ -378,12 +389,24 @@ def parse_junit_xml(path: Union[str, Path]) -> Dict[str, Any]:
             else:
                 case_info["kind"] = "passed"
 
-        cases.append(case_info)
+        # 计数独立累加（item c5edcc17c298）：cases 超限截断后 len(cases) 不再
+        # 等于用例总数，total 与分类计数在循环内累计、与收集解耦保持不失真。
+        total += 1
+        if case_info["kind"] == "failure":
+            failed += 1
+        elif case_info["kind"] == "error":
+            errors += 1
+        elif case_info["kind"] == "skipped":
+            skipped += 1
 
-    total = len(cases)
-    failed = sum(1 for c in cases if c["kind"] == "failure")
-    errors = sum(1 for c in cases if c["kind"] == "error")
-    skipped = sum(1 for c in cases if c["kind"] == "skipped")
+        if len(cases) < _XML_CASES_MAX:
+            cases.append(case_info)
+        else:
+            # 条数截断（item c5edcc17c298）：与 failures 同款——不再收集
+            # cases（内存放大面），计数照常累计，快照经 cases_truncated
+            # 注明截断。
+            cases_truncated = True
+
     passed = total - failed - errors - skipped
 
     return {
@@ -396,6 +419,9 @@ def parse_junit_xml(path: Union[str, Path]) -> Dict[str, Any]:
         # failures 条数截断标记（item 2dbc878d98e5）：True 时 failures 已按
         # _XML_FAILURES_MAX 截断，调用方透传进结果/快照注明
         "failures_truncated": failures_truncated,
+        # cases 条数截断标记（item c5edcc17c298）：True 时 cases 已按
+        # _XML_CASES_MAX 截断（计数不失真），调用方透传进结果/快照注明
+        "cases_truncated": cases_truncated,
         "cases": cases,
     }
 
@@ -902,39 +928,57 @@ class _SuiteLock:
         # 时钟在 NTP 校时回拨时会拉长/骤缩锁等待窗、误判「锁等待超时」。
         start = time.monotonic()
         acquired = False
-        while time.monotonic() - start < _LOCK_WAIT_TIMEOUT_SECONDS:
+        # code-review item 5e3a2fc706bf：open 之后到 __enter__ 返回之间是最长
+        # 600s 的等待循环，期间被非 OSError 异常打断（KeyboardInterrupt/
+        # SystemExit/MemoryError 等）时 with 语句不会调用 __exit__，self._file
+        # 句柄无人释放——反复触发即句柄泄漏。等待路径上 flock 必然尚未持有
+        # （flock_exclusive 成功即 break 返回；失败路径均为 OSError 已被内层
+        # 捕获），flock_release 未持锁时为无害 no-op，fd 实际由 close 释放；
+        # 整理后原样重抛，不改变调用方可见的异常面。
+        try:
+            while time.monotonic() - start < _LOCK_WAIT_TIMEOUT_SECONDS:
+                try:
+                    flock_exclusive(self._file.fileno(), nonblocking=True)
+                    acquired = True
+                    break
+                except OSError as e:
+                    # code-review item 599356fb5fa1：仅「锁被占」类 errno 值得
+                    # 空转重试（EACCES 保守纳入——flock 文档虽只列 EWOULDBLOCK，
+                    # 但不确定现网实现差异，宁可多试不误杀）。其余 errno
+                    # （ENOLCK、EBADF 等）是持久性基础设施故障，按 2s 间隔
+                    # 空转满 600s 只会把故障误报成「锁等待超时」，带偏排障
+                    # 方向——记 WARNING 后立即放弃。放弃路径与超时放弃同构
+                    # （acquired=False，调用方照旧走 skipped 分支），仅日志与
+                    # 时机不同。
+                    if e.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
+                        self._log(
+                            f"regression: 主机级锁不可用（errno={e.errno}: "
+                            f"{e.strerror}），放弃本次回归（供复盘）"
+                        )
+                        self._acquired = False
+                        return self
+                    time.sleep(2)
+            waited = round(time.monotonic() - start, 1)
+            if acquired:
+                self._log(f"regression: 主机级锁获取成功（wait={waited}s）")
+            else:
+                self._log(
+                    f"regression: 主机级锁等待超时（>{_LOCK_WAIT_TIMEOUT_SECONDS}s），"
+                    "放弃本次回归（供复盘）"
+                )
+                # 标记未拿到锁，调用方据此放弃
+                self._acquired = False
+                return self
+        except BaseException:
             try:
-                flock_exclusive(self._file.fileno(), nonblocking=True)
-                acquired = True
-                break
-            except OSError as e:
-                # code-review item 599356fb5fa1：仅「锁被占」类 errno 值得
-                # 空转重试（EACCES 保守纳入——flock 文档虽只列 EWOULDBLOCK，
-                # 但不确定现网实现差异，宁可多试不误杀）。其余 errno
-                # （ENOLCK、EBADF 等）是持久性基础设施故障，按 2s 间隔
-                # 空转满 600s 只会把故障误报成「锁等待超时」，带偏排障
-                # 方向——记 WARNING 后立即放弃。放弃路径与超时放弃同构
-                # （acquired=False，调用方照旧走 skipped 分支），仅日志与
-                # 时机不同。
-                if e.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
-                    self._log(
-                        f"regression: 主机级锁不可用（errno={e.errno}: "
-                        f"{e.strerror}），放弃本次回归（供复盘）"
-                    )
-                    self._acquired = False
-                    return self
-                time.sleep(2)
-        waited = round(time.monotonic() - start, 1)
-        if acquired:
-            self._log(f"regression: 主机级锁获取成功（wait={waited}s）")
-        else:
-            self._log(
-                f"regression: 主机级锁等待超时（>{_LOCK_WAIT_TIMEOUT_SECONDS}s），"
-                "放弃本次回归（供复盘）"
-            )
-            # 标记未拿到锁，调用方据此放弃
-            self._acquired = False
-            return self
+                flock_release(self._file.fileno())
+            except OSError:
+                pass
+            try:
+                self._file.close()
+            except OSError:
+                pass
+            raise
         self._acquired = acquired
         return self
 
@@ -1016,6 +1060,7 @@ def _result_frame(
     skipped: int = 0,
     failures: Optional[List[Any]] = None,
     failures_truncated: bool = False,
+    cases_truncated: bool = False,
     long_tests: Optional[List[Any]] = None,
     **extra: Any,
 ) -> Dict[str, Any]:
@@ -1031,9 +1076,10 @@ def _result_frame(
     code-review item 8d5cc8d00a93：timeout 与 passed/failed 终态路径此前
     也各手写 16 键结果 dict 与本单源平行维护，``failures_truncated`` 键仅
     手写侧携带、frame 侧快照形状按状态分叉。现 status/计数/failures/
-    failures_truncated/long_tests 全部可参数化，timeout/passed/failed 一并
-    收编进本单源；``failures_truncated`` 缺省 False，全部落盘快照字段形状
-    一致，后续新增公共字段只改此处一处。
+    failures_truncated/cases_truncated/long_tests 全部可参数化，
+    timeout/passed/failed 一并收编进本单源；``failures_truncated``/
+    ``cases_truncated`` 缺省 False，全部落盘快照字段形状一致，后续新增公共
+    字段只改此处一处。
     """
     frame: Dict[str, Any] = {
         "status": status,
@@ -1046,6 +1092,8 @@ def _result_frame(
         "errors": errors, "skipped": skipped,
         "failures": failures if failures is not None else [],
         "failures_truncated": failures_truncated,
+        # cases 条数截断标记（item c5edcc17c298，随快照注明）
+        "cases_truncated": cases_truncated,
         "long_tests": long_tests if long_tests is not None else [],
         "long_test_threshold_seconds": long_test_threshold_seconds,
         "reason": reason,
@@ -1262,6 +1310,10 @@ def run_regression(
                 failures_truncated=bool(
                     (parse_result or {}).get("failures_truncated")
                 ),
+                # cases 条数截断标记透传（item c5edcc17c298，随快照注明）
+                cases_truncated=bool(
+                    (parse_result or {}).get("cases_truncated")
+                ),
                 long_tests=(
                     extract_long_tests(
                         (parse_result or {}).get("cases", []),
@@ -1408,6 +1460,8 @@ def run_regression(
                 failures=parse_result["failures"],
                 # failures 条数截断标记透传（item 2dbc878d98e5，随快照注明）
                 failures_truncated=parse_result["failures_truncated"],
+                # cases 条数截断标记透传（item c5edcc17c298，随快照注明）
+                cases_truncated=parse_result["cases_truncated"],
                 long_tests=long_tests,
             )
             # 非零退出但 XML 全绿（如 runner 在 sessionfinish 收尾阶段崩溃、
