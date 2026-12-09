@@ -287,9 +287,14 @@ def kill_process_group(
                 popen.pid,
             )
             pgid = popen.pid
-        except (PermissionError, OSError):
+        except OSError:
             # 权限不可判等情形：目标大概率仍在，回退口径同上。同样记 WARNING
             # 保持两个回退分支取证口径一致（pid 复用误杀窗口同上）。
+            # PermissionError 是 OSError 的子类，原先 (PermissionError, OSError)
+            # 双写与裸 except OSError 语义完全相同——并列书写易被误读为两态
+            # 分支（上方 ProcessLookupError 有独立分支，更易混淆），收敛为
+            # 单类捕获：权限不可判等正是本分支 OSError 的典型来源
+            # （code-review item 456a3bab8454）。
             _logger.warning(
                 "kill_process_group: getpgid(%d) PermissionError/OSError（权限不"
                 "可判等），回退 pgid=pid 补刀整组 — 存在 pid 复用误杀他人组的极"

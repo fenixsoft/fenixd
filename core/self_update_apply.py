@@ -1587,13 +1587,12 @@ def _expected_root_in_use(expected_root: Path, profiles_dir: Path,
     return False
 
 
-def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
+def update_plugins(ctx: ApplyContext) -> dict:
     """插件更新分支（2.6）：zip 校验 → 同级新目录 → 逐 profile 重注册 → exports 验证。
 
     与框架分支相互独立：本函数抛 ApplyError 只标记插件边失败，不阻断框架
     更新结果。无插件安装态（无 profiles/无 dsh-plugins-* link）→ 跳过并注明。
-    目标版本恒取远端 latest（stable-only 语义；target_tag 参数仅供读侧语义，
-    不覆盖 latest 判定）。
+    目标版本恒取远端 latest（stable-only 语义，不读检查快照）。
     """
     profiles_dir = ctx.profiles_dir
     if profiles_dir is None:
@@ -1737,6 +1736,14 @@ def update_plugins(ctx: ApplyContext, target_tag: str) -> dict:
                 raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
             if stale_sidecar is not None:
                 _rmtree(stale_sidecar)
+            # 外壳收口（code-review 7d0108d69efa，与框架边 fenixd-update-
+            # staging-* 收口对称）：extract_to_staging 返回的内容根已 rename
+            # 走，plugins-staging-<ts> 外壳滞留为空目录——仅异常分支与救援
+            # 任务书人工步骤有清理面，成功路径逐轮线性累积。前缀防御：异常
+            # 形态下外壳名不带此前缀即跳过，绝不误删 new_parent 本体。
+            staging_shell = new_root.parent
+            if staging_shell.name.startswith("plugins-staging-"):
+                _rmtree(staging_shell)
     except Exception:
         # 解压/就位失败：plugins-staging-* 残留先回收再上抛（半截 staging 不在
         # recover_interrupted 接管名单内、无自愈，反复失败线性累积占盘——
@@ -2013,6 +2020,16 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
     detail = "；".join(
         f"{pkg} → {str(target).replace(chr(92), '/')}"
         for pkg, target in rewritten)
+    if errors:
+        # 部分条目挂接失败不得按 success 收口（code-review 97c53b07a1dc）：
+        # 否则 update_plugins 把 desktop 计入 rebound_profiles，旧根清理判定
+        # pending 为空而放行——未被改写的依赖仍指旧根，旧根删除即悬空。
+        # 按 failed 收口后 desktop 不计入重注册面，旧版本根按保留判定保留，
+        # 失败不阻断编排、下次更新自动重试。
+        return {"status": "failed",
+                "version": plugins_version_from_dirname(new_root.name),
+                "detail": detail + "；部分条目挂接失败：" + "；".join(errors[:3]),
+                "errors": errors}
     return {"status": "success",
             "version": plugins_version_from_dirname(new_root.name),
             "detail": detail + (
@@ -2185,9 +2202,9 @@ def apply_framework(ctx: ApplyContext) -> dict:
         )
 
     # 目标版本恒取远端 latest（stable-only 语义：检查后远端前进以更新后的
-    # latest 为准；ctx.target/检查状态 remote_version 仅供读侧语义，与插件
-    # 边 target_tag 同口径，不参与换装版本判定——原「解析链恒被 latest 覆盖」
-    # 的死分支已收口为单一写法，行为不变）
+    # latest 为准；ctx.target/检查状态 remote_version 仅供读侧语义，不参与
+    # 换装版本判定——原「解析链恒被 latest 覆盖」的死分支已收口为单一写法，
+    # 行为不变）
     from core.self_update import FRAMEWORK_REPO
 
     release = fetch_latest_release(FRAMEWORK_REPO, http_get=ctx.http_get)
@@ -2332,7 +2349,7 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
         # 仍相互独立（design D6）：插件边失败不阻断框架边，框架边失败回滚也
         # 不回卷已就位的插件根。
         try:
-            plugins_result = update_plugins(ctx, target_tag=_plugins_target(ctx))
+            plugins_result = update_plugins(ctx)
         except ApplyError as e:
             plugins_error = f"[{e.stage}] {e}"
         except Exception as e:  # noqa: BLE001
@@ -2465,11 +2482,6 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
         return result
     finally:
         lock.release()
-
-
-def _plugins_target(ctx: ApplyContext) -> Optional[str]:
-    st = read_status(ctx.resolved_status_path()) or {}
-    return (st.get("plugins") or {}).get("remote_version")
 
 
 def _stage_of(error: str) -> str:

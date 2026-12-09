@@ -812,7 +812,7 @@ class TestPluginsUpdate:
         })
         dsh_calls = []
         ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
-        result = update_plugins(ctx, target_tag="v0.1.3")
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert result["version"] == "v0.1.3"
         # remove + add 各两次，指向新目录
@@ -857,7 +857,7 @@ class TestPluginsUpdate:
                                              "detail": "stub 谎报成功"})
         dsh_calls = []
         ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
-        result = update_plugins(ctx, target_tag="v0.1.3")
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert old_root.exists()  # 物理指向保护：不删
         assert any("物理指向" in line for line in result["detail"].split("；"))
@@ -884,7 +884,7 @@ class TestPluginsUpdate:
                                              "detail": "stub 失败"})
         dsh_calls = []
         ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
-        result = update_plugins(ctx, target_tag="v0.1.3")
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert result.get("dangling_links")
         assert any("desktop/fenix-dsh-auth" in x
@@ -918,7 +918,7 @@ class TestPluginsUpdate:
 
         monkeypatch.setattr(sua,
                             "rebind_desktop_profile", fake_rebind)
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert result["desktop_rebind"]["status"] == "success"
         assert len(rebind_calls) == 1
@@ -946,7 +946,7 @@ class TestPluginsUpdate:
 
         monkeypatch.setattr(sua,
                             "rebind_desktop_profile", fake_rebind)
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "success"  # 插件边不因 desktop 失败而失败
         assert result["desktop_rebind"]["status"] == "failed"
         assert any("下次更新自动重试" in d
@@ -964,7 +964,7 @@ class TestPluginsUpdate:
         })
         dsh_calls = []
         ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert "随框架换装" in result["detail"]
         # 框架根内插件不参与重注册（只有 fenix-dsh-auth 被动）
@@ -979,13 +979,13 @@ class TestPluginsUpdate:
             "fenix-dsh-auth": f"link:{fw_plugins}",
         })
         ctx = make_ctx(sandbox)
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "skipped"
         assert "框架根内" in result["detail"]
 
     def test_no_plugins_state_skipped(self, sandbox):
         ctx = make_ctx(sandbox)  # 空 profiles
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "skipped"
 
     def test_missing_export_detected(self, sandbox):
@@ -1014,7 +1014,7 @@ class TestPluginsUpdate:
 
         ctx.download_impl = download_impl
         with pytest.raises(ApplyError) as ei:
-            update_plugins(ctx, target_tag=None)
+            update_plugins(ctx)
         assert "exports" in str(ei.value)
 
 
@@ -1798,7 +1798,7 @@ class TestDesktopRebind:
                             {"status": "failed", "detail": "pnpm boom"})
         ctx = make_ctx(sandbox, http_get=fake_http_factory(plugins_zip=zzip),
                        download_impl=download_impl, dsh_runner=dsh_runner)
-        result = update_plugins(ctx, target_tag=None)
+        result = update_plugins(ctx)
         assert result["status"] == "success"
         assert not any(a[2] == "desktop" for a in dsh_calls)
         assert old_root.exists()  # desktop 仍引用（挂接失败）→ 保留

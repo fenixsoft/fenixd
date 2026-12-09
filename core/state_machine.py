@@ -1448,6 +1448,38 @@ class StateParser:
             # 与预算计数）无痕物理删除——同文件其余手工损坏形态均有显性化
             # 留痕，唯此形态检测不到。命中缩进标题按既有「丢弃必留痕」纪律
             # 记 warning 后按正常标题收编；无缩进的正常标题行为不变。
+            # 无名称的损坏标题行（code-review item 6d0014fd90c3）：「###」/
+            # 「### 」（### 之后无名称，无论尾随空白多少）两种形态——前者
+            # （无尾随空白或仅一个空格）不命中下方标题正则（\s+ 要求至少一
+            # 个空白加至少一个名称字符），也不命中 kv 正则与坏键分支，整行
+            # 无痕跳过，其后字段行因 current_name 仍指向前一条目被 kv 分支
+            # 收编并覆盖其 status/error 等字段；后者（≥2 空格）虽命中标题
+            # 正则但捕获名 strip 后为空串，标题自身同样无留痕。与同文件
+            # 缩进标题/缩进字段/大写键/孤立字段行等损坏形态一致执行的「丢弃
+            # 必留痕」纪律，此处记 warning、按正常标题边界终结并收编前一条
+            # 目后放弃该节（current_name 置空）——其下字段行不再并入前一条
+            # 目，落入下方孤立字段行告警分支丢弃留痕。
+            if re.match(r"^\s*###\s*$", line):
+                if logger is not None:
+                    logger.warning(
+                        "state_machine",
+                        f"跳过无名称的损坏标题行 '{line.strip()}'——不指向任何"
+                        f"条目，其下字段行将被丢弃（下个写者将从 STATE.md "
+                        f"移除），前一条目已在本行处收编不受影响，"
+                        f"请人工核对 STATE.md",
+                    )
+                if current_name and current_entry:
+                    StateParser._admit_entry(current_name, current_entry, specs, logger)
+                elif current_name and logger is not None:
+                    logger.warning(
+                        "state_machine",
+                        f"跳过无可解析字段行的条目 '{current_name}'（仅标题行）—— "
+                        f"下个写者将把它从 STATE.md 移除",
+                    )
+                current_name = None
+                current_entry = {}
+                continue
+
             header_match = re.match(r"^\s*###\s+(.+)$", line)
             if header_match:
                 if line[0].isspace() and logger is not None:
@@ -3243,8 +3275,9 @@ class StateMachine:
         的非空 error（如 judge 重跑超限 / 全场景同因失败等冻结文案）同样
         追加，冻结原因不被终止文案抹掉；分隔符用
         「 · 」与既有冻结文案字段分隔形态一致，且保证「原状态 X」值 token
-        后总有空白/可 rstrip 边界，不被追加文本粘连导致解析回退。仅既有
-        error 为空白时才写本次文案（缺省 ``_frozen_hold flagged``）。
+        后总有空白/可 rstrip 边界，不被追加文本粘连导致解析回退。既有
+        error 非空时以「 · 」追加本次终止原因、仅空白时首写本次文案
+        （缺省 ``_frozen_hold flagged``）。
         形态约束（tests/test_cancel_holdstate_recovery.py 静态守卫）：MUST 写
         ``_frozen_hold: True`` 并**清** ``_cancelled_hold`` 为 False，而非两字段
         同写 True——全库取消保持写点字面命中恰为 6 处（守卫要求），
@@ -4539,6 +4572,22 @@ class StateMachine:
                     self.logger.info(
                         "state_machine",
                         f"跳过重启恢复：人工取消保持 '{name}'",
+                    )
+                    continue
+                # ── 纯归因停泊跳过（evo-pure-attribution-parking-recovery-
+                # guard）── 停泊态（``_frozen_hold`` 置位且 ``frozen`` 不在
+                # 场，spec_is_parked 单点判定）是框架有意等待态：status 按
+                # 设计保持 testing，重启恢复不复位、不重派、不递增重启重验
+                # 计数——否则每次重启都会把停泊 spec 按下方 TESTING 分支改写
+                # 为 implemented 并清 tester_run（随后被 _recover_one 无条件
+                # re-trigger verify），绕过三退出锚点（人工处置/新修复 run
+                # 落地/场景集变更），重验超限后还会把「不置 frozen 的有意
+                # 等待」误升级为机器冻结。status/error/run 字段原样保留。
+                if spec_is_parked(entry):
+                    self.logger.info(
+                        "state_machine",
+                        f"跳过重启恢复：纯归因停泊 '{name}'"
+                        f"（等待退出锚点，不重派验证）",
                     )
                     continue
                 self.logger.warning(

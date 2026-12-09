@@ -609,10 +609,10 @@ def _derive_status(run_result, report) -> str:
         status = run_result.get("status")
         if status in ("verified", "bug-found"):
             return status
-        if status in ("error", "partial"):
-            return "bug-found"
         # code-review 07a30ddd0bae：白名单外的非空未知取值 fail-closed，
-        # 不再落报告分支经宽松兜底合成 verified 报告（取舍见 docstring）
+        # 不再落报告分支经宽松兜底合成 verified 报告（取舍见 docstring）；
+        # error/partial 已知非成功终态同落本分支同判 bug-found（item
+        # b9d73a4d3880：原独立分支被本分支完全覆盖，死分支并入无分档）
         if status:
             return "bug-found"
         # code-review eb521e1b2f62：无 verification.verdict / status 等显式
@@ -1485,7 +1485,7 @@ def _append_alert(
                 "留意验证裁决 Agent 未遵守 prompt 步骤 6（写 verification-report.md）"
                 "的劣化信号；合成报告内容以结构化 JSON 为准，无叙述性分析"
             )
-        store.append(
+        written = store.append(
             {
                 "kind": ESCALATION,
                 "signal_type": signal_type,
@@ -1496,6 +1496,20 @@ def _append_alert(
                 "recommended_action": recommended_action,
             }
         )
+        if written is None:
+            # 下限保护拒写（code-review item 4752c2c868fc）：append 返回
+            # None＝记录未落盘；本函数是报告闸门 fail-closed 阻断路径上
+            # 唯一的人工可见通道，拒写即本轮升级告警静默丢失，须记 WARNING
+            # 留痕（与 visual_diff._alert_suspicious 的 written is None 分支
+            # 同口径），不伪造「已写入」。
+            refusal = getattr(store, "last_write_refusal", None)
+            reason = f"：{refusal}" if refusal else ""
+            if logger is not None:
+                logger.warning(
+                    "verify_report",
+                    f"验证报告闸门告警未落盘 '{spec_name}'"
+                    f"（admin store 下限保护拒写{reason}，非阻塞）",
+                )
     except Exception as e:  # 告警失败不阻断主流程（闸门结论已定）
         if logger is not None:
             logger.warning(

@@ -43,6 +43,7 @@ from core.worktree_manager.constants import (  # noqa: F401, E402
     STALE_LOCK_IDLE_SECONDS,
     STALE_LOCK_SWEEP_LOCK_AGE_CAP_SECONDS,
     WT_AVAILABLE,
+    WT_NAME_PREFIXES,
     WT_REBUILDABLE,
     WT_UNAVAILABLE,
     WIP_GATE_STASH_PREFIX,

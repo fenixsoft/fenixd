@@ -79,6 +79,13 @@ APPLY_LOCK_STALE_S = 2 * 3600
 # 配置缺省值（design D8；config.user.template.yaml 只注释不固化，缺省由代码兜底）
 UPDATE_ENABLED_DEFAULT = True
 UPDATE_INTERVAL_HOURS_DEFAULT = 24.0
+# 周期检查间隔上界（小时）＝30 天：``_coerce_positive_number`` 只排除
+# NaN/inf，interval_hours 被写成有限巨值（如 1e20）会让 run_scheduled_check
+# 的 timedelta(hours=...) 抛 OverflowError（timedelta 上界约 999999999 天），
+# 且被周期入口顶层自吞 → 此后每轮周期检查都在构造 timedelta 时失败，自动
+# 更新静默永久停摆。超界视为未表达有效配置，读侧回退缺省（与「非法值回退
+# 缺省」口径一致）。
+UPDATE_INTERVAL_HOURS_MAX = 720.0
 # 缺省下载通道（2026-11-28 实证：部分网络对 GitHub 直连不稳定——Connection
 # reset / 慢速滴流，ghfast 镜像全量下载校验通过）：``update.mirror`` 键缺失
 # 时缺省走镜像；显式 ``mirror: ""`` 才是官方直连（write_update_mirror 空串
@@ -186,11 +193,16 @@ def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
         mirror = mirror_raw.strip()
     else:
         mirror = UPDATE_MIRROR_DEFAULT
+    interval_hours = _coerce_positive_number(
+        seg.get("interval_hours"), UPDATE_INTERVAL_HOURS_DEFAULT
+    )
+    if interval_hours > UPDATE_INTERVAL_HOURS_MAX:
+        # 超界（含 1e20 这类有限巨值）回退缺省，防 timedelta(hours=...) 溢出
+        # 令周期检查静默停摆（code-review 083891c59a8b）
+        interval_hours = UPDATE_INTERVAL_HOURS_DEFAULT
     return UpdateConfig(
         enabled=_coerce_bool(seg.get("enabled"), UPDATE_ENABLED_DEFAULT),
-        interval_hours=_coerce_positive_number(
-            seg.get("interval_hours"), UPDATE_INTERVAL_HOURS_DEFAULT
-        ),
+        interval_hours=interval_hours,
         mirror=mirror,
     )
 
@@ -266,7 +278,12 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
             # 形态直接拒绝；读侧只在 remote 与本地版本均可解析时重算是既有
             # 回显契约（add-auto-update 3.1 test_existing_status_roundtrip
             # 锁定），检查侧 _check_framework 下次检查即归零该字段。
-            if remote and lv.version:
+            # status.json 外部可写共享状态：remote_version 被写成数字/数组等
+            # 非字符串真值时，compare_versions 内 _version_core_segments 的
+            # version.strip() 会抛 AttributeError 兜成不透明 500——非 str 一律
+            # 不重算 update_available 并保留原字段（与读侧 _apply_segment 的
+            # isinstance 归一口径一致，code-review a44680fdf762）
+            if isinstance(remote, str) and remote and lv.version:
                 fw["update_available"] = compare_versions(remote, lv.version) > 0
     pl = updates.get("plugins")
     if isinstance(pl, dict):
@@ -282,7 +299,8 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
                 name for name, info in (state.get("profiles") or {}).items()
                 if name == "desktop" and info.get("version"))
             remote = pl.get("remote_version")
-            if remote:
+            # 同上：非字符串脏值不重算 update_available，保留原字段
+            if isinstance(remote, str) and remote:
                 pl["update_available"] = compare_versions(remote, state["version"]) > 0
     return st
 
@@ -633,6 +651,30 @@ def normalize_mirror(value: object) -> Optional[str]:
 _MIRROR_PROBE_TIMEOUT_S = 10.0
 
 
+def _probe_http_get(url: str, headers: Optional[dict] = None,
+                    timeout_s: float = QUERY_TIMEOUT_S) -> "tuple[int, bytes]":
+    """镜像探测专用受限读取 getter：只消费 1 字节响应体即关连接。
+
+    缺省 ``_http_get`` 无条件读完整响应体——镜像若忽略/丢弃 Range 头
+    （镜像跳 CDN 时常见），一次日常检查就会把完整制品读进 daemon 内存。
+    探测只消费状态码，响应体读 1 字节后随 ``with`` 退出关闭连接，不吞
+    全量制品（code-review abf65cf3d8d9）。异常口径与 ``_http_get`` 一致：
+    HTTPError 转 (code, body) 返回，其余网络异常原样上抛由
+    ``_probe_mirror_url`` 归因为告警串。
+    """
+    req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
+                                               **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return int(resp.status), resp.read(1)
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read(1)
+        except Exception:  # noqa: BLE001 — body 读取失败不掩盖状态码
+            body = b""
+        return int(e.code), body
+
+
 def _probe_mirror_url(url: Optional[str], *,
                       http_get: Optional[Callable] = None,
                       timeout_s: float = _MIRROR_PROBE_TIMEOUT_S) -> Optional[str]:
@@ -646,12 +688,13 @@ def _probe_mirror_url(url: Optional[str], *,
     与排障均可见），不改变 update_available 判定、不阻断检查。
 
     ``http_get`` 为既有测试缝（``(url, headers, timeout_s) -> (status, body)``
-    形态）；缺省 ``_http_get``。getter 网络异常在此归因为原因串而非上抛
+    形态）；缺省 ``_probe_http_get``（1 字节受限读取，防 Range 被镜像丢弃
+    时全量下载制品）。getter 网络异常在此归因为原因串而非上抛
     ——探测失败本质是「告警信息」而非「检查失败」。
     """
     if not url:
         return None
-    getter = http_get or _http_get
+    getter = http_get or _probe_http_get
     try:
         status, _ = getter(url, {"Range": "bytes=0-0"}, timeout_s)
     except Exception as e:  # noqa: BLE001 — 网络异常→告警原因串
@@ -803,15 +846,20 @@ class UpdateLock:
 
 
 def latest_activity_ts(apply_seg: dict) -> Optional[float]:
-    """apply 段「最后活动时刻」（epoch 秒）：started_at 与 stages[-1].ts
-    取较新者；全部缺失/不可解析返回 None（宁可不判停滞/不判孤儿）。
+    """apply 段「最后活动时刻」（epoch 秒）：queued_at、started_at 与
+    stages[-1].ts 取较新者；全部缺失/不可解析返回 None（宁可不判停滞/
+    不判孤儿）。
 
     单源消费两处宽限判定（code-review 8cd289c74ee8）：
     ``self_update_apply.apply_running_orphaned``（running 孤儿判定）与
     ``self_update_rescue``（running/queued 停滞判定）——防两处手写遍历
-    各自漂移，对同一份 status 给出不一致结论。
+    各自漂移，对同一份 status 给出不一致结论。queued_at 参与判定是 queued
+    形态停滞可达的前提（code-review 31487eb5b786）：spawn_apply 写入的
+    queued 段只有 trigger/queued_at（mark RUNNING 整段替换 apply 段），
+    缺此项时 queued 停滞分支恒不可达。
     """
-    cands = [apply_seg.get("started_at") or ""]
+    cands = [apply_seg.get("queued_at") or "",
+             apply_seg.get("started_at") or ""]
     stages = apply_seg.get("stages")
     if isinstance(stages, list) and stages:
         tail = stages[-1]

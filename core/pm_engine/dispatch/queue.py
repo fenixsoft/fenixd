@@ -474,6 +474,13 @@ class QQQueueMixin:
         # 会再入 _defer_merge_back 熔断分支，重入帧据此直接返回——告警与熔断
         # 收口由外层自愈帧统一处置（防嵌套告警/递归）。
         self._archive_selfheal_active: set = set()
+        # 上两集合的专用互斥锁（code-review item b42b89e806e5）：_defer_merge_
+        # back 可从实现 worker 失败链与 merge-only Timer/周期消费者线程并发
+        # 进入，attempted 的「检查+占位」与 active 的重入判定/登记/归还须同
+        # 锁原子完成，否则两条链可同时通过守卫、各自执行一遍 scan/补提交/
+        # 重放（重复 git 操作 + 熔断告警噪声）。锁内仅集合读写，git 子进程
+        # IO 一律留在锁外。
+        self._archive_selfheal_lock = threading.Lock()
         # spec_dir_inflight 顺延周期消费者接手记账（本 SPEC 1.3）：{spec_name}，
         # 每条目接手重试至多一次，失败维持既有熔断告警与人工通道，不无限节拍
         # 重试。
@@ -1521,8 +1528,10 @@ class QQQueueMixin:
         - 每轮派发队列中最高优先级的合法就绪条目。
         - 槽满豁免边界（fix-spec-review-blocking-dispatch 1.5b / add-verify-
           lane-throughput 2.1，code-review item 64394b92e9ef）：槽位占满时
-          评审 / 并行出题豁免车道照常扫描派发（不占实现槽位、并发无上限），
-          但该豁免只作用于槽位闸门；宽松优先级闸门（上方第一条）对所有车道
+          评审 / 并行出题豁免车道照常扫描派发（不计入实现槽位、但受各自独立
+          在飞上限约束：评审缺省 3，可配 review.max_inflight；出题恒为 1），
+          但该豁免只作用于实现槽位闸门而非全部并发限制；宽松优先级闸门
+          （上方第一条）对所有车道
           统一生效——豁免车道条目在存在数值更小的活动任务（更高优）时同样
           顺延，不因槽满豁免而例外。
 
@@ -1644,8 +1653,10 @@ class QQQueueMixin:
                 now = time.time()
                 # 槽位闸门（fix-spec-review-blocking-dispatch 1.5b / design D2
                 # 第二处）：实现车道槽位占满时不得无条件提前返回——队列中可能
-                # 存在评审条目，评审是晋升前置门、不占实现槽位（评审并发无上限），
-                # 必须照常被扫描并派发。放行只针对评审条目本身：下方扫描循环在
+                # 存在评审条目，评审是晋升前置门、不计入实现槽位（但受各自独立
+                # 在飞上限约束：评审缺省 3，可配 review.max_inflight；出题恒为
+                # 1），必须照常被扫描并派发。放行只豁免实现槽位闸门而非全部
+                # 并发限制：下方扫描循环在
                 # slots_full 时对非评审条目 continue，故实现条目不因该放行而被
                 # 派发（``max_concurrent`` 对实现车道仍生效）。
                 slots_full = self._active_runs >= max_concurrent
@@ -4536,11 +4547,15 @@ class QQQueueMixin:
             # 全落 spec/ 两类路径）时由框架代为补提交归档收尾并立即重放
             # merge-back，成功则正常收尾（零 admin 会话）；未命中/失败走原路径
             # 熔断（告警 evidence 增补自愈评估摘要）。
-            if spec_name in self._archive_selfheal_active:
-                # 自愈重放在飞的重入帧：重放体（_retry_merge_back_only）失败链
-                # 会再入本分支——不评估、不告警、不再排 Timer，收口由外层自愈帧
-                # 统一处置（防嵌套告警与递归）。
-                return
+            # 重入判定同锁原子化（code-review item b42b89e806e5）：与下方
+            # _assess_archive_residue_selfheal 的 attempted 占位共用
+            # _archive_selfheal_lock，防两条并发链同时通过守卫重复自愈。
+            with self._archive_selfheal_lock:
+                if spec_name in self._archive_selfheal_active:
+                    # 自愈重放在飞的重入帧：重放体（_retry_merge_back_only）失败链
+                    # 会再入本分支——不评估、不告警、不再排 Timer，收口由外层自愈帧
+                    # 统一处置（防嵌套告警与递归）。
+                    return
             replay_merged, selfheal_evidence = self._assess_archive_residue_selfheal(
                 spec_name, merge_info, branch, merge_error,
             )
@@ -4554,8 +4569,9 @@ class QQQueueMixin:
             # 双路并发时，超限后每个迟到 Timer 各触发一次重试-顺延-再报告，
             # 不去重会重复发多条 major 告警。记账（bump/update_spec）不受去重
             # 影响，仅告警幂等。
-            if spec_name not in self._spec_dir_inflight_stuck_notified:
-                self._spec_dir_inflight_stuck_notified.add(spec_name)
+            if self._notify_once(
+                self._spec_dir_inflight_stuck_notified, spec_name
+            ):
                 self._report_mergeback_spec_dir_inflight_stuck(
                     spec_name, merge_info, branch, merge_error, count, int(first_f),
                     selfheal_evidence=selfheal_evidence, cause_label=cause_label,
@@ -4601,16 +4617,21 @@ class QQQueueMixin:
         自动收尾+重放成功（调用方直接正常收尾）；evidence 为自愈评估摘要，
         供熔断告警 evidence 增补。
         """
-        if spec_name in self._archive_residue_selfheal_attempted:
-            return False, "自愈已尝试（单条至多一次），本轮不再评估"
-        self._archive_residue_selfheal_attempted.add(spec_name)
+        # 「检查 + 占位」同锁原子完成（code-review item b42b89e806e5）：无锁
+        # check-then-act 下两条并发链可同时通过守卫、各自执行一遍 scan/补提交/
+        # 重放；锁内仅集合读写，git IO 全部在锁外。
+        with self._archive_selfheal_lock:
+            if spec_name in self._archive_residue_selfheal_attempted:
+                return False, "自愈已尝试（单条至多一次），本轮不再评估"
+            self._archive_residue_selfheal_attempted.add(spec_name)
         scan = scan_archive_residue(self._pm.project_root)
         if scan.error:
             # 名额归还（code-review item 179f0572dfee）：名额语义为「至多自动
             # 尝试一次」而非「至多评估一次」——零自愈动作的早退路径退还名额，
             # git status 探测瞬时失败不永久烧掉本 daemon 生命周期内该 spec 的
             # 唯一自愈机会（否则此后入口早退、只能落人工熔断告警通道）。
-            self._archive_residue_selfheal_attempted.discard(spec_name)
+            with self._archive_selfheal_lock:
+                self._archive_residue_selfheal_attempted.discard(spec_name)
             reason = f"评估失败（git status 探测失败）: {scan.error}"
             self._pm.logger.warning("pm_engine", f"归档残留自愈评估 '{spec_name}': {reason}")
             return False, reason
@@ -4625,9 +4646,11 @@ class QQQueueMixin:
         if not authorized:
             # 名额归还同上（code-review item 179f0572dfee）：判据未命中未做
             # 任何自愈动作，不消耗名额。
-            self._archive_residue_selfheal_attempted.discard(spec_name)
+            with self._archive_selfheal_lock:
+                self._archive_residue_selfheal_attempted.discard(spec_name)
             return False, f"判据未命中: {reason}"
-        self._archive_selfheal_active.add(spec_name)
+        with self._archive_selfheal_lock:
+            self._archive_selfheal_active.add(spec_name)
         try:
             commit_hash = ""
             if scan.found:
@@ -4688,7 +4711,8 @@ class QQQueueMixin:
             )
             return False, reason
         finally:
-            self._archive_selfheal_active.discard(spec_name)
+            with self._archive_selfheal_lock:
+                self._archive_selfheal_active.discard(spec_name)
 
     def _heal_commit_archive_residue(self, scan: ArchiveResidueScan) -> tuple:
         """补提交归档收尾（只 commit 不 push）。Returns (ok, err, commit_hash)。
@@ -5337,13 +5361,27 @@ class QQQueueMixin:
             # 并未合回，不得把人工动作记成「自动合回，无需人工处置」。
             self._resolve_wip_overlap_alert(spec_name)
 
+    def _notify_once(self, dedupe_set: set, spec_name: str) -> bool:
+        """告警「至多一次」去重单一落点（code-review item 71b835085154）。
+
+        「in 检查 + add 占位」在 ``_queue_lock``（RLock，同类定时器判重表已
+        复用该锁）内原子完成——daemon 主循环复查与重试失败 Timer 链两条线程
+        并发通过裸检查时，会把同一超限条目重复登记为多条 major 告警。返回
+        True 才真正发告警；锁内只做集合读写，告警 IO（AdminStore append）
+        留在锁外由调用方执行。
+        """
+        with self._queue_lock:
+            if spec_name in dedupe_set:
+                return False
+            dedupe_set.add(spec_name)
+            return True
+
     def _report_wip_defer_stuck_once(
         self, spec_name: str, count: int, first_at: int,
     ) -> None:
         """超限降级告警（daemon 生命周期内每条目至多一次，防周期节拍刷屏）。"""
-        if spec_name in self._wip_defer_degrade_notified:
+        if not self._notify_once(self._wip_defer_degrade_notified, spec_name):
             return
-        self._wip_defer_degrade_notified.add(spec_name)
         self._report_mergeback_wip_defer_stuck(spec_name, count, first_at)
 
     def _record_wip_defer_retry_failure(
@@ -6481,8 +6519,7 @@ class QQQueueMixin:
                 f"ocr join 停等放弃 '{spec_name}'（车道未启动且不在飞，"
                 f"fail-open 放行）: {reason}",
             )
-            self._ocr_join_clear_pending(spec_name)
-            self._ocr_clear_findings_directive(spec_name)
+            self._ocr_join_cleanup(spec_name)
             return "pass"
         self._pm.logger.info(
             "pm_engine",

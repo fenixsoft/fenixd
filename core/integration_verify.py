@@ -429,7 +429,8 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
 
     实时面（progress.jsonl）非空时以流内判词覆盖台账 verdicts 并重算
     progress.done——运行中轮的进度不依赖终态回写；终态轮台账 verdicts
-    已在 finish 时采纳流内容，两侧一致。
+    已在 finish 时采纳流内容，两侧一致。判词状态经 _verdict_status 变体
+    归一（item 726bb534df71），与 adopt_verdicts 的台账口径一致。
     """
     record = read_round(project_root, spec, round_no)
     if record is None:
@@ -439,10 +440,22 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
     record.setdefault("phase", "agent" if record.get("status") == ROUND_RUNNING else "queued")
     live = read_progress_lines(project_root, spec, round_no)
     if live:
-        record["verdicts"] = live
+        # 判词状态变体归一（item 726bb534df71）：passed/failed 等变体统一为
+        # pass/fail 规范值后再计 done 并落视图，与 adopt_verdicts 台账口径
+        # 对齐——原样透传时 agent 写成 passed 的行不计入进度，GUI 轮询看到的
+        # done 长期小于实际完成数；非法判词行同 adopt_verdicts 丢弃不参与统计
+        verdicts = []
+        for v in live:
+            norm = _verdict_status(v)
+            if norm is None:
+                continue
+            out = dict(v)
+            out["status"] = norm
+            verdicts.append(out)
+        record["verdicts"] = verdicts
         total = len(record.get("scenarios") or [])
         record["progress"] = {
-            "done": sum(1 for v in live if str(v.get("status") or "") in ("pass", "fail", "skip")),
+            "done": sum(1 for v in verdicts if v.get("status") in ("pass", "fail", "skip")),
             "total": total,
         }
     return record
@@ -582,16 +595,17 @@ def probe_workstation(home=None, repo_dir=None) -> dict:
         return {"installed": False, "endpoints": []}
 
 
-def list_endpoints(repo_dir=None) -> list:
-    """registry 登记的端点 id 列表（孤儿收敛判定源）；探测失败 → []。
+def list_endpoints(repo_dir=None) -> "list | None":
+    """registry 登记的端点 id 列表（孤儿收敛判定源）；探测失败 → None。
 
-    注意：探测失败返回 [] 与「registry 空」不可区分——孤儿收敛只在
-    probe_workstation().installed 为真时调用（探测未命中不做销毁，
-    防把「未安装」误判为「全部孤儿」）。
+    None（探测未命中：registry 缺失/describe 失败/超时）与 []（registry
+    可读且确不含端点）必须可区分（item c4eb57b69c14）：探测失败折叠为
+    空列表会让消费方把「端点不在空集」误当移除成功——destroy_container
+    的移除确认依赖此区分，探测失败返回未知态而非销毁成功。
     """
     probe = probe_workstation(repo_dir=repo_dir)
     if not probe.get("installed"):
-        return []
+        return None
     return [ep["id"] for ep in probe.get("endpoints") or []]
 
 
@@ -678,7 +692,7 @@ def create_container(
     if base_image:
         argv += ["--base-image", str(base_image)]
     with _CREATE_MAPPING_LOCK:
-        before = set(list_endpoints(repo_dir=repo_dir))
+        before = set(list_endpoints(repo_dir=repo_dir) or [])
         cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
         try:
             proc = subprocess.run(
@@ -691,7 +705,7 @@ def create_container(
             tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
             _destroy_project_quiet(project, repo_dir=repo_dir)
             return None, f"playgroup create 非零退出: {tail or '无输出'}"
-        after = set(list_endpoints(repo_dir=repo_dir))
+        after = set(list_endpoints(repo_dir=repo_dir) or [])
         if want in after:
             return want, ""
         created = sorted(after - before)
@@ -709,6 +723,9 @@ def destroy_container(
 
     轮次工位（``iv-`` 前缀）附 ``--project`` 走项目模式下线——共享 compose
     项目的无差别 ``down`` 会连带停掉常规工位容器，必须按项目隔离。
+    移除确认区分「registry 确不含端点」与「探测失败」（item c4eb57b69c14）：
+    后者返回 (False, 未知态)——destroy 刚操作完大容器时 describe 面瞬时
+    抖动并不罕见，不把空端点列表当作移除成功的证据。
     """
     endpoint = str(endpoint or "")
     if not endpoint:
@@ -726,8 +743,12 @@ def destroy_container(
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
         return False, f"playgroup destroy 非零退出: {tail or '无输出'}"
-    remaining = set(list_endpoints(repo_dir=repo_dir))
-    if endpoint in remaining:
+    remaining = list_endpoints(repo_dir=repo_dir)
+    if remaining is None:
+        # 探测失败 ≠ registry 已不含端点：返回未知态（不判销毁成功），由
+        # 调用方 _destroy_quiet 记 warning、孤儿巡检不计入已收敛
+        return False, "销毁后移除确认探测失败（registry 状态未知，销毁结果未证实）"
+    if endpoint in set(remaining):
         return False, "销毁后端点仍在 registry（移除确认失败）"
     return True, ""
 
@@ -1267,6 +1288,19 @@ class IntegrationVerifyLane:
             if record:
                 self._fire_terminal(record)
             return
+        # 终止竞态守卫（create 段，item b117841705eb）：create 可达数十分钟
+        # （冷机镜像层解包），看门狗可在此期间完成 stopped 落账——彼时台账
+        # endpoint 尚未回填，_do_stop 读到空端点无从销毁尚未存在的容器。
+        # create 返回后先复核台账终态：已终态则就地销毁刚建容器并退出，
+        # 不回填 endpoint/phase（防把已终态轮覆写为 agent 阶段）、不 spawn
+        # 会话（防会话对已终止轮空跑数小时）。
+        current = read_round(self.project_root, spec, round_no)
+        if current is None or current.get("status") in ROUND_TERMINAL_STATUSES:
+            self._destroy_quiet(endpoint)
+            with self._lock:
+                self._threads.pop((spec, round_no), None)
+                self._stop_requested.discard((spec, round_no))
+            return
         mapped = endpoint != record.get("expected_endpoint")
         update_round(self.project_root, spec, round_no, {
             "endpoint": endpoint, "endpoint_mapped": mapped,
@@ -1275,10 +1309,14 @@ class IntegrationVerifyLane:
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
         outcome = self._spawn_agent(prompt, spec, round_no)
-        # 终止竞态守卫：会话返回前轮已被看门狗置终态（用户终止）时，容器已由
-        # 终止路径销毁、stopped 判词不得被采纳路径的 passed/failed 覆写
+        # 终止竞态守卫：会话返回前轮已被看门狗置终态（用户终止）时，stopped
+        # 判词不得被采纳路径的 passed/failed 覆写。容器销毁不能依赖终止路径
+        # ——_do_stop 读台账时 endpoint 可能尚未回填（create 段竞态），空端点
+        # 无从销毁（item b117841705eb）：该返回路径就地兜底销毁，防孤儿容器
+        # 残留（_destroy_quiet 幂等且异常全吞，终止路径已销毁时至多重复一次）
         current = read_round(self.project_root, spec, round_no)
         if current is None or current.get("status") in ROUND_TERMINAL_STATUSES:
+            self._destroy_quiet(endpoint)
             with self._lock:
                 self._threads.pop((spec, round_no), None)
                 self._stop_requested.discard((spec, round_no))

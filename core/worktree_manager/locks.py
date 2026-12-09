@@ -689,7 +689,9 @@ class G3LockMixin:
         - cmdline 匹配外增加 ``/proc/<pid>/cwd`` readlink 归属匹配——覆盖 argv
           不含 worktree 路径的进程（如 agent 经 Bash 起的 ``npm run dev``，
           argv 是 shell 而 cwd 在 worktree 内）；
-        - SIGTERM 后短等待（宽限期），无响应进程补 SIGKILL 兜底，不残留。
+        - SIGTERM 后短等待（宽限期），无响应进程补 SIGKILL 兜底，不残留；
+        - 投递 SIGTERM 与补 SIGKILL 前按 proc_start_ticks 快照复核候选身份
+          （pid 复用防护），失配或快照不可读则跳过击杀并留痕。
 
         cmdline 命中的跨项目归属核对（code-review 40cfa57f5f02）：
         ``worktrees/<wt_name>`` 与 _pgrep_spec_process /
@@ -834,12 +836,47 @@ class G3LockMixin:
                     reason = "cmdline"
                 else:
                     reason = "cwd"
-                candidates.append((pid, reason))
+                # 探测时点身份快照（code-review item 3887eb6e26f3）：候选
+                # 收集与投递信号之间隔着整轮 /proc 枚举 + SIGTERM 宽限窗口，
+                # 候选在窗口内死亡、pid 被复用（新进程恰为 node/python 等
+                # 白名单程序形态）时 SIGTERM/SIGKILL 会误投给无关进程且
+                # 不可逆——记 proc_start_ticks 快照锚定探测时点身份，两次
+                # 投递前各复核一次（下方 _identity_lost_since_probe，对齐
+                # core/v2_dev_server.py 清扫段 f9d80df0bc48 先例）。
+                candidates.append((pid, reason, pal.proc_start_ticks(pid)))
         except OSError:  # pal.proc_pids() 的 procfs 不可用上抛：保守按无残留
             return []
+
+        def _identity_lost_since_probe(pid: int, ticks) -> bool:
+            """投递前 pid 身份复核：快照缺失或当前读数失配返回 True（跳过击杀）。
+
+            快照缺失（探测时 /proc 不可读）＝无身份锚，一律不投递；失配即
+            枚举/宽限窗口内 pid 被复用，同样跳过——宁漏杀不误杀（漏杀可由
+            下次清扫重试，误杀不可逆）。失配且进程已消亡是期望竞态结果，
+            静默跳过；仍存活才 WARNING 留痕（对齐 v2_dev_server 清扫段口径）。
+            """
+            cur = pal.proc_start_ticks(pid)
+            if ticks is not None and cur == ticks:
+                return False
+            if self._pid_alive(pid):
+                why = (
+                    "start_ticks unreadable at probe — no identity anchor"
+                    if ticks is None
+                    else "start_ticks changed between probe and kill — "
+                    "pid likely reused"
+                )
+                self.logger.warning(
+                    "worktree_manager",
+                    f"Stray sweep skip kill pid={pid} for '{wt_name}': {why}; "
+                    f"skipping without killing",
+                )
+            return True
+
         killed = []
         killed_by_reason: dict = {}
-        for pid, reason in candidates:
+        for pid, reason, ticks in candidates:
+            if _identity_lost_since_probe(pid, ticks):
+                continue
             try:
                 os.kill(pid, signal.SIGTERM)
                 killed.append(pid)
@@ -854,7 +891,12 @@ class G3LockMixin:
                 if not alive:
                     break
                 time.sleep(0.2)
+            # 补 SIGKILL 前同款身份复核（code-review item 3887eb6e26f3）：
+            # 宽限窗口内死亡并被复用的 pid 不补杀。
+            ticks_by_pid = {pid: ticks for pid, _, ticks in candidates}
             for pid in killed:
+                if _identity_lost_since_probe(pid, ticks_by_pid.get(pid)):
+                    continue
                 if self._pid_alive(pid):
                     try:
                         os.kill(pid, signal.SIGKILL)

@@ -2,8 +2,9 @@
 
 叶模块（design D1 叶模块惯例，防循环导入）：仅依赖零依赖常量模块
 constants（包内词表单源所在，MUST NOT 导入包内其他模块、可在包初始化
-任意阶段安全加载，故不引入环）；lifecycle / legacy_registry /
-pm_engine.engine 三处形状判定单源。
+任意阶段安全加载，故不引入环）；包内一切分支形状判定 MUST 经本函数
+单源（不枚举消费方清单，避免清单随调用点增长漂移——mergeback 等新增
+消费方易被既有枚举遗漏，code-review item a1b8466dfb18）。
 
 背景（实证事故 2026-10-14 dsh-plugins admin-global-1791999865）：spec 名自身
 以 ``verify-`` 开头（如 ``verify-dsh-plugins-live``）时，其实现分支按

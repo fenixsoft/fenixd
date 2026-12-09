@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -2416,7 +2417,10 @@ class MainTreeStrayWipSweeper:
         # 交付物形态判据（1.1）：spec 交付物根目录（spec 本身或 spec/ 前缀）。
         is_deliverable_dir = dir_path == "spec" or dir_path.startswith("spec/")
         # 内容目录判据（evo-untracked-stray-content-claim 2.1）：含 .md/.html
-        # 内容源文件且非 `.` 前缀 tmp 目录惯例——不落「运行时产物」预防性
+        # 内容源文件（后缀判定大小写不敏感：.MD/.HTML 大写内容文件同判内容
+        # 目录，否则误判「运行时产物」落草案照抄会把内容资产遮蔽出 git，
+        # code-review item c9d4dd34c6cb）且非 `.` 前缀 tmp 目录惯例——不落
+        # 「运行时产物」预防性
         # ignore 草案（首现草案照抄会把正被创作的内容资产脱库，多条 evidence
         # 在案），改建议「核对归属后提交入库或认领登记」。``.`` 前缀目录（构建
         # 产物 tmp 惯例，归组粒度修复后即草案根本身）即使内含 .html 构建输出
@@ -2427,7 +2431,7 @@ class MainTreeStrayWipSweeper:
         content_sources = (
             [
                 p for p in files
-                if str(p).endswith(".md") or str(p).endswith(".html")
+                if str(p).lower().endswith((".md", ".html"))
             ]
             if not is_dot_tmp_dir
             else []
@@ -2554,8 +2558,8 @@ class MainTreeStrayWipSweeper:
         写侧 ``_persist_untracked_registry`` 以 ``*_PERSISTED_FIELDS`` 白名单
         投影落盘，本助手是恢复侧的成对单源（code-review item c305f1664948）：
         ``fields`` 传对应分区的持久化字段白名单，条目先过形态守卫（非 dict
-        ／first_seen 非数值／files 非列表 → None，调用方剔除该条目，部分
-        损坏不株连完好条目），再逐字段强制转换投影出内存条目——键序即白
+        ／first_seen 非数值或非有限值／files 非列表 → None，调用方剔除该
+        条目，部分损坏不株连完好条目），再逐字段强制转换投影出内存条目——键序即白
         名单序，与写侧投影同名单同序。新增持久化字段只须同步字段白名单与
         本助手转换分支两处，落盘与载入自动成对（消除「落盘存了、载入丢弃」
         的多处同步漂移面）。守卫与强制转换沿用此前三段手写循环的既有容忍
@@ -2580,14 +2584,30 @@ class MainTreeStrayWipSweeper:
             first_seen_f = float(first_seen)
         except OverflowError:
             return None
+        # 非有限浮点（NaN/±inf，外部写入的极端形态）同理剔除：NaN 在 _iso
+        # 兜底抛 ValueError 会被外层整体复位捕获，把 claimed_dirs/whitelist/
+        # first_sight 等完好分区一并清空（部分损坏株连全部）；±inf 与超界
+        # 有限值在 gmtime 抛 OverflowError 则穿透损坏容错、令整轮盘点失败
+        # （code-review item 86ff28f263a5）。条目级剔除，fail-open 不株连。
+        if not math.isfinite(first_seen_f):
+            return None
         entry: dict = {}
         for name in fields:
             if name == "first_seen":
                 entry[name] = first_seen_f
             elif name == "first_seen_iso":
-                entry[name] = str(
-                    item.get("first_seen_iso") or self._iso(first_seen_f)
-                )
+                iso_raw = item.get("first_seen_iso")
+                if not iso_raw:
+                    # 兜底 _iso(first_seen)：超界有限值（外部写入的 1e300
+                    # 等）gmtime 抛 OverflowError、属外层损坏容错未捕获类型
+                    # 会穿透 fail-open 击穿「不阻断主盘点」契约（code-review
+                    # item 86ff28f263a5）——捕获后回退空串占位，条目其余
+                    # 字段照常恢复（部分缺陷不株连整条与其它分区）。
+                    try:
+                        iso_raw = self._iso(first_seen_f)
+                    except (ValueError, OverflowError, OSError):
+                        iso_raw = ""
+                entry[name] = str(iso_raw)
             elif name == "files":
                 entry[name] = [str(p) for p in files]
             elif name == "rules":

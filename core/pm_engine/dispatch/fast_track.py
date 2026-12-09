@@ -1000,6 +1000,8 @@ class FFastTrackMixin:
                 "branch": str(entry.get("branch")),
                 "ahead": None,
                 "snapshot_sha": "",
+                "snapshot_failed": False,
+                "snapshot_failed_reason": "",
                 "hold_written": True,
                 "note": "已有保全登记，幂等跳过",
             }
@@ -1017,8 +1019,10 @@ class FFastTrackMixin:
                 branch = str(candidates[0].get("branch") or "")
         if not branch:
             return {
-                "preserved": False, "branch": "", "ahead": None,
+                "preserved": False, "idempotent": False,
+                "branch": "", "ahead": None,
                 "snapshot_sha": "", "hold_written": False,
+                "snapshot_failed": False, "snapshot_failed_reason": "",
                 "note": "分支不可得（STATE.branch/在册 worktree/命名空间枚举三层均空）",
             }
         # ── rev-list 非空闸门（基线经共享解析器单源）──
@@ -1032,22 +1036,28 @@ class FFastTrackMixin:
             )
             if ahead_res.returncode != 0:
                 return {
-                    "preserved": False, "branch": branch, "ahead": None,
+                    "preserved": False, "idempotent": False,
+                    "branch": branch, "ahead": None,
                     "snapshot_sha": "", "hold_written": False,
+                    "snapshot_failed": False, "snapshot_failed_reason": "",
                     "note": f"分支不可解析（rev-list 非零退出: "
                             f"{(ahead_res.stderr or '').strip()[:80]}）",
                 }
             ahead = int(ahead_res.stdout.strip() or "0")
             if ahead <= 0:
                 return {
-                    "preserved": False, "branch": branch, "ahead": 0,
+                    "preserved": False, "idempotent": False,
+                    "branch": branch, "ahead": 0,
                     "snapshot_sha": "", "hold_written": False,
+                    "snapshot_failed": False, "snapshot_failed_reason": "",
                     "note": "零未合并提交（零提交退化，不置 hold 不产快照）",
                 }
         except (subprocess.TimeoutExpired, OSError, ValueError) as e:
             return {
-                "preserved": False, "branch": branch, "ahead": None,
+                "preserved": False, "idempotent": False,
+                "branch": branch, "ahead": None,
                 "snapshot_sha": "", "hold_written": False,
+                "snapshot_failed": False, "snapshot_failed_reason": "",
                 "note": f"rev-list 超时/系统错误: {type(e).__name__}",
             }
         # ── pre-rmtree snapshot（沿用既有快照语义；clean/缺失目录无产出）──
@@ -1098,7 +1108,8 @@ class FFastTrackMixin:
             f"hold={'已置位' if hold_written else '写盘未生效'}",
         )
         return {
-            "preserved": True, "branch": branch, "ahead": ahead,
+            "preserved": True, "idempotent": False,
+            "branch": branch, "ahead": ahead,
             "snapshot_sha": snapshot_sha, "hold_written": hold_written,
             "snapshot_failed": snapshot_failed,
             "snapshot_failed_reason": snapshot_failed_reason,
@@ -1405,9 +1416,9 @@ class FFastTrackMixin:
                     # 指纹切换重置的持久化（code-review item a99545c43f09，与
                     # repair_lane._handle_remerge_failure 同型收口）：切换即绝对
                     # 写 _merge_fp=fp 与 streak=1（重置语义、无丢增量面）——
-                    # _dispatch_repair_lane 只写 _repair_round/_repair_merge_fp
-                    # 等 repair 轮次元数据、不含本组字段，不在此落盘则下一轮
-                    # 同指纹失败仍判切换、streak 恒为 1，fp 熔断在链内晚触发。
+                    # _dispatch_repair_lane 只写 _repair_round 等 repair 轮次
+                    # 元数据、不含本组字段，不在此落盘则下一轮同指纹失败仍判
+                    # 切换、streak 恒为 1，fp 熔断在链内晚触发。
                     # 补写条件与 queue.py 孪生分支（_handle_merge_back_real_
                     # failure）一致收窄为「仅指纹切换轮」（code-review item
                     # f531a68e25df）：not streak_bumped 还有同指纹 bump 失败一型

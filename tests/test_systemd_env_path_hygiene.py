@@ -249,7 +249,7 @@ class TestMigratePathConclusion:
 class TestApplyHomeBaseline:
     def test_missing_home_patched_from_resolver(self, monkeypatch):
         env = {"A": "1", "PATH": MINIMAL_PATH}
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: "/resolved/home")
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: "/resolved/home")
         healed, added = sh.apply_home_baseline(env)
         assert healed["HOME"] == "/resolved/home"
         assert added == "/resolved/home"
@@ -264,7 +264,7 @@ class TestApplyHomeBaseline:
 
     def test_empty_home_counts_as_missing(self, monkeypatch):
         env = {"HOME": ""}
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: "/resolved/home")
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: "/resolved/home")
         healed, added = sh.apply_home_baseline(env)
         assert healed["HOME"] == "/resolved/home"
         assert added == "/resolved/home"
@@ -272,7 +272,7 @@ class TestApplyHomeBaseline:
     def test_unresolvable_home_not_injected(self, monkeypatch):
         """三级解析全空 → 不注入 HOME（行为回退现状）、不抛异常。"""
         env = {"A": "1", "PATH": MINIMAL_PATH}
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: None)
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: None)
         healed, added = sh.apply_home_baseline(env)
         assert "HOME" not in healed
         assert added is None
@@ -302,7 +302,7 @@ class TestCaptureCandidateHomeIntegration:
     def test_missing_home_candidate_patched_with_note(self, monkeypatch, tmp_path):
         env = {"A": "1", "PATH": MINIMAL_PATH}  # 无 HOME
         monkeypatch.setattr(sh, "read_process_env", lambda pid: env)
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: "/resolved/home")
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: "/resolved/home")
         target = tmp_path / "systemd.env"
         home_report: list = []
         keys = sh.capture_env_candidate(4242, target, home_report=home_report)
@@ -345,7 +345,7 @@ class TestRenderProjectUnitHomeFallback:
 
     def test_unit_omits_home_line_when_unresolvable(self, monkeypatch, tmp_path):
         """三级解析全空 → 不写保底行（无值可写，fail-open）。"""
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: None)
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: None)
         text = sh.render_project_unit(tmp_path)
         assert not any(ln.startswith("Environment=HOME=") for ln in text.splitlines())
 
@@ -371,7 +371,7 @@ class TestMigrateHomeConclusion:
 
     def test_dry_run_missing_home_reports_patched_value(self, monkeypatch, tmp_path):
         env = {"A": "1", "PATH": MINIMAL_PATH}  # 无 HOME
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: "/resolved/home")
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: "/resolved/home")
         result = self._stage1(monkeypatch, tmp_path, env)
         assert result["ok"]
         repair = [ln for ln in result["plan"] if "HOME 卫生：补齐" in ln]
@@ -380,7 +380,7 @@ class TestMigrateHomeConclusion:
 
     def test_execute_capture_reports_home_conclusion(self, monkeypatch, tmp_path):
         env = {"A": "1", "PATH": MINIMAL_PATH}  # 无 HOME
-        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None: "/resolved/home")
+        monkeypatch.setattr(sh, "resolve_baseline_home", lambda e=None, config=None: "/resolved/home")
         proot = tmp_path / "proj"
         proot.mkdir()
         froot = tmp_path / "fw"

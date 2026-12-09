@@ -543,7 +543,7 @@ def _scan_run_events(run_file: Path) -> tuple[list, set, dict, str | None, bool]
           缺失 → None、不再看后续 init；无 init 事件 → None）；
         - ended_abnormally: 任一行 ``type=="error"`` 即 True（先做 ``"error"``
           字面子串快筛再解析——type 值为 "error" 时行内必有该字面，快筛不漏）。
-    OSError → (空三元组, None, False)（容错：任何损坏都不抛异常）。
+    OSError → ([], set(), {}, None, False)（空五元组；容错：任何损坏都不抛异常）。
     """
     created_ordered: list = []
     completed_idx: set = set()

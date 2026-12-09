@@ -172,7 +172,12 @@ class G6StashGuardMixin:
             # _porcelain_untracked_paths（code-review f59571853e2b 先例 +
             # item 05aba0f5f726）
             path = line[3:]
-            if " -> " in path:
+            # 行类型按状态码判定（code-review item 07ab6b55bd14）：porcelain
+            # v1 仅对 rename 两侧强制加引号，普通 M/D 行路径含空格不加引号
+            # ——凭路径段「 -> 」子串判行类型会把名为 ``a -> b.txt`` 的普通
+            # modified 文件误判为 rename、拆成两条不存在的路径且真实路径
+            # 丢失。仅 X/Y ∈ R/C 才按 rename 拆分（copy 检测启用时 X 可为 C）。
+            if line[0] in "RC" or line[1] in "RC":
                 # porcelain 对 rename 两侧各自 C-quote，按段逐个反转义；
                 # 切分须 C-quote 感知——引号内路径自含「 -> 」不参与切分
                 # （code-review item f2804188bd68），无引号载荷行为不变

@@ -83,7 +83,18 @@ def _rmtree_with_residual_warning(logger, path, label: str) -> None:
 
 
 def _wt_repo_common_dir(project_root):
-    """项目根所属 git 仓库的 common dir（.git）；非 git 仓库返回 None。
+    """项目根所属 git 仓库的 common dir（.git）。
+
+    返回 ``(common_dir, probe_ok)`` 二元组（code-review item ea9db518bb1f，
+    三态化）：
+
+    - ``(None, True)``：git 正常应答「非 git 仓库」（rc!=0）——语境无「脏」
+      概念，调用方可直接落软链；
+    - ``(None, False)``：git 探测本身异常（OSError / TimeoutExpired / rc==0
+      却输出空）——无法区分真非仓库与瞬时故障（如 10s 超时），调用方 MUST
+      按「无法保证忽略」跳过软链并留痕，防真实 git 仓库中未跟踪软链永久
+      弄脏 worktree；
+    - 其余返回 ``(common_dir, True)``。
 
     worktree 软链的 git 不可见性要写仓库级 info/exclude——per-worktree 的
     <gitdir>/info/exclude 不被 git 读取（实测），exclude 规则只有 common dir
@@ -97,13 +108,17 @@ def _wt_repo_common_dir(project_root):
             encoding="utf-8", errors="replace", timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    if out.returncode != 0 or not out.stdout.strip():
-        return None
+        return None, False
+    if out.returncode != 0:
+        # git 正常应答（退出码确定）：判定非 git 仓库，非瞬时故障
+        return None, True
+    if not out.stdout.strip():
+        # rc==0 却无输出：探测形态异常，不可据此断定非仓库
+        return None, False
     p = Path(out.stdout.strip())
     if not p.is_absolute():
         p = Path(project_root) / p
-    return p
+    return p, True
 
 
 def _path_git_ignored(wt_path, rel: str) -> bool:
@@ -771,8 +786,11 @@ class G1LifecycleMixin:
         变更断言失败的实证根因）。故软链前确保路径被 git 忽略：已忽略（仓库
         自带 ignore 规则）直接链接；否则幂等追加进仓库 common dir 的
         info/exclude（不入库、不写工作区文件）并用 check-ignore 复核；无法
-        保证忽略时**跳过软链**静默降级（非 git 仓库语境无「脏」概念，直接
-        链接）。软链/闸门任何失败仅 WARNING，不阻塞 create 派发：回退形态
+        保证忽略时**跳过软链**静默降级（仅 git 正常应答的确定非 git 仓库语境
+        无「脏」概念，直接链接；git 探测异常按「无法保证忽略」同样跳过——
+        code-review item ea9db518bb1f，防瞬时 rev-parse 失败令软链在真实
+        git 仓库中绕过忽略闸门弄脏 worktree）。软链/闸门任何失败仅 WARNING，
+        不阻塞 create 派发：回退形态
         仍有 argv 归因标记（1.1）与清扫记账（2.1）兜底。
         """
         wt_static = Path(wt_path) / "core" / "dashboard" / "static"
@@ -786,7 +804,21 @@ class G1LifecycleMixin:
         if not framework_static.is_dir():
             return  # 框架侧无静态根（非常规布局）：无从链接，静默跳过
         rel = "core/dashboard/static"
-        common_dir = _wt_repo_common_dir(self.project_root)
+        common_dir, probe_ok = _wt_repo_common_dir(self.project_root)
+        if not probe_ok:
+            # git 探测异常（item ea9db518bb1f）：rev-parse 瞬时失败（超时/
+            # OSError/输出空）与「确定非 git 仓库」不可区分，不能据
+            # 「探测失败≈非仓库」绕过忽略闸门直接落软链——按无法保证忽略
+            # 跳过软链降级，防真实 git 仓库中未跟踪软链永久弄脏 worktree
+            # （击穿空变更 WIP checkpoint 幂等与 merge-back 干净判定）。
+            self.logger.warning(
+                "worktree_manager",
+                f"worktree static root provisioning skipped: {rel} git "
+                f"探测异常（无法确认忽略闸门状态），按无法保证 git 不可见"
+                f"跳过软链防 worktree 变脏；dev-server 走主树静态根回退"
+                f"形态（argv 归因标记兜底）: {wt_static}",
+            )
+            return
         if common_dir is not None and not _path_git_ignored(wt_path, rel):
             # 仓库语境且路径尚未被忽略：先写 info/exclude 建立忽略并复核，
             # 通过才落软链；建不成（只读/异常/仓库否定规则反杀）→ 跳过软链
@@ -985,11 +1017,20 @@ class G1LifecycleMixin:
         分支从新 HEAD 建即可直接包含 spec（_seed_spec 跳过），merge 变为干净三方合并。
 
         Returns: True 表示已提交或本已无改动（干净）；False 表示提交失败。
+
+        pathspec 防线（code-review item 98a4d23daa7c）：下方三处 git 调用的
+        rel 统一钉 ``:(literal)``（与 _seed_spec 的 add、merge-back 各采集点
+        同口径）——git 默认对裸 pathspec 按 fnmatch 展开 ``*?[`` 等通配符，
+        spec 名含元字符时 status 会把兄弟目录的改动计入、add/commit 以同一
+        错误 pathspec 甚至把兄弟 spec 的改动连带提交进主树，或无匹配致
+        非零退出令本方法返回 False（主树 spec 目录仍 untracked，merge-back
+        仍会撞「untracked would be overwritten」）。
         """
         rel = f"spec/changes/{spec_name}"
+        literal_rel = f":(literal){rel}"
         try:
             status = subprocess.run(
-                ["git", "-C", str(self.project_root), "status", "--porcelain", "--", rel],
+                ["git", "-C", str(self.project_root), "status", "--porcelain", "--", literal_rel],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -1002,7 +1043,7 @@ class G1LifecycleMixin:
                 return True  # 本已 tracked + clean，无需提交
 
             add = subprocess.run(
-                ["git", "-C", str(self.project_root), "add", "--", rel],
+                ["git", "-C", str(self.project_root), "add", "--", literal_rel],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -1032,7 +1073,7 @@ class G1LifecycleMixin:
                     "-m",
                     f"[fenix] spec: {spec_name}",
                     "--",
-                    rel,
+                    literal_rel,
                 ],
                 capture_output=True,
                 text=True,
@@ -1946,18 +1987,30 @@ class G1LifecycleMixin:
                     )
                     continue
                 self.logger.info("worktree_manager", f"Cleaning up orphan: {wt_dir}")
+                # 异常时点标记初值（item 616dfc0a8f2b）：try 前置定义，保证
+                # except 分支任何时点都可读（try 内首步异常时未越过置位行）。
+                remove_started = False
                 try:
                     # 收尾清扫（code-review item 11c4366528dc，与 cleanup() 口径对齐）：
                     # 删除目录前先杀掉其残留测试子进程（dev-server 孤儿），否则目录
                     # 删除后它们成为 cwd 失效的永生孤儿（曾致存活检测永久受骗）
                     # 杀残留与留档两调用移入 try（code-review item 5f3dee9b3ef8）：
-                    # 与 cleanup() 把收尾全程包进 except Exception 的口径一致，二者的
-                    # 未预期异常不再穿出 for 循环中断剩余孤儿目录的清理与登记清空，
-                    # 改由下方 except 分支 WARNING 留痕并 rmtree 兜底后继续下一目录。
+                    # 未预期异常不再穿出 for 循环中断剩余孤儿目录的清理与登记
+                    # 清空，由下方 except 分支按异常时点分流处置（code-review
+                    # item 616dfc0a8f2b）：仅 remove 阶段异常做 rmtree 兜底，
+                    # 杀残留/留档阶段异常保留目录 WARNING 后继续下一目录。
                     self._kill_worktree_strays(wt_dir.name)
                     # 硬删前留档（D2）：git worktree remove --force 成功路径同样先
                     # 留快照引用，消灭「先删后查」取证盲区；失败仅 WARNING 不阻塞。
                     self._snapshot_dirty_worktree(wt_dir, self._wt_branches.get(str(wt_dir)))
+                    # 异常时点标记（item 616dfc0a8f2b）：自此进入删除阶段——
+                    # 之后的异常（含 worktree remove 子命令挂起 TimeoutExpired /
+                    # OSError）目录可能已被删除命令动过或残留，rmtree 兜底合理；
+                    # 此前（杀残留/留档阶段）的异常目录尚未被删除链路触碰，此时
+                    # rmtree 会在无任何 preservation 快照的情况下物理删除目录，
+                    # 击穿 docstring「删除前必须留档」不变量（与 cleanup() 同类
+                    # 异常只记日志不删目录的口径也不一致），须保留目录。
+                    remove_started = True
                     result = subprocess.run(
                         [
                             "git",
@@ -1993,9 +2046,13 @@ class G1LifecycleMixin:
                     # 上方杀残留/留档调用的未预期异常（item 5f3dee9b3ef8）同样落到
                     # 这里，均不静默吞掉：先记 WARNING 留痕（异常类型 + 现场），对齐
                     # cleanup() 与上方 returncode 分支「remove 失败必记 WARNING」
-                    # 的口径（code-review item 67b788923b6e）；rmtree 兜底后复核
-                    # 残留，目录仍在（如被占用删不掉）时追加留痕——否则下游存活
-                    # 探测/孤儿清扫判定继续受骗且无任何日志可查。
+                    # 的口径（code-review item 67b788923b6e）。随后按异常时点分流
+                    # （item 616dfc0a8f2b）：remove 阶段异常目录可能已被删除命令
+                    # 动过，rmtree 兜底后复核残留，目录仍在（如被占用删不掉）时
+                    # 追加留痕——否则下游存活探测/孤儿清扫判定继续受骗且无日志；
+                    # 杀残留/留档阶段异常则保留目录（无快照即删违背 docstring
+                    # 「删除前必须留档」不变量），交 cleanup_stale_worktrees
+                    # （启动时删除所有不在活动集合的目录）/人工兜底。
                     stderr = getattr(e, "stderr", None) or ""
                     if isinstance(stderr, bytes):
                         stderr = stderr.decode("utf-8", "replace")
@@ -2009,9 +2066,17 @@ class G1LifecycleMixin:
                             else ""
                         ),
                     )
-                    _rmtree_with_residual_warning(
-                        self.logger, wt_dir, "Orphan worktree"
-                    )
+                    if remove_started:
+                        _rmtree_with_residual_warning(
+                            self.logger, wt_dir, "Orphan worktree"
+                        )
+                    else:
+                        self.logger.warning(
+                            "worktree_manager",
+                            f"Orphan worktree cleanup aborted before delete "
+                            f"(stray-kill/snapshot stage), directory preserved "
+                            f"without pre-rmtree snapshot: {wt_dir}",
+                        )
 
         # Prune stale worktree references
         # （code-review item 506b30212499）收尾 prune 与循环体同款保护：git 挂起

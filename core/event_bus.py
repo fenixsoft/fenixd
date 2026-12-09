@@ -957,7 +957,15 @@ class EventBus:
                 / "prev-judge-result.json"
             )
             prev_data = json.loads(prev_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError, TypeError):
+        except (
+            OSError, ValueError, UnicodeDecodeError, TypeError, RecursionError
+        ):
+            # RecursionError 同族防线（code-review item 7b66ad4c5645，对齐
+            # deliverables.load_declaration_baseline 含 RecursionError 的四元组
+            # 口径）：超深嵌套 JSON 抛 RecursionError（非 ValueError 子类），
+            # 不接会冲出守卫、经 _recover_testing 上抛按「该条恢复失败」处置，
+            # 该 spec 的 re-triggering verify 每轮扫描都被跳过——恰是本守卫
+            # fail-open 契约要避免的永久停泊形态。判据不可得照旧放行重派。
             return False
         if not self._prev_attribution_has_test_defect(prev_data):
             return False
@@ -1002,7 +1010,11 @@ class EventBus:
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict):
                     stored = parsed
-            except ValueError:
+            except (ValueError, RecursionError):
+                # RecursionError 同族防线（code-review item 7b66ad4c5645）：
+                # 超深嵌套指纹串解析失败同按「判据不可得」fail-open——stored
+                # 保持 None → 指纹不匹配 → 走下方首见/变化分支照常重派复核，
+                # 异常不得冲出守卫使本轮 re-triggering verify 被跳过。
                 stored = None
         try:
             reverified = int(fresh.get(REPLAY_GUARD_REVERIFIED_FIELD, 0) or 0)

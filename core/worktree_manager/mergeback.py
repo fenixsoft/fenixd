@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import stat
@@ -350,7 +351,10 @@ class G4MergebackMixin:
     def _verify_inflight_wait_budget(self) -> float:
         """验证在飞等待预算（秒）：构造注入 ``_mergeback_verify_wait_seconds``
         覆盖（与 _mergeback_wip_overlap_policy 同款属性注入口径）；脏值/缺省
-        回退 VERIFY_INFLIGHT_WAIT_DEFAULT_SECONDS。负值/NaN 同回退——预算
+        回退 VERIFY_INFLIGHT_WAIT_DEFAULT_SECONDS。负值/NaN/inf 等非有限值
+        同回退（code-review item 7272eaa6b416）——inf 会让
+        defer_until_verification_idle 的 ``elapsed >= budget`` 永不成立，
+        等待循环只要判定在飞就每 poll 秒续睡、无限期挂起 merge-back；预算
         缺省方向宁有界勿失控（防死锁是本能力的底线语义）。
         """
         raw = getattr(self, "_mergeback_verify_wait_seconds", None)
@@ -360,7 +364,7 @@ class G4MergebackMixin:
             val = float(raw)
         except (TypeError, ValueError):
             return VERIFY_INFLIGHT_WAIT_DEFAULT_SECONDS
-        if val != val or val < 0:  # NaN / 负值回退缺省
+        if not math.isfinite(val) or val < 0:  # NaN / inf / 负值回退缺省
             return VERIFY_INFLIGHT_WAIT_DEFAULT_SECONDS
         return val
 

@@ -710,7 +710,9 @@ class TestStaticSymlinkProvisioning:
         wt = make_worktree(tmp_path, f"impl-symvis-{os.getpid()}")
         monkeypatch.setattr(
             lifecycle_mod, "_wt_repo_common_dir",
-            lambda root: tmp_path / "proj" / ".git",
+            # 二元组 (common_dir, probe_ok)：item ea9db518bb1f 三态化后
+            # 调用点解包消费，stub 同步返回「确定 git 仓库」形态
+            lambda root: (tmp_path / "proj" / ".git", True),
         )
         monkeypatch.setattr(
             lifecycle_mod, "_path_git_ignored", lambda wt_, rel: False

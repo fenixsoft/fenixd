@@ -637,7 +637,14 @@ class G5DistConflictsMixin:
             # 空格的路径原样输出不加引号，strip 会剥掉路径首尾空格致与
             # staged_paths 及磁盘真实路径失配（src_touched 漏判 / foreign
             # 误判跳过 amend）。
-            changed = [l for l in diff.stdout.splitlines() if l]
+            # 逐行反转义（code-review item 1d06a81b3019）：diff --name-only
+            # （quotePath=false）对含双引号/反斜杠/控制字符的路径仍输出
+            # C-quote 引号形，不反转义则与已反转义的 staged_paths 及磁盘
+            # 真实路径失配（src_touched 漏判 / foreign 误判跳过 amend）；
+            # 无引号行原样返回（幂等），首尾空格不 strip 的口径不变。
+            changed = [
+                _unquote_git_path(l) for l in diff.stdout.splitlines() if l
+            ]
             # 首个子句以 DASHBOARD_STATIC_ROOT 限定重建作用域（Non-Goals：不改
             # 重建触发面）；产物判定走实例判定器（evo-merge-back-wip-artifact-scope
             # D3，与预演闸/自愈同一口径）。
@@ -952,11 +959,19 @@ class G5DistConflictsMixin:
             )
             return None
         # 产物判定走实例判定器（evo-merge-back-wip-artifact-scope D3），与其余
-        # 调用点同一口径。
+        # 调用点同一口径。逐行反转义（code-review item 1d06a81b3019，与
+        # _collect_unmerged_paths/_parse_merge_blockers 的采集口径对齐）：
+        # core.quotePath=false 只豁免非 ASCII 的 C 转义，含双引号/反斜杠/
+        # 控制字符的路径仍被 C-quote 引号形（-z 才不 munge）——集合内存引号
+        # 形会与冲突侧反转义后的真实路径失配，HEAD 仍存在的产物误走 git rm
+        # 分支且随 merge 提交固化、stray 收口的比对同样错位；无引号行原样
+        # 返回（幂等）。
         return {
-            line
-            for line in ls.stdout.splitlines()
-            if self._artifacts.is_artifact(line)
+            path
+            for path in (
+                _unquote_git_path(line) for line in ls.stdout.splitlines()
+            )
+            if self._artifacts.is_artifact(path)
         }
 
     def _parse_merge_blockers(self, error: str) -> list:

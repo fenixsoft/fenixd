@@ -851,11 +851,19 @@ class G2LegacyRegistryMixin:
         # 按「无法证明过期即不回收」处置，与文件其余位置哲学一致（locks
         # _release_spec_locks_core 缺 _lock_since 保守跳过、
         # _stale_lock_owner_dead 缺判据保守判活）。
+        # registered_at 数值判定排除 bool（code-review item 1717a01ad79d，
+        # 与 repair_site.claim_legacy_for_repair 27158473324b 同款守卫对齐）：
+        # bool 是 int 子类，registered_at=True 会通过 isinstance 判定且
+        # now - True 恒超宽限期，被误判过期进入物理回收序列（worktree
+        # remove + 可能的 branch -D），与本链「无法证明过期即不回收」的
+        # 保守口径相反——bool 按「无法证明过期」跳过回收（纯防御：登记
+        # 写侧 _register_legacy_unlocked 恒写 time.time() 数值）。
         expired = [
             spec
             for spec, rec in legacy_snapshot
             if isinstance(rec, dict)
             and isinstance((ts := rec.get("registered_at")), (int, float))
+            and not isinstance(ts, bool)
             and now - ts > LEGACY_GRACE_SECONDS
         ]
         # 冻结保全现场守卫的 STATE 快照（fix-fasttrack-freeze-branch-preservation
@@ -920,6 +928,12 @@ class G2LegacyRegistryMixin:
                 if rec is not None and (
                     not isinstance(rec, dict)
                     or not isinstance((ts := rec.get("registered_at")), (int, float))
+                    # bool 是 int 子类须显式排除（code-review item
+                    # 1717a01ad79d，repair_site 27158473324b 同款守卫）：
+                    # registered_at=True 恒判「宽限期已过」不放回、直接进入
+                    # 下方物理回收序列——bool 按「无法证明不在宽限期」保守
+                    # 放回出册位并跳过本条。
+                    or isinstance(ts, bool)
                     or now - ts <= LEGACY_GRACE_SECONDS
                 ):
                     self._legacy.setdefault(spec, rec)
@@ -1088,6 +1102,12 @@ class G2LegacyRegistryMixin:
                         not isinstance(
                             (ts := cur.get("registered_at")), (int, float)
                         )
+                        # bool 是 int 子类须显式排除（code-review item
+                        # 1717a01ad79d，repair_site 27158473324b 同款守卫）：
+                        # registered_at=True 恒判「宽限期已过」、放行删分支
+                        # ——bool 按「无法证明不在宽限期内」保守判命中、
+                        # 跳过删分支。
+                        or isinstance(ts, bool)
                         or time.time() - ts <= LEGACY_GRACE_SECONDS
                     )
                 )

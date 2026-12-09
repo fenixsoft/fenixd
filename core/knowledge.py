@@ -4243,6 +4243,41 @@ class DistillManager:
             # build_spawn_spec 依据 env_mode（此处 ENV_MODE_CLEAN）算出的 env
             # 经 popen kwargs 传入，垫片原先丢弃全部额外参数，清洁环境声明被
             # 静默忽略、实际回落 _default_spawn 的全量 os.environ 拷贝减禁用键。
+            #
+            # 其余 popen 参数的显式对账（code-review item 0a9779bc0433）：垫片
+            # 只透传 env，run_one_shot 组装的 stdin/stdout/stderr/text/cwd/
+            # start_new_session/encoding/errors 全部丢弃，实际值回落
+            # _default_spawn 的硬编码（PIPE 三件套、text=True、utf-8/replace、
+            # new_session=True）——当前 SpawnSpec 缺省（protocol.py）与该硬编码
+            # 逐项相同，行为等价，但这是隐式耦合：adapter 或调用形态演进后
+            # （如 spec.encoding 置 None 回落 locale、start_new_session 关闭、
+            # stdin_payload 置 None 转 DEVNULL），垫片会静默以旧硬编码值覆盖
+            # spec 声明。在此对已知键逐一断言与 _default_spawn 硬编码一致，
+            # 不一致 WARNING 留痕（不阻断、不透传——透传会改变注入替身的
+            # Popen 级测试缝签名），把隐式耦合变成显式契约。
+            _spawn_shim_expected = {
+                # prompt 经 stdin 传入（stdin_payload 非 None）→ 硬编码 PIPE；
+                # stdin_payload 为 None 的 DEVNULL 形态与硬编码不一致，落对账。
+                "stdin": subprocess.PIPE,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "text": True,
+                "cwd": str(proot),
+                "start_new_session": True,
+                "encoding": "utf-8",
+                "errors": "replace",
+            }
+            for _key, _expected in _spawn_shim_expected.items():
+                if _key in kwargs and kwargs[_key] != _expected:
+                    logger.warning(
+                        "knowledge-distill spawn 垫片丢弃 popen 参数 %s=%r"
+                        "（_default_spawn 硬编码回落值为 %r）——SpawnSpec 声明"
+                        "与垫片回落值不一致，管道/进程组/解码语义以硬编码为准"
+                        "（对账留痕，code-review item 0a9779bc0433）",
+                        _key,
+                        kwargs[_key],
+                        _expected,
+                    )
             return self._spawn(argv, cwd=str(proot), env=kwargs.get("env"))
 
         try:
