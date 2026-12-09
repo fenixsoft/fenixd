@@ -79,11 +79,6 @@ export class TaskStore {
     this.sessions.delete(sessionId);
   }
 
-  /** 丢弃全部会话状态表（TaskStore 不提供会话键枚举，不知键时的兜底清理口）。 */
-  resetAll(): void {
-    this.sessions.clear();
-  }
-
   /** 是否仍持有任何会话键（含空表，语义对齐 reset 的「无任务也清键」）；供启动期校验。 */
   isPristine(): boolean {
     return this.sessions.size === 0;
