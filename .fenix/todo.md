@@ -1334,13 +1334,7 @@
   - 调查评估：在本窗 maintree_untracked_stray_escalated 升级链（主树未跟踪文件滞留超阈值的升级处置链）收尾时暴露。已核实事实：处置回写日志、两条收编提交、三条尾账 handled 状态逐一度核；源 signal 已清而 disposition 类标记与 info 留痕未清。根因：告警生命周期联动（admin-ops 域「告警台账 disposition 闭合通路矩阵」含处置收尾 run 组联动）已覆盖源 signal 回写，但处置中标记在 run 终态后的收口与 info 留痕类的终局出口未覆盖本形态——处置中标记滞留是历史已知形态（12-03 窗 15 条先例），info 留痕类无终局出口同属已知。与存量关系：与「归档 spec 冻结告警不联动」「散件 WIP 链上悬置」同族，机制种子 bff2ae6556ae（归档撤销终态联动）与 c1a2beb174b7（失效升级收口）仍在 pending 队列；本例触发面（处置收尾联动对 disposition 标记的遗漏）为同族补充证据非新缺口。结论：量级小、家族证据再增一条，随既有种子立项一并覆盖。
   - 建议：①把处置收尾 run 组联动扩展到同链 disposition 处置中标记（run 已有终态 resolved 即自动收口标记留痕）；②untracked info 留痕告警补终局出口（指纹消失复位时联动清账）；③短期人工把 3 条尾账按先例清账（注记指向收编提交 7add59b0b/9635e0aa7）。
 
-- **主树/files路由WIP 71行无run无spec滞留约14小时，来源未定**
-  - 自进化：问题部分成立 / 建议合理 / — 不需要
-  - 影响：主树工作区滞留 3 个未提交文件（core/dashboard/routes/base.py +5 行、core/dashboard/routes/static_routes.py +66 行、tests/test_dashboard_project_files_routes.py 新增 /files/ 工作区直射路由测试），文件 mtime 12-08 09:41-09:42（窗内全部 run 收尾于 02:55 前，无任何 run 承接），spec/changes/ 无对应 spec，滞留至今约 14.5 小时；主树裸改动会触发 merge-back WIP overlap precheck（实现分支合回主树前的用户改动重叠预检）拦截在飞合回（11-17 窗先例实测 12 分钟空转）。
-  - 证据：git status 实测 2 modified+1 untracked；文件内容自述「add-project-files-serving：GET /files/<project>/<relpath> 把已注册工作区根映射到 URL 路径段」（测试文件头注释）；ls spec/changes/ 无 project-files/files-serving 相关 spec；窗内 8 个 run（夜审/台账修复×3/evo 复核×2/admin 处置/自省）均不动 dashboard 路由且收尾时间早于文件 mtime；窗内在飞 run 仅夜审与自省（亦不涉该面）。
-  - 调查评估：在 worktree-vc 主树 WIP 盘点车道暴露（主树未提交改动的归因与滞留治理面）。已核实事实：文件清单、行数、mtime 与窗内 run 时间线的先后关系、spec 缺位逐一度核。根因未定、假说并存：①用户交互会话 WIP（白天手工开发，按 maintree WIP 占用归因规则归到活会话后合法、宽限计时复位）——形态上最可能；②某收尾 run 遗留（与 run 时间线不符，弱）。归因到活会话则属设计内合法状态不处置；若会话已退场则按滞留升级链走（30 分钟宽限→24h 升级，12-07 窗 8b0265d5014d 先例即同链）。与存量关系：untracked 部分会被周期盘点登记，modified 部分属 git 归因面，均无需框架新能力；真实代价是若其滞留至下一批实现 merge-back 时形成 precheck 拦截空转。结论：轻量观察条目，主因大概率是合法会话 WIP，登记留痕防漏判。
-  - 建议：①若为交互会话在飞 WIP 无需动作（盘点器会自动归因复位）；②下窗体检时核对该批改动是否已提交或已归因，若仍滞留且会话已退场，按散件滞留升级链处置（收编或提醒用户）；③避免在其滞留期间派发需要 merge-back 的实现批，防 precheck 拦截空转。
-
 ## 2026-12-10
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
