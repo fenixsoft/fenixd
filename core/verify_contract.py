@@ -257,6 +257,14 @@ def _relative_path_bad_reason(cand: str) -> str:
         # HTTP 暴露）——有盘符即不得作为相对项目根路径。
         if PureWindowsPath(cand).drive:
             return "盘符相对路径（须为相对项目根的路径）"
+        # 无盘符根路径补防（code-review item becf1aac2b46）：``/Users``、
+        # ``\Users`` 有根无盘符，is_absolute() 为 False 且 drive 为空串，
+        # 上述两判均放行，但 pathlib 拼接 ``Path(项目根) / 该值`` 会继承
+        # 左侧盘符解析到盘符根（PureWindowsPath('C:/proj') / '/Users' ==
+        # C:/Users，静默漂移到项目根之外，serve.root 形态即把项目外目录
+        # 经 loopback HTTP 暴露）——含根锚点即不得作为相对项目根路径。
+        if PureWindowsPath(cand).root:
+            return "绝对路径（含根锚点，须为相对项目根的路径）"
         if ".." in re.split(r"[\\/]", cand):
             return '含 ".." 段（不得逃出项目根）'
         return ""

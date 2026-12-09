@@ -164,8 +164,20 @@ def main(argv: list[str] | None = None) -> int:
                      pretty=args.pretty)
     target, entry, entry_query = split
 
-    session = args.session or slug_session(
-        urllib.parse.urlsplit(target).netloc)
+    # 缺省会话名只由 hostname（+ 非默认端口时端口）slug 化：netloc 含
+    # userinfo 时（如 http://user:secret@host:3000/app）凭据会随整体
+    # slug 进入会话目录名、wrapper URL 与失败输出的 session_file 路径；
+    # 凭据仍随 target 原值写入 session.json 供代理鉴权，不受影响
+    _parts = urllib.parse.urlsplit(target)
+    try:
+        _port = _parts.port
+    except ValueError:  # 畸形端口（target 校验不触达 .port）：退回仅 hostname
+        _port = None
+    _hostport = _parts.hostname or ""
+    if _port is not None and _port != {"http": 80,
+                                       "https": 443}.get(_parts.scheme):
+        _hostport = f"{_hostport}:{_port}"
+    session = args.session or slug_session(_hostport)
     if not uidebug_io.session_segment_safe(session):
         return _fail(2, "invalid-session",
                      f"会话名非法（须为单段路径、无「.」「..」组件）："

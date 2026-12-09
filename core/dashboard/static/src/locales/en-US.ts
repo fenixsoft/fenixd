@@ -470,7 +470,7 @@ export const enOverrides: Record<string, string> = {
   'projects.specDoc.tab.verification': 'Verification Report',
   'projects.knowledge.crumb.index': 'Master Index',
   'projects.knowledge.disabled.title': 'Knowledge truth source disabled',
-  'projects.knowledge.disabled.desc': 'The knowledge truth source is turned off for this instance (knowledge.enabled=false). The distillation pipeline does not run and no knowledge content is shown here; re-enable it under System Config → Misc.',
+  'projects.knowledge.disabled.desc': 'The knowledge truth source is turned off for this instance (knowledge.enabled=false). The distillation pipeline does not run and no knowledge content is shown here; re-enable it under Config → Archive.',
   'projects.knowledge.loadingIndex': 'Loading knowledge index…',
   'projects.knowledge.loadFailed': 'Failed to load knowledge index',
   'projects.knowledge.retry': 'Retry',

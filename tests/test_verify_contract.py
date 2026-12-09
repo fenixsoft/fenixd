@@ -9,12 +9,13 @@ import threading
 import unittest
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.verify_contract import (
+    _relative_path_bad_reason,
     DEFAULT_DEPS_MODE,
     DEFAULT_EVIDENCE_MAX_BINARY_BYTES,
     ReadyProbe,
@@ -595,3 +596,52 @@ class TestProbeVacuityCheck(unittest.TestCase):
                 "http://127.0.0.1:1", ReadyProbe(url="/", expect=200, timeout=1))
         self.assertTrue(ok)
         self.assertIn("就绪探针通过", note)
+
+
+class TestRelativePathGuardWindowsSemantics(unittest.TestCase):
+    """_relative_path_bad_reason Windows 分支纯语义单测（PureWindowsPath）。
+
+    Linux 宿主上 patch pal.IS_WINDOWS 驱动 Windows 分支：判定全部走
+    PureWindowsPath 纯字符串语义、不触文件系统，跨平台可运行。覆盖三类
+    易回归形态——无盘符根路径 ``/Users`` / ``\\Users``（code-review item
+    becf1aac2b46：is_absolute() 为 False 且 drive 为空串，两旧判均放行，
+    拼接 ``Path(项目根) / 该值`` 继承左侧盘符漂移到盘符根之外，serve.root
+    形态即把项目外目录经 loopback HTTP 暴露给本机任意进程）与盘符相对
+    路径 ``C:foo``（item caf5823bd148 判定回归点）。
+    """
+
+    def _windows_reason(self, cand):
+        with patch("core.platform.api.IS_WINDOWS", True):
+            return _relative_path_bad_reason(cand)
+
+    def test_rooted_no_drive_slash_form_rejected(self):
+        """/Users 有根无盘符：两旧判均放行，须由根锚点判定拒绝。"""
+        self.assertFalse(PureWindowsPath("/Users").is_absolute())
+        self.assertEqual(PureWindowsPath("/Users").drive, "")
+        # 逃逸面佐证（纯语义拼接，等价消费方 Path(项目根) / 该值）：
+        self.assertEqual(
+            PureWindowsPath("C:/proj") / "/Users", PureWindowsPath("C:/Users"))
+        self.assertTrue(
+            self._windows_reason("/Users").startswith("绝对路径"))
+
+    def test_rooted_no_drive_backslash_form_rejected(self):
+        """\\Users 反斜杠有根无盘符：同形态同逃逸，同样拒绝。"""
+        self.assertFalse(PureWindowsPath("\\Users").is_absolute())
+        self.assertEqual(PureWindowsPath("\\Users").drive, "")
+        self.assertEqual(
+            PureWindowsPath("C:/proj") / "\\Users", PureWindowsPath("C:/Users"))
+        self.assertTrue(
+            self._windows_reason("\\Users").startswith("绝对路径"))
+
+    def test_drive_relative_form_rejected(self):
+        """C:foo 有盘符无根（item caf5823bd148 判定回归点）。"""
+        self.assertFalse(PureWindowsPath("C:foo").is_absolute())
+        self.assertEqual(PureWindowsPath("C:foo").root, "")
+        self.assertTrue(
+            self._windows_reason("C:foo").startswith("盘符相对路径"))
+
+    def test_legitimate_relative_paths_still_accepted(self):
+        """合法相对形态不受根锚点新判误伤（含双分隔符写法）。"""
+        for cand in ("site", "site/sub", ".fenix/verify-evidence/x",
+                     "a\\b.txt", "sub/a\\b"):
+            self.assertEqual(self._windows_reason(cand), "")

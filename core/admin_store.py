@@ -1660,14 +1660,18 @@ class AdminStore:
                         close_ids.add(mid)
             if not close_ids:
                 return 0
-            # 第二遍：统一收口（同一次 _mutate 内，无跨读竞态）。
+            # 第二遍：统一收口（同一次 _mutate 内，无跨读竞态）。id 脏形态
+            # 守卫（a828ac03886b）：非 str id（人工修补/外部误写）对 set 成员
+            # 探测会抛 TypeError: unhashable type 打挂整批读-改-写，与
+            # auto_resolve 族 isinstance 口径一致——脏形态记录按不可匹配跳过。
             changed = 0
             closed_at = _utcnow_iso()
             for rec in records:
+                rid = rec.get("id") if isinstance(rec.get("id"), str) else None
                 if (
                     rec.get("kind") == DISPOSITION
                     and not rec.get("handled")
-                    and rec.get("id") in close_ids
+                    and rid in close_ids
                 ):
                     rec["handled"] = True
                     rec["handled_by"] = AUTO_RESOLVE_BY

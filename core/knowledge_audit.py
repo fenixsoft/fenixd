@@ -1868,7 +1868,14 @@ def _apply_mechanical(
             continue
         kept = [ln for i, ln in enumerate(lines) if i not in drop]
         text = "\n".join(kept)
-        if text and not text.endswith("\n"):
+        # EOF 补齐只还原 join 丢失掉的原有结尾换行（code-review bace0eaa641d）：
+        # 本就缺 EOF 换行的页不在删行段补齐——该页必命中 scan["format"]，由下方
+        # 格式段统一补齐并按 format 计数。若在此无条件补 \n，纯保留场景（drop 空
+        # + sources 全悬空保留原值、无引用行可删）的 text 恒 != orig_text，下方
+        # 「无实际改写」防御失守：页面被写盘并产出「删除悬空溯源 0 行」的误导
+        # 计数、cats["dangling"] 虚增，真实 EOF 修复被误归因 dangling。混合场景
+        # （drop 非空且缺 EOF 换行）删行落盘后由格式段补齐，两类修复各归其类。
+        if text and orig_text.endswith("\n"):
             text += "\n"
 
         removed_sources = 0

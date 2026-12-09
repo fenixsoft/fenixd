@@ -868,7 +868,7 @@ const zhCN = {
   'projects.specDoc.tab.verification': '验证报告',
   'projects.knowledge.crumb.index': '总目录',
   'projects.knowledge.disabled.title': '知识真相源已禁用',
-  'projects.knowledge.disabled.desc': '本实例已在设置中关闭知识真相源（knowledge.enabled=false）。蒸馏管线不会运行，此处不展示知识内容；可在「系统设置 → 杂项」中重新开启。',
+  'projects.knowledge.disabled.desc': '本实例已在设置中关闭知识真相源（knowledge.enabled=false）。蒸馏管线不会运行，此处不展示知识内容；可在「配置 → 归档」中重新开启。',
   'projects.knowledge.loadingIndex': '加载知识目录…',
   'projects.knowledge.loadFailed': '知识目录加载失败',
   'projects.knowledge.retry': '重试',

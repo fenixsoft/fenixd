@@ -27,6 +27,7 @@
 
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -298,9 +299,15 @@ def collect_spec_candidates(
         # specs 目录取消 is_dir() 预筛（code-review item 2143efa53078）：预筛
         # 会把父目录无执行权限等 stat 层 EACCES 吞成 False——恰是修复注释
         # 3e97fafd50b5 点名要防的形态，整个 specs/ 子树候选静默缩水且
-        # unread_out 无任何记录。直接在 try 内 rglob 按异常类型分流：
-        # FileNotFoundError 视为真实缺失不留痕（与固定清单口径一致），其余
-        # OSError 与单篇读取失败同口径计入 unread_out。
+        # unread_out 无任何记录。但 rglob 自身防不住该形态（code-review
+        # item e7df29838783）：pathlib（CPython 3.10，本机运行版本）对缺失
+        # 目录返回空迭代器、对遍历中权限错误在 _RecursiveWildcardSelector
+        # 内部 except PermissionError: return 静默吞除，异常到不了下方
+        # except。故 rglob 前先用 os.scandir 显式探测一次可遍历性（该 API
+        # 对缺失真实抛 FileNotFoundError、对无权限抛 PermissionError，可
+        # 按类型分流留痕），rglob 仅保留做收集排序。
+        with os.scandir(specs_dir):
+            pass
         paths.extend(sorted(specs_dir.rglob("*.md")))
     except FileNotFoundError:
         pass
