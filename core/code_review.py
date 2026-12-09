@@ -2708,13 +2708,18 @@ def generate_fix_spec(
         (draft_root / ".spec.yaml").write_text(
             _spec_yaml_content(created), encoding="utf-8"
         )
-    except OSError as e:
+    # 宽捕兜底（code-review item ea1cf35e682d）：_proposal_md 等组装函数内
+    # 含延迟导入（core.deliverables），导入失败上抛 ImportError 不属
+    # OSError，窄捕会裸穿调用方且 draft_root 已落盘无人清理——与下方 lint
+    # 预检段 except Exception 同款对称；文案附异常类名区分导入失败与磁盘
+    # 失败，便于排障。
+    except Exception as e:
         shutil.rmtree(draft_root, ignore_errors=True)
         return {
             "ok": False,
             "spec_name": None,
             "skipped": skipped,
-            "error": f"草稿落盘失败: {e}",
+            "error": f"草稿落盘失败({type(e).__name__}): {e}",
             "start_after": normalized_sa,
         }
 
