@@ -3,7 +3,7 @@
 refactor-verification-module D8/D9：`verification.py` 单文件模块拆分为
 `verification/` 子包。本模块作为薄门面 re-export 拆分后各子模块的既有
 门面契约名字（pipeline / branch_guard / infra_classify / report_gate，
-含下方 D9 六个 patch 缝隙），保证既有门面调用路径
+含下方 D9 七个 patch 缝隙），保证既有门面调用路径
 （`from core.pm_engine.verification import X` 与测试字符串路径 patch）
 零改动。
 
@@ -12,9 +12,9 @@ refactor-verification-module D8/D9：`verification.py` 单文件模块拆分为
 code-review item 35fd435e992d：门面清单是白名单子集而非全量 re-export，
 勿据此外推「任意既有名字恒可经门面导入」）。
 
-_D9 约定_：`subprocess` / `probe_ready` / `ensure_main_tree_deps` /
+_D9 约定_：`subprocess` / `time` / `probe_ready` / `ensure_main_tree_deps` /
 `run_prepare_steps` / `load_verify_contract` / `rewrite_scenarios_origin`
-六个可 patch 名绑定在本门面；`_legacy` 内对它们的调用点 MUST 经本门面延迟解析（`import
+七个可 patch 名绑定在本门面；`_legacy` 内对它们的调用点 MUST 经本门面延迟解析（`import
 core.pm_engine.verification as _facade; _facade.<name>(...)`），使
 `patch("core.pm_engine.verification.<name>")` 继续命中。
 """

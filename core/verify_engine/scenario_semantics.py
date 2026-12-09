@@ -24,8 +24,10 @@ Arbiter 救回工具箱 T1（场景鲁棒性修复）的机械门：对修复前
   （请求体）在成对步骤上改写未经证明收紧即拒——载荷本体是步骤对生产端
   作用面的承载（body 同时入 _step_text 采集面，破坏性形态识别与生产端点
   判定随之可见）。
-- 断言语义定位字段（json_path/selector/url）变更 = 断言换靶（旧检查点删除
-  + 新落点按旧期望）= relax；仅 timeout 等真形态字段变更 = neutral。
+- 断言语义定位字段（json_path/selector/url）与核验面参数字段（text/count/
+  threshold/negate/path/stream/attribute/header）变更 = 断言换靶/检查面改写
+  （旧检查点删除 + 新落点按旧期望）= relax；仅 timeout 等真形态字段变更
+  （含 label 报告文案注记）= neutral。
 - expect_network 守卫差异在成对步骤上一律三分类（含 click/send 等
   非 http_request 步骤）：新增 / 模式包含且扩展片段未扩宽匹配面
   （交替分支/量词头片段即扩宽，见 _compare_expect_network）= tighten；
@@ -354,7 +356,9 @@ _INPUT_PAYLOAD_ACTIONS = frozenset({"type", "select"})
 _PAYLOAD_VALUE_ACTIONS = _INPUT_PAYLOAD_ACTIONS | {"mock_api", "dialog",
                                                     "seed"}
 _GUARD_STEP_ACTIONS = {"wait", "mock_api", "seed"}
-_NOTE_ONLY_KEYS = {"note", "desc", "description", "help", "comment"}
+# label 是断言的人类可读报告标签（Assertion.label「用于报告」，运行结果
+# 原样透出不参与裁决）——与 note/desc 同族注记文案，仅其变更 = neutral。
+_NOTE_ONLY_KEYS = {"note", "desc", "description", "help", "comment", "label"}
 _EXPECT_KEYS = {"expected", "mode"}
 # 语义定位键：携带「检查点打在哪」语义的断言定位字段——其变更等价断言
 # 换靶（旧检查点删除 + 新检查点按旧期望落点），按 relax 判（与「断言
@@ -368,7 +372,13 @@ _SEMANTIC_LOCATOR_KEYS = ("json_path", "selector", "url")
 #   （cli_assertions._normalize_negate 消费）；
 # - path：file_content/json_output 的文件/JSON 靶；
 # - stream：output_match 的 stdout↔stderr 换检查面；
-# - attribute/header：attribute_match/response_header 的属性/响应头靶。
+# - attribute/header：attribute_match/response_header 的属性/响应头靶；
+# - text：text_contains 的核验文本本体（assertions._assert_text_contains
+#   text/expected 二选一、text 优先）——改写核验文本即换检查内容；
+# - count：element_count 的数量期望（缺省 1；count 优先、expected 兼容，
+#   _assert_element_count 字段口径）——改写数量期望即收窄/放宽行数检查面；
+# - threshold：no_overlap 的重叠比例阈值（缺省 0.2，与 Assertion.threshold
+#   缺省同源）——调高阈值即放宽「多大重叠才算失败」的判定面。
 # 缺省值按各断言运行时缺省归一（缺键与显式缺省同值不作差异，防机械门
 # 误报换靶）。
 _SEMANTIC_PAYLOAD_KEY_DEFAULTS = {
@@ -377,8 +387,17 @@ _SEMANTIC_PAYLOAD_KEY_DEFAULTS = {
     "stream": "combined",
     "attribute": "",
     "header": "",
+    "text": "",
+    "count": 1,
+    "threshold": 0.2,
 }
 _SEMANTIC_PAYLOAD_KEYS = tuple(_SEMANTIC_PAYLOAD_KEY_DEFAULTS)
+# 断言真形态字段（时序/轮询参数，运行时缺省 timeout 3000 / interval 200，
+# 经 assertions._clamp_poll_params 钳制消费）：变更不触碰核验面（检查点
+# 打在哪、检查什么、裁决方向），按 neutral——与上方语义核验面登记（变动
+# 按 relax）分开归类，供无 expected/selector 断言的兜底分支剔除形态差异
+# （文件头「仅 timeout 等真形态字段变更 = neutral」契约）。
+_SEMANTIC_FORM_KEYS = ("timeout", "interval")
 # prompt_text 是 dialog accept 时向 window.prompt 提交的输入载荷（browser.py
 # dialog 分支与 click 内联 dialog 处理均经 _register_dialog_handler 消费
 # step.get("prompt_text")）——与 value 同型的载荷本体：改写提交文本即可让
@@ -470,6 +489,14 @@ def _semantic_payload_value(assertion: dict, key: str):
     return _SEMANTIC_PAYLOAD_KEY_DEFAULTS[key] if v is None else v
 
 
+def _moved_semantic_payload_keys(old: dict, new: dict) -> List[str]:
+    """两侧断言上发生变更的核验面补遗键（各键先按运行时缺省归一再比较，
+    缺键与显式缺省同值不作差异，防机械门误报换靶）。"""
+    return [k for k in _SEMANTIC_PAYLOAD_KEYS
+            if _semantic_payload_value(old, k)
+            != _semantic_payload_value(new, k)]
+
+
 def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
     """成对断言三分类（期望语义 / 选择器 / 注记边界）。"""
     if old == new:
@@ -546,12 +573,7 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
             # 真形态字段变更才 neutral。
             moved_locators = [k for k in _SEMANTIC_LOCATOR_KEYS
                               if old.get(k) != new.get(k)]
-            # 补遗键按运行时缺省归一后再比较（缺键与显式缺省同值不作
-            # 差异，防机械门误报换靶）。
-            moved_payload_keys = [
-                k for k in _SEMANTIC_PAYLOAD_KEYS
-                if _semantic_payload_value(old, k)
-                != _semantic_payload_value(new, k)]
+            moved_payload_keys = _moved_semantic_payload_keys(old, new)
             if moved_locators or moved_payload_keys:
                 return RELAX, (
                     f"断言语义字段变更（{'/'.join(moved_locators + moved_payload_keys)}）"
@@ -562,7 +584,16 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
     if "selector" in core_old and "selector" in core_new:
         old_sel, new_sel = str(core_old["selector"]), str(core_new["selector"])
         if old_sel == new_sel:
-            # 选择器实际未变时真实 diff 只能落在 timeout 等形态字段上，
+            # 选择器未变不等于核验面未变：无 expected 键的 element_count/
+            # text_contains/no_overlap 形态（count/text/threshold 是核验
+            # 面本体）全走此处，曾经「仅形态字段变更」出口把核验面改写
+            # 判中性放行——先按核验面补遗口径出账，再落中性出口。
+            moved_payload_keys = _moved_semantic_payload_keys(old, new)
+            if moved_payload_keys:
+                return RELAX, (
+                    f"断言语义字段变更（{'/'.join(moved_payload_keys)}）"
+                    "——检查面改写，回归面收窄")
+            # 选择器实际未变时剩余 diff 只能落在 timeout 等形态字段上，
             # 直接进骨架比较会命中骨架等价分支的「文案字面变体」注记，
             # 与真实 diff 不符（经 to_summary 进 scenario_fixes 留痕误导
             # 复核方向）——先于骨架比较出账，文案对齐 expected 路径
@@ -570,6 +601,21 @@ def _compare_assertion(old: dict, new: dict) -> Tuple[str, str]:
             return NEUTRAL, "期望语义未变（仅形态字段变更）"
         return _compare_selector(old_sel, new_sel)
 
+    # 兜底（页面级断言，无 expected/selector）：先剔除已登记真形态字段
+    # （timeout/interval）的差异——仅调时序参数是合法形态修复，不得按
+    # 「未归入已知中性形态」误拒；核验面补遗键差异按语义字段出账，其余
+    # 未知字段差异仍按 relax 保守出账（宁误拒不误放）。
+    moved_payload_keys = _moved_semantic_payload_keys(old, new)
+    if moved_payload_keys:
+        return RELAX, (
+            f"断言语义字段变更（{'/'.join(moved_payload_keys)}）"
+            "——检查面改写，回归面收窄")
+    form_only_old = {k: v for k, v in core_old.items()
+                     if k not in _SEMANTIC_FORM_KEYS}
+    form_only_new = {k: v for k, v in core_new.items()
+                     if k not in _SEMANTIC_FORM_KEYS}
+    if form_only_old == form_only_new:
+        return NEUTRAL, "期望语义未变（仅形态字段变更）"
     return RELAX, "断言语义字段变更未归入已知中性形态"
 
 

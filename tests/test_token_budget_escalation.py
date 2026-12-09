@@ -387,6 +387,24 @@ class TestJudgeConserveCompression:
         )
         assert "raise_budget" in freeze_call["recommended_action"]
 
+    def test_conserve_base_at_hard_cap_intersects_hard_cap(self, tmp_path):
+        """基线恰锚定在硬上限（第 5 次 run 自身把 token 推过阈值）：有效上限
+        与常规硬上限取交集，count=6 即冻结——不得比常规分支反多放行一次。"""
+        proot, sm, pipeline, notifier = self._setup(tmp_path, "spec-capedge")
+        # 压缩首次生效时计数已在硬上限（base=5，base+余量=6 > 常规上限 5）
+        sm.update_spec("spec-capedge", {"_judge_rerun_count": _MAX_JUDGE_RERUNS})
+
+        r = _judge_dispatch_gate(pipeline, "spec-capedge")
+
+        assert r is False
+        entry = sm.read_one("spec-capedge")
+        # 主计数照常累计；越限即既有 hard cap 冻结路径（预算近满文案）
+        assert int(entry.get("_judge_rerun_count") or 0) == _MAX_JUDGE_RERUNS + 1
+        assert entry["_judge_cap_frozen"] is True
+        assert "预算近满" in str(entry.get("error") or "")
+        assert len(notifier.calls) == 1
+        assert notifier.calls[0]["signal_type"] == "judge_rerun_cap"
+
     def test_round_cap_compressed_and_text_annotated(self, tmp_path):
         """轮内真实派发 1 次即停派升级（上限 2→1），告警注明预算近满。"""
         proot, sm, pipeline, notifier = self._setup(tmp_path, "spec-round")

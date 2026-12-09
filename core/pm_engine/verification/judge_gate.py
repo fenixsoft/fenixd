@@ -561,10 +561,17 @@ def _judge_round_escalate(
         )
         return
     history = _judge_round_verdict_history(pipeline, spec_name)
+    # 展示口径（code-review item 298e0cf91f0b）：派发门走「先 bump 后判定」，
+    # post-increment 越限（含本次被阻止尝试）后才进入本函数，fresh 重读必然
+    # 已把本次计入——文案与 evidence 展示实际已派发次数须扣除本次被阻止
+    # 尝试，与生命周期 ``_judge_real_dispatches``（被阻止分支不递增）口径
+    # 对齐，避免人工按告警数值对账差一。至此 fresh["real"] >= round_cap >= 1
+    # （上方守卫已拦截重置），dispatched >= 0 恒成立。
+    dispatched = fresh["real"] - 1
     pipeline._context.logger.error(
         "pm_engine",
         f"judge 轮内重裁决达阈值 '{spec_name}'（本轮真实派发 "
-        f"{fresh['real']} 次，仍需第 {fresh['real'] + 1} 次；轮内上限 "
+        f"{dispatched} 次，第 {dispatched + 1} 次派发被阻止；轮内上限 "
         f"{round_cap}"
         + ("，预算近满" if budget_near_full else "")
         + "）— 停止派发，人工升级；"
@@ -580,14 +587,14 @@ def _judge_round_escalate(
             severity="major",
             description=(
                 f"'{spec_name}' 第 {fresh['round']} 轮验证内 judge 重裁决达阈值"
-                f"（真实派发 {fresh['real']} 次，第 {fresh['real'] + 1} 次派发被阻止；"
+                f"（真实派发 {dispatched} 次，第 {dispatched + 1} 次派发被阻止；"
                 f"轮内上限 {round_cap}"
                 + ("，预算近满" if budget_near_full else "")
                 + "）—已停止派发等待人工处置，spec 保持可重试状态"
             ),
             evidence=(
                 f"spec={spec_name}; verify_round={fresh['round']}; "
-                f"round_real_dispatches={fresh['real']}; round_cap={round_cap}; "
+                f"round_real_dispatches={dispatched}; round_cap={round_cap}; "
                 f"budget_near_full={budget_near_full}; 历次结论: {history or '无记录'}"
             ),
             recommended_action=(
@@ -729,7 +736,14 @@ def _judge_dispatch_gate(pipeline, spec_name: str):
                         f"{type(e).__name__}: {e}",
                     )
             count = pipeline._judge_rerun_count(spec_name, delta=1)
-            if count > base + _JUDGE_CONSERVE_REMAINING:
+            # 有效上限与常规硬上限取交集（code-review item 14e705574159）：
+            # 压缩首次生效时基线可恰已锚定在硬上限（如第 5 次 run 自身把
+            # _tokens_in 推过阈值，base=5），base+余量=6 会让本分支比常规
+            # 分支（count > _MAX_JUDGE_RERUNS 即冻结）反多放行一次派发——
+            # 取 min 保证压缩额度永不越过既有 hard cap；豁免消费判定位置
+            # 不变（仍由本越限判定短路守卫）。
+            conserve_cap = min(base + _JUDGE_CONSERVE_REMAINING, _MAX_JUDGE_RERUNS)
+            if count > conserve_cap:
                 # evo-judge-rerun-cap-repair-exempt 1.3：修复推进豁免在位时
                 # 消费放行（清旗标、豁免消费计数 +1、不进冻结）；旗标不在位
                 # 走既有 hard cap 冻结。主计数不回退（上方 delta=1 已累计）。
@@ -1265,10 +1279,28 @@ def _all_green_fast_path(pipeline, spec_name: str, report: dict, fail_count: int
     # 0 → 退化常规 judge（方向保守）。保留宽容口径的理由：快道只做单轮放行
     # 判定、不参与跨轮连续计数，float 截断不会像同因哨那样把失真累计进熔断
     # 阈值；两侧演进时 MUST 各自独立评估，不得互为镜像引用。
+    raw_passed = summary.get("passed", 0)
+    raw_warnings = summary.get("warnings", 0)
+    raw_total = summary.get("total", 0)
+    # bool 形态脏值防御（code-review item c911ad6a1373，与 _budget_conserve_state
+    # 的 bool 处置口径对齐）：True 属 int 子类，宽容 int() 会把 report.json 被
+    # 外部改写成的 {"passed": true, "total": true} 形态机械判为全绿（passed=1、
+    # 分档和 1 == 1+0 通过），把不可判定的脏报告 fail-open 成通过——bool 一律
+    # 判不可判定全绿，走常规 judge。注释声明的宽容口径只覆盖数字字符串/float，
+    # 未覆盖 bool；float 截断只会退化常规 judge（方向保守），bool 语义相反。
+    if any(
+        isinstance(v, bool) for v in (raw_passed, raw_warnings, raw_total, fail_count)
+    ):
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"全绿快道 summary 数值字段 bool 形态脏值 '{spec_name}' — "
+            "不可判定全绿，走常规 judge",
+        )
+        return None
     try:
-        passed = int(summary.get("passed", 0) or 0)
-        warnings = int(summary.get("warnings", 0) or 0)
-        total = int(summary.get("total", 0) or 0)
+        passed = int(raw_passed or 0)
+        warnings = int(raw_warnings or 0)
+        total = int(raw_total or 0)
         # fail_count 是调用方原值（summary.failed+errors，未经归一），下方分档
         # 和校验参与求和前比照同款 int 容错——脏值非数值落入上方 except 同走
         # 常规 judge；归一只用于本校验（局部 fail_total），原 fail_count 门
