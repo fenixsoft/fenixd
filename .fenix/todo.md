@@ -1340,3 +1340,7 @@
   - 证据：git status 实测 2 modified+1 untracked；文件内容自述「add-project-files-serving：GET /files/<project>/<relpath> 把已注册工作区根映射到 URL 路径段」（测试文件头注释）；ls spec/changes/ 无 project-files/files-serving 相关 spec；窗内 8 个 run（夜审/台账修复×3/evo 复核×2/admin 处置/自省）均不动 dashboard 路由且收尾时间早于文件 mtime；窗内在飞 run 仅夜审与自省（亦不涉该面）。
   - 调查评估：在 worktree-vc 主树 WIP 盘点车道暴露（主树未提交改动的归因与滞留治理面）。已核实事实：文件清单、行数、mtime 与窗内 run 时间线的先后关系、spec 缺位逐一度核。根因未定、假说并存：①用户交互会话 WIP（白天手工开发，按 maintree WIP 占用归因规则归到活会话后合法、宽限计时复位）——形态上最可能；②某收尾 run 遗留（与 run 时间线不符，弱）。归因到活会话则属设计内合法状态不处置；若会话已退场则按滞留升级链走（30 分钟宽限→24h 升级，12-07 窗 8b0265d5014d 先例即同链）。与存量关系：untracked 部分会被周期盘点登记，modified 部分属 git 归因面，均无需框架新能力；真实代价是若其滞留至下一批实现 merge-back 时形成 precheck 拦截空转。结论：轻量观察条目，主因大概率是合法会话 WIP，登记留痕防漏判。
   - 建议：①若为交互会话在飞 WIP 无需动作（盘点器会自动归因复位）；②下窗体检时核对该批改动是否已提交或已归因，若仍滞留且会话已退场，按散件滞留升级链处置（收编或提醒用户）；③避免在其滞留期间派发需要 merge-back 的实现批，防 precheck 拦截空转。
+
+## 2026-12-10
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
