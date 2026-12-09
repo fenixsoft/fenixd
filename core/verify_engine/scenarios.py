@@ -1090,6 +1090,24 @@ def _str_field(d: dict, key: str) -> str:
     return "" if raw is None else str(raw)
 
 
+def _str_field_strict(d: dict, key: str, hint: str = "") -> str:
+    """stdin/body 字段严格直读（code-review item f045b9b58db8）：两字段运行层
+    均有「须为字符串」结构化守卫（cli_runner run stdin / api_runner
+    http_request body），经 _str_field 的 str() 强转装载后 dict/list 已变
+    Python repr（如 "{'a': 1}"），运行层守卫在场景装载路径上永不可达，repr
+    被静默注入子进程标准输入/请求体。此处原值直读：None 归一缺省空串（口径
+    同 _str_field 的「仅以 is None 判缺失」），非 str 在验收期抛字段级
+    ValueError（文案与运行层守卫口径一致以引导修复），异常由
+    _parse_and_validate_scenario_dicts 补场景 id 定位；运行层既有守卫不动，
+    保留为绕过验收路径（手工构造 TestScenario 直达）的兜底。"""
+    raw = d.get(key)
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise ValueError(f"步骤 {key} 须为字符串{hint}，收到 {type(raw).__name__}")
+    return raw
+
+
 def _num_field(d: dict, key: str, strict: bool = True) -> Optional[float]:
     """步骤数值字段读入守卫（code-review item a0ba40d463e1）：timeout/duration
     写出 "30s" 等非数值串时 float() 强转抛 ValueError，被外层包成不含场景 id
@@ -1261,14 +1279,16 @@ class TestStep:
             action=d["action"],
             # 字符串字段统一经 _str_field 归一（code-review item 33c887286b3d）：
             # 除参与词表校验的 target/value/url 外，description/dialog/
-            # prompt_text/cwd/stdin/as/method/body/body_type 同为运行层字符串
+            # prompt_text/cwd/as/method/body_type 同为运行层字符串
             # 消费字段（runner 统一经 to_dict 回环消费），数字/布尔/对象等非
-            # 字符串形态（如 stdin: 123、body_type: {}）原样透传会穿透验收期、
+            # 字符串形态（如 cwd: 123、body_type: {}）原样透传会穿透验收期、
             # 拖到 cli_runner/api_runner/browser 运行层才失败，错误定位质量差；
             # 归一后形态偏差在验收期以 str 形态进入词表/必填校验或运行层字段级
             # 报错，与 _str_field 的字段级报错设计目标一致，不制造校验期
             # AttributeError。command（str|list）与 env/headers（dict）形态
-            # 不同，保持原样直读。
+            # 不同，保持原样直读。stdin/body 例外走 _str_field_strict（item
+            # f045b9b58db8）：str() 强转会令 dict/list 变 Python repr 静默
+            # 注入，运行层「须为字符串」守卫在装载路径上永不可达。
             target=_str_field(d, "target"),
             value=value,
             # 严格 bool 归一（口径对齐 external_net_errors_ok）：真值字符串
@@ -1285,7 +1305,9 @@ class TestStep:
             command=d.get("command"),
             cwd=_str_field(d, "cwd"),
             env=d.get("env") or {},
-            stdin=_str_field(d, "stdin"),
+            # 严格直读非 str 验收期字段级打回（_str_field_strict，item
+            # f045b9b58db8），repr 不再静默注入子进程标准输入
+            stdin=_str_field_strict(d, "stdin"),
             # timeout/duration 可转性守卫（_num_field）：非数值串报字段级错误。
             # 解析层消费面守卫（code-review item 32fd915a6dc9）：两字段运行期
             # 消费点仅在 cli/api（timeout：cli run / api http_request；
@@ -1299,7 +1321,8 @@ class TestStep:
             method=_str_field(d, "method"),
             url=_str_field(d, "url"),
             headers=d.get("headers") or {},
-            body=_str_field(d, "body"),
+            # hint 与 api_runner 运行层守卫文案口径一致（item f045b9b58db8）
+            body=_str_field_strict(d, "body", "（结构化对象请写成 JSON 文本）"),
             body_type=_str_field(d, "body_type"),
             duration=_num_field(d, "duration", strict=kind != "web"),
             # 原样透传（list 归一缺省）：形态校验在验收期
