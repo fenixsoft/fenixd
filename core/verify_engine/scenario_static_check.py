@@ -29,6 +29,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
+from urllib.parse import urlsplit
 
 # 原子写统一出口（fs_ops.atomic_write_text，code-review item 6f2dc3442d85）：
 # findings / contract findings 落盘收编共享底座（同目录 mkstemp + fdopen 失败
@@ -46,8 +47,11 @@ from .path_safety import safe_component
 # 同一场景可能被静态扫描放行却被证明器判 relax）。同步义务：semantics 侧
 # 词表演进时本处组合自动跟随；两侧新增分支须在对侧登记（semantics 侧扩展
 # 在 scenario_semantics.py 内做，勿在任一侧复刻词表）。
+# 例外（code-review item 924a626d1d4c）：静态 R3 的批量破坏词表有意不导入
+# semantics._BATCH_DESTRUCTIVE_RE 整体——其记录级 resolve/handled 分支属
+# 知识页红①要求的修复后形态，不属批量破坏（见本文件 _BATCH_DESTRUCTIVE_RE
+# 处注释）。
 from .scenario_semantics import (
-    _BATCH_DESTRUCTIVE_RE as _SEMANTICS_BATCH_DESTRUCTIVE_RE,
     _POSITIONAL_CLICK_RE as _SEMANTICS_POSITIONAL_CLICK_RE,
     # 采集面单源（code-review item 3235a0e460d8）：步骤文本采集直接复用
     # 证明器的 _step_text，字段名单跟随 semantics 演进，不再手抄内联副本。
@@ -517,12 +521,15 @@ _STATE_WRITE_HINT_RE = re.compile(
 
 # 批量破坏端点形态（R3，critical）：全量清空确认——禁止机器人执行，
 # 只开确认弹窗断言确认键机械形态（danger 样式/trial 探测）。
-# 基座 = semantics._BATCH_DESTRUCTIVE_RE（mark[_-]?all[_-]?handled /
-# alerts?/clear / alerts?/<id>/(resolve|handled)，证明器同概念权威词表）；
-# 本文件附加分支仅 `mark[_-]all`（无 handled 后缀的全量清空变体，
-# semantics 词表未覆盖）。
+# 有意不导入 semantics._BATCH_DESTRUCTIVE_RE 整体（code-review item
+# 924a626d1d4c）：其第三分支 `alerts?/<seg>/(?:resolve|handled)` 是记录级
+# 改状态形态——种子行作用域 + `/api/alerts/<seed-id>/handled` 守卫正是
+# scenario-env-coupling.md 红①要求的修复后形态（R1/R2 的修复方向同为
+# 「收紧到记录级路径」），纳入 R3 会把正确修复误报成 critical 批量破坏。
+# 此处仅取真正的批量分支（mark[_-]?all[_-]?handled / alerts?/clear）+
+# 本文件附加分支 `mark[_-]all`（无 handled 后缀的全量清空变体）。
 _BATCH_DESTRUCTIVE_RE = re.compile(
-    _SEMANTICS_BATCH_DESTRUCTIVE_RE.pattern + r"|mark[_-]all",
+    r"mark[_-]?all[_-]?handled|alerts?/clear|mark[_-]all",
     re.IGNORECASE,
 )
 
@@ -554,8 +561,19 @@ def _expect_network_patterns(step: dict) -> list[str]:
 
 
 def _has_id_shaped_segment(pattern: str) -> bool:
-    """守卫模式是否锁定到记录（id 形态段豁免判定）。"""
+    """守卫模式是否锁定到记录（id 形态段豁免判定）。
+
+    完整 URL 形态（``http://host:port/api/alerts``）先经 urlsplit 剥离
+    scheme/netloc 只对 path 分段判定（code-review item 8bbd1766fa86）：
+    host:port 段的 IP/端口数字命中 ``\\d{2,}`` 不是记录 id，否则完整 URL
+    形态的过宽守卫恒被豁免、R2 静默零上报。urlsplit 解析失败（如 re: 体
+    中括号失衡）退回全文分段，不吞豁免判定。
+    """
     body = pattern[3:] if pattern.startswith("re:") else pattern
+    try:
+        body = urlsplit(body).path
+    except ValueError:
+        pass
     for seg in body.split("/"):
         if seg and _ID_SHAPED_SEGMENT_RE.search(seg):
             return True

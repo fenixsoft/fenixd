@@ -524,7 +524,8 @@ class TestPositionalStateChangeClick:
         assert "positional_state_change_click" not in _rule_ids_of(finds)
 
     def test_seed_scoped_rewrite_zero_hit(self):
-        # 修复后形态：种子行作用域 + 记录级守卫 → R1/R2 零命中
+        # 修复后形态：种子行作用域 + 记录级守卫 → R1/R2/R3 零命中
+        # （R3 断言属 924a626d1d4c：记录级 handled 守卫不是批量破坏端点）
         sc = _redline_web([
             {"action": "click",
              "target": '[data-row-id="provfix-seed-42"] '
@@ -536,6 +537,7 @@ class TestPositionalStateChangeClick:
         ids = _rule_ids_of(finds)
         assert "positional_state_change_click" not in ids
         assert "overbroad_network_guard" not in ids
+        assert "batch_destructive_endpoint_execution" not in ids
 
 
 class TestOverbroadNetworkGuard:
@@ -558,6 +560,19 @@ class TestOverbroadNetworkGuard:
         ])
         assert not [f for f in scan_scenarios([sc], serving_port="6000")
                     if f.rule_id == "overbroad_network_guard"]
+
+    def test_full_url_collection_root_guard_hits(self):
+        # 完整 URL 形态守卫（8bbd1766fa86）：host:port 段的 IP/端口数字
+        # 不是记录 id——判定前剥离 scheme/netloc 只对 path 分段判 id 形态，
+        # 否则端口数字恒命中数字分支、过宽守卫被静默豁免
+        sc = _redline_web([
+            {"action": "click", "target": ".ok-btn",
+             "expect_network": {
+                 "url_pattern": "http://127.0.0.1:6000/api/alerts"}},
+        ])
+        finds = scan_scenarios([sc], serving_port="6000")
+        r2 = [f for f in finds if f.rule_id == "overbroad_network_guard"]
+        assert len(r2) == 1
 
     def test_re_wildcard_guard_hits(self):
         sc = _redline_web([
@@ -602,6 +617,20 @@ class TestBatchDestructiveExecution:
         ])
         assert "batch_destructive_endpoint_execution" in _rule_ids_of(
             scan_scenarios([sc], serving_port="6000"))
+
+    def test_record_level_state_change_zero_hit(self):
+        # 记录级改状态守卫不是批量破坏端点（924a626d1d4c）：种子行作用域
+        # + /api/alerts/<seed-id>/handled 正是红①要求的修复后形态，R3
+        # 词表只取真正批量分支（mark_all_handled / alerts/clear）
+        sc = _redline_web([
+            {"action": "click",
+             "target": '[data-row-id="provfix-seed-42"] '
+                       'button:has-text("标记已处理")',
+             "expect_network": {
+                 "url_pattern": "/api/alerts/provfix-seed-42/handled"}},
+        ])
+        finds = scan_scenarios([sc], serving_port="6000")
+        assert "batch_destructive_endpoint_execution" not in _rule_ids_of(finds)
 
     def test_modal_shape_assertion_only_zero_hit(self):
         # 合法形态：只开确认弹窗断言确认键机械形态，无批量端点执行
