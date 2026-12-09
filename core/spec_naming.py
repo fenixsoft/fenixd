@@ -45,6 +45,12 @@ KEBAB_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 # 进 STATE（code-review item bd2227732d7e）。
 KEBAB_LOOSE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
 
+# SPEC 名 UTF-8 字节长度上限：文件系统文件名 255 字节上限的入口预检，200
+# 预留 .json / 日期等后缀拼接余量。写入侧（core/spec_gen._validate_name）
+# 与消费侧同引此常量，MUST NOT 另立同值字面量，否则单源调整上限时写入侧
+# 与消费侧再次漂移出「能创建但消费侧拒绝」（code-review item dd667bf16e41）。
+MAX_SPEC_NAME_BYTES = 200
+
 
 def validate_spec_name(spec: str) -> str | None:
     r"""校验 SPEC 名是否为合法 kebab-case（命名契约单源的唯一校验入口）。
@@ -78,8 +84,11 @@ def validate_spec_name(spec: str) -> str | None:
         # 文件名）无法按 UTF-8 计长，按返回值契约归入「不合法」描述而非外抛
         # （item f21056e28beb）；截断回显口径与下方超长分支一致。
         return f"spec 名含非法字符（无法按 UTF-8 编码）：{spec[:32]!r}…"
-    if name_bytes > 200:
-        return f"spec 名过长（{name_bytes} 字节，上限 200）：{spec[:32]!r}…"
+    if name_bytes > MAX_SPEC_NAME_BYTES:
+        return (
+            f"spec 名过长（{name_bytes} 字节，上限 {MAX_SPEC_NAME_BYTES}）："
+            f"{spec[:32]!r}…"
+        )
     if not KEBAB_RE.fullmatch(spec):
         return (
             f"spec 名不合法（须为 kebab-case，如 'fix-foo-bar'）：{spec!r}"

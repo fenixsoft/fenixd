@@ -22,7 +22,8 @@ unit ``fenix-dashboard.service``）；未存活时输出结构化错误与拉起
 （regex 解析，不引入 YAML 依赖）> 8787 默认。
 
 退出码：0 = ok（``url`` 字段可直接交用户打开）；2 = 输入错误（项目根不
-存在 / 原型目录缺失 / 目录内无 html）；3 = dashboard 不存活（含探活通过
+存在 / 原型目录缺失 / 目录内无 html / ``--round`` 小于 1）；
+3 = dashboard 不存活（含探活通过
 但验证阶段失联的 ``dashboard-lost-after-probe`` 形态）；4 = 项目未注册
 （hint 指引 ``--add-project``；仅当全部存活候选实例都未注册目标项目才
 判 4）；5 = 原型 URL 验证失败（dashboard 存活但 /proto/ 路由返回
@@ -110,12 +111,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dashboard-port", type=int, default=None,
                         help="dashboard 端口（缺省走配置与默认端口探测）")
     parser.add_argument("--round", type=int, default=1,
-                        help="迭代轮次（写入 URL proto_round 参数，默认 1）")
+                        help="迭代轮次（写入 URL proto_round 参数，须 ≥1，"
+                             "默认 1）")
     parser.add_argument("--pretty", action="store_true", help="JSON 缩进输出")
     parser.add_argument("--json", action="store_true",
                         help="兼容旧 serve_prototype.py 调用形态的占位开关；"
                              "本脚本输出恒为 JSON，此开关无副作用")
     args = parser.parse_args(argv)
+
+    # 非 ≥1 轮次会被下游静默偏离（annotator.js 的 resolveRound 对负数等
+    # 非 \d+ 值回落默认轮次 1，0 则原样落盘成不存在的轮次），脚本仍退 0
+    # 造成轮次静默不符，输入侧拒绝（与 uidebug_serve.py invalid-round 同款
+    # 口径）
+    if args.round < 1:
+        return _fail(2, "invalid-round",
+                     f"--round 须为 ≥1 的整数（实际 {args.round}）",
+                     pretty=args.pretty)
 
     root = Path(args.project).expanduser()
     proto_dir = root / ".fenix" / "prototypes" / args.spec

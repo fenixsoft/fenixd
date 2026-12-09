@@ -193,7 +193,10 @@ class DshSessionTidySubmitter:
                 continue
             try:
                 entry = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
+                # 并入 RecursionError（与 deliverables.load_declaration_baseline
+                # 四元组口径对齐）：超深嵌套抛 RecursionError 非 ValueError
+                # 子类，不接即冲出「单条损坏不得扩散到整条投递通道」契约
                 continue
             if not isinstance(entry, dict):
                 self._logger.warning(
