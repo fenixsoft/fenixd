@@ -235,10 +235,23 @@ def _rewrite_request_payload(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        # fdopen 失败路径显式接管（item de486c1f9ca4，对齐 core/signals.py
+        # 先例 cbb57806fbfd）：with 的 close 只在 fdopen 成功后才生效，
+        # fdopen 自身抛错时裸 fd 无人关闭——f 为 None 时兜底 os.close。
+        f = None
+        try:
+            f = os.fdopen(fd, "w", encoding="utf-8")
             json.dump(payload, f, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
+        finally:
+            if f is not None:
+                f.close()
+            else:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -348,10 +361,23 @@ def _atomic_write_text(path, text: str) -> None:
     )
     tmp_path = Path(tmp_str)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        # fdopen 失败路径显式接管（item de486c1f9ca4，对齐 core/signals.py
+        # 先例 cbb57806fbfd）：with 的 close 只在 fdopen 成功后才生效，
+        # fdopen 自身抛错时裸 fd 无人关闭——f 为 None 时兜底 os.close。
+        f = None
+        try:
+            f = os.fdopen(fd, "w", encoding="utf-8")
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
+        finally:
+            if f is not None:
+                f.close()
+            else:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         os.replace(tmp_str, str(path))
     finally:
         # replace 成功后 tmp 已不存在，exists() False 即跳过；失败路径清残留
@@ -2690,7 +2716,7 @@ class FenixDaemon:
         留痕，不再逐 tick 刷 WARNING（持续异常约 8.6 万条/天量级）。异常摘要
         变化（新故障形态）或恢复正常后复发（调用方在判定合法路径把 edge_attr
         复位为 None，同 _evo_interval_invalid_key 复位口径）才再留痕一次。
-        边沿记忆经 getattr 惰性读取（同 _code_review_io_identity 先例），
+        边沿记忆经 getattr 惰性读取（同 _signal_io_identity 先例），
         不要求宿主 __init__ 预声明。
         """
         err_key = f"{type(error).__name__}: {error}"
@@ -2905,31 +2931,42 @@ class FenixDaemon:
         - agent_runner 在飞注册表含 ``code-fix-`` 前缀 run（兜底进度文件
           异常窗口）。
 
-        判定异常按阻断处理（宁紧勿松，同 ocr-lane 纪律）。
+        判定异常按阻断处理（宁紧勿松，同 ocr-lane 纪律）。留痕经
+        _warn_exception_edge 边沿去重（item 6582258b4e40 同款，item
+        048339ec175f）：1s 粒度持续异常仅首次 WARNING，判定恢复合法后复位
+        边沿记忆（同 _ocr_lane_busy_err_key 复位口径）。
         """
         try:
             from core.code_fix import read_progress
 
-            if read_progress(PROJECT_ROOT).get("running") is True:
-                return True
-        except Exception as e:  # noqa: BLE001 — 判定异常按阻断处理
-            self.logger.warning(
-                "fenixd",
+            blocked = read_progress(PROJECT_ROOT).get("running") is True
+        except Exception as e:  # noqa: BLE001 — 判定异常按阻断处理（宁紧勿松）
+            # 边沿去重（item 6582258b4e40，经 _warn_exception_edge）：本判定经
+            # _stale_selfheal_block_reason 以 1s 粒度逐 tick 调用，持续异常
+            # （进度文件持续不可读等）仅首次留痕，不再逐 tick 刷 WARNING
+            self._warn_exception_edge(
+                "_codefix_selfheal_block_err_key",
+                e,
                 f"code-fix 进度读取异常（按在飞阻断处理，不触发自愈重启）: {e}",
             )
             return True
         try:
             runner = getattr(self, "agent_runner", None)
             running = getattr(runner, "_running_agents", None) or {}
-            if any(str(rid).startswith("code-fix-") for rid in running):
-                return True
-        except Exception as e:  # noqa: BLE001 — 判定异常按阻断处理
-            self.logger.warning(
-                "fenixd",
+            codefix_in_flight = any(
+                str(rid).startswith("code-fix-") for rid in running
+            )
+        except Exception as e:  # noqa: BLE001 — 判定异常按阻断处理（宁紧勿松）
+            self._warn_exception_edge(
+                "_codefix_selfheal_block_err_key",
+                e,
                 f"code-fix 在飞注册表读取异常（按在飞阻断处理）: {e}",
             )
             return True
-        return False
+        # 判定恢复合法：复位 code-fix 边沿记忆（修复后复发可再留痕，同
+        # _ocr_lane_busy_err_key 复位口径）
+        self._codefix_selfheal_block_err_key = None
+        return blocked or codefix_in_flight
 
     # 重启历史保留窗口（evo-stale-selfheal-restart-cooldown）：超过该时长的条目
     # 在 tick 入口清理，避免文件无界增长（只影响统计，不影响自愈正确性）。
@@ -3127,7 +3164,9 @@ class FenixDaemon:
         except Exception as e:  # noqa: BLE001 — 告警写入失败不阻断自愈
             self.logger.warning("fenixd", f"stale_selfheal_cooldown 告警写入失败（non-blocking）: {e}")
 
-    def _alert_dangling_timeout(self, dangling_seconds: float, max_dangling: int) -> None:
+    def _alert_dangling_timeout(
+        self, dangling_seconds: float, max_dangling: int, request_written: bool = True
+    ) -> None:
         """悬空超时升级告警（evo-add-stale-code-dangling-deadline 3.1）。
 
         新 signal_type=stale_code_dangling_timeout / severity=warning，MUST NOT
@@ -3137,17 +3176,33 @@ class FenixDaemon:
         悬空超时重启会排水中断在飞 run（有界重跑代价），属「需人工知悉」，
         须进人工待处理视图（参照 stale_selfheal_cooldown 的写入模式）。
 
+        request_written=False 为自触发窗口抑制分支（item 238159949905，
+        FR-3 守卫 code-review 74da2c8c7864 的窗口内不写请求语义）：本分支仅
+        落告警、未写 restart_request、未中断任何在飞 run——description/
+        action_taken/日志按「已抑制仅告警」如实措辞，不得沿用「已强制重启」
+        口径误导排障；signal_type 不分档（两分支同属悬空超限升级事件，60
+        分钟窗口去重口径不变）。
+
         写入前经 latest_signal 做 STALE_ALERT_DEDUP_MINUTES（60 分钟）窗口去重：
         同 stale-code-alert-window-dedup 的跨生命周期 rationale——超时重启加载
         新代码后若再次悬空超时，是新升级事件照常成条；60 分钟内的重复命中
         跳过写入降级为日志，去重状态复用 admin_alerts.json 天然跨重启存活。
         """
-        self.logger.warning(
-            "fenixd",
-            f"陈旧悬空升级：持旧代码悬空 {dangling_seconds:.0f}s 超过时限 "
-            f"{int(max_dangling)}s，忙时强制规划性重启（需人工知悉：在飞 run "
-            "被排水中断，有界重跑）",
-        )
+        if request_written:
+            self.logger.warning(
+                "fenixd",
+                f"陈旧悬空升级：持旧代码悬空 {dangling_seconds:.0f}s 超过时限 "
+                f"{int(max_dangling)}s，忙时强制规划性重启（需人工知悉：在飞 run "
+                "被排水中断，有界重跑）",
+            )
+        else:
+            self.logger.warning(
+                "fenixd",
+                f"陈旧悬空升级：持旧代码悬空 {dangling_seconds:.0f}s 超过时限 "
+                f"{int(max_dangling)}s，但正处自触发窗口内——按 FR-3 仅落本升级"
+                "告警、未写 restart_request（避免延长重启循环），在飞 run 不受"
+                "影响，窗口过期后由后续 tick 收尾触发规划性重启",
+            )
         try:
             admin_store = getattr(self, "admin_store", None)
             if admin_store is not None:
@@ -3162,6 +3217,41 @@ class FenixDaemon:
                         f"（created {recent.get('created')}），跳过写入仅留日志",
                     )
                     return
+                if request_written:
+                    description = (
+                        "daemon 持旧代码悬空超过 max_dangling_seconds 时限，"
+                        "已不再等待空闲、直接触发规划性重启（在飞 run 经 "
+                        "planned_restart 排水宽限收尾或断点续做）"
+                    )
+                    action_taken = (
+                        "touch .fenix/restart_request 强制规划性重启（cooldown/"
+                        "self-triggered 闸门仍生效）"
+                    )
+                    recommended_action = (
+                        "无需立即干预：重启使已合回修复生效、在飞 run 断点续做；"
+                        "若频繁出现，核查提交/合回节律与 max_dangling_seconds "
+                        "取值是否匹配，必要时调大时限或置 0 关闭升级（仅保留"
+                        "空闲自愈）"
+                    )
+                else:
+                    # 自触发窗口抑制分支（item 238159949905）：实际未写请求、
+                    # 未中断任何在飞 run，字段措辞必须与实际动作一致
+                    description = (
+                        "daemon 持旧代码悬空超过 max_dangling_seconds 时限，但"
+                        "当前正处自触发窗口内——按 FR-3 仅落本升级告警，未写 "
+                        "restart_request、未中断任何在飞 run（窗口过期后由后续 "
+                        "tick 收尾触发规划性重启）"
+                    )
+                    action_taken = (
+                        "仅落本升级告警（自触发窗口内不写 restart_request），"
+                        "在飞 run 未受影响"
+                    )
+                    recommended_action = (
+                        "无需立即干预：自触发窗口过期后将自动触发规划性重启；"
+                        "若希望立即生效可手动重启 daemon，或核查 "
+                        "self_triggered_window_seconds 与 max_dangling_seconds "
+                        "取值是否匹配"
+                    )
                 # 注意：不调用 mark_handled——升级事件须留在人工待处理视图
                 admin_store.append(
                     {
@@ -3169,26 +3259,14 @@ class FenixDaemon:
                         "signal_type": "stale_code_dangling_timeout",
                         "spec": None,
                         "severity": "warning",
-                        "description": (
-                            "daemon 持旧代码悬空超过 max_dangling_seconds 时限，"
-                            "已不再等待空闲、直接触发规划性重启（在飞 run 经 "
-                            "planned_restart 排水宽限收尾或断点续做）"
-                        ),
+                        "description": description,
                         "evidence": (
                             f"悬空 {dangling_seconds:.0f}s > 时限 {int(max_dangling)}s"
                             "（stale_code_selfheal.max_dangling_seconds）；悬空起点见"
                             " _code_stale_since（UTC）"
                         ),
-                        "action_taken": (
-                            "touch .fenix/restart_request 强制规划性重启（cooldown/"
-                            "self-triggered 闸门仍生效）"
-                        ),
-                        "recommended_action": (
-                            "无需立即干预：重启使已合回修复生效、在飞 run 断点续做；"
-                            "若频繁出现，核查提交/合回节律与 max_dangling_seconds "
-                            "取值是否匹配，必要时调大时限或置 0 关闭升级（仅保留"
-                            "空闲自愈）"
-                        ),
+                        "action_taken": action_taken,
+                        "recommended_action": recommended_action,
                     }
                 )
         except Exception as e:  # noqa: BLE001 — 告警写入失败不阻断自愈重启
@@ -3771,7 +3849,11 @@ class FenixDaemon:
             if getattr(self, "_dangling_timeout_alert_fired", False):
                 return True
             self._dangling_timeout_alert_fired = True
-            self._alert_dangling_timeout(dangling_seconds, max_dangling)
+            # request_written=False：本分支仅落告警未写请求（FR-3 守卫），
+            # 告警按「已抑制仅告警」口径如实留痕（item 238159949905）
+            self._alert_dangling_timeout(
+                dangling_seconds, max_dangling, request_written=False
+            )
             return True
         if getattr(self, "_dangling_timeout_fired", False):
             # 防重复写（2.3）：本悬空周期已成功触发过，1s tick 直接跳过。
@@ -4149,6 +4231,42 @@ class FenixDaemon:
         outcome["kind"] = "payload"
         return None
 
+    def _warn_signal_io(self, req_path) -> None:
+        """信号消费 io 归因的边沿去重告警（item bd1d6a6e1b6b，自 code_review
+        车道先例下沉，八条信号车道统一生效）。
+
+        _consume_request_file 的 io 归因＝mkstemp/rename 阶段 IO 异常（磁盘满/
+        权限等），信号未被消费仍留盘待下轮重试；主循环约 1s 一轮巡检，持久
+        故障期间同一信号的 IO 告警会无限刷屏（item 974d06dfad47）。按信号文件
+        身份（ino+mtime_ns+size）去重：同一条未消费信号只告警首次；文件被
+        重写/重建（新触发）或故障恢复后再次故障时身份变化，重新告警（对齐
+        supervisor drift latest_signal 去重 / _heal_block_reason 状态沿触发
+        先例）。stat 亦失败（极端权限场景）时无法建身份，保留逐轮告警以不
+        静默丢信号（code-review item 244e1731ebbf）。边沿记忆经 getattr 惰性
+        读取（同 _warn_exception_edge 先例），不要求宿主 __init__ 预声明。
+        """
+        ident = None
+        try:
+            st = req_path.stat()
+            ident = (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            pass
+        if ident is not None and ident != getattr(self, "_signal_io_identity", None):
+            self._signal_io_identity = ident
+            self.logger.warning(
+                "fenixd",
+                f"{req_path.name} 信号消费遭遇 IO 异常（磁盘满/权限等，信号未"
+                "消费、留盘待下轮重试）",
+            )
+        elif ident is None:
+            # stat 亦失败（极端权限场景）无法建身份去重：保留逐轮告警，
+            # 不静默丢信号
+            self.logger.warning(
+                "fenixd",
+                f"{req_path.name} 信号消费遭遇 IO 异常且信号文件 stat 亦失败"
+                "（信号未消费、留盘待下轮重试），无法建身份去重，保留逐轮告警",
+            )
+
     def _consume_signal_payload(
         self, req_path, outcome, payload_invalid_text, on_payload_dropped=None
     ):
@@ -4161,19 +4279,33 @@ class FenixDaemon:
         code_fix / regression / regression_fix 八条车道逐字重复、仅文案微差，
         收口此处，新增车道不再漏带 payload 归因留痕段。文案参数化（各车道
         措辞保留原样）；on_payload_dropped 供落结果回执的车道在留痕后追加
-        车道收尾（code_review / code_fix / regression_fix）。io 归因留痕不在
-        本助手内（code_review 车道有按信号身份去重等车道特有逻辑，调用方经
-        outcome 自行分支）。
+        车道收尾（code_review / code_fix / regression_fix）。io 归因留痕亦收口
+        在本助手内（item bd1d6a6e1b6b，code_review 车道先例的身份去重实现
+        下沉复用）：经 _warn_signal_io 按信号身份（ino+mtime_ns+size）边沿
+        去重告警，八条车道统一生效；消费恢复（payload 成功取走或 absent）
+        时清边沿身份，故障恢复后再次故障可重新告警。
 
         Returns: payload dict 或 None（None 时留痕/回调已执行，调用方直接 return）。
         """
         payload = self._consume_request_file(req_path, outcome=outcome)
         if payload is None:
-            if outcome.get("kind") == "payload":
+            kind = outcome.get("kind")
+            if kind == "payload":
                 self.logger.warning("fenixd", payload_invalid_text)
                 if on_payload_dropped is not None:
                     on_payload_dropped()
+            elif kind == "io":
+                # io 归因（信号未消费留盘待下轮重试）统一边沿去重留痕——此前
+                # 仅 code_review 车道有实现，其余七条车道在磁盘满/权限变更等
+                # 持久故障期间请求静默滞留、无任何运行期留痕（item
+                # bd1d6a6e1b6b）
+                self._warn_signal_io(req_path)
+            else:
+                # absent（每轮稀疏常态）：清边沿身份，使故障恢复后同车道再次
+                # 故障可重新告警
+                self._signal_io_identity = None
             return None
+        self._signal_io_identity = None
         return payload
 
     @staticmethod
@@ -4344,7 +4476,8 @@ class FenixDaemon:
             return
         # 「信号在场但 payload 非法」留痕（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
-        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试）一样静默丢弃
+        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试，仅边沿去重
+        # 告警）一样静默丢弃
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -4530,7 +4663,8 @@ class FenixDaemon:
         req_path = PROJECT_ROOT / ".fenix" / "cancel_run_request.json"
         # 「信号在场但 payload 非法」留痕（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
-        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试）一样静默丢弃
+        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试，仅边沿去重
+        # 告警）一样静默丢弃
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -4645,7 +4779,21 @@ class FenixDaemon:
         try:
             with path.open("r", encoding="utf-8") as f:
                 payload = json.load(f)
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        except FileNotFoundError:
+            # 列举后已被并发取走/删除（稀疏竞态）：无信号可保留也无从删除，
+            # 按缺席处理不留痕（对齐 _consume_request_file 的 absent 分档）
+            return
+        except OSError as e:
+            # io 分档（item 0fb820759132，对齐 _consume_request_file 的 io 归因
+            # item 94618d6567ee）：权限/EIO/EBUSY 等瞬态或环境性读失败时内容
+            # 未必损坏，MUST NOT 删除（那会把用户清空 start_after 的唤醒请求
+            # 丢掉）——仅 WARNING 留痕，信号留盘待下轮重试
+            self.logger.warning(
+                "fenixd",
+                f"scheduling_kick 信号读取 IO 异常（保留待下轮重试）: {path.name}: {e}",
+            )
+            return
+        except (json.JSONDecodeError, UnicodeDecodeError):
             # 损坏的信号文件：删除避免每轮报错卡死
             self.logger.warning("fenixd", f"scheduling_kick 信号损坏，删除: {path.name}")
             try:
@@ -5583,42 +5731,9 @@ class FenixDaemon:
                 None, "dropped", "invalid_payload"),
         )
         if payload is None:
-            if outcome.get("kind") == "io":
-                # 主循环约 1s 一轮巡检：IO 异常下信号留盘待下轮重试，磁盘满/
-                # 权限等持久故障期间同一信号的 IO 告警会无限刷屏（item
-                # 974d06dfad47）。按信号文件身份（ino+mtime_ns+size）去重：
-                # 同一条未消费信号只告警首次；文件被重写/重建（新触发）或故障
-                # 恢复后再次故障时身份变化，重新告警（对齐 supervisor drift
-                # latest_signal 去重 / _heal_block_reason 状态沿触发先例）。
-                # stat 亦失败（极端权限场景）时无法建身份，保留逐轮告警以不
-                # 静默丢信号。
-                ident = None
-                try:
-                    st = req_path.stat()
-                    ident = (st.st_ino, st.st_mtime_ns, st.st_size)
-                except OSError:
-                    pass
-                if ident is not None and ident != getattr(
-                    self, "_code_review_io_identity", None
-                ):
-                    self._code_review_io_identity = ident
-                    # [fenix-ignore:15471b956c32] IO 告警已按信号身份(ino/mtime_ns/size)去重，同一未消费信号仅告警首次，持久故障不再逐轮刷屏（item 974d06dfad47 落地）
-                    self.logger.warning(
-                        "fenixd",
-                        "code_review 触发信号消费遭遇 IO 异常（信号未消费、留盘待"
-                        "下轮重试），不落 invalid_payload 结果",
-                    )
-                elif ident is None:
-                    # code-review item 244e1731ebbf：stat 亦失败（极端权限场景）
-                    # 时无法建身份做去重——按上方注释口径保留逐轮告警，不静默
-                    # 丢信号（持久 IO+stat 双故障期间信号留盘重试但对用户完全
-                    # 不可见，与注释宣称相矛盾）
-                    self.logger.warning(
-                        "fenixd",
-                        "code_review 触发信号消费遭遇 IO 异常且信号文件 stat 亦"
-                        "失败（信号未消费、留盘待下轮重试），无法建身份去重，"
-                        "保留逐轮告警",
-                    )
+            # io 归因留痕（含 ino/mtime_ns/size 信号身份边沿去重与 stat 亦失败
+            # 的逐轮告警兜底）已下沉 _consume_signal_payload 统一承接（item
+            # bd1d6a6e1b6b），本车道不再自带分支
             return
 
         # requested_at 提前提取（回链用）：守卫拒绝/单飞拒绝/投递成功/失败的
@@ -5887,7 +6002,8 @@ class FenixDaemon:
             return
         # 「信号在场但 payload 非法」留痕（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
-        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试）一样静默丢弃
+        # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试，仅边沿去重
+        # 告警）一样静默丢弃
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -6204,8 +6320,9 @@ class FenixDaemon:
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 比照 code_review 落 invalid_payload 结果不静默（payload 已损坏、无
-        # created 可回链，request_created 落空串）；absent（每轮稀疏常态）与
-        # io（信号未消费留盘待下轮重试，不误标 payload 非法）归因维持静默
+        # created 可回链，request_created 落空串）；absent（每轮稀疏常态）归因维持静默，io（信号未消费留盘待
+        # 下轮重试，不误标 payload 非法）归因经 _consume_signal_payload 边沿
+        # 去重告警（item bd1d6a6e1b6b）
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -6433,8 +6550,9 @@ class FenixDaemon:
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 比照 code_review 落 invalid_payload 结果不静默（payload 已损坏、无
-        # created 可回链，request_created 落空串）；absent（每轮稀疏常态）与
-        # io（信号未消费留盘待下轮重试，不误标 payload 非法）归因维持静默
+        # created 可回链，request_created 落空串）；absent（每轮稀疏常态）归因维持静默，io（信号未消费留盘待
+        # 下轮重试，不误标 payload 非法）归因经 _consume_signal_payload 边沿
+        # 去重告警（item bd1d6a6e1b6b）
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
