@@ -3884,9 +3884,25 @@ def _commit_marker_review(worktree, sha: str):
             cur_file = None
             header_file = None
             # 二进制文件无 +++ 行，从头部行预取 b 路径供 Binary files 行归属。
-            parts = ln.split(" b/", 1)
-            if len(parts) == 2 and parts[1].strip():
-                header_file = parts[1].strip()
+            # 路径含空格时 `` b/`` 在 a/b 两侧路径内部都可出现（如
+            # ``a/dir b/file`` 的头行 ``diff --git a/dir b/file b/dir b/file``），
+            # 裸 split(" b/", 1) 从左取首个出现会把 a 侧路径内部段并进
+            # b 路径、归属文件名失真（code-review item 99296d3604eb）。
+            # 同路径常态（非 rename）下头行恒为 ``a/<p> b/<p>`` 形态：按
+            # 对称长度反解 p 并重建校验，含空格路径精确还原；校验不过
+            # （rename 双侧路径不同等非同路径形态）回退原 split 取值维持
+            # 既有行为零回归；双侧均含空格的残余歧义无法可靠拆分，失真
+            # 仅影响弃件告警 evidence 文件名（fail-closed 判罚方向不变，
+            # ---/+++ 行在场的文件块不受影响）。
+            rest = ln[len("diff --git "):].strip()
+            p_len = (len(rest) - 5) // 2  # ``a/<p> b/<p>`` 的对称反解长度
+            same_path = rest[2:2 + p_len]
+            if same_path and rest == f"a/{same_path} b/{same_path}":
+                header_file = same_path
+            else:
+                parts = ln.split(" b/", 1)
+                if len(parts) == 2 and parts[1].strip():
+                    header_file = parts[1].strip()
             continue
         if not in_hunk:
             if ln.startswith("@@"):

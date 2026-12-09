@@ -2340,6 +2340,16 @@ def scenario_fingerprint(scenario: dict) -> str:
             # 按 docstring「异常返回空串」契约走缓存未命中（fail-open，
             # 重裁一轮后写回新指纹）。
             return ""
+        if any(not isinstance(a, dict) for a in ars or []):
+            # 列表内非对象元素 fail-closed（code-review item 47881b0c61a2，
+            # 与 triage_violation 的 ars_has_non_object /
+            # _scenario_has_failure_signal 对垃圾条目的防御同口径）：judge
+            # 整体改写清单写入垃圾条目（如 [null]）或把真实失败断言替换为
+            # 垃圾时，条目被下方 isinstance(a, dict) 过滤静默吞掉，failed
+            # 恒为空表、指纹退化成 sid+status 哈希，失败内容已变的场景仍可
+            # 跨轮命中缓存——按 docstring「异常返回空串」契约走缓存未命中
+            # （fail-open，重裁一轮后写回新指纹）。
+            return ""
         failed = [
             {
                 k: a.get(k)
@@ -2359,6 +2369,14 @@ def scenario_fingerprint(scenario: dict) -> str:
             # 退化成 sid+status 哈希、失败内容已变的场景仍可跨轮命中缓存
             # ——按 docstring「异常返回空串」契约走缓存未命中（fail-open，
             # 重裁一轮后写回新指纹）。
+            return ""
+        if any(not isinstance(s, dict) for s in steps or []):
+            # 列表内非对象元素 fail-closed（code-review item 47881b0c61a2，
+            # 与 triage_violation 对 step_results 垃圾条目的防御同口径）：
+            # judge 改写步骤清单写入垃圾条目（如 [null]）或把真实失败步骤
+            # 替换为垃圾时，条目被下方 isinstance(s, dict) 过滤静默吞掉，
+            # step_failures 恒为空、指纹退化成 sid+status 哈希，失败内容
+            # 已变的场景仍可跨轮命中缓存——同上走缓存未命中。
             return ""
         for idx, s in enumerate(steps or [], 1):
             if not (isinstance(s, dict) and not s.get("success", True)):
