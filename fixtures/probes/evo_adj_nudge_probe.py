@@ -3,6 +3,7 @@
 每个子命令在隔离临时项目上驱动真实代码路径，stdout 输出扁平 JSON
 （供场景 json_output 断言）；探针自身异常以非零退出呈现。
 """
+import atexit
 import json
 import shutil
 import sys
@@ -21,7 +22,27 @@ TMP_BASE.mkdir(parents=True, exist_ok=True)
 
 
 def _tmp_project(prefix: str) -> Path:
-    return Path(tempfile.mkdtemp(prefix=prefix, dir=str(TMP_BASE)))
+    p = Path(tempfile.mkdtemp(prefix=prefix, dir=str(TMP_BASE)))
+    _TMP_PROJECTS.append(p)
+    return p
+
+
+# 本探针创建的临时项目目录登记（code-review item b67ed07f7132）：全部子命令
+# （含断言失败与异常退出路径）结束时统一递归清理，防 .history/tmp 反复运行
+# 堆积 STATE.md/verify-progress/admin 记录等文件。
+_TMP_PROJECTS: list[Path] = []
+
+
+@atexit.register
+def _cleanup_tmp_projects() -> None:
+    """退出时清理本探针创建的临时项目目录。
+
+    atexit 在解释器正常退出（含未捕获异常/断言失败退出）时都会执行，覆盖
+    子命令全部退出路径；SIGKILL 强杀除外（该形态残留可接受，同 tempfile
+    口径）。ignore_errors=True 保证清理动作不反向影响退出码与 stdout JSON。
+    """
+    for p in _TMP_PROJECTS:
+        shutil.rmtree(p, ignore_errors=True)
 
 
 def _mk_proot(prefix: str, specs: dict) -> Path:
