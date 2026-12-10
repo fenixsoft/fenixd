@@ -848,14 +848,18 @@ class BackfillLedger:
                 name = entry.get("name")
                 if isinstance(name, str) and name:
                     ledger.entries[name] = entry
-                elif name:
-                    # 真值非字符串 name（手工编辑 123/列表/dict 等）：同坏行
-                    # 口径跳过并留痕——整数名会在 _is_v2_key 的 startswith 抛
-                    # AttributeError、list/dict 名在 dict 赋值处抛 TypeError
-                    # （unhashable），均不在调用点 (OSError, ValueError,
-                    # RecursionError) 容错口径内（对齐上方顶层非 dict 分支的
-                    # fail-open 纪律与 maintenance_ledger isinstance 先例
-                    # d1b4bb9a5c12；code-review e44bacf63b7d）
+                else:
+                    # 真值非字符串 name（手工编辑 123/列表/dict 等）与假值形态
+                    # （缺 name 键/None/空串/0 等）：同坏行口径跳过并留痕——
+                    # 整数名会在 _is_v2_key 的 startswith 抛 AttributeError、
+                    # list/dict 名在 dict 赋值处抛 TypeError（unhashable），
+                    # 均不在调用点 (OSError, ValueError, RecursionError) 容错
+                    # 口径内（对齐上方顶层非 dict 分支的 fail-open 纪律与
+                    # maintenance_ledger isinstance 先例 d1b4bb9a5c12；
+                    # code-review e44bacf63b7d）。假值形态不得静默跳过：与其
+                    # 余损伤形态全部留痕作废的纪律不一致，手工编辑产生的缺
+                    # name 行会无声消失，运维无法从日志得知台账发生过这类
+                    # 损伤（code-review 5c15d35b4f4c）
                     ledger.invalid_component_keys.append(repr(name)[:50])
         # v1 残留只作废非 v2 键本身、保留 v2 条目：单条 v1 误编辑/残留行不再
         # 连带清空全部 distilled 进度，令数十个 run 的成果为一行脏数据买单
@@ -893,8 +897,8 @@ class BackfillLedger:
         if invalid:
             ledger.invalid_status_keys = invalid
         if bad_component:
-            # 合并而非整体赋值：上方已把真值非字符串 name 的手编行以 repr 形态
-            # 追加进留痕，整体赋值会在两类损伤键并存时覆盖丢失前段记录
+            # 合并而非整体赋值：上方已把非字符串/假值 name 的手编行以 repr
+            # 形态追加进留痕，整体赋值会在两类损伤键并存时覆盖丢失前段记录
             # （code-review f7670dc96599）
             ledger.invalid_component_keys = ledger.invalid_component_keys + bad_component
         return ledger
@@ -2300,9 +2304,10 @@ def run_backfill(
             f" pending 重跑）：{', '.join(ledger.invalid_status_keys[:5])}",
         )
     if ledger.invalid_component_keys:
-        # 两类损伤键合并留痕，按形态分组展示：引号开头为 repr 形态的非字符串
-        # name 手编行，裸键为键名成分非法条目（手编键恰以引号开头的极端碰撞
-        # 仅影响展示归组，不影响剔除与续跑）
+        # 两类损伤键合并留痕，按形态分组展示：引号开头为 repr 形态的空串/
+        # 非字符串 name 手编行，裸键为键名成分非法条目与 name 缺失/None/
+        # 0 等假值形态的 repr 留痕（手编键恰以引号开头的极端碰撞仅影响
+        # 展示归组，不影响剔除与续跑）
         repr_keys = [
             k for k in ledger.invalid_component_keys if k[:1] in ("'", '"')
         ]
@@ -2312,9 +2317,10 @@ def run_backfill(
         log.warning(
             "knowledge",
             f"回填台账含键名损伤条目，已作废剔除（reconcile 重登为 pending"
-            f" 重跑）：{len(bare_keys)} 条键名成分非法（含路径分隔符/点号目录"
-            f"等，手工编辑损伤）：{', '.join(bare_keys[:5])}；"
-            f"{len(repr_keys)} 条 name 非字符串（repr 留痕）："
+            f" 重跑）：{len(bare_keys)} 条键名成分非法或 name 缺失/非字符串"
+            f"（含路径分隔符/点号目录等，手工编辑损伤）："
+            f"{', '.join(bare_keys[:5])}；"
+            f"{len(repr_keys)} 条 name 空串或非字符串（repr 留痕）："
             f"{', '.join(repr_keys[:5])}",
         )
     ledger.reconcile(chain_index, archives)
