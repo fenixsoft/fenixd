@@ -313,17 +313,24 @@ def save_round(project_root, spec: str, record: dict) -> bool:
 def update_round(project_root, spec: str, round_no: int, updates: dict) -> "dict | None":
     """读-改-写单轮记录（整记录原子替换）；条目缺失返回 None。
 
-    并发面：同轮记录的写者有车道执行线程自身与停止路径，读-改-写不加锁
-    （车道内锁只护 _procs/_threads 簿记，不串行化本函数）；终态覆写互斥
-    不在此处，由 finish_round 持模块级锁读后复核拒绝（item 47580db78388）；
-    跨进程读者（API/时间轴）经原子替换读到完整旧值或完整新值。
+    并发面：同轮记录的写者有车道执行线程自身与停止路径，读-改-写全程持
+    _FINISH_LOCK（item 691fbd1bffb3）：无锁 RMW 时停止看门狗的 finish_round
+    可落在 read_round 与 save_round 之间的窗口，本函数会以读到的陈旧
+    status=running 连同新 verdicts 一并写回，把已落终态的轮复活为 running，
+    随后 finish_round 读到非终态即照常落账并二次触发终态回调——正是
+    item 47580db78388 读后复核要消除的形态。持同一把锁后读到的 status
+    恒为当前值：已终态轮的 verdicts/summary 补写按终态原样保留
+    （finish_round 读后复核仍拒绝二次落账），终态互斥前提（写者不携带
+    陈旧 status）恢复成立；车道内锁只护 _procs/_threads 簿记，不串行化
+    本函数；跨进程读者（API/时间轴）经原子替换读到完整旧值或完整新值。
     """
-    record = read_round(project_root, spec, round_no)
-    if record is None:
-        return None
-    record.update(updates)
-    save_round(project_root, spec, record)
-    return record
+    with _FINISH_LOCK:
+        record = read_round(project_root, spec, round_no)
+        if record is None:
+            return None
+        record.update(updates)
+        save_round(project_root, spec, record)
+        return record
 
 
 # 终态落账互斥（code-review item 47580db78388）：停止路径 _do_stop（看门狗

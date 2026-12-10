@@ -258,7 +258,9 @@ def _line_is_terminal(line: str) -> bool:
     """
     try:
         entry = json.loads(line)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
+        # RecursionError：超深嵌套转录行令 json.loads 抛 RuntimeError 系异常，
+        # JSONDecodeError 拦不住（对齐 item 00653c99e30e 既有口径）。
         return False
     return isinstance(entry, dict) and entry.get("type") in RUN_TERMINAL_EVENT_TYPES
 
@@ -439,7 +441,8 @@ def file_tail_event_type(
         return None
     try:
         entry = json.loads(last_line)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
+        # 超深嵌套末行按「损坏不可解析」fail-open（对齐 item 00653c99e30e 口径）。
         return None
     if not isinstance(entry, dict):
         return None
@@ -1347,7 +1350,9 @@ class LivenessSupervisor:
                         continue
                     try:
                         entry = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError):
+                        # 超深嵌套行按损坏跳过，不让监督判定主路径崩溃
+                        # （对齐 item 00653c99e30e 口径，见模块内同族注释）。
                         continue
                     if not isinstance(entry, dict):
                         continue
@@ -1715,7 +1720,9 @@ class LivenessSupervisor:
         while start != -1:
             try:
                 obj, _end = decoder.raw_decode(text, start)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # 超深嵌套子串按「起点处非合法 JSON」换下一起点
+                # （对齐 item 00653c99e30e 口径）。
                 start = text.find("{", start + 1)
                 continue
             if isinstance(obj, dict) and obj.get("verdict") in (
