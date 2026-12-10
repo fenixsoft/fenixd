@@ -805,15 +805,19 @@ def _apply_interaction_contract(pipeline, spec_name: str) -> dict:
     # code-review f0309026fbc9：入口先清空实例缓存——本函数任何异常跳过路径
     # （下方 except 直接 return）不得遗留上一 spec/上一轮的 ContractResult。
     pipeline._last_interaction_contract = None
-    from core.interaction_contract import (
-        validate_interaction_coverage,
-        build_replan_feedback,
-        load_planner_scenarios,
-    )
-    from core.verify_scenarios import load_scenario_set
-    from core.pm_engine.verification.report_gate import verify_progress_dir
-
+    # code-review 3682fe96c721：入口惰性 import 纳入 try 保护（对齐
+    # maintenance_runs.py 各车道入口守卫先例）——模块装配损坏时 ImportError
+    # 不得穿出本函数「任何异常不阻断验证」承诺，统一落入下方既有 except
+    # 折算 {"ok": True, "skipped": True} 并记 WARNING。
     try:
+        from core.interaction_contract import (
+            validate_interaction_coverage,
+            build_replan_feedback,
+            load_planner_scenarios,
+        )
+        from core.verify_scenarios import load_scenario_set
+        from core.pm_engine.verification.report_gate import verify_progress_dir
+
         scenarios_path = (
             verify_progress_dir(pipeline, spec_name) / "test_scenarios.json"
         )
@@ -1294,11 +1298,23 @@ def _run_scenario_static_check(pipeline, spec_name: str) -> None:
     judge prompt 情报段注入——**只做情报不拦截执行**，任何异常记 WARNING
     不阻断验证（fail-open）。写盘与分布日志骨架共用 _emit_static_findings。
     """
-    from core.verify_engine.scenario_static_check import (
-        scan_scenarios,
-        write_findings,
-    )
-    from core.pm_engine.verification.report_gate import verify_progress_dir
+    # code-review 3682fe96c721：入口惰性 import 前置独立 try 保护（对齐
+    # maintenance_runs.py 各车道入口守卫先例）——模块装配损坏时 ImportError
+    # 不得穿出本挂点「任何异常记 WARNING 不阻断验证（fail-open）」承诺，
+    # 折算既有缺省返回值（None）后按 _emit_static_findings 同款文案留痕。
+    try:
+        from core.verify_engine.scenario_static_check import (
+            scan_scenarios,
+            write_findings,
+        )
+        from core.pm_engine.verification.report_gate import verify_progress_dir
+    except Exception as e:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"场景静态扫描跳过 '{spec_name}'（fail-open，不阻断验证）: "
+            f"{type(e).__name__}: {e}",
+        )
+        return
 
     scenarios_path = (
         verify_progress_dir(pipeline, spec_name) / "test_scenarios.json"
@@ -1371,12 +1387,24 @@ def _run_contract_static_check(pipeline, spec_name: str) -> bool:
         True = serve 缺失 cross finding 已打回（调用方 MUST return 终止本轮
         验证流水线）；False = 放行（含产物缺失/无 finding/检查器异常 fail-open）。
     """
-    from core.verify_engine.scenario_static_check import (
-        scan_contract,
-        start_fallback_valid,
-        write_contract_findings,
-    )
-    from core.pm_engine.verification.report_gate import verify_progress_dir
+    # code-review 3682fe96c721：入口惰性 import 前置独立 try 保护（对齐
+    # maintenance_runs.py 各车道入口守卫先例）——模块装配损坏时 ImportError
+    # 不得穿出本挂点 True/False 二值契约，折算既有缺省返回值（False），
+    # 文案对齐下方既有 except 分支的 fail-open 留痕口径。
+    try:
+        from core.verify_engine.scenario_static_check import (
+            scan_contract,
+            start_fallback_valid,
+            write_contract_findings,
+        )
+        from core.pm_engine.verification.report_gate import verify_progress_dir
+    except Exception as e:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"契约静态检查跳过 '{spec_name}'（fail-open，不阻断验证）: "
+            f"{type(e).__name__}: {e}",
+        )
+        return False
 
     scenarios_path = (
         verify_progress_dir(pipeline, spec_name) / "test_scenarios.json"
