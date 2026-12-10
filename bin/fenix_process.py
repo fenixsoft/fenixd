@@ -45,6 +45,10 @@ from core.tui_format import (  # noqa: E402
     local_ts as _local_ts,
 )
 from core.timelib import from_epoch  # noqa: E402
+# worktree 载体前缀词表复用 worktree_manager 零依赖单源（code-review item
+# 7286ac8dd331：本地自持元组缺 judge，a800466bdff4 同因——judge 载体无法
+# 归属 spec，报告「工作区」段与磁盘实态不一致；新增前缀只改 constants 一处）。
+from core.worktree_manager.constants import WT_NAME_PREFIXES  # noqa: E402
 
 RUN_ICONS = {
     "administrator": "🛡️",
@@ -187,15 +191,16 @@ def _render_timeline(timeline):
 
 
 def _wt_dir_matches_spec(wt_name: str, spec_name: str) -> bool:
-    """worktree 目录名精确对应 spec（``{impl,verify,repair}-<spec>-<ts>``）。
+    """worktree 目录名精确对应 spec（``{impl,verify,repair,judge}-<spec>-<ts>``）。
 
     解析命名得完整 spec 名再精确比较（分隔符边界锚定，禁止子串包含——
     spec 名互为前缀如 auth 与 auth2 不误命中），与 worktree_manager
     ``_wt_name_matches_spec`` 同口径；非本框架命名返回 False。
+    前缀词表即 constants.WT_NAME_PREFIXES 单源（含 judge，a800466bdff4）。
     """
     if not wt_name or not spec_name:
         return False
-    for prefix in ("impl", "verify", "repair"):
+    for prefix in WT_NAME_PREFIXES:
         if wt_name.startswith(f"{prefix}-"):
             rest = wt_name[len(prefix) + 1 :]
             parts = rest.rsplit("-", 1)
