@@ -83,6 +83,17 @@ const ArchitectureTab = forwardRef<ArchitectureTabHandle, ArchitectureTabProps>(
   // none 引导态。用 state 而非 loadInFlightRef：ref 不触发重渲染。
   const [statusLoading, setStatusLoading] = useState(false);
   const [triggering, setTriggering] = useState(false);
+  // 在途态 ref 镜像（code-review item 8b6724c9a25f，范式同 RegressionTab
+  // 3c9de7427788 的 markTriggering）：state 置位到下一次渲染前不生效，
+  // 同一事件循环内双击「刷新架构图」时第二个 handleRefresh 读到的
+  // triggering 仍是旧 false，两份 POST refreshArchitecture 并发下发——
+  // 重入守卫改读同步写入的 ref；置位与 finally 复位都经下方 markTriggering
+  // 同步写双份，避免在途态卡死。渲染口径（loading/onControlChange）仍读 state。
+  const triggeringRef = useRef(false);
+  const markTriggering = (v: boolean) => {
+    triggeringRef.current = v;
+    setTriggering(v);
+  };
   // 最近一次状态读取失败的可见错误态（code-review item 55aea63bbe02）：轮询
   // 止损只停定时器的话，本地 status 停在最后一次成功快照，generating 态会
   // 一直渲染「生成中」且按钮置灰，toast 消失后无任何错误展示与恢复入口。
@@ -228,8 +239,11 @@ const ArchitectureTab = forwardRef<ArchitectureTabHandle, ArchitectureTabProps>(
 
   // ── 手动触发（spec：仅手动按钮触发，不自动生成）────────────────
   const handleRefresh = async () => {
-    if (triggering) return;
-    setTriggering(true);
+    // 重入守卫读 ref 镜像而非 state（8b6724c9a25f，口径同 RegressionTab
+    // handleTrigger）：state 到下一次渲染前不生效，同帧双击（中央按钮或
+    // 标题栏按钮经 handleRefreshRef 触发）两调用都会通过守卫
+    if (triggeringRef.current) return;
+    markTriggering(true);
     try {
       await refreshArchitecture(project);
       // 受理副作用前核对项目身份（对齐 RegressionTab handleTrigger 的
@@ -258,7 +272,7 @@ const ArchitectureTab = forwardRef<ArchitectureTabHandle, ArchitectureTabProps>(
         message.error(intl.formatMessage({ id: 'projects.architecture.triggerFailed' }, { msg: errMsg }));
       }
     } finally {
-      setTriggering(false);
+      markTriggering(false);
     }
   };
 

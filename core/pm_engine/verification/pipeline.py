@@ -785,7 +785,8 @@ def rerun_anchor_transient_failures(context, spec_name: str, report, node_runner
     触发收窄：cli 类场景 + fail + 失败证据呈源码锚位类特征（getsource/
     行号错位）+ 可提取 pytest 失败用例 node id——四条全中才复跑，防遮蔽
     真实锚位缺陷。复跑在主树当前态对失败子集执行**一次**：通过 → 按瞬态
-    留痕（场景改判 pass、summary 不计 fail → judge 不因此重跑）；仍败/
+    留痕（场景改判 pass、summary 不计 fail → judge 不因此重跑；summary
+    退化形态除外——保持真实失败不改判，见 WARNING 留痕）；仍败/
     超时/异常 → 保持真实失败进既有链路。report 已含 anchor_transient_reruns
     （重复聚合防御）时直接返回。
 
@@ -824,28 +825,19 @@ def rerun_anchor_transient_failures(context, spec_name: str, report, node_runner
             "rerun_seconds": result.get("seconds"),
         }
         if result.get("ok"):
-            sc["status"] = "pass"
-            # code-review item 9d425fea4db6：键已存在且值为 None 时 setdefault
-            # 返回 None，.append 抛 AttributeError 沿 _run_stage2_gates 主流程
-            # 穿透触发整轮回滚——按列表形态归一再追加。
-            assertion_results = sc.get("assertion_results")
-            if not isinstance(assertion_results, list):
-                assertion_results = []
-                sc["assertion_results"] = assertion_results
-            assertion_results.append({
-                "type": "anchor_steady_rerun",
-                "pass": True,
-                "layer": 4,
-                "message": "源码锚位类断言失败稳态复跑通过 — 按瞬态留痕"
-                           "（不计 fail、不驱动 judge 重跑）",
-            })
+            # code-review item 63247c3d2b40：场景改判、assertion 留痕与 summary
+            # 成对调整三者收口到同一前置条件——summary 两键可 int 归一且
+            # failed>0 时三者一并执行；退化形态保持场景原 fail 状态不改判，
+            # 仅 WARNING 留痕。原先「改判先行、summary 调整单独退化跳过」的
+            # 形态经 _run_stage2_gates 按 transient 留痕落盘后，会产出
+            # scenarios 全 pass 而 summary.failed 仍为旧值的自相矛盾盘上报告。
             # code-review item c2625296e997：failed 递减与 passed 递增收口为
             # 同一前置条件——summary 处于单键缺失/脏值的退化形态（见
             # _run_stage2_gates 的 _summary_int 注释）时只动一侧会产出与
             # scenarios 清单不对账的摘要，门禁 fail_count 与全绿快道判定
             # 消费失真。两键均可按 _summary_int 口径 int 归一（failed 归一后
-            # 须为正整数）才成对调整；不可归一整体跳过并 WARNING 留痕，
-            # 避免半更新。
+            # 须为正整数）才改判；不可归一整体跳过并 WARNING 留痕，避免
+            # 半更新。
             failed_val = passed_val = None
             if isinstance(summary, dict):
                 try:
@@ -854,16 +846,35 @@ def rerun_anchor_transient_failures(context, spec_name: str, report, node_runner
                 except (TypeError, ValueError):
                     failed_val = passed_val = None
             if failed_val is not None and failed_val > 0:
+                sc["status"] = "pass"
+                # code-review item 9d425fea4db6：键已存在且值为 None 时 setdefault
+                # 返回 None，.append 抛 AttributeError 沿 _run_stage2_gates 主流程
+                # 穿透触发整轮回滚——按列表形态归一再追加。
+                assertion_results = sc.get("assertion_results")
+                if not isinstance(assertion_results, list):
+                    assertion_results = []
+                    sc["assertion_results"] = assertion_results
+                assertion_results.append({
+                    "type": "anchor_steady_rerun",
+                    "pass": True,
+                    "layer": 4,
+                    "message": "源码锚位类断言失败稳态复跑通过 — 按瞬态留痕"
+                               "（不计 fail、不驱动 judge 重跑）",
+                })
                 summary["failed"] = failed_val - 1
                 summary["passed"] = passed_val + 1
+                entry["outcome"] = "transient"
             else:
                 logger and logger.warning(
                     "pm_engine",
                     f"[阶段2] 锚位瞬态改判 '{sc.get('scenario_id')}' 的 summary"
-                    f" failed/passed 键缺失或脏值，跳过摘要成对调整"
+                    f" failed/passed 键缺失或脏值，保持场景原 fail 状态不改判"
                     f"（保留原摘要，避免与 scenarios 清单不对账）",
                 )
-            entry["outcome"] = "transient"
+                entry["outcome"] = "skipped"
+                entry["reason"] = (
+                    "复跑通过但 summary 退化形态，保持真实失败不改判"
+                )
         else:
             entry["outcome"] = "still-failed"
             entry["tail"] = str(result.get("tail", ""))[-400:]

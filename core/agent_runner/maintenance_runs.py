@@ -937,7 +937,10 @@ def _run_administrator_impl(runner, admin_signal: dict) -> AdminDisposition:
     # admin 专用告警通道。
     salvage_path = ""
     if not success and disp:
-        salvage_path = _archive_failed_artifact(disp_path) or ""
+        salvage_path = (
+            _archive_failed_artifact(disp_path, getattr(runner, "logger", None))
+            or ""
+        )
     runner._delete_admin_disposition(disp_path)
     # 收尾富指标行（对齐三车道 _log_lane_run_metrics 收尾咽喉口径）：admin
     # 车道此前从不写带 agent_type/harness 的终态富指标行——run_metrics 索引
@@ -1052,7 +1055,13 @@ def _delete_admin_disposition(disp_path: Path):
         pass
 
 
-def _archive_failed_artifact(out_path: Path) -> str | None:
+# 退避候选数上限（code-review item 098e6d9815d7，对齐 _CLAIM_RUN_PATH_MAX_
+# ATTEMPTS 先例取 1000 保守值）：候选名与同目录 ``.failed*`` 历史残留量线性
+# 相关，上限仅为防御性护栏而非可达路径的容量规划（残留=失败 run 数，极低频）。
+_ARCHIVE_FAILED_ARTIFACT_MAX_ATTEMPTS = 1000
+
+
+def _archive_failed_artifact(out_path: Path, logger=None) -> str | None:
     """判死 run 的成品保全：原路径改名为 ``<out>.failed`` 同目录留档。
 
     evo-add-run-terminal-artifact-salvage：maintenance 直调车道（self-review /
@@ -1065,8 +1074,8 @@ def _archive_failed_artifact(out_path: Path) -> str | None:
     由外部运维按需清理；量级=失败 run 数，极低频。
 
     Returns:
-        留档后的路径字符串；源文件缺失或改名失败（OSError）返回 None——
-        留档尽力而为非正确性依赖，不阻塞终态清理。
+        留档后的路径字符串；源文件缺失、改名失败（OSError）或副本命名退避
+        触顶放弃留档时返回 None——留档尽力而为非正确性依赖，不阻塞终态清理。
     """
     try:
         if not out_path.exists():
@@ -1074,6 +1083,18 @@ def _archive_failed_artifact(out_path: Path) -> str | None:
         failed_path = Path(f"{out_path}.failed")
         counter = 1
         while failed_path.exists():
+            # 退避护栏（code-review item 098e6d9815d7，对齐 _claim_run_path
+            # 既有先例）：循环次数与同目录 ``.failed*`` 残留量线性相关且此前
+            # 无界无留痕。触顶记 WARNING 后返回 None 放弃留档——留档本就是
+            # 尽力而为语义（与 OSError 降级口径一致），终态清理照常执行。
+            if counter >= _ARCHIVE_FAILED_ARTIFACT_MAX_ATTEMPTS:
+                if logger is not None:
+                    logger.warning(
+                        "agent_runner",
+                        f"失败产物留档退避触顶（out={out_path}，counter={counter}"
+                        f" 仍冲突），放弃留档——终态清理照常执行",
+                    )
+                return None
             failed_path = Path(f"{out_path}.failed-{counter}")
             counter += 1
         out_path.rename(failed_path)
@@ -1694,7 +1715,10 @@ def run_self_review(
     # 锚点）；零产物（has_content=False）不触发留档，维持零产物硬门口径。
     salvage_path = ""
     if not success and has_content:
-        salvage_path = _archive_failed_artifact(out_path) or ""
+        salvage_path = (
+            _archive_failed_artifact(out_path, getattr(runner, "logger", None))
+            or ""
+        )
     runner._delete_self_review_out(out_path)
     # ── 产物硬门（code-review item 791f1caf55b2，对齐同族 fail-closed 先例）──
     # 同族车道均已补产物门（run_administrator 处置硬门 / _check_repo_code_
@@ -3270,14 +3294,19 @@ def _salvage_evolution_out(out_path: Path) -> int | None:
     try:
         json.loads(out_path.read_text(encoding="utf-8"))
         return None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError 口径（code-review item 507b5e37c967，对齐
+        # _read_admin_disposition 既有口径）：超深嵌套产物属「不可解析」而非
+        # 「完整可解析」，不扩口会让 RecursionError 穿透 run_evolution 被折算
+        # 成「分析落地异常」、绕过抢救分级归因，且 finally 随即删 .parts 丢
+        # 恢复现场。
         pass
     items = []
     for p in part_files:
         try:
             item = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue  # 单片损坏跳过，不阻塞其余分片
+        except (OSError, ValueError, RecursionError):
+            continue  # 单片损坏（含超深嵌套）跳过，不阻塞其余分片
         if isinstance(item, dict):
             items.append(item)
     # 与 agents/evolution.md 合并配方同形：out-<run_id>.json → run_id
@@ -3699,10 +3728,14 @@ def _reconcile_review_batch_plan(project_root, run_id: str, logger) -> "list[str
         return []
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, RecursionError) as e:
         # UnicodeDecodeError 死分支已删（code-review item dfbac522bb7d）：raw
         # 此时已是 str，json.loads 不可能抛它；编码损坏已在上方 read_text 的
-        # (OSError, ValueError) 收口处拦截。
+        # (OSError, ValueError) 收口处拦截。RecursionError 口径（code-review
+        # item 430e09ae7421，对齐 _read_arbiter_report 既有口径）：JSONDecode
+        # Error 拦不住 RuntimeError 系的超深嵌套穿透，计划文件由审查 agent 写
+        # 入、嵌套深度不可约束，两处调用点均无 try 保护，不扩口会顶穿「计划
+        # 损坏只留痕、不阻塞收尾」承诺。
         _log_review_warning(
             logger,
             f"批次计划损坏（run {run_id}）：无计划可对账（不阻塞收尾）: {e}",

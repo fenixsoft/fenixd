@@ -1883,8 +1883,20 @@ def register_relocation_credential(
     try:
         from core.admin_store import DisputeAuditStore
 
-        DisputeAuditStore(project_root, _resolution_logger).append(rec)
-        return rec
+        written = DisputeAuditStore(project_root, _resolution_logger).append(rec)
+        if written is None:
+            # 审计流拒写未落盘（文件损坏留底被下限保护，core/admin_store.py
+            # append 契约返回 None）不能当登记成功返回——否则本函数返回的
+            # rec 与审计流实际状态背离，调用方误认凭据在册，而收缩防护豁免
+            # 判定（_has_relocation_credential 读审计流）查无凭据。返回 None
+            # 转既有缺件处置（与 Returns「写盘失败返回 None」契约对齐）。
+            _resolution_logger.warning(
+                "deliverables",
+                f"重定位凭据登记写盘失败 '{spec_name}'（审计流拒写未落盘，"
+                f"转既有缺件处置）",
+            )
+            return None
+        return written
     except Exception as e:
         _resolution_logger.warning(
             "deliverables",
@@ -3903,7 +3915,13 @@ def lint_docs_impact(spec_dir, project_root) -> List[str]:
                     f"Docs Impact 声明 {field} 路径越界（须为 {base}/ 下相对"
                     f"路径）: {p}"
                 )
-            elif not (project_root / rel).is_file():
+            # 存在性判定经 _exists_safe 容错（对齐 lint_declared 同型判定的
+            # 单条目口径）：裸 is_file() 对 EACCES/EIO 等非 ENOENT 类 OSError
+            # 直接上抛，单条路径的探测故障会冲出本循环、被外层 promotion._lint
+            # fail-open 全量放行（该轮违规判定整体失守）；_exists_safe 按
+            # 「不存在」处理并留 WARNING，fail-open 收窄到该条
+            # （code-review item fc5b9123dc89）。
+            elif not _exists_safe(project_root / rel):
                 violations.append(
                     f"Docs Impact 声明 {field} 路径在主树不存在"
                     f"（按 {base}/ 相对解释）: {p}"

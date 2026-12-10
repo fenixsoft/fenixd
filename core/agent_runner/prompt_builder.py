@@ -3361,8 +3361,17 @@ class PromptBuilder:
             return ""
         if not isinstance(data, dict):
             return ""
-        violations = data.get("violations") or []
-        scenarios = data.get("scenarios") or []
+        # violations/scenarios 形状防御（code-review item 87cab1ee84ae）：脏值
+        # 为非可迭代真值标量时裸 for 迭代抛 TypeError 中止整次 judge prompt
+        # 构建，为字符串时按单字符迭代静默渲染空清单——非 list 作废回空，走
+        # 既有真值早退分支，与 _verdict_rejection_section 的 isinstance list
+        # 判定及 _str_id_list 归一同族口径对齐。
+        violations = data.get("violations")
+        if not isinstance(violations, list):
+            violations = []
+        scenarios = data.get("scenarios")
+        if not isinstance(scenarios, list):
+            scenarios = []
         if not violations or not scenarios:
             return ""
         lines = [
@@ -3632,8 +3641,15 @@ class PromptBuilder:
             return ""
         if not isinstance(data, dict):
             return ""
+        # scenarios 形状防御（code-review item 6c4b177ebf52）：落盘 JSON 的
+        # scenarios 为非可迭代真值标量（如数字）时裸 for 迭代抛 TypeError 中止
+        # 整次 judge 派发 prompt 构建——非 list 作废回空，走既有 kept 空早退
+        # 零注入，与 _verdict_rejection_section 的 isinstance list 判定同口径。
+        scenarios = data.get("scenarios")
+        if not isinstance(scenarios, list):
+            scenarios = []
         kept = []
-        for sc in data.get("scenarios") or []:
+        for sc in scenarios or []:
             if not isinstance(sc, dict):
                 continue
             if sc.get("status") in ("pass", "passed"):

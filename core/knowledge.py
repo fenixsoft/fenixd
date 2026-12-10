@@ -864,7 +864,10 @@ def check_anchor_references(project_root) -> list:
     ``路径:<纯数字>`` 尾形态报格式违规（行号必腐，与悬空并列两类发现）；
     尾斜杠目录级引用指向实存目录时放行不报（evo-knowledge-audit-
     pending-consumption 1.1，与 :func:`validate_knowledge` sources 目录放行
-    口径对齐）；其余仓库相对路径逐一校验盘上文件存在性，仓库根解析失败时
+    口径对齐）；含 ``..`` 相对段的 token 归一化复核后越出仓库根的按悬空报
+    （code-review f5102e5049fc，不越界放行，与 :func:`validate_knowledge`
+    sources 的越界复核同强度）；其余仓库相对路径逐一校验盘上文件存在性，
+    仓库根解析失败时
     按 ``<proot>/<一级子目录>/<path>`` 逐个一级子目录回退探测，恰好一个
     插件子目录命中即放行、零命中或多重命中（引用歧义）维持悬空报
     （evo-fix-knowledge-anchor-shorthand-resolution 1.1）。``spec/archive/``、
@@ -932,11 +935,31 @@ def check_anchor_references(project_root) -> list:
             # 条目，与 docstring 声明的豁免语义矛盾。
             if path.startswith(_ANCHOR_SKIP_PREFIXES):
                 continue
+            # 归一化复核（code-review f5102e5049fc）：_ANCHOR_TOKEN_RE 的
+            # path 字符集含 "."，形如 ``a/../../b/c`` 的 token 可通过正则，
+            # OS 层解析 ".." 后可指向仓库根之外的真实文件/目录——下方目录级
+            # 放行 is_dir() 与悬空 is_file() 判定会被盘上真实存在静默放行
+            # （悬空发现被吞，错放行）。与 validate_knowledge 对 sources 的
+            # resolve+relative_to 越界复核及 _gate_distill 拒绝 "."/".."
+            # 同强度；越出仓库根按既有悬空形态报出。复核作用于归一后的
+            # 路径：归一结果在根内时，简写回退 (d/path) 的 OS 层解析同样
+            # 被收口在一级子目录内（d 为仓库根一级子目录），两个消费点一并
+            # 覆盖，无需各自重复复核。
+            escaped_root = False
+            try:
+                (proot / path).resolve().relative_to(proot.resolve())
+            except ValueError:
+                escaped_root = True
             if suffix is not None and suffix.isdigit():
                 msg = (
                     f"{rel_page}: 锚点行号形态（行号必腐，改文件级路径+符号）:"
                     f" {path}:{suffix}"
                 )
+            elif escaped_root:
+                # 越出仓库根按既有悬空形态报出（design D1 精度侧收口）：
+                # 归一化目标不在仓库根内的引用不构成可满足的仓库相对锚点，
+                # 无论盘外目标是否真实存在均不可静默放行
+                msg = f"{rel_page}: 锚点悬空: {path}"
             elif path.endswith("/") and (proot / path).is_dir():
                 # 目录级引用放行（evo-knowledge-audit-pending-consumption 1.1，
                 # design D1）：能力页「代码锚点」段合法使用尾斜杠目录级引用

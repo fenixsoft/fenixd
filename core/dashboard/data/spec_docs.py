@@ -368,7 +368,14 @@ def archive_dir_map(project_root) -> dict:
     仅服务 title 读取的候选目录解析，非一般目录寻址入口。
     """
     archive_root = Path(project_root) / "spec" / "archive"
-    if not archive_root.is_dir():
+    try:
+        if not archive_root.is_dir():
+            return {}
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182 同款）：pathlib 的 is_dir
+        # 只吞存在性 errno，EACCES/EIO 上抛会沿 SummaryIndex 重建路径击穿读侧
+        # fail-open（该调用点无本地兜底，/api/specs 索引整轮失败），探测失败
+        # 按空映射降级（口径同 resolve_spec_dir 的归档根探测）。
         return {}
     entries = _archive_dir_entries(archive_root)
     # 分组走 memo 单点（fix-dashboard-page-load-performance）：共享缓存 dict
@@ -467,7 +474,13 @@ def _read_spec_scenarios(specs_dir: Path) -> dict:
     不在 SPEC 目录（specs_dir 的父目录，get_spec_doc 以 <spec_dir>/specs
     传入）内则跳过不读。
     """
-    if not specs_dir.is_dir():
+    try:
+        if not specs_dir.is_dir():
+            return {"found": False, "content": ""}
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182 同款）：EACCES/EIO 上抛
+        # 既非具名异常也非 found=False 形态，get_spec_doc 路由链只能以 500
+        # 兜底，探测失败按「specs 目录不存在」降级（口径同 resolve_spec_dir）。
         return {"found": False, "content": ""}
     root = specs_dir.parent.resolve()
     parts = []
@@ -523,7 +536,13 @@ def count_scenarios(project_root, spec_name) -> int:
     if spec_dir is None:
         return 0
     specs_dir = spec_dir / "specs"
-    if not specs_dir.is_dir():
+    try:
+        if not specs_dir.is_dir():
+            return 0
+    except OSError:
+        # 入口探测 OSError 守卫（item 986e87b0f182 同款）：探测须在本函数
+        # fail-open 契约内（调用方 summary 摘要链无自兜底），EACCES/EIO
+        # 不外抛，按「无 specs 子目录」以 0 计（口径同 resolve_spec_dir）。
         return 0
     # 越界防御（与文件型 doc 的 SpecDocPathEscape 同口径）：capability 目录
     # 被符号链接替换到 SPEC 目录之外时跳过不计，不读目录外内容

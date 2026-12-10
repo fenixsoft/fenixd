@@ -642,10 +642,12 @@ def _verify_progress_stats(proot, archived_names, win_start, now_dt) -> dict:
                     body = json.loads(report_path.read_text(encoding="utf-8"))
                 except (OSError, UnicodeDecodeError):
                     continue  # 读失败不缓存（可能瞬时），下轮现读
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
                     # 脏 JSON 属确定性损坏（code-review item 054c24fe1de2）：与
                     # 模块头注释口径对齐按 memo_key 缓存 None，免持续损坏文件
-                    # 逐请求重读整文件正文
+                    # 逐请求重读整文件正文。RecursionError（超深嵌套，非
+                    # JSONDecodeError 子类）同属确定性损坏，一并归入缓存 None
+                    # 分支（item f64a4d18f5cc）
                     body = None
                 parsed = None
                 if isinstance(body, dict) and isinstance(body.get("summary"), dict):
@@ -673,7 +675,8 @@ def _verify_progress_stats(proot, archived_names, win_start, now_dt) -> dict:
             try:
                 st = entry.stat()
                 body = json.loads(entry.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, ValueError):
+            except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+                # RecursionError：超深嵌套摘要（item f64a4d18f5cc），随损坏跳过
                 continue
             if not isinstance(body, dict):
                 continue

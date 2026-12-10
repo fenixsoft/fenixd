@@ -984,8 +984,13 @@ _HEX16_RE = re.compile(r"[0-9a-fA-F]{16,}")
 # 误聚同指纹；点号入后视后整条不动，目标形态 "23.4s"（前导通常为空格/冒号
 # 等分隔符）不受影响。
 _DECIMAL_UNIT_RE = re.compile(r"(?<![0-9a-zA-Z_.])\d+\.\d+(?=[a-zA-Z])")
-# 独立数字 token（不被字母/下划线包围）——run_id、attempt 计数、epoch、超时秒数等
-_STANDALONE_NUMBER_RE = re.compile(r"(?<![0-9a-zA-Z_])\d+(?![0-9a-zA-Z_])")
+# 独立数字 token（不被字母/下划线包围）——run_id、attempt 计数、epoch、超时秒数等。
+# 负向前/后视含点号（code-review item 0bacc5274327，与 _DECIMAL_UNIT_RE 同口径）：
+# 旧视窗不含点号时多段数字（"pkg==1.2.3" 版本号/依赖坐标）除首段外逐段塌缩
+# （"1.2.3"→"#.#.#"），仅版本号不同的同骨架 ERROR 误聚同指纹；点号入视后整条
+# 多段形态原样保留（"pkg==1.2.3" 与 "pkg==1.2.4" 指纹互异），普通独立数字
+# （前后为空格/冒号等非点号分隔）仍归一为 #。
+_STANDALONE_NUMBER_RE = re.compile(r"(?<![0-9a-zA-Z_.])\d+(?![0-9a-zA-Z_.])")
 
 # evo-add-review-failure-attribution 2.1（design D1 按组件模板窄化）：spec_review
 # 组件「评审 run 执行失败: <spec>: …」失败行模板（spec_review.py 失败 ERROR 行
@@ -4105,7 +4110,11 @@ class AdminMonitor:
             # 却永久留存，本 run 再遭产物硬门拦截会被
             # _handle_code_review_empty_product 的链命中判定误当「重派仍零
             # 有效行」直接升级、烧掉该通道唯一一次重派机会。
-            if getattr(self, quota_attr) >= max_limit:
+            # 配额惰性取值（getattr 缺省 0，code-review item f0f31ababc30）：
+            # __new__ 测试替身未走 __init__ 时按「未占额」兜底，对齐上方升级
+            # 标记与 _handle_code_review_empty_product 的惰性回退惯例，防半
+            # 初始化实例在此 AttributeError 中断重派排程。
+            if getattr(self, quota_attr, 0) >= max_limit:
                 self.logger.warning(
                     "admin_monitor",
                     f"code-review {log_label} 重派跳过：已达上限 {max_limit}"
@@ -4140,7 +4149,7 @@ class AdminMonitor:
                 return
             # 登记即占额（防并发意图重复消耗/重复排队）；消费侧若因单飞放弃
             # 不退额——防风暴优先（429 / stall 登记处同口径）。
-            setattr(self, quota_attr, getattr(self, quota_attr) + 1)
+            setattr(self, quota_attr, getattr(self, quota_attr, 0) + 1)
             delay = max(0.0, cooldown_until_epoch - time.time())
             timer = threading.Timer(
                 delay,
@@ -4172,7 +4181,7 @@ class AdminMonitor:
             # 永不触发 → 幽灵 Timer 句柄 + 配额已消耗，本生命周期唯一一次重派
             # 机会被永久占用（后续意图只会命中误导性的「已达上限」跳过日志）。
             with self._code_review_lock:
-                setattr(self, quota_attr, getattr(self, quota_attr) - 1)
+                setattr(self, quota_attr, getattr(self, quota_attr, 0) - 1)
                 if self._code_review_redispatch_timer is timer:
                     self._code_review_redispatch_timer = None
                 # item ca0f35756b3f：上方锁内已完成链登记（本方法锁内

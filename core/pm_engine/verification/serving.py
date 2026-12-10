@@ -954,9 +954,30 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
         return True, False, note
     # ── command 型：与 _serve_command_in_worktree 同构（端口注入 + 预检 +
     # spawn + CommandVerifyServer 三段式发现），无缓存复用门（见 docstring）。
+    # code-review 824097883a0a：cache/old 读取上移到失败分支之前（对齐
+    # _serve_command_in_worktree 61a0640ad4b7 样板形态）——下方端口分配
+    # 失败/预检失败/spawn 异常/启动即死四条失败分支据此对上一验证轮遗留
+    # 的旧条目补收尾（登记移除与进程 stop 即时完成，不拖延到
+    # serving_registry 周期清扫；受理段 _teardown_repair_reverify 的
+    # _evict_spec_serving 兜底只在重验终态生效，重验窗口内不动旧实例）。
+    # evict=False 沿样板失败分支可达场景语义（created=False 保留条目作旧
+    # serving worktree 下轮清理锚点，f7001bc72d4c/10894ed107e8 口径；本
+    # 函数无 _ensure_serving_worktree 新建态、无上游驱逐，样板 evict=
+    # created 在可达场景恒为 False），不驱逐致下轮缓存 miss 另建 worktree、
+    # 旧目录滞留 serving_reclaim 周期兜底；回落 main 域 serving 覆写点与
+    # 受理段终态拆除均按缓存条目回收该锚点。成功覆写点既有 retire
+    # （b272092b3f78）复用同一引用，不再重复读取。
+    cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
+    old = cache.get(spec_name)
     try:
         _port_holder = hold_free_port()
     except OSError as e:
+        # 旧条目收尾（口径见上 824097883a0a，同 _serve_command_in_worktree
+        # 61a0640ad4b7 端口分配失败分支）
+        if old is not None:
+            _retire_cached_instance(
+                pipeline, spec_name, old, cache, on_fail_note="失败返回", evict=False
+            )
         return False, False, f"修复分支实例端口分配失败: {e}"
     port = _port_holder.getsockname()[1]
     orig_cmd = serve.cmd or ""
@@ -972,6 +993,12 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
             _port_holder.close()
         except OSError:
             pass
+        # 旧条目收尾（口径见上 824097883a0a，同 _serve_command_in_worktree
+        # 61a0640ad4b7 入口预检失败分支）
+        if old is not None:
+            _retire_cached_instance(
+                pipeline, spec_name, old, cache, on_fail_note="失败返回", evict=False
+            )
         return False, False, preflight_err
     pre = _legacy_probe_window_snapshot(legacy_hint)
     cmd_str = orig_cmd.replace("{port}", str(port))
@@ -993,6 +1020,12 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
         )
     except Exception as e:  # noqa: BLE001 — spawn 失败按 note 返回
         boot_log.close()
+        # 旧条目收尾（口径见上 824097883a0a，同 _serve_command_in_worktree
+        # 8e1342b22228 spawn 异常分支）
+        if old is not None:
+            _retire_cached_instance(
+                pipeline, spec_name, old, cache, on_fail_note="失败返回", evict=False
+            )
         return False, False, f"修复分支命令实例启动失败: {e}"
     srv = CommandVerifyServer(
         proc,
@@ -1005,16 +1038,22 @@ def _serve_repair_branch_instance(pipeline, spec_name: str, wt_path: str,
     if not srv.ok:
         boot_tail = pipeline._read_boot_log_tail(spec_name, boot_log)
         srv.stop()
+        # 旧条目收尾（口径见上 824097883a0a，同 _serve_command_in_worktree
+        # 930961aee7ee 启动即死分支）
+        if old is not None:
+            _retire_cached_instance(
+                pipeline, spec_name, old, cache, on_fail_note="失败返回", evict=False
+            )
         return (
             False,
             False,
             ((srv.failure_note or "修复分支命令实例未就绪") + boot_tail),
         )
-    cache = pipeline.__dict__.setdefault("_contract_static_servers", {})
     # code-review b272092b3f78：同 static 写点——覆写前清退上一验证轮遗留的
     # spec 键旧条目（unregister + stop 既有通道），不拖延到
     # serving_registry 周期清扫；evict=True 后随即写入修复分支条目。
-    old = cache.get(spec_name)
+    # （cache/old 引用见上方 824097883a0a 上移读取点，失败分支未走到的
+    # 成功路径上二者与原地重读等价）
     if old is not None:
         _retire_cached_instance(
             pipeline, spec_name, old, cache, on_fail_note="重启", evict=True

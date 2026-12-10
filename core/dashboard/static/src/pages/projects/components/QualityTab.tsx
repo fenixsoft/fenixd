@@ -1612,7 +1612,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
         project={project}
         active={active}
         restartKey={fixRunRestartTick}
-        onSettled={() => void loadItems()}
+        onSettled={() => void loadItemsRef.current({ background: true })}
         onRunningChange={handleFixRunningChange}
       />
 

@@ -1575,7 +1575,9 @@ def _read_json_file(path: Path) -> dict:
         # JSONDecodeError 路径——否则 UnicodeDecodeError 会穿透到进度端点与
         # 周期调度（同 _read_items_unlocked / read_request_result 的容错口径）
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, RecursionError):
+        # RecursionError：超深嵌套 JSON 非 JSONDecodeError 子类（对齐
+        # prompt_builder._load_json_lenient 四元组口径，code-review dfd880a5fb27）
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -1911,7 +1913,9 @@ def read_request_result(project_root) -> dict:
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
+        # RecursionError：超深嵌套 JSON 非 JSONDecodeError 子类（对齐
+        # prompt_builder._load_json_lenient 四元组口径，code-review dfd880a5fb27）
         return dict(_REQUEST_RESULT_DEFAULT)
     return data if isinstance(data, dict) else dict(_REQUEST_RESULT_DEFAULT)
 

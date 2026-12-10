@@ -2707,7 +2707,9 @@ class FenixDaemon:
                 count += 1
         return count
 
-    def _warn_exception_edge(self, edge_attr: str, error: Exception, message: str) -> None:
+    def _warn_exception_edge(
+        self, edge_attr: str, error: Exception, message: str, level: str = "warning"
+    ) -> None:
         """1s 粒度判定异常 WARNING 的边沿去重留痕（code-review item 6582258b4e40）。
 
         比照 _evo_interval_invalid_key 的 (raw, reason) 边沿键与
@@ -2718,12 +2720,15 @@ class FenixDaemon:
         复位为 None，同 _evo_interval_invalid_key 复位口径）才再留痕一次。
         边沿记忆经 getattr 惰性读取（同 _signal_io_identity 先例），
         不要求宿主 __init__ 预声明。
+        level 参数（item 157d6bd1d15b）支持 "error"：信号车道消费前预检导入
+        失败且信号在场的 ERROR 留痕复用本边沿通道（缺省 WARNING 级不变）。
         """
         err_key = f"{type(error).__name__}: {error}"
         if getattr(self, edge_attr, None) == err_key:
             return
         setattr(self, edge_attr, err_key)
-        self.logger.warning("fenixd", message)
+        log = self.logger.error if level == "error" else self.logger.warning
+        log("fenixd", message)
 
     def _is_idle(self) -> bool:
         """空闲判定（add-stale-code-selfheal D2 + fix-state-atomicity-and-selfheal-restart D3
@@ -4467,13 +4472,23 @@ class FenixDaemon:
             from core.fenix_session import hosting_state  # 下方守卫段消费
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._admin_invoke_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_admin_invoke_import_err_key",
+                e,
                 f"admin_invoke 车道 hosting_state 导入失败（信号留盘待下轮重试，"
                 f"不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._admin_invoke_import_err_key = None
         # 「信号在场但 payload 非法」留痕（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 不能与 absent（每轮稀疏常态）/io（信号留盘待下轮重试，仅边沿去重
@@ -5111,13 +5126,23 @@ class FenixDaemon:
             from core.fenix_session import hosting_state  # 下方守卫段消费
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._approve_push_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_approve_push_import_err_key",
+                e,
                 f"approve_push 车道 hosting_state 导入失败（信号留盘待下轮重试，"
                 f"不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._approve_push_import_err_key = None
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -5330,12 +5355,22 @@ class FenixDaemon:
             )
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._spec_delete_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_spec_delete_import_err_key",
+                e,
                 f"spec_delete 超时常量导入失败（信号留盘待下轮重试，不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._spec_delete_import_err_key = None
         outcome = {}
         payload = self._consume_signal_payload(
             req_path,
@@ -5707,13 +5742,23 @@ class FenixDaemon:
             from core.code_review import write_request_result  # noqa: F401 — 预检导入，实际写入仍经 _write_code_review_request_result
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._code_review_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_code_review_import_err_key",
+                e,
                 f"code_review 消费链导入失败（hosting_state/结果回执写入器，"
                 f"信号留盘待下轮重试，不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._code_review_import_err_key = None
         # 「信号在场但 payload 非法」探测（add-code-review-trigger-ack 1.2）：
         # _consume_request_file 对「无信号」与「损坏/非 dict payload」都返回
         # None（前者是每轮稀疏常态）——文件在场却读不出合法 payload → 落
@@ -5975,13 +6020,23 @@ class FenixDaemon:
             from core.regression import read_result
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._regression_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_regression_import_err_key",
+                e,
                 f"regression 车道模块导入失败（含 hosting_state，"
                 f"信号留盘待下轮重试，不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._regression_import_err_key = None
         # 去重门（code-review item 11654f7b26bf，对齐 spec_delete 的 item
         # dc0563435ba5 先例）：单飞在飞判定放在消费**之前**且只读不置位——
         # 回归在飞期间新请求留在盘上，worker 收尾（finally 复位
@@ -6310,13 +6365,23 @@ class FenixDaemon:
             from core.fenix_session import hosting_state  # 下方守卫段消费
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._code_fix_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_code_fix_import_err_key",
+                e,
                 f"code_fix 车道 hosting_state 导入失败（信号留盘待下轮重试，"
                 f"不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._code_fix_import_err_key = None
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 比照 code_review 落 invalid_payload 结果不静默（payload 已损坏、无
@@ -6464,16 +6529,26 @@ class FenixDaemon:
             (iv_req_dir / "trigger.json").exists()
             or (iv_req_dir / "stop.json").exists()
         ):
+            # 信号缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+            self._iv_import_err_key = None
             return
         try:
             from core import integration_verify as iv_mod
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_iv_import_err_key",
+                e,
                 f"integration-verify 车道模块导入失败（信号留盘待下轮重试，"
                 f"不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._iv_import_err_key = None
         lane = iv_mod.get_lane()
         if lane is None:
             return
@@ -6540,13 +6615,23 @@ class FenixDaemon:
             from core.regression import read_result
         except Exception as e:  # noqa: BLE001 — 导入失败不消费，信号留盘重试
             if not req_path.exists():
+                # 缺席静默让路：清导入失败边沿，后续新信号在场时必再留痕
+                self._regression_fix_import_err_key = None
                 return
-            self.logger.error(
-                "fenixd",
+            # 边沿去重（item 157d6bd1d15b，经 _warn_exception_edge）：信号
+            # 留盘待下轮重试，主循环 1s 粒度逐轮重入本分支，持久故障原逐秒
+            # 重落同文 ERROR——收敛为仅首次留痕
+            self._warn_exception_edge(
+                "_regression_fix_import_err_key",
+                e,
                 f"regression_fix 核心模块导入失败（含 hosting_state，"
                 f"信号留盘待下轮重试，不消费）: {e}",
+                level="error",
             )
             return
+        # 导入恢复合法：清导入失败边沿（复发可再留痕，同
+        # _review_lane_busy_err_key 复位口径）
+        self._regression_fix_import_err_key = None
         # 「信号在场但 payload 非法」探测（item 3ae81f8b6d0b，对齐 code_review
         # 车道 item 94618d6567ee）：payload 归因时信号已被消费删除、不会再重试，
         # 比照 code_review 落 invalid_payload 结果不静默（payload 已损坏、无
