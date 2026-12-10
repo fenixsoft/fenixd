@@ -152,7 +152,9 @@ def load_attribution(project_root: Path, spec_name: str) -> dict[str, Any] | Non
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    # 超深嵌套产物令 json.loads 抛 RecursionError，属损坏形态，与 JSON 损坏同口径降级
+    # （防御口径来源：code-review item 00653c99e30e / 0aff65d20fb6）
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -512,7 +514,9 @@ def migrate_legacy_attribution_file(project_root: Path, spec_name: str) -> bool:
     # save_attribution——幂等但多一次无谓写（仅刷新 saved_at）。
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    # 超深嵌套产物令 json.loads 抛 RecursionError，属损坏形态，与 JSON 损坏同口径返回 False
+    # （防御口径来源：code-review item 00653c99e30e / 0aff65d20fb6）
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return False  # 文件损坏
     if isinstance(raw, dict) and "scenarios" in raw and isinstance(raw["scenarios"], list):
         return True  # 已是新格式，无需迁移
