@@ -3588,6 +3588,27 @@ def selfcheck_contract_light(
     if serve.kind == "static":
         if not serve.root:
             return "轻量自证失败（serve 段）: serve.root 为空（kind=static 必填）"
+        # serve.root 消费点复检（与 validate_contract 同位置守卫口径对齐，item
+        # f1f2e997f5b2）：loader 侧守卫（6e6a1c4d4f7a）只覆盖 YAML 加载路径，
+        # 本消费点可被绕过 loader 的调用方以手工构造的 ServeSpec 直达（同款
+        # defense-in-depth 先例：本函数 ready.timeout 复检 dd33b998179d，同样
+        # 不因「已走 loader 加载」而豁免）——绝对路径/含 ".." 段/指向项目根本
+        # 体或 .fenix 状态目录的 root 会在 ``project_root / root``（worktree
+        # scope 下由供给侧 ``Path(wt) / root``）静默漂移出锚定基目录。判定
+        # 口径与 validate_contract 消费点单点同源（_relative_path_bad_reason /
+        # _static_root_bad_reason，入参去空格字符串、合法为空串）；锚定非法性
+        # 是 root 字符串自身属性、与 static_scope 无关，故两 scope 同判。判
+        # 非法按轻量自证失败返回（不写快照，下轮 mtime 变化自动重证）；空
+        # root 不在此判定（上方「serve.root 为空」失败路径单点负责）。
+        cand_root = serve.root.strip() if isinstance(serve.root, str) else ""
+        bad_root_reason = _relative_path_bad_reason(cand_root)
+        if cand_root and not bad_root_reason:
+            bad_root_reason = _static_root_bad_reason(cand_root)
+        if bad_root_reason:
+            return (
+                f"轻量自证失败（serve 段）: serve.root 非法（{bad_root_reason}）: "
+                f"{serve.root!r}"
+            )
         # static_scope=worktree 时实际被服务的是 serving worktree 内的
         # Path(wt) / serve.root（serving._serve_static_in_worktree），worktree
         # 内 prepare 首次构建且被 gitignore 的产物目录在主树侧不存在——主树
