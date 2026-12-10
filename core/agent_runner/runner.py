@@ -3975,8 +3975,13 @@ class AgentRunner:
         # 登记（键同 _run_harness），_run_agent spawn 装配按 run_id 取用——
         # 不经形参透传（_execute_agent_inner/_run_agent 是测试替身替换面，
         # 加参会破既有替身签名），也不读进程级全局。
-        self.__dict__.setdefault("_run_resolved_adapter", {})[run_id] = \
-            _resolved_adapter
+        # code-review item f38245031515：登记键归一化到基础 run_id——与本文件
+        # 同族登记表口径对齐（_register_run_harness 内部单点归一 11455、
+        # _run_toolface/_run_provider_source 恒按归一键登记与摘除），_run_agent
+        # 7693 取键亦恒经归一；attempt 形态 id 直调本方法时不再登记成孤儿键
+        # 而静默回落进程级 get_current_adapter()。归一幂等，base 形态零变化。
+        self.__dict__.setdefault("_run_resolved_adapter", {})[
+            self._normalize_run_id(run_id)] = _resolved_adapter
         try:
             return self._execute_agent_inner(
                 spec_name, agent_type, run_id,
@@ -3989,8 +3994,10 @@ class AgentRunner:
             #（覆盖 success/exhausted 两收口之外的全部早退终态 return），防
             # 长驻 daemon 下登记无界增长；惰性回退对齐 _run_harness 声明处。
             getattr(self, "_run_harness", {}).pop(run_id, None)
-            # adapter 实例登记与品牌登记同生命周期（bb55449a1a7b）。
-            getattr(self, "_run_resolved_adapter", {}).pop(run_id, None)
+            # adapter 实例登记与品牌登记同生命周期（bb55449a1a7b）；摘除键与
+            # 登记键同为归一化 base run_id（code-review item f38245031515）。
+            getattr(self, "_run_resolved_adapter", {}).pop(
+                self._normalize_run_id(run_id), None)
             # 工具面/回落归因登记兜底补摘（code-review item b1648030cbd6）：
             # 两表消费即摘除的唯一既有入口是 _log_run_metrics，日限 raise
             # 等不经指标收尾的早退路径会漏——本 finally 统一补摘（键 base
@@ -10602,6 +10609,12 @@ class AgentRunner:
                 })
             now = self._now()
             st["count"] = st.get("count", 0) + 1
+            # 锁内快照 count（code-review item 8e6dd656f288）：下方 WARNING/
+            # ERROR 日志与告警入参在锁外引用计数值，与 _reset_instant_fail 的
+            # 锁内 pop 并发时 st 引用的 dict 可能已被摘除（局部引用仍存活，
+            # 不抛错不崩，仅日志值与实际冷却状态错位）——快照到局部变量消除
+            # 该时间窗，出锁日志恒用本次临界区判定所用的计数值。
+            fail_count = st["count"]
             st["last_fail_at"] = now
             if fingerprint:
                 st["fingerprint"] = fingerprint
@@ -10626,7 +10639,7 @@ class AgentRunner:
         if not reached_cooldown:
             self.logger.warning(
                 "agent_runner",
-                f"'{spec_name}' 秒挂 {st['count']}/{cooldown_after} "
+                f"'{spec_name}' 秒挂 {fail_count}/{cooldown_after} "
                 f"（存活 {duration_seconds:.0f}s < {threshold}s 阈值）"
                 + (f" — {forensics}" if forensics else ""),
             )
@@ -10635,14 +10648,14 @@ class AgentRunner:
         # 达阈值：进入冷却（cooldown_until 已在锁内写入，此处仅日志与告警）
         self.logger.error(
             "agent_runner",
-            f"'{spec_name}' 连续 {st['count']} 次秒挂（阈值 {cooldown_after}）— "
+            f"'{spec_name}' 连续 {fail_count} 次秒挂（阈值 {cooldown_after}）— "
             f"进入 {cooldown_seconds}s 冷却，期间 implementer/fast-track/repair/"
             f"planner-plan/verifier 派发与该 spec 的管理员处置唤起被跳过；到期"
             f"自动恢复（evo-add-instant-fail-cooldown-full-lane-gate）"
             + (f" — {forensics}" if forensics else ""),
         )
         self._alert_instant_fail_storm(
-            spec_name, st["count"], cooldown_seconds, forensics=forensics)
+            spec_name, fail_count, cooldown_seconds, forensics=forensics)
 
     def _alert_instant_fail_storm(self, spec_name: str, count: int,
                                   cooldown_seconds: int,
