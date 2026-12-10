@@ -126,7 +126,6 @@
     mountRoot = shadowHost.attachShadow({ mode: "open" });
   } catch (e) { mountRoot = null; }
   var styleParent = mountRoot || document.head;
-  var uiParent = mountRoot || document.body;
 
   // uidebug：请求统一走代理补丁备份的原生 fetch——目标应用可能再包装
   // fetch，原生通道保证批注端点不被代理改写（FEEDBACK_URL 本身在豁免

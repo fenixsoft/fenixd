@@ -375,7 +375,7 @@ export default function QuickAssignModal({
   const handleApply = () => {
     if (!canApply) return;
     const includesCurrentScope = targets.some(
-      (t) => t.scope === 'user' || (t.scope === 'project' && t.project === project),
+      (tgt) => tgt.scope === 'user' || (tgt.scope === 'project' && tgt.project === project),
     );
     // 应用前确认：目标含本作用域且当前面板有未保存修改 → 提示将覆盖/丢弃
     // （spec「未保存修改先确认」），取消则不发起写入
