@@ -1955,9 +1955,27 @@ class PMEngine:
         ``ORPHANED_RUN_GRACE_SECONDS``（admin_monitor 孤儿探针同源宽限语义：
         活 run 心跳持续刷新转录 mtime，超窗即 run 已死）或文件不存在
         （run 未在写）→ True（run 已死）。``implementer_run`` 为空保守返回
-        False（条件①已挡，不在此误判）。
+        False（条件①已挡，不在此误判）；含路径分隔符或 ``..`` 分量等路径
+        不安全字符时同样保守返回 False（无法可信判定 → 不重入，宁紧勿松）。
         """
         if not implementer_run:
+            return False
+        # 路径安全守卫（code-review item 8a8e5fc3c285，对齐本文件 spec 名
+        # 读点既有守卫形态）：implementer_run 来自 STATE 条目，直接内插
+        # .fenix/runs/<名>.jsonl 探测路径，state_machine.add_spec 无字符集
+        # 约束，含路径分隔符或 '..' 分量的名字会把 stat 引到 runs 目录族
+        # 之外（仅只读探测，越目录探测亦不应发生）。不安全名按「无法判定
+        # → 不重入」保守返回 False（与本方法空值保守语义及条件③异常按在
+        # 飞处理的宁紧勿松口径对齐，孤儿 planner 防线不变），WARNING 留痕。
+        from core.pm_engine.verification.serving import _spec_name_path_error
+
+        unsafe_reason = _spec_name_path_error(implementer_run)
+        if unsafe_reason:
+            self.logger.warning(
+                "pm_engine",
+                f"implementer run 转录新鲜度判定跳过（不安全 run 名，按未过期"
+                f"/不重入保守处置）: {unsafe_reason}",
+            )
             return False
         run_file = self.project_root / ".fenix" / "runs" / f"{implementer_run}.jsonl"
         try:
