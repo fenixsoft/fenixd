@@ -3993,7 +3993,13 @@ class AgentRunner:
             # add-harness-brand-projection 2.1：品牌登记随 run 终态外口摘除
             #（覆盖 success/exhausted 两收口之外的全部早退终态 return），防
             # 长驻 daemon 下登记无界增长；惰性回退对齐 _run_harness 声明处。
-            getattr(self, "_run_harness", {}).pop(run_id, None)
+            # 键归一化（code-review item f7823d22d402，对齐 dispute-judge/
+            # spec-review 两处车道 finally 同口径）：登记侧
+            # _register_run_harness 按归一化 base 键写入（下方三表 pop 同
+            # 口径），pop 键与登记键空间收敛——调用方注入带 -a<n>/-r<n> 后缀
+            # id 直调本方法时原样 pop 摘不到（长驻 daemon 下登记无界增长）。
+            getattr(self, "_run_harness", {}).pop(
+                self._normalize_run_id(run_id), None)
             # adapter 实例登记与品牌登记同生命周期（bb55449a1a7b）；摘除键与
             # 登记键同为归一化 base run_id（code-review item f38245031515）。
             getattr(self, "_run_resolved_adapter", {}).pop(
