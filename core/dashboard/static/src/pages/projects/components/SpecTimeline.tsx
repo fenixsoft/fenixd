@@ -699,9 +699,15 @@ function IntegrationVerifyNode({
       )}
       {name && spec && (
         <Collapse
+          // 默认展开态随轮次活跃态（2026-12-11 批注会话 dashboard-spec-detail 用户
+          // 指令）：进行中（排队/运行）默认展开——节点内直接可见 VNC 实况；已结束
+          //（通过/失败/终止）默认收起，用户可手动展开回看。key 绑活跃态：轮次在
+          // 页面上由进行中跃迁为已结束时 Collapse 重挂载、按新缺省态收起（手动
+          // 展开过的已结束轮在同一活跃态内保持手动态，轮询重渲染不扰动）。
+          key={isActive ? 'iv-inline-live' : 'iv-inline-finished'}
           ghost
           size="small"
-          defaultActiveKey={[`iv-inline-${roundNo}`]}
+          defaultActiveKey={isActive ? [`iv-inline-${roundNo}`] : []}
           items={[
             {
               key: `iv-inline-${roundNo}`,
@@ -768,6 +774,7 @@ export default function SpecTimeline({
   onViewRecord,
   onOpenVerificationReport,
   onOpenIntegrationVerify,
+  footer,
 }: {
   timeline: TimelineItem[];
   isMobile: boolean;
@@ -778,6 +785,10 @@ export default function SpecTimeline({
   onViewRecord: (runId: string, harness?: string) => void;
   onOpenVerificationReport: () => void;
   onOpenIntegrationVerify: (item: TimelineItem) => void;
+  // 时间轴右下角插槽（2026-12-11 批注会话 dashboard-spec-detail 用户指令）：
+  // 「触发集成验证」入口由父页注入——点击后新轮节点追加在时间轴末尾，入口
+  // 紧邻其产物；按钮语义（确认弹层/在飞防重/未安装提示）仍归父页
+  footer?: ReactNode;
 }) {
   // 底色/边框历史口径（code-review item b64f38deac7d 曾将硬编码浅色
   // #fafafa/#fff/#f0f0f0 全部 token 化以消除暗色主题亮色补丁）；2026-11-06
@@ -814,88 +825,94 @@ export default function SpecTimeline({
   const fmtTime = (v: string) => fmtDateTime(v, '');
 
   return (
-    <Timeline
-      items={timeline.map((item) => {
-        // kind 分发（code-review item e71de07a25a4）：四类节点渲染拆为上方
-        // 具名组件，map 回调只做 kind 分发、圆点着色与 props 组装；共享局部
-        // 经 props 显式传入，各分支 JSX 与拆分前等价，渲染输出不变
-        const shared = { item, cardBox, headRow, fmtTime, token };
-        if (item.kind === 'state') {
-          // 回退圆点走语义 token.colorWarning（code-review 180d01dc3edb，对齐
-          // b64f38deac7d token 化口径）：与 StateNode 内「↩ 状态回退」orange
-          // Tag 同语气；runDotColor 以 status 为输入、回退是方向语义非状态，
-          // 故不直接复用
-          const isRollback = isRollbackNode(item);
+    <>
+      <Timeline
+        items={timeline.map((item) => {
+          // kind 分发（code-review item e71de07a25a4）：四类节点渲染拆为上方
+          // 具名组件，map 回调只做 kind 分发、圆点着色与 props 组装；共享局部
+          // 经 props 显式传入，各分支 JSX 与拆分前等价，渲染输出不变
+          const shared = { item, cardBox, headRow, fmtTime, token };
+          if (item.kind === 'state') {
+            // 回退圆点走语义 token.colorWarning（code-review 180d01dc3edb，对齐
+            // b64f38deac7d token 化口径）：与 StateNode 内「↩ 状态回退」orange
+            // Tag 同语气；runDotColor 以 status 为输入、回退是方向语义非状态，
+            // 故不直接复用
+            const isRollback = isRollbackNode(item);
+            return {
+              color: isRollback ? token.colorWarning : 'gray',
+              children: <StateNode {...shared} onOpenReport={onOpenVerificationReport} />,
+            };
+          }
+
+          if (item.kind === 'admin') {
+            return { color: 'blue', children: <AdminNode {...shared} /> };
+          }
+
+          // 验证执行节点圆点：橙=有失败/警告/env 受阻，绿=全过（口径详见
+          // VerifyNode 头注）
+          if (item.kind === 'verify') {
+            const vFailed = (item.failed || 0) + (item.errors || 0);
+            const hasIssue = vFailed > 0 || !!item.env_error;
+            const vWarn = (item.warnings || 0) > 0;
+            return {
+              color: hasIssue || vWarn ? 'orange' : 'green',
+              children: <VerifyNode {...shared} />,
+            };
+          }
+
+          // 处置链事件节点（fix-timeline-chain-nodes-invisible 任务 1.2）：
+          // 分支置于兜底守卫之前——链节点此前落守卫降级为裸灰点（无卡片体）。
+          // 圆点色与链标签着色同源（chainKindMeta 单源，设计 D2）；unknown
+          // 兜底的 'default' 非 Timeline dot 合法色，圆点侧归一 gray
+          if (item.kind === 'chain') {
+            const meta = chainKindMeta(item.chain_kind || '');
+            return { color: meta.dot, children: <ChainNode {...shared} /> };
+          }
+
+          // 集成验证轮次节点（add-integration-verify 4.1）：失败节点红色磁贴
+          // （urgent 描边同失败 run 语义），其余状态中性磁贴；圆点运行中蓝/
+          // 失败红/通过绿/终止橙/排队灰，点击打开轮次弹窗（用户点击手势）
+          if (item.kind === 'integration-verify') {
+            return {
+              color: ivRoundDotColor(String(item.status || '')),
+              children: (
+                <IntegrationVerifyNode
+                  {...shared}
+                  name={name}
+                  spec={spec}
+                  onOpen={onOpenIntegrationVerify}
+                />
+              ),
+            };
+          }
+
+          // 兜底守卫（add-timeline-admin-events）：以上各 kind 分支未处理的
+          // 已知/未知 kind 一律降级为灰点（只留时间轴圆点，不渲染卡片体），
+          // 不报错崩渲染
+          if (item.kind !== 'run') {
+            return { color: 'gray' };
+          }
+
+          // 运行节点：圆点着色五分支单源 runDotColor（详见 RunNode 头注）
           return {
-            color: isRollback ? token.colorWarning : 'gray',
-            children: <StateNode {...shared} onOpenReport={onOpenVerificationReport} />,
-          };
-        }
-
-        if (item.kind === 'admin') {
-          return { color: 'blue', children: <AdminNode {...shared} /> };
-        }
-
-        // 验证执行节点圆点：橙=有失败/警告/env 受阻，绿=全过（口径详见
-        // VerifyNode 头注）
-        if (item.kind === 'verify') {
-          const vFailed = (item.failed || 0) + (item.errors || 0);
-          const hasIssue = vFailed > 0 || !!item.env_error;
-          const vWarn = (item.warnings || 0) > 0;
-          return {
-            color: hasIssue || vWarn ? 'orange' : 'green',
-            children: <VerifyNode {...shared} />,
-          };
-        }
-
-        // 处置链事件节点（fix-timeline-chain-nodes-invisible 任务 1.2）：
-        // 分支置于兜底守卫之前——链节点此前落守卫降级为裸灰点（无卡片体）。
-        // 圆点色与链标签着色同源（chainKindMeta 单源，设计 D2）；unknown
-        // 兜底的 'default' 非 Timeline dot 合法色，圆点侧归一 gray
-        if (item.kind === 'chain') {
-          const meta = chainKindMeta(item.chain_kind || '');
-          return { color: meta.dot, children: <ChainNode {...shared} /> };
-        }
-
-        // 集成验证轮次节点（add-integration-verify 4.1）：失败节点红色磁贴
-        // （urgent 描边同失败 run 语义），其余状态中性磁贴；圆点运行中蓝/
-        // 失败红/通过绿/终止橙/排队灰，点击打开轮次弹窗（用户点击手势）
-        if (item.kind === 'integration-verify') {
-          return {
-            color: ivRoundDotColor(String(item.status || '')),
+            color: runDotColor(item.status || ''),
             children: (
-              <IntegrationVerifyNode
+              <RunNode
                 {...shared}
+                isMobile={isMobile}
                 name={name}
-                spec={spec}
-                onOpen={onOpenIntegrationVerify}
+                cancelNotices={cancelNotices}
+                onCancelRun={onCancelRun}
+                onViewRecord={onViewRecord}
               />
             ),
           };
-        }
-
-        // 兜底守卫（add-timeline-admin-events）：以上各 kind 分支未处理的
-        // 已知/未知 kind 一律降级为灰点（只留时间轴圆点，不渲染卡片体），
-        // 不报错崩渲染
-        if (item.kind !== 'run') {
-          return { color: 'gray' };
-        }
-
-        // 运行节点：圆点着色五分支单源 runDotColor（详见 RunNode 头注）
-        return {
-          color: runDotColor(item.status || ''),
-          children: (
-            <RunNode
-              {...shared}
-              isMobile={isMobile}
-              name={name}
-              cancelNotices={cancelNotices}
-              onCancelRun={onCancelRun}
-              onViewRecord={onViewRecord}
-            />
-          ),
-        };
-      })}
-    />
+        })}
+        />
+      {/* footer 插槽：时间轴右下角（见 props 注释） */}
+      {footer ? (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>{footer}</div>
+      ) : null}
+    </>
   );
 }

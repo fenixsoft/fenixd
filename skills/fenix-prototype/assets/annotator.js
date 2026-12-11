@@ -28,6 +28,14 @@
  * host 元素上显式重置基调兜住。事件从 shadow 冒出到 document 时 target
  * 被重定向为 host 元素，点选拦截按 ev.target === host 排除。
  *
+ * 焦点护栏（2026-12-11 fenix-ui-debug 批注会话 dashboard-spec-detail）：
+ * 宿主页弹窗的 focus trap（antd 6 Modal/Drawer 的 @rc-component/util
+ * lockFocus 等）会把落到弹窗外的焦点拉回弹窗——面板 textarea 一获得焦点
+ * 就被夺走，弹窗打开期间无法输入。批注层不属于宿主页的焦点拓扑：面板
+ * 内的 focusin/focusout（含焦点正移入面板的 focusout）在 window 捕获
+ * 阶段就地截断，页面监听（含 trap）对其不可见；页面自身元素的焦点事件
+ * 照常流通（详见「焦点护栏」段）。
+ *
  * 轮次（round）来源优先级：URL 查询参数 ?proto_round=N > 全局
  * window.__PROTO_FEEDBACK_ROUND__ > 默认 1。agent 迭代原型后引导用户带
  * 新轮次参数刷新，批注即自带轮次号。
@@ -641,6 +649,39 @@
     if (!node) { setStatus("该区域没有 " + ANCHOR_ATTR + " 锚，请点选带锚的关键区块", true); return; }
     addTarget(node);
     setStatus("已选区块，输入意见后提交。");
+  }, true);
+
+  // ── 焦点护栏（focus guard）───────────────────────────────────────────
+  // 宿主页弹窗常带 focus trap：antd 6 Modal/Drawer（@rc-component/util
+  // lockFocus）在 window 冒泡阶段监听 focusin，焦点落到弹窗外即拉回弹窗
+  // 首个可聚焦元素；Radix FocusScope 在 document 捕获阶段监听；react-
+  // focus-lock 类在弹窗 focusout 后延时复查 activeElement。面板 textarea
+  // 一获得焦点就被夺走，弹窗打开期间无法输入。
+  //
+  // 批注层不属于宿主页的焦点拓扑——面板内的焦点事件不出批注器：在 window
+  // 捕获阶段（所有页面监听之前）就地截断 target 在面板内的 focusin，以及
+  // target 或 relatedTarget（即将获得焦点的元素）在面板内的 focusout。
+  // 后者覆盖「焦点从弹窗元素移入面板」：弹窗自己的 focusout 若被页面看到，
+  // 延时复查型 trap 仍会在下一拍把焦点夺回。页面自身元素之间的焦点事件
+  // 不受影响——页面 trap 对面板外的页面元素照常生效。
+  //
+  // 已知边界：window 捕获阶段且先于批注器注册的监听无法截断（同节点同
+  // 阶段按注册顺序触发；弹窗 trap 都在弹窗打开时才注册，晚于本脚本）；
+  // 原生 <dialog>.showModal() 令弹窗外元素 inert，属浏览器机制而非事件
+  // 拦截，不在护栏范围。
+  function isPanelNode(node) {
+    // shadow 形态：面板内节点作为 target/relatedTarget 被页面观察时一律
+    // 重定向为 host 元素；光 DOM 降级：面板内真实节点
+    return !!node && node.nodeType === 1 &&
+      ((mountRoot && node === shadowHost) || panel.contains(node));
+  }
+  window.addEventListener("focusin", function (ev) {
+    if (isPanelNode(ev.target)) ev.stopImmediatePropagation();
+  }, true);
+  window.addEventListener("focusout", function (ev) {
+    if (isPanelNode(ev.target) || isPanelNode(ev.relatedTarget)) {
+      ev.stopImmediatePropagation();
+    }
   }, true);
 
   modeBtn.addEventListener("click", function () {

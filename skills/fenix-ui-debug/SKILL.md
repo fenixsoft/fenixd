@@ -103,5 +103,13 @@ dashboard 端口」方案并向用户明示备用地址。
 - 上游不可达 / 返回非 200：代理回 502，注册脚本退出码 6 带自检 hint；会话文件
   已落盘，target 恢复后用户刷新即可，无需重跑脚本。
 - 会话名即目录名，须单段路径且无「.」「..」组件（脚本会校验，非法退出码 2）。
+- **hash 路由 SPA**（如 dashboard 自身 `#/projects/...`）：`--url` 的 `#` 片段
+  不进会话（注册时丢弃），wrapper 的 iframe 从默认路由起步。要直达某个视图，
+  把 `#/...` 片段拼到代理入口地址（脚本输出的 `proxy_url`）后直接打开——
+  批注器注入在代理页内，脱离 wrapper 一样可用（仅少顶栏「重载」）。批注的
+  `page` 字段不含 hash，跨视图批注靠 `anchor` + `element.text` 快照区分。
+- **宿主页弹窗的 focus trap**（antd Modal/Drawer 等）：批注器带焦点护栏，
+  弹窗打开期间面板照常可输入。原生 `<dialog>.showModal()` 令弹窗外元素
+  inert（浏览器机制），其打开期间面板不可交互。
 - 原型批注（fenix-prototype）通道不受本 skill 影响：`/proto/` 路由与
   `/api/proto/` 落盘行为不变。

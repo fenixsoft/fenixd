@@ -2,24 +2,27 @@
 //
 // UI 真相源：spec/changes/add-integration-verify/prototype/（vendor 级原型，
 // 用户已批准，锚 iv-modal/iv-modal-meta/iv-modal-vnc/iv-modal-scenarios/
-// iv-modal-logs/iv-modal-footer）。视觉遵循仓库根 DESIGN.md（theme.ts 单源
-// token、静态渲染禁动画、tabular-nums）。
+// iv-modal-footer）。视觉遵循仓库根 DESIGN.md（theme.ts 单源 token、静态渲染
+// 禁动画、tabular-nums）。
 //
 // 结构（对齐原型）：meta 条（触发来源/容器/执行车道/时长）→ VNC 实况入口卡
 // （默认收起：状态点 + 端点 + 「弹出实况窗口」，window.open 经同源反代
 // /api/playgroup/viewer/<endpoint>/ 弹独立窗口；失败/终止轮=已冻结·日志回放
-// 语义）→ 运行中轮场景进度条 → 左列集成场景清单 + 右列操作日志（playgroup
-// JSONL 尾读，等宽时间序，坏行跳过计数）→ 页脚操作（活跃轮 终止验证；
-// 失败/被终止轮 重新发起集成验证；查看完整 JSONL 日志）。
+// 语义）→ 运行中轮场景进度条 → 集成场景清单（占满弹窗宽度）→ 页脚操作
+//（活跃轮 终止验证；失败/被终止轮 重新发起集成验证；查看完整 JSONL 日志）。
 //
-// 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）+
-// getPlaygroupLogs 端点日志尾读。弹窗由用户点击手势打开（时间轴节点点击）。
+// 2026-12-11 批注会话 dashboard-spec-detail 用户指令（supersede 原型左列场景
+// 清单 + 右列操作日志的双列布局）：操作日志面板（原型的日志列锚）移除——长
+// 判词备注曾把场景行撑出列盒、被日志列遮挡；完整日志仍经页脚「查看完整
+// JSONL 日志」打开。场景行改为文字自动换行（见 IvScenarioList）。
+//
+// 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）。
+// 弹窗由用户点击手势打开（时间轴节点点击）。
 import { App, Button, Modal, Popconfirm, Progress, Space, Tag, theme, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
 import {
   getIntegrationVerifyRounds,
-  getPlaygroupLogs,
   IV_ROUND_STATUS_META,
   stopIntegrationVerifyRound,
   triggerIntegrationVerify,
@@ -27,7 +30,7 @@ import {
 import type { IvRound } from '@/services/dashboard';
 import { fmtDuration } from '@/utils/duration';
 
-// 活跃轮轮询节拍（3s：进度/日志同屏刷新，无整页刷新——spec「场景与日志同屏刷新」）
+// 活跃轮轮询节拍（3s：进度/场景判词同屏刷新，无整页刷新）
 const POLL_MS = 3000;
 
 // 端点取值 helper（code-review item 97d470cce215）：实际映射端点优先回落
@@ -50,6 +53,78 @@ function scenarioStatusMeta(kind: string, fmt: (id: string) => string): { color:
   if (kind === 'skip') return { color: 'default', label: fmt('projects.iv.scenario.status.skip') };
   if (kind === 'running') return { color: 'processing', label: fmt('projects.iv.scenario.status.running') };
   return { color: 'default', label: fmt('projects.iv.scenario.status.pending') };
+}
+
+// 场景清单（纯展示，具名导出供单测直接 SSR）：场景名 + 状态 Tag 一行，时间戳
+// 与判词备注在其下整行换行（此前的单行 CSS 省略没有宽度约束——round 28 的
+// 578/789 字备注实测排成 3895px/5323px 单行，场景名被挤到 0 宽；2026-12-11
+// 批注会话 dashboard-spec-detail 用户指令「文字自动换行、表格占满容器」）。
+// 场景判词状态：有判词取判词；无判词且序号为进行中轮进度下一位标「运行中」；
+// 其余「待执行」。
+export function IvScenarioList({
+  scenarios,
+  verdicts,
+  isActive,
+  progress,
+}: {
+  scenarios: NonNullable<IvRound['scenarios']>;
+  verdicts: NonNullable<IvRound['verdicts']>;
+  isActive: boolean;
+  progress: { done: number; total: number };
+}) {
+  const intl = useIntl();
+  const { token } = theme.useToken();
+  const verdictByNo = new Map<number, { status: string; note?: string; ts?: string }>();
+  verdicts.forEach((v, i) => {
+    verdictByNo.set(Number(v.scenario || i + 1), { status: String(v.status || 'pending'), note: v.note, ts: v.ts });
+  });
+  return (
+    <div data-proto-id="iv-modal-scenarios">
+      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+        {intl.formatMessage({ id: 'projects.iv.scenarios.title' })}
+      </div>
+      {scenarios.length === 0 && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {intl.formatMessage({ id: 'projects.iv.scenarios.empty' })}
+        </Typography.Text>
+      )}
+      {scenarios.map((s, i) => {
+        const no = Number(s.id || i + 1);
+        const v = verdictByNo.get(no);
+        let kind = v?.status || 'pending';
+        if (!v && isActive && no === (progress.done || 0) + 1) kind = 'running';
+        const meta = scenarioStatusMeta(kind, (id) => intl.formatMessage({ id }));
+        return (
+          <div key={no} style={{ padding: '7px 0', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+              <Typography.Text style={{ fontSize: 13, minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {no}. {s.name}
+              </Typography.Text>
+              <Tag color={meta.color} style={{ fontSize: 12, marginInlineEnd: 0, flexShrink: 0 }}>{meta.label}</Tag>
+            </div>
+            {v?.ts || v?.note ? (
+              <div className="tnum" style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '2px 10px', marginTop: 2 }}>
+                {v?.ts && (
+                  <span style={{ fontSize: 11, color: token.colorTextTertiary, whiteSpace: 'nowrap' }}>{v.ts}</span>
+                )}
+                {v?.note && (
+                  <span
+                    style={{
+                      fontSize: 12, flex: '1 1 320px', minWidth: 0,
+                      whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+                      color: v.status === 'fail' ? token.colorError : token.colorTextSecondary,
+                    }}
+                  >
+                    {v.note}
+                  </span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function RoundStatusTag({ status }: { status: string }) {
@@ -199,7 +274,6 @@ export default function IntegrationVerifyModal({
   const { token } = theme.useToken();
   const { message } = App.useApp();
   const [data, setData] = useState<IvRound | null>(null);
-  const [logs, setLogs] = useState<{ entries: Array<Record<string, unknown>>; skipped: number }>({ entries: [], skipped: 0 });
   const [stopping, setStopping] = useState(false);
   const [retriggering, setRetriggering] = useState(false);
 
@@ -208,9 +282,9 @@ export default function IntegrationVerifyModal({
   // 请求序号守卫（对齐 QualityTab loadSeqRef / RegressionTab / ArchitectureTab
   // seqRef，code-review item 8b3682f17539）：load 打开时与 handleStop 后直调、
   // interval 又每 3s 触发一次，请求耗时超过一个节拍时两轮 load 重叠，较早
-  // 发起但较晚返回的响应会把较新的轮次状态/场景判词/日志覆盖回旧值（终态
-  // 被旧帧改回 running 后 interval 重新恢复拉取）。入口取号，setData/setLogs
-  // 前复核仍是最新一次，过期响应丢弃。
+  // 发起但较晚返回的响应会把较新的轮次状态/场景判词覆盖回旧值（终态被旧帧
+  // 改回 running 后 interval 重新恢复拉取）。入口取号，setData 前复核仍是
+  // 最新一次，过期响应丢弃。
   const loadSeqRef = useRef(0);
   // 在飞去重计数（对齐 RegressionTab/ArchitectureTab 计数器口径）：上一轮
   // load 未落定时 interval 跳过本轮 tick，避免在飞请求随 3s 节拍堆积（seq
@@ -227,19 +301,7 @@ export default function IntegrationVerifyModal({
     try {
       const resp = await getIntegrationVerifyRounds(project, spec);
       if (seq !== loadSeqRef.current) return; // 过期响应丢弃（陈旧覆盖防护）
-      const cur = resp.rounds.find((r) => r.round === roundNo) || null;
-      setData(cur);
-      const endpoint = cur?.endpoint || '';
-      if (endpoint) {
-        try {
-          const lg = await getPlaygroupLogs(endpoint);
-          if (seq !== loadSeqRef.current) return;
-          setLogs({ entries: lg.entries as Array<Record<string, unknown>>, skipped: lg.skipped });
-        } catch {
-          if (seq !== loadSeqRef.current) return;
-          setLogs({ entries: [], skipped: 0 });
-        }
-      }
+      setData(resp.rounds.find((r) => r.round === roundNo) || null);
     } catch {
       // 轮询失败静默保留上次快照（网络抖动不打断弹窗）
     } finally {
@@ -250,15 +312,14 @@ export default function IntegrationVerifyModal({
   // 跨轮次切换清态（code-review item 69ed161def70，口径同 ArchitectureTab
   // b015dc9cde42 / CodeFixProgressCard 1d0b747da6b2）：弹窗随 detail.tsx 常驻
   // 挂载（仅 open/round 受控），data 只在 load 响应里写入——先后打开不同轮次
-  // 时上一轮终态/日志快照滞留到新轮首拉返回（标题写新轮次却挂旧轮状态 Tag、
+  // 时上一轮终态快照滞留到新轮首拉返回（标题写新轮次却挂旧轮状态 Tag、
   // 误显终止/重新发起按钮），新轮首拉持续失败时（catch 静默保留快照）旧帧
-  // 无限期滞留。对 roundNo 专门 effect 清空 data/logs，回落 running 缺省形态
+  // 无限期滞留。对 roundNo 专门 effect 清空 data，回落 running 缺省形态
   // 直至新轮数据到达。声明序在轮询 effect 之前：roundNo 变化时清空先于新
   // 轮询首拉执行，不会误清新轮刚取到的快照；同一轮次重开不消态（快照归属
   // 轮次未变，轮询 effect 因 open 变化重启即刷新）。
   useEffect(() => {
     setData(null);
-    setLogs({ entries: [], skipped: 0 });
   }, [roundNo]);
 
   // 轮询定时器句柄（终态停表 effect 据此清表，见下方）
@@ -311,10 +372,6 @@ export default function IntegrationVerifyModal({
   const isFrozen = status !== 'queued' && status !== 'running';
   const scenarios = data?.scenarios || [];
   const verdicts = data?.verdicts || [];
-  const verdictByNo = new Map<number, { status: string; note?: string; ts?: string }>();
-  verdicts.forEach((v, i) => {
-    verdictByNo.set(Number(v.scenario || i + 1), { status: String(v.status || 'pending'), note: v.note, ts: v.ts });
-  });
   const progress = data?.progress || { done: 0, total: scenarios.length || 0 };
   const dur = data?.duration_seconds ?? null;
   const infraFailed = status === 'failed' && data?.failure_kind === 'infra';
@@ -485,85 +542,13 @@ export default function IntegrationVerifyModal({
             />
           </div>
         )}
-        {/* 左列场景清单 + 右列操作日志（iv-modal-scenarios / iv-modal-logs） */}
-        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-          <div style={{ flex: '0 0 56%', minWidth: 0 }} data-proto-id="iv-modal-scenarios">
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-              {intl.formatMessage({ id: 'projects.iv.scenarios.title' })}
-            </div>
-            {scenarios.length === 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {intl.formatMessage({ id: 'projects.iv.scenarios.empty' })}
-              </Typography.Text>
-            )}
-            {scenarios.map((s, i) => {
-              const no = Number(s.id || i + 1);
-              const v = verdictByNo.get(no);
-              let kind = v?.status || 'pending';
-              if (!v && isActive && no === (progress.done || 0) + 1) kind = 'running';
-              const meta = scenarioStatusMeta(kind, (id) => intl.formatMessage({ id }));
-              return (
-                <div
-                  key={no}
-                  style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    gap: 8, padding: '7px 0', borderBottom: `1px solid ${token.colorBorderSecondary}`,
-                  }}
-                >
-                  <Typography.Text style={{ fontSize: 13 }} ellipsis={{ tooltip: s.name }}>
-                    {no}. {s.name}
-                  </Typography.Text>
-                  <Space size={6}>
-                    {v?.ts && <span className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary }}>{v.ts}</span>}
-                    {v?.note && (
-                      <Typography.Text
-                        type={v.status === 'fail' ? 'danger' : 'secondary'}
-                        style={{ fontSize: 11 }}
-                        ellipsis={{ tooltip: v.note }}
-                      >
-                        {v.note}
-                      </Typography.Text>
-                    )}
-                    <Tag color={meta.color} style={{ fontSize: 12, marginInlineEnd: 0 }}>{meta.label}</Tag>
-                  </Space>
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }} data-proto-id="iv-modal-logs">
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-              {intl.formatMessage({ id: 'projects.iv.logs.title' })}
-            </div>
-            <div
-              className="tnum"
-              style={{
-                background: token.colorBgLayout, border: `1px solid ${token.colorBorderSecondary}`,
-                borderRadius: 4, padding: '10px 12px', fontFamily: 'monospace',
-                fontSize: 11, lineHeight: 1.8, maxHeight: 240, overflowY: 'auto',
-              }}
-            >
-              {logs.entries.length === 0 && (
-                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                  {intl.formatMessage({ id: 'projects.iv.logs.empty' })}
-                </Typography.Text>
-              )}
-              {/* 倒序载荷转正序展示（时间序，对齐原型）；字段白名单摘要渲染 */}
-              {[...logs.entries].reverse().map((e, i) => (
-                <div key={i} style={{ wordBreak: 'break-all' }}>
-                  <span style={{ color: token.colorTextTertiary }}>{String(e.ts || '')}  </span>
-                  <span style={{ fontWeight: 600 }}>{String(e.command || '')} {String(e.args || '')}</span>
-                  {'  '}
-                  <span>{String(e.result || e.outcome || '')}</span>
-                </div>
-              ))}
-            </div>
-            {logs.skipped > 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {intl.formatMessage({ id: 'projects.iv.logs.skipped' }, { count: logs.skipped })}
-              </Typography.Text>
-            )}
-          </div>
-        </div>
+        {/* 场景清单（iv-modal-scenarios）：占满弹窗宽度，文字自动换行 */}
+        <IvScenarioList
+          scenarios={scenarios}
+          verdicts={verdicts}
+          isActive={isActive}
+          progress={progress}
+        />
       </div>
     </Modal>
   );

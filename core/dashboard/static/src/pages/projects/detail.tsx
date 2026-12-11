@@ -1504,23 +1504,9 @@ export default function SpecDetailPage() {
               </Tag>
             </Tooltip>
           )}
-          {/* done/pushed/integrating SPEC 头部「触发集成验证」按钮（add-integration-
-              verify 4.3）：确认弹层说明追加轮语义（新容器工位追加一轮/不影响既有
-              done 结论/容器用后即毁，prototype 锚 iv-trigger-verify Popover 语义）；
-              未安装 playgroup 时点击给出未安装提示（后端 200+installed:false） */}
-          {(detail?.status === 'done' || detail?.status === 'pushed' || detail?.status === 'integrating') && (
-            <Popconfirm
-              title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
-              description={intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
-              okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
-              cancelText={intl.formatMessage({ id: 'common.cancel' })}
-              onConfirm={handleIvTrigger}
-            >
-              <Button type="primary" size="small" loading={ivTriggering}>
-                {intl.formatMessage({ id: 'projects.detail.iv.trigger' })}
-              </Button>
-            </Popconfirm>
-          )}
+          {/* 「触发集成验证」按钮原在此头部右簇（add-integration-verify 4.3）；
+              2026-12-11 批注会话 dashboard-spec-detail 用户指令移至运行时间轴
+              右下角——见 renderTimeline 的 SpecTimeline footer 插槽 */}
           {otherSpecs.length > 0 && (
             <Dropdown trigger={['click']} placement="bottomLeft" popupRender={renderSpecSwitch} open={switchOpen} onOpenChange={setSwitchOpen}>
               <Button
@@ -1665,8 +1651,35 @@ export default function SpecDetailPage() {
   // 运行记录/打开验证报告弹窗）经回调 props 注入。空态判断留在此处。
   const renderTimeline = () => {
     const timeline = detail?.timeline || [];
+    // done/pushed/integrating SPEC「触发集成验证」（add-integration-verify
+    // 4.3）：入口在运行时间轴右下角（2026-12-11 批注会话 dashboard-spec-detail
+    // 用户指令——点击后新轮节点追加在时间轴末尾，入口紧邻其产物）；时间轴为
+    // 空的降级分支同样挂在空态之下，入口不因时间轴无数据而丢失。确认弹层
+    // 说明追加轮语义（新容器工位追加一轮/不影响既有 done 结论/容器用后
+    // 即毁）；未安装 playgroup 时点击给出未安装提示（后端 200+installed:false）
+    const ivTriggerEntry =
+      detail?.status === 'done' || detail?.status === 'pushed' || detail?.status === 'integrating' ? (
+        <Popconfirm
+          title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
+          description={intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
+          okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
+          cancelText={intl.formatMessage({ id: 'common.cancel' })}
+          onConfirm={handleIvTrigger}
+        >
+          <Button type="primary" size="small" loading={ivTriggering}>
+            {intl.formatMessage({ id: 'projects.detail.iv.trigger' })}
+          </Button>
+        </Popconfirm>
+      ) : null;
     if (!timeline.length) {
-      return <Empty description={intl.formatMessage({ id: 'projects.detail.empty.noRunTimeline' })} />;
+      return (
+        <>
+          <Empty description={intl.formatMessage({ id: 'projects.detail.empty.noRunTimeline' })} />
+          {ivTriggerEntry ? (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>{ivTriggerEntry}</div>
+          ) : null}
+        </>
+      );
     }
     return (
       <SpecTimeline
@@ -1679,6 +1692,7 @@ export default function SpecDetailPage() {
         onViewRecord={(runId, harness) => setRecordRun({ runId, harness })}
         onOpenVerificationReport={() => openDocModal('verification')}
         onOpenIntegrationVerify={(item) => { setIvRound({ ...item, round: item.round ?? 0 }); setIvOpen(true); }}
+        footer={ivTriggerEntry}
       />
     );
   };
