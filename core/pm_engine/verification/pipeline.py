@@ -5532,6 +5532,7 @@ def _record_repair_claim(pipeline, spec_name: str, *, rejected: bool,
                 # 封顶后不置旗标（不再发放豁免额度，超上限恢复既有 hard cap
                 # 冻结），摘要留痕仍随同一次原子写落盘（硬上限冻结告警
                 # evidence 的具名 STATE 取数源，MUST NOT 因封顶丢摘要）。
+                # [fenix-ignore:3b67cfc130a9] 两落点组合语义相反（本侧无条件摘要写+条件增补旗标 vs judge_gate 全有全无门写+双字段原子），单字段公开原语无法机械统一、强拆会重开既有单临界区 CAS 已封窗口，私有契约已在下方注释声明，留待结构专项
                 found = sm._apply_updates_entry(
                     specs, spec_name, updates, applied
                 )
