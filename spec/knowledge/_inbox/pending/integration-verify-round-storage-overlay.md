@@ -54,6 +54,17 @@ PoC 与真机轮次验证替代方案。同期用户追问「为什么没在用 
   None）与 `phase_at`（`creating`/`agent` 进入时刻），`phase_at.agent −
   phase_at.creating` 即轮次启动耗时。
 
+- **详情 ETag 必须覆盖本 SPEC 的集成验证台账**：`/api/specs/<spec>` 的签名
+  `spec_detail_signature` 现并入 `.fenix/iv/<spec>/` 文件树（仅本 spec）。此前签名不含台账，
+  watcher 虽对台账变化广播 refresh，页面带旧 ETag 重拉恒 304，时间轴停在旧 phase——
+  工位就绪后内嵌 VNC 迟迟不出（Playwright 实测：refresh 每 2s 到达，240s 内重拉全是 304）。
+- **用户终止让位于会话失败判定**：终止已请求（`_stop_requested`）时会话被收割返回的
+  `outcome=error` 不再记「agent 会话调用失败」，而由 `_do_stop` 落 stopped。
+- **UI 实测口径**（2026-12-11，SPEC evo-code-fix-wave-precommit-gate 第 30–33 轮）：点击
+  「触发集成验证」→ 工位就绪（台账 `phase_at.agent`）11.3–13.8s；→ 时间轴内嵌 VNC 显示
+  Windows 桌面 14.6–15.9s（修复后），其中时间轴刷新 ~0.7–0.9s、noVNC 握手与首帧 ~1.0–1.2s。
+  dashboard 为 hash 路由，自动化须走 `/#/projects/<project>/<spec>`。
+
 ## 证据
 
 - round 28 台账：`.fenix/iv/evo-code-fix-wave-precommit-gate/28.json`；采样原始
@@ -75,3 +86,6 @@ PoC 与真机轮次验证替代方案。同期用户追问「为什么没在用 
   `playgroup/cli.py`（`gold` 子命令、overlay create/destroy/prune、串行锁、IO
   预检、`describe --shallow`、并行探测）、`compose/iv-round.yml`、`Dockerfile.bake`。
 - 计划：`docs/superpowers/plans/2026-12-11-playgroup-overlay-round-storage.md`。
+- UI 计时原始数据：fenixd-playgroup `.history/iv-ui-timing/`（`REPORT.md`、`run{1..4}-result.json`、
+  各里程碑截图、`ui_timing.py` / `ui_timing2.py`）。
+- 修复提交：fenixd `4e1465866`（ETag 覆盖 IV 台账）、`267ad043e`（终止竞态）。
