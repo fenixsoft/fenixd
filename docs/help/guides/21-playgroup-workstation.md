@@ -42,6 +42,14 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 | `describe --json` | 探测：manifest + 端点健康活性 | `python3 -m playgroup describe --json` |
 | `exec <端点> -- <命令>` | SSH/PowerShell 文本通道（无截图） | `python3 -m playgroup exec win11 -- hostname` |
 | `drive <端点> -- <工具> [k=v ...]` | MCP over SSH 结构化通道（桌面状态、点击等） | `python3 -m playgroup drive win11 -- get_desktop_state` |
+| `push <端点> --local <宿主文件> --remote <路径>` | 文件投递（SFTP + sha256 校验） | `python3 -m playgroup push win11 --local ./repo.tar --remote C:/iv/repo.tar` |
+| `kit install <端点>` | 工位 Python 运行时幂等离线安装（Python embeddable + pytest 等） | `python3 -m playgroup kit install win11`（之后用 `C:/playgroup/py/python.exe`） |
+| `run-visible <端点> --script <宿主 .ps1>` | 工位桌面可见窗口执行脚本，同步返回输出与退出码 | `python3 -m playgroup run-visible win11 --script ./step.ps1` |
+
+`push` / `kit` / `run-visible` 需要较新版本的 fenixd-playgroup；旧版本上这些命令
+不存在时，agent 退回 `exec` 同步执行（把输出落结果文件后读取）。`run-visible`
+存在的原因：`exec` 经 Windows OpenSSH（服务）执行，其中起的进程在 Session 0，
+Dashboard 里内嵌的 VNC 桌面（交互会话）上不可见，且 SSH 会话结束即被杀。
 
 纪律约定（skill 与 agent 均遵守）：
 

@@ -31,24 +31,55 @@ CLI 消费 Windows 测试工位；未安装时**回退基线车道（win-vm skil
 ```bash
 # 文本通道（SSH/PowerShell，无截图）：exec <端点> -- <命令>
 python3 -m playgroup exec win11 -- hostname
-python3 -m playgroup exec win11 -- powershell -NoProfile -Command "Get-Process | Select-Object -First 5"
+python3 -m playgroup exec win11 -- "Get-Process | Select-Object -First 5"   # 远端宿主已是 PowerShell，直接写语句
+python3 -m playgroup exec --timeout 600 win11 -- tar -xf C:/iv/repo.tar      # --timeout 放在端点名之前
 
 # 结构化通道（MCP over SSH，默认 --text-only 无障碍树，无截图）：
 python3 -m playgroup drive win11 -- get_desktop_state
-python3 -m playgroup drive win11 -- screenshot            # 会被默认拒绝（视觉输出关闭）
+python3 -m playgroup drive win11 -- list_windows
+python3 -m playgroup drive win11 -- tools/list        # 驱动实际工具清单（2026-12-11 实测无 screenshot 类工具）
 python3 -m playgroup drive win11 -- click x=100 y=200
+
+# 文件投递（SFTP + sha256 校验）：push <端点> --local <宿主文件> --remote C:/<路径>
+python3 -m playgroup push win11 --local ./repo.tar --remote C:/iv/repo.tar
+
+# 工位 Python 运行时（幂等离线安装：Python embeddable + pytest 等）：kit install <端点>
+python3 -m playgroup kit install win11                # 之后用 C:/playgroup/py/python.exe
+
+# 桌面可见执行（交互会话里弹窗运行脚本，同步返回输出与退出码）：
+python3 -m playgroup run-visible win11 --script ./step.ps1
 ```
 
 - **`--dump-dir` 留痕纪律**：需要事后核查原始 MCP 请求/响应时显式加
   `--dump-dir <目录>`（或环境变量 `PLAYGROUP_DUMP_DIR`）——按调用落盘原始
   请求响应与无障碍树原文。诊断类调用优先带上；常规操作可不带。
-- **drive 默认 `--text-only`**：无截图是缺省纪律；仅任务明确要求视觉帧时才加
-  `--allow-visual` 放行（放行会被日志记为 visual_call）。MUST NOT 顺手放行。
+- **drive 默认 `--text-only`**：无截图是缺省纪律；仅任务明确要求视觉帧且驱动
+  提供视觉类工具时才加 `--allow-visual` 放行（放行会被日志记为 visual_call）。
+  MUST NOT 顺手放行。
 - **超时**：exec/drive 默认单次 120s；长任务显式 `--timeout`。
 - **只读优先**：探测、观察类操作（describe / get_desktop_state / 只读文本命令）
   优先于变更类操作；变更类操作前先与任务目标对齐。
+- **旧版 playgroup 兼容**：`push` / `kit` / `run-visible` 不存在时（命令报
+  unrecognized），退回 exec 同步执行并把输出落结果文件后读取，如实留痕。
 - 操作留痕自动写入 `~/.fenix-playgroup/logs/<endpoint>.jsonl`（dashboard
   playgroup 面板的时间线数据源），无需手动记录。
+
+## 已知坑与标准姿势（真机实测，2026-12-11）
+
+- **`--timeout` 必须放在端点名之前**：exec/drive 的 argparse 用 REMAINDER，
+  端点名之后的参数整体透传给 ssh（`unknown option: --timeout`）。
+- **路径用正斜杠**（`C:/iv/repo.tar`）：反斜杠会被 exec 转义层吞掉。
+- **不要再嵌套 `powershell -Command "..."`**：exec 的远端宿主已是 PowerShell，
+  嵌套会剥掉内层引号。复杂 payload 用 `-EncodedCommand`（UTF-16LE base64），
+  或把脚本 `push` 成文件后 `-File` 执行。
+- **SSH 里起的进程在 Session 0，桌面/VNC 上看不到**；SSH 会话结束还会连带杀掉
+  其中起的子进程。需要观察者可见的窗口只用 `run-visible`（经计划任务落到交互
+  会话）。
+- **等待要同步、有上限**：单步在 `--timeout` 内返回；MUST NOT `-Wait`、后台
+  轮询或无上限等待。
+- **中文/UTF-8 输出**：先 `$env:PYTHONUTF8='1'`（否则中文 stdout 走 cp1252 报错）。
+- **传输保真**：用 `push`（自带 sha256 校验）；MUST NOT 自建 HTTP 服务投递或经
+  exec 内联传文件内容。
 
 ## 未安装：回退基线车道（不报错终止）
 
