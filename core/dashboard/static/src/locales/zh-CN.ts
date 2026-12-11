@@ -261,6 +261,7 @@ const zhCN = {
   'help.index.searchPlaceholder': "搜索帮助文档",
   'help.index.searchIndexBuilding': "搜索索引构建中…",
   'help.index.searchEmpty': "未找到相关内容",
+  'help.index.searchUnavailable': "搜索不可用",
   'help.index.pageToc': "本页目录",
   'help.index.prevDoc': "上一篇",
   'help.index.nextDoc': "下一篇",

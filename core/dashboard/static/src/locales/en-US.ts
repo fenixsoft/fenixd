@@ -249,6 +249,7 @@ export const enOverrides: Record<string, string> = {
   'help.index.searchPlaceholder': "Search help docs",
   'help.index.searchIndexBuilding': "Building search index…",
   'help.index.searchEmpty': "No matching content",
+  'help.index.searchUnavailable': "Search unavailable",
   'help.index.pageToc': "On this page",
   'help.index.prevDoc': "Previous",
   'help.index.nextDoc': "Next",
