@@ -82,6 +82,18 @@ GHOST_RECLAIM_LEDGER_FILENAME = "ghost_reclaim_ledger.jsonl"
 #   封顶异常形态。
 _GHOST_GIT_PROBE_BUDGET_S = 30.0
 
+# - _ILLEGAL_NAME_SKIP_LINE_SUFFIX：非法路径成分条目在聚合告警中的固定行尾
+#   文案（code-review c45bc444670c）。写侧两处（_send_ghost_reclaim_alert
+#   主清单行与 _append_ghost_reclaim_delta 增量行）与解析侧后缀（后者靠
+#   行尾后缀从在案告警文本中精确提取已列条目名做幂等去重）均由本常量单源
+#   派生——三处独立维护时任一处措辞改写即匹配恒失配，同一非法名条目的
+#   增量块逐轮重复并入在案告警（description/evidence 无界增长），正是
+#   905b7836854c 要防的形态。改措辞只改此一处；行格式「- <名>」+ 本后缀
+#   须整体保持（对齐 promotion.py TASKS_LINT_MSG_PREFIX 单源先例）。
+_ILLEGAL_NAME_SKIP_LINE_SUFFIX = (
+    "：spec 名含非法路径成分，保守跳过不清退，待人工处置"
+)
+
 # spec 名路径安全白名单（code-review bf17492bd055）：STATE.md 为人工可编辑
 # 数据源，spec_name 会被直接拼进 spec/changes/<spec_name>/ 路径；放行路径
 # 分隔符或 ``..`` 成分会令内容判定探测 changes 之外的目录（越界目录恰有
@@ -673,8 +685,11 @@ class SpecIntegrityGate:
         # 删除之间并发写者把条目置终态/冻结/锚定的翻转，在 .STATE.md.lock
         # 临界区内以删除时刻最新 entry 二次复核（remove_spec_if，与 CAS
         # 条件写同范式），豁免判据与 detect_ghost_entries 终态豁免/条件 4
-        # 框架锚定/条件 6 冻结豁免同源。worktree 探测涉及文件系统 I/O，
-        # 不入持锁谓词（_mutate_locked 纯函数约定），沿用快照侧判定。
+        # 框架锚定/条件 6 冻结豁免同源。内容复核亦入谓词（code-review
+        # 6ef9a6926698）：spec_has_content 仅数次 is_file/rglob 目录探测，
+        # 轻量到可入持锁窗口，拦得住窗口内并发物化刚写入的实质内容（30
+        # 分钟新鲜度豁免只护新注册条目）；worktree 探测链路较重（经
+        # agent_runner 替身），仍不入持锁谓词、沿用快照侧判定。
         from core.state_machine import FROZEN_FIELD, SpecStatus
         from core.alert_lifecycle import (
             DELIVERED_ADJUDICATED_TERMINAL_STATUSES as _TERMINAL,
@@ -695,6 +710,17 @@ class SpecIntegrityGate:
                 str(entry.get("implementer_run") or "").strip()
                 or str(entry.get("branch") or "").strip()
             ):
+                return False
+            # 锁内内容复核（code-review 6ef9a6926698）：物化流程不受
+            # .STATE.md.lock 约束，快照判定（detect_ghost_entries 条件 1）
+            # 与本删除之间的窗口内刚写入 proposal/tasks 等实质内容的条目
+            # 不该被清退——删除前以 spec_has_content 重查一次（零误杀取向，
+            # 谓词内不记日志：reject 已由 remove_spec_if 的 warning 承载）；
+            # 复核自身异常保守不删，且不把异常冒泡进 _mutate_locked 临界区。
+            try:
+                if spec_has_content(self._pm.project_root, name):
+                    return False
+            except Exception:
                 return False
             return True
 
@@ -865,9 +891,7 @@ class SpecIntegrityGate:
                     f"在位，冻结处置通道接管），本轮豁免清退"
                 )
             else:
-                lines.append(
-                    f"- {name}：spec 名含非法路径成分，保守跳过不清退，待人工处置"
-                )
+                lines.append(f"- {name}{_ILLEGAL_NAME_SKIP_LINE_SUFFIX}")
         detail = "\n".join(lines)
         anchored_note = (
             f"；另 {len(anchored_set)} 条框架锚定条目豁免清退（在途正常形态）"
@@ -949,14 +973,12 @@ class SpecIntegrityGate:
         # 幂等去重（code-review item 905b7836854c）：非法路径成分名条目永不
         # 清退、每轮原样进入 alertable_skipped，不去重会把内容相同的「本轮
         # 增量」块逐轮重复并入在案告警（description/evidence 无界增长）。
-        # 解析在案告警已列出的非法名条目（原清单与增量行写点措辞逐字一致：
-        # 「- <名>：spec 名含非法路径成分，保守跳过不清退，待人工处置」，
-        # 行首「- 」+ 行尾固定后缀精确提取，名字含「：」亦稳健），仅并入
-        # 真正新增条目；已清退条目已 remove_spec、不会复发，不做去重——
-        # 再次命中属真实新事件，须进告警可见面。
-        illegal_line_suffix = (
-            "：spec 名含非法路径成分，保守跳过不清退，待人工处置"
-        )
+        # 解析在案告警已列出的非法名条目（原清单与增量行写点措辞均由
+        # _ILLEGAL_NAME_SKIP_LINE_SUFFIX 单源派生、逐字一致：行首「- 」+
+        # 行尾固定后缀精确提取，名字含「：」亦稳健），仅并入真正新增条目；
+        # 已清退条目已 remove_spec、不会复发，不做去重——再次命中属真实
+        # 新事件，须进告警可见面。
+        illegal_line_suffix = _ILLEGAL_NAME_SKIP_LINE_SUFFIX
         merged_illegal_set: set = set()
         for field in ("description", "evidence"):
             for line in str(pending.get(field) or "").splitlines():
@@ -982,8 +1004,7 @@ class SpecIntegrityGate:
             for hit in reclaimed
         ]
         delta_lines.extend(
-            f"- {name}：spec 名含非法路径成分，保守跳过不清退，待人工处置"
-            for name in new_skipped
+            f"- {name}{_ILLEGAL_NAME_SKIP_LINE_SUFFIX}" for name in new_skipped
         )
         delta_text = "本轮增量（在案告警发出后新发生，与上方清单合并核对）："
         if budget_skipped:
