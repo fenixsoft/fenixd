@@ -871,7 +871,7 @@ export default function SpecTimeline({
 
           // 集成验证轮次节点（add-integration-verify 4.1）：失败节点红色磁贴
           // （urgent 描边同失败 run 语义），其余状态中性磁贴；圆点运行中蓝/
-          // 失败红/通过绿/终止橙/排队灰，点击打开轮次弹窗（用户点击手势）
+          // 失败红/通过绿/终止橙/排队蓝，点击打开轮次弹窗（用户点击手势）
           if (item.kind === 'integration-verify') {
             return {
               color: ivRoundDotColor(String(item.status || '')),
