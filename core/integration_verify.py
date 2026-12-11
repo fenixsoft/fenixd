@@ -248,7 +248,7 @@ def read_rounds(project_root, spec: str) -> list:
     for p in files:
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if not isinstance(data, dict) or not isinstance(data.get("round"), int):
             continue
@@ -265,7 +265,7 @@ def read_round(project_root, spec: str, round_no: int) -> "dict | None":
         return None
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -443,7 +443,7 @@ def read_progress_lines(project_root, spec: str, round_no: int) -> list:
             continue
         try:
             item = json.loads(stripped)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(item, dict):
             out.append(item)
@@ -600,7 +600,7 @@ def read_registry(home=None) -> "dict | None":
         return None
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -964,7 +964,7 @@ def _parse_round_result(project_root, spec: str, round_no: int) -> "dict | None"
     p = iv_dir(project_root, spec) / _RESULT_FILENAME.format(n=round_no)
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or data.get("status") not in ("passed", "failed"):
         return None
@@ -1237,7 +1237,7 @@ def _consume_signal(path: Path) -> "dict | None":
     try:
         data = json.loads(consumed.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     finally:
         try:
@@ -1289,6 +1289,7 @@ class IntegrationVerifyLane:
         self._threads: dict = {}  # (spec, round_no) -> Thread
         self._procs: dict = {}  # (spec, round_no) -> Popen（on_spawn 登记，终止收割锚）
         self._stop_requested: set = set()
+        self._prune_inflight = threading.Lock()  # prune 在飞去重：非阻塞获锁失败即在飞
 
     # ── 配置读取（点号键经 ConfigLoader 导航；扁平键直读兼容——配置形态
     # 双通道：真实 config.yaml 是嵌套 dict，测试/程序化注入可为扁平字面键；
@@ -1851,26 +1852,38 @@ class IntegrationVerifyLane:
         容器未建」窗口等残留，prune 按龄兜底清除）。best-effort：CLI 失败
         仅告警不阻断车道；--max-age
         3600s 护栏防误杀新建轮的秒龄容器。
+
+        在飞去重：已有 prune 线程未收尾时直接返回（触发路径连点不叠线程，
+        每个在飞线程至多 600s 子进程超时）。
         """
+        if not self._prune_inflight.acquire(blocking=False):
+            return  # 在飞：上一轮 prune 尚未收尾
         repo = self._repo_dir or DEFAULT_PLAYGROUP_REPO_DIR
 
         def _run() -> None:
             try:
-                proc = subprocess.run(
-                    [sys.executable, "-m", "playgroup", "prune",
-                     "--max-age", "3600"],
-                    cwd=str(repo), capture_output=True, timeout=600.0,
-                    check=False)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                self._log("warning",
-                          f"playgroup prune 失败（忽略）: {type(e).__name__}: {e}")
-                return
-            tail = (proc.stdout or b"").decode(
-                "utf-8", errors="replace").strip()[-200:]
-            level = "info" if proc.returncode == 0 else "warning"
-            self._log(level, f"playgroup prune rc={proc.returncode}: {tail}")
+                try:
+                    proc = subprocess.run(
+                        [sys.executable, "-m", "playgroup", "prune",
+                         "--max-age", "3600"],
+                        cwd=str(repo), capture_output=True, timeout=600.0,
+                        check=False)
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    self._log("warning",
+                              f"playgroup prune 失败（忽略）: {type(e).__name__}: {e}")
+                    return
+                tail = (proc.stdout or b"").decode(
+                    "utf-8", errors="replace").strip()[-200:]
+                level = "info" if proc.returncode == 0 else "warning"
+                self._log(level, f"playgroup prune rc={proc.returncode}: {tail}")
+            finally:
+                self._prune_inflight.release()  # 收尾放行下一次 prune
 
-        threading.Thread(target=_run, daemon=True, name="iv-prune").start()
+        try:
+            threading.Thread(target=_run, daemon=True, name="iv-prune").start()
+        except BaseException:
+            self._prune_inflight.release()  # 线程未起成也放行下一次 prune
+            raise
 
     def _fire_terminal(self, record: dict) -> None:
         hook = get_terminal_hook()
