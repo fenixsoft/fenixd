@@ -545,6 +545,28 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
                 f"（按基线不可用降级保守，本轮不产出违规）: {e}",
             )
             removed_items = []
+        # 元素形态归一（code-review item 5a5e3c60187e）：上方 try 只拦
+        # check_declaration_shrinkage 的抛错，返回元素本身非 dict 或缺 path
+        # 键的契约漂移不被拦截——并入 violations 后凭据核销（v["path"] 下标，
+        # 查询异常留痕 f-string 亦引用）与 violations.sort(key=v["path"]) 会
+        # KeyError/TypeError 冲出守卫，与本函数对 entries/typed 的元素级
+        # 防御口径（afa1903eff78 等）不一致。比照同款「漂移即过滤 + WARNING
+        # 留痕」：过滤非 dict 或缺 path 的条目后再并入，正常元素原样通过，
+        # 凭据核销与 sort 行为不变。
+        _bad_removed = [
+            v for v in removed_items
+            if not isinstance(v, dict) or not v.get("path")
+        ]
+        if _bad_removed:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"收缩防护判定结果含形态漂移条目 {_bad_removed!r}"
+                f"（spec '{spec_name}'，疑似上游契约漂移，过滤后继续）",
+            )
+            removed_items = [
+                v for v in removed_items
+                if isinstance(v, dict) and v.get("path")
+            ]
         if removed_items:
             pipeline._context.logger.warning(
                 "pm_engine",
