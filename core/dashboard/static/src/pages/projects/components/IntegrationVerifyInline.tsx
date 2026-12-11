@@ -11,6 +11,7 @@
 import { Button, Spin, Tag, Typography, theme } from 'antd';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useIntl } from '@umijs/max';
+import { ivViewerUrl } from './ivViewerUrl';
 
 export default function IntegrationVerifyInline({
   endpoint,
@@ -60,11 +61,8 @@ export default function IntegrationVerifyInline({
 
   const openPopup = () => {
     if (!endpoint) return;
-    window.open(
-      `/api/playgroup/viewer/${encodeURIComponent(endpoint)}/`,
-      'ivvnc',
-      'width=960,height=620',
-    );
+    // 嵌入态感知（dsh 同源反代前缀 + 固定 WebSocket 升级路由），见 ivViewerUrl.ts
+    window.open(ivViewerUrl(endpoint), 'ivvnc', 'width=960,height=620');
   };
 
   return (
@@ -90,7 +88,7 @@ export default function IntegrationVerifyInline({
             <iframe
               key={`${endpoint}-${tick}`}
               title={`iv-vnc-${spec}-${roundNo}`}
-              src={`/api/playgroup/viewer/${encodeURIComponent(endpoint)}/`}
+              src={ivViewerUrl(endpoint)}
               onLoad={handleFrameLoad}
               style={{
                 display: 'block',
