@@ -906,6 +906,20 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
     默认 --text-only、--allow-visual 显式放行、dump-dir 留痕、单次 120s
     缺省超时）；场景逐项产出 pass/fail 判词并追加实时判词流，收尾写
     result.json。
+
+    2026-12-11 修订（round 28/34 实证：冒烟轮 agent 阶段 25–40 分钟，真正的
+    验证内容不足 1 分钟）——投递、运行时、可见执行各走一条产品化命令，
+    并把三类已实证的陷阱写成禁止条款：
+
+    - 文件投递与 Python 运行时走 push / kit：此前 agent 每轮自建宿主 HTTP
+      服务、从公网下载 embed 与 wheels，并在引号与依赖缺失上反复试错。
+    - 桌面可见执行只走 run-visible：旧配方的 `exec … Start-Process` 经
+      Windows OpenSSH（服务，Session 0）起的进程不在交互桌面（Session 1）
+      上，VNC 观察者看不到，且 SSH 会话结束即被杀（探针工位实测）；agent
+      为绕开它发明的 `-NoExit` + `-Wait` 每步等满超时、后台轮询死等已被
+      杀死的进程（round 34 仅死等就 21 分钟）。
+    - 车道对 playgroup 新命令保持零硬依赖：命令不存在时提示词要求退回
+      exec 同步执行并如实留痕，旧版 playgroup 上轮次仍可完成。
     """
     spec = record.get("spec")
     n = record.get("round")
@@ -916,11 +930,18 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
     return f"""你是集成验证执行 agent。本轮在一个独占的 Windows 工位容器上逐项执行集成场景并留痕。
 
 ## 工位
-- 端点：{endpoint}
-- CLI 消费面（在 /root/fenixd-playgroup 下执行）：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道）、`python3 -m playgroup drive {endpoint} -- <操作>`（结构化通道）。
-- 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s，长任务显式 --timeout。
-- 可观察性（用户在 VNC 上观看本轮执行）：关键执行步骤（交付物落盘、脚本/测试运行等实质性动作）优先以**可见 PowerShell 窗口**执行——`exec <endpoint> -- powershell -Command "Start-Process powershell -ArgumentList '-NoExit','-Command','<实际命令>'"`，让观察者在桌面看到窗口与输出；纯探测/只读检查可走后台静默方式。窗口内命令完成后可自行关闭（观察者看到的是过程，不依赖窗口存留）。
-- 只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 端点：{endpoint}（裸 Windows：无 Python/git）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前）
+  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）。仓库内容先在宿主 `git archive` 成 tar 再 push，工位侧 `tar -xf`。
+  - Python 运行时：`python3 -m playgroup kit install {endpoint}`（幂等，约 1 分钟），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
+  - 桌面可见执行：`python3 -m playgroup run-visible {endpoint} --script <宿主 .ps1>`——在工位桌面弹出窗口运行脚本，并同步返回输出与退出码。场景的关键步骤（冒烟脚本、测试运行）优先用它，观察者可在 VNC 看到过程；探测与只读检查用 exec。
+  - 上述命令不存在时（playgroup 版本较旧）退回 exec 同步执行并如实留痕。
+- 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s。
+- MUST NOT：
+  - 自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时（push 与 kit 已覆盖）；
+  - 用 `Start-Process` 拉窗口——SSH 里起的进程在 Session 0，VNC 桌面上不可见，且 SSH 会话结束即被杀；可见窗口只用 run-visible；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回，否则判失败并记录原因。
 
 ## 集成场景清单（按序逐项执行；单场景失败重试至多 {SCENARIO_RETRY_LIMIT} 次，仍失败即判 fail 并记录失败原因）
 {chr(10).join(lines) if lines else "- （本轮无声明场景：对 SPEC 交付物做冒烟验证）"}
@@ -928,6 +949,7 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
 ## 判词回写契约（MUST 遵守）
 1. 每完成一个场景（无论 pass/fail），立即向 {progress_path} 追加一行 JSON：
    {{"scenario": <序号>, "name": "<场景名>", "status": "pass|fail|skip", "note": "<判词摘要/失败原因>", "ts": "<UTC ISO8601>"}}
+   `ts` 取实际时钟（`date -u +%Y-%m-%dT%H:%M:%SZ`），不要估算。
 2. 全部场景完成后，向 {result_path} 写入 JSON：
    {{"status": "passed|failed", "summary": "<轮次总结>", "scenarios": [{{"scenario": <序号>, "status": "pass|fail|skip", "note": "..."}}]}}
    存在任一 fail 判词 → status 必须为 failed。
