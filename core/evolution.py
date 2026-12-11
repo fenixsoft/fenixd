@@ -504,12 +504,18 @@ def advance_watermark(project_root, project: str, snapshot_at: str, run_id: str)
     def _do() -> None:
         current: Dict[str, dict] = {}
         # code-review item d580a40d6824：锁内读取同 read_watermarks 口径经
-        # _path_access_error 三态探测——不可访问时 WARNING 留痕后按空水位容
-        # 错推进（裸 is_file() 会把权限异常静默吞成「无既有水位」，写回时抹
-        # 掉其他项目条目）；「不存在」路径行为不变。
+        # _path_access_error 三态探测（裸 is_file() 会把权限异常静默吞成
+        # 「无既有水位」）；「不存在」路径行为不变。stat 不可访问（item
+        # 2e85e6f645c2）与可 stat 但不可读（e3e14d958b9c）同口径放弃推进：
+        # 空水位容错推进会把只含本项目的 current 整体写回，抹掉其他项目的
+        # 水位（正是 d580a40d6824 要防的形态）。
         acc_err = _path_access_error(path)
         if acc_err is not None:
-            _logger.warning("evolution: 水位 state.json 不可访问，按空水位容错推进: %s: %s", path, acc_err)
+            _logger.warning(
+                "evolution: 水位 state.json 不可访问，放弃本次水位推进（不写回）: %s: %s",
+                path, acc_err,
+            )
+            return
         elif path.is_file():
             try:
                 # errors="replace"：坏字节降级为替换符、由 json.loads 判失败走
@@ -2375,6 +2381,11 @@ def accept_item(
     （如 STATE 读取故障、冲突窗口）消失后重试即成；无 spec 内容/名非法类
     重试仍会再置 draft_failed 并带回同因错误，语义自洽。
 
+    带 ``residue`` 归属标记的条目重试被硬门拒绝（code-review item
+    82ce54a5044a）：标记即归属未核实（81177d6a2495 在途窗口形态 /
+    afe111a45d02 清理失败残留），机械重试必换 -<id6> 后缀立项、产出同内容
+    双份在途 SPEC——重试直接返回错误，须先人工核对归属并清除标记后方可重入。
+
     顺序固定：前置状态校验（含草稿目录路径越界校验，code-review item
     b702f0107c52 将其前置到名消解之前）→ resolve_spec_name → 复制到
     spec/changes → 仅 add 该目录并提交 → add_spec(drafted, priority=5[,
@@ -2453,6 +2464,25 @@ def accept_item(
                 "status": rec.get("status"),
                 "spec_name": rec.get("spec_name"),
                 "error": None,
+            }
+        # code-review item 82ce54a5044a：residue 归属标记条目的重试硬门，在
+        # resolve_spec_name / 复制 / 注册等机械动作之前生效。带标记条目重试
+        # 时原名必因目录在途判冲突，机械换出 -<id6> 后缀候选后照常复制提交
+        # 注册——恰好产出 81177d6a2495 告警明言要防的同内容双份在途 SPEC；
+        # 归属安全不能只依赖人工读到告警后自觉不重试，重试直接拒绝。
+        if rec.get("residue"):
+            err = (
+                f"条目 {item_id_} 带残留归属标记"
+                f"（spec/changes/{rec.get('spec_name')} 归属未核实），重试已拒绝："
+                "请先人工核对该名在 STATE 与 spec/changes 的归属，处理残留并"
+                "清除 residue 标记后方可重试"
+            )
+            _logger.warning("evolution: %s", err)
+            return {
+                "ok": False,
+                "status": rec.get("status"),
+                "spec_name": rec.get("spec_name"),
+                "error": err,
             }
 
         spec = rec.get("spec") if isinstance(rec.get("spec"), dict) else None

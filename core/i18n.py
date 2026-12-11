@@ -23,6 +23,8 @@ Dashboard API 展示型字符串与 CLI 人读提示**共用**的 zh/en 双语�
 
 from __future__ import annotations
 
+import math
+
 # 值域白名单（cli-message-i18n / backend-message-i18n：zh/en 两档，白名单外
 # 一律回退 zh）。
 VALID_LOCALES = ("zh", "en")
@@ -533,6 +535,12 @@ def resolve_locale(accept_language: str | None) -> str:
                     q = float(param[2:])
                 except ValueError:
                     q = 0.0
+                else:
+                    if not math.isfinite(q):
+                        # nan/inf 等非有限 q（code-review 48673a24959a）：与
+                        # ValueError 同口径置 0.0，否则 NaN 比较恒 False 会
+                        # 绕过下方 q<=0 拒绝分支。
+                        q = 0.0
         if tag:
             if q <= 0:
                 # q=0 表「不可接受」（RFC 7231 内容协商语义，code-review

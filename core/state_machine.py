@@ -188,13 +188,20 @@ def parse_utc(value) -> Optional[datetime]:
     「时间换算工具后端单点实现」），解析漂移收敛单点。
     """
     if isinstance(value, datetime):
-        if not value.tzinfo:
-            # naive → 本地 aware（astimezone 的 naive 语义：视作系统本地时区），
-            # 对齐 timelib 唯一 naive 策略——原 replace(tzinfo=utc) 是未登记的
-            # 第二种 naive 解读，违反 timelib「任何模块 MUST NOT 自行实现第二
-            # 种 naive 解读」约定（code-review item 20911e4fdb9d）。
-            value = value.astimezone()
-        return value.astimezone(timezone.utc)
+        try:
+            if not value.tzinfo:
+                # naive → 本地 aware（astimezone 的 naive 语义：视作系统本地时区），
+                # 对齐 timelib 唯一 naive 策略——原 replace(tzinfo=utc) 是未登记的
+                # 第二种 naive 解读，违反 timelib「任何模块 MUST NOT 自行实现第二
+                # 种 naive 解读」约定（code-review item 20911e4fdb9d）。
+                value = value.astimezone()
+            return value.astimezone(timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            # 极端日期折算越界兜底（code-review item 1b1adbc62c7a）：naive 贴近
+            # datetime.min 的本地折算、aware 带偏移贴近 datetime.min/max 的折 UTC
+            # 均可能 OverflowError（OSError/ValueError 一并兜住极端时区库路径），
+            # 与解析失败同口径返回 None，兑现 docstring「绝不抛异常」契约。
+            return None
     dt = parse_ts(value)
     return dt.astimezone(timezone.utc) if dt is not None else None
 

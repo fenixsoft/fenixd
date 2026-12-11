@@ -165,6 +165,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       const res = await setUpdateMirror(value);
       // 回显服务端归一化值（trim/去尾斜杠），保证 Radio 命中预设
       setMirrorData((prev) => (prev ? { ...prev, mirror: res.mirror } : prev));
+      // code-review item 6574e70e916b：自定义路径保存成功后草稿须同步归一值、
+      // 归一值命中预设时须复位自定义开关——否则 Radio 恒显「自定义」、输入框
+      // 留未归一草稿，刷新后又跳回预设，与本行上方注释宣称的前后表现不符
+      setCustomDraft(res.mirror);
+      if (mirrorData?.presets.some((p) => p.url === res.mirror)) setCustomActive(false);
       message.success(intl.formatMessage({ id: 'ops.update.mirror.saved' }));
     } catch (e) {
       message.error(
@@ -177,7 +182,38 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       mirrorInFlight.current = false;
       setMirrorSaving(false);
     }
-  }, [intl, message]);
+  }, [intl, message, mirrorData]);
+
+  // 自定义镜像「保存」（code-review item 3ada7552d179）：保存前轻量校验，
+  // 非空要求 http(s) 前缀且可被 URL 解析（不过 message.warning、不发写盘请求）；
+  // 空串语义等同回退官方源，经 modal.confirm 明示后再提交（对齐 handleApply
+  // 的确认先例）
+  const saveCustomMirror = useCallback(() => {
+    const value = customDraft.trim();
+    if (value) {
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(value);
+      } catch {
+        parsed = null;
+      }
+      if (!/^https?:\/\//.test(value) || !parsed) {
+        message.warning(intl.formatMessage({ id: 'ops.update.mirror.invalidUrl' }));
+        return;
+      }
+      void applyMirror(value);
+      return;
+    }
+    modal.confirm({
+      title: intl.formatMessage({ id: 'ops.update.mirror.save' }),
+      content: intl.formatMessage({ id: 'ops.update.mirror.emptyConfirm' }),
+      okText: intl.formatMessage({ id: 'ops.update.mirror.save' }),
+      cancelText: intl.formatMessage({ id: 'common.cancel' }),
+      onOk: () => {
+        void applyMirror('');
+      },
+    });
+  }, [customDraft, applyMirror, message, modal, intl]);
 
   // 自动检查开关（update.enabled）：保存即生效，本地同步布尔驱动 Switch
   // 重入守卫（同 mirrorInFlight 口径）：antd Switch 的 loading 不禁点击，
@@ -585,7 +621,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
                   />
                   <Button
                     loading={mirrorSaving}
-                    onClick={() => void applyMirror(customDraft.trim())}
+                    onClick={saveCustomMirror}
                   >
                     {intl.formatMessage({ id: 'ops.update.mirror.save' })}
                   </Button>

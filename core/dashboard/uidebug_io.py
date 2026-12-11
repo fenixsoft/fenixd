@@ -207,10 +207,15 @@ def write_session(project_path: Path, session: str, target: str,
 
 
 def load_session(project_path: Path, session: str) -> dict | None:
-    """读取会话，返回 {"target": 规范化 URL, "entry": 相对路径}；缺失/损坏/非法一律 None。
+    """读取会话，返回 {"target": 规范化 URL, "entry": 相对路径, "entry_query": ...}。
 
-    路由侧对 None 与「会话不存在」同语义回 404（不区分文件损坏细节，
-    不把磁盘状态透给 HTTP 客户端）。旧版会话文件无 entry 字段 → 兜空串。
+    文件缺失/损坏/target 非法一律 None；entry/entry_query 非法（含字段
+    缺失）兜空串。路由侧对 None 与「会话不存在」同语义回 404（不区分
+    文件损坏细节，不把磁盘状态透给 HTTP 客户端）。entry/entry_query 的
+    兜空串与旧版无字段会话同语义：旧版会话文件本没有这两个字段，且
+    「字段缺失」与「字段非法」同经 normalize → None 不可区分，消费方
+    （路由侧）也按 .get(field, "") 兜空串读取，故一并兜住，不升级为
+    fail-closed 404（否则合法旧会话会被误杀）。
     """
     path = session_dir(project_path, session) / SESSION_FILE_NAME
     if not path.is_file():
@@ -358,7 +363,10 @@ def load_feedback(proto_dir: Path) -> tuple[list, str | None]:
     if not target.is_file():
         return [], note
     # mutate 后重读成本远低于把 entries 快照穿出锁外：迁移路径文件刚由本
-    # 函数回写，直接再读一次拿到带 id 的最终形态（也覆盖 dict 形态嵌套）
+    # 函数回写，直接再读一次拿到带 id 的最终形态（也覆盖 dict 形态嵌套）。
+    # 已知取舍：此刻重读在锁外，并发写方若恰在此窗口完成 append，返回的
+    # 列表会比 mutate 时刻多出（或少于）最新条目——GET 列表属只读展示，
+    # 且文件原子替换不会读到半截 JSON，影响可接受。
     try:
         existing = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):

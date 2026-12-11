@@ -1600,8 +1600,16 @@ def run_smoke(args: argparse.Namespace) -> int:
 
         def _gate_selfcheck(lane: str) -> None:
             ev = lane_evs[lane]
-            ev["result_gate"] = result_gate_selfcheck(
-                Path(ev["result_file_path"]))
+            try:
+                ev["result_gate"] = result_gate_selfcheck(
+                    Path(ev["result_file_path"]))
+            except Exception as e:  # noqa: BLE001 — 线程内裸异常同收敛为硬门未过
+                # daemon 线程裸异常只落 stderr，ev["result_gate"] 永不写入时
+                # 评估面 fallback 报「selfcheck 未过：None」、根因不进证据文件
+                # （code-review item 0a47833f9e3f）——按 TimeoutExpired/OSError
+                # 同款失败形态落盘
+                ev["result_gate"] = {"exit_code": None, "passed": False,
+                                     "detail": repr(e)}
 
         gate_threads = [
             threading.Thread(target=_gate_selfcheck, args=(lane,),
@@ -1765,6 +1773,13 @@ def accept_selfcheck(project_root: Path, profile: str,
             providers = [p for p in raw
                          if isinstance(p, dict) and p.get("baseurl")
                          and p.get("apikey")]
+        elif raw:
+            # providers 段为非列表真值（如手改 YAML 误写成单对象映射）时
+            # （code-review item 499536b5052e）：只报「无 baseurl+apikey 齐备
+            # 项」会让修复指引指向添加 provider 而非纠正形状——与上方 llm 键
+            # 形状非法的降级口径对齐
+            prov_error = ("llm.providers 形状非法（应为列表，实为 "
+                          f"{type(raw).__name__}）")
         if providers:
             p0 = providers[0]
             names = [str(p.get("name")) for p in providers]

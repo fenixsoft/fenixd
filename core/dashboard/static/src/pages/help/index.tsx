@@ -549,6 +549,7 @@ function sliceSections(content: string): Array<{ title: string; anchor: string; 
 }
 
 /** 建索引：拉取全部文档正文（清单已知后逐篇并发），切片 + 切词。 */
+// [fenix-ignore:3d2cdf891b3e] 无上限并发属既有设计取舍：design D2 已声明纯前端内存倒排（上方区段头注释），帮助文档规模有界且单篇失败有 try/catch 兜底不阻塞建索引，窗口化并发属超前优化
 async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> }> {
   const items = await Promise.all(
     docs.map(async (meta) => {
@@ -588,7 +589,7 @@ async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: Indexe
  *  titlebar（revise-help-page-layout 1.1）：标题栏 filters 槽位形态——280px
  *  定宽 + small 28px 档（unified-page-title-bar 形态基准），结果面板随 28px
  *  输入框收窄落点；缺省为正文头部独立行旧形态（移动端继续使用）。 */
-function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[]; onNavigate: (name: string, anchor?: string) => void; titlebar?: boolean }) {
+function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { docs: HelpDocMeta[]; docsError?: string; onNavigate: (name: string, anchor?: string) => void; titlebar?: boolean }) {
   const intl = useIntl();
   const [index, setIndex] = useState<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> } | null>(null);
   const [query, setQuery] = useState('');
@@ -677,7 +678,11 @@ function HelpSearch({ docs, onNavigate, titlebar = false }: { docs: HelpDocMeta[
           }}
           styles={{ body: { padding: '4px 8px' } }}
         >
-          {!index && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchIndexBuilding' })}</div>}
+          {/* fix d5a408839472：文档清单加载失败时 docs 为空、索引 effect 前置不满足
+              永不构建，失败态渲染「搜索不可用」终态而非永久停留「索引构建中」；
+              重试走既有清单重载入口（renderContent 的 docsError Alert），面板不另设 */}
+          {!index && !docsError && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchIndexBuilding' })}</div>}
+          {!index && docsError && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchUnavailable' })}</div>}
           {index && !hits.length && <div style={{ padding: '8px 12px', color: 'var(--ant-color-text-description)' }}>{intl.formatMessage({ id: 'help.index.searchEmpty' })}</div>}
           {index && hits.map((hit) => (
             <div key={hit.meta.name} style={{ padding: '6px 4px', borderBottom: '1px solid var(--ant-color-border-secondary)' }}>
@@ -1082,7 +1087,7 @@ export default function HelpPage() {
         </Drawer>
         {/* 站内搜索（expand-help-docs-coverage-ux 3.2，D9：搜索框置于帮助页头部） */}
         <div style={{ marginBottom: 8 }}>
-          <HelpSearch docs={docs} onNavigate={onNavigate} />
+          <HelpSearch docs={docs} docsError={docsError} onNavigate={onNavigate} />
         </div>
         <Card style={{ fontSize: 14, lineHeight: 1.65 }} styles={{ body: { padding: '12px 16px' } }}>
           {tocNode}
@@ -1124,7 +1129,7 @@ export default function HelpPage() {
         title={intl.formatMessage({ id: 'menu.help' })}
         filters={
           <>
-            <HelpSearch docs={docs} onNavigate={onNavigate} titlebar />
+            <HelpSearch docs={docs} docsError={docsError} onNavigate={onNavigate} titlebar />
             {hasDocToc ? (
               <DshIconButton
                 testId="help-toc-toggle"

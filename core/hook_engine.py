@@ -776,7 +776,12 @@ def read_hook_audit(project_root, spec: Optional[str] = None, limit: int = 20) -
                 continue
             try:
                 d = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # RecursionError 同族防线（同族先例 maintenance_ledger
+                # item 67a409b7f0db）：深嵌套手编行 json.loads 抛
+                # RecursionError（RuntimeError 系、非 JSONDecodeError 子类），
+                # 漏捕令单条畸形行冲出逐行循环、整个尾读失败，违背
+                # 「坏行跳过」读侧契约
                 continue
             if isinstance(d, dict) and (spec is None or d.get("spec") == spec):
                 out.append(d)
@@ -1342,8 +1347,14 @@ class HookEngine:
                             data = json.loads(path.read_text(encoding="utf-8"))
                             raw = data.get("hook_ids") if isinstance(data, dict) else None
                             ids = [str(x) for x in raw if x] if isinstance(raw, list) else []
-                        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-                            ids = []  # 半截/损坏标记：重建即可
+                        except (
+                            json.JSONDecodeError,
+                            UnicodeDecodeError,
+                            RecursionError,
+                            OSError,
+                        ):
+                            # 半截/损坏标记（含深嵌套行 RecursionError）：重建即可
+                            ids = []
                     hid = str(hook_id or "")
                     if hid and hid not in ids:
                         ids.append(hid)
@@ -1392,8 +1403,15 @@ class HookEngine:
         # UnicodeDecodeError（ValueError 子类）与 _mark_restart_cleanup /
         # _remove_hook_ids_from_config_files 同口径显式列出：非 UTF-8 字节的
         # 标记文件在 read_text 处抛出，按「标记损坏，跳过清扫」处理，而非穿到
-        # __init__ 通用兜底被误归因为「清扫失败」
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        # __init__ 通用兜底被误归因为「清扫失败」。RecursionError（RuntimeError
+        # 系）同口径并入：深嵌套标记 JSON 令 json.loads 递归溢出，按
+        # 「标记损坏，跳过清扫」处置
+        except (
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+            RecursionError,
+            OSError,
+        ) as e:
             self._log_warning(f"hook 清理标记损坏，跳过清扫: {e}")
             return
         if hook_ids:

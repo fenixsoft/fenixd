@@ -2214,6 +2214,15 @@ def apply_framework(ctx: ApplyContext) -> dict:
         # 收口而非失败。插件边先行，可能已在本轮完成实质更新（v0.1.7→
         # v0.1.8）；框架已最新时把整轮打成 failed（红色失败卡+无关闭钮）
         # 曾恒驻更新页。源码形态/在飞 run 两类 preflight 仍是硬失败。
+        # 接管的残留 staging 在此收口（code-review aa7e7c864dda）：本早退
+        # 先于 recovered_staging 消费点，外壳不经成功路径/fw_error 分支任一
+        # 清理通道——框架根经其他途径推进后 recover_interrupted 每轮按完整
+        # 性重复接管并注记，制品量级外壳滞留占盘。前缀防御与成功路径同款；
+        # _rmtree ignore_errors 吞错，清理失败不阻断 skipped 收口。
+        if ctx.recovered_staging is not None:
+            staging_shell = ctx.recovered_staging.parent
+            if staging_shell.name.startswith("fenixd-update-staging-"):
+                _rmtree(staging_shell)
         return {"status": "skipped", "version": local.version,
                 "detail": f"目标版本 {target} 已在本地（{local.version}），"
                           "跳过换装"}
