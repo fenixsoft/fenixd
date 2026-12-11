@@ -296,7 +296,10 @@ def _normalized_float_config(pm, key: str, default: float) -> float:
     NaN/±inf 一并拒绝（code-review item 514374e976b8，与 rollback.py
     _dispatch_rollback_backoff_seconds 同口径：消费点普遍以 ``max(下限, ·)``
     收口，而 ``max(0.0, nan)`` 返回 0.0 会把顺延窗口静默归零、inf 则使窗口
-    永不超限，均与熔断意图相反），其余非法值 WARNING 留痕回缺省。
+    永不超限，均与熔断意图相反），巨大 int 转 float 的 OverflowError 同按
+    非法值处置（code-review item c0363624663a，与 rollback.py
+    _normalized_positive_float_value 的 f785f777dac2 兜底同口径），其余
+    非法值 WARNING 留痕回缺省。
     """
     try:
         cfg = pm._get_config(key, default)
@@ -308,13 +311,24 @@ def _normalized_float_config(pm, key: str, default: float) -> float:
     if isinstance(cfg, bool):
         illegal = True
     elif isinstance(cfg, (int, float)):
-        v = float(cfg)
-        if v != v or v in (float("inf"), float("-inf")):
-            # NaN/inf 拒绝（code-review item 514374e976b8，与 rollback.py:140
-            # 的 _dispatch_rollback_backoff_seconds 判式统一口径）。
+        try:
+            v = float(cfg)
+        except (TypeError, ValueError, OverflowError):
+            # 巨大 int（合法 JSON/YAML 任意精度，如 10**400）送 float() 抛
+            # OverflowError，同按非法值处置（code-review item c0363624663a，
+            # 口径对齐 rollback.py _normalized_positive_float_value 的
+            # f785f777dac2 兜底）：否则异常逃出本归一助手，击穿「非法值
+            # WARNING 留痕回缺省」契约、其后的 NaN/inf 守卫对该形态不可达，
+            # 经 _aging_bonus（_process_queue 持锁扫描）与 merge grace 分钟/
+            # 秒读取链放大为派发轮次中断或失败分类回滚。
             illegal = True
         else:
-            return v
+            if v != v or v in (float("inf"), float("-inf")):
+                # NaN/inf 拒绝（code-review item 514374e976b8，与 rollback.py:140
+                # 的 _dispatch_rollback_backoff_seconds 判式统一口径）。
+                illegal = True
+            else:
+                return v
     else:
         try:
             v = float(str(cfg).strip())
@@ -331,7 +345,7 @@ def _normalized_float_config(pm, key: str, default: float) -> float:
         if logger is not None:
             logger.warning(
                 "pm_engine",
-                f"配置 {key} 非法（应为数值，布尔/NaN/inf/非数字均不合法）: "
+                f"配置 {key} 非法（应为数值，布尔/NaN/inf/巨大整数/非数字均不合法）: "
                 f"{cfg!r}，回退缺省 {default}",
             )
     return default
@@ -4266,8 +4280,7 @@ class QQQueueMixin:
         except (TypeError, ValueError):
             return 0
 
-    @staticmethod
-    def _parse_defer_accounting(entry: dict, now: float) -> tuple[int, float]:
+    def _parse_defer_accounting(self, entry: dict, now: float) -> tuple[int, float]:
         """顺延/WIP 等待共用记账字段的解析与缺省回填（单一落点）。
 
         code-review item ba3eca240b83：``_merge_retry_count`` /
@@ -4276,7 +4289,15 @@ class QQQueueMixin:
         三处消费方（``_defer_merge_back`` / ``_recheck_one_wip_deferred`` /
         ``_record_wip_defer_retry_failure``）不再各自复制。统一口径：
         count 缺失/非法 → 0；first_at 缺失/非法 → now（首次阻塞时刻=本次，
-        与 rollback.py 写侧缺省回填 ``int(time.time())`` 同口径）。
+        与 rollback.py 写侧缺省回填 ``int(time.time())`` 同口径）。回退分
+        两种形态：字段缺失（falsy）是正常缺省形态，静默回 now 无留痕；字段
+        损坏（脏值/类型不符/外部直写的巨型 int——合法 JSON 送 float() 抛
+        OverflowError）WARNING 留痕后回 now（code-review item
+        4a30083cd829，口径对齐 rollback._dispatch_backoffed 的
+        ba44c6896ccf 兜底）——否则异常沿 ``_defer_merge_back`` /
+        ``_record_wip_defer_retry_failure`` 等裸调用点外溢落入
+        _rollback_failed_dispatch，把「仅顺延等待、保留分支锚点」放大成
+        ready 回滚清锚点。
 
         Args:
             entry: 状态条目（调用方自行 read_one，缺条目传 ``{}``）。
@@ -4289,7 +4310,22 @@ class QQQueueMixin:
         first_at = entry.get("_merge_retry_first_at")
         try:
             first_f = float(first_at) if first_at else now
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # 字段损坏留痕（code-review item 4a30083cd829，口径对齐
+            # rollback._dispatch_backoffed 的 ba44c6896ccf 兜底）：OverflowError
+            # 兜住外部直写/损坏为巨型 int（合法 JSON）的形态，WARNING 区分
+            # 「字段缺失」（上方 falsy 静默回 now）与「字段损坏已回退」两种
+            # 形态后回 now——本方法原为 staticmethod、queue.py 又无模块级
+            # logger（既有形态为 getattr(pm, "logger", None)），故改实例方法
+            # 以取 self._pm.logger（既有调用点均为 self 直调形态，不受影响）。
+            logger = getattr(self._pm, "logger", None)
+            if logger is not None:
+                logger.warning(
+                    "pm_engine",
+                    f"spec {entry.get('name')!r} 的 _merge_retry_first_at "
+                    f"非法（{first_at!r}，{type(first_at).__name__}），"
+                    "按首次阻塞=now 回退（顺延/WIP 等待窗对该条目重置）",
+                )
             first_f = now
         return count, first_f
 
@@ -5772,7 +5808,6 @@ class QQQueueMixin:
                 spec_name,
                 merge_info,
                 branch,
-                fp=fp,
                 streak=streak,
             )
         else:
@@ -7134,3 +7169,9 @@ class QQQueueMixin:
             # _active_reviews）。
             with self._queue_lock:
                 self._reviews_dispatching.discard(spec_name)
+
+
+# 公开访问面（code-review item 6ee1e808485c）：timeline.py 跨组消费改用公开名
+# （不跨组消费下划线私有名，形态对齐 timeline.py 尾部公开访问面先例），与
+# _normalized_int_value 同一函数对象单源绑定。
+normalized_int_value = _normalized_int_value

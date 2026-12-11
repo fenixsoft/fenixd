@@ -184,6 +184,27 @@ def load_chain_state(project_root, logger=None) -> dict:
                         pass
             for key in ("admin_attempts", "arbiter_rulings"):
                 raw_val = ent.get(key)
+                # bool 显式拒绝（code-review item 8f2dd33f781f）：bool 是
+                # int 子类，仅 isinstance(raw_val, int) 判定会放行
+                # admin_attempts=true 等布尔脏值——既不置 0 也无 WARNING
+                # 留痕，读侧 int(True or 0) 折成 1、写侧在此基础上递增，
+                # 本函数「非数字脏值置 0 降级」的条目级 fail-open 契约对
+                # 布尔形态失效。对齐同仓库 rollback.py
+                # _normalized_positive_float_value、budget.py 等归一助手
+                # 显式拒布尔的既有口径。
+                if isinstance(raw_val, bool):
+                    ent[key] = 0
+                    if logger is not None:
+                        try:
+                            logger.warning(
+                                COMPONENT,
+                                f"链状态条目计数字段布尔脏值（置 0 降级，兑现"
+                                f"条目级 fail-open）: sig={k} field={key} "
+                                f"raw={raw_val!r}",
+                            )
+                        except Exception:
+                            pass
+                    continue
                 if raw_val is None or isinstance(raw_val, int):
                     continue
                 try:
@@ -479,6 +500,15 @@ class ChainQuotaStore:
                 )
             return result
 
+    def mutate(self, fn, sig: str = ""):
+        """公开变更入口（code-review item 66f8dada3762）：类外调用点
+        （EscalationChain.reap_stale_inflight 超时批量清除、mark_migration_done
+        迁移哨兵）经此走锁内读改写，不再越类直调受保护成员 _mutate——
+        后续 _mutate 改名或加前置校验时由接口签名约束发现。行为与 _mutate
+        完全一致（写失败留痕、透传 fn 返回值），_mutate 本体不动。
+        """
+        return self._mutate(fn, sig=sig)
+
     def entry(self, sig: str) -> dict:
         state = load_chain_state(self.project_root, self.logger)
         return dict(state["signatures"].get(sig) or {})
@@ -740,7 +770,7 @@ def mark_migration_done(project_root, summary: dict, logger=None) -> None:
         state["meta"]["migration_summary"] = summary
 
     quota = ChainQuotaStore(project_root, logger)
-    quota._mutate(_mark)
+    quota.mutate(_mark)
 
 
 # ── 链级派发器 ──────────────────────────────────────────────────────────
@@ -2497,7 +2527,7 @@ class EscalationChain:
                 if str(x.get("chain_id") or "") not in stale_ids
             ]
 
-        self._quota._mutate(_drop)
+        self._quota.mutate(_drop)
         for item in droppable:
             self._log(
                 "warning",
