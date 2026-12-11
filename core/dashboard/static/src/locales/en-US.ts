@@ -2376,6 +2376,7 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.infraFailed': 'Workstation not installed: this round settled as infra failure, no container created; re-trigger from the footer',
   'projects.iv.vnc.live': 'VNC Live · endpoint {endpoint}',
   'projects.iv.vnc.expand': 'Open live window',
+  'projects.iv.vnc.reload': 'Reload live view',
   'projects.iv.vnc.replayBtn': 'Open log replay',
   'projects.iv.vnc.liveHint': 'Click to open a standalone live window (embedded view is primary, popup is secondary)',
   'projects.iv.vnc.embeddedHint': 'Live view embedded · real-time Windows desktop (noVNC same-origin proxy)',
