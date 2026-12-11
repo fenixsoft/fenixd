@@ -935,7 +935,7 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
   - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
   - 桌面结构化通道：`python3 -m playgroup drive {endpoint} -- <操作>`
   - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）。仓库内容先在宿主 `git archive` 成 tar 再 push，工位侧 `tar -xf`。
-  - Python 运行时：`python3 -m playgroup kit install {endpoint}`（幂等，约 1 分钟），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
+  - Python 运行时：`python3 -m playgroup kit install {endpoint}`（幂等；首次约 10 秒，已装则约 1 秒），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
   - 桌面可见执行：`python3 -m playgroup run-visible {endpoint} --script <宿主 .ps1>`——在工位桌面弹出窗口运行脚本，并同步返回输出与退出码。场景的关键步骤（冒烟脚本、测试运行）优先用它，观察者可在 VNC 看到过程；探测与只读检查用 exec。
   - 上述命令不存在时（playgroup 版本较旧）：脚本改经 exec 同步执行；投递与运行时退回最小替代路径（宿主临时 HTTP 服务 + 工位 Invoke-WebRequest 拉取；宿主侧下载 Python embeddable 与 wheels 后投递离线安装），并在判词 note 中留痕所用替代路径。
 - 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s。
