@@ -606,6 +606,34 @@ class TestRoundExecutionAndStop:
         assert rec["operator"] == "timeout"
         assert calls["destroy"] == ["iv-demo-spec-1"]  # 超时轮容器销毁
 
+    def test_stop_reaping_running_session_is_recorded_as_stopped(self, tmp_path):
+        """用户终止杀掉在跑会话（exit 143、零判词）→ stopped（用户终止），不得记成会话失败。
+
+        实证（2026-12-11 round 31/32）：stop_round 置旗标后由 3s 看门狗收割并落账，
+        被杀会话却先一步让执行线程拿到 outcome=error（零判词）→ 抢先落 failed
+        「agent 会话调用失败」。会话失败判定必须让位于已请求的终止。
+        """
+        _write_spec_scenarios(tmp_path)
+        lane, calls = _make_lane(tmp_path)
+        stopping = threading.Event()
+
+        def _spawn(prompt, timeout):
+            stopping.wait(10)  # 会话运行中用户点终止
+            return "error"     # 会话被 SIGTERM（exit=143）且尚无任何判词
+
+        lane._spawn_fn = _spawn
+        r = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        deadline = time.time() + 5
+        while time.time() < deadline and not calls["spawn"]:
+            time.sleep(0.02)
+        assert lane.stop_round("demo-spec", r["round"], operator="user")["ok"] is True
+        stopping.set()  # 看门狗 3s 窗口内，会话先被杀返回
+        rec = _wait_terminal(tmp_path, "demo-spec", r["round"])
+        assert rec["status"] == iv.ROUND_STOPPED
+        assert rec["operator"] == "user"
+        assert rec["failure_kind"] is None
+        assert "iv-demo-spec-1" in calls["destroy"]
+
     def test_spawn_error_marks_failed(self, tmp_path):
         _write_spec_scenarios(tmp_path)
         lane, calls = _make_lane(tmp_path, spawn_fn=lambda p, t: "error")

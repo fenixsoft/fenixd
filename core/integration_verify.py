@@ -1377,6 +1377,16 @@ class IntegrationVerifyLane:
             self._do_stop(spec, round_no, operator="timeout", destroy_endpoint=endpoint)
             return
         if outcome == "error":
+            with self._lock:
+                stop_pending = (spec, round_no) in self._stop_requested
+            if stop_pending:
+                # 终止已请求而看门狗尚未落账：会话是被终止收割的（SIGTERM →
+                # exit 143、零判词），终态由 _do_stop 落 stopped，不得记成
+                # 「agent 会话调用失败」（round 31/32 实证：被杀会话先于 3s
+                # 看门狗返回，抢先落 failed）。与看门狗并发调用 _do_stop 无害：
+                # 收割与销毁幂等，finish_round 终态互斥先落者胜出。
+                self._do_stop(spec, round_no, operator="user", destroy_endpoint=endpoint)
+                return
             self._destroy_quiet(endpoint)
             rec = finish_round(self.project_root, spec, round_no, ROUND_FAILED,
                                failure_kind="agent", reason="agent 会话调用失败")
