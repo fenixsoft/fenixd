@@ -136,8 +136,14 @@ def parse_ts(value):
         if dt is None:
             return None
     if dt.tzinfo is None:
-        # naive → 本地 aware（astimezone() 的 naive 语义：视作系统本地时区）
-        dt = dt.astimezone()
+        # naive → 本地 aware（astimezone() 的 naive 语义：视作系统本地时区）。
+        # 极端 naive 日期折算可能越界（如 0001-01-01T00:00:00 在 UTC+8 机器
+        # 上越过 datetime.min 下界），与 fmt_display 的折算兜底同口径：
+        # 按解析失败处理返回 None，维持「不抛异常」契约。
+        try:
+            dt = dt.astimezone()
+        except (OverflowError, OSError, ValueError):
+            return None
     return dt
 
 
