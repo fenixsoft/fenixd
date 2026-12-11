@@ -671,7 +671,7 @@ def load_planner_scenarios(scenarios_path: Path) -> Optional[list]:
         return None
     try:
         data = json.loads(scenarios_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, list):
         return None
