@@ -1764,7 +1764,10 @@ def set_spec_priority(project_root, spec: str, priority) -> dict:
     兼容可转 int 的 str）」），从严统一会破现网可用输入；与 set_spec_budget
     （严格 int-only，预算直作闸门硬上限）/ reclassify_infra_rounds（人工
     回拨通道，同为字符串宽容）的差异为三函数 docstring 交叉声明的有意分歧，
-    非口径漂移。spec 须存在于项目 STATE.md，不存在返回 {found: False}。
+    非口径漂移。终态守卫（done/pushed → {terminal: True} 拒绝，item
+    4293bdf42cad）与 set_spec_budget/set_spec_start_after 同型对齐——同族
+    字段 setter 对终态一律只读，终态列表排序展示不构成终态可写豁免。
+    spec 须存在于项目 STATE.md，不存在返回 {found: False}。
     成功后复用 StateMachine.update_spec（flock + 原子 rename 写回），
     同时刷新 updated 时间戳，并返回写入后的 priority。
 
@@ -1772,6 +1775,9 @@ def set_spec_priority(project_root, spec: str, priority) -> dict:
         {"found": True, "ok": True, "priority": int}  — 写入成功（ok 与失败
         分支对称，路由侧以 ok 分流，缺键会把成功恒判 409，b8d68056999e）
         {"found": False}                  — spec 不在 STATE.md
+        终态（done/pushed）→ {ok: False, found: True, terminal: True,
+        priority: None, error: ...}（对齐 set_spec_budget/set_spec_start_after
+        终态守卫口径；路由侧无 terminal 分流，经 not ok 分流 409 如实拒绝）
         写入失败（前置校验后并发软删除/写入被拒）→
         {"found": True, "ok": False, "priority": None, "error": ...}
         （WARNING 留痕，STATE 零变更；路由侧按 ok 分流 409）
@@ -1793,6 +1799,20 @@ def set_spec_priority(project_root, spec: str, priority) -> dict:
     specs = parse_state(proot)
     if spec not in specs:
         return {"found": False}
+    # 终态守卫（code-review item 4293bdf42cad）：与 set_spec_budget（终态修改
+    # 预算无意义）/ set_spec_start_after（terminal:True 拒绝）同型——done/pushed
+    # 终态 spec 不再接受 priority 写入。priority 是纯排序展示值、写终态无调度
+    # 副作用，但同族字段 setter 一律把终态视为只读且无任何「终态可改」消费方，
+    # 缺此守卫属同族守卫面漂移而非有意豁免。
+    entry = specs[spec]
+    if entry.get("status") in ("done", "pushed"):
+        return {
+            "ok": False,
+            "found": True,
+            "terminal": True,
+            "priority": None,
+            "error": f"终态 spec（{entry.get('status')}）不可设置优先级",
+        }
 
     sm = _sm(proot)
     if not sm.update_spec(spec, {"priority": p}):
@@ -1871,7 +1891,9 @@ _VERIFY_PROGRESS_RUNTIME_FILES = (
 )
 
 # 重置/继续修复时清零的重试计数器（unfreeze_spec 自动清零集的超集补充：
-# judge/verify 失败轮不在其清零面）。布尔标记清 False（_judge_cap_frozen 等
+# judge/verify 失败轮不在其清零面；机器冻结来源标记与 _wip_gate_deferred 的
+# 解冻清理亦并入本集，见字典内注——code-review item db6a4b169716）。
+# 布尔标记清 False（_judge_cap_frozen 等
 # 在 parse 布尔归一清单内，读回真 False）。_verify_parallel_override 清
 # None——其契约是 int|None（降档并行度 int 写点 escalation、复位点一律
 # None，unfreeze_spec 先例亦写 None），布尔归一清单不含该字段：写 False
@@ -1925,6 +1947,18 @@ _RETRY_COUNTER_RESETS = {
     # :926/:1021 全新重派集同键复位先例）——复位是全新 episode 起点，
     # 旧计数残留会使复位后首轮失败即按 N+1/max 越限再冻结。
     "_retry_count": 0,
+    # unfreeze 清理集对齐（code-review item db6a4b169716）：机器冻结来源标记
+    # 随复位清 None（unfreeze_spec:3574-3575 同款）——裁决动词解冻不清这两键
+    # 时，用户经 freeze_spec 人工重冻结（freeze_spec 只写 status/frozen/error
+    # 不写这两键）会残留旧值，arbiter 回扫按 _frozen_source=='machine' 且
+    # _frozen_signal_type 非空把人工冻结误判为机器冻结、重投 arbiter/escalation
+    # 链。_wip_gate_deferred 同批复位 False（unfreeze_spec:3525 同款）——冻结
+    # 期间 status=blocked 使 implementing→ready 中央清除不触发，BLOCKED→READY
+    # 复位落 ready 时陈旧等待标志触发过早 merge-only 重试。写 None/False 与
+    # unfreeze_spec 清理值同型（_verify_parallel_override 清 None 先例同款）。
+    "_frozen_source": None,
+    "_frozen_signal_type": None,
+    "_wip_gate_deferred": False,
 }
 
 # force_advance 允许的目标状态（design D4：校验目标可达性，不开放任意跳转）
@@ -2317,7 +2351,15 @@ def force_advance(project_root, spec: str, target_status: str = "done", note: st
         }
     old_status = entry.get("status")
     sm = _sm(proot)
-    if not sm.update_spec(spec, {"frozen": False, "status": target_status, "error": None}):
+    # 解冻清理集对齐（code-review item db6a4b169716）：机器冻结来源标记随解冻
+    # 同批清 None（unfreeze_spec:3574-3575 同款）——残留旧值会在用户经
+    # freeze_spec 人工重冻结（freeze_spec 不写这两键）后被 arbiter 回扫按
+    # _frozen_source=='machine' 误判为机器冻结、重投 arbiter/escalation 链。
+    if not sm.update_spec(
+        spec,
+        {"frozen": False, "status": target_status, "error": None,
+         "_frozen_source": None, "_frozen_signal_type": None},
+    ):
         # 与 reset_verification 同口径（写入必留痕）：spec 在前置校验后被并发
         # 软删除/写入被拒时推进未落盘，WARNING 留痕并如实返回失败，
         # 不再拼「Transition」步骤伪装成功（对缺失 spec 行为未定义）。
@@ -2391,9 +2433,16 @@ def skip_review_gate(project_root, spec: str, note: str = "") -> dict:
             "error": "非评审器失败冻结（error 无 spec-review-incomplete 特征），跳过评审门被拒绝",
         }
     sm = _sm(proot)
+    # 解冻清理集对齐（code-review item db6a4b169716）：机器冻结来源标记随解冻
+    # 清 None（unfreeze_spec:3574-3575 同款，防人工重冻结被回扫误判为机器
+    # 冻结）；本动词 blocked→ready 直推落 ready，不命中 _apply_updates_entry
+    # 的 implementing→ready 中央清除，_wip_gate_deferred 须同批复位 False
+    # （unfreeze_spec:3525 同款，防陈旧等待标志触发过早 merge-only 重试）。
     if not sm.update_spec(spec, {
         "frozen": False, "status": "ready", "error": None,
         "reviewer_run": None, "_review_attempts": 0,
+        "_frozen_source": None, "_frozen_signal_type": None,
+        "_wip_gate_deferred": False,
     }):
         # 与 reset_verification 同口径（写入必留痕）：spec 在前置校验后被并发
         # 软删除/写入被拒时跳过评审未落盘，WARNING 留痕并如实返回失败，
@@ -2451,9 +2500,13 @@ def _exec_review_unfreeze(project_root, spec: str, note: str, marker: str, label
         return {"ok": False, "steps": [],
                 "error": f"该冻结非 {marker} 类，{label}被拒绝"}
     sm = _sm(proot)
+    # 解冻清理集对齐（code-review item db6a4b169716）：机器冻结来源标记随解冻
+    # 清 None（unfreeze_spec:3574-3575 同款）——残留旧值会在用户经 freeze_spec
+    # 人工重冻结（freeze_spec 不写这两键）后被 arbiter 回扫误判为机器冻结。
     if not sm.update_spec(spec, {
         "frozen": False, "status": "reviewing", "error": None,
         "reviewer_run": None, "_review_attempts": 0,
+        "_frozen_source": None, "_frozen_signal_type": None,
     }):
         # 与 reset_verification 同口径（写入必留痕）：spec 在前置校验后被并发
         # 软删除/写入被拒时解冻未落盘，WARNING 留痕并如实返回失败，
@@ -3387,8 +3440,15 @@ def _exec_revise_scenario_reverify(project_root, spec: str, note: str = "") -> d
                     "放弃陈旧裁决直写"
                 )
                 return False, False  # 放弃本次直改：STATE 零变更
+            # 解冻写面清机器冻结来源标记（code-review item db6a4b169716）：
+            # 步骤 6 已随 _RETRY_COUNTER_RESETS 清过，本写重申同批清理——
+            # 步骤 6 与本写之间被并发机器冻结（freeze_for_human 重写两键）时，
+            # 本写解冻不清则残留标记在用户后续人工重冻结时被回扫误判。
             found = sm._apply_updates_entry(
-                specs, spec, {"frozen": False, "status": "testing"}, applied_status)
+                specs, spec,
+                {"frozen": False, "status": "testing",
+                 "_frozen_source": None, "_frozen_signal_type": None},
+                applied_status)
             return found, found
 
         if not sm._mutate_locked(_mutate_status):
