@@ -2568,6 +2568,53 @@ class TestConditionalGet:
         assert status == 200
         assert headers["ETag"] != etag1
 
+    def test_spec_detail_iv_ledger_change_flips_etag(self, server_fx):
+        """集成验证台账变化（phase 推进 / 判词追加）→ /api/specs/<spec> 200 新 ETag。
+
+        watcher 对 .fenix/iv 变化已广播 refresh，但详情签名不含台账时条件请求恒
+        304：时间轴停在旧 phase——creating→agent 后内嵌 VNC 迟迟不出，只能等别的
+        被监听文件碰巧变化或 30s 心跳（2026-12-11 Playwright 实测：refresh 每 2s
+        到达，240s 内重拉全是 304，时间轴始终停在「容器创建中」）。
+        """
+        proot, srv = server_fx
+        iv = proot / ".fenix" / "iv" / "myspec"
+        iv.mkdir(parents=True)
+        ledger = iv / "1.json"
+        ledger.write_text(json.dumps({"round": 1, "status": "running", "phase": "creating"}),
+                          encoding="utf-8")
+        etag1 = self._etag_of(srv, "/api/specs/myspec?project=proj-a")
+        time.sleep(0.01)
+        ledger.write_text(json.dumps({"round": 1, "status": "running", "phase": "agent"}),
+                          encoding="utf-8")
+        status, headers, _ = srv.get_ex(
+            "/api/specs/myspec?project=proj-a", headers={"If-None-Match": etag1})
+        assert status == 200
+        assert headers["ETag"] != etag1
+
+        # 判词流追加（append 只改 size）同样翻签名：场景进度即时上屏
+        etag2 = headers["ETag"]
+        time.sleep(0.01)
+        progress = iv / "round-1.progress.jsonl"
+        progress.write_text('{"scenario": 1, "status": "pass"}\n', encoding="utf-8")
+        status, headers, _ = srv.get_ex(
+            "/api/specs/myspec?project=proj-a", headers={"If-None-Match": etag2})
+        assert status == 200
+        assert headers["ETag"] != etag2
+
+    def test_spec_detail_iv_ledger_of_other_spec_does_not_flip(self, server_fx):
+        """他 SPEC 的轮次台账不翻转本详情（与「仅本 spec 的 runs」同口径）。"""
+        proot, srv = server_fx
+        (proot / ".fenix" / "iv" / "myspec").mkdir(parents=True)
+        (proot / ".fenix" / "iv" / "myspec" / "1.json").write_text("{}", encoding="utf-8")
+        etag1 = self._etag_of(srv, "/api/specs/myspec?project=proj-a")
+        time.sleep(0.01)
+        other = proot / ".fenix" / "iv" / "otherspec"
+        other.mkdir(parents=True)
+        (other / "1.json").write_text("{}", encoding="utf-8")
+        status, _, _ = srv.get_ex(
+            "/api/specs/myspec?project=proj-a", headers={"If-None-Match": etag1})
+        assert status == 304
+
     def test_etag_stable_across_repeated_calls(self, server_fx):
         """同一数据状态下重复请求 ETag 稳定（签名确定性；缓存复用前提）。"""
         _, srv = server_fx

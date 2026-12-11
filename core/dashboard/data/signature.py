@@ -221,10 +221,11 @@ def spec_detail_signature(proot, spec: str) -> str:
     screenshots/quality-gates/code-review）与 <spec>.json、共享
     .fenix-run-result.json（run-result 兜底读取的两路候选之一）、回归产物
     last-run.json（full-suite 门框架侧源，与 _spec_dep_sigs 同源）、admin_alerts
-    （时间轴 admin 事件）、.fenix/logs 树（时间轴日志源）、本 spec 命名的
-    runs 产物（含归档；仅本 spec——他 spec 的新 run 不翻转本详情）、归档目录
-    中本 spec 的副本树（resolve_spec_dir 归档回退）、两级 config（时间轴
-    billing 配置依赖）。
+    （时间轴 admin 事件）、.fenix/logs 树（时间轴日志源）、本 spec 的集成验证
+    轮次台账 ``.fenix/iv/<spec>/``（时间轴 integration-verify 节点的 phase/
+    endpoint/判词源；仅本 spec）、本 spec 命名的 runs 产物（含归档；仅本
+    spec——他 spec 的新 run 不翻转本详情）、归档目录中本 spec 的副本树
+    （resolve_spec_dir 归档回退）、两级 config（时间轴 billing 配置依赖）。
     """
     from .summary import runs_by_spec_sigs
 
@@ -249,6 +250,12 @@ def spec_detail_signature(proot, spec: str) -> str:
         # 文件，非时间轴数据源——见 tree_sigs skip_dirs 注记）
         ("logs", tree_sigs(proot / ".fenix" / "logs", skip_dirs=frozenset({".idx"}))),
     ]
+    # 本 spec 的集成验证轮次台账：轮创建 / phase 推进（creating→agent）/ 判词流
+    # 追加都必须翻转签名。dashboard watcher 已对 .fenix/iv 变化广播 refresh，
+    # 但签名不含台账时条件请求恒 304，详情页拿到的新数据被 304 挡在门外——
+    # 时间轴停在旧 phase（内嵌 VNC 在工位就绪后迟迟不出，只能等别的被监听
+    # 文件碰巧变化或 30s 心跳；2026-12-11 Playwright 实测 240s 不更新）。
+    parts.append(("iv", tree_sigs(proot / ".fenix" / "iv" / spec)))
     # 本 spec 命名的 run 产物（含 archive/，_runs_by_spec_sigs 一并扫描）。
     # 签名结构契约：runs_by_spec_sigs 值恒为 (mtime_ns, size) 二元组（见
     # summary._runs_by_spec_sigs docstring），下方 s[0]/s[1] 下标依赖该形状，
