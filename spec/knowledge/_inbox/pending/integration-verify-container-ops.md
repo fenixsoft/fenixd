@@ -20,7 +20,7 @@
 - 旧形态下 Docker 29.7.1（containerd snapshotter）每次 `docker create` 都会把镜像 `VOLUME /storage` 的内容播种进新建匿名卷：读自容器 rootfs 视图 `<data-root>/rootfs/overlayfs/<容器 id>/storage/data.img`，写往 `<data-root>/volumes/<卷 id>/_data/data.img`（整块 32GiB，约 865s 的 container create 事件之前全部花在这里）。**在 `/storage` 上显式 bind mount 会抑制匿名卷与这次播种**（docker events 无 volume create，`docker run -d` 0.67s）——现行轮次工位即此形态。
 - 旧测（HDD data-root 时代，2026-12-05/06 夜）：与在跑的 Windows VM 同挤一块 HDD 时播种 7-12 分钟；迁 NVMe 后同操作 3 分钟量级（2.5-4× 提升），`Container … Creating` 停留属正常推进中。现行形态下 create 段只剩 overlay 准备（~10ms）+ compose up + Windows 引导（~16s），停留数十秒仍属正常。
 - 判真伪卡死：现行形态先看 `docker ps -a --filter name=iv-` 的容器状态与 `docker logs -t <容器>`（dockur 引导输出）；若仍在旧形态（匿名卷播种）则看最新 `volumes/<id>/_data/data.img` 增长率（增长=在拷）与 `/proc/diskstats` in_flight；`kill -USR1 <dockerd-pid>` 可取 goroutine 栈。
-- 预算链：CLI 内部 compose 2400s + SSH 600s；daemon 车道 3600s。杀进程前先核对这套预算是否真到期。
+- 预算链：CLI 侧 create 段 = 跨进程串行锁等待 900s + IO 压力预检 60s + compose 2400s + SSH 600s；daemon 车道 create 子进程超时 4200s（须 ≥ 上述之和，有哨兵测试）。杀进程前先核对这套预算是否真到期。
 
 ## dockerd 重启副作用清单
 
@@ -31,9 +31,9 @@
 ## 工位探测预算（两次翻车后定值）
 
 - 车道侧：`core/integration_verify.py PROBE_TIMEOUT_SECONDS=30`；dashboard 侧：`core/dashboard/data/playgroup.py DESCRIBE_TIMEOUT_SECONDS=30`。
-- describe 串行 tcp_probe 不可达端点各 3s（playgroup/endpoint.py:313），physical+img-verify 双不可达时 ~6s+，5s 预算必超时 → `installed:false` → 轮次 17ms 秒败（round 11/18 实证）。
+- 历史事故：describe 串行 tcp_probe 对不可达端点各等 3s，physical+img-verify 双不可达时 ~6s+，5s 预算必超时 → `installed:false` → 轮次 17ms 秒败（round 11/18 实证）。现行：CLI 深探测并行（总耗时 ≈ 单次超时），车道走 `describe --shallow` 不做探测；两侧 30s 预算保留。
 
-## slim 烘焙链（已验证可产，暂不接入车道）
+## slim 烘焙链（已验证可产；2026-12-11 起以金盘形态接入车道）
 
 - 链路：uupdump（GET get.php?id=<uuid>&pack=en-us&edition=professional&autodl=2&updates=1&cleanup=1&netfx=1&esd=1，POST 不认）→ aria2 拉 WU 分片 → convert 出 4.1GB 官方 ISO → lean11 v0.3.0 `--mode lean`（保 servicing，OpenSSH 依赖 WU；`--ssh-key` 走 GitHub 下载会撞 37KB/s 限速）→ 3.0GiB lean11-slim-en.iso → dockurr custom.iso 装机 → bootstrap（OpenSSH+autologon+cua-driver）→ 快照 → `playgroup-windows-slim:4d533f555890`（36.2GB，直引导验证过 SSH）。
 - 未接入原因（round 19 实证，历史）：create-from slim 病态（`docker create` 可挂 >4min，与当晚泄漏挂载纠缠）+ 烘焙盘被判为无安装（根因=快照缺 `windows.boot` 标记，见上文第 3 条）。**2026-12-11 起 slim 已接入**：以金盘形态（`make gold` = `playgroup gold create --from-tar build-slim/storage.tar.gz`），不再烘 docker 镜像；镜像本体不在本机也无需重建。12-06 夜间那次 `slimbake-windows` 重测容器（等 SSH 的循环 23:29 后无跟进）已于 2026-12-11 销毁。

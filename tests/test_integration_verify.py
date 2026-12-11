@@ -820,7 +820,7 @@ class TestContainerProjectMode:
         assert "--project" not in calls[0]
 
     def test_lane_default_create_carries_base_image(self, tmp_path, monkeypatch):
-        """车道缺省 create 注入 iv.base_image 配置（缺省烘焙镜像）。"""
+        """车道缺省 create 注入 iv.base_image 配置（缺省 dockurr/windows:latest 运行时基座）。"""
         captured = {}
 
         def fake_create(spec, round_no, repo_dir=None, base_image=None):
