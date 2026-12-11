@@ -2221,10 +2221,32 @@ def _legacy_selfheal_start(
             )
             - pre
         )
+        # code-review a47149aff352：改写源端口集并入场景声明的异端口——上方
+        # 外来端口改写分支被「base_port 本身可探活且不在 pre」门控（漂移场景
+        # 下 base_port 已被冲突服务占住或在 pre 快照内，分支整体跳过），本
+        # 分支原只改写 base_port 的出现处：场景 navigate 声明的 authority
+        # 端口既非 base_port 也不在扫描窗口（如 3000 vs 8787）时，改写后
+        # URL 的 authority 仍是死端口，_probe_urls_responding 对每个候选
+        # 端口恒为假，循环耗尽后按「应用仍不可达」终局失败——应用实际可达
+        # 却无法自愈。收集口径对齐上方外来端口分支（re.search +
+        # _PORT_BOUNDARY 取 authority 端口），剔除 base_port（由下方
+        # base_port→port 改写单独覆盖）与 pre 快照命中者（spawn 前已在场的
+        # 响应者可能是无关服务，对齐 c23edf798863/6079c08c1dec 剔除纪律，
+        # 不把场景端口锁到无关监听上）
+        rewrite_ports = {base_port} | {
+            int(m.group(1))
+            for u in urls
+            for m in [re.search(r":(\d+)" + _PORT_BOUNDARY, u)]
+            if m and int(m.group(1)) != base_port and int(m.group(1)) not in pre
+        }
+        rewrite_sources = sorted(rewrite_ports)
         for port in ports:
-            urls_new = [
-                re.sub(r":%d" % base_port + _PORT_BOUNDARY, f":{port}", u) for u in urls
-            ]
+            urls_new = []
+            for u in urls:
+                v = u
+                for p in rewrite_sources:
+                    v = re.sub(r":%d" % p + _PORT_BOUNDARY, f":{port}", v)
+                urls_new.append(v)
             # code-review 097294e18f0d：复核探针并发化（同上，经
             # _probe_urls_responding 单点）——否则每个候选端口对全量 URL
             # 串行重探，最坏 |ports|×|urls|×2s 卡在可达性自愈尾部
@@ -2249,19 +2271,23 @@ def _legacy_selfheal_start(
                     )
                 # code-review c0637b767434：持久化失败时成功文案降级为可判别
                 # 的警告性 note（reachable 判定不变）
-                persisted = pipeline._rewrite_scenario_port(
-                    scenarios_path, base_port, port
-                )
+                # 改写集已扩到场景声明的异端口，逐源端口持久化（某源端口在
+                # 场景文件无出现处时 _rewrite_scenario_port 空改写亦判 True，
+                # 不误报持久化失败；对齐上方外来端口分支的聚合口径）
+                persisted = [
+                    pipeline._rewrite_scenario_port(scenarios_path, p, port)
+                    for p in rewrite_sources
+                ]
                 boot_log.close()
                 note = f"已自动启动应用服务（端口冲突，改用 {port}）"
-                if persisted:
+                if all(persisted):
                     return True, False, note
                 return (
                     True,
                     False,
                     (
                         f"{note}——但场景端口持久化失败，"
-                        f"场景文件仍指向 {base_port}，下一轮将复现同一改写循环"
+                        f"场景文件仍指向 {rewrite_sources}，下一轮将复现同一改写循环"
                     ),
                 )
 
