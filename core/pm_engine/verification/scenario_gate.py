@@ -1459,15 +1459,34 @@ def _run_contract_static_check(pipeline, spec_name: str) -> bool:
         # [fenix-ignore:2a856a7801d5] write_contract_findings 内部已全量 try/except（写盘失败仅 WARNING 不外抛），磁盘满/权限异常不会经本处 fail-open 短路、下方 serve 打回段照常可达
         write_contract_findings(pipeline._context.project_root, spec_name, findings)
         if findings:
-            from collections import Counter
+            # 容错取键（缺 rule_id 落 "?" 桶，口径同下方 serve_missing 的 .get）；
+            # 统计前 isinstance(f, dict) 过滤（对齐 serve_missing_findings 同款
+            # 防御，code-review item 758224e90d9f）：单条畸形 finding（含非 dict
+            # 形态）不经兜底 except 短路 serve 打回门
+            try:
+                from collections import Counter
 
-            # 容错取键（缺 rule_id 落 "?" 桶，口径同下方 serve_missing 的 .get）：
-            # 单条畸形 finding 不经兜底 except 短路 serve 打回门
-            dist = dict(Counter(f.get("rule_id") or "?" for f in findings))
-            pipeline._context.logger.info(
-                "pm_engine",
-                f"{info_head}检出 {len(findings)} 条情报: {dist}",
-            )
+                dist = dict(
+                    Counter(
+                        (f.get("rule_id") or "?")
+                        if isinstance(f, dict)
+                        else "?"
+                        for f in findings
+                    )
+                )
+                pipeline._context.logger.info(
+                    "pm_engine",
+                    f"{info_head}检出 {len(findings)} 条情报: {dist}",
+                )
+            except Exception as dist_err:
+                # 写盘已发生后的分布统计/日志失败（比照姊妹骨架
+                # _emit_static_findings 对 item 8c0f08fd7502 的修复口径）：
+                # 不得再走外层「跳过」文案误导排障者以为本轮 findings 未写盘。
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"契约静态检查 findings 已写盘、分布日志失败 '{spec_name}': "
+                    f"{type(dist_err).__name__}: {dist_err}",
+                )
     except Exception as e:
         pipeline._context.logger.warning(
             "pm_engine",
