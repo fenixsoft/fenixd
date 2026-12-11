@@ -1,6 +1,7 @@
 <!-- knowledge: capability=llm-health-check rev=1 sources=spec/archive/2026-10-04-add-provider-health-check -->
 
 # LLM Provider 健康检测（手动探测）
+<!-- disputed: since=2026-12-04 fps=a0563092 -->
 
 设置页一键验证「某 Provider+模型组合当前能不能回复、多快」的诊断通道：手动点击触发、daemon 后端代理执行、纯探测无副作用。与运行期模型链健康探测（[model-chain-health-probe](model-chain-health-probe.md)）互不相连——本能力只服务人工排障，不参与 failover。
 

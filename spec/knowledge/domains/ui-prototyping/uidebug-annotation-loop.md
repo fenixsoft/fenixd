@@ -2,6 +2,7 @@
 
 <!-- knowledge: capability=uidebug-annotation-loop rev=1
      sources=spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md -->
+<!-- disputed: since=2026-12-04 fps=a0563092,c3aedc78 -->
 
 fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注框架：目标页经 dashboard 内反向代理搬到同源注入批注器，批注复用 prototype_io 落盘回流驱动修订。全部改动落在 dashboard 与 skills 层，不引入新进程、新端口、新依赖。
 

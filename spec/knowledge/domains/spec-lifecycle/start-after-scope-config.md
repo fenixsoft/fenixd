@@ -1,6 +1,7 @@
 # start_after 门控覆盖范围配置（scope 两档）
 <!-- knowledge: capability=start-after-scope-config rev=1
      sources=spec/archive/2026-09-24-add-start-after-scope-config -->
+<!-- disputed: since=2026-12-04 fps=5f8d84cf -->
 
 声明 `start_after` 未到期（含哨兵 manual）的 SPEC 除实现派发外，是否同时被按住晋升与评审入口。
 

@@ -2,6 +2,7 @@
 
 <!-- knowledge: capability=prototype-annotation-loop rev=4
      sources=spec/archive/2026-11-02-fenix-prototype,spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md,spec/knowledge/_inbox/done/proto-serving-via-dashboard.md,spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md -->
+<!-- disputed: since=2026-12-04 fps=c3aedc78 -->
 
 原型草稿的会话内批注迭代闭环：dashboard 常驻进程承载原型伺服、注入式批注器收集意见、`feedback.json` 回流驱动修订，直到用户明示批准入库并冻结。
 

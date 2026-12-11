@@ -2,7 +2,7 @@
 
 <!-- knowledge: capability=auto-update rev=2
      sources=spec/changes/add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
-<!-- disputed: since=2026-11-26 fps=2a0041b4 -->
+<!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
 fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载默认走大陆镜像通道（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
 

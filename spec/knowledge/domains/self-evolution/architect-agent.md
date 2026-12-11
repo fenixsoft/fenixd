@@ -1,6 +1,7 @@
 <!-- knowledge: capability=architect-agent rev=1 sources=spec/archive/add-architect-agent-1789628607 -->
 
 # 架构师 agent（DFX 评估与重构建议）
+<!-- disputed: since=2026-12-04 fps=5f8d84cf -->
 
 以代码为数据源的常设角色：每日随自省周期对窗口内变动代码做 DFX 五维评估，产出结构化重构建议条目，不自动立项。
 
