@@ -1683,7 +1683,11 @@ class LivenessSupervisor:
             payload = json.loads(text)
             if isinstance(payload, dict) and payload.get("result"):
                 text = str(payload["result"])
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
+            # RecursionError：超深嵌套 JSON 令 json.loads 抛 RuntimeError 系
+            # 异常，JSONDecodeError 拦不住（对齐同文件 _parse_verdict_json
+            # 与 item 00653c99e30e 既有口径）；解析失败保留原文继续走
+            # _parse_verdict_json，仍提不出 verdict 则落入 unparseable output。
             pass
         verdict = self._parse_verdict_json(text)
         if verdict:
