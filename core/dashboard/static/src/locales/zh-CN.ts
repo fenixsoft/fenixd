@@ -1984,6 +1984,8 @@ const zhCN = {
   'ops.update.mirror.save': '保存',
   'ops.update.mirror.saved': '下载源已更新，对下一次「一键更新」生效',
   'ops.update.mirror.saveFailed': '下载源保存失败：{reason}',
+  'ops.update.mirror.invalidUrl': '镜像地址需以 http:// 或 https:// 开头且格式合法',
+  'ops.update.mirror.emptyConfirm': '输入为空等同于回退 GitHub 官方直连，确定清空并保存吗？',
   // ops.chain.* 新增：处置链面板（pages/activities/components/ChainPanel.tsx）
   // 剩余硬编码文案（既有 ops.chain.* 键见上方 batch 区，本批只追加）。
   'ops.chain.adjudicate.title': '人工裁决',

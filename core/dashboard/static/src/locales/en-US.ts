@@ -1578,6 +1578,8 @@ export const enOverrides: Record<string, string> = {
   'ops.update.mirror.save': 'Save',
   'ops.update.mirror.saved': 'Download source updated; applies to the next update',
   'ops.update.mirror.saveFailed': 'Failed to save download source: {reason}',
+  'ops.update.mirror.invalidUrl': 'Mirror URL must start with http:// or https:// and be a valid URL',
+  'ops.update.mirror.emptyConfirm': 'An empty value falls back to the GitHub official direct connection. Clear and save anyway?',
   'ops.chain.adjudicate.title': 'Manual adjudication',
   'ops.chain.adjudicate.choicePlaceholder': 'Choose a verdict option',
   'ops.chain.adjudicate.basisPlaceholder': 'Disposition basis (optional)',
