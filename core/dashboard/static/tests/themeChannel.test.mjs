@@ -1,6 +1,6 @@
 // 嵌入态主题 postMessage 通道测试（dashboard-dark-theme 2.2）。
-// node 直载 .ts 源码 + 注血：embedMount._setEmbedSearchParamsForTest 定嵌入态、
-// 伪 window 捕获 message 监听器、themePreference._setThemeEnvForTest 注血
+// node 直载 .ts 源码 + 注入：embedMount._setEmbedSearchParamsForTest 定嵌入态、
+// 伪 window 捕获 message 监听器、themePreference._setThemeEnvForTest 注入
 // storage/matchMedia——合法切换、非法值忽略、非 parent 来源忽略逐项断言。
 // 运行：cd core/dashboard/static && node --test tests/themeChannel.test.mjs
 import { test, beforeEach } from 'node:test';
@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { _setEmbedSearchParamsForTest } from '../src/utils/embedMount.ts';
 import { THEME_MESSAGE_KIND, isValidThemeMessage, startThemeChannel } from '../src/utils/themeChannel.ts';
 
-// ── 注血环境 ──────────────────────────────────────────────────────────
+// ── 注入环境 ──────────────────────────────────────────────────────────
 
 let handlers;      // 伪 window 已挂的 message 监听器集合
 let removed;       // 已拆监听器集合
-let store;         // localStorage 注血
+let store;         // localStorage 注入
 let mediaDark;
 let docAttrs;
 

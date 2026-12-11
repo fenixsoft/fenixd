@@ -1,7 +1,7 @@
 // embedBridge 单测（add-dsh-new-session-button）：embed 态 iframe → dsh 宿主
 // postMessage 桥。形态沿用 embedMount.test.mjs 先例：node 原生 type-stripping
-// 直载 .ts 源码 + `_setEmbedSearchParamsForTest()` 注血（注血清惰性缓存，
-// 先注血后调用）。window 以最小桩注入 globalThis（location.origin / parent /
+// 直载 .ts 源码 + `_setEmbedSearchParamsForTest()` 注入（注入清惰性缓存，
+// 先注入后调用）。window 以最小桩注入 globalThis（location.origin / parent /
 // postMessage 间谍），测试后摘除——「非 embed 短路」用例不设 window，函数若
 // 越过 embed 门禁触碰 window 会 ReferenceError，天然覆盖误调面。
 // 运行：cd core/dashboard/static && node --test tests/embedBridge.test.mjs

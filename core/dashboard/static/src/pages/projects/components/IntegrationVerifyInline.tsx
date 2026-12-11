@@ -8,6 +8,7 @@
 // 数据零请求：endpoint 直接取时间轴 item（timeline.py 节点构造已做
 // endpoint || expected_endpoint 归并，运行中未映射轮也有端点可示）；
 // 完整数据（场景判词/日志尾读/终止与重发起操作）在弹窗副入口。
+import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Spin, Tag, Typography, theme } from 'antd';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useIntl } from '@umijs/max';
@@ -63,6 +64,14 @@ export default function IntegrationVerifyInline({
     if (!endpoint) return;
     // 嵌入态感知（dsh 同源反代前缀 + 固定 WebSocket 升级路由），见 ivViewerUrl.ts
     window.open(ivViewerUrl(endpoint), 'ivvnc', 'width=960,height=620');
+  };
+
+  // 手动兜底重载（code-review item f9e255a97719）：周期自愈在画面就绪后停表
+  // 是有意设计（避免正常态反复断开重连 noVNC 流），代价是 viewer 若在此后
+  // 轮次中途死亡，已加载帧静默冻结且无加载触发；此按钮 bump tick 复用既有
+  // key 重挂机制，frameReady 随新一次 onLoad 走既有判定流程复位。
+  const reloadFrame = () => {
+    setTick((v) => v + 1);
   };
 
   return (
@@ -125,6 +134,14 @@ export default function IntegrationVerifyInline({
               <Button size="small" onClick={openPopup}>
                 {intl.formatMessage({ id: 'projects.iv.vnc.expand' })}
               </Button>
+              <Button
+                size="small"
+                type="text"
+                icon={<ReloadOutlined />}
+                onClick={reloadFrame}
+                title={intl.formatMessage({ id: 'projects.iv.vnc.reload' })}
+                aria-label={intl.formatMessage({ id: 'projects.iv.vnc.reload' })}
+              />
             </div>
           </>
         ) : (

@@ -1,6 +1,6 @@
 // 语言偏好状态机测试（add-framework-i18n-zh-en 1.4）。
 // 形态对齐 themePreference.test.mjs：node 原生 type-stripping 直载 .ts 源码 +
-// 注血 storage/navigator/applier（localePreference._setLocaleEnvForTest）；
+// 注入 storage/navigator/applier（localePreference._setLocaleEnvForTest）；
 // 模块级状态隔离经 query specifier 动态 import 取全新实例。
 // 覆盖 dashboard-i18n「语言偏好状态机守卫」THEN 四类断言 + design D3 两契约：
 // - 三档偏好解析（缺省 system 跟随浏览器语言归一映射）
@@ -18,7 +18,7 @@ import { readFile } from 'node:fs/promises';
 const KEY = 'fenix.locale';
 const UMI_KEY = 'umi_locale';
 
-// ── 注血环境（每例重建）──────────────────────────────────────────────
+// ── 注入环境（每例重建）──────────────────────────────────────────────
 
 let store;
 let languages;
@@ -179,7 +179,7 @@ async function extractInlineScript() {
   return src.slice(bodyStart, end);
 }
 
-/** 注血 window 执行内联脚本，返回 umi_locale 落键结果。 */
+/** 注入 window 执行内联脚本，返回 umi_locale 落键结果。 */
 async function runInlineScript({ stored, nav }) {
   const script = await extractInlineScript();
   const store2 = new Map();

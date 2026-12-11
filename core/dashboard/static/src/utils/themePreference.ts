@@ -35,7 +35,7 @@ export { type ThemeScheme };
 /** localStorage 键（v1 主题切换沿用键名；值域即三档字符串）。 */
 export const THEME_STORAGE_KEY = 'fenix.theme';
 
-/** 测试注血形态（生产零调用）：node 环境无 localStorage / matchMedia。 */
+/** 测试注入形态（生产零调用）：node 环境无 localStorage / matchMedia。 */
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -255,7 +255,7 @@ export function disposeThemePreference(): void {
 }
 
 /** 测试注入口（生产零调用）：注入 storage / matchMedia 覆盖并复位模块态。
- * 传 null 恢复读 globalThis。注血须先于 initThemePreference() 调用。 */
+ * 传 null 恢复读 globalThis。注入须先于 initThemePreference() 调用。 */
 export function _setThemeEnvForTest(
   env: {
     storage?: StorageLike | null;

@@ -1116,17 +1116,18 @@ def _timeline_with_retry(timeline: list, project_root, entry: dict) -> list:
     max_r = 3
     try:
         from core.config import ConfigLoader
-        from core.pm_engine.dispatch.queue import _normalized_int_value
+        from core.pm_engine.dispatch.queue import normalized_int_value
 
         cfg = ConfigLoader.resolve_config(Path(project_root))
-        # 归一走派发侧共享值级单源 _normalized_int_value（item 04d8b1d43451）：
+        # 归一走派发侧共享值级单源 normalized_int_value（queue 公开别名，
+        # item 04d8b1d43451）：
         # 展示分母与派发侧 repair_lane._max_retries 同一归一落点——布尔显式
         # 拒绝回缺省 3、非整值浮点拒绝，不再被裸 int() 静默折成 1/2 造成
         # 展示与派发口径漂移。
         # 下限钳制与派发侧 runner._execute_agent_inner 同构：0/负数会被
         # max(1, ...) 收口到 1。不写 `or 3`——那会把合法配置的 0 静默
         # 吞成 3、负数原样透传，展示与真实派发行为脱节。
-        max_r = max(1, _normalized_int_value(
+        max_r = max(1, normalized_int_value(
             ConfigLoader.get(cfg, "agents.max_retries", 3),
             "agents.max_retries", 3,
         ))

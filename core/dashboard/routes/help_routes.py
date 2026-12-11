@@ -254,6 +254,14 @@ class H8HelpRoutesMixin:
         self._mark_response_started()
         self.send_response(200)
         self.send_header("Content-Type", mime)
+        # code-review 951d5709e323：SVG 是可执行文档，浏览器直接导航打开时
+        # 内嵌脚本以 dashboard 同源身份运行，得以调用各未鉴权管理 API——与
+        # _api_architecture_diagram 先例（item 9e7b4eb16804）同款处置：CSP
+        # ``sandbox allow-scripts`` 使文档以不透明源运行，同源 fetch/XHR/
+        # 表单调用被浏览器隔离阻断。仅对 svg 加头（png/jpg 等位图无脚本面）；
+        # 经 <img> 嵌入渲染时本就不执行脚本，帮助页展示不受影响。
+        if mime == "image/svg+xml":
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts")
         # 实时读盘口径与文档端点一致：编辑图片后刷新即生效，关闭中介缓存
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Content-Length", str(len(data)))

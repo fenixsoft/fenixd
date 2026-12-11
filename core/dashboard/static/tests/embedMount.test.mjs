@@ -1,6 +1,6 @@
 // 嵌入挂载启动参数单点测试（add-dashboard-embed-mode 3.1/3.2/3.3）。
 // 形态沿用 etagCache.test.mjs 先例：node 原生 type-stripping 直载 .ts 源码 +
-// mock globalThis.fetch。前缀化场景以「先注血（globalThis.location / 测试注入口）
+// mock globalThis.fetch。前缀化场景以「先注入（globalThis.location / 测试注入口）
 // 后动态 import」覆盖 import 期求值的 STREAM_URL（模块缓存经 query specifier
 // 绕开，得到全新模块实例）。
 // 运行：cd core/dashboard/static && node --test tests/embedMount.test.mjs
@@ -101,7 +101,7 @@ test('两参数组合互不干扰：embed 只管壳层、apiBase 只管前缀', 
   assert.equal(withApiBase('/api/overview'), '/api/overview');
 });
 
-test('注血可复位：null 恢复读 location（node 无 location = 缺省）', () => {
+test('注入可复位：null 恢复读 location（node 无 location = 缺省）', () => {
   _setEmbedSearchParamsForTest('?apiBase=/p&embed=1');
   assert.equal(withApiBase('/api/x'), '/p/api/x');
   assert.equal(isEmbedMode(), true);
@@ -182,10 +182,10 @@ test('缺省：architectureDiagramUrl 产出根相对 iframe src（无演示参�
   );
 });
 
-// ════ 3.3 前缀化回归（先注血后动态 import，query specifier 取全新实例） ════
+// ════ 3.3 前缀化回归（先注入后动态 import，query specifier 取全新实例） ════
 
 test('apiBase=/fenix-dashboard：STREAM_URL 与封装调用全部带前缀', async () => {
-  // 先注血（生产读取路径：globalThis.location.search），再动态 import——
+  // 先注入（生产读取路径：globalThis.location.search），再动态 import——
   // import 期求值的 STREAM_URL 才能拿到前缀。
   globalThis.location = { search: '?embed=1&apiBase=/fenix-dashboard' };
   _setEmbedSearchParamsForTest(null); // 清空惰性缓存，强制以新 location 重新解析

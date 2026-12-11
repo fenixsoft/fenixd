@@ -2398,6 +2398,7 @@ const zhCN = {
   'projects.iv.infraFailed': '工位未安装：本轮以 infra 失败落账，未创建容器；可从页脚重新发起',
   'projects.iv.vnc.live': 'VNC 实况 · 端点 {endpoint}',
   'projects.iv.vnc.expand': '弹出实况窗口',
+  'projects.iv.vnc.reload': '重新加载实况',
   'projects.iv.vnc.replayBtn': '打开日志回放',
   'projects.iv.vnc.liveHint': '点击弹出独立实况窗口（嵌入画面为主，弹出为辅）',
   'projects.iv.vnc.embeddedHint': '实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）',

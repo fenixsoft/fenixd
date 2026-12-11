@@ -6356,7 +6356,11 @@ def _read_ocr_cursor(cursor_path: Path) -> str | None:
     """读增量游标 ``last_reviewed_commit``；缺失/损坏/非字符串 → None。"""
     try:
         data = json.loads(cursor_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError 口径（code-review item 0e512ab170c5 系列，对齐
+        # _read_admin_disposition/_read_arbiter_report）：超深嵌套游标不吞会
+        # 在 run_impl_ocr 主 try 内穿透，整条 ocr 车道被折算 unavailable——
+        # 返回 None 走既有「游标读不出→回退全量重审」降级。
         return None
     if not isinstance(data, dict):
         return None
@@ -6813,7 +6817,10 @@ def run_impl_ocr(
                 prev = json.loads(artifact_path.read_text(encoding="utf-8"))
                 if isinstance(prev, dict) and isinstance(prev.get("findings"), list):
                     prev_findings = prev["findings"]
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
+                # RecursionError 口径（code-review item 0e512ab170c5 系列）：超深
+                # 嵌套产物不吞会穿透主 try 把整车道折算 unavailable——置空走
+                # 既有「上一产物读不出→空 carry-forward 继续」降级。
                 prev_findings = []
 
             # ── 跑 ocr（硬超时 = 车道级 impl_code_review_lane_timeout_sec，任务 3.3）──

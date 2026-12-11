@@ -339,7 +339,7 @@ class PRepairLaneMixin:
         return repair_round < MAX_REPAIR_ROUNDS_PER_FAILURE
 
     def _dispatch_repair_lane(
-        self, spec_name: str, merge_info, branch: str, fp: str | None = None, streak: int = 0
+        self, spec_name: str, merge_info, branch: str, streak: int = 0
     ) -> bool:
         """进入 repair 通道：三态解析载体 → 认领现场 → 派发 repair worker。
 
@@ -1163,9 +1163,23 @@ class PRepairLaneMixin:
                     # docstring：两尾段共用单一字段表）——主尾段在快照点之前异常
                     # 落入本恢复路径时同样推进 implemented + 置 implementer_run，
                     # 不补快照则同一门禁误拦面复现。语义与写点同主尾段。
-                    self._snapshot_impl_result_from_shared(
-                        spec_name, "repair 链成功收口（异常恢复尾段）"
-                    )
+                    # 快照段失败仅 WARNING 不放大收口（code-review item
+                    # 6a2d753cdae1，对齐同文件失败收尾守卫范式
+                    # e8f1fac9cbc8/3005bf766ee5）：helper 共享文件读取段仅
+                    # 捕获 json/OSError/UnicodeDecodeError，契约外异常若从此
+                    # 处裸调逃逸，会被本 worker 外层 except 视为整轮失败，
+                    # 把已 re-merge 成功并推进 implemented 的 spec 再次送入
+                    # _fallback_after_repair。
+                    try:
+                        self._snapshot_impl_result_from_shared(
+                            spec_name, "repair 链成功收口（异常恢复尾段）"
+                        )
+                    except Exception as e_snap:  # noqa: BLE001 —— 快照失败不放大收口
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"成功尾段异常恢复：impl-result 快照段失败 "
+                            f"'{spec_name}'（非阻塞）: {type(e_snap).__name__}: {e_snap}",
+                        )
                     try:
                         # verify 单飞守卫同上（evo-add-verify-dispatch-single-flight
                         # 1.3）：异常恢复尾段与成功尾段共用 _enqueue_front 守卫入口。
@@ -1628,7 +1642,6 @@ class PRepairLaneMixin:
                 spec_name,
                 remerge_info,
                 branch,
-                fp=fp,
                 streak=streak,
             ))
         # 未触发熔断且不可 repair → fallback 全新重派

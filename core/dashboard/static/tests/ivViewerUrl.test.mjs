@@ -1,6 +1,6 @@
 // 集成验证 noVNC 实况地址单点测试（嵌入形态感知，2026-12-11）。
 // 形态沿用 embedMount.test.mjs 先例：node 原生 type-stripping 直载 .ts 源码 +
-// 测试注入口切换嵌入形态（注血须先于 ivViewerUrl 调用——embedMount 模块级惰性
+// 测试注入口切换嵌入形态（注入须先于 ivViewerUrl 调用——embedMount 模块级惰性
 // 缓存按首次访问钉住，_setEmbedSearchParamsForTest 会清缓存）。
 //
 // 背景：dashboard 经 dsh 的 fenix-dashboard-bridge 以 `/fenix-dashboard/` 前缀

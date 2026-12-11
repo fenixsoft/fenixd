@@ -1,6 +1,6 @@
 // 主题偏好状态机测试（dashboard-dark-theme 1.2/1.3）。
 // 形态沿用 embedMount.test.mjs 先例：node 原生 type-stripping 直载 .ts 源码 +
-// 注血 storage/matchMedia（themePreference._setThemeEnvForTest）；模块级状态
+// 注入 storage/matchMedia（themePreference._setThemeEnvForTest）；模块级状态
 // 隔离经 query specifier 动态 import 取全新实例。
 // 另含两段契约测试：
 // - config.ts 首帧防闪烁内联脚本提取执行（1.3：脚本与 themePreference.ts
@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 
 const KEY = 'fenix.theme';
 
-// ── 注血环境（每例重建）──────────────────────────────────────────────
+// ── 注入环境（每例重建）──────────────────────────────────────────────
 
 let store;
 let mediaDark;
@@ -227,7 +227,7 @@ async function extractInlineScript() {
   return src.slice(bodyStart, end);
 }
 
-/** 注血 window/document 执行内联脚本，返回写入的 data-fenix-theme。 */
+/** 注入 window/document 执行内联脚本，返回写入的 data-fenix-theme。 */
 async function runInlineScript({ search = '', stored = undefined, systemDark = false, withMatchMedia = true }) {
   const script = await extractInlineScript();
   const attrs = new Map();

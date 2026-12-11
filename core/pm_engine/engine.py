@@ -3127,8 +3127,15 @@ class PMEngine:
                         os.replace(str(tmp), str(shared))
                     else:
                         tmp.unlink()
-                except OSError:
-                    pass
+                except OSError as restore_err:
+                    # 还回失败（code-review item 4d7d11de4121）：兑现上方注释
+                    # 承诺，WARNING 携带残留临时路径供排查——JSONDecodeError/
+                    # UnicodeDecodeError 早退分支同样经此留痕，不再全程零留痕
+                    self.logger.warning(
+                        "pm_engine",
+                        f"共享结果文件清理还原失败 '{spec_name}'：残留临时文件 "
+                        f"'{tmp}' 未能还回/清除，请人工排查: {restore_err}",
+                    )
             if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)):
                 return  # 损坏/无 stamp 文件由读取侧 fail-closed 拒绝，此处不动
             self.logger.warning(
@@ -4363,10 +4370,16 @@ class PMEngine:
         存活，续推通道读之终局跳过）；**不走 error 字段**（N/A 是环境
         不可达的有意短路，不是失败——不触发退避计数、不产生 push_failed
         升级）。写盘异常降级 WARNING 不穿出 _push_lock 临界区（对齐
-        _handle_push_failure 记账防穿透口径）。
+        _handle_push_failure 记账防穿透口径）；update_spec 返回 False（条目
+        缺失/原子写失败）同样记 WARNING——N/A 留痕未落盘，续推通道下轮
+        重新探测短路（对齐同文件 write_ok 口径）。
         """
         try:
-            self.state_machine.update_spec(
+            # 写后核对（code-review item bc1382fa808f，对齐同文件 write_ok
+            # 口径）：update_spec 返回 False＝条目缺失/原子写失败，N/A 留痕
+            # 未落盘——下方 INFO 照记「已短路」但持久终局标记缺失，续推
+            # 通道每轮重新探测并重复短路，须 WARNING 留痕供排障分辨。
+            write_ok = self.state_machine.update_spec(
                 spec_name,
                 {
                     PUSH_NA_FIELD: "N/A",
@@ -4378,6 +4391,14 @@ class PMEngine:
                 "pm_engine",
                 f"push N/A 留痕 STATE 写入失败 '{spec_name}': {e}（短路已生效）",
             )
+        else:
+            if not write_ok:
+                self.logger.warning(
+                    "pm_engine",
+                    f"push N/A 留痕 STATE 写未生效：'{spec_name}' update_spec "
+                    "返回 False（条目缺失/原子写失败，N/A 留痕未落盘）——"
+                    "续推通道下轮将重新探测并重复短路",
+                )
         self.logger.info(
             "pm_engine",
             f"Push N/A for '{spec_name}': {reason} — "

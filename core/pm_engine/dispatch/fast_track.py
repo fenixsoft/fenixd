@@ -1444,7 +1444,6 @@ class FFastTrackMixin:
                         spec_name,
                         merge_info,
                         branch,
-                        fp=fp,
                         streak=streak,
                     )
                 else:
@@ -2431,7 +2430,7 @@ class FFastTrackMixin:
             )
             self._pm.logger.info(
                 "pm_engine",
-                f"fast-track 升级: .spec.yaml mode → full " f"for '{spec_name}'",
+                f"fast-track 升级: .spec.yaml mode → full '{spec_name}'",
             )
             return True
         except Exception as e:

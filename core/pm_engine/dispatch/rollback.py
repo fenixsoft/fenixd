@@ -193,7 +193,13 @@ class RRollbackMixin:
                 spec.get("name"), until_f,
             )
             return False
-        return until_f > time.time()
+        # 上限判定下沉（code-review item 749280777aae）：24h 封顶原仅在写侧
+        # _dispatch_rollback_backoff_seconds 消费点收口，其余写点（如锁冲突
+        # 退避排程）写入的有限大值可穿透 isfinite 守卫使本判式恒真——在
+        # 判定侧钳制剩余退避至多 24h，使封顶成为字段级不变式（到期自然恢复）。
+        now = time.time()
+        until_f = min(until_f, now + _DISPATCH_BACKOFF_MAX_SECONDS)
+        return until_f > now
 
     def _dispatch_rollback_backoff_seconds(self) -> int:
         """派发异常回滚后的防振荡退避窗（秒）。
