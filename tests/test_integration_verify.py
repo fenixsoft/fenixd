@@ -1120,13 +1120,15 @@ class TestVerdictReceiptTimestamps:
     def test_lane_stamps_verdict_written_mid_session(self, tmp_path, monkeypatch):
         """会话中途写入的判词由看门狗在会话内打戳（早于轮次 finished_at）。"""
         monkeypatch.setattr(iv.VerdictReceiptWatcher, "POLL_SECONDS", 0.05)
+        written = {}
         wrong = self.WRONG_TS
 
         def _spawn(prompt, timeout):
             iv.append_progress_lines(tmp_path, "demo-spec", 1,
                                      [{"scenario": 1, "name": "场景1", "status": "pass",
                                        "note": "ok", "ts": wrong}])
-            time.sleep(0.3)
+            written["at"] = time.time()
+            time.sleep(0.6)
             return "ok"
 
         lane, _ = _make_lane(tmp_path, spawn_fn=_spawn)
@@ -1136,8 +1138,9 @@ class TestVerdictReceiptTimestamps:
         assert set(rec["verdict_received_at"]) == {"1"}
         assert rec["verdict_received_at"]["1"] != wrong
         from core.timelib import parse_ts
-        stamped, finished = parse_ts(rec["verdict_received_at"]["1"]), parse_ts(rec["finished_at"])
-        assert finished.timestamp() - stamped.timestamp() >= 0.2
+        stamped = parse_ts(rec["verdict_received_at"]["1"]).timestamp()
+        # 戳记落在写入之后的一个轮询间隔内（50ms 轮询 + 调度余量），且早于会话结束
+        assert 0 <= stamped - written["at"] < 0.5
 
     def test_final_sweep_covers_verdict_written_at_session_end(self, tmp_path):
         """会话返回前一刻写入的判词（看门狗来不及轮询）由收尾补扫打戳。"""
@@ -1153,3 +1156,53 @@ class TestVerdictReceiptTimestamps:
         rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
         assert rec["status"] == iv.ROUND_PASSED
         assert set(rec["verdict_received_at"]) == {"1"}
+
+
+    def test_receipt_key_rejects_non_integral_scenario(self):
+        """序号只接受可无损转整数的形态：2.5 不得截断成 "2" 抢占场景 2 的首次见到时刻。"""
+        assert iv._receipt_key({"scenario": 2}) == "2"
+        assert iv._receipt_key({"scenario": 2.0}) == "2"
+        assert iv._receipt_key({"scenario": "2"}) == "2"
+        assert iv._receipt_key({"scenario": 2.5}) is None
+        assert iv._receipt_key({"scenario": True}) is None
+        assert iv._receipt_key({"scenario": None}) is None
+
+    def test_watcher_start_failure_does_not_break_round(self, tmp_path, monkeypatch):
+        """看门狗启动失败（如 can't start new thread）属观测面故障：轮次照常执行、
+        落终态并销毁容器，不得误判为 agent 会话失败。"""
+
+        def _boom(self):
+            raise RuntimeError("can't start new thread")
+
+        monkeypatch.setattr(iv.VerdictReceiptWatcher, "start", _boom)
+
+        def _spawn(prompt, timeout):
+            iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                     [{"scenario": 1, "name": "场景1", "status": "pass",
+                                       "note": "ok", "ts": "2026-12-11T00:00:00Z"}])
+            return "ok"
+
+        lane, calls = _make_lane(tmp_path, spawn_fn=_spawn)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_PASSED
+        assert rec.get("failure_kind") is None
+        assert calls["spawn"] and calls["destroy"]
+
+    def test_watcher_reports_sweep_error_and_exits(self, tmp_path, monkeypatch):
+        """看门狗轮询体异常：上报一次后退出（不静默、不外溢到轮次）。"""
+        reported = []
+
+        def _raise(*args, **kwargs):
+            raise OSError("progress stream unreadable")
+
+        monkeypatch.setattr(iv, "record_verdict_receipts", _raise)
+        iv.create_round(tmp_path, "demo-spec", iv.TRIGGER_DONE_APPEND, False, [], "缺省冒烟")
+        watcher = iv.VerdictReceiptWatcher(
+            tmp_path, "demo-spec", 1,
+            on_error=lambda msg: reported.append(msg))
+        watcher.POLL_SECONDS = 0.01
+        watcher.start()
+        watcher.join(timeout=2)  # 轮询体异常后线程须自行退出
+        assert not watcher.is_alive()
+        assert len(reported) == 1 and "OSError" in reported[0]

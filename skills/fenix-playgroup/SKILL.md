@@ -60,7 +60,9 @@ python3 -m playgroup run-visible win11 --script ./step.ps1
 - **只读优先**：探测、观察类操作（describe / get_desktop_state / 只读文本命令）
   优先于变更类操作；变更类操作前先与任务目标对齐。
 - **旧版 playgroup 兼容**：`push` / `kit` / `run-visible` 不存在时（命令报
-  unrecognized），退回 exec 同步执行并把输出落结果文件后读取，如实留痕。
+  unrecognized），脚本改经 exec 同步执行（输出重定向到工位文件后读回）；投递与
+  运行时退回最小替代路径（宿主临时 HTTP 服务 + 工位 `Invoke-WebRequest` 拉取），
+  并在判词 note 中留痕所用替代路径。
 - 操作留痕自动写入 `~/.fenix-playgroup/logs/<endpoint>.jsonl`（dashboard
   playgroup 面板的时间线数据源），无需手动记录。
 
@@ -78,8 +80,8 @@ python3 -m playgroup run-visible win11 --script ./step.ps1
 - **等待要同步、有上限**：单步在 `--timeout` 内返回；MUST NOT `-Wait`、后台
   轮询或无上限等待。
 - **中文/UTF-8 输出**：先 `$env:PYTHONUTF8='1'`（否则中文 stdout 走 cp1252 报错）。
-- **传输保真**：用 `push`（自带 sha256 校验）；MUST NOT 自建 HTTP 服务投递或经
-  exec 内联传文件内容。
+- **传输保真**：用 `push`（自带 sha256 校验）；push 可用时 MUST NOT 自建 HTTP
+  服务投递或经 exec 内联传文件内容。
 
 ## 未安装：回退基线车道（不报错终止）
 

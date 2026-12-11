@@ -36,16 +36,18 @@
 
 ### 轮次提示词契约（当前生效，`core/integration_verify.py::build_round_prompt`）
 
-- 投递、运行时、可见执行各走一条产品化命令，命令缺失（旧版 playgroup）时
-  退回 `exec` 同步执行并如实留痕（车道对 playgroup 保持零硬依赖）：
+- 投递、运行时、可见执行各走一条产品化命令；命令缺失（旧版 playgroup）时
+  脚本改经 `exec` 同步执行，投递与运行时退回最小替代路径并在判词 note 留痕
+  （车道对 playgroup 保持零硬依赖）：
   - 文件投递 `playgroup push <端点> --local <宿主文件> --remote C:/<路径>`
     （带 sha256 校验；仓库内容先 `git archive` 成 tar 再 push，工位侧 `tar -xf`）；
   - Python 运行时 `playgroup kit install <端点>`（幂等，装于
     `C:/playgroup/py/python.exe`，含 pytest / pytest-timeout / PyYAML）；
   - 桌面可见执行 `playgroup run-visible <端点> --script <宿主 .ps1>`
     （同步返回输出与退出码）。
-- MUST NOT：自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时；
-  用 `Start-Process` 拉窗口；`-Wait`、后台轮询或无上限等待。
+- 新命令可用时 MUST NOT：自建 HTTP 服务投递文件、经 exec 内联传文件内容、
+  从公网下载运行时。任何情况下 MUST NOT：用 `Start-Process` 拉窗口；
+  `-Wait`、后台轮询或无上限等待（更长的步骤先显式调大 `--timeout`）。
 - 判词 `ts` 取实际时钟（`date -u +%Y-%m-%dT%H:%M:%SZ`），不估算。
 - `skills/fenix-playgroup/SKILL.md` 是已知坑的承载面：`--timeout` 放在端点名
   之前、路径用正斜杠、不嵌套 `powershell -Command`、SSH 进程的 Session 0
@@ -53,10 +55,11 @@
 
 ### 台账字段（当前生效）
 
-- 轮次台账新增 `verdict_received_at`（`{<场景序号>: iso8601}`）：车道首次
+- 轮次台账含 `verdict_received_at` 字段（`{<场景序号>: iso8601}`）：车道首次
   见到某场景判词的时刻，由会话期间的看门狗线程加收尾补扫写入，只增不改，
-  终态轮不再写。agent 自填的判词 `ts` 不可信（round 28 场景 1 自填值比实际
-  晚 25 分钟），逐场景耗时以本字段为准。
+  终态轮不再写；精度约为看门狗轮询间隔（5 秒），看门狗中途退出后到达的
+  判词以会话结束时刻打戳（只作上界）。agent 自填的判词 `ts` 不可信（round 28
+  场景 1 自填值比实际晚 25 分钟），逐场景耗时以本字段为准。
 
 ### 历史事实（已不再触发，留作依据）
 

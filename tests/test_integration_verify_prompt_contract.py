@@ -50,8 +50,27 @@ class TestWorkstationGuidanceRoutes:
     def test_skill_is_loaded_before_operating(self):
         assert "先加载 fenix-playgroup skill" in _prompt()
 
-    def test_missing_command_falls_back_to_sync_exec(self):
-        assert "退回 exec 同步执行并如实留痕" in _prompt()
+    def test_missing_command_falls_back_with_minimal_alternative_path(self):
+        """旧版 playgroup（无 push/kit）上轮次仍须能完成：回退给出最小替代路径并要求留痕。"""
+        p = _prompt()
+        assert "上述命令不存在时（playgroup 版本较旧）" in p
+        assert "在判词 note 中留痕所用替代路径" in p
+
+    def test_delivery_bans_are_conditional_on_new_commands(self):
+        """投递/运行时的禁止条款以新命令可用为前提，否则与回退条款自相矛盾。"""
+        assert "新命令可用时 MUST NOT" in _prompt()
+
+    def test_window_and_wait_bans_are_unconditional(self):
+        assert "任何情况下 MUST NOT" in _prompt()
+
+    def test_drive_channel_invocation_present(self):
+        assert f"python3 -m playgroup drive {ENDPOINT} -- <操作>" in _prompt()
+
+    def test_long_task_timeout_guidance_present(self):
+        """与「超时即判失败」并存的必须是「先显式调大超时」，否则慢步骤被误判失败。"""
+        p = _prompt()
+        assert "长任务显式调大 `--timeout N`" in p
+        assert "调大后仍超时才判失败并记录原因" in p
 
 
 class TestRemovedTraps:

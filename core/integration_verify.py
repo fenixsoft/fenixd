@@ -932,16 +932,18 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
 ## 工位
 - 端点：{endpoint}（裸 Windows：无 Python/git）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
 - 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
-  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前）
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
+  - 桌面结构化通道：`python3 -m playgroup drive {endpoint} -- <操作>`
   - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）。仓库内容先在宿主 `git archive` 成 tar 再 push，工位侧 `tar -xf`。
   - Python 运行时：`python3 -m playgroup kit install {endpoint}`（幂等，约 1 分钟），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
   - 桌面可见执行：`python3 -m playgroup run-visible {endpoint} --script <宿主 .ps1>`——在工位桌面弹出窗口运行脚本，并同步返回输出与退出码。场景的关键步骤（冒烟脚本、测试运行）优先用它，观察者可在 VNC 看到过程；探测与只读检查用 exec。
-  - 上述命令不存在时（playgroup 版本较旧）退回 exec 同步执行并如实留痕。
+  - 上述命令不存在时（playgroup 版本较旧）：脚本改经 exec 同步执行；投递与运行时退回最小替代路径（宿主临时 HTTP 服务 + 工位 Invoke-WebRequest 拉取；宿主侧下载 Python embeddable 与 wheels 后投递离线安装），并在判词 note 中留痕所用替代路径。
 - 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s。
-- MUST NOT：
-  - 自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时（push 与 kit 已覆盖）；
-  - 用 `Start-Process` 拉窗口——SSH 里起的进程在 Session 0，VNC 桌面上不可见，且 SSH 会话结束即被杀；可见窗口只用 run-visible；
-  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回，否则判失败并记录原因。
+- 新命令可用时 MUST NOT：
+  - 自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时（push 与 kit 已覆盖）。
+- 任何情况下 MUST NOT：
+  - 用 `Start-Process` 拉窗口——SSH 里起的进程在 Session 0，VNC 桌面上不可见，且 SSH 会话结束即被杀；可见窗口只用 run-visible（旧版 playgroup 上不可得，不要尝试）；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。
 
 ## 集成场景清单（按序逐项执行；单场景失败重试至多 {SCENARIO_RETRY_LIMIT} 次，仍失败即判 fail 并记录失败原因）
 {chr(10).join(lines) if lines else "- （本轮无声明场景：对 SPEC 交付物做冒烟验证）"}
@@ -1022,15 +1024,20 @@ RECEIPT_POLL_SECONDS = 5.0
 def _receipt_key(item: dict) -> "str | None":
     """判词行 → 接收时刻键（场景序号的十进制字符串）；序号缺失/非整数 → None。
 
-    与台账判词 ``scenario`` 字段同型（int）；容忍 "2"、2.0 等可无损转整数的
-    形态，bool 不算序号。
+    与台账判词 ``scenario`` 字段同型（int）；只接受可无损转整数的形态
+    （"2"、2.0），bool 不算序号；2.5 这类截断后会产生错误键的一律拒绝——
+    否则一条畸形判词行会抢占场景 2 的首次见到时刻（只增不改，之后无法纠正）。
     """
     raw = item.get("scenario")
     if isinstance(raw, bool):
         return None
+    if isinstance(raw, float) and not raw.is_integer():
+        return None
+    if isinstance(raw, str) and not raw.strip().isdigit():
+        return None
     try:
         return str(int(raw))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -1070,18 +1077,21 @@ class VerdictReceiptWatcher(threading.Thread):
 
     agent 会话是阻塞调用（run_one_shot），逐场景判词的到达时刻只有在会话
     返回前持续观察实时流才能拿到。纯观测字段：任何异常只让看门狗退出，
-    不影响轮次执行。
+    不影响轮次执行。读侧口径：戳记精度约为 ``POLL_SECONDS``；看门狗中途
+    退出后到达的判词由收尾补扫以会话结束时刻打戳（偏晚，只作上界），故
+    退出须经 ``on_error`` 上报一次，不留静默降级。
     """
 
     POLL_SECONDS = RECEIPT_POLL_SECONDS
 
-    def __init__(self, project_root, spec: str, round_no: int):
+    def __init__(self, project_root, spec: str, round_no: int, on_error=None):
         super().__init__(name=f"iv-receipt-{spec}-{round_no}", daemon=True)
         self._project_root = project_root
         self._spec = str(spec)
         self._round_no = int(round_no)
         # 命名避开 Thread._stop（threading 内部方法，join 路径会调用）
         self._stop_evt = threading.Event()
+        self._on_error = on_error
 
     def stop(self) -> None:
         self._stop_evt.set()
@@ -1093,7 +1103,14 @@ class VerdictReceiptWatcher(threading.Thread):
                 if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
                     return
                 record_verdict_receipts(self._project_root, self._spec, self._round_no)
-            except Exception:  # noqa: BLE001 — 观测字段故障不外溢到车道
+            except Exception as e:  # noqa: BLE001 — 观测字段故障不外溢到车道
+                if self._on_error is not None:
+                    try:
+                        self._on_error(
+                            f"判词接收时刻看门狗退出 '{self._spec}' #{self._round_no}："
+                            f"{type(e).__name__}: {e}（其后判词由收尾补扫以会话结束时刻打戳）")
+                    except Exception:  # noqa: BLE001 — 上报通道故障同样不外溢
+                        pass
                 return
 
 
@@ -1471,14 +1488,26 @@ class IntegrationVerifyLane:
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
         # 判词接收时刻看门狗：会话期间持续给实时判词流打戳；会话返回后补扫
-        # 一次，覆盖「返回前一刻才写入」（轮询间隔内来不及看到）的判词
-        receipt_watch = VerdictReceiptWatcher(self.project_root, spec, round_no)
-        receipt_watch.start()
+        # 一次，覆盖「返回前一刻才写入」（轮询间隔内来不及看到）的判词。
+        # 构造与启动同样在保护圈内：观测面故障（如 can't start new thread）
+        # 不得让轮次误判为 agent 会话失败（那会跳过会话并泄漏容器）
+        receipt_watch = None
+        try:
+            receipt_watch = VerdictReceiptWatcher(
+                self.project_root, spec, round_no,
+                on_error=lambda msg: self._log("warning", msg))
+            receipt_watch.start()
+        except Exception as e:  # noqa: BLE001 — 观测面故障不外溢到轮次
+            self._log("warning",
+                      f"判词接收时刻看门狗启动失败 '{spec}' #{round_no}："
+                      f"{type(e).__name__}: {e}")
+            receipt_watch = None
         try:
             outcome = self._spawn_agent(prompt, spec, round_no)
         finally:
-            receipt_watch.stop()
-            receipt_watch.join(timeout=RECEIPT_POLL_SECONDS + 5)
+            if receipt_watch is not None:
+                receipt_watch.stop()
+                receipt_watch.join(timeout=RECEIPT_POLL_SECONDS + 5)
             try:
                 record_verdict_receipts(self.project_root, spec, round_no)
             except Exception:  # noqa: BLE001 — 观测字段故障不外溢到车道

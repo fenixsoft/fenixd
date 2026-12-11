@@ -1,6 +1,6 @@
 # Windows 工位（playgroup）使用指南
 
-> 最后更新：2026-12-04 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-11 ｜ 适用版本：≥ v0.2.30
 
 playgroup 是一个**可选独立安装**的 Windows 测试工位项目（独立仓库
 fenixd-playgroup）：它把容器化工位与物理机端点统一成一个 CLI 操作面
@@ -47,9 +47,10 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 | `run-visible <端点> --script <宿主 .ps1>` | 工位桌面可见窗口执行脚本，同步返回输出与退出码 | `python3 -m playgroup run-visible win11 --script ./step.ps1` |
 
 `push` / `kit` / `run-visible` 需要较新版本的 fenixd-playgroup；旧版本上这些命令
-不存在时，agent 退回 `exec` 同步执行（把输出落结果文件后读取）。`run-visible`
-存在的原因：`exec` 经 Windows OpenSSH（服务）执行，其中起的进程在 Session 0，
-Dashboard 里内嵌的 VNC 桌面（交互会话）上不可见，且 SSH 会话结束即被杀。
+不存在时，agent 的脚本改经 `exec` 同步执行（输出重定向到工位文件后读回），投递
+与运行时退回最小替代路径，并在判词 note 中留痕。`run-visible` 存在的原因：
+`exec` 经 Windows OpenSSH（服务）执行，其中起的进程在 Session 0，Dashboard 里
+内嵌的 VNC 桌面（交互会话）上不可见，且 SSH 会话结束即被杀。
 
 纪律约定（skill 与 agent 均遵守）：
 
