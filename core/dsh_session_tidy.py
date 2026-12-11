@@ -187,7 +187,13 @@ class DshSessionTidySubmitter:
                 f"重试队列读取失败（返回 None 标记，消费侧放弃本轮写回）: {e}")
             return None
         entries: list[dict] = []
-        for line in text.splitlines():
+        # code-review item 0d1c31de2086：按 \n 硬分割而非 splitlines()——写侧
+        # json.dumps(ensure_ascii=False) 不转义 U+2028/U+2029/NEL，splitlines()
+        # 会按其边界拆行，含此类字符的条目（last_detail 上游 stdout 文本）裂成
+        # 两个半行 JSON、双双解析失败被跳过，下次 _save_entries 全量重写即整体
+        # 消失（对齐 maintenance_ledger 先例 item 34ace64df65c；落盘单行内唯一
+        # 真实换行即写侧追加的 \n，行尾 .strip() 兜住 \r\n 与空行）。
+        for line in text.split("\n"):
             line = line.strip()
             if not line:
                 continue
