@@ -1803,14 +1803,25 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
         # 磁盘 IO 且不吞 OSError，磁盘满/权限异常若上抛会中断采纳收尾链
         # （_clear_fail_history、on_spec_verified 被跳过）——失败仅 WARNING
         # 留痕，增量缺失只影响 STATE 时间线记账精度，不得放大为整轮降级。
+        # 返回值核对（code-review item b17651bcb4ee，比照
+        # _escalate_dedup_resynthesis 的落盘事实核对范式）：条目缺失/被并发
+        # 删除时 update_spec 返回 False 而不抛异常，静默跳过零留痕会使
+        # baseline 滞留、下轮 token 差量重复记账——返回 False 时补 WARNING
+        # 留痕（不改变「写失败不阻断采纳收尾」语义）。
         try:
-            pipeline._context.state_machine.update_spec(
+            _update_ok = pipeline._context.state_machine.update_spec(
                 spec_name,
                 {
                     "_judge_token_delta": json.dumps(delta, ensure_ascii=False),
                     "_judge_token_baseline": json.dumps(cur, ensure_ascii=False),
                 },
             )
+            if not _update_ok:
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' token 增量记账未落盘（SPEC 条目缺失/被并发删除，"
+                    f"不阻断采纳收尾；baseline 未推进，下轮 token 差量或重复记账）",
+                )
         except Exception as e:
             pipeline._context.logger.warning(
                 "pm_engine",
@@ -1830,11 +1841,20 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
         # 记账写点容错（code-review item 2b78c587195e，同上方 token 写点
         # 「写失败不阻断采纳收尾」口径）：清零落盘失败仅 WARNING 留痕——
         # 残留等待态标记由读侧消费与后续采纳清零点兜底，不中断采纳收尾。
+        # 返回值核对（code-review item b17651bcb4ee，同上方 token 写点）：
+        # 条目缺失/被并发删除时 update_spec 返回 False 而不抛异常，补
+        # WARNING 留痕防静默漏清（不改变「写失败不阻断采纳收尾」语义）。
         try:
-            pipeline._context.state_machine.update_spec(
+            _update_ok = pipeline._context.state_machine.update_spec(
                 spec_name,
                 dict(REVERIFY_STATE_RESET_FIELDS),
             )
+            if not _update_ok:
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 重验等待态清零未落盘（SPEC 条目缺失/被并发删除，"
+                    f"不阻断采纳收尾；残留等待态标记由读侧消费与后续采纳清零点兜底）",
+                )
         except Exception as e:
             pipeline._context.logger.warning(
                 "pm_engine",
@@ -1862,8 +1882,11 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
         # 「写失败不阻断采纳收尾」口径）：verified 落定的计数清零/旗标复位
         # 落盘失败仅 WARNING 留痕——残留计数的兜底由读侧防御式解析与
         # 人工复位清单承担，不中断采纳收尾链。
+        # 返回值核对（code-review item b17651bcb4ee，同上方两写点）：条目
+        # 缺失/被并发删除时 update_spec 返回 False 而不抛异常，补 WARNING
+        # 留痕防静默漏清（不改变「写失败不阻断采纳收尾」语义）。
         try:
-            pipeline._context.state_machine.update_spec(
+            _update_ok = pipeline._context.state_machine.update_spec(
                 spec_name,
                 {
                     "_judge_rerun_count": 0,
@@ -1906,6 +1929,13 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
                     **REVERIFY_STATE_RESET_FIELDS,
                 },
             )
+            if not _update_ok:
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' verified 落定清零集未落盘（SPEC 条目缺失/被并"
+                    f"发删除，不阻断采纳收尾；残留计数的兜底由读侧防御式解析与"
+                    f"人工复位清单承担）",
+                )
         except Exception as e:
             pipeline._context.logger.warning(
                 "pm_engine",
