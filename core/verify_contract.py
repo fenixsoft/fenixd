@@ -127,13 +127,14 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 from typing import Optional
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 import yaml
 
@@ -144,6 +145,19 @@ from core.proc_utils import find_free_port, kill_process_group
 CONTRACT_FILENAME = "verify.yaml"
 PREPARE_STEP_TIMEOUT = 600  # 单条构建步骤上限（秒）：构建慢是常态，600s 内完不成应修构建
 DEFAULT_READY_TIMEOUT = 60
+
+# 直连 opener（code-review item 09b404e5a9f1，对齐 env_gate._DIRECT_OPENER /
+# api_runner trust_env=False 铁律）：urlopen 缺省按 HTTP(S)_PROXY/ALL_PROXY
+# 环境变量构建代理路由，daemon 携带代理变量时对 127.0.0.1 的探测请求会被
+# 路由进代理——代理不可达或拒绝回源本机实例即判失联（serve 误判未就绪、
+# 鉴别力自检失真、legacy_pre 快照恒空）。显式空 ProxyHandler 强制直连被测
+# 实例；构建零 I/O，模块级一次。模块级把 urlopen 名字重绑定为该 opener 的
+# open：probe_ready/_probe_vacuity_note/CommandVerifyServer._probe（含
+# _probe_ports_responding 经 _probe 的间接路径）调用形态不变即统一改走
+# 直连 opener，异常类型（URLError/HTTPError）与 timeout 语义不变；tests
+# 以 core.verify_contract.urlopen 为桩点的既有 patch 继续有效。
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+urlopen = _DIRECT_OPENER.open
 
 
 def _ready_timeout_or_default(value) -> int:
