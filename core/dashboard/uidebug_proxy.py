@@ -111,7 +111,10 @@ def rewrite_set_cookies(headers, base: str) -> list[str]:
             if not a:
                 continue
             low = a.lower()
-            if low == "secure" or low.startswith("path="):
+            # Path 判定按「=」切分后键名 strip+lower 归一：容忍「PATH = /x」
+            # 等号两侧带空白的书写形态（code-review item 17bd95f9d80e，
+            # startswith("path=") 漏剔会与下方追加的 Path=base 叠成双 Path）
+            if low == "secure" or a.split("=", 1)[0].strip().lower() == "path":
                 continue        # Path 统一重写，Secure 剥除
             kept.append(a)
         kept.append("Path=" + base)
