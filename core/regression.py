@@ -712,10 +712,19 @@ def is_regression_running(project_root) -> bool:
         # （如 10**9）会让新鲜度判定永不超窗、409 守卫被长期锁死，与本
         # 函数防锁死目标相悖——超限按 stale 处置。
         timeout_seconds = min(int(meta.get("timeout_seconds", 1800)), 86400)
-    except (json.JSONDecodeError, ValueError, TypeError, OSError, RecursionError):
+    except (
+        json.JSONDecodeError, ValueError, TypeError, OSError, RecursionError,
+        OverflowError,
+    ):
         # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
         # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会渗入
         # POST /api/regression/run 的 409 守卫，与上方不可解析 marker 同按
+        # stale 处置。OverflowError 并入同口径（code-review item
+        # f6953bd28581）：极端 naive started_at（外部写手/手工改档，同
+        # items 1871b0d97a49 / 042c481a0f42 的防御对象类）的 astimezone
+        # 本地折算越界异常（非 ValueError 子类）不拦同样渗入 409 守卫，
+        # 且 marker 无法判 stale 即无人清理。parse_ts naive 分支已加折算
+        # 兜底返回 None（根修），此处 defense-in-depth 收口同型输入，同按
         # stale 处置。
         return False
     life = timelib.now_utc() - started
@@ -828,11 +837,18 @@ def read_progress(project_root) -> Dict[str, Any]:
             ),
             1,
         )
-    except (OSError, json.JSONDecodeError, ValueError, TypeError, RecursionError):
+    except (
+        OSError, json.JSONDecodeError, ValueError, TypeError, RecursionError,
+        OverflowError,
+    ):
         # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
         # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会击穿本函数
         # docstring「读侧 MUST NOT 抛异常」契约（dashboard data 层不设防二次
-        # 兜底），与其他解析失败同按空态降级。
+        # 兜底），与其他解析失败同按空态降级。OverflowError 并入同口径
+        # （code-review item f6953bd28581）：极端 naive started_at 的
+        # astimezone 本地折算越界异常（非 ValueError 子类）不拦同样击穿
+        # 上述契约（上方闸门调用无 try 包裹，本 try 是 marker 读取的唯一
+        # 防线），与其他解析失败同按空态降级。
         pass
     # 上次快照：分母（total）、估算基准（duration）、stdout 日志路径（output）
     try:
