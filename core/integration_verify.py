@@ -21,6 +21,8 @@ MUST NOT 触碰 SPEC 状态。
       "spec": str, "round": int,
       "trigger": "立项声明" | "done追加" | "用户重发",
       "status": "queued" | "running" | "passed" | "failed" | "stopped",
+      "requested_at": iso8601 UTC | None,   # 触发信号受理时刻（自动衔接轮为 None）
+      "phase_at": {"creating": iso8601, "agent": iso8601},  # 阶段进入时刻：agent − creating 即轮次启动耗时
       "endpoint": str,           # 实际容器端点名（create 后回填）
       "expected_endpoint": str,  # 期望端点名 iv-<spec>-<round>（CLI 不支持
                                  # 自定义 id 时以台账映射为准并标注）
@@ -95,25 +97,32 @@ TRIGGER_USER_RESEND = "用户重发"
 # physical+img-verify 同时不可达 ≈ 6s+；round 18 实证 5s 必超时误判
 # "工位未安装"（dashboard 面已同批抬到 30s，此处为车道自己的预算）。
 PROBE_TIMEOUT_SECONDS = 30.0
-# 容器 create/destroy 子进程超时：轮次工位 = compose up（本地烘焙镜像，秒级）
-# + SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS=600）。注意：冷机首次 create
-# 需解包 ~30GB 镜像层到 overlay2（实测 25 分钟+，无进度事件；README
-# 「镜像跨机部署」第 3 条），镜像层缓存完成后 create 秒级——
-# 子进程超时必须覆盖 up(2400)+SSH 等待(600) 之和与解包窗口，否则
-# 引导中的容器会被误杀且镜像层缓存永远无法完成（每轮都冷启动）
-CONTAINER_CREATE_TIMEOUT_SECONDS = 3600.0
+# 容器 create/destroy 子进程超时。轮次工位 = playgroup CLI 的 create 段：
+# 金盘校验 → 跨进程串行锁等待（PLAYGROUP_CREATE_LOCK_TIMEOUT 缺省 900s）→ IO
+# 压力预检（PLAYGROUP_IO_PRESSURE_WAIT 缺省 60s）→ overlay 准备 → compose up
+# （预算 2400s）→ SSH 直引导等待（IV_ROUND_SSH_WAIT_SECONDS）。超时必须覆盖
+# 这条最坏等待链之和（900+60+2400+600=3960），否则仍在排队/引导中的 create
+# 会被误杀成 infra 失败。常态下 create → SSH 就绪约 20s（金盘 overlay 直引导；
+# 早期「镜像内置盘播种进匿名卷」形态曾达 8–14 分钟）。
+CONTAINER_CREATE_TIMEOUT_SECONDS = 4200.0
 # 销毁预算须覆盖 compose stop_grace_period(30s)+Windows 容器 QEMU 停止+compose 收尾；
 # 60s 会把 grace 内的正常停止误判为超时，容器存活（round 6 实证）
 CONTAINER_DESTROY_TIMEOUT_SECONDS = 300.0
-# create --wait-timeout 传参（烘焙镜像直引导窗口；CLI 缺省 1800 面向首次装机）
+# create --wait-timeout 传参（轮次工位 = 只读 qcow2 金盘的 overlay 直引导，
+# 实测 create → SSH 就绪约 20s；CLI 缺省 1800 面向常规工位首次装机）
 IV_ROUND_SSH_WAIT_SECONDS = 600
-# 轮次工位基座镜像缺省（M1 烘焙镜像：内置已装磁盘，免装机直引导；
-# 可经配置 iv.base_image 覆盖——烘焙出更新镜像后改配置即可，不改代码）
-# 回退 fat 基座（round 19 实证）：slim 镜像在本机 containerd 快照器下
-# create-from 病态（含 docker create 都可挂 >4min）且烘焙盘未被判为已有
-# 安装（容器进全新装机模式）。ISO/lean11 烘焙链保留，待 docker 升级或
-# SSD 后重接（slim tag 仍在本地）。
-DEFAULT_IV_BASE_IMAGE = "playgroup-windows:f73a5067d335"
+# 轮次工位运行时基座镜像缺省：系统盘由 playgroup 金盘提供（CLI 为每轮建 qcow2
+# overlay 并 bind mount 到 /storage，不再把镜像内置盘播种进匿名卷），镜像只需
+# 提供 dockur/QEMU——缺省 dockurr/windows:latest（与常规工位 compose 缺省同
+# 镜像；compose/iv-round.yml pull_policy=never 只取本地）。可经配置
+# iv.base_image 覆盖。
+# 历史：曾用烘焙镜像 playgroup-windows:<tag>（70GB，内置 32GiB 盘）作基座，
+# 每轮 create 需整盘播种 8–14 分钟；slim 烘焙镜像 playgroup-windows-slim:
+# 4d533f555890 于 2026-12-06 切入后同日回退——烘焙快照缺 dockur 已装机标记
+# windows.boot 被判未装完（进全新装机模式），叠加当晚泄漏 overlay 挂载致
+# create 病态；该镜像本体已在迁 NVMe 前清理中删除。slim 现以金盘形态接入
+# （fenixd-playgroup `make gold` / `playgroup gold`，制作时规范化标记）。
+DEFAULT_IV_BASE_IMAGE = "dockurr/windows:latest"
 
 # 并发上限缺省（design D4：iv.max_parallel 默认 2，防多容器内存叠加失控）
 DEFAULT_MAX_PARALLEL = 2
@@ -266,9 +275,13 @@ def next_round_number(project_root, spec: str) -> int:
 
 def create_round(
     project_root, spec: str, trigger: str, gate: bool, scenarios: list,
-    scenario_source: str,
+    scenario_source: str, requested_at: "str | None" = None,
 ) -> dict:
-    """创建轮次记录（status=queued，排队/执行由车道推进）并原子落盘。"""
+    """创建轮次记录（status=queued，排队/执行由车道推进）并原子落盘。
+
+    ``requested_at``：触发信号的受理时刻（dashboard trigger.json 的
+    requested_at；声明 SPEC 的自动衔接轮不经信号通道，为 None）。
+    """
     round_no = next_round_number(project_root, spec)
     record = {
         "spec": str(spec),
@@ -276,6 +289,8 @@ def create_round(
         "trigger": str(trigger or TRIGGER_DONE_APPEND),
         "status": ROUND_QUEUED,
         "phase": "queued",
+        "phase_at": {},
+        "requested_at": requested_at or None,
         "endpoint": "",
         "expected_endpoint": expected_endpoint(spec, round_no),
         "endpoint_mapped": False,
@@ -343,6 +358,26 @@ def update_round(project_root, spec: str, round_no: int, updates: dict) -> "dict
 # 已终态记录拒绝覆写并返回 None，调用方判空跳过 _fire_terminal——每轮
 # 终态落账与终态回调恰好一次。
 _FINISH_LOCK = threading.Lock()
+
+
+def _mark_phase(project_root, spec: str, round_no: int, phase: str,
+                updates: "dict | None" = None) -> None:
+    """记阶段进入时刻（``phase_at[phase] = now``）并合并写入 ``updates``。
+
+    台账自此直接给出轮次启动耗时（``phase_at.agent − phase_at.creating``），
+    不必再从 playgroup 操作日志反推 create 完成时刻。读-改-写与 update_round
+    同持 ``_FINISH_LOCK``（防陈旧 status 复活已终态轮，见该函数注释）。
+    """
+    with _FINISH_LOCK:
+        record = read_round(project_root, spec, round_no)
+        if record is None:
+            return
+        phases = dict(record.get("phase_at") or {})
+        phases[phase] = _now_iso()
+        record.update(updates or {})
+        record["phase"] = phase
+        record["phase_at"] = phases
+        save_round(project_root, spec, record)
 
 
 def finish_round(
@@ -567,8 +602,15 @@ def read_registry(home=None) -> "dict | None":
 
 
 def describe_workstation(repo_dir=None) -> "dict | None":
-    """探测双面之二：``playgroup describe --json``（5s 窗口）；失败 → None。"""
-    return _cli_run(["describe"], repo_dir=repo_dir, timeout=PROBE_TIMEOUT_SECONDS)
+    """探测双面之二：``playgroup describe --shallow --json``（30s 窗口）；失败 → None。
+
+    ``--shallow`` 只读 registry、不做活性探测：车道只消费 ``installed`` 与端点
+    id（probe_workstation / list_endpoints），不消费逐端点 health——深探测对每个
+    不可达端点各等一次 TCP 超时（round 28 实测每次触发白付 ~8s，create/destroy
+    前后的端点映射还要再付）。
+    """
+    return _cli_run(["describe", "--shallow"], repo_dir=repo_dir,
+                    timeout=PROBE_TIMEOUT_SECONDS)
 
 
 def probe_workstation(home=None, repo_dir=None) -> dict:
@@ -1172,7 +1214,8 @@ class IntegrationVerifyLane:
                     live += 1
             return live
 
-    def start_round(self, spec: str, trigger: str) -> dict:
+    def start_round(self, spec: str, trigger: str,
+                    requested_at: "str | None" = None) -> dict:
         """发起一轮（台账创建 + 排队/执行）。缺工位 → 轮次 infra 失败落账。
 
         Returns:
@@ -1187,7 +1230,8 @@ class IntegrationVerifyLane:
         gate = self._spec_is_integrating(spec)
         if not probe.get("installed"):
             # 缺席降级（design D7）：轮次 infra 失败落账，不创建容器、不崩
-            record = create_round(self.project_root, spec, trigger, gate, scenarios, source)
+            record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
+                                  requested_at=requested_at)
             record = update_round(self.project_root, spec, record["round"], {
                 "status": ROUND_FAILED,
                 "finished_at": _now_iso(),
@@ -1211,7 +1255,8 @@ class IntegrationVerifyLane:
             return {"ok": False, "round": None, "queued": False,
                     "reason": (f"已有进行中的轮次（#{bno} {b.get('status')}）"
                                "——等待其终态或先终止")}
-        record = create_round(self.project_root, spec, trigger, gate, scenarios, source)
+        record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
+                              requested_at=requested_at)
         round_no = record["round"]
         with self._lock:
             if self.active_count() >= self.max_parallel:
@@ -1251,10 +1296,11 @@ class IntegrationVerifyLane:
     # ── 执行线程 ─────────────────────────────────────────────────────
 
     def _launch(self, spec: str, round_no: int) -> None:
-        # phase=creating（用户指令 m02998）：容器播种/引导可达 5-15 分钟
-        # （HDD init 整拷），时间轴节点在此阶段即显示创建进度而非空转
-        update_round(self.project_root, spec, round_no,
-                     {"status": ROUND_RUNNING, "phase": "creating"})
+        # phase=creating（用户指令 m02998）：时间轴节点在此阶段即显示创建进度
+        # 而非空转（金盘 overlay 形态下 create → SSH 就绪约 20s；早期「镜像内置盘
+        # 播种进匿名卷」形态曾达 5-15 分钟）
+        _mark_phase(self.project_root, spec, round_no, "creating",
+                    {"status": ROUND_RUNNING})
         t = threading.Thread(
             target=self._execute, args=(spec, round_no),
             name=f"iv-{spec}-{round_no}", daemon=True,
@@ -1309,9 +1355,8 @@ class IntegrationVerifyLane:
                 self._stop_requested.discard((spec, round_no))
             return
         mapped = endpoint != record.get("expected_endpoint")
-        update_round(self.project_root, spec, round_no, {
+        _mark_phase(self.project_root, spec, round_no, "agent", {
             "endpoint": endpoint, "endpoint_mapped": mapped,
-            "phase": "agent",
         })
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
@@ -1605,7 +1650,7 @@ class IntegrationVerifyLane:
             return
         self._log("info", f"集成验证触发信号受理 '{spec}'（{trigger}）")
         try:
-            self.start_round(spec, trigger)
+            self.start_round(spec, trigger, requested_at=payload.get("requested_at"))
         except Exception as e:  # noqa: BLE001 — 发起失败不阻断信号循环
             self._log("error", f"集成验证触发轮发起异常 '{spec}': {type(e).__name__}: {e}")
 
@@ -1641,7 +1686,9 @@ class IntegrationVerifyLane:
         孤儿来源：被杀 create 链遗留的未注册容器、daemon 重启中断轮的半途
         资源（reconcile 只销毁台账登记 endpoint，覆盖不到 create 中途）、
         compose down 失败半途的 32GB 级播种卷（down -v 修复前的存量实测
-        39 卷 ≈570G）。best-effort：CLI 失败仅告警不阻断车道；--max-age
+        39 卷 ≈570G）、轮次 overlay 存储目录（CLI 被杀于「overlay 已建、
+        容器未建」窗口等残留，prune 按龄兜底清除）。best-effort：CLI 失败
+        仅告警不阻断车道；--max-age
         3600s 护栏防误杀新建轮的秒龄容器。
         """
         repo = self._repo_dir or DEFAULT_PLAYGROUP_REPO_DIR

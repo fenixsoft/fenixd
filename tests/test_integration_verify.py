@@ -972,3 +972,69 @@ class TestOrphanPruneWiring:
         lane._prune_orphans_async()
         _join_prune_thread()
         assert any(lv == "warning" for lv, _ in logs)
+
+
+# ── 探测瘦身 / 运行时基座 / 台账计时字段 ────────────────────────────────
+# （playgroup-overlay-round-storage：轮次工位改金盘 + overlay 后的车道侧适配）
+
+class TestShallowProbeAndLedgerTiming:
+    def test_describe_workstation_uses_shallow(self, monkeypatch):
+        """车道探测只要「是否安装 + 端点清单」：describe 走 --shallow。
+
+        深探测对每个不可达端点各等一次 TCP 超时（physical + img-verify 双不可达
+        ≈6s+），每次触发与 create/destroy 前后映射都要付这份钱。
+        """
+        captured = {}
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: {"endpoints": []})
+
+        def fake_cli_run(args, repo_dir=None, timeout=iv.PROBE_TIMEOUT_SECONDS):
+            captured["args"] = list(args)
+            return {"installed": True,
+                    "endpoints": [{"id": "win11", "kind": "container"}]}
+
+        monkeypatch.setattr(iv, "_cli_run", fake_cli_run)
+        assert iv.probe_workstation()["installed"] is True
+        assert captured["args"] == ["describe", "--shallow"]
+
+    def test_default_base_image_is_dockur_runtime(self):
+        """系统盘由金盘提供，车道缺省运行时基座是 dockurr/windows:latest（非烘焙镜像）。"""
+        assert iv.DEFAULT_IV_BASE_IMAGE == "dockurr/windows:latest"
+
+    def test_round_ledger_records_phase_at(self, tmp_path):
+        """台账记录各阶段时刻：creating → agent 即轮次启动耗时，不必再从外部日志反推。"""
+        lane, _ = _make_lane(tmp_path)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND,
+                                  requested_at="2026-12-11T00:00:00+00:00")
+        assert result["ok"] is True
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["requested_at"] == "2026-12-11T00:00:00+00:00"
+        assert set(rec["phase_at"]) == {"creating", "agent"}
+        from core.timelib import parse_ts
+        creating, agent = parse_ts(rec["phase_at"]["creating"]), parse_ts(rec["phase_at"]["agent"])
+        assert creating is not None and agent is not None and agent >= creating
+        assert rec["endpoint"] == iv.expected_endpoint("demo-spec", result["round"])
+
+    def test_round_ledger_requested_at_absent_without_signal(self, tmp_path):
+        lane, _ = _make_lane(tmp_path)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["requested_at"] is None
+
+    def test_trigger_signal_requested_at_reaches_ledger(self, tmp_path):
+        """dashboard 触发信号的 requested_at 透传进台账（触发→建账的探测耗时可见）。"""
+        lane, _ = _make_lane(tmp_path, sm=_StubSM({"demo-spec": {"status": "pushed"}}))
+        lane._handle_trigger_signal({"spec": "demo-spec",
+                                     "requested_at": "2026-12-11T01:02:03+00:00"})
+        rec = _wait_terminal(tmp_path, "demo-spec", 1)
+        assert rec["requested_at"] == "2026-12-11T01:02:03+00:00"
+
+    def test_create_timeout_covers_playgroup_create_budget_chain(self):
+        """车道 create 子进程超时须覆盖 playgroup create 的最坏等待链。
+
+        链 = 跨进程串行锁等待（PLAYGROUP_CREATE_LOCK_TIMEOUT 缺省 900s）+ IO 压力
+        预检（PLAYGROUP_IO_PRESSURE_WAIT 缺省 60s）+ compose up 预算（2400s）+ SSH
+        就绪等待（IV_ROUND_SSH_WAIT_SECONDS）。链长于超时会把仍在排队/引导的
+        create 误杀成 infra 失败（playgroup 侧缺省值变更时同步本哨兵）。
+        """
+        chain = 900 + 60 + 2400 + iv.IV_ROUND_SSH_WAIT_SECONDS
+        assert iv.CONTAINER_CREATE_TIMEOUT_SECONDS >= chain
