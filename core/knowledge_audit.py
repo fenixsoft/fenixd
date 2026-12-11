@@ -2973,6 +2973,7 @@ def run_audit(
         slim,
         slim_candidates,
         escalated_summary=details.get("escalated_summary"),
+        core=core,
     )
     atomic_write_text(project_root / REPORT_RELPATH, report)
     # 收尾回写持 _state_write_lock 重读盘上状态再只写 last_scale：体检期读下
@@ -3043,12 +3044,14 @@ def _render_report(
     slim: bool,
     slim_candidates: list,
     escalated_summary: Optional[dict] = None,
+    core=None,
 ) -> str:
     # 盖戳口径与编年账/盖戳行对齐（core.knowledge.local_now_stamp，形如
     # 「YYYY-MM-DD HH:MM UTC+8」显式标注本地时区，跨时区排障比对同一锚点）；
-    # core.knowledge 缺席时降级裸本地时间（load_knowledge_core 守卫，本文件
-    # 不能模块级硬导入 core.knowledge）。
-    _core_mod = load_knowledge_core()
+    # core.knowledge 缺席时降级裸本地时间（run_audit 传入既有 core 引用，
+    # 不再渲染期重复装载；独立调用方缺省 None 时回退 load_knowledge_core
+    # 守卫，本文件不能模块级硬导入 core.knowledge）。
+    _core_mod = core if core is not None else load_knowledge_core()
     _stamp_fn = getattr(_core_mod, "local_now_stamp", None) if _core_mod else None
     if callable(_stamp_fn):
         _stamp, _tz = _stamp_fn()
