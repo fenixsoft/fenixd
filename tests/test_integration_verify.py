@@ -1066,3 +1066,90 @@ class TestShallowProbeAndLedgerTiming:
         """
         chain = 900 + 60 + 2400 + iv.IV_ROUND_SSH_WAIT_SECONDS
         assert iv.CONTAINER_CREATE_TIMEOUT_SECONDS >= chain
+
+
+class TestVerdictReceiptTimestamps:
+    """判词接收时刻由车道记录（round 28 实证：agent 自填的判词 ts 比实际晚 25
+    分钟，耗时分析只能靠外部日志反推）。台账 ``verdict_received_at`` 记录车道
+    首次见到某场景判词的时刻：只增不改、非法判词行不计、终态轮不再写。"""
+
+    WRONG_TS = "2099-01-01T00:00:00Z"
+
+    def _round(self, tmp_path, scenarios=2):
+        iv.create_round(tmp_path, "demo-spec", iv.TRIGGER_DONE_APPEND, False,
+                        [{"id": str(i), "name": f"场景{i}"} for i in range(1, scenarios + 1)],
+                        "交付物冒烟清单")
+
+    def test_new_round_ledger_initializes_receipt_map(self, tmp_path):
+        self._round(tmp_path)
+        assert iv.read_round(tmp_path, "demo-spec", 1)["verdict_received_at"] == {}
+
+    def test_receipt_records_first_seen_time_once(self, tmp_path):
+        self._round(tmp_path)
+        iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                 [{"scenario": 1, "status": "pass", "ts": self.WRONG_TS}])
+        got = iv.record_verdict_receipts(tmp_path, "demo-spec", 1)
+        assert set(got) == {"1"}
+        assert got["1"] != self.WRONG_TS
+        from core.timelib import parse_ts
+        assert abs(time.time() - parse_ts(got["1"]).timestamp()) < 60
+        time.sleep(0.02)
+        assert iv.record_verdict_receipts(tmp_path, "demo-spec", 1)["1"] == got["1"]
+        iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                 [{"scenario": 2, "status": "fail", "ts": self.WRONG_TS}])
+        got2 = iv.record_verdict_receipts(tmp_path, "demo-spec", 1)
+        assert set(got2) == {"1", "2"} and got2["1"] == got["1"]
+        assert iv.read_round(tmp_path, "demo-spec", 1)["verdict_received_at"] == got2
+
+    def test_receipt_skips_invalid_lines_and_terminal_rounds(self, tmp_path):
+        self._round(tmp_path)
+        iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                 [{"scenario": 1, "status": "bogus", "ts": "x"},
+                                  {"status": "pass"},
+                                  {"scenario": "abc", "status": "pass"}])
+        assert iv.record_verdict_receipts(tmp_path, "demo-spec", 1) == {}
+        # passed 变体与台账判词同一套归一：合法判词行照记
+        iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                 [{"scenario": 1, "status": "passed", "ts": "x"}])
+        assert set(iv.record_verdict_receipts(tmp_path, "demo-spec", 1)) == {"1"}
+        iv.finish_round(tmp_path, "demo-spec", 1, iv.ROUND_PASSED)
+        iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                 [{"scenario": 2, "status": "pass", "ts": "x"}])
+        assert "2" not in iv.read_round(tmp_path, "demo-spec", 1)["verdict_received_at"]
+
+    def test_lane_stamps_verdict_written_mid_session(self, tmp_path, monkeypatch):
+        """会话中途写入的判词由看门狗在会话内打戳（早于轮次 finished_at）。"""
+        monkeypatch.setattr(iv.VerdictReceiptWatcher, "POLL_SECONDS", 0.05)
+        wrong = self.WRONG_TS
+
+        def _spawn(prompt, timeout):
+            iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                     [{"scenario": 1, "name": "场景1", "status": "pass",
+                                       "note": "ok", "ts": wrong}])
+            time.sleep(0.3)
+            return "ok"
+
+        lane, _ = _make_lane(tmp_path, spawn_fn=_spawn)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_PASSED
+        assert set(rec["verdict_received_at"]) == {"1"}
+        assert rec["verdict_received_at"]["1"] != wrong
+        from core.timelib import parse_ts
+        stamped, finished = parse_ts(rec["verdict_received_at"]["1"]), parse_ts(rec["finished_at"])
+        assert finished.timestamp() - stamped.timestamp() >= 0.2
+
+    def test_final_sweep_covers_verdict_written_at_session_end(self, tmp_path):
+        """会话返回前一刻写入的判词（看门狗来不及轮询）由收尾补扫打戳。"""
+
+        def _spawn(prompt, timeout):
+            iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                     [{"scenario": 1, "name": "场景1", "status": "pass",
+                                       "note": "ok", "ts": TestVerdictReceiptTimestamps.WRONG_TS}])
+            return "ok"
+
+        lane, _ = _make_lane(tmp_path, spawn_fn=_spawn)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_PASSED
+        assert set(rec["verdict_received_at"]) == {"1"}

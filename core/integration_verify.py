@@ -35,6 +35,9 @@ MUST NOT 触碰 SPEC 状态。
       "progress": {"done": int, "total": int},
       "verdicts": [{"scenario": int, "name": str, "status": "pass|fail|skip",
                     "note": str, "ts": iso8601}],
+      "verdict_received_at": {"<场景序号>": iso8601},  # 车道首次见到该场景判词的
+                             # 时刻（agent 自填的 ts 不可信：round 28 实证偏差
+                             # 25 分钟）；只增不改，终态轮不再写
       "summary": str,
       "failure_kind": "infra"|"scenario"|"agent"|None,
       "reason": str,             # infra 失败原因 / 终止操作者等
@@ -302,6 +305,7 @@ def create_round(
         "duration_seconds": None,
         "progress": {"done": 0, "total": len(scenarios or [])},
         "verdicts": [],
+        "verdict_received_at": {},
         "summary": "",
         "failure_kind": None,
         "reason": "",
@@ -987,6 +991,90 @@ def adopt_verdicts(project_root, spec: str, round_no: int) -> "tuple[str, list]"
     return status, verdicts
 
 
+# ── 判词接收时刻（verdict_received_at）─────────────────────────────────
+
+# 看门狗轮询间隔：接收时刻是观测字段，5s 粒度足够还原逐场景耗时
+RECEIPT_POLL_SECONDS = 5.0
+
+
+def _receipt_key(item: dict) -> "str | None":
+    """判词行 → 接收时刻键（场景序号的十进制字符串）；序号缺失/非整数 → None。
+
+    与台账判词 ``scenario`` 字段同型（int）；容忍 "2"、2.0 等可无损转整数的
+    形态，bool 不算序号。
+    """
+    raw = item.get("scenario")
+    if isinstance(raw, bool):
+        return None
+    try:
+        return str(int(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def record_verdict_receipts(
+    project_root, spec: str, round_no: int, now: "str | None" = None,
+) -> dict:
+    """把实时判词流里尚无接收时刻的场景记入台账（首次见到即记，只增不改）。
+
+    同一场景多条判词行（重试）以首次为准；非法判词行（归一后无合法状态）
+    与无序号行不计。终态轮不再写（已落账的轮次补写会与终态快照分叉）。
+    返回台账当前的 ``verdict_received_at``。
+    """
+    pending: list = []
+    for v in read_progress_lines(project_root, spec, round_no):
+        if _verdict_status(v) is None:
+            continue
+        key = _receipt_key(v)
+        if key is not None and key not in pending:
+            pending.append(key)
+    with _FINISH_LOCK:
+        record = read_round(project_root, spec, round_no)
+        if record is None:
+            return {}
+        got = dict(record.get("verdict_received_at") or {})
+        if record.get("status") in ROUND_TERMINAL_STATUSES or not pending:
+            return got
+        stamp = now or _now_iso()
+        for key in pending:
+            got.setdefault(key, stamp)
+        record["verdict_received_at"] = got
+        save_round(project_root, spec, record)
+        return got
+
+
+class VerdictReceiptWatcher(threading.Thread):
+    """会话期间轮询实时判词流并打接收时刻戳（守护线程，轮终态即退）。
+
+    agent 会话是阻塞调用（run_one_shot），逐场景判词的到达时刻只有在会话
+    返回前持续观察实时流才能拿到。纯观测字段：任何异常只让看门狗退出，
+    不影响轮次执行。
+    """
+
+    POLL_SECONDS = RECEIPT_POLL_SECONDS
+
+    def __init__(self, project_root, spec: str, round_no: int):
+        super().__init__(name=f"iv-receipt-{spec}-{round_no}", daemon=True)
+        self._project_root = project_root
+        self._spec = str(spec)
+        self._round_no = int(round_no)
+        # 命名避开 Thread._stop（threading 内部方法，join 路径会调用）
+        self._stop_evt = threading.Event()
+
+    def stop(self) -> None:
+        self._stop_evt.set()
+
+    def run(self) -> None:
+        while not self._stop_evt.wait(self.POLL_SECONDS):
+            try:
+                record = read_round(self._project_root, self._spec, self._round_no)
+                if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
+                    return
+                record_verdict_receipts(self._project_root, self._spec, self._round_no)
+            except Exception:  # noqa: BLE001 — 观测字段故障不外溢到车道
+                return
+
+
 # ── 车道管理器（daemon 侧单例）─────────────────────────────────────────
 
 # 终态回调（design D1 状态机流转经回调注入，车道不 import pm_engine）：
@@ -1360,7 +1448,19 @@ class IntegrationVerifyLane:
         })
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
-        outcome = self._spawn_agent(prompt, spec, round_no)
+        # 判词接收时刻看门狗：会话期间持续给实时判词流打戳；会话返回后补扫
+        # 一次，覆盖「返回前一刻才写入」（轮询间隔内来不及看到）的判词
+        receipt_watch = VerdictReceiptWatcher(self.project_root, spec, round_no)
+        receipt_watch.start()
+        try:
+            outcome = self._spawn_agent(prompt, spec, round_no)
+        finally:
+            receipt_watch.stop()
+            receipt_watch.join(timeout=RECEIPT_POLL_SECONDS + 5)
+            try:
+                record_verdict_receipts(self.project_root, spec, round_no)
+            except Exception:  # noqa: BLE001 — 观测字段故障不外溢到车道
+                pass
         # 终止竞态守卫：会话返回前轮已被看门狗置终态（用户终止）时，stopped
         # 判词不得被采纳路径的 passed/failed 覆写。容器销毁不能依赖终止路径
         # ——_do_stop 读台账时 endpoint 可能尚未回填（create 段竞态），空端点
