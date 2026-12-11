@@ -1,7 +1,7 @@
 // 嵌入态语言 postMessage 通道测试（i18n 宿主跟随轮）。
 // 结构镜像 themeChannel.test.mjs（dashboard-dark-theme 2.2 同款处方）：
-// node 直载 .ts 源码 + 注血：embedMount._setEmbedSearchParamsForTest 定嵌入态、
-// 伪 window 捕获 message 监听器、localePreference._setLocaleEnvForTest 注血
+// node 直载 .ts 源码 + 注入：embedMount._setEmbedSearchParamsForTest 定嵌入态、
+// 伪 window 捕获 message 监听器、localePreference._setLocaleEnvForTest 注入
 // storage/applier——合法切换、非法值忽略、非 parent 来源忽略逐项断言。
 // 运行：cd core/dashboard/static && node --test tests/localeChannel.test.mjs
 import { test, beforeEach } from 'node:test';
@@ -9,11 +9,11 @@ import assert from 'node:assert/strict';
 import { _setEmbedSearchParamsForTest } from '../src/utils/embedMount.ts';
 import { LOCALE_MESSAGE_KIND, isValidLocaleMessage, startLocaleChannel } from '../src/utils/localeChannel.ts';
 
-// ── 注血环境 ──────────────────────────────────────────────────────────
+// ── 注入环境 ──────────────────────────────────────────────────────────
 
 let handlers;      // 伪 window 已挂的 message 监听器集合
 let removed;       // 已拆监听器集合
-let store;         // localStorage 注血
+let store;         // localStorage 注入
 let applied;       // applier 捕获的生效档序列
 
 beforeEach(async () => {

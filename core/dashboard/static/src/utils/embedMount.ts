@@ -17,7 +17,7 @@
 //   ConfigProvider 初始档）。
 //
 // 三参数独立解析、可组合、互不干扰。零 import：node 测试环境无 location，
-// 经 `_setEmbedSearchParamsForTest()` 注血后生效（沿用 etagCache.test.mjs
+// 经 `_setEmbedSearchParamsForTest()` 注入后生效（沿用 etagCache.test.mjs
 // 的 type-stripping 直载先例）。
 
 /** 解析结果（模块级惰性缓存，首次访问 location.search 时钉住）。 */
@@ -117,8 +117,8 @@ export function embedLocaleParam(): 'zh-CN' | 'en-US' | undefined {
 
 /** 测试注入口（生产零调用）：注入 search 覆盖值并清空惰性缓存，使后续
  *  `withApiBase`/`isEmbedMode` 以注入值重新解析；传 null 恢复读
- *  location.search。注血须先于依赖 import 期求值的常量（如 services 层
- *  STREAM_URL）——即先注血后动态 import。 */
+ *  location.search。注入须先于依赖 import 期求值的常量（如 services 层
+ *  STREAM_URL）——即先注入后动态 import。 */
 export function _setEmbedSearchParamsForTest(search: string | null): void {
   injectedSearch = search;
   cached = null;

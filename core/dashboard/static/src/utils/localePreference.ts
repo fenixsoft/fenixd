@@ -2,7 +2,7 @@
 //
 // 纯逻辑零 react / umi import：node --test type-stripping 直载
 // （tests/localePreference.test.mjs）；umi 侧接线（setLocale 应用）经
-// registerLocaleApplier 注血由 app.tsx bootstrap 注册
+// registerLocaleApplier 注入由 app.tsx bootstrap 注册
 // （(target) => setLocale(target, false)，不刷新页面）。
 //
 // 偏好三档 `system | zh-CN | en-US`，持久化 localStorage 键 `fenix.locale`
@@ -37,7 +37,7 @@ export const LOCALE_STORAGE_KEY = 'fenix.locale';
 /** umi locale 插件内建持久化键（setLocale 写 / getLocale 读 / baseNavigator 缺省读）。 */
 export const UMI_LOCALE_STORAGE_KEY = 'umi_locale';
 
-/** 测试注血形态（生产零调用）：node 环境无 localStorage / navigator。 */
+/** 测试注入形态（生产零调用）：node 环境无 localStorage / navigator。 */
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -227,7 +227,7 @@ export function currentAcceptLanguage(): 'zh' | 'en' {
 }
 
 /** 测试注入口（生产零调用）：注入 storage / navigator / applier 覆盖并复位
- * 模块态。传 null 恢复读 globalThis。注血须先于 initLocalePreference() 调用。 */
+ * 模块态。传 null 恢复读 globalThis。注入须先于 initLocalePreference() 调用。 */
 export function _setLocaleEnvForTest(
   env: {
     storage?: StorageLike | null;
