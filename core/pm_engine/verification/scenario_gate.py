@@ -1004,7 +1004,7 @@ def _write_verify_contract_missing(
     默认 severity="major"（消费期门既有语义）：契约缺失/损坏/入口预检失败/
     轻量自证失败的统一出口（design D1/D2），spawn 前确定性错误不等待失败
     计数与升级冷却，记录落 store 后由摄取循环按 STORED_SIGNAL_TYPES 召唤
-    Administrator。失败记 warning 不抛穿调用方（信号通道自身不可影响验证
+    Administrator。失败记 error 不抛穿调用方（信号通道自身不可影响验证
     判定）。
 
     severity 参数化（evo-verify-contract-serve-sync-precheck 1.2）：默认值
