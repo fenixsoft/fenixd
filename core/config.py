@@ -460,15 +460,45 @@ class ConfigLoader:
 
         非法（缺失 / 非整数 / 布尔 / 越界 1–100）回退缺省 3——单点归一化，
         设置界面回显与 dispatch 熔断消费同一函数，展示与生效值不脱节
-        （与 get_transient_config 同模式）。
+        （与 get_transient_config 同模式）。非法回退自 code-review item
+        19f16cb6ea35 起经 _warn_reader_once 留痕一次（键缺失/显式 null 除外，
+        属缺省语义；进程级去重只作用于日志、回退缺省行为不变）。
+
+        口径注记：本键既有接受集是严格 int（整值浮点 3.0 亦回缺省），与
+        _normalized_int_reader 的「整值浮点按整数接受」口径不同，不迁移
+        （接受集变更单列评审），仅补非法回退留痕。
         """
         try:
             val = cls.get(config, "agents.max_same_cause_redispatches", None)
         except Exception:
             return cls.MAX_SAME_CAUSE_REDISPATCHES_DEFAULT
         if val is None or isinstance(val, bool) or not isinstance(val, int):
+            # 非法回退留痕（code-review item 19f16cb6ea35，同 admin.enabled
+            # item 455dfbfdb29e「回退必告警」范式）：同因重派熔断阈值被引号串
+            # /布尔脏值静默顶回缺省，派发熔断节律漂移且零排查线索。None 属
+            # 缺省语义不告警；进程级去重只作用于日志、回退缺省行为不变。
+            if val is not None:
+                cls._warn_reader_once(
+                    "agents.max_same_cause_redispatches",
+                    val,
+                    _logger.warning,
+                    "agents.max_same_cause_redispatches 非法值 %r（非整数），"
+                    f"回退缺省 {cls.MAX_SAME_CAUSE_REDISPATCHES_DEFAULT}",
+                    val,
+                )
             return cls.MAX_SAME_CAUSE_REDISPATCHES_DEFAULT
         if val < cls.MAX_SAME_CAUSE_REDISPATCHES_MIN or val > cls.MAX_SAME_CAUSE_REDISPATCHES_MAX:
+            # 越界同口径留痕（同上 item 19f16cb6ea35）：文案标明合法区间。
+            cls._warn_reader_once(
+                "agents.max_same_cause_redispatches",
+                val,
+                _logger.warning,
+                "agents.max_same_cause_redispatches 非法值 %r（越界合法区间 "
+                f"{cls.MAX_SAME_CAUSE_REDISPATCHES_MIN}-"
+                f"{cls.MAX_SAME_CAUSE_REDISPATCHES_MAX}），"
+                f"回退缺省 {cls.MAX_SAME_CAUSE_REDISPATCHES_DEFAULT}",
+                val,
+            )
             return cls.MAX_SAME_CAUSE_REDISPATCHES_DEFAULT
         return val
 
@@ -715,7 +745,8 @@ class ConfigLoader:
         # 判停消费方以 enabled=False 短路，不进判停），故归一化只写一遍。
         stalls = cls._normalize_stall_budget_positive(
             config, "agents.run_stall_budget_stalls",
-            cls.RUN_STALL_BUDGET_STALLS_DEFAULT, integer=True)
+            cls.RUN_STALL_BUDGET_STALLS_DEFAULT, integer=True,
+            warn=True)
         window_seconds = cls._normalize_stall_budget_positive(
             config, "agents.run_stall_budget_window_minutes",
             cls.RUN_STALL_BUDGET_WINDOW_MINUTES_DEFAULT, integer=False) * 60.0
@@ -924,7 +955,8 @@ class ConfigLoader:
 
     @classmethod
     def _normalize_stall_budget_positive(cls, config: Dict[str, Any], key: str,
-                                         default, integer: bool):
+                                         default, integer: bool,
+                                         warn: bool = False):
         """停滞预算数值键归一：正数（integer=True 时须整值），非法回退缺省。
 
         bool 排除与 _normalize_transient_seconds 同口径（bool 是 int 子类，
@@ -933,6 +965,11 @@ class ConfigLoader:
         非整数档另拒 YAML 任意精度整数（code-review item 5304622e1350）：
         ``10**400`` 形态超长 int 落到 ``float(val)`` 抛未捕获 OverflowError，
         击穿本读取器「非法回退缺省」契约。
+
+        ``warn=True``（code-review item 19f16cb6ea35，同 admin.enabled item
+        455dfbfdb29e「回退必告警」范式）时整数档非法回退经 _warn_reader_once
+        留痕一次（进程级去重只作用于日志、回缺省行为不变）；缺省 False 保持
+        既有消费键静默口径不变，不随本条目连带改行为。
         """
         try:
             val = cls.get(config, key, None)
@@ -942,7 +979,21 @@ class ConfigLoader:
             # 整数档判定核心单点收敛 _normalize_int_value（code-review item
             # 05cdb9c48227）：接受集与原内联守卫逐值一致（正整数、整值浮点
             # 按整数接受；bool/非数值/非有限浮点/非整值浮点/≤0 回缺省）。
-            return cls._normalize_int_value(val, default, positive=True)
+            normalized = cls._normalize_int_value(val, default, positive=True)
+            if (warn and val is not None
+                    and (isinstance(val, bool) or normalized != val)):
+                # 非法回退留痕（仅显式 warn=True 的消费键开启）：整值浮点
+                # 数值相等（5 == 5.0）静默接受不告警；键缺失/显式 null（val
+                # 为 None）属缺省语义不告警。
+                cls._warn_reader_once(
+                    key,
+                    val,
+                    _logger.warning,
+                    f"{key} 非法值 %r（非正整数），回退缺省 {default}",
+                    val,
+                )
+                normalized = default
+            return normalized
         if (
             val is None
             or isinstance(val, bool)
@@ -3092,7 +3143,8 @@ class ConfigLoader:
         admin = cls._segment_or_empty(config, "admin")
         # D2：stuck 阈值单源派生，旧键不再作为生效输入（告警在助手内节流）。
         stuck_seconds = cls.effective_stuck_threshold_seconds(config)
-        breaker = cls.get(config, "admin.merge_breaker_threshold", None)
+        admin_breaker_raw = cls.get(config, "admin.merge_breaker_threshold", None)
+        breaker = admin_breaker_raw
         if breaker is None:
             breaker = cls.get(config, "agents.merge_breaker_threshold", 2)
         # 类型校验 fail-open（code-review item d2344d1546c2 的 fail-open 哲学
@@ -3102,6 +3154,25 @@ class ConfigLoader:
         # 默认 2；bool/非数值/非有限浮点/≤0（0/负值使 _merge_streak 恒触发）
         # 同回缺省，整值浮点仍按整数接受。
         breaker = cls._normalize_int_value(breaker, 2, positive=True)
+        # admin 键在场且非法时回退留痕（code-review item 19f16cb6ea35，同
+        # admin.enabled item 455dfbfdb29e / run_infra_breaker.threshold item
+        # caa0072609e3 的「回退必告警」口径——同族熔断阈值脏值静默回缺省、
+        # merge 连败失控无排查线索）：归一结果与原值不等或原值是 bool 即
+        # WARNING 一次。None（键缺失/显式 null）走 agents.merge_breaker_
+        # threshold 既有回退链语义静默；整值浮点数值相等（2 == 2.0）静默
+        # 接受不告警；进程级去重只作用于日志、回退缺省行为不变（此时
+        # breaker 已是归一后的缺省值，无需再赋）。
+        if admin_breaker_raw is not None and (
+            isinstance(admin_breaker_raw, bool) or breaker != admin_breaker_raw
+        ):
+            cls._warn_reader_once(
+                "admin.merge_breaker_threshold",
+                admin_breaker_raw,
+                _logger.warning,
+                "admin.merge_breaker_threshold 非法值 %r（非正整数），"
+                "回退缺省 2",
+                admin_breaker_raw,
+            )
         brm = admin.get("bug_repair_mode", "inplace")
         if brm not in VALID_BUG_REPAIR_MODES:
             # 校验层已拦截非法值；运行期兜底（直读脏配置的旁路调用）回退缺省
@@ -3338,15 +3409,18 @@ class ConfigLoader:
         ``0.5``）旧实现 ``int()`` 截断成 0 返回，恰落进「0 一律回退缺省」的
         非法域（code-review item 2460e8a27c5d），现与
         ``_normalize_transient_seconds`` 同口径回退缺省，整值浮点（``30.0``）
-        仍按整数接受。
+        仍按整数接受。非法回退自 code-review item 19f16cb6ea35 起经
+        _warn_reader_once 留痕一次（段内七键共用本 helper 单点补痕；进程级
+        去重只作用于日志、回退缺省行为不变）。
         """
-        value = section.get(key, default)
         # 判定核心单点收敛 _normalize_int_value（code-review item 05cdb9c48227）：
         # bool/非数值/非有限浮点（.nan/.inf 能穿透 isinstance 与 <=0 比较、
         # int() 抛异常，code-review d9e9a238696f）/非整值浮点（旧 int() 截断
         # 成 0，code-review item 2460e8a27c5d）/0/负数一律回退缺省，整值浮点
-        # 按整数接受——接受集与原实现逐值一致。
-        return cls._normalize_int_value(value, default, positive=True)
+        # 按整数接受——接受集与原实现逐值一致。守卫收口 _normalized_int_reader
+        # （item 19f16cb6ea35，0a984bc61f82 守卫样板），日志键沿用既有
+        # reader 短键惯例。
+        return cls._normalized_int_reader(section, key, default, positive=True)
 
     @classmethod
     def _stale_selfheal_dangling_seconds(
@@ -3361,14 +3435,18 @@ class ConfigLoader:
         子类须显式排除）回退缺省；非整值浮点同样回退缺省（code-review item
         6a69eac80f8a，与 _normalize_transient_seconds 同口径——旧 ``int()``
         截断把 ``0.5`` 变成 0，语义翻转成「关闭升级」而非回退缺省 14400）。
+        非法回退自 code-review item 19f16cb6ea35 起经 _warn_reader_once 留痕
+        一次（进程级去重只作用于日志、回缺省行为不变）。
         """
-        value = section.get(key, default)
         # 判定核心单点收敛 _normalize_int_value（code-review item 05cdb9c48227）：
         # 0（含 0.0 整值浮点）合法返回 0（关闭升级）；负值/字符串/None/bool/
         # 非整值浮点（旧 int() 截断把 0.5 翻转成关闭语义而非回退缺省，code-
         # review item 6a69eac80f8a）/非有限浮点（穿透 ==0 与 <0 比较，code-
-        # review d9e9a238696f）回退缺省——接受集与原实现逐值一致。
-        return cls._normalize_int_value(value, default, positive=False)
+        # review d9e9a238696f）回退缺省——接受集与原实现逐值一致。守卫收口
+        # _normalized_int_reader（item 19f16cb6ea35，0a984bc61f82 守卫样板），
+        # positive=False 保住「0 合法」语义（仅负值回缺省）。
+        return cls._normalized_int_reader(
+            section, key, default, positive=False, reason="非负整数")
 
     @classmethod
     def get_stale_code_selfheal_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -3398,8 +3476,21 @@ class ConfigLoader:
         # 整段非 dict（如 stale_code_selfheal: [1]）ERROR 告警并按空段降级，
         # 对齐同族读取器——配置没生效时日志留痕，不再静默。
         section = cls._segment_or_empty(config, "stale_code_selfheal")
+        # enabled 非 bool 回退必告警（code-review item 19f16cb6ea35，同
+        # admin.enabled item 455dfbfdb29e「回退必告警」范式）：引号串布尔
+        # （如 enabled: "false" 想关陈旧自愈重启）此前静默按缺省 True 生效，
+        # 用户关闭意图无声失效且零排查线索，属事故形态。键缺失经 .get 缺省
+        # （bool）不进此分支不告警；进程级去重只作用于日志、回退行为不变。
         enabled = section.get("enabled", cls.STALE_CODE_SELFHEAL_ENABLED_DEFAULT)
         if not isinstance(enabled, bool):
+            cls._warn_reader_once(
+                "stale_code_selfheal.enabled",
+                enabled,
+                _logger.warning,
+                "stale_code_selfheal.enabled 非法值 %r（非 bool），"
+                "回退缺省 True",
+                enabled,
+            )
             enabled = cls.STALE_CODE_SELFHEAL_ENABLED_DEFAULT
         # 与同段五个正整数键（cooldown_threshold 等）共用 _stale_selfheal_
         # positive_int 归一口径（code-review item 44ca4611627e）：旧内联分支缺
@@ -3522,35 +3613,49 @@ class ConfigLoader:
         ConfigLoader 单源消费纪律）。
         """
         section = cls._segment_or_empty(config, "arbiter")
+        # 六键非法回退留痕收口（code-review item 19f16cb6ea35）：enabled 非
+        # bool、数值键非正整数此前一律静默回退缺省——本段又不在 _validate 加载
+        # 期校验范围，坏值（如引号串布尔想关 arbiter、字符串预算值）全程零排查
+        # 线索，与本文件 admin.enabled（item 455dfbfdb29e）/ run_infra_breaker.
+        # threshold（item caa0072609e3）既定的「回退必告警」纪律分叉。数值键
+        # 统一收口 _normalized_int_reader（item 0a984bc61f82 守卫样板），enabled
+        # 补 _warn_reader_once 留痕；回退缺省行为不变，进程级去重只作用于日志。
         enabled = section.get("enabled", cls.ARBITER_ENABLED_DEFAULT)
         if not isinstance(enabled, bool):
+            cls._warn_reader_once(
+                "arbiter.enabled",
+                enabled,
+                _logger.warning,
+                "arbiter.enabled 非法值 %r（非 bool），回退缺省 True",
+                enabled,
+            )
             enabled = cls.ARBITER_ENABLED_DEFAULT
         return {
             "enabled": enabled,
-            "budget_wallclock_s": cls._normalize_int_value(
-                section.get("budget_wallclock_s"),
+            "budget_wallclock_s": cls._normalized_int_reader(
+                section,
+                "budget_wallclock_s",
                 cls.ARBITER_BUDGET_WALLCLOCK_S_DEFAULT,
-                positive=True,
             ),
-            "budget_tokens": cls._normalize_int_value(
-                section.get("budget_tokens"),
+            "budget_tokens": cls._normalized_int_reader(
+                section,
+                "budget_tokens",
                 cls.ARBITER_BUDGET_TOKENS_DEFAULT,
-                positive=True,
             ),
-            "max_consecutive_failures": cls._normalize_int_value(
-                section.get("max_consecutive_failures"),
+            "max_consecutive_failures": cls._normalized_int_reader(
+                section,
+                "max_consecutive_failures",
                 cls.ARBITER_MAX_CONSECUTIVE_FAILURES_DEFAULT,
-                positive=True,
             ),
-            "max_consecutive_infra_failures": cls._normalize_int_value(
-                section.get("max_consecutive_infra_failures"),
+            "max_consecutive_infra_failures": cls._normalized_int_reader(
+                section,
+                "max_consecutive_infra_failures",
                 cls.ARBITER_MAX_CONSECUTIVE_INFRA_FAILURES_DEFAULT,
-                positive=True,
             ),
-            "preflight_ttl": cls._normalize_int_value(
-                section.get("preflight_ttl"),
+            "preflight_ttl": cls._normalized_int_reader(
+                section,
+                "preflight_ttl",
                 cls.ARBITER_PREFLIGHT_TTL_DEFAULT,
-                positive=True,
             ),
         }
 
@@ -3597,21 +3702,25 @@ class ConfigLoader:
                 if isinstance(item, str) and str(item).strip()
             }
         )
+        # 三数值键非法回退留痕（code-review item 19f16cb6ea35，收口
+        # _normalized_int_reader 同 arbiter 段注释口径）：本段同样不在 _validate
+        # 加载期校验范围，配额/复位窗脏值此前静默回缺省、处置链升级节律漂移无
+        # 线索。blacklist 为逐项过滤键（非本条目范围），口径不变。
         return {
-            "admin_attempts": cls._normalize_int_value(
-                section.get("admin_attempts"),
+            "admin_attempts": cls._normalized_int_reader(
+                section,
+                "admin_attempts",
                 cls.CHAIN_ADMIN_ATTEMPTS_DEFAULT,
-                positive=True,
             ),
-            "arbiter_rulings": cls._normalize_int_value(
-                section.get("arbiter_rulings"),
+            "arbiter_rulings": cls._normalized_int_reader(
+                section,
+                "arbiter_rulings",
                 cls.CHAIN_ARBITER_RULINGS_DEFAULT,
-                positive=True,
             ),
-            "reset_window_days": cls._normalize_int_value(
-                section.get("reset_window_days"),
+            "reset_window_days": cls._normalized_int_reader(
+                section,
+                "reset_window_days",
                 cls.CHAIN_RESET_WINDOW_DAYS_DEFAULT,
-                positive=True,
             ),
             "blacklist": blacklist,
         }
@@ -3647,18 +3756,29 @@ class ConfigLoader:
         配置热更新自然生效。
         """
         section = cls._segment_or_empty(config, "auto_exec")
+        # 五键非法回退留痕收口（code-review item 19f16cb6ea35，同 arbiter 段
+        # 注释口径）：enabled 非 bool 静默回缺省会让用户「关闭裁决自动执行」的
+        # 引号串写法无声失效，数值键脏值零排查线索；enabled 补 _warn_reader_once
+        # 留痕、数值键收口 _normalized_int_reader，回退缺省行为不变。
         enabled = section.get("enabled", cls.AUTO_EXEC_ENABLED_DEFAULT)
         if not isinstance(enabled, bool):
+            cls._warn_reader_once(
+                "auto_exec.enabled",
+                enabled,
+                _logger.warning,
+                "auto_exec.enabled 非法值 %r（非 bool），回退缺省 True",
+                enabled,
+            )
             enabled = cls.AUTO_EXEC_ENABLED_DEFAULT
-        warning = cls._normalize_int_value(
-            section.get("aging_warning_minutes"),
+        warning = cls._normalized_int_reader(
+            section,
+            "aging_warning_minutes",
             cls.AUTO_EXEC_AGING_WARNING_MINUTES_DEFAULT,
-            positive=True,
         )
-        critical = cls._normalize_int_value(
-            section.get("aging_critical_minutes"),
+        critical = cls._normalized_int_reader(
+            section,
+            "aging_critical_minutes",
             cls.AUTO_EXEC_AGING_CRITICAL_MINUTES_DEFAULT,
-            positive=True,
         )
         if warning > critical:
             # 倒挂兜底：warning 阈值大于 critical 时提前升级（更早档先行），
@@ -3666,15 +3786,15 @@ class ConfigLoader:
             warning, critical = critical, warning
         return {
             "enabled": enabled,
-            "grace_minutes": cls._normalize_int_value(
-                section.get("grace_minutes"),
+            "grace_minutes": cls._normalized_int_reader(
+                section,
+                "grace_minutes",
                 cls.AUTO_EXEC_GRACE_MINUTES_DEFAULT,
-                positive=True,
             ),
-            "consecutive_max": cls._normalize_int_value(
-                section.get("consecutive_max"),
+            "consecutive_max": cls._normalized_int_reader(
+                section,
+                "consecutive_max",
                 cls.AUTO_EXEC_CONSECUTIVE_MAX_DEFAULT,
-                positive=True,
             ),
             "aging_warning_minutes": warning,
             "aging_critical_minutes": critical,
@@ -3730,13 +3850,25 @@ class ConfigLoader:
                 type(section).__name__,
             )
             section = {}
+        # 两键非法回退留痕（code-review item 19f16cb6ea35，同 arbiter 段注释
+        # 口径）：enabled 非 bool / retention_days 非正整数此前静默回缺省，
+        # 「引号串布尔想关分支 GC」与宽限期脏值全程无日志线索。retention_days
+        # 收口 _normalized_int_reader、enabled 补 _warn_reader_once 留痕。
         enabled = section.get("enabled", cls.BRANCH_GC_ENABLED_DEFAULT)
         if not isinstance(enabled, bool):
+            cls._warn_reader_once(
+                "worktree.branch_gc.enabled",
+                enabled,
+                _logger.warning,
+                "worktree.branch_gc.enabled 非法值 %r（非 bool），"
+                "回退缺省 True",
+                enabled,
+            )
             enabled = cls.BRANCH_GC_ENABLED_DEFAULT
-        retention = cls._normalize_int_value(
-            section.get("retention_days", cls.BRANCH_GC_RETENTION_DAYS_DEFAULT),
+        retention = cls._normalized_int_reader(
+            section,
+            "retention_days",
             cls.BRANCH_GC_RETENTION_DAYS_DEFAULT,
-            positive=True,
         )
         return {"enabled": enabled, "retention_days": retention}
 
