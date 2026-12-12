@@ -128,6 +128,8 @@ UI 真相源绑定（§6 批准段对其单独处理）。`vendor` / `cdn` 层�
 - [ ] 数据全部为内联假数据
 - [ ] 主题来自画像注入；缺依据处已注明
 - [ ] plain 层有无约束力横幅；vendor/cdn 层没有
+- [ ] 交付给用户的是**完整可点击 URL**（含正确轮次与主机：端口），多页原型逐页列出，
+      且每个地址都已 HTTP 200 探测；没有让用户自己去改参数
 
 ## 4. 伺服与批注
 
@@ -143,18 +145,19 @@ UI 真相源绑定（§6 批准段对其单独处理）。`vendor` / `cdn` 层�
 file:// 直开时降级本地导出。）
 
 原型**不独立启动 HTTP 服务器**——由 fenix dashboard（systemd 常驻单例，默认
-`127.0.0.1:8787`）经 `/proto/<project>/<spec>/` 路由伺服原型目录。生成用户可直接
-打开的访问地址：
+`127.0.0.1:8787`）经 `/proto/<project>/<spec>/` 路由伺服原型目录。用下面的脚本
+算出**完整访问地址**（含正确轮次），直接交给用户点击：
 
 ```bash
 python3 skills/fenix-prototype/scripts/proto_serve.py \
-    --project <工程根> --spec <spec> --json
+    --project <工程根> --spec <spec> --round <N> --json
 ```
 
 - 输出 `url` 字段（如 `http://127.0.0.1:8787/proto/<project>/<spec>/?proto_round=1`，
   本机自检基座；对外交付地址 MUST 按「对外交付地址」条目替换，MUST NOT 把
   `127.0.0.1` 地址直接交给用户）；多页原型换页用文件名形态
-  `.../<spec>/<page>.html?proto_round=N`；
+  `.../<spec>/<page>.html?proto_round=N`——**脚本只输出首页**，内页地址由 agent
+  按此形态逐一拼出、逐个探测后与首页一并列给用户；
 - 脚本自动探测 dashboard 端口（`--dashboard-port` > `~/.config/fenixd/dashboard.yaml`
   的 `port:` > 8787）、校验项目已注册、端到端验证 URL 可达（HTTP 200）后才输出，
   不得把验证不过的地址交给用户；
@@ -173,6 +176,12 @@ python3 skills/fenix-prototype/scripts/proto_serve.py \
   需先打通访问通道再交付；
 - **生命周期零管理**：dashboard 常驻、原型目录变更即时生效（该路由恒 no-cache
   伺服），没有起服/回收步骤，也不存在残留进程。
+- **交付完整可点击 URL（硬性要求）**：每次向用户交付原型（首次伺服、每轮迭代、
+  重开预览）MUST 直接给出**完整的、可直接点击打开的最终地址**，用户无需任何
+  改写。MUST NOT 只给一个 `?proto_round=N` 参数、基座 URL 或「请把 N 改成轮次」
+  之类的说明让用户自己去拼——轮次、页面、主机：端口全部由 agent 算好写进 URL。
+  多页原型 MUST **逐页列出**每个页面的完整地址（首页 + 每个内页各一行），不得
+  只给首页让用户自行推导内页路径。每行地址都必须已经经过 HTTP 200 探测。
 
 用户在浏览器批注（点选带 `data-proto-id` 的区块 → 输入意见 → 提交），批注经
 dashboard API 落回 `<原型目录>/feedback.json`；批注端点不可达时（如 file:// 直接
@@ -193,11 +202,14 @@ dashboard API 落回 `<原型目录>/feedback.json`；批注端点不可达时�
        --affected <受波及锚,逗号分隔>
    ```
 
-4. 引导用户刷新复看；迭代轮次通过 URL 参数携带（如
-   `http://127.0.0.1:8787/proto/<project>/<spec>/?proto_round=2`，对外交付时主机：端口按 §4「对外交付地址」替换，重跑 §4 的
-   `proto_serve.py --round <N>` 即得），批注自动带新轮次号；
+4. 引导用户刷新复看。每轮修订后 MUST **重新跑** `proto_serve.py --round <N+1>` 算出
+   新轮次的完整地址，并把**首页与每个内页的完整 URL 逐行贴给用户**（批注自动带
+   新轮次号）。MUST NOT 写「请带 `?proto_round=N+1` 打开」「请把地址里的轮次改成
+   N」之类让用户自己改 URL 的话——改 URL 是 agent 的事，不是用户的事；对外交付时
+   主机：端口按 §4「对外交付地址」替换；
 5. 循环直至用户明示认可（§6）。迭代全程会话内完成，MUST NOT 依赖异步审批流；
-   每轮修订 MUST 向用户报告：消化了哪些意见、哪些锚保留、哪些区块换锚。
+   每轮修订 MUST 向用户报告：消化了哪些意见、哪些锚保留、哪些区块换锚、
+   **以及新轮次的完整可点击 URL（首页 + 每个内页各一行）**。
 
 ## 6. 批准入库与冻结
 
