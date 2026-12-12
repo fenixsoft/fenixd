@@ -638,6 +638,28 @@ def _classify_added_step(step: dict) -> Tuple[str, str]:
     return NEUTRAL, "新增步骤（覆盖面扩展）"
 
 
+def _expect_network_min_counts(net) -> List[Optional[int]]:
+    """expect_network 各条目 min_count 归一采集（与 _step_text 的
+    url_pattern 采集同构：契约形态 list、容错 dict 单条目、非 dict 条目
+    归 None）。min_count 运行期无更宽松缺省——非正整数（含缺键）即条目
+    形态非法、按该项失败收场（browser._evaluate_expect_network /
+    scenarios 验收同口径），故非法值归一 None 供调用方按「守卫失效 =
+    放松方向」对账。"""
+    if isinstance(net, dict):
+        net = [net]
+    if not isinstance(net, list):
+        return []
+    out: List[Optional[int]] = []
+    for n in net:
+        v = n.get("min_count") if isinstance(n, dict) else None
+        # bool 是 int 子类，显式排除（口径同 scenarios 验收）
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 1:
+            out.append(v)
+        else:
+            out.append(None)
+    return out
+
+
 def _compare_expect_network(old: dict, new: dict) -> Optional[Tuple[str, str]]:
     """expect_network 守卫三分类（http_request 与普通成对步骤共用口径）：
     新增 / 模式包含且扩展片段未扩宽匹配面 = tighten；改写 / 删除 =
@@ -649,8 +671,26 @@ def _compare_expect_network(old: dict, new: dict) -> Optional[Tuple[str, str]]:
     old_p = _step_text({"expect_network": old_net}) if old_net else ""
     new_p = _step_text({"expect_network": new_net}) if new_net else ""
     if not old_p:
+        if old_net:
+            # 旧守卫为真值但采集面为空：url_pattern 缺失/非字符串、list 含
+            # 非 dict 条目等畸形形态（验收期拦截，直构 TestStep 残档可达）。
+            # 这是「旧守卫被改写/删除」而非「新增守卫」——按收紧放行会把
+            # 删除面误放（宁误拒不误放），按头契约改写 = relax 出账。
+            return RELAX, ("旧 expect_network 守卫形态畸形（无有效模式文本），"
+                           "改写未经证明收紧")
         return TIGHTEN, "新增 expect_network 守卫"
     if old_p in new_p:
+        # min_count 不入 url_pattern 采集面：仅调低计数门槛（或删键回落
+        # 非法形态）的守卫放松在下方模式包含判定不可见，会以「守卫收紧」
+        # 放行——恰是头契约「改写 = relax」要拦的自证变体（把易失败的
+        # 网络守卫调到必然通过）。逐条目对位对账：旧值有效且新值调低/
+        # 失效即 relax 出账，调高/持平才沿用模式收紧口径（条目增删已由
+        # 采集面文本差异兜底落改写分支）。
+        for omc, nmc in zip(_expect_network_min_counts(old_net),
+                            _expect_network_min_counts(new_net)):
+            if omc is not None and (nmc is None or nmc < omc):
+                return RELAX, ("expect_network 守卫 min_count 调低/失效"
+                               "（计数门槛放松即确认面收窄）")
         # 子串包含不蕴含匹配语言收窄：交替扩写（``abc``→``abc|xyz``）
         # 文本子串成立而新模式匹配面是旧模式超集（守卫实际放得更宽），
         # 按收紧放行即误放（与文件头「宁误拒不误放」相反）。语料代理在

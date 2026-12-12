@@ -993,6 +993,13 @@ def windows_service_start(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
         # 1056 竞态容错等调用方契约按异常类型分派不受裸 OSError/超时干扰。
         raise SystemdHostingError(f"sc start {service} 失败: {e}") from e
     if r.returncode != 0:
+        # FAILED 1056（ERROR_SERVICE_ALREADY_RUNNING）＝服务已在运行：编排
+        # 「判停后起」的窗口里服务可能被并发拉起，起步语义已达成，竞态无害
+        # 视为成功——与停面 1062 容错口径对称（数字码文本识别不随本地化
+        # 漂移，code-review item 1e16e9fe1bef：原 self_update_apply 枚举起
+        # 面的点状容错统一下沉至本原语，dashboard 起面调用点同享口径）。
+        if "1056" in ((r.stdout or "") + (r.stderr or "")).upper():
+            return
         raise SystemdHostingError(
             f"sc start {service} 失败: {(r.stderr or r.stdout).strip()}"
         )

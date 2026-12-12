@@ -406,11 +406,22 @@ class VerifyEngine:
                 # 放则常驻 daemon 内每轮 setup 失败都泄漏一份直至进程退出。
                 # teardown 对半初始化实例有空值守卫（BrowserManager.stop 逐步
                 # 容错），残余异常由同款 try/except 兜底为 warning。
+                # 清理循环捕获面取 BaseException（code-review item
+                # 875ee6d12e5d，与上方 setup 同款纪律）：二次 cancel /
+                # gather 级联取消恰落在某个 teardown 的 await 上时
+                # CancelledError（BaseException 子类）仅 except Exception
+                # 拦不住，会中断剩余 Runner 的清理、泄漏已启动资源；记录后
+                # 继续清理其余 Runner，全部清理完毕原样 re-raise 不吞取消。
+                _cleanup_cancel: Optional[BaseException] = None
                 for done_kind in [*setup_done, kind]:
                     try:
                         await self._runners[done_kind].teardown()
-                    except Exception as te:
+                    except BaseException as te:
                         self.logger.warning("verify_engine", f"Runner '{done_kind}' teardown 异常: {te}")
+                        if not isinstance(te, Exception):
+                            _cleanup_cancel = te
+                if _cleanup_cancel is not None:
+                    raise _cleanup_cancel
                 if not isinstance(e, Exception):
                     # 取消（CancelledError）等非 Exception：清理完毕即原样
                     # 抛出，交由上层按取消语义收场。
@@ -435,11 +446,23 @@ class VerifyEngine:
             # 候选场景按各自 kind 的探针结论结算：失联 → 降级 blocked-env。
             await self._post_classify_environment(results)
         finally:
+            # teardown 捕获面取 BaseException（code-review item 875ee6d12e5d，
+            # 与 setup 失败清理 item bfd801e5e73d 纪律对齐）：取消（含二次
+            # cancel、gather 级联取消）恰落在某个 teardown 的 await 上时
+            # CancelledError（BaseException 子类）仅 except Exception 拦不住，
+            # 异常穿出循环后剩余 kind 的 Runner 不再 teardown——常驻 daemon
+            # 内已启动的浏览器/playwright driver 泄漏至进程退出；非 Exception
+            # 记录后继续清理其余 Runner，全部清理完毕原样 re-raise 不吞取消。
+            _teardown_cancel: Optional[BaseException] = None
             for kind in kinds:
                 try:
                     await self._runners[kind].teardown()
-                except Exception as e:
+                except BaseException as e:
                     self.logger.warning("verify_engine", f"Runner '{kind}' teardown 异常: {e}")
+                    if not isinstance(e, Exception):
+                        _teardown_cancel = e
+            if _teardown_cancel is not None:
+                raise _teardown_cancel
 
         report = self._build_report(results)
         self._save_report(report)

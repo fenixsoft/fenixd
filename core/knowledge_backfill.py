@@ -721,6 +721,31 @@ def discard_knowledge_changes(
         )
 
 
+def _discard_domain_map_residue(project_root: Path, log=None) -> None:
+    """删除本次自举 run 写入 ``.fenix/`` 的域归位清单残留（自举段放弃产出
+    分支专用，code-review 51be4a3fb8a5）。
+
+    ``discard_knowledge_changes`` 只回滚 ``spec/knowledge/``，而域归位清单
+    （``DOMAIN_MAP_RELPATH``）由 run 直接写入 ``.fenix/``、不在差集回滚
+    范围：放弃产出分支不清掉它，重入时 run_backfill 读到残留为真值即整体
+    跳过自举段，域骨架页重建与遗留域剪枝不再执行——失败根因恰在清单本身
+    （如域命名缺陷）时重跑回填无法自愈、todo「请人工检查后重跑回填」的
+    指引在该形态下不成立，与史前段「复用旧清单前先做缺页核验、不过即整段
+    重跑」（code-review e0701d24cf1b）的防线不对称。删除使「已放弃本次
+    产出」语义完整：重入按清单缺失口径重跑自举段。删除失败 fail-open
+    留痕交人工，不掀翻车道。
+    """
+    log = log or _NullLogger()
+    try:
+        (Path(project_root) / DOMAIN_MAP_RELPATH).unlink(missing_ok=True)
+    except OSError as e:
+        log.warning(
+            "knowledge",
+            f"回填自举放弃产出：域归位清单 {DOMAIN_MAP_RELPATH} 残留删除失败"
+            f"（{e}），重入将跳过自举段，请人工删除该文件后重跑回填",
+        )
+
+
 def resolve_commit(core) -> Callable[[Path, list[str], str], bool]:
     """提交工具接线（任务 2.3）：优先取 ``core.commit_knowledge``——该属性
     仅由单测经 sys.modules 注入替身时存在（测试接缝），core.knowledge 本体
@@ -2072,6 +2097,53 @@ def _carryover_committed_keys(
     return verified
 
 
+def _ledger_stale_carryover_keys(
+    project_root: Path, ledger: BackfillLedger
+) -> Optional[list[str]]:
+    """distilled 条目持久化 ``carryover`` 遗留的未落库对账（重入入口用）。
+
+    提交失败批次的未落库键同时记入内存 ``uncommitted_keys`` 与条目
+    ``carryover`` 字段，但批次尾部的 ``ledger.save`` 先于收尾对账执行——
+    进程在两者之间被杀时条目以 distilled + carryover 形态落盘而
+    ``uncommitted_keys`` 丢失。重入时这些键已非 pending、不再成批，carryover
+    召回集只有在同轮仍有 pending 批次成功提交时才被顺带扫入落库；若无任何
+    pending 工作，收敛短路在召回集构建之前直接返回，未落库产出静默滞留
+    工作区且无 todo 留痕（code-review 3f273dfe45c3）。此处按
+    ``_carryover_committed_keys`` 的反转口径筛查：条目 carryover 非空且
+    任一遗留路径仍在 ``spec/knowledge/`` 脏集 = 内容未落库而台账宣称已完成，
+    返回其键供调用方按收尾对账同款口径打回 pending——打回后条目进入
+    pending_keys，收敛短路放行、召回集照常构建，遗留路径经批次召回并入
+    成功提交落库，与进程内路径共享同一恢复出口。
+
+    Returns:
+        未落库条目键列表（sorted，可能为空）；脏文件现状不可得（git status
+        不可用/超时）时返回 None——落库事实不可核验，调用方按车道既有保守
+        口径不打回（召回锚保留，失败方向是放行而非误伤，对齐
+        _carryover_committed_keys / f230faa08694）。
+    """
+    candidates: list[str] = []
+    for key, entry in ledger.entries.items():
+        if entry.get("status") != STATUS_DISTILLED:
+            continue
+        carry = entry.get("carryover")
+        if isinstance(carry, list) and any(isinstance(p, str) for p in carry):
+            candidates.append(key)
+    if not candidates:
+        # 无任何 carryover 锚（常态）：不做 git status，省一次采集开销
+        return []
+    dirty = _knowledge_dirty_files_or_none(project_root)
+    if dirty is None:
+        return None
+    return [
+        key
+        for key in sorted(candidates)
+        if any(
+            isinstance(p, str) and p in dirty
+            for p in ledger.entries[key].get("carryover") or []
+        )
+    ]
+
+
 def _backfill_commit_batch(
     project_root: Path,
     ledger: BackfillLedger,
@@ -2331,6 +2403,41 @@ def run_backfill(
         ledger.save()
     except OSError as e:
         log.warning("knowledge", f"回填台账落盘失败（fail-open）：{e}")
+    # 重入对账（code-review 3f273dfe45c3）：崩溃窗口（批次尾 ledger.save 与
+    # 收尾对账之间被杀）会把 distilled + carryover 形态落盘而内存
+    # uncommitted_keys 丢失——这些键已非 pending、不再成批，carryover 遗留
+    # 只有同轮仍有 pending 批次成功提交时才被顺带扫入落库；无 pending 工作
+    # 时收敛短路在召回集构建之前直接返回，未落库产出静默滞留工作区且无
+    # todo 留痕。按收尾对账（code-review 3fd930cb6bbd）同款口径打回 pending
+    # 并登记 todo：打回后条目进入 pending_keys，收敛短路放行、召回集照常
+    # 构建，遗留路径经批次召回并入成功提交落库，与进程内路径共享同一恢复
+    # 出口。现状采集不可得时按保守口径不打回（召回锚保留，见帮助函数）。
+    stale_carryover_keys = _ledger_stale_carryover_keys(project_root, ledger)
+    if stale_carryover_keys is None:
+        log.warning(
+            "knowledge",
+            "回填重入对账：脏文件现状采集失败（git status 不可用/超时），"
+            "distilled 条目 carryover 遗留的落库复核不可用，本轮回避打回",
+        )
+    elif stale_carryover_keys:
+        for key in stale_carryover_keys:
+            ledger.reset_pending(key)
+        _append_todo_fail_open(
+            project_root,
+            "回填重入对账：部分 distilled 条目携带的提交失败遗留（carryover）"
+            "仍在脏集未落库（崩溃窗口遗留），已打回 pending 待重入重做："
+            f"{', '.join(k.split(':', 1)[1] for k in stale_carryover_keys[:5])}",
+            log,
+        )
+        # 台账落盘失败不掀翻车道（fail-open，同上方入口 save 口径）：条目
+        # 重置已在内存且 todo 已留痕，后续批次 save 持锁重读盘上全量条目
+        # 重写可自愈
+        try:
+            ledger.save()
+        except OSError as e:
+            log.warning(
+                "knowledge", f"回填重入对账台账落盘失败（fail-open）：{e}"
+            )
     todo_caps = ledger.pending_capabilities()
     todo_adr = ledger.pending_adr_archives()
 
@@ -2413,6 +2520,7 @@ def run_backfill(
                 # 知识页，残留落入重入批次基线会被后续 pathspec 提交连带
                 # 落库、绕过校验闸门（code-review 5fadf61e2d82）
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     f"回填聚类自举 run 失败（{run_id}）：{e}",
@@ -2423,6 +2531,7 @@ def run_backfill(
             if not isinstance(domain_map, dict) or not domain_map:
                 # 同上：run 已落盘的域骨架页未过校验，不留工作区
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     f"回填聚类自举 run（{run_id}）未产出域归位清单 {DOMAIN_MAP_RELPATH}，"
@@ -2440,6 +2549,7 @@ def run_backfill(
                 # 重入时落入新段基线被后续 pathspec 提交连带落库、绕过校验
                 # 闸门（code-review 60c14868984d）
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     f"回填自举校验/修正 run 失败（{run_id}）：{e}",
@@ -2452,6 +2562,7 @@ def run_backfill(
                 }
             if not ok:
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     "回填自举产出校验 "
@@ -2482,6 +2593,7 @@ def run_backfill(
             )
             if prune_violations:
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     "回填自举剪枝后校验失败，已放弃本次产出待人工检查重跑："
@@ -2528,6 +2640,7 @@ def run_backfill(
                 # 重做口径保住「重入可收敛」。
                 _unstage_paths(project_root, touched, log=log)
                 discard_knowledge_changes(project_root, before=dirty_baseline, log=log)
+                _discard_domain_map_residue(project_root, log=log)
                 _append_todo_fail_open(
                     project_root,
                     f"回填自举提交失败（{run_id}）：{e}，已回滚本段产出，"

@@ -594,7 +594,11 @@ def load_frozen_scenario_hashes(project_root, spec_name: str) -> dict:
         return {}
     out: dict = {}
     for item in raw:
-        if isinstance(item, dict) and item.get("id"):
+        # id 判空对齐 scenario_fail_signature 口径（code-review item
+        # 10c490de9daa）：仅 None 才跳过——数字 id 0 属合法 falsy 值，
+        # 真值判定会把 0 号场景整条跳过，其豁免永远拿不到「定义变更即
+        # 失效」锚点。
+        if isinstance(item, dict) and item.get("id") is not None:
             out[str(item["id"])] = scenario_definition_hash(item)
     return out
 
@@ -654,7 +658,12 @@ def env_exemption_active(exemption: dict, scenario_id: str, failure_signature: s
     """
     if not isinstance(exemption, dict):
         return False
-    if str(exemption.get("scenario_id") or "") != str(scenario_id or ""):
+    # 场景 id 判空对齐 scenario_fail_signature 口径（code-review item
+    # 10c490de9daa）：仅 None 才回退空串——数字 id 0/False 属合法 falsy
+    # 值，or 链会把它吞成空串，与消费侧按 scenario_fail_signature 解析出
+    # 的 "0" 恒不相等，豁免静默失效（fail-closed 方向的误杀）。
+    raw_sid = exemption.get("scenario_id")
+    if (str(raw_sid) if raw_sid is not None else "") != str(scenario_id or ""):
         return False
     sig = normalize_env_exemption_signature(failure_signature)
     if not sig or sig != normalize_env_exemption_signature(
@@ -1192,7 +1201,8 @@ def _normalize_scheduled_utc_str(value, *, manual_sentinel_ok: bool = False):
 
     - None → None（复位语义，合法）；
     - datetime → parse_utc 折算 aware UTC 后 isoformat()（naive 入参按
-      parse_utc 既有本地时区策略解读）；
+      parse_utc 既有本地时区策略解读；极端日期折算越界 parse_utc 返回
+      None，同样走拒写出口）；
     - start_after 的 manual 哨兵（大小写不敏感 + strip 容错）原样透传——
       哨兵是合法值而非脏值，parse_utc 不认时间之外的哨兵；
     - 可解析字符串 → 归一为 parse_utc(...).isoformat()（与 dashboard 写侧
@@ -1212,7 +1222,12 @@ def _normalize_scheduled_utc_str(value, *, manual_sentinel_ok: bool = False):
         dt = parse_utc(value)
         return dt.isoformat() if dt is not None else None
     if isinstance(value, datetime):
-        return parse_utc(value).isoformat()
+        # 极端日期折算越界时 parse_utc 按契约返回 None（绝不抛异常），
+        # 与字符串分支同款容错（code-review item f2cab4d57f8d）：直接对
+        # None 取 isoformat 会抛 AttributeError 炸穿 _apply_updates_entry
+        # 与 _mutate_locked，走既有「非法形状拒写留痕」出口。
+        dt = parse_utc(value)
+        return dt.isoformat() if dt is not None else None
     return None
 
 

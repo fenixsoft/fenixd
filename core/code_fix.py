@@ -1494,7 +1494,12 @@ def release_failed_batch(project_root, item_ids, logger=None) -> int:
     requested = [str(i) for i in (item_ids or [])]
     released = 0
     released_batches: list = []
-    todo_consumed = False
+    # todo 核销结果计数聚合（code-review item a2408a73a71f）：多批同轮
+    # 整批解除时逐批核销、按成败计数聚合，先批已成功的核销不被后批失败
+    # 覆写——todo_result 按「全部成功=consumed / 部分失败=partial /
+    # 全失败或无批=not_found」区分留痕。
+    todo_consumed_ok = 0
+    todo_consumed_fail = 0
     released_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if set(requested):
         target = set(requested)
@@ -1547,9 +1552,8 @@ def release_failed_batch(project_root, item_ids, logger=None) -> int:
         # （1.1）。此刻 fix-failed 锁已随 _with_lock 返回释放，todo 锁
         # （.fenix/.todo.md.lock）独立持有，两把锁不嵌套、无锁序风险；
         # OSError 已由 _rewrite_todo_entry_consumed 内部容错（返回 False
-        # 不上穿）。多批同轮整批删除时逐块核销，任一块未核销成功即按
-        # not_found 审计（不静默吞掉部分失败）。
-        todo_consumed = bool(released_batches)
+        # 不上穿）。多批同轮整批删除时逐块核销，按成败计数聚合
+        # todo_result（部分失败按 partial 审计，不静默吞掉部分失败）。
         for rec_ids in released_batches:
             # 告警同步收口（code-review item 4f4611083822）：记录已整批删除，
             # 既有 consume 闭环只对在册记录对账，本批触顶告警永远够不着；
@@ -1565,7 +1569,7 @@ def release_failed_batch(project_root, item_ids, logger=None) -> int:
                 ),
                 logger=logger,
             )
-            if not _rewrite_todo_entry_consumed(
+            if _rewrite_todo_entry_consumed(
                 project_root,
                 rec_ids,
                 note="",
@@ -1575,7 +1579,9 @@ def release_failed_batch(project_root, item_ids, logger=None) -> int:
                     f"（整批出册，解除留痕见 {RELEASE_TRACE_REL}）\n"
                 ),
             ):
-                todo_consumed = False
+                todo_consumed_ok += 1
+            else:
+                todo_consumed_fail += 1
         # 部分解除收缩同步（code-review item f60e3189e664）：登记块 ids 行
         # 原位收缩为记录当前清单——剩余条目全部终态时既有 consume 凭收缩后
         # 行整行命中闭环（触顶时写入的全集行对收缩后记录永不命中）。todo 锁
@@ -1584,16 +1590,23 @@ def release_failed_batch(project_root, item_ids, logger=None) -> int:
         for old_rec_ids, new_ids in shrunk_batches:
             _rewrite_todo_entry_ids(project_root, old_rec_ids, new_ids)
     # 留痕锁外写（异文件，不占 fix-failed 锁；无条件含零命中调用），
-    # todo_result 携核销结果（1.3）：consumed=整批解除且登记块已核销 /
-    # not_found=未核销（含零命中、部分解除不触发核销、块缺失、todo 写
-    # 失败）——「解除未核销」可从留痕审计。
+    # todo_result 携核销结果（1.3）：consumed=整批解除且登记块全部已核销 /
+    # partial=多批解除部分核销成功 / not_found=未核销（含全部批核销失败、
+    # 零命中、部分解除不触发核销、块缺失、todo 写失败）——「解除未核销」
+    # 可从留痕审计。
+    if todo_consumed_ok and not todo_consumed_fail:
+        todo_result = "consumed"
+    elif todo_consumed_ok:
+        todo_result = "partial"  # 部分批未核销成功，逐批留痕不互相覆写
+    else:
+        todo_result = "not_found"
     _append_release_trace(
         project_root,
         released,
         requested,
         logger=logger,
         released_at=released_at,
-        todo_result="consumed" if todo_consumed else "not_found",
+        todo_result=todo_result,
     )
     return released
 
@@ -1634,10 +1647,13 @@ def _append_release_trace(
     ``released_by``：manual=人工 release_failed_batch（缺省）/
     auto-budget=新链启动预算内自动释放（release-consume 1.2，此前该写点
     零审计痕迹）。``todo_result``：consumed=本次解除已同步核销 todo 登记
-    块 / not_found=未核销（含部分解除不触发核销、预算内释放本无登记块、
-    块缺失、todo 写失败）——「解除未核销」审计口径：released_records>0
+    块 / partial=多批同轮解除部分核销成功（code-review item
+    a2408a73a71f：先批已核销不被后批失败覆写）/ not_found=未核销（含
+    全部批核销失败、部分解除不触发核销、预算内释放本无登记块、块缺失、
+    todo 写失败）——「解除未核销」审计口径：released_records>0
     且 todo_result=not_found 的行按 released_by 判读（manual 整批解除
-    not_found 即登记块成孤儿，须人工核查 todo.md 残留）。
+    not_found 即登记块成孤儿，须人工核查 todo.md 残留）；partial 不触发
+    孤儿判定（已核销批无残留，失败批按 not_found 单批口径人工核查）。
     ``released_at``（可选）外部传入解除时刻（release 路径与 todo 核销注记
     同一时刻值，注记-留痕可互相对账）；缺省取当前时刻。
     """
@@ -7330,10 +7346,15 @@ class CodeFixOrchestrator:
                 prev_done = 0
             # 进度写盘失败兜底（code-review item bee20cc40622）：此刻
             # _safe_cleanup 与 _remove_deferred_batch 已成事实（台账条目已
-            # 移除、无重试载体），OSError 上穿会被 _process_deferred_merges
+            # 移除、无重试载体），写盘异常上穿会被 _process_deferred_merges
             # 单条兜底吞成 warning——本批 hit 的链级 done 增量与成功文案一并
             # 丢失。warning 留痕后仍以 hit 正常收尾（done_hits 累加只以返回
             # 值为准，不因写盘异常短路；进度文件由下个写点覆盖自愈）。
+            # 兜 Exception 而非 OSError（code-review item 6c035b7d5438）：
+            # 对齐 _consumed_progress（2a329aa36b99）等同纪律写点的
+            # except Exception 口径——_with_lock/atomic_write 链路的非
+            # OSError 异常同样不得劫持成功收尾（否则 done_hits 少计且
+            # 无重试载体）。
             try:
                 write_progress(
                     root,
@@ -7341,7 +7362,7 @@ class CodeFixOrchestrator:
                     reason="",
                     current=f"延迟批合回成功（核销 {hit} 条）",
                 )
-            except OSError as e:
+            except Exception as e:  # noqa: BLE001 — 成功收尾写盘失败不劫持收尾
                 self._log(
                     "warning",
                     f"code-fix 延迟批合回成功进度写盘异常（核销 {hit} 条，"

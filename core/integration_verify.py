@@ -52,6 +52,7 @@ GUI 轮询即可观察。
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -64,6 +65,13 @@ from pathlib import Path
 from core.config import ConfigLoader
 from core.fs_utils import atomic_write_text
 from core.proc_utils import kill_process_group
+
+# 模块级日志通道（code-review item f828ec1f0c88）：save_round 等模块级台账
+# 写失败经裸 ``getLogger("fenixd.integration_verify")`` 记 WARNING 留排查痕迹
+# （fs_utils/proc_utils 等模块级通道同款；daemon 内经传播语义落项目
+# fenixd.log，多项目归属局限见 core/logger.py 注释）。车道级日志仍走注入
+# logger（IntegrationVerifyLane._log）。
+_logger = logging.getLogger("fenixd.integration_verify")
 
 # ── 常量 ────────────────────────────────────────────────────────────────
 
@@ -142,10 +150,6 @@ DEFAULT_PLAYGROUP_REPO_DIR = "/root/fenixd-playgroup"
 
 # playgroup 家目录（registry.json / logs/<endpoint>.jsonl）
 PLAYGROUP_HOME_NAME = ".fenix-playgroup"
-
-# 端点名安全字符集（期望端点名拼装与 CLI 输出解析共用；registry 端点 id
-# 实测形态 [a-z0-9-]+，此处放宽到与 dashboard 路由白名单同族）
-_ENDPOINT_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 # 期望端点名前缀（孤儿收敛判定锚：registry 中 iv- 前缀且无活跃轮对应 → 销毁）
 IV_ENDPOINT_PREFIX = "iv-"
@@ -325,7 +329,15 @@ def save_round(project_root, spec: str, record: dict) -> bool:
             json.dumps(record, ensure_ascii=False, indent=2),
         )
         return True
-    except OSError:
+    except OSError as e:
+        # 失败留痕不静默（item f828ec1f0c88）：磁盘满/权限故障时判词采纳、
+        # 阶段推进、终态落账都可能在此静默丢失（轮次台账停在 running 而容器
+        # 已销毁，无任何排查痕迹），与模块其余路径「失败留痕不静默」的防御
+        # 风格不符——记 WARNING（含 spec/round 与异常摘要）后维持 False 返回。
+        _logger.warning(
+            "轮次台账落盘失败 '%s' #%s: %s: %s（本次写丢失，台账可能停留在旧值）",
+            spec, record.get("round"), type(e).__name__, e,
+        )
         return False
 
 
@@ -489,15 +501,24 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
         # 判词状态变体归一（item 726bb534df71）：passed/failed 等变体统一为
         # pass/fail 规范值后再计 done 并落视图，与 adopt_verdicts 台账口径
         # 对齐——原样透传时 agent 写成 passed 的行不计入进度，GUI 轮询看到的
-        # done 长期小于实际完成数；非法判词行同 adopt_verdicts 丢弃不参与统计
-        verdicts = []
+        # done 长期小于实际完成数；非法判词行同 adopt_verdicts 丢弃不参与
+        # 统计。同场景多条判词行（失败重试）按序号去重取末条（item
+        # 2fb3f1171875，口径同 adopt_verdicts）：按行计数会把重试场景计成
+        # 多次、done 超过 total
+        latest: dict = {}
+        unkeyed: list = []
         for v in live:
             norm = _verdict_status(v)
             if norm is None:
                 continue
             out = dict(v)
             out["status"] = norm
-            verdicts.append(out)
+            key = _receipt_key(v)
+            if key is None:
+                unkeyed.append(out)
+            else:
+                latest[key] = out
+        verdicts = list(latest.values()) + unkeyed
         record["verdicts"] = verdicts
         total = len(record.get("scenarios") or [])
         record["progress"] = {
@@ -745,7 +766,17 @@ def create_container(
     if base_image:
         argv += ["--base-image", str(base_image)]
     with _CREATE_MAPPING_LOCK:
-        before = set(list_endpoints(repo_dir=repo_dir) or [])
+        # before 快照必须区分「探测失败」与「确无端点」（list_endpoints 的
+        # None/[] 契约，item c4eb57b69c14）：探测失败折叠成空集时，after−before
+        # 差集会把 registry 全部既有端点（常规工位、历史残留 iv-* 端点）当成
+        # 新建端点、sorted[0] 错标给本轮，轮终态 _destroy_quiet 随后销毁的是
+        # 他人端点（code-review item 06efc866c659）。失败重试一次，仍失败则
+        # before 置 None 放弃差集映射——create 成功后以期望名落账走下方
+        # 「描述面滞后」分支，不对未知快照做差集归属。
+        before = list_endpoints(repo_dir=repo_dir)
+        if before is None:
+            before = list_endpoints(repo_dir=repo_dir)
+        before_set = set(before) if before is not None else None
         cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
         try:
             proc = subprocess.run(
@@ -761,11 +792,12 @@ def create_container(
         after = set(list_endpoints(repo_dir=repo_dir) or [])
         if want in after:
             return want, ""
-        created = sorted(after - before)
+        created = sorted(after - before_set) if before_set is not None else []
         if created:
             return created[0], ""  # 台账映射兜底：实际端点 ≠ 期望名
-        # create 成功但端点未现（描述面滞后等）：不阻塞轮次——以期望名落账，
-        # 后续 exec/drive 由 agent 会话按 describe 实况处理
+        # create 成功但端点未现（描述面滞后等，含 before 快照探测失败放弃
+        # 差集映射）：不阻塞轮次——以期望名落账，后续 exec/drive 由 agent
+        # 会话按 describe 实况处理
         return want, ""
 
 
@@ -994,13 +1026,25 @@ def adopt_verdicts(project_root, spec: str, round_no: int) -> "tuple[str, list]"
     """
     live = read_progress_lines(project_root, spec, round_no)
     result = _parse_round_result(project_root, spec, round_no)
-    verdicts = []
+    # 同场景多条判词行（失败重试）按场景序号去重取末条（code-review item
+    # 2fb3f1171875，去重键与 record_verdict_receipts 的同场景多行预期同用
+    # _receipt_key 口径）：提示词契约允许单场景失败重试 SCENARIO_RETRY_LIMIT
+    # 次、仍失败才判 fail——先 fail 重试后 pass 的中间判词不得经 has_fail
+    # 判成轮次失败。dict 保持场景首次出现顺序、末条覆盖先条；无序号行不去
+    # 重、保持流出现顺序尾随（采纳兜底不受去重影响）。
+    latest: dict = {}
+    unkeyed: list = []
     for v in live:
         norm = _verdict_status(v)
         if norm is not None:
             out = dict(v)
             out["status"] = norm
-            verdicts.append(out)
+            key = _receipt_key(v)
+            if key is None:
+                unkeyed.append(out)
+            else:
+                latest[key] = out
+    verdicts = list(latest.values()) + unkeyed
     if not verdicts and result:
         for v in (result.get("scenarios") or []):
             norm = _verdict_status(v)

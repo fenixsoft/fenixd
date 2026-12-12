@@ -25,6 +25,25 @@ _MAX_COMPONENT_BYTES = 200
 # 总长仍不超 ``_MAX_COMPONENT_BYTES``。
 _TRUNCATION_SUFFIX_BYTES = 9
 
+# Windows 保留设备名（不区分大小写；含带扩展名变体，如 con.json 的基底名
+# 仍是 con）：spec 命名契约 ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ 放行 'con' /
+# 'nul' 这类全小写词，而 win32 后端对设备名的匹配不区分大小写，此类成分
+# 拼进 .fenix/verify-progress/<name>/ 后 mkdir/open 可能失败或把文件写进
+# 设备句柄。命中时尾部追加 '_' 转义；读写两侧路径同走本函数，口径仍一致
+# （code-review item a9ee1968e4cd）。
+_WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
+def _escape_windows_reserved(component: str) -> str:
+    """基底名（首个 ``.`` 之前、大小写不敏感）命中保留设备名时尾部加 ``_``。"""
+    if component.split(".", 1)[0].upper() in _WINDOWS_RESERVED_DEVICE_NAMES:
+        return component + "_"
+    return component
+
 
 def safe_component(name: str) -> str:
     """净化单个路径成分：分隔符（``/`` 与 ``\\``）与控制字符（含 NUL，
@@ -33,7 +52,8 @@ def safe_component(name: str) -> str:
     （code-review item b2c8a1c36121）。产出再截断到 ``_MAX_COMPONENT_BYTES``
     字节——只在多字节字符中间截断时回退到字符边界，超长时另附加原名
     sha1 前 8 位 hex 后缀保持唯一（code-review item 3375e13dae62），正常
-    kebab-case 名不受影响。读写两侧路径同走本函数，截断与后缀口径
+    kebab-case 名不受影响。产出基底名命中 Windows 保留设备名时尾部追加
+    ``_`` 转义（a9ee1968e4cd）。读写两侧路径同走本函数，截断与后缀口径
     天然一致（sha1 对同一原名恒定，确定性映射）。
     """
     stripped = str(name).strip()
@@ -47,7 +67,7 @@ def safe_component(name: str) -> str:
         encoded = encoded[:_MAX_COMPONENT_BYTES - _TRUNCATION_SUFFIX_BYTES]
     while encoded:
         try:
-            return (encoded.decode("utf-8") or "_") + suffix
+            return _escape_windows_reserved((encoded.decode("utf-8") or "_") + suffix)
         except UnicodeDecodeError:
             encoded = encoded[:-1]
     return "_" + suffix

@@ -24,6 +24,7 @@ from core.state_machine import (  # noqa: E402
     PUSH_BACKOFF_NEXT_RETRY_AT_FIELD,
     PUSH_NA_FIELD,
 )
+from core.verify_engine.path_safety import safe_component  # noqa: E402
 
 # ── admin run id 的 spec 段全等判定（code-review item 91607da92bcd）──────────
 # run id 由 maintenance_runs._unique_admin_run_id 构造为 ``admin-<spec>-<epoch>``
@@ -1747,6 +1748,22 @@ class EventBus:
         if project_root is None:
             return
         for name, entry in wake_list.items():
+            # spec 名分量校验（code-review item 8f73f7c717e1，serving.
+            # _spec_name_path_error 同款「拼点前按分量拒绝」纪律）：read_all
+            # 解析出的 spec 名直接内插 spec/changes/<名>/tasks.md，含路径
+            # 分隔符或 '..' 分量的病理名会把读取引出 spec/changes。净化比对
+            # 口径——名字经 safe_component 改写即视为病理，WARNING 沿记一条
+            # （复用 _tasks_wake_read_failed 防 2s 告警风暴，退场清理同读取
+            # 失败通道）后跳过该条巡检，fail-open 不阻断 watch 循环。
+            if safe_component(name) != name:
+                if name not in self._tasks_wake_read_failed:
+                    self._tasks_wake_read_failed.add(name)
+                    self.logger.warning(
+                        "event_bus",
+                        f"tasks.md 唤醒巡检跳过路径不安全 spec 名 '{name}'"
+                        f"（分量校验未过，不进 watch 退避）",
+                    )
+                continue
             try:
                 tasks_path = (
                     Path(project_root) / "spec" / "changes" / name / "tasks.md"

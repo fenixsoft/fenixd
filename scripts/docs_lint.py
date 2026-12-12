@@ -231,7 +231,13 @@ def run_lint(
                     continue
                 if not tp.is_file():
                     violations.append(f"{rel}:{lineno} 图片文件不存在：{target}")
-            for link in _LINK_RE.finditer(line):
+            # 链接扫描前先剥离图片片段（code-review item 045883c68495）：
+            # 嵌套图片形态 [![alt](a.png)](b.md) 的内层 ] 会把 _LINK_RE 的
+            # [^\]]* 提前截断，匹配到的是内层图片目标而非外层链接目标，外层
+            # .md 死链既不被图片检查也不被链接检查覆盖。剥离口径与上方图片
+            # 检查同源（_IMAGE_RE）：内层图片目标仍由图片检查覆盖，外层链接
+            # 目标在此补检；不含图片的行剥离后与原文一致，行为不变。
+            for link in _LINK_RE.finditer(_IMAGE_RE.sub("", line)):
                 target = link.group(2)
                 if target.startswith(("http://", "https://", "mailto:", "data:")):
                     continue
@@ -301,7 +307,10 @@ def run_lint(
                 for sym in syms:
                     if not _IDENT_RE.match(sym):
                         continue  # 中文注记等非标识符形态不校验
-                    if sym not in code_text:
+                    # 词边界判定存在性（code-review item 17e77c74b160）：纯
+                    # 子串包含会把 run 误命中 runtime/running 等更长标识符，
+                    # 已失效符号静默漏报；re.escape 兜住含正则元字符的符号名。
+                    if not re.search(r"\b" + re.escape(sym) + r"\b", code_text):
                         violations.append(
                             f"{krel} 代码锚点符号不存在：{code_rel} 中找不到 {sym}"
                         )

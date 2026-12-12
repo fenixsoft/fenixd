@@ -794,8 +794,19 @@ class AdminAutoExecEngine:
             return ""  # 其余 requires_payload 动作暂无确定性作者，保持等人工
         if not spec:
             return ""
+        # spec 经 safe_component 净化后再拼路径（code-review item
+        # c20265fab754，与 fast_track 预检读点同款口径）：spec 取自告警存储
+        # （admin_alerts.json 属可被手改的文件），脏 spec（含 ../ 或绝对路径
+        # 形态）直接拼接会读到 verify-progress 之外任意 test_scenarios.json
+        # 并把其内容作为载荷交执行器；本文件对其余同源脏值（非 dict rec、
+        # 脏 count 等）处处设防，路径成分同走统一净化口径。safe_component
+        # 永不返回空串，无「净化失败」分支；病理名净化后与实际目录不一致
+        # 时读不到文件，按既有 OSError 分支退空串走 skip 等人工，静默失效
+        # 语义不变。
+        from core.verify_engine.path_safety import safe_component
+
         path = (Path(self.project_root) / ".fenix" / "verify-progress"
-                / spec / "test_scenarios.json")
+                / safe_component(spec) / "test_scenarios.json")
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):

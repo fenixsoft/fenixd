@@ -522,8 +522,17 @@ def advance_watermark(project_root, project: str, snapshot_at: str, run_id: str)
                 # 下方容错分支——UnicodeDecodeError 非 OSError、不在捕获列表
                 # 内（与 365a1932a94c 同口径，code-review item 649eda334961）
                 loaded = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            except json.JSONDecodeError:
-                loaded = {}
+            except json.JSONDecodeError as e:
+                # code-review item f207dbabe2ed：JSON 损坏不能静默当空水位——
+                # 同下方 OSError 分支口径，空水位容错推进会把只含本项目的
+                # current 整体写回，抹掉其他项目的水位（正是 d580a40d6824 要
+                # 防的形态，且无任何留痕）。WARNING 留痕后放弃本次推进
+                # （不写回），交下一检查点自然重试。
+                _logger.warning(
+                    "evolution: 水位 state.json JSON 损坏，放弃本次水位推进（不写回）: %s: %s",
+                    path, e,
+                )
+                return
             except OSError as e:
                 # code-review item e3e14d958b9c：可 stat 但不可读（如权限 000
                 # 而父目录可写、瞬时 EIO）的读取故障不能静默当空水位——空水
@@ -2377,9 +2386,14 @@ def accept_item(
     锁内清 ``draft_failed_reason`` 置回 pending 后走正常接受链（dashboard
     失败明细「重试」按钮专用；缺省 False 保持 draft_failed 幂等返回现状，
     daemon auto_accept 车道不可见此参数、行为不变）。draft_failed 是「立项
-    前置检查未过」（无 spec 内容 / 名非法 / 名冲突无法消解），底层根因
-    （如 STATE 读取故障、冲突窗口）消失后重试即成；无 spec 内容/名非法类
-    重试仍会再置 draft_failed 并带回同因错误，语义自洽。
+    前置检查未过」（无 spec 内容 / 名非法 / 名冲突无法消解 / 草稿 lint 未
+    通过），底层根因（如 STATE 读取故障、冲突窗口）消失后重试即成；无
+    spec 内容/名非法类重试仍会再置 draft_failed 并带回同因错误，语义自洽。
+    草稿 lint 未通过类（code-review item 2a3c84c77b10）例外：落库时草稿
+    目录已删除、接受链只从暂存草稿复制不按台账 spec 重建，机械重试必以
+    「暂存草稿目录缺失」accept_failed 收场并覆盖原 lint 违规原因——该类
+    重试在入口被直接拒绝（状态与 draft_failed_reason 原样保留），须修正
+    spec 内容后重新落库分析。
 
     带 ``residue`` 归属标记的条目重试被硬门拒绝（code-review item
     82ce54a5044a）：标记即归属未核实（81177d6a2495 在途窗口形态 /
@@ -2449,6 +2463,26 @@ def accept_item(
             and allow_draft_failed_retry
             and rec.get("status") == "draft_failed"
         ):
+            # code-review item 2a3c84c77b10：草稿 lint 未通过类失败（判别字段
+            # = 台账留有非空 violations，落库时草稿目录已删除）不可机械重试——
+            # 接受链只从暂存草稿 copytree、不按台账 rec["spec"] 重建，重置回
+            # pending 后 src.is_dir() 恒假，必以「暂存草稿目录缺失」accept_failed
+            # 收场并覆盖原 lint 违规原因、误导排查方向。入口直接拒绝重入，
+            # 状态与 draft_failed_reason 原样保留。
+            if isinstance(rec.get("violations"), list) and rec.get("violations"):
+                err = (
+                    f"条目 {item_id_} 属草稿 lint 未通过类失败，重试已拒绝："
+                    "此类失败落库时草稿目录已删除且无法按台账 spec 重建，"
+                    "机械重试只会以「暂存草稿目录缺失」告终并覆盖原违规原因；"
+                    "请依据 violations 修正 spec 内容后重新落库分析"
+                )
+                _logger.warning("evolution: %s", err)
+                return {
+                    "ok": False,
+                    "status": rec.get("status"),
+                    "spec_name": rec.get("spec_name"),
+                    "error": err,
+                }
             # 显式重试（dashboard 失败明细「重试」按钮）：锁内清失败原因置回
             # pending 走正常接受链，重置+重试一次原子完成，无中间可见窗口。
             rec.pop("draft_failed_reason", None)

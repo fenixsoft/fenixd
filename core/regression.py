@@ -56,6 +56,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -681,6 +682,59 @@ def clear_running(project_root) -> None:
         pass
 
 
+def _read_running_meta(project_root) -> Optional[Tuple[datetime, int]]:
+    """读运行中标记并归一解析（is_regression_running / read_progress 单点共用）。
+
+    两侧此前各自实现「读 marker → json.loads → isinstance dict 守卫 →
+    parse_ts → 异常元组归一」的同一套防御口径，靠双侧 except 注释互相
+    引用维持同步（code-review item 26ff96843020：漏改一侧会让 409 守卫
+    与进度读取对同一 marker 得出不一致判断）。历次修补一并收口至此单点
+    演进：1e2951cac732 非 dict 守卫、fe9e1a35c0ee RecursionError、
+    f6953bd28581 OverflowError、1871b0d97a49 timeout 上限截断。
+
+    marker 缺失 / 非法 JSON / 非 dict / 不可解析时间戳 / timeout 写坏 /
+    读取 IO 异常一律返回 None，由消费方各自决定处置（409 守卫按 stale
+    放行；进度读取按空态降级）——本助手只归一「可判读与否」。
+
+    返回 (started_at, timeout_seconds)：started_at 经 timelib.parse_ts
+    （naive 无偏移按本地时区解读的唯一策略——add-timelib-consolidation-layer
+    3.3 收拢原 astimezone() 的 naive 语义：外部写手多为本地
+    now().isoformat()，按 UTC 解释会让东侧时区的陈旧 marker 多锁一个
+    时区偏移）；timeout_seconds 已做
+    86400s 上限截断（外部写手/写坏的超大值如 10**9 会让新鲜度判定永不
+    超窗、409 守卫被长期锁死，硬超时 D8 保证进程不会活过声明窗口，
+    超限截断由消费方按各自窗口语义处置）。
+    """
+    path = _running_marker_path(project_root)
+    if not path.is_file():
+        return None
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        # 畸形 marker 防御（code-review item 1e2951cac732）：合法 JSON 非对象
+        # （null/[]/字符串）没有 .get，AttributeError 不在捕获元组——
+        # 非 dict / 不可解析时间戳一律返回 None（原子写截断的 marker 落入
+        # 下方 JSONDecodeError 同型归一）。
+        if not isinstance(meta, dict):
+            return None
+        started = timelib.parse_ts(str(meta.get("started_at", "")))
+        if started is None:
+            return None
+        timeout_seconds = min(int(meta.get("timeout_seconds", 1800)), 86400)
+    except (
+        json.JSONDecodeError, ValueError, TypeError, OSError, RecursionError,
+        OverflowError,
+    ):
+        # RecursionError（code-review item fe9e1a35c0ee）：深嵌套损坏 marker
+        # json.loads 递归爆栈（RuntimeError 系）。OverflowError（code-review
+        # item f6953bd28581）：极端 naive started_at（外部写手/手工改档）的
+        # astimezone 本地折算越界异常（非 ValueError 子类；parse_ts naive
+        # 分支已加折算兜底返回 None 根修，此处 defense-in-depth 收口同型
+        # 输入）。两者不拦会渗入消费方的 409 守卫或击穿进度读取「读侧
+        # MUST NOT 抛异常」契约，统一按 None（不可判读）归一。
+        return None
+    return started, timeout_seconds
+
+
 def is_regression_running(project_root) -> bool:
     """判定是否有回归在跑（marker 新鲜度判定）。
 
@@ -688,45 +742,14 @@ def is_regression_running(project_root) -> bool:
     （回归进程已死但 marker 未清），不阻塞后续触发（防 409 恒真锁死）。
     无法解析的 marker 同样视为 stale（不误判运行中）。
     """
-    path = _running_marker_path(project_root)
-    if not path.is_file():
+    # marker 读取与畸形防御（非 dict / 不可解析时间戳 / 极端折算越界等，
+    # naive 按本地时区解读的 parse_ts 唯一策略、timeout 上限截断）收口
+    # _read_running_meta 单点共用；此处只保留窗口判定。None 一律视为
+    # stale（不误判运行中），不渗入 HTTP 409 守卫。
+    meta_pair = _read_running_meta(project_root)
+    if meta_pair is None:
         return False
-    try:
-        meta = json.loads(path.read_text(encoding="utf-8"))
-        # 畸形 marker 防御（code-review item 1e2951cac732）：合法 JSON 非对象
-        # （null/[]/字符串）没有 .get，AttributeError 不在捕获元组——两者都会
-        # 渗入 HTTP 409 守卫。此处归一：非 dict / 不可解析时间戳一律视为
-        # stale；naive（无偏移，旧/外部写手）按系统本地时区解读
-        # （timelib.parse_ts 唯一策略，add-timelib-consolidation-layer 3.3
-        # 收拢原 astimezone() 的 naive 语义——外部写手多为本地
-        # now().isoformat()，按 UTC 解释会让东侧时区的陈旧 marker 多锁一个
-        # 时区偏移）。
-        if not isinstance(meta, dict):
-            return False
-        started = timelib.parse_ts(str(meta.get("started_at", "")))
-        if started is None:
-            return False
-        # timeout_seconds 上限截断（code-review item 1871b0d97a49）：写侧
-        # 合法值域 = spec.timeout_seconds + 锁等待上限（默认 1800s 量级，
-        # 硬超时 D8 保证进程不会活过声明窗口），外部写手/写坏的超大值
-        # （如 10**9）会让新鲜度判定永不超窗、409 守卫被长期锁死，与本
-        # 函数防锁死目标相悖——超限按 stale 处置。
-        timeout_seconds = min(int(meta.get("timeout_seconds", 1800)), 86400)
-    except (
-        json.JSONDecodeError, ValueError, TypeError, OSError, RecursionError,
-        OverflowError,
-    ):
-        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
-        # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会渗入
-        # POST /api/regression/run 的 409 守卫，与上方不可解析 marker 同按
-        # stale 处置。OverflowError 并入同口径（code-review item
-        # f6953bd28581）：极端 naive started_at（外部写手/手工改档，同
-        # items 1871b0d97a49 / 042c481a0f42 的防御对象类）的 astimezone
-        # 本地折算越界异常（非 ValueError 子类）不拦同样渗入 409 守卫，
-        # 且 marker 无法判 stale 即无人清理。parse_ts naive 分支已加折算
-        # 兜底返回 None（根修），此处 defense-in-depth 收口同型输入，同按
-        # stale 处置。
-        return False
+    started, timeout_seconds = meta_pair
     life = timelib.now_utc() - started
     life_seconds = life.total_seconds()
     # 未来起点容差（code-review item 042c481a0f42）：NTP 校时回拨/外部
@@ -814,43 +837,27 @@ def read_progress(project_root) -> Dict[str, Any]:
     # 对其零行为变化，仅闭合未来绕闸门的消费方。
     if not is_regression_running(project_root):
         return info
-    # marker 已耗时（started_at 起算）
-    output_rel: Optional[str] = None
-    try:
-        meta = json.loads(
-            _running_marker_path(project_root).read_text(encoding="utf-8")
-        )
-        # 畸形 marker 防御（code-review item 63b7d232dd9e，与 is_regression_running
-        # 同款）：合法 JSON 非对象（null/[]/字符串）没有 .get，AttributeError 不在
-        # 捕获元组——而本函数 docstring 明确读侧 MUST NOT 抛异常；naive 时间戳
-        # （无偏移）按本地时区解读（timelib.parse_ts 唯一策略），与
-        # is_regression_running 口径一致。
-        if not isinstance(meta, dict):
-            return info
-        started = timelib.parse_ts(str(meta.get("started_at", "")))
-        if started is None:
-            return info
-        info["elapsed_seconds"] = round(
-            max(
-                0.0,
-                (timelib.now_utc() - started).total_seconds(),
-            ),
-            1,
-        )
-    except (
-        OSError, json.JSONDecodeError, ValueError, TypeError, RecursionError,
-        OverflowError,
-    ):
-        # RecursionError 并入容错口径（code-review item fe9e1a35c0ee）：深嵌套
-        # 损坏 marker json.loads 递归爆栈（RuntimeError 系）不拦会击穿本函数
-        # docstring「读侧 MUST NOT 抛异常」契约（dashboard data 层不设防二次
-        # 兜底），与其他解析失败同按空态降级。OverflowError 并入同口径
-        # （code-review item f6953bd28581）：极端 naive started_at 的
-        # astimezone 本地折算越界异常（非 ValueError 子类）不拦同样击穿
-        # 上述契约（上方闸门调用无 try 包裹，本 try 是 marker 读取的唯一
-        # 防线），与其他解析失败同按空态降级。
-        pass
+    # marker 已耗时（started_at 起算）；marker 解析与畸形防御（item
+    # 63b7d232dd9e 非 dict 守卫、fe9e1a35c0ee RecursionError、f6953bd28581
+    # OverflowError 等，口径详见 _read_running_meta）收口单点共用。
+    # None（缺失/非法 JSON/非 dict/不可解析时间戳）按空态降级——与原非
+    # dict / parse_ts None 的显式 return 同型，且不击穿本函数 docstring
+    # 「读侧 MUST NOT 抛异常」契约（dashboard data 层不设防二次兜底；
+    # 正常路径已过上方闸门，None 仅 marker 在闸门后 TOCTOU 被删/改坏时
+    # 可达，全空态降级比沿用旧 elapsed 继续渲染更保守）。
+    meta_pair = _read_running_meta(project_root)
+    if meta_pair is None:
+        return info
+    started = meta_pair[0]
+    info["elapsed_seconds"] = round(
+        max(
+            0.0,
+            (timelib.now_utc() - started).total_seconds(),
+        ),
+        1,
+    )
     # 上次快照：分母（total）、估算基准（duration）、stdout 日志路径（output）
+    output_rel: Optional[str] = None
     try:
         last = read_result(project_root)
         if isinstance(last, dict) and last.get("status") not in ("never_run", "parse_error"):

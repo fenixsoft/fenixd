@@ -418,6 +418,53 @@ class DshSessionTidySubmitter:
         self._save_entries(entries)
         return "queued"
 
+    def _process_fallback_retryable(self, session_id: str, note: str,
+                                    now: float) -> str:
+        """submit 异常兜底的可重试判定专用落盘（code-review item
+        bd59f0a1a142）：单次尽力写，不重入 _process_retryable。
+
+        重入的缺陷：本轮累加若已随写盘成功落盘（异常抛在写盘之后，如
+        _abandon / flock 释放），再入会把 attempts 再累加一次——同一失败
+        轮重复计数，加速逼近放弃阈值；且兜底文案整体覆写 last_detail，
+        既有排障 detail 失真。此处对已在队列的条目不累加 attempts，仅把
+        兜底注记拼接到 last_detail 末尾（本轮计数缺一格由下次 drain 失败
+        累加补齐，缺记方向保守）；条目不在队列（首败入队写盘失败，本轮
+        累加必然未落盘）按首败形态新建并记本轮一次，放弃判定与
+        _process_retryable 的新建分支对齐。返回处置结果（"queued" |
+        "abandoned" | "error"——队列读失败放弃写回）。"""
+        entries = self._load_entries()
+        if entries is None:
+            # 读失败（33c2bf3c7ef8）：放弃本轮兜底写回，保持旧文件原样。
+            self._logger.warning(
+                "dsh_session_tidy",
+                f"重试队列读取失败，放弃兜底补写（保持旧文件原样）: "
+                f"session_id={session_id}",
+            )
+            return "error"
+        existing = next((e for e in entries if e.get("session_id") == session_id), None)
+        if existing is None:
+            entry = {
+                "session_id": session_id,
+                "enqueued_at": now,
+                "attempts": 1,
+                "next_attempt_at": now + self._backoff_seconds(1),
+                "last_exit": EXIT_RETRYABLE,
+                "last_detail": note,
+            }
+            # 非缺省阈值（如 max_attempts=1 / max_age_days=0）下首败即触顶：
+            # 与 _process_retryable 新建分支对称，不入队直接放弃。
+            if self._should_abandon(entry, now):
+                self._abandon(entry, now)
+                return "abandoned"
+            entries.append(entry)
+        else:
+            # 不累加 attempts：本轮累加是否已落盘无法从盘面分辨，重复累加
+            # 会重复计数；仅拼接兜底注记，保留既有 detail 不覆写。
+            existing["last_detail"] = (
+                f"{str(existing.get('last_detail', ''))} | {note}")
+        self._save_entries(entries)
+        return "queued"
+
     def _drain_due_entries(self, now: float) -> None:
         """抽干到期条目（至多 drain_limit 条）：helper 重调 + 按退出码处置。"""
         entries = self._load_entries()
@@ -518,9 +565,27 @@ class DshSessionTidySubmitter:
                     verdict_code = verdict[0]
                     if verdict_code in (EXIT_OK, EXIT_FATAL):
                         return "archived" if verdict_code == EXIT_OK else "fatal"
+                    if verdict_code is None:
+                        # 判定未落定（异常先于 helper 退出码写入槽位）：首败
+                        # 入队，重入完整 _process_retryable 无重复计数风险，
+                        # 行为不变。
+                        return with_file_lock(
+                            self.queue_path,
+                            lambda: self._process_retryable(
+                                session_id,
+                                f"submit 意外异常兜底: {str(e)[:300]}",
+                                self._clock()),
+                        )
+                    # 可重试族判定（EXIT_RETRYABLE 等）落定后异常冲出：本轮
+                    # 累加可能已随写盘成功落盘（抛点在写盘之后，如 _abandon/
+                    # flock 释放），重入完整 _process_retryable 会把已落盘的
+                    # attempts 再累加一次（同轮重复计数），且以兜底文案整体
+                    # 覆写 last_detail——改为单次尽力补写：不累加既有条目
+                    # attempts，兜底注记拼接既有 detail 末尾而非覆写
+                    # （bd59f0a1a142，见 _process_fallback_retryable）。
                     return with_file_lock(
                         self.queue_path,
-                        lambda: self._process_retryable(
+                        lambda: self._process_fallback_retryable(
                             session_id, f"submit 意外异常兜底: {str(e)[:300]}",
                             self._clock()),
                     )

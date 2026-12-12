@@ -2123,7 +2123,12 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
                 else:
                     try:
                         limit = int(raw)
-                    except (TypeError, ValueError):
+                    # inf 的 int() 抛 OverflowError（expected 经 JSON 1e999/
+                    # Infinity 解析为浮点无穷），漏收会穿出 validate_scenario
+                    # 使整场景降级为无字段定位的「解析失败」；口径与上方
+                    # element_count / sse_event_count 兄弟分支逐字对齐
+                    # （code-review item e444adf66fd5）
+                    except (TypeError, ValueError, OverflowError):
                         problem = "非数字（毫秒），无法与延迟上限对比"
                     else:
                         if isinstance(raw, float) and limit != raw:
