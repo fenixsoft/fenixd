@@ -54,14 +54,23 @@ export function inlinePlainText(md: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
-    // 下划线强调剥离（code-review item 3669a02127f2）：渲染侧 `_x_`/`__x__`
-    // 同样产出 <em>/<strong>（标记剥除），此前只处理 * 系会让「## _foo_」提取
-    // 出 id=_foo_ 而 DOM 实际 id=foo。边界用 Unicode 感知的 (?<![\p{L}\p{N}])…
-    // (?![\p{L}\p{N}]) 而非 ASCII \w——CommonMark 词内 _ 不构成强调（开/合侧
-    // 紧邻字母/数字即失格，含 CJK 紧邻：装_x_指 渲染保持字面；JS \w 不含 CJK
-    // 会误剥造成反向失配），紧邻标点/空白/行首尾仍剥；__ 强形式先于 _ 剥
-    .replace(/(?<![\p{L}\p{N}])__([^_]+)__(?![\p{L}\p{N}])/gu, '$1')
-    .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, '$1')
+    // 下划线强调剥离（code-review item 3669a02127f2 / 100b0d421c8a）：渲染侧
+    // `_x_`/`__x__` 同样产出 <em>/<strong>（标记剥除），此前只处理 * 系会让
+    // 「## _foo_」提取出 id=_foo_ 而 DOM 实际 id=foo。开/合侧边界用 Unicode
+    // 感知的 (?<![\p{L}\p{N}])…(?![\p{L}\p{N}]) 而非 ASCII \w——CommonMark
+    // 词内 _ 不构成强调（开/合侧紧邻字母/数字即失格，含 CJK 紧邻：装_x_指
+    // 渲染保持字面；JS \w 不含 CJK 会误剥造成反向失配），紧邻标点/空白/行首尾
+    // 仍剥；__ 强形式先于 _ 剥。
+    // 内容原子允许词内 _ 串（100b0d421c8a）：两侧紧邻字母/数字的 _ run 在
+    // CommonMark 下既不能开也不能合（渲染侧 __a_b__ → <strong>a_b</strong>、
+    // _a_b_ → <em>a_b</em>），旧正则内容禁 _ 会剥不出标记，slug 保留包裹符
+    // （__a_b__）与 DOM id（a_b）失配。弱形式开侧另加 (?<!_) 保证开标记是
+    // 完整 run——__a__x 渲染保持字面（中段 __ 两侧紧邻字母/数字为惰性），
+    // 若允许 _ 的 run 中位开弱形式会把 __ 对当 _ 对误剥成 a_x；强形式不加
+    // 此限：___x___ 渲染 <strong><em>x</em></strong>，靠 run 中段对齐
+    // （__…__ 吃掉内侧 4 个，余两侧 _ 交弱形式）仍正确剥离。
+    .replace(/(?<![\p{L}\p{N}])__((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)__(?![\p{L}\p{N}])/gu, '$1')
+    .replace(/(?<!_)(?<![\p{L}\p{N}])_((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)_(?![\p{L}\p{N}])/gu, '$1')
     .replace(/`([^`]+)`/g, '$1');
 }
 
@@ -138,7 +147,12 @@ export function createHelpLineScanner(): (rawLine: string) => HelpLineScan {
  *   围栏开合判定经 createHelpLineScanner 单一函数，CommonMark 口径）；
  * - slug 去重计数覆盖**全部层级**标题（渲染时 h1–h6 共享同一 counts Map，
  *   只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带 -1 后缀）；
- * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与。
+ * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与；
+ * - 空文本标题（纯符号/纯图片剥离后为空串）不进返回列表，但仍计入去重序列
+ *   （d7c2fab31f52）——渲染管线对空文本标题同样分配 id（nodeText 为空串 →
+ *   githubSlug 回退 section），漏计会让其后 base=section 标题的提取 id 少一个
+ *   -1 后缀，TOC/搜索锚点与 DOM 错位；不收录则维持 TOC 不列空标题及
+ *   index.tsx sliceSections「空标题不作分界」的收录序对应。
  */
 export function extractHeadings(content: string): HelpHeading[] {
   const counts = new Map<string, number>();
@@ -146,8 +160,10 @@ export function extractHeadings(content: string): HelpHeading[] {
   const scanLine = createHelpLineScanner();
   for (const rawLine of content.split('\n')) {
     const { inFence, heading } = scanLine(rawLine);
-    if (inFence || !heading || !heading.text) continue;
+    if (inFence || !heading) continue;
     const id = allocHeadingId(counts, githubSlug(heading.text));
+    // 空文本标题：id 已计数（与渲染管线序列一致），仅不进返回列表
+    if (!heading.text) continue;
     out.push({ level: heading.level, text: heading.text, id });
   }
   return out;
