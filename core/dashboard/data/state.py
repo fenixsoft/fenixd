@@ -36,12 +36,13 @@ def normalize_bool_flag(v) -> bool:
     return str(v).strip().lower() in BOOL_FLAG_VALUES
 
 
-def _parse_state_text(text: str) -> dict:
+def _parse_state_text(text: str, source: str = "STATE.md") -> dict:
     """STATE.md 同格式文本的条目解析公共循环（add-archive-state-migration 1.2）。
 
     ``parse_state``（活跃 STATE.md）与 ``parse_archived_state``（归档清单）
     共用同一套 `### <name>` + `- key: value` 解析与类型归一，保证两文件
-    读侧口径零漂移。返回 {spec_name: {key: value}}；无 status 的小节丢弃
+    读侧口径零漂移。``source`` 为来源文件名，用于告警文案正确标识出处。
+    返回 {spec_name: {key: value}}；无 status 的小节丢弃
     （与既有 parse_state 行为一致）。
     """
     specs = {}
@@ -53,8 +54,8 @@ def _parse_state_text(text: str) -> dict:
             if current_name and current_entry and "status" in current_entry:
                 if current_name in specs:
                     logger.warning(
-                        "STATE.md 解析检测到重复小节 %r，后条覆盖前条"
-                        "（疑似并发写或文件损坏）", current_name,
+                        "%s 解析检测到重复小节 %r，后条覆盖前条"
+                        "（疑似并发写或文件损坏）", source, current_name,
                     )
                 specs[current_name] = current_entry
             current_name = m.group(1).strip()
@@ -101,8 +102,8 @@ def _parse_state_text(text: str) -> dict:
     if current_name and current_entry and "status" in current_entry:
         if current_name in specs:
             logger.warning(
-                "STATE.md 解析检测到重复小节 %r，后条覆盖前条"
-                "（疑似并发写或文件损坏）", current_name,
+                "%s 解析检测到重复小节 %r，后条覆盖前条"
+                "（疑似并发写或文件损坏）", source, current_name,
             )
         specs[current_name] = current_entry
     return specs
@@ -114,7 +115,7 @@ def _read_state_like(project_root, basename: str) -> dict:
     if not path.exists():
         return {}
     try:
-        return _parse_state_text(path.read_text(encoding="utf-8"))
+        return _parse_state_text(path.read_text(encoding="utf-8"), basename)
     except (OSError, UnicodeDecodeError):
         return {}
 

@@ -54,14 +54,23 @@ export function inlinePlainText(md: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
-    // 下划线强调剥离（code-review item 3669a02127f2）：渲染侧 `_x_`/`__x__`
-    // 同样产出 <em>/<strong>（标记剥除），此前只处理 * 系会让「## _foo_」提取
-    // 出 id=_foo_ 而 DOM 实际 id=foo。边界用 Unicode 感知的 (?<![\p{L}\p{N}])…
-    // (?![\p{L}\p{N}]) 而非 ASCII \w——CommonMark 词内 _ 不构成强调（开/合侧
-    // 紧邻字母/数字即失格，含 CJK 紧邻：装_x_指 渲染保持字面；JS \w 不含 CJK
-    // 会误剥造成反向失配），紧邻标点/空白/行首尾仍剥；__ 强形式先于 _ 剥
-    .replace(/(?<![\p{L}\p{N}])__([^_]+)__(?![\p{L}\p{N}])/gu, '$1')
-    .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, '$1')
+    // 下划线强调剥离（code-review item 3669a02127f2 / 100b0d421c8a）：渲染侧
+    // `_x_`/`__x__` 同样产出 <em>/<strong>（标记剥除），此前只处理 * 系会让
+    // 「## _foo_」提取出 id=_foo_ 而 DOM 实际 id=foo。开/合侧边界用 Unicode
+    // 感知的 (?<![\p{L}\p{N}])…(?![\p{L}\p{N}]) 而非 ASCII \w——CommonMark
+    // 词内 _ 不构成强调（开/合侧紧邻字母/数字即失格，含 CJK 紧邻：装_x_指
+    // 渲染保持字面；JS \w 不含 CJK 会误剥造成反向失配），紧邻标点/空白/行首尾
+    // 仍剥；__ 强形式先于 _ 剥。
+    // 内容原子允许词内 _ 串（100b0d421c8a）：两侧紧邻字母/数字的 _ run 在
+    // CommonMark 下既不能开也不能合（渲染侧 __a_b__ → <strong>a_b</strong>、
+    // _a_b_ → <em>a_b</em>），旧正则内容禁 _ 会剥不出标记，slug 保留包裹符
+    // （__a_b__）与 DOM id（a_b）失配。弱形式开侧另加 (?<!_) 保证开标记是
+    // 完整 run——__a__x 渲染保持字面（中段 __ 两侧紧邻字母/数字为惰性），
+    // 若允许 _ 的 run 中位开弱形式会把 __ 对当 _ 对误剥成 a_x；强形式不加
+    // 此限：___x___ 渲染 <strong><em>x</em></strong>，靠 run 中段对齐
+    // （__…__ 吃掉内侧 4 个，余两侧 _ 交弱形式）仍正确剥离。
+    .replace(/(?<![\p{L}\p{N}])__((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)__(?![\p{L}\p{N}])/gu, '$1')
+    .replace(/(?<!_)(?<![\p{L}\p{N}])_((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)_(?![\p{L}\p{N}])/gu, '$1')
     .replace(/`([^`]+)`/g, '$1');
 }
 
@@ -130,27 +139,72 @@ export function createHelpLineScanner(): (rawLine: string) => HelpLineScan {
   };
 }
 
+/** 单条已分配 id 的标题（allocHeadings 条目；含空文本标题的占位条目）。 */
+interface AllocatedHeading {
+  level: number;
+  text: string;
+  id: string;
+  /** 标题行 1 基行号（与 hast node.position.start.line 同基准，渲染侧查表键） */
+  line: number;
+}
+
+/**
+ * heading id 分配单一纯函数源：逐行扫描（createHelpLineScanner 围栏/缩进口径）
+ * 按文档序对全部层级标题分配去重 id（allocHeadingId，同名依次追加 -1/-2…），
+ * 空文本标题同样占一个去重槽位（与渲染管线序列一致）。无共享可变状态、每次
+ * 调用内部自建 counts——重复调用幂等，StrictMode/并发渲染双跑不产生漂移。
+ *
+ * 消费方：
+ * - extractHeadings（→ extractTocHeadings / sliceSections）：TOC/搜索锚点 id；
+ * - allocHeadingIdByLine（→ index.tsx 渲染管线）：渲染组件按标题源行号查表取
+ *   id、渲染期零分配副作用——此前渲染侧在 useState 惰性初始化器里写共享
+ *   slugCounts 计数表，dev StrictMode 对初始化器双调用使重复标题计数翻倍，
+ *   DOM id 序列与提取侧错位、TOC/页内锚点失靶（code-review item 4eecebfb3d14）；
+ *   查表后任何挂载次数/渲染轮次下两侧序列恒一致。
+ */
+function allocHeadings(content: string): AllocatedHeading[] {
+  const counts = new Map<string, number>();
+  const out: AllocatedHeading[] = [];
+  const scanLine = createHelpLineScanner();
+  const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const { inFence, heading } = scanLine(lines[i]);
+    if (inFence || !heading) continue;
+    const id = allocHeadingId(counts, githubSlug(heading.text));
+    out.push({ level: heading.level, text: heading.text, id, line: i + 1 });
+  }
+  return out;
+}
+
+/** 渲染管线查表：1 基行号 → 已分配 heading id（与 extractTocHeadings 同一分配源）。 */
+export function allocHeadingIdByLine(content: string): Map<number, string> {
+  const byLine = new Map<number, string>();
+  for (const h of allocHeadings(content)) byLine.set(h.line, h.id);
+  return byLine;
+}
+
 /**
  * 提取 markdown 全部 ATX 标题（#–######）并按渲染管线同款规则分配去重 id。
  *
  * 与渲染一致性要点：
  * - 围栏代码块（```/~~~）内的 `#` 行不参与（渲染管线同样把代码块排除在标题外；
  *   围栏开合判定经 createHelpLineScanner 单一函数，CommonMark 口径）；
- * - slug 去重计数覆盖**全部层级**标题（渲染时 h1–h6 共享同一 counts Map，
- *   只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带 -1 后缀）；
- * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与。
+ * - slug 去重计数覆盖**全部层级**标题（h1–h6 共享同一去重序列，渲染侧查表
+ *   消费同一分配源；只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带
+ *   -1 后缀）；
+ * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与；
+ * - 空文本标题（纯符号/纯图片剥离后为空串）不进返回列表，但仍计入去重序列
+ *   （d7c2fab31f52）——渲染管线对空文本标题同样分配 id（nodeText 为空串 →
+ *   githubSlug 回退 section），漏计会让其后 base=section 标题的提取 id 少一个
+ *   -1 后缀，TOC/搜索锚点与 DOM 错位；不收录则维持 TOC 不列空标题及
+ *   index.tsx sliceSections「空标题不作分界」的收录序对应。
  */
 export function extractHeadings(content: string): HelpHeading[] {
-  const counts = new Map<string, number>();
-  const out: HelpHeading[] = [];
-  const scanLine = createHelpLineScanner();
-  for (const rawLine of content.split('\n')) {
-    const { inFence, heading } = scanLine(rawLine);
-    if (inFence || !heading || !heading.text) continue;
-    const id = allocHeadingId(counts, githubSlug(heading.text));
-    out.push({ level: heading.level, text: heading.text, id });
-  }
-  return out;
+  // 分配单源 allocHeadings：空文本标题已占去重槽位，此处仅按收录口径过滤
+  // （输出与此前本地扫描逐字节一致：同一 scanner、同一分配序）
+  return allocHeadings(content)
+    .filter((h) => !!h.text)
+    .map(({ level, text, id }) => ({ level, text, id }));
 }
 
 /** TOC 可见小节：仅 h2/h3（3.1 覆盖要求）。 */

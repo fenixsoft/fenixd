@@ -408,10 +408,21 @@ class G5DistConflictsMixin:
                 timeout=30,
             )
             if staged.returncode == 0:
+                # 逐行反转义（code-review item e8b6c6ac8ddd，与
+                # _artifact_paths/_rebuild_dist_after_merge 采集口径对齐）：
+                # quotePath=false 只豁免非 ASCII 的 C 转义，含双引号/反斜杠/
+                # 控制字符的路径仍输出 C-quote 引号形（-z 才不 munge）——
+                # head_artifacts 已反转义，原样引号形行 paths_in 判不中且
+                # 比对错位，stray 产物漏收随 merge 提交复活；无引号行原样
+                # 返回（幂等）。
                 strays = [
                     line
                     for line in self._artifacts.paths_in(
-                        [p for p in staged.stdout.splitlines() if p]
+                        [
+                            _unquote_git_path(p)
+                            for p in staged.stdout.splitlines()
+                            if p
+                        ]
                     )
                     if line not in head_artifacts
                 ]

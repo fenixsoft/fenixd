@@ -202,10 +202,10 @@ _B5_WORKTREE_PREFIXES = ("impl", "verify", "repair", "judge")
 # （fenixd.py 缺省 .claude/worktrees；state_machine unfreeze_spec 自解析
 # 降级路径以 <root>/.fenix 为 base_dir 自构造 WorktreeManager）——报告
 # 动作面文本里的 worktree 路径随真实落盘点漂移，锚死单一字面路径会静默
-# 漏检（B5 是越界写唯一机械防线，漏检方向没有人工兜底）。_B5_WORKTREE_RE
-# 保留为缺省 base 形态的模块级常量（无 project_root 的扫描与既有引用），
-# 配置感知形态由 _b5_worktree_re 现读 ``worktree.base_dir`` 后 re.escape
-# 拼入（与缺省形态及 .fenix 降级形态恒取并集，配置不替换缺省形态）。
+# 漏检（B5 是越界写唯一机械防线，漏检方向没有人工兜底）。谓词单源在
+# _b5_worktree_re：现读 ``worktree.base_dir`` 后 re.escape 拼入（与缺省
+# 形态及 .fenix 降级形态恒取并集，配置不替换缺省形态）；模块级
+# _B5_WORKTREE_RE 只是 _b5_worktree_re(None) 的薄封装（见其定义处）。
 _B5_WORKTREE_DEFAULT_BASE = ".claude/worktrees"
 # 分隔符归一字符类（正/反斜杠同匹配）+ IGNORECASE：报告动作面由 LLM 撰写，
 # worktree 路径可能以 Windows 反斜杠形态（.claude\worktrees\impl-x）或大小
@@ -220,14 +220,6 @@ def _b5_base_pattern(base: str) -> str:
     return _B5_PATH_SEP_RE.join(
         re.escape(part) for part in re.split(r"[/\\]", base) if part
     )
-
-
-_B5_WORKTREE_RE = re.compile(
-    _b5_base_pattern(_B5_WORKTREE_DEFAULT_BASE) + _B5_PATH_SEP_RE + r"(?:"
-    + "|".join(_B5_WORKTREE_PREFIXES)
-    + r")[-_]([\w.\-]+)",
-    re.IGNORECASE,
-)
 
 
 def _b5_worktree_bases(project_root=None) -> List[str]:
@@ -269,6 +261,12 @@ def _b5_worktree_re(project_root=None):
         + r")[-_]([\w.\-]+)",
         re.IGNORECASE,
     )
+
+
+# 缺省形态模块级入口：薄封装 _b5_worktree_re(None)，与生产谓词单源同
+# 形态（含 .fenix 降级形态——勿在此独立拼 pattern 再造漂移）；既有引用
+# tests/test_arbiter_blacklist.py 以 hasattr 断言本属性存在，勿删。
+_B5_WORKTREE_RE = _b5_worktree_re(None)
 # 本 spec worktree 余段边界：目录名契约 = ``<spec>-<纯数字时间戳>``
 # （create() ``f"{prefix}-{spec_name}-{timestamp}"``，ts 恒为
 # int(time.time())），故 spec 名之后只允许空段或 ``-<纯数字>``。

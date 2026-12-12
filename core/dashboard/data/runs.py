@@ -17,6 +17,7 @@ from core.timelib import from_epoch
 from core.agent_runner.run_files import (
     infer_run_agent_type,
     run_spec_part,
+    strip_run_id_suffixes,
 )
 
 # 共享日志兜底出口（e57bb78b236c：_retention_log 与 spec_archive.py _archive_log 同款逻辑单源）
@@ -61,15 +62,14 @@ def _strip_run_attempt_suffix(run_id: str) -> str:
     """
     if not run_id:
         return run_id
-    # 先剥 -r<n>（原地重试子产物后缀），再剥 -a<n>（attempt 后缀）：-r<n> 可能
-    # 挂在 -a<n> 之后（-a1-r1），若先剥 -a 则命中不了行尾，只能靠后续 -r 剥成
-    # -a1 而漏掉 attempt 后缀——顺序不可对调
-    stripped = re.sub(r"-r\d+$", "", run_id)
-    stripped = re.sub(r"-a\d+$", "", stripped)
-    if stripped != run_id:
-        # -r<n> 可能出现在 -a<n> 之后（-a1-r1）：剥完再剥一次 -r
-        stripped = re.sub(r"-r\d+$", "", stripped)
-    return stripped or run_id
+    # 剥离逻辑复用 run_files.strip_run_id_suffixes 唯一真源（(-(?:a|r)\d+)+$
+    # 重复组一次剥净任意顺序/重复的后缀链，与 AgentRunner._normalize_run_id、
+    # admin_monitor._spec_from_run_id 三方同口径），避免内联副本随剥离规则
+    # 演进再次漂移（run_files 1.2 唯一解析来源约束）。旧内联三条顺序 re.sub
+    # 对双 -r 链（-a1-r2-r3）会残留 -a1 剥不成基础 id，与单源语义分歧。
+    # 仅保留空串回退：全后缀 stem 剥空时回退原值（本模块 757-760 行复用
+    # run_spec_part 同款单源复用动机）。
+    return strip_run_id_suffixes(run_id) or run_id
 
 
 def _parse_run_metric_stream(f) -> dict:

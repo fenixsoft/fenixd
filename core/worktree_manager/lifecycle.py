@@ -1930,12 +1930,19 @@ class G1LifecycleMixin:
                 )
             else:
                 # 分支/目录名不可用（run_id 缺失）：无引用可写，现状 WARNING
-                # 指引留档。
+                # 指引留档；stash 无产出（两次 stash create 均失败，空 sha）
+                # 时「git stash store 」为无 commit 参数的无效命令、误导取证
+                # 恢复，同上方回退出口做空值分支、明示快照未落任何对象
+                # （code-review item 8ba49f94cdab 同款口径）。
+                hint = (
+                    f"recover via: git stash store {sha}" if sha
+                    else "no snapshot commit produced, contents lost on cleanup"
+                )
                 self.logger.warning(
                     "worktree_manager",
                     f"Pre-rmtree snapshot saved for {wt_path} "
-                    f"(branch {branch or '?'}): commit {sha} — "
-                    f"recover via: git stash store {sha}",
+                    f"(branch {branch or '?'}): commit {sha or '<none>'} — "
+                    f"{hint}",
                 )
             return sha
         except (subprocess.TimeoutExpired, OSError, ValueError) as e:

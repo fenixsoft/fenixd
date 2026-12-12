@@ -3842,7 +3842,11 @@ class StateMachine:
         ——把「调用方快照判定 → 删除」窗口内的并发状态翻转（冻结/终态/
         锚定）复核收敛进锁内，与 CAS 条件写
         （``set_impl_budget_used_if_unchanged``）同范式。``predicate`` MUST
-        保持纯函数（持锁窗口不含 I/O 与日志，同 ``_mutate_locked`` 约定）。
+        保持纯函数（持锁窗口不含 I/O 与日志，同 ``_mutate_locked`` 约定）；
+        豁免口径（随在库用法同步契约，code-review 6ef9a6926698）：数次
+        ``is_dir``/``is_file``/``rglob`` 级轻量文件系统探测（如
+        ``spec_has_content`` 锁内内容复核）可入谓词——重 I/O（子进程、
+        网络、大目录遍历）与日志仍禁入，新增锁内探测须先论证同等轻量。
 
         Returns: True 表示复核通过且已删除；False 表示条目不存在或谓词
         拒绝（两种情况均未删除、未写任何字段）。

@@ -56,6 +56,11 @@ class UpstreamBodyTooLarge(Exception):
     """上游响应体超 :data:`MAX_UPSTREAM_BODY`；路由层转 502 错误页。"""
 
 
+class UpstreamBodyStalled(Exception):
+    """上游响应体读取超总时限（无界流/挂死而非体量过大）；路由层转
+    502 错误页，与 :class:`UpstreamBodyTooLarge` 分开口径便于排障。"""
+
+
 def session_base(project: str, session: str) -> str:
     """会话根前缀（不带 ``~``）：``/uidebug/<project>/<session>``。
 
@@ -478,7 +483,10 @@ def _read_capped(fp, headers) -> bytes:
     deadline = time.monotonic() + _UPSTREAM_BODY_DEADLINE_S
     while True:
         if time.monotonic() > deadline:
-            raise UpstreamBodyTooLarge(
+            # 慢速/保活型流被总时限掐断与体量超限是两种失败：单列异常类型
+            # （code-review item 9851ba750cfd），路由层据此区分 502 文案与
+            # 日志口径，避免「流式挂死」被误读为「目标体量过大」
+            raise UpstreamBodyStalled(
                 f"upstream body read exceeded {_UPSTREAM_BODY_DEADLINE_S}s")
         chunk = fp.read(65536)
         if not chunk:
@@ -504,7 +512,8 @@ def fetch_upstream(url: str, timeout: float = _UPSTREAM_TIMEOUT_S,
 
     headers 为 email.message.Message（.get 大小写不敏感）。重定向返回空体，
     Location 由路由层经 :func:`rebase_redirect` 改写。不可达抛
-    :class:`UpstreamUnreachable`，超体抛 :class:`UpstreamBodyTooLarge`。
+    :class:`UpstreamUnreachable`，超体抛 :class:`UpstreamBodyTooLarge`，
+    读取超总时限抛 :class:`UpstreamBodyStalled`。
     cookie_header 默认 None——不转发浏览器 Cookie（安全决策见
     :func:`cookie_header_from`）；仅未来显式 opt-in 时才原样转发给
     注册 target。
@@ -530,7 +539,8 @@ def fetch_upstream(url: str, timeout: float = _UPSTREAM_TIMEOUT_S,
         try:
             body = b"" if _is_event_stream(exc.headers) \
                 else _read_capped(exc, exc.headers)
-        except (OSError, http.client.HTTPException, UpstreamBodyTooLarge):
+        except (OSError, http.client.HTTPException, UpstreamBodyTooLarge,
+                UpstreamBodyStalled):
             # HTTPException（错误响应体中途断连 IncompleteRead 等）：降级
             # 空体，状态码与头照常返回（code-review item 6c9ccd6ebb1d）
             body = b""

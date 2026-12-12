@@ -21,10 +21,14 @@ export function useScreenResource<T>(
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  // load 闭包经 ref 每渲染同步——闭包新鲜不等于重拉：筛选变化要即时生效
-  // 须把筛选值作为 refreshKey 传入（进激活 effect 依赖触发 run）
+  // load 闭包经 ref 每 commit 同步（渲染期写 ref 属渲染副作用，并发渲染下
+  // 可能短暂持有被丢弃渲染的闭包；对齐 useStreamEvents.ts 的 optsRef 口径）——
+  // 闭包新鲜不等于重拉：筛选变化要即时生效须把筛选值作为 refreshKey 传入
+  // （进激活 effect 依赖触发 run）
   const loadRef = useRef(load);
-  loadRef.current = load;
+  useEffect(() => {
+    loadRef.current = load;
+  });
   const loadedRef = useRef(false);
   // fix e14d8d1dbe05: run 自增请求序号——60s 轮询、refreshKey 变化重拉（如
   // PipelineBoard 切换项目筛选）与 retry 可能并发在飞，响应到达顺序不保证，

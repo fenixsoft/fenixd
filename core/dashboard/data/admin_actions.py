@@ -989,7 +989,16 @@ def resume_cancelled_spec(project_root, spec: str) -> dict:
             project_root=proot,
             logger=None,
         )
-    except Exception:
+    except Exception as e:
+        # fail-closed 拒绝是 docstring 声明的有意语义（保留判定未运行），
+        # 但失败必须留痕（对齐同模块 unfreeze_spec 先例，code-review item
+        # 060bd9e6568d）：dashboard 是独立进程，零日志会让「为什么没有
+        # 续做 worktree」无从排查——与本模块头部 7e377b667b7b 对静默吞
+        # 异常统一 WARNING 留痕的口径一致。
+        logger.warning(
+            "resume_cancelled_spec WorktreeManager 构造失败，保留判定不可用（spec=%s）: %s: %s",
+            spec, type(e).__name__, e,
+        )
         wm = None
     if wm is None:
         return {

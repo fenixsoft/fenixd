@@ -81,6 +81,15 @@ CHAIN_QUEUE_MAX = 8
 # 既有 _recover_orphaned_dispositions 承接，语义不变）
 CHAIN_INFLIGHT_STALE_S = 6 * 3600
 
+# signatures 条目总量上限（code-review item d034d9684ef4）：链状态文件按
+# 「小文件全量重读改写」模型设计（类 docstring），而写侧 record_recurrence/
+# count_admin_attempt 等对每个出现过的签名 setdefault 建条目、复位窗只清零
+# 计数不删条目，条目随签名种数只增不减，每次链事件全量序列化成本线性上涨。
+# 上限淘汰与 in_flight 分相截断（mark_in_flight 32/16）同款有界化纪律：超限
+# 按 last_seen 最旧优先淘汰（收口在 _mutate 单点咽喉，覆盖全部写路径），
+# 当次变更的签名豁免、被淘汰条目 warning 留痕。
+CHAIN_SIGNATURES_MAX = 256
+
 # dead-man 永久单次的台账 kind（例外不复位——spec「dead-man/停机类签名维持
 # 永久单次、不适用复位」）
 DEADMAN_LEDGER_KINDS = frozenset({"dead-man"})
@@ -427,6 +436,33 @@ def _deadman_signature_index(project_root) -> Dict[str, bool]:
         return {}
 
 
+def _bound_signatures(sigs: dict, protect_sig: str = "") -> List[str]:
+    """signatures 条目总量有界化（超 CHAIN_SIGNATURES_MAX 淘汰，返回被淘汰 sig）。
+
+    与 mark_in_flight 的 in_flight 分相截断（32/16）同款有界化纪律：硬上限
+    截断而非无限累积。淘汰序 last_seen 最旧优先（计龄收拢 _days_since 单入口；
+    last_seen 缺失/不可解析视为最旧先行淘汰，与 stale_in_flight「不可证实→
+    入选清理」的读侧口径同向）。``protect_sig``（当次变更的签名）永不淘汰
+    ——防写侧 setdefault 刚建/刚更新的目标条目被同拍截断立即抹除。
+    """
+    if len(sigs) <= CHAIN_SIGNATURES_MAX:
+        return []
+
+    def _age(kv):
+        idle = _days_since(str(kv[1].get("last_seen") or ""))
+        return idle if idle is not None else float("inf")
+
+    ranked = sorted(
+        (kv for kv in sigs.items() if kv[0] != protect_sig),
+        key=_age,
+        reverse=True,
+    )
+    evicted = [kv[0] for kv in ranked[: len(sigs) - CHAIN_SIGNATURES_MAX]]
+    for k in evicted:
+        sigs.pop(k, None)
+    return evicted
+
+
 class ChainQuotaStore:
     """双车道配额状态读写层（task 1.4；.fenix/escalation_chain_state.json）。
 
@@ -492,11 +528,21 @@ class ChainQuotaStore:
         with self._lock:
             state = load_chain_state(self.project_root, self.logger)
             result = fn(state)
+            # signatures 条目有界化（item d034d9684ef4）：本方法是全部写路径
+            # （setdefault 建条目）的单点咽喉，在此截断与 mark_in_flight 对
+            # in_flight 的上限截断形态对齐——复位窗只清零计数不删条目，
+            # 无界累积会让每次链事件的全量重读改写成本随签名种数线性上涨。
+            evicted = _bound_signatures(state["signatures"], protect_sig=sig)
             if not save_chain_state(self.project_root, state, self.logger):
                 self._log_warning(
                     "处置链配额状态写盘失败（本次变更仅内存生效未持久化，"
                     "配额计数可能重复消耗）: "
                     + (f"sig={sig}" if sig else "sig=（无签名上下文）")
+                )
+            for ev_sig in evicted:
+                self._log_warning(
+                    "处置链签名条目超上限淘汰（last_seen 最旧优先，被淘汰签名"
+                    "配额计数一并清除、下次复现按首见重计）: sig=" + ev_sig
                 )
             return result
 

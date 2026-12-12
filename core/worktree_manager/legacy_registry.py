@@ -130,25 +130,33 @@ class G2LegacyRegistryMixin:
         范式）：pop 出的条目与入口快照非同一对象（间隙内被并发车道覆盖登记）
         才放回出册位并返回 None、不做物理回收——详见下方实现注。
         """
-        # 入口持锁快照该 spec 的登记条目（对象同一性范式，同 _pop_legacy_if_current
-        # d6c32c0b63b6）：_legacy 以 spec 为键、无 agent_type/family 维度，本
-        # run 成功 merge 消费遗产的同时，同 spec 另一车道（如 verifier 失败经
-        # keep_for_reuse）可能并发覆盖登记——pop 出的记录与入口快照非同一对象
-        # ＝间隙内被覆盖登记的并发新死亡现场：setdefault 放回出册位（保留清扫
-        # 豁免）并返回 None；同一对象则视为本 run 要消费的旧遗产，照常物理回收。
+        # 两段式临界区（对象同一性范式，同 _pop_legacy_if_current
+        # d6c32c0b63b6 的「快照段→出册段」结构）：入口段持锁快照该 spec 的
+        # 登记条目，pop 段独立持锁、在锁内复核 pop 到的记录与快照的同一性。
+        # _legacy 以 spec 为键、无 agent_type/family 维度，本 run 成功 merge
+        # 消费遗产的同时，同 spec 另一车道（如 verifier 失败经 keep_for_reuse）
+        # 可能在两段之间（锁已释放的间隙）并发覆盖登记——pop 出的记录与入口
+        # 快照非同一对象 ＝间隙内被覆盖登记的并发新死亡现场：setdefault 放回
+        # 出册位（保留清扫豁免与 reuse 认领）并返回 None；同一对象则视为本
+        # run 要消费的旧遗产，照常物理回收。
+        # 两段 MUST NOT 合并为单一临界区（code-review item aa15576ab386）：
+        # 合并后 get→pop 背靠背原子完成，全部持锁写侧（register_legacy /
+        # 陈锁兜底 / keep_for_reuse / _take_reusable_worktree /
+        # _reclaim_expired_legacy / claim_legacy_for_repair）都无法落入两者
+        # 之间，复核条件恒假、setdefault 放回成不可达死代码（ea06af4fba82
+        # 的段合并即踩中此坑，「保留为防御」的复核对注释声明的持锁登记路径
+        # 无一生效）——两段间锁已释放的间隙正是该复核的生效前提，并发覆盖
+        # 登记在此落位后被 pop 段识破放回。
         # 取代原「registered_at 距今 ≤ LEGACY_GRACE_SECONDS」时间窗启发式
         # （code-review item 739770aec4e5）：时间窗无法区分并发新登记与本 run
         # 要消费的旧遗产——前一 run 死亡后宽限期内后继即成功 merge 的合法消费
         # 被误拒，调用方按无遗产处理不再重试，而 _reclaim_expired_legacy 仅
         # daemon 启动路径执行一次（见 _reclaim_expired_legacy docstring），遗产
-        # worktree 目录与分支将滞留至重启。快照→pop→同一性复核在单一持锁段
-        # 内完成（code-review item ea06af4fba82，合并原两段背靠背临界区：段
-        # 间无线程内工作，合并消除间隙窗口内并发覆盖登记致「pop 到新记录→
-        # setdefault 放回→本轮空手而归」的多余重试路径；对象同一性复核与
-        # setdefault 放回逻辑逐条保留为防御）；临界区内只做字典读写，
+        # worktree 目录与分支将滞留至重启。两个临界区内只做字典读写，
         # 物理回收留锁外。
         with self._spec_lock_th:
             entry_rec = self._legacy.get(spec_name)
+        with self._spec_lock_th:
             rec = self._legacy.pop(spec_name, None)
             # 非 dict 记录守卫（code-review item 35dfd88369df，与
             # _register_legacy_unlocked 16a559a09f44 / _reclaim_expired_legacy

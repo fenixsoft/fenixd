@@ -695,37 +695,45 @@ class SpecIntegrityGate:
             DELIVERED_ADJUDICATED_TERMINAL_STATUSES as _TERMINAL,
         )
 
-        def _removal_allowed(entry):
-            """返回 True = 允许删除（remove_spec_if 谓词契约：False 即拒绝删除）。
-
-            豁免命中（终态/blocked/冻结/框架锚定）返回 False 拒绝删除，
-            未豁免返回 True 放行删除。
-            """
-            status = entry.get("status")
-            if status in _TERMINAL:
-                return False
-            if status == SpecStatus.BLOCKED or bool(entry.get(FROZEN_FIELD)):
-                return False
-            if (
-                str(entry.get("implementer_run") or "").strip()
-                or str(entry.get("branch") or "").strip()
-            ):
-                return False
-            # 锁内内容复核（code-review 6ef9a6926698）：物化流程不受
-            # .STATE.md.lock 约束，快照判定（detect_ghost_entries 条件 1）
-            # 与本删除之间的窗口内刚写入 proposal/tasks 等实质内容的条目
-            # 不该被清退——删除前以 spec_has_content 重查一次（零误杀取向，
-            # 谓词内不记日志：reject 已由 remove_spec_if 的 warning 承载）；
-            # 复核自身异常保守不删，且不把异常冒泡进 _mutate_locked 临界区。
-            try:
-                if spec_has_content(self._pm.project_root, name):
-                    return False
-            except Exception:
-                return False
-            return True
-
         for hit in hits:
             name = hit["spec"]
+            # 谓词按 hit 现场构造、复核目标经默认参数显式绑进签名
+            # （code-review 762026b31f78）：「复核目标=被删条目」由签名
+            # ``_name=name`` 承载，不靠闭包隐式引用外层循环变量——那层对应
+            # 关系纯靠调用时序维持，remove_spec_if 未来改为重试/批量调用
+            # 或循环重排时闭包形态会静默探测错误 spec 且无编译期信号；
+            # 默认参数形态下误提到循环外定义则直接 NameError 显性失败。
+
+            def _removal_allowed(entry, _name=name):
+                """返回 True = 允许删除（remove_spec_if 谓词契约：False 即拒绝删除）。
+
+                豁免命中（终态/blocked/冻结/框架锚定）返回 False 拒绝删除，
+                未豁免返回 True 放行删除；``_name`` 为被删条目名（默认参数
+                绑定本 hit），内容复核只探测它。
+                """
+                status = entry.get("status")
+                if status in _TERMINAL:
+                    return False
+                if status == SpecStatus.BLOCKED or bool(entry.get(FROZEN_FIELD)):
+                    return False
+                if (
+                    str(entry.get("implementer_run") or "").strip()
+                    or str(entry.get("branch") or "").strip()
+                ):
+                    return False
+                # 锁内内容复核（code-review 6ef9a6926698）：物化流程不受
+                # .STATE.md.lock 约束，快照判定（detect_ghost_entries 条件 1）
+                # 与本删除之间的窗口内刚写入 proposal/tasks 等实质内容的条目
+                # 不该被清退——删除前以 spec_has_content 重查一次（零误杀取向，
+                # 谓词内不记日志：reject 已由 remove_spec_if 的 warning 承载）；
+                # 复核自身异常保守不删，且不把异常冒泡进 _mutate_locked 临界区。
+                try:
+                    if spec_has_content(self._pm.project_root, _name):
+                        return False
+                except Exception:
+                    return False
+                return True
+
             if not self._pm.state_machine.remove_spec_if(name, _removal_allowed):
                 # 竞争消失（他写者已移除）或锁内复核命中豁免（窗口内被并发
                 # 冻结/终态/锚定）：不算本轮清退，不留痕——下一轮对账按

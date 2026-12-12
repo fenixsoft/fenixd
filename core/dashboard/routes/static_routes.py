@@ -543,6 +543,12 @@ class H10StaticRoutesMixin:
             logger.warning("uidebug upstream unreachable: %s", exc)
             self._error(502, "upstream unreachable")
             return
+        except uidebug_proxy.UpstreamBodyStalled as exc:
+            # 读取总时限掐断（无界流/挂死）与体量超限语义不同，502 文案与
+            # 日志分开口径，避免排障方向被误导（code-review item 9851ba750cfd）
+            logger.warning("uidebug upstream body stalled: %s", exc)
+            self._error(502, str(exc))
+            return
         except uidebug_proxy.UpstreamBodyTooLarge as exc:
             self._error(502, str(exc))
             return

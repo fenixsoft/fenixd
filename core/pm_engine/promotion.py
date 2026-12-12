@@ -590,7 +590,10 @@ def _lint_integration_verify_dir(spec_dir: Path, logger) -> list:
             return []
         import yaml
 
-        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+        try:
+            data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — 解析失败按未声明返回空（读侧同形）
+            return []
         if not isinstance(data, dict):
             return []
         from core.integration_verify import validate_declaration_value

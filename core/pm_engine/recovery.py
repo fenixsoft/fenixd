@@ -662,17 +662,12 @@ class RecoveryWatch:
                                 f"{type(signal_exc).__name__}: {signal_exc}",
                             )
                             continue
-                        # 升级成功才关闭观察项（与既有升级路径「pop + 落盘持锁」
-                        # 同款）；失败路径上方已保留观察项并 continue。pop 前做身份
-                        # 比对（code-review item bbfc26f4c0c3）：锁外处理快照期间，
-                        # 并发 register_recovery_watch 可对该 spec 整条覆盖式重新
-                        # 登记（新建 dict，身份不等）——按名无条件 pop 会误删新观察
-                        # 项，该 spec 后续卡死无人复查。现值已非本快照条目时保留现值
-                        # （dict 未变，无需落盘）。
-                        with self._watch_lock:
-                            if self._recovery_watch.get(spec_name) is item:
-                                self._recovery_watch.pop(spec_name, None)
-                                self._pm._save_recovery_watch()
+                        # 升级成功才关闭观察项；失败路径上方已保留观察项并
+                        # continue。pop + 落盘整体持锁（code-review item
+                        # 1fa5c6b99aad）与 pop 前身份比对（code-review item
+                        # bbfc26f4c0c3）收编进 _pop_item_if_current：身份已失配
+                        # 时保留现值不落盘并返回 False，此处无需按返回值区分。
+                        self._pop_item_if_current(spec_name, item)
                         raised.append(spec_name)
                         continue
                     retry_due = now + self._inflight_retry_minutes() * 60

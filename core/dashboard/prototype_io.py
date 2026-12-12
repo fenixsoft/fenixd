@@ -147,7 +147,10 @@ def _isolate_corrupt_feedback(
         target: Path, reason: str = "无法解析（疑似损坏）") -> str | None:
     """把损坏/不可读/形态不可并入的 feedback.json 改名隔离为 .bak，返回提示。
 
-    隔离动作本身失败不阻塞新批注写入：降级为 stderr 提示并返回 None。
+    隔离动作本身失败不阻塞新批注写入：降级为 stderr 记录 + 返回降级
+    提示（code-review item 7bf40eef5305）——隔离失败意味着原内容即将被
+    新批注覆盖且无 .bak 留底，是历史真正丢失的最坏场景，提示必须随响应
+    warning 回流而非静默（口径同 append_feedback 写失败路径）。
     """
     stamp = time.strftime("%Y%m%d-%H%M%S")
     # 隔离名带进程/线程唯一标识：时间戳秒级粒度内两次隔离也不重名覆盖
@@ -160,7 +163,8 @@ def _isolate_corrupt_feedback(
         print(f"feedback-corrupt-isolate-failed: 无法隔离异常的 "
               f"{target.name}（{exc}），原内容将被新批注数组覆盖",
               file=sys.stderr)
-        return None
+        return (f"原 {FEEDBACK_FILE_NAME} {reason}，且隔离失败（{exc}）："
+                f"原内容已被新批注覆盖且未留底，请检查服务端 stderr")
     return (f"原 {FEEDBACK_FILE_NAME} {reason}，"
             f"已隔离为 {backup.name}；请手工检查是否仍有需要保留的内容")
 

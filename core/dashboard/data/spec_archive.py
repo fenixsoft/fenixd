@@ -467,15 +467,32 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
         ts = int(time.time())
         base_name = f"{spec}-{ts}"
         dest = archive_root / base_name
-        # 同名冲突：追加微秒后缀重试，避免 shutil.move 覆盖丢失数据
-        if dest.exists():
-            micros = now_local().strftime("%f")  # SPEC-B 批④收拢（微秒唯一性后缀）
-            dest = archive_root / f"{base_name}-{micros}"
-            # 极端情况仍冲突，再用递增序号兜底
-            n = 1
-            while dest.exists():
-                dest = archive_root / f"{base_name}-{micros}-{n}"
-                n += 1
+        # 同名冲突：追加微秒后缀重试，避免 shutil.move 覆盖丢失数据。
+        # 冲突预检容错（code-review item cb76b84a4c4d，与上方入口探测/下方
+        # mkdir+move 容错同族口径）：exists() 仅吞 ENOENT/ENOTDIR 等存在性
+        # errno，EACCES/EIO（权限收紧、挂载抖动）上抛会破坏「以返回 dict
+        # 报错、不裸抛异常」契约——探测失败≠目标被占用（非 conflict 业务
+        # 拒绝），按既有「归档移动失败」失败形态返回：STATE.md 尚未改动、
+        # 目录留在原位，环境恢复后重试自愈。
+        try:
+            if dest.exists():
+                micros = now_local().strftime("%f")  # SPEC-B 批④收拢（微秒唯一性后缀）
+                dest = archive_root / f"{base_name}-{micros}"
+                # 极端情况仍冲突，再用递增序号兜底
+                n = 1
+                while dest.exists():
+                    dest = archive_root / f"{base_name}-{micros}-{n}"
+                    n += 1
+        except OSError as e:
+            return {
+                "found": True,
+                "running": False,
+                "archived": False,
+                "archive_path": None,
+                "error": f"归档移动失败: {e}",
+                "pending": None,
+                "stopped": initial_running_count if initial_running_count else None,
+            }
         try:
             # mkdir 同样收进 try（code-review item 3dbdfe8302c9）：权限不足/
             # 磁盘满等 OSError 一并按「归档移动失败: ...」返回 dict，不裸抛
@@ -884,7 +901,25 @@ def archive_spec(
     from datetime import date
 
     target = proot / "spec" / "archive" / f"{date.today().isoformat()}-{spec_name}"
-    if target.exists():
+    # 同名冲突预检容错（code-review item cb76b84a4c4d，与上方入口探测/下方
+    # mkdir+move 容错同族口径）：exists() 仅吞 ENOENT/ENOTDIR 等存在性
+    # errno，EACCES/EIO（权限收紧、挂载抖动）上抛会破坏「以返回 dict 报错、
+    # 不裸抛异常」契约（HTTP 层与 daemon 周期任务双调用方）。探测失败≠目标
+    # 被占用——非 conflict 业务拒绝（误落 409 会引导调用方改名重试），按既有
+    # move_failed 结构化标志降级（基础设施故障语义，HTTP 层据此选 500），
+    # 环境恢复后重试自愈。
+    try:
+        target_exists = target.exists()
+    except OSError as e:
+        return {
+            "ok": False,
+            "found": True,
+            "from": str(change_dir),
+            "to": str(target),
+            "move_failed": True,
+            "error": f"归档目标探测失败: {e}",
+        }
+    if target_exists:
         return {
             "ok": False,
             "found": True,
@@ -1153,7 +1188,21 @@ def _archive_aged_specs(project_root, logger=None) -> dict:
     """
     proot = Path(project_root)
     changes_root = proot / "spec" / "changes"
-    if not changes_root.is_dir():
+    # 根探测容错（code-review item 3d6a21a00491，与 backfill_archived_entries /
+    # _scan_stale_dirs 的 changes 根防护同族口径）：is_dir() 仅吞 ENOENT/
+    # ENOTDIR 等存在性 errno，EACCES/EIO（权限收紧、挂载抖动）上抛——本函数
+    # 与唯一生产调用方 auto_archive_check 的 R3 调用点均无 try 包裹，异常穿出
+    # 会把本轮已执行的 R1 排水结果及后续 R4 盘点整体丢弃。探测失败≠根缺失，
+    # 但同按下方 iterdir 失败的扫描失败口径降级零计数返回并告警，下轮重试自愈。
+    try:
+        root_missing = not changes_root.is_dir()
+    except OSError as e:
+        _archive_log(
+            logger, "warning",
+            f"孤儿接管跳过本轮: spec/changes/ 根探测失败: {e}",
+        )
+        return {"orphan_archived": 0, "orphan_skipped": 0}
+    if root_missing:
         return {"orphan_archived": 0, "orphan_skipped": 0}
     specs = parse_state(proot)
     now = time.time()
