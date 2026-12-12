@@ -667,7 +667,13 @@ def build_replan_feedback(result: ContractResult) -> str:
 
 def load_planner_scenarios(scenarios_path: Path) -> Optional[list]:
     """读取 test_scenarios.json 的场景列表；不可用返回 None（不抛出）。"""
-    if not scenarios_path.exists():
+    try:
+        if not scenarios_path.exists():
+            return None
+    except OSError:
+        # 入口探测 OSError 守卫（item 5bc0a8c22bf8）：exists 的非存在性 errno
+        # （EACCES/EIO）上抛会击穿 docstring「不可用返回 None（不抛出）」契约，
+        # 探测失败按缺失降级（口径同 spec_docs._load_planned_scenarios）。
         return None
     try:
         data = json.loads(scenarios_path.read_text(encoding="utf-8"))
