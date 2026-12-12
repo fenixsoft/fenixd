@@ -699,7 +699,16 @@ def match_hooks(config: dict, spec: str, event_type: str) -> List[Tuple[dict, st
     # 配置坏掉期间每条状态迁移事件都会刷一条「hook 匹配失败」error 日志。
     spec_hooks = hooks.get("specs")
     spec_hooks = spec_hooks if isinstance(spec_hooks, dict) else {}
-    for h in spec_hooks.get(spec) or []:
+    # 值级守卫（code-review item 3f32e860d2da）：specs.<spec> 非 list（如手改
+    # YAML 写成 123/true 等不可迭代标量）按空处理，比照上方 events 的
+    # isinstance 守卫口径；否则 for 迭代抛 TypeError 使 dispatch 记「hook 匹配
+    # 失败」提前 return——已算完的 global 段匹配被一并丢弃，且第二个 try 里的
+    # _audit_malformed_hook_entries 永不可达，specs 值级审计分支对该形态的
+    # 留痕失效。按空返回让控制流正常走到审计，由其暴露该形态。
+    spec_entries = spec_hooks.get(spec)
+    if not isinstance(spec_entries, list):
+        spec_entries = []
+    for h in spec_entries:
         evs = h.get("events") if isinstance(h, dict) else None
         if isinstance(evs, list) and event_type in evs:
             matched.append((h, "spec"))
