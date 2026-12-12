@@ -313,23 +313,24 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
     setDirty(true);
   };
 
-  // 行参数指纹（provider + 生效模型串）：口径与 clearHealthRow / handlePaste
-  // staleKeys 的「provider/生效模型变化即清」一致（item 495527f13465），并与
-  // resolveHealthCheckParams 的检测目标解析链（design D6：行内 model → 角色级
-  // 默认 → Provider 默认）同层同序取全三层。健康检测是慢请求（含网关往返超时），
+  // 行参数指纹（provider 名 + 行内/角色级模型段）：口径与 clearHealthRow /
+  // handlePaste staleKeys 的「provider/生效模型变化即清」一致（item
+  // 495527f13465），覆盖 resolveHealthCheckParams 检测目标解析链（design D6）
+  // 的前两层（行内 model → 角色级默认）。健康检测是慢请求（含网关往返超时），
   // 结论只对发起时的组合有效，写回前据此比对。
-  // （code-review item e393eb65d815，取代原 [fenix-ignore:b014a6598d2c]：
-  // 「挂载期内 providers 内容不变」的前提已因面板内刷新路径失效——
-  // SyncFromUserButton 同步与快速分配应用都会经父级 setConfig 在不卸载本面板
-  // 的前提下回填 config.llm.providers，第三层纳入指纹才能让在飞结论写回时
-  // 识别漂移；已写入的留空行徽标由下方 providers 变更清理 effect 清除）
+  // Provider 默认层不纳入指纹（code-review item 5d83bc88d372，修正 item
+  // e393eb65d815 的注释声称）：本函数与 runRowHealthCheck 同为渲染闭包内的
+  // 函数实例，onClick 绑定的是点击时刻那次渲染的 handler；await 期间父级
+  // setConfig 刷新 providers 只产出新渲染的新函数实例，在飞 async 帧引用的
+  // 始终是旧闭包——发起后重算指纹与 startFingerprint 读到的 providers 同源，
+  // providerDefault 段恒相等，纳入指纹对在飞比对是死代码。providers 在飞漂移
+  // （默认模型变化影响留空行生效模型）由下方 providers 变更清理 effect 删条目
+  // + 写回前 `rowKey in m` 在场守卫承担，不经指纹识别。
   const rowHealthFingerprint = (index: number, rIdx: number): string => {
     const rv = form.getFieldValue(['roleList', index]) as RoleValue | undefined;
     const row = (rv?.rows || [])[rIdx];
     const providerName = (row?.provider || '').trim();
-    const found = providers.find((p) => (p.name || '').trim() === providerName);
-    const providerDefault = (found?.model || '').trim();
-    return `${providerName}|${(row?.model || '').trim() || (rv?.roleModel || '').trim() || providerDefault}`;
+    return `${providerName}|${(row?.model || '').trim() || (rv?.roleModel || '').trim()}`;
   };
 
   // 行内健康检测：检测目标按运行期同款链解析（design D6 / spec「模型分配页签
@@ -451,7 +452,8 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
   // Provider 默认模型变更清理（code-review item e393eb65d815）：同步用户级设置
   // （SyncFromUserButton → onConfigSynced）与快速分配应用都会经父级 setConfig
   // 在不卸载本面板的前提下回填 config.llm.providers——行内 model 与角色级默认
-  // 均留空的行生效模型取 Provider 默认（rowHealthFingerprint 第三层），默认模型
+  // 均留空的行生效模型取 Provider 默认（解析链第三层，rowHealthFingerprint 不
+  // 覆盖该层、见其注释），默认模型
   // 变化即生效模型变化，旧徽标（可能是绿色「已验证」）不再代表当前组合，比照
   // roleModel onChange 的「行位置 → key」映射清留空行条目。首挂只记基线不清理
   // （重挂后徽标本为空）；内容未变的引用刷新（config 对象更新但 providers 同值）
