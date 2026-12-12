@@ -1357,10 +1357,19 @@ class VAdjudicationMixin:
         orphans: list = []
         non_orphans: list = []
         for d in disputed:
-            entry = entry_by_path.get(d)
+            # disputed 元素域约定（与姊妹通道 _preclassify_drift_impl 同款，
+            # 防复制漂移；code-review item d42a55b0b20d）：生产方
+            # _disputed_deliverables 返回 list[str]，循环首行 str(d) 归一——
+            # disputed 契约若如 missing 演进为 list[str]/list[dict] 双形态，
+            # 原始 dict 元素不可哈希会在 .get 处抛 TypeError，经入口 fail-open
+            # 放大为整条孤儿预分类静默降级，且调用方 queue.py 对
+            # remaining_disputed 直接 join，非字符串元素二次报错。查表与
+            # non_orphans/orphans/remaining_disputed 回填统一用归一后的字符串。
+            p = str(d)
+            entry = entry_by_path.get(p)
             if entry is None:
                 # 声明段无该条目（缺件来自正则回退/基线）→ 无从删除，保留人工
-                non_orphans.append(d)
+                non_orphans.append(p)
                 continue
             try:
                 oc = is_orphan_declaration(
@@ -1368,16 +1377,16 @@ class VAdjudicationMixin:
                 )
             except Exception as exc:
                 # 判定异常 → fail-open：该条维持 blocked 待人工
-                non_orphans.append(d)
+                non_orphans.append(p)
                 self._pm.logger.warning(
                     "pm_engine",
-                    f"孤儿判定异常 '{spec_name}'（{d} 保留人工）: {exc}",
+                    f"孤儿判定异常 '{spec_name}'（{p} 保留人工）: {exc}",
                 )
                 continue
             if oc.get("orphan"):
-                orphans.append(d)
+                orphans.append(p)
             else:
-                non_orphans.append(d)
+                non_orphans.append(p)
 
         if not orphans:
             # 无孤儿可删 → 全量维持 blocked 待人工（非孤儿/判定异常）
@@ -1630,6 +1639,10 @@ class VAdjudicationMixin:
         aligned_old: list = []
         remaining: list = []
         for d in disputed:
+            # disputed 元素域约定（与 _preclassify_orphan_impl 同款，防复制漂移；
+            # code-review item d42a55b0b20d）：生产方 _disputed_deliverables 返回
+            # list[str]，循环首行 str(d) 归一，查表与回填统一用归一后的字符串
+            # （防 disputed 契约放宽后 dict 元素不可哈希在 .get 处抛 TypeError）。
             p = str(d)
             entry = by_path.get(p)
             if entry is None:
