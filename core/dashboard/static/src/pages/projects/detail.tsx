@@ -480,6 +480,14 @@ function FilteredFailuresBlock({
             <Tag color={Object.prototype.hasOwnProperty.call(FILTERED_FAILURE_COLORS, f.classification || '') ? FILTERED_FAILURE_COLORS[f.classification || ''] : 'default'} style={{ marginInlineEnd: 0 }}>
               {Object.prototype.hasOwnProperty.call(FILTERED_FAILURE_LABELS, f.classification || '') ? intl.formatMessage({ id: FILTERED_FAILURE_LABELS[f.classification || ''] }) : f.classification || intl.formatMessage({ id: 'projects.detail.filteredClass.unclassified' })}
             </Tag>
+            {/* status 口径（code-review item 998cf7db7436）：后端契约封闭——
+                parse_filtered_failures 仅经 _iter_failure_scenarios 的三值枚举
+                过滤产出条目（core/dashboard/data/artifacts.py：status 不在
+                fail/failed/error 即 continue，warning 不入档），故此处
+                error→「错误」、其余→「失败」两档渲染在契约内完备（failed 与
+                fail 同归「失败」，语义正确）。后端若扩档（如 warning 入
+                filtered_failures），此处须同步对齐场景卡片
+                scenarioStatusColor/scenarioStatusLabel 四态口径，防止单向漂移 */}
             <Tag color={f.status === 'error' ? 'red' : 'default'} style={{ marginInlineEnd: 0 }}>
               {f.status === 'error' ? intl.formatMessage({ id: 'projects.detail.chip.error' }) : intl.formatMessage({ id: 'projects.detail.chip.fail' })}
             </Tag>
@@ -578,6 +586,14 @@ function SpecHooksSection({ name, spec, readOnly = false }: { name: string; spec
 
   useEffect(() => {
     let cancelled = false;
+    // config 残留守卫（code-review item 168df7b31f80）：本组件随 [name, spec]
+    // 变化不重挂载（Tabs children 同位置复用），config 只在加载/保存成功时被
+    // 覆盖——切 SPEC 后新配置加载失败时 catch 仅弹错不清空，或在飞期间尚未
+    // 返回，上一个 SPEC 的配置仍残留展示，handleSave 的 !config 守卫不触发，
+    // 编辑保存会把展示的旧 SPEC hook 列表写入新 SPEC 的 specs 键（跨 SPEC
+    // 串写）。随 [name, spec] 变更先复位为 null 使守卫生效（与 proposalWhy /
+    // specAlerts 的切换清空同口径，code-review item 8679562dec5e）
+    setConfig(null);
     const load = async () => {
       setAuditLoading(true);
       try {
