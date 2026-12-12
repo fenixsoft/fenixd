@@ -1190,52 +1190,69 @@ class H0BaseMixin:
         # 派发；解码即整体消费，残留不可能失步，但仍置 close_connection=True
         # （分块连接不复用，比照 413 处置口径）。其余方法/非 chunked 的
         # Transfer-Encoding 值维持 411 拒绝。
-        _te = self.headers.get("Transfer-Encoding")
-        if _te:
-            if method == "POST" and _te.strip().lower() == "chunked":
-                body = self._read_chunked_request_body()
-                if body is None:
+        # 派发前置段（chunked 解码 / 411 拒绝 / 503 快速拒绝）与 _handle_inner
+        # 同口径包断连守卫（code-review item 8f4bf59b3d9e）：这些路径的错误写出
+        # （_read_chunked_request_body 的 except 处理器内 _error(408) 写出再抛、
+        # 411/503 直接写出）发生在 _handle_inner 的兜底 try 之前，except 处理器
+        # 内新抛的异常不会被同一 try 再捕获——客户端断连时 BrokenPipeError 会
+        # 穿出 _handle 落到 socketserver.handle_error 打印完整 traceback。
+        # _try_acquire_request_slot 为纯内存记账无 socket IO，纳入守卫无副作用。
+        try:
+            _te = self.headers.get("Transfer-Encoding")
+            if _te:
+                if method == "POST" and _te.strip().lower() == "chunked":
+                    body = self._read_chunked_request_body()
+                    if body is None:
+                        return
+                    self._chunked_body = body
+                else:
+                    self.close_connection = True
+                    self._error(411, "Length Required")
                     return
-                self._chunked_body = body
-            else:
-                self.close_connection = True
-                self._error(411, "Length Required")
-                return
-        # 线程上限（dashboard-connection-limit D6）
-        if not self.server._try_acquire_request_slot():
-            # 快速拒绝路径同样处于「新请求」边界，先复位每请求状态再判断排空
-            # （code-review item c0cf0404d004）：_request_body_consumed 的常规
-            # 复位在 _handle_inner 开头，而本分支在其之前执行——keep-alive 第二
-            # 个请求时计数器仍持上一请求的已消费字节数，若该值 ≥ 本请求
-            # Content-Length，_drain_remaining_request_body 算得 remaining≤0
-            # 跳过读取，重新引入正文失步（残留字节被当下一请求解析）。
-            self._request_body_consumed = 0
-            # 超大声明 Content-Length 比照 413 处置（code-review item
-            # 4f09f474f524，同 _read_json_body 413 分支的无界 read 防御）：
-            # 本分支 _request_body_consumed 恒为 0，remaining＝整个声明长度，
-            # 对攻击者声明的超大 Content-Length（实际不发数据）盲排会阻塞
-            # worker 线程至 socket 超时。超限时置 close_connection=True 跳过
-            # 排空（drain 对该标记 no-op），连接关闭后残留作废；仅对合理
-            # 大小的残留排空。
-            try:
-                _declared = int(self.headers.get("Content-Length", "0") or "0")
-            except ValueError:
-                _declared = 0
-                # Content-Length 不可解析时 _drain_remaining_request_body 里同一处
-                # int() 同样失败得 remaining=0 而跳过排空，客户端已发出的 body 字节
-                # 会残留 keep-alive 连接被下一请求当请求行（BUG-01 同类失步）。
-                # 比照 _read_json_body（code-review item 8beb499acc56）置
-                # close_connection=True，让残留字节随连接关闭作废。
-                self.close_connection = True
-            from core.dashboard import server as _server_mod
+            # 线程上限（dashboard-connection-limit D6）
+            if not self.server._try_acquire_request_slot():
+                # 快速拒绝路径同样处于「新请求」边界，先复位每请求状态再判断排空
+                # （code-review item c0cf0404d004）：_request_body_consumed 的常规
+                # 复位在 _handle_inner 开头，而本分支在其之前执行——keep-alive 第二
+                # 个请求时计数器仍持上一请求的已消费字节数，若该值 ≥ 本请求
+                # Content-Length，_drain_remaining_request_body 算得 remaining≤0
+                # 跳过读取，重新引入正文失步（残留字节被当下一请求解析）。
+                self._request_body_consumed = 0
+                # 超大声明 Content-Length 比照 413 处置（code-review item
+                # 4f09f474f524，同 _read_json_body 413 分支的无界 read 防御）：
+                # 本分支 _request_body_consumed 恒为 0，remaining＝整个声明长度，
+                # 对攻击者声明的超大 Content-Length（实际不发数据）盲排会阻塞
+                # worker 线程至 socket 超时。超限时置 close_connection=True 跳过
+                # 排空（drain 对该标记 no-op），连接关闭后残留作废；仅对合理
+                # 大小的残留排空。
+                try:
+                    _declared = int(self.headers.get("Content-Length", "0") or "0")
+                except ValueError:
+                    _declared = 0
+                    # Content-Length 不可解析时 _drain_remaining_request_body 里同一处
+                    # int() 同样失败得 remaining=0 而跳过排空，客户端已发出的 body 字节
+                    # 会残留 keep-alive 连接被下一请求当请求行（BUG-01 同类失步）。
+                    # 比照 _read_json_body（code-review item 8beb499acc56）置
+                    # close_connection=True，让残留字节随连接关闭作废。
+                    self.close_connection = True
+                from core.dashboard import server as _server_mod
 
-            if _declared > getattr(_server_mod, "MAX_POST_BODY", 256 * 1024):
-                self.close_connection = True
-            # 快速拒绝前 MUST 排空请求体（code-review item 265e22d75797）：HTTP/1.1
-            # keep-alive 下未读的 body 字节会被当作下一请求的请求行解析——正是
-            # POST/DELETE 分支下方小心规避的 BUG-01 失步类。
-            self._drain_remaining_request_body()
-            self._error(503, "server busy")
+                if _declared > getattr(_server_mod, "MAX_POST_BODY", 256 * 1024):
+                    self.close_connection = True
+                # 快速拒绝前 MUST 排空请求体（code-review item 265e22d75797）：HTTP/1.1
+                # keep-alive 下未读的 body 字节会被当作下一请求的请求行解析——正是
+                # POST/DELETE 分支下方小心规避的 BUG-01 失步类。
+                self._drain_remaining_request_body()
+                self._error(503, "server busy")
+                return
+        except (BrokenPipeError, ConnectionError, OSError) as exc:
+            # 断连客户端属预期常态，按「BrokenPipeError 静默」纪律只留 debug
+            # 级一条（无 traceback），与 _handle_inner 兜底口径对齐；此时槽位
+            # 尚未获取（503 拒绝分支本身即 acquire 失败路径），无泄露之虞。
+            logger.debug(
+                "pre-dispatch error write aborted (client gone): %s",
+                type(exc).__name__,
+            )
             return
         try:
             self._handle_inner(method)
