@@ -1867,9 +1867,27 @@ class PRepairLaneMixin:
             # cloud-phone 越限 4/3、5/3 形态实证）。方法内惰性 import：queue.py
             # 顶层反向 import 本文件（_max_retries 等），模块级引会成环（同文件
             # _fallback_after_repair 尾部 read_spec_mode 惰性 import 同款先例）。
-            from core.pm_engine.dispatch.queue import freeze_counter_note
+            # import/计数文案守卫（code-review item 6f6e24668e9f，对齐同方法尾部
+            # read_spec_mode 惰性 import 的 except Exception 降级范式）：惰性
+            # import（queue 模块损坏等异常环境）与计数文案构建若裸跑，异常会从
+            # 本失败收尾路径再冒出、穿出 worker 线程，_enqueue_front 被跳过，
+            # spec 悬置 implementing 且无队列条目。失败仅 WARNING 并按缺省计数
+            # 文案继续 freeze_for_human——缺省文案仍取真实计数器 retries/max_r
+            # 并保留越限注明（域规则「冻结陈述取真实计数」），不编造计数。
+            try:
+                from core.pm_engine.dispatch.queue import freeze_counter_note
 
-            counter_note = freeze_counter_note(retries, max_r)
+                counter_note = freeze_counter_note(retries, max_r)
+            except Exception as note_exc:  # noqa: BLE001 —— import 失败不放大收尾
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"repair 链回退冻结计数文案构建失败 '{spec_name}'"
+                    f"（按缺省计数文案继续冻结转人工）: "
+                    f"{type(note_exc).__name__}: {note_exc}",
+                )
+                counter_note = f"{retries}/{max_r} 轮" + (
+                    "，已越限" if retries > max_r else ""
+                )
             try:
                 self._pm.state_machine.freeze_for_human(
                     spec_name,
