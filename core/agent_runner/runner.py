@@ -955,10 +955,28 @@ class AgentRunner:
     _read_self_review_out = staticmethod(_read_self_review_out)
     _check_artifact_json_file = staticmethod(_check_artifact_json_file)
 
+    # ── run 级 adapter 解析（code-review item 8e8c974197cd）─────────────
+    # 取值口径对齐 _run_agent spawn 装配侧（bb55449a1a7b，7706-7709）：按
+    # 归一化 base run_id 查 _execute_agent 预登记的 _run_resolved_adapter；
+    # 无登记（直调一次性车道 / 测试替身 / 极早路径）回退进程级
+    # get_current_adapter()。错误判别读点不直读进程级全局——harness 在
+    # claude/dsh 间热切换且存在在飞 run 时，全局可能已是别的 run 的
+    # adapter（配置热更新窗口内 set_current_adapter 以最后一次为准），
+    # dsh 特有死会话文案落到 claude 判别器则谓词恒 False。
+    def _resolved_adapter_for_run(self, run_id: str | None = None):
+        """按 run 取派发点解析的 adapter；无 run 上下文/无登记回退进程级全局。"""
+        if not run_id:
+            return get_current_adapter()
+        _resolved = getattr(self, "_run_resolved_adapter", {}).get(
+            self._normalize_run_id(run_id))
+        return (_resolved if _resolved is not None
+                else get_current_adapter())
+
     # ── resume 死 session 判定（单一真源，code-review item 3b795bcc82c7）──
     # attempt 环（弃用死 session 换新重跑）与瞬断分类（排除在网关瞬断之外）
     # 两处 MUST 恒等共用本谓词，防口径分裂漂移。
-    def _is_resume_dead_session(self, error: str) -> bool:
+    def _is_resume_dead_session(self, error: str,
+                                run_id: str | None = None) -> bool:
         """error 是否为 resume 死 session（会话已失效、续跑必秒挂）。
 
         claude 通道：字面量 ``No conversation found with session ID``（上一次
@@ -966,11 +984,17 @@ class AgentRunner:
         dsh 通道（add-dsh-adapter-integration 4.1）：``--session-id`` 严格采纳
         失败（未知 id/被持有/cwd 不符）经 adapter duck-typing
         ``is_resume_dead_error`` 判别——claude 无该方法，既有字面判定零改动。
+        判别 adapter 按 run 取（code-review item 8e8c974197cd）：读进程级
+        全局会在 harness 热切换窗口取到别的 run 的 adapter——dsh 死会话
+        文案被 claude 判别器评估则谓词恒 False，死 session 不被清除，后续
+        attempt 带死 id ``--resume`` 反复秒挂烧尽重试预算；run_id 缺省
+        None（无 run 上下文的调用）保持进程级全局回退不变。
         """
         if not error:
             return False
         _resume_dead_check = getattr(
-            get_current_adapter(), "is_resume_dead_error", None)
+            self._resolved_adapter_for_run(run_id),
+            "is_resume_dead_error", None)
         return (
             "No conversation found with session ID" in error
             or (_resume_dead_check is not None
@@ -4774,8 +4798,10 @@ class AgentRunner:
                     # session——adapter 经 duck-typing 暴露判别（claude 无该方法，
                     # 既有字面判定零改动），回退新 session 重跑并留痕。
                     # 判定谓词收敛单点（code-review item 3b795bcc82c7）：
-                    # _is_resume_dead_session 与瞬断分类共用。
-                    if self._is_resume_dead_session(error):
+                    # _is_resume_dead_session 与瞬断分类共用。判别 adapter
+                    # 按 run 取（code-review item 8e8c974197cd），run_id 为
+                    # 基础形态、登记键空间一致。
+                    if self._is_resume_dead_session(error, run_id=run_id):
                         # 首次 resume 失败即弃用死 session（code-review item
                         # 62a08c7663fa）：本分支位于非瞬断路径 break 之前、且
                         # 每个 attempt 顶部 resume_failures 归零，计数实际最多
@@ -4787,8 +4813,11 @@ class AgentRunner:
                         session_provider = None
                         # dsh 通道回退留痕带 fenix-<run_id> 记账键（design D3
                         # 命名空间；claude adapter 无该方法则缺省不拼）。
+                        # 取值同点收敛 per-run 口径（code-review item
+                        # 8e8c974197cd，对齐 bb55449a1a7b）。
                         _bookkeeping_key_fn = getattr(
-                            get_current_adapter(), "session_bookkeeping_key", None)
+                            self._resolved_adapter_for_run(run_id),
+                            "session_bookkeeping_key", None)
                         _bookkeeping_note = (
                             f" bookkeeping_key={_bookkeeping_key_fn(sub_run_id)}"
                             if _bookkeeping_key_fn is not None else ""
@@ -5344,7 +5373,9 @@ class AgentRunner:
         # resume 死 session（不属网关瞬断）；adapter duck-typing 判别，
         # claude 通道既有字面判定零改动。判定谓词收敛单点（code-review
         # item 3b795bcc82c7）：_is_resume_dead_session 与 attempt 环共用。
-        resume_dead = self._is_resume_dead_session(error)
+        # 判别 adapter 按 run 取（code-review item 8e8c974197cd）；run_id
+        # 为 attempt 形态 id，经谓词内归一化收敛到 base 登记键。
+        resume_dead = self._is_resume_dead_session(error, run_id=run_id)
         is_transient = (
             not resume_dead and self.classify_transient_error(
                 exc_stderr,
