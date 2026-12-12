@@ -389,7 +389,13 @@ def load_scenario_set(project_root, spec_name: str) -> Optional[ScenarioSet]:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (
+        OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError
+    ) as e:
+        # RecursionError 并入损坏归一口径（code-review 2fe1e10a581a）：深嵌套
+        # 畸形 JSON 使 json.loads 抛 RecursionError（RuntimeError 系、非
+        # JSONDecodeError 子类），不并入会穿透本函数违背 docstring「不抛出」
+        # 契约；同族先例 self_update.read_status（ab91499eea41）。
         # code-review 7d4e5f800675：文件存在但读不出（损坏/权限/编码）须 WARNING
         # 留痕（spec+异常摘要，与 ae9a5da4bd29 锁降级留痕同口径）——本函数返回
         # None 时 diff_planner_output 按「首轮/无持久化集」分支把 planner 产出
