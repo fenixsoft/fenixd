@@ -468,6 +468,104 @@ def _atomic_write_yaml(path: Path, data: dict, ensure_dir: bool = True) -> None:
         raise
 
 
+def _read_yaml_dict(path: Path, err_prefix: str = "读取现有配置失败") -> tuple:
+    """config_admin 五个 yaml 读取点共用的「读 + 顶层守卫」单源助手。
+
+    收编「exists → open → safe_load → 捕获 YAMLError/OSError/UnicodeDecodeError
+    → None 归空 → 顶层非 dict 报错」样板（code-review item 4debddf906e7：该
+    读取块在 _write_config_locked / _write_update_mirror_locked /
+    _write_update_enabled_locked / sync_config_from_user / clear_project_page_keys
+    五处近复制，eeec7a6f3ff5 补 UnicodeDecodeError、2108d49c5ea8 /
+    3fc70edaec8c / b11d30931a75 补顶层非 dict 守卫均须逐处手改，漏一处即
+    口径漂移；与写侧 _atomic_write_yaml 收编先例 0ef1001a4fd1 同型）。
+
+    返回 (dict|None, err|None)，err 非 None 时 data 必为 None：
+    - 文件不存在或为空文件（safe_load 得 None）→ ({}, None)（对齐读路径
+      `or {}` 口径）；
+    - 读取/解析异常 → (None, f"{err_prefix}: {e}")——err_prefix 由调用方
+      传入以保留各读取点的差异化文案（写/清空路径四处「读取现有配置失败」、
+      sync_config_from_user「读取用户级配置失败」）；
+    - 顶层非 dict（list/标量）→ (None, "配置文件顶层不是对象，请先手工修正
+      config.yaml")（五处同款文案，单源于此）。
+
+    新增 yaml 读取点一律经本助手委托，不再扩大复制面。
+    """
+    if not path.exists():
+        return {}, None
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            loaded = yaml.safe_load(f)
+    except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+        # UnicodeDecodeError：PyYAML 对已解码 str 流不包装异常，文件为非 UTF8
+        # 编码（如 GBK）时 stream.read() 抛出——既非 YAMLError 也非 OSError，
+        # 缺则逃出 except 直达 HTTP 层成 500（code-review item eeec7a6f3ff5）
+        return None, f"{err_prefix}: {e}"
+    if loaded is None:
+        return {}, None
+    if not isinstance(loaded, dict):
+        return None, "配置文件顶层不是对象，请先手工修正 config.yaml"
+    return loaded, None
+
+
+# hooks 回显 JSON 安全过滤的容器遍历深度上限：hooks 段合法结构最深约四层
+# （hooks.specs.<spec>[i].paths[i]），20 层已数倍冗余；超出按「不可安全回显」
+# 剪除该子树（防手改 YAML 深嵌套/锚点环致回显递归失控）
+_HOOKS_JSON_SAFE_MAX_DEPTH = 20
+
+# 剪除哨兵：None 是合法 JSON 标量值，不能以 None 表达「该值被剔除」
+_JSON_SAFE_DROP = object()
+
+
+def _json_safe_hooks_value(value, _seen=None, _depth=0):
+    """hooks 回显读侧 JSON 安全过滤（code-review item ec08034071b4）。
+
+    read_config / read_effective_config 对 hooks 段原样透传，而写侧
+    validate_hooks_config（core/hook_engine.py）只校验 global/specs 已知结构
+    与条目已知字段——hooks 未知顶层键与条目内未知字段可携带 .inf/.nan
+    （HTTP JSON 可直传 Infinity/NaN，手工 YAML 亦可）经 _deep_merge_managed
+    整段替换落盘；回显经 _json（allow_nan=False，core/dashboard/routes/
+    base.py）序列化抛 ValueError，该作用域设置读接口此后持续 500，须手工
+    修文件才能恢复。本助手在透传前递归剪除不可 JSON 序列化的值（非有限
+    浮点、date/set 等非基本标量、非 str 键条目、超深/环形容器），其余结构
+    原样保留（未知但 JSON 安全的键不剔除——最小改动只切断「落盘 → 回显」
+    传播链）。返回新副本（视图不再持有原配置对象的引用）。
+    """
+    if _seen is None:
+        _seen = set()
+    if isinstance(value, dict):
+        if id(value) in _seen or _depth >= _HOOKS_JSON_SAFE_MAX_DEPTH:
+            return _JSON_SAFE_DROP
+        _seen.add(id(value))
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                continue
+            sv = _json_safe_hooks_value(v, _seen, _depth + 1)
+            if sv is not _JSON_SAFE_DROP:
+                out[k] = sv
+        _seen.discard(id(value))
+        return out
+    if isinstance(value, list):
+        if id(value) in _seen or _depth >= _HOOKS_JSON_SAFE_MAX_DEPTH:
+            return _JSON_SAFE_DROP
+        _seen.add(id(value))
+        out = []
+        for v in value:
+            sv = _json_safe_hooks_value(v, _seen, _depth + 1)
+            if sv is not _JSON_SAFE_DROP:
+                out.append(sv)
+        _seen.discard(id(value))
+        return out
+    # 标量：None/bool/str 恒安全；int JSON 可序列化（超长 int dumps 亦合法）
+    # 恒保留；float 仅有限值保留（allow_nan=False 对 .inf/.nan 抛 ValueError）；
+    # 其余（date/datetime/set/任意对象）不可序列化一律剪除。
+    if value is None or isinstance(value, (bool, str, int)):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return _JSON_SAFE_DROP
+
+
 def _managed_key_sources(raw: dict) -> dict:
     """计算每个受管键的来源层级：在该文件中显式定义 → "project"，否则 "user"。
 
@@ -1202,10 +1300,15 @@ def read_config(scope_root, scope: str = "project") -> dict:
     # get_admin_config 的 agents 回退生效值矛盾）；本函数对缺失/非 dict
     # admin 段本就按空段容错，无条件调用不引入新失败面
     result["admin"] = _managed_admin_keys(raw)
-    # add-spec-hooks：hooks 段原样透传（读回 UI 编辑视图）
+    # add-spec-hooks：hooks 段透传（读回 UI 编辑视图）。code-review item
+    # ec08034071b4：写侧 validate_hooks_config 只校验已知结构/字段，未知键与
+    # 未知字段可携带 .inf/.nan 落盘（HTTP JSON 直传 Infinity/NaN 或手工
+    # YAML），原样透传会令 _json(allow_nan=False) 序列化抛 ValueError、该
+    # 作用域设置读接口此后持续 500——透传前经 JSON 安全过滤剪除毒值（切断
+    # 「落盘 → 回显」传播链），其余结构原样保留。
     hooks_raw = raw.get("hooks")
     if isinstance(hooks_raw, dict):
-        result["hooks"] = hooks_raw
+        result["hooks"] = _json_safe_hooks_value(hooks_raw)
     # add-stale-code-selfheal：陈旧自愈节回显（经 ConfigLoader 生效值——非法值
     # 回退缺省，回显与生效值一致）
     result["stale_code_selfheal"] = ConfigLoader.get_stale_code_selfheal_config(raw)
@@ -1376,10 +1479,13 @@ def read_effective_config(project_root) -> dict:
     result["regression"] = ConfigLoader.get_regression_config(effective)
     # add-settings-system-tab：受管 admin 键提取（含缺省填充，不透传未知键）
     result["admin"] = _managed_admin_keys(effective)
-    # add-spec-hooks：hooks 段有效值透传（读回 UI 编辑视图）
+    # add-spec-hooks：hooks 段有效值透传（读回 UI 编辑视图）。code-review item
+    # ec08034071b4：与 read_config 透传点同款 JSON 安全过滤（剪除非有限浮点等
+    # 不可序列化毒值，防 _json(allow_nan=False) 序列化失败致设置读接口持续 500），
+    # 其余结构原样保留。
     hooks_eff = effective.get("hooks")
     if isinstance(hooks_eff, dict):
-        result["hooks"] = hooks_eff
+        result["hooks"] = _json_safe_hooks_value(hooks_eff)
     # add-stale-code-selfheal：陈旧自愈节有效值回显（经生效助手取值——非法值
     # 回退缺省，设置页回显与生效值一致）
     result["stale_code_selfheal"] = ConfigLoader.get_stale_code_selfheal_config(effective)
@@ -1960,25 +2066,13 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
         config_path = Path(scope_root) / ".fenix" / "config.yaml"
     fail = lambda err: {"ok": False, "error": err, "scope": scope, "path": str(config_path)}
 
-    # 1. 读取现有配置（若不存在则为空 dict，写入时创建）
-    raw = {}
-    if config_path.exists():
-        try:
-            with config_path.open("r", encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-            # UnicodeDecodeError：非 UTF8 编码文件 read() 即抛，缺则成 500
-            # （code-review item eeec7a6f3ff5）
-            return fail(f"读取现有配置失败: {e}")
-        # code-review item 2108d49c5ea8：顶层非 dict（list/标量）时与读路径
-        # read_config 同款报错（提示先手工修正），不再静默按空配置合并——否则
-        # 合并受管键后整文件覆盖写回，无提示销毁存量内容（含非受管数据）。
-        # 空文件（None）仍按空配置处理，对齐读路径 `or {}` 口径。
-        if loaded is None:
-            loaded = {}
-        if not isinstance(loaded, dict):
-            return fail("配置文件顶层不是对象，请先手工修正 config.yaml")
-        raw = loaded
+    # 1. 读取现有配置（若不存在则为空 dict，写入时创建）——读取与顶层守卫
+    # 收编 _read_yaml_dict 单源（code-review item 4debddf906e7；2108d49c5ea8
+    # 顶层非 dict 拒绝语义不变：合并受管键后整文件覆盖写回前先拦截，不再
+    # 无提示销毁存量内容）
+    raw, read_err = _read_yaml_dict(config_path)
+    if read_err is not None:
+        return fail(read_err)
 
     # 非 dict 的 agents patch 直接拒绝（对齐 self_evolution 同款「must be an
     # object」；非 dict 在下方守卫与 _deep_merge_managed 中均被跳过，若放行到
@@ -3057,10 +3151,18 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                 _ts_sup = agents["timeout_supervision"]
                 if not isinstance(_ts_sup, dict):
                     raise ValueError(f"agents.timeout_supervision must be a mapping: {_ts_sup!r}")
+                # code-review item 48964705a5ff：数值键判定复用
+                # _is_finite_int_valued_number（与瞬断四键 item 39f246a24c08
+                # 同款口径）：运行时 _supervision_settings →
+                # _normalize_transient_seconds → _normalize_int_value 对非
+                # 有限浮点（.inf/.nan）与非整值浮点一律回退缺省，旧
+                # (int, float) + <0 判定对 inf 越下界、nan 比较恒 False 双双
+                # 放行——「保存成功落盘却永不生效」。错误文案不变，保持
+                # non-negative number 口径逐字对齐。
                 for _tsk in ("extension_seconds", "max_extensions", "absolute_max_seconds", "judge_window"):
                     _tsv = _ts_sup.get(_tsk)
                     if _tsv is not None and (
-                        isinstance(_tsv, bool) or not isinstance(_tsv, (int, float)) or _tsv < 0
+                        not _is_finite_int_valued_number(_tsv) or _tsv < 0
                     ):
                         raise ValueError(
                             f"agents.timeout_supervision.{_tsk} must be a non-negative "
@@ -3368,18 +3470,10 @@ def _write_update_mirror_locked(mirror: str) -> dict:
         return {"ok": False, "error": err, "mirror": mirror,
                 "path": str(config_path)}
 
-    raw: dict = {}
-    if config_path.exists():
-        try:
-            with config_path.open("r", encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-            return fail(f"读取现有配置失败: {e}")
-        if loaded is None:
-            loaded = {}
-        if not isinstance(loaded, dict):
-            return fail("配置文件顶层不是对象，请先手工修正 config.yaml")
-        raw = loaded
+    # 读取与顶层守卫收编 _read_yaml_dict 单源（code-review item 4debddf906e7）
+    raw, read_err = _read_yaml_dict(config_path)
+    if read_err is not None:
+        return fail(read_err)
 
     seg = raw.get("update")
     seg = dict(seg) if isinstance(seg, dict) else {}
@@ -3418,18 +3512,10 @@ def _write_update_enabled_locked(enabled: bool) -> dict:
         return {"ok": False, "error": err, "enabled": enabled,
                 "path": str(config_path)}
 
-    raw: dict = {}
-    if config_path.exists():
-        try:
-            with config_path.open("r", encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-            return fail(f"读取现有配置失败: {e}")
-        if loaded is None:
-            loaded = {}
-        if not isinstance(loaded, dict):
-            return fail("配置文件顶层不是对象，请先手工修正 config.yaml")
-        raw = loaded
+    # 读取与顶层守卫收编 _read_yaml_dict 单源（code-review item 4debddf906e7）
+    raw, read_err = _read_yaml_dict(config_path)
+    if read_err is not None:
+        return fail(read_err)
 
     seg = raw.get("update")
     seg = dict(seg) if isinstance(seg, dict) else {}
@@ -3829,36 +3915,21 @@ def sync_config_from_user(project_root, page: str) -> dict:
     # 相同）；不得改调 write_config——内部重复取锁会死锁。调用方为 HTTP 路由，
     # 不持本锁，无重入风险。
     with _CONFIG_WRITE_LOCK:
-        # 读用户级原始文件（raw dict，不做缺省填充）：用户级未显式配置的键不覆盖
-        user_raw = {}
-        if _facade.USER_CONFIG_PATH.exists():
-            try:
-                with _facade.USER_CONFIG_PATH.open("r", encoding="utf-8") as f:
-                    loaded = yaml.safe_load(f)
-            except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-                # UnicodeDecodeError：非 UTF8 编码文件 read() 即抛（code-review
-                # item eeec7a6f3ff5，与五处 yaml 读取点同款口径）
-                return {
-                    "ok": False,
-                    "error": f"读取用户级配置失败: {e}",
-                    "synced": None,
-                    "path": str(_facade.USER_CONFIG_PATH),
-                }
-            # 空文件（None）仍按空配置处理，对齐写/清空路径 `or {}` 口径。
-            if loaded is None:
-                loaded = {}
-            # code-review item b11d30931a75：顶层非 dict（list/标量）时与写路径
-            # （item 2108d49c5ea8）及清空路径（item 3fc70edaec8c）同款报错（提示
-            # 先手工修正），不再静默按空配置处理——否则最终报「用户级配置中该
-            # 页面没有已设置的值」，掩盖配置文件顶层已损坏的真实原因。
-            if not isinstance(loaded, dict):
-                return {
-                    "ok": False,
-                    "error": "配置文件顶层不是对象，请先手工修正 config.yaml",
-                    "synced": None,
-                    "path": str(_facade.USER_CONFIG_PATH),
-                }
-            user_raw = loaded
+        # 读用户级原始文件（raw dict，不做缺省填充）：用户级未显式配置的键不
+        # 覆盖。读取与顶层守卫收编 _read_yaml_dict 单源（code-review item
+        # 4debddf906e7；差异化前缀「读取用户级配置失败」经 err_prefix 保留，
+        # b11d30931a75 顶层非 dict 拒绝语义不变——不再静默按空配置处理，避免
+        # 「用户级配置中该页面没有已设置的值」掩盖顶层已损坏的真实原因）
+        user_raw, read_err = _read_yaml_dict(
+            _facade.USER_CONFIG_PATH, err_prefix="读取用户级配置失败"
+        )
+        if read_err is not None:
+            return {
+                "ok": False,
+                "error": read_err,
+                "synced": None,
+                "path": str(_facade.USER_CONFIG_PATH),
+            }
 
         section_map = _SYNC_PAGE_KEYS[page]
         patch = {}
@@ -3983,24 +4054,12 @@ def clear_project_page_keys(project_root, page: str) -> dict:
     # 旧快照抹掉，或 clear 的删除被 save 的旧快照写回）。写路径低频，锁内仅多出
     # yaml 读写，无重入风险（调用方为 HTTP 路由，不持本锁）。
     with _CONFIG_WRITE_LOCK:
-        raw = {}
-        try:
-            with config_path.open("r", encoding="utf-8") as f:
-                loaded = yaml.safe_load(f)
-        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
-            # UnicodeDecodeError：非 UTF8 编码文件 read() 即抛，缺则成 500
-            # （code-review item eeec7a6f3ff5）
-            return fail(f"读取现有配置失败: {e}")
-        # code-review item 3fc70edaec8c：顶层非 dict（list/标量）时与写路径
-        # write_config 同款报错（code-review item 2108d49c5ea8 口径：提示先手工
-        # 修正），不再静默按空配置处理——否则循环无键可删、返回 ok:true 且
-        # cleared 为空，用户得到「没有可清空键」假象而实际配置文件已损坏。
-        # 空文件（None）仍按空配置处理，对齐写路径 `or {}` 口径。
-        if loaded is None:
-            loaded = {}
-        if not isinstance(loaded, dict):
-            return fail("配置文件顶层不是对象，请先手工修正 config.yaml")
-        raw = loaded
+        # 读取与顶层守卫收编 _read_yaml_dict 单源（code-review item
+        # 4debddf906e7；3fc70edaec8c 顶层非 dict 拒绝语义不变：循环无键可删、
+        # cleared 为空的「没有可清空键」假成功不得回归）
+        raw, read_err = _read_yaml_dict(config_path)
+        if read_err is not None:
+            return fail(read_err)
 
         cleared = {}
         for section, keys in _SYNC_PAGE_KEYS[page].items():
