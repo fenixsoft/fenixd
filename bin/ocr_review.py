@@ -17,17 +17,24 @@ FENIX_OCR_BIN 指定（缺省 "ocr"，经 PATH 搜索）。
   （每 run 一个目录）与「不触碰用户全局配置」。
 
 行为：
-- FENIX_OCR_HOME 非空 → 把子进程 HOME 设为它（其下
+- FENIX_OCR_HOME 非空且为绝对路径 → 把子进程 HOME 设为它（其下
   .opencodereview/config.json 由 runner 在派发时写入），然后以
   os.execvp（带 PATH 搜索）替换为底层 ocr，透传全部 argv 与退出码。
   MUST 用 execvp 而非 execv：execv 不搜索 PATH，FENIX_OCR_BIN 取缺省裸名
   "ocr" 时必然抛 FileNotFoundError（本机实测：os.execv("ocr",...) →
   [Errno 2] No such file or directory，而 shutil.which("ocr") →
   /usr/bin/ocr）——那会把「ocr 已装」误判成「环境不可用」并静默降级放行。
-- FENIX_OCR_HOME 为空 → 直接透传执行（不设 HOME），使包装器在无注入环境下
-  仍可用（行为等价于直接调 ocr）。
+- FENIX_OCR_HOME 非空但非绝对路径（相对路径，strip 判空后的纯空白串按
+  上一条空值语义透传）→ 形态非法，向 stderr 报一行错误并以退出码 2 退出。
+  相对路径会把 HOME 指向相对进程 cwd 的目录，ocr 读不到 run 级
+  config.json 后不报错而是按既有优先级静默回落 OCR_LLM_*/ANTHROPIC_*/
+  全局配置——正是 HOME 重定向要防的「静默走错 provider」；非零退出让
+  runner 侧按 status: "unavailable" + 非空 reason 显式降级。
+- FENIX_OCR_HOME 为空（含纯空白，strip 判空）→ 直接透传执行（不设 HOME），
+  使包装器在无注入环境下仍可用（行为等价于直接调 ocr）。
 - 包装器不创建 HOME 目录也不落任何日志：HOME 不存在时底层 ocr 自身报错
-  退出，由实现者按 status: "unavailable" + 非空 reason 降级。
+  退出，由实现者按 status: "unavailable" + 非空 reason 降级（路径不存在
+  类兜底；形态非法由包装器按上一条前置拦截，该兜底覆盖不到）。
 """
 
 import errno
@@ -36,9 +43,23 @@ import sys
 
 
 def main() -> None:
-    ocr_home = os.environ.get("FENIX_OCR_HOME", "")
+    ocr_home = os.environ.get("FENIX_OCR_HOME", "").strip()
     ocr_bin = os.environ.get("FENIX_OCR_BIN", "") or "ocr"
     argv = [ocr_bin] + sys.argv[1:]
+    if ocr_home and not os.path.isabs(ocr_home):
+        # code-review item 8ee84c25092c：仅判非空放行相对路径时，HOME 指向
+        # 相对进程 cwd 的目录，ocr 读不到 run 级 config.json 不会报错退出，
+        # 而是按既有优先级静默回落 OCR_LLM_*/ANTHROPIC_*/全局配置——恰是
+        # 本包装器（design D2）要防的「静默走错 provider」，路径不存在类
+        # 的「ocr 自身报错」兜底对形态非法不生效。故此处以退出码 2 失败，
+        # runner 侧（maintenance_runs 对非零退出落「ocr 非零退出（rc=…）」
+        # reason）折算 status: "unavailable" 显式降级。
+        print(
+            f"ocr wrapper: FENIX_OCR_HOME must be an absolute path, "
+            f"got: {ocr_home!r}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     if ocr_home:
         # 在 exec 前把 HOME 指向 run 级目录（ocr 只读
         # $HOME/.opencodereview/config.json 一个硬编码路径）。
