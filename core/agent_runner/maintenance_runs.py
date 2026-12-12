@@ -1431,8 +1431,12 @@ def _read_admin_disposition(disp_path: Path) -> dict:
     # 落空、解冻不执行。口径与 problem/recommended_action 一致：list 逐元素
     # str 换行合并、None 归一空串（构造点 ``or`` 兜底语义不变）、其余非 str
     # 兜底 str()。
+    # spec 同清单补齐（code-review item 96cef5c33625）：消费点
+    # ``disp.get("spec") or spec``（同 handoff 等字段、无 str() 包裹）——
+    # 管理员误把 spec 写成列表/对象时非 str 值原样直达 AdminDisposition.spec
+    # （声明 str|None）随 final 记录落盘，与同族字段已修缺陷同型。
     for _fld in (
-        "handoff", "handoff_reason", "status_after",
+        "spec", "handoff", "handoff_reason", "status_after",
         "suggested_choice", "choice_id",
     ):
         _v = data.get(_fld)
