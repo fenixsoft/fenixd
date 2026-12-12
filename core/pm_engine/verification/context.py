@@ -139,7 +139,7 @@ class PipelineContext:
     # 2547f78d1c93：与 from_pm 委托成员「属性访问推迟到真正调用时」同
     # 惯例）——构造期不读 pm 属性，pm 侧构造后补声明/更新
     # _ENV_INFRA_MARKERS 仍生效。
-    _env_infra_markers_source: Any = field(default=None, repr=False)
+    env_infra_markers_source: Any = field(default=None, repr=False)
 
     @property
     def env_infra_markers(self) -> tuple[str, ...]:
@@ -149,7 +149,7 @@ class PipelineContext:
         pm._ENV_INFRA_MARKERS）；为 None 时恒空元组（桩缺省）；否则按
         序列快照（手动构造可直接传 tuple）。
         """
-        source = self._env_infra_markers_source
+        source = self.env_infra_markers_source
         if source is None:
             return ()
         if callable(source):
