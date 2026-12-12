@@ -2549,7 +2549,17 @@ class PromptBuilder:
         if not isinstance(files, list):
             files = []
         total = len(files)
-        manifest_txt = "\n".join(f"- {f}" for f in files) or "（manifest 为空——本 run 不应派发，见调用方）"
+        # 注入体量上限（code-review item 5c2cf07a2e96）：manifest_txt 经
+        # _build_prompt 公开门面注入，长度只受上游 code_review.max_files（可
+        # 配置）与窗口收集范围约束，窗口 scope 按窗口收集不受该上限约束——
+        # 长窗口叠加活跃仓库时条目数可达数千，join 后注入量随条目数线性膨胀，
+        # 可复现 2026-10-24 evidence 撑爆提示词（API 400 prompt_too_long
+        # 首轮即拒）同型故障。复用 _bounded_evidence 单源截断（20 万字符上限
+        # ＋截断注记），与同文件 {items}/failure_summary/requeue manifest 等
+        # 聚合注入面同口径收口；上限内与原输出逐字节一致。
+        manifest_txt = _bounded_evidence(
+            "\n".join(f"- {f}" for f in files) or "（manifest 为空——本 run 不应派发，见调用方）"
+        )
         window = detail.get("review_window") or "（全仓）"
         # 全仓审查并发注入（add-code-review-concurrency-and-429-resilience）：
         # detail 缺失/脏值时回退读取器缺省 2，与 get_repo_code_review_concurrency
