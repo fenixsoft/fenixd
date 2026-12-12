@@ -1588,6 +1588,9 @@ def _has_relocation_credential(project_root, path, records=None) -> bool:
     try:
         return _relocation_target_in_records(records, path) is not None
     except Exception:
+        # 预读记录上的纯内存判定异常，非读取失败（读取留痕由现读委托
+        # relocation_credential_target 或预读方 check_declaration_shrinkage
+        # 承担）——fail-safe 按 False，不误豁免。
         return False
 
 
@@ -1619,7 +1622,12 @@ def _has_soften_audit(project_root, path, records=None) -> bool:
                     and v.get("verdict") == "reference"
                 ):
                     return True
-    except Exception:
+    except Exception as e:
+        _resolution_logger.warning(
+            "deliverables",
+            f"软化审计读取/判定失败（fail-safe 按 False，不误豁免）"
+            f"project_root={project_root} path={path}: {type(e).__name__}: {e}",
+        )
         return False
     return False
 
@@ -1678,12 +1686,18 @@ def check_declaration_shrinkage(
     # 审计流单次全量读入，复用于全部基线路径的豁免判定（重定位凭据 + 软化
     # 审计）：审计 jsonl append-only 跨 run 持久增长，逐路径逐判定各自现读
     # 即 2N 次全量 IO（code-review item 4d7ef1c7380b）。读取失败 → 空列表
-    # （fail-safe 与两个判定函数各自的现读失败语义一致：不误豁免）。
+    # （fail-safe 与两个判定函数各自的现读失败语义一致：不误豁免），并留
+    # WARNING 痕（口径同 relocation_credential_target，否则豁免失效无从排查）。
     try:
         from core.admin_store import DisputeAuditStore
 
         audit_records = DisputeAuditStore(project_root).read_all()
-    except Exception:
+    except Exception as e:
+        _resolution_logger.warning(
+            "deliverables",
+            f"收缩防护审计流读取失败（fail-safe 按 []，豁免判定按无凭据处置）"
+            f"project_root={project_root}: {type(e).__name__}: {e}",
+        )
         audit_records = []
     for be in base_entries:
         if not isinstance(be, dict):
