@@ -836,13 +836,22 @@ def _load_verify_contract_with_raw(
         # 上方 root 守卫同口径；就地写回使 raw_data 与解析结果同口径，空
         # cmd 由既有链路大声失败（validate_contract 经
         # _raw_serve_section_errors 报「serve.cmd 为空（kind=command 必填）」）。
+        # 纯空白字符串（如 ``cmd: "   "``）同样拦截（code-review item
+        # 13799b946a4a）：旧类型守卫只挡非 str，纯空白是合法 str 且 truthy，
+        # 既穿过本守卫也穿过 _raw_serve_section_errors 的 truthy 判空，随后
+        # validate_contract 经 shell=True 执行空白命令立即退出、无任何监听，
+        # 端口发现要等满 ready.timeout（缺省 60s）才报「注入端口未被消费」
+        # 类与根因无关的错误——对齐同段 root（回写去空白防 truthy 绕过）
+        # 与 ready.url（显式空白回退缺省）同款口径。
         raw_cmd = serve_data.get("cmd")
-        if raw_cmd is not None and not isinstance(raw_cmd, str):
+        if raw_cmd is not None and (
+            not isinstance(raw_cmd, str) or not raw_cmd.strip()
+        ):
             if logger:
                 logger.warning(
                     "verify_contract",
-                    f"verify.yaml serve.cmd 非法（须为字符串命令，按空 cmd "
-                    f"处理）: {raw_cmd!r}",
+                    f"verify.yaml serve.cmd 非法（须为非空字符串命令，按空 "
+                    f"cmd 处理）: {raw_cmd!r}",
                 )
             serve_data["cmd"] = ""
         # port 是可选 legacy 端口提示：显式声明了非法值（非正整数，如
@@ -1227,7 +1236,12 @@ def _raw_serve_section_errors(raw_serve) -> list:
         return [f"serve.kind 非法: {kind}（应为 static 或 command）"]
     if kind == "static" and not raw_serve.get("root"):
         return ["serve.root 为空（kind=static 必填）"]
-    if kind == "command" and not raw_serve.get("cmd"):
+    # cmd 判空按去空白口径（code-review item 13799b946a4a）：纯空白字符串
+    # （如 ``cmd: "   "``）旧 truthy 判空放行，validate_contract 经 shell=True
+    # 执行空白命令立即退出、无任何监听，要等满 ready.timeout（缺省 60s）才
+    # 报「注入端口未被消费」——对齐 loader cmd 守卫与同段 root/ready.url 的
+    # 空白口径，兜住绕过 loader 的手工构造路径。
+    if kind == "command" and not str(raw_serve.get("cmd") or "").strip():
         return ["serve.cmd 为空（kind=command 必填）"]
     return []
 
