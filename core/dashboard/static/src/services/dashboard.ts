@@ -198,11 +198,13 @@ let bundleRevReloadFn: () => void = () => {
 /** 测试钩子：注入 reload 桩（生产勿调用）。 */
 export function _setBundleRev(opts: { reload?: () => void }): void {
   // 运行时门禁（code-review item c3049909462e）：此前仅注释约束「生产勿调用」，
-  // 误用零留痕。umi 生产构建会把 import.meta.env.DEV 替换为 false ——此时
-  // console.warn 留痕（warn-only 不阻断，保持行为兼容）；umi dev 下为 true
-  // 静默放行；node --test 直跑本文件（tests/bundleRevGuard.test.mjs）没有
-  // import.meta.env，可选链兜底为 undefined 同样静默，测试零噪音。
-  if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV === false) {
+  // 误用零留痕。webpack ImportMetaPlugin 只 define import.meta.env.NODE_ENV
+  // （随构建 mode 取值，dist 实测整体替换为 {NODE_ENV:"production"}，无 DEV
+  // 键），生产构建下此判定成立 → console.warn 留痕（warn-only 不阻断，保持
+  // 行为兼容）；umi dev 下为 "development" 静默放行；node --test 直跑本文件
+  // （tests/bundleRevGuard.test.mjs）没有 import.meta.env，可选链兜底为
+  // undefined 同样静默，测试零噪音。
+  if ((import.meta as { env?: { NODE_ENV?: string } }).env?.NODE_ENV === 'production') {
     console.warn(
       '[dashboard] _setBundleRev 是测试钩子（生产勿调用）：生产构建中被调用，已放行并留痕',
     );
