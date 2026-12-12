@@ -109,8 +109,9 @@ def has_only_non_driving_visual_indicators(scenario: dict) -> bool:
     ``or []`` 不兜底真值 dict，迭代产出字符串键、isinstance dict 判否），
     或列表含非对象条目（[null] 等垃圾元素）时，藏在畸形容器内的失败断言/
     失败步骤不可判定，按「存在失败信号」处理返回 False——本函数语义是
-    「仅非驱动视觉状态」，不可判定即不成立。缺失/空列表属引擎合法产出，
-    维持「无该维度信号」不动。
+    「仅非驱动视觉状态」，不可判定即不成立。visual_results 列表内非对象
+    条目（真实驱动视觉条目被垃圾条目替换，item f0074d2923ea）同 fail-closed
+    返回 False。缺失/空列表属引擎合法产出，维持「无该维度信号」不动。
     """
     if not isinstance(scenario, dict):
         return False
@@ -136,6 +137,12 @@ def has_only_non_driving_visual_indicators(scenario: dict) -> bool:
             return False
     visual = scenario.get("visual_results")
     if not isinstance(visual, list) or not visual:
+        return False
+    if any(not isinstance(v, dict) for v in visual):
+        # 列表内非对象条目（code-review item f0074d2923ea）：同
+        # _scenario_has_failure_signal 对 visual_results 垃圾条目的
+        # fail-closed 口径——驱动视觉结论不可判定，本函数语义是
+        # 「仅非驱动视觉状态」，不可判定即不成立
         return False
     for v in visual:
         if not isinstance(v, dict):
@@ -232,7 +239,10 @@ def _scenario_has_failure_signal(scenario: dict) -> bool:
     不可判定，按「存在不可判定的失败信号」处理返回 True，与
     has_only_non_driving_visual_indicators 对 visual_results 的
     isinstance(x, list) 判否口径对齐，防 triage_violation 检测③的派生覆盖核对
-    被畸形形态整体绕过。缺失/空列表属引擎合法产出，维持「无该维度信号」不动。
+    被畸形形态整体绕过。列表内非对象元素（judge 把清单写成 [null] 等垃圾条目）
+    同按上述口径 fail-closed（step_results 见 item 51660e1a61d5；visual_results
+    见 item f0074d2923ea：真实驱动视觉条目被垃圾条目替换即静默抹除失败信号）。
+    缺失/空列表属引擎合法产出，维持「无该维度信号」不动。
     """
     steps = scenario.get("step_results")
     if steps is not None and not isinstance(steps, list):
@@ -248,6 +258,13 @@ def _scenario_has_failure_signal(scenario: dict) -> bool:
     visuals = scenario.get("visual_results")
     if visuals is not None and not isinstance(visuals, list):
         return True  # 畸形容器形态：驱动视觉结论不可判定 → fail-closed
+    if any(not isinstance(v, dict) for v in visuals or []):
+        # 列表内非对象元素（code-review item f0074d2923ea）：judge 整体改写
+        # 可把真实驱动视觉条目（diff_detected/baseline_rejected 等）替换成
+        # [null] 等垃圾条目，驱动视觉结论不可判定 → fail-closed（与上方
+        # 非列表容器形态及 step_results 垃圾条目〔item 51660e1a61d5〕同构，
+        # 防失败信号被 isinstance 过滤静默抹除、检测③的派生覆盖核对被绕过）
+        return True
     for v in visuals or []:
         if isinstance(v, dict) and v.get("status") in DRIVING_VISUAL_STATUSES:
             return True
@@ -398,6 +415,10 @@ def derive_default_failed_assertions(scenario: dict) -> List[dict]:
     visuals = scenario.get("visual_results")
     if isinstance(visuals, list):
         for v in visuals:
+            # 列表内非对象条目维持 isinstance 过滤跳过（code-review item
+            # f0074d2923ea）：派生只映射可判读条目，垃圾条目形态下的失败
+            # 信号已由 _scenario_has_failure_signal 对同形态 fail-closed
+            # 判真兜底，调用方（triage_violation 检测③）照常驳回不放行。
             if not (isinstance(v, dict) and v.get("status") in DRIVING_VISUAL_STATUSES):
                 continue
             # 形态归一与 error/detail 同口径（_clip_derived_text，item 114e48d39f91）：
