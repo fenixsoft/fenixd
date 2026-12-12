@@ -152,9 +152,18 @@ def _budget_conserve_state(pipeline, spec_name: str) -> dict:
         threshold is None
         or isinstance(threshold, bool)
         or not isinstance(threshold, (int, float))
-        or not (0.0 < float(threshold) <= 1.0)
     ):
         # 未配置（缺省关闭）或非法值：全部近满语义不生效（畸形按未启用兜底）
+        return state
+    try:
+        if not (0.0 < float(threshold) <= 1.0):
+            return state
+    except (TypeError, ValueError, OverflowError):
+        # 巨大 int 属 isinstance(int) 分支挡不住的脏值形态：float() 转换抛
+        # OverflowError（code-review item 4bd0f5172369，口径对齐
+        # rollback.py f785f777dac2 / budget.py 95163767d8b8 的同型巨大 int
+        # 防御）——同按非法值走未启用兜底，维持本函数「判定永不向裁决
+        # 路径抛异常」契约（与下方 budget 段既有 try 口径对齐）。
         return state
     threshold = float(threshold)
     try:
