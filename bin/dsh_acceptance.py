@@ -500,6 +500,19 @@ def _snapshot_running_agents(runner) -> List[Any]:
     return []
 
 
+def _snapshot_dict_values(mapping: Dict[Any, Any]) -> List[Any]:
+    """并发 dict.values() 快照：与 _snapshot_running_agents 同族竞态同口径
+    ——list(dict.values()) 与车道线程的 pop 交错会抛 RuntimeError
+    （dictionary changed size during iteration），短重试后仍冲突则返回
+    空列表、放弃本轮遍历（调用面逐项 try/except 已兜住漏项后果）。"""
+    for _ in range(3):
+        try:
+            return list(mapping.values())
+        except RuntimeError:
+            time.sleep(0.05)
+    return []
+
+
 def reap_lane_processes(runner) -> None:
     """车道挂起兜底：SIGTERM→SIGKILL 两段式收割在飞进程组（与 harness.
     one_shot 清场语义同构；spawn 以 start_new_session 启动，pgid==pid）。"""
@@ -936,6 +949,18 @@ def run_judge_lane(*, device: Dict[str, Any], fixture: Dict[str, Any],
 
     def _on_spawn(proc) -> None:
         cmdline = _proc_cmdline(proc.pid)
+        if "dsh" not in cmdline or "--profile" not in cmdline:
+            # exec 竞态复采（与 agent 车道观测窗同形）：on_spawn 在 Popen
+            # 返回后立即回调，此刻子进程可能尚未 exec，cmdline 仍为父进程
+            # 解释器命令行或为空——单次采样落空会把实际成功的 judge 车道
+            # 误判成「未观测到在飞 dsh 进程」（fail-loud 假阴性）。短窗内
+            # 以 0.1s 间隔重读数次，任一次命中即定观测；进程先行退出时
+            # pal 读面 fail-closed 返回空串，循环自然耗尽、不放大失败
+            for _ in range(4):
+                time.sleep(0.1)
+                cmdline = _proc_cmdline(proc.pid)
+                if "dsh" in cmdline and "--profile" in cmdline:
+                    break
         inflight["cmdline"] = cmdline
         if "dsh" in cmdline and "--profile" in cmdline:
             inflight["observed"] = True
@@ -1571,13 +1596,16 @@ def run_smoke(args: argparse.Namespace) -> int:
                     # 后成孤儿驻留——raise 前对仍登记的车道资源补一次 reap +
                     # mock stop（正常收口车道此刻已注销登记；与挂起车道线程
                     # 并发访问由收割原语的 poll/ProcessLookupError 防护兜住，
-                    # 逐项吞掉异常不放大装置失败收口）
-                    for _reap in list(lane_reapers.values()):
+                    # 逐项吞掉异常不放大装置失败收口；登记 dict 的遍历快照
+                    # 走 _snapshot_dict_values 短重试——裸 list() 与并行收口
+                    # 车道的 pop 交错抛 RuntimeError，会以裸异常顶替本兜底
+                    # 「超时未归」文案、根因信息失真）
+                    for _reap in _snapshot_dict_values(lane_reapers):
                         try:
                             _reap()
                         except Exception:  # noqa: BLE001 — 收割失败不阻断收口
                             pass
-                    for _mock in list(lane_mocks.values()):
+                    for _mock in _snapshot_dict_values(lane_mocks):
                         try:
                             _mock.stop()
                         except Exception:  # noqa: BLE001 — 收割失败不阻断收口
@@ -2246,6 +2274,18 @@ def _real_judge_lane(adapter, fixture: Dict[str, Any], model: str,
 
     def _on_spawn(proc) -> None:
         cmdline = _proc_cmdline(proc.pid)
+        if "dsh" not in cmdline or "--profile" not in cmdline:
+            # exec 竞态复采（与 run_judge_lane 同形）：on_spawn 在 Popen
+            # 返回后立即回调，此刻子进程可能尚未 exec，cmdline 仍为父进程
+            # 解释器命令行或为空——单次采样落空会把实际成功的 judge 车道
+            # 误判成「未观测到在飞 dsh 进程」（fail-loud 假阴性）。短窗内
+            # 以 0.1s 间隔重读数次，任一次命中即定观测；进程先行退出时
+            # pal 读面 fail-closed 返回空串，循环自然耗尽、不放大失败
+            for _ in range(4):
+                time.sleep(0.1)
+                cmdline = _proc_cmdline(proc.pid)
+                if "dsh" in cmdline and "--profile" in cmdline:
+                    break
         inflight["cmdline"] = cmdline
         if "dsh" in cmdline and "--profile" in cmdline:
             inflight["observed"] = True

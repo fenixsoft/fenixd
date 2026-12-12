@@ -1225,6 +1225,24 @@ def main(argv=None) -> int:
         except OSError:
             pass  # 管道已关闭，展示日志丢弃不影响最终 JSON 文档输出
 
+    # 非 json 且未带 baseline 的人工模式补失败清单日志（code-review item
+    # 3f1b0ad8a2cb）：pytest 子进程输出全程捕获进临时文件不回显，裸调用
+    # （docstring 列为首要用法的无参形式）此前只有 run_suite 一行摘要，
+    # 套件失败时看不到任何失败用例标识，须改用 --json 或 --baseline 才能
+    # 定位。--json 消费方经 result 文档拿 current_failures、--baseline 经
+    # 上方清单日志，两条路径已覆盖；此处为裸调用复用基线分支同型的清单
+    # 打印，使裸调用获得同等失败可见性。展示日志不阻断退出码路径（与
+    # 1b84bd832fa0 防护同型）：stdout 接 head 等提前退出时 print 抛
+    # BrokenPipeError（OSError 子类），吞掉后仍走下方退出码逻辑。
+    if not args.json and not args.baseline:
+        try:
+            if result["current_failures"]:
+                log("[run_full_suite] 当前失败清单:")
+                for f in result["current_failures"]:
+                    log(f"  FAILED {f}")
+        except OSError:
+            pass  # 管道已关闭，清单日志丢弃不影响退出码
+
     if args.json:
         # 最终 JSON 文档输出不裸冒管道异常（code-review item 4bed8a8cb0fb，与
         # 日志通道防护 90f7505f5399/1b84bd832fa0 同型）：current_failures 清单

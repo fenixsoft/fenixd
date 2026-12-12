@@ -95,8 +95,8 @@ class PipelineContext:
         read_implementer_result  委托 pm._read_implementer_result(spec_name)
         exempt_infra_run_budget  委托 pm._exempt_infra_run_budget(spec_name,
                                 reason, refund_key="")
-        env_infra_markers     只读 tuple，来自 pm._ENV_INFRA_MARKERS；
-                              空缺省恒不匹配 infra 标记（见字段注释）
+        env_infra_markers     只读 tuple（延迟解析 pm._ENV_INFRA_MARKERS，
+                              见字段注释）；空缺省恒不匹配 infra 标记
         ocr_join_gate         委托 pm._dispatcher._ocr_join_gate(spec_name,
                               origin) → "pass"/"defer"/"reject"
                               （add-impl-ocr-parallel-lane：Dispatcher 未组合
@@ -130,12 +130,31 @@ class PipelineContext:
     ocr_join_gate: Callable[[str, str], str] = field(
         repr=False, default=_ocr_join_gate_disabled
     )
-    # env/infra 失败判定标记（有缺省，空元组）：桩 context 未提供或 pm 未
-    # 声明 _ENV_INFRA_MARKERS 时空元组恒不匹配——消费侧
+    # env/infra 失败判定标记来源（有缺省 None）：None 或空序列经
+    # env_infra_markers 属性解析为空元组恒不匹配——消费侧
     # （escalation._judge_bugs_declare_env）判 env 恒 False，infra 失败按
     # product 类记账、照常消耗验证预算（偏移方向为预算消耗型而非零行为
-    # 变化）；需覆盖该车道时桩须显式注入标记。
-    env_infra_markers: tuple[str, ...] = field(default=(), repr=True)
+    # 变化）；需覆盖该车道时桩须显式注入标记（可传序列或零参 callable）。
+    # 解析**推迟到 env_infra_markers 属性每次读取时**（code-review
+    # 2547f78d1c93：与 from_pm 委托成员「属性访问推迟到真正调用时」同
+    # 惯例）——构造期不读 pm 属性，pm 侧构造后补声明/更新
+    # _ENV_INFRA_MARKERS 仍生效。
+    env_infra_markers_source: Any = field(default=None, repr=False)
+
+    @property
+    def env_infra_markers(self) -> tuple[str, ...]:
+        """env/infra 失败判定标记（只读，延迟解析）。
+
+        source 为零参 callable 时每次访问才调用（from_pm 传该形态委托
+        pm._ENV_INFRA_MARKERS）；为 None 时恒空元组（桩缺省）；否则按
+        序列快照（手动构造可直接传 tuple）。
+        """
+        source = self.env_infra_markers_source
+        if source is None:
+            return ()
+        if callable(source):
+            return tuple(source())
+        return tuple(source)
 
     # ── add-verify-lane-throughput 1.3：并行出题车道控制（SimpleNamespace，
     # 成员 lambda 委托 pm 私有方法——pipeline 侧零 self._pm._ 回引，契约
@@ -294,5 +313,10 @@ class PipelineContext:
             agent_runner=_agent_runner_lane(pm),
             schedule_infra_retry_redispatch=_schedule_infra_retry_redispatch,
             request_queue_drain=_request_queue_drain,
-            env_infra_markers=getattr(pm, "_ENV_INFRA_MARKERS", ()),
+            # 延迟解析（code-review 2547f78d1c93）：与上方委托包装同惯例，
+            # 属性访问推迟到 env_infra_markers 属性读取时——pm 桩构造后
+            # 补声明 _ENV_INFRA_MARKERS 仍生效。
+            env_infra_markers_source=lambda: getattr(
+                pm, "_ENV_INFRA_MARKERS", ()
+            ),
         )

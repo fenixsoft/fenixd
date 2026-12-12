@@ -22,6 +22,7 @@ from __future__ import annotations
 import inspect
 import os
 import subprocess
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -83,8 +84,10 @@ DEFAULT_CHAIN_TRIAL_TTL_S = 1800.0
 #: 探针「短平快」口径）分离：试呼计的是一次完整 CLI 单轮 API 往返（CLI
 #: 启动本身即秒级、单轮往返延迟统计 p90 达 78s 量级），沿用 5s 可达性
 #: 预算会让健康默认档的试呼几乎必然超时落不可判定、冻结闸失去唯一放行
-#: 取证路径。仍受 ``subprocess.run`` timeout 约束不无界阻塞；仅影响
-#: 30 分钟 TTL 的低频试呼路径。
+#: 取证路径。仍受 ``subprocess.run`` timeout 约束；产物重定向临时文件而
+#: 非 capture 管道，超时清场后「孙进程继承管道存活」形态不再有无界阻塞
+#: 面（code-review item 2df29cc24122）。仅影响 30 分钟 TTL 的低频试呼
+#: 路径。
 DEFAULT_CHAIN_TRIAL_TIMEOUT_S = 60.0
 #: 试呼提示词：最小成本单轮请求（只判默认档能否完成一次 API 往返）。
 DEFAULT_CHAIN_TRIAL_PROMPT = "回复 ok（车道凭据探针短请求）"
@@ -101,6 +104,19 @@ def reset_default_chain_trial_cache() -> None:
         _credential_trial_cache = None
 
 
+def _trial_output_tail(stream) -> str:
+    """回读试呼产物临时文件尾部（仅限 with 体内、文件关闭前消费）。
+
+    读失败（OSError）按空串收口——尾部取证是锦上添花，MUST NOT 让它把
+    本已收口的试呼异常翻成抛出（fail-open 纪律）。
+    """
+    try:
+        stream.seek(0)
+        return (stream.read() or "").strip()
+    except OSError:
+        return ""
+
+
 def _trial_default_chain_credentials(
     config, timeout: float = DEFAULT_CHAIN_TRIAL_TIMEOUT_S
 ) -> Tuple[str, str]:
@@ -109,7 +125,10 @@ def _trial_default_chain_credentials(
     调用方 MUST 持有 :data:`_credential_trial_lock`（除非测试直调）。
     成功（CLI 退出码 0）→ ``(ok, 成功 detail)``；超时/异常/非零退出 →
     ``(indeterminable, detail 含错误尾部)``——探针按 unhealthy 消费，MUST
-    NOT 抛出、MUST NOT 无界阻塞（``subprocess.run`` 带 ``timeout``）。
+    NOT 抛出、MUST NOT 无界阻塞（``subprocess.run`` 带 ``timeout``；产物
+    重定向临时文件而非 capture 管道——持管道孙进程在超时清场下会让
+    Windows 侧 run 内部的无超时二次 communicate 无限等待，item
+    2df29cc24122）。
     argv[0] 经 :func:`resolve_harness_executable` 与真实 spawn 同源解析
     （解析不到 → ``(indeterminable, 解析失败 detail)``；Windows 裸名直达
     CreateProcess 只补 .exe，npm 形态 claude 仅有 .cmd/.ps1 shim，不解析
@@ -135,15 +154,46 @@ def _trial_default_chain_credentials(
         # 任何 ANTHROPIC_* 覆写——探的就是现状默认档）
         if getattr(os, "geteuid", None) is not None and os.geteuid() == 0:
             env.setdefault("IS_SANDBOX", "1")
-        proc = subprocess.run(
-            [resolved, "-p", DEFAULT_CHAIN_TRIAL_PROMPT],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",  # CLI 产物恒为 UTF-8，勿随 daemon locale（GBK 下解码崩溃→可用默认档误判 indeterminable）
-            errors="replace",  # 探针健壮性：杂散字节替换而非整次试呼抛异常
-            timeout=timeout,
-            env=env,
-        )
+        # 产物重定向临时文件而非 capture_output 管道（code-review item
+        # 2df29cc24122）：run 的超时清场只 SIGKILL 直接子进程——POSIX 侧
+        # 管道通信已随 TimeoutExpired 终止、线程必然返回，Windows 侧却在
+        # run 内部对管道做**无超时**二次 communicate；CLI 派生的孙进程
+        # （MCP server 等）继承管道写端且在父进程死后仍存活（同型先例：
+        # proc_utils.kill_process_group「run 超时只 kill 直子」收口纪律、
+        # hook_engine SHELL_KILL_REAP_TIMEOUT_SECONDS「守护化孙进程继承
+        # 管道时 communicate 会因管道未关闭无限阻塞」注记）时读端永不
+        # EOF，试呼线程在 run 内部无限等待——_credential_trial_lock 被
+        # 永久持有，全进程默认链试呼与回落冻结闸取证全部卡死，与模块
+        # fail-open（MUST NOT 无界阻塞）纪律相悖。管道缺席后该阻塞形态
+        # 不存在，timeout 约束真实成立；产物尾部改在失败路径回读文件
+        # （解码口径与原 capture 管道同源：恒 UTF-8、杂散字节替换）。
+        # 测试密闭缝（patch lane_preflight.subprocess.run）保持不变。
+        with tempfile.TemporaryFile(
+                    mode="w+", encoding="utf-8",
+                    errors="replace") as trial_stdout, \
+                tempfile.TemporaryFile(
+                    mode="w+", encoding="utf-8",
+                    errors="replace") as trial_stderr:
+            proc = subprocess.run(
+                [resolved, "-p", DEFAULT_CHAIN_TRIAL_PROMPT],
+                stdout=trial_stdout,
+                stderr=trial_stderr,
+                timeout=timeout,
+                env=env,
+            )
+            if proc.returncode == 0:
+                return FALLBACK_VERDICT_OK, (
+                    "降级试呼成功（CLI 单轮短请求往返，默认档可用）")
+            # 重定向形态下 CompletedProcess.stdout/stderr 恒 None；测试
+            # 假桩路径产物在场时优先消费（密闭缝不感知文件），真跑路径
+            # 回读临时文件，均空落「无错误输出」兜底
+            tail = (
+                (proc.stderr or "").strip()
+                or (proc.stdout or "").strip()
+                or _trial_output_tail(trial_stdout)
+                or _trial_output_tail(trial_stderr)
+                or "无错误输出"
+            )[-300:]
     except subprocess.TimeoutExpired:
         return FALLBACK_VERDICT_INDETERMINABLE, (
             f"降级试呼超时（>{timeout:g}s，默认档不可用）")
@@ -151,14 +201,6 @@ def _trial_default_chain_credentials(
         return FALLBACK_VERDICT_INDETERMINABLE, (
             f"降级试呼异常（默认档不可用）: {type(e).__name__}: "
             f"{(str(e).strip() or '无错误输出')[-300:]}")
-    if proc.returncode == 0:
-        return FALLBACK_VERDICT_OK, (
-            "降级试呼成功（CLI 单轮短请求往返，默认档可用）")
-    tail = (
-        (proc.stderr or "").strip()
-        or (proc.stdout or "").strip()
-        or "无错误输出"
-    )[-300:]
     return FALLBACK_VERDICT_INDETERMINABLE, (
         f"降级试呼失败（exit={proc.returncode}，默认档不可用）: {tail}")
 

@@ -1272,6 +1272,9 @@ class VerificationPipeline:
             # spec 直接自动重派）。此前本车道仅 INFO 留痕零写入，与同一函数
             # 调用链内首派车道让位持久化语义分叉——重派 judge（常态 15-50
             # 分钟）期间的人工冻结/取消不带 hold 标记。
+            # cancel hold 写盘成败（code-review item 7e433a6e00e7）：frozen
+            # 分支无 cancel 写点缺省成立，cancelled 分支按实际返回值回填。
+            _cancel_hold_persisted = True
             if cause == "dispatch_frozen":
                 # frozen 分支与 _yield_on_agent_failure 同口径：mark_frozen_hold
                 # 不改 status、不清锚点（保持原状），无 _discard_if_not_testing
@@ -1289,7 +1292,10 @@ class VerificationPipeline:
                 if _discard_if_not_testing(self, spec_name, None, "dispatch_cancelled"):
                     return
                 cancelled_err = "run 被人工取消（judge 重派车道让位）"
-                self._context.state_machine.update_spec(
+                # 返回值核对（code-review item 7e433a6e00e7，对齐同文件
+                # 0e6e822b6a92/4c676401654b 写点惯例）：False = 条目缺失/
+                # 原子写失败——标记未落盘时恢复链路按无标记语义处置。
+                _cancel_hold_persisted = self._context.state_machine.update_spec(
                     spec_name,
                     {
                         "error": cancelled_err,
@@ -1297,12 +1303,27 @@ class VerificationPipeline:
                         "_cancelled_hold": True,
                     },
                 )
+                if not _cancel_hold_persisted:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' 取消 hold 标记写盘失败：update_spec 返回"
+                        f" False（条目缺失/原子写失败）— error/_cancelled_hold"
+                        f" 未落盘，恢复链路（event_bus 派发早退/admin_monitor"
+                        f" 取消保持/unfreeze 续做判定）将按无标记语义处置",
+                    )
+            if cause == "dispatch_cancelled":
+                _hold_claim = (
+                    "已落 cancel hold 标记"
+                    if _cancel_hold_persisted
+                    else "cancel hold 标记写盘失败未落盘"
+                )
+            else:
+                _hold_claim = "已落 frozen hold 标记"
             self._context.logger.info(
                 "pm_engine",
                 f"裁决证据校验重试派发被"
                 f"{'取消旗标' if cause == 'dispatch_cancelled' else 'frozen 门'}"
-                f"拦截 '{spec_name}' — 让位："
-                f"{'已落 cancel hold 标记' if cause == 'dispatch_cancelled' else '已落 frozen hold 标记'}，"
+                f"拦截 '{spec_name}' — 让位：{_hold_claim}，"
                 f"不写 blocked、不发告警（cause={cause}）",
             )
             return
@@ -4217,14 +4238,25 @@ class VerificationPipeline:
                 # 不再派发 judge）。
                 if _discard_if_not_testing(self, spec_name, None, "stage2-unreachable"):
                     return fail_count, None, True
-                self._context.state_machine.update_spec(
+                # 返回值核对（code-review item 7e433a6e00e7，对齐同文件
+                # 0e6e822b6a92/4c676401654b 写点惯例）：False = 条目缺失/
+                # 原子写失败。
+                if not self._context.state_machine.update_spec(
                     spec_name,
                     {
                         # 伪标记非真实 run_id（消费方豁免口径见常量定义处）。
                         "tester_run": TESTER_RUN_BLOCKED_APP_UNREACHABLE,
                         "error": f"验证无法执行（最终用户验证未完成）: {reach_note or '应用不可达'}",
                     },
-                )
+                ):
+                    # 写盘失败对账：error/tester_run 未落盘（升级告警通道
+                    # _escalate_env_blocked 不受写盘成败影响照发）。
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"验证门禁不可达写盘失败：update_spec 返回 False"
+                        f"（条目缺失/原子写失败）'{spec_name}' — error/"
+                        f"tester_run 未落盘，升级告警通道照发",
+                    )
                 self._context.logger.error(
                     "pm_engine",
                     f"验证门禁: '{spec_name}' 应用不可达，未判定 verified — {reach_note}",
@@ -4327,14 +4359,25 @@ class VerificationPipeline:
             # （判据已 DEBUG 留痕）：不落盘，仍返回让位原因。
             if _discard_if_not_testing(self, spec_name, result, "cancelled"):
                 return "cancelled", cancelled_err
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 7e433a6e00e7，对齐同文件
+            # 0e6e822b6a92/4c676401654b 写点惯例）：False = 条目缺失/
+            # 原子写失败——标记未落盘时恢复链路按无标记语义处置。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "error": cancelled_err,
                     # 取消保持持久标记（fix-cancel-holdstate-recovery D1）。
                     "_cancelled_hold": True,
                 },
-            )
+            ):
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' 取消 hold 标记写盘失败：update_spec 返回"
+                    f" False（条目缺失/原子写失败）— error/_cancelled_hold"
+                    f" 未落盘，恢复链路（event_bus 派发早退/admin_monitor"
+                    f" 取消保持/unfreeze 续做判定）将按无标记语义处置，"
+                    f"spec 保持 testing 原状",
+                )
             return "cancelled", cancelled_err
         if PROVIDER_CIRCUIT_ERROR_MARKER in (result.error or ""):
             # ── 在飞 agent 结果状态复核（与 legacy.py infra 分支同款）：
@@ -4343,12 +4386,23 @@ class VerificationPipeline:
             # 副作用对终态无意义）。判据已 DEBUG 留痕，仍返回让位原因。
             if _discard_if_not_testing(self, spec_name, result, "provider_circuit"):
                 return "provider_circuit", result.error
-            self._context.state_machine.update_spec(
+            # 返回值核对（code-review item 7e433a6e00e7，对齐同文件
+            # 0e6e822b6a92/4c676401654b 写点惯例）：False = 条目缺失/
+            # 原子写失败。
+            if not self._context.state_machine.update_spec(
                 spec_name,
                 {
                     "error": result.error,
                 },
-            )
+            ):
+                # 写盘失败对账：error 留痕未落盘（保持 testing 等待重验与
+                # infra 记账 _record_infra_failure 均不受写盘成败影响照常）。
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' provider 熔断 error 留痕写盘失败："
+                    f"update_spec 返回 False（条目缺失/原子写失败）— "
+                    f"error 未落盘，保持 testing 等待重验、infra 记账照常",
+                )
             # 退款锚点回退 implementer_run（不传 run_id，87cfffac1d3c 契约）：
             # 本分支被 judge 首派/重派与 plan 首派三条车道共用，result 均为
             # attempt run 结果——attempt run id 作锚点会使每个 attempt 各自

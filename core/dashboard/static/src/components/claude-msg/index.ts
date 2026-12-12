@@ -3,8 +3,8 @@
 // 桶文件只导出实际被外部消费的导出（code-review item 45dcbb528bfb），
 // 其余模块一律深路径按需导入。
 import './tailwind.gen.css';
-export { default as ClaudeMessageList } from './ClaudeMessageList';
 export { default as ClaudeOutputPane } from './ClaudeOutputPane';
 // 品牌投影（add-harness-brand-projection 1.1）：run 视图层注入点消费
-export { HarnessBrandProvider, useHarnessBrand } from './HarnessBrand';
+// （useHarnessBrand 仅 claude-msg 内部 MessageItem 消费，走深路径 ./HarnessBrand，不入桶）
+export { HarnessBrandProvider } from './HarnessBrand';
 export { runEventsToChatMessages } from './runEvents';

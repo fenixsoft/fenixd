@@ -1423,6 +1423,17 @@ def _run_legacy_verification(pipeline, spec_name: str):
         # [fenix-ignore:25628c32f523] 失败台账非失明：bug-found 采纳后与 fix 派生同理依赖 recovery 兜底——event_bus full_scan 对滞留 bug-found 态 re-trigger spec_bug_found（无时间门槛）→ _do_spec_bug_found 同一调用内 bump _verify_fail_rounds 并 _append_fail_history（failure_class=product，family.py :780-786，升级分型读账晚于该追加），derive/cap/子 fix 守卫对两条 bug-found 入口对称生效，回拨参考台账含本轮。
         # 采纳写点与 verdict bug-found 分支共用收敛于
         # _apply_bug_found_adoption_updates（code-review item 4f442d07f61d）。
+        # fix-env-exemption-exit-reachability D3（legacy 同语义，code-review
+        # item 34c9032c1ffe）：bug-found 受理 = 失败已经早期 infra 门归因并按
+        # 产品缺陷路由 → 清除 inconclusive 重验旗标恢复 judge 生命周期正计。
+        # legacy 车道入口 _handle_env_blocked_inconclusive 置位的旗标经重派
+        # run 进程失败走到本分支时此前无清除点，后续轮 judge 派发持续分流
+        # _judge_inconclusive_dispatches 独立计数器、_judge_rerun_count
+        # 生命周期账不累计。与 verdict bug-found/verified 分支清除点同族，
+        # 本点置于 transition 受理之后——被拒（冻结/并发接管）保留原状语义，
+        # 旗标留存待人工处置；存在才写盘、写失败仅 WARNING，收口见
+        # escalation._clear_inconclusive_reverify_flag。
+        pipeline._clear_inconclusive_reverify_flag(spec_name)
         _apply_bug_found_adoption_updates(
             pipeline,
             spec_name,

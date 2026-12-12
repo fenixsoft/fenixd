@@ -602,7 +602,13 @@ def write_config_if_unresolved(project_root: Path, detection: dict) -> dict:
     paths_line = f"{indent}build_artifact_paths: {json.dumps(paths, ensure_ascii=False)}"
 
     # 定位旧 worktree: 段区间 [wt_start, wt_end)。段尾检测须放过顶格块式列表项：
-    # yaml.dump 的列表子行落在键的缩进层级（可顶格 `- x`），仍属段内不能截断
+    # yaml.dump 的列表子行落在键的缩进层级（可顶格 `- x`），仍属段内不能截断；
+    # 并放过纯注释行（code-review item 295b55d02d1a）：YAML 注释无论缩进均不结束
+    # 块映射，段内键行可位于顶格注释之后（如 base_dir、顶格注释、has_build_artifacts:
+    # null）。若把顶格注释当段尾，原位替换循环扫不到注释后的旧键，wrote_has 为
+    # False 又在段内追加新键，产出同段两个 has_build_artifacts 键——重复键后者
+    # 胜出，null 覆盖刚写入的布尔值，写入表面成功而生效值回到未裁决态。
+    # 与 _detect_indent 及上方中止条件三的「空行/注释不作段界」口径一致
     wt_start = None
     wt_end = len(old_lines)
     for i, line in enumerate(old_lines):
@@ -614,7 +620,10 @@ def write_config_if_unresolved(project_root: Path, detection: dict) -> dict:
         for j in range(wt_start + 1, len(old_lines)):
             line = old_lines[j]
             stripped = line.strip()
-            if stripped and not line.startswith((" ", "\t")) and not _is_block_item(stripped):
+            # 空行/纯注释行不结束段，继续向后找真正的段尾
+            if not stripped or stripped.startswith("#"):
+                continue
+            if not line.startswith((" ", "\t")) and not _is_block_item(stripped):
                 wt_end = j
                 break
 

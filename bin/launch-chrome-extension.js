@@ -345,12 +345,21 @@ async function launchChromeExtension(distPath, opts = {}) {
 
   // 验证 dist 目录存在
   if (!fs.existsSync(absoluteDist)) {
+    // 提前返回与 catch 分支同一形态（补齐 extensionId/manifestPath/uiTests/
+    // timedOut/summary，缺失形态置 null/空，code-review item 4daf35e9db41）：
+    // 下游按头部契约统一 schema 读 result.summary/uiTests 时，早失败路径不再
+    // 得到 undefined 产生第三种更瘦形态
     return {
       success: false,
       extensionLoaded: false,
+      extensionId: null,
+      manifestPath: null,
       networkLog: [],
       anomalies: [],
+      uiTests: [],
+      timedOut: false,
       duration: Date.now() - startTime,
+      summary: buildSummary([]),
       error: `dist 目录不存在: ${absoluteDist}`,
     };
   }
@@ -358,12 +367,19 @@ async function launchChromeExtension(distPath, opts = {}) {
   // 验证 manifest.json 存在
   const manifestPath = path.join(absoluteDist, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
+    // 形态与 dist 缺失分支对齐（catch 分支同款 schema，manifestPath 缺失形态
+    // 置 null，manifest 路径本身已在 error 文本中，code-review item 4daf35e9db41）
     return {
       success: false,
       extensionLoaded: false,
+      extensionId: null,
+      manifestPath: null,
       networkLog: [],
       anomalies: [],
+      uiTests: [],
+      timedOut: false,
       duration: Date.now() - startTime,
+      summary: buildSummary([]),
       error: `manifest.json 不存在: ${manifestPath}`,
     };
   }
@@ -414,6 +430,29 @@ async function launchChromeExtension(distPath, opts = {}) {
     setupNetworkLogging(browserContext, networkLog);
 
     // ========================================================================
+    // Console 错误收集 — 与 networkLog 同一时序约束（code-review item 1d71de532203）
+    // ========================================================================
+
+    // console 错误监听必须在任何等待/开页之前挂载，否则扩展初始页（newtab 接管页）
+    // 初始化窗口——下方 collectAndTest 睡眠 3 秒等扩展加载正是该窗口——内的控制台
+    // 错误会漏采，测试 5 判「无控制台错误」假通过。监听统一挂到 context 上全部
+    // 页面（含启动自带初始页，code-review item f566f47045b9）；consoleErrors 数组
+    // 经参数传入 runUITests，测试 5 只读取累计结果
+    const consoleErrors = [];
+    const onConsoleError = msg => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    };
+    for (const p of browserContext.pages()) {
+      p.on('console', onConsoleError);
+    }
+    // 此后（含 collectAndTest 的兜底页/newtabPage 与 UI 测试期间新开的页面）
+    // 统一挂同一监听（code-review item 58f4e5c2bbc7）：'page' 事件只对新创建的
+    // 页面触发，与上方既有页循环不重叠，不会重复挂载双计
+    browserContext.on('page', p => p.on('console', onConsoleError));
+
+    // ========================================================================
     // 网络采集 + UI 测试 — 受 --timeout 总预算约束，超时后提前收卷已有 networkLog
     // ========================================================================
 
@@ -443,25 +482,11 @@ async function launchChromeExtension(distPath, opts = {}) {
 
       // 打开新标签页 — 应该由扩展接管
       const newtabPage = await browserContext.newPage();
-      // console 错误监听必须在页面加载前挂载（同 networkLog 的时序约束），
-      // 否则页面初始化窗口内的控制台错误会漏采致假通过；测试 5 只读取累计结果。
-      // 监听统一挂到 context 上全部页面（含启动自带初始页与上方兜底页，
-      // code-review item f566f47045b9）——只挂 newtabPage 时其余页面的控制台
-      // 错误漏采，测试 5 对这些页面不可见（新开的 newtabPage 也在 pages() 内）
-      const consoleErrors = [];
-      const onConsoleError = msg => {
-        if (msg.type() === 'error') {
-          consoleErrors.push(msg.text());
-        }
-      };
-      for (const p of browserContext.pages()) {
-        p.on('console', onConsoleError);
-      }
-      // 此后（UI 测试期间）新开的页面（扩展再开标签页/弹窗页）也统一挂同一监听
-      // （code-review item 58f4e5c2bbc7）：只挂监听时刻已存在的页面时新开页面
-      // 控制台错误漏采，测试 5 对其不可见；'page' 事件只对新创建的页面触发，
-      // 与上方既有页循环不重叠，不会重复挂载双计
-      browserContext.on('page', p => p.on('console', onConsoleError));
+      // console 错误监听已在浏览器启动后立即挂到 context 级（覆盖扩展初始页
+      // 加载窗口与全部既有页，新开页面经 'page' 事件同样被覆盖，见上方
+      // Console 错误收集段，code-review item 1d71de532203），此处直接复用
+      // 累计结果，不再重复挂载
+
       // 等待页面加载
       await newtabPage.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {
         // 超时不算致命错误
@@ -946,7 +971,8 @@ async function runUITests(context, page, consoleErrors = [], overridesNewtab = f
       results.push({ test: 'localStorage', status: 'error', detail: e.message });
     }
 
-    // 测试 5: Console 错误检查 — consoleErrors 自页面创建起累计（含加载期），此处只读取
+    // 测试 5: Console 错误检查 — consoleErrors 自浏览器启动即挂监听累计
+    // （含扩展初始页加载窗口），此处只读取
     try {
       results.push({
         test: 'Console 错误',

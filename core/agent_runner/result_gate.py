@@ -2067,6 +2067,8 @@ def salvage_result_from_transcript(
     守卫（与 spec-review 既有语义逐字一致）：
 
     - 目标文件已存在 → 不覆盖，直接返回 False；
+    - 末轮 text 含未闭合围栏（行首 ``` 开合计数末态开栏，超时强杀/崩溃
+      截断形态）→ 整体放弃捞回返回 False（code-review item ce55ad124fda）；
     - 抽不出合法 JSON / status 不在白名单 → 不落盘返回 False；
     - 转录缺失/不可读 → 不落盘不抛异常返回 False；
     - 成功落盘 → 写一条含 spec/run_id/status 的 WARNING 日志（不静默）。
@@ -2174,6 +2176,21 @@ def salvage_result_from_transcript(
         # 交由既有重试/归因通道处置，不代写结果文件。
         return False
     if not last_text:
+        return False
+    # code-review item ce55ad124fda：未闭合围栏守卫。超时强杀/崩溃中断恰是
+    # 本捞回被调用的主场景，末轮 text 可能以未闭合的 ```json 块结尾——
+    # _FENCED_JSON_RE 只能匹配已闭合块，该块不产生 match，matches[-1] 会
+    # 静默落到更早的已闭合块；若该块恰是中途起草且 status 在白名单内的载荷
+    # （如 impl 车道白名单内的 error/partial），仍会被代写为「末轮终态」，
+    # 历史草稿冒充通道在此残差下部分重开（5513a0971a0a 只封堵「末块已闭合
+    # 但不合规」形态）。与 5513a0971a0a「末块不合规即整体放弃」的既有取向
+    # 对齐：行首 ``` 围栏标记按出现顺序开合计数，末态仍处开栏态即整体放弃
+    # 捞回返回 False，交由既有重试/归因通道处置。
+    fence_open = False
+    for _line in last_text.split("\n"):
+        if _line.startswith("```"):
+            fence_open = not fence_open
+    if fence_open:
         return False
     matches = _FENCED_JSON_RE.findall(last_text)
     if not matches:

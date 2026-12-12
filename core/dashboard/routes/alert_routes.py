@@ -586,7 +586,9 @@ class H6AlertRoutesMixin:
         add-provider-validation-alert-governance 4.3：superseded（同根因批量
         失效）的误失效人工纠错面——恢复未处理态、重新进入待处理视图与升级链
         口径。判定单点在 ``AdminStore.revert_supersede``（仅 superseded 态
-        生效，其余终态 404 如实上报）。成功后广播刷新横幅。
+        生效，其余终态 404 如实上报）。成功后广播刷新横幅。撤销写动作与
+        同文件其余告警写端点同口径持有 per-alert 锁：锁内快照复核仍处
+        superseded 态后再写入（code-review item 983fa4732cce）。
         """
         project = self._project_from_query(query)
         if project is None:
@@ -603,22 +605,44 @@ class H6AlertRoutesMixin:
         resolved = self._require_alert_target(project, alert_id, "alert not found")
         if resolved is None:
             return
-        try:
-            reverted = dashboard_data.revert_superseded_alert(
-                Path(project["path"]), alert_id
+        _, store, _ = resolved
+
+        from core.admin_store import SUPERSEDED_BY
+
+        # 与 _api_alert_handled / _api_alert_resolve / _api_alerts_clear 同一
+        # per-alert 锁口径（code-review item 983fa4732cce）：superseded 撤销也是
+        # 告警状态写动作，不持锁则可在 resolve 持锁通过 409 快照检查、正执行
+        # 映射动作的窗口内并发翻转同一告警状态；双击 revert 的自并发同样收敛
+        # 到锁内串行，不再只靠 store 级单写锁兜底（不变量见 _api_alert_handled
+        # 处注释）。
+        with _adjudication_lock(alert_id):
+            # 锁内快照复核仍处 superseded 态（对齐 resolve 锁内复检形态，
+            # _require_alert_target 返回的 alert 是锁外快照）：预检到进锁之间
+            # 记录可能已被并发处置/回退，复核不过即 404，与 store 层拒回退
+            # 路径同文案如实上报（store.revert_supersede 自身仍在写锁内复验
+            # 同一前提，此处复核为对齐串行化口径并尽早退出）。
+            alert = next(
+                (r for r in store.read_all() if r.get("id") == alert_id), None
             )
-        except Exception:
-            # store 层写入（文件 IO + flock）异常守卫（code-review item
-            # 254d94c3d435）：对齐 alert-resolve 同操作口径（item 07598f6d04ef）
-            # 转结构化错误，不外泄裸异常文本。
-            logger.exception("alert superseded 撤销写入异常 alert=%s", alert_id)
-            self._error(500, "撤销失效标记写入失败（告警状态未变，可重试）")
-            return
-        if not reverted:
-            # 非 superseded 态（人工处置/自愈/auto-resolve 等终态）不可经本
-            # 入口回退——404 如实上报，不静默假成功
-            self._error(404, "alert is not in superseded state")
-            return
+            if alert is None or alert.get("handled_by") != SUPERSEDED_BY:
+                self._error(404, "alert is not in superseded state")
+                return
+            try:
+                reverted = dashboard_data.revert_superseded_alert(
+                    Path(project["path"]), alert_id
+                )
+            except Exception:
+                # store 层写入（文件 IO + flock）异常守卫（code-review item
+                # 254d94c3d435）：对齐 alert-resolve 同操作口径（item 07598f6d04ef）
+                # 转结构化错误，不外泄裸异常文本。
+                logger.exception("alert superseded 撤销写入异常 alert=%s", alert_id)
+                self._error(500, "撤销失效标记写入失败（告警状态未变，可重试）")
+                return
+            if not reverted:
+                # 非 superseded 态（人工处置/自愈/auto-resolve 等终态）不可经本
+                # 入口回退——404 如实上报，不静默假成功
+                self._error(404, "alert is not in superseded state")
+                return
         try:
             self.server.sse_hub.broadcast(
                 {

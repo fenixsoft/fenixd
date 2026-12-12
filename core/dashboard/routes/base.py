@@ -21,6 +21,7 @@ H1 路由分派链（`_handle_api`/`_handle_api_post`/`_handle_api_delete`）
 from __future__ import annotations
 
 import gzip
+import ipaddress
 import json
 import logging
 import re as _re
@@ -29,6 +30,27 @@ import urllib.parse
 
 # fenixd. 层级字面量（tests/test_logger_no_bypass.py：core/ 禁 __name__ 旁路）
 logger = logging.getLogger("fenixd.dashboard.routes.base")
+
+
+# ── 变更类请求 Host 允许列表（code-review item c88388db6ddc）─────────
+# 写类端点（POST/DELETE 派发的 todo.md/verify.yaml 覆写、配置写入/同步、
+# AI 起草触发、npm 一键安装等）此前无任何鉴权，安全边界仅靠 serve()
+# 「仅绑定 127.0.0.1」这一前提；而部署现实（用户全局 CLAUDE.md
+# fenix-prototype 条款）把本机 8787 经 frp 隧道以纯 HTTP 透传为
+# http://home.icyfenix.cn:8787 供合法访问，该前提在其下不成立。故在
+# _handle_inner 派发入口对变更类方法（非 GET/HEAD/OPTIONS）做 Host
+# 允许列表校验（同时防 DNS rebinding），读类请求零影响：
+# - 本常量即主机名白名单种子（大小写不敏感、含任意端口变体）：localhost
+#   与 frp 隧道主机名 home.icyfenix.cn（部署事实，来源=用户全局 CLAUDE.md；
+#   换域名/加域名改本常量即可）；
+# - 回环与 IP 字面量 Host（127.0.0.1/[::1]/局域网 IP，含端口变体）按
+#   「浏览器 rebinding 攻击不可能产生 IP 字面量 Host」放行——不削弱防御
+#   且兼容局域网 IP 直访；
+# - Host 头缺失（HTTP/1.0 客户端）放行——浏览器必带 Host，缺失形态不构成
+#   rebinding 面；
+# - 其余 Host 的变更类请求 403 并留一行日志；既有 127.0.0.1 直访与
+#   home.icyfenix.cn 隧道访问的读写行为不变。
+WRITE_METHOD_HOST_ALLOWLIST = ("localhost", "home.icyfenix.cn")
 
 
 # ── H1 路由分派链（design D1 表 C H1，task 4.5）──────────────────────
@@ -1190,57 +1212,106 @@ class H0BaseMixin:
         # 派发；解码即整体消费，残留不可能失步，但仍置 close_connection=True
         # （分块连接不复用，比照 413 处置口径）。其余方法/非 chunked 的
         # Transfer-Encoding 值维持 411 拒绝。
-        _te = self.headers.get("Transfer-Encoding")
-        if _te:
-            if method == "POST" and _te.strip().lower() == "chunked":
-                body = self._read_chunked_request_body()
-                if body is None:
+        # 派发前置段（chunked 解码 / 411 拒绝 / 503 快速拒绝）与 _handle_inner
+        # 同口径包断连守卫（code-review item 8f4bf59b3d9e）：这些路径的错误写出
+        # （_read_chunked_request_body 的 except 处理器内 _error(408) 写出再抛、
+        # 411/503 直接写出）发生在 _handle_inner 的兜底 try 之前，except 处理器
+        # 内新抛的异常不会被同一 try 再捕获——客户端断连时 BrokenPipeError 会
+        # 穿出 _handle 落到 socketserver.handle_error 打印完整 traceback。
+        # _try_acquire_request_slot 为纯内存记账无 socket IO，纳入守卫无副作用。
+        try:
+            _te = self.headers.get("Transfer-Encoding")
+            if _te:
+                if method == "POST" and _te.strip().lower() == "chunked":
+                    body = self._read_chunked_request_body()
+                    if body is None:
+                        return
+                    self._chunked_body = body
+                else:
+                    self.close_connection = True
+                    self._error(411, "Length Required")
                     return
-                self._chunked_body = body
-            else:
-                self.close_connection = True
-                self._error(411, "Length Required")
-                return
-        # 线程上限（dashboard-connection-limit D6）
-        if not self.server._try_acquire_request_slot():
-            # 快速拒绝路径同样处于「新请求」边界，先复位每请求状态再判断排空
-            # （code-review item c0cf0404d004）：_request_body_consumed 的常规
-            # 复位在 _handle_inner 开头，而本分支在其之前执行——keep-alive 第二
-            # 个请求时计数器仍持上一请求的已消费字节数，若该值 ≥ 本请求
-            # Content-Length，_drain_remaining_request_body 算得 remaining≤0
-            # 跳过读取，重新引入正文失步（残留字节被当下一请求解析）。
-            self._request_body_consumed = 0
-            # 超大声明 Content-Length 比照 413 处置（code-review item
-            # 4f09f474f524，同 _read_json_body 413 分支的无界 read 防御）：
-            # 本分支 _request_body_consumed 恒为 0，remaining＝整个声明长度，
-            # 对攻击者声明的超大 Content-Length（实际不发数据）盲排会阻塞
-            # worker 线程至 socket 超时。超限时置 close_connection=True 跳过
-            # 排空（drain 对该标记 no-op），连接关闭后残留作废；仅对合理
-            # 大小的残留排空。
-            try:
-                _declared = int(self.headers.get("Content-Length", "0") or "0")
-            except ValueError:
-                _declared = 0
-                # Content-Length 不可解析时 _drain_remaining_request_body 里同一处
-                # int() 同样失败得 remaining=0 而跳过排空，客户端已发出的 body 字节
-                # 会残留 keep-alive 连接被下一请求当请求行（BUG-01 同类失步）。
-                # 比照 _read_json_body（code-review item 8beb499acc56）置
-                # close_connection=True，让残留字节随连接关闭作废。
-                self.close_connection = True
-            from core.dashboard import server as _server_mod
+            # 线程上限（dashboard-connection-limit D6）
+            if not self.server._try_acquire_request_slot():
+                # 快速拒绝路径同样处于「新请求」边界，先复位每请求状态再判断排空
+                # （code-review item c0cf0404d004）：_request_body_consumed 的常规
+                # 复位在 _handle_inner 开头，而本分支在其之前执行——keep-alive 第二
+                # 个请求时计数器仍持上一请求的已消费字节数，若该值 ≥ 本请求
+                # Content-Length，_drain_remaining_request_body 算得 remaining≤0
+                # 跳过读取，重新引入正文失步（残留字节被当下一请求解析）。
+                self._request_body_consumed = 0
+                # 超大声明 Content-Length 比照 413 处置（code-review item
+                # 4f09f474f524，同 _read_json_body 413 分支的无界 read 防御）：
+                # 本分支 _request_body_consumed 恒为 0，remaining＝整个声明长度，
+                # 对攻击者声明的超大 Content-Length（实际不发数据）盲排会阻塞
+                # worker 线程至 socket 超时。超限时置 close_connection=True 跳过
+                # 排空（drain 对该标记 no-op），连接关闭后残留作废；仅对合理
+                # 大小的残留排空。
+                try:
+                    _declared = int(self.headers.get("Content-Length", "0") or "0")
+                except ValueError:
+                    _declared = 0
+                    # Content-Length 不可解析时 _drain_remaining_request_body 里同一处
+                    # int() 同样失败得 remaining=0 而跳过排空，客户端已发出的 body 字节
+                    # 会残留 keep-alive 连接被下一请求当请求行（BUG-01 同类失步）。
+                    # 比照 _read_json_body（code-review item 8beb499acc56）置
+                    # close_connection=True，让残留字节随连接关闭作废。
+                    self.close_connection = True
+                from core.dashboard import server as _server_mod
 
-            if _declared > getattr(_server_mod, "MAX_POST_BODY", 256 * 1024):
-                self.close_connection = True
-            # 快速拒绝前 MUST 排空请求体（code-review item 265e22d75797）：HTTP/1.1
-            # keep-alive 下未读的 body 字节会被当作下一请求的请求行解析——正是
-            # POST/DELETE 分支下方小心规避的 BUG-01 失步类。
-            self._drain_remaining_request_body()
-            self._error(503, "server busy")
+                if _declared > getattr(_server_mod, "MAX_POST_BODY", 256 * 1024):
+                    self.close_connection = True
+                # 快速拒绝前 MUST 排空请求体（code-review item 265e22d75797）：HTTP/1.1
+                # keep-alive 下未读的 body 字节会被当作下一请求的请求行解析——正是
+                # POST/DELETE 分支下方小心规避的 BUG-01 失步类。
+                self._drain_remaining_request_body()
+                self._error(503, "server busy")
+                return
+        except (BrokenPipeError, ConnectionError, OSError) as exc:
+            # 断连客户端属预期常态，按「BrokenPipeError 静默」纪律只留 debug
+            # 级一条（无 traceback），与 _handle_inner 兜底口径对齐；此时槽位
+            # 尚未获取（503 拒绝分支本身即 acquire 失败路径），无泄露之虞。
+            logger.debug(
+                "pre-dispatch error write aborted (client gone): %s",
+                type(exc).__name__,
+            )
             return
         try:
             self._handle_inner(method)
         finally:
             self.server._release_request_slot()
+
+    def _write_host_allowed(self) -> bool:
+        """变更类请求 Host 允许列表校验（code-review item c88388db6ddc）。
+
+        放行规则见 WRITE_METHOD_HOST_ALLOWLIST 常量注释：Host 头缺失放行、
+        允许列表主机名（大小写不敏感、含端口变体）放行、IP 字面量放行，
+        其余拒绝。判定只读请求头，无副作用。
+        """
+        host = self.headers.get("Host")
+        if not host:
+            # HTTP/1.0 客户端无 Host；浏览器必带 Host，缺失形态不构成
+            # rebinding 面，放行。
+            return True
+        raw = host.strip().lower()
+        # 候选集：原值 + 剥端口值（IPv6 括号形态单独剥；裸 host:port 按
+        # 最后一个冒号剥，裸 IPv6 多冒号整体原样进候选，由 IP 字面量规则兜住）
+        candidates = {raw}
+        if raw.startswith("["):
+            candidates.add(raw[1:].split("]", 1)[0])
+        elif ":" in raw:
+            candidates.add(raw.rsplit(":", 1)[0])
+        if any(c in WRITE_METHOD_HOST_ALLOWLIST for c in candidates):
+            return True
+        for c in candidates:
+            try:
+                ipaddress.ip_address(c)
+                # IP 字面量（回环/局域网直访）：rebinding 攻击不可能产生
+                # IP 字面量 Host，放行不削弱防御。
+                return True
+            except ValueError:
+                continue
+        return False
 
     def _handle_inner(self, method: str = "GET"):
         # 每请求复位 body 消费计数（BUG-01 排空判定基准；keep-alive 下同连接多请求）
@@ -1250,6 +1321,19 @@ class H0BaseMixin:
         # 请求置 True 后后续每个请求的 500 兜底都看到过时 True 而静默跳过
         # ——在写任何字节前失败的请求收不到任何响应。
         self._response_started = False
+        # 变更类请求 Host 允许列表闸（code-review item c88388db6ddc）：写类
+        # 端点鉴权收敛在派发入口单点，不在各端点逐点校验（与
+        # regression_routes 既有 threat model 注记同口径）。仅在闸失败时
+        # 排空残留 body（与下方 405 分支同口径防 keep-alive 失步）后 403，
+        # 读类请求零影响。
+        if method not in ("GET", "HEAD", "OPTIONS") and not self._write_host_allowed():
+            logger.warning(
+                "dashboard 写类请求 Host 不在允许列表，已拒绝: Host=%s",
+                (self.headers.get("Host") or "")[:120],
+            )
+            self._drain_remaining_request_body()
+            self._error(403, "Forbidden")
+            return
         try:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path

@@ -351,8 +351,20 @@ def _record_infra_failure(
         # ── 幂等锚点：优先取给入 run_id，否则回读当前实现 run ──
         refund_key = run_id
         if not refund_key:
-            entry0 = pipeline._context.state_machine.read_one(spec_name) or {}
-            refund_key = str(entry0.get("implementer_run") or "")
+            # 锚点回读局部容错（code-review item ed1c08d3e9bc）：STATE 读失败不再
+            # 穿到最外层 except 丢掉三步记账与 retry_gate 已得决议（专用 streak 已
+            # +1 而车道未走，决议被弃恒按 escalate），按空锚点降级走下方「仅
+            # warning」既有分支，退款幂等退回调用方单轮单次纪律保证。
+            try:
+                entry0 = pipeline._context.state_machine.read_one(spec_name) or {}
+                refund_key = str(entry0.get("implementer_run") or "")
+            except Exception as e:
+                refund_key = ""
+                pipeline._context.logger.warning(
+                    "pm_engine",
+                    f"infra 退款锚点回读失败（按空锚点继续，不阻断三步记账）"
+                    f"'{spec_name}': {type(e).__name__}: {e}",
+                )
         if not refund_key:
             # 空锚点（run_id 未传且 STATE 条目 implementer_run 为空）：budget 侧
             # 契约「无锚点仍退款（调用方保证单轮单次）」，退款幂等完全由调用方
@@ -539,9 +551,17 @@ def _detect_uniform_verify_failure(pipeline, spec_name: str, report: dict) -> bo
         return False
     # 仅失败态场景纳入哨（fail/failed/error，与 summary 的 failed+errors 同口径），
     # warning/blocked-env 不混入；纯 error 轮也要覆盖
+    scenarios = report.get("scenarios") or []
+    if not isinstance(scenarios, list):
+        # scenarios 被外部改写为 int/float/bool 等非可迭代真值时 `or []` 不生效、
+        # 迭代抛 TypeError 穿出哨函数中断阶段 2 门禁：非列表按空处理，走下方
+        # 「报告口径不一致」分支回落并复位连续计数（与
+        # _scenario_classification_distribution 读侧 isinstance(scenarios, list)
+        # 守卫同口径，code-review item 9ad00e6aa219）。
+        scenarios = []
     failed_scns = [
         s
-        for s in (report.get("scenarios") or [])
+        for s in scenarios
         if isinstance(s, dict) and s.get("status") in ("fail", "failed", "error")
     ]
     if len(failed_scns) < fail_total:
@@ -898,8 +918,15 @@ def _failed_scenario_ids(pipeline, spec_name: str) -> list:
     report = pipeline._read_verify_report(spec_name)
     if not isinstance(report, dict):
         return []
+    scenarios = report.get("scenarios") or []
+    if not isinstance(scenarios, list):
+        # scenarios 被外部改写为非可迭代真值时 `or []` 不生效、迭代抛 TypeError
+        # 穿出，违背本函数「读取失败/非 dict 报告时降级返回空清单」的降级契约：
+        # 比照 _scenario_classification_distribution 同款 list 守卫降级返回空清单
+        # （code-review item aff8035d2637）。
+        return []
     ids = []
-    for sc in report.get("scenarios") or []:
+    for sc in scenarios:
         if not isinstance(sc, dict):
             continue
         if sc.get("status") not in ("pass", "passed"):

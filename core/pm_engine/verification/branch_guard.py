@@ -723,7 +723,19 @@ def _tasks_md_relint_from_branch(pipeline, spec_name: str, branch) -> list:
     if proc.returncode != 0:
         # 路径不存在 → fail-open（fast-track 前置 spec 允许后补）
         return []
-    return _relint_tasks_text(pipeline, spec_name, proc.stdout)
+    # lint 调用兜底（code-review item d113ed51d449，与 _tasks_md_relint_from_worktree
+    # 的 c40509e733eb 口径对称）：_relint_tasks_text 内含函数内 import
+    # （core.deliverables / core.spec_mode）与实现层缺陷抛面，裸 return 会沿
+    # 调用链外溢破坏本函数 fail-open 返回 [] 契约。与 git show 读取失败分开
+    # 留痕，保持两类失败可区分。
+    try:
+        return _relint_tasks_text(pipeline, spec_name, proc.stdout)
+    except Exception as e:
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"tasks.md relint 复检失败（fail-open）'{spec_name}': {e}",
+        )
+        return []
 
 
 def _tasks_md_relint_from_worktree(pipeline, spec_name: str, worktree_path) -> list:

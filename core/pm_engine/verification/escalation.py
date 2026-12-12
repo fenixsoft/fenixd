@@ -43,10 +43,10 @@ from core.fs_utils import atomic_write_text
 from core.timelib import parse_ts
 from core.pm_engine.verification.report_gate import verify_progress_dir
 
-# 改道指令落盘目录成分净化（code-review item c6d32fd8ff1e）：与 prompt_builder
-# _scenario_reroute_directive_section 读侧单源同口径——两侧都不净化时功能自洽，
-# 但任一侧单方补净化即互通失效；本模块只引标准库依赖的 path_safety，无反向依赖
-from core.verify_engine.path_safety import safe_component
+# 改道指令/止损留存等侧车落盘目录统一经上方 verify_progress_dir 单源解析
+# （code-review item 9321ae6b4cc7 收敛；目录成分 safe_component 净化在
+# report_gate 单源内部完成，c6d32fd8ff1e / 694d1d7ac13f 同口径），本模块
+# 不再直引 path_safety。
 
 # fix-recovery-path-blockers D3：预算耗尽重验延时常量（30 分钟，
 # 与 schedule.poll_interval_minutes 缺省对齐）。定时器管准点、周期扫描管兜底
@@ -1386,16 +1386,10 @@ def _warning_stale_triage_alert(pipeline, spec_name: str, scenario_ids: list) ->
 
 def _scenario_reroute_stoploss_path(pipeline, spec_name: str) -> Path:
     """跨轮失败集留存路径（与 scenario_reroute_directive / triage_recheck 同级）。"""
-    # 目录成分经 safe_component 净化（code-review item 694d1d7ac13f，与本模块
-    # 其余侧车写点及 directive / fail_history 单源同口径）：病理 spec 名下裸拼
-    # 会嵌套出净化目录之外的子目录，与 report.json 同族文件分裂两处形成清理盲区。
-    return (
-        pipeline._context.project_root
-        / ".fenix"
-        / "verify-progress"
-        / safe_component(spec_name)
-        / "scenario_reroute_stoploss.json"
-    )
+    # 目录经 verify_progress_dir 单源（code-review item 9321ae6b4cc7；其内部
+    # safe_component 净化即 694d1d7ac13f 口径）：与本模块其余侧车写点同一目录
+    # 单源，病理 spec 名下不再与 report.json 同族文件分裂两处形成清理盲区。
+    return verify_progress_dir(pipeline, spec_name) / "scenario_reroute_stoploss.json"
 
 
 def _read_scenario_reroute_stoploss(pipeline, spec_name: str) -> dict | None:
@@ -1468,13 +1462,9 @@ _VERIFY_REPEAT_FAILURE_WINDOW_S = 24 * 3600
 
 def _verify_repeat_failure_path(pipeline, spec_name: str) -> Path:
     """早期触发发射侧车路径（verify-progress 目录，与 reroute_stoploss 同级）。"""
-    return (
-        pipeline._context.project_root
-        / ".fenix"
-        / "verify-progress"
-        / safe_component(spec_name)
-        / "verify_repeat_failure.json"
-    )
+    # 目录经 verify_progress_dir 单源（code-review item 9321ae6b4cc7），与其余
+    # 侧车写点同源（内部 safe_component 净化）。
+    return verify_progress_dir(pipeline, spec_name) / "verify_repeat_failure.json"
 
 
 def _failed_assertions_hash(pipeline, spec_name: str, failed_ids: list) -> str:
@@ -1732,6 +1722,11 @@ def maybe_emit_verify_repeat_failure(
     return str(outcome)
 
 
+# judge_result 为占位形参（code-review 29934e129263）：改道判定仅消费
+# _scenario_classification_distribution 从磁盘 report.json 重算的分布，
+# judge 运行结果不参与判定——形参刻意保留（调用点 pipeline._apply_bug_found
+# 与 tests/test_scenario_reroute_gate.py / test_scenario_reroute_stoploss.py
+# 均按 judge_result= 关键字传参），不误导后续维护者视为判定输入。
 def _scenario_defect_reroute_gate(
     pipeline, spec_name: str, _repair_depth: int, judge_result
 ) -> bool:
@@ -1810,15 +1805,12 @@ def _scenario_defect_reroute_gate(
     _write_scenario_reroute_stoploss(pipeline, spec_name, _repair_depth, dist["failed_ids"])
 
     # 写改道指令文件（prompt_builder _scenario_reroute_directive_section 读取；
-    # 目录成分经 safe_component 净化与读侧单源，code-review item c6d32fd8ff1e
-    # ——病理 spec 名下裸内插会嵌套子目录，与 report.json 等同族目录分裂成
-    # 清理盲区，读写互通也随读侧补净化而失效）
+    # 目录经 verify_progress_dir 单源（code-review item 9321ae6b4cc7），内部
+    # safe_component 净化即 c6d32fd8ff1e 读侧单源口径——病理 spec 名下裸内插
+    # 会嵌套子目录，与 report.json 等同族目录分裂成清理盲区，读写互通也随
+    # 读侧补净化而失效）
     directive_path = (
-        pipeline._context.project_root
-        / ".fenix"
-        / "verify-progress"
-        / safe_component(spec_name)
-        / "scenario_reroute_directive.json"
+        verify_progress_dir(pipeline, spec_name) / "scenario_reroute_directive.json"
     )
     try:
         directive_path.parent.mkdir(parents=True, exist_ok=True)
