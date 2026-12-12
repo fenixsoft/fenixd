@@ -1144,34 +1144,59 @@ class QQQueueMixin:
         队，回滚与前置登记严格互逆（与原三处同一分流口径）。caller 负责
         ``suppressed.add`` 与 continue；warn_label 为完整 WARNING 文案（各
         调用点自含异常细节，保留原三处日志口径）。
+
+        本助手对内自持窄捕、不向 caller 抛异常（code-review item
+        e65b5db0cc89，对齐同文件 finally 窄捕范式 581b09e1159c）：回滚点
+        或位于 caller 的 except 处理段（出锁段闸门兜底/派发日志段/线程启
+        动段，处理段内再抛无外层捕获、直接穿出 _process_queue），或位于
+        caller 外层 try 受保护段（配额冻结分支——其外层兜底会再次调用本
+        助手，而助手不幂等，二次回滚把 _active_runs/档位计数重复递减成负
+        数、slots_full 判定失真）。故锁内记账段异常 WARNING 留痕后照常返
+        回（不重抛、不再补发「已回滚」文案——记账抛点后回滚未完成，账面
+        以抛点前状态为准），收尾告警异常静默；正常回滚语义不变。
         """
-        with self._queue_lock:
-            self._pm._transient_unseal_recredit()
-            if agent_type in ("implementer", "fast-track", "verifier"):
-                if agent_type == "verifier":
-                    # verify 单飞在飞摘除（evo-add-verify-dispatch-single-
-                    # flight 1.1）：闸门异常/线程启动失败路径与前置登记
-                    # 严格互逆（对齐 _active_reviews 分流回滚处置）。
-                    self._active_verifies.discard(spec_name)
-                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-            elif agent_type == "spec-review":
-                self._active_reviews.discard(spec_name)
-                # 豁免车道条目保留（重入队待下轮重派，与闸门段/线程启动段
-                # 及「保留条目」日志承诺一致；code-review item
-                # 52ad4dab7c31 / bcd672009e41）
-                self._requeue_exempt_entry(entry_to_dispatch)
-            elif agent_type == "planner-plan":
-                self._active_parallel_plans.discard(spec_name)
-                self._requeue_exempt_entry(entry_to_dispatch)
-            else:
-                # 未识别 agent_type 兜底（code-review item 61f42460cf05）：出队
-                # 分流 else 支对任意非豁免类型（含未识别类型）照常递增
-                # _active_runs/档位计数，本助手若无缺省分支则回滚与前置登记
-                # 不互逆——条目已 pop 即丢失、槽位永久泄漏（max_concurrent
-                # 逐次侵蚀至派发停摆）。按出队 else 支的递增口径走
-                # _rollback_dispatch_slot 回滚槽位并重入队条目。
-                self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
-        self._pm.logger.warning("pm_engine", warn_label)
+        try:
+            with self._queue_lock:
+                self._pm._transient_unseal_recredit()
+                if agent_type in ("implementer", "fast-track", "verifier"):
+                    if agent_type == "verifier":
+                        # verify 单飞在飞摘除（evo-add-verify-dispatch-single-
+                        # flight 1.1）：闸门异常/线程启动失败路径与前置登记
+                        # 严格互逆（对齐 _active_reviews 分流回滚处置）。
+                        self._active_verifies.discard(spec_name)
+                    self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
+                elif agent_type == "spec-review":
+                    self._active_reviews.discard(spec_name)
+                    # 豁免车道条目保留（重入队待下轮重派，与闸门段/线程启动段
+                    # 及「保留条目」日志承诺一致；code-review item
+                    # 52ad4dab7c31 / bcd672009e41）
+                    self._requeue_exempt_entry(entry_to_dispatch)
+                elif agent_type == "planner-plan":
+                    self._active_parallel_plans.discard(spec_name)
+                    self._requeue_exempt_entry(entry_to_dispatch)
+                else:
+                    # 未识别 agent_type 兜底（code-review item 61f42460cf05）：出队
+                    # 分流 else 支对任意非豁免类型（含未识别类型）照常递增
+                    # _active_runs/档位计数，本助手若无缺省分支则回滚与前置登记
+                    # 不互逆——条目已 pop 即丢失、槽位永久泄漏（max_concurrent
+                    # 逐次侵蚀至派发停摆）。按出队 else 支的递增口径走
+                    # _rollback_dispatch_slot 回滚槽位并重入队条目。
+                    self._rollback_dispatch_slot(base_prio, entry_to_dispatch)
+        except Exception as e:  # noqa: BLE001 — 记账失败不重抛（见 docstring）
+            # caller 外层兜底（出锁段闸门 except）不再重入本助手触发二次回
+            # 滚；无外层兜底的调用点（派发日志段/线程启动段 except 处理段）
+            # 也不再被放大为穿出 _process_queue 的调度故障。
+            self._pm.logger.warning(
+                "pm_engine",
+                f"派发失败回滚记账异常 '{spec_name}' ({agent_type}) — 已停止"
+                f"回滚避免二次记账（条目/槽位以抛点前状态为准）: "
+                f"{type(e).__name__}: {e}",
+            )
+            return
+        try:
+            self._pm.logger.warning("pm_engine", warn_label)
+        except Exception:  # noqa: BLE001 — 收尾告警失败不重抛（见 docstring）
+            pass
 
     def _enforce_impl_lane_gates(self, spec_name: str, agent_type: str,
                                  base_prio, entry_to_dispatch) -> bool:
