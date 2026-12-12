@@ -152,7 +152,12 @@ function resolveMdImagePath(baseDir: string, src: string): string | null {
   }
   decoded = decoded.split(/[?#]/, 1)[0];
   if (!decoded) return null;
-  const segs: string[] = [];
+  // base 段先并入起始集合再统一归并：子目录 md（docs/guide.md）的
+  // `../images/x.png` 按 GitHub 口径合成为仓库内 images/x.png 并重写；
+  // `..` 越界判定作用于 base+src 合并后整体——仅当弹出越过文档根
+  // （合并后 segs 空仍遇 `..`）才拒改写，越出根的 `..` 语义不变。
+  const base = baseDir ? baseDir.split('/').filter(Boolean) : [];
+  const segs: string[] = [...base];
   for (const seg of decoded.split('/')) {
     if (seg === '..') {
       if (segs.length === 0) return null;
@@ -162,8 +167,7 @@ function resolveMdImagePath(baseDir: string, src: string): string | null {
     }
   }
   if (segs.length === 0) return null;
-  const base = baseDir ? baseDir.split('/').filter(Boolean) : [];
-  return [...base, ...segs].join('/');
+  return segs.join('/');
 }
 
 // Markdown 渲染体（README 盒与 *.md 文件视图共用同一安全管线形态；
