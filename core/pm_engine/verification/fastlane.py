@@ -1226,7 +1226,7 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
     # 随机中缀与 spec_review 同口径：秒级时间戳同秒重派会生成与上一轮逐字
     # 相同的 run_id（下游以整串 run_id 作转录/在飞关联键）；随机段置于 epoch
     # 尾段之前，保住尾段数字形态供按「-」尾段解析秒级时间戳的取径。
-    run_id = f"code-fix-fastlane-{spec_name}-{uuid.uuid4().hex[:6]}-{int(time.time())}"
+    run_id = f"{FASTLANE_RUN_ID_PREFIX}{spec_name}-{uuid.uuid4().hex[:6]}-{int(time.time())}"
     ctx.logger.info(
         "pm_engine",
         f"fastlane 承接 '{spec_name}': 派发 code-fix 轻量修复 run {run_id}"
