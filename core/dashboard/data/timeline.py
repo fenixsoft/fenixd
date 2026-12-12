@@ -160,8 +160,14 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
         }
         # 失败于场景 N 注记（spec「多轮并列」失败节点形态）：首个 fail 判词
         # 的场景序号；无判词（infra 失败等）省略字段
+        # verdicts 与 progress 同款类型守卫：台账手改/部分写入成标量时按空
+        # 判词处理，保持本函数 fail-open 口径一致（迭代标量会抛 TypeError
+        # 穿透 get_spec_timeline 成 500）
+        verdicts = view.get("verdicts")
+        if not isinstance(verdicts, list):
+            verdicts = []
         fail_no = None
-        for v in view.get("verdicts") or []:
+        for v in verdicts:
             if isinstance(v, dict) and v.get("status") == "fail":
                 try:
                     fail_no = int(v.get("scenario") or 0) or None
