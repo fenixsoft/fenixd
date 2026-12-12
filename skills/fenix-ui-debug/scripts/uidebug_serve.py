@@ -192,8 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     tried: list[int] = []
     alive_ports: list[int] = []
     wrapper_failures: list[tuple[int, int, str]] = []
-    # DEFAULT_PORT 以本模块全局显式传入：测试 monkeypatch 本模块属性钉死
-    # 候选链（隔离宿主机常驻 8787 实例），传参补丁才落到链上
+    # DEFAULT_PORT 经 main 内 from-import 每次调用从 serve_common 重新
+    # 绑定（本模块无同名模块属性，异于 proto_serve 的顶层导入）：测试补
+    # 丁应打在 core.dashboard.serve_common.DEFAULT_PORT 钉死候选链（隔离
+    # 宿主机常驻 8787 实例），重绑定值随显式传参落到链上
     for port in config_port_candidates(args.dashboard_port, config_path,
                                        DEFAULT_PORT):
         tried.append(port)
