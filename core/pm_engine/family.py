@@ -1972,8 +1972,8 @@ class FamilyGovernor:
         # 18a70e5931b4 / _sibling_repair_active 的 805ef2576e49 同款范式）：
         # read_one 返回非 dict 脏值时无法判状态，WARNING 留痕后提前 return
         # 跳过本轮派生——不让 .get 抛 AttributeError 中断 bug-found 主链，
-        # 也不在状态未知时盲目复用/重置（下方 existing_fix.get 的 run 锚点
-        # 读取一并由此覆盖），缺口留待条目修复后的周期重评。
+        # 也不在状态未知时盲目复用/重置（下方 guard_status 等
+        # existing_fix 字段读取一并由此覆盖），缺口留待条目修复后的周期重评。
         if existing_fix is not None and not isinstance(existing_fix, dict):
             self._pm.logger.warning(
                 "pm_engine",
@@ -2110,12 +2110,6 @@ class FamilyGovernor:
                     "status": "ready",
                     "error": f"Re-triggered from bug found in {spec_name}",
                 }
-                # 对齐 escalation.py / dispatch/rollback.py 的重置语义：status
-                # 复位 ready 时剥除上一轮遗留的 run 锚点，防新轮误挂旧 run。
-                if existing_fix.get("implementer_run") is not None:
-                    reset_fields["implementer_run"] = None
-                if existing_fix.get("tester_run") is not None:
-                    reset_fields["tester_run"] = None
                 # 写前复查（code-review item 7d53e9eacf26 冻结 + 22fd9285d92b
                 # 状态，与上方 inplace 打回、dispatch/rollback
                 # ._rollback_frozen_recheck 及 engine 同源草案收敛拦截的双查
@@ -2188,6 +2182,20 @@ class FamilyGovernor:
                         spec_name, waiver_consumed, "状态漂移放弃轮放行未兑现"
                     )
                     return
+                # 对齐 escalation.py / dispatch/rollback.py 的重置语义：status
+                # 复位 ready 时剥除上一轮遗留的 run 锚点，防新轮误挂旧 run。
+                # 剥除判定读上方写前复查刚取回的 latest_fix 快照而非入口处
+                # existing_fix 快照（code-review item 71eb198c1dbd，与原地打回
+                # 链 81bc62817df9 同款收口）：入口快照到本写点之间隔着
+                # _ensure_fix_spec_files 模板写盘等长 I/O，陈旧快照判出的剥除
+                # 会误清窗口内并发新轮挂上的新锚点，漏判则让新锚点在 ready 重置
+                # 后残留悬空；改读 latest_fix 使剥除依据与写点间隔收敛（缺键→
+                # None 语义与原 existing_fix 快照判定严格等价，剥离动作仍只写
+                # 入本次要写回的 reset_fields，不动 STATE 已挂字段本身）。
+                if latest_fix.get("implementer_run") is not None:
+                    reset_fields["implementer_run"] = None
+                if latest_fix.get("tester_run") is not None:
+                    reset_fields["tester_run"] = None
                 try:
                     self._pm.state_machine.update_spec(fix_spec_name, reset_fields)
                 except Exception as werr:

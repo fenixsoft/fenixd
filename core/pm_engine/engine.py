@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from core.timelib import parse_ts
-from core.archive_commit import archive_residue_spec, scan_archive_residue
+from core.archive_commit import scan_archive_residue
 from core.dashboard.data import (
     find_impl_run_file,
     get_runs,
@@ -4834,11 +4834,6 @@ class PMEngine:
                 f"归档残留检测失败（按无残留处理，不阻塞 push）: {scan.error}",
             )
         return scan.found, scan.spec_names, scan.residue_paths
-
-    @staticmethod
-    def _archive_residue_spec(rel_path: str) -> str:
-        """从 spec/changes/ / spec/archive/ 相对路径提取涉及 spec 名（委托共享辅助）。"""
-        return archive_residue_spec(rel_path)
 
     def _archive_auto_commit(self) -> None:
         """归档收口：push 流程尾部一次性提交 spec/changes/ 的归档移动残留。

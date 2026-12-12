@@ -683,7 +683,12 @@ class ArbiterLane:
         按入口短路兜底防未来新调用点绕过咽喉。返回既有否定哨兵
         ``"excluded"``（调用方日志词表静默，不渲染 ``arbiter: False``）。
         """
-        chain_ctx = entry.get("chain") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            # 入口归一（code-review 4e9c68ccf460）：非 dict entry 统一按空
+            # 处理，链上下文提取与下方参数组装对同一归一对象操作，守卫贯穿
+            # 全方法而非只在 chain 提取处生效
+            entry = {}
+        chain_ctx = entry.get("chain")
         if chain_ctx:
             self._log(
                 "info",
@@ -1236,7 +1241,13 @@ class ArbiterLane:
         if not isinstance(report, dict):
             report = {}
             result["report"] = report
-        budget = result.get("budget") or {}
+        budget = result.get("budget")
+        if not isinstance(budget, dict):
+            # 与 result/report 同款形态降级（code-review eec90a586ac3）：
+            # budget 为真值非 dict（如字符串）时原样透传会让下游
+            # _on_run_failed 的 budget.get 抛 AttributeError 越过三出口
+            # 分类直落 worker 兜底，此处归一保持分类对任意 result 形态封闭
+            budget = {}
         if not result.get("ok"):
             return "failed", result, report, budget, "", None
         outcome = str(report.get("outcome") or "").strip().lower()

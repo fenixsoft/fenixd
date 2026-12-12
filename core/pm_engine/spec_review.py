@@ -260,10 +260,22 @@ def _snapshot_key_in_scope(rel: object, spec_name: str, *, dirty: bool) -> bool:
     不变量分两支：spec_files 恒为 ``spec/changes/<spec_name>/`` 内相对路径
     （_take_snapshot 对 spec_dir rglob 取 relative_to），dirty_files 恒为
     SPEC 目录外相对路径（同函数对 SPEC_CHANGES_PREFIX 前缀显式跳过）。非
-    str、空串、含 ``..`` 成分、绝对路径或不合写侧前缀的键一律非法，由调用
-    方跳过并 WARNING 留痕，不让脏键参与比对。
+    str、空串、含 ``..`` 成分、绝对路径、含 NUL 字节或不合写侧前缀的键一律
+    非法，由调用方跳过并 WARNING 留痕，不让脏键参与比对。
     """
     if not isinstance(rel, str) or not rel:
+        return False
+    if "\x00" in rel:
+        # 含 NUL 字节的键判非法（code-review item b8a1690318c7）：snapshot.json
+        # 属人工可编辑盘上数据（与上方 ``..`` 守卫同一威胁模型），此类键穿过
+        # 归属校验后 _verify_snapshot 对 spec_files 侧的 full.stat() 抛
+        # ValueError（内嵌 NUL 非 OSError 子类，不被该处 except
+        # FileNotFoundError/OSError 与 _check_write_boundary 仅捕 TypeError 的
+        # 包装捕获），从 consume_review_result 对 _check_write_boundary 的裸
+        # 调用点逃出 dispatch_review——本轮失败不进 _handle_review_failure
+        # 分类、不递增尝试计数，锚点残留交 recovery 重派再烧一轮 LLM。对齐
+        # repairs 路径侧既有 NUL 拒绝口径（fail-closed 跳过，键回显由调用方
+        # WARNING 的 {rel!r} 转义，避免裸 NUL 进日志）。
         return False
     if ".." in rel.split("/"):
         return False
