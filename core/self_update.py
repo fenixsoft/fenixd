@@ -242,6 +242,19 @@ def default_framework_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def _desktop_profile_names(state: dict) -> "list[str]":
+    """desktop profile 检出清单：筛 ``profiles`` 中 ``name == "desktop"`` 且
+    已解析出版本的条目，升序产出。design D6——编排不自动改写 desktop
+    （Electron 桌面版专属管理），前端据此渲染手动更新指引。检查快照
+    （``_check_plugins``）与读侧合并回显（``refresh_live_versions``）共同
+    调用，单源承载 desktop 检出推导，防两处口径漂移（code-review
+    af76c46ab271）。
+    """
+    return sorted(
+        name for name, info in (state.get("profiles") or {}).items()
+        if name == "desktop" and info.get("version"))
+
+
 def refresh_live_versions(st, framework_root=None, profiles_dir=None):
     """status 读侧 live 合并：本地版本从盘上重读，消除检查快照滞后。
 
@@ -295,9 +308,7 @@ def refresh_live_versions(st, framework_root=None, profiles_dir=None):
             pl["local_version"] = state["version"]
             pl["profiles"] = state["profiles"]
             pl["form"] = state["form"]
-            pl["desktop_profiles"] = sorted(
-                name for name, info in (state.get("profiles") or {}).items()
-                if name == "desktop" and info.get("version"))
+            pl["desktop_profiles"] = _desktop_profile_names(state)
             remote = pl.get("remote_version")
             # 同上：非字符串脏值不重算 update_available，保留原字段
             if isinstance(remote, str) and remote:
@@ -683,7 +694,9 @@ def _probe_mirror_url(url: Optional[str], *,
     客户端实证（2026-11-28 分析报告根因二配套）：镜像通道是否健康在
     check 阶段不可见——应用失败时才暴露（reset/超时/停服）。检查侧用
     1 字节 Range GET 探测 zip_url 的镜像形态产物：2xx/3xx 任一状态码
-    ＝通道可用（含 302 跳 CDN，不跟随）；404/4xx/5xx/网络异常＝返回
+    ＝通道可用（urlopen 默认跟随 301/302 等重定向，302 跳 CDN 的镜像
+    按跳转终点状态码判定；3xx 分支仅为兜底容错——getter 测试缝不跟随
+    或重定向超限时 HTTPError 带回中间码）；404/4xx/5xx/网络异常＝返回
     不可用原因字符串，由 run_check 写入 ``status.mirror_warning``（UI
     与排障均可见），不改变 update_available 判定、不阻断检查。
 
@@ -1078,9 +1091,7 @@ def _check_plugins(profiles_dir, cfg: UpdateConfig,
     # desktop profile 检出清单（design D6：编排不自动改写 desktop——Electron
     # 桌面版专属管理）。前端据此渲染手动更新指引，避免「已自动更新至 X」的
     # 完成文案与表格「可更新」状态互相矛盾（2026-11-29 用户实测反馈）。
-    seg["desktop_profiles"] = sorted(
-        name for name, info in (state.get("profiles") or {}).items()
-        if name == "desktop" and info.get("version"))
+    seg["desktop_profiles"] = _desktop_profile_names(state)
     if not state.get("version"):
         # form 仅在解析出插件版本时置 FORM_ARTIFACT（version=None 时恒为
         # unknown），不能作两句文案的判据；改按 profiles 是否非空独立判定
