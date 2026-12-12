@@ -382,6 +382,29 @@ function LaneActionRow({
   );
 }
 
+/** 车道卡虚线占位框（code-review 12b6e93b0fec：「加载中 / 未运行 / 待命」
+ * 三处占位分支 style 逐字重复三份，仿 LaneActionRow 776263a67375 单源收编
+ * 先例：占位视觉（字号/颜色/虚线框）集中此处，调用点只注入文案，避免后续
+ * 调整需同步改三处、漏改即三态不一致。 */
+function DashedPlaceholder({ children }: { children: ReactNode }) {
+  return (
+    <div
+      style={{
+        fontSize: 12,
+        color: TEXT_SUB,
+        minHeight: 19,
+        display: 'flex',
+        alignItems: 'center',
+        padding: '5px 8px',
+        borderRadius: 6,
+        border: `1px dashed ${REST_BORDER}`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** 车道卡活动区（原四分支 JSX 三元嵌套链拆具名组件早退分支：项目清单
  * 禁嵌套三元，code-review item 97ea9c6cbb9c）。分支结构与原三元链逐一
  * 对应、求值顺序不变：specSel 非空时按轮次数据三态（未到数据=「加载中」
@@ -402,20 +425,9 @@ function LaneActivityBody({
   if (specSel) {
     if (specRounds === null) {
       return (
-        <div
-          style={{
-            fontSize: 12,
-            color: TEXT_SUB,
-            minHeight: 19,
-            display: 'flex',
-            alignItems: 'center',
-            padding: '5px 8px',
-            borderRadius: 6,
-            border: `1px dashed ${REST_BORDER}`,
-          }}
-        >
+        <DashedPlaceholder>
           {intl.formatMessage({ id: 'commandCenter.org.roundsLoading' })}
-        </div>
+        </DashedPlaceholder>
       );
     }
     if (specRounds.length) {
@@ -464,38 +476,16 @@ function LaneActivityBody({
       );
     }
     return (
-      <div
-        style={{
-          fontSize: 12,
-          color: TEXT_SUB,
-          minHeight: 19,
-          display: 'flex',
-          alignItems: 'center',
-          padding: '5px 8px',
-          borderRadius: 6,
-          border: `1px dashed ${REST_BORDER}`,
-        }}
-      >
+      <DashedPlaceholder>
         {intl.formatMessage({ id: 'commandCenter.org.notRun' })}
-      </div>
+      </DashedPlaceholder>
     );
   }
   if (activity.kind === 'rest') {
     return (
-      <div
-        style={{
-          fontSize: 12,
-          color: TEXT_SUB,
-          minHeight: 19,
-          display: 'flex',
-          alignItems: 'center',
-          padding: '5px 8px',
-          borderRadius: 6,
-          border: `1px dashed ${REST_BORDER}`,
-        }}
-      >
+      <DashedPlaceholder>
         {intl.formatMessage({ id: 'commandCenter.org.standby' })}
-      </div>
+      </DashedPlaceholder>
     );
   }
   if (activity.kind === 'running') {
