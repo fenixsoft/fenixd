@@ -63,6 +63,51 @@ logger = logging.getLogger("fenixd.dashboard.routes.project_routes")
 _DESCRIBE_LOCKS: dict[str, threading.Lock] = {}
 _DESCRIBE_LOCKS_GUARD = threading.Lock()
 
+# 跨项目 describe 在途总数闸（code-review item 35f020e244eb）：_DESCRIBE_LOCKS
+# 只对同项目去重，互斥面没有跨项目上限——每个在途 describe 都在 HTTP 线程内
+# 同步等待 claude CLI 最长 120 秒、独占一个 MAX_SERVER_THREADS=64 的请求槽，
+# N 个不同项目各点一次「生成简介」即叠占 N 个槽位；叠满时 base.py 对全部
+# 请求（含无关端点）返回 503，持续到最慢一次 CLI 往返结束。进程级计数封顶
+# min(4, MAX_SERVER_THREADS//4)，超限立即按既有 200+{error} 契约回拥挤文案，
+# 单项目互斥语义不变。
+_DESCRIBE_INFLIGHT = 0
+_DESCRIBE_INFLIGHT_LOCK = threading.Lock()
+
+
+def _try_acquire_describe_slot() -> bool:
+    """尝试占用一个 describe 在途名额；达到总量上限时拒绝。
+
+    容量 min(4, MAX_SERVER_THREADS//4) 每次调用经 core.dashboard.server
+    命名空间延迟解析（与 http_server._try_acquire_request_slot 同款 D3
+    patch 缝隙口径：测试 monkeypatch MAX_SERVER_THREADS 时本闸同步收窄，
+    不得模块导入时静态绑定）；下限钳 1——线程上限被 patch 成 <4 的测试
+    场景下 2//4=0 会把 describe 全量禁死，违背「单项目互斥语义不变」。
+    """
+    from core.dashboard import server as _server_mod
+
+    max_inflight = max(1, min(4, getattr(_server_mod, "MAX_SERVER_THREADS", 64) // 4))
+    global _DESCRIBE_INFLIGHT
+    with _DESCRIBE_INFLIGHT_LOCK:
+        if _DESCRIBE_INFLIGHT >= max_inflight:
+            return False
+        _DESCRIBE_INFLIGHT += 1
+        return True
+
+
+def _release_describe_slot():
+    """归还一个 describe 在途名额；必须与成功的 try-acquire 一一配对。"""
+    global _DESCRIBE_INFLIGHT
+    with _DESCRIBE_INFLIGHT_LOCK:
+        if _DESCRIBE_INFLIGHT <= 0:
+            # 记账异常可观测（同款论证见 http_server._release_request_slot 的
+            # item e5b3900dbc71）：release 未与 acquire 配对时无声钳回 0 会
+            # 掩盖错误并滑向上限旁路（≥ 上限判定永不触发），钳制同时留痕。
+            logger.warning(
+                "describe 在途名额记账异常：release 未与 acquire 配对（当前计数=%d），已钳回 0",
+                _DESCRIBE_INFLIGHT,
+            )
+        _DESCRIBE_INFLIGHT = max(0, _DESCRIBE_INFLIGHT - 1)
+
 # ── /api/overview 结果缓存（add-alerts-archive-and-overview-cache 3.1）──────
 # D3「TTL 或 签名」双键取或：TTL 窗口内直接命中；超 TTL 但「项目集合 + 全部
 # 项目数据源签名」未变且仍在同一时钟刻度内时直接复用（签名 stat 比聚合便宜
@@ -699,9 +744,18 @@ class H2ProjectRoutesMixin:
         # 同项目互斥去重（code-review item 9c8e2c44f682）：避免并发重复点击
         # 叠加占用 HTTP 请求槽。非阻塞抢锁，已被同项目在途请求持有则立即返回
         # （与执行失败同款契约：HTTP 200 + {error}，前端按 result.error 分支）。
+        # 跨项目总量闸（code-review item 35f020e244eb，见模块级定义处）先于
+        # 单项目锁获取：两者均非阻塞 try-acquire、任一失败立即返回，不存在
+        # 循环等待面，无死锁；释放逆序（先单项目锁后总量闸，见下方 finally）。
+        # 先总量闸还使注定被拒的请求不再向 _DESCRIBE_LOCKS setdefault 新条目。
+        if not _try_acquire_describe_slot():
+            self._json({"error": "当前简介生成排队拥挤，请稍后再试"})
+            return
         with _DESCRIBE_LOCKS_GUARD:
             describe_lock = _DESCRIBE_LOCKS.setdefault(project["name"], threading.Lock())
         if not describe_lock.acquire(blocking=False):
+            # 同项目在途：归还刚占的总量名额再返回，保持 200+{error} 契约
+            _release_describe_slot()
             self._json({"error": "该项目简介正在生成中，请稍候再试"})
             return
         try:
@@ -869,7 +923,9 @@ class H2ProjectRoutesMixin:
 
             self._json({"ok": True, "description": description})
         finally:
+            # 逆序释放（先单项目锁后总量闸），与获取顺序镜像
             describe_lock.release()
+            _release_describe_slot()
 
 
     def _project_from_query(self, query):
