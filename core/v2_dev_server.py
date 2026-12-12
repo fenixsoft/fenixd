@@ -600,6 +600,16 @@ def _kill(proc: subprocess.Popen) -> None:
     # 无关）。
     if proc.poll() is not None:
         # 已终止：管道 EOF 已送达，drain 线程已退，直接收尾。
+        # 组级 SIGKILL 收尾（与存活路径/_kill_pids 口径对称，code-review
+        # item 44f20eb5e9c4）：组长自灭≠组清算完毕，忽略 SIGTERM 的组员
+        # 可能残留为孤儿组。pgid 直取 proc.pid（spawn 侧 start_new_session
+        # 下 pgid==pid，kill_tree 契约的直传型形态）——组长已被 reap，
+        # 存活路径的 os.getpgid 解析在此必得 ProcessLookupError 不可复用。
+        # 组已空（无孤儿）按已清算静默处理（守卫对 ESRCH/自身组/非正
+        # pgid 返回 False 不抛），不改变既有语义。
+        guard_killpg(
+            proc.pid, signal.SIGKILL, caller="v2_dev_server._kill", resolve=False
+        )
         _close_stderr_capture(proc)
         return
     pid = proc.pid
@@ -1421,7 +1431,10 @@ def register_v2_server(project_root, wt_path, pid: int, port: int, logger=None) 
         )
 
     with _registry_io_lock:
-        entries = load_v2_server_entries(project_root)
+        # 传 logger 留痕（code-review item 112bbf35e7a6）：登记文件损坏时
+        # 本函数读出空表、随即整表覆写——与 reconcile 及下方写失败告警
+        # 同口径，覆盖缺口 WARNING 留痕，不静默吞掉。
+        entries = load_v2_server_entries(project_root, logger=logger)
         _upsert(entries)
         if not _rewrite_v2_server_entries(project_root, entries) and logger:
             logger.warning(
@@ -1437,7 +1450,9 @@ def unregister_v2_server(project_root, wt_path, pid=None, logger=None) -> None:
     pid 传入时按 (wt_path, pid) 精确匹配；未传按 wt_path 匹配全部条目。
     """
     with _registry_io_lock:
-        entries = load_v2_server_entries(project_root)
+        # 传 logger 留痕（code-review item 112bbf35e7a6）：同 register，
+        # 损坏场景与 reconcile 的留痕口径拉齐，不静默。
+        entries = load_v2_server_entries(project_root, logger=logger)
         kept = [
             e for e in entries
             if not (
