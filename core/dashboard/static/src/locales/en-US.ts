@@ -1192,6 +1192,7 @@ export const enOverrides: Record<string, string> = {
   'settings.quality.rules.batchSize': 'Must be an integer of 1–1000',
   'settings.quality.rules.severity': 'Must be critical/major/minor/info',
   'settings.quality.rules.minorCadence': 'Must be an integer of 1–90 (days)',
+  'settings.quality.rules.runAt': 'Must be a valid HH:mm time',
   'settings.quality.installFailed': 'Install failed: {msg}',
   'settings.quality.installNpmFailed': 'npm install did not succeed',
   'settings.quality.installSuccess': 'open-code-review installed: {version}',
