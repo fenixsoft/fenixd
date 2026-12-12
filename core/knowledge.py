@@ -254,7 +254,16 @@ def parse_marker(text: str) -> dict | None:
     if not m:
         return None
     body = m.group(1)
-    fields = dict(_MARKER_FIELD_RE.findall(body))
+    found = _MARKER_FIELD_RE.findall(body)
+    fields = dict(found)
+    # 重复字段防御（code-review dea58c3feba7）：dict() 对同名键静默取末值，
+    # 形如 sources=a, sources=b 的前一个 sources 项被丢弃，且残片全量消费
+    # 检查照常通过（重复项本身是合法字段形态）——被丢弃项不进
+    # validate_knowledge 的两态存在性校验，悬空溯源静默逃过守卫。与下方
+    # 截断防御同款宁报不漏：字段名有重复即整 marker 判非法，由调用方报
+    # 「marker 字段非法」。
+    if len(found) != len(fields):
+        return None
     capability = fields.get("capability")
     rev_raw = fields.get("rev")
     sources_raw = fields.get("sources")
@@ -1868,32 +1877,13 @@ def _check_off_todo_line(proot: Path, line_text: str, log=None) -> bool:
     提交（tracked 未提交改动滞留会被 WIP 重叠闸门拦截，ADR-060 同款纪律；
     未跟踪/非 git 仓库提交自动跳过）。行已勾选/移除：幂等跳过零写盘，返回
     False。任何写异常 fail-open（返回 False，保留催办），不阻塞检查点。
+
+    实现为 _annotate_todo_retry_line 空注记形态的薄委托（code-review
+    1b993b55e433：todo.md 行级持锁读改写单源——原双实现逐行雷同，仅差
+    「是否追加注记」，任一处调整漏改另一处即行为静默分叉），并发/提交/
+    fail-open 口径全部继承。
     """
-    log = log or null_logger()
-    todo_path = Path(proot) / ".fenix" / "todo.md"
-    try:
-        wrote = False
-        with _todo_write_lock(proot):
-            try:
-                text = todo_path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                return False
-            lines = text.splitlines()
-            for i, raw in enumerate(lines):
-                if raw.strip() != line_text or "[ ]" not in raw:
-                    continue
-                # 行首形态 "- [ ] …"，首个 "[ ]" 即复选框
-                lines[i] = raw.replace("[ ]", "[x]", 1)
-                wrote = True
-            if not wrote:
-                return False  # 已勾选/已移除：幂等零写盘
-            atomic_write_text(todo_path, "\n".join(lines).rstrip("\n") + "\n")
-        # 提交在锁外（同 append_todo_line：git 子命令不进 flock 临界区）
-        _commit_todo_after_write(proot, line_text)
-        return True
-    except Exception as e:  # noqa: BLE001 — fail-open：勾选失败保留催办
-        log.warning("knowledge", f"蒸馏重试台账勾选回写失败（保留催办）: {e}")
-        return False
+    return _annotate_todo_retry_line(proot, line_text, "", check_off=True, log=log)
 
 
 def _retry_remind_state_path(proot: Path) -> Path:
@@ -2089,13 +2079,16 @@ def _annotate_todo_retry_line(
     proot: Path, line_text: str, note: str, *, check_off: bool = False, log=None
 ) -> bool:
     """todo.md 重试行持锁读改写：行尾追加 distill-retry 注记，可选同时把
-    「[ ]」勾选为「[x]」（2.1/2.2 状态迁移回写）。
+    「[ ]」勾选为「[x]」（2.1/2.2 状态迁移回写）；note 为空即纯勾选形态
+    （_check_off_todo_line 薄委托入口），不追加行尾尾巴。
 
-    与 _check_off_todo_line 同款并发与提交口径：按行文本（strip 形态）精确
-    定位，持 ``_todo_write_lock``（flock）+ strict 解码读入 + ``atomic_write_
-    text`` 原子回写，实际写盘后在锁外 ``_commit_todo_after_write`` 就地提交。
-    行已勾选/移除（精确匹配不中，含被并发自动闭环抢先勾选）：幂等跳过零
-    写盘返回 False。任何写异常 fail-open（返回 False），不阻塞检查点。
+    todo.md 行级持锁读改写的单源实现（code-review 1b993b55e433：勾选路径
+    并入本函数，消除与原 _check_off_todo_line 的双实现漂移面）：按行文本
+    （strip 形态）精确定位，持 ``_todo_write_lock``（flock）+ strict 解码
+    读入 + ``atomic_write_text`` 原子回写，实际写盘后在锁外
+    ``_commit_todo_after_write`` 就地提交。行已勾选/移除（精确匹配不中，
+    含被并发自动闭环抢先勾选）：幂等跳过零写盘返回 False。任何写异常
+    fail-open（返回 False），不阻塞检查点。
 
     注意：check_off=False 时行须为未勾选形态（``[ ]`` 在场）才匹配——挂起/
     补注记只发生在 stale 行上，已勾选行不在其视野。
@@ -2114,12 +2107,13 @@ def _annotate_todo_retry_line(
                 if raw.strip() != line_text or "[ ]" not in raw:
                     continue
                 new_raw = raw.replace("[ ]", "[x]", 1) if check_off else raw
-                lines[i] = f"{new_raw} {note}"
+                # note 为空不追加尾巴（纯勾选形态，_check_off_todo_line 委托）
+                lines[i] = f"{new_raw} {note}" if note else new_raw
                 wrote = True
             if not wrote:
                 return False  # 已勾选/已移除：幂等零写盘
             atomic_write_text(todo_path, "\n".join(lines).rstrip("\n") + "\n")
-        # 提交在锁外（同 _check_off_todo_line：git 子命令不进 flock 临界区）
+        # 提交在锁外（同 append_todo_line：git 子命令不进 flock 临界区）
         _commit_todo_after_write(proot, line_text)
         return True
     except Exception as e:  # noqa: BLE001 — fail-open：注记失败不阻检查点
@@ -2163,19 +2157,22 @@ def _adjudicate_stale_distill_line(
       检测只补注记，不重复派发）。
 
     Returns:
-        ``dispatched``（已重派并勾选注记）/ ``annotated``（只补注记，行仍
-        欠账）/ ``skipped``（证据不全保守不改判）/ ``error``（内部异常，
-        下周期重试）。
+        元组 ``(action, line_text)``。action：``dispatched``（已重派并勾选
+        注记）/ ``annotated``（只补注记，行仍欠账）/ ``skipped``（证据不全
+        保守不改判）/ ``error``（内部异常，下周期重试）。line_text 为该行
+        当前应持的行文本：注记成功落盘时为注记后新文本——调用方据此原位
+        换新 stale 条目，使发射收口指纹与盘面一致（code-review
+        87b01e0d5b75）；其余情形与入参 line 相同。
     """
     note = _parse_distill_retry_note(line)
     if note.get("adjudicated"):
-        return "skipped"  # 同一行至多改判一次（R2 幂等）
+        return "skipped", line  # 同一行至多改判一次（R2 幂等）
     if note.get("cause") not in TRANSIENT_MISATTRIBUTION_CAUSES:
         log.debug(
             "knowledge",
             f"蒸馏重试台账复审跳过（归因不属已知瞬态面: {note.get('cause')!r}）",
         )
-        return "skipped"  # R4 保守反例（含无注记/cause=unknown 存量行）
+        return "skipped", line  # R4 保守反例（含无注记/cause=unknown 存量行）
     rejected_model = note.get("model")
     current_model = _spawn_model_from_config(proot)
     if (
@@ -2185,30 +2182,32 @@ def _adjudicate_stale_distill_line(
         or rejected_model != current_model
     ):
         log.debug("knowledge", "蒸馏重试台账复审跳过（被拒模型与当前 knowledge.model 不一致或缺失）")
-        return "skipped"
+        return "skipped", line
     if reg_date not in result_dates:
         log.debug("knowledge", f"蒸馏重试台账复审跳过（登记日窗无同车道成功终态证据: {reg_date}）")
-        return "skipped"
+        return "skipped", line
     names = _retry_line_names(line)
     if not names:
-        return "skipped"  # 行名解析失败：不派发
+        return "skipped", line  # 行名解析失败：不派发
     today = now.date().isoformat()
     adj_note = _distill_retry_note_kv({"adjudicated": today})
     if _pending_batches_intersect(pending_batches, names):
         # pending 已有相交批次 = 既有派发已落账未注记：只补注记不重复派发
-        _annotate_todo_retry_line(proot, line, adj_note, log=log)
+        ok = _annotate_todo_retry_line(proot, line, adj_note, log=log)
         log.warning(
             "knowledge",
             f"蒸馏重试台账改判（pending 已在册，只补注记不重派）: adjudicated={today} {names}",
         )
-        return "annotated"
+        # 注记成功落盘才回传注记后新行文本（code-review 87b01e0d5b75）；
+        # 失败保持旧行文本（盘面未变，指纹口径不变），下周期经本路径重试
+        return "annotated", (f"{line} {adj_note}" if ok else line)
     try:
         r = dispatch_distill_batch(proot, names, dispatcher=dispatcher)
     except Exception as e:  # noqa: BLE001 — R6 fail-open：异常不改判
         log.warning(
             "knowledge", f"蒸馏重试台账改判派发异常（不改判，下周期重试）: {e}"
         )
-        return "error"
+        return "error", line
     reason = str(r.get("reason") or "")
     if r.get("dispatched"):
         if _annotate_todo_retry_line(proot, line, adj_note, check_off=True, log=log):
@@ -2217,27 +2216,28 @@ def _adjudicate_stale_distill_line(
                 f"蒸馏重试台账改判重派（瞬态误判复审成立，勾选旧行 + "
                 f"adjudicated={today}）: {names}",
             )
-            return "dispatched"
+            return "dispatched", line
         # 注记回写失败：批次已入 pending 台账（dispatch_distill_batch 内部
         # 落盘），下周期经相交检测只补注记，不重复派发
         log.warning(
             "knowledge",
             f"蒸馏重试台账改判派发成功但注记回写失败（pending 已在册，下周期补注记）: {names}",
         )
-        return "error"
+        return "error", line
     if reason.startswith("error:"):
         # 派发入口内部异常（入口自身已登重试台账）：不改判，下周期重试
         log.warning(
             "knowledge", f"蒸馏重试台账改判派发失败（不改判，下周期重试）: {reason}"
         )
-        return "error"
+        return "error", line
     # 确定性门控拒绝：只追加注记停止 300s 循环重试，行保留欠账催办
-    _annotate_todo_retry_line(proot, line, adj_note, log=log)
+    ok = _annotate_todo_retry_line(proot, line, adj_note, log=log)
     log.warning(
         "knowledge",
         f"蒸馏重试台账改判被门控拒绝（{reason}，注记停止循环重试）: adjudicated={today} {names}",
     )
-    return "annotated"
+    # 注记成功落盘才回传注记后新行文本，口径同 pending 相交路径
+    return "annotated", (f"{line} {adj_note}" if ok else line)
 
 
 def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dict:
@@ -2363,7 +2363,7 @@ def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dic
         remaining: list = []
         for line, d in stale:
             try:
-                action = _adjudicate_stale_distill_line(
+                action, line_now = _adjudicate_stale_distill_line(
                     proot,
                     line,
                     d,
@@ -2377,12 +2377,18 @@ def check_retry_ledger_age(project_root, logger=None, *, dispatcher=None) -> dic
                 log.warning(
                     "knowledge", f"蒸馏重试台账复审异常（该行跳过，下周期重试）: {e}"
                 )
-                action = "error"
+                action, line_now = "error", line
             if action == "dispatched":
                 adjudicated.append((line, d))  # 已勾选：退出 stale
             elif action == "annotated":
                 adjudicated.append((line, d))
-                remaining.append((line, d))  # 未勾选：仍欠账继续催办
+                # 未勾选：仍欠账继续催办。注记落盘后行文本已变，stale 条目
+                # 须原位换注记后新文本（code-review 87b01e0d5b75）：发射收
+                # 口落盘的指纹基于本集合，若仍持注记前旧行文本，下一检查点
+                # 读盘复算指纹必不匹配，「同日且指纹未变」跳过判据失效、
+                # 同日多发一条重复催办——与 suspended 路径（9ab04dee6967）
+                # 已确立的指纹回写口径对齐。
+                remaining.append((line_now, d))
             else:
                 remaining.append((line, d))
         stale = remaining
