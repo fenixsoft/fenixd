@@ -44,7 +44,7 @@ const DSH_MENU_SELECTED_BG = 'var(--fenix-menu-selected-bg)';
 import { MERMAID_INIT_CONFIG, MERMAID_INIT_CONFIG_DARK } from './mermaidInit';
 import { useThemeScheme } from '@/utils/themeHooks';
 // slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
-import { githubSlug, allocHeadingId, extractTocHeadings, createHelpLineScanner, tokenize, excerptAround } from './helpUtils';
+import { githubSlug, allocHeadingIdByLine, extractTocHeadings, createHelpLineScanner, tokenize, excerptAround } from './helpUtils';
 import type { HelpHeading } from './helpUtils';
 import './help.css';
 
@@ -288,16 +288,23 @@ function scrollToAnchor(anchor: string) {
   }
 }
 
-/** heading 组件工厂：保留原字号样式，注入 GitHub slug id（重复标题按 -1/-2 去重，锚点跳转目标）。 */
-function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: CSSProperties, slugCounts: Map<string, number>) {
-  return function Heading({ children }: { children?: ReactNode }) {
-    // slug 仅分配一次：useState 惰性初始化每实例只执行一次且属挂载期副作用语义，
-    // 重渲染不重复递增计数。不用渲染期写 ref 并递增闭包 slugCounts——ref 写入不
-    // 回滚，并发渲染丢弃重放一轮渲染时会重复计数，重复标题的 -1/-2 序号与实际
-    // 挂载顺序错位（code-review item 3b810b5fda58）
+/** heading 组件工厂：保留原字号样式，按预分配「行号→id」表查表注入 GitHub slug id（重复标题按 -1/-2 去重，锚点跳转目标）。 */
+function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: CSSProperties, idByLine: Map<number, string>) {
+  return function Heading({ node, children }: ExtraProps & { children?: ReactNode }) {
+    // 纯查表、零渲染期分配副作用（code-review item 4eecebfb3d14）：id 全部来自
+    // buildHelpComponents 对文档正文一次性预分配的 allocHeadingIdByLine（与
+    // extractTocHeadings 同一分配单源），按标题源行号（hast node.position，1 基）
+    // 查表取 id。原实现 useState 惰性初始化器写共享 slugCounts 计数表属副作用，
+    // dev StrictMode 对初始化器双调用使重复标题计数翻倍、DOM id 序列与 TOC
+    // 提取侧错位；查表后任何挂载次数/渲染轮次下两侧序列恒一致（并发渲染丢弃
+    // 重放、StrictMode 双挂载同理，code-review item 3b810b5fda58 的 ref 写入
+    // 问题一并消除）。node 不透传 DOM（口径同 code/pre/a）。扫描口径外标题
+    // （setext/引用块内等，查表落空）回退裸 slug 纯函数：TOC 不收录、不占去重
+    // 槽位，仅保证节点不产出空 id。
     // ReactNode 无法结构匹配 MdNodeLike（React 19 下元素 props 为 unknown），此处按
     // nodeText 的鸭子类型口径断言入参（运行时形状不变，编译期检查在 nodeText 内完成）
-    const [id] = useState(() => allocHeadingId(slugCounts, githubSlug(nodeText(children as MdNodeLike))));
+    const line = node?.position?.start.line;
+    const id = (line != null ? idByLine.get(line) : undefined) || githubSlug(nodeText(children as MdNodeLike));
     return (
       <Tag id={id} style={{ ...style, scrollMarginTop: 76 }}>
         {children}
@@ -312,11 +319,14 @@ function buildHelpComponents(
   onNavigate: (docName: string, anchor?: string) => void,
   docs: HelpDocMeta[],
   currentDoc: string,
+  content: string,
 ): Components {
   const docNames = new Set(docs.map((d) => d.name));
-  // 本轮文档渲染的同名标题去重计数：闭包内局部 Map，随本轮 components 的生命周期
-  // 新建（重建 components 即重置），渲染期不再写模块级可变量
-  const slugCounts = new Map<string, number>();
+  // 本轮文档的 heading id 预分配表（1 基行号 → id）：与 extractTocHeadings 同一
+  // 分配单源（helpUtils.allocHeadings），随本轮 components 的生命周期新建（重建
+  // components 即按本轮 content 重建）；Heading 组件仅查表，渲染期零计数副作用
+  // （见 headingComponent 注释，code-review item 4eecebfb3d14）
+  const idByLine = allocHeadingIdByLine(content);
   return {
     ...markdownComponents,
     // node 同 pre：react-markdown 开启 passNode，hast 元数据须剔除后再透传，
@@ -348,12 +358,12 @@ function buildHelpComponents(
       return <pre>{children}</pre>;
     },
     // heading 注入 GitHub slug id（页内锚点跳转目标）；字号样式同 markdownComponents
-    h1: headingComponent('h1', { fontSize: 18, fontWeight: 600 }, slugCounts),
-    h2: headingComponent('h2', { fontSize: 16, fontWeight: 600 }, slugCounts),
-    h3: headingComponent('h3', { fontSize: 14, fontWeight: 600 }, slugCounts),
-    h4: headingComponent('h4', { fontSize: 14, fontWeight: 400 }, slugCounts),
-    h5: headingComponent('h5', { fontSize: 14, fontWeight: 400 }, slugCounts),
-    h6: headingComponent('h6', { fontSize: 14, fontWeight: 400 }, slugCounts),
+    h1: headingComponent('h1', { fontSize: 18, fontWeight: 600 }, idByLine),
+    h2: headingComponent('h2', { fontSize: 16, fontWeight: 600 }, idByLine),
+    h3: headingComponent('h3', { fontSize: 14, fontWeight: 600 }, idByLine),
+    h4: headingComponent('h4', { fontSize: 14, fontWeight: 400 }, idByLine),
+    h5: headingComponent('h5', { fontSize: 14, fontWeight: 400 }, idByLine),
+    h6: headingComponent('h6', { fontSize: 14, fontWeight: 400 }, idByLine),
     // node 剔除同 code/pre（passNode 注入的 hast 元数据不透传到 <a>/SafeLink）
     a({ node: _node, href, children, ...rest }: ComponentProps<'a'> & ExtraProps) {
       // 纯锚点（#xxx，排除 SPA 路由 #/）：当前文档页内滚动。判定条件复用 SafeLink
@@ -983,9 +993,11 @@ export default function HelpPage() {
     return () => { cancelled = true; };
   }, [docData, docLoading, currentDoc]);
 
-  // 依赖 docData：文档内容轮次变化时重建 components（同步重置 slug 去重计数）
+  // 依赖 docData：文档内容轮次变化时重建 components（随 content 重建 heading id
+  // 预分配表）；content 与 components 同源自 docData，renderContent 的陈旧内容
+  // 守卫保证二者归属一致（docData.name === currentDoc 才渲染 Markdown）
   const helpComponents = useMemo(
-    () => buildHelpComponents(onNavigate, docs, docData?.name || currentDoc),
+    () => buildHelpComponents(onNavigate, docs, docData?.name || currentDoc, docData?.content || ''),
     [onNavigate, docs, docData, currentDoc],
   );
 

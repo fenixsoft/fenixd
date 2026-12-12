@@ -139,14 +139,59 @@ export function createHelpLineScanner(): (rawLine: string) => HelpLineScan {
   };
 }
 
+/** 单条已分配 id 的标题（allocHeadings 条目；含空文本标题的占位条目）。 */
+interface AllocatedHeading {
+  level: number;
+  text: string;
+  id: string;
+  /** 标题行 1 基行号（与 hast node.position.start.line 同基准，渲染侧查表键） */
+  line: number;
+}
+
+/**
+ * heading id 分配单一纯函数源：逐行扫描（createHelpLineScanner 围栏/缩进口径）
+ * 按文档序对全部层级标题分配去重 id（allocHeadingId，同名依次追加 -1/-2…），
+ * 空文本标题同样占一个去重槽位（与渲染管线序列一致）。无共享可变状态、每次
+ * 调用内部自建 counts——重复调用幂等，StrictMode/并发渲染双跑不产生漂移。
+ *
+ * 消费方：
+ * - extractHeadings（→ extractTocHeadings / sliceSections）：TOC/搜索锚点 id；
+ * - allocHeadingIdByLine（→ index.tsx 渲染管线）：渲染组件按标题源行号查表取
+ *   id、渲染期零分配副作用——此前渲染侧在 useState 惰性初始化器里写共享
+ *   slugCounts 计数表，dev StrictMode 对初始化器双调用使重复标题计数翻倍，
+ *   DOM id 序列与提取侧错位、TOC/页内锚点失靶（code-review item 4eecebfb3d14）；
+ *   查表后任何挂载次数/渲染轮次下两侧序列恒一致。
+ */
+function allocHeadings(content: string): AllocatedHeading[] {
+  const counts = new Map<string, number>();
+  const out: AllocatedHeading[] = [];
+  const scanLine = createHelpLineScanner();
+  const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const { inFence, heading } = scanLine(lines[i]);
+    if (inFence || !heading) continue;
+    const id = allocHeadingId(counts, githubSlug(heading.text));
+    out.push({ level: heading.level, text: heading.text, id, line: i + 1 });
+  }
+  return out;
+}
+
+/** 渲染管线查表：1 基行号 → 已分配 heading id（与 extractTocHeadings 同一分配源）。 */
+export function allocHeadingIdByLine(content: string): Map<number, string> {
+  const byLine = new Map<number, string>();
+  for (const h of allocHeadings(content)) byLine.set(h.line, h.id);
+  return byLine;
+}
+
 /**
  * 提取 markdown 全部 ATX 标题（#–######）并按渲染管线同款规则分配去重 id。
  *
  * 与渲染一致性要点：
  * - 围栏代码块（```/~~~）内的 `#` 行不参与（渲染管线同样把代码块排除在标题外；
  *   围栏开合判定经 createHelpLineScanner 单一函数，CommonMark 口径）；
- * - slug 去重计数覆盖**全部层级**标题（渲染时 h1–h6 共享同一 counts Map，
- *   只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带 -1 后缀）；
+ * - slug 去重计数覆盖**全部层级**标题（h1–h6 共享同一去重序列，渲染侧查表
+ *   消费同一分配源；只提取 h2/h3 也会错位——同名 h2 与 h4 相邻时渲染 id 带
+ *   -1 后缀）；
  * - 缩进 4 空格以上的 `#` 行是代码块内容，不参与；
  * - 空文本标题（纯符号/纯图片剥离后为空串）不进返回列表，但仍计入去重序列
  *   （d7c2fab31f52）——渲染管线对空文本标题同样分配 id（nodeText 为空串 →
@@ -155,18 +200,11 @@ export function createHelpLineScanner(): (rawLine: string) => HelpLineScan {
  *   index.tsx sliceSections「空标题不作分界」的收录序对应。
  */
 export function extractHeadings(content: string): HelpHeading[] {
-  const counts = new Map<string, number>();
-  const out: HelpHeading[] = [];
-  const scanLine = createHelpLineScanner();
-  for (const rawLine of content.split('\n')) {
-    const { inFence, heading } = scanLine(rawLine);
-    if (inFence || !heading) continue;
-    const id = allocHeadingId(counts, githubSlug(heading.text));
-    // 空文本标题：id 已计数（与渲染管线序列一致），仅不进返回列表
-    if (!heading.text) continue;
-    out.push({ level: heading.level, text: heading.text, id });
-  }
-  return out;
+  // 分配单源 allocHeadings：空文本标题已占去重槽位，此处仅按收录口径过滤
+  // （输出与此前本地扫描逐字节一致：同一 scanner、同一分配序）
+  return allocHeadings(content)
+    .filter((h) => !!h.text)
+    .map(({ level, text, id }) => ({ level, text, id }));
 }
 
 /** TOC 可见小节：仅 h2/h3（3.1 覆盖要求）。 */
