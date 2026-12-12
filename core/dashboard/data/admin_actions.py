@@ -2775,7 +2775,14 @@ def _env_exemption_candidates(project_root, spec: str, disposition_id) -> list:
         # 不含 blocked-env，不能用之作过滤，会整类漏授）。
         if sc.get("status") in ("pass", "passed"):
             continue
-        sid = str(sc.get("scenario_id") or sc.get("id") or "").strip()
+        # sid 口径对齐 state_machine.scenario_fail_signature（code-review
+        # item 10c490de9daa）：仅 scenario_id is None 才回退 id——数字 id
+        # 0/False 属合法 falsy 值，or 链会把它吞掉，写入的豁免键与校验键
+        # id 粒度漂移、匹配恒落空。
+        raw_sid = sc.get("scenario_id")
+        if raw_sid is None:
+            raw_sid = sc.get("id")
+        sid = (str(raw_sid) if raw_sid is not None else "").strip()
         if not sid:
             continue
         out.append({
