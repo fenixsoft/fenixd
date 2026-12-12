@@ -1393,6 +1393,15 @@ class LivenessSupervisor:
                         # （同 result_gate.py 的「转录损坏不抛异常」防御口径）。
                         msg = entry.get("message")
                         content = msg.get("content") if isinstance(msg, dict) else None
+                        # content 形态不受 fenixd 控制（来自 claude CLI 外部
+                        # stdout 流），不可迭代标量真值（int/float/bool 等）
+                        # 令 `content or []` 短路失效，for 迭代抛 TypeError
+                        # 沿监督循环逸出、被误归因为 run thread crashed 而
+                        # 误杀健康 run（同下 task_id 判型降级口径）——非
+                        # list/tuple 容器一律按无 content 处理，只跳过该事件
+                        # 的 tool_use 统计，不影响其余统计。
+                        if not isinstance(content, (list, tuple)):
+                            content = None
                         for block in content or []:
                             if not isinstance(block, dict):
                                 continue
