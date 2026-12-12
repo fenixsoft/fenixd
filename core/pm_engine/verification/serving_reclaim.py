@@ -524,7 +524,18 @@ def reclaim_verify_serving(
             "reclaim_failed": reclaim_failed,
         }
     for entry in dir_entries:
-        if not entry.is_dir():
+        # code-review item 77850f58b01a：逐条目 is_dir() 探测与 iterdir 守卫
+        # 同口径纳入 OSError 捕获——pathlib 的 is_dir 只吞 ENOENT/ENOTDIR 等
+        # 存在性 errno，单条目权限收紧（EACCES）/挂载抖动（EIO）会上抛中断
+        # 整轮回收（调用方 catch-all 只记 error，余项零记账）。无法判定条目
+        # 类型时按「无法判定归属」fail-safe 保留并继续余项，与
+        # parse_spec_from_worktree_name 返回 None 的处置对齐。
+        try:
+            entry_is_dir = entry.is_dir()
+        except OSError:
+            kept.append(entry.name)
+            continue
+        if not entry_is_dir:
             continue
         spec_name = parse_spec_from_worktree_name(entry.name, project_root)
         if spec_name is None:
@@ -577,7 +588,16 @@ def reclaim_verify_serving(
             "reclaim_failed": reclaim_failed,
         }
     for file_entry in file_entries:
-        if not file_entry.is_file():
+        # code-review item 77850f58b01a：与目录维度同口径，逐条目 is_file()
+        # 探测纳入 OSError 捕获；无法判定条目类型按 fail-safe 保留方向记账
+        # 并继续余项（若实为目录，目录段已按其全集记账，多记一次 kept 属
+        # 保守方向的观测冗余，不产生删除风险）。
+        try:
+            entry_is_file = file_entry.is_file()
+        except OSError:
+            kept.append(file_entry.name)
+            continue
+        if not entry_is_file:
             continue
         name = file_entry.name
         # 顶层状态文件一律保留（不进任何观测集合：kept 完备范围为
