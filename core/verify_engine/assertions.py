@@ -331,6 +331,30 @@ class AssertionRunner:
                 )
                 continue
             a_type = assertion.get("type", "")
+            if not isinstance(a_type, str):
+                # type 字段非字符串哨兵（code-review item 1d0bf1af5d4a）：
+                # planner 畸形产出 type 为 list/dict 等不可哈希容器时，下方
+                # ASSERTIONS_REQUIRING_SELECTOR 的集合成员检测要求可哈希，
+                # 直接抛 TypeError 且位于 try 之外穿透 run() 整体，web_runner
+                # 的入口兜底把整批断言塌缩为单条「断言执行入口异常」，已
+                # 收口的部分定位全部丢失。与上方非 dict 条目守卫（code-review
+                # item dce263839d91）堵的是同类畸形条目逃逸面，该守卫只拦
+                # 非 dict，未拦 type 为容器的 dict 条目；按「未知断言类型」
+                # 同款结构化失败确定性收场本条断言。
+                results.append(
+                    {
+                        "type": a_type,
+                        "layer": 0,
+                        "selector": assertion.get("selector", ""),
+                        "label": assertion.get("label", ""),
+                        "pass": False,
+                        "error": (
+                            f"断言条目非法: type 须为字符串，"
+                            f"实际 {type(a_type).__name__}"
+                        ),
+                    }
+                )
+                continue
             handler_name = f"_assert_{a_type}"
             handler = getattr(self, handler_name, None)
             if handler:
@@ -2093,6 +2117,39 @@ class AssertionRunner:
                 "axis": axis,
                 "pass": False,
                 "error": f"元素求值返回形态非法（{type(bad_entry).__name__}），无法读取对齐信息",
+            }
+
+        missing_key_entry = next(
+            (
+                p
+                for p in positions
+                if any(key not in p for key in ("width", "height", axis))
+            ),
+            None,
+        )
+        if missing_key_entry is not None:
+            # 比照 no_overflow / in_viewport 的取键兜底口径（code-review
+            # item f6a6760f90a3）：求值 JS 演化出缺键 dict 时，不让下方
+            # visible_positions 推导的 p["width"]/p["height"] 与 values 的
+            # p[axis] 直接取键抛 KeyError 落 run() 泛化兜底被包成无语义
+            # 「断言执行异常」，按元素求值返回缺键显式失败保留 selector
+            # 定位上下文（code-review item a9f98b3a592c，同批守卫改造中
+            # alignment 的遗漏处）。
+            missing_keys = [
+                key
+                for key in ("width", "height", axis)
+                if key not in missing_key_entry
+            ]
+            return {
+                "type": "alignment",
+                "layer": 4,
+                "selector": selector,
+                "axis": axis,
+                "pass": False,
+                "error": (
+                    f"元素求值返回缺键（missing: {missing_keys}），"
+                    f"无法读取对齐信息（selector: {selector}）"
+                ),
             }
 
         # 零尺寸（display:none / 隐藏）元素的坐标不代表可视布局：剔除后仅

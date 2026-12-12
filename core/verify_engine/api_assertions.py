@@ -20,6 +20,7 @@ jsonschema 缺失时 json_schema 断言在验收期报错打回）。
 
 import asyncio
 import json
+import math
 import re
 from typing import Any
 
@@ -667,7 +668,12 @@ class ApiAssertionRunner:
         else:
             try:
                 minimum = int(raw_min)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                # ±inf 是 YAML 合法浮点（.inf）但在 int() 边界抛 OverflowError
+                # 而非 ValueError，漏收则穿出本函数被 run() 包成笼统「断言执行
+                # 异常」、min/events 定向证据一并丢失（code-review item
+                # a00dd1bd98f2；OverflowError 同口径见 linux.py 的
+                # 4d631e6c6be2 家族收口）
                 minimum = None
             else:
                 # 非整数值 float（如 2.5）显式拦下：int() 会静默向下截断、
@@ -701,10 +707,11 @@ class ApiAssertionRunner:
                     f"sse_event_count 的 min 须为正整数（事件数下限；min=0 恒真、"
                     f"零事件断言不支持）: {raw_min!r}"
                 )
-            elif isinstance(raw_min, float):
+            elif isinstance(raw_min, float) and math.isfinite(raw_min):
                 # 非整数值 float 的定向归因（口径对齐 _assert_latency_under
                 # 的 float 分支）：文案点明截断放宽语义，作者可定位书写
-                # 形态问题（code-review item 5a648e6421f1）
+                # 形态问题（code-review item 5a648e6421f1）；±inf 非有限值
+                # 无截断语义，落「非数字」分支定向归因（a00dd1bd98f2）
                 result["error"] = (
                     "sse_event_count 的 min 须为正整数（事件数下限），"
                     f"非整数值浮点会被 int() 截断放宽下限: {raw_min!r}"
@@ -1484,7 +1491,12 @@ class ApiAssertionRunner:
         else:
             try:
                 limit = int(expected)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                # ±inf 是 YAML 合法浮点（.inf）但在 int() 边界抛 OverflowError
+                # 而非 ValueError，漏收则穿出本函数被 run() 包成笼统「断言执行
+                # 异常」、expected/actual 定向证据一并丢失（code-review item
+                # 00e95c01b3f9；OverflowError 同口径见 linux.py 的
+                # 4d631e6c6be2 家族收口）
                 limit = None
             else:
                 # 非整数值 float（如 100.5）显式拦下：int() 会静默向下截断、
@@ -1525,10 +1537,11 @@ class ApiAssertionRunner:
                 result["error"] = (
                     f"latency_under 的 expected 须为正整数毫秒（延迟上限）: {expected!r}"
                 )
-            elif isinstance(expected, float):
+            elif isinstance(expected, float) and math.isfinite(expected):
                 # 非整数值 float 的定向归因（口径对照下方「非数字」分支的
                 # fail-closed 结构）：文案点明截断放宽语义，作者可定位书写形态
-                # 问题（code-review item b043b129be2c）
+                # 问题（code-review item b043b129be2c）；±inf 非有限值无截断
+                # 语义，落「非数字」分支定向归因（00e95c01b3f9）
                 result["error"] = (
                     "latency_under 的 expected 须为整数毫秒（延迟上限），"
                     f"非整数值浮点会被 int() 截断放宽上限: {expected!r}"
