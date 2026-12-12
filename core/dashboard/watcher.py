@@ -269,6 +269,17 @@ class FileWatcher:
     def scan_once(self):
         projects = self.projects_fn()
         for proj in projects:
+            if not isinstance(proj, dict):
+                # 条目形态异常（如字符串/None）：记节流告警后只跳过该条目，
+                # 不让 AttributeError 逃出循环拖垮本轮剩余项目扫描与 stale
+                # 清退（与下方异常分支的 isinstance 防御同口径；键不在 live
+                # 路径集、当轮被 _prune_stale_caches 清退，每轮留痕一条，属
+                # 配置形态异常持续可见，同下方 key 退化记账的既有预期）。
+                self._warn_throttled(
+                    self._proj_scan_warn, repr(proj),
+                    "dashboard watcher 跳过非 dict 项目条目: %r", proj,
+                )
+                continue
             if not proj.get("exists"):
                 continue
             try:
@@ -308,7 +319,9 @@ class FileWatcher:
         """
         live = set()
         for p in projects:
-            if not p.get("path"):
+            # 非 dict 条目同下方异常 path 口径：跳过出 live 集（视同失效项，
+            # 缓存照常清退），不让 AttributeError 逃出 scan_once 中断整轮清退
+            if not isinstance(p, dict) or not p.get("path"):
                 continue
             try:
                 live.add(Path(p["path"]).as_posix())
