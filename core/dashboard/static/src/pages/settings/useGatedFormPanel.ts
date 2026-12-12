@@ -59,6 +59,85 @@ export const toBackfillKeyValues = (values: unknown): Record<string, unknown> =>
   return out;
 };
 
+// 回填门控 effect 主体单源助手（code-review item a43df8cb2314）：useGatedFormPanel
+// 与 settingsSection 家族共用回填 hook useSectionBackfill 的回填 effect 此前
+// 各持一份逐行同构手抄副本（仅 onBackfill 可选回调差异），任一侧修补重试/
+// 告警语义时另一侧易漏改——「两条回填链键序列化口径分叉」（见上方
+// toBackfillKeyValues 注记自证）即同族事故先例。收敛后「解析+键序列化+比较
+// +setFieldsValue（或 onBackfill 定制写入）+ref 记账+两处 warning 兜底」全链
+// 单源；两 hook 对外 API 不变，useSectionBackfill 不传 onBackfill（缺省直接
+// setFieldsValue，见其文件头互指注记）。
+// 回填失败 warning 经 App.useApp() 取上下文实例（code-review item
+// 4afc8dbb7bd0）：静态 message 不经过 App/ConfigProvider 上下文（antd v5 会
+// 提示 Static function can not consume context），与设置页壳及其余面板统一
+// 口径。
+export function useBackfillGate<TValues>(
+  form: FormInstance<TValues>,
+  buildValues: () => TValues,
+  backfillDeps: readonly unknown[],
+  onBackfill?: (next: TValues, apply: () => void) => void,
+) {
+  const { message } = App.useApp();
+  const intl = useIntl();
+  // 回填门控（各面板原 5be7cabc4d91 / 5d6582ba9951 / 0a2bd3f20fcd /
+  // 9f98edec21fa / 241f4f2d452a / cbec8303669f 同族条目）：无条件
+  // setFieldsValue 会在保存往返、「同步用户级设置」或其它面板保存触发的父级
+  // setConfig 时，用外部值覆盖用户在请求在飞期间继续输入、尚未保存的内容。
+  // 对 buildValues 产物做序列化比较，只在内容真变化时回填。
+  const lastBackfillRef = useRef('');
+  useEffect(() => {
+    // 回填异常兜底（code-review item 83842c2b2344）：buildValues、键序列化、
+    // onBackfill 前置逻辑、apply 或缺省 setFieldsValue 抛异常时不再穿透 effect
+    // （React 对 render/effect 阶段逃逸的异常会卸载整棵组件树，设置页白屏），
+    // 降级为 warning 提示；catch 后直接 return、key 不落 lastBackfillRef，沿用
+    // 下方「ref 记账移到回填成功之后」的重试语义——依赖下次变化时同样的配置
+    // 内容仍会重试回填，表单停留在旧值而非整页卸载。
+    let next: TValues;
+    let key: string;
+    try {
+      next = buildValues();
+      // 键经归一副本序列化（code-review item f112a7c0c231，见上方
+      // toBackfillKeyValues 注记），与求值时刻的墙钟日期无关；回填仍写原 next
+      key = JSON.stringify(toBackfillKeyValues(next));
+    } catch (error) {
+      // toast 口径与下方回填写入失败同族（message 经 App.useApp() 取上下文，
+      // 见上方助手注记），避免退化为无声失败
+      message.warning(
+        intl.formatMessage(
+          { id: 'settings.gatedForm.backfillFailed' },
+          { msg: error instanceof Error ? error.message : String(error) },
+        ),
+      );
+      return;
+    }
+    if (key === lastBackfillRef.current) return;
+    try {
+      if (onBackfill) {
+        onBackfill(next, () => form.setFieldsValue(next));
+      } else {
+        form.setFieldsValue(next);
+      }
+    } catch (error) {
+      // toast 实例经 App.useApp() 取上下文（口径见上方助手注记），与
+      // useGatedFormPanel.handleSave 的失败反馈同族，避免退化为无声失败
+      message.warning(
+        intl.formatMessage(
+          { id: 'settings.gatedForm.backfillFailed' },
+          { msg: error instanceof Error ? error.message : String(error) },
+        ),
+      );
+      return;
+    }
+    // ref 记账移到回填成功之后（code-review item 51e106646c29）：onBackfill
+    // 的 apply 前置清理（如 LlmProviderPanel 健康徽标缓存清理）或 setFieldsValue
+    // 抛异常时 effect 中断、key 不落 ref，同样的配置内容在依赖下次变化时仍会
+    // 重试回填；先写 ref 会把失败的那次变更因 key 相等永久跳过，表单停留旧值。
+    lastBackfillRef.current = key;
+    // 依赖由调用方按面板订阅的 config 段传入（长度逐面板恒定）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...backfillDeps, form]);
+}
+
 export interface GatedFormPanelOptions<TValues> {
   /** 面板 <Form> 的实例（Form.useForm 产物） */
   form: FormInstance<TValues>;
@@ -131,63 +210,11 @@ export function useGatedFormPanel<TValues>(options: GatedFormPanelOptions<TValue
     }
   });
 
-  // 回填门控（各面板原 5be7cabc4d91 / 5d6582ba9951 / 0a2bd3f20fcd /
-  // 9f98edec21fa / 241f4f2d452a / cbec8303669f 同族条目）：无条件
-  // setFieldsValue 会在保存往返、「同步用户级设置」或其它面板保存触发的父级
-  // setConfig 时，用外部值覆盖用户在请求在飞期间继续输入、尚未保存的内容。
-  // 对 buildValues 产物做序列化比较，只在内容真变化时回填。
-  const lastBackfillRef = useRef('');
-  useEffect(() => {
-    // 回填异常兜底（code-review item 83842c2b2344）：buildValues、键序列化、
-    // onBackfill 前置逻辑、apply 或缺省 setFieldsValue 抛异常时不再穿透 effect
-    // （React 对 render/effect 阶段逃逸的异常会卸载整棵组件树，设置页白屏），
-    // 降级为 warning 提示；catch 后直接 return、key 不落 lastBackfillRef，沿用
-    // 下方「ref 记账移到回填成功之后」的重试语义——依赖下次变化时同样的配置
-    // 内容仍会重试回填，表单停留在旧值而非整页卸载。
-    let next: TValues;
-    let key: string;
-    try {
-      next = buildValues();
-      // 键经归一副本序列化（code-review item f112a7c0c231，见助手注释），
-      // 与求值时刻的墙钟日期无关；回填仍写原 next
-      key = JSON.stringify(toBackfillKeyValues(next));
-    } catch (error) {
-      // toast 口径与下方回填写入失败同族（message 经 App.useApp() 取上下文，
-      // 见上方 message 注释），避免退化为无声失败
-      message.warning(
-        intl.formatMessage(
-          { id: 'settings.gatedForm.backfillFailed' },
-          { msg: error instanceof Error ? error.message : String(error) },
-        ),
-      );
-      return;
-    }
-    if (key === lastBackfillRef.current) return;
-    try {
-      if (onBackfill) {
-        onBackfill(next, () => form.setFieldsValue(next));
-      } else {
-        form.setFieldsValue(next);
-      }
-    } catch (error) {
-      // toast 实例经 App.useApp() 取上下文（口径见上方 message 注释），与
-      // handleSave 的失败反馈同族，避免退化为无声失败
-      message.warning(
-        intl.formatMessage(
-          { id: 'settings.gatedForm.backfillFailed' },
-          { msg: error instanceof Error ? error.message : String(error) },
-        ),
-      );
-      return;
-    }
-    // ref 记账移到回填成功之后（code-review item 51e106646c29）：onBackfill
-    // 的 apply 前置清理（如 LlmProviderPanel 健康徽标缓存清理）或 setFieldsValue
-    // 抛异常时 effect 中断、key 不落 ref，同样的配置内容在依赖下次变化时仍会
-    // 重试回填；先写 ref 会把失败的那次变更因 key 相等永久跳过，表单停留旧值。
-    lastBackfillRef.current = key;
-    // 依赖由调用方按面板订阅的 config 段传入（长度逐面板恒定）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...backfillDeps, form]);
+  // 回填门控（解析+键序列化+比较+setFieldsValue/onBackfill 定制写入+ref 记账
+  // +两处 warning 兜底）流程主体单源收敛进 useBackfillGate（code-review item
+  // a43df8cb2314，实现与全链语义注记见上方助手）：本 hook 传 onBackfill 可选
+  // 回调（缺省直接 setFieldsValue），效果与原内联 effect 逐点等价。
+  useBackfillGate(form, buildValues, backfillDeps, onBackfill);
 
   const handleSave = async () => {
     if (savingRef.current) return;

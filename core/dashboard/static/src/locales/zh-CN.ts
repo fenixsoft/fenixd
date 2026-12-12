@@ -1592,6 +1592,7 @@ const zhCN = {
   'settings.quality.rules.batchSize': '须为 1–1000 的整数',
   'settings.quality.rules.severity': '须为 critical/major/minor/info',
   'settings.quality.rules.minorCadence': '须为 1–90 的整数（天）',
+  'settings.quality.rules.runAt': '须为合法 HH:mm 时点',
   'settings.quality.installFailed': '安装失败：{msg}',
   'settings.quality.installNpmFailed': 'npm 安装未成功',
   'settings.quality.installSuccess': 'open-code-review 安装成功：{version}',

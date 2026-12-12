@@ -9,13 +9,15 @@
 // （item 83842c2b2344，异常穿透 effect 会卸载整棵设置页树白屏）。同一类防护
 // 在面板族内出现两条口径，收敛进本 hook 后三面板只保留 buildXxxFormValues
 // 映射，序列化比较、异常兜底与 ref 记账时序全部单源。
-// 文案复用 useGatedFormPanel 的 settings.gatedForm.backfillFailed 消息 id，
-// 不新增词条。
-import { App } from 'antd';
+// 回填 effect 流程主体（解析+键序列化+比较+setFieldsValue+ref 记账+两处
+// warning 兜底）进一步与 useGatedFormPanel 收敛为共用内部助手 useBackfillGate
+// （code-review item a43df8cb2314，实现与全链语义注记见 useGatedFormPanel.ts），
+// 本 hook 不传 onBackfill——缺省直接 setFieldsValue，与三面板原手抄语义逐点
+// 等价；文案复用 useGatedFormPanel 的 settings.gatedForm.backfillFailed 消息
+// id（warning 由助手内部发出），不新增词条。
 import type { FormInstance } from 'antd';
-import { useIntl } from '@umijs/max';
-import { useEffect, useRef, useState } from 'react';
-import { toBackfillKeyValues } from './useGatedFormPanel';
+import { useState } from 'react';
+import { useBackfillGate } from './useGatedFormPanel';
 
 /**
  * 回填门控（含异常兜底）+ 首帧 initialValues，供 settingsSection 家族面板使用。
@@ -32,11 +34,6 @@ export function useSectionBackfill<TValues>(
   buildValues: () => TValues,
   backfillDeps: readonly unknown[],
 ) {
-  // 回填失败 warning 经 App.useApp() 取上下文实例（与 useGatedFormPanel
-  // item 4afc8dbb7bd0 同口径）：静态 message 不经过 App/ConfigProvider 上下文
-  const { message } = App.useApp();
-  const intl = useIntl();
-
   // 首帧初值与回填共用 buildValues 单源，useState 惰性初始化（传函数引用，
   // 非调用结果）让 buildValues 仅首帧执行一次。
   // 首帧初始化异常兜底（对齐 useGatedFormPanel item fb5ffaf7ba2a）：惰性初始
@@ -52,48 +49,13 @@ export function useSectionBackfill<TValues>(
     }
   });
 
-  // 回填门控（三面板原手抄 cbec8303669f 同族语义 + useGatedFormPanel item
-  // 83842c2b2344 兜底）：无条件 setFieldsValue 会在保存往返或父级 setConfig
-  // 刷新 config 时覆盖用户尚未保存的输入；对回填产物做序列化比较，只在内容
-  // 真变化时回填。buildValues、键序列化或 setFieldsValue 抛异常时降级 warning
-  // 提示、不穿透 effect；catch 后直接 return、key 不落 lastBackfillRef——沿用
-  // 「ref 记账移到回填成功之后」的重试语义（item 51e106646c29），同样的配置
-  // 内容依赖下次变化仍会重试回填。
-  const lastBackfillRef = useRef('');
-  useEffect(() => {
-    let next: TValues;
-    let key: string;
-    try {
-      next = buildValues();
-      // 键经归一副本序列化（useGatedFormPanel item f112a7c0c231 单源复用），
-      // 与求值时刻的墙钟日期无关；对三面板现值域（原始值/数组）与原裸
-      // JSON.stringify 逐字节等价，接入 TimePicker 等 dayjs 值时无需再各自补齐
-      key = JSON.stringify(toBackfillKeyValues(next));
-    } catch (error) {
-      message.warning(
-        intl.formatMessage(
-          { id: 'settings.gatedForm.backfillFailed' },
-          { msg: error instanceof Error ? error.message : String(error) },
-        ),
-      );
-      return;
-    }
-    if (key === lastBackfillRef.current) return;
-    try {
-      form.setFieldsValue(next);
-    } catch (error) {
-      message.warning(
-        intl.formatMessage(
-          { id: 'settings.gatedForm.backfillFailed' },
-          { msg: error instanceof Error ? error.message : String(error) },
-        ),
-      );
-      return;
-    }
-    lastBackfillRef.current = key;
-    // 依赖由调用方按面板订阅的 config 段传入（长度逐面板恒定）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...backfillDeps, form]);
+  // 回填门控 effect 主体由 useBackfillGate 单源承载（见文件头互指注记与
+  // useGatedFormPanel.ts 助手注记）：键序列化沿用 f112a7c0c231 归一单源（对
+  // 三面板现值域与原裸 JSON.stringify 逐字节等价）、两处 warning 兜底
+  // （83842c2b2344）与「ref 记账移到回填成功之后」的重试语义（51e106646c29）
+  // 不再与本 hook 各持一份手抄副本；依赖清单（form 由助手自动追加）与三面板
+  // 原实现一致。
+  useBackfillGate(form, buildValues, backfillDeps);
 
   return { initialValues };
 }

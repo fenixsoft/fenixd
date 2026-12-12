@@ -625,6 +625,13 @@ export default function RegressionTab({ project, active }: RegressionTabProps) {
     // 读取错误消息不跨项目滞留（985a9797f8b1，口径同 QualityTab 653 行）：
     // 否则新项目首载请求在飞窗口内会闪现上一项目的失败错误条
     setResultReadError(null);
+    // 轮询止损标记同族错误态不跨项目滞留（985a9797f8b1 同族口径）：否则上一
+    // 项目轮询止损后切到新项目并触发回归，受理窗口（awaitingStart 置位）内
+    // pollFailBanner 命中 (running||awaitingStart)&&pollFailed 先渲染上一项目
+    // 的「轮询失败」痕迹，等待窗口轮询也被 pollFailed 哨拦停——需等
+    // handleTrigger/handleTriggerIssues 末尾 loadResult 成功清标记才随依赖
+    // 重挂载。切换前在飞响应重新置位由上方 seqRef 自增守卫兜底
+    setPollFailed(false);
   }, [project]);
 
   // active 门控：进入分面加载，离开分面停止轮询（未选中零请求）

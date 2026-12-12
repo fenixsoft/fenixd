@@ -2,6 +2,7 @@
 import { useIntl } from '@umijs/max';
 import { Alert, App, Button, Card, Descriptions, Form, InputNumber, Select, Switch, TimePicker, Typography } from 'antd';
 import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConfigData } from '@/services/dashboard';
 import { autodraftRegression, getOcrStatus, getRegressionConfig, installOcr } from '@/services/dashboard';
@@ -142,6 +143,16 @@ const minorCadenceRule = (t: TranslateFn): Rule => ({
       : Promise.reject(new Error(t('settings.quality.rules.minorCadence'))),
 });
 
+// code-review item 72ff7b80044d：run_at 兜底校验——TimePicker 值为 Invalid
+// Date（回填兜底失效等异常路径）时 buildPayload 的 format('HH:mm') 会把
+// "Invalid Date" 串写回 admin.code_review.run_at，保存前在此拦截
+const runAtRule = (t: TranslateFn): Rule => ({
+  validator: (_: unknown, v: Dayjs | undefined | null) =>
+    v != null && v.isValid()
+      ? Promise.resolve()
+      : Promise.reject(new Error(t('settings.quality.rules.runAt'))),
+});
+
 // 表单值的单一构建来源（code-review item 5ba46a1b4d6c，同族 ParallelSettingsPanel
 // item 3f4e251a395c / ApprovalModePanel item 3f618ddb51cb 口径）：字段映射旧实现
 // 只写在回填 effect 一处，<Form> 未传 initialValues——控件首帧空显（InputNumber
@@ -181,7 +192,13 @@ const buildFormValues = (config: ConfigData) => {
       config.code_review?.stall_alert_minutes ?? QUALITY_DEFAULTS.stallAlertMinutes,
     // add-code-review-run-at：触发时点（admin.code_review.run_at）回显生效值
     //（后端 get_code_review_config 缺省回退自省 run_at 后恒有值）
-    code_review_run_at: dayjs(config.code_review?.run_at ?? QUALITY_DEFAULTS.runAt, 'HH:mm'),
+    // code-review item 72ff7b80044d：脏 run_at（手工编辑损坏的 config）双参
+    // 解析产出 Invalid Date，TimePicker 显空且保存时 format('HH:mm') 会把
+    // "Invalid Date" 串写回配置、下轮回填继续 Invalid Date 自续坏数据——
+    // isValid() 判定非法回退缺省
+    code_review_run_at: dayjs(config.code_review?.run_at ?? '', 'HH:mm').isValid()
+      ? dayjs(config.code_review?.run_at ?? QUALITY_DEFAULTS.runAt, 'HH:mm')
+      : dayjs(QUALITY_DEFAULTS.runAt, 'HH:mm'),
     // add-test-regression-tab：周期性全量回归开关（admin.regression.enabled）
     // 缺省 false；分面只读展示 + 手动触发，配置归设置页「质量」页签
     regression_enabled: config.regression?.enabled === true,
@@ -813,6 +830,7 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
               与 SelfReviewPanel run_at 同形态：TimePicker HH:mm。 */}
           <Form.Item
             name="code_review_run_at"
+            rules={[runAtRule(t)]}
             label={
               <>
                 {t('settings.quality.runAt.label')}

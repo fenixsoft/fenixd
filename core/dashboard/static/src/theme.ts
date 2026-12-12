@@ -4,8 +4,8 @@
 // web 主面板，宿主设计语言 = DeepSeek Harness web 浅色主题。本文件把 dsh 的
 // alias token 表（@deepseek-ai/dsh-client-ui-theme 0.2.0-rc.2 注入的 --dsw-*
 // CSS 变量）翻译为 antd v6 ThemeConfig，供 app.tsx rootContainer 的
-// ConfigProvider 消费；ProLayout 侧色（defaultSettings.colorPrimary）与本表
-// 保持同值。
+// ConfigProvider 消费；ProLayout 侧色（defaultSettings.colorPrimary）单源
+// import 本表 DSH_PRIMARY，不再手工对值（config/defaultSettings.ts）。
 //
 // 出处（DESIGN.md「宿主对齐基线」条款同源）：dsh-client-ui-theme lib/client.js
 // alias 定义 + dsh-client-ui-primitives 基元 CSS（Button/Input/Switch/Tag/

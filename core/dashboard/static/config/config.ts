@@ -52,9 +52,13 @@ export const FIRST_FRAME_THEME_SCRIPT = `
  * → 写/清 umi locale 插件内建持久化键 `umi_locale`，应用 bootstrap 时
  * getLocale() 首帧即取到正确语言，无「先中文后英文」闪变。
  *
- * **与 src/utils/localePreference.ts 同构并注释互指**（design.md D2 纪律）：
- *   1. 读 localStorage 键 `fenix.locale`，非法值归一 `system`；
- *   2. 显式档（zh-CN/en-US）写 `umi_locale`；
+ * **与 src/utils/localePreference.ts 同构并注释互指**（design.md D2 纪律 +
+ * i18n 宿主跟随轮）——解析规则逐条对齐：
+ *   1. 嵌入态（embed=1）先看 URL `locale` 参数（值域白名单 zh-CN|en-US，
+ *      宿主档首帧即落键——深链 embed=1&locale=en-US 不再「先本地偏好后宿主
+ *      档」闪变；与 FIRST_FRAME_THEME_SCRIPT 的 embed theme 分支对称）；
+ *   2. 宿主未注入（无参数/非法值/独立访问）读 localStorage 键 `fenix.locale`，
+ *      非法值归一 `system`；显式档（zh-CN/en-US）写 `umi_locale`；
  *   3. `system` 档先清 `umi_locale`（清键走浏览器判定）——但 umi
  *      baseNavigator 只对 navigator.language **原样匹配**（en-GB/ja 等值域外
  *      locale 不在目录列表，getIntl 对未知 locale 回退 default zh-CN messages，
@@ -71,21 +75,29 @@ export const FIRST_FRAME_THEME_SCRIPT = `
 export const FIRST_FRAME_LOCALE_SCRIPT = `
 (function () {
   try {
-    var pref = null;
-    try { pref = window.localStorage.getItem('fenix.locale'); } catch (e) { pref = null; }
-    if (pref !== 'zh-CN' && pref !== 'en-US' && pref !== 'system') pref = 'system';
-    if (pref === 'system') {
-      try { window.localStorage.removeItem('umi_locale'); } catch (e) {}
-      var langs = (navigator.languages && navigator.languages.length > 0) ? navigator.languages : (navigator.language ? [navigator.language] : []);
-      var target = 'zh-CN';
-      for (var i = 0; i < langs.length; i++) {
-        if (/^zh/i.test(langs[i])) { target = 'zh-CN'; break; }
-        if (/^en/i.test(langs[i])) { target = 'en-US'; break; }
-      }
-      try { window.localStorage.setItem('umi_locale', target); } catch (e) {}
-    } else {
-      try { window.localStorage.setItem('umi_locale', pref); } catch (e) {}
+    var q = new URLSearchParams(window.location.search);
+    var target = null;
+    if (q.get('embed') === '1') {
+      var l = q.get('locale');
+      if (l === 'zh-CN' || l === 'en-US') target = l;
     }
+    if (!target) {
+      var pref = null;
+      try { pref = window.localStorage.getItem('fenix.locale'); } catch (e) { pref = null; }
+      if (pref !== 'zh-CN' && pref !== 'en-US' && pref !== 'system') pref = 'system';
+      if (pref === 'system') {
+        try { window.localStorage.removeItem('umi_locale'); } catch (e) {}
+        var langs = (navigator.languages && navigator.languages.length > 0) ? navigator.languages : (navigator.language ? [navigator.language] : []);
+        target = 'zh-CN';
+        for (var i = 0; i < langs.length; i++) {
+          if (/^zh/i.test(langs[i])) { target = 'zh-CN'; break; }
+          if (/^en/i.test(langs[i])) { target = 'en-US'; break; }
+        }
+      } else {
+        target = pref;
+      }
+    }
+    try { window.localStorage.setItem('umi_locale', target); } catch (e) {}
   } catch (e) { /* 解析失败保持 umi 缺省 zh-CN（与无脚本时一致） */
   }
 })();
