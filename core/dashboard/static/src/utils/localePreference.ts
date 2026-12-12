@@ -12,7 +12,9 @@
 // Non-Goals 与主题 matchMedia 监听不同，接受该简化）。
 //
 // **与首帧防闪烁内联脚本同构**（design D2，config/config.ts
-// FIRST_FRAME_LOCALE_SCRIPT）：内联脚本按同一套规则解析——显式档写 umi 内建
+// FIRST_FRAME_LOCALE_SCRIPT）：内联脚本按同一套规则解析——嵌入态（embed=1）
+// 先看 URL locale 参数（白名单 zh-CN/en-US，宿主档首帧即落键防语言闪变，
+// 与主题首帧脚本 embed theme 分支对称）；本地链显式档写 umi 内建
 // `umi_locale` 键；`system` 档先清 `umi_locale`（清键走浏览器判定）再按
 // navigator.languages 逐项扫描取第一个命中前缀归一落键（resolveBrowserLocale
 // 同序同则）。**归一的根因**：umi baseNavigator 只对

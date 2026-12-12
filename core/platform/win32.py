@@ -158,10 +158,20 @@ def _emit_degraded(handler, msg: str) -> None:
 
 
 def _install_console_encoding_safe_emit() -> None:
-    """win32 平台日志输出编码安全：StreamHandler.emit 遇 UnicodeEncodeError
-    （受限控制台编码）时以替换符降级重写，不再以 traceback 形态混入捕获流
-    （等价 ``sys.stderr.reconfigure(errors="replace")`` 的 handler 层形态，
-    不污染进程全局 stderr——design D3）。"""
+    """win32 平台日志输出编码安全：流编码无法无损编码待发消息时以替换符
+    降级写出，不再以 traceback 形态混入捕获流（等价
+    ``sys.stderr.reconfigure(errors="replace")`` 的 handler 层形态，
+    不污染进程全局 stderr——design D3）。
+
+    降级判定在委托前按流编码源头试编码完成，**不依赖异常从
+    StreamHandler.emit 逸出**：其内部以 ``except Exception:
+    self.handleError(record)`` 收口写流异常（Python 3.10 源码核实），
+    UnicodeEncodeError 根本到不了包装层——曾有版本依赖 handleError 向
+    sys.stderr 重写 traceback 时再次抛出才命中（handleError 写出面仅由
+    except OSError 保护，UnicodeEncodeError 可穿透），而 stderr 多为
+    backslashreplace 宽容流从不抛出：handler.stream 是 strict 编码的独立
+    捕获文件等形态下补丁被完全旁路，record 静默丢弃 + traceback 照常混入
+    （code-review item 37409d43d903）。"""
     global _CONSOLE_EMIT_SAFE_INSTALLED
     if sys.platform != "win32":
         return  # Linux 侧 handler 逐位不动
@@ -176,13 +186,32 @@ def _install_console_encoding_safe_emit() -> None:
     original_emit = logging.StreamHandler.emit
 
     def _emit_safe(self, record):
-        try:
-            original_emit(self, record)
-        except UnicodeEncodeError:
+        # 源头试编码先行（见 _install_console_encoding_safe_emit docstring，
+        # code-review item 37409d43d903）：可无损编码才委托 original_emit
+        # （既有写流路径逐位不动）；不可编码则降级先行——traceback 头不再
+        # 先写进共享流。仅 strict 流需判定：宽容 errors 流
+        # （backslashreplace/replace 等）与控制台 UTF-8 全可编码流自身即
+        # 不抛，委托既有路径零行为变化。
+        stream = self.stream
+        enc = getattr(stream, "encoding", None)
+        if enc is not None and getattr(stream, "errors", None) in (None, "strict"):
+            msg = None
             try:
-                _emit_degraded(self, self.format(record))
+                msg = self.format(record)
+                msg.encode(enc)
+            except UnicodeEncodeError:
+                try:
+                    _emit_degraded(
+                        self, msg if msg is not None else self.format(record))
+                except Exception:
+                    self.handleError(record)
+                return
             except Exception:
-                self.handleError(record)
+                # format 非编码异常（formatter 缺陷等）与编码名不可解析
+                # （LookupError）无法本地判定：委托 original_emit，其内部
+                # handleError 保持既有行为（RecursionError 仍由内层透传）。
+                pass
+        original_emit(self, record)
 
     logging.StreamHandler._fenix_console_emit_orig = original_emit
     logging.StreamHandler.emit = _emit_safe

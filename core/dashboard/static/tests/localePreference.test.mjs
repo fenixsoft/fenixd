@@ -9,7 +9,7 @@
 // - en 缺键回退中文（en-US 展开 zhCN 底座后抽查缺失键返回中文文案）
 // - enOverrides 键集 ⊆ zh-CN 键集（防拼写漂移，design D3）
 // - config.ts 首帧防闪烁内联脚本提取执行（脚本与 localePreference.ts 同构，
-//   三输入组合与非法值回退逐项断言）
+//   三输入组合与非法值回退逐项断言；含嵌入态宿主档 embed=1&locale 分支）
 // 运行：cd core/dashboard/static && node --test tests/localePreference.test.mjs
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -180,10 +180,11 @@ async function extractInlineScript() {
 }
 
 /** 注入 window 执行内联脚本，返回 umi_locale 落键结果。 */
-async function runInlineScript({ stored, nav }) {
+async function runInlineScript({ search = '', stored, nav }) {
   const script = await extractInlineScript();
   const store2 = new Map();
   const win = {
+    location: { search },
     localStorage: {
       getItem: (k) => (k === KEY && stored !== undefined ? stored : null),
       setItem: (k, v) => store2.set(k, String(v)),
@@ -216,6 +217,39 @@ test('内联脚本：system 档逐项扫描偏好序（首选值域外、后续�
 test('内联脚本：非法偏好值归一 system 后走浏览器判定（与状态机同构）', async () => {
   assert.equal(await runInlineScript({ stored: 'purple', nav: ['en-US'] }), 'en-US');
   assert.equal(await runInlineScript({ stored: '', nav: ['zh-CN'] }), 'zh-CN');
+});
+
+// ── 内联脚本嵌入态宿主档（i18n 宿主跟随轮：与主题脚本 embed theme 分支对称）──
+
+test('内联脚本：embed=1&locale=zh-CN/en-US 宿主档首帧落键，优先于本地偏好', async () => {
+  assert.equal(
+    await runInlineScript({ search: '?embed=1&locale=en-US', stored: 'zh-CN', nav: ['zh-CN'] }),
+    'en-US',
+    '宿主英文深链首帧即落 en-US（不再先本地 zh 后宿主 en 闪变）',
+  );
+  assert.equal(
+    await runInlineScript({ search: '?embed=1&apiBase=/p&locale=zh-CN', stored: 'en-US', nav: ['en-US'] }),
+    'zh-CN',
+    '宿主中文深链覆盖本地英文偏好（宿主档优先，不读 fenix.locale）',
+  );
+});
+
+test('内联脚本：embed=1 locale 参数非法/缺省回退独立偏好链（embed-mount 缺省语义）', async () => {
+  assert.equal(
+    await runInlineScript({ search: '?embed=1&locale=ja-JP', stored: 'en-US', nav: ['zh-CN'] }),
+    'en-US',
+    '值域外 locale 视为未注入，回退本地显式偏好',
+  );
+  assert.equal(
+    await runInlineScript({ search: '?embed=1', stored: undefined, nav: ['en-GB', 'zh'] }),
+    'en-US',
+    '缺 locale 参数回退本地链 system 档按浏览器归一',
+  );
+  assert.equal(
+    await runInlineScript({ search: '?embed=1', stored: 'zh-CN', nav: ['en-US'] }),
+    'zh-CN',
+    '缺 locale 参数回退本地显式偏好',
+  );
 });
 
 // ── 宿主档（i18n 宿主跟随轮：URL locale 参数 + localeChannel 广播应用）──

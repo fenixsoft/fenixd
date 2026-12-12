@@ -96,10 +96,15 @@ const ACTIVITY_REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 
 function resultPill(result?: string) {
   if (!result) return null;
-  const meta = RESULT_META[result.toLowerCase()];
+  const lower = result.toLowerCase();
+  // 词表命中分支自有键防御（code-review item 4c1946a59baa，口径同 kindLabel/
+  // assertionLabel 的 hasOwnProperty 防御）：RESULT_META 是对象字面量，result
+  // 为后端自由文本，裸索引命中 Object.prototype 继承键（constructor/toString
+  // 等）时 meta 取到函数对象、labelId undefined，formatMessage 抛错致整卡
+  // 渲染失败；未命中自有键即落下方关键词配色兜底
+  const meta = Object.prototype.hasOwnProperty.call(RESULT_META, lower) ? RESULT_META[lower] : undefined;
   if (meta) return <Tag color={meta.color}>{getIntl().formatMessage({ id: meta.labelId })}</Tag>;
   // 未收录的自由文本结果：保留 v1 关键词配色兜底
-  const lower = result.toLowerCase();
   let color = 'default';
   if (lower.includes('成功') || lower.includes('success')) color = 'green';
   else if (lower.includes('失败') || lower.includes('fail') || lower.includes('error')) color = 'red';

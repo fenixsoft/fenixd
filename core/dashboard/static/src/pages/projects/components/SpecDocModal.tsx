@@ -196,6 +196,20 @@ export default function SpecDocModal({ project, spec, open, onClose, initialDoc 
     void loadDoc();
   }, [project, spec, activeTab, loadDoc]);
 
+  // 「无条目兜底」与「loading 在途挂死兜底」的 Spin + 重新加载 JSX 逐字符相同，
+  // 收拢为单一渲染函数（code-review item db62013bec8d）：后续改按钮文案/布局/交互
+  // 只改一处，避免两兜底形态漂移；两分支各自的成因说明保留在 renderContent 注释
+  const renderPendingWithReload = () => (
+    <div style={{ textAlign: 'center', padding: 32 }}>
+      <Spin />
+      <div>
+        <Button type="link" onClick={handleRetry}>
+          {intl.formatMessage({ id: 'projects.specDoc.reload' })}
+        </Button>
+      </div>
+    </div>
+  );
+
   const renderContent = () => {
     if (!currentEntry) {
       // 无条目兜底（code-review item 211371d0f320）：正常流程 loadDoc 先落
@@ -203,16 +217,7 @@ export default function SpecDocModal({ project, spec, open, onClose, initialDoc 
       // setCacheEntry 的 LRU 淘汰（长会话浏览超上限连带删其 reqSeq），淘汰后
       // loadDoc 不会被 effect 重触发，裸 Spin 将常驻且无任何出口——比照
       // loading 分支提供「重新加载」，handleRetry 的 delete+loadDoc 可重建条目
-      return (
-        <div style={{ textAlign: 'center', padding: 32 }}>
-          <Spin />
-          <div>
-            <Button type="link" onClick={handleRetry}>
-              {intl.formatMessage({ id: 'projects.specDoc.reload' })}
-            </Button>
-          </div>
-        </div>
-      );
+      return renderPendingWithReload();
     }
 
     switch (currentEntry.status) {
@@ -223,16 +228,7 @@ export default function SpecDocModal({ project, spec, open, onClose, initialDoc 
         // 「重新加载」入口复用 handleRetry（delete 缓存条目 + loadDoc，打破
         // loading 在途早退去重），原挂死请求迟到时经请求序号复核丢弃，不与
         // 重试竞态
-        return (
-          <div style={{ textAlign: 'center', padding: 32 }}>
-            <Spin />
-            <div>
-              <Button type="link" onClick={handleRetry}>
-                {intl.formatMessage({ id: 'projects.specDoc.reload' })}
-              </Button>
-            </div>
-          </div>
-        );
+        return renderPendingWithReload();
       case 'empty':
         return <Empty description={intl.formatMessage({ id: 'projects.specDoc.empty' })} />;
       case 'error':

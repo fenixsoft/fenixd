@@ -307,6 +307,28 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
     }
   };
 
+  // 单源纪律（code-review item 5cdeb435c17f）：handleSend 成功路径与 409 冲突路径
+  // 的「输出定位状态」复位序列逐行相同，收拢到本 helper，后续新增复位项（如
+  // stalledAtEventRef 类水位）只改一处，不再两路径各写一份造成行为漂移。两分支仅
+  // acceptAnyRunRef 方向不同——成功发起后只接受 created 晚于 invokeTimeRef 锚点的
+  // run（false），409 接管既有 run 时放宽为接受现有最新 run（true）；成功路径的
+  // invokeTimeRef 锚点写入由调用方先行完成。setQueued(false) 的 409 场景语义：
+  // 本次请求已被拒、弹窗正在接管既有 run，不得沿用上一轮定位轮询遗留的「已排队」
+  // 文案（code-review item 0f58484f89b1）
+  const resetRunTracking = (opts: { acceptAny: boolean }) => {
+    acceptAnyRunRef.current = opts.acceptAny;
+    setRunId(null);
+    setEventCount(0);
+    setQueued(false);
+    setRunDone(false);
+    runDoneRef.current = false;
+    setLocateTimedOut(false);
+    setRunStalled(false);
+    runStalledRef.current = false;
+    setInvoked(true);
+    inProgressRef.current = true;
+  };
+
   const handleSend = async () => {
     // sending 在途守卫：回车经 setTimeout 延后触发且按住会连发，首个请求在途
     // （invoked 尚未置位）时后续回车会重复 POST，且第二次 409 会被误判冲突。
@@ -336,17 +358,7 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
       // （code-review item c49899d6afd3）。缺失/不可解析时回退本地时钟。
       const createdMs = res?.created ? new Date(res.created).getTime() : NaN;
       invokeTimeRef.current = Number.isNaN(createdMs) ? Date.now() : createdMs;
-      acceptAnyRunRef.current = false;
-      setRunId(null);
-      setEventCount(0);
-      setQueued(false);
-      setRunDone(false);
-      runDoneRef.current = false;
-      setLocateTimedOut(false);
-      setRunStalled(false);
-      runStalledRef.current = false;
-      setInvoked(true);
-      inProgressRef.current = true;
+      resetRunTracking({ acceptAny: false });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       // 已有处置进行中按结构化字段判定（code-review item bfc474d8431a）：
@@ -361,20 +373,7 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
         // 旧 run，轮询 effect 的守卫会因 runId 非空直接退出，界面停留在旧输出上；
         // 清空后由轮询 effect 借 acceptAnyRunRef 重新定位到进行中的 run
         message.info(intl.formatMessage({ id: 'projects.adminInvoke.conflictInfo' }));
-        acceptAnyRunRef.current = true;
-        setRunId(null);
-        setEventCount(0);
-        // 与成功路径对齐复位排队提示：409 语义是本次请求已被拒、弹窗正在接管
-        // 既有 run，不得沿用上一轮定位轮询遗留的「已排队」文案
-        // （code-review item 0f58484f89b1）
-        setQueued(false);
-        setRunDone(false);
-        runDoneRef.current = false;
-        setLocateTimedOut(false);
-        setRunStalled(false);
-        runStalledRef.current = false;
-        setInvoked(true);
-        inProgressRef.current = true;
+        resetRunTracking({ acceptAny: true });
       } else {
         message.error(intl.formatMessage({ id: 'projects.adminInvoke.invokeFailed' }, { msg }));
       }
