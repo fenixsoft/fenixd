@@ -4247,8 +4247,11 @@ class FenixDaemon:
         重写/重建（新触发）或故障恢复后再次故障时身份变化，重新告警（对齐
         supervisor drift latest_signal 去重 / _heal_block_reason 状态沿触发
         先例）。stat 亦失败（极端权限场景）时无法建身份，保留逐轮告警以不
-        静默丢信号（code-review item 244e1731ebbf）。边沿记忆经 getattr 惰性
-        读取（同 _warn_exception_edge 先例），不要求宿主 __init__ 预声明。
+        静默丢信号（code-review item 244e1731ebbf）。边沿记忆按信号路径
+        （req_path.name）分键存入实例属性 dict（item a38b80fc0b6a：单槽形态
+        被八条车道共用，多车道并发故障时逐轮互相覆写、去重恒不命中，且任一
+        车道清除会抹掉其它车道的去重记忆），经 getattr 惰性建槽（同
+        _warn_exception_edge 先例），不要求宿主 __init__ 预声明。
         """
         ident = None
         try:
@@ -4256,8 +4259,12 @@ class FenixDaemon:
             ident = (st.st_ino, st.st_mtime_ns, st.st_size)
         except OSError:
             pass
-        if ident is not None and ident != getattr(self, "_signal_io_identity", None):
-            self._signal_io_identity = ident
+        mem = getattr(self, "_signal_io_identity", None)
+        if not isinstance(mem, dict):
+            mem = {}
+            self._signal_io_identity = mem
+        if ident is not None and ident != mem.get(req_path.name):
+            mem[req_path.name] = ident
             self.logger.warning(
                 "fenixd",
                 f"{req_path.name} 信号消费遭遇 IO 异常（磁盘满/权限等，信号未"
@@ -4271,6 +4278,17 @@ class FenixDaemon:
                 f"{req_path.name} 信号消费遭遇 IO 异常且信号文件 stat 亦失败"
                 "（信号未消费、留盘待下轮重试），无法建身份去重，保留逐轮告警",
             )
+
+    def _forget_signal_io_identity(self, req_path) -> None:
+        """按车道键清除信号 IO 告警边沿身份（item a38b80fc0b6a 分键先例）。
+
+        _consume_signal_payload 的 absent / 消费成功两处清除共用：只清
+        req_path.name 对应键，不影响其它车道的去重记忆；记忆未建或非 dict
+        （遗留形态）时静默跳过。
+        """
+        mem = getattr(self, "_signal_io_identity", None)
+        if isinstance(mem, dict):
+            mem.pop(req_path.name, None)
 
     def _consume_signal_payload(
         self, req_path, outcome, payload_invalid_text, on_payload_dropped=None
@@ -4288,7 +4306,8 @@ class FenixDaemon:
         在本助手内（item bd1d6a6e1b6b，code_review 车道先例的身份去重实现
         下沉复用）：经 _warn_signal_io 按信号身份（ino+mtime_ns+size）边沿
         去重告警，八条车道统一生效；消费恢复（payload 成功取走或 absent）
-        时清边沿身份，故障恢复后再次故障可重新告警。
+        时按车道键清边沿身份（item a38b80fc0b6a），故障恢复后同车道再次故障
+        可重新告警，不影响其它车道的去重记忆。
 
         Returns: payload dict 或 None（None 时留痕/回调已执行，调用方直接 return）。
         """
@@ -4306,11 +4325,11 @@ class FenixDaemon:
                 # bd1d6a6e1b6b）
                 self._warn_signal_io(req_path)
             else:
-                # absent（每轮稀疏常态）：清边沿身份，使故障恢复后同车道再次
-                # 故障可重新告警
-                self._signal_io_identity = None
+                # absent（每轮稀疏常态）：按车道键清边沿身份，使故障恢复后
+                # 同车道再次故障可重新告警（不影响其它车道的去重记忆）
+                self._forget_signal_io_identity(req_path)
             return None
-        self._signal_io_identity = None
+        self._forget_signal_io_identity(req_path)
         return payload
 
     @staticmethod
