@@ -2563,7 +2563,9 @@ class MainTreeStrayWipSweeper:
         名单序，与写侧投影同名单同序。新增持久化字段只须同步字段白名单与
         本助手转换分支两处，落盘与载入自动成对（消除「落盘存了、载入丢弃」
         的多处同步漂移面）。守卫与强制转换沿用此前三段手写循环的既有容忍
-        度：bool 通过 isinstance(int) 的数值守卫、``first_seen_iso`` 缺失
+        度：``first_seen`` 显式排除 bool（bool 是 int 子类，落盘 true 会恢复
+        为 1970 纪元秒击穿计时，code-review item 8e01ebea19b5）、
+        ``first_seen_iso`` 缺失
         回退 ``_iso(first_seen)``、``rules`` 非 dict 容错空表、各标记
         or-空串缺省，均与原实现逐字段一致。
         """
@@ -2571,8 +2573,16 @@ class MainTreeStrayWipSweeper:
             return None
         first_seen = item.get("first_seen")
         files = item.get("files")
-        if not isinstance(first_seen, (int, float)) or not isinstance(
-            files, list
+        # bool 是 int 子类，isinstance(first_seen, int) 会放行 true/false
+        # （code-review item 8e01ebea19b5，与 runner._read_verify_progress
+        # total/done 守卫同口径）：落盘 true 恢复为 float 1.0（1970 纪元），
+        # 下一轮盘点 elapsed 高达数十万分钟、立即兑现 major 升级告警并唤起
+        # admin 处置 run——按条目剔除（None），与同模块 tracked 台账
+        # suppressed_count 的「bool 不作数」口径对齐。
+        if (
+            isinstance(first_seen, bool)
+            or not isinstance(first_seen, (int, float))
+            or not isinstance(files, list)
         ):
             return None
         # json.loads 可原生解析任意精度整数：first_seen 为超界巨整时 float()
@@ -2630,7 +2640,8 @@ class MainTreeStrayWipSweeper:
         字节层与 JSON 层两类（半截写入/磁盘错误的典型损坏形态）：字节层
         （非法 UTF-8，``read_text`` 解码即抛 ``UnicodeDecodeError``）与
         JSON 层（坏 JSON/形态非法，``json.loads`` 抛 ``ValueError``/
-        ``TypeError``）均回退空表并留一条告警（fail-open，不阻断主盘点
+        ``TypeError``；超深嵌套 JSON 另抛 ``RecursionError``，见 except 处
+        注记）均回退空表并留一条告警（fail-open，不阻断主盘点
         ——损失仅为重新宽限，与 D5 决策被取代前的重启行为一致）。字节层
         失败（OSError/``UnicodeDecodeError``）另置「本轮禁写」哨兵，收尾
         跳过落盘、保留盘上原文件（进程内不再重试载入，重启后由新进程
@@ -2750,7 +2761,13 @@ class MainTreeStrayWipSweeper:
                 if entry is None:
                     continue
                 restored_claimed[str(d)] = entry
-        except (ValueError, TypeError) as exc:
+        # RecursionError 并入 JSON 层损坏容错（code-review item
+        # 0fa8651fa091）：超深嵌套 JSON 的 json.loads 抛 RecursionError
+        # （RuntimeError 系、非 ValueError/TypeError 子类，对齐
+        # prompt_builder._load_json_lenient 四元组同族口径），不拦会穿透
+        # fail-open 令整轮盘点失败。按 JSON 层真损坏处置：回退空表重新
+        # 宽限、收尾覆写自愈（不置禁写哨兵，与字节层分支口径分工一致）。
+        except (ValueError, TypeError, RecursionError) as exc:
             self._untracked_registry = {}
             self._first_sight_dirs = {}
             self._whitelist_registry = {}
@@ -2842,7 +2859,12 @@ class MainTreeStrayWipSweeper:
                         continue
                     restored[str(fp)] = entry
                 setattr(self, attr, restored)
-        except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        except (
+            OSError, ValueError, TypeError, UnicodeDecodeError, RecursionError,
+        ):
+            # RecursionError 非 ValueError 系（RuntimeError 系）：超深嵌套
+            # JSON 的 json.loads 同样按「保持内存现状」降级（code-review
+            # item 0fa8651fa091，对齐 _load_json_lenient 四元组口径）。
             return
 
     def _persist_untracked_registry(
@@ -2986,7 +3008,13 @@ class MainTreeStrayWipSweeper:
                 if mem is not None:
                     merged[dk] = mem
             self._claimed_dirs = merged
-        except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        except (
+            OSError, ValueError, TypeError, UnicodeDecodeError, RecursionError,
+        ):
+            # RecursionError 非 ValueError 系（RuntimeError 系）：超深嵌套
+            # JSON 的 json.loads 同样按「跳过合并、保持内存现状」降级
+            # （code-review item 0fa8651fa091，对齐 _load_json_lenient
+            # 四元组口径）。
             return
 
     def register_claimed_dirs(
@@ -3065,7 +3093,13 @@ class MainTreeStrayWipSweeper:
                 on_disk = data.get(_CLAIMED_SECTION_KEY) or {}
                 if all(str(d) in on_disk for d in written):
                     return written, ""
-            except (OSError, ValueError, TypeError, UnicodeDecodeError):
+            except (
+                OSError, ValueError, TypeError, UnicodeDecodeError,
+                RecursionError,
+            ):
+                # RecursionError 非 ValueError 系（RuntimeError 系）：超深
+                # 嵌套 JSON 的回读校验同按「判落盘失败」处置（code-review
+                # item 0fa8651fa091，对齐 _load_json_lenient 四元组口径）。
                 pass
             return written, "认领登记落盘失败（详见服务端日志）——盘上未持久化"
         return written, ""
@@ -3084,7 +3118,8 @@ class MainTreeStrayWipSweeper:
         置「进程内禁写」哨兵（d055f002ec41 同款——载入失败后内存态为空表，
         照常落盘会以仅含当轮新建条目的 payload 原子覆写盘上可能完好的注册
         表，first_seen 与静默窗台账永久丢失；本进程跳过回写、不再重试载入，
-        重启后由新进程重试）；JSON 层 ValueError/TypeError（真损坏）回退
+        重启后由新进程重试）；JSON 层 ValueError/TypeError/RecursionError
+        （真损坏，RecursionError 见 except 处注记）回退
         空表、收尾照常覆写自愈。条目级形态守卫：计时条目经
         ``_restore_registry_entry`` 按 ``_TRACKED_PERSISTED_FIELDS`` 白名单
         投影（与写侧 ``_persist_tracked_registry`` 成对单源；非 dict／
@@ -3140,7 +3175,13 @@ class MainTreeStrayWipSweeper:
                 if not isinstance(item, dict):
                     continue
                 last_alert_at = item.get("last_alert_at")
-                if not isinstance(last_alert_at, (int, float)):
+                # bool 是 int 子类须显式排除（code-review item 8e01ebea19b5）：
+                # 落盘 true 恢复为 float 1.0（1970 纪元）后静默窗被判早已过
+                # 窗，窗内同指纹会被提前重告；与同循环 suppressed_count 的
+                # 「bool 不作数」排除口径对齐。
+                if isinstance(last_alert_at, bool) or not isinstance(
+                    last_alert_at, (int, float)
+                ):
                     continue
                 try:
                     last_alert_f = float(last_alert_at)
@@ -3155,7 +3196,12 @@ class MainTreeStrayWipSweeper:
                     "last_alert_at": last_alert_f,
                     "suppressed_count": suppressed,
                 }
-        except (ValueError, TypeError) as exc:
+        # RecursionError 并入 JSON 层损坏容错（code-review item
+        # 0fa8651fa091）：超深嵌套 JSON 非 ValueError/TypeError 子类
+        # （RuntimeError 系，对齐 prompt_builder._load_json_lenient 四元组
+        # 同族口径），不拦会穿透 fail-open 令整轮盘点失败；按 JSON 层真
+        # 损坏处置：回退空表重新宽限、收尾覆写自愈。
+        except (ValueError, TypeError, RecursionError) as exc:
             self._registry = {}
             self._alert_history = {}
             self._log(
