@@ -482,6 +482,11 @@ def _parent_is_pid1(pid: int) -> bool:
     保护，收割不破坏常驻形态）。解析入口同 _read_proc_stat_fields：取
     ')' 后 ppid 字段。
 
+    本判据只回答「父进程是否为 PID 1」，无法区分 unit 承载与孤儿化
+    （code-review item 62df4abc7ce1）——接管调用点在豁免前另以
+    _ppid1_is_unit_hosted 做 cgroup 正证据确证，非 unit 承载的 PPID=1
+    孤儿实例按非常驻放行接管。
+
     读取/解析失败（/proc 不可用、pid 已退出）→ False：接管路径按非 unit
     承载放行既有接管——fail-safe 偏向放行（孤儿化实例无 unit 依归，收割
     它不破坏任何常驻形态），与 tmux 豁免的方向一致。
@@ -493,6 +498,41 @@ def _parent_is_pid1(pid: int) -> bool:
         return int(fields[1]) == 1  # ')' 后次字段=ppid（第 4 字段）
     except (ValueError, IndexError):
         return False
+
+
+def _ppid1_is_unit_hosted(pid: int) -> bool:
+    """PPID=1 占用者是否确证 systemd unit 承载（/proc cgroup 正证据）。
+
+    _parent_is_pid1 只看 ppid==1，无法区分 unit 承载的生产实例与孤儿化旧
+    实例（手工 ``--serve`` 的启动 shell 退出后被 init 收养，PPID 同为 1
+    且无 unit 拉回保护）——一律按豁免拒绝接管会让端口被孤儿占用时新实例
+    永远无法接管，错误文案指引的 systemctl restart 对孤儿完全无效
+    （code-review item 62df4abc7ce1）。本判据读占用者 ``/proc/<pid>/cgroup``
+    做 systemd 承载正证据：任一行 cgroup 路径段以 ``.service`` 结尾即确证
+    （v2 ``0::/system.slice/fenix-dashboard.service`` 与 v1
+    ``hierarchy:controller:/system.slice/<unit>.service`` 两形态同判）；
+    孤儿实例的 cgroup 是 init.scope / 容器匿名根，无 unit 签名 → False →
+    放行接管。cgroup 读不到/解析失败 → True：保守维持既有豁免面，仅凭
+    正证据放松豁免（拿不到证据时不改生产实例保护方向）。
+    """
+    try:
+        # server.Path 测试缝（_patch_proc_files 经模块 Path 构造拦截重定向
+        # /proc 读取），与 _read_proc_stat_fields 同纪律；字节读 + replace
+        # 解码（同 _is_tmux_hosted：严格解码的 ValueError 不逃逸 OSError
+        # 处理器，维持「读取失败 → True」的保守契约）。
+        data = (
+            Path(f"{pal.PROCFS_ROOT}/{pid}/cgroup")
+            .read_bytes()
+            .decode("utf-8", "replace")
+        )
+    except OSError:
+        return True
+    for line in data.splitlines():
+        # v1 行 hierarchy:controllers:path、v2 行 0::path：末个冒号后即路径
+        path = line.rsplit(":", 1)[-1]
+        if any(seg.endswith(".service") for seg in path.split("/")):
+            return True
+    return False
 
 
 # 本进程内全部在飞 claude-watchdog 的停止口（(stop_event, thread) 注册表）。
@@ -554,11 +594,24 @@ def _start_claude_watchdog(env=None) -> bool:
             "dashboard serve 检测到拉起它的 claude 进程已退出（CLAUDE_PID="
             f"{pid}）——agent run 已结束，本实例自杀以避免孤儿泄漏。\n"
         )
-        # SIGTERM 的处置已由 serve() 安装为「优雅停机」（转 httpd.shutdown()，
-        # code-review item a4e9b12a8b82），故此处 SIGTERM 会走完整清理链
-        # （watcher.stop / server_close），
-        # 不再依赖默认处置的「立即终止、不展开 Python 帧」。
-        os.kill(os.getpid(), signal.SIGTERM)
+        # 自杀信号按「本平台能触发优雅停机」选型（code-review item
+        # 0fd7709f9cda）：POSIX 侧 SIGTERM 的处置已由 serve() 安装为「优雅
+        # 停机」（转 httpd.shutdown()，code-review item a4e9b12a8b82），故
+        # 此处 SIGTERM 会走完整清理链（watcher.stop / server_close），不再
+        # 依赖默认处置的「立即终止、不展开 Python 帧」。Windows 侧 SIGTERM
+        # 是 TerminateProcess 别名、不走 handler（serve() 内 W9 注记）——
+        # 原实现在 Windows 自杀即绕过整个 finally 清理链，改投
+        # CTRL_BREAK_EVENT（os.kill 对该值走 GenerateConsoleCtrlEvent，与
+        # pal win32 击杀序列第二跳同源）触发 serve() 挂 SIGBREAK 的同一
+        # _graceful_term 优雅闭包；投递失败（本进程非进程组长/无共享控制台
+        # 形态）退回 SIGTERM 保证自杀必达——降级只丢优雅性，不丢「孤儿必死」。
+        if pal.IS_WINDOWS:
+            try:
+                os.kill(os.getpid(), signal.CTRL_BREAK_EVENT)
+            except OSError:
+                os.kill(os.getpid(), signal.SIGTERM)
+        else:
+            os.kill(os.getpid(), signal.SIGTERM)
 
     _stop = threading.Event()
     thread = threading.Thread(
@@ -627,7 +680,8 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
     端口独占语义（dashboard-instance-lifecycle）：目标端口被占用时，
     - 占用者为旧的 `fenix_dashboard.py --serve` 实例 → SIGTERM 终止旧实例，
       等待其退出（≤9s）后重新绑定一次；但占用者为 systemd unit 承载的常驻
-      实例（父进程为 PID 1，见 _parent_is_pid1，add-systemd-hosting）或 tmux
+      实例（父进程为 PID 1 且 cgroup 确证 unit 承载，见 _parent_is_pid1 /
+      _ppid1_is_unit_hosted，add-systemd-hosting）或 tmux
       承载的常驻实例（父进程为 tmux server，见 _parent_is_tmux_server）→
       不发任何信号，打印含 PID 与换端口/重启指引的错误后非 0 退出
       （2026-09-29 事故 + add-systemd-hosting 接管豁免）；
@@ -702,12 +756,17 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
                     f"（未向身份存疑的 PID {occupant['pid']} 发送任何信号）。\n"
                 )
             if not identity_gone:
-                # 常驻豁免一（add-systemd-hosting）：占用者父进程为 PID 1 →
-                # systemd unit 承载的生产实例（fenix-dashboard.service 主进程
-                # PPID 恒 1），MUST NOT 发送任何信号——手工/agent 实例接管会
-                # 触发「接管 → systemd 拉回 → 反向接管」的生产实例闪断循环
-                # （design 决策 6）。打印可操作错误后非 0 退出。
-                if _parent_is_pid1(occupant["pid"]):
+                # 常驻豁免一（add-systemd-hosting）：占用者父进程为 PID 1 且
+                # cgroup 确证 unit 承载 → systemd 常驻生产实例
+                # （fenix-dashboard.service 主进程 PPID 恒 1），MUST NOT 发送
+                # 任何信号——手工/agent 实例接管会触发「接管 → systemd 拉回
+                # → 反向接管」的生产实例闪断循环（design 决策 6）。打印可操作
+                # 错误后非 0 退出。PPID=1 但 cgroup 无 unit 签名 → 孤儿化旧
+                # 实例（无 unit 拉回保护，code-review item 62df4abc7ce1），
+                # 不豁免、落到下方既有接管路径。
+                if _parent_is_pid1(occupant["pid"]) and _ppid1_is_unit_hosted(
+                    occupant["pid"]
+                ):
                     sys.stderr.write(
                         f"端口 {actual} 已被 systemd unit 承载的常驻 dashboard 实例占用"
                         f"（占用者 PID {occupant['pid']}，父进程为 PID 1）——"
