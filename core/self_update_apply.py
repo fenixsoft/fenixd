@@ -1292,6 +1292,11 @@ def rollback_swap(
     ctx.rollback_info = {
         "rollback": True,
         "rollback_restored": restored,
+        # 本轮回滚的触发归因（code-review 93963e55020f）：failed_stage/error
+        # 由调用方传入（ApplyError 的 stage/消息或 "unexpected"），兑现签名
+        # 承诺——仅依赖 rollback_info 的回滚审计不再缺触发阶段与错误面
+        "rollback_triggered_by": failed_stage,
+        "rollback_trigger_error": error,
         # 是否发生了「带运行进程的摘除」（先停服务再摘除的重启型回滚），
         # 编排面/状态面可据此区分；停步与排水异常一并在册
         "rollback_restarted": stopped_running,
