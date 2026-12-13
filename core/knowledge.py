@@ -545,6 +545,23 @@ def validate_knowledge(project_root) -> list:
         lines: list, header: str, kind: str, ts_col_idx: int, label: str
     ) -> list:
         """定位 ``header`` 表头并逐行校验行末更新时间列，返回违规列表。"""
+        # 围栏代码块覆盖行整行豁免（code-review b8db30139535，与 _check_links
+        # :407 先剔围栏再匹配、check_anchor_references 的 fence_lines 覆盖行
+        # 集合同款非贪婪配对口径）：index/_domain 导航页代码块内的同形示例
+        # 表头与示例行（LLM 蒸馏写格式示例时可能出现）不构成真实导航表，不
+        # 豁免会把示例表定位为真实表逐行校验、缺时间列的示例行记违规，与
+        # 链接校验「代码块内示例不参与」的既立口径不对称。未配对尾围栏之后
+        # 的正文不剔除（对齐 _check_links 同款口径）；行内代码 span 不剔，
+        # 表格单元格内合法 ``code`` 形态不构成围栏、剔除会误吞真实行。
+        fence_text = "\n".join(lines)
+        fence_lines: set[int] = set()
+        for fm in re.finditer(r"```.*?```", fence_text, flags=re.S):
+            for li in range(
+                fence_text.count("\n", 0, fm.start()),
+                fence_text.count("\n", 0, fm.end()) + 1,
+            ):
+                fence_lines.add(li)
+        lines = [ln for i, ln in enumerate(lines) if i not in fence_lines]
         expected_cols = ts_col_idx + 1
         num = _COL_COUNT_WORDS[expected_cols]
         positions = [i for i, l in enumerate(lines) if l == header]
@@ -901,6 +918,29 @@ def check_anchor_references(project_root) -> list:
     findings: list = []
     if not domains_dir.is_dir():
         return findings
+
+    # 简写回退候选清单按项目根惰性缓存一次（code-review ce03fe7e225a）：每个
+    # 悬空 token 重复全量 iterdir+sorted 在大仓库根下是不必要的重复开销，首个
+    # 落到回退分支的 token 触发枚举、其后同轮复用。枚举遇 OSError（顶层列举
+    # 权限等）按空清单收口——零命中维持既有悬空报，单点异常不中止整轮扫描
+    # （与本函数读取失败 continue 的隔离口径一致）。None 哨兵区分「未枚举」
+    # 与「枚举为空」。
+    fallback_dirs: list | None = None
+
+    def _fallback_candidate_dirs() -> list:
+        nonlocal fallback_dirs
+        if fallback_dirs is None:
+            try:
+                fallback_dirs = [
+                    d
+                    for d in sorted(proot.iterdir())
+                    if d.is_dir()
+                    and not f"{d.name}/".startswith(_ANCHOR_SKIP_PREFIXES)
+                ]
+            except OSError:
+                fallback_dirs = []
+        return fallback_dirs
+
     for page in sorted(domains_dir.rglob("*.md")):
         if page.name == "_domain.md":
             continue
@@ -959,6 +999,12 @@ def check_anchor_references(project_root) -> list:
                 (proot / path).resolve().relative_to(proot.resolve())
             except ValueError:
                 escaped_root = True
+            except OSError:
+                # 越界复核 resolve 失败（权限/盘面抖动等，code-review
+                # ce03fe7e225a）按越界收口：复核不可达时不得静默放行（与
+                # validate_knowledge 对 sources 的越界复核同强度），按既有
+                # 悬空形态报出，异常不穿出逐页循环中止整轮扫描。
+                escaped_root = True
             if suffix is not None and suffix.isdigit():
                 msg = (
                     f"{rel_page}: 锚点行号形态（行号必腐，改文件级路径+符号）:"
@@ -994,11 +1040,7 @@ def check_anchor_references(project_root) -> list:
                 # 分支位于本回退之前，判定不受影响；回退仅作存在性放行，
                 # 「悬空不进硬门、不机械自删」语义不变。
                 hits = [
-                    d
-                    for d in sorted(proot.iterdir())
-                    if d.is_dir()
-                    and not f"{d.name}/".startswith(_ANCHOR_SKIP_PREFIXES)
-                    and (d / path).is_file()
+                    d for d in _fallback_candidate_dirs() if (d / path).is_file()
                 ]
                 if len(hits) == 1:
                     continue
@@ -3917,10 +3959,18 @@ class DistillManager:
             # 折叠 run 越界写面对账快照（code-review 8eee244da029，与
             # _run_batch_core 主蒸馏轮同口径）：折叠前置段 run 经同一
             # _spawn_and_wait（同 bypassPermissions 权限）直跑主树，spawn 前
-            # 取 git status 快照，成功与回滚两条收尾路径各调 _audit_stray_writes
+            # 取基线快照，成功与回滚两条收尾路径各调 _audit_stray_writes
             # 对账留痕（只告警不回滚，防吞用户未提交改动）——条目内容提示注入
-            # 后越界改写主树其他路径不得零 WARNING 静默。
-            spawn_status_before = _git_status_paths(proot)
+            # 后越界改写主树其他路径不得零 WARNING 静默。与 _discard_output /
+            # _commit_output 同源取 _knowledge_baseline_snapshot（code-review
+            # d9c8e020bf0f）：原始快照的折叠条目（如 run 前已存在的 "?? spec/"）
+            # 与 after 侧同形折叠串在差集里互相抵消，折叠子树内 run 期间新增的
+            # knowledge 之外越界写（如 spec/changes/<x>/）既不进差集也不被展开
+            # 枚举、越界告警零触发；就地展开后 after 侧折叠条目落入差集、由
+            # _audit_stray_writes 的折叠展开分支枚举到文件粒度，knowledge 写面
+            # 经 KNOWLEDGE_DIR 前缀豁免过滤不引入误报。快照不可用（None）时
+            # _audit_stray_writes 按「before None 跳过对账」既有口径收口。
+            spawn_status_before = _knowledge_baseline_snapshot(proot)
             # add-distill-run-work-summary：折叠子 run stdout 不进总结
             # （design Non-Goal，folded 计数语义不变），第三位丢弃
             ok, err, _fold_stdout = self._spawn_and_wait(
@@ -4097,7 +4147,15 @@ class DistillManager:
                     + "\n".join(f"- {v}" for v in violations)
                     + "\n"
                 )
-            status_before = _git_status_paths(proot)
+            # 越界写面对账快照改与 _discard_output / _commit_output 同源取
+            # _knowledge_baseline_snapshot（code-review d9c8e020bf0f）：原始
+            # status 快照的折叠条目（run 前已存在的 "?? spec/" 等）与 after 侧
+            # 同形折叠串在差集里互相抵消，折叠子树内 run 期间新增的 knowledge
+            # 之外改动（如 spec/changes/<x>/ 越界写——恰是提示词注入叠加首蒸
+            # 项目的窗口）既不进差集也不被展开枚举、越界告警零触发；就地展开
+            # 后 knowledge 写面经 KNOWLEDGE_DIR 前缀豁免过滤不引入误报。快照
+            # 不可用（None）时对账按「before None 跳过」既有口径收口。
+            status_before = _knowledge_baseline_snapshot(proot)
             # add-distill-run-work-summary 1.1：第三位承接裸文本 stdout
             # （主蒸馏工作总结数据源，仅成功轮有效）
             ok, err, spawn_stdout = self._spawn_and_wait(proot, prompt)
