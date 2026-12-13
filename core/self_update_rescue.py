@@ -165,6 +165,28 @@ def needs_rescue(st) -> Optional[dict]:
     return None
 
 
+def _failed_gates_veto(st) -> bool:
+    """reason_hint 路径复算 needs_rescue 内两道结构门（form=source 豁免
+    与 failed_stage 白名单）。
+
+    门禁总口径（模块 docstring）对一切触发面成立：快照 apply 呈 failed
+    且框架为源码形态（制品换装结构性不适用）或 failed_stage 不属机械
+    死亡白名单（本地零改动失败重派无益）时不派生——reason_hint 只替代
+    needs_rescue 的「是否需要救援」判定，不豁免结构门（code-review
+    3fe28b312e69）。判定口径与 needs_rescue failed 分支逐句同源；非
+    failed 快照（running 停滞等）两门不适用，快照不可判读（非 dict）时
+    沿用 reason_hint 调用方判断不拦。"""
+    if not isinstance(st, dict):
+        return False
+    apply_seg = st.get("apply")
+    if not isinstance(apply_seg, dict) or apply_seg.get("phase") != "failed":
+        return False
+    fw = _read_updates_seg(st).get("framework")
+    if isinstance(fw, dict) and fw.get("form") == FORM_SOURCE:
+        return True
+    return (apply_seg.get("failed_stage") or "") not in RESCUE_FAILED_STAGES
+
+
 # ── 状态守卫 ─────────────────────────────────────────────────────────
 
 def _state_path(update_dir: Path) -> Path:
@@ -507,7 +529,10 @@ def maybe_spawn_rescue(*, framework_root=None, status_path=None,
     返回派生结果 dict；None=未派生（无故障/已禁用/总开关/内部兜底）。
     注意：频控命中与跨进程锁被他方持有时返回非 None 的
     {"skipped": <原因>} 字典而非 None——调用方判定「未派生」不能只看
-    is None，须同时识别 skipped 键。永不抛。
+    is None，须同时识别 skipped 键。reason_hint 只替代 needs_rescue 的
+    「是否需要救援」判定，form=source 豁免与 failed_stage 白名单两道
+    结构门仍按快照复算（_failed_gates_veto，门禁总口径单源不随触发面
+    分叉）。永不抛。
     """
     try:
         if os.environ.get(RESCUE_ENV_DISABLE):
@@ -523,6 +548,14 @@ def maybe_spawn_rescue(*, framework_root=None, status_path=None,
         st = read_status(Path(status_path) if status_path else None)
         reason = reason_hint or needs_rescue(st)
         if reason is None:
+            return None
+        if _failed_gates_veto(st):
+            # 门禁总口径单源（code-review 3fe28b312e69）：reason_hint 不豁免
+            # needs_rescue 内两道结构门——快照呈 failed 且 form=source /
+            # failed_stage 出机械死亡白名单时同样不派生（reason=None 路径
+            # 已在 needs_rescue failed 分支内判定，此处只兜 hint 分叉面）
+            logger.info("rescue skipped: failed-phase structural gates "
+                        "(form=source / stage whitelist)")
             return None
         # 判定→派生→记账段跨进程互斥（UpdateLock 同款 O_EXCL + 陈锁清扫，
         # code-review 9861967a256e）：编排 failed 收口点与 dashboard 扫描
