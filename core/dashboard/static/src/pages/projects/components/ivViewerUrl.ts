@@ -1,4 +1,5 @@
-// ivViewerUrl.ts — 集成验证 noVNC 实况地址单点（嵌入形态感知，2026-12-11）。
+// ivViewerUrl.ts — 集成验证 noVNC 实况与 JSONL 日志回放地址单点（嵌入形态感知，
+// 2026-12-11；logs 助手 2026-12-12 code-review item 409f5cdc4635 补齐）。
 //
 // 为什么需要单点：dashboard 经 dsh 的 fenix-dashboard-bridge 以 `/fenix-dashboard/`
 // 前缀同源反代嵌入 dsh web；普通 API 请求经 embedMount.withApiBase 前缀化，而 VNC
@@ -27,4 +28,13 @@ export function ivViewerUrl(endpoint: string): string {
   // 整体转义：noVNC getQueryVar 以 [^&#]* 捕获原值后 decodeURIComponent，未转义的
   // `?`/`=`/`&` 会截断或污染参数
   return `${page}?path=${encodeURIComponent(websocket)}`;
+}
+
+/** 集成验证 JSONL 日志回放页地址（弹窗终态轮「弹出实况窗口」与页脚「查看完整
+ *  JSONL 日志」共用，code-review item 409f5cdc4635）。地址经 window.open 浏览器
+ *  直接导航、不经 services 层 fetch，withApiBase 前缀化须在此自理（先例：
+ *  services 层 projectFileRawUrl 同款口径）。纯 HTTP 文档（JSONL 尾读），无
+ *  viewer 页的 WebSocket 升级问题；独立形态（缺省 apiBase）逐字节零变化。 */
+export function ivLogsUrl(endpoint: string): string {
+  return withApiBase(`/api/playgroup/logs/${encodeURIComponent(endpoint)}`);
 }
