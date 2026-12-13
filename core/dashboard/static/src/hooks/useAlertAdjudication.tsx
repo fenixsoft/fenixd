@@ -118,6 +118,7 @@ export function useAlertAdjudication(): AlertAdjudication {
   // 时告警未入已处理/留痕缺失，一律报「留痕已写入」会诱导用户对不可逆裁决
   // 重复执行；31bff0fb52a8：回执字段缺失（版本代差）同按「留痕状态未知」
   // 处理而非视为成功）；失败展示错误且恢复可交互（告警保持未处理，可调整后重试）。
+  // [fenix-ignore:933c26125263] 调用点仅 AlertAdjudicationExec 两处 JSX 直接事件绑定，React 离散事件恒取最新提交渲染闭包，读渲染期 alertNotes 无滞后路径；ref 化需渲染期赋值（并发反模式）或 useEffect 同步（新时序假设），防御不存在路径净增复杂度。
   const handleResolve = async (
     a: AlertItem,
     choiceId: string,
