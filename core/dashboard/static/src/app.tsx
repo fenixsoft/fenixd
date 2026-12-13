@@ -139,7 +139,9 @@ if (typeof window !== 'undefined' && !(window as { __fenixChunkReloadHooked__?: 
       // 路径同样先探测；提取不到则对齐 error 路径「无地址不刷」口径放弃
       // 刷新（a18295233fac：文案碰巧含 'Loading chunk' 的业务异常不再被
       // 误判成 stale chunk 触发整页 reload 丢未保存状态）。
-      const urlMatch = text.match(/https?:\/\/[^\s'"]+/);
+      // 排除尾随 ')'：webpack ChunkLoadError 消息形如 "... (error: <url>)"，
+      // 带括号地址探测必 404 会被误判真过期触发无谓 reload。
+      const urlMatch = text.match(/https?:\/\/[^\s'")]+/);
       if (urlMatch) reloadForStaleChunk(urlMatch[0]);
     }
   });
