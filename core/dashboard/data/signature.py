@@ -226,9 +226,16 @@ def spec_detail_signature(proot, spec: str) -> str:
     endpoint/判词源；仅本 spec）、本 spec 命名的 runs 产物（含归档；仅本
     spec——他 spec 的新 run 不翻转本详情）、归档目录中本 spec 的副本树
     （resolve_spec_dir 归档回退）、两级 config（时间轴 billing 配置依赖）。
+
+    spec 名先过 kebab-case 白名单（validated_spec_name，item 39b7e77f92f7：
+    与 tasks/quality_gates/artifacts 读取端点防穿越口径对齐）；非法名返回
+    None，调用方据此退出条件请求协商（错误响应不挂 ETag）。
     """
+    from .spec_docs import validated_spec_name
     from .summary import runs_by_spec_sigs
 
+    if validated_spec_name(spec) is None:
+        return None
     proot = Path(proot)
     sources = [
         proot / ".fenix" / "STATE.md",
