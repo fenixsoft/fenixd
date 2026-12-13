@@ -2,6 +2,7 @@
 import { useIntl } from '@umijs/max';
 import { Alert, App, Button, Card, Form, Input, Switch, Tabs, TimePicker, Typography } from 'antd';
 import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
@@ -323,7 +324,20 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
               </>
             }
             style={{ marginTop: 24 }}
-            rules={[{ required: true, message: intl.formatMessage({ id: 'settings.selfReview.runAt.required' }) }]}
+            rules={[
+              { required: true, message: intl.formatMessage({ id: 'settings.selfReview.runAt.required' }) },
+              // code-review item 6776d3257695：run_at 兜底校验（比照 QualityPanel
+              // runAtRule 先例，item 72ff7b80044d）——admin.self_review.run_at 被
+              // 手工改坏（如 "25:99"）时 dayjs 双参解析产出 Invalid Date，仅
+              // required 规则放行、保存把 "Invalid Date" 串写进配置被后端拒绝。
+              // null 值仍由上方 required 规则承担，不重复报错
+              {
+                validator: (_: unknown, v: Dayjs | undefined | null) =>
+                  v == null || v.isValid()
+                    ? Promise.resolve()
+                    : Promise.reject(new Error(intl.formatMessage({ id: 'settings.quality.rules.runAt' }))),
+              },
+            ]}
             data-testid="self-review-field-run_at"
           >
             <TimePicker format="HH:mm" allowClear={false} style={{ width: 160 }} />
