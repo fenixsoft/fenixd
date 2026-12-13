@@ -1358,6 +1358,25 @@ def _trailing_ws_dirty(ln: str) -> bool:
     return tail not in ("", "  ")
 
 
+def _example_spans(text: str) -> list[tuple[int, int]]:
+    """示例语境 span（全文偏移区间）：`` ``` `` 围栏代码块（code-review
+    920740baaa51）、行内代码 span（同上）、行首 ≥4 空格缩进行（markdown
+    缩进代码块语境，code-review 15114af013d3）。判定单源化供两侧共用：
+    扫描侧 _scan_pages 的 marker sources 悬空判定据此跳过示例 marker，修复
+    侧 _apply_mechanical._clean_sources 的 sources 剔除据此豁免——任一侧
+    单独把格式示例 marker 当真，都会走向「扫描报悬空、修复侧豁免保留原值」
+    的逐日重复待人工（pending_manual 永不收敛）。行内 span 字符类不含反引号
+    与换行、不跨行，全文收集偏移区间与扫描侧逐行应用等价。命中粒度为
+    「marker 起点落进示例 span」（s <= start < e），两侧同款。注意未闭合
+    围栏不在本判定内：那是两侧各自的保守门（无法确认区域时扫描照报、
+    修复跳过转人工，属有意设计的转人工路径）。"""
+    return [
+        (fm.start(), fm.end()) for fm in _FENCED_BLOCK_RE.finditer(text)
+    ] + [(im.start(), im.end()) for im in _INLINE_CODE_RE.finditer(text)] + [
+        (im.start(), im.end()) for im in re.finditer(r"(?m)^ {4}[^\n]*", text)
+    ]
+
+
 def _scan_pages(project_root: Path) -> dict:
     """五类病灶中的页级扫描：悬空溯源（①② 机械）、超行数（报告）、格式。"""
     unreadable: list[str] = []  # 报告：单页读取失败（盘面已变），转待人工
@@ -1396,7 +1415,17 @@ def _scan_pages(project_root: Path) -> dict:
             # 被剔除也不转待人工。finditer 逐 marker 解析（同一 _parse_marker
             # 截断防御生效）并合并 missing_sources，与修复侧全量作用域对齐；
             # 各 marker 按自身 origin 分流，判定单源 _source_target_exists 不变。
+            # 示例语境 marker 跳过悬空判定（item 18a51ab58217，与修复侧
+            # _clean_sources 豁免单源 _example_spans）：围栏/行内/缩进里以
+            # 格式示例形态书写的 marker 不是真实溯源，判悬空会落入「机械段
+            # 示例豁免原样保留 → sources 全悬空保留原值待人工」的逐日重复
+            # 误报，pending_manual 永不收敛；行级悬空扫描已对同三类语境剔除
+            # （下方 fence_lines 整行豁免、_INLINE_CODE_RE 逐行剔除、缩进行
+            # 降级 dangling_suspect），marker 段口径对齐。
+            example_spans = _example_spans(text)
             for mk in _MARKER_RE.finditer(text):
+                if any(s <= mk.start() < e for s, e in example_spans):
+                    continue
                 fields = _parse_marker(mk.group(0))
                 if not fields or not fields.get("sources"):
                     continue
@@ -1880,22 +1909,14 @@ def _apply_mechanical(
 
         removed_sources = 0
 
-        # 示例语境豁免（code-review 920740baaa51，对齐扫描侧 126-131 两步口径
-        # 与未闭合围栏保守门 e8d1b173fd98）：sources 剔除只对真实 marker 执行
-        # ——围栏代码块与行内代码 span 中的「格式示例」marker 原样保留，防
-        # 「真实存在归档 + 不存在名」混排示例被误改写并随 audit fix 自动提交
-        # （误删内容只能靠 git 历史找回）。行内 span 不跨行（[^`\n]），全文
-        # 收集偏移区间与扫描侧逐行应用等价。
-        example_spans: list[tuple[int, int]] = [
-            (fm.start(), fm.end()) for fm in _FENCED_BLOCK_RE.finditer(text)
-        ] + [(im.start(), im.end()) for im in _INLINE_CODE_RE.finditer(text)]
-        # 缩进代码块行（code-review 15114af013d3，与扫描侧缩进行降级口径
-        # 对称）：行首 ≥4 空格的行按 markdown 缩进代码块语境处理，块内
-        # marker 的 sources 剔除与围栏/行内 span 一并跳过，防示例 marker
-        # 被误改写并随 audit fix 自动提交。
-        example_spans += [
-            (im.start(), im.end()) for im in re.finditer(r"(?m)^ {4}[^\n]*", text)
-        ]
+        # 示例语境豁免（code-review 920740baaa51 围栏/行内 + 15114af013d3
+        # 缩进，对齐扫描侧行级剔除口径与未闭合围栏保守门 e8d1b173fd98）：
+        # sources 剔除只对真实 marker 执行——三类示例语境（围栏代码块/行内
+        # 代码 span/四空格缩进行）中的「格式示例」marker 原样保留，防「真实
+        # 存在归档 + 不存在名」混排示例被误改写并随 audit fix 自动提交（误删
+        # 内容只能靠 git 历史找回）。语境判定单源 _example_spans，与扫描侧
+        # marker sources 悬空判定共用同一实现，两车道口径不漂移。
+        example_spans = _example_spans(text)
         unpaired_fence = text.count("```") % 2 == 1
 
         def _clean_sources(mm: re.Match) -> str:
