@@ -732,6 +732,20 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
                     {isMobile && (
                       <div
                         onClick={() => toggleRoleCollapsed(role.key)}
+                        onKeyDown={(e) => {
+                          // 键盘可达（code-review item 15fffdaee4f2，比照
+                          // LlmProviderPanel 折叠头先例 bc2a9b78c985）：仅
+                          // Enter/Space 激活，Space preventDefault 防触发改折叠
+                          // 同时滚动页面；target 守卫防嵌套控件 keydown 冒泡
+                          // 误触发折叠切换
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            toggleRoleCollapsed(role.key);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={!collapsed}
                         style={{
                           display: 'flex',
                           alignItems: 'center',

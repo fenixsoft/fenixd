@@ -487,7 +487,10 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             style={{ marginBottom: 16 }}
           />
         ) : null}
-        {!data?.checked ? (
+        {/* 首载失败态不再并列渲染「从未执行过检查」（code-review item
+            23b16d197058）：loadError Alert 已明示加载失败，info 空态提示与之
+            矛盾，用户无法判断该信哪条 */}
+        {!loadError && !data?.checked ? (
           <Alert
             type="info"
             showIcon
@@ -514,60 +517,65 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             style={{ marginBottom: 16 }}
           />
         ) : null}
-        <Descriptions
-          size="small"
-          column={isMobile ? 1 : 2}
-          bordered
-          items={[
-            {
-              key: 'fw', label: intl.formatMessage({ id: 'ops.update.fwLabel' }),
-              children: (
-                <Space wrap>
-                  <Typography.Text strong>{fw?.local_version ?? '—'}</Typography.Text>
-                  {fw?.remote_version && <span>← {fw.remote_version}</span>}
-                  {formTag(fw?.form)}
-                  {availabilityTag(fw)}
-                </Space>
-              ),
-            },
-            {
-              key: 'plugins', label: intl.formatMessage({ id: 'ops.update.pluginsLabel' }),
-              children: (
-                <Space wrap>
-                  <Typography.Text strong>{plugins?.local_version ?? '—'}</Typography.Text>
-                  {plugins?.remote_version && <span>← {plugins.remote_version}</span>}
-                  {formTag(plugins?.form)}
-                  {availabilityTag(plugins)}
-                  {fw?.form === 'source' && plugins?.form !== 'source'
-                    && plugins?.update_available && plugins?.remote_version && (
-                    // source 框架形态下「一键更新」不渲染（apply 编排对 source
-                    // 形态框架边硬失败收口），插件可更新标签旁补手动更新指引，
-                    // 消除「显示可更新却无处可更」死角（code-review 1daf10db557f）
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {intl.formatMessage({ id: 'ops.update.pluginManualHint' })}
-                    </Typography.Text>
-                  )}
-                </Space>
-              ),
-            },
-            {
-              key: 'last_check', label: intl.formatMessage({ id: 'ops.update.lastCheck' }),
-              children: fmtTs(data?.last_check_at ?? null),
-            },
-            {
-              key: 'next', label: intl.formatMessage({ id: 'ops.update.autoCheck' }),
-              // 禁用态判定优先 mirror 读侧（开关切换即时回显）；mirror 读侧
-              // 失败（mirrorData null）回退 status 返回体的 enabled 实际配置
-              //（code-review 4863dab23225：原以 mirrorData 加载成功为唯一
-              // 判据，读侧静默失败时 enabled=false 会误显示「已启用」）
-              children: !(mirrorData ? mirrorData.enabled : (data?.enabled ?? true))
-                ? intl.formatMessage({ id: 'ops.update.scheduleDisabled' })
-                : data?.next_check_after
-                  ? intl.formatMessage({ id: 'ops.update.backoffNext' }, { time: fmtTs(data.next_check_after) })
-                  : intl.formatMessage({ id: 'ops.update.scheduleEnabled' }),
-            },
-          ]}
-        />
+        {/* 首载失败态无任何数据（code-review item 23b16d197058）：全「—」的
+            空值 Descriptions 与错误 Alert 并列同为误导，一并跳过；已有数据
+            （含轮询失败保留旧数据）不受影响照常渲染 */}
+        {(!loadError || data) && (
+          <Descriptions
+            size="small"
+            column={isMobile ? 1 : 2}
+            bordered
+            items={[
+              {
+                key: 'fw', label: intl.formatMessage({ id: 'ops.update.fwLabel' }),
+                children: (
+                  <Space wrap>
+                    <Typography.Text strong>{fw?.local_version ?? '—'}</Typography.Text>
+                    {fw?.remote_version && <span>← {fw.remote_version}</span>}
+                    {formTag(fw?.form)}
+                    {availabilityTag(fw)}
+                  </Space>
+                ),
+              },
+              {
+                key: 'plugins', label: intl.formatMessage({ id: 'ops.update.pluginsLabel' }),
+                children: (
+                  <Space wrap>
+                    <Typography.Text strong>{plugins?.local_version ?? '—'}</Typography.Text>
+                    {plugins?.remote_version && <span>← {plugins.remote_version}</span>}
+                    {formTag(plugins?.form)}
+                    {availabilityTag(plugins)}
+                    {fw?.form === 'source' && plugins?.form !== 'source'
+                      && plugins?.update_available && plugins?.remote_version && (
+                      // source 框架形态下「一键更新」不渲染（apply 编排对 source
+                      // 形态框架边硬失败收口），插件可更新标签旁补手动更新指引，
+                      // 消除「显示可更新却无处可更」死角（code-review 1daf10db557f）
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {intl.formatMessage({ id: 'ops.update.pluginManualHint' })}
+                      </Typography.Text>
+                    )}
+                  </Space>
+                ),
+              },
+              {
+                key: 'last_check', label: intl.formatMessage({ id: 'ops.update.lastCheck' }),
+                children: fmtTs(data?.last_check_at ?? null),
+              },
+              {
+                key: 'next', label: intl.formatMessage({ id: 'ops.update.autoCheck' }),
+                // 禁用态判定优先 mirror 读侧（开关切换即时回显）；mirror 读侧
+                // 失败（mirrorData null）回退 status 返回体的 enabled 实际配置
+                //（code-review 4863dab23225：原以 mirrorData 加载成功为唯一
+                // 判据，读侧静默失败时 enabled=false 会误显示「已启用」）
+                children: !(mirrorData ? mirrorData.enabled : (data?.enabled ?? true))
+                  ? intl.formatMessage({ id: 'ops.update.scheduleDisabled' })
+                  : data?.next_check_after
+                    ? intl.formatMessage({ id: 'ops.update.backoffNext' }, { time: fmtTs(data.next_check_after) })
+                    : intl.formatMessage({ id: 'ops.update.scheduleEnabled' }),
+              },
+            ]}
+          />
+        )}
         {/* desktop profile 插件待手动更新提示（design D6：编排不自动改写
             desktop profile——Electron 桌面版专属管理；v0.2.18 用户实测反馈
             补页面级指引，消除「已更新至」与表格「可更新」的视角矛盾。

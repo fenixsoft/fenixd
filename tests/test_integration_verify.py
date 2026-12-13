@@ -775,16 +775,38 @@ class _Completed:
         self.stderr = b""
 
 
+class _PopenCompleted(_Completed):
+    """create_container 自管超时循环用的 Popen stub（item 32b1185b2731 改造
+    后 create 走 Popen + communicate 轮询；communicate 即返零字节输出）。"""
+
+    def communicate(self, timeout=None):
+        return b"", b""
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
 class TestContainerProjectMode:
     """轮次容器 CLI 项目模式（修复：create 位置参数不被旧 CLI 接受；
     共享 compose 项目下第二轮会重建常规工位容器——必须 -p 项目隔离）。"""
 
     @staticmethod
     def _fake_run(monkeypatch, calls, returncode=0):
-        def fake(argv, **kw):
+        # create（Popen + 进程组收割形态，item 32b1185b2731）与 destroy/
+        # 收尸（仍是 subprocess.run）分别打桩
+        def fake_popen(argv, **kw):
+            calls.append(list(argv))
+            return _PopenCompleted(returncode)
+
+        def fake_run(argv, **kw):
             calls.append(list(argv))
             return _Completed(returncode)
-        monkeypatch.setattr(iv.subprocess, "run", fake)
+
+        monkeypatch.setattr(iv.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(iv.subprocess, "run", fake_run)
 
     def test_create_uses_name_and_project_flags(self, tmp_path, monkeypatch):
         """create 以 --name/--project/独立端口/--base-image 传参（不再位置传名）。"""

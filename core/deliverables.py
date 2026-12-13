@@ -1438,7 +1438,9 @@ def _git_object_exists_on_branch(branch, path, project_root) -> "bool | None":
         True = 确定存在；False = git 成功执行且确定不存在（退出码非零且
         stderr 命中「确定不存在」文案集合
         ``_GIT_OBJECT_ABSENT_STDERR_MARKERS`` 之一）；None = git 不可用
-        （超时/无法执行/非仓库/分支名非法或分支对象名无效）。退出码 128
+        （超时/无法执行/非仓库/分支名非法或分支对象名无效/path 含 NUL 等
+        非法形态致 subprocess 参数构造抛 ValueError——同归 None，
+        item 58e530b36b6f）。退出码 128
         同时覆盖「路径不存在」与「非仓库」，单看 returncode 无法区分
         （code-review item d5da82df85c3），故按 stderr 形态三态判别；无法
         识别的失败一律归不可用（None），由调用方按各自 fail-safe 语义处置。
@@ -1460,7 +1462,18 @@ def _git_object_exists_on_branch(branch, path, project_root) -> "bool | None":
             env=_git_c_env(),
             timeout=_GIT_READ_TIMEOUT_SECONDS,
         )
-    except (subprocess.TimeoutExpired, OSError):
+    except (subprocess.TimeoutExpired, OSError, ValueError) as e:
+        # ValueError：path 含 NUL 等非法形态时 subprocess 参数构造即上抛
+        # （item 58e530b36b6f）：同归「存在性未知」None 交调用方 fail-safe
+        # 处置，不冲出三态契约——与 _path_is_gitignored / _git_grep_zero_refs
+        # / _git_log_path_history / _exists_safe 的收口口径一致，声明条目
+        # path 单点坏形态不再令收缩防护 per-entry 循环 / 软化 rescue /
+        # 凭据登记失效（WARNING 留痕口径同 _git_show_tasks_text）。
+        _resolution_logger.warning(
+            "deliverables",
+            f"git 对象探测失败（存在性未知，按 None 交调用方 fail-safe）"
+            f"branch={branch} path={path}: {type(e).__name__}: {e}",
+        )
         return None
     if r.returncode == 0:
         return True
@@ -1928,6 +1941,19 @@ _DECLARED_KIND_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# flow 单行条目的内联 kind 匹配（kind 与 path 同行，``- {path: x.py, kind:
+# new}``，path 首位键序，与 _path_line_re 的 flow 容忍面同界）：解析层对该
+# 形态照常放行，改写通道若只认独立 kind 行，软化 / 去重比对对其报「无
+# kind 行」上抛转人工（code-review item a05eef19ff5f，与 e736d5cf0def 的
+# 解析层与改写层口径一致性缺口同族）。group 布局与 _DECLARED_KIND_LINE_RE
+# 对齐（1=kind 标签前前缀、2=kind 值、3=后缀），soften 的重建式无需分形态。
+_DECLARED_KIND_INLINE_RE = re.compile(
+    r"^(\s*-\s*\{\s*path\s*:\s*[\"']?[^{}]*?[\"']?\s*,\s*kind\s*:\s*)"
+    r"(%s)"
+    r"(\s*(?:,[^}]*)?\}\s*(#.*)?)$" % "|".join(_DECLARED_KINDS),
+    re.IGNORECASE,
+)
+
 
 def _path_line_re(p: str) -> "re.Pattern[str]":
     """声明条目 path 行匹配正则（模块级单点构造，入参为条目 path 字面值）。
@@ -1938,11 +1964,29 @@ def _path_line_re(p: str) -> "re.Pattern[str]":
     （如行内注释格式、标题别名）需同步三处，漏改即替换 / 删除 / 软化通道对
     同一声明行的匹配口径漂移）。
 
-    group(1) = path 前缀（``- path:`` 及其缩进）、group(2) = path 后缀（尾随
-    空白与可选行内注释），replace_declared_path 据此重建替换行；soften /
-    remove 只做布尔匹配，消费同一 pattern 保证三处口径一致。
+    解析层（``_declared_entries_from_text`` / ``lint_declared``）经
+    yaml.safe_load 解析，path 值成对引号（``- path: "x.py"``）与 flow 单行
+    （``- {path: x.py, kind: new}``）均合法产出条目并全程放行——本正则若只
+    认字面块形态，改写三入口对这类合法声明报「声明段无条目匹配」上抛转
+    人工，软化 rescue 失效令 lint 绿灯与改写可达性不一致（code-review item
+    a05eef19ff5f）。故容忍两种形态：引号须成对（回溯引用，单侧引号仍不
+    匹配、照旧上抛转人工）；flow 只认 path 首位（kind 前置等其他键序不在
+    容忍面）。flow 后缀要求闭花括号，块形态 path 值后紧跟 ``,``+``}`` 的
+    歧义平文标量（yaml 块语境可含逗号/花括号）不被误匹配，仅当声明路径值
+    本身含此类字符时理论可误中（实际路径不含，不作条件化处理）。
+
+    group(1) = path 值前缀（块形态 ``- path:`` / flow 形态 ``- { path:`` 及
+    其缩进）、group(2) = path 值可选开引号、group(3) = 与之成对的闭引号
+    （无引号形态两者皆空串）、group(4) = path 后缀（flow 逗号键列表 + 闭
+    花括号，或块形态尾随空白与可选行内注释），replace_declared_path 据此
+    重建替换行（引号保形）；soften / remove 只做布尔匹配，消费同一 pattern
+    保证三处口径一致。
     """
-    return re.compile(rf"^(\s*-\s*path\s*:\s*){re.escape(p)}(\s*(#.*)?)$")
+    return re.compile(
+        r"^(\s*-\s*(?:\{\s*)?path\s*:\s*)([\"']?)"
+        + re.escape(p)
+        + r"(\2)(\s*(?:,[^}]*)?\}?\s*(#.*)?)$"
+    )
 
 
 def _declared_kind_line(lines, path_idx, end):
@@ -1967,8 +2011,15 @@ def _declared_kind_line(lines, path_idx, end):
     注意 group(2) 保持原行大小写形态：调用方做 kind 值比较/判定时 MUST
     先 ``.lower()`` 归一（写入新 kind 行时用小写）。
 
+    flow 单行条目（``- {path: x.py, kind: new}``，解析层放行的合法形态，
+    item a05eef19ff5f）的 kind 与 path 同行：块形态窗口扫描找不到独立
+    kind 行，回退以 ``_DECLARED_KIND_INLINE_RE`` 匹配 path 行自身的内联
+    kind（正则要求 ``{`` 起始，块形态 path 行不会误中），soften / replace
+    去重比对据此对 flow 条目照常工作。
+
     Returns:
-        (kind_idx, kind_match)；窗口内无 kind 行返回 (None, None)。
+        (kind_idx, kind_match)；窗口内无 kind 行（含 flow 条目无内联
+        kind）返回 (None, None)。
     """
     entry_end = _declared_entry_end(lines, path_idx, end)
     for i in range(path_idx + 1, entry_end):
@@ -1977,6 +2028,11 @@ def _declared_kind_line(lines, path_idx, end):
         m = _DECLARED_KIND_LINE_RE.match(lines[i])
         if m:
             return i, m
+    # flow 单行条目（kind 与 path 同行）：块形态扫描无独立 kind 行，回退
+    # 匹配 path 行自身的内联 kind（item a05eef19ff5f）
+    m = _DECLARED_KIND_INLINE_RE.match(lines[path_idx])
+    if m:
+        return path_idx, m
     return None, None
 
 
@@ -2170,7 +2226,11 @@ def replace_declared_path(spec_dir, element: str, actual_path: str) -> dict:
             end -= remove_end - elem_idx
         else:
             m = _path_line_re(element).match(lines[elem_idx])
-            lines[elem_idx] = f"{m.group(1)}{actual_path}{m.group(2)}"
+            # group(2)/group(3) = path 值原行的成对引号（无引号形态皆空串）：
+            # 替换后引号保形，quoted/flow 形态重建不退化（item a05eef19ff5f）
+            lines[elem_idx] = (
+                f"{m.group(1)}{m.group(2)}{actual_path}{m.group(3)}{m.group(4)}"
+            )
         after = "\n".join(lines[start:end])
 
         # mkstemp + os.replace 原子写（_atomic_write_text，item 5b69a4a517cd）：
@@ -2230,7 +2290,15 @@ def soften_declared_kind(spec_dir, element: str) -> dict:
                 f"add-deliverable-delete-kind D4），请人工处置"
             )
 
-        lines[kind_idx] = f"{kind_match.group(1)}kind: reference{kind_match.group(3)}"
+        # 重建式改写按形态区分：块形态 _DECLARED_KIND_LINE_RE 的 group(1) 是
+        # 纯缩进（kind: 键由本模板补齐）；flow 内联形态 _DECLARED_KIND_INLINE_RE
+        # 的 group(1) 已含 ``kind:`` 键（item a05eef19ff5f）——按前缀是否已
+        # 以 kind 键收尾二选一，防 ``kind: kind:`` 双键损坏声明段。
+        prefix = kind_match.group(1)
+        if re.search(r"kind\s*:\s*$", prefix):
+            lines[kind_idx] = f"{prefix}reference{kind_match.group(3)}"
+        else:
+            lines[kind_idx] = f"{prefix}kind: reference{kind_match.group(3)}"
         after = "\n".join(lines[start:end])
 
         # mkstemp + os.replace 原子写（_atomic_write_text，item 5b69a4a517cd）：

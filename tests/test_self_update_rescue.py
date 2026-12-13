@@ -270,6 +270,31 @@ class TestMaybeSpawnRescue:
                                   reason_hint={"reason": "manual"})
         assert seen["reason"] == {"reason": "manual"}
 
+    def test_reason_hint_cannot_bypass_failed_gates(self, monkeypatch, tmp_path):
+        # 门禁总口径单源（code-review 3fe28b312e69）：reason_hint 只替代
+        # needs_rescue 的「是否需要」判定，form=source 豁免与 failed_stage
+        # 白名单两道结构门仍按快照复算——命中任一门时不派生。
+        monkeypatch.delenv("FENIX_RESCUE_DISABLE", raising=False)
+        monkeypatch.setattr(rescue, "load_update_config",
+                            lambda: type("C", (), {"enabled": True})())
+        called = []
+        monkeypatch.setattr(rescue, "spawn_rescue_agent",
+                            lambda *a, **k: called.append(1) or {"ok": True})
+        st_source = _st()
+        st_source["updates"]["framework"]["form"] = rescue.FORM_SOURCE
+        sp = tmp_path / "status-source.json"
+        sp.write_text(json.dumps(st_source), encoding="utf-8")
+        assert rescue.maybe_spawn_rescue(
+            framework_root=tmp_path, status_path=sp, update_dir=tmp_path,
+            reason_hint={"reason": "apply-failed"}) is None
+        sp2 = tmp_path / "status-preflight.json"
+        sp2.write_text(json.dumps(_st(failed_stage="preflight")),
+                       encoding="utf-8")
+        assert rescue.maybe_spawn_rescue(
+            framework_root=tmp_path, status_path=sp2, update_dir=tmp_path,
+            reason_hint={"reason": "apply-failed"}) is None
+        assert not called
+
     def test_never_raises_on_garbage(self, monkeypatch, tmp_path):
         monkeypatch.delenv("FENIX_RESCUE_DISABLE", raising=False)
         # status 路径不存在 / 垃圾内容 → 不抛、不派生

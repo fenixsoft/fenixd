@@ -7,8 +7,9 @@
 //
 // 结构（对齐原型）：meta 条（触发来源/容器/执行车道/时长）→ VNC 实况入口卡
 // （默认收起：状态点 + 端点 + 「弹出实况窗口」，window.open 经同源反代
-// /api/playgroup/viewer/<endpoint>/ 弹独立窗口；失败/终止轮=已冻结·日志回放
-// 语义）→ 运行中轮场景进度条 → 集成场景清单（占满弹窗宽度）→ 页脚操作
+// viewer/logs 地址单源 ivViewerUrl/ivLogsUrl 弹独立窗口（嵌入态感知，见
+// ivViewerUrl.ts）；失败/终止轮=已冻结·日志回放语义）→ 运行中轮场景进度条
+// → 集成场景清单（占满弹窗宽度）→ 页脚操作
 //（活跃轮 终止验证；失败/被终止轮 重新发起集成验证；查看完整 JSONL 日志）。
 //
 // 2026-12-11 批注会话 dashboard-spec-detail 用户指令（supersede 原型左列场景
@@ -29,6 +30,7 @@ import {
 } from '@/services/dashboard';
 import type { IvRound } from '@/services/dashboard';
 import { fmtDuration } from '@/utils/duration';
+import { ivLogsUrl, ivViewerUrl } from './ivViewerUrl';
 
 // 活跃轮轮询节拍（3s：进度/场景判词同屏刷新，无整页刷新）
 const POLL_MS = 3000;
@@ -155,9 +157,10 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
       message.warning(intl.formatMessage({ id: 'projects.iv.endpointNotReady' }));
       return;
     }
-    const url = frozen
-      ? `/api/playgroup/logs/${encodeURIComponent(endpoint)}`
-      : `/api/playgroup/viewer/${encodeURIComponent(endpoint)}/`;
+    // 嵌入态感知单源（code-review item 409f5cdc4635，IntegrationVerifyInline
+    // 迁移先例）：地址不经 services 层 fetch、withApiBase 前缀化在此自理——
+    // dsh 面板桥嵌入形态下根相对路径落在反代前缀外 404（窗口黑屏/错误体）
+    const url = frozen ? ivLogsUrl(endpoint) : ivViewerUrl(endpoint);
     const w = window.open(url, 'ivvnc', 'width=960,height=620');
     setBlocked(!w);
   };
@@ -185,9 +188,11 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
     }
     return (
       <div data-proto-id="iv-modal-vnc">
+        {/* 嵌入态感知单源地址（ivViewerUrl，code-review item 409f5cdc4635）：
+            根相对路径在 dsh 面板桥嵌入形态落在反代前缀外，iframe 黑屏 */}
         <iframe
           title={`VNC Live · ${endpointLabel}`}
-          src={`/api/playgroup/viewer/${encodeURIComponent(endpointLabel)}/`}
+          src={ivViewerUrl(endpointLabel)}
           style={{
             display: 'block', width: '100%', aspectRatio: '16 / 9',
             maxHeight: 480, border: '1px solid var(--fenix-hairline)',
@@ -428,7 +433,7 @@ export default function IntegrationVerifyModal({
       return;
     }
     const w = window.open(
-      `/api/playgroup/logs/${encodeURIComponent(endpoint)}`,
+      ivLogsUrl(endpoint),
       'ivlogs', 'width=960,height=620',
     );
     if (!w) {

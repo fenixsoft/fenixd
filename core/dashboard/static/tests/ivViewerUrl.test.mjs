@@ -15,7 +15,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { _setEmbedSearchParamsForTest } from '../src/utils/embedMount.ts';
-import { ivViewerUrl, IV_VIEWER_WEBSOCKET_PATH } from '../src/pages/projects/components/ivViewerUrl.ts';
+import { ivViewerUrl, ivLogsUrl, IV_VIEWER_WEBSOCKET_PATH } from '../src/pages/projects/components/ivViewerUrl.ts';
 
 beforeEach(() => _setEmbedSearchParamsForTest(null));
 
@@ -25,6 +25,18 @@ test('独立形态：地址与既有契约逐字节一致（页面不带查询�
   assert.equal(ivViewerUrl('iv-demo-1'), '/api/playgroup/viewer/iv-demo-1/');
   assert.equal(ivViewerUrl('iv-evo-code-fix-wave-precommit-gate-35'), '/api/playgroup/viewer/iv-evo-code-fix-wave-precommit-gate-35/');
   assert.equal(ivViewerUrl('iv-a.b_c'), '/api/playgroup/viewer/iv-a.b_c/');
+});
+
+// ═════ JSONL 日志回放页地址（ivLogsUrl，code-review item 409f5cdc4635）═════
+
+test('ivLogsUrl 独立形态：与既有契约逐字节一致（根相对 logs 路径）', () => {
+  assert.equal(ivLogsUrl('iv-demo-1'), '/api/playgroup/logs/iv-demo-1');
+  assert.equal(ivLogsUrl('iv-a.b_c'), '/api/playgroup/logs/iv-a.b_c');
+});
+
+test('ivLogsUrl 嵌入形态：页面地址经 apiBase 前缀化（纯 HTTP 文档，无 path 参数）', () => {
+  _setEmbedSearchParamsForTest('?embed=1&apiBase=%2Ffenix-dashboard');
+  assert.equal(ivLogsUrl('iv-demo-1'), '/fenix-dashboard/api/playgroup/logs/iv-demo-1');
 });
 
 // ═════ 嵌入形态：前缀化 + 固定升级路由 ═════
@@ -74,4 +86,15 @@ test('源码契约：时间轴内嵌面板与弹窗不再写死 viewer 地址，
   );
   assert.doesNotMatch(inline, /\/api\/playgroup\/viewer\//);
   assert.match(inline, /ivViewerUrl\(/);
+  // 弹窗三处地址同收敛单源（code-review item 409f5cdc4635，测试标题已声明的
+  // 「弹窗」至此补齐）：viewer 页面经 ivViewerUrl、logs 回放页经 ivLogsUrl，
+  // 不再手拼根相对路径（嵌入形态落反代前缀外 404 的同款缺陷）。
+  const modal = await readFile(
+    new URL('../src/pages/projects/components/IntegrationVerifyModal.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(modal, /\/api\/playgroup\/viewer\//);
+  assert.doesNotMatch(modal, /\/api\/playgroup\/logs\//);
+  assert.match(modal, /ivViewerUrl\(/);
+  assert.match(modal, /ivLogsUrl\(/);
 });

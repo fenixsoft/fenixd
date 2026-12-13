@@ -1596,9 +1596,7 @@ def build_batches(
         # 符串的归位真值（如数字/布尔）与 str 混排会让下方 sorted 抛
         # TypeError，本调用不在任何 try 内，烧完昂贵 bootstrap 后整条
         # run_backfill 以未处理异常告终——畸形值一律归 _unassigned 兜底域
-        raw_domain = domain_map.get(name)
-        domain = raw_domain if _valid_domain_component(raw_domain) else "_unassigned"
-        by_domain.setdefault(domain, []).append(name)
+        by_domain.setdefault(_batch_domain_of(domain_map, name), []).append(name)
     batches: list[list[str]] = []
     for domain in sorted(by_domain):
         members = by_domain[domain]
@@ -1717,6 +1715,21 @@ def _valid_domain_component(v: object) -> bool:
     )
 
 
+def _batch_domain_of(domain_map: dict[str, str], cap: str) -> str:
+    """批路径域归位推导（``build_batches`` 与 ``_missing_batch_pages`` 单源共用）。
+
+    LLM 值不信任：域归位值先 ``strip()`` 再做 ``_valid_domain_component``
+    校验，与 ``_missing_prehistoric_pages`` 史前清单的 strip 口径统一
+    （code-review 37e721fe0a46）——LLM 产出带首尾空白的域名若按字面参与
+    ``domains/<域>/`` 取页路径与组建批，落页侧归一化目录名后核验恒判缺页，
+    批次进入失败循环；校验仍失败的畸形值（含路径分隔符/点号目录/非字符串）
+    归 ``_unassigned`` 兜底域。
+    """
+    raw = domain_map.get(cap)
+    domain = raw.strip() if isinstance(raw, str) else raw
+    return domain if _valid_domain_component(domain) else "_unassigned"
+
+
 def _missing_prehistoric_pages(
     project_root: Path, inventory: list, chain_index: dict
 ) -> list[str]:
@@ -1768,7 +1781,8 @@ def _missing_batch_pages(
     validate_knowledge 只校验在盘页面的格式契约，不检查链索引覆盖的每个
     能力都已落页；run 以退出码 0 结束但零文件产出（LLM 空转）时差集校验
     无新违规，批次照标 distilled、车道照常收敛，缺失能力页无告警留痕。
-    域归位推导与 ``build_batches`` 同源：LLM 值不信任，非法归位值按
+    域归位推导经 ``_batch_domain_of`` 与 ``build_batches`` 单源同构（strip 后
+    校验，code-review 37e721fe0a46）：LLM 值不信任，非法归位值按
     ``_unassigned`` 兜底域取页路径（批内能力名来自链索引键=归档目录名，
     恒为合法单路径成分）。
 
@@ -1777,8 +1791,7 @@ def _missing_batch_pages(
     """
     missing: list[str] = []
     for cap in batch:
-        raw_domain = domain_map.get(cap)
-        domain = raw_domain if _valid_domain_component(raw_domain) else "_unassigned"
+        domain = _batch_domain_of(domain_map, cap)
         page = project_root / KNOWLEDGE_DIR / "domains" / domain / f"{cap}.md"
         if not page.is_file():
             missing.append(f"{cap}（域 {domain}）")
@@ -2454,7 +2467,40 @@ def run_backfill(
 
     domain_map_path = project_root / DOMAIN_MAP_RELPATH
     domain_map = _read_json(domain_map_path)
-    if not isinstance(domain_map, dict) or not domain_map:
+    if chain_index and isinstance(domain_map, dict) and domain_map:
+        # 重入覆盖求差（同史前清单复用防线 387b3f802be7/e0701d24cf1b 的同型
+        # 防线，code-review f11a247aec3a）：回填长跑期间新归档经
+        # register_archive_pending 重置为 pending 的新增能力不在旧清单里时，
+        # build_batches 把它归 _unassigned 兜底域，而批提示词指示 LLM 对清单
+        # 缺项能力「自行归入最贴近的既有域」——LLM 把页写进真实域后
+        # _missing_batch_pages 按 domains/_unassigned/<能力>.md 探测恒判缺页，
+        # 批次翻转失败、差集回滚连带删除刚写出的有效页面，每次重入同一失败
+        # 循环。任一 todo 能力不在旧清单即丢弃旧清单、强制重跑自举段（重跑
+        # 提示词按链索引全集重新聚类，清单重新全覆盖）；旧清单先行删除，run
+        # 未重写时不留残值蒙混过下方 not domain_map 判定。
+        uncovered = [cap for cap in todo_caps if cap not in domain_map]
+        if uncovered:
+            log.warning(
+                "knowledge",
+                "重入检测到域归位清单未覆盖待办能力（"
+                f"{', '.join(uncovered[:5])}），丢弃旧清单重跑聚类自举段",
+            )
+            domain_map = None
+            _discard_domain_map_residue(project_root, log=log)
+    bootstrap_pending = not isinstance(domain_map, dict) or not domain_map
+    if bootstrap_pending and not chain_index:
+        # 链索引空守卫（code-review 75a4faa235ec）：链索引为空（项目归档全部
+        # 不含 specs/ 目录，或 build_chain_index 列举故障 fail-open 按零索引
+        # 降级——后者已在 build_chain_index 内 WARNING 留痕）时无能力可聚类，
+        # 提示词能力清单为「（空）」的自举 run 守约只能零产出，not domain_map
+        # 判定必失败且提前 return 阻断同批待办的 ADR 抽取维度——跳过自举段
+        # 直接放行后续维度，终结空索引重跑失败循环。
+        log.warning(
+            "knowledge",
+            "回填链索引为空（归档均不含 specs/ 目录，或列举故障 fail-open 按"
+            "零索引降级），无能力可聚类，跳过聚类自举段",
+        )
+    elif bootstrap_pending:
         # ── 聚类自举 run（v2：聚类对象从归档名改为链索引能力名）──
         # 写段取蒸馏锁：与 DistillManager 串行，防两车道并发写 spec/knowledge/
         with knowledge_distill_lock(project_root):
@@ -2875,7 +2921,12 @@ def run_backfill(
     # 结构上逐段镜像，历史上多次成对修复：修改任一段须同步另一段
     # （code-review fe4637871a1c）。其中提交落库与差集回滚两段已抽
     # _backfill_commit_batch/_backfill_fail_batch 共享，两循环天然同源。
-    batches = build_batches(domain_map, todo_caps)
+    # 链索引空守卫下半段（code-review 75a4faa235ec）：能力聚合以链索引为唯一
+    # 聚类与溯源输入，空索引（fail-open 降级/归档均无 specs/）时台账残留的
+    # pending 能力不可聚合也无链可读——不派发能力批（保持 pending 待索引恢复
+    # 后重入），只放行 ADR 抽取维度；零批时 domain_map 不得参与取值（上方
+    # 守卫跳过自举段后可为 None，空 names 不触发 .get）。
+    batches = build_batches(domain_map, todo_caps if chain_index else [])
     total = len(batches)
     ok_batches: list[int] = []
     failed_batches: list[dict] = []
@@ -3239,6 +3290,8 @@ def run_backfill(
                 # 失明（validate_knowledge 只校验在盘文件格式），照标
                 # distilled 会宣称完成而 ADR 永久缺失。快照不可用（None）
                 # 时跳过核验不误伤合法批次（fail-open 对齐基线采集口径）。
+                # 提示词模板模式三已同口径声明「整批零产出按 run 空转判失败」
+                # （code-review f8c90fe8a2b0 两面对齐，无合法零产出出口）。
                 if _adr_artifacts_snapshot(adr_dir) == adr_before:
                     ok, violations = False, [
                         "ADR 批次 run 零产出：spec/knowledge/adr/ 无新增/变更产物"

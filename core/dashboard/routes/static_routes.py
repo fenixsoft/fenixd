@@ -60,6 +60,21 @@ class H10StaticRoutesMixin:
     # 条目数超限整体清空（简单有界，防长生命周期下缓存无界增长）。
     _GZIP_PAYLOAD_CACHE_MAX_BYTES = 2 * 1024 * 1024
     _GZIP_PAYLOAD_CACHE_MAX_ENTRIES = 16
+    # 单文件响应体量上限（code-review item 0d19b0d4cbc7，robustness）：
+    # _send_file 是 dist 静态/截图/原型//files/ 各通道共同的下发单点，
+    # read_bytes 把整文件读入内存再全量做压缩判断——工作区内被误放的
+    # 白名单后缀超大文件（数百 MB 的 .json 数据、.pdf）会被整体入内存，
+    # 多并发请求放大内存占用可压垮 worker。stat 先行（本方法既有
+    # b0021abda19f 纪律），超限直接 413 拒绝，不做流式改造（最小改动）。
+    # 64MB 量级：正常产物（原型/截图/deck 资产/diagram）远小于此。
+    _SEND_FILE_MAX_BYTES = 64 * 1024 * 1024
+    # /files/ 通道源码型后缀 token 态闸的后缀集（code-review item
+    # 883813eccc97，security）：纯源码型资产（.js/.mjs，含源 map 语义的
+    # 运行时脚本）仅在部署配置了访问 token（base._dashboard_access_token
+    # 非空，运营方已按鉴权态部署）时经 /files/ 放行；未配置 token（公网
+    # 隧道未鉴权态）一律 404。deck 场景的 html/css/图片/字体/数据资产与
+    # /proto/ 通道（原型 annotator.js/vendor 等多文件资产）不设此闸。
+    _FILES_TOKEN_GATED_EXT = {".js", ".mjs"}
     # 并发（code-review item cfacda63459c）：类级共享、无锁，安全性依赖
     # CPython dict 单操作原子性（GIL）；value 为不可变 bytes、key 含文件
     # 版本，并发最坏只是回填互相覆盖或 clear 后重复压缩——接受该竞态，
@@ -287,7 +302,10 @@ class H10StaticRoutesMixin:
         # 伺服源目录，不做暂存副本）。
         # 防护口径镜像 _serve_prototype：项目段校验 → 项目须注册且目录
         # 存在 → resolve + 包含检查（跟随 symlink，越界 403）→ NUL 拒绝
-        # → 后缀白名单（源码/密钥/可执行不经本通道外泄）→ no-store。
+        # → 后缀白名单（清单外如 .py/.yaml/无扩展名/密钥类 404；清单内
+        # 文本型资产 .js/.json/.txt 等**会**经本通道读出，原「源码不经
+        # 外泄」表述失实，code-review item 883813eccc97 修正）→ 源码型
+        # 后缀 token 态闸（token 配置态才放行 .js/.mjs）→ no-store。
         parts = path.split("/")
         # ['', 'files', project, relpath...]（relpath 允许为空：目录形态）
         if len(parts) < 4:
@@ -346,8 +364,22 @@ class H10StaticRoutesMixin:
             return
         ctype = PROTOTYPE_FILE_TYPES.get(target.suffix.lower())
         if ctype is None:
-            # 后缀白名单：工作区内含源码/配置/密钥类文件，不经本通道外泄
-            # （404 与「文件不存在」不可区分）
+            # 后缀白名单：清单外后缀（.py/.yaml/无扩展名/密钥类）404，与
+            # 「文件不存在」不可区分。清单内文本型资产（.js/.json/.txt 等）
+            # 经本通道可读出——本通道把已注册工作区根整体映射为 URL 段且
+            # GET 读请求不在 Host 闸内，公网隧道未鉴权部署下即工作区文本
+            # 资产暴露面；.js/.mjs 由下方 token 态闸另行收窄（code-review
+            # item 883813eccc97 修正本注释原先「源码不经外泄」的失实表述）
+            self._error(404, "Not Found")
+            return
+        # 源码型后缀 token 态闸（code-review item 883813eccc97，security）：
+        # .js/.mjs 等纯源码型资产仅在部署配置了访问 token（运营方已按鉴权
+        # 态部署，公网直拉源码的预期受众被凭据闸覆盖）时放行；未配置 token
+        # 一律 404（与「文件不存在」不可区分）。deck 场景的 html/css/图片/
+        # 字体/数据资产不受影响；/proto/ 通道的原型多文件资产（annotator.js
+        # /vendor）不设此闸，公网原型评审工作流保持可用。
+        if (target.suffix.lower() in self._FILES_TOKEN_GATED_EXT
+                and not self._dashboard_access_token()):
             self._error(404, "Not Found")
             return
         self._send_file(target, ctype, cache="no-store, max-age=0")
@@ -783,6 +815,11 @@ class H10StaticRoutesMixin:
             st = path.stat()
         except OSError:
             st = None
+        # 体量上限（code-review item 0d19b0d4cbc7）：超限直接 413，不把
+        # 超大文件整体读入内存（覆盖经本单点的全部下发通道）
+        if st is not None and st.st_size > self._SEND_FILE_MAX_BYTES:
+            self._error(413, "File too large")
+            return
         try:
             body = path.read_bytes()
         except OSError:
