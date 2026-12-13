@@ -2290,7 +2290,15 @@ def soften_declared_kind(spec_dir, element: str) -> dict:
                 f"add-deliverable-delete-kind D4），请人工处置"
             )
 
-        lines[kind_idx] = f"{kind_match.group(1)}kind: reference{kind_match.group(3)}"
+        # 重建式改写按形态区分：块形态 _DECLARED_KIND_LINE_RE 的 group(1) 是
+        # 纯缩进（kind: 键由本模板补齐）；flow 内联形态 _DECLARED_KIND_INLINE_RE
+        # 的 group(1) 已含 ``kind:`` 键（item a05eef19ff5f）——按前缀是否已
+        # 以 kind 键收尾二选一，防 ``kind: kind:`` 双键损坏声明段。
+        prefix = kind_match.group(1)
+        if re.search(r"kind\s*:\s*$", prefix):
+            lines[kind_idx] = f"{prefix}reference{kind_match.group(3)}"
+        else:
+            lines[kind_idx] = f"{prefix}kind: reference{kind_match.group(3)}"
         after = "\n".join(lines[start:end])
 
         # mkstemp + os.replace 原子写（_atomic_write_text，item 5b69a4a517cd）：
