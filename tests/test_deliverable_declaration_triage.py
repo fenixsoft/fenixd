@@ -41,6 +41,7 @@ from core.deliverables import (
     extract_declared_entries,
     lint_declared,
     match_basename_in_tree,
+    remove_declared_entry,
     replace_declared_path,
     soften_declared_kind,
 )
@@ -539,6 +540,82 @@ class TestReplaceDeclaredPath(unittest.TestCase):
         self.write_tasks("- path: core/data.py\n  kind: new\n")
         with self.assertRaises(ValueError):
             soften_declared_kind(self.spec_dir, "core/ghost.py")
+
+
+class TestRewriteQuotedAndFlowForms(unittest.TestCase):
+    """解析层放行的引号 / flow 单行声明形态，改写三入口照常可达。
+
+    yaml.safe_load 对 ``- path: "x.py"`` 与 ``- {path: x.py, kind: new}``
+    均合法产出条目（lint_declared 与守卫对账全程放行）；path 行匹配若只认
+    字面块形态，replace/soften/remove 对这类声明报「声明段无条目匹配」上抛
+    转人工，软化 rescue 失效令 lint 绿灯与改写可达性不一致
+    （code-review item a05eef19ff5f）。
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.spec_dir = Path(self.tmpdir) / "spec"
+        self.spec_dir.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def write_tasks(self, yaml_block):
+        (self.spec_dir / "tasks.md").write_text(
+            "# Tasks\n\n## Deliverables\n\n```yaml\n"
+            + yaml_block + "\n```\n\n## 1. 分组\n\n- [ ] 1.1 do it\n",
+            encoding="utf-8",
+        )
+
+    def test_replace_double_quoted_path(self):
+        """双引号 path：替换后引号保形，不报「声明段无条目匹配」。"""
+        self.write_tasks('- path: "core/verification.py"\n  kind: new\n')
+        replace_declared_path(self.spec_dir, "core/verification.py",
+                              "core/pm_engine/verification.py")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn('- path: "core/pm_engine/verification.py"', text)
+        self.assertNotIn("core/verification.py", text)
+
+    def test_replace_flow_single_line(self):
+        """flow 单行条目：path 值原位替换，其余键保留。"""
+        self.write_tasks("- {path: core/verification.py, kind: new}\n")
+        replace_declared_path(self.spec_dir, "core/verification.py",
+                              "core/pm_engine/verification.py")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn("- {path: core/pm_engine/verification.py, kind: new}", text)
+
+    def test_soften_double_quoted_path(self):
+        """双引号 path：独立 kind 行照常软化。"""
+        self.write_tasks('- path: ".fenix/config.yaml"\n  kind: new\n')
+        diff = soften_declared_kind(self.spec_dir, ".fenix/config.yaml")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn('- path: ".fenix/config.yaml"', text)
+        self.assertIn("kind: reference", text)
+        self.assertIn("kind: reference", diff["after"])
+
+    def test_soften_flow_single_line(self):
+        """flow 单行条目：内联 kind（与 path 同行）照常软化。"""
+        self.write_tasks("- {path: .fenix/config.yaml, kind: new}\n")
+        diff = soften_declared_kind(self.spec_dir, ".fenix/config.yaml")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn("- {path: .fenix/config.yaml, kind: reference}", text)
+        self.assertIn("- {path: .fenix/config.yaml, kind: reference}", diff["after"])
+
+    def test_remove_double_quoted_path(self):
+        """双引号 path：条目（path 行至条目边界）整体删除。"""
+        self.write_tasks('- path: "core/ghost.py"\n  kind: new\n')
+        remove_declared_entry(self.spec_dir, "core/ghost.py")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertNotIn("core/ghost.py", text)
+        self.assertIn("## 1. 分组", text)
+
+    def test_remove_flow_single_line(self):
+        """flow 单行条目：整行删除，不吞块外内容。"""
+        self.write_tasks("- {path: core/ghost.py, kind: new}\n")
+        remove_declared_entry(self.spec_dir, "core/ghost.py")
+        text = (self.spec_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertNotIn("core/ghost.py", text)
+        self.assertIn("## 1. 分组", text)
 
 
 class TestDisputeAuditStore(unittest.TestCase):

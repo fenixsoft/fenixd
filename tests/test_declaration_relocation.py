@@ -24,6 +24,7 @@ if _project_root not in sys.path:
 
 from core.admin_store import DisputeAuditStore
 from core.deliverables import (
+    _git_object_exists_on_branch,
     _has_relocation_credential,
     check_declaration_shrinkage,
     extract_declared,
@@ -154,6 +155,31 @@ class TestRelocateCredentialTriad(unittest.TestCase):
             "s1", "core/old.py", "core/new.py", "", "run-1", str(self.tmpdir), branch="main",
         )
         self.assertIsNone(result, "来源标注缺失 → MUST NOT 登记")
+
+    def test_object_probe_value_error_returns_none(self):
+        """探测封装三态契约收口（code-review item 58e530b36b6f）：path 含
+        NUL 等非法形态时 subprocess 参数构造抛 ValueError，须归 None（存在
+        性未知）而非冲出 True/False/None 三态契约上抛。"""
+        with mock.patch(
+            "core.deliverables.subprocess.run",
+            side_effect=ValueError("embedded null byte"),
+        ):
+            self.assertIsNone(
+                _git_object_exists_on_branch("main", "core/new.py", str(self.tmpdir))
+            )
+
+    def test_register_credential_probe_value_error_returns_none(self):
+        """register_relocation_credential 存在性校验阶段探测异常 → 返回 None
+        转缺件处置，MUST NOT 上抛卡死（docstring 契约，item 58e530b36b6f）。"""
+        with mock.patch(
+            "core.deliverables.subprocess.run",
+            side_effect=ValueError("embedded null byte"),
+        ):
+            result = register_relocation_credential(
+                "s1", "core/old.py", "core/new.py", "mechanical-basename",
+                "run-1", str(self.tmpdir), branch="main",
+            )
+        self.assertIsNone(result)
 
     def test_unique_basename_match_in_tree(self):
         # match_basename_in_tree 按 Path("core/old.py").name == "old.py" 匹配
