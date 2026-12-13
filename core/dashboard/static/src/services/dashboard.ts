@@ -3995,13 +3995,22 @@ export interface IvRoundsResponse {
 // ROUND_STATUS_META 逐字重复双写，收敛于此共同消费）。键域锁死后端 IvRound
 // status 枚举（终端四态 + 排队瞬态）；文案键由消费方渲染期经 useIntl 解析，
 // 未知值走中性 default 兜底不报错（兜底渲染两消费面各自既有形态不变）。
-export const IV_ROUND_STATUS_META: Record<string, { color: string; key: string }> = {
-  queued: { color: 'default', key: 'projects.iv.round.status.queued' },
-  running: { color: 'processing', key: 'projects.iv.round.status.running' },
-  passed: { color: 'success', key: 'projects.iv.round.status.passed' },
-  failed: { color: 'error', key: 'projects.iv.round.status.failed' },
-  stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
-};
+export const IV_ROUND_STATUS_META: Record<string, { color: string; key: string }> =
+  Object.setPrototypeOf(
+    {
+      queued: { color: 'default', key: 'projects.iv.round.status.queued' },
+      running: { color: 'processing', key: 'projects.iv.round.status.running' },
+      passed: { color: 'success', key: 'projects.iv.round.status.passed' },
+      failed: { color: 'error', key: 'projects.iv.round.status.failed' },
+      stopped: { color: 'warning', key: 'projects.iv.round.status.stopped' },
+    },
+    null,
+  );
+// null 原型（code-review item a1fa1d79cbb6）：现两消费方（SpecTimeline.tsx /
+// IntegrationVerifyModal.tsx，不在本文件内）均有 hasOwnProperty 守卫，但新增
+// 裸读消费点若命中 'constructor'/'toString' 等继承键名会取到 Object 原型函数。
+// 断原型链使继承键名恒得 undefined；自有键取值与消费方守卫均不受影响。
+// 口径同 EVOLUTION_STATUS_LABELS / HOOK_ACTION_LABELS。
 
 export async function getIntegrationVerifyRounds(
   project: string,

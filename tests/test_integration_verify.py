@@ -795,9 +795,10 @@ class TestContainerProjectMode:
 
     @staticmethod
     def _fake_run(monkeypatch, calls, returncode=0):
-        # create（Popen + 进程组收割形态，item 32b1185b2731）与 destroy/
-        # 收尸（仍是 subprocess.run）分别打桩
-        def fake_popen(argv, **kw):
+        # create（pal.spawn_detached 独立进程组形态，item 32b1185b2731）与
+        # destroy/收尸（仍是 subprocess.run）分别打桩——spawn 缝打 pal 门面
+        # （后端实现注入 api 模块命名空间，monkeypatch 作用域内替换并恢复）
+        def fake_spawn(argv, cwd=None, env=None, *, new_session=True, **kw):
             calls.append(list(argv))
             return _PopenCompleted(returncode)
 
@@ -805,7 +806,7 @@ class TestContainerProjectMode:
             calls.append(list(argv))
             return _Completed(returncode)
 
-        monkeypatch.setattr(iv.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(iv.pal, "spawn_detached", fake_spawn)
         monkeypatch.setattr(iv.subprocess, "run", fake_run)
 
     def test_create_uses_name_and_project_flags(self, tmp_path, monkeypatch):

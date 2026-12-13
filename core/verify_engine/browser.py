@@ -30,6 +30,7 @@ from typing import Optional
 
 from .fs_ops import atomic_write_text
 from .path_safety import safe_component
+from .regex_safety import TimeoutRegex
 from .scenarios import MAX_WAIT_MS as _MAX_WAIT_MS
 from .scenarios import url_matches_network_pattern
 
@@ -216,11 +217,23 @@ def _mock_url_hit(url: str, patterns) -> bool:
     for pat in patterns:
         regex = _GLOB_RE_CACHE.get(pat)
         if regex is None:
-            regex = re.compile(_glob_to_regex(pat))
+            # 匹配走共享层 TimeoutRegex（code-review item 937cbba9ed6d）：
+            # planner 可控的 mock glob 转译成多段相邻备选组后（如多个
+            # {**a,**b} 串成 (?:.*a.*|.*b.*)(?:.*c.*|...)），对不匹配的长
+            # URL fullmatch 可指数级回溯，本匹配在 response 监听对每条
+            # 4xx/5xx 执行，无超时防护会长时间阻塞验证事件循环——改走
+            # regex_safety.TimeoutRegex，regex 库可用时按匹配面体积分档
+            # timeout（与 scenarios/api/cli 断言侧同一防护口径）；超时沿
+            # re.error 子类 TimeoutRegexError 定向抛出不吞。
+            # TimeoutRegex 只暴露 search，fullmatch 语义经 \A(?:...)\Z
+            # 锚定进 search 面保住（\Z 为串尾锚，不吃尾随换行，与
+            # fullmatch 等价）；库缺失时其内部回退 stdlib re（行为同前）。
+            source = f"\\A(?:{_glob_to_regex(pat)})\\Z"
+            regex = TimeoutRegex(source, re.compile(source))
             _GLOB_RE_CACHE[pat] = regex
             if len(_GLOB_RE_CACHE) > _GLOB_RE_CACHE_MAX:
                 _GLOB_RE_CACHE.clear()
-        if regex.fullmatch(url):
+        if regex.search(url):
             return True
     return False
 

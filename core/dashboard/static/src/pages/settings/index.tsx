@@ -210,6 +210,10 @@ export default function SettingsPage() {
   // 加载失败显式态（code-review item eae893169197）：旧实现仅 console.error，
   // config 停在 null，除 prompts 外的页签统统渲染空白面板，用户无从判断原因。
   const [loadError, setLoadError] = useState<string | null>(null);
+  // 配置重载触发器（code-review item c9b0a6ec69ab）：下方 loadConfig effect 只在
+  // project/scope 变化时重跑，daemon 瞬时故障恢复后页面没有重试入口；loadError
+  // 横幅上的「重试」按钮自增本计数器即重跑配置加载。
+  const [configReloadTick, setConfigReloadTick] = useState(0);
   // 自进化页签：两张配置卡片各自暴露的收集句柄，供页签底部唯一「保存」按钮触发
   const staleSelfhealRef = useRef<SettingsSectionHandle>(null);
   const suggestionsRef = useRef<SettingsSectionHandle>(null);
@@ -293,7 +297,7 @@ export default function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [project, scope]); // 添加 scope 依赖，确保作用域切换时重新加载配置
+  }, [project, scope, configReloadTick]); // scope 切换与重试 tick 均触发重新加载配置
 
   // 页签/作用域切换丢弃确认（code-review item 8a3eb01dc2b9）：右侧面板按
   // activeKey 条件渲染，切页签/切作用域即卸载当前面板、未保存的编辑随之丢弃。
@@ -734,6 +738,12 @@ export default function SettingsPage() {
             {!loading && loadError && (
               <div style={{ color: DSH_ERROR, padding: '12px 0' }}>
                 {intl.formatMessage({ id: 'settings.index.loadFailed' }, { error: loadError })}
+                {/* 重试入口（code-review item c9b0a6ec69ab）：同页 UpdatePanel /
+                    ProjectProfilePanel 失败态均配「重试」按钮（common.retry 文案），
+                    壳层对齐同一口径；点击自增 configReloadTick 重跑配置加载。 */}
+                <Button size="small" style={{ marginLeft: 8 }} onClick={() => setConfigReloadTick((t) => t + 1)}>
+                  {intl.formatMessage({ id: 'common.retry' })}
+                </Button>
               </div>
             )}
             {/* 提示词页签不依赖 config（读取 agents/*.md 与 .fenix/agents/），独立于配置守卫渲染 */}
