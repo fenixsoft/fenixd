@@ -494,7 +494,21 @@ def reclaim_verify_serving(
 
     project_root = Path(project_root)
     serve_root = project_root / ".fenix" / "verify-serving"
-    if not serve_root.is_dir():
+    # code-review item 688e89051e99：入口 is_dir() 探测与两段 iterdir 守卫
+    # （09e508392d05）同口径纳入 OSError 捕获——pathlib 的 is_dir 只吞
+    # ENOENT/ENOTDIR 等存在性 errno，EACCES/EIO 等其余 OSError 会从本函数
+    # 直接上抛、击穿本轮 fail-safe 全保留契约（调用方 catch-all 兜底后本轮
+    # 无从记账）。异常时记 WARNING 并按「全部保留」早退返回。
+    try:
+        serve_root_is_dir = serve_root.is_dir()
+    except OSError as e:
+        if logger:
+            logger.warning(
+                "serving_reclaim",
+                f"verify-serving 目录探测失败（fail-safe 全部保留，本轮零回收）: {e}",
+            )
+        return {"reclaimed": [], "kept": [], "boot_logs_reclaimed": [], "reclaim_failed": []}
+    if not serve_root_is_dir:
         return {"reclaimed": [], "kept": [], "boot_logs_reclaimed": [], "reclaim_failed": []}
 
     reclaimed = []
