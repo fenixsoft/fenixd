@@ -1564,3 +1564,7 @@
   - 证据：code-review-1797004972（夜间全仓审查 run，结果行 405 files reviewed、redispatch_of=None 全仓形态）终态 run_metrics turns=1741/text_turns=728/model=glm-5.3-flash；全仓序列回源：12-06 窗 4.1%→12-08 窗 55.1%→12-09 窗 48.8%→12-12 窗 50.6%→本窗 41.8%；admin-fenixd-1797012069（散件收编处置 run，427.7 秒 111 轮成功收尾、六轮归因核实后直写提交）text_turns=57/111（51.4%）过初筛双条件线；agents/ 模板实测：planner-plan/code-review/code-fix 三模板均有「输出纪律（逐轮叙述性输出约束）」节，agents/administrator.md 无该节（grep 零命中）。
   - 调查评估：观察条目（2026-11-27#输出纪律观察#1 起）第八窗回访。已核实事实：两组占比、model 字段、模板覆盖面逐一度核。归因注意：本窗 405 文件与历史命中窗 385-404 文件同型，「场景结构差异」假说弱化，但一窗回落不足以判纪律节生效（该序列历史高低震荡，12-12 窗曾论证三连窗高位使止损判据（连续 3 轮观察窗占比无压降转模型对照，planner-plan-output-discipline 能力页口径）达成边缘——本窗 41.8% 回落使无压降计数归零，处置条件不成立）。admin 车道命中属未覆盖面：该 run 111 轮中 57 轮纯文本伴随处置叙述与结论成文，是否属可收敛叙述未定。与存量关系：admin 车道无纪律节、无承接条目，按现行规则「同车道连续两窗命中才做收敛试验」本窗为首窗留痕。结论：双向观察留痕，零代码动作。
   - 建议：夜审维持按止损判据观察（下窗再现 ≥45% 且连续即评估按 model 字段做模型版本对照）；admin 车道留痕首窗，若下窗再命中构成连窗，比照 planner-plan/code-review/code-fix 三模板既有做法评估为 administrator 模板补输出纪律节或做模型对照。
+
+## 2026-12-14
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
