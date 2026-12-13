@@ -156,7 +156,13 @@ def list_screenshots(project_root, spec_name) -> list:
     if validate_spec_name(spec_name):
         return []
     ss_dir = Path(project_root) / ".fenix" / "verify-progress" / spec_name / "screenshots"
-    if not ss_dir.is_dir():
+    # 入口 is_dir() 探测包 OSError（item 5d38324a51a3，对齐 tasks.py
+    # find_implementer_worktree 同口径）：pathlib 的 is_dir 只吞存在性 errno，
+    # EACCES/EIO 会直接上抛把本应降级为空清单的读取放大成整接口 500。
+    try:
+        if not ss_dir.is_dir():
+            return []
+    except OSError:
         return []
     out = []
     try:
