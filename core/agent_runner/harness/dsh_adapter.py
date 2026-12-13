@@ -107,6 +107,21 @@ def dsh_version_supported(version):
     floor = parse_dsh_version(DSH_MIN_VERSION)
     return parsed is not None and floor is not None and parsed >= floor
 
+
+def _health_stream_text(stream) -> str:
+    """回读健康探测产物临时文件全文（仅限 with 体内、文件关闭前消费）。
+
+    读失败（OSError）按空串收口——产物取证是锦上添花，MUST NOT 让它把
+    本已收口的探测异常翻成抛出（fail-open 纪律；比照 lane_preflight
+    ``_trial_output_tail`` 同款收口）。
+    """
+    try:
+        stream.seek(0)
+        return stream.read() or ""
+    except OSError:
+        return ""
+
+
 #: Bundle 挂载的 dsh profile 名（dsh-bundle/README.md 部署段约定的自定义
 #: profile；shipped 模板名（headless 等）被 CLI 禁止作为自定义 profile 目标，
 #: 实测 fail-loud「profile "headless" is shipped and cannot be a custom
@@ -1303,15 +1318,44 @@ class DshAdapter:
                 f"dsh-bundle/README.md 部署段），或将 agent.harness 改回 claude"
             )
         try:
-            proc = subprocess.run(
-                [dsh_exe, "--version"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",  # [windows-errata B2] CLI 产物恒为 UTF-8，勿随 locale（GBK 下解码崩溃→标记假阴性）
-                errors="replace",  # 探针健壮性：杂散字节替换而非 reader 线程崩溃
-                timeout=timeout,
-                env=self._health_env(),
-            )
+            # 产物重定向临时文件而非 capture 管道（code-review item
+            # 2d0d2743a6d4，比照 lane_preflight
+            # _trial_default_chain_credentials 同款收口，item 2df29cc24122
+            # 先例）：run 的超时清场只 SIGKILL 直接子进程——POSIX 侧管道
+            # 通信已随 TimeoutExpired 终止，Windows 侧却在 run 内部对管道
+            # 做**无超时**二次 communicate；dsh 插件 loader 派生的孙进程
+            # 继承管道写端且在父进程死后仍存活时读端永不 EOF，本方法永不
+            # 返回，且经 LanePreflightCache.get_or_probe 持锁串行化卡死
+            # 全部派发前置与回落冻结闸取证。管道缺席后该阻塞形态不存在，
+            # timeout 约束真实成立。失败路径回读文件尾部取证（解码口径与
+            # 原 capture 管道同源：恒 UTF-8、杂散字节替换）；text/encoding
+            # /errors 实参保留——重定向形态下对 run 惰性，同时维持密闭缝
+            # （patch subprocess.run）的既有断言锚。
+            with tempfile.TemporaryFile(
+                        mode="w+", encoding="utf-8",
+                        errors="replace") as version_stdout, \
+                    tempfile.TemporaryFile(
+                        mode="w+", encoding="utf-8",
+                        errors="replace") as version_stderr:
+                proc = subprocess.run(
+                    [dsh_exe, "--version"],
+                    stdout=version_stdout,
+                    stderr=version_stderr,
+                    text=True,
+                    encoding="utf-8",  # [windows-errata B2] CLI 产物恒为 UTF-8，勿随 locale（GBK 下解码崩溃→标记假阴性）
+                    errors="replace",  # 探针健壮性：杂散字节替换而非 reader 线程崩溃
+                    timeout=timeout,
+                    env=self._health_env(),
+                )
+                # 重定向形态下 CompletedProcess.stdout/stderr 恒 None；测试
+                # 假桩路径产物在场时优先消费（密闭缝不感知文件），真跑路径
+                # 回读临时文件全文。
+                version_stdout_text = (
+                    proc.stdout if proc.stdout is not None
+                    else _health_stream_text(version_stdout))
+                version_stderr_text = (
+                    proc.stderr if proc.stderr is not None
+                    else _health_stream_text(version_stderr))
         except (OSError, subprocess.SubprocessError) as e:
             # add-dispatch-precheck-true-fallback 2.1：「未装」路径接入
             # [harness-cli-unavailable] 归因（与派发前置自检同口径，避免双口径
@@ -1326,7 +1370,7 @@ class DshAdapter:
             # 空白字符时 strip 后为空串，文案呈「exit N：——请安装」断崖
             # 拼接，排障者拿不到任何 CLI 侧现场——补占位说明，保持修复
             # 指引可独立执行。
-            detail = (proc.stderr or proc.stdout or '').strip()[:500]
+            detail = (version_stderr_text or version_stdout_text or '').strip()[:500]
             if not detail:
                 detail = "无 stderr/stdout 输出"
             raise HarnessHealthError(
@@ -1346,7 +1390,7 @@ class DshAdapter:
         # 真实偏低版本放行，与 fail-loud 相悖），提取不到 semver 则维持
         # 整行原样落失败分支（报错文案仍呈现原始现场）。
         first_line = ""
-        for stream in (proc.stdout, proc.stderr):
+        for stream in (version_stdout_text, version_stderr_text):
             stripped = (stream or "").strip()
             if stripped:
                 first_line = stripped.splitlines()[0].strip()
@@ -1370,20 +1414,37 @@ class DshAdapter:
             )
         # 2) Bundle 挂载探测：--dump-config 产物含 fenix-model-config 条目
         try:
-            dump = subprocess.run(
-                [
-                    dsh_exe,
-                    "--profile",
-                    self._config.profile,
-                    "--dump-config",
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",  # [windows-errata B2] 组合树含 UTF-8 中文（patch 注释/插件描述），GBK 解码崩溃→「未挂载」假阳性
-                errors="replace",
-                timeout=timeout,
-                env=self._health_env(),
-            )
+            # 同款收口（code-review item 2d0d2743a6d4）：产物重定向临时
+            # 文件而非 capture 管道，理由与 --version 探测注记同源
+            # （Windows 超时清场孙进程持管道挂死面）；marker 判定与失败
+            # 取证消费回读全文。
+            with tempfile.TemporaryFile(
+                        mode="w+", encoding="utf-8",
+                        errors="replace") as dump_stdout, \
+                    tempfile.TemporaryFile(
+                        mode="w+", encoding="utf-8",
+                        errors="replace") as dump_stderr:
+                dump = subprocess.run(
+                    [
+                        dsh_exe,
+                        "--profile",
+                        self._config.profile,
+                        "--dump-config",
+                    ],
+                    stdout=dump_stdout,
+                    stderr=dump_stderr,
+                    text=True,
+                    encoding="utf-8",  # [windows-errata B2] 组合树含 UTF-8 中文（patch 注释/插件描述），GBK 解码崩溃→「未挂载」假阳性
+                    errors="replace",
+                    timeout=timeout,
+                    env=self._health_env(),
+                )
+                dump_stdout_text = (
+                    dump.stdout if dump.stdout is not None
+                    else _health_stream_text(dump_stdout))
+                dump_stderr_text = (
+                    dump.stderr if dump.stderr is not None
+                    else _health_stream_text(dump_stderr))
         except (OSError, subprocess.SubprocessError) as e:
             raise HarnessHealthError(
                 f"dsh 配置探测失败（{e}）：profile "
@@ -1397,11 +1458,11 @@ class DshAdapter:
             raise HarnessHealthError(
                 f"dsh profile {self._config.profile!r} 不存在或无法组合"
                 f"（exit {dump.returncode}）："
-                f"{(dump.stderr or dump.stdout or '').strip()[:500]}"
+                f"{(dump_stderr_text or dump_stdout_text or '').strip()[:500]}"
                 f"——按 dsh-bundle/README.md 部署段创建 Bundle 挂载 profile，"
                 f"或将 agent.harness 改回 claude"
             )
-        if DSH_BUNDLE_MOUNT_MARKER not in (dump.stdout or ""):
+        if DSH_BUNDLE_MOUNT_MARKER not in dump_stdout_text:
             raise HarnessHealthError(
                 f"dsh profile {self._config.profile!r} 未挂载 fenix-dsh-bundle"
                 f"（--dump-config 无 {DSH_BUNDLE_MOUNT_MARKER} 条目）：模型三"
@@ -1413,7 +1474,7 @@ class DshAdapter:
         # 3) headless 运行时在场：bundle 清单缺 @deepseek-ai/dsh-headless 时
         #    dump-config 组合树无 headless-runner 条目，headless 命令会在
         #    loader.await() 静默永等（不 fail-fast 就放出注定悬挂的 spawn）。
-        if DSH_HEADLESS_ENTRY_MARKER not in (dump.stdout or ""):
+        if DSH_HEADLESS_ENTRY_MARKER not in dump_stdout_text:
             raise HarnessHealthError(
                 f"dsh profile {self._config.profile!r} 未挂载 dsh-headless "
                 f"运行时（--dump-config 无 {DSH_HEADLESS_ENTRY_MARKER} 条目）："
