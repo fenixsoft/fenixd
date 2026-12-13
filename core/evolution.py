@@ -1480,11 +1480,17 @@ def _commit_todo_marker(
         return False
     if commit.returncode != 0:
         output = f"{commit.stdout.strip()}\n{commit.stderr.strip()}".strip()
-        # 良性无变更两形态：「nothing to commit, working tree clean」（树干净）
-        # 与「nothing added to commit but untracked files present」（树上有
-        # 未跟踪文件但本 pathspec 无变更）——后者才是批末合并提交的常态
-        # （items.jsonl 等 gitignored 外文件在场）。
-        if "nothing to commit" in output or "nothing added to commit" in output:
+        # 良性无变更三形态：「nothing to commit, working tree clean」（树干净）、
+        # 「nothing added to commit but untracked files present」（树上有未跟踪
+        # 文件但本 pathspec 无变更——批末合并提交的常态，items.jsonl 等
+        # gitignored 外文件在场）与「no changes added to commit」（树上另有已
+        # 修改未暂存文件但本 pathspec 无变更；fenixd 托管仓运行期常有 STATE.md
+        # 等在场）——三形态统一收敛为 INFO（code-review item 7f8f1d250d44）。
+        if (
+            "nothing to commit" in output
+            or "nothing added to commit" in output
+            or "no changes added to commit" in output
+        ):
             _logger.info("evolution: todo.md 提交无变更: %s", output[:200])
         else:
             _logger.warning(
@@ -1641,6 +1647,11 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
     # 方（accept/reject/delete 的 _safe_draft_dir 路径）误认。
     tmp: Optional[Path] = None
     old: Optional[Path] = None
+    # 挪出成功标记：except 分支据此区分失败来源——挪出阶段（old.rmdir /
+    # os.replace(d, old)）失败时 old 只是本进程 mkdtemp 出的空壳或已随
+    # rmdir 消失，与「顶入失败、old 持上一份完整草稿」的归位语义不同
+    # （code-review item 38ac3294291e）。
+    moved_out = False
     try:
         d.parent.mkdir(parents=True, exist_ok=True)
         tmp = Path(
@@ -1681,6 +1692,7 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
             )
             old.rmdir()
             os.replace(d, old)
+            moved_out = True
         # code-review item 5f3ba473f872：mkdtemp 恒 0700，直接顶替会让草稿
         # 目录顶层携带 0700，accept_item 的 copytree（copystat）再把该 mode
         # 传播为 spec/changes 下 evo SPEC 目录顶层 0700（归档迁移同样携带），
@@ -1702,7 +1714,7 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
         # 本分支）；d 路径上不再有半写残留，与旧实现的 rmtree(d) 清理等价。
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
-        if old is not None:
+        if old is not None and moved_out:
             # 串行故障窗口（最终 os.replace(tmp, d) 失败进本分支）old 里是
             # 上一份完整草稿（code-review item 186cb1b672f0）：直接 rmtree
             # 会把它一并销毁——条目自此无草稿可接受且无自动恢复通路
@@ -1717,6 +1729,15 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
                     f"草稿落盘失败: {e}；旧草稿归位亦失败"
                     f"（{restore_err}），完整旧草稿已保留待人工恢复：{old}"
                 )
+        elif old is not None:
+            # 挪出阶段（old.rmdir / os.replace(d, old)）即失败（code-review
+            # item 38ac3294291e）：replace 未成功挪入任何内容，old 只是本进程
+            # mkdtemp 出的空壳或已随 rmdir 消失——走上方归位必然
+            # FileNotFoundError，且失败文案会把该空壳包装成「完整旧草稿已
+            # 保留待人工恢复」，指向不存在的路径、与事实相反，误导人工排查
+            # 方向。旧草稿未被本进程挪动（replace 原子、失败即未改 d），清掉
+            # 空壳后按普通落盘失败返回即可，不做必然失败的归位尝试。
+            shutil.rmtree(old, ignore_errors=True)
         return None, f"草稿落盘失败: {e}"
     if old is not None:
         shutil.rmtree(old, ignore_errors=True)
@@ -2611,13 +2632,14 @@ def accept_item(
             # code-review item 41d71f597331：resolve_spec_name 的冲突检查与本点
             # 之间无锁覆盖 items.jsonl 之外的外部写入者（人工 fenix-new 立项等），
             # MUST NOT 无条件 rmtree——窗口内他方新建的同名目录会被整体删除，再被
-            # 本条目草稿顶替，两个不同来源的逻辑 spec 混淆。仅当目录确为本条目
-            # 此前清理失败的残留（显式 residue 标记）时才清理后按原名重试；其余
-            # 一律置 accept_failed + 告警，不删不动，重试经 resolve_spec_name 换
-            # 后缀名。spec_name 判等不构成残留证据（code-review item
-            # afe111a45d02）：注册失败分支无论清理成败都持久化 spec_name，清理
-            # 成功后磁盘已无残留，窗口内外部新建的同名目录会被误判为本条目残留
-            # 而整体删除（未提交内容不可恢复）。
+            # 本条目草稿顶替，两个不同来源的逻辑 spec 混淆。dest 已存在时一律
+            # 不删不动（code-review item e49021a9a9a4）：带 residue 标记的重试
+            # 条目已在上方硬门（82ce54a5044a）被拒，此处不存在「清理后按原名
+            # 重试」通路，一律置 accept_failed + 告警，重试经 resolve_spec_name
+            # 换 -<id6> 后缀立项或由人工处理残留。spec_name 判等不构成残留证据
+            # （code-review item afe111a45d02）：注册失败分支无论清理成败都
+            # 持久化 spec_name，清理成功后磁盘已无残留，窗口内外部新建的同名
+            # 目录会被误判为本条目残留而整体删除（未提交内容不可恢复）。
             # 该名是否已注册在途（code-review item 81177d6a2495）：与
             # resolve_spec_name 的 _conflicted 同口径读 STATE（bc6af1b9fe13
             # 同款 fail-closed 保守判），把「本条目注册成功后 _persist 写回
@@ -2664,26 +2686,23 @@ def accept_item(
                     "spec_name": name,
                     "error": rec["draft_failed_reason"],
                 }
-            if rec.get("spec_name") != name or not rec.get("residue"):
-                rec["status"] = "accept_failed"
-                rec["draft_failed_reason"] = (
-                    f"spec/changes/{name} 已存在且非本条目残留（名字被占用）"
-                )
-                _persist(rec)
-                _write_admin_warning(
-                    project_root,
-                    f"自进化条目 {item_id_} 接受失败：spec/changes/{name} 已存在且查非"
-                    "本条目此前残留（疑似冲突检查窗口期被外部立项占用），本条目未做"
-                    f"任何改动；重试将改用 -{str(item_id_)[:6]} 后缀名立项",
-                )
-                return {
-                    "ok": False,
-                    "status": "accept_failed",
-                    "spec_name": None,
-                    "error": rec["draft_failed_reason"],
-                }
-            # 本条目此前失败残留：清掉再复制（重试复用原名），防残留污染
-            shutil.rmtree(dest, ignore_errors=True)
+            rec["status"] = "accept_failed"
+            rec["draft_failed_reason"] = (
+                f"spec/changes/{name} 已存在且非本条目残留（名字被占用）"
+            )
+            _persist(rec)
+            _write_admin_warning(
+                project_root,
+                f"自进化条目 {item_id_} 接受失败：spec/changes/{name} 已存在且查非"
+                "本条目此前残留（疑似冲突检查窗口期被外部立项占用），本条目未做"
+                f"任何改动；重试将改用 -{str(item_id_)[:6]} 后缀名立项",
+            )
+            return {
+                "ok": False,
+                "status": "accept_failed",
+                "spec_name": None,
+                "error": rec["draft_failed_reason"],
+            }
         try:
             # ec10e5b2fd65：src 是 materialize_draft 的顶替对象，输家把旧目录
             # 挪到唯一 old 路径与顶入自己 tmp 之间的相邻 rename 窗口内 src
