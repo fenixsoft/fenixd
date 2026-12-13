@@ -116,6 +116,13 @@ PROBE_TIMEOUT_SECONDS = 30.0
 # 会被误杀成 infra 失败。常态下 create → SSH 就绪约 20s（金盘 overlay 直引导；
 # 早期「镜像内置盘播种进匿名卷」形态曾达 8–14 分钟）。
 CONTAINER_CREATE_TIMEOUT_SECONDS = 4200.0
+# create 子进程自管超时循环的单次 communicate 窗口（item 32b1185b2731）：
+# 短窗轮询到点即可按进程组收割，窗口取值不影响总预算与输出完整性
+# （communicate 超时重试不丢已产出字节）
+CREATE_TIMEOUT_POLL_SECONDS = 5.0
+# 收割整组后等管道写端关闭、排空回收的收尾窗口（组已死，EOF 应立返；
+# 纯兜底上限，防逃逸出进程组的怪异孙进程把收尾拖死）
+CREATE_REAP_DRAIN_SECONDS = 30.0
 # 销毁预算须覆盖 compose stop_grace_period(30s)+Windows 容器 QEMU 停止+compose 收尾；
 # 60s 会把 grace 内的正常停止误判为超时，容器存活（round 6 实证）
 CONTAINER_DESTROY_TIMEOUT_SECONDS = 300.0
@@ -250,6 +257,14 @@ def read_rounds(project_root, spec: str) -> list:
         return []
     rounds: list = []
     for p in files:
+        # 台账文件名收敛为 <轮次号>.json 纯数字形态（_round_path 单一写点，
+        # item 76928c71a244）：agent 会话产物 round-<n>.result.json（agent
+        # 自由书写的 JSON，契约不禁止额外键）同样命中 *.json glob，不能只靠
+        # 「记录恰含 int round 键」做形状判别——产物一旦带整型 round 键即混入
+        # 轮次时间轴（抬高 next_round_number、running 态还会经 active_rounds
+        # 触发每 SPEC 轮互斥）。非纯数字文件名一律非台账，直接跳过。
+        if not p.stem.isdigit():
+            continue
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError):
@@ -531,7 +546,11 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
 def active_rounds(project_root, spec: "str | None" = None) -> list:
     """全部活跃（queued/running）轮次记录；spec=None 时扫全项目。"""
     base = Path(project_root) / ".fenix" / IV_DIRNAME
-    specs = [str(spec)] if spec else [p.name for p in _safe_iterdir(base)]
+    # 信号目录不是 SPEC（item 76928c71a244）：.fenix/iv/requests/ 的
+    # stop.json/trigger.json 在顶层枚举里排除，不进入逐 spec 台账扫描
+    specs = [str(spec)] if spec else [
+        p.name for p in _safe_iterdir(base) if p.name != REQUESTS_DIRNAME
+    ]
     out: list = []
     for s in specs:
         for r in read_rounds(project_root, s):
@@ -779,14 +798,49 @@ def create_container(
         before_set = set(before) if before is not None else None
         cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
         try:
-            proc = subprocess.run(
-                argv, cwd=cwd, capture_output=True, timeout=timeout, check=False,
+            # Popen(start_new_session=True) + 自管超时循环（item 32b1185b2731）：
+            # subprocess.run 的超时处理在杀掉直接子进程后还要再 communicate()
+            # 等管道关闭——CLI 内部派生的孙进程（docker compose 等）继承了
+            # stdout/stderr 管道写端，直接子进程死后仍持写端，第二次
+            # communicate 无限阻塞；本线程悬挂在 _CREATE_MAPPING_LOCK 内、锁
+            # 永不释放，此后所有轮次的 create 排队卡死，建轮车道整体瘫痪。
+            # start_new_session 让 CLI 整棵进程树独立成组，超时到点按进程组
+            # 收割（proc_utils 单点清场纪律：SIGTERM→宽限→SIGKILL 整组），
+            # 组内管道写端关闭后排空立返。run() 其余语义（capture_output、
+            # 非零退出不抛）逐项保持。
+            proc = subprocess.Popen(
+                argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                start_new_session=True,
             )
-        except (OSError, subprocess.TimeoutExpired) as e:
+        except OSError as e:
             _destroy_project_quiet(project, repo_dir=repo_dir)
             return None, f"playgroup create 失败: {type(e).__name__}"
+        deadline = time.monotonic() + timeout
+        stdout = stderr = b""
+        timed_out = False
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                kill_process_group(
+                    proc, caller="integration_verify.create_container")
+                try:
+                    stdout, stderr = proc.communicate(
+                        timeout=CREATE_REAP_DRAIN_SECONDS)
+                except subprocess.TimeoutExpired:
+                    pass  # 组已收割仍读不到 EOF：按超时败落账，句柄随函数返回交 GC
+                timed_out = True
+                break
+            try:
+                stdout, stderr = proc.communicate(
+                    timeout=min(remaining, CREATE_TIMEOUT_POLL_SECONDS))
+                break
+            except subprocess.TimeoutExpired:
+                continue  # 到点重试不丢已产出字节；预算未尽继续等
+        if timed_out:
+            _destroy_project_quiet(project, repo_dir=repo_dir)
+            return None, "playgroup create 失败: TimeoutExpired"
         if proc.returncode != 0:
-            tail = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
+            tail = (stderr or stdout or b"").decode("utf-8", errors="replace").strip()[-300:]
             _destroy_project_quiet(project, repo_dir=repo_dir)
             return None, f"playgroup create 非零退出: {tail or '无输出'}"
         after = set(list_endpoints(repo_dir=repo_dir) or [])
@@ -1496,6 +1550,13 @@ class IntegrationVerifyLane:
             with self._lock:
                 self._threads.pop((spec, round_no), None)
                 self._procs.pop((spec, round_no), None)
+                # 终止旗标与簿记同点收口（item 122afb6360f9）：会话恰在看门狗
+                # 落账前正常收尾时走成功采纳路径（destroy→adopt→finish_round），
+                # 该路径不经 _do_stop、无旗标清理，旗标会永久滞留
+                # _stop_requested（每次「终止恰逢完成」竞态泄漏一条，集合无界
+                # 缓慢增长）。轮已终态旗标即死，discard 幂等，此处兜底覆盖
+                # _do_execute 全部返回路径。
+                self._stop_requested.discard((spec, round_no))
             self._drain_pending()
 
     def _do_execute(self, spec: str, round_no: int) -> None:
@@ -1760,6 +1821,12 @@ class IntegrationVerifyLane:
         for _ in range(6):
             record = read_round(self.project_root, spec, round_no)
             if record is None or record.get("status") in ROUND_TERMINAL_STATUSES:
+                # 轮已自行终态：旗标随终态失效，就地清理（item 122afb6360f9）。
+                # 覆盖 stop_round 落旗标晚于执行线程 finally discard 的窄竞态
+                # （stop_round 读到非终态台账 → 执行线程落终态并清理 → 旗标
+                # 才落集合），单靠 finally 收口关不掉这条时序。
+                with self._lock:
+                    self._stop_requested.discard((spec, round_no))
                 return
             time.sleep(0.5)
         self._do_stop(spec, round_no, operator="user")
