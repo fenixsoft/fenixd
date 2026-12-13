@@ -561,7 +561,12 @@ def _scan_run_events(run_file: Path) -> tuple[list, set, dict, str | None, bool]
                     continue
                 try:
                     entry = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
+                    # RecursionError 同族防线（对齐 maintenance_ledger
+                    # _parse_lines_to_entries 双捕口径）：深嵌套损坏行的
+                    # json.loads 抛 RecursionError（RuntimeError 系、非
+                    # JSONDecodeError 子类），漏捕会沿 poll/产物硬门上穿，
+                    # 违背本函数「任何损坏都不抛异常」契约。
                     continue
                 if not isinstance(entry, dict):
                     continue
@@ -809,7 +814,11 @@ class TaskCompletionWatcher:
             return
         try:
             entry = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
+            # RecursionError 同族防线（对齐 maintenance_ledger
+            # _parse_lines_to_entries 双捕口径）：深嵌套损坏行的 json.loads
+            # 抛 RecursionError（RuntimeError 系、非 JSONDecodeError 子类），
+            # 漏捕违背本方法「容错不抛」契约。
             return
         if not isinstance(entry, dict) or entry.get("type") != "assistant":
             return
@@ -859,7 +868,11 @@ def read_init_tools(run_file) -> list | None:
                     continue
                 try:
                     entry = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
+                    # RecursionError 同族防线（对齐 maintenance_ledger
+                    # _parse_lines_to_entries 双捕口径）：深嵌套损坏行的
+                    # json.loads 抛 RecursionError（RuntimeError 系、非
+                    # JSONDecodeError 子类），漏捕违背 fail-open 契约。
                     continue
                 if (
                     isinstance(entry, dict)
