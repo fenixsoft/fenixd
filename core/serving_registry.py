@@ -132,11 +132,13 @@ class ServingRegistry:
             # 尽力而为）
             fsync_parent_dir(self.path)
         finally:
-            if tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
+            # 单次 unlink(missing_ok=True) 收口（对齐 fs_utils.atomic_write_text
+            # 先例 b5cf8ed27892）：先 exists() 再删除的双探测窗口内，另一进程
+            # mkstemp 恰复用同名会误删对方在写的临时文件。
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _mutate(self, fn):
         """在单次排他锁内完成读-改-写，返回 fn(records) 的结果。
