@@ -251,9 +251,9 @@ def resolve_baseline_home(env: dict | None = None,
     """
     from core.git_env import resolve_git_env
 
-    return resolve_git_env(
-        config, env=env if env is not None else None
-    ).resolved_home
+    # env=None 时 resolve_git_env 内部回退进程 environ（docstring「env 缺省
+    # 取当前进程 environ」），此处直接透传即可，无需恒等三元式。
+    return resolve_git_env(config, env=env).resolved_home
 
 
 def apply_home_baseline(env: dict, config: "dict | None" = None) -> tuple:
