@@ -64,6 +64,7 @@ from pathlib import Path
 
 from core.config import ConfigLoader
 from core.fs_utils import atomic_write_text
+from core.platform import api as pal
 from core.proc_utils import kill_process_group
 
 # 模块级日志通道（code-review item f828ec1f0c88）：save_round 等模块级台账
@@ -798,7 +799,9 @@ def create_container(
         before_set = set(before) if before is not None else None
         cwd = str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR
         try:
-            # Popen(start_new_session=True) + 自管超时循环（item 32b1185b2731）：
+            # pal.spawn_detached（new_session 独立进程组，POSIX 面守卫
+            # tests/test_platform_guard.py 的 pal 单源收敛点）+ 自管超时循环
+            # （item 32b1185b2731）：
             # subprocess.run 的超时处理在杀掉直接子进程后还要再 communicate()
             # 等管道关闭——CLI 内部派生的孙进程（docker compose 等）继承了
             # stdout/stderr 管道写端，直接子进程死后仍持写端，第二次
@@ -808,9 +811,8 @@ def create_container(
             # 收割（proc_utils 单点清场纪律：SIGTERM→宽限→SIGKILL 整组），
             # 组内管道写端关闭后排空立返。run() 其余语义（capture_output、
             # 非零退出不抛）逐项保持。
-            proc = subprocess.Popen(
+            proc = pal.spawn_detached(
                 argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                start_new_session=True,
             )
         except OSError as e:
             _destroy_project_quiet(project, repo_dir=repo_dir)
