@@ -1152,7 +1152,7 @@
 
 ### 可改进
 - **[arbiter:evo-add-] env阻塞回执校验竞态归因盲区（复位被fast-track重入逆转误判处置无效）**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：env 阻塞族处置闭环的自动接续重验在「复位成功但被竞态逆转」形态下必产假阴性回执告警：处置者被误记无效语义、烧一次 arbiter 调查配额（本次约 $2）、升级链重复挂包（前一 arbiter 已因同根问题挂包一次）；同形态每复发一轮即重演
   - 证据：fenixd.log 03:23:18.592 处置复位迁移 blocked→testing 落地后 190ms 内经 spec_implemented→fast-track 恢复重入→洗白门禁拦截→机器冻结写点逆转回 blocked+frozen（行 8494–8502 毫秒级连续序列）；回执校验器以 10 分钟稳态窗判「既无迁移亦无派发」落告警 b098e7981576；与已入库 todo 7b80b10a9（fast-track 重入消费陈旧报告）、fbac86eb8（冻结点绕过 freeze_for_human）为同根三联缺口，本次为三联之第三面（校验器侧）；触发 run_id=arbiter-evo-add-adjudication-choice-coverage-and-stale-nudge-1796444392（签名 evo-add-adjudication-choice-coverage-and-stale-nudge::env_fix_receipt_unverified，来源 startup）
   - 调查评估：触发信号 env_fix_receipt_unverified（spec=evo-add-adjudication-choice-coverage-and-stale-nudge）：处置回执落地校验失败：处置（run=admin-evo-add-adjudication-choice-coverage-and-stale-nudge-1796440615-1，signal=manual-intervention，source=disposition-auto-reset）声称已修复并复位重验（预期终态 testing），但判定窗 10.0 分钟内既无 STATE 迁移亦无预期类型 run 派发——处置标记无效，不记成功语义。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
