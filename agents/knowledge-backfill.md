@@ -91,7 +91,9 @@
   Consequences），头部 `date:` 与 `status: accepted` 行；编号接续 `adr/` 目录既有
   最大编号（无既有条目则从 001 起）；
 - 同一决策被多个归档重复记录 → 合并为一个条目，以最终口径为准；
-- 非架构级取舍（单 SPEC 内布局/命名/文案）→ 不抽取，跳过即可，不算失败；
+- 非架构级取舍（单 SPEC 内布局/命名/文案）→ 不为该决策产出 ADR；整批零产出
+  （`spec/knowledge/adr/` 无新增/变更产物）会被核验判为 run 空转失败，不得以
+  「全部跳过」零产出收尾；
 - 同步维护 `spec/knowledge/adr/index.md`（每条目一行：编号链接、状态、一句话摘要）；
 - 只动 `spec/knowledge/adr/`；已落盘 ADR 的三段正文不可改写（supersede 只允许改
   头部 status 与追加 Superseded by 行）；不要执行 git 操作。
