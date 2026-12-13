@@ -741,6 +741,18 @@ export default function OrgGrid({
   // 严格守卫，错误体不带 lanes 不受影响
   const specRunsErrorForSel =
     specRuns && specSel && specRuns.project === specSel.project ? specRuns : null;
+  // HTTP 层 specRunsError 的选中归属守卫（code-review fd4f398473e8）：hook 的
+  // 请求序号守卫只保证过期响应不落状态，已在状态中的旧错误会保留到新请求
+  // settle 才清除——切换 specSel 后静默重拉的窗口期内直读会把上一选择的
+  // 失败提示透出到当前选中语境（同上 856d8fca7fca 对内嵌 error 字典变体的
+  // project 匹配守卫思路）。不改 useScreenResource 公共返回契约，本屏以
+  // state 记录错误到达瞬间的选中键，Alert 渲染前比对当前 specSelKey 再透出
+  const [specRunsErrorOwner, setSpecRunsErrorOwner] = useState('');
+  useEffect(() => {
+    if (!specRunsError) return;
+    setSpecRunsErrorOwner(specSel ? `${specSel.project}|${specSel.spec}` : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 归属只在错误到达瞬间记录，刻意不含 specSel：选中变化不得重录归属
+  }, [specRunsError]);
   // 需求数量格下拉开合（受控 Popover；选中态点击=退出而非重开下拉）
   const [pickerOpen, setPickerOpen] = useState(false);
   // 下拉搜索词受控提升至此（code-review feca3dc3ae8d）：Popover 隐藏不销毁
@@ -860,8 +872,9 @@ export default function OrgGrid({
         />
       ) : null}
       {/* spec-runs 刷新失败（add-command-center-spec-view 4.3）：保留上轮
-          数据既有口径，屏级 Alert 内联提示 */}
-      {specSel && specRunsError ? (
+          数据既有口径，屏级 Alert 内联提示；归属比对防切换 specSel 静默重拉
+          窗口期透出上一选择的旧错误（code-review fd4f398473e8） */}
+      {specSel && specRunsError && specRunsErrorOwner === specSelKey ? (
         <Alert
           style={{ marginBottom: 12 }}
           type="warning"
