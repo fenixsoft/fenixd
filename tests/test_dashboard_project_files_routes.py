@@ -79,7 +79,8 @@ class TestProjectFilesServing:
 
     def test_shared_assets_relative_to_workspace_root(self, ws_srv):
         # deck 页面用 ../../assets/ 引用工作区根下共享资产：URL 按工作区根
-        # 解析即 /files/ws-a/assets/...，无需改写路径
+        # 解析即 /files/ws-a/assets/...，无需改写路径（源码型 .js 不在此
+        # 断言：其放行受 token 态闸约束，见下方两个专项用例）
         _, srv = ws_srv
         status, ctype, body = srv.get("/files/ws-a/assets/base.css", raw=True)
         assert status == 200
@@ -87,12 +88,26 @@ class TestProjectFilesServing:
         assert BASE_CSS.encode() in body
         status, ctype, body = srv.get("/files/ws-a/assets/themes/clean.css", raw=True)
         assert status == 200
-        status, ctype, _ = srv.get("/files/ws-a/assets/runtime.js", raw=True)
-        assert status == 200
-        assert "javascript" in ctype
         status, ctype, _ = srv.get("/files/ws-a/assets/my%20font.woff2", raw=True)
         assert status == 200
         assert "font/woff2" in ctype
+
+    def test_source_assets_gated_without_token(self, ws_srv):
+        # code-review item 883813eccc97（security）：/files/ 通道源码型资产
+        # （.js/.mjs）仅在 token 配置态放行；token 未配置（公网隧道未鉴权
+        # 态）一律 404，与「文件不存在」不可区分
+        _, srv = ws_srv
+        assert srv.get("/files/ws-a/assets/runtime.js", raw=True)[0] == 404
+
+    def test_source_assets_served_when_token_configured(self, ws_srv, monkeypatch):
+        # token 配置态（运营方已按鉴权态部署）：源码型资产照常伺服。
+        # token 单源在 base._dashboard_access_token 每请求读环境变量，
+        # _TestServer 进程内直起，monkeypatch 即时生效
+        monkeypatch.setenv("FENIX_DASHBOARD_TOKEN", "test-token")
+        _, srv = ws_srv
+        status, ctype, _ = srv.get("/files/ws-a/assets/runtime.js", raw=True)
+        assert status == 200
+        assert "javascript" in ctype
 
     def test_workspace_root_redirects_to_index(self, ws_srv):
         # /files/ws-a/ 直指工作区根：无 index.html 时 404（不越界读 .fenix）

@@ -21,9 +21,11 @@ H1 路由分派链（`_handle_api`/`_handle_api_post`/`_handle_api_delete`）
 from __future__ import annotations
 
 import gzip
+import hmac
 import ipaddress
 import json
 import logging
+import os
 import re as _re
 import socket
 import urllib.parse
@@ -33,13 +35,16 @@ logger = logging.getLogger("fenixd.dashboard.routes.base")
 
 
 # ── 变更类请求 Host 允许列表（code-review item c88388db6ddc）─────────
-# 写类端点（POST/DELETE 派发的 todo.md/verify.yaml 覆写、配置写入/同步、
-# AI 起草触发、npm 一键安装等）此前无任何鉴权，安全边界仅靠 serve()
-# 「仅绑定 127.0.0.1」这一前提；而部署现实（用户全局 CLAUDE.md
-# fenix-prototype 条款）把本机 8787 经 frp 隧道以纯 HTTP 透传为
-# http://home.icyfenix.cn:8787 供合法访问，该前提在其下不成立。故在
-# _handle_inner 派发入口对变更类方法（非 GET/HEAD/OPTIONS）做 Host
-# 允许列表校验（同时防 DNS rebinding），读类请求零影响：
+# 职责边界（code-review item 55190bdd8fb6 改写）：本允许列表**仅防浏览器
+# 侧 DNS rebinding，不构成鉴权**——Host 头对任意非浏览器客户端
+# （curl/脚本）可任意伪造，公网隧道部署下不能把它当写端点的安全边界用。
+# 变更类请求的真实凭据闸是下方 FENIX_DASHBOARD_TOKEN token 校验
+# （_write_token_allowed，token 配置态才生效）；两者在 _handle_inner
+# 派发入口串联：Host 允许列表管 rebinding 面，token 管凭据。token 未
+# 配置时行为与本闸引入前完全一致——此时生产部署应在 frp 隧道层配
+# Basic Auth（见 _write_token_allowed 未配置分支的一次性 WARNING）。
+#
+# 放行规则（item c88388db6ddc 原样保留）：
 # - 本常量即主机名白名单种子（大小写不敏感、含任意端口变体）：localhost
 #   与 frp 隧道主机名 home.icyfenix.cn（部署事实，来源=用户全局 CLAUDE.md；
 #   换域名/加域名改本常量即可）；
@@ -48,9 +53,21 @@ logger = logging.getLogger("fenixd.dashboard.routes.base")
 #   且兼容局域网 IP 直访；
 # - Host 头缺失（HTTP/1.0 客户端）放行——浏览器必带 Host，缺失形态不构成
 #   rebinding 面；
-# - 其余 Host 的变更类请求 403 并留一行日志；既有 127.0.0.1 直访与
-#   home.icyfenix.cn 隧道访问的读写行为不变。
+# - 其余 Host 的变更类请求 403 并留一行日志。
 WRITE_METHOD_HOST_ALLOWLIST = ("localhost", "home.icyfenix.cn")
+
+# ── 变更类请求访问 token（code-review item 55190bdd8fb6）─────────────
+# 写类端点的独立凭据通道：部署方经环境变量 FENIX_DASHBOARD_TOKEN 配置
+# 访问 token 后，变更类请求（POST/DELETE 等非 GET/HEAD/OPTIONS）须携带
+# X-Fenix-Token 头（或 ?token= 查询参数）且值匹配，否则 403。读类请求
+# 与 /proto/、/screenshots/ 等公网原型评审通道零影响——token 配置与否
+# 都不破坏公网评审与仪表盘正常使用。读通道的风险收敛另见 static_routes
+# /files/ 通道的源码型后缀 token 态闸（item 883813eccc97）。
+DASHBOARD_TOKEN_ENV_VAR = "FENIX_DASHBOARD_TOKEN"
+_WRITE_TOKEN_HEADER = "X-Fenix-Token"
+
+# token 未配置态的一次性 WARNING 标记（进程级，避免每请求刷日志）
+_TOKEN_GATE_WARNED = False
 
 
 # ── H1 路由分派链（design D1 表 C H1，task 4.5）──────────────────────
@@ -1284,6 +1301,9 @@ class H0BaseMixin:
     def _write_host_allowed(self) -> bool:
         """变更类请求 Host 允许列表校验（code-review item c88388db6ddc）。
 
+        职责边界：仅防浏览器侧 DNS rebinding，**不构成鉴权**（Host 头可被
+        非浏览器客户端任意伪造），凭据闸见 _write_token_allowed。
+
         放行规则见 WRITE_METHOD_HOST_ALLOWLIST 常量注释：Host 头缺失放行、
         允许列表主机名（大小写不敏感、含端口变体）放行、IP 字面量放行，
         其余拒绝。判定只读请求头，无副作用。
@@ -1313,6 +1333,46 @@ class H0BaseMixin:
                 continue
         return False
 
+    def _dashboard_access_token(self) -> str:
+        """访问 token 单源（code-review item 55190bdd8fb6）。
+
+        每次调用时读环境变量（不缓存到实例/类属性）：部署方改环境变量
+        即时生效，测试可 monkeypatch。未配置/空白均视为未配置。
+        """
+        return os.environ.get(DASHBOARD_TOKEN_ENV_VAR, "").strip()
+
+    def _write_token_allowed(self) -> bool:
+        """变更类请求 token 凭据校验（code-review item 55190bdd8fb6）。
+
+        - token 未配置：本闸 no-op 放行，行为与未引入本机制前完全一致
+          （公网原型评审与仪表盘正常使用不受影响）；首个变更类请求留
+          一行一次性 WARNING——此时写端点仅剩 Host 允许列表（仅防 DNS
+          rebinding）防护，公网隧道生产部署应在 frp 隧道层配 Basic Auth。
+        - token 已配置：要求 X-Fenix-Token 头（或 ?token= 查询参数）与
+          配置值匹配，不匹配返回 False（调用方 403）。Host 允许列表是
+          rebinding 防御，不是鉴权——凭据校验收敛在本单点。
+        """
+        global _TOKEN_GATE_WARNED
+        token = self._dashboard_access_token()
+        if not token:
+            if not _TOKEN_GATE_WARNED:
+                _TOKEN_GATE_WARNED = True
+                logger.warning(
+                    "FENIX_DASHBOARD_TOKEN 未配置：写类端点仅剩 Host 允许"
+                    "列表防护（仅防 DNS rebinding，不构成鉴权）；公网隧道"
+                    "生产部署应在 frp 隧道层配 Basic Auth"
+                )
+            return True
+        supplied = (self.headers.get(_WRITE_TOKEN_HEADER) or "").strip()
+        if not supplied:
+            supplied = urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query
+            ).get("token", [""])[0].strip()
+        # 恒定时间比较（凭据比较惯例）；双方均已 strip，空值与配置值必不匹配
+        return hmac.compare_digest(
+            supplied.encode("utf-8"), token.encode("utf-8")
+        )
+
     def _handle_inner(self, method: str = "GET"):
         # 每请求复位 body 消费计数（BUG-01 排空判定基准；keep-alive 下同连接多请求）
         self._request_body_consumed = 0
@@ -1322,14 +1382,27 @@ class H0BaseMixin:
         # ——在写任何字节前失败的请求收不到任何响应。
         self._response_started = False
         # 变更类请求 Host 允许列表闸（code-review item c88388db6ddc）：写类
-        # 端点鉴权收敛在派发入口单点，不在各端点逐点校验（与
-        # regression_routes 既有 threat model 注记同口径）。仅在闸失败时
-        # 排空残留 body（与下方 405 分支同口径防 keep-alive 失步）后 403，
-        # 读类请求零影响。
+        # 端点校验收敛在派发入口单点，不在各端点逐点校验（与
+        # regression_routes 既有 threat model 注记同口径）。职责仅防浏览器
+        # 侧 DNS rebinding，不构成鉴权（Host 可伪造）——凭据闸是其下方的
+        # token 校验。仅在闸失败时排空残留 body（与下方 405 分支同口径防
+        # keep-alive 失步）后 403，读类请求零影响。
         if method not in ("GET", "HEAD", "OPTIONS") and not self._write_host_allowed():
             logger.warning(
                 "dashboard 写类请求 Host 不在允许列表，已拒绝: Host=%s",
                 (self.headers.get("Host") or "")[:120],
+            )
+            self._drain_remaining_request_body()
+            self._error(403, "Forbidden")
+            return
+        # 变更类请求 token 凭据闸（code-review item 55190bdd8fb6）：Host 允
+        # 许列表对非浏览器客户端可伪造，不能当鉴权用——token 配置态要求
+        # X-Fenix-Token 头（或 ?token= 参数）匹配；未配置态本闸 no-op，
+        # 行为与引入前一致。同样仅在闸失败时排空残留 body 后 403。
+        if method not in ("GET", "HEAD", "OPTIONS") and not self._write_token_allowed():
+            logger.warning(
+                "dashboard 写类请求 token 校验失败，已拒绝: path=%s",
+                urllib.parse.urlparse(self.path).path[:120],
             )
             self._drain_remaining_request_body()
             self._error(403, "Forbidden")
