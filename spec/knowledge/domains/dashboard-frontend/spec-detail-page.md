@@ -1,4 +1,4 @@
-<!-- knowledge: capability=spec-detail-page rev=2 sources=spec/archive/2026-09-08-add-v3-spec-detail-page,spec/changes/fix-dashboard-dark-theme-ui-defects -->
+<!-- knowledge: capability=spec-detail-page rev=2 sources=spec/archive/2026-09-08-add-v3-spec-detail-page,spec/archive/2026-12-14-fix-dashboard-dark-theme-ui-defects -->
 
 # SPEC 详情页
 
@@ -17,4 +17,4 @@ SPEC 详情页（projects/detail）：常驻信息区 + 四页签（运行时间
 ## 溯源
 
 - 2026-09-08 add-v3-spec-detail-page（spec/archive/2026-09-08-add-v3-spec-detail-page） — 建立 /projects/:name/:spec 路由与常驻信息区（error 横幅 / verdict / 进度 / Token / 任务清单）、四页签内容契约（时间轴按需加载对话流、场景双空态语义、Bug 卡片与截图 lightbox）
-- 2026-11-25 fix-dashboard-dark-theme-ui-defects（spec/changes/fix-dashboard-dark-theme-ui-defects/） — 新增子页签计数徽标行内流形态规则：徽标 offset 改行内流（static + marginInlineStart），不再以负边距上提遮挡页签文字
+- 2026-11-25 fix-dashboard-dark-theme-ui-defects（spec/archive/2026-12-14-fix-dashboard-dark-theme-ui-defects/） — 新增子页签计数徽标行内流形态规则：徽标 offset 改行内流（static + marginInlineStart），不再以负边距上提遮挡页签文字

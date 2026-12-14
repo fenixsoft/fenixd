@@ -1,5 +1,5 @@
 <!-- knowledge: capability=spec-detail-bento-skin rev=2
-     sources=spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md,spec/changes/fix-dashboard-dark-theme-ui-defects -->
+     sources=spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md,spec/archive/2026-12-14-fix-dashboard-dark-theme-ui-defects -->
 
 # SPEC 详情页 Bento 皮肤
 
@@ -16,4 +16,4 @@
 ## 溯源
 
 - 2026-11-06 overview-ledger-bento-align-1106（spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md） — 新建本页：spec 详情页 Bento 化（内容保持原版）——顶栈五卡 .spec-bento-card 皮肤、页签区退出 bento 与包裹卡卡体 padding 归零、任务清单行渲染镜像 v2 TaskCard（空心方框为用户指令偏离）、质量门禁行渲染对齐任务清单（antd Checkbox 退役）、时间轴节点磁贴化（urgent 语义色保留）
-- 2026-11-25 fix-dashboard-dark-theme-ui-defects（spec/changes/fix-dashboard-dark-theme-ui-defects/） — 时间轴磁贴卡体改主题双档 token（浅档 Bento 白底形态逐字节不变、深档 #232324 卡族消除白卡×黑底引文框反转），废除「纯白底」单档口径
+- 2026-11-25 fix-dashboard-dark-theme-ui-defects（spec/archive/2026-12-14-fix-dashboard-dark-theme-ui-defects/） — 时间轴磁贴卡体改主题双档 token（浅档 Bento 白底形态逐字节不变、深档 #232324 卡族消除白卡×黑底引文框反转），废除「纯白底」单档口径
