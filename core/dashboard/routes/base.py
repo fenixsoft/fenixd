@@ -711,6 +711,9 @@ def _get_iv_rounds(s, p, q, m):
     # spec 名 unquote 后交 handler 白名单校验（charset 初筛防路径穿越）
     s._api_iv_rounds(urllib.parse.unquote(m.group(1)), q)
 
+def _get_iv_agent_activity(s, p, q, m):
+    s._api_iv_agent_activity(urllib.parse.unquote(m.group(1)), m.group(2), q)
+
 def _post_iv_trigger(s, p, q, m):
     s._api_iv_trigger(urllib.parse.unquote(m.group(1)), q)
 
@@ -886,6 +889,8 @@ _API_GET_ROUTES = [
     # integration-verify（add-integration-verify 3.1）：轮次列表（只读台账；
     # spec 名白名单校验在 handler，探测标志随载荷下发，无 ETag 签名）
     ("regex", r"^/api/integration-verify/specs/([^/]+)/rounds$", _get_iv_rounds),
+    # 轮次 agent 过程的纯文本活动流尾读（观察面；只读、无副作用）
+    ("regex", r"^/api/integration-verify/specs/([^/]+)/rounds/(\d+)/agent$", _get_iv_agent_activity),
 ]
 
 _API_POST_ROUTES = [

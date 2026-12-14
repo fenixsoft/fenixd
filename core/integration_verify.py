@@ -1752,6 +1752,19 @@ class IntegrationVerifyLane:
             run_one_shot,
         )
         from core.agent_runner.harness.protocol import SpawnRequest
+        from core.iv_agent_stream import (
+            AgentActivityWriter,
+            agent_activity_path,
+            tee_popen_factory,
+        )
+
+        # agent 过程采集（2026-12-14 用户指令「Agent 思考的过程能否也显示出来」）：
+        # 会话改走 harness 事件流（stream-json），叙述 / 思考块 / 工具调用与
+        # 返回摘要经进程替身边读边落到 round-<n>.agent.jsonl，dashboard 旁路
+        # 轮询展示。不增加 agent 的任何工具调用；采集故障不外溢到轮次。
+        activity = AgentActivityWriter(
+            agent_activity_path(self.project_root, spec, round_no))
+        activity.append([("start", "agent 会话已启动")])
 
         try:
             outcome = run_one_shot(
@@ -1759,26 +1772,31 @@ class IntegrationVerifyLane:
                 SpawnRequest(
                     prompt=prompt,
                     cwd=str(self.project_root),
-                    output_format=None,
+                    output_format="stream-json",
                     permission_mode="bypassPermissions",
                     env_mode=ENV_MODE_CLEAN,
                     project_root=str(self.project_root),
                     timeout=self.round_timeout,
                 ),
                 timeout=self.round_timeout,
+                popen=tee_popen_factory(activity.ingest_line),
                 # 进程句柄登记（on_spawn 锚，architecture autodraft 先例同
                 # 款）：用户终止/超时路径经 _do_stop 对会话进程组收割
                 on_spawn=lambda proc: self._register_proc(spec, round_no, proc),
             )
         except OneShotCommunicateError as e:
+            activity.append([("error", "agent 会话通信失败")])
             self._log("error", f"集成验证轮 agent 通信失败 '{spec}' #{round_no}: {e.original}")
             return "error"
         except Exception as e:  # noqa: BLE001 — CLI 不存在等 spawn 失败
+            activity.append([("error", f"agent 会话调用失败: {type(e).__name__}")])
             self._log("error", f"集成验证轮 agent 调用失败 '{spec}' #{round_no}: {type(e).__name__}: {e}")
             return "error"
         if outcome.timed_out:
+            activity.append([("error", "agent 会话超时，已终止")])
             return "timeout"
         if outcome.returncode != 0:
+            activity.append([("error", f"agent 会话以退出码 {outcome.returncode} 结束")])
             self._log("warning", (
                 f"集成验证轮 agent 非零退出 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode}) stderr 摘要: "
@@ -1791,6 +1809,7 @@ class IntegrationVerifyLane:
         # 判词一律 fail-closed 判失败（item 882ccf57203d），不在此重复校验
         live = read_progress_lines(self.project_root, spec, round_no)
         if not live and _parse_round_result(self.project_root, spec, round_no) is None:
+            activity.append([("error", "会话未留下任何场景判词，按会话失败处理")])
             self._log("warning", (
                 f"集成验证轮 agent 零判词零结果 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode})：无任何场景执行留痕，按会话失败处理"
