@@ -474,8 +474,9 @@ class ArbiterLane:
           只绑 alert/补挂告警升级，不再派发；**派发前置探针拦截
           （harden-arbiter-lane-resilience 3.2）同样返回本字**（零新契约，
           调用方零改动）——车道环境不可用时跳过本次派发且零状态变更
-          （不写 _active、不消费复现标记、不落台账、不计配额），信号闭环
-          靠既有触发面复报/回扫候选重扫自然回喂；
+          （不写 _active、不消费复现标记、不落台账、不计配额；同签名
+          lane 在飞且携 alert_id 时仅补绑告警咽喉元数据，见拦截点注记），
+          信号闭环靠既有触发面复报/回扫候选重扫自然回喂；
         - ``"recurrence-escalated"``：同签名已派发过（复发）——按 design D6
           直接产裁决包升级，不再自主处置；
         - ``"queued"``：已入单飞队列（排队后串行消费）。
@@ -516,6 +517,18 @@ class ArbiterLane:
                 self._preflight_blocked_total += 1
                 if sig not in self._active:
                     self._preflight_blocked_sigs.add(sig)
+                # 同签名 lane 在飞/排队（_active 入队即占位，覆盖排队+出队在飞）
+                # 且本次携 alert_id：仍执行补绑（item 1c95db2a106d，与下方在飞
+                # dedup 分支同款）。补绑只改队列触发元数据/登记 _pending_binds
+                # （worker 出队与三出口回捞消费），零派发零台账零计数——不构成
+                # 本分支声明的「状态变更」；否则后到告警被静默丢弃，在飞 run
+                # 处置成功后无原位挂靠目标，原告警滞留 pending。链在飞
+                # （chain_active_sigs）与复现在飞不在此补绑：前者签名集在探针
+                # 判定之后才读（早退分支不做慢盘 IO，且链在飞记账归链状态文件、
+                # 本进程内存补绑表不必可见），后者闭环靠复现标记窗内复报消费
+                # （_record_recurrence_escalation 属真实告警写盘，非补绑形态）。
+                if sig in self._active and alert_id:
+                    self._bind_alert(sig, alert_id)
             return "deduped"
         # 跨重启配额判定（D6 单次纪律的配额制取代，add-escalation-chain-
         # admin-arbiter 3.3）：已自主处置次数 = 拍板计数（chain 配额状态文件
