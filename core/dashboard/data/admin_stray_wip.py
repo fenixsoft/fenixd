@@ -678,7 +678,7 @@ def _gitignore_lock(proot):
         lf.close()
 
 
-def _append_gitignore_entries(proot, paths, tail_state=None,
+def _append_gitignore_entries(proot, paths, tail_state=None, pre_state=None,
                               rejected_state=None) -> list:
     """把 paths 逐条追加进 .gitignore（去重），返回实际新增条目列表。
 
@@ -687,6 +687,12 @@ def _append_gitignore_entries(proot, paths, tail_state=None,
     补了行界。读-改-写整体在持锁段内完成，调用方锁外自读快照会被并发追加
     者插队致形态失真，故由本函数带回；供 _append_gitignore_and_commit 还原
     分支剔除追加行后做字节级复原（剥掉追加侧补的 sep 换行）。
+
+    pre_state 为可选出参（code-review item 52fe525833e6）：实际发生写回时
+    在持锁段内回填 ``[bool]``——读快照时刻 .gitignore 是否已存在（同
+    tail_state 出参先例）。前置存在性须以持锁时刻为准：调用方锁外自读的
+    存在性快照会与并发处置的新建/删除交错失真，还原分支据此区分 unlink
+    还原与按行过滤还原。
 
     rejected_state 为可选出参（code-review item 65f51dda4a21）：因含换行
     被 fail-closed 拒绝写入的条目收集于此（同 tail_state 出参先例），供
@@ -715,7 +721,8 @@ def _append_gitignore_entries(proot, paths, tail_state=None,
         # 编辑留下的非 UTF-8 字节，read_text(errors="replace") 再整文件回写会把
         # 坏字节静默改写成 U+FFFD——追加只增行，既有字节须原样保留。去重判定仍
         # 走文本口径（仅读侧比较，不回写）：合法行不受有损解码影响，比对不失真。
-        raw = gi.read_bytes() if gi.exists() else b""
+        gi_existed = gi.exists()
+        raw = gi.read_bytes() if gi_existed else b""
         have_lines = {
             # 比对键只去换行不去空格（code-review item 876fb88ec426）：尾随
             # 空格文件名经 _gitignore_escape_entry 转义成「\ 」后条目以空格
@@ -755,6 +762,11 @@ def _append_gitignore_entries(proot, paths, tail_state=None,
             # 须由持锁段内带回前置形态供字节级复原。
             if tail_state is not None:
                 tail_state[:] = [sep == b"\n"]
+            # 前置存在性带回（code-review item 52fe525833e6）：还原分支区分
+            # unlink 还原与按行过滤还原以此为据——锁外 exists() 会与并发处置
+            # 在本动作读取后、持锁写入前的新建/删除交错失真。
+            if pre_state is not None:
+                pre_state[:] = [gi_existed]
             # 原子写回（code-review item c971a8de0638）：裸 write_bytes 非原子，
             # 进程中断/磁盘满可留下截断的 .gitignore（仓库忽略规则整体丢失面）
             # ——gi_backup 只覆盖 _abort 显式回滚路径，不覆盖写半程中断。改走
@@ -846,10 +858,17 @@ def _exec_untrack_stray_wip(project_root, note: str = "", signal_type: str = "",
 
     gi_path = proot / ".gitignore"
     # 快照预置 None（code-review item c6aba6cf1154）：快照读取已纳入下方
-    # 主 try，读取失败（OSError）落既有 OSError 分支；_abort 还原分支仅在
-    # appended 非空（快照必已读成）时触达 gi_backup，预置只为闭包引用
-    # 作用域完备。
+    # 主 try，读取失败（OSError）落既有 OSError 分支；还原主路径改持锁
+    # 读-过滤-写后（code-review item 52fe525833e6）gi_backup 只作「前置有
+    # 文件而还原时刻已被并发整删」的回退还原源，预置只为闭包引用作用域
+    # 完备。
     gi_backup = None
+    # 还原形态出参（code-review item 52fe525833e6，_append_gitignore_and_commit
+    # 的 orig_tail_state 先例）：由 _append_gitignore_entries 在持锁段内回填
+    # （锁外自读的前置存在性/尾换行形态会与并发处置交错失真），供 _abort
+    # 按行过滤还原做前置形态复原。
+    orig_tail_state: list = []
+    orig_pre_state: list = []
 
     # 复用 stash_guard 回滚子函数的最小宿主（code_fix._main_tree_dirty_files
     # 的 ``_Probe(G6StashGuardMixin)`` 先例：完整 WorktreeManager 装配是死重；
@@ -886,23 +905,56 @@ def _exec_untrack_stray_wip(project_root, note: str = "", signal_type: str = "",
         restore_note = ""
         if appended:
             try:
-                # 还原写回同收项目级排他锁（code-review item b30e2e7dbcb7，
-                # _gitignore_lock）：基于整文件快照的回写/删除若与并发处置
-                # 的追加交错，后写者覆盖先写者、并发新增的 ignore 行静默
-                # 丢失。此处调用时刻无他锁在持（_append_gitignore_entries
-                # 已在其锁内完成写并释放），无嵌套死锁面。
+                # 还原不回写锁外旧快照（code-review item 52fe525833e6）：读-
+                # 过滤-写整体收项目级排他锁内（code-review item b30e2e7dbcb7，
+                # _gitignore_lock），持锁读当前字节、按 appended 行精确剔除后
+                # 回写（对齐 _append_gitignore_and_commit 还原分支口径）——
+                # 整文件快照回写（含持锁时刻快照）会把并发处置在本动作追加
+                # 前后落盘的规则行一并抹掉，正是本锁要挡的并发丢写面。此处
+                # 调用时刻无他锁在持（_append_gitignore_entries 已在其锁内
+                # 完成写并释放），无嵌套死锁面。
+                appended_lines = {e.encode("utf-8") for e in appended}
                 with _gitignore_lock(proot):
-                    if gi_backup is None:
-                        gi_path.unlink(missing_ok=True)
+                    existed_now = gi_path.exists()
+                    kept = [
+                        ln for ln in (
+                            gi_path.read_bytes() if existed_now else b""
+                        ).splitlines(keepends=True)
+                        # 比对键只去换行不去空格（code-review item 876fb88ec426）：
+                        # 尾随空格条目转义后以空格收尾，strip 会剥掉该空格致
+                        # 刚写入的规则行匹配不上而被保留（还原漏滤）。
+                        if ln.rstrip(b"\r\n") not in appended_lines
+                    ]
+                    if not (orig_pre_state and orig_pre_state[0]):
+                        # 前置本无 .gitignore（本动作新建，code-review item
+                        # e4455cf5f180 同口径）：剔除后无剩余规则行才 unlink
+                        # 删除还原，不留空文件；并发处置在本动作新建文件上
+                        # 的追加行保留。
+                        if kept:
+                            _atomic_write_bytes(gi_path, b"".join(kept))
+                        else:
+                            gi_path.unlink(missing_ok=True)
+                    elif not existed_now:
+                        # 前置有文件而还原时刻已被非锁定写者整删：此刻无当前
+                        # 内容可保全，回退整文件备份还原（旧口径），不重建空
+                        # 文件丢失前置规则。
+                        if gi_backup is not None:
+                            _atomic_write_bytes(gi_path, gi_backup)
                     else:
-                        # 原子字节写回备份原始字节（code-review item 41c87143c57e）：
-                        # 还原不经 decode/re-encode 往返——.gitignore 含非 UTF-8 字节
-                        # 时 errors="replace" 会把坏字节改写成 U+FFFD，还原结果不再
-                        # 字节级等值于备份。原子纪律沿用 item 55aaffc3e33b（与
-                        # _append_gitignore_entries 同口径）：裸 write_bytes 非原子，
-                        # 还原时刻恰逢进程被杀/磁盘满会留下截断的 .gitignore（仓库
-                        # 忽略规则整体丢失面）。
-                        _atomic_write_bytes(gi_path, gi_backup)
+                        # 剥掉追加侧补的 sep 换行（code-review item b6dad07d327c，
+                        # 同 _append_gitignore_and_commit 还原分支）：前置末行无
+                        # 尾换行时追加曾以 sep 补行界，剔除追加行后残留在 kept
+                        # 末行尾，按持锁段带回的前置形态剥掉这一个换行。
+                        if (kept and orig_tail_state and orig_tail_state[0]
+                                and kept[-1].endswith(b"\n")):
+                            kept[-1] = kept[-1][:-1]
+                        # 原子字节写回（code-review item 41c87143c57e，原子纪律
+                        # 沿用 item 55aaffc3e33b，与 _append_gitignore_entries
+                        # 同口径）：还原不经 decode/re-encode 往返——.gitignore
+                        # 含非 UTF-8 字节时 errors="replace" 会把坏字节改写成
+                        # U+FFFD；裸 write_bytes 非原子，还原时刻恰逢进程被杀/
+                        # 磁盘满会留下截断的 .gitignore（仓库忽略规则整体丢失面）。
+                        _atomic_write_bytes(gi_path, b"".join(kept))
             except OSError as e:
                 # 还原失败不吞中止原因（code-review item c88d597d898e，比照
                 # _append_gitignore_and_commit 还原分支同口径）：磁盘满/权限
@@ -934,7 +986,8 @@ def _exec_untrack_stray_wip(project_root, note: str = "", signal_type: str = "",
             _git_out(proot, "rm", "-f", "--cached", "--", f":(literal){path}")
             processed.append(path)
         appended = _append_gitignore_entries(
-            proot, to_untrack, rejected_state=newline_rejected)
+            proot, to_untrack, orig_tail_state, pre_state=orig_pre_state,
+            rejected_state=newline_rejected)
         if appended:
             _git_out(proot, "add", "--", ".gitignore")
         # staged 子集守卫（stash_guard._untrack_index_paths 同口径）：裸
