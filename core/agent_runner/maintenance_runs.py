@@ -106,7 +106,7 @@ _ADMIN_FAILURE_TS_EVENTS = 3
 
 
 def _admin_failure_evidence(runner, run_id: str, exc: Exception) -> dict:
-    """Administrator 处置 run 非零退出的可定位失败证据（orphaned-state-probe-calibration 1.5）。
+    """维护车道（administrator/arbiter）run 非零退出的可定位失败证据（orphaned-state-probe-calibration 1.5）。
 
     四项，全部来自异常本身（`_run_agent` 抛出的 RuntimeError 携带原始信号，
     runner.py:2983-2985）与 run 产物：
@@ -115,7 +115,7 @@ def _admin_failure_evidence(runner, run_id: str, exc: Exception) -> dict:
       现场逐条保留，unrecognized_model 类死因在此可定位）；
     - ``exit_code``：``getattr(exc, "exit_code", None)``；
     - ``provider_model``：run 产物内 ``provider_marker`` 事件的
-      provider/model（Administrator 实际驱动的模型@网关，定位「模型不被网关
+      provider/model（所在车道实际驱动的模型@网关，定位「模型不被网关
       接受」类失败的关键证据）；
     - ``recent_event_timestamps``：run 产物末 3 条**带 timestamp** 事件的
       时间戳——MUST 跳过无 timestamp 的 error/stderr/result/provider_marker/
@@ -123,7 +123,12 @@ def _admin_failure_evidence(runner, run_id: str, exc: Exception) -> dict:
 
     原始 stderr 只进独立证据字段（返回 dict），**不得**回填 ``error`` 归因
     文本——error-attribution-denoise D5 的全局降噪语义保持不变。任何读取
-    异常降级为空 dict（只影响可定位性，不阻断处置主流程）。
+    异常降级为空 dict（只影响可定位性，不阻断所在车道主流程）。
+
+    车道中立助手（code-review item 8e91e3bfdef5）：非 administrator 终态
+    专用——run_arbiter 的失败 except 分支同样复用本函数生成 arbiter run
+    的 failure_evidence（经 _lane_run_failure_epilogue 并入 WARNING extra），
+    后续调整签名/字段语义时须一并评估 arbiter 消费面。
     """
     evidence: dict = {
         "exit_code": getattr(exc, "exit_code", None),
@@ -2015,7 +2020,11 @@ def _append_token_run(tokens_json: Path, entry: dict) -> None:
                 if tokens_json.is_file():
                     try:
                         loaded = json.loads(tokens_json.read_text(encoding="utf-8"))
-                    except (OSError, json.JSONDecodeError):
+                    except (OSError, json.JSONDecodeError, RecursionError):
+                        # RecursionError 口径（code-review item cdddf9305c50）：
+                        # 超深嵌套的归账文件内容抛 RuntimeError 系
+                        # RecursionError，不并入会顶穿「不炸收尾」承诺——置
+                        # 空走「本轮记录重写、只丢旧观测」降级。
                         loaded = {}
                     if isinstance(loaded, dict):
                         data = loaded
@@ -2056,11 +2065,13 @@ def _append_token_run(tokens_json: Path, entry: dict) -> None:
                             pass
             finally:
                 flock_release(lock_f)
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         # item 37eebaf5faae：json.dumps 遇不可序列化值抛 TypeError（此前不在
         # 收口内，归账可在 agent 工作完成后的收尾记账处崩溃）；ValueError 已
-        # 覆盖其子类 JSONDecodeError。写失败静默降级承诺闭合——只丢观测、
-        # 不炸收尾。
+        # 覆盖其子类 JSONDecodeError。RecursionError（code-review item
+        # cdddf9305c50）：超深嵌套内容让 json.loads/json.dumps 抛 RuntimeError
+        # 系递归爆栈，原两类收口均拦不住——读取段已就地降级置空，此处兜
+        # dumps 侧与残余读点。写失败静默降级承诺闭合——只丢观测、不炸收尾。
         pass
 
 
@@ -3752,11 +3763,16 @@ def _reconcile_review_batch_plan(project_root, run_id: str, logger) -> "list[str
         return []
     try:
         covered = _cr_covered(project_root, run_id)
-    except Exception as e:  # noqa: BLE001 — 覆盖判定失败按无覆盖对账
+    except Exception as e:  # noqa: BLE001 — 覆盖读取失败放弃对账（只留痕）
         _log_review_warning(
             logger, f"批次计划对账覆盖读取失败（run {run_id}）: {e}"
         )
-        covered = set()
+        # code-review item 7ce4119355e8：覆盖集合读不出时不得以空集继续
+        # 对账——空集会让每个声明了文件清单的批次都命中「缺批」，把与事实
+        # 不符的「零结果行」断言写进 WARNING 与覆盖缺口告警正文，误导排查
+        # 方向。与「计划缺失/损坏只留痕、不阻塞收尾」同款降级：WARNING 已
+        # 留痕，直接放弃本轮对账返回空清单（调用方对空清单不拼缺批文案）。
+        return []
     missing: list[str] = []
     for item in data:
         if not isinstance(item, dict):
@@ -5770,7 +5786,13 @@ def _check_code_fix_artifact(items, out_path: Path) -> str | None:
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # RecursionError 口径（code-review item 2366657aff6a，对齐
+            # _extract_terminal_review_rows 既有口径）：fix-out 行由 code-fix
+            # agent 自由写出、嵌套深度不可约束，超深嵌套行抛 RuntimeError 系
+            # RecursionError，不并入会穿透 run_code_fix「异常折算失败信封」
+            # 收尾；损坏/深嵌套行按既有跳过续写语义丢弃，全部不可解析仍落
+            # 「零有效行」fail-closed 失败信封，计数口径不变。
             continue
         if (
             isinstance(rec, dict)
@@ -6123,7 +6145,9 @@ def _read_fix_out_rows(out_path: Path) -> list:
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # RecursionError 口径（code-review item 2366657aff6a）：超深嵌套
+            # 行按损坏行同款跳过续写，不穿透读取侧调用点。
             continue
         if isinstance(rec, dict) and rec.get("item_id"):
             rows.append(rec)
@@ -6969,7 +6993,12 @@ def run_impl_ocr(
                 raw = None
                 try:
                     raw = json.loads(raw_path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
+                except (OSError, ValueError, RecursionError):
+                    # RecursionError 口径（code-review item e381f455f600，对齐
+                    # 上方上一产物读点与 _read_ocr_cursor）：ocr 工具写出的
+                    # 报告嵌套深度不可约束，超深嵌套不并入会穿透主 try，归因
+                    # 混叠成「车道内部异常」——置 None 走既有「原始报告缺失
+                    # 或不可解析」分支，终态判定与游标安全不变。
                     raw = None
                 if not isinstance(raw, dict):
                     artifact["reason"] = (

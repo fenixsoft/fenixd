@@ -440,9 +440,46 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
             typed[_field] = [p for p in _paths if isinstance(p, str)]
     declared = typed["deliverables"]
     references = typed["references"]
+    # 基线预载（code-review item c10970892c96）：原「无路径 SPEC 跳过守卫」
+    # 早退位于基线加载与 check_declaration_shrinkage 之前——三层声明解析同时
+    # 得空（声明段被整体清空，或解析异常走 extract_paths_typed 回退后仍为空）
+    # 时，即使派发时落盘的基线快照存在且含条目，removed 收缩违规连同「本轮未
+    # 做收缩判定」降级审计留痕一并被静默跳过；全量删条目正是收缩防护要拦的
+    # 「删条目绕门」极形，解析抖动窗口内该 bypass 无任何痕迹可循。收窄为
+    # 「无路径**且**基线缺失/条目为空才跳过」：declared/references 均空但基线
+    # 含条目 → 不早退，继续走下方收缩判定（生效条目为空 → 基线条目全量为
+    # removed 候选，由分支满足性与豁免条款收口）。基线在此预载并供下方加载点
+    # 复用（仅 None 时补读），「有路径」既有路径的加载时机与降级留痕口径不变，
+    # 无重复读盘。
+    baseline = None
     if not declared and not references:
-        # 无路径 SPEC：跳过守卫，行为退化到守卫上线前（向后兼容）
-        return []
+        try:
+            baseline = load_declaration_baseline(spec_name, project_root)
+        except Exception as e:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"基线快照读取异常 '{spec_name}'（收缩防护降级保守）: {e}",
+            )
+            baseline = None
+        # 判别口径与 check_declaration_shrinkage 自身的基线有效性校验同构
+        # （entries 须为非空 list）：条目为空的基线本就判不出 removed，按
+        # 「无可用基线」归入既有向后兼容跳过。
+        _base_entries = (
+            baseline.get("entries") if isinstance(baseline, dict) else None
+        )
+        if not isinstance(_base_entries, list) or not _base_entries:
+            # 无路径 SPEC 且基线缺失/条目为空：跳过守卫，行为退化到守卫上线
+            # 前（向后兼容——无可用基线即无从判定收缩）。
+            return []
+        # 无路径但基线含条目：生效声明与派发时基线不符（疑似声明段被整体清空
+        # 或解析异常回退为空），WARNING 留痕后不跳过守卫——缺失校验循环对空
+        # 清单自然为空操作，收缩判定按全量剔除候选继续。
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"交付物守卫：生效声明为零路径但基线快照含 {len(_base_entries)} 条"
+            f"条目（spec '{spec_name}'，疑似声明段被整体清空/解析异常，"
+            f"继续收缩判定）",
+        )
     # kind 映射：声明段条目提供 path→kind（供反判 delete / 收缩判定）；
     # 正则回退无 kind 概念，全部按 non-delete 语义（缺失即 missing）。
     kind_by_path: dict = {}
@@ -510,15 +547,17 @@ def _deliverable_gate_missing(pipeline, spec_name: str, result) -> list:
     # removed 违规，与缺件同源进入裁决流水线（2.6，MUST NOT 被排除/静默放行/
     # 无界重派）。基线不可用（未落盘/读取失败）→ 保守降级不产出违规 + 审计留痕
     # 「本轮未做收缩判定」（2.4）。
-    baseline = None
-    try:
-        baseline = load_declaration_baseline(spec_name, project_root)
-    except Exception as e:
-        pipeline._context.logger.warning(
-            "pm_engine",
-            f"基线快照读取异常 '{spec_name}'（收缩防护降级保守）: {e}",
-        )
-        baseline = None
+    if baseline is None:
+        # 无路径收窄路径（item c10970892c96）已在上方预载基线（非 None 才能穿
+        # 透到此处）；「有路径」既有路径在此首次加载，时机与异常降级口径不变。
+        try:
+            baseline = load_declaration_baseline(spec_name, project_root)
+        except Exception as e:
+            pipeline._context.logger.warning(
+                "pm_engine",
+                f"基线快照读取异常 '{spec_name}'（收缩防护降级保守）: {e}",
+            )
+            baseline = None
     if baseline is None:
         pipeline._context.logger.warning(
             "pm_engine",

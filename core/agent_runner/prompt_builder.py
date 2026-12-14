@@ -1652,6 +1652,17 @@ class PromptBuilder:
                     # _route_map_section/_replan_feedback_section 口径对齐）。
                     content = ""
                 if content:
+                    # 注入体量上限（code-review item c2a76ecdfbf8）：项目附加
+                    # 文件全文 f-string 注入各模板型 agent prompt 原无上限——
+                    # 文件经 Dashboard 可编辑、写侧无长度校验（写侧同样无尺寸
+                    # 约束），超大体量内容对每条走 _project_extra_section 的
+                    # 车道（implementer/verifier/planner/code-review/code-fix
+                    # 等）线性放大注入体量，复现 2026-10-24 evidence 撑爆提示词
+                    # （API 400 prompt_too_long 首轮即拒）同型故障。复用
+                    # _bounded_evidence 单源截断（20 万字符上限＋截断注记），与
+                    # _route_map_section（item 91d1cebc5009）同型注入面口径
+                    # 对齐；上限内原样返回，行为不变。
+                    content = _bounded_evidence(content)
                     base = f"\n\n## 项目附加提示词\n\n{content}\n"
         # ── 路由地图段（planner-plan 专属，planner-judge 不出题无需注入）──
         if agent_type == "planner-plan" and spec_name:
@@ -2442,8 +2453,18 @@ class PromptBuilder:
         - {project_root}: 框架主树（项目根）
         """
         template = self._load_agent_template("evolution")
+        # 条目防御（code-review item 6b4814372b6a）：与 conflict_paths（item
+        # 7387ef13061b）/manifest（item 6bd00329828c）/items（item
+        # f63f5a976a87）的 isinstance list 防御同口径——非 list 脏值作废回空。
+        # 逐条目 isinstance dict 守卫虽保证不崩，但字符串按单字符迭代会静默
+        # 退化成「（无就绪项目）/（无待分析条目）」零注入，payload 静默丢失
+        # 不可观测，与同族防御口径不齐。
         projects: list = detail.get("ready_projects") or []
+        if not isinstance(projects, list):
+            projects = []
         pending: list = detail.get("pending_entries") or []
+        if not isinstance(pending, list):
+            pending = []
 
         secs = []
         for proj in projects:
@@ -2567,24 +2588,27 @@ class PromptBuilder:
         # evo-code-review-subagent-429-throttle 双 SPEC 同步降档 4→2，
         # 本 fail-open 回退面须同步，否则异常路径绕过降档）。
         # 惰性导入 fail-open（code-review item 47c1b275c52d）：与本文件其余惰性
-        # 导入同口径——导入异常回退缺省并发 2，软约束失败零注入/回退缺省，
-        # 不阻断 code-review prompt 构建与派发。
-        try:
-            from core.config import ConfigLoader
-        except Exception:  # noqa: BLE001 — prompt 软约束 fail-open
-            ConfigLoader = None
-
+        # 导入同口径——导入/读取器计算异常回退缺省并发 2，软约束失败零注入/
+        # 回退缺省，不阻断 code-review prompt 构建与派发。读取器调用与导入一并
+        # 纳入同一 try（code-review item af89727c8458，与 _fill_placeholders 的
+        # judge_attribution_path 段「导入与计算一并 try」同型）：core.config
+        # API 漂移（重命名/收编）时 AttributeError 沿 _build_prompt 冒泡会中止
+        # 整次派发，与本段 fail-open 承诺相悖——异常记 WARNING 留痕后回退 2。
         repo_concurrency = detail.get("repo_concurrency")
         if (
             not isinstance(repo_concurrency, int)
             or isinstance(repo_concurrency, bool)
             or repo_concurrency <= 0
         ):
-            if ConfigLoader is not None:
+            try:
+                from core.config import ConfigLoader
+
                 repo_concurrency = ConfigLoader.get_repo_code_review_concurrency(
                     getattr(self._pm, "config", {}) or {}
                 )
-            else:
+            except Exception as exc:  # noqa: BLE001 — prompt 软约束 fail-open，不阻断派发
+                _logger.warning(
+                    "core.config 读取器导入/计算失败，{repo_concurrency} 回退缺省 2：%r", exc)
                 repo_concurrency = 2
         out_path = detail.get("out_path")
         if not out_path:

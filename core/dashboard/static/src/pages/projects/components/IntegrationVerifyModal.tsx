@@ -452,6 +452,16 @@ export default function IntegrationVerifyModal({
   // 仍在飞的新请求失去去重保护。用 ref 而非 state：不参与渲染，关闭清理
   // 路径无需额外复位（入口 +1 与 finally −1 严格成对，不泄漏）。
   const loadInFlightRef = useRef(0);
+  // 当前轮次身份哨（code-review item 0e046bfd0e01，对齐 ArchitectureTab
+  // projectRef c344de7395c7 同款）：handleStop 的受理往返期间切换轮次后，
+  // 点击时渲染捕获的 load 仍绑定旧 roundNo，其请求落定时 seq 最新，seq 守卫
+  // 拦不住，旧轮快照会写进新轮视图（标题已是新轮次）；旧轮快照为终态时终态
+  // 停表 effect 还会清掉新轮的轮询定时器，错位无法自愈直至重开弹窗。经 ref
+  // 读取最新轮次供 load 写入前复核。
+  const currentRoundRef = useRef(roundNo);
+  useEffect(() => {
+    currentRoundRef.current = roundNo;
+  }, [roundNo]);
 
   const load = useCallback(async () => {
     if (!roundNo) return;
@@ -460,6 +470,9 @@ export default function IntegrationVerifyModal({
     try {
       const resp = await getIntegrationVerifyRounds(project, spec);
       if (seq !== loadSeqRef.current) return; // 过期响应丢弃（陈旧覆盖防护）
+      // 身份哨复核（见上方 currentRoundRef 注释）：请求在途时已切换轮次则
+      // 丢弃旧轮快照，新轮轮询 effect 已自行首拉
+      if (roundNo !== currentRoundRef.current) return;
       setData(resp.rounds.find((r) => r.round === roundNo) || null);
     } catch {
       // 轮询失败静默保留上次快照（网络抖动不打断弹窗）

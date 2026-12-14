@@ -653,7 +653,12 @@ function IntegrationVerifyNode({
   const flavor = item.flavor || 'windows';
   // null 表示 summary 已登记该端点但无 viewer（不提供实况入口）；undefined
   // 表示 summary 未命中（终态轮端点已销毁等）→ 回退形态推导
-  const endpointViewerKind = item.endpoint ? viewerKinds?.[item.endpoint] : undefined;
+  // endpoint 来自后端无类型字段，查表同文件其余后端无类型字段查表口径
+  // （cancelNotices/SEV_LABEL 等）：hasOwnProperty 自有键防御，避免命中继承键
+  const endpointViewerKind = item.endpoint && viewerKinds
+    && Object.prototype.hasOwnProperty.call(viewerKinds, item.endpoint)
+      ? viewerKinds[item.endpoint]
+      : undefined;
   const viewerKind = resolveViewerKind(endpointViewerKind, flavor);
   const known = Object.prototype.hasOwnProperty.call(IV_ROUND_STATUS_META, status)
     ? IV_ROUND_STATUS_META[status]

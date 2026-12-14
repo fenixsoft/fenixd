@@ -172,7 +172,25 @@ def load_chain_state(project_root, logger=None) -> dict:
     if isinstance(sigs, dict):
         entries: Dict[str, dict] = {}
         for k, v in sigs.items():
+            # 条目级损坏不静默（code-review item 5b1d29cf9207，对齐同族读侧
+            # recovery.py _load_recovery_watch b54edc068ab7）：非 dict 条目
+            # 此前被静默 continue——该签名配额条目无痕清掉、配额静默归零重新
+            # 起算，且与下方计数字段脏值「降级 + WARNING 留痕」口径不一致。
+            # 这里逐条记 WARNING（含键名、类型与原值摘要）后再丢弃。
             if not isinstance(v, dict):
+                if logger is not None:
+                    preview = repr(v)
+                    if len(preview) > 200:
+                        preview = preview[:200] + "...<truncated>"
+                    try:
+                        logger.warning(
+                            COMPONENT,
+                            f"链状态 signatures 条目 {k!r} 值非 dict"
+                            f"（type={type(v).__name__}），已丢弃该条目"
+                            f"（原值: {preview}）",
+                        )
+                    except Exception:
+                        pass
                 continue
             ent = dict(v)
             # 救回指纹归一（add-arbiter-blacklist-disposition 6.2，条目级
@@ -237,6 +255,27 @@ def load_chain_state(project_root, logger=None) -> dict:
         state["meta"] = dict(meta)
     inflight = raw.get("in_flight")
     if isinstance(inflight, list):
+        # 条目级损坏不静默（code-review item 5b1d29cf9207，对齐同族读侧
+        # recovery.py _load_recovery_watch b54edc068ab7）：非 dict 条目此前被
+        # 列表推导静默过滤——该件的重派锚点（item_signal 快照）无痕消失、
+        # 永不被看护重派且无日志可查。这里逐条记 WARNING（含下标、类型与
+        # 原值摘要）后再丢弃，丢弃行为不变。
+        for idx, x in enumerate(inflight):
+            if isinstance(x, dict):
+                continue
+            if logger is not None:
+                preview = repr(x)
+                if len(preview) > 200:
+                    preview = preview[:200] + "...<truncated>"
+                try:
+                    logger.warning(
+                        COMPONENT,
+                        f"链状态 in_flight 条目 #{idx} 值非 dict"
+                        f"（type={type(x).__name__}），已丢弃该条目"
+                        f"（原值: {preview}）",
+                    )
+                except Exception:
+                    pass
         state["in_flight"] = [dict(x) for x in inflight if isinstance(x, dict)]
     return state
 

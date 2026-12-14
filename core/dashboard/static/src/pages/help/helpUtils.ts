@@ -214,24 +214,31 @@ export function extractTocHeadings(content: string): HelpHeading[] {
 
 // ── 搜索切词（中文 bigram + 英文 \w+，design D2）──────────────────────
 
-const CJK_RE = /[一-鿿㐀-䶿]/;
+// Han 覆盖口径：\p{Script=Han} 含 U+4E00–9FFF、U+3400–4DBF，并额外覆盖扩展
+// B–F 区生僻字（U+20000+，JS 中为代理对）及兼容表意区，窄区间枚举会漏掉生僻字
+// 导致含此类字的文档/查询无法命中（索引与查询两侧共用本函数，改齐即保一致）。
+const CJK_RE = /\p{Script=Han}/u;
 
 /**
  * 按索引口径切词：连续 CJK 字符段产出全部相邻二元组（bigram），其余字符段按
  * \w+ 词边界切分并小写化。查询侧与索引侧必须走同一函数（单调一致）。
+ *
+ * CJK 段按 Unicode 码点（而非 UTF-16 码元）判 unigram 与组 bigram：扩展 B 区
+ * 以上字符占两个码元，码元口径会把代理对拆碎产出无效 token。
  */
 export function tokenize(text: string): string[] {
   const tokens: string[] = [];
-  // 先按「CJK 连续段 / 非 CJK 段」切块，块内分别出词
-  const chunks = text.match(/[一-鿿㐀-䶿]+|[^一-鿿㐀-䶿]+/g) || [];
+  // 先按「CJK 连续段 / 非 CJK 段」切块，块内分别出词（块内字符同类，判块等效于判块首）
+  const chunks = text.match(/\p{Script=Han}+|[^\p{Script=Han}]+/gu) || [];
   for (const chunk of chunks) {
-    if (CJK_RE.test(chunk[0])) {
+    if (CJK_RE.test(chunk)) {
       // 中文 bigram：单字块（孤立 CJK 字符）保留为 unigram，保证单字可命中
-      if (chunk.length === 1) {
+      const cps = Array.from(chunk);
+      if (cps.length === 1) {
         tokens.push(chunk);
         continue;
       }
-      for (let i = 0; i < chunk.length - 1; i++) tokens.push(chunk.slice(i, i + 2));
+      for (let i = 0; i < cps.length - 1; i++) tokens.push(cps[i] + cps[i + 1]);
     } else {
       const words = chunk.match(/\w+/g) || [];
       for (const w of words) tokens.push(w.toLowerCase());
@@ -244,9 +251,10 @@ export function tokenize(text: string): string[] {
 export function excerptAround(text: string, tokens: string[], radius = 40): string {
   const plain = text.replace(/\s+/g, ' ').trim();
   if (!plain) return '';
+  const lower = plain.toLowerCase();
   let hit = -1;
   for (const t of tokens) {
-    const idx = plain.toLowerCase().indexOf(t.toLowerCase());
+    const idx = lower.indexOf(t.toLowerCase());
     if (idx >= 0 && (hit < 0 || idx < hit)) hit = idx;
   }
   if (hit < 0) return plain.slice(0, radius * 2) + (plain.length > radius * 2 ? '…' : '');

@@ -268,9 +268,11 @@ def promote_drafted(
     # 显式合成违规条目交由第 4 步统一处理（写前复查 + error 直写 + violations 返回）
     dir_missing_violation = None
     if spec_dir_missing:
+        # 文案刻意不写门禁具体数量（上方五次 lint 调用还会随门禁扩充增删），
+        # 避免 STATE error 固定句式与门禁清单数量漂移（code-review 0a4bacc2d4c1）
         dir_missing_violation = (
             f"SPEC 目录缺失：spec/changes/{spec_name}/ 不存在"
-            "（STATE 残留或归档竞态遗留），四项晋升 lint 门禁无法执行"
+            "（STATE 残留或归档竞态遗留），晋升 lint 门禁无法执行"
         )
         violations = [dir_missing_violation] + list(violations)
 

@@ -1275,14 +1275,30 @@ class VerificationPipeline:
             # cancel hold 写盘成败（code-review item 7e433a6e00e7）：frozen
             # 分支无 cancel 写点缺省成立，cancelled 分支按实际返回值回填。
             _cancel_hold_persisted = True
+            _frozen_hold_persisted = True
             if cause == "dispatch_frozen":
                 # frozen 分支与 _yield_on_agent_failure 同口径：mark_frozen_hold
                 # 不改 status、不清锚点（保持原状），无 _discard_if_not_testing
                 # 前置（冻结语义对任何当前状态成立）。
-                self._context.state_machine.mark_frozen_hold(
+                # 返回值核对（code-review item 178cc76313ef，对齐同函数
+                # cancelled 分支 7e433a6e00e7 惯例）：False = SPEC 条目缺失，
+                # 或条目在窗口内已被并发解冻（frozen 已清，防御性放弃写入）
+                # ——标记未落盘时解冻后 unfreeze_spec 续做判定
+                # （_resolve_preserved_branch）不触发，恢复链路按无标记
+                # 语义处置。
+                _frozen_hold_persisted = self._context.state_machine.mark_frozen_hold(
                     spec_name,
                     "judge 重派因 spec 冻结让位（进度保全，解冻后续做）",
                 )
+                if not _frozen_hold_persisted:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"'{spec_name}' frozen hold 标记写盘放弃："
+                        f" mark_frozen_hold 返回 False（SPEC 条目缺失/窗口内"
+                        f" 已并发解冻防御性放弃）— _frozen_hold 未落盘，解冻后"
+                        f" unfreeze_spec 续做判定（_resolve_preserved_branch）"
+                        f" 不触发，恢复链路将按无标记语义处置",
+                    )
             else:
                 # 人工取消 hold-state（item 21d58d557f9b，证据校验重派车道
                 # 对齐首派 _yield_on_agent_failure 写字段集合）：写盘前状态
@@ -1318,7 +1334,11 @@ class VerificationPipeline:
                     else "cancel hold 标记写盘失败未落盘"
                 )
             else:
-                _hold_claim = "已落 frozen hold 标记"
+                _hold_claim = (
+                    "已落 frozen hold 标记"
+                    if _frozen_hold_persisted
+                    else "frozen hold 标记写盘失败未落盘"
+                )
             self._context.logger.info(
                 "pm_engine",
                 f"裁决证据校验重试派发被"

@@ -12,7 +12,7 @@ import { MaximizeTitle, useMaximizeModal } from '@/components/useMaximizeModal';
 // ——映射表/纯函数经 utils/intlText.ts 取值：SEV/CAUSE/SIGNAL 映射表改 getter
 // 存消息 id（访问期翻译=渲染期取值，键枚举/hasOwnProperty 语义不变，消费方
 // 零改动），组件内文案渲染期 intlText 直取。
-import { intlText } from '@/utils/intlText.ts';
+import { intlText } from '@/utils/intlText';
 
 /**
  * 告警展示单源（code-review item 5478d16d70c7）：SEV 常量、告警标题、明细字段

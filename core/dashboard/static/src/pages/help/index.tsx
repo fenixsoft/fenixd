@@ -628,22 +628,31 @@ function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { do
         if (key !== t && key.startsWith(t)) qTokens.push(key);
       }
     }
-    // 倒排求交（AND）；交集空回退并集按命中 token 数排序（单 token 查询两者等价）
-    const sets = qTokens.map((t) => index.inverted.get(t));
-    let docIds: number[] = [];
+    // 倒排求交（AND）只用原始 rawTokens：展开 token 参与求交会把只含长词
+    // （前缀命中）不含原词的文档在交集非空时整体排除（fix 2b3f209f810b）；
+    // 展开 token 走下方 OR 补充与小节计分路径保住前缀召回
+    const sets = rawTokens.map((t) => index.inverted.get(t));
+    const orScores = new Map<number, number>();
+    const andIds = new Set<number>();
     if (sets.every(Boolean)) {
       const inter = new Set<number>(sets[0]!);
       for (const s of sets.slice(1)) {
         for (const id of Array.from(inter)) if (!s!.has(id)) inter.delete(id);
       }
-      docIds = Array.from(inter);
+      inter.forEach((id) => andIds.add(id));
     }
-    const orScores = new Map<number, number>();
-    if (!docIds.length) {
+    // OR 补充：交集空回退并集按命中 token 数排序（既有回退语义，单 token 查询
+    // 两者等价）；交集非空但有前缀展开命中时补充只含长词的文档，排序落在
+    // 加权置顶的 AND 精确命中之后
+    let docIds: number[] = [];
+    if (!andIds.size || qTokens.length > rawTokens.length) {
       for (const t of qTokens) {
         for (const id of index.inverted.get(t) ?? []) orScores.set(id, (orScores.get(id) ?? 0) + 1);
       }
-      docIds = Array.from(orScores.entries()).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+      const ranked = Array.from(orScores.entries()).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+      docIds = andIds.size ? [...Array.from(andIds), ...ranked.filter((id) => !andIds.has(id))] : ranked;
+    } else {
+      docIds = Array.from(andIds);
     }
     return docIds
       .map((id) => {
@@ -660,7 +669,7 @@ function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { do
           .slice(0, 2)
           .map(({ s }) => ({ title: s.title, anchor: s.anchor, excerpt: excerptAround(s.text, qTokens) }));
         let score = secHits.reduce((acc, _, i) => acc + secHits.length - i, 0);
-        if (!orScores.size) score += qTokens.length; // AND 全命中加权置顶
+        if (andIds.has(id)) score += rawTokens.length; // AND 全命中加权置顶（基准原始 token 数，不随前缀展开漂移）
         return { meta: it.meta, score, sections: secHits };
       })
       .sort((a, b) => b.score - a.score)

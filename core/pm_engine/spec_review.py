@@ -1330,17 +1330,11 @@ class SpecReviewManager:
                 f"已冻结转人工: {spec_name}",
             )
             return True
-        else:
-            # 理论上不会到这里
-            # content_failure=True（code-review item 4a086cfce2e9）：同上方
-            # 未知 status 通道——status 回显值来自产物，不按文本指纹判 infra。
-            # allow_artifact=False + run_started_at：同参形态统一
-            # （code-review item f74f38902c71）。
-            self._handle_review_failure(
-                spec_name, f"未知 status: {status}", allow_artifact=False,
-                run_started_at=run_started_at, content_failure=True,
-            )
-            return False
+        # 无 else 兜底分支（code-review item 633e6e5f6494）：status 已被上方
+        # 白名单闸（SPEC_REVIEW_RESULT_STATUS_WHITELIST 恰为
+        # approved/repaired/rejected）收口，上方 if/elif 两分支穷尽全部合法
+        # 取值，控制流到此处必然已 return——未知 status 的失败收口单源于
+        # 1090 行分支，不再复制一份。
 
     # ── 写入边界校验 ────────────────────────────────────────────
 
@@ -1717,13 +1711,29 @@ class SpecReviewManager:
             # 误判「未发生实际改动」、approved/rejected 留痕比对同理误报。两侧均
             # 已 resolve，relative_to 纯词法比较口径一致。
             try:
-                repair_paths.add(
-                    resolved.relative_to(self.project_root.resolve()).as_posix()
-                )
+                normalized = resolved.relative_to(
+                    self.project_root.resolve()
+                ).as_posix()
             except ValueError:
-                # 极端布局（spec/ 为符号链接等）致两侧前缀不一致时保留原始
-                # 字符串，比对口径退回旧行为，不让归一化自身引入新异常面。
+                # 极端布局（spec/ 指向项目根**之外**的符号链接等）致解析后
+                # 跑到项目根之外——保留原始字符串，比对口径退回旧行为，不让
+                # 归一化自身引入新异常面。
+                normalized = None
+            if normalized is None:
                 repair_paths.add(path)
+            else:
+                # 树内符号链接守卫（code-review item 43bb28343dc5）：spec/ 指向
+                # 项目根**内部**另一位置（如 spec -> docs/spec）时 relative_to
+                # 成功、不触发上方 ValueError 兜底，但键前缀被改名
+                # （docs/spec/...），与快照键（_take_snapshot 用未 resolve 前缀
+                # 的 file.relative_to(project_root) 形，spec/...）失配——
+                # repaired「未实际改动」硬门对该文件静默失效。candidate 不含
+                # ``..`` 分量时两键不一致只可能源于符号链接改名，回退为未
+                # resolve 形态键保持同形；含 ``..`` 的词法噪声仍走 resolved
+                # 归一（快照键恒为 rglob 清洁形）。常规布局两键同形，行为不变。
+                if ".." not in candidate.parts and normalized != candidate.as_posix():
+                    normalized = candidate.as_posix()
+                repair_paths.add(normalized)
 
         # status 提前取出供步骤 2/3 消费（approved/rejected 伴随的 SPEC 目录改动
         # 须留痕，code-review item 2ab8c934d277）；repair_paths 已在步骤 1 归一化

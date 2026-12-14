@@ -391,6 +391,17 @@ class TestPromptPredicateSameSource:
         assert "admin_alerts.json" in b1
         assert bl._B1_LEDGER_FILE_RE.search(b1)
 
+    def test_write_verb_vocabulary_anchors(self):
+        # 写动词词表锚（item f5c71a5b4237）：_WRITE_VERB_RE 是 B1/B5 唯一
+        # 动词判定单源，词表增删需有守卫——新增「保存/落盘/save/commit」
+        # 与既有动词必须命中，非写动词不得命中。
+        assert bl._WRITE_VERB_RE.search("已保存到 admin_alerts.json")
+        assert bl._WRITE_VERB_RE.search("落盘 STATE.md")
+        assert bl._WRITE_VERB_RE.search("saved the report.json")
+        assert bl._WRITE_VERB_RE.search("commit the fix into core/")
+        assert bl._WRITE_VERB_RE.search("覆写 .fenix/STATE.md")
+        assert not bl._WRITE_VERB_RE.search("只读取证 admin_alerts.json 现状")
+
     def test_b2_prompt_adjudication_objects_in_predicate_vocabulary(self):
         b2 = bl.BAN_BY_ID["B2"].prompt_text
         assert "judge_rerun_cap" in b2

@@ -2854,6 +2854,25 @@ class AgentRunner:
                 )
             except Exception as e:
                 error = str(e)
+                # ── 终止专用异常豁免（code-review item 821ad7d821d0）──
+                # RunCancelledError / FrozenTerminatedError /
+                # RunStallBudgetExceededError 三类终止通道（主车道专用 except
+                # 先于 catch-all 的排列即同款正确形态）是终止语义的最强形态
+                # 非切换错误；但 str 携带自由文本（取消 reason 是管理员经
+                # cancel_run 传入的任意文案、冻结 reason 含 spec 名、判停
+                # detail 含统计快照），会命中 classify_switch_error 词表被误判
+                # 切换类——provider 被误记 switch/限流冷却（实例级共享状态，
+                # 殃及其它 run 派发）且换候选重新 spawn：取消旗标已在 _run_agent
+                # 轮询环 finally 于 raise 前清除，被取消的 run 会在新 provider
+                # 上完整重跑，取消/冻结/判停语义失效。原样上抛（经
+                # _attach_candidate_context 挂归因），不进切换判定、不记冷却、
+                # 不推进候选。
+                if isinstance(e, (RunCancelledError, FrozenTerminatedError,
+                                  RunStallBudgetExceededError)):
+                    _attach_candidate_context(
+                        e, provider_name, model_override, idx, chain_len,
+                        failed_candidates)
+                    raise
                 # ── 派发前连通预检顺延豁免（code-review item 66ae52298a43）──
                 # 与 _execute_agent_inner catch-all 同口径：预检 RuntimeError
                 # 的 detail 携带 gaierror 原文（如「Name or service not known」），
