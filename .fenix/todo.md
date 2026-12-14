@@ -1571,6 +1571,11 @@
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
 
 ### 可改进
+- **[arbiter:add-payl] arbiter-alert-sidecar-summary-truncation**
+  - 影响：裁决包五段叙事的处置时间线/证据回链段对人工读侧不可见，调查可核查性降级；决策所需核心理由仍在 recommended_action 字段（全文），危害有限。
+  - 证据：admin_alerts.json 告警 237ed9a7a03e 的 arbiter_upgrade.summary 恰为 2000 字符且在句中截断（止于「…评审结」）；完整 arbiter 报告文件无落盘保留（.fenix/ 下无历史 arbiter_report-* 文件，run 归档仅存转录 jsonl）。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797261941（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
+  - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：侧车摘要截断改结构化压缩（保留五段标题与要点，截断处附完整报告归档路径回链），或将完整 arbiter 报告随告警归档留存供读侧两源合并渲染。
 - **[arbiter:add-payl] backlog-sweep-chain-endpoint-redispatch**
   - 影响：每次 daemon 重启都会对同一「已升级人工等待裁决、现场未变化」的冻结+告警件重复派发 Arbiter，按配额上限最多额外消耗 2 次完整调查预算（本次前序 run 55s/约 1.39 USD + 本次重复 run）并产生重复 escalation 台账与告警 narrative 抖动；人工队列中的件因此被反复翻查而无新增决策信息。
   - 证据：daemon 启动存量回扫在 2026-12-14T10:43:23Z 对告警 `237ed9a7a03e`（已处于 chain.endpoint_kind=arbiter-escalated 的人工队列、前序 Arbiter run 1797240869 已于 09:35:24Z 产完整 escalate 裁决包并记 ledger `arb-ledger-1797240924348-9395`、现场无任何变化）再次入队派发 Arbiter run 1797245003（`.fenix/logs/fenixd.log:16480-16481`：`arbiter 触发入队 ... alert=237ed9a7a03e source=startup` / `arbiter 存量回扫完成 source=startup 候选=1 派发=1`）。`core/pm_engine/arbiter.py:878-980` 的 `_backlog_candidates` 仅排除 dead-man 与配额已耗尽的签名（`arbiter_rulings=1 < 3` 不排除），`escalation_chain.py` 的链终点防自环只覆盖事件咽喉 `submit_for_alert` 与链上下文入口，启动回扫经 `submit_trigger` 直调绕开该守卫。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797245003（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
