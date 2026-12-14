@@ -118,6 +118,15 @@ class _AnchorParser(HTMLParser):
         # 与 annotator.js 运行时快照口径一致）；void 元素本无子内容，
         # starttag 分支即在开始标签处按空快照记录
         self.handle_starttag(tag, attrs)
+        if tag == "script":
+            # script 例外：HTMLParser 对自闭合 <script/> 只派发本回调且不进
+            # CDATA 模式（其后内容仍按标记解析），上面经 starttag 置位的
+            # _in_script 须立即复位——否则其后没有真实 </script> 时标志位
+            # 卡真值直至解析结束，正文 data 被误收进 script_texts 参与
+            # js-literal 扫描，同段文本被脚本内容与正文标记两套口径同时
+            # 解释，正文里偶然同形态的字面量被收录成幽灵锚（污染
+            # kept_ratio 与 verify_unaffected 机械门）
+            self._in_script = False
 
     @staticmethod
     def _snapshot(texts: list[str]) -> str:
