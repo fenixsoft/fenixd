@@ -643,6 +643,20 @@ class TestEndpointFlavorFields:
         assert payload["capabilities"] == {"windows_ssh": True, "linux_ssh": False}
         assert "android" not in payload["capabilities"]
 
+    def test_flavor_from_registry_when_describe_omits(self):
+        """形态字段只在 registry 原文登记时按 id 合并（describe 已有值优先）。"""
+        payload = playgroup_data._build_summary_payload(
+            {"endpoints": [{
+                "id": "lin", "flavor": "linux-ssh", "terminal": "http://x/t",
+            }]},
+            {"installed": True, "capabilities": {},
+             "endpoints": [{"id": "lin", "viewer": "http://127.0.0.1:8012"}]},
+        )
+        ep = payload["endpoints"][0]
+        assert ep["flavor"] == "linux-ssh"
+        assert ep["viewer_kind"] == "terminal"
+        assert ep["terminal_available"] is True
+
     def test_sensitive_fields_not_exposed(self):
         payload = self._summary([{
             "id": "lin3", "flavor": "linux-ssh",

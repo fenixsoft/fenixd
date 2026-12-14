@@ -186,8 +186,22 @@ def _build_summary_payload(registry: dict, describe: dict) -> dict:
     capabilities = None
     if isinstance(caps, dict):
         capabilities = {str(k): bool(v) for k, v in caps.items()}
+    # 形态字段可能只登记在 registry 原文（describe 端点条目未必透传）：
+    # 按 id 合并 flavor / terminal 兜底（describe 已有值优先，不覆盖）
+    registry_eps: dict = {}
+    for rep in registry.get("endpoints") or []:
+        if isinstance(rep, dict) and rep.get("id"):
+            registry_eps[str(rep["id"])] = rep
     endpoints = []
     for ep in describe.get("endpoints") or []:
+        if isinstance(ep, dict):
+            rep = registry_eps.get(str(ep.get("id") or ""))
+            if isinstance(rep, dict):
+                enriched = dict(ep)
+                for key in ("flavor", "terminal"):
+                    if enriched.get(key) is None and rep.get(key) is not None:
+                        enriched[key] = rep[key]
+                ep = enriched
         pub = _public_endpoint(ep)
         if pub is not None and pub["id"]:
             endpoints.append(pub)
