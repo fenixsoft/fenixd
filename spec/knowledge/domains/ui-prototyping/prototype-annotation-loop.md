@@ -1,7 +1,7 @@
 # 原型批注环
 
-<!-- knowledge: capability=prototype-annotation-loop rev=4
-     sources=spec/archive/2026-11-02-fenix-prototype,spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md,spec/knowledge/_inbox/done/proto-serving-via-dashboard.md,spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md -->
+<!-- knowledge: capability=prototype-annotation-loop rev=5
+     sources=spec/archive/2026-11-02-fenix-prototype,spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md,spec/knowledge/_inbox/done/proto-serving-via-dashboard.md,spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md,spec/knowledge/_inbox/done/annotator-focus-guard-host-modal-focus-trap.md -->
 <!-- disputed: since=2026-12-04 fps=c3aedc78 -->
 
 原型草稿的会话内批注迭代闭环：dashboard 常驻进程承载原型伺服、注入式批注器收集意见、`feedback.json` 回流驱动修订，直到用户明示批准入库并冻结。
@@ -46,6 +46,7 @@
 - 批注器为注入式通用 JS（annotator.js），与组件栈无关（纯 DOM 操作）：hover 高亮、点选元素、意见输入面板、意见列表、提交批注；批注以目标元素 `data-proto-id` 锚点为主键，同时记录时间戳与轮次。
 - annotator.js 端点自适应：按 `location.pathname` 匹配 `^/proto/([^/]+)/([^/]+)(?:/|$)` 推导 POST 端点 `/api/proto/<m1>/<m2>/feedback`（捕获段原样传递，与服务端单次 unquote 对上）；不匹配时兜底 `/feedback`。
 - 批注端点不可达时（如以 file:// 直接打开原型）降级为本地导出 JSON 文件，用户可把文件交给 agent。
+- 批注器内置焦点护栏：window 捕获阶段截断 target 或 relatedTarget 在批注面板内的 `focusin` / `focusout`，宿主页打开 Modal/Drawer 类 focus trap 弹窗期间批注面板照常输入；机制细节、护栏边界与驱动取证纪律统一收在[任意 URL 界面调试批注环](uidebug-annotation-loop.md)（批注器为同一单源资产，两环行为一致）。
 - 批注回流后 agent 读取 `feedback.json` 修订原型，用户刷新浏览器复看，循环直到用户明示认可；每轮修订遵守重生成锚保持要求；迭代全部发生在当前会话内，不依赖异步审批流。
 
 ### 批准入库与冻结
@@ -71,3 +72,4 @@
 - 2026-11-07 ops-mobile-nested-bento-removal（spec/knowledge/_inbox/done/ops-mobile-nested-bento-removal.md） — 新增控制台噪音判读条款：vendor React DEV「数组 key」警告为非缺陷信号，排查先对照旧版原型控制台、勿据其返工
 - 2026-11-10 proto-serving-via-dashboard（spec/knowledge/_inbox/done/proto-serving-via-dashboard.md） — 伺服形态覆盖重写：独立 HTTP 服务器与 PID 生命周期管理退役，改由 dashboard 常驻进程 `/proto/` 路由承载（恒 no-cache、静态白名单、批注端点 `/api/` 前缀硬约束、prototype_io 落盘单源），skill 侧 proto_serve 只做地址生成与验证（退出码 0/2/3/4/5），远程访问单隧道覆盖全部原型
 - 2026-11-28 2026-11-28-frp-dashboard-public-port-18787-to-8787（spec/knowledge/_inbox/done/2026-11-28-frp-dashboard-public-port-18787-to-8787.md） — 折叠公网入口与交付地址条款：dashboard 公网入口由两条 FRP 隧道透传本机 127.0.0.1:8787，公网端口 18787→8787（旧端口下线、历史记录不回改），对外交付地址一律 http://home.icyfenix.cn:8787 纯 HTTP 禁 https（fenix-ui-debug 同口径），附 frpc 改配 systemctl 重启纪律
+- 2026-12-14 annotator-focus-guard-host-modal-focus-trap（spec/knowledge/_inbox/done/annotator-focus-guard-host-modal-focus-trap.md） — 折叠批注器焦点护栏指针条款：原型环读者可见批注面板免受宿主页弹窗 focus trap 干扰，机制与边界详见 uidebug-annotation-loop（同一批注器单源资产）

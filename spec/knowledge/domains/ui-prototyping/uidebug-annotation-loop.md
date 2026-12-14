@@ -1,7 +1,7 @@
 # 任意 URL 界面调试批注环（fenix-ui-debug）
 
-<!-- knowledge: capability=uidebug-annotation-loop rev=1
-     sources=spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md -->
+<!-- knowledge: capability=uidebug-annotation-loop rev=2
+     sources=spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md,spec/knowledge/_inbox/done/annotator-focus-guard-host-modal-focus-trap.md -->
 <!-- disputed: since=2026-12-04 fps=a0563092,c3aedc78 -->
 
 fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注框架：目标页经 dashboard 内反向代理搬到同源注入批注器，批注复用 prototype_io 落盘回流驱动修订。全部改动落在 dashboard 与 skills 层，不引入新进程、新端口、新依赖。
@@ -36,6 +36,14 @@ fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注�
 - 事件从 shadow 冒出后 target 重定向为 host：点选拦截在 preventDefault 前排除 host 元素，resolveAnchor 的 uidebug 分支排除 host 元素。
 - 「已提交意见」列表：uidebug 模式以服务器列表为真相源（GET 整表渲染，含编辑/删除按钮；提交/更新/删除成功后整表刷新）；原型模式仍走本会话内存态，批注管理通道不开放。
 
+### 焦点护栏（宿主页弹窗 focus trap 对抗）
+
+- 批注器内置焦点护栏：在 window **捕获阶段**监听 `focusin` / `focusout`，事件 target 在批注面板内（shadow 形态即 `#fpa-root` host 元素；attachShadow 不可用降级光 DOM 时为面板真实节点），或 `focusout` 的 `relatedTarget`（即将获得焦点的元素）在面板内，一律 `stopImmediatePropagation()`。效果：页面侧监听（含弹窗 focus trap）对涉及面板的焦点事件不可见，宿主页 Modal/Drawer 打开期间批注面板照常输入。
+- 护栏必须同时截 `focusin` 与 `focusout`（含 relatedTarget 判定）：只截面板自身的 `focusin` 不够——焦点从弹窗元素移入面板时，弹窗自己的 `focusout`（relatedTarget = 面板）若被页面看到，「focusout 后延时复查 activeElement」型 trap（react-focus-lock 形态）仍会在下一拍把焦点夺回。
+- 护栏挂在 window 捕获阶段是结构性要求：事件派发顺序为 window 捕获 → document 捕获 → … → target → … → document 冒泡 → window 冒泡，window 捕获先手截断可同时拦住冒泡型 trap（antd 6 的 Modal/Drawer：`@rc-component/dialog` 经 `useLockFocus`/`lockFocus` 在 window 冒泡阶段监听 `focusin`，`document.activeElement` 不在弹窗面板内即聚焦弹窗内首个可聚焦元素）与捕获型 trap（Radix FocusScope：document 捕获阶段）；面板边界上的冒泡拦截拦不住捕获型。
+- 护栏只隔离「页面 ↔ 批注面板」的焦点事件：页面自身元素之间的焦点事件不受影响，页面 trap 对面板外的页面元素照常生效。
+- 护栏边界两条：window 捕获阶段且**注册早于**批注器的页面监听截不住（同节点同阶段按注册顺序触发；弹窗 trap 都在弹窗打开时才注册，晚于批注器注入，常规形态不受影响）；原生 `<dialog>.showModal()` 使弹窗外元素 inert 属浏览器机制而非事件拦截，不在护栏范围。
+
 ### 批注数据管理
 
 - 批注条目带稳定 id（`fb-<ms>-<hex6>`）；更新只改 text + 补 edited 时间戳；删除按 id 移除；全部走锁内读-改-写（先 feedback_file_lock 再 prototype_io 线程锁，形态分派与 append 同口径，mutate 返回 True 才落盘）。
@@ -53,15 +61,19 @@ fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注�
 - uidebug 代理页里批注面板默认「批注模式」的遮罩会拦截真实点击：Playwright 驱动页签切换前必须先点「浏览模式」；前端文案随浏览器 locale 变英文，断言按按钮 data-testid 或双语兜底。
 - 批注面板 shadow host 是 0×0 空 div：`waitForSelector('#fpa-root')` 默认等 visible 会超时，须 `{ state: 'attached' }`；页面级接受 confirm 后 playwright-cli 的 modal 记账可能残留「already handled」报错，属工具侧口径非产品缺陷。
 - 驱动 dashboard 自身深档主题走 localStorage `fenix.theme=dark`（embed=1 时主题走 URL 参数且锁定，代理页未带 embed=1 走 localStorage），断言 computed backgroundColor + 截图目检。
+- hash 路由页对同一 URL `page.goto` 是同文档导航，SPA 状态（如已打开的弹窗）会跨脚本残留；取证/驱动前先 `goto('about:blank')` 或 `reload` 重置现场。
+- antd v6 已无 `.ant-modal-content`（Modal 语义键改名 `container`），按旧类名落选择器或断言会落空。
+- Chromium 中 `element.blur()`（焦点落到 body）不派发 blur / focusout 事件，不能用 blur 验证 focus trap 是否生效；验证焦点迁移要把焦点移到另一个可聚焦元素再断言。
 
 ## 代码锚点
 
 - 路由面与批注三通道：core/dashboard/routes/static_routes.py（wrapper/代理/资产派发、feedback GET/POST/DELETE、守卫 `_uidebug_feedback_dir`）
 - 代理改写与上游取数单源：core/dashboard/uidebug_proxy.py（rebase 三层、fetch_upstream、SSE 短路）
 - session 与批注数据单源：core/dashboard/uidebug_io.py；落盘复用 core/dashboard/prototype_io.py（公共别名 FEEDBACK_THREAD_LOCK / isolate_corrupt_feedback）
-- skill 脚本：skills/fenix-ui-debug/scripts/uidebug_serve.py；批注器单源 skills/fenix-prototype/assets/annotator.js
-- 守卫测试：tests/test_dashboard_uidebug_routes.py（含 TestFeedbackManageApi）、tests/test_fenix_prototype.py（原型回归）
+- skill 脚本：skills/fenix-ui-debug/scripts/uidebug_serve.py；批注器单源 skills/fenix-prototype/assets/annotator.js（焦点护栏 = 该文件内 window 捕获阶段 focusin/focusout 监听段）
+- 守卫测试：tests/test_dashboard_uidebug_routes.py（含 TestFeedbackManageApi）、tests/test_fenix_prototype.py（原型回归）、tests/test_annotator_focus_guard.py（焦点护栏：bubble/capture/early/delayed 四种 trap 形态 + 光 DOM 降级 + 非面板元素对照，Playwright/Chromium 缺失即 skip）
 
 ## 溯源
 
 - 2026-11-28 2026-11-28-uidebug-annotation-loop（spec/knowledge/_inbox/done/2026-11-28-uidebug-annotation-loop.md） — 新建本页：fenix-ui-debug 任意 URL 界面调试批注环（反向代理同源接入与安全边界、路由面全通道 wrapper/反向代理/资产/批注落盘/批注管理、rebase 三层与 SSE 三层防钉死、批注器单文件双模式与 Shadow DOM 隔离、批注管理 API 与数据管理、入口拆分与 uidebug_serve 契约、代理页内驱动验证纪律）
+- 2026-12-14 annotator-focus-guard-host-modal-focus-trap（spec/knowledge/_inbox/done/annotator-focus-guard-host-modal-focus-trap.md） — 折叠批注器焦点护栏条款：window 捕获阶段截断 target/relatedTarget 在面板内的 focusin/focusout，宿主页 Modal/Drawer focus trap（antd 6 冒泡型、Radix 捕获型、react-focus-lock 延时复查型）打开期间批注面板照常输入；护栏边界（早注册监听、原生 dialog.showModal inert）与驱动取证纪律（hash 路由同文档导航残留、antd v6 无 .ant-modal-content、Chromium blur 不派发 focusout）同批入库
