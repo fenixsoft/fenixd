@@ -3,7 +3,8 @@
 // 确认层（详情页「发起集成验证」与轮次弹窗「重新发起」共用）的可用形态 =
 // {windows} ∪ {/api/playgroup/summary 的 capabilities 中为真的形态键}：
 // capabilities.windows_ssh → windows-ssh、linux_ssh → linux-ssh、
-// android → android。展示名/文案键映射属 ivViewerKind.ts（同族纯函数），
+// android → android。展示名/文案键映射属 ivViewerKind.ts（同族纯函数，
+// 复用本文件导出的 IvFlavor / IV_FLAVOR_VALUES 单一值域，不自持副本），
 // 本文件只做选项与缺省选中推导。
 //
 // 纯函数、无 React 依赖，便于 esbuild + node 直接执行单测。

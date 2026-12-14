@@ -133,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"--check 失败：llms.txt 读取失败: {exc}")
             return 2
+        except UnicodeDecodeError as exc:
+            # UnicodeDecodeError 是 ValueError 子类而非 OSError，需单独捕获；
+            # llms.txt 被外部以非 UTF-8 编码保存时仍走受控失败出口而非裸 traceback
+            print(f"--check 失败：llms.txt 非 UTF-8 编码，解码失败: {exc}")
+            return 2
         if existing == content:
             print("llms.txt --check: OK")
             return 0

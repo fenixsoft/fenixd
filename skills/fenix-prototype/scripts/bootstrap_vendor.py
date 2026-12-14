@@ -57,12 +57,6 @@ if sys.platform == "win32":
         except (AttributeError, ValueError):
             pass
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from stack_profile import build_profile  # noqa: E402
-else:  # pragma: no cover - 测试经 sys.path 直插导入
-    from stack_profile import build_profile
-
 SCHEMA_VERSION = "fenix-prototype/vendor-bootstrap@1"
 
 #: 三级降级的用户可见标签（生成时必须向用户说明所用层级）
@@ -464,7 +458,16 @@ def bundle_with_node(project: Path, react_version: str, antd_version: str,
                    "跳过 npm 精确安装路径，转本地 node_modules 打包")
         npm = None
 
-    with tempfile.TemporaryDirectory(prefix="fenix-proto-vendor-") as tmp:
+    try:
+        tmp_ctx = tempfile.TemporaryDirectory(prefix="fenix-proto-vendor-")
+    except OSError as exc:
+        # TMPDIR 指向不存在/不可写目录、磁盘满等 mkdtemp 失败：与同函数其余
+        # 降级路径同型收口，不让异常沿 run() 上穿 __main__ 兜底成退出码 3
+        # 硬崩（文件头「逐级降级不硬崩」契约），交由调用方继续 CDN / 仿样降级
+        log.append(f"bundle-fail: 临时工作目录创建失败"
+                   f"（{type(exc).__name__}: {exc}），转 CDN / 仿样降级")
+        return None, None, log
+    with tmp_ctx as tmp:
         tmp_dir = Path(tmp)
         if npm:
             for registry in (None, MIRROR_REGISTRY):
@@ -740,6 +743,15 @@ def run(project: Path, cache_dir: Path, offline: bool = False,
 
     ``cdn_probe_fn`` / ``bundle_fn`` 为测试注入点（默认真实探测/真实打包）。
     """
+    # 函数级延迟导入，单向化对 stack_profile 的依赖：stack_profile 顶层反向
+    # import 本模块（复用 pinned 单源同口径），本模块若保持顶层导入，脚本以
+    # __main__ 直跑时（SKILL.md §2 的调用形态）stack_profile 会发现
+    # bootstrap_vendor 不在 sys.modules 而把本模块重新完整执行一遍，再次触发
+    # 本导入时 stack_profile 尚停在自身导入行、build_profile 未定义 →
+    # ImportError 直跑即崩。移入 run() 后导入期为单向
+    # （stack_profile → bootstrap_vendor），任一脚本直跑均安全。
+    from stack_profile import build_profile
+
     if bundle_fn is None:
         bundle_fn = bundle_with_node
     selfcheck = self_check()
@@ -901,7 +913,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pretty", action="store_true", help="缩进美化输出")
     args = parser.parse_args(argv)
 
-    project = Path(args.project)
+    project = Path(args.project).expanduser()
     if not project.is_dir():
         print(json.dumps({"ok": False, "error": f"工程目录不存在：{args.project}"},
                          ensure_ascii=False), file=sys.stderr)

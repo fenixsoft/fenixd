@@ -224,7 +224,10 @@ export function currentAcceptLanguage(): 'zh' | 'en' {
   } catch {
     lang = null;
   }
-  if (lang !== 'en-US' && lang !== 'zh-CN') lang = resolveTarget(readLocalePreference());
+  // 回退取值走模块态（getCurrentPreference）而非 readLocalePreference 直读
+  // localStorage——隐私模式等写失败场景下模块态已切新档而存储滞留旧档
+  // （getCurrentPreference 注释同款纪律），Accept-Language 须与界面生效档一致。
+  if (lang !== 'en-US' && lang !== 'zh-CN') lang = resolveTarget(getCurrentPreference());
   return lang === 'en-US' ? 'en' : 'zh';
 }
 

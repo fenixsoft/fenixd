@@ -730,24 +730,27 @@ class G7StaleSweepMixin:
         # 直接抛穿 cleanup_stale_worktrees，违背「失败记 WARNING，不阻塞 daemon
         # 启动」承诺（当前写入方均产出 dict，纯防御）。过滤后该记录不获豁免、
         # 照常参与孤儿清扫，与无 worktree_name 的分支模式记录同款兜底语义。
-        # 快照读持 _spec_lock_th：口径同下方 legacy_branches 快照与
-        # _gc_merged_branches 的 _legacy 持锁读（包内「_legacy 变更单一
-        # 持锁纪律」，本函数调用链不持本锁，加锁无重入风险）。
+        # 快照读持 _spec_lock_th：口径同 _gc_merged_branches 的 _legacy 持锁读
+        # （包内「_legacy 变更单一持锁纪律」，本函数调用链不持本锁，加锁无
+        # 重入风险）。
+        # 在册 legacy 分支快照（code-review item 727d94fd7f95）：供下方 branch -D
+        # 删除段豁免被 _legacy 登记（宽限期内续做锚点）引用的分支——否则同一
+        # spec 存在多在册载体时，清扫未豁免载体会 -D 掉 legacy 记录引用的实现
+        # 分支，把 consume_legacy 的「续做」降级为从零重派，legacy 保护目的落空。
+        # 命中即跳过删除（WARNING 留痕），删除留给 legacy 兜底回收链按既定口径
+        # 执行；扫描期间并发 register_legacy / consume_legacy 的增删不作用于已
+        # 物化集合，与 GC 路径的保护口径一致。
+        # 两集合单次持锁同时物化（code-review item 483346c3076f）：原先两次
+        # 独立加锁之间存在 register_legacy / consume_legacy 变更 _legacy 的
+        # 窗口，目录豁免集与分支豁免集会取自不同时刻的登记状态；合并为单一
+        # 临界区后两快照同刻一致（_legacy 全部变更写点均持同一把
+        # _spec_lock_th，临界区内无并发变更可插入）。
         with self._spec_lock_th:
             legacy_names = {
                 rec.get("worktree_name")
                 for rec in list(self._legacy.values())
                 if isinstance(rec, dict)
             }
-        # 在册 legacy 分支快照（code-review item 727d94fd7f95）：持 _spec_lock_th，
-        # 口径同 _gc_merged_branches 的 _legacy 快照读（对齐 _reclaim_expired_legacy
-        # 的持锁读口径）。供下方 branch -D 删除段豁免被 _legacy 登记（宽限期内续做
-        # 锚点）引用的分支——否则同一 spec 存在多在册载体时，清扫未豁免载体会 -D
-        # 掉 legacy 记录引用的实现分支，把 consume_legacy 的「续做」降级为从零重派，
-        # legacy 保护目的落空。命中即跳过删除（WARNING 留痕），删除留给 legacy 兜底
-        # 回收链按既定口径执行；扫描期间并发 register_legacy / consume_legacy 的
-        # 增删不作用于已物化集合，与 GC 路径的保护口径一致。
-        with self._spec_lock_th:
             legacy_branches = {
                 rec.get("branch")
                 for rec in list(self._legacy.values())
@@ -1114,18 +1117,21 @@ class G7StaleSweepMixin:
                 # GC 路径（_gc_merged_branches 守卫 (ii)）对 reviewing
                 # 分支即便已合并都保留，本路径保护反而更弱、方向倒挂。
                 # 对齐 GC 同条件：同轮 state_entries 快照 +
-                # _BRANCH_GC_ACTIVE_STATUSES 静态清单命中即保留分支
-                # （worktree 目录照常已删），分支留待 reviewing 车道
-                # 收口/合回，避免续做降级为从零重派。
+                # _gc_spec_state_kept 判定单点命中即保留分支（worktree
+                # 目录照常已删），分支留待 reviewing 车道收口/合回，
+                # 避免续做降级为从零重派。
+                # 复用单点（code-review item fd56ef92dcae）：判定面与 GC
+                # 守卫 (ii) 字面一致（活跃静态清单 + ready/_recovery_resume
+                # + frozen+_frozen_hold 双键），非 dict/None 条目由单点
+                # 自行不豁免；后续 _gc_spec_state_kept 增补新豁免时此处
+                # 自动跟随，消除复制粘贴漂移。
                 branch_spec = self._spec_from_branch(branch)
                 branch_entry = (
                     state_entries.get(branch_spec)
                     if isinstance(state_entries, dict) and branch_spec
                     else None
                 )
-                if isinstance(branch_entry, dict) and branch_entry.get(
-                    "status", ""
-                ) in self._BRANCH_GC_ACTIVE_STATUSES:
+                if self._gc_spec_state_kept(branch_entry):
                     kept = True
                     reason = (
                         f"STATE 活跃状态引用（{branch_spec}: "

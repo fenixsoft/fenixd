@@ -717,7 +717,9 @@ def _rule_batch_destructive_execution(
         # 静态 R3 不再零命中放行，消除「静态扫描放行而证明器判 relax」
         # 的采集面口径漂移。
         text = _SEMANTICS_STEP_TEXT(step)
-        if text.strip() and _BATCH_DESTRUCTIVE_RE.search(text):
+        # code-review item 329d6961c408：命中判定存入 m，message 构造复用
+        # 同一匹配对象，不再对同一 text 重复执行 search。
+        if text.strip() and (m := _BATCH_DESTRUCTIVE_RE.search(text)):
             findings.append(StaticFinding(
                 scenario_id=sid,
                 rule_id="batch_destructive_endpoint_execution",
@@ -725,7 +727,7 @@ def _rule_batch_destructive_execution(
                 severity="critical",
                 message=(
                     f"批量破坏端点确认路径执行（{action} × "
-                    f"{_BATCH_DESTRUCTIVE_RE.search(text).group(0)}）：全量清空"
+                    f"{m.group(0)}）：全量清空"
                     f"类端点对共享生产账本不可逆，禁止机器人执行。改安全变体："
                     f"只开确认弹窗断言确认键机械形态（danger 样式、可交互、"
                     f"trial 探测），取消路径与零副作用语义由独立场景覆盖；或走"

@@ -1,22 +1,28 @@
 // ivViewerKind.ts — 集成验证实况文案键映射纯函数（add-iv-workstation-flavors 2.3）。
 //
 // 观察面只消费两类输入：summary 端点的 viewer_kind（vnc | terminal）与轮次
-// flavor（windows / windows-ssh / linux-ssh / android）。组件内不做条件文案
-// 拼接，统一经本文件取 i18n 键（双语成对登记于 locales/zh-CN.ts 与
-// en-US.ts），终端形态不出现任何 VNC 专属措辞。
+// flavor。组件内不做条件文案拼接，统一经本文件取 i18n 键（双语成对登记于
+// locales/zh-CN.ts 与 en-US.ts），终端形态不出现任何 VNC 专属措辞。
+//
+// 形态值域（IvFlavor / IV_FLAVOR_VALUES）以 ivFlavor.ts 为单一真相源，本文件
+// 不自持副本：新增形态漏改文案表会在 FLAVOR_LABEL_KEYS 的 satisfies 穷举检查
+// 处编译报错，不再静默回退 windows。
 //
 // 纯函数、无 React 依赖，便于 esbuild + node 直接执行单测。
+import { IV_FLAVOR_VALUES, type IvFlavor } from './ivFlavor.ts';
+
+export type { IvFlavor };
+
 export type IvViewerKind = 'vnc' | 'terminal';
-export type IvFlavor = 'windows' | 'windows-ssh' | 'linux-ssh' | 'android';
 
-const FLAVORS: readonly IvFlavor[] = ['windows', 'windows-ssh', 'linux-ssh', 'android'];
-
-const FLAVOR_LABEL_KEYS: Record<IvFlavor, string> = {
+// 文案键编译期穷举锁定到 IvFlavor 值域（先例：services/dashboard.ts 的
+// satisfies Record<ListStatus, …>）——新增形态未登记文案时此处编译失败。
+const FLAVOR_LABEL_KEYS = {
   windows: 'projects.iv.flavor.windows',
   'windows-ssh': 'projects.iv.flavor.windows-ssh',
   'linux-ssh': 'projects.iv.flavor.linux-ssh',
   android: 'projects.iv.flavor.android',
-};
+} satisfies Record<IvFlavor, string>;
 
 export function isIvViewerKind(value: unknown): value is IvViewerKind {
   return value === 'vnc' || value === 'terminal';
@@ -24,7 +30,7 @@ export function isIvViewerKind(value: unknown): value is IvViewerKind {
 
 /** 形态值归一：合法值原样、缺失/非法回退 windows（旧台账缺字段语义）。 */
 export function normalizeIvFlavor(value: unknown): IvFlavor {
-  return typeof value === 'string' && (FLAVORS as readonly string[]).includes(value)
+  return typeof value === 'string' && (IV_FLAVOR_VALUES as readonly string[]).includes(value)
     ? (value as IvFlavor)
     : 'windows';
 }

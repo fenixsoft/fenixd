@@ -58,23 +58,35 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 # .serve_common，与会话落盘 uidebug_io 同层；skill 脚本不内联复制探活与
 # 引用纪律规则）。接缝装配与 uidebug_serve.py 同构（sys.path 指向仓库根，
 # ``Path(__file__).resolve()`` 穿透 skill 软链落在框架主树）；导入放模块
-# 顶层：测试以 ``proto_serve.<助手>`` 模块属性直调这批助手。
+# 顶层（异于 uidebug_serve 收进 main 内）：测试以 ``proto_serve.<助手>``
+# 模块属性直调这批助手，main() 对 DEFAULT_PORT 的裸名引用也须经本模块
+# 全局才能吃到测试的 monkeypatch 补丁（钉死候选链）。导入包崩溃兜底
+# （__main__ 的 try 兜不到模块导入期）：框架树不完整（core 包缺失 / .fenix
+# 自举软链断链 / serve_common 自身异常）时按兜底同款口径输出 ok:false
+# JSON 后退 1，不产生裸 traceback（docstring 退出码 1 的承诺）。
 sys.path.insert(0, str(REPO_ROOT))
 
-from core.dashboard.serve_common import (  # noqa: E402
-    DEFAULT_PORT,
-    VERIFY_TIMEOUT,
-    config_port_candidates,
-    dashboard_entry_script,
-    emit_json as _emit,
-    fail as _fail,
-    fetch_json,
-    launch_hint,
-    match_registered_project,
-    parse_yaml_port,
-    probe_dashboard,
-    quote_cmd_path as _quote_cmd_path,
-)
+try:
+    from core.dashboard.serve_common import (  # noqa: E402
+        DEFAULT_PORT,
+        VERIFY_TIMEOUT,
+        config_port_candidates,
+        dashboard_entry_script,
+        emit_json as _emit,
+        fail as _fail,
+        fetch_json,
+        launch_hint,
+        match_registered_project,
+        parse_yaml_port,
+        probe_dashboard,
+        quote_cmd_path as _quote_cmd_path,
+    )
+except Exception as _import_exc:  # noqa: BLE001
+    print(json.dumps({"ok": False,
+                      "error": f"工具自身异常：{type(_import_exc).__name__}: "
+                               f"{_import_exc}"},
+                     ensure_ascii=False), file=sys.stderr)
+    sys.exit(1)
 
 
 def build_url(port: int, project: str, spec: str, page: str, round_: int) -> str:

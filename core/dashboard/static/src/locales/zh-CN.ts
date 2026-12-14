@@ -2460,6 +2460,7 @@ const zhCN = {
   'projects.detail.iv.triggerOk': '已受理：daemon 将发起新的集成验证轮',
   'projects.detail.iv.notInstalled': '工位未安装（playgroup 探测未命中），未发起轮次',
   'projects.detail.iv.triggerFailed': '触发失败：{msg}',
+  'projects.detail.iv.refreshFailed': '已受理，但刷新详情失败：{msg}',
 
 } as const;
 
