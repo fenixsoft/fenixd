@@ -966,7 +966,9 @@ class SpecIntegrityGate:
         原样进入跳过清单（code-review item 905b7836854c）：并入前解析在案
         告警已列出的非法名条目，仅并入真正新增条目，否则内容相同的同一块
         会逐轮重复追加致告警字段无界增长、「新发生」措辞失真。记录已被
-        并发 handled / 拒写时不阻断主流程——增量仍由台账留痕兜底。
+        并发 handled / 拒写时不阻断主流程——增量仍由台账留痕兜底。预算
+        耗尽注记（cf4a0949cc71）同理随新增条目块走：其计数 N 随候选集
+        逐轮波动，零新增轮次单独成块会因整体去重恒失配而逐轮重复并入。
 
         Returns:
             True = 增量已并入在案告警；False = 无增量或未并入（并发 handled
@@ -1001,9 +1003,14 @@ class SpecIntegrityGate:
         new_skipped = [
             s for s in alertable_skipped if str(s) not in merged_illegal_set
         ]
-        if not reclaimed and not new_skipped and not budget_skipped:
+        if not reclaimed and not new_skipped:
             # 本轮零新增（仅既有非法名条目原样复发）：零改写，同时免去
-            # store 全量读改写
+            # store 全量读改写。预算耗尽注记（cf4a0949cc71）随新增条目块
+            # 走、不单独追加：其计数 N = len(budget_skipped) 随候选集逐轮
+            # 波动，单独成块时「delta_text 整体出现在在案 description」
+            # 去重恒失配，会逐轮重复并入致 description/evidence 无界增长
+            # （同 905b7836854c 形态）；预算候选保守不清退、下轮对账继续，
+            # 不并入告警可见面无信息损失（本轮仍由台账/日志留痕）。
             return False
         delta_lines = [
             f"- {hit['spec']}（status={hit.get('status')}）：已 remove_spec "
@@ -1015,6 +1022,8 @@ class SpecIntegrityGate:
             f"- {name}{_ILLEGAL_NAME_SKIP_LINE_SUFFIX}" for name in new_skipped
         )
         delta_text = "本轮增量（在案告警发出后新发生，与上方清单合并核对）："
+        # 预算注记仅随新增条目块拼装（上方零新增门已保证此处必有块）：
+        # N 随候选集逐轮波动，绝不单独成块触发逐轮重复并入（cf4a0949cc71）
         if budget_skipped:
             delta_text += (
                 f"另有 {len(budget_skipped)} 条候选因 git 探测预算耗尽本轮"
@@ -1023,7 +1032,8 @@ class SpecIntegrityGate:
         if delta_lines:
             delta_text += "\n" + "\n".join(delta_lines)
         if delta_text in str(pending.get("description") or ""):
-            # 同一增量块已在案（如预算耗尽清单未变的连续轮次）：不重复并入
+            # 同一增量块已在案（防御性兜底：正常路径下新条目并入后下轮即被
+            # 非法名解析去重/清退不复发，不应再有逐字同块）：不重复并入
             return False
         alert_id = pending.get("id")
 
