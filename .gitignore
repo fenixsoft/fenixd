@@ -45,6 +45,10 @@ dist/
 # 自动生成的运行时状态（STATE.md / PROJECT_LOG.md / .STATE.md.lock 均已迁入 .fenix/，
 # 被 .fenix/* 覆盖；裸 .fenix-run-result.json 条目继续兜住归档 spec 目录里的结果快照）
 .fenix-run-result.json
+# 旧版主树级状态产物：权威位置是 .fenix/STATE.md，根目录副本只可能是交互会话误生成
+# （2026-11-12 add-payload-authoring 起草注册写错路径事故），一律阻止入库
+/STATE.md
+/.STATE.md.lock
 .coverage
 
 # 验证契约 worktree 服务范围的临时 serving worktree（verify-contract 自管理）
