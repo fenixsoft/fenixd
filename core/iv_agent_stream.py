@@ -144,8 +144,15 @@ class RunRecordWriter:
                 return False
         return True
 
-    def ingest_line(self, line: str) -> int:
-        """CLI stdout 的一行 → 原样追加（非 JSON 行包装为 stderr 事件）。"""
+    def ingest_line(self, line: str, adapter: Any = None) -> int:
+        """CLI stdout 的一行 → 追加落盘；返回写入的事件条数。
+
+        ``adapter``（harness 适配器，可选）给定 时每个事件先经
+        ``adapter.normalize_event``——与普通 run 落盘前同一过滤口径（claude 适配器
+        滤掉 system/thinking_tokens 遥测噪声：真机实测一轮 2001 条事件里 1977 条
+        是它，运行记录控件只拉末尾 300 条时尾窗被遥测占满、真正的叙述与思考块被
+        挤出窗口）。规则只在适配器一处，这里不另抄。非 JSON 行包装为 stderr 事件。
+        """
         stripped = (line or "").strip()
         if not stripped:
             return 0
@@ -155,7 +162,19 @@ class RunRecordWriter:
             event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}
         if not isinstance(event, dict):
             event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}
-        return 1 if self.append(event) else 0
+        if adapter is None:
+            return 1 if self.append(event) else 0
+        try:
+            events = adapter.normalize_event(event)
+        except Exception:  # noqa: BLE001 — 适配器故障不吞事件：按原样落盘
+            events = [event]
+        if not events:
+            return 0
+        written = 0
+        for item in events:
+            if isinstance(item, dict) and self.append(item):
+                written += 1
+        return written
 
     def finish(self, kind: str, **fields: Any) -> None:
         """追加终态行并封笔（保证末行终态：运行记录控件据此停止等待）。
@@ -284,16 +303,31 @@ class TeeProcess:
         return getattr(self._proc, name)
 
 
-def tee_popen_factory(sink: Any) -> Callable[..., TeeProcess]:
+def _make_line_sink(writer: Any, adapter: Any = None) -> Callable[[str], Any]:
+    """写入器 → 行回调（经适配器 normalize_event 过滤，见 RunRecordWriter.ingest_line）。"""
+    if not hasattr(writer, "ingest_line"):
+        raise TypeError("writer 须带 ingest_line")
+
+    def on_line(line: str) -> Any:
+        return writer.ingest_line(line, adapter)
+
+    return on_line
+
+
+def tee_popen_factory(sink: Any, adapter: Any = None) -> Callable[..., TeeProcess]:
     """``run_one_shot(popen=…)`` 注入工厂：真实 Popen + 边读边落盘的替身。
 
     ``sink`` 接受「行回调」或带 ``ingest_line`` 的写入器（:class:`RunRecordWriter`）。
+    ``adapter`` 给定且 ``sink`` 是写入器时，事件先经适配器的 normalize_event 过滤
+    （与普通 run 同一口径）；``sink`` 已是行回调时视为调用方自带过滤，原样使用。
     """
     on_line = getattr(sink, "ingest_line", None)
     if not callable(on_line):
         if not callable(sink):
             raise TypeError("sink 须是行回调或带 ingest_line 的写入器")
         on_line = sink
+    elif adapter is not None:
+        on_line = _make_line_sink(sink, adapter)
 
     def popen(argv: List[str], **popen_kwargs: Any) -> TeeProcess:
         return TeeProcess(argv, on_line, **popen_kwargs)

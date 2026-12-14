@@ -1783,6 +1783,7 @@ class IntegrationVerifyLane:
             round_run_path,
             tee_popen_factory,
         )
+        adapter = ClaudeAdapter()
 
         # agent 过程（2026-12-14 用户指令「显示思考过程……用『查看运行记录』控件」）：
         # 会话改走 harness 事件流（stream-json），CLI 原样输出的 canon 事件逐行落到
@@ -1794,7 +1795,7 @@ class IntegrationVerifyLane:
 
         try:
             outcome = run_one_shot(
-                ClaudeAdapter(),
+                adapter,
                 SpawnRequest(
                     prompt=prompt,
                     cwd=str(self.project_root),
@@ -1805,7 +1806,10 @@ class IntegrationVerifyLane:
                     timeout=self.round_timeout,
                 ),
                 timeout=self.round_timeout,
-                popen=tee_popen_factory(record),
+                # 适配器交给替身：事件落盘前经 normalize_event 过滤（与普通 run 同一
+                # 口径，滤掉 system/thinking_tokens 遥测——否则遥测会把运行记录控件
+                # 的尾窗占满，见 iv_agent_stream.RunRecordWriter.ingest_line）
+                popen=tee_popen_factory(record, adapter),
                 # 进程句柄登记（on_spawn 锚，architecture autodraft 先例同
                 # 款）：用户终止/超时路径经 _do_stop 对会话进程组收割
                 on_spawn=lambda proc: self._register_proc(spec, round_no, proc),

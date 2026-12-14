@@ -310,6 +310,65 @@ class TestLaneWritesRunRecord:
                 tmp_path, "iv-demo-spec-%d" % rnd), max_lines=1)
             assert last and last[-1]["type"] in ("error", "interrupted")
 
+    def test_telemetry_noise_is_filtered_by_the_adapter(self, tmp_path):
+        """CLI 的 system/thinking_tokens 遥测不落盘——与普通 run 同一过滤口径
+        （adapter.normalize_event），不在替身里另抄规则。
+
+        真机实证（round 45）：2001 条事件里 1977 条是遥测，运行记录控件默认只拉
+        末尾 300 条，尾窗被遥测占满、真正的叙述与思考块被挤出窗口——显示「有事件、
+        没有消息」。
+        """
+        from core.agent_runner.harness import ClaudeAdapter
+
+        path = iv.round_run_path(tmp_path, "demo-spec", 1)
+        w = stream.RunRecordWriter(path, prompt="p")
+        sink = stream._make_line_sink(w, ClaudeAdapter())  # 车道接线用的同一工厂
+        for i in range(5):
+            sink(json.dumps({"type": "system", "subtype": "thinking_tokens", "n": i}) + "\n")
+        sink(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}) + "\n")
+        sink(json.dumps({"type": "assistant", "uuid": "a", "session_id": "s", "timestamp": "t",
+                         "message": {"content": [{"type": "thinking", "thinking": "real"}]}}) + "\n")
+        sink("not json\n")  # 非 JSON 行仍按 stderr 事件落盘（过滤只针对已解析事件）
+        rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()]
+        assert [r["type"] + ("/" + r["subtype"] if r.get("subtype") else "") for r in rows] == [
+            "prompt", "system/init", "assistant", "stderr"]
+
+    def test_without_adapter_events_pass_through_unchanged(self, tmp_path):
+        """不给适配器 = 原样落盘（调用方自带过滤或只想留全量转录）。"""
+        path = iv.round_run_path(tmp_path, "demo-spec", 1)
+        w = stream.RunRecordWriter(path)
+        assert w.ingest_line(json.dumps({"type": "system", "subtype": "thinking_tokens"}) + "\n") == 1
+        assert w.ingest_line("   \n") == 0
+        assert [json.loads(l)["subtype"] for l in path.read_text(encoding="utf-8").splitlines()] == ["thinking_tokens"]
+
+    def test_lane_uses_adapter_filtered_sink(self, tmp_path, monkeypatch):
+        """车道把适配器交给替身工厂：经该工厂落盘时遥测被滤掉（不起子进程）。"""
+        from core.agent_runner.harness import ClaudeAdapter, one_shot
+
+        captured = {}
+
+        def fake(adapter, request, *, timeout=None, on_spawn=None, popen=None, **kw):
+            captured.update(adapter=adapter, popen=popen)
+            from core.agent_runner.harness.one_shot import OneShotResult
+            return OneShotResult(returncode=0, stdout="", stderr="", timed_out=False)
+
+        monkeypatch.setattr(one_shot, "run_one_shot", fake)
+        lane = iv.IntegrationVerifyLane(tmp_path)
+        iv.append_progress_lines(tmp_path, "demo-spec", 1, [{"scenario": 1, "status": "pass", "note": "ok", "ts": "t"}])
+        assert lane._spawn_agent("p", "demo-spec", 1) == "ok"
+        assert isinstance(captured["adapter"], ClaudeAdapter)
+        assert callable(captured["popen"])
+        # 工厂产出的替身，其落盘口径即车道的：遥测不落、正文落
+        record = stream.RunRecordWriter(iv.round_run_path(tmp_path, "demo-spec", 2), prompt="p")
+        tee = stream.tee_popen_factory(record, captured["adapter"])
+        assert hasattr(tee, "__call__")
+        sink = stream._make_line_sink(record, captured["adapter"])
+        sink(json.dumps({"type": "system", "subtype": "thinking_tokens"}) + "\n")
+        sink(json.dumps({"type": "assistant", "uuid": "x", "session_id": "s", "timestamp": "t",
+                         "message": {"content": [{"type": "text", "text": "kept"}]}}) + "\n")
+        rows = [json.loads(l) for l in iv.round_run_path(tmp_path, "demo-spec", 2).read_text(encoding="utf-8").splitlines()]
+        assert [r["type"] for r in rows] == ["prompt", "assistant"]
+
     def test_no_summary_activity_file_is_written_anymore(self, tmp_path, monkeypatch):
         """自造的纯文本活动流退役：只落标准 run 记录。"""
         from core.agent_runner.harness import one_shot
