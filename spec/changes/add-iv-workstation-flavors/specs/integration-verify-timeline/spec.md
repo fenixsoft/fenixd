@@ -39,7 +39,7 @@
 - **THEN** 实况页签标题为「Android 画面」，内嵌帧经同源反代显示该工位 Android 画面
 
 ### Requirement: done SPEC 触发按钮与立项声明徽标
-SPEC 详情页头部 MUST：done SPEC 显示「发起集成验证」按钮（带触发语义说明：新容器工位追加一轮、不影响既有 done 结论、容器用后即毁）；`.spec.yaml` 声明 `integration_verify: true` 的 SPEC 显示「集成验证（立项声明）」徽标及 `.spec.yaml` 元信息注记。playgroup 未安装时按钮点击 MUST 给出未安装提示而非静默失败。触发确认层 MUST 提供「工位形态」选择：选项 = 当前可用形态（含缺省 `windows`），缺省取配置 `iv.flavor`；可用形态仅 `windows` 时 MUST NOT 渲染选择器（确认层视觉与变更前一致）；选择结果随触发请求提交；服务端返回 `flavor_unavailable` 时前端提示「该工位形态未就绪」且不发起轮次、无 5xx。
+SPEC 详情页头部 MUST：done SPEC 显示「发起集成验证」按钮（带触发语义说明：新容器工位追加一轮、不影响既有 done 结论、容器用后即毁）；`.spec.yaml` 声明 `integration_verify: true` 的 SPEC 显示「集成验证（立项声明）」徽标及 `.spec.yaml` 元信息注记。playgroup 未安装时按钮点击 MUST 给出未安装提示而非静默失败。触发确认层（详情页头部「发起集成验证」与轮次弹窗页脚「重新发起集成验证」同款）MUST 提供「工位形态」选择：选项 = 当前可用形态（`windows` + `/api/playgroup/summary` 的 `capabilities` 中为真的 `windows_ssh` / `linux_ssh` / `android`，分别映射 `windows-ssh` / `linux-ssh` / `android`）；缺省选中配置 `iv.flavor`（经 `/api/config` 生效视图回显，非法/缺失归一为 `windows`；配置值不在可用选项内时回退 `windows`）；可用形态仅 `windows` 时 MUST NOT 渲染选择器（确认层视觉与请求形态均与变更前一致）；多形态确认层 MUST 以受控弹层承载选择器（不把 `Select` 嵌入 `Popconfirm`）；选择结果随触发请求提交；服务端返回 `flavor_unavailable` 时前端提示「该工位形态未就绪」且不发起轮次、无 5xx。
 
 #### Scenario: done SPEC 头部触发入口
 - **WHEN** 打开已 push SPEC 的详情页
@@ -56,6 +56,10 @@ SPEC 详情页头部 MUST：done SPEC 显示「发起集成验证」按钮（带
 #### Scenario: 单形态零视觉变化
 - **WHEN** playgroup 仅 `windows` 可用
 - **THEN** 确认层不出现形态选择器，触发请求不携带 `flavor`，界面与变更前一致
+
+#### Scenario: 配置缺省形态选中
+- **WHEN** 配置 `iv.flavor: linux-ssh` 且 `linux_ssh` 已就绪，用户打开触发确认层
+- **THEN** 「工位形态」缺省选中「Linux SSH」，直接确认后触发请求携带 `flavor=linux-ssh`
 
 #### Scenario: 形态未就绪反馈
 - **WHEN** 触发请求返回 `{ok:false, flavor_unavailable:true}`

@@ -30,8 +30,8 @@ fenixd-playgroup（独立仓）正在新增三种工位形态：`windows-ssh`（
 
 ## Impact
 
-- 后端：`core/integration_verify.py`（形态解析、能力门控、create 参数、台账字段、工位指引分支）、`core/dashboard/data/playgroup.py`（白名单字段）、`core/dashboard/data/timeline.py`（节点形态字段）、`core/dashboard/routes/integration_verify_routes.py`（trigger `flavor` 参数与信号字段）；测试 `tests/test_integration_verify.py`、`tests/test_dashboard_integration_verify.py`、`tests/test_dashboard_playgroup.py`。
-- 前端：`services/dashboard.ts`、`pages/projects/detail.tsx`（确认层选择器）、`IntegrationVerifyModal.tsx` / `IntegrationVerifyInline.tsx` / `SpecTimeline.tsx`（形态感知文案与页签）、`locales/zh-CN.ts` 与 `locales/en-US.ts`；前端测试 `core/dashboard/static/tests/`（新增 `ivFlavorSelector.test.mjs`、`ivViewerKind.test.mjs`，修改 `ivNodeActivityAndTriggerLabel.test.mjs`、`ivCreatingTextAndVncEntry.test.mjs`）。
+- 后端：`core/integration_verify.py`（形态解析与归一、能力探测字段、能力门控、create 参数、台账字段、工位指引分支）、`core/dashboard/data/playgroup.py`（白名单字段）、`core/dashboard/data/timeline.py`（节点形态字段）、`core/dashboard/data/config_admin.py`（`iv.flavor` 配置缺省回显）、`core/dashboard/routes/integration_verify_routes.py`（trigger `flavor` 参数与信号字段）；测试 `tests/test_integration_verify.py`、`tests/test_dashboard_integration_verify.py`、`tests/test_dashboard_playgroup.py`、`tests/test_dashboard_data.py`。
+- 前端：`services/dashboard.ts`、`pages/projects/detail.tsx`（确认层选择器与配置缺省）、`utils/ivFlavor.ts` / `utils/ivViewerKind.ts`（选项与文案纯函数）、`IntegrationVerifyModal.tsx` / `IntegrationVerifyInline.tsx` / `SpecTimeline.tsx`（形态感知文案与页签）、`locales/zh-CN.ts` 与 `locales/en-US.ts`；前端测试 `core/dashboard/static/tests/`（新增 `ivFlavorSelector.test.mjs`、`ivViewerKind.test.mjs`，修改 `ivNodeActivityAndTriggerLabel.test.mjs`、`ivCreatingTextAndVncEntry.test.mjs`）。
 - 技能面与文档：`skills/fenix-playgroup/SKILL.md`、`docs/help/guides/08-dashboard.md`、`docs/help/guides/21-playgroup-workstation.md`、`docs/help/reference/18-api-reference.md`、`spec/knowledge/domains/workstation-integration/` 四篇能力页。
 - 对 fenixd-playgroup 仓库零改动（ADR-390 单向只读）；新形态的真机联调依赖对方仓三个 SPEC 合并与镜像烘焙——本 SPEC 以能力门控保证对方仓未升级时零行为变化。
 - 配置：新增可选键 `iv.flavor`（缺省 `windows`），无迁移。
