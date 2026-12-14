@@ -291,7 +291,14 @@ def run_lint(
                 violations.append(f"{_rel(root, kf)}:0 读取失败: {exc}")
                 continue
             krel = _rel(root, kf)
-            for m in _CODE_PATH_RE.finditer(ktext):
+            # 知识页同样经围栏/缩进代码块行过滤器再扫描（code-review item
+            # 9951d934f67c）：与文档侧链接/标题扫描同口径——fenced 代码块内
+            # 展示的反引号示例路径不是真实代码锚点，直接扫原文会对不存在于
+            # 代码树的示例路径误报违规。违规上报不含行号（只校验存在性），
+            # 故 prose 行按 \n 拼接后整体扫描即可（_CODE_PATH_RE 两个捕获组
+            # 均不跨行，拼接扫描与逐行扫描等价）。
+            kprose = "\n".join(bare for _, bare in _iter_prose_lines(ktext))
+            for m in _CODE_PATH_RE.finditer(kprose):
                 code_rel = m.group(1)
                 syms = [x.strip() for x in (m.group(2) or "").split("/") if x.strip()]
                 code_abs = (root / code_rel).resolve()
