@@ -1481,6 +1481,41 @@ class StateParser:
             # 必留痕」纪律，此处记 warning、按正常标题边界终结并收编前一条
             # 目后放弃该节（current_name 置空）——其下字段行不再并入前一条
             # 目，落入下方孤立字段行告警分支丢弃留痕。
+            # ### 后紧邻非空白的损坏标题行（code-review item d6755f7beb42）：
+            # 标题识别此前仅覆盖两形态——空名标题「^\s*###\s*$」（下方分支）
+            # 与要求 ### 后至少一个空白的「^\s*###\s+(.+)$」；「###my-spec」
+            # （### 与名称间缺分隔空格，含误多写 # 的「####foo」）两者均不
+            # 命中，kv/坏键正则同样不命中，整行被无痕跳过：其后本应归属该
+            # 条目的字段行因 current_name 仍指向前一条目被 kv 分支收编并覆盖
+            # 其 status/error 等字段（污染健康条目），下个写者「锁内读全部→
+            # 全量回写」时该损坏标题行被物理删除、其条目无痕消失——与同文件
+            # 缩进标题（3fefbf41a659）/无名称标题（6d0014fd90c3）/缩进字段
+            # （58fbd239468f）/大写键（3eb64c465f85）等损坏形态同族，按既有
+            # 「丢弃必留痕」纪律：记 warning 后按正常标题边界终结并收编前一
+            # 条目，再放弃本节（current_name 置空，6d0014fd90c3 同款处理），
+            # 其下字段行落入下方孤立字段行告警分支丢弃留痕。本分支与空名
+            # 分支（\s*$）及正常标题正则（\s+）互斥，正常标题行为不变。
+            if re.match(r"^\s*###(?=\S)", line):
+                if logger is not None:
+                    logger.warning(
+                        "state_machine",
+                        f"跳过损坏的标题行 '{line.strip()}'（### 后紧邻非空白，"
+                        f"缺分隔空格）——不指向任何可解析条目，其下字段行将被"
+                        f"丢弃（下个写者将从 STATE.md 移除），前一条目已在本行"
+                        f"处收编不受影响，请人工核对 STATE.md",
+                    )
+                if current_name and current_entry:
+                    StateParser._admit_entry(current_name, current_entry, specs, logger)
+                elif current_name and logger is not None:
+                    logger.warning(
+                        "state_machine",
+                        f"跳过无可解析字段行的条目 '{current_name}'（仅标题行）—— "
+                        f"下个写者将把它从 STATE.md 移除",
+                    )
+                current_name = None
+                current_entry = {}
+                continue
+
             if re.match(r"^\s*###\s*$", line):
                 if logger is not None:
                     logger.warning(
