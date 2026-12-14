@@ -451,7 +451,7 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
             # 不存在时 pal 静默 False，与原 killpg OSError 静默同向。
             try:
                 pal.kill_tree(proc.pid, pal.SIGTERM,
-                              caller="bin.run_full_suite.run_bounded",
+                              caller="bin.run_full_suite.run_command",
                               resolve=True)
             except OSError:
                 pass  # 进程已退出，无需再中止
@@ -469,7 +469,7 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
             # 静默 False（原 killpg ProcessLookupError 同向，无害 no-op）。
             try:
                 pal.kill_tree(proc.pid, pal.SIGKILL,
-                              caller="bin.run_full_suite.run_bounded",
+                              caller="bin.run_full_suite.run_command",
                               resolve=True)
             except OSError:
                 pass  # 进程组已不存在
@@ -505,7 +505,7 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
             # 清扫后原样重抛。
             try:
                 pal.kill_tree(proc.pid, pal.SIGTERM,
-                              caller="bin.run_full_suite.run_bounded",
+                              caller="bin.run_full_suite.run_command",
                               resolve=True)
             except OSError:
                 pass  # 进程已退出，无需再中止
@@ -519,7 +519,7 @@ def run_command(cmd, timeout, cwd, env=None) -> tuple:
                 pass
             try:
                 pal.kill_tree(proc.pid, pal.SIGKILL,
-                              caller="bin.run_full_suite.run_bounded",
+                              caller="bin.run_full_suite.run_command",
                               resolve=True)
             except OSError:
                 pass  # 进程组已不存在
@@ -807,10 +807,12 @@ class SuiteLock:
 
     def __enter__(self):
         self._file = self._lock_path.open("w")
-        start = time.time()
+        # 锁等待计时用 monotonic（code-review item 9ef111d02eb1）：与 run_suite
+        # 的 elapsed 时钟同源，NTP 校时回拨时等待上界与 wait= 留痕不失真。
+        start = time.monotonic()
         acquired = False
         fatal_lock_errno = None
-        while time.time() - start < LOCK_WAIT_TIMEOUT_SECONDS:
+        while time.monotonic() - start < LOCK_WAIT_TIMEOUT_SECONDS:
             try:
                 # W8 平台化：flock 经 pal.flock_exclusive（Windows=
                 # msvcrt.locking 非阻塞排他；「锁被占」OSError 同形上抛，
@@ -830,7 +832,7 @@ class SuiteLock:
                     fatal_lock_errno = e.errno
                     break
                 time.sleep(2)
-        waited = round(time.time() - start, 1)
+        waited = round(time.monotonic() - start, 1)
         self.acquired = acquired
         if acquired:
             # acquired 分支含两种情形：首次 flock 即成功（wait≈0，无争抢）
