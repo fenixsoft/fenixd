@@ -1970,9 +1970,17 @@ def _prune_stale_domains(project_root: Path, domain_map: dict, log) -> list[str]
     removed_tracked: list[str] = []
     if not domains_dir.is_dir():
         return removed
-    # LLM 值不信任：只收合法单路径成分，畸形值（带路径分隔符/相对引用）不得
-    # 影响白名单判定
-    keep = {v for v in domain_map.values() if _valid_domain_component(v)}
+    # LLM 值不信任：与 _batch_domain_of 的落盘域命名口径单源同构——域归位值
+    # 先 strip() 再做合法单路径成分校验，畸形值（带路径分隔符/相对引用）不得
+    # 影响白名单判定。按字面原值保留会与落盘侧的 strip 归一化漂移（同
+    # 37e721fe0a46 的动因）：LLM 域值带首尾空白时 keep 保留原样串，而目录
+    # 落盘为 strip 后名，刚重建的合法域即被判 stale 误删
+    # （code-review cfe208efd88b）。
+    keep = {
+        d
+        for v in domain_map.values()
+        if isinstance(v, str) and _valid_domain_component(d := v.strip())
+    }
     try:
         candidates = sorted(domains_dir.iterdir())
     except OSError as e:
@@ -1987,7 +1995,13 @@ def _prune_stale_domains(project_root: Path, domain_map: dict, log) -> list[str]
         )
         return removed
     for d in candidates:
-        if d.is_dir() and d.name not in keep:
+        # _unassigned 兜底域豁免：批提示词契约把清单缺项能力页落在本域
+        # （tests/test_knowledge_backfill.py 同形态），经批次提交入库后该域名
+        # 永不出现在任何 domain_map 值里；不豁免会在下次自举重跑（重入新归档
+        # 触发 uncovered 强制重聚类）时把它当 fixture 遗留域整目录 rmtree——
+        # 已入库能力页被静默清空且台账已宣称 distilled 不再 pending，缺页
+        # 不会被 _missing_batch_pages 重报（code-review cfe208efd88b）。
+        if d.is_dir() and d.name not in keep and d.name != "_unassigned":
             has_tracked = _domain_has_tracked_content(project_root, d)
             # rmtree 前对域目录内未跟踪内容枚举留痕（对齐 _clean_untracked_knowledge
             # 的 -nd 干跑纪律，code-review 9f739b352197）：域内未跟踪内容（用户
