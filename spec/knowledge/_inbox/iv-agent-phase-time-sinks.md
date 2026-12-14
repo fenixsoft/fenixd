@@ -61,6 +61,23 @@
   判词以会话结束时刻打戳（只作上界）。agent 自填的判词 `ts` 不可信（round 28
   场景 1 自填值比实际晚 25 分钟），逐场景耗时以本字段为准。
 
+### VNC 可见性口径（当前生效）
+
+- 观察者（dashboard 内嵌 VNC）只看得到交互会话（Session 1）里的窗口；exec、push
+  与不带 `--visible` 的 kit install 都是后台执行，桌面上不显示。
+- 轮次提示词要求：`kit install <端点> --visible`（安装过程进可见窗口，窗口保留）；
+  工位侧的实质步骤（仓库包解压、冒烟脚本、测试运行）写成脚本经
+  `run-visible <端点> --script <宿主 .ps1> --keep` 执行，窗口留到轮次结束。
+- run-visible 的包装脚本把全部输出流合并落盘：Windows PowerShell 5.1 下，脚本内
+  设了 `$ErrorActionPreference = 'Stop'` 时原生命令写 stderr 会被当成终止错误
+  （kit 安装脚本真机实证：pip 的一条 WARNING 把安装打断）。kit 的可见安装因此
+  经子进程 `powershell -File` 调用安装脚本；agent 自写脚本不要设 Stop，或把会写
+  stderr 的原生命令放进子进程。
+- 轮次 passed 不代表容器已回收：销毁失败只记 warning、轮次照常落终态，容器留给
+  重试或按龄 prune。playgroup 项目模式 `compose down`（销毁与 prune）的插值环境
+  按 `compose/iv-round.yml` 的必填变量动态补齐；编排文件与销毁环境脱节会让销毁
+  100% 失败（round 37 实证：轮次通过后容器仍在运行）。
+
 ### 历史事实（已不再触发，留作依据）
 
 - 卷播种模式下，两份整盘拷贝并发时各自速率从约 186 MB/s 跌到约 20 MB/s
@@ -84,6 +101,10 @@
 - 契约测试：`tests/test_integration_verify_prompt_contract.py`（提示词文本
   契约）、`tests/test_integration_verify.py::TestVerdictReceiptTimestamps`
   （接收时刻）。
+- 可见性与销毁：round 37 台账 `.fenix/iv/evo-code-fix-wave-precommit-gate/37.json`
+  与工位留痕 `~/.fenix-playgroup/logs/iv-evo-code-fix-wave-precommit-gate-37.jsonl`
+  （前 151 秒无可见窗口；销毁 `connect_fail`）；可见安装窗口的控制台截图见
+  fenixd-playgroup 仓 `.history/session-probe/`。
 - 待折叠能力页：`domains/workstation-integration/playgroup-skill.md`（CLI
   消费面与已知坑）、`domains/workstation-integration/integration-verify.md`
   （agent 执行输入面与 `verdict_received_at` 台账字段）。
