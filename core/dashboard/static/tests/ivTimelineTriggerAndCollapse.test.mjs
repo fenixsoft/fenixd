@@ -178,13 +178,28 @@ for (const status of ['passed', 'failed', 'stopped']) {
   });
 }
 
-test('运行中轮默认展开并直接嵌入 VNC 实况', async () => {
+test('运行中轮默认展开并直接嵌入桌面实况', async () => {
   const html = await renderTimelineHtml([
     ivNode({ round: 29, status: 'running', endpoint: 'iv-spec-x-29', progress: { done: 1, total: 2 } }),
   ]);
   assert.ok(html.includes('ant-collapse-item-active'), '运行中轮默认激活面板');
-  assert.ok(html.includes('iv-vnc-spec-x-29'), '内嵌 VNC iframe 标题');
-  assert.ok(html.includes('/api/playgroup/viewer/iv-spec-x-29/'), 'VNC 反代地址');
+  // add-iv-workstation-flavors：内嵌帧标题按 viewer_kind/flavor 取文案
+  assert.ok(html.includes('桌面实况'), '内嵌桌面实况标题');
+  assert.ok(html.includes('iv-spec-x-29'), '内嵌帧仍指向该端点');
+  assert.ok(html.includes('/api/playgroup/viewer/iv-spec-x-29/'), '实况反代地址');
+});
+
+test('运行中的终端轮文案为终端实况且不含 VNC 专属措辞', async () => {
+  const html = await renderTimelineHtml([
+    ivNode({
+      round: 31, status: 'running', endpoint: 'iv-spec-x-31', flavor: 'linux-ssh',
+      progress: { done: 1, total: 2 },
+    }),
+  ]);
+  assert.ok(html.includes('终端实况'), '终端轮内嵌帧标题');
+  assert.ok(html.includes('Linux SSH'), '节点 meta 展示工位形态');
+  assert.ok(html.includes('点击节点查看终端实况'), '节点提示为终端措辞');
+  assert.ok(!html.includes('VNC'), '终端轮不得出现 VNC 字样');
 });
 
 test('排队/创建中轮默认展开（容器创建中提示）', async () => {

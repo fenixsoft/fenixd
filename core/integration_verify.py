@@ -20,6 +20,7 @@ MUST NOT 触碰 SPEC 状态。
     {
       "spec": str, "round": int,
       "trigger": "立项声明" | "done追加" | "用户重发",
+      "flavor": "windows" | "windows-ssh" | "linux-ssh" | "android",
       "status": "queued" | "running" | "passed" | "failed" | "stopped",
       "requested_at": iso8601 UTC | None,   # 触发信号受理时刻（自动衔接轮为 None）
       "phase_at": {"creating": iso8601, "agent": iso8601},  # 阶段进入时刻：agent − creating 即轮次启动耗时
@@ -166,6 +167,22 @@ PLAYGROUP_HOME_NAME = ".fenix-playgroup"
 # 期望端点名前缀（孤儿收敛判定锚：registry 中 iv- 前缀且无活跃轮对应 → 销毁）
 IV_ENDPOINT_PREFIX = "iv-"
 
+# ── 工位形态（add-iv-workstation-flavors D1）────────────────────────────
+# 形态名集合单源（playgroup create --flavor 取值；CLI 消费单点在本模块，
+# 守住解耦白名单）。轮次形态来源优先级：触发信号显式形态 > 配置 iv.flavor
+# > windows；自动追加轮不经信号通道，只取配置。
+IV_FLAVORS = ("windows", "windows-ssh", "linux-ssh", "android")
+IV_DEFAULT_FLAVOR = "windows"
+# 形态 → describe.capabilities 能力键（windows 恒可用，无对应能力键）
+IV_FLAVOR_CAPABILITY = {
+    "windows-ssh": "windows_ssh",
+    "linux-ssh": "linux_ssh",
+    "android": "android",
+}
+# capabilities 新增能力键全集：任一键**存在**即视为新版 CLI（值可为 false，
+# 判据是键存在而非为真——旧版 playgroup 零行为变化，design D2）
+IV_CAPABILITY_KEYS = ("windows_ssh", "linux_ssh", "android", "terminal")
+
 # 轮次时间戳格式（日志层 UTC aware 写入契约：aware isoformat，与
 # admin_store 既有写侧口径一致；读侧 timelib.parse_ts 兼容）
 from datetime import datetime, timezone  # noqa: E402 — 常量段之后的既有依赖
@@ -201,6 +218,70 @@ def _spec_name_safe(spec: str) -> str:
 def expected_endpoint(spec: str, round_no: int) -> str:
     """期望容器端点名（design D3：``iv-<spec>-<轮次>`` 形态）。"""
     return f"{IV_ENDPOINT_PREFIX}{_spec_name_safe(spec)}-{int(round_no)}"
+
+
+# ── 形态取值归一与能力门控（add-iv-workstation-flavors D1/D2）──────────
+
+
+def normalize_iv_flavor(value) -> str:
+    """形态值归一：合法值原样返回；缺失/空 → windows；非法值 → windows 并留痕。
+
+    显式 trigger 参数不走本函数（非法值由路由 400 拒绝）；本函数服务于
+    配置 ``iv.flavor`` 与信号中的形态值（spec：非法值回退 windows 并留痕，
+    MUST NOT 落 infra 失败）。
+    """
+    if value is None:
+        return IV_DEFAULT_FLAVOR
+    text = str(value).strip()
+    if not text:
+        return IV_DEFAULT_FLAVOR
+    if text in IV_FLAVORS:
+        return text
+    _logger.warning(
+        "集成验证形态值非法 '%s'，已回退 %s（配置/信号形态归一）",
+        text, IV_DEFAULT_FLAVOR,
+    )
+    return IV_DEFAULT_FLAVOR
+
+
+def is_valid_iv_flavor(value) -> bool:
+    """显式 trigger 形态合法性判定（路由层 400 判据）。"""
+    return isinstance(value, str) and value in IV_FLAVORS
+
+
+def _signal_flavor(value) -> "str | None":
+    """触发信号显式形态：缺失/空白 → None；非法 → 留痕后 None（回配置）。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text in IV_FLAVORS:
+        return text
+    _logger.warning(
+        "集成验证触发信号携带非法形态 '%s'，已回退配置缺省（信号形态归一）", text)
+    return None
+
+
+def resolve_round_flavor(signal_flavor=None, config_flavor=None) -> str:
+    """轮次形态解析：信号显式形态 > 配置 ``iv.flavor`` > windows。
+
+    自动追加轮不传 signal_flavor（不经信号通道），只取配置。
+    """
+    return _signal_flavor(signal_flavor) or normalize_iv_flavor(config_flavor)
+
+
+def flavor_available(flavor, capabilities) -> bool:
+    """形态就绪判定：windows 恒可用；其余要求 capabilities 对应键为真。"""
+    if flavor == IV_DEFAULT_FLAVOR:
+        return True
+    key = IV_FLAVOR_CAPABILITY.get(str(flavor or ""))
+    return bool(key) and isinstance(capabilities, dict) and capabilities.get(key) is True
+
+
+def has_new_capability_keys(capabilities) -> bool:
+    """是否新版 CLI：capabilities 出现任一新增能力键（键存在即可，值可为 false）。"""
+    return isinstance(capabilities, dict) and any(k in capabilities for k in IV_CAPABILITY_KEYS)
 
 
 def read_spec_declaration(project_root, spec: str) -> "dict | None":
@@ -303,11 +384,14 @@ def next_round_number(project_root, spec: str) -> int:
 def create_round(
     project_root, spec: str, trigger: str, gate: bool, scenarios: list,
     scenario_source: str, requested_at: "str | None" = None,
+    flavor: str = IV_DEFAULT_FLAVOR,
 ) -> dict:
     """创建轮次记录（status=queued，排队/执行由车道推进）并原子落盘。
 
     ``requested_at``：触发信号的受理时刻（dashboard trigger.json 的
     requested_at；声明 SPEC 的自动衔接轮不经信号通道，为 None）。
+    ``flavor``：本轮工位形态（spec「每轮独占容器编排」；旧台账缺字段按
+    windows 读）。
     """
     round_no = next_round_number(project_root, spec)
     record = {
@@ -315,6 +399,7 @@ def create_round(
         "round": round_no,
         "trigger": str(trigger or TRIGGER_DONE_APPEND),
         "status": ROUND_QUEUED,
+        "flavor": normalize_iv_flavor(flavor),
         "phase": "queued",
         "phase_at": {},
         "requested_at": requested_at or None,
@@ -670,7 +755,12 @@ def probe_workstation(home=None, repo_dir=None) -> dict:
     """双面探测承接（原面板语义，integration-verify 能力重声明）：两面同
     时命中才视为可用。返回::
 
-        {"installed": bool, "endpoints": [{"id","kind","health","viewer"}...]}
+        {"installed": bool, "endpoints": [{"id","kind","health","viewer"}...],
+         "capabilities": dict|None}
+
+    ``capabilities`` 为 ``describe --json`` 原样透传（形态能力门控判据：
+    ``windows_ssh`` / ``linux_ssh`` / ``android`` / ``terminal``），缺失为
+    ``None``——车道建轮与 trigger 受理共用同一次探测，不二次 describe。
 
     registry 缺失/不可解析、describe 失败/超时/``installed:false`` 一律
     「未安装」语义（不区分原因、不重试、不告警——design D7）。探测链任何
@@ -679,10 +769,10 @@ def probe_workstation(home=None, repo_dir=None) -> dict:
     try:
         registry = read_registry(home)
         if registry is None:
-            return {"installed": False, "endpoints": []}
+            return {"installed": False, "endpoints": [], "capabilities": None}
         describe = describe_workstation(repo_dir=repo_dir)
         if not describe or describe.get("installed") is not True:
-            return {"installed": False, "endpoints": []}
+            return {"installed": False, "endpoints": [], "capabilities": None}
         endpoints = []
         for ep in describe.get("endpoints") or []:
             if isinstance(ep, dict) and ep.get("id"):
@@ -692,9 +782,15 @@ def probe_workstation(home=None, repo_dir=None) -> dict:
                     "health": str(ep.get("health") or "unknown"),
                     "viewer": bool(ep.get("viewer")),
                 })
-        return {"installed": True, "endpoints": endpoints}
+        # capabilities：describe --json 原样透传（形态能力门控判据），
+        # 缺失为 None（旧版 playgroup 等价于仅 windows 可用，design D2）
+        capabilities = describe.get("capabilities")
+        if not isinstance(capabilities, dict):
+            capabilities = None
+        return {"installed": True, "endpoints": endpoints,
+                "capabilities": capabilities}
     except Exception:  # noqa: BLE001 — 探测面故障一律未安装语义
-        return {"installed": False, "endpoints": []}
+        return {"installed": False, "endpoints": [], "capabilities": None}
 
 
 def list_endpoints(repo_dir=None) -> "list | None":
@@ -768,6 +864,8 @@ def create_container(
     spec: str, round_no: int, repo_dir=None,
     timeout: float = CONTAINER_CREATE_TIMEOUT_SECONDS,
     base_image: "str | None" = None,
+    flavor: "str | None" = None,
+    flavor_supported: bool = False,
 ) -> "tuple[str | None, str]":
     """发起轮容器：``playgroup create --name <期望名> --project <项目>``。
 
@@ -777,20 +875,42 @@ def create_container(
     非零退出 → 轮次 infra 失败落账——有意不做「无隔离降级创建」：共享
     compose 项目下第二轮会重建常规工位容器，属事故而非降级。
 
+    形态参数（add-iv-workstation-flavors D3，表驱动端口分配）：
+    - ``windows``：SSH / viewer / RDP 三端口；旧版 playgroup（
+      ``flavor_supported=False``）调用序列与变更前逐字节一致（不含
+      ``--flavor``）；
+    - ``windows-ssh`` / ``linux-ssh``：仅 ``--ssh-port``；
+    - ``android``：``--adb-port`` + ``--viewer-port``；
+    - 新版 CLI（capabilities 出现任一新增键，``flavor_supported=True``）
+      显式传 ``--flavor <形态>``；非 windows 形态总是传 ``--flavor``
+      （车道在调用前已按能力门控，未就绪形态不会到达这里）。
+
     Returns:
         (endpoint, error)：error 非空即失败（endpoint=None）。create 失败
         （非零退出/超时）后对 compose 项目收尸，不留无主容器。
     """
     want = expected_endpoint(spec, round_no)
     project = _compose_project_name(want)
-    ssh_port, viewer_port, rdp_port = (_alloc_free_port() for _ in range(3))
+    round_flavor = normalize_iv_flavor(flavor)
+    if round_flavor == "windows":
+        ssh_port, viewer_port, rdp_port = (_alloc_free_port() for _ in range(3))
+        port_args = [
+            "--ssh-port", str(ssh_port), "--viewer-port", str(viewer_port),
+            "--rdp-port", str(rdp_port),
+        ]
+    elif round_flavor in ("windows-ssh", "linux-ssh"):
+        port_args = ["--ssh-port", str(_alloc_free_port())]
+    else:  # android：adb 端口 + viewer 端口
+        port_args = ["--adb-port", str(_alloc_free_port()),
+                     "--viewer-port", str(_alloc_free_port())]
     argv = [
         sys.executable, "-m", "playgroup", "create",
         "--name", want, "--project", project,
-        "--ssh-port", str(ssh_port), "--viewer-port", str(viewer_port),
-        "--rdp-port", str(rdp_port),
+        *port_args,
         "--wait-timeout", str(IV_ROUND_SSH_WAIT_SECONDS),
     ]
+    if flavor_supported or round_flavor != IV_DEFAULT_FLAVOR:
+        argv += ["--flavor", round_flavor]
     if base_image:
         argv += ["--base-image", str(base_image)]
     with _CREATE_MAPPING_LOCK:
@@ -1042,6 +1162,72 @@ def show_round_banner(endpoint: str, spec: str, round_no: int, repo_dir=None) ->
         return False
 
 
+def _workstation_guidance(endpoint: str, flavor: str) -> "tuple[str, str]":
+    """按轮次形态返回 (intro 头句, 「## 工位」指引段)。
+
+    ``windows`` 段与变更前逐字节一致（既有 prompt 契约测试钉死）；其余
+    形态只注入当前形态所需段落（提示词层效率治理），并写明不可用命令与
+    替代路径，避免 agent 盲试（spec「agent 车道场景执行与留痕」）。
+    """
+    if flavor == IV_DEFAULT_FLAVOR:
+        intro = "本轮在一个独占的 Windows 工位容器上"
+        section = f"""## 工位
+- 端点：{endpoint}（裸 Windows：无 Python/git）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
+  - 桌面结构化通道：`python3 -m playgroup drive {endpoint} -- <操作>`
+  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）。仓库内容先在宿主 `git archive` 成 tar 再 push；工位侧的解压写进脚本经 run-visible 执行。
+  - Python 运行时：`python3 -m playgroup kit install {endpoint} --visible`（幂等；首次约 10 秒，已装则约 1 秒；安装过程显示在桌面可见窗口里），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
+  - 桌面可见执行：`python3 -m playgroup run-visible {endpoint} --script <宿主 .ps1> --keep`——在工位桌面弹出窗口运行脚本，并同步返回输出与退出码。观察者在 VNC 上只看得到这些窗口（探测、push 等后台操作不显示）：工位侧的每个实质步骤（仓库包解压、冒烟脚本、测试运行）都写成脚本经它执行；`--keep` 让窗口留到轮次结束（工位用后即毁，留着没有代价）。纯探测与只读检查用 exec。
+  - 上述命令不存在时（playgroup 版本较旧）：脚本改经 exec 同步执行；投递与运行时退回最小替代路径（宿主临时 HTTP 服务 + 工位 Invoke-WebRequest 拉取；宿主侧下载 Python embeddable 与 wheels 后投递离线安装），并在判词 note 中留痕所用替代路径。
+- 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s。
+- 新命令可用时 MUST NOT：
+  - 自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时（push 与 kit 已覆盖）。
+- 任何情况下 MUST NOT：
+  - 用 `Start-Process` 拉窗口——SSH 里起的进程在 Session 0，VNC 桌面上不可见，且 SSH 会话结束即被杀；可见窗口只用 run-visible（旧版 playgroup 上不可得，不要尝试）；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。"""
+        return intro, section
+    if flavor == "windows-ssh":
+        intro = "本轮在一个独占的 Windows SSH 工位容器上"
+        section = f"""## 工位
+- 端点：{endpoint}（Windows SSH 纯命令工位：无桌面、无 VNC 画面、无 Python/git）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（PowerShell 文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
+  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）
+  - 不可用命令：本形态无桌面，`drive` / `run-visible` / `--allow-visual` 均不可用，桌面类场景（无障碍树、可视窗口、截图）MUST NOT 盲试——按实际不可执行如实判 fail 或 skip 并记录原因。
+  - 没有桌面可见通道时，脚本经 exec 同步执行；运行时缺失时以 push 投递可执行产物并在判词 note 中留痕替代路径。
+- 任何情况下 MUST NOT：
+  - 尝试 `drive` / `run-visible` / `Start-Process`（本形态无桌面会话）；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。"""
+        return intro, section
+    if flavor == "linux-ssh":
+        intro = "本轮在一个独占的 Linux SSH 工位容器上"
+        section = f"""## 工位
+- 端点：{endpoint}（Linux SSH 纯命令工位：工作目录 /workspace，镜像自带 python3；无桌面）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（bash 文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
+  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote /workspace/<路径>`（带 sha256 校验）
+  - Python 运行时：镜像自带 python3，`python3 -m playgroup kit install {endpoint} --visible` 走快速路径（幂等）。
+  - 不可用命令：本形态无桌面，`drive` / `run-visible` / `--allow-visual` 均不可用，桌面类场景 MUST NOT 盲试——按实际不可执行如实判 fail 或 skip 并记录原因。
+- 任何情况下 MUST NOT：
+  - 尝试 `drive` / `run-visible` / `Start-Process`（本形态无桌面会话）；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。"""
+        return intro, section
+    # android
+    intro = "本轮在一个独占的 Android 工位容器上"
+    section = f"""## 工位
+- 端点：{endpoint}（Android/redroid 工位：无桌面 VNC 驱动通道）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
+- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
+  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（经 adb shell；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
+  - Android 子命令：`python3 -m playgroup adb {endpoint} -- <子命令>`——安装 APK（`install`）、输入（`input tap/swipe/text`）、UI 树（`uiautomator dump`）等经此透传。
+  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote /data/local/tmp/<路径>`（带 sha256 校验）
+  - 不可用命令：本形态无桌面、无 `drive` / `run-visible` / `kit`；桌面结构化操作改用 `adb` 子命令（`input` / `uiautomator`）完成，MUST NOT 盲试 drive/run-visible。
+- 任何情况下 MUST NOT：
+  - 尝试 `drive` / `run-visible` / `kit install`（本形态不支持）；
+  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。"""
+    return intro, section
+
+
 def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
     """构造轮次 agent 会话提示词：工位指引 + 场景清单 + 判词回写契约。
 
@@ -1066,27 +1252,15 @@ def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
     """
     spec = record.get("spec")
     n = record.get("round")
+    flavor = normalize_iv_flavor(record.get("flavor"))
     scenarios = record.get("scenarios") or []
     lines = [f"- {s.get('name')}" for s in scenarios]
     progress_path = _progress_path(project_root, spec, n)
     result_path = iv_dir(project_root, spec) / _RESULT_FILENAME.format(n=n)
-    return f"""你是集成验证执行 agent。本轮在一个独占的 Windows 工位容器上逐项执行集成场景并留痕。
+    intro, workstation = _workstation_guidance(endpoint, flavor)
+    return f"""你是集成验证执行 agent。{intro}逐项执行集成场景并留痕。
 
-## 工位
-- 端点：{endpoint}（裸 Windows：无 Python/git）。只对 health:healthy 的端点执行操作；工位不可用时如实记录，不伪造结果。
-- 操作规范：动手前先加载 fenix-playgroup skill（CLI 用法与已知坑）。CLI 在 /root/fenixd-playgroup 下执行：
-  - 运行命令：`python3 -m playgroup exec {endpoint} -- <命令>`（文本通道；`--timeout N` 必须放在端点名之前，长任务显式调大 `--timeout N`）
-  - 桌面结构化通道：`python3 -m playgroup drive {endpoint} -- <操作>`
-  - 投递文件：`python3 -m playgroup push {endpoint} --local <宿主文件> --remote C:/<路径>`（带 sha256 校验）。仓库内容先在宿主 `git archive` 成 tar 再 push；工位侧的解压写进脚本经 run-visible 执行。
-  - Python 运行时：`python3 -m playgroup kit install {endpoint} --visible`（幂等；首次约 10 秒，已装则约 1 秒；安装过程显示在桌面可见窗口里），之后用 `C:/playgroup/py/python.exe`（已含 pytest、pytest-timeout、PyYAML）。
-  - 桌面可见执行：`python3 -m playgroup run-visible {endpoint} --script <宿主 .ps1> --keep`——在工位桌面弹出窗口运行脚本，并同步返回输出与退出码。观察者在 VNC 上只看得到这些窗口（探测、push 等后台操作不显示）：工位侧的每个实质步骤（仓库包解压、冒烟脚本、测试运行）都写成脚本经它执行；`--keep` 让窗口留到轮次结束（工位用后即毁，留着没有代价）。纯探测与只读检查用 exec。
-  - 上述命令不存在时（playgroup 版本较旧）：脚本改经 exec 同步执行；投递与运行时退回最小替代路径（宿主临时 HTTP 服务 + 工位 Invoke-WebRequest 拉取；宿主侧下载 Python embeddable 与 wheels 后投递离线安装），并在判词 note 中留痕所用替代路径。
-- 纪律：drive 默认 --text-only（无障碍树），仅场景明确要求视觉帧时加 --allow-visual（截图落 .history/）；探测/只读操作优先；单次调用默认 120s。
-- 新命令可用时 MUST NOT：
-  - 自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时（push 与 kit 已覆盖）。
-- 任何情况下 MUST NOT：
-  - 用 `Start-Process` 拉窗口——SSH 里起的进程在 Session 0，VNC 桌面上不可见，且 SSH 会话结束即被杀；可见窗口只用 run-visible（旧版 playgroup 上不可得，不要尝试）；
-  - `-Wait`、后台轮询或无上限等待——单步必须在 `--timeout` 内同步返回；确实更长的步骤显式调大 `--timeout N`，调大后仍超时才判失败并记录原因。
+{workstation}
 
 ## 集成场景清单（按序逐项执行；单场景失败重试至多 {SCENARIO_RETRY_LIMIT} 次，仍失败即判 fail 并记录失败原因）
 {chr(10).join(lines) if lines else "- （本轮无声明场景：对 SPEC 交付物做冒烟验证）"}
@@ -1379,15 +1553,25 @@ def _place_request_signal(path: Path, payload: dict) -> bool:
         raise
 
 
-def write_trigger_request(project_root, spec: str, source: str = "dashboard") -> bool:
-    """写入集成验证触发信号（done SPEC 追加轮）；已有未消费信号 → False。"""
+def write_trigger_request(
+    project_root, spec: str, source: str = "dashboard",
+    flavor: "str | None" = None,
+) -> bool:
+    """写入集成验证触发信号（done SPEC 追加轮）；已有未消费信号 → False。
+
+    ``flavor``：本轮显式工位形态；受理路径总会传入归一后的形态（缺省取
+    配置/ windows）。缺省 None 时不写该字段（旧调用方行为不变）。
+    """
+    payload = {
+        "spec": str(spec),
+        "source": str(source),
+        "requested_at": _now_iso(),
+    }
+    if flavor is not None:
+        payload["flavor"] = normalize_iv_flavor(flavor)
     return _place_request_signal(
         _requests_dir(project_root) / TRIGGER_REQUEST_FILENAME,
-        {
-            "spec": str(spec),
-            "source": str(source),
-            "requested_at": _now_iso(),
-        },
+        payload,
     )
 
 
@@ -1439,13 +1623,22 @@ class IntegrationVerifyLane:
         self.logger = logger
         self._probe_fn = probe_fn or probe_workstation
         self.base_image = None  # __init__ 尾部经配置解析（_str_config 就绪后）
+        # 本轮形态与「capabilities 是否含任一新增键」在建轮时确定，经此
+        # 簿记传给 create 闭包（避免 create 段二次 describe；add-iv-workstation-
+        # flavors D3）。排队轮在 create 前一直保留。
+        self._round_create_ctx: dict = {}
         if create_fn is not None:
             self._create_fn = create_fn
         else:
-            self._create_fn = (
-                lambda spec, round_no: create_container(
+            def _default_create(spec, round_no):
+                ctx = self._round_create_ctx.get((str(spec), int(round_no))) or {}
+                return create_container(
                     spec, round_no, repo_dir=self._repo_dir,
-                    base_image=self.base_image))
+                    base_image=self.base_image,
+                    flavor=ctx.get("flavor"),
+                    flavor_supported=bool(ctx.get("flavor_supported")))
+
+            self._create_fn = _default_create
         if destroy_fn is not None:
             self._destroy_fn = destroy_fn
         else:
@@ -1519,8 +1712,12 @@ class IntegrationVerifyLane:
             return live
 
     def start_round(self, spec: str, trigger: str,
-                    requested_at: "str | None" = None) -> dict:
+                    requested_at: "str | None" = None,
+                    flavor: "str | None" = None) -> dict:
         """发起一轮（台账创建 + 排队/执行）。缺工位 → 轮次 infra 失败落账。
+
+        ``flavor``：触发信号携带的显式形态（手动触发轮）；自动追加轮传
+        None，只取配置 ``iv.flavor``（缺省 windows，design D1）。
 
         Returns:
             {"ok": bool, "round": int|None, "queued": bool, "reason": str}
@@ -1532,10 +1729,16 @@ class IntegrationVerifyLane:
         self._prune_orphans_async()
         scenarios, source = extract_integration_scenarios(self.project_root, spec)
         gate = self._spec_is_integrating(spec)
+        # 形态解析（信号显式 > 配置 > windows）与新版 CLI 判据（capabilities
+        # 是否含任一新增键）在本次探测结果上一次性确定，传给 create 闭包。
+        capabilities = probe.get("capabilities")
+        round_flavor = resolve_round_flavor(
+            flavor, self._raw_config("iv.flavor", IV_DEFAULT_FLAVOR))
+        flavor_supported = has_new_capability_keys(capabilities)
         if not probe.get("installed"):
             # 缺席降级（design D7）：轮次 infra 失败落账，不创建容器、不崩
             record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
-                                  requested_at=requested_at)
+                                  requested_at=requested_at, flavor=round_flavor)
             record = update_round(self.project_root, spec, record["round"], {
                 "status": ROUND_FAILED,
                 "finished_at": _now_iso(),
@@ -1559,9 +1762,35 @@ class IntegrationVerifyLane:
             return {"ok": False, "round": None, "queued": False,
                     "reason": (f"已有进行中的轮次（#{bno} {b.get('status')}）"
                                "——等待其终态或先终止")}
+        # 形态就绪门控（add-iv-workstation-flavors D2）：capabilities 未把该
+        # 形态键上报为真（自动轮配置了未就绪形态）→ infra 失败落账（原因=
+        # 工位形态未就绪），不建容器、不重试。手动触发轮的未就绪在路由层已
+        # 以 200 + flavor_unavailable 拦截；信号消费端仍复核（探测可能随时间
+        # 变化），同一语义兜底。
+        if not flavor_available(round_flavor, capabilities):
+            record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
+                                  requested_at=requested_at, flavor=round_flavor)
+            record = update_round(self.project_root, spec, record["round"], {
+                "status": ROUND_FAILED,
+                "finished_at": _now_iso(),
+                "failure_kind": "infra",
+                "reason": "工位形态未就绪",
+            }) or record
+            self._log(
+                "warning",
+                f"集成验证轮 infra 失败 '{spec}' #{record['round']}: "
+                f"工位形态未就绪（{round_flavor}）",
+            )
+            self._fire_terminal(record)
+            return {"ok": False, "round": record["round"], "queued": False,
+                    "reason": f"工位形态未就绪（{round_flavor}）"}
         record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
-                              requested_at=requested_at)
+                              requested_at=requested_at, flavor=round_flavor)
         round_no = record["round"]
+        self._round_create_ctx[(str(spec), int(round_no))] = {
+            "flavor": round_flavor,
+            "flavor_supported": flavor_supported,
+        }
         with self._lock:
             if self.active_count() >= self.max_parallel:
                 self._pending.append((spec, round_no))
@@ -1576,9 +1805,10 @@ class IntegrationVerifyLane:
 
     def _safe_probe(self) -> dict:
         try:
-            return self._probe_fn() or {"installed": False, "endpoints": []}
+            return self._probe_fn() or {
+                "installed": False, "endpoints": [], "capabilities": None}
         except Exception:  # noqa: BLE001 — 探测面故障一律未安装语义
-            return {"installed": False, "endpoints": []}
+            return {"installed": False, "endpoints": [], "capabilities": None}
 
     def _spec_is_integrating(self, spec: str) -> bool:
         from core.state_machine import SpecStatus
@@ -1628,6 +1858,8 @@ class IntegrationVerifyLane:
             with self._lock:
                 self._threads.pop((spec, round_no), None)
                 self._procs.pop((spec, round_no), None)
+                # 形态创建上下文（create 已消费或本轮失败）：同点收口防无界增长
+                self._round_create_ctx.pop((str(spec), int(round_no)), None)
                 # 终止旗标与簿记同点收口（item 122afb6360f9）：会话恰在看门狗
                 # 落账前正常收尾时走成功采纳路径（destroy→adopt→finish_round），
                 # 该路径不经 _do_stop、无旗标清理，旗标会永久滞留
@@ -2030,7 +2262,9 @@ class IntegrationVerifyLane:
             return
         self._log("info", f"集成验证触发信号受理 '{spec}'（{trigger}）")
         try:
-            self.start_round(spec, trigger, requested_at=payload.get("requested_at"))
+            self.start_round(
+                spec, trigger, requested_at=payload.get("requested_at"),
+                flavor=payload.get("flavor"))
         except Exception as e:  # noqa: BLE001 — 发起失败不阻断信号循环
             self._log("error", f"集成验证触发轮发起异常 '{spec}': {type(e).__name__}: {e}")
 

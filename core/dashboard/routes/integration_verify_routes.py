@@ -127,6 +127,34 @@ class H20IntegrationVerifyRoutesMixin:
                 "reason": "工位未安装（playgroup 探测未命中），未发起轮次",
             })
             return
+        # 工位形态（add-iv-workstation-flavors 1.3）：显式参数非法 400；缺省
+        # 取配置 iv.flavor（缺失/非法归一 windows）。就绪判定复用同一次
+        # probe 的 capabilities；未就绪受理为 200 + flavor_unavailable，不写
+        # 信号（spec「轮次形态选择受理」）。
+        raw_flavor = query.get("flavor", [None])[0]
+        if raw_flavor is not None and not iv_mod.is_valid_iv_flavor(raw_flavor):
+            self._error(400, f"invalid flavor: {raw_flavor}")
+            return
+        if raw_flavor:
+            flavor = raw_flavor
+        else:
+            try:
+                from core.config import ConfigLoader
+
+                configured = ConfigLoader.get(
+                    ConfigLoader.resolve_config(proot), "iv.flavor", "windows")
+            except Exception:  # noqa: BLE001 — 配置读取故障按缺省形态
+                configured = "windows"
+            flavor = iv_mod.normalize_iv_flavor(configured)
+        if not iv_mod.flavor_available(flavor, probe.get("capabilities")):
+            self._json({
+                "ok": False,
+                "installed": True,
+                "flavor_unavailable": True,
+                "flavor": flavor,
+                "reason": f"该工位形态未就绪（{flavor}），未发起轮次",
+            })
+            return
         # daemon 托管状态守卫（沿 request_run_cancel 契约：非 managed 托管
         # 时信号无人消费，前置拦截 409 防永久滞留锁死单槽信号）
         try:
@@ -146,7 +174,7 @@ class H20IntegrationVerifyRoutesMixin:
         try:
             from core import integration_verify as iv_mod
 
-            written = iv_mod.write_trigger_request(proot, spec)
+            written = iv_mod.write_trigger_request(proot, spec, flavor=flavor)
         except Exception as e:  # noqa: BLE001 — 信号写入失败如实回报
             self._error(500, f"触发信号写入失败: {type(e).__name__}")
             return
@@ -157,6 +185,7 @@ class H20IntegrationVerifyRoutesMixin:
             "ok": True,
             "requested": True,
             "spec": spec,
+            "flavor": flavor,
             "message": "已受理：daemon 将发起新的集成验证轮（新容器工位追加，"
                        "不影响既有 done 结论，容器用后即毁）",
         })

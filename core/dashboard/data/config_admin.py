@@ -1391,6 +1391,10 @@ def read_effective_config(project_root) -> dict:
     # 同口径，resolve_config 异常早退路径同样携带（形状一致）
     result["path"] = str(proj_path)
     result["raw_exists"] = proj_path.exists()
+    # add-iv-workstation-flavors 1.4：集成验证工位形态缺省回显（详情页确认层
+    # 取配置缺省）。先落缺省 windows，保证 resolve_config 异常早退路径形状
+    # 一致；解析成功后经形态归一助手覆写（非法/缺失 → windows）。
+    result["iv"] = {"flavor": "windows"}
 
     # 项目级文件显式定义 → sources 标注；解析失败记录 error 不阻断合并视图
     if proj_path.exists():
@@ -1505,6 +1509,18 @@ def read_effective_config(project_root) -> dict:
     # add-merged-branch-gc：分支 GC 两键生效值回显（与 read_config 同型，
     # 经 ConfigLoader 归一——非法值回退缺省，回显与生效值一致）
     result["worktree"]["branch_gc"] = ConfigLoader.get_branch_gc_config(effective)
+    # add-iv-workstation-flavors 1.4：iv.flavor 生效值回显（沿 timeline.py
+    # lazy import 先例，消费核心车道的形态归一助手单源——非法/缺失归一
+    # windows，与车道建轮实际生效值一致；设置页不新增 UI）
+    try:
+        from core.integration_verify import normalize_iv_flavor as _normalize_iv_flavor
+
+        result["iv"] = {
+            "flavor": _normalize_iv_flavor(
+                ConfigLoader.get(effective, "iv.flavor", "windows")),
+        }
+    except Exception:  # noqa: BLE001 — 回显故障不阻断配置读（保留缺省 windows）
+        result["iv"] = {"flavor": "windows"}
 
     # 提取 project.description → 顶层 description（非 str 或缺失 → ""）
     project_eff = effective.get("project")

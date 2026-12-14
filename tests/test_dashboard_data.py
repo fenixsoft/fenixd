@@ -954,6 +954,34 @@ class TestDashboardDescriptionConfig(unittest.TestCase):
             result = read_effective_config(self.config_dir.parent)
             self.assertNotIn("planner_max_concurrent", result.get("verify", {}))
 
+    def test_read_effective_config_iv_flavor_echo(self):
+        """read_effective_config 回显 iv.flavor（非法/缺失归一 windows）。
+
+        add-iv-workstation-flavors 1.4：详情页确认层取配置缺省。
+        """
+        import yaml
+        from core.dashboard.data import read_effective_config
+
+        user_dir = Path(self.tmpdir) / "user-fenix"
+        with patch("core.config.USER_CONFIG_DIR", user_dir), \
+             patch("core.dashboard.data.USER_CONFIG_PATH", user_dir / "config.yaml"):
+            # 缺失 → windows
+            result = read_effective_config(self.config_dir.parent)
+            self.assertEqual(result["iv"]["flavor"], "windows")
+
+            # 合法值原样回显
+            for flavor in ("windows-ssh", "linux-ssh", "android"):
+                with open(self.config_path, "w", encoding="utf-8") as f:
+                    yaml.dump({"iv": {"flavor": flavor}}, f, allow_unicode=True)
+                result = read_effective_config(self.config_dir.parent)
+                self.assertEqual(result["iv"]["flavor"], flavor)
+
+            # 非法值归一 windows
+            with open(self.config_path, "w", encoding="utf-8") as f:
+                yaml.dump({"iv": {"flavor": "macos"}}, f, allow_unicode=True)
+            result = read_effective_config(self.config_dir.parent)
+            self.assertEqual(result["iv"]["flavor"], "windows")
+
     def test_project_summary_includes_description(self):
         """project_summary 包含 description 字段"""
         from core.dashboard.data import project_summary

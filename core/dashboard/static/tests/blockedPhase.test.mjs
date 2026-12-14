@@ -67,7 +67,7 @@ test('非 blocked 状态忽略相位，按 statusMeta 原样渲染', () => {
   );
   assert.equal(
     blockedPhaseMeta({ status: 'bug-found', blocked_phase: 'queued' }).label,
-    '有Bug',
+    '有 Bug',
   );
 });
 

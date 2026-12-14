@@ -9,7 +9,7 @@ import { PageTitleBar } from '@/components/PageTitleBar';
 // 形态使切档零 React 参与即时生效，同名局部常量保持既有消费点字面不变）。
 const OV_HAIRLINE = 'var(--fenix-hairline)';
 const OV_TEXT_TERTIARY = 'var(--fenix-ov-text-tertiary)';
-import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Popconfirm, Popover, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Collapse, Descriptions, Dropdown, Empty, Image, Input, Modal, Popconfirm, Popover, Select, Space, Spin, Tabs, Tag, theme, Tooltip, Typography } from 'antd';
 import { CloseOutlined, DownOutlined, ExclamationCircleFilled, InfoCircleFilled } from '@ant-design/icons';
 import { DshNewSessionButton } from '@/components/DshNewSessionButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,7 +30,7 @@ const t = (id: string, values?: Record<string, unknown>): string => {
 import dayjs from 'dayjs';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { blockedPhaseMeta, clearSpecError, getAlerts, getConfig, getHookAudit, getSpecDetail, getSpecs, markAlertHandled, saveConfig, triggerIntegrationVerify } from '@/services/dashboard';
+import { blockedPhaseMeta, clearSpecError, getAlerts, getConfig, getHookAudit, getPlaygroupSummary, getSpecDetail, getSpecs, markAlertHandled, saveConfig, triggerIntegrationVerify } from '@/services/dashboard';
 // SSE 单源连接共享 hook（样板收敛 code-review item 97a49df83a67）：连接管理
 // / 解析守卫 / 卸载 close 移交单源，本页只留事件分发与节流/心跳
 import { useStreamEvents } from '@/hooks/useStreamEvents';
@@ -54,6 +54,8 @@ import RunCancelModal from './components/RunCancelModal';
 import SpecTimeline, { formatUsd } from './components/SpecTimeline';
 // 「任务进度」同款进度条控件 2026-09-23 抽出共享（CodeFixProgressCard 复用），原内联定义已删
 import ProgressBarTile from './components/ProgressBarTile';
+import { ivFlavorOptions as deriveIvFlavorOptions, selectIvFlavor } from '@/utils/ivFlavor';
+import { ivFlavorLabelKey } from '@/utils/ivViewerKind';
 import { OutlinedTag } from '@/components/StatusTag';
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 告警裁决交互共享 hook + 执行按钮（与 overview AlertBanner 同源，
@@ -1010,6 +1012,17 @@ export default function SpecDetailPage() {
   const [ivOpen, setIvOpen] = useState(false);
   const [ivRound, setIvRound] = useState<(Partial<IvRound> & { round: number }) | null>(null);
   const [ivTriggering, setIvTriggering] = useState(false);
+  // add-iv-workstation-flavors 2.2：确认层「工位形态」选项与缺省。
+  // 选项由 /api/playgroup/summary 的 capabilities 推导（windows 恒可用），
+  // 配置缺省取 /api/config 的 iv.flavor（非法/越界回退 windows）；拉取失败
+  // 按仅 windows 处理（不渲染选择器、触发请求与变更前逐字节一致）。
+  const [ivFlavors, setIvFlavors] = useState<string[]>(['windows']);
+  const [ivConfiguredFlavor, setIvConfiguredFlavor] = useState<string>('windows');
+  // 端点实况类型 map（summary viewer_kind）：终点轮端点销毁后缺失，组件回退
+  // 轮次 flavor 推导（utils/ivViewerKind.resolveViewerKind）。
+  const [ivViewerKinds, setIvViewerKinds] = useState<Record<string, 'vnc' | 'terminal' | null>>({});
+  const [ivFlavorModalOpen, setIvFlavorModalOpen] = useState(false);
+  const [ivSelectedFlavor, setIvSelectedFlavor] = useState<string>('windows');
   // add-run-cancel（4.2）：终止运行确认弹窗的目标 run_id + 受理后行内反馈
   const [cancelRunId, setCancelRunId] = useState<string | null>(null);
   // 已受理取消的行内反馈（run_id → 文案）；弹窗关闭后仍保留直至再次刷新
@@ -1086,6 +1099,39 @@ export default function SpecDetailPage() {
       window.clearTimeout(ivRefreshTimerRef.current);
     };
   }, []);
+
+  // 集成验证形态选项与缺省（add-iv-workstation-flavors 2.2）：summary 提供
+  // 可用形态（capabilities）与端点实况类型（viewer_kind），config 提供
+  // iv.flavor 缺省。拉取失败按仅 windows 处理（选择器不渲染、请求零变化）；
+  // nameSpec 切换不重挂载，迟到响应以 cancelled 守卫丢弃。
+  useEffect(() => {
+    let cancelled = false;
+    void getPlaygroupSummary()
+      .then((summary) => {
+        if (cancelled) return;
+        setIvFlavors(deriveIvFlavorOptions(summary?.capabilities));
+        // null 也入 map：登记了端点但无 viewer 的形态（如 SSH 工位未提供
+        // 终端页）与「summary 未命中该端点」区分——后者回退轮次 flavor。
+        const kinds: Record<string, 'vnc' | 'terminal' | null> = {};
+        for (const ep of summary?.endpoints || []) {
+          kinds[ep.id] = ep.viewer_kind ?? null;
+        }
+        setIvViewerKinds(kinds);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setIvFlavors(['windows']);
+        setIvViewerKinds({});
+      });
+    void getConfig(name)
+      .then((cfg) => {
+        if (!cancelled) setIvConfiguredFlavor(cfg?.iv?.flavor || 'windows');
+      })
+      .catch(() => {
+        if (!cancelled) setIvConfiguredFlavor('windows');
+      });
+    return () => { cancelled = true; };
+  }, [name]);
 
   const toggleAlert = (id: string) => {
     setExpandedAlerts((prev) => {
@@ -1327,22 +1373,29 @@ export default function SpecDetailPage() {
   // repairing→修复中蓝、queued→排队中橙、缺席/null/非法值→阻塞红原样
   const statusInfo = blockedPhaseMeta(detail);
 
+  // 形态选项与缺省（add-iv-workstation-flavors 2.2）：仅一个可用形态时
+  // 确认层与请求逐字节不变（不传 flavor）；多形态以受控 Modal + Select 承载
+  // （antd Popconfirm 内嵌 Select 的下拉点外部会收起确认层）。
+  const ivHasMultipleFlavors = ivFlavors.length > 1;
+  const ivDefaultFlavor = selectIvFlavor(ivFlavors, ivConfiguredFlavor);
+
   // 触发集成验证追加轮（add-integration-verify 4.3）：受理→成功提示并刷新
-  // 详情；未安装→警告提示（后端 200 + {ok:false, installed:false}）；其余失败→
+  // 详情；未安装→警告提示（后端 200 + {ok:false, installed:false}）；形态未
+  // 就绪→警告提示（200 + {ok:false, flavor_unavailable:true}）；其余失败→
   // 错误提示。刷新走 handleClearInfo 同款 getSpecDetail + applyDetailRef 直拉
   //（effect 内 load 不在组件作用域）；两次 await 返回后各设一道 nameSpecRef
   // 迟到响应守卫（比照 handleClearInfo / 告警裁决 onResolved 同款纪律，
   // code-review item cfc21f0a8078）：切换不重挂载本组件、闭包 name/spec 是
   // 调用时刻值，在飞期间已切换 SPEC → 提示与详情写入一并静默丢弃，不串页
   //（本通道的 fresh 快照会推进 appliedSeq 判等基线，序号守卫拦不住，见下）
-  const handleIvTrigger = async () => {
+  const handleIvTrigger = async (flavor?: string) => {
     // 在飞防重：ivTriggeringRef 同帧原子短路（比照 clearingRef 口径，
     // code-review item 75bbdc61fb9c），state 型守卫拦不住同帧连点
     if (ivTriggeringRef.current) return;
     ivTriggeringRef.current = true;
     setIvTriggering(true);
     try {
-      const resp = await triggerIntegrationVerify(name, spec);
+      const resp = await triggerIntegrationVerify(name, spec, flavor);
       // 迟到响应守卫：等待期间已切换 SPEC → 成功/失败提示一并静默丢弃，
       // 不弹在已切换后的页面（同 hook 保存错误提示处理口径，
       // code-review item 1ba3cd3fac5f）
@@ -1367,6 +1420,12 @@ export default function SpecDetailPage() {
             applyDetailRef.current(later);
           }).catch(() => {});
         }, 5000);
+      } else if (resp.flavor_unavailable) {
+        // 200 + ok:false 的契约内受理拒绝：明确提示不发起轮次（无 5xx）
+        message.warning(intl.formatMessage(
+          { id: 'projects.detail.iv.flavorUnavailable' },
+          { flavor: resp.flavor || flavor || ivDefaultFlavor },
+        ));
       } else if (resp.installed === false) {
         message.warning(resp.reason || intl.formatMessage({ id: 'projects.detail.iv.notInstalled' }));
       } else {
@@ -1673,19 +1732,64 @@ export default function SpecDetailPage() {
     // 空的降级分支同样挂在空态之下，入口不因时间轴无数据而丢失。确认弹层
     // 说明追加轮语义（新容器工位追加一轮/不影响既有 done 结论/容器用后
     // 即毁）；未安装 playgroup 时点击给出未安装提示（后端 200+installed:false）
+    //
+    // add-iv-workstation-flavors 2.2：可用形态仅 windows 时保持现 Popconfirm
+    // 路径与请求形态逐字节不变；多形态时以受控 Modal 承载 Select（不把
+    // Select 塞进 Popconfirm——下拉在弹层外点击会收起确认层），选择随触发
+    // 请求 flavor 提交。
+    const ivTriggerButton = (onClick?: () => void) => (
+      <Button type="primary" size="small" loading={ivTriggering} onClick={onClick}>
+        {intl.formatMessage({ id: 'projects.detail.iv.trigger' })}
+      </Button>
+    );
     const ivTriggerEntry =
       detail?.status === 'done' || detail?.status === 'pushed' || detail?.status === 'integrating' ? (
-        <Popconfirm
-          title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
-          description={intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
-          okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
-          cancelText={intl.formatMessage({ id: 'common.cancel' })}
-          onConfirm={handleIvTrigger}
-        >
-          <Button type="primary" size="small" loading={ivTriggering}>
-            {intl.formatMessage({ id: 'projects.detail.iv.trigger' })}
-          </Button>
-        </Popconfirm>
+        ivHasMultipleFlavors ? (
+          <>
+            {ivTriggerButton(() => {
+              setIvSelectedFlavor(ivDefaultFlavor);
+              setIvFlavorModalOpen(true);
+            })}
+            <Modal
+              open={ivFlavorModalOpen}
+              title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
+              okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
+              cancelText={intl.formatMessage({ id: 'common.cancel' })}
+              confirmLoading={ivTriggering}
+              onOk={() => {
+                setIvFlavorModalOpen(false);
+                void handleIvTrigger(ivSelectedFlavor);
+              }}
+              onCancel={() => setIvFlavorModalOpen(false)}
+            >
+              <div style={{ fontSize: 12, color: 'var(--fenix-ov-text-secondary, #5f6368)', marginBottom: 12 }}>
+                {intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
+              </div>
+              <div style={{ fontSize: 13, marginBottom: 6 }}>
+                {intl.formatMessage({ id: 'projects.detail.iv.flavorLabel' })}
+              </div>
+              <Select
+                value={ivSelectedFlavor}
+                onChange={(v) => setIvSelectedFlavor(v)}
+                style={{ width: '100%' }}
+                options={ivFlavors.map((flavor) => ({
+                  value: flavor,
+                  label: intl.formatMessage({ id: ivFlavorLabelKey(flavor) }),
+                }))}
+              />
+            </Modal>
+          </>
+        ) : (
+          <Popconfirm
+            title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
+            description={intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
+            okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
+            cancelText={intl.formatMessage({ id: 'common.cancel' })}
+            onConfirm={() => { void handleIvTrigger(); }}
+          >
+            {ivTriggerButton()}
+          </Popconfirm>
+        )
       ) : null;
     if (!timeline.length) {
       return (
@@ -1708,6 +1812,7 @@ export default function SpecDetailPage() {
         onViewRecord={(runId, harness) => setRecordRun({ runId, harness })}
         onOpenVerificationReport={() => openDocModal('verification')}
         onOpenIntegrationVerify={(item) => { setIvRound({ ...item, round: item.round ?? 0 }); setIvOpen(true); }}
+        viewerKinds={ivViewerKinds}
         footer={ivTriggerEntry}
       />
     );
@@ -2421,6 +2526,9 @@ export default function SpecDetailPage() {
         project={name}
         spec={spec}
         round={ivRound}
+        flavorOptions={ivFlavors}
+        defaultFlavor={ivDefaultFlavor}
+        viewerKinds={ivViewerKinds}
         onClose={() => { setIvOpen(false); setIvRound(null); }}
       />
 

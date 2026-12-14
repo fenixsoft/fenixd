@@ -19,17 +19,25 @@
 //
 // 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）。
 // 弹窗由用户点击手势打开（时间轴节点点击）。
-import { App, Button, Modal, Popconfirm, Progress, Space, Tag, theme, Typography } from 'antd';
+import { App, Button, Modal, Popconfirm, Progress, Select, Space, Tag, theme, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
 import {
   getIntegrationVerifyRounds,
+  getPlaygroupSummary,
   IV_ROUND_STATUS_META,
   stopIntegrationVerifyRound,
   triggerIntegrationVerify,
 } from '@/services/dashboard';
 import type { IvRound } from '@/services/dashboard';
 import { fmtDuration } from '@/utils/duration';
+import {
+  ivEmbeddedHintKey,
+  ivFlavorLabelKey,
+  ivLiveTitleKey,
+  resolveViewerKind,
+  type IvViewerKind,
+} from '@/utils/ivViewerKind';
 import { ivLogsUrl, ivViewerUrl } from './ivViewerUrl';
 
 // 活跃轮轮询节拍（3s：进度/场景判词同屏刷新，无整页刷新）
@@ -143,10 +151,21 @@ function RoundStatusTag({ status }: { status: string }) {
 
 // VNC 实况（round2 修订：运行轮默认嵌入展开——时间轴节点点开即见 Windows
 // 桌面实时操作，另留弹出独立窗口按钮；失败/终止轮=已冻结，日志回放取证）
-function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
+function VncEntry({
+  round, frozen, viewerKind, flavor, noViewer = false,
+}: {
+  round: IvRound; frozen: boolean;
+  viewerKind: IvViewerKind; flavor: string; noViewer?: boolean;
+}) {
   const intl = useIntl();
   const { message } = App.useApp();
   const [blocked, setBlocked] = useState(false);
+  const endpointLabel = roundEndpoint(round) || '-';
+  // 文案按实况类型取键（add-iv-workstation-flavors 2.3）：终端形态不含 VNC
+  // 专属措辞；入口卡与内嵌/弹出窗口共用同一标题。
+  const liveTitle = intl.formatMessage(
+    { id: ivLiveTitleKey(viewerKind, flavor) }, { endpoint: endpointLabel });
+  const embeddedHint = intl.formatMessage({ id: ivEmbeddedHintKey(viewerKind, flavor) });
   const openWindow = () => {
     // 活跃轮 → 同源反代 noVNC 实况；终态轮（容器已毁）→ 完整 JSONL 日志回放
     // （design Non-Goals：无 VNC 录像存储，末帧+JSONL 回放承担失败取证）
@@ -165,7 +184,6 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
     setBlocked(!w);
   };
   const rawEndpoint = roundEndpoint(round);
-  const endpointLabel = rawEndpoint || '-';
   if (!frozen) {
     // 空端点守卫（code-review item 064e3150dfd9，IntegrationVerifyInline
     // 同款形态）：首拉返回前（fallback round 端点置空）或端点尚未映射时
@@ -186,12 +204,31 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
         </div>
       );
     }
+    if (noViewer) {
+      // 端点已登记但未提供 viewer（如 SSH 工位未配终端页）：不渲染 iframe，
+      // 反代对该端点保持未登记 404 语义（add-iv-workstation-flavors 2.3）
+      return (
+        <div
+          data-proto-id="iv-modal-vnc"
+          style={{
+            border: '1px solid var(--fenix-hairline)', borderRadius: 6,
+            padding: '8px 12px', background: 'var(--fenix-ov-bg-soft, rgba(0,0,0,0.02))',
+          }}
+        >
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {intl.formatMessage({ id: 'projects.iv.live.unavailable' })}
+          </Typography.Text>
+        </div>
+      );
+    }
     return (
       <div data-proto-id="iv-modal-vnc">
         {/* 嵌入态感知单源地址（ivViewerUrl，code-review item 409f5cdc4635）：
             根相对路径在 dsh 面板桥嵌入形态落在反代前缀外，iframe 黑屏 */}
+        {/* 终端帧不依赖远端分辨率，沿既有 16:9 兜底比例（add-iv-workstation-flavors
+            2.3；worktree 基线无 VncLiveFrame，按普通 iframe 降级实现） */}
         <iframe
-          title={`VNC Live · ${endpointLabel}`}
+          title={liveTitle}
           src={ivViewerUrl(endpointLabel)}
           style={{
             display: 'block', width: '100%', aspectRatio: '16 / 9',
@@ -208,10 +245,10 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
             background: '#ec1313',
           }} />
           <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
-            {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: endpointLabel })}
+            {liveTitle}
           </span>
           <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
-            {intl.formatMessage({ id: 'projects.iv.vnc.embeddedHint' })}
+            {embeddedHint}
           </span>
           <Button size="small" onClick={openWindow}>
             {intl.formatMessage({ id: 'projects.iv.vnc.expand' })}
@@ -240,7 +277,7 @@ function VncEntry({ round, frozen }: { round: IvRound; frozen: boolean }) {
         background: frozen ? 'var(--fenix-ov-text-tertiary, #81858c)' : '#ec1313',
       }} />
       <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
-        {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint: roundEndpoint(round) || '-' })}
+        {liveTitle}
       </span>
       <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
         {frozen
@@ -266,6 +303,9 @@ export default function IntegrationVerifyModal({
   project,
   spec,
   round,
+  flavorOptions,
+  defaultFlavor,
+  viewerKinds,
   onClose,
 }: {
   open: boolean;
@@ -273,6 +313,12 @@ export default function IntegrationVerifyModal({
   spec: string;
   // 打开时刻的时间轴轮次快照（弹窗内经轮询刷新为最新版本）
   round: (Partial<IvRound> & { round: number }) | null;
+  // add-iv-workstation-flavors 2.3：与详情页头部共用同一形态选项/缺省推导；
+  // 仅一个可用形态时保持现直接重发行为（不渲染选择器）
+  flavorOptions?: string[];
+  defaultFlavor?: string;
+  // 端点实况类型（summary viewer_kind；null = 已登记但无 viewer）
+  viewerKinds?: Record<string, 'vnc' | 'terminal' | null>;
   onClose: () => void;
 }) {
   const intl = useIntl();
@@ -281,6 +327,31 @@ export default function IntegrationVerifyModal({
   const [data, setData] = useState<IvRound | null>(null);
   const [stopping, setStopping] = useState(false);
   const [retriggering, setRetriggering] = useState(false);
+  // 重发形态选择（多形态时受控弹层承载 Select；单形态直接重发）
+  const [retriggerSelectOpen, setRetriggerSelectOpen] = useState(false);
+  const [retriggerFlavor, setRetriggerFlavor] = useState<string>(defaultFlavor || 'windows');
+  // 弹窗打开时刷新 summary viewer_kind（detail 的 map 是页面加载时快照）；
+  // 后端 TTL 缓存使重复拉取廉价。
+  const [freshViewerKinds, setFreshViewerKinds] = useState<Record<string, 'vnc' | 'terminal' | null>>({});
+  const hasMultipleFlavors = (flavorOptions?.length || 1) > 1;
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getPlaygroupSummary()
+      .then((summary) => {
+        if (cancelled) return;
+        const kinds: Record<string, 'vnc' | 'terminal' | null> = {};
+        for (const ep of summary?.endpoints || []) kinds[ep.id] = ep.viewer_kind ?? null;
+        setFreshViewerKinds(kinds);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open]);
+
+  useEffect(() => {
+    setRetriggerFlavor(defaultFlavor || 'windows');
+  }, [defaultFlavor]);
 
   const roundNo = round?.round ?? 0;
 
@@ -380,6 +451,18 @@ export default function IntegrationVerifyModal({
   const progress = data?.progress || { done: 0, total: scenarios.length || 0 };
   const dur = data?.duration_seconds ?? null;
   const infraFailed = status === 'failed' && data?.failure_kind === 'infra';
+  // 轮次形态与实况类型（add-iv-workstation-flavors 2.3）：summary 新快照优先，
+  // 其次父页快照；端点未命中（终态轮已销毁）回退轮次 flavor 推导。null =
+  // 端点已登记但无 viewer（不提供实况入口）。
+  const roundFlavor = data?.flavor || round?.flavor || 'windows';
+  const roundEndpointId = roundEndpoint(data || (round as IvRound | null));
+  const mergedViewerKinds = { ...(viewerKinds || {}), ...freshViewerKinds };
+  const endpointKind = roundEndpointId
+    && Object.prototype.hasOwnProperty.call(mergedViewerKinds, roundEndpointId)
+    ? mergedViewerKinds[roundEndpointId]
+    : undefined;
+  const viewerKind = resolveViewerKind(endpointKind, roundFlavor);
+  const viewerKnownNoPage = endpointKind === null;
 
   const handleStop = async () => {
     setStopping(true);
@@ -401,12 +484,18 @@ export default function IntegrationVerifyModal({
     }
   };
 
-  const handleRetrigger = async () => {
+  const handleRetrigger = async (flavor?: string) => {
     setRetriggering(true);
     try {
-      const resp = await triggerIntegrationVerify(project, spec);
+      const resp = await triggerIntegrationVerify(project, spec, flavor);
       if (resp.ok) {
         onClose();
+      } else if (resp.flavor_unavailable) {
+        // 200 + ok:false 的契约内受理拒绝：提示形态未就绪，不发起轮次
+        message.warning(intl.formatMessage(
+          { id: 'projects.detail.iv.flavorUnavailable' },
+          { flavor: resp.flavor || flavor || retriggerFlavor },
+        ));
       } else if (resp.installed === false) {
         // 200 + ok:false（工位未安装等）是契约内的受理拒绝而非异常：
         // 按 reason 提示，对齐 detail.tsx handleIvTrigger 分支口径——
@@ -475,11 +564,48 @@ export default function IntegrationVerifyModal({
               type="primary"
               size="small"
               loading={retriggering}
-              onClick={handleRetrigger}
+              onClick={() => {
+                // 多形态：受控弹层选形态（复用 ivFlavor 选项/缺省推导）；
+                // 单形态：保持现直接重发行为与请求形态（不传 flavor）。
+                if (hasMultipleFlavors) {
+                  setRetriggerFlavor(defaultFlavor || 'windows');
+                  setRetriggerSelectOpen(true);
+                } else {
+                  void handleRetrigger();
+                }
+              }}
             >
               {intl.formatMessage({ id: 'projects.iv.footer.retrigger' })}
             </Button>
           )}
+          <Modal
+            open={retriggerSelectOpen}
+            title={intl.formatMessage({ id: 'projects.detail.iv.triggerTitle' })}
+            okText={intl.formatMessage({ id: 'projects.detail.iv.triggerOkText' })}
+            cancelText={intl.formatMessage({ id: 'common.cancel' })}
+            confirmLoading={retriggering}
+            onOk={() => {
+              setRetriggerSelectOpen(false);
+              void handleRetrigger(retriggerFlavor);
+            }}
+            onCancel={() => setRetriggerSelectOpen(false)}
+          >
+            <div style={{ fontSize: 12, color: 'var(--fenix-ov-text-secondary, #5f6368)', marginBottom: 12 }}>
+              {intl.formatMessage({ id: 'projects.detail.iv.triggerDesc' })}
+            </div>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>
+              {intl.formatMessage({ id: 'projects.detail.iv.flavorLabel' })}
+            </div>
+            <Select
+              value={retriggerFlavor}
+              onChange={(v) => setRetriggerFlavor(v)}
+              style={{ width: '100%' }}
+              options={(flavorOptions || ['windows']).map((flavor) => ({
+                value: flavor,
+                label: intl.formatMessage({ id: ivFlavorLabelKey(flavor) }),
+              }))}
+            />
+          </Modal>
           <Button size="small" type="text" onClick={openFullLogs}>
             {intl.formatMessage({ id: 'projects.iv.footer.viewLogs' })}
           </Button>
@@ -531,7 +657,13 @@ export default function IntegrationVerifyModal({
           </Typography.Text>
         )}
         {/* VNC 入口卡（默认收起；失败/终止轮冻结语义） */}
-        <VncEntry round={data || { ...round, endpoint: '', spec, trigger: '', status } as IvRound} frozen={isFrozen} />
+        <VncEntry
+          round={data || { ...round, endpoint: '', spec, trigger: '', status } as IvRound}
+          frozen={isFrozen}
+          viewerKind={viewerKind}
+          flavor={roundFlavor}
+          noViewer={viewerKnownNoPage}
+        />
         {/* 运行中轮场景进度条（原型 iv-modal 进度段） */}
         {isActive && (progress.total || 0) > 0 && (
           <div style={{ margin: '10px 2px 12px' }}>

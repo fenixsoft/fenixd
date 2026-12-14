@@ -197,7 +197,7 @@ Dashboard HTTP API 全量清单：路径、方法、关键参数与响应码，�
 | 方法 | 路径 | 参数 | 说明与关键响应码 |
 | --- | --- | --- | --- |
 | GET | `/api/integration-verify/specs/<spec>/rounds` | query `project` | 轮次列表（台账 + 实时判词流合并视图）+ `installed` 工位探测标志；未安装恒 200 空列表，非错误 |
-| POST | `/api/integration-verify/specs/<spec>/trigger` | query `project` | 发起新轮：done/pushed SPEC 追加轮（非 gate）、integrating SPEC 用户重发（gate 轮）；其余状态 403；工位未安装 **200 + `{ok:false, installed:false}`**（非 5xx）；daemon 未受托管 409；已有未消费信号 409；受理 200 + `{ok:true, requested:true}` |
+| POST | `/api/integration-verify/specs/<spec>/trigger` | query `project`，可选 `flavor`（`windows` / `windows-ssh` / `linux-ssh` / `android`） | 发起新轮：done/pushed SPEC 追加轮（非 gate）、integrating SPEC 用户重发（gate 轮）；其余状态 403；工位未安装 **200 + `{ok:false, installed:false}`**（非 5xx）；`flavor` 非法 **400**；形态未就绪 **200 + `{ok:false, flavor_unavailable:true, flavor:<形态>}`** 且不写信号；缺省 `flavor` 取配置 `iv.flavor`（再缺省 `windows`）；daemon 未受托管 409；已有未消费信号 409；受理 200 + `{ok:true, requested:true, flavor:<形态>}`，信号文件携带 `flavor` |
 | POST | `/api/integration-verify/specs/<spec>/rounds/<n>/stop` | query `project`，路径轮次号 | 终止活跃轮（中断 agent 会话 + 销毁容器）；轮不存在 404，已终态 200 + `{ok:false}`（幂等拒绝），信号单槽冲突 409，受理 200 + `{ok:true}` |
 
 ## 原型与界面调试批注

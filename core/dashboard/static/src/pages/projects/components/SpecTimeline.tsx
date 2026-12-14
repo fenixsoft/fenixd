@@ -20,6 +20,9 @@ import { ClaudeOutputPane, HarnessBrandProvider } from '@/components/claude-msg'
 import { OutlinedTag } from '@/components/StatusTag';
 import { SEV_LABEL } from '@/components/alert-shared';
 import { fmtDuration } from '@/utils/duration';
+// 集成验证实况文案单源（add-iv-workstation-flavors 2.3）：形态显示名 / 实况
+// 类型提示键纯函数，终端形态不出现 VNC 专属措辞
+import { ivFlavorLabelKey, ivTimelineHintKey, resolveViewerKind } from '@/utils/ivViewerKind';
 // 日期时间格式化单源（utils/datetime.ts，code-review item 13ec66ff34fe）：
 // 时间轴节点头部时间原为组件内 fmtTime 局部实现，与 ArchitectureTab/
 // RegressionTab 逐字重复；引用处以 fallback '' 保持「空值经 dayjs Invalid
@@ -637,10 +640,20 @@ function RunNode({
 // 头部同源，code-review item 17e758ef4c9c）；未知值走中性 default 兜底。
 
 function IntegrationVerifyNode({
-  item, cardBox, headRow, fmtTime, token, onOpen, name, spec,
-}: TimelineNodeShared & { onOpen: (item: TimelineItem) => void; name: string; spec?: string }) {
+  item, cardBox, headRow, fmtTime, token, onOpen, name, spec, viewerKinds,
+}: TimelineNodeShared & {
+  onOpen: (item: TimelineItem) => void; name: string; spec?: string;
+  viewerKinds?: Record<string, 'vnc' | 'terminal' | null>;
+}) {
   const intl = useIntl();
   const status = String(item.status || '');
+  // 轮次形态与实况类型（add-iv-workstation-flavors 2.3）：summary 的
+  // viewer_kind 优先，端点已销毁（终态轮）时回退轮次 flavor 推导
+  const flavor = item.flavor || 'windows';
+  // null 表示 summary 已登记该端点但无 viewer（不提供实况入口）；undefined
+  // 表示 summary 未命中（终态轮端点已销毁等）→ 回退形态推导
+  const endpointViewerKind = item.endpoint ? viewerKinds?.[item.endpoint] : undefined;
+  const viewerKind = resolveViewerKind(endpointViewerKind, flavor);
   const known = Object.prototype.hasOwnProperty.call(IV_ROUND_STATUS_META, status)
     ? IV_ROUND_STATUS_META[status]
     : null;
@@ -676,6 +689,8 @@ function IntegrationVerifyNode({
       <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginBottom: 2 }}>
         {[
           item.endpoint || '',
+          // 工位形态显示名（Windows 桌面 / Windows SSH / Linux SSH / Android）
+          intl.formatMessage({ id: ivFlavorLabelKey(flavor) }),
           durText ? intl.formatMessage({ id: 'projects.timeline.iv.duration' }, { dur: durText }) : '',
           item.trigger || '',
           failedAt != null ? intl.formatMessage({ id: 'projects.timeline.iv.failedAt' }, { n: failedAt }) : (item.reason || ''),
@@ -695,6 +710,11 @@ function IntegrationVerifyNode({
               ? intl.formatMessage({ id: 'projects.iv.phase.creating' })
               : intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
           </div>
+        </div>
+      )}
+      {isActive && (
+        <div style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
+          {intl.formatMessage({ id: ivTimelineHintKey(viewerKind) })}
         </div>
       )}
       {name && spec && (
@@ -733,6 +753,8 @@ function IntegrationVerifyNode({
                   phase={item.phase || ''}
                   spec={spec}
                   roundNo={roundNo}
+                  viewerKind={endpointViewerKind === null ? null : viewerKind}
+                  flavor={flavor}
                   onOpenFull={() => onOpen(item)}
                 />
               ),
@@ -774,6 +796,7 @@ export default function SpecTimeline({
   onViewRecord,
   onOpenVerificationReport,
   onOpenIntegrationVerify,
+  viewerKinds,
   footer,
 }: {
   timeline: TimelineItem[];
@@ -785,6 +808,8 @@ export default function SpecTimeline({
   onViewRecord: (runId: string, harness?: string) => void;
   onOpenVerificationReport: () => void;
   onOpenIntegrationVerify: (item: TimelineItem) => void;
+  /** 集成验证端点实况类型（summary viewer_kind；缺失回退轮次 flavor 推导） */
+  viewerKinds?: Record<string, 'vnc' | 'terminal' | null>;
   // 时间轴右下角插槽（2026-12-11 批注会话 dashboard-spec-detail 用户指令）：
   // 「触发集成验证」入口由父页注入——点击后新轮节点追加在时间轴末尾，入口
   // 紧邻其产物；按钮语义（确认弹层/在飞防重/未安装提示）仍归父页
@@ -880,6 +905,7 @@ export default function SpecTimeline({
                   {...shared}
                   name={name}
                   spec={spec}
+                  viewerKinds={viewerKinds}
                   onOpen={onOpenIntegrationVerify}
                 />
               ),

@@ -2383,7 +2383,8 @@ const zhCN = {
 
   // ── 集成验证时间轴节点与弹窗（add-integration-verify 4.1/4.2：双语键成对登记）──
   'projects.timeline.iv.title': '集成验证 · 第 {round} 轮',
-  'projects.timeline.iv.viewHint': '点击节点查看 VNC 实况',
+  'projects.timeline.iv.viewHint': '点击节点查看实况',
+  'projects.timeline.iv.viewHintTerminal': '点击节点查看终端实况',
   'projects.timeline.iv.duration': '已运行 {dur}',
   'projects.timeline.iv.failedAt': '失败于场景 {n}',
   'projects.timeline.iv.gate': 'gate',
@@ -2403,6 +2404,19 @@ const zhCN = {
   'projects.iv.vnc.replayBtn': '打开日志回放',
   'projects.iv.vnc.liveHint': '点击弹出独立实况窗口（嵌入画面为主，弹出为辅）',
   'projects.iv.vnc.embeddedHint': '实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）',
+  // add-iv-workstation-flavors：形态显示名 / 三类实况标题与提示（终端形态不含
+  // VNC 专属措辞）；文案键映射纯函数见 utils/ivViewerKind.ts
+  'projects.iv.flavor.windows': 'Windows 桌面',
+  'projects.iv.flavor.windows-ssh': 'Windows SSH',
+  'projects.iv.flavor.linux-ssh': 'Linux SSH',
+  'projects.iv.flavor.android': 'Android',
+  'projects.iv.live.desktop': '桌面实况 · 端点 {endpoint}',
+  'projects.iv.live.android': 'Android 画面 · 端点 {endpoint}',
+  'projects.iv.live.terminal': '终端实况 · 端点 {endpoint}',
+  'projects.iv.hint.desktop': '实况画面已嵌入 · Windows 桌面实时操作（同源反代）',
+  'projects.iv.hint.android': 'Android 画面已嵌入（同源反代）',
+  'projects.iv.hint.terminal': '终端实况已嵌入 · 只读终端（同源反代）',
+  'projects.iv.live.unavailable': '该工位未提供实况页面',
   'projects.iv.vnc.frozen': '已冻结 · 容器已销毁，点击查看操作日志回放',
   'projects.iv.vnc.popupBlocked': '弹窗被浏览器拦截，请允许本站弹出窗口后重试',
   'projects.iv.endpointNotReady': '端点未就绪，暂无法打开日志',
@@ -2436,6 +2450,8 @@ const zhCN = {
   'projects.detail.iv.triggerTitle': '追加集成验证',
   'projects.detail.iv.triggerDesc': '在新容器工位上追加执行一轮集成验证（Agent 车道）。不影响既有 verified/done 结论，结果作为追加轮次记入运行时间轴；容器用后即毁。',
   'projects.detail.iv.triggerOkText': '发起',
+  'projects.detail.iv.flavorLabel': '工位形态',
+  'projects.detail.iv.flavorUnavailable': '该工位形态未就绪（{flavor}），未发起轮次',
   'projects.detail.iv.triggerOk': '已受理：daemon 将发起新的集成验证轮',
   'projects.detail.iv.notInstalled': '工位未安装（playgroup 探测未命中），未发起轮次',
   'projects.detail.iv.triggerFailed': '触发失败：{msg}',

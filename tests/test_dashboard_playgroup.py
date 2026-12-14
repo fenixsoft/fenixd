@@ -170,11 +170,18 @@ class TestProbeSemantics:
         by_id = {e["id"]: e for e in payload["endpoints"]}
         # 字段白名单：任何端点条目不携带 ssh/creds 形态敏感面
         for ep in payload["endpoints"]:
-            assert set(ep) == {"id", "kind", "health", "viewer_available", "driver_daemon"}
+            assert set(ep) == {
+                "id", "kind", "health", "viewer_available", "driver_daemon",
+                "flavor", "viewer_kind", "terminal_available",
+            }
         assert "fenixwork" not in json.dumps(payload)
         assert "WINDOWS_PASSWORD" not in json.dumps(payload)
         assert by_id["win11"]["health"] == "healthy"
         assert by_id["win11"]["viewer_available"] is True
+        # 旧 registry 缺 flavor/terminal：缺省 windows + vnc + terminal false
+        assert by_id["win11"]["flavor"] == "windows"
+        assert by_id["win11"]["viewer_kind"] == "vnc"
+        assert by_id["win11"]["terminal_available"] is False
         # viewer 为 null 的物理机端点：viewer_available False（不可看实况）
         assert by_id["physical"]["viewer_available"] is False
         # unreachable 端点照常入列表（前端降级样式），字段不缺失
@@ -577,3 +584,87 @@ class TestViewerProxy:
         assert echo == payload
         client.close()
         t.join(timeout=5)
+
+
+# ── 端点形态字段透出（add-iv-workstation-flavors 1.2）──────────────────
+
+
+class TestEndpointFlavorFields:
+    """summary 端点白名单新增 flavor / viewer_kind / terminal_available。"""
+
+    @staticmethod
+    def _summary(endpoints):
+        return playgroup_data._build_summary_payload(
+            {"endpoints": endpoints},
+            {"installed": True, "endpoints": endpoints, "capabilities": {}},
+        )
+
+    def test_three_viewer_kinds(self):
+        payload = self._summary([
+            {"id": "win11", "flavor": "windows",
+             "viewer": "http://127.0.0.1:8007", "terminal": None},
+            {"id": "and1", "flavor": "android",
+             "viewer": "http://127.0.0.1:8008", "terminal": None},
+            {"id": "lin1", "flavor": "linux-ssh",
+             "viewer": "http://127.0.0.1:8009",
+             "terminal": "http://127.0.0.1:8009/terminal"},
+        ])
+        by_id = {e["id"]: e for e in payload["endpoints"]}
+        assert by_id["win11"]["viewer_kind"] == "vnc"
+        assert by_id["and1"]["viewer_kind"] == "vnc"
+        assert by_id["lin1"]["viewer_kind"] == "terminal"
+        assert by_id["lin1"]["terminal_available"] is True
+        assert by_id["win11"]["terminal_available"] is False
+
+    def test_ssh_endpoint_without_viewer_is_null(self):
+        payload = self._summary([
+            {"id": "lin2", "flavor": "linux-ssh", "terminal": "http://x/t"},
+        ])
+        ep = payload["endpoints"][0]
+        assert ep["viewer_kind"] is None
+        # terminal_available 按 terminal 字段原样（前端不提供终端实况入口）
+        assert ep["terminal_available"] is True
+
+    def test_missing_flavor_defaults_to_windows(self):
+        payload = self._summary([
+            {"id": "old", "viewer": "http://127.0.0.1:8010"},
+        ])
+        ep = payload["endpoints"][0]
+        assert ep["flavor"] == "windows"
+        assert ep["viewer_kind"] == "vnc"
+        assert ep["terminal_available"] is False
+
+    def test_capabilities_passthrough_without_fabrication(self):
+        payload = playgroup_data._build_summary_payload(
+            {"endpoints": []},
+            {"installed": True, "endpoints": [],
+             "capabilities": {"windows_ssh": True, "linux_ssh": False}},
+        )
+        assert payload["capabilities"] == {"windows_ssh": True, "linux_ssh": False}
+        assert "android" not in payload["capabilities"]
+
+    def test_flavor_from_registry_when_describe_omits(self):
+        """形态字段只在 registry 原文登记时按 id 合并（describe 已有值优先）。"""
+        payload = playgroup_data._build_summary_payload(
+            {"endpoints": [{
+                "id": "lin", "flavor": "linux-ssh", "terminal": "http://x/t",
+            }]},
+            {"installed": True, "capabilities": {},
+             "endpoints": [{"id": "lin", "viewer": "http://127.0.0.1:8012"}]},
+        )
+        ep = payload["endpoints"][0]
+        assert ep["flavor"] == "linux-ssh"
+        assert ep["viewer_kind"] == "terminal"
+        assert ep["terminal_available"] is True
+
+    def test_sensitive_fields_not_exposed(self):
+        payload = self._summary([{
+            "id": "lin3", "flavor": "linux-ssh",
+            "viewer": "http://127.0.0.1:8011",
+            "ssh": {"host": "127.0.0.1", "port": 2223, "user": "u"},
+            "adb": {"host": "127.0.0.1", "port": 5037},
+            "creds_file": "/x/.env", "creds_key": "K",
+        }])
+        dumped = json.dumps(payload)
+        assert "creds" not in dumped
+        assert '"ssh"' not in dumped and '"adb"' not in dumped

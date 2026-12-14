@@ -38,6 +38,7 @@ export const request = async () => ({});
 export const STREAM_URL = '/api/stream';
 export const statusMeta = (status) => ({ label: status || '未知', tone: 'muted' });
 export const getIntegrationVerifyRounds = async () => ({ installed: true, rounds: [] });
+export const getPlaygroupSummary = async () => ({ installed: true, capabilities: null, endpoints: [] });
 export const getPlaygroupLogs = async () => ({ entries: [], skipped: 0 });
 export const triggerIntegrationVerify = async () => ({ ok: true });
 export const stopIntegrationVerifyRound = async () => ({ ok: true });

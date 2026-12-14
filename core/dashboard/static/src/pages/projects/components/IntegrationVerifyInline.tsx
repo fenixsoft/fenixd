@@ -13,6 +13,12 @@ import { Button, Spin, Tag, Typography, theme } from 'antd';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useIntl } from '@umijs/max';
 import { ivViewerUrl } from './ivViewerUrl';
+import {
+  ivEmbeddedHintKey,
+  ivLiveTitleKey,
+  viewerKindFromFlavor,
+  type IvViewerKind,
+} from '@/utils/ivViewerKind';
 
 export default function IntegrationVerifyInline({
   endpoint,
@@ -20,6 +26,8 @@ export default function IntegrationVerifyInline({
   phase,
   spec,
   roundNo,
+  viewerKind,
+  flavor,
   onOpenFull,
 }: {
   endpoint: string;
@@ -27,10 +35,19 @@ export default function IntegrationVerifyInline({
   phase?: string;
   spec: string;
   roundNo: number;
+  viewerKind?: IvViewerKind | null;
+  flavor?: string;
   onOpenFull: () => void;
 }) {
   const intl = useIntl();
   const { token } = theme.useToken();
+  // 实况类型（add-iv-workstation-flavors 2.3）：父级注入 summary viewer_kind，
+  // 缺失时回退轮次形态推导；null = 已登记端点但无 viewer（不提供实况入口，
+  // 反代保持既有未登记 404 语义）。终端形态文案不含 VNC 专属措辞。
+  const noViewer = viewerKind === null;
+  const kind = viewerKind || viewerKindFromFlavor(flavor);
+  const liveTitle = intl.formatMessage({ id: ivLiveTitleKey(kind, flavor) }, { endpoint });
+  const embeddedHint = intl.formatMessage({ id: ivEmbeddedHintKey(kind, flavor) });
   const isActive = status === 'queued' || status === 'running';
   const creating = isActive && phase === 'creating';
   // 自愈刷新限定在未出画窗口期（code-review item 4eb69e2ba1ff）：容器 create
@@ -92,11 +109,13 @@ export default function IntegrationVerifyInline({
           </Typography.Text>
         </div>
       ) : isActive ? (
-        endpoint ? (
+        endpoint && !noViewer ? (
           <>
+            {/* add-iv-workstation-flavors 2.3：终端帧不依赖远端分辨率，按容器
+                宽 + 既有兜底比例（16:9）渲染；地址仍只经 ivViewerUrl 单点。 */}
             <iframe
               key={`${endpoint}-${tick}`}
-              title={`iv-vnc-${spec}-${roundNo}`}
+              title={liveTitle}
               src={ivViewerUrl(endpoint)}
               onLoad={handleFrameLoad}
               style={{
@@ -128,8 +147,7 @@ export default function IntegrationVerifyInline({
                 }}
               />
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {intl.formatMessage({ id: 'projects.iv.vnc.live' }, { endpoint })} ·{' '}
-                {intl.formatMessage({ id: 'projects.iv.vnc.embeddedHint' })}
+                {liveTitle} · {embeddedHint}
               </Typography.Text>
               <Button size="small" onClick={openPopup}>
                 {intl.formatMessage({ id: 'projects.iv.vnc.expand' })}
@@ -146,7 +164,9 @@ export default function IntegrationVerifyInline({
           </>
         ) : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {intl.formatMessage({ id: 'projects.iv.inline.starting' })}
+            {noViewer
+              ? intl.formatMessage({ id: 'projects.iv.live.unavailable' })
+              : intl.formatMessage({ id: 'projects.iv.inline.starting' })}
           </Typography.Text>
         )
       ) : (

@@ -63,15 +63,48 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 - 每次操作自动留痕于 `~/.fenix-playgroup/logs/<端点>.jsonl`，Dashboard
   面板的时间线即读它，用户在 GUI 中能实际看到 agent 对工位做了什么。
 
+## 多形态工位（windows / windows-ssh / linux-ssh / android）
+
+fenixd-playgroup 可提供四种工位形态，`describe --json` 的端点条目带 `flavor`
+字段（缺字段按 `windows`），顶层 `capabilities` 上报
+`windows_ssh` / `linux_ssh` / `android` / `terminal` 能力键。**先按 `flavor`
+选命令面，不支持的命令不要盲试**：
+
+| flavor | 命令面 | 边界与替代路径 |
+| --- | --- | --- |
+| `windows` | `exec`（PowerShell）/ `drive` / `push` / `kit` / `run-visible` | 无 |
+| `windows-ssh` | `exec`（PowerShell）/ `push` | 无桌面：`drive` / `run-visible` 不可用；桌面类场景改用 `exec` 完成可命令化部分，不可执行的如实判词 |
+| `linux-ssh` | `exec`（bash，工作目录 `/workspace`，自带 python3）/ `push` / `kit`（快速路径） | 无桌面：`drive` / `run-visible` 不可用 |
+| `android` | `exec`（经 adb shell）/ `playgroup adb <端点> -- <子命令>` / `push` | 无 `drive` / `run-visible` / `kit`：装 APK、`input`、`uiautomator` 等一律经 `playgroup adb` 透传 |
+
+集成验证轮按形态建容器：`windows` 分配 SSH / viewer / RDP 三端口（旧版
+playgroup 调用序列零变化）；`windows-ssh` / `linux-ssh` 仅分配 SSH 端口；
+`android` 分配 adb 与 viewer 端口。形态可用性由 `capabilities` 门控——未上报
+新能力键的旧版 playgroup 等价于仅 `windows` 可用，行为与升级前一致。
+
+轮次形态来源优先级：触发请求显式 `flavor`（详情页 / 轮次弹窗选择器）>
+配置 `iv.flavor` > `windows`。配置键示例（项目级 `.fenix/config.yaml`）：
+
+```yaml
+iv:
+  flavor: linux-ssh   # windows（缺省）/ windows-ssh / linux-ssh / android
+```
+
+自动追加轮只取配置值；配置了未就绪形态时轮次以 infra 失败落账（原因=工位形态
+未就绪，不建容器、不重试）。手动触发非法形态返回 400；形态合法但未就绪时前端
+提示「该工位形态未就绪」且不发起轮次。
+
 ## 在 Dashboard 观察工位
 
 概览页的「Windows 工位（playgroup）」常驻面板（状态卡 / 实况 iframe / 操作
 时间线）已随 add-integration-verify **整体移除**：工位观察的消费场景是
 「观察某个 SPEC 的集成验证过程」，按需观察收敛到 SPEC 详情页——运行时间轴
-的集成验证节点与轮次弹窗（节点形态、VNC 实况弹出窗口、场景清单与 JSONL
-日志尾读详见 [Dashboard 操作手册](08-dashboard.md)）。viewer 同源反代
+的集成验证节点与轮次弹窗（节点形态、三类实况弹出窗口——桌面 / Android 画面 /
+只读终端、场景清单与 JSONL 日志尾读详见
+[Dashboard 操作手册](08-dashboard.md)）。viewer 同源反代
 （`/api/playgroup/viewer/<端点>/`，只转发 registry 登记地址）与
-`/api/playgroup/summary`、`/api/playgroup/logs/<端点>` 只读接口原样保留。
+`/api/playgroup/summary`（端点白名单新增 `flavor` / `viewer_kind` /
+`terminal_available`）、`/api/playgroup/logs/<端点>` 只读接口原样保留。
 
 未安装 playgroup 的机器上集成验证入口给出未安装提示（不发起轮次、无 5xx）；
 工位侧任何故障也不会影响页面其余区块。

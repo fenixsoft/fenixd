@@ -287,7 +287,8 @@ class TestProbe:
             iv, "describe_workstation",
             lambda repo_dir=None: calls.append(1) or (_ for _ in ()).throw(AssertionError("不应 spawn")),
         )
-        assert iv.probe_workstation() == {"installed": False, "endpoints": []}
+        assert iv.probe_workstation() == {
+            "installed": False, "endpoints": [], "capabilities": None}
         assert calls == []
         # describe 面：installed:false → 未安装
         monkeypatch.setattr(iv, "read_registry", lambda home=None: {"endpoints": []})
@@ -874,7 +875,7 @@ class TestContainerProjectMode:
         """车道缺省 create 注入 iv.base_image 配置（缺省 dockurr/windows:latest 运行时基座）。"""
         captured = {}
 
-        def fake_create(spec, round_no, repo_dir=None, base_image=None):
+        def fake_create(spec, round_no, repo_dir=None, base_image=None, **kw):
             captured["base_image"] = base_image
             return "iv-x-1", ""
 
@@ -1295,3 +1296,294 @@ class TestRoundBanner:
             rec = _wait_terminal(root, "demo-spec", result["round"])
             assert rec["status"] == iv.ROUND_PASSED, outcome
             assert lane_calls["spawn"] and lane_calls["destroy"]
+
+
+# ── 工位形态与能力门控（add-iv-workstation-flavors 1.1）────────────────
+
+
+class TestFlavorNormalization:
+    """形态常量、归一助手与能力门控判据。"""
+
+    def test_flavor_constants_are_single_source(self):
+        assert iv.IV_FLAVORS == ("windows", "windows-ssh", "linux-ssh", "android")
+        assert iv.IV_DEFAULT_FLAVOR == "windows"
+        assert iv.IV_FLAVOR_CAPABILITY == {
+            "windows-ssh": "windows_ssh",
+            "linux-ssh": "linux_ssh",
+            "android": "android",
+        }
+
+    def test_normalize_legal_and_fallback(self):
+        for flavor in iv.IV_FLAVORS:
+            assert iv.normalize_iv_flavor(flavor) == flavor
+        assert iv.normalize_iv_flavor(None) == "windows"
+        assert iv.normalize_iv_flavor("") == "windows"
+        assert iv.normalize_iv_flavor("  ") == "windows"
+        assert iv.normalize_iv_flavor("macos") == "windows"
+        assert iv.normalize_iv_flavor(123) == "windows"
+
+    def test_resolve_priority_signal_over_config(self):
+        # 显式信号形态 > 配置 > windows；信号非法回退配置
+        assert iv.resolve_round_flavor("android", "linux-ssh") == "android"
+        assert iv.resolve_round_flavor(None, "linux-ssh") == "linux-ssh"
+        assert iv.resolve_round_flavor("", "linux-ssh") == "linux-ssh"
+        assert iv.resolve_round_flavor("macos", "linux-ssh") == "linux-ssh"
+        assert iv.resolve_round_flavor("macos", "macos") == "windows"
+        assert iv.resolve_round_flavor(None, None) == "windows"
+        assert iv.is_valid_iv_flavor("android") is True
+        assert iv.is_valid_iv_flavor("macos") is False
+
+    def test_availability_and_new_cli_detection(self):
+        caps = {"windows_ssh": True, "linux_ssh": False, "android": True,
+                "terminal": True}
+        assert iv.flavor_available("windows", None) is True
+        assert iv.flavor_available("windows-ssh", caps) is True
+        assert iv.flavor_available("linux-ssh", caps) is False
+        assert iv.flavor_available("android", caps) is True
+        assert iv.flavor_available("linux-ssh", None) is False
+        # 键存在即新版 CLI（值可为 false），不是能力值为真
+        assert iv.has_new_capability_keys({"linux_ssh": False}) is True
+        assert iv.has_new_capability_keys({}) is False
+        assert iv.has_new_capability_keys(None) is False
+
+    def test_probe_carries_capabilities(self, monkeypatch):
+        monkeypatch.setattr(iv, "read_registry", lambda home=None: {"endpoints": []})
+        monkeypatch.setattr(
+            iv, "describe_workstation",
+            lambda repo_dir=None: {
+                "installed": True, "endpoints": [],
+                "capabilities": {"windows_ssh": True, "terminal": True},
+            },
+        )
+        probe = iv.probe_workstation()
+        assert probe["capabilities"] == {"windows_ssh": True, "terminal": True}
+        # 旧版 describe 无 capabilities → None（等价仅 windows）
+        monkeypatch.setattr(
+            iv, "describe_workstation",
+            lambda repo_dir=None: {"installed": True, "endpoints": []},
+        )
+        assert iv.probe_workstation()["capabilities"] is None
+
+
+class TestCreateContainerFlavors:
+    """create 调用序列按形态表驱动；旧版 playgroup windows 逐字节不变。"""
+
+    @staticmethod
+    def _capture(monkeypatch):
+        calls = []
+
+        def fake_spawn(argv, cwd=None, env=None, *, new_session=True, **kw):
+            calls.append(list(argv))
+            return _PopenCompleted(0)
+
+        monkeypatch.setattr(iv.pal, "spawn_detached", fake_spawn)
+        monkeypatch.setattr(iv, "list_endpoints", lambda repo_dir=None: set())
+        return calls
+
+    @staticmethod
+    def _flags(argv):
+        # 仅参数名（跳过值），用于断言序列结构
+        return [a for a in argv[4:] if a.startswith("--")]
+
+    def test_legacy_windows_sequence_unchanged(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        endpoint, err = iv.create_container("spec-a", 1)
+        assert err == "" and endpoint == "iv-spec-a-1"
+        argv = calls[0]
+        assert argv[1:4] == ["-m", "playgroup", "create"]
+        assert self._flags(argv) == [
+            "--name", "--project", "--ssh-port", "--viewer-port", "--rdp-port",
+            "--wait-timeout",
+        ]
+        assert "--flavor" not in argv
+        ports = [int(argv[argv.index(f) + 1])
+                 for f in ("--ssh-port", "--viewer-port", "--rdp-port")]
+        assert len(set(ports)) == 3
+
+    def test_windows_new_cli_adds_flavor(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        iv.create_container("spec-a", 1, flavor="windows", flavor_supported=True)
+        argv = calls[0]
+        assert argv[argv.index("--flavor") + 1] == "windows"
+        for flag in ("--ssh-port", "--viewer-port", "--rdp-port"):
+            assert flag in argv
+
+    def test_windows_ssh_only_ssh_port(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        iv.create_container("spec-a", 1, flavor="windows-ssh",
+                            flavor_supported=True)
+        argv = calls[0]
+        assert argv[argv.index("--flavor") + 1] == "windows-ssh"
+        assert "--ssh-port" in argv
+        assert "--viewer-port" not in argv and "--rdp-port" not in argv
+
+    def test_linux_ssh_only_ssh_port(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        iv.create_container("spec-a", 1, flavor="linux-ssh",
+                            flavor_supported=True)
+        argv = calls[0]
+        assert argv[argv.index("--flavor") + 1] == "linux-ssh"
+        assert "--ssh-port" in argv
+        assert "--viewer-port" not in argv and "--rdp-port" not in argv
+        assert "--adb-port" not in argv
+
+    def test_android_uses_adb_and_viewer_ports(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        iv.create_container("spec-a", 1, flavor="android", flavor_supported=True)
+        argv = calls[0]
+        assert argv[argv.index("--flavor") + 1] == "android"
+        assert "--adb-port" in argv and "--viewer-port" in argv
+        assert "--ssh-port" not in argv and "--rdp-port" not in argv
+        adb = int(argv[argv.index("--adb-port") + 1])
+        viewer = int(argv[argv.index("--viewer-port") + 1])
+        assert adb != viewer
+
+    def test_non_windows_always_passes_flavor(self, monkeypatch):
+        calls = self._capture(monkeypatch)
+        iv.create_container("spec-a", 1, flavor="android", flavor_supported=False)
+        assert calls[0][calls[0].index("--flavor") + 1] == "android"
+
+
+class TestLaneFlavorGating:
+    """车道形态解析、能力门控与台账字段。"""
+
+    def _lane(self, tmp_path, probe, config=None, spawn_fn=None):
+        lane = iv.IntegrationVerifyLane(
+            tmp_path, config=config or {"iv.max_parallel": 2},
+            probe_fn=lambda: probe,
+            spawn_fn=spawn_fn or (lambda prompt, timeout: "ok"),
+            repo_dir=str(tmp_path / "pg-repo"),
+        )
+        lane.set_state_machine(_StubSM())
+        return lane
+
+    def test_auto_round_uses_config_flavor(self, tmp_path, monkeypatch):
+        captured = {}
+
+        def fake_create(spec, round_no, repo_dir=None, base_image=None,
+                        flavor=None, flavor_supported=False):
+            captured.update(flavor=flavor, flavor_supported=flavor_supported)
+            return iv.expected_endpoint(spec, round_no), ""
+
+        monkeypatch.setattr(iv, "create_container", fake_create)
+        lane = self._lane(
+            tmp_path,
+            {"installed": True, "endpoints": [],
+             "capabilities": {"linux_ssh": True}},
+            config={"iv.max_parallel": 2, "iv.flavor": "linux-ssh"},
+        )
+        result = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert captured == {"flavor": "linux-ssh", "flavor_supported": True}
+        assert rec["flavor"] == "linux-ssh"
+
+    def test_auto_round_unready_flavor_infra_fails(self, tmp_path, monkeypatch):
+        called = []
+        monkeypatch.setattr(
+            iv, "create_container",
+            lambda *a, **kw: called.append(1) or ("x", ""))
+        lane = self._lane(
+            tmp_path,
+            {"installed": True, "endpoints": [],
+             "capabilities": {"linux_ssh": False}},
+            config={"iv.max_parallel": 2, "iv.flavor": "linux-ssh"},
+        )
+        result = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        assert result["ok"] is False
+        rec = iv.read_round(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_FAILED
+        assert rec["failure_kind"] == "infra"
+        assert rec["reason"] == "工位形态未就绪"
+        assert rec["flavor"] == "linux-ssh"
+        assert called == []
+
+    def test_explicit_signal_flavor_overrides_config(self, tmp_path, monkeypatch):
+        captured = {}
+
+        def fake_create(spec, round_no, repo_dir=None, base_image=None,
+                        flavor=None, flavor_supported=False):
+            captured.update(flavor=flavor, flavor_supported=flavor_supported)
+            return iv.expected_endpoint(spec, round_no), ""
+
+        monkeypatch.setattr(iv, "create_container", fake_create)
+        lane = self._lane(
+            tmp_path,
+            {"installed": True, "endpoints": [],
+             "capabilities": {"android": True}},
+            config={"iv.max_parallel": 2, "iv.flavor": "windows"},
+        )
+        result = lane.start_round(
+            "demo-spec", iv.TRIGGER_DONE_APPEND, flavor="android")
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert captured["flavor"] == "android"
+        assert rec["flavor"] == "android"
+
+    def test_illegal_signal_flavor_falls_back_to_config(self, tmp_path, monkeypatch):
+        captured = {}
+
+        def fake_create(spec, round_no, repo_dir=None, base_image=None,
+                        flavor=None, flavor_supported=False):
+            captured.update(flavor=flavor)
+            return iv.expected_endpoint(spec, round_no), ""
+
+        monkeypatch.setattr(iv, "create_container", fake_create)
+        lane = self._lane(
+            tmp_path,
+            {"installed": True, "endpoints": [],
+             "capabilities": {"linux_ssh": True}},
+            config={"iv.max_parallel": 2, "iv.flavor": "linux-ssh"},
+        )
+        result = lane.start_round(
+            "demo-spec", iv.TRIGGER_DONE_APPEND, flavor="macos")
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert captured["flavor"] == "linux-ssh"
+        assert rec["flavor"] == "linux-ssh"
+
+    def test_legacy_cli_windows_round_has_flavor_field_without_new_cli(self,
+                                                                       tmp_path):
+        lane = self._lane(
+            tmp_path, {"installed": True, "endpoints": [],
+                       "capabilities": None})
+        result = lane.start_round("demo-spec", iv.TRIGGER_DECLARED)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["flavor"] == "windows"
+
+
+class TestRoundPromptFlavors:
+    """工位指引按轮次形态分支（只注入当前形态段落）。"""
+
+    def _prompt(self, flavor):
+        record = {
+            "spec": "demo-spec", "round": 1, "flavor": flavor,
+            "scenarios": [{"id": "1", "name": "场景1"}],
+        }
+        return iv.build_round_prompt(record, Path("/tmp/iv-prompt"), "iv-demo-spec-1")
+
+    def test_windows_prompt_keeps_desktop_guidance(self):
+        prompt = self._prompt("windows")
+        assert "playgroup drive iv-demo-spec-1" in prompt
+        assert "playgroup run-visible iv-demo-spec-1" in prompt
+
+    def test_windows_ssh_prompt_has_no_drive_or_run_visible(self):
+        prompt = self._prompt("windows-ssh")
+        assert "Windows SSH" in prompt
+        assert "playgroup exec iv-demo-spec-1" in prompt
+        assert "playgroup push iv-demo-spec-1" in prompt
+        assert "playgroup drive iv-demo-spec-1" not in prompt
+        assert "run-visible iv-demo-spec-1" not in prompt
+
+    def test_linux_ssh_prompt_has_bash_workspace_and_boundaries(self):
+        prompt = self._prompt("linux-ssh")
+        assert "Linux SSH" in prompt
+        assert "/workspace" in prompt
+        assert "bash" in prompt
+        assert "playgroup drive iv-demo-spec-1" not in prompt
+        assert "run-visible iv-demo-spec-1" not in prompt
+
+    def test_android_prompt_has_adb_channel(self):
+        prompt = self._prompt("android")
+        assert "Android" in prompt
+        assert "playgroup adb iv-demo-spec-1" in prompt
+        assert "input" in prompt and "uiautomator" in prompt
+        assert "playgroup drive iv-demo-spec-1" not in prompt
+        assert "kit install iv-demo-spec-1" not in prompt
