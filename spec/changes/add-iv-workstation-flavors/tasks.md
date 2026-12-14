@@ -61,6 +61,8 @@
   kind: modify
 ```
 
+> 实现提示（2026-12-14 人工裁决留痕）：上一轮实现成果完整保留在分支 `fenix/add-iv-workstation-flavors-1797236537`（tip `1905c32b2`），仅因本 SPEC 交付物声明过宽（误含主树未入库的他人 WIP 测试文件）被守卫阻塞、未合并；声明已修正。本轮可优先 `git merge --no-edit fenix/add-iv-workstation-flavors-1797236537` 复用其成果，再逐任务核对、跑受影响测试，按现行声明收工。
+
 ## 1. 车道与数据面
 
 - [ ] 1.1 `core/integration_verify.py`：新增形态常量 `IV_FLAVORS`、形态→能力键映射表与公共归一助手（显式参数非法 → 400 由路由负责；信号/配置中的非法值 → 回配置再回 `windows` 并留痕）；形态解析（触发信号显式形态 > 配置 `iv.flavor` > `windows`，自动追加轮只取配置）；`probe_workstation` 返回新增 `capabilities`（`describe --json` 原样，缺失 `None`），车道与 trigger 路由复用同一探测结果；`create_container` 按形态分配端口与传参（`windows` 三端口且仅在 `capabilities` 出现任一新增能力键时传 `--flavor windows`，未出现时调用序列与既有逐字节一致；`windows-ssh` / `linux-ssh` 仅 `--ssh-port`；`android` 为 `--adb-port` + `--viewer-port`，均带 `--flavor`）；车道创建闭包把本轮形态与「capabilities 是否含任一新增键」传入 `create_container`（不二次 describe）；台账新增可选 `flavor` 字段；形态未就绪（能力键不为真）时自动轮以 infra 失败落账（原因=工位形态未就绪，不建容器、不重试）；工位指引文本按轮次形态分支（Windows 桌面沿用现文，`windows-ssh` / `linux-ssh` / `android` 各给出命令面、工作目录、不可用命令与替代路径，只注入当前形态段落）；`tests/test_integration_verify.py` 以注入式 fake CLI 覆盖四形态的调用序列、旧版 playgroup 零变化、能力门控 infra 失败、非法配置/信号回退、台账字段、指引分支与 `probe_workstation` 新返回形状
