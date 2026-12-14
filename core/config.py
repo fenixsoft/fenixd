@@ -898,15 +898,27 @@ class ConfigLoader:
           （进程级去重只作用于日志、回退行为不变）；整值浮点数值相等
           （``500 == 500.0``）静默接受不告警；bool 脏值（True/False）无条件
           告警回退、不依赖数值相等比较——``1 == True`` 使相等判据在缺省
-          0/1 的键上静默漏告警（code-review item cfd8b8754863）；
+          0/1 的键上静默漏告警（code-review item cfd8b8754863）；显式 null
+          （键存在、YAML 冒号留空）属缺省语义不告警（code-review item
+          fc7dbfe1be52，与 _normalize_stall_budget_positive /
+          get_max_same_cause_redispatches 同口径）——归一恒回 default、
+          生效值不变，仅豁免「非法值 None」的误导性留痕；
         - ``constraint`` 可选回调表达附加约束（如 targeted_retry_max 的
           1-5 越界补偿）：``constraint(normalized)`` 为假时同样告警并回退
           ``default``；None 表示无附加约束，行为与既有无约束守卫一致。
         """
         raw = section.get(key, default)
         normalized = cls._normalize_int_value(raw, default, positive=positive)
-        if isinstance(raw, bool) or normalized != raw or (
-            constraint is not None and not constraint(normalized)
+        # 显式 null 豁免（code-review item fc7dbfe1be52，同
+        # _normalize_stall_budget_positive / get_max_same_cause_redispatches
+        # 口径）：键存在但值为 null（YAML 冒号留空）时 raw 为 None、归一恒
+        # 回 default，``default != None`` 恒真会把合法的「留空=用缺省」写法
+        # 当非法脏值（None）告警。归一已回 default、生效值不变，仅豁免告警；
+        # None 非 bool 且非数值，其余脏值判定不受影响。
+        if raw is not None and (
+            isinstance(raw, bool)
+            or normalized != raw
+            or (constraint is not None and not constraint(normalized))
         ):
             cls._warn_reader_once(
                 key,
@@ -1745,13 +1757,26 @@ class ConfigLoader:
                 "with empty value): remove the line to use the default 30, or "
                 "set a positive number of minutes"
             )
+        # 超长整数预检（code-review item 4bc1eb9eab88，同族先例
+        # agents.run_drain_max_seconds f629ebfd61b8 / admin.shutdown_drain_
+        # seconds 1f6ab3be81a9）：10**400 形态 int 是 bool/类型/非有限浮点/
+        # <=0 守卫的漏网之鱼，合法通过加载校验后 event_bus 读取端
+        # _normalize_poll_interval 捕 OverflowError 静默回缺省 30.0，start()
+        # 的一次性告警分支对同形态取 numeric=None 亦不留痕——用户配置的大
+        # 间隔意图无报错无日志地跑在缺省 30 分钟。加载期即拒绝，不让读取器
+        # 吞掉后静默回退缺省（与本文件「回退必告警 / 加载期即拒绝」纪律
+        # 对齐）。
         if (
             isinstance(poll, bool)
             or not isinstance(poll, (int, float))
             or (isinstance(poll, float) and not math.isfinite(poll))
             or poll <= 0
+            or cls._int_exceeds_float_range(poll)
         ):
-            raise ValueError(f"schedule.poll_interval_minutes must be positive: {poll}")
+            raise ValueError(
+                f"schedule.poll_interval_minutes must be a positive number "
+                f"within float range: {poll}"
+            )
 
         # Validate agents — max_concurrent / max_retries / max_turns 均为可选，
         # 缺失时由各消费方使用默认值；仅当显式提供时才校验必须为正整数。
