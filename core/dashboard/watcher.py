@@ -403,6 +403,11 @@ class FileWatcher:
             # 时间轴节点不再等 30s 心跳
             iv_changed = self._scan_iv(proot)
 
+            # 集成验证轮次会话的 run 记录（.fenix/iv/<spec>/round-<n>.run.jsonl）：
+            # 与普通 run 同一 size 基线机制、同一 _handle_run_change——被订阅时推
+            # run_events 增量，运行记录控件（ClaudeOutputPane）零改动复用
+            run_changed |= self._scan_iv_runs(proot)
+
             # ── 第二级：spec 目录级签名（每轮 O(N) 目录 stat，不做文件级） ──
             spec_dir_changed, spec_removed = self._scan_spec_dirs(proot)
 
@@ -641,6 +646,58 @@ class FileWatcher:
             del self._run_base[k]
         return run_changed
 
+    def _scan_iv_runs(self, proot: Path) -> set:
+        """集成验证轮次会话的 run 记录：size 基线比对，返回应触发 _handle_run_change
+        的 run_id（``iv-<spec>-<round>``）。
+
+        与 _scan_runs 同一机制，只是枚举范围换成轮次目录：每 spec 子目录下的
+        ``round-<n>.run.jsonl``。文件不在 .fenix/runs 顶层（避免被 liveness 补写、
+        归档与 run 列表当成在飞 run），故 _scan_runs 看不到它。轮次目录随 SPEC
+        归档被清理时文件消失——基线按「本轮未出现即清退」口径同步。
+        """
+        iv_dir = proot / ".fenix" / "iv"
+        try:
+            if not iv_dir.is_dir():
+                for k in [k for k in self._run_base
+                          if k[0] == proot.as_posix() and k[1].startswith("iv-")]:
+                    del self._run_base[k]
+                return set()
+            records = []
+            for spec_d in sorted(iv_dir.iterdir()):
+                if spec_d.is_dir():
+                    records.extend(spec_d.glob("round-*.run.jsonl"))
+        except OSError as e:
+            self._warn_throttled(
+                self._proj_scan_warn, proot.as_posix(),
+                "dashboard watcher 枚举项目 %s 集成验证轮次记录失败，跳过本轮比对: %s: %s",
+                proot, type(e).__name__, e,
+            )
+            return set()
+        changed = set()
+        active = set()
+        for p in records:
+            run_id = f"iv-{p.parent.name}-{p.name[len('round-'):-len('.run.jsonl')]}"
+            active.add(run_id)
+            try:
+                size = p.stat().st_size
+            except FileNotFoundError:
+                continue  # 并发清理（SPEC 归档）属正常竞态噪音
+            except OSError as e:
+                self._warn_throttled(
+                    self._proj_scan_warn, proot.as_posix(),
+                    "dashboard watcher stat 项目 %s 轮次记录 %s 失败，跳过本轮该记录比对: %s: %s",
+                    proot, p, type(e).__name__, e,
+                )
+                continue
+            key = (proot.as_posix(), run_id)
+            prev = self._run_base.get(key)
+            if prev is None or size != prev["size"]:
+                changed.add(run_id)
+        for k in [k for k in self._run_base
+                  if k[0] == proot.as_posix() and k[1].startswith("iv-") and k[1] not in active]:
+            del self._run_base[k]
+        return changed
+
     def _scan_iv(self, proot: Path) -> bool:
         """集成验证轮台账（.fenix/iv/**）签名比对；任一变化返回 True。
 
@@ -854,8 +911,13 @@ class FileWatcher:
         self.hub.broadcast({"project": name, "type": "detail", "spec": spec, "data": d})
 
     def _handle_run_change(self, name: str, proot: Path, run_id: str):
-        """run 产物文件变化：状态转换推 run_meta；被订阅的 run 推增量事件。"""
-        run_file = proot / ".fenix" / "runs" / f"{run_id}.jsonl"
+        """run 产物文件变化：状态转换推 run_meta；被订阅的 run 推增量事件。
+
+        文件定位经 data 层单点 ``resolve_run_file``：普通 run 在 .fenix/runs（或
+        archive），集成验证轮次会话（``iv-`` 前缀）在其轮次目录——两者同一基线、
+        同一广播形态。
+        """
+        run_file = dashboard_data.resolve_run_file(proot, run_id)
         try:
             size = run_file.stat().st_size
         except OSError:

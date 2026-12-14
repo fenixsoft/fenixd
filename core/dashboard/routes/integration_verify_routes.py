@@ -23,11 +23,6 @@ from pathlib import Path
 
 logger = logging.getLogger("fenixd.dashboard.routes.integration_verify_routes")
 
-# 轮次 agent 活动流尾读：单次缺省条数与硬上限（活动流是给人看的进度，前端按
-# last_seq 增量轮询；上限防一次请求拖回整段会话）
-_IV_AGENT_ACTIVITY_LIMIT = 500
-_IV_AGENT_ACTIVITY_MAX = 5000
-
 # SPEC 名 charset 白名单（拼台账路径防穿越；与 STATE spec 名实际形态一致：
 # [a-z0-9-] 为主，放宽到点号下划线）
 SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -79,63 +74,6 @@ class H20IntegrationVerifyRoutesMixin:
             logger.warning("integration-verify 工位探测失败（按未安装折算）: %s", e)
             probe = {"installed": False}
         self._json({"installed": bool(probe.get("installed")), "rounds": rounds})
-
-    # ── GET /api/integration-verify/specs/<name>/rounds/<n>/agent ─────
-
-    def _api_iv_agent_activity(self, spec: str, round_no: str, query) -> None:
-        """轮次 agent 过程的纯文本活动流尾读（叙述 / 思考块 / 工具调用与返回摘要）。
-
-        查询参数：``after``（只取序号大于它的行，缺省 0）、``limit``（单次条数上限，
-        缺省 500、最大 5000）。响应::
-
-            {"round": n, "spec": name, "lines": [{"seq","ts","kind","text"}...],
-             "last_seq": <已返回的最后一条序号>, "total": <有效行总数>,
-             "more": <是否还有未返回的行>, "truncated": <本次因 limit 截断>}
-
-        无活动文件（旧轮次 / 会话尚未启动）回空表，非错误；活动文件是纯追加的
-        观测产物，读取故障同样折算为空表，不 5xx。
-        """
-        if not self._iv_spec_valid(spec):
-            self._error(400, "invalid spec name")
-            return
-        if not re.fullmatch(r"\d{1,9}", str(round_no or "")):
-            self._error(400, "invalid round number")
-            return
-        try:
-            after = max(0, int(query.get("after", ["0"])[0]))
-        except ValueError:
-            self._error(400, "invalid after")
-            return
-        try:
-            limit = int(query.get("limit", [str(_IV_AGENT_ACTIVITY_LIMIT)])[0])
-        except ValueError:
-            self._error(400, "invalid limit")
-            return
-        if limit <= 0 or limit > _IV_AGENT_ACTIVITY_MAX:
-            self._error(400, "invalid limit")
-            return
-        project = self._project_from_query(query)
-        if project is None or not project.get("exists"):
-            self._error(404, "project not found")
-            return
-        try:
-            from core.iv_agent_stream import read_agent_activity
-
-            got = read_agent_activity(Path(project["path"]), spec, int(round_no),
-                                      after=after, limit=limit)
-        except Exception as e:  # noqa: BLE001 — 活动流读取故障不 5xx（观测面）
-            logger.warning("integration-verify agent 活动流读取失败 %s#%s: %s", spec, round_no, e)
-            got = {"lines": [], "last_seq": after, "total": 0}
-        returned = len(got["lines"])
-        self._json({
-            "round": int(round_no),
-            "spec": spec,
-            "lines": got["lines"],
-            "last_seq": got["last_seq"],
-            "total": got["total"],
-            "truncated": returned == limit,
-            "more": got["last_seq"] < got["total"],
-        })
 
     # ── POST /api/integration-verify/specs/<name>/trigger ─────────────
 

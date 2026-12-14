@@ -110,44 +110,11 @@ class TestRoundsApi:
         status, _ = srv.get("/api/integration-verify/specs/demo-spec/rounds?project=ghost")
         assert status == 404
 
-    def test_agent_activity_incremental_tail(self, server_fx):
-        """agent 过程尾读：after 增量、last_seq 推进；无活动文件回空表。"""
-        from core import iv_agent_stream as stream
-
-        proot, srv = server_fx
-        _seed_round(proot)
-        url = "/api/integration-verify/specs/demo-spec/rounds/1/agent?project=proj-a"
-        status, data = srv.get(url)
-        assert status == 200
-        assert data == {"round": 1, "spec": "demo-spec", "lines": [], "last_seq": 0, "total": 0,
-                        "truncated": False, "more": False}
-
-        writer = stream.AgentActivityWriter(stream.agent_activity_path(proot, "demo-spec", 1))
-        for text in ("第一步", "第二步", "第三步"):
-            writer.append([("text", text)])
-        status, data = srv.get(url)
-        assert status == 200
-        assert [line["text"] for line in data["lines"]] == ["第一步", "第二步", "第三步"]
-        assert data["last_seq"] == 3 and data["total"] == 3 and data["more"] is False
-
-        status, data = srv.get(url + "&after=2")
-        assert [line["seq"] for line in data["lines"]] == [3] and data["last_seq"] == 3
-
-        status, data = srv.get(url + "&limit=2")
-        assert [line["seq"] for line in data["lines"]] == [1, 2] and data["last_seq"] == 2
-        assert data["more"] is True and data["truncated"] is True
-
-    def test_agent_activity_rejects_bad_params(self, server_fx):
+    def test_retired_agent_activity_route_is_gone(self, server_fx):
+        """上一版自造的纯文本活动流尾读接口已退役：agent 过程改经运行记录读路径
+        （GET /api/runs/iv-<spec>-<round>，见 test_iv_run_record.py）。"""
         _, srv = server_fx
-        base = "/api/integration-verify/specs/demo-spec/rounds/1/agent?project=proj-a"
-        assert srv.get(base + "&after=abc")[0] == 400
-        assert srv.get(base + "&limit=0")[0] == 400
-        assert srv.get(base + "&limit=99999")[0] == 400
-        # 非数字轮次号不匹配本路由（404），不被当成合法轮次处理
-        assert srv.get("/api/integration-verify/specs/demo-spec/rounds/x/agent?project=proj-a")[0] == 404
-
-
-# ── trigger API（done 追加；未安装 200+标志）───────────────────────────
+        assert srv.get("/api/integration-verify/specs/demo-spec/rounds/1/agent?project=proj-a")[0] == 404
 
 
 class TestTriggerApi:

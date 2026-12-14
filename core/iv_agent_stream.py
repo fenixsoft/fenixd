@@ -1,225 +1,190 @@
-"""core/iv_agent_stream.py — 集成验证 agent 过程采集（纯文本活动流）。
+"""core/iv_agent_stream.py — 集成验证轮次会话的事件流落盘（标准 run 记录形态）。
 
-为什么需要（2026-12-14 用户指令「Agent 思考的过程能否也显示出来（纯文本即可）
-……与 vnc 窗口并排放置」）：轮次 agent 的叙述此前没有被采集——一次性会话
-（harness/one_shot.run_one_shot）以 ``communicate()`` 整体缓冲输出，车道又把
-输出格式设成了纯文本。dashboard 的运行记录靠的是 harness 事件流（claude CLI
-``--output-format stream-json``，canon 形状），本模块让集成验证会话改走同一事件流：
-叙述文本、思考块、工具调用与结果摘要逐行落盘，**实时**可读，且不增加 agent 的
-任何工具调用（叙述本来就是 agent 在工具调用之间说的话）。
+为什么需要（2026-12-14 用户指令）：「显示思考过程……实际上 fenix dashboard 是有
+专门的显示控件的……『查看运行记录』功能，他就是用来显示 agent 运行过程的」。
+运行记录控件（ClaudeOutputPane）吃的是 run 产物：``run_id`` →
+``.fenix/runs/<run_id>.jsonl``（每行一个 canon 事件，末行终态），经 REST 尾读 +
+SSE 增量订阅渲染。本模块让轮次会话**原样产出**这样一份事件流，控件零改动复用。
 
-落盘形态（与判词流 ``round-<n>.progress.jsonl`` 同目录平级）::
+落盘位置与 run_id（见 :func:`round_run_id` / :func:`round_run_path`）::
 
-    .fenix/iv/<spec>/round-<n>.agent.jsonl
-    {"seq": int, "ts": iso8601 UTC, "kind": "start|text|thinking|tool|result|error|final|raw", "text": str}
+    run_id = iv-<spec>-<round>
+    .fenix/iv/<spec>/round-<n>.run.jsonl
 
-``kind`` 取值：``text`` 叙述、``thinking`` 思考块、``tool`` 工具调用一行摘要、
-``result`` 工具返回摘要、``error`` 出错的工具返回 / 会话异常、``final`` 终态
-result、``raw`` 无法解析的输出行、``start`` 车道写入的会话启动标记。各项文本
-有截断上限（活动流是给人看的进度，不是转录归档；完整转录在 CLI 自己的会话日志里）。
+为什么不在 ``.fenix/runs/`` 顶层：liveness 启动补写、归档清理、run 列表与
+「活跃 Agent 数」都靠**列目录**发现 run 文件——轮次会话放进去会被补写
+interrupted、被归档、被计为一条在飞 run。dashboard 的 run 读路径则按 ``iv-``
+前缀把 run_id 解析到轮次目录（core.dashboard.data.runs._resolve_run_file 单点），
+读接口对任何 run_id 都安全（不存在的文件回 exists:false）。
+
+文件内容（与普通 run 逐行同形，字段不被摘要化、不被改写）::
+
+    {"type": "prompt", "text": <轮次提示词>, "timestamp": ...}
+    {"type": "system", "subtype": "init", ...}              # CLI 原样输出
+    {"type": "assistant", "message": {"content": [thinking|text|tool_use …]}, ...}
+    {"type": "user", "message": {"content": [tool_result …]}, ...}
+    {"type": "result", "subtype": "success", "is_error": false, "result": ...}
+    {"type": "error", "error": "…"}                        # 会话异常收尾（保证末行终态）
 
 进程替身（:class:`TeeProcess`）：``run_one_shot`` 的 ``popen`` 注入口本是测试替身
-缝，这里借它传一个「边读边产出」的 Popen——后台线程逐行读 stdout（每行一个 canon
-事件，经 sink 落盘）与 stderr（防管道写满阻塞子进程），``communicate()`` 等到
+缝，这里借它传一个「边读边落盘」的 Popen——后台线程逐行读 stdout（每行一个 canon
+事件，原样追加落盘）与 stderr（防管道写满阻塞子进程），``communicate()`` 等到
 stdout EOF、进程退出后返回两管道全文。超时语义与标准库一致（到点抛
 TimeoutExpired、不杀进程），``run_one_shot`` 的两段式进程组清场经 ``pid`` /
 ``wait`` / ``poll`` 原样可用；其余属性一律委托真实 Popen。共享代码零改动。
+
+不增加 agent 的任何工具调用：叙述与思考块本来就在 CLI 的输出里。
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import re
 import subprocess
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # 活动流根（相对项目根；与轮次台账 .fenix/iv 同根，core/integration_verify.py IV_DIRNAME 同值）
 _IV_DIRNAME = "iv"
-_ACTIVITY_SUFFIX = ".agent.jsonl"
+_RUN_SUFFIX = ".run.jsonl"
 
-# 各类文本的截断上限（字符）
-TEXT_LIMIT = 2000       # 叙述 / 思考块
-TOOL_LIMIT = 240        # 工具调用摘要
-RESULT_LIMIT = 240      # 工具返回摘要
-FINAL_LIMIT = 600       # 终态 result
-RAW_LIMIT = 300         # 无法解析的输出行
-READ_BATCH_LIMIT = 500  # 单次读取缺省条数
+# run_id 保留前缀：dashboard 的 run 读路径据此把 run_id 解析到轮次目录
+ROUND_RUN_PREFIX = "iv-"
+
+# run_id 白名单（与 core.dashboard.data.runs._RUN_ID_RE 同字符集）
+_RUN_ID_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
+_SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_ROUND_RUN_ID_RE = re.compile(r"^iv-(?P<spec>[A-Za-z0-9][A-Za-z0-9._-]*)-(?P<round>\d{1,9})\Z")
 
 ActivityItem = Tuple[str, str]
 
 
-# ── 路径与读取 ────────────────────────────────────────────────────────
+# ── run_id 与文件定位 ──────────────────────────────────────────────────
+
+
+def round_run_id(spec: str, round_no: int) -> str:
+    """轮次会话的 run_id：``iv-<spec>-<round>``（落在 run_id 白名单字符集内）。"""
+    return f"{ROUND_RUN_PREFIX}{spec}-{int(round_no)}"
+
+
+def parse_round_run_id(run_id: str) -> Tuple[str, int]:
+    """``iv-<spec>-<round>`` → (spec, round)；不是该形态即 ValueError。
+
+    尾部的 ``-<数字>`` 恒按轮次号解析，故 spec 名本身以 ``-<数字>`` 结尾时不可
+    用本约定（SPEC 名由 fenix 的 kebab-case 约定约束，轮次台账目录名即 spec 名）。
+    """
+    match = _ROUND_RUN_ID_RE.match(str(run_id or ""))
+    if not match:
+        raise ValueError(f"不是轮次会话 run_id: {run_id!r}")
+    spec, round_no = match.group("spec"), int(match.group("round"))
+    if not _SPEC_NAME_RE.match(spec):
+        raise ValueError(f"轮次会话 run_id 的 spec 名非法: {run_id!r}")
+    return spec, round_no
+
+
+def is_round_run_id(run_id: Any) -> bool:
+    try:
+        parse_round_run_id(run_id)
+    except ValueError:
+        return False
+    return True
+
+
+def round_run_path(project_root, spec: str, round_no: int) -> Path:
+    """轮次会话的事件流文件 ``<project_root>/.fenix/iv/<spec>/round-<n>.run.jsonl``。"""
+    return (Path(project_root) / ".fenix" / _IV_DIRNAME / str(spec)
+            / f"round-{int(round_no)}{_RUN_SUFFIX}")
+
+
+# ── 兼容：上一版纯文本活动流的读取（自造文本框已退役，保留读函数一个版本）────
 
 
 def agent_activity_path(project_root, spec: str, round_no: int) -> Path:
-    """活动流文件 ``<project_root>/.fenix/iv/<spec>/round-<n>.agent.jsonl``。"""
+    """已退役的摘要活动流路径（仅用于「不再产出」断言）。"""
     return (Path(project_root) / ".fenix" / _IV_DIRNAME / str(spec)
-            / f"round-{int(round_no)}{_ACTIVITY_SUFFIX}")
-
-
-def read_agent_activity(project_root, spec: str, round_no: int, *, after: int = 0,
-                        limit: int = READ_BATCH_LIMIT) -> Dict[str, Any]:
-    """增量读取活动流：返回序号大于 ``after`` 的最早 ``limit`` 条。
-
-    坏行跳过不中断（活动流是纯追加文件，单行损坏不得让读取整体不可用）。
-    Returns:
-        ``{"lines": [...], "last_seq": <已返回的最后一条序号，无则为 after>, "total": <有效行总数>}``
-    """
-    path = agent_activity_path(project_root, spec, round_no)
-    rows: List[dict] = []
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
-        return {"lines": [], "last_seq": after, "total": 0}
-    for line in raw.splitlines():
-        if not line.strip():
-            continue
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if (isinstance(item, dict) and isinstance(item.get("seq"), int)
-                and isinstance(item.get("text"), str)):
-            rows.append(item)
-    rows.sort(key=lambda r: r["seq"])
-    fresh = [r for r in rows if r["seq"] > after][:max(0, int(limit))]
-    return {
-        "lines": fresh,
-        "last_seq": fresh[-1]["seq"] if fresh else after,
-        "total": len(rows),
-    }
-
-
-# ── 事件摘要 ──────────────────────────────────────────────────────────
-
-
-def _collapse(text: Any) -> str:
-    return " ".join(str(text if text is not None else "").split())
-
-
-def _cap(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit] + "…"
-
-
-def _tool_brief(name: Any, data: Any) -> str:
-    """工具调用一行摘要：工具名 + 最能说明「在做什么」的那个入参。"""
-    data = data if isinstance(data, dict) else {}
-    if name in ("Bash", "PowerShell"):
-        detail = data.get("command", "")
-    elif name in ("Write", "Edit", "Read", "MultiEdit", "NotebookEdit"):
-        detail = data.get("file_path") or data.get("notebook_path") or ""
-    elif name == "Skill":
-        detail = data.get("skill", "")
-    elif name in ("Task", "Agent"):
-        detail = data.get("description") or data.get("subagent_type") or ""
-    elif name in ("Glob", "Grep"):
-        detail = data.get("pattern", "")
-    elif not data:
-        detail = ""
-    else:
-        detail = json.dumps(data, ensure_ascii=False)
-    detail = _collapse(detail)
-    return f"{name}: {_cap(detail, TOOL_LIMIT)}" if detail else str(name)
-
-
-def _result_text(block: dict) -> str:
-    content = block.get("content")
-    if isinstance(content, list):
-        content = " ".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
-    return _cap(_collapse(content), RESULT_LIMIT)
-
-
-def summarize_event(raw: Any) -> List[ActivityItem]:
-    """canon 事件（claude stream-json 形状）→ 活动项列表；无可读内容返回空表。
-
-    ``system`` 事件（init / 状态遥测）不产出；``assistant`` 逐内容块产出
-    （thinking / text / tool_use）；``user`` 里的 tool_result 产出返回摘要
-    （``is_error`` 归 error）；终态 ``result`` 产出 final。
-    """
-    if not isinstance(raw, dict):
-        return []
-    kind = raw.get("type")
-    if kind == "assistant":
-        items: List[ActivityItem] = []
-        for block in (raw.get("message") or {}).get("content") or []:
-            if not isinstance(block, dict):
-                continue
-            btype = block.get("type")
-            if btype == "text" and _collapse(block.get("text")):
-                items.append(("text", _cap(_collapse(block.get("text")), TEXT_LIMIT)))
-            elif btype == "thinking" and _collapse(block.get("thinking")):
-                items.append(("thinking", _cap(_collapse(block.get("thinking")), TEXT_LIMIT)))
-            elif btype == "tool_use":
-                items.append(("tool", _tool_brief(block.get("name"), block.get("input"))))
-        return items
-    if kind == "user":
-        return [
-            ("error" if block.get("is_error") else "result", _result_text(block))
-            for block in (raw.get("message") or {}).get("content") or []
-            if isinstance(block, dict) and block.get("type") == "tool_result" and _result_text(block)
-        ]
-    if kind == "result":
-        text = _collapse(raw.get("result"))
-        if not text:
-            return []
-        return [("error" if raw.get("is_error") else "final", _cap(text, FINAL_LIMIT))]
-    return []
+            / f"round-{int(round_no)}.agent.jsonl")
 
 
 # ── 落盘 ──────────────────────────────────────────────────────────────
 
 
-class AgentActivityWriter:
-    """活动流追加写：序号单调递增、时间戳取落盘时刻；每批即时 flush（实时可读）。"""
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
-    def __init__(self, path):
+
+class RunRecordWriter:
+    """轮次会话事件流追加写：每行一个 canon 事件、原样透传、即时 flush（实时可读）。
+
+    行内容来自两处——车道自己写的 ``prompt`` / 终态行，与 CLI stdout 的每一行
+    （原样落盘，不解析改写：解析失败的非 JSON 行按 ``stderr`` 形态包装，与普通
+    run 对 CLI 噪声的处理一致）。IO 失败静默（观测面故障不影响轮次）。
+    """
+
+    def __init__(self, path, prompt: Optional[str] = None):
         self.path = Path(path)
-        self._seq = 0
         self._lock = threading.Lock()
+        self._closed = False
+        if prompt is not None:
+            self.append({"type": "prompt", "text": prompt, "timestamp": _now_iso()})
 
-    def append(self, items: Iterable[ActivityItem]) -> int:
-        """追加一批活动项；返回写入条数。IO 失败静默（观测面故障不影响轮次）。"""
-        rows = []
+    def append(self, event: Dict[str, Any]) -> bool:
         with self._lock:
-            for kind, text in items:
-                self._seq += 1
-                rows.append(json.dumps({
-                    "seq": self._seq,
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                    "kind": str(kind),
-                    "text": str(text),
-                }, ensure_ascii=False))
-            if not rows:
-                return 0
+            if self._closed:
+                return False
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a", encoding="utf-8") as fh:
-                    fh.write("\n".join(rows) + "\n")
+                    fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+                    fh.flush()
             except OSError:
-                return 0
-        return len(rows)
+                return False
+        return True
 
     def ingest_line(self, line: str) -> int:
-        """会话 stdout 的一行 → 活动项（非 JSON 行按 raw 落盘；空行与无可读内容的事件不落）。"""
+        """CLI stdout 的一行 → 原样追加（非 JSON 行包装为 stderr 事件）。"""
         stripped = (line or "").strip()
         if not stripped:
             return 0
         try:
-            raw = json.loads(stripped)
+            event = json.loads(stripped)
         except ValueError:
-            return self.append([("raw", _cap(_collapse(stripped), RAW_LIMIT))])
-        return self.append(summarize_event(raw))
+            event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}
+        if not isinstance(event, dict):
+            event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}
+        return 1 if self.append(event) else 0
+
+    def finish(self, kind: str, **fields: Any) -> None:
+        """追加终态行并封笔（保证末行终态：运行记录控件据此停止等待）。
+
+        kind ∈ result | error | interrupted | cancelled（与 liveness 的
+        RUN_TERMINAL_EVENT_TYPES 同集，dashboard 据此判 done / error / …）。
+        """
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        event = {"type": kind, "timestamp": _now_iso()}
+        if kind == "result":
+            event.update({"subtype": "success", "is_error": False, "num_turns": 0})
+        event.update(fields)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+                fh.flush()
+        except OSError:
+            pass
 
 
 # ── 进程替身 ──────────────────────────────────────────────────────────
 
 
 class TeeProcess:
-    """``subprocess.Popen`` 替身：后台线程逐行读 stdout 并经 sink 产出，读 stderr 防阻塞。
+    """``subprocess.Popen`` 替身：后台线程逐行读 stdout 并经 sink 落盘，读 stderr 防阻塞。
 
     ``run_one_shot`` 只用到 ``pid`` / ``wait`` / ``poll`` / ``returncode`` /
     ``communicate``（及收割工具对 pid 的进程组击杀）；这些在此显式实现，其余属性
@@ -234,9 +199,9 @@ class TeeProcess:
         self._stdout_eof = threading.Event()
         self._stderr_eof = threading.Event()
         self._proc = subprocess.Popen(self.args, **popen_kwargs)
-        threading.Thread(target=self._pump_stdout, name="iv-agent-activity-stdout",
+        threading.Thread(target=self._pump_stdout, name="iv-run-record-stdout",
                          daemon=True).start()
-        threading.Thread(target=self._pump_stderr, name="iv-agent-activity-stderr",
+        threading.Thread(target=self._pump_stderr, name="iv-run-record-stderr",
                          daemon=True).start()
 
     def _pump_stdout(self) -> None:
@@ -261,15 +226,20 @@ class TeeProcess:
         finally:
             self._stderr_eof.set()
 
+    def _close_stdin(self) -> None:
+        if self._proc.stdin is not None:  # stdin 非 PIPE（如 DEVNULL）时为 None
+            with contextlib.suppress(OSError, ValueError):
+                self._proc.stdin.close()
+
     def _feed_stdin(self, payload: str) -> None:
         try:
-            self._proc.stdin.write(payload)
-            self._proc.stdin.flush()
+            if self._proc.stdin is not None:
+                self._proc.stdin.write(payload)
+                self._proc.stdin.flush()
         except (OSError, ValueError):  # 子进程已退出 / 管道已关：与标准库同款吞掉
             pass
         finally:
-            with contextlib.suppress(OSError, ValueError):
-                self._proc.stdin.close()
+            self._close_stdin()
 
     # ── run_one_shot 用到的面 ───────────────────────────────────────
     @property
@@ -301,8 +271,7 @@ class TeeProcess:
             # 写入放线程：子进程不读 stdin 时也不阻塞收尾
             threading.Thread(target=self._feed_stdin, args=(input,), daemon=True).start()
         else:
-            with contextlib.suppress(OSError, ValueError):
-                self._proc.stdin.close()
+            self._close_stdin()
         if not self._stdout_eof.wait(remaining()):
             raise subprocess.TimeoutExpired(self.args, timeout)
         self._proc.wait(timeout=remaining())  # 未退出同样抛 TimeoutExpired
@@ -316,9 +285,9 @@ class TeeProcess:
 
 
 def tee_popen_factory(sink: Any) -> Callable[..., TeeProcess]:
-    """``run_one_shot(popen=…)`` 注入工厂：真实 Popen + 边读边产出的替身。
+    """``run_one_shot(popen=…)`` 注入工厂：真实 Popen + 边读边落盘的替身。
 
-    ``sink`` 接受「行回调」或带 ``ingest_line`` 的写入器（:class:`AgentActivityWriter`）。
+    ``sink`` 接受「行回调」或带 ``ingest_line`` 的写入器（:class:`RunRecordWriter`）。
     """
     on_line = getattr(sink, "ingest_line", None)
     if not callable(on_line):

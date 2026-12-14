@@ -446,10 +446,17 @@ def _resolve_run_file(project_root, run_id: str) -> Path:
     其它越界字符一律视为不存在——返回 runs 目录内的固定哨兵路径（不会命中
     任何产物文件），调用方既有的 ``exists()`` 缺失分支按「run 不存在」处理，
     与 archive 回退双缺失时返回不存在路径的既有行为一致。
+
+    集成验证轮次会话（run_id 形如 ``iv-<spec>-<round>``）的事件流不在 runs 目录
+    ——放在 runs 顶层会被 liveness 启动补写、归档清理与 run 列表当成一条在飞 run
+    ——按前缀解析到轮次目录 ``.fenix/iv/<spec>/round-<n>.run.jsonl``：运行记录
+    控件（REST 尾读 / 提示词 / 增量读）对轮次会话与普通 run 同一套读路径。
     """
     proot = Path(project_root)
     if not isinstance(run_id, str) or not _RUN_ID_RE.match(run_id):
         return proot / ".fenix" / "runs" / ".invalid-run-id"
+    if run_id.startswith(_ROUND_RUN_PREFIX):
+        return _resolve_round_run_file(proot, run_id)
     live = proot / ".fenix" / "runs" / f"{run_id}.jsonl"
     if live.exists():
         return live
@@ -875,6 +882,26 @@ def _read_run_lines(path: Path, max_lines: int = 3) -> list:
 read_run_lines = _read_run_lines
 # 公开访问面（code-review item 2546f200e430）：timeline.py 跨组引用改用公开名
 # （不跨组消费下划线私有名），与私有实现同一函数对象单源绑定。
+# 集成验证轮次会话的 run_id 前缀（单源 core.iv_agent_stream.ROUND_RUN_PREFIX；
+# 字面量在此重复只为避免 data 层对车道模块的导入——守卫测试锁两侧同步）
+_ROUND_RUN_PREFIX = "iv-"
+
+
+def _resolve_round_run_file(proot: Path, run_id: str) -> Path:
+    """``iv-<spec>-<round>`` → ``.fenix/iv/<spec>/round-<n>.run.jsonl``。
+
+    形态非法时返回 runs 目录内的哨兵路径（与白名单拒绝同一「不存在」语义，
+    调用方的 exists() 缺失分支照常处理；不把非法 run_id 拼成任何可命中的路径）。
+    """
+    from core.iv_agent_stream import parse_round_run_id
+
+    try:
+        spec, round_no = parse_round_run_id(run_id)
+    except ValueError:
+        return proot / ".fenix" / "runs" / ".invalid-run-id"
+    return (proot / ".fenix" / "iv" / spec / f"round-{round_no}.run.jsonl")
+
+
 resolve_run_file = _resolve_run_file
 
 
@@ -1084,7 +1111,7 @@ def read_run_events_between(
     """
     if not isinstance(run_id, str) or not _RUN_ID_RE.match(run_id):
         return None
-    run_file = Path(project_root) / ".fenix" / "runs" / f"{run_id}.jsonl"
+    run_file = _resolve_run_file(project_root, run_id)
     try:
         with run_file.open("rb") as f:
             f.seek(0, 2)

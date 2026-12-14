@@ -157,6 +157,11 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
             "gate": bool(view.get("gate")),
             "scenario_source": str(view.get("scenario_source") or ""),
             "reason": str(view.get("reason") or ""),
+            # 轮次会话的 run 记录（用户指令 2026-12-14「用『查看运行记录』控件显示
+            # agent 过程」）：run_id 交给前端复用运行记录控件；harness 同步下发
+            # （品牌投影 HarnessBrandProvider 与普通 run 节点同口径）
+            "run_id": iv_mod.round_run_id(str(spec_name), int(view.get("round") or 0)),
+            "harness": "claude",
         }
         # 失败于场景 N 注记（spec「多轮并列」失败节点形态）：首个 fail 判词
         # 的场景序号；无判词（infra 失败等）省略字段

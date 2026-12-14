@@ -516,6 +516,10 @@ def merged_round_view(project_root, spec: str, round_no: int) -> "dict | None":
     # phase 缺省回填（旧台账无 phase 字段）：running 视为 agent（场景执行），
     # 其余按 status 对应初值——前端 phase 文案不因旧数据空转
     record.setdefault("phase", "agent" if record.get("status") == ROUND_RUNNING else "queued")
+    # 轮次会话 run 记录的句柄：时间轴轮次视图/弹窗据此复用「查看运行记录」控件
+    if record.get("round"):
+        record["run_id"] = round_run_id(str(record.get("spec") or ""), int(record["round"]))
+        record["run_harness"] = "claude"
     live = read_progress_lines(project_root, spec, round_no)
     if live:
         # 判词状态变体归一（item 726bb534df71）：passed/failed 等变体统一为
@@ -1166,6 +1170,27 @@ def adopt_verdicts(project_root, spec: str, round_no: int) -> "tuple[str, list]"
     return status, verdicts
 
 
+# ── 轮次会话的 run 记录（运行记录控件复用面）────────────────────────────
+#
+# 轮次 agent 会话的事件流以标准 run 记录落盘（run_id = iv-<spec>-<round>），时间轴
+# 轮次节点把 run_id 下发给前端，「查看运行记录」控件零改动复用。单源在
+# core.iv_agent_stream；此处再导出供时间轴数据层与测试按车道模块取用。
+
+
+def round_run_id(spec: str, round_no: int) -> str:
+    """轮次会话的 run_id：``iv-<spec>-<round>``。"""
+    from core.iv_agent_stream import round_run_id as _impl
+
+    return _impl(spec, round_no)
+
+
+def round_run_path(project_root, spec: str, round_no: int):
+    """轮次会话事件流文件路径（不在 .fenix/runs 顶层，见 iv_agent_stream 模块说明）。"""
+    from core.iv_agent_stream import round_run_path as _impl
+
+    return _impl(project_root, spec, round_no)
+
+
 # ── 判词接收时刻（verdict_received_at）─────────────────────────────────
 
 # 看门狗轮询间隔：接收时刻是观测字段，5s 粒度足够还原逐场景耗时
@@ -1753,18 +1778,19 @@ class IntegrationVerifyLane:
         )
         from core.agent_runner.harness.protocol import SpawnRequest
         from core.iv_agent_stream import (
-            AgentActivityWriter,
-            agent_activity_path,
+            RunRecordWriter,
+            round_run_id,
+            round_run_path,
             tee_popen_factory,
         )
 
-        # agent 过程采集（2026-12-14 用户指令「Agent 思考的过程能否也显示出来」）：
-        # 会话改走 harness 事件流（stream-json），叙述 / 思考块 / 工具调用与
-        # 返回摘要经进程替身边读边落到 round-<n>.agent.jsonl，dashboard 旁路
-        # 轮询展示。不增加 agent 的任何工具调用；采集故障不外溢到轮次。
-        activity = AgentActivityWriter(
-            agent_activity_path(self.project_root, spec, round_no))
-        activity.append([("start", "agent 会话已启动")])
+        # agent 过程（2026-12-14 用户指令「显示思考过程……用『查看运行记录』控件」）：
+        # 会话改走 harness 事件流（stream-json），CLI 原样输出的 canon 事件逐行落到
+        # 轮次目录下的标准 run 记录（run_id = iv-<spec>-<round>），dashboard 的
+        # 「查看运行记录」控件与其 SSE 增量订阅零改动复用。不增加 agent 的任何
+        # 工具调用；采集故障不外溢到轮次。
+        record = RunRecordWriter(round_run_path(self.project_root, spec, round_no),
+                                 prompt=prompt)
 
         try:
             outcome = run_one_shot(
@@ -1779,24 +1805,24 @@ class IntegrationVerifyLane:
                     timeout=self.round_timeout,
                 ),
                 timeout=self.round_timeout,
-                popen=tee_popen_factory(activity.ingest_line),
+                popen=tee_popen_factory(record),
                 # 进程句柄登记（on_spawn 锚，architecture autodraft 先例同
                 # 款）：用户终止/超时路径经 _do_stop 对会话进程组收割
                 on_spawn=lambda proc: self._register_proc(spec, round_no, proc),
             )
         except OneShotCommunicateError as e:
-            activity.append([("error", "agent 会话通信失败")])
+            record.finish("error", error=f"agent 会话通信失败: {e.original}")
             self._log("error", f"集成验证轮 agent 通信失败 '{spec}' #{round_no}: {e.original}")
             return "error"
         except Exception as e:  # noqa: BLE001 — CLI 不存在等 spawn 失败
-            activity.append([("error", f"agent 会话调用失败: {type(e).__name__}")])
+            record.finish("error", error=f"agent 会话调用失败: {type(e).__name__}: {e}")
             self._log("error", f"集成验证轮 agent 调用失败 '{spec}' #{round_no}: {type(e).__name__}: {e}")
             return "error"
         if outcome.timed_out:
-            activity.append([("error", "agent 会话超时，已终止")])
+            record.finish("interrupted", reason="agent 会话超时，已终止")
             return "timeout"
         if outcome.returncode != 0:
-            activity.append([("error", f"agent 会话以退出码 {outcome.returncode} 结束")])
+            record.finish("error", error=f"agent 会话以退出码 {outcome.returncode} 结束")
             self._log("warning", (
                 f"集成验证轮 agent 非零退出 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode}) stderr 摘要: "
@@ -1809,7 +1835,7 @@ class IntegrationVerifyLane:
         # 判词一律 fail-closed 判失败（item 882ccf57203d），不在此重复校验
         live = read_progress_lines(self.project_root, spec, round_no)
         if not live and _parse_round_result(self.project_root, spec, round_no) is None:
-            activity.append([("error", "会话未留下任何场景判词，按会话失败处理")])
+            record.finish("error", error="会话未留下任何场景判词，按会话失败处理")
             self._log("warning", (
                 f"集成验证轮 agent 零判词零结果 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode})：无任何场景执行留痕，按会话失败处理"
