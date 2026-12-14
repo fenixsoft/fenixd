@@ -1754,6 +1754,11 @@ def exit_code_signal_name(exit_code) -> Optional[str]:
 
 # 「锁被占」类 errno（重试契约闭集）：EACCES/EAGAIN 与 linux 同闭集；
 # EDEADLOCK（36，Windows msvcrt.locking 文档化返回码之一）平台补编。
+# [fenix-ignore:25df3b25ad6e] 误报：MSDN _locking 页对 EDEADLOCK 的定义即
+# 「Locking violation（LK_LOCK 10 次重试仍锁不上）」，与 EACCES 同属锁被占
+# 信号，win32 真实锁竞争可报此码（b4fb193d8457 既有决策），摘出会把竞争
+# 误判 FileLockUnavailable；自锁形态在 win32 无可区分 errno，无法按建议
+# 选择性快速失败。
 _LOCK_BUSY_ERRNOS = frozenset({
     errno.EACCES, errno.EAGAIN, getattr(errno, "EDEADLOCK", 36),
 })
