@@ -797,8 +797,9 @@ class TestContainerProjectMode:
     @staticmethod
     def _fake_run(monkeypatch, calls, returncode=0):
         # create（pal.spawn_detached 独立进程组形态，item 32b1185b2731）与
-        # destroy/收尸（仍是 subprocess.run）分别打桩——spawn 缝打 pal 门面
-        # （后端实现注入 api 模块命名空间，monkeypatch 作用域内替换并恢复）
+        # destroy/收尸/prune/banner（item 2dcd2c494ecd 起统一走 _cli_run_locked_safe
+        # 的 spawn 缝）分别打桩——spawn 缝打 pal 门面（后端实现注入 api 模块
+        # 命名空间，monkeypatch 作用域内替换并恢复）；run 缝仅余探测面 --json
         def fake_spawn(argv, cwd=None, env=None, *, new_session=True, **kw):
             calls.append(list(argv))
             return _PopenCompleted(returncode)
@@ -963,13 +964,14 @@ class TestOrphanPruneWiring:
                             "_prune_orphans_async", _ORIG_PRUNE)
         seen = []
 
-        def fake_run(argv, cwd=None, capture_output=True, timeout=None,
-                     check=False):
+        def fake_run(argv, cwd=None, timeout=None, caller=None):
+            # 替身缝随 item 2dcd2c494ecd 收敛：prune 已改走 _cli_run_locked_safe
+            # 单点（pal.spawn_detached 进程组形态），打桩须打该缝而非 subprocess.run
             seen.append((list(argv), cwd, timeout))
             return subprocess.CompletedProcess(
                 argv, 0, stdout=b'{"projects_removed": []}', stderr=b"")
 
-        monkeypatch.setattr(iv.subprocess, "run", fake_run)
+        monkeypatch.setattr(iv, "_cli_run_locked_safe", fake_run)
         lane._prune_orphans_async()
         _join_prune_thread()
         assert seen, "prune 线程未执行 CLI"
@@ -997,7 +999,7 @@ class TestOrphanPruneWiring:
         def boom(*args, **kwargs):
             raise subprocess.TimeoutExpired(cmd="prune", timeout=600)
 
-        monkeypatch.setattr(iv.subprocess, "run", boom)
+        monkeypatch.setattr(iv, "_cli_run_locked_safe", boom)
         lane._prune_orphans_async()
         _join_prune_thread()
         assert any(lv == "warning" and "prune" in msg for lv, msg in logs)
@@ -1267,7 +1269,9 @@ class TestRoundBanner:
     def test_banner_is_shown_between_create_and_session(self, tmp_path, monkeypatch):
         order, calls, fake_run, _spawn = self._lane_with_recorded_calls(
             tmp_path, subprocess.CompletedProcess([], 0, stdout=b"", stderr=b""))
-        monkeypatch.setattr(iv.subprocess, "run", fake_run)
+        # 替身缝随 item 2dcd2c494ecd 收敛：banner 已改走 _cli_run_locked_safe 单点
+        monkeypatch.setattr(iv, "_cli_run_locked_safe",
+                            lambda argv, **kw: fake_run(argv, **kw))
         lane, lane_calls = _make_lane(tmp_path, spawn_fn=_spawn)
         result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
         rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
@@ -1290,7 +1294,8 @@ class TestRoundBanner:
             root = tmp_path / f"case{index}"
             root.mkdir()
             order, calls, fake_run, _spawn = self._lane_with_recorded_calls(root, outcome)
-            monkeypatch.setattr(iv.subprocess, "run", fake_run)
+            monkeypatch.setattr(iv, "_cli_run_locked_safe",
+                                lambda argv, **kw: fake_run(argv, **kw))
             lane, lane_calls = _make_lane(root, spawn_fn=_spawn)
             result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
             rec = _wait_terminal(root, "demo-spec", result["round"])
