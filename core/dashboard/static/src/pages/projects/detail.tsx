@@ -1402,11 +1402,20 @@ export default function SpecDetailPage() {
       if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
       if (resp.ok) {
         message.success(intl.formatMessage({ id: 'projects.detail.iv.triggerOk' }));
-        const fresh = await getSpecDetail(name, spec);
-        // 迟到响应守卫：二次等待期间已切换 SPEC → 丢弃旧 SPEC 详情，
-        // 不经新闭包 applyDetail 写入新页 state
-        if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
-        applyDetailRef.current(fresh);
+        // 刷新与触发分开捕获（code-review item 44df63f0cd2c，对齐 handleClearInfo
+        // 898eb44cb047 先例）：轮次已受理成功，紧随其后的详情补拉失败不得落入外层
+        // catch 误报为「触发失败」诱导重复触发；降级 warning，等 5 秒延时补拉自愈
+        try {
+          const fresh = await getSpecDetail(name, spec);
+          // 迟到响应守卫：二次等待期间已切换 SPEC → 丢弃旧 SPEC 详情，
+          // 不经新闭包 applyDetail 写入新页 state
+          if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
+          applyDetailRef.current(fresh);
+        } catch (err) {
+          // 刷新失败提示同守卫：切换后的 warning 同样不该弹在新 SPEC 页面
+          if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
+          message.warning(intl.formatMessage({ id: 'projects.detail.iv.refreshFailed' }, { msg: err instanceof Error ? err.message : String(err) }));
+        }
         // 轮次台账落盘异步于受理响应（daemon 消费信号 → 开轮写 <n>.json），
         // 紧随其后的首轮刷新可能早于台账创建而看不到新轮节点；延时补一次
         ivRefreshTimerRef.current = window.setTimeout(() => {

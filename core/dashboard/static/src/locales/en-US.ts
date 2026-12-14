@@ -2439,6 +2439,7 @@ export const enOverrides: Record<string, string> = {
   'projects.detail.iv.triggerOk': 'Accepted: the daemon will start a new integration verify round',
   'projects.detail.iv.notInstalled': 'Workstation not installed (playgroup probe missed); no round started',
   'projects.detail.iv.triggerFailed': 'Trigger failed: {msg}',
+  'projects.detail.iv.refreshFailed': 'Accepted, but refreshing details failed: {msg}',
 
 };
 
