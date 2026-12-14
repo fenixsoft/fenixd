@@ -35,10 +35,6 @@
   kind: new
 - path: core/dashboard/static/tests/ivViewerKind.test.mjs
   kind: new
-- path: core/dashboard/static/tests/ivNodeActivityAndTriggerLabel.test.mjs
-  kind: modify
-- path: core/dashboard/static/tests/ivCreatingTextAndVncEntry.test.mjs
-  kind: modify
 - path: tests/test_integration_verify.py
   kind: modify
 - path: tests/test_dashboard_integration_verify.py
@@ -76,7 +72,7 @@
 
 - [ ] 2.1 `core/dashboard/static/src/services/dashboard.ts`：summary 端点类型新增 `flavor` / `viewer_kind` / `terminal_available` 字段，`triggerIntegrationVerify` 增加可选 `flavor` 查询参数，`IvTriggerResponse` 增加 `flavor_unavailable` / `flavor` 字段，`ConfigData` 增加 `iv?: { flavor?: string }`；轮次与时间轴节点类型增加 `flavor`
 - [ ] 2.2 `core/dashboard/static/src/pages/projects/detail.tsx`：详情页加载时拉取 `getPlaygroupSummary()`（失败/未安装按仅 `windows` 处理，不渲染选择器、触发路径保持既有未安装提示）；「发起集成验证」确认层增加「工位形态」选择——选项由纯函数 `core/dashboard/static/src/utils/ivFlavor.ts` 从 `capabilities` 推导（`windows` + `windows_ssh`→`windows-ssh`、`linux_ssh`→`linux-ssh`、`android`→`android`），缺省选中 `getConfig(name).iv.flavor`（不在可用选项内回退 `windows`）；仅一个可用形态时保持现 `Popconfirm` 路径与请求形态逐字节不变，多形态时以受控 `Modal` 承载 `Select`（不把 Select 塞进 `Popconfirm`——下拉在弹层外点击会收起确认层）；选择随触发请求 `flavor` 提交；响应 `flavor_unavailable` 时提示「该工位形态未就绪」且不发起轮次；新增 `core/dashboard/static/tests/ivFlavorSelector.test.mjs`（capability→形态映射、仅 windows → 不渲染、配置缺省选中、配置越界回退 `windows`）并沿仓内前端测试惯例可被 esbuild + node 直接执行
-- [ ] 2.3 `core/dashboard/static/src/pages/projects/components/IntegrationVerifyModal.tsx`、`IntegrationVerifyInline.tsx`、`SpecTimeline.tsx`：实况页签标题、入口卡文案、弹出窗口标题与节点 meta / 提示文案按 `viewer_kind` 与轮次 `flavor` 取 i18n 键（桌面实况 / 终端实况 / Android 画面；形态显示名；终端形态提示不含 VNC 字样），文案键映射纯函数落 `core/dashboard/static/src/utils/ivViewerKind.ts`；内嵌帧与弹出窗口继续使用 `ivViewerUrl` 地址单点（终端帧不依赖远端分辨率，沿既有兜底比例）；`VncLiveFrame` 复用前提以实现时 worktree 基线为准——存在 `core/dashboard/static/src/pages/projects/components/VncLiveFrame.tsx` 与 `core/dashboard/static/src/utils/vncFrame.ts` 则复用，缺失则以普通 iframe + 固定兜底比例实现终端帧（仍只经 `ivViewerUrl` 取址，不新造第二套地址拼装）；新增 `core/dashboard/static/tests/ivViewerKind.test.mjs`（文案键映射纯函数）并同步修改 `ivNodeActivityAndTriggerLabel.test.mjs` 与 `ivCreatingTextAndVncEntry.test.mjs` 的受影响断言；弹窗页脚「重新发起集成验证」与详情页头部共用同一形态选项 / 缺省推导（复用 `utils/ivFlavor.ts` 与受控确认层，单形态时保持现行为），选择随重发请求 `flavor` 提交
+- [ ] 2.3 `core/dashboard/static/src/pages/projects/components/IntegrationVerifyModal.tsx`、`IntegrationVerifyInline.tsx`、`SpecTimeline.tsx`：实况页签标题、入口卡文案、弹出窗口标题与节点 meta / 提示文案按 `viewer_kind` 与轮次 `flavor` 取 i18n 键（桌面实况 / 终端实况 / Android 画面；形态显示名；终端形态提示不含 VNC 字样），文案键映射纯函数落 `core/dashboard/static/src/utils/ivViewerKind.ts`；内嵌帧与弹出窗口继续使用 `ivViewerUrl` 地址单点（终端帧不依赖远端分辨率，沿既有兜底比例）；`VncLiveFrame` 复用前提以实现时 worktree 基线为准——存在 `core/dashboard/static/src/pages/projects/components/VncLiveFrame.tsx` 与 `core/dashboard/static/src/utils/vncFrame.ts` 则复用，缺失则以普通 iframe + 固定兜底比例实现终端帧（仍只经 `ivViewerUrl` 取址，不新造第二套地址拼装）；新增 `core/dashboard/static/tests/ivViewerKind.test.mjs`（文案键映射纯函数）；对分支上已入库且断言受本次改动影响的既有前端测试同步修正（以分支 HEAD 实际存在的测试文件为准，主树未入库的他人 WIP 测试文件不属本 SPEC 交付面）；弹窗页脚「重新发起集成验证」与详情页头部共用同一形态选项 / 缺省推导（复用 `utils/ivFlavor.ts` 与受控确认层，单形态时保持现行为），选择随重发请求 `flavor` 提交
 - [ ] 2.4 `core/dashboard/static/src/locales/zh-CN.ts` 与 `core/dashboard/static/src/locales/en-US.ts`：新增形态显示名、页签 / 入口卡 / 节点提示 / 未就绪提示的双语键，成对登记、无硬编码直出；遵守 `DESIGN.md`（静态渲染、配色 token 单源、字号阶、antd Select 既有用法）
 
 ## 3. 技能面、文档与知识页
