@@ -1455,10 +1455,18 @@ class DshAdapter:
                 f"claude"
             ) from e
         if dump.returncode != 0:
+            # 详情空白兜底（code-review item f62afe083f87）：与 --version
+            # 分支同款（item 922a5ac28c91）——两路输出均为空白字符时 strip
+            # 后为空串，文案呈「exit N：——按 dsh-bundle/README.md」断崖
+            # 拼接，排障者拿不到任何 CLI 侧现场——补占位说明，保持修复
+            # 指引可独立执行。
+            detail = (dump_stderr_text or dump_stdout_text or '').strip()[:500]
+            if not detail:
+                detail = "无 stderr/stdout 输出"
             raise HarnessHealthError(
                 f"dsh profile {self._config.profile!r} 不存在或无法组合"
                 f"（exit {dump.returncode}）："
-                f"{(dump_stderr_text or dump_stdout_text or '').strip()[:500]}"
+                f"{detail}"
                 f"——按 dsh-bundle/README.md 部署段创建 Bundle 挂载 profile，"
                 f"或将 agent.harness 改回 claude"
             )
