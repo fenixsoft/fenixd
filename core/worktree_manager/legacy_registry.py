@@ -874,6 +874,13 @@ class G2LegacyRegistryMixin:
             and not isinstance(ts, bool)
             and now - ts > LEGACY_GRACE_SECONDS
         ]
+        # expired 为空提前返回（code-review item 5072c900cd3b）：下方 STATE
+        # 快照仅供过期条目的冻结保全守卫消费，无过期条目即无消费者——daemon
+        # 生命周期内的常态（全部遗产仍在宽限期内）不再多做一次 STATE 读取与
+        # 解析；此时循环体不执行、返回值同为 []，与既有「无回收」语义一致
+        # （调用点 stale_sweep.cleanup_stale_worktrees 不消费返回值）。
+        if not expired:
+            return []
         # 冻结保全现场守卫的 STATE 快照（fix-fasttrack-freeze-branch-preservation
         # R3）：整轮至多解析一次，逐条复用同一快照（与 stale_sweep 清扫段的
         # state_entries 单次读取同口径）。
