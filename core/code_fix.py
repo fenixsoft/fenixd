@@ -126,6 +126,14 @@ REG_FORM_MAPPED = "mapped"
 DEFER_BUDGET_SECONDS = 90 * 60
 DEFER_RETRY_MAX = 6
 
+# 同步链自驱动深度护栏上限（code-review item aafde4a5f163）：无 executor 的
+# 同步回退分支（_dispatch → _run_batch → _resubmit → checkpoint 直调）构成
+# 每批约 4 层递归帧（executor 分支经线程池无此嵌套），超长链栈深随批数线性
+# 增长。200 批 ≈ 800 帧，为解释器默认递归上限（1000）留出底座调用链与瞬时
+# 帧（读进度/选批）余量；触顶即停止同步再投递并留痕，模块常量、不新增配置
+# 键（护栏语义无需按项目调节）。
+SYNC_RESUBMIT_DEPTH_MAX = 200
+
 # LLM 拒绝出口（2026-09-23）：产物行 skipped 且显式标注这些 skip_reason 的
 # 条目置台账终态 ignored（mark_ignored），不再跨链重修。其余 skipped（无标注
 # 缺省 / unfixable / needs_human）维持既有语义（open + 链内跳过，跨链可重试）
@@ -4899,6 +4907,9 @@ class CodeFixOrchestrator:
         # _artifact_missing_skipped: 已触发止损的指纹跳过集（选批排除消费）。
         self._artifact_missing_streaks = {}
         self._artifact_missing_skipped = set()
+        # 同步链自驱动深度计数（SYNC_RESUBMIT_DEPTH_MAX 护栏，仅 executor=None
+        # 的同步回退分支消费；随链逐层 +1、链结束逐帧 finally 回退清零）。
+        self._sync_resubmit_depth = 0
 
     # -- 基础 ------------------------------------------------------------
 
@@ -6355,7 +6366,26 @@ class CodeFixOrchestrator:
                     f"code-fix 自驱动再投递异常（链暂停，待下轮 full scan 兜底）: {exc}",
                 )
         else:
-            self.checkpoint()
+            # 同步回退（无 executor）：checkpoint → _dispatch → _run_batch →
+            # _resubmit 每批直调一层，栈深随批数线性增长，超长链可击穿解释器
+            # 递归上限——RecursionError 沿中间各帧上穿后被 checkpoint 的投递
+            # 兜底误标为 dispatch_error，与真实原因（栈耗尽）不符。深度护栏
+            # （code-review item aafde4a5f163，与上方 submit 被拒留痕同口径）：
+            # 触顶即停止同步再投递并留痕，链暂停，待下轮 full scan 兜底恢复；
+            # 计数随链结束逐帧 finally 回退，不影响下一链。
+            if self._sync_resubmit_depth >= SYNC_RESUBMIT_DEPTH_MAX:
+                self._log(
+                    "warning",
+                    "code-fix 同步链深度超限"
+                    f"（depth={self._sync_resubmit_depth} >= "
+                    f"{SYNC_RESUBMIT_DEPTH_MAX}，链暂停，待下轮 full scan 兜底）",
+                )
+                return
+            self._sync_resubmit_depth += 1
+            try:
+                self.checkpoint()
+            finally:
+                self._sync_resubmit_depth -= 1
 
     # -- 批 worker（5.4/5.6/5.8）-------------------------------------------
 
