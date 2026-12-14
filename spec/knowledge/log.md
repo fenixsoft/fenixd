@@ -339,3 +339,4 @@
 ## [2026-12-14 18:26 UTC+8] fold | annotator-focus-guard-host-modal-focus-trap.md 折叠入库
 ## [2026-12-14 18:30 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboa
 ## [2026-12-14 18:38 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboard-dark-t
+## [2026-12-14 18:38 UTC+8] distill | add-iv-workstation-flavors 失败：claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tok
