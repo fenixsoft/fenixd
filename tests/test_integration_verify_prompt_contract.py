@@ -35,17 +35,25 @@ class TestWorkstationGuidanceRoutes:
     def test_file_delivery_goes_through_push(self):
         assert f"playgroup push {ENDPOINT} --local <宿主文件> --remote C:/<路径>" in _prompt()
 
-    def test_repo_content_is_archived_then_pushed(self):
+    def test_repo_content_is_archived_then_pushed_and_extracted_visibly(self):
+        """round 37 实证：轮次前 65% 的时间 VNC 上什么都没有——解压这类工位侧实质步骤
+        也要进可见窗口，而不是留在 exec 后台。"""
         p = _prompt()
-        assert "git archive" in p and "tar -xf" in p
+        assert "git archive" in p
+        assert "工位侧的解压写进脚本经 run-visible 执行" in p
 
     def test_python_runtime_goes_through_kit(self):
         p = _prompt()
-        assert f"playgroup kit install {ENDPOINT}" in p
+        assert f"playgroup kit install {ENDPOINT} --visible" in p
+        assert "安装过程显示在桌面可见窗口里" in p
         assert "C:/playgroup/py/python.exe" in p
 
-    def test_desktop_visible_steps_go_through_run_visible(self):
-        assert f"playgroup run-visible {ENDPOINT} --script <宿主 .ps1>" in _prompt()
+    def test_desktop_visible_steps_go_through_run_visible_and_stay(self):
+        """`--keep`：工位用后即毁，窗口留到轮次结束，观察者看得到每一步的输出。"""
+        p = _prompt()
+        assert f"playgroup run-visible {ENDPOINT} --script <宿主 .ps1> --keep" in p
+        assert "`--keep` 让窗口留到轮次结束" in p
+        assert "观察者在 VNC 上只看得到这些窗口" in p
 
     def test_skill_is_loaded_before_operating(self):
         assert "先加载 fenix-playgroup skill" in _prompt()

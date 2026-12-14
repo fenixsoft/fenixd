@@ -1,6 +1,6 @@
 # Windows 工位（playgroup）使用指南
 
-> 最后更新：2026-12-11 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-14 ｜ 适用版本：≥ v0.2.30
 
 playgroup 是一个**可选独立安装**的 Windows 测试工位项目（独立仓库
 fenixd-playgroup）：它把容器化工位与物理机端点统一成一个 CLI 操作面
@@ -43,8 +43,8 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 | `exec <端点> -- <命令>` | SSH/PowerShell 文本通道（无截图） | `python3 -m playgroup exec win11 -- hostname` |
 | `drive <端点> -- <工具> [k=v ...]` | MCP over SSH 结构化通道（桌面状态、点击等） | `python3 -m playgroup drive win11 -- get_desktop_state` |
 | `push <端点> --local <宿主文件> --remote <路径>` | 文件投递（SFTP + sha256 校验） | `python3 -m playgroup push win11 --local ./repo.tar --remote C:/iv/repo.tar` |
-| `kit install <端点>` | 工位 Python 运行时幂等离线安装（Python embeddable + pytest 等） | `python3 -m playgroup kit install win11`（之后用 `C:/playgroup/py/python.exe`） |
-| `run-visible <端点> --script <宿主 .ps1>` | 工位桌面可见窗口执行脚本，同步返回输出与退出码 | `python3 -m playgroup run-visible win11 --script ./step.ps1` |
+| `kit install <端点> [--visible]` | 工位 Python 运行时幂等离线安装（Python embeddable + pytest 等）；`--visible` 让安装过程进桌面可见窗口 | `python3 -m playgroup kit install win11 --visible`（之后用 `C:/playgroup/py/python.exe`） |
+| `run-visible <端点> --script <宿主 .ps1> [--keep]` | 工位桌面可见窗口执行脚本，同步返回输出与退出码；`--keep` 让窗口留到工位销毁（一次性工位） | `python3 -m playgroup run-visible win11 --script ./step.ps1 --keep` |
 
 `push` / `kit` / `run-visible` 需要较新版本的 fenixd-playgroup；旧版本上这些命令
 不存在时，agent 的脚本改经 `exec` 同步执行（输出重定向到工位文件后读回），投递

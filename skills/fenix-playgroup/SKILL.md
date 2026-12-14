@@ -45,9 +45,11 @@ python3 -m playgroup push win11 --local ./repo.tar --remote C:/iv/repo.tar
 
 # 工位 Python 运行时（幂等离线安装：Python embeddable + pytest 等）：kit install <端点>
 python3 -m playgroup kit install win11                # 之后用 C:/playgroup/py/python.exe
+python3 -m playgroup kit install win11 --visible      # 安装过程进桌面可见窗口（窗口保留）
 
 # 桌面可见执行（交互会话里弹窗运行脚本，同步返回输出与退出码）：
 python3 -m playgroup run-visible win11 --script ./step.ps1
+python3 -m playgroup run-visible win11 --script ./step.ps1 --keep   # 窗口留到工位销毁（一次性工位）
 ```
 
 - **`--dump-dir` 留痕纪律**：需要事后核查原始 MCP 请求/响应时显式加
@@ -66,7 +68,7 @@ python3 -m playgroup run-visible win11 --script ./step.ps1
 - 操作留痕自动写入 `~/.fenix-playgroup/logs/<endpoint>.jsonl`（dashboard
   playgroup 面板的时间线数据源），无需手动记录。
 
-## 已知坑与标准姿势（真机实测，2026-12-11）
+## 已知坑与标准姿势（真机实测，2026-12-11 / 12-14）
 
 - **`--timeout` 必须放在端点名之前**：exec/drive 的 argparse 用 REMAINDER，
   端点名之后的参数整体透传给 ssh（`unknown option: --timeout`）。
@@ -77,9 +79,16 @@ python3 -m playgroup run-visible win11 --script ./step.ps1
 - **SSH 里起的进程在 Session 0，桌面/VNC 上看不到**；SSH 会话结束还会连带杀掉
   其中起的子进程。需要观察者可见的窗口只用 `run-visible`（经计划任务落到交互
   会话）。
+- **观察者只看得到 run-visible 的窗口**：探测、push、exec 都是后台操作，VNC 上
+  不显示。一次性工位上，工位侧的实质步骤（解压、安装、冒烟、测试）都写成脚本经
+  `run-visible … --keep` 执行，窗口留到工位销毁。
 - **等待要同步、有上限**：单步在 `--timeout` 内返回；MUST NOT `-Wait`、后台
   轮询或无上限等待。
 - **中文/UTF-8 输出**：先 `$env:PYTHONUTF8='1'`（否则中文 stdout 走 cp1252 报错）。
+- **run-visible 脚本里不要设 `$ErrorActionPreference = 'Stop'`**：包装脚本会把
+  全部输出流合并落盘，PS 5.1 下原生命令写 stderr 会被当成终止错误（kit 安装脚本
+  真机踩过：pip 的一条 WARNING 把安装打断）。确需 Stop 时，把会写 stderr 的原生
+  命令放进子进程：`powershell -NoProfile -ExecutionPolicy Bypass -File <脚本>`。
 - **传输保真**：用 `push`（自带 sha256 校验）；push 可用时 MUST NOT 自建 HTTP
   服务投递或经 exec 内联传文件内容。
 
