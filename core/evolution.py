@@ -262,7 +262,11 @@ def _parse_items_text(text: str) -> Dict[str, dict]:
             continue
         try:
             rec = json.loads(line)
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, RecursionError) as e:
+            # RecursionError 同族防线（code-review item e19e8effc26f，先例
+            # hook_engine/integration_verify）：深嵌套手编行 json.loads 抛
+            # RecursionError（RuntimeError 系、非 JSONDecodeError 子类），
+            # 漏捕令单行冲出逐行循环、整个读取失败，违背「坏行跳过」读侧契约
             _logger.warning("evolution: items.jsonl 第 %s 行 JSON 损坏已跳过: %s", lineno, e)
             continue
         if not isinstance(rec, dict) or not isinstance(rec.get("id"), str):
@@ -475,7 +479,10 @@ def read_watermarks(project_root) -> Dict[str, dict]:
         # items.jsonl/todo.md 同口径，code-review 365a1932a94c，item
         # 649eda334961）
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, RecursionError):
+        # RecursionError：深嵌套损坏 state.json 与 JSON 语法坏同口径按空水位
+        # 容错返回（code-review item e19e8effc26f，与同族先例 hook_engine/
+        # integration_verify 对齐），漏捕会掀翻 scan_ready_projects 整轮扫描
         return {}
     return _normalize_watermarks(data)
 
@@ -522,7 +529,9 @@ def advance_watermark(project_root, project: str, snapshot_at: str, run_id: str)
                 # 下方容错分支——UnicodeDecodeError 非 OSError、不在捕获列表
                 # 内（与 365a1932a94c 同口径，code-review item 649eda334961）
                 loaded = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            except json.JSONDecodeError as e:
+            except (json.JSONDecodeError, RecursionError) as e:
+                # RecursionError（深嵌套损坏）与 JSON 语法坏同口径：WARNING
+                # 留痕后放弃本次推进（code-review item e19e8effc26f）
                 # code-review item f207dbabe2ed：JSON 损坏不能静默当空水位——
                 # 同下方 OSError 分支口径，空水位容错推进会把只含本项目的
                 # current 整体写回，抹掉其他项目的水位（正是 d580a40d6824 要
@@ -3492,6 +3501,12 @@ def read_contract(path, lenient: bool = False) -> Dict[str, Any]:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise ContractError(f"产物 JSON 不可解析: {e}") from e
+    except RecursionError as e:
+        # 深嵌套产物（低信 agent 产出）json.loads 抛 RecursionError，非
+        # JSONDecodeError 子类，裸穿透会以裸异常而非 ContractError 判轮
+        # 失败（code-review item e19e8effc26f，与 hook_engine/
+        # integration_verify 同族先例对齐）
+        raise ContractError(f"产物 JSON 不可解析（深嵌套超限）: {e}") from e
     if not isinstance(data, dict):
         raise ContractError("产物顶层不是对象")
     items = data.get("items")

@@ -2627,7 +2627,9 @@ def _backup_knowledge_tracked(proot: Path, paths: list) -> tuple:
 
     Returns:
         ``(备份目录 Path, 备份成功的相对路径列表)``；无任何文件成功备份时
-        不建目录，首项为 None。
+        第二项为空列表。首个 ``is_file`` 命中的候选即创建目录树，其后
+        ``copy2`` 失败不撤销已建目录（code-review 7eb16f5499d4：首项此时
+        非 None），调用方以第二项判备份有无成功。
     """
     backup_dir = None
     backed = []
@@ -3954,14 +3956,12 @@ class DistillManager:
             # 基线快照（祖先折叠条目就地展开，code-review 86d88801917e）：本
             # 快照供 _commit_output 基线甄别与折叠失败回滚，首蒸场景快照含
             # 祖先折叠条目时事后展开会把折叠产出误充基线，与 run_baseline
-            # 同根因同口径
-            status_before = _knowledge_baseline_snapshot(proot)
-            # 折叠 run 越界写面对账快照（code-review 8eee244da029，与
-            # _run_batch_core 主蒸馏轮同口径）：折叠前置段 run 经同一
-            # _spawn_and_wait（同 bypassPermissions 权限）直跑主树，spawn 前
-            # 取基线快照，成功与回滚两条收尾路径各调 _audit_stray_writes
-            # 对账留痕（只告警不回滚，防吞用户未提交改动）——条目内容提示注入
-            # 后越界改写主树其他路径不得零 WARNING 静默。与 _discard_output /
+            # 同根因同口径。同一份快照兼供折叠 run 越界写面对账（code-review
+            # 8eee244da029，与 _run_batch_core 主蒸馏轮同口径）：折叠前置段
+            # run 经同一 _spawn_and_wait（同 bypassPermissions 权限）直跑主树，
+            # 成功与回滚两条收尾路径各调 _audit_stray_writes 对账留痕（只告警
+            # 不回滚，防吞用户未提交改动）——条目内容提示注入后越界改写主树
+            # 其他路径不得零 WARNING 静默。与 _discard_output /
             # _commit_output 同源取 _knowledge_baseline_snapshot（code-review
             # d9c8e020bf0f）：原始快照的折叠条目（如 run 前已存在的 "?? spec/"）
             # 与 after 侧同形折叠串在差集里互相抵消，折叠子树内 run 期间新增的
@@ -3970,7 +3970,12 @@ class DistillManager:
             # _audit_stray_writes 的折叠展开分支枚举到文件粒度，knowledge 写面
             # 经 KNOWLEDGE_DIR 前缀豁免过滤不引入误报。快照不可用（None）时
             # _audit_stray_writes 按「before None 跳过对账」既有口径收口。
-            spawn_status_before = _knowledge_baseline_snapshot(proot)
+            # 甄别与对账复用同一份快照（code-review ae5e0a2aba8c）：spawn 前
+            # 两行之间无盘面写操作，两次快照恒等，无须逐条目双倍消耗 git
+            # 子进程；快照集合下游只读消费（_commit_output / _discard_output
+            # 经 _expand_knowledge_surface 重建集合，_audit_stray_writes 只做
+            # 差集），复用同一对象不引入共享可变状态。
+            status_before = _knowledge_baseline_snapshot(proot)
             # add-distill-run-work-summary：折叠子 run stdout 不进总结
             # （design Non-Goal，folded 计数语义不变），第三位丢弃
             ok, err, _fold_stdout = self._spawn_and_wait(
@@ -4029,12 +4034,12 @@ class DistillManager:
                             name,
                             commit or "无变更",
                         )
-                        _audit_stray_writes(proot, spawn_status_before, name)
+                        _audit_stray_writes(proot, status_before, name)
                         continue
                     err = "校验通过但自动提交失败"
             reason = err or "；".join(new_violations[:3])
             self._rollback_failed_fold(proot, status_before, name, snapshot, origin_rel)
-            _audit_stray_writes(proot, spawn_status_before, name)
+            _audit_stray_writes(proot, status_before, name)
             append_knowledge_log(
                 proot, "fold", f"{name} 折叠失败滞留：{_log_subject_safe(reason, 120)}"
             )

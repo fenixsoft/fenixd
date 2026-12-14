@@ -88,6 +88,34 @@ def _archive_dir_entries(archive_root: Path) -> tuple:
 # ── SPEC 文档读取（proposal.md / design.md，add-spec-doc-buttons） ──
 
 
+def _spec_dir_symlink_escape(d: Path, project_root) -> bool:
+    """SPEC 目录条目（活跃/归档根的单组件直接子项）是否为指外符号链接。
+
+    code-review item 2a4c099f552a：resolve_spec_dir 的候选均为 changes/
+    archive 根的直接子项——条目为真实目录时其 resolve() 即
+    ``resolve(根)/name``（name 过 _SPEC_NAME_RE 或来自 iterdir，恒为单
+    组件，无 ``..``/``/``），天然落在根内，无需比对（热路径 /api/specs
+    每 spec 一次本判定，零额外 resolve 开销，口径同模块头归档 memo 的
+    性能纪律）；唯一越界通道是条目本身被符号链接替换——此时文件级越界
+    校验（get_spec_doc：``target vs spec_dir.resolve()``）因两侧同被
+    resolve 到根外而恒通过，白名单文档名可从仓库外读回。故仅对符号链接
+    条目做 resolve 后越界比对（根同侧 resolve，``spec/`` 树整体合法搬迁
+    为符号链接的形态不误伤）；探测/resolve 失败按越界 fail-closed（调用
+    方降级形态即既有「无命中」口径，同 item 986e87b0f182 的读侧纪律）。
+    """
+    try:
+        if not d.is_symlink():
+            return False
+        rd = d.resolve()
+        roots = (
+            (Path(project_root) / "spec" / "changes").resolve(),
+            (Path(project_root) / "spec" / "archive").resolve(),
+        )
+    except (OSError, ValueError, RuntimeError):
+        return True
+    return not any(rd.is_relative_to(r) for r in roots)
+
+
 def resolve_spec_dir(project_root, spec) -> Path | None:
     """解析 SPEC 目录：活跃优先，归档回退（fix-archived-spec-doc-readback D1）。
 
@@ -101,7 +129,9 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
        spec 名下取用走 _latest_candidate：**全等目录名（剥日期前缀后与
        spec 全等）优先**，同层 ``sorted()[-1]`` 兜底（字典序最大 = 日期
        最新/后缀最大）
-    4. 无命中 → None
+    4. 无命中 → None；活跃/归档条目本身为指外符号链接时同样按无命中降级
+       （_spec_dir_symlink_escape，item 2a4c099f552a：目录自身被符号链接
+       替换到根外时文件级越界校验恒通过，读侧在解析源头收口）
 
     与 evolution.resolve_accepted_spec_dir 的取舍差异（code-review item
     ff739784add1）：归档下软删除墓碑目录（``archive/<spec>`` 全等形态）与
@@ -121,7 +151,7 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
         return None
     active = Path(project_root) / "spec" / "changes" / spec
     try:
-        if active.is_dir():
+        if active.is_dir() and not _spec_dir_symlink_escape(active, project_root):
             return active
     except OSError:
         # 入口探测 OSError 守卫（item 986e87b0f182）：pathlib 的 is_dir/exists
@@ -161,7 +191,12 @@ def resolve_spec_dir(project_root, spec) -> Path | None:
         return None
     # exact 优先 + sorted 兜底的取用单源 _latest_candidate（全等目录名优先
     # 的归属歧义理由见其 docstring）
-    return _latest_candidate(pairs, extra)
+    winner = _latest_candidate(pairs, extra)
+    if _spec_dir_symlink_escape(winner, project_root):
+        # 胜出条目为指外符号链接：按无命中降级（fail-closed，不回退次优
+        # 候选），item 2a4c099f552a。
+        return None
+    return winner
 
 
 # ── SPEC 中文标题读取（add-spec-chinese-title D2/D3） ──────────────
@@ -453,7 +488,10 @@ def get_spec_doc(project_root, spec: str, doc: str) -> dict:
         target = (spec_dir / f"{doc}.md").resolve()
     # 防御性校验：解析后必须仍位于该 SPEC 目录内（活跃/归档回退同样生效），
     # 杜绝任何 `..` 拼接越界。spec 名已过白名单，此处触发只可能是目录内容
-    # 被符号链接替换等越界形态（非名字非法），故用 SpecDocPathEscape 单列
+    # 被符号链接替换等越界形态（非名字非法），故用 SpecDocPathEscape 单列；
+    # 目录自身被符号链接替换到根外的窗口（此处两侧同被 resolve、恒通过）
+    # 由 resolve_spec_dir 源头的 _spec_dir_symlink_escape 收口
+    # （item 2a4c099f552a）
     if not target.is_relative_to(spec_dir.resolve()):
         raise SpecDocPathEscape(f"{spec}: 解析后文档路径越出 SPEC 目录")
     if not target.is_file():

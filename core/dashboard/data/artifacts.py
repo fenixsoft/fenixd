@@ -70,7 +70,9 @@ def parse_report(project_root, spec_name) -> dict:
         data.pop("exists", None)
         data.pop("error", None)
         return {"exists": True, **data}
-    except (json.JSONDecodeError, OSError, TypeError, UnicodeDecodeError):
+    # RecursionError 非 ValueError 子类：超深嵌套产物 JSON 会使 loads 递归
+    # 爆栈直穿本兜底（同目录 quality_gates.py 同款口径，item 8ad1caf46b38）
+    except (json.JSONDecodeError, OSError, TypeError, UnicodeDecodeError, RecursionError):
         return {"exists": True, "error": "corrupt"}
 
 
@@ -138,7 +140,9 @@ def parse_run_result_scenarios(project_root, spec_name) -> list:
                     # 字面量 "None" 键，避免与缺 ID 的场景条目互相误配
                     and (sid := s.get("id") or s.get("scenario_id"))
                 }
-        except (json.JSONDecodeError, OSError, AttributeError, UnicodeDecodeError):
+        # RecursionError 非 ValueError 子类：超深嵌套 test_scenarios.json 会使
+        # loads 递归爆栈直穿本兜底（同目录 quality_gates.py 同款口径）
+        except (json.JSONDecodeError, OSError, AttributeError, UnicodeDecodeError, RecursionError):
             kind_by_id = {}
         if kind_by_id:
             for sc in out:
@@ -270,7 +274,9 @@ def _load_run_result(project_root, spec_name) -> dict | None:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, TypeError, UnicodeDecodeError):
+        # RecursionError 非 ValueError 子类：超深嵌套 run-result JSON 会使
+        # loads 递归爆栈直穿本兜底（同目录 quality_gates.py 同款口径）
+        except (json.JSONDecodeError, OSError, TypeError, UnicodeDecodeError, RecursionError):
             continue
         if not isinstance(data, dict):
             continue

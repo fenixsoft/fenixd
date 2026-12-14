@@ -219,6 +219,8 @@ def read_code_fix_request_result(project_root) -> dict:
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
+        # RecursionError：超深嵌套 JSON 非 JSONDecodeError 子类（对齐单源
+        # core.code_review.read_request_result 四元组口径，code-review dfd880a5fb27）
         return dict(_REQUEST_RESULT_DEFAULT)
     return data if isinstance(data, dict) else dict(_REQUEST_RESULT_DEFAULT)

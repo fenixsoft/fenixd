@@ -490,7 +490,16 @@ def _read_yaml_dict(path: Path, err_prefix: str = "读取现有配置失败") ->
 
     新增 yaml 读取点一律经本助手委托，不再扩大复制面。
     """
-    if not path.exists():
+    # 入口探测容错（code-review item a6c5c098c15c，与 spec_archive.py 归档
+    # 入口/冲突预检同族口径）：pathlib exists() 仅吞 ENOENT/ENOTDIR，
+    # EACCES/EIO（父目录权限收紧、挂载抖动）上抛会穿出本助手，破坏五个
+    # yaml 写入/读取调用方「以返回 tuple 报错、不裸抛异常」契约——按下方
+    # open 失败同形态走 err 路径，单点覆盖 write_config 系全部调用方。
+    try:
+        path_present = path.exists()
+    except OSError as e:
+        return None, f"{err_prefix}: {e}"
+    if not path_present:
         return {}, None
     try:
         with path.open("r", encoding="utf-8") as f:
@@ -1196,7 +1205,16 @@ def read_config(scope_root, scope: str = "project") -> dict:
     result["path"] = str(config_path)
     if scope == "user":
         result["sources"] = {k: "user" for k in _SOURCE_KEYS}
-    if not config_path.exists():
+    # 入口探测容错（code-review item a6c5c098c15c，与 spec_archive.py 归档
+    # 入口探测同族口径）：pathlib exists() 仅吞 ENOENT/ENOTDIR，EACCES/EIO
+    # 上抛会穿出「以 result.error 报错、不裸抛」形态成 500——按下方解析失败
+    # 同款 error + return result 形态降级。
+    try:
+        path_present = config_path.exists()
+    except OSError as e:
+        result["error"] = f"配置文件探测失败: {e}"
+        return result
+    if not path_present:
         return result
     result["raw_exists"] = True
     try:
@@ -1220,7 +1238,14 @@ def read_config(scope_root, scope: str = "project") -> dict:
     # （code-review item 69e746b3264d：原行仅列举早期四键，与实际几十键范围严重滞后）
     # [fenix-ignore:6032b09cf68a] apikey 掩码需配对写侧 mask-keep，而 llm 为整段替换写入且生效视图跨 user/project 作用域（哨兵落盘毁配置或跨作用域复制密钥），属成面改动不实施
     if isinstance(raw.get("llm"), dict):
-        result["llm"] = raw["llm"]
+        # code-review item b4008c58cd98：llm 段回显对齐 hooks 段（ec08034071b4）
+        # 同款 JSON 安全过滤——写侧 _validate_llm 不校验段内未知键，HTTP JSON
+        # 可直传 Infinity/NaN、手工 YAML 可写 .inf/.nan，原样透传会令
+        # _json(allow_nan=False) 序列化抛 ValueError、该作用域设置读接口持续
+        # 500；透传前剪除非有限浮点等不可序列化毒值，其余结构原样保留。
+        # _json_safe_hooks_value 系 hooks 助手复用为通用配置安全过滤（逻辑与
+        # 段名无关）；上方 [fenix-ignore:6032b09cf68a] 的 apikey 掩码取舍不变。
+        result["llm"] = _json_safe_hooks_value(raw["llm"])
     # agents 段提取单源（code-review item 064990ee9f00）：与
     # read_effective_config 共用 _echo_agents_view，杜绝逐键手工镜像漂移。
     # 分档边界：verify/agents 两段已单源收编；gates/archive/knowledge/agent/
@@ -1390,14 +1415,24 @@ def read_effective_config(project_root) -> dict:
     # 实际解析路径覆写（fix-windows-service-userprofile 3.1）：与 read_config
     # 同口径，resolve_config 异常早退路径同样携带（形状一致）
     result["path"] = str(proj_path)
-    result["raw_exists"] = proj_path.exists()
+    # 入口探测容错（code-review item a6c5c098c15c，与 spec_archive.py 归档
+    # 入口探测同族口径）：pathlib exists() 仅吞 ENOENT/ENOTDIR，EACCES/EIO
+    # 上抛会穿出本函数成 500——探测失败按 False 降级并记 error（不阻断
+    # 合并视图，与下方解析失败同口径；error 非 None 的视图不写缓存）。
+    # 原 raw_exists 赋值与下方 sources 读取前置的两处重复探测收拢为一次。
+    try:
+        proj_present = proj_path.exists()
+    except OSError as e:
+        proj_present = False
+        result["error"] = f"配置文件探测失败: {e}"
+    result["raw_exists"] = proj_present
     # add-iv-workstation-flavors 1.4：集成验证工位形态缺省回显（详情页确认层
     # 取配置缺省）。先落缺省 windows，保证 resolve_config 异常早退路径形状
     # 一致；解析成功后经形态归一助手覆写（非法/缺失 → windows）。
     result["iv"] = {"flavor": "windows"}
 
     # 项目级文件显式定义 → sources 标注；解析失败记录 error 不阻断合并视图
-    if proj_path.exists():
+    if proj_present:
         try:
             with proj_path.open("r", encoding="utf-8") as f:
                 loaded = yaml.safe_load(f) or {}
@@ -1426,7 +1461,11 @@ def read_effective_config(project_root) -> dict:
     # 提取受管键（有效合并值）
     # [fenix-ignore:6032b09cf68a] apikey 掩码需配对写侧 mask-keep，而 llm 为整段替换写入且生效视图跨 user/project 作用域（哨兵落盘毁配置或跨作用域复制密钥），属成面改动不实施
     if isinstance(effective.get("llm"), dict):
-        result["llm"] = effective["llm"]
+        # code-review item b4008c58cd98：与 read_config 透传点同款 JSON 安全
+        # 过滤（hooks 助手 _json_safe_hooks_value 复用为通用配置安全过滤——
+        # 剪除非有限浮点等不可序列化毒值，其余结构原样保留，防 _json
+        # (allow_nan=False) 序列化失败致设置读接口持续 500）。
+        result["llm"] = _json_safe_hooks_value(effective["llm"])
     # agents 段提取单源（code-review item 064990ee9f00）：与 read_config 共用
     # _echo_agents_view（分档边界见 read_config 同名注释处），杜绝逐键手工
     # 镜像漂移；update 覆盖默认（不整段替换，保留缺省键）。
@@ -4061,7 +4100,15 @@ def clear_project_page_keys(project_root, page: str) -> dict:
     config_path = Path(project_root) / ".fenix" / "config.yaml"
     fail = lambda err: {"ok": False, "error": err, "cleared": None, "path": str(config_path)}
 
-    if not config_path.exists():
+    # 入口探测容错（code-review item a6c5c098c15c，与 spec_archive.py 归档
+    # 入口探测同族口径）：pathlib exists() 仅吞 ENOENT/ENOTDIR，EACCES/EIO
+    # 上抛会穿出「以返回 dict 报错」形态——按本函数既有 fail() 形态降级
+    # （文案对齐 _read_yaml_dict 的 err_prefix 缺省值）。
+    try:
+        path_present = config_path.exists()
+    except OSError as e:
+        return fail(f"读取现有配置失败: {e}")
+    if not path_present:
         return {"ok": True, "error": None, "cleared": None, "path": str(config_path)}
 
     # 读-改-写全程持锁（code-review item 7d24ff72b5ca）：与 write_config 共用
@@ -4273,7 +4320,16 @@ def quick_assign_models(assignment, targets, source_scope) -> dict:
             # 持锁读项目 raw llm.providers（design D4 步骤 1-3）：项目级写路径的
             # provider 校验只看项目 raw 合并视图，不含用户级继承——缺失须先补齐
             existing = None
-            if proj_path.exists():
+            # 入口探测容错（code-review item a6c5c098c15c，与 spec_archive.py
+            # 归档入口探测同族口径）：pathlib exists() 仅吞 ENOENT/ENOTDIR，
+            # EACCES/EIO 上抛会穿出「以返回 dict 报错」形态——按下方 open 失败
+            # 同款 fail() 降级（该目标失败、其余目标继续，部分成功语义不变）。
+            try:
+                proj_present = proj_path.exists()
+            except OSError as e:
+                fail(f"读取项目现有配置失败: {e}")
+                continue
+            if proj_present:
                 try:
                     with proj_path.open("r", encoding="utf-8") as f:
                         loaded = yaml.safe_load(f)

@@ -224,7 +224,9 @@ def get_playgroup_summary(home=None, repo_dir=None, force=False) -> dict:
 
         {"installed": bool, "playgroup_version": str|None,
          "capabilities": dict|None,
-         "endpoints": [{"id","kind","health","viewer_available","driver_daemon"}]}
+         "endpoints": [{"id","kind","health","viewer_available","driver_daemon",
+                        "flavor","viewer_kind","terminal_available"}]}
+        （endpoints 字段清单以 _public_endpoint 白名单为单源）
 
     未安装语义统一：registry 缺失/不可解析、describe 失败/超时/installed:false
     任一命中 → ``installed:false`` 空载荷。registry 面未命中时**跳过子进程**

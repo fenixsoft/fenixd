@@ -155,7 +155,14 @@ def shard_paths(project_root, run_id: str) -> List[Path]:
             n_str = name[len(prefix) : -len(".jsonl")]
             if not re.fullmatch(r"[0-9]+", n_str):
                 continue
-            n = int(n_str)
+            try:
+                n = int(n_str)
+            except ValueError:
+                # 超长数字段超 CPython int 串转换上限（4300 位，CVE-2020-10735
+                # 回迁）：外部直写/手工编辑/agent 异常产物的超长批次号与
+                # -babc 错名同属不受控输入，按非分片跳过（同口径），不让
+                # ValueError 冒泡击穿「清单损坏按容错降级」的读取契约。
+                continue
             if n < 1:
                 continue
             # 「确认缺失 vs 访问失败」分口（对齐 _read_items_unlocked 的
@@ -1956,9 +1963,17 @@ def _latest_review_run(project_root) -> Optional[str]:
             # 在退避序进位到两位数后反序（"-10" < "-2"），会误选更旧 run
             #（code-review item 2317ab2b9af7）。无退避段为空元组，天然
             # 小于任何退避 run（创建序更晚）。
-            backoff = tuple(
-                int(x) for x in re.findall(r"-(\d+)", name[m.end(1):])
-            )
+            try:
+                backoff = tuple(
+                    int(x) for x in re.findall(r"-(\d+)", name[m.end(1):])
+                )
+            except ValueError:
+                # 退避段为任意长度数字串（正则未限位数），超 CPython int 串
+                # 转换上限（4300 位，CVE-2020-10735 回迁）时抛 ValueError——
+                # 外部直写/异常产物的超长退避段 manifest 与无匹配名同属
+                # 不可解析，跳过该名继续扫描（不让外层仅捕 OSError 的
+                # except 中断整轮 glob，read_progress 不因脏文件名失败）。
+                continue
             key = (ts, backoff)
             if latest_key is None or key > latest_key:
                 latest_key = key

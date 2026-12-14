@@ -843,17 +843,67 @@ def _compose_project_name(endpoint: str) -> str:
     return cleaned[:64]
 
 
+def _cli_run_locked_safe(argv, *, cwd, timeout, caller) -> "subprocess.CompletedProcess":
+    """playgroup CLI 调用的进程组安全 run 单点（item 2dcd2c494ecd）。
+
+    ``subprocess.run(timeout=...)`` 超时只 kill 直接子进程后原地再
+    ``communicate()`` 等管道 EOF——本 CLI 家族内部派生的孙进程（docker
+    compose 等）继承 stdout/stderr 管道写端，直接子进程死后仍持写端，第二次
+    communicate 无限阻塞（create 段 item 32b1185b2731 同款实证；调用方悬挂
+    在 _CREATE_MAPPING_LOCK 内时锁永不释放，建轮车道整体瘫痪）。本助手与
+    create 段同款收口：``pal.spawn_detached(new_session=True)`` 让 CLI 整棵
+    进程树独立成组（POSIX 面守卫 tests/test_platform_guard.py 的 pal 单源
+    收敛点）+ 自管超时循环（短窗轮询不丢已产出字节）+ 预算到点按进程组收割
+    （kill_process_group 单点清场纪律：SIGTERM→宽限→SIGKILL 整组）+ 限时
+    排空（组已死 EOF 应立返，CREATE_REAP_DRAIN_SECONDS 兜底防逃逸出组的怪异
+    孙进程把收尾拖死；收割后仍读不到 EOF 按超时败返，句柄交 GC——与 create
+    段容忍口径一致）。
+
+    run() 其余语义逐项保持：capture_output 字节面、非零退出不抛、超时抛
+    ``subprocess.TimeoutExpired``、spawn 失败抛 OSError——调用方既有 except
+    分支零改动。
+    """
+    proc = pal.spawn_detached(
+        argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    deadline = time.monotonic() + timeout
+    stdout = stderr = b""
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            kill_process_group(proc, caller=caller)
+            try:
+                stdout, stderr = proc.communicate(
+                    timeout=CREATE_REAP_DRAIN_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass  # 组已收割仍读不到 EOF：限时放行，句柄随函数返回交 GC
+            raise subprocess.TimeoutExpired(argv, timeout)
+        try:
+            stdout, stderr = proc.communicate(
+                timeout=min(remaining, CREATE_TIMEOUT_POLL_SECONDS))
+            break
+        except subprocess.TimeoutExpired:
+            continue  # 到点重试不丢已产出字节；预算未尽继续等
+    return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+
 def _destroy_project_quiet(project: str, repo_dir=None) -> bool:
     """create 失败后的项目收尸（``destroy --project``；失败静默——轮次本身
     已判 infra 失败，残留容器无自动兜底：孤儿巡检 sweep_orphan_endpoints
-    未接线生产链路，需人工处置）。"""
+    未接线生产链路，需人工处置）。
+
+    被三处 create 失败路径调用（spawn 失败/超时两处位于 _CREATE_MAPPING_LOCK
+    临界区内），收尸自身必须进程组安全——destroy 经 compose down 同样会派生
+    持管道写端的孙进程，裸 run 超时收尸阻塞即复现锁永不释放的瘫痪形态
+    （item 2dcd2c494ecd），故走 _cli_run_locked_safe。
+    """
     try:
-        proc = subprocess.run(
+        proc = _cli_run_locked_safe(
             [sys.executable, "-m", "playgroup", "destroy", project,
              "--project", project],
             cwd=str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR,
-            capture_output=True, timeout=CONTAINER_DESTROY_TIMEOUT_SECONDS,
-            check=False,
+            timeout=CONTAINER_DESTROY_TIMEOUT_SECONDS,
+            caller="integration_verify._destroy_project_quiet",
         )
         return proc.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -1004,8 +1054,11 @@ def destroy_container(
     if endpoint.startswith(IV_ENDPOINT_PREFIX):
         argv += ["--project", _compose_project_name(endpoint)]
     try:
-        proc = subprocess.run(
-            argv, cwd=cwd, capture_output=True, timeout=timeout, check=False,
+        # 进程组安全 run（item 2dcd2c494ecd）：不在 _CREATE_MAPPING_LOCK 内，
+        # 但裸 run 超时阻塞同样悬挂执行线程（轮次永不落终态），同款收敛
+        proc = _cli_run_locked_safe(
+            argv, cwd=cwd, timeout=timeout,
+            caller="integration_verify.destroy_container",
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"playgroup destroy 失败: {type(e).__name__}"
@@ -1151,11 +1204,14 @@ def show_round_banner(endpoint: str, spec: str, round_no: int, repo_dir=None) ->
         with tempfile.TemporaryDirectory(prefix="iv-banner-") as workdir:
             script = Path(workdir) / _BANNER_SCRIPT_NAME
             script.write_text(_banner_text(spec, round_no), encoding="utf-8")
-            proc = subprocess.run(
+            # 进程组安全 run（item 2dcd2c494ecd）：run-visible 亦属本 CLI
+            # 家族，裸 run 超时阻塞会悬挂调用线程；纯观测面失败静默返回 False
+            proc = _cli_run_locked_safe(
                 [sys.executable, "-m", "playgroup", "run-visible", str(endpoint),
                  "--script", str(script), "--keep", "--linger", "0", "--timeout", "60"],
                 cwd=str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR,
-                capture_output=True, timeout=BANNER_TIMEOUT_SECONDS, check=False,
+                timeout=BANNER_TIMEOUT_SECONDS,
+                caller="integration_verify.show_round_banner",
             )
             return proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -2315,11 +2371,14 @@ class IntegrationVerifyLane:
         def _run() -> None:
             try:
                 try:
-                    proc = subprocess.run(
+                    # 进程组安全 run（item 2dcd2c494ecd）：后台线程悬挂会让
+                    # _prune_inflight 永不放行、后续 prune 与收尾静默失效
+                    proc = _cli_run_locked_safe(
                         [sys.executable, "-m", "playgroup", "prune",
                          "--max-age", "3600"],
-                        cwd=str(repo), capture_output=True, timeout=600.0,
-                        check=False)
+                        cwd=str(repo), timeout=600.0,
+                        caller="integration_verify._prune_orphans_async",
+                    )
                 except (OSError, subprocess.TimeoutExpired) as e:
                     self._log("warning",
                               f"playgroup prune 失败（忽略）: {type(e).__name__}: {e}")

@@ -594,7 +594,10 @@ def chain_overview(project_root) -> dict:
             if not rec.get("admin_run_id"):
                 continue
             spec = str(rec.get("spec") or "")
-            if is_pending and spec:
+            # 首见即保留：merge_dispositions_by_run 维持 read_all 的
+            # created 倒序（最新在前），首条命中即同 spec 最新 pending
+            # run；覆盖语义会回落到迭代末尾的最旧 run
+            if is_pending and spec and spec not in pending_run_idx:
                 pending_run_idx[spec] = str(rid)
     except Exception:
         pending_run_idx = {}

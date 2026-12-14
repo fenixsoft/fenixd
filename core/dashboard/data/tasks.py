@@ -239,6 +239,18 @@ def parse_tasks(project_root, spec_name, spec_status: str = "", *, live: bool = 
                     if t is not None:
                         t["done"] = True
                         overlaid = True
+                if not overlaid:
+                    # code-review item 37bea4f1edab：run 记录 subject 内嵌 id 与
+                    # tasks.md 实际编号漂移（tasks.md 中途重排/改编号）时，
+                    # done_ids 无一命中 by_id，叠加静默放弃、实时完成状态少报
+                    # 且无线索可查。不回退 flat 分支属有意设计（精确 id 优先、
+                    # 不混用扁平兜底），此处仅按 flat 分支越界下标同款口径补
+                    # debug 出口使漂移可诊断，叠加语义不变。
+                    logger.debug(
+                        "run done_ids 无一命中 tasks.md id，叠加放弃"
+                        "（spec=%s，done_ids=%s，实际 id 集=%s）",
+                        spec_name, sorted(rd["done_ids"]), sorted(by_id),
+                    )
             elif rd["flat_done"]:
                 flat = [t for g in groups for t in g["tasks"]]
                 bound = min(rd["created_count"], len(flat))

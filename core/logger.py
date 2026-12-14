@@ -108,7 +108,15 @@ class JsonFormatter(logging.Formatter):
         # Include extra context if available（写入前递归遮蔽敏感键值，
         # item 35e958d94e67：日志通道自身的兜底脱敏，不依赖调用方自查）
         if hasattr(record, "context") and record.context:
-            entry["context"] = self._redact_context(record.context)
+            try:
+                entry["context"] = self._redact_context(record.context)
+            except RecursionError:
+                # 深嵌套 context 使递归遮蔽自身爆栈（item 5c76b805b28e，与下方
+                # 序列化出口同一失效面）：_redact_context 先于 json.dumps 执行，
+                # 纯 Python 递归比 C 编码器更早触限，不防则出口防御到不了。
+                # 改落占位摘要——orig_bytes/context_bytes 口径同样不可得
+                # （序列化原始 context 正是爆栈点），仅留截断形态。
+                entry["context"] = {"truncated": "recursion-limit"}
         # 500 兜底等调用方以 logger.exception 约定「详情（含堆栈）留服务端日志」，
         # 缺此字段 traceback 会被静默丢弃（code-review item c175ecdbbeed）
         if record.exc_info:
@@ -119,7 +127,19 @@ class JsonFormatter(logging.Formatter):
         # dict 键不生效（item 101ff2deb3dd）：带非 str/int/float/bool/None
         # 键（如 tuple 键）的 context 同样在出口抛 TypeError，skipkeys=True
         # 使非法键被丢弃而非炸掉整条记录
-        line = json.dumps(entry, ensure_ascii=False, default=str, skipkeys=True)
+        try:
+            line = json.dumps(entry, ensure_ascii=False, default=str, skipkeys=True)
+        except RecursionError:
+            # 深嵌套 context 触发 json.dumps 递归爆栈（item 5c76b805b28e）：
+            # RecursionError 非 ValueError 子类（RuntimeError 系，写侧同族先例
+            # core.verify_engine.api_runner 的 dumps/loads 双捕），default=str/
+            # skipkeys 只防 TypeError 面、防不住——Handler.emit 的 except
+            # Exception 收口后整条记录只剩 stderr 提示，结构化日志静默丢失。
+            # 命中时与 LOG_EVENT_MAX_BYTES 超限防御同款把 context 替换为占位
+            # 摘要后重序列化（entry 其余字段均为 str，浅层必不复爆），保证
+            # 任意输入下记录可落盘。
+            entry["context"] = {"truncated": "recursion-limit"}
+            line = json.dumps(entry, ensure_ascii=False, default=str, skipkeys=True)
         # 单事件体积上限（improve-spec-topology-pipeline-view 1.3）：不超限
         # 路径逐字节不变（快照测试钉死），超限才进入截断防御。
         if _json_len(line) > LOG_EVENT_MAX_BYTES:

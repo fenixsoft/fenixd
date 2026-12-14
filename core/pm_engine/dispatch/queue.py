@@ -6191,9 +6191,22 @@ class QQQueueMixin:
         # 不阻塞 merge-back 与状态推进）。须放在上面 update_spec(error=None)
         # 之后，避免被清空。见 fix-stashpop-deadlock。
         if conflict_files:
-            self._pm._report_stash_pop_conflict(
-                spec_name, conflict_files, merge_info=merge_info
-            )
+            # 逐点包裹（code-review item c529943d3d16，对齐本收尾链 5b05ff0b64a6
+            # 逐点范式）：上报主体中 sha 形态校验（re.fullmatch）与 shlex.quote
+            # 逐文件找回命令构造对非 str 元素形态无守卫，异常裸调穿出会被 worker
+            # 外层 except 接住转 _rollback_failed_dispatch，把已物理合入 main 的
+            # 成功轮次误回滚重派。上报本属非阻塞留痕（fate 读取与告警直发内部
+            # 已各自守卫），失败仅 WARNING 留痕，不阻塞 run 终态主流程。
+            try:
+                self._pm._report_stash_pop_conflict(
+                    spec_name, conflict_files, merge_info=merge_info
+                )
+            except Exception as e:
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"stash pop 冲突上报未完成 '{spec_name}'（非阻塞）: "
+                    f"{type(e).__name__}: {e}",
+                )
         # 写侧确定性回写：把已完成的任务勾选同步进主树 tasks.md
         # （add-task-progress-sync）。任何异常都不阻塞 run 终态主流程。
         try:

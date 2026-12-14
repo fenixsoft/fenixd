@@ -114,7 +114,21 @@ def _rollback_nested_archive_move(
         (error_msg, stranded_path)：stranded_path 非 None 表示内容未能回滚至
         原位、滞留在该嵌套路径，调用方记账/展示须以它为实际落点。
     """
-    if spec_dir.is_dir():
+    # 原位探测容错（code-review item f3ad94d123a1，与 soft_delete_spec 入口/
+    # 冲突预检同族口径）：is_dir() 仅吞 ENOENT/ENOTDIR，EACCES/EIO（权限
+    # 收紧、挂载抖动）上抛会穿出本助手，破坏「恒返回 (error_msg,
+    # stranded_path)」契约——soft_delete_spec 调用点无 try 包裹，裸异常直穿
+    # 其「以返回 dict 报错」形态。按回滚失败保守处置：内容滞留 moved，
+    # 报错带探测失败原因供人工核对。
+    try:
+        spec_dir_present = spec_dir.is_dir()
+    except OSError as e:
+        return (
+            f"归档移动失败: {e} — 回滚原位探测失败，误移内容保留在 {moved}，"
+            "请手工核对处置",
+            moved,
+        )
+    if spec_dir_present:
         # 原位已被并发重建：此时移回会被 shutil.move 嵌套进重建目录内部
         # （层级二次漂移），放弃回滚，报错带实际落点供排障者直接定位。
         return (
@@ -136,7 +150,19 @@ def _rollback_nested_archive_move(
     # 目录，shutil.move 会把内容静默嵌套移入其内部（spec_dir/<name>/）而不
     # 抛异常，报错须带实际落点（对齐 bin/ 侧同款检查）。
     nested = spec_dir / moved.name
-    if nested.exists():
+    # 嵌套落点二次复核容错（code-review item f3ad94d123a1，与上方原位探测
+    # 同族口径）：exists() 仅吞 ENOENT/ENOTDIR，EACCES/EIO 上抛同样穿出
+    # 「恒返回 (error_msg, stranded_path)」契约。按回滚失败保守处置：实际
+    # 落点无法确认时按滞留 moved 记账，报错带探测失败原因供人工核对。
+    try:
+        nested_present = nested.exists()
+    except OSError as e:
+        return (
+            f"归档移动失败: {e} — 回滚嵌套落点探测失败，误移内容保留在 {moved}，"
+            "请手工核对处置",
+            moved,
+        )
+    if nested_present:
         return (
             f"归档目标被并发创建: {target} — 回滚时原位 {spec_dir} 已被并发"
             f"重建，误移内容嵌套保留在 {nested}，请手工核对处置",
@@ -611,12 +637,26 @@ def soft_delete_spec(project_root, spec: str, stop_callback=None) -> dict:
             # 供人工核对。不直接复用助手本身：本路径的 error 文案契约
             # （「移除 STATE.md 条目失败…；归档目录回滚失败（滞留于…）」）
             # 与 archived/archive_path 记账形式有别，仅对齐处置次序。
-            if spec_dir.is_dir():
+            # 原位探测容错（code-review item 618a5c96f3c6，与本函数入口/
+            # 冲突预检同族口径）：is_dir() 仅吞 ENOENT/ENOTDIR，EACCES/EIO
+            # （权限收紧、挂载抖动）上抛会穿出本 except 处理器，破坏本函数
+            # 「以返回 dict 报错、不裸抛异常」契约。探测失败按回滚放弃保守
+            # 处置：归档目录保留滞留 archive（archived=True 记账带落点），
+            # 与下方并发重建分支同形态，环境恢复后重试自愈。
+            spec_dir_present = None  # None = 原位探测失败：保守放弃回滚
+            try:
+                spec_dir_present = spec_dir.is_dir()
+            except OSError as e:
+                rollback_err = (
+                    f"回滚放弃: 原位 {spec_dir} 探测失败（{e}），"
+                    "归档目录保留在原归档位置（请手工核对处置）"
+                )
+            if spec_dir_present:
                 rollback_err = (
                     f"回滚放弃: 原位 {spec_dir} 已被并发重建为目录，"
                     "归档目录保留在原归档位置（请手工核对处置）"
                 )
-            else:
+            elif rollback_err is None:
                 try:
                     shutil.move(archive_path, str(spec_dir))
                     # 回滚嵌套落位复核（code-review item 4f7878f4ef0f，与
