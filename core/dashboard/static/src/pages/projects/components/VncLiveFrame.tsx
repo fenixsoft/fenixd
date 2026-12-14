@@ -13,7 +13,7 @@
 // 的 view_only=1，但 noVNC 设置面板里的「View Only」开关等控件都在 iframe 内，
 // 不封指针事件的话观察者仍能把它点回可操控。帧内画面的尺寸轮询走同源 DOM 读，
 // 不依赖指针事件。
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type SyntheticEvent } from 'react';
 import { fitVncFrame } from '@/utils/vncFrame';
 
 // 桌面分辨率轮询节拍：RFB 连接、远端改分辨率都要跟到；同源 DOM 读一次的
@@ -95,11 +95,13 @@ export default function VncLiveFrame({
   const fit = fitVncFrame(wrapWidth, maxHeight, desktop);
   // 容器宽未测得（SSR / 首帧）：回落修复前的 CSS 形态，测量后即刻切换
   const measured = fit.width > 0;
-  // 尺寸回调用 ref + effect：同值不重渲染，也避免把回调放进上方 effect 的依赖
-  const onFrameSizeRef = useRef(onFrameSize);
-  onFrameSizeRef.current = onFrameSize;
+  // 尺寸回调用 useEffectEvent 承载：effect 内始终读到本次提交的最新回调，
+  // 渲染期零副作用，也避免把回调放进上方 effect 的依赖
+  const emitFrameSize = useEffectEvent((size: { width: number; height: number }) => {
+    onFrameSize?.(size);
+  });
   useEffect(() => {
-    if (measured) onFrameSizeRef.current?.(fit);
+    if (measured) emitFrameSize(fit);
   }, [measured, fit.width, fit.height]);
   return (
     <div ref={wrapRef} style={{ width: '100%' }}>
