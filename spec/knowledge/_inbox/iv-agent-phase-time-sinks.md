@@ -68,6 +68,9 @@
 - 轮次提示词要求：`kit install <端点> --visible`（安装过程进可见窗口，窗口保留）；
   工位侧的实质步骤（仓库包解压、冒烟脚本、测试运行）写成脚本经
   `run-visible <端点> --script <宿主 .ps1> --keep` 执行，窗口留到轮次结束。
+- 轮次开始时（工位创建完成、agent 会话启动之前），车道在工位桌面留一个「集成验证
+  round N 已开始」的说明窗口（`show_round_banner`，经 `run-visible --keep`）：交代
+  SPEC 并说明头一两分钟桌面无动作属正常。纯观测面，命令缺失或失败不影响轮次。
 - run-visible 的包装脚本把全部输出流合并落盘：Windows PowerShell 5.1 下，脚本内
   设了 `$ErrorActionPreference = 'Stop'` 时原生命令写 stderr 会被当成终止错误
   （kit 安装脚本真机实证：pip 的一条 WARNING 把安装打断）。kit 的可见安装因此
