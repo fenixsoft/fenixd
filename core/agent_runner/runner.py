@@ -7705,6 +7705,11 @@ class AgentRunner:
         test_run_claude_poll_loop_crash_writes_error_terminal 锁定（快照测试
         只护 argv/env/stdin、不护事件行序）；改动前先跑对应权威测试确认行序
         契约，勿在本方法内做顺带重构。
+        code-review item 0306af7e1ac7：读线程事件处理段（usage/工具直方图/
+        延迟采样/停滞明细旁路与读线程死亡快速失败）已等价搬移至
+        _read_stream_events 方法（attempt 级共享态经同名形参显式传入，本方法
+        内仅保留读线程装配与转发闭包）；上述行序契约涉及的轮询监督收口与
+        finally 终态落盘段仍留在本方法内，行序不变。
         """
         # ── 共享 spawn 前置闸一：回落角色首派发冻结 ────────────────────
         # （provider-fallback-dispatch-gate 1.2/2.2）：挂本方法开头——
@@ -8055,410 +8060,17 @@ class AgentRunner:
             else None
         )
 
+        # 读线程事件处理主体已等价搬移为 _read_stream_events 方法（code-review
+        # item 0306af7e1ac7）：本闭包仅保留原线程目标形态，显式转发 attempt
+        # 级共享态容器与 spawn 上下文（同名形参，`_task_stall_observe` 传参
+        # 先例）；语句次序与语义逐字不变，读线程死亡快速失败（reader_death）
+        # 等契约随主体原样迁移。
         def _read_stream(stream, is_stderr: bool) -> None:
-            try:
-                for line in iter(stream.readline, ""):
-                    line = line.rstrip("\n")
-                    if not line.strip():
-                        continue
-                    if is_stderr:
-                        # stderr 噪声：不保证是 JSON，一律按 stderr 兜底写入
-                        stderr_lines.append(line)
-                        # [fenix-ignore:5b11d43a8406] append_run_line 已按行字节长分路（run_files.py item 29df176ff441）：>4KiB 行走单次 os.write(O_APPEND)，≤4KiB 行不超 TextIOWrapper 缓冲恒单次 raw write，超长 stderr 行不再被拆分撕裂
-                        append_run_line(run_file, {"type": "stderr", "line": line})
-                        continue
-                    try:
-                        entry = json.loads(line)
-                    except json.JSONDecodeError:
-                        # 投影管线下解析失败由 ingest 计坏事件（json_parse_failed，
-                        # 原始行已入 dump 旁路）；claude 恒等路径维持原 stderr
-                        # 兜底事件形态。
-                        entry = None
-                    if event_projector is not None:
-                        # add-dsh-adapter-integration 2.1：有状态投影管线——
-                        # 1 行 → 0/1 投影事件（投影契约，fixtures 测试锁定）；
-                        # 空列表 = 全忽略（等价 claude 路径的 continue）。
-                        _projected = event_projector.ingest(line, entry)
-                        if not _projected:
-                            continue
-                        entry = _projected[-1]
-                        # 投影产物判型兜底（code-review item ad45fa036eac）：
-                        # adapter 契约下投影器恒产 dict 事件，但契约回归时单个
-                        # 非 dict 投影事件会穿过本分支直达转录写盘块，
-                        # entry.get("type") 抛 AttributeError 命中外层 except、
-                        # 按 e63cd8072306 契约 SIGKILL 整个在飞 run——防御粒度
-                        # 与下方 claude 恒等路径（item e1675875b20b「单事件异常
-                        # 不得终止读线程」）对齐：非 dict 归一为 stderr 兜底事件。
-                        if not isinstance(entry, dict):
-                            entry = {"type": "stderr", "line": line}
-                    else:
-                        # 行级判型兜底（code-review item e1675875b20b）：合法
-                        # JSON 但非 dict 非 None 的行（123/true/"str"/[...]）
-                        # 与解析失败 None 同样归一为 stderr 兜底事件——否则
-                        # 直达下方转录写盘块后 entry.get("type") 抛
-                        # AttributeError 命中外层 except，单行即令 stdout 读
-                        # 线程死亡并按 e63cd8072306 契约 kill 整个 run。与
-                        # message/usage/content 字段级防御同粒度：单事件异常
-                        # 不得终止读线程。
-                        if not isinstance(entry, dict):
-                            entry = {"type": "stderr", "line": line}
-                    if isinstance(entry, dict):
-                        # add-harness-adapter-layer 3.1：落盘前经 adapter 归一
-                        # （claude 为恒等映射；thinking_tokens 遥测噪音返回空
-                        # 列表不落盘——fix-fenix-token-waste 原地 continue 平移。
-                        # 投影管线下的 entry 已是投影产物，不再过恒等归一）
-                        if event_projector is None and not adapter.normalize_event(entry):
-                            continue
-                        if entry.get("type") == "assistant":
-                            # turn_count 不在此递增：后移到本事件转录行落盘
-                            # 之后（下方 os.write 返回处）——停滞观测
-                            # （_task_stall_observe）以转录文件为增量源
-                            # （TaskCompletionWatcher 逐位点读盘），先计数后
-                            # 落盘留出「turn_count 已计入完成轮、完成行尚未
-                            # 写盘」窗口，主循环在该窗口观测会以 last_count=0
-                            # 提前预警（高负载 GIL 切换放大窗口，全量回归
-                            # 可复现），随后消费完成重置锚点再警一次，破坏
-                            # episode 内恰一次。落盘后递增保证「轮次 N 可见
-                            # ⇒ 事件 N 已在盘上」，观测面先 poll 必先消费。
-                            # fix-agent-lane-efficiency D3：逐轮累计 usage
-                            # 指标（纯读侧旁路）。来源：assistant 事件的
-                            # message.usage（与转录同源），不用 CLI
-                            # result.modelUsage（D3 记账段证实矛盾）。
-                            # message 本体判型（code-review item 8497e815fa1d）：
-                            # 载体为字符串/列表等 truthy 非 dict 值时 _msg.get
-                            # 抛 AttributeError 命中外层 except——stdout 读线程
-                            # 死亡并误杀整个 run。与 usage/content 的单事件
-                            # 防御同粒度：单事件异常不得终止读线程。
-                            _msg = (entry.get("message")
-                                    if isinstance(entry.get("message"), dict)
-                                    else {})
-                            # usage 载体判型（code-review item 75cccc229407）：
-                            # 载体为字符串/列表/数值等 truthy 非 dict 值时
-                            # _usage.get 抛 AttributeError 命中外层 except——
-                            # stdout 读线程死亡并误杀整个 run。与 message/
-                            # content 载体判型同粒度：非 dict 一律按空 usage
-                            # 处理（计 0），防御承诺覆盖载体形态。
-                            _usage = (_msg.get("usage")
-                                      if isinstance(_msg.get("usage"), dict)
-                                      else {})
-                            # usage 字段级防御（code-review item 3a3c7edfa67b）：
-                            # 畸形值（非数值字符串/嵌套 dict）令 int() 抛
-                            # ValueError/TypeError 会命中外层 except 终止整个读
-                            # 线程——此后该 run 全部 stdout 事件（含 result 终态）
-                            # 不再落盘，且 stdout 管道无人排水。单事件按 0 计 +
-                            # DEBUG 留痕，与逐行 JSONDecodeError 防护同粒度。
-                            try:
-                                _inp = int(_usage.get("input_tokens") or 0)
-                                _cr = int(
-                                    _usage.get("cache_read_input_tokens") or 0
-                                )
-                            except (TypeError, ValueError):
-                                _inp = _cr = 0
-                                self.logger.debug(
-                                    "agent_runner",
-                                    f"malformed usage fields, metrics"
-                                    f" skipped: {_usage!r}",
-                                    {
-                                        "run_id": run_id,
-                                        "event": "usage_field_malformed",
-                                    },
-                                )
-                            context_metrics["total_input_tokens"] += _inp
-                            context_metrics["total_cache_read_tokens"] += _cr
-                            if _inp > context_metrics["peak_input_so_far"]:
-                                context_metrics["peak_input_so_far"] = _inp
-                            context_metrics["context_peak_tokens"] = (
-                                context_metrics["peak_input_so_far"]
-                            )
-                            # evo-add-codefix-digest-cost-metrics 1.1：工具
-                            # 构成逐事件累计（纯读侧旁路）。content 畸形/
-                            # 缺失按「无工具文本行」计（防御与 usage 同粒度
-                            # ——单事件异常不得终止读线程）。
-                            _content = _msg.get("content")
-                            _has_tool_use = False
-                            if isinstance(_content, list):
-                                for _blk in _content:
-                                    if (isinstance(_blk, dict)
-                                            and _blk.get("type") == "tool_use"):
-                                        _has_tool_use = True
-                                        _tname = str(_blk.get("name") or "unknown")
-                                        tool_metrics["tool_uses"][_tname] = (
-                                            tool_metrics["tool_uses"].get(_tname, 0) + 1
-                                        )
-                            if not _has_tool_use:
-                                tool_metrics["text_turns"] += 1
-                        if entry.get("type") == "result":
-                            # 记录最后一个 result 事件（含 num_turns / result 文本 / session_id）；
-                            # 落盘推迟到读线程 join 后，保证 result 终态是文件最后一行
-                            # （并发 stderr 噪声不会落在其后，Dashboard 状态分类不受干扰）
-                            last_result.clear()
-                            last_result.update(entry)
-                            continue
-                        # fix-agent-lane-efficiency D1：子代理启动失败可见化。
-                        # 子代理（Explore/general-purpose/Plan）以 model_not_found /
-                        # 认证失败 / 启动期错误终止时，claude CLI 在流中落
-                        # task_notification 事件（summary 含子代理类型与错误类别）。
-                        # 纯读侧捕获：落显式 WARNING（含 run_id、子代理类型、错误
-                        # 原文摘要），MUST NOT 改变本 run 终态判定、MUST NOT 改变
-                        # 事件处理时序（与 D3 指标同模式——只读日志旁路）。
-                        if entry.get("type") == "task_notification":
-                            _tsum = str(entry.get("summary") or "")
-                            if _tsum and any(
-                                _sig in _tsum
-                                for _sig in (
-                                    "model_not_found",
-                                    "HTTP 404",
-                                    "authentication",
-                                    "auth_error",
-                                    "startup",
-                                    "启动",
-                                    "not exist",
-                                    "may not have access",
-                                )
-                            ):
-                                self.logger.warning(
-                                    "agent_runner",
-                                    f"subagent startup failure detected: {_tsum[:400]}",
-                                    {
-                                        "run_id": run_id,
-                                        "event": "subagent_startup_failure",
-                                        "summary": _tsum[:400],
-                                    },
-                                )
-                        # 延迟样本采集：tool_result → assistant = 一次 API 往返
-                        # （tool_result 按 _entry_is_tool_result 统一识别：真实
-                        # stream-json 转录以 user 事件包裹 tool_result block
-                        # 承载，兼容顶层 tool_result 事件）
-                        e_ts = AgentRunner._parse_event_timestamp(entry)
-                        if AgentRunner._entry_is_tool_result(entry):
-                            latency_state["tool_result_seen"] += 1
-                            if e_ts is not None:
-                                latency_state["last_tool_result_ts"] = e_ts
-                        elif entry.get("type") == "assistant":
-                            latency_state["assistant_seen"] += 1
-                            if e_ts is None:
-                                latency_state["assistant_missing_ts"] += 1
-                            if (e_ts is not None
-                                    and latency_state["last_tool_result_ts"] is not None):
-                                _sb_sample = (
-                                    e_ts - latency_state["last_tool_result_ts"])
-                                latency_state["samples"].append(_sb_sample)
-                                latency_state["last_tool_result_ts"] = None
-                                # evo-add-run-stop-loss 2.1：停滞预算样本旁挂
-                                # 采集（run 级累积、不随 attempt 重置；reader
-                                # 单写者，内部异常仅 WARNING 不阻断读流）。
-                                # 关闭态门控（code-review item a7892369a712）：
-                                # stall_cfg=None 时不建态、不采样、零锁开销，
-                                # 兑现 stall_cfg 读取处注释的零开销承诺。
-                                if stall_cfg is not None:
-                                    self._stall_budget_record_sample(
-                                        base_run_id, _sb_sample)
-                                # evo-add-api-stall-request-detail 1.1：停滞
-                                # token 可用性判定（取本 assistant 事件已解出
-                                # 的 _inp/_cr，与累计旁路同源——复核确认
-                                # _stall_ctx 填充路径无缺陷，恒 0 根因是网关
-                                # 逐消息不回传 usage）。至少一个非零 → 保留
-                                # 真实值 + usage_source="assistant_usage"；
-                                # 缺失或逐消息全零 → 字段置 null +
-                                # usage_source="unavailable"。MUST NOT 用 0
-                                # 冒充真实用量（「无数据」与「真实值为 0」
-                                # 必须可区分）。
-                                if _inp > 0 or _cr > 0:
-                                    _stall_inp = _inp
-                                    _stall_cr = _cr
-                                    _stall_src = "assistant_usage"
-                                else:
-                                    _stall_inp = None
-                                    _stall_cr = None
-                                    _stall_src = "unavailable"
-                                # evo-add-api-stall-request-detail 1.2：请求
-                                # 体积快照（读线程逐行落盘处累计；本迭代样本
-                                # 完成早于本行写盘，故当前值=截至该轮请求发出
-                                # 前已落盘的累计字节）。累计器不可用（None）
-                                # 时快照 None。
-                                _req_bytes = _req_bytes_state["total"]
-                                # evo-add-api-stall-request-detail 1.3：逐停滞
-                                # 明细采集——独立于下方 >120s 告警分支，覆盖
-                                # 全部 >60s 停滞轮（含 (60,120] 不产事件的
-                                # 区间），与 latency_stalls 计数同口径。round
-                                # 取有效样本数；ts 存绝对 epoch 秒；offset_s
-                                # 由读线程 join 后的收尾块用 ts - started_at
-                                # 补算（started_at 于读线程启动后才赋值，读
-                                # 线程内直接引用存在 UnboundLocalError 窗口，
-                                # MUST NOT 在此计算）。
-                                if _sb_sample > LATENCY_STALL_SECONDS:
-                                    latency_state["stall_details"].append({
-                                        "round": len(
-                                            latency_state["samples"]),
-                                        "ts": e_ts,
-                                        "duration_s": _sb_sample,
-                                        "request_bytes": _req_bytes,
-                                        "input_tokens": _stall_inp,
-                                        "cache_read_input_tokens": _stall_cr,
-                                        "usage_source": _stall_src,
-                                    })
-                                # evo-add-api-stall-observability 1.2：单次
-                                # API 往返停滞的期内时点 WARNING（纯读侧旁
-                                # 路）。阈值 STALL_ROUND_WARN_SECONDS（120s，
-                                # 期内告警线）与统计口径 LATENCY_STALL_SECONDS、
-                                # 判停计入线 RUN_STALL_ROUND_SECONDS 同值不
-                                # 同义，严禁合并复用。超线样本在完成时点即时
-                                # 留痕（补足「只有聚合数、无逐次现场」）；
-                                # 不 kill、不重派、不触发人工告警（运行中
-                                # 约束不变，evo-add-api-stall-disposition-
-                                # closeout 5：升级信号由 run 收尾后
-                                # AdminMonitor 检测面按终态 run_metrics 行的
-                                # latency_max 写 api_round_stall_escalated，
-                                # 不新增运行中打断），样本与 stats 结果与
-                                # 不加告警时逐字段一致。
-                                if _sb_sample > STALL_ROUND_WARN_SECONDS:
-                                    # evo-api-stall-signal-grading 1.2：先分级
-                                    # 再落日志。streak 口径（design 补约定）：
-                                    # latency_state["samples"] 尾部连续
-                                    # >STALL_ROUND_WARN_SECONDS 样本数（遇
-                                    # ≤120s 样本重置计数，含当前轮）；
-                                    # classify_round_stall 保持纯函数，规则
-                                    # 单轮 >300s → warning-escalated、连续
-                                    # ≥2 轮 → warning、其余孤立单轮 → info
-                                    # （INFO 只计数、不打 WARNING）。事件名
-                                    # 仍 api_round_stall，context 增 grade。
-                                    _stall_streak = 0
-                                    for _s in reversed(latency_state["samples"]):
-                                        if _s > STALL_ROUND_WARN_SECONDS:
-                                            _stall_streak += 1
-                                        else:
-                                            break
-                                    _stall_grade = classify_round_stall(
-                                        _stall_streak, _sb_sample)
-                                    # evo-add-api-stall-disposition-closeout
-                                    # 3.1：context 补归因证据字段——当轮上下文
-                                    # 规模（本 assistant 事件 message.usage 的
-                                    # input_tokens / cache_read_input_tokens，
-                                    # 同 iteration 已由 usage 旁路解出）与
-                                    # provider（provider_marker 惰性读缓存）。
-                                    # 纯留痕扩展：不改分级判定与计数。
-                                    if not _stall_provider_state["read"]:
-                                        _stall_provider_state["provider"] = (
-                                            self._run_provider_marker_name(
-                                                run_file))
-                                        _stall_provider_state["read"] = True
-                                    _stall_ctx = {
-                                        "run_id": run_id,
-                                        "event": "api_round_stall",
-                                        "latency_round": len(
-                                            latency_state["samples"]),
-                                        "latency_max": _sb_sample,
-                                        "grade": _stall_grade,
-                                        # evo-add-api-stall-request-detail
-                                        # 1.1：语义修正——可得填真实值，
-                                        # 不可得置 null 并标注来源（替代原
-                                        # 静默写 0 的形态）。
-                                        "input_tokens": _stall_inp,
-                                        "cache_read_input_tokens": _stall_cr,
-                                        "usage_source": _stall_src,
-                                        # evo-add-api-stall-request-detail
-                                        # 1.2：该轮请求体积（prompt 体积代理；
-                                        # 不可得为 null，事件不因缺失丢弃）。
-                                        "request_bytes": _req_bytes,
-                                        "provider": _stall_provider_state[
-                                            "provider"],
-                                    }
-                                    if _stall_grade == "info":
-                                        latency_state["grade_counts"]["info"] += 1
-                                        self.logger.info(
-                                            "agent_runner",
-                                            f"run {run_id}: API round-trip stall: "
-                                            f"{_sb_sample:.1f}s (round #"
-                                            f"{len(latency_state['samples'])} > "
-                                            f"{STALL_ROUND_WARN_SECONDS:.0f}s)",
-                                            _stall_ctx,
-                                        )
-                                    else:
-                                        latency_state["grade_counts"]["warning"] += 1
-                                        self.logger.warning(
-                                            "agent_runner",
-                                            f"run {run_id}: API round-trip stall: "
-                                            f"{_sb_sample:.1f}s (round #"
-                                            f"{len(latency_state['samples'])} > "
-                                            f"{STALL_ROUND_WARN_SECONDS:.0f}s)",
-                                            _stall_ctx,
-                                        )
-                                elif in_round_stall_info_band(_sb_sample):
-                                    # evo-add-run-stall-budget-warning 1.2：
-                                    # 60~120 秒轮旁路计数——仅累加
-                                    # grade_counts["info"]，保持无逐轮事件行、
-                                    # 不进 classify_round_stall（既有 streak/
-                                    # 分级口径零改动，防 60~120s 连续样本把
-                                    # 「孤立 120~300s 轮」的 streak 续成既有
-                                    # 语义外逐轮 warning 行，见
-                                    # in_round_stall_info_band 区间注记）。
-                                    # 区间判定走 latency.py 单源函数。
-                                    latency_state["grade_counts"]["info"] += 1
-                    # code-review item c6a2b45a214d：转录事件透传改单次
-                    # os.write(O_APPEND) 落盘。assistant/tool_result 事件常超
-                    # append_run_line 的 TextIOWrapper 内部缓冲（约 8KiB）——
-                    # 超缓冲行被分发为多次 raw write，与 stderr 读线程及轮询环
-                    # 事件（timeout_extension/turn_extension/run_metrics）交错
-                    # 产生半行 JSON，被交错的转录事件（含 result/终态素材）静默
-                    # 丢失。单 syscall 写入由内核 inode 锁对并发写者串行化，整行
-                    # 原子落盘；不做截断——salvage 依赖转录末轮完整 fenced JSON，
-                    # 截断会破坏结果捞回（_GATE_ERROR_TRUNCATE 口径仅适用门禁
-                    # 事件文案）。OSError 与 append_run_line 同契约向上抛给
-                    # 外层读线程兜底 except（记 WARNING + 快速收口）。
-                    _line = (json.dumps(entry, ensure_ascii=False)
-                             + "\n").encode("utf-8")
-                    # evo-add-api-stall-request-detail 1.2：转录行字节累计
-                    # （request_bytes 采集源）。仅 stdout 转录行经此处——
-                    # stderr 噪声行在上方 continue 分流，不计入。累计异常按
-                    # None 降级（此后累计恒 None），事件/明细不因体积缺失
-                    # 丢弃；单条目赋值，不影响下方写盘路径。
-                    try:
-                        _req_bytes_state["total"] += len(_line)
-                    except Exception:
-                        _req_bytes_state["total"] = None
-                    _fd = os.open(run_file,
-                                  os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666)
-                    try:
-                        while _line:
-                            _line = _line[os.write(_fd, _line):]
-                    finally:
-                        os.close(_fd)
-                    if entry.get("type") == "assistant":
-                        turn_count[0] += 1
-            except Exception as e:
-                # 读取线程异常不应导致主流程崩溃；半成品产物仍可被 Dashboard 读取。
-                # 但不零痕迹（code-review item 2fffcc8e3be1）：与模块内「失败记
-                # warning 不阻断」惯例一致，留一条含 run_id 的可审计日志，避免
-                # 排查时只能靠 run 文件提前停止增长反推夭折原因。
-                self.logger.warning(
-                    "agent_runner",
-                    f"read stream thread aborted: {e!r}",
-                    {
-                        "run_id": run_id,
-                        "is_stderr": is_stderr,
-                        "event": "read_stream_thread_error",
-                    },
-                )
-                # code-review item e63cd8072306：stdout 读线程死亡后该 run 的
-                # stdout 管道无人排水，claude 子进程在管道缓冲写满后阻塞，轮询
-                # 环只看 poll() 与超时——run 将一直挂到 supervision deadline
-                #（还可被 timeout extension 再延长）才被强杀，整轮算超时失败。
-                # 此处立即 kill 把「读流异常」降级为快速失败：轮询环下一轮
-                # poll() 观察到 rc 即按自然失败收口（含 salvage/指标/终态行）。
-                # stderr 读线程死亡不 kill：stdout 仍在排水，子进程通常可照常
-                # 收工，保留原「仅留痕」语义。
-                if not is_stderr:
-                    try:
-                        # 整组收割（item 0c4d156555a2 / af37e1571b36）：读线程
-                        # 死亡快速失败与 stdin 喂入线程装配失败兜底同口径，经
-                        # 守卫对进程组投递（工具孙进程不残留）；直杀产生的裸
-                        # -9 也不再误入 _record_signal_kill_or_label 的信号死法
-                        # 归因与 spec 维度信号冷却。
-                        self._signal_attempt_child(
-                            proc, spawn_spec.start_new_session, pal.SIGKILL,
-                            caller="runner._run_agent.reader_death")
-                    except Exception:
-                        pass
+            self._read_stream_events(
+                run_id, run_file, stderr_lines, event_projector, adapter,
+                turn_count, last_result, context_metrics, tool_metrics,
+                latency_state, stall_cfg, base_run_id, _stall_provider_state,
+                _req_bytes_state, proc, spawn_spec, stream, is_stderr)
 
         t_out = threading.Thread(target=_read_stream, args=(proc.stdout, False), daemon=True)
         t_err = threading.Thread(target=_read_stream, args=(proc.stderr, True), daemon=True)
@@ -9665,6 +9277,429 @@ class AgentRunner:
         # 为零样本回退 dict），供成功调用点传 _finalize_success → _log_run_metrics，
         # 消除成功终态日志行 0/0/None 回退。
         return output, turns, session_id, usage_info, stall_latency
+
+    def _read_stream_events(
+            self, run_id, run_file, stderr_lines, event_projector,
+            adapter, turn_count, last_result, context_metrics,
+            tool_metrics, latency_state, stall_cfg, base_run_id,
+            _stall_provider_state, _req_bytes_state, proc, spawn_spec,
+            stream, is_stderr: bool) -> None:
+        """stdout/stderr 读线程事件处理段（原 `_run_agent` 内联闭包等价搬移）。
+
+        code-review item 0306af7e1ac7：闭包自由变量（attempt 级共享可变态
+        容器与 spawn 上下文）经同名形参显式传入（`_task_stall_observe` 传参
+        先例），语句次序、求值顺序、短路求值与异常传播路径逐字保持——转录
+        事件行落盘次序、usage/工具直方图/延迟采样/停滞明细各旁路与读线程
+        死亡快速失败（reader_death）契约均不改变；共享态全部经容器传引用，
+        无 nonlocal 重绑定，MUST NOT 提升为 self 实例属性（跨 run 泄漏）。
+        run_metrics 行与终态行的行序契约（权威测试
+        test_run_claude_poll_loop_crash_writes_error_terminal）不在本段——
+        本段只写转录事件行，行序由单读线程内语句次序决定，逐字保持。
+        """
+
+        try:
+            for line in iter(stream.readline, ""):
+                line = line.rstrip("\n")
+                if not line.strip():
+                    continue
+                if is_stderr:
+                    # stderr 噪声：不保证是 JSON，一律按 stderr 兜底写入
+                    stderr_lines.append(line)
+                    # [fenix-ignore:5b11d43a8406] append_run_line 已按行字节长分路（run_files.py item 29df176ff441）：>4KiB 行走单次 os.write(O_APPEND)，≤4KiB 行不超 TextIOWrapper 缓冲恒单次 raw write，超长 stderr 行不再被拆分撕裂
+                    append_run_line(run_file, {"type": "stderr", "line": line})
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    # 投影管线下解析失败由 ingest 计坏事件（json_parse_failed，
+                    # 原始行已入 dump 旁路）；claude 恒等路径维持原 stderr
+                    # 兜底事件形态。
+                    entry = None
+                if event_projector is not None:
+                    # add-dsh-adapter-integration 2.1：有状态投影管线——
+                    # 1 行 → 0/1 投影事件（投影契约，fixtures 测试锁定）；
+                    # 空列表 = 全忽略（等价 claude 路径的 continue）。
+                    _projected = event_projector.ingest(line, entry)
+                    if not _projected:
+                        continue
+                    entry = _projected[-1]
+                    # 投影产物判型兜底（code-review item ad45fa036eac）：
+                    # adapter 契约下投影器恒产 dict 事件，但契约回归时单个
+                    # 非 dict 投影事件会穿过本分支直达转录写盘块，
+                    # entry.get("type") 抛 AttributeError 命中外层 except、
+                    # 按 e63cd8072306 契约 SIGKILL 整个在飞 run——防御粒度
+                    # 与下方 claude 恒等路径（item e1675875b20b「单事件异常
+                    # 不得终止读线程」）对齐：非 dict 归一为 stderr 兜底事件。
+                    if not isinstance(entry, dict):
+                        entry = {"type": "stderr", "line": line}
+                else:
+                    # 行级判型兜底（code-review item e1675875b20b）：合法
+                    # JSON 但非 dict 非 None 的行（123/true/"str"/[...]）
+                    # 与解析失败 None 同样归一为 stderr 兜底事件——否则
+                    # 直达下方转录写盘块后 entry.get("type") 抛
+                    # AttributeError 命中外层 except，单行即令 stdout 读
+                    # 线程死亡并按 e63cd8072306 契约 kill 整个 run。与
+                    # message/usage/content 字段级防御同粒度：单事件异常
+                    # 不得终止读线程。
+                    if not isinstance(entry, dict):
+                        entry = {"type": "stderr", "line": line}
+                if isinstance(entry, dict):
+                    # add-harness-adapter-layer 3.1：落盘前经 adapter 归一
+                    # （claude 为恒等映射；thinking_tokens 遥测噪音返回空
+                    # 列表不落盘——fix-fenix-token-waste 原地 continue 平移。
+                    # 投影管线下的 entry 已是投影产物，不再过恒等归一）
+                    if event_projector is None and not adapter.normalize_event(entry):
+                        continue
+                    if entry.get("type") == "assistant":
+                        # turn_count 不在此递增：后移到本事件转录行落盘
+                        # 之后（下方 os.write 返回处）——停滞观测
+                        # （_task_stall_observe）以转录文件为增量源
+                        # （TaskCompletionWatcher 逐位点读盘），先计数后
+                        # 落盘留出「turn_count 已计入完成轮、完成行尚未
+                        # 写盘」窗口，主循环在该窗口观测会以 last_count=0
+                        # 提前预警（高负载 GIL 切换放大窗口，全量回归
+                        # 可复现），随后消费完成重置锚点再警一次，破坏
+                        # episode 内恰一次。落盘后递增保证「轮次 N 可见
+                        # ⇒ 事件 N 已在盘上」，观测面先 poll 必先消费。
+                        # fix-agent-lane-efficiency D3：逐轮累计 usage
+                        # 指标（纯读侧旁路）。来源：assistant 事件的
+                        # message.usage（与转录同源），不用 CLI
+                        # result.modelUsage（D3 记账段证实矛盾）。
+                        # message 本体判型（code-review item 8497e815fa1d）：
+                        # 载体为字符串/列表等 truthy 非 dict 值时 _msg.get
+                        # 抛 AttributeError 命中外层 except——stdout 读线程
+                        # 死亡并误杀整个 run。与 usage/content 的单事件
+                        # 防御同粒度：单事件异常不得终止读线程。
+                        _msg = (entry.get("message")
+                                if isinstance(entry.get("message"), dict)
+                                else {})
+                        # usage 载体判型（code-review item 75cccc229407）：
+                        # 载体为字符串/列表/数值等 truthy 非 dict 值时
+                        # _usage.get 抛 AttributeError 命中外层 except——
+                        # stdout 读线程死亡并误杀整个 run。与 message/
+                        # content 载体判型同粒度：非 dict 一律按空 usage
+                        # 处理（计 0），防御承诺覆盖载体形态。
+                        _usage = (_msg.get("usage")
+                                  if isinstance(_msg.get("usage"), dict)
+                                  else {})
+                        # usage 字段级防御（code-review item 3a3c7edfa67b）：
+                        # 畸形值（非数值字符串/嵌套 dict）令 int() 抛
+                        # ValueError/TypeError 会命中外层 except 终止整个读
+                        # 线程——此后该 run 全部 stdout 事件（含 result 终态）
+                        # 不再落盘，且 stdout 管道无人排水。单事件按 0 计 +
+                        # DEBUG 留痕，与逐行 JSONDecodeError 防护同粒度。
+                        try:
+                            _inp = int(_usage.get("input_tokens") or 0)
+                            _cr = int(
+                                _usage.get("cache_read_input_tokens") or 0
+                            )
+                        except (TypeError, ValueError):
+                            _inp = _cr = 0
+                            self.logger.debug(
+                                "agent_runner",
+                                f"malformed usage fields, metrics"
+                                f" skipped: {_usage!r}",
+                                {
+                                    "run_id": run_id,
+                                    "event": "usage_field_malformed",
+                                },
+                            )
+                        context_metrics["total_input_tokens"] += _inp
+                        context_metrics["total_cache_read_tokens"] += _cr
+                        if _inp > context_metrics["peak_input_so_far"]:
+                            context_metrics["peak_input_so_far"] = _inp
+                        context_metrics["context_peak_tokens"] = (
+                            context_metrics["peak_input_so_far"]
+                        )
+                        # evo-add-codefix-digest-cost-metrics 1.1：工具
+                        # 构成逐事件累计（纯读侧旁路）。content 畸形/
+                        # 缺失按「无工具文本行」计（防御与 usage 同粒度
+                        # ——单事件异常不得终止读线程）。
+                        _content = _msg.get("content")
+                        _has_tool_use = False
+                        if isinstance(_content, list):
+                            for _blk in _content:
+                                if (isinstance(_blk, dict)
+                                        and _blk.get("type") == "tool_use"):
+                                    _has_tool_use = True
+                                    _tname = str(_blk.get("name") or "unknown")
+                                    tool_metrics["tool_uses"][_tname] = (
+                                        tool_metrics["tool_uses"].get(_tname, 0) + 1
+                                    )
+                        if not _has_tool_use:
+                            tool_metrics["text_turns"] += 1
+                    if entry.get("type") == "result":
+                        # 记录最后一个 result 事件（含 num_turns / result 文本 / session_id）；
+                        # 落盘推迟到读线程 join 后，保证 result 终态是文件最后一行
+                        # （并发 stderr 噪声不会落在其后，Dashboard 状态分类不受干扰）
+                        last_result.clear()
+                        last_result.update(entry)
+                        continue
+                    # fix-agent-lane-efficiency D1：子代理启动失败可见化。
+                    # 子代理（Explore/general-purpose/Plan）以 model_not_found /
+                    # 认证失败 / 启动期错误终止时，claude CLI 在流中落
+                    # task_notification 事件（summary 含子代理类型与错误类别）。
+                    # 纯读侧捕获：落显式 WARNING（含 run_id、子代理类型、错误
+                    # 原文摘要），MUST NOT 改变本 run 终态判定、MUST NOT 改变
+                    # 事件处理时序（与 D3 指标同模式——只读日志旁路）。
+                    if entry.get("type") == "task_notification":
+                        _tsum = str(entry.get("summary") or "")
+                        if _tsum and any(
+                            _sig in _tsum
+                            for _sig in (
+                                "model_not_found",
+                                "HTTP 404",
+                                "authentication",
+                                "auth_error",
+                                "startup",
+                                "启动",
+                                "not exist",
+                                "may not have access",
+                            )
+                        ):
+                            self.logger.warning(
+                                "agent_runner",
+                                f"subagent startup failure detected: {_tsum[:400]}",
+                                {
+                                    "run_id": run_id,
+                                    "event": "subagent_startup_failure",
+                                    "summary": _tsum[:400],
+                                },
+                            )
+                    # 延迟样本采集：tool_result → assistant = 一次 API 往返
+                    # （tool_result 按 _entry_is_tool_result 统一识别：真实
+                    # stream-json 转录以 user 事件包裹 tool_result block
+                    # 承载，兼容顶层 tool_result 事件）
+                    e_ts = AgentRunner._parse_event_timestamp(entry)
+                    if AgentRunner._entry_is_tool_result(entry):
+                        latency_state["tool_result_seen"] += 1
+                        if e_ts is not None:
+                            latency_state["last_tool_result_ts"] = e_ts
+                    elif entry.get("type") == "assistant":
+                        latency_state["assistant_seen"] += 1
+                        if e_ts is None:
+                            latency_state["assistant_missing_ts"] += 1
+                        if (e_ts is not None
+                                and latency_state["last_tool_result_ts"] is not None):
+                            _sb_sample = (
+                                e_ts - latency_state["last_tool_result_ts"])
+                            latency_state["samples"].append(_sb_sample)
+                            latency_state["last_tool_result_ts"] = None
+                            # evo-add-run-stop-loss 2.1：停滞预算样本旁挂
+                            # 采集（run 级累积、不随 attempt 重置；reader
+                            # 单写者，内部异常仅 WARNING 不阻断读流）。
+                            # 关闭态门控（code-review item a7892369a712）：
+                            # stall_cfg=None 时不建态、不采样、零锁开销，
+                            # 兑现 stall_cfg 读取处注释的零开销承诺。
+                            if stall_cfg is not None:
+                                self._stall_budget_record_sample(
+                                    base_run_id, _sb_sample)
+                            # evo-add-api-stall-request-detail 1.1：停滞
+                            # token 可用性判定（取本 assistant 事件已解出
+                            # 的 _inp/_cr，与累计旁路同源——复核确认
+                            # _stall_ctx 填充路径无缺陷，恒 0 根因是网关
+                            # 逐消息不回传 usage）。至少一个非零 → 保留
+                            # 真实值 + usage_source="assistant_usage"；
+                            # 缺失或逐消息全零 → 字段置 null +
+                            # usage_source="unavailable"。MUST NOT 用 0
+                            # 冒充真实用量（「无数据」与「真实值为 0」
+                            # 必须可区分）。
+                            if _inp > 0 or _cr > 0:
+                                _stall_inp = _inp
+                                _stall_cr = _cr
+                                _stall_src = "assistant_usage"
+                            else:
+                                _stall_inp = None
+                                _stall_cr = None
+                                _stall_src = "unavailable"
+                            # evo-add-api-stall-request-detail 1.2：请求
+                            # 体积快照（读线程逐行落盘处累计；本迭代样本
+                            # 完成早于本行写盘，故当前值=截至该轮请求发出
+                            # 前已落盘的累计字节）。累计器不可用（None）
+                            # 时快照 None。
+                            _req_bytes = _req_bytes_state["total"]
+                            # evo-add-api-stall-request-detail 1.3：逐停滞
+                            # 明细采集——独立于下方 >120s 告警分支，覆盖
+                            # 全部 >60s 停滞轮（含 (60,120] 不产事件的
+                            # 区间），与 latency_stalls 计数同口径。round
+                            # 取有效样本数；ts 存绝对 epoch 秒；offset_s
+                            # 由读线程 join 后的收尾块用 ts - started_at
+                            # 补算（started_at 于读线程启动后才赋值，读
+                            # 线程内直接引用存在 UnboundLocalError 窗口，
+                            # MUST NOT 在此计算）。
+                            if _sb_sample > LATENCY_STALL_SECONDS:
+                                latency_state["stall_details"].append({
+                                    "round": len(
+                                        latency_state["samples"]),
+                                    "ts": e_ts,
+                                    "duration_s": _sb_sample,
+                                    "request_bytes": _req_bytes,
+                                    "input_tokens": _stall_inp,
+                                    "cache_read_input_tokens": _stall_cr,
+                                    "usage_source": _stall_src,
+                                })
+                            # evo-add-api-stall-observability 1.2：单次
+                            # API 往返停滞的期内时点 WARNING（纯读侧旁
+                            # 路）。阈值 STALL_ROUND_WARN_SECONDS（120s，
+                            # 期内告警线）与统计口径 LATENCY_STALL_SECONDS、
+                            # 判停计入线 RUN_STALL_ROUND_SECONDS 同值不
+                            # 同义，严禁合并复用。超线样本在完成时点即时
+                            # 留痕（补足「只有聚合数、无逐次现场」）；
+                            # 不 kill、不重派、不触发人工告警（运行中
+                            # 约束不变，evo-add-api-stall-disposition-
+                            # closeout 5：升级信号由 run 收尾后
+                            # AdminMonitor 检测面按终态 run_metrics 行的
+                            # latency_max 写 api_round_stall_escalated，
+                            # 不新增运行中打断），样本与 stats 结果与
+                            # 不加告警时逐字段一致。
+                            if _sb_sample > STALL_ROUND_WARN_SECONDS:
+                                # evo-api-stall-signal-grading 1.2：先分级
+                                # 再落日志。streak 口径（design 补约定）：
+                                # latency_state["samples"] 尾部连续
+                                # >STALL_ROUND_WARN_SECONDS 样本数（遇
+                                # ≤120s 样本重置计数，含当前轮）；
+                                # classify_round_stall 保持纯函数，规则
+                                # 单轮 >300s → warning-escalated、连续
+                                # ≥2 轮 → warning、其余孤立单轮 → info
+                                # （INFO 只计数、不打 WARNING）。事件名
+                                # 仍 api_round_stall，context 增 grade。
+                                _stall_streak = 0
+                                for _s in reversed(latency_state["samples"]):
+                                    if _s > STALL_ROUND_WARN_SECONDS:
+                                        _stall_streak += 1
+                                    else:
+                                        break
+                                _stall_grade = classify_round_stall(
+                                    _stall_streak, _sb_sample)
+                                # evo-add-api-stall-disposition-closeout
+                                # 3.1：context 补归因证据字段——当轮上下文
+                                # 规模（本 assistant 事件 message.usage 的
+                                # input_tokens / cache_read_input_tokens，
+                                # 同 iteration 已由 usage 旁路解出）与
+                                # provider（provider_marker 惰性读缓存）。
+                                # 纯留痕扩展：不改分级判定与计数。
+                                if not _stall_provider_state["read"]:
+                                    _stall_provider_state["provider"] = (
+                                        self._run_provider_marker_name(
+                                            run_file))
+                                    _stall_provider_state["read"] = True
+                                _stall_ctx = {
+                                    "run_id": run_id,
+                                    "event": "api_round_stall",
+                                    "latency_round": len(
+                                        latency_state["samples"]),
+                                    "latency_max": _sb_sample,
+                                    "grade": _stall_grade,
+                                    # evo-add-api-stall-request-detail
+                                    # 1.1：语义修正——可得填真实值，
+                                    # 不可得置 null 并标注来源（替代原
+                                    # 静默写 0 的形态）。
+                                    "input_tokens": _stall_inp,
+                                    "cache_read_input_tokens": _stall_cr,
+                                    "usage_source": _stall_src,
+                                    # evo-add-api-stall-request-detail
+                                    # 1.2：该轮请求体积（prompt 体积代理；
+                                    # 不可得为 null，事件不因缺失丢弃）。
+                                    "request_bytes": _req_bytes,
+                                    "provider": _stall_provider_state[
+                                        "provider"],
+                                }
+                                if _stall_grade == "info":
+                                    latency_state["grade_counts"]["info"] += 1
+                                    self.logger.info(
+                                        "agent_runner",
+                                        f"run {run_id}: API round-trip stall: "
+                                        f"{_sb_sample:.1f}s (round #"
+                                        f"{len(latency_state['samples'])} > "
+                                        f"{STALL_ROUND_WARN_SECONDS:.0f}s)",
+                                        _stall_ctx,
+                                    )
+                                else:
+                                    latency_state["grade_counts"]["warning"] += 1
+                                    self.logger.warning(
+                                        "agent_runner",
+                                        f"run {run_id}: API round-trip stall: "
+                                        f"{_sb_sample:.1f}s (round #"
+                                        f"{len(latency_state['samples'])} > "
+                                        f"{STALL_ROUND_WARN_SECONDS:.0f}s)",
+                                        _stall_ctx,
+                                    )
+                            elif in_round_stall_info_band(_sb_sample):
+                                # evo-add-run-stall-budget-warning 1.2：
+                                # 60~120 秒轮旁路计数——仅累加
+                                # grade_counts["info"]，保持无逐轮事件行、
+                                # 不进 classify_round_stall（既有 streak/
+                                # 分级口径零改动，防 60~120s 连续样本把
+                                # 「孤立 120~300s 轮」的 streak 续成既有
+                                # 语义外逐轮 warning 行，见
+                                # in_round_stall_info_band 区间注记）。
+                                # 区间判定走 latency.py 单源函数。
+                                latency_state["grade_counts"]["info"] += 1
+                # code-review item c6a2b45a214d：转录事件透传改单次
+                # os.write(O_APPEND) 落盘。assistant/tool_result 事件常超
+                # append_run_line 的 TextIOWrapper 内部缓冲（约 8KiB）——
+                # 超缓冲行被分发为多次 raw write，与 stderr 读线程及轮询环
+                # 事件（timeout_extension/turn_extension/run_metrics）交错
+                # 产生半行 JSON，被交错的转录事件（含 result/终态素材）静默
+                # 丢失。单 syscall 写入由内核 inode 锁对并发写者串行化，整行
+                # 原子落盘；不做截断——salvage 依赖转录末轮完整 fenced JSON，
+                # 截断会破坏结果捞回（_GATE_ERROR_TRUNCATE 口径仅适用门禁
+                # 事件文案）。OSError 与 append_run_line 同契约向上抛给
+                # 外层读线程兜底 except（记 WARNING + 快速收口）。
+                _line = (json.dumps(entry, ensure_ascii=False)
+                         + "\n").encode("utf-8")
+                # evo-add-api-stall-request-detail 1.2：转录行字节累计
+                # （request_bytes 采集源）。仅 stdout 转录行经此处——
+                # stderr 噪声行在上方 continue 分流，不计入。累计异常按
+                # None 降级（此后累计恒 None），事件/明细不因体积缺失
+                # 丢弃；单条目赋值，不影响下方写盘路径。
+                try:
+                    _req_bytes_state["total"] += len(_line)
+                except Exception:
+                    _req_bytes_state["total"] = None
+                _fd = os.open(run_file,
+                              os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666)
+                try:
+                    while _line:
+                        _line = _line[os.write(_fd, _line):]
+                finally:
+                    os.close(_fd)
+                if entry.get("type") == "assistant":
+                    turn_count[0] += 1
+        except Exception as e:
+            # 读取线程异常不应导致主流程崩溃；半成品产物仍可被 Dashboard 读取。
+            # 但不零痕迹（code-review item 2fffcc8e3be1）：与模块内「失败记
+            # warning 不阻断」惯例一致，留一条含 run_id 的可审计日志，避免
+            # 排查时只能靠 run 文件提前停止增长反推夭折原因。
+            self.logger.warning(
+                "agent_runner",
+                f"read stream thread aborted: {e!r}",
+                {
+                    "run_id": run_id,
+                    "is_stderr": is_stderr,
+                    "event": "read_stream_thread_error",
+                },
+            )
+            # code-review item e63cd8072306：stdout 读线程死亡后该 run 的
+            # stdout 管道无人排水，claude 子进程在管道缓冲写满后阻塞，轮询
+            # 环只看 poll() 与超时——run 将一直挂到 supervision deadline
+            #（还可被 timeout extension 再延长）才被强杀，整轮算超时失败。
+            # 此处立即 kill 把「读流异常」降级为快速失败：轮询环下一轮
+            # poll() 观察到 rc 即按自然失败收口（含 salvage/指标/终态行）。
+            # stderr 读线程死亡不 kill：stdout 仍在排水，子进程通常可照常
+            # 收工，保留原「仅留痕」语义。
+            if not is_stderr:
+                try:
+                    # 整组收割（item 0c4d156555a2 / af37e1571b36）：读线程
+                    # 死亡快速失败与 stdin 喂入线程装配失败兜底同口径，经
+                    # 守卫对进程组投递（工具孙进程不残留）；直杀产生的裸
+                    # -9 也不再误入 _record_signal_kill_or_label 的信号死法
+                    # 归因与 spec 维度信号冷却。
+                    self._signal_attempt_child(
+                        proc, spawn_spec.start_new_session, pal.SIGKILL,
+                        caller="runner._run_agent.reader_death")
+                except Exception:
+                    pass
 
 
     @staticmethod

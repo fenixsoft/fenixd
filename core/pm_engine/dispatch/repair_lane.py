@@ -1298,7 +1298,33 @@ class PRepairLaneMixin:
                 f"'{spec_name}': {type(facts).__name__}",
             )
             facts = {}
-        unmerged = list(facts.get("unmerged") or [])
+        # 元素级形态守卫（code-review item 16e7ca78d9a8）：与上方顶层非 dict
+        # 守卫同款防御口径——实现/测试替身返回的 unmerged 元素若为契约外形态
+        # （Path/bytes/dict 条目等），下方 ", ".join 抛 TypeError；本方法调用点
+        # （_run_repair_worker）位于内层 try 之外，异常会沿 worker 外层 except
+        # 兜底成 _fallback_after_repair 整轮全新重派——正是顶层守卫注释声明
+        # 要避免的放大路径。取值处统一做元素字符串化（str() 对任意形态不抛，
+        # 契约外元素只影响日志展示，不影响空/计数的硬事实判定），fail-open
+        # 防误拦；仅契约外形态 WARNING 留痕，正常路径静默。
+        raw_unmerged = facts.get("unmerged") or []
+        try:
+            unmerged = [str(x) for x in raw_unmerged]
+        except TypeError:
+            # unmerged 本身非可迭代（契约外形态）→ 与顶层守卫同款按无事实处理
+            self._pm.logger.warning(
+                "pm_engine",
+                f"repair git 事实 unmerged 非可迭代（按无事实处理，fail-open "
+                f"防误拦）'{spec_name}': {type(raw_unmerged).__name__}",
+            )
+            unmerged = []
+        else:
+            if any(not isinstance(x, str) for x in raw_unmerged):
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"repair git 事实 unmerged 含非 str 元素（已字符串化，"
+                    f"fail-open 防误拦）'{spec_name}': "
+                    f"{[type(x).__name__ for x in raw_unmerged if not isinstance(x, str)]}",
+                )
         merge_head = bool(facts.get("merge_head"))
         # ── 冲突残留 / MERGE_HEAD 是硬事实，任一出问题即判未完成 ──
         if unmerged or merge_head:

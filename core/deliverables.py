@@ -3852,7 +3852,7 @@ def extract_docs_impact(proposal_text: str) -> "dict | None":
         not isinstance(p, str) for p in knowledge
     ):
         return None
-    if no_impact is not None and not isinstance(no_impact, str):
+    if not isinstance(no_impact, str):
         return None
     return {
         "impacted_docs": [p.strip() for p in impacted if p.strip()],

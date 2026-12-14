@@ -158,7 +158,9 @@ class RunRecordWriter:
             return 0
         try:
             event = json.loads(stripped)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # RecursionError 非 ValueError 子类（RuntimeError 系）：深嵌套畸形行
+            # 同样按 stderr 包装（与 knowledge 同族解析防御口径一致，不丢行）
             event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}
         if not isinstance(event, dict):
             event = {"type": "stderr", "line": stripped, "timestamp": _now_iso()}

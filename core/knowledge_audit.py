@@ -1588,8 +1588,16 @@ def _adr_entry_status(text: str) -> Optional[str]:
     与 core.knowledge 校验器同口径（code-review 21abbfe8e1c8）：只在
     「## Context」（core.knowledge 的 _ADR_BODY_SPLIT 切分标记）之前的头部段
     做状态判定，无该段时头部段退化为全文（同 str.split 切分语义）。正文引用
-    其他 ADR 状态、示例片段出现的状态字样不参与 adr/index.md 的机械对齐，
-    两车道对同一 ADR 的状态结论不再漂移。
+    其他 ADR 状态、示例片段出现的状态字样不参与 adr/index.md 的机械对齐。
+
+    优先级与校验器刻意不同（code-review 184a191a2c8a）：core.knowledge 以
+    status: 行优先裁决（仅 status=superseded 时才要求 Superseded by），本函数
+    把 Superseded by 在场视为更强的超脱证据、压过 status: 行——status:
+    accepted 却残留 Superseded by: ADR-xxx 的自相矛盾存量 ADR，校验器按
+    accepted 裁决（且不校验该目标存在），本车道按 superseded 机械对齐
+    adr/index.md，两车道结论相反属有意为之：机械对齐取更强的超脱证据。
+    「同口径」仅指头部段判定范围，不覆盖优先级；该结论漂移只在自相矛盾
+    存量 ADR 上出现，正常契约文件两车道结论一致。
     """
     header = text.split("## Context", 1)[0]
     if re.search(r"^Superseded by:", header, re.MULTILINE | re.IGNORECASE):
@@ -1908,6 +1916,11 @@ def _apply_mechanical(
             text += "\n"
 
         removed_sources = 0
+        # sources 全悬空保留原值的 marker（kept_names 为空且原名单非空）逐
+        # marker 累计其悬空项数：悬空段收尾按 marker 粒度判定「保留未处置需
+        # 转待人工」并取其和为文案计数，不以整页 removed_sources /
+        # missing_sources 聚合近似（多 marker 页会被部分剔除的 marker 掩蔽）。
+        kept_empty_markers: list[int] = []
 
         # 示例语境豁免（code-review 920740baaa51 围栏/行内 + 15114af013d3
         # 缩进，对齐扫描侧行级剔除口径与未闭合围栏保守门 e8d1b173fd98）：
@@ -1956,6 +1969,8 @@ def _apply_mechanical(
                 # marker 字段正则要求非空，校验将报「marker 字段非法」——该字符
                 # 串不在修复前违规快照里，属本轮新违规，会令整轮机械自修被回滚；
                 # 保留原值时悬空 sources 违规已在对基快照里，不会拦截提交。
+                if names:
+                    kept_empty_markers.append(len(names))
                 return mm.group(0)
             removed = len(names) - len(kept_names)
             if not removed:
@@ -1968,8 +1983,17 @@ def _apply_mechanical(
             return f"<!-- knowledge: {new_fields}-->"
 
         text = _MARKER_RE.sub(_clean_sources, text)
+        # 保留未处置的悬空项计数：kept_empty_markers 非空时取其和（marker
+        # 粒度保留数，剔除项不计入）；为空时回退整页 missing_sources——含未
+        # 配对围栏保守门跳过的 marker（闭包未解析其 sources），该场景无任何
+        # marker 被改写，整页悬空项全部保留原值，页计数即保留数。
+        dangling_kept = (
+            sum(kept_empty_markers)
+            if kept_empty_markers
+            else len(item["missing_sources"])
+        )
         all_dangling_msg = (
-            f"{item['rel']}：marker sources 全部悬空（{len(item['missing_sources'])} 项），"
+            f"{item['rel']}：marker sources 全部悬空（{dangling_kept} 项），"
             f"保留原值待人工处置"
         )
         if text == orig_text:
@@ -1984,12 +2008,17 @@ def _apply_mechanical(
             + (f"、剔除越界 sources {removed_sources} 项" if removed_sources else "")
         )
         cats["dangling"] += 1
-        if removed_sources == 0 and item["missing_sources"]:
-            # 混合场景（悬空引用行已删 + sources 全悬空保留原值）：上面 fixed
-            # 只计删行，被保留的悬空 sources 当轮无留痕；missing_sources 非空
-            # 且 removed_sources == 0 即 kept_names 为空（全悬空未被剔除），
-            # 与上方 text == orig_text 分支同文案当轮即转待人工，不等下一轮
-            # 体检（删行后 text 不再变化）才补出。
+        if item["missing_sources"] and (kept_empty_markers or removed_sources == 0):
+            # 混合多 marker 页（悬空引用行已删 + 部分 marker sources 全悬空保留
+            # 原值）：上面 fixed 只计删行，被保留的悬空 sources 当轮无留痕。
+            # 判定按 marker 粒度的 kept_empty_markers（kept_names 为空且原名单
+            # 非空，闭包内逐 marker 累计），不以 removed_sources == 0 整页聚合
+            # 近似——同页另一 marker 部分悬空被剔除时 removed_sources > 0，
+            # 全悬空保留的 marker 会被漏报、拖到下一轮体检（删行后 text 不再
+            # 变化）才补出；kept_empty_markers 为空时回退 removed_sources == 0
+            # （保守门跳过的 marker 未入累计，该场景无 marker 被改写，整页
+            # 悬空项全部保留原值）。文案计数取上方 dangling_kept（marker
+            # 粒度保留数），非整页 missing_sources 总数。
             manual.append(all_dangling_msg)
     for rel in scan["format"]:
         path = Path(project_root) / rel
