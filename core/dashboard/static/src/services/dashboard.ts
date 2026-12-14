@@ -446,6 +446,12 @@ export interface PlaygroupEndpoint {
   health: string;
   viewer_available: boolean;
   driver_daemon: boolean;
+  /** add-iv-workstation-flavors：工位形态 id（旧 registry 缺字段后端补 windows） */
+  flavor: string;
+  /** 实况类型：vnc（桌面/Android 画面）| terminal（只读终端）| null（无 viewer） */
+  viewer_kind: 'vnc' | 'terminal' | null;
+  /** 端点登记了 terminal 字段（终端页地址仍由 viewer 承载） */
+  terminal_available: boolean;
 }
 
 export interface PlaygroupSummary {
@@ -1504,6 +1510,8 @@ export interface SpecDetail {
     round?: number;
     endpoint?: string;
     trigger?: string;
+    /** add-iv-workstation-flavors：本轮工位形态（旧台账缺字段按 windows） */
+    flavor?: string;
     elapsed?: number;
     progress?: { done: number; total: number };
     gate?: boolean;
@@ -2679,6 +2687,9 @@ export interface ConfigData {
    claude；dsh 已随 add-dsh-adapter-integration 部署，保存与派发健康检查同词表）。
    区别于 agents 段（per-agent 行为配置） */
   agent?: { harness?: string };
+  /** add-iv-workstation-flavors：集成验证工位形态缺省（后端归一，缺失/非法
+   *  回显 windows；详情页确认层据此预选，设置页不提供编辑 UI） */
+  iv?: { flavor?: string };
   /** add-daily-self-review：每日自省（admin.self_review 现四键：enabled/run_at/
    *  read_todo/todo_head_restore，键集以 get_self_review_config 归一为准） */
   self_review?: SelfReviewConfig;
@@ -3966,6 +3977,8 @@ export interface IvRound {
   spec: string;
   round: number;
   trigger: string;
+  /** add-iv-workstation-flavors：本轮工位形态（旧台账缺字段按 windows） */
+  flavor?: string;
   status: 'queued' | 'running' | 'passed' | 'failed' | 'stopped' | string;
   phase?: string;
   endpoint: string;
@@ -4027,13 +4040,23 @@ export interface IvTriggerResponse {
   installed?: boolean;
   reason?: string;
   message?: string;
+  /** add-iv-workstation-flavors：请求形态未就绪（200 + ok:false，不写信号） */
+  flavor_unavailable?: boolean;
+  flavor?: string;
 }
 
 /** done SPEC 追加一轮集成验证（写文件信号 daemon 消费）。工位未安装时
- *  后端恒 200 + {ok:false, installed:false}（调用方按 reason 提示，无 5xx）。 */
-export function triggerIntegrationVerify(project: string, spec: string): Promise<IvTriggerResponse> {
+ *  后端恒 200 + {ok:false, installed:false}（调用方按 reason 提示，无 5xx）。
+ *  形态未就绪时 200 + {ok:false, flavor_unavailable:true, flavor}。
+ *  ``flavor`` 仅在多形态确认层选择后携带（单形态请求逐字节不变）。 */
+export function triggerIntegrationVerify(
+  project: string,
+  spec: string,
+  flavor?: string,
+): Promise<IvTriggerResponse> {
+  const flavorQuery = flavor ? `&flavor=${encodeURIComponent(flavor)}` : '';
   return request<IvTriggerResponse>(
-    `/api/integration-verify/specs/${encodeURIComponent(spec)}/trigger?project=${encodeURIComponent(project)}`,
+    `/api/integration-verify/specs/${encodeURIComponent(spec)}/trigger?project=${encodeURIComponent(project)}${flavorQuery}`,
     { method: 'POST' },
   );
 }

@@ -196,6 +196,79 @@ class TestTriggerApi:
 # ── stop API ───────────────────────────────────────────────────────────
 
 
+class TestTriggerFlavorApi:
+    """trigger 可选 flavor 参数（add-iv-workstation-flavors 1.3）。"""
+
+    @staticmethod
+    def _install(monkeypatch, capabilities=None):
+        monkeypatch.setattr(iv, "probe_workstation", lambda home=None, repo_dir=None: {
+            "installed": True, "endpoints": [], "capabilities": capabilities,
+        })
+        import core.fenix_session as fenix_session
+
+        monkeypatch.setattr(fenix_session, "hosting_state", lambda root=None: "managed")
+
+    def test_invalid_flavor_400_no_signal(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        self._install(monkeypatch)
+        status, _ = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a&flavor=macos"
+        )
+        assert status == 400
+        assert not (iv._requests_dir(proot) / iv.TRIGGER_REQUEST_FILENAME).exists()
+
+    def test_unavailable_flavor_200_flag_no_signal(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        self._install(monkeypatch, capabilities={"android": False})
+        status, data = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a&flavor=android"
+        )
+        assert status == 200
+        assert data["ok"] is False
+        assert data["flavor_unavailable"] is True
+        assert data["flavor"] == "android"
+        assert not (iv._requests_dir(proot) / iv.TRIGGER_REQUEST_FILENAME).exists()
+
+    def test_ready_flavor_accepted_signal_carries_flavor(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        self._install(monkeypatch, capabilities={"linux_ssh": True})
+        status, data = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a&flavor=linux-ssh"
+        )
+        assert status == 200
+        assert data["ok"] is True and data["flavor"] == "linux-ssh"
+        payload = json.loads(
+            (iv._requests_dir(proot) / iv.TRIGGER_REQUEST_FILENAME).read_text(encoding="utf-8")
+        )
+        assert payload["flavor"] == "linux-ssh"
+
+    def test_missing_flavor_defaults_to_windows(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        self._install(monkeypatch, capabilities={"linux_ssh": True})
+        status, data = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a"
+        )
+        assert status == 200 and data["ok"] is True
+        payload = json.loads(
+            (iv._requests_dir(proot) / iv.TRIGGER_REQUEST_FILENAME).read_text(encoding="utf-8")
+        )
+        assert payload["flavor"] == "windows"
+
+    def test_config_flavor_becomes_default(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        (proot / ".fenix" / "config.yaml").write_text(
+            "iv:\n  flavor: android\n", encoding="utf-8")
+        self._install(monkeypatch, capabilities={"android": True})
+        status, data = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a"
+        )
+        assert status == 200 and data["ok"] is True
+        payload = json.loads(
+            (iv._requests_dir(proot) / iv.TRIGGER_REQUEST_FILENAME).read_text(encoding="utf-8")
+        )
+        assert payload["flavor"] == "android"
+
+
 class TestStopApi:
     def test_round_missing_404(self, server_fx):
         _, srv = server_fx
@@ -278,6 +351,26 @@ class TestTimelineNodes:
             assert node["reason"] == "句柄定位超时"
         finally:
             pass
+
+    def test_node_flavor_and_legacy_default(self, tmp_path):
+        """节点输出轮次形态；旧台账缺字段按 windows（add-iv-workstation-flavors）。"""
+        proot, _ = _make_project(tmp_path)
+        _seed_round(proot)
+        iv.update_round(proot, "demo-spec", 1, {"flavor": "linux-ssh"})
+        nodes = get_spec_timeline(proot, "demo-spec")
+        iv_nodes = [n for n in nodes if n.get("kind") == "integration-verify"]
+        assert iv_nodes[0]["flavor"] == "linux-ssh"
+        # 旧台账：直接写无 flavor 字段的轮次记录
+        d = iv.iv_dir(proot, "demo-spec")
+        (d / "2.json").write_text(json.dumps({
+            "spec": "demo-spec", "round": 2, "status": "passed",
+            "started_at": "2030-01-03T01:00:00+00:00",
+            "progress": {"done": 0, "total": 0},
+        }), encoding="utf-8")
+        nodes = get_spec_timeline(proot, "demo-spec")
+        iv_nodes = [n for n in nodes if n.get("kind") == "integration-verify"]
+        assert [n["round"] for n in iv_nodes] == [1, 2]
+        assert iv_nodes[1]["flavor"] == "windows"
 
     def test_multi_rounds_parallel_sorted(self, tmp_path):
         proot, _ = _make_project(tmp_path)

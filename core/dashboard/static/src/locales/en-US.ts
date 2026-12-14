@@ -2361,7 +2361,8 @@ export const enOverrides: Record<string, string> = {
 
   // ── 集成验证时间轴节点与弹窗（add-integration-verify 4.1/4.2：双语键成对登记）──
   'projects.timeline.iv.title': 'Integration Verify · Round {round}',
-  'projects.timeline.iv.viewHint': 'Click the node to open live VNC',
+  'projects.timeline.iv.viewHint': 'Click the node to view live',
+  'projects.timeline.iv.viewHintTerminal': 'Click the node to view the terminal live',
   'projects.timeline.iv.duration': 'ran {dur}',
   'projects.timeline.iv.failedAt': 'failed at scenario {n}',
   'projects.timeline.iv.gate': 'gate',
@@ -2381,6 +2382,19 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.vnc.replayBtn': 'Open log replay',
   'projects.iv.vnc.liveHint': 'Click to open a standalone live window (embedded view is primary, popup is secondary)',
   'projects.iv.vnc.embeddedHint': 'Live view embedded · real-time Windows desktop (noVNC same-origin proxy)',
+  // add-iv-workstation-flavors: flavor labels / three live-view titles & hints
+  // (terminal wording never says VNC); key mapping is utils/ivViewerKind.ts
+  'projects.iv.flavor.windows': 'Windows Desktop',
+  'projects.iv.flavor.windows-ssh': 'Windows SSH',
+  'projects.iv.flavor.linux-ssh': 'Linux SSH',
+  'projects.iv.flavor.android': 'Android',
+  'projects.iv.live.desktop': 'Desktop live · endpoint {endpoint}',
+  'projects.iv.live.android': 'Android screen · endpoint {endpoint}',
+  'projects.iv.live.terminal': 'Terminal live · endpoint {endpoint}',
+  'projects.iv.hint.desktop': 'Live view embedded · real-time Windows desktop (same-origin proxy)',
+  'projects.iv.hint.android': 'Android screen embedded (same-origin proxy)',
+  'projects.iv.hint.terminal': 'Terminal live embedded · read-only terminal (same-origin proxy)',
+  'projects.iv.live.unavailable': 'This workstation does not provide a live view page',
   'projects.iv.vnc.frozen': 'Frozen · container destroyed, click to review the operation log replay',
   'projects.iv.vnc.popupBlocked': 'Popup blocked by the browser; allow popups for this site and retry',
   'projects.iv.endpointNotReady': 'Endpoint not ready yet; the log cannot be opened',
@@ -2414,6 +2428,8 @@ export const enOverrides: Record<string, string> = {
   'projects.detail.iv.triggerTitle': 'Append integration verify',
   'projects.detail.iv.triggerDesc': 'Runs one more integration verify round on a fresh container workstation (Agent lane). Existing verified/done conclusions are unaffected; the result is recorded as an appended round on the timeline; the container is destroyed afterwards.',
   'projects.detail.iv.triggerOkText': 'Start',
+  'projects.detail.iv.flavorLabel': 'Workstation flavor',
+  'projects.detail.iv.flavorUnavailable': 'Workstation flavor not ready ({flavor}); no round started',
   'projects.detail.iv.triggerOk': 'Accepted: the daemon will start a new integration verify round',
   'projects.detail.iv.notInstalled': 'Workstation not installed (playgroup probe missed); no round started',
   'projects.detail.iv.triggerFailed': 'Trigger failed: {msg}',
