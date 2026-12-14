@@ -1129,7 +1129,7 @@
 ## 2026-12-04
 
 ### 知识真相源
-- audit 待人工发现：spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md：锚点悬空: GET/POST/DELETE
+- audit 待人工发现：spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md：锚点悬空: GET/POST/DELETE；锚点悬空: focusin/focusout；锚点悬空: bubble/capture/early/delayed；锚点悬空: Playwright/Chromium
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/ui-prototyping/prototype-annotation-loop.md × spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md），请人工核查
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/self-evolution/architect-agent.md × spec/knowledge/domains/spec-lifecycle/start-after-scope-config.md），请人工核查
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/provider-models/llm-health-check.md × spec/knowledge/domains/ui-prototyping/uidebug-annotation-loop.md），请人工核查
