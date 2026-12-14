@@ -225,7 +225,7 @@ class TestGateConfigFallback(_UserConfigIsolated):
     def test_invalid_cadence_falls_back(self):
         from core.config import ConfigLoader
 
-        for bad in (0, -3, True, "7", 2.5, None, []):
+        for bad in (0, -3, True, "7", 2.5, []):
             with self.assertLogs(level="WARNING") as cm:
                 cfg = ConfigLoader.get_code_review_fix_config(
                     {"admin": {"code_review_fix": {"minor_batch_cadence": bad}}}
@@ -235,6 +235,18 @@ class TestGateConfigFallback(_UserConfigIsolated):
             self.assertTrue(
                 any("minor_batch_cadence" in m for m in cm.output),
                 f"{bad!r} 应回退并留配置告警")
+
+    def test_null_cadence_is_default_semantics(self):
+        # 显式 null（键存在、YAML 冒号留空）属缺省语义：回退缺省 7 但不告警
+        #（code-review item fc7dbfe1be52，_normalized_int_reader 与
+        # _normalize_stall_budget_positive / get_max_same_cause_redispatches
+        # 同口径豁免）——不再把「留空=用缺省」写法当非法脏值留 WARNING。
+        from core.config import ConfigLoader
+
+        cfg = ConfigLoader.get_code_review_fix_config(
+            {"admin": {"code_review_fix": {"minor_batch_cadence": None}}}
+        )
+        self.assertEqual(cfg["minor_batch_cadence"], 7)
 
     def test_valid_values_kept(self):
         from core.config import ConfigLoader
