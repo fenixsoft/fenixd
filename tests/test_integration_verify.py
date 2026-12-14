@@ -1229,3 +1229,69 @@ class TestVerdictReceiptTimestamps:
         watcher.join(timeout=2)  # 轮询体异常后线程须自行退出
         assert not watcher.is_alive()
         assert len(reported) == 1 and "OSError" in reported[0]
+
+
+class TestRoundBanner:
+    """轮次开始的可见横幅：工位创建完成、agent 会话启动前，车道在工位桌面留一个
+    「集成验证 round N 已开始」的说明窗口（run-visible --keep）。
+
+    背景（round 37/38 实证）：观察者进入桌面后，agent 加载规范、探测工位、投递的
+    头一两分钟里桌面上没有任何窗口——正是「VNC 进入桌面后完全看不到任何操作」的
+    那一段。横幅是纯观测面：命令缺失（旧版 playgroup）或任何失败都不得影响轮次。
+    """
+
+    def _lane_with_recorded_calls(self, tmp_path, run_result):
+        order = []
+        monkey_calls = []
+
+        def fake_run(argv, **kw):
+            monkey_calls.append({"argv": list(argv), "kw": {k: v for k, v in kw.items()
+                                                           if k in ("cwd", "timeout")}})
+            order.append("banner")
+            script = Path(argv[argv.index("--script") + 1])
+            monkey_calls[-1]["script"] = script.read_text(encoding="utf-8")
+            if isinstance(run_result, Exception):
+                raise run_result
+            return run_result
+
+        def _spawn(prompt, timeout):
+            order.append("spawn")
+            iv.append_progress_lines(tmp_path, "demo-spec", 1,
+                                     [{"scenario": 1, "name": "场景1", "status": "pass",
+                                       "note": "ok", "ts": "2026-12-14T00:00:00Z"}])
+            return "ok"
+
+        return order, monkey_calls, fake_run, _spawn
+
+    def test_banner_is_shown_between_create_and_session(self, tmp_path, monkeypatch):
+        order, calls, fake_run, _spawn = self._lane_with_recorded_calls(
+            tmp_path, subprocess.CompletedProcess([], 0, stdout=b"", stderr=b""))
+        monkeypatch.setattr(iv.subprocess, "run", fake_run)
+        lane, lane_calls = _make_lane(tmp_path, spawn_fn=_spawn)
+        result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+        rec = _wait_terminal(tmp_path, "demo-spec", result["round"])
+        assert rec["status"] == iv.ROUND_PASSED
+        # 顺序：create（容器就绪）→ 横幅 → agent 会话
+        assert lane_calls["create"] and order == ["banner", "spawn"]
+        argv = calls[0]["argv"]
+        endpoint = iv.expected_endpoint("demo-spec", result["round"])
+        assert argv[:5] == [sys.executable, "-m", "playgroup", "run-visible", endpoint]
+        assert "--keep" in argv and argv[argv.index("--script") + 1].endswith("banner.ps1")
+        assert calls[0]["kw"]["cwd"] == str(tmp_path / "pg-repo")
+        # 横幅文案交代轮次与 SPEC，并说明头一两分钟桌面无动作是正常的
+        assert f"round {result['round']}" in calls[0]["script"] and "demo-spec" in calls[0]["script"]
+
+    def test_banner_failure_or_missing_command_does_not_break_round(self, tmp_path, monkeypatch):
+        for index, outcome in enumerate((
+                subprocess.CompletedProcess([], 2, stdout=b"", stderr=b"unrecognized"),
+                OSError("No such file"),
+                subprocess.TimeoutExpired(["playgroup"], 90))):
+            root = tmp_path / f"case{index}"
+            root.mkdir()
+            order, calls, fake_run, _spawn = self._lane_with_recorded_calls(root, outcome)
+            monkeypatch.setattr(iv.subprocess, "run", fake_run)
+            lane, lane_calls = _make_lane(root, spawn_fn=_spawn)
+            result = lane.start_round("demo-spec", iv.TRIGGER_DONE_APPEND)
+            rec = _wait_terminal(root, "demo-spec", result["round"])
+            assert rec["status"] == iv.ROUND_PASSED, outcome
+            assert lane_calls["spawn"] and lane_calls["destroy"]

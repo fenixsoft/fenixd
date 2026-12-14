@@ -152,6 +152,10 @@ DEFAULT_ROUND_TIMEOUT_SECONDS = 7200.0
 # 单场景失败重试上限（spec「场景失败即轮次失败候选」：重试上限后判 fail）
 SCENARIO_RETRY_LIMIT = 2
 
+# 轮次开始横幅（工位桌面的说明窗口，见 show_round_banner）的子进程预算：横幅脚本
+# 只打印几行文字，run-visible 的一轮投递 + 计划任务 + 轮询约 5 秒
+BANNER_TIMEOUT_SECONDS = 90.0
+
 # fenixd-playgroup 仓检出位置（CLI 运行 cwd；只读+生命周期消费既有契约，
 # MUST NOT 修改对方仓任何文件——沿 playgroup 数据面同款纪律）
 DEFAULT_PLAYGROUP_REPO_DIR = "/root/fenixd-playgroup"
@@ -987,6 +991,53 @@ def extract_integration_scenarios(project_root, spec: str) -> "tuple[list, str]"
 _RESULT_FILENAME = "round-{n}.result.json"
 
 
+_BANNER_SCRIPT_NAME = "banner.ps1"
+
+
+def _banner_text(spec: str, round_no: int) -> str:
+    """横幅脚本文案（PowerShell 单引号字符串：内嵌单引号写成两个）。"""
+    name = str(spec).replace("'", "''")
+    return (
+        "Write-Host '=================================================='\n"
+        f"Write-Host ' fenix 集成验证 round {int(round_no)} 已开始'\n"
+        f"Write-Host ' SPEC: {name}'\n"
+        "Write-Host '--------------------------------------------------'\n"
+        "Write-Host ' agent 正在加载规范、探测工位、安装运行时与投递交付物，'\n"
+        "Write-Host ' 这些步骤不在桌面上显示（约 1-2 分钟）。'\n"
+        "Write-Host ' 随后的工位侧步骤会在新窗口里执行，窗口保留到轮次结束。'\n"
+        "Write-Host '=================================================='\n"
+    )
+
+
+def show_round_banner(endpoint: str, spec: str, round_no: int, repo_dir=None) -> bool:
+    """在工位桌面留一个「集成验证 round N 已开始」的说明窗口（纯观测面）。
+
+    观察者（dashboard 内嵌 VNC）进入桌面后，agent 加载规范、探测工位、投递的头
+    一两分钟里桌面上没有任何窗口（round 37/38 实证）——正是「进入桌面后完全看不
+    到任何操作」的那一段。经 ``playgroup run-visible --keep`` 留一个说明窗口，窗口
+    保留到工位销毁（工位一次性）。零硬依赖：命令缺失（旧版 playgroup）或任何失败
+    只返回 False，不影响轮次执行。
+
+    Returns:
+        是否确认窗口已拉起（CLI 退出码 0）。
+    """
+    import tempfile
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="iv-banner-") as workdir:
+            script = Path(workdir) / _BANNER_SCRIPT_NAME
+            script.write_text(_banner_text(spec, round_no), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-m", "playgroup", "run-visible", str(endpoint),
+                 "--script", str(script), "--keep", "--linger", "0", "--timeout", "60"],
+                cwd=str(repo_dir) if repo_dir is not None else DEFAULT_PLAYGROUP_REPO_DIR,
+                capture_output=True, timeout=BANNER_TIMEOUT_SECONDS, check=False,
+            )
+            return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def build_round_prompt(record: dict, project_root, endpoint: str) -> str:
     """构造轮次 agent 会话提示词：工位指引 + 场景清单 + 判词回写契约。
 
@@ -1593,6 +1644,11 @@ class IntegrationVerifyLane:
         _mark_phase(self.project_root, spec, round_no, "agent", {
             "endpoint": endpoint, "endpoint_mapped": mapped,
         })
+        # 观察者进入桌面即见「轮次在跑」：工位桌面留说明窗口。纯观测面——旧版
+        # playgroup 无 run-visible 或任何失败都不影响轮次，只留一条 debug
+        if not show_round_banner(endpoint, spec, round_no, repo_dir=self._repo_dir):
+            self._log("debug", f"轮次开始横幅未显示 '{spec}' #{round_no}"
+                                "（playgroup run-visible 不可用或已失败）")
         # 2. agent 会话执行（one_shot 两段式超时清场；超时轮置 stopped）
         prompt = build_round_prompt({**record, "endpoint": endpoint}, self.project_root, endpoint)
         # 判词接收时刻看门狗：会话期间持续给实时判词流打戳；会话返回后补扫
