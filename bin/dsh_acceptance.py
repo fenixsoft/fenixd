@@ -1712,8 +1712,19 @@ def residue_check(prefix: str, fixture: Dict[str, Any],
     """零残留核对（spec Scenario「假端点模式可重复」）：真实项目注册表与
     ~/.dsh 零残留。"""
     problems: List[str] = []
-    home = Path.home() / ".dsh"
-    if home.is_dir():
+    # HOME 解析收口（code-review item e441c9f9788a）：HOME 未设置且 passwd
+    # 查询失败时 Path.home() 裸抛 RuntimeError，从 run_smoke/execute_real_
+    # acceptance 的 finally 段逃逸，评估结果与证据 JSON 尚未落盘即以 traceback
+    # + 退出码 1 收场，破坏模块头退出码契约（口径对齐仓库 CLI expanduser
+    # 防护惯例）
+    try:
+        home = Path.home() / ".dsh"
+    except (OSError, RuntimeError) as e:
+        home = None
+        # fail-loud：与下方「~/.dsh 扫描失败」分支同口径计入 problems，
+        # residue_free=False 使评估判 FAIL
+        problems.append(f"无法定位 HOME（{e}），~/.dsh 残留核对跳过")
+    if home is not None and home.is_dir():
         try:
             names = [p.name for p in home.rglob(f"*{prefix}*")]
             if names:
