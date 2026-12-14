@@ -2788,21 +2788,26 @@ class SelfReviewScheduler:
     def _lane_stall_warn_minutes(self) -> int:
         """车道停滞日累计告警阈值（分钟）：``admin.lane_stall_warn_minutes``。
 
-        与 admin_monitor 告警面同源同缺省（30）：缺省/非法/负值回退 30，
-        **0 是合法值 = 关闭**（汇总行照出、仅去掉超限判定，与告警面 0=关闭
-        语义一致）——巡检/渲染路径 MUST NOT 因配置脏值中断（对齐
-        ``_review_stall_minutes`` 容错口径）。
+        与 admin_monitor 告警面同源同缺省（30）——两侧共同委托
+        ``config.normalize_lane_stall_warn_minutes`` 单一实现（code-review
+        item 6ee505211050 前为逐字双份拷贝）：bool 拦截、int() 强转
+        （``"45"``→45、``30.5``→30）、负值/非法回退 30，**0 是合法值 =
+        关闭**（汇总行照出、仅去掉超限判定，与告警面 0=关闭语义一致）——
+        巡检/渲染路径 MUST NOT 因配置脏值中断。
+
+        注意：本口径与 admin_monitor ``_review_stall_minutes`` 的限真 int
+        类型口径**不同款**（历史文案「对齐其容错口径」与实现不符，以实现
+        为准）。
         """
         from .config import ConfigLoader  # noqa: PLC0415
+        from .config import (  # noqa: PLC0415
+            normalize_lane_stall_warn_minutes,
+        )
+
         default = 30
-        raw = ConfigLoader.get(self.config, "admin.lane_stall_warn_minutes", default)
-        if isinstance(raw, bool):
-            return default
-        try:
-            val = int(raw)
-        except (TypeError, ValueError):
-            return default
-        return val if val >= 0 else default
+        return normalize_lane_stall_warn_minutes(
+            ConfigLoader.get(self.config, "admin.lane_stall_warn_minutes", default)
+        )
 
     def _collect_midflight_section(
         self, window_start: datetime, window_end: Optional[datetime]

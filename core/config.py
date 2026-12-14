@@ -303,6 +303,27 @@ def strict_bool(value, default: bool) -> bool:
     return default
 
 
+def normalize_lane_stall_warn_minutes(value, default: int = 30) -> int:
+    """车道停滞日累计告警阈值（分钟）归一（code-review item 6ee505211050）。
+
+    ``admin.lane_stall_warn_minutes`` 的**单一解析实现**：admin_monitor
+    告警面与 self_review 车道日汇总面共同委托本函数，键语义演进只改此处，
+    两面对同一配置判定必然一致。
+
+    容错口径为 int() 强转：bool 拦截（回退缺省）；字符串数字 / 小数经
+    int() 收纳（``"45"``→45、``30.5``→30）；非法（None / 非数字串）与负值
+    回退缺省 30；**0 是合法值 = 关闭**（不评估不发信号）。巡检 / 渲染路径
+    MUST NOT 因配置脏值中断。
+    """
+    if isinstance(value, bool):
+        return default
+    try:
+        val = int(value)
+    except (TypeError, ValueError):
+        return default
+    return val if val >= 0 else default
+
+
 # 深合并递归深度防线（code-review item c20baaa9db44）：用户级与项目级配置在
 # 同一键路径同时含 YAML 锚点自引用 dict（如 ``a: &x {k: *x}``）时，递归分支
 # 互相咬合无限展开——单侧循环可被 deepcopy memo 兜住终止，双侧同路径循环才会

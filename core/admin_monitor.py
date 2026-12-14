@@ -4837,18 +4837,19 @@ class AdminMonitor:
         """车道停滞日累计告警阈值（分钟）：``admin.lane_stall_warn_minutes``。
 
         缺省各车道统一 30；**0 = 关闭**（不评估不发信号）；负值/非法/bool
-        回退 30——巡检路径 MUST NOT 因配置脏值中断（与 ``_review_stall_minutes``
-        同款容错口径）。与 self_review 车道日汇总的阈值读取同源同缺省。
+        回退 30——巡检路径 MUST NOT 因配置脏值中断。解析委托
+        ``config.normalize_lane_stall_warn_minutes`` 单一实现，与 self_review
+        车道日汇总面真正同源（code-review item 6ee505211050 前为逐字双份
+        拷贝）。注意容错口径是 int() 强转（``"45"``→45、``30.5``→30），与
+        ``_review_stall_minutes`` 的限真 int 类型口径**不同款**（历史文案
+        「同款容错口径」与实现不符，以实现为准）。
         """
+        from .config import normalize_lane_stall_warn_minutes  # noqa: PLC0415
+
         default = 30
-        raw = self._get_config("admin.lane_stall_warn_minutes", default)
-        if isinstance(raw, bool):
-            return default
-        try:
-            val = int(raw)
-        except (TypeError, ValueError):
-            return default
-        return val if val >= 0 else default
+        return normalize_lane_stall_warn_minutes(
+            self._get_config("admin.lane_stall_warn_minutes", default)
+        )
 
     def _accrue_lane_stall_daily(self, row: dict, path: Path, now: float) -> bool:
         """终态 run_metrics 行入账车道×日累计计数器（3.1）。
@@ -8339,6 +8340,18 @@ class AdminMonitor:
         DISPATCH_RETRY_MAX，不追加新记录，与占锚 bump 同键幂等）；重试成功由
         _invoke_administrator 内部闭环该 spec 的派发失败记录。
 
+        传入 _invoke_administrator 的 signal_rec 取**底层 SIGNAL 记录**而非本
+        循环扫描的 ESCALATION 记录（code-review item 9805d5bc3043）：成功侧
+        mark_signal_handled / choice 提前收口按 signal_rec id 只匹配
+        kind=SIGNAL，传 ESCALATION 恒不命中 → 底层原信号永不回写 handled，
+        unhandled_signal_for 持续命中该信号（后续孤儿中断重派 / PTL 重派通道
+        对同一信号重复派发）。故重试前按重建信号的 (spec, signal_type) 经
+        store.unhandled_signal_for 取回未处理 SIGNAL 记录充当 signal_rec；
+        失败侧闭环（bump / _close_dispatch_failures_on_success）以
+        signal._dispatch_retry_id 即本 ESCALATION rec id 为键，与 signal_rec
+        无关，不受影响。查无（信号已被处置/清除）时回退传 ESCALATION rec
+        ——成功侧回写对该 id 本就 no-op，维持现行为。
+
         挂 run_once 巡检（_force_escalate_stalled 之后、_run_alert_lifecycle
         之前），不新增线程/定时器。返回本次重试派发的记录数（供审计）。
         """
@@ -8480,8 +8493,25 @@ class AdminMonitor:
             # 不可用）本就 bump 同一键，终态语义不变；投递丢失（worker 长期
             # 饥饿未执行）不再自动重派，记录停留未处理升级待人工——保守方向：
             # 宁可少重试一次，不可并行 Administrator run 写同一批 STATE。
+            # signal_rec 取底层 SIGNAL 记录（见方法 docstring，code-review
+            # item 9805d5bc3043）：成功侧 mark_signal_handled 只匹配
+            # kind=SIGNAL；查无/查询异常时回退传本 ESCALATION rec（现行为）。
+            try:
+                signal_rec = self.store.unhandled_signal_for(
+                    signal.get("spec"), signal.get("signal_type")
+                )
+            except Exception as e:
+                self.logger.warning(
+                    "admin_monitor",
+                    f"Dispatch retry: underlying signal lookup failed, "
+                    f"falling back to escalation record "
+                    f"{rec.get('id')}: {type(e).__name__}: {e}",
+                )
+                signal_rec = None
+            if signal_rec is None:
+                signal_rec = rec
             self.store.bump_dispatch_retry(rec.get("id"), DISPATCH_RETRY_MAX)
-            self._invoke_administrator(signal, rec)
+            self._invoke_administrator(signal, signal_rec)
             retried += 1
         return retried
 
