@@ -1,6 +1,7 @@
 // 时间轴集成验证交互单测（2026-12-11 fenix-ui-debug 批注会话 dashboard-spec-detail，
 // 用户指令「不立项原地修复」）：
-//   #1「触发集成验证」按钮从 SPEC 头部移到运行时间轴右下角（点击仍生成集成验证节点）；
+//   #1「发起集成验证」按钮（当时名「触发集成验证」，2026-12-14 改名）从 SPEC
+//      头部移到运行时间轴右下角（点击仍生成集成验证节点）；
 //   #2 已结束（通过/失败/终止）的集成验证节点默认收起「查看集成验证过程」，只有
 //      进行中（排队/运行）的默认展开并直接嵌入 VNC。
 // 运行：cd core/dashboard/static && node --test tests/ivTimelineTriggerAndCollapse.test.mjs
@@ -227,7 +228,7 @@ test('SpecTimeline 把 footer 插槽渲染在时间轴末尾、右对齐', async
   assert.ok(!without.includes(marker), '未传 footer 时不渲染插槽');
 });
 
-test('detail 页把「触发集成验证」接进时间轴 footer，不再渲染在头部右簇', () => {
+test('detail 页把集成验证发起按钮（文案 id projects.detail.iv.trigger）接进时间轴 footer，不再渲染在头部右簇', () => {
   const src = readFileSync(join(ROOT, 'src/pages/projects/detail.tsx'), 'utf8');
   const label = "'projects.detail.iv.trigger'";
   const bodyAt = src.indexOf('const renderTimeline = () => {');

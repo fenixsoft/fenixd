@@ -28,6 +28,7 @@ import { ivFlavorLabelKey, ivTimelineHintKey, resolveViewerKind } from '@/utils/
 // RegressionTab 逐字重复；引用处以 fallback '' 保持「空值经 dayjs Invalid
 // 回退原文（空串渲染为空）」的既有行为不变
 import { fmtDateTime } from '@/utils/datetime';
+import { ivProgressLine } from '@/utils/ivProgress';
 // 按档调色板（theme.ts 单源 dshPalette）：时间轴磁贴卡底/描边双档 token 消费
 import { useDshPalette, useThemeScheme } from '@/utils/themeHooks';
 // 状态语义色/角色映射共享常量（add-spec-topology-bigscreen 3.1 等价纯迁移）：
@@ -696,8 +697,11 @@ function IntegrationVerifyNode({
           failedAt != null ? intl.formatMessage({ id: 'projects.timeline.iv.failedAt' }, { n: failedAt }) : (item.reason || ''),
         ].filter(Boolean).join(' · ')}
       </div>
+      {/* 进行中轮进度块：占满节点宽，进度行带当前执行事项（2026-12-14 用户
+          指令「当前所进行的事情要在上方进度条中显示；进度条宽度调整为
+          100%」；文案拼装单源 ivProgressLine） */}
       {isActive && (progress.total || 0) > 0 && (
-        <div style={{ marginTop: 4, maxWidth: 360 }}>
+        <div style={{ marginTop: 4 }}>
           <Progress
             percent={Math.round(((progress.done || 0) / progress.total) * 100)}
             size="small"
@@ -706,9 +710,7 @@ function IntegrationVerifyNode({
             trailColor={token.colorBorderSecondary}
           />
           <div className="tnum" style={{ fontSize: 11, color: token.colorTextTertiary, marginTop: 2 }}>
-            {isActive && item.phase === 'creating'
-              ? intl.formatMessage({ id: 'projects.iv.phase.creating' })
-              : intl.formatMessage({ id: 'projects.iv.progress' }, { done: progress.done, total: progress.total })}
+            {ivProgressLine(item, progress, (id, values) => intl.formatMessage({ id }, values))}
           </div>
         </div>
       )}
@@ -755,6 +757,8 @@ function IntegrationVerifyNode({
                   roundNo={roundNo}
                   viewerKind={endpointViewerKind === null ? null : viewerKind}
                   flavor={flavor}
+                  project={name}
+                  runId={item.run_id}
                   onOpenFull={() => onOpen(item)}
                 />
               ),
@@ -811,7 +815,7 @@ export default function SpecTimeline({
   /** 集成验证端点实况类型（summary viewer_kind；缺失回退轮次 flavor 推导） */
   viewerKinds?: Record<string, 'vnc' | 'terminal' | null>;
   // 时间轴右下角插槽（2026-12-11 批注会话 dashboard-spec-detail 用户指令）：
-  // 「触发集成验证」入口由父页注入——点击后新轮节点追加在时间轴末尾，入口
+  // 「发起集成验证」入口由父页注入——点击后新轮节点追加在时间轴末尾，入口
   // 紧邻其产物；按钮语义（确认弹层/在飞防重/未安装提示）仍归父页
   footer?: ReactNode;
 }) {

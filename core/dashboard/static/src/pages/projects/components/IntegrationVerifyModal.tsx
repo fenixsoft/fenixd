@@ -10,6 +10,11 @@
 // viewer/logs 地址单源 ivViewerUrl/ivLogsUrl 弹独立窗口（嵌入态感知，见
 // ivViewerUrl.ts）；失败/终止轮=已冻结·日志回放语义）→ 运行中轮场景进度条
 // → 集成场景清单（占满弹窗宽度）→ 页脚操作
+//
+// 2026-12-14 用户指令：「显示思考过程……用『查看运行记录』控件……在弹出窗口显示
+// 时，用 tab 页签来显示 vnc 和思考过程」——VNC 入口卡与 agent 过程收进页签
+// （IvRoundTabs）：「桌面实况」= 原 VncEntry；「Agent 过程」= 运行记录控件
+// ClaudeOutputPane（轮次会话落标准 run 记录，run_id = iv-<spec>-<round>）。
 //（活跃轮 终止验证；失败/被终止轮 重新发起集成验证；查看完整 JSONL 日志）。
 //
 // 2026-12-11 批注会话 dashboard-spec-detail 用户指令（supersede 原型左列场景
@@ -19,7 +24,7 @@
 //
 // 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）。
 // 弹窗由用户点击手势打开（时间轴节点点击）。
-import { App, Button, Modal, Popconfirm, Progress, Select, Space, Tag, theme, Typography } from 'antd';
+import { App, Button, Modal, Popconfirm, Progress, Select, Space, Tabs, Tag, theme, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
 import {
@@ -36,9 +41,12 @@ import {
   ivFlavorLabelKey,
   ivLiveTitleKey,
   resolveViewerKind,
+  viewerKindFromFlavor,
   type IvViewerKind,
 } from '@/utils/ivViewerKind';
+import { ClaudeOutputPane, HarnessBrandProvider } from '@/components/claude-msg';
 import { ivLogsUrl, ivViewerUrl } from './ivViewerUrl';
+import VncLiveFrame from './VncLiveFrame';
 
 // 活跃轮轮询节拍（3s：进度/场景判词同屏刷新，无整页刷新）
 const POLL_MS = 3000;
@@ -224,18 +232,25 @@ function VncEntry({
     return (
       <div data-proto-id="iv-modal-vnc">
         {/* 嵌入态感知单源地址（ivViewerUrl，code-review item 409f5cdc4635）：
-            根相对路径在 dsh 面板桥嵌入形态落在反代前缀外，iframe 黑屏 */}
-        {/* 终端帧不依赖远端分辨率，沿既有 16:9 兜底比例（add-iv-workstation-flavors
-            2.3；worktree 基线无 VncLiveFrame，按普通 iframe 降级实现） */}
-        <iframe
-          title={liveTitle}
+            根相对路径在 dsh 面板桥嵌入形态落在反代前缀外，iframe 黑屏。
+            终端帧不依赖远端分辨率，沿既有 16:9 兜底比例（add-iv-workstation-flavors
+            2.3）；桌面 / Android 画面按远端分辨率等比推导、纯观察（VncLiveFrame） */}
+        {viewerKind === 'terminal' ? (
+          <iframe
+            title={liveTitle}
+            src={ivViewerUrl(endpointLabel)}
+            style={{
+              display: 'block', width: '100%', aspectRatio: '16 / 9', maxHeight: 480,
+              border: 'none', borderRadius: 6, background: '#000',
+            }}
+          />
+        ) : (
+        <VncLiveFrame
           src={ivViewerUrl(endpointLabel)}
-          style={{
-            display: 'block', width: '100%', aspectRatio: '16 / 9',
-            maxHeight: 480, border: '1px solid var(--fenix-hairline)',
-            borderRadius: 6, background: '#000',
-          }}
+          title={liveTitle}
+          maxHeight={480}
         />
+        )}
         <div style={{
           display: 'flex', alignItems: 'center', gap: 10,
           marginTop: 6, flexWrap: 'wrap',
@@ -298,6 +313,72 @@ function VncEntry({
   );
 }
 
+/** 弹窗页签：桌面实况（VncEntry）与 agent 过程（运行记录控件）。
+ *
+ * 具名导出以便 SSR 断言（antd Modal 在无 DOM 的 SSR 下不渲染内容）。两个页签
+ * 的内容区同高（flex 列 + minHeight:0）：运行记录控件依赖父容器高度约束，
+ * 在页签内限高滚动；切回「桌面实况」VNC 帧不重挂（Tabs 默认保留已挂载页签，
+ * noVNC 连接不断、画面不黑）。
+ */
+export function IvRoundTabs({
+  round, frozen, project, runId, harness, viewerKind, flavor, noViewer, activeTab, onTabChange,
+}: {
+  round: IvRound;
+  frozen: boolean;
+  project: string;
+  runId: string;
+  harness?: string;
+  /** 工位形态 / 实况类型 / 无 viewer（add-iv-workstation-flavors）：透传给页签内的 VncEntry */
+  viewerKind?: IvViewerKind | null;
+  flavor?: string;
+  noViewer?: boolean;
+  activeTab?: string;
+  onTabChange?: (key: string) => void;
+}) {
+  const intl = useIntl();
+  const { token } = theme.useToken();
+  const bodyStyle: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+  };
+  return (
+    <Tabs
+      size="small"
+      activeKey={activeTab}
+      onChange={onTabChange}
+      items={[
+        {
+          key: 'vnc',
+          label: intl.formatMessage({ id: 'projects.iv.tabs.vnc' }),
+          children: (
+            <div style={bodyStyle}>
+              <VncEntry
+                round={round}
+                frozen={frozen}
+                viewerKind={viewerKind || viewerKindFromFlavor(flavor)}
+                flavor={flavor || 'windows'}
+                noViewer={noViewer}
+              />
+            </div>
+          ),
+        },
+        {
+          key: 'record',
+          label: intl.formatMessage({ id: 'projects.iv.tabs.record' }),
+          children: (
+            <div className="claude-msg-portal" style={{ ...bodyStyle, height: 520, overflow: 'auto' }}>
+              <HarnessBrandProvider harness={harness}>
+                <ClaudeOutputPane key={runId} runId={runId} project={project} />
+              </HarnessBrandProvider>
+            </div>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
 export default function IntegrationVerifyModal({
   open,
   project,
@@ -352,6 +433,8 @@ export default function IntegrationVerifyModal({
   useEffect(() => {
     setRetriggerFlavor(defaultFlavor || 'windows');
   }, [defaultFlavor]);
+  // 弹窗页签（桌面实况 / Agent 过程）：缺省桌面实况；跨轮次打开不重置用户选择
+  const [ivTab, setIvTab] = useState('vnc');
 
   const roundNo = round?.round ?? 0;
 
@@ -656,13 +739,19 @@ export default function IntegrationVerifyModal({
             {data.reason}
           </Typography.Text>
         )}
-        {/* VNC 入口卡（默认收起；失败/终止轮冻结语义） */}
-        <VncEntry
+        {/* 页签：桌面实况（VNC 入口卡；失败/终止轮冻结语义）｜Agent 过程（运行记录控件）。
+            工位形态 / 实况类型 / 无 viewer 透传给页签内的 VncEntry */}
+        <IvRoundTabs
           round={data || { ...round, endpoint: '', spec, trigger: '', status } as IvRound}
           frozen={isFrozen}
+          project={project}
+          runId={data?.run_id || round.run_id || `iv-${spec}-${roundNo}`}
+          harness={data?.run_harness || round.run_harness}
           viewerKind={viewerKind}
           flavor={roundFlavor}
           noViewer={viewerKnownNoPage}
+          activeTab={ivTab}
+          onTabChange={setIvTab}
         />
         {/* 运行中轮场景进度条（原型 iv-modal 进度段） */}
         {isActive && (progress.total || 0) > 0 && (

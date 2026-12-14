@@ -5,13 +5,20 @@
 // 形态（SpecTimeline RunNode 同款：ghost Collapse 内嵌、限高滚动、全屏
 // 按钮开完整弹窗作副入口）。
 //
-// 数据零请求：endpoint 直接取时间轴 item（timeline.py 节点构造已做
+// 数据零请求：endpoint / run_id 直接取时间轴 item（timeline.py 节点构造已做
 // endpoint || expected_endpoint 归并，运行中未映射轮也有端点可示）；
 // 完整数据（场景判词/日志尾读/终止与重发起操作）在弹窗副入口。
+//
+// agent 过程（2026-12-14 用户指令「显示思考过程……用『查看运行记录』控件」）：
+// 轮次会话落标准 run 记录（run_id = iv-<spec>-<round>），这里直接复用运行记录
+// 控件 ClaudeOutputPane——与 run 节点「查看运行记录」同一控件、同一 SSE 增量订阅、
+// 同一品牌投影；与 VNC 实况左右分栏且等高。
 import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Spin, Tag, Typography, theme } from 'antd';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useIntl } from '@umijs/max';
+import { ClaudeOutputPane, HarnessBrandProvider } from '@/components/claude-msg';
+import VncLiveFrame from './VncLiveFrame';
 import { ivViewerUrl } from './ivViewerUrl';
 import {
   ivEmbeddedHintKey,
@@ -28,6 +35,8 @@ export default function IntegrationVerifyInline({
   roundNo,
   viewerKind,
   flavor,
+  project,
+  runId,
   onOpenFull,
 }: {
   endpoint: string;
@@ -37,6 +46,10 @@ export default function IntegrationVerifyInline({
   roundNo: number;
   viewerKind?: IvViewerKind | null;
   flavor?: string;
+  /** 项目名：运行记录控件按它读 run 产物（与时间轴所在项目页同名） */
+  project?: string;
+  /** 轮次会话的 run 记录 id（iv-<spec>-<round>，时间轴节点下发）；缺省不显示 agent 过程 */
+  runId?: string;
   onOpenFull: () => void;
 }) {
   const intl = useIntl();
@@ -59,6 +72,9 @@ export default function IntegrationVerifyInline({
   // （端口未存活/容器已停）映射的 upstream unavailable。
   const [tick, setTick] = useState(0);
   const [frameReady, setFrameReady] = useState(false);
+  // 推导出的 VNC 帧像素高（VncLiveFrame onFrameSize）：并排的 agent 过程栏
+  // 据此限高——两栏等高（帧加载/容器宽变化/远端改分辨率都会跟到）
+  const [frameHeight, setFrameHeight] = useState(0);
   useEffect(() => {
     if (!isActive || !endpoint || frameReady) return;
     const t = setInterval(() => setTick((v) => v + 1), 15000);
@@ -91,15 +107,57 @@ export default function IntegrationVerifyInline({
     setTick((v) => v + 1);
   };
 
+  // 实况帧按形态分流（add-iv-workstation-flavors 2.3 × 纯观察 2026-12-14）：
+  // - 终端形态：终端帧不依赖远端分辨率，按容器宽 + 兜底比例（16:9）渲染；
+  // - 桌面 / Android 画面：VncLiveFrame——按远端分辨率等比推导、不吃指针事件
+  //   （纯观察），并把推导出的像素高回传给并排的 agent 过程栏以对齐高度。
+  // 地址都只经 ivViewerUrl 单点（恒带 view_only=1）。
+  const liveFrame =
+    kind === 'terminal' ? (
+      <iframe
+        key={`${endpoint}-${tick}`}
+        title={liveTitle}
+        src={ivViewerUrl(endpoint)}
+        onLoad={handleFrameLoad}
+        style={{
+          display: 'block',
+          width: '100%',
+          aspectRatio: '16 / 9',
+          maxHeight: 420,
+          border: 'none',
+          borderRadius: 6,
+          background: '#000',
+        }}
+      />
+    ) : (
+      <VncLiveFrame
+        src={ivViewerUrl(endpoint)}
+        title={liveTitle}
+        maxHeight={420}
+        frameKey={`${endpoint}-${tick}`}
+        onFrameLoad={handleFrameLoad}
+        onFrameSize={(size) => setFrameHeight((prev) => (prev === size.height ? prev : size.height))}
+      />
+    );
+
+  // 实况态（进行中、容器已就绪、有端点）：面板不画边框，VNC 帧顶格铺开
+  //（2026-12-14 用户指令「VNC 窗口不要显示边框和左右黑边」）；创建中 /
+  // 冻结态仍是带边框的提示框
+  const live = isActive && !creating && !!endpoint;
+
   return (
     <div
-      style={{
-        maxHeight: 480,
-        overflow: 'auto',
-        border: `1px solid ${token.colorBorderSecondary}`,
-        borderRadius: 8,
-        padding: 8,
-      }}
+      style={
+        live
+          ? undefined
+          : {
+              maxHeight: 480,
+              overflow: 'auto',
+              border: `1px solid ${token.colorBorderSecondary}`,
+              borderRadius: 8,
+              padding: 8,
+            }
+      }
     >
       {creating ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 0' }}>
@@ -110,24 +168,22 @@ export default function IntegrationVerifyInline({
         </div>
       ) : isActive ? (
         endpoint && !noViewer ? (
-          <>
-            {/* add-iv-workstation-flavors 2.3：终端帧不依赖远端分辨率，按容器
-                宽 + 既有兜底比例（16:9）渲染；地址仍只经 ivViewerUrl 单点。 */}
-            <iframe
-              key={`${endpoint}-${tick}`}
-              title={liveTitle}
-              src={ivViewerUrl(endpoint)}
-              onLoad={handleFrameLoad}
-              style={{
-                display: 'block',
-                width: '100%',
-                aspectRatio: '16 / 9',
-                maxHeight: 420,
-                border: 'none',
-                borderRadius: 6,
-                background: '#000',
-              }}
-            />
+          <div
+            style={{
+              display: 'grid',
+              // 实况帧（左）与 agent 过程（右）左右分栏；窄容器放不下两栏时退回
+              // 上下堆叠（auto-fit + 下限 360px）
+              gridTemplateColumns: project && runId
+                ? 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))'
+                : 'minmax(0, 1fr)',
+              gap: 12,
+              // 等高：右栏（运行记录控件）随左栏（实况帧 + 页脚）的高度拉伸，
+              // 控件在自身容器内限高滚动——两栏底边对齐
+              alignItems: 'stretch',
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+            {liveFrame}
             <div
               style={{
                 display: 'flex',
@@ -161,7 +217,33 @@ export default function IntegrationVerifyInline({
                 aria-label={intl.formatMessage({ id: 'projects.iv.vnc.reload' })}
               />
             </div>
-          </>
+            </div>
+            {project && runId ? (
+              // 与 VNC 栏等高：高度 = VNC 帧像素高 + 页脚行（约 32px）；帧尺寸未测得
+              // （首帧）时以 maxHeight 兜底，测量后即刻对齐。运行记录控件依赖父容器
+              // 高度约束（flex 列 + minHeight:0 + overflow），在容器内限高滚动；形态
+              // 对齐 SpecTimeline RunNode 的「查看运行记录」内嵌区与 RunRecordModal；
+              // .claude-msg-portal 承接 pane 的主题变量组
+              <div
+                className="claude-msg-portal"
+                style={{
+                  minWidth: 0,
+                  minHeight: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: (frameHeight || 420) + 32,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                  borderRadius: 8,
+                  padding: 4,
+                  overflow: 'hidden',
+                }}
+              >
+                <HarnessBrandProvider harness="claude">
+                  <ClaudeOutputPane key={runId} runId={runId} project={project} />
+                </HarnessBrandProvider>
+              </div>
+            ) : null}
+          </div>
         ) : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {noViewer

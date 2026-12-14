@@ -2366,6 +2366,8 @@ export const enOverrides: Record<string, string> = {
   'projects.timeline.iv.duration': 'ran {dur}',
   'projects.timeline.iv.failedAt': 'failed at scenario {n}',
   'projects.timeline.iv.gate': 'gate',
+  'projects.timeline.iv.current': 'Now: {name}',
+  'projects.timeline.iv.finalizing': 'Finalizing verdicts',
   'projects.iv.modal.title': 'Integration Verify · {spec} · Round {round}',
   'projects.iv.meta.trigger': 'Trigger',
   'projects.iv.meta.container': 'Container',
@@ -2381,9 +2383,11 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.vnc.reload': 'Reload live view',
   'projects.iv.vnc.replayBtn': 'Open log replay',
   'projects.iv.vnc.liveHint': 'Click to open a standalone live window (embedded view is primary, popup is secondary)',
-  'projects.iv.vnc.embeddedHint': 'Live view embedded · real-time Windows desktop (noVNC same-origin proxy)',
+  'projects.iv.vnc.embeddedHint': 'Live view embedded · view only (read-only, not interactive)',
   // add-iv-workstation-flavors: flavor labels / three live-view titles & hints
-  // (terminal wording never says VNC); key mapping is utils/ivViewerKind.ts
+  // (terminal wording never says VNC); key mapping is utils/ivViewerKind.ts.
+  // Desktop and Android views are view-only (noVNC view_only; keyboard/mouse
+  // never reach the workstation under test)
   'projects.iv.flavor.windows': 'Windows Desktop',
   'projects.iv.flavor.windows-ssh': 'Windows SSH',
   'projects.iv.flavor.linux-ssh': 'Linux SSH',
@@ -2391,8 +2395,8 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.live.desktop': 'Desktop live · endpoint {endpoint}',
   'projects.iv.live.android': 'Android screen · endpoint {endpoint}',
   'projects.iv.live.terminal': 'Terminal live · endpoint {endpoint}',
-  'projects.iv.hint.desktop': 'Live view embedded · real-time Windows desktop (same-origin proxy)',
-  'projects.iv.hint.android': 'Android screen embedded (same-origin proxy)',
+  'projects.iv.hint.desktop': 'Live view embedded · view only (read-only, not interactive)',
+  'projects.iv.hint.android': 'Android screen embedded · view only (read-only, not interactive)',
   'projects.iv.hint.terminal': 'Terminal live embedded · read-only terminal (same-origin proxy)',
   'projects.iv.live.unavailable': 'This workstation does not provide a live view page',
   'projects.iv.vnc.frozen': 'Frozen · container destroyed, click to review the operation log replay',
@@ -2400,8 +2404,10 @@ export const enOverrides: Record<string, string> = {
   'projects.iv.endpointNotReady': 'Endpoint not ready yet; the log cannot be opened',
   'projects.timeline.iv.viewRecord': 'View integration verify',
   'projects.iv.inline.fullView': 'Open full view',
+  'projects.iv.tabs.vnc': 'Desktop live view',
+  'projects.iv.tabs.record': 'Agent activity',
   'projects.iv.inline.starting': 'Container booting — live view appears when ready',
-  'projects.iv.phase.creating': 'Container provisioning (~5-15 min on HDD) — live view connects when ready',
+  'projects.iv.phase.creating': 'Container provisioning — live view connects when ready',
   'projects.iv.scenarios.title': 'Integration scenarios (executed one by one by the Agent lane)',
   'projects.iv.scenarios.empty': 'No declared scenarios this round (deliverables smoke run)',
   'projects.iv.scenario.status.pass': 'Passed',
@@ -2424,7 +2430,7 @@ export const enOverrides: Record<string, string> = {
   // 详情页头部（add-integration-verify 4.3：声明徽标 + 触发按钮）
   'projects.detail.iv.badge': 'Integration Verify (declared)',
   'projects.detail.iv.badgeTip': '.spec.yaml declares integration_verify: true: the SPEC enters the integration verify phase automatically once mechanical verification passes (done is gated on a passing round)',
-  'projects.detail.iv.trigger': 'Trigger Integration Verify',
+  'projects.detail.iv.trigger': 'Start Integration Verify',
   'projects.detail.iv.triggerTitle': 'Append integration verify',
   'projects.detail.iv.triggerDesc': 'Runs one more integration verify round on a fresh container workstation (Agent lane). Existing verified/done conclusions are unaffected; the result is recorded as an appended round on the timeline; the container is destroyed afterwards.',
   'projects.detail.iv.triggerOkText': 'Start',

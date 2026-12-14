@@ -1579,7 +1579,8 @@ export default function SpecDetailPage() {
               </Tag>
             </Tooltip>
           )}
-          {/* 「触发集成验证」按钮原在此头部右簇（add-integration-verify 4.3）；
+          {/* 「发起集成验证」按钮（2026-12-14 由「触发集成验证」改名）原在此
+              头部右簇（add-integration-verify 4.3）；
               2026-12-11 批注会话 dashboard-spec-detail 用户指令移至运行时间轴
               右下角——见 renderTimeline 的 SpecTimeline footer 插槽 */}
           {otherSpecs.length > 0 && (
@@ -1726,7 +1727,7 @@ export default function SpecDetailPage() {
   // 运行记录/打开验证报告弹窗）经回调 props 注入。空态判断留在此处。
   const renderTimeline = () => {
     const timeline = detail?.timeline || [];
-    // done/pushed/integrating SPEC「触发集成验证」（add-integration-verify
+    // done/pushed/integrating SPEC「发起集成验证」（add-integration-verify
     // 4.3）：入口在运行时间轴右下角（2026-12-11 批注会话 dashboard-spec-detail
     // 用户指令——点击后新轮节点追加在时间轴末尾，入口紧邻其产物）；时间轴为
     // 空的降级分支同样挂在空态之下，入口不因时间轴无数据而丢失。确认弹层

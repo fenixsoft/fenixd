@@ -42,6 +42,11 @@ export const getPlaygroupSummary = async () => ({ installed: true, capabilities:
 export const getPlaygroupLogs = async () => ({ entries: [], skipped: 0 });
 export const triggerIntegrationVerify = async () => ({ ok: true });
 export const stopIntegrationVerifyRound = async () => ({ ok: true });
+// 运行记录控件 ClaudeOutputPane（弹窗页签「Agent 过程」内，2026-12-14）依赖链上的
+// 具名导出：缺导出会让打包当场失败
+export const getRunTail = async () => ({ run_id: '', status: 'running', events: [], total_events: 0 });
+export const getRunPrompt = async () => ({ ok: true, run_id: '', prompt: null, recorded_at: null, project: '' });
+export const registerRunWatch = async () => {};
 
 export const IV_ROUND_STATUS_META = {
   queued: { color: 'default', key: 'projects.iv.round.status.queued' },

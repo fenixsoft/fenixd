@@ -421,3 +421,48 @@ class TestTimelineNodes:
         proot, _ = _make_project(tmp_path)
         nodes = get_spec_timeline(proot, "demo-spec")
         assert [n for n in nodes if n.get("kind") == "integration-verify"] == []
+
+
+class TestTimelineCurrentScenario:
+    def test_active_node_carries_current_scenario(self, tmp_path):
+        """进行中轮节点下发 current_scenario（当前执行事项；2026-12-14 用户指令
+        「当前所进行的事情要在进度条中显示」）：agent 阶段按声明序取首个尚无
+        判词的场景名，实时判词流（merged_round_view）推进即跟进；容器创建
+        阶段尚无场景在跑、全部场景已出判词（收尾中）与终态轮均不下发。"""
+        proot, _ = _make_project(tmp_path)
+        scenarios = [
+            {"id": "1", "name": "交付物冒烟: agents/code-fix.md"},
+            {"id": "2", "name": "交付物冒烟: tests/test_code_fix_contract_wave_gate.py"},
+        ]
+        iv.create_round(proot, "demo-spec", iv.TRIGGER_DECLARED, True, scenarios, "spec声明")
+        iv.create_round(proot, "demo-spec", iv.TRIGGER_DECLARED, True, scenarios, "spec声明")
+        running = {"status": iv.ROUND_RUNNING, "trigger": iv.TRIGGER_DECLARED}
+        iv.update_round(proot, "demo-spec", 1, {**running, "endpoint": "iv-demo-spec-1",
+                                                "phase": "creating"})
+        # 第 2 轮：场景 2 仍缺判词即被终止（终态轮不得下发当前事项）
+        iv.update_round(proot, "demo-spec", 2, {**running, "endpoint": "iv-demo-spec-2",
+                                                "phase": "agent"})
+        iv.append_progress_lines(proot, "demo-spec", 2, [
+            {"scenario": 1, "status": "pass", "note": "首场景通过"}])
+        iv.update_round(proot, "demo-spec", 2, {"status": iv.ROUND_STOPPED})
+
+        def node(round_no):
+            return next(n for n in get_spec_timeline(proot, "demo-spec")
+                        if n.get("kind") == "integration-verify" and n["round"] == round_no)
+
+        # 容器创建阶段：尚无场景在执行
+        assert "current_scenario" not in node(1)
+        # agent 阶段、尚无判词 → 场景 1
+        iv.update_round(proot, "demo-spec", 1, {"phase": "agent"})
+        assert node(1)["current_scenario"] == "交付物冒烟: agents/code-fix.md"
+        # 实时判词流落了场景 1 → 当前事项推进到场景 2（不依赖终态回写）
+        iv.append_progress_lines(proot, "demo-spec", 1, [
+            {"scenario": 1, "status": "pass", "note": "首场景通过"}])
+        assert node(1)["current_scenario"] == \
+            "交付物冒烟: tests/test_code_fix_contract_wave_gate.py"
+        # 全部场景已出判词、轮次仍活跃（收尾中）→ 无「正在执行的场景」
+        iv.append_progress_lines(proot, "demo-spec", 1, [
+            {"scenario": 2, "status": "pass", "note": "次场景通过"}])
+        assert "current_scenario" not in node(1)
+        # 终态轮：场景 2 缺判词也不下发
+        assert "current_scenario" not in node(2)

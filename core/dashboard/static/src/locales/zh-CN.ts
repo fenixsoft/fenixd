@@ -2388,6 +2388,8 @@ const zhCN = {
   'projects.timeline.iv.duration': '已运行 {dur}',
   'projects.timeline.iv.failedAt': '失败于场景 {n}',
   'projects.timeline.iv.gate': 'gate',
+  'projects.timeline.iv.current': '当前：{name}',
+  'projects.timeline.iv.finalizing': '汇总判词中',
   'projects.iv.modal.title': '集成验证 · {spec} · 第 {round} 轮',
   'projects.iv.meta.trigger': '触发来源',
   'projects.iv.meta.container': '容器',
@@ -2403,9 +2405,10 @@ const zhCN = {
   'projects.iv.vnc.reload': '重新加载实况',
   'projects.iv.vnc.replayBtn': '打开日志回放',
   'projects.iv.vnc.liveHint': '点击弹出独立实况窗口（嵌入画面为主，弹出为辅）',
-  'projects.iv.vnc.embeddedHint': '实况画面已嵌入 · Windows 桌面实时操作（noVNC 同源反代）',
+  'projects.iv.vnc.embeddedHint': '实况画面已嵌入 · 纯观察（只读，不可操控）',
   // add-iv-workstation-flavors：形态显示名 / 三类实况标题与提示（终端形态不含
-  // VNC 专属措辞）；文案键映射纯函数见 utils/ivViewerKind.ts
+  // VNC 专属措辞）；文案键映射纯函数见 utils/ivViewerKind.ts。桌面与 Android
+  // 画面均为纯观察（noVNC view_only，键鼠不进入被测桌面）
   'projects.iv.flavor.windows': 'Windows 桌面',
   'projects.iv.flavor.windows-ssh': 'Windows SSH',
   'projects.iv.flavor.linux-ssh': 'Linux SSH',
@@ -2413,8 +2416,8 @@ const zhCN = {
   'projects.iv.live.desktop': '桌面实况 · 端点 {endpoint}',
   'projects.iv.live.android': 'Android 画面 · 端点 {endpoint}',
   'projects.iv.live.terminal': '终端实况 · 端点 {endpoint}',
-  'projects.iv.hint.desktop': '实况画面已嵌入 · Windows 桌面实时操作（同源反代）',
-  'projects.iv.hint.android': 'Android 画面已嵌入（同源反代）',
+  'projects.iv.hint.desktop': '实况画面已嵌入 · 纯观察（只读，不可操控）',
+  'projects.iv.hint.android': 'Android 画面已嵌入 · 纯观察（只读，不可操控）',
   'projects.iv.hint.terminal': '终端实况已嵌入 · 只读终端（同源反代）',
   'projects.iv.live.unavailable': '该工位未提供实况页面',
   'projects.iv.vnc.frozen': '已冻结 · 容器已销毁，点击查看操作日志回放',
@@ -2422,8 +2425,10 @@ const zhCN = {
   'projects.iv.endpointNotReady': '端点未就绪，暂无法打开日志',
   'projects.timeline.iv.viewRecord': '查看集成验证过程',
   'projects.iv.inline.fullView': '打开完整视图',
+  'projects.iv.tabs.vnc': '桌面实况',
+  'projects.iv.tabs.record': 'Agent 过程',
   'projects.iv.inline.starting': '容器启动中，画面就绪后自动显示',
-  'projects.iv.phase.creating': '容器创建中 · 磁盘播种约 5-15 分钟，完成后自动接入实况',
+  'projects.iv.phase.creating': '容器创建中，完成后自动接入实况',
   'projects.iv.scenarios.title': '集成场景清单（Agent 车道逐项执行）',
   'projects.iv.scenarios.empty': '本轮无声明场景（按交付物冒烟执行）',
   'projects.iv.scenario.status.pass': '通过',
@@ -2446,7 +2451,7 @@ const zhCN = {
   // 详情页头部（add-integration-verify 4.3：声明徽标 + 触发按钮）
   'projects.detail.iv.badge': '集成验证（立项声明）',
   'projects.detail.iv.badgeTip': '.spec.yaml 声明 integration_verify: true：机械验证通过后自动进入集成验证阶段（轮通过才放行 done）',
-  'projects.detail.iv.trigger': '触发集成验证',
+  'projects.detail.iv.trigger': '发起集成验证',
   'projects.detail.iv.triggerTitle': '追加集成验证',
   'projects.detail.iv.triggerDesc': '在新容器工位上追加执行一轮集成验证（Agent 车道）。不影响既有 verified/done 结论，结果作为追加轮次记入运行时间轴；容器用后即毁。',
   'projects.detail.iv.triggerOkText': '发起',

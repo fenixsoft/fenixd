@@ -121,7 +121,9 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
 
     - 输出节点字段（对齐 admin 节点字段模式）：time=started_at、
       kind="integration-verify"、round、endpoint、trigger、flavor、elapsed、
-      progress={done,total}、status、gate、scenario_source、reason。
+      progress={done,total}、status、gate、scenario_source、reason；进行中轮另带
+      current_scenario（当前执行中的场景名，见 _iv_current_scenario，无则不下发），
+      另带 run_id / harness（轮次会话的 run 记录，运行记录控件复用面）。
     - 仅读轮次台账，不写不清理（台账生命周期归车道管）；读取异常 fail-open
       返回空列表，时间轴照常渲染既有节点（spec「integrating 状态 SPEC 在既有
       数据面读取不报错」）。
@@ -184,8 +186,60 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
                     break
         if fail_no:
             node["failed_at_scenario"] = fail_no
+        # 当前执行事项（进行中轮）：首个尚无判词的场景名，无则不下发
+        current = _iv_current_scenario(
+            view, (iv_mod.ROUND_QUEUED, iv_mod.ROUND_RUNNING))
+        if current:
+            node["current_scenario"] = current
         nodes.append(node)
     return nodes
+
+
+def _iv_scenario_key(item: dict) -> "str | None":
+    """场景序号归一键（"2"/2.0 → "2"，畸形值 None）。
+
+    单源复用 integration_verify._receipt_key：声明场景 ``id`` 与判词
+    ``scenario`` 在这里必须按同一口径比较，本地另写一份归一会漂移。
+    """
+    from core import integration_verify as iv_mod
+
+    return iv_mod._receipt_key(item)
+
+
+def _iv_current_scenario(view: dict, active_statuses: tuple) -> "str | None":
+    """进行中轮的当前执行事项：agent 阶段按声明序取首个尚无判词的场景名。
+
+    时间轴节点只带进度计数，场景名不随节点下发——前端要显示「当前正在
+    执行哪个场景」（2026-12-14 用户指令）须由本函数从 merged_round_view 的
+    scenarios + verdicts 推出。场景序号与判词 ``scenario`` 的归一同
+    integration_verify._receipt_key（"2"/2.0 同型，畸形值不参与匹配）。
+
+    以下情形返回 None（节点不下发字段）：轮次非活跃（终态轮不回放历史）、
+    尚未进入 agent 阶段（排队/容器创建中没有场景在跑）、无声明场景、
+    全部场景均已出判词（收尾中，前端按进度 done==total 显示收尾态）。
+    """
+    if str(view.get("status") or "") not in active_statuses:
+        return None
+    if str(view.get("phase") or "") != "agent":
+        return None
+    scenarios = view.get("scenarios")
+    if not isinstance(scenarios, list):
+        return None
+    verdicts = view.get("verdicts")
+    judged = set()
+    for v in verdicts if isinstance(verdicts, list) else []:
+        if isinstance(v, dict):
+            key = _iv_scenario_key(v)
+            if key is not None:
+                judged.add(key)
+    for s in scenarios:
+        if not isinstance(s, dict):
+            continue
+        name = str(s.get("name") or "").strip()
+        key = _iv_scenario_key({"scenario": s.get("id")})
+        if name and key is not None and key not in judged:
+            return name
+    return None
 
 
 def _admin_events_for_spec(project_root, spec_name: str) -> list:

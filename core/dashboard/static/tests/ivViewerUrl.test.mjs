@@ -19,12 +19,17 @@ import { ivViewerUrl, ivLogsUrl, IV_VIEWER_WEBSOCKET_PATH } from '../src/pages/p
 
 beforeEach(() => _setEmbedSearchParamsForTest(null));
 
-// ═════ 独立形态：逐字节零变化 ═════
+// ═════ 纯观察：一律 view_only=1（2026-12-14 用户指令「vnc 窗口修改为是纯观察的，
+// 现在是一个可操控环境」）═════
+//
+// noVNC 以查询串 view_only 初始化只读（真机实证：带参时设置面板「View Only」
+// 勾选、不带时不勾选）；工位由 agent 经 playgroup CLI 操作，观察者的键鼠不得
+// 进入被测桌面。地址经单点拼装 → 时间轴内嵌帧与「弹出实况窗口」同时生效。
 
-test('独立形态：地址与既有契约逐字节一致（页面不带查询串，noVNC 用相对 websockify）', () => {
-  assert.equal(ivViewerUrl('iv-demo-1'), '/api/playgroup/viewer/iv-demo-1/');
-  assert.equal(ivViewerUrl('iv-evo-code-fix-wave-precommit-gate-35'), '/api/playgroup/viewer/iv-evo-code-fix-wave-precommit-gate-35/');
-  assert.equal(ivViewerUrl('iv-a.b_c'), '/api/playgroup/viewer/iv-a.b_c/');
+test('独立形态：页面地址带 view_only=1（纯观察），noVNC 用相对 websockify', () => {
+  assert.equal(ivViewerUrl('iv-demo-1'), '/api/playgroup/viewer/iv-demo-1/?view_only=1');
+  assert.equal(ivViewerUrl('iv-evo-code-fix-wave-precommit-gate-35'), '/api/playgroup/viewer/iv-evo-code-fix-wave-precommit-gate-35/?view_only=1');
+  assert.equal(ivViewerUrl('iv-a.b_c'), '/api/playgroup/viewer/iv-a.b_c/?view_only=1');
 });
 
 // ═════ JSONL 日志回放页地址（ivLogsUrl，code-review item 409f5cdc4635）═════
@@ -45,7 +50,8 @@ test('嵌入形态：页面地址经 apiBase 前缀化；path 参数指向同前
   _setEmbedSearchParamsForTest('?embed=1&apiBase=%2Ffenix-dashboard');
   const url = new URL(ivViewerUrl('iv-demo-1'), 'http://home.example.com:3080');
   assert.equal(url.pathname, '/fenix-dashboard/api/playgroup/viewer/iv-demo-1/');
-  assert.deepEqual([...url.searchParams.keys()], ['path']);
+  assert.deepEqual([...url.searchParams.keys()], ['path', 'view_only']);
+  assert.equal(url.searchParams.get('view_only'), '1');
   assert.equal(
     url.searchParams.get('path'),
     '/fenix-dashboard/api/playgroup/viewer/websockify?endpoint=iv-demo-1',
@@ -61,16 +67,16 @@ test('嵌入形态但宿主未注入 apiBase：不加前缀，path 指向根相�
   _setEmbedSearchParamsForTest('?embed=1');
   assert.equal(
     ivViewerUrl('iv-demo-1'),
-    '/api/playgroup/viewer/iv-demo-1/?path=%2Fapi%2Fplaygroup%2Fviewer%2Fwebsockify%3Fendpoint%3Div-demo-1',
+    '/api/playgroup/viewer/iv-demo-1/?path=%2Fapi%2Fplaygroup%2Fviewer%2Fwebsockify%3Fendpoint%3Div-demo-1&view_only=1',
   );
 });
 
-test('端点名特殊字符经 encodeURIComponent，页面查询串只含 path 一个参数', () => {
+test('端点名特殊字符经 encodeURIComponent，页面查询串只含 path 与 view_only', () => {
   _setEmbedSearchParamsForTest('?embed=1&apiBase=%2Ffenix-dashboard');
   const url = new URL(ivViewerUrl('iv-a b&c'), 'http://h');
   // 页面路径里的端点名已转义（空格与 & 不穿透查询串）
   assert.equal(url.pathname, '/fenix-dashboard/api/playgroup/viewer/iv-a%20b%26c/');
-  assert.deepEqual([...url.searchParams.keys()], ['path']);
+  assert.deepEqual([...url.searchParams.keys()], ['path', 'view_only']);
   assert.equal(
     url.searchParams.get('path'),
     '/fenix-dashboard/api/playgroup/viewer/websockify?endpoint=iv-a%20b%26c',

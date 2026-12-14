@@ -13,21 +13,31 @@
 // 嵌入态给 noVNC 页面传 `path` 参数（noVNC 以 new URL(path, location.href) 解析
 // WebSocket 地址）指向它，bridge 再改写回 dashboard 的动态路径。
 //
-// 独立形态（直连 dashboard）逐字节零变化：页面不带查询串，noVNC 用相对
+// 纯观察（2026-12-14 用户指令「vnc 窗口修改为是纯观察的，现在 vnc 窗口是一个
+// 可操控环境」）：viewer 地址恒带 `view_only=1`——noVNC 以查询串初始化只读
+//（真机实证：带参时设置面板「View Only」勾选，不带时不勾选）。工位由 agent 经
+// playgroup CLI 操作，观察者的键鼠不得进入被测桌面；地址经本单点拼装，时间轴
+// 内嵌帧与「弹出实况窗口」同时生效。独立形态（直连 dashboard）noVNC 仍用相对
 // `websockify`。
 import { isEmbedMode, withApiBase } from '../../../utils/embedMount.ts';
 
 /** 固定 WebSocket 升级路径（上游相对路径，不含桥接前缀）；端点名经查询串 endpoint= 携带。 */
 export const IV_VIEWER_WEBSOCKET_PATH = '/api/playgroup/viewer/websockify';
 
-/** noVNC 实况页地址（时间轴内嵌 iframe 与「弹出实况窗口」共用）。 */
+/** noVNC 只读参数（纯观察）。 */
+export const IV_VIEWER_READONLY_QUERY = 'view_only=1';
+
+/** noVNC 实况页地址（时间轴内嵌 iframe 与「弹出实况窗口」共用；恒带 view_only=1）。 */
 export function ivViewerUrl(endpoint: string): string {
   const page = withApiBase(`/api/playgroup/viewer/${encodeURIComponent(endpoint)}/`);
-  if (!isEmbedMode()) return page;
-  const websocket = `${withApiBase(IV_VIEWER_WEBSOCKET_PATH)}?endpoint=${encodeURIComponent(endpoint)}`;
-  // 整体转义：noVNC getQueryVar 以 [^&#]* 捕获原值后 decodeURIComponent，未转义的
-  // `?`/`=`/`&` 会截断或污染参数
-  return `${page}?path=${encodeURIComponent(websocket)}`;
+  const params: string[] = [IV_VIEWER_READONLY_QUERY];
+  if (isEmbedMode()) {
+    const websocket = `${withApiBase(IV_VIEWER_WEBSOCKET_PATH)}?endpoint=${encodeURIComponent(endpoint)}`;
+    // 整体转义：noVNC getQueryVar 以 [^&#]* 捕获原值后 decodeURIComponent，未转义的
+    // `?`/`=`/`&` 会截断或污染参数
+    params.unshift(`path=${encodeURIComponent(websocket)}`);
+  }
+  return `${page}?${params.join('&')}`;
 }
 
 /** 集成验证 JSONL 日志回放页地址（弹窗终态轮「弹出实况窗口」与页脚「查看完整

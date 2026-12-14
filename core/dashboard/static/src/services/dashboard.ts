@@ -1514,10 +1514,18 @@ export interface SpecDetail {
     flavor?: string;
     elapsed?: number;
     progress?: { done: number; total: number };
+    // 阶段（timeline.py 节点字段 phase：queued → creating → agent；时间轴节点
+    // 的「容器创建中」提示与当前事项文案都按它分流——后端一直在下发，类型
+    // 此前漏声明）
+    phase?: string;
     gate?: boolean;
     scenario_source?: string;
     // 失败节点注记：首个 fail 判词的场景序号（无判词不下发）
     failed_at_scenario?: number;
+    // 当前执行事项（仅进行中且 agent 阶段下发）：按声明序首个尚无判词的
+    // 场景名，全部场景已出判词 / 创建中 / 终态轮不下发（timeline.py
+    // _iv_current_scenario）
+    current_scenario?: string;
   }>;
   // add-integration-verify（任务 4.3）：立项集成验证声明徽标（.spec.yaml
   // integration_verify: true 时 true；spec_detail fail-open 下发）
@@ -3996,6 +4004,11 @@ export interface IvRound {
   failure_kind?: 'infra' | 'scenario' | 'agent' | null;
   reason?: string;
   operator?: string | null;
+  /** 轮次会话的 run 记录 id（iv-<spec>-<round>）：agent 过程经运行记录控件
+   *  ClaudeOutputPane 读取（与其 SSE 增量订阅同一套读路径） */
+  run_id?: string;
+  /** run 记录的 harness（品牌投影；轮次会话恒为 claude） */
+  run_harness?: string;
 }
 
 export interface IvRoundsResponse {
