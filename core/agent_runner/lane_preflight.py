@@ -186,12 +186,14 @@ def _trial_default_chain_credentials(
                     "降级试呼成功（CLI 单轮短请求往返，默认档可用）")
             # 重定向形态下 CompletedProcess.stdout/stderr 恒 None；测试
             # 假桩路径产物在场时优先消费（密闭缝不感知文件），真跑路径
-            # 回读临时文件，均空落「无错误输出」兜底
+            # 回读临时文件（stderr 优先——错误文本通常在 stderr，对齐
+            # dsh_adapter.check_health 失败分支口径），均空落「无错误
+            # 输出」兜底
             tail = (
                 (proc.stderr or "").strip()
                 or (proc.stdout or "").strip()
-                or _trial_output_tail(trial_stdout)
                 or _trial_output_tail(trial_stderr)
+                or _trial_output_tail(trial_stdout)
                 or "无错误输出"
             )[-300:]
     except subprocess.TimeoutExpired:
