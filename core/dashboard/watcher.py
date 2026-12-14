@@ -293,7 +293,10 @@ class FileWatcher:
                 try:
                     key = Path(proj["path"]).as_posix()
                 except Exception:
-                    key = proj.get("name")
+                    # 兜底链最后一级：name 也缺（或为空/None）时再退化以
+                    # repr(proj) 作记账键（与非 dict 条目分支同口径），保证
+                    # 本异常分支自身永不静默。
+                    key = proj.get("name") or repr(proj)
                 if key:
                     self._warn_throttled(
                         self._proj_scan_warn, key,
