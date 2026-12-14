@@ -338,3 +338,4 @@
 ## [2026-12-14 00:01 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 52 / 过 7）
 ## [2026-12-14 18:26 UTC+8] fold | annotator-focus-guard-host-modal-focus-trap.md 折叠入库
 ## [2026-12-14 18:30 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboa
+## [2026-12-14 18:38 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboard-dark-t
