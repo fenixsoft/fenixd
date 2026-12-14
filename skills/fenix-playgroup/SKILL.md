@@ -1,13 +1,14 @@
 ---
 name: fenix-playgroup
-description: Use when the agent needs to operate a Windows test workstation (run commands, drive UI/desktop state, check workstation health) and a fenixd-playgroup deployment may exist on this machine. Probing skill that consumes the workstation via the unified playgroup CLI when installed, and silently falls back to the win-vm baseline lane when not.
+description: Use when the agent needs to operate a test workstation (Windows desktop, Windows SSH, Linux SSH, or Android; run commands, drive UI/desktop state, check workstation health) and a fenixd-playgroup deployment may exist on this machine. Probing skill that consumes the workstation via the unified playgroup CLI when installed, and silently falls back to the win-vm baseline lane when not.
 ---
 
-# Fenix: Windows 工位消费（playgroup，探测式可选技能）
+# Fenix: 测试工位消费（playgroup，探测式可选技能）
 
 本技能是**探测式可选面**：fenixd-playgroup（独立仓）安装在本机时，经其统一
-CLI 消费 Windows 测试工位；未安装时**回退基线车道（win-vm skill 语义）正常
-继续，不报错终止**。本技能不要求、不 import fenixd-playgroup 仓的任何代码。
+CLI 消费测试工位（`windows` 桌面 / `windows-ssh` 纯命令 / `linux-ssh` 纯命令 /
+`android` redroid）；未安装时**回退基线车道（win-vm skill 语义）正常继续，
+不报错终止**。本技能不要求、不 import fenixd-playgroup 仓的任何代码。
 
 ## 第一步：探测（双面，缺一即未安装）
 
@@ -20,9 +21,11 @@ CLI 消费 Windows 测试工位；未安装时**回退基线车道（win-vm skil
 **两面同时命中才视为已安装**。任一面未命中 → 走「回退基线车道」。
 
 命中后从 describe JSON 读取端点清单：每个端点含 `id` / `kind`
-（container/physical）/ `health`（healthy/unreachable）/ `viewer`（http://127.0.0.1:8006 系
-或 null）。**只对 `health: "healthy"` 的端点执行操作**；unreachable 端点跳过并在
-结论中如实标注（容器已停止属正常状态，不是错误）。
+（container/physical）/ `health`（healthy/unreachable）/ `flavor`
+（`windows` / `windows-ssh` / `linux-ssh` / `android`；缺字段按 `windows`）/
+`viewer`（http://127.0.0.1:8006 系或 null）。**只对 `health: "healthy"` 的端点
+执行操作**；unreachable 端点跳过并在结论中如实标注（容器已停止属正常状态，
+不是错误）。**动手前先按 `flavor` 选命令面（见下节），不要对不支持的命令盲试。**
 
 ## 第二步：经统一 CLI 接口消费工位（仅已安装）
 
@@ -67,6 +70,29 @@ python3 -m playgroup run-visible win11 --script ./step.ps1 --keep   # 窗口留�
   并在判词 note 中留痕所用替代路径。
 - 操作留痕自动写入 `~/.fenix-playgroup/logs/<endpoint>.jsonl`（dashboard
   playgroup 面板的时间线数据源），无需手动记录。
+
+## 按端点形态选择命令面（flavor，缺字段按 windows）
+
+| flavor | 命令面 | 不可用命令与替代路径 |
+| --- | --- | --- |
+| `windows`（Windows 桌面） | `exec`（PowerShell）/ `drive`（无障碍树或视觉）/ `push` / `kit install` / `run-visible` | 无 |
+| `windows-ssh`（Windows 纯命令） | `exec`（PowerShell）/ `push` | 无桌面：`drive` / `run-visible` / `kit --visible` 不可用。桌面类场景（无障碍树/截图/可见窗口）MUST NOT 盲试——按实际不可执行如实 fail/skip 并记录原因；桌面操作改用 `exec` 的 PowerShell 命令（如 `Get-Process`、`Get-ChildItem`）完成可命令化部分 |
+| `linux-ssh`（Linux 纯命令） | `exec`（bash，工作目录 `/workspace`，镜像自带 python3）/ `push` / `kit install`（快速路径） | 无桌面：`drive` / `run-visible` 不可用；桌面类场景按不可执行如实判词。文件路径用 `/workspace/...` |
+| `android`（redroid） | `exec`（经 adb shell）/ `playgroup adb <端点> -- <子命令>` / `push` | 无 `drive` / `run-visible` / `kit`：安装 APK 用 `adb … -- install <apk>`、输入用 `adb … -- input tap/swipe/text`、读 UI 树用 `adb … -- uiautomator dump`；桌面类操作一律经 adb 子命令完成 |
+
+```bash
+# 纯命令工位（windows-ssh / linux-ssh）：exec + push，无 drive
+python3 -m playgroup exec linux-box -- pwd                     # /workspace
+python3 -m playgroup exec --timeout 600 linux-box -- python3 -m pytest -q
+python3 -m playgroup push linux-box --local ./repo.tar --remote /workspace/repo.tar
+
+# Android：exec 经 adb shell；安装/输入/UI 树经 adb 子命令透传
+python3 -m playgroup exec android-1 -- getprop ro.build.version.release
+python3 -m playgroup adb android-1 -- install /data/local/tmp/app.apk
+python3 -m playgroup adb android-1 -- input tap 540 1200
+python3 -m playgroup adb android-1 -- uiautomator dump /sdcard/ui.xml
+python3 -m playgroup push android-1 --local ./app.apk --remote /data/local/tmp/app.apk
+```
 
 ## 已知坑与标准姿势（真机实测，2026-12-11 / 12-14）
 
