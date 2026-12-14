@@ -1570,6 +1570,11 @@
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
 
 ### 可改进
+- **[arbiter:add-payl] frozen-dispatch-race**
+  - 影响：每次冻结事件可能仍派发并短暂运行 Admin（消耗 token/轮次并产生 failed disposition 噪声），与零派发零消耗契约不符。
+  - 证据：日志 .fenix/logs/fenixd.log 2026-12-14T09:34:29.066Z 记录 spec 冻结转人工后，daemon 于 09:34:29.5 仍 spawn admin run admin-add-payload-authoring-and-verify-wip-isolation-1797240868（provider_marker chain_index=1/chain_len=2），其执行 3 turns 消耗 108,885 input tokens（run_metrics）后才在 09:34:30.130Z 被 frozen-terminated；对照设计语义「frozen 预检让位：Admin 车道冻结态不派发（0 尝试 0 消耗）」存在竞态缺口。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797240869（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 chain-handoff:escalation-alert）
+  - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：在 admin spawn 前做带锁二次 frozen 复核（与 freeze_for_human 串行化），或将 frozen 检查前移至队列出队/worker 启动瞬间并在已冻结时直接以 yielded_to_arbiter 收口而不启动进程。
 - **[arbiter:add-payl] orphan-spec-staleness-precheck**
   - 影响：陈旧孤儿草案自动复活进入评审与处置链，空耗 2 轮评审预算（两轮合计约 2.4 USD、40+ 万 cache token）并产生无信息量的人工升级；滞留时间越长前提被后续实现推翻的概率越高。
   - 证据：spec `add-payload-authoring-and-verify-wip-isolation` 于 f74f5f7b6（2026-11-12）提交后因注册写错主树根 STATE.md 而孤儿 32 天；期间 988f0e9dd（2026-12-06）等提交已落地其大部分目标能力。2026-12-14 admin run 1797240237 仅做 lint 即注册并自动晋升 reviewing，未核对草案时效与既有实现覆盖，随后两轮 spec-review（8010e6-1797240700、7321ed-1797240839）均 substantive 驳回并冻结，触发 Arbiter。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797240869（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 chain-handoff:escalation-alert）
