@@ -2299,6 +2299,7 @@ def _load_existing_with_head_rescue(
     try:
         head = subprocess.run(
             ["git", "-C", str(project_root), "show", "HEAD:.fenix/todo.md"],
+            # [fenix-ignore:8c0545afde33] 误报：本 run 未传 text=True，bytes 捕获后下方 decode("utf-8", "replace") 已容错解码，非 UTF-8 字节不会抛 UnicodeDecodeError 逃逸
             capture_output=True,
             timeout=30,
         )
