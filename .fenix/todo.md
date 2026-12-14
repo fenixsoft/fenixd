@@ -1571,6 +1571,11 @@
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
 
 ### 可改进
+- **[arbiter:add-payl] backlog-sweep-chain-endpoint-redispatch**
+  - 影响：每次 daemon 重启都会对同一「已升级人工等待裁决、现场未变化」的冻结+告警件重复派发 Arbiter，按配额上限最多额外消耗 2 次完整调查预算（本次前序 run 55s/约 1.39 USD + 本次重复 run）并产生重复 escalation 台账与告警 narrative 抖动；人工队列中的件因此被反复翻查而无新增决策信息。
+  - 证据：daemon 启动存量回扫在 2026-12-14T10:43:23Z 对告警 `237ed9a7a03e`（已处于 chain.endpoint_kind=arbiter-escalated 的人工队列、前序 Arbiter run 1797240869 已于 09:35:24Z 产完整 escalate 裁决包并记 ledger `arb-ledger-1797240924348-9395`、现场无任何变化）再次入队派发 Arbiter run 1797245003（`.fenix/logs/fenixd.log:16480-16481`：`arbiter 触发入队 ... alert=237ed9a7a03e source=startup` / `arbiter 存量回扫完成 source=startup 候选=1 派发=1`）。`core/pm_engine/arbiter.py:878-980` 的 `_backlog_candidates` 仅排除 dead-man 与配额已耗尽的签名（`arbiter_rulings=1 < 3` 不排除），`escalation_chain.py` 的链终点防自环只覆盖事件咽喉 `submit_for_alert` 与链上下文入口，启动回扫经 `submit_trigger` 直调绕开该守卫。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797245003（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
+  - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：在 `_backlog_candidates` 增加排除条件：同 spec 的 pending 告警 chain 上下文 `endpoint_kind == arbiter-escalated`（或该签名已存在 chain-escalated/escaped 台账且自那以后 spec/告警未发生变化）时不再作为回扫候选；或将 `submit_for_alert` 的链终点防自环守卫下沉到 `submit_trigger` / 回扫路径（按 trigger 伴生 chain 标记或告警 chain 字段判定），仅保留对「冻结后从未成功拍板」件的回扫兜底。
 - **[arbiter:add-payl] frozen-dispatch-race**
   - 自进化：问题部分成立 / 建议部分合理 / — 不需要
   - 影响：每次冻结事件可能仍派发并短暂运行 Admin（消耗 token/轮次并产生 failed disposition 噪声），与零派发零消耗契约不符。
