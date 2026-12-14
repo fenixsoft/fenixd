@@ -407,6 +407,19 @@ class TestBootstrapCli:
     def test_cli_bad_project_exit_2(self, tmp_path):
         assert bootstrap_vendor.main(["--project", str(tmp_path / "nope")]) == 2
 
+    def test_direct_run_help_exit_0(self):
+        # 直跑（SKILL.md §2 的调用形态）不得因与 stack_profile 的导入期循环
+        # 在模块顶层即 ImportError 崩溃：subprocess 直跑 --help 断言退出码 0，
+        # 带超时防呆（避免任何导入期/兜底路径挂死拖垮测试进程）
+        import subprocess
+
+        script = REPO_ROOT / "skills" / "fenix-prototype" / "scripts" / "bootstrap_vendor.py"
+        proc = subprocess.run(
+            [sys.executable, str(script), "--help"],
+            capture_output=True, text=True, timeout=60, cwd=str(REPO_ROOT))
+        assert proc.returncode == 0, proc.stderr
+        assert "usage" in proc.stdout.lower()
+
     def test_repo_root_gitignore_covers_default_cache_dir(self):
         # 缓存默认目录必须被仓根 .gitignore 的 .fenix/* 规则覆盖，不入库
         assert (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").find(".fenix/*") != -1
