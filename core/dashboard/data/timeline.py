@@ -120,7 +120,7 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
     每轮独立节点，多轮并列按时间排序（_timeline_sort_key 精确时间第三键）。
 
     - 输出节点字段（对齐 admin 节点字段模式）：time=started_at、
-      kind="integration-verify"、round、endpoint、trigger、elapsed、
+      kind="integration-verify"、round、endpoint、trigger、flavor、elapsed、
       progress={done,total}、status、gate、scenario_source、reason。
     - 仅读轮次台账，不写不清理（台账生命周期归车道管）；读取异常 fail-open
       返回空列表，时间轴照常渲染既有节点（spec「integrating 状态 SPEC 在既有
@@ -148,6 +148,8 @@ def _iv_events_for_spec(project_root, spec_name: str) -> list:
             "round": view.get("round"),
             "endpoint": str(view.get("endpoint") or view.get("expected_endpoint") or ""),
             "trigger": str(view.get("trigger") or ""),
+            # 工位形态（add-iv-workstation-flavors）：旧台账缺字段按 windows
+            "flavor": str(view.get("flavor") or "windows"),
             "elapsed": view.get("duration_seconds"),
             "progress": view.get("progress")
             if isinstance(view.get("progress"), dict)
