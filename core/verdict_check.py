@@ -354,7 +354,9 @@ def _clip_derived_text(text, limit: int = _DERIVED_ACTUAL_MAX_CHARS) -> str:
         if isinstance(text, (dict, list)):
             try:
                 text = json.dumps(text, ensure_ascii=False, sort_keys=True)
-            except (TypeError, ValueError):
+            # RecursionError 非 ValueError 子类：深嵌套 judge 产物可令 dumps
+            # 爆栈，与同模块 scenario_fingerprint / _atomic_write_json 口径对齐
+            except (TypeError, ValueError, RecursionError):
                 text = str(text)
         else:
             # None 才折空串（code-review item 9f451083401c）：0/False 等
@@ -1583,7 +1585,9 @@ def _normalize_whitespace(text) -> str:
         if isinstance(text, (dict, list)):
             try:
                 text = json.dumps(text, ensure_ascii=False, sort_keys=True)
-            except (TypeError, ValueError):
+            # RecursionError 非 ValueError 子类：深嵌套 judge 产物可令 dumps
+            # 爆栈，与同模块 scenario_fingerprint / _atomic_write_json 口径对齐
+            except (TypeError, ValueError, RecursionError):
                 text = str(text)
         else:
             text = str(text)
@@ -1688,7 +1692,9 @@ def _normalize_attribution(sc: dict) -> tuple:
                     # 归一化口径一致（序列化失败回退 str()）
                     try:
                         ev = json.dumps(ev, ensure_ascii=False, sort_keys=True)
-                    except (TypeError, ValueError):
+                    # RecursionError 非 ValueError 子类：深嵌套 judge 产物可令
+                    # dumps 爆栈，与同模块 scenario_fingerprint / _atomic_write_json 口径对齐
+                    except (TypeError, ValueError, RecursionError):
                         ev = str(ev)
                     ev = ev.strip()
                 else:
