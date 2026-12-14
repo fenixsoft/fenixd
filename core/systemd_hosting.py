@@ -963,8 +963,8 @@ def windows_service_wait_stopped(
     打开句柄未释放；Windows 换装编排的旧根 rename 需要进程级排空
     （2026-11-28 dockur/windows 容器实证：stop ok 后 170ms 即 rename，
     WinError 32 必败）。"STOPPED" 非 "STOP_PENDING" 子串，文本判读无歧义。
-    超时返回 False（调用方决定失败口径）；非 Windows 恒 True（no-op 与
-    stop/start 同构）。
+    超时返回 False（调用方决定失败口径）；服务已不存在（1060）视为已停
+    返回 True；非 Windows 恒 True（no-op 与 stop/start 同构）。
     """
     if not pal.IS_WINDOWS:
         return True
@@ -976,6 +976,12 @@ def windows_service_wait_stopped(
             return False
         text = ((r.stdout or "") + (r.stderr or "")).upper()
         if r.returncode == 0 and "STOPPED" in text:
+            return True
+        # FAILED 1060（SERVICE_DOES_NOT_EXIST）＝服务已不存在：判装/判活与
+        # stop 的窗口里服务可能被删除（NSSM 注册撤销），停步语义已达成直接
+        # 视为已停——与停面 1062 / 起面 1056 竞态容错口径对称（item
+        # ffe307ad4e2b：数字码文本识别不随本地化漂移，免 30s 空转假报超时）。
+        if r.returncode != 0 and "1060" in text:
             return True
         if time.monotonic() >= deadline:
             return False
