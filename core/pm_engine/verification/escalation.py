@@ -196,7 +196,17 @@ def _inconclusive_fail_signature(pipeline, spec_name: str, report: dict) -> str:
         return ""
     fragments.sort()
     head_note = f"blocked={blocked_count}" if blocked_count else ""
-    return ";".join(fragments) + (f"|{head_note}" if head_note else "")
+    # 拼接结果整体截断 [:1500]（code-review item 0e046bfd0e01）：单片段已有
+    # [:120] 截断（state_machine.scenario_fail_signature，注释口径「防 KB 级
+    # 错误文本入库」），但聚合层无上界——失败场景数多的轮次（如 50+ 场景全数
+    # 失败）拼接可达数十 KB，经 _handle_env_blocked_inconclusive /
+    # _handle_verdict_env_exemption_inconclusive 原样写 STATE
+    # _last_inconclusive_signature，并经 _escalate_inconclusive_parking 进
+    # SIGNAL/人工告警 evidence，撑爆 STATE 行（与 spec_review.py blocked_summary
+    # [:500] 截断先例同理由，量级按签名片段形态放宽）。全签名仅本函数单点构造
+    # （无旁路拼接点），跨轮比较两侧同引本函数且排序/截断确定，一致性判定不受
+    # 截断影响。
+    return (";".join(fragments) + (f"|{head_note}" if head_note else ""))[:1500]
 
 
 def _load_frozen_scenario_hashes(project_root, spec_name: str) -> dict:
