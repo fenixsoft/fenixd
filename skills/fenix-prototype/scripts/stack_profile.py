@@ -33,7 +33,9 @@ from pathlib import Path
 
 # 同目录 skill 脚本：可精确化判定复用 bootstrap_vendor.pinned（单源同口径）。
 # script 直跑时脚本目录自动在 sys.path，测试由 tests 显式插入 scripts 目录；
-# 该模块仅依赖标准库、不反向依赖 stack_profile，无循环导入
+# 依赖单向：本模块顶层 import bootstrap_vendor，pinned 以模块属性在使用点
+# 延后取值；bootstrap_vendor 对本模块的反向依赖已收口为其 run() 内函数级
+# 延迟导入，导入期无循环，任一脚本直跑均安全
 import bootstrap_vendor
 
 # Windows 控制台编码兜底（proto_serve.py 同款）：画像 JSON 含从工程源文件
@@ -573,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pretty", action="store_true", help="缩进美化输出")
     args = parser.parse_args(argv)
 
-    project = Path(args.project)
+    project = Path(args.project).expanduser()
     if not project.is_dir():
         print(json.dumps({"ok": False, "error": f"工程目录不存在：{args.project}"},
                          ensure_ascii=False), file=sys.stderr)
