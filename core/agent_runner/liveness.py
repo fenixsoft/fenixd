@@ -92,6 +92,7 @@ from core.agent_runner.harness import (  # noqa: E402
     ENV_MODE_INHERIT,
     ClaudeAdapter,
     SpawnRequest,
+    HarnessCliUnavailableError,
 )
 from core.agent_runner.harness.one_shot import run_one_shot  # noqa: E402
 # 活性判定 LLM 单轮调用的超时秒数（D2）：judge 卡死不能拖住监督循环
@@ -1506,7 +1507,9 @@ class LivenessSupervisor:
 
         code-review item 53d8a2f73d90：钉死 ClaudeAdapter 通道的结构性不可用
         （spawn 阶段 FileNotFoundError＝argv[0] 裸 "claude" PATH 解析缺失，
-        如 dsh 独立部署且宿主无 claude CLI）不受上述 fail-closed 约束——
+        如 dsh 独立部署且宿主无 claude CLI；win32 下 build_spawn_spec 经
+        which 解析不到同缺件改抛 HarnessCliUnavailableError，同入本分型）
+        不受上述 fail-closed 约束——
         重试无意义（部署态不会秒级自愈），直接 fail-open 返回 advancing
         （附 WARNING 留痕）跳过本轮判活、保留推进中 run；真实停滞仍由上游
         零事件守卫与零产出启发式短路兜底，extend 亦受 max_extensions /
@@ -1618,7 +1621,9 @@ class LivenessSupervisor:
         # 裁决，不依赖 harness 差异化行为，与 knowledge/adjudication 等辅助一次性
         # LLM 通道同款现状。已知失效形态（code-review item 53d8a2f73d90，已修）：
         # agent.harness=dsh 且宿主无 claude CLI 的部署下 judge spawn 恒
-        # FileNotFoundError——经 _judge_liveness 的 unavailable_reason=
+        # FileNotFoundError（win32 形态为 build_spawn_spec 抛
+        # HarnessCliUnavailableError，同入本分型）——经 _judge_liveness 的
+        # unavailable_reason=
         # binary_missing 分型 fail-open（不判死、跳过本轮判活），其余部署形态
         # 仍要求 claude CLI 可用；长期可让 judge 通道按 harness 能力选型或降级
         # 纯启发式判定（架构改动，超出本次最小修复）。
@@ -1635,13 +1640,22 @@ class LivenessSupervisor:
                 ),
                 timeout=timeout,
             )
-        except (FileNotFoundError, PermissionError) as e:
+        except (
+            FileNotFoundError,
+            PermissionError,
+            HarnessCliUnavailableError,
+        ) as e:
             # code-review item 53d8a2f73d90 + 5763bc311cca：spawn 原语
             # FileNotFoundError（argv[0] 裸 "claude" 走 PATH 解析，dsh 独立
             # 部署且宿主无 claude CLI 时恒现）与 PermissionError（二进制存在
             # 但不可执行：noexec 挂载/权限损坏）同属「重试无意义」的部署态
-            # 结构性故障（cwd 为 project_root 恒存在不构成误分类）。带
-            # unavailable_reason 分型返回（附加键，消费方只读 verdict/evidence
+            # 结构性故障（cwd 为 project_root 恒存在不构成误分类）。
+            # HarnessCliUnavailableError（RuntimeError 系）＝win32 形态的同一
+            # 结构性故障（code-review item 81b2df4c37c4）：A3 解析单源化后
+            # build_spawn_spec 在 win32 经 spawn_argv0→shutil.which 解析
+            # argv[0]，解析不到直接抛本类（不再走 Popen 的 FileNotFoundError
+            # 路径），与 POSIX 裸名形态并入同一 binary_missing 分型。
+            # 带 unavailable_reason 分型返回（附加键，消费方只读 verdict/evidence
             # 不受影响），供 _judge_liveness 免重试直接 fail-open，不把
             # advancing 的 run 经 fail-closed 链路误杀。
             return {
