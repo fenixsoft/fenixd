@@ -117,8 +117,14 @@ def _build_probe_request(baseurl: str, apikey: str, model: str) -> urllib.reques
     provider-models/llm-health-check「安全边界」固化同款约束），但既定部署经
     frp 隧道把 dashboard 8787 纯 HTTP 透传公网（见用户全局 CLAUDE.md
     fenix-prototype 段），该前提在 frp 形态下不成立：公网可借全组无鉴权 POST
-    端点（含本探测）对内网做端口存活/时序观测；frp 侧拒绝/鉴权透传属部署面
-    决策，尚未配置。
+    端点（含本探测）对内网做端口存活/时序观测。
+
+    缓解已收敛（code-review 855435c65ca5）：凭据闸在 base.py 派发入口单点
+    落地（_write_token_allowed，item 55190bdd8fb6）——部署方配置
+    FENIX_DASHBOARD_TOKEN 后，本探测在内的全部写类请求须携带 X-Fenix-Token
+    头（或 ?token= 参数）且值匹配才放行，未配置态 no-op、行为与未引入前
+    完全一致；据此可代码侧恢复上述受控前提。frp 侧 Basic Auth/拒绝透传是
+    替代性部署面决策，与本闸二选一即可。
     """
     # 归一尾部 /v1（含 /v1/）：整段「https://host/v1」粘进表单时不剥离会拼出 /v1/v1/messages 的误导性 404
     root = baseurl.rstrip("/")
