@@ -611,7 +611,8 @@ export default function IntegrationVerifyModal({
   const openFullLogs = () => {
     const endpoint = roundEndpoint(data);
     if (!endpoint) {
-      // 首拉返回前/端点仅落 expected_endpoint 或全空时不打开空端点 URL
+      // endpoint 与 expected_endpoint 均空（含首拉返回前）时不打开 URL；
+      // 仅落 expected_endpoint 时按 roundEndpoint 回退口径照常打开
       // （后端 400 invalid playgroup endpoint，窗口内只见错误体；code-review
       // item 97d470cce215，VncEntry openWindow 同款守卫）
       message.warning(intl.formatMessage({ id: 'projects.iv.endpointNotReady' }));

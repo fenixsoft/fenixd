@@ -875,15 +875,29 @@ class G7StaleSweepMixin:
             # 「调用方以 run 流新鲜度做二次确认」约定；宁可不清理，不可误删在用）。
             # 家族限定（code-review item 98fa0b97fbda，同步 locks 层 item
             # 216784713669 已固化的 refresh_locks 家族过滤口径）：按目录名前缀
-            # 解析本目录家族（impl- → ("impl",)、verify- → ("verify",)），只
-            # 考察本族 run 流的新鲜度——同 spec 他族流仍在增长不再庇护本族
-            # 孤儿目录（cleanup_stale_worktrees 仅 daemon 启动路径执行，spec
-            # 粒度误庇护会滞留整个 daemon 生命周期）。非 impl-/verify- 前缀
-            # （repair-/judge- 等载体，_spec_from_worktree_name 词表可解析但
-            # 无对应流家族）退回 spec 粒度保守判活，同 refresh_locks 键解析
-            # 不出 agent_type 的回退纪律：宁多留不误删。
+            # 解析本目录家族（impl- → ("impl",)、verify- → ("verify",)、
+            # repair- → ("repair",)），只考察本族 run 流的新鲜度——同 spec
+            # 他族流仍在增长不再庇护本族孤儿目录（cleanup_stale_worktrees 仅
+            # daemon 启动路径执行，spec 粒度误庇护会滞留整个 daemon 生命周期）。
+            # repair 族纳入（code-review item 9282b8bf6b89）：repair 载体
+            # （换壳态 repair-<spec>-<ts>）与其 run 流 repair-<spec>-<ts>.jsonl
+            # 同族（locks._lock_family_prefix 单独映射 "repair"；
+            # run_files.RUN_ID_AGENT_PREFIXES 的 repair- 前缀同证），此前
+            # repair- 载体落入 family=None 分支、复核只按缺省 impl/verify 两族，
+            # pgrep 失效窗（_worktree_has_live_process 对探针故障静默判无进程）
+            # 内在飞 repair 的流新鲜度不参与复核、目录被 remove --force 误删
+            # ——现按 refresh_locks / has_active_worktree 的 repair 族补扫同
+            # 口径（prefixes=("repair",)）并入，探测取本函数上方 d5a2f179592c
+            # 段同款 startswith("repair-") 形。judge- 等其余词表前缀
+            # （_spec_from_worktree_name 词表可解析但无对应流家族）退回 spec
+            # 粒度保守判活，同 refresh_locks 键解析不出 agent_type 的回退纪律：
+            # 宁多留不误删。
             family = next(
-                (p for p in ("impl", "verify") if wt_dir.name.startswith(f"{p}-")),
+                (
+                    p
+                    for p in ("impl", "verify", "repair")
+                    if wt_dir.name.startswith(f"{p}-")
+                ),
                 None,
             )
             if family is not None:

@@ -4298,6 +4298,23 @@ class AgentRunner:
 
             while True:
                 if transient_retries > 0:
+                    # session 续跑（fix-provider-transient-backoff D1 / task 2.2）：
+                    # 换新 sub_run_id 前从上一子产物提取 session_id 回填——瞬断
+                    # 抛错时 _run_agent 返回值元组不解包、下方成功回填点
+                    # （if run_session_id）不执行，而预算耗尽的 break 路径提取
+                    # （下方 fix-provider-transient-backoff D2 块）只在 attempt
+                    # 层收口，覆盖不到子循环内的 r{n} 重试；不补提取则重试以
+                    # 全新 session 重跑、上一子产物轮次进度丢失。repair 照旧
+                    # 排除（载体生命周期归调度层，同 break 路径口径）；产物未
+                    # 落 session 事件（首拍即死）时提取为 None，本次重试维持
+                    # 全新会话，行为不变。
+                    if error and agent_type != "repair":
+                        _prev_sid = self._extract_session_id(
+                            self.project_root / ".fenix" / "runs"
+                            / f"{sub_run_id}.jsonl")
+                        if _prev_sid:
+                            session_id = _prev_sid
+                            session_provider = provider_name
                     # 换新 sub_run_id = 弃置旧产物文件（fix-retry-orphan-active-runs
                     # 交叉引用）：两处原地重试通道（provider 瞬断 / artifact-gate）
                     # 在 transient_retry 落盘后均已向旧文件补写 superseded 终态，

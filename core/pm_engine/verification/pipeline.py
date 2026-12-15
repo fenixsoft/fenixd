@@ -4366,7 +4366,25 @@ class VerificationPipeline:
                 f"judge run 因 spec 冻结被终止（进度已保全，解冻后续做）"
                 f"{': ' + j_err if j_err else ''}"
             )
-            self._context.state_machine.mark_frozen_hold(spec_name, frozen_err)
+            # 返回值核对（code-review item 2f26de17165d，对齐同函数
+            # cancelled/provider_circuit 分支 7e433a6e00e7 与
+            # _handle_verdict_evidence_rejection frozen 分支 178cc76313ef
+            # 惯例）：False = SPEC 条目缺失，或条目在窗口内已被并发解冻
+            # （frozen 已清，防御性放弃写入）——_frozen_hold 未落盘时解冻
+            # 后 unfreeze_spec 续做判定（_resolve_preserved_branch）不触发，
+            # 恢复链路将按无标记语义处置。
+            _frozen_hold_persisted = self._context.state_machine.mark_frozen_hold(
+                spec_name, frozen_err
+            )
+            if not _frozen_hold_persisted:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"'{spec_name}' frozen hold 标记写盘放弃："
+                    f" mark_frozen_hold 返回 False（SPEC 条目缺失/窗口内"
+                    f" 已并发解冻防御性放弃）— _frozen_hold 未落盘，解冻后"
+                    f" unfreeze_spec 续做判定（_resolve_preserved_branch）"
+                    f" 不触发，恢复链路将按无标记语义处置",
+                )
             return "frozen_terminated", frozen_err
         if getattr(result, "cancelled", False) is True:
             c_err = result.error or ""

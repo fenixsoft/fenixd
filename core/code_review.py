@@ -2553,9 +2553,28 @@ def generate_fix_spec(
     # ignored 条目的残留老锚不参与——2026-10-11 口径修复）。gate 关闭
     #（缺省）时谓词恒放行，此处零分支旁路。
     gate = severity_gate_config(project_root)
+    # 组放行窗口与 select_batch 同池同排除（code-review item cce28e7bcba2，
+    # 同 severity_deferred_open_ids 的 exclude_ids 口径）：失败档案 ∪ 延迟
+    # 台账等不可选 open 条目的残留挂起锚 MUST NOT 参与最早锚判定——否则本
+    # 手工路径比选批路径更早判「组放行到期」，双入口同门分叉（方向偏宽松，
+    # 低于门限条目提前入批）。链内跳过集/止损集为编排器实例态不落盘，本
+    # 路径不可得；磁盘态排除源与选批层（_failed_item_ids / _deferred_item_ids）
+    # 单点复用。读失败按空集 fail-open（同 severity_deferred_open_ids 台账
+    # 读失败口径，不因排除源故障阻断手工生成）。
+    from core.code_fix import _deferred_item_ids, _failed_item_ids
+
+    try:
+        _excluded = _failed_item_ids(project_root) | _deferred_item_ids(
+            project_root
+        )
+    except Exception:  # noqa: BLE001 — 排除源读失败按空集 fail-open
+        _excluded = set()
     release = severity_gate_release_due(
         [rec for rec in items.values()
-         if isinstance(rec, dict) and rec.get("status") == "open"], gate
+         if isinstance(rec, dict)
+         and rec.get("status") == "open"
+         and str(rec.get("item_id")) not in _excluded],
+        gate
     )
     candidates: List[dict] = []
     skipped: List[dict] = []

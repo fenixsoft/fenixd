@@ -770,7 +770,8 @@ class ConfigLoader:
             warn=True)
         window_seconds = cls._normalize_stall_budget_positive(
             config, "agents.run_stall_budget_window_minutes",
-            cls.RUN_STALL_BUDGET_WINDOW_MINUTES_DEFAULT, integer=False) * 60.0
+            cls.RUN_STALL_BUDGET_WINDOW_MINUTES_DEFAULT, integer=False,
+            warn=True) * 60.0
         # 有限大浮点（如 1e308）本身通过归一守卫，但 60.0 倍换算可放大成
         # inf（code-review item 5304622e1350）：非有限窗口流入判停比较后恒
         # False（与 .inf 恒不触发同族缺陷），换算后补一道 isfinite 复检，
@@ -840,7 +841,7 @@ class ConfigLoader:
             enabled = cls.TASK_STALL_WARN_ENABLED_DEFAULT
         turns = cls._normalize_stall_budget_positive(
             config, "agents.task_stall_warn_turns",
-            cls.TASK_STALL_WARN_TURNS_DEFAULT, integer=True)
+            cls.TASK_STALL_WARN_TURNS_DEFAULT, integer=True, warn=True)
         return {"enabled": enabled, "turns": turns}
 
     @classmethod
@@ -1000,9 +1001,11 @@ class ConfigLoader:
         击穿本读取器「非法回退缺省」契约。
 
         ``warn=True``（code-review item 19f16cb6ea35，同 admin.enabled item
-        455dfbfdb29e「回退必告警」范式）时整数档非法回退经 _warn_reader_once
-        留痕一次（进程级去重只作用于日志、回缺省行为不变）；缺省 False 保持
-        既有消费键静默口径不变，不随本条目连带改行为。
+        455dfbfdb29e「回退必告警」范式）时非法回退经 _warn_reader_once 留痕
+        一次（进程级去重只作用于日志、回缺省行为不变）；整数档与非整数档
+        同款留痕（code-review item dc078eed0db4——window_minutes 等非整数档
+        消费键回缺省原为静默，违背本文件「回退必告警」纪律）；缺省 False
+        保留既有参数语义，现有消费键均已显式传 True。
         """
         try:
             val = cls.get(config, key, None)
@@ -1039,9 +1042,20 @@ class ConfigLoader:
             # float(val) 抛未捕获 OverflowError——同族同口径回退缺省。
             # bool/非 int 恒 False 不参与判定，既有守卫语义不变。
             or cls._int_exceeds_float_range(val)
+            or val <= 0
         ):
-            return default
-        if val <= 0:
+            # 非整数档回退留痕（code-review item dc078eed0db4，同整数档
+            # warn=True 同款扩展）：run_stall_budget_window_minutes 等消费键
+            # 非法回缺省不再静默；键缺失/显式 null（val 为 None）属缺省语义
+            # 不告警；进程级去重只作用于日志、回缺省行为不变。
+            if warn and val is not None:
+                cls._warn_reader_once(
+                    key,
+                    val,
+                    _logger.warning,
+                    f"{key} 非法值 %r（非正数），回退缺省 {default}",
+                    val,
+                )
             return default
         return float(val)
 
@@ -1119,7 +1133,8 @@ class ConfigLoader:
         return ",".join(parts)
 
     @classmethod
-    def _normalize_transient_seconds(cls, config, key: str, default: int) -> int:
+    def _normalize_transient_seconds(cls, config, key: str, default: int,
+                                     warn_key: str | None = None) -> int:
         """读取并规范化某瞬断治理秒/次数字段（非负整数，非法回退缺省）。
 
         非整数拒绝（code-review item 5bfa7e1a80ca）：旧实现放行任意非负数后
@@ -1128,6 +1143,17 @@ class ConfigLoader:
         首次失败即触发）。与 admin.run_infra_breaker.threshold 已修复的同类
         缺陷（item 46b77a7d7e83）对齐：小数值一律回退文档默认值；整值浮点
         （如 ``30.0``）按整数接受，显式 ``0``（禁用）保持合法。
+
+        回退必告警（code-review item dc078eed0db4，同 _normalized_int_reader
+        既有范式）：非整值浮点（如 ``transient_break_threshold: 2.5``）可合法
+        通过加载层预检，读取时被整条替换为缺省，静默无痕违背本文件「回退必
+        告警」纪律——归一结果与原值不等（或原值为 bool，``1 == True`` 使相等
+        判据在缺省 0/1 键上漏告警，item cfd8b8754863）即经 _warn_reader_once
+        留痕一次（进程级去重只作用于日志、回缺省行为不变）。键缺失/显式
+        null（val 为 None）属缺省语义不告警（同 _normalized_int_reader item
+        fc7dbfe1be52 口径）；整值浮点数值相等（``30 == 30.0``）静默接受不
+        告警。``warn_key`` 供段级委托方（_supervision_settings 数字键）传入
+        带段前缀的键路径进日志文案，缺省沿用 ``key``。
         """
         try:
             val = cls.get(config, key, None)
@@ -1136,7 +1162,17 @@ class ConfigLoader:
         # 判定核心单点收敛 _normalize_int_value（code-review item 05cdb9c48227）：
         # 非负整数（显式 0 合法）、整值浮点按整数接受；bool/非数值/非有限浮点/
         # 非整值浮点/负数回缺省——接受集与原内联守卫逐值一致。
-        return cls._normalize_int_value(val, default, positive=False)
+        normalized = cls._normalize_int_value(val, default, positive=False)
+        if val is not None and (isinstance(val, bool) or normalized != val):
+            # 非法回退留痕：命中该分支时归一恒已回缺省，仅补日志不改行为。
+            cls._warn_reader_once(
+                warn_key or key,
+                val,
+                _logger.warning,
+                f"{warn_key or key} 非法值 %r（非负整数），回退缺省 {default}",
+                val,
+            )
+        return normalized
 
     @classmethod
     def _normalize_transient_positive_seconds(cls, config, key: str, default: int) -> int:
@@ -4698,7 +4734,13 @@ class ConfigLoader:
             # 缺省、不中断加载」的 fail-open 哲学相悖。与 _normalize_transient_
             # seconds 同款归一：bool 排除（bool 是 int 子类）、非法回退缺省。
             for key in _SUPERVISION_NUMERIC_KEYS:
-                cfg[key] = cls._normalize_transient_seconds(sup, key, SUPERVISION_DEFAULTS[key])
+                # 回退留痕键路径带段前缀（code-review item dc078eed0db4）：
+                # canonical 位置 agents.timeout_supervision（旧顶层回退同段名），
+                # 裸键名进日志无法定位段归属。
+                cfg[key] = cls._normalize_transient_seconds(
+                    sup, key, SUPERVISION_DEFAULTS[key],
+                    warn_key=f"timeout_supervision.{key}",
+                )
             # enabled 严格 bool 归一（code-review item 6b032f4596e5）：YAML 引号串
             # enabled: "false" 经真值判定恒按启用生效（bool("false") 亦为 True），
             # 监督被意外开启且无日志线索——与同文件 get_admin_config /

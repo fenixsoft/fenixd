@@ -924,7 +924,22 @@ class H12RegressionRoutesMixin:
                     f"project={project['name']}，full_contract={full_contract}）；"
                     f"已终止整个进程组，无在途孤儿起草进程",
                 )
-                self._json({"ok": False, "error": "生成超时（AI 起草未在预算时间内完成）"})
+                # 文案明示判据（code-review item ae68b08e0c96）：自证步按 cmd
+                # 真跑一次全量回归，套件耗时接近/超过起草预算的项目会稳定在
+                # 本超时失败且无放大预算途径——客户端文案点名预算与判据，
+                # 提示该类项目改走手动配置 regression 段（起草入口拿不到
+                # 尚不存在的 regression timeout_seconds，预算挂钩不可行）
+                self._json(
+                    {
+                        "ok": False,
+                        "error": (
+                            f"生成超时（AI 起草未在 {AUTODRAFT_TIMEOUT_SECONDS}s "
+                            "预算内完成；自证步需真跑一次全量回归，测试套件耗时"
+                            "接近或超过该预算的项目会稳定在此超时，请改走手动"
+                            "配置 regression 段）"
+                        ),
+                    }
+                )
                 return
 
             if result.returncode != 0:

@@ -838,7 +838,25 @@ class ChainQuotaStore:
 
 def migration_done(project_root, logger=None) -> bool:
     state = load_chain_state(project_root, logger)
-    return int(state["meta"].get("migration_version") or 0) >= CHAIN_MIGRATION_VERSION
+    raw = state["meta"].get("migration_version")
+    try:
+        return int(raw or 0) >= CHAIN_MIGRATION_VERSION
+    except (TypeError, ValueError):
+        # 脏 meta 防御（load_chain_state 对 meta 区整体透传不归一；人工编辑/
+        # 部分损坏写入的非数字 migration_version 如 "v1" 使裸 int() 抛穿，
+        # item ccfe32e20ee5）：调用点 migrate_legacy_pending 在 try 块之前读
+        # 哨兵，异常直接穿出到 engine 装配层被误记为「处置链装配失败」——
+        # 链实际已装配且 runner/state_machine 注入完成，日志归因失真，且
+        # 迁移永不落哨兵、每次启动重试同一失败且无痕。按未迁移回退 0 使其
+        # 走既有重跑迁移路径（重跑成功即由 mark_migration_done 覆写坏值
+        # 为 CHAIN_MIGRATION_VERSION，自愈），WARNING 留痕原值。
+        if logger is not None:
+            logger.warning(
+                COMPONENT,
+                f"链迁移哨兵字段损坏（migration_version 非数字，按未迁移"
+                f"回退 0，下轮启动重跑迁移）: {raw!r}",
+            )
+        return False
 
 
 def mark_migration_done(project_root, summary: dict, logger=None) -> None:

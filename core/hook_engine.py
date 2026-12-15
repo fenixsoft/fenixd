@@ -1473,8 +1473,10 @@ class HookEngine:
         返回 (changed, failed)：changed 为实际改写文件数；failed 为清扫
         未完成的文件数（读/解析/写回失败——该文件是否残留待摘 id 无法
         确认，调用方据此保留清理标记待下次启动重试；另含文件头部以外
-        存在注释行的情形——整文件替换写回会丢弃这些注释且无从恢复，
-        保守跳过写回待人工处理，见 code-review item f4512e9591ad）。
+        存在注释行且 safe_load → safe_dump 往返比对确认写回有损的情形
+        ——整文件替换写回会丢弃这些注释且无从恢复，保守跳过写回待人工
+        处理，见 code-review item f4512e9591ad；往返比对确认无损的块
+        标量内容行不跳过，见 code-review item d2383b7381a2）。
         """
         import yaml
 
@@ -1551,13 +1553,33 @@ class HookEngine:
                     line.strip() and line.lstrip().startswith("#")
                     for line in raw[len(header):].splitlines()
                 ):
-                    failed += 1
-                    self._log_warning(
-                        f"hook 清扫跳过写回 {cfg_path}: 文件头部以外存在注释行，"
-                        f"整文件替换写回会丢弃这些注释且无从恢复；已保留原文件，"
-                        f"请人工摘除目标 hook 或移除注释后待下次启动重试"
+                    # 疑似注释行可恢复性验证（code-review item d2383b7381a2）：
+                    # 行首 # 也可能位于块标量（如 shell hook 的 command: |
+                    # 块）内——那是测量值内的 # 字符，safe_load 读成字符串值、
+                    # safe_dump 忠实序列化，写回并不丢失。先对原始文本做
+                    # safe_load → safe_dump 往返比对：与原文件（头部以外）
+                    # 逐字一致 ⇒ 头部以外并无真注释（真注释会被 safe_dump
+                    # 丢弃使比对必不等），本文件写回无损，照常写回；不一致
+                    # （真注释，或非本工具写回的格式差异）无从确认即维持
+                    # 既有「保守跳过计 failed」不变。比对在改动前的原始
+                    # data 上重parse（上方 hooks 摘除已原位改写 data）。
+                    roundtrip_lossless = (
+                        yaml.safe_dump(
+                            yaml.safe_load(raw),
+                            allow_unicode=True,
+                            default_flow_style=False,
+                            sort_keys=False,
+                        )
+                        == raw[len(header):]
                     )
-                    continue
+                    if not roundtrip_lossless:
+                        failed += 1
+                        self._log_warning(
+                            f"hook 清扫跳过写回 {cfg_path}: 文件头部以外存在注释行，"
+                            f"整文件替换写回会丢弃这些注释且无从恢复；已保留原文件，"
+                            f"请人工摘除目标 hook 或移除注释后待下次启动重试"
+                        )
+                        continue
                 # mkstemp(0600) + os.replace 原子写回（对齐 config_admin.write_config
                 # 模式），并把 tmp 权限收敛回原文件 mode——经 dashboard 保存过的
                 # config.yaml（含 llm providers apikey 等敏感字段）为 0600，

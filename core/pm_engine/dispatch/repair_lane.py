@@ -339,14 +339,23 @@ class PRepairLaneMixin:
         return repair_round < MAX_REPAIR_ROUNDS_PER_FAILURE
 
     def _dispatch_repair_lane(
-        self, spec_name: str, merge_info, branch: str, streak: int = 0
+        self, spec_name: str, merge_info, branch: str,
+        streak: int = 0, chained_handoff: bool = False,
     ) -> bool:
         """进入 repair 通道：三态解析载体 → 认领现场 → 派发 repair worker。
 
         返回值（code-review item ec22643fa99a 锁移交标记）：True 表示已认领
         现场并启动新一轮 repair worker（``{spec}:repair`` 锁已移交给新
-        worker）；False 表示未派发（冷却/超限/载体缺失/线程启动失败等早退
-        路径，均未重新认领锁，上一轮 worker 可安全释放自己那轮的锁）。
+        worker）；False 表示未派发（冷却/在飞重复派发/超限/载体缺失/线程
+        启动失败等早退路径，均未重新认领锁，上一轮 worker 可安全释放自己
+        那轮的锁）。
+
+        chained_handoff（code-review item d465bc691ffe）：True 表示本调用
+        来自上一轮 repair worker 内的续链派发（``_handle_remerge_failure``，
+        ec22643fa99a 锁移交设计）——此刻 ``{spec}:repair`` 锁仍由上一轮认领
+        持有，属设计内顺序移交而非并发重复派发，在飞守卫对此放行；缺省
+        False 时在飞守卫生效（锁在册即拒绝派发，交周期消费者/stuck 通道
+        接手）。
 
         载体三态（design D3，以 git 事实为判定基准）：
         (a) 原 worktree 存在 → 原地进入（保留 node_modules/构建缓存）；
@@ -419,6 +428,29 @@ class PRepairLaneMixin:
                 branch,
                 repair_error="repair 轮次读取失败，无法校验轮次预算",
                 merge_error=getattr(merge_info, "error", "") or "",
+            )
+            return False
+        # 在飞守卫（code-review item d465bc691ffe）：同一 spec 已有在飞 repair
+        # worker（_claim_repair_site 认领的 {spec}:repair 锁仍在册）时拒绝重复
+        # 派发。_claim_repair_site docstring 声称该锁「防 repair 进行中重复派
+        # 发」，但派发侧此前不消费该锁：merge-only Timer 链与 WIP 周期消费者
+        # 双驱动对同一 spec 近同时失败处置时，两路先后过轮次闸门（第一路派发
+        # 已把 _repair_round 置 N 且 spec 仍 implementing，第二路读 N<上限仍
+        # 过闸）会在同一 worktree/分支上派出并发 repair worker（LLM agent 并
+        # 发改同一工作树 + 双份预算消耗，且 A 在飞期间另一路 merge-back 会对
+        # 半成品分支提前发起合并），轮次上限与该锁均拦不住此窗口。查锁读取
+        # 形态与认领侧同款（hasattr 守卫，bbb27ecdff1e/f916e16d044f 先例），
+        # 命中即 WARNING 留痕并按未派发返回 False；查-注册（下方
+        # _claim_repair_site）之间的 TOCTOU 与既有实现同水位，不引入新锁原
+        # 语。链式续链经 chained_handoff=True 豁免（见 docstring）。
+        if not chained_handoff and (
+            hasattr(wm, "_spec_locks")
+            and f"{spec_name}:repair" in wm._spec_locks
+        ):
+            self._pm.logger.warning(
+                "pm_engine",
+                f"repair 已在飞 '{spec_name}'（{spec_name}:repair 锁在册）— "
+                f"拒绝重复派发，交周期消费者/stuck 通道接手",
             )
             return False
         # 兜底轮次上限（code-review item 2a26974066a9）：正常路径由
@@ -1664,11 +1696,16 @@ class PRepairLaneMixin:
                     )
             # 锁移交（code-review item ec22643fa99a）：True = 下一轮 repair 已
             # 派发并在 _claim_repair_site 重新认领同名锁，worker finally 跳过释放。
+            # chained_handoff=True（code-review item d465bc691ffe）：本调用运行
+            # 在上一轮 worker 线程内、其认领的 {spec}:repair 锁仍在册——属设计
+            # 内顺序移交，豁免 _dispatch_repair_lane 的在飞守卫（不豁免则第二
+            # 轮 repair 永不可达）。
             return bool(self._pm._dispatch_repair_lane(
                 spec_name,
                 remerge_info,
                 branch,
                 streak=streak,
+                chained_handoff=True,
             ))
         # 未触发熔断且不可 repair → fallback 全新重派
         # code-review item 8e379d862123：re-merge 错误须落 merge_error 形参，

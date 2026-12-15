@@ -506,6 +506,13 @@ class QQQueueMixin:
         # 不去重会以条目数×扫描轮数刷屏；重复滞留降 DEBUG，首条 INFO 保留
         # 闸门可见性。
         self._review_inflight_cap_notified: set = set()
+        # 瞬断/解封闸门 hold 期留痕去重集合（code-review item 1c2c1ae0c9b9，
+        # 对齐 _review_inflight_cap_notified 范式）：{gate 态}，解封唤醒链以
+        # 0.5s 间隔重入 _process_queue 直至硬过期、hold/observe 窗口可达分钟级
+        # （冻结期则由 full_scan/定时器周期触发），不去重则逐拍同文案 INFO 刷屏
+        # 稀释事件信号——按 gate 态去重，首拍 INFO、重复拍降 DEBUG；态切换以
+        # 集合整体替换重置，新态保留首条可见性。
+        self._transient_unseal_gate_notified: set = set()
 
     # ── 验证车道槽位豁免（add-verify-lane-throughput 2.1）──────────────────
     # 槽位豁免车道全集：spec-review（既有先例，fix-spec-review-blocking-dispatch）
@@ -1600,11 +1607,23 @@ class QQQueueMixin:
             with self._queue_lock:
                 held = len(self._run_queue)
             if held:
-                self._pm.logger.info(
-                    "pm_engine",
-                    f"Global transient break active — {held} queued dispatch(es) "
-                    f"held (fix-provider-transient-backoff D4)",
-                )
+                # 去重留痕（code-review item 1c2c1ae0c9b9，对齐
+                # _review_inflight_cap_notified 范式，集合见 __init__）：
+                # 冻结期由 full_scan/定时器周期重入 _process_queue，逐拍同文案
+                # INFO 刷屏——按 gate 态去重，首拍 INFO、重复拍降 DEBUG。
+                if gate in self._transient_unseal_gate_notified:
+                    self._pm.logger.debug(
+                        "pm_engine",
+                        f"Global transient break active — {held} queued dispatch(es) "
+                        f"held (fix-provider-transient-backoff D4)",
+                    )
+                else:
+                    self._transient_unseal_gate_notified = {gate}
+                    self._pm.logger.info(
+                        "pm_engine",
+                        f"Global transient break active — {held} queued dispatch(es) "
+                        f"held (fix-provider-transient-backoff D4)",
+                    )
             else:
                 self._pm.logger.debug(
                     "pm_engine",
@@ -1633,11 +1652,24 @@ class QQQueueMixin:
                 # 错峰积压已放完：退出错峰态，后续派发恢复常态节奏
                 self._pm._transient_unseal_note_drained()
             elif held:
-                self._pm.logger.info(
-                    "pm_engine",
-                    f"Transient unseal {gate} active — {held} queued dispatch(es) "
-                    f"held (evo-fix-transient-break-unseal-backoff)",
-                )
+                # 去重留痕（code-review item 1c2c1ae0c9b9，同首道闸 frozen
+                # 分支）：解封唤醒链以 0.5s 间隔重入直至硬过期，hold/observe
+                # 窗口可达分钟级，逐拍同文案 INFO 刷屏——按 gate 态去重，首拍
+                # INFO、重复拍降 DEBUG；态切换（hold→release-wait 等）经集合
+                # 整体替换重置，新态保留首条可见性。
+                if gate in self._transient_unseal_gate_notified:
+                    self._pm.logger.debug(
+                        "pm_engine",
+                        f"Transient unseal {gate} active — {held} queued dispatch(es) "
+                        f"held (evo-fix-transient-break-unseal-backoff)",
+                    )
+                else:
+                    self._transient_unseal_gate_notified = {gate}
+                    self._pm.logger.info(
+                        "pm_engine",
+                        f"Transient unseal {gate} active — {held} queued dispatch(es) "
+                        f"held (evo-fix-transient-break-unseal-backoff)",
+                    )
             else:
                 self._pm.logger.debug(
                     "pm_engine",
@@ -2015,6 +2047,22 @@ class QQQueueMixin:
                             f"同源草案收敛检查异常 '{spec_name}'（fail-open 放行）: {e}",
                         )
                     if convergence.get("blocked"):
+                        # 终态 error 写盘前冻结复查（code-review item
+                        # 47ee3b3a706a，见 _error_write_frozen_recheck，对齐
+                        # merge 熔断收尾补写点同族用法）：收敛判态来自更早的
+                        # 扫描缓存，判态到本写点之间的并发 freeze_for_human
+                        # 窗口内，冻结剥离只剥 status 键、error 照常落盘会覆写
+                        # 内嵌「原状态 X」的解冻还原锚点——已冻结即放弃
+                        # blocked/error 写，冻结现场保留待人工解冻；条目已
+                        # pop、槽位准入已消费，仍按拦截路径退还准入并回滚
+                        # 槽位后继续扫描（同下方正常拦截路径，防槽位泄漏）。
+                        if self._error_write_frozen_recheck(
+                            spec_name, "同源草案收敛拦截 blocked"
+                        ):
+                            with self._queue_lock:
+                                self._pm._transient_unseal_recredit()
+                                self._rollback_dispatch_slot(base_prio)
+                            continue
                         self._pm.state_machine.update_spec(
                             spec_name,
                             {
@@ -5685,6 +5733,16 @@ class QQQueueMixin:
             conflict_updates: dict = {"error": final_error, "_merge_fp": fp}
             if not streak_bumped:
                 conflict_updates["_merge_streak"] = streak
+            # 终态 error 写盘前冻结复查（code-review item 47ee3b3a706a，见
+            # _error_write_frozen_recheck，对齐 merge 熔断收尾补写点同族用法）：
+            # conflict_updates 仅含 error/_merge_fp 无 status 键，冻结剥离对它
+            # 不设防——bump_counters 到本写点之间的并发冻结窗口内直接覆写冻结
+            # error（内嵌「原状态 X」解冻还原锚点丢失）。已冻结即放弃冲突留痕
+            # 写，维持本分支既有 return（不降级状态，冻结现场保留待人工解冻）。
+            if self._error_write_frozen_recheck(
+                spec_name, "merge-back 冲突留痕"
+            ):
+                return
             # 失败收尾 update_spec 守卫（code-review item 2e1cb19c63c2，复用
             # 同方法 bump_counters 的 941b22736836 守卫范式）：update_spec 是
             # flock+read_all+write_all 真实文件 IO，本方法被 worker 失败链与

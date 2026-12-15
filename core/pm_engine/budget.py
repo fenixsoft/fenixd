@@ -1188,18 +1188,34 @@ class ImplBudget:
         兜底使该窗口不可定位；与同文件 _budget_reconcile_has_exemption 对
         侧车字段损坏的 WARNING 口径对齐。返回 None「不可知」语义会波及闸门
         比较与对账 CAS 两个调用面的 0 值判定，不在本修复范围。
+
+        字段缺失按 0 不留痕（缺省语义非损坏）；假值形态损坏（空串/False 等
+        ——STATE.md 的 ``_`` 前缀字段恒以字符串回读，人工编辑把字段清成
+        空串即此形态）与真值非整数同走 WARNING 留痕分支（item a421e7b82d79，
+        不再被 ``raw or 0`` 的 or 短路静默吞 0）。
         """
         entry = self._pm.state_machine.read_one(spec_name) or {}
-        raw = entry.get(IMPL_RUN_BUDGET_USED_FIELD, 0)
-        try:
-            return int(raw or 0)
-        except (TypeError, ValueError):
+        raw = entry.get(IMPL_RUN_BUDGET_USED_FIELD)
+        if raw is None:
+            return 0  # 字段缺失＝缺省 0（非损坏，不留痕）
+        parsed = None
+        if not isinstance(raw, bool):
+            # bool 先行排除（item a421e7b82d79）：int(False)=0 不抛异常，
+            # 放行会绕过下方损坏留痕分支静默得 0（True 则语义错位得 1）；
+            # 空串/空容器等假值形态由 int() 抛 TypeError/ValueError 汇入
+            # 同一留痕分支。
+            try:
+                parsed = int(raw)
+            except (TypeError, ValueError):
+                parsed = None
+        if parsed is None:
             self._pm.logger.warning(
                 "pm_engine",
                 f"预算计数字段损坏 '{spec_name}'（{IMPL_RUN_BUDGET_USED_FIELD}"
                 f" 非法，按 0 兜底，预算闸门 fail-open）: {raw!r}",
             )
             return 0
+        return parsed
 
     def _check_impl_budget_exhausted(self, spec_name: str) -> bool:
         """派发新一轮实现器前校验预算。

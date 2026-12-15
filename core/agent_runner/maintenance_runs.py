@@ -2262,7 +2262,14 @@ def _log_lane_run_metrics(
         # 已同步改判。
         harness = getattr(runner, "_run_harness", None)
         if isinstance(harness, dict):
-            harness.pop(run_id, None)
+            # code-review item 5059dcc5bc96：登记侧 _register_run_harness 单点按
+            # _normalize_run_id 归一写入（base 键），pop 键须同款归一——调用方
+            # 注入带 -a<n>/-r<n> 后缀 id 时原样 pop 摘不到（长驻 daemon 下登记
+            # 无界增长）。getattr 回退形态对齐 run_code_review 工具面登记取值
+            # 点，替身 runner 无该方法时不炸。
+            _harness_key = getattr(runner, "_normalize_run_id",
+                                   lambda r: r)(run_id)
+            harness.pop(_harness_key, None)
 
 
 # 指标透传（evo-self-review-phantom-failure-dual-source-veto 2.1）：档案

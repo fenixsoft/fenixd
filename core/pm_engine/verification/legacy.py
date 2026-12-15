@@ -45,6 +45,28 @@ from core.pm_engine.verification.report_gate import (
 )
 
 
+def _safe_read_entry(pipeline, spec_name: str, where: str) -> dict:
+    """容错读取 STATE 条目（legacy 车道读侧统一降级，code-review item 580f0d3c2d31）。
+
+    比照 judge_gate._safe_read_entry 同款防御口径（infra_classify._safe_read_one
+    亦同）：read_one 经 read_all 直读 STATE.md，磁盘 IO/权限异常会直接穿出——
+    legacy 车道全部结果应用分支的必经复核点（_discard_if_not_testing 与
+    _bug_found_guards_pass 守卫二）裸调会在 verdict 处置主路径被 IO 抖动上抛
+    中断，被 engine 外层守卫放大为整轮 verdict 处置回滚。读失败按空条目降级
+    继续（status 缺省 ''≠'testing' → 结果按丢弃处置，方向保守），仅 WARNING
+    留排查线索（``where`` 标注读点）。
+    """
+    try:
+        return pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不中断 verdict 处置
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"legacy 车道读 STATE 失败（按空条目降级，不中断结果应用复核）"
+            f"'{spec_name}' ({where}): {type(e).__name__}: {e}",
+        )
+        return {}
+
+
 def _discard_if_not_testing(pipeline, spec_name, result, label):
     """在飞 verify 结果应用前状态复核的单一收敛点（code-review 05d216e0182d）。
 
@@ -68,7 +90,7 @@ def _discard_if_not_testing(pipeline, spec_name, result, label):
     process-failure/cancelled/infra/plan-ready/scenario-repaired/
     unknown-status/unreadable。
     """
-    _cur = (pipeline._context.state_machine.read_one(spec_name) or {}).get("status", "")
+    _cur = _safe_read_entry(pipeline, spec_name, "结果应用前状态复核").get("status", "")
     if _cur != "testing":
         pipeline._context.logger.debug(
             "pm_engine",
@@ -653,12 +675,30 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     二次状态复核 → 全场景同因失败哨（同因处置：admin 呼叫/连续计数，
     code-review item ca619a07d2f6）→ 归因分级门禁（speculative）→
     judge 自述环境守卫 → verified 一次性放行门 → 统一失败归因入口
-    （infra 记账）→ 守卫二 spawn 抑制 → inconclusive 重验旗标清除。
+    （infra 记账）→ 守卫二 spawn 抑制。inconclusive 重验旗标清除在守卫链
+    之前（judge 申报结论即清，不待守卫链通过——code-review item
+    2ffb5638280a，与主路径 _apply_bug_found 入口清除点同序）。
     任一守卫命中即已在函数内完成对应处置（丢弃/阻断写点/同因失败处置/
     infra 记账/跳过派生写点）并返回 False，调用方直接 return；全链通过
     返回 True，调用方继续 transition + 采纳写点（transition 前仍保留
     同款复核收敛 TOCTOU 窗口，见调用方注释）。
     """
+    # fix-env-exemption-exit-reachability D3（legacy 同语义，原置守卫链
+    # 末尾、code-review item 5ab0a792d828；清除时点上移至申报点收敛单源
+    # 口径，code-review item 2ffb5638280a）：judge 申报 bug-found 结论即
+    # 清除 inconclusive 重验旗标恢复 judge 生命周期正计——判据 = judge
+    # 申报结论非全 env（design.md D3「旗标清除点（防泄漏）」、state_machine
+    # 字段注释与 _clear_inconclusive_reverify_flag 单源 docstring 同口径），
+    # 非「守卫链通过/transition 受理」。原置守卫链末尾使「judge 判
+    # bug-found 但被守卫分流」的轮（speculative 改重验/场景缺陷改道/
+    # infra 归因 hold）旗标留存、后续 judge 派发仍分流
+    # _judge_inconclusive_dispatches 独立计数器，与主路径
+    # _apply_bug_found 入口清除点（守卫之前即清、后续派发计入
+    # _judge_rerun_count 生命周期账）分叉。本文件进程失败分支
+    # （transition 受理后清，被拒旗标留存待人工处置）无 judge 申报可言、
+    # 语义不同不随迁；存在才写盘、写失败仅 WARNING，收口见
+    # escalation._clear_inconclusive_reverify_flag。
+    pipeline._clear_inconclusive_reverify_flag(spec_name)
     # ── 在飞 verify 结果状态判据·闸门写点前置复核（code-review
     # 12f6974d3d88）──
     # 复核前移到各闸门写点之前（与 unknown-status/unreadable 分支同
@@ -767,7 +807,9 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     # 直接迁移，防御性判据保留成本为零，故不同步移除、仅收敛其写点
     # 复核（见下）。
     if pipeline._context.is_fix_spec(spec_name):
-        cur = (pipeline._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        cur = _safe_read_entry(pipeline, spec_name, "守卫二 spawn 抑制状态读取").get(
+            "status", ""
+        )
         if cur in ("ready", "implementing"):
             pipeline._context.logger.info(
                 "pm_engine",
@@ -784,7 +826,7 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
             # item 90ae0f38dd5c）。改为定向复核（f18ca78e5203 原始意图
             # 保留）：重读 status，仅当仍为原 cur 时才写 error 留痕，
             # 漂移即放弃覆写，处置结论（跳过派生、return False）不变。
-            _now = (pipeline._context.state_machine.read_one(spec_name) or {}).get(
+            _now = _safe_read_entry(pipeline, spec_name, "守卫二写点前定向复核").get(
                 "status", ""
             )
             if _now != cur:
@@ -804,15 +846,6 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
                     f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘",
                 )
             return False
-    # fix-env-exemption-exit-reachability D3（legacy 同语义，code-review
-    # item 5ab0a792d828）：守卫链全过、即将按 bug-found 路由 → 清除
-    # inconclusive 重验旗标恢复 judge 生命周期正计。legacy 车道入口
-    # _handle_env_blocked_inconclusive 置位的旗标此前在本分支无清除点，
-    # 后续轮 judge 派发持续分流 _judge_inconclusive_dispatches 独立
-    # 计数器、_judge_rerun_count 生命周期账不累计。与主路径
-    # _apply_bug_found 入口清除点同序；存在才写盘、写失败仅 WARNING，
-    # 收口见 escalation._clear_inconclusive_reverify_flag。
-    pipeline._clear_inconclusive_reverify_flag(spec_name)
     return True
 
 

@@ -1543,7 +1543,12 @@ class VAdjudicationMixin:
         ]
         # 成员判断预构建集合（code-review item fd02ab5d5005）：推导式条件里
         # 逐项拼接列表做 O(n) 线性查找，集合一次构建后 O(1) 判断、语义更直白。
-        allowed = set(disputed) | set(non_orphans)
+        # allowed 基于归一后元素构建（code-review item 21d9e866f449）：原始
+        # set(disputed) 在 disputed 契约演进含 dict 元素时未哈希化即抛
+        # TypeError，经入口 fail-open 放大为整条孤儿预分类降级——与上方循环
+        # 首行 str(d) 归一（d42a55b0b20d）的防放大口径在此自洽，查表与
+        # remaining_disputed 过滤同用归一后字符串。
+        allowed = {str(d) for d in disputed} | set(non_orphans)
         remaining_disputed = [r for r in remaining_paths if r in allowed]
         return {
             "action": "continue",
@@ -1748,7 +1753,11 @@ class VAdjudicationMixin:
             # 成员判断预构建集合（code-review item 2523034d010b）：与本方法
             # 正常路径及 _preclassify_orphan_impl（fd02ab5d5005）同款，异常
             # 兜底分支不保留逐项拼接列表的旧形态。
-            allowed = set(disputed) | set(remaining)
+            # allowed 基于归一后元素构建（code-review item 21d9e866f449，
+            # drift 通道两处同改）：防原始 set(disputed) 对演进后的 dict 元素
+            # 抛未哈希化 TypeError、经入口 fail-open 放大为整批降级——与循环
+            # 首行 str(d) 归一（d42a55b0b20d）同口径。
+            allowed = {str(d) for d in disputed} | set(remaining)
             return {
                 "action": "continue",
                 "remaining_missing": remaining_missing,
@@ -1770,7 +1779,10 @@ class VAdjudicationMixin:
             (g.get("path") or "") if isinstance(g, dict) else str(g)
             for g in gate_result
         ]
-        allowed = set(disputed) | set(remaining)
+        # allowed 基于归一后元素构建（code-review item 21d9e866f449，与上方
+        # 异常兜底分支同改）：防原始 set(disputed) 对演进后的 dict 元素抛未
+        # 哈希化 TypeError——与循环首行 str(d) 归一（d42a55b0b20d）同口径。
+        allowed = {str(d) for d in disputed} | set(remaining)
         remaining_disputed = [r for r in remaining_paths if r in allowed]
         return {
             "action": "continue",

@@ -188,7 +188,18 @@ def _ensure_serving_worktree(pipeline, spec_name: str, contract, mode: str):
     # verify.yaml prepare/serve 段被改动（落位后、git 提交前自证重验）时不得
     # 按旧契约产物放行，判不匹配落到下方清退+重建路径重跑 provision+prepare
     # （旧条目缺键视为不匹配，对齐 45cdbe96ea1e 容错口径）
-    sig = _supply_signature(pipeline, contract)
+    # code-review item fcd8e3fab913：签名计算纳入 try 收口——_supply_signature
+    # 内部经 config_reader 晚绑定转发读 verify.deps_mode，可抛 AttributeError
+    # 等非转换类异常（judge_gate._budget_conserve_state item 9ec1ee10ecc1
+    # 同因放宽先例）。裸调在本函数唯一 try 之外的复用门炸穿，会沿
+    # _serve_*_in_worktree → _ensure_app_reachable（调用方无 try）放大为整轮
+    # 验证回滚，绕过「供给失败 → 失败返回 → 廉价重派」契约。按本函数既有
+    # (None, None, err, False) 失败路径收口（与上方 rev-parse 失败分支同口径：
+    # 此时 cache 未动，旧缓存条目原样保留，交由下轮复用门自愈）。
+    try:
+        sig = _supply_signature(pipeline, contract)
+    except Exception as e:  # noqa: BLE001 — 非转换类异常按供给失败收口，不炸穿可达性门禁
+        return None, None, f"供给语义签名计算失败: {e}", False
     if (
         old is not None
         and old.get("head") == head
@@ -1670,14 +1681,23 @@ def _prepare_in_main_tree(pipeline, contract):
     #   "core.pm_engine.verification.run_prepare_steps" 生效
     import core.pm_engine.verification as _facade
 
-    _facade.ensure_main_tree_deps(
-        pipeline._context.project_root,
-        sorted({(s.cwd or ".") for s in contract.prepare}),
-        mode=resolve_deps_mode(
-            contract, pipeline._context.config_reader("verify.deps_mode", "")
-        ),
-        logger=pipeline._context.logger,
-    )
+    # code-review item fcd8e3fab913：deps_mode 解析纳入 try 收口——config_reader
+    # 系 context 晚绑定转发，可抛 AttributeError 等非转换类异常（judge_gate
+    # ._budget_conserve_state item 9ec1ee10ecc1 同因放宽先例），裸调会沿
+    # _ensure_app_reachable（pipeline 阶段 2.5 调用方无 try）放大为整轮验证
+    # 回滚；按本助手既有失败返回形态收口，调用方走可达性 fail-fast /
+    # infra-retry 廉价重派通道。
+    try:
+        _facade.ensure_main_tree_deps(
+            pipeline._context.project_root,
+            sorted({(s.cwd or ".") for s in contract.prepare}),
+            mode=resolve_deps_mode(
+                contract, pipeline._context.config_reader("verify.deps_mode", "")
+            ),
+            logger=pipeline._context.logger,
+        )
+    except Exception as e:  # noqa: BLE001 — 非转换类异常按 prepare 失败收口
+        return f"验证契约 prepare 失败: {e}"
     # 主树 prepare 并发护栏（evo-add-verify-dispatch-single-flight 2.2）：
     # 本路径 project_root=主检出，run_prepare_steps 内按主检出判定自动
     # 持 .fenix/verify-prepare.lock 主机锁串行——两路验证并发 clean/构建
@@ -1841,11 +1861,23 @@ def _ensure_app_reachable(pipeline, spec_name: str) -> tuple:
     )
     if contract is not None:
         serve = contract.serve
-        scope = (
-            str(pipeline._context.config_reader("verify.static_scope", "main") or "main")
-            .strip()
-            .lower()
-        )
+        # code-review item fcd8e3fab913：static_scope 读取纳入 try 收口——
+        # config_reader 晚绑定转发可抛 AttributeError 等非转换类异常
+        # （judge_gate._budget_conserve_state item 9ec1ee10ecc1 同因放宽
+        # 先例），裸调沿阶段 2.5 调用方（pipeline 无 try）放大为整轮验证
+        # 回滚；按本函数既有 (False, False, note) 失败路径收口 → 可达性
+        # fail-fast / infra-retry 廉价重派通道。
+        try:
+            scope = (
+                str(
+                    pipeline._context.config_reader("verify.static_scope", "main")
+                    or "main"
+                )
+                .strip()
+                .lower()
+            )
+        except Exception as e:  # noqa: BLE001 — 非转换类异常按可达性失败收口
+            return False, False, f"验证作用域配置读取失败: {e}"
         wt_scope = scope == "worktree"
         # 主树 prepare 仅在实例落于主树时需要——worktree 作用域在
         # serving worktree 内构建（共享助手），主树构建纯属双倍等待

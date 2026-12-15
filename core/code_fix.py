@@ -5372,7 +5372,13 @@ class CodeFixOrchestrator:
 
         Returns: 语义（非产物）重叠文件排序列表；无重叠为空列表。
         """
-        candidates = {rec.get("file") for rec in batch if rec.get("file")}
+        # file 字段建集合前归一（code-review item 8da479fdb286）：外部直写/
+        # 手工编辑可能混入非哈希脏值（truthy 的 list 可通过 if 过滤），直接
+        # 建集合抛 TypeError 沿 checkpoint 上穿中断本轮投递——与
+        # _group_open_items_by_file 的 str(...) or "" 归一口径对齐。
+        candidates = {
+            str(rec.get("file") or "") for rec in batch if rec.get("file")
+        }
         if not candidates:
             return []
         dirty = _main_tree_dirty_files(self.project_root)
@@ -8436,6 +8442,17 @@ class CodeFixOrchestrator:
                 chain_run_ids=[*(ctx.get("chain_run_ids") or []), run_id],
             )
             created_sha = _worktree_head(wt)
+            if not created_sha:
+                # 建树点瞬时失败有限重试（code-review item 2b568471fa54，
+                # 重试形态沿袭 e992bc1af898 的既有兜底）：重试 MUST 位于
+                # agent run 之前——此刻 HEAD 即建树点；若重试留在 run 之后，
+                # agent 已提交时重读到的是提交 tip 而非建树点，rev-list
+                # <错锚>..HEAD 恒 0 会把有效修复批误判零提交拒合回。
+                for _ in range(2):
+                    time.sleep(0.5)
+                    created_sha = _worktree_head(wt)
+                    if created_sha:
+                        break
             return self._run_batch_created(wm, wt, created_sha, ctx, run_id=run_id)
         except Exception:
             # 未预期异常兜底（ocr 收尾审查）：create() 已登记 code-review-fix:code-fix
@@ -8936,15 +8953,12 @@ class CodeFixOrchestrator:
         # （fail-open，不阻断批收尾主流程）。
         self._consume_failed_registrations(root)
         pending_ids = [iid for iid in item_ids if iid not in ignore_set]
-        # 建树点瞬时失败兜底（code-review item e992bc1af898）：created_sha 为
-        # 空串会使提交数判据恒按 0 处理（有效修复批被误判拒合回），先对
-        # _worktree_head 做有限重试再判定。
-        if not created_sha:
-            for _ in range(2):
-                time.sleep(0.5)
-                created_sha = _worktree_head(wt)
-                if created_sha:
-                    break
+        # 建树点瞬时失败兜底已前移（code-review item 2b568471fa54，重试形态
+        # 沿袭 e992bc1af898）：有限重试位于 _run_batch_inner 建树后、agent
+        # run 之前——此刻 HEAD 即建树点，重读安全。此处（run 与回归之后）
+        # HEAD 已随 agent 提交前移，重读值无独立记录可校验确为建树点，不采
+        # 信——维持空串走下方 commits is None 的既有 halt 口径（「git 判据
+        # 不可得 ≠ 确认零提交」，同 item e992bc1af898 立论）。
         # 建树点重试耗尽仍为空串（code-review item b0c5cf011d29）：提交数判据
         # 同样不可得，按 None 归入下方 commits is None 的 halt 口径——「git
         # 判据不可得 ≠ 确认零提交」（同 item e992bc1af898 立论），按 0 计入
