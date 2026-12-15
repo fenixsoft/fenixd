@@ -41,15 +41,28 @@ export interface HelpHeading {
 }
 
 /**
- * 从 markdown 源文本剥离行内格式为纯文本：图片整段剔除（渲染侧 img 组件产出
- * 无 children 的 <img>，nodeText 取空串——锚文本若保留，含图片标题两侧 slug
- * 失配、TOC/搜索锚点与 DOM id 错位，code-review item 3a7a34a88b16）、链接取
- * 锚文本、强调（`*` 系与 `_` 系）与行内代码剥标记保留内容。口径对齐
- * react-markdown 渲染树 nodeText（heading slug 输入）；图片口径与 docs_lint
- * 侧 _inline_plain（仍取锚文本）仅对无图片标题等价，含图片标题以渲染 DOM 为准。
+ * 从 markdown 源文本剥离行内格式为纯文本：行内代码 span 先占位保护
+ * （code-review item fc23ee6043ce：CommonMark 中代码 span 内的 `*`/`_` 均
+ * 为字面量，渲染 DOM 的 nodeText 保留原文——强调剥离若先于代码 span 处理，
+ * 「## `_foo_`」提取 slug 会算成 foo 而 DOM id 为 _foo_，锚点错位；占位符
+ * 为 NUL 包裹的十进制序号，散文/标题不出现控制字符，不被后续图片/链接/强调
+ * 正则改写，末尾按序还原）、图片整段剔除（渲染侧 img 组件产出无 children 的
+ * <img>，nodeText 取空串——锚文本若保留，含图片标题两侧 slug 失配、TOC/搜索
+ * 锚点与 DOM id 错位，code-review item 3a7a34a88b16）、链接取锚文本、强调
+ * （`*` 系与 `_` 系）剥标记保留内容。口径对齐 react-markdown 渲染树 nodeText
+ * （heading slug 输入）；图片口径与 docs_lint 侧 _inline_plain（仍取锚文本）
+ * 仅对无图片标题等价，含图片标题以渲染 DOM 为准。lint 侧尚未同步代码 span
+ * 先保护口径（既有文档未命中该形态，零违规基线不受影响）。
  */
 export function inlinePlainText(md: string): string {
-  return md
+  // 行内代码 span 先占位（fc23ee6043ce，见上方函数说明）：span 内 `*`/`_`
+  // 为字面量，后续强调剥离不得触达 span 内部内容
+  const codeSpans: string[] = [];
+  const guarded = md.replace(/`([^`]+)`/g, (_m, code: string) => {
+    codeSpans.push(code);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  return guarded
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
@@ -71,7 +84,7 @@ export function inlinePlainText(md: string): string {
     // （__…__ 吃掉内侧 4 个，余两侧 _ 交弱形式）仍正确剥离。
     .replace(/(?<![\p{L}\p{N}])__((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)__(?![\p{L}\p{N}])/gu, '$1')
     .replace(/(?<!_)(?<![\p{L}\p{N}])_((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)_(?![\p{L}\p{N}])/gu, '$1')
-    .replace(/`([^`]+)`/g, '$1');
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => codeSpans[Number(i)] ?? '');
 }
 
 // ── 行级围栏/标题扫描（extractHeadings 与 index.tsx sliceSections 单一共用）──

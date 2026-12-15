@@ -15,6 +15,10 @@
 // code-review item 3669a02127f2：inlinePlainText 曾未剥离 `_x_`/`__x__` 下划线
 // 强调（渲染侧剥标记），标题 slug 与 DOM id 失配。锁定下划线剥离 + 词内下划线
 // 保持字面不回潮。
+// code-review item fc23ee6043ce：inlinePlainText 曾先剥强调后剥行内代码标记，
+// 代码 span 内的 `_x_` 被误剥——CommonMark 中 code span 内为字面量、渲染
+// nodeText 保留原文，提取 slug 与 DOM id 失配。锁定「代码 span 先占位保护、
+// 内部强调保持字面」不回潮。
 // code-review item 0439bb2be1ce：sliceSections 的围栏/标题扫描已收敛至
 // helpUtils.createHelpLineScanner 单一函数（与 extractHeadings 共用），index.tsx
 // 不再保留行级判定副本；分界层级表达式随收敛改为 hm.level 形态，源码扫描断言
@@ -116,6 +120,16 @@ test('inlinePlainText 剥离下划线强调：与渲染侧 nodeText（em/strong 
   assert.equal(inlinePlainText('snake_case_name'), 'snake_case_name');
   // CJK 紧邻的词内 _ 同样失格（JS \w 不含 CJK，边界判定须 Unicode 感知）
   assert.equal(inlinePlainText('装_config_配'), '装_config_配');
+});
+
+test('inlinePlainText 行内代码 span 内强调保持字面：与渲染侧 nodeText（code span 保留原文）同口径（fc23ee6043ce）', () => {
+  assert.equal(inlinePlainText('`_foo_`'), '_foo_');
+  assert.equal(inlinePlainText('`__a_b__`'), '__a_b__');
+  assert.equal(inlinePlainText('配置 `_run_id` 字段'), '配置 _run_id 字段');
+  // span 外强调照常剥离，span 内不受影响
+  assert.equal(inlinePlainText('_x_ 与 `_y_`'), 'x 与 _y_');
+  // 代码 span 内的链接语法同样是字面量（渲染 nodeText 保留原样，非取锚文本）
+  assert.equal(inlinePlainText('`[a](b)`'), '[a](b)');
 });
 
 test('inlinePlainText 对图片整段剔除：与渲染侧 nodeText（<img> 无文本子节点）同口径（3a7a34a88b16）', () => {
