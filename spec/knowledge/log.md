@@ -341,3 +341,4 @@
 ## [2026-12-14 18:38 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboard-dark-t
 ## [2026-12-14 18:38 UTC+8] distill | add-iv-workstation-flavors 失败：claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tok
 ## [2026-12-15 00:00 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 54 / 过 8）
+## [2026-12-16 00:03 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 54 / 过 8）
