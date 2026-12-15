@@ -105,9 +105,9 @@ class TestWaveGateContractText(unittest.TestCase):
 
     def test_wrapup_boundaries_kept_verbatim(self):
         """现行边界原文保留：收尾验证不阻塞 commit、全量回归禁令（123-125 邻域）。"""
-        self.assertIn("MUST NOT 跑全量回归套件——回归由框架负责", self.text)
+        self.assertIn("MUST NOT 跑全量回归套件，回归由框架负责", self.text)
         self.assertIn("验证 MUST NOT 阻塞 commit", self.text)
-        self.assertIn("MUST NOT 作为 commit 的前置条件——先 commit、后验证", self.text)
+        self.assertIn("MUST NOT 作为 commit 的前置条件，先 commit、后验证", self.text)
         self.assertIn("「验证（一次，提交后）」", self.text)
 
     def test_parallel_path_disambiguation_note(self):
@@ -159,7 +159,7 @@ class TestWaveCapInjectionRegression(unittest.TestCase):
             self.assertIn("承重件是定向 esbuild bundle + node 直跑，不是 `tsc --noEmit`", prompt)
             # 既有条款渲染不受修订影响
             self.assertIn("429 记忆降档", prompt)
-            self.assertIn("MUST NOT 跑全量回归套件——回归由框架负责", prompt)
+            self.assertIn("MUST NOT 跑全量回归套件，回归由框架负责", prompt)
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
 

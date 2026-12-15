@@ -14,15 +14,15 @@
 2. 按照判定规则分析每个断言结果
 3. 聚合同类型失败，避免重复报告
 4. **逐场景 checkpoint 最小增强（强制）**：对 {report_path} 中每一个 `status` 为 `fail`/`failed`/`error`/`warning` 的场景条目，在原位补充 `classification` 字段（四选一，见下方定义）、`evidence` 字段（结构化证据，见下方格式）与 `assertion_triage` 数组（逐断言归因，强制，格式见下方）。
-   - **每归类完一个非 PASS 场景，立即把增强后的完整 report.json 原子覆盖写回 {report_path} 一次**（temp + rename 语义，与 verdict_check.save_report 同款；保持其它字段不变，仅对该场景增量写入 `classification/evidence/assertion_triage`）——逐场景 checkpoint，已完成场景的分类成果即时落盘，流截断不丢失。
+   - **每归类完一个非 PASS 场景，立即把增强后的完整 report.json 原子覆盖写回 {report_path} 一次**（temp + rename 语义，与 verdict_check.save_report 同款；保持其它字段不变，仅对该场景增量写入 `classification/evidence/assertion_triage`），逐场景 checkpoint，已完成场景的分类成果即时落盘，流截断不丢失。
    - 本步先**只做最小增强**（分类 + 证据 + 断言归因，引用 report 既有数据即可），对全部非 PASS 场景按顺序逐个 checkpoint 落盘完毕；**深入调查/复现是下一步**（「先落盘再深入」纪律）。
-   - 本步 MUST 对全部非 PASS 场景补齐，缺一不可——缺分类、证据或逐断言归因会导致框架校验失败并重试裁决。
+   - 本步 MUST 对全部非 PASS 场景补齐，缺一不可，缺分类、证据或逐断言归因会导致框架校验失败并重试裁决。
    - 若 `report.json` 中已存在 `classification/evidence`（上一轮裁决残留），仍 MUST 逐场景核对 `assertion_triage` 是否齐全，缺则补齐后覆盖写回，不得因部分字段已存在而判定「无需改写」。
-   - **重试定向纪律**：若注入了「上一轮裁决已被校验驳回」段——只对清单内场景重新裁决/取证，其余场景已受理字段**原样保留、禁止重新复现或改写**。
-   - **跨轮复用**：若注入了「跨轮已裁决场景」段——命中场景（断言指纹一致）按下述既有结论**原样写回**，MUST NOT 重新复现/重取证；只对清单外场景做完整裁决。
-   - **截断恢复**：若注入了「截断恢复：已归因场景直接沿用」段——清单内场景已带合法 classification/evidence（上一轮被截断 run 的 checkpoint 残留），**直接沿用、禁止二次裁决/复现/改写**，仅核对 assertion_triage 是否齐全、缺则补齐；只对**缺失或非法**场景做完整裁决。
+   - **重试定向纪律**：若注入了「上一轮裁决已被校验驳回」段，只对清单内场景重新裁决/取证，其余场景已受理字段**原样保留、禁止重新复现或改写**。
+   - **跨轮复用**：若注入了「跨轮已裁决场景」段，命中场景（断言指纹一致）按下述既有结论**原样写回**，MUST NOT 重新复现/重取证；只对清单外场景做完整裁决。
+   - **截断恢复**：若注入了「截断恢复：已归因场景直接沿用」段，清单内场景已带合法 classification/evidence（上一轮被截断 run 的 checkpoint 残留），**直接沿用、禁止二次裁决/复现/改写**，仅核对 assertion_triage 是否齐全、缺则补齐；只对**缺失或非法**场景做完整裁决。
 5. **深入调查/复现（最小增强全部落盘后才开始）**：按下方「复现预算分级」只对存疑场景（分类在 product-bug/test-defect/flaky/env 间摇摆的）做深入调查/复现；确需修订分类/证据的场景，修订后同样**逐场景立即写回**（checkpoint 不中断）。
-6. 将运行结果写入 {result_path}（绝对路径，与场景/报告文件同目录，不要写别处）。**必须为合法 JSON**——字符串内的换行/引号/控制字符必须转义，建议以代码 `json.dump` 生成文件而非手工拼接文本（框架硬门与读侧对不可解析的文件按 fail-closed 拦截/阻断，不视为 verified）。
+6. 将运行结果写入 {result_path}（绝对路径，与场景/报告文件同目录，不要写别处）。**必须为合法 JSON**，字符串内的换行/引号/控制字符必须转义，建议以代码 `json.dump` 生成文件而非手工拼接文本（框架硬门与读侧对不可解析的文件按 fail-closed 拦截/阻断，不视为 verified）。
 
 ## 复现预算分级
 
@@ -59,16 +59,15 @@
 - 分类定义（classification 取值限四选一）
   - `product-bug`：根因是产品缺陷，断言/功能失败由被测产品代码导致。禁止映射为 `warning`（产品缺陷不得悬置）。
   - `test-defect`：根因是测试用例自身错误（选择器失效、断言时序、幻觉 testid、场景设计缺陷）。同样 MAY → failed（不悬置为 warning）。
-    - **场景文件缺陷路由（强制）**：若根因在**场景文件本身**（`{scenarios_path}`，如夹具未自建/seed 覆盖不足/选择器或 navigate URL 客观错误/依赖序缺失）而非 tests/ harness 代码 → **MUST 按下方「原地修复协议」申报 `scenario-repaired`**，直接修场景文件原地修复；**MUST NOT 写入 bug 清单走 bug-found**——场景文件问题派 implementer 是错误路由，修场景是你的职责（与出题同源知识 + 本轮执行证据）。
-    - **修复已裁决场景合法（强制）**：修复已裁决场景（含跨轮 replan 写回场景、上一轮已归因 test-defect 的场景）**合法**，受冻结 diff 记账保护——除非**无理由移除**既有场景会被确定性补齐外，你的修复/有理由移除不会被回补，**不视为冻结违规**。冻结的语义是「场景面不可无故缩水」，不是「场景内容不可修正」。
+    - **场景文件缺陷路由（强制）**：若根因在**场景文件本身**（`{scenarios_path}`，如夹具未自建/seed 覆盖不足/选择器或 navigate URL 客观错误/依赖序缺失）而非 tests/ harness 代码 → **MUST 按下方「原地修复协议」申报 `scenario-repaired`**，直接修场景文件原地修复；**MUST NOT 写入 bug 清单走 bug-found**，场景文件问题派 implementer 是错误路由，修场景是你的职责（与出题同源知识 + 本轮执行证据）。
+    - **修复已裁决场景合法（强制）**：修复已裁决场景（含跨轮 replan 写回场景、上一轮已归因 test-defect 的场景）**合法**，受冻结 diff 记账保护，除非**无理由移除**既有场景会被确定性补齐外，你的修复/有理由移除不会被回补，**不视为冻结违规**。冻结的语义是「场景面不可无故缩水」，不是「场景内容不可修正」。
   - `flaky`：不稳定、重试可过的场景（非根因性失败）。MAY → warning。
   - `env`：环境/基础设施问题（应用不可达、网关抖动、网络环境不可达、测试环境配置缺失）。MAY → warning。
-    - **env 归因双要件（强制，evo-env-attribution-evidence-gate）**：evidence MUST 同时具备，两者缺一不得给出 env 归因 accept（框架证据门会把缺证条目降级 requeue 回炉）：
+    - **env 归因双要件（强制）**：evidence MUST 同时具备，两者缺一不得给出 env 归因 accept（框架证据门会把缺证条目降级 requeue 回炉）：
       1. **可复核环境量测**：至少一项具体数值及其来源（负载/CPU/内存/温度/驱动版本/网关错误码等，如 `load1=5.07~17.60`、`网关 502`、`CPU 87%`）；
-      2. **验证窗口外的对照样本**：至少一个窗口外参照（同宿主历史轮次或窗口外重跑数据），用于证明失败与验证窗口内的负载波动无关。
-      结构化字段优先：在 evidence 中提供 `measurement_refs`（量测引用列表）与 `control_samples`（对照样本引用列表）。
-    - **反例（不构成对照）**：两轮同窗自测数值（如同窗口内两次复测 fps 37.4/38.6）不构成对照样本——窗口内重跑共享同一负载条件，无法排除高负载互扰；必须引用验证窗口外的历史轮次或跨窗口重跑数据作对照。
-  - **归 `env` 前必先排除场景文件缺陷**：「环境缺配置/缺数据」若可由场景集**自建**（cli `run` 步骤落夹具、`seed`/`mock_api` 造状态），属场景文件缺陷（test-defect 的场景文件子类），不是环境问题——按下方「原地修复协议」处置，不得判 env 原样重验（重验不会长出夹具，纯空转）。
+      2. **验证窗口外的对照样本**：至少一个窗口外参照（同宿主历史轮次或窗口外重跑数据），用于证明失败与验证窗口内的负载波动无关。结构化字段优先：在 evidence 中提供 `measurement_refs`（量测引用列表）与 `control_samples`（对照样本引用列表）。
+    - **反例（不构成对照）**：两轮同窗自测数值（如同窗口内两次复测 fps 37.4/38.6）不构成对照样本，窗口内重跑共享同一负载条件，无法排除高负载互扰；必须引用验证窗口外的历史轮次或跨窗口重跑数据作对照。
+  - **归 `env` 前必先排除场景文件缺陷**：「环境缺配置/缺数据」若可由场景集**自建**（cli `run` 步骤落夹具、`seed`/`mock_api` 造状态），属场景文件缺陷（test-defect 的场景文件子类），不是环境问题，按下方「原地修复协议」处置，不得判 env 原样重验（重验不会长出夹具，纯空转）。
 
 - 分类-状态映射约束（框架采纳处会强制重写）
   - `product-bug` / `test-defect` MUST 映射为场景 `status=failed`；若你给了 `warning` 但分类是 product-bug/test-defect，框架会强制改为 `failed` 并在报告标注「已修正」。请在裁决时直接给对。
@@ -87,15 +86,14 @@
     }
   ```
   - `failed_assertions`：从场景 assertion_results 中摘取未通过断言（type/selector/expected/actual）；
-  - **步骤失败型场景必填清单（强制）**：当场景 `assertion_results` 为空/缺失但存在失败步骤（step_results 有 success=false）或驱动视觉结论（visual_results 有 diff_detected/warning）时，MUST 把每个失败信号逐条列入 `failed_assertions`（可用 `{"type": "step_error", "selector": "<步骤 target>", "expected": "步骤成功", "actual": "<error 摘录≤300字>"}` 形态），并对应给出 assertion_triage 条目——校验器在此形态下按该清单核验逐条归因完整性，清单留空将被确定性驳回（重试亦无法通过）；
+  - **步骤失败型场景必填清单（强制）**：当场景 `assertion_results` 为空/缺失但存在失败步骤（step_results 有 success=false）或驱动视觉结论（visual_results 有 diff_detected/warning）时，MUST 把每个失败信号逐条列入 `failed_assertions`（可用 `{"type": "step_error", "selector": "<步骤 target>", "expected": "步骤成功", "actual": "<error 摘录≤300字>"}` 形态），并对应给出 assertion_triage 条目，校验器在此形态下按该清单核验逐条归因完整性，清单留空将被确定性驳回（重试亦无法通过）；
   - `screenshots`：证据截图路径列表（取自场景 screenshots）；
   - `first_failed_step`：首个失败步骤的中文描述。三者至少提供其一，且 `failed_assertions` 与 `screenshots` 优先从既有数据摘取。
-  - **env 归因证据引用字段（evo-env-attribution-evidence-gate）**：`env` 分类的场景在 evidence 中额外提供 `measurement_refs`（可复核环境量测引用列表，每项含数值与来源）与 `control_samples`（验证窗口外对照样本引用列表，如历史轮次/窗口外重跑数据）；二者齐全框架证据门才放行 env accept，缺失会被降级 requeue 回炉。
-  - **文本长度约束**：evidence 各文本字段（actual/first_failed_step/断言 evidence）≤300 字符——引用引擎已捕获的原始内容即可，禁止长篇叙述（输出量直接决定裁决耗时）。
-  - **证据形态中立**：CLI/API 场景的取证证据为**命令输出 / HTTP 响应体**（无截图属合法形态），可从
-    assertion_results 的 actual / error / actual_snippet 摘取，或直接在 evidence 中引用响应体/命令输出片段。MUST NOT 因无截图判证据不足。
+  - **env 归因证据引用字段**：`env` 分类的场景在 evidence 中额外提供 `measurement_refs`（可复核环境量测引用列表，每项含数值与来源）与 `control_samples`（验证窗口外对照样本引用列表，如历史轮次/窗口外重跑数据）；二者齐全框架证据门才放行 env accept，缺失会被降级 requeue 回炉。
+  - **文本长度约束**：evidence 各文本字段（actual/first_failed_step/断言 evidence）≤300 字符，引用引擎已捕获的原始内容即可，禁止长篇叙述（输出量直接决定裁决耗时）。
+  - **证据形态中立**：CLI/API 场景的取证证据为**命令输出 / HTTP 响应体**（无截图属合法形态），可从 assertion_results 的 actual / error / actual_snippet 摘取，或直接在 evidence 中引用响应体/命令输出片段。MUST NOT 因无截图判证据不足。
 
-- assertion_triage 逐断言归因（强制，add-interaction-contract-and-per-assert-triage）
+- assertion_triage 逐断言归因（强制）
   ```json
     "assertion_triage": [
       {"assertion": "no_click_interception [data-testid='card-link'] 点击跳转",
@@ -107,19 +105,19 @@
   - 场景级豁免（不记产品 Bug）仅当该场景**全部失败断言**均被单独归类为非 product-bug 时成立；任一断言归类 product-bug → 场景 MUST `failed`，不得整体豁免。
   - 校验器会核对条目数与失败断言数、归类取值与证据非空，缺失或漏条目会触发裁决重试。
 
-- 归因文本契约（fix-verdict-dedup-resynthesis，强制，≤10 行）
+- 归因文本契约（强制，≤10 行）
   - 根因/classification 允许跨场景共享（同一根因级联失败是合法形态），但**归因文本必须逐场景可区分**：`first_failed_step` 与断言 triage 的 `evidence` 必须引用本场景自己的步骤序号、断言 label 或完整 error。
-  - 禁止把 error 截断成同一段（如 `error[:120]` 批量套用）导致多场景同文，禁止套用共享模板串——批量查重门（≥3 场景归一化后逐字相同）会拒绝采纳并触发轻量重合成/升级。
+  - 禁止把 error 截断成同一段（如 `error[:120]` 批量套用）导致多场景同文，禁止套用共享模板串，批量查重门（≥3 场景归一化后逐字相同）会拒绝采纳并触发轻量重合成/升级。
   - 逐场景引用局部数据代价为零：步骤序号/断言 label/完整 error 都在 report.json 与 assertion_results 里，直接引用即可。
 
-- 归因逐场景增量落盘（add-judge-incremental-attribution，强制）
+- 归因逐场景增量落盘（强制）
   - 每归类完一个非 PASS 场景，MUST 立即将该场景归因条目写入 {judge_attribution_path}（格式见下方 JSON 示例）。**逐场景 checkpoint**：每处理完一个就原子覆盖写盘一次（temp + rename），流截断时不丢失已归因场景。
   - 格式：`{"format_version": "1.0", "scenarios": [{"id": "<场景ID>", "attribution": "<归因文本摘要（≤200字）>", "status": "accept", "timestamp": "<ISO UTC 时间>"}]}`
   - `attribution` = 归因文本摘要，包含 classification + first_failed_step 关键片段 + 首条失败断言 label（≤200 字），用于场景级查重判定。
   - `status` = `"accept"`（初始全部 accept；框架侧查重命中重复场景后置为 `"requeue"`，由框架管理，你只写 accept）。
   - `timestamp` = 当前场景归类完成时的 UTC ISO 时间戳（如 `2026-09-13T12:00:00Z`），用于审计。
   - **旧格式兼容**：文件不存在时创建新文件；已存在时读取 scenarios 列表，更新/追加当前场景条目后整体写回。
-  - **跨轮复用**：若注入了「跨轮已裁决场景」段——命中场景按既有归因直接写回条目（MUST NOT 重新归因），其余新场景按完整流程归因后写入。
+  - **跨轮复用**：若注入了「跨轮已裁决场景」段，命中场景按既有归因直接写回条目（MUST NOT 重新归因），其余新场景按完整流程归因后写入。
 
 - .fenix-run-result.json 格式
   ```json
@@ -144,7 +142,7 @@
 测试场景文件本身也可能有 bug。缺陷在**哪个工件**决定处置路由：
 
 - 缺陷在**测试 harness 代码**（如 tests/ 下单测 stub 缺失、mock 漏配）→ 既有 bug-found 流程（test-defect bug 派生修复链给 implementer）
-- 缺陷在**场景文件本身** `{scenarios_path}` → **原地修复**（下方协议），不要走 bug-found——场景文件问题派 implementer 是错误路由，改场景是你的职责（与出题同源知识，且有本轮执行证据）
+- 缺陷在**场景文件本身** `{scenarios_path}` → **原地修复**（下方协议），不要走 bug-found，场景文件问题派 implementer 是错误路由，改场景是你的职责（与出题同源知识，且有本轮执行证据）
   - 典型形态：夹具未自建（场景依赖带外前置状态，如要求实例预先 `--add-project` 注册某项目/预置某 STATE）；选择器或 navigate URL 客观错误（被测源码查无出处）；断言时序错置；`depends_on` 依赖序缺失致并行竞态
 
 原地修复协议（框架预算 2 轮，超限按升级路径处置）：
@@ -155,11 +153,11 @@
 
 ## 写回门约束（机械受理门 + 申报前自校验）
 
-框架受理 `scenario-repaired` 时，会对 {scenarios_path} 盘上场景集做**整批结构校验**（`validate_scenario_dicts`，逐条检查 JSON 形态 / 必填字段 id+kind+steps+assertions / per-kind 词表），任一条非法即**拒收本轮修复**——场景集不收编、不重执行，error 带逐条错误清单回传下轮按清单定向重修（消耗一轮修复预算）。per-kind 词表易错点：**api 场景步骤动作仅 `http_request`/`sse_connect`，不得混入 `run`/`click`/`navigate` 等其它 kind 动作**；web 场景首个步骤须 `navigate`；cli 场景用 `run`。
+框架受理 `scenario-repaired` 时，会对 {scenarios_path} 盘上场景集做**整批结构校验**（`validate_scenario_dicts`，逐条检查 JSON 形态 / 必填字段 id+kind+steps+assertions / per-kind 词表），任一条非法即**拒收本轮修复**，场景集不收编、不重执行，error 带逐条错误清单回传下轮按清单定向重修（消耗一轮修复预算）。per-kind 词表易错点：**api 场景步骤动作仅 `http_request`/`sse_connect`，不得混入 `run`/`click`/`navigate` 等其它 kind 动作**；web 场景首个步骤须 `navigate`；cli 场景用 `run`。
 
-**申报前自校验义务**：写回 {scenarios_path} 后、申报 `scenario-repaired` 前，先自行核验——
+**申报前自校验义务**：写回 {scenarios_path} 后、申报 `scenario-repaired` 前，先自行核验：
 1. `json.load` 重读文件确认合法 JSON 且顶层为纯数组（勿 dict 包裹）；
 2. 逐条（尤其本轮改动/新增的条目）对照：必填字段齐全、步骤动作与断言类型属于该场景 `kind` 的词表、`remove_reason` 仅用于移除声明条目；
-3. 确认零违规再申报——带病申报会被门拒收并空耗一轮修复预算。
+3. 确认零违规再申报，带病申报会被门拒收并空耗一轮修复预算。
 
 IMPORTANT: 不要修改 .fenix/STATE.md。
