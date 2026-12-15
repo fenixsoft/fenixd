@@ -31,23 +31,28 @@ BLANK_DOMINANT_COLOR_PCT = 0.99
 # （std 很低但主色占比未过线的画面，如 ~98% 单色图，同样归入此标签）
 LOW_CONTRAST_STD_UPPER = 0.08
 
-# 低对比度放宽上限（场景感知阈值，evo-visual-low-contrast-gate R1）：
-# 大屏/空态类页面天然 pixel_std 落在 0.06-0.094 区间贴近缺省上限 0.08，
-# 真实渲染被误判 low_contrast（10-14/10-25/10-26 三例豁免握手家族实证，
-# 页面天然 std 最高 0.0941）。场景名命中下方声明性子串时改用本档上限；
-# 真空白（std≈0）远低于两档阈值，不受放宽影响。
-# 维护线索（item 0539fed5b11a）：本档与实证天然上界 0.0941 余量仅
-# 0.0009（<0.1%），同类页面族群的 std 抖动（视口缩放、字体渲染、抗锯齿
-# 差异）一旦越过该余量，即会在豁免家族上复发误判——届时需再校准抬档；
-# 抬档前先对豁免家族重新做天然 std 分位统计取证，勿凭单例抬档。0.08-0.095
-# 区间内无中间实证语义（缺省档与放宽档之间的画面归属仅由场景名决定）。
-LOW_CONTRAST_STD_UPPER_RELAXED = 0.095
+# 低对比度放宽上限（场景感知阈值，evo-visual-low-contrast-gate R1 极性纠偏
+# ——admin add-pinned-tabs-bar 2026-12-15）：
+# low_contrast 判定方向是 std < 上限（低对比=画面平坦=无断言价值）。R1 曾把
+# 本档取 0.095（>缺省 0.08），方向弄反：对声明场景反而把 [0.08, 0.095) 新增
+# 划入拒绝带，天然稀疏页面（std 低于两档阈值）永远无法建立基线——实证
+# add-pinned-tabs-bar/ptb-empty-state-hint-line 连续 2 轮 baseline_rejected
+# （10 张证据截图跨 2 天 5 轮 pixel_std 0.0707-0.0753、dominant_color_pct
+# ~0.76，首截与门内复测指标逐位一致=确定性真实渲染，4 条功能断言全过）。
+# 纠偏后语义：声明场景把拒绝带上界从 0.08 下压到 0.05，落在实证天然稀疏带
+# （R1 三例豁免握手家族 0.06-0.094、本例 0.070-0.075）之下，整带放行；
+# 真空白（std≈0，主色占比分支先行接住）与近空白污染（std 0.01-0.04）仍在
+# 拒绝带内，防污染保护不缩窄。
+# 维护线索（item 0539fed5b11a 演化）：调档前先对豁免家族重新做天然 std
+# 分位统计取证，勿凭单例调档；若出现天然 std < 0.05 的真实稀疏页面族群，
+# 再按实证下压本档。
+LOW_CONTRAST_STD_UPPER_RELAXED = 0.05
 
 # 场景感知放宽的声明性子串（大小写不敏感）：
 #   - empty-state / empty_state：空态类场景天然低对比。empty 必须以复合词
 #     形态命中：裸 "empty" 子串会误命中 form-not-empty-validation、
-#     non_empty_submit 等仅词面含该词的普通场景，低对比判定被误放宽出
-#     0.08-0.095 天然 std 带，污染画面绕过 blank/low_contrast 拒绝固化门
+#     non_empty_submit 等仅词面含该词的普通场景，拒绝带被误下压到 0.05，
+#     std 0.05-0.08 的污染画面绕过 blank/low_contrast 拒绝固化门
 #   - zero-state / zero_state：零状态场景天然低对比
 #   - empty-placeholder / placeholder-state（item 800cbfec8147）：占位类
 #     复合词形态。placeholder 必须以复合词命中——裸 "placeholder" 子串会
@@ -86,14 +91,14 @@ def is_low_contrast_declared_scenario(name: Any) -> bool:
 
 
 def low_contrast_upper_for_scenario(name: Any) -> float:
-    """按场景名计算 low_contrast 判定的 std 上限。
+    """按场景名计算 low_contrast 判定的 std 上限（拒绝带 [0, 上限)）。
 
     声明性场景名（empty-state/empty_state、empty-placeholder/
     empty_placeholder、placeholder-state/placeholder_state、
     zero-state/zero_state、low-contrast/low_contrast 子串，大小写不敏感，
     empty 与 placeholder
-    均要求复合词形态）用放宽上限，其余场景（含无场景上下文）维持缺省
-    0.08 行为不变。
+    均要求复合词形态）用放宽上限（拒绝带上界下压到天然稀疏带之下），
+    其余场景（含无场景上下文）维持缺省 0.08 行为不变。
     """
     if is_low_contrast_declared_scenario(name):
         return LOW_CONTRAST_STD_UPPER_RELAXED

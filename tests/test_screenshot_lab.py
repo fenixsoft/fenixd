@@ -7,10 +7,13 @@ screenshot_evidence_labeling 单测（spec: screenshot-evidence-labeling）
   3. 低对比度截图 → low_contrast: true
   4. 判定自身异常 → 返回空 dict，不抛出，不阻断主流程
 
-场景感知阈值（evo-visual-low-contrast-gate R1）：
-  5. 声明性场景名（含 low-contrast 保留标记）阈值放宽生效
-  6. 普通场景与无场景上下文缺省阈值不变
+场景感知阈值（evo-visual-low-contrast-gate R1 极性纠偏，admin
+add-pinned-tabs-bar 2026-12-15）：
+  5. 声明性场景名（含 low-contrast 保留标记）拒绝带上界下压生效：
+     判别带 (0.05, 0.08) 内的真实稀疏画面放行（不再拒基线）
+  6. 普通场景与无场景上下文缺省 0.08 拒绝带不变
   7. 两调用侧（visual_diff 污染门 / browser.screenshot 标注路径）按场景传参
+  8. 真空白 / 深度低对比（std<0.05）在两档下均仍拒绝（防污染不缩窄）
 """
 
 import asyncio
@@ -38,16 +41,17 @@ def _make_page_screenshot(pixels):
 
 
 def _near_threshold_pixels():
-    """合成 pixel_std 落在 (0.08, 0.095) 窗口的画面。
+    """合成 pixel_std 落在 (0.05, 0.08) 判别窗口的画面。
 
-    灰阶 ±38 均匀噪声（77 档离散均匀分布 std≈22.23）→ 跨通道
-    pixel_std ≈ 0.087：缺省 0.08 上限判 low_contrast，放宽 0.095
-    上限不判——正是历史误判家族（实测天然 std 0.063-0.0941）的
-    贴阈值形态。
+    灰阶 ±30 均匀噪声（61 档离散均匀分布 std≈17.6）→ 跨通道
+    pixel_std ≈ 0.069：缺省 0.08 上限判 low_contrast，放宽 0.05
+    上限不判——正是真实稀疏页面（豁免握手家族实测天然 std
+    0.063-0.0941、ptb-empty-state-hint-line 实证 0.0707-0.0753）
+    的贴阈值形态。
     """
     rng = np.random.default_rng(11)
     base = np.full((300, 400, 3), 180, dtype=np.uint8)
-    noise = rng.integers(-38, 39, size=(300, 400, 3), dtype=np.int16)
+    noise = rng.integers(-30, 31, size=(300, 400, 3), dtype=np.int16)
     return np.clip(base.astype(np.int16) + noise, 0, 255).astype(np.uint8)
 
 
@@ -160,29 +164,32 @@ class TestScenarioAwareLowContrastUpper(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_pixel_std_in_relaxed_window(self):
-        """前置守卫：测试图 std 落在缺省 0.08 与放宽 0.095 之间的贴阈值窗口。"""
-        self.assertGreaterEqual(self.pixel_std, 0.08)
-        self.assertLess(self.pixel_std, 0.095)
+    def test_pixel_std_in_discriminating_window(self):
+        """前置守卫：测试图 std 落在判别窗口 (0.05, 0.08)——缺省档拒绝、
+        放宽档放行的分水岭区间。"""
+        self.assertGreater(self.pixel_std, 0.05)
+        self.assertLess(self.pixel_std, 0.08)
 
-    def test_default_threshold_not_label_near_band(self):
-        """缺省（无场景上下文）0.08 上限：std 在 [0.08, 0.095) 的画面不判
-        low_contrast（低对比带为 [0, 0.08)），显式传缺省常量行为一致。"""
+    def test_default_upper_still_labels_discriminating_band(self):
+        """缺省（无场景上下文）0.08 上限：std 在 (0.05, 0.08) 判别带的画面
+        照常判 low_contrast（拒绝带 [0, 0.08) 不因场景感知档收窄），
+        显式传缺省常量行为一致。"""
         from core.verify_engine.screenshot_lab import (
             LOW_CONTRAST_STD_UPPER,
             classify_screenshot,
         )
         result = classify_screenshot(str(self.near_img))
-        self.assertNotIn("low_contrast", result,
-                         "缺省 0.08 上限下 std≥0.08 画面不应判 low_contrast")
+        self.assertIn("low_contrast", result,
+                      "缺省 0.08 上限下 std<0.08 画面应判 low_contrast")
         result2 = classify_screenshot(
             str(self.near_img), low_contrast_upper=LOW_CONTRAST_STD_UPPER
         )
-        self.assertNotIn("low_contrast", result2, "显式缺省上限行为一致")
+        self.assertIn("low_contrast", result2, "显式缺省上限行为一致")
 
-    def test_relaxed_upper_widens_low_contrast_band(self):
-        """放宽上限生效：同一画面在放宽 0.095 上限下判 low_contrast
-        （低对比带扩至 [0, 0.095)）——按 SPEC 字面机制断言参数真实生效。"""
+    def test_relaxed_upper_rescues_natural_sparse_band(self):
+        """放宽上限生效（R1 极性纠偏后语义）：同一判别带画面在放宽 0.05
+        上限下不判 low_contrast（拒绝带 [0, 0.05)）——真实稀疏页面
+        （ptb-empty-state-hint-line 实证 std 0.070-0.075）不再被拒基线。"""
         from core.verify_engine.screenshot_lab import (
             LOW_CONTRAST_STD_UPPER_RELAXED,
             classify_screenshot,
@@ -190,15 +197,15 @@ class TestScenarioAwareLowContrastUpper(unittest.TestCase):
         result = classify_screenshot(
             str(self.near_img), low_contrast_upper=LOW_CONTRAST_STD_UPPER_RELAXED
         )
-        self.assertIn("low_contrast", result,
-                      "放宽上限下 std<0.095 画面判 low_contrast（带扩宽生效）")
+        self.assertNotIn("low_contrast", result,
+                         "放宽上限下 std≥0.05 画面不判 low_contrast（天然稀疏带放行）")
         self.assertNotIn("blank_screenshot", result,
                          "放宽只影响 low_contrast 档，不产生 blank 标签")
         self.assertIn("pixel_std", result)
 
     def test_below_both_thresholds_still_labeled(self):
-        """深度低对比（std 远低于两档阈值）在缺省与放宽上限下均判
-        low_contrast——放宽不收窄既有判定带。"""
+        """深度低对比（std 远低于两档拒绝上界）在缺省与放宽上限下均判
+        low_contrast——放宽（下压拒绝带）不放过真污染。"""
         from core.verify_engine.screenshot_lab import (
             LOW_CONTRAST_STD_UPPER_RELAXED,
             classify_screenshot,
@@ -301,7 +308,8 @@ class TestScenarioAwareHelper(unittest.TestCase):
 
 
 class TestScenarioAwareCallSites(unittest.TestCase):
-    """Scenario: 两调用侧（污染门/标注路径）按场景传参（R1 全覆盖）。"""
+    """Scenario: 两调用侧（污染门/标注路径）按场景传参（R1 全覆盖，极性
+    纠偏后：判别带画面声明场景放行 / 普通场景照拒）。"""
 
     def setUp(self):
         self.tmpdir = Path(tempfile.mkdtemp())
@@ -310,11 +318,10 @@ class TestScenarioAwareCallSites(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_pollution_gate_applies_relaxed_upper_to_declared_scenario(self):
-        """visual_diff 污染门：声明性场景 id 按场景传放宽上限——std 在
-        [0.08, 0.095) 的画面在放宽上限下被判 low_contrast（标签进入拒绝
-        结果），而同一画面在缺省 0.08 上限下无标签（见下一条用例），
-        以此证明门侧传参随场景切换。"""
+    def test_pollution_gate_rescues_declared_scenario_natural_band(self):
+        """visual_diff 污染门：声明性场景 id 按场景传放宽上限——判别带
+        (0.05, 0.08) 的真实稀疏画面（ptb-empty-state-hint-line 实证形态）
+        放行照常固化基线，不再 baseline_rejected。"""
         from core.verify_engine.visual_diff import VisualDiffer
         differ = VisualDiffer("spec_x", self.tmpdir)
         page = MagicMock()
@@ -322,26 +329,48 @@ class TestScenarioAwareCallSites(unittest.TestCase):
         result = asyncio.run(
             differ.compare(page, "bl", "bigscreen-empty-state")
         )
-        self.assertEqual(result[0]["status"], "baseline_rejected")
+        self.assertEqual(result[0]["status"], "baseline_created",
+                         "声明性场景走放宽上限：std 0.069≥0.05 放行固化")
+        self.assertNotIn("low_contrast", result[0].get("screenshot_labels", {}),
+                         "放行路径无 low_contrast 标签")
+        bl = differ.base_dir / "baselines" / "bl.png"
+        self.assertTrue(bl.exists())
+
+    def test_pollution_gate_declared_scenario_deep_pollution_still_rejected(self):
+        """visual_diff 污染门：声明性场景对深度低对比（std<0.05）仍拒绝
+        固化——放宽只放行天然稀疏带，防污染保护不缩窄。"""
+        from core.verify_engine.visual_diff import VisualDiffer
+        rng = np.random.default_rng(7)
+        base = np.full((300, 400, 3), 180, dtype=np.uint8)
+        noise = rng.integers(-5, 6, size=(300, 400, 3), dtype=np.int16)
+        deep_pixels = np.clip(base.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+        differ = VisualDiffer("spec_x", self.tmpdir)
+        page = MagicMock()
+        page.screenshot = _make_page_screenshot(deep_pixels)
+        result = asyncio.run(
+            differ.compare(page, "bl", "bigscreen-empty-state")
+        )
+        self.assertEqual(result[0]["status"], "baseline_rejected",
+                         "声明性场景深度低对比（std<0.05）仍拒绝固化")
         self.assertTrue(result[0]["screenshot_labels"].get("low_contrast"),
-                        "声明性场景走放宽上限（std<0.095 判低对比）")
+                        "声明性场景深度污染判 low_contrast")
 
     def test_pollution_gate_default_threshold_unchanged(self):
-        """visual_diff 污染门：普通场景 id 维持缺省 0.08——同一贴阈值画面
-        （std≥0.08）不判低对比、照常固化，普通场景行为不变。"""
+        """visual_diff 污染门：普通场景 id 维持缺省 0.08——同一判别带画面
+        （std<0.08）判低对比、拒绝固化，普通场景拒绝带不因场景感知档缩窄。"""
         from core.verify_engine.visual_diff import VisualDiffer
         differ = VisualDiffer("spec_x", self.tmpdir)
         page = MagicMock()
         page.screenshot = _make_page_screenshot(self.near_pixels)
         result = asyncio.run(differ.compare(page, "bl", "bigscreen-view"))
-        self.assertEqual(result[0]["status"], "baseline_created",
-                         "普通场景缺省 0.08 行为不变（std≥0.08 无标签）")
-        bl = differ.base_dir / "baselines" / "bl.png"
-        self.assertTrue(bl.exists())
+        self.assertEqual(result[0]["status"], "baseline_rejected",
+                         "普通场景缺省 0.08 行为不变（std<0.08 判低对比）")
+        self.assertTrue(result[0]["screenshot_labels"].get("low_contrast"))
 
     def test_screenshot_labeling_applies_scenario_upper(self):
-        """browser.screenshot 标注路径：声明性场景名产 low_contrast 标签
-        （放宽上限生效），普通场景名同画面无标签（缺省 0.08 不变）。"""
+        """browser.screenshot 标注路径：声明性场景名判别带画面无 low_contrast
+        标签（放宽上限放行），普通场景名同画面产标签（缺省 0.08 不变，
+        缺标签=正常态契约不变）。"""
         from core.verify_engine.browser import BrowserManager
         mgr = BrowserManager(project_root=self.tmpdir)
         page = MagicMock()
@@ -349,14 +378,14 @@ class TestScenarioAwareCallSites(unittest.TestCase):
         out_dir = self.tmpdir / "shots"
         out = asyncio.run(mgr.screenshot(page, "sc-empty-state", out_dir))
         self.assertIn("labels", out)
-        self.assertTrue(
-            out["labels"].get("low_contrast"),
-            f"声明性场景标注侧走放宽上限（pixel_std={out['labels'].get('pixel_std')}）",
+        self.assertNotIn(
+            "low_contrast", out["labels"],
+            f"声明性场景标注侧走放宽上限放行（pixel_std={out['labels'].get('pixel_std')}）",
         )
-        # 同一画面、普通场景名 → 缺省 0.08 不产标签（缺标签=正常态契约不变）
+        # 同一画面、普通场景名 → 缺省 0.08 产标签（std<0.08 判低对比）
         out2 = asyncio.run(mgr.screenshot(page, "sc-view", out_dir))
-        self.assertNotIn("low_contrast", out2["labels"],
-                         "普通场景标注侧缺省 0.08 行为不变")
+        self.assertIn("low_contrast", out2["labels"],
+                      "普通场景标注侧缺省 0.08 行为不变")
 
 
 class TestClassifyScreenshotExceptionSafety(unittest.TestCase):
