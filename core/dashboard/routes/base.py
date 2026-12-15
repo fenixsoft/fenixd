@@ -1249,6 +1249,7 @@ class H0BaseMixin:
                     self._error(411, "Length Required")
                     return
             # 线程上限（dashboard-connection-limit D6）
+            # [fenix-ignore:b5f8357989ed] 本分支仅在 acquire 返回 False 时进入（http_server._try_acquire 上限判定先于计数自增，失败不增计数）：全程未持槽位，503/断连 return 均无泄露，补 release 反致未 acquire 先 release 的重复释放（旁路上限）
             if not self.server._try_acquire_request_slot():
                 # 快速拒绝路径同样处于「新请求」边界，先复位每请求状态再判断排空
                 # （code-review item c0cf0404d004）：_request_body_consumed 的常规
