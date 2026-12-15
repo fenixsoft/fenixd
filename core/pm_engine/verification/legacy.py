@@ -45,6 +45,28 @@ from core.pm_engine.verification.report_gate import (
 )
 
 
+def _safe_read_entry(pipeline, spec_name: str, where: str) -> dict:
+    """容错读取 STATE 条目（legacy 车道读侧统一降级，code-review item 580f0d3c2d31）。
+
+    比照 judge_gate._safe_read_entry 同款防御口径（infra_classify._safe_read_one
+    亦同）：read_one 经 read_all 直读 STATE.md，磁盘 IO/权限异常会直接穿出——
+    legacy 车道全部结果应用分支的必经复核点（_discard_if_not_testing 与
+    _bug_found_guards_pass 守卫二）裸调会在 verdict 处置主路径被 IO 抖动上抛
+    中断，被 engine 外层守卫放大为整轮 verdict 处置回滚。读失败按空条目降级
+    继续（status 缺省 ''≠'testing' → 结果按丢弃处置，方向保守），仅 WARNING
+    留排查线索（``where`` 标注读点）。
+    """
+    try:
+        return pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不中断 verdict 处置
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"legacy 车道读 STATE 失败（按空条目降级，不中断结果应用复核）"
+            f"'{spec_name}' ({where}): {type(e).__name__}: {e}",
+        )
+        return {}
+
+
 def _discard_if_not_testing(pipeline, spec_name, result, label):
     """在飞 verify 结果应用前状态复核的单一收敛点（code-review 05d216e0182d）。
 
@@ -68,7 +90,7 @@ def _discard_if_not_testing(pipeline, spec_name, result, label):
     process-failure/cancelled/infra/plan-ready/scenario-repaired/
     unknown-status/unreadable。
     """
-    _cur = (pipeline._context.state_machine.read_one(spec_name) or {}).get("status", "")
+    _cur = _safe_read_entry(pipeline, spec_name, "结果应用前状态复核").get("status", "")
     if _cur != "testing":
         pipeline._context.logger.debug(
             "pm_engine",
@@ -785,7 +807,9 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     # 直接迁移，防御性判据保留成本为零，故不同步移除、仅收敛其写点
     # 复核（见下）。
     if pipeline._context.is_fix_spec(spec_name):
-        cur = (pipeline._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        cur = _safe_read_entry(pipeline, spec_name, "守卫二 spawn 抑制状态读取").get(
+            "status", ""
+        )
         if cur in ("ready", "implementing"):
             pipeline._context.logger.info(
                 "pm_engine",
@@ -802,7 +826,7 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
             # item 90ae0f38dd5c）。改为定向复核（f18ca78e5203 原始意图
             # 保留）：重读 status，仅当仍为原 cur 时才写 error 留痕，
             # 漂移即放弃覆写，处置结论（跳过派生、return False）不变。
-            _now = (pipeline._context.state_machine.read_one(spec_name) or {}).get(
+            _now = _safe_read_entry(pipeline, spec_name, "守卫二写点前定向复核").get(
                 "status", ""
             )
             if _now != cur:
