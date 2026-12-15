@@ -1050,10 +1050,13 @@ class ApiAssertionRunner:
             error = "缺少 expected 字段"
         elif actual is not None:
             if mode == "exact":
-                passed = str(actual).strip() == str(expected).strip()
+                # expected 归一复用 _json_path_match_text：bool/None 按 JSON 文本
+                # 形态 'true'/'false'/'null' 参与匹配（e1dd4e9b1068 固化原则），
+                # 防 str(True)='True' 对 JSON 字面证据确定性失配
+                passed = str(actual).strip() == _json_path_match_text(expected).strip()
             elif mode == "contains":
-                # expected 一并 str 归一（数值/布尔形态不抛 TypeError）
-                passed = str(expected) in str(actual)
+                # expected 归一口径同上（数值形态不抛 TypeError）
+                passed = _json_path_match_text(expected) in str(actual)
             elif mode == "regex":
                 # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态
                 # 正则定向拒绝，口径对齐 scenarios / cli_assertions 的回退
@@ -1140,11 +1143,13 @@ class ApiAssertionRunner:
             # 配置错误可见化：与 run() 入口「未知断言类型」口径对齐
             error = f"未知 mode: {mode}"
         elif mode == "exact":
-            passed = str(body).strip() == str(expected).strip()
+            passed = str(body).strip() == _json_path_match_text(expected).strip()
         elif mode == "contains":
-            # expected 一并 str 归一（数值/布尔形态不抛 TypeError，与
-            # sse_event_matches 口径对齐）
-            passed = str(expected) in str(body)
+            # expected 归一复用 _json_path_match_text（数值/布尔形态不抛
+            # TypeError，与 sse_event_matches 口径对齐）：bool/None 按 JSON
+            # 文本形态参与匹配，防 str(True)='True' 恒失配
+            # （e1dd4e9b1068 固化原则）
+            passed = _json_path_match_text(expected) in str(body)
         elif mode == "regex":
             # regex 库缺失（stdlib re 回退无超时上界）时嵌套量词病态正则
             # 定向拒绝，口径对齐 scenarios / cli_assertions 的回退兜底
@@ -1415,9 +1420,13 @@ class ApiAssertionRunner:
             # contains 分支）
             data = str(v) if (v := ev.get("data")) is not None else ""
             if mode == "exact":
-                matched = data.strip() == str(expected).strip()
+                # expected 归一复用 _json_path_match_text（e1dd4e9b1068 固化
+                # 原则）：bool 期望按 JSON 文本形态 'true'/'false' 匹配，
+                # 防 str(True)='True' 对 SSE JSON 字面 data 确定性失配
+                matched = data.strip() == _json_path_match_text(expected).strip()
             elif mode == "contains":
-                matched = str(expected) in data
+                # expected 归一口径同上
+                matched = _json_path_match_text(expected) in data
             elif mode == "regex":
                 try:
                     matched = pattern is not None and bool(pattern.search(data))
