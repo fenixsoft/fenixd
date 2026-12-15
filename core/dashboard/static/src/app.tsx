@@ -25,6 +25,7 @@ import { getOverview } from './services/dashboard';
 import { useOpsAlertBadge } from './hooks/useOpsAlertBadge';
 import { startSpecsPrefetch } from './hooks/useSpecsPrefetch';
 import { isEmbedMode } from './utils/embedMount';
+import { projectPathTitle } from './utils/tabTitle';
 import { initThemePreference, getCurrentScheme } from './utils/themePreference';
 import { startThemeChannel } from './utils/themeChannel';
 import { startLocaleChannel } from './utils/localeChannel';
@@ -333,7 +334,9 @@ function OpsMenuName() {
 
 // 页题目录键按 pathname 映射（add-framework-i18n-zh-en 3.1：document.title
 // 链路与菜单单源同键——pageTitleRender 每次渲染求值，语言切换即时生效；
-// 二级详情路径（/projects/<name>[/<spec>]）回落到「项目」页题键）。
+// 二级详情路径（/projects/<name>[/<spec>]）先经 utils/tabTitle projectPathTitle
+// 组合项目/spec 名（2026-12-15 用户需求「网页 title 显示项目名与 spec」），
+// 不命中该形态再回落到「项目」页题键。
 function pageTitleKeyForPath(pathname: string): string | null {
   if (pathname.startsWith('/overview')) return 'menu.overview';
   if (pathname.startsWith('/projects')) return 'menu.projects';
@@ -409,11 +412,16 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     // document.title 链路（add-framework-i18n-zh-en 3.1）：routes.ts 静态 name
     // 为构建期快照（构建期 Node 环境不可用 umi 运行时 API，改从目录单源取
     // 中文——见 routes.ts 注），运行时页题由本渲染期 pageTitleRender 按当前
-    // 语言求值，语言切换即时更新标签页标题。
+    // 语言求值，语言切换即时更新标签页标题；项目/SPEC 深链组合 tab 题见
+    // utils/tabTitle（2026-12-15 用户需求）。
     pageTitleRender: (props, defaultPageTitle) => {
-      const key = pageTitleKeyForPath(props?.location?.pathname ?? '');
+      const pathname = props?.location?.pathname ?? '';
+      const key = pageTitleKeyForPath(pathname);
       if (!key) return defaultPageTitle;
-      return getIntl().formatMessage({ id: key });
+      const word = getIntl().formatMessage({ id: key });
+      // 项目/SPEC 深链组合 tab 题：命中返回组合串，不命中（/projects 根等）
+      // 维持原页题单词。
+      return projectPathTitle(pathname, word) ?? word;
     },
     // 「项目」二级菜单默认展开：defaultOpenAll + ignoreFlatMenu 组合下 BaseMenu
     // 会在路由变化时重设为全展开；openKeys:false 使 pathname effect 不覆盖该行为，
