@@ -570,6 +570,12 @@ class ArbiterLane:
                     "info",
                     f"arbiter 触发 dedup（同签名链在飞/排队）: sig={sig} alert={alert_id}",
                 )
+                # dedup 消费即清陈旧探针拦截标记（与 queued 分支「派发成功或
+                # 归类消费即清」不变量对齐，item b382dbeccf3f）：签名先被探针
+                # 拦截入集、随后转入链在飞时，本分支若不清，回扫 sweep_backlog
+                # 会按集合命中把真 dedup 误标为 preflight-blocked 且条目跨轮
+                # 回残留（探针已复位，本次未派发原因是 dedup 非拦截）
+                self._preflight_blocked_sigs.discard(sig)
                 return "deduped"
             rec_at = self._recurrence_inflight.get(sig)
             if rec_at is not None and (
@@ -584,6 +590,12 @@ class ArbiterLane:
                 # 台账（冻结咽喉 alert_id=None，当时告警未落盘），本次只补
                 # 做告警原位升级、零台账落盘；携 alert_id 的补报即刻消费
                 # 标记，锁外执行慢盘升级（与下方复发分支同纪律）。
+                # dedup 消费即清陈旧探针拦截标记（与 queued 分支同不变量，
+                # item b382dbeccf3f）：探针拦截入集后同签名转入复现在飞，
+                # 不清则回扫把真 dedup 误标为 preflight-blocked 且跨轮回残留
+                # （覆盖本分支两条 deduped 出口：直接返回与 recurrence_bind
+                # 锁外补绑后返回）。
+                self._preflight_blocked_sigs.discard(sig)
                 if alert_id:
                     self._recurrence_inflight.pop(sig, None)
                     recurrence_bind = True

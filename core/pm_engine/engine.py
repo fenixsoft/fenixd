@@ -1980,8 +1980,20 @@ class PMEngine:
         run_file = self.project_root / ".fenix" / "runs" / f"{implementer_run}.jsonl"
         try:
             mtime = run_file.stat().st_mtime
-        except OSError:
+        except FileNotFoundError:
             return True  # 转录不存在 = run 未在写 → 已死
+        except OSError as e:
+            # 瞬时 IO 故障（EACCES/EMFILE/EIO 等）≠ 转录不存在：活 run 的
+            # stat 瞬时失败若按已死处置恰是「宁松」方向（同刻 ocr 车道不在
+            # 飞时会对仍在飞 run 触发收尾重入，双重推进）。按未过期/不重入
+            # 保守返回 False（宁紧勿松，与上方不安全名保守返回 False 同口径），
+            # WARNING 留痕（code-review item 0b25c4d39220）。
+            self.logger.warning(
+                "pm_engine",
+                f"implementer run 转录新鲜度判定 stat 失败（按未过期/不重入"
+                f"保守处置）: {run_file}: {e}",
+            )
+            return False
         from core.admin_monitor import ORPHANED_RUN_GRACE_SECONDS
 
         return (time.time() - mtime) > ORPHANED_RUN_GRACE_SECONDS
