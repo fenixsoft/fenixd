@@ -7,7 +7,7 @@
     testing + 调度唤醒；修订后首轮仍失败的 re-entry 先于升级（消费旗标追加
     一次重验，2.2）
   - 白名单（2.1）：产品代码路径 / 绝对路径 / 穿越拒绝，非法场景集拒绝
-  - 修订上限（2.1）：达上限（默认 2）拒绝修订并冻结转人工
+  - 修订上限（2.1）：达上限（默认 4）拒绝修订并冻结转人工
   - env 归因证据门（2.3）：声称媒体管线类失败却缺送帧/解码两段证据引用 →
     级二判定降级 inconclusive（不触发豁免/升级语义）；非媒体 env 归因不受约束
 """
@@ -309,7 +309,7 @@ class TestRevisionBudgetFreeze(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.tmpdir, ignore_errors=True))
 
     def test_over_limit_rejected_and_frozen(self):
-        """已达上限（默认 2）：拒绝修订 + 冻结转人工（修订出口耗尽）。"""
+        """已达上限（默认 4）：拒绝修订 + 冻结转人工（修订出口耗尽）。"""
         engine, sm = _park(self.tmpdir)
         sm.update_spec("s1", {"_scenario_revision_count": SCENARIO_REVISION_MAX_COUNT})
         r = execute_adjudication_choice(

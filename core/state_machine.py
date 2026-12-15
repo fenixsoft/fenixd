@@ -470,11 +470,13 @@ ENV_EXEMPTIONS_FIELD = "_env_exemptions"
 SCENARIO_REVISION_COUNT_FIELD = "_scenario_revision_count"
 SCENARIO_REVISION_PENDING_FIELD = "_scenario_revision_reverify_pending"
 
-# 场景修订次数上限（evo-fix-env-exemption-gate-conflict-… 2.1，默认 2）：
+# 场景修订次数上限（evo-fix-env-exemption-gate-conflict-… 2.1，默认 4；2026-12-15
+# 由 2 调为 4——两次修订在「环境修复 + 场景适配」双因场景下一轮即耗尽，实证
+# add-pinned-tabs-bar 冻结转人工；纯模块常量、无按工程配置项，对全部工程生效）：
 # 修订是「重写验证输入」的人工出口，无上限则场景不可行的问题被反复修订
 # 掩盖（预算焚烧的温和形态）。达上限后修订请求拒绝并冻结转人工。
 # 生命周期累计（跨验证复位保持，_RETRY_COUNTER_RESETS 不清此字段）。
-SCENARIO_REVISION_MAX_COUNT = 2
+SCENARIO_REVISION_MAX_COUNT = 4
 
 # 豁免时效锚点：granted_at 起超过该小时数即失效（TTL 过期后恢复既有升级/
 # 冻结计数语义，冻结兜底保留）。

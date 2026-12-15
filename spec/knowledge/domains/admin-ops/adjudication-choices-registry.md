@@ -17,7 +17,7 @@
 | `verify_fail_escalation`（验证失败升级闸门） | continue_auto_fix（解冻+重置失败轮计数）/ manual_fixed_reverify / force_advance / abandon |
 | `verify_repeat_failure`（连续 ≥2 轮同签名验证失败，Arbiter 早期调查后链终点上升为人工裁决包） | ignore（知情确认·保持冻结不动作仅关告警）/ manual_fixed_reverify（人工链外修复后重置验证重跑，主出口）/ force_advance（跳过重验直接收尾，人类专属）/ abandon（撤销丢弃，人类专属） |
 | `scenario_defect_reroute_exhausted`（验证失败清单全为场景缺陷且改道重派预算耗尽） | revise_scenario_reverify（修订场景/过时重出题重验，requires_payload）/ continue_auto_fix（确认真产品缺陷打回 implementer 续做）/ manual_fixed_reverify（人工处置完成后重验）/ abandon（撤销丢弃，人类专属） |
-| `inconclusive_loop`（env 豁免握手 inconclusive 升级停车） | grant_env_exemption（确认失败属环境且不可修复：写 spec 级 STATE 豁免落放行+重置重验，下轮 verified 合法生效带豁免回链）/ revise_scenario_reverify（修订场景定义与夹具供给层文件·重验，白名单路径，上限 2 次超限冻结转人工；唯一 requires_payload 选项）/ manual_fixed_reverify / abandon |
+| `inconclusive_loop`（env 豁免握手 inconclusive 升级停车） | grant_env_exemption（确认失败属环境且不可修复：写 spec 级 STATE 豁免落放行+重置重验，下轮 verified 合法生效带豁免回链）/ revise_scenario_reverify（修订场景定义与夹具供给层文件·重验，白名单路径，上限 4 次超限冻结转人工；唯一 requires_payload 选项）/ manual_fixed_reverify / abandon |
 | `manual-intervention`（Administrator 处置请求转人工边，携带具体 spec） | revise_scenario_reverify（唯一选项，与 inconclusive_loop 桶共享同一单源条目，语义同上） |
 | `verify_env_blocked`（pipeline 争议/环境阻塞转人工边，携带具体 spec） | revise_scenario_reverify（同上） |
 | `warning_stale_triage`（验证分诊升级：同一 spec 场景连续 ≥2 轮 warning） | ack_triage（分诊确认·留痕收口：triage 结论经处置记录 note 留痕并关闭本条信号，不触任何 spec 状态机，问题复发自然再次发信号）/ revise_scenario_reverify（单源共享、requires_payload，语义同上） |

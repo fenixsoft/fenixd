@@ -33,6 +33,8 @@ import os
 import re
 from types import MappingProxyType
 
+from core.state_machine import SCENARIO_REVISION_MAX_COUNT
+
 # 桶 2 真裁决类信号的裁决选项集（初始覆盖 proposal 信号表 8 类，随演进按需
 # 追加桶——勿引用本注释的计数作断言，覆盖清单以 registered_signal_types()
 # 与测试 _EXPECTED_CHOICE_IDS 为准）。
@@ -110,7 +112,8 @@ _MANUAL_FIXED_REVERIFY = {
 # 出口提为模块级单源——原仅内联于 inconclusive_loop 桶，现四桶按引用复用
 # （inconclusive_loop / manual-intervention / verify_env_blocked /
 # warning_stale_triage；各新桶的立项来源见其桶头注释）。desc 无信号特定
-# 措辞（「上限 2 次，超限转人工」对四桶同样成立），满足共享常量的单源
+# 措辞（「上限 N 次（SCENARIO_REVISION_MAX_COUNT 派生），超限转人工」对四桶
+# 同样成立），满足共享常量的单源
 # 前提（头注约定：仅 desc 带信号特定文案的同名选项保持就地声明）。跨桶
 # id/action/spec_scoped/destructive/requires_payload 一致性由 import 期
 # _assert_registry_consistency fail-fast 钉死，任何单侧漂移直接拒绝启动。
@@ -119,7 +122,7 @@ _REVISE_SCENARIO_REVERIFY = {
     # 失败确属场景定义不可行/夹具供给缺失（judge 或人工诊断结论）
     # 时，修订场景定义与夹具供给层文件并重置重验——先于升级的
     # re-entry 通道（修订后的重验轮再失败才升级停车）。修订次数有
-    # 上限（SCENARIO_REVISION_MAX_COUNT，默认 2），超限拒绝并冻结
+    # 上限（SCENARIO_REVISION_MAX_COUNT，默认 4），超限拒绝并冻结
     # 转人工。载荷经 note 传 JSON：{"scenarios": [...], "reason":
     # "...", "fixture_files": [{"path", "content"}]}；文件路径仅限
     # 夹具供给层白名单（validate_scenario_revision_paths），产品
@@ -133,7 +136,7 @@ _REVISE_SCENARIO_REVERIFY = {
     "id": "revise_scenario_reverify",
     "label": "修订场景·重验",
     "desc": "失败确属场景定义不可行/夹具缺供给：修订场景定义与夹具"
-    "供给层文件（仅白名单路径）并重置重验（上限 2 次，超限转人工）",
+    f"供给层文件（仅白名单路径）并重置重验（上限 {SCENARIO_REVISION_MAX_COUNT} 次，超限转人工）",
     "action": "revise_scenario_reverify",
     "spec_scoped": True,
     "requires_payload": True,
