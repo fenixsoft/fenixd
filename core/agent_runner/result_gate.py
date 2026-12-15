@@ -1470,6 +1470,13 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
             alerts_sent += 1
 
         for gid, entry in gates.items():
+            # agent 侧产物完全可控（quality-gates.json 键/值无形态上限），
+            # 内插告警 description/evidence/gate_id 落库字段前统一截断（300
+            # 字符，与 _alert_task_gate_degraded 的 error[:300] 同款口径）：
+            # 条数放大面已由 _QG_SOFT_ALERT_LIMIT_PER_LOCATION 封堵，此处封
+            # 单条体积面。截断值同时供 WARNING 日志与 is_inflight 身份去重
+            # 消费（合法集内 gate-id 均远短于上限，截断不影响违规判定）。
+            gid = str(gid)[:300]
             if gid not in RUN_GATE_IDS:
                 _logger.warning(
                     "quality-gates.json 出现契约外 gate-id='%s'（宽松对账，仅告警"
@@ -1483,6 +1490,9 @@ def _check_quality_gates_soft(runner, spec_name: str, wt_path: Path | None) -> N
                 )
             if not isinstance(entry, dict) or entry.get("status") not in GATE_STATUSES:
                 bad = entry.get("status") if isinstance(entry, dict) else "<非对象>"
+                # 同上：封单条告警体积面（status 可为任意 JSON 值，先 str()
+                # 化再截断——直接对 list/dict 切片是列表切片而非字符串截断）。
+                bad = str(bad)[:300]
                 _logger.warning(
                     "quality-gates.json gate-id='%s' status='%s' 不在枚举（宽松对账，"
                     "仅告警放行；合法值 %s）: %s", gid, bad, list(GATE_STATUSES), rel,

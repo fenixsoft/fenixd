@@ -1417,7 +1417,11 @@ def _last_planner_cost_usd(pipeline, spec_name: str) -> float | None:
             return None
         try:
             return float(cost)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError 同族补齐（code-review item a6eac437e32c）：cost_usd
+            # 被改写成巨大 int 时 float() 溢出按取数失败降级返回 None——与
+            # _budget_conserve_state/_last_planner_run_cost STATE 段的巨大 int
+            # 防御口径对齐，脏值不得穿出本函数破坏降级写点 D3 契约。
             return None
     return None
 
@@ -1488,7 +1492,10 @@ def _last_planner_run_cost(pipeline, spec_name: str) -> str:
                 if duration_s:
                     hours = duration_s / 3600.0
                     parts.append(f"最近 planner run {hours:.1f} 小时")
-    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+    except (OSError, json.JSONDecodeError, ValueError, TypeError, OverflowError):
+        # OverflowError 同族补齐（code-review item bf76f785253f）：jsonl 转录
+        # duration_ms 为巨大 int 时 float() 溢出按取数失败降级（fail-open 不
+        # 穿帮），与上方 STATE 段第 1455 行口径对齐。
         pass
     return "；".join(parts)
 

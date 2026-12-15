@@ -167,8 +167,9 @@ class JsonFormatter(logging.Formatter):
         message 本体超限误计入 context 膨胀）——message/level/timestamp/
         component 原样保留（specs daemon-log-event-governance「message 本体
         不因 context 截断而丢失」）；
-        ② 替换后仍超限（message/exc_info 单体超限）：对超限字段尾部截断并
-        附带顶层 truncated 留痕，保证「落盘单行 ≤ 上限」在任意输入下可达。
+        ② 替换后仍超限（message/exc_info/component 单体超限，或占位摘要
+        context_keys 键名单体超限）：对超限字段尾部截断并附带顶层 truncated
+        留痕，保证「落盘单行 ≤ 上限」在任意输入下可达。
         """
         total = _json_len(line)
         if "context" in entry:
@@ -176,44 +177,74 @@ class JsonFormatter(logging.Formatter):
             # skipkeys 与 format 出口同口径（item 101ff2deb3dd）：context_bytes
             # 口径仍需序列化原始 context，缺键防御会在超限防御路径上抛 TypeError
             orig_keys = list(orig_ctx.keys()) if isinstance(orig_ctx, dict) else []
-            entry["context"] = {
-                "truncated": True,
-                # 口径注记（item 63cd41a35f0f）：orig_bytes=整条原始事件行
-                # 字节数（含 message/exc_info 等，非仅 context）；context 本体
-                # 体积另记 context_bytes，膨胀归因（定位哪个组件写出巨型
-                # context）按 context_bytes 口径读
-                "orig_bytes": total,
-                "context_bytes": _json_len(
+            try:
+                context_bytes = _json_len(
                     json.dumps(orig_ctx, ensure_ascii=False, default=str, skipkeys=True)
-                ),
-                # 键名条数封顶（item 7ff296e25617，上限见 _CONTEXT_KEYS_MAX 注）
-                "context_keys": orig_keys[:_CONTEXT_KEYS_MAX],
-            }
-            if len(orig_keys) > _CONTEXT_KEYS_MAX:
-                entry["context"]["context_keys_truncated"] = (
-                    len(orig_keys) - _CONTEXT_KEYS_MAX
                 )
+            except RecursionError:
+                # 嵌套深度恰在递归上限擦线区的 context 可在 format 首次序列化
+                # 通过、进入本函数后因更深数层的调用栈重序列化即爆栈（item
+                # 18bcf6d5a13a）：不防则 RecursionError 穿出 format→
+                # Handler.emit→handleError，整条记录被吞只剩 stderr 提示，违背
+                # format 出口「任意输入下记录可落盘」不变量。与 format 内
+                # RecursionError 兜底同款占位（orig_bytes/context_bytes 口径
+                # 同样不可得）后走既有降级序列化路径。
+                entry["context"] = {"truncated": "recursion-limit"}
+            else:
+                entry["context"] = {
+                    "truncated": True,
+                    # 口径注记（item 63cd41a35f0f）：orig_bytes=整条原始事件行
+                    # 字节数（含 message/exc_info 等，非仅 context）；context 本体
+                    # 体积另记 context_bytes，膨胀归因（定位哪个组件写出巨型
+                    # context）按 context_bytes 口径读
+                    "orig_bytes": total,
+                    "context_bytes": context_bytes,
+                    # 键名条数封顶（item 7ff296e25617，上限见 _CONTEXT_KEYS_MAX 注）
+                    "context_keys": orig_keys[:_CONTEXT_KEYS_MAX],
+                }
+                if len(orig_keys) > _CONTEXT_KEYS_MAX:
+                    entry["context"]["context_keys_truncated"] = (
+                        len(orig_keys) - _CONTEXT_KEYS_MAX
+                    )
             line = json.dumps(entry, ensure_ascii=False, default=str, skipkeys=True)
             if _json_len(line) <= LOG_EVENT_MAX_BYTES:
                 return line
-        # 仍超限：message/exc_info 单体超限，尾部截断（保留头部）。逐次折半
-        # 保证终止（1 字符残段直接清空）；顶层 truncated 留痕标记截断形态。
+        # 仍超限：message/exc_info/component 单体超限，尾部截断（保留头部）。
+        # 逐次折半保证终止（1 字符残段直接清空）；顶层 truncated 留痕标记截断
+        # 形态。截断序 exc_info→message→component（item ddf1c7c5443a：
+        # component 是调用方传入的组件名串，entry 常驻字段，此前单体超限时
+        # 折半循环截不动会直接落入尾部硬截）。
         entry["truncated"] = True
         for _ in range(256):
             line = json.dumps(entry, ensure_ascii=False, default=str, skipkeys=True)
             if _json_len(line) <= LOG_EVENT_MAX_BYTES:
                 return line
-            for field in ("exc_info", "message"):
+            for field in ("exc_info", "message", "component"):
                 val = entry.get(field)
                 if isinstance(val, str) and val:
-                    # 先截 exc_info（堆栈可再生）后截 message（本体优先保留头部）
+                    # 先截 exc_info（堆栈可再生）后截 message（本体优先保留
+                    # 头部），最后 component（读侧归因字段）
                     entry[field] = val[: len(val) // 2] if len(val) > 1 else ""
                     break
             else:
-                break
-        # 理论兜底（无字符串字段仍超限，仅 default=str 折叠出超大非字符串
-        # 表示时可达）：硬截序列化产物尾部。截断行不再保证合法 JSON——
-        # 读侧逐行 json.loads 失败跳过，不令日志读取链路失败。
+                # 字段截无可截仍超限：占位摘要内 context_keys 键名单条长度
+                # 不封顶（_CONTEXT_KEYS_MAX 只封条数，item ddf1c7c5443a），
+                # 对键名同步折半，普通超大字符串字段不再落入硬截。
+                ctx = entry.get("context")
+                keys = ctx.get("context_keys") if isinstance(ctx, dict) else None
+                if not isinstance(keys, list):
+                    break
+                for i, key in enumerate(keys):
+                    if isinstance(key, str) and key:
+                        keys[i] = key[: len(key) // 2] if len(key) > 1 else ""
+                        break
+                else:
+                    break
+        # 理论兜底（折半序已覆盖 exc_info/message/component 与 context_keys
+        # 键名，仍超限仅剩 default=str 折叠出超大非字符串表示时可达，如
+        # context_keys 内非字符串键的折叠表示）：硬截序列化产物尾部。截断行
+        # 不再保证合法 JSON——读侧逐行 json.loads 失败跳过，不令日志读取
+        # 链路失败。
         return line.encode("utf-8", "replace")[:LOG_EVENT_MAX_BYTES].decode("utf-8", "ignore")
 
 

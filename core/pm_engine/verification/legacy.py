@@ -653,12 +653,30 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
     二次状态复核 → 全场景同因失败哨（同因处置：admin 呼叫/连续计数，
     code-review item ca619a07d2f6）→ 归因分级门禁（speculative）→
     judge 自述环境守卫 → verified 一次性放行门 → 统一失败归因入口
-    （infra 记账）→ 守卫二 spawn 抑制 → inconclusive 重验旗标清除。
+    （infra 记账）→ 守卫二 spawn 抑制。inconclusive 重验旗标清除在守卫链
+    之前（judge 申报结论即清，不待守卫链通过——code-review item
+    2ffb5638280a，与主路径 _apply_bug_found 入口清除点同序）。
     任一守卫命中即已在函数内完成对应处置（丢弃/阻断写点/同因失败处置/
     infra 记账/跳过派生写点）并返回 False，调用方直接 return；全链通过
     返回 True，调用方继续 transition + 采纳写点（transition 前仍保留
     同款复核收敛 TOCTOU 窗口，见调用方注释）。
     """
+    # fix-env-exemption-exit-reachability D3（legacy 同语义，原置守卫链
+    # 末尾、code-review item 5ab0a792d828；清除时点上移至申报点收敛单源
+    # 口径，code-review item 2ffb5638280a）：judge 申报 bug-found 结论即
+    # 清除 inconclusive 重验旗标恢复 judge 生命周期正计——判据 = judge
+    # 申报结论非全 env（design.md D3「旗标清除点（防泄漏）」、state_machine
+    # 字段注释与 _clear_inconclusive_reverify_flag 单源 docstring 同口径），
+    # 非「守卫链通过/transition 受理」。原置守卫链末尾使「judge 判
+    # bug-found 但被守卫分流」的轮（speculative 改重验/场景缺陷改道/
+    # infra 归因 hold）旗标留存、后续 judge 派发仍分流
+    # _judge_inconclusive_dispatches 独立计数器，与主路径
+    # _apply_bug_found 入口清除点（守卫之前即清、后续派发计入
+    # _judge_rerun_count 生命周期账）分叉。本文件进程失败分支
+    # （transition 受理后清，被拒旗标留存待人工处置）无 judge 申报可言、
+    # 语义不同不随迁；存在才写盘、写失败仅 WARNING，收口见
+    # escalation._clear_inconclusive_reverify_flag。
+    pipeline._clear_inconclusive_reverify_flag(spec_name)
     # ── 在飞 verify 结果状态判据·闸门写点前置复核（code-review
     # 12f6974d3d88）──
     # 复核前移到各闸门写点之前（与 unknown-status/unreadable 分支同
@@ -804,15 +822,6 @@ def _bug_found_guards_pass(pipeline, spec_name, result, report) -> bool:
                     f"（条目缺失/原子写失败）'{spec_name}' — error 未落盘",
                 )
             return False
-    # fix-env-exemption-exit-reachability D3（legacy 同语义，code-review
-    # item 5ab0a792d828）：守卫链全过、即将按 bug-found 路由 → 清除
-    # inconclusive 重验旗标恢复 judge 生命周期正计。legacy 车道入口
-    # _handle_env_blocked_inconclusive 置位的旗标此前在本分支无清除点，
-    # 后续轮 judge 派发持续分流 _judge_inconclusive_dispatches 独立
-    # 计数器、_judge_rerun_count 生命周期账不累计。与主路径
-    # _apply_bug_found 入口清除点同序；存在才写盘、写失败仅 WARNING，
-    # 收口见 escalation._clear_inconclusive_reverify_flag。
-    pipeline._clear_inconclusive_reverify_flag(spec_name)
     return True
 
 
