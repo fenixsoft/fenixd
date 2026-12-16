@@ -349,3 +349,4 @@
 ## [2026-12-16 12:57 UTC+8] distill | rewrite-help-docs-for-users（第 1 轮，自动提交落库，折叠入库 1 条）
 ## [2026-12-16 16:44 UTC+8] fold | dashboard-project-spec-tab-title.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-en；spe
 ## [2026-12-16 16:49 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-
+## [2026-12-16 16:53 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-en；spec/k
