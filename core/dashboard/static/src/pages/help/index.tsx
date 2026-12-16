@@ -52,6 +52,8 @@ import './help.css';
 // SafeLink 声明为 react-markdown 的宽联合类型 Components['a']，兜底分支直接作 JSX
 // 元素会触发 TS2604/TS2786，此处断言为具体锚点组件类型
 const SafeLinkComp = SafeLink as ComponentType<AnchorHTMLAttributes<HTMLAnchorElement>>;
+// 共享层 pre 以 JSX 元素形态复用（Components['pre'] 为含 string 成员的宽联合，断言为组件类型）
+const SharedPre = markdownComponents.pre as ComponentType<{ children?: ReactNode }>;
 
 const DEFAULT_DOC = 'README.md';
 
@@ -406,17 +408,9 @@ function buildHelpComponents(
   const idByLine = allocHeadingIdByLine(content);
   return {
     ...markdownComponents,
-    // node 同 pre：react-markdown 开启 passNode，hast 元数据须剔除后再透传，
-    // 否则落到 DOM 元素上触发 React 未知属性告警（与 markdownComponents 同款写法）
-    code({ node: _node, className, children, ...props }: ComponentProps<'code'> & ExtraProps) {
-      // 普通代码块：保持等宽字体展示；language-mermaid 围栏块不会到达这里
-      // （remark-rehype 恒以 pre 包裹围栏块，mermaid 已在其覆盖层拦截）
-      return (
-        <code className={className} style={{ background: 'var(--ant-color-fill-quaternary)', padding: '2px 4px', borderRadius: 3, fontSize: 13 }} {...props}>
-          {children}
-        </code>
-      );
-    },
+    // 行内 code / 围栏 code 不再覆盖：沿用共享层 chip（链接色字 + 中性底 + 等宽栈）
+    // 与块级形态，使帮助页与提示词面板、SPEC 文档弹窗、知识页签同一观感
+    // （2026-12-16 用户裁决：帮助页接入共享层，蓝色 chip 写入 DESIGN.md）。
     // mermaid 代码块：pre 的 children 是尚未渲染的 code 组件元素（type 为 components
     // 里的 code 函数，永远不会是 MermaidBlock），无法据 children 识别；react-markdown
     // 开启 passNode，按注入的 hast 元数据判定——pre 的 children[0] 即 code 节点，
@@ -432,10 +426,12 @@ function buildHelpComponents(
           return <MermaidBlock code={codeStr} />;
         }
       }
-      return <pre>{children}</pre>;
+      // 普通代码块委托共享层 pre（#f6f8fa 底 / 深档常量、12px 16px、13/1.6）——以 JSX
+      // 元素形态调用，hooks 归属共享组件自身，不在本组件体内直接调用函数
+      return <SharedPre>{children}</SharedPre>;
     },
-    // heading 注入 GitHub slug id（页内锚点跳转目标）；字号样式同 markdownComponents
-    h1: headingComponent('h1', { fontSize: 18, fontWeight: 600 }, idByLine),
+    // heading 注入 GitHub slug id（页内锚点跳转目标）；字号同 markdownComponents（h1 28 阶内）
+    h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine),
     h2: headingComponent('h2', { fontSize: 16, fontWeight: 600 }, idByLine),
     h3: headingComponent('h3', { fontSize: 14, fontWeight: 600 }, idByLine),
     h4: headingComponent('h4', { fontSize: 14, fontWeight: 400 }, idByLine),

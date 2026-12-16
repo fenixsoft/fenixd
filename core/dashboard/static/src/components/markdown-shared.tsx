@@ -233,7 +233,8 @@ export const markdownComponents: Components = {
       </pre>
     );
   },
-  h1: ({ children }) => <h1 style={{ fontSize: 24, fontWeight: 600 }}>{children}</h1>,
+  // h1 28：原 24 为 DESIGN.md 字号阶外值（2026-12-16 用户裁决归阶 11/12/13/14/16/18/28）
+  h1: ({ children }) => <h1 style={{ fontSize: 28, fontWeight: 600 }}>{children}</h1>,
   h2: ({ children }) => <h2 style={{ fontSize: 16, fontWeight: 600 }}>{children}</h2>,
   h3: ({ children }) => <h3 style={{ fontSize: 14, fontWeight: 600 }}>{children}</h3>,
   h4: ({ children }) => <h4 style={{ fontSize: 14, fontWeight: 400 }}>{children}</h4>,

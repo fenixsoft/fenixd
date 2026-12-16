@@ -127,6 +127,16 @@
   spec/changes/add-spec-list-mobile-style design.md 偏离声明。（出处：2026-11-07
   用户指令「spec列表页面中，表格背后的灰色背景改为白色」；前值出处 2026-11-06
   用户原型批注指定色值 #E3E3E3 + add-spec-list-mobile-style SPEC 定稿）
+- Markdown 渲染共享层（`src/components/markdown-shared.tsx`）：提示词面板、SPEC 文档弹窗、
+  知识页签、质量页签、自省面板与帮助页等全部 Markdown 面共用同一套 components 映射，
+  帮助页只覆盖行为项（mermaid 拦截、标题 id、语义 SVG 内联、页内链接），MUST NOT 覆盖
+  样式项。标题阶 h1 28 / h2 16 / h3 14 / h4–h6 14（全部阶内；原 h1 24 为阶外值，归阶）；
+  段落与列表 14/1.9；围栏代码块底 `#f6f8fa`（深档取 theme.ts 常量）13/1.6；表格通宽灰
+  细线。**行内代码 chip 字色取链接色**（`useDshPalette().link`，底 `rgba(135,131,120,.15)`
+  中性双档、等宽 `CODE_CHIP_FONT`、0.9em、圆角 4）——本条是「蓝只留给链接、输入焦点、
+  info 语义」条款的登记例外：行内代码与链接同属引用性片段，需要与正文的唯一强调色区分。
+  （出处：2026-12-16 用户裁决「当前共享层代码字色挺好的，写进 DESIGN.md；H1 应当是
+  24→28」；落地 SPEC rewrite-help-docs-for-users 验收后的渲染同源修正）
 
 ## 例外域（特别法，逐域小节）
 
