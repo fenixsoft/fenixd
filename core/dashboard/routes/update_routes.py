@@ -58,7 +58,7 @@ class H18UpdateRoutesMixin:
                 "enabled": enabled,
             })
             return
-        self._json({"checked": True, **st,
+        self._json({**st, "checked": True,
                     "apply_stale": self._apply_running_stale(
                         self._apply_segment(st)),
                     "progress": self._read_download_progress(
