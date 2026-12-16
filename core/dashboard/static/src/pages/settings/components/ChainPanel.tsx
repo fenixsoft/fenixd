@@ -30,6 +30,17 @@ const STATUS_REFRESH_MS = 30_000;
 // blacklist 表单数组字段走 Form.List 的空态守卫值
 const EMPTY_BLACKLIST: string[] = [];
 
+// YAML 手编可能写入数字等非字符串条目，原样回填/提交时 sig.trim() 会抛
+// TypeError 被 collect 的 catch 吞成「校验失败」误导提示——统一过滤非法
+// 元素并归一为去空白的字符串（code-review item 8b0511acb2dd）
+function normalizeBlacklistEntries(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return EMPTY_BLACKLIST;
+  return raw
+    .filter((sig): sig is string | number => typeof sig === 'string' || typeof sig === 'number')
+    .map((sig) => String(sig).trim())
+    .filter(Boolean);
+}
+
 // 四键表单映射单源（config 取值 ?? 缺省）：initialValues 与回填 effect 共用
 // （ArbiterPanel 同款范式，避免两份映射漏改一处导致初值与回填值分叉）
 function buildChainFormValues(cfg: ConfigData['chain'] | undefined) {
@@ -37,7 +48,7 @@ function buildChainFormValues(cfg: ConfigData['chain'] | undefined) {
     admin_attempts: cfg?.admin_attempts ?? CHAIN_DEFAULTS.admin_attempts,
     arbiter_rulings: cfg?.arbiter_rulings ?? CHAIN_DEFAULTS.arbiter_rulings,
     reset_window_days: cfg?.reset_window_days ?? CHAIN_DEFAULTS.reset_window_days,
-    blacklist: Array.isArray(cfg?.blacklist) ? cfg.blacklist : EMPTY_BLACKLIST,
+    blacklist: normalizeBlacklistEntries(cfg?.blacklist),
   };
 }
 
@@ -88,13 +99,7 @@ const ChainPanel = forwardRef<SettingsSectionHandle, ChainPanelProps>(
               // 提交路径 trim），带空白的片段原样落值会与告警签名精确比对
               // 永远失配——提交前规范化：去首尾空白 + 去空串 + 去重
               // （code-review bcd06dd27a19）
-              blacklist: Array.from(
-                new Set(
-                  (values.blacklist ?? EMPTY_BLACKLIST)
-                    .map((sig: string) => sig.trim())
-                    .filter(Boolean),
-                ),
-              ),
+              blacklist: Array.from(new Set(normalizeBlacklistEntries(values.blacklist))),
             },
           };
         } catch {
