@@ -33,7 +33,7 @@
   kind: modify
 - path: core/dashboard/static/src/utils/specTitle.ts
   kind: new
-- path: core/dashboard/static/src/utils/specTitle.test.ts
+- path: core/dashboard/static/tests/specTitle.test.mjs
   kind: new
 - path: core/dashboard/static/src/pages/projects/list.tsx
   kind: modify
@@ -93,7 +93,7 @@
 - [x] 4.1 新增 `core/dashboard/static/src/utils/specTitle.ts`：`pickSpecTitle(fields, name, locale)`（英文界面取 `title_en || title`，中文界面取 `title || title_en`，两者皆空返回空串）、`specTitleSearchText(fields)` 拼接两种标题；`isEnglishLocale` 复用 `utils/projectDescription.ts` 的实现。
 - [x] 4.2 `pages/projects/list.tsx` 桌面表格与移动卡片两处、`pages/projects/detail.tsx` 一处改用 `pickSpecTitle`，返回空串时不渲染副标题行（主行已显示 spec name）。
 - [x] 4.3 列表页名称搜索的匹配文本改为 `spec + specTitleSearchText`，使另一语言标题也能命中。
-- [x] 4.4 新增 `core/dashboard/static/src/utils/specTitle.test.ts`：英文界面取英标题、英文缺失回退中文、中文界面取中标题、双缺失返回空串、搜索文本含两种标题。
+- [x] 4.4 新增 `core/dashboard/static/tests/specTitle.test.mjs`：英文界面取英标题、英文缺失回退中文、中文界面取中标题、双缺失返回空串、搜索文本含两种标题。
 
 ## 5. 产出侧与 lint
 
