@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：fenixd 的版本升级、配置与数据迁移、破坏性变更应对与回退分别怎么做。初装流程见仓库 `docs/install.md`（部署手册）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
+本篇给出 fenixd 版本升级、配置与数据迁移、破坏性变更应对与回退各自的操作序列。初装流程见仓库 `docs/install.md`（部署手册）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
 
 ## 升级路径速查
 
@@ -27,14 +27,14 @@ Dashboard 配置页「自动更新」页签展示当前/远端版本与最近检
 
 点击后框架执行以下编排（进度落 `status.json` 的 `apply` 段，审计落 `audits.jsonl`）：
 
-1. 下载 Release 制品 + sha256 强校验 → 解压到框架同级 staging → 按制品完整性清单断言；
-2. 存在在飞 run 时拒绝执行（等 run 完成再试）；
-3. 停全部服务化进程（各项目 daemon unit + dashboard unit）；
-4. 旧框架目录保留为同级 `fenixd.old-<时间戳>` 回滚副本；
-5. staging 原位就位（**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链全部继续有效）；
+1. 下载 Release 制品 + sha256 强校验 → 解压到框架同级 staging → 按制品完整性清单断言。
+2. 存在在飞 run 时拒绝执行（等 run 完成再试）。
+3. 停全部服务化进程（各项目 daemon unit + dashboard unit）。
+4. 旧框架目录保留为同级 `fenixd.old-<时间戳>` 回滚副本。
+5. staging 原位就位（**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链全部继续有效）。
 6. 按逆序拉起全部服务。
 
-dsh-plugins 同步更新：新版解压到旧插件目录同级，各 CLI 可管理 profile 中指向旧目录的 fenix 插件自动重注册（非 fenix 插件零触碰）。
+dsh-plugins 也会同步更新。新版解压到旧插件目录同级，各 CLI 可管理 profile 中指向旧目录的 fenix 插件自动重注册（非 fenix 插件零触碰）。
 
 ### CLI 用法（无 Dashboard 的部署）
 
@@ -51,7 +51,7 @@ python3 bin/fenix_update.py status   # 查看状态摘要（--json 输出完整�
 cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装（幂等）
 ```
 
-源码形态不参与自动更新；升级前建议确认工作区干净（有本地改动先提交或暂存），升级后重启项目 daemon 与 dashboard 生效。
+源码形态不参与自动更新。升级前建议确认工作区干净（有本地改动先提交或暂存），升级后重启项目 daemon 与 dashboard 生效。
 
 ## 数据与配置迁移
 

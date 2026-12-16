@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：每个 `/fenix-*` 命令该在什么时候用、怎么触发、产出什么，`bin/` 下各辅助脚本分别做什么，以及 daemon 的托管态三态怎么理解。Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本：前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。
+本页逐个说明 `/fenix-*` 命令的适用场景、触发方式与产出，列出 `bin/` 下各辅助脚本的用途，并解释 daemon 托管态的含义。Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本：前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。
 
 ## /fenix-* 命令
 
@@ -63,7 +63,7 @@ SPEC 走完全生命周期后使用。命令把 `spec/changes/<name>/` 目录移
 | 脚本 | 用途 |
 |------|------|
 | `fenix_dashboard.py` | Dashboard 统一入口（--serve Web / --tui 终端 / --add-project 注册） |
-| `fenix_spec.py` | 原生 SPEC 生成 CLI（提供 new change/status/instructions/lint 子命令，输出 JSON，供 fenix-new 调用；`lint --change <name>` 对草稿目录执行全量晋升 lint 预检——五项单源与引擎晋升同一实现，JSON 输出违规清单、有违规退出码 1） |
+| `fenix_spec.py` | 原生 SPEC 生成 CLI（提供 new change/status/instructions/lint 子命令，输出 JSON，供 fenix-new 调用；`lint --change <name>` 对草稿目录执行全量晋升 lint 预检：五项单源与引擎晋升同一实现，JSON 输出违规清单、有违规退出码 1） |
 | `fenix_process.py` | 查看指定 SPEC 的详细进展 |
 | `fenix_session.py` | 查询项目运行状态与 systemd unit 名（`running`/`path`/`unit`；`name` 子命令不支持，调用会得到改用 systemd unit 名的指引） |
 | `migrate_to_systemd.py` | tmux 承载存量部署 → systemd unit 一次性搬迁编排（缺省 dry-run 预演，`--execute` 真切换为人工步骤） |
@@ -93,9 +93,7 @@ supervisor 不是 daemon；supervisor 检测 `.fenix/restart_request` 后 SIGTER
 自动拉起，承担唯一的重启职责。停止语义为「写 `.fenix/stop` + SIGTERM daemon → supervisor
 收口退出」；unit 已安装时走 `systemctl stop --no-block` +
 ≤30s 轮询 + 快照补杀收口。看现场：`journalctl -u <unit>`（supervisor 日志另见
-`.fenix/logs/supervisor.log`）。
-
-daemon 运行状态分三态：
+`.fenix/logs/supervisor.log`）。daemon 运行状态分三态：
 
 | 托管态 | 判定 | 含义 |
 |--------|------|------|

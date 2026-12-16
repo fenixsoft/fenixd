@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：哪些配置键可调、每个键的默认值/范围/生效方式是什么、两级配置如何合并热更新，以及模板值与代码缺省有哪些差异。Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效；本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
+本章说明哪些配置键可调、每个键的默认值/范围/生效方式是什么、两级配置如何合并热更新，以及模板值与代码缺省有哪些差异。Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效；本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
 
 ## 常用键速查
 
@@ -47,7 +47,7 @@
 **SPEC 双语标题写入规则**（`.spec.yaml`，由 /fenix-new 立项时生成）：
 
 - `title`：项目 locale 语言的展示标题，**必填**（晋升 lint 硬门，缺失打回 drafted）；
-- `title_en`：英文展示标题，可选——缺失时晋升只记一条告警、不拦截（存量 SPEC 的英文标题由框架批量回填）。
+- `title_en`：英文展示标题，可选；缺失时晋升只记一条告警、不拦截（存量 SPEC 的英文标题由框架批量回填）。
 
 长度纪律（中文 5-25 字、英文 5-80 字符）只约束生成侧；读侧与 API 容错透传。Dashboard 按界面语言选择展示标题并回退另一语言（见 [Dashboard 操作手册](../guides/08-dashboard.md#spec-标题按界面语言选择)）。
 
@@ -58,7 +58,7 @@
 | poll_interval_minutes | 30 | 分钟 | 热更新 |
 | daily_report_time | `"09:00"` | HH:MM | **死键**：全仓无读点，每日报告当前未挂调度（键保留占位，配置不生效） |
 
-`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)；调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
+`poll_interval_minutes` 是**兜底**全量扫描的间隔（正常唤醒靠 2 秒的文件监听器），它的取值理由与「盲区」见[调度节拍](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)。调小它主要影响恢复动作的副作用放大半径，而非扫描成本（实测中位 26.7 ms）。
 
 ### agents
 
@@ -268,20 +268,25 @@ agents:
 
 `verify.*` 与 `.fenix/verify.yaml` 的分工需要特别说明。`verify.*` 是 config.yaml 的命名空间，存放机器本地的运行时开关，不入库，随 config.yaml 热更新；而 `.fenix/verify.yaml` 是项目验证契约（prepare/serve/ready），随仓库提交、手工编辑，Dashboard 不会改写这个文件。deps_mode 也可以在 verify.yaml 顶层按项目声明 `deps_mode:`，优先于 config。
 
-`impl_code_review_timeout_sec` / `_concurrency` / `_effort`：
-- **`impl_code_review_timeout_sec`**：ocr LLM 单请求超时（秒，含等待响应头），写入 run 级 `ocrcfg/.opencodereview/config.json` 的 `custom_providers.fenix-impl.timeout_sec`，**确定性生效**。不配置时 ocr 走其内置 300s 默认；实测 8 路并发 + 300s 单请求超时会撞穿首字节等待导致大面积文件级 timeout（`duration_to_headers_ms` 恰 300000）。缺省 600 秒。
-- **`impl_code_review_concurrency`**：ocr 并发子任务上限（`--concurrency`），由框架在审查车道启动时**直接注入命令行**、确定性生效。实测 8 路并发同时打同一 provider 网关会把首字节延迟放大到撞穿超时线，2 路对大 diff 又明显喂不饱，缺省取 4。
-- **`impl_code_review_effort`**：ocr 审查力度预设（`--effort`），同样经车道命令注入确定性生效。`low` 更快更省但 recall 偏低（ocr precision 优先的刻意取舍）；`medium` 为 ocr 官方默认；`high` 深度审查。缺省 `low`，与 ocr 内置 `medium` 不同。
+`impl_code_review_timeout_sec` / `_concurrency` / `_effort` 的补充语义：
 
-三键的缺省取值（600/4/low）均比 ocr 官方默认值（300s/8/medium）更保守，宁慢勿废：超时更长避免大面积 timeout；并发更低避免网关排队；力度更轻以速度换覆盖，用户可随时上调。
+| 键 | 语义 |
+|----|------|
+| `impl_code_review_timeout_sec` | ocr LLM 单请求超时（秒，含等待响应头），写入 run 级 `ocrcfg/.opencodereview/config.json` 的 `custom_providers.fenix-impl.timeout_sec`，**确定性生效**。不配置时 ocr 走其内置 300s 默认；实测 8 路并发 + 300s 单请求超时会撞穿首字节等待导致大面积文件级 timeout（`duration_to_headers_ms` 恰 300000）。缺省 600 秒 |
+| `impl_code_review_concurrency` | ocr 并发子任务上限（`--concurrency`），由框架在审查车道启动时**直接注入命令行**、确定性生效。实测 8 路并发同时打同一 provider 网关会把首字节延迟放大到撞穿超时线，2 路对大 diff 又明显喂不饱，缺省取 4 |
+| `impl_code_review_effort` | ocr 审查力度预设（`--effort`），同样经车道命令注入确定性生效。`low` 更快更省但 recall 偏低（ocr precision 优先的刻意取舍）；`medium` 为 ocr 官方默认；`high` 深度审查。缺省 `low`，与 ocr 内置 `medium` 不同 |
+
+上述缺省取值（600/4/low）均比 ocr 官方默认值（300s/8/medium）更保守，宁慢勿废。超时更长避免大面积 timeout；并发更低避免网关排队；力度更轻以速度换覆盖，用户可随时上调。
 
 另有三键：
 
-- **`repo_code_review_concurrency`**（缺省 2；账户级 429 风暴防线，一键两用的 `ocr scan --concurrency` 缺省并行度同步为 2）：全仓审查（手动全库 / 手动当期 / 周期档）的并行审查度，一个键同时注入提示词侧子代理并发与请求侧节流。
-- **`impl_code_review_mode`**（缺省 `gate`）：实现收尾审查的 join 裁决双档：`gate` 为 join 时存在非 rejected findings 即走 bug-found 打回修复轮；`advisory` 把 findings 一律入 code-review 台账、不打回。
-- **`impl_code_review_lane_timeout_sec`**（缺省 2400）：实现收尾触发的并行审查车道整体超时（秒）。
+| 键 | 缺省 | 语义 |
+|----|------|------|
+| `repo_code_review_concurrency` | 2 | 账户级 429 风暴防线，一键两用的 `ocr scan --concurrency` 缺省并行度同步为 2。全仓审查（手动全库 / 手动当期 / 周期档）的并行审查度，一个键同时注入提示词侧子代理并发与请求侧节流 |
+| `impl_code_review_mode` | `gate` | 实现收尾审查的 join 裁决双档：`gate` 为 join 时存在非 rejected findings 即走 bug-found 打回修复轮；`advisory` 把 findings 一律入 code-review 台账、不打回 |
+| `impl_code_review_lane_timeout_sec` | 2400 | 实现收尾触发的并行审查车道整体超时（秒） |
 
-`verify.planner_max_concurrent`（设置页「并行」页签）：`0`（缺省）不节流；配置正整数后跨 verify 管线的 planner 出题并发按该上限收敛（与 `agents.max_concurrent` 正交，后者管的是全部 run 的进程并发）。
+`verify.planner_max_concurrent` 控制跨 verify 管线的 planner 出题并发，设置页「并行」页签可调。`0`（缺省）不节流；配置正整数后按该上限收敛（与 `agents.max_concurrent` 正交，后者管的是全部 run 的进程并发）。
 
 其中 `repo_code_review_concurrency` 与 `impl_code_review_mode` 已纳入设置页「质量」页签、`planner_max_concurrent` 在「并行」页签（节流开关 + 上限，0=不节流）；仅 `impl_code_review_lane_timeout_sec` 仍为 YAML-only。
 
@@ -479,15 +484,20 @@ admin:
 - 批内零有效修复（产物行全 `skipped` 或分支无提交）不合回、不核销，防「空跑白洗 resolved」。
 - `code-fix` agent 模型链复用 code-review 的 LLM 配置：`agents.models.code-fix` → `agents.models.code-review` → `agents.models.self-review` → `agents.models.administrator` → 默认网关（缺省即与 code-review 同源，显式配 `code-fix` 可独立覆盖）。
 - 进度落 `.fenix/code-review/fix-progress.json`，项目页「代码审查」分面经 `GET /api/code-review/fix-progress` 呈现「已处理 done/total 条」进度条。
-- **批内并行**：同批条目 ≤ 4 个并行修复，单写者落盘分片（`out-<run_id>-b<N>.jsonl`），协议为纯提示词约束（`core/code_fix.py`）。
-- **WIP defer 台账**：批修复完成但撞上主树 WIP 重叠无法 merge-back 时，条目登记 `.fenix/code-review/fix-deferred.json`（worktree / branch / tip_sha / item_ids / fixed_ids / defer_count / first_deferred_at / last_overlap 八字段）；双门预算：defer 累计 90 分钟（`DEFER_BUDGET_SECONDS`）或 6 次（`DEFER_RETRY_MAX`）先到为准，超限一次性告警转人工。defer 是**零预算语义**：不入失败档案、不烧 fail_count。
-- **占用者协调**：defer 期间订阅占用分支的在飞 run 终态（subscriber=`code-fix-defer:<branch>`），占用者收工即自动重试 merge-back；无主 WIP 按 `admin.mergeback_wip_orphan_grace_minutes`（缺省 30 分钟）宽限后升级 major 告警。
-- **选批 WIP 预检**：选批时预检候选条目路径与主树未提交改动（WIP）的重叠，重叠条目本批跳过，不派注定失败的批（`_wip_overlap_at_select`）。
-- **批失败自愈**：批失败登记 `.fenix/code-review/fix-failed.json` 的 fail_count 预算，达 3 次（`FAIL_RETRY_MAX`）一次性告警转人工；墓碑跨链续增（同条目换链不清零），新链自动释放预算内的旧记录。
-- **salvage 兜底**：修复代码已提交但收尾流程异常时，自动提交兜底（`_salvage_commit`）保全已完成修复，不整批蒸发。
-- **LLM 拒绝出口**：code-fix 判定条目不值得修时可按固定理由拒绝：仅 `false_positive` / `not_worth_fixing` 两种理由（`IGNORE_ELIGIBLE_SKIP_REASONS` 白名单）会把条目置 `ignored` 终态；其他拒绝理由不核销条目。
-- **手动整链授权**：项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记，手动触发的链不受周期开关约束，按一次完整链执行（fenixd 主循环消费请求信号）。
-- **回归一键转台账**：测试回归分面「自动修复回归问题」把异常用例按 `regression-` 前缀转 code-fix 台账（category: regression-failure / error / long-test / timeout；超时条目锚定 `verify.yaml` 的 regression 配置），复发指纹自动重开（reopen）。
+
+链路内的其余机制：
+
+| 机制 | 说明 |
+|------|------|
+| 批内并行 | 同批条目 ≤ 4 个并行修复，单写者落盘分片（`out-<run_id>-b<N>.jsonl`），协议为纯提示词约束（`core/code_fix.py`） |
+| WIP defer 台账 | 批修复完成但撞上主树 WIP 重叠无法 merge-back 时，条目登记 `.fenix/code-review/fix-deferred.json`（worktree / branch / tip_sha / item_ids / fixed_ids / defer_count / first_deferred_at / last_overlap 八字段）；双门预算：defer 累计 90 分钟（`DEFER_BUDGET_SECONDS`）或 6 次（`DEFER_RETRY_MAX`）先到为准，超限一次性告警转人工。defer 是**零预算语义**：不入失败档案、不烧 fail_count |
+| 占用者协调 | defer 期间订阅占用分支的在飞 run 终态（subscriber=`code-fix-defer:<branch>`），占用者收工即自动重试 merge-back；无主 WIP 按 `admin.mergeback_wip_orphan_grace_minutes`（缺省 30 分钟）宽限后升级 major 告警 |
+| 选批 WIP 预检 | 选批时预检候选条目路径与主树未提交改动（WIP）的重叠，重叠条目本批跳过，不派注定失败的批（`_wip_overlap_at_select`） |
+| 批失败自愈 | 批失败登记 `.fenix/code-review/fix-failed.json` 的 fail_count 预算，达 3 次（`FAIL_RETRY_MAX`）一次性告警转人工；墓碑跨链续增（同条目换链不清零），新链自动释放预算内的旧记录 |
+| salvage 兜底 | 修复代码已提交但收尾流程异常时，自动提交兜底（`_salvage_commit`）保全已完成修复，不整批蒸发 |
+| LLM 拒绝出口 | code-fix 判定条目不值得修时可按固定理由拒绝：仅 `false_positive` / `not_worth_fixing` 两种理由（`IGNORE_ELIGIBLE_SKIP_REASONS` 白名单）会把条目置 `ignored` 终态；其他拒绝理由不核销条目 |
+| 手动整链授权 | 项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记，手动触发的链不受周期开关约束，按一次完整链执行（fenixd 主循环消费请求信号） |
+| 回归一键转台账 | 测试回归分面「自动修复回归问题」把异常用例按 `regression-` 前缀转 code-fix 台账（category: regression-failure / error / long-test / timeout；超时条目锚定 `verify.yaml` 的 regression 配置），复发指纹自动重开（reopen） |
 
 ### admin.regression（周期性全量回归）
 

@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：状态、记录、日志与产物分别存在哪里，STATE.md 字段各是什么含义，以及遇到问题时该去查哪个文件。本章给出 Fenix 项目的完整文件地图，以及一张「出问题去哪查」的对照表。
+本章给出 Fenix 项目的完整文件地图：状态、记录、日志与产物分别存在哪里，STATE.md 每个字段的含义，以及一张「出问题去哪查」的对照表。
 
 > **本篇管什么**：状态与数据**存在哪**：目录布局、STATE.md 字段、SPEC 产物、运行记录、告警与待办等文件的路径与用途。
 > **本篇不管什么**：日志的**内容语义、格式、轮转与归档**。某份日志谁在写、记什么格式、怎么读，见[日志体系](11-logs.md)。
@@ -142,7 +142,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 | `drafts/<id>/` | 暂存 SPEC 草稿（proposal.md / design.md / tasks.md / specs/\<capability\>/spec.md / .spec.yaml）。接受后整目录移出交由 `spec/changes/<evo-*>/`（提交并注册 STATE），拒绝时整目录删除；`draft_failed` 的草稿在 lint 未通过时即被删除 |
 | `out-<run_id>.json` | 分析 run 的契约产物（`items[]` 含判定与草稿文本），框架读取落地后即删除（与 `self_review_out-*.json` 同处理） |
 
-已接受条目的草稿会**移出暂存区**交给 `spec/changes/`（SPEC 名统一 `evo-` 前缀），草稿暂存区只保留未决定条目；`spec/changes/` 下已注册的 `evo-*` SPEC 走既有流水线（见[生命周期](../getting-started/03-lifecycle.md)），不再与 `.fenix/evolution/` 关联。
+已接受条目的草稿会**移出暂存区**交给 `spec/changes/`（SPEC 名统一 `evo-` 前缀）。草稿暂存区只保留未决定条目；`spec/changes/` 下已注册的 `evo-*` SPEC 走既有流水线（见[生命周期](../getting-started/03-lifecycle.md)），不再与 `.fenix/evolution/` 关联。
 
 ## .fenix/spec-review/ 评审运行产物
 

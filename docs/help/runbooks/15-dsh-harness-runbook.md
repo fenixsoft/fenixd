@@ -2,9 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：怎样把 agent 执行通道从 `claude` 切换到 `dsh`（DeepSeek 官方 CLI）以及如何回切，遇到故障如何处置，真实验收怎么执行与判读报告。适配层架构背景见 ADR-271（`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`）。
-
-相关组件：
+本手册覆盖 agent 执行通道从 `claude` 切换到 `dsh`（DeepSeek 官方 CLI）与回切的操作步骤、故障处置，以及真实验收的执行与报告判读。适配层架构背景见 ADR-271（`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`）。相关组件：
 
 | 组件 | 交付 |
 |---|---|

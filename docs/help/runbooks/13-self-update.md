@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：自动更新状态字段怎么读、常见失败原因如何处置、私库凭证怎么前置，以及更新中断处于半换装态时怎样人工恢复。工作方式与 CLI 用法见
+本篇说明自动更新状态字段怎么读、常见失败原因如何处置、私库凭证怎么前置，以及更新中断处于半换装态时怎样人工恢复。工作方式与 CLI 用法见
 [升级与迁移](19-upgrade-migration.md)（帮助中心总索引见[帮助目录](../README.md)）；
 配置键见[配置参考](../reference/09-config.md) 的 `update` 段。
 
@@ -20,16 +20,13 @@
 
 `status.json` 字段速查（`bin/fenix_update.py status --json` 可直接输出）：
 
-- `framework` / `plugins`：各自 `local_version`（本地）、`remote_version`（远端 latest）、
-  `form`（`artifact`=制品形态 / `source`=源码形态 / `unknown`）、`update_available`
-  （可更新判定；语义化数值比较，`v0.1.10 > v0.1.7`）；
-- `last_check_at` / `last_success_at`：最近一次尝试 / 最近一次全部成功的时刻（UTC）；
-- `last_error`：最近失败原因（成功时为 null）；
-- `failure_count` / `next_check_after`：连续失败计数与退避到期时刻（**退避窗内手动
-  检查不受限**，仅 daemon 周期检查被推迟）；
-- `apply`：应用编排段，含 `phase`（`queued` 受理 / `running` 执行中 / `success` /
-  `failed`）、`stages`（阶段序列：下载→校验→staging→stop→swap→start→cleanup）、
-  `failed_stage` + `error`（失败定位）、`rollback`（是否已回滚）。
+| 字段 | 含义 |
+|------|------|
+| `framework` / `plugins` | 各自 `local_version`（本地）、`remote_version`（远端 latest）、`form`（`artifact`=制品形态 / `source`=源码形态 / `unknown`）、`update_available`（可更新判定；语义化数值比较，`v0.1.10 > v0.1.7`） |
+| `last_check_at` / `last_success_at` | 最近一次尝试 / 最近一次全部成功的时刻（UTC） |
+| `last_error` | 最近失败原因（成功时为 null） |
+| `failure_count` / `next_check_after` | 连续失败计数与退避到期时刻（**退避窗内手动检查不受限**，仅 daemon 周期检查被推迟） |
+| `apply` | 应用编排段，含 `phase`（`queued` 受理 / `running` 执行中 / `success` / `failed`）、`stages`（阶段序列：下载→校验→staging→stop→swap→start→cleanup）、`failed_stage` + `error`（失败定位）、`rollback`（是否已回滚） |
 
 ## 常见失败原因与处置
 
@@ -158,10 +155,10 @@ update:
 | ghproxy.net | `https://ghproxy.net/https://github.com` | 小文件 7.4s 正常；大文件 180s 仅 5.3MB（约 30KB/s），仅作备用 |
 | ghproxy.homeboyc.cn / github.akams.cn / gh.llkk.cc / kkgithub.com / bgithub.xyz | — | 403 / 404 / 超时，不可用 |
 
-注意三点：镜像只加速制品下载，API 检查（api.github.com）仍直连；镜像站属社区
+镜像有几条边界要清楚。它只加速制品下载，API 检查（api.github.com）仍直连；镜像站属社区
 公益服务，随时可能停服（gh-proxy.com 已停服），失效时在设置页
 改选「GitHub official」（或把 `update.mirror` 设为空串）即回直连，注意键
-缺失与空串语义不同（键缺失=缺省镜像）；镜像同时伺服制品与 sha256 文件
+缺失与空串语义不同（键缺失=缺省镜像）。镜像同时伺服制品与 sha256 文件
 （校验同源），对镜像本身不构成完整性防篡改，对供应链有要求时优先自建代理
 或走可信出口。
 
@@ -192,30 +189,16 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 卡死后自动派生一个全权运维 agent（dsh headless，danger-full-access），
 注入自包含修复任务书，由它接管完成这次更新。
 
-- **触发面**：①编排 failed 收口点（编排进程还活着能派生的场景）；②dashboard
-  常驻扫描线程（15 分钟一轮，覆盖编排被杀/status 卡死/dashboard 被 NSSM
-  重启后的补扫）。
-- **触发条件**：apply=failed 且本地仍落后远端；或 running/queued 停滞超
-  1 小时无推进。本地已是最新（用户手工解过）不触发。
-- **防风暴**：同一事故 6 小时内不重复派生；24 小时最多 3 次；apply 成功
-  即清零计数。状态在 `~/.fenix/update/rescue-state.json`。
-- **任务书内容**（`~/.fenix/update/rescue-task-<时间戳>.md`）：取证 → 写
-  `.fenix/stop` 旗标停游离服务树（无提权）→ 父目录 cwd 直调编排入口完成
-  换装 → 删旗标自动拉起 daemon → `nssm start fenix-dashboard`（会弹 UAC，
-  **需要用户在场批准**）→ desktop-rebind → 清理 → 终验。全程日志在
-  `rescue-<时间戳>.log`，结果摘要写 `rescue-result.md`。
-- **服务收编**：停/起面同时枚举 NSSM `fenixd-*` 项目服务（含未注册进
-  registry 的项目）一并停起，旧根被僵尸服务树锁住导致换装失败的场景
-  由编排自身治本。
-- **关闭方式**：配置 `update.enabled: false`（设置页自动检查开关）同时
-  停用自动检查与救援派生；环境变量 `FENIX_RESCUE_DISABLE=1` 可单独关
-  救援（测试/受控环境）。dsh CLI 未安装时救援降级为「任务书落盘」，可
-  按任务书人工执行。
+- **触发面**：①编排 failed 收口点（编排进程还活着能派生的场景）；②dashboard 常驻扫描线程（15 分钟一轮，覆盖编排被杀/status 卡死/dashboard 被 NSSM 重启后的补扫）。
+- **触发条件**：apply=failed 且本地仍落后远端；或 running/queued 停滞超 1 小时无推进。本地已是最新（用户手工解过）不触发。
+- **防风暴**：同一事故 6 小时内不重复派生；24 小时最多 3 次；apply 成功即清零计数。状态在 `~/.fenix/update/rescue-state.json`。
+- **任务书内容**（`~/.fenix/update/rescue-task-<时间戳>.md`）：取证 → 写 `.fenix/stop` 旗标停游离服务树（无提权）→ 父目录 cwd 直调编排入口完成换装 → 删旗标自动拉起 daemon → `nssm start fenix-dashboard`（会弹 UAC，**需要用户在场批准**）→ desktop-rebind → 清理 → 终验。全程日志在 `rescue-<时间戳>.log`，结果摘要写 `rescue-result.md`。
+- **服务收编**：停/起面同时枚举 NSSM `fenixd-*` 项目服务（含未注册进 registry 的项目）一并停起，旧根被僵尸服务树锁住导致换装失败的场景由编排自身治本。
+- **关闭方式**：配置 `update.enabled: false`（设置页自动检查开关）同时停用自动检查与救援派生；环境变量 `FENIX_RESCUE_DISABLE=1` 可单独关救援（测试/受控环境）。dsh CLI 未安装时救援降级为「任务书落盘」，可按任务书人工执行。
 
 ## 相关文档
 
-- [升级与迁移](19-upgrade-migration.md) — 工作方式、CLI、版本门（完整部署手册见仓库 `docs/install.md`） — 工作方式、CLI、版本门、desktop 半步、回滚
-- [升级与迁移](19-upgrade-migration.md) — 升级动作序列、数据迁移原则与手动回退步骤
+- [升级与迁移](19-upgrade-migration.md) — 工作方式、CLI、版本门、desktop 半步、回滚与数据迁移原则（完整部署手册见仓库 `docs/install.md`）
 - [帮助目录](../README.md) — 帮助中心总索引
 - [配置参考 update 段](../reference/09-config.md#update自动更新) — 三键配置
 - [日志体系](../reference/11-logs.md) — daemon 日志与结构化事件（编排异常的服务端留痕）

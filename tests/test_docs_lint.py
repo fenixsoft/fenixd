@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.docs_lint import REPO_ROOT, run_lint
+from scripts.docs_lint import REPO_ROOT, run_lint, check_style
 from scripts.gen_llms_txt import collect_docs, generate, parse_readme_descriptions
 
 # ── 真实库零违规（full-suite 门 + D6 基线）─────────────────────────────
@@ -368,3 +368,46 @@ def test_link_check_rejects_escape_root_and_missing_repo_md(lint_env):
     v = run_lint(repo_root=root, docs_dir=docs)
     assert any("README.md" in x and "outside.md" in x for x in v), v
     assert any("README.md" in x and "missing.md" in x for x in v), v
+
+
+# ── 第⑦项 文风（S1–S9，2026-12-16 用户裁决去 AI 味回潮守卫）────────────────
+
+def test_style_s1_s2_s3_line_rules():
+    content = (
+        "# 篇\n\n读完这篇，你能判断路线。\n\n"
+        "当 SPEC 到达 done——也就是验证通过——时。\n\n"
+        "什么时候你会用到：…\n\n对用户意味着什么：…\n\n问题是 x 所以 y。\n\n"
+        "```\n# 注释 —— 代码块内也判\n```\n"
+    )
+    v = check_style("getting-started/01-guide.md", content)
+    # S1 逐行报：正文一行（含两个破折号）+ 代码块一行 = 2
+    assert sum("S1" in x for x in v) == 2, v
+    assert any("S2" in x and ":3 " in x for x in v), v
+    assert sum("S3" in x for x in v) == 3, v  # 什么时候你会用到 / 对用户意味着什么 / 问题是…所以
+
+
+def test_style_s4_boldlead_limit():
+    six = "# 篇\n\n" + "\n".join(f"- **项{i}**：说明。" for i in range(1, 7)) + "\n"
+    v = check_style("guides/01-guide.md", six)
+    assert any("S4" in x and "6 条" in x for x in v), v
+    five = "# 篇\n\n" + "\n".join(f"- **项{i}**：说明。" for i in range(1, 6)) + "\n"
+    assert not any("S4" in x for x in check_style("guides/01-guide.md", five))
+
+
+def test_style_s5_s8_density_min_chars_and_exempt():
+    short = "# 篇\n\n" + "甲：乙（丙）。" * 10 + "\n"  # 高密度但 < 300 字：不判
+    assert not any(f" S{s}" in x for x in check_style("getting-started/01-guide.md", short) for s in (5, 6, 7, 8))
+    dense = "# 篇\n\n" + ("冒号：标签（括注）。一类、二类、三类。" * 60) + "\n"
+    assert not any(f" S{s}" in x for s in (5, 6, 7, 8) for x in check_style("reference/01-guide.md", dense))  # 查阅面豁免
+    v = check_style("getting-started/01-guide.md", dense)
+    for s in (5, 6, 7, 8):
+        assert any(f" S{s} " in x for x in v), (s, v)
+
+
+def test_style_s9_consecutive_one_sentence_paragraphs():
+    body = "# 篇\n\n第一段只有一句。\n\n第二段也只有一句。\n\n第三段还是只有一句。\n\n第四段有两句。第四段确实有两句。\n"
+    v = check_style("guides/01-guide.md", body)
+    assert any("S9" in x and "3 段" in x for x in v), v
+    ok = "# 篇\n\n第一段只有一句。\n\n第二段也只有一句。\n\n第三段有两句。第三段确实有两句。\n"
+    assert not any("S9" in x for x in check_style("guides/01-guide.md", ok))
+

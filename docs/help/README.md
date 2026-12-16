@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇，你能判断自己手上的这类需求该走哪条路，并找到对应的帮助文档入口。本文档集写给使用 Fenix 框架进行开发的用户：你不必了解框架内部实现，只需要知道提需求、看进度、做审批、排故障时该看哪篇、该做什么。本文档集的示例贯穿使用团队书签墙这个虚构应用：一个内网页，成员提交链接、标题和标签，列表按标签筛选，重复链接会被拒绝。
+本页是帮助中心的入口：先按手头需求的类型选出路线，再从阅读路径或完整目录进入具体文档。本文档集写给使用 Fenix 框架进行开发的用户，不要求你了解框架内部实现；无论是提需求、看进度，还是做审批、排故障，只需要知道该看哪篇、该做什么，下面都有对应入口。本文档集的示例贯穿使用团队书签墙这个虚构应用：成员在内网页上提交链接、标题和标签，列表按标签筛选，重复链接会被拒绝。
 
 ## 路线选择
 
@@ -23,20 +23,20 @@
 
 **新用户入门**（约 30 分钟建立完整心智模型）：
 
-1. [快速安装](getting-started/22-install-quick.md) — 装好环境并用 `/fenix-status` 验证；
-2. [快速概览](getting-started/01-quick-start.md) — 两条命令跑通从初始化到交付的端到端流程；
-3. [第一个真实 SPEC](getting-started/23-first-spec-tutorial.md) — 用团队书签墙走完一遍完整教程；
-4. [工作原理](getting-started/02-concepts.md) — 闭环四步、模式选择、你做的决定与术语；
-5. [生命周期与状态机](getting-started/03-lifecycle.md) — 看清 11 个状态与合法转移，知道 SPEC 卡在哪一步意味着什么；
+1. [快速安装](getting-started/22-install-quick.md) — 装好环境并用 `/fenix-status` 验证。
+2. [快速概览](getting-started/01-quick-start.md) — 2 条命令跑通从初始化到交付的端到端流程。
+3. [第一个真实 SPEC](getting-started/23-first-spec-tutorial.md) — 用团队书签墙走完一遍完整教程。
+4. [工作原理](getting-started/02-concepts.md) — 闭环流程、模式选择与术语，以及你做的决定。
+5. [生命周期与状态机](getting-started/03-lifecycle.md) — 看清 11 个状态与合法转移，知道 SPEC 停在某个状态时意味着什么。
 6. [为什么这样设计](getting-started/24-why-fenix-works-this-way.md) — 每条设计选择背后的理由。
 
 **运维排查**（从现象直接定位根因）：
 
-1. [故障排查](runbooks/12-faq.md) — 按现象查根因与处置；
-2. [日志体系](reference/11-logs.md) / [文件与数据地图](reference/10-artifacts.md) — 确定该看哪份日志、哪个状态文件；
-3. [生命周期与状态机](getting-started/03-lifecycle.md) — 对照状态判断卡在哪一步、怎么恢复；
-4. [治理与保障](guides/07-governance-safeguards.md) — 判断是哪条机制在拦截、背后阈值是多少；
-5. [配置参考](reference/09-config.md) — 找到要调的键与默认值；
+1. [故障排查](runbooks/12-faq.md) — 按现象查根因与处置。
+2. [日志体系](reference/11-logs.md) / [文件与数据地图](reference/10-artifacts.md) — 确定该看哪份日志、哪个状态文件。
+3. [生命周期与状态机](getting-started/03-lifecycle.md) — 对照状态机判断卡在哪一环、怎么恢复。
+4. [治理与保障](guides/07-governance-safeguards.md) — 判断是哪条机制在拦截、背后阈值是多少。
+5. [配置参考](reference/09-config.md) — 找到要调的键与默认值。
 6. [问题反馈与支持](runbooks/27-get-help.md) — 自查后仍解决不了时，按清单附信息求助。
 
 ## 目录
@@ -50,14 +50,14 @@
 | 03 | [生命周期与状态机](getting-started/03-lifecycle.md) | 11 个状态各自意味着什么、合法转移、冻结与取消保持 |
 | 22 | [快速安装](getting-started/22-install-quick.md) | Linux 与 Windows 两条快速安装路径与验证门 |
 | 23 | [第一个真实 SPEC](getting-started/23-first-spec-tutorial.md) | 用团队书签墙走完第一个 SPEC 的完整教程 |
-| 24 | [为什么这样设计](getting-started/24-why-fenix-works-this-way.md) | 每条设计选择背后的「问题是…所以…」理由 |
+| 24 | [为什么这样设计](getting-started/24-why-fenix-works-this-way.md) | 每条设计选择所针对的问题与背后的理由 |
 | 25 | [Agent 角色一览](getting-started/25-meet-the-agents.md) | 按执行、评审、守护、进化四组认识每类 Agent |
 
 ### 场景（scenarios）
 
 | # | 文档 | 一句话简介 |
 |---|------|-----------|
-| 30 | [小改动](scenarios/30-make-a-small-change.md) | 什么时候不需要 SPEC，什么时候走 fast-track |
+| 30 | [小改动](scenarios/30-make-a-small-change.md) | 哪些小改动不需要 SPEC、哪些该走 fast-track |
 | 31 | [从对话出发](scenarios/31-build-from-a-conversation.md) | 把一段讨论变成 `/fenix-new` 的输入并在澄清阶段作答 |
 | 32 | [原型转产品](scenarios/32-turn-a-prototype-into-a-product.md) | 出原型、批注迭代与批准后用原型约束实现 |
 | 33 | [接入存量代码库](scenarios/33-onboard-an-existing-codebase.md) | `/fenix-setup` 前准备什么，以及从零写 verify.yaml |

@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：Dashboard Web 服务（127.0.0.1:8787）的全部 HTTP 端点路径、方法、关键参数与响应码是什么，以及与命令行通道的边界如何划分。本篇是 Dashboard HTTP API 全量清单，与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应；CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
+本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP API 全量清单，逐端点列出路径、方法、关键参数与响应码，并说明它与命令行通道的边界；清单与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
 
 ## 通用约定
 

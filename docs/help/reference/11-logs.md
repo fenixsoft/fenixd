@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：各类日志与账本文件由谁写入、记录什么格式、如何轮转与归档，以及排查问题时该读哪一份。Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。
+本篇说明各类日志与账本文件由谁写入、记录什么格式、如何轮转与归档，以及排查问题时该读哪一份。Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。
 
 > **本篇管什么**：日志与账本的**内容语义**：谁在写、记什么格式、如何轮转与归档、怎么读。
 > **本篇不管什么**：文件与数据**放在哪**的完整目录地图，以及 STATE.md 字段、SPEC 产物结构等非日志文件。这些见[文件与数据地图](10-artifacts.md)。
@@ -20,42 +20,45 @@
 | 子系统台账 | `.fenix/<子系统>/` | JSONL 台账 / 快照 JSON | code-review/items.jsonl、regression/last-run.json |
 | 信号与状态文件 | `.fenix/` 顶层 | 一次性文件，消费即删 | scheduling_kick/、daemon_started |
 
-最后一类**不是日志**（无历史可查，消费即删），仅作区分说明；各类日志的「写入方式与可靠性」在[文末速览表](#写入方式与可靠性速览)汇总。
+最后一类**不是日志**（无历史可查，消费即删），仅作区分说明。各类日志的「写入方式与可靠性」在[文末速览表](#写入方式与可靠性速览)汇总。
 
 ## 守护进程日志
 
 ### fenixd.log — 全框架唯一结构化运行日志
 
-- **轮转**：单文件 10MB，保留 5 个历史（`fenixd.log.1` … `fenixd.log.5`），由 `core/logger.py` 的 RotatingFileHandler 管理。
-- **格式**：每行一个 JSON 对象：
+| 项 | 说明 |
+|---|---|
+| 轮转 | 单文件 10MB，保留 5 个历史（`fenixd.log.1` … `fenixd.log.5`），由 `core/logger.py` 的 RotatingFileHandler 管理 |
+| 格式 | 每行一个 JSON 对象，示例与字段见下 |
+| 写入者 | daemon 内所有组件经统一 Logger 落盘；dashboard 服务器进程不共享 Logger 实例，由 `core/dashboard/data/log_index.py` 的 `record_project_event` 按同一格式跨进程追加 |
+| 消费方 | AdminMonitor 规则检测、Dashboard 日志页与时间轴、`/fenix-status`、人工取证 |
+| 偏移索引 | `logs/.idx/fenixd.log.offsets.json` 存 64KB 块首行偏移，Dashboard 读日志尾部分片时免全文件扫描；由 `log_index.py` 全量/增量构建，原子落盘，构建失败静默降级为全扫 |
 
-  ```json
-  {"timestamp": "2026-09-14T09:37:33.594539Z", "level": "INFO", "component": "state_machine", "message": "Transition: evo-judge-rerun-stability blocked → reviewing", "context": {"updates": {"status": "reviewing"}}}
-  ```
+```json
+{"timestamp": "2026-09-14T09:37:33.594539Z", "level": "INFO", "component": "state_machine", "message": "Transition: evo-judge-rerun-stability blocked → reviewing", "context": {"updates": {"status": "reviewing"}}}
+```
 
-  字段：`timestamp`（UTC）、`level`（DEBUG/INFO/WARNING/ERROR）、`component`（写入组件名）、`message`、`context`（可选结构化负载）。
-- **写入者**：daemon 内所有组件经统一 Logger 落盘；dashboard 服务器进程不共享 Logger 实例，由 `core/dashboard/data/log_index.py` 的 `record_project_event` 按同一格式跨进程追加。
-- **两类特殊 message**（被程序消费，不是给人读的普通日志）：
-  - `Transition: <spec> <from> → <to>` — SPEC 状态转移记录。打回类直写不走转移函数时时间轴上没有该行，Dashboard 时间轴按此重建流转节点。
-  - `run metrics: …`（`context.metric_type == "run_metrics"`）— 每次 run 收尾的计量汇总（时长、轮次、token、cost_usd、终态、provider），由 `core/agent_runner/runner.py` 写入。
-- **消费方**：AdminMonitor 规则检测、Dashboard 日志页与时间轴、`/fenix-status`、人工取证。
-- **偏移索引**：`logs/.idx/fenixd.log.offsets.json` 存 64KB 块首行偏移，Dashboard 读日志尾部分片时免全文件扫描；由 `log_index.py` 全量/增量构建，原子落盘，构建失败静默降级为全扫。
+字段：`timestamp`（UTC）、`level`（DEBUG/INFO/WARNING/ERROR）、`component`（写入组件名）、`message`、`context`（可选结构化负载）。其中两类特殊 message 会被程序消费，不是给人读的普通日志：
+
+- `Transition: <spec> <from> → <to>` — SPEC 状态转移记录。打回类直写不走转移函数时时间轴上没有该行，Dashboard 时间轴按此重建流转节点。
+- `run metrics: …`（`context.metric_type == "run_metrics"`）— 每次 run 收尾的计量汇总（时长、轮次、token、cost_usd、终态、provider），由 `core/agent_runner/runner.py` 写入。
 
 ### supervisor.log — 看门狗生命周期
 
-- **格式**：纯文本行（非 JSON）：
+| 项 | 说明 |
+|---|---|
+| 格式 | 纯文本行（非 JSON），示例见下 |
+| 写入者 | `bin/fenixd_supervisor.py` 的 `log()`，文件是唯一 sink；同一次启动重定向还把 daemon 进程的 stdout/stderr 也汇入此文件 |
+| 内容 | supervisor 启动/守护的 daemon 启动、退出码与重启动作、SIGKILL、熔断标记。排障「daemon 为什么重启了」先看这里，再对照 fenixd.log |
+| 轮转 | 无轮转，持续追加 |
 
-  ```
-  2026-08-26T00:54:00.551321+00:00 supervisor: daemon exited (rc=0, restart=auto, alive=86400s)
-  ```
-
-- **写入者**：`bin/fenixd_supervisor.py` 的 `log()`，文件是唯一 sink；同一次启动重定向还把 daemon 进程的 stdout/stderr 也汇入此文件。
-- **内容**：supervisor 启动/守护的 daemon 启动、退出码与重启动作、SIGKILL、熔断标记。排障「daemon 为什么重启了」先看这里，再对照 fenixd.log。
-- **无轮转**，持续追加。
+```
+2026-08-26T00:54:00.551321+00:00 supervisor: daemon exited (rc=0, restart=auto, alive=86400s)
+```
 
 ### 无写入点的残留文件
 
-`dashboard.log`、`dashboard-serve.log`、`stdout.log`、`hook-restart-when-idle.log` 当前**没有任何写入点**，看到它们不要当作活跃日志排查。
+`dashboard.log`、`dashboard-serve.log`、`stdout.log`、`hook-restart-when-idle.log` 当前**没有任何写入点**。看到它们不要当作活跃日志排查。
 
 ## Agent run 记录
 
@@ -103,28 +106,33 @@
 
 ### 写入与保留
 
-- **写入**：统一走 `run_files.py` 的 `append_run_line`，每行独立 `open("a")` + flush，依赖 O_APPEND 原子性，无跨进程锁；运行期间 Dashboard 即可实时轮询该文件画时间轴。
-- **保留**：终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界：SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（该键为死键，配置了也不生效）。
+写入统一走 `run_files.py` 的 `append_run_line`，每行独立 `open("a")` + flush，依赖 O_APPEND 原子性，无跨进程锁；运行期间 Dashboard 即可实时轮询该文件画时间轴。终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界：SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（该键为死键，配置了也不生效）。
 
 ## 审计日志
 
 ### admin_alerts.json — 告警/信号/处置台账
 
-- **形态**：单个 JSON 数组（非 JSONL），整体读-改-写；flock 跨进程排他 + tempfile/rename 原子替换；写回前裁剪到最近 **150 条**（`core/admin_store.py` 的 `MAX_RECORDS`），裁出的最旧记录逐行转入归档旁路文件 `admin_alerts_archive.jsonl`（自身滚动上限 2000 条，再淘汰即永久丢失）；活跃文件损坏时改名 `.corrupt-<时间戳>` 留底并拒绝写入（fail-closed）。
-- **每条字段**：`kind`（`signal` 信号 / `escalation` 升级 / `disposition` 处置）、`id`（12 位十六进制）、`created`、`handled`/`handled_at`、`severity`（critical/major/minor）、`signal_type`、`spec`、`description`、`evidence`（JSON 字符串契约）、`action_taken`、`result`、`recommended_action`。
-- **写入者**：AdminMonitor 各检测器、hook 失败、provider 熔断、stale-code 检测等（经 AdminStore 统一入口）。Dashboard 告警横幅与「运维记录」页的数据源。
+| 项 | 说明 |
+|---|---|
+| 形态 | 单个 JSON 数组（非 JSONL），整体读-改-写；flock 跨进程排他 + tempfile/rename 原子替换；写回前裁剪到最近 **150 条**（`core/admin_store.py` 的 `MAX_RECORDS`），裁出的最旧记录逐行转入归档旁路文件 `admin_alerts_archive.jsonl`（自身滚动上限 2000 条，再淘汰即永久丢失）；活跃文件损坏时改名 `.corrupt-<时间戳>` 留底并拒绝写入（fail-closed） |
+| 每条字段 | `kind`（`signal` 信号 / `escalation` 升级 / `disposition` 处置）、`id`（12 位十六进制）、`created`、`handled`/`handled_at`、`severity`（critical/major/minor）、`signal_type`、`spec`、`description`、`evidence`（JSON 字符串契约）、`action_taken`、`result`、`recommended_action` |
+| 写入者 | AdminMonitor 各检测器、hook 失败、provider 熔断、stale-code 检测等（经 AdminStore 统一入口）。Dashboard 告警横幅与「运维记录」页的数据源 |
 
 ### dispute_audits.jsonl — 自动裁决审计
 
-- **形态**：append-only JSONL + flock；写回前裁剪到最近 **500 条**（`core/admin_store.py` 的 `MAX_AUDIT_RECORDS`，裁掉最旧，并非无限留痕）。
-- **每行字段**：`kind: "dispute-audit"`、`created`、`spec`、`trigger_run_id`、`judge_run_id`、`verdicts`（裁决 JSON 全文，逐产物 element/verdict/reasoning）、`diff`（交付物声明修正前后对照）。
-- **用途**：dispute-judge 自动裁决与声明重定位的完整留痕，人工可复核、可回滚；与人工告警流（admin_alerts.json）刻意隔离。
+| 项 | 说明 |
+|---|---|
+| 形态 | append-only JSONL + flock；写回前裁剪到最近 **500 条**（`core/admin_store.py` 的 `MAX_AUDIT_RECORDS`，裁掉最旧，并非无限留痕） |
+| 每行字段 | `kind: "dispute-audit"`、`created`、`spec`、`trigger_run_id`、`judge_run_id`、`verdicts`（裁决 JSON 全文，逐产物 element/verdict/reasoning）、`diff`（交付物声明修正前后对照） |
+| 用途 | dispute-judge 自动裁决与声明重定位的完整留痕，人工可复核、可回滚；与人工告警流（admin_alerts.json）刻意隔离 |
 
 ### hook_audit.jsonl — hook 执行审计
 
-- **形态**：append-only JSONL + flock，无轮转；Dashboard 读尾部倒序展示。
-- **每行字段**：`ts`、`spec`、`event`、`from_status`、`to_status`、`hook_id`、`action`（webhook/command 等）、`scope`、`status`（success/failure）、`detail`（截断后的错误信息）、`duration_ms`。
-- **用途**：SPEC 状态流转触发的 hook 是否执行、执行成败的唯一凭证。
+| 项 | 说明 |
+|---|---|
+| 形态 | append-only JSONL + flock，无轮转；Dashboard 读尾部倒序展示 |
+| 每行字段 | `ts`、`spec`、`event`、`from_status`、`to_status`、`hook_id`、`action`（webhook/command 等）、`scope`、`status`（success/failure）、`detail`（截断后的错误信息）、`duration_ms` |
+| 用途 | SPEC 状态流转触发的 hook 是否执行、执行成败的唯一凭证 |
 
 ### admin_disposition-<run_id>.json — 处置交接文件
 
@@ -167,7 +175,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### evolution/ — 自进化台账
 
-`items.jsonl`（条目状态机，按 id 幂等更新）、`state.json`（逐项目分析水位）、`drafts/<id>/`（SPEC 草稿暂存），语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物)。
+`items.jsonl` 是条目状态机，按 id 幂等更新；`state.json` 记逐项目分析水位；`drafts/<id>/` 暂存 SPEC 草稿。语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物)。
 
 ### regression/ — 全量回归产物
 

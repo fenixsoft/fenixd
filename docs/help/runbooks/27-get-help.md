@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：遇到问题时先查哪几篇文档、怎么用几条命令把现场信息准备好，以及去哪里提 issue、要附哪些材料。
+本页说明遇到问题后的求助顺序：先查哪几篇文档、用哪些命令把现场信息准备好，以及去哪里提 issue、要附哪些材料。
 
 ## 第一级 查文档
 
@@ -27,13 +27,15 @@
 
 ### 看整体与单个 SPEC 的状态
 
-- **`/fenix-status`**：在 Claude Code 会话中运行，输出一句话总判、各 SPEC 状态与活跃明细、daemon 与告警摘要。先确认 daemon 是否在运行、有没有 `blocked` / 冻结、预算是否接近上限。
-- **`/fenix-process <spec-name>`**：查看指定 SPEC 的详细进展，包含 tasks.md 进度、尝试预算、验证结论、运行历史、成本与时间轴。
-- **Dashboard**：概览页看全局；项目页点进 SPEC 详情页看「运行时间轴」「场景结果」「Bug 列表」「失败截图」「Hook」等页签；运维记录页看告警的证据与处置记录。
+| 入口 | 看什么 |
+|------|--------|
+| `/fenix-status` | 在 Claude Code 会话中运行，输出一句话总判、各 SPEC 状态与活跃明细、daemon 与告警摘要。先确认 daemon 是否在运行、有没有 `blocked` / 冻结、预算是否接近上限 |
+| `/fenix-process <spec-name>` | 查看指定 SPEC 的详细进展，包含 tasks.md 进度、尝试预算、验证结论、运行历史、成本与时间轴 |
+| Dashboard | 概览页看全局；项目页点进 SPEC 详情页看「运行时间轴」「场景结果」「Bug 列表」「失败截图」「Hook」等页签；运维记录页看告警的证据与处置记录 |
 
 ### 直接查看状态文件与日志
 
-以下命令都在项目根目录执行；把 `<spec-name>` 换成你的 SPEC 名，`<run-file>` 换成上一步找到的文件名：
+以下命令都在项目根目录执行；把 `<spec-name>` 换成你的 SPEC 名，`<run-file>` 换成上一步找到的文件名。Windows 环境可以把 `tail -n 100 <文件>` 换成 `Get-Content -Tail 100 <文件>`。
 
 ```bash
 # 1. 查看 STATE.md 中该 SPEC 的整段条目（status / error / frozen / 预算计数等）
@@ -53,8 +55,6 @@ tail -n 100 .fenix/logs/fenixd.log
 tail -n 100 .fenix/logs/supervisor.log
 ```
 
-Windows 环境可以把 `tail -n 100 <文件>` 换成 `Get-Content -Tail 100 <文件>`。
-
 ### 要附上的三类核心信息
 
 | 信息 | 从哪里拿 | 怎么给 |
@@ -69,20 +69,19 @@ Windows 环境可以把 `tail -n 100 <文件>` 换成 `Get-Content -Tail 100 <�
 
 ## 第三级 提交 issue
 
-当文档与自查都无法解释，或者你确认遇到了框架缺陷、文档错误、希望新增功能时，到框架仓库的 GitHub Issues 提交：
+当文档与自查都无法解释，或者你确认遇到了框架缺陷、文档错误、希望新增功能时，到框架仓库的 GitHub Issues 提交。反馈渠道是 [fenixsoft/fenixd Issues](https://github.com/fenixsoft/fenixd/issues)（仓库 `fenixsoft/fenixd`，与仓库根 README 的「贡献」节口径一致）。功能建议同样可以开 issue 说明想法；框架自身的演进也走同一闭环，也可以在框架仓库的会话里直接用 `/fenix-new` 立项。
 
-- **反馈渠道**：[fenixsoft/fenixd Issues](https://github.com/fenixsoft/fenixd/issues)（仓库 `fenixsoft/fenixd`，与仓库根 README 的「贡献」节口径一致）
-- **功能建议**：同样可以开 issue 说明想法；框架自身的演进也走同一闭环，也可以在框架仓库的会话里直接用 `/fenix-new` 立项。
+提交时请按下面的清单写清楚。能附的材料尽量附：
 
-提交时请按下面的清单写清楚，能附的材料尽量附：
-
-- **期望行为**：你期望系统做什么；
-- **实际行为**：实际发生了什么，包括报错文案、告警类型、现象持续时间或复现频率；
-- **SPEC 名**：完整的 `<spec-name>`（如 `fix-login-retry`），以及它是否已归档；
-- **状态**：STATE 里的 `status`、是否 `frozen`、`error` 摘要与当前阶段；
-- **复现步骤**：从哪个命令或 Dashboard 操作开始、按什么顺序操作、在哪一步出错；
-- **已查过的文档与日志**：看过哪些帮助页、运行过哪些自查命令、关键日志或 run 文件路径；
-- 可选环境信息：框架版本（框架根 `VERSION` 或 `/fenix-status` 输出）、操作系统、`agent.harness`（`claude` 或 `dsh`）、模型与 Provider（脱敏后）。
+| 项 | 写什么 |
+|----|--------|
+| 期望行为 | 你期望系统做什么 |
+| 实际行为 | 实际发生了什么，包括报错文案、告警类型、现象持续时间或复现频率 |
+| SPEC 名 | 完整的 `<spec-name>`（如 `fix-login-retry`），以及它是否已归档 |
+| 状态 | STATE 里的 `status`、是否 `frozen`、`error` 摘要与当前阶段 |
+| 复现步骤 | 从哪个命令或 Dashboard 操作开始、按什么顺序操作、在哪一步出错 |
+| 已查过的文档与日志 | 看过哪些帮助页、运行过哪些自查命令、关键日志或 run 文件路径 |
+| 环境信息（可选） | 框架版本（框架根 `VERSION` 或 `/fenix-status` 输出）、操作系统、`agent.harness`（`claude` 或 `dsh`）、模型与 Provider（脱敏后） |
 
 可以直接复制下面的模板：
 
@@ -115,7 +114,7 @@ Windows 环境可以把 `tail -n 100 <文件>` 换成 `Get-Content -Tail 100 <�
 - harness / 模型通道：
 ````
 
-提交前再核对一次：链接与日志片段已脱敏；大文件不要整份上传，给出相对路径与相关尾部即可；文档写错或缺失也同样是 issue，写清文档路径、小节标题与你认为不一致的地方即可。
+提交前再核对一次：链接与日志片段已脱敏；大文件不要整份上传，给出相对路径与相关尾部即可。文档写错或缺失也同样是 issue，写清文档路径、小节标题与你认为不一致的地方即可。
 
 ## 相关文档
 

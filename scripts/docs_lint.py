@@ -171,6 +171,99 @@ READABILITY_RULES: list[tuple[str, str, object]] = [
     ("R5", "源码模块路径", check_r5_source_path),
 ]
 
+# ── 第⑦项「文风」规则（2026-12-16 用户裁决 F1–F9，去 AI 味回潮守卫）──────────
+# 行级规则（S1–S3）逐行报；文档级规则（S4–S9）每篇至多各报一条，附量测值。
+_S2_RE = re.compile(r"读完这篇，你能|读完这篇你能回答")
+_S3_RE = re.compile(r"什么时候你会用到|对用户意味着什么|问题是[^。\n]{0,40}所以")
+_S4_RE = re.compile(r"^[-*]\s+\*\*[^*]+\*\*\s*[：:]")
+_S7_RE = re.compile(r"[一二两三四五六七八九十]+\s*[类件步层种条个道重番]")
+_S8_RE = re.compile(r"[^、\n]{1,12}、[^、\n]{1,12}、[^、\n]{1,12}(?![、])")
+STYLE_DENSITY_EXEMPT = ("reference/", "runbooks/")
+STYLE_DENSITY_FILES_EXEMPT = {"CHANGELOG.md"}
+STYLE_LIMITS = {"S5": ("全角冒号", 8.0), "S6": ("全角括号", 6.0), "S7": ("数字前缀名词", 1.5), "S8": ("三项并列", 2.0)}
+STYLE_BOLDLEAD_MAX = 5
+STYLE_ONESENT_RUN = 3
+
+
+def is_style_density_exempt(rel: str) -> bool:
+    """S5–S8 密度豁免面：查阅面（reference/、runbooks/）与根级 CHANGELOG.md。"""
+    rel = rel.replace("\\", "/")
+    return rel.startswith(STYLE_DENSITY_EXEMPT) or rel in STYLE_DENSITY_FILES_EXEMPT
+
+
+def _style_prose_paragraphs(content: str) -> list[tuple[int, str]]:
+    """从（非代码块）行流中切出正文段落 [(起始行号, 段落文本)]：剔除标题、表格行、
+    列表/引用行；密度与单句段落判定都以此为基。"""
+    lines = list(_iter_prose_lines(content))
+    paras: list[tuple[int, str]] = []
+    cur: list[str] = []
+    start = 0
+    def flush():
+        nonlocal cur
+        if cur:
+            paras.append((start, "\n".join(cur)))
+        cur = []
+    for lineno, bare in lines:
+        if not bare or bare.startswith(("#", "|", "-", "*", ">", "+")) or bare[:2].rstrip(".").isdigit() and bare[2:3] == " ":
+            flush()
+            continue
+        if not cur:
+            start = lineno
+        cur.append(bare)
+    flush()
+    return paras
+
+
+def _count_sentences(text: str) -> int:
+    return len([s for s in re.split(r"[。！？]", text) if len(s.strip()) >= 2])
+
+
+def check_style(rel: str, content: str) -> list[str]:
+    """第⑦项文风：S1 破折号 / S2 公式化开头 / S3 模板句式（行级，含代码块）；
+    S4 粗体前导列表 ≤5；S5–S8 密度（千字，查阅面豁免）；S9 连续单句段落 ≥3。"""
+    out: list[str] = []
+    for lineno, raw in enumerate(content.split("\n"), start=1):
+        if "——" in raw:
+            out.append(f"{rel}:{lineno} 文风 S1 破折号：全角「——」改逗号/句号/括号/冒号")
+        if _S2_RE.search(raw):
+            out.append(f"{rel}:{lineno} 文风 S2 公式化开头：删「读完这篇，你能…」句式")
+        for hit in _S3_RE.findall(raw):
+            out.append(f"{rel}:{lineno} 文风 S3 模板句式：{hit[:24]}")
+    prose = list(_iter_prose_lines(content))
+    bold = [(n, b) for n, b in prose if _S4_RE.match(b)]
+    if len(bold) > STYLE_BOLDLEAD_MAX:
+        out.append(f"{rel}:{bold[STYLE_BOLDLEAD_MAX][0]} 文风 S4 粗体前导列表：{len(bold)} 条 > {STYLE_BOLDLEAD_MAX}，改表格或自然段")
+    paras = _style_prose_paragraphs(content)
+    # 密度基数与文风指标脚本同口径：非代码块行剔标题与表格行，保留列表/引用行与行内代码
+    body = "\n".join(b for _, b in prose if not b.startswith(("#", "|")))
+    chars = len(re.sub(r"\s", "", body)) or 1
+    k = chars / 1000
+    # 密度对极短文档无统计意义（测试夹具、索引页）：正文 < 300 字不判 S5–S8
+    if not is_style_density_exempt(rel) and chars >= 300:
+        counts = {
+            "S5": len(re.findall("：", body)) / k,
+            "S6": len(re.findall("（", body)) / k,
+            "S7": len(_S7_RE.findall(body)) / k,
+            "S8": len(_S8_RE.findall(body)) / k,
+        }
+        for sid, (name, lim) in STYLE_LIMITS.items():
+            if counts[sid] > lim:
+                out.append(f"{rel}:1 文风 {sid} {name}：{counts[sid]:.1f}/千字 > {lim}（{int(chars)} 字）")
+    run = best = run_start = 0
+    best_start = 0
+    for lineno, ptext in paras:
+        if _count_sentences(ptext) <= 1:
+            run += 1
+            if run == 1:
+                run_start = lineno
+            if run > best:
+                best, best_start = run, run_start
+        else:
+            run = 0
+    if best >= STYLE_ONESENT_RUN:
+        out.append(f"{rel}:{best_start} 文风 S9 连续单句段落：{best} 段（阈值 {STYLE_ONESENT_RUN}），合并为多句段落")
+    return out
+
 
 def github_slug(text: str) -> str:
     """GitHub 风格 slug：小写化、去标点（保留 Unicode 字母/数字/空格/连字符/
@@ -400,6 +493,10 @@ def run_lint(
                     violations.append(
                         f"{rel}:{lineno} 可读性 {rule_id} {rule_name}：{hit}"
                     )
+
+    # 检查 7：文风（S1–S9，2026-12-16 用户裁决去 AI 味回潮守卫）
+    for f, content in texts.items():
+        violations.extend(check_style(_rel(docs, f), content))
 
     # 检查 5：知识页 ↔ 代码符号存在性（只查存在性，design D5）
     if knowledge.is_dir():

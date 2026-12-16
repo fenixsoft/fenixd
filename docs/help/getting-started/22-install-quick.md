@@ -2,25 +2,25 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇，你能用最少的命令在一台 Linux 或 Windows 机器上装好 Fenix，并确认 `/fenix-status` 可以正常输出状态总览。dsh 通道、daemon 服务化细节与代理配置不在快速路径里，文末会指向完整部署手册。
+本文给出 Linux 与 Windows 上的最短安装路径，每步只保留必要命令，末尾用 `/fenix-status` 验证安装。dsh 通道、daemon 服务化细节与代理配置不在快速路径里，步骤 4 会指向完整部署手册。
 
 ## 前置条件
 
-- 准备 Python 3.10+、Git、Node.js 24+（pnpm 10+ 可用 `corepack enable && corepack prepare pnpm@latest --activate` 启用）与 Claude Code CLI（`npm install -g @anthropic-ai/claude-code`）。
-- 准备并进入一个项目目录（下文以 `myproj` 为例）。
-- Linux 需要可用的 systemd user session；Windows 需要先把 NSSM 放进 PATH（`winget install -e --id NSSM.NSSM`）。
+- 准备 Python 3.10+、Git 与 Node.js 24+，并安装 Claude Code CLI，命令是 `npm install -g @anthropic-ai/claude-code`；pnpm 10+ 可用 `corepack enable && corepack prepare pnpm@latest --activate` 启用。
+- 准备并进入项目目录，下文以 `myproj` 为例。
+- Linux 需要可用的 systemd user session；Windows 需要先用 `winget install -e --id NSSM.NSSM` 把 NSSM 装进 PATH。
 
 ## 安装步骤
 
 ### 1. 下载最新发布包
 
-Linux：
+Linux 在终端执行下面这条命令。
 
 ```bash
 V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4) && curl -fL -o "fenixd-${V}.tar.gz" "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz" || curl -fL -o "fenixd-${V}.tar.gz" "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
 ```
 
-Windows（在同一 PowerShell 会话里继续；镜像不可达时去掉地址中的 `https://ghfast.top/` 重试）：
+Windows 在同一 PowerShell 会话里继续执行下面这条命令。镜像不可达时，把地址里的 `https://ghfast.top/` 去掉再重试。
 
 ```powershell
 $V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name; curl.exe -L --fail -o "fenixd-$V.zip" "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
@@ -28,13 +28,13 @@ $V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/
 
 ### 2. 解压并运行安装器
 
-Linux：
+Linux 在终端执行下面这条命令。
 
 ```bash
 mkdir -p ~/fenixd && tar -xzf "fenixd-${V}.tar.gz" -C ~/fenixd && (cd ~/fenixd/fenixd-* && bash install.sh)
 ```
 
-Windows：
+Windows 在 PowerShell 里执行下面这条命令。
 
 ```powershell
 Expand-Archive "fenixd-$V.zip" -DestinationPath "$env:USERPROFILE\fenixd"; Set-Location (Get-ChildItem "$env:USERPROFILE\fenixd" -Directory -Filter 'fenixd-*').FullName; powershell -ExecutionPolicy Bypass -File install.ps1
@@ -44,13 +44,13 @@ Expand-Archive "fenixd-$V.zip" -DestinationPath "$env:USERPROFILE\fenixd"; Set-L
 
 ### 3. 生成项目骨架
 
-Linux：
+Linux 在终端执行下面这条命令。
 
 ```bash
 cd ~/myproj && fenix-init . --name myproj --type web
 ```
 
-Windows（在项目目录里执行）：
+Windows 在项目目录里执行下面这条命令。
 
 ```powershell
 fenix-init . --name myproj --type web
@@ -58,17 +58,17 @@ fenix-init . --name myproj --type web
 
 ### 4. 启动框架
 
-在项目目录打开 Claude Code，在对话框里输入（`/fenix-*` 是 Claude Code 的斜杠命令，不是终端命令）：
+在项目目录打开 Claude Code，在对话框里输入下面这条命令。`/fenix-*` 是 Claude Code 的斜杠命令，不是终端命令。
 
 ```text
 /fenix-setup
 ```
 
-它会补齐 `.fenix/` 配置并启动 daemon。若你还需要 dsh 通道、daemon 服务化（systemd / NSSM）、代理与镜像或发布包校验细节，完整步骤在仓库根目录的部署手册 `docs/install.md`（该手册面向代部署的 agent 与运维，不在帮助中心内）。
+它会补齐 `.fenix/` 配置并启动 daemon。若你还需要 dsh 通道、daemon 服务化（systemd 或 NSSM 承载）、代理与镜像或发布包校验细节，完整步骤在仓库根目录的部署手册 `docs/install.md`，该手册面向代部署的 agent 与运维，不在帮助中心内。
 
 ## 验证门
 
-在项目目录的 Claude Code 里执行：
+在项目目录的 Claude Code 里执行下面这条命令。
 
 ```text
 /fenix-status

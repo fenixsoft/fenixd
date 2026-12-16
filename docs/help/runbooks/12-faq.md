@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-读完这篇你能回答：遇到常见故障现象时，可能的原因是什么、该怎么处置，以及相关细节在哪篇文档。本章按「现象 → 根因 → 处置」整理 Fenix 常见问题，每条都来自真实运行中可能遇到的场景，并在结尾交叉链接到对应的专题篇。
+本章按「现象 → 根因 → 处置」整理 Fenix 常见故障，覆盖可能的原因、处置方法，以及细节所在的专题篇。每条都来自真实运行中可能遇到的场景，结尾交叉链接到对应文档。
 
 ## 1. SPEC 停在 ready 不派发
 
@@ -12,7 +12,7 @@
 
 **处置**：先用 `/fenix-status` 与 Dashboard 概览页确认 daemon 健康；再查 Dashboard 详情里的实现尝试预算使用情况与 STATE.md 中该 spec 的 `error`。若确认是预算耗尽，人工评估后调整 `agents.impl_run_budget`（约 30 秒热更新）并 reset spec。
 
-相关：[调度与治理规则](../guides/07-governance-safeguards.md#三类预算)、[生命周期与状态机](../getting-started/03-lifecycle.md#blocked阻塞)
+**相关**：[调度与治理规则](../guides/07-governance-safeguards.md#三类预算)、[生命周期与状态机](../getting-started/03-lifecycle.md#blocked阻塞)
 
 ## 2. SPEC 在 ready 与 implementing 之间反复打回
 
@@ -38,7 +38,7 @@
 
 **处置**：按提示清理 git 状态（stash / 分支冲突），手动解决冲突后 reset spec 重新 merge；同时查 `merge_streak` 告警（critical 级）的证据。
 
-相关：[调度与治理规则](../guides/07-governance-safeguards.md#merge-修复通道与熔断)
+**相关**：[调度与治理规则](../guides/07-governance-safeguards.md#merge-修复通道与熔断)
 
 ## 5. 验证反复失败且修复无效
 
@@ -48,7 +48,7 @@
 
 **处置**：先排除伪失败：构建失败/应用不可达不会判 bug-found，确认不是环境问题再继续；然后看失败截图 `.fenix/verify-progress/<spec>/screenshots/` 与 report.json 的 assertion message 定位根因。修复循环有三轮熔断，若触发了 `family_explosion`（fix 族谱超限）则转人工；同时人工审视 verify.yaml 契约（BASE_URL 铁律是否正常注入）。
 
-相关：[验证体系](../guides/05-verification.md)、[文件与数据地图](../reference/10-artifacts.md)
+**相关**：[验证体系](../guides/05-verification.md)、[文件与数据地图](../reference/10-artifacts.md)
 
 ## 6. 升级告警反复弹出
 
@@ -64,7 +64,7 @@
 
 **根因**：daemon 由 supervisor 托管（`fenixd_supervisor.py`），异常退出会被自动拉起；重启后 `implementing`/`testing` 回退 ready。
 
-**处置**：查 daemon 日志 `.fenix/logs/fenixd.log` 尾部确认崩溃原因；必要时 `/fenix-setup` 重建环境，或用 `/fenix-dashboard` 跨项目统一管理。需要说明的是，重启恢复是设计行为（[03 生命周期](../getting-started/03-lifecycle.md#daemon-重启中断恢复)），不是数据丢失。
+**处置**：查 daemon 日志 `.fenix/logs/fenixd.log` 尾部确认崩溃原因；必要时 `/fenix-setup` 重建环境，或用 `/fenix-dashboard` 跨项目统一管理。重启恢复是设计行为（[03 生命周期](../getting-started/03-lifecycle.md#daemon-重启中断恢复)），不是数据丢失。
 
 ## 8. restart_request 永不生效（项目显示未托管）
 
@@ -74,7 +74,7 @@
 
 **处置**：经 Dashboard 项目卡片「更多」→「安装托管」一键执行「停止裸 daemon → 经 supervisor 启动」；或重新运行 `/fenix-setup`。安装托管后 supervisor 启动即会看到并消费残留的 restart_request，daemon 换上新代码，restart_failed 告警也可关闭。
 
-相关：[调度与治理规则](../guides/07-governance-safeguards.md#重启协议)、[Dashboard 操作手册](../guides/08-dashboard.md#托管态徽标与安装托管)
+**相关**：[调度与治理规则](../guides/07-governance-safeguards.md#重启协议)、[Dashboard 操作手册](../guides/08-dashboard.md#托管态徽标与安装托管)
 
 ## 9. 人工接管 SPEC
 
@@ -82,7 +82,7 @@
 
 **处置**：冻结用 Dashboard SPEC 行「冻结」（CLI 无冻结/解冻命令，Dashboard 是两者唯一入口），SPEC 进入 blocked + frozen 标记，自动链全部剥离；处理完后在 Dashboard 用「解冻」恢复原状态。若只想让 Administrator 诊断一次，用 SPEC 行「呼叫 Admin」，它会写 admin_invoke_request.json，daemon 下一轮拾取后唤起。
 
-相关：[生命周期与状态机](../getting-started/03-lifecycle.md#冻结与解冻)、[Dashboard 操作手册](../guides/08-dashboard.md)
+**相关**：[生命周期与状态机](../getting-started/03-lifecycle.md#冻结与解冻)、[Dashboard 操作手册](../guides/08-dashboard.md)
 
 ## 10. 配置修改未生效
 
@@ -122,7 +122,7 @@
 
 **处置**：模型链定义在**运行时** `.fenix/config.yaml` 的 `agents.models`（模板只有注释示例，不含活动链）。人工删除被拒条目（daemon 无需重启，每次派发都重新解析链）：多角色共享同一条目时每个引用处都要摘；摘后核对各链剩余条目 ≥3（不足时先补入其它可用组合再摘）。随后清除 spec 的 `error` 字段触发重派，并在 `.fenix/todo.md` 登记摘除跟进提醒，避免数周后链纵深缩水无人知晓。摘除条目的恢复条件（全部满足才加回）：provider 侧确认支持该模型名 + 手工探针调用成功无 `unrecognized_model` + 加回后首个 run 不再出现该 WARNING；模型名变更（升级到新版本名）不算「同一模型恢复」，按新条目重新探针。
 
-相关：[配置参考](../reference/09-config.md#agents)
+**相关**：[配置参考](../reference/09-config.md#agents)
 
 ## 15. 吞吐与排水调优
 
@@ -134,7 +134,7 @@
 
 **规划性重启把在飞 run 直接杀了 / 排水为 0**：restart（`.fenix/restart_request` 触发）的排水窗口由 `agents.run_drain_max_seconds` 管（代码缺省 60 秒），且须 ≤ `admin.shutdown_drain_seconds`（shutdown>0 时；两者均显式配置且违反时配置加载直接报错）。restart 流程：停新派发 → 向每个在飞 run 广播一次 checkpoint 旗标（促使实现侧尽快落盘收尾）→ 等至多排水窗口 → 超窗 run 强杀并保全分支续做（排水集合还覆盖 ocr 等登记车道进程）。排水起止可在 daemon 日志的 planned restart / Drain finished 记录中查看；若日志提示排水窗口为 0s，说明 `run_drain_max_seconds` 被显式置 0，属配置误置（在飞工作将不经排水直接终止），调回正值即可。若项目配置了 `admin.shutdown_drain_seconds: 0`，人工调为正值即可先行恢复排水。
 
-相关：[配置参考](../reference/09-config.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
+**相关**：[配置参考](../reference/09-config.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
 
 ## 16. code-fix 不派批或周期审查 run 挂起
 
@@ -144,7 +144,7 @@
 
 **处置**：审查 run 疑似僵死时，admin monitor 看门狗按「产物 mtime（含分片）+ 进程 CPU 时间」双判据判定：任一有进展即重置计时，双停持续 `admin.review_stall_minutes`（缺省 30，正整数）自动取消该 run，run 收尾后既有急救落账路径自动把滞留 findings 转正入台账，`review_stall_watchdog` 告警留痕；人工取消同样触发急救落账。看门狗误杀代价 = 急救落账后下轮重审（upsert 按指纹幂等，已完整落盘的产物不丢），项目页「代码审查」分面手动再触发一次即可；判别误杀对照告警 evidence 里的 mtime/cpu_seconds 与实际值，读数与事实不符先怀疑巡检粒度再调大阈值。阈值权衡：调小（如 15）僵死收走更快，但慢 IO/长网络等待的正常 run 误杀率上升；调大（如 60）接近零误杀，占道上界随之放大。
 
-相关：[日志体系](../reference/11-logs.md)
+**相关**：[日志体系](../reference/11-logs.md)
 
 ## 相关文档
 
