@@ -35,11 +35,14 @@ const ALIASES: Record<string, string> = {
 /** 从 hast `properties.className`（字符串或字符串数组）里取 language-xxx 并归一。
  *  返回注册语言 id；无 language 类名、显式纯文本或未知语言返回 null（调用方渲染纯文本 pre）。 */
 export function languageFromCodeClassName(className: unknown): string | null {
-  const list = Array.isArray(className)
-    ? className
-    : typeof className === 'string'
-      ? className.split(/\s+/)
-      : [];
+  let list: unknown[];
+  if (Array.isArray(className)) {
+    list = className;
+  } else if (typeof className === 'string') {
+    list = className.split(/\s+/);
+  } else {
+    list = [];
+  }
   for (const raw of list) {
     if (typeof raw !== 'string' || !raw.startsWith('language-')) continue;
     const name = raw.slice('language-'.length).toLowerCase();
