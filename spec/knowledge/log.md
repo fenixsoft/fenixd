@@ -350,3 +350,4 @@
 ## [2026-12-16 16:44 UTC+8] fold | dashboard-project-spec-tab-title.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-en；spe
 ## [2026-12-16 16:49 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-
 ## [2026-12-16 16:53 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18n-zh-en；spec/k
+## [2026-12-16 16:57 UTC+8] fold | orphan-spec-superseded-by-head-abandon-path.md 折叠失败滞留：spec/knowledge/domains/dashboard-frontend/locale-i18n.md: sources 指向不存在的目录: spec/changes/add-framework-i18
