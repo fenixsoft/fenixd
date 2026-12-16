@@ -673,7 +673,7 @@ def rewrite_response(content_type: str, body: bytes, headers,
 
 def build_wrapper_html(project: str, session: str, target: str,
                        sub_path: str, round_no: int | None,
-                       entry_query: str = "") -> str:
+                       entry_query: str = "", lang: str = "zh") -> str:
     """顶层 wrapper 页：顶栏（目标/轮次/重载）+ iframe 嵌代理页。
 
     批注器活在 iframe 内（页面同源注入的前提）；wrapper 只承载稳定入口：
@@ -688,13 +688,20 @@ def build_wrapper_html(project: str, session: str, target: str,
     if round_no and int(round_no) > 0:
         frame_src += ("&" if entry_query else "?") + "proto_round=" \
             + str(int(round_no))
+    # wrapper 语言（?lang=en|zh，缺省 zh）：顶栏文案 + <html lang>，并把 lang 透传到
+    # iframe src，让代理页内的批注器跟随（annotator 读 ?lang > <html lang>）
+    lang = "en" if str(lang).lower().startswith("en") else "zh"
+    frame_src += ("&" if "?" in frame_src else "?") + "lang=" + lang
     display_target = target + ("/" + sub_path.lstrip("/") if sub_path else "/")
     title = "fenix-ui-debug · " + session
     round_txt = str(int(round_no)) if round_no and int(round_no) > 0 else "1"
+    round_label = "Round " if lang == "en" else "轮次 "
+    reload_label = "Reload" if lang == "en" else "重载"
+    html_lang = "en" if lang == "en" else "zh-CN"
     import html as _html
 
     return (
-        '<!doctype html>\n<html lang="zh-CN">\n<head>\n'
+        '<!doctype html>\n<html lang="' + html_lang + '">\n<head>\n'
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         "<title>" + _html.escape(title) + "</title>\n"
@@ -714,8 +721,8 @@ def build_wrapper_html(project: str, session: str, target: str,
         "</style>\n</head>\n<body>\n"
         '<div id="fdb-bar"><strong>fenix-ui-debug</strong>'
         '<span id="fdb-target">' + _html.escape(display_target) + "</span>"
-        '<span id="fdb-round">轮次 ' + _html.escape(round_txt) + "</span>"
-        '<button id="fdb-reload" type="button">重载</button></div>\n'
+        '<span id="fdb-round">' + round_label + _html.escape(round_txt) + "</span>"
+        '<button id="fdb-reload" type="button">' + reload_label + '</button></div>\n'
         '<iframe id="fdb-frame" src="' + _html.escape(frame_src, quote=True)
         + '"></iframe>\n'
         "<script>\n"

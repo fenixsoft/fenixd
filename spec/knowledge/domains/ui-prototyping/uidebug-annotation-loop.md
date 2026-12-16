@@ -65,6 +65,8 @@ fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注�
 - antd v6 已无 `.ant-modal-content`（Modal 语义键改名 `container`），按旧类名落选择器或断言会落空。
 - Chromium 中 `element.blur()`（焦点落到 body）不派发 blur / focusout 事件，不能用 blur 验证 focus trap 是否生效；验证焦点迁移要把焦点移到另一个可聚焦元素再断言。
 
+- wrapper 语言（2026-12-16）：wrapper 地址接受 `?lang=en|zh`（缺省 zh），控制顶栏「轮次/重载」文案与 `<html lang>`，并把 `lang` 透传到 iframe src 让代理页内的批注器跟随（`core/dashboard/uidebug_proxy.py` build_wrapper_html 的 lang 参数、`static_routes.py` 解析）。
+
 ## 代码锚点
 
 - 路由面与批注三通道：core/dashboard/routes/static_routes.py（wrapper/代理/资产派发、feedback GET/POST/DELETE、守卫 `_uidebug_feedback_dir`）

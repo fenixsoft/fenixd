@@ -59,6 +59,8 @@
 
 - 原型页控制台的 vendor DEV 构建警告为非缺陷信号：react DEV 构建（vendor 缓存/CDN 加载）对 createElement 多位置 children 写法恒发一条「数组 key」警告，已入库旧版原型同款、生产构建不含 DEV React 无此噪音——排查页面代码前先与旧版原型控制台对照，勿据该警告返工。
 
+- 面板语言（2026-12-16）：批注器面板文案按 `?lang=en|zh` > 页面 `<html lang>` > `navigator.language` 选 zh/en，中文源文为键、英文缺失回落中文（`skills/fenix-prototype/assets/annotator.js` 的 `EN` 表与 `t()`）；帮助文档截图用英文面板（`<html lang="en">` 的原型），中文页面仍显示中文面板。
+
 ## 代码锚点
 
 - 主实现：`core/dashboard/routes/static_routes.py`（`_serve_prototype` 静态伺服，挂 `core/dashboard/routes/base.py` `_handle_inner` 的 `/proto/` 分支、SPA fallback 之前；`_api_proto_feedback` 批注落盘，经 `base.py` `_API_POST_ROUTES` regex 条目路由）

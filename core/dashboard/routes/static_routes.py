@@ -515,9 +515,10 @@ class H10StaticRoutesMixin:
         project_path, cfg = ctx
         query_raw = urllib.parse.urlsplit(self.path).query
         round_no = self._uidebug_round(query_raw)
+        m_lang = re.search(r"(?:^|&)lang=(en|zh)(?:&|$)", query_raw)
         html = uidebug_proxy.build_wrapper_html(
             project_name, session, cfg["target"], cfg.get("entry", ""), round_no,
-            cfg.get("entry_query", ""))
+            cfg.get("entry_query", ""), lang=m_lang.group(1) if m_lang else "zh")
         body = html.encode("utf-8")
         self._mark_response_started()
         self.send_response(200)

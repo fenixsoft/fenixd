@@ -58,6 +58,60 @@
   "use strict";
 
   if (window.__fenixPrototypeAnnotator) return; // 防重复注入
+
+  // ── 面板语言（i18n）：?lang=en|zh > <html lang> > navigator.language；缺省中文。
+  // 字串表以中文源文为键，英文缺失时回落中文（新增字串只需补 EN 表）。
+  var LANG = (function () {
+    var q = new URLSearchParams(location.search).get("lang");
+    if (q) return q.toLowerCase().indexOf("en") === 0 ? "en" : "zh";
+    var l = (document.documentElement.lang || navigator.language || "zh").toLowerCase();
+    return l.indexOf("en") === 0 ? "en" : "zh";
+  })();
+  var EN = {
+    "原型批注": "Prototype feedback", "界面调试批注": "Page feedback",
+    "浏览模式": "Browse mode", "批注模式": "Annotate mode",
+    "点选页面中的区块开始批注（当前：未选择）": "Click a block on the page to start annotating (nothing selected yet)",
+    "输入意见，如：表格这里要加筛选": "Type your feedback, e.g. add a filter above this table",
+    "提交批注": "Submit feedback", "更新批注": "Update feedback", "取消编辑": "Cancel editing",
+    "导出 JSON（服务器不可达时）": "Export JSON (when the server is unreachable)",
+    "已提交意见（可编辑/删除）": "Submitted feedback (editable / deletable)", "已提交意见": "Submitted feedback",
+    "暂无批注。点选区块 → 输入意见 → 提交。": "No feedback yet. Click a block → type your note → submit.",
+    "(无锚)": "(no anchor)", "编辑": "Edit", "删除": "Delete",
+    " · 轮次": " · round ", " · 已编辑": " · edited",
+    "列表加载超时（8 秒无响应）。": "Loading the list timed out (no response in 8 s).",
+    "列表加载超时（8 秒无响应），请稍后重试。": "Loading the list timed out (no response in 8 s); try again later.",
+    "无法加载已提交批注（服务器不可达）。": "Could not load submitted feedback (server unreachable).",
+    "编辑批注：改完点「更新批注」。": "Editing: change the text and click \"Update feedback\.",
+    "删除这条批注？删除后不可恢复。": "Delete this feedback item? This cannot be undone.",
+    "已删除批注。": "Feedback deleted.", "删除超时（8 秒无响应），请重试。": "Delete timed out (no response in 8 s); try again.",
+    "该批注已不存在（可能已被删除），列表已刷新。": "This item no longer exists (it may have been deleted); the list was refreshed.",
+    "删除失败，请重试。": "Delete failed; try again.",
+    "没有未送达服务器的批注可导出。": "Nothing to export: all feedback reached the server.",
+    "已导出 feedback.json——把它交给 agent 即可回流批注。": "feedback.json exported; hand it to the agent to feed the notes back.",
+    "意见不能为空": "Feedback cannot be empty", "更新中…": "Updating…", "已更新批注。": "Feedback updated.",
+    "更新超时（8 秒无响应）": "Update timed out (no response in 8 s)", "网络不可达": "network unreachable",
+    "更新失败：该批注已不存在，已退出编辑态。": "Update failed: this item no longer exists; left editing mode.",
+    "更新失败（": "Update failed (", "），请重试。": "); try again.",
+    "请先点选页面中的区块": "Click a block on the page first", "提交中…": "Submitting…",
+    "已提交到服务器。": "Submitted to the server.", "提交超时（8 秒无响应）": "Submit timed out (no response in 8 s)",
+    "（未送达：服务器拒绝，未导出）": " (not delivered: refused by the server, not exported)",
+    "（未送达，已入本地导出）": " (not delivered, included in the local export)",
+    "提交失败（": "Submit failed (",
+    "），服务器拒绝了该批注，请修正后再提交。": "); the server refused it, fix the text and submit again.",
+    "），已导出未送达批注 feedback.json，可修正后重试。": "); the unsent feedback was exported to feedback.json, fix it and retry.",
+    "已取消编辑。": "Editing cancelled.",
+    "已选区块，输入意见后提交。": "Block selected; type your note and submit.",
+    "批注模式：点选区块即选中。": "Annotate mode: clicking a block selects it.",
+    "浏览模式：页面可正常点击。": "Browse mode: the page behaves normally.",
+    "当前选择：": "Selected: ", "当前选择锚：": "Selected anchor: ",
+    "该区域没有 ": "This area has no ", " 锚，请点选带锚的关键区块": " anchor; pick a key block that carries one",
+    "批注模式：点选区块 → 输入意见 → 提交（轮次 ": "Annotate mode: click a block → type your note → submit (round ",
+    "）。": ").",
+    " 条未送达服务器": " item(s) not delivered", "，已入本地导出": ", included in the local export",
+    "，其中 ": ", of which ", " 条已入本地导出": " included in the local export", "，未导出": ", not exported",
+    "（": " (", "）": ")", "，": ", ",
+  };
+  function t(s) { return LANG === "en" && EN[s] !== undefined ? EN[s] : s; }
   window.__fenixPrototypeAnnotator = true;
 
   var ANCHOR_ATTR = "data-proto-id";
@@ -226,7 +280,7 @@
     highlight.style.height = rect.height + "px";
     highlightLabel.textContent = UIDEBUG
       ? (node.tagName || "").toLowerCase() + (node.id ? "#" + node.id : "")
-      : (node.getAttribute(ANCHOR_ATTR) || "(无锚)");
+      : (node.getAttribute(ANCHOR_ATTR) || t("(无锚)"));
   }
 
   // 高亮框按 getBoundingClientRect 的视口坐标定位 position:fixed，
@@ -240,8 +294,8 @@
   // ── 面板（意见输入 + 意见列表）──────────────────────────────────────
   var panel = el("div", "fpa-panel");
   var head = el("div", "fpa-head");
-  var title = el("strong", null, UIDEBUG ? "界面调试批注" : "原型批注");
-  var modeBtn = el("button", "fpa-btn fpa-mode", "浏览模式");
+  var title = el("strong", null, UIDEBUG ? t("界面调试批注") : t("原型批注"));
+  var modeBtn = el("button", "fpa-btn fpa-mode", t("浏览模式"));
   var collapseBtn = el("button", "fpa-btn", "—");
   head.appendChild(title);
   var spacer = el("span", "fpa-spacer");
@@ -249,16 +303,16 @@
   head.appendChild(modeBtn);
   head.appendChild(collapseBtn);
 
-  var targetLine = el("div", "fpa-target", "点选页面中的区块开始批注（当前：未选择）");
+  var targetLine = el("div", "fpa-target", t("点选页面中的区块开始批注（当前：未选择）"));
   var textarea = el("textarea", "fpa-input");
-  textarea.placeholder = "输入意见，如：表格这里要加筛选";
-  var submitBtn = el("button", "fpa-btn fpa-submit", "提交批注");
-  var cancelEditBtn = el("button", "fpa-btn", "取消编辑");
+  textarea.placeholder = t("输入意见，如：表格这里要加筛选");
+  var submitBtn = el("button", "fpa-btn fpa-submit", t("提交批注"));
+  var cancelEditBtn = el("button", "fpa-btn", t("取消编辑"));
   cancelEditBtn.style.display = "none"; // 仅 uidebug 重编辑态可见
-  var exportBtn = el("button", "fpa-btn fpa-export", "导出 JSON（服务器不可达时）");
+  var exportBtn = el("button", "fpa-btn fpa-export", t("导出 JSON（服务器不可达时）"));
   var statusLine = el("div", "fpa-status", "");
   var listTitle = el("div", "fpa-list-title",
-    UIDEBUG ? "已提交意见（可编辑/删除）" : "已提交意见");
+    UIDEBUG ? t("已提交意见（可编辑/删除）") : t("已提交意见"));
   var list = el("div", "fpa-list");
 
   var body = el("div", "fpa-body");
@@ -289,11 +343,11 @@
         var exportedCnt = undelivered.filter(function (a) {
           return a.exportedAt;
         }).length;
-        text += "（" + undelivered.length + " 条未送达服务器" +
+        text += t("（") + undelivered.length + t(" 条未送达服务器") +
           (exportedCnt === undelivered.length
-            ? "，已入本地导出"
-            : exportedCnt ? "，其中 " + exportedCnt + " 条已入本地导出"
-            : "，未导出") + "）";
+            ? t("，已入本地导出")
+            : exportedCnt ? t("，其中 ") + exportedCnt + t(" 条已入本地导出")
+            : t("，未导出")) + t("）");
       }
     }
     statusLine.textContent = text;
@@ -304,12 +358,12 @@
     state.selected = node;
     if (UIDEBUG) {
       state.selectedSelector = cssSelectorFor(node);
-      targetLine.textContent = "当前选择：" + state.selectedSelector + "　" +
+      targetLine.textContent = t("当前选择：") + state.selectedSelector + "　" +
         elementSnapshot(node).text.slice(0, 24);
       return;
     }
     var anchor = node.getAttribute(ANCHOR_ATTR);
-    targetLine.textContent = "当前选择锚：" + anchor + "　" +
+    targetLine.textContent = t("当前选择锚：") + anchor + "　" +
       elementSnapshot(node).text.slice(0, 24);
   }
 
@@ -324,13 +378,13 @@
       return;
     }
     if (!entries.length) {
-      list.appendChild(el("div", "fpa-empty", "暂无批注。点选区块 → 输入意见 → 提交。"));
+      list.appendChild(el("div", "fpa-empty", t("暂无批注。点选区块 → 输入意见 → 提交。")));
       return;
     }
     entries.forEach(function (entry) {
       var item = el("div", "fpa-item");
-      var label = (entry.anchor || "(无锚)") + " · 轮次" + entry.round +
-        (entry.edited ? " · 已编辑" : "");
+      var label = (entry.anchor || t("(无锚)")) + t(" · 轮次") + entry.round +
+        (entry.edited ? t(" · 已编辑") : "");
       var anchorLine = el("div", "fpa-item-anchor", label);
       // 完整 selector 与来源页放进 title（可见行保持单行省略）
       anchorLine.title = (entry.anchor || "") +
@@ -338,9 +392,9 @@
       item.appendChild(anchorLine);
       item.appendChild(el("div", "fpa-item-text", entry.text || ""));
       var actions = el("div", "fpa-item-actions");
-      var editBtn = el("button", "fpa-btn fpa-item-btn", "编辑");
+      var editBtn = el("button", "fpa-btn fpa-item-btn", t("编辑"));
       editBtn.addEventListener("click", function () { setEditing(entry); });
-      var delBtn = el("button", "fpa-btn fpa-item-btn", "删除");
+      var delBtn = el("button", "fpa-btn fpa-item-btn", t("删除"));
       delBtn.addEventListener("click", function () { deleteEntry(entry.id); });
       actions.appendChild(editBtn);
       actions.appendChild(delBtn);
@@ -367,11 +421,11 @@
     }).catch(function (err) {
       clearTimeout(timer);
       if (err && err.name === "AbortError") {
-        renderServerList([], "列表加载超时（8 秒无响应）。");
-        setStatus("列表加载超时（8 秒无响应），请稍后重试。", true);
+        renderServerList([], t("列表加载超时（8 秒无响应）。"));
+        setStatus(t("列表加载超时（8 秒无响应），请稍后重试。"), true);
         return;
       }
-      renderServerList([], "无法加载已提交批注（服务器不可达）。");
+      renderServerList([], t("无法加载已提交批注（服务器不可达）。"));
     });
   }
 
@@ -379,19 +433,19 @@
     editingId = entry ? entry.id : null;
     if (entry) {
       textarea.value = entry.text || "";
-      submitBtn.textContent = "更新批注";
+      submitBtn.textContent = t("更新批注");
       cancelEditBtn.style.display = "";
-      setStatus("编辑批注：改完点「更新批注」。");
+      setStatus(t("编辑批注：改完点「更新批注」。"));
     } else {
       textarea.value = "";
-      submitBtn.textContent = "提交批注";
+      submitBtn.textContent = t("提交批注");
       cancelEditBtn.style.display = "none";
     }
   }
 
   function deleteEntry(id) {
     if (deleteInFlight) return; // 在飞防重：8 秒超时窗口内重复点击不再重复 DELETE
-    if (!window.confirm("删除这条批注？删除后不可恢复。")) return;
+    if (!window.confirm(t("删除这条批注？删除后不可恢复。"))) return;
     // 超时纪律与提交/更新路径对齐：服务器长时间不回包时 8 秒中止，避免
     // 删除请求永不 settle、点击后无任何结果反馈
     var controller = new AbortController();
@@ -406,18 +460,18 @@
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       if (editingId === id) setEditing(null); // 删的正是编辑中条目 → 退出编辑态
       refreshServerList();
-      setStatus("已删除批注。");
+      setStatus(t("已删除批注。"));
     }).catch(function (err) {
       clearTimeout(timer);
       deleteInFlight = false;
       // 失败归因与提交/更新路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
       if (err && err.name === "AbortError") {
-        setStatus("删除超时（8 秒无响应），请重试。", true);
+        setStatus(t("删除超时（8 秒无响应），请重试。"), true);
         return;
       }
       var notFound = err && err.message === "HTTP 404";
-      setStatus(notFound ? "该批注已不存在（可能已被删除），列表已刷新。"
-                         : "删除失败，请重试。", !notFound);
+      setStatus(notFound ? t("该批注已不存在（可能已被删除），列表已刷新。")
+                         : t("删除失败，请重试。"), !notFound);
       refreshServerList();
     });
   }
@@ -456,7 +510,7 @@
     var item = el("div", "fpa-item");
     item.appendChild(el("div", "fpa-item-anchor",
       (UIDEBUG ? annotation.anchor : "#" + annotation.anchor) +
-      " · 轮次" + annotation.round +
+      t(" · 轮次") + annotation.round +
       (delivered ? "" : failureNote)));
     item.appendChild(el("div", "fpa-item-text", annotation.text));
     list.appendChild(item);
@@ -479,7 +533,7 @@
     var undelivered = state.pending.filter(function (a) {
       return a.delivered !== "server" && !a.exportedAt;
     });
-    if (!undelivered.length) { setStatus("没有未送达服务器的批注可导出。"); return; }
+    if (!undelivered.length) { setStatus(t("没有未送达服务器的批注可导出。")); return; }
     var blob = new Blob([JSON.stringify({ round: state.round, feedback: undelivered },
                                         null, 2)], { type: "application/json" });
     var a = document.createElement("a");
@@ -494,12 +548,12 @@
     undelivered.forEach(function (item) { item.exportedAt = exportedAt; });
     // 延迟回收 object URL：同步 revoke 可能中止尚未启动的下载
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    setStatus("已导出 feedback.json——把它交给 agent 即可回流批注。");
+    setStatus(t("已导出 feedback.json——把它交给 agent 即可回流批注。"));
   }
 
   function submit() {
     var text = textarea.value.trim();
-    if (!text) { setStatus("意见不能为空", true); return; }
+    if (!text) { setStatus(t("意见不能为空"), true); return; }
     if (editingId) {
       // uidebug 重编辑：按 id 只更新 text（无需重新点选区块——锚点不动）
       // 超时纪律与新批注提交路径对齐：服务器长时间不回包时 8 秒中止，
@@ -507,7 +561,7 @@
       var controller = new AbortController();
       var timer = setTimeout(function () { controller.abort(); }, 8000);
       submitBtn.disabled = true;
-      setStatus("更新中…");
+      setStatus(t("更新中…"));
       nativeFetch(FEEDBACK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -519,27 +573,27 @@
         if (!resp.ok) throw new Error("HTTP " + resp.status);
         setEditing(null);
         refreshServerList();
-        setStatus("已更新批注。");
+        setStatus(t("已更新批注。"));
       }).catch(function (err) {
         clearTimeout(timer);
         submitBtn.disabled = false;
         // 失败归因与新提交路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
         var reason;
-        if (err && err.name === "AbortError") reason = "更新超时（8 秒无响应）";
-        else reason = (err && err.message) || "网络不可达";
+        if (err && err.name === "AbortError") reason = t("更新超时（8 秒无响应）");
+        else reason = (err && err.message) || t("网络不可达");
         setStatus(reason === "HTTP 404"
-          ? "更新失败：该批注已不存在，已退出编辑态。"
-          : "更新失败（" + reason + "），请重试。", true);
+          ? t("更新失败：该批注已不存在，已退出编辑态。")
+          : t("更新失败（") + reason + t("），请重试。"), true);
         if (reason === "HTTP 404") setEditing(null);
       });
       return;
     }
-    if (!state.selected) { setStatus("请先点选页面中的区块", true); return; }
+    if (!state.selected) { setStatus(t("请先点选页面中的区块"), true); return; }
     var annotation = buildAnnotation(text);
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, 8000);
     submitBtn.disabled = true; // 在飞防重：8 秒超时窗口内重复点击不再重复 POST
-    setStatus("提交中…");
+    setStatus(t("提交中…"));
     nativeFetch(FEEDBACK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -583,15 +637,15 @@
         remember(annotation, true);
       }
       textarea.value = ""; // 仅在确认送达后清空；失败时保留原文便于用户修正重试
-      setStatus("已提交到服务器。");
+      setStatus(t("已提交到服务器。"));
       submitBtn.disabled = false;
     }).catch(function (err) {
       clearTimeout(timer);
       // 失败归因：区分超时中止 / HTTP 非 2xx / 网络不可达，便于用户对症重试
       var reason;
-      if (err && err.name === "AbortError") reason = "提交超时（8 秒无响应）";
+      if (err && err.name === "AbortError") reason = t("提交超时（8 秒无响应）");
       else if (err && err.message && err.message.indexOf("HTTP ") === 0) reason = err.message;
-      else reason = "网络不可达";
+      else reason = t("网络不可达");
       var refused = reason.indexOf("HTTP 4") === 0;
       if (UIDEBUG) {
         // 服务器列表即真相源（renderServerList 整表重绘）：失败条目不进
@@ -604,16 +658,16 @@
         // 意见列表注记按真实降级路径区分：4xx 拒绝不触发本地导出（见下），
         // 条目不得声称「已入本地导出」误导用户/agent 去找不存在的导出文件
         remember(annotation, false,
-          refused ? "（未送达：服务器拒绝，未导出）" : "（未送达，已入本地导出）");
+          refused ? t("（未送达：服务器拒绝，未导出）") : t("（未送达，已入本地导出）"));
       }
       // 服务器明确拒绝（HTTP 4xx，如参数校验失败/端点不存在）：原样重试同
       // 样必败，自动导出文件对回流无帮助且多次失败会连续触发多次下载——
       // 只提示修正后重试；超时/网络不可达/服务器故障才降级为自动导出
       if (refused) {
-        setStatus("提交失败（" + reason + "），服务器拒绝了该批注，请修正后再提交。", true);
+        setStatus(t("提交失败（") + reason + t("），服务器拒绝了该批注，请修正后再提交。"), true);
       } else {
         exportLocal();
-        setStatus("提交失败（" + reason + "），已导出未送达批注 feedback.json，可修正后重试。", true);
+        setStatus(t("提交失败（") + reason + t("），已导出未送达批注 feedback.json，可修正后重试。"), true);
       }
       submitBtn.disabled = false;
     });
@@ -622,7 +676,7 @@
   submitBtn.addEventListener("click", submit);
   cancelEditBtn.addEventListener("click", function () {
     setEditing(null);
-    setStatus("已取消编辑。");
+    setStatus(t("已取消编辑。"));
   });
   exportBtn.addEventListener("click", exportLocal);
 
@@ -646,9 +700,9 @@
     var node = resolveAnchor(ev.target);
     ev.preventDefault();
     ev.stopPropagation();
-    if (!node) { setStatus("该区域没有 " + ANCHOR_ATTR + " 锚，请点选带锚的关键区块", true); return; }
+    if (!node) { setStatus(t("该区域没有 ") + ANCHOR_ATTR + t(" 锚，请点选带锚的关键区块"), true); return; }
     addTarget(node);
-    setStatus("已选区块，输入意见后提交。");
+    setStatus(t("已选区块，输入意见后提交。"));
   }, true);
 
   // ── 焦点护栏（focus guard）───────────────────────────────────────────
@@ -686,10 +740,10 @@
 
   modeBtn.addEventListener("click", function () {
     state.annotateMode = !state.annotateMode;
-    modeBtn.textContent = state.annotateMode ? "浏览模式" : "批注模式";
+    modeBtn.textContent = state.annotateMode ? t("浏览模式") : t("批注模式");
     hoveredNode = null;
     highlight.style.display = "none";
-    setStatus(state.annotateMode ? "批注模式：点选区块即选中。" : "浏览模式：页面可正常点击。");
+    setStatus(state.annotateMode ? t("批注模式：点选区块即选中。") : t("浏览模式：页面可正常点击。"));
   });
 
   collapseBtn.addEventListener("click", function () {
@@ -750,7 +804,7 @@
       document.body.appendChild(highlight);
       document.body.appendChild(panel);
     }
-    setStatus("批注模式：点选区块 → 输入意见 → 提交（轮次 " + state.round + "）。");
+    setStatus(t("批注模式：点选区块 → 输入意见 → 提交（轮次 ") + state.round + t("）。"));
     if (UIDEBUG) refreshServerList(); // 面板「已提交意见」从服务器整表加载
   }
   if (document.body) {
