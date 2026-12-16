@@ -59,8 +59,12 @@ test('空关键词不过滤（恒保留）', () => {
 
 const listSrc = readSrc('src/pages/projects/list.tsx');
 
-test('v1 SpecNameCell：有 title 渲染副标题（次级视觉单行省略）', () => {
-  assert.ok(listSrc.includes('{record.title ? ('), 'SpecNameCell 应以 record.title 三元守卫副标题渲染');
+test('v1 SpecNameCell：有标题渲染副标题（pickSpecTitle 选择 + 次级视觉单行省略）', () => {
+  // add-locale-driven-artifacts-and-titles 4.2：副标题守卫从 record.title 三元
+  // 改为 pickSpecTitle 结果（双语按界面语言选择，双缺失空串不渲染）
+  assert.ok(listSrc.includes("import { pickSpecTitle, specTitleSearchText } from '@/utils/specTitle';"), '应从 utils/specTitle 单源导入双语选择与搜索文本');
+  assert.ok(listSrc.includes('{subtitle ? ('), 'SpecNameCell 应以 pickSpecTitle 结果三元守卫副标题渲染');
+  assert.ok(listSrc.includes('const subtitle = pickSpecTitle(record, record.name, intl.locale);'), '副标题文本应经 pickSpecTitle 按界面语言选择');
   assert.ok(listSrc.includes('className="spec-title-sub"'), '副标题应有稳定类名锚');
   // 次级视觉：12px（主行 16px）+ tertiary 文字色 + 单行省略三件套
   const block = listSrc.slice(listSrc.indexOf('spec-title-sub') - 200, listSrc.indexOf('spec-title-sub') + 500);
@@ -76,7 +80,7 @@ test('v1 副标题在 Why 悬浮 Popover 之外（不承载点击/悬停交互�
   const cellEnd = listSrc.indexOf('// ── 验证列悬浮提示');
   const cell = listSrc.slice(cellStart, cellEnd);
   const popoverEnd = cell.indexOf('</Popover>');
-  const subStart = cell.indexOf('{record.title ? (');
+  const subStart = cell.indexOf('{subtitle ? (');
   assert.ok(popoverEnd > 0 && subStart > popoverEnd, '副标题渲染应位于 </Popover> 之后（Why 悬浮仅挂主行 span）');
 });
 
@@ -111,11 +115,13 @@ test('v1 移动卡片：英文名主行 14px/600 单行省略，└ 前缀灰符
   assert.ok(block.includes('level > 0 ? 26 : 14'), 'fix-* 子卡应缩进 26px（根卡 14px，buildTree 树形层级透传）');
 });
 
-test('v1 移动卡片：中文标题次行 12px 次级单行省略，title 缺失不渲染（缺失=无该行）', () => {
+test('v1 移动卡片：标题次行 12px 次级单行省略，pickSpecTitle 双缺失不渲染（缺失=无该行）', () => {
   const block = mobileCardBlock(listSrc);
-  assert.ok(block.includes('{record.title ? ('), '中文标题次行应以 record.title 三元守卫渲染');
+  // add-locale-driven-artifacts-and-titles 4.2：次行守卫从 record.title 三元
+  // 改为 pickSpecTitle 结果（双语按界面语言选择，双缺失空串不渲染）
+  assert.ok(block.includes('{pickSpecTitle(record, record.name, intl.locale) ? ('), '标题次行应以 pickSpecTitle 结果三元守卫渲染');
   const cnAt = block.indexOf('className="spec-card-cn"');
-  assert.ok(cnAt > 0, '中文标题次行应有 spec-card-cn 稳定锚');
+  assert.ok(cnAt > 0, '标题次行应有 spec-card-cn 稳定锚');
   const cnBlock = block.slice(cnAt, cnAt + 400);
   assert.ok(cnBlock.includes('fontSize: 12'), '次行字号应次级（12px）');
   assert.ok(cnBlock.includes("textOverflow: 'ellipsis'") && cnBlock.includes("whiteSpace: 'nowrap'"), '次行应单行省略');
@@ -142,7 +148,9 @@ test('v1 移动卡片：整卡点击进详情（specDetailPath 单源），⋮ �
 
 test('v1 名称关键字过滤经 specKeywordHit 单源（标题命中）', () => {
   assert.ok(listSrc.includes("import { specKeywordHit } from './specTitle';"), '应从 specTitle 单源导入');
-  assert.ok(listSrc.includes('specKeywordHit(s.name, s.title, kw)'), '过滤应命中英文名 OR 中文标题');
+  // add-locale-driven-artifacts-and-titles 4.3：匹配文本 = spec +
+  // specTitleSearchText（两种标题拼接），另一语言标题同样命中
+  assert.ok(listSrc.includes('specKeywordHit(s.name, specTitleSearchText(s), kw)'), '过滤应命中英文名 OR 两种标题');
   assert.ok(!listSrc.includes('!s.name.toLowerCase().includes(kw)'), '裸英文名包含匹配应已被单源替换');
 });
 
@@ -166,16 +174,19 @@ test('v1 详情四处 PageTitleBar 声明零 subtitle 槽（中文标题已收�
   assert.equal(detailSrc.includes('subtitle='), false, '不应再经 subtitle 槽声明中文标题（槽位行尾跟随非详情形态）');
 });
 
-test('v1 详情中文标题下方行：richTitle 内块级第二行（次级视觉单行省略 + 移动端 gate + 缺失容错）', () => {
-  const at = detailSrc.indexOf('{!isMobile && detail?.title ? (');
-  assert.ok(at > 0, '中文标题下方行应以 !isMobile + detail?.title 双条件守卫渲染');
+test('v1 详情标题下方行：richTitle 内块级第二行（pickSpecTitle 选择 + 次级视觉单行省略 + 移动端 gate + 缺失容错）', () => {
+  // add-locale-driven-artifacts-and-titles 4.2：下方行守卫从 detail?.title
+  // 改为 pickSpecTitle 结果（双语按界面语言选择，双缺失空串不渲染）
+  assert.ok(detailSrc.includes("import { pickSpecTitle } from '@/utils/specTitle';"), '应从 utils/specTitle 单源导入双语选择');
+  const at = detailSrc.indexOf('{!isMobile && detailTitle ? (');
+  assert.ok(at > 0, '标题下方行应以 !isMobile + pickSpecTitle 结果双条件守卫渲染');
   const block = detailSrc.slice(at, detailSrc.indexOf(') : null}', at) + 8);
   assert.ok(block.includes("display: 'block'"), '下方行应为块级第二行');
   assert.ok(block.includes('fontSize: 12'), '下方行字号应次级（12px）');
   assert.ok(block.includes('token.colorTextTertiary'), '下方行应为 tertiary 文字色');
   assert.ok(block.includes("textOverflow: 'ellipsis'"), '下方行应单行省略');
   assert.ok(block.includes("whiteSpace: 'nowrap'"), '下方行应不换行');
-  assert.ok(block.includes('{detail.title}'), '下方行数据源应为详情响应 title');
+  assert.ok(detailSrc.includes('const detailTitle = pickSpecTitle(detail, spec, intl.locale);'), '下方行数据源应为 pickSpecTitle 按界面语言选择的结果');
 });
 
 // ── SpecDetail 类型透传 ─────────────────────────────────────────────

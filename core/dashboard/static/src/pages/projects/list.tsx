@@ -93,6 +93,8 @@ import { requestHostNewSession } from '@/utils/embedBridge';
 import { isEmbedMode } from '@/utils/embedMount';
 // SPEC 中文标题关键字命中单源（add-spec-chinese-title 2.2）
 import { specKeywordHit } from './specTitle';
+// SPEC 双语标题选择与搜索文本单源（add-locale-driven-artifacts-and-titles 4.2/4.3）
+import { pickSpecTitle, specTitleSearchText } from '@/utils/specTitle';
 // 整行点击守卫与路径单源（add-spec-subtitle-and-row-click task 2.1）
 import { rowClickHitsExpandIcon, specDetailPath } from './specRowClick';
 import SpecDocModal from './components/SpecDocModal';
@@ -554,6 +556,8 @@ function SpecNameCell({ project, record, dense }: { project: string; record: Spe
   // 可点击语义改走 dsh 链接蓝 DSH_LINK（theme.ts 单源，dsw alias-link），
   // 与 antd colorLink 驱动的链接元素同色
   const { token } = theme.useToken();
+  // 界面语言档（add-locale-driven-artifacts-and-titles 4.2）：双语标题按档选择
+  const intl = useIntl();
   // 非阻塞提示走 App.useApp 上下文（DevTab/详情页既有习语），与页面 message 同源
   const { message } = App.useApp();
   // 防抖/哨卫/卸载清理走共享 useHoverFetch（code-review item c7f6a8ebf9d8），
@@ -581,6 +585,11 @@ function SpecNameCell({ project, record, dense }: { project: string; record: Spe
       message.error(t('projects.list.copyNameFailed'));
     }
   };
+
+  // 标题副标题文本（add-locale-driven-artifacts-and-titles 4.2）：双语标题按
+  // 界面语言选择（pickSpecTitle 单源，当前语言缺失回退另一语言），双缺失返回
+  // 空串不渲染副标题行——spec name 已在主行显示，副标题不重复 name。
+  const subtitle = pickSpecTitle(record, record.name, intl.locale);
 
   const cell = (
     <div style={{ minWidth: 0 }}>
@@ -620,11 +629,13 @@ function SpecNameCell({ project, record, dense }: { project: string; record: Spe
           {record.name}
         </span>
       </Popover>
-      {/* add-spec-chinese-title：英文名主行下方的中文标题副标题行（12px、
+      {/* add-spec-chinese-title：英文名主行下方的标题副标题行（12px、
           tertiary 文字色、单行省略）。副标题不承载点击与悬停交互（Why 悬浮
-          仅挂在主行 span 上），title 缺失/空不渲染（保持既有单行形态）；
-          桌面表格与移动卡片共用本单元格，树形缩进随主行同级对齐。 */}
-      {record.title ? (
+          仅挂在主行 span 上），标题缺失/空不渲染（保持既有单行形态）；
+          桌面表格与移动卡片共用本单元格，树形缩进随主行同级对齐。
+          add-locale-driven-artifacts-and-titles 4.2：双语标题按界面语言选择
+          （pickSpecTitle 单源，见上方 subtitle）。 */}
+      {subtitle ? (
         <div
           className="spec-title-sub"
           style={{
@@ -637,7 +648,7 @@ function SpecNameCell({ project, record, dense }: { project: string; record: Spe
             maxWidth: '100%',
           }}
         >
-          {record.title}
+          {subtitle}
         </div>
       ) : null}
     </div>
@@ -1027,6 +1038,8 @@ function SpecCardList({ data, project, loading, onDocView, onMenu, menuItems, on
   // 等价时零重置，纯后台刷新不再收窄列表。
   const dataKey = useMemo(() => flat.map((n) => n.record.name).join('\n'), [flat]);
   const prevDataKeyRef = useRef(dataKey);
+  // 界面语言档（add-locale-driven-artifacts-and-titles 4.2）：卡片标题次行双语选择
+  const intl = useIntl();
   useEffect(() => {
     if (prevDataKeyRef.current === dataKey) return;
     prevDataKeyRef.current = dataKey;
@@ -1107,8 +1120,10 @@ function SpecCardList({ data, project, loading, onDocView, onMenu, menuItems, on
                 ) : null}
                 {record.name}
               </div>
-              {/* 中文标题次行：12px 三阶灰单行省略；title 缺失不渲染（缺失=无该行） */}
-              {record.title ? (
+              {/* 标题次行：12px 三阶灰单行省略；双语标题按界面语言选择
+                  （add-locale-driven-artifacts-and-titles 4.2，pickSpecTitle
+                  单源），双缺失不渲染（缺失=无该行，主行已显示 spec name） */}
+              {pickSpecTitle(record, record.name, intl.locale) ? (
                 <div
                   className="spec-card-cn"
                   style={{
@@ -1121,7 +1136,7 @@ function SpecCardList({ data, project, loading, onDocView, onMenu, menuItems, on
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {record.title}
+                  {pickSpecTitle(record, record.name, intl.locale)}
                 </div>
               ) : null}
               {/* 语义胶囊行：状态 tone 色对带色点 + 等待标记灰软底 + 信息图标 + 模式胶囊 + ⋮ 更多 */}
@@ -2172,10 +2187,12 @@ export default function SpecListPage() {
   const makeBasePredicate =
     (kw: string, type: TypeFilter, archivedOnly: boolean) =>
     (s: SpecSummary): boolean => {
-      // add-spec-chinese-title：名称关键字在英文名包含匹配外 OR 命中中文
-      // 标题（大小写不敏感，任一命中即保留；id/name 关系下标题参与匹配
-      // 的唯一例外，匹配语义单源 specTitle.specKeywordHit）
-      if (kw && !specKeywordHit(s.name, s.title, kw)) return false;
+      // add-spec-chinese-title：名称关键字在英文名包含匹配外 OR 命中标题
+      //（大小写不敏感，任一命中即保留；id/name 关系下标题参与匹配
+      // 的唯一例外，匹配语义单源 specTitle.specKeywordHit）。
+      // add-locale-driven-artifacts-and-titles 4.3：匹配文本 = spec +
+      // specTitleSearchText（两种标题拼接），另一语言标题同样命中。
+      if (kw && !specKeywordHit(s.name, specTitleSearchText(s), kw)) return false;
       // 进度过滤：口径与行高亮一致，PRIORITY_TERMINAL（done/pushed）为已完成，其余为进行中
       if (type === 'active' && PRIORITY_TERMINAL.has(s.status || '')) return false;
       if (type === 'completed' && !PRIORITY_TERMINAL.has(s.status || '')) return false;
