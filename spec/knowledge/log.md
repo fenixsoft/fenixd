@@ -343,3 +343,4 @@
 ## [2026-12-15 00:00 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 54 / 过 8）
 ## [2026-12-16 00:03 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 54 / 过 8）
 ## [2026-12-16 12:38 UTC+8] fold | dashboard-project-spec-tab-title.md 折叠失败滞留：spec/knowledge/domains/daemon-runtime/auto-update.md: sources 指向不存在的目录: spec/changes/add-auto-update
+## [2026-12-16 12:42 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/daemon-runtime/auto-update.md: sources 指向不存在的目录: spec/changes/add-auto-update
