@@ -1,5 +1,5 @@
 # 仪表盘前端
-> 最后更新：2026-12-16 17:23 UTC+8
+> 最后更新：2026-12-16 17:34 UTC+8
 
 仪表盘前端。本域能力条目清单如下（能力页由存量回填批次逐步产出，落盘后此处升级为链接）。
 
@@ -12,7 +12,7 @@
 | [dashboard-spec-table](dashboard-spec-table.md) | SPEC 列表表格（桌面台账表格重绘非替换（2026-11-06 对齐 v2 改版定形）、行内容台账形态、名称列中文副标题与标题命中搜索、整行点击进详情、名称列右键复制菜单（单项复制英文名、非安全上下文降级、portal 冒泡显式阻断）、三点菜单文档入口、SPEC 信息图标 + Popover 提示与弹层内清除；移动端磁贴卡片流层级与状态 chips/筛选 Drawer/加载更多编排、内容区背景白底单源） | 2026-11-16 12:31 |
 | [spec-table-improvements](spec-table-improvements.md) | SPEC 列表体验改进 | 2026-10-03 04:59 |
 | [spec-list-filter-stickiness](spec-list-filter-stickiness.md) | 列表过滤条件保持 | 2026-10-03 04:59 |
-| [add-spec-priority-and-delete-api](add-spec-priority-and-delete-api.md) | SPEC 优先级写回与软删除 API | 2026-11-16 12:31 |
+| [add-spec-priority-and-delete-api](add-spec-priority-and-delete-api.md) | SPEC 优先级写回与软删除 API（删除响应按在跑二分同步 200/异步 202，无 409 拒绝） | 2026-12-16 17:34 |
 | [spec-detail-tabs](spec-detail-tabs.md) | SPEC 详情页签 | 2026-10-03 04:59 |
 | [spec-detail-quick-switch](spec-detail-quick-switch.md) | SPEC 详情快速切换 | 2026-10-03 04:59 |
 | [spec-doc-view](spec-doc-view.md) | SPEC 文档查看（端点契约、三页签懒加载与组件内缓存、GFM 安全渲染链接协议白名单、空态/错误态/加载态三态区分、入口与跳转隔离） | 2026-11-08 00:40
@@ -26,7 +26,7 @@
 | [activity-records-tabs](activity-records-tabs.md) | 活动记录页签 | 2026-10-03 04:59 |
 | [project-page-tabs](project-page-tabs.md) | 项目详情页签（六分面：项目首页居首/功能开发默认、tab 参数持久化 replace 语义、按需加载门控、分面卡体桌面 8px 档单源对齐与 facetWrap 移动端 24px 耦合红线） | 2026-11-12 18:12 |
 | [project-home-tab](project-home-tab.md) | 项目首页页签（只读文件浏览：git 可见文件树/目录导航与面包屑/内容渲染分通道（md 管线/图片 raw 直显/PrismLight 代码高亮/纯文本兜底）/文件下载/README GFM 安全渲染/URL path 持久化与挂载一次性 seed/project-files 四端点与路径越界防护） | 2026-11-10 18:13 |
-| [dashboard-spec-archive](dashboard-spec-archive.md) | 归档查询视图 | 2026-10-06 17:00 |
+| [dashboard-spec-archive](dashboard-spec-archive.md) | 归档查询视图（回读解析双通道命名指纹、软删除墓碑回读） | 2026-12-16 17:34 |
 | [ui-theme](ui-theme.md) | 界面主题浅/深双档（三档偏好 system/light/dark 缺省跟随系统、localStorage `fenix.theme`、配置页三档控件+顶栏切换图标双入口、首帧防闪烁、theme.ts 浅/深双 token 族单源与暗种子陷阱、ProLayout 主色族 scope 按档切双通道与反墨档、切档 Fragment key 重挂整跑运行时布局配置、侧栏 Menu 选中底内层 scope 显式值+CSS 兜底双保险、bg-list 首挂冻结装饰层深档压内联与涂红反证取证法、嵌入宿主跟随 URL 参数+postMessage、全站深色呈现：时间轴卡整卡双档、次级文本 #adb2b8 双源校准、概览统计卡次级灰双档、Agent 运行记录 pane/弹窗跟随主题与 antd v6 Modal portal 主题作用域陷阱、claude-msg pane/portal 双档变量组与 prose 深档覆盖、原生 button 底色防御） | 2026-11-27 17:49 |
 | [spec-detail-page](spec-detail-page.md) | SPEC 详情页（常驻信息区 + 四页签：运行时间轴/场景结果/Bug 列表/失败截图，运行节点展开对话流按需加载，场景双空态语义，Bug 卡片与截图 lightbox，页签计数徽标行内流不压字） | 2026-11-25 09:20 |
 | [activities-page](activities-page.md) | 运维记录页（三页签：处置链/自动运维记录/告警记录，默认处置链，`/chain` 重定向并入） | 2026-11-08 00:40

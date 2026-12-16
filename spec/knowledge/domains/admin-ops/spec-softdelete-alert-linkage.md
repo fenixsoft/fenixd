@@ -1,7 +1,7 @@
 # SPEC 软删除与告警台账一致性
 
-<!-- knowledge: capability=spec-softdelete-alert-linkage rev=3
-     sources=spec/archive/2026-12-05-add-spec-softdelete-alert-linkage,spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md,spec/changes/evo-alert-disposition-closure-linkage -->
+<!-- knowledge: capability=spec-softdelete-alert-linkage rev=4
+     sources=spec/archive/2026-12-05-add-spec-softdelete-alert-linkage,spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md,spec/changes/evo-alert-disposition-closure-linkage,spec/knowledge/_inbox/done/orphan-spec-superseded-by-head-abandon-path.md -->
 
 SPEC 软删除事件与告警台账的事件式一致性契约：软删除成功即联动关闭引用该 spec 的全部未处理告警，对已不存在 spec 的丢弃裁决幂等成功——告警条目不因主体消失而悬空成死循环入口。
 
@@ -16,6 +16,8 @@ SPEC 软删除事件与告警台账的事件式一致性契约：软删除成功
 - fail-open：联动是删除本体的 best-effort 后置步骤，告警写回失败（AdminStore 拒写、IO 异常）不使软删除失败、不回滚目录迁移；`soft_delete_spec` 返回对象如实携带联动结果——关闭条数 `alerts_closed`（零命中为 0），失败说明落独立字段 `alert_link_error` 并 WARNING 留痕。`alert_link_error` MUST NOT 占用返回对象顶层 `error` 键：该键是删除本体的既有失败语义键（abandon 执行器据其判成功分类、删除端点据其报失败），被联动失败占用会把已成功的删除对两个调用方反转成失败。
 - 与周期扫描通道的分界：`alert_lifecycle` 条件注册表（见 [告警生命周期自动闭环](alert-lifecycle.md)）按 signal_type 白名单周期扫描，「spec 从状态表消失」不构成任何在册条件的解除证据；本联动是删除事件驱动的独立写回路径，不在扫描通道职责内——spec-review-rejected 等未在册类型经本联动收口，不改动条件注册表与扫描节奏。
 - 范围边界：`archive_spec` 归档通道走同款联动但署名与注记独立（`spec-archived`，细则见 [告警台账闭合联动通路](alert-lifecycle-closure.md)），不写「已软删除」文案；手工直接删目录（绕过软删除原语）产生的悬空告警无事件可挂，不经本联动收口。
+- disposition 记录不联动（按设计）：联动只写 escalation 与 signal 两类的 handled 族字段；kind=disposition 处置过程留痕不在任何待办视图、不触发超龄催办（催办只看 escalation），保留对调度零影响，软删除后无需手工清理。
+- 回扫止血出口：daemon 每次重启的存量回扫以「frozen 且存在 pending 机器升级告警」的 spec 为触发源，触发源 escalation 被联动关闭后回扫不再命中、重派循环即止；链状态文件 `.fenix/escalation_chain_state.json` 中该签名的计数器残留属无害陈旧状态，按既有复位窗语义自然清零。
 
 **对已不存在 spec 的丢弃幂等**
 
@@ -40,3 +42,4 @@ SPEC 软删除事件与告警台账的事件式一致性契约：软删除成功
 - 2026-11-17 add-spec-softdelete-alert-linkage（spec/archive/2026-12-05-add-spec-softdelete-alert-linkage/） — 新建本页：软删除成功联动关闭引用该 spec 的未处理告警（spec-softdeleted 独立署名、fail-open 独立错误字段不占删除本体 error 键）、对已不存在 spec 的 abandon 幂等成功出口
 - 2026-11-17 spec-softdelete-escalation-alert-linkage（spec/knowledge/_inbox/done/spec-softdelete-escalation-alert-linkage.md） — 折叠排查候选：补归档通道目录命名判别指纹；条目中「删除不联动关闭告警」「对已软删除 spec 执行 abandon 必败」两条结论已被本页 SPEC 实现规则取代，不再保留
 - 2026-12-05 evo-alert-disposition-closure-linkage（spec/changes/evo-alert-disposition-closure-linkage/） — 废除「archive_spec 归档通道不联动」范围边界：归档成功路径经 `_close_linked_alerts` 通道参数接入同款联动，注记与 handled_by 独立（SPEC_ARCHIVED_BY）不误标「已软删除」；关闭谓词与匹配口径不变，细则移交 [告警台账闭合联动通路](alert-lifecycle-closure.md)
+- 2026-12-16 orphan-spec-superseded-by-head-abandon-path（spec/knowledge/_inbox/done/orphan-spec-superseded-by-head-abandon-path.md） — 折叠排查候选：补 disposition 记录不联动的定性依据（不在待办视图、不触发催办、保留零调度影响）与联动关闭作为机器冻结回扫重派循环的止血出口（触发源收口即停、链计数器残留无害）

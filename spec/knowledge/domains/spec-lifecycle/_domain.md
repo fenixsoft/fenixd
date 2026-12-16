@@ -1,5 +1,5 @@
 # SPEC 生命周期
-> 最后更新：2026-12-16 16:57 UTC+8
+> 最后更新：2026-12-16 17:34 UTC+8
 
 SPEC 生命周期。本域能力页清单如下。
 
@@ -13,7 +13,7 @@ SPEC 生命周期。本域能力页清单如下。
 | [manual-spec-promotion](manual-spec-promotion.md) | SPEC 手工晋升 | 2026-10-03 04:59 |
 | [spec-review-gate](spec-review-gate.md) | 方案评审门（reviewing 状态） | 2026-10-11 02:08 |
 | [spec-review-agent](spec-review-agent.md) | 方案评审 agent（判官范式契约与模型路由，判官车道已接入候选环） | 2026-11-10 12:24 |
-| [spec-review-recovery](spec-review-recovery.md) | 评审结论消费与中断恢复 | 2026-10-11 02:08 |
+| [spec-review-recovery](spec-review-recovery.md) | 评审结论消费与中断恢复 | 2026-12-16 17:34 |
 | [spec-review-rejection-schema](spec-review-rejection-schema.md) | 评审拒绝结果的结构化模式 | 2026-10-03 04:59 |
 | [spec-review-infra-attribution](spec-review-infra-attribution.md) | 评审供给失败归因（结构化桥接+失败行归因括注/熔断成功清零/在飞上限/冻结文案红线） | 2026-10-31 16:23 |
 | [spec-manual-activation](spec-manual-activation.md) | SPEC 手工激活 | 2026-10-03 04:59 |
@@ -24,7 +24,7 @@ SPEC 生命周期。本域能力页清单如下。
 | [spec-content-integrity-gate](spec-content-integrity-gate.md) | SPEC 内容完整性门 | 2026-10-03 04:59 |
 | [spec-event-hooks](spec-event-hooks.md) | SPEC 事件钩子（restart-dashboard 执行侧 systemctl 化） | 2026-11-05 04:11 |
 | [spec-archive](spec-archive.md) | SPEC 归档（手动/查询/自动） | 2026-10-06 17:00 |
-| [auto-spec-archive](auto-spec-archive.md) | SPEC 自动归档（阈值水位排水+孤儿目录时效接管+每日水位盘点） | 2026-11-04 09:47 |
+| [auto-spec-archive](auto-spec-archive.md) | SPEC 自动归档（阈值水位排水+孤儿目录时效接管+每日水位盘点；草案期孤儿不在任何自动通道、补注册滞后指纹） | 2026-12-16 17:34 |
 | [archive-state-relocation](archive-state-relocation.md) | STATE.md 条目迁出与归档清单 | 2026-10-06 17:00 |
 | [archive-auto-commit](archive-auto-commit.md) | 归档产物自动提交 | 2026-10-03 04:59 |
 | [fast-track-mode](fast-track-mode.md) | 快车道执行模式 | 2026-10-08 04:02 |
