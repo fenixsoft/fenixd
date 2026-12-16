@@ -124,6 +124,16 @@ class H8HelpRoutesMixin:
             rel = f.relative_to(help_dir).as_posix()
             if not _server_mod.HELP_DOC_NAME_RE.match(rel):
                 continue
+            # code-review f167bd17ac98：归属校验与 _api_help_doc 对齐——rglob/
+            # is_file() 跟随软链，指向 docs/help 外的软链文档会被 fetch 端点
+            # 400 拒绝，不得出现在清单里（否则标题泄露外部文件首行且清单/读取
+            # 行为不一致）。resolve 失败的条目（如悬空/环软链）同样跳过。
+            try:
+                resolved = f.resolve()
+            except OSError:
+                continue
+            if not resolved.is_relative_to(help_dir):
+                continue
             title = ""
             try:
                 title = self._help_doc_title(f.read_text(encoding="utf-8", errors="replace"))
