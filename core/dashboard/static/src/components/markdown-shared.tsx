@@ -179,7 +179,7 @@ const KNOWLEDGE_TABLE_WIDTHS: { fingerprint: [string, string]; widths: Record<st
   // 总目录「能力域」分组五列表：6/20/48/8/18（总和 100%，fixed 布局按比例归一）。
   // 2026-11-08 index 分组导航后新增「编号」首列——fixed 布局下无宽度键的列分得
   // 0% 宽、内容溢出压到邻列（编号与域名重叠事故）；每列 MUST 有宽度键。
-  // 2026-11-04 用户指令：能力域列由 30% 缩至 70% 份额腾给简介列（现 20/48 延续该比例意图）。
+  // 2026-11-04 用户指令：能力域列由 30% 缩至其 70%（21%）腾份额给简介列；2026-11-08 新增编号列后按 6/20/48/8/18 重新归一。
   { fingerprint: ['编号', '能力数量'], widths: { 编号: '6%', 能力域: '20%', 简介: '48%', 能力数量: '8%', 更新时间: '18%' } },
   // 域导航「能力页」三列表：28/52/20
   { fingerprint: ['能力页', '简介'], widths: { 能力页: '28%', 简介: '52%', 更新时间: '20%' } },
@@ -304,7 +304,8 @@ export const markdownComponents: Components = {
     const widths = useContext(TableWidthContext);
     const { gridBorder, thBg } = useMarkdownSurfaceTokens();
     // [fenix-ignore:c2d36490f051] 映射组件拿不到列 index，按序号下发需新增 tr 映射+行内计数，而定宽仅指纹命中的内置受控表格（列名唯一）启用，重复列名歧义不可达，改动风险大于收益
-    const width = widths ? widths[collectTableText(children).trim()] : undefined;
+    const key = collectTableText(children).trim();
+    const width = widths && Object.hasOwn(widths, key) ? widths[key] : undefined;
     return (
       <th
         style={{
