@@ -17,7 +17,7 @@
 | 某个配置键什么意思、默认值多少、改了何时生效 | [配置参考](../reference/09-config.md) | 常用键速查、全键分组表、模板值与代码缺省不一致 |
 | 某个 `/fenix-*` 命令或运维子命令怎么用 | [CLI 操作手册](../reference/04-cli.md) | 8 个 `/fenix-*` skill 的用途与产出、`bin/` 辅助脚本 |
 | 界面上的面板、按钮、提示分别是什么 | [Dashboard 操作手册](../guides/08-dashboard.md) | 五页逐面板、SPEC 详情页、[帮助页自身用法](../guides/08-dashboard.md#帮助页自身用法) |
-| 服务部署、自更新、升级迁移 | [全新环境部署手册](../install.md)、[自动更新排障](13-self-update.md)、[升级与迁移](19-upgrade-migration.md) | 按场景对应的阶段检查清单与回退步骤 |
+| 服务部署、自更新、升级迁移 | [自动更新排障](13-self-update.md)、[升级与迁移](19-upgrade-migration.md)；完整部署手册在仓库 `docs/install.md` | 按场景对应的阶段检查清单与回退步骤 |
 
 小技巧：帮助中心支持站内搜索与按分组目录跳转（见 [Dashboard 操作手册 · 帮助页自身用法](../guides/08-dashboard.md#帮助页自身用法)），输入报错关键词或配置键名通常能直接命中对应小节。
 

@@ -64,7 +64,7 @@ fenix-init . --name myproj --type web
 /fenix-setup
 ```
 
-它会补齐 `.fenix/` 配置并启动 daemon。若你还需要 dsh 通道、daemon 服务化（systemd / NSSM）、代理与镜像或发布包校验细节，见[完整部署手册](../install.md)。
+它会补齐 `.fenix/` 配置并启动 daemon。若你还需要 dsh 通道、daemon 服务化（systemd / NSSM）、代理与镜像或发布包校验细节，完整步骤在仓库根目录的部署手册 `docs/install.md`（该手册面向代部署的 agent 与运维，不在帮助中心内）。
 
 ## 验证门
 

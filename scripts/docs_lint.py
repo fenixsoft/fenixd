@@ -104,11 +104,11 @@ _R3_RE = re.compile(
 _R4_RE = re.compile(r"^_[A-Za-z0-9_]+$")
 _R5_RE = re.compile(r"^(?:core|tests|scripts)/\S*$")
 
-READABILITY_EXEMPT_FILES = {"install.md", "CHANGELOG.md"}
+READABILITY_EXEMPT_FILES = {"CHANGELOG.md"}
 
 
 def is_readability_exempt(rel: str) -> bool:
-    """R4/R5 豁免面：reference/ 目录全部文档与根级 install.md、CHANGELOG.md。"""
+    """R4/R5 豁免面：reference/ 目录全部文档与根级 CHANGELOG.md。"""
     rel = rel.replace("\\", "/")
     return rel.startswith("reference/") or rel in READABILITY_EXEMPT_FILES
 

@@ -56,7 +56,7 @@
 | harness-integration | runbooks/15-dsh-harness-runbook.md（dsh 通道切换与回切） |
 | run-resilience | guides/07-governance-safeguards.md（超时监督/自动恢复/失败分类）、runbooks/27-get-help.md（故障取证与求助） |
 | recovery-continuity | guides/07-governance-safeguards.md（重启协议）、runbooks/12-faq.md |
-| daemon-runtime | install.md（部署与服务承载）、runbooks/19-upgrade-migration.md（升级与迁移）、runbooks/13-self-update.md |
+| daemon-runtime | docs/install.md（仓库根机器可读部署手册，非帮助篇；帮助侧为 getting-started/22-install-quick.md）、runbooks/19-upgrade-migration.md（升级与迁移）、runbooks/13-self-update.md |
 | worktree-vc | guides/07-governance-safeguards.md（merge 熔断与合回治理）、reference/10-artifacts.md |
 
 ### 4 模型与成本

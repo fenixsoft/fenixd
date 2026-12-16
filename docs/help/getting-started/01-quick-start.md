@@ -6,7 +6,7 @@
 
 ## 开始之前：安装与初始化
 
-如果这台机器还没有 fenixd，先按[5 分钟快速安装](22-install-quick.md)完成安装并确认 `/fenix-status` 可用；完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景见[部署手册](../install.md)。
+如果这台机器还没有 fenixd，先按[5 分钟快速安装](22-install-quick.md)完成安装并确认 `/fenix-status` 可用；完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景见仓库 `docs/install.md`（面向代部署 agent 与运维的完整部署手册，不在帮助中心内）。
 
 装好后先在项目里执行一次 `/fenix-setup` 启动常驻 daemon；之后日常只需要 `/fenix-new` 与 `/fenix-approve` 两条命令。
 

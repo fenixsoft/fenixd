@@ -331,7 +331,7 @@ def test_readability_r4_r5_reference_exemption(lint_env):
     hits = [x for x in v if "03-lifecycle.md" in x]
     assert any("R4" in x and "_frozen_hold" in x for x in hits), hits
     assert any("R5" in x and "core/state_machine.py" in x for x in hits), hits
-    # 根级 install.md / CHANGELOG.md 同豁免
+    # 根级 CHANGELOG.md 同豁免
     assert check_r4_private_symbol("`_frozen_hold`", exempt=True) == []
     assert check_r5_source_path("`core/state_machine.py`", exempt=True) == []
 

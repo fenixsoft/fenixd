@@ -16,8 +16,8 @@
   | R1 规范语言 | 词边界匹配 `MUST NOT` / `MUST` / `SHALL` / `SHOULD NOT` / `SHOULD` / `REQUIRED`（ASCII 标识符边界，紧邻中文也命中） | 无 |
   | R2 源码行号锚 | 反引号内以 `:` 或 `L` 开头紧跟 2–5 位数字的 token（`:4126` / `L4126`）；以及 `[\w./-]+\.(py\|ts\|tsx\|js\|mjs):\d+` 形态 | 无 |
   | R3 内部 SPEC slug | `(add\|remove\|restructure\|expand\|revise\|redesign\|interrupt\|refactor)(-[a-z0-9]+){2,}`；`evo-`、`fix-<name>`、`fix-cr-*` 不命中 | 无 |
-  | R4 私有符号 | 反引号内以 `_` 开头的标识符（如 `_recovery_resume`） | `reference/`、`install.md`、`CHANGELOG.md` |
-  | R5 源码模块路径 | 反引号内以 `core/`、`tests/`、`scripts/` 开头的路径（`bin/` 为用户 CLI 不命中） | `reference/`、`install.md`、`CHANGELOG.md` |
+  | R4 私有符号 | 反引号内以 `_` 开头的标识符（如 `_recovery_resume`） | `reference/`、`CHANGELOG.md` |
+  | R5 源码模块路径 | 反引号内以 `core/`、`tests/`、`scripts/` 开头的路径（`bin/` 为用户 CLI 不命中） | `reference/`、`CHANGELOG.md` |
 
   豁免判定以文档相对 `docs/help/` 的路径首段 / 文件名为准。**零违规基线**：第⑥项上线时对全库零违规；任何后续让第⑥项失败的 help 改动必须在同一轮修掉。判定函数：`check_r1_spec_language` / `check_r2_line_anchor` / `check_r3_internal_slug` / `check_r4_private_symbol` / `check_r5_source_path`（签名 `(line, exempt=False) -> list[str]`），规则表与豁免判定见 `is_readability_exempt`。
 - 零违规基线纪律：lint 对当前全库跑零违规是本检查器上线时的基线事实；任何让 lint 失败的帮助文档改动必须在同一轮修掉（断链/锚点/图片/哨兵/符号/可读性六类），不存在「红着过门」。
@@ -39,4 +39,4 @@
 ## 溯源
 
 - 2026-12-03 expand-help-docs-coverage-ux（spec/changes/expand-help-docs-coverage-ux/） — 建立本能力：五项检查器（链接/锚点/图片/哨兵/知识页符号）、D6 slug 双端同算法约定与零违规基线、哨兵伴随维护口径、llms.txt --check 同门接入
-- 2026-12-16 rewrite-help-docs-for-users（spec/changes/rewrite-help-docs-for-users/） — 五项检查扩为六项：新增第⑥项「可读性与读者身份」五条规则表（R1–R5，R4/R5 豁免 reference/ 与 install.md、CHANGELOG.md）、独立判定函数与零违规基线；第 1 项链接检查对落在仓库根内且存在的 `.md` 放行（覆盖指向知识页的能力页链接），越出仓库根或目标不存在仍违规
+- 2026-12-16 rewrite-help-docs-for-users（spec/changes/rewrite-help-docs-for-users/） — 五项检查扩为六项：新增第⑥项「可读性与读者身份」五条规则表（R1–R5，R4/R5 豁免 reference/ 与 CHANGELOG.md）、独立判定函数与零违规基线；第 1 项链接检查对落在仓库根内且存在的 `.md` 放行（覆盖指向知识页的能力页链接），越出仓库根或目标不存在仍违规

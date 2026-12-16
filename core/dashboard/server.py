@@ -136,8 +136,7 @@ HELP_DOC_ORDER = [
     "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
     "runbooks/19-upgrade-migration.md",             # 升级与迁移
     "runbooks/27-get-help.md",                      # 获取帮助
-    "install.md",                                   # 附录：全新环境部署手册
-    "CHANGELOG.md",                                 # 附录：帮助文档变更记录（根级附录位，install.md 之后）
+    "CHANGELOG.md",                                 # 附录：帮助文档变更记录（根级附录位）
 ]
 
 # 连接上限（dashboard-connection-limit D6，模块常量供测试 monkeypatch）

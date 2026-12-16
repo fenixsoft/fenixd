@@ -3,7 +3,7 @@
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
 读完这篇你能回答：自动更新状态字段怎么读、常见失败原因如何处置、私库凭证怎么前置，以及更新中断处于半换装态时怎样人工恢复。工作方式与 CLI 用法见
-[部署手册](../install.md) §12「更新与版本演进」（帮助中心总索引见[帮助目录](../README.md)）；
+[升级与迁移](19-upgrade-migration.md)（帮助中心总索引见[帮助目录](../README.md)）；
 配置键见[配置参考](../reference/09-config.md) 的 `update` 段。
 
 ## 状态与审计文件位置
@@ -214,7 +214,7 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 
 ## 相关文档
 
-- [部署手册 · §12 更新与版本演进](../install.md) — 工作方式、CLI、版本门、desktop 半步、回滚
+- [升级与迁移](19-upgrade-migration.md) — 工作方式、CLI、版本门（完整部署手册见仓库 `docs/install.md`） — 工作方式、CLI、版本门、desktop 半步、回滚
 - [升级与迁移](19-upgrade-migration.md) — 升级动作序列、数据迁移原则与手动回退步骤
 - [帮助目录](../README.md) — 帮助中心总索引
 - [配置参考 update 段](../reference/09-config.md#update自动更新) — 三键配置

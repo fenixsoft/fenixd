@@ -8,7 +8,7 @@ core.dashboard.server.HELP_DOC_ORDER（组内相对路径形态）强一致（�
 
 - 漏登（新增文档未登记阅读动线清单）→ 本测试失败并列出相对路径；
 - 幽灵登记（清单登记了磁盘上不存在的相对路径）→ 失败并列出条目；
-- 根级 README.md 与 install.md 显式在清单断言（索引与附录的防回退锚）。
+- 根级 README.md 与 CHANGELOG.md 显式在清单断言（索引与附录的防回退锚）。
 
 排序兜底（help_routes._api_help_docs 对未登记者字典序追加，D3 保留为显示层
 容错）不删除；「兜底不可达」由本守卫机械保证——新增文档不登记 HELP_DOC_ORDER
@@ -67,12 +67,9 @@ def test_registry_has_no_duplicates():
 
 
 def test_root_index_and_appendix_registered():
-    """根级 README.md（索引）与附录区文档（install.md / CHANGELOG.md）必须在清单中登记。"""
+    """根级 README.md（索引）与附录区文档（CHANGELOG.md）必须在清单中登记且附录压尾。"""
     assert "README.md" in HELP_DOC_ORDER
-    assert "install.md" in HELP_DOC_ORDER
-    # CHANGELOG.md 附录位锚（expand-help-docs-coverage-ux 2.1：install.md 之后）
-    assert "CHANGELOG.md" in HELP_DOC_ORDER
-    assert HELP_DOC_ORDER.index("CHANGELOG.md") > HELP_DOC_ORDER.index("install.md")
+    assert HELP_DOC_ORDER[-1] == "CHANGELOG.md"
 
 
 def test_reading_flow_group_order():
@@ -85,7 +82,7 @@ def test_reading_flow_group_order():
         "reference": 4,
         "runbooks": 5,
     }
-    appendix_entries = {"install.md", "CHANGELOG.md"}  # 附录区（根级非索引文档）
+    appendix_entries = {"CHANGELOG.md"}  # 附录区（根级非索引文档）
     ranks = []
     for name in HELP_DOC_ORDER:
         if name in appendix_entries:
