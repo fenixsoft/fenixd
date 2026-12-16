@@ -513,7 +513,51 @@ CATALOG: dict[str, dict[str, str]] = {
         "zh": "✗ 命令执行失败：{exc_type}: {exc}",
         "en": "✗ Command failed: {exc_type}: {exc}",
     },
+    # ── Agent 提示词注入段（add-locale-driven-artifacts-and-titles 1.1）──
+    # 「产物语言」段：每条 agent 提示词末尾注入的产物语言指令（design D1/D7）。
+    # 本键是框架内唯一的双语提示词文案：agent 产物语言 = 项目 general.locale，
+    # 提示词本体不翻译（提示词是给模型读的，单一语言避免规则漂移）。键族
+    # ``prompt.*`` 仅供 prompt_builder / knowledge 提示词拼装方注入使用，
+    # 不进 Dashboard API 与 CLI 输出面。
+    "prompt.locale_artifact_language": {
+        "zh": "## 产物语言\n\n"
+        "**必须**：产物（文档、描述、标题、理由、报告、台账字段）一律用中文"
+        "书写；代码标识符、路径、命令、枚举值、JSON 键、日志与报错原文一律"
+        "保持原样；引用用户或 SPEC 原文时不翻译。",
+        "en": "## Artifact Language\n\n"
+        "**Must**: artifacts (documents, descriptions, titles, rationales, "
+        "reports, ledger fields) must be written in English; code identifiers, "
+        "paths, commands, enum values, JSON keys, and raw logs/errors stay "
+        "as-is; do not translate quoted user or SPEC text.",
+    },
 }
+
+
+def project_locale(project_root) -> str:
+    """解析项目产物语言：``general.locale``（缺省 ``zh``，白名单外回退 zh）。
+
+    add-locale-driven-artifacts-and-titles 1.2/1.3：agent 产物语言的唯一解析
+    单源——经 ConfigLoader 复用既有解析（用户级 + 项目级合并，design D1）；
+    配置缺失、为空、非法或加载失败（非法值由加载期校验抛错兜底）一律回退
+    ``zh``。与 Dashboard 界面语言解耦（design D2）：界面语言属于看的人，
+    产物语言只由项目配置决定。
+
+    局部导入 ConfigLoader 防环（core.config ↔ 消费方包的导入顺序耦合，与
+    runner/liveness 同款先例）；project_root 为 None/Path 皆可。
+    """
+    from core.config import ConfigLoader
+
+    try:
+        # report_alerts=False（零副作用只读语境）：本函数在每条 prompt 构建期
+        # 调用，MUST NOT 把 provider 引用告警写面（.fenix/admin_alerts.json）
+        # 带进派发链路（resolve_config docstring 只读语境条款）。
+        config = ConfigLoader.resolve_config(project_root, report_alerts=False)
+    except (AttributeError, TypeError, ValueError, OSError):
+        return "zh"
+    value = (config.get("general") or {}).get("locale")
+    if value in ConfigLoader.VALID_LOCALES:
+        return value
+    return "zh"
 
 
 def t(key: str, locale: str = "zh", **kw: object) -> str:

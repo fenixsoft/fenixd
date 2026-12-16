@@ -57,7 +57,7 @@
 [
   {
     "id": "kebab-case-unique-id",
-    "description": "中文场景描述",
+    "description": "<描述>",
     "steps": [
       {"action": "navigate", "value": "https://..."},
       {"action": "click", "target": "[data-testid='add-btn']", "description": "点击添加按钮"}

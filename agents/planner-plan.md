@@ -40,7 +40,7 @@
 |---|---|---|
 | `id` | 是 | kebab-case，场景集内唯一 |
 | `kind` | 否 | `web` / `cli` / `api`，缺省 `web`；一个场景只用一种 |
-| `description` | 是 | 中文描述；web 场景在末尾标注 navigate 路径的源码出处 |
+| `description` | 是 | <描述>；web 场景在末尾标注 navigate 路径的源码出处 |
 | `steps` | 是 | 操作数组，顺序执行；可为 `[]`（仅限骨架阶段） |
 | `assertions` | 是 | 断言数组；可为 `[]`（仅限骨架阶段） |
 | `depends_on` | 否 | 必须先执行完的场景 id 列表 |

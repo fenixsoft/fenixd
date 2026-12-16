@@ -44,7 +44,7 @@
 路径 `spec/knowledge/domains/<域>/<能力>.md`，域与能力名用小写 kebab-case。域由你自动聚类定名，用业务语言、避免机械前缀。每个能力页结构固定：
 
 ```
-# <能力名（中文表述）>
+# <能力名（项目 locale 语言）>
 <!-- knowledge: capability=<能力kebab名> rev=<整数>
      sources=spec/changes/<SPEC名1>[,spec/changes/<SPEC名2>...] -->
 

@@ -2118,7 +2118,7 @@ _AUDIT_PROMPT_KEYS = ("FINDING_KIND", "CONTEXT_A", "CONTEXT_B")
 
 
 def build_audit_prompt(
-    kind: str, context_a: str, context_b: str, logger=None
+    kind: str, context_a: str, context_b: str, logger=None, project_root=None
 ) -> str:
     text = PROMPT_PATH.read_text(encoding="utf-8", errors="replace")
     values = dict(zip(_AUDIT_PROMPT_KEYS, (kind, context_a, context_b)))
@@ -2135,6 +2135,12 @@ def build_audit_prompt(
             "knowledge",
             f"audit 转写提示词模板含未登记占位符（fail-open 原样保留）：{residual}",
         )
+    # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.3）：knowledge
+    # 车道直接调 core.i18n（不反向依赖 prompt_builder），殿后追加；
+    # project_root 缺省 None 按 zh 回退，段仍注入。
+    from core.i18n import project_locale, t
+
+    filled += "\n\n" + t("prompt.locale_artifact_language", project_locale(project_root))
     return filled
 
 
@@ -2613,6 +2619,7 @@ def run_audit(
                         ),
                     }),
                     logger=log,
+                    project_root=project_root,
                 )
                 spawn(prompt, run_id)
                 # run 已 spawn 才消耗转写名额（code-review 781342f664eb）：扣减
