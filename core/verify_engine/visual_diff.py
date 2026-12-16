@@ -760,7 +760,7 @@ class VisualDiffer:
             return {}
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
             return {}
         if not isinstance(data, dict):
             return {}
@@ -905,7 +905,7 @@ class VisualDiffer:
                 # 与 _settle_timeout_ms/_retake_max 同惯例回退 0，防脏值击穿对比
                 try:
                     prev_count = int(entry.get("count", 0))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     prev_count = 0
                 entry["count"] = prev_count + 1
                 ssim = result.get("ssim")
