@@ -709,6 +709,64 @@ class RecoveryWatch:
                     continue
                 if not entry:
                     continue  # spec 已消失（被人工清理）：观察项静默关闭（2.4 不变）
+                # 非 dict STATE 坏条目守卫（code-review item a72e0c976f1e）：
+                # entry 仅经上方真值判定、未判类型，合法 JSON 的非 dict 条目
+                # （手工编辑成列表/字符串/数值）使裸 .get("status") 抛
+                # AttributeError 落入下方单条目兜底——坏条目不变则异常每轮
+                # 确定性复现。按读取失败口径（78beed6b0814）处置：defer 超限
+                # 不再顺延、升级 dispatch_stalled；未超限顺延重试（本条已
+                # pop，恢复写回走 _restore_item_defer 重新插入）。
+                if not isinstance(entry, dict):
+                    if defer_exhausted:
+                        self._pm.logger.error(
+                            "pm_engine",
+                            f"Recovery watch read-failure defer limit reached for "
+                            f"'{spec_name}' (STATE entry not a dict, cumulative "
+                            f"defer > defer_limit_minutes), escalating dispatch_stalled",
+                        )
+                        evidence = (
+                            f"auto-recovery/defer at {item.get('registered_at')} "
+                            f"({item.get('reason')}); STATE entry not a dict "
+                            f"(type={type(entry).__name__}) kept failing re-check "
+                            f"past defer_limit_minutes so the watch could not "
+                            f"re-check spec status — escalating instead of "
+                            f"deferring indefinitely"
+                        )
+                        try:
+                            signaled = self._pm._signal_dispatch_stalled(spec_name, evidence)
+                            if not signaled:
+                                # 写盘失败不抛出而是返回 False（同 befe1e6861fa
+                                # 口径）：并入守卫，失败路径恢复观察项下轮重试。
+                                raise RuntimeError("dispatch_stalled signal write failed")
+                        except Exception as signal_exc:
+                            # 本条已 pop，失败路径恢复下轮重试（due 不变；
+                            # setdefault 不覆盖并发窗口内的重新登记）。
+                            with self._watch_lock:
+                                self._recovery_watch.setdefault(spec_name, item)
+                                self._pm._save_recovery_watch()
+                            self._pm.logger.warning(
+                                "pm_engine",
+                                f"dispatch_stalled escalation failed for "
+                                f"'{spec_name}' (watch restored for retry): "
+                                f"{type(signal_exc).__name__}: {signal_exc}",
+                            )
+                            continue
+                        raised.append(spec_name)
+                        continue
+                    retry_due = now + self._inflight_retry_minutes() * 60
+                    if self._restore_item_defer(spec_name, item, retry_due):
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"Recovery watch 复查 STATE 条目非 dict '{spec_name}'"
+                            f"（保留观察项，顺延 due={retry_due:.0f}）",
+                        )
+                    else:
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"Recovery watch 复查 STATE 条目非 dict '{spec_name}'"
+                            f"（条目已被并发重新登记取代，跳过顺延）",
+                        )
+                    continue
                 status = entry.get("status")
                 # ── 升级前复查第 2 层：blocked（含 frozen）→ 关闭观察项、不升级 ──
                 # blocked 由 admin_monitor._detect_blocked_stuck 通道
@@ -904,6 +962,54 @@ class RecoveryWatch:
                 # 于 pop 之后的判定/升级路径）时同样恢复观察项并顺延 due（不覆盖
                 # 并发重新登记；顺延与日志及身份命中分支口径对齐）。内层既有
                 # 窄捕语义不变：只有真正逃逸的异常才落到这里。
+                # 有界性门（code-review item a72e0c976f1e）：兜底顺延原先不受
+                # _defer_exhausted 约束——确定性异常源（坏条目/坏行解析逃逸等
+                # 形态）不变时异常每轮复现、每轮重新顺延，观察项永远到不了升级、
+                # dispatch_stalled 永不触发（同族先例：读取失败顺延分支
+                # 78beed6b0814 正因此补了同款门）。本任轮 defer 已超限 → 不再
+                # 顺延，升级 dispatch_stalled（evidence 注明异常摘要）；信号记录
+                # 失败则恢复观察项下轮重试，不静默丢弃。
+                if defer_exhausted:
+                    self._pm.logger.error(
+                        "pm_engine",
+                        f"Recovery watch defer limit reached for '{spec_name}' "
+                        f"(per-item re-check kept failing, cumulative defer > "
+                        f"defer_limit_minutes), escalating dispatch_stalled",
+                    )
+                    evidence = (
+                        f"auto-recovery/defer at {item.get('registered_at')} "
+                        f"({item.get('reason')}); per-item re-check kept failing "
+                        f"past defer_limit_minutes so the watch could not complete "
+                        f"its status re-check — escalating instead of deferring "
+                        f"indefinitely, "
+                        f"last_error={type(item_exc).__name__}: {str(item_exc)[:120]}"
+                    )
+                    try:
+                        signaled = self._pm._signal_dispatch_stalled(spec_name, evidence)
+                        if not signaled:
+                            # 写盘失败不抛出而是返回 False（同 befe1e6861fa 口径）：
+                            # 并入守卫，失败路径恢复观察项下轮重试。
+                            raise RuntimeError("dispatch_stalled signal write failed")
+                    except Exception as signal_exc:
+                        # 条目可能已弹出（异常发生于 pop 之后的判定/升级路径），
+                        # 失败路径恢复下轮重试（due 不变；setdefault 不覆盖并发
+                        # 重新登记，同 96b3b5771561 口径）。
+                        with self._watch_lock:
+                            self._recovery_watch.setdefault(spec_name, item)
+                            self._pm._save_recovery_watch()
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"dispatch_stalled escalation failed for "
+                            f"'{spec_name}' (watch restored for retry): "
+                            f"{type(signal_exc).__name__}: {signal_exc}",
+                        )
+                        continue
+                    # 升级成功才关闭观察项：条目可能已弹出（异常发生于 pop 之后
+                    # 的判定/升级路径），pop 走身份比对守卫，身份已失配（并发
+                    # 重新登记）时保留现值不落盘。
+                    self._pop_item_if_current(spec_name, item)
+                    raised.append(spec_name)
+                    continue
                 retry_due = now + self._inflight_retry_minutes() * 60
                 # 顺延写回（同 e46bd875e05b 口径）收编进 _restore_item_defer：
                 # 身份命中 → 原地顺延；条目已弹出且无并发重新登记 → 重新插入并
@@ -1354,7 +1460,13 @@ class RecoveryWatch:
             return None
         try:
             last = json.loads(last_line)
-        except (json.JSONDecodeError, ValueError):
+        # RecursionError：深嵌套（数千层）的合法字节序列使 json.loads 递归越栈
+        # 抛出，既非 ValueError 子类也非 JSONDecodeError——不兜住会逃逸本方法、
+        # 落入 check_recovery_watch 单条目兜底被顺延，坏行不变则异常每轮复现、
+        # 观察项被无限顺延，与 docstring「异常/损坏一律返回 None（保守不豁免）」
+        # 契约相反。口径对齐本文件 _load_recovery_watch 与 infra_breaker.py 的
+        # 同款补捕（code-review item a15c032d019e，先例 1bafd4df72f0）。
+        except (json.JSONDecodeError, ValueError, RecursionError):
             return None
         # 合法 JSON 但非对象（损坏行恰为标量/数组，如 ``123``）时 .get 会抛
         # AttributeError 逃逸、中止整轮复查（code-review item fcc739c572b6）：
