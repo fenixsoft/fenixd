@@ -1303,7 +1303,8 @@ class PromptBuilder:
         覆盖三块义务：findings 清单（逐条 path/line/category/severity/content）；
         disposition 处置契约（fixed/rejected/deferred 三值，rejected/deferred
         MUST 附非空 reason——复用既有 disposition 语义）；修码后重验要求（定向
-        测试 + 全量回归走有界入口 `bin/run_full_suite.py` 前台直跑）。
+        测试 + 全量回归走项目 `.fenix/verify.yaml` `regression` 段声明的有界
+        入口前台直跑）。
 
         路径语义（沿用 fix-impl-code-review-writepath 教训）：给实现者的处置
         登记路径一律是 **worktree 相对路径**（实现者在自己的 worktree 内写

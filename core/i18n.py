@@ -543,10 +543,15 @@ def project_locale(project_root) -> str:
     产物语言只由项目配置决定。
 
     局部导入 ConfigLoader 防环（core.config ↔ 消费方包的导入顺序耦合，与
-    runner/liveness 同款先例）；project_root 为 None/Path 皆可。
+    runner/liveness 同款先例）；project_root 为 None/Path 皆可。导入自身也
+    在兜底面内：sys.modules 占位 None（测试模拟导入失败）或导入环抛
+    ImportError/ModuleNotFoundError 时同样按「加载失败」回退 zh，兑现
+    docstring 的 fail-open 承诺（prompt_builder 读取器先例同款口径）。
     """
-    from core.config import ConfigLoader
-
+    try:
+        from core.config import ConfigLoader
+    except ImportError:
+        return "zh"
     try:
         # report_alerts=False（零副作用只读语境）：本函数在每条 prompt 构建期
         # 调用，MUST NOT 把 provider 引用告警写面（.fenix/admin_alerts.json）

@@ -350,8 +350,11 @@ class TestOcrFindingsSection:
         # 处置登记路径为 worktree 相对路径，MUST NOT 出现主树绝对路径字样
         assert ".fenix/verify-progress/demo/code-review.json" in section
         assert str(tmp_path) not in section
-        # 修码后重验：定向测试 + 全量回归有界入口前台直跑
-        assert "bin/run_full_suite.py" in section
+        # 修码后重验：定向测试 + 全量回归有界入口前台直跑（回归命令以项目
+        # .fenix/verify.yaml regression 段声明为准，MUST NOT 硬编码入口路径）
+        assert ".fenix/verify.yaml" in section
+        assert "regression" in section
+        assert "bin/run_full_suite.py" not in section
         assert "定向测试" in section
         # 实现者不再自跑 ocr
         assert "**不允许**" in section and "自己跑 ocr" in section
