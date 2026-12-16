@@ -1679,6 +1679,11 @@
 - （当日无）
 
 ### 可改进
+- **[arbiter:add-payl] choice 升级告警无裁决收口护栏**
+  - 影响：携带 SPEC 裁决键的升级告警可被「标记已处理」无裁决收口：告警面出清但 SPEC 永滞 blocked+frozen 成僵尸条目，裁决出口（三键）随告警消失，后续只剩回扫重派调查；人工清账与执行裁决在告警面上无区分标记，批量清账易误伤裁决包
+  - 证据：.fenix/admin_alerts.json 237ed9a7a03e（spec-review-rejected kind，携 revise_reproposal/force_advance/abandon 三 choices）handled=true@2026-12-16T01:34:38Z 且 action_taken=null、result=null；STATE 该 SPEC 零变化（仍 blocked+frozen）、无对应 choice 执行 run；同族先例 todo.md 12-15 段记录人工批量清账尾账节奏（10→8→继续）；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797385385（签名 add-payload-authoring-and-verify-wip-isolation::manual-intervention，来源 startup）
+  - 调查评估：触发信号 manual-intervention（spec=add-payload-authoring-and-verify-wip-isolation）：人工呼叫：检查 SPEC add-payload-authoring-and-verify-wip-isolation 出现什么问题并尝试处置。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：对 choices 非空的 kind=escalation 告警，handled 收口要求显式 action_taken（选中 choice 或显式 waive 注记）二选一，缺省拒绝并提示；或 SPEC 侧滞留 blocked+frozen 超阈值且关联升级告警已收口时，发新告警提示「决策面悬空待补拍板」
 - **[arbiter:add-payl] arbiter 回扫重派判重**
   - 影响：daemon 每次重启回扫对同一未裁决人工呼叫重复消耗 arbiter run（单次约 1.4-1.8 USD / 10 万+ input tokens），结论永不变化；SPEC 拍板越晚烧得越多
   - 证据：12-16T01:43:05Z source=startup 对仍 pending 的 50dc704871ee 第 4 次派发 arbiter（前 3 次 1797240869/1797245003/1797261941 均在 12-14，结论一致 escalate 无新事实）；.fenix/logs/fenixd.log 12-14T09:35:24Z 已有「链终点件抑制 arbiter 回派（自环守卫）」对 spec-review-rejected 件生效，但 manual-intervention 人工呼叫件不在守卫覆盖内；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797385385（签名 add-payload-authoring-and-verify-wip-isolation::manual-intervention，来源 startup）
