@@ -70,9 +70,9 @@
 ## 1. 注入段与 locale 解析
 
 - [ ] 1.1 `core/i18n.py` 新增消息键 `prompt.locale_artifact_language`，zh 与 en 各一条文案：产物（文档、描述、标题、理由、报告、台账字段）**必须**用 {locale} 语言书写；代码标识符、路径、命令、枚举值、JSON 键、日志与报错原文一律保持原样；引用用户或 SPEC 原文时不翻译。段标题「产物语言」。
-- [ ] 1.2 `core/agent_runner/prompt_builder.py` 新增 `_locale_section()`：经 ConfigLoader 读取 `general.locale`（缺省 `zh`，空或非法回退 `zh`），渲染上述键；在 `_build_prompt` 的运行时注入段之后、`_project_extra_section` 之前追加；repair / self-review / evolution / code-review 四条专用构建路径同样追加（各自 `_project_extra_section` 之前）。
+- [ ] 1.2 `core/agent_runner/prompt_builder.py` 新增 `_locale_section()`：经 ConfigLoader 读取 `general.locale`（缺省 `zh`，空或非法回退 `zh`），渲染上述键；在 `_build_prompt` 的运行时注入段之后、`_project_extra_section` 之前追加；repair / self-review / evolution / code-review / code-fix 五条专用构建路径同样追加（各自 `prompt += _project_extra_section(...)` 之前）。
 - [ ] 1.3 `core/knowledge.py`（distill 与 inbox 折叠提示词拼装）、`core/knowledge_backfill.py`（`build_prompt`、`build_prehistoric_prompt`）、`core/knowledge_audit.py`（`build_audit_prompt`）末尾追加同一段，直接调用 `core.i18n.t`，不反向依赖 prompt_builder。
-- [ ] 1.4 新增 `tests/test_locale_artifact_language.py`：对 `general.locale` 为 `zh` / `en` / 缺省三种配置，分别断言 `_build_prompt` 全车道、四条专用路径、三条 knowledge 路径构建出的提示词都含「产物语言」段且语言正确；断言既有注入段（任务进度契约、结果文件硬门等）相对顺序不变。
+- [ ] 1.4 新增 `tests/test_locale_artifact_language.py`：对 `general.locale` 为 `zh` / `en` / 缺省三种配置，分别断言 `_build_prompt` 全车道、五条专用路径、三条 knowledge 路径构建出的提示词都含「产物语言」段且语言正确；断言既有注入段（任务进度契约、结果文件硬门等）相对顺序不变。
 
 ## 2. 提示词硬编码清理
 
@@ -97,13 +97,13 @@
 
 ## 5. 产出侧与 lint
 
-- [ ] 5.1 `skills/fenix-new/SKILL.md` §2 与 §3.1.4：按项目 `general.locale` 决定 `title` 的语言，同时生成另一语言标题写入 `title_en`；长度纪律分语言（中文 5-25 字、英文 5-80 字符），两者均为 YAML plain scalar 安全形态；给出写入两行的脚本示例。
-- [ ] 5.2 `core/evolution.py`：条目 schema 新增可选 `title_en`，落盘时映射到 `.spec.yaml` `title_en` 行，缺失不落该行、草稿不作废；`agents/evolution.md` 条目契约段同步说明 `title_en`（可选，英文展示名，与 `title_cn` 同纪律）。
+- [ ] 5.1 `skills/fenix-new/SKILL.md` §2 与 §3.1.4：按项目 `general.locale` 决定 `title` 的语言，同时生成另一语言标题写入 `title_en`；长度纪律分语言（中文 5-25 字、英文 5-80 字符），两者均为 YAML plain scalar 安全形态；给出写入两行的脚本示例。同文件其余含「中文标题」限定字样处（§4 lint 预检五项描述、提交前补写纪律）同步语言中立化，与 5.4 的 lint 处方文案改写联动。
+- [ ] 5.2 `core/evolution.py`：条目 schema 新增可选 `title_en`，落盘时映射到 `.spec.yaml` `title_en` 行，缺失不落该行、草稿不作废；`agents/evolution.md` 条目契约段同步说明 `title_en`（可选，英文展示名，与 `title_cn` 同纪律），顺带校正该文件中 `title_cn` 缺失「落盘校验会判该草稿作废」的过时表述（实际机制为省略 `title` 行、草稿不作废，见 `core/evolution.py` 草稿契约 docstring 与知识页 `spec-chinese-title`）。
 - [ ] 5.3 `core/pm_engine/promotion.py`：`_lint_title_dir` 在 `title_en` 缺失时记一条 warning（不计入 violations、不阻塞晋升）；`_TITLE_PRESCRIPTION` 文案改为语言中立并指引同时补齐两种标题。
 - [ ] 5.4 `tests/test_title_promotion_gate.py` 中锁定 `title: <5-25字中文标题>` 与「中文标题存在性 lint 未通过」处方文案的断言改为新文案；`tests/test_spec_bilingual_titles.py` 补充：evolution 条目三种形态（只有 `title_cn` / 只有 `title_en` / 两者）的落盘结果；lint 在仅 `title` 时通过且有告警、双字段时通过且无告警。
 
 ## 6. 文档与知识页
 
-- [ ] 6.1 `docs/help/reference/09-config.md`：`general.locale` 条目补充"产物语言"语义（agent 产物随项目 locale；与 Dashboard 界面语言解耦，界面语言跟随宿主），并说明 `title` / `title_en` 的写入规则。
+- [ ] 6.1 `docs/help/reference/09-config.md`：新增 `general.locale` 配置条目（该文件现无此条目，`locale` 字样仅见于 Dashboard 界面语言偏好描述），写明白名单与缺省，并补充"产物语言"语义（agent 产物随项目 locale；与 Dashboard 界面语言解耦，界面语言跟随宿主），说明 `title` / `title_en` 的写入规则。
 - [ ] 6.2 `docs/help/guides/08-dashboard.md`：SPEC 列表与详情的标题按界面语言选择、三级容错、名称搜索同时匹配两种标题。
 - [ ] 6.3 `spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md`：更新规则段（双字段存储、`read_spec_titles` 读侧、API 透传 `title_en`、前端 `pickSpecTitle` 回退链、lint 告警策略、产出侧双语生成），`rev` 加 1，溯源段追加一行引用本 SPEC。

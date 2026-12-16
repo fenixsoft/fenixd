@@ -4,7 +4,7 @@
 
 ### Requirement: 立项中文标题生成与存储
 
-系统 SHALL 将 SPEC 展示标题存为 `.spec.yaml` 两个字段：`title`（项目 locale 语言的展示标题，字段名与既有读侧/lint 兼容）与 `title_en`（英文标题，可选）。立项双通道（/fenix-new、evolution）按项目 locale 决定 `title` 的语言并同时给出另一语言标题；存量 SPEC 允许只有 `title`。长度纪律（中文 5-25 字、英文 5-80 字符）只约束生成侧，读侧与 API 不做长度校验。
+系统 SHALL 将 SPEC 展示标题存为 `.spec.yaml` 两个字段：`title`（项目 locale 语言的展示标题，字段名与既有读侧/lint 兼容）与 `title_en`（英文标题，可选）。/fenix-new 通道按项目 locale 决定 `title` 的语言并同时给出另一语言标题；evolution 通道 `title` 仍由条目 `title_cn` 映射（中文），新增可选 `title_en` 落盘补英文标题，缺失省略该行、草稿不作废（英文项目经 evolution 立项的主标题语言决策不在本 SPEC 范围）；存量 SPEC 允许只有 `title`。长度纪律（中文 5-25 字、英文 5-80 字符）只约束生成侧，读侧与 API 不做长度校验。
 
 #### Scenario: 双字段存储
 - **WHEN** `/fenix-new` 在 `general.locale: zh` 的项目立项

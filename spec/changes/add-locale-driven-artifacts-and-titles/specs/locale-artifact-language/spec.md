@@ -14,8 +14,8 @@
 - **WHEN** 项目 `general.locale` 为 `en`
 - **THEN** 任意车道构建出的提示词末尾含「产物语言」段，且声明产物用英文
 
-#### Scenario: 四条专用构建路径与 knowledge 车道同样注入
-- **WHEN** 分别构建 repair、self-review、evolution、code-review 的提示词，以及 knowledge-distill、knowledge-backfill、knowledge-audit 的提示词
+#### Scenario: 五条专用构建路径与 knowledge 车道同样注入
+- **WHEN** 分别构建 repair、self-review、evolution、code-review、code-fix 的提示词，以及 knowledge-distill、knowledge-backfill、knowledge-audit 的提示词
 - **THEN** 每条提示词都含同一段「产物语言」段，内容与 `_build_prompt` 路径一致
 
 #### Scenario: 注入段不改既有段落顺序
@@ -39,7 +39,7 @@
 `agents/*.md` 与 `core/agent_runner/prompt_builder.py` 注入段中，SHALL NOT 出现把某类产物限定为中文（或任何单一自然语言）的规则；产物语言只由「产物语言」段决定。示例中的描述性占位 SHALL 语言中立（如 `<描述>`、`<一句话理由>`）。
 
 #### Scenario: 提示词扫描
-- **WHEN** 扫描 17 个 `agents/*.md` 与 prompt_builder 的注入段文案
+- **WHEN** 扫描 `agents/` 目录全部 `.md` 文件与 prompt_builder 的注入段文案
 - **THEN** 不存在"必须用中文""中文描述""非空中文说明"等限定产物语言的表述（SPEC 英文标题 `title_en` 与 `title` 的字段说明除外）
 
 #### Scenario: 英文项目下的审查台账
