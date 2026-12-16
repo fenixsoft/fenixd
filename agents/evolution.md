@@ -102,7 +102,7 @@
     "name": "kebab-case 规格名称（不含 evo- 前缀）",
     "capability": "kebab-case 能力名称",
     "title_cn": "5-25 字中文标题（SPEC 展示名；建议提供。纯展示用途，id/name 关系：英文名 = id 一切寻址排序，中文标题 = name 纯展示。禁易碎 YAML：纯文本 plain scalar，不允许以引号开头、不允许含半角冒号或 # ）",
-    "title_en": "5-80 字符英文标题（可选，add-locale-driven-artifacts-and-titles；与 title_cn 同纪律：纯文本 plain scalar，缺失或非法时仅省略该行、草稿不作废）",
+    "title_en": "5-80 字符英文标题（可选，与 title_cn 同纪律：纯文本 plain scalar，缺失或非法时仅省略该行、草稿不作废）",
     "proposal_md": "proposal.md 内容",
     "spec_md": "specs/<capability>/spec.md 内容",
     "design_md": "design.md 内容",
@@ -113,7 +113,7 @@
 
 `verdict.worth_spec` 为 true 时 `spec` 字段**必须**填；否则**必须**为 null。
 
-`title_cn` 是 SPEC 列表里的中文展示名，落盘时写入草稿 `.spec.yaml` 的 `title` 行；英文名（id）承担一切寻址与排序，标题只做展示。`title_cn` 缺失或非法时 `.spec.yaml` 没有 `title` 行——草稿**不作废**（落盘契约对缺省标题容错，后续由晋升 lint 按 `title` 必填提示补齐）。`title_en` 为可选英文展示名（add-locale-driven-artifacts-and-titles），落盘时写入 `title_en` 行，缺失或非法同样仅省略该行、不作废草稿。写法见「SPEC 草案」的 `title_cn` / `title_en`。
+`title_cn` 是 SPEC 列表里的中文展示名，落盘时写入草稿 `.spec.yaml` 的 `title` 行；英文名（id）承担一切寻址与排序，标题只做展示。`title_cn` 缺失或非法时 `.spec.yaml` 没有 `title` 行，草稿**不作废**（落盘契约对缺省标题容错，后续由晋升 lint 按 `title` 必填提示补齐）。`title_en` 为可选英文展示名，落盘时写入 `title_en` 行，缺失或非法同样仅省略该行、不作废草稿。写法见「SPEC 草案」的 `title_cn` / `title_en`。
 
 ### analysis_md
 
