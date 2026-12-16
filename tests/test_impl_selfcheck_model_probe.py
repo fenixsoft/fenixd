@@ -387,7 +387,7 @@ class TestFullSuiteZeroRejection:
 
     def test_missing_key_is_pending_not_unknown(self):
         """键未写入（渐进落盘中间态）→ pending；源缺失永不产生 unknown。"""
-        assert _run_gate_status(None, "full-suite", source_ok=True) == ("pending", "")
+        assert _run_gate_status(None, "full-suite", source_ok=True) == ("pending", "", None)
 
     def test_missing_and_pending_render_pending_in_synthesis(self, tmp_path):
         """quality-gates.json 可读但 full-suite 键缺（3.1 常态）→ pending；
@@ -537,7 +537,7 @@ class TestRegressionDualRunMerge:
         item = self._item(parse_quality_gates(root, SPEC, entry={}, runs=[]))
         assert item["status"] == "pending"
         # 直连单门合成同判
-        assert _full_suite_status(root, None, source_ok=True) == ("pending", "")
+        assert _full_suite_status(root, None, source_ok=True) == ("pending", "", None)
 
     def test_status_mapping_timeout_skipped_running(self, tmp_path):
         """产物状态映射：timeout→failed、skipped→skipped（附 reason）、

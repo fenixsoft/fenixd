@@ -12,11 +12,15 @@ import assert from 'node:assert/strict';
 import {
   gateChecked,
   gateCounted,
+  gateDesc,
+  gateDetailI18n,
   gateDetailText,
   gateSuffix,
   gateTextColor,
+  isGateI18nNode,
   normalizeGateItems,
   ocrJoinNote,
+  renderGateI18n,
   shouldRenderGatesCard,
 } from '../src/pages/projects/qualityGates.ts';
 import {
@@ -270,4 +274,139 @@ test('ocrJoinNote：pending/skipped/completed/unknown → null（前端零渲染
 test('ocrJoinNote：空串/缺失状态 → null（历史节点无注记）', () => {
   assert.equal(ocrJoinNote(''), null);
   assert.equal(ocrJoinNote(undefined), null);
+});
+
+// ── quality-gates-i18n：框架文案 i18n 结构按界面语言渲染 ──────────────────
+
+// 真实目录的最小切片（zh/en 各一份），经 fmt 注入模拟 useIntl().formatMessage
+const ZH = {
+  'projects.qualityGates.gate.full-suite': '全量回归测试',
+  'projects.qualityGates.detail.terminalExempt': 'SPEC 已终态，全量回归跟踪移交主树',
+  'projects.qualityGates.detail.counts': '通过 {passed}，失败 {failed}',
+  'projects.qualityGates.detail.countsWithReason': '{counts}（{reason}）',
+  'projects.qualityGates.detail.regressionProduct': '框架侧回归产物 .fenix/regression/last-run.json（分支指纹匹配）',
+  'projects.qualityGates.detail.findings': '发现 {count} 条',
+  'projects.qualityGates.detail.dispositions': '处置 {count} 条',
+  'projects.qualityGates.detail.reviewDoneWith': '审查完成：{parts}',
+  'projects.qualityGates.detail.reviewDone': '审查完成',
+  'projects.qualityGates.current.running': '{desc}：进行中',
+  'projects.qualityGates.current.failed': '{desc}：未通过{extra}',
+  'projects.qualityGates.current.failedExtra': '（{detail}）',
+  'common.sep.comma': '，',
+  'common.sep.enum': '、',
+};
+const EN = {
+  'projects.qualityGates.gate.full-suite': 'Full regression suite',
+  'projects.qualityGates.detail.terminalExempt': 'SPEC is in a terminal state; regression tracking has moved to the main tree',
+  'projects.qualityGates.detail.counts': '{passed} passed, {failed} failed',
+  'projects.qualityGates.detail.countsWithReason': '{counts} ({reason})',
+  'projects.qualityGates.detail.regressionProduct': 'Framework regression artifact .fenix/regression/last-run.json (branch fingerprint matched)',
+  'projects.qualityGates.detail.findings': '{count} findings',
+  'projects.qualityGates.detail.dispositions': '{count} dispositions',
+  'projects.qualityGates.detail.reviewDoneWith': 'Review complete: {parts}',
+  'projects.qualityGates.detail.reviewDone': 'Review complete',
+  'projects.qualityGates.current.running': '{desc}: in progress',
+  'projects.qualityGates.current.failed': '{desc}: failed{extra}',
+  'projects.qualityGates.current.failedExtra': ' ({detail})',
+  'common.sep.comma': ', ',
+  'common.sep.enum': ', ',
+};
+const fmtOf = (dict) => (id, values) => {
+  assert.ok(id in dict, `目录缺键 ${id}`);
+  return dict[id].replace(/\{(\w+)\}/g, (_, k) => {
+    assert.ok(values && k in values, `插值缺参 ${k}`);
+    return values[k];
+  });
+};
+const zh = fmtOf(ZH);
+const en = fmtOf(EN);
+
+test('renderGateI18n：固定文案节点按目录语言渲染', () => {
+  const node = { key: 'projects.qualityGates.detail.terminalExempt' };
+  assert.equal(renderGateI18n(node, zh), 'SPEC 已终态，全量回归跟踪移交主树');
+  assert.equal(renderGateI18n(node, en), 'SPEC is in a terminal state; regression tracking has moved to the main tree');
+});
+
+test('renderGateI18n：参数插值与嵌套节点、数字参数', () => {
+  const counts = { key: 'projects.qualityGates.detail.counts', params: { passed: 13, failed: 0 } };
+  assert.equal(renderGateI18n(counts, zh), '通过 13，失败 0');
+  assert.equal(renderGateI18n(counts, en), '13 passed, 0 failed');
+  const wrapped = { key: 'projects.qualityGates.detail.countsWithReason', params: { counts, reason: 'agent 原文' } };
+  assert.equal(renderGateI18n(wrapped, zh), '通过 13，失败 0（agent 原文）');
+  assert.equal(renderGateI18n(wrapped, en), '13 passed, 0 failed (agent 原文)');
+});
+
+test('renderGateI18n：join 以语言分隔符拼接并丢弃空串；自由文本原样透传', () => {
+  const parts = { join: [{ key: 'projects.qualityGates.detail.regressionProduct' }, { key: 'projects.qualityGates.detail.counts', params: { passed: 2, failed: '?' } }, ''], sep: 'comma' };
+  assert.equal(renderGateI18n(parts, zh), '框架侧回归产物 .fenix/regression/last-run.json（分支指纹匹配），通过 2，失败 ?');
+  assert.equal(renderGateI18n(parts, en), 'Framework regression artifact .fenix/regression/last-run.json (branch fingerprint matched), 2 passed, ? failed');
+  const review = {
+    key: 'projects.qualityGates.detail.reviewDoneWith',
+    params: {
+      parts: {
+        join: [
+          { key: 'projects.qualityGates.detail.findings', params: { count: 2 } },
+          { key: 'projects.qualityGates.detail.dispositions', params: { count: 1 } },
+        ],
+        sep: 'enum',
+      },
+    },
+  };
+  assert.equal(renderGateI18n(review, zh), '审查完成：发现 2 条、处置 1 条');
+  assert.equal(renderGateI18n(review, en), 'Review complete: 2 findings, 1 dispositions');
+  assert.equal(renderGateI18n('落盘自由文本', en), '落盘自由文本');
+  assert.equal(renderGateI18n(7, en), '7');
+});
+
+test('renderGateI18n：进展文案（running / failed 带 detail 括注、空 extra）', () => {
+  const running = { key: 'projects.qualityGates.current.running', params: { desc: { key: 'projects.qualityGates.gate.full-suite' } } };
+  assert.equal(renderGateI18n(running, zh), '全量回归测试：进行中');
+  assert.equal(renderGateI18n(running, en), 'Full regression suite: in progress');
+  const failed = {
+    key: 'projects.qualityGates.current.failed',
+    params: {
+      desc: { key: 'projects.qualityGates.gate.full-suite' },
+      extra: { key: 'projects.qualityGates.current.failedExtra', params: { detail: '缺少关键路径' } },
+    },
+  };
+  assert.equal(renderGateI18n(failed, zh), '全量回归测试：未通过（缺少关键路径）');
+  assert.equal(renderGateI18n(failed, en), 'Full regression suite: failed (缺少关键路径)');
+  const failedNoExtra = { key: 'projects.qualityGates.current.failed', params: { desc: { key: 'projects.qualityGates.gate.full-suite' }, extra: '' } };
+  assert.equal(renderGateI18n(failedNoExtra, zh), '全量回归测试：未通过');
+  assert.equal(renderGateI18n(failedNoExtra, en), 'Full regression suite: failed');
+});
+
+test('renderGateI18n：null/undefined 节点 → 空串；未知键交由 fmt（umi 回退 zh 目录，不裸露）', () => {
+  assert.equal(renderGateI18n(null, zh), '');
+  assert.equal(renderGateI18n(undefined, zh), '');
+  // fmt 为 useIntl 薄包装时未知键由 umi 回退 zh 目录（en 目录 spread 底座契约）；
+  // 本模块不吞不抛，行为完全交给 fmt
+  const lenient = (id) => `<${id}>`;
+  assert.equal(renderGateI18n({ key: 'no.such.key' }, lenient), '<no.such.key>');
+});
+
+test('gateDesc / gateDetailI18n：有目录键按语言渲染，无键回退 zh 原文；自由文本 detail 无结构', () => {
+  const keyed = { id: 'full-suite', desc: '全量回归测试', desc_key: 'projects.qualityGates.gate.full-suite', status: 'skipped', detail: 'SPEC 已终态，全量回归跟踪移交主树', detail_i18n: { key: 'projects.qualityGates.detail.terminalExempt' } };
+  assert.equal(gateDesc(keyed, en), 'Full regression suite');
+  assert.equal(gateDesc(keyed, zh), '全量回归测试');
+  const legacy = { id: 'my-gate', desc: '自定义门', status: 'passed' };
+  assert.equal(gateDesc(legacy, en), '自定义门');
+  assert.deepEqual(gateDetailI18n(keyed), { key: 'projects.qualityGates.detail.terminalExempt' });
+  assert.equal(gateDetailI18n(legacy), null);
+  assert.equal(gateDetailI18n({ ...legacy, detail: '落盘自由文本' }), null);
+});
+
+test('normalizeGateItems：desc_key / detail_i18n 透传，非法结构剔除', () => {
+  const out = normalizeGateItems([
+    { id: 'full-suite', desc: '全量回归测试', desc_key: 'projects.qualityGates.gate.full-suite', status: 'skipped', detail_i18n: { key: 'projects.qualityGates.detail.terminalExempt' } },
+    { id: 'x', desc: 'y', status: 'passed', detail_i18n: 'not-a-node' },
+    { id: 'z', desc: 'w', status: 'passed', detail_i18n: { join: ['a', ''], sep: 'comma' } },
+  ]);
+  assert.equal(out[0].desc_key, 'projects.qualityGates.gate.full-suite');
+  assert.deepEqual(out[0].detail_i18n, { key: 'projects.qualityGates.detail.terminalExempt' });
+  assert.equal('detail_i18n' in out[1], false);
+  assert.deepEqual(out[2].detail_i18n, { join: ['a', ''], sep: 'comma' });
+  assert.equal(isGateI18nNode(null), false);
+  assert.equal(isGateI18nNode({}), false);
+  assert.equal(isGateI18nNode(42), true);
 });

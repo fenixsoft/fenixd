@@ -36,7 +36,7 @@ import { useDshPalette, useThemeScheme } from '@/utils/themeHooks';
 // （tests/runVisual.test.mjs 纯函数单测背书）；formatUsd 以 re-export 保持
 // detail.tsx 既有 import 路径零改动。
 import { agentLabel, arbiterOutcomeLabel, formatUsd, reasonTone, runDotColor } from '@/utils/runVisual';
-import { ocrJoinNote } from '../qualityGates';
+import { ocrJoinNote, renderGateI18n } from '../qualityGates';
 // 共享 markdownComponents 单源自 components/markdown-shared（code-review item
 // af6c616d4e6c）：不再经 ./SpecDocModal re-export 中转，与 SpecDocModal 自身的
 // 消费方式对齐
@@ -238,8 +238,11 @@ function StateNode({
           <Typography.Text type="warning" style={{ fontSize: 13 }}>
             {ocrNote}
             {/* 括注用半角 ASCII 括号（code-review item e8d62418e0c6 同型）：文案已随
-                locale 切换，括号标点写死 CJK 全角会在 en 语区残留全角排版 */}
-            {item.ocr_gate?.detail ? `(${item.ocr_gate.detail})` : ''}
+                locale 切换，括号标点写死 CJK 全角会在 en 语区残留全角排版。
+                detail 按界面语言渲染 i18n 结构（quality-gates-i18n），无结构回退原文 */}
+            {item.ocr_gate?.detail
+              ? `(${renderGateI18n(item.ocr_gate.detail_i18n, (id, values) => intl.formatMessage({ id }, values)) || item.ocr_gate.detail})`
+              : ''}
           </Typography.Text>
         </div>
       )}

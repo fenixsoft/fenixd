@@ -1014,6 +1014,9 @@ def get_spec_timeline(
                     latest_state["ocr_gate"] = {
                         "status": str(ocr.get("status") or ""),
                         "detail": str(ocr.get("detail") or ""),
+                        # 框架模板文案的 i18n 结构（quality-gates-i18n）：前端按
+                        # 界面语言渲染注记括注；自由文本不携键（前端透传 detail）
+                        "detail_i18n": ocr.get("detail_i18n"),
                     }
             except Exception:  # noqa: BLE001 —— 注记缺失不影响时间轴渲染
                 pass

@@ -80,11 +80,15 @@ import { fmtInputTokens, fmtMillions } from '@/utils/tokens';
 // 加载 .ts），本文件只做 JSX 套用
 import {
   gateChecked,
+  gateDesc,
+  gateDetailI18n,
   gateDetailText,
   gateSuffix,
   gateTextColor,
   normalizeGateItems,
+  renderGateI18n,
   shouldRenderGatesCard,
+  type GateMessageFmt,
 } from './qualityGates';
 
 // 测试截图 URL 单源（code-review item 53b349d82505）：本页四处拼接收敛于此，
@@ -996,6 +1000,10 @@ export default function SpecDetailPage() {
   const { name = '', spec = '' } = useParams<{ name: string; spec: string }>();
   const location = useLocation();
   const intl = useIntl();
+  // quality-gates-i18n：门禁框架文案的目录求值函数（注入 intl；参数经
+  // renderGateI18n 已渲染为字符串）
+  const gateFmt: GateMessageFmt = (id, values) =>
+    intl.formatMessage({ id }, values as Record<string, string> | undefined);
   // 页面多处硬编码浅色主题色值改随主题 token（code-review item 8c78ce04ebcc，
   // 同 SpecTimeline.tsx b64f38deac7d 修法）；useToken 只能在组件内调用
   const { token } = theme.useToken();
@@ -2416,7 +2424,16 @@ export default function SpecDetailPage() {
               />
               {detail.quality_gates.current ? (
                 <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-                  {intl.formatMessage({ id: 'projects.detail.currentPrefix' }, { value: detail.quality_gates.current })}
+                  {/* 进展文案：后端框架模板组装时携 current_i18n 结构，按界面语言渲染；
+                      旧后端无结构时回退 zh current 原文（quality-gates-i18n） */}
+                  {intl.formatMessage(
+                    { id: 'projects.detail.currentPrefix' },
+                    {
+                      value: detail.quality_gates.current_i18n
+                        ? renderGateI18n(detail.quality_gates.current_i18n, gateFmt)
+                        : detail.quality_gates.current,
+                    },
+                  )}
                 </Typography.Text>
               ) : null}
               {normalizeGateItems(detail.quality_gates.items).map((item, idx) => {
@@ -2428,6 +2445,15 @@ export default function SpecDetailPage() {
                 // 键不传 formatMessage，此处解析（对齐 SpecTimeline ocrJoinNote
                 // 消费习语，code-review item 37251e9c9951）
                 const suffixId = gateSuffix(item);
+                // 门名/框架归因按界面语言渲染（quality-gates-i18n）：门名经 desc_key；
+                // detail 有 i18n 结构（框架模板）则结构渲染，否则透传落盘自由文本
+                const detailNode = gateDetailI18n(item);
+                const detailText =
+                  gateDetailText(item) === ''
+                    ? ''
+                    : detailNode
+                      ? renderGateI18n(detailNode, gateFmt)
+                      : gateDetailText(item);
                 return (
                 <div
                   // 复合 key（item a5c8442ab8ef，沿用本文件既有口径）：空 id
@@ -2440,12 +2466,12 @@ export default function SpecDetailPage() {
                   <TaskCheckMark done={gateChecked(item)} />
                   <div style={{ minWidth: 0, fontSize: 13 }}>
                     <span style={{ color: gateTextColor(item) }}>
-                      {item.desc}
+                      {gateDesc(item, gateFmt)}
                       {suffixId ? intl.formatMessage({ id: suffixId }) : ''}
                     </span>
-                    {gateDetailText(item) ? (
+                    {detailText ? (
                       <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                        {gateDetailText(item)}
+                        {detailText}
                       </Typography.Text>
                     ) : null}
                   </div>

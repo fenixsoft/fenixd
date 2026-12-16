@@ -95,21 +95,115 @@ _TERMINAL_EXEMPT_REASON = "SPEC 已终态，全量回归跟踪移交主树"
 _CODE_REVIEW_TERMINAL_EXEMPT_REASON = "历史 SPEC 无车道记录，代码审查跟踪移交主树"
 
 
+# ── 展示文案 i18n 结构（quality-gates-i18n）────────────────────────────────
+# 门禁的框架组装文案（门名 / 归因 / 计数 / 进展）经 /api/specs/<spec> 与 SSE
+# 广播（watcher 无请求语境、载荷跨客户端共享）下发，无法在路由层按
+# Accept-Language 改写——改为随 zh 文案一并下发「i18n 结构」，前端按自身界面
+# 语言渲染（与项目简介/双语标题「双语下发 + 消费侧选档」同模式：SSE/缓存零
+# 耦合、切语言即时生效）。zh 字符串仍由本模块按同一模板渲染（render_node），
+# 既有落盘契约与测试钉死的文案零变化。
+#
+# 节点形态（JSON 可序列化）：
+#   {"key": "<前端目录键>", "params": {<名>: <节点|str|int>}}   目录文案 + 参数
+#   {"join": [<节点>...], "sep": "comma"|"enum"}                  渲染后拼接，丢弃空串
+#   "<自由文本>"                                                  落盘归因原文，不翻译
+# 前端目录（src/locales/{zh-CN,en-US}.ts）登记同名键；zh 文案与本模块
+# ZH_TEXT 逐字相等、后端可发键 ⊆ 前端目录键集，由 tests/test_quality_gates_i18n.py
+# 双源同步守卫钉死。
+_K_DESC_PREFIX = "projects.qualityGates.gate."
+_K_SEP_COMMA = "common.sep.comma"
+_K_SEP_ENUM = "common.sep.enum"
+_K_DETAIL = "projects.qualityGates.detail."
+_K_CURRENT = "projects.qualityGates.current."
+
+# 固定文案键 → zh（值即上方契约常量，单一来源）
+ZH_TEXT = {
+    **{_K_DESC_PREFIX + gid: text for gid, text in GATE_DESCS.items()},
+    _K_DETAIL + "pending": PENDING_FALLBACK_DETAIL,
+    _K_DETAIL + "unknown": UNKNOWN_FALLBACK_DETAIL,
+    _K_DETAIL + "ocrDisabled": _OCR_DISABLED_BY_SETTING_REASON,
+    _K_DETAIL + "terminalExempt": _TERMINAL_EXEMPT_REASON,
+    _K_DETAIL + "codeReviewTerminalExempt": _CODE_REVIEW_TERMINAL_EXEMPT_REASON,
+    _K_DETAIL + "ocrRunning": "ocr 并行审查进行中",
+    _K_DETAIL + "ocrUnavailable": "ocr 审查环境不可用",
+    _K_DETAIL + "resultGatePassed": "实现 run 已过结果文件产物硬门",
+    _K_DETAIL + "resultGateBlocked": "实现 run 被产物硬门打回",
+    _K_DETAIL + "implRunning": "实现 run 在飞，收尾门禁未了结",
+    _K_DETAIL + "deliverablePassed": "交付物声明对账与格式复检已过",
+    _K_DETAIL + "blockedOther": "SPEC blocked（非交付物归因）",
+    _K_DETAIL + "regressionProduct": "框架侧回归产物 .fenix/regression/last-run.json（分支指纹匹配）",
+    _K_DETAIL + "reviewDone": "审查完成",
+    # 带参模板（str.format 占位，与前端 ICU 简单插值同名）
+    _K_DETAIL + "counts": "通过 {passed}，失败 {failed}",
+    _K_DETAIL + "countsWithReason": "{counts}（{reason}）",
+    _K_DETAIL + "reviewDoneWith": "审查完成：{parts}",
+    _K_DETAIL + "findings": "发现 {count} 条",
+    _K_DETAIL + "dispositions": "处置 {count} 条",
+    _K_CURRENT + "running": "{desc}：进行中",
+    _K_CURRENT + "failed": "{desc}：未通过{extra}",
+    _K_CURRENT + "failedExtra": "（{detail}）",
+    _K_SEP_COMMA: "，",
+    _K_SEP_ENUM: "、",
+}
+
+# 后端可发的目录键全集（同步守卫测试据此断言 ⊆ 前端目录）
+I18N_KEYS = frozenset(ZH_TEXT)
+
+
+def _nk(key: str, **params) -> dict:
+    """目录文案节点：params 为空时只携 key。"""
+    node = {"key": key}
+    if params:
+        node["params"] = params
+    return node
+
+
+def _njoin(parts: list, sep: str = "comma") -> dict:
+    """拼接节点：sep ∈ comma（zh「，」/ en ", "）| enum（zh「、」/ en ", "）。"""
+    return {"join": parts, "sep": sep}
+
+
+def render_node(node, texts: dict | None = None) -> str:
+    """i18n 结构 → zh 文案（texts 缺省取 ZH_TEXT；join 丢弃渲染后空串的子节点）。
+
+    未知键是编程错误（同步守卫测试锁定键集），不做容错——宁可测试红也不
+    静默透出键名。
+    """
+    texts = ZH_TEXT if texts is None else texts
+    if isinstance(node, dict):
+        if "join" in node:
+            sep = texts[_K_SEP_COMMA if node.get("sep") == "comma" else _K_SEP_ENUM]
+            rendered = (render_node(p, texts) for p in node["join"])
+            return sep.join(part for part in rendered if part)
+        template = texts[node["key"]]
+        params = {k: render_node(v, texts) for k, v in (node.get("params") or {}).items()}
+        return template.format(**params) if params else template
+    return str(node)
+
+
 def _int_or_none(v):
     """宽松整数读值：bool 不算 int（防 True 计数）。"""
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
-def _format_pass_fail_counts(p, f) -> str:
-    """「通过 X，失败 Y」计数文案：None→'?' 兜底，p/f 任一非空才产出。
+def _counts_node(p, f):
+    """「通过 X，失败 Y」计数节点：None→'?' 兜底，p/f 皆缺返回空串（无节点）。
 
-    run 自查源（_run_gate_detail）与框架产物源（_full_suite_product_status）
-    共用同一拼装（契约固化，禁止单侧改写致同一门跨数据源口径漂移）；
-    p/f 皆缺返回空串。
+    run 自查源与框架产物源共用同一节点（契约固化，禁止单侧改写致同一门跨
+    数据源口径漂移）。
     """
     if p is None and f is None:
         return ""
-    return f"通过 {p if p is not None else '?'}，失败 {f if f is not None else '?'}"
+    return _nk(
+        _K_DETAIL + "counts",
+        passed=p if p is not None else "?",
+        failed=f if f is not None else "?",
+    )
+
+
+def _format_pass_fail_counts(p, f) -> str:
+    """「通过 X，失败 Y」计数文案（_counts_node 的 zh 渲染；兼容既有调用面）。"""
+    return render_node(_counts_node(p, f))
 
 
 # ── 双位置候选读取（worktree 优先、主树兜底） ───────────────────────
@@ -336,15 +430,24 @@ def _load_lane_product(project_root, spec_name, spec_status: str, entry: dict):
 # ── 分门合成 ───────────────────────────────────────────────────────
 
 
-def _run_gate_detail(raw: dict, gid: str) -> str:
-    """run 内项的辅助文案：full-suite 附计数，其余取 reason/detail。"""
+def _run_gate_detail(raw: dict, gid: str) -> tuple:
+    """run 内项的辅助文案：full-suite 附计数，其余取 reason/detail。
+
+    返回 ``(zh 文案, i18n 节点|None)``——reason 是落盘的自由文本（实现者自拟
+    归因，产物语言归 agent），不做结构化（节点 None，前端原样透传）；仅
+    full-suite 的计数/「计数（reason）」包裹是框架模板，携节点。
+    """
     reason = str(raw.get("reason") or raw.get("detail") or "").strip()
     if gid == "full-suite":
         p, f = _int_or_none(raw.get("passed")), _int_or_none(raw.get("failed"))
-        counts = _format_pass_fail_counts(p, f)
+        counts = _counts_node(p, f)
         if counts:
-            return f"{counts}（{reason}）" if reason else counts
-    return reason
+            if reason:
+                node = _nk(_K_DETAIL + "countsWithReason", counts=counts, reason=reason)
+            else:
+                node = counts
+            return render_node(node), node
+    return reason, None
 
 
 def _run_gate_status(raw, gid: str, source_ok: bool = True) -> tuple:
@@ -352,22 +455,23 @@ def _run_gate_status(raw, gid: str, source_ok: bool = True) -> tuple:
 
     source_ok=False（文件缺失/损坏，落盘数据源整体不可读）→ unknown；
     文件可读但该 gate-id 未写入（渐进落盘中间态）→ pending。
+    返回 ``(status, zh 文案, i18n 节点|None)``。
     """
     if not source_ok:
-        return ("unknown", "")
+        return ("unknown", "", None)
     if raw is None:
-        return ("pending", "")
+        return ("pending", "", None)
     if not isinstance(raw, dict):
-        return ("unknown", "")
+        return ("unknown", "", None)
     status = raw.get("status")
     if status not in GATE_STATUSES:
         # 枚举外 status（同义改写/笔误）→ unknown 容错渲染，不崩
-        return ("unknown", "")
-    detail = _run_gate_detail(raw, gid)
+        return ("unknown", "", None)
+    detail, node = _run_gate_detail(raw, gid)
     if status == "skipped" and not detail:
         # 契约：skipped MUST 附非空 reason；缺 reason 按 unknown 容错
-        return ("unknown", "")
-    return (status, detail)
+        return ("unknown", "", None)
+    return (status, detail, node)
 
 
 def _ocr_lane_inflight(runs: list) -> bool:
@@ -473,7 +577,7 @@ def _full_suite_product_status(project_root) -> tuple:
     try:
         data = _reg.read_result(project_root)
     except Exception:  # noqa: BLE001 —— fail-open：快照不可读降级 (None, "")，动机见上方注释
-        return None, ""
+        return None, "", None
     # 定向子集快照不可见（add-regression-issues-rerun 4.1，D6）：快照为
     # dict 且 run_scope == "issues" → 按本源不可见返回 (None, "")——否则
     # 「子集 passed」会把 full-suite 门洗成 passed（与空场景白洗通道同类
@@ -481,25 +585,27 @@ def _full_suite_product_status(project_root) -> tuple:
     # 本源不可见沿用既有 fail-open 逐级回落（回落 run 自查值），MUST NOT
     # 抛异常。
     if isinstance(data, dict) and data.get("run_scope") == "issues":
-        return None, ""
+        return None, "", None
     status_raw = data.get("status") if isinstance(data, dict) else None
     if status_raw not in _FULL_SUITE_PRODUCT_STATUS:
         # never_run / parse_error / 状态映射外 → 本源不可用（成员判定直接
         # 对映射做——白名单字面量与键集双写会漂移，code-review item 75e44244301c）
-        return None, ""
+        return None, "", None
     stamp = data.get("repo_fingerprint")
     if not isinstance(stamp, dict):
-        return None, ""  # 存量快照无指纹字段 → 不可见（按 3.2 契约）
+        return None, "", None  # 存量快照无指纹字段 → 不可见（按 3.2 契约）
     current = _cached_repo_fingerprint(project_root)
     if current is None:
-        return None, ""  # 当前指纹采集失败 → 新鲜度不可验证 → 不可见
+        return None, "", None  # 当前指纹采集失败 → 新鲜度不可验证 → 不可见
     if (stamp.get("branch"), stamp.get("merge_base"), stamp.get("head_commit")) != (
             current.get("branch"), current.get("merge_base"),
             current.get("head_commit")):
-        return None, ""  # 指纹陈旧：产物对应旧 HEAD / merge-base
+        return None, "", None  # 指纹陈旧：产物对应旧 HEAD / merge-base
     status = _FULL_SUITE_PRODUCT_STATUS[status_raw]
-    parts = ["框架侧回归产物 .fenix/regression/last-run.json（分支指纹匹配）"]
-    counts = _format_pass_fail_counts(
+    # 节点形态：来源文案 + 计数节点 + （skipped 时）回归模块写的 reason 自由文本，
+    # 以「，」拼接；zh 渲染与改造前逐字一致
+    parts = [_nk(_K_DETAIL + "regressionProduct")]
+    counts = _counts_node(
         _int_or_none(data.get("passed")), _int_or_none(data.get("failed"))
     )
     if counts:
@@ -508,7 +614,8 @@ def _full_suite_product_status(project_root) -> tuple:
         reason = str(data.get("reason") or "").strip()
         if reason:
             parts.append(reason)
-    return status, "，".join(parts)
+    node = _njoin(parts, "comma")
+    return status, render_node(node), node
 
 
 def _full_suite_status(
@@ -530,10 +637,10 @@ def _full_suite_status(
     不向落盘面注入新的失败终态。
     """
     if str(spec_status or "").strip() in _TERMINAL_EXEMPT_STATUSES:
-        return ("skipped", _TERMINAL_EXEMPT_REASON)
-    status, detail = _full_suite_product_status(project_root)
+        return ("skipped", _TERMINAL_EXEMPT_REASON, _nk(_K_DETAIL + "terminalExempt"))
+    status, detail, node = _full_suite_product_status(project_root)
     if status is not None:
-        return status, detail
+        return status, detail, node
     return _run_gate_status(raw, "full-suite", source_ok=source_ok)
 
 
@@ -554,9 +661,9 @@ def _code_review_status(
     head 前移后上一轮产物指纹陈旧，本就不可采信），也优先于终态豁免。
     """
     if not _impl_ocr_enabled_cached(project_root):
-        return ("skipped", _OCR_DISABLED_BY_SETTING_REASON)
+        return ("skipped", _OCR_DISABLED_BY_SETTING_REASON, _nk(_K_DETAIL + "ocrDisabled"))
     if _ocr_lane_inflight(runs):
-        return ("running", "ocr 并行审查进行中")
+        return ("running", ZH_TEXT[_K_DETAIL + "ocrRunning"], _nk(_K_DETAIL + "ocrRunning"))
     product = _load_lane_product(project_root, spec_name, spec_status, entry)
     if product is None:
         # 终态豁免（code-review item 4b33094abd96）：与 full-suite 门
@@ -564,26 +671,36 @@ def _code_review_status(
         # （车道上线前完成/产物被清理）→ 合成 skipped 计入 done，不再恒
         # pending；在飞判据与产物可见路径不参与豁免，真实三态优先。
         if str(spec_status or "").strip() in _TERMINAL_EXEMPT_STATUSES:
-            return ("skipped", _CODE_REVIEW_TERMINAL_EXEMPT_REASON)
-        return ("pending", "")
+            return (
+                "skipped",
+                _CODE_REVIEW_TERMINAL_EXEMPT_REASON,
+                _nk(_K_DETAIL + "codeReviewTerminalExempt"),
+            )
+        return ("pending", "", None)
     status = product.get("status")
     if status == "running":
-        return ("running", "ocr 并行审查进行中")
+        return ("running", ZH_TEXT[_K_DETAIL + "ocrRunning"], _nk(_K_DETAIL + "ocrRunning"))
     if status == "completed":
         findings = product.get("findings")
         dispositions = product.get("dispositions")
         parts = []
         if isinstance(findings, list):
-            parts.append(f"发现 {len(findings)} 条")
+            parts.append(_nk(_K_DETAIL + "findings", count=len(findings)))
         if isinstance(dispositions, list):
-            parts.append(f"处置 {len(dispositions)} 条")
-        detail = "审查完成：" + "、".join(parts) if parts else "审查完成"
-        return ("passed", detail)
+            parts.append(_nk(_K_DETAIL + "dispositions", count=len(dispositions)))
+        if parts:
+            node = _nk(_K_DETAIL + "reviewDoneWith", parts=_njoin(parts, "enum"))
+        else:
+            node = _nk(_K_DETAIL + "reviewDone")
+        return ("passed", render_node(node), node)
     if status == "unavailable":
         reason = str(product.get("reason") or "").strip()
-        return ("skipped", reason or "ocr 审查环境不可用")
+        # reason 为车道产物写的自由文本（ocr 环境探测原文），有则原样透传
+        if reason:
+            return ("skipped", reason, None)
+        return ("skipped", ZH_TEXT[_K_DETAIL + "ocrUnavailable"], _nk(_K_DETAIL + "ocrUnavailable"))
     # 白名单外 status → unknown 容错
-    return ("unknown", "")
+    return ("unknown", "", None)
 
 
 def _latest_impl_run(runs: list):
@@ -618,14 +735,17 @@ def _result_artifact_gate_status(entry: dict, runs: list, project_root) -> tuple
     # 先归一化再做集合成员/等值比较，六道门对同一脏数据不出现状态分歧。
     st = str(entry.get("status") or "").strip()
     if st in _FRAMEWORK_PASSED_STATUSES:
-        return ("passed", "实现 run 已过结果文件产物硬门")
+        return ("passed", ZH_TEXT[_K_DETAIL + "resultGatePassed"], _nk(_K_DETAIL + "resultGatePassed"))
     impl_run = _latest_impl_run(runs)
     if impl_run is not None and impl_run.get("status") == "gate-blocked":
         reason = _gate_blocked_reason(project_root, str(impl_run.get("run_id") or ""))
-        return ("failed", reason or "实现 run 被产物硬门打回")
+        # gate-blocked 归因是结果硬门写侧的截断原文（自由文本），有则原样透传
+        if reason:
+            return ("failed", reason, None)
+        return ("failed", ZH_TEXT[_K_DETAIL + "resultGateBlocked"], _nk(_K_DETAIL + "resultGateBlocked"))
     if st == "implementing":
-        return ("pending", "实现 run 在飞，收尾门禁未了结")
-    return ("unknown", "")
+        return ("pending", ZH_TEXT[_K_DETAIL + "implRunning"], _nk(_K_DETAIL + "implRunning"))
+    return ("unknown", "", None)
 
 
 def _deliverable_guard_status(entry: dict) -> tuple:
@@ -634,16 +754,17 @@ def _deliverable_guard_status(entry: dict) -> tuple:
     # 归一化后再比较，status 为 None 或带空白时不漏判 _FRAMEWORK_PASSED_STATUSES。
     st = str(entry.get("status") or "").strip()
     if st in _FRAMEWORK_PASSED_STATUSES:
-        return ("passed", "交付物声明对账与格式复检已过")
+        return ("passed", ZH_TEXT[_K_DETAIL + "deliverablePassed"], _nk(_K_DETAIL + "deliverablePassed"))
     if st == "blocked":
         err = str(entry.get("error") or "").strip()
         if err and any(k in err for k in DELIVERABLE_BLOCKED_KEYWORDS):
-            return ("failed", err)
+            # STATE error 为派发侧写的归因原文（自由文本），原样透传
+            return ("failed", err, None)
         # blocked 但归因未命中交付物词表（预算/env 等）→ 非本门失败，pending
-        return ("pending", "SPEC blocked（非交付物归因）")
+        return ("pending", ZH_TEXT[_K_DETAIL + "blockedOther"], _nk(_K_DETAIL + "blockedOther"))
     if st == "implementing":
-        return ("pending", "实现 run 在飞，收尾门禁未了结")
-    return ("unknown", "")
+        return ("pending", ZH_TEXT[_K_DETAIL + "implRunning"], _nk(_K_DETAIL + "implRunning"))
+    return ("unknown", "", None)
 
 
 def _adopt_flat_form(file_data: dict) -> dict:
@@ -678,27 +799,37 @@ def _adopt_flat_form(file_data: dict) -> dict:
     return candidates
 
 
-def _gates_current(items: list) -> str:
-    """当前进展文案：running 优先，其次 failed 归因；全了结为空串。"""
+def _gates_current(items: list) -> tuple:
+    """当前进展文案：running 优先，其次 failed 归因；全了结为空串。
+
+    返回 ``(zh 文案, i18n 节点|None)``：进展文案全由框架模板组装（门名经
+    desc_key 节点、failed 的 detail 原文作参数透传），恒携节点。
+    """
     for it in items:
         if it["status"] == "running":
-            return f"{it['desc']}：进行中"
+            node = _nk(_K_CURRENT + "running", desc=_nk(it["desc_key"]))
+            return render_node(node), node
     for it in items:
         if it["status"] == "failed":
-            extra = f"（{it['detail']}）" if it["detail"] else ""
-            return f"{it['desc']}：未通过{extra}"
-    return ""
+            extra = _nk(_K_CURRENT + "failedExtra", detail=it["detail"]) if it["detail"] else ""
+            node = _nk(_K_CURRENT + "failed", desc=_nk(it["desc_key"]), extra=extra)
+            return render_node(node), node
+    return "", None
 
 
 def parse_quality_gates(project_root, spec_name: str, entry=None, runs=None) -> dict:
     """门禁状态解析合成（fail-open）：输入 spec 名，输出统一 6 道门列表。
 
-    返回 ``{exists, done, total, current, items: [{id, desc, status, detail}]}``：
+    返回 ``{exists, done, total, current, current_i18n?, items: [{id, desc, desc_key,
+    status, detail, detail_i18n?}]}``：
 
     - exists：quality-gates.json 是否可见（worktree 优先/主树兜底；损坏文件
       同样可见——UI 区分「无记录」与「有但坏」）；
     - items 恒 6 道、顺序同 GATE_ORDER；run 内 3 项取落盘文件，code-review 取
       ocr 车道产物，框架 2 项按 run 终态/STATE 合成；
+    - desc_key / detail_i18n / current_i18n：框架组装文案的 i18n 结构（键入前端
+      目录，形态与动机见模块 ZH_TEXT 段注释）；自由文本归因（落盘 reason /
+      gate-blocked 原文 / STATE error）不携结构，前端原样透传 detail；
     - done = passed + skipped 数（skipped 表示该门已了结），total = 6；
     - runs：调用方预扫描的 run 记录列表（spec_summary 传入避免重复扫描）；
       缺省时自行扫描（详情页路径）。
@@ -737,21 +868,32 @@ def parse_quality_gates(project_root, spec_name: str, entry=None, runs=None) -> 
             # full-suite 走双源优先级合成（add-impl-selfcheck-model-probe 3.2），
             # 其余 run 内项维持 _run_gate_status 单源语义。
             if gid == "full-suite":
-                status, detail = _full_suite_status(
+                status, detail, node = _full_suite_status(
                     project_root, file_gates.get(gid), source_ok=parsed,
                     spec_status=spec_status)
             else:
-                status, detail = _run_gate_status(
+                status, detail, node = _run_gate_status(
                     file_gates.get(gid), gid, source_ok=parsed)
         elif gid == "code-review":
-            status, detail = _code_review_status(
+            status, detail, node = _code_review_status(
                 project_root, spec_name, spec_status, entry, runs
             )
         elif gid == "result-artifact-gate":
-            status, detail = _result_artifact_gate_status(entry, runs, project_root)
+            status, detail, node = _result_artifact_gate_status(entry, runs, project_root)
         else:
-            status, detail = _deliverable_guard_status(entry)
-        items.append({"id": gid, "desc": GATE_DESCS[gid], "status": status, "detail": detail})
+            status, detail, node = _deliverable_guard_status(entry)
+        item = {
+            "id": gid,
+            "desc": GATE_DESCS[gid],
+            # 门名目录键：前端按界面语言渲染（desc 为 zh 契约文案，原样保留）
+            "desc_key": _K_DESC_PREFIX + gid,
+            "status": status,
+            "detail": detail,
+        }
+        if node is not None:
+            # 框架模板组装的 detail 携 i18n 结构；自由文本归因不携（前端透传 detail）
+            item["detail_i18n"] = node
+        items.append(item)
     done = sum(1 for it in items if it["status"] in ("passed", "skipped"))
     # pending/unknown 兜底归因文案（2.1）：组装后的单点后处理，只填空不覆盖
     # ——六道门来源不同（落盘/ocr 车道/框架守卫），收口在此保证语义一目了然，
@@ -759,12 +901,18 @@ def parse_quality_gates(project_root, spec_name: str, entry=None, runs=None) -> 
     for it in items:
         if it["status"] == "pending" and not it["detail"]:
             it["detail"] = PENDING_FALLBACK_DETAIL
+            it["detail_i18n"] = _nk(_K_DETAIL + "pending")
         elif it["status"] == "unknown" and not it["detail"]:
             it["detail"] = UNKNOWN_FALLBACK_DETAIL
-    return {
+            it["detail_i18n"] = _nk(_K_DETAIL + "unknown")
+    current, current_node = _gates_current(items)
+    out = {
         "exists": exists,
         "done": done,
         "total": len(GATE_ORDER),
-        "current": _gates_current(items),
+        "current": current,
         "items": items,
     }
+    if current_node is not None:
+        out["current_i18n"] = current_node
+    return out

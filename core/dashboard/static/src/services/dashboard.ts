@@ -1366,6 +1366,21 @@ export async function getSpecDoc(
 
 // ── SPEC 详情（/api/specs/<spec>?project=，聚合 verdict/verify/tasks/timeline/scenarios/bugs/screenshots/token_usage） ──
 
+/**
+ * 后端框架组装文案的 i18n 结构（quality-gates-i18n）：载荷跨客户端共享且经 SSE
+ * 广播（无请求语境），后端不在路由层按 Accept-Language 改写，而是随 zh 文案一并
+ * 下发结构、前端按自身界面语言渲染（渲染单源 pages/projects/qualityGates.ts
+ * renderGateI18n）。节点形态：
+ *   - string：自由文本（落盘归因原文），原样透传
+ *   - { key, params? }：前端目录文案 + 参数（参数值可为嵌套节点）
+ *   - { join, sep }：子节点渲染后以分隔符拼接（丢弃空串）
+ */
+export type GateI18nNode =
+  | string
+  | number
+  | { key: string; params?: Record<string, GateI18nNode> }
+  | { join: GateI18nNode[]; sep: 'comma' | 'enum' };
+
 export interface SpecDetail {
   name: string;
   project: string;
@@ -1411,17 +1426,24 @@ export interface SpecDetail {
     error?: string | null;
   };
   // 质量门禁 — add-quality-gates-visibility：parse_quality_gates() 返回结构，
-  // items 恒 6 道且顺序同后端 GATE_ORDER（前端不排序不翻译）
+  // items 恒 6 道且顺序同后端 GATE_ORDER（前端不排序；门名/框架归因按界面语言
+  // 经 desc_key / detail_i18n 渲染——quality-gates-i18n）
   quality_gates?: {
     exists: boolean;
     done: number;
     total: number;
     current?: string;
+    /** 进展文案的 i18n 结构（后端框架模板组装时携；渲染见 renderGateI18n） */
+    current_i18n?: GateI18nNode;
     items: Array<{
       id: string;
       desc: string;
+      /** 门名前端目录键（projects.qualityGates.gate.<id>）；zh desc 保留为回退 */
+      desc_key?: string;
       status: 'passed' | 'failed' | 'running' | 'pending' | 'skipped' | 'unknown';
       detail?: string;
+      /** 框架模板组装的 detail 携结构；缺省 = detail 是落盘自由文本，原样透传 */
+      detail_i18n?: GateI18nNode;
     }>;
   };
   // verification-phase-progress：出题进度（生成阶段 verify_progress 为空态时有值）
@@ -1498,7 +1520,7 @@ export interface SpecDetail {
     };
     // 最新「→ testing」状态节点（add-timeline-ocr-lane-visibility）：ocr 门
     // 当前状态（与质量门禁 Card 同源合成；非 running 前端零渲染注记）
-    ocr_gate?: { status: string; detail?: string };
+    ocr_gate?: { status: string; detail?: string; detail_i18n?: GateI18nNode };
     // 立项原话（add-timeline-origin-request）：首个 state 节点携带的
     // /fenix-new 立项原话（spec 目录 request.md 原文；文件缺失/空白/读异常
     // 不下发，其余节点不携带，前端不渲染任何占位）
