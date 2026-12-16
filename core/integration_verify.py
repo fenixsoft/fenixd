@@ -1727,7 +1727,14 @@ class IntegrationVerifyLane:
 
     def _int_config(self, key: str, default: int) -> int:
         try:
-            val = int(self._raw_config(key, default))
+            raw = self._raw_config(key, default)
+            # bool 短路（code-review bcb10d00629a）：bool 是 int 子类，
+            # int(True)=1 会通过 >0 守卫以 1 生效；加载层对 iv.* 无专项校验，
+            # 此处兜住直改 config.yaml 写布尔值的旁路（与 event_bus
+            # ._normalize_poll_interval 口径对齐）。
+            if isinstance(raw, bool):
+                return default
+            val = int(raw)
             return val if val > 0 else default
         except (TypeError, ValueError, OverflowError):
             # OverflowError：YAML ``.inf`` 解析为 float inf，int(inf) 抛
@@ -1737,7 +1744,12 @@ class IntegrationVerifyLane:
 
     def _float_config(self, key: str, default: float) -> float:
         try:
-            val = float(self._raw_config(key, default))
+            raw = self._raw_config(key, default)
+            # bool 短路（code-review bcb10d00629a）：float(True)=1.0 会通过
+            # isfinite/正数守卫以 1 秒生效（每轮会话即刻超时），同 _int_config。
+            if isinstance(raw, bool):
+                return default
+            val = float(raw)
             # isfinite 拒非有限值：inf>0 恒真，不拒则 iv.round_timeout: .inf
             # 会把 SpawnRequest/run_one_shot 的墙钟超时静默解除（回缺省）。
             return val if math.isfinite(val) and val > 0 else default
