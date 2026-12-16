@@ -1,9 +1,9 @@
 # 能力面→帮助文档映射表（docs-map）
 
-<!-- knowledge: capability=docs-map rev=1
-     sources=spec/changes/docs-impact-declaration -->
+<!-- knowledge: capability=docs-map rev=2
+     sources=spec/changes/docs-impact-declaration,spec/changes/rewrite-help-docs-for-users -->
 
-知识真相源能力域到 `docs/help/` 帮助篇目的映射表：SPEC 起草时据此判断「这次改动可能影响哪些人类文档」，填写 proposal.md 的 Docs Impact 声明块（docs-impact-declaration 机制）。路径形态为**分组 IA 实际结构**（restructure-help-docs-ia 已合并：getting-started/guides/reference/runbooks 四组 + 根级 README.md 与 install.md）。
+知识真相源能力域到 `docs/help/` 帮助篇目的映射表：SPEC 起草时据此判断「这次改动可能影响哪些人类文档」，填写 proposal.md 的 Docs Impact 声明块（docs-impact-declaration 机制）。路径形态为**分组 IA 实际结构**（rewrite-help-docs-for-users 后为 getting-started/scenarios/guides/reference/runbooks 五组 + 根级 README.md、install.md、CHANGELOG.md；`diagrams/` 为跨页共享的 5 张手写语义 SVG 资源）。
 
 ## 边界声明
 
@@ -17,18 +17,33 @@
 
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
-| project-management | getting-started/03-lifecycle.md（项目生命周期与冻结/删除停止语义）、runbooks/12-faq.md |
-| planning-generation | getting-started/01-quick-start.md（提需求到成文动线）、guides/20-best-practices.md（SPEC 粒度与拆分） |
-| ui-prototyping | guides/16-prototype-annotation.md（原型确认环与界面批注） |
-| spec-lifecycle | getting-started/03-lifecycle.md（状态机全部状态与合法转移）、reference/04-cli.md（spec 状态操作命令） |
+| project-management | getting-started/03-lifecycle.md（项目生命周期与冻结/删除停止语义）、getting-started/22-install-quick.md（安装启动）、install.md、runbooks/12-faq.md |
+| planning-generation | getting-started/01-quick-start.md、getting-started/23-first-spec-tutorial.md（提需求到成文动线）、scenarios/31-build-from-a-conversation.md、guides/20-best-practices.md（SPEC 粒度与拆分） |
+| ui-prototyping | guides/16-prototype-annotation.md（原型确认环与界面批注）、scenarios/32-turn-a-prototype-into-a-product.md |
+| spec-lifecycle | getting-started/03-lifecycle.md（状态机全部状态与合法转移）、getting-started/02-concepts.md（如何工作枢纽页）、scenarios/34-walk-through-three-routes.md、scenarios/35-after-push.md、reference/04-cli.md（spec 状态操作命令） |
+
+### 入门与场景页（读者动线入口）
+
+| 主题 | 相关篇目（docs/help/ 下） |
+| --- | --- |
+| 快速安装 | getting-started/22-install-quick.md（5 分钟快速安装）、install.md（完整部署手册） |
+| 第一个真实 SPEC / 从对话出发 | getting-started/23-first-spec-tutorial.md、scenarios/31-build-from-a-conversation.md |
+| 为什么这样设计 / 认识 Agent | getting-started/24-why-fenix-works-this-way.md、getting-started/25-meet-the-agents.md |
+| 小改动 / 三条路线走查 | scenarios/30-make-a-small-change.md、scenarios/34-walk-through-three-routes.md |
+| 原型转产品 | scenarios/32-turn-a-prototype-into-a-product.md、guides/16-prototype-annotation.md |
+| 存量代码库接入 | scenarios/33-onboard-an-existing-codebase.md、getting-started/22-install-quick.md |
+| 推送之后 / 归档回填 | scenarios/35-after-push.md、reference/14-knowledge-atlas.md |
+| 成本与预算 | guides/26-cost-and-budgets.md、reference/09-config.md（费控配置）、guides/08-dashboard.md（成本观测） |
+| 获取帮助 | runbooks/27-get-help.md、runbooks/12-faq.md、reference/11-logs.md、getting-started/03-lifecycle.md |
+| 共享图形资源 | docs/help/diagrams/（loop-four-steps / state-machine / agent-topology / full-vs-fast-track / verify-pipeline，跨页引用） |
 
 ### 2 执行车道
 
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
-| dispatch-scheduling | guides/07-governance-safeguards.md（优先级/并发/三类预算/重试退避） |
+| dispatch-scheduling | guides/07-governance-safeguards.md（优先级/并发/三类预算/重试退避）、scenarios/30-make-a-small-change.md（fast-track 路线） |
 | implementer-lane | reference/10-artifacts.md（Deliverables 声明段与任务产物）、guides/07-governance-safeguards.md |
-| verify-pipeline | guides/05-verification.md（验证体系全篇） |
+| verify-pipeline | guides/05-verification.md（验证体系全篇）、scenarios/33-onboard-an-existing-codebase.md（verify.yaml 编写教程） |
 | verdict-adjudication | guides/05-verification.md（verdict 分类与修复循环） |
 | code-review-lane | guides/07-governance-safeguards.md（审查车道治理规则） |
 | code-fix-lane | guides/07-governance-safeguards.md（fix 族谱收敛）、runbooks/12-faq.md（修复循环现象面） |
@@ -37,9 +52,9 @@
 
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
-| agent-runtime | reference/10-artifacts.md（run 产物留存）、reference/11-logs.md |
+| agent-runtime | reference/10-artifacts.md（run 产物留存）、reference/11-logs.md、getting-started/25-meet-the-agents.md（14 类 Agent 卡片） |
 | harness-integration | runbooks/15-dsh-harness-runbook.md（dsh 通道切换与回切） |
-| run-resilience | guides/07-governance-safeguards.md（超时监督/自动恢复/失败分类） |
+| run-resilience | guides/07-governance-safeguards.md（超时监督/自动恢复/失败分类）、runbooks/27-get-help.md（故障取证与求助） |
 | recovery-continuity | guides/07-governance-safeguards.md（重启协议）、runbooks/12-faq.md |
 | daemon-runtime | install.md（部署与服务承载）、runbooks/19-upgrade-migration.md（升级与迁移）、runbooks/13-self-update.md |
 | worktree-vc | guides/07-governance-safeguards.md（merge 熔断与合回治理）、reference/10-artifacts.md |
@@ -49,7 +64,7 @@
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
 | provider-models | reference/09-config.md（Provider 配置键单源） |
-| cost-observability | reference/09-config.md（费控配置）、guides/08-dashboard.md（成本观测界面） |
+| cost-observability | reference/09-config.md（费控配置）、guides/08-dashboard.md（成本观测界面）、guides/26-cost-and-budgets.md（成本与预算） |
 
 ### 5 前端交互
 
@@ -79,14 +94,14 @@
 
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
-| docs-help | guides/08-dashboard.md（帮助中心）、README.md（文档目录） |
+| docs-help | guides/08-dashboard.md（帮助中心）、README.md（选路线入口与文档目录） |
 | knowledge-atlas | reference/14-knowledge-atlas.md（知识真相源全篇） |
 
 ### 9 框架定位与对标
 
 | 能力域 | 相关篇目（docs/help/ 下） |
 | --- | --- |
-| framework-positioning | （无对应篇目——对外定位口径不属帮助文档读者面；docs-impact 块按无影响落字处理） |
+| framework-positioning | getting-started/24-why-fenix-works-this-way.md（设计选择与定位解释；对外营销定位仍不属帮助文档读者面） |
 
 ## 起草时如何用本表填 docs-impact 块
 
@@ -99,3 +114,4 @@
 ## 溯源
 
 - 2026-12-03 docs-impact-declaration（spec/changes/docs-impact-declaration/） — 建立映射表：9 组能力域到分组 IA 篇目的映射、起草填块用法段、纯参考边界声明（D6）
+- 2026-12-16 rewrite-help-docs-for-users（spec/changes/rewrite-help-docs-for-users/） — 登记 12 篇新页（22 / 23 / 24 / 25 / 30–35 / 26 / 27）与能力面映射；标注 `docs/help/diagrams/` 为跨页共享资源；分组说明四组→五组

@@ -65,3 +65,97 @@
    底色取 theme.ts 单源 DSH_INTERACTIVE_ACTIVE，经 index.tsx 内联注入——
    不用 --ant-color-primary-bg：主色改黑系 #0f1115 后该族按暗种子派生成
    暗色 ramp（#4f5254 起），黑字深底不可读（守卫 tests/darkSeedBgToken.test.mjs）。 */
+
+/* ── 语义 SVG 图设计词表（rewrite-help-docs-for-users 2.4 / design D4）──────
+   手写语义 SVG（docs/help/diagrams/*.svg）零颜色字面量，样式全部来自本词表：
+   颜色走 antd cssVar token（--ant-color-*，浅/深档随主题切换），字号落
+   DESIGN.md 字号阶（14 / 12 / 11），零 animation / transition（静态渲染红线）。
+   强调色（主色）只出现在 .fd-node.hot 与 .fd-edge.entry；蓝只给链接。 */
+.fenix-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 16px auto;
+  box-sizing: border-box;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial,
+    sans-serif;
+}
+
+.fenix-diagram text {
+  font-family: inherit;
+}
+
+.fd-band {
+  fill: var(--ant-color-fill-secondary);
+  stroke: var(--ant-color-border-secondary);
+  stroke-width: 1;
+}
+
+.fd-node {
+  fill: var(--ant-color-bg-container);
+  stroke: var(--ant-color-border);
+  stroke-width: 1.25;
+}
+
+.fd-node.hot {
+  stroke: var(--ant-color-primary);
+  stroke-width: 2;
+}
+
+.fd-chip {
+  fill: var(--ant-color-fill-secondary);
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+}
+
+.fd-chip.ok {
+  stroke: var(--ant-color-success);
+}
+
+.fd-chip.warn {
+  stroke: var(--ant-color-warning);
+}
+
+.fd-edge {
+  fill: none;
+  stroke: var(--ant-color-text-tertiary);
+  stroke-width: 1.5;
+}
+
+.fd-edge.soft {
+  stroke: var(--ant-color-border);
+  stroke-dasharray: 4 4;
+}
+
+.fd-edge.entry {
+  stroke: var(--ant-color-primary);
+  stroke-width: 1.75;
+}
+
+.fd-head {
+  fill: var(--ant-color-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fd-n {
+  fill: var(--ant-color-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.fd-sub {
+  fill: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.fd-k {
+  fill: var(--ant-color-text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

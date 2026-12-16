@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 540" width="1360" height="540" class="fenix-diagram" role="img" aria-labelledby="modes-title modes-desc">
+  <title id="modes-title">full 与 fast-track 两条泳道对比</title>
+  <desc id="modes-desc">这张图用上下两条泳道对比 full 与 fast-track 两种模式。上方 full 泳道依次经过实现、验证、裁决三个节点，共三次调用，泳道右侧标注适用与不适用的情形。下方 fast-track 泳道只有一个节点，把实现、验证与裁决合并为一次调用，右侧同样标注适用与不适用的情形。底部有一个警示标记说明 fast-track 失败不回退 full，恢复重入仍走 fast-track 收尾路径。</desc>
+  <defs>
+    <marker id="fd-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="30" class="fd-head">full 与 fast-track：三次调用对比一次调用</text>
+  <text x="1330" y="30" text-anchor="end" class="fd-k">TWO MODES · FULL VS FAST-TRACK</text>
+
+  <rect x="30" y="48" width="1300" height="196" rx="14" class="fd-band"/>
+  <text x="54" y="76" class="fd-k">FULL · 标准闭环 · 三次调用</text>
+
+  <rect x="60" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="150" y="136" text-anchor="middle" class="fd-n">实现</text>
+  <text x="150" y="158" text-anchor="middle" class="fd-sub">写出可运行的改动</text>
+  <rect x="330" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="420" y="136" text-anchor="middle" class="fd-n">验证</text>
+  <text x="420" y="158" text-anchor="middle" class="fd-sub">跑场景收证据</text>
+  <rect x="600" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="690" y="136" text-anchor="middle" class="fd-n">裁决</text>
+  <text x="690" y="158" text-anchor="middle" class="fd-sub">给出 verdict</text>
+
+  <path d="M240 140 H328" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <path d="M510 140 H598" class="fd-edge" marker-end="url(#fd-arrow)"/>
+
+  <text x="150" y="202" text-anchor="middle" class="fd-k">调用 1</text>
+  <text x="420" y="202" text-anchor="middle" class="fd-k">调用 2</text>
+  <text x="690" y="202" text-anchor="middle" class="fd-k">调用 3</text>
+
+  <rect x="820" y="100" width="480" height="46" rx="10" class="fd-chip ok"/>
+  <text x="1060" y="127" text-anchor="middle" class="fd-sub">适用：多文件、接口或数据结构改动；需要独立验证与裁决记录</text>
+  <rect x="820" y="158" width="480" height="46" rx="10" class="fd-chip"/>
+  <text x="1060" y="185" text-anchor="middle" class="fd-sub">不适用：一处文案或拼写修正；已明确知道只改一行</text>
+
+  <rect x="30" y="264" width="1300" height="174" rx="14" class="fd-band"/>
+  <text x="54" y="292" class="fd-k">FAST-TRACK · 轻量模式 · 一次调用</text>
+
+  <rect x="60" y="310" width="720" height="76" rx="12" class="fd-node"/>
+  <text x="420" y="344" text-anchor="middle" class="fd-n">fast-track · 一次调用</text>
+  <text x="420" y="366" text-anchor="middle" class="fd-sub">实现 + 验证 + 裁决合并为一次 Agent 调用</text>
+
+  <rect x="820" y="302" width="480" height="46" rx="10" class="fd-chip ok"/>
+  <text x="1060" y="329" text-anchor="middle" class="fd-sub">适用：单点小改动、单一模块、无 UI 与数据迁移、场景不超过 3 个</text>
+  <rect x="820" y="360" width="480" height="46" rx="10" class="fd-chip"/>
+  <text x="1060" y="387" text-anchor="middle" class="fd-sub">不适用：多文件接口或数据改动；需要独立验证与裁决</text>
+
+  <rect x="910" y="460" width="420" height="48" rx="10" class="fd-chip warn"/>
+  <text x="1120" y="488" text-anchor="middle" class="fd-sub">失败不回退 full：恢复重入仍走 fast-track 收尾路径</text>
+  <path d="M1120 438 V458" class="fd-edge soft" marker-end="url(#fd-arrow)"/>
+</svg>

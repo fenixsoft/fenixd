@@ -1,8 +1,8 @@
 # 日志体系
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。本章梳理框架运行时产出的全部日志与账本文件：它们在哪、谁在写、记什么格式、如何轮转与归档。[文件与数据地图](10-artifacts.md)回答「某个东西存在哪」，本章回答「这份日志本身是什么」。
+读完这篇你能回答：各类日志与账本文件由谁写入、记录什么格式、如何轮转与归档，以及排查问题时该读哪一份。Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的每轮对话、每条告警与处置、每次 hook 执行都落成文件，事后可逐行回放取证。
 
 > **本篇管什么**：日志与账本的**内容语义**：谁在写、记什么格式、如何轮转与归档、怎么读。
 > **本篇不管什么**：文件与数据**放在哪**的完整目录地图，以及 STATE.md 字段、SPEC 产物结构等非日志文件。这些见[文件与数据地图](10-artifacts.md)。
@@ -38,7 +38,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 - **两类特殊 message**（被程序消费，不是给人读的普通日志）：
   - `Transition: <spec> <from> → <to>` — SPEC 状态转移记录。打回类直写不走转移函数时时间轴上没有该行，Dashboard 时间轴按此重建流转节点。
   - `run metrics: …`（`context.metric_type == "run_metrics"`）— 每次 run 收尾的计量汇总（时长、轮次、token、cost_usd、终态、provider），由 `core/agent_runner/runner.py` 写入。
-- **消费方**：AdminMonitor 规则检测、Dashboard 日志页与时间轴、`/fenix-status`、人工取证（spec 文档与事故记录里大量「fenixd.log 第 N 行」式引用）。
+- **消费方**：AdminMonitor 规则检测、Dashboard 日志页与时间轴、`/fenix-status`、人工取证。
 - **偏移索引**：`logs/.idx/fenixd.log.offsets.json` 存 64KB 块首行偏移，Dashboard 读日志尾部分片时免全文件扫描；由 `log_index.py` 全量/增量构建，原子落盘，构建失败静默降级为全扫。
 
 ### supervisor.log — 看门狗生命周期
@@ -53,9 +53,9 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 - **内容**：supervisor 启动/守护的 daemon 启动、退出码与重启动作、SIGKILL、熔断标记。排障「daemon 为什么重启了」先看这里，再对照 fenixd.log。
 - **无轮转**，持续追加。
 
-### 不再增长的残留文件
+### 无写入点的残留文件
 
-`dashboard.log`、`dashboard-serve.log`、`stdout.log`、`hook-restart-when-idle.log` 在现行代码中**没有任何写入点**：前两者是早期把 dashboard 进程 stdout 重定向到文件的残留，后两者分别是 daemon stdout 重定向与旧版「等空闲重启」hook 的留痕。看到它们不要再当作活跃日志排查。
+`dashboard.log`、`dashboard-serve.log`、`stdout.log`、`hook-restart-when-idle.log` 当前**没有任何写入点**，看到它们不要当作活跃日志排查。
 
 ## Agent run 流（.fenix/runs/）
 
@@ -104,8 +104,7 @@ Fenix 是一个基于日志运作的框架：daemon 的每次决策、Agent 的�
 ### 写入与保留
 
 - **写入**：统一走 `run_files.py` 的 `append_run_line`，每行独立 `open("a")` + flush，依赖 O_APPEND 原子性，无跨进程锁；运行期间 Dashboard 即可实时轮询该文件画时间轴。
-- **保留**（fix-run-cleanup-attach-spec-archive）：终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界：SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（已取消，存量配置中的该键为死键）。
-- **取证夹具**：`stream_cut.py`、`gwcut.log`、`errcut.log` 是某次网关流中断事故的手工复现脚本与取样，非框架产物，代码零引用。
+- **保留**：终态 run 由 daemon 每 300 秒的保留检查（`core/dashboard/data/runs.py`）移入 `runs/archive/`；归档目录由两条路径保持有界：SPEC 归档时该 SPEC 的全部 run 流（顶层与归档副本）一并删除，无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底删除。无按数量保留的 `runs.keep` 配置项（该键为死键，配置了也不生效）。
 
 ## 审计日志
 

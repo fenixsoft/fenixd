@@ -251,6 +251,7 @@ const zhCN = {
   'help.index.contentEmpty': "文档内容为空",
   'help.index.docToc': "文档目录",
   'help.index.group.gettingStarted': "入门",
+  'help.index.group.scenarios': "场景",
   'help.index.group.guides': "指南",
   'help.index.group.reference': "参考",
   'help.index.group.runbooks': "运维手册",

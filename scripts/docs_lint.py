@@ -84,6 +84,93 @@ _IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 _LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 
+# ── 第⑥项「可读性与读者身份」规则（rewrite-help-docs-for-users）─────────────
+# R1 规范语言：词边界用 ASCII 标识符边界（不用 \b——CJK 属 \w，紧邻中文的
+# "框架MUST" 在 \b 下无边界会漏报）
+_R1_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(MUST NOT|MUST|SHALL|SHOULD NOT|SHOULD|REQUIRED)(?![A-Za-z0-9_])"
+)
+# R2 源码行号锚：反引号内 `:4126` / `L4126`，以及 path.py:123 形态
+_R2_INLINE_RE = re.compile(r"`([^`\n]+)`")
+_R2_TICK_RE = re.compile(r"^[:L][0-9]{2,5}$")
+_R2_PATH_RE = re.compile(r"[\w./-]+\.(?:py|ts|tsx|js|mjs):\d+")
+# R3 内部 SPEC slug：动词前缀 + 至少两段 kebab；fix-/evo- 不命中
+_R3_RE = re.compile(
+    r"(?<![a-z0-9-])"
+    r"(?:add|remove|restructure|expand|revise|redesign|interrupt|refactor)"
+    r"(?:-[a-z0-9]+){2,}(?![a-z0-9-])"
+)
+# R4 私有符号 / R5 源码模块路径：反引号内形态
+_R4_RE = re.compile(r"^_[A-Za-z0-9_]+$")
+_R5_RE = re.compile(r"^(?:core|tests|scripts)/\S*$")
+
+READABILITY_EXEMPT_FILES = {"install.md", "CHANGELOG.md"}
+
+
+def is_readability_exempt(rel: str) -> bool:
+    """R4/R5 豁免面：reference/ 目录全部文档与根级 install.md、CHANGELOG.md。"""
+    rel = rel.replace("\\", "/")
+    return rel.startswith("reference/") or rel in READABILITY_EXEMPT_FILES
+
+
+def _iter_inline_code(line: str) -> Iterator[str]:
+    """产出行内反引号代码片段内容（不跨行；未闭合反引号按字面忽略）。"""
+    for m in _R2_INLINE_RE.finditer(line):
+        yield m.group(1)
+
+
+def check_r1_spec_language(line: str, exempt: bool = False) -> list[str]:
+    """R1 规范语言（无豁免）：MUST / MUST NOT / SHALL / SHOULD / REQUIRED。"""
+    return _R1_RE.findall(line)
+
+
+def check_r2_line_anchor(line: str, exempt: bool = False) -> list[str]:
+    """R2 源码行号锚（无豁免）：反引号内 `:4126`/`L4126` 与 path.py:123。"""
+    hits: list[str] = []
+    for token in _iter_inline_code(line):
+        stripped = token.strip()
+        if _R2_TICK_RE.match(stripped):
+            hits.append(stripped)
+    for m in _R2_PATH_RE.finditer(line):
+        hits.append(m.group(0))
+    return hits
+
+
+def check_r3_internal_slug(line: str, exempt: bool = False) -> list[str]:
+    """R3 内部 SPEC slug（无豁免）：动词前缀 + ≥2 段 kebab。"""
+    return _R3_RE.findall(line)
+
+
+def check_r4_private_symbol(line: str, exempt: bool = False) -> list[str]:
+    """R4 私有符号：反引号内以 `_` 开头的标识符（查阅面豁免）。"""
+    if exempt:
+        return []
+    return [
+        token
+        for token in _iter_inline_code(line)
+        if _R4_RE.match(token.strip())
+    ]
+
+
+def check_r5_source_path(line: str, exempt: bool = False) -> list[str]:
+    """R5 源码模块路径：反引号内 core/、tests/、scripts/ 开头（查阅面豁免）。"""
+    if exempt:
+        return []
+    return [
+        token
+        for token in _iter_inline_code(line)
+        if _R5_RE.match(token.strip())
+    ]
+
+
+READABILITY_RULES: list[tuple[str, str, object]] = [
+    ("R1", "规范语言", check_r1_spec_language),
+    ("R2", "源码行号锚", check_r2_line_anchor),
+    ("R3", "内部 SPEC slug", check_r3_internal_slug),
+    ("R4", "私有符号", check_r4_private_symbol),
+    ("R5", "源码模块路径", check_r5_source_path),
+]
+
 
 def github_slug(text: str) -> str:
     """GitHub 风格 slug：小写化、去标点（保留 Unicode 字母/数字/空格/连字符/
@@ -254,7 +341,27 @@ def run_lint(
                 resolved = resolve_from_doc(rel, file_part)
                 tp = (docs / resolved).resolve()
                 if not tp.is_relative_to(docs.resolve()):
-                    violations.append(f"{rel}:{lineno} 链接越出 docs/help/：{target}")
+                    # 知识页仓库相对链接：解析后落在仓库根内且目标存在即放行
+                    if not tp.is_relative_to(root):
+                        violations.append(f"{rel}:{lineno} 链接越出仓库根：{target}")
+                        continue
+                    if not tp.is_file():
+                        violations.append(f"{rel}:{lineno} 链接目标不存在：{target}")
+                        continue
+                    if anchor:
+                        if tp not in heading_ids:
+                            try:
+                                heading_ids[tp] = {
+                                    h[2] for h in extract_headings(
+                                        tp.read_text(encoding="utf-8", errors="replace")
+                                    )
+                                }
+                            except OSError:
+                                heading_ids[tp] = set()
+                        if anchor not in heading_ids[tp]:
+                            violations.append(
+                                f"{rel}:{lineno} 锚点不存在（{_rel(root, tp)}）：#{anchor}"
+                            )
                     continue
                 if not tp.is_file():
                     violations.append(f"{rel}:{lineno} 链接目标不存在：{target}")
@@ -281,6 +388,18 @@ def run_lint(
             violations.append(
                 f"哨兵双写：{s['desc']} 在基准（{baseline}）之外的文档命中 → {loc}"
             )
+
+    # 检查 6：可读性与读者身份（R1–R5，rewrite-help-docs-for-users）
+    for f, content in texts.items():
+        rel = _rel(docs, f)
+        exempt = is_readability_exempt(rel)
+        for lineno, line in _iter_prose_lines(content):
+            for rule_id, rule_name, checker in READABILITY_RULES:
+                hits = checker(line, exempt)
+                for hit in hits:
+                    violations.append(
+                        f"{rel}:{lineno} 可读性 {rule_id} {rule_name}：{hit}"
+                    )
 
     # 检查 5：知识页 ↔ 代码符号存在性（只查存在性，design D5）
     if knowledge.is_dir():

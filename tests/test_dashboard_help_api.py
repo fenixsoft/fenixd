@@ -481,3 +481,26 @@ class TestHelpFeedback:
         dumped = json.dumps(data, ensure_ascii=False)
         assert str(blocker) not in dumped
         assert "eaccs" not in dumped.lower() or "notadir" not in dumped.lower()
+
+
+class TestHelpImageDiagrams:
+    """diagrams/*.svg 经图片端点可达（rewrite-help-docs-for-users 2.8）。"""
+
+    def test_diagram_svg_served(self, server_fx, help_dir, monkeypatch):
+        svg = b'<svg class="fenix-diagram" role="img" xmlns="http://www.w3.org/2000/svg"></svg>'
+        p = help_dir / "diagrams" / "test.svg"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(svg)
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, ctype, body = srv.get("/api/help/image?name=diagrams/test.svg", raw=True)
+        assert status == 200
+        assert "image/svg+xml" in ctype
+        assert body == svg
+
+    def test_diagram_bad_name_400(self, server_fx, help_dir, monkeypatch):
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        for bad in ["diagrams/../../x.svg", "diagrams/x.txt"]:
+            status, data = srv.get(f"/api/help/image?name={bad}")
+            assert status == 400, f"{bad!r} should be rejected, got {status} {data}"

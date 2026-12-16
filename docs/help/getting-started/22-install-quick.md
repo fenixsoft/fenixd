@@ -1,0 +1,77 @@
+# 5 分钟快速安装
+
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
+
+读完这篇，你能用最少的命令在一台 Linux 或 Windows 机器上装好 Fenix，并确认 `/fenix-status` 可以正常输出状态总览。dsh 通道、daemon 服务化细节与代理配置不在快速路径里，文末会指向完整部署手册。
+
+## 开始前
+
+- 准备 Python 3.10+、Git、Node.js 24+（pnpm 10+ 可用 `corepack enable && corepack prepare pnpm@latest --activate` 启用）与 Claude Code CLI（`npm install -g @anthropic-ai/claude-code`）。
+- 准备并进入一个项目目录（下文以 `myproj` 为例）。
+- Linux 需要可用的 systemd user session；Windows 需要先把 NSSM 放进 PATH（`winget install -e --id NSSM.NSSM`）。
+
+## 每一步（Linux / Windows 各一条命令）
+
+### 1. 下载最新发布包
+
+Linux：
+
+```bash
+V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4) && curl -fL -o "fenixd-${V}.tar.gz" "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz" || curl -fL -o "fenixd-${V}.tar.gz" "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+```
+
+Windows（在同一 PowerShell 会话里继续；镜像不可达时去掉地址中的 `https://ghfast.top/` 重试）：
+
+```powershell
+$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name; curl.exe -L --fail -o "fenixd-$V.zip" "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+```
+
+### 2. 解压并运行安装器
+
+Linux：
+
+```bash
+mkdir -p ~/fenixd && tar -xzf "fenixd-${V}.tar.gz" -C ~/fenixd && (cd ~/fenixd/fenixd-* && bash install.sh)
+```
+
+Windows：
+
+```powershell
+Expand-Archive "fenixd-$V.zip" -DestinationPath "$env:USERPROFILE\fenixd"; Set-Location (Get-ChildItem "$env:USERPROFILE\fenixd" -Directory -Filter 'fenixd-*').FullName; powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+安装器会检查 Python、git 与 Claude Code CLI，把 `/fenix-*` 技能装进 `~/.claude/skills/`，并把 `fenix-init` 加进 PATH。如果提示 `fenix-init` 不在 PATH，按提示把对应目录加入 PATH 并重开终端。
+
+### 3. 生成项目骨架
+
+Linux：
+
+```bash
+cd ~/myproj && fenix-init . --name myproj --type web
+```
+
+Windows（在项目目录里执行）：
+
+```powershell
+fenix-init . --name myproj --type web
+```
+
+### 4. 启动框架
+
+在项目目录打开 Claude Code，执行：
+
+```bash
+/fenix-setup
+```
+
+它会补齐 `.fenix/` 配置并启动 daemon。若你还需要 dsh 通道、daemon 服务化（systemd / NSSM）、代理与镜像或发布包校验细节，见[完整部署手册](../install.md)。
+
+## 验证门
+
+在项目目录的 Claude Code 里执行：
+
+```bash
+/fenix-status
+```
+
+看到 daemon 处于运行中并列出项目状态总览，就说明安装可用。接着可以走[第一个真实 SPEC](23-first-spec-tutorial.md)。

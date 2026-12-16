@@ -1,8 +1,8 @@
 # 升级与迁移
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-fenixd 框架的版本升级、配置与数据迁移、破坏性变更应对与回退的操作手册。初装流程不在本篇（全新部署见[部署手册](../install.md)）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
+读完这篇你能回答：fenixd 的版本升级、配置与数据迁移、破坏性变更应对与回退分别怎么做。初装流程见[部署手册](../install.md)；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
 
 ## 升级路径速查
 
@@ -112,5 +112,5 @@ systemctl start 'fenixd-*.service' fenix-dashboard.service
 - [部署手册](../install.md) — §12「更新与版本演进」为升级机制的原初描述（工作方式与配置键）
 - [自动更新排障](13-self-update.md) — status.json 字段解读、常见失败原因（限流/私库凭证/Windows 占用/在飞 run 拒绝）、更新中断后半换装态的人工恢复、救援 agent
 - [FAQ 与故障排查](12-faq.md) — 升级相关的运行面问题（daemon 重启断档、重启排水窗口）
-- [配置参考 · update](../reference/09-config.md#update自动更新add-auto-update) — `update.enabled / interval_hours / mirror` 配置键
+- [配置参考 · update](../reference/09-config.md#update自动更新) — `update.enabled / interval_hours / mirror` 配置键
 - [安全与隐私](../guides/17-safety-privacy.md) — 更新检查的数据边界（匿名查询、凭证只读使用）

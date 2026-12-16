@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 536" width="1320" height="536" class="fenix-diagram" role="img" aria-labelledby="state-title state-desc">
+  <title id="state-title">SPEC 状态机：十一个状态与三条分区</title>
+  <desc id="state-desc">这张图把 SPEC 的十一个状态分为三条分区。上方的自动推进区从左到右依次是 drafted、reviewing、ready、implementing、implemented、testing、verified、done，相邻状态以箭头连接。testing 发现缺陷时进入下方的 bug-found，bug-found 再指回 implementing 重派修复，形成验证打回环。左下方的等人工区包含 blocked 状态，以及需要等待人工审批的 done 标记。右下方的终态区包含 pushed，done 经 /fenix-approve 人工审批门推进到 pushed。</desc>
+  <defs>
+    <marker id="fd-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge"/>
+    </marker>
+    <marker id="fd-arrow-entry" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge entry"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="30" class="fd-head">SPEC 状态机</text>
+  <text x="1290" y="30" text-anchor="end" class="fd-k">11 STATES · 3 BANDS</text>
+
+  <rect x="30" y="52" width="1260" height="270" rx="14" class="fd-band"/>
+  <text x="52" y="78" class="fd-k">自动推进区 · AUTOMATIC</text>
+
+  <rect x="40" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="102" y="129" text-anchor="middle" class="fd-n">drafted</text>
+  <text x="102" y="151" text-anchor="middle" class="fd-sub">草稿</text>
+
+  <rect x="198" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="260" y="129" text-anchor="middle" class="fd-n">reviewing</text>
+  <text x="260" y="151" text-anchor="middle" class="fd-sub">方案评审</text>
+
+  <rect x="356" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="418" y="129" text-anchor="middle" class="fd-n">ready</text>
+  <text x="418" y="151" text-anchor="middle" class="fd-sub">就绪</text>
+
+  <rect x="514" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="576" y="129" text-anchor="middle" class="fd-n">implementing</text>
+  <text x="576" y="151" text-anchor="middle" class="fd-sub">实现中</text>
+
+  <rect x="672" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="734" y="129" text-anchor="middle" class="fd-n">implemented</text>
+  <text x="734" y="151" text-anchor="middle" class="fd-sub">已实现</text>
+
+  <rect x="830" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="892" y="129" text-anchor="middle" class="fd-n">testing</text>
+  <text x="892" y="151" text-anchor="middle" class="fd-sub">验证中</text>
+
+  <rect x="988" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="1050" y="129" text-anchor="middle" class="fd-n">verified</text>
+  <text x="1050" y="151" text-anchor="middle" class="fd-sub">已验证</text>
+
+  <rect x="1146" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="1208" y="129" text-anchor="middle" class="fd-n">done</text>
+  <text x="1208" y="151" text-anchor="middle" class="fd-sub">待审批</text>
+
+  <path d="M164 133 H196" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="181" y="190" text-anchor="middle" class="fd-sub">提交评审</text>
+  <path d="M322 133 H354" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="339" y="190" text-anchor="middle" class="fd-sub">评审通过</text>
+  <path d="M480 133 H512" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="497" y="190" text-anchor="middle" class="fd-sub">调度派发</text>
+  <path d="M638 133 H670" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="655" y="190" text-anchor="middle" class="fd-sub">实现完成</text>
+  <path d="M796 133 H828" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="813" y="190" text-anchor="middle" class="fd-sub">启动验证</text>
+  <path d="M954 133 H986" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="971" y="190" text-anchor="middle" class="fd-sub">门禁通过</text>
+  <path d="M1112 133 H1144" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="1129" y="190" text-anchor="middle" class="fd-sub">自动推进</text>
+
+  <rect x="700" y="220" width="150" height="58" rx="10" class="fd-node"/>
+  <text x="775" y="245" text-anchor="middle" class="fd-n">bug-found</text>
+  <text x="775" y="266" text-anchor="middle" class="fd-sub">验证发现缺陷</text>
+
+  <path d="M892 168 V249 H852" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="902" y="214" class="fd-sub">发现缺陷</text>
+  <path d="M700 249 H576 V170" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="638" y="241" text-anchor="middle" class="fd-sub">修复重派</text>
+
+  <rect x="30" y="346" width="620" height="150" rx="14" class="fd-band"/>
+  <text x="52" y="374" class="fd-k">等人工区 · HUMAN</text>
+  <rect x="60" y="392" width="190" height="76" rx="10" class="fd-node"/>
+  <text x="155" y="426" text-anchor="middle" class="fd-n">blocked</text>
+  <text x="155" y="447" text-anchor="middle" class="fd-sub">冻结 / 阻塞等人工</text>
+  <rect x="310" y="392" width="300" height="76" rx="10" class="fd-chip"/>
+  <text x="460" y="426" text-anchor="middle" class="fd-n">done 等审批</text>
+  <text x="460" y="447" text-anchor="middle" class="fd-sub">经 /fenix-approve 进入推送</text>
+
+  <rect x="680" y="346" width="610" height="150" rx="14" class="fd-band"/>
+  <text x="702" y="374" class="fd-k">终态 · TERMINAL</text>
+  <rect x="1128" y="392" width="160" height="76" rx="10" class="fd-node"/>
+  <text x="1208" y="426" text-anchor="middle" class="fd-n">pushed</text>
+  <text x="1208" y="447" text-anchor="middle" class="fd-sub">已推送发布</text>
+
+  <path d="M1208 168 V390" class="fd-edge entry" marker-end="url(#fd-arrow-entry)"/>
+  <text x="1196" y="300" text-anchor="end" class="fd-sub">经 /fenix-approve</text>
+</svg>

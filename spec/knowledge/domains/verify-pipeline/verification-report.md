@@ -6,6 +6,7 @@
 
 ## 现行规则
 
+- 写回侧 fail-closed：结构化数据不可用（报告截断/损坏或场景为空缺）时不写空报告，而是阻断状态推进（`core/verify_report.py`（_scenarios_detail_usable / _summary_counts_usable）判据，与读侧状态白名单同原则）。
 - 报告本体入库时点：`ensure_verification_report`（`core/verify_report.py`）在报告文件写盘成功后，对该报告文件执行 pathspec 精确的 `git add` 与 `git commit`（两者同 pathspec），提交信息形态为 `[fenix] <spec>: verification-report 入库`。
 - 两路生成均覆盖：验证 Agent 自写报告（闸门以 present 放行、框架未落盘但文件已在盘）与框架合成（`synthesize_verification_report` 落盘）两条路径都经 `ensure_verification_report` 单点汇聚；挂钩覆盖该函数全部成功出口，含 present 路径的提前返回出口——只挂合成写盘点会漏掉 Agent 自写主路径。
 - 提交范围严格单文件：pathspec 仅含本 spec 的 `verification-report.md`，不扩大到其它任何文件；禁止 `git add -A -- spec` 整目录提交（会卷入其它 spec 的在途草案）。

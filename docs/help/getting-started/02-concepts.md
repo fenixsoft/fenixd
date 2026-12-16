@@ -1,160 +1,101 @@
-# 核心概念与架构
+# Fenix 如何工作
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-理解 Fenix 的闭环自动化原理、Agent 角色分工与执行模式。
+读完这篇，你能说清 Fenix 如何把一条需求从想法推进到推送，知道不同模式下该选哪条路线，以及哪些决定只有你能做。本文档集的示例贯穿使用团队书签墙这个虚构应用：一个内网页，成员提交链接、标题和标签，列表按标签筛选，重复链接会被拒绝。
 
-## 闭环自动化
+## 闭环四步
 
-Fenix 是一个**闭环**开发框架：需求输入后，从设计、实现、验证到发布全程自动化，仅在最终推送时需要人工审批。支撑这个闭环的是四个核心设计：
+![Fenix 闭环四步与打回环：上方四个入口分别是一句想法、一份 SPEC、一个 worktree、一份报告；主流程依次经过需求、设计、实现、验证四步，随后到达推送节点，推送由 /fenix-approve 人工审批；验证不通过时沿打回环返回实现；底部产物带列出各阶段产物 proposal/design/tasks、实现分支与验证报告。](../diagrams/loop-four-steps.svg)
 
-1. **SPEC 驱动**：一切工作围绕 SPEC（软件需求规格说明书）展开，每个 SPEC 对应一个 `spec/changes/<name>/` 目录
-2. **状态机管控**：SPEC 生命周期由有限状态机（11 个状态、明确转移规则）驱动，杜绝模糊中间态
-3. **闭环验证**：实现后自动启动被测实例、执行场景、判定通过/失败，失败自动打回修复
-4. **唯一人工门禁**：`/fenix-approve` 推送审批是全流程中唯一需要人工参与的环节
+你只需要把需求交给 `/fenix-new`，剩下四步由框架接力：**需求**阶段把一句话澄清成 proposal、design 与 tasks.md；**设计**阶段确定方案与验收方式（涉及界面时可以先出原型确认）；**实现**阶段在独立 worktree 里写代码并合并回主树；**验证**阶段启动被测实例、逐条执行场景并由门禁裁决。全部通过后 SPEC 停在 `done`，等你用 `/fenix-approve` 审批推送；任何一步发现缺陷，都会沿打回环回到实现重做。
 
-## 架构概览
+以团队书签墙为例，一句「给书签墙加一个按标签筛选」会走完这四步：先澄清筛选交互与验收口径，再实现接口与页面，最后由验证场景证明按标签筛选确实生效。
 
-```mermaid
-graph TB
-    subgraph DAEMON ["Fenix Daemon"]
-        FW["File Watcher\n（文件监听器，2 秒轮询）"]
-        SC["Periodic Scan\n（兜底全量扫描，默认 30 分钟）"]
-        AM["Admin Monitor\n（告警监视器）"]
-        PM["PM Engine\n（调度引擎）"]
-        SM["State Machine\n（状态机）"]
-        FW -.-> PM
-        SC -.-> PM
-        PM --> SM
-    end
+日常调度靠文件变化唤醒，通常几秒内响应；另有兜底全量扫描防止漏事件，调度节拍与成本实测见[调度与治理规则](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)。
 
-    subgraph POOL ["Agent Pool（十四类 Agent）"]
-        IMP["Implementer\n（实现者）"]
-        VER["Verifier\n（验证者）"]
-        PP["Planner-Plan\n（规划器）"]
-        PJ["Planner-Judge\n（门禁法官）"]
-        FT["Fast-Track\n（轻量实现）"]
-        ADM["Administrator\n（自愈运维）"]
-        SR["Self-Review\n（自省）"]
-        DJ["Dispute-Judge\n（争议法官）"]
-        EV["Evolution\n（自进化）"]
-        REV["Spec-Review\n（方案评审）"]
-        CR["Code-Review\n（代码审查）"]
-        REP["Repair\n（合回救回）"]
-        ARB["Arbiter\n（仲裁者）"]
-        IMP ~~~ PP
-        PP ~~~ FT
-        VER ~~~ PJ
-        PJ ~~~ ADM
-        ADM ~~~ SR
-        SR ~~~ EV
-        DJ ~~~ REV
-        REV ~~~ CR
-        CR ~~~ REP
-        REP ~~~ ARB
-    end
+## 你手上有 → 走哪条路（按模式）
 
-    subgraph DASH ["Dashboard"]
-        API["REST API\n（/api/*）"]
-        WEB["Web UI\n（概览/项目/配置/运维/指挥中心/帮助）"]
-        API -.-> WEB
-    end
+[README 的路由表](../README.md#你手上有-走哪条路)按你手上的输入分流；这里按执行模式对照，帮你确认立项时该选哪一档。`/fenix-new` 会按影响面、模块数、UI 与数据迁移、预期验证场景数四个维度评估复杂度，给出模式建议并写入 SPEC 的 `mode` 字段（未写时按 `full` 处理）；你可以用 `--fast-track` 或 `--full` 显式指定。
 
-    PM --> IMP
-    PM --> VER
-    AM --> ADM
-    SM -.-> API
-    SM ~~~ IMP
-    SM ~~~ VER
-    SR ~~~ API
-```
+| 模式 | 什么时候选它 | 框架会做什么 | 成本与耗时量级 |
+|------|--------------|--------------|----------------|
+| `full`（标准闭环） | 跨模块、有 UI 或数据迁移、验证场景较多，或你希望有独立验证兜底 | 实现、验证、裁决分段派发：implementer 写代码，verifier 执行场景，planner-judge 裁决；失败自动打回修复 | 多次 Agent 调用，耗时与成本更高 |
+| `fast-track`（轻量通道） | 单点小改动、模块数不超过 1、无 UI 与数据迁移、预期验证场景不超过 3 个 | 把实现与验证合并为一次 Agent 调用，省去独立的 verifier 调用 | 一次 Agent 调用，更快更省 |
 
-从图上可以看出分工：PM Engine 是调度中枢，做派发决策并唤起 Agent Pool 中的各类 Agent；State Machine 维护 SPEC 的状态转移；Admin Monitor 监视困境信号，必要时唤起 Administrator 自愈；File Watcher 监听文件变化反馈给 PM Engine，Periodic Scan 则按固定间隔做兜底全量扫描，捞出监听器漏掉的事件与没有事件源的孤儿态。对外则由 REST API 把状态暴露给 Web UI 展示。
+fast-track 运行失败不会回退为 full 模式：恢复重入仍走 fast-track 收尾路径。拿不准时按 `full` 走不会错；两种模式的成本量级见[成本与预算](../guides/26-cost-and-budgets.md)。
 
-两条入边的分工是理解调度的关键：**正常唤醒靠文件监听（2 秒级），兜底扫描只是安全网**。各唤醒源的间隔、成本实测与已知盲区见[调度与治理规则](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)。
+## 你做的决定
 
-## 十四类 Agent 角色
+框架把大部分环节自动化了，但下面这些事仍然交给你拍板；每一项都只在你遇到对应时刻才会用到。
 
-| Agent 类型 | 职责 | 触发时机 |
-|-----------|------|---------|
-| **implementer**（实现者） | 在独立 worktree 中编写代码，实现 SPEC tasks | SPEC 状态 `ready` |
-| **verifier**（验证者） | 启动被测实例、执行验证场景、生成验证报告 | SPEC 状态 `implemented` |
-| **planner-plan**（规划器） | 生成验证场景与行动计划 | 验证流水线阶段 1 |
-| **planner-judge**（门禁法官） | 判定验证是否通过，决定 verified/bug-found | 验证流水线阶段 3 |
-| **fast-track**（轻量实现） | 合并 implementer + verifier 为单次调用，减少 token 消耗 | 满足 fast-track 条件时 |
-| **administrator**（自愈运维） | 检测困境信号、诊断根因、尝试自动修复 | Admin Monitor 唤起 |
-| **self-review**（自省） | 每日自动审查实现质量、配置一致性 | 定时触发 |
-| **dispute-judge**（争议法官） | 对实现者/验证者的声明争议做只读裁决 | 争议仲裁触发 |
-| **evolution**（自进化） | 从自省报告提炼需求、批量产出 evo-* SPEC | 定时触发 |
-| **spec-review**（方案评审） | 阅读 SPEC 三文档做方案级评审（goal-fit/hole/regression），结论 approved/repaired/rejected | `drafted → reviewing` 晋升门禁 |
-| **code-review**（代码审查） | 周期性仓库级代码审查，问题沉淀为可追踪台账（`.fenix/code-review/items.jsonl`），供项目页「代码审查」分面消费并生成 fix-cr-* 修复 SPEC | 每日自省时点同步触发 / 项目页「代码审查」分面手动触发 |
-| **code-fix**（代码修复） | 按批修复 code-review 台账的 `open` 条目：在独立 worktree 内修复并提交，全量回归通过才合回主树 | 审查收尾产生新 `open` 条目 / full scan 周期兜底 / 项目页「代码审查」分面手动触发 |
-| **repair**（合回救回） | merge-back 冲突定向救回：在实现 worktree（或换壳全新 worktree）内修复冲突合并并完成验证 | 实现代码合回主分支发生冲突时 |
-| **arbiter**（仲裁者） | 处置链第二级全局视野裁决：冻结升级/Admin 配额耗尽时接单，按自主处置白名单动作并落报告与 outcome 双道硬门 | 处置链升级边触发（Admin 让位/配额耗尽/冻结鉴定） |
+- **approve**：什么时候你会用到——当 SPEC 到达 `done`、验证已通过并等你放行时，你运行 `/fenix-approve` 审阅改动并推送；`gates.approve_mode` 设为 `auto` 时则会自动推送。
+- **晋升 manual 档**：什么时候你会用到——当你希望草稿先停在 `drafted` 让人读一遍再放行时，把 `gates.promote_mode` 设为 `manual`，之后在 Dashboard 点「晋升 ready」或运行 `python3 bin/fenix_cli.py promote <spec>`。
+- **冻结与解冻**：什么时候你会用到——当你想立刻停下某个 SPEC 名下所有在跑的 Agent、又希望之后还能原地续做时，在 Dashboard 冻结它；问题处理完再解冻，框架会恢复冻结前状态并清空错误。
+- **回炉**：什么时候你会用到——当 SPEC 因 tasks.md 仍有未勾选任务而停在 `verified` 时，在 Dashboard「修改状态」弹窗里确认回炉，或运行 `python3 bin/fenix_cli.py reflow <spec>`，把它复位到 `ready` 重新派发实现。
+- **恢复运行**：什么时候你会用到——当 SPEC 是你手动取消 run 后进入的取消保持态时，在 Dashboard 详情行点「恢复运行」；若有保留分支会接着做，否则按全新派发重排。
+- **告警处置**：什么时候你会用到——当 Dashboard 横幅或「运维」页出现升级告警时，你判断是环境、配置还是方案问题，处理后在人工告警视图点「标记已处理」；解冻或 SPEC 到达终态时相关告警会自动闭环。
+- **evo 建议接受**：什么时候你会用到——当每日自省给出 `evo-*` 改进建议时，在设置页「建议改进项」表格里点「同意」或「拒绝」；同意会生成同源 SPEC 进入流水线，打开「允许框架自改进」开关后则自动接受。
 
 ## full 模式 vs fast-track 模式
 
-Fenix 有两种实现-验证路径，在立项时定档：/fenix-new 按需求复杂度评估给出建议，与用户确认后写入 SPEC 的 `mode` 字段（缺省 `full`），daemon 按该字段分流派发。
+![full 模式与 fast-track 模式对比泳道：full 模式泳道依次经过实现、验证、裁决三次 Agent 调用，适用于跨模块、含 UI 或数据迁移、验证场景多的需求；fast-track 模式泳道把实现与验证合并为一次调用，适用于单点小改动、无 UI 与数据迁移、验证场景不超过三个的需求；右侧警示标签写明失败不回退，即 fast-track 失败后仍走 fast-track 收尾，不会切到 full 模式。](../diagrams/full-vs-fast-track.svg)
 
-### full 模式（标准闭环）
+full 模式把实现、验证与裁决拆成三次独立调用：implementer 在独立 worktree 中写代码，verifier 启动被测实例、执行场景并生成报告，planner-judge 依据报告判定通过或打回。fast-track 把实现与验证合并为一次调用，省去独立验证轮次与部分 worktree 开销，token 消耗更低；代价是没有独立 verifier 兜底，所以只适合影响面小、验证简单的需求。
 
-```mermaid
-sequenceDiagram
-    participant PM as PM Engine
-    participant IMP as Implementer
-    participant VER as Verifier
-    participant JUDGE as Planner-Judge
+立项后两种模式的分流由 daemon 按 SPEC 的 `mode` 字段执行；草稿晋升前是否还要经过方案评审，见[生命周期与状态机](03-lifecycle.md)的 `drafted` 与 `reviewing` 两节。
 
-    PM->>IMP: 派出 implementer
-    IMP->>IMP: 在 worktree 中编写代码
-    IMP->>PM: 完成 → implemented
-    PM->>VER: 派出 verifier
-    VER->>VER: 构建→启动→场景→报告
-    VER->>PM: 完成验证报告
-    PM->>JUDGE: 派出 planner-judge
-    JUDGE->>JUDGE: 判定 verified/bug-found
-    JUDGE->>PM: 判定结果
-```
+## 四组 Agent 概览
 
-### fast-track 模式（轻量合并）
+Fenix 共有 14 类 Agent，按职责分四组，你会在 Dashboard 的不同位置看到它们的工作痕迹：
 
-fast-track 把实现与验证合并为单次 Agent 调用，省去独立的 verifier 调用与部分 worktree 开销，token 消耗更低。适用条件是影响面小且验证简单，立项评估的四维参考：单点小改动、模块数不超过 1、无 UI 与数据迁移、预期验证场景不超过 3 个；/fenix-new 据此给出建议，用户也可用 `--fast-track`/`--full` 显式指定。运行失败也不会回退为 full 模式：恢复重入仍走 fast-track 收尾路径。
+- **执行组**：implementer、fast-track、verifier，负责在 worktree 中写代码、跑测试并交付实现或验证结果。
+- **评审组**：planner-plan、planner-judge、spec-review、code-review、dispute-judge，负责在实现前评审方案、在验证后裁决通过或失败、在争议与代码审查中给出独立判断。
+- **守护组**：administrator、arbiter、repair、code-fix，负责诊断困境、仲裁升级、修复 merge 冲突并批量修复代码审查发现的问题。
+- **进化组**：self-review、evolution，负责定时自省、发现可改进项并生成 `evo-*` 建议。
+
+![Agent 拓扑图：四组共 14 类 Agent 围绕中央的 STATE 文件组织——执行组含 implementer、fast-track、verifier；评审组含 planner-plan、planner-judge、spec-review、code-review、dispute-judge；守护组含 administrator、arbiter、repair、code-fix；进化组含 self-review、evolution；PM Engine 高亮为调度中枢并向各组派发任务，各组以虚线边读写 STATE。](../diagrams/agent-topology.svg)
+
+每一类 Agent 读什么、产出什么、在 Dashboard 哪里看到它、卡住了怎么办，见[认识 14 类 Agent](25-meet-the-agents.md)。
 
 ## Worktree 隔离
 
-每个 implementer/verifier run 都在独立的 git worktree 中工作。隔离带来三层保障：并行的多个 SPEC 实现互不交叉污染；run 结束后 worktree 自动移除，不留垃圾目录；代码完成后经 merge-back 合并回主分支。
+每个 implementer、verifier 或 repair run 都在独立的 git worktree 中工作。隔离带来三层保障：并行的多个 SPEC 各改各的工作区，互不交叉污染；run 结束后 worktree 自动清理，不留垃圾目录；代码完成后经 merge-back 合并回主分支。没有可保留的成果时从主干新建 worktree；中断或失败后若已有未合并提交，框架会尽量在原分支续做。相关配置键与默认行为见[配置参考 · worktree](../reference/09-config.md#worktree)。
 
 ## LLM Provider 隔离
 
-同一个 daemon 里，不同 Agent 角色可以绑定到不同的模型通道（Provider）：实现者走一个账号，评审者走另一个账号。绑定之后，框架派发该角色时会为它准备一份**独立的配置根目录**，让它在与你日常会话完全隔离的环境里运行（不同账号、不同配额、不同故障域，互不影响）。
+同一个 daemon 里，不同 Agent 角色可以绑定到不同的模型通道（Provider）：实现者走一个账号，评审者走另一个账号。绑定之后，框架派发该角色时会为它准备一份独立的配置根目录，让它在与你的日常会话完全隔离的环境里运行，不同账号、不同配额、不同故障域互不影响。
 
-隔离不能靠简单的环境变量覆盖实现：claude CLI 的用户级设置优先级高于进程环境变量，仅注入网关地址会被用户自己的配置静默覆盖，绑定沦为死代码。因此框架选择切换整个配置根目录，从根上绕开用户设置。代价是会话类数据随配置根目录一起被隔离：技能与插件仍全局共享，但会话记录、任务数据各 Provider 一份，**跨 Provider 不能续跑**；部分工具族的可用性也由网络路径决定。未绑定 Provider 的角色保持原样，沿用你的默认通道。
-
-完整的配置键、Provider 条目 schema、隔离目录布局、共享/隔离边界与观测方式，见[配置参考 · llm](../reference/09-config.md#llm)。
+隔离不能靠简单覆盖进程环境变量实现：claude CLI 的用户级设置优先级高于进程环境变量，仅注入网关地址会被你自己的配置静默覆盖，绑定就失效了。因此框架选择切换整个配置根目录，从根上绕开用户设置。代价是会话类数据随配置根目录一起隔离：技能与插件仍全局共享，但会话记录、任务数据各 Provider 一份，跨 Provider 不能续跑；部分工具族的可用性也由网络路径决定。未绑定 Provider 的角色保持原样，沿用你的默认通道。配置键、Provider 条目 schema、隔离目录布局与共享/隔离边界见[配置参考 · llm](../reference/09-config.md#llm)。
 
 ## 多项目机制
 
-Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `.fenix/config.yaml` 与独立运行的 daemon，互不干扰；Dashboard 把它们聚合到同一个界面里，跨项目的状态、告警与进度一目了然。
+Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `.fenix/config.yaml` 与独立运行的 daemon，互不干扰；Dashboard 把它们聚合到同一个界面里，跨项目的状态、告警与进度一目了然。项目如何注册、启动与切换见 [Dashboard 操作手册](../guides/08-dashboard.md)，各项目配置的合并与生效方式见[配置参考](../reference/09-config.md)。
 
 ## 术语表
 
-| 术语 | 含义 |
-|------|------|
-| **SPEC** | 软件需求规格说明书，对应 `spec/changes/<name>/` 目录 |
-| **STATE.md** | `.fenix/` 目录下的状态文件，记录所有 SPEC 的当前状态与元数据 |
-| **worktree** | Git 工作树，提供隔离的代码工作区 |
-| **verify.yaml** | 项目级验证契约，声明构建、启动、就绪探针（纯 CLI 交付可只声明 prepare） |
-| **场景 kind** | 验证场景形态（web/cli/api）：页面→web、HTTP 端点→api、命令/落盘→cli；混合交付拆场景 + `depends_on` 串接 |
-| **门禁** | 验证后由 planner-judge 判定通过/失败的环节 |
-| **熔断** | 预算耗尽或连续失败达到阈值后停止自动重派，升级人工 |
-| **Provider 隔离** | 按 Provider 名切分配置根，让 Agent 的模型通道绝对生效（详见 [LLM Provider 隔离](#llm-provider-隔离)） |
-| **困境信号** | Admin Monitor 检测到的 SPEC 异常状态（卡住、抖动、合并反复失败等） |
-| **BASE_URL 铁律** | 验证场景的 URL 永远改写为本次被测实例地址，确保测到最新代码 |
+| 术语 | 一句话解释 |
+|------|-----------|
+| **SPEC** | SPEC 是一份把需求背景、设计、验收与任务清单写在一起的规格说明书；例如团队书签墙的「按标签筛选」需求会生成一个 `spec/changes/bookmark-tag-filter/` 目录。 |
+| **STATE.md** | `.fenix/STATE.md` 是记录每个 SPEC 当前状态与元数据的文件；例如你打开它就能看到团队书签墙的 SPEC 正处在 `implementing`。 |
+| **worktree** | worktree 是 git 为单个 SPEC 的实现 run 准备的独立工作区；例如两个 SPEC 同时实现时各自在独立目录里改代码，分支互不干扰。 |
+| **verify.yaml** | `verify.yaml` 是项目级验证契约，声明如何构建、启动和访问被测实例；例如团队书签墙会在其中声明启动本地服务并打开书签列表页。 |
+| **场景 kind** | 场景 kind 说明一个验证场景属于页面（`web`）、HTTP 接口（`api`）还是命令与落盘（`cli`）；例如提交书签走 `api` 场景，列表筛选页走 `web` 场景。 |
+| **门禁** | 门禁是验证结束后由 planner-judge 判定通过或失败的环节；例如场景全绿且报告完整才会放行到 `verified`。 |
+| **熔断** | 熔断是预算耗尽或连续失败达到阈值后停止自动重派并转人工的机制；例如同一 SPEC 的实现尝试次数用满后会停在 `blocked` 并发出告警。 |
+| **Provider 隔离** | Provider 隔离是按角色绑定不同模型通道并在独立配置根目录里运行 Agent 的做法；例如实现者用一个账号、评审者用另一个账号，配额与故障域互不影响。 |
+| **困境信号** | 困境信号是 Admin Monitor 检测到的异常状态；例如 SPEC 卡在 `blocked`、实现抖动或 merge 反复失败都会产生信号。 |
+| **BASE_URL 铁律** | BASE_URL 铁律要求验证场景里的 URL 永远改写为本次被测实例地址；例如场景里不会写死固定端口，框架会把它指向刚启动的新实例。 |
+| **取消保持** | 取消保持是人工取消一个运行中的 run 后 SPEC 停下的状态；例如你取消一次实现后 SPEC 仍然停在原状态，直到你在 Dashboard 点「恢复运行」。 |
+| **回炉** | 回炉是把因任务未勾选而停在 `verified` 的 SPEC 复位到 `ready` 重新派发实现的动作；例如确认剩余任务确实没做完时，在 Dashboard 修改状态弹窗里执行回炉。 |
 
 ## 相关文档
 
 - [快速上手](01-quick-start.md) — 端到端流程实操
-- [生命周期与状态机](03-lifecycle.md) — 11 状态详细转移规则
+- [生命周期与状态机](03-lifecycle.md) — 11 个状态的详细转移规则
+- [第一个真实 SPEC](23-first-spec-tutorial.md) — 用团队书签墙走一遍完整流程
+- [认识 14 类 Agent](25-meet-the-agents.md) — 每类 Agent 的四要素卡片
+- [为什么这样设计](24-why-fenix-works-this-way.md) — 设计选择背后的理由
 - [验证体系](../guides/05-verification.md) — 三步流水线与 verify.yaml 契约
 - [调度与治理规则](../guides/07-governance-safeguards.md) — 预算、熔断、告警分级
-- [最佳实践](../guides/20-best-practices.md) — SPEC 粒度、验收写法与常见反模式
+- [成本与预算](../guides/26-cost-and-budgets.md) — 花费量级与预算设置

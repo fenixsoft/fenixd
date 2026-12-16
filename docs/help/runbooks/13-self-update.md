@@ -1,9 +1,8 @@
 # 自动更新排障 runbook
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-框架与 dsh-plugins 自动更新（add-auto-update）的排障手册：状态字段解读、常见失败
-原因与处置、私库凭证前置、更新中断后半换装态的人工恢复。工作方式与 CLI 用法见
+读完这篇你能回答：自动更新状态字段怎么读、常见失败原因如何处置、私库凭证怎么前置，以及更新中断处于半换装态时怎样人工恢复。工作方式与 CLI 用法见
 [部署手册](../install.md) §12「更新与版本演进」（帮助中心总索引见[帮助目录](../README.md)）；
 配置键见[配置参考](../reference/09-config.md) 的 `update` 段。
 
@@ -96,25 +95,21 @@ EOT
 `download` 阶段失败，本地安装零改动。仍失败时：直接重试（失败多为长连接中途
 停滞，换连接常可通过）；或在 `~/.fenix/config.yaml` 配 `update.mirror` 走镜像；
 环境变量 `HTTPS_PROXY`/`HTTP_PROXY` 对下载生效（urllib 默认读环境代理）。
-历史版本（≤v0.2.0）此类失败曾误报为 `unexpected` 阶段，v0.2.1 起归位 `download`。
 
-### 应用失败：CLI 触发的编排进程秒退（Windows，≤v0.2.2 已治本）
+### 应用失败：CLI 触发的编排进程秒退（Windows）
 
-Windows 上用 CLI（`python3 bin/fenix_update.py apply …`）触发更新，编排进程
-spawn 后立即消失、无任何日志，而状态文件偶见 `already running`/`running` 残留。
-根因（2026-11-28 客户端实证）：Windows 触发方为编排进程挂 KILL_ON_JOB_CLOSE
-的 Job 对象（daemon 死亡联动子树自杀的守护语义），瞬时触发方（CLI 受理即退）
-退出时句柄表销毁，Job 联动把**编排进程自己**秒杀：守护语义误伤了一次性触发
-形态。v0.2.3 起治本：spawn 时把 Job 句柄移交编排进程自持（`keep_job_after_parent`），
-触发方退出不再联动。旧版本规避：改用 dashboard 设置页「一键更新」（网页触发，
-dashboard 服务长存不触发联动）。
+Windows 上用 CLI（`python3 bin/fenix_update.py apply …`）触发更新时，若编排进程
+spawn 后立即消失、无任何日志，而状态文件偶见 `already running`/`running` 残留，
+说明触发方退出时 Job 对象把**编排进程自己**带走了（守护语义误伤一次性触发形态）。
+当前版本在 spawn 时把 Job 句柄移交编排进程自持（`keep_job_after_parent`），
+触发方退出不再联动；遇到该现象请升级，或改用 dashboard 设置页「一键更新」
+（网页触发，dashboard 服务长存不触发联动）。
 
-**running 卡死的自愈（v0.2.4 起）**：编排进程被硬杀（含上述 ≤v0.2.2 联动秒杀、
-断电、kill -9）会让 `status.json` 的 apply 段永久停留 `running`，此前无豁免会
-永久拒绝重触发。v0.2.4 起 running 与 queued 同口径孤儿豁免：`started_at` 与
-`stages[-1].ts` 的较新者超过 2 小时（与编排锁陈旧宽限同源）即视为孤儿，重新
-触发「一键更新」直接放行接管；状态 API 同步透出 `apply_stale` 标志，UI 在
-进行中卡片上提示「疑似异常中断，可重新触发」。
+**running 卡死的自愈**：编排进程被硬杀（断电、kill -9 等）会让 `status.json` 的
+apply 段永久停留 `running`，无豁免时会永久拒绝重触发。running 与 queued 同口径
+孤儿豁免：`started_at` 与 `stages[-1].ts` 的较新者超过 2 小时（与编排锁陈旧宽限
+同源）即视为孤儿，重新触发「一键更新」直接放行接管；状态 API 同步透出
+`apply_stale` 标志，UI 在进行中卡片上提示「疑似异常中断，可重新触发」。
 
 Windows CLI 触发排障速查：
 
@@ -125,7 +120,7 @@ Windows CLI 触发排障速查：
 | Windows 编排走到 `swap` 立即失败（`failed_stage: swap`）、服务已停但目录未动 | 编排进程自身 CWD 占坑旧框架根，Windows 禁止重命名存活进程 CWD 所在目录（≤v0.2.6） | 升级 ≥v0.2.7（编排 cwd 落框架根父目录）；旧版手工换装：下载新制品解压后整体替换框架根目录（服务指向不变）再起服务 |
 | 换装成功但新增 skill / 命令不出现 | skill 注册面不随制品更新自动执行 | 重跑安装器（幂等，只补注册不动数据）后生效 |
 
-### 镜像健康探测（check 阶段告警，v0.2.3 起）
+### 镜像健康探测（check 阶段告警）
 
 配置了 `update.mirror` 时，每次检查（手动或周期）会对镜像形态的制品 URL 做
 1 字节 Range 探测（10s 超时）：探测失败**不阻断检查**、不改变可用性判定，只在
@@ -134,14 +129,14 @@ Windows CLI 触发排障速查：
 通道失败后自动回退直连，告警只是把故障面提前到检查阶段暴露。镜像为空（官方
 直连）时不探测，遗留告警自动清除。
 
-### 配置 update.mirror 走大陆镜像（实测口径，2026-11-28）
+### 配置 update.mirror 走大陆镜像（实测口径）
 
 **最简路径：dashboard 设置 → 自动更新 →「下载源」**，在 官方站点 /
 镜像加速（ghfast.top）/ 备用镜像（ghproxy.net）间点选即写本配置（对下一次
 「一键更新」即时生效，无需重启）；非 https 的镜像域名或带尾巴的自定义值选
 「自定义」填入。以下为手工配置同一键的口径。
 
-**缺省即镜像**（2026-11-28 起）：`update.mirror` 键缺失时下载通道默认走
+**缺省即镜像**：`update.mirror` 键缺失时下载通道默认走
 镜像（镜像失败自动回退官方直连）；选「GitHub official」会显式持久化
 `mirror: ""`（空串键=官方直连，与键缺失可区分）。下载走双通道候选：
 配置镜像在前、直连兜底，每通道独立享受 3 次连接重试，另设 600s 墙钟
@@ -164,7 +159,7 @@ update:
 | ghproxy.homeboyc.cn / github.akams.cn / gh.llkk.cc / kkgithub.com / bgithub.xyz | — | 403 / 404 / 超时，不可用 |
 
 注意三点：镜像只加速制品下载，API 检查（api.github.com）仍直连；镜像站属社区
-公益服务，随时可能停服（gh-proxy.com 已于 2026-10-13 停服），失效时在设置页
+公益服务，随时可能停服（gh-proxy.com 已停服），失效时在设置页
 改选「GitHub official」（或把 `update.mirror` 设为空串）即回直连，注意键
 缺失与空串语义不同（键缺失=缺省镜像）；镜像同时伺服制品与 sha256 文件
 （校验同源），对镜像本身不构成完整性防篡改，对供应链有要求时优先自建代理
@@ -190,10 +185,10 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 人工恢复后跑 `python3 bin/fenix_update.py status` 确认 `apply` 段与本地 `VERSION` 一致，
 再重新触发一次检查即可回到正常循环。
 
-## 救援 agent：更新卡死的自动兜底（v0.2.22 起）
+## 救援 agent：更新卡死的自动兜底
 
 机械编排存在它自己无法收口的失败面（换装失败时 dashboard 已停、编排进程被
-树杀、status 卡 running 通道楔死）。v0.2.22 起框架自带**救援兜底**：检测到
+树杀、status 卡 running 通道楔死）。框架自带**救援兜底**：检测到
 卡死后自动派生一个全权运维 agent（dsh headless，danger-full-access），
 注入自包含修复任务书，由它接管完成这次更新。
 
@@ -222,5 +217,5 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 - [部署手册 · §12 更新与版本演进](../install.md) — 工作方式、CLI、版本门、desktop 半步、回滚
 - [升级与迁移](19-upgrade-migration.md) — 升级动作序列、数据迁移原则与手动回退步骤
 - [帮助目录](../README.md) — 帮助中心总索引
-- [配置参考 update 段](../reference/09-config.md#update自动更新add-auto-update) — 三键配置
+- [配置参考 update 段](../reference/09-config.md#update自动更新) — 三键配置
 - [日志体系](../reference/11-logs.md) — daemon 日志与结构化事件（编排异常的服务端留痕）
