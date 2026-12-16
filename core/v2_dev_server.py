@@ -1361,9 +1361,13 @@ def _rewrite_v2_server_entries(project_root, entries: list) -> bool:
     except OSError:
         return False
     finally:
-        if tmp_path is not None and tmp_path.exists():
+        # 单次 unlink(missing_ok=True) 收口（code-review 3489ffb507e1，对齐
+        # serving_registry._write_unlocked / systemd_hosting._atomic_write_file）：
+        # exists() 与 unlink() 双探测窗口内他进程 mkstemp 复用同名临时文件
+        # 会被误删。
+        if tmp_path is not None:
             try:
-                tmp_path.unlink()
+                tmp_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
@@ -1402,6 +1406,10 @@ def register_v2_server(project_root, wt_path, pid: int, port: int, logger=None) 
                         f"保留既有快照待下次对账重试",
                     )
                 e["registered_at"] = int(time.time())
+                # 登记序号锚点（code-review 1dbf3346b98d）：纳秒级每次写入
+                # 取新值，供 reconcile 摘登记锚点复核区分「快照所指条目」与
+                # 「期间被刷新的新登记」（同 serving_registry.register 先例）。
+                e["reg_seq"] = time.time_ns()
                 return
         # 条目瘦身（code-review item bf367d5f331c）：追加新条目前剔除同 wt_path
         # 下 pid 已消亡的陈旧条目——dev-server 崩溃/异常后同 worktree 换 pid 重新
@@ -1427,6 +1435,9 @@ def register_v2_server(project_root, wt_path, pid: int, port: int, logger=None) 
                 "port": port,
                 "start_ticks": proc_start_ticks(pid),
                 "registered_at": int(time.time()),
+                # 登记序号锚点（同上刷新分支注记；旧格式条目缺此字段读侧
+                # 按 None 回退，见 reconcile 锚点复核）
+                "reg_seq": time.time_ns(),
             }
         )
 
@@ -1498,7 +1509,7 @@ def reconcile_v2_servers(project_root, logger=None, worktree_base=None) -> int:
     （SIGTERM 等 2s + SIGKILL 等 1s）、pgrep 归属探测每次至多 5s，多无主
     条目时持锁时间线性放大并阻塞派发/终态回收路径的 register/unregister。
     回写以重读登记为基线仅剔除已判定摘除的条目键，锁外窗口内并发 register
-    落入的新条目不丢；键命中另按 start_ticks/registered_at 锚点复核（范式同
+    落入的新条目不丢；键命中另按 start_ticks/registered_at/reg_seq 锚点复核（范式同
     serving_registry.sweep._purge），防击杀窗口内 pid 复用后同键新登记被
     stale 名单连带误删。
 
@@ -1668,6 +1679,11 @@ def reconcile_v2_servers(project_root, logger=None, worktree_base=None) -> int:
         (str(e.get("wt_path") or ""), repr(e.get("pid"))): {
             "start_ticks": e.get("start_ticks"),
             "registered_at": e.get("registered_at"),
+            # 第三锚（code-review 1dbf3346b98d，对齐 serving_registry.sweep
+            # _purge 先例）：非 Linux/旧格式条目 start_ticks 恒 None、
+            # registered_at 是整秒精度，同秒窄窗两字段可双双相等而误删新
+            # 登记；旧格式条目两侧均缺此字段（None == None）回退同现状。
+            "reg_seq": e.get("reg_seq"),
         }
         for e in entries
     }
@@ -1693,7 +1709,7 @@ def reconcile_v2_servers(project_root, logger=None, worktree_base=None) -> int:
                 continue
             if all(
                 e.get(f) == anchor.get(f)
-                for f in ("start_ticks", "registered_at")
+                for f in ("start_ticks", "registered_at", "reg_seq")
             ):
                 continue  # 锚点未变：即判定时快照所指条目，按判定摘除
             merged.append(e)  # 锚点已刷新：pid 复用后同键新登记，保留
