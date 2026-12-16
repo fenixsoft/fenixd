@@ -174,7 +174,7 @@ def _load_report_json(project_root, spec_name):
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -245,7 +245,7 @@ def _sum_verify_chain_tokens(project_root, spec_name):
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -309,7 +309,7 @@ def _iter_run_result_candidates(project_root, spec_name):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             continue
         if not isinstance(data, dict):
             continue
@@ -374,7 +374,7 @@ def _load_degrade_context(project_root, spec_name):
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -519,7 +519,7 @@ def _persist_degrade_annotation(project_root, spec_name, annotation) -> None:
                     return
                 try:
                     loaded = json.loads(report_path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                     # 文件在场但不可读（权限抖动/读取窗口异常等暂态）：跳过本次
                     # 持久化，绝不用仅含标注的空底稿原子覆盖——那会把可能完整的
                     # 既有报告永久替换成空壳，时间轴/报告页从此拿不到场景明细。
@@ -1946,7 +1946,7 @@ def read_verdict_stability(project_root, spec_name) -> dict | None:
         return None
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
