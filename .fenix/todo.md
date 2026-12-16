@@ -1561,7 +1561,6 @@
 ## 2026-12-14
 
 ### 知识真相源
-- [x] knowledge-distill 重试：归档 add-iv-workstation-flavors — run 失败: claude 进程非零退出（exit=1）；stderr 尾部: Claude Code doesn't recognize the model "glm-5.3-flash", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window. [claude-code:unrecognized_model] {"model":"glm-5.3-flash","query_source":"sdk"}；拒识形态 unrecognized_model（生效模型名 glm-5.3-flash，显式传名仍被拒属确定性失败），不重试 <!-- distill-retry: cause=unrecognized_model model={ -->
 - audit 待人工发现：spec/knowledge/domains/admin-ops/adjudication-choices-registry.md：锚点悬空: env/verify
 
 ### 可改进
@@ -1571,18 +1570,21 @@
   - 证据：admin_alerts.json 告警 237ed9a7a03e 的 arbiter_upgrade.summary 恰为 2000 字符且在句中截断（止于「…评审结」）；完整 arbiter 报告文件无落盘保留（.fenix/ 下无历史 arbiter_report-* 文件，run 归档仅存转录 jsonl）。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797261941（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
   - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：侧车摘要截断改结构化压缩（保留五段标题与要点，截断处附完整报告归档路径回链），或将完整 arbiter 报告随告警归档留存供读侧两源合并渲染。
+
 - **[arbiter:add-payl] backlog-sweep-chain-endpoint-redispatch**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：每次 daemon 重启都会对同一「已升级人工等待裁决、现场未变化」的冻结+告警件重复派发 Arbiter，按配额上限最多额外消耗 2 次完整调查预算（本次前序 run 55s/约 1.39 USD + 本次重复 run）并产生重复 escalation 台账与告警 narrative 抖动；人工队列中的件因此被反复翻查而无新增决策信息。
   - 证据：daemon 启动存量回扫在 2026-12-14T10:43:23Z 对告警 `237ed9a7a03e`（已处于 chain.endpoint_kind=arbiter-escalated 的人工队列、前序 Arbiter run 1797240869 已于 09:35:24Z 产完整 escalate 裁决包并记 ledger `arb-ledger-1797240924348-9395`、现场无任何变化）再次入队派发 Arbiter run 1797245003（`.fenix/logs/fenixd.log:16480-16481`：`arbiter 触发入队 ... alert=237ed9a7a03e source=startup` / `arbiter 存量回扫完成 source=startup 候选=1 派发=1`）。`core/pm_engine/arbiter.py:878-980` 的 `_backlog_candidates` 仅排除 dead-man 与配额已耗尽的签名（`arbiter_rulings=1 < 3` 不排除），`escalation_chain.py` 的链终点防自环只覆盖事件咽喉 `submit_for_alert` 与链上下文入口，启动回扫经 `submit_trigger` 直调绕开该守卫。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797245003（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
   - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：在 `_backlog_candidates` 增加排除条件：同 spec 的 pending 告警 chain 上下文 `endpoint_kind == arbiter-escalated`（或该签名已存在 chain-escalated/escaped 台账且自那以后 spec/告警未发生变化）时不再作为回扫候选；或将 `submit_for_alert` 的链终点防自环守卫下沉到 `submit_trigger` / 回扫路径（按 trigger 伴生 chain 标记或告警 chain 字段判定），仅保留对「冻结后从未成功拍板」件的回扫兜底。
+
 - **[arbiter:add-payl] frozen-dispatch-race**
   - 自进化：问题部分成立 / 建议部分合理 / — 不需要
   - 影响：每次冻结事件可能仍派发并短暂运行 Admin（消耗 token/轮次并产生 failed disposition 噪声），与零派发零消耗契约不符。
   - 证据：日志 .fenix/logs/fenixd.log 2026-12-14T09:34:29.066Z 记录 spec 冻结转人工后，daemon 于 09:34:29.5 仍 spawn admin run admin-add-payload-authoring-and-verify-wip-isolation-1797240868（provider_marker chain_index=1/chain_len=2），其执行 3 turns 消耗 108,885 input tokens（run_metrics）后才在 09:34:30.130Z 被 frozen-terminated；对照设计语义「frozen 预检让位：Admin 车道冻结态不派发（0 尝试 0 消耗）」存在竞态缺口。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797240869（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 chain-handoff:escalation-alert）
   - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：在 admin spawn 前做带锁二次 frozen 复核（与 freeze_for_human 串行化），或将 frozen 检查前移至队列出队/worker 启动瞬间并在已冻结时直接以 yielded_to_arbiter 收口而不启动进程。
+
 - **[arbiter:add-payl] orphan-spec-staleness-precheck**
   - 自进化：问题部分成立 / 建议部分合理 / — 不需要
   - 影响：陈旧孤儿草案自动复活进入评审与处置链，空耗 2 轮评审预算（两轮合计约 2.4 USD、40+ 万 cache token）并产生无信息量的人工升级；滞留时间越长前提被后续实现推翻的概率越高。
@@ -1609,13 +1611,6 @@
   - 建议：起草/声明成文时对 modify 声明路径做入库预检（git ls-files 核对，路径仅在未提交工作区存在时告警并排除或降级为注记），使此类争议在起草期消解而非实现收尾拦截待裁决；两条 blocked_stuck 尾账随裁决已落地人工清账。
 
 ### 可改进
-- **合回WIP重叠闸门stash后无人回填，5.2小时人工救回**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
-  - 影响：add-iv-workstation-flavors 合回主树时，主树 11 个文件的用户未提交 WIP 被 Administrator run 手工转入 git stash 后无人回填，18:11 合回完成至 23:20 人工救回之间约 5.2 小时用户在飞前端工作在主树工作区不可见且无任何提示面指向去向；救回需 23 文件三方语义合并（651 项前端测试更新通过），内容零丢失但恢复全靠人工兜底。
-  - 证据：日志 10:03:02Z（18:03 本地）「Merge-back blocked by WIP overlap precheck (policy=escalate)」列 11 个重叠文件（timeline.py、两 locale、6 个 IV 组件/详情页、dashboard.ts、2 个测试、test_dashboard_integration_verify.py）；Administrator run admin-add-iv-workstation-flavors-1797242873 收尾自述「经 git stash create + git merge-tree 实证：提交方案会冲突 6 文件并撞 wip-defer 冲突缺口，故选择 git stash」；merge 提交 7702d5ebc（18:11）；还原提交 3d1f4134b（23:20）自述「wip-overlap 门在覆盖前把它们存进了 stash@{0}，内容未丢，本提交从 stash 取回全部内容」并实测 13 文件「干净合并」逐字节等于 main；告警链 10:12:12Z 闭环文案「主树 WIP 重叠已解除…自动合回」未提 stash 去向，todo 无登记（当前 stash 栈已无 12-14 条目，主树 git status 干净）。
-  - 调查评估：已核实：闸门 escalate 策略拦截时「不 stash/不 merge/不 pop，主树零污染」（core/worktree_manager/mergeback.py:560-575 注释）；合回路径的自动恢复仅在合回调用自身 stash 时执行（finally 仅 if stashed 才 restore_after_merge，mergeback.py:685-697）；reclaim_stale_autostash 巡检只认 AUTOSTASH_MSG_PREFIX 条目、刻意不碰 WIP_GATE_STASH_PREFIX（mergeback.py:640 注释「防 60s 巡检抢走待人工处置条目」）。根因：admin 手工 stash 解除阻塞后，该 stash 条目落在两条自动恢复链之外——合回调用自身未 stash 故无 pop、巡检按设计跳过闸门前缀条目；「人工 stash 后自行找回」的设计前提被自动化 agent 代劳打破，且闭环告警与 todo 均不提示去向。另核实分支基线问题：SPEC 分支基于 12-12 已提交版本，干净合并会静默丢弃用户更新（还原提交实测），即使 pop 也会冲突（admin merge-tree 分析 6 文件冲突），语义合并是必要人工劳动。与存量关系：WIP 重叠闸门本体与 wip-defer-merge-retry（WIP 阻断延迟合回）按设计工作，拦截→升级→收编→合回零污染；11-11 窗曾实测 autostash「Autostashed→Merged→Stash popped」正常回填，闸门前缀条目无对应回填半边。结论：确定性可修的回填/提示缺口，敞口=每次 admin 收编 WIP 解除合回阻塞都再现。
-  - 建议：①合回成功收尾时对栈顶闸门前缀 stash 尝试恢复（复用 restore_after_merge 的三态冲突分诊，冲突时保留条目）；不可安全恢复时落一条 persistent 告警或 todo（带 stash 定位前缀、文件清单与找回命令），不随「自动合回」文案静默闭环；②处置记录与闭环告警统一带 stash 去向字段。
-
 - **幻影成功再添2例429死亡run记success，失败统计失真**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：两个死于 bigmodel 429 限流的 run（实现 run 12.2 秒/4 轮/0.20 美元、裁决复核 run 79.0 秒/31 轮/0.89 美元）被收尾链按 result 行存在记 terminal=success（幻影成功），窗内 runs 统计「失败: 0」失真（实际 ≥2 个 API 死亡）；自省信号面捕获后 2 条升级告警无人消费。分类缺口自 11-14 窗首报以来持续未修，每次 429 收尾密集期复发都污染成功统计并新增老化告警。
@@ -1684,11 +1679,13 @@
   - 证据：.fenix/admin_alerts.json 237ed9a7a03e（spec-review-rejected kind，携 revise_reproposal/force_advance/abandon 三 choices）handled=true@2026-12-16T01:34:38Z 且 action_taken=null、result=null；STATE 该 SPEC 零变化（仍 blocked+frozen）、无对应 choice 执行 run；同族先例 todo.md 12-15 段记录人工批量清账尾账节奏（10→8→继续）；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797385385（签名 add-payload-authoring-and-verify-wip-isolation::manual-intervention，来源 startup）
   - 调查评估：触发信号 manual-intervention（spec=add-payload-authoring-and-verify-wip-isolation）：人工呼叫：检查 SPEC add-payload-authoring-and-verify-wip-isolation 出现什么问题并尝试处置。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：对 choices 非空的 kind=escalation 告警，handled 收口要求显式 action_taken（选中 choice 或显式 waive 注记）二选一，缺省拒绝并提示；或 SPEC 侧滞留 blocked+frozen 超阈值且关联升级告警已收口时，发新告警提示「决策面悬空待补拍板」
+
 - **[arbiter:add-payl] arbiter 回扫重派判重**
   - 影响：daemon 每次重启回扫对同一未裁决人工呼叫重复消耗 arbiter run（单次约 1.4-1.8 USD / 10 万+ input tokens），结论永不变化；SPEC 拍板越晚烧得越多
   - 证据：12-16T01:43:05Z source=startup 对仍 pending 的 50dc704871ee 第 4 次派发 arbiter（前 3 次 1797240869/1797245003/1797261941 均在 12-14，结论一致 escalate 无新事实）；.fenix/logs/fenixd.log 12-14T09:35:24Z 已有「链终点件抑制 arbiter 回派（自环守卫）」对 spec-review-rejected 件生效，但 manual-intervention 人工呼叫件不在守卫覆盖内；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797385385（签名 add-payload-authoring-and-verify-wip-isolation::manual-intervention，来源 startup）
   - 调查评估：触发信号 manual-intervention（spec=add-payload-authoring-and-verify-wip-isolation）：人工呼叫：检查 SPEC add-payload-authoring-and-verify-wip-isolation 出现什么问题并尝试处置。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
   - 建议：回扫派发前按（spec+signal_type+终态结论已存在）查重：同告警已有 arbiter 报告且结论为 escalate 时跳过重派或按指数退避（如 24h/72h/7d 三档）；将 manual-intervention 人工呼叫件纳入既有自环守卫同一判重面
+
 - **单run停滞越线告警积压22条，两个机制承接种子被保留清理删除（恶化）**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：单 run API 停滞累计越线告警（run_stall_budget_warning，warning 级可见性信号：success 终态不豁免、纯留痕无处置动作）台账积压 22 条全部未处理，较上窗点名 21 条微增——本窗新增 3 条恰为窗内停滞 run，12-06/12-07 老批已由人工出清、12-08 起批次仍在；越线判据每窗必然落新条、只进不出，且消费出口与推送滞留两个机制承接种子已从条目台账消失。
@@ -1709,20 +1706,6 @@
   - 证据：告警 b489ffb7c39a 与 816e8e8ef6e4（self_review_phantom_failure，自省分类疑幻影失败信号，均 2026-12-14T16:00:46Z 创建）分别指向 impl-add-iv-workstation-flavors-1797242412-a1（12.2 秒 429 秒挂实现 run）与 planner-judge-add-iv-workstation-flavors-1797243250-a1（79 秒 429 死亡裁决复核 run），handled=False 至窗末恰 24.0 小时，即数据摘要「超24h 未处理提醒 2 条」本体。
   - 调查评估：重述 2026-12-15#可改进#2（恶化：告警从新建进入超 24 小时提醒循环）。已核实事实：两告警台账字段与龄期、窗内零 429 逐一度核。根因同既往十余窗结论：收尾分类以 result 行存在为主判据、不交叉核验 exit_code 与尾部 synthetic（CLI 断流合成占位消息）标记；自查信号按设计止于人工核对（负控豁免面正常），无人值守夜间人工核对滞后即老化。与存量关系：core/agent_runner/runner.py 的 synthetic 判别仍仅覆盖「Request timed out」单轮超时通道（12-03 窗代码级复核，窗内无相关改动）；该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码。结论：确定性可修的小改，本窗零复发属 provider 平静非防线生效。
   - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed/partial」小改，使失败统计不依赖自查信号兜底；两条存量告警比照 12-02 批量清账先例核对后销账。
-
-- **孤儿spec冻结待人工拍板，告警尾账10→8条（部分好转持续）**
-  - 自进化：问题成立 / 建议合理 / — 不需要
-  - 影响：add-payload-authoring-and-verify-wip-isolation（载荷作者与 WIP 隔离 spec，11-12 起草后注册误写成孤儿 32 天、12-14 注册评审两轮否决冻结）仍处 blocked+frozen 待人工拍板（修订或撤销），人工面挂账告警从上窗 10 条降至 8 条（人工清账 2 条），其中 2 条升级告警已超 24 小时（摘要超龄 30.5 小时）；spec 真实待裁决，滞留每天挂超期提醒。
-  - 证据：.fenix/STATE.md 实测该 spec status=blocked、frozen=True，error 载 G1 否决依据（核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过」已被 12-06 提交 988f0e9dd 的载荷门实现覆盖）；未处理 escalation 2 条：50dc704871ee（人工呼叫，12-14T09:34:28Z）与 237ed9a7a03e（spec-review-rejected 升级，09:35:24Z），至窗末约 30.5 小时；另 6 条为处置中标记与处置记录（对应 run 均已终态）。
-  - 调查评估：重述 2026-12-15#可改进#5（部分好转：10→8 条，人工清账 2 条；spec 本体未动）。已核实事实：STATE 冻结态、8 条告警构成与龄期逐一度核；窗内零 arbiter 入队、零 frozen-terminated（12-14 窗 arbiter gap 四条目中 frozen-dispatch-race 与重启回扫重派两形态本窗零复发）。根因：spec 本体的正确出口是人工一次拍板——倾向撤销（前提已被 988f0e9dd 覆盖），撤销后软删除联动关闭关联告警（admin-ops 域既有能力 add-spec-softdelete-alert-linkage 交付）可自动出清大半；机制面残余（处置中标记在 run 终态后不自动收口）为已知家族缺口。结论：一次人工动作即可大头出清，与既有联动能力互补。
-  - 建议：人工对该 spec 拍板（倾向撤销：前提已被 988f0e9dd 实现），软删除联动将自动关闭关联告警；残余 escalation 与处置记录按先例清账。
-
-- **add-iv-workstation-flavors蒸馏欠账接棒催办，docs-impact行已勾销止拍（部分好转）**
-  - 自进化：问题成立 / 建议合理 / — 不需要
-  - 影响：docs-impact-declaration 的蒸馏欠账催办已随人工勾销止拍（好转），但 add-iv-workstation-flavors（IV 工位四形态 spec，12-14 归档）的蒸馏欠账接棒：登记 12-14、本窗落 2 拍催办（欠账 42 小时→2 天），归档件知识蒸馏缺位，按终局出口 14 天龄期挂起线约 12-28 自动止拍，此前约 12 天继续空转。
-  - 证据：提交 7f2fe17c2（12-15 18:22「admin: 勾销蒸馏重试台账假欠账行 docs-impact-declaration」）将 todo.md 台账行改 [x]，提交说明载欠账内容已由相邻车道入库（docs-sync-gates 车道，911df30b7 实现 + 324e1e1bd distill），重蒸无产物、按催办 recommended_action 的人工勾销出口结清；勾销后催办止拍实锤：12-15T16:03Z 与 12-16T00:03Z 两拍催办告警均只提 add-iv-workstation-flavors 一条、severity 降回 warning；add-iv 欠账行在 todo.md 第 1570 行仍未勾（distill-retry 注记 cause=unrecognized_model），催办告警 a35e5df709ed（本地 18:22，欠账 42 小时）与 32ebf8b20b37（窗末，欠账 2 天）handled=False。
-  - 调查评估：覆盖 2026-12-14#知识真相源#1（持续：欠账第 2 天）并登记 docs-impact 半边闭环。已核实事实：勾销提交 diff、两拍催办对象变化、todo 行状态逐一度核；add-iv 蒸馏失败件 knowledge-distiller-add-iv-workstation-flavors-1797243823400147303.jsonl（782 字节，12-14 18:38）为 unrecognized_model 拒识（CLI 不识别模型名的报错形态）——与 docs-impact 行同因，而该形态已被历史同车道多次成功蒸馏证伪为瞬态（既有更正结论）。根因同前：终局出口两通道（core/knowledge.py 的 TRANSIENT_MISATTRIBUTION_CAUSES 瞬态词表双证据改判 + RETRY_SUSPEND_AFTER 14 天龄期挂起）按设计工作，但改判需先登记 pending 批次、挂起需等 12-28，机制闭环与事实修复之间的空转窗只能人工消解。与存量关系：docs-impact 行的人工勾销正是按催办 recommended_action 出口走的先例，add-iv 行可复制同款动作；其知识内容可能已由实现交付部分入库（12-14 提交 72502482d 知识页更新形态规则与溯源），勾销前需核对。另有 9 条历史催办告警（12-09 起 docs-impact 各拍）仍 unhandled 属尾账。结论：一次人工勾销或等 12-28 挂起即消解。
-  - 建议：①人工核对 add-iv-workstation-flavors 蒸馏覆盖是否已由实现交付知识页入库（72502482d 等）后比照先例勾销台账行，止住催办；②顺带批量清账 9 条历史催办告警尾账。
 
 - **自进化接受闸门零物化pending涨至30条，窗内复核净产6条（恶化）**
   - 自进化：问题成立 / 建议部分合理 / — 不需要
@@ -1753,6 +1736,7 @@
   - 建议：夜审维持按止损判据观察；evolution 与 admin 两车道各记首窗/边缘样本，下窗再命中即评估比照三模板补输出纪律节或按 model 字段做对照；模型对照通道需随接受批次重新登记承接条目。
 
 ## 2026-12-17
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/project-management/project-description.md：锚点悬空: description/description_en
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/project-spec-tab-title.md：锚点悬空: tests/specRowClick.test.mjs
