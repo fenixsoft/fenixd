@@ -1224,6 +1224,7 @@ class SpecReviewManager:
             # 人工面板写 error 的 update_spec）时间重叠时，读旧值写回会吞掉
             # 对方刚写的增量——少计多烧一轮复评；读到并发方刚写的更大值再
             # +1 落回则多计，提前达上限冻结转人工。
+            # [fenix-ignore:de2b49e6a2cf] 非缺陷：STATE.md 经 StateParser 解析只产出 int/str/bool/None（数值内部字段仅整数字面量转 int，其余形态透传 str），float inf 无产生路径，".inf"/"1e400" 脏值经 int(str) 抛 ValueError 已被 bump_counters 归一化的 (TypeError, ValueError) 捕获归 0、返回值恒 int，OverflowError 不可达。
             rejections = self.state_machine.bump_counters(
                 spec_name, {"_review_rejections": 1}
             ).get("_review_rejections", 0)
@@ -2214,6 +2215,7 @@ class SpecReviewManager:
         # update_spec）时间重叠时，读旧值写回会吞掉对方刚加的增量——少计
         # 多烧一轮重试；读到并发方刚写的更大值再 +1 落回则多计，提前达上限
         # 冻结转人工。
+        # [fenix-ignore:de2b49e6a2cf] 非缺陷：STATE.md 经 StateParser 解析只产出 int/str/bool/None（数值内部字段仅整数字面量转 int，其余形态透传 str），float inf 无产生路径，".inf"/"1e400" 脏值经 int(str) 抛 ValueError 已被 bump_counters 归一化的 (TypeError, ValueError) 捕获归 0、返回值恒 int，OverflowError 不可达。
         attempts = self.state_machine.bump_counters(
             spec_name, {"_review_attempts": 1}
         ).get("_review_attempts", 0)
