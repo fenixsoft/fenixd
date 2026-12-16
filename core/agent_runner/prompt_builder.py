@@ -2809,7 +2809,7 @@ class PromptBuilder:
             # 约束，但 detail 经 _build_prompt 公开门面注入，消费侧不设防
             # 则截断口径依赖上游单点——与 {items} 同口径装配侧兜底（上限内
             # 逐字节一致，不改变既有重试轮注入内容）。
-            failure_summary = _bounded_evidence(failure_summary)
+            failure_summary = _bounded_evidence(_str_field(failure_summary))
             prompt += (
                 "\n\n## 上一轮回归失败用例（重试轮注入）\n\n"
                 "上一轮全量回归未通过（你的修复可能引入了回归）。请**优先**修复"
