@@ -69,13 +69,15 @@ class TestTitlePromotionGate(unittest.TestCase):
         # drafted + error 既有形态（零新机制，D1）
         self.assertEqual(entry["status"], "drafted")
         error = entry.get("error") or ""
-        # 处方：最小写入示例（追加 .spec.yaml 末行）
-        self.assertIn("title: <5-25字中文标题>", error)
+        # 处方：最小写入示例（追加 .spec.yaml 末行；add-locale-driven-
+        # artifacts-and-titles 5.3 起文案语言中立并指引补齐 title_en）
+        self.assertIn("title: <项目 locale 语言标题>", error)
+        self.assertIn("title_en: <英文标题>", error)
         self.assertIn(".spec.yaml", error)
-        # 处方：规范出处（add-spec-chinese-title 生成纪律）
-        self.assertIn("add-spec-chinese-title", error)
+        # 处方：规范出处（双语标题生成纪律）
+        self.assertIn("add-locale-driven-artifacts-and-titles", error)
         # 违规前缀（与声明/tasks lint 同链组装形态）
-        self.assertIn("中文标题存在性 lint 未通过", error)
+        self.assertIn("SPEC 标题存在性 lint 未通过", error)
 
     def test_blank_title_same_violation(self):
         """title 行存在但值空白（去首尾空后空串/None）→ 与缺失同判同处方。"""
@@ -88,7 +90,7 @@ class TestTitlePromotionGate(unittest.TestCase):
                     self.assertFalse(result["ok"])
                     entry = sm.read_one("add-myspec")
                     self.assertEqual(entry["status"], "drafted")
-                    self.assertIn("title: <5-25字中文标题>",
+                    self.assertIn("title: <项目 locale 语言标题>",
                                   entry.get("error") or "")
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)

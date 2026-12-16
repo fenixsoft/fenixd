@@ -186,5 +186,104 @@ class TestApiKeysAlwaysPresent(unittest.TestCase):
         self.assertEqual(d["title_en"], "Archive auto commit")
 
 
+class TestEvolutionTitleMapping(unittest.TestCase):
+    """evolution 条目三种形态的 .spec.yaml 落盘结果（5.2/5.4）。
+
+    ``core/evolution.spec_yaml_text``：title_cn → title 行、title_en →
+    title_en 行，各自独立校验（中文 5-25 字 / 英文 5-80 字符 + 共用易碎
+    YAML 形态关卡），缺失或非法仅省略对应行、草稿不作废。
+    """
+
+    def _yaml(self, title_cn=None, title_en=None) -> str:
+        from core.evolution import spec_yaml_text
+
+        return spec_yaml_text("2026-12-16", title_cn, title_en)
+
+    def test_only_title_cn(self):
+        text = self._yaml(title_cn="五字标题测试")
+        self.assertIn("title: 五字标题测试\n", text)
+        self.assertNotIn("title_en", text)
+
+    def test_only_title_en(self):
+        # 英文项目经 evolution 立项：落盘含 title_en 行、不含 title 行，
+        # 草稿不作废（spec Scenario「英文项目经 evolution 立项」）
+        text = self._yaml(title_en="English title only")
+        self.assertNotIn("\ntitle:", text)
+        self.assertIn("title_en: English title only\n", text)
+
+    def test_both_titles(self):
+        text = self._yaml(title_cn="五字标题测试", title_en="Both titles here")
+        self.assertIn("title: 五字标题测试\n", text)
+        self.assertIn("title_en: Both titles here\n", text)
+
+    def test_neither(self):
+        text = self._yaml()
+        self.assertNotIn("title", text)
+
+    def test_invalid_title_en_omitted(self):
+        # 非法形态（过长 / 含换行 / 易碎 YAML）省略该行、不作废
+        for bad in ("x", "t" * 81, "bad: value", "multi\nline", "#head"):
+            with self.subTest(bad=bad):
+                text = self._yaml(title_cn="五字标题测试", title_en=bad)
+                self.assertNotIn("title_en", text)
+                self.assertIn("title: 五字标题测试\n", text)
+
+    def test_valid_title_en_boundary(self):
+        text = self._yaml(title_en="a" * 80)
+        self.assertIn("title_en: " + "a" * 80 + "\n", text)
+
+
+class TestPromotionLintTitleEn(unittest.TestCase):
+    """晋升 lint 两态（5.3/5.4）：title_en 缺失只告警不拦截。"""
+
+    class _CaptureLogger:
+        def __init__(self):
+            self.warnings = []
+
+        def warning(self, *_args, **_kw):
+            self.warnings.append(_args)
+
+        def error(self, *_args, **_kw):
+            pass
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.root = Path(self.tmpdir)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _lint(self, yaml_text: str):
+        from core.pm_engine.promotion import lint_title_dir
+
+        d = self.root / "spec" / "changes" / "add-myspec"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ".spec.yaml").write_text(yaml_text, encoding="utf-8")
+        lg = self._CaptureLogger()
+        violations = lint_title_dir(d, "add-myspec", logger=lg)
+        return violations, lg
+
+    def test_only_title_passes_with_warning(self):
+        # 仅 title：晋升判定通过（空 violations）且有一条 title_en 缺失告警
+        violations, lg = self._lint("schema: spec-driven\ntitle: 五字标题测试\n")
+        self.assertEqual(violations, [])
+        self.assertEqual(len(lg.warnings), 1)
+        self.assertIn("title_en", str(lg.warnings[0]))
+
+    def test_both_titles_pass_without_warning(self):
+        # 双字段：通过且无告警（spec Scenario「两种标题齐备」）
+        violations, lg = self._lint(
+            "schema: spec-driven\ntitle: 五字标题测试\ntitle_en: English title here\n"
+        )
+        self.assertEqual(violations, [])
+        self.assertEqual(len(lg.warnings), 0)
+
+    def test_missing_title_still_blocks(self):
+        # title 必填不变：缺失仍违规（title_en 有无不影响判定）
+        violations, _lg = self._lint("schema: spec-driven\ntitle_en: English title here\n")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("title_en: <英文标题>", violations[0])
+
+
 if __name__ == "__main__":
     unittest.main()
