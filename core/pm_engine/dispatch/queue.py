@@ -1777,6 +1777,22 @@ class QQQueueMixin:
                         )
                         scan_verdicts[(sname, atype)] = (None, False)
                         continue
+                    # STATE 坏条目防御（code-review item 51e8ae4a138e，对齐
+                    # promotion.py 入口 / family.py _resolve_fix_spec_name
+                    # 48e4948b4a9c 同款范式）：read_one 返回非 dict 脏条目
+                    # （STATE 被人工编辑/部分损坏写入）时，下方
+                    # _queue_entry_ready 链的 spec.get 等抛 AttributeError
+                    # 沿 _process_queue 上抛，中断本轮剩余候选派发。非 dict
+                    # 即状态不可判，WARNING 留痕后按不可派发跳过（且不得误作
+                    # 已删除摘队列），待条目修复后周期重评。
+                    if spec is not None and not isinstance(spec, dict):
+                        self._pm.logger.warning(
+                            "pm_engine",
+                            f"候选扫描发现 STATE 条目非 dict（脏值）'{sname}' "
+                            f"({atype})，无法判状态，本轮按不可派发跳过",
+                        )
+                        scan_verdicts[(sname, atype)] = (None, False)
+                        continue
                     if not spec:
                         # read_one 成功但条目不存在＝spec 已删除（如
                         # ghost-entry 回收经 state_machine.remove_spec）：
