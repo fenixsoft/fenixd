@@ -112,7 +112,14 @@ def _parse_state_text(text: str, source: str = "STATE.md") -> dict:
 def _read_state_like(project_root, basename: str) -> dict:
     """读取 .fenix/<basename> 并按 STATE.md 同格式解析；缺失/读失败返回空 dict。"""
     path = Path(project_root) / ".fenix" / basename
-    if not path.exists():
+    # 存在性探测容错（code-review item 11fe9c59aa61，与 runs.get_runs /
+    # log_index / spec_archive / tasks 等同族口径）：pathlib exists() 仅吞
+    # ENOENT/ENOTDIR，EACCES/EIO 上抛会穿出读侧 fail-open 契约，按「缺失」
+    # 返回 {}。
+    try:
+        if not path.exists():
+            return {}
+    except OSError:
         return {}
     try:
         return _parse_state_text(path.read_text(encoding="utf-8"), basename)
