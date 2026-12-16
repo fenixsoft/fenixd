@@ -293,6 +293,19 @@ class RRollbackMixin:
                 ),
             )
             return True
+        # STATE 坏条目防御（code-review item 35ff39139572，对齐 promotion.py
+        # 8bddd0b8889d / family.py 48e4948b4a9c 范式）：read_one 返回非 dict
+        # 真值脏条目（or {} 只兜 None）时 .get 抛 AttributeError，使「复查读取
+        # 失败按 frozen 同款保守放弃」的守卫契约失效。非 dict 即冻结态未知，
+        # 按读取失败同口径复用调用方文案 WARNING 后保守返回 True（放弃写）。
+        if not isinstance(entry, dict):
+            self._pm.logger.warning(
+                "pm_engine",
+                recheck_failed_warning.replace(
+                    "{exc}", f"STATE 条目非 dict（脏值，{type(entry).__name__}）"
+                ),
+            )
+            return True
         if not entry.get(FROZEN_FIELD):
             return False
         self._pm.logger.warning("pm_engine", frozen_warning)
@@ -443,6 +456,20 @@ class RRollbackMixin:
                 f"照常执行: {type(post_exc).__name__}: {post_exc}",
             )
             return True
+        # STATE 坏条目防御（code-review item 35ff39139572，对齐 promotion.py
+        # 8bddd0b8889d / family.py 48e4948b4a9c 范式）：read_one 返回非 dict
+        # 真值脏条目（or {} 只兜 None）时 .get 抛 AttributeError，会落入外层
+        # except 被记成泛化「State rollback failed」并使重派入队被跳过。非 dict
+        # 即冻结态未知，按上方读取异常同口径（复核未完成：复位写已生效、重派
+        # 入队照常执行）WARNING 留痕后返回 True。
+        if not isinstance(post, dict):
+            self._pm.logger.warning(
+                "pm_engine",
+                f"Rollback post-write recheck incomplete for '{spec_name}' "
+                f"({agent_type}): STATE 条目非 dict（脏值，{type(post).__name__}）"
+                "——复位写已生效，冻结复核未完成，重派入队照常执行",
+            )
+            return True
         if not post.get(FROZEN_FIELD):
             return True
         if post.get("error") is None:
@@ -499,6 +526,20 @@ class RRollbackMixin:
                     "pm_engine",
                     f"派发失败回滚：spec='{spec_name}' 条目缺失/读取为空 "
                     f"agent_type={agent_type!r}（跳过回滚，仅留痕）",
+                )
+                return
+            # STATE 坏条目防御（code-review item 35ff39139572，对齐 promotion.py
+            # 0cb888949edb / family.py 48e4948b4a9c 范式）：read_one 返回非 dict
+            # 真值脏条目时 .get 抛 AttributeError，直接落入外层 except 被记成
+            # 泛化「State rollback failed」，预算豁免、状态复位、重派入队整段
+            # 中止——正是本方法各独立守卫要防住的形态。非 dict 按「条目缺失」
+            # 口径 WARNING 留痕后返回，复位未执行，待 full_scan recovery 兜底。
+            if not isinstance(spec_entry, dict):
+                self._pm.logger.warning(
+                    "pm_engine",
+                    f"派发失败回滚：spec='{spec_name}' STATE 条目非 dict（脏值，"
+                    f"{type(spec_entry).__name__}），无法判态——跳过回滚，复位"
+                    f"未执行，仅留痕待 full_scan recovery 兜底",
                 )
                 return
             status = spec_entry.get("status")

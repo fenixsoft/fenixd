@@ -53,6 +53,15 @@ _VIEWER_PROXY_TIMEOUT_SECONDS = 10.0
 # 故在入口对拼接结果（base_path + path_suffix + 查询串）统一校验，两条路径
 # 防线对齐。
 _VIEWER_TARGET_FORBIDDEN_RE = re.compile(r"[\x00-\x20\x7f]")
+# viewer 白名单透传头名（两条转发路径共用；HTTP 转发取前三个，WS 握手另含
+# 其余及 Sec-WebSocket-* 前缀）。头 value 的 CR/LF/NUL 拒绝面（code-review
+# 3726ca42f994）：http.server 对 obs-fold（续行）头保留内嵌 CRLF，白名单头值
+# 直接拼进上游请求（http.client putheader 与 WS 原始字节自拼请求行均放行）
+# 可注入额外头行击穿「剥离凭证头、白名单透传」安全决策，故转发前统一 400。
+_VIEWER_FORWARDED_EXACT_HEADERS = frozenset(
+    ("accept", "accept-language", "referer", "upgrade", "connection", "origin")
+)
+_VIEWER_HEADER_VALUE_FORBIDDEN_RE = re.compile(r"[\r\n\x00]")
 
 
 class H19PlaygroupRoutesMixin:
@@ -79,6 +88,16 @@ class H19PlaygroupRoutesMixin:
             or not re.fullmatch(PLAYGROUP_ENDPOINT_RE, endpoint)
             or endpoint in (".", "..")
         ):
+            self._error(400, "invalid playgroup endpoint")
+            return
+        # resolve 归属校验（与 help_routes._api_help_doc 同构的第二道防线，
+        # 兑现模块头「charset 白名单 + resolve 归属校验双防线」承诺）：
+        # 解析后目标文件必须仍位于 logs 目录内
+        logs_dir = (
+            playgroup_data._resolve_playgroup_home(None) / "logs"
+        ).resolve()
+        target = (logs_dir / f"{endpoint}.jsonl").resolve()
+        if not target.is_relative_to(logs_dir):
             self._error(400, "invalid playgroup endpoint")
             return
         summary = playgroup_data.get_playgroup_summary()
@@ -142,6 +161,16 @@ class H19PlaygroupRoutesMixin:
             self._drain_remaining_request_body()
             self._error(405, "Method Not Allowed")
             return
+        # 头值控制字符拒绝面（code-review 3726ca42f994）：仅校验待透传的白名单
+        # 头名，命中 CR/LF/NUL（obs-fold 内嵌 CRLF）即 400，两条转发路径统一
+        for name, value in self.headers.items():
+            lowered = name.lower()
+            if (
+                lowered in _VIEWER_FORWARDED_EXACT_HEADERS
+                or lowered.startswith("sec-websocket-")
+            ) and _VIEWER_HEADER_VALUE_FORBIDDEN_RE.search(value or ""):
+                self._error(400, "invalid playgroup viewer header")
+                return
         upgrade = (self.headers.get("Upgrade") or "").strip().lower()
         if "websocket" in upgrade:
             self._proxy_viewer_websocket(target, target_path)

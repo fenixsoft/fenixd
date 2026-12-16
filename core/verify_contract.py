@@ -3228,7 +3228,10 @@ def rewrite_scenarios_origin(scenarios_path: Path, base_url: str, logger=None) -
         raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return 0
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
+        # RecursionError 并入解析失败口径（code-review item b3a83f4bd137）：
+        # 深嵌套 JSON 触发 json.loads RecursionError（RuntimeError 系、非
+        # JSONDecodeError 子类），须与损坏文件同口径降级返 0 而非上穿调用链。
         # 文件在但解析失败 ≠ 「本无需改写」（code-review item 9f64a2a702bc）：
         # 与缺失/非场景数组同返 0 会让冻结场景集静默携带 planner 原地址且
         # 不可观测，与本模块「解析失败大声告警」哲学不符——记 WARNING 留痕

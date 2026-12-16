@@ -55,9 +55,9 @@ _RUN_SUFFIX = ".run.jsonl"
 # run_id 保留前缀：dashboard 的 run 读路径据此把 run_id 解析到轮次目录
 ROUND_RUN_PREFIX = "iv-"
 
-# run_id 白名单（与 core.dashboard.data.runs._RUN_ID_RE 同字符集）
-_RUN_ID_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# 轮次 run_id 白名单（本文件解析唯一入口）：iv-<spec>-<round> 全串字符集与
+# 读侧 core.dashboard.data.runs._RUN_ID_RE（^[A-Za-z0-9._-]+\Z）一致
 _ROUND_RUN_ID_RE = re.compile(r"^iv-(?P<spec>[A-Za-z0-9][A-Za-z0-9._-]*)-(?P<round>\d{1,9})\Z")
 
 ActivityItem = Tuple[str, str]

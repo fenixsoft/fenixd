@@ -114,12 +114,18 @@ const ArbiterPanel = forwardRef<SettingsSectionHandle, ArbiterPanelProps>(
     }
   }, [project]);
   useEffect(() => {
+    if (!project) return;
+    // 项目切换先复位状态卡再拉新数据：面板实例跨项目复用（index 未按 project
+    // 加 key），不清空会在新项目响应返回前短暂错显上一项目的处置台账/队列
+    // 深度（与 ChainPanel / QualityPanel 切项目先复位口径对齐，code-review item
+    // 9ceb57b4e28e）
+    setStatus(null);
     let alive = true;
     void loadStatus(() => !alive);
     return () => {
       alive = false;
     };
-  }, [loadStatus]);
+  }, [loadStatus, project]);
 
   const ledger = status?.ledger;
 

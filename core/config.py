@@ -3325,13 +3325,15 @@ class ConfigLoader:
 
         # add-alert-self-heal-marking 3.2：告警自愈安静窗口（分钟）——瞬态
         # 告警签名安静多久后标「已自愈」。缺省 1440（design D4：盖过跨日
-        # 同刻复发节律）。归一收敛 _normalize_int_value（code-review
+        # 同刻复发节律）。归一收敛 _normalized_int_reader（code-review
         # b9649029122c）：数字字符串回缺省，
-        # bool / 负数 / 零 / 非 int / 非整值浮点回缺省，整值浮点仍按整数接受。
-        self_heal_quiet_minutes = cls._normalize_int_value(
-            admin.get("self_heal_quiet_minutes"),
+        # bool / 负数 / 零 / 非 int / 非整值浮点回缺省，整值浮点仍按整数接受；
+        # 非法回退经 _warn_reader_once 留痕一次（code-review item
+        # b6ac2312f67e，对齐同文件「回退必告警」纪律，显式 null 豁免）。
+        self_heal_quiet_minutes = cls._normalized_int_reader(
+            admin,
+            "self_heal_quiet_minutes",
             DEFAULT_SELF_HEAL_QUIET_MINUTES,
-            positive=True,
         )
 
         # interrupt-recovery-preserve D1：显式提供的 shutdown_drain_seconds
@@ -3973,11 +3975,27 @@ class ConfigLoader:
         # 与 _validate 的 self_evolution 段 ERROR 护栏同口径，整段非 dict 时
         # ERROR 告警并按空段降级，对齐同族读取器（get_self_review_config 等）。
         section = cls._segment_or_empty(config, "self_evolution")
-        # auto_accept：必须为布尔，显式 True 才生效
+        # auto_accept：必须为布尔，显式 True 才生效；非 bool 回退缺省并留痕
+        # 一次（code-review item b6ac2312f67e，仿 admin.enabled 的「回退必
+        # 告警」范式；显式 null 与未提交同义，豁免告警）。
         auto_accept = section.get("auto_accept", SELF_EVOLUTION_AUTO_ACCEPT_DEFAULT)
         if not isinstance(auto_accept, bool):
+            if auto_accept is not None:
+                cls._warn_reader_once(
+                    "self_evolution.auto_accept",
+                    auto_accept,
+                    _logger.warning,
+                    "self_evolution.auto_accept 非法值 %r（非 bool），"
+                    "回退缺省 %s",
+                    auto_accept,
+                    SELF_EVOLUTION_AUTO_ACCEPT_DEFAULT,
+                )
             auto_accept = SELF_EVOLUTION_AUTO_ACCEPT_DEFAULT
-        # max_items_per_run：正整数（严格 int，bool/float/字符串均非法），上界 200
+        # max_items_per_run：正整数（严格 int，bool/float/字符串均非法），上界 200。
+        # 不迁 _normalized_int_reader（其整值浮点按整数接受，与本键严格 int 口径
+        # 分叉），保留既有判定并补非法回退留痕一次（code-review item
+        # b6ac2312f67e，对齐本文件「回退必告警」纪律；显式 null 与未提交同义
+        # 豁免告警）。
         max_items = section.get("max_items_per_run", SELF_EVOLUTION_MAX_ITEMS_DEFAULT)
         if (
             isinstance(max_items, bool)
@@ -3985,6 +4003,17 @@ class ConfigLoader:
             or max_items < 1
             or max_items > SELF_EVOLUTION_MAX_ITEMS_UPPER
         ):
+            if max_items is not None:
+                cls._warn_reader_once(
+                    "self_evolution.max_items_per_run",
+                    max_items,
+                    _logger.warning,
+                    "self_evolution.max_items_per_run 非法值 %r"
+                    "（应为 1..%s 整数），回退缺省 %s",
+                    max_items,
+                    SELF_EVOLUTION_MAX_ITEMS_UPPER,
+                    SELF_EVOLUTION_MAX_ITEMS_DEFAULT,
+                )
             max_items = SELF_EVOLUTION_MAX_ITEMS_DEFAULT
         # spec_run_at：None 或 HH:mm
         spec_run_at = section.get("spec_run_at")

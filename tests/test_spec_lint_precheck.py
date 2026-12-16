@@ -239,7 +239,9 @@ class TestValidDraftNoFalsePositive(_FixtureTest):
         items = draft_lint_items(self.pr / "spec" / "changes" / "demo", self.pr)
         self.assertEqual(
             [label for label, _fn in items],
-            ["Deliverables 声明", "tasks.md 可解析性", "中文标题",
+            # 标签单源在 evolution.draft_lint_items；add-locale-driven-artifacts-and-titles
+            # 任务 5.1-5.4 已把第三项由「中文标题」更名为「SPEC 标题」（晋升同源）
+            ["Deliverables 声明", "tasks.md 可解析性", "SPEC 标题",
              "docs-impact", "integration_verify 声明"],
         )
         # 每项可调用零违规执行（合法夹具）

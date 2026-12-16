@@ -20,6 +20,7 @@ Content-Length 实值，不走 ``_json``——原始字节流非 JSON）。四�
 
 from __future__ import annotations
 
+import errno
 import logging
 import urllib.parse
 from pathlib import Path
@@ -121,6 +122,11 @@ class H15ProjectFilesRoutesMixin:
         文件内容：``{content, lines, bytes, truncated, binary}``。目录 →
         400（目录不经内容通道）；不存在/非文件 → 404；gitignored 文件按
         磁盘实况 containment 后照常服务（与 GitHub「工作树实况」语义一致）。
+        is_file() 通过后读取遇 ENOENT/ENOTDIR（检查与读取之间被删的竞态）
+        仍按 404；其余 OSError（权限/IO 故障）→ 500 泛化文案，详情仅
+        logger.warning 留痕（对齐 help_routes._api_help_doc /
+        settings_routes._api_prompts_get 既有口径，code-review
+        item e51a15d37471）。
         """
         target = self._project_files_target(query, "项目文件内容")
         if target is None:
@@ -134,14 +140,25 @@ class H15ProjectFilesRoutesMixin:
         # OSError）。
         is_dir = is_file = False
         content = None
+        read_failed = False
         try:
             is_dir = abs_path.is_dir()
             is_file = not is_dir and abs_path.is_file()
             if is_file:
                 content = file_content(abs_path)
-        except OSError:
-            # containment 通过后的读取竞态（并发删除等）：不外泄路径细节
-            is_dir, is_file, content = False, False, None
+        except OSError as exc:
+            # code-review item e51a15d37471：is_file() 通过后的 OSError 多为
+            # 权限/IO 故障，仅 ENOENT/ENOTDIR（检查与读取之间被删的竞态）
+            # 按 404；其余转可读 500，响应体不带 errno/绝对路径（对齐
+            # help_routes._api_help_doc / settings_routes._api_prompts_get）。
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                is_dir, is_file, content = False, False, None
+            else:
+                logger.warning("项目文件读取失败（%s）: %s", _relpath, exc)
+                read_failed = True
+        if read_failed:
+            self._error(500, "file content read failed")
+            return
         if is_dir:
             self._error(400, "path is a directory")
             return

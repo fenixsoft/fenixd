@@ -1446,11 +1446,26 @@ def _text_turn_ratio_outlier(ctx_row: Optional[dict]) -> Optional[Dict[str, Any]
     t = ctx_row.get("text_turns")
     if not (_numeric_dim(n) and _numeric_dim(t)) or n <= 0:
         return None
-    if n > MIDFLIGHT_TEXT_TURNS_MIN_TURNS and (t / n) > MIDFLIGHT_TEXT_TURNS_RATIO_THRESHOLD:
+    # 脏值防护（JSON Infinity 往返 + 超大整数字面量）：非有限 float 跳过该维
+    # （int(t)/int(n) 会抛 OverflowError）；超大 int 的 float 除法亦可能
+    # OverflowError——兜 None 跳过，不让单条脏行降级整节初筛。
+    if isinstance(t, float) and not math.isfinite(t):
+        return None
+    if isinstance(n, float) and not math.isfinite(n):
+        return None
+    try:
+        ratio = t / n
+    except OverflowError:
+        return None
+    if (
+        n > MIDFLIGHT_TEXT_TURNS_MIN_TURNS
+        and math.isfinite(ratio)
+        and ratio > MIDFLIGHT_TEXT_TURNS_RATIO_THRESHOLD
+    ):
         return {
             # value 承载占比（0-1），计数形态由渲染侧以 text_turn_count/
             # turns_count 呈现；median 承载占比阈值（kind=纯文本轮占比阈值）。
-            "value": t / n,
+            "value": ratio,
             "median": MIDFLIGHT_TEXT_TURNS_RATIO_THRESHOLD,
             "baseline_kind": "text_turn_ratio",
             "text_turn_count": int(t),

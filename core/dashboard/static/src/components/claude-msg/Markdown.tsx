@@ -14,12 +14,10 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-
 import { useThemeScheme } from '@/utils/themeHooks';
 import { normalizeInlineCodeFences } from './chatFormatting';
 import { ALLOWED_PROTOCOLS, isPageAnchor } from '../markdown-shared';
+import { CodeHighlighter as SyntaxHighlighter, codeHighlightStyle } from '../prismLight';
 
 type MarkdownProps = {
   children: React.ReactNode;
@@ -195,7 +193,7 @@ const CodeBlock = ({ node: _node, className, children, forceBlock, ...props }: C
 
       <SyntaxHighlighter
         language={language}
-        style={scheme === 'dark' ? oneDark : oneLight}
+        style={codeHighlightStyle(scheme)}
         customStyle={{
           margin: 0,
           borderRadius: 0,
@@ -343,6 +341,16 @@ export function Markdown({ children, className, breaks = false }: MarkdownProps)
               className="text-blue-600 hover:underline"
               onClick={(e) => e.preventDefault()}
             >
+              {linkChildren}
+            </a>
+          );
+        }
+
+        // SPA 路由链接（#/）：保持原生同页 hash 跳转，不带 target="_blank"，
+        // 对齐 markdown-shared SafeLink 的 #/ 分支口径（code-review item 16ca8ab5548b）
+        if (href.startsWith('#/')) {
+          return (
+            <a href={href} className="text-blue-600 hover:underline">
               {linkChildren}
             </a>
           );
