@@ -956,7 +956,7 @@ def _read_resynthesis_directive(pipeline, spec_name: str) -> dict:
             return {}
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+    except (OSError, json.JSONDecodeError, TypeError, ValueError, RecursionError):
         return {}
 
 
@@ -1081,7 +1081,7 @@ def _parse_resynthesis_counts(
     for field in ("resynthesis_attempts", "rejection_round"):
         try:
             values.append(int(prior.get(field) or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             values.append(0)
             pipeline._context.logger.warning(
                 "pm_engine",
@@ -1668,7 +1668,7 @@ def _handle_scenario_requeue(pipeline, spec_name: str, report: dict, dedup: dict
     try:
         total = int(counts.get("total") or 0)
         requeue = int(counts.get("requeue") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         total = 0
         requeue = 0
     # env 证据门并入的回炉 id（evo-env-attribution-evidence-gate 2.1）与
@@ -1764,7 +1764,7 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
     prev_raw = entry.get("_judge_token_baseline")
     try:
         prev = json.loads(prev_raw) if prev_raw else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         # fix-deferred-findings 健壮性：坏 baseline 不再静默 fallback——
         # 保留 fallback 行为（prev=None，差量按当前累计全额记账），补告警。
         pipeline._context.logger.warning(
@@ -1788,11 +1788,11 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
     if cur:
         try:
             prev_input = int((prev or {}).get("input", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             prev_input = 0
         try:
             prev_output = int((prev or {}).get("output", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             prev_output = 0
         delta = {
             "input": max(0, cur["input"] - prev_input),
