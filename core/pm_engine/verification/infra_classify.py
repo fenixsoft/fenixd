@@ -745,7 +745,7 @@ def _read_fail_history(pipeline, spec_name: str) -> list:
         if not isinstance(loaded, list):
             return []
         return [r for r in loaded if isinstance(r, dict)]
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+    except (OSError, json.JSONDecodeError, TypeError, ValueError, RecursionError):
         return []
 
 
@@ -809,7 +809,7 @@ def _append_fail_history(
     # 999a448d0fb8）：docstring 承诺的静默降级不限于 OSError——TypeError/
     # ValueError（如 failed_scenarios 非可迭代形态、路径成分异常）同样只
     # warning 留痕，不炸穿无兜底的调用方（bug-found 采纳/裁决证据拒收）。
-    except (OSError, TypeError, ValueError) as e:
+    except (OSError, TypeError, ValueError, RecursionError) as e:
         pipeline._context.logger.warning(
             "pm_engine",
             f"fail_history 写回失败 '{spec_name}'（静默降级）: {e}",
@@ -960,7 +960,7 @@ def _read_fail_rounds(entry: dict) -> int:
         return 0
     try:
         return int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
