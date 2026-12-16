@@ -124,7 +124,7 @@ def _summary_count(pipeline, spec_name: str, summary: dict, field: str) -> int:
     """
     try:
         return int(summary.get(field, 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         pipeline._context.logger.warning(
             "pm_engine",
             f"'{spec_name}' report summary.{field} 字段脏值（非数字），"
@@ -1143,7 +1143,7 @@ def _update_warning_streaks(pipeline, spec_name: str) -> list:
     if streaks_path.exists():
         try:
             loaded = json.loads(streaks_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, ValueError):
+        except (json.JSONDecodeError, OSError, ValueError, RecursionError):
             # 仅整个文件不可解析才整体置空：JSONDecodeError/OSError，另含
             # UnicodeDecodeError（read_text 撞上非 UTF-8 损坏字节所抛；
             # 其为 ValueError 子类、非 OSError，code-review item
@@ -1191,7 +1191,7 @@ def _update_warning_streaks(pipeline, spec_name: str) -> list:
     if recheck_path.exists():
         try:
             recheck_data = json.loads(recheck_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, ValueError):
+        except (json.JSONDecodeError, OSError, ValueError, RecursionError):
             # UnicodeDecodeError 非 OSError 子类，一并收口（item 80c0f15da543）
             recheck_data = None
         if isinstance(recheck_data, list):
@@ -1376,7 +1376,7 @@ def _warning_stale_triage_alert(pipeline, spec_name: str, scenario_ids: list) ->
                     # 不可哈希脏元素会让 dict.fromkeys 抛 TypeError，穿出
                     # 下方 except OSError 兜底致整条 triage 升级通道被跳过
                     existing = [sid for sid in data if isinstance(sid, str)]
-            except (json.JSONDecodeError, OSError, ValueError):
+            except (json.JSONDecodeError, OSError, ValueError, RecursionError):
                 # UnicodeDecodeError 非 OSError 子类，一并收口（item
                 # fc51c35a9f83，与上方 already_recheck 回读同口径）
                 existing = []
@@ -1421,7 +1421,7 @@ def _read_scenario_reroute_stoploss(pipeline, spec_name: str) -> dict | None:
         if not isinstance(failed_ids, list) or not failed_ids:
             return None
         failed_ids = [str(s) for s in failed_ids]
-    except (json.JSONDecodeError, OSError, TypeError, ValueError):
+    except (json.JSONDecodeError, OSError, TypeError, ValueError, RecursionError):
         return None
     return {"round": round_, "failed_ids": failed_ids}
 
@@ -1589,7 +1589,7 @@ def maybe_emit_verify_repeat_failure(
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 prev = loaded
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         prev = None
     if isinstance(prev, dict) and prev.get("fingerprint") == fingerprint:
         # [fenix-ignore:67ca9dc70a66] parse_ts 内核对 naive 串已按本地时区附 tzinfo（恒返回 aware 或 None），prev_ts 非 None 即 aware，与 aware now 相减不抛 TypeError
@@ -2337,7 +2337,7 @@ def _judge_bugs_declare_env(pipeline, spec_name: str) -> bool:
         data = json.loads(primary.read_text(encoding="utf-8"))
     # UnicodeDecodeError（非 UTF-8 字节）与 JSON 语法错同属内容损坏：
     # fail-closed 按「无法采信」返回 False（与 report_gate 读取点口径对齐）。
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
         return False
     if not isinstance(data, dict):
         return False
