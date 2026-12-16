@@ -684,7 +684,8 @@ class AssertionRunner:
         threshold_raw = a.get("threshold", 0.2)
         try:
             threshold = float(threshold_raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError：超长整数字面量 float(10**400)，JSON 合法值。
             threshold = None
         if threshold is None or not 0 < threshold < 1:
             # 非法 threshold 确定性失败而非静默透传（与 _assert_z_index_order
@@ -2020,7 +2021,7 @@ class AssertionRunner:
             }
         try:
             tolerance = float(tolerance_raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             # 非数值容差按确定性失败上报而非静默回退默认 2.0：配置错误被
             # 吞掉后断言按非本意阈值裁决，与上方非法 axis、z_index_order
             # 非法 operator 的确定性失败口径一致，给出可定位提示。
