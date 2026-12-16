@@ -67,7 +67,12 @@ def safe_component(name: str) -> str:
     stripped = str(name).strip()
     if not stripped or not stripped.strip("."):
         return "_"
-    cleaned = re.sub(r"[\\/\x00-\x1f\x7f]", "_", stripped)
+    # Win32 路径解析会丢弃成分尾部的点与空格（如 "foo.b.." 实际解析为
+    # "foo.b"），先剥除尾部点/空格，避免读写两侧定位到不一致的目录名
+    # （code-review item 34a189b9175e）。
+    cleaned = re.sub(r"[\\/\x00-\x1f\x7f]", "_", stripped).rstrip(". ")
+    if not cleaned:
+        return "_"
     encoded = cleaned.encode("utf-8", errors="ignore")
     suffix = ""
     if len(encoded) > _MAX_COMPONENT_BYTES:
