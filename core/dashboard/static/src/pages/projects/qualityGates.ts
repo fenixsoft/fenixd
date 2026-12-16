@@ -90,9 +90,11 @@ export function renderGateI18n(node: GateI18nNode | null | undefined, fmt: GateM
   // 只验 detail_i18n 外壳，join 元素 / params 值等子节点须在此逐层复检——既非
   // {key} 也非 {join} 形态的畸形节点返回空串跳过，不让异常载荷穿透到 fmt 使渲染中断
   if (!isGateI18nStructure(node)) return '';
-  // join 分发与结构校验同口径：join 须为数组，否则按 key 节点处理
-  // （防 {join:'x', key:'a'} 错位路由到数组方法崩溃）
-  if ('join' in node && Array.isArray(node.join)) {
+  // join 分发保持单条件 'join' in node（复合条件会破坏 TS 联合类型收窄）；
+  // join 非数组的畸形形态直接空串跳过（{join:'x', key:'a'} 已被上方结构复检拒绝，
+  // 此处双保险防数组方法误调崩溃）
+  if ('join' in node) {
+    if (!Array.isArray(node.join)) return '';
     const sepId = node.sep === 'enum' ? 'common.sep.enum' : 'common.sep.comma';
     const sep = fmt(sepId);
     return node.join.map((p) => renderGateI18n(p, fmt)).filter((s) => s !== '').join(sep);
