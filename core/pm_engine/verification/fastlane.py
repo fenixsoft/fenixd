@@ -254,7 +254,7 @@ def has_dispute_signal(pipeline, spec_name: str) -> tuple:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             # 不可读 fail-open（按无争议），留痕于 evidence（不可读≠缺失）
             unreadable.append(path)
             continue
@@ -717,7 +717,7 @@ def subset_reverify(pipeline, spec_name: str, subset_ids: list) -> dict:
     # 路径，不新增异常上抛）。
     try:
         _blocked_env = int(summary.get("blocked_env", 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return {
             "ok": False,
             "report": None,
@@ -1172,7 +1172,7 @@ def dispatch_minor_defect_fastlane(pipeline, spec_name: str, decision: dict) -> 
         )
     try:
         streak = int(entry.get(FASTLANE_STREAK_FIELD, 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         streak = 0
     if streak >= FASTLANE_MAX_CONSECUTIVE_FAILURES:
         outcome = {
@@ -1826,7 +1826,7 @@ def load_judge_bugs(pipeline, spec_name) -> list:
         return []
     try:
         data = json.loads(primary.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
         return []
     if not isinstance(data, dict):
         return []
@@ -2182,7 +2182,7 @@ def dispatch_pre_freeze_fastlane(pipeline, spec_name) -> dict:
         )
     try:
         streak = int(entry.get(FASTLANE_STREAK_FIELD, 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         streak = 0
     if streak >= FASTLANE_MAX_CONSECUTIVE_FAILURES:
         reason = (
