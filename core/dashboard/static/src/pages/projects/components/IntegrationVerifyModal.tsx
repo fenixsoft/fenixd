@@ -287,17 +287,17 @@ function VncEntry({
         flexWrap: 'wrap',
       }}
     >
+      {/* 仅 frozen===true 可达（上方 !frozen 分支已提前返回，code-review
+          item b5997d4ddee4）：点色/文案直接写冻结臂字面值，无实况分支 */}
       <span style={{
         display: 'inline-block', width: 6, height: 6, borderRadius: 999,
-        background: frozen ? 'var(--fenix-ov-text-tertiary, #81858c)' : '#ec1313',
+        background: 'var(--fenix-ov-text-tertiary, #81858c)',
       }} />
       <span className="tnum" style={{ fontSize: 12, color: 'inherit' }}>
         {liveTitle}
       </span>
       <span style={{ flex: 1, minWidth: 160, fontSize: 11, color: 'var(--fenix-ov-text-tertiary, #81858c)' }}>
-        {frozen
-          ? intl.formatMessage({ id: 'projects.iv.vnc.frozen' })
-          : intl.formatMessage({ id: 'projects.iv.vnc.liveHint' })}
+        {intl.formatMessage({ id: 'projects.iv.vnc.frozen' })}
       </span>
       <Button size="small" onClick={openWindow}>
         {frozen

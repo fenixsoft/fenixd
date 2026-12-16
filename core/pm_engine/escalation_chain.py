@@ -1803,7 +1803,11 @@ class EscalationChain:
                         continue
                     try:
                         entry = json.loads(line)
-                    except json.JSONDecodeError:
+                    # RecursionError：深嵌套（数千层）合法字节序列使 json.loads
+                    # 递归越栈，口径对齐本文件 load_chain_state 读侧（item
+                    # 2393ddc374d4）——穿透会中断收尾，违背上方 docstring
+                    # 「读失败/损坏 → False（宁多计不漏计）」契约。
+                    except (json.JSONDecodeError, RecursionError):
                         continue
                     if not isinstance(entry, dict):
                         continue

@@ -852,6 +852,17 @@ class PMEngine:
             )
             return
         entry = self.state_machine.read_one(spec_name) or {}
+        # 非 dict 坏条目守卫（code-review item 5510ad69817a）：本读取在任何 try
+        # 之外，非 dict 真值的 entry.get 抛 AttributeError 直接穿透 handle_event
+        # （与 _frozen_state item 75949b9f8ab5 同一逃逸面）。状态不可判 → WARNING
+        # 后跳过本次评审派发（不写 STATE，保守语义）。
+        if not isinstance(entry, dict):
+            self.logger.warning(
+                "pm_engine",
+                f"Skipping review dispatch for '{spec_name}': STATE entry not a "
+                f"dict (corrupt entry, status unjudgeable)",
+            )
+            return
         reviewer_run = entry.get("reviewer_run")
         if reviewer_run:
             try:
@@ -958,6 +969,19 @@ class PMEngine:
             # 退避期内静默跳过（不写 STATE，避免「写 error → 触发 spec_ready 事件」
             # 的自触发热循环）；退避到期后由排定的定时器 / 周期扫描重试。
             spec = self.state_machine.read_one(spec_name) or {}
+            # 非 dict 坏条目守卫（code-review item 5510ad69817a）：STATE 解析异常
+            # 产出的非 dict 真值过不了 `or {}` 归一，下方 _dispatch_backoffed /
+            # start_after_pending / spec.get 裸消费会抛 AttributeError——本方法位于
+            # 无 except 的 try/finally 内，异常会穿透 handle_event 中断当轮派发
+            # （与 _frozen_state item 75949b9f8ab5 同一逃逸面）。状态不可判 →
+            # WARNING 后按「不派发」保守跳过，单点落位覆盖全部下游消费。
+            if not isinstance(spec, dict):
+                self.logger.warning(
+                    "pm_engine",
+                    f"Skipping dispatch for '{spec_name}': STATE entry not a dict "
+                    f"(corrupt entry, status unjudgeable)",
+                )
+                return
             # frozen 复核（alert-noise-governance 2.2）：冻结 spec 不进派发——
             # daemon 重启后 _diff_specs 空快照会把 frozen=True 的 ready spec
             # 整批回放 spec_ready，缺本守卫即重放「派发→闸门拦截→冻结」并每
@@ -3551,6 +3575,17 @@ class PMEngine:
         if result is None:
             # 两者皆缺失 → fail-closed 分支（D2 规则 3）
             spec_entry = self.state_machine.read_one(spec_name) or {}
+            # 非 dict 坏条目守卫（code-review item 5510ad69817a）：implementer_run
+            # 读取沿 _on_spec_verified 的无 except try/finally 穿透（与 _frozen_state
+            # item 75949b9f8ab5 同一逃逸面）。状态不可判 → WARNING 后按缺失条目
+            # 同款 legacy 放行口径返回 None（`or {}` 对缺失条目的既有语义）。
+            if not isinstance(spec_entry, dict):
+                self.logger.warning(
+                    "pm_engine",
+                    f"Task completion gate '{spec_name}': STATE entry not a dict "
+                    f"(corrupt entry, status unjudgeable) — pass through",
+                )
+                return None
             if not spec_entry.get("implementer_run"):
                 # legacy / 手工 spec：无 run 记录 → 放行（现状不变）
                 return None
@@ -4587,6 +4622,18 @@ class PMEngine:
             spec = self.state_machine.read_one(spec_name)
             if not spec:
                 self.logger.warning("pm_engine", f"Cannot push '{spec_name}': SPEC not found")
+                return False
+            # 非 dict 坏条目守卫（code-review item 5510ad69817a）：status 读取在
+            # _push_lock 临界区内裸消费，非 dict 真值的 spec.get 抛 AttributeError
+            # 会穿透 _auto_approve / _on_spec_done 收口链（与 _frozen_state item
+            # 75949b9f8ab5 同一逃逸面）。状态不可判 → WARNING 后按「不可推送」
+            # 保守返回 False（与 SPEC not found 分支同口径）。
+            if not isinstance(spec, dict):
+                self.logger.warning(
+                    "pm_engine",
+                    f"Cannot push '{spec_name}': STATE entry not a dict "
+                    f"(corrupt entry, status unjudgeable)",
+                )
                 return False
             status = spec.get("status", "")
             if status == "pushed":

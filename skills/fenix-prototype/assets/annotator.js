@@ -81,7 +81,7 @@
     "列表加载超时（8 秒无响应）。": "Loading the list timed out (no response in 8 s).",
     "列表加载超时（8 秒无响应），请稍后重试。": "Loading the list timed out (no response in 8 s); try again later.",
     "无法加载已提交批注（服务器不可达）。": "Could not load submitted feedback (server unreachable).",
-    "编辑批注：改完点「更新批注」。": "Editing: change the text and click \"Update feedback\.",
+    "编辑批注：改完点「更新批注」。": "Editing: change the text and click \"Update feedback\".",
     "删除这条批注？删除后不可恢复。": "Delete this feedback item? This cannot be undone.",
     "已删除批注。": "Feedback deleted.", "删除超时（8 秒无响应），请重试。": "Delete timed out (no response in 8 s); try again.",
     "该批注已不存在（可能已被删除），列表已刷新。": "This item no longer exists (it may have been deleted); the list was refreshed.",
