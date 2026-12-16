@@ -1556,6 +1556,11 @@ def set_item_status(project_root, item_id: str, status: str, spec_name: Optional
             result.update({"ok": True, "item_id": item_id, "status": status, "error": None, "idempotent": True})
             return False
         rec["status"] = status
+        # 终态/重开即清挂起标记（与 mark_resolved / _mark_in_spec /
+        # resolve_snapshot 同口径）：ignored 条目不得残留挂起展示标记，
+        # 重开为 open 时也清理历史残留，防台账展示面口径分叉
+        rec.pop(SEVERITY_DEFERRED_FIELD, None)
+        rec.pop(SEVERITY_DEFERRED_SINCE_FIELD, None)
         if status == "open" and spec_name is None:
             # 清除归属：重开为 open 且调用方未显式指定归属时清空旧
             # spec_name——重开即视为归属失效，不只 in_spec→open 直转，
@@ -3072,6 +3077,11 @@ def mark_ignored(
             rec["ignored_by"] = by
             rec["ignored_reason"] = reason_map.get(iid, "")
             rec["ignored_at"] = now
+            # 终态即清挂起标记（与 mark_resolved / _mark_in_spec /
+            # resolve_snapshot 同口径）：ignored 条目不得残留
+            # severity_deferred 挂起展示标记，防台账展示面口径分叉
+            rec.pop(SEVERITY_DEFERRED_FIELD, None)
+            rec.pop(SEVERITY_DEFERRED_SINCE_FIELD, None)
             hit += 1
         return bool(hit)
 
