@@ -464,9 +464,10 @@ function buildHelpComponents(
           return <MermaidBlock code={codeStr} />;
         }
       }
-      // 普通代码块委托共享层 pre（#f6f8fa 底 / 深档常量、12px 16px、13/1.6）——以 JSX
-      // 元素形态调用，hooks 归属共享组件自身，不在本组件体内直接调用函数
-      return <SharedPre>{children}</SharedPre>;
+      // 普通代码块委托共享层 pre（#f6f8fa 底 / 深档常量、12px 16px、13/1.6；带 language-xxx
+      // 类名时经 PrismLight 高亮）——以 JSX 元素形态调用，hooks 归属共享组件自身；node 必须
+      // 透传：共享层据 hast code 子节点的 className 判定语言，缺 node 即回落纯文本
+      return <SharedPre node={node}>{children}</SharedPre>;
     },
     // heading 注入 GitHub slug id（页内锚点跳转目标）；字号同 markdownComponents（h1 28 阶内）
     h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine, metaMatch ? metaMatch[1] : undefined),

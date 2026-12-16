@@ -5,6 +5,8 @@ import type { Components } from 'react-markdown';
 // 深档取 theme.ts 深档常量（配色单源）：代码块 #1b1b1c 系（design.md D7）、
 // 表格网格线=发丝线深档、表头底=bg-layer-1、内联 chip 字色=链接深档。
 import { useDshPalette, useThemeScheme } from '@/utils/themeHooks';
+import { CodeHighlighter, codeHighlightStyle } from './prismLight';
+import { languageFromCodeClassName } from './markdownCodeLang';
 import {
   DSH_BG_ELEVATED_DARK,
   MARKDOWN_CODE_BLOCK_DARK,
@@ -215,8 +217,39 @@ export const markdownComponents: Components = {
     }
     return <code style={chipStyle}>{children}</code>;
   },
-  pre: ({ node: _node, children, ...props }) => {
+  // 围栏代码块高亮（2026-12-16 用户指令「文档代码块引入语言高亮」）：有 language-xxx 类名且语言
+  // 已注册时经 PrismLight 渲染（替换整个 pre——高亮器自带 <pre>，不可嵌套在 pre 内）；
+  // 无类名 / 显式纯文本 / 未知语言保持原样纯文本 pre。主题按档 oneLight / oneDark，背景与
+  // 字号沿用原 pre 口径，使高亮块与纯文本块观感连续。语言集与注册单源 prismLight.ts。
+  pre: ({ node, children, ...props }) => {
     const { preBg } = useMarkdownSurfaceTokens();
+    const scheme = useThemeScheme();
+    const codeEl = node?.children?.find((c) => c.type === 'element' && c.tagName === 'code');
+    const lang = codeEl && codeEl.type === 'element' ? languageFromCodeClassName(codeEl.properties.className) : null;
+    if (lang && codeEl && codeEl.type === 'element') {
+      const text = codeEl.children
+        .map((c) => (c.type === 'text' ? c.value : ''))
+        .join('')
+        .replace(/\n$/, '');
+      return (
+        <CodeHighlighter
+          language={lang}
+          style={codeHighlightStyle(scheme)}
+          wrapLongLines={false}
+          customStyle={{
+            margin: 0,
+            background: preBg,
+            padding: '12px 16px',
+            borderRadius: 6,
+            fontSize: 13,
+            lineHeight: 1.6,
+          }}
+          codeTagProps={{ style: { fontFamily: 'inherit', background: 'transparent' } }}
+        >
+          {text}
+        </CodeHighlighter>
+      );
+    }
     return (
       <pre
         style={{

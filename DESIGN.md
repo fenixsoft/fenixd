@@ -135,8 +135,12 @@
   细线。**行内代码 chip 字色取链接色**（`useDshPalette().link`，底 `rgba(135,131,120,.15)`
   中性双档、等宽 `CODE_CHIP_FONT`、0.9em、圆角 4）——本条是「蓝只留给链接、输入焦点、
   info 语义」条款的登记例外：行内代码与链接同属引用性片段，需要与正文的唯一强调色区分。
+  围栏代码块带 `language-xxx` 类名且语言已注册时经 PrismLight 高亮（react-syntax-highlighter
+  轻量构建，语言集与主题单源 `src/components/prismLight.ts`：oneLight / oneDark 按档，与项目
+  首页文件查看、聊天消息同源；无类名、显式纯文本或未知语言保持纯文本 pre）。
   （出处：2026-12-16 用户裁决「当前共享层代码字色挺好的，写进 DESIGN.md；H1 应当是
-  24→28」；落地 SPEC rewrite-help-docs-for-users 验收后的渲染同源修正）
+  24→28」；落地 SPEC rewrite-help-docs-for-users 验收后的渲染同源修正；同日用户指令
+  「文档代码块引入语言高亮」）
 
 ## 例外域（特别法，逐域小节）
 
