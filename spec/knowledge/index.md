@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-12-16 12:53 UTC+8
+> 最后更新：2026-12-16 16:57 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -16,7 +16,7 @@
 | 1.1 | [project-management](domains/project-management/_domain.md) | 项目的发现接入、描述信息（项目简介中英双语两键落盘、按界面语言自动切换显示）与生命周期控制（daemon 启停 systemctl 双轨/软删除）。含项目初始化骨架播种与针对 SPEC 的冻结/删除停止语义。 | 8 | 2026-12-16 12:15 |
 | 1.2 | [planning-generation](domains/planning-generation/_domain.md) | SPEC 的原生生成链路：从需求澄清到 proposal/design/tasks 成文。planner 出题阶段的产物硬门、契约情报与性能治理同属此域。 | 6 | 2026-12-05 13:12 |
 | 1.3 | [ui-prototyping](domains/ui-prototyping/_domain.md) | 界面原型确认环：SPEC 起草阶段用「真组件、假数据」的高保真原型对齐界面意图，浏览器批注迭代至批准入库。批准后以双通道契约约束后续 AI 实现与评审（原型纯视觉参照、无约束力），原型控制台 vendor DEV 警告非缺陷判读；任意 http(s) 活页 URL 的界面调试批注环（fenix-ui-debug，dashboard 反向代理同源接入）同在此域。 | 4 | 2026-12-14 18:23 |
-| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 中文标题（display name）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-05 13:12 |
+| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 展示标题（display name，双语两字段）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-16 16:57 |
 
 ### 2 执行车道（6 域 · 185 能力）
 
@@ -29,11 +29,11 @@
 | 2.5 | [code-review-lane](domains/code-review-lane/_domain.md) | 周期性代码审查车道：注册/调度（夜间静默窗跨窗顺延）、scope 两档、分片直写落盘、进度聚合与停滞看门狗。审查发现台账与质量分面（快照核销/三态分派）、发现转修复 SPEC 生成、全仓审查并发约束与 429 三层节流（缺省降档/跨 run 记忆折减/run 内记忆条款）与限流终局续跑、覆盖缺口终态降格与续审武装（批次计划声明收尾对账）、重启排水 checkpoint 旗标批边界响应与 writeoff 锚即时续审。实现期收尾 ocr 审查（异步车道 + join 门）及其配置调优。 | 20 | 2026-11-27 17:55 |
 | 2.6 | [code-fix-lane](domains/code-fix-lane/_domain.md) | 缺陷修复车道：两路激活与批循环编排、批内并行处置、波次提交前定向校验门禁（.test 对应物 esbuild+node、tsc 不承重，见 ADR-399）、批收尾回归门与失败明细映射、回归契约缺失 fail-closed 与无测试体系四探针豁免（无测试体系按合法省略结案零信号，见 ADR-397）。合并门纯标记放行与弃件留证、回归异常熔断与零失败面收口、修复批自愈重试预算分档、disabled 终态收口双面登记（告警+todo、判重与重触发窗口重置）。合回冲突定向救回、夜间静默窗投递守卫、审查发现分级修复节奏、链安全停车程序与回归提醒车道 marker 豁免口（disabled 免信号仍拦批、waived 视同 regression 段已满足放行批）同在此域。 | 30 | 2026-12-05 13:22 |
 
-### 3 运行时与守护（7 域 · 140 能力）
+### 3 运行时与守护（7 域 · 141 能力）
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化。run 产物留存与判死 run 终态产物保全捞回、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 21 | 2026-12-05 10:18 |
+| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化、agent 产物语言跟随项目 locale（提示词末尾注入段运行时决定）。run 产物留存与判死 run 终态产物保全捞回、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 22 | 2026-12-16 16:57 |
 | 3.2 | [harness-integration](domains/harness-integration/_domain.md) | 多 harness 接入：以进程边界为唯一接缝（SpawnSpec 进、归一化事件出），把「换 harness」收窄为「实现 adapter + 部署注册」。HarnessAdapter 协议与 claude 字节级平移、fenix-dsh Bundle 与 DshAdapter 事件投影、切换治理、dsh web 会话组织（分组判据/registry 写约束/归档 API 通道/会话流 append 闸）、dsh-web 重启对在飞会话 turn 的 dispose 语义与会话内自重启禁令，与 fenixd 侧会话自动卫生（确定性标题/run 终态多 attempt 全量归档）。run jsonl 以 claude stream-json 形状为唯一 canon；CLAUDE_PID watchdog 为显式豁免面。 | 9 | 2026-11-27 17:42 |
 | 3.3 | [run-resilience](domains/run-resilience/_domain.md) | 运行守护与失败韧性：超时监督与挂死判别、失败分类与错误归因降噪、失败计数与预算分档。运行清扫、重派循环治理、诚实退出收敛、状态写原子性与幂等、孤儿态探测（含纯归因停泊豁免）、纯归因停泊与恢复重派防重放、CLI 重试退避与环境阻塞止损。arbiter 车道故障分级（infra/judgment）与前置自检复位也在此域。 | 32 | 2026-11-16 23:57 |
 | 3.4 | [recovery-continuity](domains/recovery-continuity/_domain.md) | 中断恢复与续做：daemon 中断、停机与重启后的完整恢复链——现场保全、保留分支续做、存活核验、遗留处置。恢复监视告警、取消保持恢复与验证断点。 | 15 | 2026-11-17 08:43 |
@@ -52,7 +52,7 @@
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 5.1 | [dashboard-frontend](domains/dashboard-frontend/_domain.md) | 跨项目仪表盘前端。覆盖现产六页（概览/项目列表/SPEC 详情/配置/运维/帮助）与指挥中心的页面规则、全站统一标题栏与 chrome 染色、全站浅/深双主题（三档偏好缺省跟随系统、首帧防闪烁、嵌入宿主跟随、token 单源、ProLayout 主色族 scope 按档切双通道）、全站界面语言中英双语（三档语言偏好缺省跟随系统、首帧语言防闪烁、en 目录 zh spread 回退、三层消息面单源边界、后端组装标签路由层翻译与目录键登记守卫、嵌入态宿主跟随）、antd 表格与滚动纪律、行内弹层点击与行级导航隔离（portal 合成事件冒泡）、移动端卡片流编排、SPEC 状态标签（含 blocked 处置相位三态）。另有 dsh 面板桥集成（嵌入挂载/工作区行项目导航含上游断供静默分支与陈旧会话判读/右缘页签直达/设置停靠/插件宿主偏好跟随的 cordis 服务闸）、dsh web 访问面（入口账号密码登录、连接基线、设置 UI 契约、侧栏同款新会话按钮、非安全上下文剪贴板写降级）、Bento 磁贴视觉条款（12px 圆角、跨域镜像不引用）与帮助文档体系。 | 54 | 2026-12-16 12:47 |
+| 5.1 | [dashboard-frontend](domains/dashboard-frontend/_domain.md) | 跨项目仪表盘前端。覆盖现产六页（概览/项目列表/SPEC 详情/配置/运维/帮助）与指挥中心的页面规则、全站统一标题栏与 chrome 染色、全站浅/深双主题（三档偏好缺省跟随系统、首帧防闪烁、嵌入宿主跟随、token 单源、ProLayout 主色族 scope 按档切双通道）、全站界面语言中英双语（三档语言偏好缺省跟随系统、首帧语言防闪烁、en 目录 zh spread 回退、三层消息面单源边界、后端组装标签路由层翻译与目录键登记守卫、嵌入态宿主跟随）、antd 表格与滚动纪律、行内弹层点击与行级导航隔离（portal 合成事件冒泡）、移动端卡片流编排、SPEC 状态标签（含 blocked 处置相位三态）。另有 dsh 面板桥集成（嵌入挂载/工作区行项目导航含上游断供静默分支与陈旧会话判读/右缘页签直达/设置停靠/插件宿主偏好跟随的 cordis 服务闸）、dsh web 访问面（入口账号密码登录、连接基线、设置 UI 契约、侧栏同款新会话按钮、非安全上下文剪贴板写降级）、Bento 磁贴视觉条款（12px 圆角、跨域镜像不引用）与帮助文档体系。 | 54 | 2026-12-16 16:57 |
 | 5.2 | [dashboard-platform](domains/dashboard-platform/_domain.md) | 跨项目 Web 仪表盘的服务端与平台层：独立服务进程、实例生命周期（常驻承载唯一支点=unit、双轨重启协议）、增量数据管线、分块请求体解码派发。按需生成类任务与指挥中心聚合同属此域。 | 16 | 2026-12-16 12:47 |
 | 5.3 | [mobile-adaptation](domains/mobile-adaptation/_domain.md) | dashboard 前端在窄屏视口（<768px）下的适配规则：断点统一、信息密度、触控目标、渐进披露与越界布局优先。 | 8 | 2026-11-16 20:42 |
 

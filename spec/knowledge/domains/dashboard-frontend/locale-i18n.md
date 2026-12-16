@@ -1,4 +1,4 @@
-<!-- knowledge: capability=locale-i18n rev=5 sources=spec/changes/add-framework-i18n-zh-en,spec/knowledge/_inbox/done/backend-assembled-labels-need-i18n-catalog-and-route-layer.md,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/intl-guard-bare-key-literal-scan-form.md -->
+<!-- knowledge: capability=locale-i18n rev=6 sources=spec/archive/2026-12-16-add-framework-i18n-zh-en,spec/knowledge/_inbox/done/backend-assembled-labels-need-i18n-catalog-and-route-layer.md,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/intl-guard-bare-key-literal-scan-form.md,spec/changes/add-locale-driven-artifacts-and-titles -->
 
 # 界面语言（中英双语 i18n）
 
@@ -17,7 +17,7 @@ Dashboard 的中英双语能力：三档语言偏好状态机、首帧语言防�
 - **daemon 落盘回链结果文案只在读侧收口**：回链结果文案（toast 面）由 daemon 主循环消费信号时以 zh 原文写进 `.fenix/*_request_result.json`——写侧天然无 locale 上下文，不做翻译；翻译收口在读侧三条 GET 路由（`/api/code-review/run-result`、`/api/code-review/fix-run-result`、`/api/regression/fix-result`），按 `Accept-Language` 以 payload `reason` 组键改写 `message` 字段，键族 `label.reviewResult.*` / `label.codeFixResult.*` / `label.regressionFixResult.*`。路由内即时组装的 message（autodraft 同步回包）有 handler 上下文，直接 `t(key, _i18n_locale(handler))`。改写 MUST 先查目录成员再 `t()`——`t()` 对未知键原样返回键名，直接改写会把假键名漏进 UI；缺键或 zh 档原样透传（宁 zh 不假翻）。组键契约陷阱：started 受理回执以 `reason=None` 落盘（测试断言依赖），组键须回退取 `status`（`reason or status or ''`）。
 - **双源文案同步守卫**：回链文案 zh 值双源（fenixd.py 三张文案表 + CATALOG）必然漂移——`tests/test_i18n.py` 正则解析 fenixd.py 文案表源码，逐条断言登记且 zh 逐字相等。双源文案 MUST 配这类源码级同步测试，否则 daemon 侧改文案后 en 档翻旧文案、zh 档静默变化，两者皆不可见。
 - **遗留裸 zh 错误文案面**：routes 内大量中文字面量多为 daemon 日志（非用户面）不改造，但 `_coded_error(409, "已有回归在进行中", …)` 这类裸 zh 错误文案会以 `e.message` 落到前端 toast；存量同类面按 `t(key, locale)` 模式分模块逐步收口。
-- **agent 提示词与文档非目标**：agents/*.md、skills/*/SKILL.md 不翻译（LLM 功能面，翻译可能改变 agent 行为）；docs/help/*.md 正文保持中文；SPEC 生成产物模板保持中文。
+- **agent 提示词与文档非目标**：agents/*.md、skills/*/SKILL.md 不翻译（LLM 功能面，翻译可能改变 agent 行为）；docs/help/*.md 正文保持中文；提示词不承载产物语言——agent 产物语言由「产物语言」注入段按项目 `general.locale` 运行时决定（与界面语言解耦），机制单源落 agent-runtime 域 [locale-artifact-language](../agent-runtime/locale-artifact-language.md) 页。
 - **用户数据双语字段走「双语下发 + 消费侧选档」**（project-description-bilingual，与后端组装标签的路由层翻译分流）：用户自填的多语言数据（现役：项目简介 `project.description` / `project.description_en`）由后端**原样下发两键**（`project_summary` 的 `description` / `description_en`），MUST NOT 在路由层按 Accept-Language 改写——摘要索引缓存跨客户端共享，按请求改写会串语言；语言选择在消费侧按自身语言档做（dashboard 前端 `utils/projectDescription.ts` `pickProjectDescription` 经 useIntl 订阅即时切换；dsh 桥接插件 tooltip 同契约 `pickSummaryDescription` 按 pluginLocale 选档，双仓镜像），所选语言为空回退另一语言、两语言皆空才显示占位。写侧两键独立（设置页双编辑区一次保存两键；AI 生成一次产出双语）。规则细节见 project-management 域 [project-description](../project-management/project-description.md)。
 
 ## 代码锚点
@@ -39,8 +39,9 @@ Dashboard 的中英双语能力：三档语言偏好状态机、首帧语言防�
 
 ## 溯源
 
-- 2026-11-25 add-framework-i18n-zh-en（spec/changes/add-framework-i18n-zh-en/） — 首版：前端 umi locale 基建与全站双语目录、后端消息目录单源与 Accept-Language 按请求解析、CLI 解析链四级、三档语言偏好状态机镜像主题范式
+- 2026-11-25 add-framework-i18n-zh-en（spec/archive/2026-12-16-add-framework-i18n-zh-en/） — 首版：前端 umi locale 基建与全站双语目录、后端消息目录单源与 Accept-Language 按请求解析、CLI 解析链四级、三档语言偏好状态机镜像主题范式
 - 2026-11-27 backend-assembled-labels-need-i18n-catalog-and-route-layer（spec/knowledge/_inbox/done/backend-assembled-labels-need-i18n-catalog-and-route-layer.md） — 折叠：后端组装标签（指挥中心 ZONE_*）目录登记+路由层翻译纪律、前端目录键漏登记裸键直显与登记守卫（intlIdsRegistered 三形态扫描）、daemon 落盘回链文案读侧收口（CATALOG 成员检查/reason or status 组键）、双源文案源码级同步守卫、遗留裸 zh 错误文案面
 - 2026-11-27 cordis-runtime-inject-service-gate-for-host-locale-theme（spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md） — 嵌入条款覆盖改写：「嵌入态不随宿主」旧规则退役，现产=嵌入态语言跟随宿主（locale 参数初始档 + localeChannel 运行期广播四层校验、resolveTarget 宿主档首位短路不污染独立偏好、控件嵌入态不锁定）；插件侧服务闸机制单源落 dsh-plugin-host-follow 页
 - 2026-12-03 intl-guard-bare-key-literal-scan-form（spec/knowledge/_inbox/done/intl-guard-bare-key-literal-scan-form.md） — 折叠：目录键登记守卫五形态定形（新增⑤裸键形字符串字面量扫描——键存数据结构、渲染期变量进 formatMessage 时①–④均不命中的唯一静态防线，≥3 段点分首段小写、须 ∈ zh 键集、误报走 ALLOWLIST，实测 11 命中全为真漏登记）；数据结构持键组件（IntroduceRow AGENT_CATS、LlmProviderPanel PRICE_FIELDS）新增条目目录键同批登记 zh+en；条件渲染面（overview agent 图例仅活跃 run 期出现）验证以常驻渲染面+dist 双语键存在性代替目视
 - 2026-12-16 project-description-bilingual — 新增「用户数据双语字段走双语下发 + 消费侧选档」条款：项目简介 description/description_en 由 project_summary 原样下发、路由层不按 Accept-Language 改写（摘要缓存跨客户端共享），dashboard 前端 pickProjectDescription 与 dsh 桥接 tooltip pickSummaryDescription 按自身语言档选择并回退另一语言；写侧两键独立
+- 2026-12-16 add-locale-driven-artifacts-and-titles（spec/changes/add-locale-driven-artifacts-and-titles/） — 修订「agent 提示词与文档非目标」条款：『SPEC 生成产物模板保持中文』子句退役，现产=产物语言由提示词末尾「产物语言」注入段按项目 locale 运行时决定（提示词本体仍单语不翻译，与界面语言解耦），机制单源落 agent-runtime 域 locale-artifact-language 页（ADR-405）

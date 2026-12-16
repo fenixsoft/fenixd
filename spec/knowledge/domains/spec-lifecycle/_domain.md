@@ -1,5 +1,5 @@
 # SPEC 生命周期
-> 最后更新：2026-12-05 13:12 UTC+8
+> 最后更新：2026-12-16 16:57 UTC+8
 
 SPEC 生命周期。本域能力页清单如下。
 
@@ -34,4 +34,4 @@ SPEC 生命周期。本域能力页清单如下。
 | [platform-port-observability-checklist](platform-port-observability-checklist.md) | 平台移植类 SPEC 观测交付检查单（起草+评审双生效点） | 2026-10-11 03:32 |
 | [docs-impact-gates](docs-impact-gates.md) | 文档影响同步三闸门（起草义务/评审核查/收尾 docs-lint 条件注入，截止豁免语义） | 2026-12-04 00:33 |
 | [spec-authoring-conventions](spec-authoring-conventions.md) | SPEC 立项与成文定调（设计定稿前置立项入口、Scenario 优过正文、配置项必须同步设置界面） | 2026-11-04 17:07 |
-| [spec-chinese-title](spec-chinese-title.md) | SPEC 中文标题 display name（立项双通道生成、.spec.yaml title 单源存储、读侧归档回退与 API 透传、id/name 语义分离） | 2026-11-06 18:17 |
+| [spec-chinese-title](spec-chinese-title.md) | SPEC 展示标题 display name（双语两字段 title=项目 locale 语言标题 + title_en 可选英文、立项双通道一次生成、读侧 read_spec_titles 活跃优先归档回退与 API 两字段透传、前端 pickSpecTitle 按界面语言三级回退与两种标题命中搜索、晋升 lint title 必填 title_en 缺失仅告警、id/name 语义分离） | 2026-12-16 16:57 |
