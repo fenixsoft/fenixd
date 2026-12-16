@@ -490,9 +490,10 @@ function buildHelpComponents(
           );
         }
         // 解析后不在帮助文档集内的仓库相对 .md 链接（如指向 spec/knowledge 能力页）：
-        // 不触发页内文档切换、不向文档端点发越界请求，按路径文本渲染
+        // 不触发页内文档切换、不向文档端点发越界请求，按路径文本渲染——
+        // 渲染 href 路径（docPart）而非链接标签，用户可见链接的真实去向
         if (docPart.endsWith('.md')) {
-          return <span>{children}</span>;
+          return <span>{docPart}</span>;
         }
       }
       // 其它链接：复用 SafeLink 的协议白名单兜底（非白名单协议/无效 URL 降级为纯文本），
