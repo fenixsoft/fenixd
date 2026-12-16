@@ -584,7 +584,7 @@ _DEFAULT_GATES_TOTAL = 6
 
 def _common_spec_view_fields(
     project_root, spec_name: str, entry: dict, *, runs: list, vp: dict, title,
-    blocked_snapshot=None,
+    title_en=None, blocked_snapshot=None,
 ) -> dict:
     """spec_summary（列表摘要）与 spec_detail（详情）共享字段的单点构造
     （code-review item 31f83446ae2a）。
@@ -592,8 +592,9 @@ def _common_spec_view_fields(
     只收敛两处逐字段核对完全同口径的字段，列表/详情各自只追加特有字段；
     新增共享字段时在此单点添加，不再双写。字段级口径：
 
-    - title 由调用方传入后透传（两处读取口径不同：列表索引路径带
-      archive_dirs 预扫映射查表，详情非索引路径走 resolve_spec_dir 归档回退）；
+    - title / title_en 由调用方传入后透传（两处读取口径不同：列表索引路径带
+      archive_dirs 预扫映射查表，详情非索引路径走 resolve_spec_dir 归档回退；
+      add-locale-driven-artifacts-and-titles 3.2 起两字段同批读出）；
     - runs / vp 为各自函数已解析的 run 清单与验证进度，blocked_phase/
       generation/total_duration 消费与调用方其余字段同源的实例（不重复解析）；
     - blocked_snapshot 仅列表索引路径透传（d44d4317c45c 预读快照）；详情
@@ -616,9 +617,12 @@ def _common_spec_view_fields(
             if entry.get("status") == "blocked"
             else None
         ),
-        # add-spec-chinese-title D4：中文标题透传（string 或 null；读侧容错
+        # add-spec-chinese-title D4：主标题透传（string 或 null；读侧容错
         # 不做长度校验，前端缺失不渲染副标题行）
         "title": title,
+        # add-locale-driven-artifacts-and-titles 3.2：英文标题透传（string 或
+        # null，键不缺位；读侧容错，前端按界面语言选择并回退）
+        "title_en": title_en,
         # add-fast-track-mode（task 7.1）：执行模式（读 .spec.yaml，缺省 full）
         "mode": read_spec_mode(project_root, spec_name),
         "priority": entry.get("priority"),
@@ -708,11 +712,13 @@ def spec_summary(
         phase = "gates"
     else:
         phase = "impl"
-    # add-spec-chinese-title D2/D4：中文标题（display name，纯展示；英文名 =
+    # add-spec-chinese-title D2/D4：双语标题（display name，纯展示；英文名 =
     # id 的一切寻址与匹配不变，仅名称搜索这一处消费）。活跃条目直读活跃目录
     # .spec.yaml（stat + 签名缓存命中零 glob）；已归档条目经调用方单次扫描
     # 映射查表（archive_dirs），非索引路径缺省走 resolve_spec_dir 回退。
-    title = _facade.read_spec_title(project_root, spec_name, archive_dirs=archive_dirs)
+    # add-locale-driven-artifacts-and-titles 3.2：title / title_en 同批读出。
+    titles = _facade.read_spec_titles(project_root, spec_name, archive_dirs=archive_dirs)
+    title, title_en = titles["title"], titles["title_en"]
     # add-spec-status-modal-budget D3：per-spec 预算字段
     # 三字段读取与预算闸门同源（clamp_impl_run_budget 单点），前端不重复实现解析。
     # open-impl-budget-ceiling：夹紧上限改由可配置键解析，前端界面范围与此同源。
@@ -740,7 +746,8 @@ def spec_summary(
         # _common_spec_view_fields；此处只追加列表特有字段。
         **_common_spec_view_fields(
             project_root, spec_name, entry,
-            runs=runs, vp=vp, title=title, blocked_snapshot=blocked_snapshot,
+            runs=runs, vp=vp, title=title, title_en=title_en,
+            blocked_snapshot=blocked_snapshot,
         ),
         # 快照透传（c5e751f5a595）：SummaryIndex 调用链复用本轮已解析的活跃/
         # 清单快照，非索引路径（缺省 None）内部自解析，行为不变。
@@ -1683,17 +1690,18 @@ def spec_detail(project_root, spec_name: str, entry: dict) -> dict:
     # verify_progress 与 generation 共享一次解析（code-review item 8234973ddaac）：
     # generation 传 vp 免去对 verify-progress 的第二次完整 parse_verify_progress
     vp = _facade.parse_verify_progress(project_root, spec_name)
+    detail_titles = _facade.read_spec_titles(project_root, spec_name)
     return {
-        # 列表/详情共享字段（name/status/blocked_phase/title/mode/priority/
-        # created/updated/error/cancelled_hold/depends_on/generation/
+        # 列表/详情共享字段（name/status/blocked_phase/title/title_en/mode/
+        # priority/created/updated/error/cancelled_hold/depends_on/generation/
         # total_duration）单点构造（code-review item 31f83446ae2a），见
-        # _common_spec_view_fields；title 走非索引路径（read_spec_title 内部经
+        # _common_spec_view_fields；标题走非索引路径（read_spec_titles 内部经
         # resolve_spec_dir 归档回退，低频调用不值得加映射参数）。此处只追加
         # 详情特有字段。
         **_common_spec_view_fields(
             project_root, spec_name, entry,
             runs=runs, vp=vp,
-            title=_facade.read_spec_title(project_root, spec_name),
+            title=detail_titles["title"], title_en=detail_titles["title_en"],
         ),
         "branch": entry.get("branch"),
         "implementer_run": entry.get("implementer_run"),

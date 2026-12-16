@@ -73,6 +73,8 @@ test_deferred_findings_fixes.py 即以其为打桩点）。当前已知清单（
                            经门面解析),
     read_spec_title     (spec_docs.py，summary.py 经门面解析；
                          code-review 5aa6eed3fc95),
+    read_spec_titles    (spec_docs.py，summary.py 经门面解析；
+                         add-locale-driven-artifacts-and-titles 3.2),
     resolve_spec_dir      (spec_docs.py，tasks.py、summary.py 经门面解析),
     run_activity          (runs.py，summary.py 经门面解析),
     run_task_progress     (tasks.py，summary.py 经门面解析),
@@ -295,6 +297,7 @@ from .spec_docs import (
     count_planned_scenarios,
     spec_generation_progress,
     read_spec_title,
+    read_spec_titles,
     archive_dir_map,
 )
 
