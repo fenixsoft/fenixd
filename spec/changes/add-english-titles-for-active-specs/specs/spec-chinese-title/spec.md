@@ -4,7 +4,7 @@
 
 ### Requirement: 存量回填
 
-The stock backfill SHALL cover both display titles: every active change under `spec/changes/` carries a non-empty `title` (Chinese) and a non-empty `title_en` (English, 5-80 characters, YAML plain-scalar safe). `scripts/backfill_spec_title_en.py` SHALL provide `list` (active changes missing `title_en`), `set <name> <title>` (line-level insertion that leaves every other byte of the file untouched) and `verify` (exit 0 only when the active set is complete). Archived SPECs are not edited.
+The stock backfill SHALL cover both display titles: every active change carries a non-empty `title` (Chinese) and a non-empty `title_en` (English, 5-80 characters, YAML plain-scalar safe). An *active change* is a directory under `spec/changes/` that contains a `.spec.yaml`; directories without one (prototype-only strays, e.g. `redesign-command-center-ledger/`) are not part of the active set, and `list` and `verify` enumerate active changes via their `.spec.yaml` files. `scripts/backfill_spec_title_en.py` SHALL provide `list` (active changes missing `title_en`), `set <name> <title>` (line-level insertion that leaves every other byte of the file untouched; an unknown `<name>` is refused with a non-zero exit and no file created or touched) and `verify` (exit 0 only when the active set is complete). Archived SPECs are not edited.
 
 #### Scenario: Backfill completeness
 - **WHEN** `python3 scripts/backfill_spec_title_en.py verify` runs after the backfill
@@ -21,6 +21,10 @@ The stock backfill SHALL cover both display titles: every active change under `s
 #### Scenario: Unsafe title is refused
 - **WHEN** `set` is given a value that `yaml.safe_load` would not read back as the same string (e.g. contains `: ` or starts with a quote)
 - **THEN** the script exits non-zero and the file is not modified
+
+#### Scenario: Unknown change name is refused
+- **WHEN** `set` is given a change name with no `.spec.yaml` under `spec/changes/`
+- **THEN** the script exits non-zero and no file is created or modified
 
 #### Scenario: Idempotent re-run
 - **WHEN** `set` is run twice with the same change and title

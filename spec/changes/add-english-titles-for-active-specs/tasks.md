@@ -9,15 +9,11 @@
   kind: modify
 - path: spec/changes/add-chain-signal-buckets/.spec.yaml
   kind: modify
-- path: spec/changes/add-english-titles-for-active-specs/.spec.yaml
-  kind: modify
 - path: spec/changes/add-framework-i18n-zh-en/.spec.yaml
   kind: modify
 - path: spec/changes/add-integration-verify/.spec.yaml
   kind: modify
 - path: spec/changes/add-iv-workstation-flavors/.spec.yaml
-  kind: modify
-- path: spec/changes/add-locale-driven-artifacts-and-titles/.spec.yaml
   kind: modify
 - path: spec/changes/add-payload-authoring-and-verify-wip-isolation/.spec.yaml
   kind: modify
@@ -119,8 +115,8 @@
 
 ## 1. Backfill script
 
-- [ ] 1.1 Create `scripts/backfill_spec_title_en.py` with subcommands `list`, `set <name> <title>` and `verify`. `list` prints every `spec/changes/*/.spec.yaml` whose `title_en` is missing or empty (one name per line). `set` inserts or replaces the `title_en` line directly after the `title:` line (append at end of file when no `title:` line exists) and writes every other byte back unchanged; it refuses a title that `yaml.safe_load` would not read back as the same string and exits non-zero without touching the file. `verify` exits 0 only when every active change has both `title` and `title_en`, and prints the checked count.
-- [ ] 1.2 Add `tests/test_backfill_spec_title_en.py` covering, on temporary fixture trees: insertion after `title:`, append when `title:` is absent, replacement of an existing `title_en`, idempotent re-run, refusal of YAML-unsafe values with the file left untouched, `list` output for a straggler, and `verify` exit codes for complete and incomplete sets.
+- [ ] 1.1 Create `scripts/backfill_spec_title_en.py` with subcommands `list`, `set <name> <title>` and `verify`. `list` prints every `spec/changes/*/.spec.yaml` whose `title_en` is missing or empty (one name per line). `set` inserts or replaces the `title_en` line directly after the `title:` line (append at end of file when no `title:` line exists) and writes every other byte back unchanged; it refuses a title that `yaml.safe_load` would not read back as the same string and exits non-zero without touching the file; an unknown `<name>` (no matching `spec/changes/<name>/.spec.yaml`) likewise exits non-zero without creating or touching any file. `verify` enumerates the active set through the `spec/changes/*/.spec.yaml` files (an active change is a directory under `spec/changes/` that contains a `.spec.yaml`; prototype-only strays without one, e.g. `redesign-command-center-ledger/`, are not part of the set) and exits 0 only when every one of them has both `title` and `title_en`, printing the checked count.
+- [ ] 1.2 Add `tests/test_backfill_spec_title_en.py` covering, on temporary fixture trees: insertion after `title:`, append when `title:` is absent, replacement of an existing `title_en`, idempotent re-run, refusal of YAML-unsafe values with the file left untouched, refusal of an unknown change name, `list` output for a straggler, and `verify` exit codes for complete and incomplete sets.
 
 ## 2. Author English titles for the active set
 

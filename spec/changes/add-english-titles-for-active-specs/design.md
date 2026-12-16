@@ -1,7 +1,7 @@
 ## Context
 
 - `.spec.yaml` per change: `schema`, `created`, optional `mode`, `title` (Chinese), and from SPEC-A onward optional `title_en`. Read side and lint read it with `yaml.safe_load`; SPEC-A's lint keeps `title` mandatory and only warns on a missing `title_en`.
-- Active set at drafting time: 54 directories under `spec/changes/` (52 pre-existing, plus SPEC-A and this SPEC). All 52 pre-existing files carry `title`; none carry `title_en`. SPEC-A and this SPEC already carry both.
+- Active set at drafting time: 54 directories with a `.spec.yaml` under `spec/changes/` (52 pre-existing, plus SPEC-A and this SPEC), out of 55 directories total — `redesign-command-center-ledger/` holds only a `prototype/` tree and a `request.md`, has no `.spec.yaml`, and is not part of the active set (active change = directory under `spec/changes/` containing a `.spec.yaml`; `list`/`verify` enumerate via the `.spec.yaml` files). All 52 pre-existing files carry `title`; none carry `title_en`. SPEC-A and this SPEC already carry both.
 - `title` was originally backfilled by a one-off script for the Chinese title (archived SPEC `add-spec-chinese-title`, task "存量回填"); that script is not in the tree any more, which is why this SPEC ships a reusable script instead of a throw-away.
 - Titles are display names only: ids, paths, state machine, signals all use the kebab-case `name`. A wrong or missing `title_en` can never break scheduling; it only affects the subtitle shown under the English UI locale.
 - The knowledge page `spec-chinese-title.md` is modified by SPEC-A first (depends_on guarantees ordering); this SPEC only appends a provenance line and one sentence to the backfill rule.
