@@ -12,6 +12,10 @@ from pathlib import Path
 
 import yaml
 
+# 文档查看通道 256 KiB 字节上限截断契约（与 project_files / evolution_items
+# 同契约单点对齐，code-review item d48927182a54）
+from .project_files import CONTENT_LIMIT_BYTES, decode_text_capped
+
 # kebab-case：小写字母/数字开头，仅含小写字母/数字/连字符（防御路径穿越）
 # 注意：本正则是**读侧**白名单，目的是防路径穿越（点/斜杠均被排除），宽于
 # core/spec_gen.py 的 kebab-case 权威**创建**口径 ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
@@ -474,8 +478,9 @@ def get_spec_doc(project_root, spec: str, doc: str) -> dict:
         doc: 文档类型，"proposal" / "design" / "tasks" / "verification"（验证报告）/ "scenarios"（测试场景清单汇总）
 
     Returns:
-        {"found": bool, "content": str}
-        - 文件存在：found=True, content=文件原文
+        {"found": bool, "content": str, "truncated": bool}
+        - 文件存在：found=True, content=文件原文（按 CONTENT_LIMIT_BYTES=256 KiB
+          字节上限截断，附 truncated 标记）
         - 文件不存在：found=False, content=""
 
     Raises:
@@ -512,10 +517,14 @@ def get_spec_doc(project_root, spec: str, doc: str) -> dict:
     if not target.is_file():
         return {"found": False, "content": ""}
     try:
-        content = target.read_text(encoding="utf-8")
+        # 字节上限读取（LIMIT+1 判超限），避免超大文档整读进内存；
+        # 截断解码走共享助手（code-review item d48927182a54）
+        with target.open("rb") as f:
+            raw = f.read(CONTENT_LIMIT_BYTES + 1)
+        content, truncated = decode_text_capped(raw)
     except (OSError, UnicodeDecodeError):
         return {"found": False, "content": ""}
-    return {"found": True, "content": content}
+    return {"found": True, "content": content, "truncated": truncated}
 
 
 def _read_spec_scenarios(specs_dir: Path) -> dict:
@@ -536,22 +545,44 @@ def _read_spec_scenarios(specs_dir: Path) -> dict:
         # 兜底，探测失败按「specs 目录不存在」降级（口径同 resolve_spec_dir）。
         return {"found": False, "content": ""}
     root = specs_dir.parent.resolve()
+    sep = "\n\n---\n\n"
     parts = []
+    total_bytes = 0
+    truncated = False
     try:
         for cap_dir in sorted(specs_dir.iterdir()):
+            if truncated:
+                break
             f = cap_dir / "spec.md"
             if cap_dir.is_dir() and f.is_file() and f.resolve().is_relative_to(root):
                 try:
-                    content = f.read_text(encoding="utf-8").strip()
+                    # 单文件同样按 LIMIT+1 字节上限读取（code-review item
+                    # d48927182a54）：汇总体按同一上限截断并附 truncated 标记
+                    with f.open("rb") as fh:
+                        raw = fh.read(CONTENT_LIMIT_BYTES + 1)
+                    content, file_truncated = decode_text_capped(raw)
                 except (OSError, UnicodeDecodeError):
                     continue
+                content = content.strip()
                 if content:
-                    parts.append(f"# {cap_dir.name}\n\n{content}")
+                    piece = f"# {cap_dir.name}\n\n{content}"
+                    if parts:
+                        total_bytes += len(sep.encode("utf-8"))
+                    total_bytes += len(piece.encode("utf-8"))
+                    parts.append(piece)
+                    if file_truncated or total_bytes > CONTENT_LIMIT_BYTES:
+                        truncated = True
     except OSError:
         pass
     if not parts:
         return {"found": False, "content": ""}
-    return {"found": True, "content": "\n\n---\n\n".join(parts)}
+    combined = sep.join(parts)
+    if truncated or len(combined.encode("utf-8")) > CONTENT_LIMIT_BYTES:
+        combined, _ = decode_text_capped(
+            combined.encode("utf-8"), CONTENT_LIMIT_BYTES
+        )
+        truncated = True
+    return {"found": True, "content": combined, "truncated": truncated}
 
 
 def _validated_spec_name(spec) -> str | None:
