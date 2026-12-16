@@ -354,3 +354,4 @@
 ## [2026-12-16 17:01 UTC+8] distill | add-locale-driven-artifacts-and-titles（第 1 轮，自动提交落库）
 ## [2026-12-16 17:26 UTC+8] fold | dashboard-project-spec-tab-title.md 折叠入库
 ## [2026-12-16 17:28 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/self-evolution/self-evolution.md: sources 指向不存在的目录: spec/changes/evo-evolution-item-rete
+## [2026-12-16 17:34 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/self-evolution/self-evolution.md: sources 指向不存在的目录: spec/changes/evo-evolution-item-retention-pen
