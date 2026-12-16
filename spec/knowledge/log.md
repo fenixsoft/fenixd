@@ -346,3 +346,4 @@
 ## [2026-12-16 12:42 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠失败滞留：spec/knowledge/domains/daemon-runtime/auto-update.md: sources 指向不存在的目录: spec/changes/add-auto-update
 ## [2026-12-16 12:47 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/daemon-runtime/auto-update.md: sources 指向不存在的目录: spec/changes/add-auto-update
 ## [2026-12-16 12:53 UTC+8] fold | iv-vnc-frame-fit-and-current-scenario.md 折叠入库
+## [2026-12-16 12:57 UTC+8] distill | rewrite-help-docs-for-users（第 1 轮，自动提交落库，折叠入库 1 条）
