@@ -39,3 +39,11 @@
 #### Scenario: 全库零违规基线
 - **WHEN** 在本变更合入后的主树运行 `python3 scripts/docs_lint.py`
 - **THEN** 退出码 0；`pytest tests/test_docs_lint.py` 通过，且该文件含覆盖 R1–R5 命中与放行的 fixture 用例
+
+### Requirement: 知识页仓库相对链接放行
+
+既有第 1 项相对链接检查 SHALL 对解析后落在仓库根内且目标存在的 `.md` 目标放行（覆盖 help 指向 `spec/knowledge/` 能力页的仓库相对链接）；解析后越出仓库根或目标不存在的 `.md` 链接仍按违规报告。
+
+#### Scenario: 知识页链接放行与越界仍拦
+- **WHEN** 文档含指向仓库内既有知识页的相对 `.md` 链接与指向仓库外不存在路径的相对 `.md` 链接
+- **THEN** 前者零违规，后者报链接违规

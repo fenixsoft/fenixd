@@ -77,7 +77,7 @@ help 正文（代码围栏之外）MUST NOT 出现下列维护者视角形态，
 
 SVG 文件 MUST 满足：
 
-- **零颜色字面量、零字体字面量**：不含 `#rrggbb` / `rgb()` / `font-family`，只含语义类名 `.fd-node`、`.fd-node.hot`、`.fd-chip`、`.fd-chip.ok`、`.fd-chip.warn`、`.fd-band`、`.fd-edge`、`.fd-edge.soft`、`.fd-head`、`.fd-n`、`.fd-sub`、`.fd-k`；根元素带 `class="fenix-diagram"`、`role="img"`、`aria-labelledby`，含 `<title>` 与 `<desc>`；
+- **零颜色字面量、零字体字面量**：不含 `#rrggbb` / `rgb()` / `font-family`，只含语义类名 `.fd-node`、`.fd-node.hot`、`.fd-chip`、`.fd-chip.ok`、`.fd-chip.warn`、`.fd-band`、`.fd-edge`、`.fd-edge.soft`、`.fd-edge.entry`、`.fd-head`、`.fd-n`、`.fd-sub`、`.fd-k`；根元素带 `class="fenix-diagram"`、`role="img"`、`aria-labelledby`，含 `<title>` 与 `<desc>`；
 - **坐标手放**：每个元素带显式 x/y/width/height，MUST NOT 依赖自动布局；
 - **构图传达关系**：图 MUST 表达流向 / 反馈 / 分组（而非节点清单）；CJK 文本 MUST 完整不被裁切（text-anchor 与节点宽度手算留足）。
 
@@ -111,7 +111,7 @@ alt 文本 MUST 是图的**完整散文版**（不少于 40 字，覆盖全部�
 
 ### Requirement: README 作为选路线入口
 
-`README.md` SHALL 以「你手上有 → 走哪条路」路由表开篇，至少覆盖八类输入：第一次接触 Fenix、一个明显的小改动、一个清晰的小功能、一句还模糊的想法、已有原型、一个存量代码库、SPEC 卡住 / 想改运行中的 SPEC、想知道要花多少；每行给出命令或模式（`/fenix-new`、`--fast-track`、`/fenix-prototype`、`/fenix-setup`、`/fenix-process`、成本与预算篇）与去向页链接。其后为阅读路径与分组目录。目录 MUST 继续以「## 目录」二级标题下的分组表登记全部文档（docs-claims B1 锚点面）。
+`README.md` SHALL 以「你手上有 → 走哪条路」路由表开篇，至少覆盖八类输入：第一次接触 Fenix、一个明显的小改动、一个清晰的小功能、一句还模糊的想法、已有原型、一个存量代码库、SPEC 卡住 / 想改运行中的 SPEC、想知道要花多少；每行给出命令或模式（`/fenix-new`、`--fast-track`、`/fenix-prototype`、`/fenix-setup`、`/fenix-process`、成本与预算篇）与去向页链接。其后为阅读路径与分组目录。目录 MUST 继续以「## 目录」二级标题下的分组表登记除 README 自身外的全部文档（docs-claims B1 既有口径，集合 = `HELP_DOC_ORDER` 减 `README.md`）。
 
 #### Scenario: 路由表覆盖八类输入
 - **WHEN** 阅读 README.md 开篇
@@ -154,7 +154,7 @@ alt 文本 MUST 是图的**完整散文版**（不少于 40 字，覆盖全部�
 
 ### Requirement: 既有文档用户视角重写
 
-`README.md`、`02-concepts.md`、`03-lifecycle.md`、`07-governance-safeguards.md`、`install.md` SHALL 按「读者身份与写作契约」重写；其余 16 篇 SHALL 轻改至 lint 第⑥项零违规。重写 MUST 保留全部用户可感知机制与数值口径——docs-claims 锚点行（09-config A1–A4、07 D1–D2、04 C1、README B1–B2）、哨兵基准文件、`help-docs-mechanism-coverage` 知识页「当前覆盖面」清单的每项机制仍可在所述章节用特征词检到。具体：
+`README.md`、`02-concepts.md`、`03-lifecycle.md`、`07-governance-safeguards.md`、`install.md` SHALL 按「读者身份与写作契约」重写；其余 17 篇 SHALL 轻改至 lint 第⑥项零违规（`CHANGELOG.md` 另按 4.13 登记变更）。重写 MUST 保留全部用户可感知机制与数值口径——docs-claims 锚点行（09-config A1–A4、07 D1–D2、04 C1、README B1–B2）、哨兵基准文件、`help-docs-mechanism-coverage` 知识页「当前覆盖面」清单的每项机制仍可在所述章节用特征词检到。具体：
 
 - `02-concepts.md` 成为「Fenix 如何工作」枢纽页：闭环四步图、选路线表（与 README 互补：按模式而非按输入）、**「你做的决定」**（approve、晋升 manual 档、冻结 / 解冻、回炉、恢复运行、告警处置、evo 建议接受——每条一句「什么时候你会用到」）、示例项目声明、术语表（每条完整句带例子）；14 行 Agent 表迁出至 25-meet-the-agents，02 保留四组概览 + 链接；架构图与 full/fast-track 图换 SVG。
 - `03-lifecycle.md`：状态机图换 SVG；每个状态一节以「你在列表页看到它意味着什么 / 你需要做什么 / 框架正在做什么」组织；daemon 重启恢复、`branch` 锚点回落链、fast-track 恢复续做、repair 待 re-merge 等实现细节下沉 spec-lifecycle 知识页，03 保留「重启后会怎样」用户段 + 链接。

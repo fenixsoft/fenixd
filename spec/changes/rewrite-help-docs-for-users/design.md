@@ -9,7 +9,7 @@
 - `help-docs-mechanism-coverage` 知识页「当前覆盖面」清单：每项机制须在所述章节可发现（本次保留覆盖、改变视角）。
 - DESIGN.md：字号只准 11/12/13/14/16/18/28；配色只准取 token（一般域 antd token，蓝只给链接 / 焦点 / info）；静态渲染红线（禁 animation / transition）；灰字走 colorTextTertiary。
 - 渲染器 `react-markdown` 无 rehype-raw（Markdown 内联 `<svg>` 会被转义）；`img` 组件覆盖已存在；图片端点 `HELP_IMAGE_NAME_RE = ^[A-Za-z0-9._/-]+\.(png|jpg|jpeg|gif|webp|svg)$` 已放行 `diagrams/x.svg`，MIME 映射含 `image/svg+xml`。
-- 后端 `GET /api/help/docs` 的 `group` 取路径首段目录名（非硬编码），新增 `scenarios/` 组零后端改动；前端 `HELP_GROUPS`（index.tsx:59–64）与 `help.index.group.*` 词条硬编码需补一项。
+- 后端 `GET /api/help/docs` 的 `group` 取路径首段目录名（非硬编码），新增 `scenarios/` 组零后端改动；前端 `HELP_DOC_GROUPS`（index.tsx:59–67）与 `help.index.group.*` 词条硬编码需补一项。
 - 帮助中心「实时读盘、无构建」是框架「文件即状态」哲学的延伸（12-02 报告 §4 明确不换文档平台）——本次不引入构建期处理。
 
 **设计约束以仓库根 DESIGN.md 为准**（一般域 help 页条款 + 通用条款）。本设计无偏离项。
@@ -47,6 +47,7 @@
 
 - **为什么**：`help-docs-mechanism-coverage` 的「每处附权威代码锚点」是 help 写成维护者视角的直接推手；知识页本就有「代码锚点」与「溯源」段，是天然归宿。数值口径纪律不变（仍实读核对、单源呈现）。
 - **承接核对**：重写时每删一段实现细节，核对该细节在对应业务域知识页是否已载（知识页是 help 的源头，多数已载）；缺失者补入。映射以 `docs-map.md` 为准（03 → spec-lifecycle；07 → dispatch-scheduling / run-resilience / verify-pipeline / verdict-adjudication / admin-ops）。
+- **链接形态与门禁**：help 指向知识页的链接使用仓库相对 Markdown 链接；既有 `docs_lint` 第 1 项链接检查对解析后落在仓库根内且目标存在的 `.md` 放行（越出仓库根或目标不存在仍违规）；帮助中心对解析后不在帮助文档集内的 `.md` 链接不触发页内文档切换（不调 `onNavigate`），按路径文本渲染，避免向文档端点发出越界请求。
 
 ### D4 图表：手写语义 SVG + `img` 组件运行时内联 + `.fenix-diagram` 词表
 
@@ -54,7 +55,7 @@
 - **为什么不是 `<img src=x.svg>`**：`<img>` 是不透明文档，页面 CSS 够不到图内，无法随明暗主题变化（BMAD 的 rehype 插件注释原文即此理由）。
 - **为什么不是构建期处理**（BMAD 用 Astro rehype 插件）：fenix 帮助中心无构建、实时读盘；在 `img` 组件 fetch 文本 + DOMParser 内联是等价物，一天量级。
 - **为什么不是 rehype-raw 放行内联 HTML**：会放开整篇文档的原始 HTML 面，XSS 面放大；只在 `diagrams/*.svg` 这一条窄路径上做受控内联 + 净化。
-- **词表**（与 BMAD 的 `.bmad-diagram` 同构、改名以示归属）：`.fd-node` / `.fd-node.hot` / `.fd-chip` / `.fd-chip.ok` / `.fd-chip.warn` / `.fd-band` / `.fd-edge` / `.fd-edge.soft` / `.fd-head` / `.fd-n` / `.fd-sub` / `.fd-k`。颜色全部经 `var(--ant-color-*)`（help.css 已在用 `--ant-color-text` 等，说明 antd cssVar 已暴露；实现时以 theme.ts 实读为准），字号 14 / 12 / 11 落宪法阶，字体取 `DSH_FONT_FAMILY` 与既有等宽栈。强调色用主色黑（宪法：蓝只给链接）。
+- **词表**（与 BMAD 的 `.bmad-diagram` 同构、改名以示归属）：`.fd-node` / `.fd-node.hot` / `.fd-chip` / `.fd-chip.ok` / `.fd-chip.warn` / `.fd-band` / `.fd-edge` / `.fd-edge.soft` / `.fd-edge.entry` / `.fd-head` / `.fd-n` / `.fd-sub` / `.fd-k`。颜色全部经 `var(--ant-color-*)`（help.css 已在用 `--ant-color-text` 等，说明 antd cssVar 已暴露；实现时以 theme.ts 实读为准），字号 14 / 12 / 11 落宪法阶，字体取 `DSH_FONT_FAMILY` 与既有等宽栈。强调色用主色黑（宪法：蓝只给链接）。
 - **五张图的内容规格**：
   - `loop-four-steps.svg`：横向四步「需求 → 设计 → 实现 → 验证」+ 推送节点；上方四个入口 chip（一句想法 / 一份 SPEC / 一个 worktree / 一份报告）；验证到实现的打回环；底部产物带（proposal/design/tasks、分支、报告）；`hot` 节点 = `/fenix-approve`（唯一人工门）。
   - `state-machine.svg`：11 状态分三带——「自动推进区」（drafted → reviewing → ready → implementing → implemented → testing → verified → done）、「等人工区」（blocked、done 等审批）、「终态」（pushed）；打回环（bug-found → implementing）；band 标题用 `.fd-k`。

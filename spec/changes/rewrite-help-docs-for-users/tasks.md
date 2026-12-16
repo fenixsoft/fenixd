@@ -87,6 +87,8 @@
   kind: modify
 - path: core/dashboard/static/src/pages/help/help.css
   kind: modify
+- path: core/dashboard/static/src/pages/help/helpDiagram.ts
+  kind: new
 - path: core/dashboard/static/src/locales/zh-CN.ts
   kind: modify
 - path: core/dashboard/static/src/locales/en-US.ts
@@ -102,6 +104,8 @@
 - path: tests/test_docs_lint.py
   kind: modify
 - path: tests/test_dashboard_help_api.py
+  kind: modify
+- path: tests/test_help_doc_registry.py
   kind: modify
 - path: README.md
   kind: modify
@@ -140,13 +144,13 @@
 
 > 代码面先行，使后续文档改动即时可见、可检。参照 design D4 / D5 / D7、specs/help-center、specs/help-docs-lint。
 
-- [ ] 2.1 `scripts/docs_lint.py`：新增第⑥项「可读性与读者身份」——R1 规范语言（词边界 `MUST NOT|MUST|SHALL|SHOULD NOT|SHOULD|REQUIRED`）/ R2 行号锚（`` `:4126` ``、`` `L4126` ``、`x.py:123`）/ R3 内部 SPEC slug（动词前缀 add|remove|restructure|expand|revise|redesign|interrupt|refactor + ≥2 段；`fix-`、`evo-` 不命中）/ R4 私有符号（反引号内 `_` 开头）/ R5 源码模块路径（反引号内 `core/`、`tests/`、`scripts/`）；每条规则独立判定函数（输入行文本 + 豁免标志）；R4/R5 豁免 `reference/`、`install.md`、`CHANGELOG.md`；代码围栏与缩进代码块不扫；输出形态与既有五项一致
-- [ ] 2.2 `tests/test_docs_lint.py`：新增第⑥项 fixture 用例——R1–R5 各一命中用例、reference 豁免用例、用户词汇放行用例（`agents.impl_run_budget`、`spec/changes/<name>/`、`.fenix/STATE.md`、`fix-login-retry`、`evo-stale-code`、`bin/fenix_cli.py`）、围栏内不报用例
-- [ ] 2.3 `core/dashboard/static/src/pages/help/index.tsx`：抽出零依赖纯函数 `resolveDiagramSrc(src, docDir)`（落在 `diagrams/` 的 `.svg` → `{ inline: true, name }`，其余 `{ inline: false }`，须能被 node:test 以 .ts 后缀直载）；`img` 组件对内联图 fetch 图片端点文本 → `DOMParser('image/svg+xml')` → 白名单净化（剥离 `script` / `foreignObject` / `iframe` / `image` / `a` / `style` 元素、`on*` 属性、非 `#` 开头的 `href` / `xlink:href`）→ 以 `<svg class="fenix-diagram">` 内联渲染；SVG 自带 `aria-label` / `aria-labelledby` 时保留，否则写 `aria-label=alt`；fetch / 解析 / 净化后无 svg 三种失败均回退既有 `<img>`，不抛未捕获异常；其余图片路径行为不变
-- [ ] 2.4 `core/dashboard/static/src/pages/help/help.css`：新增 `.fenix-diagram` 词表——`.fd-node` / `.fd-node.hot` / `.fd-chip` / `.fd-chip.ok` / `.fd-chip.warn` / `.fd-band` / `.fd-edge` / `.fd-edge.soft` / `.fd-head` / `.fd-n`（14px）/ `.fd-sub`（12px，colorTextTertiary）/ `.fd-k`（11px 等宽大写字距）；颜色全部 `var(--ant-color-*)`（实读 `theme.ts` 与既有 help.css 用法，取 standalone / embed 两态均存在的变量，缺失取语义等价者并注释来源键）；字体取 `DSH_FONT_FAMILY` 与既有等宽栈；图宽 100%、高自适应、居中块级；零 animation / transition、零十六进制 / rgb 字面量、零阶外字号
+- [ ] 2.1 `scripts/docs_lint.py`：新增第⑥项「可读性与读者身份」——R1 规范语言（词边界 `MUST NOT|MUST|SHALL|SHOULD NOT|SHOULD|REQUIRED`）/ R2 行号锚（`` `:4126` ``、`` `L4126` ``、`x.py:123`）/ R3 内部 SPEC slug（动词前缀 add|remove|restructure|expand|revise|redesign|interrupt|refactor + ≥2 段；`fix-`、`evo-` 不命中）/ R4 私有符号（反引号内 `_` 开头）/ R5 源码模块路径（反引号内 `core/`、`tests/`、`scripts/`）；每条规则独立判定函数（输入行文本 + 豁免标志）；R4/R5 豁免 `reference/`、`install.md`、`CHANGELOG.md`；代码围栏与缩进代码块不扫；输出形态与既有五项一致。同时扩展既有第 1 项链接检查：解析后落在仓库根内且目标存在的 `.md`（指向 `spec/knowledge/` 能力页的仓库相对链接）放行，越出仓库根或目标不存在仍报违规
+- [ ] 2.2 `tests/test_docs_lint.py`：新增第⑥项 fixture 用例——R1–R5 各一命中用例、reference 豁免用例、用户词汇放行用例（`agents.impl_run_budget`、`spec/changes/<name>/`、`.fenix/STATE.md`、`fix-login-retry`、`evo-stale-code`、`bin/fenix_cli.py`）、围栏内不报用例；并补第 1 项链接检查用例：指向仓库内既有知识页的相对 `.md` 链接放行、越出仓库根的相对 `.md` 链接仍报违规
+- [ ] 2.3 `core/dashboard/static/src/pages/help/helpDiagram.ts`（新建）：零依赖纯函数 `resolveDiagramSrc(src, docDir)`（落在 `diagrams/` 的 `.svg` → `{ inline: true, name }`，其余 `{ inline: false }`，能被 node:test 以 .ts 后缀直载）。`core/dashboard/static/src/pages/help/index.tsx`：`img` 组件对内联图 fetch 图片端点文本 → `DOMParser('image/svg+xml')` → 白名单净化（剥离 `script` / `foreignObject` / `iframe` / `image` / `a` / `style` 元素、`on*` 属性、非 `#` 开头的 `href` / `xlink:href`）→ 以 `<svg class="fenix-diagram">` 内联渲染；SVG 自带 `aria-label` / `aria-labelledby` 时保留，否则写 `aria-label=alt`；fetch / 解析 / 净化后无 svg 三种失败均回退既有 `<img>`，不抛未捕获异常；其余图片路径行为不变；`a` 组件对解析后不在帮助文档集内的仓库相对 `.md` 链接不触发页内切换（不调 `onNavigate`），按路径文本渲染
+- [ ] 2.4 `core/dashboard/static/src/pages/help/help.css`：新增 `.fenix-diagram` 词表——`.fd-node` / `.fd-node.hot` / `.fd-chip` / `.fd-chip.ok` / `.fd-chip.warn` / `.fd-band` / `.fd-edge` / `.fd-edge.soft` / `.fd-edge.entry` / `.fd-head` / `.fd-n`（14px）/ `.fd-sub`（12px，colorTextTertiary）/ `.fd-k`（11px 等宽大写字距）；颜色全部 `var(--ant-color-*)`（实读 `theme.ts` 与既有 help.css 用法，取 standalone / embed 两态均存在的变量，缺失取语义等价者并注释来源键）；字体取 `DSH_FONT_FAMILY` 与既有等宽栈；图宽 100%、高自适应、居中块级；零 animation / transition、零十六进制 / rgb 字面量、零阶外字号
 - [ ] 2.5 `core/dashboard/static/src/locales/zh-CN.ts` 与 `en-US.ts`：新增 `help.index.group.scenarios`（场景 / Scenarios）；`index.tsx` 的 `HELP_GROUPS` 在 getting-started 之后插入 `{ key: 'scenarios', labelId: 'help.index.group.scenarios' }`
-- [ ] 2.6 新建 `core/dashboard/static/tests/helpDiagramInline.test.mjs`（node:test 零依赖，直载 .ts）：① `resolveDiagramSrc` 四例——`../diagrams/state-machine.svg`（docDir `getting-started/`）内联且 name 为 `diagrams/state-machine.svg`；`../images/x.svg`、`https://x/y.svg`、`../diagrams/x.png` 均不内联；② 解析 `help.css` 中 `.fenix-diagram` 相关规则，断言 `font-size` 声明集合 ⊆ {11,12,13,14,16,18,28}、颜色声明均为 `var(--…)`、零 `animation` / `transition`
-- [ ] 2.7 `core/dashboard/server.py`：`HELP_DOC_ORDER` 按 design D7 重排并登记全部 12 篇新页（README → 22 → 01 → 23 → 02 → 03 → 25 → 24 → 30–35 → 05 → 07 → 08 → 16 → 17 → 20 → 26 → 21 → 04 → 09 → 10 → 11 → 14 → 18 → 12 → 13 → 15 → 19 → 27 → install.md → CHANGELOG.md）；保持逐行注释风格
+- [ ] 2.6 新建 `core/dashboard/static/tests/helpDiagramInline.test.mjs`（node:test 零依赖，直载 `../src/pages/help/helpDiagram.ts`）：① `resolveDiagramSrc` 四例——`../diagrams/state-machine.svg`（docDir `getting-started/`）内联且 name 为 `diagrams/state-machine.svg`；`../images/x.svg`、`https://x/y.svg`、`../diagrams/x.png` 均不内联；② 解析 `help.css` 中 `.fenix-diagram` 相关规则，断言 `font-size` 声明集合 ⊆ {11,12,13,14,16,18,28}、颜色声明均为 `var(--…)`、零 `animation` / `transition`
+- [ ] 2.7 `core/dashboard/server.py`：`HELP_DOC_ORDER` 按 design D7 重排并登记全部 12 篇新页（README → 22 → 01 → 23 → 02 → 03 → 25 → 24 → 30–35 → 05 → 07 → 08 → 16 → 17 → 20 → 26 → 21 → 04 → 09 → 10 → 11 → 14 → 18 → 12 → 13 → 15 → 19 → 27 → install.md → CHANGELOG.md）；保持逐行注释风格。同步更新 `tests/test_help_doc_registry.py` 的 `test_reading_flow_group_order` 分组映射（新增 `scenarios` 组并把 guides/reference/runbooks/附录顺延），否则新清单触发 KeyError
 - [ ] 2.8 `tests/test_dashboard_help_api.py`：新增用例——测试夹具 docs 目录放 `diagrams/test.svg`，`GET /api/help/image?name=diagrams/test.svg` 返回 200 且 Content-Type 含 `image/svg+xml`；`name=diagrams/../../x.svg` 与 `name=diagrams/x.txt` 返回 400
 - [ ] 2.9 自检：`node --test core/dashboard/static/tests/helpDiagramInline.test.mjs` 全绿；`python3 -m pytest tests/test_dashboard_help_api.py -q` 全绿；`tests/test_docs_lint.py` 中第⑥项 fixture 用例以 `-k` 单独运行全绿（全库零违规留第 5 阶段收口，此时对旧文档红属预期）
 
@@ -174,9 +178,9 @@
 
 ## 4. 重写与轻改
 
-> 对照 `docs/plans/2026-12-16-bmad-docs-gap-analysis.md` §1 的好坏实例；锚点保护按 design D8；下沉细节按 1.8 的核对结果链接到知识页。
+> 对照 `docs/plans/2026-12-16-bmad-docs-gap-analysis.md` §1 的好坏实例；锚点保护按 design D8；下沉细节按 1.8 的核对结果链接到知识页。全部重写与轻改页（4.1–4.11）正文首段均须为 1–3 句「读完你能回答什么」（非结构说明），轻改页在清零违规的同时补写首段。
 
-- [ ] 4.1 重写 `docs/help/README.md`：八行「你手上有 / 走哪条路」路由表开篇（第一次接触 / 明显小改 / 清晰小功能 / 模糊想法 / 已有原型 / 存量代码库 / SPEC 卡住或想改 / 想知道花费）；两条阅读路径；「## 目录」五组 + 附录分组表登记全部 35 篇；团队书签墙示例声明；CHANGELOG 提示；以代码为准声明
+- [ ] 4.1 重写 `docs/help/README.md`：八行「你手上有 / 走哪条路」路由表开篇（第一次接触 / 明显小改 / 清晰小功能 / 模糊想法 / 已有原型 / 存量代码库 / SPEC 卡住或想改 / 想知道花费）；两条阅读路径；「## 目录」五组 + 附录分组表登记除 README 自身外的其余 34 篇（集合 = `HELP_DOC_ORDER` 减 README 自身，docs-claims B1）；团队书签墙示例声明；CHANGELOG 提示；以代码为准声明
 - [ ] 4.2 重写 `docs/help/getting-started/02-concepts.md` 为枢纽页：闭环四步图（引用 `../diagrams/loop-four-steps.svg`，散文 alt ≥ 40 字）；按模式的选路线表；「你做的决定」（approve / 晋升 manual 档 / 冻结与解冻 / 回炉 / 恢复运行 / 告警处置 / evo 建议接受，每条一句「什么时候你会用到」）；full vs fast-track 图（引用 `full-vs-fast-track.svg`，替换 sequenceDiagram）；Agent 四组概览 + 链接 25；Worktree / Provider 隔离 / 多项目用户段；术语表（每条完整句带例子）；团队书签墙声明；删除 14 行 Agent 表与 `graph TB`
 - [ ] 4.3 重写 `docs/help/getting-started/03-lifecycle.md`：状态机图引用 `../diagrams/state-machine.svg`（替换 stateDiagram-v2）；每状态一节以「列表页看到它意味着什么 / 你需要做什么 / 框架正在做什么」组织；保留完整合法转移表、冻结与解冻、取消保持态、blocked 两语义表、Hook 段；daemon 重启恢复 / branch 回落链 / fast-track 恢复续做 / repair 待 re-merge / 评审冻结恢复各留一段用户视角 + 链接对应知识页；去 `:4126`、MUST、日志原文、SPEC slug
 - [ ] 4.4 重写 `docs/help/guides/07-governance-safeguards.md`：两节结构保留；每条规则配「对用户意味着什么」；D1 三键名行与 D2「默认 60 分钟」承诺行逐字保留，哨兵基准地位不变；声明 lint 六规则 / 产物硬门各检查 / 洗白不变量 / 读侧门禁改为「拦什么 / 你会看到什么 / 怎么出去」+ 链接知识页；去 SPEC slug 小节标题、实现史（`已改为…不再持有`、`82 个调用点`、`历史事故`）、行号、日志原文；首段改为「读完你能回答什么」
