@@ -4221,9 +4221,11 @@ class FenixDaemon:
         try:
             with tmp_path.open("r", encoding="utf-8") as f:
                 payload = json.load(f)
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
             # 信号已被 rename 消费（不会再重试），读不出合法内容按 payload
-            # 非法归因。
+            # 非法归因。RecursionError 同族防线（code-review item 1fe0656a9967：
+            # 超深嵌套 JSON 抛 RuntimeError 系非 JSONDecodeError，不纳入会在
+            # 文件已消费删除后穿出，静默丢弃请求且不走回执链路）。
             outcome["kind"] = "payload"
             return None
         finally:
@@ -7511,7 +7513,11 @@ class FenixDaemon:
             if not warnings and isinstance(data, dict):
                 try:
                     sigkill_wait = int(data.get("sigkill_wait") or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
+                    # OverflowError：json.loads 默认接受 Infinity 字面量，
+                    # int(inf) 抛此异常（非有限值按未上报 0 处理，code-review
+                    # item 48c2ddc6f1d9，对齐 _shutdown_drain_seconds 的
+                    # isfinite 回退口径）。
                     sigkill_wait = 0
                 if sigkill_wait < drain_seconds + SUPERVISOR_KILL_MARGIN_SECONDS:
                     warnings.append(
