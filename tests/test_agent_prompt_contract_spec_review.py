@@ -153,7 +153,7 @@ class TestEfficiency(_AnchorCase):
         "只查一次",
         "head -c",
         "600s",
-        "bin/run_full_suite.py --timeout 3600",
+        "`.fenix/verify.yaml` `regression` 段声明的回归命令",
         "run_in_background: true",
         "ScheduleWakeup",
         "sleep",

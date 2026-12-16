@@ -60,7 +60,7 @@ class TestWaveGateContractText(unittest.TestCase):
         """每组 commit 前置定向校验 MUST 条款：esbuild bundle + node 直跑、秒级、当场修复。"""
         self.assertIn("提交前定向校验", self.text)
         self.assertIn("每组 commit 前置一次廉价定向校验", self.text)
-        self.assertIn("esbuild bundle + node 直跑（秒级）", self.text)
+        self.assertIn("用项目自带的测试运行器直接跑一次（秒级）", self.text)
         self.assertIn("失败当场修复后再提交", self.text)
         # 与「验证不阻塞 commit」的关系显式化：有对应物的组，波前校验是 commit 前置（显式例外）
         self.assertIn("显式例外", self.text)
@@ -68,17 +68,17 @@ class TestWaveGateContractText(unittest.TestCase):
     def test_counterpart_mapping_clause(self):
         """对应物映射约定：同名同目录优先、import 反查为补充、无命中即跳过。"""
         self.assertIn("**对应物映射约定**", self.text)
-        self.assertIn("`<name>.test.ts` / `<name>.test.tsx`", self.text)
+        self.assertIn("`<name>.test.<ext>`", self.text)
         self.assertIn("import 反查为补充", self.text)
-        self.assertIn("无 `.test` 对应物」跳过校验", self.text)
+        self.assertIn("视为无测试对应物，跳过校验", self.text)
 
     def test_skip_clauses_including_tool_missing(self):
         """三类跳过条款，含工具不可用形态（esbuild/node_modules 缺失）。"""
         self.assertIn("**校验的执行者**", self.text)
         # ① 无对应物 ② 超时 ③ 工具不可用——三类均跳过并留痕、不阻塞提交
-        self.assertIn("① 本组无 `.test` 对应物", self.text)
+        self.assertIn("① 本组无测试对应物", self.text)
         self.assertIn("② 校验超时", self.text)
-        self.assertIn("③ 校验工具不可用（esbuild 或 node_modules 缺失）", self.text)
+        self.assertIn("③ 项目的测试运行器不可用（依赖未安装）", self.text)
         self.assertIn("跳过并留痕、不阻塞提交", self.text)
         self.assertIn("不得现场安装依赖", self.text)
 
@@ -93,8 +93,8 @@ class TestWaveGateContractText(unittest.TestCase):
     def test_load_bearing_component_clause(self):
         """承重件是定向 esbuild+node 校验而非 tsc --noEmit（tsconfig include 不含 .test/）。"""
         self.assertIn("**校验方式**", self.text)
-        self.assertIn("用 esbuild bundle + node 直跑，不是 `tsc --noEmit`", self.text)
-        self.assertIn("tsconfig include 通常不含 `.test/`", self.text)
+        self.assertIn("直接运行对应测试文件，不要只做类型检查", self.text)
+        self.assertIn("类型检查通常不覆盖测试文件", self.text)
 
     def test_boundary_with_wrapup_no_itemwise_clause(self):
         """与收尾「MUST NOT 逐条验证」显式划界：波前按组属提交门内自检。"""
@@ -155,8 +155,8 @@ class TestWaveCapInjectionRegression(unittest.TestCase):
             self.assertIn("**8**", prompt)
             # 修订后的契约条款经模板注入进入渲染产物（每次派发从盘加载）
             self.assertIn("提交前定向校验", prompt)
-            self.assertIn("esbuild bundle + node 直跑", prompt)
-            self.assertIn("用 esbuild bundle + node 直跑，不是 `tsc --noEmit`", prompt)
+            self.assertIn("用项目自带的测试运行器直接跑一次（秒级）", prompt)
+            self.assertIn("直接运行对应测试文件，不要只做类型检查", prompt)
             # 既有条款渲染不受修订影响
             self.assertIn("429 记忆降档", prompt)
             self.assertIn("**不允许**跑全量回归套件，回归由框架负责", prompt)

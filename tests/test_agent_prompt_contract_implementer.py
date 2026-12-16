@@ -164,9 +164,8 @@ class TestWorkflow(_AnchorCase):
         "- [x]",                      # 已勾选任务标记
         "stub",                       # 不得写桩
         "[fenix] {spec_name}:",       # 提交信息格式
-        "bin/run_full_suite.py --timeout 3600",   # 全量回归有界入口
-        "pytest tests/ -q",                        # 全量回归命令
-        "--baseline",                 # 存量/引入归类
+        "`.fenix/verify.yaml` `regression` 段",   # 全量回归命令与超时的权威源
+        "有界全量套件入口",             # 注入段名
         ".gitignore",                 # 运行时落盘路径的忽略覆盖
         "git status",                 # 提交前自查
     )

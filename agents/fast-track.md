@@ -85,7 +85,7 @@
   "mode": "fast-track",
   "summary": "<简要总结>",
   "completed_tasks": ["1.1", "2.3"],
-  "implementation": {"deliverables": ["core/foo.py"]},
+  "implementation": {"deliverables": ["<交付物相对路径>"]},
   "verification": {
     "scenarios": [
       {
