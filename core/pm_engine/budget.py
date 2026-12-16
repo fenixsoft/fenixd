@@ -1108,7 +1108,12 @@ class ImplBudget:
                     continue
                 try:
                     entry = json.loads(line)
-                except json.JSONDecodeError:
+                except (ValueError, RecursionError):
+                    # RecursionError 非 ValueError 子类（RuntimeError 系）：
+                    # 深嵌套畸形行 json.loads 递归爆栈，漏捕会穿出本函数
+                    # （调用方仅 OSError 容错）中断整轮对账/豁免判定；与
+                    # maintenance_ledger._parse_lines_to_entries 等仓库
+                    # jsonl 读侧既有双捕口径对齐（item 56c7970b5196）。
                     continue
                 if isinstance(entry, dict):
                     return entry
