@@ -15,8 +15,6 @@
   kind: modify
 - path: spec/changes/add-iv-workstation-flavors/.spec.yaml
   kind: modify
-- path: spec/changes/add-payload-authoring-and-verify-wip-isolation/.spec.yaml
-  kind: modify
 - path: spec/changes/add-playgroup-integration/.spec.yaml
   kind: modify
 - path: spec/changes/docs-claims-tests/.spec.yaml
