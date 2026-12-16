@@ -14,6 +14,8 @@
 
 ### drafted（草稿）
 
+![列表页的状态标签：Done 等审批、Pushed 已推送，Mode 列标出 fast-track](../images/01-ledger-done.png)
+
 **在列表页看到它**，说明 SPEC 刚创建，proposal、design 与 tasks.md 正在生成或已经写好、等待晋升；它还没有进入调度池。
 
 **你这边**要做的，是打开三份文档确认方案是否符合预期；如果你把 `gates.promote_mode` 设为 `manual`，需要在 Dashboard 点「晋升 ready」或运行 `python3 bin/fenix_cli.py promote <spec>` 放行。`evo-` 前缀的自动改进 SPEC 也以 `drafted` 进入这条流水线，是否接受由你在设置页「建议改进项」里决定。
@@ -134,6 +136,8 @@
 ## 冻结与解冻
 
 冻结通过 Dashboard 的 SPEC 冻结操作触发，人工冻结没有 CLI 子命令；状态写入 `blocked`，附带 `frozen: true` 标记与规范前缀的 error。冻结会立即终止该 SPEC 名下所有在跑的 Agent，评审与验证、实现与修复等都在内，现场经 WIP checkpoint 保全；冻结期间所有自动链路对状态的改写都会被挡住，唯一出路是解冻。解冻同样在 Dashboard 完成，可在 SPEC 行点「解冻」动作，或在冻结管理弹窗里解除定时，定时冻结到期由 daemon 自动解冻；解冻会恢复冻结前状态并清空 error，对未冻结的 SPEC 执行解冻不会有任何效果，可以放心调用。解冻后若保留分支上还有未合并提交，框架会自动在保留分支上续做，无需从零重做。
+
+![账本行的操作菜单：文档、修改状态、呼叫 Admin、调整优先级、设置拾取时间与删除](../images/03-row-menu.png)
 
 ## 取消保持态
 

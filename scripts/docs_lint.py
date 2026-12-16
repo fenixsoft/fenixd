@@ -204,7 +204,8 @@ def _style_prose_paragraphs(content: str) -> list[tuple[int, str]]:
             paras.append((start, "\n".join(cur)))
         cur = []
     for lineno, bare in lines:
-        if not bare or bare.startswith(("#", "|", "-", "*", ">", "+")) or bare[:2].rstrip(".").isdigit() and bare[2:3] == " ":
+        # 图片行（![alt](src)）与 HTML 注释不是正文段落，不计单句段落
+        if not bare or bare.startswith(("#", "|", "-", "*", ">", "+", "![", "<!--")) or bare[:2].rstrip(".").isdigit() and bare[2:3] == " ":
             flush()
             continue
         if not cur:

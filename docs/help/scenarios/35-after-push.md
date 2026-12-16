@@ -8,6 +8,8 @@ SPEC 推送之后还有归档、知识回填与复盘几步。本页说明 `/fen
 
 SPEC 到达 `pushed` 后，它的目录还留在活跃工作区 `spec/changes/<name>/`。归档把它收进历史，同时触发后续的知识蒸馏：
 
+![Archived 视图里已归档的 SPEC，状态保留为 Pushed](../images/35-archived.png)
+
 ```text
 /fenix-archive
 ```

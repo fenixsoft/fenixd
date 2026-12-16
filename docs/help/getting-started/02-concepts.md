@@ -29,6 +29,10 @@ fast-track 运行失败不会回退为 full 模式：恢复重入仍走 fast-tra
 
 框架把大部分环节自动化了，但下面这些事仍然交给你拍板。每一项都只在你遇到对应时刻才会用到。
 
+![账本行菜单「Change status」打开的修改状态弹窗：推送审批与归档两个人工入口都在这里](../images/03-change-status-modal.png)
+
+![待激活的 SPEC 在列表里带 Pending activation 标签，激活前不会被派发](../images/03-ledger-pending-activation.png)
+
 | 决定 | 何时用到 | 操作 |
 |------|----------|------|
 | approve | SPEC 到达 `done`、验证已通过并等你放行时 | 运行 `/fenix-approve` 审阅改动并推送；`gates.approve_mode` 设为 `auto` 时则会自动推送 |
@@ -45,11 +49,11 @@ fast-track 运行失败不会回退为 full 模式：恢复重入仍走 fast-tra
 
 full 模式把实现、验证与裁决拆成三次独立调用：implementer 在独立 worktree 中写代码，verifier 启动被测实例、执行场景并生成报告，planner-judge 依据报告判定通过或打回。fast-track 把实现与验证合并为一次调用，省去独立验证轮次与部分 worktree 开销，token 消耗更低；代价是没有独立 verifier 兜底，所以只适合影响面小、验证简单的需求。
 
-立项后 full 与 fast-track 的分流由 daemon 按 SPEC 的 `mode` 字段执行；草稿晋升前是否还要经过方案评审，见[生命周期与状态机](03-lifecycle.md)的 `drafted` 与 `reviewing` 两节。
+立项后 full 与 fast-track 的分流由 daemon 按 SPEC 的 `mode` 字段执行。草稿晋升前是否还要经过方案评审，见[生命周期与状态机](03-lifecycle.md)的 `drafted` 与 `reviewing` 两节。
 
 ## Agent 分组概览
 
-Fenix 共有 14 类 Agent，按职责分四组，你会在 Dashboard 的不同位置看到它们的工作痕迹：
+Fenix 共有 14 类 Agent，按职责分四组。你会在 Dashboard 的不同位置看到它们的工作痕迹：
 
 | 组 | 角色 | 负责什么 |
 |----|------|----------|

@@ -180,6 +180,8 @@ SPEC 目录的 `.spec.yaml` 写 `integration_verify: true` 即申请集成验证
 | CLI | `/fenix-process <spec-name>` → 验证报告 |
 | 文件 | `.fenix/verify-progress/<spec>/report.json`、`verification-report.md`、`screenshots/`（web 失败截图；CLI/API 证据在报告断言明细） |
 
+![SPEC 详情页的 Scenario results 页签：每个场景的断言、步骤与证据（英文界面）](../images/01-spec-scenarios.png)
+
 ## 相关文档
 
 - [生命周期与状态机](../getting-started/03-lifecycle.md) — verified/bug-found 转移与逃生门

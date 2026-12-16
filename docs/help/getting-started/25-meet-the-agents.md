@@ -13,6 +13,8 @@
 | 守护 | 异常处置、合回救回与自动修复 | administrator、arbiter、repair、code-fix |
 | 进化 | 从日常运行中沉淀改进 | self-review、evolution |
 
+![Run timeline 页签是看 Agent 工作痕迹的主要位置：Dev Agent 与 Dev Verify 节点各对应一类 Agent 的 run](../images/01-spec-timeline.png)
+
 ![Agent 拓扑图：四组共 14 类 Agent 围绕中央的 STATE 文件组织，执行组含 implementer、fast-track 与 verifier；评审组含 planner-plan、planner-judge，以及 spec-review、code-review 和 dispute-judge；守护组含 administrator、arbiter 以及 repair 与 code-fix；进化组含 self-review 与 evolution；PM Engine 高亮为调度中枢并向各组派发任务，各组以虚线边读写 STATE。](../diagrams/agent-topology.svg)
 
 表中 Agent 列的英文是角色名，Dashboard 时间轴里显示的是对应的中文标签，例如 implementer 显示为「开发 Agent」。
@@ -50,6 +52,8 @@
 |-------|--------|----------|----------------------|--------------|
 | self-review（每日自省） | 执行前 24 小时的项目运行数据摘要，以及既有 `.fenix/todo.md`（开启注入时），用来回顾浪费、失误与可改进项 | 每日回顾条目追加到 `.fenix/todo.md` 并自动提交；你可以直接预览和编辑这份文件 | 设置页（选定项目后）的「自省」页签（开关、执行时间、todo 预览与编辑）；概览页或运行记录里的「自省 Agent」记录 | 当天没有新条目时，先看设置页「自省」页签是否启用、执行时间是否已到，再看 `.fenix/todo.md` 是否可读；运行失败时查看概览页的运行记录与日志，修好环境后等下一个巡检周期 |
 | evolution（框架自进化复核） | 各项目 `.fenix/todo.md` 的新增条目，并独立回源读取源码、日志与 `.fenix/STATE.md` 核实，不照单全收 | 对每条给出结构化判定与可落地的 SPEC 草稿（暂存在 `.fenix/evolution/`）；你同意或开启自动接受后，生成 `evo-` 前缀的 SPEC 进入正常流水线 | 设置页「自进化」页签的「建议改进项」表格（查看分析结论、查看 SPEC 草稿、同意、拒绝），以及同页签的「清理所有项目自省内容」；运行记录里的「自进化 Agent」 | 表格为空或停在「草稿生成失败」时看分析结论里的证据是否充分；不合格的草稿可以直接拒绝；自动接受默认关闭，想逐条审核就保持关闭；自进化只在框架自托管部署中运行，部署形态不符时不会有产出 |
+
+![设置页的 Self Evolution 页签：自进化开关与建议改进项](../images/08-settings-evolution.png)
 
 ## 相关文档
 

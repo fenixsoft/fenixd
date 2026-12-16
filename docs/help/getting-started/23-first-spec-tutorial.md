@@ -8,6 +8,8 @@
 
 团队书签墙是虚构的内网小应用，成员提交带标题和标签的链接，列表可以按标签筛选，重复链接会被拒绝；它同时有页面和 HTTP 接口，规模恰好适合用单个 fast-track SPEC 做出来。本文假设你的项目里已有可启动的页面与接口骨架，或等价的同规模小功能，并且已写好 `.fenix/verify.yaml`。
 
+![做完之后得到的页面：提交表单、标签筛选与书签列表（英文界面）](../images/01-app-wall.png)
+
 ## 前置条件
 
 - 已完成[快速安装](22-install-quick.md)，并且 `/fenix-status` 可以正常输出。
@@ -54,6 +56,8 @@ Agent：这个需求集中在书签墙模块，预计 3 个验证场景（web �
 
 本步不需要你输入；等待时可以随时执行下面这条命令看进度。
 
+![实现进行中的台账行：状态 implementing、任务进度条与计时](../images/01-ledger-running.png)
+
 ```text
 /fenix-status
 ```
@@ -63,6 +67,10 @@ Agent：这个需求集中在书签墙模块，预计 3 个验证场景（web �
 ## 第 4 步 查看进度与产物
 
 在对话框输入下面这条命令，查看进度与产物。
+
+![SPEC 详情页顶部：任务清单与质量门禁](../images/01-spec-detail-tasks.png)
+
+![Run timeline 页签：从 Draft 到 Ready、Dev Agent run 到验证通过的时间轴](../images/01-spec-timeline.png)
 
 ```text
 /fenix-process team-bookmark-wall
@@ -101,6 +109,10 @@ spec/changes/team-bookmark-wall/
 - Dashboard 项目详情里能看到该 SPEC；时间轴有实现与验证节点，「场景结果」全部通过，「失败截图」为空；文档弹窗里的「验证报告」可读。
 - `.fenix/verify-progress/team-bookmark-wall/` 下存在 `report.json` 与 `test_scenarios.json`。
 - 确认推送后，远端仓库能看到这笔提交。
+
+![完成后的台账行：Done 标签、8/8 任务、12/12 场景通过与总耗时](../images/01-ledger-done.png)
+
+![Scenario results 页签：web 与 api 场景逐条通过](../images/01-spec-scenarios.png)
 
 ## 输出差异说明
 

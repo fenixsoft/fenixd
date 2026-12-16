@@ -50,9 +50,13 @@ SPEC 到达 `done` 状态后，就到了全流程中唯一的人工门禁点。�
 
 ![Fenix 闭环与打回环示意图：上方并排的入口标签「一句想法」「一份 SPEC」「一个 worktree」「一份报告」分别指向「需求 → 设计 → 实现 → 验证」各阶段；验证发现缺陷时沿打回环返回实现，验证通过后进入推送节点，推送节点高亮标出唯一人工门 /fenix-approve；底部产物带列出需求阶段的 proposal/design/tasks、实现阶段的分支与验证阶段的报告。](../diagrams/loop-four-steps.svg)
 
+![实现中的 SPEC 在项目台账里的样子：状态标签、fast-track 模式、任务进度条与已用时](../images/01-ledger-running.png)
+
 ## 进度查看
 
 流程跑起来后，观察窗口按信息详细程度递增排列。各窗口的入口如下。
+
+![SPEC 详情页顶部：项目信息、任务清单勾选进度与质量门禁卡片](../images/01-spec-detail-tasks.png)
 
 - **状态总览**：`/fenix-status` 一句话总结 + 各 SPEC 状态表
 - **SPEC 详情**：`/fenix-process <spec-name>` 查看 tasks.md 进度、运行记录、验证报告

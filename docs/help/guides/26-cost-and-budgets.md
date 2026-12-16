@@ -23,6 +23,8 @@
 
 三档比例是内置的（80% / 95% / 100%），不能单独改比例；你能设的是预算上限 `agents.token_budget_millions`（单位：百万 input token；设为 0 关闭预算检查）。它是项目级阈值，按每个 SPEC 各自的累计 input token 计算占比。
 
+![设置页的 Budget 页签：token 预算与实现尝试预算等键](../images/08-settings-token.png)
+
 你可以通过下面任一方式设置：
 
 - 在 Dashboard 打开「配置」→「预算」页签，修改「Token 预算」并保存；
