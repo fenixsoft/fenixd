@@ -2,3 +2,4 @@ schema: spec-driven
 created: 2026-12-02
 mode: fast-track
 title: 散件升级告警认领后同步降级收口
+title_en: Demote and close stray escalation alerts once claimed
