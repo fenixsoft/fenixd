@@ -1,35 +1,22 @@
 # 验证报告：rewrite-help-docs-for-users
 
-> ⚠️ 本报告由框架于 2026-12-16T04:17:35Z 自动合成（裁决 Agent 未写报告，已由框架合成），内容为结构化验证产物（report.json / .fenix-run-result.json）的忠实渲染。
-> 报告时效标记（判定本报告是否属上一轮）：合成源轮次指纹：report.json@2026-12-16T04:13:17.554837+00:00+run-result@mtime1797394642068297816
+> ⚠️ 本报告由框架于 2026-12-16T04:32:39Z 自动合成（裁决 Agent 未写报告，已由框架合成），内容为结构化验证产物（report.json / .fenix-run-result.json）的忠实渲染。
+> 报告时效标记（判定本报告是否属上一轮）：合成源轮次指纹：report.json@2026-12-16T04:32:33.657720+00:00+run-result@mtime1797395558309258172
 
-## 结论：❌ 未通过（Bug Found）
+## 结论：✅ 通过（verified）
 
-**状态：bug-found — 30/31 场景通过，1 失败，0 错误（1 个真实产品 Bug）**
+**状态：verified — 31/31 场景通过，0 失败，0 错误（全部场景通过）**
 
-31 场景 30 过 1 败。唯一失败 web-help-knowledge-link-rendered-as-text 为 product-bug：help a 组件知识页分支渲染链接标签而非 SPEC 要求的路径文本（index.tsx:493-495 vs specs/help-center/spec.md:47），属确定性源码/SPEC 对照缺陷，免复现。其余 30 场景全过；静态情报 3 项（stale_literal_port + 8 处二字汉文选择器）经源码与执行证据核实均为误报，已在各场景 evidence.static_intel_review 说明，无需修场景文件。
+全绿快道: 31/31 场景通过、0 失败 0 警告——无分类对象，跳过 judge 机械 verified
 
 | 指标 | 数量 |
 | --- | --- |
-| 通过 | 30 |
-| 失败 | 1 |
+| 通过 | 31 |
+| 失败 | 0 |
 | 错误 | 0 |
-| 产品 Bug | 1 |
+| 产品 Bug | 0 |
 | 本链增量 Token（输入） | 11.38M |
 | 本链增量 Token（输出） | 0.13M |
-
-
-## 真实产品 Bug
-
-### BUG-01（severity=minor）· element_visible
-
-- 关联场景：web-help-knowledge-link-rendered-as-text
-- 描述：帮助文档中指向 spec/knowledge/domains/ 能力页的仓库相对 .md 链接未按 SPEC 要求以路径文本渲染：打开 guides/07-governance-safeguards.md 后页面 DOM 中不存在 spec/knowledge/domains 文本（步骤4 wait 超时）。链接标签被原样渲染为普通 span 文本。
-- 根因：core/dashboard/static/src/pages/help/index.tsx:493-495 知识页分支注释声明「按路径文本渲染」，实现却 return <span>{children}</span> 渲染链接标签（如「交付物声明机械化前置约束」）而非 href 路径 docPart，违背 specs/help-center/spec.md:47「该链接按路径文本渲染」（design D3）。
-- 证据（场景 web-help-knowledge-link-rendered-as-text 结构化证据，引用）：
-  - failed_assertions: [{"type": "step_error", "selector": "text=spec/knowledge/domains", "expected": "步骤成功：guides/07-governance-safeguards.md 正文可见 spec/knowledge/domains 路径文本", "actual": "Page.wait_for_selector: Timeout 10000ms exceeded, waiting for locator(\"text=spec/knowledge/domains\") to be visible"}]
-  - screenshots: []
-  - first_failed_step: 步骤4 wait text=spec/knowledge/domains 超时：页面已加载（步骤3 h1 可见），但渲染 DOM 中不存在知识页路径文本
 
 
 ## 场景结果
@@ -66,14 +53,7 @@
 | web-help-diagram-inlines-svg | 语义 SVG 内联渲染：打开 03-lifecycle.md，diagrams/state-machine.svg 以 `<svg class="fenix-diagram">` 内联渲染（非 <img>），切换主题后仍内联可见，无控制台/网络错误（specs/help-center「SVG 图内联且随主题切换」「语义 SVG 图内联渲染」）。路由出处：core/dashboard/static/src/app.tsx:409（/help 路由）；图端点 GET /api/help/image?name=diagrams/state-machine.svg 见 core/dashboard/routes/base.py:830。 | pass | 0/6 | - |
 | web-help-diagram-inline-failure-fallback | SVG 内联失败回退 <img>：mock 图片端点返回非 SVG 文本（200 application/json 的 {}）后打开 03-lifecycle.md，正文不白屏（h1 在场），该图位置回退为指向 /api/help/image 的 <img> 而非 svg.fenix-diagram（specs/help-center「内联失败回退」）。路由出处：core/dashboard/static/src/app.tsx:409（/help 路由）；img 组件 core/dashboard/static/src/pages/help/index.tsx:422-437。 | pass | 0/3 | - |
 | web-help-non-diagram-images-unchanged | 非 diagrams 图片行为不变：打开 guides/16-prototype-annotation.md，六张 ../images/16-*.png 仍以 <img src=/api/help/image?name=...> 渲染，无 svg.fenix-diagram 混入（specs/help-center「非 diagrams 图片不受影响」「组内图片渲染」）。路由出处：core/dashboard/static/src/app.tsx:409（/help 路由）；图片解析 core/dashboard/static/src/pages/help/index.tsx:422-437。 | pass | 0/5 | - |
-| web-help-knowledge-link-rendered-as-text | 知识页仓库相对链接不触发页内切换、不渲染为可跳转锚点：打开 guides/07-governance-safeguards.md，正文按路径文本呈现 spec/knowledge/domains/ 链接目标，DOM 中不存在指向 spec/knowledge 的 <a href>（href 链接形态不越界请求文档端点）（specs/help-center「知识页仓库相对链接不触发页内切换」、design D3）。路由出处：core/dashboard/static/src/app.tsx:409（/help 路由）；a 组件 core/dashboard/static/src/pages/help/index.tsx:363-419。 | failed（已修正） | - | product-bug |
-
-
-## 断言级豁免清单
-
-以下失败断言被归类为非产品缺陷（不记产品 Bug），逐条列出供人工复核豁免是否掩盖真实缺陷（场景级一句话归因不足以复核）。
-
-无非 product-bug 的被豁免失败断言。
+| web-help-knowledge-link-rendered-as-text | 知识页仓库相对链接不触发页内切换、不渲染为可跳转锚点：打开 guides/07-governance-safeguards.md，正文按路径文本呈现 spec/knowledge/domains/ 链接目标，DOM 中不存在指向 spec/knowledge 的 <a href>（href 链接形态不越界请求文档端点）（specs/help-center「知识页仓库相对链接不触发页内切换」、design D3）。路由出处：core/dashboard/static/src/app.tsx:409（/help 路由）；a 组件 core/dashboard/static/src/pages/help/index.tsx:363-419。 | pass | 0/5 | - |
 
 ## 本轮场景集变更
 
