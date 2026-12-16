@@ -9,12 +9,13 @@
   padding: 0;
 }
 
-/* 分组标题：小号次级色，分隔四组与附录
-   （revise-help-page-layout 2.1：字号 12→13px，落 DESIGN.md 字号阶 13 档） */
+/* 分组标题：次级色，分隔各组与附录
+   （revise-help-page-layout 2.1：字号 12→13px；2026-12-16 用户裁决：字号 13→14px
+   落 DESIGN.md 字号阶 14 档、上下 padding 统一 8px） */
 .help-menu-group-title {
-  padding: 8px 8px 2px;
+  padding: 8px;
   color: var(--ant-color-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
