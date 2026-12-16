@@ -281,7 +281,7 @@ class ApiRunner(VerifyRunner):
             if isinstance(_raw_timeout, bool):
                 raise TypeError("bool 形态不可作秒数")
             timeout = float(30.0 if _raw_timeout is None else _raw_timeout)
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, OverflowError) as e:
             # 非法 timeout（非数字字符串/结构化值）归一为本步骤结构化失败，
             # 而非 ValueError 穿出令整个场景 run 异常中断。
             return {
@@ -650,7 +650,7 @@ class ApiRunner(VerifyRunner):
             if isinstance(_raw_duration, bool):
                 raise TypeError("bool 形态不可作秒数")
             duration = float(5.0 if _raw_duration is None else _raw_duration)
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, OverflowError) as e:
             # 非法 duration（非数字字符串/结构化值）归一为本步骤结构化失败，
             # 与 http_request 的 timeout 防御口径对齐，而非 ValueError 穿出
             # 令整个场景 run 异常中断。
