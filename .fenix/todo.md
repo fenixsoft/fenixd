@@ -1751,3 +1751,7 @@
   - 证据：三个 run 终态 run_metrics 逐字段核对：code-review-1797264046 turns=1552/text_turns=68（4.4%）；evo-1797271560 turns=169/text_turns=86（50.9%，model=glm-5.3-flash，零停滞、653.4 秒成功收尾）；admin-fenixd-1797329537 turns=100/text_turns=58（58%，散件收编处置 run）；全仓形态序列回源：12-06 窗 4.1%→12-08 窗 55.1%→12-09 窗 48.8%→12-12 窗 50.6%→12-13 窗 41.8%→12-14 窗 41.0%→本窗 4.4%。
   - 调查评估：输出纪律观察线回访。已核实事实：三 run 占比与 model 字段按档案终态行核对一致；agents/ 模板实测 planner-plan/code-review/code-fix 三模板有输出纪律节、administrator 与 evolution（自进化复核）车道无。夜审三连窗低于 45% 使「连续 3 轮观察窗占比无压降才转模型版本对照」的止损计数保持归零，全仓形态震荡区间未收敛，归因不预设（全仓父 run 批派发叙述不在纪律节约束面 vs 模型行为漂移，两假说并存）。evolution 命中为该车道首窗（既往最高 30.7% 未过线），按现行规则（同车道连续两窗命中才做收敛试验）留痕不触发处置；admin 边缘样本若下窗再现即构成该车道第二窗。与存量关系：响应机制 evo-text-turn-inflation-response 的输出纪律仅覆盖三模板车道；收敛试验/模型对照通道的承接种子已被清理删除，仍无承接。结论：观察留痕，零代码动作。
   - 建议：夜审维持按止损判据观察；evolution 与 admin 两车道各记首窗/边缘样本，下窗再命中即评估比照三模板补输出纪律节或按 model 字段做对照；模型对照通道需随接受批次重新登记承接条目。
+
+## 2026-12-17
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/dashboard-frontend/frontend-test-scaffold.md：锚点悬空: services/umi；锚点悬空: core/dashboard/static
