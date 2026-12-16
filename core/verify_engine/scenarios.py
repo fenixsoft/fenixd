@@ -1136,7 +1136,7 @@ def _num_field(d: dict, key: str, strict: bool = True) -> Optional[float]:
         raise ValueError(f"步骤 {key} 须为数值（秒），收到 {raw!r}") from None
     try:
         return float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         if not strict:
             return None
         raise ValueError(f"步骤 {key} 须为数值（秒），收到 {raw!r}") from None
@@ -1757,7 +1757,7 @@ def _validate_web(scenario: TestScenario) -> list[str]:
         if a.type == "no_overlap":
             try:
                 t = float(a.threshold)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 t = None
             if t is None or not 0 < t < 1:
                 errors.append(
@@ -2326,7 +2326,7 @@ def _read_scenario_json(path: Path) -> Any:
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
         raise ValueError(f"场景文件格式错误: JSON 解析失败: {e}") from e
 
 

@@ -123,7 +123,7 @@ def _judge_verify_round(pipeline, spec_name: str) -> int:
     entry = _safe_read_entry(pipeline, spec_name, "_verify_fail_rounds 轮次读取")
     try:
         return int(entry.get("_verify_fail_rounds", 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -196,7 +196,7 @@ def _budget_conserve_state(pipeline, spec_name: str) -> dict:
         tokens_in = (
             0 if isinstance(raw_tokens_in, bool) else int(raw_tokens_in or 0)
         )
-    except (TypeError, ValueError, AttributeError):
+    except (TypeError, ValueError, OverflowError, AttributeError):
         tokens_in = 0
     state["enabled"] = True
     state["threshold"] = threshold
@@ -224,7 +224,7 @@ def _judge_report_context_key(pipeline, spec_name: str):
     p = verify_progress_dir(pipeline, spec_name) / "report.json"
     try:
         report = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         report = None
     if isinstance(report, dict):
         ts = report.get("timestamp")
@@ -256,13 +256,13 @@ def _judge_round_state(pipeline, spec_name: str) -> dict:
     def _int_or(v, d=0):
         try:
             return int(v or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return d
 
     try:
         stored_round = entry.get(_JUDGE_ROUND_ID_FIELD)
         same_round = stored_round is not None and int(stored_round) == current_round
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         same_round = False
     if same_round:
         # STATE 属性以字符串持久化：stored 统一 str 归一后与当前键比对
@@ -1000,7 +1000,7 @@ def _judge_hard_cap_freeze(pipeline, spec_name: str, count: int,
     def _int_field(name: str) -> int:
         try:
             return int(entry.get(name, 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0
 
     exhausted_rounds = _int_field(SCENARIO_REPAIR_EXHAUSTED_FIELD)
@@ -1223,7 +1223,7 @@ def _judge_rerun_count(pipeline, spec_name: str, delta: int = 0) -> int:
     count = 0
     try:
         count = int(entry.get(JUDGE_RERUN_COUNT_FIELD, 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         count = 0
     if frozen:
         # 冻结早退：复用上方受保护转换（脏值按 0 兜底），不再递增
@@ -1315,7 +1315,7 @@ def _all_green_fast_path(pipeline, spec_name: str, report: dict, fail_count: int
         # 常规 judge；归一只用于本校验（局部 fail_total），原 fail_count 门
         # 判定语义不变。
         fail_total = int(fail_count or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         pipeline._context.logger.warning(
             "pm_engine",
             f"全绿快道 summary 数值字段脏值 '{spec_name}' — 不可判定全绿，走常规 judge",
@@ -1483,7 +1483,7 @@ def _last_planner_run_cost(pipeline, spec_name: str) -> str:
                     for line in fh:
                         try:
                             d = json.loads(line)
-                        except (json.JSONDecodeError, ValueError):
+                        except (json.JSONDecodeError, ValueError, RecursionError):
                             continue
                         if isinstance(d, dict) and d.get("type") == "result":
                             dur = d.get("duration_ms")
@@ -1492,7 +1492,14 @@ def _last_planner_run_cost(pipeline, spec_name: str) -> str:
                 if duration_s:
                     hours = duration_s / 3600.0
                     parts.append(f"最近 planner run {hours:.1f} 小时")
-    except (OSError, json.JSONDecodeError, ValueError, TypeError, OverflowError):
+    except (
+        OSError,
+        json.JSONDecodeError,
+        ValueError,
+        TypeError,
+        OverflowError,
+        RecursionError,
+    ):
         # OverflowError 同族补齐（code-review item bf76f785253f）：jsonl 转录
         # duration_ms 为巨大 int 时 float() 溢出按取数失败降级（fail-open 不
         # 穿帮），与上方 STATE 段第 1455 行口径对齐。

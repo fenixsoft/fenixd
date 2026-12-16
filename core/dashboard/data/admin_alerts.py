@@ -479,14 +479,22 @@ def chain_overview(project_root) -> dict:
     from core.admin_store import AdminStore
     from core.pm_engine.escalation_chain import ChainQuotaStore, load_chain_state
 
+    from core.config import ConfigLoader
+
     state = load_chain_state(project_root)
     cfg = ChainQuotaStore(project_root).quota_config()
     # cap 读取走 _safe_int fail-open 归一（code-review item a32319b4065a）：
     # quota_config 值被手改为非数值真值时裸 int() 抛 ValueError 会让整个
-    # chain_overview 读路径 5xx，与本函数其余计数字段防御口径对齐（归 0
-    # 即回落缺省档语义，与 quota_config 解析失败回落缺省 cap 同向）
+    # chain_overview 读取路径 5xx，与本函数其余计数字段防御口径对齐。
+    # 上限语义下归 0 是「零配额即耗尽」而非缺省档（attempts>=0 恒真会
+    # 把全部签名误判 exhausted），故归一结果 <=0 时回落链缺省 cap
+    # （code-review item 772eeb404f6b）
     admin_cap = _safe_int(cfg.get("admin_attempts"))
+    if admin_cap <= 0:
+        admin_cap = ConfigLoader.CHAIN_ADMIN_ATTEMPTS_DEFAULT
     arbiter_cap = _safe_int(cfg.get("arbiter_rulings"))
+    if arbiter_cap <= 0:
+        arbiter_cap = ConfigLoader.CHAIN_ARBITER_RULINGS_DEFAULT
     in_flight = [dict(x) for x in state["in_flight"]]
 
     # 上升件读取提前到 signatures 构建前：在办 problem 摘要、签名 esc 计数

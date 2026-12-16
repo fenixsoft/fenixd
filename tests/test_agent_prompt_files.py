@@ -263,13 +263,16 @@ class TestProjectExtraPrompt:
         assert "项目附加提示词" not in prompt
         # fix-agent-noninteractive-contract 2.5：非交互契约段在统一收尾处
         # 注入（动态段之后、项目附加段之前），逐字节 baseline 同步纳入。
+        # add-locale-driven-artifacts-and-titles 1.2：产物语言段殿后（运行时
+        # 注入段末尾、项目附加段之前），baseline 同步纳入保持逐字节不变式。
         baseline = runner._prompt_builder._fill_placeholders(
             (AGENT_PROMPT_DIR / AGENT_PROMPT_FILES["verifier"]).read_text(
                 encoding="utf-8"),
             "verifier", "demo", None,
         ) + runner._prompt_builder._verifier_breakpoint_section("demo") \
             + runner._prompt_builder._noninteractive_contract_section() \
-            + runner._prompt_builder._evidence_placement_section("demo")
+            + runner._prompt_builder._evidence_placement_section("demo") \
+            + runner._prompt_builder._locale_section()
         assert prompt == baseline
 
     def test_empty_extra_file_zero_injection(self, tmp_path):

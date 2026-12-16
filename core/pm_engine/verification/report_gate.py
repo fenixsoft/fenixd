@@ -314,7 +314,8 @@ def _verifier_result_is_stale(
             data = json.loads(result_path.read_text(encoding="utf-8"))
         # UnicodeDecodeError（非 UTF-8 字节/半截二进制）与 JSON 语法错同属内容
         # 损坏：不可读一律判陈旧（fail-closed），与 pipeline.py 读取点口径对齐。
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        # RecursionError（深层嵌套损坏产物）同属不可读，防异常路径打穿读链。
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
             return True
     if not isinstance(data, dict):
         return True
@@ -433,10 +434,11 @@ def _read_verifier_result(
             return VerdictReadResult.failure("missing", f"{result_path}")
         try:
             data = json.loads(result_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
             # UnicodeDecodeError（非 UTF-8 字节）属产物内容损坏而非 IO 失败：
             # 归 parse 分池（与 pipeline.py 读取点捕获口径对齐），不可读仍
             # fail-closed 返回 ok=False，绝不放行。
+            # RecursionError（深层嵌套损坏产物）同样是内容损坏，同归 parse。
             pipeline._context.logger.warning(
                 "pm_engine",
                 f"Failed to read {role_label} result (fail-closed): {e}",
@@ -554,9 +556,10 @@ def _read_shared_result(
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
         # UnicodeDecodeError（非 UTF-8 字节）属产物内容损坏而非 IO 失败：归
         # parse 分池（与 pipeline.py 读取点捕获口径对齐），仍 fail-closed。
+        # RecursionError（深层嵌套损坏产物）同归 parse。
         return VerdictReadResult.failure("parse", f"{path}: {e}")
     except OSError as e:
         # IO 失败（权限/设备错误等）≠ 产物格式损坏：独立 reason=io-error，与
@@ -682,7 +685,9 @@ def _read_verdict(pipeline, spec_name: str) -> VerdictReadResult:
         stamp_probe = None
         try:
             stamp_probe = json.loads(primary.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError, RecursionError):
+            # RecursionError（深层嵌套损坏产物）同属不可读，回落 data=None
+            # 重读并交由 _read_verifier_result 按 parse 口径 fail-closed 归因。
             stamp_probe = None
         if _is_verifier_dispatch_stamp(stamp_probe, spec_name):
             pipeline._context.logger.warning(

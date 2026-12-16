@@ -363,8 +363,12 @@ class CliRunner(VerifyRunner):
             timeout = float(
                 DEFAULT_RUN_TIMEOUT if _raw_timeout is None else _raw_timeout
             )
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, OverflowError) as e:
             # 非法 timeout（非数字字符串/结构化值）归一为本步骤结构化失败，
+            # OverflowError 兜住 JSON 超长整数（float(10**400)）——json.loads
+            # 解析为精确 int 后 float() 溢出，不捕会穿出被引擎 gather 兜成
+            # 无步骤定位的裸 error 并丢失同场景步骤证据（code-review item
+            # c945eef50d07，与 engine.py max_parallel 捕 OverflowError 同规）。
             # 而非 ValueError 穿出令整个场景 run 异常中断（与 api_runner 同规）。
             # 判 error 与 cwd 缺失同口径：场景定义缺陷不进 product-bug 管道
             # （item 74368415e965）
@@ -599,6 +603,18 @@ class CliRunner(VerifyRunner):
             gathered = await asyncio.wait_for(_collect(), timeout=timeout)
             stdout_b, stdout_read_truncated = gathered[0]
             stderr_b, stderr_read_truncated = gathered[1]
+        except asyncio.CancelledError:
+            # 外层任务取消（CancelledError 为 BaseException 子类，不经
+            # TimeoutError/Exception 两条分支）：已 spawn 的 new_session 子
+            # 进程组若不杀会遗留孤儿命令进程（引擎侧 teardown 对 cli runner
+            # 无进程清理）。按超时/异常路径同规强杀进程组并尽力收割后原样
+            # re-raise，保持取消语义（code-review item 134f22833679）
+            self._kill_process_group(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=5)
+            except Exception:
+                pass
+            raise
         except asyncio.TimeoutError:
             if stdin_pump is not None and not stdin_pump.done():
                 # 同上：强杀后读端全关、泵送本会以 EPIPE 自行收尾，显式

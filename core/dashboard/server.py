@@ -716,8 +716,8 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
         )
     except OSError as e:
         # 「地址已占用」类 errno 闭集（W13 端口语义平台化）：98=Linux EADDRINUSE、
-        # 48=macOS EADDRINUSE、56=macOS ECONNRESET 与 Linux EALREADY（按平台
-        # 各有所指，见下段逐值注记）；Windows 同语义补编
+        # 48=macOS EADDRINUSE、56 在 Linux 为 EBADRQC、在 macOS 为 EISCONN，
+        # 均无地址占用语义，属保守收录（见下段注记）；Windows 同语义补编
         # 10048=WSAEADDRINUSE / 10013=WSAEACCES（SO_EXCLUSIVEADDRUSE 占用形
         # 态）/ 10054=WSAECONNRESET。三值判据不动（行为逐位不变）。
         if e.errno not in (98, 48, 56, 10013, 10048, 10054):
@@ -727,7 +727,7 @@ def serve(registry: Registry, port: int = 8787, static_dir=None):
             # 实际判据就是 errno，此处化简约。
             # errno 逐值语义（code-review item 33e07020156d）：98=Linux EADDRINUSE、
             # 48=macOS EADDRINUSE——errno 常量取值随平台不同，这里按字面量并列做
-            # 跨平台兜底；56=Linux EALREADY，本义「连接已在进行」，并无「地址已
+            # 跨平台兜底；56 在 Linux 为 EBADRQC、在 macOS 为 EISCONN，均无「地址
             # 占用」语义，收录理由初版提交 6393f97d 未说明、已不可考。移除属行为
             # 变更（可能改变既有环境的接管路径实测面），保守保留判据不变。
             raise

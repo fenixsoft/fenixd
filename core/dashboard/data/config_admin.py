@@ -129,6 +129,11 @@ _SOURCE_KEYS = [
     "arbiter.budget_wallclock_s",
     "arbiter.budget_tokens",
     "arbiter.max_consecutive_failures",
+    # harden-arbiter-lane-resilience：arbiter 节两新键（无设置页编辑字段，
+    # 但手工配置/程序化 write_config 可写——补受管键白名单使来源标注与
+    # _deep_merge_managed 合并分支覆盖 get_arbiter_config 全六键）
+    "arbiter.max_consecutive_infra_failures",
+    "arbiter.preflight_ttl",
     # add-escalation-chain-admin-arbiter 5.3：处置链配置四键（设置页处置链
     # 面板可编辑；链头每次判定即时解析项目级配置，保存即热更新）
     "chain.admin_attempts",
@@ -199,8 +204,17 @@ _TRANSIENT_KEYS = (
     "transient_break_cooldown_seconds",
 )
 _TRANSIENT_NUMERIC_KEYS = _TRANSIENT_KEYS[1:]
-# add-arbiter-lane：arbiter 节三正整数键（来源标注/合并/前置校验/merged 校验共用）
-_ARBITER_INT_KEYS = ("budget_wallclock_s", "budget_tokens", "max_consecutive_failures")
+# add-arbiter-lane：arbiter 节正整数键（来源标注/合并/前置校验/merged 校验共用）
+# harden-arbiter-lane-resilience：补 max_consecutive_infra_failures / preflight_ttl
+# 两键（同 get_arbiter_config 六键白名单——缺登记则来源徽标恒 user 且写路径
+# 合并分支静默丢弃）
+_ARBITER_INT_KEYS = (
+    "budget_wallclock_s",
+    "budget_tokens",
+    "max_consecutive_failures",
+    "max_consecutive_infra_failures",
+    "preflight_ttl",
+)
 # add-escalation-chain-admin-arbiter 5.3：chain 节三正整数键（同上四处共用）
 _CHAIN_INT_KEYS = ("admin_attempts", "arbiter_rulings", "reset_window_days")
 
@@ -820,8 +834,8 @@ def _managed_key_sources(raw: dict) -> dict:
         _scs_idle = scs_raw.get("idle_confirm_seconds")
         if isinstance(_scs_idle, int) and not isinstance(_scs_idle, bool) and _scs_idle > 0:
             sources["stale_code_selfheal.idle_confirm_seconds"] = "project"
-    # add-arbiter-lane：arbiter 节四键合法类型才标注（enabled 严格 bool、
-    # 三正整数——对齐 stale_code_selfheal 同款）
+    # add-arbiter-lane：arbiter 节六键合法类型才标注（enabled 严格 bool、
+    # 五正整数——对齐 stale_code_selfheal 同款）
     arb_raw = raw.get("arbiter")
     if isinstance(arb_raw, dict):
         if isinstance(arb_raw.get("enabled"), bool):
@@ -1137,7 +1151,7 @@ def _default_echo_view(scope: str) -> dict:
         # 解析失败/resolve_config 异常）回显旧值，用户保存会把旧缺省显式
         # 落盘压过新缺省）
         "self_evolution": _CLICRT.get_self_evolution_config({}),
-        # add-arbiter-lane：arbiter 四键缺省经读取器取（与 verify/stale_code_
+        # add-arbiter-lane：arbiter 六键缺省经读取器取（与 verify/stale_code_
         # selfheal 块同款单源——避免设置页以旧值回填表单、用户保存即把旧
         # 缺省显式写入项目配置、静默覆盖新缺省）
         "arbiter": _CLICRT.get_arbiter_config({}),
@@ -2014,7 +2028,7 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
             merged["stale_code_selfheal"]["enabled"] = scs["enabled"]
         if scs.get("idle_confirm_seconds") is not None:
             merged["stale_code_selfheal"]["idle_confirm_seconds"] = scs["idle_confirm_seconds"]
-    # add-arbiter-lane：arbiter 节四键合并（前置校验已拒绝非法值，此处只
+    # add-arbiter-lane：arbiter 节六键合并（前置校验已拒绝非法值，此处只
     # 应用合法值；缺省透传由 get_arbiter_config 兜底）。显式 null 与「未提交」
     # 同义（前置校验对 None 放行），不落盘以免读侧归一回缺省静默翻转存量值
     # （code-review item 87cc1fcac728 同款）
@@ -2720,7 +2734,7 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                     f"integer: {_scs_v!r}"
                 )
 
-    # add-arbiter-lane：arbiter 四键前置校验（enabled 严格 bool、三正整数；
+    # add-arbiter-lane：arbiter 六键前置校验（enabled 严格 bool、五正整数；
     # bool 是 int 子类须显式排除——非法值直接拒绝 400 不静默落盘）
     if isinstance(config_patch.get("arbiter"), dict):
         _arb_p = config_patch["arbiter"]

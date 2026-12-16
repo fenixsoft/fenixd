@@ -238,7 +238,7 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
         return {"freeze_skipped": "file_missing"}
     try:
         planner_scenarios = json.loads(scenarios_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
         # 解析失败属数据损坏信号（code-review 26c1f77eb84a）：冻结层留 WARNING
         # 现场，衔接阶段2 _load_frozen_or_escalate 的 corrupt 报错归因链
         # （3.6 留痕口径：失败不得零痕迹）。
@@ -531,7 +531,12 @@ def _apply_scenario_freeze(pipeline, spec_name: str,
         if backup.exists():
             try:
                 backup_data = json.loads(backup.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+            except (
+                OSError,
+                json.JSONDecodeError,
+                UnicodeDecodeError,
+                RecursionError,
+            ) as e:
                 # code-review c4f7e68b4019：备份读失败与下方「顶层非列表」
                 # 同属备份不可用，两种形态留痕口径一致——否则排障只见
                 # 「定义不可恢复」剔除结论，无法归因备份从未写过/被截断/

@@ -974,6 +974,21 @@ class CliAssertionRunner:
                     "pass": False,
                     "error": f"stdout 非合法 JSON: {stdout[:120]}",
                 }
+            except RecursionError:
+                # 超深嵌套 stdout 会让 json.loads 抛 RecursionError（非
+                # JSONDecodeError 子类）：不捕会穿到 run() 泛化兜底丢掉定向
+                # 归因，口径对齐 cli_runner 解析侧同款文案
+                return {
+                    "type": "json_output",
+                    "layer": 3,
+                    "step": a.get("step"),
+                    "path": a.get("path"),
+                    "pass": False,
+                    "error": (
+                        "stdout 嵌套过深解析中止"
+                        f"（RecursionError，{len(stdout.encode('utf-8'))} 字节）"
+                    ),
+                }
         # fail-closed：非字符串 path（如 YAML 合法标量 path: 5 归一成 int）
         # 不静默放行——原样传给 evaluate_json_path 会在路径 token 拆分时抛
         # TypeError，被 run() 兜底归一成泛化「断言执行异常」，丢掉「path 字段

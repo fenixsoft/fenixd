@@ -843,7 +843,7 @@ def rerun_anchor_transient_failures(context, spec_name: str, report, node_runner
                 try:
                     failed_val = int(summary.get("failed", 0) or 0)
                     passed_val = int(summary.get("passed", 0) or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     failed_val = passed_val = None
             if failed_val is not None and failed_val > 0:
                 sc["status"] = "pass"
@@ -2585,7 +2585,7 @@ class VerificationPipeline:
         # env_blocked（维持人工，D2.3）。
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
             self._context.logger.error(
                 "pm_engine",
                 f"冻结场景文件解析失败 '{spec_name}'（不属契约漂移，维持人工）: "
@@ -2620,7 +2620,7 @@ class VerificationPipeline:
                 # migrate_frozen_contract 消费的是原始 dict 条目）。
                 try:
                     raw = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
                     # 重读异常兜底 fail-closed（design D3）：与下方不可拯救
                     # 同通道收敛，不放大拯救面。
                     self._context.logger.error(
@@ -2911,7 +2911,7 @@ class VerificationPipeline:
                     )
                     or 0
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 exhausted_rounds = 0
             if exhausted_rounds == 0:
                 # 首次耗尽：落显式重验日程（排程定时器 + _dispatch_backoff_until
@@ -3008,7 +3008,7 @@ class VerificationPipeline:
                 )
                 or 0
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             gate_exhausted_rounds = 0
         if gate_exhausted_rounds >= 1:
             # 写点前状态复核（code-review item 42f875d80d33）：FROZEN_HOLD_FIELD
@@ -3252,7 +3252,7 @@ class VerificationPipeline:
             return []
         try:
             raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             return []
         if not isinstance(raw, list):
             return []
@@ -3352,7 +3352,7 @@ class VerificationPipeline:
             entry = self._context.state_machine.read_one(spec_name) or {}
             try:
                 fail_rounds = int(entry.get("_verify_fail_rounds", 0) or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 fail_rounds = 0
             if fail_rounds <= 0:
                 return _full("首轮验证（fail_rounds=0），全量执行")
@@ -3365,7 +3365,7 @@ class VerificationPipeline:
             prev_path = verify_progress_dir(self, spec_name) / "report.json"
             try:
                 prev = json.loads(prev_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                 return _full("上轮 report.json 不可读，全量执行")
             prev_scenarios = prev.get("scenarios") if isinstance(prev, dict) else None
             if not isinstance(prev_scenarios, list):
@@ -4206,7 +4206,7 @@ class VerificationPipeline:
             # 致门禁比较失真。
             try:
                 return int(summary.get(key, 0) or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return 0
 
         fail_count = _summary_int("failed") + _summary_int("errors")
@@ -4786,7 +4786,7 @@ class VerificationPipeline:
             return False, "产物文件缺失"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
             return False, f"JSON 不可解析: {type(e).__name__}"
         if not isinstance(raw, list):
             return False, f"根节点非数组（{type(raw).__name__}）"

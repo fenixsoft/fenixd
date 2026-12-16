@@ -425,16 +425,21 @@ class FileWatcher:
                 self.hub.broadcast({"type": "refresh"})
             #   spec 内容/存在相关信号 → SummaryIndex 文件级 diff（新增/变更/删除）
             cur = None
+            state_event_pushed = False
             if state_changed or vp_changed or spec_dir_changed or spec_removed:
                 cur = self._handle_state_change(name, proot, removed=spec_removed)
+                state_event_pushed = True
             #   仅日志变化 → 轻量空增量（前端不刷新列表；跑马灯等靠心跳校准）。
-            #   MUST 留在 _handle_state_change 之后并沿用「本轮未推 state 事件
-            #   （not cur）」门槛：log+state 同轮变化（如归档：项目日志追加 +
-            #   STATE 条目迁出）时若抢先广播 specs=[] 空增量，前端会把列表刷空
-            #   ——上一轮 4d6e91f7e684 修复误将本段与 iv 广播一起前移引发回归
-            #   （test_archive_state_migration evict 用例）。空增量广播自身
-            #   不可抛，排在 handler 之后不影响上方 iv 广播的时序前提。
-            if logs_changed and not cur:
+            #   MUST 留在 _handle_state_change 之后并沿用「本轮未推 state 事件」
+            #   显式门槛（state_event_pushed）：log+state 同轮变化（如归档：
+            #   项目日志追加 + STATE 条目迁出）时若抢先广播 specs=[] 空增量，
+            #   前端会把列表刷空——上一轮 4d6e91f7e684 修复误将本段与 iv 广播
+            #   一起前移引发回归（test_archive_state_migration evict 用例）。
+            #   不以 cur 真值为门槛（code-review item a2714592d391）：
+            #   parse_state 在无活跃 spec 时返回空 dict，空 dict 为 falsy，
+            #   会把「已推 state 事件」误判为未推。空增量广播自身不可抛，排在
+            #   handler 之后不影响上方 iv 广播的时序前提。
+            if logs_changed and not state_event_pushed:
                 self.hub.broadcast(
                     {
                         "project": name,
@@ -600,7 +605,8 @@ class FileWatcher:
             # item 4cbe9b92ade6）：先清掉本项目 _run_base 基线再返回，键口径同
             # 末尾 stale 清理与 _prune_stale_caches；否则目录被整体删除（手工
             # 清理/项目重置）而项目仍在 registry 时，旧 run_id 基线无主残留。
-            # 目录重建后同名 run 按 prev is None 全量重推，前端本地归并幂等。
+            # 目录重建后同名 run 首见（prev is None）仅建立基线、不推送事件；
+            # 既有内容靠前端 REST 重拉/心跳校准兜底（code-review item 085777adc01e）。
             for k in [k for k in self._run_base if k[0] == proot.as_posix()]:
                 del self._run_base[k]
             return set()

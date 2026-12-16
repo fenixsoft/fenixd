@@ -1309,7 +1309,7 @@ def _run_rescan_cli(argv: list[str] | None = None) -> int:
     for path in files:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
             print(f"[warn] 解析失败跳过 {path}: {type(e).__name__}: {e}",
                   file=sys.stderr)
             continue
