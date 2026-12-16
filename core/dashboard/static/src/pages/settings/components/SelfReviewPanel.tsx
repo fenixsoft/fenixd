@@ -68,6 +68,10 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
   // 覆写。与 savingRef 同口径以 ref 同帧写读为权威：草稿归属在加载成功回填时
   // 才认领、清空即摘除，归属未认领到当前作用域一律拦截 todo.md 提交
   const todoDraftOwnerRef = useRef<string | undefined>(undefined);
+  // 加载失败态的「重试」触发器：自增使下方加载 effect 重跑（加载逻辑单源留在
+  // effect 内，cancelled 守卫与失败态复位随之复用，与 QualityPanel ocrProbeTick
+  // 同形态；code-review item 154ea5696ff7）
+  const [todoReloadTick, setTodoReloadTick] = useState(0);
 
   // todo.md 视图页签：预览在前且为默认（先看渲染效果，需要改动再切编辑）；
   // 切换纯前端状态，两页签共享草稿无损
@@ -149,7 +153,7 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
     };
     load();
     return () => { cancelled = true; };
-  }, [project]);
+  }, [project, todoReloadTick]);
 
   // 自省字段（self_review.*）：TimePicker 值为 dayjs 对象（结构性保证
   // HH:mm 合法），保存时转回字符串。
@@ -384,6 +388,11 @@ export default function SelfReviewPanel({ config, onSave, project }: SelfReviewP
                 type="warning"
                 showIcon
                 message={intl.formatMessage({ id: 'settings.selfReview.todoLoadError' })}
+                action={
+                  <Button size="small" type="link" onClick={() => setTodoReloadTick((tick) => tick + 1)}>
+                    {intl.formatMessage({ id: 'common.retry' })}
+                  </Button>
+                }
                 data-testid="todo-load-error-alert"
               />
             )}
