@@ -1344,13 +1344,18 @@ class BrowserManager:
                     # 结构化失败拦截并附原始值
                     try:
                         json.loads(value)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError) as exc:
+                        detail = (
+                            "（嵌套过深解析中止）"
+                            if isinstance(exc, RecursionError)
+                            else ""
+                        )
                         return {
                             "success": False,
                             "action": action,
                             "target": target,
                             "error_type": "invalid_mock_body",
-                            "error": f"mock_api 响应体非合法 JSON: {value!r}",
+                            "error": f"mock_api 响应体非合法 JSON{detail}: {value!r}",
                         }
                     # mock 隔离（fix-fix-stashpop 族谱爆炸根因修正）：拦截同页 SSE
                     # 推流。活体 dashboard 的 watcher 经 /api/stream 推送 'state'
