@@ -57,7 +57,7 @@ class TestTaskProgressContractPrompt(unittest.TestCase):
             with self.subTest(agent_type=agent_type):
                 prompt = self._prompt(agent_type)
                 assert "任务进度契约" in prompt
-                assert "task-progress-contract" in prompt
+                assert "## 任务进度契约" in prompt
                 # 必选载体：completed_tasks / unfinished 与 tasks.md 勾选一一对应
                 assert "completed_tasks" in prompt
                 assert "unfinished" in prompt
@@ -77,7 +77,7 @@ class TestTaskProgressContractPrompt(unittest.TestCase):
         """文本复用：两分支注入的契约段逐字节一致（独立构建路径各自注入）。"""
         full = self._prompt("implementer")
         fast = self._prompt("fast-track")
-        seg = "## 任务进度契约（task-progress-contract"
+        seg = "## 任务进度契约\n"
         end = "一一对应，不留半勾。\n"
 
         def extract(prompt):

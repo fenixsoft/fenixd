@@ -827,16 +827,16 @@ class TestPrototypeBindingContractSections:
     """带声明 SPEC 触发两处契约段义务；无原型 SPEC 零影响（双向推演的结构化落库）。"""
 
     def test_implementer_section_is_conditional_and_binding(self):
-        assert "## UI 原型绑定契约（条件式，prototype-binding-contract）" in IMPLEMENTER_MD
+        assert "## UI 原型绑定契约（条件式）" in IMPLEMENTER_MD
         assert "开关条件" in IMPLEMENTER_MD
         assert "specs/<spec>/prototype/" in IMPLEMENTER_MD
         assert "实现前必读原型" in IMPLEMENTER_MD
-        assert "MUST NOT 擅自偏离" in IMPLEMENTER_MD
+        assert "**不允许**擅自偏离" in IMPLEMENTER_MD
         assert "零影响" in IMPLEMENTER_MD
         assert "无约束力" in IMPLEMENTER_MD, "仿样原型须豁免"
 
     def test_code_review_section_is_conditional_and_binding(self):
-        assert "## UI 原型对照契约（条件式，prototype-binding-contract）" in CODE_REVIEW_MD
+        assert "## UI 原型对照契约（条件式）" in CODE_REVIEW_MD
         assert "开关条件" in CODE_REVIEW_MD
         assert "specs/<spec>/prototype/" in CODE_REVIEW_MD
         assert "对照原型检查" in CODE_REVIEW_MD

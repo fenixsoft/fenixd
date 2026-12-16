@@ -1023,7 +1023,7 @@ class TestQualityGatesPromptSection:
         # 写前创建父目录（mkdir -p 语义）
         assert "mkdir" in prompt
         # 无 code-review 键义务声明（ocr 归框架侧异步车道）
-        assert "MUST NOT" in prompt and "code-review" in prompt
+        assert "**不允许**" in prompt and "code-review" in prompt
         # 与内联 ocr 段无耦合：本段不含 code-review.json 字样
         assert "code-review.json" not in prompt
 

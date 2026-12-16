@@ -33,11 +33,11 @@ SPEC_REVIEW_ANCHORS = (
     "注册日期晚于 `DOCS_IMPACT_CUTOFF`",
     "`## Docs Impact` 声明块存在且所列路径真实存在",
     "声明与 tasks 一致",
-    "截止豁免",
+    "早于 `DOCS_IMPACT_CUTOFF`",
     "机制性缺失",
 )
 PROMPT_BUILDER_ANCHORS = (
-    "帮助文档自检（docs-lint，强制，docs-sync-gates）",
+    "帮助文档自检",
     "python3 scripts/docs_lint.py",
     "非零退出不得收工",
 )

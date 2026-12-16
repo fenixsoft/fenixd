@@ -354,7 +354,7 @@ class TestOcrFindingsSection:
         assert "bin/run_full_suite.py" in section
         assert "定向测试" in section
         # 实现者不再自跑 ocr
-        assert "MUST NOT" in section and "自己跑 ocr" in section
+        assert "**不允许**" in section and "自己跑 ocr" in section
 
     def test_round_counter_injected(self, tmp_path):
         """round 字段注入修复轮次与上限语义（达上限转台账提示）。"""

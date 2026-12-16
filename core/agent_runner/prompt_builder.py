@@ -445,11 +445,11 @@ def acceptance_deviation_discipline_section() -> str:
         % ACCEPTANCE_DEVIATION_TYPE
     )
     return (
-        "- **任务勾选纪律（acceptance-deviation-reporting，强制）**：任务字面"
-        "验收未满足时 MUST NOT 勾选完成。采用替代验证顶替时 MUST 在该任务行内"
+        "- **任务勾选纪律**：任务字面"
+        "验收未满足时**不允许**勾选完成。采用替代验证顶替时**必须**在该任务行内"
         f"注明「以 X {ACCEPTANCE_DEVIATION_ANNOTATION}」，并在结果文件顶层 "
         f"`findings` 数组登记条目 `{findings_example}`，且该任务当轮 "
-        "**MUST NOT 勾选**——列入 `unfinished` 申报走 partial；success 结果中"
+        "**不允许勾选**，列入 `unfinished` 申报走 partial；success 结果中"
         "偏差任务出现在 `completed_tasks` 会被产物硬门拒绝。规划层按行内注解以"
         "替代方式重出验证场景链后，后续实现轮以替代场景链为该任务验收基准，"
         "达标即可勾选且不再重复登记偏差条目。\n"
@@ -1054,11 +1054,11 @@ class PromptBuilder:
             "当你修复/清理验证场景文件（test_scenarios.json 或 scenarios.json）时：\n"
             "1. **修复写回必须通过结构校验**：所有写回的内容会经过与读端同源的"
             "结构校验门（validate_scenario_dicts，逐条检查 id/kind/steps 等）。"
-            "若你的写入被门拒绝，框架会反馈逐条错误清单——请按错误清单逐条重修后"
+            "若你的写入被门拒绝，框架会反馈逐条错误清单，请按错误清单逐条重修后"
             "再次写回，不要绕过门或整文件乱写。\n"
             "2. **双文件一致性**：test_scenarios.json 与 scenarios.json 是同一场景"
             "集的两种形态，同源坏条目（如缺 kind 的孤儿条目）必须在两文件中同步清理"
-            "——只清一个文件会让孤儿在另一个文件中存活、跨轮复活。\n"
+            "，只清一个文件会让孤儿在另一个文件中存活、跨轮复活。\n"
             "3. **处置结果报告两文件状态**：在处置记录中写明 test_scenarios.json 与 "
             "scenarios.json 的清理/修复情况（各清了几条、剩几条）。\n"
         )
@@ -1108,7 +1108,7 @@ class PromptBuilder:
             "处置要求：",
             "- **修正契约是你的职责**：入口路径/端口注入类偏差可在处置时直接修正 "
             "（.fenix/verify.yaml serve 段），修正后 git 提交并复位 spec 触发重验证；",
-            "- **本情报为机械检出，处置前请以源码/执行证据核实**——两类偏差可能是"
+            "- **本情报为机械检出，处置前请以源码/执行证据核实**，两类偏差可能是"
             "合法设计（如 start 为 dev 形态、serve 为构建产物形态），核实后再动。",
             "",
         ]
@@ -1173,8 +1173,8 @@ class PromptBuilder:
         # 模型——两通道差异仅落本替换位（design D6）。
         notes = self._harness_notes()
         return (
-            "\n\n## 非交互契约（non-interactive contract，强制，"
-            "fix-agent-noninteractive-contract）\n"
+            "\n\n## 非交互契约（non-interactive contract）"
+            "\n"
             f"- 你是**无人值守的 headless agent**（{notes}）："
             "**没有能回答你的人**。任何「是否继续 / 请确认 / 等待回复」都会"
             "整轮空转、被判失败并重烧预算。\n"
@@ -1204,12 +1204,12 @@ class PromptBuilder:
         if agent_type not in self._EFFICIENCY_LANES:
             return ""
         return (
-            "\n\n## 工具调用效率（fix-agent-lane-efficiency，强制）\n"
+            "\n\n## 工具调用效率\n"
             "- **批量并行**：同一轮内相互独立、无数据依赖的工具调用（多个读取/"
-            "检索）MUST 合并为一次批次一次性提交，MUST NOT 逐个串行提交。\n"
-            "- **定向读取**：定位代码或内容 MUST 优先用 `Grep` / 带范围参数的"
-            " `Read`，MUST NOT 对未发生变更的大文件反复整文件读取。\n"
-            "- **同 run 去重**：同一 run 内已读取且未变更的文件 MUST NOT 重复"
+            "检索）**必须**合并为一次批次一次性提交，**不允许**逐个串行提交。\n"
+            "- **定向读取**：定位代码或内容**必须**优先用 `Grep` / 带范围参数的"
+            " `Read`，**不允许**对未发生变更的大文件反复整文件读取。\n"
+            "- **同 run 去重**：同一 run 内已读取且未变更的文件**不允许**重复"
             "整文件读取（需复核时用范围读或检索）。\n"
         )
 
@@ -1222,14 +1222,14 @@ class PromptBuilder:
         if agent_type not in self._EFFICIENCY_LANES:
             return ""
         return (
-            "\n\n## 取证深度上限与输出裁剪（fix-agent-lane-efficiency，强制）\n"
-            "- **取证深度上限**：取证 MUST 以**足以判定结论的最小可判反证**为限"
+            "\n\n## 取证深度上限与输出裁剪\n"
+            "- **取证深度上限**：取证**必须**以**足以判定结论的最小可判反证**为限"
             "。评审车道判定 `blocking`（前提被证伪）vs `repairable`（文档内可修）"
-            "所必需的最小证据之外，MUST NOT 为完整复现 SPEC 的每条断言而穷尽探测"
+            "所必需的最小证据之外，**不允许**为完整复现 SPEC 的每条断言而穷尽探测"
             "/重跑；实现车道不得为「完整复现」而重复重跑全量套件。\n"
-            "- **输出裁剪**：可能产生大块输出的命令（探针/日志/构建）MUST 裁剪"
-            "输出——用 `head -c` / 只取关键行 / 落临时文件后只回读关键片段——"
-            "MUST NOT 将数十 KB 原始输出整块投入对话上下文。\n"
+            "- **输出裁剪**：可能产生大块输出的命令（探针/日志/构建）**必须**裁剪"
+            "输出，用 `head -c` / 只取关键行 / 落临时文件后只回读关键片段，"
+            "**不允许**将数十 KB 原始输出整块投入对话上下文。\n"
         )
 
     def _long_task_wait_bullets(self) -> str:
@@ -1250,18 +1250,18 @@ class PromptBuilder:
         return (
             f"- **两类后台能力均不可用于等待**：非交互派发（{notes}）下"
             "既无 `ScheduleWakeup` 类定时唤醒，后台任务（Bash 等）的**完成"
-            "通知也不会送达**——run 结束当前 turn 即进程终止，后台子进程随之"
+            "通知也不会送达**，run 结束当前 turn 即进程终止，后台子进程随之"
             "被杀。「后台启动 + 等通知」在本模式下与「启动即忘」是同一件事。\n"
             "- **有界入口优先前台直跑**：可能超过 600s 工具上限的长任务（全量"
             "回归、大范围构建、超时探针等），若存在受硬超时约束、必在返回前给"
             "出完整结果的有界入口（如 `bin/run_full_suite.py --timeout <t>`），"
-            "MUST 直接前台跑该入口。\n"
+            "**必须**直接前台跑该入口。\n"
             "- **无有界入口才用后台**：确无有界入口且任务可能无限期运行时，"
             "才用**一次**后台调用（`run_in_background: true`）启动；启动后"
-            "MUST NOT 在等待期间收工——必须显式 `Read` 该后台任务的**输出"
-            "文件**（`output-file` 路径）确认完成或失败，MUST NOT 依赖任何"
+            "**不允许**在等待期间收工，必须显式 `Read` 该后台任务的**输出"
+            "文件**（`output-file` 路径）确认完成或失败，**不允许**依赖任何"
             "「完成通知」。\n"
-            "- **禁止空转**：MUST NOT 用 `sleep` / 周期性 `ps` 空转模拟等待。\n"
+            "- **禁止空转**：**不允许**用 `sleep` / 周期性 `ps` 空转模拟等待。\n"
         )
 
     def _long_task_wait_section(self, agent_type: str) -> str:
@@ -1284,7 +1284,7 @@ class PromptBuilder:
         if agent_type not in ("implementer", "fast-track"):
             return ""
         return (
-            "\n\n## 长任务前台等待（fix-agent-lane-efficiency，强制）\n"
+            "\n\n## 长任务前台等待\n"
             + self._long_task_wait_bullets()
         )
 
@@ -1331,9 +1331,9 @@ class PromptBuilder:
         except (TypeError, ValueError):
             max_rounds = 1
         lines = [
-            "\n\n## ocr 代码审查 findings 修复义务（impl-ocr-join-gate，强制）\n"
+            "\n\n## ocr 代码审查 findings 修复义务\n"
             f"你本轮是被框架侧 ocr 代码审查车道打回的**修复轮**"
-            f"（第 {round_no} 轮，修复轮上限 {max_rounds} 次——达上限后仍出现的 "
+            f"（第 {round_no} 轮，修复轮上限 {max_rounds} 次，达上限后仍出现的 "
             "findings 将全部转入 code-review 台账、不再打回）。以下是逐条 findings，"
             "它们是你的**修复义务**：\n"
         ]
@@ -1373,23 +1373,23 @@ class PromptBuilder:
             "对上面每条 finding 逐条评估「真实问题 vs 误报」，**修正真实问题的"
             "裁量权归你**（发现的真实问题应修正）；并把处置登记到 "
             f"`{artifact_rel}`（**相对当前工作目录（worktree）的相对路径**，"
-            "MUST NOT 用主树绝对路径）：文件不存在则按该路径新建，结构为 "
+            "**不允许**用主树绝对路径）：文件不存在则按该路径新建，结构为 "
             '`{"status": "completed", "findings": [...]}`；在对应 finding 对象上'
             "增写两个字段：\n"
             '- `"disposition"`：`"fixed"`（已修码）/ `"rejected"`（误报驳回）/'
             ' `"deferred"`（本轮不修）；\n'
-            '- `"reason"`：`rejected`/`deferred` MUST 附**非空**理由'
+            '- `"reason"`：`rejected`/`deferred` **必须**附**非空**理由'
             "（fixed 可附验证方式）。\n"
-            "逐条都须有处置——缺处置的 finding 视为未裁决，下轮 join 仍按"
+            "逐条都须有处置，缺处置的 finding 视为未裁决，下轮 join 仍按"
             "「非 rejected findings」计数。\n"
-            "### 修码后重验（强制）\n"
-            "修码完成后 MUST 重验，MUST NOT 跳过：\n"
+            "### 修码后重验\n"
+            "修码完成后**必须**重验，**不允许**跳过：\n"
             "1. **定向测试**：先跑与本轮改动直接相关的测试文件/用例，全绿；\n"
             "2. **全量回归**：走有界入口 `python3 bin/run_full_suite.py "
             "--timeout 3600` **前台直跑**（它自身受硬超时约束必在返回前给出完整"
-            "结果），MUST NOT 裸调 `pytest tests/` 无限等待；与基线对比零引入失败。\n"
+            "结果），**不允许**裸调 `pytest tests/` 无限等待；与基线对比零引入失败。\n"
             "3. 完成后照常逐项勾选 tasks.md、提交、写 `.fenix-run-result.json` "
-            "收工。merge-back 成功后框架侧车道会对增量自动重审，你 **MUST NOT** "
+            "收工。merge-back 成功后框架侧车道会对增量自动重审，你 **不允许** "
             "自己跑 ocr。\n"
         )
         # 聚合总量再截断（code-review item baceba51c93f）：单条 600 字上限只
@@ -1414,7 +1414,7 @@ class PromptBuilder:
         """
         path = f".fenix/verify-progress/{spec_name}/quality-gates.json"
         return (
-            "\n\n## 质量门禁落盘（quality-gates.json，强制）\n"
+            "\n\n## 质量门禁落盘（quality-gates.json）\n"
             "收尾检查阶段（全部 tasks.md 任务完成并提交之后、写 `.fenix-run-result.json`"
             "之前）逐项完成 run 内自查（`frontend-build` / `interaction-contract` "
             "两项常规执行；`full-suite` 仅降级路径执行，见下），并把结果**渐进**写入 "
@@ -1424,29 +1424,29 @@ class PromptBuilder:
             "worktree 中不保证存在（`.fenix/` 运行时目录经 .gitignore 不入库），须先以 "
             "mkdir -p 语义创建再写。\n"
             "- **顶层 schema 固定**：`{\"gates\": {<gate-id>: {\"status\": <枚举>, "
-            "...详情键}}, \"updated_at\": \"<UTC ISO8601>\"}`。键名 MUST 与本段逐字"
+            "...详情键}}, \"updated_at\": \"<UTC ISO8601>\"}`。键名**必须**与本段逐字"
             "一致，禁止同义改写（历史键名漂移事故教训）。\n"
             "- **gate-id 全集（仅 3 项，无第 4 项）**：`full-suite`（全量回归测试）/ "
             "`frontend-build`（前端构建与类型检查）/ `interaction-contract`（交互契约"
-            "自查）。**没有 `code-review` 一项**——ocr 代码审查与处置由框架侧异步车道"
-            "执行，不在 run 内自查之列，你 MUST NOT 向本文件写 `code-review` 键（写了"
+            "自查）。**没有 `code-review` 一项**，ocr 代码审查与处置由框架侧异步车道"
+            "执行，不在 run 内自查之列，你**不允许**向本文件写 `code-review` 键（写了"
             "也被读侧忽略）。\n"
-            "- **full-suite 降级路径（add-impl-selfcheck-model-probe 3.1）**：全量"
+            "- **full-suite 降级路径**：全量"
             "回归由验证链执行，收尾**默认不跑回归、也不写 `full-suite` 键**（读侧"
             "按数据源优先级呈现，缺项零打回）；仅当确认框架侧回归产物不可用"
             "（如验证链被冻结/跳过）时才在 run 内执行并落盘该键。\n"
             "- **status 四值枚举**：`passed` / `failed` / `running` / `skipped`；"
             "未写入的 gate-id 由读侧视为 pending。\n"
             "- **渐进更新**：每完成一项检查即**全量重写**该文件（小文件原子重写，"
-            "无并发写者），让 Dashboard 在 run 进行中即可见进展——不得等收工一次性写。\n"
+            "无并发写者），让 Dashboard 在 run 进行中即可见进展，不得等收工一次性写。\n"
             "- **frontend-build 条件执行**：仅当本次改动涉及前端"
             "（`core/dashboard/static/`）时执行构建与类型检查；无前端改动时写 "
-            "`{\"status\": \"skipped\", \"reason\": \"<非空中文说明>\"}`（skipped "
-            "MUST 附非空 reason）。\n"
+            "`{\"status\": \"skipped\", \"reason\": \"<非空中文说明>\"}`（skipped **必须**"
+            "附非空 reason）。\n"
             "- **full-suite 详情键**：可附 `passed` / `failed` 计数，如 `{\"status\": "
             "\"passed\", \"passed\": 128, \"failed\": 0}`；failed 时建议附 "
             "`reason`。\n"
-            "- **双位置兜底**：读侧对 worktree/主树双位置 fail-open 兜底——本 run "
+            "- **双位置兜底**：读侧对 worktree/主树双位置 fail-open 兜底，本 run "
             "正常写 worktree 相对路径即可；fast-track 车道持主树 verify-progress "
             "写授权，允许直落主树同名目录，两种落点读侧均可见。\n"
         )
@@ -1504,14 +1504,14 @@ class PromptBuilder:
         threshold_text = _fmt_bytes(max_binary_bytes)
         abs_dir = Path(self._pm.project_root) / rel_dir
         return (
-            "\n\n## 验证证据落位（.fenix/verify-evidence/<spec>/，强制）\n"
+            "\n\n## 验证证据落位（.fenix/verify-evidence/<spec>/）\n"
             "验证/核查 run 产生的原始证据文件（扫描结果/转储/探针产物/中间"
             "输出）统一落**消费项目主树根**：\n"
             f"- 落点（绝对路径）：`{abs_dir}`（相对主树根为 `{rel_dir}`；"
             "验证契约 `evidence_dir` 显式声明时以契约为准）。\n"
-            "- **MUST NOT 落在本次 run 的 worktree 内或 worktree 相对路径**——"
+            "- **不允许落在本次 run 的 worktree 内或 worktree 相对路径**，"
             "worktree 是临时隔离副本，run 结束即销毁，证据落 worktree 等于"
-            "销毁证据、报告引用断链失联；同样 MUST NOT 散落在主树根或其它"
+            "销毁证据、报告引用断链失联；同样**不允许**散落在主树根或其它"
             "未约定目录（untracked 证据散件会触发主树盘点告警）。\n"
             "- 报告本体只引用**以主树根为基准的相对路径**（如 "
             f"`{rel_dir}/<文件名>`），供 run 结束后人工核查回查。\n"
@@ -1520,7 +1520,7 @@ class PromptBuilder:
             "- **分级留存**（阈值随验证契约 "
             "`evidence_retention.max_binary_bytes` 联动，当前 "
             f"{threshold_text}）：文本/JSON/哈希/小日志直接入库；超过阈值的"
-            "二进制证据 MUST NOT 入 git，改落 sha256 sidecar + 复现命令 + "
+            "二进制证据**不允许**入 git，改落 sha256 sidecar + 复现命令 + "
             "存放路径登记文件（与报告同目录）。\n"
         )
 
@@ -1563,14 +1563,14 @@ class PromptBuilder:
         statuses = " / ".join(f'`"{s}"`' for s in statuses_src)
         dispositions = " / ".join(f'`"{d}"`' for d in DISPOSITION_WHITELIST)
         return (
-            "\n\n## 结果文件收工自证（result-gate selfcheck，强制，"
-            "add-impl-selfcheck-model-probe）\n"
+            "\n\n## 结果文件收工自证（result-gate selfcheck）"
+            "\n"
             "- **结果文件写完必跑自检、非零退出不得收工**：`.fenix-run-result.json` "
-            "写完（含每次修复改写后）MUST 立即运行：\n"
+            "写完（含每次修复改写后）**必须**立即运行：\n"
             f"  `python3 -m core.agent_runner.result_gate --selfcheck {result_path}`\n"
             f"{wt_note}"
             "  它与 daemon 侧收工硬门同源（同一校验函数对象，零网络零 daemon 依赖，"
-            "只读不写）。退出码 0=PASS；**非零退出不得收工**——按 stderr 逐条违规"
+            "只读不写）。退出码 0=PASS；**非零退出不得收工**，按 stderr 逐条违规"
             "明细（含字段路径与期望形态）修复后重跑自检，直至退出码 0 再继续收尾。\n"
             "- **status 必填键固化**（以校验体为单源）：顶层 `status` 枚举仅 "
             f"{statuses}；`spec`/`summary` 必填；`status=\"success\"` 时 "
@@ -1578,13 +1578,13 @@ class PromptBuilder:
             "`status=\"partial\"` 时 `completed_tasks` + `unfinished` "
             "（+ 可选 `unattainable`）申报必须能对上全部数字任务。\n"
             "- **dispositions 形状正反例**（逐字对照，字符串数组是历史连烧两轮的"
-            "实锢单点）：若结果文件含 `code_review` 段，`dispositions` MUST 为"
-            "**对象数组**——\n"
+            "实锢单点）：若结果文件含 `code_review` 段，`dispositions` **必须**为"
+            "**对象数组**，\n"
             "  - 合法正例：`[{\"disposition\": \"fixed\"}, {\"disposition\": "
             "\"deferred\", \"reason\": \"<非空理由>\"}]`\n"
             "  - 非法反例：`[\"fixed\", \"fixed\"]`（字符串数组必被硬门拒绝）\n"
-            f"  - 每项 `disposition` 枚举仅 {dispositions}；`rejected`/`deferred` "
-            "MUST 附非空 `reason`。\n"
+            f"  - 每项 `disposition` 枚举仅 {dispositions}；`rejected`/`deferred` **必须**"
+            "附非空 `reason`。\n"
         )
 
     def _docs_lint_section(self) -> str:
@@ -1607,9 +1607,9 @@ class PromptBuilder:
         if not script.is_file():
             return ""
         return (
-            "\n\n## 帮助文档自检（docs-lint，强制，docs-sync-gates）\n"
+            "\n\n## 帮助文档自检\n"
             "- **收工前必跑 docs-lint、非零退出不得收工**：本次改动涉及帮助文档"
-            "或知识页时，写好 `.fenix-run-result.json` 之前 MUST 运行：\n"
+            "或知识页时，写好 `.fenix-run-result.json` 之前**必须**运行：\n"
             "  `python3 scripts/docs_lint.py`\n"
             "  退出码 0=PASS；非零退出按输出逐条违规（相对链接/锚点/图片/哨兵"
             "双写/知识页符号）修复后重跑，直至退出码 0 再收尾。\n"
@@ -2086,7 +2086,7 @@ class PromptBuilder:
             "以下为本 SPEC 交付物声明的仓库现实快照（主树存在性 × basename 候选）：",
             "",
             "**重要**：下文的「主树」状态仅供声明对账参考。你的全部实现读写都必须"
-            "发生在**当前工作目录（run 专属 worktree）**内——一律使用相对路径，"
+            "发生在**当前工作目录（run 专属 worktree）**内，一律使用相对路径，"
             "禁止按绝对路径写主树（上下文里出现的主树绝对路径如 skill 基路径"
             "只是部署位置参考，不是交付落点）。",
             "",
@@ -2097,27 +2097,27 @@ class PromptBuilder:
             cands = item.get("candidates") or []
             if item["exists"]:
                 if kind == "delete":
-                    lines.append(f"- `{path}`（kind: {kind}）——主树存在，删除目标确认。")
+                    lines.append(f"- `{path}`（kind: {kind}），主树存在，删除目标确认。")
                 else:
-                    lines.append(f"- `{path}`（kind: {kind}）——主树存在，修改/引用目标确认。")
+                    lines.append(f"- `{path}`（kind: {kind}），主树存在，修改/引用目标确认。")
             else:
                 note = ""
                 if cands:
                     note = f"；basename 命中候选：{'、'.join(cands)}"
                 if kind == "delete":
                     lines.append(
-                        f"- `{path}`（kind: {kind}）——主树不存在，无可删，" f"疑似声明笔误{note}。"
+                        f"- `{path}`（kind: {kind}），主树不存在，无可删，" f"疑似声明笔误{note}。"
                     )
                 else:
                     lines.append(
-                        f"- `{path}`（kind: {kind}）——主树不存在，疑似声明笔误" f"{note}。"
+                        f"- `{path}`（kind: {kind}），主树不存在，疑似声明笔误" f"{note}。"
                     )
         lines += [
             "",
             "**处方**：若你判断声明路径系笔误（候选命中与 spec 语境等价），"
             "以实际正确路径实现，并在 `.fenix-run-result.json` 的 `findings` "
             "登记 `deliverable-dispute` 条目（`element`=声明路径，`current`=现状，"
-            "`suggestion`=应归的实际路径/依据）——不得静默改变交付落点；"
+            "`suggestion`=应归的实际路径/依据），不得静默改变交付落点；"
             "非笔误时按声明路径实现（收工守卫会按声明对账缺件）。",
             "",
         ]
@@ -2154,7 +2154,7 @@ class PromptBuilder:
         """
         task_lines = (
             f'- 每一条 tasks.md 任务（如 "1.3 配置解析签名缓存"）只能由一个 '
-            f'TaskCreate 对应，TaskCreate 的 subject MUST 以 "Task <id>: '
+            f'TaskCreate 对应，TaskCreate 的 subject **必须**以 "Task <id>: '
             f'<标题>" 开头，id **逐字照抄 tasks.md 的"分组号.任务号"**（含'
             f'小写字母后缀，如 "Task 1.2b: ..."、"Task 4.6b: ..."；后缀'
             f"不是笔误），禁止把多条任务归并为一条 TaskCreate，也禁止把分组"
@@ -2165,37 +2165,37 @@ class PromptBuilder:
             f'"Task #1 created"）。\n'
         )
         return (
-            f"\n## 任务进度契约（task-progress-contract，强制，fix-impl-tasks-completion-gate）\n"
+            f"\n## 任务进度契约\n"
             f'- 每条 tasks.md 任务（如 "1.3 配置解析签名缓存"）完成时逐项把 '
             f"`- [ ]` 改为 `- [x]`；收尾时逐项勾选所有已完成任务。\n"
-            f"- .fenix-run-result.json 顶层 MUST 携带 `completed_tasks` 数组（已完成"
+            f"- .fenix-run-result.json 顶层**必须**携带 `completed_tasks` 数组（已完成"
             f'任务的 tasks.md id，如 ["1.1", "2.3"]，**含字母后缀的 id 逐字照抄**'
             f'如 ["1.2b", "4.6b"]），与 tasks.md 勾选状态一一'
-            f"对应——每个 `- [x]` 数字任务在 completed_tasks 中恰出现一次；做不完时"
-            f'MUST 以 `status: "partial"` 收工并如实登记 `unfinished` 数组（未完成'
-            f"任务 id，每个 `- [ ]` 数字任务恰出现一次），MUST NOT 用 success 掩盖"
+            f"对应，每个 `- [x]` 数字任务在 completed_tasks 中恰出现一次；做不完时"
+            f'**必须**以 `status: "partial"` 收工并如实登记 `unfinished` 数组（未完成'
+            f"任务 id，每个 `- [ ]` 数字任务恰出现一次），**不允许**用 success 掩盖"
             f"未完成项，禁止「先勾后做」。禁止把多条任务归并为一个条目，禁止把分组"
             f"（## 标题）当任务登记。\n"
             f"- **诚实退出（unattainable）**：若某未完成任务客观上无法由你完成（例如"
-            f"人工运维门控——需用户亲手重启 daemon、需人工审批、需外部资源），"
-            f"MUST 在 .fenix-run-result.json 顶层增设 `unattainable` 数组诚实申报，"
+            f"人工运维门控，需用户亲手重启 daemon、需人工审批、需外部资源），"
+            f"**必须**在 .fenix-run-result.json 顶层增设 `unattainable` 数组诚实申报，"
             f"**不得**为过门而把它勾成完成（禁止先勾后做）："
             f"`\"unattainable\": [{{\"task\": \"7.3\", \"reason\": \"<为何 agent 无法完成>\", "
-            f"\"evidence\": \"<依据>\"}}]`。申报后以 `status: \"partial\"` 收工——门禁会"
+            f"\"evidence\": \"<依据>\"}}]`。申报后以 `status: \"partial\"` 收工，门禁会"
             f"从缺口里扣除已申报任务并放行，且**不会**因此判失败重派"
             f"（人工无法代做的任务重派再多轮也是同一终局）；未申报的未完成任务"
-            f"仍按缺口拦截。申报 id MUST 确有未勾任务与之对应（伪造豁免会被判失败）。"
+            f"仍按缺口拦截。申报 id **必须**确有未勾任务与之对应（伪造豁免会被判失败）。"
             f"**unattainable 以外的缺失申报会被拒回**，故若确有此类任务，收工前"
             f"务必确认它已进入 unattainable 数组（不得改勾选、不得写 success）。\n"
             f"{task_lines}"
             f"- 收尾时逐项 Edit tasks.md，把每条已完成任务 `- [ ]` 改为 `- [x]`，"
             f"与 completed_tasks 清单一一对应，不留半勾。\n"
-            f"\n## 有界全量套件入口（fix-run-hang-amplification 3.3，强制）\n"
-            f"全量回归由验证链执行，run 内**默认不跑**（add-impl-selfcheck-model-probe "
-            f"3.1：仅当确认框架侧回归产物不可用时才在 run 内执行并落盘）。一旦在 "
+            f"\n## 有界全量套件入口\n"
+            f"全量回归由验证链执行，run 内**默认不跑**（仅当确认框架侧回归产物不可用时才在 run 内执行并落盘）"
+            f"。一旦在 "
             f"run 内执行，全量回归（``pytest tests/ -q``）**必须**通过 "
             f"``python3 bin/run_full_suite.py --timeout 3600`` 执行，"
-            f"MUST NOT 裸调 ``pytest`` 无限等待。"
+            f"**不允许**裸调 ``pytest`` 无限等待。"
             f"有界入口以硬超时运行套件并启用 faulthandler，挂起时中止并输出挂起测试标识"
             f"（栈顶用例）；超时/挂起时的失败可按 ``--baseline <ref>`` 归类存量/引入"
             f"（见设计文档）。裸调 ``pytest`` 无限等待在存量挂起时可烧穿全部预算（14.5h 事故实证）。\n"
@@ -2324,13 +2324,13 @@ class PromptBuilder:
             f"## 身份与目标\n"
             f"你正在修复 SPEC `{spec_name}` 的 merge-back 冲突。上一次 merge {base_branch} 分支到实现"
             f"分支时失败。你的任务是在当前实现分支一侧，把 {base_branch} 合进分支、解决所有语义冲突"
-            f"并提交——提交是本轮 repair 的强制终点，先于测试；测试仅用于提交后的定向回归"
+            f"并提交，提交是本轮 repair 的强制终点，先于测试；测试仅用于提交后的定向回归"
             f"验证。\n\n"
             f"## 原始 merge 错误\n"
             f"```\n{merge_error_txt}\n```\n"
             f"{conflict_section}"
-            f"## 修复方向（MUST 按顺序执行）\n"
-            f"1. 开场清理残留 merge：检测当前 worktree 是否残留上一轮未完成 merge——"
+            f"## 修复方向（必须按顺序执行）\n"
+            f"1. 开场清理残留 merge：检测当前 worktree 是否残留上一轮未完成 merge，"
             f"`git rev-parse -q --verify MERGE_HEAD`；若存在（上一轮 merge 未收尾），"
             f"先 `git merge --abort` 复位到干净 tip，禁止把上一轮半成品现场当作本轮起点\n"
             f"2. 检查当前状态：`git status --porcelain` 和 `git log --oneline -3`\n"
@@ -2354,7 +2354,7 @@ class PromptBuilder:
             f"重要限制：\n"
             f"- 不要修改任务书（tasks.md）中的勾选状态\n"
             f"- 不要重新实现功能，只解决 merge 冲突\n"
-            f"- 提交先于测试且为强制终点：测试无法在窗口内跑完时，MUST 提交已解决的"
+            f"- 提交先于测试且为强制终点：测试无法在窗口内跑完时，**必须**提交已解决的"
             f"合并并以 summary 标注未跑完的验证边界，禁止因测试未完而不提交\n"
             f"- 无法解决时必须显式报告失败（写 .fenix-run-result.json error status），"
             f"框架会据此回退到 fallback 重派\n"
@@ -2579,7 +2579,7 @@ class PromptBuilder:
         # ＋截断注记），与同文件 {items}/failure_summary/requeue manifest 等
         # 聚合注入面同口径收口；上限内与原输出逐字节一致。
         manifest_txt = _bounded_evidence(
-            "\n".join(f"- {f}" for f in files) or "（manifest 为空——本 run 不应派发，见调用方）"
+            "\n".join(f"- {f}" for f in files) or "（manifest 为空，本 run 不应派发，见调用方）"
         )
         window = detail.get("review_window") or "（全仓）"
         # 全仓审查并发注入（add-code-review-concurrency-and-429-resilience）：
@@ -2668,15 +2668,15 @@ class PromptBuilder:
             "\n\n## 重启排水批边界自检（drain-inflight-run-protection）\n\n"
             "daemon 规划性重启前会进入排水窗并广播重启 checkpoint 旗标。旗标"
             f"文件路径（本 run 专属）：`{flag_path}`\n\n"
-            "自检纪律（每批边界执行一次，硬性约束）：\n"
+            "自检纪律（每批边界执行一次）：\n"
             "- 每完成一批分片直写（batch_N.json 等分片文件全部落盘）后，立即"
             "检查上述旗标文件是否在册（如 `test -f` / `ls`）。\n"
             "- 旗标**未置位**：按既有纪律继续切下一批，审查行为不变。\n"
-            "- 旗标**置位**：MUST NOT 开启新批。完成当前批已审文件的分片直写"
+            "- 旗标**置位**：**不允许**开启新批。完成当前批已审文件的分片直写"
             "与终局收尾（终局消息写明「重启排水旗标响应退出」、已审文件数与"
             "未审文件清单），随即正常退出本轮 run。\n"
             "- 提前退出**不视为失败**：剩余未审文件由框架 writeoff 锚即时续审"
-            "链路分钟级接管，MUST NOT 为凑齐 manifest 清单而硬撑超窗（超窗"
+            "链路分钟级接管，**不允许**为凑齐 manifest 清单而硬撑超窗（超窗"
             "被 SIGTERM/SIGKILL 时已落盘分片虽可抢救，但终局结论与退出时点"
             "信息会丢失）。\n"
         )
@@ -2919,7 +2919,7 @@ class PromptBuilder:
             f"`git cherry-pick <commit>` 或 `git checkout {branch_disp} -- <path>`）、"
             f"适配后提交，并在提交信息中注明来源分支，格式：\n"
             f"   `[fenix] {spec_name}: <改动> (salvaged from {branch_disp})`\n"
-            f"   ——便于事后溯源，且验证链会照常全量验收你的产出（收编不豁免测试）。\n"
+            f"   ，便于事后溯源，且验证链会照常全量验收你的产出（收编不豁免测试）。\n"
             f"2. **弃用 (discard)**：若遗产为破碎半成品或不值收编，从你自己的干净状态重做，"
             f"并在最终产出说明中注明弃用理由（无强制格式，一句话即可）。\n\n"
             f"### 响应格式要求\n"
@@ -3031,11 +3031,11 @@ class PromptBuilder:
             ids = "、".join(s.id for s in persisted.scenarios)
             lines = [
                 "",
-                "## 验证场景集冻结（修复轮约束，add-verify-scenario-freeze）",
+                "## 验证场景集冻结（修复轮约束）",
                 "",
                 f"- 你处于**修复轮**：必须复用持久化场景集，不得重新膨胀场景面。",
                 f"- 持久化集共 {len(persisted.scenarios)} 个既有场景（第 "
-                f"{persisted.round} 轮稳定），MUST 全部覆盖：{ids}",
+                f"{persisted.round} 轮稳定），**必须**全部覆盖：{ids}",
             ]
             if extended:
                 lines.append(
@@ -3045,11 +3045,11 @@ class PromptBuilder:
                 )
             else:
                 lines.append(
-                    "- 修复段**未声明新增交付范围**：MUST NOT 新增任何场景"
+                    "- 修复段**未声明新增交付范围**：**不允许**新增任何场景"
                     "（修复轮不扩容，design D2）。"
                 )
             lines.append(
-                "- 移除既有场景 MUST 在场景对象上用 ``remove_reason`` 字段给出理由"
+                "- 移除既有场景**必须**在场景对象上用 ``remove_reason`` 字段给出理由"
                 "（如对应功能已按任务书移除）；无理由的缺场景将被确定性校验器以"
                 "持久化集补齐（等效于忽略你的删减），验证报告标注。"
             )
@@ -3084,10 +3084,10 @@ class PromptBuilder:
             return ""
         lines = [
             "",
-            "## 交互契约（interaction-contract，强制，add-interaction-contract-and-per-assert-triage）",
+            "## 交互契约",
             "",
             "- 页面中渲染为**可交互形态**的元素（按钮/按钮组/链接样式卡片/可点击行/"
-            "表单控件）MUST 至少对应一个交互场景（点击/操作后的可观察结果断言），"
+            "表单控件）**必须**至少对应一个交互场景（点击/操作后的可观察结果断言），"
             "或在元素定义处声明「纯展示、不可交互」。",
             "- 本 SPEC 检出的可交互候选（声明式首版模式）：",
         ]
@@ -3102,7 +3102,7 @@ class PromptBuilder:
             "- 无法生成交互场景的元素（纯展示），在任一场景对象上用 "
             '``declared_display`` 登记（如 "declared_display": ["btn-x"]）。',
             "- 契约校验器会确定性 diff 候选集与场景集：既无覆盖又无声明的元素会"
-            "导致场景验收失败并退回重排（含链接样式卡片——v2-overview-page 事故的"
+            "导致场景验收失败并退回重排（含链接样式卡片，v2-overview-page 事故的"
             "复发点）。",
             "",
         ]
@@ -3141,32 +3141,32 @@ class PromptBuilder:
 
         lines = [
             "",
-            "## 场景断言/操作必填字段（schema 单源，运行时渲染，强制）",
+            "## 场景断言/操作必填字段（schema 单源，运行时渲染）",
             "",
         ]
         if include_top_level_contract:
             lines += [
-                "### test_scenarios.json 顶层交付契约（强制，违反即整份拒收）",
+                "### test_scenarios.json 顶层交付契约（违反即整份拒收）",
                 "",
-                "test_scenarios.json 顶层必须是**纯 JSON 数组**，MUST NOT 用 "
-                '{"scenarios": […]} 之类 dict 包裹——读端对顶层非数组直接抛'
+                "test_scenarios.json 顶层必须是**纯 JSON 数组**，**不允许**用 "
+                '{"scenarios": […]} 之类 dict 包裹，读端对顶层非数组直接抛'
                 "「场景文件格式错误」整份拒收。",
                 '- 正例：`[{"id": "login-ok", "description": "…", '
                 '"steps": […], "assertions": […]}, …]`',
                 '- 反例（拒收）：`{"spec": "…", "scenarios": '
                 '[{"id": "login-ok", …}, …]}`',
                 "- 同目录 `scenarios.json`（场景持久化集）形状**相反**：其顶层是 "
-                'dict（读端要求含 "scenarios" 键）。两个文件形状不得互抄——写 '
-                "test_scenarios.json 时 MUST NOT 参照 scenarios.json 的 dict 形态。",
+                'dict（读端要求含 "scenarios" 键）。两个文件形状不得互抄，写 '
+                "test_scenarios.json 时**不允许**参照 scenarios.json 的 dict 形态。",
                 "",
             ]
         lines += [
             "以下必填字段规则由 `core/verify_engine/scenarios.py` 的单源表"
             "（ASSERTION_REQUIRED_FIELDS / ACTION_REQUIRED_FIELDS）运行时渲染，"
-            "与写端结构校验（validate_scenario_dicts）天然同源——缺必填字段的"
+            "与写端结构校验（validate_scenario_dicts）天然同源，缺必填字段的"
             "断言/操作会被写端校验剔除并触发退回重排（2026-09-13 两批 100% 剔除"
             "事故根因：生成侧只列类型名、未说明必填字段）。生成或修复场景时"
-            "MUST 按下列字段填写完整，MUST NOT 仅写断言/操作类型名。",
+            "**必须**按下列字段填写完整，**不允许**仅写断言/操作类型名。",
             "",
             "### cli 断言必填字段",
             "",
@@ -3183,26 +3183,26 @@ class PromptBuilder:
             )
         lines += [
             "",
-            "### 场景顶层可选字段 resource_group（资源组互斥，"
-            "evo-add-verify-scenario-resource-mutex）",
+            "### 场景顶层可选字段 resource_group（资源组互斥）"
+            "",
             "",
             "权威源：`core/verify_engine/scenarios.py` 的 TestScenario.resource_group"
-            "（字段语义与写端归一口径均以此为准，MUST NOT 自造同义字段名）。",
-            "- 语义：并行执行时**同 resource_group 场景在飞互斥**——组内已有场景在飞"
+            "（字段语义与写端归一口径均以此为准，**不允许**自造同义字段名）。",
+            "- 语义：并行执行时**同 resource_group 场景在飞互斥**，组内已有场景在飞"
             "时，同组其余场景自动顺延到下一批执行（等待不计入场景超时）。缺省空串 = "
             "不受限，未标记场景调度行为不变。",
             "- 词表：任意非空字符串组名（建议 kebab-case，如 `heavy-build`、"
             "`emulator`）。仅接受字符串形态；dict/bool/数字/null 会被写端归一为"
             "空串（视为未标记），不会报错打回。",
-            "- 何时标记：重型场景**标记同一组**以互斥——交叉构建、模拟器、全量 "
+            "- 何时标记：重型场景**标记同一组**以互斥，交叉构建、模拟器、全量 "
             "ctest、长视频编码等高负载场景同批并行会互相挤占资源（2026-10-05 "
             "potplayer-base 交叉构建与 cfc 模拟器同批高负载下默认档 mp4 瞬时缺 "
             "moov atom 被误判失败）。样例："
             '`{"id": "win-cross-build", "resource_group": "heavy-build", ...}`。',
             "",
-            "### flaky/env 豁免须附同窗并行上下文（强制）",
+            "### flaky/env 豁免须附同窗并行上下文",
             "",
-            "把失败场景归类 flaky/env（豁免）时，豁免理由 MUST 附**同窗并行场景"
+            "把失败场景归类 flaky/env（豁免）时，豁免理由**必须**附**同窗并行场景"
             "清单**（同批执行的场景 id）与**有效并行度**。引擎已在每个场景结果附 "
             "`parallel_context`（batch/peers/observed_parallel），豁免 evidence "
             "直接引用该字段即可；验证报告对缺该上下文的豁免条目自动落"
@@ -3266,7 +3266,7 @@ class PromptBuilder:
         if not ids:
             return ""
         return (
-            "\n\n## 优先复核清单（warning 收敛升级，add-verdict-evidence-taxonomy）\n"
+            "\n\n## 优先复核清单（warning 收敛升级）\n"
             f"- 以下场景连续 2 轮验证均为 warning，被标记为「优先复核」：{ids}\n"
             "- 你必须优先重新执行这些场景，甄别其根因究竟是真实产品缺陷（应改判 "
             "classification=product-bug 并 failed）还是确属 flaky/env（可维持 warning）。\n"
@@ -3301,7 +3301,7 @@ class PromptBuilder:
         if not isinstance(data, list) or not data:
             return ""
         lines = [
-            "\n\n## ⚠️ 上一轮裁决已被校验驳回（强制修复，verdict-rejection-retry）\n"
+            "\n\n## ⚠️ 上一轮裁决已被校验驳回\n"
             "- 你现在看到的是重试裁决：上一轮写回的 report.json 未通过框架确定性校验，"
             "违规明细如下：\n"
         ]
@@ -3357,21 +3357,21 @@ class PromptBuilder:
                             )
         lines.append(
             "- ⚠️ report.json 中已存在的 classification/evidence（上一轮残留）"
-            "不代表裁决合规——缺失的 `assertion_triage` 逐断言归因同样是强制字段。\n"
+            "不代表裁决合规，缺失的 `assertion_triage` 逐断言归因同样是强制字段。\n"
             "- **重试定向纪律（judge 效率治理 2026-09-06）**：只对上述违规清单中的"
             "场景重新裁决/取证；其余非 PASS 场景已写入 report.json 的 "
-            "classification/evidence/assertion_triage 视为受理——**原样保留、"
+            "classification/evidence/assertion_triage 视为受理，**原样保留、"
             "禁止重新复现或改写**，覆盖写回时不得改动清单外场景的任何字段"
             "（整轮重跑式重试是 15-25 分钟×N 的确定性浪费）。\n"
         )
         if is_dedup:
             lines.append(
-                "- **查重拒绝 = 轻量重合成（fix-verdict-dedup-resynthesis）**："
-                "对上述查重违规场景，MUST 只重写其归因**文本字段**（`first_failed_step` "
-                "与断言 triage 的 `evidence`），MUST NOT 重新调查/复现/改写判定、"
-                "MUST NOT 改动任何未拒绝场景的字段；归因文本 MUST 引用本场景自己的"
+                "- **查重拒绝 = 轻量重合成**："
+                "对上述查重违规场景，**必须**只重写其归因**文本字段**（`first_failed_step` "
+                "与断言 triage 的 `evidence`），**不允许**重新调查/复现/改写判定、"
+                "**不允许**改动任何未拒绝场景的字段；归因文本**必须**引用本场景自己的"
                 "步骤序号/断言 label/完整 error（见下方重合成指令段逐场景素材），"
-                "MUST NOT 套用共享模板串——连步骤引用都复制的同文仍会被查重门再拒。\n"
+                "**不允许**套用共享模板串，连步骤引用都复制的同文仍会被查重门再拒。\n"
             )
         return "".join(lines)
 
@@ -3409,10 +3409,10 @@ class PromptBuilder:
         if not violations or not scenarios:
             return ""
         lines = [
-            "\n\n## ♻️ 批量归因查重重合成指令（fix-verdict-dedup-resynthesis，强制）\n"
+            "\n\n## ♻️ 批量归因查重重合成指令\n"
             "- 本轮是**轻量重合成**：只重写下列被拒场景的归因文本字段"
-            "（`first_failed_step` 与断言 triage 的 `evidence`），MUST NOT "
-            "调查/复现/改写判定、MUST NOT 改动未拒绝场景的任何字段。\n"
+            "（`first_failed_step` 与断言 triage 的 `evidence`），**不允许**"
+            "调查/复现/改写判定、**不允许**改动未拒绝场景的任何字段。\n"
             "- 被拒场景清单：\n"
         ]
         for v in violations:
@@ -3428,8 +3428,8 @@ class PromptBuilder:
                 sids = f"`{single}`" if single else "（条目缺场景标识）"
             lines.append(f"  - {sids}: {_str_field(v.get('reason'))}\n")
         lines.append(
-            "- 各被拒场景的差异化素材（框架已掌握的场景局部数据，归因改写 MUST "
-            "逐场景引用，MUST NOT 套用共享模板串）：\n"
+            "- 各被拒场景的差异化素材（框架已掌握的场景局部数据，归因改写**必须**"
+            "逐场景引用，**不允许**套用共享模板串）：\n"
         )
         # classification/status/reason 等文本呈现字段经 _str_field 归一
         # （code-review item 79092a1e677b）：与 _verdict_rejection_section
@@ -3455,7 +3455,7 @@ class PromptBuilder:
                 f"      first_failed_step 现状: {ffs}\n"
                 f"      失败步骤序号: {step_no or '（未提取）'}；"
                 f"断言 label: {labels}\n"
-                f"      → 改写后 first_failed_step/断言 evidence MUST 引用上述"
+                f"      → 改写后 first_failed_step/断言 evidence **必须**引用上述"
                 f"本场景步骤序号与断言 label（完整 error 优先取自 assertion_results），"
                 f"禁止与其它场景共享逐字相同的归因文本\n"
             )
@@ -3486,15 +3486,15 @@ class PromptBuilder:
         if not requeue_ids:
             return ""
         return (
-            "\n\n## 🔄 场景级回炉清单（add-judge-incremental-attribution，强制）\n"
+            "\n\n## 🔄 场景级回炉清单\n"
             "- 本轮是 **requeue 子集回炉**：只重做下列被拒场景的归因文本字段"
-            "（`first_failed_step` 与断言 triage 的 `evidence`），MUST NOT "
+            "（`first_failed_step` 与断言 triage 的 `evidence`），**不允许**"
             "调查/复现/改写判定。\n"
             f"- 回炉场景清单：{'、'.join(requeue_ids)}\n"
-            "- 清单外场景归因已通过查重（accept）——**原样保留复用，MUST NOT "
+            "- 清单外场景归因已通过查重（accept），**原样保留复用，不允许"
             "重写/复现/改动任何字段**；回炉完成后框架会对整轮再做一次查重校验。\n"
-            "- 归因文本契约同「批量归因查重重合成指令」：MUST 逐场景引用本场景"
-            "局部数据（步骤序号/断言 label/完整 error），MUST NOT 套用共享模板串。\n"
+            "- 归因文本契约同「批量归因查重重合成指令」：**必须**逐场景引用本场景"
+            "局部数据（步骤序号/断言 label/完整 error），**不允许**套用共享模板串。\n"
         )
 
     def _result_gate_section(self, spec_name: str, agent_type: str = "planner-judge",
@@ -3522,17 +3522,17 @@ class PromptBuilder:
         if agent_type == "spec-review":
             result_path = spec_review_result_path(self._pm.project_root, spec_name)
             return (
-                "\n\n## 结果文件硬门（强制）\n"
+                "\n\n## 结果文件硬门\n"
                 "- 框架对本次评审的成功判定 = 进程正常退出 **且** 结果文件已落盘"
                 "且为可解析的非空 JSON。\n"
                 f"  - 评审结果文件（**唯一交付落点**）：{result_path}\n"
                 "- **只把 JSON 写在回复正文里不算交付**：框架不解析正文，只读文件。"
                 "正文里的 JSON 会被当作「结果文件缺失」→ 本次评审判**失败**并整轮"
                 "重派（浪费一轮 token）。\n"
-                "- MUST 用 Write 工具写入上方路径；收工前未写 / 文件为空 / 非法 "
+                "- **必须**用 Write 工具写入上方路径；收工前未写 / 文件为空 / 非法 "
                 "JSON → 判**失败**并原地重试（fail-closed）。\n"
-                "- 结果文件 MUST 为合法 JSON——字符串内换行/引号/控制字符必须转义。\n"
-                "- **先落盘再深入**：先完成最小必要结果落盘，再做深入调查/复现——"
+                "- 结果文件**必须**为合法 JSON，字符串内换行/引号/控制字符必须转义。\n"
+                "- **先落盘再深入**：先完成最小必要结果落盘，再做深入调查/复现，"
                 "深入调查不会为产物缺失兜底。\n"
             )
         if agent_type in ("implementer", "fast-track"):
@@ -3547,19 +3547,19 @@ class PromptBuilder:
                 result_path = ".fenix-run-result.json"
                 wt_note = "  （路径为 worktree 根目录下的相对路径）\n"
             text = (
-                "\n\n## 结果文件硬门（实现者收工契约，强制）\n"
+                "\n\n## 结果文件硬门（实现者收工契约）\n"
                 "- 框架对本次 run 的成功判定 = 进程正常退出 **且** 结果文件已落盘"
                 "且为可解析的非空 JSON。\n"
                 f"  - 结果文件（**唯一交付落点**）：{result_path}\n"
                 f"{wt_note}"
                 "- **收工前未写 / 文件为空 / 非法 JSON → 本次 run 判失败并原地"
                 "退避重试（整轮 token 重烧）**。\n"
-                "- **正文里的 JSON 不算交付**：框架不解析正文，只读文件——正文里的"
+                "- **正文里的 JSON 不算交付**：框架不解析正文，只读文件，正文里的"
                 "JSON 会被当作「结果文件缺失」→ 本次 run 判**失败**。\n"
                 "- **先落盘再深入**：先写一份最小可判的结果文件，再做（降级路径的）"
-                "全量套件回归 / 交付物核实等收尾工作——深入调查/验证不会为产物缺失"
+                "全量套件回归 / 交付物核实等收尾工作，深入调查/验证不会为产物缺失"
                 "兜底。\n"
-                "- 结果文件 MUST 为合法 JSON——字符串内换行/引号/控制字符必须转义"
+                "- 结果文件**必须**为合法 JSON，字符串内换行/引号/控制字符必须转义"
                 "（建议以 `json.dump` 生成而非手工拼接文本）。\n"
                 # 任务勾选纪律 + findings 验收偏差契约（evo-add-acceptance-
                 # deviation-reporting 1.2）：措辞单源于模块级函数，result_gate
@@ -3580,7 +3580,7 @@ class PromptBuilder:
                     "- **fast-track 车道专属**：success 结果文件必须含合法 "
                     "verification 段（scenarios 非空、每条含非空 "
                     "scenario_id/description、status 枚举合法、verdict 属 "
-                    "verified/bug-found）——run 末产物硬门按同一解析口径校验，"
+                    "verified/bug-found），run 末产物硬门按同一解析口径校验，"
                     "缺段/不完整当场拒收并要求原地补写。\n"
                 )
             return text
@@ -3599,7 +3599,7 @@ class PromptBuilder:
         result_path = planner_result_path(self._pm.project_root, spec_name, "planner-judge")
         scenarios_path = planner_result_path(self._pm.project_root, spec_name, "planner-plan")
         return (
-            "\n\n## 结果文件硬门（add-judge-artifact-gate，强制）\n"
+            "\n\n## 结果文件硬门\n"
             "- 框架对本次 run 的成功判定 = 进程正常退出 **且** 结果文件已落盘"
             "且为可解析的非空 JSON。\n"
             f"  - planner-judge 结果文件：{result_path}\n"
@@ -3607,10 +3607,10 @@ class PromptBuilder:
             "- 收工前未写 / 文件为空 / 非法 JSON → 本次 run 判**失败**并自动原地"
             "退避重试（不消耗裁决重试预算）；产物缺失的运行结果不会被当作成功采纳"
             "（fail-closed）。\n"
-            "- 结果文件 MUST 为合法 JSON——字符串内换行/引号/控制字符必须转义，"
-            "建议以代码 `json.dump` 生成而非手工拼接文本（fix-verdict-read-failclosed"
-            " D7；不可解析的裁决读侧按 fail-closed 阻断，不视为 verified）。\n"
-            "- **先落盘再深入**：先完成最小必要产物落盘，再做深入调查/复现——"
+            "- 结果文件**必须**为合法 JSON，字符串内换行/引号/控制字符必须转义，"
+            "建议以代码 `json.dump` 生成而非手工拼接文本（不可解析的裁决读侧按 fail-closed 阻断，不视为 verified）"
+            "。\n"
+            "- **先落盘再深入**：先完成最小必要产物落盘，再做深入调查/复现，"
             "深入调查不会为产物缺失兜底。\n"
         )
 
@@ -3703,10 +3703,10 @@ class PromptBuilder:
             for sc in kept
         )
         return (
-            "\n\n## ♻️ 截断恢复：已归因场景直接沿用（add-judge-artifact-gate）\n"
+            "\n\n## ♻️ 截断恢复：已归因场景直接沿用\n"
             "- 上一次以失败收场的 run（网关流截断等瞬态）已对下列场景完成逐场景"
-            "checkpoint 写盘，其 classification/evidence 已合法落盘——"
-            "**直接沿用，MUST NOT 二次裁决/复现/改写**，覆盖写回时对仍在位的字段"
+            "checkpoint 写盘，其 classification/evidence 已合法落盘，"
+            "**直接沿用，不允许二次裁决/复现/改写**，覆盖写回时对仍在位的字段"
             "原样保留：\n"
             f"  - {ids}\n"
             "- 已归档场景仍需逐场景核对 `assertion_triage` 是否齐全：缺则只补断言"
@@ -3765,7 +3765,7 @@ class PromptBuilder:
             "\n\n## ♻️ 跨轮已裁决场景（断言指纹一致，免复现）\n"
             "- 下列场景的失败断言内容与上一轮已采纳裁决完全一致（框架指纹比对），"
             "其下述 classification/evidence/assertion_triage **直接原样写回 "
-            "report.json**，MUST NOT 重新复现/重取证/改写（重验轮的确定性浪费）。\n"
+            "report.json**，**不允许**重新复现/重取证/改写（重验轮的确定性浪费）。\n"
             "- 仅对本清单之外的场景做完整裁决。\n"
         ]
         for sid, entry in hits:
@@ -3824,7 +3824,7 @@ class PromptBuilder:
             "（属场景文件缺陷 → 按文末「原地修复协议」申报 scenario-repaired）；",
             "- 修复已裁决场景（含跨轮写回场景）合法，受冻结 diff 记账保护"
             "（无理由移除才确定性补齐），不视为冻结违规；",
-            "- 本情报为静态机械检出（只收确定性模式），可能误报——修复前请以源码/"
+            "- 本情报为静态机械检出（只收确定性模式），可能误报，修复前请以源码/"
             "执行证据核实，非缺陷项在 evidence 中说明即可。",
             "",
         ]
@@ -3886,17 +3886,17 @@ class PromptBuilder:
             f"\n\n## ⚠️ 场景缺陷改道（MANDATORY：按原地修复协议申报 scenario-repaired）\n"
             f"\n"
             f"- 框架已判定：上一轮失败清单全部为**场景文件缺陷**（classification "
-            f"分布 {counts_txt}，product-bug=0）——打回 implementer 修场景是错误路由，"
+            f"分布 {counts_txt}，product-bug=0），打回 implementer 修场景是错误路由，"
             f"**修场景是你的职责**（与出题同源知识 + 本轮执行证据）。\n"
-            f"- **MUST 按文末「原地修复协议」直接修场景文件并在 {result_path} "
+            f"- **必须按文末「原地修复协议」直接修场景文件并在 {result_path} "
             f"申报 ``scenario-repaired``**；禁止申报 ``bug-found``（仅当你在修复过程"
-            f"中发现真产品缺陷——选择器/场景与源码对证为产品 bug——才允许改判 "
+            f"中发现真产品缺陷，选择器/场景与源码对证为产品 bug，才允许改判 "
             f"product-bug 并申报 bug-found）。\n"
-            f"- 本上轮清单场景：{id_line}——修复前先核对场景文件现状，确认缺陷"
+            f"- 本上轮清单场景：{id_line}，修复前先核对场景文件现状，确认缺陷"
             f"根因后逐条修复（补自建夹具/seed、修正客观错误步骤与断言、补 "
             f"depends_on 串接）。\n"
             "- **修复已裁决场景（含跨轮写回场景）合法**：受冻结 diff 记账保护，"
-            "无理由的移除才会被确定性补齐——有理由的修复/移除不会被回补，"
+            "无理由的移除才会被确定性补齐，有理由的修复/移除不会被回补，"
             "不视为冻结违规。\n"
             "- 修完逐场景以 checkpoint 写回 report.json（test-defect + evidence 写明"
             "「场景文件缺陷：<改了什么、为什么>」），最后申报 scenario-repaired。\n"

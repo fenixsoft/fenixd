@@ -755,8 +755,8 @@ class TestGovernanceDocMustEntry:
 
     def test_planner_prompt_carries_rule_with_examples(self):
         # 出题端触达（spec：规范可被出题端与知识层触达）：planner-plan.md
-        # 载明 MUST 规则与正反示例
+        # 载明「必须」规则与正反示例
         text = PLANNER_PLAN_PATH.read_text(encoding="utf-8")
         assert "fixture=True" in text
-        assert "MUST" in text
+        assert "**必须**" in text
         assert "reg.add_project(SROOT" in text  # 正例/反例调用形态

@@ -47,9 +47,9 @@ class TestAdminPromptChoicePayloadContract:
 
     def test_contract_forbids_out_of_band_editing(self):
         text = _contract_section(_contract_text())
-        assert "MUST NOT" in text
+        assert "**不允许**绕开执行器" in text
         assert "直接编辑" in text or "手改" in text, (
-            "契约须含「MUST NOT 绕开执行器直接编辑/手改场景定义与夹具文件」"
+            "契约须含「**不允许**绕开执行器直接编辑/手改场景定义与夹具文件」"
             "的明文约束")
         # 禁止对象覆盖三类文件（场景定义 / 全量备份 / 夹具供给层）
         assert "test_scenarios.json" in text

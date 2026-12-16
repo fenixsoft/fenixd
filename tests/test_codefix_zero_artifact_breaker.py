@@ -314,7 +314,7 @@ class TestCodeFixDispatchContract(unittest.TestCase):
     """同步派发契约条款字面锚定（9ccf90158/4c2fc3a9d 现状基线，防模板漂移）。
 
     任一子串被模板漂移删除或改写时测试 MUST 失败；子串为当前模板实文
-    （「并行处置→等待与收集（headless 非交互，强制）」段），参照
+    （「并行处置→等待与收集（headless 非交互）」段），参照
     tests/test_prompt_lane_efficiency_sections.py「长任务前台等待」段先例。
     """
 
@@ -326,7 +326,7 @@ class TestCodeFixDispatchContract(unittest.TestCase):
         # 同步并发派发：等待由派发方式本身完成
         self.assertIn("run_in_background: false", text)
         # MUST NOT 以「等待完成通知」结束回合（10-26 三连空转事故的止血条款）
-        self.assertIn("MUST NOT 以「等待完成通知」", text)
+        self.assertIn("不允许以「等待完成通知」", text)
 
 
 if __name__ == "__main__":

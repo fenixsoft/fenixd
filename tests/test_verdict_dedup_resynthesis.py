@@ -335,7 +335,7 @@ class TestResynthesisPromptInjection(ResynthesisHarness):
         self.assertIn("s0", section)
         self.assertIn("步骤1: 初始化失败", section)
         self.assertIn("failed_step_number" if False else "失败步骤序号", section)
-        self.assertIn("MUST NOT 套用共享模板串", section)
+        self.assertIn("**不允许**套用共享模板串", section)
 
     def test_directive_section_empty_when_missing(self):
         """directive 文件缺失 → 空串（普通裁决轮零注入）。"""
@@ -361,7 +361,7 @@ class TestResynthesisPromptInjection(ResynthesisHarness):
         self.assertIn("批量归因查重违规", section)
         self.assertIn("s0、s1、s2", section)
         self.assertIn("轻量重合成", section)
-        self.assertIn("MUST NOT 套用共享模板串", section)
+        self.assertIn("**不允许**套用共享模板串", section)
 
     def test_rejection_section_scenario_entry_unchanged(self):
         """rejection 段对既有单场景违规条目（scenario_id）渲染保持。"""

@@ -470,7 +470,7 @@ class TestRepairPromptContract(unittest.TestCase):
     def test_no_finish_without_commit_if_test_incomplete(self):
         """「测试无法在窗口内跑完时，MUST 提交已解决的合并」。"""
         prompt = self._make_prompt()
-        self.assertIn("测试无法在窗口内跑完时，MUST 提交已解决的合并", prompt,
+        self.assertIn("测试无法在窗口内跑完时，**必须**提交已解决的合并", prompt,
                        "须含测试不完也必须提交的硬门")
 
 

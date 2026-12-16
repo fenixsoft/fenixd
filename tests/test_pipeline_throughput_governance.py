@@ -735,4 +735,4 @@ class TestSpecReviewRejectionSchema:
         prompt = (repo_root / "agents" / "spec-review.md").read_text(encoding="utf-8")
         assert "rejection_class" in prompt
         assert "`format`" in prompt and "`substantive`" in prompt
-        assert "MUST" in prompt  # rejected 时必写的约束注入
+        assert "**必须**" in prompt  # rejected 时必写的约束注入

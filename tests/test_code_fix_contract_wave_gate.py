@@ -58,7 +58,7 @@ class TestWaveGateContractText(unittest.TestCase):
 
     def test_precommit_directed_check_must_clause(self):
         """每组 commit 前置定向校验 MUST 条款：esbuild bundle + node 直跑、秒级、当场修复。"""
-        self.assertIn("波次提交前定向校验（MUST）", self.text)
+        self.assertIn("提交前定向校验", self.text)
         self.assertIn("每组 commit 前置一次廉价定向校验", self.text)
         self.assertIn("esbuild bundle + node 直跑（秒级）", self.text)
         self.assertIn("失败当场修复后再提交", self.text)
@@ -74,46 +74,46 @@ class TestWaveGateContractText(unittest.TestCase):
 
     def test_skip_clauses_including_tool_missing(self):
         """三类跳过条款，含工具不可用形态（esbuild/node_modules 缺失）。"""
-        self.assertIn("**波前校验执行者与跳过条件**", self.text)
+        self.assertIn("**校验的执行者**", self.text)
         # ① 无对应物 ② 超时 ③ 工具不可用——三类均跳过并留痕、不阻塞提交
         self.assertIn("① 本组无 `.test` 对应物", self.text)
         self.assertIn("② 校验超时", self.text)
         self.assertIn("③ 校验工具不可用（esbuild 或 node_modules 缺失）", self.text)
         self.assertIn("跳过并留痕、不阻塞提交", self.text)
-        self.assertIn("MUST NOT 现场安装依赖", self.text)
+        self.assertIn("不得现场安装依赖", self.text)
 
     def test_executor_clause_subagent_boundary_unchanged(self):
         """执行者条款：逐组执行（串行本人/并行收组方）；子代理边界不变。"""
         self.assertIn("校验由你逐组执行", self.text)
-        self.assertIn("串行路径为本人，并行路径为收组方", self.text)
-        self.assertIn("子代理「MUST NOT 自行验证/提交」边界不变", self.text)
+        self.assertIn("串行路径由你本人执行，并行路径在每组结果落盘后、提交该组前执行", self.text)
+        self.assertIn("子代理「**不允许**自行验证/提交」边界不变", self.text)
 
     # ── 承重件与划界 ──────────────────────────────────────────
 
     def test_load_bearing_component_clause(self):
         """承重件是定向 esbuild+node 校验而非 tsc --noEmit（tsconfig include 不含 .test/）。"""
-        self.assertIn("**波前校验承重件与划界**", self.text)
-        self.assertIn("承重件是定向 esbuild bundle + node 直跑，不是 `tsc --noEmit`", self.text)
+        self.assertIn("**校验方式**", self.text)
+        self.assertIn("用 esbuild bundle + node 直跑，不是 `tsc --noEmit`", self.text)
         self.assertIn("tsconfig include 通常不含 `.test/`", self.text)
 
     def test_boundary_with_wrapup_no_itemwise_clause(self):
         """与收尾「MUST NOT 逐条验证」显式划界：波前按组属提交门内自检。"""
-        self.assertIn("提交门内自检", self.text)
-        self.assertIn("MUST NOT 逐条验证", self.text)
-        self.assertIn("不属「验证不阻塞 commit」与「验证（一次，提交后）」中「MUST NOT 逐条验证」所指的收尾验证范畴", self.text)
-        self.assertIn("波前按组、收尾一次", self.text)
+        self.assertIn("提交前自检", self.text)
+        self.assertIn("不要逐条验证", self.text)
+        self.assertIn("「验证不阻塞 commit」和「验证（一次，提交后）」里「不要逐条验证」说的是收尾验证", self.text)
+        self.assertIn("提交前按组自检，收尾一次验证", self.text)
 
     def test_wrapup_boundaries_kept_verbatim(self):
         """现行边界原文保留：收尾验证不阻塞 commit、全量回归禁令（123-125 邻域）。"""
-        self.assertIn("MUST NOT 跑全量回归套件，回归由框架负责", self.text)
-        self.assertIn("验证 MUST NOT 阻塞 commit", self.text)
-        self.assertIn("MUST NOT 作为 commit 的前置条件，先 commit、后验证", self.text)
+        self.assertIn("**不允许**跑全量回归套件，回归由框架负责", self.text)
+        self.assertIn("验证**不允许**阻塞 commit", self.text)
+        self.assertIn("**不允许**作为 commit 的前置条件，先 commit、后验证", self.text)
         self.assertIn("「验证（一次，提交后）」", self.text)
 
     def test_parallel_path_disambiguation_note(self):
         """并行路径「MUST NOT 逐组验证」注记划界：指收尾验证不做逐组重复，
         防与新波前按组校验两条 MUST 相向。"""
-        self.assertIn("MUST NOT 逐组验证（指收尾验证不做逐组重复", self.text)
+        self.assertIn("不要逐组重复收尾验证", self.text)
         self.assertIn("不在此禁令之列", self.text)
 
 
@@ -154,12 +154,12 @@ class TestWaveCapInjectionRegression(unittest.TestCase):
             self.assertIn("并发上限 8", prompt)
             self.assertIn("**8**", prompt)
             # 修订后的契约条款经模板注入进入渲染产物（每次派发从盘加载）
-            self.assertIn("波次提交前定向校验（MUST）", prompt)
+            self.assertIn("提交前定向校验", prompt)
             self.assertIn("esbuild bundle + node 直跑", prompt)
-            self.assertIn("承重件是定向 esbuild bundle + node 直跑，不是 `tsc --noEmit`", prompt)
+            self.assertIn("用 esbuild bundle + node 直跑，不是 `tsc --noEmit`", prompt)
             # 既有条款渲染不受修订影响
             self.assertIn("429 记忆降档", prompt)
-            self.assertIn("MUST NOT 跑全量回归套件，回归由框架负责", prompt)
+            self.assertIn("**不允许**跑全量回归套件，回归由框架负责", prompt)
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
 

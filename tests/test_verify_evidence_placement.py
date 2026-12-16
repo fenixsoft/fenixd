@@ -539,7 +539,7 @@ class TestEvidencePlacementPrompt(unittest.TestCase):
         section = PromptBuilder(_PmStub(repo))._evidence_placement_section("spec-a")
         self.assertIn(str(repo / ".fenix" / "verify-evidence" / "spec-a"), section)
         self.assertIn(".fenix/verify-evidence/spec-a", section)
-        self.assertIn("MUST NOT", section)
+        self.assertIn("**不允许**", section)
         self.assertIn("worktree", section)  # 禁止落 worktree 相对路径的明示
 
     def test_contract_override_rendered(self):
@@ -577,7 +577,7 @@ class TestEvidencePlacementPrompt(unittest.TestCase):
         section = PromptBuilder(_PmStub(repo))._evidence_placement_section("spec-a")
         self.assertIn("分级留存", section)
         self.assertIn("sha256 sidecar", section)
-        self.assertIn("MUST NOT", section)
+        self.assertIn("**不允许**", section)
         self.assertIn("2048", section)  # 阈值取契约声明值
 
     def test_retention_clause_rendered_with_default_threshold(self):

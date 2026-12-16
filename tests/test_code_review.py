@@ -1825,7 +1825,7 @@ class TestRepoConcurrencyPromptInjection(unittest.TestCase):
             )
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `2`", prompt)  # 波内扇出上限条款
+        self.assertIn("**必须** ≤ `2`", prompt)  # 波内扇出上限条款
         self.assertIn("429 记忆降档", prompt)  # run 内 429 记忆条款
         self.assertNotIn("--concurrency", prompt)  # ocr scan 步骤已移除（2026-09-24）
 
@@ -1846,7 +1846,7 @@ class TestRepoConcurrencyPromptInjection(unittest.TestCase):
             )
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `2`", prompt)
+        self.assertIn("**必须** ≤ `2`", prompt)
         self.assertNotIn("--concurrency", prompt)  # ocr scan 步骤已移除（2026-09-24）
 
     def test_pm_config_fallback_used_when_detail_missing(self):
@@ -1862,7 +1862,7 @@ class TestRepoConcurrencyPromptInjection(unittest.TestCase):
             )
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `7`", prompt)
+        self.assertIn("**必须** ≤ `7`", prompt)
 
     def test_no_placeholder_residue(self):
         # {repo_concurrency} 残留为零（未解析占位符防护）
@@ -1914,7 +1914,7 @@ class TestRepoConcurrencyImportFallback(unittest.TestCase):
             else:
                 sys.modules["core.config"] = saved
             shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `2`", prompt)
+        self.assertIn("**必须** ≤ `2`", prompt)
 
 
 class TestShardPathsNearMissWarning(unittest.TestCase):

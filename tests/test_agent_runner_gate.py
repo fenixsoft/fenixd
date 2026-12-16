@@ -613,7 +613,7 @@ class TestCheckpointRecoverySection:
         assert "截断恢复" in prompt
         assert "early-1" in prompt
         assert "直接沿用" in prompt
-        assert "MUST NOT 二次裁决/复现/改写" in prompt
+        assert "不允许二次裁决/复现/改写" in prompt
         assert "later-1" not in prompt  # 缺失场景须完整裁决，不在沿用清单
 
         # 已归因场景不被二次改写：沿用指令内容 = 字段在位性判据下的保留语义

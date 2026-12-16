@@ -325,9 +325,9 @@ class KnowledgeE2E(unittest.TestCase):
             (self.root / KNOWLEDGE_DIR / "adr/ADR-002-auto-commit.md").is_file()
         )
 
-        # 提示词注入：模板铁律与归档绝对路径
+        # 提示词注入：模板全文（写路径规则在其中）与归档绝对路径
         self.assertEqual(len(self.prompts), 1)
-        self.assertIn("写路径限定", self.prompts[0])
+        self.assertIn(kn.load_distill_prompt(), self.prompts[0])
         self.assertIn(str(self.root / "spec" / "archive" / ARCHIVE_NAME), self.prompts[0])
 
         # 队列排空

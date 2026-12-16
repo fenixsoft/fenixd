@@ -313,34 +313,34 @@ class TestCodeFixParallelPrompt(unittest.TestCase):
         self.assertIn("补派", t)
         # 单写者（D4）：{out_path} 唯一写者是 orchestrator，逐组立即落盘、禁攒批
         self.assertIn("唯一写者", t)
-        self.assertIn("MUST NOT 攒到全部组完成才写", t)
+        self.assertIn("**不允许**攒到全部组完成才写", t)
         # 组 prompt 修复契约下发：fenix-ignore 标记规则逐字下发、out 行格式
         self.assertIn("逐字下发", t)
         # 子代理边界：禁自行写 out_path / 自行验证 / 自行提交（D6）
-        self.assertIn("MUST NOT 自行写 `{out_path}`", t)
-        self.assertIn("MUST NOT 自行验证", t)
-        self.assertIn("MUST NOT 自行提交", t)
+        self.assertIn("不允许自行写 `{out_path}`", t)
+        self.assertIn("不允许自行验证", t)
+        self.assertIn("不允许自行提交", t)
         # 失败兜底三级（D5）：亲自重做 → skipped 语义 → 非法行重试一次不写非法行
         self.assertIn("亲自串行重做", t)
         self.assertIn("重试一次", t)
-        self.assertIn("MUST NOT 把非法行写入", t)
+        self.assertIn("**不允许**把非法行写入", t)
         # 单组兜底不阻塞其他组的落盘与补派
-        self.assertIn("MUST NOT 阻塞其他组", t)
+        self.assertIn("**不允许**阻塞其他组", t)
         # 验证/提交契约（add-codefix-commit-first-contract：边修复边提交、
         # 收尾一次验证、验证不阻塞 commit；旧「单次提交/MUST NOT 多次提交」
         # 口径已废）
-        self.assertIn("MUST NOT 逐组验证", t)
+        self.assertIn("不要逐组重复收尾验证", t)
         self.assertIn("逐条修复即 commit", t)
         self.assertIn("验证不阻塞 commit", t)
         self.assertIn("收尾工作区干净", t)
-        self.assertNotIn("MUST NOT 多次提交", t)
+        self.assertNotIn("**不允许**多次提交", t)
 
     def test_serial_path_wording_preserved(self):
         """串行路径（退化批）行为描述保留：逐组 append 落盘规则不被并行段覆盖。"""
         t = self.template
         self.assertIn("串行路径", t)
         self.assertIn("append", t)
-        self.assertIn("MUST NOT 每条单独一次写入", t)
+        self.assertIn("不要每条单独一次写入", t)
 
     def test_placeholders_intact(self):
         """新增段不得破坏占位符完整性：{items}/{out_path}/{worktree} 均在场。"""

@@ -96,14 +96,16 @@ class TestPromptClauseAndFallback(unittest.TestCase):
                 self.RUN_ID, self._detail(repo_concurrency=2))
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        # 条款全文四要素：串行降档 / 指数退避 / 止损转自审 / 完成统计行标记格式
+        # 条款全文四要素：串行降档 / 按次数递增的退避等待 / 止损转自审 / 完成统计行标记格式
+        # （退避：原「60s → 120s → 240s」与「第二次后 ≥180 秒」两条取更严格者，
+        # 合并为 60 → 180 → 240 秒，见 agents/code-review.md「429 处置」）
         self.assertIn("429 处置", prompt)
         self.assertIn("串行派发", prompt)
-        self.assertIn("60s → 120s → 240s", prompt)
+        self.assertIn("第 1 次后 ≥60 秒，第 2 次后 ≥180 秒，第 3 次起每次 ≥240 秒", prompt)
         self.assertIn("自行逐文件审查", prompt)
         self.assertIn("[review_429_storm=true; failed_shards=", prompt)
-        # 条款以既有的并行扇出上限条款为邻（紧跟其后新增）
-        self.assertIn("并行扇出上限", prompt)
+        # 条款以既有的并行上限条款为邻（紧跟其后新增）
+        self.assertIn("并行上限", prompt)
         self.assertNotIn("{repo_concurrency}", prompt)  # 占位符零残留
 
     def test_default_renders_two_when_detail_missing(self):
@@ -114,7 +116,7 @@ class TestPromptClauseAndFallback(unittest.TestCase):
                 self.RUN_ID, self._detail())
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `2`", prompt)
+        self.assertIn("**必须** ≤ `2`", prompt)
 
     def test_import_failopen_falls_back_to_two(self):
         # ConfigLoader 导入失败（fail-open 形态）→ 硬编码回退值 2（与读取器缺省一致）
@@ -130,7 +132,7 @@ class TestPromptClauseAndFallback(unittest.TestCase):
             else:
                 sys.modules["core.config"] = saved
         shutil.rmtree(str(proot), ignore_errors=True)
-        self.assertIn("MUST ≤ `2`", prompt)
+        self.assertIn("**必须** ≤ `2`", prompt)
 
 
 class TestStormMarkerParsing(unittest.TestCase):

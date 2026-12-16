@@ -198,7 +198,7 @@ class TestCheckpointFlagPromptInjection(unittest.TestCase):
         })
         self.assertIn("## 重启排水批边界自检（drain-inflight-run-protection）", prompt)
         self.assertIn(f"{self.RUN_ID}.checkpoint.json", prompt)  # 路径已注入具体值
-        self.assertIn("MUST NOT 开启新批", prompt)  # 置位语义：单批收尾退出
+        self.assertIn("**不允许**开启新批", prompt)  # 置位语义：单批收尾退出
         self.assertIn("不视为失败", prompt)  # 提前退出语义
         self.assertIn("writeoff 锚即时续审", prompt)  # 剩余接管链路告知
 

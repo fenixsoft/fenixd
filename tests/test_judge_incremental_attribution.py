@@ -262,7 +262,7 @@ class TestRequeueManifestPromptInjection(_BaseTest):
         assert "回炉清单" in section
         assert "d0、d1、d2" in section
         assert "原样保留复用" in section
-        assert "MUST NOT 重写/复现/改动任何字段" in section
+        assert "不允许重写/复现/改动任何字段" in section
 
     def test_manifest_section_empty_when_missing(self):
         """manifest 缺失 → 空串（普通裁决轮零注入）。"""

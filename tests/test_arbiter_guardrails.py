@@ -80,17 +80,17 @@ class TestRedLineContract:
             encoding="utf-8")
 
     def test_five_red_lines_present(self):
-        """永不可碰 5 类红线段：标题 + 关键禁令词目机械断言。"""
+        """五条红线段：标题 + 关键禁令词目机械断言。"""
         tpl = self._template()
-        assert "永不可碰 5 类" in tpl
+        assert "五条红线" in tpl
         # 5 类红线逐一锚定
         assert "证据源只读" in tpl
         assert "禁伪造 run 产出形态文件" in tpl
         assert "禁 push" in tpl and "禁手工 merge" in tpl
         assert "禁绕过 flock 直写 STATE" in tpl
         assert "禁动进程管理面" in tpl
-        # 红线段置顶（必须出现在许可清单之前）
-        assert tpl.index("永不可碰 5 类") < tpl.index("许可清单")
+        # 红线段置顶（必须出现在许可清单之前；术语节会提前提名「许可清单」，故锚标题行）
+        assert tpl.index("五条红线") < tpl.index("### 许可清单")
 
     def test_six_permissions_present(self):
         """许可清单 6 类知情违规逐项存在。"""
@@ -125,16 +125,16 @@ class TestRedLineContract:
         tpl = self._template()
         # 4.1 黑名单化：白名单段退役，五类鉴定要点手册段接班（判定焦点
         # 反转为「是否命中禁项」——未命中禁项的按手册要点执行）
-        assert "成熟救回路径手册" in tpl
+        assert "救回动作鉴定要点" in tpl
         for item in (
             "冻结场景文件拯救",
-            "裁决落位/verdict 缺失考古",
+            "verdict 缺失",
             "验证侧计数冻结复位",
-            "worktree 陈锁清扫",
-            "WIP 门/在飞闸门分拣提交",
+            "worktree 残留清扫",
+            "WIP 改动分拣提交",
         ):
             assert item in tpl, f"白名单缺类: {item}"
-        assert "MUST NOT 立项" in tpl
+        assert "不允许立项" in tpl
         assert "框架缺口上报纪律" in tpl
         for key in ("topic", "evidence", "impact", "candidates"):
             assert key in tpl, f"gaps 上报粒度缺键: {key}"

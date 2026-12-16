@@ -265,9 +265,9 @@ class TestPromptStopLossContract:
         assert "幂等的环境预置不受此限" in _IMPLEMENTER_TEXT
 
     def test_stop_loss_block_in_constraints_section(self):
-        """止损块位于「约束」段（提示词正文必经路径），非文末孤段。"""
-        constraints = _IMPLEMENTER_TEXT.split("## 约束", 1)[1]
-        assert "环境阻塞止损" in constraints
+        """止损块位于正文必经路径（工作流程之后的独立章节），非文末孤段。"""
+        constraints = _IMPLEMENTER_TEXT.split("## 工作流程", 1)[1]
+        assert "## 环境阻塞止损" in constraints
         for needle in ("≥3 次失败尝试", "有 fallback 先走 fallback",
                        "内核级/镜像级不可逆改造"):
             assert needle in constraints

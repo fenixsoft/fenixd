@@ -560,7 +560,7 @@ class TestJudgeRoutingGuidanceRegression:
         template = (AGENT_PROMPT_DIR / AGENT_PROMPT_FILES["planner-judge"]).read_text(
             encoding="utf-8")
         assert "场景文件缺陷路由" in template
-        assert "MUST 按下方「原地修复协议」申报" in template
+        assert "必须按下方「原地修复协议」申报" in template
         assert "修复已裁决场景合法" in template
         assert "不视为冻结违规" in template
 
@@ -598,17 +598,17 @@ class TestStepFailureChecklistGuard:
     """verdict-step-failure-evidence-derivation 2.2：步骤失败型必填清单处方
     防漂移守卫（fe612841 处方回归）。
 
-    planner-judge.md 的「步骤失败型场景必填清单（强制）」是 LLM 行为约束，
+    planner-judge.md 的「步骤失败型场景必填清单」是 LLM 行为约束，
     无守卫时后续改写可静默丢失 → 步骤失败型场景（assertion_results 空表 +
     失败信号）首轮漏 triage、重试轮摘出空表，fail-closed 驳回-重试死循环。
     断言子串与 agents/planner-judge.md 处方原文逐字一致。
     """
 
     def test_planner_judge_template_contains_step_failure_checklist(self):
-        """模板主体含「步骤失败型场景必填清单（强制）」处方小节（逐字一致）。"""
+        """模板主体含「步骤失败型场景必填清单」处方小节（逐字一致）。"""
         template = (AGENT_PROMPT_DIR / AGENT_PROMPT_FILES["planner-judge"]).read_text(
             encoding="utf-8")
-        assert "**步骤失败型场景必填清单（强制）**" in template
+        assert "**步骤失败型场景必填清单**" in template
 
     def test_planner_judge_built_prompt_has_step_failure_checklist(self, tmp_path):
         """端到端 build_prompt(planner-judge) 含该处方（模板是 prompt 唯一真相）。"""
@@ -616,7 +616,7 @@ class TestStepFailureChecklistGuard:
         _mk_spec_dir(proot, "demo")
         runner = make_runner(proot)
         prompt = runner._prompt_builder._build_prompt("demo", "planner-judge")
-        assert "**步骤失败型场景必填清单（强制）**" in prompt
+        assert "**步骤失败型场景必填清单**" in prompt
 
 
 # ── 实现者任务进度契约段（fix-impl-tasks-completion-gate D5/6.3/9.6）────
@@ -646,7 +646,7 @@ class TestTaskProgressContractDualBranch:
         """两分支契约段同源：同一实现点产出、内容逐字一致。"""
         full = self._prompt(tmp_path, "implementer")
         fast = self._prompt(tmp_path, "fast-track")
-        seg = "## 任务进度契约（task-progress-contract"
+        seg = "## 任务进度契约\n"
         end = "一一对应，不留半勾。\n"
         full_seg = full[full.index(seg):full.index(end) + len(end)]
         fast_seg = fast[fast.index(seg):fast.index(end) + len(end)]
@@ -888,7 +888,7 @@ class TestImplCodeReviewSectionInjection:
 class TestWorkdirSectionVerifyProgressDisambiguation:
     """Scenario: 契约文本消歧——「验证进度目录」显式限定为 worktree 内。
 
-    读 agents/*.md 原文，断言「工作目录（worktree 隔离，强制）」段第三条含
+    读 agents/*.md 原文，断言「工作目录（worktree 隔离）」段第三条含
     「worktree 内」限定与「不是主树的同名目录」提示，且 MUST NOT 再出现未限定的
     裸表述「验证进度目录 `.fenix/verify-progress/`（框架已显式授权）」。
     """
@@ -900,14 +900,22 @@ class TestWorkdirSectionVerifyProgressDisambiguation:
             encoding="utf-8"
         )
 
-    @pytest.mark.parametrize("rel", _AGENTS)
-    def test_worktree_qualified_and_main_tree_warning(self, rel):
-        content = self._content(rel)
-        assert "**worktree 内**的 `.fenix/verify-progress/`" in content, (
-            f"{rel} 缺少「worktree 内」限定"
-        )
-        assert "不是主树的同名目录" in content, f"{rel} 缺少「不是主树的同名目录」提示"
-        assert "产物硬门判为「报告缺失」" in content, f"{rel} 缺少写主树被门判缺失的警告"
+    def test_worktree_qualified_and_main_tree_warning(self):
+        """implementer 无主树 verify-progress 写授权（_NO_MAIN_TREE_VERIFY_PROGRESS_LANES），
+        产物门读 worktree：写主树同名目录会被判「报告缺失」，契约须限定 worktree 内。"""
+        content = self._content("agents/implementer.md")
+        assert "**worktree 内**的 `.fenix/verify-progress/`" in content, "implementer.md 缺少「worktree 内」限定"
+        assert "不是主树的同名目录" in content, "implementer.md 缺少「不是主树的同名目录」提示"
+        assert "产物硬门判为「报告缺失」" in content, "implementer.md 缺少写主树被门判缺失的警告"
+
+    def test_fast_track_main_tree_verify_progress_authorized(self):
+        """fast-track 持有主树 verify-progress 写授权（runner._NO_MAIN_TREE_VERIFY_PROGRESS_LANES
+        不含 fast-track；读侧 fast_track.py / _read_verify_progress 只认主树），契约须指引
+        按注入的主树绝对路径写入，不得再说"写主树会被判报告缺失"。"""
+        content = self._content("agents/fast-track.md")
+        assert "主树的 `.fenix/verify-progress/` 对 fast-track 已授权可写" in content
+        assert "按注入路径原样写入" in content
+        assert "产物硬门判为「报告缺失」" not in content
 
     @pytest.mark.parametrize("rel", _AGENTS)
     def test_no_unqualified_legacy_phrasing(self, rel):
@@ -929,7 +937,7 @@ class TestAcceptanceDeviationDisciplinePrompt:
     _DISCIPLINE_MARKS = (
         "以 X 替代验收",  # 行内注解短语（ACCEPTANCE_DEVIATION_ANNOTATION 渲染）
         "acceptance-deviation",  # findings 条目类型
-        "MUST NOT 勾选",  # 字面验收未满足不得勾选
+        "不允许勾选",  # 字面验收未满足不得勾选
         '"task"',  # 条目三要素
         '"literal"',
         '"substitute"',
@@ -989,7 +997,7 @@ class TestAcceptanceDeviationDisciplinePrompt:
         template = (AGENT_PROMPT_DIR / AGENT_PROMPT_FILES["planner-plan"]).read_text(
             encoding="utf-8")
         assert "以 X 替代验收" in template
-        assert "MUST NOT 按字面验收出场景链" in template
+        assert "不允许按字面验收出场景链" in template
 
     def test_built_planner_plan_prompt_contains_substitute_rule(self, tmp_path):
         """构建后 planner-plan prompt 携带替代出题规范（模板是 prompt 唯一真相）。"""
@@ -998,4 +1006,4 @@ class TestAcceptanceDeviationDisciplinePrompt:
         runner = make_runner(proot)
         prompt = runner._prompt_builder._build_prompt("demo", "planner-plan")
         assert "以 X 替代验收" in prompt
-        assert "MUST NOT 按字面验收出场景链" in prompt
+        assert "不允许按字面验收出场景链" in prompt

@@ -154,12 +154,13 @@ class TestSpecDetailFilteredFailures(unittest.TestCase):
 
 
 class TestVerifierSelectorEvidenceRule(unittest.TestCase):
-    """agents/verifier.md 含出题选择器实测规则（MUST 措辞与 antd v6 反例）。"""
+    """agents/verifier.md 含出题选择器实测规则（硬规则措辞与 antd v6 反例）。"""
 
     def test_verifier_md_contains_selector_rule(self):
         verifier_path = Path(__file__).resolve().parent.parent / "agents" / "verifier.md"
         content = verifier_path.read_text(encoding="utf-8")
-        assert "MUST" in content or "MANDATORY" in content
+        # 硬规则措辞：原 MUST/MANDATORY 英文标签已统一为加粗「必须 / 不允许」
+        assert "**必须**" in content and "**不允许**" in content
         # 「断言选择器必须来自实测 DOM / playwright 实查」语义的强制规则
         assert "playwright" in content
         assert "实测 DOM" in content
