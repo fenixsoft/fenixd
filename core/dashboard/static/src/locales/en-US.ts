@@ -239,6 +239,7 @@ export const enOverrides: Record<string, string> = {
   'help.index.contentEmpty': "Document content is empty",
   'help.index.docToc': "Document TOC",
   'help.index.group.gettingStarted': "Getting Started",
+  'help.index.group.scenarios': "Scenarios",
   'help.index.group.guides': "Guides",
   'help.index.group.reference': "Reference",
   'help.index.group.runbooks': "Runbooks",

@@ -45,6 +45,7 @@ import { MERMAID_INIT_CONFIG, MERMAID_INIT_CONFIG_DARK } from './mermaidInit';
 import { useThemeScheme } from '@/utils/themeHooks';
 // slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
 import { githubSlug, allocHeadingIdByLine, extractTocHeadings, createHelpLineScanner, tokenize, excerptAround } from './helpUtils';
+import { resolveDiagramSrc } from './helpDiagram';
 import type { HelpHeading } from './helpUtils';
 import './help.css';
 
@@ -58,6 +59,7 @@ const DEFAULT_DOC = 'README.md';
 // 侧栏固定分组顺序与组标题（group="" 归附录区，README 索引位在附录区顶部）。
 const HELP_DOC_GROUPS: Array<{ key: string; labelId: string }> = [
   { key: 'getting-started', labelId: 'help.index.group.gettingStarted' },
+  { key: 'scenarios', labelId: 'help.index.group.scenarios' },
   { key: 'guides', labelId: 'help.index.group.guides' },
   { key: 'reference', labelId: 'help.index.group.reference' },
   { key: 'runbooks', labelId: 'help.index.group.runbooks' },
@@ -313,6 +315,81 @@ function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: C
   };
 }
 
+// ── 语义 SVG 图内联渲染（rewrite-help-docs-for-users 2.3 / design D4/D5）──
+
+const DIAGRAM_FORBIDDEN_TAGS = new Set(['script', 'foreignobject', 'iframe', 'image', 'a', 'style']);
+
+/** DOMParser 解析 SVG 文本 → 白名单净化 → 返回 svg 根元素（失败返回 null）。 */
+function sanitizeSvgText(text: string, alt: string): SVGSVGElement | null {
+  try {
+    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    const root = doc.documentElement;
+    if (!root || (root.localName || root.tagName).toLowerCase() !== 'svg') return null;
+    const walk = (el: Element) => {
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith('on')) {
+          el.removeAttribute(attr.name);
+        } else if (
+          (name === 'href' || name === 'xlink:href') &&
+          !attr.value.trim().startsWith('#')
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+      for (const child of Array.from(el.children)) {
+        const tag = (child.localName || child.tagName).toLowerCase();
+        if (DIAGRAM_FORBIDDEN_TAGS.has(tag)) {
+          child.remove();
+        } else {
+          walk(child);
+        }
+      }
+    };
+    walk(root);
+    const cls = root.getAttribute('class') || '';
+    if (!cls.split(/\s+/).includes('fenix-diagram')) {
+      root.setAttribute('class', `${cls} fenix-diagram`.trim());
+    }
+    if (!root.getAttribute('aria-label') && !root.getAttribute('aria-labelledby')) {
+      root.setAttribute('aria-label', alt);
+    }
+    return root as unknown as SVGSVGElement;
+  } catch {
+    return null;
+  }
+}
+
+/** 内联语义 SVG：fetch 端点文本 → DOMParser 净化 → 内联 SVG；任一失败回退 <img>。 */
+function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; imgProps: Record<string, unknown> }) {
+  const endpoint = `${withApiBase('/api/help/image')}?name=${encodeURIComponent(name)}`;
+  const [markup, setMarkup] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    setMarkup(null);
+    (async () => {
+      try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`http ${res.status}`);
+        const text = await res.text();
+        if (cancelled) return;
+        const svg = sanitizeSvgText(text, alt);
+        if (!svg) { setFailed(true); return; }
+        setMarkup(new XMLSerializer().serializeToString(svg));
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [endpoint, alt]);
+  if (markup && !failed) {
+    return <span className="fenix-diagram-wrap" dangerouslySetInnerHTML={{ __html: markup }} />;
+  }
+  return <img src={endpoint} alt={alt} {...(imgProps as Record<string, never>)} />;
+}
+
 // ── MarkdownComponents：扩展 markdownComponents，拦截 mermaid + 帮助文档链接 ──
 
 function buildHelpComponents(
@@ -412,6 +489,11 @@ function buildHelpComponents(
             </a>
           );
         }
+        // 解析后不在帮助文档集内的仓库相对 .md 链接（如指向 spec/knowledge 能力页）：
+        // 不触发页内文档切换、不向文档端点发越界请求，按路径文本渲染
+        if (docPart.endsWith('.md')) {
+          return <span>{children}</span>;
+        }
       }
       // 其它链接：复用 SafeLink 的协议白名单兜底（非白名单协议/无效 URL 降级为纯文本），
       // 与 SpecDocModal 的 markdown 链接安全口径保持一致
@@ -424,6 +506,17 @@ function buildHelpComponents(
       if (!src) return null;
       if (/^https?:\/\//i.test(src)) {
         return <img src={src} alt={alt ?? ''} {...rest} />;
+      }
+      // 语义 SVG 门面图（diagrams/*.svg）：内联渲染以吃页面 CSS 词表；失败回退 <img>
+      const diagram = resolveDiagramSrc(src, posixDirname(currentDoc));
+      if (diagram.inline && diagram.name) {
+        return (
+          <InlineDiagram
+            name={diagram.name}
+            alt={alt ?? ''}
+            imgProps={rest as Record<string, unknown>}
+          />
+        );
       }
       const resolved = resolveFromDoc(currentDoc, src);
       return (

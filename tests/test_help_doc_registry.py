@@ -76,19 +76,20 @@ def test_root_index_and_appendix_registered():
 
 
 def test_reading_flow_group_order():
-    """阅读动线：README → getting-started → guides → reference → runbooks → 附录。"""
+    """阅读动线：README → getting-started → scenarios → guides → reference → runbooks → 附录。"""
     group_rank = {
         "": 0,                     # 根级 README
         "getting-started": 1,
-        "guides": 2,
-        "reference": 3,
-        "runbooks": 4,
+        "scenarios": 2,
+        "guides": 3,
+        "reference": 4,
+        "runbooks": 5,
     }
     appendix_entries = {"install.md", "CHANGELOG.md"}  # 附录区（根级非索引文档）
     ranks = []
     for name in HELP_DOC_ORDER:
         if name in appendix_entries:
-            ranks.append(5)        # 附录压尾
+            ranks.append(6)        # 附录压尾
             continue
         group = name.split("/", 1)[0] if "/" in name else ""
         ranks.append(group_rank[group])

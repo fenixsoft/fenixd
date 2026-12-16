@@ -104,27 +104,39 @@ HELP_IMAGE_MIME = {
 # README → 入门 → 指南 → 参考 → 运维手册 → 附录（install.md），组内按编号自然序。
 HELP_DOC_ORDER = [
     "README.md",                                    # 帮助中心目录索引（默认文档）
-    "getting-started/01-quick-start.md",            # 快速上手
-    "getting-started/02-concepts.md",               # 核心概念与架构
+    "getting-started/22-install-quick.md",          # 5 分钟快速安装
+    "getting-started/01-quick-start.md",            # 5 分钟概览
+    "getting-started/23-first-spec-tutorial.md",    # 第一个真实 SPEC 教程
+    "getting-started/02-concepts.md",               # Fenix 如何工作（枢纽页）
     "getting-started/03-lifecycle.md",              # 生命周期与状态机
+    "getting-started/25-meet-the-agents.md",        # 认识 14 类 Agent
+    "getting-started/24-why-fenix-works-this-way.md",  # 为什么这样设计
+    "scenarios/30-make-a-small-change.md",          # 场景：小改动
+    "scenarios/31-build-from-a-conversation.md",    # 场景：从对话出发
+    "scenarios/32-turn-a-prototype-into-a-product.md",  # 场景：原型转产品
+    "scenarios/33-onboard-an-existing-codebase.md", # 场景：存量代码库接入
+    "scenarios/34-walk-through-three-routes.md",    # 场景：三条路线走查
+    "scenarios/35-after-push.md",                   # 场景：推送之后
     "guides/05-verification.md",                    # 验证体系
     "guides/07-governance-safeguards.md",           # 治理与保障（07 为载体，吸收 06）
     "guides/08-dashboard.md",                       # Dashboard 操作手册
     "guides/16-prototype-annotation.md",            # 界面批注：原型批注 + 页面调试
-    "guides/17-safety-privacy.md",                  # 安全与隐私（expand-help-docs-coverage-ux）
-    "guides/20-best-practices.md",                  # 最佳实践（P2 覆盖收尾，随 guides 尾）
-    "guides/21-playgroup-workstation.md",           # Windows 工位（playgroup）使用指南（add-playgroup-integration）
+    "guides/17-safety-privacy.md",                  # 安全与隐私
+    "guides/20-best-practices.md",                  # 最佳实践
+    "guides/26-cost-and-budgets.md",                # 成本与预算
+    "guides/21-playgroup-workstation.md",           # Windows 工位（playgroup）使用指南
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图
     "reference/11-logs.md",                         # 日志体系
     "reference/14-knowledge-atlas.md",              # 知识真相源
-    "reference/18-api-reference.md",                # API 参考（P2 覆盖补全）
+    "reference/18-api-reference.md",                # API 参考
     "runbooks/12-faq.md",                           # FAQ 与故障排查
     "runbooks/13-self-update.md",                   # 自动更新排障 runbook
     "runbooks/15-dsh-harness-runbook.md",           # dsh 通道运行手册
-    "runbooks/19-upgrade-migration.md",             # 升级与迁移（P2 覆盖补全）
-    "install.md",                                   # 附录：全新环境部署手册（自仓库根 install.md 收编）
+    "runbooks/19-upgrade-migration.md",             # 升级与迁移
+    "runbooks/27-get-help.md",                      # 获取帮助
+    "install.md",                                   # 附录：全新环境部署手册
     "CHANGELOG.md",                                 # 附录：帮助文档变更记录（根级附录位，install.md 之后）
 ]
 

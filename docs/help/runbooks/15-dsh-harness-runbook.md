@@ -1,16 +1,16 @@
 # dsh 通道切换与回切运行手册
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-本手册覆盖把 agent 执行通道从 `claude` 切换到 `dsh`（DeepSeek 官方 CLI）的完整运维路径：切换步骤、回切步骤、故障处置与真实验收执行指引。适配层架构背景见 ADR-271（`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`）与母设计文档（`docs/superpowers/specs/2026-10-13-multi-harness-adapter-design.md`）。
+读完这篇你能回答：怎样把 agent 执行通道从 `claude` 切换到 `dsh`（DeepSeek 官方 CLI）以及如何回切，遇到故障如何处置，真实验收怎么执行与判读报告。适配层架构背景见 ADR-271（`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`）。
 
-本手册是依赖链第四环（`spec/archive/2026-10-30-dsh-primary-acceptance-switch/`）的交付物。依赖链前三环：
+相关组件：
 
-| 环 | SPEC | 交付 |
-|---|---|---|
-| SPEC-1 | `add-harness-adapter-layer` | `core/agent_runner/harness/` 协议层（protocol/claude_adapter/one_shot） |
-| SPEC-2 | `add-fenix-dsh-bundle` | dsh-bundle（工具映射/模型 patch/假端点 fixtures） |
-| SPEC-3 | `add-dsh-adapter-integration` | `dsh_adapter.py`（spawn/在飞判定/事件投影/可观测性三件套） |
+| 组件 | 交付 |
+|---|---|
+| harness 协议层 | 统一适配接口（protocol/claude_adapter/one_shot），供 `claude` / `dsh` 两条通道共用 |
+| dsh-bundle | 工具映射 / 模型 patch / 假端点 fixtures |
+| DshAdapter | spawn / 在飞判定 / 事件投影 / 可观测性三件套 |
 
 **边界**：本手册与验收链路不翻转任何缺省值。`agent.harness` 缺省值是否由 `claude` 翻转为 `dsh` 由用户依据验收报告裁决（见文末报告模板第六节）；翻转本身属后续一次性微变更。
 
@@ -18,7 +18,7 @@
 
 | 组件 | 钉定版本 | 说明 |
 |---|---|---|
-| dsh CLI | **≥ `0.2.2-rc.1`**（下限制，2026-11-26 起） | 兼容下限钉在 `core/agent_runner/harness/dsh_adapter.py` 的 `DSH_MIN_VERSION`（随本表走代码，不做配置键）；下限及以上（含更高 rc 与正式版）一律接手，低于下限 fail-fast |
+| dsh CLI | **≥ `0.2.2-rc.1`**（下限制） | 兼容下限由框架内置版本检查执行（不做配置键）；下限及以上（含更高 rc 与正式版）一律接手，低于下限 fail-fast |
 | fenix-dsh-bundle | 与 dsh 运行时同步升版 | 升级 dsh 必须同步升版 Bundle 并重测（`npm install` + 全量冒烟） |
 | Node.js | 18+ | dsh 运行时 |
 
@@ -82,7 +82,7 @@ agent:
   harness: claude
 ```
 
-同样热载生效。**在飞 run 不受影响**：每个 run 的 adapter 在 dispatch 时解析并持有，在飞的 dsh run 会以 dsh 通道继续跑到收口，不会被配置切换打断：这是既有排水语义（planned-restart-drain 同源思路：配置切换只影响后续 dispatch，不截断在飞进程）。
+同样热载生效。**在飞 run 不受影响**：每个 run 的 adapter 在 dispatch 时解析并持有，在飞的 dsh run 会以 dsh 通道继续跑到收口，不会被配置切换打断：这是既有排水语义：配置切换只影响后续 dispatch，不截断在飞进程。
 
 ### 2. 排水确认
 
@@ -112,7 +112,7 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 
 **症状**：`check_health()` 报版本低于下限（如 `dsh 版本 '0.2.1' 低于最低兼容版本 0.2.2-rc.1`）。高于下限的版本（含更高 rc）不会再被门拦截，门只拒下限之下的漂移。
 
-**处置**：下限是设计决策（design D5：防事件流 schema 漂移，2026-11-26 白名单改下限制），不做配置豁免。按序操作：
+**处置**：下限是设计决策（防事件流 schema 漂移），不做配置豁免。按序操作：
 
 1. 报错版本**低于下限** → 升级 dsh：`npm install -g @deepseek-ai/dsh@0.2.2-rc.1`（或更高版本）；高于下限的版本已放行，无需处理。
 2. 需要抬升/降低下限时改 `DSH_MIN_VERSION`（属代码变更走 SPEC），并同步 dsh-bundle README 版本兼容表。
@@ -243,6 +243,4 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 ## 六、交叉引用
 
 - ADR-271 可插拔 harness 抽象：`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`
-- 母设计文档（多 harness 适配层总设计）：`docs/superpowers/specs/2026-10-13-multi-harness-adapter-design.md`
-- SPEC 依赖链：`spec/archive/2026-10-30-add-harness-adapter-layer/`（SPEC-1 协议层）→ `spec/archive/2026-10-30-add-fenix-dsh-bundle/`（SPEC-2 Bundle）→ `spec/archive/2026-10-30-add-dsh-adapter-integration/`（SPEC-3 DshAdapter）→ `spec/archive/2026-10-30-dsh-primary-acceptance-switch/`（本 SPEC：验收与切换运维）
-- 验收脚本：`bin/dsh_acceptance.py`（fixture/smoke/accept 三模式；测试 `tests/test_dsh_acceptance.py`）
+- 验收脚本：`bin/dsh_acceptance.py`（fixture/smoke/accept 三模式）

@@ -257,3 +257,114 @@ def test_violation_output_matches_standalone_run(lint_env, capsys):
     assert len(v) == 1
     line = v[0]
     assert line.startswith("README.md:") and "99-missing.md" in line
+
+
+# ── 第⑥项「可读性与读者身份」与知识页链接放行（rewrite-help-docs-for-users 2.2）──
+
+from scripts.docs_lint import (  # noqa: E402
+    check_r1_spec_language,
+    check_r2_line_anchor,
+    check_r3_internal_slug,
+    check_r4_private_symbol,
+    check_r5_source_path,
+)
+
+
+def test_readability_r1_spec_language(lint_env):
+    root, docs, _ = lint_env
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n框架 MUST 将停摆归入两类。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert any("01-guide.md:5" in x and "R1" in x and "MUST" in x for x in v), v
+    # 围栏内同一文本不报
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n```\n框架 MUST 将停摆归入两类。\n```\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("R1" in x for x in v), v
+
+
+def test_readability_r2_line_anchor(lint_env):
+    root, docs, _ = lint_env
+    assert check_r2_line_anchor("admin_monitor（`:4126` 对 frozen 跳过）")
+    assert check_r2_line_anchor("见 `L4126` 处")
+    assert check_r2_line_anchor("见 core/admin_monitor.py:4126")
+    assert not check_r2_line_anchor("见 `core/admin_monitor.py` 模块")
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\nadmin_monitor（`:4126` 对 frozen 跳过）与 core/admin_monitor.py:4126。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert len([x for x in v if "R2" in x]) == 2, v
+
+
+def test_readability_r3_slug(lint_env):
+    assert check_r3_internal_slug("见 add-freeze-stop-inflight-agents 与 interrupt-recovery-preserve")
+    assert check_r3_internal_slug("interrupt-recovery-preserve")
+    assert not check_r3_internal_slug("fix-login-retry")
+    assert not check_r3_internal_slug("evo-stale-code")
+    root, docs, _ = lint_env
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\nadd-freeze-stop-inflight-agents、interrupt-recovery-preserve、"
+        "fix-login-retry、evo-stale-code。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    r3 = [x for x in v if "R3" in x]
+    assert len(r3) == 2, v
+    assert not any("fix-login-retry" in x or "evo-stale-code" in x for x in r3), r3
+
+
+def test_readability_r4_r5_reference_exemption(lint_env):
+    root, docs, _ = lint_env
+    (docs / "reference").mkdir(exist_ok=True)
+    body = "# 参考\n\n`_frozen_hold` 与 `core/state_machine.py`。\n"
+    (docs / "reference" / "10-artifacts.md").write_text(body, encoding="utf-8")
+    (docs / "getting-started" / "03-lifecycle.md").write_text(
+        "# 生命周期\n\n`_frozen_hold` 与 `core/state_machine.py`。\n", encoding="utf-8"
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("10-artifacts.md" in x for x in v), v
+    hits = [x for x in v if "03-lifecycle.md" in x]
+    assert any("R4" in x and "_frozen_hold" in x for x in hits), hits
+    assert any("R5" in x and "core/state_machine.py" in x for x in hits), hits
+    # 根级 install.md / CHANGELOG.md 同豁免
+    assert check_r4_private_symbol("`_frozen_hold`", exempt=True) == []
+    assert check_r5_source_path("`core/state_machine.py`", exempt=True) == []
+
+
+def test_readability_user_vocabulary_allowed(lint_env):
+    root, docs, _ = lint_env
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n"
+        "`agents.impl_run_budget`、`spec/changes/<name>/`、`.fenix/STATE.md`、"
+        "`blocked`、`/fenix-new`、`bin/fenix_cli.py`。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("R1" in x or "R2" in x or "R3" in x or "R4" in x or "R5" in x for x in v), v
+
+
+def test_link_check_allows_existing_repo_knowledge_md(lint_env):
+    root, docs, knowledge = lint_env
+    (knowledge / "help-docs.md").write_text("# 帮助文档集\n\n正文。\n", encoding="utf-8")
+    (docs / "README.md").write_text(
+        "# 帮助中心\n\n指向 [知识页](../../spec/knowledge/domains/docs-help/help-docs.md)。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("help-docs.md" in x for x in v), v
+
+
+def test_link_check_rejects_escape_root_and_missing_repo_md(lint_env):
+    root, docs, _ = lint_env
+    (docs / "README.md").write_text(
+        "# 帮助中心\n\n越界 [外](../../../outside.md) 与缺失 [无](../../spec/knowledge/domains/docs-help/missing.md)。\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert any("README.md" in x and "outside.md" in x for x in v), v
+    assert any("README.md" in x and "missing.md" in x for x in v), v

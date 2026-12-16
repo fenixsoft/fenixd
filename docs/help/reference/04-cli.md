@@ -1,8 +1,8 @@
 # CLI 操作手册
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本。前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。本章逐个讲解每个命令的用途、触发方式与产出。
+读完这篇你能回答：每个 `/fenix-*` 命令该在什么时候用、怎么触发、产出什么，`bin/` 下各辅助脚本分别做什么，以及 daemon 的托管态三态怎么理解。Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本：前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。
 
 ## /fenix-* skill
 
@@ -65,7 +65,7 @@ SPEC 走完全生命周期后使用。命令把 `spec/changes/<name>/` 目录移
 | `fenix_dashboard.py` | Dashboard 统一入口（--serve Web / --tui 终端 / --add-project 注册） |
 | `fenix_spec.py` | 原生 SPEC 生成 CLI（提供 new change/status/instructions/lint 子命令，输出 JSON，供 fenix-new 调用；`lint --change <name>` 对草稿目录执行全量晋升 lint 预检——五项单源与引擎晋升同一实现，JSON 输出违规清单、有违规退出码 1） |
 | `fenix_process.py` | 查看指定 SPEC 的详细进展 |
-| `fenix_session.py` | 查询项目运行状态与 systemd unit 名（`running`/`path`/`unit`；tmux 会话名体系已退役，`name` 子命令拒绝并指引） |
+| `fenix_session.py` | 查询项目运行状态与 systemd unit 名（`running`/`path`/`unit`；`name` 子命令不支持，调用会得到改用 systemd unit 名的指引） |
 | `migrate_to_systemd.py` | tmux 承载存量部署 → systemd unit 一次性搬迁编排（缺省 dry-run 预演，`--execute` 真切换为人工步骤） |
 | `fenixd_supervisor.py` | daemon 托管入口（框架守护进程由 supervisor 托管，systemd unit 拉起） |
 | `fenix_cli.py` | SPEC 运维子命令集：`promote`（晋升草稿）/ `reflow`（verified 回炉复位 ready）/ `activate`（手工激活待激活 SPEC）/ `review`（重新评审），均支持 `--project <path>` |
@@ -91,7 +91,7 @@ Dashboard 项目页「启动」均以此方式拉起）。承载手段为 system
 崩溃自动拉回、开机自启），daemon 是 supervisor 的子进程，systemd 监督对象是
 supervisor 不是 daemon；supervisor 检测 `.fenix/restart_request` 后 SIGTERM daemon 并
 自动拉起，承担唯一的重启职责。停止语义为「写 `.fenix/stop` + SIGTERM daemon → supervisor
-收口退出」，不再直接杀 daemon；unit 已安装时走 `systemctl stop --no-block` +
+收口退出」；unit 已安装时走 `systemctl stop --no-block` +
 ≤30s 轮询 + 快照补杀收口。看现场：`journalctl -u <unit>`（supervisor 日志另见
 `.fenix/logs/supervisor.log`）。
 

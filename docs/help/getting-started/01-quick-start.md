@@ -1,20 +1,14 @@
-# 快速上手
+# 5 分钟概览
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-本章带你用 5 分钟跑通 Fenix 从初始化到交付的完整流程。整个过程你只需要输入两条命令：一条创建需求，一条审批推送，中间的设计、实现与验证全部由 daemon 自动完成。
+读完这篇，你能用 5 分钟看懂 Fenix 从提需求到推送的完整闭环：日常只需要两条命令——`/fenix-new` 创建需求、`/fenix-approve` 审批推送，中间的设计、实现与验证全部由 daemon 自动完成。你也会知道每一步该去哪里确认进度。
 
-## 依赖清单
+## 开始之前：安装与初始化
 
-先安装框架本体：克隆 fenixd 框架仓库，在框架根目录运行 `bash install.sh`，脚本按下表检查依赖，把 8 个 /fenix-* skill 软链进 `~/.claude/skills/`，并把 `fenix-init` 命令装入 PATH。
+如果这台机器还没有 fenixd，先按[5 分钟快速安装](22-install-quick.md)完成安装并确认 `/fenix-status` 可用；完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景见[部署手册](../install.md)。
 
-| 依赖 | 最低版本 | 用途 |
-|------|---------|------|
-| Python | 3.10+ | 框架运行时 |
-| Git | 2.30+ | worktree 隔离、分支管理 |
-| Node.js | 18+ | 前端构建（dashboard dist） |
-| systemd | 219+ | daemon/dashboard 承载载体（systemd unit，开机自启） |
-| Claude Code | 最新 | Agent 运行时 |
+装好后先在项目里执行一次 `/fenix-setup` 启动常驻 daemon；之后日常只需要 `/fenix-new` 与 `/fenix-approve` 两条命令。
 
 ## 步骤概览
 
@@ -24,7 +18,7 @@
 /fenix-setup
 ```
 
-这是使用 Fenix 的第一步。命令会先检查上表中的依赖是否就绪，随后创建 `.fenix/` 运行目录结构、生成项目配置 `.fenix/config.yaml`（项目尚未初始化时会自动运行 fenix-init 生成完整工程骨架，无需单独执行初始化命令），最后启动 fenixd daemon。daemon 启动后常驻后台，此后所有 SPEC 的调度与 Agent 运行都由它驱动。
+这是使用 Fenix 的第一步。命令会先检查依赖是否就绪，随后创建 `.fenix/` 运行目录结构、生成项目配置 `.fenix/config.yaml`（项目尚未初始化时会自动运行 fenix-init 生成完整工程骨架，无需单独执行初始化命令），最后启动 fenixd daemon。daemon 启动后常驻后台，此后所有 SPEC 的调度与 Agent 运行都由它驱动。
 
 ### 2. 创建需求（/fenix-new）
 
@@ -52,24 +46,9 @@ SPEC 到达 `done` 状态后，就到了全流程中唯一的人工门禁点：
 
 命令会展示实现差异供你审查，确认后推送至远程仓库，SPEC 进入终态 `pushed`，生命周期结束。
 
-## 端到端流程图
+## 闭环流程图
 
-```mermaid
-flowchart TD
-    A["/fenix-new\n提出需求"] --> B["drafted\n设计+任务书"]
-    B --> C["ready\n等待调度"]
-    C --> D["implementing\n实现者编写代码"]
-    D --> E["implemented\n代码完成"]
-    E --> F["testing\n验证者执行场景"]
-    F --> G{"门禁判定"}
-    G -- 通过 --> H["verified"]
-    G -- 发现缺陷 --> I["bug-found"]
-    H --> J["done\n等待审批"]
-    I --> D
-    J --> K["/fenix-approve\n人工审批"]
-    K --> L["pushed\n终态"]
-    K -- 暂不推送 --> J
-```
+![Fenix 闭环四步与打回环示意图：上方四个入口标签「一句想法」「一份 SPEC」「一个 worktree」「一份报告」分别指向「需求 → 设计 → 实现 → 验证」四个步骤；验证发现缺陷时沿打回环返回实现，验证通过后进入推送节点，推送节点高亮标出唯一人工门 /fenix-approve；底部产物带列出需求阶段的 proposal/design/tasks、实现阶段的分支与验证阶段的报告。](../diagrams/loop-four-steps.svg)
 
 ## 验证进度查看
 
@@ -81,6 +60,7 @@ flowchart TD
 
 ## 相关文档
 
+- [5 分钟快速安装](22-install-quick.md) — 装好框架并确认 `/fenix-status` 可用
 - [核心概念与架构](02-concepts.md) — 理解闭环原理与 Agent 角色
 - [生命周期与状态机](03-lifecycle.md) — 11 状态全景
 - [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面操作

@@ -132,13 +132,13 @@ flowchart LR
 
 ## 文档
 
-完整目录见 [docs/help/README.md](docs/help/README.md)（16 篇专题，与 Dashboard「帮助」中心一致）。最常用的几篇：
+完整目录见 [docs/help/README.md](docs/help/README.md)（35 篇专题，与 Dashboard「帮助」中心一致）。最常用的几篇：
 
 | 文档 | 什么时候读 |
 |------|-----------|
 | [快速上手](docs/help/getting-started/01-quick-start.md) | 第一次使用，5 分钟跑通端到端流程 |
 | [核心概念与架构](docs/help/getting-started/02-concepts.md) | 想理解闭环原理、Agent 分工与执行模式 |
-| [全新环境部署手册](docs/help/install.md) | 在干净的 Linux / Windows 机器上从零装好 |
+| [快速安装](docs/help/getting-started/22-install-quick.md) | 在干净的 Linux / Windows 机器上 5 分钟装好 |
 | [CLI 操作手册](docs/help/reference/04-cli.md) | 查每个 `/fenix-*` 命令的参数与行为 |
 | [配置参考](docs/help/reference/09-config.md) | 想调预算、模型分配、审批模式等全部配置 |
 | [文件与数据地图](docs/help/reference/10-artifacts.md) | SPEC 卡住了，想查状态文件与运行产物 |
@@ -169,7 +169,7 @@ fenixd/
 ├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/getting-started/02-concepts.md）
 ├── skills/                 # 9 个 /fenix-* Claude Code 命令
 ├── dsh-bundle/             # DSH harness 适配层与事件投影
-├── docs/help/              # 用户帮助文档（16 篇）与部署手册
+├── docs/help/              # 用户帮助文档（35 篇）
 ├── bin/                    # supervisor / Dashboard 启动等辅助脚本
 ├── templates/              # 工程骨架模板
 ├── schemas/spec-driven/    # SPEC 生成模板与指令

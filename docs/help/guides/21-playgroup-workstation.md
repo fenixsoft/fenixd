@@ -1,7 +1,8 @@
 # Windows 工位（playgroup）使用指南
 
-> 最后更新：2026-12-14 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
+读完这篇你能回答：怎么判断本机有没有可用的 playgroup 工位、agent 与 Dashboard 如何使用工位、集成验证轮如何独占与回收容器，以及怎么安装注册与远程访问实况。
 playgroup 是一个**可选独立安装**的 Windows 测试工位项目（独立仓库
 fenixd-playgroup）：它把容器化工位与物理机端点统一成一个 CLI 操作面
 （`python3 -m playgroup ...`），供 agent 执行远程命令、驱动桌面状态。
@@ -77,10 +78,10 @@ fenixd-playgroup 可提供四种工位形态，`describe --json` 的端点条目
 | `linux-ssh` | `exec`（bash，工作目录 `/workspace`，自带 python3）/ `push` / `kit`（快速路径） | 无桌面：`drive` / `run-visible` 不可用 |
 | `android` | `exec`（经 adb shell）/ `playgroup adb <端点> -- <子命令>` / `push` | 无 `drive` / `run-visible` / `kit`：装 APK、`input`、`uiautomator` 等一律经 `playgroup adb` 透传 |
 
-集成验证轮按形态建容器：`windows` 分配 SSH / viewer / RDP 三端口（旧版
-playgroup 调用序列零变化）；`windows-ssh` / `linux-ssh` 仅分配 SSH 端口；
+集成验证轮按形态建容器：`windows` 分配 SSH / viewer / RDP 三端口；
+`windows-ssh` / `linux-ssh` 仅分配 SSH 端口；
 `android` 分配 adb 与 viewer 端口。形态可用性由 `capabilities` 门控——未上报
-新能力键的旧版 playgroup 等价于仅 `windows` 可用，行为与升级前一致。
+新能力键的旧版 playgroup 等价于仅 `windows` 可用。
 
 轮次形态来源优先级：触发请求显式 `flavor`（详情页 / 轮次弹窗选择器）>
 配置 `iv.flavor` > `windows`。配置键示例（项目级 `.fenix/config.yaml`）：
@@ -96,22 +97,19 @@ iv:
 
 ## 在 Dashboard 观察工位
 
-概览页的「Windows 工位（playgroup）」常驻面板（状态卡 / 实况 iframe / 操作
-时间线）已随 add-integration-verify **整体移除**：工位观察的消费场景是
-「观察某个 SPEC 的集成验证过程」，按需观察收敛到 SPEC 详情页——运行时间轴
-的集成验证节点与轮次弹窗（节点形态、三类实况弹出窗口——桌面 / Android 画面 /
-只读终端、场景清单与 JSONL 日志尾读详见
-[Dashboard 操作手册](08-dashboard.md)）。viewer 同源反代
-（`/api/playgroup/viewer/<端点>/`，只转发 registry 登记地址）与
-`/api/playgroup/summary`（端点白名单新增 `flavor` / `viewer_kind` /
-`terminal_available`）、`/api/playgroup/logs/<端点>` 只读接口原样保留。
+工位观察的入口在 SPEC 详情页：运行时间轴的集成验证节点与轮次弹窗承载节点
+形态、三类实况弹出窗口（桌面 / Android 画面 / 只读终端）、场景清单与 JSONL
+日志尾读，详见 [Dashboard 操作手册](08-dashboard.md)。支撑这些视图的只读接口
+包括 viewer 同源反代（`/api/playgroup/viewer/<端点>/`，只转发 registry 登记
+地址）、`/api/playgroup/summary`（端点白名单含 `flavor` / `viewer_kind` /
+`terminal_available`）与 `/api/playgroup/logs/<端点>`。
 
 未安装 playgroup 的机器上集成验证入口给出未安装提示（不发起轮次、无 5xx）；
 工位侧任何故障也不会影响页面其余区块。
 
 ## 集成验证的容器消费语义
 
-集成验证轮（add-integration-verify）是 fenixd 对工位的**生命周期型消费**，
+集成验证轮是 fenixd 对工位的**生命周期型消费**，
 与上文 agent 会话的一次性 exec/drive 消费不同：
 
 - **每轮独占容器**：每个集成验证轮独占一个容器工位（期望端点名

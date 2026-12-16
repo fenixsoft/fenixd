@@ -1,8 +1,8 @@
 # 文件与数据地图
 
-> 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
+> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
-排查问题时，第一步是知道各种状态、记录、日志分别存在哪里。本章给出 Fenix 项目的完整文件地图，以及一张「出问题去哪查」的对照表。
+读完这篇你能回答：状态、记录、日志与产物分别存在哪里，STATE.md 字段各是什么含义，以及遇到问题时该去查哪个文件。本章给出 Fenix 项目的完整文件地图，以及一张「出问题去哪查」的对照表。
 
 > **本篇管什么**：状态与数据**存在哪**：目录布局、STATE.md 字段、SPEC 产物、运行记录、告警与待办等文件的路径与用途。
 > **本篇不管什么**：日志的**内容语义、格式、轮转与归档**。某份日志谁在写、记什么格式、怎么读，见[日志体系](11-logs.md)。
@@ -129,7 +129,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 每条 run 对应一个 `<agent>-<spec>-<timestamp>.jsonl` 文件：`impl-` 前缀是实现者（含 fast-track），记录每次 tool_use、消息与结果；`verify-` 前缀是验证者。排查「最近一次 run 在做什么」时，按文件 mtime 排序找到最新的 jsonl，看最后几条事件即可。
 
-保留语义（fix-run-cleanup-attach-spec-archive）：run 产物生命周期绑定 SPEC 生命周期：SPEC 未归档，产物可回看（活跃目录的终态 run 由守护进程周期移入 `archive/`，时间轴与运行历史含归档条目）；SPEC 归档即清理（该 SPEC 的顶层与归档副本一并删除，时间轴运行节点随之消失，状态节点与终态耗时/成本汇总不受影响）；无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底清理。无按数量保留的 `runs.keep` 配置项（已取消，存量配置中的该键为死键）。
+保留语义：run 产物生命周期绑定 SPEC 生命周期：SPEC 未归档，产物可回看（活跃目录的终态 run 由守护进程周期移入 `archive/`，时间轴与运行历史含归档条目）；SPEC 归档即清理（该 SPEC 的顶层与归档副本一并删除，时间轴运行节点随之消失，状态节点与终态耗时/成本汇总不受影响）；无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底清理。无按数量保留的 `runs.keep` 配置项（该键为死键，配置了也不生效）。
 
 ## .fenix/evolution/ 自进化产物（gitignored，非交付物）
 
@@ -157,12 +157,12 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 ## .fenix/regression/ 全量回归产物（gitignored，非交付物）
 
-全量回归车道（`add-test-regression-tab`，执行声明见[配置参考](09-config.md#verifyyaml-的-regression-段全量回归执行声明)）的运行时产物：
+全量回归车道（执行声明见[配置参考](09-config.md#verifyyaml-的-regression-段全量回归执行声明)）的运行时产物：
 
 | 文件 | 语义 |
 |------|------|
-| `last-run.json` | 最近一次回归结果快照（**覆盖式单快照**，design D5，首版不保留多轮历史）：`status`（`passed` / `failed` / `timeout` / `parse_error` / `never_run`）+ `cmd` / `output` / `started_at` / `finished_at` / `duration_seconds` / 计数（total/passed/failed/errors/skipped）+ `failures[]`（name/file/line/time/kind/message）+ `long_tests[]`（name/file/line/time）+ `long_test_threshold_seconds` + `reason`（timeout/parse_error 时非空） |
-| `state.json` | 周期调度防重状态：`last_run_date`（同一自然日防重；**独立于**自省/code-review 的防重状态文件，design D4） |
+| `last-run.json` | 最近一次回归结果快照（**覆盖式单快照**，不保留多轮历史）：`status`（`passed` / `failed` / `timeout` / `parse_error` / `never_run`）+ `cmd` / `output` / `started_at` / `finished_at` / `duration_seconds` / 计数（total/passed/failed/errors/skipped）+ `failures[]`（name/file/line/time/kind/message）+ `long_tests[]`（name/file/line/time）+ `long_test_threshold_seconds` + `reason`（timeout/parse_error 时非空） |
+| `state.json` | 周期调度防重状态：`last_run_date`（同一自然日防重；**独立于**自省/code-review 的防重状态文件） |
 | `.running` | 运行中标记（started_at + timeout_seconds，供 `POST /api/regression/run` 的 409 单飞守卫与分面 `running` 字段判定；超窗视为崩溃残留，按未运行处理） |
 | `junit.xml` 等 | `regression.cmd` 产出的 JUnit XML（路径由 `regression.output` 声明，随各项目而异） |
 
