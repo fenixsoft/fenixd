@@ -1374,12 +1374,15 @@ def build_prompt(
     violations: Optional[list[str]] = None,
     chains: Optional[dict[str, list[str]]] = None,
     baselines: Optional[dict[str, str]] = None,
+    project_root: Optional[Path] = None,
 ) -> str:
     """提示词 = backfill.md 契约 + 动态段占位填充（模式线 / 清单 / 违规反馈）。
 
     - ``bootstrap``：``capabilities`` = 链索引能力全集（聚类自举输入）；
     - ``batch``：``batch`` = 本批能力名；``chains`` = 能力 → 归档链；
       ``baselines`` = 能力 → 史前基线文本（链头输入，聚合成文时一并聚合）。
+    - ``project_root``：产物语言解析根（add-locale-driven-artifacts-and-titles
+      1.3，可缺省——None 按 zh 回退，段仍注入）。
     """
     # errors="replace"：模板坏字节的 UnicodeDecodeError（ValueError 子类）不在
     # 调用方 OSError 口径内，会以裸异常掀翻车道（对齐本文件解码防护纪律，
@@ -1455,6 +1458,11 @@ def build_prompt(
             "knowledge",
             f"回填提示词模板含未登记占位符（fail-open 原样保留）：{residual}",
         )
+    # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.3）：knowledge
+    # 车道直接调 core.i18n（不反向依赖 prompt_builder），殿后追加。
+    from core.i18n import project_locale, t
+
+    filled += "\n\n" + t("prompt.locale_artifact_language", project_locale(project_root))
     return filled
 
 
@@ -1493,7 +1501,11 @@ def build_prehistoric_prompt(
     covered_caps,
     violations: Optional[list[str]] = None,
 ) -> str:
-    """史前复原提示词 = prehistoric.md 契约 + 动态段（窗口锚点 / 求差基准）。"""
+    """史前复原提示词 = prehistoric.md 契约 + 动态段（窗口锚点 / 求差基准）。
+
+    ``project_root`` 同时是产物语言解析根（add-locale-driven-artifacts-and-titles
+    1.3，经 core.i18n.project_locale，缺省/非法回退 zh）。
+    """
     # errors="replace"：同 build_prompt（code-review 25ee049fff83）
     text = PREHISTORIC_PROMPT_PATH.read_text(encoding="utf-8", errors="replace")
     # 局部改名 now_stamp：避免与模块级 timelib 原语 now_local 同名遮蔽（同
@@ -1528,6 +1540,10 @@ def build_prehistoric_prompt(
             "knowledge",
             f"回填史前复原提示词模板含未登记占位符（fail-open 原样保留）：{residual}",
         )
+    # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.3）：殿后追加。
+    from core.i18n import project_locale, t
+
+    filled += "\n\n" + t("prompt.locale_artifact_language", project_locale(project_root))
     return filled
 
 
@@ -2573,7 +2589,9 @@ def run_backfill(
                 # 5340b662c9c2）：run 中途模板被删/权限变化时 build_prompt 的
                 # OSError 按「本段未执行」spawn 失败分支 fail-open 折算，不掀
                 # 翻车道。
-                base_prompt = build_prompt("bootstrap", capabilities=chain_caps)
+                base_prompt = build_prompt(
+                    "bootstrap", capabilities=chain_caps, project_root=project_root
+                )
                 spawn(base_prompt, run_id)
             except Exception as e:  # noqa: BLE001 - fail-open 记台账不中断
                 # 早退路径同校验异常分支差集回滚：run 被杀前可能已写入部分
@@ -3031,6 +3049,7 @@ def run_backfill(
                     batch=batch,
                     chains={c: chain_index.get(c, []) for c in batch},
                     baselines=baselines,
+                    project_root=project_root,
                 )
                 spawn(base_prompt, run_id)
                 ok, violations = _validate_with_repair(
@@ -3290,7 +3309,7 @@ def run_backfill(
                 # 住常态故障，run 中途模板被删/权限变化时 build_prompt 的
                 # OSError 位于 try 外会穿出 ADR 批循环，已跑完批次的台账收尾与
                 # 汇报不再执行；纳入后按既有单批失败路径折算，不阻塞后续批。
-                base_prompt = build_prompt("adr", batch=batch)
+                base_prompt = build_prompt("adr", batch=batch, project_root=project_root)
                 spawn(base_prompt, run_id)
                 ok, violations = _validate_with_repair(
                     project_root, validate, spawn, base_prompt, run_id,

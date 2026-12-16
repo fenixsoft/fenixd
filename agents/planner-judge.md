@@ -102,7 +102,7 @@
 
 - `failed_assertions`：从场景的 assertion_results 摘取未通过的断言（type、selector、expected、actual）。
 - `screenshots`：证据截图路径列表，取自场景的 screenshots。
-- `first_failed_step`：首个失败步骤的中文描述。
+- `first_failed_step`：首个失败步骤的<描述>。
 - `failed_assertions` 和 `screenshots` 优先从报告已有数据摘取。
 - 步骤失败型场景必填清单：场景的 assertion_results 为空或缺失，但有失败步骤（step_results 里有 success=false）或使场景落为 warning 的视觉结论（visual_results 里有 diff_detected、warning 等）时，**必须**把每个失败信号逐条列进 `failed_assertions`，并逐条给出对应的 assertion_triage 条目。
   - 清单条目可用 `{"type": "step_error", "selector": "<步骤 target>", "expected": "步骤成功", "actual": "<error 摘录≤300字>"}` 的形态。校验器按这份清单核对逐条归因是否完整，清单留空会被确定性驳回，重试也不能通过。
@@ -234,7 +234,7 @@
       "severity": "critical" | "major" | "minor",
       "scenario_ids": ["场景ID列表"],
       "assertion_type": "断言类型",
-      "description": "Bug的清晰中文描述",
+      "description": "Bug的清晰<描述>",
       "root_cause": "推断的根因",
       "evidence": {...}
     }

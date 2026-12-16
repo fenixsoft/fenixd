@@ -304,7 +304,7 @@ def promote_drafted(
             msgs.append(TASKS_LINT_MSG_PREFIX + "：" + "；".join(tasks_violations))
         if title_violations:
             msgs.append(
-                "中文标题存在性 lint 未通过：" + "；".join(title_violations)
+                "SPEC 标题存在性 lint 未通过：" + "；".join(title_violations)
             )
         # docs-impact 声明 lint 段（docs-impact-declaration D2）：独立前缀
         # 常量拼接，不与 Deliverables/tasks 前缀共用（字面量敏感面见模块顶
@@ -456,10 +456,14 @@ def _lint_docs_impact(project_root: Path, spec_name: str, logger) -> list:
 # title 违规处方（add-spec-title-promotion-gate D5「违规消息即处方」，对齐
 # 门禁平铺事故教训——不留零解释 pending）：内嵌最小写入示例与规范出处，
 # 立项方（实现分支或交互会话）可零上下文补写，30 分钟周期扫描重试晋升即过。
+# add-locale-driven-artifacts-and-titles 5.3：文案语言中立（title = 项目
+# locale 语言的展示标题），并指引同时补齐 title_en（英文标题，缺失只告警
+# 不拦截）。
 _TITLE_PRESCRIPTION = (
-    "处方：以 'title: <5-25字中文标题>' 为一行追加至该 SPEC 的 .spec.yaml 末行，"
+    "处方：以 'title: <项目 locale 语言标题>' 为一行追加至该 SPEC 的 "
+    ".spec.yaml 末行，并同时补齐 'title_en: <英文标题>' 行，"
     "保存后由 30 分钟周期扫描自动重试晋升即通过"
-    "（中文标题生成纪律：add-spec-chinese-title）"
+    "（双语标题生成纪律：add-locale-driven-artifacts-and-titles）"
 )
 
 
@@ -479,8 +483,8 @@ class _NullLogger:
 _NULL_LOGGER = _NullLogger()
 
 
-def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
-    """中文标题存在性 lint 判定核心（目录形态单源，add-spec-title-promotion-gate D2/D4）。
+def _lint_title_dir(spec_dir: Path, spec_name: str, logger=None) -> list:
+    """SPEC 标题存在性 lint 判定核心（目录形态单源，add-spec-title-promotion-gate D2/D4）。
 
     活跃 `.spec.yaml` yaml.safe_load 后 `title` 为非空 str 即通过（判定谓词
     与读侧单点 core/dashboard/data/spec_docs.read_spec_title 同源——晋升时
@@ -494,12 +498,18 @@ def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
     `fix-*` 泛前缀）。不做长度/形态校验（D3：5-25 字仍是生成纪律，读侧
     容错契约不变）。SPEC 目录缺失返回空列表——目录缺失已由 promote_drafted
     入口 1.5 步拦截，不重复产出违规条目。
+
+    add-locale-driven-artifacts-and-titles 5.3：`title_en` 缺失只记一条
+    warning（logger 缺省走 _NULL_LOGGER 静默），不计入 violations、不阻塞
+    晋升——存量单字段 SPEC 由 add-english-titles-for-active-specs 回填，
+    容错优先。
     """
     if not spec_dir.is_dir():
         return []
     # D4 豁免口径先于一切读取判定
     if spec_name.startswith("fix-cr-"):
         return []
+    lg = logger if logger is not None else _NULL_LOGGER
     detail = ""
     yaml_path = spec_dir / ".spec.yaml"
     if not yaml_path.is_file():
@@ -516,6 +526,15 @@ def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
         if not detail and isinstance(data, dict):
             raw = data.get("title")
             if isinstance(raw, str) and raw.strip():
+                en_raw = data.get("title_en")
+                if not (isinstance(en_raw, str) and en_raw.strip()):
+                    # title_en 缺失告警（5.3）：只留痕不拦截——不计入
+                    # violations、晋升照常通过
+                    lg.warning(
+                        "pm_engine",
+                        f"Title lint warning '{spec_name}': title_en 缺失"
+                        "（英文标题，可选；建议同时补齐两种标题）",
+                    )
                 return []
         if not detail and data is not None and not isinstance(data, dict):
             # 顶层非映射（整文件为标量/列表的损坏形态，code-review item
@@ -525,7 +544,7 @@ def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
             return [
                 ".spec.yaml 顶层非映射结构（整文件为标量/列表的损坏形态）；"
                 "处方不适用，请重建 .spec.yaml 为键值映射"
-                "（含 title: <5-25字中文标题> 行），"
+                "（含 title: <标题> 与 title_en: <英文标题> 行），"
                 "保存后由 30 分钟周期扫描自动重试晋升"
             ]
         if not detail:
@@ -534,17 +553,19 @@ def _lint_title_dir(spec_dir: Path, spec_name: str) -> list:
 
 
 def _lint_title(project_root: Path, spec_name: str, logger) -> list:
-    """中文标题存在性 lint（晋升前拦截）——spec 名形态入口。
+    """SPEC 标题存在性 lint（晋升前拦截）——spec 名形态入口。
 
     委托 _lint_title_dir 目录形态单源（公开薄包装 lint_title /
     lint_title_dir 共用，evo-add-spec-draft-lint-precheck 1.1）；logger
-    形参保留晋升调用点签名（本判定过程零日志输出，形参未消费）。
+    透传给判定核心（title_en 缺失告警消费，5.3）。
     """
-    return _lint_title_dir(project_root / "spec" / "changes" / spec_name, spec_name)
+    return _lint_title_dir(
+        project_root / "spec" / "changes" / spec_name, spec_name, logger
+    )
 
 
 def lint_title(project_root: Path, spec_name: str, logger=None) -> list:
-    """中文标题存在性 lint 公开薄包装（evo-add-spec-draft-lint-precheck 1.1）。
+    """SPEC 标题存在性 lint 公开薄包装（evo-add-spec-draft-lint-precheck 1.1）。
 
     内部复用既有 _lint_title 实现，fail-closed 口径与 ``fix-cr-`` 豁免
     不变——此前 title lint 模块私有，deliverables/evolution 侧本地预检
@@ -556,17 +577,17 @@ def lint_title(project_root: Path, spec_name: str, logger=None) -> list:
 
 
 def lint_title_dir(spec_dir: Path, spec_name: str = "", logger=None) -> list:
-    """中文标题存在性 lint 公开薄包装（目录形态，evo-add-spec-draft-lint-precheck 1.1）。
+    """SPEC 标题存在性 lint 公开薄包装（目录形态，evo-add-spec-draft-lint-precheck 1.1）。
 
     对任意 SPEC 目录（含尚未注册的机器草稿目录）执行与晋升端同款判定；
     ``spec_name`` 仅参与 ``fix-cr-`` 前缀豁免判定，缺省取目录名——code-fix
     草稿目录名（fix-cr-<slug>.<pid>.<ts>）以 fix-cr- 开头，豁免语义与晋升
     端一致；evo 草稿目录名（条目 id）不含该前缀，title 照常强制（起草契约
-    ``title_cn`` 为 MUST 提供字段，agents/evolution.md）。logger 形参仅保持
-    包装族签名一致（本判定零日志输出）。
+    ``title_cn`` 为 MUST 提供字段，agents/evolution.md）。logger 透传判定
+    核心（title_en 缺失告警消费，add-locale-driven-artifacts-and-titles 5.3）。
     """
     d = Path(spec_dir)
-    return _lint_title_dir(d, spec_name or d.name)
+    return _lint_title_dir(d, spec_name or d.name, logger)
 
 
 def _lint_integration_verify_dir(spec_dir: Path, logger) -> list:

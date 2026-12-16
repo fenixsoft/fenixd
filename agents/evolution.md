@@ -101,7 +101,8 @@
   "spec": null 或 {
     "name": "kebab-case 规格名称（不含 evo- 前缀）",
     "capability": "kebab-case 能力名称",
-    "title_cn": "5-25 字中文标题（SPEC 展示名；必须提供，缺失或非法时草稿作废。纯展示用途，id/name 关系：英文名 = id 一切寻址排序，中文标题 = name 纯展示。禁易碎 YAML：纯文本 plain scalar，不允许以引号开头、不允许含半角冒号或 # ）",
+    "title_cn": "5-25 字中文标题（SPEC 展示名；建议提供。纯展示用途，id/name 关系：英文名 = id 一切寻址排序，中文标题 = name 纯展示。禁易碎 YAML：纯文本 plain scalar，不允许以引号开头、不允许含半角冒号或 # ）",
+    "title_en": "5-80 字符英文标题（可选，与 title_cn 同纪律：纯文本 plain scalar，缺失或非法时仅省略该行、草稿不作废）",
     "proposal_md": "proposal.md 内容",
     "spec_md": "specs/<capability>/spec.md 内容",
     "design_md": "design.md 内容",
@@ -112,7 +113,7 @@
 
 `verdict.worth_spec` 为 true 时 `spec` 字段**必须**填；否则**必须**为 null。
 
-`title_cn` 是 SPEC 列表里的中文展示名，落盘时写入草稿 `.spec.yaml` 的 `title` 行；英文名（id）承担一切寻址与排序，中文标题只做展示。**必须**提供：缺失或非法时 `.spec.yaml` 没有 `title` 行，落盘校验会判该草稿作废。写法见「SPEC 草案」的 `title_cn`。
+`title_cn` 是 SPEC 列表里的中文展示名，落盘时写入草稿 `.spec.yaml` 的 `title` 行；英文名（id）承担一切寻址与排序，标题只做展示。`title_cn` 缺失或非法时 `.spec.yaml` 没有 `title` 行，草稿**不作废**（落盘契约对缺省标题容错，后续由晋升 lint 按 `title` 必填提示补齐）。`title_en` 为可选英文展示名，落盘时写入 `title_en` 行，缺失或非法同样仅省略该行、不作废草稿。写法见「SPEC 草案」的 `title_cn` / `title_en`。
 
 ### analysis_md
 
@@ -151,6 +152,8 @@
 `spec` 的 `name` 与 `capability` **必须**为 kebab-case（`^[a-z0-9][a-z0-9-]*$`）；所有文档内容为纯文本（Markdown），不含转义字符。文档格式遵循 fenix-new 流程。
 
 **`title_cn`**：5-25 字中文标题，纯文本 plain scalar，**不允许**以引号开头，**不允许**含半角冒号或 `#`（这些写法会让 `.spec.yaml` 解析出错）。
+
+**`title_en`**：可选，5-80 字符英文展示标题，纪律同 `title_cn`（纯文本 plain scalar，禁引号开头 / 半角冒号 / `#`）；缺失或非法时仅省略 `title_en` 行、草稿不作废。
 
 **`proposal_md`**：**必须**带 `## Docs Impact` 声明段。段内用围栏代码块写声明 yaml：
 - `impacted_docs:`：docs/help/ 下将被本 SPEC 修订的文档；
@@ -258,7 +261,7 @@ PY
 
 违规消息就是修正指引：`## <编号>. 标题` 分组缺失 → 按「SPEC 草案」里 `tasks_md` 的结构补编号分组；声明段报错 → 按消息修正 path / kind。**未打印 `SPEC_OK` 就并入，等于明知草稿会作废还让它空跑一轮**。
 
-脚本只覆盖 Deliverables 声明与 tasks.md 可解析两项。落盘校验还检查中文标题、Docs Impact 段和 `.spec.yaml` 的声明值，这三项不在脚本范围内，起草时按「SPEC 草案」一次写对。
+脚本只覆盖 Deliverables 声明与 tasks.md 可解析两项。落盘校验还检查 Docs Impact 段和 `.spec.yaml` 的声明值，这两项不在脚本范围内，起草时按「SPEC 草案」一次写对。
 
 ## 收尾
 

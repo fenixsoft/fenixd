@@ -213,11 +213,13 @@ _SPEC_TITLE_CACHE_MAX = 2048
 _SPEC_TITLE_CACHE_MISSING = object()  # 哨兵：get() 未命中，区别于缓存值 None
 
 
-def _read_title_file(yaml_path: Path) -> str | None:
-    """读单个 ``.spec.yaml`` 的 ``title`` 字段（签名缓存 + 读侧容错）。
+def _read_title_fields(yaml_path: Path) -> dict:
+    """读单个 ``.spec.yaml`` 的 ``title`` 与 ``title_en`` 字段（签名缓存 + 容错）。
 
-    字段缺失 / 值非非空字符串 / 文件缺失 / 解析失败一律返回 None，不抛异常。
-    title 为去首尾空白后的非空字符串时返回该字符串（YAML plain scalar 常态
+    add-locale-driven-artifacts-and-titles 3.1：同一份 yaml 只解析一次，两字段
+    同批取出（缓存值从单字段改为双字段 dict，同一缓存键语义不变）。字段缺失 /
+    值非非空字符串 / 文件缺失 / 解析失败一律返回 None 值，不抛异常。title/
+    title_en 为去首尾空白后的非空字符串时返回该字符串（YAML plain scalar 常态
     无空白包裹，strip 仅兜手写尾部空白等形态）。
     """
     try:
@@ -233,25 +235,29 @@ def _read_title_file(yaml_path: Path) -> str | None:
         hit = _SPEC_TITLE_CACHE.get(key, _SPEC_TITLE_CACHE_MISSING)
         if hit is not _SPEC_TITLE_CACHE_MISSING:
             return hit
-    title = None
+    fields: dict = {"title": None, "title_en": None}
     if yaml_path.is_file():
         try:
             data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, yaml.YAMLError):
             data = None
         if isinstance(data, dict):
-            raw = data.get("title")
-            if isinstance(raw, str) and raw.strip():
-                title = raw.strip()
+            for field in ("title", "title_en"):
+                raw = data.get(field)
+                if isinstance(raw, str) and raw.strip():
+                    fields[field] = raw.strip()
     if key is not None:
         if len(_SPEC_TITLE_CACHE) > _SPEC_TITLE_CACHE_MAX:
             _SPEC_TITLE_CACHE.clear()
-        _SPEC_TITLE_CACHE[key] = title
-    return title
+        _SPEC_TITLE_CACHE[key] = fields
+    return fields
 
 
-def read_spec_title(project_root, spec_name, archive_dirs: dict | None = None) -> str | None:
-    """读取 SPEC 中文标题（add-spec-chinese-title D2）：活跃优先、归档回退。
+def read_spec_titles(project_root, spec_name, archive_dirs: dict | None = None) -> dict:
+    """读取 SPEC 双语标题（add-locale-driven-artifacts-and-titles 3.1）。
+
+    返回 ``{"title": str|None, "title_en": str|None}``：活跃优先、归档回退、
+    签名缓存与 ``read_spec_title`` 共用（同一次 yaml 解析）。
 
     活跃目录 ``spec/changes/<spec>`` 存在时只读活跃侧 ``.spec.yaml``（与
     resolve_spec_dir「活跃优先」同语义：活跃目录存在即整体覆盖同名归档目录）；
@@ -259,32 +265,41 @@ def read_spec_title(project_root, spec_name, archive_dirs: dict | None = None) -
     （archive_dir_map 单次扫描产物）则查表（/api/specs 索引路径，免 per-spec
     归档解析），缺省 None 走 resolve_spec_dir（详情页等低频路径）。
 
-    字段缺失 / 文件缺失 / YAML 解析失败 / 非法 spec 名一律返回 None
-    （读侧容错，不抛异常），spec 名白名单与 resolve_spec_dir 同口径
+    字段缺失 / 文件缺失 / YAML 解析失败 / 非法 spec 名一律返回 None 值的
+    dict（读侧容错，不抛异常），spec 名白名单与 resolve_spec_dir 同口径
     （_SPEC_NAME_RE 读侧防穿越白名单）。
     """
     spec_name = _validated_spec_name(spec_name)
     if spec_name is None:
-        return None
+        return {"title": None, "title_en": None}
     active = Path(project_root) / "spec" / "changes" / spec_name
     try:
         if active.is_dir():
-            return _read_title_file(active / ".spec.yaml")
+            return _read_title_fields(active / ".spec.yaml")
     except OSError:
         # 入口探测 OSError 守卫（item 986e87b0f182）：EACCES/EIO 等非存在性
-        # errno 上抛会击穿 docstring 明言的「读侧容错一律返回 None」契约，
-        # 探测失败按无命中降级返回 None（_read_title_file 自身读侧容错，
-        # 正常不外抛）。
-        return None
+        # errno 上抛会击穿 docstring 明言的「读侧容错」契约，探测失败按无命中
+        # 降级（_read_title_fields 自身读侧容错，正常不外抛）。
+        return {"title": None, "title_en": None}
     if archive_dirs is not None:
         arc = archive_dirs.get(spec_name)
         if arc is None:
-            return None
-        return _read_title_file(Path(arc) / ".spec.yaml")
+            return {"title": None, "title_en": None}
+        return _read_title_fields(Path(arc) / ".spec.yaml")
     arc_dir = resolve_spec_dir(project_root, spec_name)
     if arc_dir is None:
-        return None
-    return _read_title_file(arc_dir / ".spec.yaml")
+        return {"title": None, "title_en": None}
+    return _read_title_fields(arc_dir / ".spec.yaml")
+
+
+def read_spec_title(project_root, spec_name, archive_dirs: dict | None = None) -> str | None:
+    """读取 SPEC 主标题（add-locale-driven-artifacts-and-titles 3.1 薄包装）。
+
+    语义与签名不变（返回 ``title`` 字段值，str | None）；内部委托
+    ``read_spec_titles``（同一缓存键、同一次 yaml 解析），既有调用方
+    （summary.py / promotion.py 等）零改动。
+    """
+    return read_spec_titles(project_root, spec_name, archive_dirs=archive_dirs)["title"]
 
 
 # 归档目录名解析（add-spec-chinese-title D3）：日期前缀剥取与尾部「-<数字>」

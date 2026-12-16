@@ -1442,6 +1442,13 @@ def build_inbox_fold_prompt(proot: Path, entry_name: str) -> str:
     stamp, tz = local_now_stamp()
     entry_path = (proot / KNOWLEDGE_DIR / INBOX_DIRNAME / entry_name).resolve()
     done_rel = f"{KNOWLEDGE_DIR}/{INBOX_DIRNAME}/done/{entry_name}"
+    # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.3）：knowledge
+    # 车道直接调 core.i18n（不反向依赖 prompt_builder），殿后追加。
+    from core.i18n import project_locale, t
+
+    locale_section = "\n\n" + t(
+        "prompt.locale_artifact_language", project_locale(proot)
+    )
     return (
         f"## 本轮模式：inbox 折叠前置段（不做 SPEC 蒸馏）\n\n"
         f"本轮是蒸馏车道的折叠前置段（piggyback）：``spec/knowledge/_inbox/``\n"
@@ -1474,6 +1481,7 @@ def build_inbox_fold_prompt(proot: Path, entry_name: str) -> str:
         f"   链接、盖戳，同模板完成标准）通过后，输出一行\n"
         f"   ``KNOWLEDGE_DISTILL_DONE``（stdout 最后一行）。\n"
         f"\n---\n\n{tpl}"
+        f"{locale_section}"
     )
 
 
@@ -1504,6 +1512,13 @@ def build_distill_prompt(proot: Path, archived_names: list) -> str:
         items.append(f"- {name}（目录：{path}）")
     archive_items = "\n".join(items)
     stamp, tz = local_now_stamp()
+    # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.3）：同
+    # build_inbox_fold_prompt，knowledge 车道直接调 core.i18n，殿后追加。
+    from core.i18n import project_locale, t
+
+    locale_section = "\n\n" + t(
+        "prompt.locale_artifact_language", project_locale(proot)
+    )
     return (
         f"{tpl}\n\n---\n\n"
         f"## 本次任务（动态段）\n\n"
@@ -1513,6 +1528,7 @@ def build_distill_prompt(proot: Path, archived_names: list) -> str:
         f"「最后更新」盖戳行、各表更新时间列一律以此时间为准，盖戳行写为"
         f"`> 最后更新：{stamp} {tz}`\n\n"
         f"本次待蒸馏的 SPEC：\n{archive_items}\n"
+        f"{locale_section}"
     )
 
 

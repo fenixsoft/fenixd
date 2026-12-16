@@ -79,7 +79,7 @@ RESULT_TEMPLATE_CANONICAL = textwrap.dedent("""\
           "severity": "critical" | "major" | "minor",
           "scenario_ids": ["场景ID列表"],
           "assertion_type": "断言类型",
-          "description": "Bug的清晰中文描述",
+          "description": "Bug的清晰<描述>",
           "root_cause": "推断的根因",
           "evidence": {...}
         }

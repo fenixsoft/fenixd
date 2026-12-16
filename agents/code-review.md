@@ -104,9 +104,9 @@ manifest 大时可以分批，并把批次派给子代理并行审查；也可�
       "line": 行号（可定位时填写，否则省略或 1）,
       "severity": "critical | major | minor | info",
       "category": "correctness | robustness | security | maintainability | consistency",
-      "title": "问题标题（中文，独立成句，见下方 title / 语言契约）",
-      "description": "问题描述（中文）：为什么会出问题、影响什么",
-      "suggestion": "修复建议（中文，具体、可执行）",
+      "title": "问题标题（独立成句，见下方 title / 语言契约）",
+      "description": "问题描述：为什么会出问题、影响什么",
+      "suggestion": "修复建议（具体、可执行）",
       "evidence": "证据：文件:行号、可疑代码片段或行为描述"
     }
   ]
@@ -126,9 +126,8 @@ manifest 大时可以分批，并把批次派给子代理并行审查；也可�
 - **不允许**截取 `description` 的前 N 个字符充当 `title`：按字数硬截断会把标题切成半句。
 - 不以字数上限为目标：先写完整句，再压到 60 字以内；压不下就保留最关键的「对象 + 故障」两要素（如「`_queue_lock` 非可重入导致自死锁」），细节交给 `description`，不允许硬截断凑长度。
 - `title` 必须以句末标点或完整短语收尾，不允许以半个单词、半个引号或半个括号结束。
-- `title` / `description` / `suggestion` 三个字段必须用中文。代码标识符、路径、API 名等专有名词保留英文，叙述部分用中文。台账面向中文用户，Dashboard「质量」页直接渲染 `title` / `description`，同一页里中英混排会让用户质疑。
-- 需要引用英文原话（代码片段、报错文案）作凭证时放 `evidence`（允许中英并存），不允许因此让上述三个字段退回英文。
-- 语言与 title 契约相互独立：`title` 即便是完整句，只要是英文（如 `Dead imports: ...`），同样判该条不可用。
+- `title` / `description` / `suggestion` 三个字段与项目 locale 语言一致（语言以框架在提示词末尾注入的「产物语言」段为准）。代码标识符、路径、API 名等专有名词保持原样。
+- 需要引用英文原话（代码片段、报错文案）作凭证时放 `evidence`（允许中英并存），不允许因此让上述三个字段偏离项目语言。
 
 ## 忽略标记
 

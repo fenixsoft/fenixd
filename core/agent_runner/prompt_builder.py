@@ -1035,6 +1035,10 @@ class PromptBuilder:
         if agent_type in ("implementer", "fast-track"):
             prompt += self._docs_lint_section()
 
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：运行时
+        # 注入段末尾、项目级附加段之前，全部 agent 类型一致注入。
+        prompt += self._locale_section()
+
         # 项目级附加提示词（D2）：附加在完整 prompt（通用主体 + 动态段）之后
         prompt += self._project_extra_section(agent_type, spec_name, wt_path)
         return prompt
@@ -1441,7 +1445,7 @@ class PromptBuilder:
             "无并发写者），让 Dashboard 在 run 进行中即可见进展，不得等收工一次性写。\n"
             "- **frontend-build 条件执行**：仅当本次改动涉及前端"
             "（`core/dashboard/static/`）时执行构建与类型检查；无前端改动时写 "
-            "`{\"status\": \"skipped\", \"reason\": \"<非空中文说明>\"}`（skipped **必须**"
+            "`{\"status\": \"skipped\", \"reason\": \"<非空说明，项目 locale 语言>\"}`（skipped **必须**"
             "附非空 reason）。\n"
             "- **full-suite 详情键**：可附 `passed` / `failed` 计数，如 `{\"status\": "
             "\"passed\", \"passed\": 128, \"failed\": 0}`；failed 时建议附 "
@@ -1616,6 +1620,27 @@ class PromptBuilder:
             "- 该检查为收尾自检项，**不是** `quality-gates.json` 的 gate-id"
             "（gate-id 全集维持 3 项不变）；它把文档断链/锚点漂移的反馈环从 CI "
             "提前到收工时刻。\n"
+        )
+
+    # ── 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）──────
+
+    def _locale_section(self) -> str:
+        """「产物语言」注入段（add-locale-driven-artifacts-and-titles 1.2）。
+
+        文案单源 ``core/i18n.py`` 键 ``prompt.locale_artifact_language``（zh/en
+        各一条，框架内唯一的双语提示词文案，design D1）；产物语言 = 项目
+        ``general.locale``，经 ``core.i18n.project_locale`` 单源解析（缺省/非法
+        回退 zh，knowledge 三车道同源）。位置约定：运行时注入段**末尾**、项目
+        级附加段之前——模板路径（``_build_prompt``）与五条独立构建路径
+        （repair / self-review / evolution / code-review / code-fix）均在
+        ``_project_extra_section`` 之前就地追加，不改变既有段落顺序
+        （agent-prompt-files 注入顺序不变式只约束动态段之间的相对次序，本段
+        殿后不插队）。
+        """
+        from core.i18n import project_locale, t  # 目录与解析单源（局部导入防环，runner 同款先例）
+
+        return "\n\n" + t(
+            "prompt.locale_artifact_language", project_locale(self._pm.project_root)
         )
 
     def _project_extra_section(
@@ -2369,6 +2394,9 @@ class PromptBuilder:
         # 收尾维持「项目级附加段位于 prompt 末尾」约定。repair 无模板白名单
         # 条目（prompt 完全代码内构建，见 _build_prompt 分派处注释），本调用
         # 今日按白名单外类型零注入落地——日后纳管自动生效，无 KeyError 面。
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
+        # 构建路径同款殿后注入（项目级附加段之前）。
+        prompt += self._locale_section()
         prompt += self._project_extra_section("repair", spec_name)
         return prompt
 
@@ -2435,6 +2463,9 @@ class PromptBuilder:
         # 从不经过 _build_prompt 模板路径的统一注入点，Dashboard 可编辑的项目
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
+        # 构建路径同款殿后注入（项目级附加段之前）。
+        prompt += self._locale_section()
         prompt += self._project_extra_section("self-review", token)
         return prompt
 
@@ -2537,6 +2568,9 @@ class PromptBuilder:
         # 从不经过 _build_prompt 模板路径的统一注入点，Dashboard 可编辑的项目
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
+        # 构建路径同款殿后注入（项目级附加段之前）。
+        prompt += self._locale_section()
         prompt += self._project_extra_section("evolution", spec_name)
         return prompt
 
@@ -2651,6 +2685,9 @@ class PromptBuilder:
         # 从不经过 _build_prompt 模板路径的统一注入点，Dashboard 可编辑的项目
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
+        # 构建路径同款殿后注入（项目级附加段之前）。
+        prompt += self._locale_section()
         prompt += self._project_extra_section("code-review", token)
         return prompt
 
@@ -2786,6 +2823,9 @@ class PromptBuilder:
         # 从不经过 _build_prompt 模板路径的统一注入点，Dashboard 可编辑的项目
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
+        # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
+        # 构建路径同款殿后注入（项目级附加段之前）。
+        prompt += self._locale_section()
         prompt += self._project_extra_section("code-fix", run_id)
         return prompt
 

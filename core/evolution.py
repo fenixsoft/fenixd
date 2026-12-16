@@ -141,24 +141,25 @@ _YAML_UNSAFE_TITLE_PREFIX = (
 )
 
 
-def _valid_title_cn(value) -> bool:
-    """title_cn 形态校验（add-spec-chinese-title）：str 且去首尾空白后
-    5-25 字，且不含换行/回车。非法值不作废草稿——落盘侧仅省略 title 行
-    （读侧全容错，同 core/dashboard/data/spec_docs.read_spec_title 口径）。
+def _valid_title_value(value, min_len: int, max_len: int) -> bool:
+    """标题值形态校验（title_cn / title_en 共用关卡）：str、去首尾空白后
+    长度落在 [min_len, max_len]、不含换行/回车与易碎 YAML 形态。非法值
+    不作废草稿——落盘侧仅省略对应行（读侧全容错，同
+    core/dashboard/data/spec_docs.read_spec_titles 口径）。
 
-    换行拒绝（code-review item 4ba0883268c9）：title_cn 源自 agent 产出
+    换行拒绝（code-review item 4ba0883268c9）：标题源自 agent 产出
     JSON（低信输入），内嵌换行会以「title: 首段\\n注入行」形态写入
     .spec.yaml，第二行可构成合法 YAML 顶层键（行结构注入）；拒绝后与
-    非法值同路径静默省略 title 行。
+    非法值同路径静默省略标题行。
 
-    YAML 行结构安全（code-review item 3bd3a0e05e82）：title 行为裸文本
+    YAML 行结构安全（code-review item 3bd3a0e05e82）：标题行为裸文本
     拼接，值中半角冒号+空白（``: ``/``:\\t``）会在标量中途构成 mapping
     值符号使整份 .spec.yaml 解析失败——read_spec_mode 读侧容错对解析失败
     缺省回退 full，SPEC_YAML_TEMPLATE 刻意写入的 mode: fast-track 随之
     失效（evo spec 被静默切到 full 车道）。故值含 ``: ``、含 `` #``（注释
     引入）、strip 后命中 _YAML_UNSAFE_TITLE_PREFIX 指示符开头的形态同样
     在本校验关卡按非法处理（不再依赖生成纪律），命中走既有「省略
-    title 行」路径；不含上述形态的合法中文标题判定结果不变。
+    标题行」路径；不含上述形态的合法标题判定结果不变。
 
     尾冒号与前导流指示符补齐（code-review item fc6489d306fb，实测 PyYAML）：
     值以半角冒号结尾时标量在行尾冒号处截断，截断后的 ``:``+换行构成第二个
@@ -171,7 +172,7 @@ def _valid_title_cn(value) -> bool:
         isinstance(value, str)
         and "\n" not in value
         and "\r" not in value
-        and 5 <= len(value.strip()) <= 25
+        and min_len <= len(value.strip()) <= max_len
         and ": " not in value
         and ":\t" not in value
         and " #" not in value.strip()
@@ -180,22 +181,39 @@ def _valid_title_cn(value) -> bool:
     )
 
 
-def spec_yaml_text(created: str, title_cn=None) -> str:
-    """装配 .spec.yaml 文本：模板三行 + 可选 title 行。
+def _valid_title_cn(value) -> bool:
+    """title_cn 形态校验（add-spec-chinese-title）：中文标题 5-25 字，
+    共用 _valid_title_value 关卡。"""
+    return _valid_title_value(value, 5, 25)
+
+
+def _valid_title_en(value) -> bool:
+    """title_en 形态校验（add-locale-driven-artifacts-and-titles 5.2）：
+    英文标题 5-80 字符，共用 _valid_title_value 关卡（换行/易碎 YAML
+    形态同关卡拒绝，非法省略该行不作废草稿）。"""
+    return _valid_title_value(value, 5, 80)
+
+
+def spec_yaml_text(created: str, title_cn=None, title_en=None) -> str:
+    """装配 .spec.yaml 文本：模板三行 + 可选 title / title_en 行。
 
     title_cn 形态合法（str 且 5-25 字且不含换行/易碎 YAML 形态）时追加
-    ``title: <值>`` 行（strip 后纯文本形态；含半角冒号+空白/`` #``/尾半角
+    ``title: <值>`` 行；title_en 形态合法（str 且 5-80 字符，同关卡）时追加
+    ``title_en: <值>`` 行（add-locale-driven-artifacts-and-titles 5.2）。
+    两行均 strip 后纯文本形态；含半角冒号+空白/`` #``/尾半角
     冒号/引号或 YAML 指示符（含 ``#``/``]``/``}``/`,`）开头等行结构漂移
-    形态由 _valid_title_cn 校验关卡拒绝（code-review item 3bd3a0e05e82、
-    fc6489d306fb），不再依赖生成纪律）；非法/缺省省略该行，草稿照常落盘。
+    形态由 _valid_title_value 校验关卡拒绝（code-review item 3bd3a0e05e82、
+    fc6489d306fb），不再依赖生成纪律；非法/缺省省略该行，草稿照常落盘。
     保持 SPEC_YAML_TEMPLATE
     的 str.format 接收者形态（callsite arity guard 白名单键
     ("core/evolution.py", "format", "SPEC_YAML_TEMPLATE") 不含行号），
-    title 行在 format 结果后追加而非进模板占位符。
+    标题行在 format 结果后追加而非进模板占位符。
     """
     text = SPEC_YAML_TEMPLATE.format(created=created)
     if _valid_title_cn(title_cn):
         text += f"title: {title_cn.strip()}\n"
+    if _valid_title_en(title_en):
+        text += f"title_en: {title_en.strip()}\n"
     return text
 
 
@@ -1611,7 +1629,9 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
     <YYYY-MM-DD>`` + ``mode: fast-track`` + 可选 ``title`` 行）。
 
     ``title_cn`` 为可选展示名（add-spec-chinese-title）：str 且 5-25 字时
-    写入 title 行，非法/缺省仅省略该行、不作废草稿。
+    写入 title 行，非法/缺省仅省略该行、不作废草稿。``title_en`` 为可选
+    英文展示名（add-locale-driven-artifacts-and-titles 5.2）：str 且 5-80
+    字符时写入 title_en 行，非法/缺省同款省略该行、不作废草稿。
 
     Returns: ``(draft_dir, "")`` 成功；``(None, 原因)`` 失败。3.1
     """
@@ -1679,6 +1699,7 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
                 # （code-review item d5d52cddf5d6），不用 UTC 日期。
                 timelib.now_local().strftime("%Y-%m-%d"),
                 spec.get("title_cn"),
+                spec.get("title_en"),
             ),
             encoding="utf-8",
         )
@@ -1779,7 +1800,7 @@ def draft_lint_items(spec_dir: Path, project_root) -> List[Tuple[str, Any]]:
     返回 ``[(标签, 零参可调用)]``：调用方逐项执行 ``fn()`` 得 ``List[str]``
     违规清单。五项与 promote_drafted 组合段（core/pm_engine/promotion.py
     晋升 lint 组合）同序同源：① Deliverables 声明（lint_declared）
-    ② tasks 可解析（lint_tasks_parseable）③ 中文标题
+    ② tasks 可解析（lint_tasks_parseable）③ SPEC 标题
     （promotion.lint_title_dir，含 fix-cr- 目录名豁免）④ docs-impact
     （lint_docs_impact）⑤ integration_verify 声明值
     （promotion.lint_integration_verify_dir）。
@@ -1806,7 +1827,7 @@ def draft_lint_items(spec_dir: Path, project_root) -> List[Tuple[str, Any]]:
     return [
         ("Deliverables 声明", lambda: lint_declared(d, project_root)),
         ("tasks.md 可解析性", lambda: lint_tasks_parseable(d, project_root)),
-        ("中文标题", lambda: lint_title_dir(d)),
+        ("SPEC 标题", lambda: lint_title_dir(d)),
         ("docs-impact", lambda: lint_docs_impact(d, project_root)),
         ("integration_verify 声明", lambda: lint_integration_verify_dir(d)),
     ]
@@ -1821,7 +1842,7 @@ def lint_draft(draft_dir_: Path, project_root) -> List[str]:
     MUST NOT 自实现第二套声明解析。
 
     五项覆盖（evo-add-spec-draft-lint-precheck 1.2）：Deliverables 声明形态
-    （kind 枚举）、tasks 可解析、中文标题、docs-impact、integration_verify
+    （kind 枚举）、tasks 可解析、SPEC 标题、docs-impact、integration_verify
     声明值——此前仅前两项，title/docs-impact/integration-verify 违规的机器
     生成草稿要晚到晋升端才暴露（2026-12-04/05 两例各耗一笔人工补丁提交
     即此白跑一轮）。

@@ -73,6 +73,8 @@ import { isEmbedMode, withApiBase } from '@/utils/embedMount';
 import { HEARTBEAT_MS, REFRESH_THROTTLE_MS } from '@/utils/refreshPolicy';
 import { fmtEvidence } from '@/utils/evidence';
 import { fetchProposalWhy } from '@/utils/proposalWhy';
+// SPEC 双语标题选择单源（add-locale-driven-artifacts-and-titles 4.2）
+import { pickSpecTitle } from '@/utils/specTitle';
 import { fmtInputTokens, fmtMillions } from '@/utils/tokens';
 // add-quality-gates-visibility：六态渲染语义映射抽到纯函数模块（node:test 可
 // 加载 .ts），本文件只做 JSX 套用
@@ -1539,11 +1541,15 @@ export default function SpecDetailPage() {
   // 28px，仍偏高 7px）——改两列结构：左列（英文名+中文下方行）、右簇（Tag+
   // 下拉，Space 保留 size 8/wrap）分列，外层 alignItems center 使右簇随标题
   // 块整体取中（v2 specDetail 同款）；窄视口外层 wrap 右簇下坠（同旧形态）。
+  // 标题行文本（add-locale-driven-artifacts-and-titles 4.2）：双语标题按界面
+  // 语言选择（pickSpecTitle 单源，当前语言缺失回退另一语言），双缺失返回空串
+  // 不渲染副标题行——主行已显示 spec name。
+  const detailTitle = pickSpecTitle(detail, spec, intl.locale);
   const richTitle = (
     <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 2, minWidth: 0 }}>
       <span style={{ display: 'block', minWidth: 0 }}>
         <span style={{ display: 'block' }}>{spec}</span>
-        {!isMobile && detail?.title ? (
+        {!isMobile && detailTitle ? (
           <span
             style={{
               display: 'block',
@@ -1554,7 +1560,7 @@ export default function SpecDetailPage() {
               // 零外边距 + 行高收紧 14px，只留行盒固有半行距（v2 specDetail 同款）
               lineHeight: '14px',
               // 定宽技巧同 v2：width 0 不参与左列 max-content 定宽、minWidth
-              // 100% 撑回列宽（列宽只由英文名决定，右簇不被中文行宽度推开）
+              // 100% 撑回列宽（列宽只由英文名决定，右簇不被标题行宽度推开）
               width: 0,
               minWidth: '100%',
               whiteSpace: 'nowrap',
@@ -1562,7 +1568,7 @@ export default function SpecDetailPage() {
               textOverflow: 'ellipsis',
             }}
           >
-            {detail.title}
+            {detailTitle}
           </span>
         ) : null}
       </span>

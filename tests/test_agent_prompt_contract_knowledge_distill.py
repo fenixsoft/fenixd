@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import knowledge as k  # noqa: E402
+from core.i18n import t  # noqa: E402
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "agents" / "knowledge-distill.md"
 TEXT = PROMPT_PATH.read_text(encoding="utf-8")
@@ -53,7 +54,7 @@ ANCHORS = [
     ("delta·MODIFIED", r"## MODIFIED Requirements"),
     ("delta·REMOVED", r"## REMOVED Requirements"),
     # 能力页模板行（围栏块内逐字）
-    ("页面模板 H1", r"# <能力名（中文表述）>"),
+    ("页面模板 H1", r"# <能力名（项目 locale 语言）>"),
     ("marker 示例首行", r"<!-- knowledge: capability=<能力kebab名> rev=<整数>"),
     ("marker 示例 sources", r"sources=spec/changes/<SPEC名1>\[,spec/changes/<SPEC名2>\.\.\.\] -->"),
     ("页面模板 规则段", r"^## 规则$"),
@@ -210,7 +211,10 @@ class TestRenderedByCore(unittest.TestCase):
     def test_fold_prompt_dynamic_segment_first_template_last(self):
         rendered = k.build_inbox_fold_prompt(self.root, "raw-note.md")
         self.assertTrue(rendered.startswith("## 本轮模式：inbox 折叠前置段"))
-        self.assertTrue(rendered.endswith(TEXT))
+        # 产物语言注入段殿后（add-locale-driven-artifacts-and-titles 1.3）：
+        # 模板全文仍是最后一个内容块，其后只允许追加同款注入段。
+        locale_tail = "\n\n" + t("prompt.locale_artifact_language", "zh")
+        self.assertTrue(rendered.endswith(TEXT + locale_tail))
         self.assertEqual(_placeholders(rendered), set())
         self.assertNotIn("{{", rendered)
 

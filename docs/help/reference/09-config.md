@@ -34,6 +34,23 @@
 | description | 空 | 文本（中文简介） | 热更新 |
 | description_en | 空 | 文本（英文简介；为空时英文界面回退显示 description） | 热更新 |
 
+### general
+
+| 键 | 默认值 | 范围 | 生效方式 |
+|----|--------|------|---------|
+| locale | `zh` | `zh` / `en`（白名单外值加载期报错） | 热更新（每次派发构建提示词时读取） |
+
+`general.locale` 决定 **agent 产物语言**：每条 agent 提示词末尾由框架注入「产物语言」段，声明产物（文档、描述、标题、理由、报告、台账字段）一律用项目 locale 对应的语言书写；代码标识符、路径、命令、枚举值、JSON 键与日志原文保持原样，引用用户或 SPEC 原文时不翻译。CLI 人读输出与后端展示消息同样跟随该键（`--lang` 参数 > `FENIX_LANG` 环境变量 > `general.locale` > 缺省 `zh`）。
+
+**产物语言与 Dashboard 界面语言解耦**：界面语言（跟随宿主或浏览器偏好，存浏览器 localStorage `fenix.locale`，无配置键）属于看 Dashboard 的人；产物语言属于项目。英文界面查看 `general.locale: zh` 的项目时，界面文案为英文，agent 产物仍为中文。
+
+**SPEC 双语标题写入规则**（`.spec.yaml`，由 /fenix-new 立项时生成）：
+
+- `title`：项目 locale 语言的展示标题，**必填**（晋升 lint 硬门，缺失打回 drafted）；
+- `title_en`：英文展示标题，可选——缺失时晋升只记一条告警、不拦截（存量 SPEC 的英文标题由框架批量回填）。
+
+长度纪律（中文 5-25 字、英文 5-80 字符）只约束生成侧；读侧与 API 容错透传。Dashboard 按界面语言选择展示标题并回退另一语言（见 [Dashboard 操作手册](../guides/08-dashboard.md#spec-标题按界面语言选择)）。
+
 ### schedule
 
 | 键 | 默认值 | 范围 | 生效方式 |
@@ -654,7 +671,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 | 系统·瞬断治理 | agents.transient_backoff_schedule / agents.transient_redispatch_delay_seconds / agents.transient_break_threshold / agents.transient_break_window_seconds / agents.transient_break_cooldown_seconds |
 | 自进化 | stale_code_selfheal.enabled / stale_code_selfheal.idle_confirm_seconds（第一张卡片「代码陈旧自愈」）；self_evolution.auto_accept / self_evolution.max_items_per_run / self_evolution.spec_run_at（第二张卡片「建议改进项」，全局用户级键） |
 | 仲裁 | arbiter.enabled（全局决策者车道开关；处置链设置在本页签内堆叠呈现） |
-| 界面 | （无配置键：合并页签，主题偏好存浏览器 localStorage `fenix.theme`（三档 system/light/dark、缺省跟随系统；嵌入 dsh web 时跟随宿主并锁定，见 Dashboard 操作手册主题章节）；语言偏好存 localStorage `fenix.locale`（三档 system/zh-CN/en-US、缺省跟随系统；即时生效无需刷新，未翻译文案回退中文） |
+| 界面 | （无配置键：合并页签，主题偏好存浏览器 localStorage `fenix.theme`（三档 system/light/dark、缺省跟随系统；嵌入 dsh web 时跟随宿主并锁定，见 Dashboard 操作手册主题章节）；语言偏好存 localStorage `fenix.locale`（三档 system/zh-CN/en-US、缺省跟随系统；即时生效无需刷新，未翻译文案回退中文）。注意：界面语言只决定 Dashboard 文案与 SPEC 标题的选择档，**agent 产物语言**由 `general.locale` 决定，两者解耦，见 [general](#general) 节 |
 | Hook | hooks.global / hooks.specs.<spec 名>（两级订阅，见 [hooks](#hooks)） |
 | （不经设置页，YAML-only） | agents.timeout_overrides.*（按角色超时覆盖）/ agents.impl_run_budget_max / agents.verify_redo_budget / agents.run_stall_budget_enabled / agents.run_stall_budget_stalls / agents.run_stall_budget_window_minutes / agents.transient_unseal_backoff_base_seconds / agents.transient_unseal_backoff_max_seconds / agents.transient_unseal_probe_window_seconds / agents.transient_unseal_stable_window_seconds / agents.transient_unseal_release_stagger_seconds / stale_code_selfheal.max_dangling_seconds / admin.code_review.scope / admin.review_stall_minutes / admin.mergeback_wip_orphan_grace_minutes / verify.impl_code_review_lane_timeout_sec / admin.code_review_fix.night_quiet_window / knowledge.no_conflict_exempt / knowledge.escalate_after_rounds / knowledge.escalated_stale_days / knowledge.model |
 

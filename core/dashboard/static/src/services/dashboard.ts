@@ -990,12 +990,18 @@ export interface SpecSummary {
   status: string | null;
   mode?: 'fast-track' | 'full' | null;
   /**
-   * add-spec-chinese-title：SPEC 中文标题（display name，纯展示）。id/name 关系：
+   * add-spec-chinese-title：SPEC 主标题（display name，纯展示）。id/name 关系：
    * 英文名 name = id（一切寻址/排序/交互的键不变），本字段仅消费在名称列
-   * 中文副标题行与名称关键字过滤命中两处；数据源为 /api/specs 条目透传的
-   * .spec.yaml title 字段，缺失为 null/undefined（不渲染副标题行）。
+   * 副标题行与名称关键字过滤命中两处；数据源为 /api/specs 条目透传的
+   * .spec.yaml title 字段（项目 locale 语言），缺失为 null/undefined。
    */
   title?: string | null;
+  /**
+   * add-locale-driven-artifacts-and-titles 3.3：SPEC 英文标题（可选，与
+   * title 双语双字段透传）。展示按界面语言选择（utils/specTitle.ts
+   * pickSpecTitle：当前语言缺失回退另一语言），搜索两种标题都命中。
+   */
+  title_en?: string | null;
   /** add-spec-archive：是否已归档（活跃目录 spec/changes/<name>/ 不存在即 true） */
   archived?: boolean;
   priority: number | null;
@@ -1371,11 +1377,14 @@ export interface SpecDetail {
   error: string | null;
   branch?: string | null;
   depends_on?: string | null;
-  // add-spec-subtitle-and-row-click（task 1.1）：中文标题——id/name 关系同
-  // SpecSummary.title：英文名（name）是唯一键，中文标题是 .spec.yaml 的纯
-  // 展示字段，数据源为 /api/specs/<spec> 详情响应透传，缺失为 null（标题栏
-  // 副标题不渲染）。
+  // add-spec-subtitle-and-row-click（task 1.1）：主标题——id/name 关系同
+  // SpecSummary.title：英文名（name）是唯一键，标题是 .spec.yaml 的纯
+  // 展示字段（项目 locale 语言），数据源为 /api/specs/<spec> 详情响应透传，
+  // 缺失为 null（副标题行不渲染）。
   title?: string | null;
+  // add-locale-driven-artifacts-and-titles 3.3：英文标题（可选，双语双字段），
+  // 展示按界面语言选择并回退，同 SpecSummary.title_en。
+  title_en?: string | null;
   // add-spec-detail-duration：累计耗时（秒），与列表页耗时列同源同口径
   total_duration?: number;
   // 验证结论 — 对应后端 data.py parse_verdict() 返回结构

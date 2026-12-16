@@ -42,9 +42,9 @@ RESULT_TEMPLATE_CANONICAL = textwrap.dedent("""\
       "line": 行号（可定位时填写，否则省略或 1）,
       "severity": "critical | major | minor | info",
       "category": "correctness | robustness | security | maintainability | consistency",
-      "title": "问题标题（中文，独立成句，见下方 title / 语言契约）",
-      "description": "问题描述（中文）：为什么会出问题、影响什么",
-      "suggestion": "修复建议（中文，具体、可执行）",
+      "title": "问题标题（独立成句，见下方 title / 语言契约）",
+      "description": "问题描述：为什么会出问题、影响什么",
+      "suggestion": "修复建议（具体、可执行）",
       "evidence": "证据：文件:行号、可疑代码片段或行为描述"
     }
   ]
@@ -307,7 +307,7 @@ class TestOutputTemplate(unittest.TestCase):
 
 
 class TestTitleAndLanguage(_AnchorCase):
-    """title 契约与语言契约：独立成句、60 字以内、三字段中文、英文放 evidence。"""
+    """title 契约与语言契约：独立成句、60 字以内、三字段随项目 locale、凭证放 evidence。"""
 
     ANCHORS = (
         "`title`",
@@ -315,8 +315,9 @@ class TestTitleAndLanguage(_AnchorCase):
         "`suggestion`",
         "`evidence`",
         "60 字",
-        "`Dead imports: ...`",
-        "中文",
+        "项目 locale",
+        "保持原样",
+        "产物语言",
     )
 
 

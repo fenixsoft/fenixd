@@ -103,24 +103,32 @@ SPEC——你定。」
 与现状脱节的设计。未命中可跳过，MUST NOT 为走流程而全量阅读；项目尚无
 `spec/knowledge/` 目录时静默跳过。
 
-### 2. 生成 kebab-case 名称与中文标题
+### 2. 生成 kebab-case 名称与双语标题
 
 从需求描述中提取简洁的 kebab-case 名称：
 - "添加用户登录功能" → `add-user-login`
 - "修复移动端首页布局" → `fix-mobile-homepage`
 
-**同一阶段生成 5-25 字中文标题（add-spec-chinese-title，强制）**：中文标题是
-SPEC 的展示名（name），与 kebab-case 名（id）构成 id/name 关系——一切寻址、
-排序、信号与状态机仍以英文名为唯一键，标题纯展示（列表页副标题、名称搜索
-命中）。示例：
-- `add-user-login` → 添加用户登录功能
-- `fix-mobile-homepage` → 修复移动端首页布局
+**同一阶段一次生成两种语言的标题（add-locale-driven-artifacts-and-titles，
+强制）**：标题是 SPEC 的展示名（name），与 kebab-case 名（id）构成 id/name
+关系——一切寻址、排序、信号与状态机仍以英文名为唯一键，标题纯展示（列表页
+副标题、名称搜索命中）。按项目 `general.locale`（`.fenix/config.yaml`，缺省
+`zh`）决定主标题语言，同时给出另一语言标题：
 
-起草纪律（强制）：
-- 长度 **5-25 字**，描述「做什么」，不逐词直译英文名
+- **主标题语言随项目 locale**：`general.locale: zh`（或缺省）的项目，中文为
+  主标题写 `title` 行、英文写 `title_en` 行；`general.locale: en` 的项目则
+  反过来（英文主标题进 `title`、中文进 `title_en`）。两行**都要写**，避免
+  新 SPEC 事后再回填。示例：
+  - `add-user-login` → `title: 添加用户登录功能` + `title_en: Add user login`
+  - `fix-mobile-homepage` → `title: 修复移动端首页布局` + `title_en: Fix mobile homepage`
+
+起草纪律（强制，两行同纪律）：
+- 长度分语言：中文 **5-25 字**、英文 **5-80 字符**，描述「做什么」，不逐词
+  直译英文名
 - **YAML plain scalar 安全形态**：标题行会被 `yaml.safe_load` 读取——禁半角
   冒号 `:`、禁以引号 / `[` / `{` / `&` / `*` / `%` / `@` / `!` 开头、禁尾部
-  反斜杠；写出的 `title: <标题>` 行 MUST 能被按字符串原样读回
+  反斜杠；写出的 `title: <标题>` 与 `title_en: <英文标题>` 行 MUST 能被按
+  字符串原样读回
 - `--modify <name>` 更新既有 SPEC 时，标题随需求演变**可**同步更新；标题仍
   准确时保持不变，MUST NOT 强制改写
 
@@ -214,27 +222,35 @@ request.md 由本 skill 步骤运行时产出（随既有 `git add spec/changes/
 提交流程入库、归档时随目录迁移），**不写进 tasks.md 的 Deliverables 声明段**
 （实现分支代码交付物才声明；本文件的存在由本 skill 步骤保证）。
 
-**3.1.4 写入中文标题（add-spec-chinese-title）**
+**3.1.4 写入双语标题（add-locale-driven-artifacts-and-titles）**
 
-把 §2 生成的 5-25 字中文标题写入 `.spec.yaml`，与 `schema` / `created` /
-`mode` 同级新增 `title` 行（追加在文件末尾，读侧按字段名读取与行序无关）：
+把 §2 生成的两种语言标题写入 `.spec.yaml`：与 `schema` / `created` / `mode`
+同级新增 `title` 行（项目 locale 语言的主标题）与 `title_en` 行（另一语言，
+`general.locale: en` 的项目两行内容互换），追加在文件末尾（读侧按字段名读取
+与行序无关）：
 
 ```bash
-# 示例：写入中文标题（与 mode 写入同模式）
+# 示例：写入双语标题（与 mode 写入同模式；zh 项目主标题为中文）
 python3 -c "
 from pathlib import Path
 p = Path('spec/changes/<name>/.spec.yaml')
 text = p.read_text(encoding='utf-8')
+lines = ''
 if 'title:' not in text:
-    p.write_text(text.rstrip() + '\ntitle: <5-25字中文标题>\n', encoding='utf-8')
+    lines += '\ntitle: <5-25字中文标题>'
+if 'title_en:' not in text:
+    lines += '\ntitle_en: <5-80字符英文标题>'
+if lines:
+    p.write_text(text.rstrip() + '\n' + lines.lstrip('\n') + '\n', encoding='utf-8')
 "
 ```
 
-- 标题形态纪律见 §2（plain scalar 安全形态，禁半角冒号 / 引号开头等易碎写法）
+- 标题形态纪律见 §2（plain scalar 安全形态，禁半角冒号 / 引号开头等易碎写法；
+  长度中文 5-25 字、英文 5-80 字符，只约束生成侧）
 - 存量 spec（无 title 行）读侧容错缺省 null：列表不渲染副标题行，零迁移强制；
-  但新建 SPEC **必须**写 title（本节即为生成纪律）
+  但新建 SPEC **必须**写 `title` 与 `title_en` 两行（本节即为生成纪律）
 - `--modify <name>` 时标题仍准确则保持不变（MUST NOT 强制改写），需求已演变
-  则同步更新该行
+  则同步更新两行
 
 **3.2 按依赖顺序生成 artifact**
 
@@ -388,14 +404,14 @@ Agent，能不能独立做完并勾选 `[x]`？」答案是否 → 按上表改�
 
 ### 3.3 晋升 lint 预检（提案即校验，daemon 同源规则，一条命令）
 
-全部 artifact `done` 后、**注册（§4）之前** MUST 运行与 daemon 晋升同源的全量 lint 预检——一条命令替代手拼 `python -c`，规则单源即引擎晋升 lint 同一份实现，覆盖五项：Deliverables 声明（含 kind 枚举）、tasks.md 可解析、中文标题（`.spec.yaml` `title:`）、Docs Impact 声明块、integration_verify 声明值：
+全部 artifact `done` 后、**注册（§4）之前** MUST 运行与 daemon 晋升同源的全量 lint 预检——一条命令替代手拼 `python -c`，规则单源即引擎晋升 lint 同一份实现，覆盖五项：Deliverables 声明（含 kind 枚举）、tasks.md 可解析、SPEC 标题（`.spec.yaml` `title:`）、Docs Impact 声明块、integration_verify 声明值：
 
 ```bash
 python3 .fenix/bin/fenix_spec.py lint --change <name>
 ```
 
 - JSON `violations` 为空（**exit 0**）→ 进入 §4
-- **exit 1** → 按 `violations` 消息就地修正（声明路径 / kind / `## <编号>. 分组` 格式 / 缺中文标题 → 补 `.spec.yaml` `title:` 行 / 缺 `## Docs Impact` 段 / integration_verify 非布尔），改完**重跑直到 OK**，禁止带着违规进入注册
+- **exit 1** → 按 `violations` 消息就地修正（声明路径 / kind / `## <编号>. 分组` 格式 / 缺标题 → 补 `.spec.yaml` `title:` 行 / 缺 `## Docs Impact` 段 / integration_verify 非布尔），改完**重跑直到 OK**，禁止带着违规进入注册
 - `violations` 中出现 `lint-error（…校验执行失败…）` 条目 = 该项 lint 自身故障（非内容违规）：人工复核该单项后重跑，MUST NOT 视为通过
 - 为什么不能跳过：注册（add_spec）会立即触发 daemon 晋升，声明 lint 违规会让 spec 卡 `drafted + error`，只能等 30 分钟周期扫描重试（add-spec-hooks / add-spec-scheduling-controls 双卡事故 2026-09-06：gitignore 运行时产物声明为 reference、`~` 用户级路径声明为 reference；2026-12-04/05 两例漏 title / kind 非法值+漏 Docs Impact 各耗一笔人工补丁提交，即本命令要拦的形态）
 - 命令经 `.fenix/` 部署副本调用：主树 `bin/fenix_spec.py` 与 skill 文本同为仓库内交付面，安装副本（`.fenix/` 软链接）由既有 self_update_apply 同步面统一下发，无需手工同步
@@ -438,7 +454,7 @@ git commit -m "[fenix] spec: <spec-name>"
 
 - 只 add 该 spec 目录，**禁止 `git add .` / `-A`**（避免带入无关改动）
 - STATE.md 位于 `.fenix/` 下，已被 `.gitignore` 忽略，属运行时文件，**无需提交**
-- 提交前检查脚手架产物完整：`.spec.yaml` 缺失时补写（内容为 `schema: spec-driven` + `created: <年-月-日>` 两行，与其它 change 一致）；`title` 行缺失时按 §3.1.4 补写（5-25 字中文标题，add-spec-chinese-title 完整性检查）
+- 提交前检查脚手架产物完整：`.spec.yaml` 缺失时补写（内容为 `schema: spec-driven` + `created: <年-月-日>` 两行，与其它 change 一致）；`title` / `title_en` 行缺失时按 §3.1.4 补写（双语标题，add-locale-driven-artifacts-and-titles 完整性检查）
 - 提交失败（pre-commit hook 报错等）时修复后重新提交，不要跳过 hook
 - `--modify <name>` 更新完 artifacts 后同样执行本节提交
 
