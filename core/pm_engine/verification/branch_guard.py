@@ -204,7 +204,7 @@ def _implementer_zero_change(pipeline, spec_name: str, result) -> bool:
             for line in f:
                 try:
                     d = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
                     continue
                 if not isinstance(d, dict):
                     continue
