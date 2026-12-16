@@ -1679,6 +1679,11 @@
 - （当日无）
 
 ### 可改进
+- **[arbiter:add-payl] arbiter 回扫重派判重**
+  - 影响：daemon 每次重启回扫对同一未裁决人工呼叫重复消耗 arbiter run（单次约 1.4-1.8 USD / 10 万+ input tokens），结论永不变化；SPEC 拍板越晚烧得越多
+  - 证据：12-16T01:43:05Z source=startup 对仍 pending 的 50dc704871ee 第 4 次派发 arbiter（前 3 次 1797240869/1797245003/1797261941 均在 12-14，结论一致 escalate 无新事实）；.fenix/logs/fenixd.log 12-14T09:35:24Z 已有「链终点件抑制 arbiter 回派（自环守卫）」对 spec-review-rejected 件生效，但 manual-intervention 人工呼叫件不在守卫覆盖内；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797385385（签名 add-payload-authoring-and-verify-wip-isolation::manual-intervention，来源 startup）
+  - 调查评估：触发信号 manual-intervention（spec=add-payload-authoring-and-verify-wip-isolation）：人工呼叫：检查 SPEC add-payload-authoring-and-verify-wip-isolation 出现什么问题并尝试处置。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
+  - 建议：回扫派发前按（spec+signal_type+终态结论已存在）查重：同告警已有 arbiter 报告且结论为 escalate 时跳过重派或按指数退避（如 24h/72h/7d 三档）；将 manual-intervention 人工呼叫件纳入既有自环守卫同一判重面
 - **单run停滞越线告警积压22条，两个机制承接种子被保留清理删除（恶化）**
   - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：单 run API 停滞累计越线告警（run_stall_budget_warning，warning 级可见性信号：success 终态不豁免、纯留痕无处置动作）台账积压 22 条全部未处理，较上窗点名 21 条微增——本窗新增 3 条恰为窗内停滞 run，12-06/12-07 老批已由人工出清、12-08 起批次仍在；越线判据每窗必然落新条、只进不出，且消费出口与推送滞留两个机制承接种子已从条目台账消失。
