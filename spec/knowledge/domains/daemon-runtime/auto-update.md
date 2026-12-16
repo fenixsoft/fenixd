@@ -1,7 +1,7 @@
 # 框架与插件自动更新
 
 <!-- knowledge: capability=auto-update rev=2
-     sources=spec/changes/add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
+     sources=spec/archive/2026-12-16-add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
 <!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
 fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载默认走大陆镜像通道（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
@@ -43,5 +43,5 @@ fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本�
 
 ## 溯源
 
-- 2026-11-25 add-auto-update（spec/changes/add-auto-update/） — 新建本能力页：版本单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与三个 API、分离编排进程三段式换装、单代回滚与幂等恢复、插件 remove+add 重注册（desktop 降级、框架根内豁免）、`update:` 配置段、审计留痕
+- 2026-11-25 add-auto-update（spec/archive/2026-12-16-add-auto-update/） — 新建本能力页：版本单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与三个 API、分离编排进程三段式换装、单代回滚与幂等恢复、插件 remove+add 重注册（desktop 降级、框架根内豁免）、`update:` 配置段、审计留痕
 - 2026-11-28 2026-11-28-update-mirror-source-select（spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md） — 折叠 v0.2.2→v0.2.29 实测演进并整体覆盖：镜像=缺省通道三态语义（废除「mirror 可空=官方直连」旧规则）、check 阶段镜像健康探测、desktop profile 自动挂接引擎与路由（废除「desktop 只给手动文档指引」旧规则）、清理保留判定实物核验、Windows 编排死亡通道隔离与状态孤儿豁免、救援 agent 兜底；细则拆 update-download-channel / update-apply-resilience / update-rescue-agent 三子页承载
