@@ -1144,7 +1144,7 @@
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/workstation-integration/playgroup-panel.md：锚点悬空: 200/SSRF
 
-- audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status；锚点悬空: rounds/trigger/stop
+- audit 待人工发现：spec/knowledge/domains/workstation-integration/integration-verify-timeline.md：锚点悬空: time/kind/round/endpoint/trigger/elapsed/progress/status/phase/current_scenario；锚点悬空: rounds/trigger/stop
 
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-frontend-load-budget.md：锚点悬空: web/cli
 
