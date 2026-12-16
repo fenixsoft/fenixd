@@ -36,7 +36,7 @@ if str(FRAMEWORK_ROOT) not in sys.path:
 # 项目根（经 .fenix/bin/ 软链接调用时 = 项目目录）
 PROJECT_ROOT = Path(__file__).absolute().parent.parent.parent
 
-from core.spec_gen import instructions, new_change, status  # noqa: E402
+from core.spec_gen import _validate_name, instructions, new_change, status  # noqa: E402
 
 
 def _emit(payload: dict, ok: bool = True):
@@ -59,6 +59,17 @@ def _run_lint(project_root: Path, change: str, root_hint: str):
     缺失目录均返回空清单，静默透传会让笔误的 change 名伪装成预检通过，
     比显式报错危险。
     """
+    # 与 new/status/instructions 同款名称校验（code-review item c25f6fdc9f1b）：
+    # 此前未校验即拼路径，--change 含 ../ 或绝对路径成分时可越出 spec/changes/
+    # 对任意目录执行 lint。选 _validate_name 而非 _resolve_change_dir：后者会
+    # 把下方目录缺失的定制文案（root_hint 与「先经 new 创建」指引）一并替换掉。
+    name_error = _validate_name(change)
+    if name_error:
+        _emit(
+            {"ok": False, "change": change, "error": name_error + root_hint},
+            ok=False,
+        )
+        return
     spec_dir = project_root / "spec" / "changes" / change
     if not spec_dir.is_dir():
         _emit(
