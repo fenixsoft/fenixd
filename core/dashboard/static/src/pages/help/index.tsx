@@ -293,7 +293,12 @@ function scrollToAnchor(anchor: string) {
 }
 
 /** heading 组件工厂：保留原字号样式，按预分配「行号→id」表查表注入 GitHub slug id（重复标题按 -1/-2 去重，锚点跳转目标）。 */
-function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: CSSProperties, idByLine: Map<number, string>) {
+function headingComponent(
+  Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6',
+  style: CSSProperties,
+  idByLine: Map<number, string>,
+  aside?: string,
+) {
   return function Heading({ node, children }: ExtraProps & { children?: ReactNode }) {
     // 纯查表、零渲染期分配副作用（code-review item 4eecebfb3d14）：id 全部来自
     // buildHelpComponents 对文档正文一次性预分配的 allocHeadingIdByLine（与
@@ -309,6 +314,31 @@ function headingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', style: C
     // nodeText 的鸭子类型口径断言入参（运行时形状不变，编译期检查在 nodeText 内完成）
     const line = node?.position?.start.line;
     const id = (line != null ? idByLine.get(line) : undefined) || githubSlug(nodeText(children as MdNodeLike));
+    // h1 携带元信息 aside（2026-12-16 用户指令「最后更新…适用版本…」与标题同行、右端对齐）：
+    // 标题列可收缩，aside 不换行；窄屏放不下时 aside 经 margin-left:auto 落到下一行仍右对齐
+    if (aside) {
+      return (
+        <Tag
+          id={id}
+          style={{ ...style, scrollMarginTop: 76, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 16 }}
+        >
+          <span style={{ minWidth: 0 }}>{children}</span>
+          <span
+            style={{
+              marginLeft: 'auto',
+              flexShrink: 0,
+              fontSize: 12,
+              fontWeight: 400,
+              lineHeight: 1.5,
+              color: 'var(--ant-color-text-tertiary)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {aside}
+          </span>
+        </Tag>
+      );
+    }
     return (
       <Tag id={id} style={{ ...style, scrollMarginTop: 76 }}>
         {children}
@@ -406,8 +436,16 @@ function buildHelpComponents(
   // components 即按本轮 content 重建）；Heading 组件仅查表，渲染期零计数副作用
   // （见 headingComponent 注释，code-review item 4eecebfb3d14）
   const idByLine = allocHeadingIdByLine(content);
+  // 元信息行（知识页契约：主标题后的 `> 最后更新：YYYY-MM-DD ｜ 适用版本：…`）：文本由 h1
+  // 以 aside 形态右对齐渲染，原 blockquote 节点不再单独占行（行号取自源文，与 h1 同一 content）
+  const metaMatch = /^> (最后更新：\d{4}-\d{2}-\d{2} ｜ 适用版本：[^\n]+)$/m.exec(content);
+  const metaLine = metaMatch ? content.slice(0, metaMatch.index).split('\n').length : -1;
   return {
     ...markdownComponents,
+    blockquote({ node, children }: ComponentProps<'blockquote'> & ExtraProps) {
+      if (node?.position?.start.line === metaLine) return null;
+      return <blockquote>{children}</blockquote>;
+    },
     // 行内 code / 围栏 code 不再覆盖：沿用共享层 chip（链接色字 + 中性底 + 等宽栈）
     // 与块级形态，使帮助页与提示词面板、SPEC 文档弹窗、知识页签同一观感
     // （2026-12-16 用户裁决：帮助页接入共享层，蓝色 chip 写入 DESIGN.md）。
@@ -431,7 +469,7 @@ function buildHelpComponents(
       return <SharedPre>{children}</SharedPre>;
     },
     // heading 注入 GitHub slug id（页内锚点跳转目标）；字号同 markdownComponents（h1 28 阶内）
-    h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine),
+    h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine, metaMatch ? metaMatch[1] : undefined),
     h2: headingComponent('h2', { fontSize: 16, fontWeight: 600 }, idByLine),
     h3: headingComponent('h3', { fontSize: 14, fontWeight: 600 }, idByLine),
     h4: headingComponent('h4', { fontSize: 14, fontWeight: 400 }, idByLine),
@@ -1267,9 +1305,11 @@ export default function HelpPage() {
             <div
               style={{
                 position: 'sticky',
-                top: HELP_TOC_STICKY_TOP,
-                maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 16px)`,
-                padding: '16px 0',
+                // 2026-12-16 用户指令「目录左右/上下留白对称」：滚动条距列右边框 16px（margin-right），
+                // 上下各留 16px（margin + sticky top 偏移），与底部既有 16px 呼吸带对称
+                top: HELP_TOC_STICKY_TOP + 16,
+                maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 32px)`,
+                margin: '16px 16px 16px 0',
                 overflowY: 'auto',
               }}
             >
@@ -1292,9 +1332,10 @@ export default function HelpPage() {
               <div
                 style={{
                   position: 'sticky',
-                  top: HELP_TOC_STICKY_TOP,
-                  maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 16px)`,
-                  padding: '16px 8px',
+                  top: HELP_TOC_STICKY_TOP + 16,
+                  maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 32px)`,
+                  margin: '16px 0 16px 16px',
+                  padding: '0 8px',
                   overflowY: 'auto',
                 }}
               >

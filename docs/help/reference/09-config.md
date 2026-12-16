@@ -523,7 +523,8 @@ admin:
 
 ```yaml
 regression:
-  cmd: python3 -m pytest tests/ -q --junit-xml=.fenix/regression/junit.xml  # 必填：执行命令（shell 字符串或 argv 列表），cwd=项目根，MUST 产出 JUnit XML
+  # 必填：执行命令（shell 字符串或 argv 列表），cwd=项目根，输出 JUnit XML
+  cmd: python3 -m pytest tests/ -q --junit-xml=.fenix/regression/junit.xml
   output: .fenix/regression/junit.xml   # 必填：命令产出的 JUnit XML 相对项目根路径
   timeout_seconds: 1800                 # 可选：硬超时（秒），正整数，缺省 1800；超过则中止并归为 timeout
   format: junit                         # 可选：结果格式，本次仅支持 junit 一值（缺省 junit）；其它值整段按无效处理
