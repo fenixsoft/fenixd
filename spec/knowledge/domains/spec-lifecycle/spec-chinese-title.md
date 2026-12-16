@@ -1,10 +1,10 @@
 # SPEC 中文标题（display name）
 
-<!-- knowledge: capability=spec-chinese-title rev=2
-     sources=spec/archive/2026-11-16-add-spec-chinese-title,spec/changes/add-locale-driven-artifacts-and-titles -->
+<!-- knowledge: capability=spec-chinese-title rev=3
+     sources=spec/archive/2026-11-16-add-spec-chinese-title,spec/changes/add-locale-driven-artifacts-and-titles,spec/changes/add-english-titles-for-active-specs -->
 
 SPEC 的人类可读展示名：立项双通道生成双语标题存入 `.spec.yaml`（`title` = 项目
-locale 语言的展示标题 + `title_en` = 英文标题可选），与 kebab-case 英文名构成
+locale 语言的展示标题 + `title_en` = 英文标题），与 kebab-case 英文名构成
 name/id 关系，供列表页名称副标题展示与名称搜索命中。
 
 ## 规则
@@ -22,7 +22,9 @@ name/id 关系，供列表页名称副标题展示与名称搜索命中。
 - **API 透传形状**：`/api/specs` 列表项与 `/api/specs/<spec>` 详情各含 `title` 与 `title_en` 两字段（string | null，缺失为 null 且键不缺位）；增量 patch 随 summary 重建自动携带，无独立通道。
 - **前端按界面语言选择（pickSpecTitle 回退链）**：`utils/specTitle.ts::pickSpecTitle(fields, name, locale)` 单源——英文界面取 `title_en || title`、中文界面取 `title || title_en`（当前语言缺失回退另一语言），两者都空返回空串、调用方不渲染副标题行（主行已显示 spec name，副标题不重复 name）。列表页两处（桌面表格副标题 + 移动卡片次行）与详情页一处（richTitle 下方行）统一消费。名称搜索匹配文本 = spec + `specTitleSearchText`（两种标题拼接小写），另一语言标题同样命中——与项目简介双语选择（双语下发 + 消费侧选档）同模式，后端不按 Accept-Language 改写。
 - **晋升 lint 策略**：`title` 必填不变（缺失即违规，`_TITLE_PRESCRIPTION` 处方文案语言中立并指引同时补齐两种标题）；`title_en` 缺失只记一条 logger warning、不计入 violations、不阻塞晋升（`core/pm_engine/promotion.py::_lint_title_dir`）。存量标题缺口由 `add-english-titles-for-active-specs` 回填。
-- **存量回填幂等**：全量存量（活跃 + 归档）逐目录读取 proposal/design 起草回填；归档缺 `.spec.yaml` 的目录按脚手架约定补写；已有非空 title 的文件跳过不覆盖；实现窗口内新建/新归档的缺标题目录由收尾增量回扫兜底纳入。活跃集英文标题（title_en）已由 `add-english-titles-for-active-specs` 全量回填，`scripts/backfill_spec_title_en.py verify` 为其可重复审计命令（`list` 盘点散兵、`set` 行级补写幂等）。
+- **活跃集双语齐备**：每个活跃 change（`spec/changes/` 下含 `.spec.yaml` 的目录；仅有 prototype/request 无 `.spec.yaml` 的目录不属于活跃集）同时携带非空 `title` 与非空 `title_en`；归档 SPEC 不在补写范围、永不改写（展示侧对缺失 `title_en` 回落 `title`）。英文标题从各 SPEC proposal/design 起草，描述「做什么」、不逐词直译 kebab 名（5-80 字符 plain scalar）。
+- **回填审计工具单点 `scripts/backfill_spec_title_en.py`**：`list` 枚举缺 `title_en` 的活跃 change（散兵盘点）；`set <name> <title>` 行级补写——紧随 `title:` 行插入、无 `title:` 行则文件尾追加，文件其余字节原样保留（`mode`/`created`/注释/键序不动）；`verify` 仅当活跃集 `title`+`title_en` 全齐备时退出 0。`verify` 是齐备性的审计入口，不进 pytest（活跃集完整性是工作流信号不是回归，pytest 只覆盖脚本对夹具的行为）。
+- **`set` 安全守卫**：标题值必须能被 `yaml.safe_load` 读回同一字符串（含 `: `、引号开头等易碎形态拒绝，退出非零且文件不动）；未知 change 名拒绝（退出非零，不建不改文件）；同参重跑幂等，恒一条 `title_en` 行、值为最新。
 
 ## 溯源
 

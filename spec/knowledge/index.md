@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-12-16 17:34 UTC+8
+> 最后更新：2026-12-16 17:42 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -16,7 +16,7 @@
 | 1.1 | [project-management](domains/project-management/_domain.md) | 项目的发现接入、描述信息（项目简介中英双语两键落盘、按界面语言自动切换显示）与生命周期控制（daemon 启停 systemctl 双轨/软删除）。含项目初始化骨架播种与针对 SPEC 的冻结/删除停止语义。 | 8 | 2026-12-16 17:34 |
 | 1.2 | [planning-generation](domains/planning-generation/_domain.md) | SPEC 的原生生成链路：从需求澄清到 proposal/design/tasks 成文。planner 出题阶段的产物硬门、契约情报与性能治理同属此域。 | 6 | 2026-12-05 13:12 |
 | 1.3 | [ui-prototyping](domains/ui-prototyping/_domain.md) | 界面原型确认环：SPEC 起草阶段用「真组件、假数据」的高保真原型对齐界面意图，浏览器批注迭代至批准入库。批准后以双通道契约约束后续 AI 实现与评审（原型纯视觉参照、无约束力），原型控制台 vendor DEV 警告非缺陷判读；任意 http(s) 活页 URL 的界面调试批注环（fenix-ui-debug，dashboard 反向代理同源接入）同在此域。 | 4 | 2026-12-14 18:23 |
-| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 展示标题（display name，双语两字段）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-16 17:34 |
+| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 展示标题（display name，双语两字段）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-16 17:42 |
 
 ### 2 执行车道（6 域 · 185 能力）
 
