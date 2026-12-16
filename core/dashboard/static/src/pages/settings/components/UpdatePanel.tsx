@@ -250,6 +250,10 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
     try {
       const res = await checkUpdate();
       setData(res.status);
+      // 同步镜像 ref 与首载失败旗标：否则首载失败后「立即检查」成功时错误
+      // Alert 会与最新数据并列滞留到下一轮轮询（且轮询失败会再误判首载失败）
+      dataRef.current = res.status;
+      setLoadError(false);
       if (res.ok) {
         message.success(intl.formatMessage({ id: 'ops.update.checkDone' }));
       } else {
