@@ -1201,13 +1201,14 @@ def _timeline_with_retry(timeline: list, project_root, entry: dict) -> list:
             ConfigLoader.get(cfg, "agents.max_retries", 3),
             "agents.max_retries", 3,
         ))
-    # ImportError 同捕（code-review item 0e177e433bc3）：try 块内两行跨组
-    # import（core.config / queue 公开别名）在模块重构/搬移窗口会抛
-    # ImportError——本函数经 summary.spec_detail 在 /api/specs/<spec> 链路上
-    # 被无 try 调用（同文件 get_spec_timeline 日志目录探测注释同款定性），
-    # 不捕会把「展示信号不阻断时间轴」的 fail-open 兜底放大成整接口 500。
+    # ImportError/AttributeError 同捕（code-review item 0e177e433bc3）：try
+    # 块内两行跨组 import（core.config / queue 公开别名）及后续属性引用在
+    # 模块重构/搬移窗口会抛 ImportError 或 AttributeError——本函数经
+    # summary.spec_detail 在 /api/specs/<spec> 链路上被无 try 调用（同文件
+    # get_spec_timeline 日志目录探测注释同款定性），不捕会把「展示信号不阻断
+    # 时间轴」的 fail-open 兜底放大成整接口 500。
     # 与 arbiter.py 的 except (ImportError, AttributeError) fail-open 同口径。
-    except (TypeError, ValueError, OverflowError, ImportError):
+    except (TypeError, ValueError, OverflowError, ImportError, AttributeError):
         # resolve_config 自兜底（文件缺失/解析失败降级空 dict），此处仅防
         # max_retries 配出非数值——回退默认 3，展示信号不阻断时间轴
         pass
