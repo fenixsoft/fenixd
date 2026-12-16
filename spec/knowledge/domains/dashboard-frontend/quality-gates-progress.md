@@ -1,6 +1,6 @@
 # 质量门禁进度呈现
 <!-- knowledge: capability=quality-gates-progress rev=6
-     sources=spec/archive/2026-09-26-add-quality-gates-visibility,spec/archive/2026-09-27-add-impl-selfcheck-model-probe,spec/archive/2026-09-28-fix-quality-gates-terminal-blindspot,spec/archive/2026-10-07-add-regression-issues-rerun,spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md,quality-gates-i18n -->
+     sources=spec/archive/2026-09-26-add-quality-gates-visibility,spec/archive/2026-09-27-add-impl-selfcheck-model-probe,spec/archive/2026-09-28-fix-quality-gates-terminal-blindspot,spec/archive/2026-10-07-add-regression-issues-rerun,spec/knowledge/_inbox/done/overview-ledger-bento-align-1106.md -->
 
 implementer 收尾自查与框架守卫合成的 6 道质量门禁状态，在 SPEC 详情页以勾选列表 + 进度条呈现；纯可观测性能力，不新增/放宽任何门禁判定。
 

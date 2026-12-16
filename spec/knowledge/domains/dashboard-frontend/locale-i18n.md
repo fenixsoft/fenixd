@@ -1,4 +1,4 @@
-<!-- knowledge: capability=locale-i18n rev=7 sources=quality-gates-i18n,spec/archive/2026-12-16-add-framework-i18n-zh-en,spec/knowledge/_inbox/done/backend-assembled-labels-need-i18n-catalog-and-route-layer.md,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/intl-guard-bare-key-literal-scan-form.md,spec/changes/add-locale-driven-artifacts-and-titles -->
+<!-- knowledge: capability=locale-i18n rev=7 sources=spec/archive/2026-12-16-add-framework-i18n-zh-en,spec/knowledge/_inbox/done/backend-assembled-labels-need-i18n-catalog-and-route-layer.md,spec/knowledge/_inbox/done/cordis-runtime-inject-service-gate-for-host-locale-theme.md,spec/knowledge/_inbox/done/intl-guard-bare-key-literal-scan-form.md,spec/changes/add-locale-driven-artifacts-and-titles -->
 
 # 界面语言（中英双语 i18n）
 
