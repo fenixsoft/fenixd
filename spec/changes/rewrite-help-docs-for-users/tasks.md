@@ -212,3 +212,11 @@
 - [x] 5.5 覆盖面核对：按 `help-docs-mechanism-coverage` 知识页「当前覆盖面」逐章检索用户面特征词（fastlane / 恢复运行 / 瞬断解封 / 质量门禁 / fenix-ignore / 触发受理 / 并行出题 / 取消保持 / run 止损 / stash 冲突三分诊 / 告警降噪 等），每项在所述章节至少一处命中；缺失处补一句用户视角描述
 - [x] 5.6 违规形态 grep 清零：`add-freeze-stop-inflight-agents`、`interrupt-recovery-preserve`、`:4126`、`Resume dispatch`、`whitewash_violations`、`已改为经 dashboard data 门面消费` 在 docs/help 零命中；`02-concepts.md` 不含 `graph TB`、`03-lifecycle.md` 不含 `stateDiagram-v2`；五张图在文档中的 alt 均 ≥ 40 字
 - [x] 5.7 前端静态构建自检：`cd core/dashboard/static && npm run build` 通过（产物 gitignored，不入交付）
+
+## 验证修复（原地打回第 1 轮）
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/rewrite-help-docs-for-users/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：web-help-knowledge-link-rendered-as-text=34c095df75e1
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
