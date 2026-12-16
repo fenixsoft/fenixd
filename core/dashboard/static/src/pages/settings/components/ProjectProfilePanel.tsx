@@ -38,7 +38,11 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
   // 上下文
   const { message } = App.useApp();
   const intl = useIntl();
+  // 简介双语草稿（project-description-bilingual）：description=中文
+  // （project.description）、descriptionEn=英文（project.description_en），两键独立
+  // 编辑、同一次保存一并提交；基线/归属/判脏口径两语言同构（见下方 ref 注释）
   const [description, setDescription] = useState(config.description || '');
+  const [descriptionEn, setDescriptionEn] = useState(config.description_en || '');
   const [loading, setLoading] = useState(false);
   // 简介保存重入守卫：保存请求在飞期间置位，按钮 loading/disabled 阻止连点
   // 并发发多个写同一配置文件的保存请求（对齐 verify.yaml 保存的 yamlSaving 口径）
@@ -60,27 +64,38 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
   // yaml 侧 yamlLoadedContentRef/yamlDraftSourceRef 口径——baseline 记录草稿对
   // 应的已保存值（外部回填前比对，防静默覆盖未保存修改），project 记录草稿
   // 归属项目（保存前比对，防切项目窗口把上一项目简介以当前项目名写盘）。
-  const descriptionSourceRef = useRef<{ project: string | undefined; baseline: string }>({
+  const descriptionSourceRef = useRef<{
+    project: string | undefined;
+    baseline: string;
+    baselineEn: string;
+  }>({
     project,
     baseline: config.description || '',
+    baselineEn: config.description_en || '',
   });
 
   useEffect(() => {
     const next = config.description || '';
+    const nextEn = config.description_en || '';
     const src = descriptionSourceRef.current;
     if (src.project !== project) {
       // 切项目后新 config 到达：显式切换动作，直接覆盖上一项目残留草稿
       //（比照 yaml 非静默加载口径），归属随之推进到当前项目
       setDescription(next);
-    } else if (description !== next && description !== src.baseline) {
+      setDescriptionEn(nextEn);
+    } else if (
+      (description !== next && description !== src.baseline) ||
+      (descriptionEn !== nextEn && descriptionEn !== src.baselineEn)
+    ) {
       // 同项目外部刷新（「同步用户级设置」回填、其它面板保存触发的父级
       // setConfig）遇未保存草稿（既不等于服务器新值也不等于基线）：保留
       // 用户编辑不覆盖，仅同步基线并提示（比照 yaml 静默回写保护口径）。
       message.warning(intl.formatMessage({ id: 'settings.project.descRefreshKept' }));
     } else {
       setDescription(next);
+      setDescriptionEn(nextEn);
     }
-    descriptionSourceRef.current = { project, baseline: next };
+    descriptionSourceRef.current = { project, baseline: next, baselineEn: nextEn };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖刻意只有 config：
     // effect 仅在父级 setConfig（config 对象更替）时触发，此刻闭包里的
     // description/project 必与该份 config 配套；补 project 会在切项目首渲染
@@ -100,7 +115,8 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
     prevProjectForResetRef.current = project;
     if (prev === project) return; // 首挂载/未切项目：初始简介即来自当前 config，不复位
     setDescription('');
-    descriptionSourceRef.current = { ...descriptionSourceRef.current, baseline: '' };
+    setDescriptionEn('');
+    descriptionSourceRef.current = { ...descriptionSourceRef.current, baseline: '', baselineEn: '' };
   }, [project]);
 
   // onConsumed 的 ref 镜像：聚焦 effect 的依赖只保留信号本身，父级内联
@@ -179,7 +195,9 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
       // 父级保存失败时返回 false（错误 toast 已由父级呈现）；成功提示由父级
       // handleSave 统一呈现（本设置页各面板的 onSave 均依赖该统一提示），
       // 面板侧不再重复弹「保存成功」（code-review item 7614592202c7）。
-      const ok = await onSave({ description });
+      // 两种语言一并提交（project-description-bilingual）：两键同批落盘，
+      // 保存一种语言时另一种语言的草稿同步生效（面板只有一个保存入口）
+      const ok = await onSave({ description, description_en: descriptionEn });
       if (ok) {
         // 保存往返的二次对账（code-review item 4a5d0a7466a5，比照
         // handleYamlSave 的 projectRef 对账 916d9186a619）：保存期间用户已
@@ -189,7 +207,7 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
         if (projectRef.current !== project) return;
         // 已落盘内容即新基线（比照 yaml 侧 d9f2bd1097f0）：保存触发的父级重载
         // 回填到来时，草稿不会误入「未保存修改」保护分支
-        descriptionSourceRef.current = { project, baseline: description };
+        descriptionSourceRef.current = { project, baseline: description, baselineEn: descriptionEn };
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -219,11 +237,14 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
       if (projectRef.current !== project) return;
       // description 为可选字段：空值（undefined/null/空串）一律视为失败阻断保存，
       // 不得以空值回填草稿覆盖既有简介（比照 PromptsPanel 跨项目错写防护的
-      // data 判空口径；后端空输出已走 {error} 分支，真值判断兼防契约漂移）
+      // data 判空口径；后端空输出已走 {error} 分支，真值判断兼防契约漂移）。
+      // description_en 缺键（契约漂移/旧后端）时沿用本地英文草稿，不以空值
+      // 覆盖既有英文简介；空串则是后端回包的落盘生效值（英文确为空），照用
       if (result.ok && result.description) {
+        const nextEn = result.description_en ?? descriptionEn;
         // 先落盘再改本地状态：保存失败（父级返回 false，已由父级 toast）时
         // 不得 setDescription，否则本地简介与服务器漂移且用户无从察觉。
-        const saved = await onSave({ description: result.description });
+        const saved = await onSave({ description: result.description, description_en: nextEn });
         if (saved) {
           // 保存往返的二次对账（code-review item 4a5d0a7466a5，比照
           // handleYamlSave 的二次对账 9214c24a5464）：上方首次对账只覆盖生成
@@ -233,9 +254,14 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
           // 视图与归属让给切项目后的 config 回填。
           if (projectRef.current !== project) return;
           setDescription(result.description);
+          setDescriptionEn(nextEn);
           // 已落盘内容即新基线（与 handleSave 同口径）：保存触发的父级重载
           // 回填到来时，草稿不会误入「未保存修改」保护分支
-          descriptionSourceRef.current = { project, baseline: result.description };
+          descriptionSourceRef.current = {
+            project,
+            baseline: result.description,
+            baselineEn: nextEn,
+          };
           // 生成成功与保存落盘是两个独立结果，分开提示
           message.success(intl.formatMessage({ id: 'settings.project.regenDone' }));
           message.success(intl.formatMessage({ id: 'settings.project.savedToConfig' }));
@@ -314,6 +340,7 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
       // 回填两处均已同步）消除回填窗口内的误报脏（切页签误弹丢弃确认），
       // 与 yaml 侧 yamlDraftRef/yamlLoadedContentRef 同口径
       description !== descriptionSourceRef.current.baseline ||
+      descriptionEn !== descriptionSourceRef.current.baselineEn ||
       yamlDraftRef.current !== yamlLoadedContentRef.current,
   );
 
@@ -558,6 +585,12 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
         <Text type="secondary">
           {intl.formatMessage({ id: 'settings.project.profileDesc' })}
         </Text>
+        {/* 中英双编辑区（project-description-bilingual）：展示侧按界面语言档选择
+            所填语言，另一语言留空时回退显示对方——回退提示只在「本语言空、对方
+            有值」时出现，两语言皆空不提示（面板占位符已表达） */}
+        <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>
+          {intl.formatMessage({ id: 'settings.project.profileTitleZh' })}
+        </Text>
         <TextArea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -568,19 +601,42 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
           // 生成成功落盘后 setDescription(result.description) 无条件覆盖草稿，
           // 在飞键入的内容不在提交载荷里，会被静默丢失。
           disabled={loading}
-          style={{ marginTop: 12, marginBottom: 16 }}
+          style={{ marginTop: 4 }}
         />
+        {!description.trim() && descriptionEn.trim() ? (
+          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>
+            {intl.formatMessage({ id: 'settings.project.profileZhMissing' })}
+          </Text>
+        ) : null}
+        <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>
+          {intl.formatMessage({ id: 'settings.project.profileTitleEn' })}
+        </Text>
+        <TextArea
+          value={descriptionEn}
+          onChange={(e) => setDescriptionEn(e.target.value)}
+          placeholder={intl.formatMessage({ id: 'settings.project.profilePlaceholderEn' })}
+          autoSize={{ minRows: 4, maxRows: 8 }}
+          disabled={loading}
+          style={{ marginTop: 4, marginBottom: 16 }}
+        />
+        {!descriptionEn.trim() && description.trim() ? (
+          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: -12, marginBottom: 16 }}>
+            {intl.formatMessage({ id: 'settings.project.profileEnMissing' })}
+          </Text>
+        ) : null}
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           {/* 比照「插入模板」口径（code-review item ebece58414b8）：简介草稿与已
               保存值不一致时，AI 生成会覆盖未保存的手工修改并直接落盘，先弹确认；
-              草稿与已保存一致时行为不变。判脏口径与 usePanelDirty 探针一致 */}
+              草稿与已保存一致时行为不变。判脏口径与 usePanelDirty 探针一致
+              （任一语言有未保存改动即脏） */}
           {/* 两入口互斥禁用（code-review item 74966bf8a784）：AI 生成与保存共用
               descWriteInFlight 同帧锁（44d1fc0fef6a），任一方向在飞期间另一按钮
               仍可点、点击会在 handleSave/handleRegenerate 入口被锁静默吞掉（无
               请求也无提示，用户无从区分「已提交」与「被忽略」）——比照 yaml 侧
               自动起草按钮 disabled={yamlLoading || yamlSaving} 口径互禁，被拦
               动作在视觉层即不可发起 */}
-          {description !== descriptionSourceRef.current.baseline ? (
+          {description !== descriptionSourceRef.current.baseline ||
+          descriptionEn !== descriptionSourceRef.current.baselineEn ? (
             <Popconfirm
               title={intl.formatMessage({ id: 'settings.project.regenConfirmTitle' })}
               description={intl.formatMessage({ id: 'settings.project.regenConfirmDesc' })}

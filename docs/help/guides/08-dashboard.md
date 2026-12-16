@@ -39,6 +39,10 @@ Fenix Web Dashboard（`http://localhost:8787`）是跨项目的可视化监控�
 
 项目页列出所有已注册项目，每张卡片展示 daemon 健康状态、SPEC 数、状态分布、任务进度、验证场景数与项目简介。项目级操作也集中在这里：启停 daemon（start/stop）、安装托管（install-hosting）、软删除（delete）、重新生成简介。
 
+#### 项目简介（中英双语）
+
+项目简介分中文（`project.description`）与英文（`project.description_en`）两键存放于项目 `.fenix/config.yaml`，**按界面语言自动切换显示**：中文界面显示中文简介、英文界面显示英文简介；所选语言未填写时回退显示另一种语言，两者皆空才显示「暂无简介」。概览页台账的关键词搜索同时匹配中英文简介。简介在设置页选定具体项目后的「项目」页签（project-profile）分「中文简介」「英文简介」两个编辑区维护，一次保存同时落盘两键；「AI 自动生成」一次产出中英双语并覆盖两键，仅中文有值而英文留空时英文界面回退中文。fenix-setup 初始化时自动生成双语简介。
+
 #### 托管态徽标与「安装托管」
 
 每张卡片的 daemon 状态徽标按托管态三态渲染（数据字段 `daemon` + `hosting`，来自 `/api/projects` 与 `/api/overview`）：
@@ -120,7 +124,7 @@ SPEC 的设计文档不在页面页签里，而是经**文档弹窗**查看，�
 
 ### 设置页（/settings）
 
-设置页承担配置管理职责。页签按作用域分两层：**用户级** 12 个页签：模型（llm）/ 模型分配（agents）/ 提示词（prompts）/ 并行（parallel）/ 预算（token）/ 验证（verify）/ 质量（quality）/ 审批（approval）/ 归档（misc，归档管理与「真相源」卡片）/ 系统（system）/ 自进化（self-evolution）/ 仲裁（arbiter，处置链配置并入本页签堆叠呈现）；选定具体项目后**追加** 3 个项目级页签：自省（self-review）/ 项目（project-profile）/ Hook（hook）。主要能力：分项目读写受管配置键（llm / agents.models / gates.approve_mode）；查看与编辑 verify.yaml 验证契约；查看/调整 token 预算与消耗；以及管理提示词：查看通用层 agents/ 提示词、编辑项目级附加提示词。「Hook」面板管理当前项目的全局 hooks（对所有 SPEC 生效），表单结构同 SPEC 详情页的 Hook 页签，并展示跨 SPEC 的最近执行记录。
+设置页承担配置管理职责。页签按作用域分两层：**用户级** 12 个页签：模型（llm）/ 模型分配（agents）/ 提示词（prompts）/ 并行（parallel）/ 预算（token）/ 验证（verify）/ 质量（quality）/ 审批（approval）/ 归档（misc，归档管理与「真相源」卡片）/ 系统（system）/ 自进化（self-evolution）/ 仲裁（arbiter，处置链配置并入本页签堆叠呈现）；选定具体项目后**追加** 3 个项目级页签：自省（self-review）/ 项目（project-profile）/ Hook（hook）。主要能力：分项目读写受管配置键（llm / agents.models / gates.approve_mode）；查看与编辑 verify.yaml 验证契约；维护中英双语项目简介（「项目」页签，按界面语言自动切换显示，见[项目简介（中英双语）](#项目简介中英双语)）；查看/调整 token 预算与消耗；以及管理提示词：查看通用层 agents/ 提示词、编辑项目级附加提示词。「Hook」面板管理当前项目的全局 hooks（对所有 SPEC 生效），表单结构同 SPEC 详情页的 Hook 页签，并展示跨 SPEC 的最近执行记录。
 
 「质量」页签（内部 key `quality`，位于「验证」之后）承载代码质量门与周期性审查/回归设置，为**两张卡片**（节标题「代码质量」/「回归测试」置于卡片外）+ 页签顶部的 ocr 环境探测提示。第一张「代码质量」卡：单个开关「收尾代码质量审查」（`verify.impl_code_review`），开启后由框架在该实现 merge-back 成功、tester 派发的同一时点自动启动收尾代码审查**异步并行车道**：审查与验证车道并行在飞，不占 agent turn、实现者无需等待，tester 判定 verified 时于 testing 出口 join 裁决；环境未安装 ocr 时自动按 unavailable 降级跳过（该开关只出现在「质量」页签）。「周期性代码审查」开关（`admin.code_review.enabled`）**并入同一张卡片**（项目页「代码审查」分面只保留结果展示与手动触发）：开启后与每日自省同周期派发 code-review agent 审查产品代码质量，问题入台账供「代码审查」分面消费。第二张「回归测试」卡：开关「周期性全量回归」（`admin.regression.enabled`）：开启后与每日自省同周期自动执行一次全量回归（需项目 `.fenix/verify.yaml` 配置 `regression` 段），结果落到 `.fenix/regression/last-run.json` 供「测试回归」分面展示；同一自然日防重，与 implementer 收尾的全量套件互斥（主机级锁）；手动触发（项目页「立即执行全量回归」）不受本开关约束。长耗时用例阈值来自 `verify.yaml` 的 `regression.long_test_threshold_seconds`（缺省 8 秒），属项目测试体系声明，在项目页「验证」面板的 `verify.yaml` 编辑入口中调整，本卡片不提供第二个写入路径。
 

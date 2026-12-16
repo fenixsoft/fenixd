@@ -24,13 +24,19 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import json
 import logging
+import re
 import threading
 import time
 import urllib.parse
 from pathlib import Path
 
 from core.dashboard import data as dashboard_data
+# project-description-bilingual：简介生成端点执行失败文案（HTTP 200 + {error}
+# 契约）经消息目录按请求 Accept-Language 展开——zh 值与改造前字面量逐字一致
+from core.i18n import t
+from core.dashboard.routes.route_i18n import _i18n_locale
 # 单文件数据源签名单点（code-review item c0c4df6ac475）：_overview_project_sig
 # 的单文件失效键改用 signature.file_sig 公开名（与原 summary._stat_sig 逐字
 # 等价，同为 (mtime_ns, size) / 不可 stat 返回 None），不再跨组消费下划线
@@ -107,6 +113,133 @@ def _release_describe_slot():
                 _DESCRIBE_INFLIGHT,
             )
         _DESCRIBE_INFLIGHT = max(0, _DESCRIBE_INFLIGHT - 1)
+
+
+# ── 项目简介双语生成（project-description-bilingual）────────────────────
+# 简介以中英两键落盘（project.description / project.description_en），展示侧按
+# 界面语言档选择。AI 生成端点一次 spawn 产出双语：prompt 要求只输出一个
+# JSON 对象 {"zh": "...", "en": "..."}；LLM 偶发带代码块围栏/前后缀说明文字，
+# 解析按「原文 → 去围栏 → 首尾花括号截取」三候选依次尝试；全部失败再按行
+# 标签（zh:/en:）解析；仍失败则整段当中文简介、英文留空（=沿用改造前纯文本
+# 输出形态，端点据此保留英文既有值），不因格式漂移把整次生成判失败。
+_DESCRIBE_ZH_KEYS = ("zh", "zh-cn", "zh_cn", "cn", "中文", "chinese")
+_DESCRIBE_EN_KEYS = ("en", "en-us", "en_us", "english", "英文")
+_DESCRIBE_LABEL_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?[*_`]*\s*([A-Za-z_-]+|中文|英文)\s*[*_`]*\s*[:：]\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _build_describe_prompt(project_name: str, proot: Path, content: str) -> str:
+    """拼双语简介指令 prompt（必须携带项目名与路径——README 主题重叠的项目
+    若无项目身份信息会生成彼此的简介）。"""
+    return f"""你是一个项目简介生成器。请为项目「{project_name}」（位于 {proot}）生成一句约100字的中文项目简介，并给出对应的英文简介（英文须是地道、自然的意译，而非逐字直译，长度与中文相当）。
+
+以下是该项目说明文件的内容：
+{content}
+
+要求：
+1. 生成的简介必须围绕项目「{project_name}」本身，是纯文本，不要包含任何标记语言
+2. 说明文件内容可能与同生态其他项目相似甚至过时：若它无法体现本项目的独特功能，
+   请查看项目目录中的实际文件（如 package.json 的 name/description、pyproject.toml、
+   主要源码结构）来确认项目定位，简介以项目实际功能为准
+3. 简介应该概括该项目的主要用途和特点，注意区分于同生态下的其他项目
+4. 中文简介长度控制在100字左右，英文简介与中文同义
+5. 只输出一个 JSON 对象，不要输出任何其他内容，也不要用代码块包裹，格式如下：
+{{"zh": "中文简介", "en": "English description"}}"""
+
+
+def _strip_code_fence(text: str) -> str:
+    """去掉 ```json … ``` 形态的代码块围栏（无围栏原样返回）。"""
+    stripped = text.strip()
+    if not stripped.startswith("```"):
+        return text
+    body = stripped[3:]
+    nl = body.find("\n")
+    if nl != -1:
+        body = body[nl + 1 :]
+    if body.rstrip().endswith("```"):
+        body = body.rstrip()[:-3]
+    return body.strip()
+
+
+def _desc_field(obj: dict, keys: tuple) -> str:
+    """从 JSON 对象按候选键取非空字符串简介（键大小写不敏感）。"""
+    lowered = {str(k).lower(): v for k, v in obj.items()}
+    for key in keys:
+        v = lowered.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
+def _parse_labeled_lines(text: str) -> tuple[str | None, str | None]:
+    """按行标签（``zh: …`` / ``en: …``，含中文标签与加粗包裹）解析双语简介。
+
+    返回 (zh, en)；任一语言无命中行为 None（调用方据此判定是否采用本形态）。
+    """
+    zh = en = None
+    for line in text.splitlines():
+        m = _DESCRIBE_LABEL_LINE_RE.match(line)
+        if not m:
+            continue
+        label = m.group(1).lower()
+        if label in _DESCRIBE_ZH_KEYS and zh is None:
+            zh = m.group(2).strip()
+        elif label in _DESCRIBE_EN_KEYS and en is None:
+            en = m.group(2).strip()
+    return zh, en
+
+
+def _parse_bilingual_description(stdout: str | None) -> tuple[str, str]:
+    """LLM 输出 → (中文简介, 英文简介)；两段皆空表示生成失败。
+
+    解析优先级见模块段注释。整段纯文本回退只落中文（英文留空），由端点决定
+    保留英文既有值。
+    """
+    text = (stdout or "").strip()
+    if not text:
+        return "", ""
+    candidates = [text]
+    unfenced = _strip_code_fence(text)
+    if unfenced != text:
+        candidates.append(unfenced)
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        candidates.append(text[start : end + 1])
+    for cand in candidates:
+        try:
+            # strict=False：放宽字符串内的裸换行等控制字符（LLM 偶发把多行简介
+            # 直接写进 JSON 字符串），合法 JSON 的解析结果不变
+            obj = json.loads(cand, strict=False)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            return _desc_field(obj, _DESCRIBE_ZH_KEYS), _desc_field(obj, _DESCRIBE_EN_KEYS)
+    zh, en = _parse_labeled_lines(text)
+    if zh is not None or en is not None:
+        return zh or "", en or ""
+    return text, ""
+
+
+def _truncate_description(value: str, project_name: str, field: str) -> str:
+    """落盘前按字节截断到 4KB（与输入侧 README 8KB/回退 4KB 截断同量级）。
+
+    CLI 异常输出（如误回显全文）无上限，原样写入会把 config.yaml 的简介撑到
+    任意大并随 read_effective_config 等读侧传播；超限经服务端日志留痕，按字节
+    截断后 errors="ignore" 解码——丢弃截断处的不完整多字节字符（replace 会以
+    3 字节 U+FFFD 顶替 1~2 字节残片，重编码反而超出上限）。
+    """
+    raw = value.encode("utf-8")
+    if len(raw) <= 4096:
+        return value
+    logger.warning(
+        "生成的简介超 4KB，落盘前截断（project=%s, field=%s, bytes=%d）",
+        project_name,
+        field,
+        len(raw),
+    )
+    return raw[:4096].decode("utf-8", errors="ignore")
 
 # ── /api/overview 结果缓存（add-alerts-archive-and-overview-cache 3.1）──────
 # D3「TTL 或 签名」双键取或：TTL 窗口内直接命中；超 TTL 但「项目集合 + 全部
@@ -697,12 +830,16 @@ class H2ProjectRoutesMixin:
     def _api_project_describe(self, query):
         """POST /api/project/describe?project=<name>
 
-        由后端调用 headless claude CLI 生成项目简介。
+        由后端调用 headless claude CLI 生成项目简介（project-description-bilingual：
+        一次 spawn 产出中英双语）。
         - 读项目根 README.md（≤8KB 截断，缺失时改读 package.json/pyproject.toml 前 4KB）
-        - 拼固定中文指令 prompt
+        - 拼双语指令 prompt（要求只输出 {"zh","en"} JSON 对象）
         - run_one_shot：claude -p <prompt>（argv 传输），cwd=项目根，timeout=120
-        - 成功经 write_config 落盘返回 {ok, description}
-        - 非零退出/超时/空输出返回 {error} 且不改 config
+        - 解析见 _parse_bilingual_description：JSON 三候选 → 行标签 → 整段当中文
+        - 成功经 write_config 落盘返回 {ok, description, description_en}（回包为
+          落盘后的生效值：生成缺某语言时该语言保留既有值，不静默清空）
+        - 非零退出/超时/空输出返回 {error} 且不改 config；执行失败文案经消息目录
+          按请求 Accept-Language 展开（无头回退 zh）
 
         错误契约（code-review item 1063825b9910）：本端点两种错误约定并存
         为有意设计——project 校验失败走 _error(400/404) 状态码；执行失败
@@ -749,14 +886,14 @@ class H2ProjectRoutesMixin:
         # 循环等待面，无死锁；释放逆序（先单项目锁后总量闸，见下方 finally）。
         # 先总量闸还使注定被拒的请求不再向 _DESCRIBE_LOCKS setdefault 新条目。
         if not _try_acquire_describe_slot():
-            self._json({"error": "当前简介生成排队拥挤，请稍后再试"})
+            self._json({"error": t("error.describe_busy", _i18n_locale(self))})
             return
         with _DESCRIBE_LOCKS_GUARD:
             describe_lock = _DESCRIBE_LOCKS.setdefault(project["name"], threading.Lock())
         if not describe_lock.acquire(blocking=False):
             # 同项目在途：归还刚占的总量名额再返回，保持 200+{error} 契约
             _release_describe_slot()
-            self._json({"error": "该项目简介正在生成中，请稍候再试"})
+            self._json({"error": t("error.describe_in_progress", _i18n_locale(self))})
             return
         try:
             proot = Path(project["path"])
@@ -811,25 +948,13 @@ class H2ProjectRoutesMixin:
                     type(e).__name__,
                     e,
                 )
-                self._json({"error": "读取项目说明文件失败"})
+                self._json({"error": t("error.describe_read_failed", _i18n_locale(self))})
                 return
 
-            # 拼固定中文指令 prompt（必须携带项目名与路径——README 主题重叠的
-            # 项目若无项目身份信息会生成彼此的简介）
+            # 拼双语指令 prompt（构造单源 _build_describe_prompt，必须携带项目名
+            # 与路径——README 主题重叠的项目若无项目身份信息会生成彼此的简介）
             # [fenix-ignore:c43d75c419ec] 本调用点不带 bypassPermissions（异于 knowledge.py/regression_routes 同族），写入类工具默认被拒，输出仅落 description 展示字段，注入面影响有限，维持现约。
-            prompt = f"""你是一个项目简介生成器。请为项目「{project["name"]}」（位于 {proot}）生成一句约100字的中文项目简介。
-
-以下是该项目说明文件的内容：
-{content}
-
-要求：
-1. 生成的简介必须围绕项目「{project["name"]}」本身，是纯文本，不要包含任何标记语言
-2. 说明文件内容可能与同生态其他项目相似甚至过时：若它无法体现本项目的独特功能，
-   请查看项目目录中的实际文件（如 package.json 的 name/description、pyproject.toml、
-   主要源码结构）来确认项目定位，简介以项目实际功能为准
-3. 简介应该概括该项目的主要用途和特点，注意区分于同生态下的其他项目
-4. 简介长度控制在100字左右
-5. 只输出简介文本，不要有其他内容"""
+            prompt = _build_describe_prompt(project["name"], proot, content)
 
             # 调用 headless claude CLI——经 harness one_shot 收编（add-harness-
             # adapter-layer 4.1）：argv 传 prompt（prompt_transport=ARGV，紧随
@@ -868,14 +993,13 @@ class H2ProjectRoutesMixin:
                     type(orig).__name__,
                     orig,
                 )
-                self._json({"error": "调用 claude CLI 失败"})
+                self._json({"error": t("error.describe_cli_failed", _i18n_locale(self))})
                 return
 
             # 检查返回结果
             if result.timed_out:
-                # 超时收割（one_shot 内已完成两段式进程组清场）；文案与原
-                # subprocess.TimeoutExpired 分支一致
-                self._json({"error": "生成超时"})
+                # 超时收割（one_shot 内已完成两段式进程组清场）
+                self._json({"error": t("error.describe_timeout", _i18n_locale(self))})
                 return
             if result.returncode != 0:
                 logger.warning(
@@ -883,32 +1007,33 @@ class H2ProjectRoutesMixin:
                     project["name"],
                     result.returncode,
                 )
-                self._json({"error": "调用 claude CLI 失败"})
+                self._json({"error": t("error.describe_cli_failed", _i18n_locale(self))})
                 return
 
-            description = result.stdout.strip()
-            if not description:
-                self._json({"error": "生成的简介为空"})
+            description, description_en = _parse_bilingual_description(result.stdout)
+            if not description and not description_en:
+                self._json({"error": t("error.describe_empty", _i18n_locale(self))})
                 return
 
-            # 落盘前长度截断（code-review item 654753a47272）：CLI 异常输出（如
-            # 误回显全文）无上限，原样写入会把 config.yaml 的 description 撑到
-            # 任意大并随 read_effective_config 等读侧传播。与输入侧同量级截
-            # 4KB：按字节截断后 errors="replace" 解码，写法与上方 README
-            # f.read(8192)/回退 f.read(4096) 的字节截断同款；超限经服务端日志留痕。
-            raw_desc = description.encode("utf-8")
-            if len(raw_desc) > 4096:
-                logger.warning(
-                    "生成的简介超 4KB，落盘前截断（project=%s, bytes=%d）",
-                    project["name"],
-                    len(raw_desc),
-                )
-                description = raw_desc[:4096].decode("utf-8", errors="replace")
+            # 落盘前长度截断（code-review item 654753a47272；两种语言各自独立
+            # 截断，口径与说明见 _truncate_description）
+            description = _truncate_description(description, project["name"], "description")
+            description_en = _truncate_description(description_en, project["name"], "description_en")
 
-            # 写入配置
-            write_result = dashboard_data.write_config(
-                proot, {"description": description}, scope="project"
-            )
+            # 生成缺某语言（LLM 只回了中文的纯文本回退形态）时该语言保留既有值
+            # ——宁保留旧值不静默清空；回包携落盘后的生效值，前端据此回填草稿
+            # 并以同值二次保存（幂等）。读侧异常视图 description* 恒为空串。
+            existing = dashboard_data.read_effective_config(proot)
+            final_zh = description or str(existing.get("description") or "")
+            final_en = description_en or str(existing.get("description_en") or "")
+            patch = {}
+            if description:
+                patch["description"] = description
+            if description_en:
+                patch["description_en"] = description_en
+
+            # 写入配置（patch 只携非空语言键：既有值的语言不被触碰）
+            write_result = dashboard_data.write_config(proot, patch, scope="project")
             if not write_result["ok"]:
                 # 不外泄裸异常文本：write_result['error'] 可能内嵌 OSError/
                 # YAMLError 原文（含服务端绝对路径/errno 细节），与同文件其余
@@ -918,10 +1043,10 @@ class H2ProjectRoutesMixin:
                     project["name"],
                     write_result.get("error", "未知错误"),
                 )
-                self._json({"error": "配置写入失败（详见服务端日志）"})
+                self._json({"error": t("error.describe_write_failed", _i18n_locale(self))})
                 return
 
-            self._json({"ok": True, "description": description})
+            self._json({"ok": True, "description": final_zh, "description_en": final_en})
         finally:
             # 逆序释放（先单项目锁后总量闸），与获取顺序镜像
             describe_lock.release()

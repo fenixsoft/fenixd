@@ -27,7 +27,10 @@ export interface ProjectSummary {
   active_runs: number;
   scenario_count: number;
   updated: number;
+  /** 中文简介（project.description）；英文简介见 description_en，展示侧按界面
+   *  语言档选择（utils/projectDescription.ts pickProjectDescription） */
   description?: string;
+  description_en?: string;
   exists?: boolean;
   discovered?: boolean;
   error?: string;
@@ -2743,6 +2746,8 @@ export interface ConfigData {
   error?: string;
   project?: string;
   description?: string;
+  /** 英文简介（project.description_en，设置页项目简介面板编辑） */
+  description_en?: string;
   saved?: boolean;
   path?: string;
   /** sync-from-user action=clear 返回：实际删除的项目级键（{section: {key: 原值}}）；
@@ -2767,10 +2772,19 @@ export async function saveConfig(
   });
 }
 
-export async function regenerateProjectDescription(project: string): Promise<{ ok: boolean; description?: string; error?: string }> {
+/** AI 重新生成项目简介回包：description / description_en 为落盘后的生效值
+ *  （生成缺某语言时该语言保留既有值），面板据此回填草稿并以同值二次保存。 */
+export interface RegenerateDescriptionResult {
+  ok: boolean;
+  description?: string;
+  description_en?: string;
+  error?: string;
+}
+
+export async function regenerateProjectDescription(project: string): Promise<RegenerateDescriptionResult> {
   // per-call 超时（code-review item c9e2a7e67173）：后端同步跑 headless
   // claude，预算单源在 SERVER_BUDGET_SECONDS 对照表（服务端调参只改表）。
-  return request<{ ok: boolean; description?: string; error?: string }>(
+  return request<RegenerateDescriptionResult>(
     `/api/project/describe?project=${encodeURIComponent(project)}`,
     { method: 'POST' },
     { timeoutMs: PROJECT_DESCRIBE_TIMEOUT_MS },

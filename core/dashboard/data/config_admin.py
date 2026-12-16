@@ -1166,6 +1166,9 @@ def _default_echo_view(scope: str) -> dict:
         # project.description 提取填充（非 str/缺失 → ""），缺省置空串保证
         # resolve_config 异常早退路径返回形状与正常路径一致
         "description": "",
+        # project-description-bilingual：英文简介顶层回显键，口径同 description
+        # （project.description_en 提取；非 str/缺失 → ""）
+        "description_en": "",
         "sources": _managed_key_sources({}),
         "error": None,
     }
@@ -1382,7 +1385,7 @@ def read_effective_config(project_root) -> dict:
     返回: {"llm": {...}, "agents": {"models": {...}, "max_concurrent": int},
             "gates": {"approve_mode": ...}, "scope": "project", "path": str,
             "raw_exists": bool, "sources": {...}, "error": str|null,
-            "description": str}
+            "description": str, "description_en": str}
     path 为项目级配置解析路径（<project_root>/.fenix/config.yaml，与
     read_config 同口径——设置页缺失提示消费，前端不二次推导）；
     sources[key] = "project" 当该键在项目级文件显式定义，否则 "user"（继承用户级或默认）。
@@ -1561,12 +1564,19 @@ def read_effective_config(project_root) -> dict:
     except Exception:  # noqa: BLE001 — 回显故障不阻断配置读（保留缺省 windows）
         result["iv"] = {"flavor": "windows"}
 
-    # 提取 project.description → 顶层 description（非 str 或缺失 → ""）
+    # 提取 project.description / project.description_en → 顶层同名回显键
+    # （非 str 或缺失 → ""）。两键独立提取：仅配置其中一种语言时另一语言回显
+    # 空串，展示侧按语言回退另一语言（不在此处做回退——回显须反映落盘真值，
+    # 设置页编辑区据此区分「未填写」与「已填写」）
     project_eff = effective.get("project")
     if isinstance(project_eff, dict) and isinstance(project_eff.get("description"), str):
         result["description"] = project_eff["description"]
     else:
         result["description"] = ""
+    if isinstance(project_eff, dict) and isinstance(project_eff.get("description_en"), str):
+        result["description_en"] = project_eff["description_en"]
+    else:
+        result["description_en"] = ""
 
     # code-review item a8ffe3b6a8ae：仅解析成功（error 为 None）才写缓存；
     # 项目文件读取/解析失败的错误视图不缓存（错误视图每次现读现返回，
@@ -1982,6 +1992,13 @@ def _deep_merge_managed(raw_config: dict, patch: dict) -> dict:
         if not isinstance(merged.get("project"), dict):
             merged["project"] = {}
         merged["project"]["description"] = patch["description"]
+    # description_en 分支（project-description-bilingual）：英文简介与 description
+    # 同口径独立写入 merged["project"]["description_en"]——两键互不联动，patch 只
+    # 携带其一时不触碰另一键
+    if "description_en" in patch and isinstance(patch["description_en"], str):
+        if not isinstance(merged.get("project"), dict):
+            merged["project"] = {}
+        merged["project"]["description_en"] = patch["description_en"]
     # add-spec-hooks：hooks 段整体替换（patch 中存在即替换，不存在则保留原段）
     if "hooks" in patch:
         merged["hooks"] = copy.deepcopy(patch["hooks"])
@@ -2823,6 +2840,14 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
         and not isinstance(config_patch["description"], str)
     ):
         return fail(f"description must be a string: {config_patch['description']!r}")
+    # description_en 前置校验（project-description-bilingual）：与 description 同
+    # 口径（None 视为未提交放行，其余非 str 直接拒绝）
+    if (
+        "description_en" in config_patch
+        and config_patch["description_en"] is not None
+        and not isinstance(config_patch["description_en"], str)
+    ):
+        return fail(f"description_en must be a string: {config_patch['description_en']!r}")
 
     # add-knowledge-atlas：knowledge.enabled 前置校验（布尔；非法直接拒绝 400，
     # 不静默落盘——合并分支对非 bool 是「跳过」语义，缺此校验会退回 ok:true

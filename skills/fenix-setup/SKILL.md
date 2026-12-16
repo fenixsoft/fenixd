@@ -73,9 +73,9 @@ fi
 
 ### 5. 生成项目简介
 
-读取项目根目录的 `README.md`（缺失或信息不足时查看 `package.json`、`pyproject.toml` 等清单文件与目录结构），生成一句约 100 字的中文项目简介，写入 `.fenix/config.yaml` 的 `project.description` 字段。
+读取项目根目录的 `README.md`（缺失或信息不足时查看 `package.json`、`pyproject.toml` 等清单文件与目录结构），生成一句约 100 字的中文项目简介及对应的英文简介，分别写入 `.fenix/config.yaml` 的 `project.description`（中文）与 `project.description_en`（英文）字段。Dashboard 按界面语言自动切换显示两种语言；英文须是地道、自然的意译而非逐字直译，长度与中文相当。
 
-> **兜底规则**：信息不足（空仓库、无可推断文件、无法判断项目性质）或写入出错时，写入默认文案「由 Fenix 框架管理的项目，暂无自动生成的简介。」；此步骤的任何失败 MUST NOT 阻塞后续步骤。
+> **兜底规则**：信息不足（空仓库、无可推断文件、无法判断项目性质）或写入出错时，中文写入默认文案「由 Fenix 框架管理的项目，暂无自动生成的简介。」、英文写入「A project managed by the Fenix framework; no auto-generated description yet.」；此步骤的任何失败 MUST NOT 阻塞后续步骤。
 
 ```bash
 # 读取 README.md（优先），缺失时读 package.json/pyproject.toml，再缺失则读目录结构
@@ -90,8 +90,9 @@ else
     README_CONTENT=$(ls -1 | head -20)
 fi
 
-# 使用 Claude CLI 生成简介（失败时写默认文案）
-PROMPT="你是一个项目简介生成器。请根据以下项目信息生成一句约100字的中文项目简介。
+# 使用 Claude CLI 生成中英双语简介（失败时写默认文案）。本块在任意 harness 会话下
+# （含 DSH）都可省略——由执行 agent 自拟中英文案写入即可，不引入新的脚本依赖。
+PROMPT="你是一个项目简介生成器。请根据以下项目信息生成一句约100字的中文项目简介，并给出对应的英文简介（英文须是地道、自然的意译，而非逐字直译，长度与中文相当）。
 
 项目信息：
 ${README_CONTENT}
@@ -99,34 +100,81 @@ ${README_CONTENT}
 要求：
 1. 生成的简介应该是纯文本，不要包含任何标记语言
 2. 简介应该概括项目的主要用途和特点
-3. 简介长度控制在100字左右
-4. 只输出简介文本，不要有其他内容"
+3. 中文简介长度控制在100字左右，英文简介与中文同义
+4. 只输出一个 JSON 对象，不要用代码块包裹，不要输出其他内容，格式：{\"zh\": \"中文简介\", \"en\": \"English description\"}"
 
-DESCRIPTION=$(claude -p "${PROMPT}" 2>/dev/null | head -c 500)
-if [ -z "${DESCRIPTION}" ]; then
-    DESCRIPTION="由 Fenix 框架管理的项目，暂无自动生成的简介。"
+# 解析 JSON（容忍代码块围栏/前后缀文字；解析失败时整段当中文、英文留空），
+# 以 TAB 分隔输出「中文<TAB>英文」两列；两列皆空时沿用默认文案
+DESCRIPTION_JSON=$(claude -p "${PROMPT}" 2>/dev/null | head -c 4000)
+DESCRIPTION_ZH="由 Fenix 框架管理的项目，暂无自动生成的简介。"
+DESCRIPTION_EN="A project managed by the Fenix framework; no auto-generated description yet."
+PARSED=$(printf '%s' "${DESCRIPTION_JSON}" | python3 -c "
+import json, sys
+text = sys.stdin.read().strip()
+def pick(obj, keys):
+    lowered = {str(k).lower(): v for k, v in obj.items()}
+    for k in keys:
+        v = lowered.get(k)
+        if isinstance(v, str) and v.strip():
+            return ' '.join(v.split())
+    return ''
+cands = [text]
+if text.startswith('\`\`\`'):
+    body = text[3:]
+    nl = body.find('\n')
+    if nl != -1:
+        body = body[nl + 1:]
+    if body.rstrip().endswith('\`\`\`'):
+        body = body.rstrip()[:-3]
+    cands.append(body.strip())
+s, e = text.find('{'), text.rfind('}')
+if 0 <= s < e:
+    cands.append(text[s:e + 1])
+for c in cands:
+    try:
+        obj = json.loads(c, strict=False)
+    except ValueError:
+        continue
+    if isinstance(obj, dict):
+        print(pick(obj, ('zh', 'zh-cn', 'zh_cn', 'cn')) + '\t' + pick(obj, ('en', 'en-us', 'en_us', 'english')))
+        break
+" 2>/dev/null)
+if [ -n "${PARSED}" ]; then
+    PARSED_ZH=$(printf '%s' "${PARSED}" | cut -f1)
+    PARSED_EN=$(printf '%s' "${PARSED}" | cut -f2)
+    if [ -n "${PARSED_ZH}" ]; then
+        DESCRIPTION_ZH="${PARSED_ZH}"
+        # 英文缺失时留空：不写 description_en 键，Dashboard 英文界面回退显示中文简介
+        # （不以「暂无自动生成的简介」默认文案冒充英文简介）
+        DESCRIPTION_EN="${PARSED_EN}"
+    fi
 fi
 
 # 写入配置文件（存在则合并，不存在则跳过——config 由步骤 2 的 fenix-init 渲染）
+# 英文为空时不写 description_en 键；文案经 argv 传入（不走 ''' 内嵌，文案含引号/
+# 反斜杠也安全）
 if [ -f ".fenix/config.yaml" ]; then
-    python3 -c "
-import yaml, sys
+    python3 - "${DESCRIPTION_ZH}" "${DESCRIPTION_EN}" <<'PYEOF' 2>/dev/null
+import sys, yaml
+zh, en = sys.argv[1], sys.argv[2]
 try:
-    with open('.fenix/config.yaml', 'r') as f:
+    with open('.fenix/config.yaml', 'r', encoding='utf-8') as f:
         config = yaml.safe_load(f) or {}
     if not isinstance(config, dict):
         config = {}
     if 'project' not in config or not isinstance(config.get('project'), dict):
         config.setdefault('project', {})
-    config['project']['description'] = '''${DESCRIPTION}'''
-    with open('.fenix/config.yaml', 'w') as f:
+    config['project']['description'] = zh
+    if en:
+        config['project']['description_en'] = en
+    with open('.fenix/config.yaml', 'w', encoding='utf-8') as f:
         yaml.dump(config, f, allow_unicode=True, default_flow_style=False, sort_keys=False)
 except Exception:
     # 写入失败不阻塞
     pass
-" 2>/dev/null
+PYEOF
 fi
-echo "项目简介已生成"
+echo "项目简介已生成（中英双语）"
 ```
 
 ### 5b. 探测并填写构建产物路径

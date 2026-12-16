@@ -919,6 +919,54 @@ class TestDashboardDescriptionConfig(unittest.TestCase):
         # 验证 description 为空字符串
         self.assertEqual(result["description"], "")
 
+    # ── 英文简介 description_en（project-description-bilingual）──────────
+
+    def test_deep_merge_managed_description_en_writes_to_project(self):
+        """_deep_merge_managed 的 description_en 分支：写入 project.description_en，不触碰 description"""
+        from core.dashboard.data import _deep_merge_managed
+
+        raw_config = {"project": {"name": "test", "description": "既有中文"}}
+        result = _deep_merge_managed(raw_config, {"description_en": "English desc"})
+        self.assertEqual(result["project"]["description_en"], "English desc")
+        # 只携英文时中文键不被触碰
+        self.assertEqual(result["project"]["description"], "既有中文")
+        # 非 str 忽略
+        result = _deep_merge_managed({"project": {"name": "test"}}, {"description_en": 123})
+        self.assertNotIn("description_en", result.get("project", {}))
+
+    def test_write_config_description_en_roundtrip_and_validation(self):
+        """write_config：description_en 落盘 project.description_en；非 str 非 None 拒绝（D7）"""
+        from core.dashboard.data import write_config, read_effective_config
+
+        write_config(self.config_dir.parent, {"project": {"name": "test", "type": "web"}})
+        result = write_config(self.config_dir.parent, {"description": "中文", "description_en": "English"})
+        self.assertTrue(result["ok"])
+        with open(self.config_path, "r", encoding="utf-8") as f:
+            import yaml
+            config = yaml.safe_load(f)
+        self.assertEqual(config["project"]["description"], "中文")
+        self.assertEqual(config["project"]["description_en"], "English")
+        # read_effective_config 回显两键
+        view = read_effective_config(self.config_dir.parent)
+        self.assertEqual((view["description"], view["description_en"]), ("中文", "English"))
+        # 非法值拒绝且不落盘
+        bad = write_config(self.config_dir.parent, {"description_en": ["not", "str"]})
+        self.assertFalse(bad["ok"])
+        self.assertIn("description_en must be a string", bad["error"])
+        view = read_effective_config(self.config_dir.parent)
+        self.assertEqual(view["description_en"], "English")
+
+    def test_read_effective_config_missing_description_en_returns_empty(self):
+        """read_effective_config 缺失 description_en 时回显空串（不回退中文值：回显须反映落盘真值）"""
+        from core.dashboard.data import read_effective_config
+
+        import yaml
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            yaml.dump({"project": {"name": "test", "description": "只有中文"}}, f, allow_unicode=True)
+        result = read_effective_config(self.config_dir.parent)
+        self.assertEqual(result["description"], "只有中文")
+        self.assertEqual(result["description_en"], "")
+
     def test_read_effective_config_planner_max_concurrent_echo(self):
         """read_effective_config 有效视图回显 verify.planner_max_concurrent（与写路径对称）"""
         from core.dashboard.data import read_effective_config
@@ -993,9 +1041,9 @@ class TestDashboardDescriptionConfig(unittest.TestCase):
         with open(state_path, "w", encoding="utf-8") as f:
             f.write("# Fenix Project State\n\n## Specs\n\n### test-spec\n- status: ready\n- priority: 1\n- created: 2026-01-01T00:00:00+00:00\n- updated: 2026-01-01T00:00:00+00:00\n- error: null\n- depends_on: null\n")
 
-        # 写入配置
+        # 写入配置（中英双语简介）
         config = {
-            "project": {"name": "test-project", "type": "web", "description": "测试项目简介"},
+            "project": {"name": "test-project", "type": "web", "description": "测试项目简介", "description_en": "Test project description"},
             "schedule": {"poll_interval_minutes": 30, "daily_report_time": "09:00"},
             "agents": {"max_concurrent": 2, "max_retries": 3, "max_turns": 50, "daily_run_limit": 50, "run_timeout_seconds": 1800},
             "worktree": {"base_dir": ".claude/worktrees", "implement_branch_prefix": "fenix", "verify_branch_prefix": "fenix/verify"},
@@ -1010,9 +1058,10 @@ class TestDashboardDescriptionConfig(unittest.TestCase):
 
         result = project_summary("test-project", self.tmpdir)
 
-        # 验证 description 字段存在且正确
+        # 验证 description 字段存在且正确（英文键原样下发，语言选择在展示侧）
         self.assertIn("description", result)
         self.assertEqual(result["description"], "测试项目简介")
+        self.assertEqual(result["description_en"], "Test project description")
 
 
 class TestRunResultScenariosFastTrack(unittest.TestCase):

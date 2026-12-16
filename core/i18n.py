@@ -218,6 +218,37 @@ CATALOG: dict[str, dict[str, str]] = {
         "zh": "删除失败（详见服务端日志）",
         "en": "Delete failed (see server logs)",
     },
+    # ── 项目简介 AI 生成端点（project_routes._api_project_describe）执行失败文案 ──
+    # 该端点「执行失败走 HTTP 200 + {error}」契约（4xx 会被前端 request 层抛
+    # 异常），错误文案由端点按 Accept-Language 经 t() 展开后放入 error 字段。
+    "error.describe_busy": {
+        "zh": "当前简介生成排队拥挤，请稍后再试",
+        "en": "Description generation is busy; please retry later",
+    },
+    "error.describe_in_progress": {
+        "zh": "该项目简介正在生成中，请稍候再试",
+        "en": "A description for this project is already being generated; please wait",
+    },
+    "error.describe_read_failed": {
+        "zh": "读取项目说明文件失败",
+        "en": "Failed to read the project description files",
+    },
+    "error.describe_cli_failed": {
+        "zh": "调用 claude CLI 失败",
+        "en": "Failed to call the claude CLI",
+    },
+    "error.describe_timeout": {
+        "zh": "生成超时",
+        "en": "Generation timed out",
+    },
+    "error.describe_empty": {
+        "zh": "生成的简介为空",
+        "en": "The generated description is empty",
+    },
+    "error.describe_write_failed": {
+        "zh": "配置写入失败（详见服务端日志）",
+        "en": "Failed to write the config (see server logs)",
+    },
     # ── 后端下发展示标签（label.*：command_center 数据层分区名，前端直渲染）──
     # zh 与 core/dashboard/data/command_center.py ZONE_*/OTHER_ZONE 常量逐字
     # 一致（zh 用户零感知）；路由层按请求 Accept-Language 经 t() 映射改写

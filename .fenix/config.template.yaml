@@ -11,7 +11,8 @@ project:
   name: "{{PROJECT_NAME}}"           # Project name (used in reports)
   type: "{{PROJECT_TYPE}}"           # web | cli | library | api
   root: "."                       # Project root relative to .fenix/
-  # description: ""              # 项目简介，由 fenix-setup 自动生成，可在 Dashboard 修改
+  # description: ""              # 中文简介，由 fenix-setup 自动生成，可在 Dashboard 修改
+  # description_en: ""           # 英文简介（project-description-bilingual），Dashboard 按界面语言自动切换显示
 
 # ---- Scheduling ----
 schedule:

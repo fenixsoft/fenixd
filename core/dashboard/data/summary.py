@@ -211,9 +211,12 @@ def project_summary(name: str, path: str, specs=None) -> dict:
         if r["status"] in ("running", "empty"):
             active_by_type[r["agent_type"]] = active_by_type.get(r["agent_type"], 0) + 1
 
-    # 获取项目描述
+    # 获取项目描述（中英两键独立下发，project-description-bilingual：摘要索引
+    # 缓存跨客户端共享，语言选择在展示侧按界面语言档做——后端不按请求
+    # Accept-Language 改写，避免同缓存对不同客户端串语言）
     effective_config = _facade.read_effective_config(proot)
     description = effective_config.get("description", "")
+    description_en = effective_config.get("description_en", "")
 
     # STATE.md mtime 单次容错读：先 exists 再 stat 的两次系统调用之间存在
     # TOCTOU 竞态（文件在间隙被删除——项目被移除/STATE.md 被迁移——则 stat
@@ -245,6 +248,7 @@ def project_summary(name: str, path: str, specs=None) -> dict:
         "scenario_count": sum(_cached_scenario_count(proot, s) for s in specs),
         "updated": state_st.st_mtime if state_st else 0,
         "description": description,
+        "description_en": description_en,
     }
 
 

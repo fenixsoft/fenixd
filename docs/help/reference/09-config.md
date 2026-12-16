@@ -31,7 +31,8 @@
 | name | — | 字符串 | 重启 |
 | type | — | web/cli/library/api | 重启 |
 | root | `.` | 项目根相对 .fenix/ | 重启 |
-| description | 空 | 文本 | 热更新 |
+| description | 空 | 文本（中文简介） | 热更新 |
+| description_en | 空 | 文本（英文简介；为空时英文界面回退显示 description） | 热更新 |
 
 ### schedule
 

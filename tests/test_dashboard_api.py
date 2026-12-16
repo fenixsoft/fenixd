@@ -1320,6 +1320,166 @@ class TestProjectDescribeAPI:
         assert sig["kind"] == "signal"
 
 
+# ── 项目简介双语（project-description-bilingual）────────────────────────
+class TestProjectDescribeBilingual:
+    """/api/project/describe 一次 spawn 产出中英双语（project-description-bilingual）。
+
+    契约：prompt 要求只输出 {"zh","en"} JSON；解析三候选（原文/去围栏/首尾花括号）
+    → 行标签回退 → 整段当中文；生成缺某语言时该语言保留既有值；回包携落盘后的
+    生效值 {ok, description, description_en}；执行失败文案按 Accept-Language 展开。
+    """
+
+    @staticmethod
+    def _post(srv, path: str, headers: dict | None = None):
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+        try:
+            conn.request("POST", path, headers=headers or {})
+            resp = conn.getresponse()
+            return resp.status, json.loads(resp.read())
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _read_config(proot):
+        with open(proot / ".fenix" / "config.yaml", "r", encoding="utf-8") as f:
+            return yaml.safe_load(f)
+
+    @pytest.mark.parametrize(
+        "stdout,expected",
+        [
+            ('{"zh": "中文简介", "en": "English desc"}', ("中文简介", "English desc")),
+            ('```json\n{"zh": "围栏中文", "en": "fenced"}\n```', ("围栏中文", "fenced")),
+            ('结果如下：{"zh": "带前后缀", "en": "wrapped"} 以上。', ("带前后缀", "wrapped")),
+            ('{"zh": "多行\n中文", "en": "multi\nline"}', ("多行\n中文", "multi\nline")),
+            ('{"zh": "  裁剪  ", "en": " trimmed "}', ("裁剪", "trimmed")),
+            ('{"zh": "只有中文"}', ("只有中文", "")),
+            ('{"en": "only english"}', ("", "only english")),
+            ('{"zh": "", "en": ""}', ("", "")),
+            ('{"zh": 123, "en": [1]}', ("", "")),
+            ('zh: 标签中文\nen: labeled english', ("标签中文", "labeled english")),
+            ('**中文**：加粗标签\n**English**: bold', ("加粗标签", "bold")),
+            ("plain 中文一句", ("plain 中文一句", "")),
+            ("", ("", "")),
+            ("   \n  ", ("", "")),
+            ("not json {broken", ("not json {broken", "")),
+        ],
+    )
+    def test_parse_bilingual_description(self, stdout, expected):
+        from core.dashboard.routes.project_routes import _parse_bilingual_description
+
+        assert _parse_bilingual_description(stdout) == expected
+
+    def test_prompt_requests_bilingual_json_with_project_identity(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        (proot / "README.md").write_text("# 测试项目", encoding="utf-8")
+        captured = {}
+
+        def fake_one_shot(adapter, request, **kwargs):
+            captured["prompt"] = request.prompt
+            return OneShotResult(returncode=0, stdout='{"zh": "中", "en": "En"}', stderr="")
+
+        monkeypatch.setattr("core.dashboard.routes.project_routes.run_one_shot", fake_one_shot)
+        status, body = srv.post("/api/project/describe?project=proj-a")
+        assert status == 200 and body["ok"] is True
+        prompt = captured["prompt"]
+        assert "proj-a" in prompt and str(proot) in prompt
+        # 双语 JSON 输出要求（zh/en 两键）与英文意译要求进入 prompt
+        assert '"zh"' in prompt and '"en"' in prompt and "JSON" in prompt
+        assert "英文" in prompt and "意译" in prompt
+
+    def test_json_output_writes_both_languages(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        (proot / "README.md").write_text("# 测试项目", encoding="utf-8")
+        monkeypatch.setattr(
+            "core.dashboard.routes.project_routes.run_one_shot",
+            lambda *a, **k: OneShotResult(
+                returncode=0, stdout='{"zh": "中文简介A", "en": "English A"}', stderr=""
+            ),
+        )
+        status, body = srv.post("/api/project/describe?project=proj-a")
+        assert status == 200 and body["ok"] is True
+        assert body["description"] == "中文简介A"
+        assert body["description_en"] == "English A"
+        project = self._read_config(proot)["project"]
+        assert project["description"] == "中文简介A"
+        assert project["description_en"] == "English A"
+
+    def test_zh_only_output_keeps_existing_en(self, server_fx, monkeypatch):
+        """生成只给中文（含纯文本回退形态）时英文既有值 MUST 保留，不被静默清空。"""
+        proot, srv = server_fx
+        (proot / "README.md").write_text("# 测试项目", encoding="utf-8")
+        dash_data.write_config(
+            proot, {"description": "旧中文", "description_en": "Old English"}, scope="project"
+        )
+        for stdout, expected_zh in (
+            ('{"zh": "新中文"}', "新中文"),
+            ("新中文（纯文本形态）", "新中文（纯文本形态）"),
+        ):
+            monkeypatch.setattr(
+                "core.dashboard.routes.project_routes.run_one_shot",
+                lambda *a, _s=stdout, **k: OneShotResult(returncode=0, stdout=_s, stderr=""),
+            )
+            status, body = srv.post("/api/project/describe?project=proj-a")
+            assert status == 200 and body["ok"] is True
+            assert body["description"] == expected_zh
+            # 回包携落盘后的生效值：英文既有值原样带回，前端二次保存幂等
+            assert body["description_en"] == "Old English"
+            project = self._read_config(proot)["project"]
+            assert project["description"] == expected_zh
+            assert project["description_en"] == "Old English"
+
+    def test_overlong_output_truncated_per_language(self, server_fx, monkeypatch):
+        proot, srv = server_fx
+        (proot / "README.md").write_text("# 测试项目", encoding="utf-8")
+        zh = "中" * 5000  # 15000 bytes
+        en = "e" * 5000  # 5000 bytes
+        monkeypatch.setattr(
+            "core.dashboard.routes.project_routes.run_one_shot",
+            lambda *a, **k: OneShotResult(
+                returncode=0, stdout=json.dumps({"zh": zh, "en": en}), stderr=""
+            ),
+        )
+        status, body = srv.post("/api/project/describe?project=proj-a")
+        assert status == 200 and body["ok"] is True
+        assert len(body["description"].encode("utf-8")) <= 4096
+        assert len(body["description_en"].encode("utf-8")) <= 4096
+        assert body["description_en"] == "e" * 4096
+
+    def test_error_messages_follow_accept_language(self, server_fx, monkeypatch):
+        """执行失败文案（HTTP 200 + {error}）按 Accept-Language 展开；无头回退 zh。"""
+        proot, srv = server_fx
+        (proot / "README.md").write_text("# 测试项目", encoding="utf-8")
+        monkeypatch.setattr(
+            "core.dashboard.routes.project_routes.run_one_shot",
+            lambda *a, **k: OneShotResult(returncode=None, stdout="", stderr="", timed_out=True),
+        )
+        status, body = self._post(srv, "/api/project/describe?project=proj-a", {"Accept-Language": "en-US"})
+        assert status == 200 and body["error"] == "Generation timed out"
+        status, body = self._post(srv, "/api/project/describe?project=proj-a", {"Accept-Language": "zh-CN"})
+        assert status == 200 and body["error"] == "生成超时"
+        status, body = srv.post("/api/project/describe?project=proj-a")
+        assert status == 200 and body["error"] == "生成超时"
+        assert "description" not in self._read_config(proot).get("project", {})
+
+    def test_summary_and_config_carry_description_en(self, server_fx):
+        """/api/projects 摘要与 /api/config 回显均携带 description_en（原样下发两键）。"""
+        proot, srv = server_fx
+        dash_data.write_config(
+            proot, {"description": "中文简介", "description_en": "English desc"}, scope="project"
+        )
+        status, body = srv.get("/api/projects")
+        assert status == 200
+        row = next(p for p in body["projects"] if p["name"] == "proj-a")
+        assert row["description"] == "中文简介"
+        assert row["description_en"] == "English desc"
+        status, cfg = srv.get("/api/config?project=proj-a")
+        assert status == 200
+        assert cfg["description"] == "中文简介"
+        assert cfg["description_en"] == "English desc"
+
+
 # ── SPEC 人工晋升（add-draft-promotion-gate D4/D5） ──────────────────
 class TestSpecPromoteAPI:
     """POST /api/spec-promote：drafted → ready 人工晋升。"""

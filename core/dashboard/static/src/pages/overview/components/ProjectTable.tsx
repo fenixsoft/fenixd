@@ -22,6 +22,8 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { ProjectSummary } from '@/services/dashboard';
 import { deleteProject, installHosting, startProject, statusMeta, stopProject } from '@/services/dashboard';
+// 简介按界面语言档选择（project-description-bilingual：摘要双语原样下发，展示侧选档）
+import { pickProjectDescription, projectDescriptionSearchText } from '@/utils/projectDescription';
 // 百分比帮助函数单源（code-review item d7d303f389f6）：收敛到 @/utils/percent
 import { pct } from '@/utils/percent';
 // 跨页 Bento 色值单源（theme.ts；item b4f39b38d814 上收，与 detail/list 两页共用）
@@ -174,9 +176,9 @@ function ProjectCell({ p, pending, mobile }: { p: ProjectSummary; pending?: bool
             ? { fontSize: 12, color: OV_TEXT_TERTIARY, marginTop: 4 }
             : { fontSize: 12, color: OV_TEXT_TERTIARY, marginTop: 4, whiteSpace: 'pre-wrap', lineHeight: '20px' }
         }
-        title={mobile ? p.description || undefined : undefined}
+        title={mobile ? pickProjectDescription(p, intl.locale) || undefined : undefined}
       >
-        {p.description || intl.formatMessage({ id: 'overview.ledger.noDescription' })}
+        {pickProjectDescription(p, intl.locale) || intl.formatMessage({ id: 'overview.ledger.noDescription' })}
       </div>
     ),
   ];
@@ -252,10 +254,11 @@ export default function ProjectTable({
       if (statusFilter === 'stopped' && p.daemon !== 'stopped') return false;
     }
     if (kw) {
+      // 简介搜索同时命中中英文两键（展示按语言档选其一，搜索不该因此漏命中）
       return (
         p.name.toLowerCase().includes(kw) ||
         (p.path || '').toLowerCase().includes(kw) ||
-        (p.description || '').toLowerCase().includes(kw)
+        projectDescriptionSearchText(p).includes(kw)
       );
     }
     return true;
