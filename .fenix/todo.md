@@ -1754,5 +1754,6 @@
 
 ## 2026-12-17
 ### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/project-management/project-description.md：锚点悬空: description/description_en
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/project-spec-tab-title.md：锚点悬空: tests/specRowClick.test.mjs
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/frontend-test-scaffold.md：锚点悬空: services/umi；锚点悬空: core/dashboard/static
