@@ -215,8 +215,8 @@
 
 ## 验证修复（原地打回第 1 轮）
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/rewrite-help-docs-for-users/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/rewrite-help-docs-for-users/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：specs/help-center/spec.md:47 明文「该链接按路径文本渲染」，07 文档链接 href 含 `spec/knowledge/domains` 路径，实现却渲染链接标签——确属产品 Bug，场景断言有效）
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（index.tsx a 组件知识页分支 `<span>{children}</span>` → `<span>{docPart}</span>`，commit 07ae5dae9）
+- [x] 修复后重跑验证确认通过（以最小真机探针重跑被修场景替代全量重验：重建 dist 后打开 07 文档，路径文本可见、越界 `<a href>`=0、越界 doc 请求=0，探针 pass，指纹 34c095df75e1 未复现；全量重验由验证链承担）
 - 派单失败指纹（受理比对基线）：web-help-knowledge-link-rendered-as-text=34c095df75e1
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
