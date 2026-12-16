@@ -34,7 +34,7 @@
 
 **列表页看到它意味着什么**：设计已经完成，SPEC 正在等待调度；被熔断后经人工恢复也会回到这里。
 
-**你需要做什么**：通常什么都不用做。如果长时间停在 `ready`，先确认并发槽位是否占满、是否设了未到期的 `start_after` 或待人工激活、是否处于冻结态，现象与处置见 [FAQ 第 1 条](../runbooks/12-faq.md#1-spec-卡在-ready-不派发)。想把实现推迟到指定时间或等人发话，可以先设 `start_after`（值为 `manual` 时永不自动拾取，需在 Dashboard 手工激活）。
+**你需要做什么**：通常什么都不用做。如果长时间停在 `ready`，先确认并发槽位是否占满、是否设了未到期的 `start_after` 或待人工激活、是否处于冻结态，现象与处置见 [FAQ 第 1 条](../runbooks/12-faq.md#1-spec-停在-ready-不派发)。想把实现推迟到指定时间或等人发话，可以先设 `start_after`（值为 `manual` 时永不自动拾取，需在 Dashboard 手工激活）。
 
 **框架正在做什么**：PM 引擎按优先级把它派发出去，条件满足即进入 `implementing`。
 
@@ -58,7 +58,7 @@
 
 **列表页看到它意味着什么**：验证者正在构建、启动被测实例并逐条执行验证场景。
 
-**你需要做什么**：一般不用操作；若验证反复失败、卡住或结果可疑，按 [FAQ 第 5 条](../runbooks/12-faq.md#5-验证反复失败fix-修不好)排查，或冻结/取消该 SPEC。
+**你需要做什么**：一般不用操作；若验证反复失败、卡住或结果可疑，按 [FAQ 第 5 条](../runbooks/12-faq.md#5-验证反复失败且修复无效)排查，或冻结/取消该 SPEC。
 
 **框架正在做什么**：按「构建 → 启动 → 就绪探针 → 执行场景 → 生成报告」运行流水线，结束后由门禁法官判定：通过转 `verified`，发现缺陷转 `bug-found`；被测实例不可达或报告缺失时门禁会拦截，不推进状态。
 
@@ -76,13 +76,13 @@
 
 **列表页看到它意味着什么**：验证发现了缺陷且验证报告闸门放行，SPEC 进入修复循环。
 
-**你需要做什么**：一般不用操作；如果 fix 反复修不好，按 [FAQ 第 5 条](../runbooks/12-faq.md#5-验证反复失败fix-修不好)检查根因。
+**你需要做什么**：一般不用操作；如果 fix 反复修不好，按 [FAQ 第 5 条](../runbooks/12-faq.md#5-验证反复失败且修复无效)检查根因。
 
 **框架正在做什么**：派发 `fix-<name>` 修复分支给 implementer 原地修复：修复完成后直接回到 `implemented` 重新验证，或修复重派时回到 `implementing`。fix 族谱有深度与宽度上限（默认深度 3、宽度 2），防止无限派生；越界会触发 `family_explosion` 困境信号转人工处置。
 
 ### blocked（阻塞）
 
-**列表页看到它意味着什么**：这是唯一的「等人工」态，自动链已经不在这里继续推进。Dashboard 用「冻结」与「阻塞」两种标签区分两类语义（见下文[blocked 的两种语义：冻结 vs 阻塞](#blocked-的两种语义冻结-vs-阻塞)）。
+**列表页看到它意味着什么**：这是唯一的「等人工」态，自动链已经不在这里继续推进。Dashboard 用「冻结」与「阻塞」两种标签区分两类语义（见下文[blocked 的两种语义](#blocked-的两种语义)）。
 
 **你需要做什么**：看到「冻结」标签，按 error 里的原因处理（评审否决就修订方案；预算耗尽看预算；内容缺失补内容），然后在 Dashboard 解冻或恢复；看到「阻塞」标签，先确认 admin 巡检是否已自动介入，长时间没动静可以点「呼叫 Admin」手动唤起 administrator，或按 error 提示处置。
 
@@ -145,7 +145,7 @@
 
 持久化与恢复细节见[取消保持的持久化与恢复尊重](../../../spec/knowledge/domains/recovery-continuity/cancel-holdstate-durability.md)与[取消保持 SPEC 的恢复运行动作](../../../spec/knowledge/domains/recovery-continuity/cancelled-spec-resume.md)。
 
-## blocked 的两种语义：冻结 vs 阻塞
+## blocked 的两种语义
 
 `blocked` 是唯一「等人工」态，但它承载着两种语义完全不同的停摆。每次写入 `blocked` 时，停摆都会被显式归入下列两类之一，不会产生两者皆无的裸阻塞：
 
@@ -187,7 +187,7 @@ SPEC 处于中断状态（`implementing` / `testing` / `reviewing`）时，daemo
 
 **评审冻结的恢复**：评审类冻结的人工恢复是修订方案后解冻，解冻后自动回到 `reviewing` 重新评审；未冻结的历史评审 blocked 才走「重新评审」。细节见[评审结论消费与中断恢复](../../../spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
 
-## 门禁系统：两步判定
+## 门禁判定
 
 验证流水线结束后，门禁法官（planner-judge）进行两步判定：
 
@@ -208,8 +208,8 @@ SPEC 每次状态变化（包括 Dashboard 处置、人工冻结这类跨进程�
 
 ## 相关文档
 
-- [Fenix 如何工作](02-concepts.md) — 闭环四步、模式与你做的决定
+- [工作原理](02-concepts.md) — 闭环四步、模式与你做的决定
 - [验证体系](../guides/05-verification.md) — 三步流水线与门禁判定细节
 - [治理与保障](../guides/07-governance-safeguards.md) — 预算、熔断、人工恢复
-- [FAQ 与故障排查](../runbooks/12-faq.md) — SPEC 卡住怎么办
-- [获取帮助](../runbooks/27-get-help.md) — 自查后仍解决不了时怎么求助
+- [故障排查](../runbooks/12-faq.md) — SPEC 卡住怎么办
+- [问题反馈与支持](../runbooks/27-get-help.md) — 自查后仍解决不了时怎么求助

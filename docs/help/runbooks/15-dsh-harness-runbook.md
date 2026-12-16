@@ -1,4 +1,4 @@
-# dsh 通道切换与回切运行手册
+# dsh 执行通道切换
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
@@ -22,7 +22,7 @@
 | fenix-dsh-bundle | 与 dsh 运行时同步升版 | 升级 dsh 必须同步升版 Bundle 并重测（`npm install` + 全量冒烟） |
 | Node.js | 18+ | dsh 运行时 |
 
-## 一、切换步骤（claude → dsh）
+## 从 Claude Code 切换到 dsh
 
 ### 1. Bundle 安装
 
@@ -73,7 +73,7 @@ python3 bin/dsh_acceptance.py smoke
 
 **检查点**：三条均应成功且无 stderr 报错。此后 daemon 的每轮 dispatch 都会在前置段自动执行 `check_health()`，健康门不过该轮 fail-fast 换道处置，不会带病 spawn。
 
-## 二、回切步骤（dsh → claude）
+## 从 dsh 回切到 Claude Code
 
 ### 1. 配置回切
 
@@ -106,7 +106,7 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 
 `agent.harness: dsh` 而 Bundle 未挂载时，dispatch 前置健康门会 fail-fast（check_health 报 Bundle 挂载探测失败并附修复指引），不会静默回退 claude；回切请务必改配置，不要只卸 Bundle。
 
-## 三、故障处置
+## 故障处置
 
 ### 3.1 版本漂移（dsh 升级后健康门拒绝）
 
@@ -149,7 +149,7 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 2. `dsh` 不在 PATH → `npm install -g @deepseek-ai/dsh@<白名单版本>`（accept 自检的修复指引同此）。
 3. 残留进程组清理：验收脚本超时兜底已做进程组两段式收割（SIGTERM→SIGKILL）；手工兜底 `pkill -f "dsh.*headless"` 后核对 `ps` 清零。
 
-## 四、真实验收执行指引
+## 验收执行指引
 
 真实全链验收（真实模型调用）**由用户发起**，agent 只完成预演与信号落位（`.fenix/todo.md` 人工队列）。执行命令：
 
@@ -184,7 +184,7 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 #    .fenix/registry 出现 dshacc- 前缀条目属异常，按孤儿实例流程清退
 ```
 
-## 五、验收报告模板
+## 验收报告模板
 
 脚本 `accept --go` 产出的报告与下述模板逐段同构（`render_report_md`）；假端点 smoke 报告同形，但第四节标注假端点证据栏。**翻转决策只认真实证据**：假端点证据与真实模型行为差异须以 `accept --go` 产出复核。
 
@@ -195,7 +195,7 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 - 夹具前缀：`dshacc-<ts>-<rand>`（即测即弃，已清理）
 - 判定：**PASS/FAIL**（fail-loud：任一检查不过即 FAIL）
 
-## 一、各车道终态
+### 各车道终态
 | 车道 | 终态 | 在飞判定 | turns | session | 耗时(s) |
 |---|---|---|---|---|---|
 | claude-implementer（基线） | result | ✓ | <n> | 有 | <s> |
@@ -203,34 +203,34 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 | verifier | result | ✓ | <n> | 有 | <s> |
 | judge | returncode=0 | ✓ | - | - | <s> |
 
-## 二、投影计数与坏事件统计
+### 投影计数与坏事件统计
 | 车道 | final 收到 | 投影各类型 | 坏事件（解析失败/未知类型/超限截断） |
 |---|---|---|---|
 | implementer | ≥1 | {"session":1,"tool_call":<n>,...} | 0/0/0 |
 | verifier | ≥1 | {...} | 0/0/0 |
 | judge | -（one-shot 通道不落投影） | - | - |
 
-## 三、usage 降级情况
+### usage 降级情况
 | 车道 | usage_source | input | output | cost_usd |
 |---|---|---|---|---|
 | implementer | available/降级形态 | <n> | <n> | <n or null> |
 | verifier | ... | ... | ... | ... |
 | judge | -（judge 通道不落 run usage） | - | - | - |
 
-## 四、耗时对比 claude 基线
+### 耗时对比 claude 基线
 | 车道 | dsh(s) | claude(s) | 倍率 |
 |---|---|---|---|
 | implementer | <s> | <s> | <ratio> |
 （基线不可用时本节标注 **unavailable** + 原因，不伪造对比结论）
 
-## 五、产物硬门结果
+### 产物硬门结果
 | 车道 | 结果文件 | result gate selfcheck |
 |---|---|---|
 | implementer | `<worktree>/.fenix-run-result.json` | PASS |
 | verifier | ... | PASS |
 | judge | -（judge 通道无结果文件产物） | - |
 
-## 六、默认值翻转决策申请（用户裁决项）
+### 默认值翻转决策申请
 
 > 本段为**决策申请**，不是决策。`agent.harness` 缺省值是否由 `claude` 翻转为
 > `dsh` 由用户依据本报告裁决；翻转属后续一次性微变更（config 缺省值 +
@@ -240,7 +240,7 @@ ls ~/.dsh | grep dshacc       # 应无输出；有则按前缀删除对应 profi
 - 影响面：<耗时对比见第四节；假端点证据与真实模型行为差异需以真实证据复核>
 ```
 
-## 六、交叉引用
+## 交叉引用
 
 - ADR-271 可插拔 harness 抽象：`spec/knowledge/adr/ADR-271-pluggable-agent-harness.md`
 - 验收脚本：`bin/dsh_acceptance.py`（fixture/smoke/accept 三模式）

@@ -1,4 +1,4 @@
-# Windows 工位（playgroup）使用指南
+# Windows 测试工位
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
@@ -18,7 +18,7 @@ flowchart LR
     C --> H[JSONL 操作留痕<br/>面板时间线可见]
 ```
 
-## 我有工位吗（探测语义）
+## 工位探测
 
 框架用**双面探测**判定 playgroup 可用，两面同时命中才视为已安装：
 
@@ -30,7 +30,7 @@ flowchart LR
 「未安装」处理：Dashboard 的工位面板**整块隐藏**（不报错、不留空壳）、
 agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷新都拉起子进程。
 
-## 用 agent 消费工位（fenix-playgroup skill）
+## Agent 消费工位
 
 安装框架后，agent 侧有 `fenix-playgroup` 技能（`skills/fenix-playgroup/`，
 随 install.sh 软链分发）。它是**探测式可选技能**：命中工位则经统一 CLI 操作，
@@ -64,7 +64,7 @@ agent 技能**回退基线车道**。探测结果缓存 60 秒，不会每次刷
 - 每次操作自动留痕于 `~/.fenix-playgroup/logs/<端点>.jsonl`，Dashboard
   面板的时间线即读它，用户在 GUI 中能实际看到 agent 对工位做了什么。
 
-## 多形态工位（windows / windows-ssh / linux-ssh / android）
+## 工位形态
 
 fenixd-playgroup 可提供四种工位形态，`describe --json` 的端点条目带 `flavor`
 字段（缺字段按 `windows`），顶层 `capabilities` 上报
@@ -148,7 +148,7 @@ readlink ~/.claude/skills/fenix-playgroup   # 校验指向正确
 
 让 Dashboard 面板生效：重启 dashboard 进程（新路由与前端产物随重启加载）。
 
-## 远程访问实况（frp 部署注记）
+## 远程访问实况
 
 viewer 端口绑定在 `127.0.0.1`（8006/8007/8009 系），本机浏览器直连可达；
 远程用户经 frp 隧道访问 Dashboard（8787）时，实况画面走**同源反向代理**，

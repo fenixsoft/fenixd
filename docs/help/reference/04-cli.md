@@ -4,7 +4,7 @@
 
 读完这篇你能回答：每个 `/fenix-*` 命令该在什么时候用、怎么触发、产出什么，`bin/` 下各辅助脚本分别做什么，以及 daemon 的托管态三态怎么理解。Fenix 提供 8 个 `/fenix-*` 斜杠命令（skill）与若干 `bin/` 辅助脚本：前者覆盖日常使用的完整动线（从提出需求、查看状态到最终审批），后者是支撑这些命令与 daemon 的底层工具。
 
-## /fenix-* skill
+## /fenix-* 命令
 
 ### /fenix-new — 提出需求、创建 SPEC
 
@@ -103,7 +103,7 @@ daemon 运行状态分三态：
 | `unmanaged` | 有 daemon 进程但无 supervisor | 裸 daemon（存量项目未经托管），文件信号无人消费，需经 Dashboard 项目页「安装托管」或 `/fenix-setup` 恢复托管 |
 | `stopped` | 两者皆无 | daemon 未运行 |
 
-## full 模式 vs fast-track 模式选择
+## 执行模式选择
 
 SPEC 立项时（/fenix-new）按四维标准评估复杂度，Agent 给出明确的模式建议、由你确认后写入 SPEC 的 `.spec.yaml` `mode` 行；daemon 按声明的模式分派车道，未写 `mode` 行的存量 SPEC 一律按 `full` 处理：
 

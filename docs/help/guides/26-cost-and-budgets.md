@@ -4,7 +4,7 @@
 
 读完这篇你能回答：一个 fast-track 或 full 的 SPEC 大概会花多少 token、三档预算告警怎么设、怎么按自己项目的历史数据估算预算，以及发现烧钱过快时该从哪里止损。
 
-## 一次 SPEC 大概花多少
+## 花费量级
 
 你可以在 Dashboard 的几处直接看到花费：概览页「Token 消耗」卡展示最近 20 个有消耗 SPEC 的合计与平均；SPEC 详情页展示该 SPEC 的累计输入/输出 token、本地计价成本，以及时间轴上每个 run 节点的成本标注（配置了模型单价时）；`/fenix-process <spec-name>` 的输出里也有成本段。验证报告的「本链增量 Token」只看验证链的增量（主要是规划出题段），不代表 SPEC 总花费。
 
@@ -19,7 +19,7 @@
 
 口径提醒：经默认网关路由的模型，回传 usage 可能全为 0，Dashboard 上累计 token 与成本显示 0 是数据形态，不是采集故障；这类角色也无法触发准确的 token 预算告警。要给某些角色计量并设预算，你可以在 `agents.models` 里为其分配直连 Provider，并在 SPEC 时间轴核对实际驱动的 `model@provider`（见[配置参考 · llm](../reference/09-config.md#llm)）。
 
-## 预算三档告警怎么设
+## 预算告警设置
 
 三档比例是内置的（80% / 95% / 100%），不能单独改比例；你能设的是预算上限 `agents.token_budget_millions`（单位：百万 input token；设为 0 关闭预算检查）。它是项目级阈值，按每个 SPEC 各自的累计 input token 计算占比。
 
@@ -57,20 +57,20 @@
 | 单 run 超时与续期 | `agents.run_timeout_seconds` / `agents.timeout_supervision` | 到达超时后按活性判定续期或终止 |
 | 停滞 run 提前止损 | `agents.run_stall_budget_enabled` / `agents.run_stall_budget_stalls` / `agents.run_stall_budget_window_minutes` | 开启后，观测窗内持续停滞的 run 会被提前终止并保全现场 |
 
-## 怎么估自己项目的花费
+## 费用估算
 
 1. **用同类 SPEC 的实测做锚**：先正常跑几个 fast-track / full SPEC，在 Dashboard 概览页「Token 消耗」卡看最近 20 个有消耗 SPEC 的合计与平均；点进 SPEC 详情页看单个 SPEC 的累计 token、本地计价成本与时间轴各 run 的成本；也可以用 `/fenix-process <spec-name>` 看成本段。
 2. **配好计价单价再看金额**：在 Dashboard 设置页「模型」页签的 Provider 卡片打开「启用计费」，为该 Provider 下的模型填四项单价（Input / Output / Cache Read / Cache Creation，单位 $/1M tokens）；等价于 `.fenix/config.yaml` 的 `llm.providers[].billing`（`enabled` + `prices[]`，见[配置参考 · llm](../reference/09-config.md#llm)）。金额只按本地配置单价计算；未配单价或计费关闭时显示「成本不可用」，不会伪造 $0.00。
 3. **按实测设预算**：三档阈值固定，把 `agents.token_budget_millions` 设在你能接受的单 SPEC 止损线附近，让 95% major 在真正失控前出现。举例示意：同类 full SPEC 实测多在 10–20M、你能接受最多 30M，可以把预算设在 30–40M 量级，95% 档就会落在约 29–38M。不要照抄别人的默认值；模型、场景数、修复轮变了就重新评估。
-4. **分清正常重试与失控**：反复失败导致的修复轮、超时续期空转、多个同根 fix 并行，是最常见的放大项。优先缩短失败循环，再考虑加预算；具体现象与处置见[FAQ 第 3 条](../runbooks/12-faq.md#3-烧钱快token-消耗异常)。
+4. **分清正常重试与失控**：反复失败导致的修复轮、超时续期空转、多个同根 fix 并行，是最常见的放大项。优先缩短失败循环，再考虑加预算；具体现象与处置见[FAQ 第 3 条](../runbooks/12-faq.md#3-token-消耗异常)。
 
-## 烧钱快的止损入口
+## 费用失控止损
 
-先查[FAQ 第 3 条：烧钱快（token 消耗异常）](../runbooks/12-faq.md#3-烧钱快token-消耗异常)，按「现象 → 根因 → 处置」定位是验证反复失败、续期空转还是并行 fix。常用止损入口：
+先查[FAQ 第 3 条：烧钱快（token 消耗异常）](../runbooks/12-faq.md#3-token-消耗异常)，按「现象 → 根因 → 处置」定位是验证反复失败、续期空转还是并行 fix。常用止损入口：
 
 | 你想做什么 | 入口 | 效果 |
 |------------|------|------|
-| 立刻停下某个 SPEC | Dashboard 该 SPEC 行的「冻结」（操作说明见 [FAQ 第 9 条](../runbooks/12-faq.md#9-希望人工接管某个-spec)与[冻结与解冻](../getting-started/03-lifecycle.md#冻结与解冻)） | 进入 `blocked` + 冻结标记，立即终止在跑 agent 并保全现场；处理完解冻可续做 |
+| 立刻停下某个 SPEC | Dashboard 该 SPEC 行的「冻结」（操作说明见 [FAQ 第 9 条](../runbooks/12-faq.md#9-人工接管-spec)与[冻结与解冻](../getting-started/03-lifecycle.md#冻结与解冻)） | 进入 `blocked` + 冻结标记，立即终止在跑 agent 并保全现场；处理完解冻可续做 |
 | 从告警直接止损 | 运维记录页 95% major 告警的处置选项「冻结止损」 | 冻结该 SPEC 并停止自动派发；你也可以改选「调大预算」或「知情确认」 |
 | 让停滞 run 自动止损 | `agents.run_stall_budget_enabled` 及配套 `agents.run_stall_budget_stalls`、`agents.run_stall_budget_window_minutes`（见[配置参考](../reference/09-config.md#agents)与 [run 止损](07-governance-safeguards.md#run-止损run-stall-budget)） | 观测窗内持续低效停滞的 run 被主动终止并写 WIP checkpoint，不再靠超时续期硬拖 |
 | 减少超时续期空转 | `agents.timeout_supervision.max_extensions` 调小或置 0（见[配置参考 · agents.timeout_supervision](../reference/09-config.md#agentstimeout_supervision)） | 到达超时后更早终止，不再多次续期 |
@@ -79,7 +79,7 @@
 
 ## 相关文档
 
-- [FAQ 与故障排查](../runbooks/12-faq.md) — 烧钱快、人工接管与常见故障的现象→根因→处置
+- [故障排查](../runbooks/12-faq.md) — 烧钱快、人工接管与常见故障的现象→根因→处置
 - [配置参考](../reference/09-config.md) — 全部预算、计费、超时与 run 止损键
 - [治理与保障](07-governance-safeguards.md) — 三类预算、超时活性监督与 run 止损的完整语义
 - [Dashboard 操作手册](08-dashboard.md) — 概览 Token 消耗卡、SPEC 详情、设置页预算/模型页签、运维记录页

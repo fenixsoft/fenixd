@@ -41,7 +41,7 @@ ready:
 
 契约缺口的预检、serve 一致性检查与起草规则，维护者视角见[验证契约前置预检](../../../spec/knowledge/domains/verify-pipeline/verify-contract-preflight.md)。
 
-## 多形态验证（web / cli / api）
+## 多形态验证
 
 验证不只有浏览器一种形态。场景按交付物形态选择 `kind`（场景级字段，缺省 `web`），三套 runner 分工：
 
@@ -169,7 +169,7 @@ ready:
 
 机制：判定为 infra 的验证失败轮不计入三轮熔断的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款（同一 run 不重复退）。冻结判定落地前另有在飞修复互斥检查（impl 车道 bug-found 打回链 impl run 与 code-fix 车道 fastlane run，任一在飞即本扫描周期顺延落地，连续顺延 ≥2 周期强制落地并带「等待超限」标注——详见「验证报告与修复循环」一节）；infra 轮本就不进冻结计数，顺延语义不改变 infra 豁免口径。STATE.md 中可见 infra 失败次数、infra 轮数（不参与冻结）与退款幂等清单等观测字段。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」，廉价重试车道见[验证准备失败 infra-retry](../../../spec/knowledge/domains/verify-pipeline/verify-infra-retry.md)。
 
-## 集成验证（真实工位轮次）
+## 集成验证
 
 机械验证是 zero-LLM 的纯断言，证明不了「功能在真实 Windows 工位上按预期工作」。集成验证在 SPEC 生命周期内追加**真实工位轮次**：每个验证轮独占一个 playgroup 容器工位（端点名 `iv-<spec>-<轮次>` 形态，轮终销毁、多轮并行互不共享），由 LLM agent 车道按集成场景清单逐项实际操作 Windows（`playgroup exec/drive`），场景判词、操作 JSONL 留痕与进度全程可查。
 
@@ -183,7 +183,7 @@ ready:
 
 **场景清单来源**：优先取 SPEC tasks/design 内「集成场景」小节的声明；未声明时按交付物冒烟清单执行并在弹窗 meta 条注明来源。单场景失败重试至上限后判 fail 并记录失败原因。工位缺席（playgroup 探测未命中）时轮次立即以 infra 失败落账（原因=工位未安装），不创建容器、不影响其余车道。观察面（时间轴节点 / 轮次弹窗 / VNC 实况）见 [Dashboard 操作手册](08-dashboard.md)。
 
-## 验证结果在哪看
+## 验证结果查看入口
 
 - **Dashboard**：SPEC 详情页的「验证报告」页签
 - **CLI**：`/fenix-process <spec-name>` → 验证报告
@@ -194,4 +194,4 @@ ready:
 - [生命周期与状态机](../getting-started/03-lifecycle.md) — verified/bug-found 转移与逃生门
 - [调度与治理规则](07-governance-safeguards.md) — 修复循环三轮熔断
 - [文件与数据地图](../reference/10-artifacts.md) — verify-progress 目录结构
-- [FAQ 与故障排查](../runbooks/12-faq.md) — 验证反复失败怎么办
+- [故障排查](../runbooks/12-faq.md) — 验证反复失败怎么办

@@ -1,16 +1,16 @@
-# 5 分钟快速安装
+# 快速安装
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
 读完这篇，你能用最少的命令在一台 Linux 或 Windows 机器上装好 Fenix，并确认 `/fenix-status` 可以正常输出状态总览。dsh 通道、daemon 服务化细节与代理配置不在快速路径里，文末会指向完整部署手册。
 
-## 开始前
+## 前置条件
 
 - 准备 Python 3.10+、Git、Node.js 24+（pnpm 10+ 可用 `corepack enable && corepack prepare pnpm@latest --activate` 启用）与 Claude Code CLI（`npm install -g @anthropic-ai/claude-code`）。
 - 准备并进入一个项目目录（下文以 `myproj` 为例）。
 - Linux 需要可用的 systemd user session；Windows 需要先把 NSSM 放进 PATH（`winget install -e --id NSSM.NSSM`）。
 
-## 每一步（Linux / Windows 各一条命令）
+## 安装步骤
 
 ### 1. 下载最新发布包
 

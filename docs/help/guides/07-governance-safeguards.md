@@ -440,7 +440,7 @@ provider（LLM 路由）持续报错会触发熔断；熔断的解除不是瞬�
 
 - `approved`（方案可行且无改动）→ `ready`；
 - `repaired`（方案可行且评审者已就地修补可修补漏洞）→ `ready`（改动留在 git 工作区，可经 `git diff` 审计）；
-- `rejected`（存在方向性风险或致命漏洞）→ 冻结转人工（`frozen: true` + 人工升级告警），error 内嵌 `spec-review-rejected:` 标识（见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)）。
+- `rejected`（存在方向性风险或致命漏洞）→ 冻结转人工（`frozen: true` + 人工升级告警），error 内嵌 `spec-review-rejected:` 标识（见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义)）。
 
 **故障与否决严格区分**：评审 run 自身没跑成（非零退出、结果文件缺失或空、写入越界等）**不计入否决**，重试累计上限 3 次（首次 + 最多 2 次重试），耗尽后冻结转人工，error 内嵌 `spec-review-incomplete:` 标识。两类冻结在 Dashboard 上一眼可分：`rejected` 需要人工读方案并裁决，`incomplete` 需要人工看评审器为什么没跑成。
 

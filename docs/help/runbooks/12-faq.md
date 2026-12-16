@@ -1,10 +1,10 @@
-# FAQ 与故障排查
+# 故障排查
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
 读完这篇你能回答：遇到常见故障现象时，可能的原因是什么、该怎么处置，以及相关细节在哪篇文档。本章按「现象 → 根因 → 处置」整理 Fenix 常见问题，每条都来自真实运行中可能遇到的场景，并在结尾交叉链接到对应的专题篇。
 
-## 1. SPEC 卡在 ready 不派发
+## 1. SPEC 停在 ready 不派发
 
 **现象**：SPEC 状态长期为 ready，没有 implementer run 启动。
 
@@ -14,7 +14,7 @@
 
 相关：[调度与治理规则](../guides/07-governance-safeguards.md#三类预算)、[生命周期与状态机](../getting-started/03-lifecycle.md#blocked阻塞)
 
-## 2. SPEC 反复打回（ready↔implementing 空转）
+## 2. SPEC 在 ready 与 implementing 之间反复打回
 
 **现象**：SPEC 在 ready 和 implementing 之间反复横跳，无明显进展。
 
@@ -22,7 +22,7 @@
 
 **处置**：查看最新 impl run jsonl 的首条事件，秒挂的原因通常是环境或命令错误；再看 Admin Monitor 是否报了 `flapping` 或 `repeated_failures` 信号；修复根因（如损坏的 commands.test/build）后 reset spec。
 
-## 3. 烧钱快（token 消耗异常）
+## 3. token 消耗异常
 
 **现象**：Dashboard token 面板数字涨得快，或收到 80%/100% 预算告警。
 
@@ -40,7 +40,7 @@
 
 相关：[调度与治理规则](../guides/07-governance-safeguards.md#merge-修复通道与熔断)
 
-## 5. 验证反复失败（fix 修不好）
+## 5. 验证反复失败且修复无效
 
 **现象**：验证报告持续 fail，fix 分支已派生多层（fix-fix-…）。
 
@@ -50,7 +50,7 @@
 
 相关：[验证体系](../guides/05-verification.md)、[文件与数据地图](../reference/10-artifacts.md)
 
-## 6. 告警横幅频响（升级告警反复弹）
+## 6. 升级告警反复弹出
 
 **现象**：Dashboard 顶部横幅同一 SPEC 反复出现告警。
 
@@ -58,7 +58,7 @@
 
 **处置**：查 admin_alerts.json 的处置记录，看自动解决的依据；再对照信号类型到治理篇查对应规则（[调度与治理规则](../guides/07-governance-safeguards.md)）。
 
-## 7. daemon 反复重启 / 断档
+## 7. daemon 反复重启或断档
 
 **现象**：SPEC 进度倒退、中断状态被回退 ready。
 
@@ -66,7 +66,7 @@
 
 **处置**：查 daemon 日志 `.fenix/logs/fenixd.log` 尾部确认崩溃原因；必要时 `/fenix-setup` 重建环境，或用 `/fenix-dashboard` 跨项目统一管理。需要说明的是，重启恢复是设计行为（[03 生命周期](../getting-started/03-lifecycle.md#daemon-重启中断恢复)），不是数据丢失。
 
-## 8. 项目在跑但 restart_request 永不生效（概览显示「运行中·未托管」）
+## 8. restart_request 永不生效（项目显示未托管）
 
 **现象**：daemon 进程在运行，但 `touch .fenix/restart_request` 后 daemon 不重启，restart_request 文件一直残留；Dashboard 概览页该项目卡片显示「运行中·未托管」；审批推送同样无响应。
 
@@ -76,7 +76,7 @@
 
 相关：[调度与治理规则](../guides/07-governance-safeguards.md#重启协议)、[Dashboard 操作手册](../guides/08-dashboard.md#托管态徽标与安装托管)
 
-## 9. 希望人工接管某个 SPEC
+## 9. 人工接管 SPEC
 
 **现象**：想暂停自动化，自己手工处理，或让 Administrator 介入。
 
@@ -84,7 +84,7 @@
 
 相关：[生命周期与状态机](../getting-started/03-lifecycle.md#冻结与解冻)、[Dashboard 操作手册](../guides/08-dashboard.md)
 
-## 10. 配置改了不生效
+## 10. 配置修改未生效
 
 **现象**：改了 `.fenix/config.yaml` 的键，行为没有变化。
 
@@ -92,13 +92,13 @@
 
 **处置**：按键标注的生效方式决定是否重启 daemon；判断实际生效值以项目 config.yaml 为准。
 
-## 11. 找不到某个文件/目录
+## 11. 定位文件与目录
 
 **现象**：排查时需要某个产物（报告/日志/截图），但找不到。
 
 **处置**：对照 [文件与数据地图](../reference/10-artifacts.md#出问题去哪查对照表) 逐项核对。`.fenix/` 内的文件都可以安全重新生成，缺失不一定代表异常。
 
-## 12. 配了 hook 但没触发 / 收到 hook_failure 告警
+## 12. Hook 未触发或收到 hook_failure 告警
 
 **现象**：SPEC 状态变化后配置的 hook 没有执行；或运维记录页出现 `hook_failure` 告警。
 
@@ -106,7 +106,7 @@
 
 **处置**：先查 `.fenix/hook_audit.jsonl`（或 Dashboard Hook 页签「最近执行」）按 spec 找记录：status=skipped 是被停用；status=failure 是动作报错，detail 含输出摘要；完全没有记录则是匹配阶段未命中（核对 id 与 events）。修正配置后 ≤30 秒热更新自动生效。完整键参考见[配置参考](../reference/09-config.md#hooks)。
 
-## 13. 配了 Provider 但 Agent 没走它（仍打到默认网关）
+## 13. 配置 Provider 后 Agent 仍走默认网关
 
 **现象**：`agents.models` 给某角色分配了 Provider，但从时间轴的 `model@provider` 标记或账单看，请求仍打到 cc-switch 等默认网关。
 
@@ -114,7 +114,7 @@
 
 **处置**：先在 SPEC 详情时间轴看该 run 实际驱动的 `model@provider` 确认通道；再逐字符核对 `agents.models.<角色>.provider` 与 `llm.providers[].name` 是否一致。注意 Agent 通道与用户会话是隔离的（[LLM Provider 隔离](../getting-started/02-concepts.md#llm-provider-隔离)）：Agent 是否走 Provider 只由 `agents.models` 分配决定，改用户 `~/.claude/settings.json` 不会影响已分配的 Agent。
 
-## 14. 模型链上有被拒模型（unrecognized_model / model-chain-unavailable）
+## 14. 模型链含被拒模型
 
 **现象**：日志出现模型被 provider 拒绝的 WARNING（点名 provider 与模型名）；或 spec error / Dashboard 告警显示全链模型不可用（`[model-chain-unavailable]`），文本直接点名了要摘的 provider 与模型名。
 
@@ -124,7 +124,7 @@
 
 相关：[配置参考](../reference/09-config.md#agents)
 
-## 15. 吞吐与排水调优（并发槽位 / merge-back 预检 / 重启排水）
+## 15. 吞吐与排水调优
 
 以下三项都只改运行时 `.fenix/config.yaml`，约 30 秒热更新生效，无需重启 daemon。
 
@@ -136,7 +136,7 @@
 
 相关：[配置参考](../reference/09-config.md)、[调度与治理规则](../guides/07-governance-safeguards.md)
 
-## 16. code-fix 不派批 / 周期审查 run 僵死
+## 16. code-fix 不派批或周期审查 run 挂起
 
 **现象**：周期审查 run 长时间不收尾（典型形态：ocr scan 阶段网络僵死，数小时仅几十秒 CPU）；或 code-fix 台账迟迟不派新批。
 

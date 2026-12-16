@@ -131,7 +131,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 保留语义：run 产物生命周期绑定 SPEC 生命周期：SPEC 未归档，产物可回看（活跃目录的终态 run 由守护进程周期移入 `archive/`，时间轴与运行历史含归档条目）；SPEC 归档即清理（该 SPEC 的顶层与归档副本一并删除，时间轴运行节点随之消失，状态节点与终态耗时/成本汇总不受影响）；无显性 SPEC 的车道产物（code-fix / admin-global / code-review 等）在归档目录超过 14 天后由守护进程兜底清理。无按数量保留的 `runs.keep` 配置项（该键为死键，配置了也不生效）。
 
-## .fenix/evolution/ 自进化产物（gitignored，非交付物）
+## .fenix/evolution/ 自进化产物
 
 框架自托管（`PROJECT_ROOT == FRAMEWORK_ROOT`）时，自进化链路（见[配置参考](09-config.md#self_evolution框架自进化)）在 `.fenix/evolution/` 暂存全部中间产物：
 
@@ -144,7 +144,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 
 已接受条目的草稿会**移出暂存区**交给 `spec/changes/`（SPEC 名统一 `evo-` 前缀），草稿暂存区只保留未决定条目；`spec/changes/` 下已注册的 `evo-*` SPEC 走既有流水线（见[生命周期](../getting-started/03-lifecycle.md)），不再与 `.fenix/evolution/` 关联。
 
-## .fenix/spec-review/ 评审运行产物（gitignored，非交付物）
+## .fenix/spec-review/ 评审运行产物
 
 方案评审门禁（见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)）的评审 run 产物落在 `.fenix/spec-review/<spec>/`：
 
@@ -153,9 +153,9 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 | `.fenix-run-result.json` | 评审结果契约：`status`（`approved` / `repaired` / `rejected`）+ `findings[]`（每个含 aspect / detail / evidence，`rejected` 必有 `blocking`）+ `repairs[]`（评审者就地修补清单）+ `confidence` |
 | `snapshot.json` | 评审派发前的写入边界快照（SPEC 目录文件哈希 + 工作区脏文件哈希），收工后据此做越界检测 |
 
-评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
+评审 run_id 前缀 `spec-review-`，流转录在 `.fenix/runs/spec-review-<spec>-<timestamp>.jsonl`。评审相关冻结（`frozen: true`，error 内嵌 `spec-review-rejected:` / `spec-review-incomplete:` 标识）的恢复见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义)，非冻结历史评审 blocked 条目的重新评审入口见[治理规则](../guides/07-governance-safeguards.md#spec-方案评审门禁)。
 
-## .fenix/regression/ 全量回归产物（gitignored，非交付物）
+## .fenix/regression/ 全量回归产物
 
 全量回归车道（执行声明见[配置参考](09-config.md#verifyyaml-的-regression-段全量回归执行声明)）的运行时产物：
 
@@ -176,7 +176,7 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 | SPEC 卡在 ready 不派发 | `.fenix/logs/fenixd.log` 的 dispatch 记录 |
 | 实现进展 | `.fenix/runs/impl-<spec>-*.jsonl` 尾部事件 |
 | SPEC 卡在 reviewing | `.fenix/runs/spec-review-<spec>-*.jsonl` 尾部事件 + `.fenix/spec-review/<spec>/.fenix-run-result.json`（评审结果契约）；仍在评审中则看评审 run 是否在跑 |
-| SPEC 因评审进 blocked | `.fenix/STATE.md` 该 spec 条目 `frozen: true` + error 字段（内嵌 `spec-review-rejected:` 需人工裁决方案；`spec-review-incomplete:` 需看评审器为什么没跑成；完整格式 `用户指令冻结：原状态 reviewing · …`），见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义冻结-vs-阻塞) |
+| SPEC 因评审进 blocked | `.fenix/STATE.md` 该 spec 条目 `frozen: true` + error 字段（内嵌 `spec-review-rejected:` 需人工裁决方案；`spec-review-incomplete:` 需看评审器为什么没跑成；完整格式 `用户指令冻结：原状态 reviewing · …`），见[生命周期](../getting-started/03-lifecycle.md#blocked-的两种语义) |
 | 验证结果 | `.fenix/verify-progress/<spec>/report.json` + verification-report.md |
 | 场景失败截图 | `.fenix/verify-progress/<spec>/screenshots/` |
 | 告警与自动处置 | `.fenix/admin_alerts.json` |
@@ -199,4 +199,4 @@ proposal.md、design.md、tasks.md 与 specs/ 是 spec-driven 流程的 change a
 - [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面看同一份数据
 - [日志体系](11-logs.md) — 各日志文件的用途、格式、轮转与归档
 - [验证体系](../guides/05-verification.md) — 验证产物语义
-- [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置
+- [故障排查](../runbooks/12-faq.md) — 按现象直连处置

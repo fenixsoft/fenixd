@@ -1,10 +1,10 @@
-# 小改动：从一句需求到推送
+# 小改动场景
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
 读完这篇你能判断一次改动该不该走 Fenix、什么时候选 fast-track，并跟着团队书签墙的「按标签筛选」把一次小改动走完，知道结束时应看到什么。
 
-## 什么时候不需要 SPEC
+## 无需 SPEC 的改动
 
 并不是每一次改动都值得起一份 SPEC。下面这类改动，你可以直接改完提交：
 
@@ -16,9 +16,9 @@
 
 只要你动的是产品行为、接口返回、页面交互或团队共享的配置契约，即使看起来只有一行，也建议走 SPEC 留一条可查的验证记录。拿不准时，用 fast-track 跑一次的成本并不高。
 
-## 什么时候走 fast-track
+## fast-track 适用条件
 
-`/fenix-new` 会在澄清后评估需求复杂度，给出 fast-track 或 full 的明确建议，你确认后写入 SPEC 的 `mode` 字段。评估参考四个维度（详见[核心概念 · full 模式 vs fast-track 模式](../getting-started/02-concepts.md#full-模式-vs-fast-track-模式)）：
+`/fenix-new` 会在澄清后评估需求复杂度，给出 fast-track 或 full 的明确建议，你确认后写入 SPEC 的 `mode` 字段。评估参考四个维度（详见[核心概念 · full 模式 vs fast-track 模式](../getting-started/02-concepts.md#执行模式对比)）：
 
 - 影响面：单个点上的小改动，不触碰核心流程；
 - 模块数：改动集中在一个模块内；
@@ -29,7 +29,7 @@
 
 以团队书签墙为例：「为书签墙加一个按标签筛选」只改动现有的书签列表页与一个查询接口，不涉及数据结构迁移，预期三个验证场景就能覆盖，正适合 fast-track。
 
-## 示例操作：为团队书签墙加一个按标签筛选
+## 示例操作
 
 团队书签墙是一个内网页：成员提交链接、标题和标签，列表按标签筛选，重复链接会被拒绝；它同时有页面与 HTTP 接口。
 
@@ -71,7 +71,7 @@ SPEC 进入 `ready` 后，daemon 派发一个 fast-track Agent，在同一上下
 
 SPEC 到达 `done` 后，运行 `/fenix-approve` 审阅差异，确认后推送，状态进入终态 `pushed`。
 
-## 结束时应看到
+## 预期结果
 
 - `spec/changes/bookmark-tag-filter/` 下有 `proposal.md`、`design.md`、`tasks.md`（任务全部勾选）与 `.spec.yaml`（含 `mode: fast-track`）。
 - `.fenix/STATE.md` 中该 SPEC 状态为 `pushed`；Dashboard 项目页显示 fast-track 模式标记与完整时间轴（`implementing` → `implemented` → `testing` → `verified` → `done` → `pushed`）。

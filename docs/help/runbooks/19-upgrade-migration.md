@@ -13,7 +13,7 @@
 
 形态判定：`read_framework_version` 读框架根 `VERSION` 文件，缺失/不可读即源码形态：「自动更新」页签会显示形态标识，源码形态不出现一键更新按钮。
 
-## 制品形态：自动更新标准流程
+## 制品形态升级
 
 ### 1. 检查（自动，无需操作）
 
@@ -45,7 +45,7 @@ python3 bin/fenix_update.py apply    # 触发一键更新（分离编排进程�
 python3 bin/fenix_update.py status   # 查看状态摘要（--json 输出完整状态）
 ```
 
-## 源码形态：手动升级
+## 源码形态升级
 
 ```bash
 cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装（幂等）
@@ -111,6 +111,6 @@ systemctl start 'fenixd-*.service' fenix-dashboard.service
 
 - 部署手册 `docs/install.md` §12「更新与版本演进」为升级机制的原初描述（工作方式与配置键）
 - [自动更新排障](13-self-update.md) — status.json 字段解读、常见失败原因（限流/私库凭证/Windows 占用/在飞 run 拒绝）、更新中断后半换装态的人工恢复、救援 agent
-- [FAQ 与故障排查](12-faq.md) — 升级相关的运行面问题（daemon 重启断档、重启排水窗口）
+- [故障排查](12-faq.md) — 升级相关的运行面问题（daemon 重启断档、重启排水窗口）
 - [配置参考 · update](../reference/09-config.md#update自动更新) — `update.enabled / interval_hours / mirror` 配置键
 - [安全与隐私](../guides/17-safety-privacy.md) — 更新检查的数据边界（匿名查询、凭证只读使用）

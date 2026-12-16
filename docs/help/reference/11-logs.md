@@ -22,7 +22,7 @@
 
 最后一类**不是日志**（无历史可查，消费即删），仅作区分说明；各类日志的「写入方式与可靠性」在[文末速览表](#写入方式与可靠性速览)汇总。
 
-## 守护进程与进程日志（.fenix/logs/）
+## 守护进程日志
 
 ### fenixd.log — 全框架唯一结构化运行日志
 
@@ -57,7 +57,7 @@
 
 `dashboard.log`、`dashboard-serve.log`、`stdout.log`、`hook-restart-when-idle.log` 当前**没有任何写入点**，看到它们不要当作活跃日志排查。
 
-## Agent run 流（.fenix/runs/）
+## Agent run 记录
 
 每个 Agent run 对应一个 JSONL 转录文件，逐行记录该次运行的全部事件，这是框架的「行车记录仪」，排查「某次 run 到底做了什么」的唯一权威来源。
 
@@ -130,7 +130,7 @@
 
 Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示词写入处置结果，daemon 读取后落盘到 admin_alerts.json 并删除该文件。目录里能看到的存量都是未被清理的历史实例。它是交接件而非日志。
 
-## 项目事件账本（PROJECT_LOG.md）
+## 项目事件账本
 
 给人看的项目大事记，Markdown 追加流，无锁无轮转。四类写入者：
 
@@ -167,7 +167,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 ### evolution/ — 自进化台账
 
-`items.jsonl`（条目状态机，按 id 幂等更新）、`state.json`（逐项目分析水位）、`drafts/<id>/`（SPEC 草稿暂存），语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物gitignored非交付物)。
+`items.jsonl`（条目状态机，按 id 幂等更新）、`state.json`（逐项目分析水位）、`drafts/<id>/`（SPEC 草稿暂存），语义详见[文件与数据地图](10-artifacts.md#fenixevolution-自进化产物)。
 
 ### regression/ — 全量回归产物
 
@@ -178,7 +178,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 | `last-run.json` | 最近一次回归结果**单快照**（覆盖式，不留历史）：status、cmd、output、起止时间、total/passed/failed/errors/skipped、failures[]、long_tests[] |
 | `state.json` | `last_run_date` 同自然日防重状态 |
 
-语义详见[文件与数据地图](10-artifacts.md#fenixregression-全量回归产物gitignored非交付物)。
+语义详见[文件与数据地图](10-artifacts.md#fenixregression-全量回归产物)。
 
 ### 验证车道产物（verify-progress/ 与 verify-serving/）
 
@@ -216,11 +216,11 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 | 历史上某天发生过什么 | PROJECT_LOG.md 时间线（精确状态以 STATE.md 为准） |
 | 运维车道花了多少钱 | cost/*.json |
 
-现象→根因→处置的完整手册见 [FAQ 与故障排查](../runbooks/12-faq.md)。
+现象→根因→处置的完整手册见 [故障排查](../runbooks/12-faq.md)。
 
 ## 相关文档
 
 - [文件与数据地图](10-artifacts.md) — 全部文件的定位地图
 - [调度与治理规则](../guides/07-governance-safeguards.md) — 告警分级与处置语义（admin_alerts.json 的上游）
 - [验证体系](../guides/05-verification.md) — 验证产物语义
-- [FAQ 与故障排查](../runbooks/12-faq.md) — 按现象直连处置
+- [故障排查](../runbooks/12-faq.md) — 按现象直连处置

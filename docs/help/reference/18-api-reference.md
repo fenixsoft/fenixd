@@ -176,9 +176,9 @@
 | GET | `/api/help/image` | `?name=<相对路径>` | 本地图片字节（扩展名白名单 + MIME 映射 + 防穿越）；400/404/500 同上 |
 | POST | `/api/help/feedback` | body `{"doc", "verdict", "comment"?}` | 文档反馈落盘（追加写 `.fenix/help_feedback.jsonl`）；doc 不在清单/verdict 非法/comment 超长 400，写失败 500 |
 
-## Windows 工位（playgroup）
+## Windows 测试工位
 
-只读探测面（可选 fenixd-playgroup 部署；未安装一律 200 + `installed:false` 空载荷，不 5xx）。语义见[Windows 工位（playgroup）](../guides/21-playgroup-workstation.md)。
+只读探测面（可选 fenixd-playgroup 部署；未安装一律 200 + `installed:false` 空载荷，不 5xx）。语义见[Windows 测试工位](../guides/21-playgroup-workstation.md)。
 
 | 方法 | 路径 | 参数 | 说明与关键响应码 |
 | --- | --- | --- | --- |
@@ -186,11 +186,11 @@
 | GET | `/api/playgroup/logs/<endpoint>` | 路径参数端点名 | JSONL 操作日志尾读（尾部 50 条最新在前）；端点名白名单外 400，文件缺失 200 空载荷 |
 | GET | `/api/playgroup/viewer/<endpoint>/<path>` | 路径参数端点名 + 后缀路径 | noVNC viewer 同源反代（HTTP GET 转发 + WebSocket 原始隧道）；仅转发 registry 登记地址（防 SSRF），未登记 404，上游不可达 404（不 5xx） |
 
-## 集成验证（integration-verify）
+## 集成验证
 
 集成验证车道端点：轮次台账读侧与触发/终止信号。
 触发与终止均为「写文件信号、daemon 车道消费执行」模式（与 run-cancel 同构）；
-工位探测语义与 [Windows 工位（playgroup）](../guides/21-playgroup-workstation.md)
+工位探测语义与 [Windows 测试工位](../guides/21-playgroup-workstation.md)
 一致（registry + describe 双面，未安装一律未安装语义，不 5xx）。轮次语义见
 [验证体系](../guides/05-verification.md)。
 

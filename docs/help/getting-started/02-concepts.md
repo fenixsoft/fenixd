@@ -1,4 +1,4 @@
-# Fenix 如何工作
+# 工作原理
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
@@ -14,9 +14,9 @@
 
 日常调度靠文件变化唤醒，通常几秒内响应；另有兜底全量扫描防止漏事件，调度节拍与成本实测见[调度与治理规则](../guides/07-governance-safeguards.md#调度节拍spec-何时被唤醒)。
 
-## 你手上有 → 走哪条路（按模式）
+## 按模式选择路线
 
-[README 的路由表](../README.md#你手上有-走哪条路)按你手上的输入分流；这里按执行模式对照，帮你确认立项时该选哪一档。`/fenix-new` 会按影响面、模块数、UI 与数据迁移、预期验证场景数四个维度评估复杂度，给出模式建议并写入 SPEC 的 `mode` 字段（未写时按 `full` 处理）；你可以用 `--fast-track` 或 `--full` 显式指定。
+[README 的路由表](../README.md#路线选择)按你手上的输入分流；这里按执行模式对照，帮你确认立项时该选哪一档。`/fenix-new` 会按影响面、模块数、UI 与数据迁移、预期验证场景数四个维度评估复杂度，给出模式建议并写入 SPEC 的 `mode` 字段（未写时按 `full` 处理）；你可以用 `--fast-track` 或 `--full` 显式指定。
 
 | 模式 | 什么时候选它 | 框架会做什么 | 成本与耗时量级 |
 |------|--------------|--------------|----------------|
@@ -25,7 +25,7 @@
 
 fast-track 运行失败不会回退为 full 模式：恢复重入仍走 fast-track 收尾路径。拿不准时按 `full` 走不会错；两种模式的成本量级见[成本与预算](../guides/26-cost-and-budgets.md)。
 
-## 你做的决定
+## 人工决策点
 
 框架把大部分环节自动化了，但下面这些事仍然交给你拍板；每一项都只在你遇到对应时刻才会用到。
 
@@ -37,7 +37,7 @@ fast-track 运行失败不会回退为 full 模式：恢复重入仍走 fast-tra
 - **告警处置**：什么时候你会用到——当 Dashboard 横幅或「运维」页出现升级告警时，你判断是环境、配置还是方案问题，处理后在人工告警视图点「标记已处理」；解冻或 SPEC 到达终态时相关告警会自动闭环。
 - **evo 建议接受**：什么时候你会用到——当每日自省给出 `evo-*` 改进建议时，在设置页「建议改进项」表格里点「同意」或「拒绝」；同意会生成同源 SPEC 进入流水线，打开「允许框架自改进」开关后则自动接受。
 
-## full 模式 vs fast-track 模式
+## 执行模式对比
 
 ![full 模式与 fast-track 模式对比泳道：full 模式泳道依次经过实现、验证、裁决三次 Agent 调用，适用于跨模块、含 UI 或数据迁移、验证场景多的需求；fast-track 模式泳道把实现与验证合并为一次调用，适用于单点小改动、无 UI 与数据迁移、验证场景不超过三个的需求；右侧警示标签写明失败不回退，即 fast-track 失败后仍走 fast-track 收尾，不会切到 full 模式。](../diagrams/full-vs-fast-track.svg)
 
@@ -45,7 +45,7 @@ full 模式把实现、验证与裁决拆成三次独立调用：implementer 在
 
 立项后两种模式的分流由 daemon 按 SPEC 的 `mode` 字段执行；草稿晋升前是否还要经过方案评审，见[生命周期与状态机](03-lifecycle.md)的 `drafted` 与 `reviewing` 两节。
 
-## 四组 Agent 概览
+## Agent 分组概览
 
 Fenix 共有 14 类 Agent，按职责分四组，你会在 Dashboard 的不同位置看到它们的工作痕迹：
 
@@ -56,7 +56,7 @@ Fenix 共有 14 类 Agent，按职责分四组，你会在 Dashboard 的不同�
 
 ![Agent 拓扑图：四组共 14 类 Agent 围绕中央的 STATE 文件组织——执行组含 implementer、fast-track、verifier；评审组含 planner-plan、planner-judge、spec-review、code-review、dispute-judge；守护组含 administrator、arbiter、repair、code-fix；进化组含 self-review、evolution；PM Engine 高亮为调度中枢并向各组派发任务，各组以虚线边读写 STATE。](../diagrams/agent-topology.svg)
 
-每一类 Agent 读什么、产出什么、在 Dashboard 哪里看到它、卡住了怎么办，见[认识 14 类 Agent](25-meet-the-agents.md)。
+每一类 Agent 读什么、产出什么、在 Dashboard 哪里看到它、卡住了怎么办，见[Agent 角色一览](25-meet-the-agents.md)。
 
 ## Worktree 隔离
 
@@ -94,7 +94,7 @@ Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `
 - [快速上手](01-quick-start.md) — 端到端流程实操
 - [生命周期与状态机](03-lifecycle.md) — 11 个状态的详细转移规则
 - [第一个真实 SPEC](23-first-spec-tutorial.md) — 用团队书签墙走一遍完整流程
-- [认识 14 类 Agent](25-meet-the-agents.md) — 每类 Agent 的四要素卡片
+- [Agent 角色一览](25-meet-the-agents.md) — 每类 Agent 的四要素卡片
 - [为什么这样设计](24-why-fenix-works-this-way.md) — 设计选择背后的理由
 - [验证体系](../guides/05-verification.md) — 三步流水线与 verify.yaml 契约
 - [调度与治理规则](../guides/07-governance-safeguards.md) — 预算、熔断、告警分级

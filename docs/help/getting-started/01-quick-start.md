@@ -1,12 +1,12 @@
-# 5 分钟概览
+# 快速概览
 
 > 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
 
 读完这篇，你能用 5 分钟看懂 Fenix 从提需求到推送的完整闭环：日常只需要两条命令——`/fenix-new` 创建需求、`/fenix-approve` 审批推送，中间的设计、实现与验证全部由 daemon 自动完成。你也会知道每一步该去哪里确认进度。
 
-## 开始之前：安装与初始化
+## 前置条件
 
-如果这台机器还没有 fenixd，先按[5 分钟快速安装](22-install-quick.md)完成安装并确认 `/fenix-status` 可用；完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景见仓库 `docs/install.md`（面向代部署 agent 与运维的完整部署手册，不在帮助中心内）。
+如果这台机器还没有 fenixd，先按[快速安装](22-install-quick.md)完成安装并确认 `/fenix-status` 可用；完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景见仓库 `docs/install.md`（面向代部署 agent 与运维的完整部署手册，不在帮助中心内）。
 
 装好后先在项目里执行一次 `/fenix-setup` 启动常驻 daemon；之后日常只需要 `/fenix-new` 与 `/fenix-approve` 两条命令。
 
@@ -48,11 +48,11 @@ SPEC 到达 `done` 状态后，就到了全流程中唯一的人工门禁点：
 
 命令会展示实现差异供你审查，确认后推送至远程仓库，SPEC 进入终态 `pushed`，生命周期结束。
 
-## 闭环流程图
+## 流程概览
 
 ![Fenix 闭环四步与打回环示意图：上方四个入口标签「一句想法」「一份 SPEC」「一个 worktree」「一份报告」分别指向「需求 → 设计 → 实现 → 验证」四个步骤；验证发现缺陷时沿打回环返回实现，验证通过后进入推送节点，推送节点高亮标出唯一人工门 /fenix-approve；底部产物带列出需求阶段的 proposal/design/tasks、实现阶段的分支与验证阶段的报告。](../diagrams/loop-four-steps.svg)
 
-## 验证进度查看
+## 进度查看
 
 流程跑起来后，你有三个观察窗口，按信息详细程度递增：
 
@@ -62,7 +62,7 @@ SPEC 到达 `done` 状态后，就到了全流程中唯一的人工门禁点：
 
 ## 相关文档
 
-- [5 分钟快速安装](22-install-quick.md) — 装好框架并确认 `/fenix-status` 可用
+- [快速安装](22-install-quick.md) — 装好框架并确认 `/fenix-status` 可用
 - [核心概念与架构](02-concepts.md) — 理解闭环原理与 Agent 角色
 - [生命周期与状态机](03-lifecycle.md) — 11 状态全景
 - [Dashboard 操作手册](../guides/08-dashboard.md) — 图形界面操作
