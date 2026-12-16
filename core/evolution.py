@@ -274,7 +274,12 @@ def _parse_items_text(text: str) -> Dict[str, dict]:
     解析口径由此唯一定义，避免两份实现改一漏一。
     """
     out: Dict[str, dict] = {}
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    # code-review item 5c34aacdbeec：按 \n 硬分割而非 splitlines()——写侧
+    # json.dumps(ensure_ascii=False) 不转义 U+2028/U+2029/NEL，splitlines()
+    # 会按其边界拆行，含此类字符的条目裂成两个半行 JSON、双双解析失败被
+    # 跳过，读-改-写会把该记录静默永久删除（落盘单行内唯一的真实换行即写
+    # 侧追加的 \n，json 对 \r 等控制符恒转义；行尾 .strip() 兜住 \r\n）。
+    for lineno, line in enumerate(text.split("\n"), start=1):
         line = line.strip()
         if not line:
             continue
@@ -671,7 +676,11 @@ def scan_ready_projects(registry_projects, project_root) -> List[dict]:
             # 列表内，裸穿透会中断整轮扫描（与 items.jsonl/todo.md 同口径，
             # code-review 365a1932a94c）
             state = json.loads(state_file.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, json.JSONDecodeError, RecursionError) as e:
+            # RecursionError 同族防线（code-review item db156913e5f6）：深嵌套
+            # 损坏 state 文件 json.loads 抛 RecursionError（RuntimeError 系、
+            # 非 JSONDecodeError 子类），漏捕会冲出本函数中断整轮就绪扫描；
+            # 与 read_watermarks/advance_watermark 同口径按「不可读（不就绪）」跳过。
             _logger.info(
                 "evolution: 项目 %s 的 self_review_state.json 不可读（不就绪）: %s", name, e
             )
