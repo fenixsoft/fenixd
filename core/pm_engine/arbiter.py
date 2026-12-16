@@ -236,7 +236,7 @@ def load_arbiter_ledger(project_root, *, strict: bool = False) -> List[dict]:
             continue
         try:
             rec = json.loads(line)
-        except (json.JSONDecodeError, ValueError):
+        except (ValueError, RecursionError):
             continue
         if isinstance(rec, dict):
             out.append(rec)
