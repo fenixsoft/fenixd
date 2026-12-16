@@ -2,3 +2,4 @@ schema: spec-driven
 created: 2026-11-29
 mode: fast-track
 title: 修复车道无测试体系豁免口
+title_en: Exemption path for code fixes without a test system

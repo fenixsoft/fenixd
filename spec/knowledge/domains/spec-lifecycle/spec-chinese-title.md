@@ -22,9 +22,10 @@ name/id 关系，供列表页名称副标题展示与名称搜索命中。
 - **API 透传形状**：`/api/specs` 列表项与 `/api/specs/<spec>` 详情各含 `title` 与 `title_en` 两字段（string | null，缺失为 null 且键不缺位）；增量 patch 随 summary 重建自动携带，无独立通道。
 - **前端按界面语言选择（pickSpecTitle 回退链）**：`utils/specTitle.ts::pickSpecTitle(fields, name, locale)` 单源——英文界面取 `title_en || title`、中文界面取 `title || title_en`（当前语言缺失回退另一语言），两者都空返回空串、调用方不渲染副标题行（主行已显示 spec name，副标题不重复 name）。列表页两处（桌面表格副标题 + 移动卡片次行）与详情页一处（richTitle 下方行）统一消费。名称搜索匹配文本 = spec + `specTitleSearchText`（两种标题拼接小写），另一语言标题同样命中——与项目简介双语选择（双语下发 + 消费侧选档）同模式，后端不按 Accept-Language 改写。
 - **晋升 lint 策略**：`title` 必填不变（缺失即违规，`_TITLE_PRESCRIPTION` 处方文案语言中立并指引同时补齐两种标题）；`title_en` 缺失只记一条 logger warning、不计入 violations、不阻塞晋升（`core/pm_engine/promotion.py::_lint_title_dir`）。存量标题缺口由 `add-english-titles-for-active-specs` 回填。
-- **存量回填幂等**：全量存量（活跃 + 归档）逐目录读取 proposal/design 起草回填；归档缺 `.spec.yaml` 的目录按脚手架约定补写；已有非空 title 的文件跳过不覆盖；实现窗口内新建/新归档的缺标题目录由收尾增量回扫兜底纳入。
+- **存量回填幂等**：全量存量（活跃 + 归档）逐目录读取 proposal/design 起草回填；归档缺 `.spec.yaml` 的目录按脚手架约定补写；已有非空 title 的文件跳过不覆盖；实现窗口内新建/新归档的缺标题目录由收尾增量回扫兜底纳入。活跃集英文标题（title_en）已由 `add-english-titles-for-active-specs` 全量回填，`scripts/backfill_spec_title_en.py verify` 为其可重复审计命令（`list` 盘点散兵、`set` 行级补写幂等）。
 
 ## 溯源
 
 - 2026-11-06 add-spec-chinese-title（spec/archive/2026-11-16-add-spec-chinese-title/） — 新建本页：立项双通道（fenix-new + evo title_cn）生成 5-25 字中文标题、`.spec.yaml` title 单源存储、read_spec_title 读侧单点（活跃优先归档回退 + 签名缓存 + SummaryIndex 归档映射不做 per-spec glob）、/api/specs 与详情透传、存量全量幂等回填；id/name 语义分离定调见 ADR-330
 - 2026-12-16 add-locale-driven-artifacts-and-titles（spec/changes/add-locale-driven-artifacts-and-titles/） — 双语标题改版：`title` 语义改为「项目 locale 语言展示标题」+ 新增可选 `title_en`；读侧 read_spec_titles 双字段单点（read_spec_title 改薄包装）；API 两字段透传键不缺位；前端 pickSpecTitle 回退链（utils/specTitle.ts）与搜索两种标题命中；晋升 lint title_en 缺失降级告警不拦截；产出侧 fenix-new 按 locale 一次写两行、evo 条目可选 title_en 落盘映射（`_valid_title_value` 共用关卡）
+- 2026-12-16 add-english-titles-for-active-specs（spec/changes/add-english-titles-for-active-specs/） — 活跃集 title_en 存量回填：51 个活跃 `.spec.yaml` 各增一行英文标题；交付可重复脚本 scripts/backfill_spec_title_en.py（list/set/verify，行级插入字节保全 + safe_load 读回关卡）；归档集不在回填范围（Dashboard 已回落 title）

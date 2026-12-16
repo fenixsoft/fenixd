@@ -2,3 +2,4 @@ schema: spec-driven
 created: 2026-12-03
 mode: full
 title: 登记链终点信号裁决桶并补读侧回退
+title_en: Adjudication buckets for chain-terminal signals with read-side fallback
