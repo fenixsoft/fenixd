@@ -1,5 +1,5 @@
 # 仪表盘前端
-> 最后更新：2026-12-16 16:57 UTC+8
+> 最后更新：2026-12-16 17:23 UTC+8
 
 仪表盘前端。本域能力条目清单如下（能力页由存量回填批次逐步产出，落盘后此处升级为链接）。
 
@@ -61,6 +61,7 @@
 | [dsh-plugin-host-follow](dsh-plugin-host-follow.md) | dsh 插件宿主 locale/theme 跟随的 cordis 服务闸形态（服务闸=未声明服务属性访问恒抛、静态 inject 声明=激活 fence 故可选服务禁入静态清单、运行时 inject 子上下文正解、manifest 形态无效、官方插件声明先例、跟随装配纪律与自持 iframe 双仓镜像推送、语言无关判定锚点） | 2026-11-27 17:11 |
 | [dashboard-frontend-load-budget](dashboard-frontend-load-budget.md) | 仪表盘前端加载预算（构建产物不含 simple-icons 整库质量：品牌图标走 vendored 子集模块+再生成脚本、全站冷加载 JS ≤1.6MB gzip、图标 chunk ≤100KB；SPEC 列表数据壳级预取与路由 chunk 并行：跨域进列表页才发射、TTL 10s 消费即删、既有迟到丢弃守卫不变、history.listen 订阅；/favicon.ico 恒 200 ≤10KB） | 2026-12-04 11:56 |
 | [frontend-test-scaffold](frontend-test-scaffold.md) | dashboard 前端守卫测试脚手架与实页验证手法（共用 SSR 脚手架 ssrBundle.mjs：esbuild 打包+react-dom/server 渲染、external 清单、services/umi 桩补齐纪律；纯函数 `.ts` 直测带扩展名导入；Playwright 路由拦截注入时间轴节点的无轮次实页验证；临时验证脚本落 `.history/`） | 2026-12-16 12:47 |
+| [project-spec-tab-title](project-spec-tab-title.md) | 项目/SPEC 深链 tab 题（document.title 组合：列表页 `<项目名> · 页题词`（页题词经 intl menu.projects 随语言即时生效）、详情页 `<spec英文名> · <项目名>`（URL 段即 id 单源、首帧即正确、display name 不进 tab 题）、不命中形态返回 null 回落页题目录键链路、encodeURIComponent 解码失败回落原段、tabTitle.ts 纯函数单源 + 守卫测试钉接线） | 2026-12-16 17:23 |
 
 > 退役注记：v2 商业化界面域十页（v2-overview-page / v2-project-list-page / v2-project-detail-page
 > / v2-spec-detail-page / v2-config-page / v2-alerts-activities / v2-ops-page /
