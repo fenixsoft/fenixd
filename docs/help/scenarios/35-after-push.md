@@ -46,7 +46,7 @@ SPEC 到达 `pushed` 后，它的目录还留在活跃工作区 `spec/changes/<n
 |------|--------|--------------|
 | 总耗时与各阶段耗时 | SPEC 详情页时间轴、`.fenix/STATE.md` 中的 `total_duration`、`/fenix-process <spec-name>` | 时间花在澄清、实现、验证还是审批；哪段反复重跑 |
 | 打回轮数与一次通过率 | SPEC 时间轴里的 `bug-found` → 重新验证次数、验证报告 | 验收标准是否可判定、实现是否偏离设计、是否存在反复修不好的缺陷 |
-| token 消耗与预算告警 | Dashboard 的 token 面板与 SPEC 详情；预算三档告警（`agents.token_budget_millions` 等） | 哪个 SPEC 或哪类车道最费；是否接近 80% 提醒或 100% 升级告警 |
+| token 消耗与预算告警 | Dashboard 的 token 面板与 SPEC 详情；预算三档告警（`agents.token_budget_millions` 等） | 哪个 SPEC 或哪类 Agent 最费；是否接近 80% 提醒或 100% 升级告警 |
 | 验证证据与失败归因 | `.fenix/verify-progress/<spec>/` 的验证报告、web 截图、api 响应 | 失败是产品缺陷、测试场景问题还是环境问题；有无伪失败或跨轮重复的同一失败 |
 | 阻塞、告警与人工介入 | Dashboard「运维记录」、SPEC 详情中的 `blocked` 与告警原因 | 合并冲突、环境阻塞、冻结或告警是否反复出现；哪些操作本该自动却升级到了人工 |
 | 回归测试与代码审查 | 项目页「测试回归」与「代码审查」分面 | 全量回归是否有失败、错误、超时或长耗时用例；代码审查台账是否有未处理条目 |

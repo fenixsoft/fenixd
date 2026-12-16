@@ -8,7 +8,7 @@ Fenix Web Dashboard（`http://localhost:8787`）是跨项目的可视化监控�
 
 ## 启动
 
-```bash
+```text
 /fenix-dashboard
 ```
 

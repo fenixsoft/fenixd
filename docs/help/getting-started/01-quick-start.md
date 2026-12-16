@@ -12,9 +12,11 @@
 
 ## 步骤概览
 
+下面五步里的 `/fenix-*` 命令都在 Claude Code 的对话框里输入，不是终端命令。
+
 ### 1. 初始化（/fenix-setup）
 
-```bash
+```text
 /fenix-setup
 ```
 
@@ -22,7 +24,7 @@
 
 ### 2. 创建需求（/fenix-new）
 
-```bash
+```text
 /fenix-new 我要做一个用户认证功能
 ```
 
@@ -40,7 +42,7 @@
 
 SPEC 到达 `done` 状态后，就到了全流程中唯一的人工门禁点：
 
-```bash
+```text
 /fenix-approve
 ```
 

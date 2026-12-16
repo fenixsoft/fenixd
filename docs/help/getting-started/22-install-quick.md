@@ -58,9 +58,9 @@ fenix-init . --name myproj --type web
 
 ### 4. 启动框架
 
-在项目目录打开 Claude Code，执行：
+在项目目录打开 Claude Code，在对话框里输入（`/fenix-*` 是 Claude Code 的斜杠命令，不是终端命令）：
 
-```bash
+```text
 /fenix-setup
 ```
 
@@ -70,7 +70,7 @@ fenix-init . --name myproj --type web
 
 在项目目录的 Claude Code 里执行：
 
-```bash
+```text
 /fenix-status
 ```
 

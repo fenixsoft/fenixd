@@ -6,7 +6,7 @@
 
 ## /fenix-setup 前要准备什么
 
-假设你要接入的是已有代码的「团队书签墙」仓库：它已经能提交链接、标题和标签，有页面也有 HTTP 接口。`/fenix-setup` 本身是幂等的，会检查依赖、补齐骨架并启动 daemon；但在按下去之前，先把下面四样准备好，首个 SPEC 会顺很多。
+假设你要接入的是已有代码的「团队书签墙」仓库：它已经能提交链接、标题和标签，有页面也有 HTTP 接口。`/fenix-setup` 可以重复运行，会检查依赖、补齐骨架并启动 daemon；但在按下去之前，先把下面四样准备好，首个 SPEC 会顺很多。
 
 ### 1. 仓库与运行环境
 
@@ -44,7 +44,7 @@
 
 - 仓库里已经有 `spec/knowledge/index.md` 时，确认它是最新版本，agent 会按 index-first 先读它；
 - 没有 `spec/knowledge/` 目录时不用手工创建，也不需硬造能力页；agent 接手任务时会静默跳过 index-first，团队约定先放在 `CLAUDE.md` 里即可。首份 SPEC 归档后，归档蒸馏会开始沉淀能力页；
-- 若已有大量历史归档需要一次性沉淀，可按[知识真相源](../reference/14-knowledge-atlas.md)的回填车道处理。
+- 若已有大量历史归档需要一次性沉淀，可按[知识真相源](../reference/14-knowledge-atlas.md)的回填流程处理。
 
 ### 5. 运行 /fenix-setup
 
@@ -54,7 +54,7 @@
 /fenix-setup
 ```
 
-命令会检查依赖、幂等补齐 `.fenix/` 骨架与配置、探测构建产物路径、生成项目简介，并在 systemd 下启动 fenixd daemon。完成后用 `/fenix-status` 确认状态可读、daemon 已运行。
+命令会检查依赖、补齐 `.fenix/` 骨架与配置（重复运行也安全）、探测构建产物路径、生成项目简介，并在 systemd 下启动 fenixd daemon。完成后用 `/fenix-status` 确认状态可读、daemon 已运行。
 
 ## 从零写一份 verify.yaml
 

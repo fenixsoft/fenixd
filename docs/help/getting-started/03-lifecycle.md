@@ -40,7 +40,7 @@
 
 ### implementing（实现中）
 
-**列表页看到它意味着什么**：implementer（或 fast-track、repair、code-fix 车道）正在独立 worktree 中编写代码，或正在修复 merge 冲突。
+**列表页看到它意味着什么**：implementer（或 fast-track、repair、code-fix 通道）正在独立 worktree 中编写代码，或正在修复 merge 冲突。
 
 **你需要做什么**：一般不用操作。想立刻停下整个 SPEC，可在 Dashboard 冻结（会终止其名下所有在跑的 Agent，现场经 WIP checkpoint 保全）；只想取消当前这一次 run，可以取消它，SPEC 会进入取消保持态，之后用「恢复运行」解锁。若因预算耗尽进入 `blocked`，看 error 决定是否调整配置、修改方案或人工恢复。
 
@@ -133,7 +133,7 @@
 
 ## 冻结与解冻
 
-冻结通过 Dashboard 的 SPEC 冻结操作触发（人工冻结没有 CLI 子命令）：状态写入 `blocked`，附带 `frozen: true` 标记与规范前缀的 error。冻结会立即终止该 SPEC 名下所有在跑的 Agent（包括评审、实现、验证、修复等），现场经 WIP checkpoint 保全；冻结期间所有自动链路对状态的改写都会被挡住，唯一出路是解冻。解冻同样在 Dashboard 完成（SPEC 行「解冻」动作，或冻结管理弹窗的解除定时；定时冻结到期由 daemon 自动解冻），恢复冻结前状态并清空 error；对未冻结的 SPEC 执行解冻是幂等空操作，可以放心调用。解冻后若保留分支上还有未合并提交，框架会自动在保留分支上续做，无需从零重做。
+冻结通过 Dashboard 的 SPEC 冻结操作触发（人工冻结没有 CLI 子命令）：状态写入 `blocked`，附带 `frozen: true` 标记与规范前缀的 error。冻结会立即终止该 SPEC 名下所有在跑的 Agent（包括评审、实现、验证、修复等），现场经 WIP checkpoint 保全；冻结期间所有自动链路对状态的改写都会被挡住，唯一出路是解冻。解冻同样在 Dashboard 完成（SPEC 行「解冻」动作，或冻结管理弹窗的解除定时；定时冻结到期由 daemon 自动解冻），恢复冻结前状态并清空 error；对未冻结的 SPEC 执行解冻不会有任何效果，可以放心调用。解冻后若保留分支上还有未合并提交，框架会自动在保留分支上续做，无需从零重做。
 
 ## 取消保持态
 
@@ -141,7 +141,7 @@
 
 - **有意等待，不是故障**：daemon 重启回落、孤儿清理、重派扫描与 admin 巡检都会跳过保持态 SPEC，不复位、不重派、不递增重验计数，也不会因为停着不动被判成卡住。
 - **与冻结并列**：取消保持与冻结是两个互不读写的独立标记；对冻结中的 SPEC 执行终止操作时，会先清掉取消保持标记。
-- **唯一出路是显式复位**：Dashboard SPEC 详情行的「恢复运行」动作（见 [Dashboard 操作手册](../guides/08-dashboard.md)）是保持态的正规出口：先判断能否保留实现分支，命中则保留分支续做、清零相关计数并即时唤醒派发；未命中则降级为普通重派。终态（`done` / `pushed`）、冻结或非保持态的 SPEC 调用它会被幂等拒绝。
+- **唯一出路是显式复位**：Dashboard SPEC 详情行的「恢复运行」动作（见 [Dashboard 操作手册](../guides/08-dashboard.md)）是保持态的正规出口：先判断能否保留实现分支，命中则保留分支续做、清零相关计数并即时唤醒派发；未命中则降级为普通重派。终态（`done` / `pushed`）、冻结或非保持态的 SPEC 调用它会被直接拒绝、不做任何改动。
 
 持久化与恢复细节见[取消保持的持久化与恢复尊重](../../../spec/knowledge/domains/recovery-continuity/cancel-holdstate-durability.md)与[取消保持 SPEC 的恢复运行动作](../../../spec/knowledge/domains/recovery-continuity/cancelled-spec-resume.md)。
 
@@ -165,7 +165,7 @@
 
 ### 评审类冻结的恢复：解冻而非 re_review
 
-评审否决或评审未完成导致冻结的 SPEC，error 里会标明原状态是 `reviewing`。人工修订方案后，直接在 Dashboard 解冻即可：框架解析「原状态 reviewing」后恢复到 `reviewing` 并自动重新派发评审，评审的收口字段已在冻结时清空，重派没有残留。需要注意的是 **「重新评审」入口对冻结中的 SPEC 保持拒绝**，评审类冻结要走解冻而不是重新评审；只有未冻结的历史评审 blocked 条目仍可使用「重新评审」。细节与判定规则见[评审结论消费与中断恢复](../../../spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
+评审否决或评审未完成导致冻结的 SPEC，error 里会标明原状态是 `reviewing`。人工修订方案后，直接在 Dashboard 解冻即可：框架解析「原状态 reviewing」后恢复到 `reviewing` 并自动重新派发评审，评审的运行记录已在冻结时清空，重派没有残留。需要注意的是 **「重新评审」入口对冻结中的 SPEC 保持拒绝**，评审类冻结要走解冻而不是重新评审；只有未冻结的历史评审 blocked 条目仍可使用「重新评审」。细节与判定规则见[评审结论消费与中断恢复](../../../spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
 
 > 告警的存放、分级与自动闭环见[治理与保障](../guides/07-governance-safeguards.md#告警系统自愈无法覆盖时升级人工)：冻结转人工的告警（severity major 及以上）进入人工待处理队列，SPEC 解冻离开 `blocked` 即自动闭环。
 
@@ -174,14 +174,14 @@
 SPEC 处于中断状态（`implementing` / `testing` / `reviewing`）时，daemon 重启会按状态自动回退：
 
 - `implementing` → `ready`：清空陈旧的 run 字段并重置重试计数，重新进入调度池；可保留分支时走保留分支续做；
-- `testing` → `implemented`：只清空测试 run、保留实现锚点，验证流水线全新重入；重启重验计数超预算则冻结转人工；
+- `testing` → `implemented`：只清空测试 run、保留实现分支记录，验证流水线全新重入；重启重验计数超预算则冻结转人工；
 - `reviewing` → `drafted`：清空评审 run 引用与尝试计数，重新进入晋升链。
 
 这是设计行为而非数据丢失：中断状态的 SPEC 本来就没有完成本轮 run，停着只会卡死调度。
 
 **保留分支续做 vs 清空重建**：`implementing` 中断时，如果相对主干有未合并提交，框架会保留本轮实现分支并标记为恢复续做，在保留分支的 worktree 里接着做，而不是从零重派；只有确认零提交、分支缺失或载体不可用时才清空重建，并在日志与告警里留下记录。找回分支的判定按三层回落：STATE 里记录的 `branch` → 在册 worktree 的事实查询 → git 分支命名空间枚举。细节见[恢复分支锚点](../../../spec/knowledge/domains/recovery-continuity/recovery-branch-anchor.md)与[恢复连续性能力域](../../../spec/knowledge/domains/recovery-continuity/_domain.md)。
 
-**fast-track 车道的恢复续做**：`mode: fast-track` 的 SPEC 重启恢复时也走同一套保留续做逻辑：在保留分支的 worktree 里从 tasks.md 第一个未勾选项继续，不新建分支、不重做既有成果；载体不可用时降级为普通全新派发并留下告警。细节见[快车道恢复续做](../../../spec/knowledge/domains/recovery-continuity/fasttrack-recovery-resume.md)。
+**fast-track 通道的恢复续做**：`mode: fast-track` 的 SPEC 重启恢复时也走同一套保留续做逻辑：在保留分支的 worktree 里从 tasks.md 第一个未勾选项继续，不新建分支、不重做既有成果；载体不可用时降级为普通全新派发并留下告警。细节见[fast-track 恢复续做](../../../spec/knowledge/domains/recovery-continuity/fasttrack-recovery-resume.md)。
 
 **repair 修完待重新合并**：repair 通道运行期间状态保持 `implementing`；修复成功后、重新合并进主树之前会落「待重新合并」标记并记录分支。daemon 重启见到这个标记时，直接完成合并并推进到 `implemented`，不会重新派发 implementer、也不经过 `ready` 窗口；重新合并失败则清掉标记并回落保留分支续做路径，由下一轮 run 的正常 merge-back 走冲突处理或熔断。细节见 [merge-back 原位修复](../../../spec/knowledge/domains/worktree-vc/mergeback-inplace-repair.md)。
 
