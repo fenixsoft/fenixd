@@ -1305,11 +1305,10 @@ export default function HelpPage() {
             <div
               style={{
                 position: 'sticky',
-                // 2026-12-16 用户指令「目录左右/上下留白对称」：滚动条距列右边框 16px（margin-right），
-                // 上下各留 16px（margin + sticky top 偏移），与底部既有 16px 呼吸带对称
-                top: HELP_TOC_STICKY_TOP + 16,
-                maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 32px)`,
-                margin: '16px 16px 16px 0',
+                // 2026-12-16 用户裁决「目录四周零间距」：容器 margin/padding 全 0，sticky 紧贴标题栏下缘、
+                // 高度撑满到视口底，滚动条顶端贴容器顶、底端贴视口底；菜单内部左右缩进同为 8px（help.css）
+                top: HELP_TOC_STICKY_TOP,
+                maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px)`,
                 overflowY: 'auto',
               }}
             >
@@ -1332,10 +1331,9 @@ export default function HelpPage() {
               <div
                 style={{
                   position: 'sticky',
-                  top: HELP_TOC_STICKY_TOP + 16,
-                  maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 32px)`,
-                  margin: '16px 0 16px 16px',
-                  padding: '0 8px',
+                  top: HELP_TOC_STICKY_TOP,
+                  maxHeight: `calc(100vh - ${HELP_TOC_STICKY_TOP}px - 16px)`,
+                  padding: '16px 8px',
                   overflowY: 'auto',
                 }}
               >

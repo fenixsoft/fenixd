@@ -3,14 +3,16 @@
    可点击语义由 li 内的真实 <button> 承担（见下方 button reset），
    li 保留列表项角色。 */
 
+/* 2026-12-16 用户裁决「目录四周零间距」：容器与列表上下内边距归零；分组标题左缩进 16→8，
+   与 .help-menu 右侧 8px 对称 */
 .help-menu-sections {
-  padding: 4px 0;
+  padding: 0;
 }
 
 /* 分组标题：小号次级色，分隔四组与附录
    （revise-help-page-layout 2.1：字号 12→13px，落 DESIGN.md 字号阶 13 档） */
 .help-menu-group-title {
-  padding: 8px 16px 2px;
+  padding: 8px 8px 2px;
   color: var(--ant-color-text-secondary);
   font-size: 13px;
   font-weight: 600;
@@ -24,7 +26,7 @@
 .help-menu {
   list-style: none;
   margin: 0;
-  padding: 4px 8px;
+  padding: 0 8px;
 }
 
 .help-menu-item {
