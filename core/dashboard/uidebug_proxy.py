@@ -103,8 +103,12 @@ def rewrite_set_cookies(headers, base: str) -> list[str]:
       跨会话/跨应用串线存储；
     - 无 Path 属性时补写会话根（RFC 6265 默认 Path=上游目录，须显式收口）；
     - Secure 剥除：交付通道是纯 HTTP（frp 隧道无 TLS），带 Secure 的
-      cookie 浏览器不回传。
-    其余属性（HttpOnly/SameSite/Max-Age/Expires）原样保留；上游 30x 与
+      cookie 浏览器不回传；
+    - Domain 剥除：上游域与 dashboard 主机不匹配时浏览器按 RFC 6265 会
+      整条丢弃，剥除后落 host-only cookie 方能实际存储；
+    - 因 Secure 恒被剥除，SameSite=None 归一为 Lax（要求 None 必须
+      Secure 的浏览器否则同样拒收）。
+    其余属性（HttpOnly/Max-Age/Expires）原样保留；上游 30x 与
     正常响应同样处理（303 登录跳转常携带鉴权 Set-Cookie）。
     """
     out: list[str] = []
@@ -116,11 +120,14 @@ def rewrite_set_cookies(headers, base: str) -> list[str]:
             if not a:
                 continue
             low = a.lower()
+            key = a.split("=", 1)[0].strip().lower()
             # Path 判定按「=」切分后键名 strip+lower 归一：容忍「PATH = /x」
             # 等号两侧带空白的书写形态（code-review item 17bd95f9d80e，
             # startswith("path=") 漏剔会与下方追加的 Path=base 叠成双 Path）
-            if low == "secure" or a.split("=", 1)[0].strip().lower() == "path":
-                continue        # Path 统一重写，Secure 剥除
+            if low == "secure" or key in ("path", "domain"):
+                continue        # Path 统一重写，Secure/Domain 剥除
+            if key == "samesite" and a.split("=", 1)[-1].strip().lower() == "none":
+                a = "SameSite=Lax"      # 下方剥除 Secure 后 None 会被拒收
             kept.append(a)
         kept.append("Path=" + base)
         out.append("; ".join([parts[0].strip()] + kept))
