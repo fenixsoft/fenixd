@@ -866,7 +866,6 @@ export default function LlmProviderPanel({ config, onSave, project, onConfigSync
                                           placeholder="0.00"
                                           style={{ width: '100%' }}
                                           controls={false}
-                                          changeOnBlur
                                           parser={(v) => (v == null ? '' : v.replace(/[^\d.]/g, ''))}
                                           title={intl.formatMessage(
                                             { id: 'settings.llm.priceField.title' },
