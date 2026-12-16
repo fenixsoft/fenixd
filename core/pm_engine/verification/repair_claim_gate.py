@@ -277,7 +277,8 @@ def load_dispatch_fingerprint(state_machine, spec_name, logger=None):
                             pass
                     return None
                 return env
-    except (json.JSONDecodeError, TypeError, ValueError, OSError, AttributeError):
+    except (json.JSONDecodeError, TypeError, ValueError, OSError, AttributeError,
+            RecursionError):
         pass
     return None
 
@@ -560,9 +561,20 @@ def reject_repair_claim(pipeline, spec_name, *, verdict_detail: str,
             {expect_status} if isinstance(expect_status, str)
             else set(expect_status)
         )
-        _cur = (target._context.state_machine.read_one(spec_name) or {}).get(
-            "status", ""
-        )
+        try:
+            _cur = (target._context.state_machine.read_one(spec_name) or {}).get(
+                "status", ""
+            )
+        except Exception as e:  # noqa: BLE001 — 复核读失败不穿透拒收决定
+            try:
+                target._context.logger.debug(
+                    "pm_engine",
+                    f"指纹门拒收 error 留痕丢弃 '{spec_name}'（状态复核读取失败: "
+                    f"{type(e).__name__}: {e}）— 无法确认处置状态面，error 不覆写",
+                )
+            except Exception:  # noqa: BLE001 — 留痕失败不穿透拒收决定
+                pass
+            return
         if _cur not in _allowed:
             try:
                 target._context.logger.debug(
@@ -588,12 +600,15 @@ def reject_repair_claim(pipeline, spec_name, *, verdict_detail: str,
             spec_name, {"error": error_text}
         )
         if not error_written:
-            target._context.logger.warning(
-                "pm_engine",
-                f"指纹门拒收 error 留痕写盘失败 '{spec_name}'：update_spec "
-                "返回 False（条目缺失/原子写失败）— rejected 记账已落、"
-                "error 未落盘，拒收原因下轮不可从 error 字段回传",
-            )
+            try:
+                target._context.logger.warning(
+                    "pm_engine",
+                    f"指纹门拒收 error 留痕写盘失败 '{spec_name}'：update_spec "
+                    "返回 False（条目缺失/原子写失败）— rejected 记账已落、"
+                    "error 未落盘，拒收原因下轮不可从 error 字段回传",
+                )
+            except Exception:  # noqa: BLE001 — 留痕失败不穿透拒收决定
+                pass
     except Exception as e:  # noqa: BLE001
         try:
             target._context.logger.warning(
