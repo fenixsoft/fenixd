@@ -33,10 +33,16 @@ export function fitVncFrame(
   desktop?: VncDesktopSize | null,
 ): FrameSize {
   if (!(containerWidth > 0) || !(maxHeight > 0)) return { width: 0, height: 0 };
-  const ratio =
+  const desktopRatio =
     desktop && desktop.width > 0 && desktop.height > 0
       ? desktop.width / desktop.height
       : FALLBACK_RATIO;
+  // 比例健全带（1:10 ~ 10:1，真实桌面最细长不过 32:9 ≈ 3.6 量级）：超出视为
+  // 坏值，整体按未知桌面走 16:9 兜底——否则高封顶生效后 width 会被压成亚像素
+  // （round2 落 0 时更是产出不在「0×0 触发调用方回落 CSS 缺省」契约内的 0×N），
+  // 帧不可见（code-review item bf16f7a44f76）
+  const ratio =
+    desktopRatio >= 0.1 && desktopRatio <= 10 ? desktopRatio : FALLBACK_RATIO;
   const height = Math.min(maxHeight, containerWidth / ratio);
   // 两位小数：抹掉浮点噪声，亚像素级足够（不取整——取整会破坏比例）
   const round2 = (v: number) => Math.round(v * 100) / 100;

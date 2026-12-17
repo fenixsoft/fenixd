@@ -52,6 +52,19 @@ test('容器宽未测得（SSR / 首帧）：返回 0×0，由调用方回落 CS
   assert.deepEqual(fitVncFrame(0, 420, { width: 1024, height: 640 }), { width: 0, height: 0 });
 });
 
+test('极端畸形桌面比例：超出健全带按 16:9 兜底，不产出亚像素/0 宽帧', () => {
+  // bf16f7a44f76：1×2000 之类坏值原实现高封顶后 width 落亚像素（更极端落 0），
+  // 帧不可见；现超带（1:10 ~ 10:1 之外）整体回落 16:9，与未知桌面同形
+  const unknown = fitVncFrame(1478, 420, null);
+  assert.deepEqual(fitVncFrame(1478, 420, { width: 1, height: 2000 }), unknown);
+  assert.deepEqual(fitVncFrame(1478, 420, { width: 2000, height: 1 }), unknown);
+  // 带缘（恰 1:10）仍按桌面比例：高封顶、宽 = 高 × 0.1，可见帧
+  assert.deepEqual(fitVncFrame(1478, 420, { width: 100, height: 1000 }), {
+    width: 42,
+    height: 420,
+  });
+});
+
 // ── 组件层：无边框、无黑底，两处 VNC 嵌入面共用 ────────────────────────
 
 test('VncLiveFrame 渲染：iframe 无边框无黑底，地址走调用方给的 viewer 地址', async () => {
