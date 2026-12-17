@@ -7,6 +7,10 @@
   空 spec_name 直接回退项目；
 - ``/api/specs`` 列表项与详情的 ``locale`` 透传（string | null，键不缺位）；
 - 晋升 lint：``locale: fr`` 报违规（含处方）、``en`` 与缺失通过；
+- 晋升 lint：`title` 通过分支对缺失 `locale` 记一条告警且不阻塞
+  （add-spec-metadata-defaults-and-lint 4.1）；
+- 脚手架：``new_change`` 在无 ``general.locale``（缺省 zh）与
+  ``general.locale: en`` 两种项目下写出的 ``locale`` 行；
 - evolution 落盘 ``.spec.yaml`` 含 ``locale`` 行（值取项目 locale）。
 """
 
@@ -18,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.i18n import project_locale, spec_locale
-from core.pm_engine.promotion import lint_locale_dir
+from core.pm_engine.promotion import lint_locale_dir, lint_title_dir
 from core.spec_mode import read_spec_locale
 
 
@@ -180,6 +184,85 @@ class TestPromotionLocaleLint:
     def test_null_value_is_violation(self, tmp_path):
         d = _mk_spec(tmp_path / "a", spec_yaml="schema: spec-driven\nlocale:\n")
         assert len(lint_locale_dir(d)) == 1
+
+
+# ── 晋升 lint：title 通过分支的 locale 缺失告警 ─────────────────────────
+
+
+class _RecordingLogger:
+    """收集 warning 消息的最小 logger（消息为最后一个位置参数）。"""
+
+    def __init__(self):
+        self.warnings: list[str] = []
+
+    def warning(self, *args):
+        self.warnings.append(args[-1] if args else "")
+
+
+class TestTitleLintLocaleMissingWarning:
+    def _dir(self, tmp_path: Path, body: str) -> Path:
+        d = tmp_path / "spec" / "changes" / "demo"
+        d.mkdir(parents=True)
+        (d / ".spec.yaml").write_text(body, encoding="utf-8")
+        return d
+
+    def test_missing_locale_warns_once_and_passes(self, tmp_path):
+        # title/title_en 齐备，只缺 locale → 恰一条 locale 缺失告警
+        d = self._dir(tmp_path, "schema: spec-driven\ntitle: 演示标题\ntitle_en: English title\n")
+        lg = _RecordingLogger()
+        assert lint_title_dir(d, "demo", lg) == []  # 不阻塞晋升
+        assert len(lg.warnings) == 1
+        assert "locale 缺失" in lg.warnings[0]
+
+    def test_present_locale_no_locale_warning(self, tmp_path):
+        d = self._dir(tmp_path, "schema: spec-driven\ntitle: 演示标题\nlocale: en\n")
+        lg = _RecordingLogger()
+        assert lint_title_dir(d, "demo", lg) == []
+        assert not any("locale" in w for w in lg.warnings)
+
+    def test_title_missing_violation_does_not_warn_locale(self, tmp_path):
+        # title 缺失走违规 return 的分支不重复告警 locale（违规已拦截晋升）
+        d = self._dir(tmp_path, "schema: spec-driven\n")
+        lg = _RecordingLogger()
+        assert len(lint_title_dir(d, "demo", lg)) == 1
+        assert not any("locale" in w for w in lg.warnings)
+
+    def test_fr_is_violation_via_value_gate_not_missing_warning(self, tmp_path):
+        # 非法取值由 _lint_locale 独立承担违规，title 门不产 locale 缺失告警
+        d = _mk_spec(
+            tmp_path / "a",
+            spec_yaml="schema: spec-driven\ntitle: 演示标题\ntitle_en: English title\nlocale: fr\n",
+        )
+        lg = _RecordingLogger()
+        assert lint_title_dir(d, "demo", lg) == []
+        assert not any("locale" in w for w in lg.warnings)
+        assert len(lint_locale_dir(d)) == 1
+
+
+# ── 脚手架：new_change 默认写 locale 行 ────────────────────────────────
+
+
+class TestScaffoldDefaultLocale:
+    def test_default_project_writes_zh(self, tmp_path):
+        from core.spec_gen import new_change
+
+        root = _mk_project(tmp_path / "a")  # 无 general.locale（缺省 zh）
+        d = new_change(root, "loc-zh-demo")
+        text = (d / ".spec.yaml").read_text(encoding="utf-8")
+        assert "locale: zh\n" in text
+        # 行序契约：locale 紧随 created 行之后
+        lines = text.splitlines()
+        created_idx = next(i for i, l in enumerate(lines) if l.startswith("created:"))
+        assert lines.index("locale: zh") == created_idx + 1
+
+    def test_en_project_writes_en(self, tmp_path):
+        from core.spec_gen import new_change
+
+        root = _mk_project(tmp_path / "a", "en")
+        d = new_change(root, "loc-en-demo")
+        text = (d / ".spec.yaml").read_text(encoding="utf-8")
+        assert "locale: en\n" in text
+        assert "locale: zh" not in text
 
 
 # ── evolution 落盘含 locale 行 ─────────────────────────────────────────

@@ -21,9 +21,17 @@
     # 审计：全部活跃 SPEC 同时具备非空 title 与 title_en 才退出 0，并打印核对数
     python3 scripts/backfill_spec_title_en.py verify
 
+    # 跨项目报告：遍历 Dashboard 注册项目，列出各自缺 title_en / locale 的
+    # 活跃 SPEC（任一缺失退出 1；只读不写文件）
+    python3 scripts/backfill_spec_title_en.py report
+
 活跃集口径：``spec/changes/<name>/.spec.yaml`` 存在的目录（无 .spec.yaml 的
 stray 目录，如仅含 prototype 的 redesign-command-center-ledger/，不属于集合）。
 归档集 spec/archive/ 不在处理范围。
+
+默认项目根（add-spec-metadata-defaults-and-lint 3.1）：``--root`` 显式指定 >
+当前目录（其下存在 ``spec/changes/`` 时）> 脚本所在仓库；回退脚本所在仓库时
+在 stderr 打印解析到的根，避免「在别的项目下运行却作用于 fenixd」的静默错误。
 
 `set` 的安全纪律：
 - `<name>` 无对应 `.spec.yaml` → 退出非 0，不创建、不触碰任何文件；
@@ -31,7 +39,11 @@ stray 目录，如仅含 prototype 的 redesign-command-center-ledger/，不属�
   反斜杠等 YAML 易碎形态）→ 退出非 0，不落盘；
 - 已有 `title_en:` 行时原位替换该行（不移动位置）；幂等，可随时重跑。
 
-独立运行（仅依赖 PyYAML），不 import core 包。
+list/set/verify 独立运行（仅依赖 PyYAML），不 import core 包；`report` 是
+本脚本首个依赖 core 的子命令——仅在 report 分支先把脚本所在仓库根注入
+sys.path 再局部 import `core.dashboard.registry`（`Registry()` 无参构造取
+用户级注册表，与 cwd 无关；add-spec-metadata-defaults-and-lint 3.2 / D4），
+import 失败退出非 0 并提示。
 """
 
 from __future__ import annotations
@@ -49,7 +61,26 @@ except ImportError:  # pragma: no cover - 环境缺依赖时的可读提示
     sys.exit(2)
 
 
-DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_default_root(cwd: Path | None = None) -> Path:
+    """默认项目根解析（add-spec-metadata-defaults-and-lint 3.1 / design D3）。
+
+    顺序：``--root`` 显式指定（在 main 里短路，不走本函数）> 当前工作目录
+    （其下存在 ``spec/changes/`` 即视为项目根）> 脚本所在仓库。回退脚本所在
+    仓库时在 stderr 打印解析到的根——避免再次出现「在别的项目下运行却作用
+    于 fenixd」的静默错误（proposal Why 段）。
+    """
+    workdir = Path(cwd) if cwd is not None else Path.cwd()
+    if (workdir / "spec" / "changes").is_dir():
+        return workdir
+    print(
+        f"提示：当前目录 {workdir} 下无 spec/changes/，"
+        f"回退脚本所在仓库根 {SCRIPT_REPO_ROOT}",
+        file=sys.stderr,
+    )
+    return SCRIPT_REPO_ROOT
 
 
 def changes_root(root: Path) -> Path:
@@ -106,6 +137,40 @@ def verify(root: Path) -> tuple[int, list[str]]:
         if data is None or not _title_value(data, "title") or not _title_value(data, "title_en"):
             failed.append(path.parent.name)
     return checked, failed
+
+
+def report(projects: list[dict]) -> int:
+    """跨项目报告（add-spec-metadata-defaults-and-lint 3.2 / design D4）：只读。
+
+    遍历 Dashboard 注册项目（`Registry().list_projects()` 的 `name` / `path`
+    条目），对每个项目复用 `list` 的枚举口径（`active_spec_files`）列出缺少
+    `title_en` 或 `locale` 的活跃 SPEC，输出 `项目名\\tSPEC 名\\t缺失字段`。
+    项目路径不可读（path 非法或 `spec/changes/` 不存在）按「无法检查」提示
+    并继续，不抛错；`.spec.yaml` 解析失败视同两字段全缺（信号从宽）。任一
+    缺失退出码 1，全部齐备退出码 0；不写任何文件。
+    """
+    any_missing = False
+    for proj in projects:
+        if not isinstance(proj, dict):
+            continue
+        raw_name = proj.get("name")
+        name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else "<unnamed>"
+        raw_path = proj.get("path")
+        root = Path(raw_path) if isinstance(raw_path, str) and raw_path.strip() else None
+        if root is None or not (root / "spec" / "changes").is_dir():
+            print(f"{name}\t无法检查（spec/changes/ 不存在或项目路径不可读）")
+            continue
+        for spec_path in active_spec_files(root):
+            data = _load_spec(spec_path)
+            missing: list[str] = []
+            if data is None or not _title_value(data, "title_en"):
+                missing.append("title_en")
+            if data is None or "locale" not in data:
+                missing.append("locale")
+            if missing:
+                any_missing = True
+                print(f"{name}\t{spec_path.parent.name}\t{', '.join(missing)}")
+    return 1 if any_missing else 0
 
 
 def _yaml_safe(title: str) -> bool:
@@ -204,7 +269,12 @@ def set_title(root: Path, name: str, title: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="仓库根目录（默认脚本所在仓库）")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="仓库根目录（缺省取当前目录——其下存在 spec/changes/ 时；否则回退脚本所在仓库并在 stderr 提示）",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="列出缺 title_en 的活跃 SPEC（每行一个目录名）")
@@ -215,8 +285,13 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("verify", help="审计：全部活跃 SPEC 均有非空 title 与 title_en 才退出 0")
 
+    sub.add_parser(
+        "report",
+        help="跨项目报告：遍历 Dashboard 注册项目，列出缺 title_en/locale 的活跃 SPEC（只读；存在缺失退出 1）",
+    )
+
     args = parser.parse_args(argv)
-    root = args.root
+    root = args.root if args.root is not None else resolve_default_root()
 
     if args.command == "list":
         for name in list_missing(root):
@@ -235,6 +310,30 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{checked} checked, all active changes carry title and title_en")
         return 0
+
+    if args.command == "report":
+        # 本脚本首个 import core 的子命令（add-spec-metadata-defaults-and-lint
+        # D4）：仅在 report 分支把脚本所在仓库根注入 sys.path 后局部 import，
+        # list/set/verify 保持独立运行不触碰 core 包。
+        if str(SCRIPT_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(SCRIPT_REPO_ROOT))
+        try:
+            from core.dashboard.registry import Registry
+        except ImportError as e:
+            print(
+                f"错误：report 依赖脚本所在仓库（{SCRIPT_REPO_ROOT}）的 core 包，"
+                f"import 失败：{e}",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            # Registry() 无参构造取用户级注册表（~/.config/fenixd/dashboard.yaml），
+            # 与 cwd 无关（core/evolution.py、core/self_update_apply.py 同款先例）。
+            projects = Registry().list_projects()
+        except Exception as e:  # noqa: BLE001 — 注册表读失败统一非 0 退出并留痕
+            print(f"错误：读取 Dashboard 项目注册表失败：{e}", file=sys.stderr)
+            return 2
+        return report(projects)
 
     return 1  # pragma: no cover - argparse required=True 保证不可达
 

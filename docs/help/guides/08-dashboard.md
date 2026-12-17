@@ -55,7 +55,9 @@ SPEC 标题双语存放于各 SPEC 的 `.spec.yaml`：`title`（项目 locale �
 
 #### SPEC 的 agent 产物语言（locale 字段）
 
-`.spec.yaml` 的可选字段 `locale`（取值 `zh` / `en`）决定**该 SPEC 自己**的 agent 产物语言，优先级为 SPEC `locale` → 项目 `general.locale` → `zh`：英文起草的 SPEC 设 `locale: en` 后，它的后续 run（实现、评审、验证、修复）产出的文档、摘要、理由等一律为英文，即使项目整体是中文。该字段由 /fenix-new 立项时写入（缺省等于项目 locale；用户以其他语言起草时写对应值，`--modify --locale` 可改），evolution 立项的 SPEC 落盘时写当时的项目 locale。缺失或不合法时回退项目 `general.locale`，存量 SPEC 行为不变。注意：该字段只影响之后新产出的内容，历史 run 记录（已产出的中文摘要、理由等）是历史事实，不会随该字段改变；Dashboard 界面不展示该字段。
+`.spec.yaml` 的可选字段 `locale`（取值 `zh` / `en`）决定**该 SPEC 自己**的 agent 产物语言，优先级为 SPEC `locale` → 项目 `general.locale` → `zh`：英文起草的 SPEC 设 `locale: en` 后，它的后续 run（实现、评审、验证、修复）产出的文档、摘要、理由等一律为英文，即使项目整体是中文。该字段由脚手架创建 `.spec.yaml` 时默认写入项目 locale；/fenix-new 立项以其他语言起草时改写该行，`--modify --locale` 可改，evolution 立项的 SPEC 落盘时写当时的项目 locale。缺失或不合法时回退项目 `general.locale`，存量 SPEC 行为不变；字段缺失时晋升日志记一条告警（不计违规、不阻塞晋升），让漏字段在日志可见。注意：该字段只影响之后新产出的内容，历史 run 记录（已产出的中文摘要、理由等）是历史事实，不会随该字段改变；Dashboard 界面不展示该字段。
+
+缺字段盘点可用英文标题回填脚本的 `report` 子命令：遍历 Dashboard 注册的全部项目，只读列出各自缺少 `title_en` 或 `locale` 的活跃 SPEC（每行输出项目名、SPEC 名、缺失字段），存在缺失时退出码 1、全部齐备时退出码 0；项目路径不可读时按「无法检查」提示并继续。脚本默认作用于当前目录（其下存在 `spec/changes/` 时），否则回退脚本所在仓库并在 stderr 打印解析到的根，`--root` 显式指定优先；`list` / `set` / `verify` 子命令按各自口径作用于同一根。
 
 #### 托管态徽标与「安装托管」
 

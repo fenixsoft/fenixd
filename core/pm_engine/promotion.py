@@ -515,6 +515,12 @@ def _lint_title_dir(spec_dir: Path, spec_name: str, logger=None) -> list:
     warning（logger 缺省走 _NULL_LOGGER 静默），不计入 violations、不阻塞
     晋升——存量单字段 SPEC 由 add-english-titles-for-active-specs 回填，
     容错优先。
+
+    add-spec-metadata-defaults-and-lint 2.1 / design D2：同一 title 通过分支
+    并列产出 `locale` 缺失告警（文案与 title_en 缺失告警并列，便于 grep），
+    同款只留痕不拦截；取值非法违规由独立函数 _lint_locale 承担（晋升主流程
+    并列调用），此处只提示字段整行缺失，不重复产出取值信号；title 缺失走
+    违规 return 的分支不告警 locale（违规本身已拦截晋升）。
     """
     if not spec_dir.is_dir():
         return []
@@ -546,6 +552,18 @@ def _lint_title_dir(spec_dir: Path, spec_name: str, logger=None) -> list:
                         "pm_engine",
                         f"Title lint warning '{spec_name}': title_en 缺失"
                         "（英文标题，可选；建议同时补齐两种标题）",
+                    )
+                if "locale" not in data:
+                    # locale 缺失告警（add-spec-metadata-defaults-and-lint 2.1 /
+                    # design D2）：与 title_en 缺失告警并列产出，同款只留痕
+                    # 不拦截——不计 violations、晋升照常通过。取值非法违规由
+                    # _lint_locale 独立承担，此处只提示字段整行缺失；键出现
+                    # 但取值为空/非法的形态不在此告警（该信号归取值门）。
+                    lg.warning(
+                        "pm_engine",
+                        f"Spec lint warning '{spec_name}': locale 缺失"
+                        "（SPEC 产物语言字段，可选；缺失按项目 general.locale"
+                        " 解析，建议补写 locale: zh 或 locale: en 行）",
                     )
                 return []
         if not detail and data is not None and not isinstance(data, dict):

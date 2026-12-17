@@ -272,7 +272,23 @@ def new_change(project_root: Path, name: str) -> Path:
     except FileExistsError:
         raise ValueError(f"Change '{name}' already exists at {change_dir}") from None
     # [fenix-ignore:e81928515ea8] .spec.yaml created 属渲染/对账面（无计算消费方）：本地裸日期与 fix-cr 草稿（code_review now_local().strftime，SPEC-B 批④收拢）及 evo 草稿（evolution，item d5d52cddf5d6「不用 UTC 日期」）同族同口径，单改 UTC 反致同树双口径；date.today() 不在 timelib AST 守卫禁用面。
-    metadata = f"schema: {DEFAULT_SCHEMA}\ncreated: {date.today().isoformat()}\n"
+    # locale 默认值在脚手架机械写入（add-spec-metadata-defaults-and-lint 1.1 /
+    # design D1）：项目与 SPEC 同语言的常见情形不再依赖起草 agent 自觉写
+    # locale 行；以其他语言起草时由 fenix-new 技能改写该行。project_locale
+    # 局部导入防环（core.i18n ↔ 消费方包的导入顺序耦合，与 spec_locale 读侧
+    # 同款先例）；导入或解析失败按 fail-open 回退 zh（与 project_locale 自身
+    # 的兜底承诺同口径——缺失合法，读侧回退项目 locale，写侧不阻塞立项）。
+    try:
+        from core.i18n import project_locale
+
+        spec_locale_value = project_locale(project_root)
+    except Exception:  # noqa: BLE001 — 导入/解析失败一律回退 zh，不阻塞立项
+        spec_locale_value = "zh"
+    metadata = (
+        f"schema: {DEFAULT_SCHEMA}\n"
+        f"created: {date.today().isoformat()}\n"
+        f"locale: {spec_locale_value}\n"
+    )
     try:
         (change_dir / ".spec.yaml").write_text(metadata, encoding="utf-8")
     except Exception:
