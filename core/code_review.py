@@ -295,7 +295,12 @@ def read_review_out_rows(project_root, run_id: str, on_error=None) -> List[dict]
                 except Exception:  # noqa: BLE001 — 回调异常不影响读取主流程
                     pass
             continue
-        for lineno, line in enumerate(text.splitlines(), 1):
+        # code-review item 5313ea86be3a（同族修复，对齐 _read_items_unlocked
+        # 与 evolution 5c34aacdbeec 先例）：分片为 agent 直写、写侧序列化是否
+        # 转义 U+2028/U+2029/NEL 未核实，splitlines() 会按其边界把含此类字符
+        # 的产物行裂成两个半行 JSON、双双解析失败被静默跳过（该来源发现漏读）；
+        # 按 \n 硬分割 + 行尾 .strip() 兜 \r\n，与 items 侧读取口径对齐。
+        for lineno, line in enumerate(text.split("\n"), 1):
             line = line.strip()
             if not line:
                 continue
@@ -535,7 +540,15 @@ def _read_items_unlocked(
         if degraded_out is not None:
             degraded_out.append(True)
         return out
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    # code-review item 5313ea86be3a（对齐 evolution._parse_items_text 的
+    # 5c34aacdbeec 先例）：按 \n 硬分割而非 splitlines()——写侧
+    # json.dumps(ensure_ascii=False) 不转义 U+2028/U+2029/NEL，splitlines()
+    # 会按其边界拆行，含此类字符的台账记录（LLM 产出的 title/description/
+    # evidence 可携带）裂成两个半行 JSON、双双解析失败，条目从全部按 index
+    # 的读侧永久消失（半行仅以 corrupted_out 原样回写留痕，且每次读取都
+    # 触发未节流的 JSON 损坏 WARNING）；落盘单行内唯一的真实换行即写侧追加
+    # 的 \n，行尾 .strip() 兜住 \r\n，空行跳过语义不变。
+    for lineno, line in enumerate(text.split("\n"), start=1):
         line = line.strip()
         if not line:
             continue
