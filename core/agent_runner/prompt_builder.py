@@ -1037,7 +1037,10 @@ class PromptBuilder:
 
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：运行时
         # 注入段末尾、项目级附加段之前，全部 agent 类型一致注入。
-        prompt += self._locale_section()
+        # add-spec-level-locale-override 1.3：模板路径覆盖全部 SPEC 对象车道
+        # （D2：SPEC 是本次 run 的实现/评审/验证对象），传入 spec_name 按 SPEC
+        # 解析（无覆盖回退项目 locale，零迁移）。
+        prompt += self._locale_section(spec_name)
 
         # 项目级附加提示词（D2）：附加在完整 prompt（通用主体 + 动态段）之后
         prompt += self._project_extra_section(agent_type, spec_name, wt_path)
@@ -1625,23 +1628,40 @@ class PromptBuilder:
 
     # ── 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）──────
 
-    def _locale_section(self) -> str:
-        """「产物语言」注入段（add-locale-driven-artifacts-and-titles 1.2）。
+    def _locale_section(self, spec_name: "str | None" = None) -> str:
+        """「产物语言」注入段（add-locale-driven-artifacts-and-titles 1.2；
+        SPEC 级覆盖 add-spec-level-locale-override 1.3）。
 
         文案单源 ``core/i18n.py`` 键 ``prompt.locale_artifact_language``（zh/en
-        各一条，框架内唯一的双语提示词文案，design D1）；产物语言 = 项目
-        ``general.locale``，经 ``core.i18n.project_locale`` 单源解析（缺省/非法
-        回退 zh，knowledge 三车道同源）。位置约定：运行时注入段**末尾**、项目
-        级附加段之前——模板路径（``_build_prompt``）与五条独立构建路径
-        （repair / self-review / evolution / code-review / code-fix）均在
-        ``_project_extra_section`` 之前就地追加，不改变既有段落顺序
-        （agent-prompt-files 注入顺序不变式只约束动态段之间的相对次序，本段
-        殿后不插队）。
+        各一条，框架内唯一的双语提示词文案，design D1）；产物语言经
+        ``core.i18n.spec_locale`` 单源解析（缺省/非法回退项目 locale 再回退
+        zh，knowledge 三车道同源）。
+
+        design D2 判定规则（后续车道接入时按此解释，不各自另行裁断）：**
+        ``spec_name`` 存在且该 SPEC 是本次 run 的实现/评审/验证对象时按 SPEC
+        解析**（``_build_prompt`` 全部模板车道：planner-plan / planner-judge /
+        implementer / fast-track / verifier / spec-review / administrator /
+        arbiter / dispute-judge，及 ``_build_repair_prompt``、
+        ``_build_code_fix_prompt``）；**无 SPEC 对象的路径保持项目 locale**——
+        ``_build_self_review_prompt``（token 语境，非 SPEC）、
+        ``_build_evolution_prompt``（spec_name 语义是「被复核的条目」而非实现
+        对象）、``_build_code_review_prompt``（周期审查，无 SPEC）不传本参，
+        knowledge 三条车道（知识页是项目级产物）继续直调 ``project_locale``。
+
+        ``spec_name`` 缺省 None：不传即与既有行为逐字节一致（无 SPEC 覆盖时
+        ``spec_locale`` 回退 ``project_locale``，零迁移）。
+
+        位置约定：运行时注入段**末尾**、项目级附加段之前——模板路径
+        （``_build_prompt``）与五条独立构建路径（repair / self-review /
+        evolution / code-review / code-fix）均在 ``_project_extra_section``
+        之前就地追加，不改变既有段落顺序（agent-prompt-files 注入顺序不变式
+        只约束动态段之间的相对次序，本段殿后不插队）。
         """
-        from core.i18n import project_locale, t  # 目录与解析单源（局部导入防环，runner 同款先例）
+        from core.i18n import spec_locale, t  # 目录与解析单源（局部导入防环，runner 同款先例）
 
         return "\n\n" + t(
-            "prompt.locale_artifact_language", project_locale(self._pm.project_root)
+            "prompt.locale_artifact_language",
+            spec_locale(self._pm.project_root, spec_name),
         )
 
     def _project_extra_section(
@@ -2396,8 +2416,9 @@ class PromptBuilder:
         # 条目（prompt 完全代码内构建，见 _build_prompt 分派处注释），本调用
         # 今日按白名单外类型零注入落地——日后纳管自动生效，无 KeyError 面。
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
-        # 构建路径同款殿后注入（项目级附加段之前）。
-        prompt += self._locale_section()
+        # 构建路径同款殿后注入（项目级附加段之前）。repair 的修复对象就是本
+        # spec（D2），传入 spec_name 按 SPEC 解析。
+        prompt += self._locale_section(spec_name)
         prompt += self._project_extra_section("repair", spec_name)
         return prompt
 
@@ -2465,7 +2486,9 @@ class PromptBuilder:
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
-        # 构建路径同款殿后注入（项目级附加段之前）。
+        # 构建路径同款殿后注入（项目级附加段之前）。self-review 无 SPEC 对象
+        # （token 语境，add-spec-level-locale-override D2）——不传 spec_name，
+        # 按项目 locale 解析。
         prompt += self._locale_section()
         prompt += self._project_extra_section("self-review", token)
         return prompt
@@ -2570,7 +2593,9 @@ class PromptBuilder:
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
-        # 构建路径同款殿后注入（项目级附加段之前）。
+        # 构建路径同款殿后注入（项目级附加段之前）。evolution 的 spec_name
+        # 语义是「被复核的条目」而非本次 run 的实现对象（add-spec-level-
+        # locale-override D2）——不传 spec_name，按项目 locale 解析。
         prompt += self._locale_section()
         prompt += self._project_extra_section("evolution", spec_name)
         return prompt
@@ -2687,7 +2712,9 @@ class PromptBuilder:
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
-        # 构建路径同款殿后注入（项目级附加段之前）。
+        # 构建路径同款殿后注入（项目级附加段之前）。周期审查无 SPEC 对象
+        # （token 语境，add-spec-level-locale-override D2）——不传 spec_name，
+        # 按项目 locale 解析。
         prompt += self._locale_section()
         prompt += self._project_extra_section("code-review", token)
         return prompt
@@ -2825,8 +2852,13 @@ class PromptBuilder:
         # 附加内容对本车道静默 no-op——与模板路径调用点同形态就地追加（置于
         # 收尾，维持「项目级附加段位于 prompt 末尾」约定；缺席零注入）。
         # 产物语言注入段（add-locale-driven-artifacts-and-titles 1.2）：独立
-        # 构建路径同款殿后注入（项目级附加段之前）。
-        prompt += self._locale_section()
+        # 构建路径同款殿后注入（项目级附加段之前）。add-spec-level-locale-
+        # override 1.3 / D2：本函数首参在 fastlane 修复轮承载失败用例所属 SPEC
+        # 名（_execute_agent(spec_name, "code-fix", ...) 直通），传入按 SPEC
+        # 解析；周期批（run_code_fix）该槽位是 run_id（code-fix-<epoch>，非
+        # SPEC 目录名），read_spec_locale 解析为 None 自动回退项目 locale，
+        # 「可能为空」的两态由此统一收口，不抛错。
+        prompt += self._locale_section(run_id)
         prompt += self._project_extra_section("code-fix", run_id)
         return prompt
 
