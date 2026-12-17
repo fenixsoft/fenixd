@@ -3,3 +3,4 @@ created: 2026-11-25
 mode: fast-track
 title: 审查子代理429节流与退避
 title_en: Throttle and backoff for review subagent 429s
+locale: zh

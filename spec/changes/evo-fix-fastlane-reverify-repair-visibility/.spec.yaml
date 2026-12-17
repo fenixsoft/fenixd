@@ -3,3 +3,4 @@ created: 2026-12-05
 mode: fast-track
 title: fastlane 子集重验修复可见性
 title_en: Make fastlane subset reverification see branch repairs
+locale: zh

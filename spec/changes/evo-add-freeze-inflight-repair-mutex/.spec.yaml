@@ -3,3 +3,4 @@ created: 2026-12-05
 mode: fast-track
 title: 升级冻结前在飞修复互斥检查
 title_en: In-flight repair mutex check before freeze escalation
+locale: zh

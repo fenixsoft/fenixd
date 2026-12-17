@@ -3,3 +3,4 @@ created: 2026-11-26
 mode: fast-track
 title: 测试目录忽略规则收敛与回归面恢复
 title_en: Converge test-dir ignore rules and restore regression surface
+locale: zh

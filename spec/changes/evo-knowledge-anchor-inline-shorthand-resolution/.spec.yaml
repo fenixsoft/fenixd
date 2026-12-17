@@ -3,3 +3,4 @@ created: 2026-11-29
 mode: fast-track
 title: 知识体检行内简写锚点误报修复
 title_en: Fix inline shorthand anchor false positives in knowledge audit
+locale: zh

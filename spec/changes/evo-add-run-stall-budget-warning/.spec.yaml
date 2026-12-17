@@ -3,3 +3,4 @@ created: 2026-12-02
 mode: fast-track
 title: 单 run 停滞累计越线 warning 信号
 title_en: Warning signal when a run stall crosses its budget
+locale: zh
