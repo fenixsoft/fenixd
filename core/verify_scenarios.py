@@ -256,6 +256,19 @@ def _validate_spec_name(spec_name: str) -> str:
     变更复用旧裁决）。拒绝后病理形态不落盘，两侧口径恒等；内部空白等
     safe_component 原样保留的形态不受影响。
     """
+    # UTF-8 计长先于形态判定（code-review 4a587aa34637，对齐
+    # spec_naming.validate_spec_name 的 item f21056e28beb 口径）：含未配对
+    # 代理字符（lone surrogate，如 surrogateescape 解码出的畸形名）的
+    # spec_name 无法按 UTF-8 编码，就地捕获并按「含非法字符」抛与下方同一
+    # 风格的 ValueError——不拦时裸 UnicodeEncodeError 虽是 ValueError 子类、
+    # 调用方兜底不受影响，但错误文案与其余非法形态不一致；repr 回显安全，
+    # 不会复现编码失败。
+    try:
+        spec_name_bytes = len(spec_name.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError(
+            f"非法 spec 名（含无法按 UTF-8 编码的非法字符）: {spec_name!r}"
+        ) from None
     if (
         not spec_name
         or not spec_name.strip(".")
@@ -264,7 +277,7 @@ def _validate_spec_name(spec_name: str) -> str:
         or ".." in spec_name
         or spec_name != spec_name.strip()
         or re.search(r"[\x00-\x1f\x7f]", spec_name)
-        or len(spec_name.encode("utf-8")) > _MAX_SPEC_NAME_BYTES
+        or spec_name_bytes > _MAX_SPEC_NAME_BYTES
     ):
         raise ValueError(
             f"非法 spec 名（为空/纯点成分/含路径分隔符或 .."
