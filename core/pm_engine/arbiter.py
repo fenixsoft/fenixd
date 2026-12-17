@@ -162,6 +162,23 @@ LEDGER_SEGMENT_KEYS = (
 )
 
 
+def _frozen_state(entry: dict) -> bool:
+    """spec entry 冻结态判定——委托 engine.PMEngine._frozen_state 双判据单源。
+
+    frozen 结构化标记 OR legacy 文本契约（status=blocked 且 error 以
+    FREEZE_ERROR_PREFIX 开头）。本模块回扫候选与处置解冻两处判定此前只查
+    frozen 结构化键，字段化之前冻结且至今未解冻的存量 legacy 冻结件被判
+    未冻结（回扫漏扫；处置解冻分支整体跳过且不落 unfreeze_error）。函数级
+    import 规避模块级环：engine→family 为模块级链，escalation_chain→arbiter
+    亦为函数级惰性消费（同款先例）；静态助手无实例状态，类引用直调即可
+    （arbiter lane 不持 PMEngine 引用，family/recovery 的 self._pm 通路在此
+    不可用）。
+    """
+    from core.pm_engine.engine import PMEngine  # noqa: PLC0415 —— 惰性导入避免模块级环
+
+    return PMEngine._frozen_state(entry)
+
+
 def arbiter_failure_signature(spec: str, signal_type: str) -> str:
     """失败签名（dedup 键单源）：``<spec>::<signal_type>``。
 
@@ -900,7 +917,7 @@ class ArbiterLane:
         return {sig for sig, kind in pairs if kind in kinds}
 
     def _backlog_candidates(self, sm) -> List[dict]:
-        """存量回扫候选判定：frozen=true ∧ 同 spec pending 机器升级告警。
+        """存量回扫候选判定：冻结态（``_frozen_state`` 双判据）∧ 同 spec pending 机器升级告警。
 
         - ``frozen_until`` 非空（定时冻结）显式排除（scheduled-unfreeze 自愈
           在先，与事件触发面同口径）；
@@ -937,7 +954,11 @@ class ArbiterLane:
             # 整轮」承诺）——留 warning 继续，不让一处异常使整轮回扫作废。
             try:
                 e = entry or {}
-                if not e.get("frozen"):
+                # 冻结判定收编 _frozen_state 双判据单源（code-review item
+                # d8729d65db7c，对齐 escalation_chain item a2a461c051d1 同口径）：
+                # 此前只查 frozen 结构化键，字段化之前冻结且至今未解冻的存量
+                # legacy 冻结件（仅 blocked+冻结 error）被判未冻结漏扫不派发。
+                if not _frozen_state(e):
                     continue
                 if str(e.get("frozen_until") or "").strip():
                     continue
@@ -1681,10 +1702,20 @@ class ArbiterLane:
                 from core.state_machine import SpecStatus
 
                 entry = (sm.read_all() or {}).get(spec) or {}
-                # 冻结判定（fix-restart-dual-dispatch S4 结构化字段口径）：
-                # frozen=True 字段而非 "frozen" 状态值——机器冻结落
-                # status=blocked + frozen=True（freeze_for_human 单一入口）
-                if entry.get("frozen"):
+                # 冻结判定收编 _frozen_state 双判据单源（code-review item
+                # d8729d65db7c，与 escalation_chain._close_chain_success item
+                # a2a461c051d1 同口径）：frozen=True 结构化键 OR legacy 文本
+                # 契约（blocked+冻结 error）。此前只查 frozen 键——存量 legacy
+                # 冻结件被判未冻结整体跳过解冻分支且不落 unfreeze_error，
+                # resolved 硬门合法放行后原告警被 _finalize_alert 零噪音终态化
+                # 而 spec 仍滞留 blocked+冻结文本，人工失去 pending 入口
+                # （63d6c5e1db18 为非法 status_after 场景封堵的同型后果）。
+                # legacy 命中时：合法 status_after 照常走 unfreeze_spec 解冻
+                # （不依赖 frozen 键在位）；缺合法 status_after 落下方 else
+                # 的 unfreeze_error → _on_disposition_success 走 _on_escalate
+                # 保留人工入口。结构化 frozen=True 的既有合法路径逐位不变
+                # （拍板配额计数与台账 disposition 写点顺序不受影响）。
+                if _frozen_state(entry):
                     if status_after and status_after in SpecStatus.ALL:
                         side["unfrozen"] = bool(
                             sm.unfreeze_spec(spec, status=status_after)

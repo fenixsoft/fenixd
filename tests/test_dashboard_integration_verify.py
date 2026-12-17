@@ -172,11 +172,27 @@ class TestTriggerApi:
         })
         import core.fenix_session as fenix_session
 
-        monkeypatch.setattr(fenix_session, "hosting_state", lambda root=None: "stopped")
+        monkeypatch.setattr(fenix_session, "hosting_state", lambda root=None: "unmanaged")
         status, _ = srv.post(
             "/api/integration-verify/specs/demo-spec/trigger?project=proj-a"
         )
         assert status == 409
+
+    def test_stopped_daemon_400(self, server_fx, monkeypatch):
+        # item 68a4642c95a0：stopped（已托管未运行）与 unmanaged 区分，
+        # 复用 hosting_guard 后返回 400「daemon 未运行」而非 409 误导恢复托管。
+        _, srv = server_fx
+        monkeypatch.setattr(iv, "probe_workstation", lambda home=None, repo_dir=None: {
+            "installed": True, "endpoints": [],
+        })
+        import core.fenix_session as fenix_session
+
+        monkeypatch.setattr(fenix_session, "hosting_state", lambda root=None: "stopped")
+        status, data = srv.post(
+            "/api/integration-verify/specs/demo-spec/trigger?project=proj-a"
+        )
+        assert status == 400
+        assert "daemon 未运行" in str(data)
 
     def test_signal_conflict_409(self, server_fx, monkeypatch):
         proot, srv = server_fx

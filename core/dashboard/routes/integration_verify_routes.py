@@ -56,16 +56,45 @@ class H20IntegrationVerifyRoutesMixin:
         proot = Path(project["path"])
         try:
             from core import integration_verify as iv_mod
-
-            rounds = [
-                iv_mod.merged_round_view(proot, spec, r["round"])
-                for r in iv_mod.read_rounds(proot, spec)
-            ]
-            rounds = [r for r in rounds if r is not None]
-        except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
-            logger.warning("integration-verify rounds 读取失败: %s", e)
-            self._json({"installed": False, "rounds": []})
+        except Exception as e:  # noqa: BLE001 — 模块加载故障不 5xx（error 字段留痕）
+            logger.warning("integration-verify 模块加载失败: %s", e)
+            self._json({
+                "installed": False,
+                "rounds": [],
+                "rounds_error": "integration_verify 模块加载失败",
+            })
             return
+        # 台账读取与逐轮视图分层容错（item 6cb947c895e5）：台账整体失败保留
+        # probe 探测的 installed 真值另加 rounds_error 字段——工位实际已安装
+        # 而仅台账损坏/半写时，不再把读取故障折叠成 installed:false 伪装成
+        # 「工位未安装」（与探测抖动分支的区分口径一致）；单轮视图解析失败
+        # 跳过该轮 WARNING 留痕，不让单轮拖垮时间轴整体。
+        try:
+            ledger = iv_mod.read_rounds(proot, spec)
+        except Exception as e:  # noqa: BLE001 — 台账读取故障不 5xx
+            logger.warning("integration-verify rounds 台账读取失败: %s", e)
+            try:
+                probe = iv_mod.probe_workstation()
+            except Exception as pe:  # noqa: BLE001 — 探测故障按未安装语义
+                logger.warning("integration-verify 工位探测失败（按未安装折算）: %s", pe)
+                probe = {"installed": False}
+            self._json({
+                "installed": bool(probe.get("installed")),
+                "rounds": [],
+                "rounds_error": f"rounds 台账读取失败: {type(e).__name__}",
+            })
+            return
+        rounds = []
+        for r in ledger:
+            try:
+                view = iv_mod.merged_round_view(proot, spec, r["round"])
+            except Exception as e:  # noqa: BLE001 — 单轮解析失败跳过留痕
+                logger.warning(
+                    "integration-verify 第 %s 轮视图解析失败（跳过该轮）: %s",
+                    r["round"], e)
+                continue
+            if view is not None:
+                rounds.append(view)
         try:
             probe = iv_mod.probe_workstation()
         except Exception as e:  # noqa: BLE001 — 探测故障按未安装语义（code-review
@@ -85,7 +114,8 @@ class H20IntegrationVerifyRoutesMixin:
         - SPEC 非 done/pushed/integrating → 403（追加轮仅对终态与
           integrating 重发开放）；
         - 工位未安装 → 200 + {ok:false, installed:false}（前端提示，不发起）；
-        - daemon 未运行/未托管 → 409（信号无人消费，与 run-cancel 同口径）；
+        - daemon 未托管 → 409 / 未运行（stopped）→ 400（hosting_guard 共享
+          守卫，与 code_review/regression 触发族同口径）；
         - 已有未消费信号 → 409（单槽信号，防重复触发）；
         - 受理 → 200 + {ok:true, requested:true}（触发来源由消费端按状态定）。
         """
@@ -130,8 +160,11 @@ class H20IntegrationVerifyRoutesMixin:
         # 工位形态（add-iv-workstation-flavors 1.3）：显式参数非法 400；缺省
         # 取配置 iv.flavor（缺失/非法归一 windows）。就绪判定复用同一次
         # probe 的 capabilities；未就绪受理为 200 + flavor_unavailable，不写
-        # 信号（spec「轮次形态选择受理」）。
-        raw_flavor = query.get("flavor", [None])[0]
+        # 信号（spec「轮次形态选择受理」）。strip 后空白按缺省归一（item
+        # 7a4a4f97332a，与数据层 _signal_flavor/normalize_iv_flavor 的
+        # 「缺失/空白 → 缺省」口径一致，避免 ?flavor= 在路由层 400、在数据层
+        # 却按缺省处理的同值异义）。
+        raw_flavor = (query.get("flavor", [None])[0] or "").strip() or None
         if raw_flavor is not None and not iv_mod.is_valid_iv_flavor(raw_flavor):
             self._error(400, f"invalid flavor: {raw_flavor}")
             return
@@ -155,21 +188,17 @@ class H20IntegrationVerifyRoutesMixin:
                 "reason": f"该工位形态未就绪（{flavor}），未发起轮次",
             })
             return
-        # daemon 托管状态守卫（沿 request_run_cancel 契约：非 managed 托管
-        # 时信号无人消费，前置拦截 409 防永久滞留锁死单槽信号）
-        try:
-            from core.fenix_session import hosting_state
+        # daemon 托管状态守卫（复用 hosting_guard 共享守卫，与 code_review/
+        # regression 触发族四端点同口径，item 68a4642c95a0——此前内联
+        # state != managed 一律 409「恢复托管后重试」，daemon 已托管未运行
+        # （stopped）时会把排障引向「恢复托管」而非「启动 daemon」；前置拦截
+        # 依据不变：非 managed 时信号无人消费，防永久滞留锁死单槽信号）
+        from core.dashboard.routes.hosting_guard import _guard_hosting_state
 
-            state = hosting_state(str(proot))
-            if state != "managed":
-                self._error(
-                    409,
-                    f"本项目 daemon 未受 supervisor 托管（{state}），触发信号"
-                    "不会被消费；恢复托管后重试",
-                )
-                return
-        except Exception as e:  # noqa: BLE001 — 状态判读失败按可受理处理（消费端二次校验兜底）
-            logger.debug("hosting_state 判读失败（放行，消费端兜底）: %s", e)
+        guard = _guard_hosting_state(proot, "集成验证信号")
+        if guard is not None:
+            self._error(*guard)
+            return
         # 写信号（单槽：已有未消费信号 409）
         try:
             from core import integration_verify as iv_mod

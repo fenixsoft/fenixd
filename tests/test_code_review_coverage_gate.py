@@ -188,11 +188,12 @@ class TestOverThresholdDemotion(_Base):
         self.assertEqual(runner.metrics[-1].get("terminal"), "partial")
         # WARNING 核销锁定仍留痕
         self.assertTrue(runner.logger.has("全仓快照核销锁定"))
-        # 锚：非重派新写 coverage_gap 锚
+        # 锚：非重派新写 coverage_gap 锚（attempts 从 0 起计＝已执行续审
+        # 轮数，初轮 run 不是续审，cac9cd942045 计数口径）
         anchor = read_pending_writeoff(self.proot)
         self.assertEqual(anchor.get("run_id"), "code-review-1001")
         self.assertEqual(anchor.get("reason"), "coverage_gap")
-        self.assertEqual(anchor.get("attempts"), 1)
+        self.assertEqual(anchor.get("attempts"), 0)
         self.assertEqual(anchor.get("gap", {}).get("uncovered"), 50)
         # 告警落盘
         signals = _read_signals(self.proot, CODE_REVIEW_COVERAGE_GAP_SIGNAL)
