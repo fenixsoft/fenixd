@@ -252,6 +252,36 @@ if lines:
 - `--modify <name>` 时标题仍准确则保持不变（MUST NOT 强制改写），需求已演变
   则同步更新两行
 
+**3.1.5 写入产物语言（add-spec-level-locale-override）**
+
+把该 SPEC 的工作语言写入 `.spec.yaml`：与 `schema` / `created` / `mode` 同级
+新增 `locale` 行，追加在文件末尾（读侧按字段名读取与行序无关）：
+
+- **缺省等于项目 locale**：读项目 `general.locale`（`.fenix/config.yaml`，缺省
+  `zh`）写同值——「项目是中文、SPEC 也是中文」的常见情形零感知
+- **用户以其他语言起草时写对应值**：proposal / design 以英文起草（或用户明确
+  要求该 SPEC 产物用英文）时写 `locale: en`——该 SPEC 后续所有 run（实现 /
+  评审 / 验证 / 修复）的 agent 产物即为英文；agent 产物语言解析优先级为
+  SPEC `locale` → 项目 `general.locale` → `zh`
+- 取值仅接受 `zh` / `en`（晋升 lint 硬门：白名单外取值打回 drafted）
+
+```bash
+# 示例：写入产物语言（与 mode 写入同模式；zh 项目缺省写 zh）
+python3 -c "
+from pathlib import Path
+p = Path('spec/changes/<name>/.spec.yaml')
+text = p.read_text(encoding='utf-8')
+if 'locale:' not in text:
+    p.write_text(text.rstrip() + '\nlocale: zh\n', encoding='utf-8')
+"
+```
+
+- `--modify <name>` 支持 `--locale <zh|en>` 变更工作语言；未指定时保留原值
+  （MUST NOT 强制改写）
+- 工作语言在立项时刻确定：之后项目 `general.locale` 改了不回写既有 SPEC；
+  与 Dashboard 界面语言解耦（界面语言属于看的人，产物语言属于 SPEC，口径
+  见配置参考 `docs/help/reference/09-config.md` 的 general 节）
+
 **3.2 按依赖顺序生成 artifact**
 
 ```bash
@@ -454,7 +484,7 @@ git commit -m "[fenix] spec: <spec-name>"
 
 - 只 add 该 spec 目录，**禁止 `git add .` / `-A`**（避免带入无关改动）
 - STATE.md 位于 `.fenix/` 下，已被 `.gitignore` 忽略，属运行时文件，**无需提交**
-- 提交前检查脚手架产物完整：`.spec.yaml` 缺失时补写（内容为 `schema: spec-driven` + `created: <年-月-日>` 两行，与其它 change 一致）；`title` / `title_en` 行缺失时按 §3.1.4 补写（双语标题，add-locale-driven-artifacts-and-titles 完整性检查）
+- 提交前检查脚手架产物完整：`.spec.yaml` 缺失时补写（内容为 `schema: spec-driven` + `created: <年-月-日>` 两行，与其它 change 一致）；`title` / `title_en` 行缺失时按 §3.1.4 补写（双语标题，add-locale-driven-artifacts-and-titles 完整性检查）；`locale` 行缺失时按 §3.1.5 补写（产物语言，add-spec-level-locale-override 完整性检查）
 - 提交失败（pre-commit hook 报错等）时修复后重新提交，不要跳过 hook
 - `--modify <name>` 更新完 artifacts 后同样执行本节提交
 
@@ -473,6 +503,11 @@ git commit -m "[fenix] spec: <spec-name>"
   - 用户显式指定（`--fast-track` / `--full`）时 MUST 尊重用户指定，不得以评估结果覆盖
   - 确认后 MUST 把 mode 写入 `.spec.yaml`（见 3.1.1）；存量 spec 缺省 full
   - `--modify <name>` 更新 spec 时，如需变更执行模式，同样同步更新 `.spec.yaml` 的 mode 行
+- **产物语言（add-spec-level-locale-override）**：
+  - 立项时 MUST 把 SPEC 工作语言写入 `.spec.yaml` 的 `locale` 行（见 3.1.5）：
+    缺省等于项目 `general.locale`；用户以其他语言起草时写对应值
+  - `--modify <name>` 支持 `--locale <zh|en>` 变更工作语言；用户未指定时保留
+    原值，MUST NOT 强制改写
 - **定时拾取（add-spec-scheduling-controls）**：
   - 每次立项 MUST 按 1.6 向用户确认执行时机（立即执行 / 定时调度 / 手工激活）；用户已显式给出时间或明确说立即执行时不得重复追问
   - 用户传入 `--start-after` 时 MUST 换算为 ISO8601 UTC 时间戳，注册时经 `add_spec` attrs 写入 STATE.md entry 的 `start_after` 字段（见 3.1.2 / §4）
