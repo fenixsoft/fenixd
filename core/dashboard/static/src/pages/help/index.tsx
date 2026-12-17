@@ -398,7 +398,7 @@ function sanitizeSvgText(text: string, alt: string): SVGSVGElement | null {
  *  （help.css .fenix-diagram-wrap），点击/Enter 打开弹窗按 100% 宽度重放同一份净化后的 SVG
  *  （原始 .svg 文件不含颜色，直接打开不可读，完整比例只能以内联形态呈现；弹窗内 .fenix-diagram
  *  词表经同一文档的 CSS 变量继续生效）。 */
-function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; imgProps: Record<string, unknown> }) {
+function InlineDiagram({ name, alt, imgProps, caption }: { name: string; alt: string; imgProps: Record<string, unknown>; caption: (text: string) => string }) {
   const endpoint = `${withApiBase('/api/help/image')}?name=${encodeURIComponent(name)}`;
   const [markup, setMarkup] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -443,7 +443,7 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
             }}
             dangerouslySetInnerHTML={{ __html: markup }}
           />
-          <figcaption className="help-figure-caption">{svgTitle || alt}</figcaption>
+          <figcaption className="help-figure-caption">{caption(svgTitle || alt)}</figcaption>
         </figure>
         <Modal
           open={fullOpen}
@@ -473,7 +473,7 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
         preview={{ mask: null }}
         {...(imgProps as Record<string, never>)}
       />
-      {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+      {alt ? <figcaption className="help-figure-caption">{caption(alt)}</figcaption> : null}
     </figure>
   );
 }
@@ -494,6 +494,14 @@ function buildHelpComponents(
   const idByLine = allocHeadingIdByLine(content);
   // 元信息行（知识页契约：主标题后的 `> 最后更新：YYYY-MM-DD ｜ 适用版本：…`）：文本由 h1
   // 以 aside 形态右对齐渲染，原 blockquote 节点不再单独占行（行号取自源文，与 h1 同一 content）
+  // 图注编号（2026-12-17 用户指令「图注统一以“图-XXXX”开头」）：按文档内 ![...](...) 出现顺序
+  // 从 1 编号，按源行号查表（与 heading id 同一预分配思路：渲染期零计数副作用）
+  const figureNoByLine = new Map<number, number>();
+  content.split('\n').forEach((ln, i) => {
+    if (/!\[[^\]]*\]\(/.test(ln)) figureNoByLine.set(i + 1, figureNoByLine.size + 1);
+  });
+  const figureCaption = (line: number | undefined, text: string) =>
+    `图-${(line != null && figureNoByLine.get(line)) || ''} ${text}`.trim();
   const metaMatch = /^> (最后更新：\d{4}-\d{2}-\d{2} ｜ 适用版本：[^\n]+)$/m.exec(content);
   const metaLine = metaMatch ? content.slice(0, metaMatch.index).split('\n').length : -1;
   return {
@@ -594,15 +602,16 @@ function buildHelpComponents(
     // 图片：http(s) 外链 src 原样输出不经代理；其余（相对路径）src 以**当前
     // 文档所在目录**为基解析（P1 分组 IA，如 guides/16-*.md 的 `../images/x.png`
     // → `images/x.png`），再转图片端点 URL（端点路径相对 docs/help/ 根）。
-    img({ node: _node, src, alt, ...rest }: ComponentProps<'img'> & ExtraProps) {
+    img({ node, src, alt, ...rest }: ComponentProps<'img'> & ExtraProps) {
       if (!src) return null;
+      const caption = (text: string) => figureCaption(node?.position?.start.line, text);
       // 截图（PNG 等）：antd Image 自带预览——点击弹出可缩放/旋转的完整比例视图；显示宽度经
       // help.css .help-figure 限制在内容宽度 80% 并居中（2026-12-17 用户指令）
       if (/^https?:\/\//i.test(src)) {
         return (
           <figure className="help-figure">
             <Image className="help-figure-img" src={src} alt={alt ?? ''} preview={{ mask: null }} />
-            {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+            {alt ? <figcaption className="help-figure-caption">{caption(alt)}</figcaption> : null}
           </figure>
         );
       }
@@ -614,6 +623,7 @@ function buildHelpComponents(
             name={diagram.name}
             alt={alt ?? ''}
             imgProps={rest as Record<string, unknown>}
+            caption={caption}
           />
         );
       }
@@ -626,7 +636,7 @@ function buildHelpComponents(
             alt={alt ?? ''}
             preview={{ mask: null }}
           />
-          {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+          {alt ? <figcaption className="help-figure-caption">{caption(alt)}</figcaption> : null}
         </figure>
       );
     },
