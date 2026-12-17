@@ -568,7 +568,9 @@ class TestFlagResponseAnchorWrite(unittest.TestCase):
         anchor = read_pending_writeoff(self.proot)
         self.assertEqual(anchor.get("run_id"), "code-review-911")
         self.assertEqual(anchor.get("reason"), "coverage_gap")
-        self.assertEqual(anchor.get("attempts"), 1)
+        # attempts 从 0 起计（code-review item cac9cd942045）：首写 run 是
+        # 观察到缺口的初轮，不是续审，attempts=已执行续审轮数=0
+        self.assertEqual(anchor.get("attempts"), 0)
 
     def test_flag_full_coverage_clears_preexisting_anchor(self):
         """全覆盖解锁：清既有锚（核销解锁分支走完），不写旗标锚。"""
