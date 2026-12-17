@@ -361,3 +361,4 @@
 ## [2026-12-17 10:38 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠入库
 ## [2026-12-17 10:42 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dispatch-scheduling/dispatch-preflight-coverage.md: sources 指向不存在的目录: spec/changes/evo-repair-lan
 ## [2026-12-17 10:45 UTC+8] fold | stray-departed-leftover-source-list-playbook.md 折叠失败滞留：spec/knowledge/domains/dispatch-scheduling/dispatch-preflight-coverage.md: sources 指向不存在的目录: spec/changes
+## [2026-12-17 10:49 UTC+8] distill | add-spec-level-locale-override（第 1 轮，自动提交落库，折叠入库 1 条）
