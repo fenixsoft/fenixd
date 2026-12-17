@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 536" width="1320" height="536" class="fenix-diagram" role="img" aria-labelledby="state-title state-desc">
+  <title id="state-title">SPEC state machine: eleven states in three bands</title>
+  <desc id="state-desc">This diagram groups the eleven SPEC states into three bands. The automatic band across the top runs drafted, reviewing, ready, implementing, implemented, testing, verified and done from left to right, with arrows between neighbours. When testing finds a defect it drops to bug-found, which points back to implementing for a fix, forming the verification loop. The human band at the lower left holds blocked and the done marker that waits for approval. The terminal band at the lower right holds pushed; done reaches pushed through the /fenix-approve gate.</desc>
+  <defs>
+    <marker id="fd-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge"/>
+    </marker>
+    <marker id="fd-arrow-entry" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge entry"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="30" class="fd-head">SPEC state machine</text>
+  <text x="1290" y="30" text-anchor="end" class="fd-k">11 STATES · 3 BANDS</text>
+
+  <rect x="30" y="52" width="1260" height="270" rx="14" class="fd-band"/>
+  <text x="52" y="78" class="fd-k">AUTOMATIC</text>
+
+  <rect x="40" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="102" y="129" text-anchor="middle" class="fd-n">drafted</text>
+  <text x="102" y="151" text-anchor="middle" class="fd-sub">draft</text>
+
+  <rect x="198" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="260" y="129" text-anchor="middle" class="fd-n">reviewing</text>
+  <text x="260" y="151" text-anchor="middle" class="fd-sub">plan review</text>
+
+  <rect x="356" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="418" y="129" text-anchor="middle" class="fd-n">ready</text>
+  <text x="418" y="151" text-anchor="middle" class="fd-sub">ready</text>
+
+  <rect x="514" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="576" y="129" text-anchor="middle" class="fd-n">implementing</text>
+  <text x="576" y="151" text-anchor="middle" class="fd-sub">implementing</text>
+
+  <rect x="672" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="734" y="129" text-anchor="middle" class="fd-n">implemented</text>
+  <text x="734" y="151" text-anchor="middle" class="fd-sub">implemented</text>
+
+  <rect x="830" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="892" y="129" text-anchor="middle" class="fd-n">testing</text>
+  <text x="892" y="151" text-anchor="middle" class="fd-sub">testing</text>
+
+  <rect x="988" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="1050" y="129" text-anchor="middle" class="fd-n">verified</text>
+  <text x="1050" y="151" text-anchor="middle" class="fd-sub">verified</text>
+
+  <rect x="1146" y="98" width="124" height="70" rx="10" class="fd-node"/>
+  <text x="1208" y="129" text-anchor="middle" class="fd-n">done</text>
+  <text x="1208" y="151" text-anchor="middle" class="fd-sub">awaiting approval</text>
+
+  <path d="M164 133 H196" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="181" y="190" text-anchor="middle" class="fd-sub">submit for review</text>
+  <path d="M322 133 H354" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="339" y="190" text-anchor="middle" class="fd-sub">review passed</text>
+  <path d="M480 133 H512" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="497" y="190" text-anchor="middle" class="fd-sub">dispatched</text>
+  <path d="M638 133 H670" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="655" y="190" text-anchor="middle" class="fd-sub">implementation done</text>
+  <path d="M796 133 H828" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="813" y="190" text-anchor="middle" class="fd-sub">verification starts</text>
+  <path d="M954 133 H986" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="971" y="190" text-anchor="middle" class="fd-sub">gate passed</text>
+  <path d="M1112 133 H1144" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="1129" y="190" text-anchor="middle" class="fd-sub">auto-advance</text>
+
+  <rect x="700" y="220" width="150" height="58" rx="10" class="fd-node"/>
+  <text x="775" y="245" text-anchor="middle" class="fd-n">bug-found</text>
+  <text x="775" y="266" text-anchor="middle" class="fd-sub">defect found in verification</text>
+
+  <path d="M892 168 V249 H852" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="902" y="214" class="fd-sub">defect found</text>
+  <path d="M700 249 H576 V170" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="638" y="241" text-anchor="middle" class="fd-sub">redispatched for a fix</text>
+
+  <rect x="30" y="346" width="620" height="150" rx="14" class="fd-band"/>
+  <text x="52" y="374" class="fd-k">HUMAN</text>
+  <rect x="60" y="392" width="190" height="76" rx="10" class="fd-node"/>
+  <text x="155" y="426" text-anchor="middle" class="fd-n">blocked</text>
+  <text x="155" y="447" text-anchor="middle" class="fd-sub">frozen / blocked for a human</text>
+  <rect x="310" y="392" width="300" height="76" rx="10" class="fd-chip"/>
+  <text x="460" y="426" text-anchor="middle" class="fd-n">done, awaiting approval</text>
+  <text x="460" y="447" text-anchor="middle" class="fd-sub">pushed via /fenix-approve</text>
+
+  <rect x="680" y="346" width="610" height="150" rx="14" class="fd-band"/>
+  <text x="702" y="374" class="fd-k">TERMINAL</text>
+  <rect x="1128" y="392" width="160" height="76" rx="10" class="fd-node"/>
+  <text x="1208" y="426" text-anchor="middle" class="fd-n">pushed</text>
+  <text x="1208" y="447" text-anchor="middle" class="fd-sub">pushed</text>
+
+  <path d="M1208 168 V390" class="fd-edge entry" marker-end="url(#fd-arrow-entry)"/>
+  <text x="1196" y="300" text-anchor="end" class="fd-sub">via /fenix-approve</text>
+</svg>

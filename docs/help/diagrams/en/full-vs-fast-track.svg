@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 540" width="1360" height="540" class="fenix-diagram" role="img" aria-labelledby="modes-title modes-desc">
+  <title id="modes-title">Full versus fast-track: two swim lanes</title>
+  <desc id="modes-desc">This diagram compares the full and fast-track modes as two swim lanes. The upper full lane passes through implementation, verification and verdict as three separate calls, with the cases it fits and does not fit on the right. The lower fast-track lane has a single node that merges implementation, verification and verdict into one call, with its own fit notes on the right. A warning marker at the bottom states that a failed fast-track run never falls back to full: recovery re-enters through the fast-track path.</desc>
+  <defs>
+    <marker id="fd-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="30" class="fd-head">Full vs fast-track: three calls versus one</text>
+  <text x="1330" y="30" text-anchor="end" class="fd-k">TWO MODES · FULL VS FAST-TRACK</text>
+
+  <rect x="30" y="48" width="1300" height="196" rx="14" class="fd-band"/>
+  <text x="54" y="76" class="fd-k">FULL · standard loop · three calls</text>
+
+  <rect x="60" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="150" y="136" text-anchor="middle" class="fd-n">Implement</text>
+  <text x="150" y="158" text-anchor="middle" class="fd-sub">produce a working change</text>
+  <rect x="330" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="420" y="136" text-anchor="middle" class="fd-n">Verify</text>
+  <text x="420" y="158" text-anchor="middle" class="fd-sub">run scenarios, collect evidence</text>
+  <rect x="600" y="102" width="180" height="76" rx="12" class="fd-node"/>
+  <text x="690" y="136" text-anchor="middle" class="fd-n">Verdict</text>
+  <text x="690" y="158" text-anchor="middle" class="fd-sub">deliver the verdict</text>
+
+  <path d="M240 140 H328" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <path d="M510 140 H598" class="fd-edge" marker-end="url(#fd-arrow)"/>
+
+  <text x="150" y="202" text-anchor="middle" class="fd-k">call 1</text>
+  <text x="420" y="202" text-anchor="middle" class="fd-k">call 2</text>
+  <text x="690" y="202" text-anchor="middle" class="fd-k">call 3</text>
+
+  <rect x="820" y="100" width="480" height="46" rx="10" class="fd-chip ok"/>
+  <text x="1060" y="127" text-anchor="middle" class="fd-sub">Fits: multi-file, interface or data-structure changes that need independent verification and a verdict record</text>
+  <rect x="820" y="158" width="480" height="46" rx="10" class="fd-chip"/>
+  <text x="1060" y="185" text-anchor="middle" class="fd-sub">Does not fit: a wording or spelling fix; a change known to touch one line</text>
+
+  <rect x="30" y="264" width="1300" height="174" rx="14" class="fd-band"/>
+  <text x="54" y="292" class="fd-k">FAST-TRACK · lightweight · one call</text>
+
+  <rect x="60" y="310" width="720" height="76" rx="12" class="fd-node"/>
+  <text x="420" y="344" text-anchor="middle" class="fd-n">fast-track · one call</text>
+  <text x="420" y="366" text-anchor="middle" class="fd-sub">implement + verify + verdict merged into one agent call</text>
+
+  <rect x="820" y="302" width="480" height="46" rx="10" class="fd-chip ok"/>
+  <text x="1060" y="329" text-anchor="middle" class="fd-sub">Fits: a small change in one module, no UI or data migration, at most 3 scenarios</text>
+  <rect x="820" y="360" width="480" height="46" rx="10" class="fd-chip"/>
+  <text x="1060" y="387" text-anchor="middle" class="fd-sub">Does not fit: multi-file interface or data changes that need independent verification and verdict</text>
+
+  <rect x="910" y="460" width="420" height="48" rx="10" class="fd-chip warn"/>
+  <text x="1120" y="488" text-anchor="middle" class="fd-sub">No fallback to full on failure: recovery re-enters through the fast-track path</text>
+  <path d="M1120 438 V458" class="fd-edge soft" marker-end="url(#fd-arrow)"/>
+</svg>

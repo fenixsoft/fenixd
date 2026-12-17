@@ -108,8 +108,11 @@ READABILITY_EXEMPT_FILES = {"CHANGELOG.md"}
 
 
 def is_readability_exempt(rel: str) -> bool:
-    """R4/R5 豁免面：reference/ 目录全部文档与根级 CHANGELOG.md。"""
+    """R4/R5 豁免面：reference/ 目录全部文档与根级 CHANGELOG.md。
+    英文覆盖层 en/<同名路径> 继承中文稿的豁免面（bilingual-help-docs：豁免按内容类别
+    而非语言判定）。"""
     rel = rel.replace("\\", "/")
+    rel = rel[3:] if rel.startswith("en/") else rel
     return rel.startswith("reference/") or rel in READABILITY_EXEMPT_FILES
 
 
@@ -186,8 +189,10 @@ STYLE_ONESENT_RUN = 3
 
 
 def is_style_density_exempt(rel: str) -> bool:
-    """S5–S8 密度豁免面：查阅面（reference/、runbooks/）与根级 CHANGELOG.md。"""
+    """S5–S8 密度豁免面：查阅面（reference/、runbooks/）与根级 CHANGELOG.md；
+    英文覆盖层 en/ 同路径继承同等豁免。"""
     rel = rel.replace("\\", "/")
+    rel = rel[3:] if rel.startswith("en/") else rel
     return rel.startswith(STYLE_DENSITY_EXEMPT) or rel in STYLE_DENSITY_FILES_EXEMPT
 
 
@@ -216,7 +221,11 @@ def _style_prose_paragraphs(content: str) -> list[tuple[int, str]]:
 
 
 def _count_sentences(text: str) -> int:
-    return len([s for s in re.split(r"[。！？]", text) if len(s.strip()) >= 2])
+    """句数：中文终止标点，或 ASCII `.!?` 后接空白/行尾（英文段落；小数与版本号
+    如 v0.2.31 后无空白不切——bilingual-help-docs 英文覆盖层若只按中文标点切，
+    每段恒 1 句会让 S9 对任何三段英文连续误报）。"""
+    parts = re.split(r"[。！？]|(?<=[.!?])\s+", text)
+    return len([s for s in parts if len(s.strip()) >= 2])
 
 
 def check_style(rel: str, content: str) -> list[str]:
@@ -364,6 +373,44 @@ def resolve_from_doc(current_rel: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(base, target)) if base or target else target
 
 
+# ── 第⑧项「双语配对」（bilingual-help-docs，2026-12-17 用户指令：以后文档同时产生两种语言）──
+# 英文覆盖层 docs/help/en/<同名路径>：每篇中文文档（CHANGELOG 除外）必须有同名英文版，反之亦然；
+# 且 ATX 标题数一致（漏译小节的机械信号）。链接/锚点/图片/文风等既有检查对 en/ 同样生效。
+BILINGUAL_EXEMPT_FILES = {"CHANGELOG.md"}
+
+
+def check_bilingual_pairs(docs_dir: Path, texts: dict) -> list[str]:
+    """第⑧项：英文覆盖层 en/ 与中文基础文档一一配对且标题数一致。
+    texts: {Path: content}（docs/help 递归全集，排除 images/）；返回违规列表（含文件相对路径）。"""
+    out: list[str] = []
+    heading_count = lambda s: sum(1 for ln in s.split("\n") if re.match(r"^#{1,6} ", ln))  # noqa: E731
+    for f, content in texts.items():
+        rel = _rel(docs_dir, f)
+        if rel.startswith("en/") or rel in BILINGUAL_EXEMPT_FILES or rel == "llms.txt":
+            continue
+        en_path = docs_dir / "en" / rel
+        if not en_path.is_file():
+            out.append(f"{rel} 双语缺英文版：缺 en/{rel}（bilingual-help-docs：新文档必须同时交付中英文）")
+            continue
+        try:
+            en_content = en_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            out.append(f"en/{rel} 读取失败: {exc}")
+            continue
+        zh_h, en_h = heading_count(content), heading_count(en_content)
+        if zh_h != en_h:
+            out.append(f"en/{rel} 双语标题数不一致：中文 {zh_h} 个 / 英文 {en_h} 个（疑似漏译小节）")
+    en_files = {f: c for f, c in texts.items() if _rel(docs_dir, f).startswith("en/")}
+    for f in en_files:
+        rel = _rel(docs_dir, f)
+        base_rel = rel[3:]
+        if base_rel in BILINGUAL_EXEMPT_FILES:
+            continue
+        if not (docs_dir / base_rel).is_file():
+            out.append(f"{rel} 英文覆盖层无中文原稿：{base_rel} 不存在")
+    return out
+
+
 def run_lint(
     repo_root: Path | None = None,
     docs_dir: Path | None = None,
@@ -498,6 +545,11 @@ def run_lint(
     # 检查 7：文风（S1–S9，2026-12-16 用户裁决去 AI 味回潮守卫）
     for f, content in texts.items():
         violations.extend(check_style(_rel(docs, f), content))
+
+    # 检查 8：双语配对（bilingual-help-docs：en/ 覆盖层与中文基础文档一一对应、标题数一致）。
+    # 契约随 en/ 目录存在而生效（真实仓库已双语；无 en/ 的文档集——如测试夹具——不判）
+    if (docs / "en").is_dir():
+        violations.extend(check_bilingual_pairs(docs, texts))
 
     # 检查 5：知识页 ↔ 代码符号存在性（只查存在性，design D5）
     if knowledge.is_dir():

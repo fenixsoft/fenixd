@@ -36,7 +36,7 @@ if str(REPO_ROOT) not in sys.path:
 from core.fs_utils import atomic_write_text  # noqa: E402
 
 # 与覆盖断言/守卫同口径的排除集
-EXCLUDED_DIRS = {"images"}
+EXCLUDED_DIRS = {"images", "en"}
 EXCLUDED_FILES = {"CHANGELOG.md", "llms.txt"}
 
 # README 分组目录表行：| 01 | [标题](路径) | 简介 | 或附录形态 | [标题](路径) | 简介 |

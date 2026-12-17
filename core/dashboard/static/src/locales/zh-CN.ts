@@ -247,6 +247,7 @@ const zhCN = {
   // 批次：help 页壳收口（3.4；页题 title 复用 menu.help）
   'help.index.docsListLoadFailed': "文档清单加载失败",
   'help.index.docLoadFailed': "文档加载失败",
+  'help.index.translationMissing': "本页尚无英文译文，暂显示中文内容。",
   'help.index.empty': "暂无帮助文档",
   'help.index.contentEmpty': "文档内容为空",
   'help.index.docToc': "文档目录",

@@ -411,3 +411,45 @@ def test_style_s9_consecutive_one_sentence_paragraphs():
     ok = "# 篇\n\n第一段只有一句。\n\n第二段也只有一句。\n\n第三段有两句。第三段确实有两句。\n"
     assert not any("S9" in x for x in check_style("guides/01-guide.md", ok))
 
+
+
+# ── 第⑧项 双语配对（bilingual-help-docs，2026-12-17）────────────────────────────
+
+def test_bilingual_not_checked_without_en_dir(lint_env):
+    root, docs, _ = lint_env  # 无 en/ 目录：契约未激活
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("双语" in x for x in v), v
+
+
+def test_bilingual_missing_en_and_orphan_en(lint_env):
+    root, docs, _ = lint_env
+    (docs / "en" / "getting-started").mkdir(parents=True)
+    (docs / "en" / "README.md").write_text("# Help Center\n\nSee [guide](getting-started/01-guide.md).\n", encoding="utf-8")
+    (docs / "en" / "orphan.md").write_text("# Orphan\n\nNo Chinese source.\n", encoding="utf-8")
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert any("getting-started/01-guide.md 双语缺英文版" in x for x in v), v
+    assert any("en/orphan.md 英文覆盖层无中文原稿" in x for x in v), v
+
+
+def test_bilingual_heading_count_mismatch(lint_env):
+    root, docs, _ = lint_env
+    (docs / "en" / "getting-started").mkdir(parents=True)
+    (docs / "en" / "README.md").write_text("# Help Center\n\nSee [guide](getting-started/01-guide.md).\n", encoding="utf-8")
+    # 中文稿有 2 个标题（# 指南 / ## 小节甲），英文稿漏译小节
+    (docs / "en" / "getting-started" / "01-guide.md").write_text(
+        "# Guide\n\nBody.\n\n![diagram](../../images/pic.png)\n", encoding="utf-8"
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert any("en/getting-started/01-guide.md 双语标题数不一致：中文 2 个 / 英文 1 个" in x for x in v), v
+
+
+def test_bilingual_changelog_exempt_and_pairs_pass(lint_env):
+    root, docs, _ = lint_env
+    (docs / "CHANGELOG.md").write_text("# 变更记录\n\n- 条目。\n", encoding="utf-8")
+    (docs / "en" / "getting-started").mkdir(parents=True)
+    (docs / "en" / "README.md").write_text("# Help Center\n\nSee [guide](getting-started/01-guide.md).\n", encoding="utf-8")
+    (docs / "en" / "getting-started" / "01-guide.md").write_text(
+        "# Guide\n\n## Section A\n\nBody.\n\n![diagram](../../images/pic.png)\n", encoding="utf-8"
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("双语" in x for x in v), v  # CHANGELOG 豁免；其余配对且标题数一致

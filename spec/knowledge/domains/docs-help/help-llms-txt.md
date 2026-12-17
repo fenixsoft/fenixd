@@ -8,7 +8,7 @@
 ## 规则
 
 - 产物形态：`docs/help/llms.txt` 为生成器产出的静态产物入库，**勿手工编辑**；文件头部注明生成方式与再生成指令。索引记录数与帮助文档全集篇数恒相等（当前 21 篇）。
-- 收录口径：收录 `docs/help/` 文档全集（含根级 README），排除 `images/`、`CHANGELOG.md` 与 llms.txt 自身（`docs/install.md` 不在 `docs/help/` 下，自然不收录）；索引记录集合与文档全集**双向一致**——不多收录、不漏收录。
+- 收录口径：收录 `docs/help/` 文档全集（含根级 README），排除 `images/`、`en/`（英文覆盖层，agent 直接按 `en/<路径>` 读）、`CHANGELOG.md` 与 llms.txt 自身（`docs/install.md` 不在 `docs/help/` 下，自然不收录）；索引记录集合与文档全集**双向一致**——不多收录、不漏收录。
 - 简介单源：每篇简介取自 README 分组目录表的一句话描述（生成器解析 README 表格获得），不维护第二份描述；README 自身等表外根级文档由生成器内置固定简介兜底，不因表外条目失败。
 - 生成与校验双模式：`scripts/gen_llms_txt.py` 无参数运行按当前文档全集重写 llms.txt；`--check` 模式将现有文件与重新生成内容逐行比对，不一致非零退出并列出差异。
 - 门禁接入：覆盖断言用例与 `--check` 用例与 docs lint 同在 `tests/test_docs_lint.py`，随 pytest full-suite 门执行——帮助文档集的增删必须在同一轮重新生成 llms.txt，不存在「红着过门」。

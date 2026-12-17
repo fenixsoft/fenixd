@@ -8,6 +8,7 @@ docs/help/ 文档递归全集与帮助中心阅读动线清单 HELP_DOC_ORDER �
 ## 规则
 
 - 双向强一致断言：docs/help/ 递归全集（`**/*.md`，排除 `images/` 目录）与 `core/dashboard/server.py` 的 HELP_DOC_ORDER 清单（组内相对路径形态，如 `guides/07-governance-safeguards.md`）集合必须相等——无未登记文档（漏登即失败，失败信息列出未登记相对路径）、无幽灵登记（清单登记磁盘不存在的相对路径即失败，列出条目）、无重复登记条目。
+- 英文覆盖层 `docs/help/en/` 不计入递归全集、不登记 `HELP_DOC_ORDER`（bilingual-help-docs：清单只登记基础路径，前端按语言取 `en/` 前缀内容），配对由 docs_lint 第⑧项守卫。
 - 根级锚：`README.md`（目录索引）与 `CHANGELOG.md`（附录）显式在清单断言中（附录须压尾），作为索引与附录两条动线起止点的防回退锚；`docs/install.md` 为机器可读部署手册，不在 `docs/help/` 下、不入清单。
 - 分组动线序断言：HELP_DOC_ORDER 排序按「README → getting-started → guides → reference → runbooks → 附录（CHANGELOG.md 压尾）」单调有序，动线乱序即失败。
 - 守卫并入 pytest 测试套件随 full-suite 质量门运行：新增帮助文档不登记 HELP_DOC_ORDER 是必然失败的构建，「靠排序兜底静默通过」不可达。

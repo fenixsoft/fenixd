@@ -28,7 +28,7 @@ import type { AnchorHTMLAttributes, ComponentProps, ComponentType, KeyboardEvent
 
 // postHelpFeedback 不再被页面消费（revise-help-page-layout 2.3 反馈条移除），
 // services 层导出与后端 POST /api/help/feedback 端点保留不动（D4）
-import { getHelpDocs, getHelpDoc } from '@/services/dashboard';
+import { getHelpDocs, getHelpDocLocalized } from '@/services/dashboard';
 import type { HelpDocMeta, HelpDocItem } from '@/services/dashboard';
 import { isPageAnchor, markdownComponents, SafeLink } from '@/pages/projects/components/SpecDocModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -96,6 +96,11 @@ function normalizePosix(p: string): string {
     out.push(seg);
   }
   return out.join('/');
+}
+
+/** 基础路径（去掉英文覆盖层前缀 en/）：清单、URL、导航与归属判定都用基础路径（bilingual-help-docs）。 */
+function baseDocName(name: string): string {
+  return name.replace(/^en\//, '');
 }
 
 /** 以当前文档所在目录为基解析文档内相对链接/图片 src。 */
@@ -484,8 +489,13 @@ function buildHelpComponents(
   onNavigate: (docName: string, anchor?: string) => void,
   docs: HelpDocMeta[],
   currentDoc: string,
+  assetDoc: string,
   content: string,
+  locale: string,
 ): Components {
+  // 界面语言（bilingual-help-docs）：图注前缀与元信息行形态随语言；currentDoc 是基础路径
+  // （链接解析/清单命中），assetDoc 是实际取到的路径（可能带 en/ 前缀，图片/图内相对路径以它为基）
+  const isEn = /^en/i.test(locale || '');
   const docNames = new Set(docs.map((d) => d.name));
   // 本轮文档的 heading id 预分配表（1 基行号 → id）：与 extractTocHeadings 同一
   // 分配单源（helpUtils.allocHeadings），随本轮 components 的生命周期新建（重建
@@ -501,8 +511,10 @@ function buildHelpComponents(
     if (/!\[[^\]]*\]\(/.test(ln)) figureNoByLine.set(i + 1, figureNoByLine.size + 1);
   });
   const figureCaption = (line: number | undefined, text: string) =>
-    `图-${(line != null && figureNoByLine.get(line)) || ''} ${text}`.trim();
-  const metaMatch = /^> (最后更新：\d{4}-\d{2}-\d{2} ｜ 适用版本：[^\n]+)$/m.exec(content);
+    `${isEn ? 'Figure' : '图-'}${isEn ? ' ' : ''}${(line != null && figureNoByLine.get(line)) || ''} ${text}`.trim();
+  // 元信息行双语：中文「最后更新：… ｜ 适用版本：…」/ 英文「Last updated: … ｜ Applies to: …」
+  const metaMatch = /^> (?:最后更新：|Last updated: )\d{4}-\d{2}-\d{2} ｜ (?:适用版本：|Applies to: )[^\n]+$/m.exec(content);
+  const metaText = metaMatch ? metaMatch[0].replace(/^> /, '') : undefined;
   const metaLine = metaMatch ? content.slice(0, metaMatch.index).split('\n').length : -1;
   return {
     ...markdownComponents,
@@ -536,7 +548,7 @@ function buildHelpComponents(
       return <SharedPre node={node}>{children}</SharedPre>;
     },
     // heading 注入 GitHub slug id（页内锚点跳转目标）；字号同 markdownComponents（h1 28 阶内）
-    h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine, metaMatch ? metaMatch[1] : undefined),
+    h1: headingComponent('h1', { fontSize: 28, fontWeight: 600 }, idByLine, metaText),
     h2: headingComponent('h2', { fontSize: 16, fontWeight: 600 }, idByLine),
     h3: headingComponent('h3', { fontSize: 14, fontWeight: 600 }, idByLine),
     h4: headingComponent('h4', { fontSize: 14, fontWeight: 400 }, idByLine),
@@ -618,7 +630,7 @@ function buildHelpComponents(
         );
       }
       // 语义 SVG 门面图（diagrams/*.svg）：内联渲染以吃页面 CSS 词表；失败回退 <img>
-      const diagram = resolveDiagramSrc(src, posixDirname(currentDoc));
+      const diagram = resolveDiagramSrc(src, posixDirname(assetDoc));
       if (diagram.inline && diagram.name) {
         return (
           <InlineDiagram
@@ -629,7 +641,7 @@ function buildHelpComponents(
           />
         );
       }
-      const resolved = resolveFromDoc(currentDoc, src);
+      const resolved = resolveFromDoc(assetDoc, src);
       return (
         <figure className="help-figure help-figure-png">
           <Image
@@ -695,7 +707,7 @@ function HelpMenu({ docs, currentDoc, onDocChange }: {
                   style={d.name === currentDoc ? { background: DSH_MENU_SELECTED_BG } : undefined}
                 >
                   {/* 按钮显示面剥离全部括号段（stripBrackets，桌面+移动抽屉一致） */}
-                  {stripBrackets(d.title)}
+                  {stripBrackets((/^en/i.test(intl.locale) && d.title_en) || d.title)}
                 </button>
               </li>
             ))}
@@ -768,11 +780,13 @@ function sliceSections(content: string): Array<{ title: string; anchor: string; 
 
 /** 建索引：拉取全部文档正文（清单已知后逐篇并发），切片 + 切词。 */
 // [fenix-ignore:3d2cdf891b3e] 无上限并发属既有设计取舍：design D2 已声明纯前端内存倒排（上方区段头注释），帮助文档规模有界且单篇失败有 try/catch 兜底不阻塞建索引，窗口化并发属超前优化
-async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> }> {
+async function buildSearchIndex(docs: HelpDocMeta[], locale: string): Promise<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> }> {
+  const isEn = /^en/i.test(locale || '');
   const items = await Promise.all(
     docs.map(async (meta) => {
       try {
-        const d = await getHelpDoc(meta.name);
+        const d = await getHelpDocLocalized(meta.name, locale);
+        const docTitle = (isEn && meta.title_en) || meta.title;
         const secs = sliceSections(d.content).map((s) => {
           const tokens = new Set(tokenize(`${s.title}\n${s.text}`));
           return { ...s, tokens };
@@ -781,8 +795,8 @@ async function buildSearchIndex(docs: HelpDocMeta[]): Promise<{ sections: Indexe
         for (const s of secs) s.tokens.forEach((t) => docTokens.add(t));
         // 无小节文档（如短 README）：整篇作为一个可命中条目
         if (!secs.length && d.content) {
-          const tokens = new Set(tokenize(`${meta.title}\n${d.content}`));
-          secs.push({ title: meta.title, anchor: '', tokens, text: d.content });
+          const tokens = new Set(tokenize(`${docTitle}\n${d.content}`));
+          secs.push({ title: docTitle, anchor: '', tokens, text: d.content });
           tokens.forEach((t) => docTokens.add(t));
         }
         return { meta, docTokens, sections: secs };
@@ -816,7 +830,7 @@ function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { do
     if (!docs.length) return;
     let cancelled = false;
     setIndex(null);
-    buildSearchIndex(docs)
+    buildSearchIndex(docs, intl.locale)
       .then((idx) => { if (!cancelled) setIndex(idx); })
       .catch(() => { if (!cancelled) setIndex({ sections: [], inverted: new Map() }); });
     return () => { cancelled = true; };
@@ -1062,7 +1076,7 @@ function PrevNextNav({ docs, currentDoc, onDocChange }: {
             <>{intl.formatMessage({ id: 'help.index.nextDoc' })} <ArrowRightOutlined /></>
           )}
         </span>
-        <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{d.title}</span>
+        <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{(/^en/i.test(intl.locale) && d.title_en) || d.title}</span>
       </a>
     );
   };
@@ -1079,7 +1093,7 @@ export default function HelpPage() {
   const isMobile = useIsMobile();
   const [docs, setDocs] = useState<HelpDocMeta[]>([]);
   const [currentDoc, setCurrentDoc] = useState<string>(getDocFromUrl());
-  const [docData, setDocData] = useState<HelpDocItem | null>(null);
+  const [docData, setDocData] = useState<(HelpDocItem & { fallback?: boolean }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [docLoading, setDocLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1144,7 +1158,7 @@ export default function HelpPage() {
       setDocLoading(true);
       setError('');
       try {
-        const d = await getHelpDoc(currentDoc);
+        const d = await getHelpDocLocalized(currentDoc, intl.locale);
         if (!cancelled) setDocData(d);
       } catch (err) {
         if (!cancelled) {
@@ -1158,8 +1172,9 @@ export default function HelpPage() {
       }
     })();
     return () => { cancelled = true; };
-    // docRetrySeq：失败 Alert 重试按钮递增此序号强制重载当前文档
-  }, [currentDoc, docs, docRetrySeq]);
+    // docRetrySeq：失败 Alert 重试按钮递增此序号强制重载当前文档；
+    // intl.locale：界面语言切换时按新语言重取（bilingual-help-docs）
+  }, [currentDoc, docs, docRetrySeq, intl.locale]);
 
   // 文档目录项点击
   const handleDocChange = useCallback((name: string) => {
@@ -1194,7 +1209,7 @@ export default function HelpPage() {
     // Skeleton——若照旧消费暂存锚点，会在错误文档语境下滚动（scrollToAnchor
     // 静默找不到目标）并把锚点置空，待正确文档就绪后已无锚点可消费，跳转失效。
     // 归属不匹配时保留锚点，等正确文档就绪（docData 更新为本稿）后再消费
-    if (docData.name !== currentDoc) return;
+    if (baseDocName(docData.name) !== currentDoc) return;
     const anchor = pendingAnchorRef.current;
     if (!anchor) return;
     pendingAnchorRef.current = null;
@@ -1214,8 +1229,8 @@ export default function HelpPage() {
   // 预分配表）；content 与 components 同源自 docData，renderContent 的陈旧内容
   // 守卫保证二者归属一致（docData.name === currentDoc 才渲染 Markdown）
   const helpComponents = useMemo(
-    () => buildHelpComponents(onNavigate, docs, docData?.name || currentDoc, docData?.content || ''),
-    [onNavigate, docs, docData, currentDoc],
+    () => buildHelpComponents(onNavigate, docs, currentDoc, docData?.name || currentDoc, docData?.content || '', intl.locale),
+    [onNavigate, docs, docData, currentDoc, intl.locale],
   );
 
   const renderContent = () => {
@@ -1257,21 +1272,31 @@ export default function HelpPage() {
     // 与单篇加载 effect 的 docLoading=true 之间隔一帧），或刚切换文档、加载 effect
     // 尚未生效（docData 仍归属上一篇）：一律按加载中渲染，避免闪现
     // 「文档内容为空」空态或上一篇的陈旧内容（docData.name 由后端原样回显请求名）
-    if (!docData || docData.name !== currentDoc) return <Skeleton active paragraph={{ rows: 8 }} />;
+    if (!docData || baseDocName(docData.name) !== currentDoc) return <Skeleton active paragraph={{ rows: 8 }} />;
     // fix 6c038d5dcf22：接口 200 但 content 为空串时显式渲染空态（口径同空清单
     // 的 Empty），避免正文区域完全空白、无从区分「文档确实为空」与「渲染异常」
     if (!docData.content) return <Empty description={intl.formatMessage({ id: 'help.index.contentEmpty' })} />;
     return (
-      <Markdown remarkPlugins={HELP_REMARK_PLUGINS} components={helpComponents}>
-        {docData.content}
-      </Markdown>
+      <>
+        {docData.fallback && /^en/i.test(intl.locale) ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={intl.formatMessage({ id: 'help.index.translationMissing' })}
+          />
+        ) : null}
+        <Markdown remarkPlugins={HELP_REMARK_PLUGINS} components={helpComponents}>
+          {docData.content}
+        </Markdown>
+      </>
     );
   };
 
   // 移动端布局：正文 + 顶部目录切换 Drawer
   if (isMobile) {
     // 本页正文就绪（docData 归属当前文档且无加载/错误态）才渲染 TOC 与页脚组件
-    const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
+    const contentReady = !!docData && baseDocName(docData.name) === currentDoc && !docLoading && !error;
     const tocNode = contentReady && docData!.content ? (
       <Collapse
         ghost

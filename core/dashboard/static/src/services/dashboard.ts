@@ -3301,6 +3301,8 @@ export interface HelpDocMeta {
   /** 相对 docs/help/ 的 POSIX 路径（如 guides/07-governance-safeguards.md） */
   name: string;
   title: string;
+  /** 英文覆盖层 docs/help/en/<同名路径> 的 H1（bilingual-help-docs）；无英文版时缺省 */
+  title_en?: string;
   /** 组标识：路径首段目录名；根级文档为空字符串 */
   group?: string;
 }
@@ -3316,6 +3318,25 @@ export async function getHelpDocs(): Promise<{ docs: HelpDocMeta[] }> {
 export async function getHelpDoc(name: string): Promise<HelpDocItem> {
   const q = `?name=${encodeURIComponent(name)}`;
   return request<HelpDocItem>(`/api/help/doc${q}`);
+}
+
+/**
+ * 按界面语言取帮助文档（bilingual-help-docs）：英文界面先取英文覆盖层 `en/<name>`，
+ * 404/缺省时回落中文基础路径并标 `fallback: true`；中文界面直接取基础路径。
+ * 返回的 `name` 是实际取到的路径（可能带 en/ 前缀），供图片/图内相对路径解析。
+ */
+export async function getHelpDocLocalized(name: string, locale: string): Promise<HelpDocItem & { fallback: boolean }> {
+  if (/^en/i.test(locale || '') && !name.startsWith('en/')) {
+    try {
+      const en = await request<HelpDocItem>(`/api/help/doc?name=${encodeURIComponent(`en/${name}`)}`);
+      return { ...en, fallback: false };
+    } catch {
+      const zh = await getHelpDoc(name);
+      return { ...zh, fallback: true };
+    }
+  }
+  const d = await getHelpDoc(name);
+  return { ...d, fallback: false };
 }
 
 /** 帮助文档反馈（expand-help-docs-coverage-ux 3.5）：verdict ∈ {useful, useless}，comment 可选 ≤500 字符 */

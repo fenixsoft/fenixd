@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 630" width="1400" height="630" class="fenix-diagram" role="img" aria-labelledby="verify-title verify-desc">
+  <title id="verify-title">Verification pipeline: plan, execute, verdict, and the evidence chain</title>
+  <desc id="verify-desc">This diagram shows the verification pipeline as three columns: plan, execute and verdict. The plan column reads the SPEC and verify.yaml, defines scenarios and assertions, and produces the scenario list test_scenarios.json. The execute column drives the instance under test scenario by scenario, collects evidence and produces report.json. The verdict column is the gate, drawn highlighted; the judge reads the evidence and returns one of four verdicts: pass, fail with a complete report, blocked-env or inconclusive. An evidence-chain band runs beneath all three columns, listing screenshots, assertion attribution and classification, each linked by dashed lines to the columns above to stress the path from checkable evidence to conclusion.</desc>
+  <defs>
+    <marker id="fd-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L9,4 L0,8" class="fd-edge"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="30" class="fd-head">Verification pipeline: plan → execute → verdict</text>
+  <text x="1370" y="30" text-anchor="end" class="fd-k">3 STEPS · EVIDENCE CHAIN</text>
+
+  <rect x="30" y="50" width="400" height="350" rx="14" class="fd-node"/>
+  <text x="58" y="84" class="fd-k">STEP 01 · PLAN</text>
+  <text x="58" y="116" class="fd-head">Plan</text>
+  <text x="58" y="144" class="fd-sub">turn the request into decidable scenarios</text>
+  <text x="58" y="164" class="fd-sub">define steps, assertions and kinds</text>
+  <rect x="54" y="186" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="230" y="210" text-anchor="middle" class="fd-sub">input: SPEC and verify.yaml</text>
+  <rect x="54" y="234" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="230" y="258" text-anchor="middle" class="fd-sub">action: define scenario steps and assertions</text>
+  <rect x="50" y="294" width="360" height="84" rx="10" class="fd-chip"/>
+  <text x="230" y="330" text-anchor="middle" class="fd-n">output: scenario list</text>
+  <text x="230" y="354" text-anchor="middle" class="fd-sub">test_scenarios.json</text>
+
+  <rect x="500" y="50" width="400" height="350" rx="14" class="fd-node"/>
+  <text x="528" y="84" class="fd-k">STEP 02 · EXECUTE</text>
+  <text x="528" y="116" class="fd-head">Execute</text>
+  <text x="528" y="144" class="fd-sub">drive the instance under test, scenario by scenario</text>
+  <text x="528" y="164" class="fd-sub">save results, screenshots and assertion-level evidence</text>
+  <rect x="524" y="186" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="700" y="210" text-anchor="middle" class="fd-sub">run: web / api / cli scenarios</text>
+  <rect x="524" y="234" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="700" y="258" text-anchor="middle" class="fd-sub">evidence: command output, screenshots, response bodies</text>
+  <rect x="520" y="294" width="360" height="84" rx="10" class="fd-chip"/>
+  <text x="700" y="330" text-anchor="middle" class="fd-n">output: report.json</text>
+  <text x="700" y="354" text-anchor="middle" class="fd-sub">per-scenario results and assertion-level evidence</text>
+
+  <rect x="970" y="50" width="400" height="350" rx="14" class="fd-node hot"/>
+  <text x="998" y="84" class="fd-k">STEP 03 · VERDICT</text>
+  <rect x="1280" y="68" width="68" height="30" rx="8" class="fd-chip warn"/>
+  <text x="1314" y="88" text-anchor="middle" class="fd-sub">Gate</text>
+  <text x="998" y="116" class="fd-head">Verdict</text>
+  <text x="998" y="144" class="fd-sub">the judge reads the evidence and concludes</text>
+  <text x="998" y="164" class="fd-sub">every non-PASS scenario must fall into one of four classes</text>
+  <rect x="994" y="186" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="1170" y="210" text-anchor="middle" class="fd-sub">class: product-bug / test-defect</text>
+  <rect x="994" y="234" width="352" height="38" rx="8" class="fd-chip"/>
+  <text x="1170" y="258" text-anchor="middle" class="fd-sub">attribution: flaky / env, bound to evidence</text>
+  <rect x="990" y="294" width="360" height="84" rx="10" class="fd-chip"/>
+  <text x="1170" y="330" text-anchor="middle" class="fd-n">output: four-way verdict</text>
+  <text x="1170" y="354" text-anchor="middle" class="fd-sub">pass / fail / blocked-env / inconclusive</text>
+
+  <path d="M430 225 H498" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="465" y="214" text-anchor="middle" class="fd-sub">scenario list</text>
+  <path d="M900 225 H968" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <text x="935" y="214" text-anchor="middle" class="fd-sub">verification evidence</text>
+
+  <path d="M230 400 V438" class="fd-edge soft" marker-end="url(#fd-arrow)"/>
+  <path d="M700 400 V438" class="fd-edge soft" marker-end="url(#fd-arrow)"/>
+  <path d="M1170 400 V438" class="fd-edge soft" marker-end="url(#fd-arrow)"/>
+
+  <rect x="30" y="440" width="1340" height="150" rx="14" class="fd-band"/>
+  <text x="54" y="468" class="fd-k">EVIDENCE CHAIN</text>
+  <text x="1346" y="468" text-anchor="end" class="fd-sub">screenshots → assertion attribution → classification, every step reviewable</text>
+  <rect x="50" y="496" width="360" height="64" rx="10" class="fd-chip"/>
+  <text x="230" y="528" text-anchor="middle" class="fd-n">Screenshots</text>
+  <text x="230" y="548" text-anchor="middle" class="fd-sub">page keyframes and state for web scenarios</text>
+  <rect x="520" y="496" width="360" height="64" rx="10" class="fd-chip"/>
+  <text x="700" y="528" text-anchor="middle" class="fd-n">Assertion attribution</text>
+  <text x="700" y="548" text-anchor="middle" class="fd-sub">each failed assertion points to checkable evidence</text>
+  <rect x="990" y="496" width="360" height="64" rx="10" class="fd-chip"/>
+  <text x="1170" y="528" text-anchor="middle" class="fd-n">Classification</text>
+  <text x="1170" y="548" text-anchor="middle" class="fd-sub">product-bug / test-defect / flaky / env</text>
+  <path d="M410 528 H518" class="fd-edge" marker-end="url(#fd-arrow)"/>
+  <path d="M880 528 H988" class="fd-edge" marker-end="url(#fd-arrow)"/>
+</svg>

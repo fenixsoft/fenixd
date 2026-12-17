@@ -235,6 +235,7 @@ export const enOverrides: Record<string, string> = {
   // ── help 页壳收口（3.4）──
   'help.index.docsListLoadFailed': "Failed to load the document list",
   'help.index.docLoadFailed': "Failed to load the document",
+  'help.index.translationMissing': "This page has no English translation yet; showing the Chinese version.",
   'help.index.empty': "No help documents yet",
   'help.index.contentEmpty': "Document content is empty",
   'help.index.docToc': "Document TOC",

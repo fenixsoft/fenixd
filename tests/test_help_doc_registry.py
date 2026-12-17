@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.dashboard.server import HELP_DOC_NAME_RE, HELP_DOC_ORDER, HELP_DOCS_DIR
 
 # 静态图片目录：保持根级且不参与文档注册（守卫限定 .md 全集并显式排除）
-_EXCLUDED_DIRS = {"images"}
+_EXCLUDED_DIRS = {"images", "en"}  # en/ 为英文覆盖层，不登记阅读动线（bilingual-help-docs）
 
 
 def _actual_doc_paths() -> set:

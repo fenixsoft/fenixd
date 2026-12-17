@@ -124,6 +124,10 @@ class H8HelpRoutesMixin:
             rel = f.relative_to(help_dir).as_posix()
             if not _server_mod.HELP_DOC_NAME_RE.match(rel):
                 continue
+            # 英文覆盖层 docs/help/en/<同名路径>（bilingual-help-docs）：不进清单（清单只
+            # 登记基础路径，前端按界面语言取 en/ 前缀内容），其 H1 以 title_en 随基础条目下发
+            if rel.split("/", 1)[0] == "en":
+                continue
             # code-review f167bd17ac98：归属校验与 _api_help_doc 对齐——rglob/
             # is_file() 跟随软链，指向 docs/help 外的软链文档会被 fetch 端点
             # 400 拒绝，不得出现在清单里（否则标题泄露外部文件首行且清单/读取
@@ -141,7 +145,15 @@ class H8HelpRoutesMixin:
                 title = ""
             # 组标识取路径首段目录名（restructure-help-docs-ia D5）；根级文档为空串
             group = rel.split("/", 1)[0] if "/" in rel else ""
-            docs.append({"name": rel, "title": title or rel[:-3], "group": group})
+            entry = {"name": rel, "title": title or rel[:-3], "group": group}
+            en_file = help_dir / "en" / rel
+            if en_file.is_file():
+                try:
+                    entry["title_en"] = self._help_doc_title(
+                        en_file.read_text(encoding="utf-8", errors="replace")) or (title or rel[:-3])
+                except OSError:
+                    entry["title_en"] = title or rel[:-3]
+            docs.append(entry)
         order = {name: i for i, name in enumerate(_server_mod.HELP_DOC_ORDER)}
         docs.sort(key=lambda d: (order.get(d["name"], len(order)), d["name"]))
         return {"docs": docs}
@@ -153,7 +165,8 @@ class H8HelpRoutesMixin:
         返回单篇帮助文档 Markdown 原文 {name, content, title}。
         - 名字不匹配白名单（[A-Za-z0-9._/-]+\.md，允许一层组目录）→ 400
           （防穿越，不泄露信息）
-        - 路径段含 `..` / `.` / 空段（`//`、首尾斜杠）或超过一层组目录 → 400：
+        - 路径段含 `..` / `.` / 空段（`//`、首尾斜杠）或超过一层组目录（英文覆盖层
+          `en/<组>/<文件>.md` 三段除外）→ 400：
           正则的字符类含 `.` 与 `/`，`getting-started/../README.md` 这类片段
           能通过字符面初筛且 resolve 后仍在 docs/help 内，故须在归属校验前
           显式拒绝 `..` 片段（restructure-help-docs-ia D5 契约）
@@ -167,8 +180,10 @@ class H8HelpRoutesMixin:
             self._error(400, "invalid help doc name")
             return
         parts = name.split("/")
-        # 一层组目录上限 + 拒绝 `..`/`.`/空段（见 docstring 防穿越说明）
-        if len(parts) > 2 or any(p in ("", ".", "..") for p in parts):
+        # 一层组目录上限 + 拒绝 `..`/`.`/空段（见 docstring 防穿越说明）；英文覆盖层允许
+        # `en/<组>/<文件>.md` 三段（bilingual-help-docs），其余仍按两段上限
+        is_en_overlay = len(parts) == 3 and parts[0] == "en"
+        if (len(parts) > 2 and not is_en_overlay) or any(p in ("", ".", "..") for p in parts):
             self._error(400, "invalid help doc name")
             return
         help_dir = _server_mod.HELP_DOCS_DIR.resolve()

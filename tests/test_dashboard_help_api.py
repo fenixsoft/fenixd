@@ -504,3 +504,51 @@ class TestHelpImageDiagrams:
         for bad in ["diagrams/../../x.svg", "diagrams/x.txt"]:
             status, data = srv.get(f"/api/help/image?name={bad}")
             assert status == 400, f"{bad!r} should be rejected, got {status} {data}"
+
+
+class TestHelpEnglishOverlay:
+    """英文覆盖层 docs/help/en/<同名路径>（bilingual-help-docs）：
+    - 清单不列 en/ 条目，基础条目附带 title_en（英文版 H1）
+    - 单篇端点放行 en/<组>/<文件>.md 三段路径并返回英文正文；更深层级仍 400
+    - 无英文版的文档不附 title_en
+    """
+
+    def test_listing_skips_en_and_carries_title_en(self, server_fx, help_dir, monkeypatch):
+        (help_dir / "en" / "getting-started").mkdir(parents=True)
+        (help_dir / "en" / "README.md").write_text("# Help Center\n\nEnglish README.\n", encoding="utf-8")
+        (help_dir / "en" / "getting-started" / "01-quick-start.md").write_text(
+            "# Quick start\n\nEnglish quick start.\n", encoding="utf-8"
+        )
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        monkeypatch.setattr(server_mod, "HELP_DOC_ORDER", [
+            "README.md", "getting-started/01-quick-start.md", "install.md",
+        ])
+        _, srv = server_fx
+        status, data = srv.get("/api/help/docs")
+        assert status == 200
+        docs = data["docs"]
+        names = [d["name"] for d in docs]
+        assert not any(n.startswith("en/") for n in names), names
+        by = {d["name"]: d for d in docs}
+        assert by["README.md"]["title_en"] == "Help Center"
+        assert by["getting-started/01-quick-start.md"]["title_en"] == "Quick start"
+        assert "title_en" not in by["install.md"]  # 无英文版：不附字段
+
+    def test_doc_endpoint_serves_en_overlay(self, server_fx, help_dir, monkeypatch):
+        (help_dir / "en" / "getting-started").mkdir(parents=True)
+        (help_dir / "en" / "getting-started" / "01-quick-start.md").write_text(
+            "# Quick start\n\nEnglish body.\n", encoding="utf-8"
+        )
+        monkeypatch.setattr(server_mod, "HELP_DOCS_DIR", help_dir)
+        _, srv = server_fx
+        status, data = srv.get("/api/help/doc?name=en/getting-started/01-quick-start.md")
+        assert status == 200
+        assert data["title"] == "Quick start"
+        assert "English body." in data["content"]
+        # 更深层级仍拒绝；en/ 下不存在 → 404
+        status, _ = srv.get("/api/help/doc?name=en/a/b/c.md")
+        assert status == 400
+        status, _ = srv.get("/api/help/doc?name=en/getting-started/missing.md")
+        assert status == 404
+        status, _ = srv.get("/api/help/doc?name=en/../README.md")
+        assert status == 400
