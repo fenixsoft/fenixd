@@ -41,6 +41,7 @@ export default [
     // 5.2 的独立观测页退役）：原独立路由保留重定向，老深链/书签落地运维页处置链
     // 页签（hash 路由，query 随 hash 传递，activities 页 initialTab 读取预选）。
     path: '/chain',
+    // [fenix-ignore:e16dee368c81] 老深链无 tab 外文档化参数，固定 redirect 为知识页现行规则形态；框架 keepQuery 系裸拼接会把 tab 值污染成 chain?xxx 反破坏页签预选，动态包装得不偿失
     redirect: '/activities?tab=chain',
   },
   {

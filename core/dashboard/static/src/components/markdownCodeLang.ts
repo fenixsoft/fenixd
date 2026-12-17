@@ -47,7 +47,10 @@ export function languageFromCodeClassName(className: unknown): string | null {
     if (typeof raw !== 'string' || !raw.startsWith('language-')) continue;
     const name = raw.slice('language-'.length).toLowerCase();
     if (!name) return null;
-    const mapped = ALIASES[name] ?? name;
+    // 自有键判定（code-review item c518c9837914，同 toolClassOf 先例）：裸方括号
+    // 取值沿原型链，'constructor' 等继承键名会命中 Object.prototype 函数；虽经
+    // 下方 REGISTERED.has 判否无害，仍与全仓「自有键判定防继承键命中」同口径。
+    const mapped = Object.hasOwn(ALIASES, name) ? ALIASES[name] : name;
     if (mapped === '') return null;
     return REGISTERED.has(mapped) ? mapped : null;
   }
