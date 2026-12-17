@@ -39,7 +39,7 @@ ready:
 
 被测实例在哪里构建由 `static_scope` 决定。默认值 `main` 在主树构建并起被测实例；改为 `worktree` 则在专用 serving worktree 内构建服务，与主树完全隔离。
 
-契约缺口的预检、serve 一致性检查与起草规则，维护者视角见[验证契约前置预检](../../../spec/knowledge/domains/verify-pipeline/verify-contract-preflight.md)。
+契约缺口的预检、serve 一致性检查与起草规则，维护者视角见[验证契约前置预检](spec/knowledge/domains/verify-pipeline/verify-contract-preflight.md)。
 
 ## 多形态验证
 
@@ -51,7 +51,7 @@ ready:
 | **cli** | 命令 / 脚本 / 落盘 | `run`（command/cwd/env/stdin/timeout） | `exit_code` / `file_exists` / `output_match` / `file_content` / `json_output` / `dir_contains` |
 | **api** | HTTP 端点 | `http_request` / `sse_connect` | `status_code` / `json_path` / `response_header` / `body_contains` / `json_schema` / `latency_under` / `sse_event_*` |
 
-选择 kind 时，页面或交互交付对应 `web`，HTTP 端点交付对应 `api`，命令或脚本交付对应 `cli`；混合交付按交付物拆分场景并各自指定 kind，跨 kind 的数据先后用 `depends_on` 串接。**不要再用 web 场景 navigate 到端点 `text_contains` 断 JSON 文本凑合**。单场景内不混排步骤类型。各 kind 的步骤与断言词表是关联词表的权威源，详见[多形态场景模型](../../../spec/knowledge/domains/verify-pipeline/multi-kind-scenario-model.md)。
+选择 kind 时，页面或交互交付对应 `web`，HTTP 端点交付对应 `api`，命令或脚本交付对应 `cli`；混合交付按交付物拆分场景并各自指定 kind，跨 kind 的数据先后用 `depends_on` 串接。**不要再用 web 场景 navigate 到端点 `text_contains` 断 JSON 文本凑合**。单场景内不混排步骤类型。各 kind 的步骤与断言词表是关联词表的权威源，详见[多形态场景模型](spec/knowledge/domains/verify-pipeline/multi-kind-scenario-model.md)。
 
 分层的语义跨 kind 统一。第 1/3 层断言失败一定是 Bug；第 4 层断言如 `latency_under` 失败只算 warning，需结合上下文判断；CLI/API 没有第 2 层，因为交互可用性是 DOM 概念。
 
@@ -69,11 +69,11 @@ CLI 与 API 另有特异规则。cli 的非零退出码不判步骤失败，这�
 2. **人工重置**：删除冻结文件即批准重新出题，下一轮验证走完整 planner 设计流程；
 3. **契约版本迁移**，自动执行：冻结集条目带 `contract_version` 版本戳，当前为 v2，要求 web 场景必含 `navigate` 步骤。低版本旧集加载时由框架自动迁移，以被测实例地址合成缺失的 `navigate` 步骤插入首位，迁移后写回盖新版本戳；无法合成时该场景转待重排，全部过时则回落重新出题，全程无需人工干预。
 
-冻结、迁移与旧集补救细节见[验证场景冻结](../../../spec/knowledge/domains/verify-pipeline/verify-scenario-freeze.md)与[冻结场景结构迁移](../../../spec/knowledge/domains/verify-pipeline/frozen-scenario-schema-migration.md)。
+冻结、迁移与旧集补救细节见[验证场景冻结](spec/knowledge/domains/verify-pipeline/verify-scenario-freeze.md)与[冻结场景结构迁移](spec/knowledge/domains/verify-pipeline/frozen-scenario-schema-migration.md)。
 
 ### 并行出题与 parallel_plan.json
 
-出题也可以并行，即多路场景规划并行设计。并行进度与仲裁记录在 `.fenix/verify-progress/<spec>/parallel_plan.json`，条目状态机为 dispatched → completed / failed / cancelled / frozen，全部落定后收敛为 consumed。某一路失败时其半成品会被隔离：场景文件改名 `.parallel-discarded` 并打 discarded 标记，让位后续重试，残缺场景集不会被当成冻结集消费。设计细节见[并行场景规划](../../../spec/knowledge/domains/verify-pipeline/parallel-scenario-planning.md)。
+出题也可以并行，即多路场景规划并行设计。并行进度与仲裁记录在 `.fenix/verify-progress/<spec>/parallel_plan.json`，条目状态机为 dispatched → completed / failed / cancelled / frozen，全部落定后收敛为 consumed。某一路失败时其半成品会被隔离：场景文件改名 `.parallel-discarded` 并打 discarded 标记，让位后续重试，残缺场景集不会被当成冻结集消费。设计细节见[并行场景规划](spec/knowledge/domains/verify-pipeline/parallel-scenario-planning.md)。
 
 ## verdict 四分类与证据链
 
@@ -88,7 +88,7 @@ CLI 与 API 另有特异规则。cli 的非零退出码不判步骤失败，这�
 
 > 关键防伪机制：**构建失败/环境不可达绝不判 bug-found**，防止「验证没能发生」被当成「验证发现了缺陷」→ 派生伪 fix → 修复级联空烧 token。
 
-各判定类别的证据口径见[verdict 证据分类](../../../spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md)与[裁决结果完整性](../../../spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md)。
+各判定类别的证据口径见[verdict 证据分类](spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md)与[裁决结果完整性](spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md)。
 
 ## env 豁免与 admin 握手
 
@@ -102,7 +102,7 @@ CLI 与 API 另有特异规则。cli 的非零退出码不判步骤失败，这�
 
 遇到「verified 卡在 implemented 反复重验」时，通常并非死循环。先查 `.fenix/verify-progress/<spec>/` 下的 inconclusive_loop 信号与对应 admin 处置记录；有效放行落地后，下一轮验证即正常推进。
 
-完整握手规则、时效与回退边界见[裁决 env 豁免与 admin 升级链握手](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)与[inconclusive 循环升级](../../../spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md)。
+完整握手规则、时效与回退边界见[裁决 env 豁免与 admin 升级链握手](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)与[inconclusive 循环升级](spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md)。
 
 ## 验证报告与修复循环
 
@@ -110,7 +110,7 @@ CLI 与 API 另有特异规则。cli 的非零退出码不判步骤失败，这�
 
 验证失败后 SPEC 进入 `bug-found`，派生 fix 分支修复后再重新验证。修复循环有三轮熔断：同一缺陷连续 3 轮验证失败即自动 blocked 转人工，防止在修不好的缺陷上无限烧钱。冻结落地前还有**在飞修复互斥检查**，按 spec 检查 impl 车道的 bug-found 打回链 impl run 与 code-fix 车道的 fastlane run 是否仍有在飞修复 run，判活依据是活子进程树与 worktree 活跃状态。任一在飞则本扫描周期**顺延落地**，留痕「升级冻结顺延」并累计 spec 级顺延轮次，STATE 中记录顺延轮数，在飞子进程不被击杀；连续顺延 ≥2 个扫描周期仍在飞才强制落地，并在冻结 error 中注明「在飞修复等待超限（顺延 N 轮）」。在飞 run 到达终态后，下一扫描周期恢复照常判定：失败或超时则冻结正常落地，成功则验证结果刷新失败面、闸门按新结果自然消解。顺延计数在冻结落地与验证通过落定时清零，超限落地也算冻结落地。
 
-报告结构与字段口径见[验证报告](../../../spec/knowledge/domains/verify-pipeline/verification-report.md)。
+报告结构与字段口径见[验证报告](spec/knowledge/domains/verify-pipeline/verification-report.md)。
 
 ## fastlane 小缺陷轻量通道
 
@@ -126,7 +126,7 @@ CLI 与 API 另有特异规则。cli 的非零退出码不判步骤失败，这�
 
 子集重验失败时先对账「修复分支合回状态 vs 执行根可见性」，用 `git merge-base --is-ancestor` 判断。分支在册、修复未合回且本轮执行根未包含修复，例如修复 worktree 被外部清理时，判为「受理重验空转」：本轮重验结论不构成对修复的裁决，**不追加失败台账条目，不计入升级闸门连败计数，也不触发升级冻结**，记诊断信号后顺延，信号写在 `fastlane_decision.json`，stage 为 `reverify-idle-deferred`，SPEC 滞留 bug-found 由周期扫描重新判定。修复在执行根可见且仍失败，则照常计数升级。
 
-准入、子集重验与空转止损规则见[轻微缺陷快车道](../../../spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md)。
+准入、子集重验与空转止损规则见[轻微缺陷快车道](spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md)。
 
 ## judge 门禁治理与 verdict 缓存
 
@@ -136,7 +136,7 @@ SPEC 弹出 `judge_rerun_cap` 人工升级，或被 blocked 并提示 judge 重�
 
 verdict 缓存按指纹持久化 judge 结论，落在 `.fenix/verify-progress/<spec>/verdict_cache.json`；修复轮命中同一指纹时直接注入既有结论并裁剪重验范围，PASS 结论同样入缓存。缓存写失败不影响流程。
 
-预算与裁决治理细节见[裁决重跑治理](../../../spec/knowledge/domains/verdict-adjudication/judge-rerun-governance.md)与[verdict 缓存重验](../../../spec/knowledge/domains/verdict-adjudication/verdict-cache-reverify.md)。
+预算与裁决治理细节见[裁决重跑治理](spec/knowledge/domains/verdict-adjudication/judge-rerun-governance.md)与[verdict 缓存重验](spec/knowledge/domains/verdict-adjudication/verdict-cache-reverify.md)。
 
 ## 伪失败防线
 
@@ -152,11 +152,11 @@ verdict 缓存按指纹持久化 judge 结论，落在 `.fenix/verify-progress/<
 | 迟到 verifier 结果丢弃 | SPEC 已不在 testing 时收到的验证结果直接丢弃、不覆写终态（bug-found / verified / 进程失败三分支一致）；verified 落定时同时摘除队列并取消在飞验证 run，避免过期结果串到下一轮 |
 | 逐测超时门 | pytest 单用例硬门：全局单用例 10 秒 signal 硬限（`pytest.ini` 机读判定超时信息）；确需更长须在 tests/timeout-allowlist.yaml 做 timeout-allowlist 豁免登记（nodeid + timeout_seconds + reason 三字段，由超时门测试机械校验；全局阈值无放宽配置） |
 
-相关防线细节见[验证环境健全性门禁](../../../spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md)与[迟到验证结果终态丢弃守卫](../../../spec/knowledge/domains/verify-pipeline/verify-late-result-terminal-guard.md)。
+相关防线细节见[验证环境健全性门禁](spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md)与[迟到验证结果终态丢弃守卫](spec/knowledge/domains/verify-pipeline/verify-late-result-terminal-guard.md)。
 
 ## infra 失败预算豁免
 
-如果验证多轮因基础设施问题失败，例如构建环境、依赖安装或端口占用，但 SPEC 没有像产品缺陷那样被三轮熔断冻结，也未重复扣减 run 预算，这是 infra 失败预算豁免在起作用。判定为 infra 的验证失败轮不计入三轮熔断的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款，同一 run 不重复退。冻结判定落地前另有在飞修复互斥检查：impl 车道的 bug-found 打回链 impl run 与 code-fix 车道的 fastlane run 任一在飞，本扫描周期即顺延落地，连续顺延 ≥2 周期则强制落地并带「等待超限」标注，详见「验证报告与修复循环」一节。infra 轮本就不进冻结计数，顺延语义不改变 infra 豁免口径。STATE.md 中可见 infra 失败次数、不参与冻结的 infra 轮数与退款幂等清单等观测字段。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」一节，廉价重试车道见[验证准备失败 infra-retry](../../../spec/knowledge/domains/verify-pipeline/verify-infra-retry.md)。
+如果验证多轮因基础设施问题失败，例如构建环境、依赖安装或端口占用，但 SPEC 没有像产品缺陷那样被三轮熔断冻结，也未重复扣减 run 预算，这是 infra 失败预算豁免在起作用。判定为 infra 的验证失败轮不计入三轮熔断的冻结判定，冻结计数只在验证 PASS 时归零；对应验证 run 的预算按幂等退款，同一 run 不重复退。冻结判定落地前另有在飞修复互斥检查：impl 车道的 bug-found 打回链 impl run 与 code-fix 车道的 fastlane run 任一在飞，本扫描周期即顺延落地，连续顺延 ≥2 周期则强制落地并带「等待超限」标注，详见「验证报告与修复循环」一节。infra 轮本就不进冻结计数，顺延语义不改变 infra 豁免口径。STATE.md 中可见 infra 失败次数、不参与冻结的 infra 轮数与退款幂等清单等观测字段。预算口径详见 [调度与治理规则](07-governance-safeguards.md) 的「三类预算」一节，廉价重试车道见[验证准备失败 infra-retry](spec/knowledge/domains/verify-pipeline/verify-infra-retry.md)。
 
 ## 集成验证
 

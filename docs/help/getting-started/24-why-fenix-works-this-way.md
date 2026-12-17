@@ -42,4 +42,4 @@ fast-track 本来就是为了更快更省，如果它失败一次就悄悄改走
 - [生命周期与状态机](03-lifecycle.md) — 11 个状态与恢复路径
 - [验证体系](../guides/05-verification.md) — 场景、裁决与证据链
 - [治理与保障](../guides/07-governance-safeguards.md) — 预算、熔断与恢复规则
-- 机制与实现细节见[知识真相源索引](../../../spec/knowledge/index.md)
+- 机制与实现细节见[知识真相源索引](spec/knowledge/index.md)

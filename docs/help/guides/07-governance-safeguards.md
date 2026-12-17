@@ -29,7 +29,7 @@ SPEC 从 `drafted` 被晋升为 `ready` 之前，框架会检查它在 `tasks.md
 
 出题阶段另有落盘守卫：验证场景首次写入时，所有场景的步骤与断言必须是空数组，即纯骨架。这迫使 Agent 先落骨架再分批补全，避免一次性写入全量带内容的场景让出题进度条长时间停在 0%。
 
-这类错误在消耗实现 run 预算之前就被拦下。因此看到 SPEC 停在 `drafted` 且带声明类错误时，先改声明，不要反复点晋升或重试派发。完整规则与软化编排见[交付物声明机械化前置约束](../../../spec/knowledge/domains/implementer-lane/declaration-premechanize.md)与[交付物声明对账与裁决流水线](../../../spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md)。
+这类错误在消耗实现 run 预算之前就被拦下。因此看到 SPEC 停在 `drafted` 且带声明类错误时，先改声明，不要反复点晋升或重试派发。完整规则与软化编排见[交付物声明机械化前置约束](spec/knowledge/domains/implementer-lane/declaration-premechanize.md)与[交付物声明对账与裁决流水线](spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md)。
 
 ### 门禁：在关键节点做确定性校验
 
@@ -58,7 +58,7 @@ SPEC 的 11 个状态只允许合法转移。非法转移，比如从 `done` 直
 
 取消保持态的「恢复运行」入口见[生命周期](../getting-started/03-lifecycle.md)。
 
-点击冻结后不用再等 run 自己结束，也不怕它继续改文件；解冻不是从零开始，保留分支上有提交时会接着做。细节见[冻结即停在跑 Agent](../../../spec/knowledge/domains/project-management/freeze-stop-inflight-agents.md)与[删除即停在跑 Agent](../../../spec/knowledge/domains/project-management/delete-stop-inflight-agents.md)。
+点击冻结后不用再等 run 自己结束，也不怕它继续改文件；解冻不是从零开始，保留分支上有提交时会接着做。细节见[冻结即停在跑 Agent](spec/knowledge/domains/project-management/freeze-stop-inflight-agents.md)与[删除即停在跑 Agent](spec/knowledge/domains/project-management/delete-stop-inflight-agents.md)。
 
 #### 产物硬门
 
@@ -80,7 +80,7 @@ SPEC 的 11 个状态只允许合法转移。非法转移，比如从 `done` 直
 
 **怎么出去**：按报告错误补分类、补证据或重跑验证；如果是模型误判了状态，以机械改写后的 `failed` 为准去做修复。
 
-验证「全绿」但带不合格分类或证据的报告不会被当成通过。因此如果 SPEC 卡在报告校验相关阶段，先看报告里的分类与证据缺口，再决定补报告还是改产品。功能与检查细节见[裁决结果完整性](../../../spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md)、[裁决证据分类](../../../spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md)、[验证报告落盘即入库](../../../spec/knowledge/domains/verify-pipeline/verification-report.md)与[错误归因降噪与取证判读](../../../spec/knowledge/domains/run-resilience/error-attribution-denoise.md)。
+验证「全绿」但带不合格分类或证据的报告不会被当成通过。因此如果 SPEC 卡在报告校验相关阶段，先看报告里的分类与证据缺口，再决定补报告还是改产品。功能与检查细节见[裁决结果完整性](spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md)、[裁决证据分类](spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md)、[验证报告落盘即入库](spec/knowledge/domains/verify-pipeline/verification-report.md)与[错误归因降噪与取证判读](spec/knowledge/domains/run-resilience/error-attribution-denoise.md)。
 
 #### 环境门
 
@@ -92,7 +92,7 @@ SPEC 的 11 个状态只允许合法转移。非法转移，比如从 `done` 直
 
 **怎么出去**：修复验证环境后重跑验证，或按[验证失败全部归因环境时的人工裁决](#验证失败全部归因环境时的人工裁决)承认环境豁免并继续。
 
-环境问题不会被误判成产品缺陷，也不会因为简单放行而掩盖真实渲染问题。因此看到 `blocked-env` 时先查环境，不要急着重派实现。细节见[验证环境门](../../../spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md)与[裁决 env 豁免与 admin 升级链握手](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)。
+环境问题不会被误判成产品缺陷，也不会因为简单放行而掩盖真实渲染问题。因此看到 `blocked-env` 时先查环境，不要急着重派实现。细节见[验证环境门](spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md)与[裁决 env 豁免与 admin 升级链握手](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)。
 
 ### 运行时守卫：Agent 执行期间的实时拦截
 
@@ -110,7 +110,7 @@ SPEC 的 11 个状态只允许合法转移。非法转移，比如从 `done` 直
 
 这些守卫各自独立、互不耦合，任一触发都不影响其他守卫的行为。
 
-你不需要在每轮运行后检查主树是否被写脏；被拦的写盘会在当轮显式报错，不会变成事后事故。细节见[工作区隔离](../../../spec/knowledge/domains/worktree-vc/worktree-isolation.md)。
+你不需要在每轮运行后检查主树是否被写脏；被拦的写盘会在当轮显式报错，不会变成事后事故。细节见[工作区隔离](spec/knowledge/domains/worktree-vc/worktree-isolation.md)。
 
 #### 收工守卫：完成声明前的最后对账
 
@@ -119,20 +119,20 @@ SPEC 的 11 个状态只允许合法转移。非法转移，比如从 `done` 直
 | 守卫 | 核对内容 |
 |------|------|
 | 零变更守卫 | 检查 run 内是否产生了新提交；声称成功但既无新提交也无编辑/写文件调用的 run 会被判失败并重新派发 |
-| 交付物守卫 | 从 `tasks.md` 提取 Deliverables 声明，逐条检查声明路径是否在分支上真实存在；缺件阻塞收工，缺件的裁决细节见[交付物声明对账与裁决流水线](../../../spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md) |
+| 交付物守卫 | 从 `tasks.md` 提取 Deliverables 声明，逐条检查声明路径是否在分支上真实存在；缺件阻塞收工，缺件的裁决细节见[交付物声明对账与裁决流水线](spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md) |
 | 修复轮次预算 | 同一失败链的修复轮次上限为 2 轮；超限回落常规重派通道 |
 | fast-track 硬检查 | 判定 bug-found 时自动升级 full 模式继续修复 |
 | 实现尝试预算 | 实现 run 的启动次数另受 `agents.impl_run_budget` 约束，耗尽转 `blocked` 交人工 |
 
 以上对账都是确定性机械检查，不依赖 LLM 判断。
 
-空跑、缺件或无限修复不会悄悄通过；你在列表页看到 SPEC 反复回到实现或转 `blocked` 时，结合 error 里的缺件清单或预算耗尽提示，就能判断是哪道守卫在起作用。细节见[实现者交付门](../../../spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md)。
+空跑、缺件或无限修复不会悄悄通过；你在列表页看到 SPEC 反复回到实现或转 `blocked` 时，结合 error 里的缺件清单或预算耗尽提示，就能判断是哪道守卫在起作用。细节见[实现者交付门](spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md)。
 
 #### 声明路径修正的写回位置
 
 judge 裁决「声明路径是笔误、实际路径是 X」这类修正时，写回目标按**生效声明命中层**判定，并不固定写主树：声明在 worktree 内生效就写入该 worktree 并随分支提交；命中主树声明就写主树；声明只存在于不可写层时走 dispute 审计核销。修正落地后按守卫读取基准 worktree > branch > main 复检，读回仍是旧路径即判修正未生效；同一路径反复出错会触发独立的熔断计数，防止修正循环空转。
 
-框架修正声明后不需要你手工再改主树；若同一路径反复报错，说明修正没有写回生效层，框架会停下转人工，不会无限重派。细节见[声明修正写回层契约](../../../spec/knowledge/domains/implementer-lane/relocation-writeback-layer.md)。
+框架修正声明后不需要你手工再改主树；若同一路径反复报错，说明修正没有写回生效层，框架会停下转人工，不会无限重派。细节见[声明修正写回层契约](spec/knowledge/domains/implementer-lane/relocation-writeback-layer.md)。
 
 ### 自愈链路：异常中断后的自动恢复
 
@@ -142,25 +142,25 @@ judge 裁决「声明路径是笔误、实际路径是 X」这类修正时，写
 
 daemon 由 supervisor 托管，异常退出后自动拉起。重启时框架把所有处于 `implementing` / `testing` 中断状态的 SPEC 自动回退为 `ready`，同时清空陈旧的 run 字段、重置重试计数，重新进入调度池。这个回退是设计行为而非数据丢失：中断状态的 SPEC 本来就没有完成的 run，继续停在 `implementing` 只会卡死调度。停留 `drafted` 的存量 SPEC 也会在兜底扫描时被自动晋升，前提是 `promote_mode` 为 `auto`。
 
-daemon 重启后不用手工把卡在中断态的 SPEC 放回队列；它们会被重新发现并派发。细节见[恢复连续性能力域](../../../spec/knowledge/domains/recovery-continuity/_domain.md)。
+daemon 重启后不用手工把卡在中断态的 SPEC 放回队列；它们会被重新发现并派发。细节见[恢复连续性能力域](spec/knowledge/domains/recovery-continuity/_domain.md)。
 
 #### 恢复闭环复查
 
 每次自动恢复都会登记观察项，在可配置的复查间隔后复查该 SPEC 是否真实恢复推进。若复查发现仍然停滞，会上报派发停滞信号。
 
-自动恢复不是终点；如果它恢复了却卡在别处，会再次升级为停滞告警，你可以据此介入。细节见[恢复后观察](../../../spec/knowledge/domains/recovery-continuity/post-recovery-patrol.md)。
+自动恢复不是终点；如果它恢复了却卡在别处，会再次升级为停滞告警，你可以据此介入。细节见[恢复后观察](spec/knowledge/domains/recovery-continuity/post-recovery-patrol.md)。
 
 #### Run sweeper：清理悬空 run
 
 运行期扫除器定期检查 `.fenix/runs/` 目录中的 run 状态：进程已退出但状态仍显示「运行中」的 run 会被标记为超时终止，释放调度锁，防止 Agent 进程崩溃后残留的 run 状态卡死整个调度循环。
 
-进程崩溃不会让 SPEC 永久占用并发槽位。细节见[运行期 run 扫除](../../../spec/knowledge/domains/run-resilience/runtime-run-sweep.md)。
+进程崩溃不会让 SPEC 永久占用并发槽位。细节见[运行期 run 扫除](spec/knowledge/domains/run-resilience/runtime-run-sweep.md)。
 
 #### Worktree 遗产清理与 autostash 回收
 
 每个实现 run 的 worktree 在创建时登记到活动集，run 结束后进入遗留宽限期；宽限期内保留供参考，超时后由扫除器回收。派发前若主树有未暂存修改，框架会自动暂存，即 autostash，确保 worktree 创建和分支操作的原子性。滞留的 autostash 条目由定时回收器兜底回收：先尝试合并回主树；发生冲突时按下面的分诊规则逐文件处置，绝不静默丢弃。
 
-异常中断留下的 worktree 与暂存不会无限堆积，也不会因为自动回收而吃掉你的未提交改动。细节见[主树 WIP 清扫](../../../spec/knowledge/domains/worktree-vc/maintree-stray-wip-sweep.md)。
+异常中断留下的 worktree 与暂存不会无限堆积，也不会因为自动回收而吃掉你的未提交改动。细节见[主树 WIP 清扫](spec/knowledge/domains/worktree-vc/maintree-stray-wip-sweep.md)。
 
 #### stash pop 冲突三分诊
 
@@ -172,7 +172,7 @@ autostash 条目的 `git stash pop` 也可能撞上冲突。框架按现场把�
 
 stash 条目一律保留记账，不自动 drop，可经 `git show <sha>:<file>` 找回；分诊后仍有冲突残留时主树保持半合并状态，交人工处置。回收器只在调度器空闲时触发，不与正常派发竞争。
 
-自动暂存和回收不会丢掉你主树里的改动；看到主树停在半合并冲突态时，说明需要人工解冲突。细节见[stash pop 冲突处置](../../../spec/knowledge/domains/worktree-vc/stashpop-conflict-treatment.md)。
+自动暂存和回收不会丢掉你主树里的改动；看到主树停在半合并冲突态时，说明需要人工解冲突。细节见[stash pop 冲突处置](spec/knowledge/domains/worktree-vc/stashpop-conflict-treatment.md)。
 
 #### 合并前检查 SPEC 目录是否有未提交改动
 
@@ -180,7 +180,7 @@ stash 条目一律保留记账，不自动 drop，可经 `git show <sha>:<file>`
 
 守卫的处理是**有界顺延**：默认每 60 秒一轮、至多 3 轮，总计约 3 分钟，`mergeback.spec_dir_inflight_retry_delay_seconds` 与 `spec_dir_inflight_max_rounds` 可调。顺延期间不重派实现轮、不消耗预算；超限后回落人工通道并产生 merge 熔断告警。守卫自身解析失败时放行，不因守卫故障阻塞正常合并。
 
-你在主树改同一份 SPEC 文档时，后台合并会先等一会儿，不会把两份改动混在一起；超过等待上限你会收到告警去人工合并。细节见[merge-back 合并回主树](../../../spec/knowledge/domains/worktree-vc/merge-back.md)。
+你在主树改同一份 SPEC 文档时，后台合并会先等一会儿，不会把两份改动混在一起；超过等待上限你会收到告警去人工合并。细节见[merge-back 合并回主树](spec/knowledge/domains/worktree-vc/merge-back.md)。
 
 #### 重启协议
 
@@ -188,7 +188,7 @@ daemon 的唯一受支持启动路径是经 supervisor 托管：`/fenix-setup` �
 
 daemon 运行状态分为三态：`managed` 为受托管；`unmanaged` 为裸 daemon，进程在跑但无 supervisor，重启请求无人消费；`stopped` 为未运行。daemon 启动自检发现未托管时会落告警并升级人工。项目的启停通过 `/fenix-dashboard` 或 `/fenix-setup` 操作。
 
-Dashboard 项目页显示 `unmanaged` 时，自动恢复与自愈重启不会生效；经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管即可。细节见[supervisor 托管](../../../spec/knowledge/domains/daemon-runtime/supervisor-hosting.md)。
+Dashboard 项目页显示 `unmanaged` 时，自动恢复与自愈重启不会生效；经 Dashboard「安装托管」或 `/fenix-setup` 恢复托管即可。细节见[supervisor 托管](spec/knowledge/domains/daemon-runtime/supervisor-hosting.md)。
 
 #### 代码陈旧自愈与启动失败熔断
 
@@ -198,7 +198,7 @@ daemon 进程持有的是启动时刻的代码副本，在自我开发场景下�
 
 自动重启可能把无法启动的新代码带进来：daemon 启动后 60 秒内退出计为一次启动失败，连续 3 次失败后停止自动拉起，写熔断标记 `.fenix/supervisor_fused` 并产出 critical 告警。人工恢复路径：修复代码 → 删除 `.fenix/supervisor_fused` → 重启 supervisor；或直接重启 supervisor 进程，此时计数与熔断不被新进程继承。daemon 存活超过 60 秒会重置连续失败计数。关停 `stale_code_selfheal.enabled: false` 是另一退出通道：陈旧状态与告警仍产生，只是不再自动触发重启。
 
-开发 Fenix 自身时，改了代码不用手动重启 daemon，它会在空闲时自行规划重启；如果新代码起不来，连续失败 3 次会熔断停转并告警，按上面的路径清除熔断标记后恢复。细节见[代码陈旧自愈](../../../spec/knowledge/domains/self-evolution/stale-code-selfheal.md)。
+开发 Fenix 自身时，改了代码不用手动重启 daemon，它会在空闲时自行规划重启；如果新代码起不来，连续失败 3 次会熔断停转并告警，按上面的路径清除熔断标记后恢复。细节见[代码陈旧自愈](spec/knowledge/domains/self-evolution/stale-code-selfheal.md)。
 
 #### 重启冷却与自触发识别
 
@@ -210,7 +210,7 @@ daemon 进程持有的是启动时刻的代码副本，在自我开发场景下�
 
 冷却与自触发识别**没有独立开关**：整体关闭即 `stale_code_selfheal.enabled: false`，缺省行为不变。相关键在 `.fenix/config.yaml` 配置并 30 秒热更新生效，缺省依次为 1800 / 3 / 600 / 300 / 3，非正整数回退缺省，`0` 不等效关闭；Dashboard 面板未暴露，详见[配置参考](../reference/09-config.md#stale_code_selfheal代码陈旧自愈)。
 
-如果同一份代码反复触发重启，冷却与自触发识别会自动踩刹车，避免把在飞评审或实现反复杀掉；看到自触发循环的 critical 告警时，去查是不是 evo run 在改自身代码造成循环。细节见[自愈重启冷却](../../../spec/knowledge/domains/self-evolution/stale-selfheal-cooldown.md)。
+如果同一份代码反复触发重启，冷却与自触发识别会自动踩刹车，避免把在飞评审或实现反复杀掉；看到自触发循环的 critical 告警时，去查是不是 evo run 在改自身代码造成循环。细节见[自愈重启冷却](spec/knowledge/domains/self-evolution/stale-selfheal-cooldown.md)。
 
 #### 陈旧悬空超时硬上限
 
@@ -240,19 +240,19 @@ daemon 进程持有的是启动时刻的代码副本，在自我开发场景下�
 
 常规升级告警在 Dashboard 红色横幅展示，环境阻塞告警在 SPEC 详情页标记 `blocked-env`。这些告警最终都写入 `admin_alerts.json`，运维记录页统一展示，每条告警带信号类型与严重度，以及证据、建议动作和可选项，打开即可裁决，不再等待后台生成调查报告；历史调查报告仍可在告警条目里查看。
 
-SPEC 修好并离开阻塞态后，旧告警会自动关闭，不用手工清；若还想看历史记录，去运维记录页。细节见[告警生命周期](../../../spec/knowledge/domains/admin-ops/alert-lifecycle.md)与[人工升级告警](../../../spec/knowledge/domains/admin-ops/human-escalation-alerts.md)。
+SPEC 修好并离开阻塞态后，旧告警会自动关闭，不用手工清；若还想看历史记录，去运维记录页。细节见[告警生命周期](spec/knowledge/domains/admin-ops/alert-lifecycle.md)与[人工升级告警](spec/knowledge/domains/admin-ops/human-escalation-alerts.md)。
 
 #### 请求型信号前置探测与处置回写
 
 请求型困境信号，即 `verify_regression_missing` / `verify_contract_missing` / `build_artifact_paths_missing`，在摄取时先做一次**只读前置探测**：诉求若已满足，比如 `verify.yaml` 其实已补上，直接标记已处理并留痕，不再唤起 Administrator。反之，唤起后 admin 处置到达终态时结果回写信号，人工触发与豁免路径同样留痕，形成「信号 → 处置 → 回写」闭环。
 
-你补上 `verify.yaml` 或回归场景后，不必再等管理员被唤起；已经解决的问题不会再制造新告警。细节见[请求型信号前置探测与处置回写](../../../spec/knowledge/domains/admin-ops/signal-preprobe-handled-writeback.md)。
+你补上 `verify.yaml` 或回归场景后，不必再等管理员被唤起；已经解决的问题不会再制造新告警。细节见[请求型信号前置探测与处置回写](spec/knowledge/domains/admin-ops/signal-preprobe-handled-writeback.md)。
 
 #### 告警降噪治理
 
 `daemon_errors` 类告警有指纹级降噪：daemon 重启后的首次扫描对既有指纹冷却 30 分钟，避免「每次重启都把陈年错误重新喊一遍」；同一指纹的重复条目合并计数。项目级抑制体现在两处：`dashboard.yaml` 中 `fixture: true` 的 fixture 项目，其错误不产生告警；「SPEC 已交付但声明内容缺失」只提醒、不冻结 SPEC，交付后的产物漂移是提醒，不是事故。
 
-守护进程偶发错误不会在每次重启时刷屏，已交付 SPEC 的内容漂移也不会突然冻结你的项目。细节见[异常状态探测口径](../../../spec/knowledge/domains/admin-ops/admin-monitor.md)与[告警降噪与归因取证](../../../spec/knowledge/domains/run-resilience/error-attribution-denoise.md)。
+守护进程偶发错误不会在每次重启时刷屏，已交付 SPEC 的内容漂移也不会突然冻结你的项目。细节见[异常状态探测口径](spec/knowledge/domains/admin-ops/admin-monitor.md)与[告警降噪与归因取证](spec/knowledge/domains/run-resilience/error-attribution-denoise.md)。
 
 ### 机制衔接：纵深防御的完整链条
 
@@ -272,7 +272,7 @@ Fenix daemon 自动调度 SPEC 时受一组预算、重试与熔断规则约束�
 
 **失败后怎么续**：硬门失败不废弃整轮。worktree 与 run 现场保留，按既有退避序列以同一 worktree 与会话原地续做，续做轮会拿到缺口任务清单与失败类别，不需要重新推导剩余范围；连续失败由既有的瞬时故障退避与实现尝试预算约束，不新增独立重试计数。
 
-Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `implemented`，都会被拦下；失败后它会带着缺口清单原地续做，不会白费一整轮。细节见[验证完成门](../../../spec/knowledge/domains/verify-pipeline/verification-completion-gate.md)与[实现者交付门](../../../spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md)。
+Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `implemented`，都会被拦下；失败后它会带着缺口清单原地续做，不会白费一整轮。细节见[验证完成门](spec/knowledge/domains/verify-pipeline/verification-completion-gate.md)与[实现者交付门](spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md)。
 
 ### 调度节拍：SPEC 何时被唤醒
 
@@ -318,7 +318,7 @@ Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `imp
 
 文件监听 2 秒、定时拾取与恢复复查 60 秒、归档 300 秒、孤儿清理 600 秒均为代码常量，不可配置。
 
-状态变化会在约 2 秒内触发派发；若 SPEC 停在 `ready` 且槽位空闲，先确认是不是依赖满足或恢复复查的盲区，再怀疑并发或预算。细节见[全量扫描与恢复韧性](../../../spec/knowledge/domains/dispatch-scheduling/full-scan-resilience.md)。
+状态变化会在约 2 秒内触发派发；若 SPEC 停在 `ready` 且槽位空闲，先确认是不是依赖满足或恢复复查的盲区，再怀疑并发或预算。细节见[全量扫描与恢复韧性](spec/knowledge/domains/dispatch-scheduling/full-scan-resilience.md)。
 
 ### 优先级与并发
 
@@ -326,7 +326,7 @@ Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `imp
 
 派发队列支持老化：条目等待越久，参与比较的优先级档位逐步放宽，给被高优任务持续挡住的低优任务打开派发窗口。活动任务不参与老化；同档位条目先入队先派发；老化仅内存态，daemon 重启重建队列即从零计时。优先级在 Dashboard 与 `/fenix-status` 中可见，也可以在 Dashboard 的 SPEC 详情行直接调整。
 
-高优先级 SPEC 不阻塞所有低优先级任务，只要还有空闲槽位低优任务也能跑；如果你的 SPEC 等了很久，可以调高它的优先级，或在并发已满时等它老化后自然获得窗口。细节见[优先级并行调度](../../../spec/knowledge/domains/dispatch-scheduling/priority-parallel-scheduler.md)与[派发队列老化](../../../spec/knowledge/domains/dispatch-scheduling/dispatch-queue-aging.md)。
+高优先级 SPEC 不阻塞所有低优先级任务，只要还有空闲槽位低优任务也能跑；如果你的 SPEC 等了很久，可以调高它的优先级，或在并发已满时等它老化后自然获得窗口。细节见[优先级并行调度](spec/knowledge/domains/dispatch-scheduling/priority-parallel-scheduler.md)与[派发队列老化](spec/knowledge/domains/dispatch-scheduling/dispatch-queue-aging.md)。
 
 ### 三类预算
 
@@ -338,7 +338,7 @@ Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `imp
 
 另有**不消耗预算的豁免**：判定为基础设施问题即 infra 的验证失败轮不计入验证失败冻结判定，对应验证 run 的预算会退还；对账记录落在 `STATE.md` 中。详见[验证体系](05-verification.md)的「infra 失败预算豁免」。
 
-预算对烧钱失控的约束体现在几处：实现尝试次数封顶后转 `blocked` 等你处理，token 预算到 80% / 100% 发告警但不自动冻结，处置由你决定；每日运行总数到顶后当天不再派发；环境问题导致的失败轮会退款，不占预算。细节见[每 SPEC 实现预算](../../../spec/knowledge/domains/run-resilience/per-spec-impl-budget.md)与[Token 预算治理](../../../spec/knowledge/domains/cost-observability/token-budget-governance.md)。
+预算对烧钱失控的约束体现在几处：实现尝试次数封顶后转 `blocked` 等你处理，token 预算到 80% / 100% 发告警但不自动冻结，处置由你决定；每日运行总数到顶后当天不再派发；环境问题导致的失败轮会退款，不占预算。细节见[每 SPEC 实现预算](spec/knowledge/domains/run-resilience/per-spec-impl-budget.md)与[Token 预算治理](spec/knowledge/domains/cost-observability/token-budget-governance.md)。
 
 ### 重试、退避与秒挂冷却
 
@@ -348,7 +348,7 @@ Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `imp
 
 **信号死法冷却**：同一 SPEC 连续 3 次以「信号死亡」收场，即进程被信号杀死，例如 Exit 143，且不是人工关停也不是框架主动终止时，进入 600 秒冷却。冷却期间全部 agent 类型的重派一律跳过、不消耗任何预算，到期自动恢复，并落 major 告警，按 15 分钟节流。与秒挂冷却同时命中时取更晚到期者。
 
-worktree 被占用、刚启动就挂或进程被信号杀死时，调度器会主动退避，不会立刻重派烧钱；看到 SPEC 短暂停在 `ready` 不派发，可能是这些冷却在生效，等一会儿或查日志确认。细节见[派发重试记账](../../../spec/knowledge/domains/dispatch-scheduling/dispatch-retry-accounting.md)与[瞬时失败冷却](../../../spec/knowledge/domains/dispatch-scheduling/instant-fail-cooldown-full-lane-gate.md)。
+worktree 被占用、刚启动就挂或进程被信号杀死时，调度器会主动退避，不会立刻重派烧钱；看到 SPEC 短暂停在 `ready` 不派发，可能是这些冷却在生效，等一会儿或查日志确认。细节见[派发重试记账](spec/knowledge/domains/dispatch-scheduling/dispatch-retry-accounting.md)与[瞬时失败冷却](spec/knowledge/domains/dispatch-scheduling/instant-fail-cooldown-full-lane-gate.md)。
 
 ### 瞬断熔断与解封渐进恢复
 
@@ -363,13 +363,13 @@ provider 即 LLM 路由持续报错会触发熔断；熔断的解除走一套渐
 
 **排查入口**：SPEC 停在 `ready` 却迟迟不派发、并发槽位空闲时，先查 `.fenix/logs/fenixd.log` 是否有解封保持记录，它提示有排队派发被 hold。你遇到的可能是某条 provider 通道还在保持、观察窗或错峰放行中，并非调度或预算问题。
 
-provider 恢复后，积压任务先经探针、再错峰逐步放出，不会瞬间全部涌出；如果你的 SPEC 在这段时间迟迟不派发，先看日志确认是否在解封节奏中，不要盲目重派。细节见[瞬断解封恢复](../../../spec/knowledge/domains/provider-models/transient-unseal-recovery.md)。
+provider 恢复后，积压任务先经探针、再错峰逐步放出，不会瞬间全部涌出；如果你的 SPEC 在这段时间迟迟不派发，先看日志确认是否在解封节奏中，不要盲目重派。细节见[瞬断解封恢复](spec/knowledge/domains/provider-models/transient-unseal-recovery.md)。
 
 ### 超时活性监督
 
 `agents.timeout_supervision` 默认启用。run 到达 `run_timeout_seconds` 后并不直接杀，先按一组规则判定：总墙钟达到 `absolute_max_seconds` 或续期已达 `max_extensions` 次则终止；`judge_window` 秒内零 run 事件则直接判停滞终止；否则交给 LLM 判定是否仍在推进，推进中则按 `extension_seconds` 续期，停滞或 judge 不可用则终止留证。
 
-run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中」不代表卡死；真正停滞的 run 会被终止并留下证据。细节见[超时活性监督](../../../spec/knowledge/domains/run-resilience/timeout-supervision.md)。
+run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中」不代表卡死；真正停滞的 run 会被终止并留下证据。细节见[超时活性监督](spec/knowledge/domains/run-resilience/timeout-supervision.md)。
 
 ### run 止损（run-stall budget）
 
@@ -387,7 +387,7 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 
 与超时活性监督的关系：监督是「到期审、可续期」；止损开启后，停滞 run 在观测窗内即被主动终止，不会靠续期无限拖延。
 
-开启 `agents.run_stall_budget_*` 后，长时间空转的 run 会在观测窗内被主动止损并留下 WIP 现场，避免一直烧钱；它默认关闭，需要你按需打开。细节见[run 止损](../../../spec/knowledge/domains/run-resilience/run-stop-loss.md)。
+开启 `agents.run_stall_budget_*` 后，长时间空转的 run 会在观测窗内被主动止损并留下 WIP 现场，避免一直烧钱；它默认关闭，需要你按需打开。细节见[run 止损](spec/knowledge/domains/run-resilience/run-stop-loss.md)。
 
 ### 草稿人工放行
 
@@ -406,7 +406,7 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 
 **Lint 拦截**：晋升时仍执行完整 lint，覆盖声明形态与 tasks 可解析性；违规时 SPEC 停留 `drafted` 并在 STATE 写入错误明细，可在 Dashboard 或 CLI 反馈中查看。修正后重新晋升。把 `promote_mode` 从 `manual` 改回 `auto` 后，下一次兜底扫描的恢复段会自动晋升停留 `drafted` 的存量 SPEC，无需逐个手动操作。
 
-重要改动你可以先审草稿再放行，不会被自动派发；切回自动后存量草稿不会遗漏，会在下一轮兜底扫描被自动晋升。细节见[草稿晋升门](../../../spec/knowledge/domains/spec-lifecycle/draft-promotion-gate.md)与[手工作业晋升](../../../spec/knowledge/domains/spec-lifecycle/manual-spec-promotion.md)。
+重要改动你可以先审草稿再放行，不会被自动派发；切回自动后存量草稿不会遗漏，会在下一轮兜底扫描被自动晋升。细节见[草稿晋升门](spec/knowledge/domains/spec-lifecycle/draft-promotion-gate.md)与[手工作业晋升](spec/knowledge/domains/spec-lifecycle/manual-spec-promotion.md)。
 
 ### SPEC 手工激活（待激活）
 
@@ -433,7 +433,7 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 
 激活动作把 `start_after` 由 `manual` 置为空并即时唤醒派发，daemon 通常 1 秒内拾取。成功响应，即 API 200 或 CLI exit 0，只代表 `start_after` 已成功置空；若即时唤醒信号写出失败，响应会携带 `warning`，说明已激活但将由下次兜底扫描派发，缺省不超过 30 分钟，即 `schedule.poll_interval_minutes`，前端与 CLI 据此展示文案，不会无条件宣称「立即恢复调度」。长期停机后残留的唤醒信号在恢复时会被回收，不会引发一轮集中派发。
 
-想好但暂时不想跑的 SPEC 可以设为待激活，它不会自己进入实现；激活后若即时唤醒没写成功，你会看到明确 warning，知道它最迟会在下一轮兜底扫描被派发。细节见[SPEC 手工激活](../../../spec/knowledge/domains/spec-lifecycle/spec-manual-activation.md)与[调度唤醒信号](../../../spec/knowledge/domains/dispatch-scheduling/scheduling-kick-signal.md)。
+想好但暂时不想跑的 SPEC 可以设为待激活，它不会自己进入实现；激活后若即时唤醒没写成功，你会看到明确 warning，知道它最迟会在下一轮兜底扫描被派发。细节见[SPEC 手工激活](spec/knowledge/domains/spec-lifecycle/spec-manual-activation.md)与[调度唤醒信号](spec/knowledge/domains/dispatch-scheduling/scheduling-kick-signal.md)。
 
 ### SPEC 方案评审门禁
 
@@ -468,13 +468,13 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 
 评审期间 SPEC 处于 `reviewing` 中断态。daemon 重启会自动回退 `drafted` 重走晋升链，评审者已修补的内容会被基于改进后的方案再评一次。
 
-大改动或自进化产出的 `evo-` SPEC 在实现前会先被独立评审一轮；`rejected` 与 `incomplete` 都转人工但含义不同：前者要你读方案做裁决，后者是评审器没跑成，按评审冻结的恢复路径解冻或重新评审即可。细节见[SPEC 方案评审门禁](../../../spec/knowledge/domains/spec-lifecycle/spec-review-gate.md)。
+大改动或自进化产出的 `evo-` SPEC 在实现前会先被独立评审一轮；`rejected` 与 `incomplete` 都转人工但含义不同：前者要你读方案做裁决，后者是评审器没跑成，按评审冻结的恢复路径解冻或重新评审即可。细节见[SPEC 方案评审门禁](spec/knowledge/domains/spec-lifecycle/spec-review-gate.md)。
 
 ### merge 修复通道与熔断
 
 合并失败按指数退避重试，`pm.push.retry_backoff_seconds` 默认 `[300, 900]`；连续失败达到 `merge_breaker_threshold` 后，自动 merge 被阻断并转人工处置，产生 critical 级的 `merge_streak` 困境信号，该阈值复用 `agents.merge_breaker_threshold`，默认 2。落到体感上：同一 SPEC 连续 merge 失败几次就会停止自动重试并发出红色告警，提示你去检查 git 冲突根因，框架不会继续盲目重试。
 
-自动合并连续失败会停下来等你处理冲突，不会无限重试；收到 `merge_streak` 告警时去检查 git 冲突根因，解决后再放行。细节见[merge 熔断](../../../spec/knowledge/domains/worktree-vc/merge-circuit-breaker.md)。
+自动合并连续失败会停下来等你处理冲突，不会无限重试；收到 `merge_streak` 告警时去检查 git 冲突根因，解决后再放行。细节见[merge 熔断](spec/knowledge/domains/worktree-vc/merge-circuit-breaker.md)。
 
 ### SPEC 并发在飞守卫
 
@@ -486,13 +486,13 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 | 实现派发前查在飞评审 | 派发实现前依次探测进程表、评审流文件、活跃评审注册表的排队条目，陈旧记录与探测异常一律放行；命中时该条目保留队列、不消耗派发 attempt，等评审先收尾 |
 | 实现合并收尾补记转移 | 实现合并收尾发现 SPEC 仍停在 `ready`，即评审收尾晚了半步的窗口时，先补记 `ready → implementing` 转移再推 `implemented`，保证状态轨迹完整可审计 |
 
-评审与实现同时在跑时不会互相覆盖状态或重复消耗派发次数；如果评审晚到，结果会留痕，不会把已经开始的实现打回去。细节见[SPEC 并发治理](../../../spec/knowledge/domains/spec-lifecycle/spec-concurrency-governance.md)。
+评审与实现同时在跑时不会互相覆盖状态或重复消耗派发次数；如果评审晚到，结果会留痕，不会把已经开始的实现打回去。细节见[SPEC 并发治理](spec/knowledge/domains/spec-lifecycle/spec-concurrency-governance.md)。
 
 ### fix 族谱收敛
 
 `fix-` 前缀的修复分支可以递归派生，如 `fix-x` → `fix-fix-x` → …，但受深度与宽度双重上限约束，`pm.family.max_depth` 默认 3、`max_width` 默认 2。越界时自动创建被中止，并触发 `family_explosion` 信号转人工。这条规则防住「修不好的 fix 无限派生」：层层失败最终升级人工处置，不再继续烧钱。
 
-修复链不会无限套娃烧钱；如果同一问题反复修不好，你会看到 `family_explosion` 信号，需要人工介入处理根因。细节见[fix 族谱收敛](../../../spec/knowledge/domains/code-fix-lane/fix-family-convergence-governor.md)。
+修复链不会无限套娃烧钱；如果同一问题反复修不好，你会看到 `family_explosion` 信号，需要人工介入处理根因。细节见[fix 族谱收敛](spec/knowledge/domains/code-fix-lane/fix-family-convergence-governor.md)。
 
 ### 告警分级流向
 
@@ -530,7 +530,7 @@ run 超过超时时间后可能仍在续期运行，Dashboard 显示「运行中
 
 授予豁免后，重验再次被判为全环境问题时，框架会查到这条新鲜的放行记录并以它为依据放行到 `verified`，验证报告里会带上处置回链，记录放行人选择与审计文本。没有放行记录则永远不会落 `verified`：豁免不能自我批准。同一次升级也会唤起 Administrator 自动核查验证环境，与你的人工裁决竞争时以「同 SPEC 最近一条放行记录」为准，留痕完整可审计。
 
-验证失败全被判成环境问题时，框架不会自动放行，也不会无限重验；SPEC 会停在 `implemented`，你根据告警里的选项决定授予豁免、修复环境后重验，还是放弃该 SPEC。细节见[裁决 env 豁免与 admin 升级链握手](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)与[inconclusive 循环升级](../../../spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md)。
+验证失败全被判成环境问题时，框架不会自动放行，也不会无限重验；SPEC 会停在 `implemented`，你根据告警里的选项决定授予豁免、修复环境后重验，还是放弃该 SPEC。细节见[裁决 env 豁免与 admin 升级链握手](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md)与[inconclusive 循环升级](spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md)。
 
 ### 相关文档
 

@@ -39,7 +39,7 @@ ready:
 
 Where the instance under test is built is decided by `static_scope`. The default value `main` builds and serves it in the main tree; set it to `worktree` to build the service inside a dedicated serving worktree, fully isolated from the main tree.
 
-For the preflight check on contract gaps, the serve consistency check, and the drafting rules from a maintainer's perspective, see [verify contract preflight](../../../spec/knowledge/domains/verify-pipeline/verify-contract-preflight.md).
+For the preflight check on contract gaps, the serve consistency check, and the drafting rules from a maintainer's perspective, see [verify contract preflight](spec/knowledge/domains/verify-pipeline/verify-contract-preflight.md).
 
 ## Multi-kind verification
 
@@ -51,7 +51,7 @@ Verification is not browser-only. Each scenario picks a `kind` based on the deli
 | **cli** | Commands / scripts / files written to disk | `run` (command/cwd/env/stdin/timeout) | `exit_code` / `file_exists` / `output_match` / `file_content` / `json_output` / `dir_contains` |
 | **api** | HTTP endpoints | `http_request` / `sse_connect` | `status_code` / `json_path` / `response_header` / `body_contains` / `json_schema` / `latency_under` / `sse_event_*` |
 
-When choosing a kind, page or interaction deliverables map to `web`, HTTP endpoint deliverables map to `api`, and command or script deliverables map to `cli`. For mixed deliverables, split scenarios by deliverable and give each its own kind, and chain data ordering across kinds with `depends_on`. **Stop making do with a web scenario that navigates to an endpoint and checks JSON text with a `text_contains` assertion.** Do not mix step types within a single scenario. The step and assertion vocabularies of each kind are the authoritative source for the associated vocabulary; see [multi-kind scenario model](../../../spec/knowledge/domains/verify-pipeline/multi-kind-scenario-model.md).
+When choosing a kind, page or interaction deliverables map to `web`, HTTP endpoint deliverables map to `api`, and command or script deliverables map to `cli`. For mixed deliverables, split scenarios by deliverable and give each its own kind, and chain data ordering across kinds with `depends_on`. **Stop making do with a web scenario that navigates to an endpoint and checks JSON text with a `text_contains` assertion.** Do not mix step types within a single scenario. The step and assertion vocabularies of each kind are the authoritative source for the associated vocabulary; see [multi-kind scenario model](spec/knowledge/domains/verify-pipeline/multi-kind-scenario-model.md).
 
 The layering semantics are the same across kinds. A failed layer 1/3 assertion is always a bug; a failed layer 4 assertion such as `latency_under` only counts as a warning and needs to be judged in context. CLI/API has no layer 2, because interaction availability is a DOM concept.
 
@@ -69,11 +69,11 @@ Changes to the frozen set happen only through the following channels.
 2. **manual reset**: deleting the frozen file approves a redesign, and the next verification round goes through the full planner design flow;
 3. **contract version migration**, which runs automatically: frozen set entries carry a `contract_version` stamp, currently v2, which requires every web scenario to include a `navigate` step. When an old set at a lower version is loaded, the framework migrates it automatically by synthesizing the missing `navigate` step from the instance address and inserting it first, then writes the set back with the new version stamp. When the step cannot be synthesized, that scenario is marked for rescheduling, and if the whole set is outdated the framework falls back to a redesign. None of this needs human intervention.
 
-For details on freezing, migration, and remedying old sets, see [verification scenario freeze](../../../spec/knowledge/domains/verify-pipeline/verify-scenario-freeze.md) and [frozen scenario schema migration](../../../spec/knowledge/domains/verify-pipeline/frozen-scenario-schema-migration.md).
+For details on freezing, migration, and remedying old sets, see [verification scenario freeze](spec/knowledge/domains/verify-pipeline/verify-scenario-freeze.md) and [frozen scenario schema migration](spec/knowledge/domains/verify-pipeline/frozen-scenario-schema-migration.md).
 
 ### Parallel scenario planning and parallel_plan.json
 
-Scenario design can also run in parallel, meaning several scenario planning tracks design at the same time. Parallel progress and arbitration are recorded in `.fenix/verify-progress/<spec>/parallel_plan.json`; the entry state machine is dispatched → completed / failed / cancelled / frozen, and once every entry has settled it converges to consumed. When one track fails, its half-finished output is quarantined: the scenario file is renamed with a `.parallel-discarded` suffix and tagged discarded, leaving room for a later retry, so an incomplete scenario set is never consumed as the frozen set. For design details, see [parallel scenario planning](../../../spec/knowledge/domains/verify-pipeline/parallel-scenario-planning.md).
+Scenario design can also run in parallel, meaning several scenario planning tracks design at the same time. Parallel progress and arbitration are recorded in `.fenix/verify-progress/<spec>/parallel_plan.json`; the entry state machine is dispatched → completed / failed / cancelled / frozen, and once every entry has settled it converges to consumed. When one track fails, its half-finished output is quarantined: the scenario file is renamed with a `.parallel-discarded` suffix and tagged discarded, leaving room for a later retry, so an incomplete scenario set is never consumed as the frozen set. For design details, see [parallel scenario planning](spec/knowledge/domains/verify-pipeline/parallel-scenario-planning.md).
 
 ## The four verdict categories and the evidence chain
 
@@ -88,7 +88,7 @@ Before the gate concludes `verified`, evidence is classified according to the fo
 
 > The key anti-false-positive mechanism: **a build failure or an unreachable environment is never judged bug-found**, which prevents "verification did not happen" from being treated as "verification found a defect" → spawning a bogus fix → burning tokens on a fix cascade.
 
-For the evidence criteria of each verdict category, see [verdict evidence taxonomy](../../../spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md) and [verdict result integrity](../../../spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md).
+For the evidence criteria of each verdict category, see [verdict evidence taxonomy](spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md) and [verdict result integrity](spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md).
 
 ## env exemption and the admin handshake
 
@@ -102,7 +102,7 @@ An exemption that releases an inconclusive loop takes effect from the admin-gran
 
 When verified seems stuck at implemented with repeated re-verification, it is usually not an infinite loop. Check the inconclusive_loop signal under `.fenix/verify-progress/<spec>/` and the corresponding admin disposition record first; once a valid release lands, the next verification round proceeds normally.
 
-For the full handshake rules, freshness rules, and fallback boundaries, see [verdict env exemption and the admin escalation chain handshake](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md) and [inconclusive loop escalation](../../../spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md).
+For the full handshake rules, freshness rules, and fallback boundaries, see [verdict env exemption and the admin escalation chain handshake](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md) and [inconclusive loop escalation](spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md).
 
 ## Verification report and the fix loop
 
@@ -110,7 +110,7 @@ Verification artifacts live under `.fenix/verify-progress/<spec>/`. The summary 
 
 After a verification failure the SPEC enters `bug-found`, spawns a fix branch, and is verified again after the fix. The fix loop has a three-round circuit breaker: when the same defect fails verification 3 rounds in a row, the SPEC is automatically blocked and handed to a human, which prevents burning money without limit on a defect that will not fix. Before the freeze lands there is also an **in-flight fix mutual exclusion check**: per spec, it checks whether the impl lane's bug-found send-back chain impl run or the code-fix lane's fastlane run still has an in-flight fix run, judged alive by the live child process tree and worktree activity. If any is in flight, the freeze is **deferred** for this scan cycle, leaves an escalation-freeze-deferred trace, and accumulates spec-level deferral rounds, with the count recorded in STATE; the in-flight child processes are not killed. Only when runs are still in flight after ≥2 consecutive deferred scan cycles does the freeze land by force, and the freeze error notes "in-flight fix wait exceeded (deferred N rounds)". Once an in-flight run reaches a terminal state, the next scan cycle resumes the normal judgment: on failure or timeout the freeze lands as usual; on success the verification result refreshes the failure surface and the gate resolves on its own under the new result. The deferral count resets when the freeze lands or verification passes, and a forced landing after exceeding the limit also counts as the freeze landing.
 
-For the report structure and field semantics, see [verification report](../../../spec/knowledge/domains/verify-pipeline/verification-report.md).
+For the report structure and field semantics, see [verification report](spec/knowledge/domains/verify-pipeline/verification-report.md).
 
 ## fastlane: the lightweight lane for minor defects
 
@@ -126,7 +126,7 @@ The execution root of a subset re-verification must contain the fix. The fix liv
 
 When a subset re-verification fails, the framework first reconciles the fix branch merge-back status against execution root visibility, using `git merge-base --is-ancestor`. When the branch is on record, the fix has not been merged back, and this round's execution root does not contain the fix, for example because the fix worktree was cleaned up externally, it is judged as accepted re-verification idling: this round's re-verification conclusion does not constitute a verdict on the fix, **no failure ledger entry is appended, it does not count toward the escalation gate's losing streak, and it does not trigger an escalation freeze**. It records a diagnostic signal and defers; the signal is written to `fastlane_decision.json` with stage `reverify-idle-deferred`, and the SPEC stays in bug-found until the periodic scan judges it again. When the fix is visible in the execution root and it still fails, the count and escalation proceed as usual.
 
-For the admission, subset re-verification, and idling stop-loss rules, see [minor defect fastlane](../../../spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md).
+For the admission, subset re-verification, and idling stop-loss rules, see [minor defect fastlane](spec/knowledge/domains/code-fix-lane/minor-defect-fastlane.md).
 
 ## judge gate governance and the verdict cache
 
@@ -136,7 +136,7 @@ Within one verification round, judge is actually dispatched at most 2 times; bey
 
 The verdict cache persists judge conclusions by fingerprint in `.fenix/verify-progress/<spec>/verdict_cache.json`; when a fix round hits the same fingerprint, the existing conclusion is injected directly and the re-verification scope is trimmed, and PASS conclusions enter the cache as well. A failed cache write does not affect the flow.
 
-For budget and adjudication governance details, see [judge rerun governance](../../../spec/knowledge/domains/verdict-adjudication/judge-rerun-governance.md) and [verdict cache re-verification](../../../spec/knowledge/domains/verdict-adjudication/verdict-cache-reverify.md).
+For budget and adjudication governance details, see [judge rerun governance](spec/knowledge/domains/verdict-adjudication/judge-rerun-governance.md) and [verdict cache re-verification](spec/knowledge/domains/verdict-adjudication/verdict-cache-reverify.md).
 
 ## Defenses against false failures
 
@@ -152,11 +152,11 @@ False failures are the biggest source of wasted tokens in the verification chain
 | Late verifier result discard | A verification result that arrives after the SPEC has left testing is discarded outright and never overwrites the terminal state (the same across the three branches bug-found / verified / process failure); when verified lands, the queue entry is removed and the in-flight verification run cancelled at the same time, so a stale result never leaks into the next round |
 | Per-test timeout gate | A hard gate on individual pytest cases: a global 10-second signal hard limit per case (`pytest.ini` carries the machine-readable timeout verdict); a case that genuinely needs longer must be registered as a timeout-allowlist exemption in tests/timeout-allowlist.yaml (three fields, nodeid + timeout_seconds + reason, mechanically checked by the timeout gate test; there is no config to relax the global threshold) |
 
-For details on these defenses, see [verification environment sanity gate](../../../spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md) and [late verification result terminal discard guard](../../../spec/knowledge/domains/verify-pipeline/verify-late-result-terminal-guard.md).
+For details on these defenses, see [verification environment sanity gate](spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md) and [late verification result terminal discard guard](spec/knowledge/domains/verify-pipeline/verify-late-result-terminal-guard.md).
 
 ## infra failure budget exemption
 
-If verification fails for several rounds because of infrastructure problems such as the build environment, dependency installation, or a port in use, yet the SPEC is not frozen by the three-round circuit breaker the way a product defect would freeze it, and its run budget is not deducted repeatedly, the infra failure budget exemption is at work. Verification failure rounds judged infra do not count toward the three-round circuit breaker's freeze decision, and the freeze count only resets to zero when verification passes; the budget of the corresponding verification run is refunded idempotently, and the same run is never refunded twice. Before the freeze decision lands there is also the in-flight fix mutual exclusion check: if either the impl lane's bug-found send-back chain impl run or the code-fix lane's fastlane run is in flight, landing is deferred for this scan cycle, and after ≥2 consecutive deferred cycles it lands by force with a wait-exceeded annotation; see the section "Verification report and the fix loop" above. infra rounds never entered the freeze count to begin with, so the deferral semantics do not change the infra exemption. STATE.md exposes observation fields such as the infra failure count, the number of infra rounds excluded from the freeze, and the idempotent refund list. For the budget semantics see the "Three kinds of budget" section of [Scheduling and governance rules](07-governance-safeguards.md); for the cheap retry lane see [verification preparation failure infra-retry](../../../spec/knowledge/domains/verify-pipeline/verify-infra-retry.md).
+If verification fails for several rounds because of infrastructure problems such as the build environment, dependency installation, or a port in use, yet the SPEC is not frozen by the three-round circuit breaker the way a product defect would freeze it, and its run budget is not deducted repeatedly, the infra failure budget exemption is at work. Verification failure rounds judged infra do not count toward the three-round circuit breaker's freeze decision, and the freeze count only resets to zero when verification passes; the budget of the corresponding verification run is refunded idempotently, and the same run is never refunded twice. Before the freeze decision lands there is also the in-flight fix mutual exclusion check: if either the impl lane's bug-found send-back chain impl run or the code-fix lane's fastlane run is in flight, landing is deferred for this scan cycle, and after ≥2 consecutive deferred cycles it lands by force with a wait-exceeded annotation; see the section "Verification report and the fix loop" above. infra rounds never entered the freeze count to begin with, so the deferral semantics do not change the infra exemption. STATE.md exposes observation fields such as the infra failure count, the number of infra rounds excluded from the freeze, and the idempotent refund list. For the budget semantics see the "Three kinds of budget" section of [Scheduling and governance rules](07-governance-safeguards.md); for the cheap retry lane see [verification preparation failure infra-retry](spec/knowledge/domains/verify-pipeline/verify-infra-retry.md).
 
 ## Integration verification
 

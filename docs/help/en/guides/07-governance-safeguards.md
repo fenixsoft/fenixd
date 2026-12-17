@@ -29,7 +29,7 @@ These rules only catch deterministically invalid shapes; if the lint itself fail
 
 The scenario authoring stage has its own write-to-disk guard: the first time verification scenarios are written, every scenario's steps and assertions must be empty arrays, that is, a bare skeleton. This forces the agent to lay down the skeleton first and fill it in batch by batch, which avoids writing the full set of content-bearing scenarios in one go and leaving the authoring progress bar stuck at 0% for a long time.
 
-These errors are caught before any implementation run budget is spent. So when you see a SPEC sitting in `drafted` with a declaration error, fix the declaration first instead of clicking promote or retrying dispatch repeatedly. For the full rules and the softening sequence, see [Mechanized pre-constraints on deliverable declarations](../../../spec/knowledge/domains/implementer-lane/declaration-premechanize.md) and [Deliverable declaration reconciliation and adjudication pipeline](../../../spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md).
+These errors are caught before any implementation run budget is spent. So when you see a SPEC sitting in `drafted` with a declaration error, fix the declaration first instead of clicking promote or retrying dispatch repeatedly. For the full rules and the softening sequence, see [Mechanized pre-constraints on deliverable declarations](spec/knowledge/domains/implementer-lane/declaration-premechanize.md) and [Deliverable declaration reconciliation and adjudication pipeline](spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md).
 
 ### Gates: deterministic checks at critical points
 
@@ -58,7 +58,7 @@ Here is how freeze, unfreeze, and delete treat in-flight runs.
 
 The "resume run" entry point for the cancel-hold state is described in [Lifecycle](../getting-started/03-lifecycle.md).
 
-After you click freeze you no longer have to wait for a run to finish on its own, and you do not have to worry about it keeping on editing files; unfreezing does not start from zero, and if the retained branch has commits the work continues from there. For details see [Freeze stops in-flight agents](../../../spec/knowledge/domains/project-management/freeze-stop-inflight-agents.md) and [Delete stops in-flight agents](../../../spec/knowledge/domains/project-management/delete-stop-inflight-agents.md).
+After you click freeze you no longer have to wait for a run to finish on its own, and you do not have to worry about it keeping on editing files; unfreezing does not start from zero, and if the retained branch has commits the work continues from there. For details see [Freeze stops in-flight agents](spec/knowledge/domains/project-management/freeze-stop-inflight-agents.md) and [Delete stops in-flight agents](spec/knowledge/domains/project-management/delete-stop-inflight-agents.md).
 
 #### Artifact hard gate
 
@@ -80,7 +80,7 @@ Verdict attribution is computed on the framework side by evidence level: an attr
 
 **How to get out**: fix the report errors by adding classifications, adding evidence, or re-running verification; if the model misjudged the state, treat the mechanically rewritten `failed` as the truth and fix from there.
 
-A report that is "all green" but carries a non-compliant classification or evidence is not accepted as a pass. So if a SPEC is stuck at a report validation stage, look at the classification and evidence gaps in the report first, then decide whether to fix the report or fix the product. For feature and check details see [Verdict result integrity](../../../spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md), [Verdict evidence taxonomy](../../../spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md), [Verification report persisted on write](../../../spec/knowledge/domains/verify-pipeline/verification-report.md), and [Error attribution denoising and evidence reading](../../../spec/knowledge/domains/run-resilience/error-attribution-denoise.md).
+A report that is "all green" but carries a non-compliant classification or evidence is not accepted as a pass. So if a SPEC is stuck at a report validation stage, look at the classification and evidence gaps in the report first, then decide whether to fix the report or fix the product. For feature and check details see [Verdict result integrity](spec/knowledge/domains/verdict-adjudication/verdict-result-integrity.md), [Verdict evidence taxonomy](spec/knowledge/domains/verdict-adjudication/verdict-evidence-taxonomy.md), [Verification report persisted on write](spec/knowledge/domains/verify-pipeline/verification-report.md), and [Error attribution denoising and evidence reading](spec/knowledge/domains/run-resilience/error-attribution-denoise.md).
 
 #### Environment gate
 
@@ -92,7 +92,7 @@ A failing verification scenario is not always a product bug. A mock step cutting
 
 **How to get out**: fix the verification environment and re-run verification, or follow [Manual adjudication when all verification failures are attributed to the environment](#manual-adjudication-when-all-verification-failures-are-attributed-to-the-environment) to grant the environment exemption and move on.
 
-Environment problems are neither misjudged as product bugs nor allowed to hide real rendering problems behind a simple pass. So when you see `blocked-env`, check the environment first instead of rushing to redispatch implementation. For details see [Verification environment gate](../../../spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md) and [Verdict env exemption and the admin escalation handshake](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md).
+Environment problems are neither misjudged as product bugs nor allowed to hide real rendering problems behind a simple pass. So when you see `blocked-env`, check the environment first instead of rushing to redispatch implementation. For details see [Verification environment gate](spec/knowledge/domains/verify-pipeline/verify-environment-sanity-gate.md) and [Verdict env exemption and the admin escalation handshake](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md).
 
 ### Runtime guards: real-time interception while agents run
 
@@ -110,7 +110,7 @@ Real-time interception at tool calls includes the following guards.
 
 These guards are independent of one another; when any one of them fires, the others behave exactly as before.
 
-You do not need to check after every round whether the main tree got dirtied; a blocked write raises an explicit error in that round instead of turning into an accident you discover later. For details see [Workspace isolation](../../../spec/knowledge/domains/worktree-vc/worktree-isolation.md).
+You do not need to check after every round whether the main tree got dirtied; a blocked write raises an explicit error in that round instead of turning into an accident you discover later. For details see [Workspace isolation](spec/knowledge/domains/worktree-vc/worktree-isolation.md).
 
 #### Wrap-up guards: the final reconciliation before declaring completion
 
@@ -119,20 +119,20 @@ After an implementer agent finishes writing code and before it submits, the wrap
 | Guard | What it checks |
 |------|------|
 | Zero-change guard | Checks whether the run produced any new commit; a run that claims success but has neither a new commit nor any edit/write-file calls is marked failed and redispatched |
-| Deliverable guard | Extracts the Deliverables declarations from `tasks.md` and checks one by one whether each declared path really exists on the branch; a missing item blocks wrap-up, and the adjudication details for missing items are in [Deliverable declaration reconciliation and adjudication pipeline](../../../spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md) |
+| Deliverable guard | Extracts the Deliverables declarations from `tasks.md` and checks one by one whether each declared path really exists on the branch; a missing item blocks wrap-up, and the adjudication details for missing items are in [Deliverable declaration reconciliation and adjudication pipeline](spec/knowledge/domains/implementer-lane/deliverable-declaration-triage.md) |
 | Repair round budget | The same failure chain gets at most 2 repair rounds; beyond that it falls back to the normal redispatch channel |
 | fast-track hard check | A bug-found verdict automatically escalates to full mode to continue the repair |
 | Implementation attempt budget | The number of implementation run starts is additionally bounded by `agents.impl_run_budget`; once exhausted the SPEC goes to `blocked` for a human |
 
 All of these reconciliations are deterministic, mechanical checks that do not rely on LLM judgment.
 
-Empty runs, missing deliverables, and endless repairs never slip through; when you see a SPEC on the list page bouncing back to implementation again and again or going to `blocked`, the missing-item list or budget-exhausted hint in the error tells you which guard is at work. For details see [Implementer deliverable gate](../../../spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md).
+Empty runs, missing deliverables, and endless repairs never slip through; when you see a SPEC on the list page bouncing back to implementation again and again or going to `blocked`, the missing-item list or budget-exhausted hint in the error tells you which guard is at work. For details see [Implementer deliverable gate](spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md).
 
 #### Where declaration path corrections are written back
 
 When a judge rules on a correction such as "the declared path is a typo; the actual path is X", the write-back target is decided by **the layer where the effective declaration was hit**, and is not fixed to the main tree: if the declaration takes effect inside a worktree, the correction is written to that worktree and committed with the branch; if a main-tree declaration was hit, the main tree is written; if the declaration exists only in a read-only layer, it is settled through the dispute audit. After the correction lands, the guard re-reads it with the worktree > branch > main precedence; if the old path is still read back, the correction is judged ineffective. Repeated errors on the same path trigger a separate circuit breaker counter, which keeps correction loops from spinning.
 
-After the framework corrects a declaration you do not need to edit the main tree by hand; if the same path keeps erroring, the correction was not written back to the layer where it takes effect, and the framework stops and hands over to a human instead of redispatching forever. For details see [Declaration correction write-back layer contract](../../../spec/knowledge/domains/implementer-lane/relocation-writeback-layer.md).
+After the framework corrects a declaration you do not need to edit the main tree by hand; if the same path keeps erroring, the correction was not written back to the layer where it takes effect, and the framework stops and hands over to a human instead of redispatching forever. For details see [Declaration correction write-back layer contract](spec/knowledge/domains/implementer-lane/relocation-writeback-layer.md).
 
 ### Self-healing chain: automatic recovery after abnormal interruptions
 
@@ -142,25 +142,25 @@ Even with lint, gates, and guards in place, the runtime still sees agent crashes
 
 The daemon is hosted by the supervisor, which brings it back up automatically after an abnormal exit. On restart the framework rolls every SPEC that was interrupted in `implementing` / `testing` back to `ready`, clears the stale run fields, resets the retry counters, and puts them back into the scheduling pool. This rollback is designed behavior, not data loss: a SPEC in an interrupted state has no completed run anyway, and staying in `implementing` would only deadlock the scheduler. Existing SPECs sitting in `drafted` are also promoted automatically during the fallback scan, provided `promote_mode` is `auto`.
 
-After a daemon restart you do not need to put the SPECs stuck in interrupted states back into the queue by hand; they are rediscovered and dispatched. For details see the [Recovery continuity domain](../../../spec/knowledge/domains/recovery-continuity/_domain.md).
+After a daemon restart you do not need to put the SPECs stuck in interrupted states back into the queue by hand; they are rediscovered and dispatched. For details see the [Recovery continuity domain](spec/knowledge/domains/recovery-continuity/_domain.md).
 
 #### Recovery follow-up review
 
 Every automatic recovery registers an observation item, and after a configurable review interval the framework checks whether the SPEC really resumed making progress. If the review finds it still stalled, it reports a dispatch-stalled signal.
 
-Automatic recovery is not the end of the story; if the SPEC recovers but gets stuck somewhere else, it escalates again as a stall alert, and you can step in on that basis. For details see [Post-recovery patrol](../../../spec/knowledge/domains/recovery-continuity/post-recovery-patrol.md).
+Automatic recovery is not the end of the story; if the SPEC recovers but gets stuck somewhere else, it escalates again as a stall alert, and you can step in on that basis. For details see [Post-recovery patrol](spec/knowledge/domains/recovery-continuity/post-recovery-patrol.md).
 
 #### Run sweeper: cleaning up dangling runs
 
 The runtime sweeper periodically checks run states in the `.fenix/runs/` directory: a run whose process has exited but whose state still shows "running" is marked as terminated by timeout and its scheduling lock is released, so run state left behind by a crashed agent process cannot deadlock the whole scheduling loop.
 
-A process crash never leaves a SPEC permanently holding a concurrency slot. For details see [Runtime run sweep](../../../spec/knowledge/domains/run-resilience/runtime-run-sweep.md).
+A process crash never leaves a SPEC permanently holding a concurrency slot. For details see [Runtime run sweep](spec/knowledge/domains/run-resilience/runtime-run-sweep.md).
 
 #### Worktree leftover cleanup and autostash recycling
 
 Every implementation run's worktree is registered in the active set when created and enters a grace period once the run ends; during the grace period it is kept for reference, and after it expires the sweeper recycles it. If the main tree has unstaged changes before a dispatch, the framework stashes them automatically (autostash) so that worktree creation and branch operations stay atomic. Stranded autostash entries are recycled as a fallback by a timed recycler: it first tries to merge them back into the main tree; if a conflict occurs, each file is handled under the triage rules below, and nothing is ever silently discarded.
 
-Worktrees and stashes left by abnormal interruptions do not pile up forever, and automatic recycling never eats your uncommitted changes. For details see [Main tree WIP sweep](../../../spec/knowledge/domains/worktree-vc/maintree-stray-wip-sweep.md).
+Worktrees and stashes left by abnormal interruptions do not pile up forever, and automatic recycling never eats your uncommitted changes. For details see [Main tree WIP sweep](spec/knowledge/domains/worktree-vc/maintree-stray-wip-sweep.md).
 
 #### Three-way triage for stash pop conflicts
 
@@ -172,7 +172,7 @@ The `git stash pop` of an autostash entry can also hit a conflict. The framework
 
 Stash entries are always kept on the books and never dropped automatically; you can recover them with `git show <sha>:<file>`. If conflicts remain after triage, the main tree stays in a half-merged state for a human to resolve. The recycler only runs when the scheduler is idle and never competes with normal dispatch.
 
-Auto-stash and recycling never lose the changes in your main tree; if you find the main tree sitting in a half-merged conflict state, it means a human needs to resolve the conflict. For details see [stash pop conflict treatment](../../../spec/knowledge/domains/worktree-vc/stashpop-conflict-treatment.md).
+Auto-stash and recycling never lose the changes in your main tree; if you find the main tree sitting in a half-merged conflict state, it means a human needs to resolve the conflict. For details see [stash pop conflict treatment](spec/knowledge/domains/worktree-vc/stashpop-conflict-treatment.md).
 
 #### Checking the SPEC directory for uncommitted changes before merge
 
@@ -180,7 +180,7 @@ Merging the implementation branch back into the main tree (merge-back) has a pre
 
 The guard's response is a **bounded deferral**: by default one round every 60 seconds, at most 3 rounds, about 3 minutes in total, tunable through `mergeback.spec_dir_inflight_retry_delay_seconds` and `spec_dir_inflight_max_rounds`. During the deferral no implementation round is redispatched and no budget is consumed; once the limit is exceeded it falls back to the human channel and raises a merge circuit breaker alert. If the guard itself fails to parse, it lets the merge through, so a broken guard never blocks a normal merge.
 
-When you edit the same SPEC document in the main tree, the background merge waits a while first instead of mixing the two sets of changes; if the wait limit is exceeded you get an alert to merge by hand. For details see [merge-back to the main tree](../../../spec/knowledge/domains/worktree-vc/merge-back.md).
+When you edit the same SPEC document in the main tree, the background merge waits a while first instead of mixing the two sets of changes; if the wait limit is exceeded you get an alert to merge by hand. For details see [merge-back to the main tree](spec/knowledge/domains/worktree-vc/merge-back.md).
 
 #### Restart protocol
 
@@ -188,7 +188,7 @@ The only supported way to start the daemon is through supervisor hosting: step 7
 
 The daemon's run state has three values: `managed` means hosted; `unmanaged` means a bare daemon, with the process running but no supervisor, so nobody consumes restart requests; `stopped` means not running. When the daemon's startup self-check finds it unhosted, it raises an alert and escalates to a human. Starting and stopping a project is done through `/fenix-dashboard` or `/fenix-setup`.
 
-When the Dashboard project page shows `unmanaged`, automatic recovery and self-healing restarts do not take effect; restore hosting through "Install hosting" in the Dashboard or via `/fenix-setup`. For details see [supervisor hosting](../../../spec/knowledge/domains/daemon-runtime/supervisor-hosting.md).
+When the Dashboard project page shows `unmanaged`, automatic recovery and self-healing restarts do not take effect; restore hosting through "Install hosting" in the Dashboard or via `/fenix-setup`. For details see [supervisor hosting](spec/knowledge/domains/daemon-runtime/supervisor-hosting.md).
 
 #### Stale code self-healing and the startup failure circuit breaker
 
@@ -198,7 +198,7 @@ Stale code self-healing fires only when all of these hold: staleness is detected
 
 An automatic restart can bring in new code that fails to start: if the daemon exits within 60 seconds of starting, that counts as one startup failure, and after 3 consecutive failures automatic restarts stop, the circuit breaker flag `.fenix/supervisor_fused` is written, and a critical alert is raised. The manual recovery path is: fix the code → delete `.fenix/supervisor_fused` → restart the supervisor; or restart the supervisor process directly, in which case the counter and the breaker are not inherited by the new process. A daemon that survives longer than 60 seconds resets the consecutive failure counter. Turning `stale_code_selfheal.enabled: false` is another way out: the stale state and the alert are still produced, but restarts are no longer triggered automatically.
 
-When you develop Fenix itself, you do not need to restart the daemon by hand after changing code; it schedules its own restart when idle. If the new code will not start, 3 consecutive failures trip the breaker and raise an alert; clear the breaker flag following the path above to recover. For details see [Stale code self-heal](../../../spec/knowledge/domains/self-evolution/stale-code-selfheal.md).
+When you develop Fenix itself, you do not need to restart the daemon by hand after changing code; it schedules its own restart when idle. If the new code will not start, 3 consecutive failures trip the breaker and raise an alert; clear the breaker flag following the path above to recover. For details see [Stale code self-heal](spec/knowledge/domains/self-evolution/stale-code-selfheal.md).
 
 #### Restart cooldown and self-trigger detection
 
@@ -210,7 +210,7 @@ Then self-trigger detection. When staleness reappears less than `self_triggered_
 
 Cooldown and self-trigger detection have **no independent switch**: the only way to turn them off is `stale_code_selfheal.enabled: false` as a whole, and with the default value the behavior stays as described. The related keys are configured in `.fenix/config.yaml` and take effect through the 30-second hot reload; the defaults are 1800 / 3 / 600 / 300 / 3 in that order, non-positive integers fall back to the defaults, and `0` does not act as off; they are not exposed in the Dashboard panel, see the [configuration reference](../reference/09-config.md#stale_code_selfheal-stale-code-self-healing).
 
-If the same code keeps triggering restarts, the cooldown and self-trigger detection brake automatically, so in-flight reviews or implementations are not killed over and over; when you see the critical alert for a self-triggered loop, check whether an evo run is modifying its own code and creating the loop. For details see [Self-heal restart cooldown](../../../spec/knowledge/domains/self-evolution/stale-selfheal-cooldown.md).
+If the same code keeps triggering restarts, the cooldown and self-trigger detection brake automatically, so in-flight reviews or implementations are not killed over and over; when you see the critical alert for a self-triggered loop, check whether an evo run is modifying its own code and creating the loop. For details see [Self-heal restart cooldown](spec/knowledge/domains/self-evolution/stale-selfheal-cooldown.md).
 
 #### Hard cap on stale dangling timeout
 
@@ -240,19 +240,19 @@ After an alert is raised, state changes of the linked SPEC are written back to t
 
 Regular escalation alerts appear in the red Dashboard banner, and environment-blocked alerts are marked `blocked-env` on the SPEC detail page. All of these alerts end up in `admin_alerts.json` and are shown together on the ops log page; each alert carries the signal type and severity along with evidence, a suggested action, and options, so you can rule on it as soon as you open it instead of waiting for a background investigation report; past investigation reports can still be viewed inside the alert entry.
 
-Once the SPEC is fixed and leaves the blocked state, the old alert closes automatically and you do not need to clear it by hand; if you still want the history, go to the ops log page. For details see [Alert lifecycle](../../../spec/knowledge/domains/admin-ops/alert-lifecycle.md) and [Human escalation alerts](../../../spec/knowledge/domains/admin-ops/human-escalation-alerts.md).
+Once the SPEC is fixed and leaves the blocked state, the old alert closes automatically and you do not need to clear it by hand; if you still want the history, go to the ops log page. For details see [Alert lifecycle](spec/knowledge/domains/admin-ops/alert-lifecycle.md) and [Human escalation alerts](spec/knowledge/domains/admin-ops/human-escalation-alerts.md).
 
 #### Pre-probing request-type signals and disposition writeback
 
 Request-type distress signals, that is `verify_regression_missing` / `verify_contract_missing` / `build_artifact_paths_missing`, run a **read-only pre-probe** at ingestion: if the request is already satisfied, for example because `verify.yaml` has in fact been added, the signal is marked handled right away with an audit trail and the Administrator is not summoned. Otherwise, once the admin disposition reaches a final state after summoning, the result is written back to the signal; manual triggers and exemption paths leave a trail as well, forming the "signal → disposition → writeback" loop.
 
-After you add `verify.yaml` or the regression scenario, you do not need to wait for the Administrator to be summoned; a problem that is already solved no longer produces new alerts. For details see [Pre-probing request-type signals and disposition writeback](../../../spec/knowledge/domains/admin-ops/signal-preprobe-handled-writeback.md).
+After you add `verify.yaml` or the regression scenario, you do not need to wait for the Administrator to be summoned; a problem that is already solved no longer produces new alerts. For details see [Pre-probing request-type signals and disposition writeback](spec/knowledge/domains/admin-ops/signal-preprobe-handled-writeback.md).
 
 #### Alert noise reduction governance
 
 `daemon_errors` alerts have fingerprint-level noise reduction: the first scan after a daemon restart cools existing fingerprints down for 30 minutes, which avoids "re-announcing every old error on each restart"; duplicate entries with the same fingerprint are merged into a count. Project-level suppression shows up in two places: fixture projects with `fixture: true` in `dashboard.yaml` do not raise alerts for their errors, and "SPEC delivered but declared content missing" only sends a reminder and does not freeze the SPEC; artifact drift after delivery is a reminder, not an incident.
 
-Sporadic daemon errors do not flood the screen on every restart, and content drift on a delivered SPEC does not suddenly freeze your project. For details see [Abnormal state detection criteria](../../../spec/knowledge/domains/admin-ops/admin-monitor.md) and [Alert denoising and attribution forensics](../../../spec/knowledge/domains/run-resilience/error-attribution-denoise.md).
+Sporadic daemon errors do not flood the screen on every restart, and content drift on a delivered SPEC does not suddenly freeze your project. For details see [Abnormal state detection criteria](spec/knowledge/domains/admin-ops/admin-monitor.md) and [Alert denoising and attribution forensics](spec/knowledge/domains/run-resilience/error-attribution-denoise.md).
 
 ### How the mechanisms connect: the complete defense-in-depth chain
 
@@ -272,7 +272,7 @@ An implementer saying "done" does not mean it is actually done. Implementation a
 
 **How it continues after failure**: a hard gate failure does not waste the whole round. The worktree and the run scene are kept, and work resumes in place on the same worktree and session under the existing backoff sequence; the continuation round receives the gap task list and the failure category, so it does not need to re-derive the remaining scope. Consecutive failures are bounded by the existing transient failure backoff and the implementation attempt budget, with no separate retry counter added.
 
-An agent that says "done" without ticking every task in the task sheet, or reports partial while trying to slip into `implemented`, is stopped; after a failure it resumes in place with the gap list, so no whole round is wasted. For details see [Verification completion gate](../../../spec/knowledge/domains/verify-pipeline/verification-completion-gate.md) and [Implementer deliverable gate](../../../spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md).
+An agent that says "done" without ticking every task in the task sheet, or reports partial while trying to slip into `implemented`, is stopped; after a failure it resumes in place with the gap list, so no whole round is wasted. For details see [Verification completion gate](spec/knowledge/domains/verify-pipeline/verification-completion-gate.md) and [Implementer deliverable gate](spec/knowledge/domains/implementer-lane/implementer-deliverable-gate.md).
 
 ### Scheduling cadence: when a SPEC wakes up
 
@@ -318,7 +318,7 @@ Fixes for these blind spots are already being tracked. If you still see a SPEC s
 
 The 2-second file watch, the 60-second scheduled pickup and recovery review, the 300-second archive check, and the 600-second orphan cleanup are all code constants and cannot be configured.
 
-A state change triggers dispatch within about 2 seconds; if a SPEC sits in `ready` with free slots, first confirm whether it is in the dependency-satisfied or recovery-review blind spot before suspecting concurrency or budget. For details see [Full scan and recovery resilience](../../../spec/knowledge/domains/dispatch-scheduling/full-scan-resilience.md).
+A state change triggers dispatch within about 2 seconds; if a SPEC sits in `ready` with free slots, first confirm whether it is in the dependency-satisfied or recovery-review blind spot before suspecting concurrency or budget. For details see [Full scan and recovery resilience](spec/knowledge/domains/dispatch-scheduling/full-scan-resilience.md).
 
 ### Priority and concurrency
 
@@ -326,7 +326,7 @@ Scheduling uses a **relaxed-priority parallel** strategy: task X is dispatchable
 
 The dispatch queue supports aging: the longer an entry waits, the more its priority tier is relaxed for comparison, which opens a dispatch window for low-priority tasks that keep getting blocked by high-priority ones. Active tasks do not age; entries in the same tier are dispatched first in, first out; aging lives only in memory, and when the daemon restarts and rebuilds the queue the clock starts from zero. Priority is visible in the Dashboard and in `/fenix-status`, and you can adjust it directly on the SPEC detail row in the Dashboard.
 
-A high-priority SPEC does not block every low-priority task; as long as a slot is free, low-priority tasks still run. If your SPEC has been waiting a long time, you can raise its priority or, when concurrency is full, wait for it to age into a window naturally. For details see [Priority parallel scheduling](../../../spec/knowledge/domains/dispatch-scheduling/priority-parallel-scheduler.md) and [Dispatch queue aging](../../../spec/knowledge/domains/dispatch-scheduling/dispatch-queue-aging.md).
+A high-priority SPEC does not block every low-priority task; as long as a slot is free, low-priority tasks still run. If your SPEC has been waiting a long time, you can raise its priority or, when concurrency is full, wait for it to age into a window naturally. For details see [Priority parallel scheduling](spec/knowledge/domains/dispatch-scheduling/priority-parallel-scheduler.md) and [Dispatch queue aging](spec/knowledge/domains/dispatch-scheduling/dispatch-queue-aging.md).
 
 ### Three kinds of budget
 
@@ -338,7 +338,7 @@ A high-priority SPEC does not block every low-priority task; as long as a slot i
 
 There is also an **exemption that does not consume budget**: verification failure rounds judged to be infrastructure problems (infra) do not count toward the verification failure freeze decision, and the budget for the corresponding verification run is refunded; the reconciliation record lands in `STATE.md`. See the "infra failure budget exemption" section of [Verification system](05-verification.md).
 
-Budgets constrain runaway spending in several places: once the implementation attempt count is capped the SPEC goes to `blocked` and waits for you; the token budget raises alerts at 80% / 100% but does not freeze automatically, leaving the disposition to you; once the daily run total hits its cap no more dispatches happen that day; and failure rounds caused by environment problems are refunded and do not count against budget. For details see [Per-SPEC implementation budget](../../../spec/knowledge/domains/run-resilience/per-spec-impl-budget.md) and [Token budget governance](../../../spec/knowledge/domains/cost-observability/token-budget-governance.md).
+Budgets constrain runaway spending in several places: once the implementation attempt count is capped the SPEC goes to `blocked` and waits for you; the token budget raises alerts at 80% / 100% but does not freeze automatically, leaving the disposition to you; once the daily run total hits its cap no more dispatches happen that day; and failure rounds caused by environment problems are refunded and do not count against budget. For details see [Per-SPEC implementation budget](spec/knowledge/domains/run-resilience/per-spec-impl-budget.md) and [Token budget governance](spec/knowledge/domains/cost-observability/token-budget-governance.md).
 
 ### Retries, backoff, and instant-failure cooldown
 
@@ -348,7 +348,7 @@ The instant-failure cooldown targets runs that "fail right after starting". Such
 
 **Signal-death cooldown**: when the same SPEC ends "by signal death" 3 times in a row, that is, the process is killed by a signal such as Exit 143, and it was neither a manual stop nor a framework-initiated termination, it enters a 600-second cooldown. During the cooldown every agent type's redispatch is skipped and no budget is consumed; it recovers automatically at expiry and raises a major alert, throttled to once per 15 minutes. If it coincides with the instant-failure cooldown, the later expiry applies.
 
-When the worktree is occupied, a run dies right after starting, or the process is killed by a signal, the scheduler backs off on its own instead of immediately redispatching and burning money; if you see a SPEC sitting briefly in `ready` without being dispatched, one of these cooldowns may be in effect, so wait a moment or check the logs to confirm. For details see [Dispatch retry accounting](../../../spec/knowledge/domains/dispatch-scheduling/dispatch-retry-accounting.md) and [Instant failure cooldown](../../../spec/knowledge/domains/dispatch-scheduling/instant-fail-cooldown-full-lane-gate.md).
+When the worktree is occupied, a run dies right after starting, or the process is killed by a signal, the scheduler backs off on its own instead of immediately redispatching and burning money; if you see a SPEC sitting briefly in `ready` without being dispatched, one of these cooldowns may be in effect, so wait a moment or check the logs to confirm. For details see [Dispatch retry accounting](spec/knowledge/domains/dispatch-scheduling/dispatch-retry-accounting.md) and [Instant failure cooldown](spec/knowledge/domains/dispatch-scheduling/instant-fail-cooldown-full-lane-gate.md).
 
 ### Transient failure circuit breaker and gradual unseal recovery
 
@@ -363,13 +363,13 @@ Every `agents.transient_unseal_*` key is available: setting `backoff_base_second
 
 **Where to look first**: if a SPEC sits in `ready` and is not dispatched for a long time while concurrency slots are free, check `.fenix/logs/fenixd.log` for an unseal hold record first; it tells you that queued dispatches are being held. What you are seeing may be a provider channel still in hold, in its observation window, or in staggered release, not a scheduling or budget problem.
 
-After the provider recovers, backlogged tasks go through the probe first and are then released gradually in a staggered way instead of surging out all at once; if your SPEC is not dispatched during this period, check the logs to confirm whether it is in the unseal cadence before blindly redispatching. For details see [Transient unseal recovery](../../../spec/knowledge/domains/provider-models/transient-unseal-recovery.md).
+After the provider recovers, backlogged tasks go through the probe first and are then released gradually in a staggered way instead of surging out all at once; if your SPEC is not dispatched during this period, check the logs to confirm whether it is in the unseal cadence before blindly redispatching. For details see [Transient unseal recovery](spec/knowledge/domains/provider-models/transient-unseal-recovery.md).
 
 ### Timeout liveness supervision
 
 `agents.timeout_supervision` is on by default. When a run reaches `run_timeout_seconds` it is not killed outright; a set of rules is applied first: it is terminated if the total wall-clock time has reached `absolute_max_seconds` or it has already been extended `max_extensions` times; it is judged stalled and terminated outright if there were zero run events within `judge_window` seconds; otherwise an LLM decides whether the run is still making progress, and if it is the run is extended by `extension_seconds`, while if it is stalled or the judge is unavailable it is terminated with evidence left behind.
 
-A run may still be running on an extension after its timeout, so "running" in the Dashboard does not mean it is hung; a run that has genuinely stalled is terminated and leaves evidence behind. For details see [Timeout liveness supervision](../../../spec/knowledge/domains/run-resilience/timeout-supervision.md).
+A run may still be running on an extension after its timeout, so "running" in the Dashboard does not mean it is hung; a run that has genuinely stalled is terminated and leaves evidence behind. For details see [Timeout liveness supervision](spec/knowledge/domains/run-resilience/timeout-supervision.md).
 
 ### Run stop-loss (run-stall budget)
 
@@ -387,7 +387,7 @@ Timeout liveness supervision answers "should a run be extended after it times ou
 
 The relationship with timeout liveness supervision: supervision "reviews at expiry and may extend"; once stop-loss is on, a stalled run is terminated proactively within the observation window and cannot drag on forever through extensions.
 
-Once `agents.run_stall_budget_*` is on, a run that spins for a long time is proactively stopped within the observation window and leaves a WIP snapshot behind, so it does not keep burning money; it is off by default and you turn it on as needed. For details see [Run stop-loss](../../../spec/knowledge/domains/run-resilience/run-stop-loss.md).
+Once `agents.run_stall_budget_*` is on, a run that spins for a long time is proactively stopped within the observation window and leaves a WIP snapshot behind, so it does not keep burning money; it is off by default and you turn it on as needed. For details see [Run stop-loss](spec/knowledge/domains/run-resilience/run-stop-loss.md).
 
 ### Manual draft promotion
 
@@ -406,7 +406,7 @@ By default, a SPEC registered as `drafted` is promoted to `ready` automatically 
 
 **Lint interception**: promotion still runs the full lint, covering declaration shapes and tasks parseability; on a violation the SPEC stays in `drafted` and the error details are written to STATE, where you can see them in the Dashboard or CLI feedback. Fix it and promote again. After you switch `promote_mode` back from `manual` to `auto`, the recovery phase of the next fallback scan promotes the existing SPECs sitting in `drafted` automatically, so you do not have to do it one by one.
 
-For important changes you can review the draft before releasing it, and it will not be dispatched automatically; after switching back to auto, no existing draft is left behind, they are all promoted in the next fallback scan. For details see [Draft promotion gate](../../../spec/knowledge/domains/spec-lifecycle/draft-promotion-gate.md) and [Manual SPEC promotion](../../../spec/knowledge/domains/spec-lifecycle/manual-spec-promotion.md).
+For important changes you can review the draft before releasing it, and it will not be dispatched automatically; after switching back to auto, no existing draft is left behind, they are all promoted in the next fallback scan. For details see [Draft promotion gate](spec/knowledge/domains/spec-lifecycle/draft-promotion-gate.md) and [Manual SPEC promotion](spec/knowledge/domains/spec-lifecycle/manual-spec-promotion.md).
 
 ### Manual SPEC activation (pending activation)
 
@@ -433,7 +433,7 @@ The activation entry points are as follows.
 
 Activation sets `start_after` from `manual` to empty and wakes dispatch immediately; the daemon usually picks it up within 1 second. A successful response, that is API 200 or CLI exit 0, only means `start_after` has been cleared; if the immediate wake-up signal failed to be written, the response carries a `warning` explaining that the SPEC is activated but will be dispatched by the next fallback scan, no later than 30 minutes by default, that is `schedule.poll_interval_minutes`. The frontend and the CLI phrase their message accordingly and never claim "scheduling resumed immediately" unconditionally. Wake-up signals left over after a long downtime are recycled on recovery and do not trigger a burst of dispatches.
 
-A SPEC you have thought through but do not want to run yet can be set as pending activation, and it will not enter implementation on its own; if the immediate wake-up fails to be written after activation, you see an explicit warning telling you it will be dispatched no later than the next fallback scan. For details see [Manual SPEC activation](../../../spec/knowledge/domains/spec-lifecycle/spec-manual-activation.md) and [Scheduling wake-up signal](../../../spec/knowledge/domains/dispatch-scheduling/scheduling-kick-signal.md).
+A SPEC you have thought through but do not want to run yet can be set as pending activation, and it will not enter implementation on its own; if the immediate wake-up fails to be written after activation, you see an explicit warning telling you it will be dispatched no later than the next fallback scan. For details see [Manual SPEC activation](spec/knowledge/domains/spec-lifecycle/spec-manual-activation.md) and [Scheduling wake-up signal](spec/knowledge/domains/dispatch-scheduling/scheduling-kick-signal.md).
 
 ### SPEC proposal review gate
 
@@ -468,13 +468,13 @@ The manual recovery paths for review-related freezes are as follows.
 
 During the review the SPEC is in the interrupted `reviewing` state. A daemon restart rolls it back to `drafted` automatically to go through the promotion chain again, and whatever the reviewer patched is reviewed once more on the basis of the improved proposal.
 
-Big changes and self-evolution `evo-` SPECs get an independent review round before implementation; `rejected` and `incomplete` both go to a human but mean different things: the former asks you to read the proposal and rule on it, the latter means the reviewer did not run, and unfreezing or re-reviewing along the review-freeze recovery path is enough. For details see [SPEC proposal review gate](../../../spec/knowledge/domains/spec-lifecycle/spec-review-gate.md).
+Big changes and self-evolution `evo-` SPECs get an independent review round before implementation; `rejected` and `incomplete` both go to a human but mean different things: the former asks you to read the proposal and rule on it, the latter means the reviewer did not run, and unfreezing or re-reviewing along the review-freeze recovery path is enough. For details see [SPEC proposal review gate](spec/knowledge/domains/spec-lifecycle/spec-review-gate.md).
 
 ### merge repair channel and circuit breaker
 
 Merge failures are retried with exponential backoff, `pm.push.retry_backoff_seconds` defaulting to `[300, 900]`; once consecutive failures reach `merge_breaker_threshold`, automatic merge is blocked and handed to a human, and a critical-level `merge_streak` distress signal is raised. That threshold reuses `agents.merge_breaker_threshold`, default 2. In practice: after a few consecutive merge failures on the same SPEC, automatic retries stop and a red alert goes out telling you to check the root cause of the git conflict; the framework does not keep retrying blindly.
 
-After consecutive automatic merge failures the framework stops and waits for you to resolve the conflict instead of retrying forever; when you get a `merge_streak` alert, check the root cause of the git conflict and release after fixing it. For details see [Merge circuit breaker](../../../spec/knowledge/domains/worktree-vc/merge-circuit-breaker.md).
+After consecutive automatic merge failures the framework stops and waits for you to resolve the conflict instead of retrying forever; when you get a `merge_streak` alert, check the root cause of the git conflict and release after fixing it. For details see [Merge circuit breaker](spec/knowledge/domains/worktree-vc/merge-circuit-breaker.md).
 
 ### SPEC concurrent in-flight guards
 
@@ -486,13 +486,13 @@ When proposal review and implementation run at the same time, the framework uses
 | Check for an in-flight review before dispatching implementation | Before dispatching implementation it probes the process table, the review stream file, and the queued entries of the active review registry in turn; stale records and probe errors are let through. On a hit the entry stays in the queue without consuming a dispatch attempt and waits for the review to finish first |
 | Backfill the transition at implementation merge wrap-up | If the implementation merge wrap-up finds the SPEC still in `ready`, the window where the review wrap-up was half a step late, it first backfills the `ready → implementing` transition and then advances to `implemented`, keeping the state trajectory complete and auditable |
 
-When review and implementation run at the same time, they never overwrite each other's state or consume dispatch counts twice; if the review arrives late, its result is recorded and the implementation that has already started is not sent back. For details see [SPEC concurrency governance](../../../spec/knowledge/domains/spec-lifecycle/spec-concurrency-governance.md).
+When review and implementation run at the same time, they never overwrite each other's state or consume dispatch counts twice; if the review arrives late, its result is recorded and the implementation that has already started is not sent back. For details see [SPEC concurrency governance](spec/knowledge/domains/spec-lifecycle/spec-concurrency-governance.md).
 
 ### fix family convergence
 
 Fix branches with the `fix-` prefix can spawn recursively, as in `fix-x` → `fix-fix-x` → …, but they are bounded by both a depth and a width cap: `pm.family.max_depth` defaults to 3 and `max_width` to 2. When a branch crosses the line, automatic creation is aborted and the `family_explosion` signal is raised for a human. This rule prevents "unfixable fixes spawning forever": failure at every layer ends in human disposition instead of burning more money.
 
-A repair chain never nests endlessly and burns money; if the same problem cannot be fixed no matter how many times, you see the `family_explosion` signal and a human needs to step in and deal with the root cause. For details see [Fix family convergence](../../../spec/knowledge/domains/code-fix-lane/fix-family-convergence-governor.md).
+A repair chain never nests endlessly and burns money; if the same problem cannot be fixed no matter how many times, you see the `family_explosion` signal and a human needs to step in and deal with the root cause. For details see [Fix family convergence](spec/knowledge/domains/code-fix-lane/fix-family-convergence-governor.md).
 
 ### Alert severity routing
 
@@ -530,7 +530,7 @@ When the judge rules that the verification failures are "all environment, no pro
 
 After you grant the exemption, if the re-verification is again judged all-environmental, the framework finds this fresh release record and lets the SPEC through to `verified` on that basis; the verification report carries a disposition back-link recording the releaser's choice and audit text. Without a release record `verified` is never reached: an exemption cannot approve itself. The same escalation also summons the Administrator to check the verification environment automatically; when that competes with your manual ruling, "the most recent release record for the same SPEC" wins, and the full trail is auditable.
 
-When every verification failure is judged environmental, the framework neither lets it through automatically nor re-verifies forever; the SPEC stays in `implemented`, and you decide from the alert options whether to grant the exemption, fix the environment and re-verify, or abandon the SPEC. For details see [Verdict env exemption and the admin escalation handshake](../../../spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md) and [Inconclusive loop escalation](../../../spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md).
+When every verification failure is judged environmental, the framework neither lets it through automatically nor re-verifies forever; the SPEC stays in `implemented`, and you decide from the alert options whether to grant the exemption, fix the environment and re-verify, or abandon the SPEC. For details see [Verdict env exemption and the admin escalation handshake](spec/knowledge/domains/verdict-adjudication/verdict-env-exemption-handshake.md) and [Inconclusive loop escalation](spec/knowledge/domains/verdict-adjudication/inconclusive-loop-escalation.md).
 
 ### Related documents
 

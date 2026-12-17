@@ -453,3 +453,25 @@ def test_bilingual_changelog_exempt_and_pairs_pass(lint_env):
     )
     v = run_lint(repo_root=root, docs_dir=docs)
     assert not any("双语" in x for x in v), v  # CHANGELOG 豁免；其余配对且标题数一致
+
+
+def test_repo_root_relative_knowledge_link_form(lint_env):
+    """知识页链接统一写 spec/knowledge/…（无 ../ 前缀，中英文稿同写法）：lint 按仓库根解析放行。"""
+    root, docs, _ = lint_env
+    kp = root / "spec" / "knowledge" / "domains" / "x" / "page.md"
+    kp.parent.mkdir(parents=True)
+    kp.write_text("# Page\n\n## Rules\n\nbody\n", encoding="utf-8")
+    (docs / "getting-started" / "01-guide.md").write_text(
+        "# 指南\n\n## 小节甲\n\n见 [Rules](spec/knowledge/domains/x/page.md#rules) 与 [坏锚点](spec/knowledge/domains/x/page.md#missing)。\n\n![示意图](../images/pic.png)\n",
+        encoding="utf-8",
+    )
+    (docs / "en" / "getting-started").mkdir(parents=True)
+    (docs / "en" / "README.md").write_text("# Help\n\n[guide](getting-started/01-guide.md)\n", encoding="utf-8")
+    (docs / "en" / "getting-started" / "01-guide.md").write_text(
+        "# Guide\n\n## Section A\n\nSee [Rules](spec/knowledge/domains/x/page.md#rules).\n\n![diagram](../../images/pic.png)\n",
+        encoding="utf-8",
+    )
+    v = run_lint(repo_root=root, docs_dir=docs)
+    assert not any("spec/knowledge/domains/x/page.md#rules" in x for x in v), v            # zh 与 en 的仓库根相对链接均放行
+    assert not any("en/getting-started/01-guide.md" in x for x in v), v                     # en 稿同样放行
+    assert any("#missing" in x for x in v), v                                               # 目标存在但锚点缺失仍报

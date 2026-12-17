@@ -486,6 +486,17 @@ def run_lint(
                     # 越出 docs/help 的目标按中文稿所在位置解析（en/ 只是镜像层，不改变仓库相对深度）
                     resolved = resolve_from_doc(rel[3:], file_part)
                     tp = (docs / resolved).resolve()
+                elif (
+                    file_part
+                    and not file_part.startswith((".", "/"))
+                    and tp.is_relative_to(docs.resolve())
+                    and not tp.is_file()
+                    and (root / file_part).exists()
+                ):
+                    # 仓库根相对写法（如 spec/knowledge/…，无 ../ 前缀；2026-12-17 用户指令中英文稿
+                    # 统一此写法）：按文档目录解析会落到 docs/help/<组>/spec/… 不存在，改按仓库根
+                    # 解析，随后走下方「越出 docs/help 的仓库相对链接」放行逻辑
+                    tp = (root / file_part).resolve()
                 if not tp.is_relative_to(docs.resolve()):
                     # 知识页仓库相对链接：解析后落在仓库根内且目标存在即放行
                     if not tp.is_relative_to(root):

@@ -46,7 +46,7 @@
 | 冻结止损 | 立即冻结该 SPEC（进入 `blocked` + 冻结标记），停止自动派发并终止在跑 agent，保留现场以便解冻后续做 |
 | 调大预算 | 把 `agents.token_budget_millions` 翻倍（写入项目级配置）并复位三档告警标记，之后再烧到新阈值会重新告警 |
 
-如果你希望临近预算时自动收敛而不是只提醒，还可以在 `agents` 段设置 `agents.token_conserve_ratio`（0 到 1 之间的小数，不配置则关闭）：达到该比例后，judge 重跑额度会被压缩，下一轮验证收敛到失败场景及其前置/下游链路，子集外的结果沿用前次全量报告。该键的校验与治理细节见 [token 预算治理](../../../spec/knowledge/domains/cost-observability/token-budget-governance.md)，同段配置约定见[配置参考 · agents](../reference/09-config.md#agents)。
+如果你希望临近预算时自动收敛而不是只提醒，还可以在 `agents` 段设置 `agents.token_conserve_ratio`（0 到 1 之间的小数，不配置则关闭）：达到该比例后，judge 重跑额度会被压缩，下一轮验证收敛到失败场景及其前置/下游链路，子集外的结果沿用前次全量报告。该键的校验与治理细节见 [token 预算治理](spec/knowledge/domains/cost-observability/token-budget-governance.md)，同段配置约定见[配置参考 · agents](../reference/09-config.md#agents)。
 
 ## 相关预算键一览
 
@@ -88,4 +88,4 @@
 - [治理与保障](07-governance-safeguards.md) — 三类预算、超时活性监督与 run 止损的完整语义
 - [Dashboard 操作手册](08-dashboard.md) — 概览 Token 消耗卡与 SPEC 详情，设置页的预算与模型页签，以及运维记录页
 - [文件与数据地图](../reference/10-artifacts.md) — 验证产物、告警与运行记录的存放位置
-- 实现与口径细节（写给维护者）：[成本观测与金额展示](../../../spec/knowledge/domains/cost-observability/cost-observability.md)、[token 预算治理](../../../spec/knowledge/domains/cost-observability/token-budget-governance.md)
+- 实现与口径细节（写给维护者）：[成本观测与金额展示](spec/knowledge/domains/cost-observability/cost-observability.md)、[token 预算治理](spec/knowledge/domains/cost-observability/token-budget-governance.md)

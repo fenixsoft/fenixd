@@ -147,7 +147,7 @@
 - **与冻结并列**：取消保持与冻结是互不读写的独立标记；对冻结中的 SPEC 执行终止操作时，会先清掉取消保持标记。
 - **唯一出路是显式复位**：Dashboard SPEC 详情行的「恢复运行」动作，见 [Dashboard 操作手册](../guides/08-dashboard.md)，是保持态的正规出口，它会先判断能否保留实现分支，命中则保留分支续做、清零相关计数并即时唤醒派发，未命中则降级为普通重派。终态 SPEC，也就是 `done` 或 `pushed`，以及冻结或非保持态的 SPEC 调用它会被直接拒绝，不做任何改动。
 
-持久化与恢复细节见[取消保持的持久化与恢复尊重](../../../spec/knowledge/domains/recovery-continuity/cancel-holdstate-durability.md)与[取消保持 SPEC 的恢复运行动作](../../../spec/knowledge/domains/recovery-continuity/cancelled-spec-resume.md)。
+持久化与恢复细节见[取消保持的持久化与恢复尊重](spec/knowledge/domains/recovery-continuity/cancel-holdstate-durability.md)与[取消保持 SPEC 的恢复运行动作](spec/knowledge/domains/recovery-continuity/cancelled-spec-resume.md)。
 
 ## blocked 的两种语义
 
@@ -164,7 +164,7 @@
 
 ### 评审类冻结的恢复：解冻而非 re_review
 
-评审否决或评审未完成导致冻结的 SPEC，error 里会标明原状态是 `reviewing`。人工修订方案后，直接在 Dashboard 解冻即可：框架解析「原状态 reviewing」后恢复到 `reviewing` 并自动重新派发评审，评审的运行记录已在冻结时清空，重派没有残留。**「重新评审」入口对冻结中的 SPEC 保持拒绝**，评审类冻结只能走解冻，重新评审不适用于冻结中的条目；只有未冻结的历史评审 blocked 条目仍可使用「重新评审」。细节与判定规则见[评审结论消费与中断恢复](../../../spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
+评审否决或评审未完成导致冻结的 SPEC，error 里会标明原状态是 `reviewing`。人工修订方案后，直接在 Dashboard 解冻即可：框架解析「原状态 reviewing」后恢复到 `reviewing` 并自动重新派发评审，评审的运行记录已在冻结时清空，重派没有残留。**「重新评审」入口对冻结中的 SPEC 保持拒绝**，评审类冻结只能走解冻，重新评审不适用于冻结中的条目；只有未冻结的历史评审 blocked 条目仍可使用「重新评审」。细节与判定规则见[评审结论消费与中断恢复](spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
 
 > 告警的存放、分级与自动闭环见[治理与保障](../guides/07-governance-safeguards.md#告警系统自愈无法覆盖时升级人工)：冻结转人工的告警（severity major 及以上）进入人工待处理队列，SPEC 解冻离开 `blocked` 即自动闭环。
 
@@ -178,13 +178,13 @@ SPEC 处于中断状态，也就是 `implementing`、`testing` 或 `reviewing` �
 
 这是设计行为，不是数据丢失。中断状态的 SPEC 本来就没有完成本轮 run，停着只会卡死调度。
 
-**保留分支续做 vs 清空重建**：`implementing` 中断时，如果相对主干有未合并提交，框架会保留本轮实现分支并标记为恢复续做，在保留分支的 worktree 里接着做，不会从零重派；只有确认零提交、分支缺失或载体不可用时才清空重建，并在日志与告警里留下记录。找回分支的判定按顺序回落：先看 STATE 里记录的 `branch`，再查在册 worktree 的事实查询，最后枚举 git 分支命名空间。细节见[恢复分支锚点](../../../spec/knowledge/domains/recovery-continuity/recovery-branch-anchor.md)与[恢复连续性能力域](../../../spec/knowledge/domains/recovery-continuity/_domain.md)。
+**保留分支续做 vs 清空重建**：`implementing` 中断时，如果相对主干有未合并提交，框架会保留本轮实现分支并标记为恢复续做，在保留分支的 worktree 里接着做，不会从零重派；只有确认零提交、分支缺失或载体不可用时才清空重建，并在日志与告警里留下记录。找回分支的判定按顺序回落：先看 STATE 里记录的 `branch`，再查在册 worktree 的事实查询，最后枚举 git 分支命名空间。细节见[恢复分支锚点](spec/knowledge/domains/recovery-continuity/recovery-branch-anchor.md)与[恢复连续性能力域](spec/knowledge/domains/recovery-continuity/_domain.md)。
 
-**fast-track 通道的恢复续做**：`mode: fast-track` 的 SPEC 重启恢复时也走同一套保留续做逻辑，在保留分支的 worktree 里从 tasks.md 首个未勾选项继续，不新建分支，也不重做既有成果；载体不可用时降级为普通全新派发并留下告警。细节见[fast-track 恢复续做](../../../spec/knowledge/domains/recovery-continuity/fasttrack-recovery-resume.md)。
+**fast-track 通道的恢复续做**：`mode: fast-track` 的 SPEC 重启恢复时也走同一套保留续做逻辑，在保留分支的 worktree 里从 tasks.md 首个未勾选项继续，不新建分支，也不重做既有成果；载体不可用时降级为普通全新派发并留下告警。细节见[fast-track 恢复续做](spec/knowledge/domains/recovery-continuity/fasttrack-recovery-resume.md)。
 
-**repair 修完待重新合并**：repair 通道运行期间状态保持 `implementing`；修复成功后、重新合并进主树之前会落「待重新合并」标记并记录分支。daemon 重启见到这个标记时，直接完成合并并推进到 `implemented`，不会重新派发 implementer、也不经过 `ready` 窗口；重新合并失败则清掉标记并回落保留分支续做路径，由下一轮 run 的正常 merge-back 走冲突处理或熔断。细节见 [merge-back 原位修复](../../../spec/knowledge/domains/worktree-vc/mergeback-inplace-repair.md)。
+**repair 修完待重新合并**：repair 通道运行期间状态保持 `implementing`；修复成功后、重新合并进主树之前会落「待重新合并」标记并记录分支。daemon 重启见到这个标记时，直接完成合并并推进到 `implemented`，不会重新派发 implementer、也不经过 `ready` 窗口；重新合并失败则清掉标记并回落保留分支续做路径，由下一轮 run 的正常 merge-back 走冲突处理或熔断。细节见 [merge-back 原位修复](spec/knowledge/domains/worktree-vc/mergeback-inplace-repair.md)。
 
-**评审冻结的恢复**：评审类冻结的人工恢复是修订方案后解冻，解冻后自动回到 `reviewing` 重新评审；未冻结的历史评审 blocked 才走「重新评审」。细节见[评审结论消费与中断恢复](../../../spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
+**评审冻结的恢复**：评审类冻结的人工恢复是修订方案后解冻，解冻后自动回到 `reviewing` 重新评审；未冻结的历史评审 blocked 才走「重新评审」。细节见[评审结论消费与中断恢复](spec/knowledge/domains/spec-lifecycle/spec-review-recovery.md)。
 
 ## 门禁判定
 
@@ -201,7 +201,7 @@ SPEC 处于中断状态，也就是 `implementing`、`testing` 或 `reviewing` �
 
 ## 状态变化事件与 Hook
 
-SPEC 每次状态变化，包括 Dashboard 处置与人工冻结这类跨进程写入，都会在 5 秒内发布状态变化事件，事件类型即目标状态，共 11 个，另含项目级伪事件 `all-done`，全部 SPEC 到达终态时发布。你可以用 hook 订阅这些事件，在 SPEC 进入指定状态时自动执行动作，例如重启 daemon / dashboard，git 提交与推送，webhook 通知，或任意 shell 命令。订阅分全局与 SPEC 级两级，配置存于 `.fenix/config.yaml` 的 `hooks` 段，30 秒热更新生效；完整配置见[配置参考](../reference/09-config.md#hooks)，操作入口见 [Dashboard 操作手册](../guides/08-dashboard.md)，执行审计见[文件与数据地图](../reference/10-artifacts.md)。各动作的事件语义细节见 [SPEC 事件钩子](../../../spec/knowledge/domains/spec-lifecycle/spec-event-hooks.md)。
+SPEC 每次状态变化，包括 Dashboard 处置与人工冻结这类跨进程写入，都会在 5 秒内发布状态变化事件，事件类型即目标状态，共 11 个，另含项目级伪事件 `all-done`，全部 SPEC 到达终态时发布。你可以用 hook 订阅这些事件，在 SPEC 进入指定状态时自动执行动作，例如重启 daemon / dashboard，git 提交与推送，webhook 通知，或任意 shell 命令。订阅分全局与 SPEC 级两级，配置存于 `.fenix/config.yaml` 的 `hooks` 段，30 秒热更新生效；完整配置见[配置参考](../reference/09-config.md#hooks)，操作入口见 [Dashboard 操作手册](../guides/08-dashboard.md)，执行审计见[文件与数据地图](../reference/10-artifacts.md)。各动作的事件语义细节见 [SPEC 事件钩子](spec/knowledge/domains/spec-lifecycle/spec-event-hooks.md)。
 
 > 不要在 hook 动作里修改 SPEC 状态，状态变化会再次发布事件形成自激循环；框架不对 hook 做熔断，只能靠审计与告警事后暴露。
 
