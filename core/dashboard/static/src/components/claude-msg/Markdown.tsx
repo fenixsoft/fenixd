@@ -225,7 +225,15 @@ const markdownComponents = {
   // Typography doesn't wrap the highlighter in a second shell.
   pre: ({ children }: { children?: React.ReactNode }) => {
     const child = Array.isArray(children) ? children.find(React.isValidElement) : children;
-    if (React.isValidElement(child) && child.type === CodeBlock) {
+    // 仅接管「pre 内只有这一个 code」的常规形态（hast→JSX 运行时单子节点传
+    // 非数组、多子节点才传数组）；若 CodeBlock 之外还有兄弟文本/元素，按其
+    // props 重渲会静默丢弃兄弟内容，此时回退原样透传（code-review item
+    // ffe1345d2cc3）
+    if (
+      React.isValidElement(child) &&
+      child.type === CodeBlock &&
+      (!Array.isArray(children) || children.length === 1)
+    ) {
       return <CodeBlock {...(child.props as CodeBlockProps)} forceBlock />;
     }
     return <>{children}</>;
