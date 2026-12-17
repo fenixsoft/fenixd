@@ -43,6 +43,20 @@ def _pgrep_name_in_slug_whitelist(name: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9._-]+", name))
 
 
+# pgrep 基础设施异常降级留痕的时间窗去重（code-review item 17081f08ded9）：
+# _pgrep_spec_process 的消费链 _spec_process_alive（5s 缓存）在扫描异常时不落
+# 缓存（code-review item feaf4e5208a0，防「判活不可用」被固化成「确定无进程」
+# ），故障期内派发热路径/refresh_locks 每次判活都会真实重跑 pgrep 并再次命中
+# 异常——逐次 WARNING 会在 pgrep 长期不可用时按 spec × 判定频度刷屏。按
+# spec 名记最近留痕时刻，窗口内同 spec 只 WARNING 一次（不同 spec 各留一条，
+# 排障时仍能看出受影响面）；窗口过期后再次异常照常留痕，pgrep 恢复即自然
+# 停更。模块级状态即进程级语义：pgrep 基础设施故障本就是全局性的，多实例
+# （测试）共享只影响留痕频度、不影响判活结果；写入方均在 _spec_lock_th 临界
+# 区或启动清扫单线程路径，普通 dict 与 _proc_scan_cache 同款即可。
+_PGREP_DEGRADE_WARN_INTERVAL_SECONDS = 60.0
+_pgrep_degrade_warn_state: dict[str, float] = {}
+
+
 class G3LockMixin:
     """G3 锁治理/进程判活——纯工具层，低耦合（design D1 表 A G3）。"""
 
@@ -539,7 +553,27 @@ class G3LockMixin:
                     errors="replace",
                     timeout=5,
                 )
-            except (subprocess.SubprocessError, OSError):
+            except (subprocess.SubprocessError, OSError) as e:
+                # 基础设施异常降级留痕（code-review item 17081f08ded9，对齐
+                # 包内 _spec_process_alive / repair_site_facts 等采集点「异常
+                # 降级必 WARNING」惯例）：pgrep 长期不可用/超时不再静默判无
+                # 进程。按时间窗去重（_PGREP_DEGRADE_WARN_INTERVAL_SECONDS，
+                # 理由见其注）——本函数故障路径不落 _proc_scan_cache，派发
+                # 热路径高频重入，逐次留痕会刷屏。判定方向不变：仍按无进程
+                # 返回，调用方以 run 流新鲜度做二次确认兜底。
+                now = time.monotonic()
+                if (
+                    now - _pgrep_degrade_warn_state.get(spec_name, 0.0)
+                    >= _PGREP_DEGRADE_WARN_INTERVAL_SECONDS
+                ):
+                    _pgrep_degrade_warn_state[spec_name] = now
+                    self.logger.warning(
+                        "worktree_manager",
+                        f"pgrep process scan failed for spec '{spec_name}' "
+                        f"(prefixes={prefixes!r}, treated as no live "
+                        f"process; caller run-stream freshness recheck "
+                        f"still applies): {e}",
+                    )
                 return False
             if res.returncode == 0 and res.stdout.strip():
                 if any(
@@ -670,7 +704,18 @@ class G3LockMixin:
                 errors="replace",
                 timeout=5,
             )
-        except (subprocess.SubprocessError, OSError):
+        except (subprocess.SubprocessError, OSError) as e:
+            # 基础设施异常降级留痕（code-review item 17081f08ded9，惯例对齐
+            # 理由同 _pgrep_spec_process；本方法仅 daemon 启动清扫一次性消费
+            # （cleanup_stale_worktrees），每 stale 候选目录至多一条，无刷屏
+            # 面，不去重直接留痕）。判定方向不变：仍按无进程返回，
+            # cleanup_stale_worktrees 删除前的 run 流新鲜度复核兜底照旧。
+            self.logger.warning(
+                "worktree_manager",
+                f"pgrep liveness probe failed for worktree '{wt_name}' "
+                f"(treated as no live process; stale-sweep run-stream "
+                f"freshness recheck still applies): {e}",
+            )
             return False
         return res.returncode == 0 and any(
             _is_claude_process(p) and self._pid_in_project_worktrees(p)
