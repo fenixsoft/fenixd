@@ -481,6 +481,11 @@ def run_lint(
                     continue  # 非 .md 相对目标（如截图 HTML）不在检查范围
                 resolved = resolve_from_doc(rel, file_part)
                 tp = (docs / resolved).resolve()
+                if not tp.is_relative_to(docs.resolve()) and rel.startswith("en/"):
+                    # 英文覆盖层的仓库相对链接（如 ../../../spec/knowledge/…）与中文稿同写法：
+                    # 越出 docs/help 的目标按中文稿所在位置解析（en/ 只是镜像层，不改变仓库相对深度）
+                    resolved = resolve_from_doc(rel[3:], file_part)
+                    tp = (docs / resolved).resolve()
                 if not tp.is_relative_to(docs.resolve()):
                     # 知识页仓库相对链接：解析后落在仓库根内且目标存在即放行
                     if not tp.is_relative_to(root):

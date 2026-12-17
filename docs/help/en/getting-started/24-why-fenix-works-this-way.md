@@ -42,4 +42,4 @@ If the state lives only in memory or in some service, then as soon as the proces
 - [Lifecycle and state machine](03-lifecycle.md) — The 11 states and recovery paths
 - [Verification system](../guides/05-verification.md) — Scenarios, verdicts, and the evidence chain
 - [Governance and safeguards](../guides/07-governance-safeguards.md) — Budget, circuit breaker, and recovery rules
-- For mechanisms and implementation details, see the [knowledge source of truth index](../../../../spec/knowledge/index.md)
+- For mechanisms and implementation details, see the [knowledge source of truth index](../../../spec/knowledge/index.md)

@@ -606,7 +606,9 @@ function buildHelpComponents(
         // 不触发页内文档切换、不向文档端点发越界请求，按路径文本渲染——
         // 渲染 href 路径（docPart）而非链接标签，用户可见链接的真实去向
         if (docPart.endsWith('.md')) {
-          return <span>{docPart}</span>;
+          // 显示为仓库相对路径（去掉 ../ 前缀，如 spec/knowledge/domains/…）：中英文稿写法一致，
+          // 读者看到的去向统一（2026-12-17 用户指令）
+          return <span>{docPart.replace(/^(\.\.\/)+/, '')}</span>;
         }
       }
       // 其它链接：复用 SafeLink 的协议白名单兜底（非白名单协议/无效 URL 降级为纯文本），
