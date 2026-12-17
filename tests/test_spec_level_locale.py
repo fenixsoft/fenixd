@@ -207,7 +207,8 @@ class TestTitleLintLocaleMissingWarning:
         return d
 
     def test_missing_locale_warns_once_and_passes(self, tmp_path):
-        d = self._dir(tmp_path, "schema: spec-driven\ntitle: 演示标题\n")
+        # title/title_en 齐备，只缺 locale → 恰一条 locale 缺失告警
+        d = self._dir(tmp_path, "schema: spec-driven\ntitle: 演示标题\ntitle_en: English title\n")
         lg = _RecordingLogger()
         assert lint_title_dir(d, "demo", lg) == []  # 不阻塞晋升
         assert len(lg.warnings) == 1
@@ -228,7 +229,10 @@ class TestTitleLintLocaleMissingWarning:
 
     def test_fr_is_violation_via_value_gate_not_missing_warning(self, tmp_path):
         # 非法取值由 _lint_locale 独立承担违规，title 门不产 locale 缺失告警
-        d = _mk_spec(tmp_path / "a", spec_yaml="schema: spec-driven\nlocale: fr\n")
+        d = _mk_spec(
+            tmp_path / "a",
+            spec_yaml="schema: spec-driven\ntitle: 演示标题\ntitle_en: English title\nlocale: fr\n",
+        )
         lg = _RecordingLogger()
         assert lint_title_dir(d, "demo", lg) == []
         assert not any("locale" in w for w in lg.warnings)
