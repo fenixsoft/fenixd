@@ -2126,7 +2126,6 @@ class IntegrationVerifyLane:
             record.finish("interrupted", reason="agent 会话超时，已终止")
             return "timeout"
         if outcome.returncode != 0:
-            record.finish("error", error=f"agent 会话以退出码 {outcome.returncode} 结束")
             self._log("warning", (
                 f"集成验证轮 agent 非零退出 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode}) stderr 摘要: "
@@ -2139,12 +2138,28 @@ class IntegrationVerifyLane:
         # 判词一律 fail-closed 判失败（item 882ccf57203d），不在此重复校验
         live = read_progress_lines(self.project_root, spec, round_no)
         if not live and _parse_round_result(self.project_root, spec, round_no) is None:
-            record.finish("error", error="会话未留下任何场景判词，按会话失败处理")
+            if outcome.returncode != 0:
+                record.finish(
+                    "error",
+                    error=(f"agent 会话以退出码 {outcome.returncode} 结束，"
+                           "且未留下任何场景判词，按会话失败处理"))
+            else:
+                record.finish("error", error="会话未留下任何场景判词，按会话失败处理")
             self._log("warning", (
                 f"集成验证轮 agent 零判词零结果 '{spec}' #{round_no} "
                 f"(exit={outcome.returncode})：无任何场景执行留痕，按会话失败处理"
             ))
             return "error"
+        if outcome.returncode != 0:
+            # 非零退出但产物已留（item 4adc647429d1）：run 流不在此提前封
+            # error 终态——否则采纳路径可判 passed 而运行记录末行已是
+            # error，轮次台账与「查看运行记录」两个观测面结论相反；且后续
+            # finish 会因 _closed 静默 no-op（写序依赖）。与零退出有产物
+            # 路径同口径：不封笔，仅留一条非终态说明行明示差异，终态交
+            # 采纳路径按产物判定后由轮次台账统一收口
+            record.ingest_line(
+                f"agent 会话以退出码 {outcome.returncode} 结束，"
+                "但已留下场景产物，交采纳路径按产物判定")
         return "ok"
 
     def _destroy_quiet(self, endpoint: str) -> None:
