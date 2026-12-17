@@ -38,6 +38,7 @@ _None._
 ```yaml
 impacted_docs:
   - docs/help/guides/08-dashboard.md
+  - docs/help/reference/09-config.md
 knowledge_pages:
   - spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md
 no_impact: null

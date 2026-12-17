@@ -4,7 +4,7 @@
 - `_locale_section()` 共六个调用点：`_build_prompt`（有 `spec_name`）、`_build_repair_prompt`（有 `spec_name`）、`_build_code_fix_prompt`（有 `spec_name`）、`_build_self_review_prompt`（token，无 SPEC）、`_build_evolution_prompt`（有 `spec_name` 但语义是"被复核的条目"而非实现对象）、`_build_code_review_prompt`（周期审查，无 SPEC）。
 - `.spec.yaml` 已有同类可选字段的读取先例：`core/spec_mode.py::read_spec_mode`（`yaml.safe_load`，缺省/非法回退 `full`），`/api/specs` 列表项透传 `mode`。
 - 晋升 lint 对 `.spec.yaml` 的既有校验：`title` 必填、`title_en` 缺失告警（SPEC-A）。
-- SPEC-B 当前 `.spec.yaml`：`mode: fast-track`、`title`、`title_en`，无 `locale`；其历史 run 的 summary / `reason` 为中文。
+- SPEC-B 当前 `.spec.yaml`：`mode: full`、`title`、`title_en`，无 `locale`；其历史 run 的 summary / `reason` 为中文。
 
 ## Goals / Non-Goals
 

@@ -25,6 +25,8 @@
   kind: new
 - path: docs/help/guides/08-dashboard.md
   kind: modify
+- path: docs/help/reference/09-config.md
+  kind: modify
 - path: spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md
   kind: modify
 ```
@@ -55,3 +57,4 @@
 
 - [ ] 5.1 `docs/help/guides/08-dashboard.md` 的「SPEC 标题按界面语言选择」小节之后新增一段：`.spec.yaml` 可选字段 `locale` 决定该 SPEC 的 agent 产物语言，优先级 SPEC → 项目 `general.locale` → `zh`；英文起草的 SPEC 应设 `locale: en`，历史 run 记录不随该字段改变。
 - [ ] 5.2 `spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md`（SPEC-A 已收口 `.spec.yaml` 展示字段的规则）增加 `locale` 字段规则一条：解析单源 `spec_locale`、优先级链、哪些车道按 SPEC 解析、产出侧缺省写入；`rev` 加 1，溯源段追加一行引用本 SPEC。
+- [ ] 5.3 `docs/help/reference/09-config.md` 的 `general` 节：`general.locale` 的产物语言段落补 SPEC 级覆盖口径——SPEC `.spec.yaml` 可选字段 `locale` 优先于项目键，原「每条 agent 提示词……一律用项目 locale 对应的语言书写」收窄为「无 SPEC `locale` 时」；「SPEC 双语标题写入规则」的 `.spec.yaml` 字段枚举补 `locale` 一条（可选，取值 `zh` / `en`，缺省等于项目 locale，写入点 fenix-new 立项与 evolution 落盘，`--modify --locale` 可改）。
