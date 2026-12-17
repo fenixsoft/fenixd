@@ -359,3 +359,4 @@
 ## [2026-12-16 17:44 UTC+8] distill | add-english-titles-for-active-specs（第 1 轮，自动提交落库，折叠入库 2 条）
 ## [2026-12-17 00:01 UTC+8] lint | audit 体检（修 2 / 转写 0 / 待人工 58 / 过 7）
 ## [2026-12-17 10:38 UTC+8] fold | dashboard-write-token-and-files-gating.md 折叠入库
+## [2026-12-17 10:42 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/dispatch-scheduling/dispatch-preflight-coverage.md: sources 指向不存在的目录: spec/changes/evo-repair-lan
