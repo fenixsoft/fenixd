@@ -28,7 +28,7 @@ _None._
 - 晋升：`core/pm_engine/promotion.py`（`_lint_title_dir` 告警分支）。
 - 脚本：`scripts/backfill_spec_title_en.py`、`tests/test_backfill_spec_title_en.py`。
 - 测试：`tests/test_spec_level_locale.py` 补脚手架默认与 lint 告警用例。
-- 文档与知识页：`docs/help/guides/08-dashboard.md`（`.spec.yaml` 字段说明）、`spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md`。
+- 文档与知识页：`docs/help/guides/08-dashboard.md`（`.spec.yaml` 字段说明）、`spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md`、`spec/knowledge/domains/agent-runtime/locale-artifact-language.md`（「产出侧写 locale」与「晋升 lint 只校验取值」两条规则随本 SPEC 改写）。
 - 不改界面、不改 API、不改既有 SPEC 的字段语义；存量缺失字段仍不拦截。
 
 ## Docs Impact
@@ -38,5 +38,6 @@ impacted_docs:
   - docs/help/guides/08-dashboard.md
 knowledge_pages:
   - spec/knowledge/domains/spec-lifecycle/spec-chinese-title.md
+  - spec/knowledge/domains/agent-runtime/locale-artifact-language.md
 no_impact: null
 ```
