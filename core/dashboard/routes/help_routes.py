@@ -92,8 +92,8 @@ class H8HelpRoutesMixin:
     def _api_help_docs(self) -> dict:
         """GET /api/help/docs
 
-        列出框架仓库 docs/help/ 下全部合法 .md 文档（递归覆盖组内子目录），
-        返回 [{name, title, group}]。
+        列出框架仓库 docs/help/ 下全部合法 .md 文档（根级与一层组目录；超深
+        路径跳过，与 _api_help_doc 段数上限一致），返回 [{name, title, group}]。
         - name 为相对 docs/help/ 的 POSIX 路径（如 guides/07-governance-safeguards.md）
         - group 取路径首段目录名；根级文档（README.md / install.md）为空字符串
         - 按 HELP_DOC_ORDER 显式顺序（阅读动线，与文件名字典序无关）；
@@ -123,6 +123,10 @@ class H8HelpRoutesMixin:
         for f in files:
             rel = f.relative_to(help_dir).as_posix()
             if not _server_mod.HELP_DOC_NAME_RE.match(rel):
+                continue
+            # code-review b4c3a8421e64：段数上限与 _api_help_doc 对齐（非 en 覆盖层
+            # 最多两段），跳过超深路径，避免列入清单却读取恒 400
+            if len(rel.split("/")) > 2:
                 continue
             # 英文覆盖层 docs/help/en/<同名路径>（bilingual-help-docs）：不进清单（清单只
             # 登记基础路径，前端按界面语言取 en/ 前缀内容），其 H1 以 title_en 随基础条目下发

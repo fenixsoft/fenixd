@@ -299,6 +299,36 @@ def _residue_fail_closed(
     )
 
 
+def _io_tolerant_update_spec(
+    pipeline, spec_name, updates, scene_label, *, applied_out=None,
+):
+    """磁盘 IO 容错写助手（code-review item 68d0299433ed）。
+
+    update_spec 对 OSError 不设防（读 STATE.md / 原子写遇磁盘满/权限类
+    故障直接抛出，task_reflow.py 同款认知）：legacy 写点若裸调，异常沿
+    engine 异常守卫上抛会被 _rollback_failed_dispatch 洗回 implemented，
+    把 fail-closed 终态/采纳态覆写成自动重试通道。本助手对齐同文件
+    freeze_for_human 调用点的包裹先例：异常仅 ERROR 留痕不抛出（返回
+    None），spec 保持原状态由 full_scan recovery 兜底重触发；True/False
+    透传 update_spec 既有返回值语义（False = 条目缺失/原子写失败），
+    调用方按原口径消费。
+
+    ``scene_label``：写点场景名（嵌入 ERROR 文案），如「legacy blocked 终态」。
+    """
+    try:
+        return pipeline._context.state_machine.update_spec(
+            spec_name, updates, applied_out=applied_out,
+        )
+    except Exception as exc:
+        pipeline._context.logger.error(
+            "pm_engine",
+            f"{scene_label}落盘失败（磁盘 IO 异常，spec 保持原状态由 "
+            f"full_scan recovery 兜底重验，本轮 verdict 处置照常收口）"
+            f"'{spec_name}': {type(exc).__name__}: {exc}",
+        )
+        return None
+
+
 def _block_legacy_verdict(
     pipeline, spec_name, result, run_result_path, verifier_result,
     reason_label, recommended_action, preserve_path="",
@@ -338,8 +368,14 @@ def _block_legacy_verdict(
     # critical 告警（人工会被引向不存在的 blocked 现场），改记 WARNING
     # 如实留痕。
     _applied: dict = {}
-    if not pipeline._context.state_machine.update_spec(
-        spec_name,
+    # 磁盘 IO 容错（code-review item 68d0299433ed，与 freeze_for_human 调用点
+    # 包裹先例同款）：异常经 _io_tolerant_update_spec 仅 ERROR 留痕返回
+    # None——blocked 未落盘，与下方 False 分支同口径跳过 critical 升级告警
+    # （人工会被引向不存在的 blocked 现场），spec 保持原状态由 full_scan
+    # recovery 兜底重触发，不沿 engine 异常守卫上抛被 _rollback_failed_dispatch
+    # 洗回 implemented。
+    _blocked_written = _io_tolerant_update_spec(
+        pipeline, spec_name,
         {
             "status": "blocked",
             "tester_run": result.run_id,
@@ -349,6 +385,7 @@ def _block_legacy_verdict(
                 f"{verifier_result.detail}"
             ),
         },
+        "legacy blocked 终态",
         # applied_out 核对（code-review item ad803fa72d56，与 task_reflow
         # b7a0f425b6bb 同款消费）：True 只代表条目存在且部分字段生效——
         # 本写与冻结落盘之间存在窗口，条目恰被并发冻结时 _apply_updates_entry
@@ -356,7 +393,10 @@ def _block_legacy_verdict(
         # 返回 True，此刻「已 blocked」宣称与落盘事实解耦。须据 applied 痕迹
         # 核对 status 是否真实生效再作下方宣称（见下方 _stripped 分支）。
         applied_out=_applied,
-    ):
+    )
+    if _blocked_written is None:
+        return
+    if not _blocked_written:
         pipeline._context.logger.warning(
             "pm_engine",
             f"legacy blocked 落盘失败：update_spec 返回 False（条目缺失/"
@@ -472,8 +512,12 @@ def _apply_bug_found_adoption_updates(pipeline, spec_name, run_id, error_text):
     # 46a958493b68 口径一致）：False = 条目缺失/原子写失败——如实留痕，
     # 不改处置结论（tester_run/error/复位字段未落盘，bug-found 状态
     # 已由调用方 transition 生效，字段缺失可由 dashboard/台账对账）。
-    if not pipeline._context.state_machine.update_spec(
-        spec_name,
+    # 磁盘 IO 容错（code-review item 68d0299433ed，经 _io_tolerant_update_spec
+    # 收敛）：异常仅 ERROR 留痕返回 None（bug-found 已由调用方 transition
+    # 生效，处置结论不变，字段缺失可由 dashboard/台账对账），不沿 engine
+    # 异常守卫上抛被 _rollback_failed_dispatch 洗回 implemented。
+    _adopted = _io_tolerant_update_spec(
+        pipeline, spec_name,
         {
             "tester_run": run_id,
             "error": error_text,
@@ -492,7 +536,9 @@ def _apply_bug_found_adoption_updates(pipeline, spec_name, run_id, error_text):
             # 本轮无基线，防上一轮 envelope 跨轮残留造成假拒收/误放行。
             REPAIR_DISPATCH_FINGERPRINT_FIELD: None,
         },
-    ):
+        "legacy bug-found 采纳",
+    )
+    if _adopted is False:
         pipeline._context.logger.warning(
             "pm_engine",
             f"legacy bug-found 采纳写盘失败：update_spec 返回 False"
@@ -903,14 +949,22 @@ def _run_legacy_verification(pipeline, spec_name: str):
         # 46a958493b68 口径一致）：False = 条目缺失/原子写失败——如实
         # 留痕并跳过下方 hold-state 宣称（error/_cancelled_hold 未落盘，
         # 日志宣称不得与落盘事实分叉）。
-        if not pipeline._context.state_machine.update_spec(
-            spec_name,
+        # 磁盘 IO 容错（code-review item 68d0299433ed，经 _io_tolerant_update_spec
+        # 收敛）：异常仅 ERROR 留痕返回 None——error/_cancelled_hold 未落盘，
+        # 与下方 False 分支同口径跳过 hold-state 宣称（日志宣称不得与落盘
+        # 事实分叉），不沿 engine 异常守卫上抛被洗回 implemented。
+        _cancelled_written = _io_tolerant_update_spec(
+            pipeline, spec_name,
             {
                 "error": cancelled_err,
                 # 取消保持持久标记（fix-cancel-holdstate-recovery D1）。
                 "_cancelled_hold": True,
             },
-        ):
+            "legacy cancelled hold-state",
+        )
+        if _cancelled_written is None:
+            return
+        if not _cancelled_written:
             pipeline._context.logger.warning(
                 "pm_engine",
                 f"legacy cancelled hold-state 写盘失败：update_spec 返回"
@@ -941,12 +995,16 @@ def _run_legacy_verification(pipeline, spec_name: str):
         # infra 账（终态 SPEC 记 infra 是噪音且附带预算豁免对终态无意义）。
         if _discard_if_not_testing(pipeline, spec_name, result, "infra"):
             return
-        if not pipeline._context.state_machine.update_spec(
-            spec_name,
+        # 磁盘 IO 容错（code-review item 68d0299433ed，经 _io_tolerant_update_spec
+        # 收敛）：异常仅 ERROR 留痕返回 None，与 False 分支同口径继续下方
+        # infra 记账（保持原阻断收口），不沿 engine 异常守卫上抛被洗回。
+        if _io_tolerant_update_spec(
+            pipeline, spec_name,
             {
                 "error": result.error,
             },
-        ):
+            "legacy infra 门 error",
+        ) is False:
             # code-review item 46a958493b68：核对 update_spec 返回值，
             # False = 条目缺失/原子写失败——如实留痕，不改处置结论
             # （仍继续下方 infra 记账，保持原阻断收口）。
@@ -1197,8 +1255,12 @@ def _run_legacy_verification(pipeline, spec_name: str):
             # 46a958493b68 口径一致）：False = 条目缺失/原子写失败——如实
             # 留痕，不改处置结论（verified transition 已生效，收尾链照常
             # 继续；tester_run/error 清零复位字段缺失可由台账对账）。
-            if not pipeline._context.state_machine.update_spec(
-                spec_name,
+            # 磁盘 IO 容错（code-review item 68d0299433ed，经
+            # _io_tolerant_update_spec 收敛）：异常仅 ERROR 留痕返回 None，
+            # 与 False 分支同口径继续收尾链（verified transition 已生效），
+            # 不沿 engine 异常守卫上抛被洗回 implemented。
+            if _io_tolerant_update_spec(
+                pipeline, spec_name,
                 {
                     "tester_run": result.run_id,
                     "error": None,
@@ -1211,7 +1273,8 @@ def _run_legacy_verification(pipeline, spec_name: str):
                     # （legacy 车道清零语义同表同点）。
                     **VERIFIED_RESET_FIELDS,
                 },
-            ):
+                "legacy verified 收口字段",
+            ) is False:
                 pipeline._context.logger.warning(
                     "pm_engine",
                     f"legacy verified 收口字段写盘失败：update_spec 返回"

@@ -285,7 +285,9 @@ class TestScheduledFullWriteoff(unittest.TestCase):
         self.assertEqual(anchor.get("run_id"), "code-review-2001",
                          "非重派超阈值新写覆盖缺口锚（异 run 旧锚不抑制）")
         self.assertEqual(anchor.get("reason"), "coverage_gap")
-        self.assertEqual(anchor.get("attempts"), 1)
+        # attempts 从 0 起计＝已执行续审轮数（cac9cd942045 计数口径，
+        # 非重派初轮 run 不是续审）
+        self.assertEqual(anchor.get("attempts"), 0)
         joined = "\n".join(runner.logger.records)
         self.assertIn("全仓快照核销锁定", joined)
 

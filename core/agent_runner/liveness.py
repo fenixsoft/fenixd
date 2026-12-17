@@ -95,8 +95,6 @@ from core.agent_runner.harness import (  # noqa: E402
     HarnessCliUnavailableError,
 )
 from core.agent_runner.harness.one_shot import run_one_shot  # noqa: E402
-# 活性判定 LLM 单轮调用的超时秒数（D2）：judge 卡死不能拖住监督循环
-JUDGE_TIMEOUT_SECONDS = 120
 # 活性快照 last_output 片段截断字符数（D1）
 LIVENESS_SNIPPET_CHARS = 400
 

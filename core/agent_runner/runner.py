@@ -263,6 +263,9 @@ subprocess = _SubprocessSeamProxy()  # noqa: F811 —— 测试缝 shadow（见�
 # ── 路由地图生成（add-planner-efficiency：planner-route-map）─────────────
 # 项目声明生成器协议（design D1）：
 # - 生成器位于项目根 `bin/gen-route-map.py`（worktree 内，随 impl 分支入库）；
+#   执行源优先主树（project_root）同名副本、主树未声明才回退 worktree 副本
+#   并 WARNING 留痕（code-review item 57aca24a78db：worktree 副本由
+#   implementer agent 直写，属 LLM authored 代码，不无条件取得 daemon 执行面）；
 # - 框架以 worktree 为 cwd、单参（worktree 根）调用，stdout 为人类可读
 #   Markdown（条目含 `文件:行号` 出处），超时默认 60s；
 # - 非零退出/超时/缺生成器 = 失败 fail-open：不阻塞验证管线，记 warning
@@ -423,18 +426,22 @@ def ensure_route_map(wt_path: Path, project_root: Path, logger,
                      timeout: float | None = None) -> Path | None:
     """生成/复用 `<wt_path>/.fenix/route-map.md`（HEAD 键控、fail-open）。
 
-    add-planner-efficiency（planner-route-map D1）。以 impl worktree（非主树）
-    为源执行项目声明生成器 `bin/gen-route-map.py`（worktree 为 cwd、单参
-    worktree 根），产物供 planner prompt 注入（已知入口索引、非穷尽清单）。
+    add-planner-efficiency（planner-route-map D1）。执行项目声明生成器
+    `bin/gen-route-map.py`（worktree 为 cwd、单参 worktree 根），产物供
+    planner prompt 注入（已知入口索引、非穷尽清单）。执行源信任边界
+    （code-review item 57aca24a78db）：优先主树（project_root，daemon 管辖、
+    不经 impl 分支覆盖）的同名声明副本；仅当主树尚未声明（生成器随 impl
+    分支先行入库、未合回主树）时回退 worktree 副本并 WARNING 留痕。
 
-    - 无生成器 → None（fail-open，planner 逐轮 grep 现状）；
+    - 无生成器（主树与 worktree 均未声明）→ None（fail-open，planner
+      逐轮 grep 现状）；
     - worktree HEAD 未变且地图已在（.route-map-head 标记一致）→ 复用，
       不重复执行生成器；
     - 生成器非零退出/超时/异常 → warning + None（不阻塞验证管线）。
 
     Args:
-        wt_path: impl worktree 根（生成器发现与执行上下文）。
-        project_root: 主项目根（预留；可被生成器用于感知主树）。
+        wt_path: impl worktree 根（生成器执行上下文：cwd 与单参）。
+        project_root: 主项目根（执行源首选：主树声明副本优先，见上）。
         logger: 日志器（component=agent_runner）。
         timeout: 生成器单次执行超时（缺省 ROUTE_MAP_TIMEOUT_SECONDS=60s）。
 
@@ -443,13 +450,30 @@ def ensure_route_map(wt_path: Path, project_root: Path, logger,
     """
     # [fenix-ignore:7b0cef897613] or 兜底属留档风格点——当前全部调用方传正值或不传，参数未开放给配置/外部输入，0 秒超时对子进程生成器无意义
     timeout = timeout or ROUTE_MAP_TIMEOUT_SECONDS
-    generator = Path(wt_path) / ROUTE_MAP_GENERATOR_REL
-    if not generator.is_file():
+    wt_generator = Path(wt_path) / ROUTE_MAP_GENERATOR_REL
+    if not wt_generator.is_file():
         logger.debug(
             "agent_runner",
             f"route-map: 项目未声明生成器 {ROUTE_MAP_GENERATOR_REL} — fail-open",
         )
         return None
+    # 执行源信任边界收敛（code-review item 57aca24a78db）：生成器属 LLM
+    # authored 代码且 impl worktree 由 implementer agent（bypassPermissions）
+    # 直写，worktree 副本不能无条件取得 daemon 进程执行面。默认执行主树
+    # （project_root）同名声明副本；主树尚未声明时回退 worktree 副本并
+    # WARNING 留痕（内容不受主树托管，留审计线索）。失败处理口径不变
+    # （fail-open，不阻断 planner 派发）。
+    generator = Path(project_root) / ROUTE_MAP_GENERATOR_REL
+    if generator.is_file():
+        generator_source = "主树"
+    else:
+        generator = wt_generator
+        generator_source = "worktree"
+        logger.warning(
+            "agent_runner",
+            f"route-map: 主树未声明生成器，回退执行 impl worktree 副本"
+            f"（agent 可写，内容不受主树托管）: {generator}",
+        )
     out = Path(wt_path) / ROUTE_MAP_REL
     marker = Path(wt_path) / ROUTE_MAP_HEAD_MARKER_REL
     head = _route_map_head(wt_path)
@@ -497,7 +521,8 @@ def ensure_route_map(wt_path: Path, project_root: Path, logger,
     # 真实字节数（与 write_text 落盘体积同口径），避免排障估算产物体积被误导。
     logger.info(
         "agent_runner",
-        f"route-map 生成完成: {out}（{len(result.stdout.encode('utf-8'))} 字节, "
+        f"route-map 生成完成（{generator_source}副本执行）: {out}"
+        f"（{len(result.stdout.encode('utf-8'))} 字节, "
         f"HEAD={head[:12] or 'unknown'}）",
     )
     return out
@@ -1830,7 +1855,12 @@ class AgentRunner:
                         tmp_path.unlink()
                     except OSError:
                         pass
-        except OSError as e:
+        # 序列化失败同口收口（code-review item fc01ea81627f）：judge_input 由
+        # dispatch 组装传入，含不可 JSON 序列化对象（set/datetime/自建对象）
+        # 时 json.dumps 抛 TypeError、循环引用抛 ValueError——不纳入捕获面则
+        # 以裸异常穿透本方法，车道调用方拿到非契约错误形态。与 OSError 一并
+        # 落既有「dispute judge 输入落盘失败」结构化失败结果。
+        except (OSError, TypeError, ValueError) as e:
             return AgentRunResult(
                 run_id, spec_name, "dispute-judge",
                 success=False, duration_seconds=0.0,
@@ -4347,20 +4377,15 @@ class AgentRunner:
                     # 未启动 dev-server（端口冲突/启动失败）时不注入，测试回退缺省 8787。
                     env_overrides.update(self._v2_inject_env(wt_path))
                     if provider is not None:
-                        env_overrides["ANTHROPIC_BASE_URL"] = provider["baseurl"]
-                        env_overrides["ANTHROPIC_API_KEY"] = provider["apikey"]
-                        env_overrides["ANTHROPIC_MODEL"] = model
-                        # add-agent-llm-isolation：Provider 生效时完全隔离——CLAUDE_CONFIG_DIR
-                        # 指向独立配置目录，彻底绕过 ~/.claude/settings.json 的 env 覆盖，
-                        # 使 Provider 的 baseurl/apikey/model 绝对生效（spec D1）。
-                        # add-provider-failover：隔离目录随候选同步切换（design D4 / task 3.2）。
-                        env_overrides["CLAUDE_CONFIG_DIR"] = str(
-                            self._ensure_agent_config_dir(provider["name"], model)
-                        )
-                        # 注入 provider 自定义环境变量（如 CLAUDE_CODE_MAX_CONTEXT_TOKENS）
-                        for k, v in (provider.get("env") or {}).items():
-                            env_overrides[k] = v
                         model_override = model
+                        # 注入口径单源（code-review item a44d8e2a10f4）：与维护车道
+                        # 及候选环（_run_agent_with_chain_failover）共用
+                        # _apply_provider_env——ANTHROPIC 四件套（BASE_URL/API_KEY/
+                        # MODEL/CLAUDE_CONFIG_DIR 隔离目录，add-agent-llm-isolation
+                        # D1 / add-provider-failover D4）+ provider.env 合并。注入口径
+                        # 变化只改单点；本车道差异项（下方 ocr 注入、无 provider 时的
+                        # 默认网关回退）留在调用侧追加。
+                        _apply_provider_env(env_overrides, provider, model_override, self)
                         # add-impl-code-review-gate：run 级 ocr provider 注入——
                         # 复用分配给本 run 的 provider（baseurl/apikey/model 与
                         # fenix 记账同源，model 取 model_override 即本分支生效值）；
@@ -8865,8 +8890,11 @@ class AgentRunner:
                 # 「预计跨窗」估计的数据源）。与下方日志侧行同源共用一值，
                 # 历史行缺该字段由读取侧按缺样跳过（fail-open）。
                 _duration_s = max(0.0, time.time() - started_at)
-                _metrics_line = {
-                    "type": "run_metrics",
+                # 指标键组装单源（code-review item 648281e0f172）：转录行与
+                # 日志行共用的键集合收敛为本 dict（同名键同值同语义），两个
+                # 消费点各自只补行类型键与条件键——新增指标键只改此处，不再
+                # 双处手工镜像（本文件历史多次发生双写点漂移）。
+                _metrics_ctx = {
                     "run_id": run_id,
                     # evo-add-run-metrics-lane-baseline 1.3：兜底行补车道归属
                     # （缺 agent_type 的行在离群初筛侧整体折进混合组）。None
@@ -8912,13 +8940,14 @@ class AgentRunner:
                     # 注记（未观测/能力缺失为 None——与 remaining_tasks 同型）
                     "task_stall": _task_stall_note,
                 }
-                if _usage_missing_note is not None:
-                    _metrics_line["usage_missing"] = _usage_missing_note
                 # evo-text-turn-inflation-response 1.1：终局回填来源标注
                 # （仅回填行携带；正常逐消息累计行不落该键——消费侧以键
                 # 在场区分，非零逐消息累计路径行为不变）。
                 if _usage_source is not None:
-                    _metrics_line["usage_source"] = _usage_source
+                    _metrics_ctx["usage_source"] = _usage_source
+                _metrics_line = {"type": "run_metrics", **_metrics_ctx}
+                if _usage_missing_note is not None:
+                    _metrics_line["usage_missing"] = _usage_missing_note
                 append_run_line(run_file, _metrics_line)
                 if _usage_missing_note is not None:
                     self.logger.warning(
@@ -8937,55 +8966,10 @@ class AgentRunner:
                     f"context metrics: turns={_turns} inp={_inp} "
                     f"peak={_peak} per_turn={_per_turn} cr={_cr} "
                     f"tools={_tools_total} text_turns={_text_turns}",
-                    {
-                        "metric_type": "run_metrics",
-                        "run_id": run_id,
-                        # evo-add-run-metrics-lane-baseline 1.3：兜底行补车道
-                        # 归属（同转录行；None 时读侧按 run_id 前缀推断）。
-                        "agent_type": agent_type,
-                        # evo-refine-midflight-outlier-dims 2.1：同转录行，
-                        # 实际模型标识原样记录。
-                        "model": model_override,
-                        # evo-add-night-window-inflight-guard 1.2：与归档行同源
-                        "duration_s": _duration_s,
-                        "turns": _turns,
-                        "input_tokens": _inp,
-                        "cache_read_input_tokens": _cr,
-                        "context_peak_tokens": _peak,
-                        "per_turn_input_tokens": _per_turn,
-                        "text_turns": _text_turns,
-                        "tool_uses_total": _tools_total,
-                        "tool_uses": _tool_hist,
-                        "remaining_tasks": _remaining_tasks,
-                        # evo-add-api-stall-observability 1.3②：同 stats
-                        # 单一真源（与档案行同段、不经过 _log_run_metrics）。
-                        "latency_rounds": stall_latency["rounds"],
-                        "latency_stalls": stall_latency["stalls"],
-                        "latency_max": stall_latency["max"],
-                        # evo-add-lane-stall-daily-budget-accounting 1.2：同
-                        # stats 单点求和（与转录行同源，dashboard 停滞总秒
-                        # 读取同键）。
-                        "latency_stall_total_seconds": float(
-                            stall_latency.get("latency_stall_total_seconds")
-                            or 0.0),
-                        # evo-add-run-stall-budget-warning 1.3：与转录行同源
-                        # 同值（同一 stall_latency 组装产物）。
-                        "latency_grade_counts": dict(
-                            stall_latency.get("latency_grade_counts")
-                            or {"warning": 0, "info": 0}),
-                        # evo-add-api-stall-request-detail 1.4：与转录行同源
-                        # （同一 _stall_details_out/_stall_bytes_total 组装
-                        # 产物；既有键名/语义不变）。
-                        "stall_details": _stall_details_out,
-                        "latency_stall_bytes_total": float(_stall_bytes_total),
-                        # evo-add-impl-env-blocker-stop-loss 2.1：与档案行
-                        # 同源（未观测/能力缺失为 None）。
-                        "task_stall": _task_stall_note,
-                        # evo-text-turn-inflation-response 1.1：与转录行
-                        # 同源同值的用量来源标注（仅回填行携带）。
-                        **({"usage_source": _usage_source}
-                           if _usage_source is not None else {}),
-                    },
+                    # 键集合与转录行同源（_metrics_ctx 单点组装，code-review
+                    # item 648281e0f172）：本消费点只补 metric_type 行类型键
+                    # （dashboard 读侧按 metric_type==run_metrics 增量索引）。
+                    {"metric_type": "run_metrics", **_metrics_ctx},
                 )
                 # 超阈值诊断 WARNING（告警降噪：turns < 5 空跑跳过）
                 if _turns >= 5 and _per_turn > 0:

@@ -265,15 +265,20 @@ class TestPromotionLintTitleEn(unittest.TestCase):
 
     def test_only_title_passes_with_warning(self):
         # 仅 title：晋升判定通过（空 violations）且有一条 title_en 缺失告警
-        violations, lg = self._lint("schema: spec-driven\ntitle: 五字标题测试\n")
+        # （locale: zh 齐备，排除并列的 locale 缺失告警干扰精确计数）
+        violations, lg = self._lint(
+            "schema: spec-driven\nlocale: zh\ntitle: 五字标题测试\n")
         self.assertEqual(violations, [])
         self.assertEqual(len(lg.warnings), 1)
         self.assertIn("title_en", str(lg.warnings[0]))
 
     def test_both_titles_pass_without_warning(self):
         # 双字段：通过且无告警（spec Scenario「两种标题齐备」）
+        # （locale: zh 齐备，排除并列的 locale 缺失告警干扰——该告警由
+        # add-spec-metadata-defaults-and-lint 2.1 引入，归 spec-level-locale 测试覆盖）
         violations, lg = self._lint(
-            "schema: spec-driven\ntitle: 五字标题测试\ntitle_en: English title here\n"
+            "schema: spec-driven\nlocale: zh\ntitle: 五字标题测试\n"
+            "title_en: English title here\n"
         )
         self.assertEqual(violations, [])
         self.assertEqual(len(lg.warnings), 0)

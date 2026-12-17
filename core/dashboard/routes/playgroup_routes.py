@@ -261,6 +261,26 @@ class H19PlaygroupRoutesMixin:
             client.settimeout(None)
             # 头部为 ASCII/latin-1 面（http.server 已按 latin-1 解析），replace 兜底
             upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1", "replace"))
+            # 握手同段尾随早期帧收编（code-review item ff6d9cdbda87）：http.server
+            # 经带缓冲的 self.rfile 解析请求头，客户端随握手同一 TCP 段先发的
+            # WebSocket 帧（RFC 6455 允许不等 101 即发帧）可能滞留 rfile 缓冲区，
+            # 裸 _pump 只从 connection 读会丢弃这些字节致双向挂起。临时非阻塞
+            # peek 取残留（空缓冲返回 b'' 不阻塞），先写 upstream 再启动双向泵。
+            pending = b""
+            rfile = getattr(self, "rfile", None)
+            if rfile is not None and hasattr(rfile, "peek"):
+                try:
+                    client.setblocking(False)
+                    try:
+                        buffered = rfile.peek(65536)
+                    finally:
+                        client.settimeout(None)
+                    if buffered:
+                        pending = rfile.read(len(buffered))
+                except (OSError, ValueError):
+                    pending = b""
+            if pending:
+                upstream.sendall(pending)
         except OSError as exc:
             logger.debug("playgroup viewer WS 上游连接失败: %s", exc)
             self._error(404, "playgroup viewer upstream unavailable")

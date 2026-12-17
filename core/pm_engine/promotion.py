@@ -117,7 +117,23 @@ def promote_drafted(
         return {"ok": False, "reason": unsafe_reason}
 
     # 1. 检查 SPEC 是否存在且处于 drafted 状态
-    entry = state_machine.read_one(spec_name)
+    # STATE 读取异常收口（code-review item a3a66f93f233，对齐 task_reflow.
+    # reflow_spec 首读口径）：read_one 走 STATE.md 全量解析，OSError（磁盘
+    # IO 故障/权限）与 UnicodeDecodeError（编码损坏，ValueError 子类）均
+    # 直接抛出；engine.handle_event 无 except 兜底，异常会沿事件链上抛中断
+    # 当前件处理。收口为既有 {"ok": False, "reason": ...} 结构化失败。
+    try:
+        entry = state_machine.read_one(spec_name)
+    except (OSError, ValueError) as e:
+        logger.warning(
+            "pm_engine",
+            f"Promotion rejected '{spec_name}': "
+            f"入口状态读取失败（STATE.md IO 异常: {e}）",
+        )
+        return {
+            "ok": False,
+            "reason": f"spec '{spec_name}' 状态读取失败（STATE.md IO 异常: {e}）",
+        }
     if entry is None:
         return {"ok": False, "reason": f"spec '{spec_name}' not found in STATE.md"}
     # STATE 坏条目防御（code-review item 0cb888949edb，对齐本文件软化前复查
@@ -179,7 +195,24 @@ def promote_drafted(
         # 违规交由第 4 步写前复查 + error 直写统一收口。
         from core.state_machine import FROZEN_FIELD
 
-        soften_recheck = state_machine.read_one(spec_name) or {}
+        # 软化前复查读取异常收口（code-review item a3a66f93f233，对齐
+        # task_reflow.reflow_spec 口径）：不包进外层「软化编排异常」降级，
+        # 否则 IO/编码故障被吞成软化跳过且归因失真；返回结构化失败。
+        try:
+            soften_recheck = state_machine.read_one(spec_name) or {}
+        except (OSError, ValueError) as e:
+            logger.warning(
+                "pm_engine",
+                f"Promotion rejected '{spec_name}': "
+                f"软化前复查状态读取失败（STATE.md IO 异常: {e}）",
+            )
+            return {
+                "ok": False,
+                "reason": (
+                    f"spec '{spec_name}' 软化前复查状态读取失败"
+                    f"（STATE.md IO 异常: {e}）"
+                ),
+            }
         # STATE 坏条目防御（code-review item 8bddd0b8889d，对齐 family.py
         # 48e4948b4a9c / 805ef2576e49 范式）：read_one 返回非 dict 真值脏条目
         # （or {} 只兜 None）时 .get 抛 AttributeError——其在软化 try 块内会被
@@ -344,7 +377,23 @@ def promote_drafted(
         # 呈现），冻结现场保留待人工解冻后重新晋升。
         from core.state_machine import FROZEN_FIELD
 
-        recheck = state_machine.read_one(spec_name) or {}
+        # 写前复查读取异常收口（code-review item a3a66f93f233，对齐
+        # task_reflow.reflow_spec 口径）：此处 try 块之外，IO/编码故障原样
+        # 上抛会中断三条晋升通道的当前件处理；状态不可判即放弃本次 error
+        # 直写并返回 {"ok": False, "reason": ...} 结构化失败。
+        try:
+            recheck = state_machine.read_one(spec_name) or {}
+        except (OSError, ValueError) as e:
+            logger.warning(
+                "pm_engine",
+                f"Promotion lint error write abandoned '{spec_name}': "
+                f"写前复查状态读取失败（STATE.md IO 异常: {e}）——"
+                "放弃 error 直写，待 IO 恢复后周期重评",
+            )
+            return {"ok": False, "reason": (
+                f"spec '{spec_name}' 写前复查状态读取失败"
+                f"（STATE.md IO 异常: {e}）"
+            )}
         # STATE 坏条目防御（code-review item 8bddd0b8889d，对齐 family.py
         # 48e4948b4a9c / 805ef2576e49 范式）：read_one 返回非 dict 真值脏条目
         # （or {} 只兜 None）时 .get 抛 AttributeError——此处 try 块之外，异常

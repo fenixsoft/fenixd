@@ -986,9 +986,8 @@ class PromptBuilder:
             # 不得顺手给 admin 也加注入段。
 
         # 非交互契约段（fix-agent-noninteractive-contract D1）：统一收尾处
-        # 无条件注入——所有模板型 agent（implementer/verifier/fast-track/
-        # planner-plan/planner-judge/spec-review/administrator/dispute-judge）
-        # 自动继承，新增 agent 类型进白名单即生效。位置固定：agent_type 特异
+        # 无条件注入——所有模板型 agent（AGENT_PROMPT_FILES 白名单全部条目，
+        # 含 arbiter）自动继承，新增 agent 类型进白名单即生效。位置固定：agent_type 特异
         # 动态段与 administrator 段之后、项目级附加段之前（保护「项目级附加段
         # 位于 prompt 末尾」约定，不得插到 _project_extra_section 之后）。
         prompt += self._noninteractive_contract_section()
@@ -3212,77 +3211,84 @@ class PromptBuilder:
         except Exception:  # noqa: BLE001 — prompt 软约束 fail-open（与 _scenario_freeze_section 同族），缺段零注入
             return ""
 
-        lines = [
-            "",
-            "## 场景断言/操作必填字段（schema 单源，运行时渲染）",
-            "",
-        ]
-        if include_top_level_contract:
-            lines += [
-                "### test_scenarios.json 顶层交付契约（违反即整份拒收）",
+        try:
+            lines = [
                 "",
-                "test_scenarios.json 顶层必须是**纯 JSON 数组**，**不允许**用 "
-                '{"scenarios": […]} 之类 dict 包裹，读端对顶层非数组直接抛'
-                "「场景文件格式错误」整份拒收。",
-                '- 正例：`[{"id": "login-ok", "description": "…", '
-                '"steps": […], "assertions": […]}, …]`',
-                '- 反例（拒收）：`{"spec": "…", "scenarios": '
-                '[{"id": "login-ok", …}, …]}`',
-                "- 同目录 `scenarios.json`（场景持久化集）形状**相反**：其顶层是 "
-                'dict（读端要求含 "scenarios" 键）。两个文件形状不得互抄，写 '
-                "test_scenarios.json 时**不允许**参照 scenarios.json 的 dict 形态。",
+                "## 场景断言/操作必填字段（schema 单源，运行时渲染）",
                 "",
             ]
-        lines += [
-            "以下必填字段规则由 `core/verify_engine/scenarios.py` 的单源表"
-            "（ASSERTION_REQUIRED_FIELDS / ACTION_REQUIRED_FIELDS）运行时渲染，"
-            "与写端结构校验（validate_scenario_dicts）天然同源，缺必填字段的"
-            "断言/操作会被写端校验剔除并触发退回重排（2026-09-13 两批 100% 剔除"
-            "事故根因：生成侧只列类型名、未说明必填字段）。生成或修复场景时"
-            "**必须**按下列字段填写完整，**不允许**仅写断言/操作类型名。",
-            "",
-            "### cli 断言必填字段",
-            "",
-        ]
-        for atype in sorted(CLI_ASSERTIONS):
-            lines.append(self._render_schema_type_line(atype, ASSERTION_REQUIRED_FIELDS, "type"))
-        lines += ["", "### api 断言必填字段", ""]
-        for atype in sorted(API_ASSERTIONS):
-            lines.append(self._render_schema_type_line(atype, ASSERTION_REQUIRED_FIELDS, "type"))
-        lines += ["", "### 操作必填字段（cli/api）", ""]
-        for (kind, action), _specs in sorted(ACTION_REQUIRED_FIELDS.items()):
-            lines.append(
-                self._render_schema_type_line(action, {action: _specs}, "action", kind=kind)
+            if include_top_level_contract:
+                lines += [
+                    "### test_scenarios.json 顶层交付契约（违反即整份拒收）",
+                    "",
+                    "test_scenarios.json 顶层必须是**纯 JSON 数组**，**不允许**用 "
+                    '{"scenarios": […]} 之类 dict 包裹，读端对顶层非数组直接抛'
+                    "「场景文件格式错误」整份拒收。",
+                    '- 正例：`[{"id": "login-ok", "description": "…", '
+                    '"steps": […], "assertions": […]}, …]`',
+                    '- 反例（拒收）：`{"spec": "…", "scenarios": '
+                    '[{"id": "login-ok", …}, …]}`',
+                    "- 同目录 `scenarios.json`（场景持久化集）形状**相反**：其顶层是 "
+                    'dict（读端要求含 "scenarios" 键）。两个文件形状不得互抄，写 '
+                    "test_scenarios.json 时**不允许**参照 scenarios.json 的 dict 形态。",
+                    "",
+                ]
+            lines += [
+                "以下必填字段规则由 `core/verify_engine/scenarios.py` 的单源表"
+                "（ASSERTION_REQUIRED_FIELDS / ACTION_REQUIRED_FIELDS）运行时渲染，"
+                "与写端结构校验（validate_scenario_dicts）天然同源，缺必填字段的"
+                "断言/操作会被写端校验剔除并触发退回重排（2026-09-13 两批 100% 剔除"
+                "事故根因：生成侧只列类型名、未说明必填字段）。生成或修复场景时"
+                "**必须**按下列字段填写完整，**不允许**仅写断言/操作类型名。",
+                "",
+                "### cli 断言必填字段",
+                "",
+            ]
+            for atype in sorted(CLI_ASSERTIONS):
+                lines.append(self._render_schema_type_line(atype, ASSERTION_REQUIRED_FIELDS, "type"))
+            lines += ["", "### api 断言必填字段", ""]
+            for atype in sorted(API_ASSERTIONS):
+                lines.append(self._render_schema_type_line(atype, ASSERTION_REQUIRED_FIELDS, "type"))
+            lines += ["", "### 操作必填字段（cli/api）", ""]
+            for (kind, action), _specs in sorted(ACTION_REQUIRED_FIELDS.items()):
+                lines.append(
+                    self._render_schema_type_line(action, {action: _specs}, "action", kind=kind)
+                )
+            lines += [
+                "",
+                "### 场景顶层可选字段 resource_group（资源组互斥）"
+                "",
+                "",
+                "权威源：`core/verify_engine/scenarios.py` 的 TestScenario.resource_group"
+                "（字段语义与写端归一口径均以此为准，**不允许**自造同义字段名）。",
+                "- 语义：并行执行时**同 resource_group 场景在飞互斥**，组内已有场景在飞"
+                "时，同组其余场景自动顺延到下一批执行（等待不计入场景超时）。缺省空串 = "
+                "不受限，未标记场景调度行为不变。",
+                "- 词表：任意非空字符串组名（建议 kebab-case，如 `heavy-build`、"
+                "`emulator`）。仅接受字符串形态；dict/bool/数字/null 会被写端归一为"
+                "空串（视为未标记），不会报错打回。",
+                "- 何时标记：重型场景**标记同一组**以互斥，交叉构建、模拟器、全量 "
+                "ctest、长视频编码等高负载场景同批并行会互相挤占资源（2026-10-05 "
+                "potplayer-base 交叉构建与 cfc 模拟器同批高负载下默认档 mp4 瞬时缺 "
+                "moov atom 被误判失败）。样例："
+                '`{"id": "win-cross-build", "resource_group": "heavy-build", ...}`。',
+                "",
+                "### flaky/env 豁免须附同窗并行上下文",
+                "",
+                "把失败场景归类 flaky/env（豁免）时，豁免理由**必须**附**同窗并行场景"
+                "清单**（同批执行的场景 id）与**有效并行度**。引擎已在每个场景结果附 "
+                "`parallel_context`（batch/peers/observed_parallel），豁免 evidence "
+                "直接引用该字段即可；验证报告对缺该上下文的豁免条目自动落"
+                "「证据不全」标记（缺证据时复核归因无法排除高负载互扰）。",
+            ]
+            lines.append("")
+            return "\n".join(lines)
+        except Exception as exc:  # noqa: BLE001 — prompt 软约束 fail-open（与 _scenario_freeze_section 同族）：单源表结构漂移回空串零注入，不阻断 prompt 构建/派发
+            _logger.warning(
+                "scenario schema section render failed, fail-open with empty section: %s",
+                exc,
             )
-        lines += [
-            "",
-            "### 场景顶层可选字段 resource_group（资源组互斥）"
-            "",
-            "",
-            "权威源：`core/verify_engine/scenarios.py` 的 TestScenario.resource_group"
-            "（字段语义与写端归一口径均以此为准，**不允许**自造同义字段名）。",
-            "- 语义：并行执行时**同 resource_group 场景在飞互斥**，组内已有场景在飞"
-            "时，同组其余场景自动顺延到下一批执行（等待不计入场景超时）。缺省空串 = "
-            "不受限，未标记场景调度行为不变。",
-            "- 词表：任意非空字符串组名（建议 kebab-case，如 `heavy-build`、"
-            "`emulator`）。仅接受字符串形态；dict/bool/数字/null 会被写端归一为"
-            "空串（视为未标记），不会报错打回。",
-            "- 何时标记：重型场景**标记同一组**以互斥，交叉构建、模拟器、全量 "
-            "ctest、长视频编码等高负载场景同批并行会互相挤占资源（2026-10-05 "
-            "potplayer-base 交叉构建与 cfc 模拟器同批高负载下默认档 mp4 瞬时缺 "
-            "moov atom 被误判失败）。样例："
-            '`{"id": "win-cross-build", "resource_group": "heavy-build", ...}`。',
-            "",
-            "### flaky/env 豁免须附同窗并行上下文",
-            "",
-            "把失败场景归类 flaky/env（豁免）时，豁免理由**必须**附**同窗并行场景"
-            "清单**（同批执行的场景 id）与**有效并行度**。引擎已在每个场景结果附 "
-            "`parallel_context`（batch/peers/observed_parallel），豁免 evidence "
-            "直接引用该字段即可；验证报告对缺该上下文的豁免条目自动落"
-            "「证据不全」标记（缺证据时复核归因无法排除高负载互扰）。",
-        ]
-        lines.append("")
-        return "\n".join(lines)
+            return ""
 
     def _render_schema_type_line(
         self, name: str, table: dict, type_key: str, kind: str = ""

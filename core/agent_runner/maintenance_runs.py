@@ -2211,11 +2211,13 @@ def _log_lane_run_metrics(
     路径），离群初筛把它们整体折进 unknown 混合组、成本维度 0 样本失明
     （turns 2114 / cost 85.68 美元的全仓扫描从未被成本维度看见）。本 helper
     在车道 run 真正终态（_run_agent 返回/抛出后）的收尾点统一补写：字段与
-    runner._log_run_metrics 同源（含 agent_type/cost_usd），落盘失败由其内部
-    吞掉不阻断收尾。组装期早退（run 未派发、_run_agent 从未进入）不落本行
-    ——零 turns/零时长行只污染指标索引，对初筛零贡献。打桩 runner 缺该方法
-    时静默跳过（车道单测免随行打桩，与 getattr(runner, "logger", None) 同
-    防御口径）。
+    runner._log_run_metrics 同源（含 agent_type/cost_usd），bundled 实现落盘
+    失败由其内部吞掉；替身/第三方 runner 的该方法抛错也由本 helper 以
+    WARNING 降级吞掉不阻断收尾（与 run_impl_ocr 调用点「指标行不阻断收尾」
+    同口径），六处直调车道收尾段无需逐点包裹。组装期早退（run 未派发、
+    _run_agent 从未进入）不落本行——零 turns/零时长行只污染指标索引，对
+    初筛零贡献。打桩 runner 缺该方法时静默跳过（车道单测免随行打桩，与
+    getattr(runner, "logger", None) 同防御口径）。
 
     ``toolface``（evo-review-empty-product-redispatch 6.1）：可选工具面留痕
     （TOOLFACE-MISSING 分类等），原样转发给 _log_run_metrics 与 spawn 预检
@@ -2252,6 +2254,23 @@ def _log_lane_run_metrics(
             toolface=toolface,
             latency=latency,
         )
+    except Exception as e:  # noqa: BLE001 — 指标行不阻断收尾（run_impl_ocr 同口径）
+        # code-review item 704d23e25fdd：bundled _log_run_metrics 内部吞掉落盘
+        # 失败只是本 helper 的前提而非保证——替身/第三方 runner 的该方法抛错
+        # 时原实现从 finally 前穿透进各直调车道收尾段，AdminDisposition/
+        # SelfReviewResult/CodeReviewResult 信封不返回、code-review 的
+        # ratelimit/stall 重派意图丢失。对齐 run_impl_ocr 调用点「指标行落盘
+        # 失败只 WARNING 不顶替终态收尾」防御口径在本 helper 内部收口。
+        _metrics_logger = getattr(runner, "logger", None)
+        if _metrics_logger is not None:
+            try:
+                _metrics_logger.warning(
+                    "agent_runner",
+                    f"车道收尾指标行落盘失败（run {run_id}）: "
+                    f"{type(e).__name__}: {e}",
+                )
+            except Exception:  # noqa: BLE001 — 留痕失败不影响收尾
+                pass
     finally:
         # code-review item f60e64e6c6c7：getattr 缺省值仅在属性缺失时生效——
         # 打桩 runner 把 _run_harness 设为 None（或属性存在但非 dict）时
@@ -2266,9 +2285,19 @@ def _log_lane_run_metrics(
             # _normalize_run_id 归一写入（base 键），pop 键须同款归一——调用方
             # 注入带 -a<n>/-r<n> 后缀 id 时原样 pop 摘不到（长驻 daemon 下登记
             # 无界增长）。getattr 回退形态对齐 run_code_review 工具面登记取值
-            # 点，替身 runner 无该方法时不炸。
-            _harness_key = getattr(runner, "_normalize_run_id",
-                                   lambda r: r)(run_id)
+            # 点，替身 runner 无该方法时不炸。code-review item 704d23e25fdd：
+            # getattr 缺省仅覆盖属性缺失形态——属性存在但非 callable（打桩为
+            # 哨兵值等）或调用抛错/签名不匹配时仍会从 finally 穿透顶替收尾，
+            # 取值后判 callable 再调用、异常回落恒等 run_id（与 run_code_review
+            # 硬门分支 _normalize_run_id 取值防御同口径），摘除退化为原样 pop
+            # 的 no-op 而非中断收尾。
+            _normalize = getattr(runner, "_normalize_run_id", None)
+            _harness_key = run_id
+            if callable(_normalize):
+                try:
+                    _harness_key = _normalize(run_id)
+                except Exception:  # noqa: BLE001 — 键回落恒等，摘除退化 no-op
+                    _harness_key = run_id
             harness.pop(_harness_key, None)
 
 
@@ -3500,6 +3529,12 @@ CODE_REVIEW_COVERAGE_GAP_THRESHOLD = 0.02
 # attempts，达到本上限即清锚并升级告警，停止自动续审。写入侧收口，消费侧
 # 零改动——锚被清除后 core.admin_monitor 的锚续审扫描自然空转，下一个常规
 # 周期由每日调度兜底。error/restart 锚不带 attempts、不设上限。
+# 计数口径（code-review item cac9cd942045）：attempts 从 0 起计，语义为
+# 「已执行的续审轮数」——非重派初轮 run 只是观察到缺口、不是续审，首写
+# 锚 attempts=0；此后每个续审 run 收尾仍超阈值时 +1。MAX_RESUME=2 即
+# 至多 2 轮自动续审，升级告警文案「连续 {attempts} 轮续审未收敛」与实际
+# 执行轮数一致（此前首写 1 把初轮计入，首次续审即触顶、告警宣称轮数
+# 比事实多一）。
 CODE_REVIEW_COVERAGE_GAP_MAX_RESUME = 2
 # 覆盖缺口告警的 signal_type（同项目同类型未处置去重，避免同一缺口逐轮刷
 # 信号）；续审未收敛的升级告警另用独立类型，便于 Dashboard 分档呈现。
@@ -3656,7 +3691,9 @@ def _maintain_coverage_gap_anchor(
 ) -> None:
     """coverage_gap 锚写入 / 重派递增 / 达上限清锚（design 1.c/1.d/1.f）。
 
-    - 非重派 run：新写锚 ``{run_id, reason: coverage_gap, attempts: 1, at, gap}``；
+    - 非重派 run：新写锚 ``{run_id, reason: coverage_gap, attempts: 0, at,
+      gap}``（code-review item cac9cd942045 计数口径：初轮 run 观察到缺口
+      但不是续审，attempts 从 0 起计＝已执行续审轮数）；
     - 重派 run：**MUST NOT 改指锚**（链根不变量）；仅当锚 ``run_id`` 等于
       ``redispatch_of`` 且 ``reason == coverage_gap`` 时在原锚上递增 attempts；
       达 ``CODE_REVIEW_COVERAGE_GAP_MAX_RESUME`` 时清锚并升级告警；
@@ -3677,7 +3714,10 @@ def _maintain_coverage_gap_anchor(
                 {
                     "run_id": run_id,
                     "reason": "coverage_gap",
-                    "attempts": 1,
+                    # code-review item cac9cd942045：初轮 run 不是续审，
+                    # attempts 从 0 起计（＝已执行续审轮数），MAX_RESUME
+                    # 「最大续审轮次」名实一致、告警文案与事实对齐。
+                    "attempts": 0,
                     "at": datetime.now(timezone.utc).isoformat(),
                     "gap": gap,
                 },
@@ -3692,9 +3732,11 @@ def _maintain_coverage_gap_anchor(
             # 同 run id 判定），也不得改指锚（链根不变量）。
             return
         try:
-            attempts = int(anchor.get("attempts", 1))
+            # 缺省/坏值兜底对齐首写口径 0（进入本分支的锚由首写保证带
+            # attempts，防御默认仅对历史残锚/损坏锚生效）。
+            attempts = int(anchor.get("attempts", 0))
         except (TypeError, ValueError):
-            attempts = 1
+            attempts = 0
         attempts += 1
         if attempts >= CODE_REVIEW_COVERAGE_GAP_MAX_RESUME:
             clear_pending_writeoff(root)

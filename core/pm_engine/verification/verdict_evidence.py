@@ -1760,7 +1760,20 @@ def _record_verdict_adoption(pipeline, spec_name: str, status: str, report=None)
         failed_ids = verdict_failed_ids(report, run_result)
     record_verdict_round(pipeline._context.project_root, spec_name, status, failed_ids)
     # STATE.md 增量时间线：本次 token 增量（累计 - 上次基线）
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    # 入口 STATE 读取对齐同包 _safe_read_entry 范式（code-review item
+    # f5fa867ff2ea）：read_one 裸调的瞬态 IO/权限异常会沿采纳尾段上抛，令
+    # transition 已生效后的 _clear_fail_history/on_spec_verified 等收尾被
+    # 跳过并被引擎外层守卫放大为整轮处置异常。读失败按空条目降级（baseline
+    # 记账按全额、清零写点照常尝试）并 WARNING 留痕。
+    try:
+        entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不中断采纳收尾链
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"'{spec_name}' 裁决采纳入口 STATE 读取失败（按空条目降级，baseline "
+            f"按全额记账、清零写点照常尝试）: {type(e).__name__}: {e}",
+        )
+        entry = {}
     prev_raw = entry.get("_judge_token_baseline")
     try:
         prev = json.loads(prev_raw) if prev_raw else None

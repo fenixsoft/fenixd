@@ -336,6 +336,29 @@ def _corrupt_freeze_options(
     )
 
 
+def _safe_read_entry(pipeline, spec_name: str, where: str) -> dict:
+    """容错读取 STATE 条目（本模块 D6 复核读点统一降级，code-review item
+    e4fedafff17a）。
+
+    比照 legacy._safe_read_entry（code-review item 580f0d3c2d31）/
+    judge_gate._safe_read_entry（fe8239b65464）同款防御口径：read_one 经
+    read_all 直读 STATE.md，磁盘 IO/权限异常会直接穿出——pipeline 入口判据
+    （_check_entry_status）与 D6 复核读点裸调会在验证轮主路径被 IO 抖动上抛
+    中断，被 engine 外层守卫放大为整轮失败 + legacy 降级。读失败按空条目降级
+    继续（status 缺省 ''≠'testing' → 按丢弃/保守处置，方向保守），仅 WARNING
+    留排查线索（``where`` 标注读点）。
+    """
+    try:
+        return pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不中断验证轮
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"验证车道读 STATE 失败（按空条目降级，不中断 D6 状态复核）"
+            f"'{spec_name}' ({where}): {type(e).__name__}: {e}",
+        )
+        return {}
+
+
 # ── 场景修订 re-entry（evo-fix-env-exemption-gate-conflict-… 2.2）────────
 # 定义于 pipeline 门面（消费 pipeline._context 的 enqueue/state_machine/logger，
 # 与其余 lifecycle 助手同范式），经下方绑定 dict 挂为 pipeline 方法供
@@ -353,7 +376,7 @@ def _scenario_revision_reentry(pipeline, spec_name: str) -> bool:
     Returns: True=已接管（调用方 MUST NOT 再停车/落 verdict）；False=无待
     重验修订（调用方按既有路径继续）。
     """
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, "scenario-revision-reentry 待重验旗标读取")
     # 布尔字面量口径复用单源 judge_gate._state_flag_true（code-review
     # item ace41e622f21：本地 ("true", "1", "yes") 第二清单与单源
     # ("true", "1") 集合不一致且 "yes" 为死分支——写侧只落布尔
@@ -1080,8 +1103,13 @@ class VerificationPipeline:
         返回 True 表示 spec 处于 testing，可继续本流水线；False 表示结果应丢弃
         （DEBUG 注明当前状态，不执行任何迁移/回退/派发）。覆盖 stale-result 防护
         拨回 implemented、并发双路径中先到者已推进、以及一切状态漂移变体。
+
+        读侧经 _safe_read_entry 降级（code-review item e4fedafff17a，对齐
+        legacy 车道 _discard_if_not_testing 的 580f0d3c2d31 同款）：STATE 读
+        失败按空条目降级，status 缺省 ''≠testing → 保守丢弃本轮（WARNING
+        留痕），不让 IO 抖动沿入口炸穿整轮。
         """
-        _entry_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        _entry_status = _safe_read_entry(self, spec_name, "入口状态判据").get("status", "")
         if _entry_status != "testing":
             self._context.logger.debug(
                 "pm_engine",
@@ -1369,12 +1397,33 @@ class VerificationPipeline:
                     f"'{_apply_status}'）'{spec_name}' — 丢弃，不写 error",
                 )
                 return
-            self._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "error": f"裁决重试 judge 派发失败（非证据不合规）：{dispatch_error}",
-                },
-            )
+            # error 写点局部容错（code-review item 1f149d3178e1，对齐同函数
+            # blocked 分支写点惯例 cb332a6c2a9c/ccd3ffdf1a59）：本写点仅留痕
+            # 不改 status、spec 保持 testing，磁盘满/权限等 IO 异常若上抛会沿
+            # 采纳处置链穿出、被引擎守卫放大为整轮回滚——包 try 降级 WARNING
+            # 如实留痕「error 未落盘」；返回 False（条目缺失/原子写失败）同样
+            # 补对账日志。
+            try:
+                _error_persisted = self._context.state_machine.update_spec(
+                    spec_name,
+                    {
+                        "error": f"裁决重试 judge 派发失败（非证据不合规）：{dispatch_error}",
+                    },
+                )
+            except Exception as e:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"error 留痕未落盘（写盘异常，非阻塞，spec 保持 testing）"
+                    f"'{spec_name}': {type(e).__name__}: {e}",
+                )
+            else:
+                if not _error_persisted:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"error 落盘失败：update_spec 返回 False（条目缺失/"
+                        f"原子写失败）'{spec_name}' — 状态未变更（保持 testing），"
+                        f"error 未落盘",
+                    )
             return
         if cause == "dispatch_exception":
             # ── 异常早退（design D1 / D7）──
@@ -1397,15 +1446,34 @@ class VerificationPipeline:
                     f"'{_apply_status}'）'{spec_name}' — 丢弃，不写 error",
                 )
                 return
-            self._context.state_machine.update_spec(
-                spec_name,
-                {
-                    "error": (
-                        f"裁决重试 judge 异常（非证据不合规，未复检旧产物）："
-                        f"{dispatch_error}"
-                    ),
-                },
-            )
+            # error 写点局部容错（code-review item 1f149d3178e1，与上方
+            # dispatch_failed 分支同款）：磁盘满/权限等 IO 异常不得沿采纳处置
+            # 链上抛回滚整轮——降级 WARNING 如实留痕「error 未落盘」；返回
+            # False（条目缺失/原子写失败）同样补对账日志。
+            try:
+                _error_persisted = self._context.state_machine.update_spec(
+                    spec_name,
+                    {
+                        "error": (
+                            f"裁决重试 judge 异常（非证据不合规，未复检旧产物）："
+                            f"{dispatch_error}"
+                        ),
+                    },
+                )
+            except Exception as e:
+                self._context.logger.warning(
+                    "pm_engine",
+                    f"error 留痕未落盘（写盘异常，非阻塞，spec 保持 testing）"
+                    f"'{spec_name}': {type(e).__name__}: {e}",
+                )
+            else:
+                if not _error_persisted:
+                    self._context.logger.warning(
+                        "pm_engine",
+                        f"error 落盘失败：update_spec 返回 False（条目缺失/"
+                        f"原子写失败）'{spec_name}' — 状态未变更（保持 testing），"
+                        f"error 未落盘",
+                    )
             return
         if cause == "report_missing":
             # ── 重试成功但产物不可读（design D1）──
@@ -4532,7 +4600,12 @@ class VerificationPipeline:
         # 已被重置（stale-result 防护拨回 implemented / 并发新 attempt 已接管），
         # 结果按 DEBUG 静默丢弃——不走失败迁移、不触发 fallback 重派整轮 verifier
         # （02:13 事故：implemented→verified 被拒后回退转 testing 重派）。
-        _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        # 读侧经 _safe_read_entry 降级（code-review item e4fedafff17a）：STATE
+        # 读失败按空条目降级 → status ''≠testing → 同口径 DEBUG 丢弃本轮结果，
+        # 不让 IO 抖动上抛回滚整轮。
+        _apply_status = _safe_read_entry(
+            self, spec_name, "judge run 完成时刻 D6 二次状态核对"
+        ).get("status", "")
         if _apply_status != "testing":
             self._context.logger.debug(
                 "pm_engine",
