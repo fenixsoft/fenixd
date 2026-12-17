@@ -242,22 +242,44 @@ def set_title(root: Path, name: str, title: str) -> int:
     if new_raw == raw:
         return 0  # 内容已一致（幂等命中），无需写盘
 
-    # 原子替换：临时文件写好后 os.replace，失败不留半截文件。
-    dir_fd = os.open(str(path.parent), os.O_RDONLY)
+    # 写前校验（对齐 scripts/add_project_description_en.py 的做法：先解析后
+    # 落盘）：新文本必须可解析、title_en 取值正确、除 title_en 外顶层内容与
+    # 原文件等价——`title:` 行嵌套缩进等结构错乱在落盘前拦截，不留损坏文件。
     try:
-        fd, tmp_name = tempfile.mkstemp(prefix=".backfill-title-en-", dir=str(path.parent))
+        check = yaml.safe_load(new_raw)
+    except yaml.YAMLError as e:
+        print(f"错误：插入后 YAML 不可解析（未写入，{path}）：{e}", file=sys.stderr)
+        return 1
+    try:
+        old_data = yaml.safe_load(raw)
+    except yaml.YAMLError:
+        old_data = None  # 原文件本就不可解析：仅要求新文本可解析且 title_en 正确
+    if not isinstance(check, dict) or _title_value(check, "title_en") != title:
+        print(f"错误：插入后 title_en 取值校验不一致（未写入，{path}）", file=sys.stderr)
+        return 1
+    if isinstance(old_data, dict):
+        stripped_old = {k: v for k, v in old_data.items() if k != "title_en"}
+        stripped_new = {k: v for k, v in check.items() if k != "title_en"}
+        if stripped_old != stripped_new:
+            print(f"错误：插入后除 title_en 外的内容发生变化（未写入，{path}）", file=sys.stderr)
+            return 1
+
+    # 原子替换：临时文件写入后 flush + fsync 落盘再 os.replace，进程崩溃或
+    # 掉电都不留半截/空文件（同 gen_llms_txt.py 的原子写纪律；本脚本独立运行
+    # 不 import core，故行内实现而非复用 core.fs_utils.atomic_write_text）。
+    fd, tmp_name = tempfile.mkstemp(prefix=".backfill-title-en-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(new_raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
         try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-                f.write(new_raw)
-            os.replace(tmp_name, path)
-        except BaseException:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
-            raise
-    finally:
-        os.close(dir_fd)
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
     # 写后校验：整文件重新解析，两键取值必须正确，否则报错退出非 0。
     data = _load_spec(path)
