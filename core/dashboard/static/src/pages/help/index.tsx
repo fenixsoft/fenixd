@@ -428,20 +428,23 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
   if (markup && !failed) {
     return (
       <>
-        <span
-          className="fenix-diagram-wrap"
-          role="button"
-          tabIndex={0}
-          aria-label={alt}
-          onClick={() => setFullOpen(true)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setFullOpen(true);
-            }
-          }}
-          dangerouslySetInnerHTML={{ __html: markup }}
-        />
+        <figure className="help-figure">
+          <span
+            className="fenix-diagram-wrap"
+            role="button"
+            tabIndex={0}
+            aria-label={alt}
+            onClick={() => setFullOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setFullOpen(true);
+              }
+            }}
+            dangerouslySetInnerHTML={{ __html: markup }}
+          />
+          <figcaption className="help-figure-caption">{svgTitle || alt}</figcaption>
+        </figure>
         <Modal
           open={fullOpen}
           title={svgTitle}
@@ -462,12 +465,16 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
     );
   }
   return (
-    <Image
-      className="help-figure"
-      src={endpoint}
-      alt={alt}
-      {...(imgProps as Record<string, never>)}
-    />
+    <figure className="help-figure">
+      <Image
+        className="help-figure-img"
+        src={endpoint}
+        alt={alt}
+        preview={{ mask: null }}
+        {...(imgProps as Record<string, never>)}
+      />
+      {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+    </figure>
   );
 }
 
@@ -592,7 +599,12 @@ function buildHelpComponents(
       // 截图（PNG 等）：antd Image 自带预览——点击弹出可缩放/旋转的完整比例视图；显示宽度经
       // help.css .help-figure 限制在内容宽度 80% 并居中（2026-12-17 用户指令）
       if (/^https?:\/\//i.test(src)) {
-        return <Image className="help-figure" src={src} alt={alt ?? ''} />;
+        return (
+          <figure className="help-figure">
+            <Image className="help-figure-img" src={src} alt={alt ?? ''} preview={{ mask: null }} />
+            {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+          </figure>
+        );
       }
       // 语义 SVG 门面图（diagrams/*.svg）：内联渲染以吃页面 CSS 词表；失败回退 <img>
       const diagram = resolveDiagramSrc(src, posixDirname(currentDoc));
@@ -607,11 +619,15 @@ function buildHelpComponents(
       }
       const resolved = resolveFromDoc(currentDoc, src);
       return (
-        <Image
-          className="help-figure"
-          src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolved)}`}
-          alt={alt ?? ''}
-        />
+        <figure className="help-figure">
+          <Image
+            className="help-figure-img"
+            src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolved)}`}
+            alt={alt ?? ''}
+            preview={{ mask: null }}
+          />
+          {alt ? <figcaption className="help-figure-caption">{alt}</figcaption> : null}
+        </figure>
       );
     },
   };

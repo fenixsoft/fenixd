@@ -75,25 +75,33 @@
    DESIGN.md 字号阶（14 / 12 / 11），零 animation / transition（静态渲染红线）。
    强调色（主色）只出现在 .fd-node.hot 与 .fd-edge.entry；蓝只给链接。 */
 /* ── 图片统一显示规则（2026-12-17 用户指令）：截图与 SVG 门面图显示宽度 ≤ 文档内容宽度 80%、
-   居中、cursor 提示可点；点击查看完整比例——截图走 antd Image 预览（可缩放），
-   SVG 门面图走弹窗 100% 宽度重放（原始 .svg 无颜色，不能直接打开）。零动画（静态红线）。 */
+   居中、cursor 提示可点；点击查看完整比例——截图走 antd Image 预览（可缩放，已关 hover 遮罩），
+   SVG 门面图走弹窗 100% 宽度重放（原始 .svg 无颜色，不能直接打开）。每张图下方一行居中图注
+   （12px 三级文字，截图取 alt、SVG 取其 <title>）。零动画（静态红线）。 */
 .help-figure {
   display: block;
   max-width: 80%;
   margin: 16px auto;
-  cursor: zoom-in;
 }
 
-.help-figure.ant-image .ant-image-img {
+.help-figure .ant-image,
+.help-figure .ant-image-img {
   display: block;
   max-width: 100%;
   height: auto;
+  cursor: zoom-in;
+}
+
+.help-figure-caption {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ant-color-text-tertiary);
 }
 
 .fenix-diagram-wrap {
   display: block;
-  max-width: 80%;
-  margin: 16px auto;
   cursor: zoom-in;
 }
 
