@@ -208,8 +208,14 @@ export default function AdminInvokeModal({ project, spec, open, onClose }: Admin
         const d = await getAdminActivities(project, spec);
         const latest = (d.activities || [])[0];
         const rid = latest?.admin_run_id;
-        const createdMs = latest?.created ? new Date(latest.created).getTime() : 0;
-        if (rid && (acceptAnyRunRef.current || createdMs >= invokeTimeRef.current - 1000)) {
+        const createdMs = latest?.created ? new Date(latest.created).getTime() : NaN;
+        // created 缺失或不可解析时锚点比较失效——NaN 与锚点比较恒 false，本次 run
+        // 只能空转到定位超时（code-review item a4d95fb3ed1f）：此时按 acceptAny
+        // 同口径降级放行最新记录，与 handleSend 侧 created NaN 回退守卫对齐
+        if (
+          rid &&
+          (acceptAnyRunRef.current || Number.isNaN(createdMs) || createdMs >= invokeTimeRef.current - 1000)
+        ) {
           if (!stopped) {
             setRunId(rid);
             setQueued(false);
