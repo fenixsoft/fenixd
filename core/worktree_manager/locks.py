@@ -217,19 +217,33 @@ class G3LockMixin:
     def _release_spec_locks_core(
         self, spec_name: str, not_after: float | None = None,
         lock_key: str | None = None, family_verifier: str | None = None,
+        exclude_repair: bool = False,
     ) -> list:
         """spec 摘锁单一底层实现（code-review item 53b7d6a78045）。
 
         locks._release_spec_locks（lock_key 精确摘除 / spec 前缀全摘 + not_after）
         与 legacy_registry._release_spec_locks_of（spec 前缀 + not_after + family
         过滤）原各有一套并行实现，核心判定高度重叠、口径调整须同改两处且已出现
-        能力分叉——收敛为此单源，后续调整摘锁纪律只改此处。三个可选维度的组合
+        能力分叉——收敛为此单源，后续调整摘锁纪律只改此处。四个可选维度的组合
         语义：lock_key 传入时精确匹配该键（spec_name 不参与匹配），否则按
         ``<spec>:`` 前缀匹配；family_verifier 按 "verifier"/"non-verifier" 二族
         过滤锁键的 agent_type 后缀（code-review item 7fabab461c02 由 family 改名
         防混用：本参数取二族口径，与 _lock_young 的 family_prefix——
         _lock_family_prefix 前缀口径 verify/impl/repair——不同域，互传实参会造成
-        过滤恒空或全量放行且静态检查无法发现）；not_after 仅摘 _lock_since
+        过滤恒空或全量放行且静态检查无法发现）；exclude_repair 为 True 时额外
+        排除 ``<spec>:repair`` 键（code-review item 2aef38a138ae）——"non-verifier"
+        二族过滤按后缀 != "verifier" 判定，同 spec 在飞 repair 车道由
+        repair_lane._claim_repair_site 认领登记的 ``{spec}:repair`` 键（后缀
+        "repair"）同被命中：not_after 入口守卫只挡晚于收尾入口登记的新锁，
+        挡不住先于收尾已认领的 repair 键，晚到 cleanup（defer 重试收尾等）与
+        在飞 repair 车道并发时 repair worker 失去锁保护、重开同 spec 双派发
+        窗口。repair 键的合法释放方是 repair_lane 直摘点（Thread 启动失败回滚
+        / worker finally，均走 release_spec_lock 精确键，c0bb09091415），按 spec
+        前缀全摘从来不是其释放路径，排除不产生摘锁泄漏。排除比较与
+        family_verifier 同在 agent_type 后缀域（k.partition(":")[2]），不引入
+        _lock_family_prefix 前缀口径（7fabab461c02 防混用口径不变）；缺省
+        False 行为逐字不变（既有调用方零改动），后续 legacy_registry 同根因
+        调用点可直接复用；not_after 仅摘 _lock_since
         不晚于该时刻的锁（None 不设限）。锁龄缺失（键在 _spec_locks 而无
         _lock_since 记录）按
         无法证明陈旧保守跳过摘除（code-review item 98ad40e18a38，与
@@ -273,6 +287,14 @@ class G3LockMixin:
                         if family_verifier == "verifier"
                         else (k.partition(":")[2] != "verifier")
                     )
+                )
+                # repair 键排除维（code-review item 2aef38a138ae）：与
+                # family_verifier 同在 agent_type 后缀域，不引入
+                # _lock_family_prefix 前缀口径；缺省 False 恒 True，行为不变。
+                and (
+                    (k.partition(":")[2] != "repair")
+                    if exclude_repair
+                    else True
                 )
             ]
             for k in to_remove:

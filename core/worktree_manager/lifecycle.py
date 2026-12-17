@@ -1375,12 +1375,24 @@ class G1LifecycleMixin:
             else:
                 wt_is_verifier = _shape
             wt_own_lock = wt_path.name.startswith(("impl-", "verify-"))
+            # repair 键排除（code-review item 2aef38a138ae）："non-verifier"
+            # 二族过滤按后缀 != "verifier" 判定，repair_lane._claim_repair_site
+            # 认领登记的 ``{spec}:repair`` 键同被命中——not_after 入口守卫只
+            # 挡晚于 cleanup_entry_ts 登记的新锁，挡不住先于收尾已认领的
+            # repair 键；晚到 cleanup（defer 重试收尾等）与在飞 repair 车道
+            # 并发时，repair worker 被摘掉互斥锁、重开同 spec 双派发窗口。
+            # repair 键的合法释放方是 repair_lane 直摘点（Thread 启动失败
+            # 回滚 / worker finally，release_spec_lock 精确键，c0bb09091415），
+            # 本 finally 从不持有 repair 键（wt_own_lock 只认 impl-/verify-
+            # 载体形状），排除零泄漏。verifier 形状臂（只摘 :verifier）传
+            # exclude_repair 为 no-op，统一传以防形状判定漂移。
             to_remove = (
                 self._release_spec_locks_core(
                     wt_spec, not_after=cleanup_entry_ts,
                     family_verifier=(
                         "verifier" if wt_is_verifier else "non-verifier"
                     ),
+                    exclude_repair=True,
                 )
                 if wt_spec is not None and wt_own_lock
                 else []
