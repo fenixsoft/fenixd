@@ -2474,7 +2474,18 @@ def _serving_port_for_spec(pipeline, spec_name: str):
 
 def _current_verify_round(pipeline, spec_name: str) -> int:
     """推导本轮验证轮次：``_verify_fail_rounds + 1``（首轮=1）。"""
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    # code-review bece95ed0c7a：对齐同包 _safe_read_entry 口径——冻结必经读点
+    # 裸调 read_one 会在 STATE 瞬态 IO/解析异常时上抛被外层守卫放大为整轮
+    # 验证回滚；读失败按空条目降级（轮次回退 1）并 WARNING 留痕。
+    try:
+        entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不炸穿冻结与验证主链
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"serving 车道读 STATE 失败（按空条目降级，轮次回退 1）'{spec_name}' "
+            f"(_current_verify_round 冻结轮次读取): {type(e).__name__}: {e}",
+        )
+        entry = {}
     try:
         fail_rounds = int(entry.get("_verify_fail_rounds", 0) or 0)
     except (TypeError, ValueError):

@@ -153,7 +153,13 @@ class PipelineContext:
         if source is None:
             return ()
         if callable(source):
-            return tuple(source())
+            resolved = source()
+            if resolved is None:
+                return ()
+            try:
+                return tuple(resolved)
+            except TypeError:
+                return ()
         return tuple(source)
 
     # ── add-verify-lane-throughput 1.3：并行出题车道控制（SimpleNamespace，

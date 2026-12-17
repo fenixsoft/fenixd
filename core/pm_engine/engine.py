@@ -684,6 +684,33 @@ class PMEngine:
         finally:
             self._handling_events.discard(event_key)
 
+    def _read_spec_entry_guarded(
+        self, spec_name: str, context: str
+    ) -> tuple[bool, Optional[dict]]:
+        """事件链 STATE 条目读取守卫（code-review item 7f73be1972df）。
+
+        事件处理器外层 try/finally 无 except，裸 ``state_machine.read_one``
+        的 STATE flock/文件 IO 异常会穿透 ``handle_event`` 中断当轮事件派发；
+        与 dispatch 侧 ``_read_spec_entry_safe`` 的「read_one MUST NOT 放大」
+        守卫纪律同型对齐（该处落点覆盖 worker 失败分类链，本处覆盖事件链）。
+        统一「WARNING 留痕 + 返回 (False, None)」口径，调用方按状态不可判
+        跳过本次处置（需要按条目缺失降级的站点显式转 None/空条目语义）。
+
+        Returns:
+            ``(ok, entry)``：``ok=True`` 表示读取成功（``entry`` 可能为
+            None＝条目缺失）；``ok=False`` 表示读取异常已 WARNING 留痕，
+            调用方 MUST 不再消费 ``entry``。
+        """
+        try:
+            return True, self.state_machine.read_one(spec_name)
+        except Exception as e:  # noqa: BLE001 — 读取 IO 异常不得放大事件派发
+            self.logger.warning(
+                "pm_engine",
+                f"{context}读取 STATE 条目失败 '{spec_name}'"
+                f"（状态不可判，按空条目/跳过本次处置）: {type(e).__name__}: {e}",
+            )
+            return False, None
+
     def _on_spec_drafted(self, spec_name: str):
         """Auto-promote drafted → ready, then immediately schedule implementer.
 
@@ -851,7 +878,10 @@ class PMEngine:
                 "pm_engine", f"Skipping duplicate review dispatch: '{spec_name}'"
             )
             return
-        entry = self.state_machine.read_one(spec_name) or {}
+        read_ok, entry = self._read_spec_entry_guarded(spec_name, "评审派发前")
+        if not read_ok:
+            return
+        entry = entry or {}
         # 非 dict 坏条目守卫（code-review item 5510ad69817a）：本读取在任何 try
         # 之外，非 dict 真值的 entry.get 抛 AttributeError 直接穿透 handle_event
         # （与 _frozen_state item 75949b9f8ab5 同一逃逸面）。状态不可判 → WARNING
@@ -968,7 +998,10 @@ class PMEngine:
                 return
             # 退避期内静默跳过（不写 STATE，避免「写 error → 触发 spec_ready 事件」
             # 的自触发热循环）；退避到期后由排定的定时器 / 周期扫描重试。
-            spec = self.state_machine.read_one(spec_name) or {}
+            read_ok, spec = self._read_spec_entry_guarded(spec_name, "实现派发前")
+            if not read_ok:
+                return
+            spec = spec or {}
             # 非 dict 坏条目守卫（code-review item 5510ad69817a）：STATE 解析异常
             # 产出的非 dict 真值过不了 `or {}` 归一，下方 _dispatch_backoffed /
             # start_after_pending / spec.get 裸消费会抛 AttributeError——本方法位于
@@ -1096,7 +1129,12 @@ class PMEngine:
                 # 锁仍被在飞 run 持有，run 收尾与 STATE 失配）。状态已非 ready
                 # 即让位于在飞进度，跳过本次收敛拦截、不派发；收敛义务由后续
                 # full_scan / spec_ready 周期重评兜底。
-                fresh = self.state_machine.read_one(spec_name) or {}
+                read_ok, fresh = self._read_spec_entry_guarded(
+                    spec_name, "同源草案收敛拦截状态复核"
+                )
+                if not read_ok:
+                    return
+                fresh = fresh or {}
                 if fresh.get("status") != "ready":
                     self.logger.info(
                         "pm_engine",
@@ -1117,7 +1155,12 @@ class PMEngine:
                 # worker 可能已消费在队 implementer 条目把 spec 转入
                 # implementing，盲写会把合法进度覆写回 blocked。状态已漂移即
                 # 与冻结命中同样放弃本次 blocked 写。
-                latest = self.state_machine.read_one(spec_name) or {}
+                read_ok, latest = self._read_spec_entry_guarded(
+                    spec_name, "同源草案收敛拦截写盘前复查"
+                )
+                if not read_ok:
+                    return
+                latest = latest or {}
                 if latest.get("status") != "ready":
                     self.logger.warning(
                         "pm_engine",
@@ -2579,7 +2622,10 @@ class PMEngine:
             )
             return
         try:
-            spec = self.state_machine.read_one(spec_name) or {}
+            read_ok, spec = self._read_spec_entry_guarded(spec_name, "done 收口")
+            if not read_ok:
+                return
+            spec = spec or {}
             status = spec.get("status", "")
 
             self.logger.info(
@@ -2621,7 +2667,12 @@ class PMEngine:
                     name = name[4:]
                     candidates.append(name)
                 for cand in reversed(candidates):
-                    if self.state_machine.read_one(cand):
+                    read_ok, cand_entry = self._read_spec_entry_guarded(
+                        cand, "fix 父 SPEC 定位"
+                    )
+                    if not read_ok:
+                        return
+                    if cand_entry:
                         original = cand
                         break
                 if original is None:
@@ -2630,7 +2681,11 @@ class PMEngine:
                         f"Fix done — no original SPEC found for '{spec_name}', skipping re-verify",
                     )
                     return
-                original_spec = self.state_machine.read_one(original)
+                read_ok, original_spec = self._read_spec_entry_guarded(
+                    original, "fix 父 SPEC 重验前"
+                )
+                if not read_ok:
+                    return
                 if original_spec:
                     current_status = original_spec.get("status", "")
                     # 幂等保护：若父SPEC已在 testing（验证中），说明已有verifier在处理，跳过
@@ -2693,14 +2748,18 @@ class PMEngine:
                     # frozen_until 到期时 parse_orig_status 解析不到原状态将
                     # 回退 ready。发现冻结即放弃本次 error 写（verifier 入队
                     # 照常，冻结期间本就不派发，解冻后重验链条照常续推）。
-                    latest = self.state_machine.read_one(original) or {}
-                    if latest.get(FROZEN_FIELD):
+                    read_ok, latest = self._read_spec_entry_guarded(
+                        original, "fix 重验写盘前冻结复查"
+                    )
+                    # 读取失败（read_ok=False，守卫已 WARNING 留痕）按冻结命中
+                    # 同款放弃本次 error 写，verifier 入队照常（后续周期重判）。
+                    if read_ok and (latest or {}).get(FROZEN_FIELD):
                         self.logger.info(
                             "pm_engine",
                             f"fix 重验写盘前冻结复查：'{original}' 已冻结"
                             "——放弃 Re-verifying error 写",
                         )
-                    else:
+                    elif read_ok:
                         # 写后核对（code-review item a835e4fe7121，对齐上方
                         # transition moved 核对与同文件 write_ok 治理口径）：
                         # update_spec 返回 False＝条目缺失/原子写失败，重验
@@ -3574,7 +3633,14 @@ class PMEngine:
 
         if result is None:
             # 两者皆缺失 → fail-closed 分支（D2 规则 3）
-            spec_entry = self.state_machine.read_one(spec_name) or {}
+            read_ok, spec_entry = self._read_spec_entry_guarded(
+                spec_name, "任务完成门禁"
+            )
+            if not read_ok:
+                # 读取异常已 WARNING 留痕：与下方缺失条目 legacy 放行口径
+                # 一致返回 None（状态不可判不阻断当轮 verified 收口）。
+                return None
+            spec_entry = spec_entry or {}
             # 非 dict 坏条目守卫（code-review item 5510ad69817a）：implementer_run
             # 读取沿 _on_spec_verified 的无 except try/finally 穿透（与 _frozen_state
             # item 75949b9f8ab5 同一逃逸面）。状态不可判 → WARNING 后按缺失条目
@@ -5242,7 +5308,9 @@ class PMEngine:
 
         幂等：已 pushed 直接返回 True；退避期内跳过不重试。
         """
-        spec = self.state_machine.read_one(spec_name)
+        read_ok, spec = self._read_spec_entry_guarded(spec_name, "自动审批")
+        if not read_ok:
+            return False
         if not spec:
             return False
         status = spec.get("status", "")
