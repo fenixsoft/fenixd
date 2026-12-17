@@ -452,6 +452,11 @@ def _atomic_write_yaml(path: Path, data: dict, ensure_dir: bool = True) -> None:
     f264136fda60 补 fsync 时须逐处手改、漏一处即该写入路径失去掉电保护；
     后续新增写入函数经本助手委托，不再扩大复制面）。
 
+    replace 前尽力而为修复权限位（code-review item ae901533f1b4）：既有文件
+    继承其 mode、新文件 0644，防止 mkstemp 0600 经 replace 静默重置目标权限
+    （对齐 fs_utils.atomic_write_text 同款纪律）；该步 OSError 不穿透（权限是
+    附属属性），写入主流程的 OSError 照旧原样上抛。
+
     ensure_dir：write_config / update 两个写入点落盘前建父目录（用户级
     config.yaml 可能首次创建）；clear_project_page_keys 前置已保证文件存在
     （父目录必然在）原实现不 mkdir——差异以本参数承载、不统一行为。
@@ -473,6 +478,25 @@ def _atomic_write_yaml(path: Path, data: dict, ensure_dir: bool = True) -> None:
             # 防掉电后 rename 落盘空/半截 yaml 成正式配置
             f.flush()
             os.fsync(f.fileno())
+        # 权限位修复（code-review item ae901533f1b4，对齐 fs_utils.
+        # atomic_write_text / admin_stray_wip._atomic_write_bytes 的
+        # af658e96d7aa 同款纪律）：mkstemp 恒以 0600 建临时文件，直接 replace
+        # 会把既有 config.yaml 的权限位（如手工 chmod 0644）静默重置为
+        # 0600——daemon 与 dashboard 分进程/异用户部署时重置后 daemon 可能
+        # 失去读配置权限。替换既有文件时继承其 mode，新文件放宽到 0644（与
+        # 常规 write_text 的 umask 缺省一致，即非原子写原会落成的权限）。单次
+        # os.stat 以 FileNotFoundError 区分「不存在→0644」与「其他 OSError→
+        # 跳过 chmod」（fs_utils.atomic_write_text 的 item 7b94b65d0f0c 同款，
+        # 避免 exists+stat 双探测窗口内并发删除连带跳过 chmod）；chmod 失败
+        # 不阻断写入（权限是尽力而为的附属属性）。
+        try:
+            try:
+                mode = os.stat(path).st_mode & 0o777
+            except FileNotFoundError:
+                mode = 0o644
+            os.chmod(tmp_path, mode)
+        except OSError:
+            pass
         os.replace(tmp_path, path)
     except Exception:
         try:
@@ -1040,6 +1064,12 @@ def _default_echo_view(scope: str) -> dict:
     """
     # 缺省回显块经读取器取缺省（单一天然来源，见 verify 块注释）
     from core.config import ConfigLoader as _CLICRT
+    # code-review item 86e692a45f84：瞬断五键/规模预检缺省段取值——与提取路径
+    # _echo_agents_view 同一单源（get_transient_config / get_scale_precheck_config
+    # 传空配置即回缺省）
+    from core.fast_track_result import get_scale_precheck_config as _get_sp
+
+    _tcfg = _CLICRT.get_transient_config({})
 
     return {
         "llm": {},
@@ -1078,6 +1108,17 @@ def _default_echo_view(scope: str) -> dict:
             # provider model）；缺省经读取器取（code-review item 4798a462e4c0，
             # 同一单源）
             "subagent_model_override": _CLICRT.get_subagent_model_override({}),
+            # fix-provider-transient-backoff（D6）瞬断五键 + 规模预检三键
+            # （agents.scale_precheck）缺省恒回显（code-review item
+            # 86e692a45f84：缺省段此前漏登记这两组键，config.yaml 缺失时
+            # read_config 早退路径（1234/1245 行等）的 agents 段比
+            # _echo_agents_view 恒填充面少六键，两读路径回显键集漂移——本文件
+            # ca2ff5e421bd 已修的同型问题（缺省段手工镜像落后于读取器键集）
+            # 漏登记面）。缺省经读取器取（与上方 stale_code_selfheal/arbiter/
+            # chain 块同款范式，读取器缺省调整时不再静默落后；五键名单走
+            # _TRANSIENT_KEYS 单源，与 _echo_agents_view 恒填充面逐键对齐）
+            **{_tk: _tcfg[_tk] for _tk in _TRANSIENT_KEYS},
+            "scale_precheck": _get_sp({}),
         },
         # gates 四键缺省经读取器取（code-review item 4798a462e4c0，与 verify 块
         # 同款单源——传空配置即回缺省，枚举/缺省调整时此处不再静默落后）
