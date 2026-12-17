@@ -419,7 +419,19 @@ class VerifyEngine:
                     except BaseException as te:
                         self.logger.warning("verify_engine", f"Runner '{done_kind}' teardown 异常: {te}")
                         if not isinstance(te, Exception):
-                            _cleanup_cancel = te
+                            # 多个 kind 的清理同时被取消时保留首个取消异常
+                            # （code-review item e94b4b433864）：后续取消多为
+                            # 前序取消级联落在剩余 teardown await 上的次生效应，
+                            # 不覆盖前序 CancelledError 的 traceback/__context__
+                            # 链，后续取消以 debug 留痕。
+                            if _cleanup_cancel is None:
+                                _cleanup_cancel = te
+                            else:
+                                self.logger.debug(
+                                    "verify_engine",
+                                    f"Runner '{done_kind}' 二次取消，保留首个取消异常: "
+                                    f"{type(te).__name__}: {te}",
+                                )
                 if _cleanup_cancel is not None:
                     raise _cleanup_cancel
                 if not isinstance(e, Exception):
@@ -460,7 +472,19 @@ class VerifyEngine:
                 except BaseException as e:
                     self.logger.warning("verify_engine", f"Runner '{kind}' teardown 异常: {e}")
                     if not isinstance(e, Exception):
-                        _teardown_cancel = e
+                        # 多个 kind 的 teardown 同时被取消时保留首个取消异常
+                        # （code-review item e94b4b433864）：后续取消多为前序
+                        # 取消级联落在剩余 teardown await 上的次生效应，不覆盖
+                        # 前序 CancelledError 的 traceback/__context__ 链，
+                        # 后续取消以 debug 留痕。
+                        if _teardown_cancel is None:
+                            _teardown_cancel = e
+                        else:
+                            self.logger.debug(
+                                "verify_engine",
+                                f"Runner '{kind}' 二次取消，保留首个取消异常: "
+                                f"{type(e).__name__}: {e}",
+                            )
             if _teardown_cancel is not None:
                 raise _teardown_cancel
 
@@ -886,7 +910,24 @@ class VerifyEngine:
                     "detail": f"探针异常（{type(e).__name__}），保守判健康",
                 }
         if not per_kind:
-            return await self._fallback_environment_probe(candidates)
+            # 回退探针同款兜底（code-review item 5b7c3b8b98ce）：per_kind 为空
+            # 走 _fallback_environment_probe 时 locate_app_base_url 与 to_thread
+            # 调用无 runner.probe_env 的 try/except 保护，该函数抛异常会穿出
+            # _post_classify_environment——run() 对其只有 finally 没有 except，
+            # 整轮已执行结果既不落 report.json 也不写进度。按 probe_env 的保守
+            # 语义降级：判健康 + WARNING 留痕，不让探针异常击穿已完成的执行结果。
+            try:
+                return await self._fallback_environment_probe(candidates)
+            except Exception as e:
+                self.logger.warning(
+                    "verify_engine",
+                    f"回退环境探针抛异常，按保守口径判健康继续: "
+                    f"{type(e).__name__}: {e}",
+                )
+                return {
+                    "healthy": True,
+                    "detail": f"探针异常（{type(e).__name__}），保守判健康",
+                }
         # 汇总：overall 取各 kind 探针的合取（任一失联即整轮判失联的保守
         # 口径），per-kind 差异由 _post_classify_environment 精确套用。
         healthy = all(p.get("healthy", True) for p in per_kind.values())
