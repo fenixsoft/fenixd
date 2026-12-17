@@ -34,23 +34,32 @@ const ALL_EVENTS: string[] = [
 // 事件展示名：getter 对象化（batch-A HOOK_ACTION_LABELS 先例）——访问期翻译，
 // 禁模块顶层求值；事件名与 SPEC 状态同名，直接复用 services.status.*，
 // 仅项目级伪事件 all-done 为 HookManager 专属新键。
-const EVENT_LABELS: Record<string, string> = {
-  get drafted() { return intlText('services.status.drafted'); },
-  get ready() { return intlText('services.status.ready'); },
-  // add-spec-review-gate D1：reviewing 状态可被 hook 订阅（状态 diff 驱动）
-  get reviewing() { return intlText('services.status.reviewing'); },
-  get implementing() { return intlText('services.status.implementing'); },
-  get implemented() { return intlText('services.status.implemented'); },
-  get testing() { return intlText('services.status.testing'); },
-  get verified() { return intlText('services.status.verified'); },
-  get 'bug-found'() { return intlText('services.status.bugFound'); },
-  get blocked() { return intlText('services.status.blocked'); },
-  get done() { return intlText('services.status.done'); },
-  get pushed() { return intlText('services.status.pushed'); },
-  // 项目级伪事件（fix-hook-all-specs-done）：全部 SPEC 均处 done/pushed 终态时触发，
-  // 仅全局作用域（HookManager allowProjectEvent）可选，spec 级订阅被后端忽略
-  get 'all-done'() { return intlText('components.hookManager.event.allDone'); },
-};
+const EVENT_LABELS: Record<string, string> = Object.setPrototypeOf(
+  {
+    get drafted() { return intlText('services.status.drafted'); },
+    get ready() { return intlText('services.status.ready'); },
+    // add-spec-review-gate D1：reviewing 状态可被 hook 订阅（状态 diff 驱动）
+    get reviewing() { return intlText('services.status.reviewing'); },
+    get implementing() { return intlText('services.status.implementing'); },
+    get implemented() { return intlText('services.status.implemented'); },
+    get testing() { return intlText('services.status.testing'); },
+    get verified() { return intlText('services.status.verified'); },
+    get 'bug-found'() { return intlText('services.status.bugFound'); },
+    get blocked() { return intlText('services.status.blocked'); },
+    get done() { return intlText('services.status.done'); },
+    get pushed() { return intlText('services.status.pushed'); },
+    // 项目级伪事件（fix-hook-all-specs-done）：全部 SPEC 均处 done/pushed 终态时触发，
+    // 仅全局作用域（HookManager allowProjectEvent）可选，spec 级订阅被后端忽略
+    get 'all-done'() { return intlText('components.hookManager.event.allDone'); },
+  },
+  null,
+);
+// null 原型（code-review item b4bb4f0533b5）：events 来自持久化 config（可被
+// 手改/损坏），消费侧（本文件多处）以裸 `EVENT_LABELS[ev] || ev` 取值，值恰为
+// 'constructor'/'toString' 等继承键名时会命中 Object 原型函数（真值）绕过
+// `|| ev` 回退，函数对象入 React 子节点渲染即崩。断原型链使继承键名恒得
+// undefined、落入原样回退；自有 getter 取值不受影响。口径同 services/
+// dashboard.ts HOOK_ACTION_LABELS（item 9871b17fa164）。
 
 const AUDIT_STATUS_COLORS: Record<string, string> = {
   success: 'green',
@@ -61,12 +70,18 @@ const AUDIT_STATUS_COLORS: Record<string, string> = {
 
 // 审计结果展示名（getter 访问期翻译）：success/failure 复用 common.status.*，
 // noop/skipped 为审计专属。
-const AUDIT_STATUS_LABELS: Record<string, string> = {
-  get success() { return intlText('common.status.success'); },
-  get failure() { return intlText('common.status.failed'); },
-  get noop() { return intlText('components.hookManager.auditNoop'); },
-  get skipped() { return intlText('components.hookManager.auditSkipped'); },
-};
+const AUDIT_STATUS_LABELS: Record<string, string> = Object.setPrototypeOf(
+  {
+    get success() { return intlText('common.status.success'); },
+    get failure() { return intlText('common.status.failed'); },
+    get noop() { return intlText('components.hookManager.auditNoop'); },
+    get skipped() { return intlText('components.hookManager.auditSkipped'); },
+  },
+  null,
+);
+// null 原型（code-review item b4bb4f0533b5）：audit status 来自后端审计记录，
+// 消费侧以裸 `AUDIT_STATUS_LABELS[s] || s` 取值，同 EVENT_LABELS 断原型链口径
+// （防继承键名命中 Object 原型函数绕过回退）。
 
 // 碰撞防护（code-review item b5e257b67e9e）：纯 Math.random 6 字符无唯一性
 // 保证，id 碰撞后果是 React key 告警与渲染复用异常；改用「时间戳 + 会话内
