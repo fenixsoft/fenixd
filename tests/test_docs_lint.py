@@ -475,3 +475,25 @@ def test_repo_root_relative_knowledge_link_form(lint_env):
     assert not any("spec/knowledge/domains/x/page.md#rules" in x for x in v), v            # zh 与 en 的仓库根相对链接均放行
     assert not any("en/getting-started/01-guide.md" in x for x in v), v                     # en 稿同样放行
     assert any("#missing" in x for x in v), v                                               # 目标存在但锚点缺失仍报
+
+
+# ── 帮助文档清单 manifest.json（bilingual-help-docs / fenixd-website 消费的单源导出）────
+
+def test_help_manifest_in_sync():
+    """docs/help/manifest.json 与 HELP_DOC_ORDER 顺序、分组、双语 H1 标题一致（--check 同门）。"""
+    import subprocess
+    r = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "gen_help_manifest.py"), "--check"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_help_manifest_shape():
+    import json
+    m = json.loads((REPO_ROOT / "docs" / "help" / "manifest.json").read_text(encoding="utf-8"))
+    from core.dashboard.server import HELP_DOC_ORDER
+    assert [d["name"] for d in m["docs"]] == list(HELP_DOC_ORDER)
+    by = {d["name"]: d for d in m["docs"]}
+    assert by["README.md"]["group"] == "" and by["README.md"]["title_en"] == "Fenix Help Center"
+    assert by["guides/07-governance-safeguards.md"]["group"] == "guides"
+    assert by["CHANGELOG.md"]["title_en"] is None  # 无英文版的文档 title_en 为 null
+    assert {g["key"] for g in m["groups"]} >= {"getting-started", "scenarios", "guides", "reference", "runbooks", ""}

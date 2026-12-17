@@ -1,0 +1,241 @@
+{
+  "schema": 1,
+  "docs": [
+    {
+      "name": "README.md",
+      "group": "",
+      "title": "Fenix 帮助中心",
+      "title_en": "Fenix Help Center"
+    },
+    {
+      "name": "getting-started/22-install-quick.md",
+      "group": "getting-started",
+      "title": "快速安装",
+      "title_en": "Quick install"
+    },
+    {
+      "name": "getting-started/01-quick-start.md",
+      "group": "getting-started",
+      "title": "快速概览",
+      "title_en": "Quick overview"
+    },
+    {
+      "name": "getting-started/23-first-spec-tutorial.md",
+      "group": "getting-started",
+      "title": "首个 SPEC 教程",
+      "title_en": "First SPEC tutorial"
+    },
+    {
+      "name": "getting-started/02-concepts.md",
+      "group": "getting-started",
+      "title": "工作原理",
+      "title_en": "How it works"
+    },
+    {
+      "name": "getting-started/03-lifecycle.md",
+      "group": "getting-started",
+      "title": "生命周期与状态机",
+      "title_en": "Lifecycle and state machine"
+    },
+    {
+      "name": "getting-started/25-meet-the-agents.md",
+      "group": "getting-started",
+      "title": "Agent 角色一览",
+      "title_en": "Meet the agents"
+    },
+    {
+      "name": "getting-started/24-why-fenix-works-this-way.md",
+      "group": "getting-started",
+      "title": "设计原理",
+      "title_en": "Design rationale"
+    },
+    {
+      "name": "scenarios/30-make-a-small-change.md",
+      "group": "scenarios",
+      "title": "小改动场景",
+      "title_en": "Small change scenario"
+    },
+    {
+      "name": "scenarios/31-build-from-a-conversation.md",
+      "group": "scenarios",
+      "title": "对话转需求",
+      "title_en": "From conversation to requirement"
+    },
+    {
+      "name": "scenarios/32-turn-a-prototype-into-a-product.md",
+      "group": "scenarios",
+      "title": "原型转产品",
+      "title_en": "From prototype to product"
+    },
+    {
+      "name": "scenarios/33-onboard-an-existing-codebase.md",
+      "group": "scenarios",
+      "title": "存量代码库接入",
+      "title_en": "Onboarding an existing codebase"
+    },
+    {
+      "name": "scenarios/34-walk-through-three-routes.md",
+      "group": "scenarios",
+      "title": "路线走查",
+      "title_en": "Route walkthrough"
+    },
+    {
+      "name": "scenarios/35-after-push.md",
+      "group": "scenarios",
+      "title": "交付后维护",
+      "title_en": "Post-delivery maintenance"
+    },
+    {
+      "name": "guides/05-verification.md",
+      "group": "guides",
+      "title": "验证体系",
+      "title_en": "Verification system"
+    },
+    {
+      "name": "guides/07-governance-safeguards.md",
+      "group": "guides",
+      "title": "治理与保障",
+      "title_en": "Governance and safeguards"
+    },
+    {
+      "name": "guides/08-dashboard.md",
+      "group": "guides",
+      "title": "Dashboard 操作手册",
+      "title_en": "Dashboard handbook"
+    },
+    {
+      "name": "guides/16-prototype-annotation.md",
+      "group": "guides",
+      "title": "界面批注",
+      "title_en": "UI annotation"
+    },
+    {
+      "name": "guides/17-safety-privacy.md",
+      "group": "guides",
+      "title": "安全与隐私",
+      "title_en": "Security and privacy"
+    },
+    {
+      "name": "guides/20-best-practices.md",
+      "group": "guides",
+      "title": "最佳实践",
+      "title_en": "Best practices"
+    },
+    {
+      "name": "guides/26-cost-and-budgets.md",
+      "group": "guides",
+      "title": "成本与预算",
+      "title_en": "Cost and budgets"
+    },
+    {
+      "name": "guides/21-playgroup-workstation.md",
+      "group": "guides",
+      "title": "Windows 测试工位",
+      "title_en": "Windows test workstations"
+    },
+    {
+      "name": "reference/04-cli.md",
+      "group": "reference",
+      "title": "CLI 操作手册",
+      "title_en": "CLI guide"
+    },
+    {
+      "name": "reference/09-config.md",
+      "group": "reference",
+      "title": "配置参考",
+      "title_en": "Configuration reference"
+    },
+    {
+      "name": "reference/10-artifacts.md",
+      "group": "reference",
+      "title": "文件与数据地图",
+      "title_en": "Files and data map"
+    },
+    {
+      "name": "reference/11-logs.md",
+      "group": "reference",
+      "title": "日志体系",
+      "title_en": "Logging"
+    },
+    {
+      "name": "reference/14-knowledge-atlas.md",
+      "group": "reference",
+      "title": "知识真相源",
+      "title_en": "Knowledge source of truth"
+    },
+    {
+      "name": "reference/18-api-reference.md",
+      "group": "reference",
+      "title": "API 参考",
+      "title_en": "API reference"
+    },
+    {
+      "name": "runbooks/12-faq.md",
+      "group": "runbooks",
+      "title": "故障排查",
+      "title_en": "Troubleshooting"
+    },
+    {
+      "name": "runbooks/13-self-update.md",
+      "group": "runbooks",
+      "title": "自动更新排障",
+      "title_en": "Auto-update troubleshooting"
+    },
+    {
+      "name": "runbooks/15-dsh-harness-runbook.md",
+      "group": "runbooks",
+      "title": "dsh 执行通道切换",
+      "title_en": "Switching the dsh execution channel"
+    },
+    {
+      "name": "runbooks/19-upgrade-migration.md",
+      "group": "runbooks",
+      "title": "升级与迁移",
+      "title_en": "Upgrade and migration"
+    },
+    {
+      "name": "runbooks/27-get-help.md",
+      "group": "runbooks",
+      "title": "问题反馈与支持",
+      "title_en": "Reporting problems and getting support"
+    },
+    {
+      "name": "CHANGELOG.md",
+      "group": "",
+      "title": "帮助文档变更记录",
+      "title_en": null
+    }
+  ],
+  "groups": [
+    {
+      "key": "",
+      "label_zh": "附录",
+      "label_en": "Appendix"
+    },
+    {
+      "key": "getting-started",
+      "label_zh": "入门",
+      "label_en": "Getting Started"
+    },
+    {
+      "key": "scenarios",
+      "label_zh": "场景",
+      "label_en": "Scenarios"
+    },
+    {
+      "key": "guides",
+      "label_zh": "指南",
+      "label_en": "Guides"
+    },
+    {
+      "key": "reference",
+      "label_zh": "参考",
+      "label_en": "Reference"
+    },
+    {
+      "key": "runbooks",
+      "label_zh": "运维手册",
+      "label_en": "Runbooks"
+    }
+  ]
+}
