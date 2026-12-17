@@ -731,11 +731,16 @@ class TestRunMetricsDurationField(unittest.TestCase):
     """run_metrics duration_s 补记（evo-add-night-window-inflight-guard 1.2）。
 
     归档行（``_metrics_line``）与日志侧 ``metric_type=run_metrics`` 行两处
-    同源写入同一 ``_duration_s``（单次计算、双写点引用）——沿
+    同源写入同一 ``_duration_s``（单次计算、双消费点引用）——沿
     TestSingleEntryInvariant 源码契约形态固定（真跑 ``_run_agent`` 需假
     Popen 全套替身，该写点路径的运行时回归由 test_run_stall_accounting 覆盖，
     本处不重复取证）。读取侧缺样跳过行为由 TestPredictedCrossWindow
     「历史行未记时长」用例功能性覆盖。
+
+    指标键组装单源化（code-review item 648281e0f172）后，时长键只在
+    ``_metrics_ctx`` 组装 dict 出现一次，两个消费点（归档行 / 日志行）各自
+    ``**_metrics_ctx`` 展开同源引用；断言对齐该形态，契约意图
+    （单次计算、两处同源写入）不变。
     """
 
     def test_duration_s_written_at_both_metrics_sites(self):
@@ -746,8 +751,11 @@ class TestRunMetricsDurationField(unittest.TestCase):
             src.count("_duration_s = max(0.0, time.time() - started_at)"), 1,
             "墙钟时长须单源计算一次")
         self.assertEqual(
-            src.count('"duration_s": _duration_s'), 2,
-            "归档行与日志侧行两处同源写入")
+            src.count('"duration_s": _duration_s'), 1,
+            "时长键单点组装进 _metrics_ctx（648281e0f172）")
+        self.assertEqual(
+            src.count("**_metrics_ctx"), 2,
+            "归档行与日志侧行两处同源展开同一 _metrics_ctx")
 
 
 class TestMultiWindowParse(unittest.TestCase):
