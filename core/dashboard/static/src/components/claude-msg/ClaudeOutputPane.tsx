@@ -686,7 +686,12 @@ export default function ClaudeOutputPane({
   // 9ba6bf8be09c）。首拉返回前两者同为 0，totalEvents 兜底 events.length
   useEffect(() => {
     onEventsCount?.(totalEvents || events.length);
-  }, [totalEvents, events, onEventsCount]);
+    // onEventsCount 刻意不入依赖（code-review item f294917f2a01，口径同
+    // reportStatus 的 aa6c0683def4 先例）：调用方可传内联函数，列入依赖会让
+    // 父组件每次渲染都重触发本 effect 对同值重复上报；依赖收窄为上报值的两处
+    // 来源（totalEvents 与 events.length），值不变则不重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalEvents, events.length]);
 
   const messages = useMemo(
     () => runEventsToChatMessages(events, thinkingVisible),
