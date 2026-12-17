@@ -508,7 +508,9 @@ function buildHelpComponents(
     ...markdownComponents,
     blockquote({ node, children }: ComponentProps<'blockquote'> & ExtraProps) {
       if (node?.position?.start.line === metaLine) return null;
-      return <blockquote>{children}</blockquote>;
+      // 引用块样式（2026-12-17 用户指令：原为 antd reset 后的裸 blockquote，与正文无异）：
+      // 左侧强调竖线 + 次级字色 + 浅底，规则落 help.css .help-blockquote（token 取色，零动画）
+      return <blockquote className="help-blockquote">{children}</blockquote>;
     },
     // 行内 code / 围栏 code 不再覆盖：沿用共享层 chip（链接色字 + 中性底 + 等宽栈）
     // 与块级形态，使帮助页与提示词面板、SPEC 文档弹窗、知识页签同一观感

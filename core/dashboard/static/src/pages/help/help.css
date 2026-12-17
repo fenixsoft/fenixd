@@ -204,3 +204,23 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* ── 引用块（> 提示/注意事项）：antd reset 抹掉了浏览器默认 blockquote 样式，
+   2026-12-17 用户指令补回视觉区分——左侧强调竖线（边框色 token）+ 次级字色 + 浅底，
+   圆角 6（一般域 antd 控件圆角档），零动画。 */
+.help-blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--ant-color-border);
+  border-radius: 0 6px 6px 0;
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text-secondary);
+}
+
+.help-blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.help-blockquote > :first-child {
+  margin-top: 0;
+}
