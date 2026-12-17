@@ -9,7 +9,7 @@ test_case:
   derive-loop       — derive 模式派生子 fix + 子完成后闭环重验
   third-round       — 三轮冻结升级（spec_name 已 fail_rounds=2）
   restart-persist   — 计数器跨重启持久（打回后重建 SM 再打回）
-  hot-switch        — 热切换：derive 打回一次 → config 置空 → inplace 打回
+  hot-switch        — 热切换：derive 打回一次 → 单键切回 inplace → inplace 打回
 
 输出：JSON 到 stdout，包含各断言所需字段。
 """
@@ -343,8 +343,13 @@ def test_hot_switch(spec_name: str):
             }, ensure_ascii=False))
             sys.exit(1)
 
-        # Phase 2: 切换到 inplace（清空 config）
-        engine.config = {}
+        # Phase 2: 切换到 inplace（单键热更新，item c96c5fcc7eaf）：仅改写
+        # admin.bug_repair_mode，其余 config 键原样保留——真实写侧 write_config
+        # 只合并受管键、切回 inplace 时以显式 "inplace" 值落盘，且分流经
+        # get_admin_config 亦读取 agents 段派生键（merge_breaker_threshold /
+        # run_timeout_seconds），清空整个 config 会让用例强度弱于真实单键
+        # 热切换路径。
+        engine.config["admin"]["bug_repair_mode"] = "inplace"
         sm.update_spec(spec_name, {"status": "bug-found"})
         sm.remove_spec(f"fix-{spec_name}")
         # 重新打桩取代原 reset_mock()：新 MagicMock 同样清空 Phase 1 的调用

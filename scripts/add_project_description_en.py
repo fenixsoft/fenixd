@@ -105,8 +105,9 @@ def _find_block(lines: list[str], key: str) -> tuple[int, int, int]:
     """定位 ``project.<key>`` 块，返回 (块起始下标, 块末尾后下标, 键缩进宽度)。
 
     块 = ``<key>:`` 行 + 其后所有缩进更深的续行（yaml.dump 的长 plain 标量折行、
-    引号标量反斜杠续行、块标量 ``|`` 的内容行都满足「缩进更深」）。未找到抛
-    ValueError。
+    引号标量反斜杠续行、块标量 ``|`` 的内容行都满足「缩进更深」）。块标量内容中
+    允许出现空行，空行不算块结束；普通标量（plain 折行 / 引号续行）仍以空行收尾。
+    未找到抛 ValueError。
     """
     in_project = False
     project_indent = -1
@@ -123,11 +124,17 @@ def _find_block(lines: list[str], key: str) -> tuple[int, int, int]:
             break  # project 块结束
         stripped = line.strip()
         if stripped == f"{key}:" or stripped.startswith(f"{key}:") or stripped.startswith(f"{key} :"):
+            # 块标量（|/>）内容允许含空行，空行在块内而非块结束；普通标量
+            # （plain 折行 / 引号续行）块内无空行（yaml.dump 产物），空行即收尾
+            is_block_scalar = stripped.split(":", 1)[1].strip()[:1] in ("|", ">")
             j = i + 1
             while j < len(lines):
                 nxt = lines[j]
                 if not nxt.strip():
-                    break  # 空行结束标量（yaml.dump 产物块内无空行）
+                    if is_block_scalar:
+                        j += 1  # 块标量内容含空行：继续吞到缩进回落，不能把空行当块结束
+                        continue
+                    break  # 空行结束标量
                 n_indent = len(nxt) - len(nxt.lstrip(" "))
                 if n_indent <= indent:
                     break
@@ -258,8 +265,13 @@ def main(argv: list[str] | None = None) -> int:
 
     plan: dict[str, str] = {}
     if args.plan:
-        with args.plan.open("r", encoding="utf-8") as f:
-            plan = json.load(f)
+        try:
+            with args.plan.open("r", encoding="utf-8") as f:
+                plan = json.load(f)
+        except json.JSONDecodeError as e:
+            parser.error(f"--plan 文件不是合法 JSON：{e}")
+        if not isinstance(plan, dict) or not all(isinstance(v, str) for v in plan.values()):
+            parser.error('--plan 文件须为 JSON 对象：{"<项目根目录>": "<英文简介>"}')
     if args.project_root:
         if args.en is None:
             parser.error("--project-root 须与 --en 同用")

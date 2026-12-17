@@ -650,7 +650,10 @@ def resolve_locale(accept_language: str | None) -> str:
         q = 1.0
         for param in pieces[1:]:
             param = param.strip()
-            if param.startswith("q="):
+            # RFC 7231：参数名大小写不敏感，"Q=0" 也须按 q 解析（code-review
+            # a1fa0bc00d1d），否则会被当作 q=1.0 计入排序；数值部分本身无
+            # 大小写，直接取原始 param 切片，解析行为不变。
+            if param.lower().startswith("q="):
                 try:
                     q = float(param[2:])
                 except ValueError:

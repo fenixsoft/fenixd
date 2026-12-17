@@ -187,9 +187,10 @@ def _install_console_encoding_safe_emit() -> None:
 
     def _emit_safe(self, record):
         # 源头试编码先行（见 _install_console_encoding_safe_emit docstring，
-        # code-review item 37409d43d903）：可无损编码才委托 original_emit
-        # （既有写流路径逐位不动）；不可编码则降级先行——traceback 头不再
-        # 先写进共享流。仅 strict 流需判定：宽容 errors 流
+        # code-review item 37409d43d903）：可无损编码则复用已格式化消息按
+        # 原 emit 写流形态直写（不再委托 original_emit，避免其内部二次
+        # format，code-review item dcf6a665cd99）；不可编码则降级先行——
+        # traceback 头不再先写进共享流。仅 strict 流需判定：宽容 errors 流
         # （backslashreplace/replace 等）与控制台 UTF-8 全可编码流自身即
         # 不抛，委托既有路径零行为变化。
         stream = self.stream
@@ -211,6 +212,22 @@ def _install_console_encoding_safe_emit() -> None:
                 # （LookupError）无法本地判定：委托 original_emit，其内部
                 # handleError 保持既有行为（RecursionError 仍由内层透传）。
                 pass
+            else:
+                # 可编码：已格式化消息按 StreamHandler.emit 内部同形态
+                # （write(msg + terminator) + flush）直接写流，不再委托
+                # original_emit——其内部会再次 self.format(record)，strict
+                # 流上每条日志双份格式化（含异常 traceback 大字符串），长驻
+                # daemon 高频日志的无谓 CPU 开销（code-review item
+                # dcf6a665cd99）。异常口径对齐原 emit（Python 3.10 源码）：
+                # RecursionError 透传（bpo-36272），写流异常 handleError。
+                try:
+                    stream.write(msg + self.terminator)
+                    self.flush()
+                except RecursionError:
+                    raise
+                except Exception:
+                    self.handleError(record)
+                return
         original_emit(self, record)
 
     logging.StreamHandler._fenix_console_emit_orig = original_emit
@@ -1651,13 +1668,23 @@ def process_info(pid: int) -> Optional[dict]:
     句柄按 (pid, create_time) 身份锚定，句柄上重读 is_running/create_time
     不受读取间隙 pid 复用影响——原先另经 _pid_alive/proc_start_ticks
     独立重读会拼出「新进程 alive=True 配旧进程毫秒锚」的自相矛盾快照，
-    误锚 pid+start_token 复用防护消费面。cmdline 允许缺席，独立读面保留。
+    误锚 pid+start_token 复用防护消费面。cmdline 允许缺席，同走本锚定
+    句柄读面（code-review item 16aea0aee201），不再经 cmdline_argv 另建
+    句柄（通用 NUL 切 argv 读面仍供其余消费点使用）。
     """
     proc = _psutil_process(pid)
     if proc is None:
         return None
     try:
-        cmdline = cmdline_argv(pid)
+        # cmdline 同走锚定句柄（item 16aea0aee201）：原先经 cmdline_argv(pid)
+        # 另建新句柄，读取间隙 pid 复用时可能取到新进程实例 argv，与旧实例
+        # start_token 拼成矛盾快照。行为等价：读不到（AccessDenied/已退出/
+        # 竞态）折 None，与 cmdline_argv「读不到 → None」契约同向；空 argv
+        # 同返 []（不折 None，与 linux「确认无 argv」两态口径一致）。
+        try:
+            cmdline = proc.cmdline()
+        except Exception:  # noqa: BLE001 — 读不到折 None（缺席语义）
+            cmdline = None
         try:
             exe = str(proc.exe())
         except Exception:  # noqa: BLE001 — AccessDenied/已退出 → 缺席

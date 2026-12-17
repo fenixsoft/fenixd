@@ -23,8 +23,9 @@ core.spec_gen 与 core.signals 均可无循环障碍地引用。
 
 import re
 
-# SPEC 名 kebab-case 权威正则：^[a-z][a-z0-9]*(-[a-z0-9]+)*$
-KEBAB_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+# SPEC 名 kebab-case 权威正则：^[a-z][a-z0-9]*(-[a-z0-9]+)*\Z（结尾锚纪律
+# 与下方 KEBAB_LOOSE_RE 同口径，论证见其注释 43-45 行）
+KEBAB_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*\Z")
 
 # 宽松中间态契约：^[a-z0-9][a-z0-9-]*\Z（code-review item 646ae9d116e4，
 # 原 evolution.py / code_review.py 各持的同值副本收拢至此单源）。与上方
@@ -55,7 +56,7 @@ MAX_SPEC_NAME_BYTES = 200
 def validate_spec_name(spec: str) -> str | None:
     r"""校验 SPEC 名是否为合法 kebab-case（命名契约单源的唯一校验入口）。
 
-    判据即上方 KEBAB_RE 权威正则（^[a-z][a-z0-9]*(-[a-z0-9]+)*$），外加
+    判据即上方 KEBAB_RE 权威正则（^[a-z][a-z0-9]*(-[a-z0-9]+)*\Z），外加
     UTF-8 字节长度上限 200：SPEC 名用作目录名（spec/changes/<name>/）与
     信号文件名（scheduling_kick/<spec>.json 等），超长输入在校验入口即拒绝，
     不留到下游 mkdir/open 才暴露 ENAMETOOLONG。黑名单式拒绝

@@ -270,8 +270,10 @@ class G8QueryMixin:
             目录/注册（目录被外部删除、或从未在该分支建过 worktree）→ 可在
             既有分支上重建（checkout 而非 ``-b`` 新建）；
           - ``WT_UNAVAILABLE``（unavailable）：分支不可解析（已并入主树/已
-            清扫/typo 分支名）→ 不可用，调用方降级到清空重建；另含注册
-            查询失败且候选目录在场可用的保守降级（见下）。
+            清扫/typo 分支名）→ 不可用，调用方降级到清空重建；另含两类
+            保守降级：注册查询失败且候选目录在场可用（见下），以及候选
+            目录缺失但分支仍被注册 checkout 在另一存活 worktree（重建
+            必败，见下）。
 
         Args:
             wt_path: 候选 worktree 路径（Path/str，可选）。提供时与 git 注册
@@ -318,6 +320,24 @@ class G8QueryMixin:
             # 但非本分支 git 注册 worktree 时同样不可原地使用（以 git 为准）。
             candidate = Path(wt_path)
             if not candidate.is_dir():
+                # 候选目录缺失不必然可重建（code-review item 4017e104fb7c）：
+                # 分支仍被注册 checkout 在另一存活 worktree 时，重建路径的
+                # prune 只移除目录已消失的注册、救不了在册项，``worktree
+                # add`` 必报 already checked out——改判 UNAVAILABLE 让调用方
+                # 走既有降级（清空重建 / 不作保全依据，均有 WARNING 留痕），
+                # 省掉一次注定失败的创建。registered 即候选自身
+                # （find_worktree_by_spec 传 known_registered=候选）或残注册
+                # （目录随候选一并消失）时不触发，维持 REBUILDABLE（prune
+                # 可救）；注册查询失败时 registered 为 None，同样维持
+                # REBUILDABLE 原语义（无在场可核验，f81ac44dacec 同口径）。
+                if registered is not None and Path(registered).is_dir():
+                    self.logger.warning(
+                        "worktree_manager",
+                        f"is_available: candidate '{candidate}' is missing but "
+                        f"branch '{branch}' is still checked out at live "
+                        f"worktree '{registered}' — unavailable, not rebuildable",
+                    )
+                    return WT_UNAVAILABLE
                 return WT_REBUILDABLE  # 分支在 → 可从分支重建
             if registered is not None:
                 # 同目录判定（code-review item 420f79a8aa5d）：先词形相等短路

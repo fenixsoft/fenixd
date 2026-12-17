@@ -186,6 +186,9 @@ STYLE_DENSITY_FILES_EXEMPT = {"CHANGELOG.md"}
 STYLE_LIMITS = {"S5": ("全角冒号", 8.0), "S6": ("全角括号", 6.0), "S7": ("数字前缀名词", 1.5), "S8": ("三项并列", 2.0)}
 STYLE_BOLDLEAD_MAX = 5
 STYLE_ONESENT_RUN = 3
+# 有序列表行：1–2 位数字序号 +「.」或「)」+ 空格（_style_prose_paragraphs 剔除
+# 列表行用；三位数及以上序号在常规文档中不产生，两位数「10. 」是常见形态）
+_OL_RE = re.compile(r"^\d{1,2}[.)] ")
 
 
 def is_style_density_exempt(rel: str) -> bool:
@@ -209,8 +212,12 @@ def _style_prose_paragraphs(content: str) -> list[tuple[int, str]]:
             paras.append((start, "\n".join(cur)))
         cur = []
     for lineno, bare in lines:
-        # 图片行（![alt](src)）与 HTML 注释不是正文段落，不计单句段落
-        if not bare or bare.startswith(("#", "|", "-", "*", ">", "+", "![", "<!--")) or bare[:2].rstrip(".").isdigit() and bare[2:3] == " ":
+        # 图片行（![alt](src)）与 HTML 注释不是正文段落，不计单句段落；有序
+        # 列表行判定改用 _OL_RE 正则（code-review item a2812a3938a6）——旧
+        # bare[:2] 切片判定只认「N. 」三字符形态，「10. 」及以上两位数序号行
+        # 被当正文段落参与 S9 单句段落统计（旧判定还会误剔「10 分钟后超时」
+        # 这类裸两位数字开头的正文行，新口径一并纠正）
+        if not bare or bare.startswith(("#", "|", "-", "*", ">", "+", "![", "<!--")) or _OL_RE.match(bare):
             flush()
             continue
         if not cur:
@@ -383,7 +390,10 @@ def check_bilingual_pairs(docs_dir: Path, texts: dict) -> list[str]:
     """第⑧项：英文覆盖层 en/ 与中文基础文档一一配对且标题数一致。
     texts: {Path: content}（docs/help 递归全集，排除 images/）；返回违规列表（含文件相对路径）。"""
     out: list[str] = []
-    heading_count = lambda s: sum(1 for ln in s.split("\n") if re.match(r"^#{1,6} ", ln))  # noqa: E731
+    # 标题计数与 extract_headings（检查 2）同口径（code-review item 77e3f5af6fad）：
+    # 围栏/缩进代码块内的 `#` 注释行不是标题，裸计数会把中英文稿代码块注释行数
+    # 差异（翻译时常见：代码原样保留、注释语言不变）误报为「疑似漏译小节」
+    heading_count = lambda s: len(extract_headings(s))  # noqa: E731
     for f, content in texts.items():
         rel = _rel(docs_dir, f)
         if rel.startswith("en/") or rel in BILINGUAL_EXEMPT_FILES or rel == "llms.txt":
@@ -537,8 +547,15 @@ def run_lint(
             rel = _rel(docs, f)
             if rel == baseline:
                 continue
-            for lineno, line in enumerate(content.split("\n"), start=1):
-                if pattern.search(line):
+            # 口径（code-review item 726fb4f02ca6）：走 _iter_prose_lines 剔除
+            # 围栏/缩进代码块行——代码块里完整展示的「键名+缺省值」是示例写法，
+            # 不是真实数值口径声明，裸扫会对声明式示例误报哨兵扩散告警。
+            # 行内代码有意不剥（与检查 1/3/6 的差异点）：真实双写声明形态恰是
+            # 「`键名` 代码缺省 N」——键名在反引号内、数值声明在反引号外，剥行内
+            # 代码会把键名 token 一并剥掉导致哨兵恒不命中（既有口径声明行反引号
+            # 外必有「缺省/默认/模板 + 数字」判据，行内键名不构成误报面）。
+            for lineno, bare in _iter_prose_lines(content):
+                if pattern.search(bare):
                     hits.append((rel, lineno))
         if hits:
             loc = "、".join(f"{r}:{n}" for r, n in hits)

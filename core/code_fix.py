@@ -6306,11 +6306,19 @@ class CodeFixOrchestrator:
                     # 链级累积（2.2）：新链显式归零重置（含上一链被更替时未
                     # 出账的残余）；同链不传——合并写保留现值，run 清单由批
                     # worker 在 run 启动写点逐 run 追加。
+                    # 纯标记合回计数与弃件 SHA 清单同为链级累积器，仅链终局
+                    # 写点（_chain_terminal_fields）归零——上一链未经终局即被
+                    # 更替（只走 chain_superseded 出账、不清账）时残留值会并
+                    # 入新链的 _chain_bump/_chain_note_discarded 累积，新链终
+                    # 局 rollup 把上一链产物去向重复计入，故一并随新链启动
+                    # 重置。
                     **(
                         {
                             "chain_run_ids": [],
                             "chain_resolved": 0,
                             "chain_ignored": 0,
+                            "chain_marker_merged": 0,
+                            "chain_marker_discarded": [],
                         }
                         if new_chain
                         else {}

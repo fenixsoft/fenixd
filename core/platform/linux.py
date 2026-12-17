@@ -1194,7 +1194,11 @@ def process_info(pid: int) -> Optional[dict]:
     既有低位原语复合读取，各自独立、允许部分缺席（快照语义，单一读面
     失败不整体作废）。``alive``/``ppid``/``start_token`` 恒出自同一次
     stat 读取（code-review item 78fde0c13fa5：各经低位原语独立重读会在
-    读取间隙进程退出/pid 复用时拼出自相矛盾的快照）。``start_token`` 即
+    读取间隙进程退出/pid 复用时拼出自相矛盾的快照）。``cmdline``/``exe``/
+    ``cwd`` 晚于该 stat 独立重读 /proc，读毕以 starttime 复核（重读
+    /proc/<pid>/stat 比对 start_token，不一致＝pid 已易主→整组折 None，
+    code-review item f7a015832ead）收敛跨实例混读——复核本身仍有窗口，
+    属收敛非消除，不保证与 start_token 绝对同实例。``start_token`` 即
     本次 fields 的 starttime（proc_start_ticks 单源同字段）：pid +
     starttime 唯一确定一个进程实例，复用防护锚定统一以
     此为身份令牌（SPEC-2 win32 后端同缝换 CreationTime）。``alive`` 取
@@ -1220,6 +1224,24 @@ def process_info(pid: int) -> Optional[dict]:
         start_token = int(fields[19])
     except (IndexError, ValueError):
         start_token = None  # 同上护栏口径（len<20 或非数值）→ 缺席
+    # cmdline/cwd（含上方 exe）均晚于 fields 那次 stat 独立重读 /proc：
+    # 读取间隙进程退出且 pid 被复用时，会读到新实例的值与旧实例
+    # start_token 拼成跨实例组合（code-review item f7a015832ead）。读毕
+    # 以 proc_start_ticks 重读 starttime 复核：与 start_token 不一致＝pid
+    # 已易主→晚读字段整组折 None。复核自身仍留窗口（复核读之后仍可
+    # 复用），属收敛非消除；取证快照调用频度（非热路径，全仓无轮询
+    # 消费点）承受得起每调用一次额外 /proc stat 读，故选复核而非仅在
+    # docstring 登记不保证。start_token 缺席（畸形 stat）时无从锚定，
+    # 保持原样不折；复核读失败（恰在读取后退出、pid 未及复用）说明
+    # 晚读值大概率仍属原实例，不据「核实不到」过度折算。
+    cmdline = cmdline_argv(pid)
+    cwd = readlink_cwd(pid)
+    if start_token is not None:
+        recheck = proc_start_ticks(pid)
+        if recheck is not None and recheck != start_token:
+            exe = None
+            cmdline = None
+            cwd = None
     return {
         # alive 与 start_token 均派生自上方同一次 stat 读取（code-review item
         # 78fde0c13fa5）：原先各经 pid_alive_stat / proc_start_ticks 独立重读，
@@ -1228,9 +1250,9 @@ def process_info(pid: int) -> Optional[dict]:
         # 调用方经 pid_alive_stat 显式另判）；start_token 与 proc_start_ticks
         # 同取 fields[19]（护栏口径一致）。
         "alive": True,
-        "cmdline": cmdline_argv(pid),
+        "cmdline": cmdline,
         "exe": exe,
-        "cwd": readlink_cwd(pid),
+        "cwd": cwd,
         "ppid": ppid,
         "start_token": start_token,
     }

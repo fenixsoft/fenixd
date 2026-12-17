@@ -846,9 +846,14 @@ def parse_todo_entries(text: str) -> List[dict]:
             current_fields = {}
             continue
 
-        # 空小节占位：- （当日无）
+        # 空小节占位：- （当日无）。按整行精确匹配（写入方 core/self_review.py
+        # 唯一渲染形态 f"- {EMPTY_MARKER}"，无缩进、无字段内容）；不用子串包
+        # 含——含占位子串的四字段行（如「  - 影响：（当日无）明显异常」）会
+        # 在此被提前吞掉、字段值静默丢失（code-review item 109a5b1c4c6c）。
+        # 轻微手工变体（无空格「-（当日无）」、裸「（当日无）」）不再命中本
+        # 分支，落入后续非字段/非缩进分支被自然忽略，同样不成条、不报错。
         stripped = raw_line.strip()
-        if stripped.startswith("-") and _EMPTY_MARKER in stripped:
+        if stripped == f"- {_EMPTY_MARKER}":
             continue
 
         # 处理标记行：仅在其紧跟条目标题行（该条目尚未收集任何字段）时才

@@ -490,12 +490,28 @@ class G2LegacyRegistryMixin:
         "non-verifier" 不摘 :verifier（分支名只编码 verify/impl 两族形状，
         impl 族内具体 agent_type 不可辨，同族维持全摘）；None 表示不设限
         （被收尾 worktree 形状完全不可辨时的兜底）。
+
+        repair 键恒排除（code-review item fd4f9bd15489，与 cleanup finally
+        2aef38a138ae 同口径）："non-verifier" 二族过滤按 agent_type 后缀
+        != "verifier" 判定，repair_lane._claim_repair_site 认领登记的
+        ``{spec}:repair`` 键（后缀 "repair"）同被命中——not_after 入口守卫
+        只挡晚于入口时刻登记的新锁，挡不住先于 keep_for_reuse（transient
+        终态保留 / fast-track 延迟收尾等，晚于 repair 认领执行）已在飞的
+        repair 键，误摘会让在飞 repair worker 失去互斥锁、重开同 spec 双派发
+        窗口。repair 键的合法释放方是 repair_lane 直摘点（Thread 启动失败
+        回滚 / worker finally，release_spec_lock 精确键，c0bb09091415），按
+        spec 前缀全摘从来不是其释放路径，排除不产生摘锁泄漏；verifier 家族
+        臂（只摘 :verifier）传 exclude_repair 为 no-op，统一传以防家族判定
+        漂移。
         """
         # family_verifier 实参关键字（code-review item 7fabab461c02）：底层单源
         # 参数由 family 改名防与 _lock_young 的 family_prefix 前缀口径混用，
         # 本方法自身 family 签名（verifier/non-verifier 二族口径）不变
         self._release_spec_locks_core(
             spec_name, not_after=not_after, family_verifier=family,
+            # repair 键排除（code-review item fd4f9bd15489）：本方法仅被
+            # keep_for_reuse 两条出口调用，两出口一并防误摘在飞 repair 键
+            exclude_repair=True,
         )
 
     def get_reuse_record(self, spec_name: str) -> Optional[dict]:
