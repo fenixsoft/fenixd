@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from core.agent_runner.run_files import append_run_line
 from core.config import USER_CONFIG_DIR, ConfigLoader
 from core.fs_utils import atomic_write_text
 from core.timelib import now_utc, parse_ts, to_storage
@@ -967,16 +968,20 @@ def mark_apply_phase(phase: str, updates: Optional[dict] = None,
 def append_audit(entry: dict, audits_path=None) -> None:
     """追加一行审计到 ``audits.jsonl``（尽力而为，失败不阻断主流程）。
 
-    审计在 check/apply 锁内写入（调用方约束）；单行 json 追加在 POSIX
-    O_APPEND 语义下原子。文件按既有产物保留策略由外部清理（design D9）。
+    审计在 check/apply 锁内写入（调用方约束）；落行走 run_files 单点
+    （code-review item 29df176ff441 先例：O_APPEND 只保证单次 write 原子，
+    文本路径超 TextIOWrapper 缓冲的长行会裂成多次 raw write、与并发追加者
+    交错产生半行审计记录——audit 行含异常 reason/URL 等外部可控串，长行
+    形态并非不可达）。文件按既有产物保留策略由外部清理（design D9）。
     """
     path = Path(audits_path) if audits_path else AUDITS_PATH
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(entry, ensure_ascii=False, default=str)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError as e:
+        append_run_line(path, entry)
+    except (OSError, TypeError, ValueError) as e:
+        # TypeError/ValueError：append_run_line 的 json.dumps 无 default=str
+        # 兜底（本函数既有调用方条目值均为 str/int/None/list，格式不变），
+        # 序列化异常与 OSError 一并按「尽力而为」语义吞掉。
         logger.debug("self_update: 审计写入失败（不阻断主流程）: %s", e)
 
 
