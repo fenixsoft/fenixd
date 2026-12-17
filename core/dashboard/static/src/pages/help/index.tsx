@@ -827,7 +827,9 @@ function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { do
   const intl = useIntl();
   const [index, setIndex] = useState<{ sections: IndexedDoc[]; inverted: Map<string, Set<number>> } | null>(null);
   const [query, setQuery] = useState('');
-  // 索引构建：进入帮助中心（docs 清单就绪）时一次性拉全量正文
+  // 索引构建：进入帮助中心（docs 清单就绪）时一次性拉全量正文；
+  // intl.locale：界面语言切换时按新语言重建索引（正文语言随 locale 拉取，
+  // 口径同单篇加载 effect 的语言重取）
   useEffect(() => {
     if (!docs.length) return;
     let cancelled = false;
@@ -836,7 +838,7 @@ function HelpSearch({ docs, docsError = '', onNavigate, titlebar = false }: { do
       .then((idx) => { if (!cancelled) setIndex(idx); })
       .catch(() => { if (!cancelled) setIndex({ sections: [], inverted: new Map() }); });
     return () => { cancelled = true; };
-  }, [docs]);
+  }, [docs, intl.locale]);
 
   const hits: SearchHit[] = useMemo(() => {
     const q = query.trim();
@@ -1367,7 +1369,10 @@ export default function HelpPage() {
   // 按动线渲染上下篇导航。文档反馈条已移除（revise-help-page-layout 2.3）：
   // 阅读区页脚仅保留上下篇导航；后端 POST /api/help/feedback 端点与
   // .fenix/help_feedback.jsonl 落盘链路保留不动（D4，仅失去页面入口）。
-  const contentReady = !!docData && docData.name === currentDoc && !docLoading && !error;
+  // 归属判定与移动端/renderContent 同口径：英文覆盖层文档接口回显 name 带 en/
+  // 前缀，须经 baseDocName 归一后再比对（否则英文界面下 contentReady 恒 false，
+  // 页内目录开关与上下篇导航不渲染）
+  const contentReady = !!docData && baseDocName(docData.name) === currentDoc && !docLoading && !error;
   const hasDocToc = contentReady && !!docData!.content && extractTocHeadings(docData!.content).length > 0;
   const footerNode = contentReady && docs.length ? (
     <PrevNextNav docs={docs} currentDoc={currentDoc} onDocChange={handleDocChange} />

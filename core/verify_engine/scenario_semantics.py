@@ -862,7 +862,7 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
                 or old.get("value") != new.get("value") \
                 or (old.get("env") or {}) != (new.get("env") or {}):
             return RELAX, "探针脚本/执行前提（stdin/value/env）改写未经证明收紧"
-        return guard or (NEUTRAL, "探针脚本内部改写（command 未变）")
+        return guard or (NEUTRAL, "探针附属字段调整（command/stdin/value/env 未变）")
     # 无 target 步骤（dialog 属交互词表但不要求 target）先对账载荷 relax：
     # value 承载载荷本体的动作与 dialog 的 prompt_text（提交文本）改写
     # 不得落兜底「附属字段调整」中性放行，与 target 分支载荷 relax 同

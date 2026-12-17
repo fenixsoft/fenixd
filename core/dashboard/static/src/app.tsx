@@ -35,6 +35,7 @@ import {
   initLocalePreference,
   registerLocaleApplier,
   LOCALE_APPLIED_EVENT,
+  UMI_LOCALE_STORAGE_KEY,
 } from './utils/localePreference';
 import { PageTitleBarFiltersSlot, PageTitleBarHeaderSlot } from './components/PageTitleBar';
 import { dshLayoutTokenFor, dshThemeConfig, DSH_PRIMARY_DARK } from './theme';
@@ -43,7 +44,23 @@ import { dshLayoutTokenFor, dshThemeConfig, DSH_PRIMARY_DARK } from './theme';
 // 该双参解析必须注册 customParseFormat 插件才生效（缺省解析得 Invalid Date，
 // TimePicker 空显且保存产出 'Invalid Date' 被后端 400）。统一在此全局注册。
 dayjs.extend(customParseFormat);
-dayjs.locale('zh-cn');
+// 顶层缺省 dayjs locale 按首帧生效档初始化（code-review a81fe98b8062）：防闪烁
+// 内联脚本（config.ts FIRST_FRAME_LOCALE_SCRIPT）先于本模块求值写 umi_locale，
+// 直读同源键即首帧生效档。此处不可用 umi getLocale()——本模块经 core/plugin.ts
+// 以 runtime plugin 形态随 entry import 求值，早于 render() 内
+// createPluginManager()，getLocale 首行 getPluginManager().applyPlugins 对
+// null 取属性必抛（整站加载失败）。键缺失/存储异常/node 环境回退 zh-cn，
+// 映射口径与 ThemeRoot 的 antdLocaleFor / useEffect([locale]) 一致
+// （'en-US'→en，其余→zh-cn；后者挂载后仍负责档位热切换纠正）。
+let firstFrameLocale: string | null = null;
+if (typeof window !== 'undefined') {
+  try {
+    firstFrameLocale = window.localStorage.getItem(UMI_LOCALE_STORAGE_KEY);
+  } catch {
+    // 隐私模式等读取异常：按缺省 zh-cn
+  }
+}
+dayjs.locale(firstFrameLocale === 'en-US' ? 'en' : 'zh-cn');
 
 /**
  * 全局初始数据：拉取项目列表供侧边栏「项目」二级菜单使用

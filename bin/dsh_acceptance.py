@@ -829,8 +829,11 @@ def run_agent_lane(*, lane: str, device: Dict[str, Any], fixture: Dict[str, Any]
         # 观测窗与车道线程同生命周期（沿用 join 截止时刻）：spawn 前置
         # （adapter 健康门/bundle 探测）耗时超独立固定窗，会把成功完成的
         # 车道误判成「未观测到在飞 dsh headless 进程」（假阴性）
-        lane_deadline = time.time() + timeout + 60
-        while (time.time() < lane_deadline
+        # 截止钟用 monotonic（code-review item 52dead905b99）：墙钟遇 NTP 回拨
+        # /虚拟机迁移恢复会倒退，观测窗被提前耗尽、正常车道误判超时收割；
+        # 与 run_full_suite/fenixd_supervisor 等待窗的单调钟口径对齐
+        lane_deadline = time.monotonic() + timeout + 60
+        while (time.monotonic() < lane_deadline
                and "ret" not in box and "err" not in box):
             for proc in _snapshot_running_agents(runner):
                 if proc.poll() is not None:
@@ -844,7 +847,7 @@ def run_agent_lane(*, lane: str, device: Dict[str, Any], fixture: Dict[str, Any]
             # 观测的 dsh 子进程争抢，反过来拉长被测车道耗时（elapsed_seconds
             # 是基线对比输入）。事件驱动等待：车道收口即时退出观测窗
             lane_done.wait(0.2 if inflight_seen else 0.1)
-        th.join(timeout=max(0.0, lane_deadline - time.time()))
+        th.join(timeout=max(0.0, lane_deadline - time.monotonic()))
     finally:
         set_current_adapter(prev)
     if th.is_alive() and "ret" not in box and "err" not in box:
@@ -1584,9 +1587,11 @@ def run_smoke(args: argparse.Namespace) -> int:
             # 无限阻塞、证据文件永不落盘。共享截止取 timeout+180（略大于最
             # 慢内层总时限 timeout+60+收割余量），任一车道超时按装置失败
             # 抛出 → 经外层 except 落 device_error，评估/落盘/退出照常收口
-            lane_join_deadline = time.time() + args.timeout + 180
+            # join 兜底截止同用 monotonic（code-review item 52dead905b99）：
+            # 与车道观测窗同钟，墙钟回拨不会提前耗尽兜底窗
+            lane_join_deadline = time.monotonic() + args.timeout + 180
             for th in lane_threads:
-                th.join(timeout=max(0.0, lane_join_deadline - time.time()))
+                th.join(timeout=max(0.0, lane_join_deadline - time.monotonic()))
                 if th.is_alive():
                     # 兜底超时的有界收割（code-review item 0df5709864be）：仍
                     # 挂起车道线程持有的 runner/mock 不在任何 finally 链上
@@ -2198,8 +2203,10 @@ def _real_agent_lane(lane: str, adapter, fixture: Dict[str, Any],
         th = threading.Thread(target=_drive, daemon=True)
         th.start()
         # 同 run_agent_lane：观测窗沿用 join 截止时刻，与车道线程同生命周期
-        lane_deadline = time.time() + timeout + 120
-        while (time.time() < lane_deadline
+        # 截止钟用 monotonic（code-review item 52dead905b99）：同 run_agent_lane
+        # 观测窗口径，墙钟回拨不提前耗尽观测窗误判超时
+        lane_deadline = time.monotonic() + timeout + 120
+        while (time.monotonic() < lane_deadline
                and "ret" not in box and "err" not in box):
             for proc in _snapshot_running_agents(runner):
                 if proc.poll() is not None:
@@ -2211,7 +2218,7 @@ def _real_agent_lane(lane: str, adapter, fixture: Dict[str, Any],
                     inflight_seen = True
             # 同 run_agent_lane：在飞观测后保留固定采样间隔，不做热自旋
             time.sleep(0.4 if inflight_seen else 0.2)
-        th.join(timeout=max(0.0, lane_deadline - time.time()))
+        th.join(timeout=max(0.0, lane_deadline - time.monotonic()))
     finally:
         set_current_adapter(prev)
     if th.is_alive() and "ret" not in box and "err" not in box:

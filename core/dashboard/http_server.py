@@ -132,8 +132,12 @@ class DashboardHTTPServer(ThreadingHTTPServer):
         # _cache_ts/_projects_cache 依赖 GIL 原子性与写侧列表整体替换（discover
         # 结果只换引用、不原地改内容），最坏 TTL 内多一次 discover，无半构造
         # 列表或数据损坏面，故不加锁。
+        # 两条路径统一返回浅拷贝（code-review item 2b49369bf438）：项目数极小
+        # （拷贝开销远低于一次 discover），换调用方误 append/sort(inplace) 不
+        # 污染 TTL 窗口内其他请求共享的缓存列表；元素 dict 仍共享，调用方本就
+        # 只读（project_by_name/routes/watcher 均仅遍历）。
         if time.time() - self._cache_ts <= self._cache_ttl:
-            return self._projects_cache
+            return list(self._projects_cache)
         with self._projects_lock:
             if time.time() - self._cache_ts > self._cache_ttl:
                 try:
@@ -144,7 +148,7 @@ class DashboardHTTPServer(ThreadingHTTPServer):
                 finally:
                     # 以扫描完成时刻起算 TTL：慢扫描（含注定失败的发现）不压缩缓存有效期
                     self._cache_ts = time.time()
-            return self._projects_cache
+            return list(self._projects_cache)
 
     def invalidate_projects_cache(self):
         """使 projects() 的 TTL 缓存立即失效（下一次调用强制重新 discover）。

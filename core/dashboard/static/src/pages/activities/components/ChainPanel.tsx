@@ -940,9 +940,13 @@ export default function ChainPanel({
     const inflArb = inFlight.filter((i) => i.phase === 'arbiter').length;
     const queueMajor = queue.filter((e) => e.severity === 'major' || e.severity === 'critical').length;
     const nowMs = Date.now();
-    const within24 = escalations.filter(
-      (e) => e.created && Number.isFinite(new Date(e.created).getTime()) && nowMs - new Date(e.created).getTime() <= 24 * 3600 * 1000,
-    ).length;
+    // fix 77d927643fb2: 补下界 nowMs - t >= 0 排除未来时间戳（时钟漂移/脏数据致 created 晚于当前），
+    // 负差值原先因 <= 24h 恒真而误计入近24h上升件数
+    const within24 = escalations.filter((e) => {
+      if (!e.created) return false;
+      const t = new Date(e.created).getTime();
+      return Number.isFinite(t) && nowMs - t >= 0 && nowMs - t <= 24 * 3600 * 1000;
+    }).length;
     const sigsN = signatures.length;
     const linkedSigs = signatures.filter((s) => s.esc_total > 0);
     const linked = linkedSigs.length;

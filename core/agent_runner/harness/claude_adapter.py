@@ -391,6 +391,32 @@ def _claude_settings_path(project_root: Path | str) -> Optional[str]:
     return str(p) if p.exists() else None
 
 
+def _pop_stale_auth_token(
+    env: Dict[str, str], env_overrides: Optional[Dict[str, str]]
+) -> None:
+    """Provider 链覆盖生效时清除继承的 ANTHROPIC_AUTH_TOKEN（agent-run 与
+    clean 两 env 口径共用的清理门，item 18eb107922db 收敛为同一助手）。
+
+    claude-code 认证时 AUTH_TOKEN 优先于 API_KEY：env_overrides 以
+    BASE_URL/API_KEY 路由到 Provider 覆盖端点而 ambient 残留 AUTH_TOKEN
+    （如 supervisor/tmux 环境里残留的火山 ark token）时，请求以错误的
+    Bearer 认证打到覆盖端点 → 401。清理门放宽（code-review item
+    902af6a32271）：baseurl-only 链同样受此故障影响，BASE_URL/API_KEY
+    任一覆盖即清；覆写自身显式携带 AUTH_TOKEN 时不清（env.update 已落
+    显式值，尊重调用方意图）。空 overrides 短路。
+    """
+    if not env_overrides:
+        return
+    if (
+        "ANTHROPIC_AUTH_TOKEN" not in env_overrides
+        and (
+            "ANTHROPIC_BASE_URL" in env_overrides
+            or "ANTHROPIC_API_KEY" in env_overrides
+        )
+    ):
+        env.pop("ANTHROPIC_AUTH_TOKEN", None)
+
+
 def build_env(req: SpawnRequest) -> Optional[Dict[str, str]]:
     """按 SpawnRequest.env_mode 构造子进程 env（三种口径，见 protocol 常量）。
 
@@ -399,7 +425,8 @@ def build_env(req: SpawnRequest) -> Optional[Dict[str, str]]:
       ANTHROPIC_AUTH_TOKEN）+ FENIX_RUN_PROJECT_ROOT/FENIX_RUN_WORKTREE +
       CLAUDE_CODE_ENABLE_TODO_TOOLS 注入；
     - clean：一次性 spawn 口径——os.environ 副本剔除 agent-run 专用键
-      （AGENT_RUN_BANNED_ENV_KEYS 单一口径）；
+      （AGENT_RUN_BANNED_ENV_KEYS 单一口径），链覆盖时与 agent-run 同门
+      清除残留 ANTHROPIC_AUTH_TOKEN（item 18eb107922db）；
     - inherit：返回 None（Popen 不传 env，完整继承——叙事通道现状）。
     """
     # 未知 env_mode fail-fast（code-review item 0e2abeaf2b12，与
@@ -429,27 +456,18 @@ def build_env(req: SpawnRequest) -> Optional[Dict[str, str]]:
                     if key not in AGENT_RUN_BANNED_ENV_KEYS
                 }
             )
+        # 链覆盖清理门与 agent-run 口径收敛（item 18eb107922db）：clean 车道
+        # 携带 ANTHROPIC_BASE_URL/API_KEY 覆盖时，ambient 残留 AUTH_TOKEN
+        # 同样会以错误 Bearer 认证打到覆盖端点 → 401，复用同一助手函数
+        # （助手自带空 overrides 短路与「覆写显式携带 AUTH_TOKEN 不清」）。
+        _pop_stale_auth_token(env, req.env_overrides)
         _ensure_sandbox_flag(env)
         return env
     # ── ENV_MODE_AGENT_RUN（主车道）────────────────────────────────────
     env = os.environ.copy()
     if req.env_overrides:
         env.update(req.env_overrides)
-        # Provider 覆盖生效时清除继承的 ANTHROPIC_AUTH_TOKEN（如 supervisor/tmux
-        # 环境里残留的火山 ark token）。claude-code 认证时 AUTH_TOKEN 优先于
-        # API_KEY，残留 token 会让请求以错误的 Bearer 认证打到 Provider → 401。
-        # 清理门放宽（code-review item 902af6a32271）：baseurl-only 链（仅
-        # 覆写 ANTHROPIC_BASE_URL 路由到新端点）同样受残留 token 的 401 故障
-        # 影响，BASE_URL/API_KEY 任一覆盖即清；覆写自身显式携带 AUTH_TOKEN
-        # 时不清（env.update 已落显式值，尊重调用方意图）。
-        if (
-            "ANTHROPIC_AUTH_TOKEN" not in req.env_overrides
-            and (
-                "ANTHROPIC_BASE_URL" in req.env_overrides
-                or "ANTHROPIC_API_KEY" in req.env_overrides
-            )
-        ):
-            env.pop("ANTHROPIC_AUTH_TOKEN", None)
+        _pop_stale_auth_token(env, req.env_overrides)
 
     # worktree 隔离纵深（2026-09-08 skill 基路径锚定事故）：把项目根与本次
     # worktree 交给 PreToolUse 守卫 hook（block-main-tree-write.py），拦截

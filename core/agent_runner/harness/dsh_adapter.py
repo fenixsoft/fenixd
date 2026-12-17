@@ -169,11 +169,15 @@ DSH_SESSION_ADOPT_DEAD_MARKER = "does not exist; omit --session-id"
 #: resume 采纳失败的宽松兜底正则（held/refus/cwd-mismatch 分支——错误文本
 #: 签名未逐字实测（探针仅覆盖未知 id），命中面较宽：任何同时含「session」
 #: 词干与否定词的无关错误也会判 resume 死，误判代价仅是新会话回退重跑一次
-#: （可接受）。探针下次覆盖这三类错误文本后，把实测签名收进常量表并收窄
-#: 本正则；tests/test_harness_dsh_adapter.py::TestSessionBinding 已锚定当前
-#: 兜底行为，收窄时同步改写锚点。
+#: （可接受）。词干与否定词以 ``[\s\S]*`` 连接跨行匹配（item
+#: 6fc0554dba56——原 ``.*`` 不吞换行，多行错误文本里「session」与否定词
+#: 分处两行时漏判 resume 死、runner 新会话回退不触发；无界回溯在真实错误
+#: 文案长度下无风险）。``does not exist`` 分支已删（``not exist`` 子串
+#: 覆盖、语义冗余）。探针下次覆盖这三类错误文本后，把实测签名收进常量表
+#: 并收窄本正则；tests/test_harness_dsh_adapter.py::TestSessionBinding 已
+#: 锚定当前兜底行为，收窄时同步改写锚点。
 DSH_SESSION_ADOPT_FALLBACK_PATTERN = (
-    r"session\b.*\b(not exist|does not exist|held|refus|mismatch)"
+    r"session\b[\s\S]*\b(not exist|held|refus|mismatch)"
 )
 
 # ── init 事件工具表（probe-findings「工具注册面补充」逐字对账）────────────
@@ -778,9 +782,11 @@ class DshAdapter:
 
     # ── 协议成员 ─────────────────────────────────────────────────────
 
-    @property
-    def name(self) -> str:
-        return "dsh"
+    #: harness 标识。类属性形态（item 1ec4efaf29d1——与 protocol.py
+    #: HarnessAdapter「name: str = ""」及 ClaudeAdapter.name 对齐；原
+    #: @property 恒返 "dsh"，值不依赖 _config，类级访问此前拿到的是
+    #: property 对象而非字面）。
+    name = "dsh"
 
     @property
     def profile(self) -> str:
@@ -1384,11 +1390,14 @@ class DshAdapter:
         # 方向别被带偏；两通道皆空才落 version '' 分支）。首行可能带前缀
         # 文案/构建信息（如「dsh 0.2.2-rc.1」），整行精确比对对输出格式
         # 脆弱（code-review 6a1a3649e5d1）——改用正则从首行提取 semver
-        # 形态再比对兼容下限：多候选时判定锚定行内第一个可解析候选
-        # （item b80deb1dc90e——不挑「过下限」者，否则行内更大版本样
-        # 字段（node 运行时/构建日期等，semver 解析恒过下限）会掩盖
-        # 真实偏低版本放行，与 fail-loud 相悖），提取不到 semver 则维持
-        # 整行原样落失败分支（报错文案仍呈现原始现场）。
+        # 形态再比对兼容下限：多候选时全候选解析后取最小值比对
+        # （item 6ebd40b7a611，保守 fail-loud——b80deb1dc90e 的「锚定行内
+        # 第一个可解析候选」在版本样噪声先行时（如『built 2026.10.14,
+        # version 0.2.1』首个可解析候选恰是构建日期，解析恒过下限）会放行
+        # 真实偏低版本，与 fail-loud 相悖；取最小值使任何可解析偏低候选都
+        # 拦下门，代价仅是极端噪声形态下的误报 fail-loud，方向正确），
+        # 提取不到 semver 则维持整行原样落失败分支（报错文案仍呈现原始
+        # 现场）。
         first_line = ""
         for stream in (version_stdout_text, version_stderr_text):
             stripped = (stream or "").strip()
@@ -1399,10 +1408,13 @@ class DshAdapter:
         # 连字符）天然截断候选，不吞入比对串（如「dsh 0.2.2-rc.1.」提取
         # ``0.2.2-rc.1`` 而非 ``0.2.2-rc.1.``）。
         candidates = re.findall(r"\d+\.\d+\.\d+(?:-\w+)*(?:\.\w+)*", first_line)
-        version = next(
-            (c for c in candidates if parse_dsh_version(c) is not None),
-            candidates[0] if candidates else first_line,
-        )
+        parseable = [
+            c for c in candidates if parse_dsh_version(c) is not None
+        ]
+        if parseable:
+            version = min(parseable, key=parse_dsh_version)
+        else:
+            version = candidates[0] if candidates else first_line
         if not dsh_version_supported(version):
             raise HarnessHealthError(
                 f"dsh 版本 {version!r} 低于最低兼容版本 "

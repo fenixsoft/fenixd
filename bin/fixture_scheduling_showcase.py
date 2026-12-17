@@ -259,7 +259,11 @@ def _alerts_count() -> int:
     alerts_path = ROOT / ".fenix" / "admin_alerts.json"
     try:
         data = json.loads(alerts_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        # UnicodeDecodeError（code-review item 2f0ba56d4c79）：文件含非法
+        # UTF-8 字节时 read_text 抛出（ValueError 族，非 OSError），不补会
+        # 使 --status 在 show_status 无 try 包裹的调用点裸 traceback，
+        # 损坏文件按 0 条记录降级，与 docstring「损坏按 0」口径一致。
         return 0
     if not isinstance(data, list):
         return 0

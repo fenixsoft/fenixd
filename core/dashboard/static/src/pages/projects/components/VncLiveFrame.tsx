@@ -92,6 +92,15 @@ export default function VncLiveFrame({
     return () => clearInterval(timer);
   }, [src]);
 
+  // 重挂（frameKey 自愈/手动重载）或换端点（src 变更）后 contentDocument
+  // 短暂是空白页，上方轮询读到 null 不落库会沿用上一帧的旧桌面分辨率——
+  // 新画面出画前按上一端点的分辨率排版。复位为 null 回落 16:9 兜底
+  // （code-review item 8595c0470a01）；置于轮询 effect 之后，src 变更的同一
+  // 次提交里复位最后执行，压过轮询首拍可能读到的旧文档值。
+  useEffect(() => {
+    setDesktop(null);
+  }, [src, frameKey]);
+
   const fit = fitVncFrame(wrapWidth, maxHeight, desktop);
   // 容器宽未测得（SSR / 首帧）：回落修复前的 CSS 形态，测量后即刻切换
   const measured = fit.width > 0;

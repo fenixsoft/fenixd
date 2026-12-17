@@ -17,6 +17,27 @@ sys.path.insert(0, str(REPO))
 from core.admin_store import SIGNAL, AdminStore, ESCALATION  # noqa: E402
 from tests.helpers import FakeLogger  # noqa: E402
 
+# ── 内部接口依赖清单（code-review item 400326408cbf）────────────────────────
+# 本探针依赖下述 tests 夹具私有符号与 core 私有方法驱动被测行为；上游重构
+# （tests/test_code_fix.py 夹具改名/移签名，core/admin_monitor.py 内部属性或
+# 方法调整）时 MUST 同步维护本清单，否则探针 ImportError/AttributeError 非零
+# 退出——场景门虽可发现，但缺清单时定位成本高：
+#   1. tests.test_code_fix._CFG_ON（模块级 dict，tests/test_code_fix.py；
+#      code-fix 闸门开启配置，_run_guard 消费）
+#   2. tests.test_code_fix._FakeRunner（假 runner 类，同文件；实例属性
+#      fix_calls / regression_calls 记录调用，_run_guard 计数断言）
+#   3. tests.test_code_fix._item（条目工厂函数，同文件）
+#   4. tests.test_code_fix._write_items（items 落盘助手，同文件）
+#   5. tests.test_code_fix._write_verify_yaml（verify.yaml 落盘助手，同文件；
+#      with_regression=False 驱动 missing 态）
+#   6. AdminMonitor.__new__ 绕过构造器后手工装配实例属性 store / logger
+#      （属性名同 core/admin_monitor.py 构造器；guard 之外的 nudge/nudge_cap/
+#      nudge_empty/bump 四个 cmd_* 共用该装配形态）
+#   7. AdminMonitor._attach_stale_alert_nudge（实例方法，core/admin_monitor.py；
+#      nudge 系列断言「24h 超龄催办」证据文本与裁决选项注入）
+#   8. AdminMonitor._bump_stale_severity（实例方法，同文件；bump 场景断言两次
+#      调用计数与严重度迁移）
+
 TMP_BASE = REPO / ".history" / "tmp"
 TMP_BASE.mkdir(parents=True, exist_ok=True)
 

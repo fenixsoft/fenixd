@@ -357,10 +357,10 @@ def running_run_ids_for_spec(project_root, spec: str) -> list:
     running，宁可保守不删。
 
     Returns: 仍在跑的 run 产物 stem 列表（含 -a<n>/-r<n> 后缀，供调用方
-    精确终止/展示）。runs 目录 glob 迭代中途 OSError（扫描中断，无法证明
-    「扫过且无在跑」）时返回 ``RUN_SCAN_INTERRUPTED_SENTINEL`` 单元素保守
-    哨兵列表（item fc159f86ab16）：删除闸门类消费方按「未知即有在跑」
-    fail-closed 处置，不返回残缺清单放行删除。
+    精确终止/展示）。runs 目录入口探测失败或 glob 迭代中途 OSError（扫描
+    中断，无法证明「扫过且无在跑」）时返回 ``RUN_SCAN_INTERRUPTED_SENTINEL``
+    单元素保守哨兵列表（item fc159f86ab16 / 2dca639c8754）：删除闸门类
+    消费方按「未知即有在跑」fail-closed 处置，不返回残缺清单放行删除。
     """
     from core.agent_runner.liveness import (
         RUN_TERMINAL_EVENT_TYPES,
@@ -369,8 +369,19 @@ def running_run_ids_for_spec(project_root, spec: str) -> list:
 
     runs_dir = Path(project_root) / ".fenix" / "runs"
     running: list = []
-    if not runs_dir.is_dir():
-        return running
+    # 入口探测 OSError 容错（code-review item 2dca639c8754，与 runs.get_runs
+    # 入口探测同款防护）：is_dir() 仅吞 ENOENT/ENOTDIR 等存在性 errno，
+    # EACCES/EIO（权限收紧、挂载抖动）会直接上抛——原裸探测沿调用链穿透
+    # freeze_spec（dashboard 冻结请求 500）与 soft_delete_spec（其调用点
+    # 无 try 包裹，破坏「以返回 dict 报错、不裸抛异常」契约）。降级方向与
+    # 下方 glob 迭代分支哨兵口径对齐：无法证明「扫过且无在跑」时返回保守
+    # 哨兵——删除闸门仍按「未知即有在跑」fail-closed（不因探测失败改判
+    # 空目录放行删除），展示类消费方按 1 个保守计数。
+    try:
+        if not runs_dir.is_dir():
+            return running
+    except OSError:
+        return [RUN_SCAN_INTERRUPTED_SENTINEL]
     try:
         for p in runs_dir.glob("*.jsonl"):
             if run_spec_part(p.stem) != spec:

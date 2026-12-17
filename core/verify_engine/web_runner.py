@@ -42,6 +42,13 @@ def locate_app_base_url(candidates: list, logger=None) -> str:
     只扫 detail 会漏掉失联场景，探针保守判健康，整轮伪失败无法降级 blocked-env
     （add-v3-spec-detail-page 教训）。
     """
+    # code-review item dfa762f5f3a1：deferred_candidate 收集提升到外层候选循
+    # 环之上——原先在单候选 finditer 循环结束后立即采纳返回，候选1仅含剥尾
+    # 残址（如箭头粘连的 http://a-）时直接 return，后续候选中的真实完整
+    # URL 无从入选，探针打向半截地址伪判失联，与本方法「优先返回更完整候
+    # 选」的声明意图在跨候选维度不一致。改为全部候选扫完仍无完整候选时才
+    # 采纳残址兜底。
+    deferred_candidate = None
     for r in candidates:
         # code-review item 93baf5aa6007：外层候选与内层 step 同款类型防护，
         # 非 dict 候选直接跳过，避免 AttributeError 穿出探针链路（探针
@@ -75,7 +82,6 @@ def locate_app_base_url(candidates: list, logger=None) -> str:
             # finditer 依序出候选：剥尾且无显式端口的残址暂缓采纳，优先返
             # 回更完整候选（未剥尾、或含显式端口）；全串无更完整候选时保
             # 留残址兜底（debug 留痕，与下方 ValueError 分支口径一致）。
-            deferred_candidate = None
             for m in re.finditer(r"(https?://[^\s'\");,;>，。、；：？！）】》」』]+)", detail):
                 url = m.group(1).rstrip("/")
                 # 排除集缺半角「.,;:]>」等闭合标点：错误文案 URL 后紧跟句点/
@@ -116,13 +122,13 @@ def locate_app_base_url(candidates: list, logger=None) -> str:
                             )
                     continue
                 return f"{parts.scheme}://{parts.netloc}"
-            if deferred_candidate is not None:
-                if logger:
-                    logger.debug(
-                        "verify_engine",
-                        f"base_url 考古：无更完整候选，采纳剥尾残址兜底: {deferred_candidate!r}",
-                    )
-                return deferred_candidate
+    if deferred_candidate is not None:
+        if logger:
+            logger.debug(
+                "verify_engine",
+                f"base_url 考古：无更完整候选，采纳剥尾残址兜底: {deferred_candidate!r}",
+            )
+        return deferred_candidate
     return ""
 
 

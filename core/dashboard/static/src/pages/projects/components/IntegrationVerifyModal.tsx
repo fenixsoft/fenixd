@@ -25,7 +25,7 @@
 // 数据：getIntegrationVerifyRounds 轮询刷新（活跃轮 3s 节拍；终态停表）。
 // 弹窗由用户点击手势打开（时间轴节点点击）。
 import { App, Button, Modal, Popconfirm, Progress, Select, Space, Tabs, Tag, theme, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useIntl } from '@umijs/max';
 import {
   getIntegrationVerifyRounds,
@@ -192,6 +192,27 @@ function VncEntry({
     setBlocked(!w);
   };
   const rawEndpoint = roundEndpoint(round);
+  // 自愈重载（code-review item 2ff2609f93f7，对齐 IntegrationVerifyInline 的
+  // item 4eb69e2ba1ff 同款机制）：活跃轮容器 create 尾段端点尚未注册 / viewer
+  // 上游不可达窗口期，iframe 加载到反代错误文案帧后常驻——弹窗内此前无任何
+  // 重挂机制，需手动重开弹窗才恢复。15s 周期 bump tick 触发帧 key 重挂，
+  // onLoad 按文档文本含反代失败签名判「未出画」、否则判画面就绪并停表——
+  // 正常态不每 15s 整帧重挂、反复断开重连 noVNC 流。签名与 Inline 同源
+  // （playgroup_routes.py 已文档化契约）。
+  const [tick, setTick] = useState(0);
+  const [frameReady, setFrameReady] = useState(false);
+  useEffect(() => {
+    if (frozen || noViewer || !rawEndpoint || frameReady) return;
+    const t = setInterval(() => setTick((v) => v + 1), 15000);
+    return () => clearInterval(t);
+  }, [frozen, noViewer, rawEndpoint, frameReady]);
+  const handleFrameLoad = (e: SyntheticEvent<HTMLIFrameElement>) => {
+    const text = e.currentTarget.contentDocument?.documentElement?.textContent ?? '';
+    setFrameReady(
+      !text.includes('playgroup viewer not registered') &&
+        !text.includes('playgroup viewer upstream unavailable'),
+    );
+  };
   if (!frozen) {
     // 空端点守卫（code-review item 064e3150dfd9，IntegrationVerifyInline
     // 同款形态）：首拉返回前（fallback round 端点置空）或端点尚未映射时
@@ -237,8 +258,10 @@ function VncEntry({
             2.3）；桌面 / Android 画面按远端分辨率等比推导、纯观察（VncLiveFrame） */}
         {viewerKind === 'terminal' ? (
           <iframe
+            key={`${endpointLabel}-${tick}`}
             title={liveTitle}
             src={ivViewerUrl(endpointLabel)}
+            onLoad={handleFrameLoad}
             style={{
               display: 'block', width: '100%', aspectRatio: '16 / 9', maxHeight: 480,
               border: 'none', borderRadius: 6, background: '#000',
@@ -249,6 +272,8 @@ function VncEntry({
           src={ivViewerUrl(endpointLabel)}
           title={liveTitle}
           maxHeight={480}
+          frameKey={`${endpointLabel}-${tick}`}
+          onFrameLoad={handleFrameLoad}
         />
         )}
         <div style={{

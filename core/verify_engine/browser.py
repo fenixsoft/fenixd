@@ -409,13 +409,32 @@ class BrowserManager:
         self._generate_standalone_html()
 
     def _stop_dev_server(self):
-        """停止本地 HTTP 服务器。"""
+        """停止本地 HTTP 服务器。
+
+        shutdown / server_close 逐步独立容错（code-review item ed8976968cbf，
+        与 stop() 的 browser.close/playwright.stop 同款）：任一步抛错仅记
+        warning 不阻断后续释放。状态复位放 finally 无条件执行——否则 shutdown
+        抛错会留下「_dev_server 非 None 但端口已关」的半停状态，下次 start()
+        据此提前 return「已启动」，base_url 指向已关闭端口且无日志可区分。
+        """
         if self._dev_server:
-            self._dev_server.shutdown()
-            self._dev_server.server_close()
-            self._dev_server = None
-            self._dev_server_port = 0
-            self._base_url = ""
+            server = self._dev_server
+            try:
+                server.shutdown()
+            except Exception as e:
+                self._log(
+                    "warning", f"dev server shutdown 失败: {type(e).__name__}: {e}"
+                )
+            try:
+                server.server_close()
+            except Exception as e:
+                self._log(
+                    "warning", f"dev server server_close 失败: {type(e).__name__}: {e}"
+                )
+            finally:
+                self._dev_server = None
+                self._dev_server_port = 0
+                self._base_url = ""
 
     def _generate_standalone_html(self):
         """扫描 dist/assets 找到编译后的主应用资源，生成可独立运行的 verify.html。
@@ -2028,7 +2047,13 @@ class BrowserManager:
             low_contrast_upper_for_scenario,
         )
 
-        labels = classify_screenshot(
+        # 线程池执行（code-review item c8970f755601）：classify_screenshot 为
+        # 同步 CPU 密集解码+全图分块统计（4K 截图可达数百毫秒级），并行场景
+        # 共享事件循环时同步执行会卡住所有在飞场景的步骤推进；与 visual_diff
+        # 的同款调用同一先例（asyncio.to_thread）。截图本体 page.screenshot
+        # 保持 await 原位不动。
+        labels = await asyncio.to_thread(
+            classify_screenshot,
             str(path),
             low_contrast_upper=low_contrast_upper_for_scenario(str(name)),
         )
