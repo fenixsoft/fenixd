@@ -32,7 +32,18 @@ function ClaudeMessageList({ messages, showThinking = false }: ClaudeMessageList
   // Stable, deterministic keys for the messages rendered this pass.
   // Deriving keys purely from this render's ordered messages (intrinsic key,
   // disambiguated by occurrence index on collision) yields the same key for the
-  // same message order, so React preserves existing DOM nodes on prepend/append.
+  // same message order, so React preserves existing DOM nodes on prepend/append
+  // ——该稳定性仅在无键碰撞时成立（适用边界，code-review item 68a12dff1333）：
+  // 「加载更早事件」前置的消息若与既有消息落入同一内在键，其后同键消息的出现
+  // 序号整体 +1，React 视为不同元素而卸载重挂（ToolCard 展开态 / Reasoning 折叠
+  // 态丢失）。碰撞域极窄：本仓库唯一生产源 runEventsToChatMessages 中，七个身份
+  // 字段仅 tool 消息携带（CLI tool_use id 全局唯一；id 缺失时回退 tool-<序号>
+  // 本身即随位置漂移，属 runEvents.ts 兜底面、与本消歧无关），其余消息全走
+  // 「时间戳 + toolName + 前 48 字符」回退键，撞键须同毫秒 + 同型 + 同前缀（或
+  // 多条缺时间戳哨兵 0 事件内容重复），且事件级 prependWithoutOverlap 已保证前置
+  // 事件与已加载窗口互不重复。按首次出现登记跨渲染 Map 理论上可消此边界，但
+  // 变更消息（toolResult / thinking / task 回填）每轮转换换新引用，按对象身份
+  // 登记的键随之漂移、活跃回填卡片反被重挂，劣化流式场景，故保留现实现。
   const messageKeyMap = useMemo(() => {
     const keys = new WeakMap<ChatMessage, string>();
     const occurrences = new Map<string, number>();
