@@ -26,8 +26,9 @@ export function pickProjectDescription(
   fields: ProjectDescriptionFields | null | undefined,
   locale: string | undefined | null,
 ): string {
-  const zh = (fields?.description ?? '').trim();
-  const en = (fields?.description_en ?? '').trim();
+  // 非字符串（配置快照被写成数字等）按空串处理，与 llmHealth.ts asTrimmedString 口径对齐
+  const zh = typeof fields?.description === 'string' ? fields.description.trim() : '';
+  const en = typeof fields?.description_en === 'string' ? fields.description_en.trim() : '';
   if (isEnglishLocale(locale)) return en || zh;
   return zh || en;
 }

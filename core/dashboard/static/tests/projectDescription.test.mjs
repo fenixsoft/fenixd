@@ -43,6 +43,9 @@ test('两语言皆空返回空串（调用方展示占位）', () => {
   assert.equal(pickProjectDescription(null, 'zh-CN'), '');
   // null 字段形态（摘要降级行 / 旧后端缺键）安全
   assert.equal(pickProjectDescription({ description: null, description_en: null }, 'zh-CN'), '');
+  // 非字符串形态（配置快照被写成数字等）安全，按空串处理（与 llmHealth.ts asTrimmedString 口径对齐）
+  assert.equal(pickProjectDescription({ description: 123, description_en: null }, 'zh-CN'), '');
+  assert.equal(pickProjectDescription({ description: '中文', description_en: 456 }, 'en-US'), '中文');
 });
 
 test('首尾空白裁剪后判定', () => {
