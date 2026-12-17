@@ -39,6 +39,10 @@ from core.fs_utils import with_file_lock as _with_lock  # 锁原语公共归属 
 # 契约 KEBAB_LOOSE_RE（与 spec_gen/signals 侧权威名 KEBAB_RE 的差异、保留
 # 宽松形态的取舍见 core/spec_naming.py 常量注释）。
 from core.spec_naming import KEBAB_LOOSE_RE
+# SPEC 级产物语言取值白名单单源（add-spec-level-locale-override 3.2）：evo
+# 落盘 .spec.yaml 的 locale 行取值校验与读侧（spec_mode.read_spec_locale）、
+# 晋升 lint（promotion._lint_locale_dir）同源，MUST NOT 另立同值副本。
+from core.spec_mode import VALID_SPEC_LOCALES
 # todo.md 结构契约单源（code-review item 8455037f0c1f）：日期/小节标题正则、
 # 空小节占位、条目四字段标签统一从 core/todo_format.py 别名导入，本模块
 # （解析方）与 core/self_review.py（写入方）同源引用，MUST NOT 另立同值副本。
@@ -194,8 +198,8 @@ def _valid_title_en(value) -> bool:
     return _valid_title_value(value, 5, 80)
 
 
-def spec_yaml_text(created: str, title_cn=None, title_en=None) -> str:
-    """装配 .spec.yaml 文本：模板三行 + 可选 title / title_en 行。
+def spec_yaml_text(created: str, title_cn=None, title_en=None, locale=None) -> str:
+    """装配 .spec.yaml 文本：模板三行 + 可选 title / title_en / locale 行。
 
     title_cn 形态合法（str 且 5-25 字且不含换行/易碎 YAML 形态）时追加
     ``title: <值>`` 行；title_en 形态合法（str 且 5-80 字符，同关卡）时追加
@@ -204,6 +208,14 @@ def spec_yaml_text(created: str, title_cn=None, title_en=None) -> str:
     冒号/引号或 YAML 指示符（含 ``#``/``]``/``}``/`,`）开头等行结构漂移
     形态由 _valid_title_value 校验关卡拒绝（code-review item 3bd3a0e05e82、
     fc6489d306fb），不再依赖生成纪律；非法/缺省省略该行，草稿照常落盘。
+
+    locale 取值合法（在 core.spec_mode.VALID_SPEC_LOCALES 白名单 zh/en 内）时
+    追加 ``locale: <值>`` 行（add-spec-level-locale-override 3.2）：落盘侧与
+    title / title_en 同一写入点，调用方（materialize_draft）传项目 locale
+    （core.i18n.project_locale）——evo 立项的 SPEC 默认携带产物语言字段（design
+    D3 产出侧保障）；None / 白名单外缺省省略该行，草稿照常落盘（读侧对缺失
+    回退项目 locale，零迁移）。取值域为冻结枚举，无自由文本注入面，无需标题
+    同款的 YAML 形态关卡。
     保持 SPEC_YAML_TEMPLATE
     的 str.format 接收者形态（callsite arity guard 白名单键
     ("core/evolution.py", "format", "SPEC_YAML_TEMPLATE") 不含行号），
@@ -214,7 +226,23 @@ def spec_yaml_text(created: str, title_cn=None, title_en=None) -> str:
         text += f"title: {title_cn.strip()}\n"
     if _valid_title_en(title_en):
         text += f"title_en: {title_en.strip()}\n"
+    if locale in VALID_SPEC_LOCALES:
+        text += f"locale: {locale}\n"
     return text
+
+
+def _evo_project_locale(project_root) -> str:
+    """evo 落盘侧的项目产物语言读取（add-spec-level-locale-override 3.2）。
+
+    薄包装 core.i18n.project_locale（解析链单源，fail-open 缺省 zh 由其自身
+    兜底）；局部导入防环——core.i18n 是依赖图最底层（模块级零 core 导入），
+    本模块保持既有导入拓扑不反向穿透（与 prompt_builder 读取器同款先例）。
+    """
+    try:
+        from core.i18n import project_locale
+    except ImportError:
+        return "zh"
+    return project_locale(project_root)
 
 
 # 条目保留策略常量（保留最近 N 天 ∪ 最近 M 条，取较多数者）
@@ -1709,6 +1737,11 @@ def materialize_draft(item: dict, project_root) -> Tuple[Optional[Path], str]:
                 timelib.now_local().strftime("%Y-%m-%d"),
                 spec.get("title_cn"),
                 spec.get("title_en"),
+                # locale 与 title / title_en 同一写入点（add-spec-level-locale-
+                # override 3.2 / design D3）：evo 立项的 SPEC 默认携带产物语言
+                # 字段，值取「当时的项目 locale」。局部导入防环（core.i18n 依赖
+                # 图最底层零模块级 core 导入，与 prompt_builder 同款先例）。
+                _evo_project_locale(project_root),
             ),
             encoding="utf-8",
         )
