@@ -38,10 +38,20 @@ _H1_RE = re.compile(r"^# (.+?)\s*$", re.M)
 
 def _h1(path: Path) -> str | None:
     try:
-        m = _H1_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    return m.group(1).strip() if m else None
+    # 逐行扫描并用 ``` 围栏状态机跳过代码块内的 `#` 注释行，避免其先于真 H1 被误匹配
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            m = _H1_RE.match(line)
+            if m:
+                return m.group(1).strip()
+    return None
 
 
 def build_manifest(docs_dir: Path = HELP_DIR, order: list[str] | None = None) -> dict:
@@ -77,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="校验现有 manifest.json 与重生成结果一致")
     args = parser.parse_args(argv)
-    content = render(build_manifest())
+    manifest = build_manifest()  # 只构建一次，生成与计数共用同一份结果，避免读到不一致状态
+    content = render(manifest)
     if args.check:
         if not MANIFEST.is_file():
             print(f"--check 失败：{MANIFEST} 不存在（先运行生成模式入库）")
@@ -89,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         print("manifest.json --check: OK")
         return 0
     MANIFEST.write_text(content, encoding="utf-8")
-    print(f"manifest.json 已生成：{len(build_manifest()['docs'])} 篇")
+    print(f"manifest.json 已生成：{len(manifest['docs'])} 篇")
     return 0
 
 
