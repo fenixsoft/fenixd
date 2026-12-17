@@ -61,6 +61,19 @@ class H15ProjectFilesRoutesMixin:
             return None
         return root, relpath, abs_path
 
+    def _project_files_stat_size(self, abs_path: Path):
+        """download/raw 共用前置预检：目录 → 400，stat 取 size，
+        OSError → 404 "file not found"。成功返回 size；失败已发送错误响应
+        并返回 None（错误码/文案为两端点共同契约）。"""
+        try:
+            if abs_path.is_dir():
+                self._error(400, "path is a directory")
+                return None
+            return abs_path.stat().st_size
+        except OSError:
+            self._error(404, "file not found")
+            return None
+
     def _api_project_files_list(self, query):
         """GET /api/project-files/list?project=<name>&path=<relpath>
 
@@ -228,13 +241,8 @@ class H15ProjectFilesRoutesMixin:
         if target is None:
             return
         _root, _relpath, abs_path = target
-        try:
-            if abs_path.is_dir():
-                self._error(400, "path is a directory")
-                return
-            size = abs_path.stat().st_size
-        except OSError:
-            self._error(404, "file not found")
+        size = self._project_files_stat_size(abs_path)
+        if size is None:
             return
         filename = abs_path.name
         encoded = urllib.parse.quote(filename, safe="")
@@ -270,13 +278,8 @@ class H15ProjectFilesRoutesMixin:
         _root, _relpath, abs_path = target
         # 目录/存在性先于扩展白名单（目录无后缀，先判扩展会把目录误报成
         # "not an inline image"，文案歧义；对齐 download 的错误形态次序）
-        try:
-            if abs_path.is_dir():
-                self._error(400, "path is a directory")
-                return
-            size = abs_path.stat().st_size
-        except OSError:
-            self._error(404, "file not found")
+        size = self._project_files_stat_size(abs_path)
+        if size is None:
             return
         ctype = image_content_type(abs_path)
         if ctype is None:

@@ -408,7 +408,8 @@ class CodeReviewResult:
     - inserted/updated: 落账到 items.jsonl 的条目数（inserted=新插入，
       updated=重复观测刷新）
     - resolved: 全仓快照核销的条目数（仅 manual_full/全仓 scheduled 收尾
-      核销非 0）——分列前的单值口径兼容别名，恒等于 snapshot_closed；
+      核销非 0）——分列前的单值口径兼容别名，恒等于 snapshot_closed
+      （构造器在 snapshot_closed 非 0 时强制同步并告警分叉传值）；
       新消费方 MUST 用 snapshot_closed/fixed 两计数
     - snapshot_closed: 快照核销计数（本轮未再观测而关闭，非修复成果，
       evo-code-review-snapshot-writeoff-integrity R3）
@@ -436,8 +437,17 @@ class CodeReviewResult:
         self.success = success
         self.inserted = inserted
         self.updated = updated
-        self.resolved = resolved
         self.snapshot_closed = snapshot_closed
+        # resolved 是 snapshot_closed 的兼容别名：以 snapshot_closed 为准并由
+        # 构造器强制同步（防新构造点漏同步产生分叉信封）；仅既有测试/老构造方
+        # 单传 resolved 且 snapshot_closed 缺省 0 时保留原值兼容（不改签名）。
+        if snapshot_closed and resolved and resolved != snapshot_closed:
+            _logger.warning(
+                "CodeReviewResult resolved=%s != snapshot_closed=%s，按 "
+                "snapshot_closed 归一（resolved 仅为兼容别名）",
+                resolved, snapshot_closed,
+            )
+        self.resolved = snapshot_closed if snapshot_closed else resolved
         self.fixed = fixed
         self.error = error
         self.output = output

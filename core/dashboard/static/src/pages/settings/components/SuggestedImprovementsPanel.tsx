@@ -429,6 +429,11 @@ const SuggestedImprovementsPanel = forwardRef<
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  // 弹窗重入守卫（code-review item e1fc1446750d）：确认弹窗在 onClick 同步打开，
+  // 按钮 disabled/loading 要到确认后才生效，同帧双击批量/单条动作会叠出多个
+  // 相同确认弹窗、先后确认对已变化状态再执行一轮。ref 写读同帧原子短路，
+  // 弹窗 afterClose 统一复位（比照 SyncFromUserButton inFlight 口径）。
+  const modalOpenRef = useRef(false);
   // items 归属标记（code-review item 22ce653d70d5）：切换作用域后新请求返回前，
   // items 仍持有上一作用域的数据，复位 effect 与缺省过滤 effect 在同一轮提交内
   // 先后执行，旧数据非空即把一次性门置 true 并按旧条目落定 filterStatus——
@@ -796,11 +801,14 @@ const SuggestedImprovementsPanel = forwardRef<
   // 重开按配置预填重选，查看弹窗仍停在原条目可一键重试）。操作列菜单不传回调。
 
   const handleAccept = (item: EvolutionItem, onDone?: () => void) => {
+    if (modalOpenRef.current) return;
+    modalOpenRef.current = true;
     // 本次执行时刻按配置预填（spec_run_at 为空 = 立即），弹窗里可临时改
     const holder: AcceptSchedule = { startAfter: configStartAfter() };
     modal.confirm({
       title: t('settings.evolution.accept.title'),
       width: 640,
+      afterClose: () => { modalOpenRef.current = false; },
       content: (
         <>
           <div style={{ marginBottom: 12 }}>{t('settings.evolution.accept.confirm', { title: item.title })}</div>
@@ -837,8 +845,11 @@ const SuggestedImprovementsPanel = forwardRef<
   };
 
   const handleReject = (item: EvolutionItem, onDone?: () => void) => {
+    if (modalOpenRef.current) return;
+    modalOpenRef.current = true;
     modal.confirm({
       title: t('settings.evolution.action.reject'),
+      afterClose: () => { modalOpenRef.current = false; },
       content: t('settings.evolution.reject.confirm', { title: item.title }),
       okText: t('settings.evolution.action.reject'),
       cancelText: t('common.cancel'),
@@ -865,8 +876,11 @@ const SuggestedImprovementsPanel = forwardRef<
   // 仍在，下一轮分析 run 可能把它重新入库——确认弹窗须向用户明示。
 
   const handleDelete = (item: EvolutionItem, onDone?: () => void) => {
+    if (modalOpenRef.current) return;
+    modalOpenRef.current = true;
     modal.confirm({
       title: t('settings.evolution.delete.title'),
+      afterClose: () => { modalOpenRef.current = false; },
       content: (
         <>
           <div>{t('settings.evolution.delete.confirm', { title: item.title })}</div>
@@ -1016,6 +1030,7 @@ const SuggestedImprovementsPanel = forwardRef<
   };
 
   const runBatch = (action: BatchAction) => {
+    if (modalOpenRef.current) return;
     const targets = filteredItems.filter((i) => selectedRowKeys.includes(i.id));
     if (targets.length === 0) return;
 
@@ -1044,8 +1059,10 @@ const SuggestedImprovementsPanel = forwardRef<
     // 3535e67816d4）：弹窗停留跨过配置时刻后预填值已成过去时刻，现算顺延到
     // 下一个周期，避免把过去时刻提交为 start_after。
     const batchStartAfterPreview = action === 'accept' ? configStartAfter() : null;
+    modalOpenRef.current = true;
     modal.confirm({
       title: t('settings.evolution.batch.title', { action: t(verb) }),
+      afterClose: () => { modalOpenRef.current = false; },
       content: (
         <>
           <div>

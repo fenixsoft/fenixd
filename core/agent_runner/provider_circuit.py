@@ -752,7 +752,7 @@ class ProviderCircuit:
                 continue  # 签名命中但日期非法 → 试下一签名
             reset_epoch = naive.astimezone().timestamp()
             if reset_epoch <= time.time():
-                return None  # 已过期 → 按解析失败处理（回退固定冷却）
+                continue  # 已过期 → 与非法日期同口径试下一签名，耗尽后返回 None
             return reset_epoch
         return None
 
@@ -1066,6 +1066,7 @@ class ProviderCircuit:
                     isinstance(entry, (tuple, list))
                     and len(entry) == 2
                     and isinstance(entry[0], dict)
+                    and isinstance(entry[0].get("name"), str)
                     and entry[0].get("name")
                 ):
                     # repr 先截断再落日志（item eca6e353c54d）：条目来自内部

@@ -267,7 +267,7 @@ const ChainPanel = forwardRef<SettingsSectionHandle, ChainPanelProps>(
             {/* YAML 手编可写入重复信号串，原始串作 key 会触发 React 重复
                 key 告警——渲染前按 Set 去重，顺带消除展示层重复标签
                 （code-review c72293477c8b） */}
-            {Array.from(new Set(Array.isArray(config.chain?.blacklist) ? config.chain.blacklist : [])).map((sig) => (
+            {Array.from(new Set(normalizeBlacklistEntries(config.chain?.blacklist))).map((sig) => (
               <Tag key={sig} color="red" data-testid="chain-blacklist-tag">
                 {sig}
               </Tag>

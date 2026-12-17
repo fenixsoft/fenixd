@@ -651,13 +651,13 @@ class H5SettingsRoutesMixin:
 
 
     def _api_todo_post(self, query):
-        # 写类端点鉴权统一收敛在 base.py 派发入口的 Host 允许列表闸
-        # （code-review item c88388db6ddc），各写端点不逐点校验。
         """POST /api/todo?project=<name> — 保存项目 todo.md（整文件覆写）。
 
         body: {"content": <自由 Markdown>}。文件不存在时自动创建；
         daemon 自省会追加写入此文件，覆写保存以 UI 提交内容为准。
         """
+        # 写类端点鉴权统一收敛在 base.py 派发入口的 Host 允许列表闸
+        # （code-review item c88388db6ddc），各写端点不逐点校验。
         body = self._read_json_body()
         if body is None:
             return
