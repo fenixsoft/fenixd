@@ -26,7 +26,6 @@
 import { startHostChannel } from './hostChannel.ts';
 import { applyHostLocale } from './localePreference.ts';
 
-// [fenix-ignore:b3a6807ed715] kind 短形为双仓镜像冻结契约（dsh-plugins 桥接侧同钉 fenix-locale），本仓单侧改命名空间形会静默断连，须两仓协调演进
 /** 语言广播消息 kind（双仓镜像值：桥接侧字面量与本值逐字节一致）。 */
 export const LOCALE_MESSAGE_KIND = 'fenix-locale';
 
