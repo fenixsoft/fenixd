@@ -1,7 +1,7 @@
 # SPEC 中文标题（display name）
 
-<!-- knowledge: capability=spec-chinese-title rev=3
-     sources=spec/archive/2026-11-16-add-spec-chinese-title,spec/changes/add-locale-driven-artifacts-and-titles,spec/changes/add-english-titles-for-active-specs -->
+<!-- knowledge: capability=spec-chinese-title rev=4
+     sources=spec/archive/2026-11-16-add-spec-chinese-title,spec/changes/add-locale-driven-artifacts-and-titles,spec/changes/add-english-titles-for-active-specs,spec/changes/add-spec-level-locale-override -->
 
 SPEC 的人类可读展示名：立项双通道生成双语标题存入 `.spec.yaml`（`title` = 项目
 locale 语言的展示标题 + `title_en` = 英文标题），与 kebab-case 英文名构成
@@ -25,9 +25,11 @@ name/id 关系，供列表页名称副标题展示与名称搜索命中。
 - **活跃集双语齐备**：每个活跃 change（`spec/changes/` 下含 `.spec.yaml` 的目录；仅有 prototype/request 无 `.spec.yaml` 的目录不属于活跃集）同时携带非空 `title` 与非空 `title_en`；归档 SPEC 不在补写范围、永不改写（展示侧对缺失 `title_en` 回落 `title`）。英文标题从各 SPEC proposal/design 起草，描述「做什么」、不逐词直译 kebab 名（5-80 字符 plain scalar）。
 - **回填审计工具单点 `scripts/backfill_spec_title_en.py`**：`list` 枚举缺 `title_en` 的活跃 change（散兵盘点）；`set <name> <title>` 行级补写——紧随 `title:` 行插入、无 `title:` 行则文件尾追加，文件其余字节原样保留（`mode`/`created`/注释/键序不动）；`verify` 仅当活跃集 `title`+`title_en` 全齐备时退出 0。`verify` 是齐备性的审计入口，不进 pytest（活跃集完整性是工作流信号不是回归，pytest 只覆盖脚本对夹具的行为）。
 - **`set` 安全守卫**：标题值必须能被 `yaml.safe_load` 读回同一字符串（含 `: `、引号开头等易碎形态拒绝，退出非零且文件不动）；未知 change 名拒绝（退出非零，不建不改文件）；同参重跑幂等，恒一条 `title_en` 行、值为最新。
+- **SPEC 级产物语言字段 `locale`（add-spec-level-locale-override）**：`.spec.yaml` 可选字段（值域 `zh`/`en`），决定该 SPEC 的 agent 产物语言，解析单源 `core/i18n.py::spec_locale(project_root, spec_name)`，优先级链 SPEC `locale` → 项目 `general.locale` → `zh`；`.spec.yaml` 读取委托 `core/spec_mode.py::read_spec_locale`（与 `read_spec_mode` 同居同模式：同一 yaml 解析容错口径、同一签名缓存模式，缺失/非法/文件缺失/解析失败返回 `None`，归档条目同 mode 落 `None`）。**哪些车道按 SPEC 解析**（design D2 判定规则，规则写进 `prompt_builder._locale_section` docstring 防各自解释）：`spec_name` 存在且该 SPEC 是本次 run 的实现/评审/验证对象时按 SPEC 解析——`_build_prompt` 全部模板车道（planner-plan/planner-judge/implementer/fast-track/verifier/spec-review/administrator/arbiter/dispute-judge）、`_build_repair_prompt`、`_build_code_fix_prompt`（fastlane 修复轮槽位为 SPEC 名；周期批 run_id 非 SPEC 名自动回退项目 locale）；无 SPEC 对象的路径保持项目 locale——`_build_self_review_prompt`（token 语境）、`_build_evolution_prompt`（spec_name 语义是「被复核的条目」）、`_build_code_review_prompt`（周期审查）与 knowledge 三条车道（知识页是项目级产物）继续直调 `project_locale`。**产出侧缺省写入**：fenix-new 立项写项目 locale（用户以其他语言起草时写对应值，`--modify --locale <zh|en>` 可改）、evolution 落盘写项目 locale（`spec_yaml_text` 与 title/title_en 同一写入点）——新 SPEC 默认携带该字段，缺失合法零迁移（读侧回退项目 locale）；写侧晋升 lint 硬门（`promotion.lint_locale_dir`）只校验取值：出现时必须为 `zh`/`en`（白名单单源 `core.spec_mode.VALID_SPEC_LOCALES`），白名单外违规并附处方，缺失不违规；`/api/specs` 列表与详情透传 `locale`（string | null，键不缺位），前端类型同步、不加展示元素（design D5）。
 
 ## 溯源
 
 - 2026-11-06 add-spec-chinese-title（spec/archive/2026-11-16-add-spec-chinese-title/） — 新建本页：立项双通道（fenix-new + evo title_cn）生成 5-25 字中文标题、`.spec.yaml` title 单源存储、read_spec_title 读侧单点（活跃优先归档回退 + 签名缓存 + SummaryIndex 归档映射不做 per-spec glob）、/api/specs 与详情透传、存量全量幂等回填；id/name 语义分离定调见 ADR-330
 - 2026-12-16 add-locale-driven-artifacts-and-titles（spec/changes/add-locale-driven-artifacts-and-titles/） — 双语标题改版：`title` 语义改为「项目 locale 语言展示标题」+ 新增可选 `title_en`；读侧 read_spec_titles 双字段单点（read_spec_title 改薄包装）；API 两字段透传键不缺位；前端 pickSpecTitle 回退链（utils/specTitle.ts）与搜索两种标题命中；晋升 lint title_en 缺失降级告警不拦截；产出侧 fenix-new 按 locale 一次写两行、evo 条目可选 title_en 落盘映射（`_valid_title_value` 共用关卡）
 - 2026-12-16 add-english-titles-for-active-specs（spec/changes/add-english-titles-for-active-specs/） — 活跃集 title_en 存量回填：51 个活跃 `.spec.yaml` 各增一行英文标题；交付可重复脚本 scripts/backfill_spec_title_en.py（list/set/verify，行级插入字节保全 + safe_load 读回关卡）；归档集不在回填范围（Dashboard 已回落 title）
+- 2026-12-17 add-spec-level-locale-override（spec/changes/add-spec-level-locale-override/） — `.spec.yaml` 新增可选 `locale` 字段（SPEC 级产物语言）：解析单源 spec_locale（read_spec_locale 同居 spec_mode）、优先级链 SPEC → 项目 → zh、D2 车道判定（实现/评审/验证对象按 SPEC，self-review/evolution/周期 code-review/knowledge 保持项目）、产出侧 fenix-new/evolution 缺省写入、晋升 lint 取值硬门、/api/specs 透传不加 UI

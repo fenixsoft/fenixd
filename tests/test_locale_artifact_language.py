@@ -239,6 +239,104 @@ class TestPromptFilesNoHardcodedArtifactLanguage:
         assert "中文" in section
 
 
+# ── SPEC 级覆盖（add-spec-level-locale-override 4.2）───────────────────
+
+# 有 SPEC 对象的模板车道（design D2 枚举）：_build_prompt 模板路径按 SPEC
+# 解析的 agent 类型。self-review / evolution / code-review 不在内——
+# _build_prompt 对这三类内部分派到专用构建路径（无 SPEC 对象语境，项目
+# locale），由 TestSpecLevelOverride.test_nospec_paths_declare_chinese 单测。
+SPEC_TEMPLATE_LANES = (
+    "administrator",
+    "arbiter",
+    "dispute-judge",
+    "fast-track",
+    "implementer",
+    "planner-judge",
+    "planner-plan",
+    "spec-review",
+    "verifier",
+)
+
+
+class TestSpecLevelOverride:
+    """项目 zh + SPEC `locale: en`：有 SPEC 对象的车道声明英文，无 SPEC 对象
+    的路径与 knowledge 车道仍声明中文（design D2 判定规则）。"""
+
+    @pytest.fixture()
+    def zh_project_with_en_spec(self, tmp_path):
+        proot = _mk_project(tmp_path / "proj", "zh")
+        spec_dir = proot / "spec" / "changes" / "demo"
+        (spec_dir / ".spec.yaml").write_text(
+            "schema: spec-driven\nlocale: en\n", encoding="utf-8")
+        return proot
+
+    def test_template_lanes_declare_english(self, zh_project_with_en_spec):
+        proot = zh_project_with_en_spec
+        runner = make_runner(proot)
+        for agent_type in SPEC_TEMPLATE_LANES:
+            prompt = runner._prompt_builder._build_prompt("demo", agent_type)
+            assert "must be written in English" in prompt, (
+                f"{agent_type} 提示词未按 SPEC locale 声明英文")
+            assert "一律用中文书写" not in prompt, (
+                f"{agent_type} 提示词仍声明中文（SPEC locale: en 被忽略）")
+
+    def test_code_fix_template_path_declares_english(self, zh_project_with_en_spec):
+        """_build_prompt 对 code-fix 的内部分派（fastlane 修复轮语义：spec
+        槽位为 SPEC 名）按 SPEC 解析声明英文。"""
+        proot = zh_project_with_en_spec
+        runner = make_runner(proot)
+        prompt = runner._prompt_builder._build_prompt("demo", "code-fix")
+        assert "must be written in English" in prompt
+
+    def test_repair_and_code_fix_declare_english(self, zh_project_with_en_spec):
+        proot = zh_project_with_en_spec
+        pb = make_runner(proot)._prompt_builder
+        repair = pb._build_repair_prompt(
+            "demo", {"conflict_paths": ["core/a.py"], "repair_round": 1})
+        assert "must be written in English" in repair
+        code_fix = pb._build_code_fix_prompt("demo", {})
+        assert "must be written in English" in code_fix
+
+    def test_code_fix_periodic_batch_falls_back_to_project(self, tmp_path):
+        """code-fix 周期批：首参为 run_id（非 SPEC 目录名）→ 回退项目 locale
+        （zh 项目声明中文），不抛错。"""
+        proot = _mk_project(tmp_path / "proj", "zh")
+        pb = make_runner(proot)._prompt_builder
+        prompt = pb._build_code_fix_prompt("code-fix-1738000000", {})
+        assert "一律用中文书写" in prompt
+
+    def test_nospec_paths_declare_chinese(self, zh_project_with_en_spec):
+        """self-review / evolution / code-review 周期批：无 SPEC 对象语境
+        （不传 spec_name），仍按项目 locale 声明中文。"""
+        proot = zh_project_with_en_spec
+        pb = make_runner(proot)._prompt_builder
+        prompts = {
+            "self-review": pb._build_self_review_prompt("2026-12-17", {}),
+            # evolution 的 spec_name 语义是「被复核的条目」而非实现对象（D2）
+            "evolution": pb._build_evolution_prompt("demo", {}),
+            "code-review": pb._build_code_review_prompt("tok", {}),
+        }
+        for key, prompt in prompts.items():
+            assert "一律用中文书写" in prompt, f"{key} 未按项目 locale 声明中文"
+            assert "must be written in English" not in prompt, (
+                f"{key} 出现英文声明（无 SPEC 对象路径被 SPEC 覆盖污染）")
+
+    def test_knowledge_lanes_declare_chinese(self, zh_project_with_en_spec):
+        """knowledge 三条车道是项目级产物，不按 SPEC 解析（Non-Goals）。"""
+        proot = zh_project_with_en_spec
+        for key, prompt in _knowledge_prompts(proot).items():
+            assert "一律用中文书写" in prompt, f"{key} 未按项目 locale 声明中文"
+            assert "must be written in English" not in prompt
+
+    def test_spec_without_locale_keeps_project_locale(self, tmp_path):
+        """SPEC 无 locale 字段 → 全车道回退项目 locale（零迁移）。"""
+        proot = _mk_project(tmp_path / "proj", "zh")
+        runner = make_runner(proot)
+        prompt = runner._prompt_builder._build_prompt("demo", "implementer")
+        assert "一律用中文书写" in prompt
+        assert "must be written in English" not in prompt
+
+
 if __name__ == "__main__":
     import unittest
 

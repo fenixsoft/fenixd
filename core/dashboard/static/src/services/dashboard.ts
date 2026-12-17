@@ -1002,6 +1002,12 @@ export interface SpecSummary {
    * pickSpecTitle：当前语言缺失回退另一语言），搜索两种标题都命中。
    */
   title_en?: string | null;
+  /**
+   * add-spec-level-locale-override 2.2：SPEC 级产物语言（.spec.yaml 可选
+   * locale 字段，zh/en）。纯数据透传（design D5：不加徽章/筛选等展示元素），
+   * 缺失或非法为 null。
+   */
+  locale?: string | null;
   /** add-spec-archive：是否已归档（活跃目录 spec/changes/<name>/ 不存在即 true） */
   archived?: boolean;
   priority: number | null;
@@ -1400,6 +1406,9 @@ export interface SpecDetail {
   // add-locale-driven-artifacts-and-titles 3.3：英文标题（可选，双语双字段），
   // 展示按界面语言选择并回退，同 SpecSummary.title_en。
   title_en?: string | null;
+  // add-spec-level-locale-override 2.2：SPEC 级产物语言（纯数据透传，同
+  // SpecSummary.locale，不加展示元素）。
+  locale?: string | null;
   // add-spec-detail-duration：累计耗时（秒），与列表页耗时列同源同口径
   total_duration?: number;
   // 验证结论 — 对应后端 data.py parse_verdict() 返回结构

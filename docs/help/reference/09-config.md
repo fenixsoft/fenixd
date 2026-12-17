@@ -40,14 +40,17 @@
 |----|--------|------|---------|
 | locale | `zh` | `zh` / `en`（白名单外值加载期报错） | 热更新（每次派发构建提示词时读取） |
 
-`general.locale` 决定 **agent 产物语言**：每条 agent 提示词末尾由框架注入「产物语言」段，声明产物（文档、描述、标题、理由、报告、台账字段）一律用项目 locale 对应的语言书写；代码标识符、路径、命令、枚举值、JSON 键与日志原文保持原样，引用用户或 SPEC 原文时不翻译。CLI 人读输出与后端展示消息同样跟随该键（`--lang` 参数 > `FENIX_LANG` 环境变量 > `general.locale` > 缺省 `zh`）。
+`general.locale` 决定 **agent 产物语言**：每条 agent 提示词末尾由框架注入「产物语言」段，声明产物（文档、描述、标题、理由、报告、台账字段）**无 SPEC `locale` 时**一律用项目 locale 对应的语言书写；代码标识符、路径、命令、枚举值、JSON 键与日志原文保持原样，引用用户或 SPEC 原文时不翻译。CLI 人读输出与后端展示消息同样跟随该键（`--lang` 参数 > `FENIX_LANG` 环境变量 > `general.locale` > 缺省 `zh`）。
 
-**产物语言与 Dashboard 界面语言解耦**：界面语言（跟随宿主或浏览器偏好，存浏览器 localStorage `fenix.locale`，无配置键）属于看 Dashboard 的人；产物语言属于项目。英文界面查看 `general.locale: zh` 的项目时，界面文案为英文，agent 产物仍为中文。
+**SPEC 级覆盖**：`.spec.yaml` 的可选字段 `locale`（取值 `zh` / `en`）优先于项目键，产物语言解析优先级为 SPEC `locale` → 项目 `general.locale` → `zh`。有 SPEC 对象的构建路径（实现、评审、验证、修复车道）按 SPEC 解析；无 SPEC 对象的路径（每日自省、evolution 条目复核、周期代码审查）与知识页车道保持项目 locale。该字段由 /fenix-new 立项写入（缺省等于项目 locale，用户以其他语言起草时写对应值，`--modify --locale` 可改），evolution 落盘写当时的项目 locale；晋升 lint 对白名单外取值打回，缺失不违规。存量 SPEC 无该字段，行为与此前完全一致。
+
+**产物语言与 Dashboard 界面语言解耦**：界面语言（跟随宿主或浏览器偏好，存浏览器 localStorage `fenix.locale`，无配置键）属于看 Dashboard 的人；产物语言属于项目。英文界面查看 `general.locale: zh` 的项目时，界面文案为英文，agent 产物仍为中文（除非该 SPEC 自带 `locale: en`）。
 
 **SPEC 双语标题写入规则**（`.spec.yaml`，由 /fenix-new 立项时生成）：
 
 - `title`：项目 locale 语言的展示标题，**必填**（晋升 lint 硬门，缺失打回 drafted）；
-- `title_en`：英文展示标题，可选；缺失时晋升只记一条告警、不拦截（存量 SPEC 的英文标题由框架批量回填）。
+- `title_en`：英文展示标题，可选；缺失时晋升只记一条告警、不拦截（存量 SPEC 的英文标题由框架批量回填）；
+- `locale`：该 SPEC 的工作语言（= agent 产物语言），**可选**，取值 `zh` / `en`，缺省等于项目 locale；写入点为 fenix-new 立项与 evolution 落盘，`--modify --locale <zh|en>` 可改（未指定保留原值）。出现时取值必须在 `zh` / `en` 白名单内（晋升 lint 硬门，白名单外打回 drafted），缺失不违规。
 
 长度纪律（中文 5-25 字、英文 5-80 字符）只约束生成侧；读侧与 API 容错透传。Dashboard 按界面语言选择展示标题并回退另一语言（见 [Dashboard 操作手册](../guides/08-dashboard.md#spec-标题按界面语言选择)）。
 

@@ -565,6 +565,46 @@ def project_locale(project_root) -> str:
     return "zh"
 
 
+def spec_locale(project_root, spec_name) -> str:
+    """解析 SPEC 产物语言（add-spec-level-locale-override 1.2 / design D1）。
+
+    产物语言解析的 SPEC 级单源，优先级：SPEC ``.spec.yaml`` ``locale`` →
+    ``project_locale``（项目 ``general.locale``）→ ``zh``（后者自带缺省回退）。
+    ``.spec.yaml`` 的读取委托 ``core.spec_mode.read_spec_locale``（与
+    read_spec_mode 同居、同一 yaml 解析模式；缺失 / 非法 / 文件缺失 / 解析
+    失败返回 None），本函数只负责回退链：
+
+    - ``spec_name`` 为空（None/空串）＝无 SPEC 对象语境，直接走项目 locale，
+      不触碰 .spec.yaml（self-review / evolution / 周期 code-review 等路径
+      语义上不传 SPEC，与「不传参」等价）；
+    - ``read_spec_locale`` 有值（zh/en）即返回——SPEC 覆盖项目；
+    - None（含 spec_name 非法形态被命名守卫拒绝）回退 ``project_locale``。
+
+    ``project_locale`` 保留不动：knowledge 三条车道与无 SPEC 语境的路径继续
+    直调它（知识页是项目级产物，不按 SPEC 解析，design Non-Goals）。
+
+    局部导入 spec_mode 防环（spec_mode 的命名契约单源 core.spec_naming 不回指
+    本模块，但 i18n 处于依赖图最底层，保持零模块级 core 导入的现状——与
+    project_locale 局部导入 ConfigLoader 同款先例）；导入失败（sys.modules
+    占位 / 导入环）按「SPEC 读取不可用」回退项目 locale，不抛错。
+    """
+    if not spec_name:
+        return project_locale(project_root)
+    try:
+        from core.spec_mode import read_spec_locale
+    except ImportError:
+        return project_locale(project_root)
+    try:
+        value = read_spec_locale(project_root, spec_name)
+    except (AttributeError, TypeError, ValueError, OSError):
+        # read_spec_locale 自身全容错不抛错，此处兜底面仅防调用形态异常
+        # （project_root 为非路径对象等）——与 project_locale 的兜底口径一致。
+        return project_locale(project_root)
+    if value in VALID_LOCALES:
+        return value
+    return project_locale(project_root)
+
+
 def t(key: str, locale: str = "zh", **kw: object) -> str:
     """查目录取展示文本（backend/cli 两车道共用单源）。
 

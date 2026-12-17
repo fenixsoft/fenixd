@@ -595,13 +595,15 @@ def _common_spec_view_fields(
     - title / title_en 由调用方传入后透传（两处读取口径不同：列表索引路径带
       archive_dirs 预扫映射查表，详情非索引路径走 resolve_spec_dir 归档回退；
       add-locale-driven-artifacts-and-titles 3.2 起两字段同批读出）；
+    - locale 在本单点内直读（add-spec-level-locale-override 2.2，与 mode 同
+      read_spec_mode/read_spec_locale 同路径口径，列表与详情零双写）；
     - runs / vp 为各自函数已解析的 run 清单与验证进度，blocked_phase/
       generation/total_duration 消费与调用方其余字段同源的实例（不重复解析）；
     - blocked_snapshot 仅列表索引路径透传（d44d4317c45c 预读快照）；详情
       缺省 None，与原先省略该参的调用逐字等价（snapshot 形参缺省即 None）。
     """
     import core.dashboard.data as _facade
-    from core.spec_mode import read_spec_mode
+    from core.spec_mode import read_spec_mode, read_spec_locale
 
     return {
         "name": spec_name,
@@ -625,6 +627,12 @@ def _common_spec_view_fields(
         "title_en": title_en,
         # add-fast-track-mode（task 7.1）：执行模式（读 .spec.yaml，缺省 full）
         "mode": read_spec_mode(project_root, spec_name),
+        # add-spec-level-locale-override 2.2：SPEC 级产物语言透传（string 或
+        # null，键不缺位；取 .spec.yaml 可选 locale 字段，缺失/非法为 null，
+        # None 原样透传不转缺省——回退链是 core.i18n.spec_locale 的职责，
+        # 展示层不重复判定）。与 mode 同路径读取（活跃目录直读，签名缓存），
+        # 前端只透传类型不加展示元素（design D5）。
+        "locale": read_spec_locale(project_root, spec_name),
         "priority": entry.get("priority"),
         "created": entry.get("created"),
         "updated": entry.get("updated"),
@@ -740,8 +748,8 @@ def spec_summary(
     else:
         budget_effective = _resolve_global_impl_run_budget(project_root)
     return {
-        # 列表/详情共享字段（name/status/blocked_phase/title/mode/priority/
-        # created/updated/error/cancelled_hold/depends_on/generation/
+        # 列表/详情共享字段（name/status/blocked_phase/title/mode/locale/
+        # priority/created/updated/error/cancelled_hold/depends_on/generation/
         # total_duration）单点构造（code-review item 31f83446ae2a），见
         # _common_spec_view_fields；此处只追加列表特有字段。
         **_common_spec_view_fields(
@@ -1693,9 +1701,9 @@ def spec_detail(project_root, spec_name: str, entry: dict) -> dict:
     detail_titles = _facade.read_spec_titles(project_root, spec_name)
     return {
         # 列表/详情共享字段（name/status/blocked_phase/title/title_en/mode/
-        # priority/created/updated/error/cancelled_hold/depends_on/generation/
-        # total_duration）单点构造（code-review item 31f83446ae2a），见
-        # _common_spec_view_fields；标题走非索引路径（read_spec_titles 内部经
+        # locale/priority/created/updated/error/cancelled_hold/depends_on/
+        # generation/total_duration）单点构造（code-review item 31f83446ae2a），
+        # 见 _common_spec_view_fields；标题走非索引路径（read_spec_titles 内部经
         # resolve_spec_dir 归档回退，低频调用不值得加映射参数）。此处只追加
         # 详情特有字段。
         **_common_spec_view_fields(
