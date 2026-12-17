@@ -11,6 +11,24 @@ _apply_family_waiver / _apply_infra_reclassification 承载。
 
 import re
 
+
+def assemble_disposition_text(disp) -> str:
+    """AdminDisposition 处置文本四字段换行拼装（豁免/回拨判定共用的输入装配）。
+
+    actions_taken / summary / recommended_action / problem 四字段按 ``\\n``
+    串联——family_waiver_granted 与 infra_reclassify_rounds 的纯判定均以
+    本装配结果为输入（code-review item e80fc2da9292：原 _apply_family_waiver
+    与 _apply_infra_reclassification 各自内联逐字同构的拼装体，抽此单源防
+    复制粘贴漂移）。summary/problem 为可选属性（getattr 防御），缺失按空串；
+    actions_taken / recommended_action 为必有字段直接属性访问，与既有两处
+    内联形态逐字一致，行为不变。
+    """
+    return (
+        f"{(disp.actions_taken or '')}\n{(getattr(disp, 'summary', '') or '')}\n"
+        f"{(disp.recommended_action or '')}\n{(getattr(disp, 'problem', '') or '')}"
+    )
+
+
 # family_explosion 放行文本兜底：仅当处置文本表达「显式放行」语义时才写豁免位。
 # 2026-08-28 实证（fix-fix-fix-add-spec-context-menu）：旧的「包含 _family_waiver/
 # 放行/waive 令牌即放行」宽松匹配，把处置叙述中否定句里的字面令牌（如

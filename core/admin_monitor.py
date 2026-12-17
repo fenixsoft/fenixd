@@ -63,6 +63,7 @@ from .alert_lifecycle import (
 # 解析（_WAIVER_* / _RECLASSIFY_* 常量 + 纯判定）单源在 admin_monitor_text_rules，
 # 本类 _apply_family_waiver / _apply_infra_reclassification 薄委托调用。
 from .admin_monitor_text_rules import (
+    assemble_disposition_text,
     family_waiver_granted,
     infra_reclassify_rounds,
     is_reclassify_negated,
@@ -1223,7 +1224,13 @@ def _read_terminal_run_metrics(path: Path) -> "dict | None":
     found: dict | None = None
     for line in lines:
         line = line.strip()
-        if '"type": "run_metrics"' not in line:
+        # 预筛用值子串判据（code-review item c56b84bf6313）：``"run_metrics"``
+        # 带引号形态与序列化分隔符无关——不依赖写侧 json.dumps 默认分隔符
+        # ``": "``（写侧收口 run_files.append_run_line / runner 转录透传均为
+        # 默认分隔符，但契约未钉死，写侧改紧凑分隔符时旧 ``"type": "…"``
+        # 带空格判据会恒不命中、终态判定静默退化为 None）。放宽的伪命中面
+        # 由下方解析后 type 字段复核兜住，正确性不变。
+        if '"run_metrics"' not in line:
             continue
         try:
             entry = json.loads(line)
@@ -1247,8 +1254,9 @@ def _read_terminal_result_event(path: Path) -> "dict | None":
     success 终态豁免（验收 4「曾停滞但正常完成」）的取数单源：result 事件
     由轮询环保证落文件末行附近（runner 读线程 join 后落盘），尾部窗口读取
     语义完备。读侧防护与 ``_read_terminal_run_metrics`` 同款——
-    ``'"type": "result"'`` 子串预筛 + 解析后复核 type 字段（转录伪命中行：
-    嵌入代码/JSON 样例/prompt 回显，不复核会顶替真实事件）。无 result 事件
+    ``'"result"'`` 值子串预筛（格式无关判据，见彼处注释）+ 解析后复核
+    type 字段（转录伪命中行：嵌入代码/JSON 样例/prompt 回显，不复核会顶替
+    真实事件）。无 result 事件
     （崩溃/强杀/在途 run）返回 None——调用方按「无成功证据」不豁免处置。
     OSError 向上抛出由调用方按跳过处置。
     """
@@ -1259,7 +1267,7 @@ def _read_terminal_result_event(path: Path) -> "dict | None":
     found: dict | None = None
     for line in lines:
         line = line.strip()
-        if '"type": "result"' not in line:
+        if '"result"' not in line:
             continue
         try:
             entry = json.loads(line)
@@ -9571,7 +9579,8 @@ class AdminMonitor:
 
         读侧与 ``maintenance_runs._read_terminal_message`` 同型：``_admin_run_file``
         定位（含 archive 回退）＋尾部窗口限量读（result 事件恒落文件末行附近，
-        长转录全量读入属无谓 IO）＋ ``'"type": "result"'`` 子串预筛后解析复核
+        长转录全量读入属无谓 IO）＋ ``'"result"'`` 值子串预筛（格式无关判据，
+        见 ``_read_terminal_run_metrics`` 注释）后解析复核
         type 字段（转录伪命中行不复核会顶替真实事件）。文件缺失/读失败/无
         result 事件返回 None。
         """
@@ -9589,7 +9598,7 @@ class AdminMonitor:
         last = None
         for line in lines:
             line = line.strip()
-            if '"type": "result"' not in line:
+            if '"result"' not in line:
                 continue
             try:
                 ev = json.loads(line)
@@ -11549,10 +11558,16 @@ class AdminMonitor:
                         "token": _claim_token,
                         "claimed_at": time.time(),
                     }
+                # 让位计数与复查/登记同锁自增（code-review item 76e6ce69b574）：
+                # dict 项 += 1 非原子，_invoke_administrator 可被巡检线程与
+                # 手动唤起线程并发进入，锁外自增并发可丢计数（仅审计面失真）。
+                # 仅新增一次 dict 自增，不改变本临界区既有锁语义。
+                if _yield_hit is not None:
+                    _ADMIN_DISPATCH_CLAIM_STATS["yield"] += 1
             if _yield_hit is not None:
                 # R5 可观测：让位命中 info 留痕（spec、让位对象标识、认领时刻）
-                # + 命中计数；文案比照既有 mutex-skip 留痕。
-                _ADMIN_DISPATCH_CLAIM_STATS["yield"] += 1
+                # + 命中计数（自增已移入上方认领锁临界区，见彼处注释）；文案
+                # 比照既有 mutex-skip 留痕。
                 if _yield_hit == "dispatch-claim":
                     _yield_obj = (
                         "排队认领条目 "
@@ -12354,10 +12369,9 @@ class AdminMonitor:
         # _apply_infra_reclassification 的文本兜底四字段拼装对齐——Administrator
         # 可能把「放行一次」表述写进 problem，缺该字段时文本兜底识别不到，
         # 豁免位不落、父 SPEC 派生口子不开（漏放行方向）。
-        text = (
-            f"{(disp.actions_taken or '')}\n{(getattr(disp, 'summary', '') or '')}\n"
-            f"{(disp.recommended_action or '')}\n{(getattr(disp, 'problem', '') or '')}"
-        )
+        # 四字段拼装单源 assemble_disposition_text（code-review item
+        # e80fc2da9292），与本方法及 _apply_infra_reclassification 的判定同源。
+        text = assemble_disposition_text(disp)
         # 否定语义优先：任何位置出现否定短语即不放行（保守方向：宁可漏放行、
         # 不可给未放行的父 SPEC 错开派生口子）。结构字段 family_waiver=True
         # 优先级最高（Administrator 结构化回填不受文本兜底影响）；文本兜底
@@ -12419,11 +12433,9 @@ class AdminMonitor:
             n = 0
         if n <= 0:
             # ── 文本模式兜底（否定拦截 + 模式匹配判定单源在
-            # admin_monitor_text_rules，本处只承载拦截日志）──
-            text = (
-                f"{(disp.actions_taken or '')}\n{(getattr(disp, 'summary', '') or '')}\n"
-                f"{(disp.recommended_action or '')}\n{(getattr(disp, 'problem', '') or '')}"
-            )
+            # admin_monitor_text_rules，本处只承载拦截日志；四字段拼装同样
+            # 单源 assemble_disposition_text，code-review item e80fc2da9292）──
+            text = assemble_disposition_text(disp)
             if is_reclassify_negated(text):
                 self.logger.info(
                     "admin_monitor",
