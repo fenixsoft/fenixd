@@ -11,8 +11,10 @@ import { useDshPalette, useThemeScheme } from '@/utils/themeHooks';
 /** 出题语义 SPEC 指定青（豁免对齐），双档同值。 */
 const TONE_AQUA = '#13c2c2';
 
-/** muted 态描边/填充灰：浅档 #595959（现状）；深档对齐 OV_TEXT_TERTIARY_DARK
- *  可读档 #8b8f94（theme.ts 深档常量，配色单源）。 */
+/** muted 态描边/填充灰：浅档 #595959（现状）；深档 #8b8f94 为本组件独立保留
+ *  取值（仅描边/填充用途，非正文文字），与 OV_TEXT_TERTIARY_DARK 不同值不同
+ *  途——后者已在 fix-dashboard-dark-theme-ui-defects 5.1 校准为 #adb2b8（原
+ *  #8b8f94 判正文对比度不足），此处取值有意不变以免改变现有渲染。 */
 const MUTED_NEUTRAL = { light: '#595959', dark: '#8b8f94' } as const;
 
 export function OutlinedTag({
