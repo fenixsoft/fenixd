@@ -256,7 +256,8 @@ def promote_drafted(
 
     # 3. 晋升 lint（deliverables 声明形态校验 + tasks.md 可解析性校验
     #    + title 存在性校验，add-spec-title-promotion-gate D1 + docs-impact
-    #    声明块校验，docs-impact-declaration D2）
+    #    声明块校验，docs-impact-declaration D2 + locale 取值校验，
+    #    add-spec-level-locale-override 2.1）
     violations = _lint_deliverable_declarations(project_root, spec_name, logger)
     tasks_violations = _lint_tasks_parseable(project_root, spec_name, logger)
     title_violations = _lint_title(project_root, spec_name, logger)
@@ -264,6 +265,9 @@ def promote_drafted(
     # integration_verify 声明值布尔校验（add-integration-verify：声明值仅接受
     # 布尔，非法值阻止提升——fail-closed，未声明/合法布尔零输出）
     iv_violations = _lint_integration_verify(project_root, spec_name, logger)
+    # SPEC locale 取值校验（add-spec-level-locale-override 2.1 / D4）：locale
+    # 出现且取值不在 zh/en 时违规；缺失不违规（零迁移，读侧回退项目 locale）
+    locale_violations = _lint_locale(project_root, spec_name, logger)
     # 1.5 步判定目录缺失：各项 lint 对缺失目录必返回空（fail-open），此处
     # 显式合成违规条目交由第 4 步统一处理（写前复查 + error 直写 + violations 返回）
     dir_missing_violation = None
@@ -282,9 +286,12 @@ def promote_drafted(
     # 只改这一行，各失败分支返回的违规清单不会随分支漂移。
     all_violations = (
         violations + tasks_violations + title_violations + docs_impact_violations
-        + iv_violations
+        + iv_violations + locale_violations
     )
-    if violations or tasks_violations or title_violations or docs_impact_violations or iv_violations:
+    if (
+        violations or tasks_violations or title_violations or docs_impact_violations
+        or iv_violations or locale_violations
+    ):
         msgs = []
         # 目录缺失合成条目（1.5 步拼入 violations 头部）自带完整句式，归因
         # 在「SPEC 目录已缺失」而非 Deliverables 声明形态——单列成段组装，
@@ -317,6 +324,11 @@ def promote_drafted(
         if iv_violations:
             msgs.append(
                 "integration_verify 声明 lint 未通过：" + "；".join(iv_violations)
+            )
+        # SPEC locale 取值 lint 段（add-spec-level-locale-override 2.1）：独立前缀
+        if locale_violations:
+            msgs.append(
+                "SPEC locale 取值 lint 未通过：" + "；".join(locale_violations)
             )
         err = "；".join(msgs)
         logger.error(
@@ -588,6 +600,76 @@ def lint_title_dir(spec_dir: Path, spec_name: str = "", logger=None) -> list:
     """
     d = Path(spec_dir)
     return _lint_title_dir(d, spec_name or d.name, logger)
+
+
+# SPEC locale 取值违规处方（add-spec-level-locale-override 2.1，对齐 D5
+# 「违规消息即处方」纪律——不留零解释 pending）：内嵌三条自愈路径（改值/
+# 删除行），零上下文可整改。
+_LOCALE_PRESCRIPTION = (
+    "处方：将该 SPEC .spec.yaml 的 locale 行取值改为 zh 或 en，或删除该行"
+    "（缺失合法，读侧回退项目 locale），保存后由 30 分钟周期扫描自动重试"
+    "晋升即通过（SPEC 级产物语言：add-spec-level-locale-override D4）"
+)
+
+
+def _lint_locale_dir(spec_dir: Path, logger=None) -> list:
+    """SPEC locale 取值 lint 判定核心（目录形态，add-spec-level-locale-override 2.1）。
+
+    D4「只校验取值，不校验存在」：``locale`` 缺失合法（零迁移——存量 SPEC
+    行为不变，读侧 read_spec_locale 对缺失回退项目 locale）；出现时取值必须
+    为 ``zh`` / ``en``（白名单单源 core.spec_mode.VALID_SPEC_LOCALES，与读侧
+    同源），白名单外记一条违规并附处方。lint 是写侧硬门：读侧对非法值容错
+    放行（回退项目 locale），写侧晋升拦截防错误值静默漂在 .spec.yaml 里。
+
+    fail-closed 取向对齐 _lint_title_dir（本门职责正是兜住读侧证明不了的
+    形态），但空放面刻意收窄：文件缺失 / YAML 解析失败 / 顶层非映射**不**
+    在此门记违规——title 门对同形态已产出违规（文件缺失另有晋升入口 1.5 步
+    目录拦截），locale 门对「读不出映射」空放等价于「locale 缺失＝不覆盖」
+    语义成立，避免同文件损坏产出双份同因违规。``fix-cr-`` 前缀豁免不设：
+    code-fix 程序化模板生成的 .spec.yaml 不写 locale 行（缺失即通过），
+    程序化通道不产出自由文本取值，无豁免必要。
+    """
+    yaml_path = Path(spec_dir) / ".spec.yaml"
+    if not yaml_path.is_file():
+        return []
+    data = None
+    try:
+        import yaml
+
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — 解析失败按「locale 未声明」空放（见 docstring）
+        return []
+    if not isinstance(data, dict) or "locale" not in data:
+        return []
+    from core.spec_mode import VALID_SPEC_LOCALES
+
+    if data.get("locale") in VALID_SPEC_LOCALES:
+        return []
+    detail = (
+        f".spec.yaml 的 locale 字段取值 {data.get('locale')!r} 非法"
+        "（仅接受 zh / en）"
+    )
+    return [f"{detail}；{_LOCALE_PRESCRIPTION}"]
+
+
+def _lint_locale(project_root: Path, spec_name: str, logger) -> list:
+    """SPEC locale 取值 lint（晋升前拦截）——spec 名形态入口。
+
+    委托 _lint_locale_dir 目录形态单源（公开薄包装形态对齐 _lint_title）；
+    SPEC 目录缺失返回空列表（目录缺失由晋升入口 1.5 步拦截，同 title 门
+    口径，不重复产出违规条目）。logger 形参仅为调用面形状一致保留（本门
+    无 warning 分支）。
+    """
+    return _lint_locale_dir(project_root / "spec" / "changes" / spec_name)
+
+
+def lint_locale_dir(spec_dir: Path, logger=None) -> list:
+    """SPEC locale 取值 lint 公开薄包装（目录形态）。
+
+    对任意 SPEC 目录（含尚未注册的机器草稿目录）执行与晋升端同款判定，
+    形态对齐 lint_title_dir（后续起草预检纳入时零改造复用）。
+    """
+    return _lint_locale_dir(Path(spec_dir))
 
 
 def _lint_integration_verify_dir(spec_dir: Path, logger) -> list:
