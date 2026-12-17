@@ -408,7 +408,19 @@ def _clear_inconclusive_reverify_flag(pipeline, spec_name: str) -> None:
     存在才清同款）；写失败仅 WARNING——旗标滞留的兜底由 verified 落定清零点
     与 ``_judge_inconclusive_dispatches`` 独立上限承担。
     """
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    # 读侧降级（code-review item 0a52a13d17ed，对齐 judge_gate._safe_read_entry /
+    # legacy._safe_read_entry 先例）：read_one 裸调的 IO/权限/解析异常会沿
+    # legacy 与 pipeline 路由调用点穿出中断本轮裁决；读失败按空条目降级
+    # （旗标视为未置位，保守继续路由）并 WARNING 留痕。
+    try:
+        entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 — STATE 读失败按空条目降级，不中断裁决路由
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"inconclusive 重验旗标读取失败 '{spec_name}'"
+            f"（按未置位降级，不阻断路由）: {type(e).__name__}: {e}",
+        )
+        entry = {}
     flag = str(entry.get("_in_inconclusive_reverify") or "").strip().lower()
     if flag not in ("true", "1"):
         return

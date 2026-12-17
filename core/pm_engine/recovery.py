@@ -495,6 +495,11 @@ class RecoveryWatch:
             # 窗口判定随循环耗时漂移；改为每条观察项判定前重新捕获，使各条
             # 顺延落点与窗口判定使用自己的时间基线。判定语义与阈值不变。
             now = time.time()
+            # 兜底 except 依赖的 defer_exhausted 预置（code-review item
+            # f98863aeb3f0）：原仅在 try 块内第 1 层判定处赋值，若未来在赋值前
+            # 新增可抛语句，兜底块将抛 NameError 穿透整个方法、当轮全部观察项
+            # 漏看。此处预置 False（保守视为未超限），try 内赋值照常覆盖。
+            defer_exhausted = False
             try:
                 # due 字段类型守卫（code-review item a4b93d0d0bd7）：recovery_watch.json
                 # 被手工编辑或部分损坏时（_load_recovery_watch 只过滤非 dict 条目，
