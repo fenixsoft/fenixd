@@ -65,6 +65,7 @@ from core.platform import api as pal
 from core.fs_utils import atomic_write_text, flock_exclusive, flock_release
 from core.log_adapter import StdLoggerAdapter
 from core.verify_contract import RegressionSpec
+from core.git_base_branch import resolve_base_branch
 
 from core.proc_utils import kill_process_group
 
@@ -491,8 +492,11 @@ def current_repo_fingerprint(project_root) -> Dict[str, Any] | None:
     落盘快照、读侧按不可见逐级回落，MUST NOT 抛异常阻断写/读路径）。
     project_root 非 git 仓库 / 裸目录同样 fail-open。
 
-    ``merge_base`` 取 ``git merge-base HEAD main``；无 main 分支的仓库置空串
-    （读写两侧同式采集，比较仍自洽）。
+    ``merge_base`` 取 ``git merge-base HEAD <基线>``，基线分支经
+    core.git_base_branch.resolve_base_branch 单点解析（origin/HEAD → main →
+    master → 回退 main，item 3bc5dc1d3314，不再本地硬编码 "main"——master
+    主干仓库 merge-base 不再恒失败退化为空串）；基线不可解析或 merge-base
+    失败仍置空串（读写两侧同式采集，比较仍自洽）。
     """
     root = str(project_root)
 
@@ -511,7 +515,15 @@ def current_repo_fingerprint(project_root) -> Dict[str, Any] | None:
         if head.returncode != 0:
             return None
         branch = _git("rev-parse", "--abbrev-ref", "HEAD")
-        merge_base = _git("merge-base", "HEAD", "main")
+        # 基线分支经 core.git_base_branch 单点解析（potplayer-base 收口纪律，
+        # item 3bc5dc1d3314）：MUST NOT 本地硬编码。解析失败仅回退常量
+        # "main"（该模块契约：吞异常、不抛出、恒非空 str），退化路径下
+        # merge-base 对不存在的 main 仍失败 → merge_base 置空串，与原
+        # 硬编码行为逐字兼容，不引入新崩溃面。timeout=10 与本函数其余
+        # git 子进程同预算；探测成功结果由该模块按 project_root 进程内
+        # 缓存，读侧 TTL memo 之上不新增每调用的子进程放大。
+        base_branch = resolve_base_branch(root, timeout=10)
+        merge_base = _git("merge-base", "HEAD", base_branch)
         return {
             "head_commit": head.stdout.strip(),
             "branch": branch.stdout.strip() if branch.returncode == 0 else "",
