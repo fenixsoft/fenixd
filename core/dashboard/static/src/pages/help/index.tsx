@@ -14,7 +14,7 @@
  * 纯文档名 → 切换文档；`doc.md#锚点` → 切换文档后滚动到小节；
  * `#锚点` → 当前文档页内滚动（heading 按 GitHub slug 规则注入 id）。
  */
-import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse } from 'antd';
+import { Empty, Skeleton, Alert, Drawer, Button, Card, Input, Collapse, Image, Modal } from 'antd';
 import { MenuOutlined, SearchOutlined, UnorderedListOutlined, ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -53,7 +53,8 @@ import './help.css';
 // 元素会触发 TS2604/TS2786，此处断言为具体锚点组件类型
 const SafeLinkComp = SafeLink as ComponentType<AnchorHTMLAttributes<HTMLAnchorElement>>;
 // 共享层 pre 以 JSX 元素形态复用（Components['pre'] 为含 string 成员的宽联合，断言为组件类型）
-const SharedPre = markdownComponents.pre as ComponentType<{ children?: ReactNode }>;
+// node 须透传（共享层据 hast code 子节点 className 判定高亮语言），类型按 react-markdown 的 pre 组件签名断言
+const SharedPre = markdownComponents.pre as ComponentType<ComponentProps<'pre'> & ExtraProps>;
 
 const DEFAULT_DOC = 'README.md';
 
@@ -392,11 +393,17 @@ function sanitizeSvgText(text: string, alt: string): SVGSVGElement | null {
   }
 }
 
-/** 内联语义 SVG：fetch 端点文本 → DOMParser 净化 → 内联 SVG；任一失败回退 <img>。 */
+/** 内联语义 SVG：fetch 端点文本 → DOMParser 净化 → 内联 SVG；任一失败回退 <img>。
+ *  2026-12-17 用户指令「图片显示宽度 ≤ 内容宽度 80%，点击查看完整比例」：显示态限宽 80% 居中
+ *  （help.css .fenix-diagram-wrap），点击/Enter 打开弹窗按 100% 宽度重放同一份净化后的 SVG
+ *  （原始 .svg 文件不含颜色，直接打开不可读，完整比例只能以内联形态呈现；弹窗内 .fenix-diagram
+ *  词表经同一文档的 CSS 变量继续生效）。 */
 function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; imgProps: Record<string, unknown> }) {
   const endpoint = `${withApiBase('/api/help/image')}?name=${encodeURIComponent(name)}`;
   const [markup, setMarkup] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [fullOpen, setFullOpen] = useState(false);
+  const [svgTitle, setSvgTitle] = useState('');
   useEffect(() => {
     let cancelled = false;
     setFailed(false);
@@ -409,6 +416,8 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
         if (cancelled) return;
         const svg = sanitizeSvgText(text, alt);
         if (!svg) { setFailed(true); return; }
+        // 弹窗标题取 SVG 自带 <title>（短句）；alt 是整段散文，作标题会压到关闭按钮
+        setSvgTitle(svg.querySelector('title')?.textContent?.trim() || alt.slice(0, 40));
         setMarkup(new XMLSerializer().serializeToString(svg));
       } catch {
         if (!cancelled) setFailed(true);
@@ -417,9 +426,49 @@ function InlineDiagram({ name, alt, imgProps }: { name: string; alt: string; img
     return () => { cancelled = true; };
   }, [endpoint, alt]);
   if (markup && !failed) {
-    return <span className="fenix-diagram-wrap" dangerouslySetInnerHTML={{ __html: markup }} />;
+    return (
+      <>
+        <span
+          className="fenix-diagram-wrap"
+          role="button"
+          tabIndex={0}
+          aria-label={alt}
+          onClick={() => setFullOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setFullOpen(true);
+            }
+          }}
+          dangerouslySetInnerHTML={{ __html: markup }}
+        />
+        <Modal
+          open={fullOpen}
+          title={svgTitle}
+          footer={null}
+          width="90vw"
+          centered
+          onCancel={() => setFullOpen(false)}
+          onOk={() => setFullOpen(false)}
+          styles={{ body: { padding: '16px' } }}
+        >
+          <div
+            className="fenix-diagram-full"
+            style={{ width: '100%' }}
+            dangerouslySetInnerHTML={{ __html: markup }}
+          />
+        </Modal>
+      </>
+    );
   }
-  return <img src={endpoint} alt={alt} {...(imgProps as Record<string, never>)} />;
+  return (
+    <Image
+      className="help-figure"
+      src={endpoint}
+      alt={alt}
+      {...(imgProps as Record<string, never>)}
+    />
+  );
 }
 
 // ── MarkdownComponents：扩展 markdownComponents，拦截 mermaid + 帮助文档链接 ──
@@ -540,8 +589,10 @@ function buildHelpComponents(
     // → `images/x.png`），再转图片端点 URL（端点路径相对 docs/help/ 根）。
     img({ node: _node, src, alt, ...rest }: ComponentProps<'img'> & ExtraProps) {
       if (!src) return null;
+      // 截图（PNG 等）：antd Image 自带预览——点击弹出可缩放/旋转的完整比例视图；显示宽度经
+      // help.css .help-figure 限制在内容宽度 80% 并居中（2026-12-17 用户指令）
       if (/^https?:\/\//i.test(src)) {
-        return <img src={src} alt={alt ?? ''} {...rest} />;
+        return <Image className="help-figure" src={src} alt={alt ?? ''} />;
       }
       // 语义 SVG 门面图（diagrams/*.svg）：内联渲染以吃页面 CSS 词表；失败回退 <img>
       const diagram = resolveDiagramSrc(src, posixDirname(currentDoc));
@@ -556,10 +607,10 @@ function buildHelpComponents(
       }
       const resolved = resolveFromDoc(currentDoc, src);
       return (
-        <img
+        <Image
+          className="help-figure"
           src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolved)}`}
           alt={alt ?? ''}
-          {...rest}
         />
       );
     },
