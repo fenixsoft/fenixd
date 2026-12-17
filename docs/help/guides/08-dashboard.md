@@ -53,6 +53,10 @@ Fenix Web Dashboard 位于 `http://localhost:8787`，是跨项目的可视化监
 
 SPEC 标题双语存放于各 SPEC 的 `.spec.yaml`：`title`（项目 locale 语言的展示标题，见[配置参考](../reference/09-config.md#general)）与 `title_en`（英文标题，可选）两键，列表与详情接口原样下发两键，**按当前界面语言选择显示**：中文界面优先中文标题、英文界面优先英文标题；当前语言标题缺失时回退显示另一语言标题；两种标题都缺失时不渲染副标题行（主行显示 SPEC 英文名，与既有行为一致）。选择与回退在消费侧即时生效，切换界面语言无需刷新重拉。项目详情页「功能开发」分面的名称搜索同时匹配两种标题，英文界面下用中文标题关键字也能命中同一 SPEC。标题语言与 agent 产物语言（`general.locale`）解耦：界面语言跟随宿主，产物语言跟随项目配置。
 
+#### SPEC 的 agent 产物语言（locale 字段）
+
+`.spec.yaml` 的可选字段 `locale`（取值 `zh` / `en`）决定**该 SPEC 自己**的 agent 产物语言，优先级为 SPEC `locale` → 项目 `general.locale` → `zh`：英文起草的 SPEC 设 `locale: en` 后，它的后续 run（实现、评审、验证、修复）产出的文档、摘要、理由等一律为英文，即使项目整体是中文。该字段由 /fenix-new 立项时写入（缺省等于项目 locale；用户以其他语言起草时写对应值，`--modify --locale` 可改），evolution 立项的 SPEC 落盘时写当时的项目 locale。缺失或不合法时回退项目 `general.locale`，存量 SPEC 行为不变。注意：该字段只影响之后新产出的内容，历史 run 记录（已产出的中文摘要、理由等）是历史事实，不会随该字段改变；Dashboard 界面不展示该字段。
+
 #### 托管态徽标与「安装托管」
 
 每张卡片的 daemon 状态徽标按托管态三态渲染，数据字段为 `/api/projects` 与 `/api/overview` 返回的 `daemon` + `hosting`：
