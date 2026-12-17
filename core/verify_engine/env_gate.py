@@ -19,6 +19,7 @@ env_gate.py — 验证环境健全性门（verify-environment-sanity-gate）。
 from __future__ import annotations
 
 import logging
+import ssl
 import urllib.error
 import urllib.request
 
@@ -197,8 +198,9 @@ def probe_http_health(base_url: str, timeout: float = 2.0) -> bool:
     默认重定向处理器自动跟随、按跟随后的最终状态码判定；4xx/5xx 以
     HTTPError 形态抛出）即视为连通——TCP+HTTP 可达证明实例在线，
     受限（401/403）/路径迁移（404）形态不误判失联；仅连接类异常（拒绝/
-    超时/DNS）判失联。争议端点不可探测时仅凭根路径结果判定（非 dashboard
-    应用不误降级）。
+    超时/DNS）判失联——证书校验失败（自签名/内网 CA）除外：TLS 握手能收到
+    对端证书链即证明实例在线，按保守健康处理（见循环内 SSL 分支）。争议端点
+    不可探测时仅凭根路径结果判定（非 dashboard 应用不误降级）。
 
     Args:
         base_url: 实例入口 URL（应含 scheme://host[:port]）。
@@ -243,7 +245,19 @@ def probe_http_health(base_url: str, timeout: float = 2.0) -> bool:
             # 不再被误降级 blocked-env（code-review 42a28727427f）；
             # 仅连接类异常（拒绝/超时/DNS）判失联。
             return True
-        except Exception:
+        except Exception as exc:
+            # https 自签名/内网 CA 实例证书校验失败（urllib 将
+            # ssl.SSLCertVerificationError 包进 URLError.reason 抛出）：
+            # 证书校验发生在 TLS 握手阶段，能收到对端证书链即证明 TCP+TLS
+            # 已达、实例在线——与 HTTPError 同款保守健康判定，避免三候选全抛
+            # SSL 异常后把真实产品缺陷批量洗白为 blocked-env
+            # （code-review d40e771000f0）。不采用 unverified context：探针
+            # 保持证书校验，零安全面扩大。
+            reason = getattr(exc, "reason", None)
+            if isinstance(exc, ssl.SSLCertVerificationError) or isinstance(
+                reason, ssl.SSLCertVerificationError
+            ):
+                return True
             continue
     _logger.debug("env_probe 失联: %s", base)
     return False
