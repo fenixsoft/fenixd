@@ -1,5 +1,5 @@
 # 知识真相源
-> 最后更新：2026-12-17 10:45 UTC+8
+> 最后更新：2026-12-17 15:55 UTC+8
 
 本项目知识按**能力域**组织：域内一能力一页，只装当前生效的业务规则；
 历史演变见各页「溯源」段与 `spec/archive/`。能力页由存量回填批次逐步产出，
@@ -16,7 +16,7 @@
 | 1.1 | [project-management](domains/project-management/_domain.md) | 项目的发现接入、描述信息（项目简介中英双语两键落盘、按界面语言自动切换显示）与生命周期控制（daemon 启停 systemctl 双轨/软删除）。含项目初始化骨架播种与针对 SPEC 的冻结/删除停止语义。 | 8 | 2026-12-16 17:34 |
 | 1.2 | [planning-generation](domains/planning-generation/_domain.md) | SPEC 的原生生成链路：从需求澄清到 proposal/design/tasks 成文。planner 出题阶段的产物硬门、契约情报与性能治理同属此域。 | 6 | 2026-12-05 13:12 |
 | 1.3 | [ui-prototyping](domains/ui-prototyping/_domain.md) | 界面原型确认环：SPEC 起草阶段用「真组件、假数据」的高保真原型对齐界面意图，浏览器批注迭代至批准入库。批准后以双通道契约约束后续 AI 实现与评审（原型纯视觉参照、无约束力），原型控制台 vendor DEV 警告非缺陷判读；任意 http(s) 活页 URL 的界面调试批注环（fenix-ui-debug，dashboard 反向代理同源接入）同在此域。 | 4 | 2026-12-14 18:23 |
-| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 展示标题（display name，双语两字段）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-16 17:42 |
+| 1.4 | [spec-lifecycle](domains/spec-lifecycle/_domain.md) | SPEC 全生命周期：起草评审门（spec-review）与驳回恢复、晋升（含中文标题晋升硬门）/手工激活/定时解冻调度、并发治理与内容完整性门、起草收尾声明 lint 预检（与晋升同源五项单源）。归档链（手工/自动归档、归档态迁移与自动提交）与 fast-track 模式选择、状态机模型、立项与成文定调、SPEC 展示标题（display name，双语两字段）、文档影响声明的起草/评审/收尾三闸门同步也在此域。 | 28 | 2026-12-17 15:50 |
 
 ### 2 执行车道（6 域 · 185 能力）
 
@@ -33,7 +33,7 @@
 
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
-| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化、agent 产物语言解析（SPEC 级 locale 覆盖优先于项目 locale、按实现对象归属选粒度、提示词末尾注入段运行时声明）。run 产物留存与判死 run 终态产物保全捞回、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 22 | 2026-12-17 10:45 |
+| 3.1 | [agent-runtime](domains/agent-runtime/_domain.md) | Agent 进程托管与信号处理、非交互运行契约、提示词文件化、agent 产物语言解析（SPEC 级 locale 覆盖优先于项目 locale、按实现对象归属选粒度、提示词末尾注入段运行时声明）。run 产物留存与判死 run 终态产物保全捞回、超时与轮次上限生命周期、提示词层效率治理。run_metrics 计量的网关零用量终局回填、planner-plan 车道输出纪律与审查/修复车道输出纪律也在此域。 | 22 | 2026-12-17 15:50 |
 | 3.2 | [harness-integration](domains/harness-integration/_domain.md) | 多 harness 接入：以进程边界为唯一接缝（SpawnSpec 进、归一化事件出），把「换 harness」收窄为「实现 adapter + 部署注册」。HarnessAdapter 协议与 claude 字节级平移、fenix-dsh Bundle 与 DshAdapter 事件投影、切换治理、dsh web 会话组织（分组判据/registry 写约束/归档 API 通道/会话流 append 闸）、dsh-web 重启对在飞会话 turn 的 dispose 语义与会话内自重启禁令，与 fenixd 侧会话自动卫生（确定性标题/run 终态多 attempt 全量归档）。run jsonl 以 claude stream-json 形状为唯一 canon；CLAUDE_PID watchdog 为显式豁免面。 | 9 | 2026-11-27 17:42 |
 | 3.3 | [run-resilience](domains/run-resilience/_domain.md) | 运行守护与失败韧性：超时监督与挂死判别、失败分类与错误归因降噪、失败计数与预算分档。运行清扫、重派循环治理、诚实退出收敛、状态写原子性与幂等、孤儿态探测（含纯归因停泊豁免）、纯归因停泊与恢复重派防重放、CLI 重试退避与环境阻塞止损。arbiter 车道故障分级（infra/judgment）与前置自检复位也在此域。 | 32 | 2026-11-16 23:57 |
 | 3.4 | [recovery-continuity](domains/recovery-continuity/_domain.md) | 中断恢复与续做：daemon 中断、停机与重启后的完整恢复链——现场保全、保留分支续做、存活核验、遗留处置。恢复监视告警、取消保持恢复与验证断点。 | 15 | 2026-11-17 08:43 |
@@ -46,7 +46,7 @@
 | 编号 | 能力域 | 简介 | 能力数量 | 更新时间 |
 | --- | --- | --- | --- | --- |
 | 4.1 | [provider-models](domains/provider-models/_domain.md) | LLM provider 注册表与角色模型分配（含快速分配）、候选链与 failover（dispatch 环与八条 LLM 车道）、瞬断治理与熔断、限流配额重置感知与派发冻结。provider 引用校验与分配失效划界。计费配置、分级配置与设置界面的配置体系、Provider 手动健康检测。 | 22 | 2026-11-17 09:01 |
-| 4.2 | [cost-observability](domains/cost-observability/_domain.md) | run 成本采集与本地计价、预算与费控治理（token 预算三档告警、judge 近满额度压缩与收敛复验子集化）。延迟/进度/耗时观测（含单 run 停滞累计越线告警——判据纯函数单源、终态时长双源、可见性纯留痕与升级档受控重派划界、车道级停滞日累计记账与阈值告警、停滞事件请求体积与逐停滞明细、扫描面含归档与对账自证）、run 记录流呈现可读性与产物保留策略。 | 15 | 2026-12-05 10:18 |
+| 4.2 | [cost-observability](domains/cost-observability/_domain.md) | run 成本采集与本地计价、预算与费控治理（token 预算三档告警、judge 近满额度压缩与收敛复验子集化）。延迟/进度/耗时观测（含单 run 停滞累计越线告警——判据纯函数单源、终态时长双源、可见性纯留痕与升级档受控重派划界、车道级停滞日累计记账与阈值告警、停滞事件请求体积与逐停滞明细、扫描面含归档与对账自证）、run 记录流呈现可读性与产物保留策略。 | 15 | 2026-12-17 15:55 |
 
 ### 5 前端交互（3 域 · 78 能力）
 
