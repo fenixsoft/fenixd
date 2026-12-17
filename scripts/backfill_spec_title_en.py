@@ -49,7 +49,26 @@ except ImportError:  # pragma: no cover - 环境缺依赖时的可读提示
     sys.exit(2)
 
 
-DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_default_root(cwd: Path | None = None) -> Path:
+    """默认项目根解析（add-spec-metadata-defaults-and-lint 3.1 / design D3）。
+
+    顺序：``--root`` 显式指定（在 main 里短路，不走本函数）> 当前工作目录
+    （其下存在 ``spec/changes/`` 即视为项目根）> 脚本所在仓库。回退脚本所在
+    仓库时在 stderr 打印解析到的根——避免再次出现「在别的项目下运行却作用
+    于 fenixd」的静默错误（proposal Why 段）。
+    """
+    workdir = Path(cwd) if cwd is not None else Path.cwd()
+    if (workdir / "spec" / "changes").is_dir():
+        return workdir
+    print(
+        f"提示：当前目录 {workdir} 下无 spec/changes/，"
+        f"回退脚本所在仓库根 {SCRIPT_REPO_ROOT}",
+        file=sys.stderr,
+    )
+    return SCRIPT_REPO_ROOT
 
 
 def changes_root(root: Path) -> Path:
@@ -215,8 +234,13 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("verify", help="审计：全部活跃 SPEC 均有非空 title 与 title_en 才退出 0")
 
+    sub.add_parser(
+        "report",
+        help="跨项目报告：遍历 Dashboard 注册项目，列出缺 title_en/locale 的活跃 SPEC（只读；存在缺失退出 1）",
+    )
+
     args = parser.parse_args(argv)
-    root = args.root
+    root = args.root if args.root is not None else resolve_default_root()
 
     if args.command == "list":
         for name in list_missing(root):
