@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-17
+mode: fast-track
+title: SPEC 元数据缺省写入与缺失告警
+title_en: Default SPEC locale on scaffold and metadata completeness warnings
+locale: zh
