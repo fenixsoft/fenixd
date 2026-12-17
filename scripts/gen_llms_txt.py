@@ -42,6 +42,9 @@ EXCLUDED_FILES = {"CHANGELOG.md", "llms.txt"}
 # README 分组目录表行：| 01 | [标题](路径) | 简介 | 或附录形态 | [标题](路径) | 简介 |
 _TABLE_ROW_RE = re.compile(r"^\s*\|(?:[^|]*\|)+\s*$")
 _LINK_IN_ROW_RE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
+# 表格分隔行（|---|---| 等）：整行仅由 |、-、空白构成。精确 fullmatch 识别，
+# 不能用子串 "in" 判断——简介文本本身含 "---" 的数据行会被整行误跳过
+_TABLE_SEP_ROW_RE = re.compile(r"\|[-\s|]+\|")
 
 # README 解析失败（OSError/无表格）时的固定简介兜底：README.md 为索引自身
 # 不入表必兜底；install.md 正常路径由 README 附录表供给，此处为防御性冗余
@@ -84,15 +87,16 @@ def parse_readme_descriptions(readme_path: Path) -> dict[str, str]:
         return {}
     desc: dict[str, str] = {}
     for line in text.split("\n"):
-        if not _TABLE_ROW_RE.match(line) or "---" in line:
+        if not _TABLE_ROW_RE.match(line) or _TABLE_SEP_ROW_RE.fullmatch(line):
             continue
-        links = _LINK_IN_ROW_RE.findall(line)
+        links = list(_LINK_IN_ROW_RE.finditer(line))
         if not links:
             continue
-        title, path = links[0]
-        # 简介 = 最后一个链接之后的文本段（表格行尾列）
-        last = links[-1][1]
-        tail = line[line.index(f"({last})") + len(last) + 2:]
+        title, path = links[0].group(1), links[0].group(2)
+        # 简介 = 最后一个链接之后的文本段（表格行尾列）：按最后一个链接的
+        # 匹配终点截取，行内同一路径重复出现时也不会像字面 index 那样
+        # 误定位到第一处导致尾列取错
+        tail = line[links[-1].end():]
         summary = tail.replace("|", "").strip()
         desc[path] = summary or title
     return desc
