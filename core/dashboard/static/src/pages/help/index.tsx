@@ -465,7 +465,7 @@ function InlineDiagram({ name, alt, imgProps, caption }: { name: string; alt: st
     );
   }
   return (
-    <figure className="help-figure">
+    <figure className="help-figure help-figure-png">
       <Image
         className="help-figure-img"
         src={endpoint}
@@ -611,7 +611,7 @@ function buildHelpComponents(
       // help.css .help-figure 限制在内容宽度 80% 并居中（2026-12-17 用户指令）
       if (/^https?:\/\//i.test(src)) {
         return (
-          <figure className="help-figure">
+          <figure className="help-figure help-figure-png">
             <Image className="help-figure-img" src={src} alt={alt ?? ''} preview={{ mask: null }} />
             {alt ? <figcaption className="help-figure-caption">{caption(alt)}</figcaption> : null}
           </figure>
@@ -631,7 +631,7 @@ function buildHelpComponents(
       }
       const resolved = resolveFromDoc(currentDoc, src);
       return (
-        <figure className="help-figure">
+        <figure className="help-figure help-figure-png">
           <Image
             className="help-figure-img"
             src={`${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolved)}`}

@@ -84,6 +84,12 @@
   margin: 16px auto;
 }
 
+/* 截图：figure 收缩到图片实际宽度（不超过 80%），图注随之对齐；
+   SVG 门面图为矢量，保持块级撑满 80% */
+.help-figure-png {
+  width: fit-content;
+}
+
 /* antd v6 Image 的 hover 覆盖层（.ant-image-cover，:hover 时 opacity→1 压暗图片）关闭：
    2026-12-17 用户指令「hover 不要变黑」 */
 .help-figure .ant-image-cover {
