@@ -27,6 +27,7 @@ import { applyHostTheme } from './themePreference.ts';
 export const THEME_MESSAGE_KIND = 'fenix-dashboard:theme';
 
 export interface ThemeMessage {
+  // [fenix-ignore:b3a6807ed715] 同族 kind 风格统一属跨仓协议演进：fenix-locale 为双仓镜像值（dsh-plugins 桥接侧逐字节一致），须待协议演进时双侧同步改，本仓单侧不修
   kind: typeof THEME_MESSAGE_KIND;
   theme: 'dark' | 'light';
 }
