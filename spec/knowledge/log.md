@@ -365,3 +365,4 @@
 ## [2026-12-17 15:47 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠失败滞留：spec/knowledge/domains/cost-observability/api-stall-observability.md: sources 指向不存在的目录: spec/changes/evo-stall-signal-ar
 ## [2026-12-17 15:50 UTC+8] fold | stray-departed-leftover-source-list-playbook.md 折叠失败滞留：spec/knowledge/domains/cost-observability/api-stall-observability.md: sources 指向不存在的目录: spec/changes/evo-
 ## [2026-12-17 15:59 UTC+8] distill | add-spec-metadata-defaults-and-lint（第 2 轮，自动提交落库）
+## [2026-12-18 00:01 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 58 / 过 8）
