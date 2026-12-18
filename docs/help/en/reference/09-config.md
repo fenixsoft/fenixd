@@ -436,6 +436,7 @@ The switch on the "Quality" tab of the Settings page: when on, the `code-review`
 | enabled | `false` | bool | Hot reload (takes effect at the next checkpoint) |
 | max_files | `500` | Positive integer | Hot reload (takes effect at the next checkpoint) |
 | scope | `window` | window/full (only the exact string `full` runs the full repo; every other value falls back to window) | Hot reload (takes effect at the next checkpoint) |
+| ledger_admission | `defect` | defect/all (out-of-vocabulary values fall back to defect and leave a warning log) | Hot reload (takes effect at the next ledger ingest) |
 | stall_alert_minutes | `15` | Positive integer (minutes) | Hot reload |
 | run_at | Falls back to `admin.self_review.run_at` | HH:MM | Hot reload (takes effect at the next checkpoint) |
 
@@ -451,6 +452,7 @@ admin:
 - Model chain: `agents.models.code-review` → `agents.models.self-review` → `agents.models.administrator` → `admin.agent_model` → default gateway.
 - tokens are booked to `.fenix/cost/code_review_tokens.json` (same structure as the daily self-review; STATE is not written).
 - `stall_alert_minutes` (default 15): the "zero progress" stall alert threshold while a review run is in progress; an alert is raised when no artifact progress is made within it (`check_progress_stall` in `core/code_review.py`); invalid values fall back to the default.
+- `ledger_admission` (default `defect`): the admission gate for review findings entering the ledger, two settings. `defect` admits only `critical` / `major`, or `minor` with category `correctness` / `security` (`regression-` regression sources are exempt); `info` and other judgement-class findings are dropped at the ingest entry, counted only. `all` admits everything (legacy behavior, kept as a rollback channel). Drop and ingest counts are visible in the "Last ingest" line of the "Code review" facet on the project page. Division of labor with `admin.code_review_fix.severity_batch_gate_enabled` (the fix-cadence gate): this key decides what enters the ledger, the gate decides which ledger entries get fixed the same day; they do not interact.
 
 ### admin.code_review_fix (auto-fix code issues)
 

@@ -444,6 +444,7 @@ self_evolution:
 | enabled | `false` | bool | 热更新（下一检查点生效） |
 | max_files | `500` | 正整数 | 热更新（下一检查点生效） |
 | scope | `window` | window/full（恰为字符串 `full` 才走全仓，其余值一律回退 window） | 热更新（下一检查点生效） |
+| ledger_admission | `defect` | defect/all（词表外值回退 defect 并留告警日志） | 热更新（下一轮审查落账生效） |
 | stall_alert_minutes | `15` | 正整数（分钟） | 热更新 |
 | run_at | 回退 `admin.self_review.run_at` | HH:MM | 热更新（下一检查点生效） |
 
@@ -459,6 +460,7 @@ admin:
 - 模型链：`agents.models.code-review` → `agents.models.self-review` → `agents.models.administrator` → `admin.agent_model` → 默认网关。
 - token 归账到 `.fenix/cost/code_review_tokens.json`（与每日自省同结构，不写 STATE）。
 - `stall_alert_minutes`（缺省 15）：审查 run 事中「零进度」停滞告警阈值，超时无产物进展即告警（`core/code_review.py` 的 `check_progress_stall`），非法值回退缺省。
+- `ledger_admission`（缺省 `defect`）：审查发现进入台账的准入门，两档。`defect` 只入 `critical` / `major`，或 `correctness` / `security` 的 `minor`（`regression-` 回归来源豁免），`info` 与其余评判类发现在入账入口直接丢弃、只记丢弃计数；`all` 全量入账（兼容旧口径，作回滚通道）。丢弃与入账计数在项目页「代码审查」分面的「上轮入账」一行可见。与 `admin.code_review_fix.severity_batch_gate_enabled`（修复节奏门限）分工：本键管「什么进台账」，门限管「进台账的什么当天修」，互不联动。
 
 ### admin.code_review_fix（自动修复代码问题）
 

@@ -1,7 +1,7 @@
 # 自动修复车道编排
 
-<!-- knowledge: capability=code-fix-lane rev=18
-     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss,spec/changes/evo-code-fix-no-test-system-exemption,spec/changes/evo-code-fix-wave-precommit-gate,spec/changes/evo-add-adjudication-choice-coverage-and-stale-nudge -->
+<!-- knowledge: capability=code-fix-lane rev=19
+     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-09-28-add-code-fix-batch-failure-selfheal,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/archive/2026-10-03-add-codefix-commit-first-contract,spec/archive/2026-10-03-decouple-codefix-review-lanes,spec/archive/2026-10-04-add-codefix-affinity-batching,spec/archive/2026-10-09-evo-add-codefix-mergeback-conflict-salvage,spec/archive/2026-10-28-add-codefix-parse-error-breaker,spec/archive/2026-10-30-evo-add-codefix-anomaly-redispatch-budget,spec/archive/2026-10-30-evo-codefix-zero-face-regression-hardening,spec/archive/2026-10-30-fix-codefix-mapping-dotted-file-poison,spec/knowledge/_inbox/done/codefix-regression-gate-baseline-triage.md,spec/knowledge/_inbox/done/code-fix-stale-regression-mapping-disposition.md,spec/archive/2026-11-27-evo-fix-code-fix-merge-gate-marker-loss,spec/changes/evo-code-fix-no-test-system-exemption,spec/changes/evo-code-fix-wave-precommit-gate,spec/changes/evo-add-adjudication-choice-coverage-and-stale-nudge,spec/changes/narrow-review-fix-loop -->
 
 把代码审查落账的 `open` 缺陷条目按批自动修复、经回归门后合回主树的编排车道，由 daemon 内的编排检查点驱动。
 
@@ -40,6 +40,15 @@
 - 合回后仅把该批中产物行 `status == "fixed"` 的条目按 `item_id` 精确置 `resolved`，不置未参与该批的条目，不置 agent 判 `skipped` 的条目；带 `fix_scope=test` 标注的产物行照常核销，标注仅供审计。
 - 零有效修复拒合回：批内产物行无一条 `fixed`，或 worktree 分支相对建树点无任何提交**且 salvage 检测无可提交的未提交改动**（见「先 commit 再验证与收尾 salvage」）时，不合回、不置任何条目 `resolved`（防止全 `skipped` 的批被白洗成 `resolved`）；fixed=0 且批内有提交时拒合回前先过合并门纯标记核查——纯标记批放行合回、混合批维持拒合回并强制留痕弃件凭证（判据与留痕语义见 [code-fix-merge-gate](code-fix-merge-gate.md)）。拒合回收尾清理 worktree，该批条目写入 `chain_skipped`，进度以非终态文案记原因 `no_effective_fix`，链继续推进下一批——零产物批按 `halt` 终止链会使最早队列头永久堵塞车道。
 - worktree 内回归快照随执行根落盘于 worktree，不作为主树「测试回归」分面的数据源。
+
+### 修复写入卫生核查
+- 修复批收尾（产物硬门之后、合回判定之前，挂点在批 worker 的 5.8 零有效修复守卫之前）对该批分支 `<base>..<tip>` 的非 merge 提交做一次写入卫生扫描（`_scan_write_hygiene`，narrow-review-fix-loop），产出三项指标并留痕；本核查 MUST NOT 阻断合回、MUST NOT 触发重试（阻断 / 重试留待基线观察后另立 SPEC）：
+  - `hygiene_comment_lines_added`：产品代码文件（排除 `tests/`、`*.md`、`.fenix/`、`dist/`、`node_modules/`、vendored 目录）新增行中的注释 / docstring 行数（启发式：`#`、`//`、`/*`、`*`、`"""`、`'''` 起始或位于 docstring 块内的简单状态机）；`[fenix-ignore:<item_id>]` 标记行从该计数扣除；
+  - `hygiene_item_id_annotation_lines`：新增行中匹配 `code-review item [0-9a-f]{12}` 或 `item [0-9a-f]{12}` 的行数（允许值 0，非 0 即违反）；
+  - `hygiene_oversize_items`：按提交 body 的 `items:` 清单把单提交产品代码改动行数（新增 + 删除，测试 / 配置 / 文档不计）摊到条目（单条目提交精确、多条目按条数均分上取整，同一 item 跨提交累加），超过 30 行且该条结果行 `reason` 为空的条目数。
+- 三项指标随批结果行写日志（任一非 0 为 WARNING，否则 INFO），并累加进链级计数（进度文件 `chain_hygiene_comment_lines` / `chain_hygiene_item_annotations` / `chain_hygiene_oversize_items`）；链终局随 rollup 以 `chain_rollup.hygiene_*` 三键出账后归零（缺批按 0）；rollup「有累积」判据纳入三键。`fix-progress` 读侧沿既有 `chain_rollup` 转导原样透出。
+- 扫描自身异常吞并留痕「卫生核查未执行」，MUST NOT 影响合回与条目核销；git 判据不可得（`base`/`tip` 缺失或相等，零提交批）按全零出账不留痕。
+- 规则本体（提示词侧三条写入纪律）见 [code-fix-agent](code-fix-agent.md) 写权限与产物契约段。
 
 ### 合回冲突定向救回
 - 合回预演出真冲突时先救回再即弃：检出真冲突后、清理现场前执行一次定向救回——解析当前基线分支（`resolve_base_branch`）→ 批分支 rebase 到基线 → 重跑批回归（与既有批回归同执行根同锁语义）→ 通过则重走 merge_back；救回至多尝试 1 次，任一步失败不重试、降级走组粒度回收。
@@ -118,3 +127,4 @@
 - 2026-12-05 evo-code-fix-no-test-system-exemption（spec/changes/evo-code-fix-no-test-system-exemption/） — 修改本页：「回归契约缺失 fail-closed」增无测试体系豁免口——regression 段缺失先过确定性四探针（与 autodraft 清单同口径），全否按 no_test_system 结案态提前退出（不写信号/不置 blocked/不派批），任一命中维持 fail-closed；守卫/autodraft/周期回归三组件口径收敛为一（动因：无测试体系项目每 30 分钟 poll 恒发信号，四轮各烧一个处置 run 合计 6.33 美元 133 turns 且结论一致，admin 项目级停用车道仅止损、重开即复发）
 - 2026-12-05 evo-code-fix-wave-precommit-gate（spec/changes/evo-code-fix-wave-precommit-gate/） — 修改本页：「先 commit 再验证与收尾 salvage」契约段增波前定向校验条款——每组 commit 前对本组触碰面 .test 对应物执行 esbuild+node 直跑（失败当场修复）、无对应物/超时/工具缺失跳过留痕不阻塞提交、tsc --noEmit 不作承重门禁、收尾验证不阻塞与全量回归禁令原文保留；动因：一周 5+ 次同型回归重试全为波次条目改坏测试依赖的符号/夹具（11-28 追加 run 实测 $0.61/30 turns），错误积累到链级回归才暴露；见 ADR-399
 - 2026-12-05 evo-add-adjudication-choice-coverage-and-stale-nudge（spec/changes/evo-add-adjudication-choice-coverage-and-stale-nudge/） — 修改本页：「回归契约缺失 fail-closed」增回归提醒车道 marker 分流（`.fenix/regression_lane.json`）——disabled 只免 verify_regression_missing 发射仍拦批、waived 视同 regression 段已满足放行批次（批 worker 跳过收尾回归）、缺失/损坏/mode 非法 fail-open 原行为；marker 由人工裁决选项执行器写入、删除即恢复
+- 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新增「修复写入卫生核查」：批收尾（产物硬门后、合回判定前）对 `<base>..<tip>` 非 merge 提交扫描三指标（注释行/编号注记行/超限条目，fenix-ignore 扣除、items: 清单均分上取整摊派），批结果行 WARNING/INFO 留痕并累加链级三计数，链终局随 rollup 以 hygiene_* 三键出账后归零；只度量留痕不阻断不重试，扫描异常吞并留痕不影响合回核销

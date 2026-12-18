@@ -1,7 +1,7 @@
 # code-fix 修复 agent
 
-<!-- knowledge: capability=code-fix-agent rev=3
-     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md -->
+<!-- knowledge: capability=code-fix-agent rev=4
+     sources=spec/archive/2026-09-26-add-code-review-auto-fix,spec/archive/2026-10-03-add-codefix-targeted-retry,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop -->
 
 一等公民 agent 类型 `code-fix`：在隔离 worktree 内逐条修复审查台账条目并落盘处置结果。
 
@@ -19,6 +19,10 @@
 ### 写权限与产物契约
 - 派发经 `worktree_manager.create(spec_name="code-review-fix", agent_type="code-fix")` 创建独立 worktree，agent 工作目录为该 worktree，不得为主树；运行中主树工作区保持不变。
 - 每处置完一条问题，向框架注入的 out 文件（绝对路径，`<worktree>/.fenix/code-review/fix-out-<run_id>.jsonl`）追加一行，字段至少含 `item_id`、`status`（`fixed` | `skipped`）、`file`；定向轮修测试的条目额外带 `"fix_scope": "test"`；逐条增量落盘，不等全批处置完。
+- 写入卫生三条（narrow-review-fix-loop，`agents/code-fix.md`「写入卫生」段载明，是「仅处理清单内条目、不得顺手重构清单外代码」禁令的量化补充；机械扫描留痕见 [code-fix-lane](code-fix-lane.md) 修复写入卫生核查）：
+  1. 默认不新增注释或 docstring 行；例外仅两类：`[fenix-ignore:<item_id>]` 标记（忽略标记契约要求），以及修复改变了非显然行为时至多 1 行说明（且不引用任何 `item_id`）；
+  2. 不新增也不改写出 `code-review item <id>`、`item <12 位十六进制>` 等台账编号注记（新增注释、既有注释改写、docstring 均适用）；既有注记不顺手清理（清单外改动禁令不变）；
+  3. 每条修复的产品代码改动（新增 + 删除行，测试 / 配置 / 文档不计）≤ 30 行；超出时在该条结果行 `reason` 说明为何无法更小，无说明按违反处理。
 
 ### 定向重试轮契约
 - 回归失败后的定向重试 run prompt 注入上一轮失败用例的结构化明细（nodeid + 失败摘要）：agent MUST 只修与失败用例相关的问题，MUST NOT 扩面重做全批。
@@ -40,3 +44,4 @@
 - 2026-09-26 2026-09-26-add-code-review-auto-fix（spec/archive/2026-09-26-add-code-review-auto-fix） — 新建本页：agent 类型四处注册点、模型链缺省回退 code-review、worktree 写权限与逐条 out 文件产物契约（产物缺失判失败）。
 - 2026-10-03 2026-10-03-add-codefix-targeted-retry（spec/archive/2026-10-03-add-codefix-targeted-retry） — 新增定向重试轮契约段：只修失败用例相关问题禁扩面、修复对象可为产品代码或测试本身（agent 判定）、修测试产物行 fix_scope=test 标注。
 - 2026-11-04 memory-distill-unspec-landed-rules（spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md） — 新增 LLM 拒绝出口段：skip_reason 白名单（false_positive/not_worth_fixing 经 mark_ignored 置终态 ignored，unfixable/needs_human/无标注维持 open 链内跳过）、跨轮 skipped/fixed 以 fixed 为准、全批降级按完成收尾。
+- 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 「写权限与产物契约」增写入卫生三条（默认无新注释/docstring、禁台账编号注记、每条产品代码改动 ≤30 行需 reason 说明），作为清单外改动禁令的量化补充；机械扫描留痕归 code-fix-lane 页

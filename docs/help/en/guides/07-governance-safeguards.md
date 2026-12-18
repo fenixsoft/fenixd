@@ -254,6 +254,30 @@ After you add `verify.yaml` or the regression scenario, you do not need to wait 
 
 Sporadic daemon errors do not flood the screen on every restart, and content drift on a delivered SPEC does not suddenly freeze your project. For details see [Abnormal state detection criteria](spec/knowledge/domains/admin-ops/admin-monitor.md) and [Alert denoising and attribution forensics](spec/knowledge/domains/run-resilience/error-attribution-denoise.md).
 
+### Ledger admission: which review findings enter the ledger
+
+Not every finding produced by code review enters the ledger. The admission rule keeps only a bounded defect set: findings rated `critical` or `major` are always admitted; `minor` findings are admitted only when their category is `correctness` or `security`; `info` and other judgement-class findings (style, naming, consistency, maintainability, and so on) are dropped at the ingest entry. Regression-sourced entries (categories with the `regression-` prefix) are exempt from this rule and keep the existing same-day re-fix channel.
+
+The admission setting lives in the "Ledger admission" dropdown of the "Code quality" card on the "Quality" tab of the Settings page, defaulting to "Defects only (defect)"; "Everything (all)" restores the legacy admit-everything behavior as a rollback channel. Invalid values fall back to the default and leave one warning log.
+
+Drops are counted: after each review round's ledger ingest, the added, merged-as-similar, and dropped counts appear in the "Last ingest" line of the "Code review" facet on the project page. In the normal state the drop count stays near zero; a persistently high count means the reviewer's reporting criteria have drifted and deserve a look. This divides labor cleanly with the fix-cadence gate (severity-based deferral) of "Auto-fix code issues": admission decides what enters the ledger, the gate decides which ledger entries get fixed the same day, and the two do not interact.
+
+For details see [Review ledger admission](spec/knowledge/domains/code-review-lane/review-ledger-admission.md).
+
+### Fix write hygiene: three writing disciplines for auto-fix
+
+The auto-fix agent follows three writing disciplines when modifying code; after each batch finishes, the framework mechanically scans that batch's branch commits and leaves a trace. The scan only measures and records: it never blocks the batch's merge-back and never triggers a retry:
+
+| Rule | Meaning |
+|------|---------|
+| No new comments or docstrings | No explanatory comments by default; the only exceptions are ignore markers (`[fenix-ignore:<id>]`) and at most one line explaining a non-obvious behavior change, which must not cite the entry id |
+| No ledger id annotations | Never add annotations like `code-review item <id>` to code; existing annotations are not cleaned up in passing (the out-of-list-change ban still applies) |
+| Each fix is bounded | A single fix changes at most 30 lines of product code (tests, configuration, and docs not counted); when it genuinely cannot be smaller, say why in that entry's reason field |
+
+The scan produces three metrics: comment lines added, ledger id annotation lines, and oversize entries. Any non-zero value leaves a warning-level log entry and accumulates into the fix chain's chain-level rollup snapshot; when all three are zero an ordinary log line is recorded. Persistently high metrics mean the fixer is quietly inflating code, and you can check the batch commits in the run records.
+
+For details see [Auto-fix lane orchestration](spec/knowledge/domains/code-fix-lane/code-fix-lane.md) and [code-fix agent](spec/knowledge/domains/code-fix-lane/code-fix-agent.md).
+
 ### How the mechanisms connect: the complete defense-in-depth chain
 
 Looking back at how the layers connect: declaration lint intercepts format and path errors at the SPEC authoring stage at zero cost, consuming no agent run; gates run structured hard checks at state transitions and report validation, trusting only the data structure and not LLM judgment; runtime guards intercept out-of-bounds operations while agents run, such as worktree isolation, the image read ban, and scenario batching; the self-healing chain automatically restores a schedulable state after abnormal interruptions, covering boot recovery, recovery review, run sweeping, and autostash recycling; and the alert system escalates to humans when self-healing cannot cover the case. Each layer backs up the one before it. For specific thresholds and operational parameters see [Scheduling governance rules](#scheduling-governance-rules); for the complete list of configuration options see the [configuration reference](../reference/09-config.md).
