@@ -189,6 +189,8 @@ class TestDashboardWriteChainScope(unittest.TestCase):
                 # add-code-review-run-at：触发时点回显生效值（未配置=回退自省
                 # run_at 文档缺省 02:00）
                 "run_at": "02:00",
+                # narrow-review-fix-loop：台账准入两档，缺省回显 defect
+                "ledger_admission": "defect",
             },
         )
 

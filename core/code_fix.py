@@ -65,7 +65,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from core.code_review import (  # noqa: F401
     _logger,
@@ -244,6 +244,12 @@ FIX_PROGRESS_DEFAULT = {
     # 随链累积，链终局随 rollup 出账后归零（_chain_terminal_fields）。
     "chain_marker_merged": 0,
     "chain_marker_discarded": [],
+    # 链级写入卫生累计（narrow-review-fix-loop）：批收尾卫生核查三指标随链
+    # 累加，链终局随 rollup 出账后归零（_chain_terminal_fields）；rollup 快照
+    # 以 hygiene_* 三键出账（缺批按 0）。
+    "chain_hygiene_comment_lines": 0,
+    "chain_hygiene_item_annotations": 0,
+    "chain_hygiene_oversize_items": 0,
     # 链终局 rollup 快照（2.1「随链状态落盘」）：链末批合回成功或链中途终局
     # 时写入（结构见 _emit_chain_rollup）；新链启动不清除——历史链最后的
     # rollup 保持可读，直至被新链终局写点覆盖。
@@ -3578,6 +3584,207 @@ def _worktree_commit_count(worktree, created_sha: str):
         return None
 
 
+# ── 修复写入卫生核查（narrow-review-fix-loop）─────────────────────────
+#
+# 批收尾对该批分支 <base>..<tip> 非 merge 提交的机械扫描：三项指标只度量
+# 与留痕，不阻断合回、不触发重试（本 SPEC 边界，design D6）。启发式误差
+# 可接受（注释判定用简单状态机），指标任一非 0 为 WARNING、全 0 为 INFO。
+
+WRITE_HYGIENE_MAX_PRODUCT_LINES = 30
+
+# 产品代码排除段（目录段精确匹配）：测试、框架运行时、构建产物、依赖与
+# vendored 第三方目录（与审查出题面 vendored 排除同名单口径）。
+_WRITE_HYGIENE_EXCLUDED_SEGMENTS = frozenset({
+    "tests", ".fenix", "dist", "node_modules",
+    "thirdparty", "third_party", "vendor",
+})
+# 文档与配置扩展（*.md 全排除；配置类仅超限摊派不计，注释指标仍扫——
+# spec 对超限口径明确「测试 / 配置 / 文档不计」）。
+_WRITE_HYGIENE_DOC_SUFFIXES = (".md",)
+_WRITE_HYGIENE_CONFIG_SUFFIXES = (
+    ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".lock", ".txt",
+)
+# 注释行启发式前缀（strip 后起始）：行注释、块注释与 docstring 定界符；
+# docstring 块内行由状态机判定。
+_WRITE_HYGIENE_COMMENT_PREFIXES = ("#", "//", "/*", "*")
+_WRITE_HYGIENE_DOCSTRING_DELIMS = ('"""', "'''")
+# 忽略标记行不计注释（fenix-ignore 契约要求的合法写入）。
+_WRITE_HYGIENE_IGNORE_MARK = "[fenix-ignore:"
+# 台账编号注记（允许值 0，非 0 即违反）。两形态有包含关系，按行计数一次。
+_WRITE_HYGIENE_ANNOTATION_RE = re.compile(
+    r"code-review item [0-9a-f]{12}|item [0-9a-f]{12}"
+)
+# 提交 body 的条目清单行（code-fix 提交契约：items: <id>, <id>...）。
+_WRITE_HYGIENE_COMMIT_ITEMS_RE = re.compile(r"(?m)^items:\s*(.+)$")
+_WRITE_HYGIENE_ITEM_ID_RE = re.compile(r"\b[0-9a-f]{12}\b")
+
+
+def _hygiene_is_product_code(rel_path: str) -> bool:
+    """产品代码路径判别：排除段目录、*.md 之外的受控源码路径。"""
+    p = PurePosixPath(str(rel_path or "").replace("\\", "/"))
+    parts = p.parts
+    if not parts:
+        return False
+    if any(seg in _WRITE_HYGIENE_EXCLUDED_SEGMENTS for seg in parts):
+        return False
+    if str(p).lower().endswith(_WRITE_HYGIENE_DOC_SUFFIXES):
+        return False
+    return True
+
+
+def _hygiene_count_comment_lines(added_lines) -> int:
+    """新增行中的注释 / docstring 行数（启发式，fenix-ignore 标记行扣除）。"""
+    count = 0
+    in_doc_delim = None  # 当前所处的 docstring 定界符（None = 不在块内）
+    for raw in added_lines:
+        if _WRITE_HYGIENE_IGNORE_MARK in raw:
+            continue
+        s = raw.strip()
+        if not s:
+            continue
+        if in_doc_delim is not None:
+            count += 1
+            # 块内出现奇数次定界符即闭合（单行内成对出现不闭合）
+            if s.count(in_doc_delim) % 2 == 1:
+                in_doc_delim = None
+            continue
+        for delim in _WRITE_HYGIENE_DOCSTRING_DELIMS:
+            if s.startswith(delim):
+                count += 1
+                # 单行内定界符仅出现一次 = 块开口（如 """说明）；成对出现
+                # ＝单行完整 docstring，不开块
+                if s.count(delim) == 1:
+                    in_doc_delim = delim
+                break
+        else:
+            if s.startswith(_WRITE_HYGIENE_COMMENT_PREFIXES):
+                count += 1
+    return count
+
+
+def _scan_write_hygiene(project_root, base: str, tip: str, out_rows) -> dict:
+    """扫描 <base>..<tip> 非 merge 提交的写入卫生（narrow-review-fix-loop）。
+
+    返回三项指标：
+
+    - ``hygiene_comment_lines_added``：产品代码文件新增行中的注释 /
+      docstring 行数（``[fenix-ignore:`` 标记行扣除）；
+    - ``hygiene_item_id_annotation_lines``：新增行中匹配台账编号注记的
+      行数（允许值 0）；
+    - ``hygiene_oversize_items``：按提交 ``items:`` 清单摊派后超过
+      ``WRITE_HYGIENE_MAX_PRODUCT_LINES`` 行、且该条结果行 ``reason`` 为空
+      的条目数（单条目提交精确、多条目按条数均分上取整；测试 / 配置 /
+      文档行不计）。
+
+    git 调用失败（非零退出/超时/输出不可解析）按已累计部分出账：调用方
+    对异常形态另行吞并留痕「卫生核查未执行」，本函数只对单提交级失败
+    跳过该提交（不整扫中断）。``base``/``tip`` 缺失或相同（零提交批）
+    返回全零。
+    """
+    zeros = {
+        "hygiene_comment_lines_added": 0,
+        "hygiene_item_id_annotation_lines": 0,
+        "hygiene_oversize_items": 0,
+    }
+    if not base or not tip or str(base) == str(tip):
+        return dict(zeros)
+    root = str(project_root)
+    try:
+        listed = subprocess.run(
+            ["git", "-C", root, "log", "--no-merges", "--format=%H%x1f%B%x1e",
+             f"{base}..{tip}"],
+            capture_output=True, text=True, errors="replace", timeout=60,
+        )
+        if listed.returncode != 0:
+            return dict(zeros)
+    except (OSError, subprocess.SubprocessError):
+        return dict(zeros)
+    # out_rows 的 reason 对照（同一 item_id 多轮产物行取任一非空 reason）。
+    reason_by_item: dict = {}
+    for row in out_rows or ():
+        if not isinstance(row, dict):
+            continue
+        iid = row.get("item_id")
+        if not isinstance(iid, str) or not iid:
+            continue
+        reason = str(row.get("reason") or "").strip()
+        if reason and not reason_by_item.get(iid):
+            reason_by_item[iid] = reason
+
+    comment_total = 0
+    annotation_total = 0
+    alloc_by_item: dict = {}
+    for chunk in listed.stdout.split("\x1e"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        head, _sep, body = chunk.partition("\x1f")
+        sha = head.strip().splitlines()[0].strip() if head.strip() else ""
+        if not sha:
+            continue
+        # 提交条目清单（body 的 items: 行；12 位十六进制 id 集）
+        item_ids: list = []
+        m = _WRITE_HYGIENE_COMMIT_ITEMS_RE.search(body or "")
+        if m:
+            seen_ids = set()
+            for tok in _WRITE_HYGIENE_ITEM_ID_RE.findall(m.group(1)):
+                if tok not in seen_ids:
+                    seen_ids.add(tok)
+                    item_ids.append(tok)
+        try:
+            shown = subprocess.run(
+                ["git", "-C", root, "show", "--format=", "--unified=0",
+                 "--no-color", sha],
+                capture_output=True, text=True, errors="replace", timeout=60,
+            )
+            if shown.returncode != 0:
+                continue
+        except (OSError, subprocess.SubprocessError):
+            continue
+        current_file = ""
+        commit_added = 0      # 超限摊派口径（产品代码且非配置/文档）
+        commit_added_deleted = 0
+        file_added_lines: dict = {}
+        for line in shown.stdout.splitlines():
+            if line.startswith("+++ b/"):
+                current_file = line[6:].strip()
+                continue
+            if line.startswith("+++ "):
+                current_file = ""  # /dev/null 等非路径形态
+                continue
+            if line.startswith("--- "):
+                continue
+            if line.startswith("+") and not line.startswith("+++"):
+                if _hygiene_is_product_code(current_file):
+                    file_added_lines.setdefault(current_file, []).append(line[1:])
+                    annotation_total += bool(
+                        _WRITE_HYGIENE_ANNOTATION_RE.search(line[1:]))
+                    if not str(current_file).lower().endswith(
+                            _WRITE_HYGIENE_CONFIG_SUFFIXES):
+                        commit_added += 1
+            elif line.startswith("-") and not line.startswith("---"):
+                if (_hygiene_is_product_code(current_file)
+                        and not str(current_file).lower().endswith(
+                            _WRITE_HYGIENE_CONFIG_SUFFIXES)):
+                    commit_added_deleted += 1
+        for lines in file_added_lines.values():
+            comment_total += _hygiene_count_comment_lines(lines)
+        commit_product_lines = commit_added + commit_added_deleted
+        if item_ids and commit_product_lines > 0:
+            per_item = -(-commit_product_lines // len(item_ids))  # 上取整
+            for iid in item_ids:
+                alloc_by_item[iid] = alloc_by_item.get(iid, 0) + per_item
+    oversize = sum(
+        1 for iid, alloc in alloc_by_item.items()
+        if alloc > WRITE_HYGIENE_MAX_PRODUCT_LINES and not reason_by_item.get(iid)
+    )
+    return {
+        "hygiene_comment_lines_added": comment_total,
+        "hygiene_item_id_annotation_lines": annotation_total,
+        "hygiene_oversize_items": oversize,
+    }
+
+
 def _worktree_head(worktree) -> str:
     """worktree 当前 HEAD sha（判据不可得返回空串；code-review item 09ed10f24830）。
 
@@ -6586,6 +6793,10 @@ class CodeFixOrchestrator:
         marker_discarded = (
             [str(s) for s in raw_disc] if isinstance(raw_disc, list) else []
         )
+        # 写入卫生三键（narrow-review-fix-loop）：批收尾随链累计，缺批按 0。
+        hygiene_comment = _chain_count_int("chain_hygiene_comment_lines")
+        hygiene_annotations = _chain_count_int("chain_hygiene_item_annotations")
+        hygiene_oversize = _chain_count_int("chain_hygiene_oversize_items")
         items = resolved + ignored
         return {
             "runs": len(run_ids),
@@ -6596,6 +6807,9 @@ class CodeFixOrchestrator:
             "ignored": ignored,
             "marker_merged": marker_merged,
             "marker_discarded": marker_discarded,
+            "hygiene_comment_lines_added": hygiene_comment,
+            "hygiene_item_id_annotation_lines": hygiene_annotations,
+            "hygiene_oversize_items": hygiene_oversize,
             "avg_turns_per_item": (round(total_turns / items, 1) if items else None),
             "run_ids": run_ids,
         }
@@ -6612,7 +6826,18 @@ class CodeFixOrchestrator:
         except Exception as e:  # noqa: BLE001 — 观测失败不阻断链收尾
             self._log("warning", f"code-fix chain rollup 汇总失败: {e}")
             return None
-        if not snap["run_ids"] and not (snap["resolved"] or snap["ignored"]):
+        if (
+            not snap["run_ids"]
+            and not (snap["resolved"] or snap["ignored"])
+            and not (
+                snap["hygiene_comment_lines_added"]
+                or snap["hygiene_item_id_annotation_lines"]
+                or snap["hygiene_oversize_items"]
+            )
+        ):
+            # 「有累积」判据含写入卫生三键（narrow-review-fix-loop）：纯卫生
+            # 累积（无核销、run 清单空——测试替身形态）同样出账清账，否则
+            # 链终局清零字段永不落地。
             return None
         snap["trigger"] = trigger
         snap["finished_at"] = _now_iso()
@@ -6624,6 +6849,9 @@ class CodeFixOrchestrator:
             f"resolved={snap['resolved']} ignored={snap['ignored']} "
             f"marker_merged={snap['marker_merged']} "
             f"marker_discarded={','.join(snap['marker_discarded']) or '-'} "
+            f"hygiene={snap['hygiene_comment_lines_added']}/"
+            f"{snap['hygiene_item_id_annotation_lines']}/"
+            f"{snap['hygiene_oversize_items']} "
             f"avg_turns_per_item={snap['avg_turns_per_item']} "
             f"run_ids={','.join(snap['run_ids'])}",
         )
@@ -6652,6 +6880,11 @@ class CodeFixOrchestrator:
             # 产物去向注记随出账清账（1.4）：同一链不被后续终局写点重复出账。
             "chain_marker_merged": 0,
             "chain_marker_discarded": [],
+            # 写入卫生三键随出账清账（narrow-review-fix-loop）：同一链不被
+            # 后续终局写点重复出账。
+            "chain_hygiene_comment_lines": 0,
+            "chain_hygiene_item_annotations": 0,
+            "chain_hygiene_oversize_items": 0,
         }
         fields.update(self._zero_progress_guard_fields(rollup))
         return fields
@@ -8939,6 +9172,67 @@ class CodeFixOrchestrator:
                         chain_skip_ids=None if archived_ok else open_ids,
                     )
                     return "consumed"
+
+        # ── 修复写入卫生核查（narrow-review-fix-loop）────────────────────
+        # 挂点：产物硬门已过（run success）、回归门已过（重试循环之外）、
+        # 全部提交已定型（含 salvage 补交之前的主体提交），合回裁决（5.8
+        # 起的零有效修复守卫与 merge_back）之前。扫描异常吞并留痕「卫生
+        # 核查未执行」，不影响合回与核销；指标写批结果行（任一非 0 为
+        # WARNING，否则 INFO）并累加进链级 hygiene 三计数（链终局随 rollup
+        # 出账，缺批按 0）。本核查 MUST NOT 阻断合回、MUST NOT 触发重试。
+        try:
+            hygiene_out_rows: list = []
+            for _hid in [result.run_id, *attempt_run_ids]:
+                try:
+                    hygiene_out_rows.extend(read_fix_out(wt, _hid))
+                except Exception:  # noqa: BLE001 — 单 run 产物读失败不中断扫描
+                    pass
+            _hygiene_tip = _worktree_head(wt)
+            if created_sha and _hygiene_tip:
+                hygiene = _scan_write_hygiene(
+                    wt, created_sha, _hygiene_tip, hygiene_out_rows)
+            else:
+                # git 判据不可得 / 零提交批：按全零出账（缺批按 0 口径），
+                # 不留「未执行」痕迹——零提交批无可扫描面是正常形态。
+                hygiene = {
+                    "hygiene_comment_lines_added": 0,
+                    "hygiene_item_id_annotation_lines": 0,
+                    "hygiene_oversize_items": 0,
+                }
+        except Exception as _hygiene_e:  # noqa: BLE001 — 扫描异常不阻断合回
+            hygiene = None
+            self._log(
+                "warning",
+                f"code-fix 第 {batch_no} 批卫生核查未执行: {_hygiene_e}",
+            )
+        if hygiene is not None:
+            try:
+                self._chain_bump(
+                    root,
+                    chain_hygiene_comment_lines=hygiene["hygiene_comment_lines_added"],
+                    chain_hygiene_item_annotations=hygiene["hygiene_item_id_annotation_lines"],
+                    chain_hygiene_oversize_items=hygiene["hygiene_oversize_items"],
+                )
+            except Exception as _bump_e:  # noqa: BLE001 — 计数失败不影响收尾
+                self._log(
+                    "warning",
+                    f"code-fix 第 {batch_no} 批卫生指标链级累计失败: {_bump_e}",
+                )
+            _hygiene_level = (
+                "warning"
+                if any(hygiene[k] for k in (
+                    "hygiene_comment_lines_added",
+                    "hygiene_item_id_annotation_lines",
+                    "hygiene_oversize_items"))
+                else "info"
+            )
+            self._log(
+                _hygiene_level,
+                f"code-fix 第 {batch_no} 批写入卫生: "
+                f"comments={hygiene['hygiene_comment_lines_added']} "
+                f"annotations={hygiene['hygiene_item_id_annotation_lines']} "
+                f"oversize={hygiene['hygiene_oversize_items']}",
+            )
 
         # 5.8 零有效修复守卫（合回之前）：产物行至少一条 fixed 且分支相对
         # 建树点有提交。merge_back 对「分支已是 HEAD 祖先」返回成功——无此

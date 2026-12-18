@@ -100,7 +100,11 @@ class TestUpsertDedup(unittest.TestCase):
             "severity": "major", "description": "d", "suggestion": "s", "evidence": "e", "line": 3,
         }]
         r1 = upsert_findings(self.repo, findings, "code-review-1", "manual_full")
-        self.assertEqual(r1, {"inserted": 1, "updated": 0})
+        # narrow-review-fix-loop：返回值新增 skipped_admission / merged_similar
+        self.assertEqual(
+            r1,
+            {"inserted": 1, "updated": 0, "skipped_admission": 0, "merged_similar": 0},
+        )
         items = self._read_items(self.repo)
         self.assertEqual(len(items), 1)
         rec = next(iter(items.values()))
@@ -109,7 +113,10 @@ class TestUpsertDedup(unittest.TestCase):
         item_id = rec["item_id"]
         # 重复观测：只更新 last_seen_at（刷新），不增条目、不动 first_seen_at
         r2 = upsert_findings(self.repo, findings, "code-review-2", "scheduled")
-        self.assertEqual(r2, {"inserted": 0, "updated": 1})
+        self.assertEqual(
+            r2,
+            {"inserted": 0, "updated": 1, "skipped_admission": 0, "merged_similar": 0},
+        )
         items2 = self._read_items(self.repo)
         self.assertEqual(len(items2), 1)
         self.assertNotEqual(items2[item_id]["last_seen_at"], rec["last_seen_at"])
@@ -120,7 +127,8 @@ class TestUpsertDedup(unittest.TestCase):
 
         findings = [{
             "file": "core/a.py", "category": "perf", "title": "N+1",
-            "severity": "info", "description": "", "suggestion": "", "evidence": "",
+            # severity 用 major（narrow-review-fix-loop 准入门：info 不再入账）
+            "severity": "major", "description": "", "suggestion": "", "evidence": "",
         }]
         upsert_findings(self.repo, findings, "code-review-3", "manual_window")
         items = self._read_items(self.repo)
@@ -205,7 +213,9 @@ class TestSnapshotResolution(unittest.TestCase):
             {"file": "core/a.py", "category": "correctness", "title": "A issue",
              "severity": "major", "description": "", "suggestion": "", "evidence": ""},
             {"file": "core/b.py", "category": "perf", "title": "B issue",
-             "severity": "minor", "description": "", "suggestion": "", "evidence": ""},
+             # severity 用 major（narrow-review-fix-loop 准入门：minor 非
+             # correctness/security 不再入账，本组覆盖核销而非准入门）
+             "severity": "major", "description": "", "suggestion": "", "evidence": ""},
         ], "code-review-1", "manual_full")
 
     def tearDown(self):
@@ -335,7 +345,9 @@ class TestGenerateFixSpec(unittest.TestCase):
             {"file": "core/b.py", "category": "correctness", "title": "None deref",
              "severity": "major", "description": "d", "suggestion": "s", "evidence": "e", "line": 2},
             {"file": "core/missing.py", "category": "perf", "title": "Missing file issue",
-             "severity": "info", "description": "d", "suggestion": "s", "evidence": "e"},
+             # severity 用 major：准入门（narrow-review-fix-loop）下 info 不入账，
+             # 本用例覆盖的是「文件不存在进 skipped」而非准入
+             "severity": "major", "description": "d", "suggestion": "s", "evidence": "e"},
         ], "code-review-1", "manual_full")
         # 第 3 条指向不存在的文件：本用例用不到（skip 语义在单独用例覆盖）
 
@@ -745,6 +757,8 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 "manual_full_open_warn": 30,
                 # add-code-review-run-at：触发时点缺省回退自省 run_at（文档缺省 02:00）
                 "run_at": "02:00",
+                # narrow-review-fix-loop：台账准入缺省 defect
+                "ledger_admission": "defect",
             },
         )
 
@@ -782,6 +796,8 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 "manual_full_open_warn": 30,
                 # add-code-review-run-at：键缺失回退自省 run_at 文档缺省
                 "run_at": "02:00",
+                # narrow-review-fix-loop：键缺失回退缺省 defect
+                "ledger_admission": "defect",
             },
         )
 
@@ -937,6 +953,8 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 # add-code-review-run-at：触发时点回显生效值（键未配置=回退自省
                 # run_at 文档缺省 02:00）
                 "run_at": "02:00",
+                # narrow-review-fix-loop：台账准入两档，缺省回显 defect
+                "ledger_admission": "defect",
             },
         )
         # 与 self_review 同形态：code_review 不在受管 admin 键集内
@@ -978,6 +996,8 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 # add-code-review-run-at：触发时点回显生效值（未配置=回退自省
                 # run_at 文档缺省 02:00）
                 "run_at": "02:00",
+                # narrow-review-fix-loop：台账准入两档，缺省回显 defect
+                "ledger_admission": "defect",
             },
         )
         self.assertEqual(echoed["sources"].get("admin.code_review"), "user")
@@ -1561,11 +1581,13 @@ class TestReadProgressAggregated(unittest.TestCase):
         self.assertEqual(p["done"], 26)
         # current 取 mtime 最晚来源（b2）末行的被审文件
         self.assertEqual(p["current"], "core/f25.py")
-        # 响应字段形状与旧版一致
+        # 响应字段形状（narrow-review-fix-loop 增 ingest_stats 透出键）
         self.assertEqual(
             set(p.keys()),
-            {"running", "review_id", "review_kind", "total", "done", "current"},
+            {"running", "review_id", "review_kind", "total", "done", "current",
+             "ingest_stats"},
         )
+        self.assertIsNone(p["ingest_stats"])
 
     def test_main_missing_done_not_zeroed(self):
         shard1 = [{"file": f"core/f{i}.py"} for i in range(26)]
@@ -2038,13 +2060,15 @@ class TestRunCodeReviewErrorSalvage(unittest.TestCase):
         upsert_findings(
             self.proot,
             [{"file": "core/unreviewed.py", "category": "maintainability",
-              "title": "存量未被本轮观测。", "severity": "minor", "description": "d",
+              # severity 用 major（narrow-review-fix-loop 准入门下 minor 非
+              # correctness/security 不入账，本组覆盖抢救不核销语义）
+              "title": "存量未被本轮观测。", "severity": "major", "description": "d",
               "suggestion": "s", "evidence": "e"}],
             review_id="code-review-1790204914",
             review_kind="manual_full",
         )
         self._shard(1, [{"file": "core/a.py", "findings": [
-            {"line": 1, "severity": "minor", "category": "maintainability",
+            {"line": 1, "severity": "major", "category": "maintainability",
              "title": "本轮观测的新发现。", "description": "d", "suggestion": "s",
              "evidence": "e"},
         ]}])
@@ -2733,7 +2757,9 @@ class TestManualFullOpenBacklogGuard(unittest.TestCase):
 
         upsert_findings(self.proot, [
             {"file": f"core/f{i}.py", "category": "maintainability",
-             "title": f"存量条目 {i}。", "severity": "minor",
+             # severity 用 major（narrow-review-fix-loop 准入门下 minor 非
+             # correctness/security 不入账，本组覆盖 409 防叠加守卫）
+             "title": f"存量条目 {i}。", "severity": "major",
              "description": "d", "suggestion": "s", "evidence": "e"}
             for i in range(n)
         ], review_id="seed", review_kind="manual_full")

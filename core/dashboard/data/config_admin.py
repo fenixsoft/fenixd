@@ -2345,6 +2345,14 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                     f"admin.code_review.scope must be 'window' or 'full': "
                     f"{cr_patch['scope']!r}"
                 )
+        # narrow-review-fix-loop：ledger_admission 枚举校验（同 scope 款：
+        # 非 None 且非法 → fail 拒绝，合法值 defect | all，文案口径对齐）
+        if "ledger_admission" in cr_patch and cr_patch["ledger_admission"] is not None:
+            if cr_patch["ledger_admission"] not in ("defect", "all"):
+                return fail(
+                    f"admin.code_review.ledger_admission must be 'defect' or 'all': "
+                    f"{cr_patch['ledger_admission']!r}"
+                )
         # add-code-review-sharded-out 3.2：停滞告警阈值前置校验（正整数，非法
         # 直接拒绝不落盘——对齐 max_files 同款；bool 是 int 子类显式排除）
         if "stall_alert_minutes" in cr_patch and cr_patch["stall_alert_minutes"] is not None:
@@ -4003,6 +4011,9 @@ _SYNC_DICT_SUBKEY_APPLY = {
             lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0
         ),
         "run_at": _pred_hhmm,
+        # narrow-review-fix-loop：台账准入两档（defect 缺省 | all 兼容旧口径），
+        # 谓词与合并分支逐键同口径（本表单源）
+        "ledger_admission": lambda v: v in ("defect", "all"),
     },
     ("admin", "code_review_fix"): {
         "enabled": lambda v: isinstance(v, bool),

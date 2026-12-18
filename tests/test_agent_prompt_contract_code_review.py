@@ -29,7 +29,7 @@ PROMPT_PATH = ROOT / "agents" / "code-review.md"
 # 框架会填充的占位符（core/agent_runner/prompt_builder.py::_build_code_review_prompt）
 KNOWN_PLACEHOLDERS = {
     "{run_id}", "{manifest}", "{total_files}", "{review_window}",
-    "{repo_concurrency}", "{out_path}",
+    "{repo_concurrency}", "{out_path}", "{recent_titles_path}",
 }
 
 # 结果行 JSON 模板的定位标记与逐字锁定副本（围栏内容 dedent 后逐字相等）
@@ -264,6 +264,58 @@ class TestSeverity(_AnchorCase):
     ANCHORS = ("`critical`", "`major`", "`minor`", "`info`")
 
 
+class TestFindingAdmission(_AnchorCase):
+    """发现准入（narrow-review-fix-loop）：上报口径与台账准入门同规则。"""
+
+    ANCHORS = (
+        "## 发现准入",
+        "最终裁决",
+        "覆盖上文「审查维度」与「严重度」的报告口径",
+        "按 `correctness` 上报",
+        "防御性检查是否冗余",
+        "同值常量是否收敛",
+        "结构是否便于维护",
+        "照常落空 `findings` 行",
+    )
+
+    def test_admission_rule_tokens(self):
+        """准入谓词的四条形态在段内齐备：major+、minor∧类别、info 废除。"""
+        text = _load()
+        section = text.split("## 发现准入", 1)[1].split("## 输出契约", 1)[0]
+        self.assertIn("`critical` 或 `major`", section)
+        self.assertIn("`minor` 且 `category` 为 `correctness` 或 `security`", section)
+        self.assertIn("`info` 不上报", section)
+        # 报告口径覆盖声明与其余条款不变的声明成对出现
+        self.assertIn("其余条款不变", section)
+
+    def test_admission_between_severity_and_output(self):
+        """段位置约束：位于「严重度」之后、「输出契约」之前。"""
+        text = _load()
+        self.assertLess(
+            text.index("## 严重度"),
+            text.index("## 发现准入"),
+            "发现准入段应在严重度之后",
+        )
+        self.assertLess(
+            text.index("## 发现准入"),
+            text.index("## 输出契约"),
+            "发现准入段应在输出契约之前",
+        )
+
+
+class TestRecentTitles(_AnchorCase):
+    """已报标题对照（narrow-review-fix-loop）：对照文件路径与上报前查证义务。"""
+
+    ANCHORS = (
+        "### 已报标题对照",
+        "{recent_titles_path}",
+        "近 30 天",
+        "换措辞也算同一问题",
+        "换措辞重报视为未上报",
+        "内联进子代理 prompt",
+    )
+
+
 class TestOutputTemplate(unittest.TestCase):
     """结果行 JSON 模板：逐字锁定、可解析、键齐全；干净文件也落一行。"""
 
@@ -461,8 +513,12 @@ class TestBuiltPrompt(unittest.TestCase):
         self.assertIn("[review_429_storm=true; failed_shards=<n>]", prompt)
         self.assertIn("TOOLFACE-MISSING: <", prompt)
         for token in ("{run_id}", "<run_id>", "{repo_concurrency}", "{out_path}",
-                      "{manifest}", "{total_files}", "{review_window}"):
+                      "{manifest}", "{total_files}", "{review_window}",
+                      "{recent_titles_path}"):
             self.assertNotIn(token, prompt, f"渲染残留占位符: {token}")
+        # 已报标题对照（narrow-review-fix-loop）：detail 缺省时回退本 run
+        # 缺省路径，占位符恒被填充
+        self.assertIn(f"recent-titles-{RUN_ID}.json", prompt)
         # 框架注入段（独立构建路径就地追加）：非交互契约恒注入；重启排水
         # 批边界自检段按 checkpoint_flag_path 注入（run_code_review 恒携带）
         self.assertIn("## 非交互契约", prompt)

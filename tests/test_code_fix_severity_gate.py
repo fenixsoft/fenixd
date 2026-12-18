@@ -447,11 +447,17 @@ class TestWeeklyPromotion(_UserConfigIsolated):
 class TestDeferredUpsertMerge(_UserConfigIsolated):
     @staticmethod
     def _enable_gate(proot):
-        """写项目级 config 显式开 severity-batch-gate（缺省已改为关闭）。"""
+        """写项目级 config 显式开 severity-batch-gate（缺省已改为关闭）。
+
+        narrow-review-fix-loop：本组覆盖 severity 门限的挂起/晋级机制而非
+        台账准入门，同步切 ledger_admission=all（minor/perf 形态在 defect
+        缺省档下已不入账，与门限机制正交的两键在此解耦）。"""
         cfg = Path(proot) / ".fenix" / "config.yaml"
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(
             "admin:\n"
+            "  code_review:\n"
+            "    ledger_admission: all\n"
             "  code_review_fix:\n"
             "    severity_batch_gate_enabled: true\n",
             encoding="utf-8")
@@ -470,7 +476,11 @@ class TestDeferredUpsertMerge(_UserConfigIsolated):
         self._enable_gate(proot)
         r1 = upsert_findings(proot, [self._finding()], "code-review-1",
                              "scheduled")
-        self.assertEqual(r1, {"inserted": 1, "updated": 0})
+        # narrow-review-fix-loop：返回值新增 skipped_admission / merged_similar
+        self.assertEqual(
+            r1,
+            {"inserted": 1, "updated": 0, "skipped_admission": 0, "merged_similar": 0},
+        )
         items = read_items(proot)
         rec = next(iter(items.values()))
         self.assertEqual(rec["severity"], "minor")
@@ -483,7 +493,10 @@ class TestDeferredUpsertMerge(_UserConfigIsolated):
         # 同指纹重复发现：既有 upsert 合并分支刷新而非新增（零新增立项路径）
         r2 = upsert_findings(proot, [self._finding(description="d2")],
                              "code-review-2", "scheduled")
-        self.assertEqual(r2, {"inserted": 0, "updated": 1})
+        self.assertEqual(
+            r2,
+            {"inserted": 0, "updated": 1, "skipped_admission": 0, "merged_similar": 0},
+        )
         items = read_items(proot)
         self.assertEqual(len(items), 1, "同指纹合并，不新增条目")
         rec2 = items[item_id]
@@ -612,11 +625,15 @@ class TestGenerateFixSpecSameGate(_UserConfigIsolated):
         self.sm = _FakeSM()
         from core.code_review import upsert_findings
 
-        # 显式开 severity-batch-gate（缺省已改为关闭：2026-10-11）
+        # 显式开 severity-batch-gate（缺省已改为关闭：2026-10-11）；
+        # narrow-review-fix-loop：同步切 ledger_admission=all（minor/info
+        # 形态在 defect 缺省档下已不入账，与门限机制正交的两键在此解耦）
         cfg = self.repo / ".fenix" / "config.yaml"
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(
             "admin:\n"
+            "  code_review:\n"
+            "    ledger_admission: all\n"
             "  code_review_fix:\n"
             "    severity_batch_gate_enabled: true\n",
             encoding="utf-8")

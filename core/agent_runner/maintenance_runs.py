@@ -2203,6 +2203,7 @@ def _log_lane_run_metrics(
     toolface: dict | None = None,
     latency: dict | None = None,
     terminal: str | None = None,
+    admission: dict | None = None,
 ) -> None:
     """maintenance 车道收尾富指标行（evo-add-run-metrics-lane-baseline 1.3）。
 
@@ -2233,6 +2234,11 @@ def _log_lane_run_metrics(
     ``terminal``（evo-code-review-writeoff-coverage-enforcement 1.1）：可选
     覆写终态字面（覆盖缺口降格传 ``"partial"``）；缺省 None 沿用
     ``"success" if run_ok else "error"``，其余车道调用零改动。
+
+    ``admission``（narrow-review-fix-loop）：可选台账准入留痕（
+    ``{"admission_skipped": n}``），原样转发给 ``_log_run_metrics`` 落
+    ``admission_skipped`` 键；不传时该行不带该字段（与 ``toolface`` 参数
+    同款向后兼容，既有车道调用零改动）。
     """
     log_metrics = getattr(runner, "_log_run_metrics", None)
     if log_metrics is None:
@@ -2242,7 +2248,7 @@ def _log_lane_run_metrics(
     # run_metrics 行 harness 键）后即摘除——直调车道没有 _execute_agent
     # 终态外口，本函数是其唯一收尾咽喉，不摘则登记随 daemon 无界增长。
     try:
-        log_metrics(
+        _metric_kwargs = dict(
             run_id=run_id,
             spec_name=spec_name,
             agent_type=agent_type,
@@ -2254,6 +2260,12 @@ def _log_lane_run_metrics(
             toolface=toolface,
             latency=latency,
         )
+        # admission 条件传参（narrow-review-fix-loop）：None 时不进 kwargs，
+        # 打桩/替身 runner 的既有签名零触碰（向后兼容严格于 toolface——该行
+        # 字段本就只在有丢弃时才有信息量）。
+        if admission is not None:
+            _metric_kwargs["admission"] = admission
+        log_metrics(**_metric_kwargs)
     except Exception as e:  # noqa: BLE001 — 指标行不阻断收尾（run_impl_ocr 同口径）
         # code-review item 704d23e25fdd：bundled _log_run_metrics 内部吞掉落盘
         # 失败只是本 helper 的前提而非保证——替身/第三方 runner 的该方法抛错
@@ -3846,6 +3858,29 @@ def _reconcile_review_batch_plan(project_root, run_id: str, logger) -> "list[str
     return missing
 
 
+def _cleanup_recent_titles(runner, run_id: str, titles_file) -> None:
+    """删除已报标题对照文件（narrow-review-fix-loop 收尾清理，失败只留痕）。
+
+    success 与 error 任一终态收尾均须删除（对照文件是 run 专属临时件，
+    残留只累积垃圾）；删除失败只 WARNING，不改 run 终态。``titles_file``
+    为 None（未生成/生成降级）时零动作。
+    """
+    if titles_file is None:
+        return
+    try:
+        Path(str(titles_file)).unlink(missing_ok=True)
+    except OSError as e:
+        _log = getattr(runner, "logger", None)
+        if _log is not None:
+            try:
+                _log.warning(
+                    "code-review",
+                    f"已报标题对照文件删除失败（run {run_id}）: {e}",
+                )
+            except Exception:  # noqa: BLE001 — 留痕失败不影响收尾
+                pass
+
+
 def _salvage_upsert_and_writeoff_anchor(
     runner,
     *,
@@ -3868,7 +3903,10 @@ def _salvage_upsert_and_writeoff_anchor(
     外部排查「上次抢救了多少」），不参与核销解锁判定（解锁由全仓收尾的覆盖
     完整性守卫把关）。红线与既有抢救一致：本助手不核销、不激活 code-fix
     检查点、不触碰 run_ok。落账异常原样上抛由调用方既有 except 收口（不改
-    变失败终态）；写锚失败只 WARNING 留痕。返回 (inserted, updated)。
+    变失败终态）；写锚失败只 WARNING 留痕。返回 (inserted, updated,
+    skipped_admission, merged_similar)——后两者为 narrow-review-fix-loop
+    新增透传（抢救落账与主路径同一准入门，丢弃/相似合并计数随抢救路径
+    出账，供 ingest-stats 与 run_metrics 汇总）。
     """
     stats = upsert_findings(
         runner.project_root,
@@ -3878,6 +3916,30 @@ def _salvage_upsert_and_writeoff_anchor(
     )
     inserted = stats.get("inserted", 0)
     updated = stats.get("updated", 0)
+    skipped_admission = stats.get("skipped_admission", 0)
+    merged_similar = stats.get("merged_similar", 0)
+    try:
+        from core.code_review import write_ingest_stats, ledger_admission_config
+
+        write_ingest_stats(
+            runner.project_root,
+            {
+                "run_id": run_id,
+                "at": datetime.now(timezone.utc).isoformat(),
+                "policy": ledger_admission_config(runner.project_root),
+                "inserted": inserted,
+                "updated": updated,
+                "merged_similar": merged_similar,
+                "skipped_admission": skipped_admission,
+            },
+        )
+    except Exception as _stats_e:  # noqa: BLE001 — 统计落盘失败只留痕
+        _log = getattr(runner, "logger", None)
+        if _log is not None:
+            _log.warning(
+                "code-review",
+                f"抢救落账 ingest-stats 写入失败（run {run_id}）: {_stats_e}",
+            )
     if inserted or updated:
         try:
             from core.code_review import write_pending_writeoff
@@ -3899,7 +3961,7 @@ def _salvage_upsert_and_writeoff_anchor(
                     "code-review",
                     f"{anchor_fail_label}（run {run_id}）: {_anchor_e}",
                 )
-    return inserted, updated
+    return inserted, updated, skipped_admission, merged_similar
 
 
 # ── 周期性代码审查 run（add-code-review-agent-and-quality-tab）──────
@@ -4003,6 +4065,9 @@ def run_code_review(
     # 完整 manifest 覆盖，成为本 run 的合法审计载体）；missing_ok 容忍本就未
     # 落盘的失败路径。
     _manifest_settled = False
+    # 已报标题对照文件（narrow-review-fix-loop）：占位 None——早退路径的
+    # finally 清理须可判定「未生成即零动作」，与 manifest 占位清理同款纪律。
+    _titles_file = None
     try:
         try:
             mpath.parent.mkdir(parents=True, exist_ok=True)
@@ -4105,6 +4170,43 @@ def run_code_review(
                 except Exception:  # noqa: BLE001 — 日志失败不影响派发
                     pass
 
+        # 已报标题对照文件（narrow-review-fix-loop）：派发前从台账生成
+        # `.fenix/code-review/recent-titles-{run_id}.json`（每文件近 30 天
+        # 最多 20 条已入账标题，含 alias_titles），主 prompt 只引路径并要求
+        # 上报前按文件查（design D4：全量内联可达数百 KB，改走独立文件）。
+        # 生成失败降级为空对照文件并 WARNING、不阻断派发。
+        try:
+            from core.code_review import build_recent_titles as _cr_build_titles
+
+            _recent_titles = _cr_build_titles(runner.project_root)
+        except Exception as _titles_e:  # noqa: BLE001 — 生成失败降级空文件
+            _recent_titles = {}
+            _log = getattr(runner, "logger", None)
+            if _log is not None:
+                _log.warning(
+                    "code-review",
+                    f"已报标题对照生成失败，降级空文件（run {run_id}）: {_titles_e}",
+                )
+        try:
+            from core.code_review import recent_titles_path as _cr_titles_path
+
+            _titles_file = _cr_titles_path(runner.project_root, run_id)
+            _titles_file.parent.mkdir(parents=True, exist_ok=True)
+            _tmp_titles = _titles_file.with_name(f".{_titles_file.name}.tmp")
+            _tmp_titles.write_text(
+                json.dumps(_recent_titles, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(str(_tmp_titles), str(_titles_file))
+        except OSError as _titles_e:
+            _log = getattr(runner, "logger", None)
+            if _log is not None:
+                _log.warning(
+                    "code-review",
+                    f"已报标题对照文件写入失败，降级空对照（run {run_id}）: {_titles_e}",
+                )
+            _titles_file = None
+
         prompt = runner._build_prompt(
             run_id,
             "code-review",
@@ -4113,6 +4215,12 @@ def run_code_review(
                 "review_window": review_window,
                 "out_path": str(opath),
                 "repo_concurrency": _repo_concurrency,
+                # 已报标题对照路径（narrow-review-fix-loop）：prompt_builder
+                # 单趟填充 {recent_titles_path}；生成失败时为 None（占位符
+                # 回退缺省路径，派发不阻断）。
+                "recent_titles_path": (
+                    str(_titles_file) if _titles_file is not None else None
+                ),
                 # 重启排水批边界自检（evo-drain-inflight-run-protection 2.1）：
                 # 旗标路径经单源 helper 传入，prompt_builder 据此注入批边界
                 # 自检段（旗标置位判定在 agent 侧每批边界执行；本派发时点
@@ -4147,6 +4255,9 @@ def run_code_review(
                 mpath.unlink(missing_ok=True)
             except OSError:
                 pass  # 清理失败不吞组装期原始异常（对齐 run_regression/run_code_fix 降级语义）
+            # 已报标题对照清理（narrow-review-fix-loop）：组装段早退（prompt
+            # 组装失败等）时一并删除，删除失败只留痕。
+            _cleanup_recent_titles(runner, run_id, _titles_file)
 
     claude_error = ""  # CLI 原始错误文本（429 终态归因以它为准，见 catch 处）
     # evo-add-code-review-ratelimit-resume 1.2：result 事件富归因（api_error_status
@@ -4215,6 +4326,9 @@ def run_code_review(
         _tidy = getattr(runner, "_dsh_session_tidy_on_terminal", None)
         if _tidy is not None:
             _tidy(run_id)
+        # 已报标题对照文件收尾清理（narrow-review-fix-loop）：success 与
+        # error 任一终态均删除，删除失败只 WARNING（helper 内部吞并）。
+        _cleanup_recent_titles(runner, run_id, _titles_file)
 
     # ── 重启 checkpoint 旗标响应检测（evo-drain-inflight-run-protection 2.1）──
     # run 在飞期间 broadcast_restart_checkpoint 落位的旗标在本收尾时点仍在盘上
@@ -4300,6 +4414,11 @@ def run_code_review(
     snapshot_closed = 0
     fixed = 0
     shards = 0
+    # 台账准入门与相似合并计数（narrow-review-fix-loop）：随主路径或任一
+    # 抢救路径落账取得，收尾写入 ingest-stats.json 与 run_metrics 行
+    # （admission_skipped）。
+    skipped_admission = 0
+    merged_similar = 0
     # 覆盖缺口执行层状态（evo-code-review-writeoff-coverage-enforcement 1.1）：
     # coverage_demoted 是独立标志，MUST NOT 就地改写 run_ok（run_ok 仍驱动
     # error 抢救分支、ratelimit/stall 重派意图登记与 code-fix 激活门）。收尾
@@ -4334,7 +4453,8 @@ def run_code_review(
                     # pending-writeoff 锚随共用抢救助手落（item d7b1c49a1e52
                     # 锚语义与「不核销/不激活检查点」红线收口于助手 docstring；
                     # reason=read_failure_salvage 区分落锚来源）。
-                    inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                    (inserted, updated, skipped_admission, merged_similar
+                     ) = _salvage_upsert_and_writeoff_anchor(
                         runner,
                         run_id=run_id,
                         review_kind=review_kind,
@@ -4375,6 +4495,38 @@ def run_code_review(
                 )
                 inserted = stats.get("inserted", 0)
                 updated = stats.get("updated", 0)
+                # 准入/相似合并计数（narrow-review-fix-loop）：随落账取得，
+                # 收尾统一写 ingest-stats.json 与 run_metrics 行。
+                skipped_admission = stats.get("skipped_admission", 0)
+                merged_similar = stats.get("merged_similar", 0)
+                # 入账统计落盘（narrow-review-fix-loop）：覆盖写最近一轮现场
+                # （flock 原子），读侧 read_progress.ingest_stats 透出。写失败
+                # 只留痕，不改变落账结果。
+                try:
+                    from core.code_review import (
+                        ledger_admission_config as _cr_admission_cfg,
+                        write_ingest_stats as _cr_write_stats,
+                    )
+
+                    _cr_write_stats(
+                        runner.project_root,
+                        {
+                            "run_id": run_id,
+                            "at": datetime.now(timezone.utc).isoformat(),
+                            "policy": _cr_admission_cfg(runner.project_root),
+                            "inserted": inserted,
+                            "updated": updated,
+                            "merged_similar": merged_similar,
+                            "skipped_admission": skipped_admission,
+                        },
+                    )
+                except Exception as _stats_e:  # noqa: BLE001 — 统计落盘失败只留痕
+                    _log = getattr(runner, "logger", None)
+                    if _log is not None:
+                        _log.warning(
+                            "code-review",
+                            f"ingest-stats 写入失败（run {run_id}）: {_stats_e}",
+                        )
             except Exception as e:
                 # 落账异常不应穿透；整轮视为失败带原因
                 run_ok = False
@@ -4397,7 +4549,8 @@ def run_code_review(
                         # upsert_failure_salvage 区分落锚来源）；重试失败只
                         # 留痕不改原失败终态（findings 为空时无可落账行，
                         # 不进本 try、零动作）。
-                        inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                        (inserted, updated, skipped_admission, merged_similar
+                         ) = _salvage_upsert_and_writeoff_anchor(
                             runner,
                             run_id=run_id,
                             review_kind=review_kind,
@@ -4713,7 +4866,8 @@ def run_code_review(
                 # defer-snapshot-writeoff 3.2 锚语义收口于助手 docstring；
                 # reason=error_salvage 区分落锚来源，与 read_failure_salvage /
                 # restart_checkpoint 同构取证）。
-                inserted, updated = _salvage_upsert_and_writeoff_anchor(
+                (inserted, updated, skipped_admission, merged_similar
+                 ) = _salvage_upsert_and_writeoff_anchor(
                     runner,
                     run_id=run_id,
                     review_kind=review_kind,
@@ -4880,6 +5034,13 @@ def run_code_review(
         toolface=_toolface_note,
         latency=_stall_latency,
         terminal="partial" if coverage_demoted else None,
+        # 台账准入留痕（narrow-review-fix-loop）：有丢弃才携带（行不带字段
+        # ＝零丢弃的向后兼容形态）。
+        admission=(
+            {"admission_skipped": int(skipped_admission)}
+            if skipped_admission
+            else None
+        ),
     )
 
     # ── 风暴标记解析回填（evo-code-review-subagent-429-throttle 2.1）──────

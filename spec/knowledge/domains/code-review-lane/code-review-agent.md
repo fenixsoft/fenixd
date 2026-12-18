@@ -1,7 +1,7 @@
 # 周期性代码审查 agent
 
-<!-- knowledge: capability=code-review-agent rev=7
-     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md -->
+<!-- knowledge: capability=code-review-agent rev=8
+     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop -->
 
 项目级周期性代码审查的一等公民 agent 车道：由框架调度层按独立周期配置（触发时点缺省回退每日自省时点）派发，对主树代码逐文件审查并增量落盘，支撑质量分面台账与手动触发。
 
@@ -35,6 +35,11 @@
 - 产物硬门（`repo-code-review-gate`）按聚合口径判存在性：主产物与全部分片的有效结果行合计为零（或全部缺失）判整轮失败；任一来源存在至少一行有效行即通过存在性校验（manifest 覆盖率校验口径不变）。
 - 消费侧统一经唯一聚合入口取「分片 + 主产物」行，任何一侧不自写 glob 或另立读取口径（聚合与去重细节见 [code-review-progress-visibility](code-review-progress-visibility.md)）。
 - 周期审查为纯 LLM 逐文件审查：MUST NOT 调用 `ocr` 或 `bin/ocr_review.py`（该包装器仅供实现期收尾等其他车道使用）；不存在任何「等外部扫描产物」的等待步骤，审完即落盘、全部文件落行即收工。
+- 发现准入与已报标题对照（narrow-review-fix-loop，与台账准入门同规则、两处同源表述，口径细节见 [review-ledger-admission](review-ledger-admission.md)）：
+  - `agents/code-review.md` 含「发现准入」段（位于「严重度」之后、「输出契约」之前）：审查器只上报 `critical` / `major`，或 `minor` 且 `category` ∈ {correctness, security}；`info` 档废除；导致错误行为的健壮性/一致性问题按 `correctness` 上报；风格、命名、注释与 docstring 准确性、与包内惯例或口径的一致性、防御性检查是否冗余、同值常量是否收敛、结构是否便于维护即使成立也不落盘。该段声明覆盖上文「审查维度」「严重度」的报告口径；五维审查维度列表与结果行模板（含 severity 枚举字面量）不变，输出契约、落盘纪律、429 处置、忽略标记条款不变。入账门是硬保证，提示词收窄不替代入账门；
+  - 派发时框架从台账生成已报标题对照文件 `.fenix/code-review/recent-titles-<run_id>.json`（`build_recent_titles`：按 `file` 分组，取 `last_seen_at` 近 30 天、任意 `status` 的条目标题（含 `alias_titles`），每文件最多 20 条按 `last_seen_at` 倒序，临时文件 + rename 原子写）；detail 增 `recent_titles_path` 键，prompt_builder 单趟填充 `{recent_titles_path}`；
+  - 提示词「已报标题对照」条款：上报某文件前先查该文件已报标题，指向同一问题的（换措辞亦算）不报；派发子代理时把该批文件的已报标题内联进子代理 prompt；
+  - 生成失败降级为空对照文件并 WARNING、不阻断派发；run 收尾（success 与 error 任一终态）在 finally 删除该文件（`_cleanup_recent_titles`），删除失败只 WARNING。
 - 进度结构为 `{running, review_id, review_kind, total, done, current}`；`running` 判定基于该 run 产物 `.fenix/runs/<review_id>.jsonl` 末行是否属终态集合（对齐 runs 口径全量：`result`/`error`/`interrupted`/`cancelled`/`frozen-terminated`/`superseded`/`gate-blocked`），非终态再叠加 stale 阈值兜底；不以「产物/manifest 文件是否存在」近似判定（否则已取消/停机的 run 永远显示运行中，手动触发 409 守卫恒真）。
 - 取消复用既有 run 取消机制（写 `.fenix/cancel_run_request.json` 旗标由 daemon 消费），不另立通道；取消后 run 终止，已落盘的部分结果保留。cancel 终态不做产物抢救（框架不自动补账）；人工 cancel 后带完整产物时先验证 out 文件再动手补账——走 `_read_code_review_out(None, root, run_id)` 读取 + `upsert_findings(review_kind="scheduled")` 落账，`scheduled` 不触发快照核销，无白洗风险。
 
@@ -48,3 +53,4 @@
 - 2026-10-30 evo-add-review-night-defer-snapshot-writeoff（spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff） — 新增周期审查派发跨窗顺延：预计在飞区间与夜间静默窗相交即顺延（不派发、不写同日防重、复位单飞、日志 reason=night_quiet_window_deferred）、近 3 轮归档时长样本策略（对齐 code-fix 同源常量）、无样本回退仅判落窗、判定挂点先于副作用（manifest 收集与防重写入之前）。
 - 2026-10-30 evo-review-night-window-resume-hardening — 顺延时长估计由近 3 轮均值改为取最大值（均值对时长方差与上行趋势系统性低估）；writeoff-pending 待核销锚驱动剃余续审（台账侧规则详见 [code-review-items](code-review-items.md)）。
 - 2026-11-04 memory-distill-unspec-landed-rules（spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md） — 周期审查规则改写为纯 LLM 逐文件审查（废除「ocr 辅助手段可降级」条款，MUST NOT 调用 ocr/bin/ocr_review.py）；取消条款补 cancel 终态不自动抢救与人工补账路径（验证 out 后 _read_code_review_out + upsert_findings(scheduled)）。
+- 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新增「发现准入与已报标题对照」：提示词「发现准入」段收窄上报口径（与台账准入门同源、info 废除、评判类不落盘）、派发前生成 recent-titles-<run_id>.json 对照文件（30 天窗/任意 status/每文件 20 条倒序含 alias_titles/原子写）并经 {recent_titles_path} 注入 prompt、生成失败降级空文件不阻断派发、success/error 双路收尾清理

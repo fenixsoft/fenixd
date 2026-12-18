@@ -322,6 +322,32 @@ class TestCommitAndVerification(_AnchorCase):
     )
 
 
+class TestWriteHygiene(_AnchorCase):
+    """写入卫生（narrow-review-fix-loop）：三条规则与量化补充声明。"""
+
+    ANCHORS = (
+        "## 写入卫生",
+        "不允许顺手重构清单外代码」的量化补充",
+        "默认不新增注释或 docstring 行",
+        "`[fenix-ignore:<item_id>]`",
+        "不得引用任何 `item_id`",
+        "`code-review item <id>`",
+        "`item <12 位十六进制>`",
+        "既有注记不顺手清理",
+        "不超过 30 行",
+        "`reason`",
+    )
+
+    def test_hygiene_before_commit_section(self):
+        """段位置约束：位于「提交与边界」之前。"""
+        text = _load()
+        self.assertLess(
+            text.index("## 写入卫生"),
+            text.index("## 提交与边界"),
+            "写入卫生段应在提交与边界之前",
+        )
+
+
 class TestBoundaries(_AnchorCase):
     """边界：提交信息、items: 清单、四条边界（清单外 / 框架文件 / git 操作 / 虚报 fixed）。"""
 
