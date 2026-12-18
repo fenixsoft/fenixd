@@ -1,7 +1,7 @@
 # code-fix 链终态收口登记
 
 <!-- knowledge: capability=code-fix-chain-terminal-registration rev=1
-     sources=spec/changes/evo-add-code-fix-chain-terminal-registration -->
+     sources=spec/archive/2026-12-19-evo-add-code-fix-chain-terminal-registration -->
 
 code-fix 修复链以 disabled 终态收口（自动修复总开关关闭终止 live 链）时，在 admin 告警与 todo 待办两面留登记，消除「链已终止、无人知晓」的静默悬置面；重新触发后再次停摆能再次登记。
 
@@ -22,4 +22,4 @@ code-fix 修复链以 disabled 终态收口（自动修复总开关关闭终止 
 
 ## 溯源
 
-- 2026-11-27 evo-add-code-fix-chain-terminal-registration（spec/changes/evo-add-code-fix-chain-terminal-registration/） — 新建本能力：disabled 终态收口双面登记（告警+todo、三要素文案、台账 open 实时口径读失败回退进度快照）、三谓词判重与重触发窗口重置、双通道独立 fail-open、批在飞提示写点与空闲态不登记（动因：2026-11-22 总开关关闭后链悬置超 31 小时、747 条存量发现中 561 条无修复出口且告警与 todo 零登记）
+- 2026-11-27 evo-add-code-fix-chain-terminal-registration（spec/archive/2026-12-19-evo-add-code-fix-chain-terminal-registration/） — 新建本能力：disabled 终态收口双面登记（告警+todo、三要素文案、台账 open 实时口径读失败回退进度快照）、三谓词判重与重触发窗口重置、双通道独立 fail-open、批在飞提示写点与空闲态不登记（动因：2026-11-22 总开关关闭后链悬置超 31 小时、747 条存量发现中 561 条无修复出口且告警与 todo 零登记）

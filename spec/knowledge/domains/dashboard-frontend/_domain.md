@@ -1,5 +1,5 @@
 # 仪表盘前端
-> 最后更新：2026-12-18 20:00 UTC+8
+> 最后更新：2026-12-19 01:11 UTC+8
 
 仪表盘前端。本域能力条目清单如下（能力页由存量回填批次逐步产出，落盘后此处升级为链接）。
 
@@ -14,7 +14,7 @@
 | [spec-list-filter-stickiness](spec-list-filter-stickiness.md) | 列表过滤条件保持 | 2026-10-03 04:59 |
 | [add-spec-priority-and-delete-api](add-spec-priority-and-delete-api.md) | SPEC 优先级写回与软删除 API（删除响应按在跑二分同步 200/异步 202，无 409 拒绝） | 2026-12-16 17:34 |
 | [spec-detail-tabs](spec-detail-tabs.md) | SPEC 详情页签 | 2026-10-03 04:59 |
-| [spec-detail-quick-switch](spec-detail-quick-switch.md) | SPEC 详情快速切换（箭头常驻（退役「有其他 SPEC 才展示」契约）、首次展开按需拉取 + 按项目 30s 缓存 stale-while-revalidate、失败与「无其他 SPEC」共用面板内空态箭头保留） | 2026-12-18 20:00 |
+| [spec-detail-quick-switch](spec-detail-quick-switch.md) | SPEC 详情快速切换（箭头常驻（退役「有其他 SPEC 才展示」契约）、首次展开按需拉取 + 按项目 30s 缓存 stale-while-revalidate、失败与「无其他 SPEC」共用面板内空态箭头保留） | 2026-12-19 01:11 |
 | [spec-doc-view](spec-doc-view.md) | SPEC 文档查看（端点契约、三页签懒加载与组件内缓存、GFM 安全渲染链接协议白名单、空态/错误态/加载态三态区分、入口与跳转隔离） | 2026-11-08 00:40
 | [spec-status-actions-modal](spec-status-actions-modal.md) | 状态变更操作弹窗 | 2026-10-03 04:59 |
 | [spec-approve-push-modal](spec-approve-push-modal.md) | 审批推送弹窗 | 2026-10-03 04:59 |
@@ -28,8 +28,8 @@
 | [project-home-tab](project-home-tab.md) | 项目首页页签（只读文件浏览：git 可见文件树/目录导航与面包屑/内容渲染分通道（md 管线/图片 raw 直显/PrismLight 代码高亮/纯文本兜底）/文件下载/README GFM 安全渲染/URL path 持久化与挂载一次性 seed/project-files 四端点与路径越界防护） | 2026-11-10 18:13 |
 | [dashboard-spec-archive](dashboard-spec-archive.md) | 归档查询视图（回读解析双通道命名指纹、软删除墓碑回读） | 2026-12-16 17:34 |
 | [ui-theme](ui-theme.md) | 界面主题浅/深双档（三档偏好 system/light/dark 缺省跟随系统、localStorage `fenix.theme`、配置页三档控件+顶栏切换图标双入口、首帧防闪烁、theme.ts 浅/深双 token 族单源与暗种子陷阱、ProLayout 主色族 scope 按档切双通道与反墨档、切档 Fragment key 重挂整跑运行时布局配置、侧栏 Menu 选中底内层 scope 显式值+CSS 兜底双保险、bg-list 首挂冻结装饰层深档压内联与涂红反证取证法、嵌入宿主跟随 URL 参数+postMessage、全站深色呈现：时间轴卡整卡双档、次级文本 #adb2b8 双源校准、概览统计卡次级灰双档、Agent 运行记录 pane/弹窗跟随主题与 antd v6 Modal portal 主题作用域陷阱、claude-msg pane/portal 双档变量组与 prose 深档覆盖、原生 button 底色防御） | 2026-11-27 17:49 |
-| [spec-detail-page](spec-detail-page.md) | SPEC 详情页（常驻信息区 + 四页签：运行时间轴/场景结果/Bug 列表/失败截图，运行节点展开对话流按需加载，场景双空态语义，Bug 卡片与截图 lightbox，页签计数徽标行内流不压字，首载槽级骨架与整页 Spin 门退役、告警延后到 detail 首次非空、SSE 先到交错 appliedSeq 既有守卫口径） | 2026-12-18 20:00 |
-| [dashboard-shell-first-loading](dashboard-shell-first-loading.md) | dashboard 全站「壳先出、数据后填」加载模型（壳层 getInitialState 同步返回不阻塞、占位以 data===null 为唯一键、整页 Spin 门退役、共用静态骨架预设 PageSkeleton（MUST NOT active）、假空态红线（Spin 遮罩下 DOM 文本仍算违例）与数据依赖控件红线、七条路由逐页占位要求、详情页请求卫生（下拉按需+告警延后+预取收窄）、源码结构守卫 + 行为级挂起式场景双守卫） | 2026-12-18 20:00 |
+| [spec-detail-page](spec-detail-page.md) | SPEC 详情页（常驻信息区 + 四页签：运行时间轴/场景结果/Bug 列表/失败截图，运行节点展开对话流按需加载，场景双空态语义，Bug 卡片与截图 lightbox，页签计数徽标行内流不压字，首载槽级骨架与整页 Spin 门退役、告警延后到 detail 首次非空、SSE 先到交错 appliedSeq 既有守卫口径） | 2026-12-19 01:11 |
+| [dashboard-shell-first-loading](dashboard-shell-first-loading.md) | dashboard 全站「壳先出、数据后填」加载模型（壳层 getInitialState 同步返回不阻塞、占位以 data===null 为唯一键、整页 Spin 门退役、共用静态骨架预设 PageSkeleton（MUST NOT active）、假空态红线（Spin 遮罩下 DOM 文本仍算违例）与数据依赖控件红线、七条路由逐页占位要求、详情页请求卫生（下拉按需+告警延后+预取收窄）、源码结构守卫 + 行为级挂起式场景双守卫） | 2026-12-19 01:11 |
 | [activities-page](activities-page.md) | 运维记录页（三页签：处置链/自动运维记录/告警记录，默认处置链，`/chain` 重定向并入） | 2026-11-08 00:40
 | [settings-page](settings-page.md) | 设置页（全表面命名「配置」避让 dsh 官方「设置」、四处标签同步面、左菜单 sticky 钉住、页面文档级滚动、全量卡 Bento 边框灰底准例、页面基底融入=壳/两列/Menu 透明、左菜单列弹性宽、标题栏作用域控件移动端瘦身、`?project=` 深链首屏作用域预选仅首屏生效、「界面风格」三档主题控件与嵌入锁定、「界面语言」三档双语控件嵌入态不锁定但生效档随宿主、下载源受控 Radio 纯 UI 选择态独立 state） | 2026-12-03 09:23 |
 | [locale-i18n](locale-i18n.md) | 界面语言中英双语（含用户数据双语字段〔项目简介〕双语下发+消费侧选档、经 SSE 广播的框架组装复合文案走 i18n 结构下发+前端渲染〔质量门禁〕；三档偏好 system/zh-CN/en-US 缺省跟随浏览器语言归一映射、localStorage `fenix.locale`、首帧语言防闪烁 umi_locale 键写/清与 en-GB 归一落键根因、umi locale 插件 + useIntl/getIntl 运行时 API 约束、antd locale D1 退化路径单点、en 目录 spread 回退契约与 enOverrides⊆zh 守卫、三层消息面单源边界（前端目录/后端 core/i18n.py Accept-Language 按请求解析/CLI 解析链四级）、后端组装标签必经后端目录+路由层翻译（指挥中心 ZONE_*）、前端抽键同步登记 zh 目录与 intlIdsRegistered 五形态守卫、daemon 落盘回链文案读侧收口（CATALOG 成员检查/reason or status 组键）与双源文案源码级同步守卫、嵌入态宿主跟随（locale 参数初始档 + localeChannel 运行期广播、宿主档优先不污染独立偏好、控件嵌入不锁定）、提示词与帮助文档非目标〔提示词不承载产物语言，产物语言由注入段按项目 locale 决定〕） | 2026-12-16 18:00 |
@@ -60,7 +60,7 @@
 | [dsh-icon-button](dsh-icon-button.md) | dsh 图标钮壳 DshIconButton（38×38 方形外观单点外壳：0.5px 描边/12px 圆角/白底/flex 居中、onClick+title 必填且 title 双源 tooltip+aria-label、dsh 窄档同构尺寸基准、theme.ts 配色单源、global.less 伪类态 `.dsh-icon-button` 与压内联红线、getComputedStyle hover 实测纪律） | 2026-11-16 20:48 |
 | [spec-list-titlebar-buttons](spec-list-titlebar-buttons.md) | SPEC 列表页标题栏按钮组（filters 槽双钮编排：新会话钮 embed 条件渲染 + 配置钮两态恒渲染恒居最右、配置钮 SettingOutlined 16px 图标态、`/settings?project=` 深链接线） | 2026-11-16 20:48 |
 | [dsh-plugin-host-follow](dsh-plugin-host-follow.md) | dsh 插件宿主 locale/theme 跟随的 cordis 服务闸形态（服务闸=未声明服务属性访问恒抛、静态 inject 声明=激活 fence 故可选服务禁入静态清单、运行时 inject 子上下文正解、manifest 形态无效、官方插件声明先例、跟随装配纪律与自持 iframe 双仓镜像推送、语言无关判定锚点） | 2026-11-27 17:11 |
-| [dashboard-frontend-load-budget](dashboard-frontend-load-budget.md) | 仪表盘前端加载预算（构建产物不含 simple-icons 整库质量：品牌图标走 vendored 子集模块+再生成脚本、全站冷加载 JS ≤1.6MB gzip、图标 chunk ≤100KB；SPEC 列表数据壳级预取与路由 chunk 并行：跨域进列表页才发射、TTL 10s 消费即删、既有迟到丢弃守卫不变、history.listen 订阅；/favicon.ico 恒 200 ≤10KB） | 2026-12-04 11:56 |
+| [dashboard-frontend-load-budget](dashboard-frontend-load-budget.md) | 仪表盘前端加载预算（构建产物不含 simple-icons 整库质量：品牌图标走 vendored 子集模块+再生成脚本、全站冷加载 JS ≤1.6MB gzip、图标 chunk ≤100KB；SPEC 列表数据壳级预取与路由 chunk 并行：跨域进入列表页目标（直达详情路由不发射）才发射、TTL 10s 消费即删、既有迟到丢弃守卫不变、history.listen 订阅；/favicon.ico 恒 200 ≤10KB） | 2026-12-19 01:11 |
 | [frontend-test-scaffold](frontend-test-scaffold.md) | dashboard 前端守卫测试脚手架与实页验证手法（共用 SSR 脚手架 ssrBundle.mjs：esbuild 打包+react-dom/server 渲染、external 清单、services/umi 桩补齐纪律；纯函数 `.ts` 直测带扩展名导入；Playwright 路由拦截注入时间轴节点的无轮次实页验证；临时验证脚本落 `.history/`） | 2026-12-16 12:47 |
 | [project-spec-tab-title](project-spec-tab-title.md) | 项目/SPEC 深链 tab 题（document.title 组合：列表页 `<项目名> · 页题词`（页题词经 intl menu.projects 随语言即时生效）、详情页 `<spec英文名> · <项目名>`（URL 段即 id 单源、首帧即正确、display name 不进 tab 题）、不命中形态返回 null 回落页题目录键链路、encodeURIComponent 解码失败回落原段、tabTitle.ts 纯函数单源 + 守卫测试钉接线） | 2026-12-16 17:23 |
 

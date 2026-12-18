@@ -370,3 +370,4 @@
 ## [2026-12-18 13:37 UTC+8] fold | stray-departed-leftover-source-list-playbook.md 折叠入库
 ## [2026-12-18 13:41 UTC+8] distill | narrow-review-fix-loop（第 1 轮，自动提交落库，折叠入库 2 条）
 ## [2026-12-19 00:02 UTC+8] lint | audit 体检（修 1 / 转写 0 / 待人工 63 / 过 7）
+## [2026-12-19 01:14 UTC+8] distill | add-dashboard-shell-first-loading（第 2 轮，自动提交落库）
