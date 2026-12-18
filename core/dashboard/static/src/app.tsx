@@ -30,7 +30,7 @@ import { initThemePreference, getCurrentScheme } from './utils/themePreference';
 import { startThemeChannel } from './utils/themeChannel';
 import { startLocaleChannel } from './utils/localeChannel';
 import { useThemeScheme } from './utils/themeHooks';
-import { FENIX_PATH, HARNESS_PATH, SUB_PATH, BADGE_X } from './assets/brandLockup';
+import { LOCKUP } from './assets/brandLockup';
 import {
   initLocalePreference,
   registerLocaleApplier,
@@ -271,41 +271,49 @@ export function rootContainer(container: ReactNode) {
  */
 
 // 顶栏标题：logo + 自绘 SVG lockup（2026-11-07 用户指令：与 dsh web 侧栏品牌
-// 同步）。主行 FENIX HARNESS：Montserrat 600/12.5px/字距 1px 大写（dsh 官方
-// boot 屏 wordmark 语言），HARNESS 500 权重次级灰弱化；副标 THE AI-NATIVE
-// SDLC（2026-11-10 用户指令：原 WEB DASHBOARD 改文）：
-// Montserrat 500/9px/字距 2.2px，基线 y=30.5（与主行视觉空隙 ≈7.2px）。两行
-// textLength 锁同宽 117.3px（lengthAdjust=spacing 均分字隙，字体回退仍等宽）。
-// 颜色走 antd token（theme.ts 单源零新色：colorText/colorTextSecondary/
-// colorTextTertiary=#0f1115/#61666b/#81858c，与 dsh web 别名值逐字相同）。
-// 2026-11-30 定稿（方案 1）：FENIX 主行 Montserrat 800 + 黑胶囊 HARNESS 白字
-// （rx=4），文字均为字形轮廓 path（assets/brandLockup.ts，不依赖字体加载），
-// 与 dsh web 插件 fenix-dsh-brand-fenix 的 FenixName 逐参数同源。配色沿用
-// dsh 官方 wordmark 语义：FENIX+徽章=label-primary（token.colorText，明暗
-// 自适应），HARNESS=inverted（浅 #ffffff / 深 #353638 = dsh 官方
-// --dsw-alias-label-primary-inverted 两档值，随 useThemeScheme 切档）。
-// 几何与插件侧一致（viewBox 0 0 124 38）；2026-12-01 同步插件定稿：副标亦转
-// path（brandLockup.ts SUB_PATH，零 textLength 拉伸），基线 30.5→29.5 行距
-// 收紧；icon 尺寸沿用本侧 22px 惯例。
+// 同步）。2026-12-18 定稿：与官网 dev.icyfenix.cn 页头同源的 Fenix Harness 锁定标
+// （assets/brandLockup.ts 的 LOCKUP，由 fenixd-website/design/logo/tools/
+// emit_lockup_js.py 生成，三端同源）：左半 FENIX 科技体连字字形（按设计稿逐像素
+// 测量矢量化：F–E 共用顶横、E 底横接 N 竖笔、45° 切口、F 左上圆角、X 断臂），
+// 右列上 HARNESS 胶囊（Archivo 700 大写）、下 AI-NATIVE SDLC（IBM Plex Mono 500，
+// 与胶囊等宽对齐）。文字均为字形轮廓 path（不依赖字体加载），几何 95.37×24 与
+// dsh web 侧栏插件逐参数同源；配色走 antd token（theme.ts 单源零新色）：
+// FENIX/胶囊 = colorText，HARNESS = 明暗反色（浅 #ffffff / 深 #353638，与 dsh
+// 官方 --dsw-alias-label-primary-inverted 两档值逐字相同，随 useThemeScheme 切档），
+// 副标 = colorTextTertiary。icon 尺寸沿用本侧 22px 惯例。
 // useToken/useThemeScheme 须在组件内调用，故单独成组件（同 HeaderCrumb 模式）。
 function HeaderTitle() {
   const { token } = theme.useToken();
   const scheme = useThemeScheme();
+  const glyph = (g: { x: number; y: number; scale: number; paths: string[] }, fill: string) => (
+    <g transform={`translate(${g.x},${g.y}) scale(${g.scale})`} fill={fill}>
+      {g.paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </g>
+  );
   return (
     <Space size={10} align="center">
       <img src={logoUrl} alt="logo" style={{ width: 22, height: 22, display: 'block' }} />
       <svg
-        width={124}
-        height={38}
-        viewBox="0 0 124 38"
+        width={LOCKUP.width}
+        height={LOCKUP.height}
+        viewBox={`0 0 ${LOCKUP.width} ${LOCKUP.height}`}
         role="img"
-        aria-label="Fenix Harness — The AI-Native SDLC"
+        aria-label="Fenix Harness — AI-Native SDLC"
         style={{ display: 'block', overflow: 'visible' }}
       >
-        <path d={FENIX_PATH} fill={token.colorText} />
-        <rect x={BADGE_X} y={5.5} width={56} height={14} rx={4} fill={token.colorText} />
-        <path d={HARNESS_PATH} fill={scheme === 'dark' ? '#353638' : '#ffffff'} />
-        <path d={SUB_PATH} fill={token.colorTextTertiary} />
+        <rect
+          x={LOCKUP.pill.x}
+          y={LOCKUP.pill.y}
+          width={LOCKUP.pill.w}
+          height={LOCKUP.pill.h}
+          rx={LOCKUP.pill.rx}
+          fill={token.colorText}
+        />
+        {glyph(LOCKUP.fenix, token.colorText)}
+        {glyph(LOCKUP.harness, scheme === 'dark' ? '#353638' : '#ffffff')}
+        {glyph(LOCKUP.tagline, token.colorTextTertiary)}
       </svg>
     </Space>
   );
