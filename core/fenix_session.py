@@ -87,7 +87,7 @@ def _procs_matching(match) -> list:
     for pid in pids:
         try:
             cwd = pal.readlink_cwd(int(pid))
-            if cwd is None:
+            if not cwd:
                 continue
             cwd_resolved = Path(cwd).expanduser().resolve()
             argv = pal.cmdline_argv(int(pid))
@@ -120,6 +120,7 @@ def _argv_script_token(argv):
     """返回 argv 里「被执行的脚本」token；不是脚本调用时返回 None。
 
     `python3 <script> [args]` / `python3 -u <script>` → 返回首个非选项 token；
+    `python3 - <args>`（stdin 形态）→ None，其后 token 均为程序参数；
     出现 -c（代码串）/ -m（模块，本函数不支持 "-m xxx" 形式）时返回 None——
     否则 `python3 -c "...; time.sleep(30)" fenixd_supervisor` 这种「命令行里
     提到脚本名」的进程会被误判成正在执行该脚本（子串假阳性事故）。
@@ -139,6 +140,8 @@ def _argv_script_token(argv):
         token = rest[i]
         if token in ("-c", "-m"):
             return None
+        if token == "-":
+            return None  # stdin 执行形态 `python3 - <args>`：其后 token 全是程序参数，无脚本 token
         if token.startswith("-"):
             if not token.startswith("--"):
                 # 短选项簇内可能藏着 -c/-m（如 -xc / -uc / -im / -c"<code>"）：按 Python
@@ -343,7 +346,7 @@ def _is_daemon_cmdline(pid, root: Path | None = None) -> bool:
     # 项目根锚定（item 33a5a217f420）：_is_daemon_proc 的 cwd/script 归一化
     # 判据与快照侧逐字同款，绝对脚本路径启动仍能通过（item 9f0426156676）。
     cwd_link = pal.readlink_cwd(int(pid))
-    if cwd_link is None:
+    if not cwd_link:
         return False
     cwd = Path(cwd_link).expanduser().resolve()
     return _is_daemon_proc(cwd, argv, root)
@@ -370,7 +373,7 @@ def _is_snapshot_proc_cmdline(pid, root: Path):
         return None
     cwd_link = pal.readlink_cwd(int(pid))
     argv = pal.cmdline_argv(int(pid))
-    if cwd_link is None or argv is None:
+    if not cwd_link or argv is None:
         return None
     cwd = Path(cwd_link).expanduser().resolve()
     return _is_daemon_proc(cwd, argv, root) or _is_supervisor_proc(cwd, argv, root)
@@ -565,6 +568,8 @@ def stop_daemon(root: str | None = None) -> dict:
       unit 被手工卸载）：
         ②' 保留既有直接信号链——经 /proc 定位向该项目 daemon 发 SIGTERM。
         `systemctl stop` 对未启动 unit 是 no-op，不能以此谎报成功。
+        unit 已装但未活跃（inactive/failed 孤儿 daemon）同走 ②'——
+        systemctl stop 对非活跃 unit 同为 no-op，须对快照 daemon 补发。
       两条轨共用 ③④ 与 ⑤ 清除 `.fenix/stop`（无论成败；凡补杀过
         SIGKILL——含 systemctl 不可用降级轨——延后到 unit 复核 inactive
         （item 238a79832d58）：Restart=on-failure 在 RestartSec
@@ -619,6 +624,7 @@ def stop_daemon(root: str | None = None) -> dict:
             # 收口，可读错误由下方停止结果承载。
             hosted = False
         systemctl_stop_failed = False
+        direct_signal_needed = not hosted
         if hosted:
             try:
                 stop_unit_no_block(unit)
@@ -629,7 +635,16 @@ def stop_daemon(root: str | None = None) -> dict:
                 # 硬杀）；失败本身仍计入 kill_errors，不谎报收口干净。
                 kill_errors.append(f"systemctl stop --no-block 失败: {e}")
                 systemctl_stop_failed = True
-        if not hosted or systemctl_stop_failed:
+            if not systemctl_stop_failed:
+                # unit 已装但未活跃（inactive/failed 孤儿 daemon、人工直启而
+                # unit 未启）时 systemctl stop 对非活跃 unit 是 no-op，daemon
+                # 收不到 systemd 转发 SIGTERM；查询不可判（SystemdHostingError）
+                # 同口径补发（SIGTERM 幂等，与 systemd 转发收尾兼容）。
+                try:
+                    direct_signal_needed = not unit_active(unit)
+                except SystemdHostingError:
+                    direct_signal_needed = True
+        if direct_signal_needed:
             # ②' 直接信号链：SIGTERM 该项目 daemon 进程（仅快照中的
             # cwd/--project-root 锚定且为 daemon 的进程——supervisor 见 stop
             # flag 后自行退出，SIGTERM 不发给它；复核传 proot 做项目根锚定，
