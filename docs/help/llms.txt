@@ -19,7 +19,7 @@
 - [20-best-practices](guides/20-best-practices.md): SPEC 粒度与拆分、验收标准写法、知识回填纪律、常见反模式
 - [21-playgroup-workstation](guides/21-playgroup-workstation.md): 可选工位消费：skill 探测语义、统一 CLI、Dashboard 面板与软链注册
 - [26-cost-and-budgets](guides/26-cost-and-budgets.md): 一次 SPEC 的花费量级、预算三档告警与烧钱止损入口
-- [04-cli](reference/04-cli.md): 8 个 /fenix-* skill 详解
+- [04-cli](reference/04-cli.md): 9 个 /fenix-* 命令详解
 - [09-config](reference/09-config.md): 常用键速查、全键参考与合并规则
 - [10-artifacts](reference/10-artifacts.md): STATE.md、runs、日志在哪查
 - [11-logs](reference/11-logs.md): 各日志的用途、格式、轮转与归档

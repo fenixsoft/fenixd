@@ -87,7 +87,7 @@ cd fenixd
 bash install.sh          # Windows 用 install.ps1
 ```
 
-`install.sh` 会检查并补齐 Python 依赖，把 9 个 `/fenix-*` 命令软链到 `~/.claude/skills/`。框架代码只保留这一份，你的项目通过软链接引用它，升级框架只需更新本仓库。
+`install.sh` 会检查并补齐 Python 依赖，把 10 个 `/fenix-*` 命令软链到 `~/.claude/skills/`。框架代码只保留这一份，你的项目通过软链接引用它，升级框架只需更新本仓库。
 
 ### 三步跑通第一条闭环
 
@@ -167,7 +167,7 @@ fenixd/
 ├── fenixd.py               # 守护进程主入口
 ├── core/                   # 核心模块：状态机 / PM Engine / AgentRunner / 验证引擎 / Dashboard 等
 ├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/getting-started/02-concepts.md）
-├── skills/                 # 9 个 /fenix-* Claude Code 命令
+├── skills/                 # 10 个 /fenix-* Claude Code 命令
 ├── dsh-bundle/             # DSH harness 适配层与事件投影
 ├── docs/help/              # 用户帮助文档（35 篇）
 ├── bin/                    # supervisor / Dashboard 启动等辅助脚本

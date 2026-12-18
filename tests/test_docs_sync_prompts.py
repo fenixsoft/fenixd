@@ -28,6 +28,7 @@ SKILL_ANCHORS = (
     "`no_impact` 也必须落字",
     "tasks 必须拆出对应文档",
     "格式契约见 docs-impact-declaration SPEC",
+    "任务行 MUST 指向 `/fenix-docs`",  # 2026-12-18 写作入口 skill 接线
 )
 SPEC_REVIEW_ANCHORS = (
     "注册日期晚于 `DOCS_IMPACT_CUTOFF`",
@@ -35,11 +36,15 @@ SPEC_REVIEW_ANCHORS = (
     "声明与 tasks 一致",
     "早于 `DOCS_IMPACT_CUTOFF`",
     "机制性缺失",
+    "须指向 `/fenix-docs` 写作入口 skill",  # 2026-12-18 写作入口 skill 接线
 )
 PROMPT_BUILDER_ANCHORS = (
     "帮助文档自检",
     "python3 scripts/docs_lint.py",
     "非零退出不得收工",
+    "写作标准以 `/fenix-docs` skill 为准",  # 2026-12-18 写作入口 skill 接线
+    "英文稿**同批交付**",
+    "scripts/gen_help_manifest.py",
 )
 
 # 注入哨兵短语（行为用例与锚点用例共用，单一来源）

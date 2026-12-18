@@ -369,6 +369,10 @@ python3 .fenix/bin/fenix_spec.py status --change <name>   # Windows: py -3 .feni
      字段清单）；确认无影响时 `no_impact` 也必须落字，不得留空壳；
      声明任一路径数组非空时，tasks 必须拆出对应文档
      修订任务并纳入 Deliverables——「声明了没改」由评审门文档影响核查项拦截。
+     **涉及帮助文档（`docs/help/**`）的修订任务，任务行 MUST 指向 `/fenix-docs`**
+     （写作入口 skill：开工前读 ADR-409 与写作契约，交付时中英文稿同批、
+     截图英文界面、图注「图-N」，再生成 llms.txt 与 manifest.json 后跑
+     docs-lint），让实现 agent 按文档定稿时的标准写，而不是凭旧习惯。
      **存在性规则（docs-impact-declaration design D7，实证 add-playgroup-integration
      2026-12-04 卡门）**：`impacted_docs` / `knowledge_pages` 只收主树**已存在**的
      路径（起草期笔误的确定性拦截）——本 SPEC **新建**的文档/知识页不进声明块，

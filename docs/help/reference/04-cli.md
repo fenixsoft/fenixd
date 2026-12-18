@@ -54,6 +54,14 @@ SPEC 完成验证进入 `done` 后使用。命令引导你审阅已完成的 SPE
 /fenix-process my-feature
 ```
 
+### /fenix-docs — 撰写与修订帮助文档
+
+要新增、重写或翻译帮助文档，给文档加截图或门面图，或把文档变更同步到官网时使用。命令先带 agent 读本次文档定稿时留下的背景与取舍（ADR-409）、写作契约与文风判据，再按清单交付：中文稿与 `en/` 英文稿同批、截图英文界面 1080p 并裁切留边、SVG 门面图零颜色字面量、图注以「图-N」开头，最后重新生成 `llms.txt` 与 `manifest.json` 并跑过文档检查器。需要上线时提醒你先推 fenixd 再触发网站构建。
+
+```
+/fenix-docs 给验证体系补一节说明集成验证
+```
+
 ### /fenix-archive — 归档已完成的 change
 
 SPEC 走完全生命周期后使用。命令把 `spec/changes/<name>/` 目录移动到 `spec/archive/YYYY-MM-DD-<name>/`，归档产物自动 git 提交，并把该 change 的 STATE.md 条目迁出至 `.fenix/STATE.archive.md` 归档清单，完成后输出归档后的目录位置。

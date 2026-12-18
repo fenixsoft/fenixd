@@ -91,6 +91,7 @@
 
 - `## Docs Impact` 声明块存在且所列路径真实存在。判据与 SPEC 晋升时的文档影响检查相同，两道检查都做；映射是否找全，对照 docs-map.md 判断，归本核查项。
 - 声明与 tasks 一致：声明里任一路径数组非空，而 tasks.md 没有对应的文档修订任务，视为脱节。
+- 涉及 `docs/help/**` 的文档修订任务须指向 `/fenix-docs` 写作入口 skill（任务行含 `/fenix-docs`）；新建帮助文档还须在 tasks 里安排英文稿 `docs/help/en/<同名路径>` 同批交付、`HELP_DOC_ORDER` 与 README 目录表登记、`gen_llms_txt.py` 与 `gen_help_manifest.py` 再生成。缺任一项判 `repairable` 就地补任务行。
 - `.spec.yaml` 的 `created` 早于 `DOCS_IMPACT_CUTOFF` 的 SPEC 没有声明块也免于本项核查，不产生 finding。
 
 缺失与脱节按「severity 判定标准」处置：文档内可补（补块、修路径、拆文档任务）的判 `repairable` 就地修补；机制性缺失（变更实质影响文档面却整体未声明，且评审者无法就地补全）判 `blocking`。

@@ -86,7 +86,7 @@
 
 | # | 文档 | 一句话简介 |
 |---|------|-----------|
-| 04 | [CLI 操作手册](reference/04-cli.md) | 8 个 /fenix-* skill 详解 |
+| 04 | [CLI 操作手册](reference/04-cli.md) | 9 个 /fenix-* 命令详解 |
 | 09 | [配置参考](reference/09-config.md) | 常用键速查、全键参考与合并规则 |
 | 10 | [文件与数据地图](reference/10-artifacts.md) | STATE.md、runs、日志在哪查 |
 | 11 | [日志体系](reference/11-logs.md) | 各日志的用途、格式、轮转与归档 |

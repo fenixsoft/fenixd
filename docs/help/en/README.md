@@ -86,7 +86,7 @@ When in doubt, compare against [Walk through three routes](scenarios/34-walk-thr
 
 | # | Document | One-line summary |
 |---|------|-----------|
-| 04 | [CLI guide](reference/04-cli.md) | The 8 `/fenix-*` skills in detail |
+| 04 | [CLI guide](reference/04-cli.md) | The 9 `/fenix-*` commands in detail |
 | 09 | [Configuration reference](reference/09-config.md) | Quick lookup of common keys, the full key reference, and merge rules |
 | 10 | [Files and data map](reference/10-artifacts.md) | Where to find STATE.md, runs, and logs |
 | 11 | [Logging](reference/11-logs.md) | The purpose, format, rotation, and archiving of each log |

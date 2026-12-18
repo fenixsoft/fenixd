@@ -54,6 +54,14 @@ Use it when you want to track the detailed progress of a SPEC. The command reads
 /fenix-process my-feature
 ```
 
+### /fenix-docs — Write and revise the help docs
+
+Use it to add, rewrite, or translate help documents, attach screenshots or facade diagrams, or sync documentation changes to the website. The command first walks the agent through the background and trade-offs recorded when the docs were finalized (ADR-409), the writing contract, and the style rules, then delivers against a checklist: the Chinese page and its `en/` counterpart in the same batch, screenshots in English at 1080p with trimmed borders, SVG facade diagrams with no color literals, captions starting with "Figure N", and finally regenerated `llms.txt` and `manifest.json` plus a clean run of the docs linter. When a release is needed it reminds you to push fenixd first and then trigger the website build.
+
+```
+/fenix-docs add a section on integration verification to the verification guide
+```
+
 ### /fenix-archive — Archive a completed change
 
 Use it after a SPEC has gone through its full lifecycle. The command moves the `spec/changes/<name>/` directory to `spec/archive/YYYY-MM-DD-<name>/`, commits the archived artifacts to git automatically, migrates the change's STATE.md entry to the archived list in `.fenix/STATE.archive.md`, and prints the archived directory location when done.

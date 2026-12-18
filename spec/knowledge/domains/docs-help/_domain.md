@@ -7,6 +7,7 @@
 
 | 能力页 | 简介 | 更新时间 |
 | --- | --- | --- |
+| [help-docs-entry-skill](help-docs-entry-skill.md) | 帮助文档撰写入口 `/fenix-docs` skill（开工必读顺序、交付清单、网站同步顺序；背景与取舍归 ADR-409） | 2026-12-18 |
 | [help-docs](help-docs.md) | 帮助文档集（docs/help/ 内容契约：读者分层与写作契约、五组分组、语义 SVG 图表、贯穿示例项目） | 2026-12-16 12:53 |
 | [help-docs-contra-behavior-fix](help-docs-contra-behavior-fix.md) | 帮助文档反偏差纪律（断言与代码一致） | 2026-10-04 04:57 |
 | [help-docs-mechanism-coverage](help-docs-mechanism-coverage.md) | 帮助文档机制覆盖面契约（覆盖判据/落位/篇幅/读者分层两段式与按章覆盖现状） | 2026-12-16 12:53 |
