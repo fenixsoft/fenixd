@@ -368,3 +368,4 @@
 ## [2026-12-18 00:01 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 58 / 过 8）
 ## [2026-12-18 13:33 UTC+8] fold | iv-agent-phase-time-sinks.md 折叠入库
 ## [2026-12-18 13:37 UTC+8] fold | stray-departed-leftover-source-list-playbook.md 折叠入库
+## [2026-12-18 13:41 UTC+8] distill | narrow-review-fix-loop（第 1 轮，自动提交落库，折叠入库 2 条）

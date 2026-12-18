@@ -1,6 +1,6 @@
 # 审查台账准入门（review-ledger-admission）
 
-<!-- knowledge: capability=review-ledger-admission rev=1
+<!-- knowledge: capability=review-ledger-admission rev=2
      sources=spec/changes/narrow-review-fix-loop -->
 
 审查发现进入台账 `items.jsonl` 前的准入判别：台账只装有限缺陷集（major+，或 correctness/security 的 minor），其余（info、其他类别的 minor、未知档位）在 upsert 入口直接丢弃只计数。审查提示词按同一规则收窄上报口径（见 [code-review-agent](code-review-agent.md)），入账门是硬保证，提示词收窄省掉注定被丢弃的产出，并使丢弃计数成为审查器口径漂移的信号。
@@ -12,7 +12,7 @@
   - `category` 以 `regression-` 为前缀（回归来源豁免，保持既有当日重修语义，与 severity 门限的豁免口径同源）；
   - 归一化后 `severity` ∈ {critical, major}（漂移值域 high/medium→major、low→minor 经 `normalize_severity` 归一参与判别）；
   - 归一化后 `severity` = minor 且 `category` 归一化（去首尾空白、小写）∈ `("correctness", "security")`（`_ADMITTED_MINOR_CATEGORIES` 单点扩表位，不做类别白名单可配）。
-- 配置键 `admin.code_review.ledger_admission`，常量 `LEDGER_ADMISSION_VALUES = ("defect", "all")`、缺省 `LEDGER_ADMISSION_DEFAULT = "defect"`；读取器 `get_code_review_config` 词表外/非字符串回退 `defect` 并沿 `_warn_reader_once` 告警通道留痕，不阻断评审与修复主链。模块级解析入口 `ledger_admission_config(project_root)` 沿 `severity_gate_config` 同款 fail-open 范式（配置层任何异常回退缺省）。
+- 配置键 `admin.code_review.ledger_admission`，常量 `LEDGER_ADMISSION_VALUES = ("defect", "all")`、缺省 `LEDGER_ADMISSION_DEFAULT = "defect"`；读取器 `get_code_review_config` 词表外/非字符串回退 `defect` 并沿 `_warn_reader_once` 告警通道留痕，不阻断评审与修复主链。模块级解析入口 `ledger_admission_config(project_root)` 沿 `severity_gate_config` 同款 fail-open 范式（配置层任何异常回退缺省）。`.fenix/config.template.yaml` 以注释形态列出该键与缺省值；Dashboard 设置页「质量」页签代码质量卡提供两项下拉控件，`config_admin` 缺省/合并/校验三处登记（词表外值 400 拒绝）。
 - 入口丢弃与计数：`upsert_findings` 在计算指纹之前对每条发现判别，不准入即跳过（不插入、不更新、不参与相似合并、不写 `alias_titles`），计入返回值新增键 `skipped_admission`；既有 `inserted` / `updated` 键语义不变。有丢弃时 warn 一条（含 run_id、生效档位、条数），零丢弃不留痕；`all` 档恒 0。准入过滤对所有 `review_kind`（scheduled / manual_full / manual_window / impl-ocr / regression-fix）一致生效。
 - 入账统计落盘：每轮审查落账后（含抢救落账路径 `_salvage_upsert_and_writeoff_anchor`）把 `{run_id, at, policy, inserted, updated, merged_similar, skipped_admission}` 经 `write_ingest_stats` 原子覆盖写 `.fenix/code-review/ingest-stats.json`（flock + 临时文件 rename）；写失败只 WARNING 不改变落账结果。
 - 读侧透出：`read_progress` 增 `ingest_stats` 字段（`read_ingest_stats` 原样透出；文件缺失/损坏/非 dict 为 `null`，不抛）；Dashboard 进度接口与项目页「代码审查」分面「上轮入账」一行消费（入 N / 相似合并 M / 准入丢弃 K（档位 P））。
@@ -33,4 +33,4 @@
 
 ## 溯源
 
-- 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新建本页：准入谓词与两档配置（defect 缺省 | all 回滚）、入口丢弃与计数（skipped_admission，指纹计算前判别）、ingest-stats.json 覆盖写与 read_progress.ingest_stats 透出、run_metrics admission_skipped 条件落键、与 severity 门限的正交分工；审查提示词「发现准入」段同步收窄（D3 两处同源）。
+- 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新建本页：准入谓词与两档配置（defect 缺省 | all 回滚；config.template.yaml 注释登记与设置页质量卡下拉）、入口丢弃与计数（skipped_admission，指纹计算前判别）、ingest-stats.json 覆盖写与 read_progress.ingest_stats 透出、run_metrics admission_skipped 条件落键、与 severity 门限的正交分工；审查提示词「发现准入」段同步收窄（D3 两处同源）。

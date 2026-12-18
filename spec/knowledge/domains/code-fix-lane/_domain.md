@@ -1,13 +1,13 @@
 # 缺陷修复
-> 最后更新：2026-12-05 13:22 UTC+8
+> 最后更新：2026-12-18 13:37 UTC+8
 
-缺陷修复。本域能力页清单如下。
+缺陷修复。本域承载审查发现到修复合回的编排、agent 契约与配套治理，含修复写入卫生（agent 侧三条写入纪律 + 批收尾机械度量留痕不阻断）。本域能力页清单如下。
 
 ## 能力页
 
 | 能力页 | 简介 | 更新时间 |
 | --- | --- | --- |
-| [code-fix-lane](code-fix-lane.md) | 自动修复车道编排（两路激活/批循环/波前定向校验门禁〔.test 对应物 esbuild+node、tsc 不承重〕/回归契约缺失 fail-closed 与无测试体系四探针豁免结案 + 回归提醒车道 marker 分流〔disabled 免信号仍拦批、waived 视同已满足放行批〕/回归门合回与失败明细映射喂侧归一/回归失败基线对照分诊/滞后映射条目判别与处置/合回冲突定向救回/回归异常熔断与零失败面收口及证据留存/失败批重派预算分档/与审查车道调度解耦） | 2026-12-05 13:02 |
+| [code-fix-lane](code-fix-lane.md) | 自动修复车道编排（两路激活/批循环/波前定向校验门禁〔.test 对应物 esbuild+node、tsc 不承重〕/修复写入卫生核查〔注释行/编号注记行/超限条目三指标留痕不阻断〕/回归契约缺失 fail-closed 与无测试体系四探针豁免结案 + 回归提醒车道 marker 分流〔disabled 免信号仍拦批、waived 视同已满足放行批〕/回归门合回与失败明细映射喂侧归一/回归失败基线对照分诊/滞后映射条目判别与处置/合回冲突定向救回/回归异常熔断与零失败面收口及证据留存/失败批重派预算分档/与审查车道调度解耦） | 2026-12-18 13:37 |
 | [code-fix-merge-gate](code-fix-merge-gate.md) | 合并门纯标记提交放行与弃件留证（fixed=0 批形态核查放行 fenix-ignore 标记批/全批 ignored 收尾分支同治/拒合回弃件强制留证完整 SHA 先于清理/产物去向进链 rollup 对账） | 2026-11-16 22:13 |
 | [codefix-affinity-batching](codefix-affinity-batching.md) | 选批文件亲和性装箱、波次上限自适应、批收尾回归两段式（中间批定向/末批全量兜底） | 2026-10-06 07:29 |
 | [code-review-fix-pacing](code-review-fix-pacing.md) | 审查发现分级修复节奏（severity 门限与周批：总开关缺省旁路/达门限当日批/低于门限挂起整组周批放行/regression- 豁免/双入口同门/链收敛挂起对账） | 2026-10-30 21:01 |
@@ -18,7 +18,7 @@
 | [code-fix-batch-selfheal](code-fix-batch-selfheal.md) | 修复批失败自愈（现场即弃〔API 超时例外走抢救〕、三态收尾、两层跳过与按回归终局形态分档的重试预算〔含 timeout 零失败面异常形态〕、登记闭环核销与解除核销终点对齐） | 2026-10-30 20:06 |
 | [codefix-night-quiet-window](codefix-night-quiet-window.md) | 夜间静默窗投递守卫（多窗列表解析命中任一窗避让、落窗与预计跨窗双形态拦截、窗末自动放行、窗次幂等武装/解除留痕、与冷却取更晚共存、手动触发同受守卫） | 2026-10-30 21:56 |
 | [code-fix-wipgate-defer](code-fix-wipgate-defer.md) | 修复批合回 WIP 阻断延迟合回（暂态零预算、现场保留+放锁、自动重试） | 2026-10-03 04:59 |
-| [code-fix-agent](code-fix-agent.md) | code-fix 修复 agent（四处注册点/模型链回退/worktree 写权限与产物契约/定向重试轮契约/LLM 拒绝出口 skip_reason 白名单与跨轮 fixed 优先） | 2026-11-04 16:55 |
+| [code-fix-agent](code-fix-agent.md) | code-fix 修复 agent（四处注册点/模型链回退/worktree 写权限与产物契约含写入卫生三条〔无新注释与 docstring/禁台账编号注记/每条 ≤30 行需说明〕/定向重试轮契约/LLM 拒绝出口 skip_reason 白名单与跨轮 fixed 优先） | 2026-12-18 13:37 |
 | [code-fix-config](code-fix-config.md) | code-fix 车道配置 | 2026-10-04 05:11 |
 | [code-fix-progress](code-fix-progress.md) | 修复进度聚合与呈现（快照结构/活口径分母 done+open/可见性验收口径/只读 API/项目页呈现与停轮询终态 visibilitychange 恢复） | 2026-11-04 17:07 |
 | [code-fix-item-level-progress](code-fix-item-level-progress.md) | 修复批内条级进度（读侧实时合成与呈现） | 2026-10-03 04:59 |
