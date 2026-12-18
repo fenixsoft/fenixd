@@ -29,4 +29,4 @@
 ## 溯源
 
 - 2026-12-18 用户指令「设计一个机制，让后续 agent 撰写新文档时能了解本会话讨论的背景与要求」 — 建页：ADR-409 固化取舍、`/fenix-docs` skill 承载流程与清单、CLI 文档与提示词守卫接线
-- 2026-12-18 sources 合规修复（知识校验器整树体检） — marker sources 由知识内 ADR 路径改指真实交付 SPEC docs-sync-gates（本页守卫规则所述提示词接线与 `test_docs_sync_prompts.py` 的交付轮）；ADR-409 参考保留于代码锚点段
+- 2026-12-18 sources 合规修复（知识校验器整树体检） — marker sources 由知识内 ADR 路径改指真实交付 SPEC docs-sync-gates（本页守卫规则所述提示词接线与 `tests/test_docs_sync_prompts.py` 的交付轮）；ADR-409 参考保留于代码锚点段
