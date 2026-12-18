@@ -203,6 +203,10 @@ export default function SettingsPage() {
   // 完成时与发起保存时的值比对，用户已切换作用域/项目则丢弃过时重载结果。
   const scopeRef = useRef(scope);
   const projectRef = useRef(project);
+  // 配置请求序号（单调递增）：同一作用域内可并发的 getConfig 发起点
+  // （loadConfig/保存重载/快速分配重载/同步回填）各自记录局部序号，仅最新
+  // 序号的响应可 setConfig，迟到的旧响应一律丢弃（币值比对之外的第二道守卫）。
+  const configReqSeqRef = useRef(0);
   useEffect(() => {
     scopeRef.current = scope;
     projectRef.current = project;
@@ -274,12 +278,13 @@ export default function SettingsPage() {
     // 触发重叠请求，较慢的早期响应可能在较新响应之后 resolve，把 config 覆盖成
     // 上一个项目的陈旧数据。用 cancelled 标志在 effect 被取代时丢弃结果。
     let cancelled = false;
+    const seq = ++configReqSeqRef.current;
     const loadConfig = async () => {
       setLoading(true);
       setLoadError(null);
       try {
         const configData = await getConfig(project);
-        if (cancelled) return;
+        if (cancelled || seq !== configReqSeqRef.current) return;
         setConfig(configData);
       } catch (e) {
         if (cancelled) return;
@@ -378,9 +383,12 @@ export default function SettingsPage() {
     // 在场的被保存面板（item 1b0adfd4fcaa），在飞期间新编辑的其他页签保留脏标记
     // （同页签另一保存入口快照前的既有脏亦保留，item 4a1439f602af）。
     resetSavedPanelDirty();
-    // 重新加载配置（失败不影响保存结论）
+    // 重新加载配置（失败不影响保存结论）；序号守卫：并发在飞的更新请求
+    // （另一保存入口/快速分配/同步回填）使本轮响应过期，旧序号不覆盖。
+    const reloadSeq = ++configReqSeqRef.current;
     try {
       const configData = await getConfig(project);
+      if (reloadSeq !== configReqSeqRef.current) return true;
       if (scopeRef.current === scopeAtStart && projectRef.current === projectAtStart) {
         setConfig(configData);
       }
@@ -399,6 +407,8 @@ export default function SettingsPage() {
   // 捕获当时 scope/project，触发时与 scopeRef/projectRef 比对，已切换则丢弃迟到
   // 回包（静默丢弃，不提示，同先例口径）。
   const handleConfigSynced = (configData: ConfigData) => {
+    // 自增使更早在飞的重载响应过期（sync 回包是当前最新配置状态）
+    configReqSeqRef.current += 1;
     if (scopeRef.current === scope && projectRef.current === project) {
       setConfig(configData);
     }
@@ -439,8 +449,10 @@ export default function SettingsPage() {
     // 成功之后执行；快照后新置脏的再编辑经 lastDirtyAt 门禁保留（panelDirty
     // 在飞保存再编辑守卫同款口径）
     const resetPanelDirty = snapshotPanelDirty();
+    const reloadSeq = ++configReqSeqRef.current;
     try {
       const configData = await getConfig(project);
+      if (reloadSeq !== configReqSeqRef.current) return;
       if (scopeRef.current === scopeAtStart && projectRef.current === projectAtStart) {
         setConfig(configData);
         resetPanelDirty();
@@ -746,14 +758,14 @@ export default function SettingsPage() {
                 </Button>
               </div>
             )}
-            {/* 提示词页签不依赖 config（读取 agents/*.md 与 .fenix/agents/），独立于配置守卫渲染 */}
-            {!loading && activeKey === 'prompts' && (
+            {/* 提示词页签不依赖 config（读取 agents/*.md 与 .fenix/agents/），独立于配置加载态渲染 */}
+            {activeKey === 'prompts' && (
               <PromptsPanel project={scope === 'project' ? project : undefined} />
             )}
             {/* 「界面」页签（2026-11-26 用户指令：原「界面风格」「界面语言」两页签合并迁入）
                 同 prompts 页签口径：浏览器本地偏好面板，独立于配置守卫渲染（主题/
                 语言均不参与 GET/PUT /api/config）；两面板堆叠呈现（仲裁页签先例） */}
-            {!loading && activeKey === 'interface' && (
+            {activeKey === 'interface' && (
               <>
                 <ThemePanel />
                 <LocalePanel />
@@ -763,7 +775,7 @@ export default function SettingsPage() {
                 ~/.fenix/update/status.json 框架级状态 + /api/update/* 三路由，
                 不依赖 config 加载——独立于配置守卫渲染（同 prompts/interface
                 口径），作用域切换对它无意义（框架全局唯一，无项目级形态） */}
-            {!loading && activeKey === 'update' && (
+            {activeKey === 'update' && (
               <UpdatePanel isMobile={isMobile} />
             )}
             {!loading && config && (
