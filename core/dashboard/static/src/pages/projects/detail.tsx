@@ -56,6 +56,12 @@ import SpecTimeline, { formatUsd } from './components/SpecTimeline';
 import ProgressBarTile from './components/ProgressBarTile';
 import { ivFlavorOptions as deriveIvFlavorOptions, selectIvFlavor } from '@/utils/ivFlavor';
 import { ivFlavorLabelKey } from '@/utils/ivViewerKind';
+// 「壳先出、数据后填」共用骨架预设（add-dashboard-shell-first-loading 1.1/3.1）：
+// detail===null 时顶部卡槽/页签体的静态占位单源
+import { PageSkeletonCards, PageSkeletonDescriptions, PageSkeletonTableRows, PageSkeletonTimeline } from '@/components/PageSkeleton';
+// 快速切换下拉按项目缓存（add-dashboard-shell-first-loading 1.2/3.2）：首次展开
+// 按需拉取的 stale-while-revalidate 缓存单源
+import { getSpecSwitchCache, isSpecSwitchCacheStale, setSpecSwitchCache } from './specSwitchCache';
 import { OutlinedTag } from '@/components/StatusTag';
 import { useIsMobile } from '@/hooks/useIsMobile';
 // 告警裁决交互共享 hook + 执行按钮（与 overview AlertBanner 同源，
@@ -1011,9 +1017,13 @@ export default function SpecDetailPage() {
   const [detail, setDetail] = useState<SpecDetail | null>(null);
   const [specAlerts, setSpecAlerts] = useState<AlertItem[]>([]);
   const [docModalOpen, setDocModalOpen] = useState(false);
-  // SPEC 下拉快速切换：项目下所有 SPEC 列表（复用列表页 getSpecs，失败静默为空）
+  // SPEC 下拉快速切换：项目下所有 SPEC 列表（首次展开下拉时按需拉取，
+  // 失败静默为空；缓存见 specSwitchCache.ts）
   const [specList, setSpecList] = useState<SpecSummary[]>([]);
   const [switchOpen, setSwitchOpen] = useState(false);
+  // 下拉按需拉取的在飞标记（仅无缓存展开时面板内显示 loading；命中缓存的
+  // 后台重校验期间面板照常渲染缓存列表）
+  const [switchLoading, setSwitchLoading] = useState(false);
   // add-harness-brand-projection 3.1：弹窗目标连同 run meta 的 harness 一起
   // 记录（时间轴 run 节点透出；存量 run 缺字段 → undefined → 回退链缺省 claude）
   const [recordRun, setRecordRun] = useState<{ runId: string; harness?: string } | null>(null);
@@ -1054,7 +1064,10 @@ export default function SpecDetailPage() {
   const [scenarioFilter, setScenarioFilter] = useState<ScenarioStatusFilter>('');
   // 任务背景描述 = proposal 文档 ## Why 段（spec 列表悬停同名内容），懒加载
   const [proposalWhy, setProposalWhy] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // 占位判定唯一键 = detail === null（dashboard-shell-first-loading D2）：整页
+  // loading/Spin 门已随「壳先出」模型移除（原 `if (loading) return <Spin>` 整页
+  // 门退役），loading 类标志不再存在——数据未到时页面框架照常渲染、数据区渲染
+  // 静态骨架；数据到达后经 applyDetail 与 SSE 更新同一条 setState 路径原位填充。
   const [error, setError] = useState('');
   // SPEC 下拉快速切换不重挂载本组件：事件回调（handleClearInfo / 告警裁决
   // onResolved）闭包里的 name/spec 是调用时刻的值，迟到响应会把旧 SPEC 详情
@@ -1217,7 +1230,6 @@ export default function SpecDetailPage() {
       // 快照相对已应用内容已过期，落地时整表丢弃、不把页面拉回旧态
       const seqAtRequest = appliedSeq;
       try {
-        if (initial) setLoading(true);
         const data = await getSpecDetail(name, spec);
         if (cancelled) return;
         // 丢弃分支见 appliedSeq 注释的反向窗口说明；scheduleRePull 声明在
@@ -1225,16 +1237,15 @@ export default function SpecDetailPage() {
         // 同步体此时已执行完，与 loadSpecAlerts 的前向引用同一纪律
         if (appliedSeq === seqAtRequest) applyDetail(data);
         else scheduleRePull();
-        // 拉取成功即复位错误，不限首载：首载失败进入整页错误 Alert 后 SSE
+        // 拉取成功即复位错误，不限首载：首载失败进入数据区错误 Alert 后 SSE
         // 心跳触发的后台 load 仍在跑，若只在首载清错页面将永远停在错误页、
         // 无法随数据恢复自愈（code-review item f11b7ed7d05a）
         setError('');
       } catch (e) {
-        // 后台刷新失败静默保留旧视图，只有首次加载才呈现错误页
+        // 后台刷新失败静默保留旧视图（dashboard-shell-first-loading D2.3：
+        // data !== null 不回退占位），只有首载失败（detail 仍为 null）才在
+        // 数据区原位呈现错误提示 + 重试入口
         if (initial && !cancelled) setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        // 迟到响应不提前熄灭新 SPEC 首载的 Spin
-        if (initial && !cancelled) setLoading(false);
       }
     };
 
@@ -1316,6 +1327,22 @@ export default function SpecDetailPage() {
     };
   }, [name, spec, registerStreamEvent]);
 
+  // SPEC 快速切换（同实例不重挂载）骨架复位（dashboard-shell-first-loading
+  // 3.1 / v3-spec-detail-page「切换 SPEC 复位骨架」）：随 [name, spec] 变更把
+  // detail/error 复位为 null——旧 SPEC 内容立即移除、卡槽骨架重现，不沿用
+  // 上一 SPEC 的内容；告警信息条同步清空（原 loadSpecAlerts effect 的切换
+  // 清空职责收编至此，code-review item 8679562dec5e 同口径）；specList 属
+  // 上一项目下拉数据，一并清空（下次展开按新项目经 specSwitchCache 取数）。
+  // 置于主加载 effect 之后声明：同一 commit 内先于其异步 applyDetail 执行，
+  // 复位不会被本 SPEC 的在途旧快照覆盖（applyDetail 内容判等基线随主 effect
+  // 重挂换新闭包，与复位序解耦）。
+  useEffect(() => {
+    setDetail(null);
+    setError('');
+    setSpecAlerts([]);
+    setSpecList([]);
+  }, [name, spec]);
+
   const { message } = App.useApp();
 
   // 本 SPEC 的人工升级告警（未处理），拉取失败静默不影响主视图
@@ -1333,13 +1360,24 @@ export default function SpecDetailPage() {
       .catch(() => {});
   }, [name, spec]);
 
+  // 告警请求退出争用窗口（dashboard-shell-first-loading 3.3 / D3.2）：getAlerts
+  // 原在详情页挂载期与 getSpecDetail 同窗并发（GIL 下把 82KB 关键请求饿死），
+  // 改为 detail 首次非空后发射一次。判定键 = detail !== null（R6：REST 或 SSE
+  // applyDetail 任一通道先落地同样触发，不以 REST loading 收口为键）；切换 SPEC
+  // 后经复位 effect detail 归 null，本 effect 随新 SPEC 数据落地再发射一次。
+  // 既有卸载守卫与 nameSpecRef 迟到守卫保留在 loadSpecAlerts 内；admin_activities
+  // SSE 事件的按需重拉（主 effect 分发）与清除/裁决后的刷新调用点不变。
+  // MUST NOT 改用 /api/alerts?project= 分支（口径不同：全记录、无 project 字段、
+  // 无 choices 注入，会使裁决下拉退化为「知道了」形态）。
+  const alertsLaunchedRef = useRef(false);
   useEffect(() => {
-    // 下拉快速切换 SPEC 不重挂载本组件，旧 SPEC 告警会渲染到新响应返回才被
-    // 覆盖，加载失败时更会无限期残留：随 [name, spec] 变更先复位（与
-    // proposalWhy 的切换清空同口径，code-review item 8679562dec5e）
-    setSpecAlerts([]);
+    alertsLaunchedRef.current = false;
+  }, [name, spec]);
+  useEffect(() => {
+    if (detail === null || alertsLaunchedRef.current) return;
+    alertsLaunchedRef.current = true;
     loadSpecAlerts();
-  }, [loadSpecAlerts]);
+  }, [detail, loadSpecAlerts]);
 
   // 任务背景描述懒加载（proposal ## Why），spec 切换时重取
   useEffect(() => {
@@ -1357,26 +1395,54 @@ export default function SpecDetailPage() {
     };
   }, [name, spec]);
 
-  // 下拉快速切换数据源：项目变化时拉一次 SPEC 列表（复用列表页 getSpecs）。
-  // 下拉是低频辅助信息，不为其建立 SSE 通道；失败时静默保持为空（箭头不展示），不影响详情页主体。
-  useEffect(() => {
-    // 切换项目先清上一项目的 SPEC 列表：残留期间展开切换下拉会列出旧项目
-    // SPEC，点选产生 /projects/新项目/旧SPEC 无效组合（code-review item
-    // 0947e28834f6）
-    setSpecList([]);
-    let cancelled = false;
-    if (!name) return;
-    getSpecs(name)
+  // 下拉快速切换数据源：按需拉取（dashboard-shell-first-loading 3.2 / D3.1，
+  // 用户指令「不自动调用、点击切换时调用」）。挂载期不再拉取——原「项目变化时
+  // 拉一次」effect 退役（712KB 全量摘要在挂载期与 getSpecDetail 争用 GIL）；
+  // 首次展开下拉时经 specSwitchCache 读缓存：命中未过期直接渲染零请求、过期
+  // 先显缓存再同窗后台重校验原地更新、无缓存面板内 loading。失败静默空列表
+  // （与「无其他 SPEC」空态共用渲染，不另加错误文案），不写缓存（下次展开
+  // 重试）。在飞防重：同项目在飞期间重复展开不并发重拉；迟到响应经
+  // nameSpecRef 路由值比对丢弃（切换项目后的旧响应不写新页）。
+  const switchInflightRef = useRef<string | null>(null);
+  const loadSpecSwitchList = useCallback(() => {
+    const project = name;
+    if (!project || switchInflightRef.current === project) return;
+    switchInflightRef.current = project;
+    setSwitchLoading(true);
+    getSpecs(project)
       .then((d) => {
-        if (!cancelled) setSpecList(d.specs || []);
+        const list = d.specs || [];
+        setSpecSwitchCache(project, list);
+        if (unmountedRef.current) return;
+        if (nameSpecRef.current.name !== project) return;
+        setSpecList(list);
       })
       .catch(() => {
-        if (!cancelled) setSpecList([]);
+        if (unmountedRef.current) return;
+        if (nameSpecRef.current.name !== project) return;
+        setSpecList([]);
+      })
+      .finally(() => {
+        if (switchInflightRef.current === project) switchInflightRef.current = null;
+        if (!unmountedRef.current && nameSpecRef.current.name === project) setSwitchLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [name]);
+
+  // 下拉展开/收起：首次展开时按需拉取（数据未到不再阻碍箭头渲染，箭头常驻）。
+  const handleSwitchOpenChange = (open: boolean) => {
+    setSwitchOpen(open);
+    if (!open || !name) return;
+    const entry = getSpecSwitchCache(name);
+    if (entry) {
+      // 命中缓存：立即渲染（无 loading）；超过 30s 同窗后台重校验原地更新
+      setSpecList(entry.list);
+      if (isSpecSwitchCacheStale(entry)) loadSpecSwitchList();
+      return;
+    }
+    // 无缓存：面板 loading，响应后渲染并写入缓存
+    setSpecList([]);
+    loadSpecSwitchList();
+  };
 
   // 详情页头部状态标签（add-blocked-repairing-display 2.3）：blocked 处置相位
   // 三态与主列表同源（dashboard.ts blockedPhaseMeta 单源，无平行实现）——
@@ -1461,8 +1527,11 @@ export default function SpecDetailPage() {
     }
   };
 
-  // 下拉快速切换项：项目下除当前 SPEC 外的其他未归档 SPEC（只有当前一个时不展示箭头）。
+  // 下拉快速切换项：项目下除当前 SPEC 外的其他未归档 SPEC。
   // archived 缺省（旧后端）按未归档处理，与列表页 !!s.archived 过滤语义一致。
+  // 过滤语义不变；数据未到（首次展开在飞）时面板显示 loading，已到且为空
+  // （或拉取失败静默空列表）显示「无其他 SPEC」空态——数据已到的真实空态，
+  // 不违反假空态红线（dashboard-shell-first-loading）。
   const otherSpecs = specList.filter((s) => s.name !== spec && !s.archived);
 
   // 下拉快速切换面板（表格形式）：SPEC 名称（过长截断 + 悬停提示） + 状态标签（blockedPhaseMeta 同列表页三态语义）。
@@ -1481,7 +1550,14 @@ export default function SpecDetailPage() {
       }}
     >
       <div style={{ maxHeight: '60vh', overflow: 'auto', padding: 4 }}>
-        {otherSpecs.map((s) => {
+        {switchLoading && specList.length === 0 ? (
+          // 无缓存的首次展开：面板内 loading（用户明示打开的瞬态面，局部
+          // Spin 形态属 D2 规则 2 的内联提示口径，可容忍 0.5–1s）
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '18px 0' }}>
+            <Spin size="small" />
+          </div>
+        ) : otherSpecs.length > 0 ? (
+          otherSpecs.map((s) => {
           // 快速切换下拉状态标签与主列表三态语义一致（同源 blockedPhaseMeta，
           // add-blocked-repairing-display 2.3）
           const m = blockedPhaseMeta(s);
@@ -1526,7 +1602,17 @@ export default function SpecDetailPage() {
               <OutlinedTag tone={m.tone}>{m.label}</OutlinedTag>
             </div>
           );
-        })}
+        })
+        ) : (
+          // 数据已到且无其他未归档 SPEC（或拉取失败静默空列表）：面板内真实
+          // 空态；箭头按钮保留（spec-detail-quick-switch「箭头常驻」契约）。
+          // 文案走 intl 目录 zh/en 双登记（projects.detail.switch.empty）。
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={intl.formatMessage({ id: 'projects.detail.switch.empty' })}
+            style={{ padding: '12px 0' }}
+          />
+        )}
       </div>
     </div>
   );
@@ -1587,8 +1673,10 @@ export default function SpecDetailPage() {
         <Space size={8} align="center" wrap style={{ flexShrink: 0 }}>
           {/* add-fast-track-mode（task 7.2）：执行模式标记——单源 ModeTag
               （code-review item 504cf2d4b647），fast-track 单 run 全包，其余
-              （含存量无 mode 字段的 spec）统一展示「完整模式」，可辨识两条路径 */}
-          <ModeTag mode={detail?.mode} />
+              （含存量无 mode 字段的 spec）统一展示「完整模式」，可辨识两条路径。
+              ModeTag 依赖 detail 的标签随槽隐藏（dashboard-shell-first-loading
+              3.1）：detail===null 时不渲染（null 传入会误显示「完整模式」） */}
+          {detail && <ModeTag mode={detail.mode} />}
           {detail?.status && (
             <OutlinedTag tone={statusInfo.tone}>{statusInfo.label}</OutlinedTag>
           )}
@@ -1606,18 +1694,21 @@ export default function SpecDetailPage() {
               头部右簇（add-integration-verify 4.3）；
               2026-12-11 批注会话 dashboard-spec-detail 用户指令移至运行时间轴
               右下角——见 renderTimeline 的 SpecTimeline footer 插槽 */}
-          {otherSpecs.length > 0 && (
-            <Dropdown trigger={['click']} placement="bottomLeft" popupRender={renderSpecSwitch} open={switchOpen} onOpenChange={setSwitchOpen}>
-              <Button
-                type="text"
-                size="small"
-                icon={<DownOutlined />}
-                title={intl.formatMessage({ id: 'projects.detail.switchSpec' })}
-                aria-label={intl.formatMessage({ id: 'projects.detail.switchSpec' })}
-                style={{ paddingInline: 4, minWidth: 24, minHeight: 24 }}
-              />
-            </Dropdown>
-          )}
+          {/* 快速切换箭头常驻（dashboard-shell-first-loading 3.2 / D3.1，用户
+              选定方案 A）：退役「仅有当前一个 SPEC 不展示箭头」契约——按需
+              拉取后挂载期不再知道项目下有无其他 SPEC，无法也无需要判定；
+              单 SPEC 项目展开显示「无其他 SPEC」面板内空态。spec-detail-
+              quick-switch 旧契约「数据不可用时不展示箭头」同步退役。 */}
+          <Dropdown trigger={['click']} placement="bottomLeft" popupRender={renderSpecSwitch} open={switchOpen} onOpenChange={handleSwitchOpenChange}>
+            <Button
+              type="text"
+              size="small"
+              icon={<DownOutlined />}
+              title={intl.formatMessage({ id: 'projects.detail.switchSpec' })}
+              aria-label={intl.formatMessage({ id: 'projects.detail.switchSpec' })}
+              style={{ paddingInline: 4, minWidth: 24, minHeight: 24 }}
+            />
+          </Dropdown>
         </Space>
       ) : null}
     </span>
@@ -1637,10 +1728,27 @@ export default function SpecDetailPage() {
     else history.push(`/projects/${encodeURIComponent(name)}`);
   };
 
+  // 首载失败重试入口（dashboard-shell-first-loading 3.1，数据区原位 Alert +
+  // 重试）：主加载 effect 内 load 不在组件作用域，走 handleClearInfo 同款
+  // getSpecDetail + applyDetailRef 直拉（经 applyDetail 通道写保序号/判等基线
+  // 一致；返回后设 nameSpecRef 迟到守卫，同 handleIvTrigger 纪律）。失败保持
+  // 错误提示可再试；SSE 心跳兜底重拉仍在跑，亦可随数据恢复自愈。
+  const handleDetailRetry = async () => {
+    try {
+      const fresh = await getSpecDetail(name, spec);
+      if (unmountedRef.current) return;
+      if (nameSpecRef.current.name !== name || nameSpecRef.current.spec !== spec) return;
+      applyDetailRef.current(fresh);
+      setError('');
+    } catch {
+      // 重试失败：错误提示保持原位，等下一次心跳或再次点击重试
+    }
+  };
+
   // 参数缺失防御（code-review item 5aa57e968aad）：路由匹配成功但 name/spec
-  // 为空时主加载 effect 直接 return、loading 初值 true 无人复位，页面会永久
-  // 停在整页 Spin。守卫须放在全部 hook 之后（条件 return 前置会破坏 hook 顺
-  // 序，同 ClaudeOutputPane），以参数缺失提示兜底，不让 loading 悬挂。
+  // 为空时主加载 effect 直接 return，页面将停留在骨架态无人填充。守卫须放在
+  // 全部 hook 之后（条件 return 前置会破坏 hook 顺序，同 ClaudeOutputPane），
+  // 以参数缺失提示兜底。
   if (!name || !spec) {
     return (
       <><PageTitleBar title={richTitle} back={backToList} /><PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
@@ -1649,20 +1757,28 @@ export default function SpecDetailPage() {
     );
   }
 
-  if (loading) {
-    return (
-      <><PageTitleBar title={richTitle} back={backToList} /><PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
-        <div style={{ textAlign: 'center', padding: '50px 0' }}>
-          <Spin size="large" />
-        </div>
-      </PageContainer></>
-    );
-  }
+  // 整页 loading Spin 门已随「壳先出、数据后填」模型删除（dashboard-shell-
+  // first-loading 3.1）：detail === null 时不再早退，页面框架（标题栏、卡框、
+  // 页签条）照常渲染、数据区各卡槽渲染静态骨架（见下方渲染体槽级条件渲染）。
 
-  if (error) {
+  // 首载失败（error && detail === null）：数据区原位 Alert + 重试（D2.3）；
+  // detail !== null 的后台刷新失败维持「静默保留旧视图」口径（error 已被
+  // load() 成功路径复位，且此处不再拦截）。SSE 心跳触发的后台 load 在失败后
+  // 仍在跑，点重试或等心跳均可随数据恢复自愈（code-review item f11b7ed7d05a）。
+  if (error && detail === null) {
     return (
       <><PageTitleBar title={richTitle} back={backToList} /><PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
-        <Alert type="error" showIcon message={intl.formatMessage({ id: 'projects.detail.loadFailedTitle' })} description={error} />
+        <Alert
+          type="error"
+          showIcon
+          message={intl.formatMessage({ id: 'projects.detail.loadFailedTitle' })}
+          description={error}
+          action={
+            <Button size="small" onClick={() => { void handleDetailRetry(); }}>
+              {intl.formatMessage({ id: 'common.retry' })}
+            </Button>
+          }
+        />
       </PageContainer></>
     );
   }
@@ -1749,6 +1865,10 @@ export default function SpecDetailPage() {
   // 既有抽取节奏），本组件保留数据流与页签编排；时间轴交互（终止 run/最大化
   // 运行记录/打开验证报告弹窗）经回调 props 注入。空态判断留在此处。
   const renderTimeline = () => {
+    // 槽级骨架（dashboard-shell-first-loading 3.1）：detail===null 时时间轴
+    // 页签体渲染时间线骨架——「暂无运行时间轴」空态与「发起集成验证」按钮
+    // 均为数据已到语义，骨架期不得出现（数据依赖操作按钮随槽不渲染）。
+    if (!detail) return <PageSkeletonTimeline items={5} />;
     const timeline = detail?.timeline || [];
     // done/pushed/integrating SPEC「发起集成验证」（add-integration-verify
     // 4.3）：入口在运行时间轴右下角（2026-12-11 批注会话 dashboard-spec-detail
@@ -1876,13 +1996,16 @@ export default function SpecDetailPage() {
       ),
       // 内容渲染抽至 ScenariosTabPane（code-review item 00ecaf2a9bac）：
       // scenarioFilter 仍留在主组件（SPEC 切换归零复位必须够得到），经 props 注入
-      children: (
+      children: detail ? (
         <ScenariosTabPane
           scenarios={detail?.scenarios}
           reportError={detail?.report?.error}
           filter={scenarioFilter}
           onFilterChange={setScenarioFilter}
         />
+      ) : (
+        // 槽级骨架（dashboard-shell-first-loading 3.1）：数据未到渲染行块骨架
+        <PageSkeletonTableRows rows={6} />
       ),
     },
     {
@@ -1904,13 +2027,16 @@ export default function SpecDetailPage() {
         </span>
       ),
       // 内容渲染抽至 BugsTabPane（code-review item 00ecaf2a9bac），此处只保留编排
-      children: (
+      children: detail ? (
         <BugsTabPane
           bugs={detail?.bugs}
           filteredFailures={detail?.filtered_failures}
           name={name}
           spec={spec}
         />
+      ) : (
+        // 槽级骨架（dashboard-shell-first-loading 3.1）
+        <PageSkeletonTableRows rows={4} />
       ),
     },
     {
@@ -1931,7 +2057,7 @@ export default function SpecDetailPage() {
           />
         </span>
       ),
-      children: (
+      children: detail ? (
         <div style={{ padding: '20px 0' }}>
           {detail?.screenshots && detail.screenshots.length > 0 ? (
             <div>
@@ -1977,6 +2103,11 @@ export default function SpecDetailPage() {
             <Empty description={intl.formatMessage({ id: 'projects.detail.empty.noScreenshots' })} />
           )}
         </div>
+      ) : (
+        // 槽级骨架（dashboard-shell-first-loading 3.1）：截图磁贴位静态骨架卡
+        <div style={{ padding: '20px 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+          <PageSkeletonCards count={4} lines={2} minHeight={110} />
+        </div>
       ),
     },
     // Hook 页签始终展示：pushed（终态）spec 仍可查看执行记录，
@@ -1984,7 +2115,12 @@ export default function SpecDetailPage() {
     {
       key: 'hooks',
       label: <span>Hook</span>,
-      children: <SpecHooksSection name={name} spec={spec} readOnly={detail?.status === 'pushed'} />,
+      children: detail ? (
+        <SpecHooksSection name={name} spec={spec} readOnly={detail?.status === 'pushed'} />
+      ) : (
+        // 槽级骨架（dashboard-shell-first-loading 3.1）
+        <PageSkeletonDescriptions rows={4} />
+      ),
     },
   ];
 
@@ -2043,7 +2179,11 @@ export default function SpecDetailPage() {
     /><PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
       {/* 项目信息（置顶）：基础元信息 + 累计 Token 消耗（只展示输入/输出，成本不回传不准不算）+ 耗时/成本。
           Bento 皮肤（2026-11-06 用户指令：顶栈卡片对齐 v2 磁贴，内容不变）走
-          .spec-bento-card 覆写类（global.less 单源） */}
+          .spec-bento-card 覆写类（global.less 单源）。
+          槽级条件渲染（dashboard-shell-first-loading 3.1）：detail===null 时同几何
+          卡壳渲染静态骨架；标题行的「文档」链接为数据依赖操作控件，随槽不渲染
+          （骨架槽不渲染可用按钮）。子组件契约不变（本卡内联 Descriptions 无子组件）。 */}
+      {detail ? (
       <Card
         className="spec-bento-card"
         title={
@@ -2094,11 +2234,19 @@ export default function SpecDetailPage() {
           </Descriptions.Item>
         </Descriptions>
       </Card>
+      ) : (
+        <Card className="spec-bento-card" title={intl.formatMessage({ id: 'projects.detail.card.projectInfo' })} size="small" style={{ marginBottom: 16 }}>
+          <PageSkeletonDescriptions rows={5} />
+        </Card>
+      )}
 
       {/* 告警与信息：仅在有内容时展示（spec.error 语义是需知会的信息而非错误，按 info 样式渲染）。
           标题统一 14px、图标固定 16px（覆盖 antd 带 description 时 16px 标题/24px 图标的默认样式）；
-          告警内容默认折叠，右侧箭头展开；操作统一为右侧 X 清除链接 */}
-      {(detail?.error || specAlerts.length > 0) && (
+          告警内容默认折叠，右侧箭头展开；操作统一为右侧 X 清除链接。
+          以 detail!==null 为前置门（dashboard-shell-first-loading 3.1）：数据未到
+          期间本区不渲染——清除/裁决为数据依赖控件，骨架期不得出现可用按钮
+          （告警数据只会晚于主体落地，见 loadSpecAlerts 延后发射）。 */}
+      {detail !== null && (detail?.error || specAlerts.length > 0) && (
         <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {specAlerts.map((a) => {
             const sev = a.severity || '';
@@ -2309,7 +2457,10 @@ export default function SpecDetailPage() {
       )}
 
       {/* 任务清单（overview 任务进度同款控件 + 分组勾选；列表行渲染 2026-11-06
-          用户指令改 v2 形态——蓝底勾选块/空心圆 + mono 编号 + 发丝线行分隔） */}
+          用户指令改 v2 形态——蓝底勾选块/空心圆 + mono 编号 + 发丝线行分隔）。
+          槽级条件渲染（dashboard-shell-first-loading 3.1）：detail===null 时卡壳
+          渲染行块骨架（「暂无任务」等空态文案为数据已到语义，骨架期不得出现）。 */}
+      {detail ? (
       <Card title={intl.formatMessage({ id: 'projects.detail.card.tasks' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
         {/* run 层实时线索（fix-implementer-task-progress D3）：tasks.md 快照
             落后于 run 实际推进时叠加显示，不再静止 0/N。run_progress/run_activity
@@ -2410,11 +2561,22 @@ export default function SpecDetailPage() {
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'projects.detail.empty.noTasks' })}</Typography.Text>
         )}
       </Card>
+      ) : (
+        <Card title={intl.formatMessage({ id: 'projects.detail.card.tasks' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
+          <PageSkeletonTableRows rows={6} />
+        </Card>
+      )}
 
       {/* 质量门禁（add-quality-gates-visibility）：统一 6 道门禁勾选列表。
           drafted/ready 且无门禁文件不渲染本 Card（早期 spec 无门禁可言）；
-          其余状态文件不可见时显示空态兜底 */}
-      {shouldRenderGatesCard(detail?.status, !!detail?.quality_gates?.exists) ? (
+          其余状态文件不可见时显示空态兜底。
+          槽级条件渲染（dashboard-shell-first-loading 3.1）：detail===null 时状态
+          未定（shouldRenderGatesCard 无法判定），卡壳按必然渲染形态出骨架。 */}
+      {detail === null ? (
+        <Card title={intl.formatMessage({ id: 'projects.detail.card.qualityGates' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card" data-testid="quality-gates-card">
+          <PageSkeletonTableRows rows={6} />
+        </Card>
+      ) : shouldRenderGatesCard(detail?.status, !!detail?.quality_gates?.exists) ? (
         <Card title={intl.formatMessage({ id: 'projects.detail.card.qualityGates' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card" data-testid="quality-gates-card">
           {detail?.quality_gates?.exists ? (
             <>
@@ -2485,7 +2647,9 @@ export default function SpecDetailPage() {
         </Card>
       ) : null}
 
-      {/* 验证进度（overview 任务进度同款控件 + 当前步骤） */}
+      {/* 验证进度（overview 任务进度同款控件 + 当前步骤）。槽级条件渲染
+          （dashboard-shell-first-loading 3.1）：detail===null 时卡壳渲染骨架。 */}
+      {detail ? (
       <Card title={intl.formatMessage({ id: 'projects.detail.card.verifyProgress' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
         {detail?.verify_progress?.exists ? (
           <>
@@ -2507,8 +2671,15 @@ export default function SpecDetailPage() {
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'projects.detail.empty.noVerifyProgress' })}</Typography.Text>
         )}
       </Card>
+      ) : (
+        <Card title={intl.formatMessage({ id: 'projects.detail.card.verifyProgress' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
+          <PageSkeletonDescriptions rows={2} />
+        </Card>
+      )}
 
-      {/* 验证结论 */}
+      {/* 验证结论。槽级条件渲染（dashboard-shell-first-loading 3.1）：detail===null
+          时卡壳渲染骨架（「暂无验证结论」空态文案为数据已到语义，骨架期不得出现）。 */}
+      {detail ? (
       <Card title={intl.formatMessage({ id: 'projects.detail.card.verifyConclusion' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
         {detail?.verdict?.exists ? (
           <VerdictPanel verdict={detail.verdict} />
@@ -2545,9 +2716,18 @@ export default function SpecDetailPage() {
           />
         )}
       </Card>
+      ) : (
+        <Card title={intl.formatMessage({ id: 'projects.detail.card.verifyConclusion' })} size="small" style={{ marginBottom: 16 }} className="spec-bento-card">
+          <PageSkeletonDescriptions rows={3} />
+        </Card>
+      )}
 
       {/* 页签区（2026-11-06 用户指令：tab 菜单不入 bento 卡，避免卡套卡；
-          时间轴节点各自成磁贴，见 components/SpecTimeline cardBox） */}
+          时间轴节点各自成磁贴，见 components/SpecTimeline cardBox）。
+          页签条首帧渲染（dashboard-shell-first-loading 3.1）：计数徽标在
+          detail===null 时以 count=0 缺省不显示（antd Badge count=0 不渲染
+          sup，见各页签 label）；当前页签体在 renderTimeline / 各 tab children
+          内按 detail===null 渲染骨架。 */}
       <Card className="spec-detail-card">
         <Tabs items={tabItems} />
       </Card>

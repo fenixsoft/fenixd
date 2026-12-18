@@ -1,8 +1,9 @@
 # Dashboard 全站「壳先出、数据后填」加载模型设计
 
-> 状态：决策已闭合，待用户批准进入实施计划 · 2026-12-18
+> 状态：已批准并实施完成（SPEC add-dashboard-shell-first-loading 全任务落地，2026-12-18 实现轮自证探针五断言全绿：7 路由挂起标题栏+占位可见/无整页 Spin 门/无假空态、M2 时序挂载期无 /api/specs?project= 且 /api/alerts 晚于主体详情且展开下拉后才请求、冷加载 JS 1.21MB gzip ≤1.6MB 预算）
 > 范围：`core/dashboard/static/`（前端，含壳级预取 `useSpecsPrefetch.ts` 的发射条件收窄）；后端零改动；同步更新知识页 `dashboard-frontend-load-budget` 的预取契约措辞
 > 前置：fix-dashboard-page-load-performance（读路径/ETag/预取/体积预算，已落地）、add-dashboard-incremental-data（SSE 增量模型，不动）
+> 实现注记（与 §7.2 预留决定的落地对照）：布局层挂载组件=app.tsx OverviewProjectsSync 经 layout childrenRender；告警延后=alertsLaunchedRef 一次键 effect；org 屏分区标题为花名册派生数据面，骨架变体以标题位骨架条呈现；行为级场景由验证链 web 场景承担，run 内以挂起式自证探针承证（.fenix/verify-evidence/add-dashboard-shell-first-loading/）；SuggestedImprovementsPanel 现状已无面板级 Spin（表格覆盖层形态合规），仅补初载 loading=true 首帧与空态占位期抑制
 
 ## 1. 动机
 

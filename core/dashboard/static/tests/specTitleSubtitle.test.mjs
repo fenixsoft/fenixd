@@ -168,9 +168,12 @@ test('SpecSummary 增加 title 可空类型（数据源注释标注 id/name 关�
 
 const detailSrc = readSrc('src/pages/projects/detail.tsx');
 
-test('v1 详情四处 PageTitleBar 声明零 subtitle 槽（中文标题已收进富标题下方行）', () => {
+test('v1 详情三处 PageTitleBar 声明零 subtitle 槽（中文标题已收进富标题下方行）', () => {
   const decls = [...detailSrc.matchAll(/<PageTitleBar[\s\S]*?\/>/g)].map((m) => m[0]);
-  assert.equal(decls.length, 4, 'detail.tsx 应恰有四处 PageTitleBar 声明（参数缺失/loading/error/主内容）');
+  // 计数 4→3（add-dashboard-shell-first-loading 3.1）：整页 loading 早退分支
+  // 已随「壳先出」模型退役（原参数缺失/loading/error/主内容四分支 → 三分支，
+  // loading 态并入主内容分支的槽级骨架渲染）
+  assert.equal(decls.length, 3, 'detail.tsx 应恰有三处 PageTitleBar 声明（参数缺失/首载失败/主内容）');
   assert.equal(detailSrc.includes('subtitle='), false, '不应再经 subtitle 槽声明中文标题（槽位行尾跟随非详情形态）');
 });
 

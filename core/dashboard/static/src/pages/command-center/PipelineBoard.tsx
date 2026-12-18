@@ -130,7 +130,9 @@ export default function PipelineBoard({
     if (data?.projects) onProjects?.(data.projects);
   }, [data, onProjects]);
   if (error && !data) return <ScreenErrorPlaceholder error={error} onRetry={retry} />;
-  if (!data) return <ScreenLoading hint={intl.formatMessage({ id: 'commandCenter.pipeline.loadHint' })} />;
+  // 壳先出（add-dashboard-shell-first-loading 4.3）：整屏 Spin 退役，pipeline
+  // 变体五列列头照常（shared 单源）+ 卡片位骨架
+  if (!data) return <ScreenLoading variant="pipeline" />;
   // 后端对未知项目返回 200+error 字典（routes/command_center_routes.py 有意
   // 兼容契约：改 404 会翻转成整页错误），useScreenResource 只透传 HTTP 层
   // error——内嵌 error 字段在此消费并内联透出，避免错误响应落入五列「暂无」

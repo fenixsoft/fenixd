@@ -18,7 +18,10 @@
  * 跨页签双色）；时间格式化沿用 fmtDate（MM-DD HH:mm:ss，比原型 MM-DD HH:mm
  * 多秒位，属既有共享组件精度）。
  */
-import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Popover, Radio, Select, Spin, Tag, Timeline } from 'antd';
+import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Popover, Radio, Select, Tag, Timeline } from 'antd';
+// 「壳先出」共用骨架预设（add-dashboard-shell-first-loading 1.1/4.2）：数据未到
+// 时链在办/签名配额/上升件卡体的静态占位单源
+import { PageSkeletonTableRows } from '@/components/PageSkeleton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 // 文案经 useIntl / getIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案
@@ -807,11 +810,14 @@ export default function ChainPanel({
   }, []);
 
   useEffect(() => {
-    // fix 6e3faa904945: project 切换重建轮询时置加载反馈——重拉期间 Spin 转、
-    // 旧项目数据不再持续可见（序号守卫只保证不落盘，不保证视觉中性）。
-    // 30s 轮询重拉不置 true，防周期性闪烁；挂载时与初始 state true 重复赋值
-    // 由 React 同值 bailout 吸收
+    // fix 6e3faa904945 意图保留（project 切换重建轮询时旧项目数据不再持续
+    // 可见），手段随 add-dashboard-shell-first-loading 4.2 更换：原 `<Spin
+    // spinning>` 遮罩退役（遮罩下「链在办（0）」「暂无链在办」DOM 文本仍在，
+    // 违反假空态红线 A1），改随数据复位 null 渲染卡壳骨架（视觉中性等价）。
+    // 30s 轮询重拉不置 true / 不复位数据，防周期性闪烁（后台刷新不回退占位，
+    // D2）；挂载时与初始 state true 重复赋值由 React 同值 bailout 吸收
     setLoading(true);
+    setData(null);
     load(project);
     const timer = setInterval(() => load(project), REFRESH_MS);
     return () => clearInterval(timer);
@@ -975,11 +981,24 @@ export default function ChainPanel({
 
   return (
     <>
-      <Spin spinning={loading}>
-        {/* 刷新失败保留旧数据 + 内联 Alert（command-center 各屏同款形态） */}
-        {error ? (
-          <Alert style={{ marginBottom: 12 }} type="warning" showIcon message={intl.formatMessage({ id: 'ops.chain.refreshFailed' }, { err: error })} />
-        ) : null}
+      {/* 刷新失败保留旧数据 + 内联 Alert（command-center 各屏同款形态）；
+          首载失败（data===null 且不在飞）时附重试入口（对齐自动运维记录页签
+          失败分支口径；轮询每 30s 自愈重拉仍在跑） */}
+      {error ? (
+        <Alert
+          style={{ marginBottom: 12 }}
+          type="warning"
+          showIcon
+          message={intl.formatMessage({ id: 'ops.chain.refreshFailed' }, { err: error })}
+          action={
+            data === null && !loading ? (
+              <Button size="small" onClick={() => void load(project)}>
+                {intl.formatMessage({ id: 'common.retry' })}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
 
         {/* 统计行（5 磁贴，bento） */}
         <div
@@ -1003,6 +1022,46 @@ export default function ChainPanel({
           ))}
         </div>
 
+        {/* 数据未到（add-dashboard-shell-first-loading 4.2）：卡壳骨架（标题计数
+            缺口显「—」）；「链在办（0）」「暂无链在办」「无签名记录」等计数/空态
+            分支仅数据已到后渲染（原 <Spin spinning> 遮罩下 DOM 文本仍在的形态
+            一并退役）。首载失败（不在飞）卡区留白——错误与重试已由上方 Alert
+            承载，30s 轮询自愈重拉仍在跑 */}
+        {data === null ? (
+          loading ? (
+            <>
+              <div className="ov-bento" style={{ marginBottom: 12 }}>
+                <div style={cardHd}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{intl.formatMessage({ id: 'ops.chain.inFlight.title' }, { count: '—' })}</div>
+                  <span className="ov-ellipsis" style={{ flex: 1 }} />
+                  <div style={{ fontSize: 12, color: T.text3 }}>{intl.formatMessage({ id: 'ops.chain.inFlight.subtitle' })}</div>
+                </div>
+                <div style={{ padding: '4px 16px 10px' }}>
+                  <PageSkeletonTableRows rows={3} />
+                </div>
+              </div>
+              <div className="ov-bento" style={{ marginBottom: 12 }}>
+                <div style={cardHd}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{intl.formatMessage({ id: 'ops.chain.quota.title' }, { count: '—' })}</div>
+                  <span className="ov-ellipsis" style={{ flex: 1 }} />
+                  <div style={{ fontSize: 12, color: T.text3 }}>{intl.formatMessage({ id: 'ops.chain.quota.subtitle' })}</div>
+                </div>
+                <div style={{ padding: '4px 16px 10px' }}>
+                  <PageSkeletonTableRows rows={3} />
+                </div>
+              </div>
+              <div className="ov-bento" style={{ marginBottom: 12 }}>
+                <div style={cardHd}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{intl.formatMessage({ id: 'ops.chain.all.title' }, { count: '—' })}</div>
+                </div>
+                <div style={{ padding: '4px 16px 10px' }}>
+                  <PageSkeletonTableRows rows={3} />
+                </div>
+              </div>
+            </>
+          ) : null
+        ) : (
+          <>
         {/* 人工队列（置首；无待人工件整卡不渲染——round1 批注） */}
         {queue.length > 0 && (
           <div className="ov-bento" style={{ marginBottom: 12 }}>
@@ -1300,7 +1359,8 @@ export default function ChainPanel({
             )}
           </div>
         </div>
-      </Spin>
+          </>
+        )}
 
       {/* 详情抽屉（5.2 只读预览）与在办处置过程窗（2.2 AdminRunModal 复用） */}
       <EscDetailDrawer esc={selEsc} sig={selEsc ? sigFor(selEsc) : null} onClose={() => setSelEsc(null)} />

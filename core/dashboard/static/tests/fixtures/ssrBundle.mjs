@@ -32,6 +32,20 @@ export const request = async () => ({});
 export const STREAM_URL = '/api/stream';
 export const statusMeta = (status) => ({ label: status || '未知', tone: 'muted' });
 export const getSpecDoc = async () => ({ content: '', missing: true });
+// 详情页依赖链消费名（add-dashboard-shell-first-loading 3.4 SSR 直测补桩）：
+// detail.tsx 主链 + SpecTimeline/HookManager/Modals 等子组件链
+export const getSpecDetail = async () => ({ name: 'demo-spec', status: 'implementing' });
+export const getSpecs = async () => ({ project: 'demo-project', specs: [] });
+export const getAlerts = async () => ({ alerts: [], total_unhandled: 0 });
+export const getConfig = async () => ({});
+export const getHookAudit = async () => ({ audit: [] });
+export const markAlertHandled = async () => ({ ok: true });
+export const clearSpecError = async () => ({ ok: true });
+export const saveConfig = async () => ({ ok: true });
+export const resolveAlert = async () => ({ ok: true });
+export const blockedPhaseMeta = () => ({ label: '阻塞', tone: 'critical' });
+export const HOOK_ACTION_LABELS = {};
+export const cancelRun = async () => ({ ok: true });
 export const getRunTail = async () => ({ events: [], total: 0 });
 export const getPlaygroupSummary = async () => ({ installed: true, endpoints: [] });
 export const getRunPrompt = async () => ({ run_id: '', prompt: null, recorded_at: null, project: '' });
@@ -71,6 +85,21 @@ export function useIntl() {
   };
 }
 export const getIntl = useIntl;
+// umi history 单例桩（add-dashboard-shell-first-loading 5.1/5.2）：非组件纯函数
+// 模块（useSpecsPrefetch）经捆绑直测时模块链顶层的具名导入需要桩补齐；纯函数
+// 直测不触达路由监听，最小 listen 通道只为模块链完整（契约由生产实现与 web
+// 场景承载）。
+export const history = { listen: () => () => {} };
+// 路由参数/位置桩（add-dashboard-shell-first-loading 3.4：detail=null SSR 直测
+// 渲染详情页组件）：useParams 返回 demo 路由段（详情页标题栏 name/spec 取自
+// 路由——壳先出形态首帧即可见），useLocation 返回 default key（返回列表的
+// back 分支不触达，SSR 不跑交互）。现消费面仅 detail.tsx。
+export function useParams() {
+  return { name: 'demo-project', spec: 'demo-spec' };
+}
+export function useLocation() {
+  return { key: 'default', pathname: '/projects/demo-project/demo-spec' };
+}
 `;
 
 const cache = new Map();

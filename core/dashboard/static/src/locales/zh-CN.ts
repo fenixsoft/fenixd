@@ -1143,6 +1143,10 @@ const zhCN = {
   'projects.detail.empty.noVerifyProgress': '暂无验证进度',
   'projects.detail.empty.noConclusion': '暂无验证结论',
   'projects.detail.switchSpec': '切换 SPEC',
+  // 快速切换下拉面板空态（add-dashboard-shell-first-loading 3.2：箭头常驻后
+  // 「仅有当前一个 SPEC 不展示箭头」契约退役，单 SPEC 项目展开显示本空态；
+  // 接口失败静默空列表与本空态共用渲染，不另加错误文案）
+  'projects.detail.switch.empty': '无其他 SPEC',
   'projects.detail.missingParams.title': '参数缺失',
   'projects.detail.missingParams.desc': 'URL 缺少项目名或 SPEC 名，请从项目列表重新进入。',
   'projects.detail.loadFailedTitle': '加载失败',
@@ -2215,12 +2219,10 @@ const zhCN = {
   'commandCenter.pipeline.column.verifying': '验证中',
   'commandCenter.pipeline.column.pushed': '已推送',
   'commandCenter.pipeline.inflight': '在飞 · {lane} · 自 {time}',
-  'commandCenter.pipeline.loadHint': '交付流水线加载中',
   'commandCenter.pipeline.queryFailed': '交付流水线查询失败：{error}',
   'commandCenter.pipeline.refreshFailed': '交付流水线刷新失败：{error}',
   'commandCenter.pipeline.emptyColumn': '暂无',
   // commandCenter.org.*：组织总览屏（OrgGrid.tsx）
-  'commandCenter.org.loadHint': '组织网格加载中',
   'commandCenter.org.queryFailed': '组织网格查询失败：{error}',
   'commandCenter.org.refreshFailed': '组织网格刷新失败：{error}',
   'commandCenter.org.teamAll': '全部团队',
@@ -2256,7 +2258,6 @@ const zhCN = {
   'commandCenter.ledger.colDuration': '耗时',
   'commandCenter.ledger.colCost': '成本',
   'commandCenter.ledger.colStartedAt': '开始时间',
-  'commandCenter.ledger.loadHint': '执行台账加载中',
   'commandCenter.ledger.queryFailed': '执行台账查询失败：{error}',
   'commandCenter.ledger.refreshFailed': '执行台账刷新失败：{error}',
   // screen.*：三屏共享加载/错误占位（pages/command-center/ScreenStates.tsx）

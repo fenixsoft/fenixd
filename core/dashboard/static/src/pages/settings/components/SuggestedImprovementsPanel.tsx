@@ -426,7 +426,10 @@ const SuggestedImprovementsPanel = forwardRef<
   // ── 表格数据（7.3）──────────────────────────────────────────────
 
   const [items, setItems] = useState<EvolutionItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  // 初值 true（add-dashboard-shell-first-loading 4.4）：首帧即入 loading 覆盖层
+  // ——false 初值会让首个渲染帧在数据未到时落进「暂无改进建议」空态（假空态
+  // 红线 A1：空态文案为数据已到语义），首个 effect 置位赶来之前已闪一帧
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   // 弹窗重入守卫（code-review item e1fc1446750d）：确认弹窗在 onClick 同步打开，
@@ -1655,7 +1658,7 @@ const SuggestedImprovementsPanel = forwardRef<
         }}
         scroll={{ x: 800 }}
         pagination={filteredItems.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-        locale={{ emptyText: items.length > 0 ? t('settings.evolution.emptyFiltered') : t('settings.evolution.emptyAll') }}
+        locale={{ emptyText: loading && items.length === 0 ? <span aria-hidden /> : items.length > 0 ? t('settings.evolution.emptyFiltered') : t('settings.evolution.emptyAll') }}
       />
 
       {/* 7.5: 查看弹窗（无草稿=仅分析结论；有草稿=分析结论 + 草稿文档页签，

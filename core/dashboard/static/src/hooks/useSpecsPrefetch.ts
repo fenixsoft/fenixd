@@ -1,6 +1,10 @@
 import { useEffect } from 'react';
 import { history } from '@umijs/max';
-import { getSpecs } from '@/services/dashboard';
+// 相对 .ts 扩展导入（add-dashboard-shell-first-loading 5.1：shouldLaunchSpecs-
+// Prefetch 导出供 specsPrefetchPolicy.test.mjs 以 node type-stripping 直载，
+// '@/services' 别名在该通道不可解析——shared.ts/.ts 扩展导入既有先例口径；
+// services/dashboard 为非组件服务层，import 链全 .ts 相对路径 node 可载）
+import { getSpecs } from '../services/dashboard.ts';
 
 /**
  * SPEC 列表页路由级数据预取（fix-dashboard-page-load-performance D4 /
@@ -56,6 +60,44 @@ function inProjectsArea(pathname: string): boolean {
   return segs.length >= 2 && segs[0] === 'projects';
 }
 
+/**
+ * 预取发射判定纯函数（add-dashboard-shell-first-loading 5.1 / D3.3，导出供
+ * specsPrefetchPolicy.test.mjs 直测）：路由从 `prev` 切到 `cur` 时是否发射
+ * `getSpecs(activeProject)`。
+ *
+ * 发射条件限定为**跨域进入列表页目标**（dashboard-frontend-load-budget 契约
+ * 措辞同步收窄）：目标路径带 `:spec` 段（`/projects/<name>/<spec>` 详情直达，
+ * 含指挥中心流水线卡 href、概览跳转、后退/前进）MUST NOT 发射——预取产物
+ * 只有列表页消费（全仓 takeSpecsPrefetch 消费方仅 list.tsx），详情页不消费，
+ * 发射只会产生无人消费的数百 KB 请求并与关键 getSpecDetail 同窗争用服务端。
+ * 域判定 inProjectsArea、TTL/取即删/既有守卫语义不变。
+ *
+ * 五形态：
+ * - 域外 → 列表页目标（`/projects/<name>`，不带 :spec 段）：true（发射）；
+ * - 域外 → 详情页目标（`/projects/<name>/<spec>`）：false（收窄新增）；
+ * - 域内移动（列表↔详情互切）：false（既有规则）；
+ * - 离开列表页域：false（调用方另清 inflight）；
+ * - 首帧（prev === ''）：false（chunk 已在首包，无并行收益）。
+ */
+export function shouldLaunchSpecsPrefetch(prev: string, cur: string): boolean {
+  // 首帧基线（prev 空串形态）：不发射——首帧 chunk 已在首包、无并行收益，
+  // 避免与列表页挂载 load 双请求（既有「首屏直达不发射」规则的纯函数表达；
+  // startSpecsPrefetch 启动即登记基线、listen 仅随导航发射，此形态为防御性
+  // 判定 + 直测锚点）
+  if (prev === '') return false;
+  if (!inProjectsArea(cur)) {
+    // 离开列表页域：不发射（调用方清 inflight 防残留陈旧数据）
+    return false;
+  }
+  // 域内移动（列表 ↔ 详情）或首帧：不发射
+  if (inProjectsArea(prev)) return false;
+  // 跨域进入：目标带 :spec 段（详情直达）不发射——产物无人消费（D3.3）
+  const segs = cur.split('/').filter(Boolean);
+  if (segs.length >= 3) return false;
+  // 跨域进入列表页目标：发射（畸形项目段由调用方解码容错）
+  return true;
+}
+
 /** 当前 hash 路由路径（`#/projects/x` → `/projects/x`；无 hash → '/'），
  *  剥离 query 段（与 umi history location.pathname 同口径——预取判定只关
  *  心路径段，query 参与比较会让 ?tab 切换误判为导航）。decodeURIComponent
@@ -72,8 +114,9 @@ function maybeLaunchPrefetch(prev: string, cur: string): void {
     if (inflight.size > 0) inflight.clear();
     return;
   }
-  // 域内移动（列表 ↔ 详情）或首帧：不发射
-  if (inProjectsArea(prev)) return;
+  // 发射判定收窄为纯函数（add-dashboard-shell-first-loading 5.1）：目标带
+  // :spec 段（详情直达）不再发射——详见 shouldLaunchSpecsPrefetch 注记
+  if (!shouldLaunchSpecsPrefetch(prev, cur)) return;
   // 跨域进入列表页目标：解析 activeProject（与 list.tsx useParams 同源
   // 的路由段；畸形编码退 null 不发射）
   const segs = cur.split('/').filter(Boolean);

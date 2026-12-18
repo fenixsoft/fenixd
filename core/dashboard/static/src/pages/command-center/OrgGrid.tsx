@@ -820,7 +820,9 @@ export default function OrgGrid({
   }, [data, specSelKey]);
 
   if (error && !data) return <ScreenErrorPlaceholder error={error} onRetry={retry} />;
-  if (!data) return <ScreenLoading hint={intl.formatMessage({ id: 'commandCenter.org.loadHint' })} />;
+  // 壳先出（add-dashboard-shell-first-loading 4.3）：整屏 Spin 退役，org 变体
+  // 屏幕框架 + 卡片骨架（分区标题为花名册派生数据面，标题位骨架条）
+  if (!data) return <ScreenLoading variant="org" />;
   // 后端对未知项目返回 200+error 字典（routes/command_center_routes.py 有意
   // 兼容契约：改 404 会翻转成整页错误），useScreenResource 只透传 HTTP 层
   // error——内嵌 error 字段在此消费并整页透出，避免错误响应落入分区

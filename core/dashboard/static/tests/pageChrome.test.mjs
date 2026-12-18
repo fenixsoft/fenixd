@@ -142,7 +142,10 @@ test('projects 桌面 SPEC 表格=Bento 台账磁贴（2026-11-06 用户指令�
 test('spec 详情顶栈卡片=Bento 皮肤 + 任务清单 v2 行渲染（2026-11-06 用户指令）', () => {
   const tsx = readFileSync(join(STATIC_ROOT, 'src', 'pages', 'projects', 'detail.tsx'), 'utf8');
   // 五张顶栈卡片挂 .spec-bento-card（项目信息/任务清单/质量门禁/验证进度/验证结论）
-  assert.equal((tsx.match(/className="[^"]*spec-bento-card/g) || []).length, 5);
+  // 计数 5→10（add-dashboard-shell-first-loading 3.1）：每卡槽改为槽级条件
+  // 渲染 `detail ? <真实卡> : <同几何骨架卡>`，骨架槽复用同一 Bento 皮肤类
+  // （数据未到时卡框/磁贴形态与终态一致，布局不跳）
+  assert.equal((tsx.match(/className="[^"]*spec-bento-card/g) || []).length, 10);
   // 页签区卡不入 bento（2026-11-06 二次指令：tab 菜单避免卡套卡）
   assert.match(tsx, /<Card className="spec-detail-card">/);
   assert.doesNotMatch(tsx, /spec-detail-card spec-bento-card/);

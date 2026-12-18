@@ -11,12 +11,13 @@ import {
   Pagination,
   Popover,
   Select,
-  Spin,
   Tabs,
   Tag,
   Timeline,
   Typography,
 } from 'antd';
+// 「壳先出」共用骨架预设（add-dashboard-shell-first-loading 1.1/4.2）
+import { PageSkeletonTableRows, PageSkeletonTimeline } from '@/components/PageSkeleton';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -672,13 +673,14 @@ function AlertPanel({
     });
   }
 
-  // 首载门控（code-review item 01d81e6e9179）：alertsData 尚为 null 且首请求
-  // 在飞时渲染 Spin 占位，避免瞬时命中下方 Empty 分支误导性地渲染「暂无人工告警」
-  //（对齐 renderAutoPane 的 loading && !data 先例口径）；已有数据不受 loading 影响
+  // 首载占位（dashboard-shell-first-loading 4.2 / D2）：alertsData 尚为 null 且
+  // 首请求在飞时渲染列表骨架——原整块 Spin 分支退役（占位以数据缺失为键、手段
+  // 换静态骨架），防闪「暂无人工告警」空态的目的不变（空态文案为数据已到语义，
+  // 占位期不得出现——A1 红线）；已有数据不受 loading 影响（后台刷新不回退占位）
   if (loading && !alertsData) {
     return (
-      <div style={{ textAlign: 'center', padding: 48 }}>
-        <Spin size="large" />
+      <div style={{ padding: '8px 0' }}>
+        <PageSkeletonTableRows rows={5} />
       </div>
     );
   }
@@ -1111,13 +1113,16 @@ export default function ActivitiesPage() {
     [],
   );
 
-  // 自动运维记录页签内容：首载转圈 + 服务端分页的当前页时间线（total 为服务端
+  // 自动运维记录页签内容：首载时间线骨架 + 服务端分页的当前页时间线（total 为服务端
   // 过滤后总条数）。原嵌套 Card 已随 Radio→Tabs 改版去掉——页签容器本身在 Card 内
   const renderAutoPane = () => {
+    // 首载占位（dashboard-shell-first-loading 4.2 / D2）：data===null 且首请求
+    // 在飞时渲染时间线骨架——原整块 Spin 分支退役；防闪「暂无运维记录」空态的
+    // 目的不变（空态文案为数据已到语义，占位期不得出现——A1 红线）
     if (loading && !data) {
       return (
-        <div style={{ textAlign: 'center', padding: 48 }}>
-          <Spin size="large" />
+        <div style={{ padding: '8px 0' }}>
+          <PageSkeletonTimeline items={5} />
         </div>
       );
     }

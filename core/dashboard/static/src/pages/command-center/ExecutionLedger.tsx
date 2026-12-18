@@ -305,7 +305,9 @@ export default function ExecutionLedger({
     if (ledger.error && !ledger.data) {
       return <ScreenErrorPlaceholder error={ledger.error} onRetry={ledger.retry} />;
     }
-    if (!ledger.data) return <ScreenLoading hint={intl.formatMessage({ id: 'commandCenter.ledger.loadHint' })} />;
+    // 壳先出（add-dashboard-shell-first-loading 4.3）：整屏 Spin 退役，ledger
+    // 变体九列列头照常（columns 单源经 props 注入）+ loading 覆盖层
+    if (!ledger.data) return <ScreenLoading variant="ledger" ledgerColumns={columns} />;
     // 后端对未知项目返回 200+error 字典（routes/command_center_routes.py 有意
     // 兼容契约），useScreenResource 只透传 HTTP 层 error——内嵌 error 字段在此
     // 消费并内联透出，避免错误响应落入台账「暂无数据」空态被静默吞掉（错误体

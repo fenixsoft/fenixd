@@ -1,4 +1,7 @@
-import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Spin, Switch, Tag, Timeline, Typography } from 'antd';
+import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Switch, Tag, Timeline, Typography } from 'antd';
+// 「壳先出」共用骨架预设（add-dashboard-shell-first-loading 1.1/4.4）：面板级
+// Spin 退役后检查卡内的静态占位单源
+import { PageSkeletonDescriptions } from '@/components/PageSkeleton';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from '@umijs/max';
@@ -309,9 +312,16 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   }, [intl, modal, message, load]);
 
   if (loading && !data) {
+    // 壳先出（add-dashboard-shell-first-loading 4.4 / D2）：面板级 Spin 退役
+    // ——节标题与说明（分区框架）照常首帧渲染，检查卡内渲染共用静态骨架
+    // （几何贴近终态 Descriptions 检查面）；数据到达后经既有 setState 原位填充
     return (
-      <div style={{ textAlign: 'center', padding: 48 }}>
-        <Spin size="large" />
+      <div data-testid="update-panel">
+        <h3>{intl.formatMessage({ id: 'ops.update.sectionTitle' })}</h3>
+        <Text type="secondary">{intl.formatMessage({ id: 'ops.update.sectionDesc' })}</Text>
+        <Card style={{ marginTop: 12 }}>
+          <PageSkeletonDescriptions rows={5} />
+        </Card>
       </div>
     );
   }
