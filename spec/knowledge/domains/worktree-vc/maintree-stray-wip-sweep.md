@@ -1,7 +1,7 @@
 # 主树散件 WIP 周期盘点与滞留升级
 
-<!-- knowledge: capability=maintree-stray-wip-sweep rev=9
-     sources=spec/archive/2026-10-08-evo-add-maintree-stray-wip-sweep,spec/archive/2026-10-09-evo-add-maintree-interactive-session-attribution,spec/archive/2026-10-26-evo-add-commit-stray-wip-choice,spec/archive/2026-10-27-evo-recurring-stray-remediation,spec/archive/2026-10-30-evo-maintree-stray-attribution-log-dedup,spec/knowledge/_inbox/done/dsh-session-gap-in-maintree-wip-attribution.md,spec/knowledge/_inbox/done/2026-11-16-maintree-stray-sweep-refire-noise.md,spec/changes/evo-persist-stray-tracked-registry,spec/knowledge/_inbox/done/maintree-stray-wip-attribution-release-exit-commit-over-zero-touch.md -->
+<!-- knowledge: capability=maintree-stray-wip-sweep rev=10
+     sources=spec/archive/2026-10-08-evo-add-maintree-stray-wip-sweep,spec/archive/2026-10-09-evo-add-maintree-interactive-session-attribution,spec/archive/2026-10-26-evo-add-commit-stray-wip-choice,spec/archive/2026-10-27-evo-recurring-stray-remediation,spec/archive/2026-10-30-evo-maintree-stray-attribution-log-dedup,spec/knowledge/_inbox/done/dsh-session-gap-in-maintree-wip-attribution.md,spec/knowledge/_inbox/done/2026-11-16-maintree-stray-sweep-refire-noise.md,spec/changes/evo-persist-stray-tracked-registry,spec/knowledge/_inbox/done/maintree-stray-wip-attribution-release-exit-commit-over-zero-touch.md,spec/knowledge/_inbox/done/stray-departed-leftover-source-list-playbook.md -->
 
 daemon 周期只读盘点主树流水线外的 tracked 未提交改动（散件），机械归因持有者，无主且宽限耗尽时以 major 告警浮出（同指纹按 24 小时滚动静默窗节奏，见「宽限与静默窗告警」）——散件滞留由分钟级机械巡检检出，而非 LLM 复盘车道的偶然检出。
 
@@ -51,15 +51,15 @@ daemon 周期只读盘点主树流水线外的 tracked 未提交改动（散件�
 
 ### 活跃盲区与退场遗留判别
 
-- 盲区噪音形态（零触碰正解）的成立前提是归属会话仍活跃、事后自愈。daemon 日志出现 worktree_manager 的「主树散件 WIP 会话归因解除」行、随后该指纹按无主重建档再走宽限升级，即标志归属会话已退场且未提交——自愈不会来，零触碰只会让散件无限滞留。
+- 盲区噪音形态（零触碰正解）的成立前提是归属会话仍活跃、事后自愈。退场遗留判别锚点三件齐即成立：daemon 日志 worktree_manager「主树散件 WIP 会话归因解除」行＋最后归因命中后长时间无再归因（实证量级：36 分钟）＋该指纹按无主重建档走完宽限升级——三件齐即归属会话已退场且未提交、自愈不会来，零触碰只会让散件无限滞留。
 - 归因解除日志行是判别「活跃盲区」与「退场遗留」的关键锚点；升级告警 evidence 只携带当刻归因结论、不带历史命中轨迹，处置方 MUST 主动对账 daemon 日志取归因时间线，不能只按 evidence 的「无主」字面处置。
 - mtime 同纳秒批量重写是 autostash pop 批量重写特征（对账「Stash popped after merge」日志行秒级吻合即实锤：pop 先写文件、数十毫秒后落日志），不构成「刚编辑过＝会话还活跃」的证据；内容指纹计时不受其影响（ADR-257 口径）。
 
 ### 退场遗留处置正解
 
-- 退场遗留散件同时满足 (a) diff 内容完整自洽（注释自述动因、与既有 API 与键位兼容）且 (b) 正在挡在飞车道（WIP overlap precheck 反复 blocked、批保留待合回）时，处置裁决选项 `commit_stray_wip` 是 sanctioned 口径，含首发型（evidence 无复发注记）；复发注记不改变该形态的正解。
-- 执行前置实测两项：import 链闭合（清单内 tracked 文件 import 的 untracked 组件一并入库，清单约束守卫不承担该核验，见「复发识别与根治指引」）与 hunk 文本重叠预检（与被挡分支同文件 hunk 确认零文本重叠再放行）。
-- `untrack_stray_wip` 对源码/文档清单仍属仓库损伤，退场遗留形态不适用。
+- 处置裁决选项 `commit_stray_wip` 是退场遗留形态的 sanctioned 口径，含首发型（evidence 无复发注记）——该选项挂在裁决注册表，对本信号全形态可达。判定核心是 (a) diff 内容完整自洽（注释自述动因、与既有 API 与键位兼容）加退场实锤；(b)「正在挡在飞车道」描述的是散件挡路的触发形态（WIP overlap precheck 反复 blocked、批保留待合回），不是 commit 正解的否决条件——零在飞场景平凡无冲突、提交零风险，该要件不适用。
+- 复发型退场遗留（复发注记在场）同样以 `commit_stray_wip` 为正解，但 MUST 伴随处置记录挂显式跟踪项——两者合计才满足复发铁律「MUST NOT 仅提交收尾」。复发计数对源码/文档清单机械累积触发根治义务，而 `untrack_stray_wip` 对源码/文档清单仍属仓库损伤禁用：任一复发度数（含第 3 度起）处置方 MUST 按退场遗留判别加自洽实测执行，不允许字面执行 `untrack_stray_wip`。
+- 执行前置实测三件，缺一不提交：改动面对应契约测试定向跑全绿（自洽性）；无 untracked 依赖且 diff 不新增 import（import 链闭合——清单内 tracked 文件 import 的 untracked 组件一并入库，清单约束守卫不承担该核验，见「复发识别与根治指引」）；STATE 全部 spec 终态（提交零冲突面）。存在被挡分支时另做 hunk 文本重叠预检（与被挡分支同文件 hunk 确认零文本重叠再放行）。
 - 入库生效：散件盘点对已提交内容自动复位，被挡批下一轮合回自动放行。
 
 ### 零触碰与能力边界
@@ -83,3 +83,4 @@ daemon 周期只读盘点主树流水线外的 tracked 未提交改动（散件�
 - 2026-11-16 maintree-stray-sweep-refire-noise（spec/knowledge/_inbox/done/2026-11-16-maintree-stray-sweep-refire-noise.md） — 补记复发噪音「归因出现→消失」转换再升级子形态与同指纹一次性去重不设防点（归因命中轮清计时并销毁升级标记、消失轮重建档重起算宽限，同 daemon boot 内可再升级）；补记 commit_stray_wip 清单外断链反证（tracked 清单提交对含 untracked 依赖改动集必产生 HEAD 断链提交、处置前核验 import 链为必要前置）与强归属实锤零触碰处置形态；无主流形宽限起算点表述按建档/重建档口径改写
 - 2026-11-27 evo-persist-stray-tracked-registry（spec/changes/evo-persist-stray-tracked-registry） — 修改本页：推翻「注册表内存态/损失仅时效/一次性告警」三项表述（两窗 14 次处置 run 约 11.8 美元空烧、重启 4/4 命中 69-71 秒重登记实证）——tracked 注册表落盘两分区文件、告警节奏改为同指纹 24h 滚动静默窗（alert_history 台账为门槛单源、escalated_at 降为审计、台账与计时条目分账封顶转换再升级形态、抑制轮 evidence 分列下发）；「归因出现→消失」转换再升级噪音与零触碰/能力边界条款同步改写
 - 2026-11-27 maintree-stray-wip-attribution-release-exit-commit-over-zero-touch（spec/knowledge/_inbox/done/maintree-stray-wip-attribution-release-exit-commit-over-zero-touch.md） — 折叠 11-26 升级实例（指纹 c74e6c9db0f75832，admin run 1795735580 处置）：盲区噪音零触碰正解补「归属会话仍活跃」前提；新增「活跃盲区与退场遗留判别」段（归因解除日志行+无主重建档升级=退场遗留锚点、evidence 无历史轨迹→处置方对账 daemon 日志义务、mtime 同纳秒批量=autostash pop 特征判读）与「退场遗留处置正解」段（diff 自洽+挡车道双判据成立时 commit_stray_wip sanctioned 含首发型、import 链闭合与 hunk 零重叠双预检前置）；「升级全程误报噪音/处置零触碰同型」绝对化表述按会话存续收窄
+- 2026-12-18 stray-departed-leftover-source-list-playbook（spec/knowledge/_inbox/done/stray-departed-leftover-source-list-playbook.md） — 折叠 12-16 源码清单复发型处置实证（指纹 731ca3728da2238b，11 文件提示词契约件，第 2 度）：退场遗留判别锚点升为三件齐（归因解除行＋最后归因命中后长时间无再归因实证 36 分钟＋无主重建档宽限升级）；(b)「挡在飞车道」要件收窄为触发形态描述、零在飞场景不适用，判定核心为 diff 自洽＋退场实锤；复发型正解定为 commit_stray_wip＋处置记录挂显式跟踪项（合计满足 MUST NOT 仅提交收尾，untrack 字面执行禁用）；执行前置实测由两项扩为三件（契约测试定向全绿、无 untracked 依赖且 diff 不新增 import、STATE 全部 spec 终态），hunk 重叠预检收窄为有被挡分支时适用
