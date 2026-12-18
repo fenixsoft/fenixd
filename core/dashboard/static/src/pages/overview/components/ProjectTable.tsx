@@ -422,7 +422,7 @@ export default function ProjectTable({
     </Dropdown>
   );
 
-  if (!projects.length) {
+  if (!loading && !projects.length) {
     return (
       <Card>
         <Alert
