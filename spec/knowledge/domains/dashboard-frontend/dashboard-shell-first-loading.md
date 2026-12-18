@@ -26,7 +26,7 @@
 
 - **SPEC 详情**：`detail === null` 时标题栏照常（name / spec 取自路由）、顶部卡栈每卡槽 `detail ? <真实卡> : <同几何骨架卡>`（骨架槽复用 `.spec-bento-card`）、页签条渲染（计数徽标 count=0 缺省不显示）、当前页签体骨架；`ModeTag`、告警信息条、集成验证入口等依赖 detail 的标签 / 控件随槽隐藏。SPEC 快速切换（同实例不重挂载）时 `detail`/`error` 复位 null 骨架重现；`SpecDetail | null` MUST NOT 下沉到子组件逐处判空（槽级条件渲染为主，子组件契约保持接收非空 `detail`）。
 - **概览**：`data === null` 时 `IntroduceRow totals=null`（数值「—」；`totals` prop 类型可空，null 语义与 `?? 0` 契约漂移兜底是两种语义不混淆）+ `ProjectTable` loading 覆盖层（计数行「—」、空态文案占位期抑制）。
-- **运维**：告警页签体列表骨架（`AlertPanel`）、记录页签体时间线骨架（`renderAutoPane`）；链路页签 `ChainPanel` 无 Spin 遮罩——project 切换复位 `data=null` 渲染三卡壳骨架（标题计数「—」），空态与计数分支仅数据已到后渲染。
+- **运维**：告警页签体列表骨架（`AlertPanel`；首载失败——告警请求收尾后 `alertsData === null`——渲染失败占位 + 重试，工具行照常带根因筛选，MUST NOT 落「暂无人工告警」空态、MUST NOT 渲染 clear-all；分支引用的 JSX 变量 MUST 声明在早退分支之前，生产压缩 const→var 提升会把前向引用静默变 undefined）、记录页签体时间线骨架（`renderAutoPane`，首载失败原位失败占位 + 重试同口径）；链路页签 `ChainPanel` 无 Spin 遮罩——project 切换复位 `data=null` 渲染三卡壳骨架（标题计数「—」），空态与计数分支仅数据已到后渲染。
 - **指挥中心**：`ScreenLoading` 为屏幕框架 + 卡片骨架，`variant: 'org' | 'pipeline' | 'ledger'` 三变体——pipeline 五列列头照常（shared `PIPELINE_COLUMN_LABELS` 单源）、ledger 九列列头照常（ExecutionLedger columns 常量经 props 注入防反向 import 成环）、org 分区标题为花名册派生数据面故标题位骨架条；列头计数「—」；KPI 条空值沿用「—」；`ScreenErrorPlaceholder` 不变。
 - **配置**：`UpdatePanel` 面板骨架（节标题 / 说明照常）；`SuggestedImprovementsPanel` 无面板级 Spin（表格 loading 覆盖层形态本就合规，补初载 `loading=true` 首帧 + 空态占位期抑制防首帧假空态闪现）。
 - **SPEC 列表 / 帮助**：零改动，仅受守卫约束（帮助页三处存量 `<Skeleton active>` 为 proposal Open Questions 登记的存量偏离，静态豁免清单排除，本期零改动）。

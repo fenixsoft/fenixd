@@ -30,9 +30,13 @@ test('目录列必须 sticky 钉住不随页面滚走（2026-11-05 用户指令�
   const text = readHelpPage();
   // 目录列 = width 240 外壳（撑满列高承分隔线）+ 本体 sticky（钉住偏移双档 +
   // 长目录自滚兜底 overflowY，同块声明）
+  // sticky→top 间放宽为注释容忍（dashboard-shell-first-loading 打回修复
+  // BUG-02）：2026-12-16「目录四周零间距」裁决在该两行间插入两行注释，
+  // 原 \s* 假定无注释、恒失配（产品 sticky/top/maxHeight/overflowY 实际
+  // 在场且正确）——守卫正则 stale 属测试缺陷非产品回归
   assert.match(
     text,
-    /width: 240,[\s\S]{0,200}?position: 'sticky',\s*top: HELP_TOC_STICKY_TOP,[\s\S]{0,200}?overflowY: 'auto'/,
+    /width: 240,[\s\S]{0,200}?position: 'sticky',[\s\S]{0,300}?top: HELP_TOC_STICKY_TOP,[\s\S]{0,200}?overflowY: 'auto'/,
   );
   // 钉住偏移双档实测值锁定：standalone 顶栏 56 / embed 行壳位 60
   assert.match(text, /const HELP_TOC_STICKY_TOP = isEmbedMode\(\) \? 60 : 56;/);

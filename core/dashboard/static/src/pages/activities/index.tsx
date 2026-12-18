@@ -758,6 +758,32 @@ function AlertPanel({
     </Button>
   );
 
+  // 首载失败占位（dashboard-shell-first-loading 打回修复 BUG-01 / D2 假空态
+  // 红线 A1 + 数据依赖控件红线 A3）：告警首载失败后 alertsData 恒为 null（load
+  // 仅 !alerts.error 才上屏）且 loading 已收尾——该形态即「告警数据从未上屏」，
+  // MUST NOT 落入下方空态早退（「暂无人工告警」为数据已到语义、disabled
+  // clear-all 为数据依赖控件，两者同屏即假空态违例）。对齐自动运维页签失败
+  // 分支口径（item 5e5b727da5f5）：原位失败占位 + 重试，错误详情由页级横幅
+  // 承载不在此重复；根因筛选为宿主提升态、非数据依赖，占位期照常渲染——
+  // causeFilter 非空时用户也须有「全部根因」复位入口（空态早退同款考量），
+  // 重试复用 onResolved（语义同为触发宿主 load() 重拉）。
+  // 位置约束：MUST 在 causeSelect 定义之后（本分支引用它——真机探针实锤过
+  // 放定义前的形态在生产压缩下 const→var 提升为 undefined，工具行静默空渲染）
+  if (!loading && !alertsData) {
+    return (
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, padding: '4px 0' }}>
+          {causeSelect}
+        </div>
+        <Empty description={intl.formatMessage({ id: 'ops.alerts.loadFailed' })}>
+          <Button size="small" onClick={onResolved}>
+            {intl.formatMessage({ id: 'common.retry' })}
+          </Button>
+        </Empty>
+      </div>
+    );
+  }
+
   // 空态早退（item bc523accd9b4）：工具行（根因筛选 + 清理入口）须在空态分支内
   // 一并渲染——causeFilter 提升宿主页、跨页签切换保持，若筛选无任何匹配告警时
   // 把 Select 连同清理按钮整面吞掉，页内将没有「全部根因」复位入口，只能整页

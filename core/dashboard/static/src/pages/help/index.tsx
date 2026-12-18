@@ -492,6 +492,7 @@ function buildHelpComponents(
   assetDoc: string,
   content: string,
   locale: string,
+  formatMessage: (desc: { id: string }, values?: Record<string, unknown>) => string,
 ): Components {
   // 界面语言（bilingual-help-docs）：图注前缀与元信息行形态随语言；currentDoc 是基础路径
   // （链接解析/清单命中），assetDoc 是实际取到的路径（可能带 en/ 前缀，图片/图内相对路径以它为基）
@@ -511,7 +512,12 @@ function buildHelpComponents(
     if (/!\[[^\]]*\]\(/.test(ln)) figureNoByLine.set(i + 1, figureNoByLine.size + 1);
   });
   const figureCaption = (line: number | undefined, text: string) =>
-    `${isEn ? 'Figure' : '图-'}${isEn ? ' ' : ''}${(line != null && figureNoByLine.get(line)) || ''} ${text}`.trim();
+    // 前缀文案经 intl 目录接线（help.index.figureCaption 双语键）：
+    // 硬编码中文模板字面量违反 noHardcodedZh 红线（打回修复轮 R2 修产品面）
+    formatMessage(
+      { id: 'help.index.figureCaption' },
+      { num: String((line != null && figureNoByLine.get(line)) || ''), text },
+    ).trim();
   // 元信息行双语：中文「最后更新：… ｜ 适用版本：…」/ 英文「Last updated: … ｜ Applies to: …」
   const metaMatch = /^> (?:最后更新：|Last updated: )\d{4}-\d{2}-\d{2} ｜ (?:适用版本：|Applies to: )[^\n]+$/m.exec(content);
   const metaText = metaMatch ? metaMatch[0].replace(/^> /, '') : undefined;
@@ -1233,8 +1239,8 @@ export default function HelpPage() {
   // 预分配表）；content 与 components 同源自 docData，renderContent 的陈旧内容
   // 守卫保证二者归属一致（docData.name === currentDoc 才渲染 Markdown）
   const helpComponents = useMemo(
-    () => buildHelpComponents(onNavigate, docs, currentDoc, docData?.name || currentDoc, docData?.content || '', intl.locale),
-    [onNavigate, docs, docData, currentDoc, intl.locale],
+    () => buildHelpComponents(onNavigate, docs, currentDoc, docData?.name || currentDoc, docData?.content || '', intl.locale, intl.formatMessage),
+    [onNavigate, docs, docData, currentDoc, intl.locale, intl.formatMessage],
   );
 
   const renderContent = () => {

@@ -75,6 +75,15 @@ async function loadTab() {
       platform: 'node',
       external: ['react', 'react-dom', 'antd', 'dayjs', '@ant-design/icons'],
       alias: { '@': join(ROOT, 'src'), '@@': join(ROOT, 'src/.umi'), '@umijs/max': join(HERE, 'fixtures', 'umi-max-stub.mjs') },
+      // banner 注入真实 require（dashboard-shell-first-loading 打回修复轮 R2）：
+      // 依赖链经 prismLight → react-syntax-highlighter，其 dist/cjs 为 webpack
+      // 编译产物、内含 esbuild 无法静态提升的 require——ESM 输出下运行期抛
+      // 「Dynamic require of "react" is not supported」，bundle 一加载即炸、12 条
+      // SSR 断言全体无法执行。esbuild 的 __require 首选 typeof require !==
+      // 'undefined' 分支，注入 createRequire 后动态外部依赖回落 node CJS 通道
+      banner: {
+        js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+      },
       plugins: [umiMaxStubPlugin],
       logLevel: 'silent',
     });

@@ -248,6 +248,10 @@ export const enOverrides: Record<string, string> = {
   // ── Help center UX items (expand-help-docs-coverage-ux 3.6; revise-help-page-layout
   //    2.3 removed the feedback bar, help.index.feedback* keys cleaned up — the
   //    POST /api/help/feedback endpoint is kept) ──
+  // Figure caption prefix (2026-12-17 user directive "captions start with 图-XXXX";
+  // repair round R2 moved it from a hardcoded template literal into the intl
+  // catalogs per the noHardcodedZh red line)
+  'help.index.figureCaption': "Figure {num} {text}",
   'help.index.searchPlaceholder': "Search help docs",
   'help.index.searchIndexBuilding': "Building search index…",
   'help.index.searchEmpty': "No matching content",
@@ -280,6 +284,7 @@ export const enOverrides: Record<string, string> = {
   'ops.alerts.collapseResolved': 'Collapse resolved',
   'ops.alerts.markFailed': 'Mark failed: {err}',
   'ops.alerts.markHandled': 'Mark handled',
+  'ops.alerts.loadFailed': 'Failed to load alerts',
   'ops.alerts.markHandledDone': 'Marked as handled',
   'ops.alerts.noUnhandled': 'No unhandled alerts.',
   'ops.alerts.noUnhandledEmpty': 'No unhandled alerts',
