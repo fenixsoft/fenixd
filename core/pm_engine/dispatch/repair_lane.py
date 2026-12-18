@@ -713,7 +713,7 @@ class PRepairLaneMixin:
                 loaded = json.loads(shared.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict) and loaded.get("spec") == spec_name:
                     data = loaded
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
             # 损坏/不可读共享文件：不快照（读取侧 fail-closed 兜底拒绝），不放大
             data = None
         if data is not None:
@@ -850,6 +850,7 @@ class PRepairLaneMixin:
                         json.JSONDecodeError,
                         OSError,
                         UnicodeDecodeError,
+                        RecursionError,
                     ) as e:
                         repair_ok = False
                         repair_error = f"repair 结果文件解析失败: {e}"
