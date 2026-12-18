@@ -434,7 +434,7 @@ def rejection_class_stats(project_root) -> dict:
     for path in base.glob("*/.fenix-run-result.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             continue
         if not isinstance(data, dict) or data.get("status") != "rejected":
             continue
@@ -818,7 +818,17 @@ class SpecReviewManager:
                     f"评审 run 因 spec 冻结被终止（进度已保全，解冻后续做）"
                     f"{': ' + rev_err if rev_err else ''}"
                 )
-                self.state_machine.mark_frozen_hold(spec_name, frozen_err)
+                # 写点守卫（对齐 queue/fast_track/repair_lane 同族冻结 hold-state 守卫）：瞬时 IO 异常不得逃入 worker 兜底收口覆写冻结 error。
+                try:
+                    self.state_machine.mark_frozen_hold(spec_name, frozen_err)
+                except Exception as fz_e:  # noqa: BLE001 —— 写失败不放大为 worker 兜底收口
+                    self.logger.warning(
+                        "spec_review",
+                        f"冻结 hold-state 写入失败 '{spec_name}'"
+                        f"（保留冻结现场早退，不落入 worker 兜底收口）: "
+                        f"{type(fz_e).__name__}: {fz_e}",
+                    )
+                    return False
                 self.logger.warning(
                     "spec_review",
                     f"评审 run 因 spec 冻结被终止 — hold-state '{spec_name}'"
@@ -1022,7 +1032,7 @@ class SpecReviewManager:
         result_path = spec_review_result_path(self.project_root, spec_name)
         try:
             data = json.loads(result_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
             # UnicodeDecodeError 非 OSError 子类（与本文件既有同族收口一致，
             # code-review item f818a54f3297）：非 UTF-8/多字节中截断的结果文件
             # 按读取失败走 _handle_review_failure 的分类/重试/冻结收口，不逃出
@@ -1822,7 +1832,7 @@ class SpecReviewManager:
                         f"快照字段 {key} 非 JSON 对象: {type(snapshot[key]).__name__}"
                     )
             return (snapshot, None, None)
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError) as e:
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError) as e:
             # Non-UTF8 内容抛 UnicodeDecodeError（非 OSError 子类），显式收口。
             return (None, type(e).__name__, str(e))
 
@@ -1890,7 +1900,7 @@ class SpecReviewManager:
             # JSON 解析
             try:
                 data = json.loads(result_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                 # UnicodeDecodeError 非 OSError 子类（与本文件既有同族收口一致，
                 # code-review item 1bba3286c4fb）：run 中途崩溃留下的多字节中截断
                 # 产物按「产物非法」返回 (False, None) 走既有重试语义，不逃出本
@@ -1978,7 +1988,7 @@ class SpecReviewManager:
         if spec_name:
             try:
                 landed = self._artifact_landed_valid(spec_name)
-            except (AttributeError, TypeError, ValueError, OSError):
+            except (AttributeError, TypeError, ValueError, OSError, RecursionError):
                 # OSError（code-review item 32b013ebd887）：锚点回落段的 read_one
                 # 遇 STATE.md 瞬态 IO 异常会从 _artifact_landed_valid 逃出，原包装
                 # 只捕 (AttributeError, TypeError, ValueError) 使其穿透本方法 →
@@ -2113,6 +2123,21 @@ class SpecReviewManager:
             },
         )
 
+    def _error_write_frozen_recheck(self, spec_name: str, context_label: str) -> bool:
+        """终态 error 写盘前冻结复查（对齐 dispatch 车道 _error_write_frozen_recheck 同族）：已冻结返回 True，调用方放弃本次 error/锚点写，冻结现场保留待人工解冻还原。"""
+        try:
+            entry = self.state_machine.read_one(spec_name) or {}
+        except Exception:  # noqa: BLE001 —— 读侧失败按未冻结继续
+            return False
+        if not entry.get(FROZEN_FIELD):
+            return False
+        self.logger.warning(
+            "spec_review",
+            f"终态 error 写盘放弃 '{spec_name}'（{context_label}）：写盘前复查"
+            "发现已冻结——放弃 error/锚点写，冻结现场保留待人工解冻还原",
+        )
+        return True
+
     def _handle_review_failure(
         self, spec_name: str, reason: str, *, allow_artifact: bool = True,
         run_started_at: Optional[float] = None,
@@ -2184,6 +2209,8 @@ class SpecReviewManager:
                         "triggered", spec_name, reason, breaker.get_state("spec-review")
                     )
             # 清 reviewer_run、不递增 _review_attempts（保持原值）
+            if self._error_write_frozen_recheck(spec_name, "评审 infra 失败收尾"):
+                return
             self.state_machine.update_spec(
                 spec_name,
                 {
@@ -2227,6 +2254,8 @@ class SpecReviewManager:
             # 重试：保持 reviewing 状态，清除 reviewer_run + 入队
             # （_review_attempts 已由上方 bump_counters 原子递增落盘，此处
             # 不再并写，防覆盖并发写者增量）
+            if self._error_write_frozen_recheck(spec_name, "评审 content 重试收尾"):
+                return
             self.state_machine.update_spec(
                 spec_name,
                 {
