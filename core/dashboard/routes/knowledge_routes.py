@@ -131,6 +131,15 @@ def _safe_knowledge_file(proot: Path, rel: str) -> Path | None:
     return resolved
 
 
+def _kroot_contained(kroot: Path, p: Path) -> Path | None:
+    try:
+        rp = p.resolve()
+        rp.relative_to(kroot)
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return rp
+
+
 class H14KnowledgeRoutesMixin:
     """H14 knowledge（对齐 H13 Architecture 汇聚方式；H13 已被占用）。"""
 
@@ -158,7 +167,7 @@ class H14KnowledgeRoutesMixin:
             self._error(404, "project not found")
             return
         proot = Path(project["path"])
-        kroot = proot / KNOWLEDGE_DIR
+        kroot = (proot / KNOWLEDGE_DIR).resolve()
         index_md = kroot / "index.md"
         # 候选区积压画像（add-knowledge-inbox-pipeline 6.2）：单源 core.
         # knowledge.inbox_backlog（count + oldest_stay_days）。延迟导入降级：
@@ -170,9 +179,10 @@ class H14KnowledgeRoutesMixin:
         except Exception as exc:  # noqa: BLE001 — 画像失败不阻断总目录下发
             logger.warning("knowledge inbox 积压画像失败（%s）: %s", project["name"], exc)
             inbox_info = None
+        index_ok = _kroot_contained(kroot, index_md) is not None
         payload = {
             "project": project["name"],
-            "initialized": _probe_is_file(index_md),
+            "initialized": index_ok and _probe_is_file(index_md),
             "index_md": None,
             "domains": [],
             "adrs": [],
@@ -184,7 +194,7 @@ class H14KnowledgeRoutesMixin:
         # ETag 签名仍须逐请求遍历真相源算签名，TTL 缓存须配 DistillManager 写
         # 侧失效（缺失效则蒸馏后下发陈旧标题，正确性代价重于读放大），titles
         # 惰性化须改 /index 契约并动前端 KnowledgeTab.tsx，均非最小修。
-        if _probe_is_file(index_md):
+        if index_ok and _probe_is_file(index_md):
             try:
                 payload["index_md"] = index_md.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError) as exc:
@@ -195,7 +205,10 @@ class H14KnowledgeRoutesMixin:
         if _probe_is_dir(domains_dir):
             # 枚举本身失败（权限/IO）时按空清单降级，对齐 help_routes 双层容错口径
             try:
-                domain_dirs = sorted(p for p in domains_dir.iterdir() if p.is_dir())
+                domain_dirs = sorted(
+                    p for p in domains_dir.iterdir()
+                    if p.is_dir() and _kroot_contained(kroot, p) is not None
+                )
             except OSError as exc:
                 logger.warning(
                     "knowledge domains 目录枚举失败（%s）: %s", project["name"], exc
@@ -208,6 +221,7 @@ class H14KnowledgeRoutesMixin:
                         p.name
                         for p in d.glob("*.md")
                         if p.is_file() and p.name != "_domain.md"
+                        and _kroot_contained(kroot, p) is not None
                     )
                 except OSError as exc:
                     logger.warning(
@@ -217,16 +231,17 @@ class H14KnowledgeRoutesMixin:
                         exc,
                     )
                     pages = []
+                dom_md = _kroot_contained(kroot, d / "_domain.md")
                 payload["domains"].append(
                     {
                         "name": d.name,
                         "pages": pages,
-                        "nav_exists": _probe_is_file(d / "_domain.md"),
+                        "nav_exists": dom_md is not None and _probe_is_file(dom_md),
                     }
                 )
                 # titles：域键 + 能力页键（与前端面包屑/页路径同形，剥 .md）
-                payload["titles"][f"domains/{d.name}"] = _read_h1_title(
-                    d / "_domain.md"
+                payload["titles"][f"domains/{d.name}"] = (
+                    _read_h1_title(dom_md) if dom_md is not None else None
                 )
                 for pg in pages:
                     payload["titles"][f"domains/{d.name}/{pg[:-3]}"] = (
@@ -237,7 +252,10 @@ class H14KnowledgeRoutesMixin:
             # adr/index.md 表格标题列（ADR 文件首标题缺失时的兜底源）
             index_titles: dict[str, str] = {}
             adr_index = adr_dir / "index.md"
-            if _probe_is_file(adr_index):
+            if (
+                _kroot_contained(kroot, adr_index) is not None
+                and _probe_is_file(adr_index)
+            ):
                 try:
                     index_titles = _adr_titles_from_index(
                         adr_index.read_text(encoding="utf-8")
@@ -246,7 +264,8 @@ class H14KnowledgeRoutesMixin:
                     index_titles = {}
             try:
                 adr_files = sorted(
-                    p for p in adr_dir.glob("ADR-*.md") if p.is_file()
+                    p for p in adr_dir.glob("ADR-*.md")
+                    if p.is_file() and _kroot_contained(kroot, p) is not None
                 )
             except OSError as exc:
                 logger.warning(
