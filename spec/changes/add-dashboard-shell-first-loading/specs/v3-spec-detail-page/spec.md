@@ -39,7 +39,7 @@ v3 新增路由 `/projects/:name/:spec`；SPEC 列表页中每行的 spec 名称
 
 ### Requirement: 详情页请求时序
 
-详情页挂载期 MUST NOT 发起 `GET /api/specs?project=`（下拉数据按 spec-detail-quick-switch 按需拉取）；`GET /api/alerts` MUST 在 `detail` 首次非空（经 REST 或 SSE 任一通道写入）之后才发起，MUST NOT 与 `getSpecDetail` 同窗并发；其余轻量伴随请求（playgroup/summary、config、spec-doc）可维持挂载期并发。MUST NOT 改用 `/api/alerts?project=` 分支。
+详情页挂载期 MUST NOT 发起 `GET /api/specs?project=`（下拉数据按 spec-detail-quick-switch 按需拉取）；`GET /api/alerts` MUST 在 `detail` 首次非空（经 REST 或 SSE 任一通道写入）之后才发起；正常 REST 先到时序下 MUST NOT 与 `getSpecDetail` 同窗并发——SSE `detail` 先落地的交错以 `detail` 写入时刻为准发射（此时在飞的 `getSpecDetail` 响应将被既有 `appliedSeq` 守卫丢弃，不视为违反本条）；其余轻量伴随请求（playgroup/summary、config、spec-doc）可维持挂载期并发。MUST NOT 改用 `/api/alerts?project=` 分支。
 
 #### Scenario: 挂载期无全量摘要请求
 
@@ -49,7 +49,7 @@ v3 新增路由 `/projects/:name/:spec`；SPEC 列表页中每行的 spec 名称
 #### Scenario: 告警请求晚于主体详情
 
 - **WHEN** 用户进入详情页，录制网络请求时序
-- **THEN** `GET /api/alerts` 的发起时刻晚于 `getSpecDetail` 响应完成时刻，且 URL 不带 `project=` 参数
+- **THEN** `GET /api/alerts` 的发起时刻晚于主体详情数据落地时刻（`detail` 首次非空——正常 REST 先到时序下即 `getSpecDetail` 响应完成之后；SSE 先到交错以 `detail` 写入时刻为准），且 URL 不带 `project=` 参数
 
 #### Scenario: SSE 先到同样触发告警拉取
 

@@ -11,7 +11,11 @@
   kind: modify
 - path: core/dashboard/static/src/pages/overview/index.tsx
   kind: modify
+- path: core/dashboard/static/src/pages/overview/components/IntroduceRow.tsx
+  kind: modify
 - path: core/dashboard/static/src/pages/activities/index.tsx
+  kind: modify
+- path: core/dashboard/static/src/pages/activities/components/ChainPanel.tsx
   kind: modify
 - path: core/dashboard/static/src/pages/command-center/ScreenStates.tsx
   kind: modify
@@ -70,8 +74,8 @@
 
 ## 4. 其它页面占位
 
-- [ ] 4.1 概览 `overview/index.tsx` `renderBody`：删除 `loading && !data` 整卡 Spin 分支；`data === null` 时 `IntroduceRow` 以 `totals=null` 渲染（数值「—」，MUST NOT 显示 0）+ `ProjectTable` loading 覆盖层；`data !== null` 始终渲染数据；首载失败原位 Alert + 重试
-- [ ] 4.2 运维 `activities/index.tsx`：两处 `loading && !data` 页签体 Spin 改为 `PageSkeleton` 列表骨架 / 时间线骨架；页签条、项目选择器、过滤控件首帧渲染；保留既有「首载失败渲染失败占位 + 重试」分支（`data === null` 判定）
+- [ ] 4.1 概览 `overview/index.tsx` `renderBody`：删除 `loading && !data` 整卡 Spin 分支；`data === null` 时 `IntroduceRow` 以 `totals=null` 渲染（数值「—」，MUST NOT 显示 0）+ `ProjectTable` loading 覆盖层；`data !== null` 始终渲染数据；首载失败原位 Alert + 重试。`IntroduceRow.tsx` 现状各数值 tile 为 `totals.spec_count ?? 0`（显 0 语义）且 `totals` prop 类型不可空（传 null 抛错），MUST 同步改造：类型放宽为可空、数值缺口显「—」不显 0
+- [ ] 4.2 运维 `activities/index.tsx`：两处页签体 Spin（`AlertPanel` 的 `loading && !alertsData` 门、`renderAutoPane` 的 `loading && !data` 门）改为 `PageSkeleton` 列表骨架 / 时间线骨架；页签条、项目选择器、过滤控件首帧渲染；`ChainPanel.tsx`（链路页签）现状 `<Spin spinning>` 包裹 + 遮罩下渲染「链在办（0）」计数标题与「暂无链在办」`Empty` 空态，API 挂起时 DOM 文本仍在、违反假空态红线，MUST 改为数据未到（chain 数据 `null`）时签体渲染骨架、空态与计数分支仅数据已到后渲染；保留既有「首载失败渲染失败占位 + 重试」分支（`data === null` 判定）
 - [ ] 4.3 指挥中心：`ScreenStates.tsx` 的 `ScreenLoading` 改为「屏幕框架 + 卡片骨架」，新增 `variant: 'org' | 'pipeline' | 'ledger'`（分区标题 / 列头照常，卡片位 `PageSkeleton`）；`OrgGrid.tsx:823`、`PipelineBoard.tsx:133`、`ExecutionLedger.tsx:308` 三处 `if (!data) return <ScreenLoading>` 传入对应 variant；KPI 条空值沿用「—」；`ScreenErrorPlaceholder` 不变
 - [ ] 4.4 配置 `UpdatePanel.tsx` 与 `SuggestedImprovementsPanel.tsx`：面板级 `if (loading && !data) return <Spin>` 改为面板卡内 `PageSkeleton` 预设；左菜单 / 分区框架 / `useGatedFormPanel` 按需门控保持
 - [ ] 4.5 核实配置页表单区在 config 到达前的可编辑性：若既有 `useGatedFormPanel` / `useSectionBackfill` 回填不能保证「用户已编辑字段不被覆盖」，则首载期（`data === null`）表单区 `disabled`；结论与处置记入实现说明
@@ -83,7 +87,7 @@
 
 ## 6. 回潮守卫
 
-- [ ] 6.1 新建 `tests/shellFirstLoadingGuard.test.mjs` 源码结构守卫：对 `src/pages/*/index.tsx` 与 `src/pages/projects/detail.tsx` 页面组件主体做正则，禁止 `if (loading…)` 块内直接 `return (` 一个不含 Skeleton/PageSkeleton 的 Spin；断言 `PageSkeleton.tsx` 与全部 `src/pages/**/*.tsx` 中新引入的 `<Skeleton` 不带 `active`；断言 `detail.tsx` 内 `getSpecs(` 调用不在 `useEffect` 体内；断言三处指挥中心 `ScreenLoading` 调用带 `variant`
+- [ ] 6.1 新建 `tests/shellFirstLoadingGuard.test.mjs` 源码结构守卫：对 `src/pages/*/index.tsx` 与 `src/pages/projects/detail.tsx` 页面组件主体做正则，禁止 `if (loading…)` 块内直接 `return (` 一个不含 Skeleton/PageSkeleton 的 Spin；断言 `PageSkeleton.tsx` 与全部 `src/pages/**/*.tsx` 中新引入的 `<Skeleton` 不带 `active`——帮助页 `src/pages/help/index.tsx` 三处存量 `<Skeleton active>`（1241/1258/1279 行，proposal Open Questions 已登记的存量偏离、本期零改动）以静态豁免清单排除，清单外新增 `active` 用点即守卫失败；断言 `detail.tsx` 内 `getSpecs(` 调用不在 `useEffect` 体内；断言三处指挥中心 `ScreenLoading` 调用带 `variant`
 - [ ] 6.2 既有守卫全绿：`pnpm test`（含 `intlIdsRegistered` 对新 intl 键的登记检查、`noHardcodedZh`）与仓库 Python 测试中与 dashboard 前端相关的既有直测无回归
 
 ## 7. 知识页与设计文档同步
@@ -94,6 +98,6 @@
 
 ## 8. 构建与自证
 
-- [ ] 8.1 `pnpm build` 成功；构建后以 headless Chromium（playwright）对 `dist` 伺服实例（`core/dashboard/static/dist` + 本机 dashboard 服务）做挂起式自证探针：路由拦截挂起全部 `/api/**`，依次进入 7 条路由，记录每页「标题栏 + 骨架可见」截图与 `ant-spin` 整页门缺席断言到 `.fenix/verify-evidence/add-dashboard-shell-first-loading/probe_results.json`；放行后记录详情页网络时序（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于 `getSpecDetail`、展开下拉后才出现 `/api/specs?project=`）；探针脚本落 `.history/`（不提交）
+- [ ] 8.1 `pnpm build` 成功；构建后以 headless Chromium（playwright）对 `dist` 伺服实例（`core/dashboard/static/dist` + 本机 dashboard 服务）做挂起式自证探针：路由拦截挂起全部 `/api/**`，依次进入 7 条路由，记录每页「标题栏 + 骨架可见」截图与 `ant-spin` 整页门缺席断言到 `.fenix/verify-evidence/add-dashboard-shell-first-loading/probe_results.json`；放行后记录详情页网络时序（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于主体详情数据落地（`detail` 首次非空，REST 或 SSE 任一通道；正常 REST 先到时序等价于晚于 `getSpecDetail` 响应完成）、展开下拉后才出现 `/api/specs?project=`）；探针脚本落 `.history/`（不提交）
 - [ ] 8.2 冷加载 JS 传输总量复核 ≤1.6MB gzip（骨架不引新依赖，antd Skeleton 已在产物内），数字记入实现说明
 - [ ] 8.3 实现说明（`.fenix-run-result.json` findings / 实现说明文件）记录：2.2 三个消费面核实结论、4.5 配置页表单可编辑性处置、M2 网络时序探针结果；frp 路径时序探测属外部隧道依赖，不在本任务内（由验证车道按需探测）

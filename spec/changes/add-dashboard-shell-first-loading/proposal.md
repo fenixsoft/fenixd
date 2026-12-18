@@ -24,7 +24,7 @@ dashboard 页面（尤其 SPEC 详情页）从点击到可见内容约 3s（frp 
 
 ## Impact
 
-- 前端 `core/dashboard/static/src/`：`app.tsx`（getInitialState / 布局层后台拉取）、新增 `components/PageSkeleton.tsx`、`pages/projects/detail.tsx`（门/下拉/告警时序）、`pages/overview/index.tsx`、`pages/activities/index.tsx`、`pages/command-center/{ScreenStates,OrgGrid,PipelineBoard}.tsx`、`pages/settings/components/{UpdatePanel,SuggestedImprovementsPanel}.tsx`、`hooks/useSpecsPrefetch.ts`、`locales/{zh-CN,en-US}.ts`（「无其他 SPEC」文案）。
+- 前端 `core/dashboard/static/src/`：`app.tsx`（getInitialState / 布局层后台拉取）、新增 `components/PageSkeleton.tsx`、`pages/projects/detail.tsx`（门/下拉/告警时序）、`pages/overview/index.tsx`、`pages/overview/components/IntroduceRow.tsx`（数值 tile 缺口显「—」改造）、`pages/activities/index.tsx`、`pages/activities/components/ChainPanel.tsx`（链路页签占位改造）、`pages/command-center/{ScreenStates,OrgGrid,PipelineBoard,ExecutionLedger}.tsx`、`pages/settings/components/{UpdatePanel,SuggestedImprovementsPanel}.tsx`、`hooks/useSpecsPrefetch.ts`、`locales/{zh-CN,en-US}.ts`（「无其他 SPEC」文案）。
 - 测试：`core/dashboard/static/tests/` 新增源码结构守卫直测；验证 web 场景新增挂起式行为场景；既有预取场景更新。
 - 知识页：`dashboard-frontend-load-budget.md`、`spec-detail-quick-switch.md`、`spec-detail-page.md` 契约同步；`_domain.md` 登记新能力页；新增 `dashboard-shell-first-loading.md`。
 - 服务端：零改动。SSE 协议：零改动。构建产物体积：骨架用 antd 既有组件，不引新依赖，冷加载 ≤1.6MB gzip 预算不变。

@@ -50,8 +50,8 @@ dashboard 是 umi 4 / React 18 / antd 的 SPA（`core/dashboard/static/`），�
 
 *逐页*：
 - 详情 `detail.tsx`：删 `if (loading) return <Spin>`；`detail === null` 时标题栏照常（name/spec 来自路由）、顶部卡栈每卡槽静态骨架、页签条渲染（计数徽标缺省不显示）、当前页签体骨架；错误分支改 `error && detail === null` 原位 Alert。**卡片槽级**包裹（`detail ? <Card/> : <Skeleton/>`），子组件契约保持接收非空 `detail`，MUST NOT 把 `SpecDetail | null` 下沉到十几个子组件逐处判空。SPEC 切换（同实例不重挂载）时 `detail`/`error` 复位 `null`（骨架重现），`ModeTag` 随槽隐藏。
-- 概览：`renderBody` 首分支改为 `IntroduceRow` 以 `totals=null` 渲染（数值「—」）+ `ProjectTable` loading 覆盖层。
-- 运维：两处页签体改骨架（告警页签列表骨架、记录页签时间线骨架），页签条/选择器/过滤照常。
+- 概览：`renderBody` 首分支改为 `IntroduceRow` 以 `totals=null` 渲染（数值「—」）+ `ProjectTable` loading 覆盖层。`IntroduceRow.tsx` 现状各数值 tile 为 `totals.spec_count ?? 0` 语义（显 0）且 `totals` prop 类型不可空（传 null 抛错），MUST 同步改造：`totals` 类型放宽为可空、数值缺口显「—」不显 0。
+- 运维：告警/记录两处页签体 Spin 改骨架（告警页签 `AlertPanel` 的 `loading && !alertsData` 门、记录页签 `renderAutoPane` 的 `loading && !data` 门），页签条/选择器/过滤照常。链路页签 `ChainPanel` 不在两处 Spin 之列，但其既有形态为 `<Spin spinning>` 包裹 + 遮罩下照常渲染「链在办（0）」计数标题与 `Empty`「暂无链在办」空态——API 挂起时 DOM 文本仍在，违反假空态红线与守卫断言，MUST 一并改造：数据未到（chain 数据 `null`）时签体渲染骨架，空态/计数分支仅数据已到后渲染。
 - 指挥中心：`ScreenLoading` 改为「屏幕框架 + 卡片骨架」（org/pipeline/ledger 三变体：分区标题/列头照常，卡片位骨架），KPI 条沿用「—」。
 - 配置：`UpdatePanel`/`SuggestedImprovementsPanel` 面板内骨架；左菜单/分区框架已先行渲染（`useGatedFormPanel` 按需门控），保持。
 
@@ -64,7 +64,7 @@ dashboard 是 umi 4 / React 18 / antd 的 SPA（`core/dashboard/static/`），�
 
 ### D4 守卫
 
-- **行为级（承重）**：Playwright web 场景——路由拦截把 `/api/**` 全部挂起（不响应），从概览页导航到 7 条路由，断言：① 标题栏与至少一个骨架元素已出现；② 不存在「内容区唯一子节点为 Spin」形态；③ 页面文本不含假空态文案；④ 无可用数据依赖按钮。详情页覆盖两条进入路径（列表行点击、域外直达）。再放行 API，断言数据填充。网络时序断言（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于 `getSpecDetail` 响应、展开下拉后才出现 `/api/specs?project=`）为确定性硬门。挂起式断言不依赖机器快慢。
+- **行为级（承重）**：Playwright web 场景——路由拦截把 `/api/**` 全部挂起（不响应），从概览页导航到 7 条路由，断言：① 标题栏与至少一个骨架元素已出现；② 不存在「内容区唯一子节点为 Spin」形态；③ 页面文本不含假空态文案；④ 无可用数据依赖按钮。详情页覆盖两条进入路径（列表行点击、域外直达）。再放行 API，断言数据填充。网络时序断言（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于主体详情数据落地（`detail` 首次非空，REST 或 SSE 任一通道写入；正常 REST 先到时序下等价于晚于 `getSpecDetail` 响应完成）、展开下拉后才出现 `/api/specs?project=`）为确定性硬门。挂起式断言不依赖机器快慢。
 - **源码结构级（辅助）**：`static/tests/` 直测对 `src/pages/*/index.tsx` 与 `detail.tsx` 页面组件主体做正则，禁止 `if (loading…) {` 块内直接 `return (` 一个不含骨架的 Spin（best-effort；行为级为准）。
 
 ### D5 SSE 语义显式不变
