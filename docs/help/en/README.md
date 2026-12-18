@@ -4,9 +4,6 @@
 
 This page is the entry point of the help center: first pick a route by the kind of task in front of you, then open a specific document from the reading paths or the full table of contents. This documentation set is written for people who develop with the Fenix framework and does not assume you know anything about its internals. Whether you are submitting a requirement, checking progress, approving a push, or troubleshooting, you only need to know which document to read and what to do, and the entries below cover each case. The examples throughout this documentation set use a fictional application called Team Bookmark Wall: members submit links, titles, and tags on an intranet page, the list filters by tag, and duplicate links are rejected.
 
-![The real page of the Team Bookmark Wall sample app: submission form, tag filter, and bookmark list (English UI)](../images/01-app-wall.png)
-
-
 ## Choosing a route
 
 | What you have | Where to go |
@@ -19,8 +16,6 @@ This page is the entry point of the help center: first pick a route by the kind 
 | An existing codebase | Onboard the project with `/fenix-setup` first (prepare `verify.yaml`, the project conventions, and the knowledge index), then create the first SPEC; see [Scenario: onboard an existing codebase](scenarios/33-onboard-an-existing-codebase.md). |
 | A SPEC that is stuck, or a running SPEC you want to change | Run `/fenix-process <spec-name>` first to see progress and the blocking point; to pause, change the plan, or resume, follow the freeze, unfreeze, and resume instructions in [Lifecycle and state machine](getting-started/03-lifecycle.md), and match symptoms against [Troubleshooting](runbooks/12-faq.md). |
 | You want to know what it costs | See the cost magnitudes and three-tier budget alerts in [Cost and budgets](guides/26-cost-and-budgets.md); to adjust budget keys, look them up in [Configuration reference](reference/09-config.md). |
-
-![The project ledger rows on the Dashboard overview page, filtered to the Bookmark Wall project (English UI)](../images/01-overview.png)
 
 When in doubt, compare against [Walk through three routes](scenarios/34-walk-through-three-routes.md) to see the actual time and artifacts of a fast-track small change, a full-mode SPEC, and the first SPEC on an existing project.
 
