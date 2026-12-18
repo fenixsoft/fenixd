@@ -20,4 +20,4 @@
 
 ## 溯源
 
-- 2026-11-27 evo-test-infra-gitignore-convergence（spec/changes/evo-test-infra-gitignore-convergence/） — 新建本能力：整目录忽略收敛为窄规则两类、9 月 4 次误剥离的 10 个测试文件重新入库、never-tracked 回归脚本逐个表态入库或 attic 留档（动因：stash_guard 对「tracked 且被忽略」一律剥出索引，同指纹 5 次剥离全部命中合法测试基建约 3300 行、剥真草稿 0 次；fresh worktree 回归面自 9 月静默塌缩——磁盘 21 个回归脚本仅 4 个 tracked，并迫使 3 份在途 SPEC 写绕行条款）
+- 2026-11-27 evo-test-infra-gitignore-convergence（spec/archive/2026-12-18-evo-test-infra-gitignore-convergence/） — 新建本能力：整目录忽略收敛为窄规则两类、9 月 4 次误剥离的 10 个测试文件重新入库、never-tracked 回归脚本逐个表态入库或 attic 留档（动因：stash_guard 对「tracked 且被忽略」一律剥出索引，同指纹 5 次剥离全部命中合法测试基建约 3300 行、剥真草稿 0 次；fresh worktree 回归面自 9 月静默塌缩——磁盘 21 个回归脚本仅 4 个 tracked，并迫使 3 份在途 SPEC 写绕行条款）
