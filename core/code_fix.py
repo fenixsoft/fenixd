@@ -6826,7 +6826,18 @@ class CodeFixOrchestrator:
         except Exception as e:  # noqa: BLE001 — 观测失败不阻断链收尾
             self._log("warning", f"code-fix chain rollup 汇总失败: {e}")
             return None
-        if not snap["run_ids"] and not (snap["resolved"] or snap["ignored"]):
+        if (
+            not snap["run_ids"]
+            and not (snap["resolved"] or snap["ignored"])
+            and not (
+                snap["hygiene_comment_lines_added"]
+                or snap["hygiene_item_id_annotation_lines"]
+                or snap["hygiene_oversize_items"]
+            )
+        ):
+            # 「有累积」判据含写入卫生三键（narrow-review-fix-loop）：纯卫生
+            # 累积（无核销、run 清单空——测试替身形态）同样出账清账，否则
+            # 链终局清零字段永不落地。
             return None
         snap["trigger"] = trigger
         snap["finished_at"] = _now_iso()

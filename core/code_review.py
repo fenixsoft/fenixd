@@ -906,13 +906,13 @@ def finding_admitted(finding, policy: str = LEDGER_ADMISSION_DEFAULT) -> bool:
 
     ``policy`` 为 ``all`` 时恒准入（逐字节旧行为）；其余取值（含缺省
     ``defect``）按有限缺陷集判别。非 dict 输入按不准入处理（与 upsert
-    既有「非 dict 发现跳过」口径一致）。本函数不读台账、不写台账，供
-    ``upsert_findings`` 与测试直调。
+    既有「非 dict 发现跳过」口径一致，两档同样生效）。本函数不读台账、
+    不写台账，供 ``upsert_findings`` 与测试直调。
     """
-    if policy == "all":
-        return True
     if not isinstance(finding, dict):
         return False
+    if policy == "all":
+        return True
     category = _normalize_admission_category(finding.get("category"))
     if category.startswith("regression-"):
         return True
