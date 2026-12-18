@@ -260,6 +260,9 @@ const zhCN = {
   // ── 帮助中心体验项（expand-help-docs-coverage-ux 3.6：搜索/TOC/上下篇；
   //    revise-help-page-layout 2.3 移除反馈条，help.index.feedback* 词条同步清理，
   //    后端 POST /api/help/feedback 端点保留）──
+  // 图注前缀（2026-12-17 用户指令「图注统一以“图-XXXX”开头」；打回修复轮 R2
+  // 自硬编码模板字面量迁入 intl 目录，noHardcodedZh 红线）
+  'help.index.figureCaption': "图-{num} {text}",
   'help.index.searchPlaceholder': "搜索帮助文档",
   'help.index.searchIndexBuilding': "搜索索引构建中…",
   'help.index.searchEmpty': "未找到相关内容",
@@ -357,6 +360,7 @@ const zhCN = {
   'ops.alerts.collapseResolved': '收起已解决',
   'ops.alerts.markFailed': '标记失败：{err}',
   'ops.alerts.markHandled': '标记已处理',
+  'ops.alerts.loadFailed': '告警数据加载失败',
   'ops.alerts.markHandledDone': '已标记处理',
   'ops.alerts.noUnhandled': '暂无未处理告警。',
   'ops.alerts.noUnhandledEmpty': '暂无未处理告警',

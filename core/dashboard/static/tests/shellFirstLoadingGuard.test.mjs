@@ -101,7 +101,9 @@ test('Guard：页面组件主体无「if(loading) 直接 return Spin」整页门
 
 const SKELETON_SCAN_ROOTS = ['src/pages', 'src/components/PageSkeleton.tsx'];
 const SKELETON_ACTIVE_EXEMPT = {
-  'src/pages/help/index.tsx': [1241, 1258, 1279],
+  // 行号随打回修复轮 R2 图注 intl 化（buildHelpComponents 增 formatMessage 形参、
+  // figureCaption 改 intl 接线）整体下移 6 行：1241/1258/1279 → 1247/1264/1285
+  'src/pages/help/index.tsx': [1247, 1264, 1285],
 };
 
 function* walkFiles(dir, ext) {

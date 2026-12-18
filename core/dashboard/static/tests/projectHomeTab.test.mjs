@@ -407,9 +407,12 @@ test('prismLanguageFor：特定文件名优先、扩展名映射、无映射 nul
   assert.equal(prismLanguageFor('unknown.xyz'), null);
 });
 
-test('语言映射一致性：EXT/NAME 映射值 ⊆ ProjectCodeBlock 注册集 ⊆ 实际模块文件', () => {
+test('语言映射一致性：EXT/NAME 映射值 ⊆ prismLight 注册集 ⊆ 实际模块文件', () => {
   const shared = read('pages/projects/components/projectHomeShared.ts');
-  const codeBlock = read('pages/projects/components/ProjectCodeBlock.tsx');
+  // 注册集 2026-12-16 抽至 prismLight 共享层（原内联 ProjectCodeBlock.tsx，
+  // ProjectCodeBlock 经 CodeHighlighter 消费同一单例）——扫描目标随迁
+  // （dashboard-shell-first-loading 打回修复轮 R2：守卫正则 stale 属测试缺陷）
+  const codeBlock = read('components/prismLight.ts');
   // 注册集（REGISTERED 数组 ['name', xxx] 形态）
   const registered = [...codeBlock.matchAll(/\['([a-z]+)',\s*\w+\]/g)].map((m) => m[1]);
   assert.ok(registered.length >= 30, `显式注册语言集在位（当前 ${registered.length} 个）`);
@@ -482,15 +485,19 @@ test('图片直显：raw 通道 <img>（不经 content 通道）', () => {
 });
 
 test('代码高亮块：PrismLight + 行号 + oneLight（react-syntax-highlighter）', () => {
-  const src = read('pages/projects/components/ProjectCodeBlock.tsx');
-  assert.ok(src.includes('PrismLight as SyntaxHighlighter'), '轻量构建非全量 Prism');
-  assert.ok(src.includes('SyntaxHighlighter.registerLanguage('), '显式注册语言集');
-  assert.ok(src.includes('showLineNumbers'), '行号显示在位');
-  assert.ok(src.includes("import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism'"),
+  // 构建选型断言随注册表迁移扫 prismLight 共享层（修复轮 R2 同上）；
+  // 行号与语言映射为 ProjectCodeBlock 消费面自有形态，仍扫原文件
+  const prism = read('components/prismLight.ts');
+  assert.ok(prism.includes('PrismLight as SyntaxHighlighter'), '轻量构建非全量 Prism');
+  assert.ok(prism.includes('SyntaxHighlighter.registerLanguage('), '显式注册语言集');
+  assert.ok(prism.includes("import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism'"),
     'oneLight 与 claude-msg 视觉基线同源、oneDark 深档配色');
   // 语法配色随档切换（code-review item b1f39cb89826：深档浅色语法字落深底可读性缺陷）
-  assert.ok(src.includes("scheme === 'dark' ? oneDark : oneLight"), '语法配色随 useThemeScheme 判档切换');
+  assert.ok(prism.includes("scheme === 'dark' ? oneDark : oneLight"), '语法配色随档位判档切换');
+  const src = read('pages/projects/components/ProjectCodeBlock.tsx');
+  assert.ok(src.includes('showLineNumbers'), '行号显示在位');
   assert.ok(src.includes('prismLanguageFor(path)'), '语言取自共享映射');
+  assert.ok(src.includes("from '@/components/prismLight'"), '高亮器与注册集经 prismLight 单源消费');
 });
 
 test('纯文本兜底：非代码/非图片/非 markdown 才走 pre（原形态保留）', () => {
