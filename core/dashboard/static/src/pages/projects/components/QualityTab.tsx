@@ -1559,6 +1559,23 @@ export default function QualityTab({ project, active }: QualityTabProps) {
         </Typography.Text>
       ) : null}
 
+      {/* 上轮入账统计（narrow-review-fix-loop）：最近一轮审查落账的入账 /
+          相似合并 / 准入丢弃计数（read_progress.ingest_stats 透出）。有数据
+          才渲染；准入丢弃持续偏高即审查器上报口径漂移的信号。 */}
+      {progress?.ingest_stats ? (
+        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+          {intl.formatMessage(
+            { id: 'projects.quality.ingestStats' },
+            {
+              inserted: progress.ingest_stats.inserted,
+              merged: progress.ingest_stats.merged_similar,
+              skipped: progress.ingest_stats.skipped_admission,
+              policy: progress.ingest_stats.policy,
+            },
+          )}
+        </Typography.Text>
+      ) : null}
+
       {/* 审查进度读取失败错误条（code-review item c936bdeb1a76）：轮询止损后
           的常驻提示与手动重试入口——running 旧帧仍按「审查进行中」渲染但进度
           已停更，提示条是 toast 之外唯一的失败痕迹与恢复指引。仅标注「进度读取

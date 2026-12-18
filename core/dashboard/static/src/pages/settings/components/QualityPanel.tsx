@@ -66,6 +66,8 @@ const REPO_REVIEW_DEFAULT_CONCURRENCY = 2;
 // 固化进配置（漂移后果比纯展示更重）。
 const QUALITY_DEFAULTS = {
   scope: 'window',
+  // narrow-review-fix-loop：台账准入缺省（与后端 get_code_review_config 同源）
+  ledgerAdmission: 'defect',
   stallAlertMinutes: 15,
   fixBatchSize: 20,
   mode: 'gate',
@@ -185,6 +187,10 @@ const buildFormValues = (config: ConfigData) => {
     // add-code-review-scope-config：审查范围（admin.code_review.scope），
     // 配置缺失回显 window（后端 get_code_review_config 缺省同源）
     code_review_scope: config.code_review?.scope ?? QUALITY_DEFAULTS.scope,
+    // narrow-review-fix-loop：台账准入（admin.code_review.ledger_admission），
+    // 配置缺失回显 defect（后端 get_code_review_config 缺省同源）
+    code_review_ledger_admission:
+      config.code_review?.ledger_admission ?? QUALITY_DEFAULTS.ledgerAdmission,
     // add-code-review-sharded-out 3.3：停滞告警阈值（admin.code_review.
     // stall_alert_minutes），配置缺失回显 15（后端 get_code_review_config
     // 缺省同源）
@@ -287,6 +293,9 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
       code_review: {
         enabled: values.code_review_enabled === true,
         scope: values.code_review_scope,
+        // narrow-review-fix-loop：台账准入两档（表单回填后恒有值，枚举由
+        // Select 选项约束，后端 write_config 权威兜底词表）
+        ledger_admission: values.code_review_ledger_admission,
         // add-code-review-sharded-out 3.3：停滞告警阈值（表单回填后恒有值，
         // 正整数由表单校验把关，后端 write_config 权威兜底）
         stall_alert_minutes: values.code_review_stall_alert_minutes,
@@ -822,6 +831,31 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
           </div>
           <Text type="secondary">
             {t('settings.quality.crEnabled.desc')}
+          </Text>
+
+          {/* narrow-review-fix-loop：台账准入下拉（admin.code_review.
+              ledger_admission）。置于「周期性代码审查」开关下方；两档语义与
+              修复节奏门限（severity_batch_gate_enabled）的分工见文案。 */}
+          <Form.Item
+            name="code_review_ledger_admission"
+            label={
+              <>
+                {t('settings.quality.ledgerAdmission.label')}
+                <span className="label-note">（admin.code_review.ledger_admission）</span>
+              </>
+            }
+            style={{ marginTop: 24 }}
+          >
+            <Select
+              data-testid="code-review-ledger-admission"
+              options={[
+                { value: 'defect', label: t('settings.quality.ledgerAdmission.defect') },
+                { value: 'all', label: t('settings.quality.ledgerAdmission.all') },
+              ]}
+            />
+          </Form.Item>
+          <Text type="secondary">
+            {t('settings.quality.ledgerAdmission.desc')}
           </Text>
 
           {/* add-code-review-run-at 4.2：触发时点（admin.code_review.run_at，

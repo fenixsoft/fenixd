@@ -878,6 +878,153 @@ def severity_gate_config(project_root) -> Optional[dict]:
     return severity_gate_from_config_segment(seg)
 
 
+# ── 台账准入门（narrow-review-fix-loop）──────────────────────────────
+#
+# 审查发现进入 items.jsonl 前的准入判别：台账只装有限缺陷集（major+，
+# 或 correctness/security 的 minor），其余（info、其他类别的 minor、未知
+# 档位）在 upsert_findings 入口直接丢弃只计数。regression- 前缀条目豁免
+# （回归来源保持既有当日重修语义，与 severity 门限的豁免口径同源）。
+# 配置两档：``defect``（缺省，准入谓词生效）| ``all``（兼容旧口径，恒
+# 准入，作回滚通道）。准入与 severity 门限正交：本门管「什么进台账」，
+# 门限管「进台账的什么当天修」。
+
+LEDGER_ADMISSION_VALUES = ("defect", "all")
+LEDGER_ADMISSION_DEFAULT = "defect"
+
+# defect 档下 minor 准入的类别集合（归一化后精确匹配）。单点扩表位：
+# 日后需要时在此追加（design D2，不做类别白名单可配）。
+_ADMITTED_MINOR_CATEGORIES = ("correctness", "security")
+
+
+def _normalize_admission_category(value) -> str:
+    """准入判别的 category 归一：去首尾空白、小写（与 minor 准入口径一致）。"""
+    return str(value or "").strip().lower()
+
+
+def finding_admitted(finding, policy: str = LEDGER_ADMISSION_DEFAULT) -> bool:
+    """台账准入谓词（纯函数）：发现是否允许进入 items.jsonl。
+
+    ``policy`` 为 ``all`` 时恒准入（逐字节旧行为）；其余取值（含缺省
+    ``defect``）按有限缺陷集判别。非 dict 输入按不准入处理（与 upsert
+    既有「非 dict 发现跳过」口径一致）。本函数不读台账、不写台账，供
+    ``upsert_findings`` 与测试直调。
+    """
+    if policy == "all":
+        return True
+    if not isinstance(finding, dict):
+        return False
+    category = _normalize_admission_category(finding.get("category"))
+    if category.startswith("regression-"):
+        return True
+    severity = normalize_severity(finding.get("severity"))
+    if severity in ("critical", "major"):
+        return True
+    if severity == "minor" and category in _ADMITTED_MINOR_CATEGORIES:
+        return True
+    return False
+
+
+def ledger_admission_config(project_root) -> str:
+    """解析台账准入档位生效值（模块级调用方路径，磁盘配置 fail-open）。
+
+    沿 ``severity_gate_config`` 同款范式：配置层任何异常回退缺省
+    ``defect``，不中断评审与修复主链。词表外取值（读取器已回退缺省，
+    此处对测试替身段兜底同口径）同样回 ``defect``。
+    """
+    try:
+        from core.config import ConfigLoader
+
+        seg = ConfigLoader.get_code_review_config(
+            ConfigLoader.resolve_config(project_root)
+        )
+        value = (seg or {}).get("ledger_admission", LEDGER_ADMISSION_DEFAULT)
+    except Exception:  # noqa: BLE001 — 配置层任何异常回退缺省
+        value = LEDGER_ADMISSION_DEFAULT
+    return value if value in LEDGER_ADMISSION_VALUES else LEDGER_ADMISSION_DEFAULT
+
+
+# 相似去重（二级去重，narrow-review-fix-loop）：同一问题的措辞漂移合并
+# 到既有条目而非新增。候选为同 ``file`` 且 ``|line 差| ≤ 30`` 的既有条目
+# （每条发现最多比对 50 个最近邻候选）；归一化标题与候选 ``title`` 或其
+# ``alias_titles`` 任一的相似度（difflib.SequenceMatcher.ratio）达到
+# ``WRITEOFF_TITLE_SIMILARITY_THRESHOLD`` 即判同一问题。阈值/别名表上限
+# 单源本段常量。
+SIMILAR_DEDUP_LINE_WINDOW = 30
+SIMILAR_DEDUP_MAX_CANDIDATES = 50
+ALIAS_TITLES_LIMIT = 5
+
+# 相似命中后按既有更新分支刷新的展示字段（不含 title/category/file：
+# 三者是分组与指纹的构成/分组键，刷新会使条目存量 fingerprint 与
+# file|category|title 复算值脱钩，并丢「旧措辞锚」，链式漂移比对失效；
+# 与 resolve_snapshot 迁移的 _MIGRATE_DISPLAY_FIELDS 刻意差异点）。
+_SIMILAR_REFRESH_FIELDS = ("line", "severity", "description", "suggestion", "evidence")
+
+# 相似命中且既有条目为终态时的复发计数字段（open/in_spec 不计数）。
+_RECURRENCE_COUNTED_STATUSES = ("resolved", "ignored")
+
+
+def _ledger_line_int(value) -> int:
+    """相似去重候选用 line 容错归一：非数值/0/None 回 0（不参与比对）。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _append_alias_title(rec: dict, new_title: str) -> None:
+    """把相似命中的新措辞追加进条目 ``alias_titles``（去重、上限 5、超出丢最早）。
+
+    去重按归一化标题比对（与 title 及既有别名任一相同即不追加）；存储
+    原始措辞（比对侧统一 normalize_title，存储侧不预归一以保展示可读）。
+    """
+    norm_new = normalize_title(new_title)
+    if not norm_new:
+        return
+    if norm_new == normalize_title(str(rec.get("title") or "")):
+        return
+    aliases = [a for a in (rec.get("alias_titles") or []) if isinstance(a, str)]
+    if any(normalize_title(a) == norm_new for a in aliases):
+        return
+    aliases.append(str(new_title))
+    while len(aliases) > ALIAS_TITLES_LIMIT:
+        aliases.pop(0)
+    rec["alias_titles"] = aliases
+
+
+def _find_similar_candidate(
+    by_file: Dict[str, list], file_: str, title: str, line: int
+) -> Optional[dict]:
+    """二级去重匹配（纯读侧）：返回同文件邻域标题相似命中的既有条目或 None。
+
+    候选：同 ``file``、``|line 差| ≤ 30``、``line`` 有效（0/None 条目不
+    参与）的既有条目，按行距升序取前 ``SIMILAR_DEDUP_MAX_CANDIDATES`` 个；
+    归一化标题与候选 ``title`` / ``alias_titles`` 任一比对，首个达到
+    ``WRITEOFF_TITLE_SIMILARITY_THRESHOLD`` 者胜出。
+    """
+    norm_title = normalize_title(title)
+    if not norm_title or not line:
+        return None
+    scored: list = []
+    for cand in by_file.get(file_) or ():
+        cand_line = _ledger_line_int(cand.get("line"))
+        if not cand_line:
+            continue
+        dist = abs(cand_line - int(line))
+        if dist > SIMILAR_DEDUP_LINE_WINDOW:
+            continue
+        scored.append((dist, cand))
+    if not scored:
+        return None
+    scored.sort(key=lambda t: t[0])
+    for _dist, cand in scored[:SIMILAR_DEDUP_MAX_CANDIDATES]:
+        titles = [cand.get("title"), *(cand.get("alias_titles") or [])]
+        for t in titles:
+            sim = difflib.SequenceMatcher(None, norm_title, normalize_title(str(t or ""))).ratio()
+            if sim >= WRITEOFF_TITLE_SIMILARITY_THRESHOLD:
+                return cand
+    return None
+
+
 def _parse_gate_ts(value) -> Optional[float]:
     """挂起时间锚解析（epoch 秒）：ISO8601；解析失败回 None（窗口按未到）。
 
@@ -1129,13 +1276,22 @@ def upsert_findings(
     first_seen_at 外的全部展示字段（file / line / severity / category /
     title / description / suggestion / evidence / last_seen_at / review_id /
     review_kind / reviewed_at；spec_name 仅原值为空且本轮有关联时补写）；
-    不存在 → 插入新条目（status=open，first_seen_at == last_seen_at == now）。
-    指纹未命中但 item_id 复算命中缺 fingerprint 的存量条目时按更新分支同口径
-    刷新（WARNING 留痕），不以插入覆写其终态。
+    不存在 → 先做二级去重（同文件 ±30 行邻域归一化标题相似度命中既有条目
+    则按相似合并刷新，MUST NOT 改写 fingerprint/item_id/first_seen_at/
+    status/spec_name，新措辞追加进 alias_titles，终态命中计 recurrence_count
+    不重开），仍未命中 → 插入新条目（status=open，first_seen_at ==
+    last_seen_at == now）。指纹未命中但 item_id 复算命中缺 fingerprint 的
+    存量条目时按更新分支同口径刷新（WARNING 留痕），不以插入覆写其终态。
 
-    Returns: ``{"inserted": n, "updated": n}``；读降级拒写轮次追加
-    ``"degraded": True``——拒写与本轮零发现在 inserted/updated 上同为零值，
-    消费方凭该信号程序化区分（item d3d0203509b1）。
+    准入门（narrow-review-fix-loop）：每条发现在计算指纹之前先经
+    ``finding_admitted`` 判别，不准入即跳过（不插入、不更新、不参与相似
+    合并）并计入 ``skipped_admission``；``all`` 档恒准入。
+
+    Returns: ``{"inserted": n, "updated": n, "skipped_admission": n,
+    "merged_similar": n}``（``merged_similar`` 是 ``updated`` 的子集）；
+    读降级拒写轮次追加 ``"degraded": True``——拒写与本轮零发现在
+    inserted/updated 上同为零值，消费方凭该信号程序化区分（item
+    d3d0203509b1）。
     """
     spec_map = spec_map or {}
     now = _now_iso()
@@ -1143,6 +1299,8 @@ def upsert_findings(
     path = items_path(project_root)
     inserted = 0
     updated = 0
+    skipped_admission = 0
+    merged_similar = 0
     # mutator 是否真正执行（item d3d0203509b1）：degraded_note 拒写路径下
     # _mutate_items_unlocked 不进 mutator，以此区分「落账被拒」与「零发现」。
     mutator_ran = False
@@ -1152,17 +1310,31 @@ def upsert_findings(
     # 候选两层凭同一谓词判周批窗口；severity 刷到达门限档位时清标记
     # （升档晋级按当日批处置）。
     gate = severity_gate_config(project_root)
+    # 准入档位（narrow-review-fix-loop）：锁外解析，同 gate 口径。
+    admission_policy = ledger_admission_config(project_root)
 
     def _apply(current: Dict[str, dict]) -> bool:
-        nonlocal inserted, updated, mutator_ran
+        nonlocal inserted, updated, skipped_admission, merged_similar, mutator_ran
         mutator_ran = True
         by_fp: Dict[str, dict] = {}
+        # 相似去重的既有条目索引（按 file；含缺 fingerprint 的条目——
+        # 二级去重对它们同样生效）。line 无效（0/None）的条目入索引但
+        # 匹配时被行窗过滤跳过。
+        by_file: Dict[str, list] = {}
         for rec in current.values():
             fp = rec.get("fingerprint")
             if isinstance(fp, str):
                 by_fp[fp] = rec
+            f = str(rec.get("file") or "")
+            if f:
+                by_file.setdefault(f, []).append(rec)
         for finding in findings:
             if not isinstance(finding, dict):
+                continue
+            # 准入门（narrow-review-fix-loop）：在计算指纹之前判别，不准入
+            # 即跳过——不插入、不更新、不参与相似合并、不写 alias_titles。
+            if not finding_admitted(finding, admission_policy):
+                skipped_admission += 1
                 continue
             file_ = str(finding.get("file") or "")
             category = str(finding.get("category") or "")
@@ -1200,6 +1372,15 @@ def upsert_findings(
                         "status/spec_name/first_seen_at 保持不动",
                         review_id, rec.get("item_id"),
                     )
+            similar_hit = False
+            if rec is None:
+                # 二级去重（narrow-review-fix-loop）：精确指纹未命中时与同
+                # 文件 ±30 行邻域的既有条目做归一化标题相似度比对，命中即
+                # 按同一条目刷新而非新增。
+                rec = _find_similar_candidate(
+                    by_file, file_, title, _coerce_line(finding.get("line"))
+                )
+                similar_hit = rec is not None
             base = {
                 "file": file_,
                 "line": _coerce_line(finding.get("line")),
@@ -1228,9 +1409,34 @@ def upsert_findings(
                 apply_severity_gate_marker(rec, gate)
                 current[rec["item_id"]] = rec
                 by_fp[fp] = rec
+                by_file.setdefault(file_, []).append(rec)
                 inserted += 1
+            elif similar_hit:
+                # 相似合并（narrow-review-fix-loop）：按既有条目刷新而非新增。
+                # 刷新面限展示字段（line/severity/description/suggestion/
+                # evidence）+ review 元数据；fingerprint/item_id/first_seen_at/
+                # status/spec_name/title/category/file 保持存量（title/category
+                # 是指纹构成与分组键，刷新会使条目存量 fingerprint 脱钩并丢
+                # 「旧措辞锚」——链式漂移比对依赖它）。新措辞追加进
+                # alias_titles；终态命中计 recurrence_count 不重开。
+                for key in _SIMILAR_REFRESH_FIELDS:
+                    rec[key] = base[key]
+                rec["last_seen_at"] = now
+                rec["review_id"] = review_id
+                rec["review_kind"] = review_kind
+                rec["reviewed_at"] = now
+                _append_alias_title(rec, title)
+                if rec.get("status") in _RECURRENCE_COUNTED_STATUSES:
+                    try:
+                        prev_rc = int(rec.get("recurrence_count") or 0)
+                    except (TypeError, ValueError):
+                        prev_rc = 0
+                    rec["recurrence_count"] = prev_rc + 1
+                apply_severity_gate_marker(rec, gate)
+                merged_similar += 1
+                updated += 1
             else:
-                # 已存在：仅刷新可变字段，状态/归属/首见时间不动
+                # 已存在（精确指纹命中）：仅刷新可变字段，状态/归属/首见时间不动
                 rec.update(base)
                 rec["last_seen_at"] = now
                 rec["review_id"] = review_id
@@ -1249,7 +1455,18 @@ def upsert_findings(
     # 读降级拒写（code-review item 9a358bba128c）：台账完整性未知，拒绝本次
     # 全量替换保持台账原样——瞬时读故障窗口内的全量替换会把既有条目整体清掉
     _with_lock(path, lambda: _mutate_items_unlocked(path, _apply, degraded_note="本轮审查发现跳过落账"))
+    if skipped_admission:
+        # 准入丢弃留痕（narrow-review-fix-loop）：有丢弃才 warn 一条（含
+        # run_id、生效档位、条数），零丢弃不留痕——丢弃计数接近 0 才是
+        # 正常态，回升即说明审查器上报口径漂移（design D3 漂移信号）。
+        _logger.warning(
+            "code_review: run %s 台账准入（%s 档）丢弃 %d 条不准入发现"
+            "（info/评判类不入账）",
+            review_id, admission_policy, skipped_admission,
+        )
     result = {"inserted": inserted, "updated": updated}
+    result["skipped_admission"] = skipped_admission
+    result["merged_similar"] = merged_similar
     if not mutator_ran:
         # 读降级拒写（item d3d0203509b1）：追加显式信号，既有键不变以兼容
         # 现有调用方。
@@ -2012,6 +2229,8 @@ def read_progress(project_root) -> dict:
     - ``total`` = 派发时落盘的 manifest-<review_id>.json 长度；
     - ``current`` = 最后落盘来源（mtime 最晚者，主产物或分片）末行的
       ``file``（被审文件路径，非分片文件名）；
+    - ``ingest_stats`` = 最近一轮审查落账统计（narrow-review-fix-loop，
+      ``read_ingest_stats`` 原样透出；文件缺失/损坏为 ``None``，不抛）；
     - ``running`` 判定：取最新一个 run（按 review_id 内嵌 epoch 排序），
       仅当该 run 的 ``.fenix/runs/<review_id>.jsonl`` 末行非终态（无
       result/error/interrupted/cancelled 终态行）且产物 mtime 未超既有
@@ -2035,7 +2254,10 @@ def _read_progress_with_manifest(project_root) -> tuple:
     不进返回 dict（响应字段形状守卫不受影响）。
     """
     base = {"running": False, "review_id": None, "review_kind": None,
-            "total": 0, "done": 0, "current": None}
+            "total": 0, "done": 0, "current": None,
+            # 入账统计透出（narrow-review-fix-loop）：文件缺失/损坏为 None，
+            # 不抛（与其余进度字段容错口径一致）。
+            "ingest_stats": read_ingest_stats(project_root)}
     run_id = _latest_review_run(project_root)
     if run_id is None:
         return base, {}
@@ -2156,6 +2378,8 @@ def _read_progress_with_manifest(project_root) -> tuple:
         "total": total,
         "done": done,
         "current": current,
+        # 入账统计透出（narrow-review-fix-loop）：文件缺失/损坏为 None。
+        "ingest_stats": read_ingest_stats(project_root),
     }
     return progress, mdata
 
@@ -2304,6 +2528,89 @@ def save_code_review_state(project_root, date_str: str) -> None:
 def pending_writeoff_path(project_root) -> Path:
     """pending-writeoff 锚文件（error 收场抢救落账后、全仓核销解锁前的待办标记）。"""
     return code_review_dir(project_root) / "writeoff-pending.json"
+
+
+def ingest_stats_path(project_root) -> Path:
+    """入账统计文件（narrow-review-fix-loop：每轮审查落账后的覆盖写快照）。"""
+    return code_review_dir(project_root) / "ingest-stats.json"
+
+
+def write_ingest_stats(project_root, payload: dict) -> None:
+    """覆盖写入账统计（flock + 原子替换，与 pending-writeoff 锚同风格）。
+
+    写入点在 run_code_review 的落账段与各抢救落账段：结构
+    ``{run_id, at, policy, inserted, updated, merged_similar,
+    skipped_admission}``。覆盖写——只留最近一轮现场，读侧
+    ``read_progress.ingest_stats`` 透出。
+    """
+    path = ingest_stats_path(project_root)
+
+    def _do() -> None:
+        _atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=2))
+
+    _with_lock(path, _do)
+
+
+def read_ingest_stats(project_root):
+    """读入账统计；缺失/损坏/非 dict 返回 None（读侧 MUST NOT 抛）。"""
+    data = _read_json_file(ingest_stats_path(project_root))
+    return data if isinstance(data, dict) and data else None
+
+
+RECENT_TITLES_WINDOW_DAYS = 30
+RECENT_TITLES_PER_FILE_LIMIT = 20
+
+
+def recent_titles_path(project_root, run_id: str) -> Path:
+    """已报标题对照文件（派发时生成、run 收尾删除，提示词引用路径）。"""
+    return code_review_dir(project_root) / f"recent-titles-{run_id}.json"
+
+
+def build_recent_titles(project_root, now: Optional[datetime] = None) -> Dict[str, list]:
+    """从台账生成已报标题对照（``{file: [title…]}``，纯读侧）。
+
+    取 ``last_seen_at`` 在近 ``RECENT_TITLES_WINDOW_DAYS`` 天内、任意
+    ``status`` 的条目（含 ``alias_titles``），每文件最多
+    ``RECENT_TITLES_PER_FILE_LIMIT`` 条、按 ``last_seen_at`` 倒序。台账读
+    失败按空 dict（调用方降级为空对照文件，不阻断派发）。
+    """
+    if now is None:
+        now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=RECENT_TITLES_WINDOW_DAYS)
+    try:
+        items = read_items(project_root)
+    except Exception:  # noqa: BLE001 — 台账读失败按空对照（fail-open）
+        return {}
+    per_file: Dict[str, List[Tuple[float, str, list]]] = {}
+    for rec in items.values():
+        if not isinstance(rec, dict):
+            continue
+        file_ = str(rec.get("file") or "")
+        title = str(rec.get("title") or "")
+        if not file_ or not title:
+            continue
+        dt = parse_ts(str(rec.get("last_seen_at") or ""))
+        try:
+            ts = dt.timestamp() if dt is not None else 0.0
+        except (OverflowError, OSError, ValueError):
+            ts = 0.0
+        if dt is not None and dt < cutoff:
+            continue
+        titles = [title]
+        for alias in rec.get("alias_titles") or ():
+            if isinstance(alias, str) and alias:
+                titles.append(alias)
+        iid = str(rec.get("item_id") or "")
+        per_file.setdefault(file_, []).append((ts, iid, titles))
+    out: Dict[str, list] = {}
+    for file_, entries in per_file.items():
+        # 每文件上限按条目计（含别名条目整体入围），条目内标题与别名全量带入
+        entries.sort(key=lambda t: (-t[0], t[1]))
+        titles: List[str] = []
+        for _ts, _iid, entry_titles in entries[:RECENT_TITLES_PER_FILE_LIMIT]:
+            titles.extend(entry_titles)
+        out[file_] = titles
+    return out
 
 
 def write_pending_writeoff(project_root, payload: dict) -> None:

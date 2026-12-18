@@ -2342,6 +2342,9 @@ export interface CodeReviewConfig {
   max_files?: number;
   /** 审查范围（add-code-review-scope-config）：window（缺省）| full，非法值回退 window */
   scope?: 'window' | 'full';
+  /** 台账准入两档（narrow-review-fix-loop）：defect（缺省，只装有限缺陷集）
+   *  | all（兼容旧口径全量入账），非法值回退 defect */
+  ledger_admission?: string;
   /** 停滞告警阈值（分钟，正整数，缺省 15；add-code-review-sharded-out） */
   stall_alert_minutes?: number;
   /** 触发时点（add-code-review-run-at，HH:MM）：缺省回退 admin.self_review.run_at，
@@ -2863,6 +2866,19 @@ export interface CodeReviewItem {
   resolved_at?: string | null;
 }
 
+/** 最近一轮审查落账统计（narrow-review-fix-loop；read_progress.ingest_stats 透出，
+ *  文件缺失/损坏时后端回 null） */
+export interface CodeReviewIngestStats {
+  run_id: string;
+  at: string;
+  /** 准入档位：defect | all */
+  policy: string;
+  inserted: number;
+  updated: number;
+  merged_similar: number;
+  skipped_admission: number;
+}
+
 export interface CodeReviewProgress {
   running: boolean;
   review_id: string | null;
@@ -2870,6 +2886,8 @@ export interface CodeReviewProgress {
   total: number;
   done: number;
   current: string | null;
+  /** 最近一轮审查落账统计（narrow-review-fix-loop）；无数据/损坏为 null */
+  ingest_stats?: CodeReviewIngestStats | null;
 }
 
 /** add-code-review-agent-and-quality-tab：读取问题台账（默认仅 open，可逗号选状态）。

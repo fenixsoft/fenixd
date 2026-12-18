@@ -11663,6 +11663,7 @@ class AgentRunner:
         model: str | None = None,
         latency: dict | None = None,
         toolface: dict | None = None,
+        admission: dict | None = None,
     ) -> None:
         """写一条 run 收尾结构化指标（成功/失败/取消/中断等终态各一条）。
 
@@ -11695,6 +11696,11 @@ class AgentRunner:
         MUST NOT 因此击穿整条指标落盘（此前 ``self._normalize_run_id`` 裸访问
         在替身上 AttributeError → except 分支吞成一条 warning，metric 行整体
         丢失）。
+
+        ``admission``（narrow-review-fix-loop）：可选台账准入留痕（
+        ``{"admission_skipped": n}``）——行携带 ``admission_skipped`` 键；
+        不传时行不带该字段（与 ``toolface`` 双端参数先例同款向后兼容，
+        零丢弃轮次以缺键表达）。
         """
         usage = usage_info or {}
         latency = latency or {}
@@ -11801,6 +11807,17 @@ class AgentRunner:
             metric_ctx["toolface_tools"] = (
                 list(tf.get("tools") or []) if tf else None)
             metric_ctx["toolface_missing"] = _tf_missing
+            # 台账准入留痕（narrow-review-fix-loop）：条件落键（不传时行不带
+            # 该字段，与 latency 零样本回退的恒落键不同——丢弃计数只在有
+            # 丢弃轮次有信息量，恒落 0 会让「漂移回升」信号淹没在基线里）。
+            if isinstance(admission, dict):
+                _adm = admission.get("admission_skipped")
+                if _adm is None:
+                    _adm = admission.get("skipped_admission")
+                try:
+                    metric_ctx["admission_skipped"] = int(_adm or 0)
+                except (TypeError, ValueError):
+                    metric_ctx["admission_skipped"] = 0
             logger.info(
                 "agent_runner",
                 f"run metrics: {agent_type} {terminal} '{spec_name}'",

@@ -501,6 +501,14 @@ admin:
   #   #   非法值（含缺失/非字符串）一律回退 window，巡检不因脏配置中断；
   #   #   full 档同样受上方 max_files 上限约束（超限截断）。
   #   scope: window
+  #   # 台账准入两档（narrow-review-fix-loop，缺省 defect）：审查发现进入
+  #   # items.jsonl 台账前的准入门。defect = 只装有限缺陷集（critical/major，
+  #   # 或 correctness/security 的 minor；regression- 回归来源豁免），info 与
+  #   # 其他类别的 minor 在入账入口直接丢弃、只记计数；all = 全量入账
+  #   # （兼容旧口径，作回滚通道）。非法值回退 defect 并告警。与下方
+  #   # severity_batch_gate_enabled 的分工：本键管「什么进台账」，门限管
+  #   # 「进台账的什么当天修」，互不联动。
+  #   ledger_admission: defect
   #   # 事中零进度停滞告警阈值（分钟，正整数，缺省 15；add-code-review-sharded-out）：
   #   # run 处于 running 且主产物与分片聚合 done==0 持续超过本阈值时，经 AdminStore
   #   # 落一条人工告警（含 run_id / 已运行分钟 / 聚合 done=0 事实与「疑似子代理等待

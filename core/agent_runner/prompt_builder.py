@@ -2625,6 +2625,9 @@ class PromptBuilder:
         - {repo_concurrency}: 全仓审查并发（verify.repo_code_review_concurrency，
           缺省 2）——子代理并行扇出上限（波内并行）与 ``ocr scan --concurrency``
           双通道共用同键（add-code-review-concurrency-and-429-resilience）
+        - {recent_titles_path}: 已报标题对照文件（narrow-review-fix-loop，
+          recent-titles-<run_id>.json）——上报前按文件查已报标题，指向同一
+          问题的（换措辞亦算）不报
         """
         template = self._load_agent_template("code-review")
         # 条目防御（code-review item 6bd00329828c）：与 conflict_paths（item
@@ -2680,6 +2683,16 @@ class PromptBuilder:
         out_path = detail.get("out_path")
         if not out_path:
             out_path = self._pm.project_root / ".fenix" / "code-review" / f"out-{token}.jsonl"
+        # 已报标题对照路径（narrow-review-fix-loop）：run_code_review 派发前
+        # 生成 recent-titles-<run_id>.json 并随 detail 传入；缺失时回退本 run
+        # 的缺省路径（与 out_path 缺省表达式同形态），占位符恒被填充、模板
+        # 不残留未渲染占位符。
+        recent_titles_path = detail.get("recent_titles_path")
+        if not recent_titles_path:
+            recent_titles_path = (
+                self._pm.project_root / ".fenix" / "code-review"
+                / f"recent-titles-{token}.json"
+            )
         # 单趟填充（code-review item 7975ab14dbe7 同款语义）：manifest 文件清单
         # 来自仓库实际路径，可能本身含占位符字面量，逐键 str.replace 会被后续键
         # 二次替换污染。
@@ -2693,6 +2706,7 @@ class PromptBuilder:
             "{review_window}": str(window),
             "{repo_concurrency}": str(repo_concurrency),
             "{out_path}": str(out_path),
+            "{recent_titles_path}": str(recent_titles_path),
         }
         # 填充 + 残留占位符扫描告警走共用收尾（code-review item ebd39ad068f3）；
         # 日志参数用 token（本函数无 run_id 名，误引用曾致 NameError 使派发失败）。

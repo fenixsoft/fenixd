@@ -4137,6 +4137,12 @@ class ConfigLoader:
         - stall_alert_minutes: 15（add-code-review-sharded-out：事中零进度
           停滞告警阈值，分钟；消费方 core.code_review.check_progress_stall。
           非法值（非正整数/类型错误/bool）回退缺省；整值浮点按整数接受）
+        - ledger_admission: "defect"（narrow-review-fix-loop：审查台账准入
+          两档。defect（缺省）＝只装有限缺陷集（major+，或
+          correctness/security 的 minor，regression- 豁免）；all＝兼容旧
+          口径全量入账（回滚通道）。非字符串或词表外取值回退 defect 并
+          沿 _warn_reader_once 告警通道留痕（口径同 scope 键），不阻断
+          评审与修复主链）
         - run_at: 回退 admin.self_review.run_at（add-code-review-run-at D1：
           周期审查触发时点独立键，本地时间 HH:MM）。cr 段存在且恰能被
           _HHMM_RE（与 _validated_run_at / _parse_run_at 同一格式口径）解析
@@ -4238,6 +4244,22 @@ class ConfigLoader:
                     cr_run_at,
                 )
             cr_run_at = cls.get_self_review_config(config)["run_at"]
+        # 台账准入两档（narrow-review-fix-loop）：恰为词表值才生效，其余
+        # （键缺失/非字符串/词表外字面量）回退 defect——缺省即新口径的缺省
+        # 档；显式提供的非法脏值先经 _warn_reader_once 留痕再回退（与同段
+        # scope 的「回退必告警」口径一致；进程级去重只作用于日志、回退
+        # defect 行为不变）。键缺失与合法字面量均静默。
+        ledger_admission = cr.get("ledger_admission", "defect")
+        if ledger_admission not in ("defect", "all"):
+            cls._warn_reader_once(
+                "admin.code_review.ledger_admission",
+                ledger_admission,
+                _logger.warning,
+                'admin.code_review.ledger_admission 非法值 %r（合法字面量 '
+                '"defect" | "all"），回退缺省 defect',
+                ledger_admission,
+            )
+            ledger_admission = "defect"
         return {
             "enabled": enabled,
             "max_files": int(max_files),
@@ -4245,6 +4267,7 @@ class ConfigLoader:
             "stall_alert_minutes": int(stall_alert_minutes),
             "manual_full_open_warn": int(manual_full_open_warn),
             "run_at": cr_run_at,
+            "ledger_admission": ledger_admission,
         }
 
     @classmethod
