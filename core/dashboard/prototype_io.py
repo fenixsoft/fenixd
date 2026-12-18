@@ -236,8 +236,13 @@ def append_feedback(proto_dir: Path, annotation: dict) -> tuple[Path, str | None
             payload: dict | list = doc
         else:
             payload = entries  # 裸 list 形态按现有逻辑回写数组
-        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        if len(text.encode("utf-8")) > MAX_FEEDBACK_FILE_BYTES:
+        try:
+            text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            encoded_size = len(text.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise FeedbackWriteRejected(
+                400, "批注包含无法编码为 UTF-8 的字符（孤立代理对），拒绝写入") from exc
+        if encoded_size > MAX_FEEDBACK_FILE_BYTES:
             # 文件无界增长会占满磁盘：超总量上限拒绝写入，提示归档
             raise FeedbackWriteRejected(
                 507, f"feedback.json 超过 {MAX_FEEDBACK_FILE_BYTES}B 总量上限，"
