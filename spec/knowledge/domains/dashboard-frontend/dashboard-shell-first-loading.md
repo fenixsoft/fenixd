@@ -1,4 +1,4 @@
-<!-- knowledge: capability=dashboard-shell-first-loading rev=1 sources=spec/changes/add-dashboard-shell-first-loading,docs/superpowers/specs/2026-12-18-dashboard-shell-first-loading-design.md -->
+<!-- knowledge: capability=dashboard-shell-first-loading rev=1 sources=spec/changes/add-dashboard-shell-first-loading -->
 
 # dashboard 全站「壳先出、数据后填」加载模型
 
