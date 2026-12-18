@@ -720,10 +720,17 @@ export default function OrgGrid({
     data: specRuns,
     error: specRunsError,
   } = useScreenResource<CommandCenterSpecRuns>(
-    () =>
-      specSel
-        ? commandCenterSpecRuns(specSel.project, win, specSel.spec)
-        : Promise.reject(new Error(intl.formatMessage({ id: 'commandCenter.org.specViewNotSelected' }))),
+    () => {
+      if (!specSel) {
+        return Promise.reject(new Error(intl.formatMessage({ id: 'commandCenter.org.specViewNotSelected' })));
+      }
+      const selKey = `${specSel.project}|${specSel.spec}`;
+      return commandCenterSpecRuns(specSel.project, win, specSel.spec).catch((e) => {
+        // 失败瞬间直接记录归属：同文案连续失败时 hook setError 同值短路不经归属 effect
+        setSpecRunsErrorOwner(selKey);
+        throw e;
+      });
+    },
     active && !!specSel,
     `${project}|${win}|${specSel?.project ?? ''}|${specSel?.spec ?? ''}`,
   );
