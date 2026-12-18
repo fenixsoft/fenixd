@@ -1,7 +1,7 @@
 # 帮助文档撰写入口 skill
 
 <!-- knowledge: capability=help-docs-entry-skill rev=1
-     sources=spec/knowledge/adr/ADR-409-help-docs-reader-split-style-bilingual-delivery.md -->
+     sources=spec/changes/docs-sync-gates -->
 
 `/fenix-docs`（`skills/fenix-docs/SKILL.md`）是帮助文档的唯一写作入口：把 2026-12-16～18 对标 BMAD 后的裁决（文字、标点、语言表达、逻辑组织、图片、双语、网站同步）做成开工必读与交付清单，使后续 agent 不依赖会话记忆即可按同一标准写文档。
 
@@ -29,3 +29,4 @@
 ## 溯源
 
 - 2026-12-18 用户指令「设计一个机制，让后续 agent 撰写新文档时能了解本会话讨论的背景与要求」 — 建页：ADR-409 固化取舍、`/fenix-docs` skill 承载流程与清单、CLI 文档与提示词守卫接线
+- 2026-12-18 sources 合规修复（知识校验器整树体检） — marker sources 由知识内 ADR 路径改指真实交付 SPEC docs-sync-gates（本页守卫规则所述提示词接线与 `test_docs_sync_prompts.py` 的交付轮）；ADR-409 参考保留于代码锚点段

@@ -1,7 +1,7 @@
 # 测试基建版本控制与忽略规则收敛
 
 <!-- knowledge: capability=test-infra-version-control rev=1
-     sources=spec/changes/evo-test-infra-gitignore-convergence -->
+     sources=spec/archive/2026-12-18-evo-test-infra-gitignore-convergence -->
 
 承载回归测试基建的 `.test/` 目录（交付载体在 fenix-desktop 仓）必须处于版本控制：忽略规则只收运行时产物与一次性调试脚本，不做整目录忽略——「规约要求 tracked × gitignore 判忽略 × merge-back 清理器必剥离」的三方冲突从忽略规则侧解除，框架清理器零改动。
 

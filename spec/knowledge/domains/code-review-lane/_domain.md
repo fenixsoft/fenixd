@@ -8,7 +8,7 @@
 | 能力页 | 简介 | 更新时间 |
 | --- | --- | --- |
 | [code-review-agent](code-review-agent.md) | 周期性代码审查 agent（类型注册/独立触发时点缺省回退自省/夜间静默窗跨窗顺延/窗口水位自承载/主产物+分片双轨落盘/禁等待收工/硬门聚合口径/进度取消含 cancel 不自动抢救与人工补账/纯 LLM 逐文件审查不调 ocr/scope 两档/发现准入与已报标题对照） | 2026-12-18 09:40 |
-| [review-ledger-admission](review-ledger-admission.md) | 审查台账准入门（major+ 或 correctness/security 的 minor 有限缺陷集/regression- 豁免/defect|all 两档配置与回退/入口丢弃计数 skipped_admission/ingest-stats 落盘与读侧透出/与 severity 门限正交） | 2026-12-18 09:40 |
+| [review-ledger-admission](review-ledger-admission.md) | 审查台账准入门（major+ 或 correctness/security 的 minor 有限缺陷集/regression- 豁免/defect/all 两档配置与回退/入口丢弃计数 skipped_admission/ingest-stats 落盘与读侧透出/与 severity 门限正交） | 2026-12-18 09:40 |
 | [vendored-review-scope](vendored-review-scope.md) | 出题面 vendored 目录排除（thirdparty/third_party/vendor 目录段精确匹配/单表派生两档自动生效/提示词如实化/fenix-ignore 上游同步标注第二道防线） | 2026-10-28 00:13 |
 | [code-review-progress-visibility](code-review-progress-visibility.md) | 审查进度聚合读侧与停滞告警（三侧聚合唯一入口/file 去重/零进度 admin 告警） | 2026-10-03 04:59 |
 | [review-run-stall-watchdog](review-run-stall-watchdog.md) | 审查 run 停滞看门狗（双判据停滞判定/自动取消/急救落账/单 run 去重告警） | 2026-10-03 05:58 |

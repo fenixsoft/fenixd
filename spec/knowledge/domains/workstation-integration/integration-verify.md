@@ -1,7 +1,7 @@
 # 集成验证车道（真实工位轮次执行）
 
-<!-- knowledge: capability=integration-verify rev=2
-     sources=spec/changes/add-integration-verify,spec/changes/add-iv-workstation-flavors -->
+<!-- knowledge: capability=integration-verify rev=3
+     sources=spec/changes/add-integration-verify,spec/changes/add-iv-workstation-flavors,spec/knowledge/_inbox/done/iv-agent-phase-time-sinks.md -->
 
 SPEC 生命周期内的真实工位集成验证：机械验证证明「断言通过」，集成验证由 LLM agent
 会话独占一个 playgroup Windows 容器工位逐场景实操，证明「功能在真实工位上按预期
@@ -22,6 +22,10 @@ SPEC 生命周期内的真实工位集成验证：机械验证证明「断言通
 - 按形态建轮：`windows` 分配 SSH / viewer / RDP 三端口；`windows-ssh` / `linux-ssh` 仅 SSH 端口（不传 viewer / RDP）；`android` 分配 adb 端口与 viewer 端口。请求形态未就绪时：自动追加轮以 infra 失败落账（原因=工位形态未就绪，不建容器、不重试），手动触发在路由层受理为 200 + `flavor_unavailable`。
 - 编排仅经 CLI：容器与工位全部操作仅经 playgroup CLI（list/create/destroy/exec/drive/describe），发起轮 `create` 等 SSH 就绪后记端点映射，不做 docker/compose 直操（裁定见 `adr/ADR-392`）。
 - agent 执行：轮 = 一次 daemon 派发的 agent 会话（复用 `core/agent_runner/`，超时监督对齐既有 agent 超时治理，超时轮置 stopped 并销毁容器）；输入=工位指引（fenix-playgroup 技能 CLI 消费面）+集成场景清单；逐场景实操工位（exec 文本通道 / drive 结构化通道）产出 pass/fail 判词与 playgroup JSONL 留痕，`--allow-visual` 截图落 `.history`；场景重试上限后判 fail 并记录失败原因，判词与证据保留。工位指引按轮次形态分支、只注入当前形态段落：`windows` 沿用桌面指引（PowerShell exec / drive / push / kit / run-visible）；`windows-ssh` = PowerShell exec + push，无 drive / run-visible；`linux-ssh` = bash exec（工作目录 `/workspace`，自带 python3）+ push，无 drive / run-visible；`android` = exec 经 adb shell + `playgroup adb` 子命令 + push，无 drive / run-visible / kit。
+- 轮次提示词契约：`build_round_prompt` 是车道的唯一注入面，投递、运行时、可见执行各走一条产品化命令——文件投递 `playgroup push`（带 sha256 校验；仓库内容先宿主 `git archive` 成 tar 再 push，工位侧的解压写进脚本经 run-visible 执行）、Python 运行时 `playgroup kit install`（幂等，装于 `C:/playgroup/py/python.exe`，含 pytest / pytest-timeout / PyYAML）、桌面可见执行 `playgroup run-visible --script`（同步返回输出与退出码）。命令缺失（旧版 playgroup）时脚本改经 exec 同步执行，投递与运行时退回最小替代路径并在判词 note 留痕（车道对 playgroup 保持零硬依赖）。新命令可用时 MUST NOT：自建 HTTP 服务投递文件、经 exec 内联传文件内容、从公网下载运行时。任何情况下 MUST NOT：用 `Start-Process` 拉窗口；`-Wait`、后台轮询或无上限等待（确实更长的步骤先显式调大 `--timeout N`，调大后仍超时才判失败并记录原因）。判词 `ts` 取实际时钟（`date -u +%Y-%m-%dT%H:%M:%SZ`），不估算。
+- VNC 可见性口径：观察者（dashboard 内嵌 VNC）只看得到交互会话（Session 1）里的窗口——exec、push 与不带 `--visible` 的 kit install 都是后台执行，桌面上不显示。轮次提示词要求 kit 可见安装（`kit install <端点> --visible`，安装过程进可见窗口）与工位侧实质步骤（仓库包解压、冒烟脚本、测试运行）写成脚本经 `run-visible <端点> --script <宿主 .ps1> --keep` 执行，窗口留到轮次结束。轮次开始时（工位创建完成、agent 会话启动之前）车道在工位桌面留「集成验证 round N 已开始」说明窗口（`show_round_banner`，经 `run-visible --keep`），交代 SPEC 并说明头一两分钟桌面无动作属正常；纯观测面，命令缺失或失败不影响轮次。
+- 判词接收时刻：轮次台账含 `verdict_received_at` 字段（`{<场景序号>: iso8601}`）——车道首次见到某场景判词的时刻，由会话期间的看门狗线程加收尾补扫写入，只增不改，终态轮不再写；精度约为看门狗轮询间隔（5 秒），看门狗中途退出后到达的判词以会话结束时刻打戳（只作上界）。agent 自填的判词 `ts` 不可信（自填值可偏离实际数十分钟），逐场景耗时以本字段为准。
+- 轮次销毁语义：轮次 passed 不代表容器已回收——销毁失败只记 warning、轮次照常落终态，容器留给重试或按龄 prune；销毁与 prune 的 compose 插值环境按轮次编排文件的必填变量动态解析补齐（`.env` 为插值基底、缺失变量落合法占位），编排文件与销毁环境脱节会让销毁全部失败（每轮泄漏一个运行中的容器）。
 - 场景清单来源：SPEC tasks/design 内「集成场景」声明；未声明的轮按 SPEC 交付物冒烟清单执行并在报告注明来源。
 - 并发上限：`iv.max_parallel`（默认 2）超限排队，防多容器内存叠加失控；容器基座引导时长计入轮次 boot 阶段展示。
 - 缺席降级：车道侧双面探测（registry 可解析 + `describe --json` `installed:true`，5s 超时窗）未命中统一「未安装」——轮次 infra 失败落账（注明工位未安装）、不建容器、不重试风暴、不告警；不崩溃、不阻塞与集成验证无关的车道。
@@ -29,13 +33,14 @@ SPEC 生命周期内的真实工位集成验证：机械验证证明「断言通
 
 ## 代码锚点
 
-- 车道单点：`core/integration_verify.py`（轮次台账 CRUD、并发排队、探测与容器编排 CLI 封装、孤儿收敛、单槽信号读写、`get_lane()` 单例）
+- 车道单点：`core/integration_verify.py`（轮次台账 CRUD、并发排队、探测与容器编排 CLI 封装、孤儿收敛、单槽信号读写、轮次提示词构造 `build_round_prompt`、轮次说明横幅 `show_round_banner`、判词接收看门狗 `verdict_received_at`、`get_lane()` 单例）
 - 状态机：`core/state_machine.py`（`INTEGRATING` 注册与 `VALID_TRANSITIONS` / `GATE_TRANSITIONS` 契约）
 - 派发衔接：`core/pm_engine/engine.py`（verified→integrating divert、轮终态回调流转）、`core/pm_engine/promotion.py`（声明布尔校验进提升预检）
 - dashboard 受理面：`core/dashboard/routes/integration_verify_routes.py`（rounds / trigger / stop 三端点受理语义）
-- 守卫测试：`tests/test_integration_verify.py`（台账生命周期/布尔校验/缺席 infra 失败/并发排队/done 追加不改结论/孤儿收敛/终止销毁+解耦守卫镜像）、`tests/test_dashboard_integration_verify.py`（API 语义/时间轴节点/台账损坏容错/integrating 数据面回归）
+- 守卫测试：`tests/test_integration_verify.py`（台账生命周期/布尔校验/缺席 infra 失败/并发排队/done 追加不改结论/孤儿收敛/终止销毁+判词接收时刻/解耦守卫镜像）、`tests/test_integration_verify_prompt_contract.py`（轮次提示词文本契约：产品化命令路由、两档禁止条款、ts 实际时钟）、`tests/test_dashboard_integration_verify.py`（API 语义/时间轴节点/台账损坏容错/integrating 数据面回归）
 
 ## 溯源
 
 - 2026-12-04 add-integration-verify（spec/changes/add-integration-verify/） — 新建本页：立项声明与提升预检校验、机械验证后自动追加轮、done SPEC 手动一次性轮、gate 随态判定、轮次台账与单槽信号受理、每轮独占容器 CLI 编排与孤儿收敛、agent 场景执行留痕、并发上限、缺席 infra 降级
 - 2026-12-14 add-iv-workstation-flavors（spec/changes/add-iv-workstation-flavors/） — 轮次形态来源与能力门控、按形态建轮与端口分配、未就绪形态降级（自动轮 infra 失败 / 手动轮 200+flavor_unavailable）、台账 flavor 字段、工位指引按形态分支、探测返回 capabilities
+- 2026-12-18 iv-agent-phase-time-sinks（spec/knowledge/_inbox/done/iv-agent-phase-time-sinks.md） — 折叠轮次提示词契约（投递/运行时/可见执行产品化三命令、新旧命令两档 MUST NOT、判词 ts 实际时钟）、VNC 可见性口径（--visible/--keep 与轮次说明横幅）、verdict_received_at 台账字段口径（agent 自填 ts 不可信）、轮次销毁 warning 语义与销毁插值环境动态补齐
