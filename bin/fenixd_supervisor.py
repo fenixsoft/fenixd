@@ -729,12 +729,13 @@ def _proc_state(pid: int) -> "str | None":
     仅按 _pid_alive 复核会把它误判成 D 状态存活进程而放弃看护。
     """
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        # comm 字节由内核原样写入不可信（可含任意非 UTF-8 序列），与 _proc_starttime 同走 read_bytes
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
     except OSError:
         return None
     # comm 字段可含空格与括号，状态字段是最后一个 ')' 之后的第 1 个字段
-    tail = stat.rpartition(")")[2].split()
-    return tail[0] if tail else None
+    tail = stat.rsplit(b")", 1)[1].split()
+    return tail[0].decode("ascii", "replace") if tail else None
 
 
 def _pid_reaped(pid: int) -> bool:
