@@ -306,6 +306,21 @@ class TestEvolutionItemsJsonl(unittest.TestCase):
         items = read_items(self.proot)
         self.assertEqual(set(items.keys()), {"ok1"})
 
+    def test_oversized_int_line_skipped(self):
+        """超长整数字面量损坏行跳过（json.loads 抛纯 ValueError），其余行正常。"""
+        path = items_path(self.proot)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        bad_line = '{"id": "boom", "n": ' + "1" * 5000 + "}"
+        path.write_text(
+            bad_line + "\n"
+            + json.dumps({"id": "ok1", "status": "pending",
+                          "date_section": "d1", "section": "浪费",
+                          "title": "ok"}) + "\n",
+            encoding="utf-8",
+        )
+        items = read_items(self.proot)
+        self.assertEqual(set(items.keys()), {"ok1"})
+
 
 class TestEvolutionWatermark(unittest.TestCase):
     """任务 2.3 / 9.1：水位推进——仅在 run 启动快照时刻推进。"""
@@ -341,6 +356,19 @@ class TestEvolutionWatermark(unittest.TestCase):
         path = watermarks_path(self.proot)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not json", encoding="utf-8")
+        self.assertEqual(read_watermarks(self.proot), {})
+
+    def test_oversized_int_state_tolerated(self):
+        """含超长整数字面量的 state.json → 读空、推进放弃不写回。"""
+        path = watermarks_path(self.proot)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '{"p": {"last_analyzed_at": "x", "n": ' + "9" * 5000 + "}}",
+            encoding="utf-8")
+        self.assertEqual(read_watermarks(self.proot), {})
+        advance_watermark(self.proot, "p", "2026-09-12T03:00:00+00:00", "evo-1")
+        # 推进放弃：损坏原文未被空水位覆盖写回
+        self.assertIn("9" * 100, path.read_text(encoding="utf-8"))
         self.assertEqual(read_watermarks(self.proot), {})
 
 
@@ -829,6 +857,16 @@ class TestEvolutionReadContract(unittest.TestCase):
         p.write_text("not json", encoding="utf-8")
         with self.assertRaises(ContractError):
             read_contract(p)
+
+    def test_oversized_int_json_raises(self):
+        """超长整数字面量产物 → ContractError「产物 JSON 不可解析」。"""
+        p = self.proot / "huge.json"
+        p.write_text(
+            '{"run_id": "evo-1", "items": [], "n": ' + "1" * 5000 + "}",
+            encoding="utf-8")
+        with self.assertRaises(ContractError) as ctx:
+            read_contract(p)
+        self.assertIn("产物 JSON 不可解析", str(ctx.exception))
 
     def test_missing_items_raises(self):
         with self.assertRaises(ContractError):
@@ -1711,6 +1749,27 @@ class TestEvolutionScanReady(unittest.TestCase):
                                      "## 2026-09-12\n\n### 浪费\n\n- **t**\n")
         ready = scan_ready_projects([proj], self.framework)
         self.assertEqual(len(ready), 0)
+
+    def test_oversized_int_state_not_ready(self):
+        """state.json 含超长整数字面量 → 不就绪，不中断整轮扫描。"""
+        fenix = self.managed / "p1" / ".fenix"
+        fenix.mkdir(parents=True)
+        (fenix / "self_review_state.json").write_text(
+            '{"last_run_at": "2026-09-12T03:00:00+00:00", "n": ' + "1" * 5000 + "}",
+            encoding="utf-8")
+        proj = {"name": "p1", "path": str(self.managed / "p1"), "exists": True}
+        self.assertEqual(scan_ready_projects([proj], self.framework), [])
+
+    def test_extreme_offset_last_run_at_not_ready(self):
+        """极端偏移时间戳折算 UTC 越界 → 按不可解析处理（不就绪），不中断整轮。"""
+        p1 = _make_managed_project(self.managed, "p1",
+                                   "9999-12-31T23:59:59-05:00",
+                                   "## 2026-09-12\n\n### 浪费\n\n- **t1**\n")
+        p2 = _make_managed_project(self.managed, "p2",
+                                   "2026-09-12T03:00:00+00:00",
+                                   "## 2026-09-12\n\n### 可改进\n\n- **t2**\n")
+        ready = scan_ready_projects([p1, p2], self.framework)
+        self.assertEqual([r["name"] for r in ready], ["p2"])
 
     def test_not_later_than_watermark_not_ready(self):
         """last_run_at 不晚于水位 → 不就绪。"""

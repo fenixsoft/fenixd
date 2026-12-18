@@ -436,6 +436,103 @@ class TestStartStopHosted:
         assert not stop_flag.exists()
 
 
+class TestArgvScriptTokenAndStopOrphans:
+    """身份判据 stdin 形态与 stop_daemon 孤儿形态（unit 已装未活跃 / 空 cwd 链接）。"""
+
+    def test_argv_script_token_stdin_form_not_script(self):
+        # `python3 - .fenix/fenixd.py`：token "-" 是 stdin 形态，其后 token 全是
+        # 程序参数——不得把首参误判为被执行脚本（cwd 为项目根时也不误锚）。
+        argv = ["python3", "-", ".fenix/fenixd.py"]
+        assert fenix_session._argv_script_token(argv) is None
+        proot = Path("/tmp/argv-stdin-proj")
+        assert not fenix_session._is_daemon_proc(proot, argv, proot)
+        # 既有形态不回归：分离取参旗标后的脚本 token 照常识别
+        assert fenix_session._argv_script_token(
+            ["python3", "-W", "ignore", ".fenix/fenixd.py"]) == ".fenix/fenixd.py"
+        assert fenix_session._argv_script_token(
+            ["python3", "-c", "import time", "fenixd_supervisor"]) is None
+
+    def test_stop_daemon_unit_installed_inactive_sends_sigterm(self, tmp_path, monkeypatch):
+        """unit 已装但未活跃 + 存活 daemon 快照：systemctl stop 对非活跃 unit
+        是 no-op，须补走直接信号链对 daemon 发 SIGTERM（而非空等 30 秒后硬杀）。"""
+        proot = self._make_proj(tmp_path)
+        stop_flag = proot / ".fenix" / "stop"
+        daemon_pid = 43555
+        monkeypatch.setattr(fenix_session, "is_running", mock.Mock(return_value=True))
+        monkeypatch.setattr(fenix_session, "unit_installed", lambda unit: True)
+        monkeypatch.setattr(fenix_session, "unit_active", lambda unit: False)
+        stop_calls = []
+        monkeypatch.setattr(fenix_session, "stop_unit_no_block",
+                            lambda unit: stop_calls.append(unit))
+        monkeypatch.setattr(fenix_session, "_fenix_pids_under",
+                            lambda root: [str(daemon_pid)])
+        monkeypatch.setattr(fenix_session, "_is_daemon_cmdline",
+                            lambda pid, root=None: pid == str(daemon_pid))
+        killed = []
+        terminated = set()
+
+        def _kill(pid, sig):
+            killed.append((int(pid), sig))
+            if sig == fenix_session.signal.SIGTERM:
+                terminated.add(int(pid))
+
+        monkeypatch.setattr(fenix_session.os, "kill", _kill)
+        monkeypatch.setattr(fenix_session, "_alive_pids",
+                            lambda pids: [p for p in pids if int(p) not in terminated])
+        monkeypatch.setattr(fenix_session.time, "sleep", lambda *_: None)
+        result = fenix_session.stop_daemon(str(proot))
+        assert result["ok"] is True
+        assert stop_calls and stop_calls[0].endswith(".service")
+        # SIGTERM 送达 daemon（优雅收尾），未落到超时 SIGKILL 兜底
+        assert (daemon_pid, fenix_session.signal.SIGTERM) in killed
+        assert not any(sig == fenix_session.signal.SIGKILL for _, sig in killed)
+        assert not stop_flag.exists()
+
+    def test_stop_daemon_unit_active_probe_undecidable_falls_back(self, tmp_path, monkeypatch):
+        """unit_active 查询不可判（SystemdHostingError）时同口径补直接信号链。"""
+        proot = self._make_proj(tmp_path)
+        daemon_pid = 43666
+        monkeypatch.setattr(fenix_session, "is_running", mock.Mock(return_value=True))
+        monkeypatch.setattr(fenix_session, "unit_installed", lambda unit: True)
+        from core.systemd_hosting import SystemdHostingError
+        monkeypatch.setattr(fenix_session, "unit_active",
+                            mock.Mock(side_effect=SystemdHostingError("dbus 瞬断")))
+        monkeypatch.setattr(fenix_session, "stop_unit_no_block", lambda unit: None)
+        monkeypatch.setattr(fenix_session, "_fenix_pids_under",
+                            lambda root: [str(daemon_pid)])
+        monkeypatch.setattr(fenix_session, "_is_daemon_cmdline",
+                            lambda pid, root=None: pid == str(daemon_pid))
+        killed = []
+        terminated = set()
+        monkeypatch.setattr(fenix_session.os, "kill",
+                            lambda pid, sig: killed.append((int(pid), sig))
+                            or (terminated.add(int(pid)) if sig == fenix_session.signal.SIGTERM else None))
+        monkeypatch.setattr(fenix_session, "_alive_pids",
+                            lambda pids: [p for p in pids if int(p) not in terminated])
+        monkeypatch.setattr(fenix_session.time, "sleep", lambda *_: None)
+        result = fenix_session.stop_daemon(str(proot))
+        assert result["ok"] is True
+        assert (daemon_pid, fenix_session.signal.SIGTERM) in killed
+
+    def test_empty_cwd_link_treated_unverifiable(self, monkeypatch):
+        # PAL 契约：readlink_cwd 空串（僵尸态）原样返回——Path("")/realpath("")
+        # 落到扫描进程自身 cwd 构成身份误锚，三处判据须按「无法核实」处置。
+        monkeypatch.setattr(fenix_session.pal, "readlink_cwd", lambda pid: "")
+        monkeypatch.setattr(fenix_session.pal, "cmdline_argv",
+                            lambda pid: ["python3", ".fenix/fenixd.py"])
+        monkeypatch.setattr(fenix_session.pal, "proc_pids", lambda: [43777])
+        assert fenix_session._procs_matching(lambda cwd, argv: True) == []
+        assert fenix_session._is_daemon_cmdline(43777, Path("/tmp/empty-cwd-proj")) is False
+        assert fenix_session._is_snapshot_proc_cmdline(43777, Path("/tmp/empty-cwd-proj")) is None
+
+    def _make_proj(self, tmp_path):
+        proot = tmp_path / "argv-stdin-orphan-proj"
+        (proot / ".fenix" / "logs").mkdir(parents=True)
+        (proot / "bin").mkdir(parents=True)
+        (proot / ".fenix" / "STATE.md").write_text("# state\n", encoding="utf-8")
+        return proot
+
+
 # ── 4.5 检测、告警与建议 ──────────────────────────────────────────────
 
 class TestDetectAndAlert:

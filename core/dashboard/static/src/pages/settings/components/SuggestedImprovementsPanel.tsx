@@ -221,7 +221,7 @@ function MarkdownBody({
     );
   }
   if (!content) {
-    return <Empty description={emptyText} />;
+    return <Empty description={intl.formatMessage({ id: emptyText })} />;
   }
   return (
     <div style={{ height: '100%', overflow: 'auto', fontSize: 13, lineHeight: 1.65 }}>

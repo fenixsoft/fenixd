@@ -176,6 +176,22 @@ class TestPruneCreatedAtMissing(_BasePruneTest):
         # 3 items total → all in top 100 → no deletions
         self.assertEqual(result["deleted"], 0)
 
+    def test_extreme_offset_created_at_kept(self):
+        """极端偏移 created_at 折算 UTC 越界 → 按不可解析保留（fail-open），清理不中断。"""
+        now = self._now()
+        recs = []
+        for i in range(110):
+            ca = ("9999-12-31T23:59:59-05:00" if i == 109
+                  else (now - timedelta(days=30)).isoformat())
+            recs.append(self._rec(f"i-{i:03d}", created_at=ca))
+        write_items(self.proot, recs)
+
+        result = prune_items(self.proot, now=now)
+        items = read_items(self.proot)
+        self.assertIn("i-109", items, "极端偏移时间戳条目 MUST 按不可解析保留")
+        # 其余 109 条 30 天前：前 100 保留、9 条删除（单条坏时间戳不中断清理）
+        self.assertEqual(result["deleted"], 9)
+
 
 # ── 未决状态同样被删 ────────────────────────────────────────────────
 

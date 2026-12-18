@@ -117,14 +117,11 @@ export default function HooksPanel({ config, onSave, project }: HooksPanelProps)
       // 基底用保存前重拉的最新配置 + hooks 段整体替换抽为 saveHooksSection
       // 单源（「patch 存在即整体替换」语义见该模块头注释，
       // code-review item 26586e4395cd 原始修复点；单源收敛 f37b4973a131）
-      await saveHooksSection(project, merge, onSave);
-    } catch (e) {
-      message.error(
-        intl.formatMessage(
-          { id: 'settings.hooks.saveFailed' },
-          { msg: e instanceof Error ? e.message : String(e) },
-        ),
-      );
+      const ok = await saveHooksSection(project, merge, onSave);
+      // onSave 返回 false 即写盘失败，向上拒绝让 HookManager 保持弹窗可重试（提示由调用方负责）
+      if (ok === false) {
+        throw new Error(intl.formatMessage({ id: 'common.error' }));
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -137,12 +134,19 @@ export default function HooksPanel({ config, onSave, project }: HooksPanelProps)
 
   // dashboard-push-restart 2.1：逃生键切换即写回（checkbox 切换触发配置写回
   // 调用，经设置页 onSave 统一走 /api/config）
-  const handleTogglePushRestart = async (on: boolean) => {
-    await runHooksWrite((latestHooks) =>
+  const handleTogglePushRestart = (on: boolean) => {
+    runHooksWrite((latestHooks) =>
       // payload 仍复用 pushRestartSavePayload（含 hooks 段非对象兜底 {} 口径）；
       // saveHooksSection 以 { hooks: <段> } 收口，故取 .hooks 段
       pushRestartSavePayload(latestHooks, on).hooks as HooksConfig,
-    );
+    ).catch((e) => {
+      message.error(
+        intl.formatMessage(
+          { id: 'settings.hooks.saveFailed' },
+          { msg: e instanceof Error ? e.message : String(e) },
+        ),
+      );
+    });
   };
 
   return (

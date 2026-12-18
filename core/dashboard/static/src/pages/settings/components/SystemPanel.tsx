@@ -1,7 +1,7 @@
 // 文案经 useIntl（i18n 修复轮 batch-S：本文件静态中文文案迁 i18n 目录）
 import { useIntl } from '@umijs/max';
 import { App, Button, Card, Form, Input, InputNumber, Select, Space, Switch, Typography } from 'antd';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { restartProjectDaemon } from '@/services/dashboard';
 import SyncFromUserButton from './SyncFromUserButton';
 import { usePanelDirty } from '../panelDirty';
@@ -506,10 +506,15 @@ export default function SystemPanel({ config, onSave, project, onConfigSynced }:
 
   // 重启 Fenix Daemon（项目级作用域才显示）：确认后写 restart_request，supervisor
   // 排水（admin.shutdown_drain_seconds）后优雅重启，dashboard 不直接杀进程
+  // 重启确认同帧重入守卫（同 SuggestedImprovementsPanel 的 modalOpenRef 口径，ref 写读原子拦同帧双击）
+  const restartModalOpenRef = useRef(false);
   const handleRestart = () => {
     if (!project) return;
+    if (restartModalOpenRef.current) return;
+    restartModalOpenRef.current = true;
     modal.confirm({
       title: intl.formatMessage({ id: 'settings.system.restart.title' }),
+      afterClose: () => { restartModalOpenRef.current = false; },
       content: (
         <div style={{ whiteSpace: 'pre-wrap' }}>
           {intl.formatMessage({ id: 'settings.system.restart.confirmProject' }, { project })}

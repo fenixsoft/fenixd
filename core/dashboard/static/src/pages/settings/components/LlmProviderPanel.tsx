@@ -144,7 +144,9 @@ function toProviders(values: FormValues): LlmProvider[] {
     const env: Record<string, string> = {};
     (envEntries || []).forEach((e) => {
       const k = (e?.key || '').trim();
-      const v = (e?.value || '').trim();
+      // 值保留原始形态不 trim（键仍 trim 用于判重归一）：后端仅要求值为
+      // 字符串，首尾空白/末尾换行属用户输入，静默改写致界面/回读不一致。
+      const v = e?.value ?? '';
       // 保留空值条目（code-review item 2606c79ffa80）：键有值空是合法语义
       //（部分工具区分「未设置」与「空串」，如清空代理变量），旧条件 `k && v`
       // 会把它静默吞掉，保存成功但回读丢失；后端 env 仅要求值为 str

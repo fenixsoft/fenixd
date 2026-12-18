@@ -1717,7 +1717,10 @@ class EventBus:
         # Python 层活字典迭代对照组可复现），本行 Python 层迭代的只是线程本地
         # 差集，对两表的跨线程访问全为单操作原子，所称 RuntimeError 不可达；
         # 残留登记由下一轮 diff 自清（本段上方注释即此设计）。
-        for stale in set(self._tasks_wake_checksums) - set(wake):
+        # 差集须并入未登记 checksum 的失败/不安全名标记（安全分量校验未过与
+        # 首次读取失败先于登记即 add），否则其 read_failed 条目永不清理、
+        # 再入名单时首见失败 WARNING 被静默吞掉。
+        for stale in (set(self._tasks_wake_checksums) | set(self._tasks_wake_read_failed)) - set(wake):
             self._tasks_wake_checksums.pop(stale, None)
             self._tasks_wake_read_failed.discard(stale)
 
@@ -1925,10 +1928,15 @@ class EventBus:
                     # 清空告警；复核自身异常时保守维持既有告警口径
                     # （_empty_changes_registry fail-soft）。
                     if self._empty_changes_registry():
+                        # 复位口径同 _diff_specs 合法空态分支（快照与收缩锚
+                        # 一并复位，复建 SPEC 不被陈旧锚拦、from 不取陈旧值）。
+                        self._known_specs = {}
+                        self._last_read_specs_count = 0
+                        self._shrink_pending_count = None
                         self.logger.debug(
                             "event_bus",
                             "STATE.md 读出空段：spec/changes 无在册 SPEC，"
-                            "按合法空态处理（跳过快照重写，守卫口径不变）",
+                            "按合法空态处理（复位快照与锚，守卫口径不变）",
                         )
                     else:
                         self.logger.warning(
@@ -2117,10 +2125,16 @@ class EventBus:
             # 已在场却只被两条空读路径之一消费，会让 STATE 恒为空的项目每轮
             # 全扫重复重刷文案与真实原因相反的误导告警。
             if self._empty_changes_registry():
+                # 合法空态下同步复位快照与收缩锚（与 _refresh_tasks_wake_list
+                # 三表清空同轮同口径）：滞留快照会让复建 SPEC 以陈旧 from 状态
+                # 发 hook、以陈旧大锚触发回缩守卫拒绝落快照（事件每轮重放）。
+                self._known_specs = {}
+                self._last_read_specs_count = 0
+                self._shrink_pending_count = None
                 self.logger.debug(
                     "event_bus",
                     "STATE.md 读出空段：spec/changes 无在册 SPEC，"
-                    "按合法空态处理（跳过本轮 diff，守卫口径不变）",
+                    "按合法空态处理（复位快照与锚，守卫口径不变）",
                 )
             else:
                 self.logger.warning(

@@ -313,7 +313,8 @@ def _parse_items_text(text: str) -> Dict[str, dict]:
             continue
         try:
             rec = json.loads(line)
-        except (json.JSONDecodeError, RecursionError) as e:
+        # 超长整数字面量（3.10.7+ 位数上限）json.loads 抛纯 ValueError，同口径跳过
+        except (ValueError, RecursionError) as e:
             # RecursionError 同族防线（code-review item e19e8effc26f，先例
             # hook_engine/integration_verify）：深嵌套手编行 json.loads 抛
             # RecursionError（RuntimeError 系、非 JSONDecodeError 子类），
@@ -530,7 +531,7 @@ def read_watermarks(project_root) -> Dict[str, dict]:
         # items.jsonl/todo.md 同口径，code-review 365a1932a94c，item
         # 649eda334961）
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, json.JSONDecodeError, RecursionError):
+    except (OSError, ValueError, RecursionError):
         # RecursionError：深嵌套损坏 state.json 与 JSON 语法坏同口径按空水位
         # 容错返回（code-review item e19e8effc26f，与同族先例 hook_engine/
         # integration_verify 对齐），漏捕会掀翻 scan_ready_projects 整轮扫描
@@ -580,7 +581,7 @@ def advance_watermark(project_root, project: str, snapshot_at: str, run_id: str)
                 # 下方容错分支——UnicodeDecodeError 非 OSError、不在捕获列表
                 # 内（与 365a1932a94c 同口径，code-review item 649eda334961）
                 loaded = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            except (json.JSONDecodeError, RecursionError) as e:
+            except (ValueError, RecursionError) as e:
                 # RecursionError（深嵌套损坏）与 JSON 语法坏同口径：WARNING
                 # 留痕后放弃本次推进（code-review item e19e8effc26f）
                 # code-review item f207dbabe2ed：JSON 损坏不能静默当空水位——
@@ -630,7 +631,11 @@ def _parse_iso(value: str) -> Optional[datetime]:
     dt = timelib.parse_ts(value)
     if dt is None:
         return None
-    return dt.astimezone(timezone.utc)
+    try:
+        return dt.astimezone(timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        # 极端偏移时间戳折算 UTC 越界，按不可解析处理（None → 不就绪/保留侧）
+        return None
 
 
 # ── 任务 2.4：就绪扫描 ──────────────────────────────────────────────
@@ -704,7 +709,7 @@ def scan_ready_projects(registry_projects, project_root) -> List[dict]:
             # 列表内，裸穿透会中断整轮扫描（与 items.jsonl/todo.md 同口径，
             # code-review 365a1932a94c）
             state = json.loads(state_file.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, json.JSONDecodeError, RecursionError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             # RecursionError 同族防线（code-review item db156913e5f6）：深嵌套
             # 损坏 state 文件 json.loads 抛 RecursionError（RuntimeError 系、
             # 非 JSONDecodeError 子类），漏捕会冲出本函数中断整轮就绪扫描；
@@ -3567,7 +3572,7 @@ def read_contract(path, lenient: bool = False) -> Dict[str, Any]:
         raise ContractError(f"产物文件非 UTF-8 编码（含坏字节）: {e}") from e
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as e:
+    except ValueError as e:
         raise ContractError(f"产物 JSON 不可解析: {e}") from e
     except RecursionError as e:
         # 深嵌套产物（低信 agent 产出）json.loads 抛 RecursionError，非

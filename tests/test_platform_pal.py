@@ -185,6 +185,21 @@ class TestFileLockUnavailableMapping:
                 target, lambda: None, nonblocking=True, timeout_s=5.0
             )
 
+    def test_edeadlock_is_busy_not_unavailable(self, tmp_path, monkeypatch):
+        """Windows msvcrt.locking 锁被占可报 EDEADLOCK(36)：与 PAL win32 后端
+        / verify_* 闭集同口径按锁竞争重试（超时抛 FileLockBusy），不得误判为
+        「文件系统不支持 flock」。"""
+        target = tmp_path / "data.json"
+
+        def _raise_edeadlock(fileobj, *, nonblocking=False):
+            raise OSError(getattr(errno, "EDEADLOCK", 36), "Resource deadlock avoided")
+
+        monkeypatch.setattr(fs_utils, "flock_exclusive", _raise_edeadlock)
+        with pytest.raises(fs_utils.FileLockBusy):
+            fs_utils.with_file_lock(
+                target, lambda: None, nonblocking=True, timeout_s=0.05
+            )
+
 
 class TestFlockPrimitives:
     """flock_exclusive / flock_release 单源原语（消费点自持 fd 形态）。"""

@@ -2197,6 +2197,7 @@ export const enOverrides: Record<string, string> = {
   'settings.agents.addRow': 'Add Provider row',
   'settings.agents.chainDefault': 'Default {model}',
   'settings.agents.checkValues.noAvailableModel': 'Save failed: no available model for {roles} (both the role-level default and the per-row models are empty, and the Provider has no default model either)',
+  'settings.agents.checkValues.roleDefaultNoChain': 'Save failed: {roles} has only a role-level default model with no Provider rows; add a Provider row or clear the role-level default model before saving',
   'settings.agents.copy.copied': 'Copied "{role}"\'s model assignment',
   'settings.agents.copy.title': 'Copy this role\'s model assignment',
   'settings.agents.deleteRow.title': 'Delete this row',

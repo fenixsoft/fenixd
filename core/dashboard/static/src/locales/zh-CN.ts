@@ -635,6 +635,7 @@ const zhCN = {
   'settings.agents.addRow': '添加 Provider 行',
   'settings.agents.chainDefault': '缺省 {model}',
   'settings.agents.checkValues.noAvailableModel': '保存失败：{roles} 无可用模型（角色级缺省与逐行模型均为空，且 Provider 也无默认模型）',
+  'settings.agents.checkValues.roleDefaultNoChain': '保存失败：{roles} 只填了角色级默认模型、没有任何 Provider 行；请添加 Provider 行或清空角色级默认模型后再保存',
   'settings.agents.copy.copied': '已复制「{role}」的模型分配',
   'settings.agents.copy.title': '复制本角色的模型分配',
   'settings.agents.deleteRow.title': '删除此行',

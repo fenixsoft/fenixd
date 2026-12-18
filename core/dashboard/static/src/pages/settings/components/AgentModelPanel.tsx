@@ -602,10 +602,23 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
         if (p.name) providerDefaults[p.name] = p.model || '';
       });
       const missing: string[] = [];
+      const noChain: string[] = [];
       roleList.forEach((rv, index) => {
-        if (!rv?.rows || rv.rows.length === 0) return;
         const roleDefault = (rv.roleModel || '').trim();
-        const allRowsHaveModel = rv.rows.every((r) => {
+        const rows = rv?.rows || [];
+        if (!rows.some((r) => (r?.provider || '').trim())) {
+          // 只有角色级默认模型而无有效 Provider 行时 toModels 仍产出 provider 为空的条目、后端校验必拒，保存前显式拦截
+          if (roleDefault) {
+            noChain.push(
+              intl.formatMessage(
+                { id: AGENT_ROLES[index]?.labelKey ?? 'settings.agents.roleFallback' },
+                { index: index + 1 },
+              ),
+            );
+          }
+          return;
+        }
+        const allRowsHaveModel = rows.every((r) => {
           const p = (r?.provider || '').trim();
           if (!p) return true; // 空 provider 行保存时丢弃
           return !!((r?.model || '').trim() || roleDefault || providerDefaults[p]);
@@ -622,6 +635,12 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
           );
         }
       });
+      if (noChain.length > 0) {
+        return intl.formatMessage(
+          { id: 'settings.agents.checkValues.roleDefaultNoChain' },
+          { roles: noChain.join(intl.formatMessage({ id: 'settings.llm.listSeparator' })) },
+        );
+      }
       if (missing.length > 0) {
         return intl.formatMessage(
           { id: 'settings.agents.checkValues.noAvailableModel' },
@@ -629,6 +648,36 @@ export default function AgentModelPanel({ config, onSave, project, onConfigSynce
         );
       }
       return undefined; // 通过：显式收口（noImplicitReturns）
+    },
+    // 回填整值替换 roleList 时 rc-field-form 按位置复用行 key，旧健康徽标会错配新链：比照 LlmProviderPanel 的 onBackfill 按行指纹（provider+生效模型）逐位清理、数量变化时整表清空；在飞检测由 startFingerprint 比对与在场守卫兜底
+    onBackfill: (next, apply) => {
+      const prevList = (form.getFieldValue('roleList') || []) as RoleValue[];
+      const nextList = next.roleList || [];
+      apply();
+      if (prevList.length !== nextList.length) {
+        setHealthRows((m) => (Object.keys(m).length > 0 ? {} : m));
+        return;
+      }
+      const staleKeys: string[] = [];
+      prevList.forEach((pRv, index) => {
+        const nRv = nextList[index];
+        const pDef = (pRv?.roleModel || '').trim();
+        const nDef = (nRv?.roleModel || '').trim();
+        (rowFieldsRef.current[index] || []).forEach((f, rIdx) => {
+          const pRow = (pRv?.rows || [])[rIdx];
+          const nRow = (nRv?.rows || [])[rIdx];
+          const pId = `${(pRow?.provider || '').trim()}|${(pRow?.model || '').trim() || pDef}`;
+          const nId = `${(nRow?.provider || '').trim()}|${(nRow?.model || '').trim() || nDef}`;
+          if (pId !== nId) staleKeys.push(`${index}-${f.key}`);
+        });
+      });
+      if (staleKeys.length === 0) return;
+      setHealthRows((m) => {
+        if (!staleKeys.some((k) => k in m)) return m;
+        const left = { ...m };
+        staleKeys.forEach((k) => delete left[k]);
+        return left;
+      });
     },
   });
 
