@@ -298,6 +298,8 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
   // autodraftInFlight 同口径，yamlSaving 穿透后果是并发发两个 saveVerifyYaml
   // 写同一文件，落盘结果取决于到达顺序
   const yamlSavingInFlight = useRef(false);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const templateInFlight = useRef(false);
   // 过期响应守卫：每次发起加载自增序号，响应回来时序号已不是最新（期间切换了
   // 项目或发起了新加载）则丢弃——防止慢响应乱序把旧项目的契约内容写进当前
   // 项目草稿，进而被「保存 verify.yaml」以当前项目名写盘造成跨项目覆盖。
@@ -463,8 +465,14 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
   };
 
   const handleInsertTemplate = async () => {
+    if (templateInFlight.current) return; // 同帧重入锁：拦截穿透 setState 调度间隙的重复触发
+    templateInFlight.current = true;
+    const seq = yamlLoadSeq.current;
+    setTemplateLoading(true);
     try {
       const d = await getVerifyYamlTemplate();
+      // 归属/序号守卫（与 loadVerifyYaml 过期响应口径一致）：在飞切项目或重载后静默丢弃
+      if (projectRef.current !== project || seq !== yamlLoadSeq.current) return;
       // 走统一写入口：模板内容与已加载基线不同即视为未保存修改，
       // 在途静默回写不会把模板覆盖掉
       applyYamlDraft(d.template);
@@ -472,6 +480,9 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
     } catch (e) {
       const errorMessage = e instanceof Error ? e.message : String(e);
       message.error(intl.formatMessage({ id: 'settings.project.templateLoadFailed' }, { msg: errorMessage }));
+    } finally {
+      setTemplateLoading(false);
+      templateInFlight.current = false;
     }
   };
 
@@ -702,7 +713,7 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
             // PromptsPanel cbd7e62160ec / SelfReviewPanel 5a7bb5de4335 同口径）：
             // 在飞键入的内容不在本次提交里，静默回写仅靠草稿保护分支兜底，
             // 会多出一条「已保留您的编辑」提示。
-            disabled={yamlLoading || yamlSaving}
+            disabled={yamlLoading || yamlSaving || templateLoading}
             placeholder={intl.formatMessage({ id: 'settings.project.yamlPlaceholder' })}
             autoSize={{ minRows: 12, maxRows: 28 }}
             style={{ marginTop: 12, fontFamily: 'monospace' }}
@@ -717,14 +728,14 @@ export default function ProjectProfilePanel({ config, onSave, project, focusVeri
                   cancelText={intl.formatMessage({ id: 'common.cancel' })}
                   onConfirm={handleInsertTemplate}
                 >
-                  <Button data-testid="verify-yaml-template" disabled={yamlLoading || yamlSaving}>
+                  <Button data-testid="verify-yaml-template" disabled={yamlLoading || yamlSaving || templateLoading}>
                     {intl.formatMessage({ id: 'settings.project.insertTemplate' })}
                   </Button>
                 </Popconfirm>
               ) : (
                 <Button
                   onClick={handleInsertTemplate}
-                  disabled={yamlLoading || yamlSaving}
+                  disabled={yamlLoading || yamlSaving || templateLoading}
                   data-testid="verify-yaml-template"
                 >
                   {intl.formatMessage({ id: 'settings.project.insertTemplate' })}
