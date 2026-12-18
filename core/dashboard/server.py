@@ -124,7 +124,7 @@ HELP_DOC_ORDER = [
     "guides/17-safety-privacy.md",                  # 安全与隐私
     "guides/20-best-practices.md",                  # 最佳实践
     "guides/26-cost-and-budgets.md",                # 成本与预算
-    "guides/21-playgroup-workstation.md",           # Windows 工位（playgroup）使用指南
+    "guides/21-playgroup-workstation.md",           # 测试工位（playgroup）使用指南
     "reference/04-cli.md",                          # CLI 操作手册
     "reference/09-config.md",                       # 配置参考
     "reference/10-artifacts.md",                    # 文件与数据地图

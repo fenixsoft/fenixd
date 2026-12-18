@@ -1,6 +1,6 @@
 # Dashboard 操作手册
 
-> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-18 ｜ 适用版本：≥ v0.2.31
 
 本页按页面与分面逐项说明 Dashboard 的功能与操作入口，涵盖集成验证、质量门禁与设置页各页签，并指出告警处置所在的位置。
 
@@ -35,9 +35,9 @@ Fenix Web Dashboard 位于 `http://localhost:8787`，是跨项目的可视化监
 
 ![概览页：四张指标卡与跨项目台账](../images/08-overview-full.png)
 
-#### Windows 工位观察
+#### 工位观察
 
-概览页聚焦跨项目状态，不展示常驻的「Windows 工位」面板，也就是 playgroup 面板；工位观察的典型场景是「观察某个 SPEC 的集成验证过程」，因此入口放在 SPEC 详情页的集成验证时间轴节点与轮次弹窗，见下文「SPEC 详情页」，`/api/playgroup/*` 只读接口保留。探测语义、agent 消费方式与软链注册见[Windows 测试工位](21-playgroup-workstation.md)。
+概览页聚焦跨项目状态，不展示常驻的工位面板，也就是 playgroup 面板；工位观察的典型场景是「观察某个 SPEC 的集成验证过程」，因此入口放在 SPEC 详情页的集成验证时间轴节点与轮次弹窗，见下文「SPEC 详情页」，`/api/playgroup/*` 只读接口保留。各形态的命令面与实况、探测语义、agent 消费方式与软链注册见[测试工位](21-playgroup-workstation.md)。
 
 ### 项目列表页（/projects）
 

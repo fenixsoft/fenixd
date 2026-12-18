@@ -1,6 +1,6 @@
 # API reference
 
-> Last updated: 2026-12-16 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-18 ｜ Applies to: ≥ v0.2.31
 
 This chapter is the complete HTTP API list of the Dashboard web service (127.0.0.1:8787), giving the path, method, key parameters, and response codes of every endpoint and explaining its boundary with the command-line channel; the list corresponds one to one to the actual registrations of the route mixins under `core/dashboard/routes/`. The CLI chapter covers the `/fenix-*` skills and `bin/` helper scripts, aimed at agent sessions and command-line operation. The two are different channels and have no one-to-one correspondence, except that skills such as `/fenix-approve` trigger actions internally through the API.
 
@@ -176,9 +176,9 @@ Cross-project aggregate read-only endpoints (the data source of the Command cent
 | GET | `/api/help/image` | `?name=<relative path>` | Local image bytes (extension whitelist + MIME mapping + path-traversal protection); 400/404/500 as above |
 | POST | `/api/help/feedback` | body `{"doc", "verdict", "comment"?}` | Persist document feedback (appended to `.fenix/help_feedback.jsonl`); 400 if doc is not in the list/verdict is invalid/comment is too long, 500 if the write fails |
 
-## Windows test workstation
+## Test workstations
 
-Read-only probe surface (optional fenixd-playgroup deployment; when not installed it always returns 200 + an empty `installed:false` payload, never 5xx). For semantics see [Windows test workstation](../guides/21-playgroup-workstation.md).
+Read-only probe surface (optional fenixd-playgroup deployment; when not installed it always returns 200 + an empty `installed:false` payload, never 5xx). For semantics see [Test workstations](../guides/21-playgroup-workstation.md).
 
 | Method | Path | Parameters | Description and key response codes |
 | --- | --- | --- | --- |
@@ -190,7 +190,7 @@ Read-only probe surface (optional fenixd-playgroup deployment; when not installe
 
 Integration verification lane endpoints: the read side of the round ledger plus trigger/stop signals.
 Both trigger and stop use the "write a file signal, the daemon lane consumes and executes it" pattern (isomorphic to run-cancel);
-the workstation probe semantics are the same as the [Windows test workstation](../guides/21-playgroup-workstation.md)
+the workstation probe semantics are the same as the [Test workstations](../guides/21-playgroup-workstation.md)
 (registry + describe two sides, "not installed" semantics when not installed, never 5xx). For round semantics see
 [Verification system](../guides/05-verification.md).
 

@@ -130,8 +130,8 @@
     {
       "name": "guides/21-playgroup-workstation.md",
       "group": "guides",
-      "title": "Windows 测试工位",
-      "title_en": "Windows test workstations"
+      "title": "测试工位",
+      "title_en": "Test workstations"
     },
     {
       "name": "reference/04-cli.md",

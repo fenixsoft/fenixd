@@ -74,7 +74,7 @@ When in doubt, compare against [Walk through three routes](scenarios/34-walk-thr
 | 16 | [UI annotation](guides/16-prototype-annotation.md) | Two browser annotation channels: prototype confirmation (fenix-prototype) and page debugging (fenix-ui-debug) |
 | 17 | [Security and privacy](guides/17-safety-privacy.md) | Self-approval prevention and the governance loop, sensitive data on disk, the boundary of external model calls, runtime permission assumptions |
 | 20 | [Best practices](guides/20-best-practices.md) | SPEC granularity and splitting, how to write acceptance criteria, knowledge backfill discipline, common anti-patterns |
-| 21 | [Windows test workstations](guides/21-playgroup-workstation.md) | Optional workstation consumption: skill probing semantics, the unified CLI, the Dashboard panel, and soft-link registration |
+| 21 | [Test workstations](guides/21-playgroup-workstation.md) | Optional workstation consumption: the command surface and live view of each flavor, skill probing semantics, flavor choice for integration verification, and symlink registration |
 | 26 | [Cost and budgets](guides/26-cost-and-budgets.md) | The cost magnitude of one SPEC, three-tier budget alerts, and where to stop the burn |
 
 ### Reference

@@ -1,6 +1,6 @@
 # API 参考
 
-> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-18 ｜ 适用版本：≥ v0.2.31
 
 本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP API 全量清单，逐端点列出路径、方法、关键参数与响应码，并说明它与命令行通道的边界；清单与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
 
@@ -176,9 +176,9 @@
 | GET | `/api/help/image` | `?name=<相对路径>` | 本地图片字节（扩展名白名单 + MIME 映射 + 防穿越）；400/404/500 同上 |
 | POST | `/api/help/feedback` | body `{"doc", "verdict", "comment"?}` | 文档反馈落盘（追加写 `.fenix/help_feedback.jsonl`）；doc 不在清单/verdict 非法/comment 超长 400，写失败 500 |
 
-## Windows 测试工位
+## 测试工位
 
-只读探测面（可选 fenixd-playgroup 部署；未安装一律 200 + `installed:false` 空载荷，不 5xx）。语义见[Windows 测试工位](../guides/21-playgroup-workstation.md)。
+只读探测面（可选 fenixd-playgroup 部署；未安装一律 200 + `installed:false` 空载荷，不 5xx）。语义见[测试工位](../guides/21-playgroup-workstation.md)。
 
 | 方法 | 路径 | 参数 | 说明与关键响应码 |
 | --- | --- | --- | --- |
@@ -190,7 +190,7 @@
 
 集成验证车道端点：轮次台账读侧与触发/终止信号。
 触发与终止均为「写文件信号、daemon 车道消费执行」模式（与 run-cancel 同构）；
-工位探测语义与 [Windows 测试工位](../guides/21-playgroup-workstation.md)
+工位探测语义与 [测试工位](../guides/21-playgroup-workstation.md)
 一致（registry + describe 双面，未安装一律未安装语义，不 5xx）。轮次语义见
 [验证体系](../guides/05-verification.md)。
 

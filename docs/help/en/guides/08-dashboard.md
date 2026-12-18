@@ -1,6 +1,6 @@
 # Dashboard handbook
 
-> Last updated: 2026-12-16 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-18 ｜ Applies to: ≥ v0.2.31
 
 This page walks through the Dashboard's features and entry points page by page and facet by facet, covering integration verification, quality gates, and every tab of the settings page, and it points out where alert disposition happens.
 
@@ -35,9 +35,9 @@ The Overview page is the one you open most often, and it answers "how are things
 
 ![The Overview page: four metric cards and the cross-project ledger](../../images/08-overview-full.png)
 
-#### Windows workstation observation
+#### Workstation observation
 
-The Overview page focuses on cross-project status and does not show a persistent Windows workstation panel, that is, the playgroup panel. The typical case for watching a workstation is following one SPEC's integration verification, so the entry points live in the integration verification timeline node and round dialog on the SPEC detail page (see "SPEC detail page" below), and the read-only `/api/playgroup/*` endpoints remain. For probe semantics, how agents consume workstations, and symlink registration, see [Windows test workstations](21-playgroup-workstation.md).
+The Overview page focuses on cross-project status and does not show a persistent workstation panel, that is, the playgroup panel. The typical case for watching a workstation is following one SPEC's integration verification, so the entry points live in the integration verification timeline node and round dialog on the SPEC detail page (see "SPEC detail page" below), and the read-only `/api/playgroup/*` endpoints remain. For the command surface and live view of each flavor, probe semantics, how agents consume workstations, and symlink registration, see [Test workstations](21-playgroup-workstation.md).
 
 ### Projects page (/projects)
 
