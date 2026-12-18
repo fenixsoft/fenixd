@@ -788,3 +788,112 @@ class TestShrinkGuardConsecutivePartialReads(unittest.TestCase):
                 "s0", bus._tasks_wake_checksums,
                 f"残缺读 {read_count} 条轮次不得摘除 checksum 登记",
             )
+
+
+class TestLegalEmptyReadResetsState(unittest.TestCase):
+    """合法空态空读须复位快照与收缩锚（与名单三表清空同口径）。
+
+    全部 SPEC 合法归档后 STATE.md 为空段：空读守卫保留快照本为截断防护，
+    但复核确认 spec/changes 无在册 SPEC 后仍滞留快照，会让此后复建/新增
+    SPEC 的首轮 diff 以陈旧大锚被回缩守卫拦截（快照不落、事件按
+    old_status=None 每轮重放）、hook 以陈旧状态作 from（同状态不发事件）。
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        (Path(self.tmpdir) / ".fenix").mkdir(parents=True, exist_ok=True)
+        self.state_path = Path(self.tmpdir) / ".fenix" / "STATE.md"
+        self.logger = MagicMock()
+        self.sm = StateMachine(self.state_path, self.logger)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _bus(self):
+        from core.event_bus import EventBus
+        return EventBus(self.state_path, self.sm, MagicMock(), {}, self.logger)
+
+    @staticmethod
+    def _snapshot(count):
+        return {f"s{i}": "drafted" for i in range(count)}
+
+    def _seed_stale(self, bus):
+        bus._known_specs = self._snapshot(100)
+        bus._last_read_specs_count = 100
+        bus._shrink_pending_count = 3
+
+    def test_diff_specs_legal_empty_resets_snapshot_and_anchors(self):
+        # spec/changes 不存在 → _empty_changes_registry 判合法空态
+        bus = self._bus()
+        self._seed_stale(bus)
+        events, _, hooks, _ = bus._diff_specs({})
+        self.assertEqual(events, [])
+        self.assertEqual(bus._known_specs, {})
+        self.assertEqual(bus._last_read_specs_count, 0)
+        self.assertIsNone(bus._shrink_pending_count)
+        # 复位后复建 SPEC：按新 SPEC 派发（from=None）且快照不被守卫拦截
+        events, _, hooks, _ = bus._diff_specs({"s0": {"status": "drafted"}})
+        self.assertEqual([e[0] for e in events], ["spec_drafted"])
+        self.assertEqual(hooks and [(h[0], h[1], h[2]) for h in hooks],
+                         [("s0", None, "drafted")])
+        self.assertEqual(bus._known_specs, {"s0": "drafted"})
+
+    def test_update_known_state_legal_empty_resets_same_way(self):
+        bus = self._bus()
+        self._seed_stale(bus)
+        bus.state_machine.read_all = lambda: {}
+        bus._update_known_state()
+        self.assertEqual(bus._known_specs, {})
+        self.assertEqual(bus._last_read_specs_count, 0)
+        self.assertIsNone(bus._shrink_pending_count)
+
+    def test_truncated_empty_read_still_keeps_snapshot(self):
+        # 截断防护保留：目录仍有在册 SPEC（复核 False）时快照与锚原样保留
+        bus = self._bus()
+        self._seed_stale(bus)
+        changes = Path(self.tmpdir) / "spec" / "changes" / "alive"
+        changes.mkdir(parents=True)
+        events, _, _, _ = bus._diff_specs({})
+        self.assertEqual(events, [])
+        self.assertEqual(len(bus._known_specs), 100)
+        self.assertEqual(bus._last_read_specs_count, 100)
+        self.assertEqual(bus._shrink_pending_count, 3)
+
+
+class TestTasksWakeReadFailedExitCleanup(unittest.TestCase):
+    """退名单清理须遍历 checksum 并 read_failed 并集：未登记 checksum 的
+    失败/不安全名标记同样随退场清除，再入名单时首见失败 WARNING 不被吞。"""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        (Path(self.tmpdir) / ".fenix").mkdir(parents=True, exist_ok=True)
+        self.state_path = Path(self.tmpdir) / ".fenix" / "STATE.md"
+        self.logger = MagicMock()
+        self.sm = StateMachine(self.state_path, self.logger)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _bus(self):
+        from core.event_bus import EventBus
+        from core import event_bus as eb_mod
+        return EventBus(self.state_path, self.sm, MagicMock(), {}, self.logger), eb_mod
+
+    def test_read_failed_markers_cleared_when_leaving_wake_list(self):
+        bus, eb_mod = self._bus()
+        phrase = eb_mod._TASKS_LINT_WAKE_PHRASE
+        bus._tasks_wake_list = {
+            "keep": {"status": "drafted", "error": phrase},
+            "gone": {"status": "drafted", "error": phrase},
+        }
+        # "gone" 曾登记 checksum；"unsafe/name" 仅校验未过/首次读取失败即 add、
+        # 从未进入 checksum 表——旧差集清理对后者永不生效。
+        bus._tasks_wake_checksums = {"keep": "d1", "gone": "d2"}
+        bus._tasks_wake_read_failed = {"unsafe/name"}
+        bus._refresh_tasks_wake_list({
+            "keep": {"status": "drafted", "error": phrase},
+        })
+        self.assertNotIn("gone", bus._tasks_wake_read_failed)
+        self.assertNotIn("unsafe/name", bus._tasks_wake_read_failed)
+        self.assertNotIn("gone", bus._tasks_wake_checksums)
+        self.assertIn("keep", bus._tasks_wake_checksums)
