@@ -510,6 +510,18 @@ def _bump_inconclusive_attempts(pipeline, spec_name: str, spec: dict) -> int:
             return 1
 
 
+def _safe_read_entry(pipeline, spec_name: str, where: str) -> dict:
+    try:
+        return pipeline._context.state_machine.read_one(spec_name) or {}
+    except Exception as e:  # noqa: BLE001 —— STATE 读失败按空条目降级，不中断裁决路径
+        pipeline._context.logger.warning(
+            "pm_engine",
+            f"验证裁决路径读 STATE 失败（按空条目降级继续）"
+            f"'{spec_name}' ({where}): {type(e).__name__}: {e}",
+        )
+        return {}
+
+
 # [fenix-ignore:d5f83f2038f4] 三处 inconclusive 升级停车均已共用
 # _escalate_inconclusive_parking 收口（922e79f7a511 停止分支合并；judge
 # 自述形态经 5a9cdf9b2dac 并入），残留分歧仅在各自非升级分支：重验文案、
@@ -557,7 +569,7 @@ def _handle_env_blocked_inconclusive(pipeline, spec_name: str, report: dict) -> 
     blocked_env = _summary_count(pipeline, spec_name, summary, "blocked_env")
     failed = _summary_count(pipeline, spec_name, summary, "failed")
     errors = _summary_count(pipeline, spec_name, summary, "errors")
-    spec = pipeline._context.state_machine.read_one(spec_name) or {}
+    spec = _safe_read_entry(pipeline, spec_name, where="_handle_env_blocked_inconclusive")
     if blocked_env <= 0 or (failed + errors) > 0:
         # add-verify-parallel-backoff / design D2：非 inconclusive 判定即
         # 健康轮（出现真实 verdict），复位降档并行度——降档值在场才清，避免
@@ -748,7 +760,7 @@ def _env_whitewash_gate(pipeline, spec_name: str) -> bool:
         return True  # 无场景数据不拦（保守放行，交既有闸门兜底）
     # 双门同源豁免上下文：STATE 豁免清单 + 当前冻结场景定义 hash（读失败=
     # 无失效证据，与 env_exemption_active 口径一致）
-    entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    entry = _safe_read_entry(pipeline, spec_name, where="_env_whitewash_gate")
     exemptions = parse_env_exemptions(entry)
     hashes = _load_frozen_scenario_hashes(
         pipeline._context.project_root, spec_name
@@ -2222,7 +2234,7 @@ def _handle_judge_env_declared(pipeline, spec_name: str) -> bool:
     attempt，不 transition bug-found、不派生 fix spec；超限后暂停自动
     重验并暴露错误等待人工（无界重验会烧 token）。
     """
-    spec = pipeline._context.state_machine.read_one(spec_name) or {}
+    spec = _safe_read_entry(pipeline, spec_name, where="_handle_judge_env_declared")
     # bump 记账（锁内原子递增/失败按快照+1 降档口径）收口到共用助手
     # _bump_inconclusive_attempts；升级停车收口共用范围见
     # [fenix-ignore:d5f83f2038f4] 标记，两者边界勿混。
@@ -2897,7 +2909,7 @@ def _handle_verdict_env_exemption_inconclusive(
     if not isinstance(summary, dict):
         summary = {}
     blocked_env = _summary_count(pipeline, spec_name, summary, "blocked_env")
-    spec = pipeline._context.state_machine.read_one(spec_name) or {}
+    spec = _safe_read_entry(pipeline, spec_name, where="_handle_verdict_env_exemption_inconclusive")
     # bump 记账（锁内原子递增/失败按快照+1 降档口径）收口到共用助手
     # _bump_inconclusive_attempts；升级停车收口共用范围见
     # [fenix-ignore:d5f83f2038f4] 标记，两者边界勿混。
@@ -3041,7 +3053,7 @@ def _handle_env_exemption_handshake(
         return False
 
     # ── 通道 0：spec 级 STATE 豁免（双门同源主放行）──────────────────
-    sm_entry = pipeline._context.state_machine.read_one(spec_name) or {}
+    sm_entry = _safe_read_entry(pipeline, spec_name, where="_handle_env_exemption_handshake")
     state_exemptions = parse_env_exemptions(sm_entry)
     if state_exemptions:
         hashes = _load_frozen_scenario_hashes(
