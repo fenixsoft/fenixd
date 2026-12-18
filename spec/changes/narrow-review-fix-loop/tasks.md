@@ -11,6 +11,8 @@
   kind: modify
 - path: core/agent_runner/prompt_builder.py
   kind: modify
+- path: core/agent_runner/runner.py
+  kind: modify
 - path: core/code_fix.py
   kind: modify
 - path: core/dashboard/data/config_admin.py
@@ -96,12 +98,12 @@
 ## 4. 修复器写入卫生
 
 - [ ] 4.1 `agents/code-fix.md`：在「提交与边界」之前新增「写入卫生」段——三条规则（默认不新增注释/docstring，例外仅 `fenix-ignore` 标记与 ≤1 行不含 item_id 的非显然行为说明；禁止新增或改写 `code-review item <id>` / `item <12 位十六进制>` 注记，既有注记不顺手清理；每条修复产品代码改动 ≤30 行，超出须在该条结果行 `reason` 说明），并声明它是「不允许顺手重构清单外代码」的量化补充
-- [ ] 4.2 `core/code_fix.py`：新增 `_scan_write_hygiene(project_root, base, tip, out_rows)`——对 `<base>..<tip>` 非 merge 提交、产品代码文件（排除 `tests/`、`*.md`、`.fenix/`、`dist/`、`node_modules/`、vendored 目录）的新增/改写行统计 `hygiene_comment_lines_added`（`#` / `//` / `/*` / `*` / `"""` / `'''` 起始或 docstring 块内；扣除 `[fenix-ignore:` 标记行）、`hygiene_item_id_annotation_lines`（正则 `code-review item [0-9a-f]{12}` 与 `item [0-9a-f]{12}`）、`hygiene_oversize_items`（按提交 `items:` 清单摊派，单条目提交精确、多条目按条数均分上取整，>30 行且结果行 `reason` 为空）；在批收尾产物硬门之后、合回判定之前调用，结果写批结果行（任一非 0 为 WARNING，否则 INFO）并累加进 `chain_rollup.hygiene_*` 三键；扫描异常吞并留痕「卫生核查未执行」，不影响合回与核销；`read_fix_progress` 透出三键
+- [ ] 4.2 `core/code_fix.py`：新增 `_scan_write_hygiene(project_root, base, tip, out_rows)`——对 `<base>..<tip>` 非 merge 提交、产品代码文件（排除 `tests/`、`*.md`、`.fenix/`、`dist/`、`node_modules/`、vendored 目录）的新增/改写行统计 `hygiene_comment_lines_added`（`#` / `//` / `/*` / `*` / `"""` / `'''` 起始或 docstring 块内；扣除 `[fenix-ignore:` 标记行）、`hygiene_item_id_annotation_lines`（正则 `code-review item [0-9a-f]{12}` 与 `item [0-9a-f]{12}`）、`hygiene_oversize_items`（按提交 `items:` 清单摊派，单条目提交精确、多条目按条数均分上取整，>30 行且结果行 `reason` 为空）；在批收尾产物硬门之后、合回判定之前调用，结果写批结果行（任一非 0 为 WARNING，否则 INFO）并累加进 `chain_rollup.hygiene_*` 三键；扫描异常吞并留痕「卫生核查未执行」，不影响合回与核销；`core.code_fix.read_progress` 透出三键（dashboard 读侧沿 `core/dashboard/data/code_review.py` 既有 fix_progress 转导原样透出）
 - [ ] 4.3 `tests/test_agent_prompt_contract_code_fix.py`：新增「写入卫生」段锚点断言；既有结果行模板 verbatim 断言保持通过
 
 ## 5. 入账统计与读侧
 
-- [ ] 5.1 `core/agent_runner/maintenance_runs.py`：`run_code_review` 落账后把 `{run_id, at, policy, inserted, updated, merged_similar, skipped_admission}` 原子写入 `.fenix/code-review/ingest-stats.json`（flock、覆盖写）；抢救落账路径同样写；`_log_lane_run_metrics` 增可选 `admission: dict | None` 参数转发 `_log_run_metrics`，使 run_metrics 行携带 `admission_skipped`（不传时行不带该字段，与 `toolface` 参数同款向后兼容）
+- [ ] 5.1 `core/agent_runner/maintenance_runs.py`：`run_code_review` 落账后把 `{run_id, at, policy, inserted, updated, merged_similar, skipped_admission}` 原子写入 `.fenix/code-review/ingest-stats.json`（flock、覆盖写）；抢救落账路径同样写；`_log_lane_run_metrics` 增可选 `admission: dict | None` 参数转发 `_log_run_metrics`，使 run_metrics 行携带 `admission_skipped`（不传时行不带该字段，与 `toolface` 参数同款向后兼容）；`core/agent_runner/runner.py` 的 `_log_run_metrics` 增同款可选 `admission` 参数并在 metric_ctx 落 `admission_skipped` 键（沿 `toolface` / `latency` 双端参数先例，该方法为显式 kwargs 签名、usage_info 键白名单组装不透传，缺 runner 端改动则车道行无法携带该字段）
 - [ ] 5.2 `core/code_review.py` + `core/dashboard/data/code_review.py`：`read_progress` 增 `ingest_stats` 字段（文件缺失/损坏为 `null`），读侧转导不变
 - [ ] 5.3 `core/dashboard/static/src/services/dashboard.ts` + `pages/projects/components/QualityTab.tsx` + `locales/zh-CN.ts` + `locales/en-US.ts`：进度接口类型增 `ingest_stats`；审查卡片在有数据时显示次级文案「上轮入账：入 {inserted} / 相似合并 {merged} / 准入丢弃 {skipped}（档位 {policy}）」，中英双语键
 - [ ] 5.4 `core/dashboard/static/src/pages/settings/components/QualityPanel.tsx` + locales：代码质量卡在「周期性代码审查」开关下方增「台账准入」下拉（defect=仅缺陷 / all=全部），键 `admin.code_review.ledger_admission`，回填缺省 `defect`，`handleSave` 序列化，文案注明与修复节奏门限的分工
