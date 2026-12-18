@@ -98,6 +98,6 @@
 
 ## 8. 构建与自证
 
-- [ ] 8.1 `pnpm build` 成功；构建后以 headless Chromium（playwright）对 `dist` 伺服实例（`core/dashboard/static/dist` + 本机 dashboard 服务）做挂起式自证探针：路由拦截挂起全部 `/api/**`，依次进入 7 条路由，记录每页「标题栏 + 骨架可见」截图与 `ant-spin` 整页门缺席断言到 `.fenix/verify-evidence/add-dashboard-shell-first-loading/probe_results.json`；放行后记录详情页网络时序（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于主体详情数据落地（`detail` 首次非空，REST 或 SSE 任一通道；正常 REST 先到时序等价于晚于 `getSpecDetail` 响应完成）、展开下拉后才出现 `/api/specs?project=`）；探针脚本落 `.history/`（不提交）
-- [ ] 8.2 冷加载 JS 传输总量复核 ≤1.6MB gzip（骨架不引新依赖，antd Skeleton 已在产物内），数字记入实现说明
-- [ ] 8.3 实现说明（`.fenix-run-result.json` findings / 实现说明文件）记录：2.2 三个消费面核实结论、4.5 配置页表单可编辑性处置、M2 网络时序探针结果；frp 路径时序探测属外部隧道依赖，不在本任务内（由验证车道按需探测）
+- [x] 8.1 `pnpm build` 成功；构建后以 headless Chromium（playwright）对 `dist` 伺服实例（`core/dashboard/static/dist` + 本机 dashboard 服务）做挂起式自证探针：路由拦截挂起全部 `/api/**`，依次进入 7 条路由，记录每页「标题栏 + 骨架可见」截图与 `ant-spin` 整页门缺席断言到 `.fenix/verify-evidence/add-dashboard-shell-first-loading/probe_results.json`；放行后记录详情页网络时序（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于主体详情数据落地（`detail` 首次非空，REST 或 SSE 任一通道；正常 REST 先到时序等价于晚于 `getSpecDetail` 响应完成）、展开下拉后才出现 `/api/specs?project=`）；探针脚本落 `.history/`（不提交）
+- [x] 8.2 冷加载 JS 传输总量复核 ≤1.6MB gzip（骨架不引新依赖，antd Skeleton 已在产物内），数字记入实现说明
+- [x] 8.3 实现说明（`.fenix-run-result.json` findings / 实现说明文件）记录：2.2 三个消费面核实结论、4.5 配置页表单可编辑性处置、M2 网络时序探针结果；frp 路径时序探测属外部隧道依赖，不在本任务内（由验证车道按需探测）
