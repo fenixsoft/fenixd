@@ -334,6 +334,7 @@ export default function ProjectHomeTab({
   // initialPath 直达解析只做一次（挂载初值快照）：空串视为无 seed（常规根
   // 目录加载）；非空在首次激活时先按目录探测、404 回退父目录 + 文件命中
   const seedRef = useRef<string | null>(parseHomePath(initialPath) || null);
+  const seedPathMissingHoldRef = useRef(false);
 
   // filePath 拼接（code-review item 2c6696fda0a0：嵌套三元链被审查规则禁止，
   // 抽为 if/else 局部计算，范式对齐 dirLoadErrorMessage / HOME_VIEW_KIND_LABEL）
@@ -358,7 +359,12 @@ export default function ProjectHomeTab({
     let cancelled = false;
 
     const loadDir = async (target: string) => {
-      setError('');
+      // seed 未命中回退的「路径不存在」与 setDir 同帧：重跑 loadDir 持旗越过清空，保提示与父目录列表同屏
+      if (seedPathMissingHoldRef.current) {
+        seedPathMissingHoldRef.current = false;
+      } else {
+        setError('');
+      }
       setLoading(true);
       const cached = listCacheRef.current.get(target);
       if (cached) {
@@ -463,6 +469,7 @@ export default function ProjectHomeTab({
               contentCacheRef.current.set(seed, probed);
             }
           } else {
+            seedPathMissingHoldRef.current = true;
             setError(intl.formatMessage({ id: 'projects.home.pathMissing' }));
           }
         } catch (e) {
