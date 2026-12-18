@@ -335,7 +335,7 @@ def _ocr_lane_summary(project_root, run_id: str) -> str:
                     continue
                 try:
                     ev = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(ev, dict) and ev.get("type") == "start":
                     return str(ev.get("message") or "").strip()
@@ -559,7 +559,7 @@ def _parse_daemon_log_line(line: str):
     """
     try:
         ev = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(ev, dict):
         return None
