@@ -101,3 +101,11 @@
 - [x] 8.1 `pnpm build` 成功；构建后以 headless Chromium（playwright）对 `dist` 伺服实例（`core/dashboard/static/dist` + 本机 dashboard 服务）做挂起式自证探针：路由拦截挂起全部 `/api/**`，依次进入 7 条路由，记录每页「标题栏 + 骨架可见」截图与 `ant-spin` 整页门缺席断言到 `.fenix/verify-evidence/add-dashboard-shell-first-loading/probe_results.json`；放行后记录详情页网络时序（挂载期无 `/api/specs?project=`、`/api/alerts` 晚于主体详情数据落地（`detail` 首次非空，REST 或 SSE 任一通道；正常 REST 先到时序等价于晚于 `getSpecDetail` 响应完成）、展开下拉后才出现 `/api/specs?project=`）；探针脚本落 `.history/`（不提交）
 - [x] 8.2 冷加载 JS 传输总量复核 ≤1.6MB gzip（骨架不引新依赖，antd Skeleton 已在产物内），数字记入实现说明
 - [x] 8.3 实现说明（`.fenix-run-result.json` findings / 实现说明文件）记录：2.2 三个消费面核实结论、4.5 配置页表单可编辑性处置、M2 网络时序探针结果；frp 路径时序探测属外部隧道依赖，不在本任务内（由验证车道按需探测）
+
+## 验证修复（原地打回第 1 轮）
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/add-dashboard-shell-first-loading/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：ops-alert-tab-data-missing-frame=0e1d758813fb、frontend-guard-full-suite=9b4f607e228c
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
