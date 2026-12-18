@@ -148,7 +148,11 @@ def read_code_review_items(project_root, statuses=None, sort_by=None, sort_order
 
 
 def read_code_review_progress(project_root) -> dict:
-    """转导 ``core.code_review.read_progress``（进度结构保持一致）。"""
+    """转导 ``core.code_review.read_progress``（进度结构保持一致）。
+
+    narrow-review-fix-loop：``ingest_stats``（最近一轮入账统计，缺失/
+    损坏为 null）随 core 层返回值原样透传，本函数不增不改字段。
+    """
     return read_progress(project_root)
 
 
@@ -163,6 +167,9 @@ def read_code_review_fix_progress(project_root) -> dict:
     ``core.code_fix.read_progress`` 白名单合并保证，本函数只剔内部
     索引键；``worktree``/``run_id`` 是读侧定位 out 产物的内部
     索引，MUST NOT 外泄给前端。
+
+    narrow-review-fix-loop：``chain_rollup.hygiene_*`` 三键（写入卫生
+    指标）随 ``chain_rollup`` dict 原样透传，本函数不增不改字段。
     """
     from core.code_fix import read_progress as _fix_read_progress
 
