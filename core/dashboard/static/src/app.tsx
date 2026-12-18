@@ -9,7 +9,7 @@ import {
 } from '@ant-design/icons';
 import type { RunTimeLayoutConfig } from '@umijs/max';
 import { Link } from '@umijs/max';
-import { getIntl, getLocale, setLocale } from '@umijs/max';
+import { getIntl, getLocale, setLocale, useModel } from '@umijs/max';
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
@@ -63,18 +63,54 @@ if (typeof window !== 'undefined') {
 dayjs.locale(firstFrameLocale === 'en-US' ? 'en' : 'zh-cn');
 
 /**
- * 全局初始数据：拉取项目列表供侧边栏「项目」二级菜单使用
+ * 全局初始数据：项目列表（侧边栏「项目」二级菜单、运维页项目选择器、
+ * /projects 裸路径重定向三个消费面）
+ *
+ * dashboard-shell-first-loading 2.1 / D1「壳层启动不阻塞」：**同步**返回空
+ * 项目集——umi 在 initialState 未决时不挂载路由树，原 `await getOverview()`
+ * 会让整站冷加载只有 loading.tsx 启动环（frp ~0.5s 内容区框架全空）。
+ * 项目列表改由布局层组件 OverviewProjectsSync 后台拉取后 setInitialState
+ * 填充（挂载点 MUST 在布局层组件内——rootContainer 位处 umi model provider
+ * 之外拿不到 setInitialState；childrenRender 渲染于插件 Layout 包裹组件树内，
+ * dataflowProvider 之内，embed=1 下 ProLayout 的 header/menu 关闭也不影响其
+ * 挂载）。三个消费面均为「稍后填充」可接受（D1 影响面已列明）；拉取失败
+ * 降级保持空列表并 console.warn（原 getInitialState 口径延续）。
  */
 // [fenix-ignore:a16233978ed2] 界面内无创建/接入项目入口（注册经页面外 /fenix-dashboard 完成），且概览页已在加载/30s 心跳时用 setInitialState 校准菜单项目全集，访问概览即同步，无需整页刷新。
-export async function getInitialState(): Promise<{ projects: string[] }> {
-  try {
-    const d = await getOverview();
-    return { projects: (d.projects || []).map((p) => p.name) };
-  } catch (e) {
-    // 降级返回空列表，但记录失败原因，便于区分「确实没有项目」与「接口故障」
-    console.warn('Failed to load projects:', e);
-    return { projects: [] };
-  }
+export function getInitialState(): { projects: string[] } {
+  return { projects: [] };
+}
+
+// 会话期一次性标记：ThemeRoot 按档 key 重挂 children（ui-theme 既有语义）会
+// 连带重挂本组件，后台拉取只做一次防止每次切档重复请求 /api/overview
+let overviewProjectsSynced = false;
+
+/**
+ * 布局层项目列表后台填充组件（dashboard-shell-first-loading 2.1 / D1）：
+ * 经 childrenRender 挂进 ProLayout 内容区（Router/dataflow 上下文内），
+ * 挂载后异步拉取 /api/overview 并 setInitialState 填充项目全集。自身渲染
+ * null，不产生任何 DOM。
+ */
+function OverviewProjectsSync() {
+  const { setInitialState } = useModel('@@initialState');
+  useEffect(() => {
+    if (overviewProjectsSynced) return;
+    overviewProjectsSynced = true;
+    let cancelled = false;
+    getOverview()
+      .then((d) => {
+        if (!cancelled) setInitialState({ projects: (d.projects || []).map((p) => p.name) });
+      })
+      .catch((e) => {
+        // 降级保持空列表，但记录失败原因，便于区分「确实没有项目」与「接口故障」
+        // （原 getInitialState catch 口径逐字延续）
+        console.warn('Failed to load projects:', e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setInitialState]);
+  return null;
 }
 
 /**
@@ -467,5 +503,16 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     // 全站摘除、面包屑退役后，控件在 embed/移动端自动落内容区首行 48px 行壳位）。
     // 非 embed 分支不增键，布局配置与现状逐字节一致。
     ...(isEmbedMode() ? { menuRender: false, headerRender: false } : {}),
+    // 壳层项目列表后台填充（dashboard-shell-first-loading 2.1 / D1）：
+    // childrenRender 渲染于插件 Layout 包裹组件树内（useModel('@@initialState')
+    // 可用的最外层——rootContainer 位处 model provider 之外），header/menu
+    // 关闭的 embed 档下内容区包裹层恒渲染，OverviewProjectsSync 在该层后台
+    // 拉取 /api/overview 后 setInitialState 填充侧栏「项目」子菜单等项目消费面。
+    childrenRender: (dom) => (
+      <>
+        <OverviewProjectsSync />
+        {dom}
+      </>
+    ),
   };
 };

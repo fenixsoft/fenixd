@@ -31,6 +31,26 @@ export function useIntl() {
   return intl;
 }
 
+// umi history 单例桩（add-dashboard-shell-first-loading 5.1/5.2）：非组件纯函数
+// 模块（useSpecsPrefetch 的 shouldLaunchSpecsPrefetch）经 esbuild 捆绑直测时，
+// 模块链顶层的 `import { history } from '@umijs/max'` 需要具名导出才能成
+// bundle。纯函数直测不触达路由监听——桩提供最小 listen 通道保持模块链完整，
+// 语义桩（「history 单例是 pushState / back-forward / hash 赋值三路共同的订阅
+// 通道」契约）由生产实现与 web 场景承载。
+export const history = { listen: () => () => {} };
+
+// 路由参数/位置桩（add-dashboard-shell-first-loading 3.4：detail=null SSR 直测
+// 渲染详情页组件）：useParams 返回 demo 路由段（详情页标题栏 name/spec 取自
+// 路由——壳先出形态首帧即可见），useLocation 返回 default key（返回列表的
+// back 分支不触达，SSR 不跑交互）。现消费面仅 detail.tsx。
+export function useParams() {
+  return { name: 'demo-project', spec: 'demo-spec' };
+}
+
+export function useLocation() {
+  return { key: 'default', pathname: '/projects/demo-project/demo-spec' };
+}
+
 export const FormattedMessage = ({ id, values }) => formatMessage({ id }, values);
 
 export default intl;

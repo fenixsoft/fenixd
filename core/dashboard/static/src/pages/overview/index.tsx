@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Alert, Button, Card, Space, Spin } from 'antd';
+import { Alert, Button, Space } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 // 文案经 useIntl（add-framework-i18n-zh-en 3.4：本页自有静态中文文案迁 i18n 目录）
 import { useIntl, useModel } from '@umijs/max';
@@ -134,28 +134,26 @@ export default function OverviewPage() {
     };
   }, [load]);
 
-  // 主体三态分支（加载中/数据/空）抽局部函数按 if/else 返回（code-review
-  // item 0f1b0be7332c）：消除 alternate 内再嵌判定的链式三元，后续增加
-  // 「失败且无数据」类分支时按分支扩展、不再改写链。
+  // 主体分支按 if/else 返回（code-review item 0f1b0be7332c 先例）：「壳先出、
+  // 数据后填」（add-dashboard-shell-first-loading 4.1 / D2）——占位判定唯一键
+  // data === null，原 `if (loading && !data)` 整卡 Spin 分支退役（页面框架
+  // KPI 卡位与台账表头首帧渲染，loading 只作 ProjectTable 内联覆盖层）。
   const renderBody = () => {
-    if (loading && !data) {
-      return (
-        <Card>
-          <div style={{ textAlign: 'center', padding: 48 }}>
-            <Spin size="large" />
-          </div>
-        </Card>
-      );
-    }
-    if (data) {
+    if (data === null) {
+      // 首载失败（error && data === null）：数据区由上方错误 Alert（含重试）
+      // 承载，不再渲染占位表体（原 Spin 卡位；30s 心跳/重试随数据恢复自愈）
+      if (error) return null;
       return (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <IntroduceRow totals={data.totals} tokenRecent={data.token_usage?.recent ?? []} />
+          {/* totals=null：KPI 数值缺口显「—」（null 口径红线，IntroduceRow
+              可空改造见 components/IntroduceRow.tsx） */}
+          <IntroduceRow totals={null} tokenRecent={[]} />
           {/* playgroup 常驻面板已整体移除（add-integration-verify playgroup-panel
               REMOVED：工位观察职责收敛到集成验证时间轴节点与弹窗），本页不再
               渲染任何 playgroup 区块（含空态占位） */}
           <ProjectTable
-            projects={data.projects}
+            projects={[]}
+            loading={loading}
             onChanged={() => void load()}
             onProjectRemoved={removeProjectLocal}
             onProjectSettle={settleProjectLocal}
@@ -163,7 +161,17 @@ export default function OverviewPage() {
         </Space>
       );
     }
-    return null;
+    return (
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <IntroduceRow totals={data.totals} tokenRecent={data.token_usage?.recent ?? []} />
+        <ProjectTable
+          projects={data.projects}
+          onChanged={() => void load()}
+          onProjectRemoved={removeProjectLocal}
+          onProjectSettle={settleProjectLocal}
+        />
+      </Space>
+    );
   };
 
   return (

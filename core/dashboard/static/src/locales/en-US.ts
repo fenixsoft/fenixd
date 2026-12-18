@@ -738,6 +738,10 @@ export const enOverrides: Record<string, string> = {
   'projects.detail.empty.noVerifyProgress': 'No verification progress',
   'projects.detail.empty.noConclusion': 'No verification verdict',
   'projects.detail.switchSpec': 'Switch SPEC',
+  // Quick-switch dropdown empty state (add-dashboard-shell-first-loading 3.2:
+  // with the persistent arrow, single-SPEC projects show this panel empty state;
+  // silent failure shares this render, no separate error copy)
+  'projects.detail.switch.empty': 'No other SPECs',
   'projects.detail.missingParams.title': 'Missing parameters',
   'projects.detail.missingParams.desc': 'URL is missing the project or SPEC name. Re-enter from the project list.',
   'projects.detail.loadFailedTitle': 'Load failed',
@@ -1797,12 +1801,10 @@ export const enOverrides: Record<string, string> = {
   'commandCenter.pipeline.column.verifying': 'Verifying',
   'commandCenter.pipeline.column.pushed': 'Pushed',
   'commandCenter.pipeline.inflight': 'In flight · {lane} · since {time}',
-  'commandCenter.pipeline.loadHint': 'Loading delivery pipeline',
   'commandCenter.pipeline.queryFailed': 'Delivery pipeline query failed: {error}',
   'commandCenter.pipeline.refreshFailed': 'Delivery pipeline refresh failed: {error}',
   'commandCenter.pipeline.emptyColumn': 'Empty',
   // commandCenter.org.*: org overview screen (OrgGrid.tsx)
-  'commandCenter.org.loadHint': 'Loading org grid',
   'commandCenter.org.queryFailed': 'Org grid query failed: {error}',
   'commandCenter.org.refreshFailed': 'Org grid refresh failed: {error}',
   'commandCenter.org.teamAll': 'All teams',
@@ -1838,7 +1840,6 @@ export const enOverrides: Record<string, string> = {
   'commandCenter.ledger.colDuration': 'Duration',
   'commandCenter.ledger.colCost': 'Cost',
   'commandCenter.ledger.colStartedAt': 'Started at',
-  'commandCenter.ledger.loadHint': 'Loading execution ledger',
   'commandCenter.ledger.queryFailed': 'Execution ledger query failed: {error}',
   'commandCenter.ledger.refreshFailed': 'Execution ledger refresh failed: {error}',
   // screen.*: load/error placeholders shared by the three screens (pages/command-center/ScreenStates.tsx)

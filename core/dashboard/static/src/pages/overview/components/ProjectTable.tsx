@@ -223,11 +223,17 @@ export default function ProjectTable({
   onChanged,
   onProjectRemoved,
   onProjectSettle,
+  loading = false,
 }: {
   projects: ProjectSummary[];
   onChanged: () => void;
   onProjectRemoved?: (name: string) => void;
   onProjectSettle?: (name: string) => void;
+  /** 数据未到（壳先出占位期）的内联 loading 覆盖层键（add-dashboard-shell-
+   *  first-loading 4.1 / D2：loading 只作表格覆盖层不作占位判定键）。true 时
+   *  计数行显「—」、表格挂 antd loading 覆盖层、空态文案不渲染——防「共 0 个
+   *  项目」「无过滤结果」假空态混入 DOM（A1 红线，覆盖层遮不住 DOM 文本）。 */
+  loading?: boolean;
 }) {
   const { message, modal } = App.useApp();
   const intl = useIntl();
@@ -594,7 +600,9 @@ export default function ProjectTable({
       >
         <span style={{ fontSize: 16, fontWeight: 700 }}>{intl.formatMessage({ id: 'overview.ledger.title' })}</span>
         <span className="ov-num" style={{ fontSize: 12, color: OV_TEXT_QUATERNARY }}>
-          {intl.formatMessage({ id: 'overview.ledger.countRunningTotal' }, { count: projects.length, running: runCount })}
+          {/* 占位期（loading）计数缺口显「—」：数据未到不渲染「共 0 个项目」
+              假空态计数（dashboard-shell-first-loading A1 红线） */}
+          {loading ? '—' : intl.formatMessage({ id: 'overview.ledger.countRunningTotal' }, { count: projects.length, running: runCount })}
         </span>
         <span style={{ flex: 1 }} />
         <Input.Search
@@ -638,8 +646,13 @@ export default function ProjectTable({
           //   190（名称/胶囊行换行、路径 12px 约 165px 放得下），无滚动条容器
           //   下限扩到 700px——覆盖 994px 视口 sider 展开态容器 706。
           scroll={{ x: narrowLedger ? 700 : 890 }}
-          // 过滤无命中也要有空态（code-review item 4cc2d91e005b）
-          locale={{ emptyText: intl.formatMessage({ id: 'overview.ledger.emptyFiltered' }) }}
+          // 过滤无命中也要有空态（code-review item 4cc2d91e005b）；首载占位期
+          // （loading）空态文案不渲染——覆盖层遮不住 DOM 文本，「无过滤结果」
+          // 会在 API 挂起期间混入 DOM（dashboard-shell-first-loading A1 红线）
+          locale={{ emptyText: loading ? <span aria-hidden /> : intl.formatMessage({ id: 'overview.ledger.emptyFiltered' }) }}
+          // 首载占位期内联 loading 覆盖层（表头/筛选/框架照常可见，
+          // dashboard-shell-first-loading 4.1；数据到达后覆盖层消失）
+          loading={loading}
           rowClassName={() => 'ov-project-row'}
           onRow={(rec) => ({
             onClick: () => {

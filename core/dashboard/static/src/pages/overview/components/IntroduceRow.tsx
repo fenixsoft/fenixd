@@ -72,8 +72,11 @@ function Tile({
   );
 }
 
-/** 卡1：SPEC 总数 — 复刻 analysis 总销售额卡（大数字 + 周同比/日同比位置放今日/近7天更新小字） */
-function SpecCountTile({ totals }: { totals: OverviewTotals }) {
+/** 卡1：SPEC 总数 — 复刻 analysis 总销售额卡（大数字 + 周同比/日同比位置放今日/近7天更新小字）。
+ * totals=null（壳先出占位，add-dashboard-shell-first-loading 4.1）时数值缺口显
+ * 「—」不显 0（null 口径红线）；totals 已到但单字段缺失仍走既有 `?? 0` 兜底
+ * （数据已到语义，契约漂移容错不变）。 */
+function SpecCountTile({ totals }: { totals: OverviewTotals | null }) {
   const intl = useIntl();
   return (
     <Tile
@@ -81,42 +84,47 @@ function SpecCountTile({ totals }: { totals: OverviewTotals }) {
       tooltip={intl.formatMessage({ id: 'overview.kpi.specCountTooltip' })}
     >
       <div style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px', margin: '4px 0 6px' }}>
-        {totals.spec_count ?? 0}
+        {totals ? (totals.spec_count ?? 0) : '—'}
       </div>
       <div style={{ minHeight: 46, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
         <span style={{ whiteSpace: 'nowrap' }}>
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.updatedToday' })}</Typography.Text>
-          <Typography.Text strong>{totals.spec_updated_today ?? 0}</Typography.Text>
+          <Typography.Text strong>{totals ? (totals.spec_updated_today ?? 0) : '—'}</Typography.Text>
         </span>
         <span style={{ whiteSpace: 'nowrap' }}>
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.updatedWeek' })}</Typography.Text>
-          <Typography.Text strong>{totals.spec_updated_week ?? 0}</Typography.Text>
+          <Typography.Text strong>{totals ? (totals.spec_updated_week ?? 0) : '—'}</Typography.Text>
         </span>
       </div>
     </Tile>
   );
 }
 
-/** 卡2：任务进度 — 复刻 analysis 运营活动效果卡（大数字左 + 已完成右 + 渐变进度条） */
-function TaskProgressTile({ totals }: { totals: OverviewTotals }) {
+/** 卡2：任务进度 — 复刻 analysis 运营活动效果卡（大数字左 + 已完成右 + 渐变进度条）。
+ * totals=null 时百分比/完成数显「—」、进度条不渲染（0% 进度条属显 0 语义）。 */
+function TaskProgressTile({ totals }: { totals: OverviewTotals | null }) {
   const intl = useIntl();
-  const progress = pct(totals.task_done ?? 0, totals.task_total ?? 0);
+  const progress = totals ? pct(totals.task_done ?? 0, totals.task_total ?? 0) : null;
   return (
     <Tile title={intl.formatMessage({ id: 'overview.kpi.taskProgress' })}>
       <div className="overview-tile-numrow" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '4px 0 10px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{progress}%</span>
+        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{progress != null ? `${progress}%` : '—'}</span>
         <span>
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.done' })}</Typography.Text>
           <Typography.Text strong>
-            {totals.task_done ?? 0} / {totals.task_total ?? 0}
+            {totals ? `${totals.task_done ?? 0} / ${totals.task_total ?? 0}` : '— / —'}
           </Typography.Text>
         </span>
       </div>
-      <Progress
-        percent={progress}
-        strokeColor={{ '0%': '#108ee9', '100%': '#87d068' }}
-        status="active"
-      />
+      {progress != null ? (
+        <Progress
+          percent={progress}
+          strokeColor={{ '0%': '#108ee9', '100%': '#87d068' }}
+          status="active"
+        />
+      ) : (
+        <div style={{ minHeight: 8 }} />
+      )}
     </Tile>
   );
 }
@@ -186,17 +194,21 @@ function NormalizedBar({
   );
 }
 
-/** 卡4：活跃 Agent — 大数字 + 行内图例 + 归一化单行堆叠条（normalized stacked bar） */
-function ActiveAgentTile({ totals }: { totals: OverviewTotals }) {
+/** 卡4：活跃 Agent — 大数字 + 行内图例 + 归一化单行堆叠条（normalized stacked bar）。
+ * totals=null 时大数字显「—」、图例与堆叠条不渲染（「暂无活跃 Run」空态文案
+ * 为数据已到语义，占位期不得出现——add-dashboard-shell-first-loading A1）。 */
+function ActiveAgentTile({ totals }: { totals: OverviewTotals | null }) {
   const intl = useIntl();
-  const byType = totals.active_runs_by_type || {};
-  const total = totals.active_runs ?? 0;
+  const byType = totals?.active_runs_by_type || {};
+  const total = totals ? (totals.active_runs ?? 0) : null;
   const catTotal = AGENT_CATS.reduce((s, [keys]) => s + keys.reduce((x, k) => x + (byType[k] || 0), 0), 0);
   // 口径漂移守卫（code-review item 1bc6575b3de5）：服务端 active_runs 与
   // active_runs_by_type 口径漂移（byType 之和 > total）时，以 max(total, catTotal)
   // 作分段占比分母，保证条形各段 share 之和不超过 100%（大数字仍显示 total 本值）
-  const barTotal = Math.max(total, catTotal);
-  const other = Math.max(0, total - catTotal);
+  // totals=null 占位期：total 为 null，计算回退 0（图例/堆叠条由下方 ready 门隐藏）
+  const totalNum = total ?? 0;
+  const barTotal = Math.max(totalNum, catTotal);
+  const other = Math.max(0, totalNum - catTotal);
   const legendGray = useDimColor('rgba(0,0,0,0.65)');
   const data = [
     ...AGENT_CATS.map(([keys, labelId], i) => ({
@@ -225,7 +237,7 @@ function ActiveAgentTile({ totals }: { totals: OverviewTotals }) {
           margin: '4px 0 10px',
         }}
       >
-        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{total}</span>
+        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{total != null ? total : '—'}</span>
         <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
           {data.map((d) => (
             <span
@@ -253,7 +265,7 @@ function ActiveAgentTile({ totals }: { totals: OverviewTotals }) {
         </span>
       </div>
       <div style={{ minHeight: 20 }}>
-        {data.length ? (
+        {totals == null ? null : data.length ? (
           <NormalizedBar data={data} total={barTotal} />
         ) : (
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.noActiveRuns' })}</Typography.Text>
@@ -263,8 +275,10 @@ function ActiveAgentTile({ totals }: { totals: OverviewTotals }) {
   );
 }
 
-/** 卡3：Token 消耗 — 复刻 analysis 访问量卡（大数字合计 + 平滑面积图展示近 20 个 spec） */
-function TokenTile({ recent }: { recent: TokenUsageItem[] }) {
+/** 卡3：Token 消耗 — 复刻 analysis 访问量卡（大数字合计 + 平滑面积图展示近 20 个 spec）。
+ * dataReady=false（totals=null 占位期，add-dashboard-shell-first-loading 4.1）时
+ * 合计/均值显「—」、面积图与「暂无数据」空态不渲染（空态文案为数据已到语义）。 */
+function TokenTile({ recent, dataReady = true }: { recent: TokenUsageItem[]; dataReady?: boolean }) {
   const intl = useIntl();
   const sum = recent.reduce((s, r) => s + r.tokens, 0);
   // 面积图渐变起点按档取值（code-review item ed9514cfc0d6）：浅档维持原 white
@@ -315,16 +329,16 @@ function TokenTile({ recent }: { recent: TokenUsageItem[] }) {
           margin: '4px 0 6px',
         }}
       >
-        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{compactWan(sum)}</span>
+        <span style={{ fontSize: 28, fontWeight: 600, lineHeight: '40px' }}>{dataReady ? compactWan(sum) : '—'}</span>
         <span style={{ whiteSpace: 'nowrap' }}>
           <Typography.Text type="secondary">{intl.formatMessage({ id: 'overview.kpi.avgPerSpec' })}</Typography.Text>
           <Typography.Text strong>
-            {compactWan(recent.length ? Math.round(sum / recent.length) : 0)}
+            {dataReady ? compactWan(recent.length ? Math.round(sum / recent.length) : 0) : '—'}
           </Typography.Text>
         </span>
       </div>
       <div style={{ height: 46 }}>
-        {data.length ? (
+        {!dataReady ? null : data.length ? (
           <Area
             data={data}
             xField="spec"
@@ -353,20 +367,24 @@ export default function IntroduceRow({
   totals: totalsProp,
   tokenRecent,
 }: {
-  totals: OverviewTotals;
+  // totals 可空（add-dashboard-shell-first-loading 4.1）：概览页壳先出占位期
+  // 以 totals=null 渲染——数值缺口显「—」不显 0（null 口径红线）
+  totals: OverviewTotals | null;
   tokenRecent: TokenUsageItem[];
 }) {
   // item 9a04a96c354f：totals 缺失/非对象（旧后端或异常响应的契约漂移形态）时
   // 归一空对象——各 Tile 字段消费均有 `?? 0` / `|| {}` 兜底链（同 token_usage
-  // 的 ?. 兜底口径），归一后磁贴显示 0 值而非 totals.spec_count 直接 TypeError 整页崩溃
-  const totals = totalsProp && typeof totalsProp === 'object' ? totalsProp : ({} as OverviewTotals);
+  // 的 ?. 兜底口径），归一后磁贴显示 0 值而非 totals.spec_count 直接 TypeError 整页崩溃。
+  // null（数据未到的占位形态）保持 null 语义不归一——「—」缺口与 `?? 0`
+  // 契约漂移兜底是两种语义（dashboard-shell-first-loading A1），不得混淆。
+  const totals = totalsProp && typeof totalsProp === 'object' ? totalsProp : (totalsProp === null ? null : ({} as OverviewTotals));
   return (
     // 网格布局迁 global.less（2026-11-06 用户指令：移动端对齐 v2 概览 2×2 磁贴，
     // inline 样式会挡住移动断点媒体查询；桌面 auto-fit 口径不变）
     <div className="overview-intro-row">
       <SpecCountTile totals={totals} />
       <TaskProgressTile totals={totals} />
-      <TokenTile recent={tokenRecent} />
+      <TokenTile recent={tokenRecent} dataReady={totals != null} />
       <ActiveAgentTile totals={totals} />
     </div>
   );
