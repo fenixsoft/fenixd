@@ -2071,7 +2071,7 @@ class FFastTrackMixin:
                     # 写侧（planner-plan/fast-track 车道按注入 schema）仅产出
                     # 顶层数组形态，dict 包裹等漂移形态不做隐式解包，拒绝采信。
                     degrade_reason = f"顶层载荷为 {type(sc_data).__name__} 非数组"
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
                 # 覆盖门降级 MUST 留痕（code-review item 75770d2d2cc6）：静默
                 # 吞掉会使 designed_ids 保持空 → validate 按 None 跳过全量执行
                 # 比对，fail-closed 硬校验无声退化为仅结构校验。
