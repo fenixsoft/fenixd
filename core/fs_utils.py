@@ -200,6 +200,17 @@ def flock_release(fileobj) -> None:
     pal.flock_release(fileobj)
 
 
+# 锁竞争 errno 闭集与 PAL win32 后端 _LOCK_BUSY_ERRNOS 及 verify_* 同类闭集
+# 同口径：Windows msvcrt.locking 锁被占可报 EDEADLOCK(36)，缺位会把锁竞争
+# 误判为「文件系统不支持 flock」。
+_LOCK_BUSY_ERRNOS = frozenset({
+    errno.EACCES,
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    getattr(errno, "EDEADLOCK", 36),
+})
+
+
 def with_file_lock(path: Path, fn, *, nonblocking: bool = False,
                    timeout_s: Optional[float] = None):
     """在 path 同目录的 ``.<name>.lock`` 文件上加 flock 互斥后执行 fn。
@@ -232,7 +243,7 @@ def with_file_lock(path: Path, fn, *, nonblocking: bool = False,
                     flock_exclusive(lock_f, nonblocking=True)
                     break
                 except OSError as e:
-                    if e.errno not in (errno.EACCES, errno.EAGAIN):
+                    if e.errno not in _LOCK_BUSY_ERRNOS:
                         raise FileLockUnavailable(
                             f"文件系统不支持 flock（errno={e.errno}）") from e
                     if time.monotonic() >= deadline:
