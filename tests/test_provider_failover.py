@@ -1116,7 +1116,7 @@ class TestRatelimitShardedResume:
         from core.code_review import upsert_findings
 
         upsert_findings(proot, [{
-            "file": file_, "category": "maintainability",
+            "file": file_, "category": "correctness",
             "title": "存量未被本轮观测。", "severity": "minor",
             "description": "d", "suggestion": "s", "evidence": "e",
         }], review_id="seed", review_kind="manual_full")
@@ -1124,7 +1124,7 @@ class TestRatelimitShardedResume:
     @staticmethod
     def _finding(file_):
         return {"file": file_, "findings": [
-            {"line": 1, "severity": "minor", "category": "maintainability",
+            {"line": 1, "severity": "minor", "category": "correctness",
              "title": f"{file_} 本轮新发现。", "description": "d",
              "suggestion": "s", "evidence": "e"}]}
 

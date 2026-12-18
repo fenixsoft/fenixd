@@ -184,7 +184,7 @@ class TestCheckpointFlagPromptInjection(unittest.TestCase):
 
         proot = Path(tempfile.mkdtemp(prefix="cr-flag-prompt-"))
         try:
-            pb = PromptBuilder(SimpleNamespace(project_root=str(proot)))
+            pb = PromptBuilder(SimpleNamespace(project_root=proot))
             return pb._build_code_review_prompt(self.RUN_ID, detail), proot
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
@@ -531,8 +531,9 @@ class TestFlagResponseAnchorWrite(unittest.TestCase):
              redispatch_of=None):
         from core.agent_runner.maintenance_runs import run_code_review
 
+        # 第二条 title 与第一条保持低相似度（<0.55）：同文件邻域高相似会触发相似合并（narrow-review-fix-loop），inserted 断言按两条独立落账设计
         rows = [{"file": f, "findings": [_finding(title=f"t-{f}"),
-                                          _finding(title=f"s-{f}", category="style")]}
+                                          _finding(title="次要风格观察", category="style")]}
                 for f in out_files]
         runner = _ProdPathRunner(self.proot, run_id, out_rows=rows)
         if flag:
