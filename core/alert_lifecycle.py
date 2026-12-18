@@ -486,6 +486,7 @@ def evaluate_alert(
         # 存量回填（design D4）：无 trigger 字段 → 按 signal_type 推断
         if not backfill:
             return None
+        # [fenix-ignore:89715e7416be] 不可哈希 signal_type 在本判定链不抛 TypeError：本行与 is_spec_attached_signal/_self_heal_channel_applies 的成员判定均为 tuple 等值扫描（不做哈希，list/dict 脏值判 False→保守不闭环），唯一查表点 _SIGNAL_CONDITIONS.get 被本行成员判定前置——脏值在此已 return None，仅登记字符串可达查表。
         if signal_type not in BACKFILL_SIGNAL_TYPES:
             return None
 

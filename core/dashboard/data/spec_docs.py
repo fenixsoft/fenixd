@@ -227,6 +227,12 @@ def _read_title_fields(yaml_path: Path) -> dict:
     无空白包裹，strip 仅兜手写尾部空白等形态）。
     """
     try:
+        spec_dir = yaml_path.parent.resolve()
+        if not yaml_path.resolve().is_relative_to(spec_dir):
+            return {"title": None, "title_en": None}
+    except (OSError, ValueError, RuntimeError):
+        return {"title": None, "title_en": None}
+    try:
         st = yaml_path.stat()
         key = (str(yaml_path.resolve()), st.st_mtime_ns, st.st_size)
     except OSError:
@@ -278,7 +284,7 @@ def read_spec_titles(project_root, spec_name, archive_dirs: dict | None = None) 
         return {"title": None, "title_en": None}
     active = Path(project_root) / "spec" / "changes" / spec_name
     try:
-        if active.is_dir():
+        if active.is_dir() and not _spec_dir_symlink_escape(active, project_root):
             return _read_title_fields(active / ".spec.yaml")
     except OSError:
         # 入口探测 OSError 守卫（item 986e87b0f182）：EACCES/EIO 等非存在性
@@ -287,7 +293,7 @@ def read_spec_titles(project_root, spec_name, archive_dirs: dict | None = None) 
         return {"title": None, "title_en": None}
     if archive_dirs is not None:
         arc = archive_dirs.get(spec_name)
-        if arc is None:
+        if arc is None or _spec_dir_symlink_escape(Path(arc), project_root):
             return {"title": None, "title_en": None}
         return _read_title_fields(Path(arc) / ".spec.yaml")
     arc_dir = resolve_spec_dir(project_root, spec_name)

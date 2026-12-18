@@ -234,8 +234,8 @@ class MockModelServer:
                 ["node", str(MOCK_SERVER), "--port", str(self.port),
                  "--script", str(self.steps_file), "--log", str(self.log_file)],
                 stdout=subprocess.DEVNULL, stderr=fh)
-        deadline = time.time() + 15
-        while time.time() < deadline:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
             try:
                 with socket.create_connection(
                         ("127.0.0.1", self.port), timeout=0.5):

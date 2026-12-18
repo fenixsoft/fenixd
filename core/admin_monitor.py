@@ -8831,6 +8831,13 @@ class AdminMonitor:
                         # （人工显式触发不受限）。
                         if self._fixture_invocation_suppressed(signal):
                             continue
+                        if self._spec_intentionally_paused(signal.get("spec")):
+                            self.logger.info(
+                                "admin_monitor",
+                                f"Skipping orphan reschedule for frozen SPEC "
+                                f"'{signal.get('spec')}' (signal {sig_type}, run {rid})",
+                            )
+                            continue
                         # 信号死法冷却与夜间断窗/provider 瞬断冻结的预判（code-review
                         # item 8c429de6762c，比照 _retry_due_dispatch_failures 既有
                         # 口径）：两条跳过在 _invoke_administrator 内部均只写 skipped
@@ -9820,6 +9827,12 @@ class AdminMonitor:
         # 回退，预判未过不写痕、不耗配额，下轮巡检重评。
         if self._fixture_invocation_suppressed(signal):
             return False
+        if self._spec_intentionally_paused(signal.get("spec")):
+            self.logger.info(
+                "admin_monitor",
+                f"Skipping prompt_too_long reschedule for frozen SPEC '{signal.get('spec')}' (signal {sig_type}, run {rid})",
+            )
+            return True
         _sig_cooled, _block_reasons = self._dispatch_precheck_guards(signal)
         if _sig_cooled:
             self.logger.info(
@@ -10782,6 +10795,13 @@ class AdminMonitor:
         # 恒返回 []（code-review item fc9bcd6de005，语义见 docstring 返回值约定）
         return []
 
+    def _spec_intentionally_paused(self, spec) -> bool:
+        """spec 的 STATE 条目人工冻结三重判据只读判定（spec 空/读取异常按未冻结）。"""
+        try:
+            return bool(spec) and _is_intentionally_paused(self.state_machine.read_one(spec) or {})
+        except Exception:
+            return False
+
     def _dispatch_precheck_guards(self, signal: dict) -> tuple:
         """唤起前预判守卫判定单源（code-review item 052de970a16f）。
 
@@ -11087,10 +11107,18 @@ class AdminMonitor:
         落痕完成。
 
         返回值约定（code-review item 05825b6fe4e0）：信号死法冷却与夜间断窗/
-        瞬断冻结两个跳过路径返回 False（实际未派发 = 未送达，供 _handle_signal
+        瞬断冻结/人工冻结豁免三个跳过路径返回 False（实际未派发 = 未送达，供 _handle_signal
         透传 None 触发 run_once 的指纹备忘回滚）；其余路径（正常投递、
         agent_runner 缺失升级、守卫拒写）维持返回 None，语义不变。
         """
+        # 人工冻结豁免（单点 _is_intentionally_paused，同 _handle_signal 唤起前复查）：仅自动通道（signal_rec 非空）命中即让路——不派发、不落痕、不消费源记录，下轮重评；人工通道（signal_rec=None）始终响应。
+        if signal_rec is not None and self._spec_intentionally_paused(signal.get("spec")):
+            self.logger.info(
+                "admin_monitor",
+                f"Skipping auto-invocation for frozen SPEC '{signal.get('spec')}'"
+                f" (signal {signal.get('signal_type')})",
+            )
+            return False
         if self.agent_runner is None:
             # admin-dispatch-failure-escalation D2：重试派发遇 agent_runner 不
             # 可用 → bump 既有记录 retry_count 后结束，不重复落盘；非重试时

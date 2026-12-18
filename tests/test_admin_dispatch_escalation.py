@@ -259,18 +259,21 @@ class TestDispatchFailureRetry:
         assert prog_errs2[0].get("resolve_note") == "后续派发成功"
 
     def test_retry_frozen_spec_skipped(self, tmp_path):
-        """frozen spec → 跳过重试。"""
+        """frozen spec → 跳过重试。
+
+        冻结发生在首派失败落痕之后（首派自动通道冻结豁免会让路、不落失败痕）。
+        """
         runner = RecordingFakeRunner(exc_queue=[TypeError("freeze-me")])
         spec_name = "evo-frozen"
         _, mon = _make_monitor(tmp_path, {
-            spec_name: {"status": "implementing", "updated": utcnow_iso(),
-                        "frozen": True},
+            spec_name: {"status": "implementing", "updated": utcnow_iso()},
         }, runner)
         mon._invoke_administrator(_make_signal(spec=spec_name), {"id": "s1"})
         _force_past_retry_due(mon.store,
                               [e for e in _escalations(mon.store)
                                if e.get("signal_type") == "admin_dispatch_programming_error"
                                and not e.get("handled")][0]["id"])
+        mon.state_machine._specs[spec_name]["frozen"] = True
         runner.calls.clear()
         retried = mon._retry_due_dispatch_failures(time.time())
         assert retried == 0, "frozen spec 不应触发重试"

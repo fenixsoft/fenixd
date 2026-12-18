@@ -1389,7 +1389,7 @@ class VerificationPipeline:
             # 距 _dispatch_judge_or_reuse 内 D6 检查可能已隔数分钟，窗口内
             # spec 被人工复位/冻结接管时该写点会覆写较新状态 error——非
             # testing 时 DEBUG 丢弃（与 report_missing 分支同口径）。
-            _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+            _apply_status = _safe_read_entry(self, spec_name, where="_handle_verdict_evidence_rejection").get("status", "")
             if _apply_status != "testing":
                 self._context.logger.debug(
                     "pm_engine",
@@ -1438,7 +1438,7 @@ class VerificationPipeline:
             # 距 _dispatch_judge_or_reuse 内 D6 检查可能已隔数分钟，窗口内
             # spec 被人工复位/冻结接管时该写点会覆写较新状态 error——非
             # testing 时 DEBUG 丢弃（与 report_missing 分支同口径）。
-            _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+            _apply_status = _safe_read_entry(self, spec_name, where="_handle_verdict_evidence_rejection").get("status", "")
             if _apply_status != "testing":
                 self._context.logger.debug(
                     "pm_engine",
@@ -1482,7 +1482,7 @@ class VerificationPipeline:
             # 写 blocked 前二次核对（code-review item 5d28c6b0fe51）：judge 重试
             # 为长耗时操作，窗口内 spec 可能已被人工复位/冻结接管——非 testing
             # 时 DEBUG 丢弃，不覆盖较新状态（同入口 _apply_status 判据口径）。
-            _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+            _apply_status = _safe_read_entry(self, spec_name, where="_handle_verdict_evidence_rejection").get("status", "")
             if _apply_status != "testing":
                 self._context.logger.debug(
                     "pm_engine",
@@ -1574,7 +1574,7 @@ class VerificationPipeline:
         # 先于失败历史侧车写入（code-review item de5187db298b）：spec 已被人工
         # 复位/接管时结果整体丢弃，失败历史不得先行落账污染升级分型与轮间
         # diff（与 report_missing 分支同口径）。
-        _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        _apply_status = _safe_read_entry(self, spec_name, where="_handle_verdict_evidence_rejection").get("status", "")
         if _apply_status != "testing":
             self._context.logger.debug(
                 "pm_engine",
@@ -1746,7 +1746,7 @@ class VerificationPipeline:
         # ── 结果状态判据（fix-daemon-lifecycle-races D6，结果应用处最终核对）──
         # 前道守卫之后的取证校验/重试窗口内 spec 亦可能漂移，此处兜底：非 testing
         # → DEBUG 丢弃，不迁移/不派生/不重派。
-        _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+        _apply_status = _safe_read_entry(self, spec_name, where="_read_verdict_failclosed").get("status", "")
         if _apply_status != "testing":
             self._context.logger.debug(
                 "pm_engine",
@@ -1763,7 +1763,7 @@ class VerificationPipeline:
         # bug-found、不派生 fix。重试前复用入口状态判据（非 testing 丢弃，与
         # stale-result 防护同构，不新增竞态面）。
         if not verifier_result.ok:
-            retry_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+            retry_status = _safe_read_entry(self, spec_name, where="_read_verdict_failclosed").get("status", "")
             if retry_status == "testing":
                 self._context.logger.warning(
                     "pm_engine",
@@ -1857,7 +1857,7 @@ class VerificationPipeline:
                     # _apply_bug_found/_apply_verified 的 transition 覆写新一轮
                     # 状态。与下方二次不可读分支 _apply_status 判据同口径：
                     # 非 testing 时 DEBUG 丢弃本次结果，不交下游。
-                    _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+                    _apply_status = _safe_read_entry(self, spec_name, where="_read_verdict_failclosed").get("status", "")
                     if _apply_status != "testing":
                         self._context.logger.debug(
                             "pm_engine",
@@ -1916,7 +1916,7 @@ class VerificationPipeline:
                 # （frozen 门被此重派路径有意绕过；结果侧 frozen 终止/取消/
                 # 熔断已在重派返回处显式让位）——非 testing 时 DEBUG 丢弃，
                 # 不覆盖较新状态（同上方 _apply_status 判据口径）。
-                _apply_status = (self._context.state_machine.read_one(spec_name) or {}).get("status", "")
+                _apply_status = _safe_read_entry(self, spec_name, where="_read_verdict_failclosed").get("status", "")
                 if _apply_status != "testing":
                     self._context.logger.debug(
                         "pm_engine",
@@ -2974,7 +2974,7 @@ class VerificationPipeline:
             # 中间转换不清零（D4，防「毒 spec 借复位重置计数无限循环」）。
             try:
                 exhausted_rounds = int(
-                    (self._context.state_machine.read_one(spec_name) or {}).get(
+                    _safe_read_entry(self, spec_name, where="_handle_scenario_repaired").get(
                         SCENARIO_REPAIR_EXHAUSTED_FIELD, 0
                     )
                     or 0
@@ -3071,7 +3071,7 @@ class VerificationPipeline:
         # 守卫未重执行即假收敛为 verified。
         try:
             gate_exhausted_rounds = int(
-                (self._context.state_machine.read_one(spec_name) or {}).get(
+                _safe_read_entry(self, spec_name, where="_handle_scenario_repaired").get(
                     SCENARIO_REPAIR_EXHAUSTED_FIELD, 0
                 )
                 or 0
@@ -4089,7 +4089,7 @@ class VerificationPipeline:
                 # 该字段仅由 inconclusive 重验链路（连续 blocked-env 降档）写入、
                 # 健康轮自动复位，构造签名不变，既有测试兼容。降档来源标记随
                 # 引擎启动日志与 report 顶层 effective_parallel 透出（D3）。
-                _parallel_override = (self._context.state_machine.read_one(spec_name) or {}).get(
+                _parallel_override = _safe_read_entry(self, spec_name, where="_execute_stage2").get(
                     "_verify_parallel_override"
                 )
                 if _parallel_override is not None:
@@ -5009,7 +5009,7 @@ class VerificationPipeline:
                 # （2026-09-08 fix-verify-cli-cwd-isolation：已 pushed 后场景生成
                 # run 白跑 14min）。非 testing 一律丢弃，与 D6 同语义（注明当前
                 # 状态，不迁移不回退不派发）；replan 重排轮次同样经过本检查点。
-                _stage1_status = (self._context.state_machine.read_one(spec_name) or {}).get(
+                _stage1_status = _safe_read_entry(self, spec_name, where="_run_three_stage_verification_body").get(
                     "status", ""
                 )
                 if _stage1_status != "testing":

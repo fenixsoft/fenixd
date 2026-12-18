@@ -317,8 +317,14 @@ def _mutate_feedback(proto_dir: Path, mutate) -> tuple[str, str | None]:
             payload: dict | list = doc
         else:
             payload = entries
-        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        if len(text.encode("utf-8")) > MAX_FEEDBACK_FILE_BYTES:
+        try:
+            text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            encoded = text.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise FeedbackWriteRejected(
+                400, "feedback.json 内容含无法编码为 UTF-8 的字符（孤立代理对），"
+                     "拒绝写入") from exc
+        if len(encoded) > MAX_FEEDBACK_FILE_BYTES:
             raise FeedbackWriteRejected(
                 507, f"feedback.json 超过 {MAX_FEEDBACK_FILE_BYTES}B 总量上限，"
                      "拒绝写入；请归档历史批注后重试")

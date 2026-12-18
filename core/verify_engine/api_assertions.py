@@ -993,6 +993,19 @@ class ApiAssertionRunner:
                 "pass": False,
                 "error": "缺少 header 字段",
             }
+        if resp.get("type") == "sse":
+            return {
+                "type": "response_header",
+                "header": header,
+                "expected": expected,
+                "mode": mode,
+                "actual": None,
+                "pass": False,
+                "error": (
+                    "response_header 断言不支持 SSE 捕获（无 headers）；"
+                    "响应头断言请引用 http_request 捕获"
+                ),
+            }
         raw_headers = resp.get("headers")
         # fail-closed：headers 非 dict 形态（mock/手写 capture 来源的 list/str
         # 等）会让下方 .items() 抛 AttributeError，被 run() 兜底包成笼统

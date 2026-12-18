@@ -466,6 +466,9 @@ def main() -> int:
         # 等同目录 CLI 的错误输出口径一致，避免混入 stdout 解析流被吞
         print("用法: python3 fenix_process.py <spec-name>", file=sys.stderr)
         return 1
+    if sys.argv[1] in ("--help", "-h"):
+        print("用法: python3 fenix_process.py <spec-name>")
+        return 0
     try:
         report = render_report(PROJECT_ROOT, sys.argv[1])
     except ValueError as exc:

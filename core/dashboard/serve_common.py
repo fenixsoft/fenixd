@@ -116,7 +116,7 @@ def fetch_json(url: str, timeout: float) -> tuple[int | None, object | None]:
         return status, None
     try:
         return status, json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return status, None
 
 

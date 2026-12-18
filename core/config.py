@@ -319,7 +319,8 @@ def normalize_lane_stall_warn_minutes(value, default: int = 30) -> int:
         return default
     try:
         val = int(value)
-    except (TypeError, ValueError):
+    # YAML .inf/.-inf 经 int() 抛 OverflowError（.nan 走 ValueError），同回退缺省
+    except (TypeError, ValueError, OverflowError):
         return default
     return val if val >= 0 else default
 
@@ -1829,10 +1830,13 @@ class ConfigLoader:
             or (isinstance(poll, float) and not math.isfinite(poll))
             or poll <= 0
             or cls._int_exceeds_float_range(poll)
+            # 消费侧可行域预检：poll*60 秒超 TRANSIENT_BACKOFF_SECONDS_MAX 即 OverflowError 杀扫描线程
+            or cls._exceeds_backoff_sleep_bound(poll * 60)
         ):
             raise ValueError(
                 f"schedule.poll_interval_minutes must be a positive number "
-                f"within float range: {poll}"
+                f"within float range and within the sleep bound "
+                f"(value * 60 seconds): {poll}"
             )
 
         # Validate agents — max_concurrent / max_retries / max_turns 均为可选，

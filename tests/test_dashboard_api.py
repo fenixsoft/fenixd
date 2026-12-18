@@ -2397,8 +2397,9 @@ class TestCodeReviewItemsPagination:
                              "category": "bug", "title": f"major-{i}",
                              "description": "d", "suggestion": "s", "evidence": "e"})
         for i in range(minors):
+            # minor 需落 defect 档准入集（correctness/security），category=bug 会被台账准入门丢弃
             findings.append({"file": f"n{i}.py", "line": 1, "severity": "minor",
-                             "category": "bug", "title": f"minor-{i}",
+                             "category": "correctness", "title": f"minor-{i}",
                              "description": "d", "suggestion": "s", "evidence": "e"})
         upsert_findings(proot, findings, "code-review-test", "manual_full")
         if resolved:

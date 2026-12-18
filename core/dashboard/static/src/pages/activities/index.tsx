@@ -769,6 +769,7 @@ function AlertPanel({
   // 重试复用 onResolved（语义同为触发宿主 load() 重拉）。
   // 位置约束：MUST 在 causeSelect 定义之后（本分支引用它——真机探针实锤过
   // 放定义前的形态在生产压缩下 const→var 提升为 undefined，工具行静默空渲染）
+  // [fenix-ignore:be717e18dc3d] 告警失败占位分支已在本行拦截（!loading && !alertsData 即失败占位+重试），空态早退对失败形态不可达
   if (!loading && !alertsData) {
     return (
       <div>

@@ -487,7 +487,7 @@ class VAdjudicationMixin:
             return None
         try:
             data = json.loads(result_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             self._pm.logger.warning(
                 "pm_engine",
                 f"dispute judge 结果 JSON 不合法 '{spec_name}'"

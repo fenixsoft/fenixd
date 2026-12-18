@@ -250,7 +250,8 @@ def write_narrative_sidecar(
         except Exception:
             pass
         payload = {
-            "alert_id": aid,
+            # payload 存原始 alert_id（读侧按记录原始 id 合并查表），文件名仍用归一化 aid
+            "alert_id": alert_id,
             "text": text,
             "model": model,
             "at": datetime.now(timezone.utc).isoformat(),
