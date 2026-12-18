@@ -1765,13 +1765,6 @@
   - 调查评估：在夜间审查车道暴露，为 2026-12-15#可改进#3 家族第 5 例，本例首次同时拿到两段计量与终态行三方对账。已核实事实如上逐项核对。根因同既往裁决且证据加固：换道时计量段重置、终态行只写末段，告警扫描面按终态行取数（core/admin_monitor.py 取数注释「判据（终态 run_metrics 行 latency_stall_total_seconds）」）即失明；前段数据在事件侧完整在档（数据摘要 api-stall 行即事件侧口径），缺口收窄为消费面取数单源问题——本例新增结论是终态行的 cost_usd 与 input_tokens 同样只含末段，glm 段已实际发生的费用未入终态计量，损失口径比既往结论更宽。与存量关系：唯一承接 SPEC 草稿（消费面并段/对账，不动采集面）附于条目 f0260904624f，滞留 pending 等接受闸门（见接受闸门条目）。结论：确定性可修，落地前敞口随每次换道复发——本窗换道 2 次、其中 1 次即漏 637.7 秒停滞。
   - 建议：随自进化接受批次放行 f0260904624f 物化 add-chain-failover-stall-carry-in（消费面并段/对账，并把终态行成本与 token 一并累入末段前值）；下窗换道复发时按既有 5 例口径核对告警面漏报。
 
-- **知识fold失败累计37例两页滞留，根因收窄为归档时序窗**
-  - 自进化：问题成立 / 建议部分合理 / — 不需要
-  - 影响：两个 _inbox 候选知识页（iv-agent-phase-time-sinks.md 载集成验证 agent 阶段耗时观察、stray-departed-leftover-source-list-playbook.md 载主树散件处置实证）12-17 各再败两轮 fold（折叠：候选知识页并入域能力页的入库动作），折叠失败留痕累计 37 例（12-15 窗 24 例）；同族既有页 dashboard-write-token-and-files-gating.md 已于 12-17 10:38 治愈折叠入库——家族部分好转但两页仍滞留 _inbox，失败仅写 log.md 无告警、锚点治愈后不自愈。
-  - 证据：spec/knowledge/log.md 12-16 12:47 至 12-17 15:50 新增 13 行「折叠失败滞留」，五轮目标页各异（auto-update.md、locale-i18n.md、self-evolution.md、dispatch-preflight-coverage.md、api-stall-observability.md），原因均为「sources 指向不存在的目录: spec/changes/<X>」且 12-17 两轮的 <X> 恰为当轮归档中的 spec——10:42/10:45 失败指向 evo-repair-lane-credential-probe-fix（其归档提交 60a838c1d 落于 10:49）、15:47/15:50 失败指向 evo-stall-signal-archive-scan-reconciliation（归档提交 e9edcc863 落于 15:59）；两页现仍实测在 spec/knowledge/_inbox/；事后核对 dispatch-preflight-coverage.md 与 api-stall-observability.md 的 sources 锚点均已被归档管线改写为 spec/archive/2026-12-17-* 路径（治愈发生在失败之后）。
-  - 调查评估：在知识折叠车道暴露，为 2026-12-15#可改进#2 的延续且根因显著收窄。已核实事实：13 行失败留痕、两页滞留、锚点事后治愈三组证据互证。根因可写到时序层：归档管线先物理移走 spec/changes/<X> 目录、后才改写目标页 sources 锚点并提交，两者之间的窗口内 fold 校验（core/knowledge.py 按 sources 目录磁盘存在性判定）必然失败——推断链为校验时点（10:42）早于归档提交（10:49）而校验器报目录不存在，说明移目录在校验前已发生（未提交态）；失败轮锚点恰都指向当轮归档中 spec 即该时序窗的直接证据。至于候选页为何连续多轮都选中引用「归档中 spec」的目标页（内容匹配偏好）未核实，不预设。与存量关系：12-15 建议的「sources 指向 spec/changes/<X> 不存在时回退解析 spec/archive/*-X（归档目录名含日期前缀，按后缀匹配）」仍是对症的；本窗 10:38 的成功治愈例证明锚点改写落地后下一轮 fold 即可收敛，缺的只是校验回退或失败后自动重折。结论：时序耦合缺口确定性可修，滞留面随每次「同轮先归档后折叠」累积。
-  - 建议：①fold 校验对 sources 指向 spec/changes/<X> 不存在时回退解析 spec/archive/*-X；②对「锚点已治愈」的失败页在下一轮 fold 自动重试一次（10:38 成功例证明重试即收敛）；③两页滞留随下次折叠交付一并出清。
-
 - **幻影成功分类缺口未修，两条自查告警挂满3天**
   - 自进化：问题部分成立 / 建议不合理 / — 不需要
   - 影响：死于 429 限流的 run 被收尾链按 result 行存在记成 success 的分类缺口（幻影成功）本窗零新例（窗内零 API 死亡、失败统计 0 与档案逐一吻合），但对应 2 条自省升级告警龄期恰满 3 天无人消费（数据摘要超期提醒 2 条即此）；修复缺位下每次 429 收尾期复发都会再污染成功统计并新增老化告警。
@@ -1822,6 +1815,7 @@
   - 建议：按止损判据继续观察；若再现 ≥50% 命中，先核实该 run 的 scope 结构与 daemon 提示词装载时点（排除场景差异假说）再评估模型版本对照；evolution 与 planner-judge 两车道若下窗再命中即比照三模板既有做法评估补输出纪律节。
 
 ## 2026-12-19
+
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/docs-help/help-docs-entry-skill.md：锚点悬空: help/en/
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-shell-first-loading.md：锚点悬空: components/IntroduceRow.tsx；锚点悬空: components/ProjectTable.tsx；锚点悬空: components/ChainPanel.tsx
