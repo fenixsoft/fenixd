@@ -1,6 +1,6 @@
 # 测试工位
 
-> 最后更新：2026-12-18 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-19 ｜ 适用版本：≥ v0.2.31
 
 本页介绍 playgroup 提供的测试工位形态、各形态的命令面与实况观看方式、集成验证轮如何选择和消费工位，以及安装注册与远程访问实况的方法。
 
@@ -101,6 +101,16 @@ iv:
 | `windows` | 桌面实况 | 工位桌面，经同源反代嵌入 noVNC |
 | `android` | Android 画面 | 设备屏幕，经同源反代嵌入 noVNC |
 | `windows-ssh`、`linux-ssh` | 终端实况 | agent 经 `exec` 执行的命令与输出，以终端样式实时回放，错误输出显示为红色 |
+
+各形态的实况画面如下，依次是 Windows 桌面工位与 Android 工位的 VNC 画面，以及 `windows-ssh` 与 `linux-ssh` 工位的只读终端。终端里的命令头带时间戳，命令失败时错误输出以红色显示。
+
+![windows 桌面形态的桌面实况：Windows 11 桌面上一个由 run-visible 启动的 PowerShell 窗口，打印主机名、系统版本、用户与 shell 版本，窗口随工位保留](../images/21-live-windows-desktop.png)
+
+![android 形态的 Android 画面：设备屏幕上打开的英文 Settings 应用，列出网络、已连接设备、应用与通知等条目](../images/21-live-android.png)
+
+![windows-ssh 形态的终端实况：带时间戳的 PowerShell 命令与输出，含系统版本表、进程表与 C 盘用量表，最后一条命令的错误输出以红色显示](../images/21-live-terminal-windows-ssh.png)
+
+![linux-ssh 形态的终端实况：带时间戳的 bash 命令与输出，含发行版信息、内核版本、Python 与 git 版本、工作目录列表，最后一条命令的错误输出以红色显示](../images/21-live-terminal-linux-ssh.png)
 
 终端实况由 playgroup 侧的只读终端服务提供。工位没有画面可看时，观察者看到的是 agent 实际执行的命令流，这与桌面工位看屏幕是不同的观察方式。弹窗另有「弹出实况窗口」按钮，可在独立窗口观看。详见 [Dashboard 操作手册](08-dashboard.md)。
 

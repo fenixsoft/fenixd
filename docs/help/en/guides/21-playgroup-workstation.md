@@ -1,6 +1,6 @@
 # Test workstations
 
-> Last updated: 2026-12-18 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-19 ｜ Applies to: ≥ v0.2.31
 
 This page introduces the test workstation flavors playgroup provides, the command surface and live view of each flavor, how integration verification rounds choose and consume workstations, and how to install and register playgroup and reach the live view remotely.
 
@@ -101,6 +101,16 @@ The entry point for watching a workstation is on the SPEC detail page. The integ
 | `windows` | Desktop live view | The workstation desktop, noVNC embedded through the same-origin reverse proxy |
 | `android` | Android screen | The device screen, noVNC embedded through the same-origin reverse proxy |
 | `windows-ssh`, `linux-ssh` | Terminal live view | The commands the agent ran through `exec` and their output, replayed live in terminal style, with error output in red |
+
+The live views of the flavors follow: the VNC pictures of the Windows desktop workstation and the Android workstation, then the read-only terminals of the `windows-ssh` and `linux-ssh` workstations. In the terminals each command header carries a timestamp, and the error output of a failed command is shown in red.
+
+![Desktop live view of the windows flavor: a PowerShell window started by run-visible on the Windows 11 desktop, printing the host name, OS version, user, and shell version, with the window kept for the life of the workstation](../../images/21-live-windows-desktop.png)
+
+![Android screen of the android flavor: the English Settings app open on the device screen, listing entries such as Network, Connected devices, Apps, and Notifications](../../images/21-live-android.png)
+
+![Terminal live view of the windows-ssh flavor: timestamped PowerShell commands and output, including the OS version table, a process table, and the C drive usage table, with the error output of the last command in red](../../images/21-live-terminal-windows-ssh.png)
+
+![Terminal live view of the linux-ssh flavor: timestamped bash commands and output, including the distribution name, kernel version, Python and git versions, and a working directory listing, with the error output of the last command in red](../../images/21-live-terminal-linux-ssh.png)
 
 The terminal live view is served by a read-only terminal service on the playgroup side. When a workstation has no picture to watch, the observer sees the stream of commands the agent actually ran, which is a different way of watching from looking at the screen of a desktop workstation. The dialog also has a "Pop out live window" button for watching in a separate window. See the [Dashboard handbook](08-dashboard.md).
 
