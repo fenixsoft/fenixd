@@ -59,7 +59,11 @@ def parse_report(project_root, spec_name) -> dict:
     if validate_spec_name(spec_name):
         return {"exists": False}
     rp = Path(project_root) / ".fenix" / "verify-progress" / spec_name / "report.json"
-    if not rp.exists():
+    # exists() 同 is_dir() 只吞存在性 errno：EACCES/EIO 上抛按「不存在」降级（同 list_screenshots 入口口径）
+    try:
+        if not rp.exists():
+            return {"exists": False}
+    except OSError:
         return {"exists": False}
     try:
         data = json.loads(rp.read_text(encoding="utf-8"))
@@ -270,7 +274,10 @@ def _load_run_result(project_root, spec_name) -> dict | None:
         ),
     ]
     for path, needs_spec_check in candidates:
-        if not path.exists():
+        try:
+            if not path.exists():
+                continue
+        except OSError:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -389,7 +396,10 @@ def parse_verdict(project_root, spec_name) -> dict:
     if validate_spec_name(spec_name):
         return {"exists": False, "status": "", "status_detail": "", "conclusion": "", "summary": {}}
     path = Path(project_root) / "spec" / "changes" / spec_name / "verification-report.md"
-    if not path.exists():
+    try:
+        if not path.exists():
+            return _verdict_from_run_result(project_root, spec_name)
+    except OSError:
         return _verdict_from_run_result(project_root, spec_name)
     try:
         content = path.read_text(encoding="utf-8")
@@ -460,9 +470,9 @@ def parse_verdict(project_root, spec_name) -> dict:
     # 兜底：全文搜索计数（处理 "通过：0 | 失败：0 | 错误：10" 行内连写）
     if any(v is None for v in summary.values()):
         for pat, field in [
-            # 否定环视排除「未通过」「不通过」前缀，避免兜底把失败计数误计为 passed
+            # 前缀环视同 failed/errors 口径：紧邻 CJK 的动宾叙事（未通过/冒烟用例通过：N）不命中
             # [fenix-ignore:35c45d919fae] 「通过率/失败率/错误率：N」形态中「率」隔断关键词与冒号，兜底正则要求关键词后紧跟 [：:]（\s* 仅吃空白）故永不命中，_fold_summary 键表亦无率形键，passed/failed/errors 保持 None，所述误折桶不可复现（实测正则三率形态均 None）
-            (r"(?<![未不])通过", "passed"),
+            (r"(?<![一-鿿])通过", "passed"),
             # failed/errors 补同类否定环视（code-review item 3d6dcce58d8e），
             # 防叙事文本误折进失败计数：① 前缀——「重试失败：3」「登录失败：2」
             # 动宾叙事关键词紧邻 CJK 汉字不命中，真计数行关键词总在行首或分隔符
