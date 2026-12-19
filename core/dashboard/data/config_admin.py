@@ -542,10 +542,11 @@ def _read_yaml_dict(path: Path, err_prefix: str = "读取现有配置失败") ->
     try:
         with path.open("r", encoding="utf-8") as f:
             loaded = yaml.safe_load(f)
-    except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+    except (yaml.YAMLError, OSError, UnicodeDecodeError, RecursionError) as e:
         # UnicodeDecodeError：PyYAML 对已解码 str 流不包装异常，文件为非 UTF8
         # 编码（如 GBK）时 stream.read() 抛出——既非 YAMLError 也非 OSError，
         # 缺则逃出 except 直达 HTTP 层成 500（code-review item eeec7a6f3ff5）
+        # RecursionError：PyYAML 对超深嵌套流集合递归下降抛出，同非 YAMLError
         return None, f"{err_prefix}: {e}"
     if loaded is None:
         return {}, None
@@ -1278,7 +1279,7 @@ def read_config(scope_root, scope: str = "project") -> dict:
     try:
         with config_path.open("r", encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
-    except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+    except (yaml.YAMLError, OSError, UnicodeDecodeError, RecursionError) as e:
         # UnicodeDecodeError：PyYAML 对已解码 str 流不包装异常，文件为非 UTF8
         # 编码（如 GBK）时 stream.read() 抛出——既非 YAMLError 也非 OSError，
         # 缺则逃出 except 直达 HTTP 层成 500（code-review item eeec7a6f3ff5）
@@ -1498,7 +1499,7 @@ def read_effective_config(project_root) -> dict:
                 result["sources"] = _managed_key_sources(loaded)
             else:
                 result["error"] = "配置文件顶层不是对象"
-        except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+        except (yaml.YAMLError, OSError, UnicodeDecodeError, RecursionError) as e:
             # UnicodeDecodeError：非 UTF8 编码文件 read() 即抛（code-review
             # item eeec7a6f3ff5，与五处 yaml 读取点同款口径）
             result["error"] = f"配置文件解析失败: {e}"
@@ -4279,7 +4280,7 @@ def _source_provider_defs(source_scope) -> list:
                     loaded = yaml.safe_load(f)
             else:
                 loaded = {}
-        except (yaml.YAMLError, OSError, UnicodeDecodeError):
+        except (yaml.YAMLError, OSError, UnicodeDecodeError, RecursionError):
             # 非法/不可读的用户级配置不阻断流程：按「源无可补齐定义」处理
             # （本文件无模块级 logger，静默降级——引用了缺失 provider 的目标
             # 在补齐分支单独失败并给出含名字的明确错误）
