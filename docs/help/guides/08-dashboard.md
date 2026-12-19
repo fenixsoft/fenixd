@@ -1,6 +1,6 @@
 # Dashboard 操作手册
 
-> 最后更新：2026-12-18 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-19 ｜ 适用版本：≥ v0.2.31
 
 本页按页面与分面逐项说明 Dashboard 的功能与操作入口，涵盖集成验证、质量门禁与设置页各页签，并指出告警处置所在的位置。
 
@@ -97,7 +97,7 @@ URL 持久化由 `?tab=home&path=<路径>` 承担，它记录当前浏览位置�
 
 结果存在失败、错误或超时条目时，分面提供「自动修复回归问题」按钮。点击后写 `.fenix/code_fix_request.json` 信号，由 daemon 消费；按钮进入受理 → 执行 → 完成的回链轮询，约 1 秒间隔。修复执行进度由「代码修复进度卡」展示，它读取 `.fenix/code-review/fix-progress.json` 与 fix-deferred 台账状态；进度卡为**条级**粒度，done/total 逐条可见，并合成 code-fix run 的启动阶段一并呈现，例如选批与 WIP 预检等前置阶段。失败、错误以及超时与长耗时用例以 `regression-` 前缀转入 code-fix 台账，超时条目锚定 `verify.yaml` 的 regression 配置，同一指纹复发会自动重开条目。
 
-「代码审查」分面是代码审查问题台账的展示与操作入口，提供「全库审查」「当期审查」「自动修复」「生成修复 SPEC」与「全部忽略」，其中「生成修复 SPEC」带确认框三档。手动触发的受理是异步回链的，请求受理后按 `started` / `dropped` / `failed` 三态反馈，分别表示已受理开跑、判重复或窗口外丢弃、受理失败。受理窗口内重复触发返回 409 `code_review_ack_pending`，表示上一轮仍处窗口内且无新 run；前端对应禁用按钮并两段轮询，受理凭据落 `.fenix/code-review/code_review_request_result.json`。台账条目支持以 `[fenix-ignore:<item_id>] <理由>` 注释固化误报裁决，审查 LLM 复核时不得再上报；「全部忽略」批量置 ignored 终态，code-fix 只对可豁免的拒绝理由走忽略处理，即 false_positive 与 not_worth_fixing。分面还显示一行「上轮入账」次级文案，按「入 N / 相似合并 M / 准入丢弃 K（档位 P）」给出最近一轮审查的落账统计：入为新增条目数，相似合并为措辞漂移归并进既有条目的条数，准入丢弃为被台账准入门挡掉的评判类条数；没有落账记录时不显示该行。丢弃计数持续偏高说明审查器上报口径漂移，见[治理与保障](07-governance-safeguards.md)。
+「代码审查」分面是代码审查问题台账的展示与操作入口，提供「全库审查」「当期审查」「自动修复」「生成修复 SPEC」与「全部忽略」，其中「生成修复 SPEC」带确认框三档。手动触发的受理是异步回链的，请求受理后按 `started` / `dropped` / `failed` 三态反馈，分别表示已受理开跑、判重复或窗口外丢弃、受理失败。受理窗口内重复触发返回 409 `code_review_ack_pending`，表示上一轮仍处窗口内且无新 run；前端对应禁用按钮并两段轮询，受理凭据落 `.fenix/code-review/code_review_request_result.json`。台账条目支持以 `[fenix-ignore:<item_id>] <理由>` 注释固化误报裁决，审查 LLM 复核时不得再上报；「全部忽略」批量置 ignored 终态，code-fix 只对可豁免的拒绝理由走忽略处理，即 false_positive 与 not_worth_fixing。问题表中部分条目的标题旁带「复发自」标签，表示该位置此前已有条目进入已解决或已忽略终态，近期又被审查以相似措辞再次报出；框架按新条目入账使其回到修复池，标签悬浮显示原条目标识全文，便于对照旧问题确认是否为修复引入的回归。分面还显示一行「上轮入账」次级文案，按「入 N / 相似合并 M / 准入丢弃 K（档位 P）」给出最近一轮审查的落账统计：入为新增条目数，相似合并为措辞漂移归并进既有条目的条数，准入丢弃为被台账准入门挡掉的评判类条数；没有落账记录时不显示该行。丢弃计数持续偏高说明审查器上报口径漂移，见[治理与保障](07-governance-safeguards.md)。
 
 「项目架构」分面承载按需生成的项目架构图。系统**不自动生成**：从未生成过时展示空态文案与「刷新架构图」按钮，点击后后端经 `POST /api/architecture/refresh` 仅做受理，随后起后台线程 spawn 一次性 headless agent 跑**单段**生成管线。agent 按 `agent.harness` 配置解析为 claude 或 dsh，切换后下一轮刷新即生效，无需重启；floorplan skill 随库分发于 `vendor/floorplan/`，无需安装，零网络依赖。管线流程为 floorplan 脚本机械扫描项目代码 → 按契约划分子系统并写 `architecture.json` → 构建校验迭代至通过 → 导出**自包含单文件**交互式 HTML 架构图，图内联全部脚本与样式，无外部请求。产物按项目存于 `.fenix/architecture/`，属 gitignored 运行时产物；floorplan 的中间产物在 `.fenix/architecture/floorplan/`。架构图经 `GET /api/architecture/diagram` 下发，前端以 `sandbox="allow-scripts"` 的 iframe 沙箱渲染，不带 allow-same-origin，产物脚本与主站隔离。生成期间按钮置灰并以 3 秒间隔轮询状态，接口为 `GET /api/architecture/status`；同一项目同一时间只允许一路生成在飞，重复触发返回 409。图的形态契约要求 3–9 个顶层子系统，大节点可再带子节点；要有调用与数据流；外部依赖以 external 节点表达；节点与说明中文标注。产物按「退出码 → 文件存在且非空 → 自包含 HTML 特征 → 顶层节点数 ∈ [3, 9]」机械判定，不采信 agent 自述；节点数无法提取时记空放行，可用性优先。刷新即覆盖旧图，只保留最近一次。
 

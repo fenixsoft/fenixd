@@ -3904,9 +3904,12 @@ def _salvage_upsert_and_writeoff_anchor(
     完整性守卫把关）。红线与既有抢救一致：本助手不核销、不激活 code-fix
     检查点、不触碰 run_ok。落账异常原样上抛由调用方既有 except 收口（不改
     变失败终态）；写锚失败只 WARNING 留痕。返回 (inserted, updated,
-    skipped_admission, merged_similar)——后两者为 narrow-review-fix-loop
-    新增透传（抢救落账与主路径同一准入门，丢弃/相似合并计数随抢救路径
-    出账，供 ingest-stats 与 run_metrics 汇总）。
+    skipped_admission, merged_similar, recurrence_opened)——前三者透传自
+    narrow-review-fix-loop（抢救落账与主路径同一准入门，丢弃/相似合并计数
+    随抢救路径出账，供 ingest-stats 与 run_metrics 汇总）；末位
+    recurrence_opened 透传自 fix-review-writeoff-chain-and-terminal-dedup
+    2.2（终态相似命中新建的复发条目数，inserted 的子集，随 ingest-stats
+    出账）。
     """
     stats = upsert_findings(
         runner.project_root,
@@ -3918,6 +3921,7 @@ def _salvage_upsert_and_writeoff_anchor(
     updated = stats.get("updated", 0)
     skipped_admission = stats.get("skipped_admission", 0)
     merged_similar = stats.get("merged_similar", 0)
+    recurrence_opened = stats.get("recurrence_opened", 0)
     try:
         from core.code_review import write_ingest_stats, ledger_admission_config
 
@@ -3931,6 +3935,7 @@ def _salvage_upsert_and_writeoff_anchor(
                 "updated": updated,
                 "merged_similar": merged_similar,
                 "skipped_admission": skipped_admission,
+                "recurrence_opened": recurrence_opened,
             },
         )
     except Exception as _stats_e:  # noqa: BLE001 — 统计落盘失败只留痕
@@ -3961,7 +3966,93 @@ def _salvage_upsert_and_writeoff_anchor(
                     "code-review",
                     f"{anchor_fail_label}（run {run_id}）: {_anchor_e}",
                 )
-    return inserted, updated, skipped_admission, merged_similar
+    return inserted, updated, skipped_admission, merged_similar, recurrence_opened
+
+
+def _chain_ancestor_findings(runner, *, run_id: str, chain_root: str) -> list:
+    """核销观测集的祖先产物发现并集（fix-review-writeoff-chain-and-terminal-dedup 1.2）。
+
+    以链根为入参展开 ``redispatch_chain_run_ids``（自入参 run 向后代展开、
+    先根后链；``redispatch_of`` 恒指向链根，与覆盖门
+    ``cumulative_covered_files`` 同款入参——以续审 run 自身 id 入参在扁平链
+    下只返回本 run、取不到祖先），祖先集 = 链上除本 run 外全部 run（含链根
+    与同链兄弟重派 run）。对每个祖先 run 经 ``read_review_out_rows`` 取结果
+    行的 ``findings`` 逐条展开（行内 findings 非列表跳过；finding 层
+    ``file`` 缺省取行级 file 兜底，与聚合读侧 ``_read_code_review_out`` 同
+    口径）。产物缺失 / 损坏（含读取失败与零有效行）按空集并入并 WARNING
+    留痕——观测集少一并集只是核销变保守（少核销由下一轮全仓 run 兜底），
+    不 BLOCK 收尾。返回发现 dict 列表（与调用方本 run findings 同形态，
+    供下游同一指纹现算与 1:1 去重消费）。
+    """
+    from core.code_review import read_review_out_rows, redispatch_chain_run_ids
+
+    _log = getattr(runner, "logger", None)
+
+    def _on_error(src, exc) -> None:
+        if _log is not None:
+            _log.warning(
+                "code-review",
+                f"核销观测集祖先产物读取失败按空集并入（run {run_id}）: "
+                f"{src.name} ({exc})",
+            )
+
+    merged: list = []
+    for rid in redispatch_chain_run_ids(runner.project_root, chain_root):
+        if rid == run_id:
+            # 本 run 的产物行由调用方 findings 直接入观测集，此处只收祖先
+            continue
+        rows = read_review_out_rows(runner.project_root, rid, on_error=_on_error)
+        if not rows:
+            # 缺失（run 早夭零分片）/损坏（行均不可解析）按空集并入观测集
+            # 并留痕：12-19 事故的双保险之一（观测集跨链累计）在产物缺失时
+            # 会失真，保护带兜底（design D1），但失真本身必须可见可排查。
+            if _log is not None:
+                _log.warning(
+                    "code-review",
+                    f"核销观测集祖先 run {rid} 产物行缺失或损坏，按空集并入"
+                    f"（run {run_id}）——保护带兜底本链新入账条目",
+                )
+            continue
+        for row in rows:
+            findings_rows = row.get("findings")
+            if not isinstance(findings_rows, list):
+                # 单文件无结果行：不贡献观测（与聚合读侧同口径，不计错）
+                continue
+            row_file = str(row.get("file") or "")
+            for finding in findings_rows:
+                if not isinstance(finding, dict):
+                    continue
+                item = dict(finding)
+                item.setdefault("file", row_file)
+                if item.get("file"):
+                    merged.append(item)
+    return merged
+
+
+def _chain_root_protect_after(runner, *, run_id: str, chain_root: str):
+    """链内新入账保护带锚：链根 run manifest 的 ``requested_at``（1.3）。
+
+    ``redispatch_of`` 恒指向链根，直接读链根 manifest 元数据（与覆盖门同
+    源的审计载体）；``requested_at`` 是确定性锚，语义即「本链开始之后入账
+    的条目」（design D2，不引入宽度时间窗）。manifest 缺失 / 损坏 / 无
+    ``requested_at`` 字段（旧版本 manifest / 空占位）时返回 None 并 WARNING
+    留痕——不传保护带，核销退化为仅观测集跨链累计（另一保险仍在位）。
+    """
+    from core.code_review import read_manifest_meta
+
+    _log = getattr(runner, "logger", None)
+    meta = read_manifest_meta(runner.project_root, chain_root)
+    requested_at = meta.get("requested_at")
+    if not isinstance(requested_at, str) or not requested_at:
+        if _log is not None:
+            _log.warning(
+                "code-review",
+                f"链根 run {chain_root} manifest 缺失或无 requested_at，"
+                f"本续审 run {run_id} 不设链内新入账保护带（核销仅按观测集"
+                f"跨链累计把关）",
+            )
+        return None
+    return requested_at
 
 
 # ── 周期性代码审查 run（add-code-review-agent-and-quality-tab）──────
@@ -4419,6 +4510,9 @@ def run_code_review(
     # （admission_skipped）。
     skipped_admission = 0
     merged_similar = 0
+    # 复发新建计数（fix-review-writeoff-chain-and-terminal-dedup 2.2）：
+    # 终态相似命中新建条目数，随主路径或任一抢救路径落账取得
+    recurrence_opened = 0
     # 覆盖缺口执行层状态（evo-code-review-writeoff-coverage-enforcement 1.1）：
     # coverage_demoted 是独立标志，MUST NOT 就地改写 run_ok（run_ok 仍驱动
     # error 抢救分支、ratelimit/stall 重派意图登记与 code-fix 激活门）。收尾
@@ -4453,7 +4547,8 @@ def run_code_review(
                     # pending-writeoff 锚随共用抢救助手落（item d7b1c49a1e52
                     # 锚语义与「不核销/不激活检查点」红线收口于助手 docstring；
                     # reason=read_failure_salvage 区分落锚来源）。
-                    (inserted, updated, skipped_admission, merged_similar
+                    (inserted, updated, skipped_admission, merged_similar,
+                     recurrence_opened
                      ) = _salvage_upsert_and_writeoff_anchor(
                         runner,
                         run_id=run_id,
@@ -4499,6 +4594,9 @@ def run_code_review(
                 # 收尾统一写 ingest-stats.json 与 run_metrics 行。
                 skipped_admission = stats.get("skipped_admission", 0)
                 merged_similar = stats.get("merged_similar", 0)
+                # 复发新建计数（fix-review-writeoff-chain-and-terminal-dedup
+                # 2.2）：随落账取得，收尾统一写 ingest-stats.json。
+                recurrence_opened = stats.get("recurrence_opened", 0)
                 # 入账统计落盘（narrow-review-fix-loop）：覆盖写最近一轮现场
                 # （flock 原子），读侧 read_progress.ingest_stats 透出。写失败
                 # 只留痕，不改变落账结果。
@@ -4518,6 +4616,7 @@ def run_code_review(
                             "updated": updated,
                             "merged_similar": merged_similar,
                             "skipped_admission": skipped_admission,
+                            "recurrence_opened": recurrence_opened,
                         },
                     )
                 except Exception as _stats_e:  # noqa: BLE001 — 统计落盘失败只留痕
@@ -4549,7 +4648,8 @@ def run_code_review(
                         # upsert_failure_salvage 区分落锚来源）；重试失败只
                         # 留痕不改原失败终态（findings 为空时无可落账行，
                         # 不进本 try、零动作）。
-                        (inserted, updated, skipped_admission, merged_similar
+                        (inserted, updated, skipped_admission, merged_similar,
+                         recurrence_opened
                          ) = _salvage_upsert_and_writeoff_anchor(
                             runner,
                             run_id=run_id,
@@ -4771,9 +4871,40 @@ def run_code_review(
                         # 观测去重（观测侧 1:1 领用唯一性）；findings 为空
                         # 或无可归一指纹时列表为空，「observed 非空」门语义
                         # 不变（拒绝空集核销以免误置全部 open 为 resolved）。
+                        #
+                        # ── 观测集跨链累计（fix-review-writeoff-chain-and-
+                        # terminal-dedup 1.2）：续审 / 重派 run（redispatch_of
+                        # 非空）只审剩余文件，观测集若只含本 run 发现，主 run
+                        # 刚入账、尚未进修复链的条目会满足「本轮未再观测」被
+                        # 整体核销（12-19 事故形态，28 条 snapshot_closed）。
+                        # 故 redispatch_of 非空时观测集 = 本 run findings ∪
+                        # 链上其余 run 产物行发现（以链根为入参展开
+                        # redispatch_chain_run_ids，与覆盖门
+                        # cumulative_covered_files 同一链集与入参口径），与
+                        # 覆盖完整性门的链累计口径对齐；普通全仓 run 行为
+                        # 不变。同指纹观测在下方 seen_obs_fp 去重（先见者
+                        # 保留本 run 行，其展示字段最新）。
+                        _obs_findings = list(findings)
+                        _protect_after = None
+                        if redispatch_of:
+                            _obs_findings.extend(
+                                _chain_ancestor_findings(
+                                    runner, run_id=run_id, chain_root=redispatch_of
+                                )
+                            )
+                            # ── 链内新入账保护带（1.3）：链根 requested_at
+                            # 为界，first_seen_at 晚于该时刻的 open 条目由
+                            # resolve_snapshot 按已观测处理——观测集累计因
+                            # 祖先产物缺失失真时（抢救路径、分片损坏），
+                            # 本链自己入账的条目仍不会被本链核销（design D1
+                            # 双保险）；manifest 缺失/无 requested_at 时
+                            # 不传并留痕。
+                            _protect_after = _chain_root_protect_after(
+                                runner, run_id=run_id, chain_root=redispatch_of
+                            )
                         observations = []
                         seen_obs_fp = set()
-                        for _f in findings:
+                        for _f in _obs_findings:
                             if not isinstance(_f, dict):
                                 continue
                             _file = str(_f.get("file") or "")
@@ -4791,9 +4922,26 @@ def run_code_review(
                             _obs["fingerprint"] = _fp
                             observations.append(_obs)
                         if observations:
-                            writeoff = resolve_snapshot(runner.project_root, observations)
+                            writeoff = resolve_snapshot(
+                                runner.project_root,
+                                observations,
+                                protect_first_seen_after=_protect_after,
+                            )
                             snapshot_closed = int(writeoff.get("snapshot_closed", 0))
                             fixed = int(writeoff.get("fixed", 0))
+                            # 保护带保全计数（1.1 返回值新键）：留痕于完成
+                            # 日志，供排查「观测集累计 + 保护带」双保险各自
+                            # 拦下的核销量。
+                            snapshot_protected = int(writeoff.get("protected", 0))
+                            if snapshot_protected and redispatch_of:
+                                _log = getattr(runner, "logger", None)
+                                if _log is not None:
+                                    _log.info(
+                                        "code-review",
+                                        f"链内新入账保护带保全 {snapshot_protected} 条"
+                                        f"（run {run_id}，first_seen_at 晚于链根 "
+                                        f"{redispatch_of} requested_at，不核销）",
+                                    )
                             resolved = snapshot_closed  # 兼容别名（R3 分列前口径）
                         else:
                             _log = getattr(runner, "logger", None)
@@ -4866,7 +5014,8 @@ def run_code_review(
                 # defer-snapshot-writeoff 3.2 锚语义收口于助手 docstring；
                 # reason=error_salvage 区分落锚来源，与 read_failure_salvage /
                 # restart_checkpoint 同构取证）。
-                (inserted, updated, skipped_admission, merged_similar
+                (inserted, updated, skipped_admission, merged_similar,
+                 recurrence_opened
                  ) = _salvage_upsert_and_writeoff_anchor(
                     runner,
                     run_id=run_id,

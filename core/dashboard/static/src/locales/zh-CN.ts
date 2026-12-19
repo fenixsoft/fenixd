@@ -488,6 +488,7 @@ const zhCN = {
   'projects.quality.readFailedTitle': '进度读取失败，已停止自动刷新',
   'projects.quality.resolution.codeFixAuto': '已修复',
   'projects.quality.resolution.snapshotClosed': '快照关闭',
+  'projects.quality.recurrenceOf': '复发自 {itemId}',
   'projects.quality.resolvedSplit': '已解决 {total} 条（修复 {fixed} · 快照核销 {snapshot}）',
   'projects.quality.ingestStats': '上轮入账：入 {inserted} / 相似合并 {merged} / 准入丢弃 {skipped}（档位 {policy}）',
   'projects.quality.retryRead': '重试读取',

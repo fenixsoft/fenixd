@@ -94,6 +94,11 @@ def read_code_review_items(project_root, statuses=None, sort_by=None, sort_order
     # 缺失按快照关闭口径解读）。本读侧不做 resolution 归一/回填——存量
     # resolution=None 的历史 resolved 条目按原样透出，由前端按快照关闭口径
     # 解读（存量不回填改写，design 决策 3）。
+    # 复发链字段随行透传（fix-review-writeoff-chain-and-terminal-dedup 3.1）：
+    # ``recurrence_of``（终态相似命中新建条目指向的既有 item_id）与
+    # ``recurrence_count``（终态条目复发计数）同 resolution 口径——rows 即
+    # 台账原始 dict，两键自动随行；本读侧无归一、缺省不补（缺字段的存量
+    # 条目前端不渲染「复发自」标签，零迁移）。
     # status 过滤键 str() 归一（code-review item d891ab8e2c3d）：台账行
     # status 若为不可哈希脏形态（历史/手写行的 list/dict，json.loads 可合法
     # 产出），裸 ``in`` set 成员测试抛 TypeError 使整个列表端点 500——与
