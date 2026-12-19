@@ -3940,14 +3940,17 @@ class DistillManager:
             # 非法——含空白的文件名结构上写不进 marker，每轮折叠 run 必判
             # 「marker 字段非法」回滚滞留、逐轮白烧（ac8b82fa4a61 同型）。
             # 这里拒绝消化并告警提示改名（条目滞留原地不丢弃，由积压提醒
-            # 6.1 浮出催办），不在每轮折叠前置段反复烧 run。
-            if re.search(r"\s", name):
+            # 6.1 浮出催办），不在每轮折叠前置段反复烧 run。逗号同理拦：
+            # parse_marker 按逗号拆 sources 项，含逗号条目名写入必拆裂成残项、
+            # 校验恒违规，同一失效形态。
+            if re.search(r"[\s,]", name):
                 reason = (
-                    "条目名含空白字符，溯源路径无法写入 marker sources"
+                    "条目名含空白或逗号字符（空白为 marker 字段取值非法字符、"
+                    "逗号是 sources 项分隔符），溯源路径无法写入 marker sources"
                     "（请改名为 kebab-case 文件名）"
                 )
                 logger.warning(
-                    "knowledge-distill 折叠前置段：条目 %s 名含空白字符，"
+                    "knowledge-distill 折叠前置段：条目 %s 名含空白或逗号字符，"
                     "跳过折叠滞留原地: %s",
                     name,
                     reason,
