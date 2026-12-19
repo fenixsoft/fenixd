@@ -1,10 +1,13 @@
 """二级相似去重（narrow-review-fix-loop）测试。
 
 覆盖：措辞漂移合并（条目数不增、alias_titles 含新措辞、fingerprint/
-item_id/status 不变、merged_similar=1）、resolved 命中不重开且
-recurrence_count=1、open 命中不计数、行距超窗不合并、低相似不合并、
-别名表命中、别名上限 5、候选上限 50、缺 line 不比对、准入丢弃的发现
-不参与相似合并。
+item_id/status 不变、merged_similar=1）；终态命中新建复发条目
+（fix-review-writeoff-chain-and-terminal-dedup：resolved/ignored 相似命中
+不合并，新建 open 条目带 recurrence_of、旧条目只累加 recurrence_count、
+inserted=recurrence_opened=1）；精确指纹命中终态只计复发不重开；同位置
+open 与终态候选并存时优先合并 open；复发新条目可被修复链选批；open 命中
+不计数、行距超窗不合并、低相似不合并、别名表命中、别名上限 5、候选上限
+50、缺 line 不比对、准入丢弃的发现不参与相似合并。
 
 运行：python -m pytest tests/test_code_review_dedup_similarity.py
 """
@@ -83,24 +86,148 @@ class TestSimilarityDedup(unittest.TestCase):
         self.assertIn(_DRIFT_TITLE, rec.get("alias_titles") or [])
         self.assertNotEqual(rec["last_seen_at"], orig["last_seen_at"])
 
-    def test_resolved_hit_counts_recurrence_not_reopened(self):
-        # resolved 命中不重开且 recurrence_count 由缺省变 1
-        from core.code_review import fingerprint
-
+    def _seed_resolved(self):
+        # 落一条 open 后直接写盘置 resolved（模拟快照核销产物），返回其记录
         self._seed([_finding(title=_ORIG_TITLE, line=120)])
         orig = next(iter(_read_items(self.repo).values()))
-        # 直接写盘置 resolved（模拟快照核销产物）
         path = self.repo / ".fenix" / "code-review" / "items.jsonl"
         orig["status"] = "resolved"
         orig["resolution"] = "snapshot_closed"
         path.write_text(json.dumps(orig, ensure_ascii=False) + "\n", encoding="utf-8")
+        return orig
+
+    def test_resolved_hit_opens_recurrence_item(self):
+        # resolved 相似命中 → 新建复发条目（fix-review-writeoff-chain-and-
+        # terminal-dedup 2.1）：不合并为别名，新条目 open 带 recurrence_of，
+        # 旧条目 status/展示字段/别名不变、recurrence_count 由缺省变 1
+        from core.code_review import fingerprint
+
+        orig = self._seed_resolved()
 
         stats = self._seed([_finding(title=_DRIFT_TITLE, line=118)], "code-review-2")
-        self.assertEqual(stats["merged_similar"], 1)
+        self.assertEqual(stats["inserted"], 1)
+        self.assertEqual(stats["recurrence_opened"], 1)
+        self.assertEqual(stats["merged_similar"], 0)
+        self.assertEqual(stats["updated"], 0)
+        items = _read_items(self.repo)
+        self.assertEqual(len(items), 2, "终态相似命中新建条目，不合并")
+        new_rec = next(
+            r for r in items.values() if r["item_id"] != orig["item_id"])
+        self.assertEqual(new_rec["status"], "open")
+        self.assertEqual(new_rec.get("recurrence_of"), orig["item_id"])
+        self.assertEqual(new_rec["title"], _DRIFT_TITLE)
+        self.assertEqual(
+            new_rec["fingerprint"],
+            fingerprint("core/a.py", "correctness", _DRIFT_TITLE),
+            "新条目用发现自身的指纹与措辞，不继承旧条目",
+        )
+        self.assertIsNone(new_rec.get("recurrence_count"))
+        self.assertEqual(new_rec["first_seen_at"], new_rec["last_seen_at"])
+        # 旧条目：状态与展示字段全不动，只累加复发计数
+        old = items[orig["item_id"]]
+        self.assertEqual(old["status"], "resolved")
+        self.assertEqual(old.get("recurrence_count"), 1)
+        self.assertEqual(old["title"], _ORIG_TITLE)
+        self.assertEqual(old["line"], 120)
+        self.assertNotIn(_DRIFT_TITLE, old.get("alias_titles") or [])
+        self.assertEqual(old["last_seen_at"], orig["last_seen_at"],
+                         "旧条目 last_seen_at 不随复发新建刷新")
+
+    def test_ignored_hit_opens_recurrence_item(self):
+        # ignored 相似命中同样新建复发条目（终态两态同分流）
+        orig = self._seed_resolved()
+        path = self.repo / ".fenix" / "code-review" / "items.jsonl"
+        orig["status"] = "ignored"
+        orig["ignored_reason"] = "false_positive"
+        path.write_text(json.dumps(orig, ensure_ascii=False) + "\n", encoding="utf-8")
+
+        stats = self._seed([_finding(title=_DRIFT_TITLE, line=118)], "code-review-2")
+        self.assertEqual(stats["inserted"], 1)
+        self.assertEqual(stats["recurrence_opened"], 1)
+        items = _read_items(self.repo)
+        self.assertEqual(len(items), 2)
+        new_rec = next(
+            r for r in items.values() if r["item_id"] != orig["item_id"])
+        self.assertEqual(new_rec["status"], "open")
+        self.assertEqual(new_rec.get("recurrence_of"), orig["item_id"])
+        old = items[orig["item_id"]]
+        self.assertEqual(old["status"], "ignored")
+        self.assertEqual(old.get("recurrence_count"), 1)
+        self.assertNotIn(_DRIFT_TITLE, old.get("alias_titles") or [])
+
+    def test_precise_terminal_hit_counts_recurrence_only(self):
+        # 精确指纹命中 resolved 条目：不新增条目、不重开、不新建复发条目，
+        # 只递增 recurrence_count 并刷新 last_seen_at
+        orig = self._seed_resolved()
+        stats = self._seed([_finding(title=_ORIG_TITLE, line=120)], "code-review-2")
         self.assertEqual(stats["inserted"], 0)
-        rec = _read_items(self.repo)[orig["item_id"]]
+        self.assertEqual(stats["updated"], 1)
+        self.assertEqual(stats["recurrence_opened"], 0)
+        self.assertEqual(stats["merged_similar"], 0)
+        items = _read_items(self.repo)
+        self.assertEqual(len(items), 1)
+        rec = items[orig["item_id"]]
         self.assertEqual(rec["status"], "resolved")
         self.assertEqual(rec.get("recurrence_count"), 1)
+        self.assertNotEqual(rec["last_seen_at"], orig["last_seen_at"])
+
+    def test_open_preferred_over_terminal_candidate(self):
+        # 同位置 open 与终态候选并存：优先合并 open（终态候选虽距探针更近）
+        import hashlib
+
+        from core.code_review import fingerprint
+
+        self._seed([_finding(title=_ORIG_TITLE, line=120)])
+        near_terminal_title = (
+            "loadProjects 的 useCallback 依赖列表遗漏 intl，失败提示会使用旧语言渲染")
+        # 终态候选直接落盘（两条种子候选互为相似措辞，经 upsert 会被相互
+        # 合并而只剩一条，构造不出并存态）——行 119，距探针行 118 比 open
+        # 候选（行 120）更近
+        fp2 = fingerprint("core/a.py", "correctness", near_terminal_title)
+        iid_terminal = hashlib.sha1(
+            f"{self.repo.name}|core/a.py|{fp2}".encode()).hexdigest()[:12]
+        rec2 = {
+            "item_id": iid_terminal, "project": self.repo.name,
+            "review_id": "code-review-1b", "review_kind": "scheduled",
+            "reviewed_at": "2026-12-01T00:00:00+00:00", "spec": "",
+            "status": "resolved", "spec_name": None,
+            "first_seen_at": "2026-12-01T00:00:00+00:00",
+            "last_seen_at": "2026-12-01T00:00:00+00:00",
+            "file": "core/a.py", "line": 119, "severity": "major",
+            "category": "correctness", "title": near_terminal_title,
+            "description": "d", "suggestion": "s", "evidence": "e",
+            "fingerprint": fp2,
+        }
+        path = self.repo / ".fenix" / "code-review" / "items.jsonl"
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec2, ensure_ascii=False) + "\n")
+
+        stats = self._seed([_finding(title=_DRIFT_TITLE, line=118)], "code-review-2")
+        self.assertEqual(stats["merged_similar"], 1, "open 候选优先于更近的终态候选")
+        self.assertEqual(stats["inserted"], 0)
+        self.assertEqual(stats["recurrence_opened"], 0)
+        items = _read_items(self.repo)
+        self.assertEqual(len(items), 2)
+        open_rec = next(
+            r for r in items.values() if r["title"] == _ORIG_TITLE)
+        self.assertIn(_DRIFT_TITLE, open_rec.get("alias_titles") or [])
+        term_rec = items[iid_terminal]
+        self.assertEqual(term_rec["status"], "resolved")
+        self.assertIsNone(term_rec.get("recurrence_count"))
+        self.assertNotIn(_DRIFT_TITLE, term_rec.get("alias_titles") or [])
+
+    def test_recurrence_item_selectable_by_fix_chain(self):
+        # 复发新建条目（open）可被修复链选批，旧条目（resolved）不入批
+        from core.code_fix import select_batch
+
+        orig = self._seed_resolved()
+        self._seed([_finding(title=_DRIFT_TITLE, line=118)], "code-review-2")
+        new_id = next(
+            r["item_id"] for r in _read_items(self.repo).values()
+            if r["item_id"] != orig["item_id"])
+        batch_ids = {r["item_id"] for r in select_batch(self.repo, 10)}
+        self.assertIn(new_id, batch_ids, "复发新建条目回到修复池")
+        self.assertNotIn(orig["item_id"], batch_ids, "终态旧条目不重新入批")
 
     def test_open_hit_no_recurrence_count(self):
         # open 命中不计数（recurrence_count 不出现）

@@ -100,10 +100,12 @@ class TestUpsertDedup(unittest.TestCase):
             "severity": "major", "description": "d", "suggestion": "s", "evidence": "e", "line": 3,
         }]
         r1 = upsert_findings(self.repo, findings, "code-review-1", "manual_full")
-        # narrow-review-fix-loop：返回值新增 skipped_admission / merged_similar
+        # narrow-review-fix-loop：返回值新增 skipped_admission / merged_similar；
+        # fix-review-writeoff-chain-and-terminal-dedup：新增 recurrence_opened
         self.assertEqual(
             r1,
-            {"inserted": 1, "updated": 0, "skipped_admission": 0, "merged_similar": 0},
+            {"inserted": 1, "updated": 0, "skipped_admission": 0,
+             "merged_similar": 0, "recurrence_opened": 0},
         )
         items = self._read_items(self.repo)
         self.assertEqual(len(items), 1)
@@ -115,7 +117,8 @@ class TestUpsertDedup(unittest.TestCase):
         r2 = upsert_findings(self.repo, findings, "code-review-2", "scheduled")
         self.assertEqual(
             r2,
-            {"inserted": 0, "updated": 1, "skipped_admission": 0, "merged_similar": 0},
+            {"inserted": 0, "updated": 1, "skipped_admission": 0,
+             "merged_similar": 0, "recurrence_opened": 0},
         )
         items2 = self._read_items(self.repo)
         self.assertEqual(len(items2), 1)
@@ -239,7 +242,8 @@ class TestSnapshotResolution(unittest.TestCase):
             {"file": "core/a.py", "category": "correctness", "title": "A issue",
              "fingerprint": a_fp},
         ])
-        self.assertEqual(n, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(
+            n, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         items = read_items(self.repo)
         statuses = {it["status"] for it in items.values()}
         self.assertIn("resolved", statuses)
@@ -263,7 +267,7 @@ class TestSnapshotResolution(unittest.TestCase):
         write_items(self.repo, items.values())
         # 空观测记录集（兼容裸指纹集合形态的旧调用方语义）
         n = resolve_snapshot(self.repo, [])
-        self.assertEqual(n, {"snapshot_closed": 0, "fixed": 0})
+        self.assertEqual(n, {"snapshot_closed": 0, "fixed": 0, "protected": 0})
         items2 = read_items(self.repo)
         for it in items2.values():
             self.assertIn(it["status"], ("in_spec", "ignored"))
