@@ -1,9 +1,9 @@
 # 全仓审查覆盖缺口终态降格与续审武装
 
-<!-- knowledge: capability=review-coverage-gap-enforcement rev=1
-     sources=spec/changes/evo-code-review-writeoff-coverage-enforcement -->
+<!-- knowledge: capability=review-coverage-gap-enforcement rev=2
+     sources=spec/changes/evo-code-review-writeoff-coverage-enforcement,spec/changes/fix-review-writeoff-chain-and-terminal-dedup -->
 
-全仓审查 run 收尾的覆盖缺口执行层：核销守卫算出真缺口但此前对账无执行面——缺口超阈值时终态降格、告警留痕、落 pending-writeoff 锚武装既有续审扫描自动补审，并以批次计划声明与收尾对账让「批次计划偏短」形态可直接判定。覆盖口径沿用核销守卫既有权威口径（分片+主产物聚合），核销红线本身不动。
+全仓审查 run 收尾的覆盖缺口执行层：核销守卫算出真缺口但此前对账无执行面——缺口超阈值时终态降格、告警留痕、落 pending-writeoff 锚武装既有续审扫描自动补审，并以批次计划声明与收尾对账让「批次计划偏短」形态可直接判定。覆盖口径沿用核销守卫既有权威口径（分片+主产物聚合），核销红线本身不动。续审解锁核销后的**观测集**与覆盖门同链累计（续审/重派 run 观测集 = 本 run 发现 ∪ 链上其余 run 产物行发现），并配链内新入账保护带（`first_seen_at` 晚于链根 `requested_at` 的 open 条目不核销，见 [code-review-items](code-review-items.md)）——口径不一致曾使主 run 刚入账的 28 条被续审整体误核销（12-19 首夜）。
 
 ## 规则
 
@@ -23,3 +23,4 @@
 ## 溯源
 
 - 2026-11-27 evo-code-review-writeoff-coverage-enforcement（spec/changes/evo-code-review-writeoff-coverage-enforcement/） — 新建本能力：覆盖缺口 >2% 终态降格 partial + `code_review_coverage_gap` 告警 + coverage_gap 锚武装续审（重派递增 attempts、达 2 轮清锚升级 unresolved、旗标锚优先、异 run 陈旧锚不抑制）、批次计划声明 plan-<run_id>.json 与收尾「计划缺批」对账（动因：2026-11-21 夜审实测覆盖 311/362、真缺口 51 文件 14.1% 静默记 success 零告警，缺口延迟约 24h 才由次夜全量兜底且不可见）
+- 2026-12-19 fix-review-writeoff-chain-and-terminal-dedup（spec/changes/fix-review-writeoff-chain-and-terminal-dedup） — 补续审核销观测集与覆盖门同链累计口径、保护带锚定链根 requested_at 一句（规则句与台账能力页 [code-review-items](code-review-items.md) 同源，本页只作导航口径提示；动因：12-19 主 run 覆盖缺口 36/422 降格 partial 后锚续审 19 分钟跑完，覆盖门按链累计解锁核销、观测集却只含续审自身发现，28 条被误 `snapshot_closed`）
