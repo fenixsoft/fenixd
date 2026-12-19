@@ -411,6 +411,8 @@ export default function SettingsPage() {
     configReqSeqRef.current += 1;
     if (scopeRef.current === scope && projectRef.current === project) {
       setConfig(configData);
+      // 同步回包已覆盖未保存编辑，复位在场判脏（对齐 handleQuickAssignApplied 口径）
+      snapshotPanelDirty()();
     }
   };
 
