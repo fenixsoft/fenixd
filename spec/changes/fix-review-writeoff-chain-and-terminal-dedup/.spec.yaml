@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-19
+locale: zh
+mode: full
+title: 修复续审快照核销观测集与终态相似合并缺陷
+title_en: Fix resume writeoff observations and terminal-item dedup
