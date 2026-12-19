@@ -1,6 +1,6 @@
 # 代码审查问题台账（items.jsonl）
 
-<!-- knowledge: capability=code-review-items rev=7
+<!-- knowledge: capability=code-review-items rev=8
      sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-10-06-evo-add-code-review-ratelimit-resume,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/archive/2026-12-05-evo-drain-inflight-run-protection,spec/changes/narrow-review-fix-loop,spec/changes/fix-review-writeoff-chain-and-terminal-dedup -->
 
 代码审查发现跨轮持久化的唯一台账：以 JSONL 逐条记录问题、按指纹去重、按全仓快照核销，向修复 SPEC 生成与 code-fix 车道供料。
@@ -10,12 +10,12 @@
 - 台账路径 `.fenix/code-review/items.jsonl`，每行一条 JSON。
 - 每条至少含字段：`item_id`、`project`、`review_id`、`review_kind`、`reviewed_at`、`spec`、`file`、`line`、`severity`、`category`、`title`、`description`、`suggestion`、`evidence`、`fingerprint`、`status`、`spec_name`、`first_seen_at`、`last_seen_at`；相似合并产物另带 `alias_titles`（历史措辞别名表，上限 5）与 `recurrence_count`（终态条目复发计数）；复发新建条目另带 `recurrence_of`（指向被命中终态条目的 `item_id`，仅终态相似命中时写入，读侧随行透传、缺省不补）。
 - `review_kind` 取值 `scheduled`（周期自省）/ `manual_full`（手动全仓）/ `manual_window`（手动本周期）。
-- `severity` 取值 `critical | major | minor | info`；写读双归一：写侧 `normalize_severity()`（`core/code_review.py:657`，口径同 artifacts.py severity_map：high/medium→major、low→minor、空→info、四档之外未知值透传 fail-open）接入 `upsert_findings`，读侧 `read_code_review_items` 返回前就地归一——存量漂移行零迁移治愈，随下次 upsert 自然刷新盘上值。
+- `severity` 取值 `critical | major | minor | info`；写读双归一：写侧 `normalize_severity()`（`core/code_review.py`，口径同 artifacts.py severity_map：high/medium→major、low→minor、空→info、四档之外未知值透传 fail-open）接入 `upsert_findings`，读侧 `read_code_review_items` 返回前就地归一——存量漂移行零迁移治愈，随下次 upsert 自然刷新盘上值。
 - severity 不参与 `fingerprint`（归一不影响去重）；出现四档之外未知值在 `_SEVERITY_NORMALIZE` 表补值，MUST NOT 改消费端逐处适配。
 - `status` 取值 `open | in_spec | resolved | ignored`。
 - `item_id` 唯一且稳定（同一问题重复观测不变）。
 - 指纹去重权威 + 邻域相似合并两级去重：一级权威 `fingerprint = sha1(file + category + 归一化 title)[:12]`；`title` 归一化规则稳定可复现（去首尾空白、折叠内部空白、大小写统一），保证同一问题跨轮指纹一致、判为同一条目。同一 fingerprint 再次被观测到时不插入新条目，仅更新既有条目的 `last_seen_at`（并刷新 `severity`/`description` 等可变字段）；既有条目为 `resolved` / `ignored` 终态时同时 `recurrence_count` 加 1（缺省视 0，状态不变不重开，fix-review-writeoff-chain-and-terminal-dedup）。
-- 二级相似去重（narrow-review-fix-loop）：精确指纹未命中时，与同 `file` 且 `|line 差| ≤ 30` 的既有条目（每条发现最多比对 50 个按行距升序的最近邻候选）做归一化标题相似度比对（`difflib.SequenceMatcher.ratio` ≥ `WRITEOFF_TITLE_SIMILARITY_THRESHOLD` 0.55，与候选 `title` 或其 `alias_titles` 任一比对），命中按既有条目 `status` 分流（open/in_spec 合并刷新、终态新建复发条目，见下）：
+- 二级相似去重（narrow-review-fix-loop）：精确指纹未命中时，与同 `file` 且 `|line 差| ≤ 30` 的既有条目（每条发现最多比对 50 个按行距升序的最近邻候选）做归一化标题相似度比对（`difflib.SequenceMatcher.ratio` ≥ `WRITEOFF_TITLE_SIMILARITY_THRESHOLD` 0.55，与候选 `title` 或其 `alias_titles` 任一比对），命中按既有条目 `status` 分流（open/in_spec 合并刷新、终态新建复发条目，见下）；未命中（行距超限或相似度不足）按普通新发现插入条目，不写 `recurrence_of`、不计 `merged_similar` / `recurrence_opened`：
   - 相似命中走精确命中同款更新分支：刷新展示字段（line/severity/description/suggestion/evidence）与 `last_seen_at` / `review_id` / `review_kind` / `reviewed_at`；MUST NOT 改写既有条目的 `fingerprint`、`item_id`、`first_seen_at`、`status`、`spec_name`，`title` / `category` / `file` 同样保持存量（三者是指纹构成与分组键，刷新会使条目存量指纹与复算值脱钩并丢「旧措辞锚」，链式漂移比对失效）；
   - 命中的新措辞追加进 `alias_titles`（按归一化标题去重、上限 5、超出丢最早一条）；别名表与标题共同构成后续比对的措辞集，防「A→B 合并、C 更像 A 不像 B」的链式漂移漏合；
   - 相似命中既有条目按 `status` 分流（fix-review-writeoff-chain-and-terminal-dedup）：命中 `open` / `in_spec` 条目按上述合并分支刷新（不计数）；命中 `resolved` / `ignored` **终态**条目时 MUST NOT 合并，MUST 按新发现插入全新 open 条目（自己的 `item_id` / `fingerprint` / `first_seen_at` / 展示字段）并写 `recurrence_of: <既有 item_id>`，既有条目只 `recurrence_count` 加 1（缺省视 0）、不改展示字段、不追加别名、不重开——同一位置修复后以相似措辞再报出更可能是修复引入的新缺陷而非措辞漂移，合并会让它逃出修复池（实证 `26c26c2585ec`）；候选筛选同位置并存 open 与终态候选时优先取 open 合并；
@@ -34,6 +34,13 @@
 - `ignored` 置入出口两处：用户在 Dashboard 显式标记；code-fix agent 拒绝出口（产物行 `skip_reason` ∈ false_positive/not_worth_fixing）经 `mark_ignored` 降级——仅 `open` 可降（`in_spec`/`resolved` 不触碰），记 `ignored_by`/`ignored_reason`/`ignored_at` 供人工重开。标记后不出现在默认问题列表。
 - `in_spec` 在条目被用于生成修复 SPEC 时自动置入，并记录 `spec_name`；`resolved` 由全仓快照核销置入。
 - 状态流转幂等：重复标记为同一状态不报错、不产生副作用。
+
+## 代码锚点
+
+- 主实现：`core/code_review.py`（`upsert_findings` 两级去重与终态复发新建、`resolve_snapshot` 核销/保护带/相似对账迁移、`normalize_severity` 写侧归一、`read_review_out_rows` 产物行读取、pending-writeoff 锚读写清三件套）
+- 调用方与观测集构造：`core/agent_runner/maintenance_runs.py`（收尾观测集现算与跨链累计、链根保护时刻推导、锚续审派发）
+- 读侧消费：`core/dashboard/data/code_review.py`（`recurrence_of` 随行透传）、`core/dashboard/static/src/pages/projects/components/QualityTab.tsx`（「复发自」标签渲染）
+- 守卫测试：`tests/test_code_review_writeoff_chain.py`（保护带/跨链累计/产物损坏/链前核销/普通 run 无保护带）、`tests/test_code_review_dedup_similarity.py`（两级去重与终态新建）、`tests/test_code_review.py`（台账字段与状态流转契约）
 
 ## 溯源
 
