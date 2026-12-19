@@ -1086,6 +1086,15 @@ function SpecCardList({ data, project, loading, onDocView, onMenu, menuItems, on
             <List.Item
               data-testid="spec-mobile-card"
               data-spec={record.name}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                // 键盘触发整卡进详情（移动布局无桌面名称列键盘兜底）
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  history.push(specDetailPath(project, record.name));
+                }
+              }}
               // 整卡点击进详情（specDetailPath 单源）；行内交互（⋮ 菜单/清除按钮）
               // 各自 stopPropagation 不被吞
               onClick={() => history.push(specDetailPath(project, record.name))}
