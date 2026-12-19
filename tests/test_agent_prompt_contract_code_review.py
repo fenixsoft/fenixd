@@ -286,7 +286,7 @@ class TestFindingAdmission(_AnchorCase):
             "### major 的举证义务",
             "真实的调用方或输入来源",
             "IO 抖动 / 瞬时异常",
-            "MUST NOT 为了通过准入把 `minor` 标成 `major`",
+            "不允许为了通过准入把 `minor` 标成 `major`",
         ):
             self.assertIn(anchor, section, f"major 举证义务段缺锚点: {anchor}")
         # 举证义务段位于准入条目之后、已报标题对照之前
