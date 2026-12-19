@@ -797,6 +797,12 @@ def _compare_step(old: dict, new: dict) -> Tuple[str, str]:
             # 具体重绑定形态误导 arbiter 报告 scenario_fixes 留痕复核。
             drifted = sorted(k for k in set(old) | set(new)
                              if old.get(k) != new.get(k) and k != "url")
+            # headers/body_type 属请求执行参数面/载荷解释面（改写即可翻转
+            # 服务端收到的请求形态），按 relax 出账，与 run 步骤 env 同型。
+            exec_drift = [k for k in drifted if k in ("headers", "body_type")]
+            if exec_drift:
+                return RELAX, ("请求执行面字段（" + "/".join(exec_drift)
+                               + "）改写未经证明收紧")
             if drifted:
                 return guard or (NEUTRAL,
                                  "请求附属字段变更（" + "/".join(drifted)
