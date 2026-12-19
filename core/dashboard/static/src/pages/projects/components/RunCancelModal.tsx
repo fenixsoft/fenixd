@@ -21,14 +21,15 @@ export default function RunCancelModal({ project, runId, onClose, onAccepted }: 
   const open = !!runId;
 
   const handleCancel = async () => {
-    if (!runId) return;
+    // 入口捕获目标 runId：await 后回读 props 会挂到在途窗口内切换的新目标
+    const targetRunId = runId;
+    if (!targetRunId) return;
     setSending(true);
     try {
-      await cancelRun(project, runId, reason.trim() || undefined);
+      await cancelRun(project, targetRunId, reason.trim() || undefined);
       message.success(intl.formatMessage({ id: 'projects.runCancel.successAccepted' }));
-      const acceptedRunId = runId;
       setReason('');
-      onAccepted?.(acceptedRunId);
+      onAccepted?.(targetRunId);
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
