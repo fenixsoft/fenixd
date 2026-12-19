@@ -278,6 +278,20 @@ class TestFindingAdmission(_AnchorCase):
         "照常落空 `findings` 行",
     )
 
+    def test_major_evidence_obligation(self):
+        """major 举证义务（narrow-review-fix-loop 首夜复盘：14 major vs 基线 1–5）。"""
+        text = _load()
+        section = text.split("## 发现准入", 1)[1].split("## 输出契约", 1)[0]
+        for anchor in (
+            "### major 的举证义务",
+            "真实的调用方或输入来源",
+            "IO 抖动 / 瞬时异常",
+            "MUST NOT 为了通过准入把 `minor` 标成 `major`",
+        ):
+            self.assertIn(anchor, section, f"major 举证义务段缺锚点: {anchor}")
+        # 举证义务段位于准入条目之后、已报标题对照之前
+        self.assertLess(section.index("### major 的举证义务"), section.index("### 已报标题对照"))
+
     def test_admission_rule_tokens(self):
         """准入谓词的四条形态在段内齐备：major+、minor∧类别、info 废除。"""
         text = _load()
