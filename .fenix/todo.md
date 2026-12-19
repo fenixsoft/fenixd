@@ -1820,3 +1820,7 @@
 - audit 待人工发现：spec/knowledge/domains/docs-help/help-docs-entry-skill.md：锚点悬空: help/en/
 - audit 待人工发现：spec/knowledge/domains/dashboard-frontend/dashboard-shell-first-loading.md：锚点悬空: components/IntroduceRow.tsx；锚点悬空: components/ProjectTable.tsx；锚点悬空: components/ChainPanel.tsx
 - audit 语义项转写失败：contradiction（spec/knowledge/domains/code-fix-lane/codefix-night-quiet-window.md × spec/knowledge/domains/code-review-lane/review-ledger-admission.md），请人工核查
+
+## 2026-12-20
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/docs-help/help-center.md：锚点悬空: docs/help
