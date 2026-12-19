@@ -1377,6 +1377,23 @@ def _example_spans(text: str) -> list[tuple[int, int]]:
     ]
 
 
+def _has_unclosed_fence(text: str) -> bool:
+    open_len = 0
+    for ln in text.splitlines():
+        stripped = ln.lstrip(" ")
+        run = len(stripped) - len(stripped.lstrip("`"))
+        if open_len:
+            if run >= open_len and not stripped[run:].strip():
+                open_len = 0
+            elif "```" in stripped:
+                return True
+        elif run >= 3 and "```" not in stripped[run:]:
+            open_len = run
+        elif run >= 3 or "```" in ln:
+            return True
+    return bool(open_len)
+
+
 def _scan_pages(project_root: Path) -> dict:
     """五类病灶中的页级扫描：悬空溯源（①② 机械）、超行数（报告）、格式。"""
     unreadable: list[str] = []  # 报告：单页读取失败（盘面已变），转待人工
@@ -1479,15 +1496,15 @@ def _scan_pages(project_root: Path) -> dict:
             ):
                 fence_lines.add(li)
         # 未闭合围栏保守门（code-review e8d1b173fd98）：_FENCED_BLOCK_RE 非贪
-        # 婪自左配对，页内 ``` 围栏定界符计数为奇数时末个未配对围栏之后的正文
+        # 婪自左配对，未配对围栏之后的正文
         # 不进 fence_lines、仍参与下方悬空判定——若该正文是代码示例且引用了
         # 真实不存在的归档名（行内无有效引用混排），会进 drop_lines 被
         # _apply_mechanical 删行并随 audit fix 自动提交，误删内容只能靠 git
         # 历史找回（core/knowledge.py 对同款配对行为的豁免标记只针对死链检查
-        # 方向，不覆盖本车道机械删行方向）。围栏计数奇偶是「无法确认行不在围
-        # 栏区域」的保守判据：奇数时本页不做机械删行，命中的悬空引用整页降级
-        # dangling_suspect 报告项转人工核实。
-        unpaired_fence = text.count("```") % 2 == 1
+        # 方向，不覆盖本车道机械删行方向）。按行扫描跟踪围栏开合判定未闭合
+        # （行内/围栏内出现 ``` 亦视为机械配对不可信）：存在未闭合围栏时本页
+        # 不做机械删行，命中的悬空引用整页降级 dangling_suspect 报告项转人工。
+        unpaired_fence = _has_unclosed_fence(text)
         for i, ln in enumerate(lines):
             if i in marker_lines or i in fence_lines:
                 continue
@@ -1547,7 +1564,7 @@ def _scan_pages(project_root: Path) -> dict:
                     break
                 if unpaired_fence:
                     dangling_suspect.append(
-                        f"{page['rel']}：页内代码围栏未闭合（``` 计数为奇数），"
+                        f"{page['rel']}：页内代码围栏未闭合，"
                         f"悬空引用疑似位于围栏区域，不机械删行待人工核实："
                         f"{m.group(0)}"
                     )
@@ -1930,12 +1947,12 @@ def _apply_mechanical(
         # 内容只能靠 git 历史找回）。语境判定单源 _example_spans，与扫描侧
         # marker sources 悬空判定共用同一实现，两车道口径不漂移。
         example_spans = _example_spans(text)
-        unpaired_fence = text.count("```") % 2 == 1
+        unpaired_fence = _has_unclosed_fence(text)
 
         def _clean_sources(mm: re.Match) -> str:
             nonlocal removed_sources
             if unpaired_fence or any(s <= mm.start() < e for s, e in example_spans):
-                # 围栏计数为奇数时无法确认匹配不在围栏区域（保守门，与扫描侧
+                # 存在未闭合围栏时无法确认匹配不在围栏区域（保守门，与扫描侧
                 # 删行段同款）：跳过该 marker 的 sources 剔除，悬空项转待人工。
                 return mm.group(0)
             fields = mm.group(1)
@@ -2035,7 +2052,8 @@ def _apply_mechanical(
         cleaned = "\n".join(
             ln.rstrip() if _trailing_ws_dirty(ln) else ln for ln in text.splitlines()
         )
-        if cleaned and not cleaned.endswith("\n"):
+        # join 恒丢原文本一个结尾换行：无条件补还原即补齐 EOF 病灶且不归一页尾空行
+        if cleaned:
             cleaned += "\n"
         if cleaned != text:
             atomic_write_text(path, cleaned)
@@ -2104,7 +2122,10 @@ def _apply_mechanical(
                     )
                     cats["adr"] += 1
             if wrote:
-                atomic_write_text(index_path, "\n".join(lines) + "\n")
+                atomic_write_text(
+                    index_path,
+                    "\n".join(lines) + ("\n" if raw.endswith("\n") else ""),
+                )
                 rewritten.add(f"{KNOWLEDGE_DIR}/adr/index.md")
     return fixed, manual, rewritten, cats
 
