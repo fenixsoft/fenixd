@@ -830,6 +830,10 @@ class H10StaticRoutesMixin:
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", cache)
+        if ctype == "image/svg+xml":
+            # svg 可内嵌 <script>，直开/内联文档场景一律禁脚本（同
+            # project_files raw 通道口径）
+            self.send_header("Content-Security-Policy", "sandbox")
         for _name, _value in (extra_headers or ()):
             self.send_header(_name, _value)
         # Vary 无条件发送（与 base._maybe_gzip 口径对齐，同源结论
