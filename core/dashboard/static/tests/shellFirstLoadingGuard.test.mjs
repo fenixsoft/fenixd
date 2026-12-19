@@ -102,8 +102,11 @@ test('Guard：页面组件主体无「if(loading) 直接 return Spin」整页门
 const SKELETON_SCAN_ROOTS = ['src/pages', 'src/components/PageSkeleton.tsx'];
 const SKELETON_ACTIVE_EXEMPT = {
   // 行号随打回修复轮 R2 图注 intl 化（buildHelpComponents 增 formatMessage 形参、
-  // figureCaption 改 intl 接线）整体下移 6 行：1241/1258/1279 → 1247/1264/1285
-  'src/pages/help/index.tsx': [1247, 1264, 1285],
+  // figureCaption 改 intl 接线）整体下移 6 行：1241/1258/1279 → 1247/1264/1285；
+  // 2026-12-19 连续截图图库（HelpGallery 组件 + p 组件图库拦截 + helpGallery 导入）
+  // 整体下移 64 行：1247/1264/1285 → 1311/1328/1349（三处仍为清单 / 单篇 / 未就绪
+  // 三个加载态骨架，图库自身零 Skeleton）
+  'src/pages/help/index.tsx': [1311, 1328, 1349],
 };
 
 function* walkFiles(dir, ext) {

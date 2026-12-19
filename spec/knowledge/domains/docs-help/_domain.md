@@ -11,7 +11,7 @@
 | [help-docs](help-docs.md) | 帮助文档集（docs/help/ 内容契约：读者分层与写作契约、五组分组、语义 SVG 图表、贯穿示例项目） | 2026-12-16 12:53 |
 | [help-docs-contra-behavior-fix](help-docs-contra-behavior-fix.md) | 帮助文档反偏差纪律（断言与代码一致） | 2026-10-04 04:57 |
 | [help-docs-mechanism-coverage](help-docs-mechanism-coverage.md) | 帮助文档机制覆盖面契约（覆盖判据/落位/篇幅/读者分层两段式与按章覆盖现状） | 2026-12-16 12:53 |
-| [help-center](help-center.md) | Dashboard 帮助中心（文档/图片伺服 API、语义 SVG 内联渲染与词表、小节 TOC 折叠/站内搜索/上下篇/导航双语、markdown 含图片渲染、搜索框+本页目录按钮落标题栏 filters 槽位、文档目录 sticky 钉住、移动端目录抽屉） | 2026-12-16 12:53 |
+| [help-center](help-center.md) | Dashboard 帮助中心（文档/图片伺服 API、语义 SVG 内联渲染与词表、小节 TOC 折叠/站内搜索/上下篇/导航双语、markdown 含图片渲染、连续截图图库归并（相邻独立截图并排 2–4 张缩略卡，网站同构）、搜索框+本页目录按钮落标题栏 filters 槽位、文档目录 sticky 钉住、移动端目录抽屉） | 2026-12-19 23:30 |
 | [help-doc-registry-guard](help-doc-registry-guard.md) | HELP_DOC_ORDER 注册守卫（docs/help 递归全集与阅读动线清单双向机械一致，漏登/幽灵登记即构建失败） | 2026-12-03 11:25 |
 | [docs-safeguards-chapter](docs-safeguards-chapter.md) | 治理与保障文档篇（保障机制 + 调度治理规则同篇两节） | 2026-12-03 11:25 |
 | [docs-lint](docs-lint.md) | 帮助文档机械检查器（六项检查：链接/锚点 slug 双端同源/图片/哨兵双写/知识页符号/可读性与读者身份 R1–R5；零违规基线与哨兵伴随维护口径；llms.txt --check 同门接入） | 2026-12-16 12:53 |

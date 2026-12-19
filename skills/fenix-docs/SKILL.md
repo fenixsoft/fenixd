@@ -77,6 +77,8 @@ description: Use when the user wants to write, revise, translate, or add screens
 
 **引用与显示**：Markdown 里写 `![一句说明](../images/x.png)` 或 `![图的完整散文版](../diagrams/x.svg)`（英文稿多一级 `../../`）。帮助中心自动：显示宽度 ≤ 内容宽度 80%、居中；截图窄于 80% 按实际宽度；点击查看完整比例；每图下方居中图注，以「图-N」/「Figure N」开头（截图取 alt，SVG 取 `<title>`）；hover 不压暗。alt 要写成一句人话的说明（≥40 字，覆盖图中全部节点）。
 
+**连续截图并排**：两张及以上截图各自独立成行且相邻（图与图之间只隔空行）时，帮助中心与网站自动把它们并排为一行 2–4 张缩略图库（点击看完整比例），避免截图连续垂直平铺；没有也不需要手工标记。想让两张截图各自独立展示，就在两图之间放一行文字。门面图（`diagrams/*.svg`）不进图库，门面图与截图相邻时各自独立展示。
+
 ## 4. 双语交付（强制）
 
 新增或修订任何 `docs/help/**.md` **必须同批交付英文稿** `docs/help/en/<相同相对路径>.md`：ATX 标题数与层级一致、段落 / 表格行 / 列表项 / 代码块一一对应；行内代码、路径、键名、命令、数值逐字保留；链接相对写法一致、锚点按英文标题重算 GitHub slug；知识页链接同样写 `spec/knowledge/…`；截图共用，门面图用 `diagrams/en/`；对图的引用写「Figure N」。CHANGELOG 豁免。
@@ -111,6 +113,7 @@ python3 -m pytest tests/test_docs_lint.py tests/test_docs_claims.py tests/test_h
 - [ ] 首段客观陈述；标题名词短语零口语；无「——」；粗体前导列表 ≤5；密度达标（lint S1–S9 零违规）
 - [ ] 英文稿同批交付，标题数一致（lint ⑧）；锚点按英文标题重算
 - [ ] 截图英文界面 1080p、裁切留 24px；SVG 零字面量；alt 一句人话
+- [ ] 相邻截图该并排的已相邻（只隔空行）成缩略图库，该独立展示的两图之间有一行文字隔开；门面图不与截图混排成库
 - [ ] 元信息行日期与版本全库一致；「## 相关文档」在场
 - [ ] 机制覆盖面清单仍可检到（重写时）；docs-claims 锚点行只改措辞不改结构
 - [ ] `gen_llms_txt.py` / `gen_help_manifest.py` 已再生成；`docs_lint.py` 与三组 pytest 全绿

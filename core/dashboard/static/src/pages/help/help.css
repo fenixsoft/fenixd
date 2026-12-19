@@ -112,6 +112,83 @@
   color: var(--ant-color-text-tertiary);
 }
 
+/* ── 连续截图图库（2026-12-19 用户指令，参照 dev.icyfenix.cn 首页 FIG. 7/8/9 缩略卡）：
+    文档内两张及以上相邻独立截图并排为缩略卡，一行 2–4 张（列数由 helpGallery.ts 按
+    张数均衡分配，经 CSS 变量注入；≤768px 收为 2 列），替代连续垂直平铺。缩略框 16:9 定比、
+    contain 完整呈现（帮助截图长宽比 0.58–4.8 不等，裁切会丢内容）；卡身 1px 边框 + 6px
+    圆角（一般域 antd 控件圆角档）；图注左对齐 3 行截断（全文在 title 与预览）；
+    点击进入 antd Image 预览（PreviewGroup 组内可切换）。零动画（静态渲染红线）。 */
+.help-gallery {
+  display: grid;
+  grid-template-columns: repeat(var(--help-gallery-cols, 2), minmax(0, 1fr));
+  gap: 16px;
+  /* 每列上限 360px：2 张不至于撑成半幅大图，4 张在宽屏下仍有可辨缩略 */
+  max-width: min(100%, calc(var(--help-gallery-cols, 2) * 360px));
+  margin: 16px auto;
+}
+
+/* 覆盖 .help-figure 的 80% 限宽 / 居中外边距：图库卡由网格定位 */
+.help-gallery-item {
+  max-width: none;
+  width: auto;
+  margin: 0;
+  padding-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 6px;
+  background: var(--ant-color-bg-container);
+}
+
+.help-gallery .help-gallery-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--ant-color-fill-quaternary);
+}
+
+/* antd Image 壳与图都改为按框 contain：选择器叠 .help-gallery 以稳定压过 antd 运行时注入的
+   .ant-image .ant-image-img{width:100%}（同特异度时依赖注入顺序，不可靠） */
+.help-gallery .help-gallery-thumb .ant-image {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.help-gallery .help-gallery-thumb .ant-image-img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.help-gallery .help-gallery-item .help-figure-caption {
+  margin-top: 0;
+  /* 底部内边距归卡身（.help-gallery-item padding-bottom）：line-clamp 的溢出行会画进
+     自身 padding 区（overflow 按padding 边裁切），图注不留底 padding 才不会露出半行 */
+  padding: 8px 10px 0;
+  border-top: 1px solid var(--ant-color-border-secondary);
+  text-align: start;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  .help-gallery {
+    grid-template-columns: repeat(var(--help-gallery-cols-narrow, 2), minmax(0, 1fr));
+    max-width: 100%;
+  }
+
+  .help-gallery .help-gallery-item .help-figure-caption {
+    -webkit-line-clamp: 2;
+  }
+}
+
 .fenix-diagram-wrap {
   display: block;
   cursor: zoom-in;

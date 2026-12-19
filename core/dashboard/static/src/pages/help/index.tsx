@@ -46,6 +46,9 @@ import { useThemeScheme } from '@/utils/themeHooks';
 // slug 与标题提取单源（expand-help-docs-coverage-ux 3.1，D6：与 lint 侧同算法）
 import { githubSlug, allocHeadingIdByLine, extractTocHeadings, createHelpLineScanner, tokenize, excerptAround } from './helpUtils';
 import { resolveDiagramSrc } from './helpDiagram';
+// 连续截图图库判定与列数单源（2026-12-19 用户指令；p 组件按段落起始行查表渲染）
+import { findImageGalleries, galleryColumns } from './helpGallery';
+import type { ImageGallery } from './helpGallery';
 import type { HelpHeading } from './helpUtils';
 import './help.css';
 
@@ -55,6 +58,8 @@ const SafeLinkComp = SafeLink as ComponentType<AnchorHTMLAttributes<HTMLAnchorEl
 // 共享层 pre 以 JSX 元素形态复用（Components['pre'] 为含 string 成员的宽联合，断言为组件类型）
 // node 须透传（共享层据 hast code 子节点 className 判定高亮语言），类型按 react-markdown 的 pre 组件签名断言
 const SharedPre = markdownComponents.pre as ComponentType<ComponentProps<'pre'> & ExtraProps>;
+// 共享层 p 同形态复用：非图库段落委托共享层（段落 14/1.9 样式项归共享层，帮助页不覆盖）
+const SharedP = markdownComponents.p as ComponentType<ComponentProps<'p'> & ExtraProps>;
 
 const DEFAULT_DOC = 'README.md';
 
@@ -483,6 +488,52 @@ function InlineDiagram({ name, alt, imgProps, caption }: { name: string; alt: st
   );
 }
 
+// ── 连续截图图库（2026-12-19 用户指令，参照 dev.icyfenix.cn 首页 FIG. 7/8/9 缩略卡）──
+
+/** 图库：一张起一行 2–4 张并排缩略卡（列数经 CSS 变量注入 help.css .help-gallery 网格），
+ *  替代连续垂直平铺。缩略框 16:9 定比、contain 完整呈现（帮助截图长宽比 0.58–4.8 不等，
+ *  裁切会丢内容）；图注「图-N 」+ alt 左对齐 3 行截断（全文在 title 与预览）；
+ *  点击进入 antd Image 预览，PreviewGroup 使组内可左右切换。门面图不进图库（helpGallery.ts）。 */
+function HelpGallery({ gallery, assetDoc, caption }: {
+  gallery: ImageGallery;
+  assetDoc: string;
+  caption: (line: number | undefined, text: string) => string;
+}) {
+  const { cols, colsNarrow } = galleryColumns(gallery.items.length);
+  // 外链 src 原样、相对路径以实际取到的文档目录为基解析后转图片端点 URL（口径同 img 组件）
+  const items = gallery.items.map((it) => ({
+    key: it.line,
+    alt: it.alt || '',
+    src: /^https?:\/\//i.test(it.src)
+      ? it.src
+      : `${withApiBase('/api/help/image')}?name=${encodeURIComponent(resolveFromDoc(assetDoc, it.src))}`,
+  }));
+  return (
+    <div
+      className="help-gallery"
+      data-testid="help-gallery"
+      style={{ '--help-gallery-cols': cols, '--help-gallery-cols-narrow': colsNarrow } as CSSProperties}
+    >
+      <Image.PreviewGroup items={items.map(({ src, alt }) => ({ src, alt }))}>
+        {items.map(({ key, src, alt }) => {
+          // 无 alt 不出图注（口径同单图 img 分支）
+          const cap = alt ? caption(key, alt).trim() : '';
+          return (
+            <figure key={key} className="help-figure help-gallery-item">
+              <div className="help-gallery-thumb">
+                <Image className="help-gallery-img" src={src} alt={alt} preview={{ mask: null }} />
+              </div>
+              {cap ? (
+                <figcaption className="help-figure-caption" title={cap}>{cap}</figcaption>
+              ) : null}
+            </figure>
+          );
+        })}
+      </Image.PreviewGroup>
+    </div>
+  );
+}
+
 // ── MarkdownComponents：扩展 markdownComponents，拦截 mermaid + 帮助文档链接 ──
 
 function buildHelpComponents(
@@ -518,6 +569,9 @@ function buildHelpComponents(
       { id: 'help.index.figureCaption' },
       { num: String((line != null && figureNoByLine.get(line)) || ''), text },
     ).trim();
+  // 连续截图图库（2026-12-19 用户指令）：按源行预扫描归并段（与 heading id / 图注编号同一
+  // 预分配思路，渲染期零副作用）；门面图判定以实际取到的文档目录为基（assetDoc）
+  const galleries = findImageGalleries(content, posixDirname(assetDoc));
   // 元信息行双语：中文「最后更新：… ｜ 适用版本：…」/ 英文「Last updated: … ｜ Applies to: …」
   const metaMatch = /^> (?:最后更新：|Last updated: )\d{4}-\d{2}-\d{2} ｜ (?:适用版本：|Applies to: )[^\n]+$/m.exec(content);
   const metaText = metaMatch ? metaMatch[0].replace(/^> /, '') : undefined;
@@ -529,6 +583,16 @@ function buildHelpComponents(
       // 引用块样式（2026-12-17 用户指令：原为 antd reset 后的裸 blockquote，与正文无异）：
       // 左侧强调竖线 + 次级字色 + 浅底，规则落 help.css .help-blockquote（token 取色，零动画）
       return <blockquote className="help-blockquote">{children}</blockquote>;
+    },
+    // 连续截图图库：段落起始行命中图库首行 → 渲染整座图库（段落本身只含图片，由
+    // helpGallery.ts 的「独立成行」口径保证，children 弃用）；命中成员行（非首行的图片
+    // 段落）→ 渲染 null（已并入图库）；其余段落委托共享层 p
+    p({ node, children }: ComponentProps<'p'> & ExtraProps) {
+      const line = node?.position?.start.line;
+      const gallery = line != null ? galleries.byStartLine.get(line) : undefined;
+      if (gallery) return <HelpGallery gallery={gallery} assetDoc={assetDoc} caption={figureCaption} />;
+      if (line != null && galleries.memberLines.has(line)) return null;
+      return <SharedP>{children}</SharedP>;
     },
     // 行内 code / 围栏 code 不再覆盖：沿用共享层 chip（链接色字 + 中性底 + 等宽栈）
     // 与块级形态，使帮助页与提示词面板、SPEC 文档弹窗、知识页签同一观感
