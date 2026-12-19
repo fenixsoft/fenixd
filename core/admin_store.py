@@ -469,10 +469,11 @@ def _rotate_jsonl_locked(path: Path, keep: int, tmp_prefix: str) -> None:
     临时文件（item c0b5e2f613c7，清扫失败不阻断）。
     """
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        # 按 \n 硬分割而非 splitlines()（后者按 U+2028 等行分隔符把单条记录裂成半行）
+        lines = path.read_text(encoding="utf-8").split("\n")
     except (OSError, UnicodeDecodeError):
         return
-    lines = [ln for ln in lines if ln.strip()]
+    lines = [ln.strip() for ln in lines if ln.strip()]
     if len(lines) <= keep:
         return
     tmp_path = None
@@ -548,7 +549,7 @@ def _read_jsonl_locked(path: Path) -> list:
     """逐行解析 JSONL 全部记录（调用方须已持有该文件的排他锁）。
 
     存储原序返回（最新在末尾，不做排序——排序语义归调用方）。容错：空行
-    跳过、损坏行（JSONDecodeError）跳过、非 dict 行跳过；调用方负责
+    跳过、损坏行（JSONDecodeError/RecursionError）跳过、非 dict 行跳过；调用方负责
     exists 预检与 OSError/UnicodeDecodeError 兜底（与各自的读路径一致）。
 
     AdminStore.read_archive 与 DisputeAuditStore.read_all 共用的解析循环
@@ -562,7 +563,7 @@ def _read_jsonl_locked(path: Path) -> list:
                 continue
             try:
                 d = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 continue
             if isinstance(d, dict):
                 out.append(d)
@@ -662,7 +663,7 @@ class AdminStore:
             # 指向不存在 .corrupt-* 文件的失实日志（须列于 OSError 之前，
             # FileNotFoundError 是其子类）
             return [], False
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             # 非法 UTF-8 字节（磁盘损坏/外部工具误写）抛 UnicodeDecodeError
             # （ValueError 子类，上两类均不覆盖）——同走留底取证路径
             return [], self._quarantine_corrupt(path)
