@@ -1852,8 +1852,15 @@ class IntegrationVerifyLane:
             self._fire_terminal(record)
             return {"ok": False, "round": record["round"], "queued": False,
                     "reason": f"工位形态未就绪（{round_flavor}）"}
-        record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
-                              requested_at=requested_at, flavor=round_flavor)
+        # busy 复核与落账同持 _lock：check-then-create 原子化，并发发起链不再各自通过产生同 SPEC 双轮
+        with self._lock:
+            if active_rounds(self.project_root, spec):
+                self._log("info",
+                          f"集成验证轮拒绝 '{spec}'（并发复核在途轮，每 SPEC 轮互斥）")
+                return {"ok": False, "round": None, "queued": False,
+                        "reason": "已有进行中的轮次——等待其终态或先终止"}
+            record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
+                                  requested_at=requested_at, flavor=round_flavor)
         round_no = record["round"]
         self._round_create_ctx[(str(spec), int(round_no))] = {
             "flavor": round_flavor,
