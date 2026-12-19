@@ -1789,7 +1789,7 @@ def _missing_prehistoric_pages(
 
 
 def _missing_batch_pages(
-    project_root: Path, batch: list[str], domain_map: dict[str, str]
+    project_root: Path, batch: list[str], domain_map: dict[str, str], log=None
 ) -> list[str]:
     """能力聚合批覆盖核验：批内每个能力必须有在盘能力页（入归位域）。
 
@@ -1800,17 +1800,36 @@ def _missing_batch_pages(
     域归位推导经 ``_batch_domain_of`` 与 ``build_batches`` 单源同构（strip 后
     校验，code-review 37e721fe0a46）：LLM 值不信任，非法归位值按
     ``_unassigned`` 兜底域取页路径（批内能力名来自链索引键=归档目录名，
-    恒为合法单路径成分）。
+    恒为合法单路径成分；兜底路径缺页时放宽为任一在盘同名能力页即算覆盖并
+    WARNING 留痕，validate_knowledge 不认 `_unassigned` 域目录名）。
 
     Returns:
         缺页能力清单（空列表 = 通过）。
     """
+    log = log or _NullLogger()
+    domains_root = Path(project_root) / KNOWLEDGE_DIR / "domains"
     missing: list[str] = []
     for cap in batch:
         domain = _batch_domain_of(domain_map, cap)
-        page = project_root / KNOWLEDGE_DIR / "domains" / domain / f"{cap}.md"
-        if not page.is_file():
-            missing.append(f"{cap}（域 {domain}）")
+        page = domains_root / domain / f"{cap}.md"
+        if page.is_file():
+            continue
+        if domain == "_unassigned":
+            # 批提示词指示清单缺项能力落「最贴近的既有域」，落点不可预测
+            stray = [
+                p
+                for p in domains_root.rglob("*.md")
+                if p.name == f"{cap}.md" and p.is_file()
+            ]
+            if stray:
+                log.warning(
+                    "knowledge",
+                    f"能力 {cap} 域归位清单缺项或归位值畸形，能力页落在本域之外"
+                    f"（{stray[0].relative_to(project_root).as_posix()}），"
+                    "请人工核对域归位清单",
+                )
+                continue
+        missing.append(f"{cap}（域 {domain}）")
     return missing
 
 
@@ -3065,7 +3084,9 @@ def run_backfill(
                 # 退出码 0 空转（零文件产出）时差集校验无新违规，批次照标
                 # distilled、车道照常收敛，缺失能力页无任何告警留痕。缺页即
                 # 翻转为本批失败分支处置（差集回滚、标 failed、登记 todo）。
-                missing_pages = _missing_batch_pages(project_root, batch, domain_map)
+                missing_pages = _missing_batch_pages(
+                    project_root, batch, domain_map, log
+                )
                 if missing_pages:
                     ok, violations = False, [
                         "能力页缺在盘产出（run 空转/部分产出）："
