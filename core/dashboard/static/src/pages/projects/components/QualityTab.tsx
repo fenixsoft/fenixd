@@ -159,6 +159,28 @@ function resolutionBadgeOf(rec: CodeReviewItem): { text: string; color: string }
   return lookupOwn(RESOLUTION_BADGE, rec.resolution ?? '', { text: 'projects.quality.resolution.snapshotClosed', color: 'default' });
 }
 
+// 复发链次级标签（fix-review-writeoff-chain-and-terminal-dedup 3.2）：带
+// recurrence_of 的行渲染「复发自 {item_id 前 8 位}」（title 悬浮显示全
+// id）——终态相似命中改为新建条目后，读侧可见复发关系（新缺陷回修复池、
+// 与旧条目的因果可聚合）。缺字段的存量条目不渲染（后端无归一/不补缺省，
+// 零迁移）。桌面「问题」列标题行与移动端堆叠卡 Tag 行共用本组件。
+function RecurrenceTag({ rec }: { rec: CodeReviewItem }) {
+  const intl = useIntl();
+  if (!rec.recurrence_of) return null;
+  return (
+    <Tag
+      color="default"
+      style={{ flex: '0 0 auto', marginInlineEnd: 0, fontSize: 12, lineHeight: '18px' }}
+      title={rec.recurrence_of}
+    >
+      {intl.formatMessage(
+        { id: 'projects.quality.recurrenceOf' },
+        { itemId: rec.recurrence_of.slice(0, 8) },
+      )}
+    </Tag>
+  );
+}
+
 // ── 「问题」列单元格：两行堆叠 + 内容行悬浮浮层 ──────────────────────
 // 行布局（2026-09-20 用户要求）：第一行 = 问题标题 + `文件:行`（同一行不换行，
 // `文件:行` 过长时单行省略 + 原生 tooltip）；第二行 = 内容。
@@ -282,6 +304,8 @@ function ProblemCell({ rec }: { rec: CodeReviewItem }) {
           >
             {rec.title}
           </span>
+          {/* 复发链次级标签（3.2）：带 recurrence_of 的行在标题旁展示 */}
+          <RecurrenceTag rec={rec} />
           <Typography.Text
             code
             style={{ fontSize: 12, flex: '0 1 auto', minWidth: 0 }}
@@ -351,6 +375,8 @@ function ProblemCellMobile({ rec }: { rec: CodeReviewItem }) {
             {intl.formatMessage({ id: badge.text })}
           </Tag>
         )}
+        {/* 复发链次级标签（3.2）：移动端堆叠卡同样可见复发关系 */}
+        <RecurrenceTag rec={rec} />
       </Space>
       <Typography.Text style={{ fontWeight: 500, wordBreak: 'break-word' }}>
         {rec.title}

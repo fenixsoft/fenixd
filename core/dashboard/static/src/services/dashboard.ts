@@ -2860,6 +2860,10 @@ export interface CodeReviewItem {
   // 快照核销（本轮未再观测而关闭，非修复成果）；缺失=存量历史条目，前端
   // 按快照关闭口径解读（后端不回填改写）
   resolution?: string | null;
+  // 复发链指针（fix-review-writeoff-chain-and-terminal-dedup 3.2）：终态
+  // 相似命中新建条目指向的既有条目 item_id；仅复发新建条目携带，后端无
+  // 归一/不补缺省——缺字段的存量条目不渲染「复发自」标签（零迁移）
+  recurrence_of?: string;
   spec_name: string | null;
   first_seen_at: string;
   last_seen_at: string;

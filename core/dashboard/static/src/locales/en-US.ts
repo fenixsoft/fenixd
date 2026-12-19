@@ -2048,6 +2048,7 @@ export const enOverrides: Record<string, string> = {
   'projects.quality.readFailedTitle': 'Failed to read progress; auto-refresh stopped',
   'projects.quality.resolution.codeFixAuto': 'Fixed',
   'projects.quality.resolution.snapshotClosed': 'Snapshot closed',
+  'projects.quality.recurrenceOf': 'Recurred from {itemId}',
   'projects.quality.resolvedSplit': '{total} resolved ({fixed} fixed · {snapshot} written off via snapshot)',
   'projects.quality.ingestStats': 'Last ingest: {inserted} added / {merged} merged as similar / {skipped} dropped by admission (policy {policy})',
   'projects.quality.retryRead': 'Retry read',
