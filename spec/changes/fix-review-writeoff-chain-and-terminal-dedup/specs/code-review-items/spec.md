@@ -52,7 +52,7 @@
 
 - 核销资格：`manual_full` 审查完成后，或 `scheduled` 且全仓收集（`window_start=None`，即 scope=`full` 档）的 run 成功收尾后；`manual_window` 与窗口档 `scheduled` MUST 只增不核销；error 收场 MUST NOT 核销。
 - 覆盖完整性门：核销仅在累计覆盖 ⊇ 完整 manifest 时执行——携带 `redispatch_of` 的续审 / 重派 run 以链根 run 的完整 manifest 为基准、跨重派链累计判定（`cumulative_covered_files`）；普通全仓 run 以本轮 manifest 对本轮产物累计判定；覆盖不完整时写 pending-writeoff 锚、降格 partial 并武装续审，MUST NOT 核销。
-- 观测集跨链累计：携带 `redispatch_of` 的 run 在核销前，观测记录集 MUST = 本 run 产物行中的发现 ∪ `redispatch_chain_run_ids` 链上全部祖先 run 的产物行发现（`read_review_out_rows`，缺失 / 损坏产物按空集并留痕）；观测记录去重口径不变（同指纹 1:1 领用）。
+- 观测集跨链累计：携带 `redispatch_of` 的 run 在核销前，观测记录集 MUST = 本 run 产物行中的发现 ∪ 链上其余 run（链根与同链全部重派 run）的产物行发现；`redispatch_chain_run_ids` 自入参 run 向**后代**展开，链展开 MUST 以链根（本 run `redispatch_of` 指向的原 run）为入参（与覆盖门 `cumulative_covered_files` 同一链集与入参），祖先集 = 链上除本 run 外全部 run——以续审 run 自身 id 入参在扁平链（`redispatch_of` 恒指向链根）下只返回本 run、取不到祖先；产物行发现经 `read_review_out_rows` 读取，缺失 / 损坏产物按空集并留痕；观测记录去重口径不变（同指纹 1:1 领用）。
 - 链内新入账保护带：`resolve_snapshot` 接受可选 `protect_first_seen_after`（ISO 时刻）；`first_seen_at` 晚于该时刻的 open 条目 MUST NOT 被核销（按已观测处理，状态与字段不变）。续审 / 重派 run 的调用方 MUST 传链根 run manifest 的 `requested_at`；普通全仓 run 不传（无保护带）。保护带 MUST NOT 影响 `in_spec` / `ignored` 条目（本就不核销）与相似对账迁移分支。
 - 台账中仍为 `open` 但本轮（按上述观测集）未再被观测到、且不在保护带内的条目 MUST 置为 `resolved`（`resolution=snapshot_closed`，记录核销时间）；已 `in_spec` 或 `ignored` 的条目 MUST NOT 被自动核销覆盖。
 - 核销执行后 MUST 清除 pending-writeoff 锚；观测集为空 MUST 拒绝核销（拒绝空集核销）。

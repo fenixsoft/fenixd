@@ -7,7 +7,7 @@
 
 ## What Changes
 
-- **快照核销观测集跨重派链累计**：携带 `redispatch_of` 的续审 / 重派 run 在收尾核销前，观测集 = 本 run 发现 ∪ `redispatch_chain_run_ids` 链上全部祖先 run 的产物行（经 `read_review_out_rows`），与覆盖完整性门的链累计口径对齐。
+- **快照核销观测集跨重派链累计**：携带 `redispatch_of` 的续审 / 重派 run 在收尾核销前，观测集 = 本 run 发现 ∪ 链上其余 run（以链根为入参展开 `redispatch_chain_run_ids`，除本 run 外全部 run）的产物行（经 `read_review_out_rows`），与覆盖完整性门的链累计口径对齐。
 - **链内新入账条目保护带**：`resolve_snapshot` 新增可选参数 `protect_first_seen_after`，`first_seen_at` 晚于该时刻的 open 条目 MUST NOT 被核销（视为已观测）；调用方传链根 run 的 `requested_at`。即使观测集累计失败（产物缺失）也不会把本链自己入账的条目关掉。
 - **终态相似命中改为新建条目**：`upsert_findings` 相似命中 `resolved` / `ignored` 条目时 MUST NOT 合并为别名，MUST 插入新条目（`status=open`）并写 `recurrence_of: <既有 item_id>`，同时既有条目 `recurrence_count += 1`；命中 `open` / `in_spec` 条目仍按现行规则合并（刷展示字段 + `alias_titles`）。精确指纹命中终态条目沿既有分支不变，但同样递增 `recurrence_count`。返回值新增 `recurrence_opened`。
 - **读侧**：`recurrence_of` 随行透传；项目页「质量」问题表对带 `recurrence_of` 的条目显示「复发自 <item_id>」标签。
