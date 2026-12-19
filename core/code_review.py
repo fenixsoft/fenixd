@@ -349,6 +349,18 @@ def read_manifest_files(project_root, run_id: str) -> List[str]:
     return [f for f in files if isinstance(f, str)]
 
 
+def read_manifest_meta(project_root, run_id: str) -> dict:
+    """读取某次 review run 的 manifest 原始 dict（派发时落盘的审计载体）。
+
+    返回整个 manifest JSON 对象（含 ``requested_at`` / ``redispatch_of`` /
+    ``scope`` 等元数据字段）；manifest 缺失/损坏/非 dict 回退 ``{}``——调用
+    方对空 dict 按「元数据不可得」处理（如保护带锚缺位不传并留痕）。
+    ``read_manifest_files`` 是本函数的 files 字段窄化读侧，两读侧同源。
+    """
+    data = _read_json_file(manifest_path(project_root, run_id))
+    return data if isinstance(data, dict) else {}
+
+
 def covered_files(project_root, run_id: str) -> set:
     """某次 review run 已落账产物覆盖的文件集合（聚合口径：分片 + 主产物）。
 
@@ -991,6 +1003,20 @@ def _append_alias_title(rec: dict, new_title: str) -> None:
     rec["alias_titles"] = aliases
 
 
+def _bump_recurrence_count(rec: dict) -> None:
+    """终态条目复发计数 +1（缺省视 0；脏形态回 0 后计 1）。
+
+    精确指纹命中与相似命中分流后的终态既有条目共用（recall
+    fix-review-writeoff-chain-and-terminal-dedup 2.1/2.2）：只累加
+    ``recurrence_count``，不改展示字段、不追加别名、不重开。
+    """
+    try:
+        prev_rc = int(rec.get("recurrence_count") or 0)
+    except (TypeError, ValueError):
+        prev_rc = 0
+    rec["recurrence_count"] = prev_rc + 1
+
+
 def _find_similar_candidate(
     by_file: Dict[str, list], file_: str, title: str, line: int
 ) -> Optional[dict]:
@@ -999,7 +1025,11 @@ def _find_similar_candidate(
     候选：同 ``file``、``|line 差| ≤ 30``、``line`` 有效（0/None 条目不
     参与）的既有条目，按行距升序取前 ``SIMILAR_DEDUP_MAX_CANDIDATES`` 个；
     归一化标题与候选 ``title`` / ``alias_titles`` 任一比对，首个达到
-    ``WRITEOFF_TITLE_SIMILARITY_THRESHOLD`` 者胜出。
+    ``WRITEOFF_TITLE_SIMILARITY_THRESHOLD`` 者胜出。候选按状态分流
+    （fix-review-writeoff-chain-and-terminal-dedup 2.1）：open / in_spec
+    命中即返回；终态命中仅作回退——同位置同时存在 open 与终态候选时取
+    open 合并（仍在修复池的条目不该被旁路成复发新建），扫描完全部候选
+    仍只有终态命中时返回首个终态候选。
     """
     norm_title = normalize_title(title)
     if not norm_title or not line:
@@ -1016,13 +1046,18 @@ def _find_similar_candidate(
     if not scored:
         return None
     scored.sort(key=lambda t: t[0])
+    terminal_hit: Optional[dict] = None
     for _dist, cand in scored[:SIMILAR_DEDUP_MAX_CANDIDATES]:
         titles = [cand.get("title"), *(cand.get("alias_titles") or [])]
         for t in titles:
             sim = difflib.SequenceMatcher(None, norm_title, normalize_title(str(t or ""))).ratio()
             if sim >= WRITEOFF_TITLE_SIMILARITY_THRESHOLD:
-                return cand
-    return None
+                if cand.get("status") not in _RECURRENCE_COUNTED_STATUSES:
+                    return cand
+                if terminal_hit is None:
+                    terminal_hit = cand
+                break
+    return terminal_hit
 
 
 def _parse_gate_ts(value) -> Optional[float]:
@@ -1275,23 +1310,29 @@ def upsert_findings(
     去重语义：同 fingerprint 已存在 → 刷新除 status / spec_name /
     first_seen_at 外的全部展示字段（file / line / severity / category /
     title / description / suggestion / evidence / last_seen_at / review_id /
-    review_kind / reviewed_at；spec_name 仅原值为空且本轮有关联时补写）；
-    不存在 → 先做二级去重（同文件 ±30 行邻域归一化标题相似度命中既有条目
-    则按相似合并刷新，MUST NOT 改写 fingerprint/item_id/first_seen_at/
-    status/spec_name，新措辞追加进 alias_titles，终态命中计 recurrence_count
-    不重开），仍未命中 → 插入新条目（status=open，first_seen_at ==
-    last_seen_at == now）。指纹未命中但 item_id 复算命中缺 fingerprint 的
-    存量条目时按更新分支同口径刷新（WARNING 留痕），不以插入覆写其终态。
+    review_kind / reviewed_at；spec_name 仅原值为空且本轮有关联时补写），
+    命中 resolved / ignored 条目时同时 ``recurrence_count += 1``（只计复发
+    不重开）；不存在 → 先做二级去重（同文件 ±30 行邻域归一化标题相似度
+    命中既有条目：open / in_spec 按相似合并刷新，MUST NOT 改写
+    fingerprint/item_id/first_seen_at/status/spec_name，新措辞追加进
+    alias_titles；resolved / ignored 终态命中 MUST NOT 合并，按新发现插入
+    新 open 条目并写 ``recurrence_of: <既有 item_id>``，既有条目只累加
+    recurrence_count——修复引入的新缺陷要回修复池，fix
+    review-writeoff-chain-and-terminal-dedup 2.1），仍未命中 → 插入新条目
+    （status=open，first_seen_at == last_seen_at == now）。指纹未命中但
+    item_id 复算命中缺 fingerprint 的存量条目时按更新分支同口径刷新
+    （WARNING 留痕），不以插入覆写其终态。
 
     准入门（narrow-review-fix-loop）：每条发现在计算指纹之前先经
     ``finding_admitted`` 判别，不准入即跳过（不插入、不更新、不参与相似
     合并）并计入 ``skipped_admission``；``all`` 档恒准入。
 
     Returns: ``{"inserted": n, "updated": n, "skipped_admission": n,
-    "merged_similar": n}``（``merged_similar`` 是 ``updated`` 的子集）；
-    读降级拒写轮次追加 ``"degraded": True``——拒写与本轮零发现在
-    inserted/updated 上同为零值，消费方凭该信号程序化区分（item
-    d3d0203509b1）。
+    "merged_similar": n, "recurrence_opened": n}``（``merged_similar`` 是
+    ``updated`` 的子集；``recurrence_opened`` 是 ``inserted`` 的子集——
+    终态相似命中新建的复发条目数）；读降级拒写轮次追加 ``"degraded":
+    True``——拒写与本轮零发现在 inserted/updated 上同为零值，消费方凭该
+    信号程序化区分（item d3d0203509b1）。
     """
     spec_map = spec_map or {}
     now = _now_iso()
@@ -1301,6 +1342,9 @@ def upsert_findings(
     updated = 0
     skipped_admission = 0
     merged_similar = 0
+    # 复发新建计数（fix-review-writeoff-chain-and-terminal-dedup 2.1）：
+    # 相似命中终态条目而新建的 open 条目数（inserted 的子集）
+    recurrence_opened = 0
     # mutator 是否真正执行（item d3d0203509b1）：degraded_note 拒写路径下
     # _mutate_items_unlocked 不进 mutator，以此区分「落账被拒」与「零发现」。
     mutator_ran = False
@@ -1315,6 +1359,7 @@ def upsert_findings(
 
     def _apply(current: Dict[str, dict]) -> bool:
         nonlocal inserted, updated, skipped_admission, merged_similar, mutator_ran
+        nonlocal recurrence_opened
         mutator_ran = True
         by_fp: Dict[str, dict] = {}
         # 相似去重的既有条目索引（按 file；含缺 fingerprint 的条目——
@@ -1411,6 +1456,37 @@ def upsert_findings(
                 by_fp[fp] = rec
                 by_file.setdefault(file_, []).append(rec)
                 inserted += 1
+            elif similar_hit and rec.get("status") in _RECURRENCE_COUNTED_STATUSES:
+                # 相似命中终态条目（resolved/ignored）→ 新建复发条目
+                # （fix-review-writeoff-chain-and-terminal-dedup 2.1，spec
+                # 「指纹去重」要求）：同一位置在修复后以相似措辞再被报出，
+                # 更可能是修复引入的新缺陷而非措辞漂移（实证 26c26c2585ec
+                # ——修复本身在同一位置引入判空恒真的新缺陷，合并为别名会
+                # 让它逃出修复池）。按新发现插入全新 open 条目（自己的
+                # item_id / fingerprint / first_seen_at / 展示字段），写
+                # recurrence_of 指向既有条目；既有条目只累加
+                # recurrence_count，不改展示字段、不追加别名、不重开。
+                new_rec = {
+                    "item_id": _item_id(project, file_, fp),
+                    "project": project,
+                    "review_id": review_id,
+                    "review_kind": review_kind,
+                    "reviewed_at": now,
+                    "spec": str(finding.get("spec") or ""),
+                    "status": "open",
+                    "spec_name": spec_map.get(fp),
+                    "first_seen_at": now,
+                    "last_seen_at": now,
+                    "recurrence_of": rec.get("item_id"),
+                }
+                new_rec.update(base)
+                apply_severity_gate_marker(new_rec, gate)
+                current[new_rec["item_id"]] = new_rec
+                by_fp[fp] = new_rec
+                by_file.setdefault(file_, []).append(new_rec)
+                _bump_recurrence_count(rec)
+                inserted += 1
+                recurrence_opened += 1
             elif similar_hit:
                 # 相似合并（narrow-review-fix-loop）：按既有条目刷新而非新增。
                 # 刷新面限展示字段（line/severity/description/suggestion/
@@ -1418,7 +1494,8 @@ def upsert_findings(
                 # status/spec_name/title/category/file 保持存量（title/category
                 # 是指纹构成与分组键，刷新会使条目存量 fingerprint 脱钩并丢
                 # 「旧措辞锚」——链式漂移比对依赖它）。新措辞追加进
-                # alias_titles；终态命中计 recurrence_count 不重开。
+                # alias_titles。本分支现仅覆盖 open / in_spec 既有条目——
+                # 终态命中已被上一分支分流为复发新建。
                 for key in _SIMILAR_REFRESH_FIELDS:
                     rec[key] = base[key]
                 rec["last_seen_at"] = now
@@ -1426,12 +1503,6 @@ def upsert_findings(
                 rec["review_kind"] = review_kind
                 rec["reviewed_at"] = now
                 _append_alias_title(rec, title)
-                if rec.get("status") in _RECURRENCE_COUNTED_STATUSES:
-                    try:
-                        prev_rc = int(rec.get("recurrence_count") or 0)
-                    except (TypeError, ValueError):
-                        prev_rc = 0
-                    rec["recurrence_count"] = prev_rc + 1
                 apply_severity_gate_marker(rec, gate)
                 merged_similar += 1
                 updated += 1
@@ -1444,6 +1515,13 @@ def upsert_findings(
                 rec["reviewed_at"] = now
                 if not rec.get("spec_name") and spec_map.get(fp):
                     rec["spec_name"] = spec_map[fp]
+                # 精确指纹命中终态条目（resolved/ignored）只计复发不重开
+                # （fix-review-writeoff-chain-and-terminal-dedup 2.2）：其余
+                # 沿既有「仅刷新展示字段」分支——展示字段刷新保留（措辞
+                # 漂移随观测演进），状态不变。open/in_spec 命中不计数
+                #（_RECURRENCE_COUNTED_STATUSES 门内只含终态）。
+                if rec.get("status") in _RECURRENCE_COUNTED_STATUSES:
+                    _bump_recurrence_count(rec)
                 # 挂起标记随 severity 刷新维护（evo-add-codefix-severity-
                 # batch-gate）：升档清标记晋级当日批、持续低于门限保留首个
                 # 锚（同指纹合并沿既有分支，不新增立项路径）
@@ -1467,6 +1545,7 @@ def upsert_findings(
     result = {"inserted": inserted, "updated": updated}
     result["skipped_admission"] = skipped_admission
     result["merged_similar"] = merged_similar
+    result["recurrence_opened"] = recurrence_opened
     if not mutator_ran:
         # 读降级拒写（item d3d0203509b1）：追加显式信号，既有键不变以兼容
         # 现有调用方。
@@ -1474,7 +1553,12 @@ def upsert_findings(
     return result
 
 
-def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> dict:
+def resolve_snapshot(
+    project_root,
+    observations,
+    now: Optional[str] = None,
+    protect_first_seen_after: Optional[str] = None,
+) -> dict:
     """全仓快照核销：open 且本轮未再观测到的条目置 resolved（带来源标记）。
 
     调用方保证仅在 ``review_kind == "manual_full"`` 或全仓收集的 scheduled
@@ -1521,9 +1605,23 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
     open 交人工或后续全仓收集确认（code-review item 05643bc7ce47，对齐
     1e954a7a38ec 的「无法识别台账内容留痕、不无痕消失」取向）。
 
-    Returns: ``{"snapshot_closed": n, "fixed": 0}``（design 决策 6：本函数
-    不产生合回核销，fixed 恒 0 占位以对齐两计数口径——合回核销计数由
-    code-fix 链按 mark_resolved 真实命中自行累积）。
+    链内新入账保护带（fix-review-writeoff-chain-and-terminal-dedup 1.1）：
+    ``protect_first_seen_after`` 为可选 ISO 时刻锚——``first_seen_at`` 晚于
+    该时刻的 open 条目按**已观测**处理（状态与全部字段不变、不计入
+    ``snapshot_closed``、不参与相似对账 1:1 领用竞争），调用方（续审/重派
+    run 收尾）传链根 run manifest 的 ``requested_at``，语义即「本链开始之后
+    入账的条目不被本链核销」。即使观测集跨链累计因祖先产物缺失而不完整，
+    保护带也保证本链自己入账的条目不被关掉（双保险，design D1）。保护带
+    MUST NOT 影响 ``in_spec`` / ``ignored`` 条目（本就不在核销面内）与相似
+    对账迁移分支（被保护条目不进未命中候选集，迁移无从触达）。锚不可解析
+    按无保护带并 warn-once 留痕；条目 ``first_seen_at`` 缺失/不可解析时按
+    受保护处理并留痕（宁锁勿白洗，与 fingerprint 缺失跳过核销同取向）。
+    普通全仓 run（无 ``redispatch_of``）不传本参数，行为零变化。
+
+    Returns: ``{"snapshot_closed": n, "fixed": 0, "protected": n}``（design
+    决策 6：本函数不产生合回核销，fixed 恒 0 占位以对齐两计数口径——合回
+    核销计数由 code-fix 链按 mark_resolved 真实命中自行累积；``protected``
+    为受保护带保全的条数）。
     """
     now = now or _now_iso()
     path = items_path(project_root)
@@ -1532,6 +1630,43 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
     # ——severity 刷到达门限档位时清挂起标记（apply_severity_gate_marker
     # 成文不变量，与 upsert 落账口径对齐；code-review item c4c15d27e5be）。
     gate = severity_gate_config(project_root)
+
+    # 链内新入账保护带锚解析（锁外，同挂起锚/观测归一的锁外口径）：ISO 时刻
+    # 经 _parse_gate_ts 同款解析入口（timelib.parse_ts 唯一入口，naive 串按
+    # 本地时区——全仓唯一策略）。锚不可解析按无保护带并 warn-once 留痕：
+    # 保护带缺位的最坏结局是核销滞后一夜（由下一次普通全仓 run 兜底），而
+    # 抛异常中断核销会让整轮收尾失败——取向与覆盖守卫一致（留痕不阻断）。
+    protect_ts: Optional[float] = None
+    if protect_first_seen_after is not None:
+        protect_ts = _parse_gate_ts(protect_first_seen_after)
+        if protect_ts is None and _warn_once(
+            ("protect-ts-unparseable", str(protect_first_seen_after))
+        ):
+            _logger.warning(
+                "code_review: 保护带时刻 %r 不可解析，本轮按无保护带核销"
+                "（调用方应传链根 manifest 的 requested_at ISO 串）",
+                protect_first_seen_after,
+            )
+
+    def _protected(rec: dict) -> bool:
+        """条目是否落在链内新入账保护带内（按已观测处理，不核销不领用）。
+
+        ``first_seen_at`` 缺失/不可解析按受保护处理并 warn-once 留痕——
+        宁锁勿白洗，与 fingerprint 缺失跳过核销同取向（写侧恒产可解析
+        ISO，仅手工编辑/外部直写损坏触发）。
+        """
+        if protect_ts is None:
+            return False
+        first_ts = _parse_gate_ts(rec.get("first_seen_at"))
+        if first_ts is None:
+            if _warn_once(("protected-first-seen", str(rec.get("item_id")))):
+                _logger.warning(
+                    "code_review: 条目 %s first_seen_at 缺失或不可解析，"
+                    "按链内新入账保护带受保护处理（不核销，待人工确认）",
+                    rec.get("item_id"),
+                )
+            return True
+        return first_ts > protect_ts
 
     # 观测记录归一（锁外）：dict 记录补算缺失指纹并透传展示字段；裸指纹
     # 字符串包装为无对账字段的记录；同指纹重复观测只留首条（1:1 领用的
@@ -1565,7 +1700,7 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
         obs_records.append(rec)
 
     observed_fingerprints = {r["fingerprint"] for r in obs_records}
-    counts = {"snapshot_closed": 0, "fixed": 0}
+    counts = {"snapshot_closed": 0, "fixed": 0, "protected": 0}
     migrated_count = 0
 
     # 条目 last_seen_at 排序键（并列领用取更近者）：解析失败按最旧处理。
@@ -1639,6 +1774,10 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
                 fp = rec.get("fingerprint")
                 if not isinstance(fp, str) or not fp or fp in observed_fingerprints:
                     continue
+                # 链内新入账保护带（锁外预计算同款过滤）：受保护条目按已
+                # 观测处理，不进未命中候选集、不参与 1:1 领用竞争
+                if _protected(rec):
+                    continue
                 snapshot_unmatched.append(rec)
             claimed_precomputed = _claim_observations(snapshot_unmatched)
 
@@ -1666,6 +1805,12 @@ def resolve_snapshot(project_root, observations, now: Optional[str] = None) -> d
                 )
                 continue
             if fp in observed_fingerprints:
+                continue
+            # 链内新入账保护带（锁内 _apply 同款复检，与锁外预计算同条件）：
+            # first_seen_at 晚于保护时刻的条目按已观测处理——状态与全部字段
+            # 不变、不计入 snapshot_closed、不参与领用竞争
+            if _protected(rec):
+                counts["protected"] += 1
                 continue
             unmatched.append(rec)
 
