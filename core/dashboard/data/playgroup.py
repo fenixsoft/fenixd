@@ -409,7 +409,8 @@ def read_log_tail(endpoint: str, home=None, limit: int = DEFAULT_LOG_TAIL_LIMIT)
             continue
         try:
             entry = json.loads(stripped.decode("utf-8", errors="replace"))
-        except ValueError:
+        except (ValueError, RecursionError):
+            # 超深嵌套行 json 解析抛 RecursionError（非 ValueError），同按坏行跳过
             skipped += 1
             continue
         if not isinstance(entry, dict):
