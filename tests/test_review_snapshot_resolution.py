@@ -117,7 +117,7 @@ class TestDriftReconciliation(unittest.TestCase):
             _sim(OLD_TITLE, DRIFT_TITLE), WRITEOFF_TITLE_SIMILARITY_THRESHOLD)
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", DRIFT_TITLE)])
-        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(len(items), 1)
         rec = items[seed["item_id"]]
@@ -140,7 +140,7 @@ class TestDriftReconciliation(unittest.TestCase):
                    item_id="twin-1", fp=new_fp, first_seen_at="2026-10-29T00:00:00+00:00")
         obs = _obs("src/a.py", "correctness", DRIFT_TITLE, line=42, severity="critical")
         counts = resolve_snapshot(self.proot, [obs])
-        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(len(items), 1, "孪生合并后同指纹仅一条台账条目")
         rec = items[seed["item_id"]]
@@ -169,7 +169,7 @@ class TestDriftReconciliation(unittest.TestCase):
                          item_id="far-1", fp="fp-far-00001")
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", obs_title)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(items[near["item_id"]]["status"], "open",
                          "相似度最高者优先领用观测、迁移保持 open")
@@ -191,7 +191,7 @@ class TestDriftReconciliation(unittest.TestCase):
                             last_seen_at="2026-10-28T00:00:00+00:00")
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", obs_title)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(items[recent["item_id"]]["status"], "open",
                          "并列时 last_seen_at 更近者领用观测")
@@ -206,7 +206,7 @@ class TestDriftReconciliation(unittest.TestCase):
                    item_id="twin-in-spec", fp=new_fp, status="in_spec")
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", DRIFT_TITLE)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(items["twin-in-spec"]["status"], "in_spec",
                          "非 open 孪生不触碰")
@@ -221,7 +221,7 @@ class TestDriftReconciliation(unittest.TestCase):
         seed = _seed_item(self.proot, "src/gone.py", "perf", "totally unrelated issue")
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", DRIFT_TITLE)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         rec = read_items(self.proot)[seed["item_id"]]
         self.assertEqual(rec["status"], "resolved")
         self.assertEqual(rec["resolution"], "snapshot_closed")
@@ -237,7 +237,7 @@ class TestDriftReconciliation(unittest.TestCase):
         seed = _seed_item(self.proot, "src/a.py", "correctness", OLD_TITLE)
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", weak_title)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         rec = read_items(self.proot)[seed["item_id"]]
         self.assertEqual(rec["status"], "resolved", "低相似度不误保")
         self.assertEqual(rec["resolution"], SNAPSHOT_CLOSED_RESOLUTION)
@@ -247,19 +247,20 @@ class TestDriftReconciliation(unittest.TestCase):
         seed = _seed_item(self.proot, "src/other.py", "correctness", OLD_TITLE)
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", DRIFT_TITLE)])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         self.assertEqual(read_items(self.proot)[seed["item_id"]]["status"], "resolved")
 
     def test_return_shape_fixed_placeholder_and_legacy_string_obs(self):
-        # 返回值口径（design 决策 6）：{'snapshot_closed': n, 'fixed': 0}（本
-        # 函数不产生合回核销，fixed 恒 0 占位）；兼容裸指纹字符串观测形态
+        # 返回值口径（design 决策 6）：{'snapshot_closed': n, 'fixed': 0,
+        # 'protected': 0}（本函数不产生合回核销，fixed 恒 0 占位）；兼容裸指纹
+        # 字符串观测形态
         # （无 file/title 的记录不参与对账、仅按指纹命中）
         hit = _seed_item(self.proot, "src/a.py", "correctness", OLD_TITLE,
                          item_id="hit-1", fp="fp-hit-0000001")
         gone = _seed_item(self.proot, "src/gone.py", "perf", "unrelated issue",
                           item_id="gone-1", fp="fp-gone-0000001")
         counts = resolve_snapshot(self.proot, [hit["fingerprint"]])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(items["hit-1"]["status"], "open",
                          "裸指纹命中的条目保持 open")
@@ -270,7 +271,7 @@ class TestDriftReconciliation(unittest.TestCase):
         _seed_item(self.proot, "src/a.py", "correctness", OLD_TITLE, fp="")
         counts = resolve_snapshot(
             self.proot, [_obs("src/a.py", "correctness", DRIFT_TITLE)])
-        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 0, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(list(items.values())[0]["status"], "open")
 
@@ -508,7 +509,7 @@ class TestCodeFixCountsUnaffected(unittest.TestCase):
         _seed_item(self.proot, "src/a.py", "correctness", "issue one")
         _seed_item(self.proot, "src/b.py", "perf", "issue two")
         counts = resolve_snapshot(self.proot, [])
-        self.assertEqual(counts, {"snapshot_closed": 2, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 2, "fixed": 0, "protected": 0})
         items = read_items(self.proot)
         self.assertEqual(
             {r["resolution"] for r in items.values()}, {SNAPSHOT_CLOSED_RESOLUTION})
@@ -528,7 +529,7 @@ class TestCodeFixCountsUnaffected(unittest.TestCase):
 
         _seed_item(self.proot, "src/a.py", "correctness", "issue one")
         counts = resolve_snapshot(self.proot, [])
-        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0})
+        self.assertEqual(counts, {"snapshot_closed": 1, "fixed": 0, "protected": 0})
         progress_file = self.proot / ".fenix" / "code-review" / "fix-progress.json"
         self.assertFalse(progress_file.exists(), "核销 MUST NOT 触发 code_fix 进度写入")
         progress = read_progress(self.proot)

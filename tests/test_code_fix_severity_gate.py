@@ -479,7 +479,8 @@ class TestDeferredUpsertMerge(_UserConfigIsolated):
         # narrow-review-fix-loop：返回值新增 skipped_admission / merged_similar
         self.assertEqual(
             r1,
-            {"inserted": 1, "updated": 0, "skipped_admission": 0, "merged_similar": 0},
+            {"inserted": 1, "updated": 0, "skipped_admission": 0,
+             "merged_similar": 0, "recurrence_opened": 0},
         )
         items = read_items(proot)
         rec = next(iter(items.values()))
@@ -495,7 +496,8 @@ class TestDeferredUpsertMerge(_UserConfigIsolated):
                              "code-review-2", "scheduled")
         self.assertEqual(
             r2,
-            {"inserted": 0, "updated": 1, "skipped_admission": 0, "merged_similar": 0},
+            {"inserted": 0, "updated": 1, "skipped_admission": 0,
+             "merged_similar": 0, "recurrence_opened": 0},
         )
         items = read_items(proot)
         self.assertEqual(len(items), 1, "同指纹合并，不新增条目")

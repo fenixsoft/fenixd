@@ -405,10 +405,12 @@ class TestIngestStats(unittest.TestCase):
             _finding(severity="info", category="consistency",
                      file="core/n.py", title="抢救评。"),
         ]
-        inserted, updated, skipped, merged = mr._salvage_upsert_and_writeoff_anchor(
-            runner, run_id="code-review-9", review_kind="manual_full",
-            findings=findings, anchor_reason="error_salvage",
-            anchor_fail_label="锚写失败",
+        inserted, updated, skipped, merged, _recurrence = (
+            mr._salvage_upsert_and_writeoff_anchor(
+                runner, run_id="code-review-9", review_kind="manual_full",
+                findings=findings, anchor_reason="error_salvage",
+                anchor_fail_label="锚写失败",
+            )
         )
         self.assertEqual((inserted, updated, skipped, merged), (1, 0, 1, 0))
         stats = read_progress(self.repo).get("ingest_stats")
@@ -426,10 +428,12 @@ class TestIngestStats(unittest.TestCase):
         runner = type("R", (), {})()
         runner.project_root = self.repo
         runner.logger = None
-        inserted, updated, skipped, merged = mr._salvage_upsert_and_writeoff_anchor(
-            runner, run_id="code-review-10", review_kind="manual_full",
-            findings=[], anchor_reason="error_salvage",
-            anchor_fail_label="锚写失败",
+        inserted, updated, skipped, merged, _recurrence = (
+            mr._salvage_upsert_and_writeoff_anchor(
+                runner, run_id="code-review-10", review_kind="manual_full",
+                findings=[], anchor_reason="error_salvage",
+                anchor_fail_label="锚写失败",
+            )
         )
         self.assertEqual((inserted, updated, skipped, merged), (0, 0, 0, 0))
         self.assertEqual(read_pending_writeoff(self.repo), {})
