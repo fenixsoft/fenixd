@@ -1263,8 +1263,8 @@ class TestStep:
     @classmethod
     def from_dict(cls, d: dict, kind: Optional[str] = None) -> "TestStep":
         # kind：场景级 kind 透传（TestScenario.from_dict 传入），仅驱动
-        # timeout/duration 的 strict 判定——web（零消费 kind，见 _num_field
-        # 注释）非数值形态放行，其余（含 None 直调与未知 kind）保持 strict。
+        # timeout/duration 的 strict 判定——零消费面（timeout：web；duration：
+        # web 与 cli，见 _num_field 注释）非数值形态放行，消费方 kind strict。
         value = _str_field(d, "value")
         if d.get("action") == "navigate":
             # navigate URL strip 归一（code-review item 80d3812803c5）：
@@ -1313,9 +1313,9 @@ class TestStep:
             # 消费点仅在 cli/api（timeout：cli run / api http_request；
             # duration：api sse_connect），web 链路零消费且数值形态历来静默
             # 放行——非数值形态对 web kind 降级 None 缺省与数值形态对齐，
-            # 避免「幻觉字段废掉整场景」白耗一轮重排；cli/api 保持 strict
+            # 避免「幻觉字段废掉整场景」白耗一轮重排；消费方 kind（duration：仅 api）保持 strict
             # 打回，验收层 _validate_typed 的既有拦截强度不降级。kind 非 str
-            # 手坏档 ≠ "web" 自然落 strict 侧，不放松坏档。
+            # 手坏档落 timeout strict 侧、duration 缺省侧（kind 形态仍被验收拦截）。
             timeout=_num_field(d, "timeout", strict=kind != "web"),
             as_=_str_field(d, "as"),
             method=_str_field(d, "method"),
@@ -1324,7 +1324,7 @@ class TestStep:
             # hint 与 api_runner 运行层守卫文案口径一致（item f045b9b58db8）
             body=_str_field_strict(d, "body", "（结构化对象请写成 JSON 文本）"),
             body_type=_str_field(d, "body_type"),
-            duration=_num_field(d, "duration", strict=kind != "web"),
+            duration=_num_field(d, "duration", strict=kind == "api"),
             # 原样透传（list 归一缺省）：形态校验在验收期
             # validate_expect_network_form 逐条报错，解析层不清洗不丢键
             expect_network=d.get("expect_network") or [],
@@ -1550,8 +1550,8 @@ class TestScenario:
         if not isinstance(visual_baseline, str):
             visual_baseline = ""
         # kind 先取（TestStep.from_dict 须透传驱动 timeout/duration 的 strict
-        # 判定，code-review item 32fd915a6dc9）；非 str 手坏档 ≠ "web" 自然
-        # 落 strict 打回侧，不放松坏档。
+        # 判定，code-review item 32fd915a6dc9）；非 str 手坏档落 timeout
+        # strict 侧、duration 缺省侧，坏档 kind 形态仍被验收层 kind 守卫拦截。
         kind = d.get("kind", "web")
         return cls(
             id=d["id"],
@@ -1965,12 +1965,14 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
                 f"（http://或https://开头，含主机与端口），收到 '{step.url}'"
                 f"——相对路径会被验收拒绝并退回 plan 阶段"
             )
+        # 消费面守卫（口径对齐下方 duration 分支）：timeout 运行期仅 cli run / api http_request 消费，其余 kind/action 携带无运行期效果，不扩大拦截
+        timeout_consumed = (kind, step.action) in (("cli", "run"), ("api", "http_request"))
         # 非正 timeout 词表拦截（code-review item bf2ffeded38c 拦负值；item
         # 6cc59ec66a46 补显式 0）：负值能过 from_dict 的 float() 归一，显式 0
         # 还恰好穿过本链真值判定与下两支 elif（非有限值/量级），放行到运行层
         # 才被 cli_runner 的 timeout<=0 判 error，白耗一次场景派发，在校验层
         # 提前拦下（口径对齐运行层 <= 0）
-        if step.timeout is not None and step.timeout <= 0:
+        if timeout_consumed and step.timeout is not None and step.timeout <= 0:
             errors.append(
                 f"场景'{scenario.id}'步骤{i}: timeout 须为正数（秒），收到 {step.timeout}"
             )
@@ -1980,7 +1982,11 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
         # 窗口 deadline 落在无穷远、事件不触顶即无限等待，单场景挂起整轮验证。
         # 口径对齐运行层（timeout 须为有限数字（秒）），负值已由上方分支报告，
         # elif 只补 inf/nan 剩余形态，不重复报错。
-        elif step.timeout is not None and not math.isfinite(step.timeout):
+        elif (
+            timeout_consumed
+            and step.timeout is not None
+            and not math.isfinite(step.timeout)
+        ):
             errors.append(
                 f"场景'{scenario.id}'步骤{i}: timeout 须为有限数字（秒），收到 {step.timeout}"
             )
@@ -1990,7 +1996,11 @@ def _validate_typed(scenario: TestScenario, kind: str) -> list[str]:
         # elif 只补超过 MAX_STEP_TIMEOUT 的有限大值，不重复报错。None 守卫
         # 必须保留：timeout 缺省（None）时前两支均不命中，无守卫会在
         # `None > float` 上抛 TypeError（回归 2026-10-07，8 例全量失败根因）
-        elif step.timeout is not None and step.timeout > MAX_STEP_TIMEOUT:
+        elif (
+            timeout_consumed
+            and step.timeout is not None
+            and step.timeout > MAX_STEP_TIMEOUT
+        ):
             errors.append(
                 f"场景'{scenario.id}'步骤{i}: timeout 超过上限"
                 f" {MAX_STEP_TIMEOUT:g} 秒（{MAX_STEP_TIMEOUT / 60:g} 分钟），收到 {step.timeout}"

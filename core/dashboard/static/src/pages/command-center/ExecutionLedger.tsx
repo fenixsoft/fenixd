@@ -292,7 +292,7 @@ export default function ExecutionLedger({
   const ledgerRowKeys = useMemo(() => {
     const seen = new Map<string, number>();
     const keys = new Map<CommandCenterLedgerRow, string>();
-    (ledgerRows ?? []).forEach((r) => {
+    (Array.isArray(ledgerRows) ? ledgerRows : []).forEach((r) => {
       const base = `${r.project}/${r.started_at ?? ''}/${r.spec}/${r.lane}`;
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);

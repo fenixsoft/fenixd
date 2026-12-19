@@ -245,6 +245,7 @@ class G7StaleSweepMixin:
             # frozen/_frozen_hold 双键旗标条件）。判定本体收敛到
             # _gc_spec_state_kept 单点（preservation 引用清理复用同判定，
             # evo-impl-worktree-preservation-refs 2.1 合并守卫不另起炉灶）。
+            spec = self._resolve_verify_prefix_spec(branch, spec, states)
             entry = states.get(spec) if isinstance(states, dict) else None
             if self._gc_spec_state_kept(entry):
                 n_active += 1
@@ -385,6 +386,28 @@ class G7StaleSweepMixin:
             # （code-review item 0fef0bef6eec），口径见上方 docstring。
             return True
         return False
+
+    def _resolve_verify_prefix_spec(self, branch: str, spec: Optional[str],
+                                    states) -> Optional[str]:
+        """verify- 前缀归属歧义消解（_gc_preservation_refs 同款口径）。
+
+        ``_spec_from_branch`` 按验证分支语义无条件剥 ``verify-``，spec 名
+        自身以 ``verify-`` 开头时其实现分支被误归属为 ``<spec>``：默认
+        候选非活跃且 ``verify-<spec>`` 整体候选在 STATE 在册时改判整体
+        候选；默认候选活跃、双方均不在册、states 非 dict 时维持默认。
+        """
+        if not (spec and isinstance(states, dict)):
+            return spec
+        parts = branch.rsplit("-", 1)
+        if (len(parts) != 2 or not parts[1].isdigit()
+                or not parts[0].startswith("verify-")):
+            return spec
+        alt_spec = parts[0]
+        if (alt_spec and alt_spec != spec
+                and not self._gc_spec_state_kept(states.get(spec))
+                and states.get(alt_spec) is not None):
+            return alt_spec
+        return spec
 
     def _preservation_ref_for_branch(self, branch: str) -> Optional[str]:
         """fenix/<run_id> 分支 → 对应 preservation 引用全名；非 fenix 命名
@@ -1139,7 +1162,8 @@ class G7StaleSweepMixin:
                 # + frozen+_frozen_hold 双键），非 dict/None 条目由单点
                 # 自行不豁免；后续 _gc_spec_state_kept 增补新豁免时此处
                 # 自动跟随，消除复制粘贴漂移。
-                branch_spec = self._spec_from_branch(branch)
+                branch_spec = self._resolve_verify_prefix_spec(
+                    branch, self._spec_from_branch(branch), state_entries)
                 branch_entry = (
                     state_entries.get(branch_spec)
                     if isinstance(state_entries, dict) and branch_spec

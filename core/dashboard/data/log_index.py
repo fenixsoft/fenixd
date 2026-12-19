@@ -311,7 +311,7 @@ def _load_log_index(proot: Path, log_path: Path) -> dict:
             data = json.loads(idx_path.read_text(encoding="utf-8"))
             if _is_valid_log_index(data):
                 idx = data
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, RecursionError, UnicodeDecodeError):
         idx = None
     if idx is None or idx.get("size", 0) > size:
         # 索引缺失 / 损坏 / 日志被截断（size 缩小）→ 重建一次
@@ -371,7 +371,8 @@ def _iter_tail_log_entries(proot: Path, lf: Path, cutoff: str = "") -> list:
             continue
         try:
             entry = json.loads(line)
-        except json.JSONDecodeError:
+        # 超深嵌套（远小于跳行阈值的字节内上千层）合法 JSON 行抛 RecursionError（非 JSONDecodeError 子类），不捕会冲出逐行循环。
+        except (json.JSONDecodeError, RecursionError):
             continue
         if not isinstance(entry, dict):
             continue
@@ -573,7 +574,7 @@ def _read_log_window_from(proot: Path, log_path: Path, start_ts: str) -> bytes:
                         chunk = f.read(LOG_INDEX_BLOCK)
             line = chunk.split(b"\n", 1)[0].decode("utf-8", errors="replace")
             return _norm_utc_iso(json.loads(line).get("timestamp", "")) or None
-        except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError, AttributeError):
+        except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError, AttributeError, RecursionError):
             return None
 
     ts0 = _first_ts(offsets[0])

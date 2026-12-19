@@ -443,7 +443,7 @@ export default function ProjectTable({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 16, fontWeight: 700 }}>{intl.formatMessage({ id: 'overview.ledger.title' })}</span>
           <span className="ov-num" style={{ fontSize: 12, color: OV_TEXT_QUATERNARY }}>
-            {intl.formatMessage({ id: 'overview.ledger.countRunning' }, { count: projects.length, running: runCount })}
+            {loading ? '—' : intl.formatMessage({ id: 'overview.ledger.countRunning' }, { count: projects.length, running: runCount })}
           </span>
         </div>
         <Input.Search
@@ -504,7 +504,7 @@ export default function ProjectTable({
               ) : null}
             </div>
           ))}
-          {!filtered.length ? (
+          {!filtered.length && !loading ? (
             <div style={{ fontSize: 12, color: OV_TEXT_TERTIARY, padding: '12px 0' }}>{intl.formatMessage({ id: 'overview.ledger.noMatch' })}</div>
           ) : null}
         </div>

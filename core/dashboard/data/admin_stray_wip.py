@@ -1293,12 +1293,9 @@ def _append_gitignore_and_commit(proot, entries, header: str) -> dict:
     Returns: {"appended": [...], "commit_hash": str, "newline_rejected": int,
               "error": str}
     """
-    # .gitignore 前置存在性快照（code-review item e4455cf5f180，对齐
-    # _exec_untrack_stray_wip 的 gi_backup 形态）：原不存在时本函数经
-    # _append_gitignore_entries 新建文件，提交失败后的还原分支须 unlink
-    # 删除而非按行过滤回写——否则全部追加行被剔除后仍回写空文件，给前置
-    # 态本无 .gitignore 的检出残留一个新建的 0 字节文件。
-    gi_existed = (proot / ".gitignore").exists()
+    # 前置存在性出参（orig_pre_state）由持锁段回填：锁外快照会与并发
+    # 处置交错失真，还原分支据此区分 unlink 与按行过滤回写。
+    orig_pre_state: list = []
     # 追加段先于提交段独立保护（code-review item c6aba6cf1154）：锁获取
     # （.git 缺失/不可写→OSError）或原子写失败（磁盘满等）时零 git 写零
     # 文件触碰，直接返回固定文案——不走下方提交保护段的还原分支（其
@@ -1314,7 +1311,8 @@ def _append_gitignore_and_commit(proot, entries, header: str) -> dict:
     newline_rejected: list = []
     try:
         appended = _append_gitignore_entries(
-            proot, entries, orig_tail_state, rejected_state=newline_rejected)
+            proot, entries, orig_tail_state, pre_state=orig_pre_state,
+            rejected_state=newline_rejected)
     except (OSError, RuntimeError) as e:
         # 不外泄裸异常文本（item e584a2ede367 同口径）：细节服务端日志留痕。
         logger.warning(
@@ -1362,11 +1360,18 @@ def _append_gitignore_and_commit(proot, entries, header: str) -> dict:
             # 锁外并发追加/他处还原会互相覆盖、先写的行静默丢失。此处调用
             # 时刻无他锁在持（_append_gitignore_entries 已释放），无嵌套死锁面。
             with _gitignore_lock(proot):
-                if not gi_existed:
-                    # 前置态本无 .gitignore（code-review item e4455cf5f180，
-                    # 对齐 _exec_untrack_stray_wip._abort 的 gi_backup is None
-                    # 分支）：unlink 删除还原，不留新建的空文件。
-                    gi.unlink(missing_ok=True)
+                appended_lines = {p.encode("utf-8") for p in appended}
+                if not (orig_pre_state and orig_pre_state[0]):
+                    # 前置态持锁时刻本无 .gitignore：剔除后空才 unlink，
+                    # 并发处置在窗口内新建文件的规则行按行过滤回写保全。
+                    kept = [
+                        ln for ln in gi.read_bytes().splitlines(keepends=True)
+                        if ln.rstrip(b"\r\n") not in appended_lines
+                    ]
+                    if kept:
+                        _atomic_write_bytes(gi, b"".join(kept))
+                    else:
+                        gi.unlink(missing_ok=True)
                 else:
                     # 字节级行过滤还原（code-review item 41c87143c57e）：还原不经
                     # 文本解码往返——.gitignore 含非 UTF-8 字节时
@@ -1376,7 +1381,6 @@ def _append_gitignore_and_commit(proot, entries, header: str) -> dict:
                     # 尾随空格文件名经 _gitignore_escape_entry 转义后条目以
                     # 空格收尾，ln.strip() 会剥掉该空格、刚写入的规则行匹配
                     # 不上而被保留（还原漏滤）——rstrip 只剥行尾换行符。
-                    appended_lines = {p.encode("utf-8") for p in appended}
                     kept = [
                         ln for ln in gi.read_bytes().splitlines(keepends=True)
                         if ln.rstrip(b"\r\n") not in appended_lines

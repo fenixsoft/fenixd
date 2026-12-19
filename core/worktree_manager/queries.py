@@ -77,7 +77,7 @@ def parse_worktree_porcelain(stdout: str) -> list:
         if line.startswith("worktree "):
             if path:
                 sections.append((path, branch))
-            path = unquote_git_path(line[len("worktree ") :].strip())
+            path = unquote_git_path(line[len("worktree ") :])
             branch = None
         elif line.startswith("branch ") and path and branch is None:
             branch = line[len("branch ") :].strip()

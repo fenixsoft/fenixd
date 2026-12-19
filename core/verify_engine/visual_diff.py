@@ -388,6 +388,15 @@ class VisualDiffer:
                             scenario_id
                         ),
                     )
+                    if (
+                        "pixel_std" not in recheck_labels
+                        or "dominant_color_pct" not in recheck_labels
+                    ):
+                        # 复测判定自身失败（fail-open 空标签）转 except 同款 fail-closed
+                        recheck_labels = labels
+                        raise RuntimeError(
+                            "复测件 classify 结果缺量化键（判定自身失败）"
+                        )
                     recheck_polluted = recheck_labels.get(
                         "blank_screenshot"
                     ) or recheck_labels.get("low_contrast")
