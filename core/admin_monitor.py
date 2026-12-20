@@ -3687,15 +3687,25 @@ class AdminMonitor:
                 resume_reason_kwargs = (
                     {"redispatch_reason": "writeoff_resume"} if resume_of else {}
                 )
+                # 接管派发 kwargs（add-review-early-exit-takeover 3.2）：仅
+                # 接管形态携带预申领 run id 与预写计划路径；普通派发 kwargs
+                # 与改动前逐参一致（frozen 契约锁定精确 kwargs）。
+                takeover_kwargs = (
+                    {
+                        "resume_run_id": resume_run_id,
+                        "takeover_plan_path": takeover_plan_path,
+                    }
+                    if (resume_run_id or takeover_plan_path)
+                    else {}
+                )
                 result = self.agent_runner.run_code_review(
                     manifest,
                     review_kind=review_kind,
                     window_start=window_start if review_scope == "window" else None,
                     scope=review_scope,
                     redispatch_of=resume_of,
-                    resume_run_id=resume_run_id,
-                    takeover_plan_path=takeover_plan_path,
                     **resume_reason_kwargs,
+                    **takeover_kwargs,
                 )
                 # 主 run 收尾时刻（接管时延计时起点）：仅接管模式且结果带
                 # 早退标记时记录（getattr 防御替身结果无该字段）。
