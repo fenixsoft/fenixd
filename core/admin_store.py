@@ -2544,8 +2544,8 @@ class DisputeAuditStore:
         """
         return self._lockfile.open("w", encoding="utf-8")
 
-    def append(self, entry: dict) -> None:
-        """追加一条审计记录（排他锁内 append + flush + fsync）。入口字段就地补齐。"""
+    def append(self, entry: dict) -> dict:
+        """追加一条审计记录（排他锁内 append + flush + fsync）。入口字段就地补齐，返回落册记录。"""
         # kind/created 为审计默认值，不接受入口覆盖：created 须反映实际落盘
         # 时刻（复用内存 dict 转写携带旧时间戳不得穿透审计语义）
         rec = dict(entry or {})
@@ -2575,6 +2575,7 @@ class DisputeAuditStore:
                     self._trim_unlocked()
                 finally:
                     flock_release(lf)
+        return rec
 
     def _trim_unlocked(self) -> None:
         """写回前裁剪到最近 MAX_AUDIT_RECORDS 条（调用方须已持有排他锁）。

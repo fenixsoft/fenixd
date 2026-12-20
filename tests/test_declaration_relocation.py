@@ -181,6 +181,27 @@ class TestRelocateCredentialTriad(unittest.TestCase):
             )
         self.assertIsNone(result)
 
+    def test_register_success_returns_written_record(self):
+        """三要素齐备 → 登记成功返回落册记录（含审计补齐的 kind/created），
+        凭据确在审计流（与 _has_relocation_credential 读侧同源一致）。"""
+        (self.tmpdir / "core").mkdir(exist_ok=True)
+        (self.tmpdir / "core" / "new.py").write_text("x")
+        _create_branch(self.tmpdir, "main")
+        _commit_all(self.tmpdir, "add new.py")
+        result = register_relocation_credential(
+            "s1", "core/old.py", "core/new.py", "mechanical-basename",
+            "run-1", str(self.tmpdir), branch="main",
+        )
+        self.assertIsNotNone(result, "三要素齐备 → MUST 登记成功并返回落册记录")
+        self.assertEqual(result["kind"], "dispute-audit")
+        self.assertEqual(result["old_path"], "core/old.py")
+        self.assertIn("created", result)
+        in_store = [
+            e for e in DisputeAuditStore(str(self.tmpdir)).read_all()
+            if e.get("old_path") == "core/old.py"
+        ]
+        self.assertEqual(len(in_store), 1, "凭据须真实落盘 dispute 审计流")
+
     def test_unique_basename_match_in_tree(self):
         # match_basename_in_tree 按 Path("core/old.py").name == "old.py" 匹配
         (self.tmpdir / "core").mkdir(exist_ok=True)

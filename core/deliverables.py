@@ -1910,20 +1910,8 @@ def register_relocation_credential(
     try:
         from core.admin_store import DisputeAuditStore
 
-        written = DisputeAuditStore(project_root, _resolution_logger).append(rec)
-        if written is None:
-            # 审计流拒写未落盘（文件损坏留底被下限保护，core/admin_store.py
-            # append 契约返回 None）不能当登记成功返回——否则本函数返回的
-            # rec 与审计流实际状态背离，调用方误认凭据在册，而收缩防护豁免
-            # 判定（_has_relocation_credential 读审计流）查无凭据。返回 None
-            # 转既有缺件处置（与 Returns「写盘失败返回 None」契约对齐）。
-            _resolution_logger.warning(
-                "deliverables",
-                f"重定位凭据登记写盘失败 '{spec_name}'（审计流拒写未落盘，"
-                f"转既有缺件处置）",
-            )
-            return None
-        return written
+        # append 落盘成功返回落册记录，写盘失败以异常上抛（无拒写返回路径）
+        return DisputeAuditStore(project_root, _resolution_logger).append(rec)
     except Exception as e:
         _resolution_logger.warning(
             "deliverables",
