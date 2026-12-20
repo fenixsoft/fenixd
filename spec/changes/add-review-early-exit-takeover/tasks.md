@@ -44,7 +44,7 @@
 ## 2. 同迭代即时接管
 
 - [ ] 2.1 `core/admin_monitor.py`：把 `_run_code_review_checkpoint` 顶部的锚消费与续审派发段抽成 `_consume_writeoff_anchor(reason_hint=None)`（剃余 manifest、`attempts` 上限、单飞闸、夜窗顺延、429 归因拒绝、认领 `_claim_writeoff_resume_dispatch`、派发与 `_log_writeoff_resume_dispatch`），checkpoint 原位置改为调用该方法（行为逐字节不变，含日志文案）
-- [ ] 2.2 `core/admin_monitor.py`：scheduled 全仓 run 的 worker 在 `run_code_review` 返回后，若 `getattr(result, "early_exit", False)` 为 True，记录 `takeover_t0`（主 run 收尾时刻）并立即调用 `_consume_writeoff_anchor(reason_hint="early_exit")`；派发成功时日志追加 `takeover=early_exit, takeover_latency_s=<n>`；守卫拒绝时留痕「即时接管被拒（原因），回退巡检通道」且不改锚；续审 run 返回后不得递归接管（续审自身的早退仍走既有 tick 通道与 attempts 上限）
+- [ ] 2.2 `core/admin_monitor.py`：scheduled 全仓 run 的 worker 在 `run_code_review` 返回后，若 `getattr(result, "early_exit", False)` 为 True，记录 `takeover_t0`（主 run 收尾时刻）并立即调用 `_consume_writeoff_anchor(reason_hint="early_exit")`；派发成功时日志追加 `takeover=early_exit, takeover_latency_s=<n>`；守卫拒绝时留痕「即时接管被拒（原因），回退巡检通道」且不改锚；续审 run 返回后不得递归接管（续审自身的早退仍走既有 tick 通道与 attempts 上限）；锚不在册（缺口未超既有降格阈值未落锚）时锚消费空转、不派发，`early_exit` 分类与连续早退计数照常，不另写锚
 - [ ] 2.3 `core/admin_monitor.py`：连续早退计数——以 `code_review_state.json` 或锚读取侧可得的历史为源，记录最近两个 scheduled 全仓 run 的 `early_exit` 判定；连续 2 个为 True 时经既有 `AdminStore.append({kind: SIGNAL})` 落 `code_review_early_exit` 信号（severity=info，evidence 含两 run id 与缺批数，同日去重）；一次非早退 scheduled run 清零；信号登记进 `signal_type` 词表与推荐动作文案
 
 ## 3. 批次计划接管

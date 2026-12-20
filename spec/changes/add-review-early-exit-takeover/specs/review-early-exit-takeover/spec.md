@@ -27,7 +27,7 @@
 
 ### Requirement: 同迭代即时接管
 
-执行 scheduled 全仓审查的 worker SHALL 在 `run_code_review` 返回且结果带 `early_exit=True` 时，于**同一 worker 迭代内**立即执行锚消费与续审派发：复用既有锚分支（剃余 manifest、`attempts` 上限、单飞闸、夜窗顺延、429 归因拒绝），不等待下一个巡检 tick。即时派发被任一守卫拒绝时 MUST 回退既有 tick 通道（锚保持在册），MUST NOT 丢锚、MUST NOT 重复派发（同锚至多一次成功派发，`_claim_writeoff_resume_dispatch` 认领语义不变）。接管时延（主 run 收尾时刻 → 续审派发时刻）MUST ≤ 60 秒（守卫全放行时）；派发日志与锚消费留痕 MUST 标注 `takeover=early_exit` 与 `takeover_latency_s`。
+执行 scheduled 全仓审查的 worker SHALL 在 `run_code_review` 返回且结果带 `early_exit=True` 时，于**同一 worker 迭代内**立即执行锚消费与续审派发：复用既有锚分支（剃余 manifest、`attempts` 上限、单飞闸、夜窗顺延、429 归因拒绝），不等待下一个巡检 tick。即时派发被任一守卫拒绝时 MUST 回退既有 tick 通道（锚保持在册），MUST NOT 丢锚、MUST NOT 重复派发（同锚至多一次成功派发，`_claim_writeoff_resume_dispatch` 认领语义不变）。接管时延（主 run 收尾时刻 → 续审派发时刻）MUST ≤ 60 秒（守卫全放行时）；派发日志与锚消费留痕 MUST 标注 `takeover=early_exit` 与 `takeover_latency_s`。即时接管以覆盖缺口锚在册为前提：早退但覆盖缺口未超既有降格阈值（收尾未落锚）时，锚消费沿既有分支空转、本轮无续审派发（残留文件由下一个 scheduled 全仓 run 自然覆盖），`early_exit` 分类与连续早退计数照常生效；MUST NOT 为触发即时接管绕过既有阈值另写锚。
 
 #### Scenario: 早退后同迭代派发续审
 
