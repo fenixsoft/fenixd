@@ -2764,6 +2764,12 @@ def write_pending_writeoff(project_root, payload: dict) -> None:
     写入点在 run_code_review 的 error 收场抢救段：inserted/updated > 0 时
     记 ``{run_id, inserted, updated, at}`` 待核销现场。覆盖写——新事故顶旧
     锚，只留最近一次待核销现场；清除点见 ``clear_pending_writeoff``。
+
+    payload 透传契约（add-review-early-exit-takeover 1.3）：本函数对 payload
+    **不校验、不改写、不增删键**——调用方给什么写什么（含 gap_kind、
+    undispatched_batches 等后续新增字段），读侧 ``read_pending_writeoff``
+    原样返回；新旧消费侧按各自所需键取值，缺键按缺省处理，锚 payload 字段
+    演进不需要本读写双端改版。
     """
     path = pending_writeoff_path(project_root)
 
