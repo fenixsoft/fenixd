@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-20
+locale: zh
+mode: full
+title: 审查分片未齐即收工的机械判定与即时接管
+title_en: Detect early-exit review runs and take over undispatched batches immediately
