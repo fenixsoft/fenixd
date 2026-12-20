@@ -36,8 +36,9 @@ export function pickSpecTitle(
   locale: string | undefined | null,
 ): string {
   void name;
-  const zh = (fields?.title ?? '').trim();
-  const en = (fields?.title_en ?? '').trim();
+  // 非字符串（.spec.yaml 快照被人工直写成数字等）按空串处理，与 pickProjectDescription 同款守卫
+  const zh = typeof fields?.title === 'string' ? fields.title.trim() : '';
+  const en = typeof fields?.title_en === 'string' ? fields.title_en.trim() : '';
   if (isEnglishLocale(locale)) return en || zh;
   return zh || en;
 }

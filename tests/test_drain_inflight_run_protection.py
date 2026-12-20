@@ -228,7 +228,9 @@ class _ScanHarness:
         self.repo = _make_repo()
         self.logger = _FakeLogger()
         self.runner = _ScriptedRunner()
-        cr = {"enabled": enabled, "run_at": "00:00", "scope": scope}
+        cr = {"enabled": enabled, "run_at": "00:00", "scope": scope,
+              # 兜底周期钉死关闭：首夜到期分流属 full-cadence 专测范围
+              "full_every_days": 0}
         cfg = {
             "admin": {
                 "code_review": cr,

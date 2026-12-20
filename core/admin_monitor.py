@@ -4000,8 +4000,9 @@ class AdminMonitor:
                 self.logger.info(
                     "admin_monitor",
                     f"code-review 锚续审：收集清单为空（scope={review_scope}，"
-                    f"window_start={window_start.isoformat()}），本轮跳过派发"
-                    f"（resume_of={anchor_run}，锚保持）",
+                    f"window_start="
+                    f"{window_start.isoformat() if window_start else None}），"
+                    f"本轮跳过派发（resume_of={anchor_run}，锚保持）",
                 )
                 return {"triggered": False, "reason": "no_files"}
 
