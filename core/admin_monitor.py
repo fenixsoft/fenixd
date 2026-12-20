@@ -3498,6 +3498,49 @@ class AdminMonitor:
                     "resume_of": anchor_run,
                     "takeover": reason_hint,
                 }
+            # ── 早退接管计划预写（add-review-early-exit-takeover 3.2）────
+            # 接管形态在派发前按主 run 计划缺批预写续审计划：先申领续审
+            # run id（占位 manifest 由申领落盘，续审 run 原地覆盖），再写
+            # ``plan-<resume_run_id>.json``。成功则注记与 prompt 带该路径
+            # （编排者直接按计划派发）；origin 计划缺失/损坏返回 None →
+            # 留痕「无计划可接管」不阻断派发（续审沿既有自行规划口径）。
+            takeover_plan_path: "str | None" = None
+            resume_run_id: "str | None" = None
+            if takeover_mode:
+                try:
+                    resume_run_id = (
+                        self.agent_runner._unique_code_review_run_id())
+                except Exception as claim_exc:  # noqa: BLE001 — 申领失败不阻断派发
+                    resume_run_id = None
+                    self.logger.warning(
+                        "admin_monitor",
+                        f"code-review: 早退接管续审 run id 申领失败，续审沿"
+                        f"既有自行规划口径: {claim_exc}",
+                    )
+                if resume_run_id:
+                    try:
+                        from core.code_review import write_takeover_plan
+
+                        _plan = write_takeover_plan(
+                            self.project_root, resume_run_id, anchor_run,
+                            manifest,
+                        )
+                        if _plan is not None:
+                            takeover_plan_path = str(Path(_plan).absolute())
+                        else:
+                            self.logger.warning(
+                                "admin_monitor",
+                                f"code-review: 早退接管无计划可接管（origin "
+                                f"run {anchor_run} 计划缺失或损坏），续审沿"
+                                f"既有自行规划口径",
+                            )
+                    except Exception as plan_exc:  # noqa: BLE001 — 预写失败不阻断派发
+                        self.logger.warning(
+                            "admin_monitor",
+                            f"code-review: 早退接管计划预写失败，续审沿既有"
+                            f"自行规划口径: {plan_exc}",
+                        )
+
             # 结构化续审日志（检索对账键 reason=writeoff_resume 与两检查点
             # 一致）；接管形态追加 takeover 标注与接管时延（秒，墙钟差取
             # 整下限）。
@@ -3526,8 +3569,8 @@ class AdminMonitor:
                 review_scope=review_scope,
                 resume_of=anchor_run,
                 takeover_on_early_exit=False,
-                takeover_plan_path=None,
-                resume_run_id=None,
+                takeover_plan_path=takeover_plan_path,
+                resume_run_id=resume_run_id,
                 complete_label=labels.get(
                     "complete_label", "code-review 锚续审完成"),
                 error_label=labels.get("error_label", "code-review 锚续审异常"),
