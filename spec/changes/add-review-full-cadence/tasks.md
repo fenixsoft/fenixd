@@ -54,7 +54,7 @@
 ## 3. 设置页
 
 - [x] 3.1 `core/dashboard/data/config_admin.py`：`admin.code_review.full_every_days` 缺省登记、合并视图、校验（非正整数且非 0 拒绝）；`core/dashboard/static/src/services/dashboard.ts` 的 `code_review` 接口增 `full_every_days?: number`
-- [ ] 3.2 `core/dashboard/static/src/pages/settings/components/QualityPanel.tsx` + locales：审查范围下拉下增「全仓兜底周期（天）」数字框（0 = 关闭），`scope=window` 时可编辑、`full` 时禁用并注明不适用；回填缺省 7，`handleSave` 序列化
+- [x] 3.2 `core/dashboard/static/src/pages/settings/components/QualityPanel.tsx` + locales：审查范围下拉下增「全仓兜底周期（天）」数字框（0 = 关闭），`scope=window` 时可编辑、`full` 时禁用并注明不适用；回填缺省 7，`handleSave` 序列化
 
 ## 4. 测试
 

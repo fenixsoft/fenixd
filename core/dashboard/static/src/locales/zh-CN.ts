@@ -1640,6 +1640,8 @@ const zhCN = {
   'settings.quality.title': '代码质量',
   'settings.quality.desc': '实现阶段的代码质量门相关设置。',
   'settings.quality.rules.positiveInt': '须为正整数',
+  // add-review-full-cadence：全仓兜底周期（0=关闭合法，负数/非整数拒绝）
+  'settings.quality.rules.nonNegativeInt': '须为不小于 0 的整数',
   'settings.quality.rules.effort': '须为 low/medium/high',
   'settings.quality.rules.mode': '须为 gate/advisory',
   'settings.quality.rules.batchSize': '须为 1–1000 的整数',
@@ -1704,6 +1706,11 @@ const zhCN = {
   'settings.quality.ledgerAdmission.defect': '仅缺陷（defect）',
   'settings.quality.ledgerAdmission.all': '全部（all）',
   'settings.quality.ledgerAdmission.desc': '审查发现进入台账的准入门，默认仅缺陷（defect）：只入 critical/major，或 correctness/security 的 minor（regression- 回归来源豁免），info 与其他评判类在入账入口直接丢弃并只记计数；全部（all）为兼容旧口径的全量入账，可作回滚通道。非法值回退 defect。与「修复节奏门限」（severity_batch_gate_enabled）分工：本键管什么进台账，门限管进台账的什么当天修，互不联动。',
+  'settings.quality.fullCadence.label': '全仓兜底周期（天）',
+  // add-review-full-cadence：全仓兜底周期说明（0=关闭；仅 scope=window 生效）
+  'settings.quality.fullCadence.desc': '当期审查（window）下，距上次全仓审查达本天数（或水位缺失——部署后首夜一次性全仓）时，周期审查自动改跑全仓档，享有快照核销、覆盖缺口降格与早退接管等全仓档既有行为；水位只在全仓覆盖完整收尾时推进。0 = 关闭兜底（只信项目页手动全库审查）。缺省 {default}；仅审查范围为当期审查（window）时生效。',
+  'settings.quality.fullCadence.unit': '天',
+  'settings.quality.fullCadence.descFull': '审查范围为全库审查（full）时本键不适用（本就全仓），数字框已禁用。',
   'settings.quality.stall.label': '停滞告警阈值',
   'settings.quality.stall.desc': '审查 run 进行中，若主产物与分片聚合进度（done）持续为零且已运行超过本阈值（分钟），框架落一条人工告警提示「疑似子代理等待收工模式」（单 run 至多一条）。缺省 {default}；非法值回退 {default}。',
   'settings.quality.fix.label': '自动修复代码问题',

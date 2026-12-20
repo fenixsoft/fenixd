@@ -1233,6 +1233,9 @@ export const enOverrides: Record<string, string> = {
   'settings.quality.title': 'Code quality',
   'settings.quality.desc': 'Settings for the code-quality gate during implementation.',
   'settings.quality.rules.positiveInt': 'Must be a positive integer',
+  // add-review-full-cadence: full-repo fallback cadence (0 = disable is legal,
+  // negative/non-integer rejected)
+  'settings.quality.rules.nonNegativeInt': 'Must be an integer not less than 0',
   'settings.quality.rules.effort': 'Must be low/medium/high',
   'settings.quality.rules.mode': 'Must be gate/advisory',
   'settings.quality.rules.batchSize': 'Must be an integer of 1–1000',
@@ -1297,6 +1300,12 @@ export const enOverrides: Record<string, string> = {
   'settings.quality.ledgerAdmission.defect': 'Defects only (defect)',
   'settings.quality.ledgerAdmission.all': 'Everything (all)',
   'settings.quality.ledgerAdmission.desc': 'Admission gate for review findings entering the ledger, default defects-only (defect): only critical/major, or minor with category correctness/security (regression- sources exempt) are admitted; info and other judgement-class findings are dropped at the ingest entry, counted only. "Everything" (all) keeps the legacy admit-everything behavior as a rollback channel. Invalid values fall back to defect. Division of labor with the fix-cadence gate (severity_batch_gate_enabled): this key decides what enters the ledger, the gate decides which ledger entries get fixed the same day; they do not interact.',
+  'settings.quality.fullCadence.label': 'Full-repo fallback cadence (days)',
+  // add-review-full-cadence: fallback cadence description (0 = disable; applies
+  // to scope=window only)
+  'settings.quality.fullCadence.desc': 'Under window review, the periodic review automatically switches to the full-repo tier when the last full run is at least this many days ago (or the watermark is missing — the first night after deployment runs full-repo once), enjoying the existing full-tier behaviors (snapshot write-off, coverage-gap demotion, early-exit takeover); the watermark only advances on coverage-complete wrap-up. 0 = disable the fallback (manual full-repo review only). Defaults to {default}; only applies when review scope is window.',
+  'settings.quality.fullCadence.unit': 'days',
+  'settings.quality.fullCadence.descFull': 'Not applicable under full-repo review (already full-repo); the input is disabled.',
   'settings.quality.stall.label': 'Stall alert threshold',
   'settings.quality.stall.desc': 'While a review run is in flight, if the main artifact and shard-aggregated progress (done) stay at zero for longer than this threshold (minutes), the framework raises one human alert hinting "suspected subagent waiting-to-finish pattern" (at most one per run). Defaults to {default}; invalid values fall back to {default}.',
   'settings.quality.fix.label': 'Auto-fix code issues',
