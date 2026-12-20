@@ -58,7 +58,7 @@
 
 ## 4. 测试
 
-- [ ] 4.1 `tests/test_review_full_cadence.py`：配置读取（缺省 7、0、正整数、非法回退 + 告警）；`full_cadence_due` 四态（缺失、差 6 天未到期、差 7 天到期、0 关闭恒不到期）；检查点分流（到期按全仓收集且日志含 `full_cadence_due`（含首夜 `days_since_full=none` 形态），未到期逐字节不变，scope=full 不判定，接管路径继承同一到期口径）；水位推进（全仓完整写、早退续审补齐写、缺口未收敛不写、error 不写、manual_full 写、window run 不写）；`config_admin` 校验
+- [x] 4.1 `tests/test_review_full_cadence.py`：配置读取（缺省 7、0、正整数、非法回退 + 告警）；`full_cadence_due` 四态（缺失、差 6 天未到期、差 7 天到期、0 关闭恒不到期）；检查点分流（到期按全仓收集且日志含 `full_cadence_due`（含首夜 `days_since_full=none` 形态），未到期逐字节不变，scope=full 不判定，接管路径继承同一到期口径）；水位推进（全仓完整写、早退续审补齐写、缺口未收敛不写、error 不写、manual_full 写、window run 不写）；`config_admin` 校验
 
 ## 5. 文档与知识页（按 /fenix-docs 开工）
 
