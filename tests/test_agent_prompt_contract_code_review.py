@@ -30,6 +30,10 @@ PROMPT_PATH = ROOT / "agents" / "code-review.md"
 KNOWN_PLACEHOLDERS = {
     "{run_id}", "{manifest}", "{total_files}", "{review_window}",
     "{repo_concurrency}", "{out_path}", "{recent_titles_path}",
+    # 续审接管条件段（add-review-early-exit-takeover）：detail 未携带接管
+    # 计划路径时整段剥除（prompt_builder
+    # _strip_code_review_takeover_section），填充后 prompt 无该占位符残留。
+    "{takeover_plan_path}",
 }
 
 # 结果行 JSON 模板的定位标记与逐字锁定副本（围栏内容 dedent 后逐字相等）
@@ -232,6 +236,63 @@ class Test429Handling(_AnchorCase):
         "连续 3",               # 止损线
         "[review_429_storm=true; failed_shards=<n>]",
     )
+
+
+class TestTakeoverHandover(_AnchorCase):
+    """续审接管（条件式）：框架预写计划、直接派发、同步子代理、轮询全覆盖。"""
+
+    ANCHORS = (
+        "### 续审接管（条件式）",
+        "{takeover_plan_path}",
+        "run_in_background: false",
+        "不允许",
+        "轮询",
+        "连续早退",
+    )
+
+    def test_no_rewrite_clause(self):
+        """接管计划不得重写 / 追加 / 合并（4.5 锚点「不允许重写」）。"""
+        section = _load().split("### 续审接管（条件式）", 1)[1].split(
+            "### 落盘纪律", 1)[0]
+        self.assertIn("不允许", section)
+        self.assertIn("重写", section)
+        self.assertIn("追加", section)
+        self.assertIn("合并", section)
+        self.assertIn("run_in_background: false", section)
+
+    def test_section_between_batching_and_shard_discipline(self):
+        """段位置约束：位于「分批与并行」之后、「落盘纪律」之前。"""
+        text = _load()
+        self.assertLess(
+            text.index("### 分批与并行"),
+            text.index("### 续审接管（条件式）"),
+            "续审接管段应在分批与并行之后",
+        )
+        self.assertLess(
+            text.index("### 续审接管（条件式）"),
+            text.index("### 落盘纪律"),
+            "续审接管段应在落盘纪律之前",
+        )
+
+    def test_conditional_rendering(self):
+        """条件渲染：无接管不渲染（剥除后与无该段形态一致）、有接管渲染条款。"""
+        prompt_plain = _build_prompt({
+            "manifest": ["core/a.py"],
+            "review_window": "（全仓）",
+            "out_path": f".fenix/code-review/out-{RUN_ID}.jsonl",
+        })
+        self.assertNotIn("### 续审接管（条件式）", prompt_plain)
+        self.assertNotIn("{takeover_plan_path}", prompt_plain)
+        prompt_takeover = _build_prompt({
+            "manifest": ["core/a.py"],
+            "review_window": "（全仓）",
+            "out_path": f".fenix/code-review/out-{RUN_ID}.jsonl",
+            "takeover_plan_path": f".fenix/code-review/plan-{RUN_ID}.json",
+        })
+        self.assertIn("### 续审接管（条件式）", prompt_takeover)
+        self.assertIn(f".fenix/code-review/plan-{RUN_ID}.json", prompt_takeover)
+        self.assertIn("run_in_background: false", prompt_takeover)
+        self.assertNotIn("{takeover_plan_path}", prompt_takeover)
 
 
 class TestWaitingAndCollection(_AnchorCase):
@@ -528,8 +589,11 @@ class TestBuiltPrompt(unittest.TestCase):
         self.assertIn("TOOLFACE-MISSING: <", prompt)
         for token in ("{run_id}", "<run_id>", "{repo_concurrency}", "{out_path}",
                       "{manifest}", "{total_files}", "{review_window}",
-                      "{recent_titles_path}"):
+                      "{recent_titles_path}", "{takeover_plan_path}"):
             self.assertNotIn(token, prompt, f"渲染残留占位符: {token}")
+        # 续审接管条件段（add-review-early-exit-takeover）：无接管 detail
+        # 不渲染该段（生产形态 detail 不携带 takeover_plan_path）
+        self.assertNotIn("### 续审接管（条件式）", prompt)
         # 已报标题对照（narrow-review-fix-loop）：detail 缺省时回退本 run
         # 缺省路径，占位符恒被填充
         self.assertIn(f"recent-titles-{RUN_ID}.json", prompt)
