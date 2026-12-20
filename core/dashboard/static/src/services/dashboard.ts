@@ -2350,6 +2350,10 @@ export interface CodeReviewConfig {
   /** 触发时点（add-code-review-run-at，HH:MM）：缺省回退 admin.self_review.run_at，
    *  后端恒回显生效值（get_code_review_config 单源回退） */
   run_at?: string;
+  /** 全仓兜底周期（天，add-review-full-cadence）：scope=window 时周期审查按
+   *  last_full_run_at 水位判到期改跑全仓档；正整数天数或 0=关闭，缺省 7；
+   *  仅 scope=window 生效 */
+  full_every_days?: number;
 }
 
 /** 自动修复代码问题（admin.code_review_fix；add-code-review-auto-fix） */

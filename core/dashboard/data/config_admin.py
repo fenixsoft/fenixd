@@ -2371,6 +2371,16 @@ def _write_config_locked(scope_root, config_patch: dict, scope: str = "project")
                     f"admin.code_review.run_at must be HH:MM (00:00-23:59): "
                     f"{cr_patch['run_at']!r}"
                 )
+        # add-review-full-cadence 3.1：全仓兜底周期前置校验（非负整数且非
+        # bool——正整数天数或 0=关闭均合法，负数/非整数/bool 拒绝不落盘，
+        # 对齐 max_files 同款「非 None 且非法 → fail」）
+        if "full_every_days" in cr_patch and cr_patch["full_every_days"] is not None:
+            fed = cr_patch["full_every_days"]
+            if isinstance(fed, bool) or not isinstance(fed, int) or fed < 0:
+                return fail(
+                    f"admin.code_review.full_every_days must be a "
+                    f"non-negative integer: {fed!r}"
+                )
 
     # add-code-review-auto-fix：前端提交的 code_review_fix patch 后端校验
     # （enabled 严格 bool、batch_size 正整数；非法直接拒绝不落盘、不半写）。
@@ -4015,6 +4025,11 @@ _SYNC_DICT_SUBKEY_APPLY = {
         # narrow-review-fix-loop：台账准入两档（defect 缺省 | all 兼容旧口径），
         # 谓词与合并分支逐键同口径（本表单源）
         "ledger_admission": lambda v: v in ("defect", "all"),
+        # add-review-full-cadence 3.1：全仓兜底周期（非负整数——正整数天数
+        # 或 0=关闭；bool 是 int 子类显式排除），谓词与写侧前置校验同口径
+        "full_every_days": (
+            lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        ),
     },
     ("admin", "code_review_fix"): {
         "enabled": lambda v: isinstance(v, bool),
