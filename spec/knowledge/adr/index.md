@@ -419,3 +419,4 @@ superseded 条目保留在列供溯源。编号接续本目录既有最大号。
 | [ADR-411](ADR-411-dashboard-shell-first-loading-model.md) | accepted | dashboard 全站加载模型裁定：壳先出、数据后填、占位以 data===null 为唯一键（getInitialState 同步返回 + 布局层后台填充、框架首帧禁整页 Spin、否决 SSE 推首屏与 loading.tsx 壳两替代方案），后续新页面均受此模型与行为级+源码级双守卫约束 |
 | [ADR-412](ADR-412-writeoff-observation-set-chain-cumulative-protect-band.md) | accepted | 核销覆盖资格与观测集采用同一跨重派链口径（续审/重派 run 观测集 = 本 run ∪ 链上其余 run 产物行发现，以链根为入参展开），并叠加链内新入账保护带（`protect_first_seen_after` 锚定链根 requested_at，否决宽度时间窗）双保险，后续改动不得只改其一 |
 | [ADR-413](ADR-413-terminal-similar-hit-spawns-recurrence-item.md) | accepted | 台账相似去重命中终态条目一律新建 open 条目写 `recurrence_of`、既有条目只累加 `recurrence_count`，不合并不重开（合并会让修复引入的回归逃出修复池；否决提高合并阈值与重开旧条目两备选），`recurrence_of` 为可选字段不建关系表 |
+| [ADR-414](ADR-414-review-early-exit-takeover-architecture.md) | accepted | 审查早退补救裁定：判定用框架自算事实的纯机械 conjunction（计划缺批 ∧ 执行成功终态，否决解析回复文本）、补救挂 worker run 返回点同迭代共享锚消费入口 + tick 回退双通道共用认领（否决调小巡检周期）、续审接管框架预写计划并禁编排者重写（缺失/损坏回退自行规划）、连续早退信号只作可见性不承担重派 |

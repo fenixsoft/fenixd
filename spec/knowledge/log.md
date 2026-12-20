@@ -373,3 +373,4 @@
 ## [2026-12-19 01:14 UTC+8] distill | add-dashboard-shell-first-loading（第 2 轮，自动提交落库）
 ## [2026-12-19 20:51 UTC+8] distill | fix-review-writeoff-chain-and-terminal-dedup（第 1 轮，自动提交落库）
 ## [2026-12-20 00:02 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 64 / 过 8）
+## [2026-12-20 12:19 UTC+8] distill | add-review-early-exit-takeover（第 1 轮，自动提交落库）

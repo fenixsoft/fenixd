@@ -1,4 +1,4 @@
-<!-- knowledge: capability=repo-review-concurrency rev=2 sources=spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/changes/evo-code-review-subagent-429-throttle,spec/changes/evo-add-code-review-429-fanout-throttle -->
+<!-- knowledge: capability=repo-review-concurrency rev=2 sources=spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/archive/2026-12-20-evo-code-review-subagent-429-throttle,spec/changes/evo-add-code-review-429-fanout-throttle -->
 
 # 全仓审查并发约束与 429 节流
 
@@ -16,5 +16,5 @@
 ## 溯源
 
 - 2026-09-30 add-code-review-concurrency-and-429-resilience（spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience） — 新增全仓审查并发键（当时缺省 4，fail-open）与提示词扇出上限、ocr scan `--concurrency` 双通道注入及设置页配套；起因是全仓审查多通道并发无上限打死网关账号
-- 2026-11-27 evo-code-review-subagent-429-throttle（spec/changes/evo-code-review-subagent-429-throttle） — 缺省降档三同源面 4→2；派发契约新增 429 处置条款（串行降档、60/120/240s 指数退避、连续秒死止损转自审、完成统计行 `[review_429_storm=true; failed_shards=<n>]` 标记）；收尾解析标记回填结果信封并由 admin_monitor 落恰好一条 review_429_storm 告警（动因：fenix-desktop 连续两晚 429 风暴各死 3 子代理、单 run 成本推高到 $19-20 且 admin 告警零落账）
+- 2026-11-27 evo-code-review-subagent-429-throttle（spec/archive/2026-12-20-evo-code-review-subagent-429-throttle） — 缺省降档三同源面 4→2；派发契约新增 429 处置条款（串行降档、60/120/240s 指数退避、连续秒死止损转自审、完成统计行 `[review_429_storm=true; failed_shards=<n>]` 标记）；收尾解析标记回填结果信封并由 admin_monitor 落恰好一条 review_429_storm 告警（动因：fenix-desktop 连续两晚 429 风暴各死 3 子代理、单 run 成本推高到 $19-20 且 admin 告警零落账）
 - 2026-11-27 evo-add-code-review-429-fanout-throttle（spec/changes/evo-add-code-review-429-fanout-throttle） — 同题并行立项的扇出层补强：模板键示例值同步 2（示例值必须等于缺省值）、跨 run 记忆折减至 1（上轮同车道归档 run 尾窗扫描、fail-open）、code-review/code-fix 双模板 run 内固定间隔记忆条款（≥60s / 第二次后 ≥180s）、收尾 ≥3 死亡 review_subagent_ratelimit 直写告警；与上条的同题重叠按「退避条款并存按更严格者执行、双告警通道并存（jsonl 收尾直写 + 统计行标记解析消费）」落地（动因同源：11-24 事故 b2/b3 秒死后契约无记忆、重派再死）
