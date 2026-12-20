@@ -44,6 +44,10 @@ test('两种标题皆空返回空串（调用方不渲染副标题行）', () =>
   assert.equal(pickSpecTitle(null, 'spec-name', 'zh-CN'), '');
   // null 字段形态（后端键不缺位但值为 null）安全
   assert.equal(pickSpecTitle({ title: null, title_en: null }, 'spec-name', 'zh-CN'), '');
+  // 非字符串形态（.spec.yaml 快照被人工直写成数字等）安全，按空串处理（与 pickProjectDescription 同款守卫）
+  assert.equal(pickSpecTitle({ title: 123, title_en: null }, 'spec-name', 'zh-CN'), '');
+  assert.equal(pickSpecTitle({ title: {}, title_en: 456 }, 'spec-name', 'en-US'), '');
+  assert.equal(pickSpecTitle({ title: 123, title_en: 'English title' }, 'spec-name', 'en-US'), 'English title');
 });
 
 test('首尾空白裁剪后判定', () => {
