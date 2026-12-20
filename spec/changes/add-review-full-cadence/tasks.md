@@ -44,7 +44,7 @@
 ## 1. 配置与水位
 
 - [x] 1.1 `core/config.py`：`get_code_review_config` 段增 `full_every_days`（int 或数字串，正整数原样、`0` 关闭；缺省 `7`；非法回退缺省并沿既有配置告警通道留痕）；`.fenix/config.template.yaml` 的 `admin.code_review` 注释段增该键说明（缺省 7、0 关闭、仅 scope=window 生效）
-- [ ] 1.2 `core/code_review.py`：`save_code_review_state` 增可选参 `last_full_at`（ISO 串），写入 `last_full_run_at` 且不复位既有 `last_run_date` / `last_run_at`；`read_code_review_state` 原样透出；新增纯函数 `full_cadence_due(state, every_days, now=None) -> tuple[bool, int|None]`（缺失或本地日历日差 ≥ N 为到期，返回距上次全仓天数）
+- [x] 1.2 `core/code_review.py`：`save_code_review_state` 增可选参 `last_full_at`（ISO 串），写入 `last_full_run_at` 且不复位既有 `last_run_date` / `last_run_at`；`read_code_review_state` 原样透出；新增纯函数 `full_cadence_due(state, every_days, now=None) -> tuple[bool, int|None]`（缺失或本地日历日差 ≥ N 为到期，返回距上次全仓天数）
 
 ## 2. 检查点分流与水位推进
 
