@@ -1,7 +1,7 @@
 # 周期性代码审查 agent
 
-<!-- knowledge: capability=code-review-agent rev=8
-     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop -->
+<!-- knowledge: capability=code-review-agent rev=9
+     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop,spec/changes/add-review-early-exit-takeover -->
 
 项目级周期性代码审查的一等公民 agent 车道：由框架调度层按独立周期配置（触发时点缺省回退每日自省时点）派发，对主树代码逐文件审查并增量落盘，支撑质量分面台账与手动触发。
 
@@ -41,6 +41,7 @@
   - 提示词「已报标题对照」条款：上报某文件前先查该文件已报标题，指向同一问题的（换措辞亦算）不报；派发子代理时把该批文件的已报标题内联进子代理 prompt；
   - 生成失败降级为空对照文件并 WARNING、不阻断派发；run 收尾（success 与 error 任一终态）在 finally 删除该文件（`_cleanup_recent_titles`），删除失败只 WARNING。
 - 进度结构为 `{running, review_id, review_kind, total, done, current}`；`running` 判定基于该 run 产物 `.fenix/runs/<review_id>.jsonl` 末行是否属终态集合（对齐 runs 口径全量：`result`/`error`/`interrupted`/`cancelled`/`frozen-terminated`/`superseded`/`gate-blocked`），非终态再叠加 stale 阈值兜底；不以「产物/manifest 文件是否存在」近似判定（否则已取消/停机的 run 永远显示运行中，手动触发 409 守卫恒真）。
+- 续审接管条款（`agents/code-review.md`「续审接管（条件式）」段，位于「分批与并行」之后、「落盘纪律」之前；判定与接管机制见 [review-early-exit-takeover](review-early-exit-takeover.md)）：接管派发的续审 run 的 prompt 经 `{takeover_plan_path}` 占位符条件渲染本段，占位符为空串时整段不渲染（prompt 与无接管形态逐字节一致）。条款内容：批次计划已由框架按上一 run 未派发批写定于注入路径（即本 run 的 `plan-{run_id}.json`），直接按计划派发、不得重写 / 追加 / 合并批次（框架代履行「批次计划先于派发」义务）；上一 run 在分片未派完时结束回合，本 run 全部子代理同步派发（`run_in_background: false`）并轮询分片直到聚合行数覆盖 manifest，不得在分片未齐时结束回合；再次早退会计入连续早退信号。
 - 取消复用既有 run 取消机制（写 `.fenix/cancel_run_request.json` 旗标由 daemon 消费），不另立通道；取消后 run 终止，已落盘的部分结果保留。cancel 终态不做产物抢救（框架不自动补账）；人工 cancel 后带完整产物时先验证 out 文件再动手补账——走 `_read_code_review_out(None, root, run_id)` 读取 + `upsert_findings(review_kind="scheduled")` 落账，`scheduled` 不触发快照核销，无白洗风险。
 
 ## 溯源
@@ -54,3 +55,4 @@
 - 2026-10-30 evo-review-night-window-resume-hardening — 顺延时长估计由近 3 轮均值改为取最大值（均值对时长方差与上行趋势系统性低估）；writeoff-pending 待核销锚驱动剃余续审（台账侧规则详见 [code-review-items](code-review-items.md)）。
 - 2026-11-04 memory-distill-unspec-landed-rules（spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md） — 周期审查规则改写为纯 LLM 逐文件审查（废除「ocr 辅助手段可降级」条款，MUST NOT 调用 ocr/bin/ocr_review.py）；取消条款补 cancel 终态不自动抢救与人工补账路径（验证 out 后 _read_code_review_out + upsert_findings(scheduled)）。
 - 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新增「发现准入与已报标题对照」：提示词「发现准入」段收窄上报口径（与台账准入门同源、info 废除、评判类不落盘）、派发前生成 recent-titles-<run_id>.json 对照文件（30 天窗/任意 status/每文件 20 条倒序含 alias_titles/原子写）并经 {recent_titles_path} 注入 prompt、生成失败降级空文件不阻断派发、success/error 双路收尾清理
+- 2026-12-20 add-review-early-exit-takeover（spec/changes/add-review-early-exit-takeover） — 新增「续审接管（条件式）」提示词条款（{takeover_plan_path} 占位符条件渲染，空时整段剥除与无接管形态逐字节一致）：框架预写计划不得重写、同步派发（run_in_background: false）、轮询到全覆盖；判定与接管机制归 [review-early-exit-takeover](review-early-exit-takeover.md)，本页只登记提示词条款
