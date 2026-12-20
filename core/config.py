@@ -4155,6 +4155,12 @@ class ConfigLoader:
           变化（用户定调「暂不挪时点，仅解耦配置能力」，与自省同刻的现状
           保持，时点后续可在 Dashboard 设置页自行调整错峰）。巡检路径
           MUST NOT 因配置脏值中断（对齐 scope 白名单回退口径）。
+        - full_every_days: 7（add-review-full-cadence 1.1：全仓兜底周期，
+          天。scope=window 时周期检查点按 code_review_state.last_full_run_at
+          水位判到期改跑全仓档；正整数原样、显式 0 = 关闭兜底（只信
+          manual_full）；int 或数字串（"7"）按整数接受；bool/负数/非数值/
+          非数字串回缺省并沿 _warn_reader_once 留痕，不阻断评审主链。
+          仅 scope=window 生效，scope=full 本键无意义）
         """
         # 段入口经 _segment_or_empty 归一（code-review item 4d46314da624）：
         # 与 get_admin_config/get_self_review_config 对齐——admin 整段为列表/
@@ -4264,6 +4270,33 @@ class ConfigLoader:
                 ledger_admission,
             )
             ledger_admission = "defect"
+        # 全仓兜底周期（add-review-full-cadence 1.1）：scope=window 时周期
+        # 检查点按 last_full_run_at 水位判到期改跑全仓档的天数。正整数原样、
+        # 显式 0 = 关闭兜底（只信 manual_full）；缺省 7。守卫同上方
+        # manual_full_open_warn 口径（显式 0 合法故 positive=False），并
+        # 额外接受数字串（"7" 按整数接受——YAML 手写引号容错）；bool/负数/
+        # 非数值/非数字串/非整值浮点回缺省并沿 _warn_reader_once 留痕，
+        # 不阻断评审主链。消费侧（admin_monitor 检查点分流）scope=window
+        # 且本值非 0 才判到期；scope=full 本键无意义。
+        full_every_days = cr.get("full_every_days", 7)
+        if isinstance(full_every_days, str):
+            try:
+                full_every_days = int(full_every_days.strip())
+            except ValueError:
+                pass  # 非数字串保持原值，由下方归一回缺省并告警
+        normalized_fed = cls._normalize_int_value(full_every_days, 7, positive=False)
+        if full_every_days is not None and (
+            isinstance(full_every_days, bool) or normalized_fed != full_every_days
+        ):
+            cls._warn_reader_once(
+                "admin.code_review.full_every_days",
+                full_every_days,
+                _logger.warning,
+                "admin.code_review.full_every_days 非法值 %r"
+                "（负数/bool/非数值/非数字串），回退缺省 7",
+                full_every_days,
+            )
+        full_every_days = normalized_fed
         return {
             "enabled": enabled,
             "max_files": int(max_files),
@@ -4272,6 +4305,7 @@ class ConfigLoader:
             "manual_full_open_warn": int(manual_full_open_warn),
             "run_at": cr_run_at,
             "ledger_admission": ledger_admission,
+            "full_every_days": int(full_every_days),
         }
 
     @classmethod
