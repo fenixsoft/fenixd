@@ -3297,6 +3297,7 @@ class AdminMonitor:
 
         checkpoint_mode = preset is not None
         takeover_mode = (not checkpoint_mode) and takeover_t0 is not None
+        labels: dict = {}
         if checkpoint_mode:
             anchor_run = str((preset or {}).get("anchor_run") or "")
             anchor = dict((preset or {}).get("anchor") or {})
