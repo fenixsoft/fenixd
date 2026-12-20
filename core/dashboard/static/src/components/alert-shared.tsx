@@ -166,6 +166,7 @@ export const SIGNAL_TYPE_LABEL: Record<string, string> = {
   get code_review_empty_product() { return intlText('components.alert.signal.code_review_empty_product'); },
   get code_review_coverage_gap() { return intlText('components.alert.signal.code_review_coverage_gap'); },
   get code_review_coverage_gap_unresolved() { return intlText('components.alert.signal.code_review_coverage_gap_unresolved'); },
+  get code_review_early_exit() { return intlText('components.alert.signal.code_review_early_exit'); },
   get api_round_stall_escalated() { return intlText('components.alert.signal.api_round_stall_escalated'); },
   get lane_stall_daily_budget() { return intlText('components.alert.signal.lane_stall_daily_budget'); },
   // 运行器/供应商族（provider_circuit、lane_preflight、dispatch/queue、engine）

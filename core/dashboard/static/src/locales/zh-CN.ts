@@ -1937,6 +1937,7 @@ const zhCN = {
   'components.alert.signal.code_review_empty_product': '代码评审空产物',
   'components.alert.signal.code_review_coverage_gap': '代码评审覆盖缺口',
   'components.alert.signal.code_review_coverage_gap_unresolved': '代码评审覆盖缺口未收敛',
+  'components.alert.signal.code_review_early_exit': '审查连续早退',
   'components.alert.signal.api_round_stall_escalated': 'API 往返停滞升级',
   'components.alert.signal.lane_stall_daily_budget': '车道停滞日预算超限',
   'components.alert.signal.transient_break_storm': '瞬断风暴熔断',

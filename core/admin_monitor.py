@@ -185,6 +185,11 @@ CODE_REVIEW_WRITEOFF_ANCHOR_MAX_RESUME = 2
 CODE_REVIEW_WRITEOFF_RESUME_UNRESOLVED_SIGNAL = (
     "code_review_writeoff_resume_unresolved"
 )
+# 连续早退信号的 signal_type（add-review-early-exit-takeover 2.3）：同一项目
+# 连续 2 个 scheduled 全仓 run 判早退时落一条 info 信号（同日去重），把「编排
+# 者分片未派完即收工」这一失效面从通用覆盖缺口里单独指出来。信号只留痕不
+# 触发重派（重派由即时接管 / tick 锚消费通道负责，design D5）。
+CODE_REVIEW_EARLY_EXIT_SIGNAL = "code_review_early_exit"
 
 # admin-signal-consolidation D2：悬置强制升级的信号族（blocked_stuck + ENV 阻塞族）。
 # 悬置类信号 = spec 保持 blocked 状态过久、自动处置通道已被冷却压制——此时
@@ -3744,6 +3749,26 @@ class AdminMonitor:
                         f"review_429_storm 告警消费失败（{storm_scope_note}）"
                         f": {storm_err}",
                     )
+                # 连续早退记账（add-review-early-exit-takeover 2.3）：仅
+                # scheduled 全仓非重派 run 参与计数（续审 / 重派轮是链条
+                # 延续，不占「当轮 scheduled」位）。连续 2 个早退落 info
+                # 信号、一次非早退清零；记账失败只留痕不影响收尾。
+                if review_scope == "full" and not resume_of:
+                    try:
+                        self._record_scheduled_early_exit_review(
+                            run_id=str(getattr(result, "run_id", "") or ""),
+                            early_exit=bool(
+                                getattr(result, "early_exit", False)),
+                            missing_batches=len(
+                                getattr(result, "undispatched_batches", None)
+                                or []),
+                        )
+                    except Exception as ee_err:  # noqa: BLE001 — 记账失败不改变收尾
+                        self.logger.warning(
+                            "admin_monitor",
+                            f"code-review 连续早退记账失败（不影响收尾）: "
+                            f"{ee_err}",
+                        )
             except Exception as e:
                 self.logger.error("admin_monitor", f"{error_label}: {e}")
             finally:
@@ -4031,6 +4056,105 @@ class AdminMonitor:
                 f"code-review 锚续审异常（单飞标志已复位）: {e}",
             )
             return {"triggered": True, "ok": False, "reason": f"exception: {e}"}
+
+    def _record_scheduled_early_exit_review(
+        self, *, run_id: str, early_exit: bool, missing_batches: int
+    ) -> None:
+        """scheduled 全仓 run 的早退判定记账与连续早退信号（2.3）。
+
+        以 ``code_review_state.json`` 的 ``last_scheduled_early_exit`` 为源
+        （既有同日防重状态文件，读写两侧均在册）记录最近一个 scheduled 全仓
+        run 的早退判定：连续 2 个 True 时落 ``code_review_early_exit`` 信号
+        （severity=info，evidence 含两 run id 与各自缺批数，dedup_key 带本地
+        自然日=同日去重）；一次非早退 scheduled run 打断即清零（记录被当轮
+        覆写为 False）。信号只把失效面从通用覆盖缺口里单独指出来，MUST NOT
+        触发重派（重派由即时接管 / tick 锚消费通道负责）。记账异常由调用方
+        兜底（不影响 run 收尾）。
+        """
+        from core.code_review import (
+            _atomic_write,
+            _code_review_state_path,
+            read_code_review_state,
+        )
+
+        state = read_code_review_state(self.project_root) or {}
+        prev = state.get("last_scheduled_early_exit")
+        prev = prev if isinstance(prev, dict) else {}
+        prev_early = bool(prev.get("early_exit"))
+        state["last_scheduled_early_exit"] = {
+            "run_id": str(run_id),
+            "early_exit": bool(early_exit),
+            "missing_batches": int(missing_batches or 0),
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        _atomic_write(
+            _code_review_state_path(self.project_root),
+            json.dumps(state, ensure_ascii=False, indent=2),
+        )
+        if not (early_exit and prev_early):
+            return
+        self._emit_review_early_exit_signal(
+            run_id=str(run_id),
+            prev_run_id=str(prev.get("run_id") or "unknown"),
+            missing=int(missing_batches or 0),
+            prev_missing=int(prev.get("missing_batches") or 0),
+        )
+
+    def _emit_review_early_exit_signal(
+        self, *, run_id: str, prev_run_id: str, missing: int, prev_missing: int
+    ) -> None:
+        """落 ``code_review_early_exit`` 信号（info，同日去重，design D5）。
+
+        dedup_key 带本地自然日：同日只落一条（第三轮连退同日命中去重静默，
+        次日新链再退才再落）；写盘异常只 WARNING（fail-open，不影响收尾）。
+        """
+        from core.admin_store import SIGNAL, AdminStore
+        from core.self_review import local_today_str
+
+        project_name = Path(self.project_root).name
+        dedup_key = f"{CODE_REVIEW_EARLY_EXIT_SIGNAL}:{local_today_str()}"
+        try:
+            store = AdminStore(self.project_root, self.logger)
+            store.append_if_absent(
+                {
+                    "kind": SIGNAL,
+                    "signal_type": CODE_REVIEW_EARLY_EXIT_SIGNAL,
+                    "dedup_key": dedup_key,
+                    "spec": None,
+                    "severity": "info",
+                    "description": (
+                        f"连续 2 个 scheduled 全仓审查在分片未派完时收工"
+                        f"（早退，{prev_run_id} 缺 {prev_missing} 批、"
+                        f"{run_id} 缺 {missing} 批）；框架已同迭代接管续审，"
+                        f"本信号只提示该失效面反复出现"
+                    ),
+                    "evidence": (
+                        f"项目名={project_name}; runs={prev_run_id}+{run_id}; "
+                        f"plan_missing_batches={prev_missing}+{missing}; "
+                        f"dedup_key={dedup_key}"
+                    ),
+                    "action_taken": (
+                        "两轮均已按早退分类并即时接管续审（锚 gap_kind="
+                        "early_exit），本轮仅登记连续早退信号"
+                    ),
+                    "recommended_action": (
+                        "核查审查编排者为何反复在分片未派完时收工"
+                        "（提示词遵守情况/轮次与超时余量）；若接管续审仍未"
+                        "收敛，考虑人工手动触发全仓审查"
+                    ),
+                },
+                lambda rec: (
+                    rec.get("kind") == SIGNAL
+                    and rec.get("signal_type") == CODE_REVIEW_EARLY_EXIT_SIGNAL
+                    and rec.get("dedup_key") == dedup_key
+                    and not rec.get("handled")
+                ),
+            )
+        except Exception as e:  # noqa: BLE001 — 信号失败不影响收尾
+            self.logger.warning(
+                "admin_monitor",
+                f"code_review_early_exit 信号写入失败: {e}",
+            )
 
     def _claim_writeoff_resume_dispatch(self, anchor_run: str) -> bool:
         """error_salvage/重启类 writeoff 锚续审派发前的 attempts 配额判定与递增。
