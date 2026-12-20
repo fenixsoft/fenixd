@@ -11664,6 +11664,7 @@ class AgentRunner:
         latency: dict | None = None,
         toolface: dict | None = None,
         admission: dict | None = None,
+        early_exit: dict | None = None,
     ) -> None:
         """写一条 run 收尾结构化指标（成功/失败/取消/中断等终态各一条）。
 
@@ -11701,6 +11702,11 @@ class AgentRunner:
         ``{"admission_skipped": n}``）——行携带 ``admission_skipped`` 键；
         不传时行不带该字段（与 ``toolface`` 双端参数先例同款向后兼容，
         零丢弃轮次以缺键表达）。
+
+        ``early_exit``（add-review-early-exit-takeover 1.2）：可选审查早退
+        留痕（``{"early_exit": True, "undispatched_batches": <n>}``）——行
+        携带 ``early_exit=true`` 与 ``undispatched_batches=<n>`` 键；不传时
+        行不带该字段（与 ``admission`` 同款条件落键，非早退行零变化）。
         """
         usage = usage_info or {}
         latency = latency or {}
@@ -11818,6 +11824,15 @@ class AgentRunner:
                     metric_ctx["admission_skipped"] = int(_adm or 0)
                 except (TypeError, ValueError):
                     metric_ctx["admission_skipped"] = 0
+            # 审查早退留痕（add-review-early-exit-takeover 1.2）：条件落键
+            # （不传时行不带该字段）——早退行才携带分类，非早退行零变化。
+            if isinstance(early_exit, dict) and early_exit.get("early_exit"):
+                metric_ctx["early_exit"] = True
+                try:
+                    metric_ctx["undispatched_batches"] = int(
+                        early_exit.get("undispatched_batches") or 0)
+                except (TypeError, ValueError):
+                    metric_ctx["undispatched_batches"] = 0
             logger.info(
                 "agent_runner",
                 f"run metrics: {agent_type} {terminal} '{spec_name}'",
