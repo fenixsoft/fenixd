@@ -20,7 +20,7 @@
 
 ## Impact
 
-- 代码：`core/config.py`（`get_code_review_config` 增 `full_every_days`）、`core/code_review.py`（`code_review_state.json` 增 `last_full_run_at` 读写）、`core/admin_monitor.py`（`_collect_code_review_checkpoint_manifest` 到期分流；全仓档 run 覆盖完整收尾后写水位）、`core/dashboard/data/config_admin.py`、`core/dashboard/static/src/services/dashboard.ts`、`pages/settings/components/QualityPanel.tsx`、locales、`.fenix/config.template.yaml`。
+- 代码：`core/config.py`（`get_code_review_config` 增 `full_every_days`）、`core/code_review.py`（`code_review_state.json` 增 `last_full_run_at` 读写）、`core/admin_monitor.py`（`_collect_code_review_checkpoint_manifest` 到期分流）、`core/agent_runner/maintenance_runs.py`（`run_code_review` 收尾段在快照核销解锁的同一判定点写水位）、`core/dashboard/data/config_admin.py`、`core/dashboard/static/src/services/dashboard.ts`、`pages/settings/components/QualityPanel.tsx`、locales、`.fenix/config.template.yaml`。
 - 首夜行为：水位缺失 → 第一次 scheduled 审查即全仓（一次性），之后每 N 天一次。
 - 非目标：不改 `scope` 两档语义、不改核销 / 覆盖缺口 / 早退接管逻辑、不做按文件龄期或按风险的自适应全仓。
 
@@ -34,5 +34,6 @@ knowledge_pages:
   - spec/knowledge/index.md
   - spec/knowledge/domains/code-review-lane/_domain.md
   - spec/knowledge/domains/code-review-lane/code-review-agent.md
+  - spec/knowledge/domains/code-review-lane/review-full-cadence.md
 no_impact: ""
 ```
