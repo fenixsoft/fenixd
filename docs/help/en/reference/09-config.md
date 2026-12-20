@@ -1,6 +1,6 @@
 # Configuration reference
 
-> Last updated: 2026-12-16 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-20 ｜ Applies to: ≥ v0.2.31
 
 This chapter explains which configuration keys are adjustable, what each key's default, range, and way of taking effect are, how the two configuration levels merge and hot-reload, and where template values differ from code defaults. Fenix configuration merges across two levels; most keys hot-reload within 30 seconds and a few need a daemon restart. The chapter is organized as "common keys at a glance → full key reference → merge rules", with the template drift points and the Settings page mapping at the end.
 
@@ -439,6 +439,7 @@ The switch on the "Quality" tab of the Settings page: when on, the `code-review`
 | ledger_admission | `defect` | defect/all (out-of-vocabulary values fall back to defect and leave a warning log) | Hot reload (takes effect at the next ledger ingest) |
 | stall_alert_minutes | `15` | Positive integer (minutes) | Hot reload |
 | run_at | Falls back to `admin.self_review.run_at` | HH:MM | Hot reload (takes effect at the next checkpoint) |
+| full_every_days | `7` | Non-negative integer (days), `0` = disable the fallback (negative/non-numeric values fall back to the default and leave a warning log) | Hot reload (takes effect at the next checkpoint) |
 
 ```yaml
 admin:
@@ -453,6 +454,7 @@ admin:
 - tokens are booked to `.fenix/cost/code_review_tokens.json` (same structure as the daily self-review; STATE is not written).
 - `stall_alert_minutes` (default 15): the "zero progress" stall alert threshold while a review run is in progress; an alert is raised when no artifact progress is made within it (`check_progress_stall` in `core/code_review.py`); invalid values fall back to the default.
 - `ledger_admission` (default `defect`): the admission gate for review findings entering the ledger, two settings. `defect` admits only `critical` / `major`, or `minor` with category `correctness` / `security` (`regression-` regression sources are exempt); `info` and other judgement-class findings are dropped at the ingest entry, counted only. `all` admits everything (legacy behavior, kept as a rollback channel). Drop and ingest counts are visible in the "Last ingest" line of the "Code review" facet on the project page. Division of labor with `admin.code_review_fix.severity_batch_gate_enabled` (the fix-cadence gate): this key decides what enters the ledger, the gate decides which ledger entries get fixed the same day; they do not interact.
+- `full_every_days` (default `7`): the full-repo fallback cadence (days), applies to the `scope: window` setting only (`scope: full` is already full-repo). When the last full-repo review is at least this many days ago (or has never run — the first night after deployment runs full-repo once), the periodic review automatically switches to the full-repo tier and enjoys the existing full-tier behaviors (snapshot write-off clears the backlog of `open` entries, coverage-gap demotion and resume review, early-exit takeover); the watermark only advances on a coverage-complete wrap-up, an incomplete cover does not advance it and the next cycle keeps falling back. `0` = disable the fallback; periodic reviews then trust only the manual "Full-repo review" button on the project page. The "Full-repo fallback cadence (days)" input in the "Code quality" card of the Settings "Quality" tab reads and writes this key (disabled while `scope: full`).
 
 ### admin.code_review_fix (auto-fix code issues)
 
@@ -671,7 +673,7 @@ The comments in `.fenix/config.template.yaml` (the configuration template commit
 | Budget | agents.token_budget_millions |
 | Verify | verify.static_scope / verify.deps_mode (stored in config.yaml; the `.fenix/verify.yaml` contract is edited by hand and never rewritten through the Settings page) |
 | Parallel | agents.max_concurrent / verify.planner_max_concurrent (planner authoring throttle switch + ceiling, 0 = no throttling) |
-| Quality | verify.impl_code_review (switch for the code quality review at implementation wrap-up; the ocr environment probe/one-click install at the top of the tab writes no configuration key); verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort (the three runtime parameters of the wrap-up review: timeout seconds/concurrency/effort, defaults 600/4/low); verify.repo_code_review_concurrency (full-repo review parallelism); verify.impl_code_review_mode (join verdict gate/advisory); admin.code_review.enabled (periodic code review switch); admin.code_review.run_at (periodic review trigger time, falling back to the self-review run_at); admin.code_review.stall_alert_minutes (zero-progress stall alert threshold for reviews, default 15); admin.code_review_fix.enabled (auto-fix code issues switch); admin.code_review_fix.batch_size (entries per auto-fix batch); admin.code_review_fix.targeted_regression (targeted regression switch for batch wrap-up) |
+| Quality | verify.impl_code_review (switch for the code quality review at implementation wrap-up; the ocr environment probe/one-click install at the top of the tab writes no configuration key); verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort (the three runtime parameters of the wrap-up review: timeout seconds/concurrency/effort, defaults 600/4/low); verify.repo_code_review_concurrency (full-repo review parallelism); verify.impl_code_review_mode (join verdict gate/advisory); admin.code_review.enabled (periodic code review switch); admin.code_review.run_at (periodic review trigger time, falling back to the self-review run_at); admin.code_review.stall_alert_minutes (zero-progress stall alert threshold for reviews, default 15); admin.code_review.full_every_days (full-repo fallback cadence in days, default 7, 0 disables, applies to scope=window only); admin.code_review_fix.enabled (auto-fix code issues switch); admin.code_review_fix.batch_size (entries per auto-fix batch); admin.code_review_fix.targeted_regression (targeted regression switch for batch wrap-up) |
 | Prompts | agents/ shared layer + .fenix/agents/ project level |
 | Archive (archive management + the "Source of truth" card) | knowledge.enabled / knowledge.audit_enabled |
 | System | admin.enabled / admin.interval_minutes / admin.escalation_cooldown_minutes / admin.merge_breaker_threshold / admin.shutdown_drain_seconds |
