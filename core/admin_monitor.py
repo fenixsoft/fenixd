@@ -3628,6 +3628,12 @@ class AdminMonitor:
 
         def _worker():
             nonlocal ratelimit_intent, empty_face, stall_intent
+            # 早退即时接管时刻（add-review-early-exit-takeover 2.2）：主 run
+            # 收尾（run_code_review 返回）且结果带 early_exit=True 时记录，
+            # finally 复位单飞后同迭代消费锚派发续审；接管模式续审轮自身
+            # 早退不得递归接管（takeover_on_early_exit=False），仍走既有
+            # tick 通道与 attempts 上限。
+            early_exit_takeover_t0: float | None = None
             try:
                 resume_reason_kwargs = (
                     {"redispatch_reason": "writeoff_resume"} if resume_of else {}
@@ -3638,8 +3644,14 @@ class AdminMonitor:
                     window_start=window_start if review_scope == "window" else None,
                     scope=review_scope,
                     redispatch_of=resume_of,
+                    resume_run_id=resume_run_id,
+                    takeover_plan_path=takeover_plan_path,
                     **resume_reason_kwargs,
                 )
+                # 主 run 收尾时刻（接管时延计时起点）：仅接管模式且结果带
+                # 早退标记时记录（getattr 防御替身结果无该字段）。
+                if takeover_on_early_exit and getattr(result, "early_exit", False):
+                    early_exit_takeover_t0 = time.time()
                 # 硬门拦截失败面（evo-review-empty-product-redispatch
                 # 1.2）：拦截时完成行透出 run id、manifest 计数与变体
                 # （spec「完成行携带失败面」），供止损判定与事后取证入口。
@@ -3710,6 +3722,25 @@ class AdminMonitor:
                 window_start=window_start if review_scope == "window" else None,
                 scope=review_scope,
             )
+            # ── 审查早退同迭代即时接管（add-review-early-exit-takeover 2.2）──
+            # 主 run 以早退收工（计划缺批 ∧ 成功终态）时，不等下一个巡检
+            # tick：此刻单飞标志已由 finally 复位，同迭代调用锚消费共享入口
+            # （剃余/attempts 认领/单飞/夜窗/429 归因拒绝全链守卫同 tick 通
+            # 道）。守卫拒绝时锚保持在册、留痕回退巡检通道（共享方法内部
+            # 留痕）；接管模式续审轮 takeover_on_early_exit=False，不递归。
+            # 异常只记 ERROR 不顶替主 run 终态（接管失败回退 tick 通道）。
+            if early_exit_takeover_t0 is not None:
+                try:
+                    self._consume_writeoff_anchor(
+                        reason_hint="early_exit",
+                        takeover_t0=early_exit_takeover_t0,
+                    )
+                except Exception as takeover_exc:  # noqa: BLE001 — 接管失败回退 tick
+                    self.logger.error(
+                        "admin_monitor",
+                        f"code-review 早退即时接管异常（回退巡检通道）: "
+                        f"{takeover_exc}",
+                    )
 
         try:
             if self._code_review_executor is not None:
@@ -3923,6 +3954,9 @@ class AdminMonitor:
                 window_start=window_start,
                 review_scope=review_scope,
                 resume_of=anchor_run,
+                # 续审 run 自身早退不得递归接管（add-review-early-exit-
+                # takeover 2.2）：仍走既有 tick 通道与 attempts 上限。
+                takeover_on_early_exit=False,
                 complete_label="code-review 锚续审完成",
                 error_label="code-review 锚续审异常",
                 storm_scope_note="锚续审收尾不受影响",

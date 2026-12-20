@@ -4122,6 +4122,8 @@ def run_code_review(
     scope: str = "window",
     redispatch_of: str | None = None,
     redispatch_reason: str | None = None,
+    resume_run_id: str | None = None,
+    takeover_plan_path: str | None = None,
 ) -> CodeReviewResult:
     """唤起代码审查 run（code-review agent，design D1/D4）。
 
@@ -4168,8 +4170,18 @@ def run_code_review(
             runner.py:5230/5253 不在改动面）；writeoff 锚驱动的续审调用方
             （admin_monitor 每日锚路径与周期锚扫描）传 "writeoff_resume"，
             与续审检索对账键一致。
+        resume_run_id: 预申领的 run id（add-review-early-exit-takeover 3.2）。
+            即时接管派发前 admin_monitor 先申领 id 并据此预写接管计划
+            ``plan-<resume_run_id>.json``，本 run 复用该 id（缺省 None 走
+            既有 ``_unique_code_review_run_id`` 申领；占位 manifest 由申领
+            落盘、下方完整 manifest 原地覆盖，申领语义不变）。
+        takeover_plan_path: 早退接管的预写计划路径（绝对路径，3.2/3.3）。
+            非 None 时随 run jsonl 重派注记落 ``takeover_plan_path`` 字段
+            （取证可见），并经 prompt detail 注入 ``{takeover_plan_path}``
+            驱动「续审接管」条款渲染；缺省 None 注记不带该字段、条款不渲染
+            （prompt 与改动前逐字节一致）。
     """
-    run_id = runner._unique_code_review_run_id()
+    run_id = resume_run_id or runner._unique_code_review_run_id()
     # 富指标行墙钟计时起点（evo-add-run-metrics-lane-baseline 1.3）
     _started = time.monotonic()
     mpath = runner.project_root / ".fenix" / "code-review" / f"manifest-{run_id}.json"
@@ -4216,15 +4228,21 @@ def run_code_review(
         # writeoff_resume，evo-drain-inflight-run-protection 3.2）。
         if redispatch_of:
             try:
+                _redispatch_note = {
+                    "type": "ratelimit_redispatch",
+                    "run_id": run_id,
+                    "spec": "code-review",
+                    "redispatch_of": redispatch_of,
+                    "reason": redispatch_reason or "429 ratelimit",
+                }
+                # 早退接管计划路径随注记落盘（add-review-early-exit-takeover
+                # 3.2）：绝对路径，供夜间复盘对账「续审是否接管了主 run 计划」。
+                if takeover_plan_path:
+                    _redispatch_note["takeover_plan_path"] = str(
+                        takeover_plan_path)
                 append_run_line(
                     runner.project_root / ".fenix" / "runs" / f"{run_id}.jsonl",
-                    {
-                        "type": "ratelimit_redispatch",
-                        "run_id": run_id,
-                        "spec": "code-review",
-                        "redispatch_of": redispatch_of,
-                        "reason": redispatch_reason or "429 ratelimit",
-                    },
+                    _redispatch_note,
                 )
             except OSError:
                 pass
@@ -4346,6 +4364,10 @@ def run_code_review(
                 "checkpoint_flag_path": str(
                     restart_checkpoint_flag_path(runner.project_root, run_id)
                 ),
+                # 早退接管计划路径（add-review-early-exit-takeover 3.3）：
+                # prompt_builder 单趟填充 {takeover_plan_path}，非空时渲染
+                # 「续审接管」条款；None 时按空串处理（整段不渲染）。
+                "takeover_plan_path": takeover_plan_path,
             },
         )
 
