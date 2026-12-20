@@ -62,5 +62,5 @@
 
 ## 5. 文档与知识页（按 /fenix-docs 开工）
 
-- [ ] 5.1 `spec/knowledge/domains/code-review-lane/review-full-cadence.md`（新建，knowledge 头 `capability=review-full-cadence rev=1 sources=spec/changes/add-review-full-cadence`）：配置键与回退、到期判定、覆盖完整水位、首夜一次性全仓、与 scope 两档 / manual_full 的分工、代码锚点段；`_domain.md` 能力表登记；`spec/knowledge/index.md` 的 code-review-lane 能力数 22 → 23 并更新时间；`code-review-agent.md` 的 scope 规则处补一句「window 档按 full_every_days 周期到期改跑全仓」
+- [x] 5.1 `spec/knowledge/domains/code-review-lane/review-full-cadence.md`（新建，knowledge 头 `capability=review-full-cadence rev=1 sources=spec/changes/add-review-full-cadence`）：配置键与回退、到期判定、覆盖完整水位、首夜一次性全仓、与 scope 两档 / manual_full 的分工、代码锚点段；`_domain.md` 能力表登记；`spec/knowledge/index.md` 的 code-review-lane 能力数 22 → 23 并更新时间；`code-review-agent.md` 的 scope 规则处补一句「window 档按 full_every_days 周期到期改跑全仓」
 - [ ] 5.2 `docs/help/reference/09-config.md` + `docs/help/en/reference/09-config.md`：`admin.code_review` 段增 `full_every_days`；`docs/help/guides/08-dashboard.md` + `docs/help/en/guides/08-dashboard.md`：质量页代码质量卡增「全仓兜底周期」说明；中英同批，随后按 /fenix-docs 交付清单再生成 llms.txt 与 manifest.json 并跑 docs-lint
