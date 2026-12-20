@@ -1,6 +1,6 @@
 # 配置参考
 
-> 最后更新：2026-12-16 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-20 ｜ 适用版本：≥ v0.2.31
 
 本章说明哪些配置键可调、每个键的默认值/范围/生效方式是什么、两级配置如何合并热更新，以及模板值与代码缺省有哪些差异。Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效；本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
 
@@ -447,6 +447,7 @@ self_evolution:
 | ledger_admission | `defect` | defect/all（词表外值回退 defect 并留告警日志） | 热更新（下一轮审查落账生效） |
 | stall_alert_minutes | `15` | 正整数（分钟） | 热更新 |
 | run_at | 回退 `admin.self_review.run_at` | HH:MM | 热更新（下一检查点生效） |
+| full_every_days | `7` | 非负整数（天），`0` = 关闭兜底（负数/非数值回退缺省并留告警日志） | 热更新（下一检查点生效） |
 
 ```yaml
 admin:
@@ -461,6 +462,7 @@ admin:
 - token 归账到 `.fenix/cost/code_review_tokens.json`（与每日自省同结构，不写 STATE）。
 - `stall_alert_minutes`（缺省 15）：审查 run 事中「零进度」停滞告警阈值，超时无产物进展即告警（`core/code_review.py` 的 `check_progress_stall`），非法值回退缺省。
 - `ledger_admission`（缺省 `defect`）：审查发现进入台账的准入门，两档。`defect` 只入 `critical` / `major`，或 `correctness` / `security` 的 `minor`（`regression-` 回归来源豁免），`info` 与其余评判类发现在入账入口直接丢弃、只记丢弃计数；`all` 全量入账（兼容旧口径，作回滚通道）。丢弃与入账计数在项目页「代码审查」分面的「上轮入账」一行可见。与 `admin.code_review_fix.severity_batch_gate_enabled`（修复节奏门限）分工：本键管「什么进台账」，门限管「进台账的什么当天修」，互不联动。
+- `full_every_days`（缺省 `7`）：全仓兜底周期（天），仅 `scope: window` 档生效（`scope: full` 本就全仓）。周期审查距上次全仓审查达到该天数（或从未全仓过，部署后首夜一次性全仓）时，本次自动改跑全仓审查，享有全仓档既有行为（快照核销清掉积压 `open`、覆盖缺口降格与续审、早退即时接管）；水位只在全仓覆盖完整收尾时推进，覆盖不完整不推进、下个周期继续兜底。`0` = 关闭兜底，周期审查只信项目页手动「全仓库审查」。设置页「质量」页签「代码质量」卡片的「全仓兜底周期（天）」数字框读写本键（`scope: full` 时禁用）。
 
 ### admin.code_review_fix（自动修复代码问题）
 
@@ -680,7 +682,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 | 预算 | agents.token_budget_millions |
 | 验证 | verify.static_scope / verify.deps_mode（存于 config.yaml；`.fenix/verify.yaml` 契约手工编辑，不经设置页改写） |
 | 并行 | agents.max_concurrent / verify.planner_max_concurrent（planner 出题节流开关 + 上限，0=不节流） |
-| 质量 | verify.impl_code_review（实现阶段收尾代码质量审查开关；页签顶部的 ocr 环境探测/一键安装不写配置键）；verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort（收尾审查三运行参数：超时秒/并发/力度，缺省 600/4/low）；verify.repo_code_review_concurrency（全仓审查并行度）；verify.impl_code_review_mode（join 裁决 gate/advisory）；admin.code_review.enabled（周期性代码审查开关）；admin.code_review.run_at（周期审查触发时点，缺省回退自省 run_at）；admin.code_review.stall_alert_minutes（审查零进度停滞告警阈值，缺省 15）；admin.code_review_fix.enabled（自动修复代码问题开关）；admin.code_review_fix.batch_size（自动修复每批条目数）；admin.code_review_fix.targeted_regression（批收尾定向回归开关） |
+| 质量 | verify.impl_code_review（实现阶段收尾代码质量审查开关；页签顶部的 ocr 环境探测/一键安装不写配置键）；verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort（收尾审查三运行参数：超时秒/并发/力度，缺省 600/4/low）；verify.repo_code_review_concurrency（全仓审查并行度）；verify.impl_code_review_mode（join 裁决 gate/advisory）；admin.code_review.enabled（周期性代码审查开关）；admin.code_review.run_at（周期审查触发时点，缺省回退自省 run_at）；admin.code_review.stall_alert_minutes（审查零进度停滞告警阈值，缺省 15）；admin.code_review.full_every_days（全仓兜底周期天数，缺省 7，0 关闭，仅 scope=window 生效）；admin.code_review_fix.enabled（自动修复代码问题开关）；admin.code_review_fix.batch_size（自动修复每批条目数）；admin.code_review_fix.targeted_regression（批收尾定向回归开关） |
 | 提示词 | agents/ 通用层 + .fenix/agents/ 项目级 |
 | 归档（归档管理 + 「真相源」卡片） | knowledge.enabled / knowledge.audit_enabled |
 | 系统 | admin.enabled / admin.interval_minutes / admin.escalation_cooldown_minutes / admin.merge_breaker_threshold / admin.shutdown_drain_seconds |

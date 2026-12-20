@@ -61,6 +61,7 @@ from core.agent_runner.result_gate import (
 from core.code_review import (
     clear_pending_writeoff,
     resolve_snapshot,
+    save_code_review_state,
     upsert_findings,
 )
 from core.agent_runner.run_files import (
@@ -73,7 +74,7 @@ from core.agent_runner.run_files import (
 from core.agent_runner.latency import STALL_ROUND_ESCALATE_SECONDS
 from core.proc_utils import guard_killpg
 from core.self_review import REVIEW_OUT_PREFIX as _SELF_REVIEW_OUT_PREFIX
-from core.timelib import from_epoch
+from core.timelib import from_epoch, now_local
 
 # 无 provider 分配的 agent（含 Administrator）走默认网关（cc-switch）时 --model 用的
 # 官方模型名。provider 已分配的 agent，其 --model 直接取该 agent 分配的网关模型名
@@ -5066,6 +5067,41 @@ def run_code_review(
                                 f"全仓快照核销失败（run {run_id}）: {type(e).__name__}: {e}",
                             )
                 if not writeoff_locked:
+                    # ── 全仓兜底水位推进（add-review-full-cadence 2.2）──
+                    # 覆盖完整性守卫解锁（累计覆盖 ⊇ 完整 manifest）＝全仓
+                    # 档「覆盖完整收尾」的唯一判定点：manual_full 主 run、
+                    # scheduled 全仓档主 run（window_start=None）、锚续审链
+                    # 与 429/stall/零产物重派链的链式累计完整收尾（链守卫
+                    # 解锁即写）在此单源写 last_full_run_at——下游
+                    # full_cadence_due 据此判兜底周期到期；覆盖不完整
+                    # （锁定）/error 收场/窗口档 run（window_start 非 None
+                    # 只增不核销）不经过本解锁分支，自然不写。MUST NOT 在
+                    # 消费侧（admin_monitor / fenixd 的 manual worker）重复
+                    # 判定——覆盖解锁判定唯一实现点在本收尾段（既有架构
+                    # 约定「消费侧 admin_monitor 不重复核销解锁」）。
+                    # resume_of 语义是「本 run 续审自谁」的回链（锚续审链
+                    # 尾 run 恒非空），MUST NOT 用作链尾识别或写水位条件。
+                    # 合并写不复位既有 last_run_date/last_run_at；失败只
+                    # 留痕，不改变收尾终态。
+                    try:
+                        _full_at = now_local().isoformat()
+                        save_code_review_state(
+                            runner.project_root, None, last_full_at=_full_at)
+                        _log = getattr(runner, "logger", None)
+                        if _log is not None:
+                            _log.info(
+                                "code-review",
+                                f"全仓兜底水位推进（run {run_id}）: "
+                                f"last_full_run_at={_full_at}"
+                                f"（覆盖完整收尾，兜底周期自此起算）",
+                            )
+                    except Exception as e:  # noqa: BLE001 — 写水位失败不改收尾
+                        _log = getattr(runner, "logger", None)
+                        if _log is not None:
+                            _log.warning(
+                                "code-review",
+                                f"全仓兜底水位写入失败（run {run_id}）: {e}",
+                            )
                     # pending-writeoff 锚清除（evo-add-review-night-defer-
                     # snapshot-writeoff 3.2）：覆盖完整成功收尾（核销解锁分支
                     # 走完）即清除——锚标记的「部分覆盖待核销」现场已由本轮

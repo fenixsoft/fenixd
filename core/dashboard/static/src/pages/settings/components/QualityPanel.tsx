@@ -45,6 +45,15 @@ const positiveIntRule = (t: TranslateFn): Rule => ({
       : Promise.reject(new Error(t('settings.quality.rules.positiveInt'))),
 });
 
+// add-review-full-cadence：全仓兜底周期校验（非负整数——正整数天数或
+// 0=关闭均合法，负数/非整数拒绝；后端 write_config 权威兜底同口径）
+const nonNegativeIntRule = (t: TranslateFn): Rule => ({
+  validator: (_: unknown, v: number | undefined | null) =>
+    v != null && Number.isInteger(v) && v >= 0
+      ? Promise.resolve()
+      : Promise.reject(new Error(t('settings.quality.rules.nonNegativeInt'))),
+});
+
 // 缺省值与后端 read_config / read_effective_config 恒回显值一致（改动时须
 // 与 core/verify_contract.py 同步）
 const IMPL_REVIEW_DEFAULTS = {
@@ -69,6 +78,9 @@ const QUALITY_DEFAULTS = {
   // narrow-review-fix-loop：台账准入缺省（与后端 get_code_review_config 同源）
   ledgerAdmission: 'defect',
   stallAlertMinutes: 15,
+  // add-review-full-cadence：全仓兜底周期缺省（与后端 get_code_review_config
+  // 同源；0 = 关闭兜底；仅 scope=window 生效）
+  fullEveryDays: 7,
   fixBatchSize: 20,
   mode: 'gate',
   // add-code-review-run-at：触发时点回填缺省（后端恒回显生效值——缺省回退
@@ -196,6 +208,10 @@ const buildFormValues = (config: ConfigData) => {
     // 缺省同源）
     code_review_stall_alert_minutes:
       config.code_review?.stall_alert_minutes ?? QUALITY_DEFAULTS.stallAlertMinutes,
+    // add-review-full-cadence：全仓兜底周期（admin.code_review.full_every_days）
+    // 回显，配置缺失回显 7（后端 get_code_review_config 缺省同源；0=关闭）
+    code_review_full_every_days:
+      config.code_review?.full_every_days ?? QUALITY_DEFAULTS.fullEveryDays,
     // add-code-review-run-at：触发时点（admin.code_review.run_at）回显生效值
     //（后端 get_code_review_config 缺省回退自省 run_at 后恒有值）
     // code-review item 72ff7b80044d：脏 run_at（手工编辑损坏的 config）双参
@@ -299,6 +315,9 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
         // add-code-review-sharded-out 3.3：停滞告警阈值（表单回填后恒有值，
         // 正整数由表单校验把关，后端 write_config 权威兜底）
         stall_alert_minutes: values.code_review_stall_alert_minutes,
+        // add-review-full-cadence：全仓兜底周期（表单回填后恒有值，非负整数
+        // 由表单校验把关，后端 write_config 权威兜底）
+        full_every_days: values.code_review_full_every_days,
         // add-code-review-run-at：触发时点序列化（TimePicker 恒有值；HH:MM
         // 由控件格式约束，后端 write_config 权威兜底合法 HH:MM）
         run_at: values.code_review_run_at?.format('HH:mm'),
@@ -334,6 +353,9 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
   //（值仍随表单提交，后端在开关关闭时不消费——与 implCodeReviewOn 的
   //「只拦开启」不同：这里两键离开关无意义，置灰防误配）
   const severityGateOn = Form.useWatch('code_review_fix_severity_gate', form) === true;
+  // add-review-full-cadence：scope=full 时全仓兜底周期数字框禁用（本键仅
+  // scope=window 生效，full 档本就全仓），说明文案切换为「不适用」注记
+  const fullCadenceDisabled = Form.useWatch('code_review_scope', form) === 'full';
   // ocr 环境探测状态：null=加载中；未安装时开关置灰并给出「一键安装」
   const [ocr, setOcr] = useState<OcrStatus | null>(null);
   // 探测失败标记（code-review item 734b69fd30ff）：getOcrStatus 网络异常/接口
@@ -909,6 +931,36 @@ export default function QualityPanel({ config, onSave, project, onConfigSynced, 
           </Form.Item>
           <Text type="secondary">
             {t('settings.quality.scope.desc', { default: QUALITY_DEFAULTS.scope })}
+          </Text>
+
+          {/* add-review-full-cadence：全仓兜底周期数字框（admin.code_review.
+              full_every_days，0=关闭）。scope=window 可编辑、full 禁用并注明
+              不适用（本键仅 window 档生效）；保存并入既有 admin.code_review
+              受管段（见 handleSave）。 */}
+          <Form.Item
+            name="code_review_full_every_days"
+            label={
+              <>
+                {t('settings.quality.fullCadence.label')}
+                <span className="label-note">（admin.code_review.full_every_days）</span>
+              </>
+            }
+            rules={[nonNegativeIntRule(t)]}
+            style={{ marginTop: 24 }}
+          >
+            <InputNumber
+              data-testid="code-review-full-every-days"
+              min={0}
+              precision={0}
+              disabled={fullCadenceDisabled}
+              addonAfter={t('settings.quality.fullCadence.unit')}
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Text type="secondary">
+            {fullCadenceDisabled
+              ? t('settings.quality.fullCadence.descFull')
+              : t('settings.quality.fullCadence.desc', { default: QUALITY_DEFAULTS.fullEveryDays })}
           </Text>
 
           {/* add-code-review-sharded-out 3.3：停滞告警阈值输入（分钟粒度、

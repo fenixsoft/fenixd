@@ -1,6 +1,6 @@
 # Dashboard 操作手册
 
-> 最后更新：2026-12-19 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-20 ｜ 适用版本：≥ v0.2.31
 
 本页按页面与分面逐项说明 Dashboard 的功能与操作入口，涵盖集成验证、质量门禁与设置页各页签，并指出告警处置所在的位置。
 
@@ -196,7 +196,7 @@ SPEC 的设计文档不在页面页签里，要通过**文档弹窗**查看。�
 
 设置页的主要能力如下：按项目读写受管配置键 llm / agents.models / gates.approve_mode；查看与编辑 verify.yaml 验证契约；在「项目」页签维护中英双语项目简介，按界面语言自动切换显示，见[项目简介（中英双语）](#项目简介中英双语)；查看与调整 token 预算及消耗；管理提示词，即查看通用层 agents/ 提示词、编辑项目级附加提示词。「Hook」面板管理当前项目的全局 hooks，对所有 SPEC 生效，表单结构同 SPEC 详情页的 Hook 页签，并展示跨 SPEC 的最近执行记录。
 
-「质量」页签的内部 key 为 `quality`，位于「验证」之后，承载代码质量门与周期性审查、回归设置。页签顶部是 ocr 环境探测提示，其下为**两张卡片**，节标题「代码质量」与「回归测试」置于卡片外。第一张「代码质量」卡只有单个开关「收尾代码质量审查」，对应 `verify.impl_code_review`。开启后，框架在该实现 merge-back 成功、tester 派发的同一时点自动启动收尾代码审查**异步并行车道**：审查与验证车道并行在飞，不占 agent turn，实现者无需等待；tester 判定 verified 时在 testing 出口 join 裁决。环境未安装 ocr 时自动按 unavailable 降级跳过，该开关只出现在「质量」页签。开关「周期性代码审查」对应 `admin.code_review.enabled`，**并入同一张卡片**，项目页「代码审查」分面只保留结果展示与手动触发；开启后与每日自省同周期派发 code-review agent 审查产品代码质量，问题入台账供「代码审查」分面消费。开关下方是「台账准入」下拉，对应 `admin.code_review.ledger_admission`，默认「仅缺陷（defect）」表示台账只装有限缺陷集（major 档以上，或正确性 / 安全类的 minor）；「全部（all）」恢复全量入账的旧行为，作回滚通道；两档与修复节奏门限（severity 分级挂起）分工，互不联动，见[治理与保障](07-governance-safeguards.md)。第二张「回归测试」卡的开关「周期性全量回归」对应 `admin.regression.enabled`，开启后与每日自省同周期自动执行一次全量回归，前提是项目 `.fenix/verify.yaml` 配置了 `regression` 段；结果落到 `.fenix/regression/last-run.json` 供「测试回归」分面展示。回归在同一自然日防重，与 implementer 收尾的全量套件互斥，靠主机级锁实现；项目页「立即执行全量回归」的手动触发不受本开关约束。长耗时用例阈值来自 `verify.yaml` 的 `regression.long_test_threshold_seconds`，缺省 8 秒，属项目测试体系声明，在项目页「验证」面板的 `verify.yaml` 编辑入口中调整，本卡片不提供另一处写入路径。
+「质量」页签的内部 key 为 `quality`，位于「验证」之后，承载代码质量门与周期性审查、回归设置。页签顶部是 ocr 环境探测提示，其下为**两张卡片**，节标题「代码质量」与「回归测试」置于卡片外。第一张「代码质量」卡只有单个开关「收尾代码质量审查」，对应 `verify.impl_code_review`。开启后，框架在该实现 merge-back 成功、tester 派发的同一时点自动启动收尾代码审查**异步并行车道**：审查与验证车道并行在飞，不占 agent turn，实现者无需等待；tester 判定 verified 时在 testing 出口 join 裁决。环境未安装 ocr 时自动按 unavailable 降级跳过，该开关只出现在「质量」页签。开关「周期性代码审查」对应 `admin.code_review.enabled`，**并入同一张卡片**，项目页「代码审查」分面只保留结果展示与手动触发；开启后与每日自省同周期派发 code-review agent 审查产品代码质量，问题入台账供「代码审查」分面消费。开关下方是「台账准入」下拉，对应 `admin.code_review.ledger_admission`，默认「仅缺陷（defect）」表示台账只装有限缺陷集（major 档以上，或正确性 / 安全类的 minor）；「全部（all）」恢复全量入账的旧行为，作回滚通道；两档与修复节奏门限（severity 分级挂起）分工，互不联动，见[治理与保障](07-governance-safeguards.md)。台账准入下方（审查范围选择之后）是「全仓兜底周期（天）」数字框，对应 `admin.code_review.full_every_days`，缺省 7：审查范围为当期审查（window）时，周期审查距上次全仓审查达到该天数（或从未全仓过，部署后首夜一次性全仓）自动改跑全仓审查，清掉台账积压条目并挖出改动文件的更多问题；水位只在全仓覆盖完整收尾时推进，覆盖不完整时下个周期继续兜底。`0` 表示关闭兜底，周期审查只信项目页手动全仓库审查；审查范围为全库审查（full）时数字框禁用并注明不适用。第二张「回归测试」卡的开关「周期性全量回归」对应 `admin.regression.enabled`，开启后与每日自省同周期自动执行一次全量回归，前提是项目 `.fenix/verify.yaml` 配置了 `regression` 段；结果落到 `.fenix/regression/last-run.json` 供「测试回归」分面展示。回归在同一自然日防重，与 implementer 收尾的全量套件互斥，靠主机级锁实现；项目页「立即执行全量回归」的手动触发不受本开关约束。长耗时用例阈值来自 `verify.yaml` 的 `regression.long_test_threshold_seconds`，缺省 8 秒，属项目测试体系声明，在项目页「验证」面板的 `verify.yaml` 编辑入口中调整，本卡片不提供另一处写入路径。
 
 开关下方另有运行参数设置，键为 `verify.impl_code_review_timeout_sec` / `verify.impl_code_review_concurrency` / `verify.impl_code_review_effort`，缺省分别为 600 / 4 / `low`：
 

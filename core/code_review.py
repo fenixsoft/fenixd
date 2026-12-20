@@ -2713,7 +2713,8 @@ def read_code_review_state(project_root) -> dict:
     return _read_json_file(_code_review_state_path(project_root))
 
 
-def save_code_review_state(project_root, date_str: str) -> None:
+def save_code_review_state(project_root, date_str: Optional[str],
+                           last_full_at: Optional[str] = None) -> None:
     """写入 ``.fenix/code_review_state.json``（同日防重 + 窗口水位）。
 
     与自省状态文件解耦（MUST NOT 复用 self_review_state.json 的
@@ -2724,24 +2725,71 @@ def save_code_review_state(project_root, date_str: str) -> None:
     读侧 ``_iso_to_aware_dt`` 直读）——审查窗口水位归审查车道自身，
     ``compute_window`` 优先读它（解耦触发时点后防「自省先跑覆写窗口」的
     覆盖缺口）；兼容保留 ``last_run_date`` 自然日防重字段。
+
+    add-review-full-cadence 1.2：可选参 ``last_full_at``（ISO 串）写入
+    ``last_full_run_at`` 全仓兜底水位——只在全仓档 run 覆盖完整收尾时由
+    run_code_review 收尾段传入。写法改 read-modify-write 合并：本次未提供
+    的水位键保留既有值不复位（防重写入 MUST NOT 抹掉全仓兜底水位、写水位
+    MUST NOT 复位既有 last_run_date/last_run_at，spec 同文件同原子写口径）。
+    ``date_str`` 与 ``last_full_at`` 至少传其一；两者均 None 时无事可写
+    直接返回（防御分支）。
     """
+    if date_str is None and last_full_at is None:
+        return
     path = _code_review_state_path(project_root)
     now = now_local()
+    # 合并写：既有水位保留（缺失/损坏按空 dict 起底，_read_json_file 容错）
+    merged = dict(read_code_review_state(project_root))
+    if date_str is not None:
+        merged["last_run_date"] = date_str
+        merged["last_run_at"] = now.isoformat()  # add-code-review-run-at 3.1 水位
+    if last_full_at is not None:
+        merged["last_full_run_at"] = last_full_at  # add-review-full-cadence 1.2 水位
+    merged["updated_at"] = now.isoformat()  # SPEC-B 批④收拢
     try:
         _atomic_write(
             path,
             json.dumps(
-                {
-                    "last_run_date": date_str,
-                    "last_run_at": now.isoformat(),  # add-code-review-run-at 3.1 水位
-                    "updated_at": now.isoformat(),  # SPEC-B 批④收拢
-                },
+                merged,
                 ensure_ascii=False,
                 indent=2,
             ),
         )
     except OSError as e:
         _logger.warning("code_review: code_review_state.json 写入失败: %s", e)
+
+
+def full_cadence_due(state: dict, every_days: int,
+                     now: Optional[datetime] = None) -> "Tuple[bool, Optional[int]]":
+    """全仓兜底周期到期判定纯函数（add-review-full-cadence 1.2）。
+
+    按「本地日历日差而非 168 小时」口径（design D3：run_at=00:00 时「7 天后」
+    落在同一时点，避免小时级漂移让周期在 6/7 天之间抖动）判 ``last_full_
+    run_at`` 水位是否到期。
+
+    返回 ``(due, days_since_full)``：
+    - ``every_days <= 0``：0 = 关闭兜底，恒不到期 ``(False, None)``；
+    - 水位缺失/为空/解析失败：视为到期（design D4 首夜一次性全仓），返回
+      ``(True, None)``——days 无法给出，消费侧日志记 ``days_since_full=none``；
+    - 其余：``days = now.date() − last_full_run_at.date()``（两侧统一转本地
+      时区取日历日；``now`` 缺省 ``now_local()``，aware/naive 均容——naive
+      按本地时区解读）。``days >= every_days`` 为到期；时钟回拨类负差值
+      如实返回负数并判不到期。
+
+    ``state`` 为 ``read_code_review_state`` 结果（dict，缺失键即缺失水位）。
+    """
+    if every_days is None or every_days <= 0:
+        return (False, None)
+    raw = state.get("last_full_run_at")
+    last = _iso_to_aware_dt(raw) if isinstance(raw, str) and raw.strip() else None
+    if last is None:
+        return (True, None)
+    if now is None:
+        now = now_local()
+    days = (now.astimezone().date() - last.astimezone().date()).days
+    if days >= every_days:
+        return (True, days)
+    return (False, days)
 
 
 # ── pending-writeoff 锚（evo-add-review-night-defer-snapshot-writeoff 3.1）──

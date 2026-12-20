@@ -16,7 +16,7 @@ code_review_executor=None 同步执行）；全部文件落 tempfile 临时目�
 import shutil
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -87,10 +87,18 @@ class _MonitorHarness:
             code_review_executor=None,
         )
         # 函数内 import 取模块属性 → patch 源模块即生效
+        # add-review-full-cadence：read_code_review_state 固定返回「昨天」
+        # 的全仓兜底水位——首夜口径下水位缺失视为到期改跑全仓档，本套件
+        # 锁定的是 scope 两档分流（与兜底周期正交），固定未到期水位保持
+        # window 档派发断言原意（动态取 now 防测试随真实时钟漂移失效）。
+        from core.timelib import now_local as _cr_now_local
+
+        _fresh_full_at = (_cr_now_local() - timedelta(days=1)).isoformat()
         self._patches = [
             mock.patch("core.code_review.compute_window", return_value=(self.window_start, "self_review")),
             mock.patch("core.code_review.collect_manifest", return_value=["src/a.py", "src/b.py"]),
-            mock.patch("core.code_review.read_code_review_state", return_value={}),
+            mock.patch("core.code_review.read_code_review_state",
+                       return_value={"last_full_run_at": _fresh_full_at}),
             mock.patch("core.code_review.save_code_review_state"),
         ]
         self.mocks = [p.start() for p in self._patches]
@@ -191,6 +199,9 @@ class TestDashboardWriteChainScope(unittest.TestCase):
                 "run_at": "02:00",
                 # narrow-review-fix-loop：台账准入两档，缺省回显 defect
                 "ledger_admission": "defect",
+                # add-review-full-cadence：全仓兜底周期缺省 7（缺省回显段经
+                # 读取器取整段缺省，键集随读取器扩展）
+                "full_every_days": 7,
             },
         )
 

@@ -3183,12 +3183,61 @@ class AdminMonitor:
         的 now）：window 档窗口收集（window_start 同源自省）；full 档全仓
         收集（window_start=None，对齐 manual_full 形态；不消费自省窗口，
         但自省本身不受影响——两者只是共享触发时点）。
+
+        全仓兜底周期到期分流（add-review-full-cadence 2.1）：scope=window
+        且 full_every_days 非 0 时按 last_full_run_at 水位判到期（缺失或
+        本地日历日差 ≥ N 天）；到期则本次按全仓档收集（等价临时 scope=full，
+        仅本次生效不改配置——下游 review_kind=scheduled + window_start=None
+        自然获得核销资格、覆盖缺口降格与早退接管，零新分支），日志标注
+        ``full_cadence_due=true, days_since_full=<n>``（水位缺失的首夜态记
+        ``days_since_full=none``）；未到期 window 档行为逐字节不变；
+        scope=full 不判定。判定落在本共享收集函数内：每日检查点、锚续审
+        扫描与早退即时接管三条路径共享调用，接管路径继承同一到期口径
+        （到期时接管清单按全仓收集剃余，宁多勿漏）。
         """
-        from core.code_review import collect_manifest, compute_window
+        from core.code_review import (
+            collect_manifest,
+            compute_window,
+            full_cadence_due,
+            read_code_review_state,
+        )
 
         review_scope = cr_cfg.get("scope") if cr_cfg.get("scope") == "full" else "window"
         window_start, window_kind = compute_window(self.project_root)
-        if review_scope == "full":
+        # 到期判定（window 档才做；scope=full 本就全仓）。判定异常按未到期
+        # 处理并告警留痕——保守不改变既有调度行为，巡检路径 MUST NOT 因
+        # 水位脏值中断（对齐本文件配置脏值容错口径）。
+        full_due = False
+        days_since_full = None
+        if review_scope == "window":
+            full_every_days = cr_cfg.get("full_every_days", 7)
+            if full_every_days:
+                try:
+                    full_due, days_since_full = full_cadence_due(
+                        read_code_review_state(self.project_root),
+                        full_every_days,
+                    )
+                except Exception as e:  # noqa: BLE001 — 判定异常按未到期，兜底留痕
+                    self.logger.warning(
+                        "admin_monitor",
+                        f"code-review: 全仓兜底周期判定异常，本次按未到期处理"
+                        f"（full_every_days={full_every_days}）: {e}",
+                    )
+        if review_scope == "full" or full_due:
+            if full_due:
+                _days_note = (
+                    str(days_since_full)
+                    if days_since_full is not None
+                    else "none"
+                )
+                self.logger.info(
+                    "admin_monitor",
+                    f"code-review: 全仓兜底周期到期，本次周期审查改跑全仓档"
+                    f"（full_cadence_due=true, days_since_full={_days_note}, "
+                    f"every_days={full_every_days}）",
+                )
+                review_scope = "full"
+                window_start = None
             manifest = collect_manifest(self.project_root, scope="full", window_start=None)
         else:
             manifest = collect_manifest(self.project_root, scope="window", window_start=window_start)

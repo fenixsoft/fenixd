@@ -520,6 +520,15 @@ admin:
   #   # 缺省回退 admin.self_review.run_at（未配置时行为与历史逐位一致），
   #   # 非法值（格式/越界时分/非字符串）同样回退，巡检不因脏配置中断。
   #   # run_at: "03:30"
+  #   # 全仓兜底周期（add-review-full-cadence，天，缺省 7）：scope=window 时
+  #   # 周期审查按 .fenix/code_review_state.json 的 last_full_run_at 水位判定
+  #   # 到期——水位缺失（部署后首夜一次性全仓）或距今 ≥ N 个本地自然日，则
+  #   # 本次 scheduled 审查改跑全仓档（享有快照核销、覆盖缺口降格与早退接管
+  #   # 等全仓档既有行为）；水位只在全仓档覆盖完整收尾时推进。0 = 关闭兜底
+  #   # （周期审查永不改跑全仓，只信项目页手动全库审查）。非法值（负数/非
+  #   # 数值/非数字串）回退缺省 7 并告警。仅 scope=window 时生效；scope=full
+  #   # 本就全仓，本键无意义。
+  #   full_every_days: 7
 
   # ---- 审查 run stall 看门狗（decouple-codefix-review-lanes 3.1）----
   # 周期审查 run 无产出超阈值（分钟，正整数，缺省 30）时自动取消该 run 并走

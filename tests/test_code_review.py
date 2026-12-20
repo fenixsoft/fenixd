@@ -763,6 +763,8 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 "run_at": "02:00",
                 # narrow-review-fix-loop：台账准入缺省 defect
                 "ledger_admission": "defect",
+                # add-review-full-cadence：全仓兜底周期缺省 7
+                "full_every_days": 7,
             },
         )
 
@@ -802,6 +804,8 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 "run_at": "02:00",
                 # narrow-review-fix-loop：键缺失回退缺省 defect
                 "ledger_admission": "defect",
+                # add-review-full-cadence：键缺失回退缺省 7
+                "full_every_days": 7,
             },
         )
 
@@ -959,6 +963,8 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 "run_at": "02:00",
                 # narrow-review-fix-loop：台账准入两档，缺省回显 defect
                 "ledger_admission": "defect",
+                # add-review-full-cadence：全仓兜底周期缺省回显 7
+                "full_every_days": 7,
             },
         )
         # 与 self_review 同形态：code_review 不在受管 admin 键集内
@@ -1002,6 +1008,8 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 "run_at": "02:00",
                 # narrow-review-fix-loop：台账准入两档，缺省回显 defect
                 "ledger_admission": "defect",
+                # add-review-full-cadence：全仓兜底周期缺省回显 7
+                "full_every_days": 7,
             },
         )
         self.assertEqual(echoed["sources"].get("admin.code_review"), "user")

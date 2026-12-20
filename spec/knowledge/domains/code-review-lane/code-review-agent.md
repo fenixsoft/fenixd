@@ -23,7 +23,7 @@
 - 顺延判定挂点在守卫链尾部、单飞置位之后、manifest 收集与同日防重写入之前：判定 MUST 先于一切副作用（收集走 git 子进程、防重写入会使顺延当日永不跑）。配置读取/解析/取样异常一律按不顺延处理（fail-open，观测失败 MUST NOT 阻断派发主路径）。
 - 顺延的窗配置与解析复用 code-fix 车道单源（同键 `admin.code_review_fix.night_quiet_window` 同缺省同解析器），不设第二份窗配置；多窗相交取最晚窗末为「下一可派发时刻」（仅日志文案，实际派发交由巡检自然到达）。与 provider 瞬断冻结不复用（冻结态另有全局冻结闸，本判定只管窗相交）。429 限流重派路径复用同一顺延判定单源，命中顺延时按下一可派发时刻重排重派 Timer，重派不落窗。
 - 审查范围经 `admin.code_review.scope` 配置，取值 `window`（缺省）| `full`；非法值（含缺失/类型错误）回退 `window`，不报错中断巡检。两档共用同一套调度守卫（生效 `run_at` 阈值、同一自然日不重复触发、单飞、开关零动作），`review_kind` 均保持 `scheduled`。两档的出题面收集共用 vendored 第三方目录排除（vendored 路径不入 manifest，见 [vendored-review-scope](vendored-review-scope.md)）。
-  - scope=`window`：审查对象为 `window_start` 之后合并/产出到主树的 SPEC 所变更的文件集合。
+  - scope=`window`：审查对象为 `window_start` 之后合并/产出到主树的 SPEC 所变更的文件集合；window 档按 `full_every_days` 周期到期改跑全仓（`last_full_run_at` 水位判定，见 [review-full-cadence](review-full-cadence.md)）。
   - scope=`full`：审查对象为全仓受控源码文件（`collect_manifest(scope="full")`），经 `max_files` 上限截断；`window_start` 以 None 参与 run，manifest 审计字段如实记录 `full`。
 - `admin.code_review.enabled` 为 false 时全链路零动作（不派发、不写任何产物），任意 scope 与 `run_at` 取值下均成立。
 - 派发逻辑位于框架调度层（daemon/admin_monitor）；`core/self_review.py` 硬约束不派发 agent。
