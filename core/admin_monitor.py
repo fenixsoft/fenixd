@@ -3004,19 +3004,20 @@ class AdminMonitor:
                 return {"triggered": True, "ok": True, "reason": "no_files", "date": local_today_str()}
 
             # ── writeoff-pending 锚驱动剃余续审（evo-review-night-window-
-            # resume-hardening 2.1/2.2）───────────────────────────────────
+            # resume-hardening 2.1/2.2；add-review-early-exit-takeover 2.1
+            # 抽为 _consume_writeoff_anchor 共享入口）─────────────────────
             # 锚（error 收场抢救落账写下，见 core.code_review.write_pending_
             # writeoff）存在时，周期审查复用 429 限流重派已有的 remaining_
             # manifest 剃余组装路径，只在「全量清单 − 抢救已落账覆盖文件」的
-            # 剩余清单上审查——MUST NOT 整轮全量重烧（10-15/10-17 两轮断窗
-            # 死亡各烧 83/136 美元后，下一轮若再全量重烧等于三倍损失）。链路
-            # 标注复用 run_code_review 既有 redispatch_of 形参传死 run id：
-            # 收尾守卫（maintenance_runs._writeoff_coverage_guard 消费段）仅在
-            # redispatch_of 非空时按「原 run 及其链产物累计覆盖 ⊇ 原 manifest」
-            # 判定，覆盖完整解锁核销并清锚、部分覆盖维持抢救红线——MUST NOT
-            # 另起新形参（新形参会落入普通全仓分支以剩余清单为 origin_files
-            # 恒判解锁 → 部分覆盖白洗＋误清锚）。resume_of 仅作结构化日志观测
-            # 字段。无锚时行为不变（全量清单、无 redispatch_of）。
+            # 剩余清单上审查——MUST NOT 整轮全量重烧。链路标注复用既有
+            # redispatch_of 形参传死 run id（收尾守卫按链式累计覆盖判定）。
+            # 锚消费与续审派发整段经 _consume_writeoff_anchor 共享方法单源
+            # （早退即时接管同迭代复用同一链路），本方法以 preset 形态接入：
+            # enabled/run_at/同日防重/夜窗/单飞/清单收集已在本检查点完成，
+            # 共享方法从 429 归因拒绝起接手；分支文案、防重写入与返回 dict
+            # 经 preset 注入原样复刻（行为逐字节不变，含日志文案），异常沿
+            # 本检查点既有 except 兜底。无锚时行为不变（全量清单、无
+            # redispatch_of）。
             resume_of: str | None = None
             try:
                 from core.code_review import read_pending_writeoff as _read_anchor
@@ -3026,74 +3027,21 @@ class AdminMonitor:
                 _anchor = {}
             _anchor_run = str(_anchor.get("run_id") or "")
             if _anchor_run:
-                # 零产物止损升级标记复核（code-review 台账 96b18b22c66c，与
-                # 锚续审扫描同闸）：coverage_gap 锚除外（其续审轮次自带写入
-                # 侧 attempts 收口）。命中即本轮不派——同日防重照写（当日不
-                # 重试，对齐下方空剩余分支口径），锚保持原样由人工核查收场。
-                if (str(_anchor.get("reason") or "") != "coverage_gap"
-                        and getattr(
-                            self, "_code_review_redispatch_escalated", False)):
-                    with self._code_review_lock:
-                        self._code_review_in_flight = False
-                    save_code_review_state(self.project_root, local_today_str())
-                    self.logger.warning(
-                        "admin_monitor",
-                        f"code-review: 锚驱动续审跳过——零产物升级信号已发出，"
-                        f"续审通道不再自动重派（锚 run {_anchor_run}，按既有"
-                        f"失败路径收场；防重照写，当日不再自动派发）",
-                    )
-                    return {
-                        "triggered": True,
-                        "ok": True,
-                        "reason": "writeoff_resume_escalated",
-                        "date": local_today_str(),
-                    }
-                # 剃余骨架经共享方法单源（item 0f189197ba98）；失败回退全量
-                # 清单（宁锁勿白洗：redispatch_of 仍标注——收尾守卫按原
-                # manifest 判覆盖，对齐 429 车道剃余失败回退口径）。
-                manifest, _full_count = self._trim_manifest_for_writeoff_resume(
-                    _anchor_run, manifest)
-                resume_of = _anchor_run
-                if not manifest:
-                    # 剩余清单为空（当前清单已被抢救落账全覆盖）：无需再派
-                    # （对齐 429 车道「累计覆盖已完整无需重派」口径）。同日防重
-                    # 照写（当日不重试，对齐空 manifest 分支）；锚保持原样——
-                    # 核销解锁与清锚仍由收尾覆盖守卫按累计覆盖判定，本路径
-                    # 不派 run、不触碰核销红线（空跑派发既烧钱也无从解锁）。
-                    with self._code_review_lock:
-                        self._code_review_in_flight = False
-                    save_code_review_state(self.project_root, local_today_str())
-                    self.logger.info(
-                        "admin_monitor",
-                        f"code-review: 锚驱动续审剩余清单为空，本轮跳过派发"
-                        f"（reason=writeoff_resume, resume_of={_anchor_run}, "
-                        f"剩余 0/{_full_count} 文件；锚保持，核销解锁"
-                        f"由收尾覆盖守卫判定）",
-                    )
-                    return {
-                        "triggered": True,
-                        "ok": True,
-                        "reason": "writeoff_resume_no_remaining",
-                        "date": local_today_str(),
-                    }
-                # 锚上 attempts 配额（code-review 台账 96b18b22c66c，与锚续审
-                # 扫描同款）：达限清锚并升级告警、本轮不派。防重不写——锚已
-                # 清，本检查点下一次评估即普通全仓常规周期（「下一个常规审查
-                # 周期兜底」口径）。
-                if not self._claim_writeoff_resume_dispatch(_anchor_run):
-                    with self._code_review_lock:
-                        self._code_review_in_flight = False
-                    return {
-                        "triggered": True,
-                        "ok": False,
-                        "reason": "writeoff_resume_attempts_exhausted",
-                        "date": local_today_str(),
-                    }
-                # 结构化续审日志（evo-review-night-window-resume-hardening
-                # 2.2 / spec「续审路径可观测」）——骨架经共享方法单源
-                # （item 0f189197ba98）。
-                self._log_writeoff_resume_dispatch(
-                    _anchor_run, manifest, _full_count)
+                return self._consume_writeoff_anchor(preset={
+                    "anchor_run": _anchor_run,
+                    "anchor": _anchor,
+                    "cr_cfg": cr_cfg,
+                    "manifest": manifest,
+                    "review_scope": review_scope,
+                    "window_start": window_start,
+                    "labels": {
+                        "complete_label": "code-review 周期审查完成",
+                        "error_label": "code-review 周期审查异常",
+                        "storm_scope_note": "run 收尾不受影响",
+                        "submit_fail_label":
+                            "code-review 周期审查后台投递失败，回退同步执行",
+                    },
+                })
 
             # 上限截断
             max_files = cr_cfg.get("max_files", 500)
@@ -3271,7 +3219,8 @@ class AdminMonitor:
             return full_manifest, full_count
 
     def _log_writeoff_resume_dispatch(
-        self, anchor_run: str, manifest: list, full_count: int
+        self, anchor_run: str, manifest: list, full_count: int,
+        takeover_note: str = "",
     ) -> None:
         """结构化续审派发日志（两检查点共享，item 0f189197ba98）。
 
@@ -3279,6 +3228,10 @@ class AdminMonitor:
         夜间死亡复盘按 reason=writeoff_resume 检索对账（evo-review-night-
         window-resume-hardening 2.2 / spec「续审路径可观测」）；分片计数
         失败记 -1 不影响派发。
+
+        ``takeover_note``（add-review-early-exit-takeover 2.2）：早退即时
+        接管派发的追加标注（``, takeover=early_exit, takeover_latency_s=<n>``）；
+        缺省空串不追加，既有两检查点调用文案逐字节不变。
         """
         from core.code_review import shard_paths
 
@@ -3290,13 +3243,360 @@ class AdminMonitor:
             "admin_monitor",
             f"code-review: 锚驱动剃余续审派发（reason=writeoff_resume, "
             f"resume_of={anchor_run}, 剩余 {len(manifest)}/"
-            f"{full_count} 文件, 死 run 已落分片 {_shards}）",
+            f"{full_count} 文件, 死 run 已落分片 {_shards}）"
+            + takeover_note,
         )
+
+    def _consume_writeoff_anchor(
+        self,
+        reason_hint: "str | None" = None,
+        *,
+        preset: "dict | None" = None,
+        takeover_t0: "float | None" = None,
+    ) -> dict:
+        """writeoff 锚消费与续审派发（每日检查点锚路径 × 早退即时接管共用）。
+
+        add-review-early-exit-takeover 2.1：把 ``_run_code_review_checkpoint``
+        顶部的锚消费与续审派发段抽为本方法——剃余 manifest（
+        ``_trim_manifest_for_writeoff_resume``）、锚上 attempts 上限（
+        ``_claim_writeoff_resume_dispatch`` 认领）、单飞闸、夜窗顺延、429
+        归因拒绝（``_code_review_redispatch_escalated`` 复核）、结构化派发
+        日志（``_log_writeoff_resume_dispatch``）与 worker 投递在同一入口，
+        早退即时接管（worker 在 ``run_code_review`` 返回 ``early_exit=True``
+        后同迭代调用）复用同一链路，不再等下一个巡检 tick。
+
+        两种调用形态（``preset`` 二选一，缺省 standalone）：
+
+        - **preset（每日检查点接入形态）**：调用方已完成 enabled/run_at/
+          同日防重/夜窗/单飞/清单收集与空清单分支，本方法从 429 归因拒绝
+          接手（剃余 → 空剩余 → 认领 → 日志 → 截断 → 防重 → 投递），分支
+          文案、防重写入与返回 dict 沿调用方注入原样复刻（行为逐字节不变，
+          含日志文案）；异常沿调用方既有 except 兜底（本形态不自带兜底）。
+        - **standalone（早退即时接管形态，``takeover_t0`` 非 None）**：完整
+          守卫链自带——enabled → 锚读取（fail-open）→ 429 归因拒绝 → 夜窗
+          顺延 → 单飞闸 → 清单收集 → 剃余 → 空剩余 → 认领 → 日志 → 截断 →
+          防重 → 投递；守卫任一拒绝即不派发且锚保持在册（MUST NOT 丢锚、
+          MUST NOT 重复派发，认领语义与 tick 通道同一入口），留痕「即时接管
+          被拒（原因），回退巡检通道」。接管时延（主 run 收尾时刻
+          ``takeover_t0`` → 派发日志时刻）在派发日志标注
+          ``takeover=early_exit`` 与 ``takeover_latency_s``。
+
+        ``reason_hint``：接管来源标注（缺省 None；早退接管传 "early_exit"），
+        透传进返回 dict 的 ``takeover`` 键供测试断言。返回 dict 供调用方断言；
+        接管调用方只判 ``reason == "writeoff_resume_dispatched"``。
+        """
+        from core.config import ConfigLoader
+        from core.self_review import local_today_str
+
+        from core.code_review import save_code_review_state
+
+        checkpoint_mode = preset is not None
+        takeover_mode = (not checkpoint_mode) and takeover_t0 is not None
+        if checkpoint_mode:
+            anchor_run = str((preset or {}).get("anchor_run") or "")
+            anchor = dict((preset or {}).get("anchor") or {})
+            cr_cfg = dict((preset or {}).get("cr_cfg") or {})
+            manifest = list((preset or {}).get("manifest") or [])
+            review_scope = str((preset or {}).get("review_scope") or "full")
+            window_start = (preset or {}).get("window_start")
+            labels = dict((preset or {}).get("labels") or {})
+        else:
+            # enabled 闸（standalone 自带）：admin.code_review.enabled=false
+            # 全链路零动作。
+            cr_cfg = ConfigLoader.get_code_review_config(self.config)
+            if not cr_cfg.get("enabled"):
+                return {"triggered": False, "reason": "disabled"}
+            # 锚在册与否是本入口的唯一触发条件（读取失败按无锚处理，
+            # fail-open 与每日锚路径同口径）；锚不在册（缺口未超既有降格
+            # 阈值未落锚）时锚消费空转、不派发，不另写锚。
+            try:
+                from core.code_review import read_pending_writeoff
+
+                _anchor = read_pending_writeoff(self.project_root) or {}
+            except Exception:  # noqa: BLE001 — 锚读取失败按无锚处理
+                _anchor = {}
+            anchor_run = str(_anchor.get("run_id") or "")
+            if not anchor_run:
+                return {"triggered": False, "reason": "no_anchor"}
+            anchor = dict(_anchor)
+            review_scope, window_start = None, None
+
+        # ── 429 归因拒绝（零产物止损升级标记复核，code-review 台账
+        # 96b18b22c66c，与锚续审扫描同闸）：coverage_gap 锚除外（其续审
+        # 轮次自带写入侧 attempts 收口，达限清锚升级；拦下会让该锚悬置且
+        # 其收敛升级永不触发）。 ──
+        escalated = bool(
+            getattr(self, "_code_review_redispatch_escalated", False)
+            and str(anchor.get("reason") or "") != "coverage_gap"
+        )
+        if escalated:
+            if checkpoint_mode:
+                with self._code_review_lock:
+                    self._code_review_in_flight = False
+                save_code_review_state(self.project_root, local_today_str())
+                self.logger.warning(
+                    "admin_monitor",
+                    f"code-review: 锚驱动续审跳过——零产物升级信号已发出，"
+                    f"续审通道不再自动重派（锚 run {anchor_run}，按既有"
+                    f"失败路径收场；防重照写，当日不再自动派发）",
+                )
+                return {
+                    "triggered": True,
+                    "ok": True,
+                    "reason": "writeoff_resume_escalated",
+                    "date": local_today_str(),
+                }
+            self.logger.warning(
+                "admin_monitor",
+                f"code-review: 即时接管被拒（零产物升级信号已发出，续审通道"
+                f"不再自动重派，锚 run {anchor_run}），回退巡检通道",
+            )
+            return {
+                "triggered": False,
+                "reason": "writeoff_resume_escalated",
+                "resume_of": anchor_run,
+                "takeover": reason_hint,
+            }
+        if not checkpoint_mode:
+            # 夜窗顺延（保留闸）：与每日检查点同一判定单源，命中即不派，
+            # 锚保持在册留待窗末后巡检 tick 通道自然触发。
+            defer_note = self._code_review_night_window_defer_note()
+            if defer_note is not None:
+                self.logger.info("admin_monitor", defer_note)
+                self.logger.info(
+                    "admin_monitor",
+                    "code-review: 即时接管被拒（夜间静默窗顺延），"
+                    "回退巡检通道",
+                )
+                return {
+                    "triggered": False,
+                    "reason": "night_quiet_window_deferred",
+                    "resume_of": anchor_run,
+                    "takeover": reason_hint,
+                }
+            # 单飞闸（保留闸）：判定+置位锁内原子完成；主 run 刚收尾时本
+            # 标志已由 worker finally 复位，此处防与 tick/下一轮检查点并发。
+            with self._code_review_lock:
+                if self._code_review_in_flight:
+                    self.logger.info(
+                        "admin_monitor",
+                        "code-review: 即时接管被拒（已有审查 run 在飞），"
+                        "回退巡检通道",
+                    )
+                    return {
+                        "triggered": False,
+                        "reason": "already_running",
+                        "resume_of": anchor_run,
+                        "takeover": reason_hint,
+                    }
+                if self.agent_runner is not None:
+                    running = dict(
+                        getattr(self.agent_runner, "_running_agents", None)
+                        or {})
+                    if any(str(rid).startswith("code-review-")
+                           for rid in running):
+                        self.logger.info(
+                            "admin_monitor",
+                            "code-review: 即时接管被拒（外部审查 run 在飞），"
+                            "回退巡检通道",
+                        )
+                        return {
+                            "triggered": False,
+                            "reason": "already_running_agent",
+                            "resume_of": anchor_run,
+                            "takeover": reason_hint,
+                        }
+                self._code_review_in_flight = True
+
+        try:
+            if not checkpoint_mode:
+                # 清单收集骨架与每日检查点单源（item 0f189197ba98）；剃余以
+                # 「本轮收集清单 − 锚链累计覆盖」为准，后续新增文件由每日
+                # 检查点常规覆盖，不并入接管清单。
+                review_scope, window_start, _window_kind, manifest = (
+                    self._collect_code_review_checkpoint_manifest(cr_cfg))
+                if not manifest:
+                    with self._code_review_lock:
+                        self._code_review_in_flight = False
+                    self.logger.info(
+                        "admin_monitor",
+                        f"code-review: 即时接管被拒（收集清单为空，"
+                        f"scope={review_scope}），回退巡检通道",
+                    )
+                    return {
+                        "triggered": False,
+                        "reason": "no_files",
+                        "resume_of": anchor_run,
+                        "takeover": reason_hint,
+                    }
+            # 剃余骨架经共享方法单源（item 0f189197ba98）；失败回退全量
+            # 清单（宁锁勿白洗口径，与两检查点一致）。
+            manifest, full_count = self._trim_manifest_for_writeoff_resume(
+                anchor_run, manifest)
+            resume_of = anchor_run
+            if not manifest:
+                # 剩余清单为空（锚链已全覆盖）：无需再派。锚保持原样；
+                # checkpoint 形态防重照写（当日不重试），standalone 形态
+                # 不写防重（未派发不占用「当日已完成一轮」语义）。
+                with self._code_review_lock:
+                    self._code_review_in_flight = False
+                if checkpoint_mode:
+                    save_code_review_state(self.project_root, local_today_str())
+                    self.logger.info(
+                        "admin_monitor",
+                        f"code-review: 锚驱动续审剩余清单为空，本轮跳过派发"
+                        f"（reason=writeoff_resume, resume_of={anchor_run}, "
+                        f"剩余 0/{full_count} 文件；锚保持，核销解锁"
+                        f"由收尾覆盖守卫判定）",
+                    )
+                    return {
+                        "triggered": True,
+                        "ok": True,
+                        "reason": "writeoff_resume_no_remaining",
+                        "date": local_today_str(),
+                    }
+                memo = getattr(self, "_writeoff_resume_quiet_runids", None)
+                if memo is None:
+                    memo = self._writeoff_resume_quiet_runids = set()
+                if len(memo) > DAEMON_ERROR_FP_MEMORY_LIMIT:
+                    memo.clear()
+                if anchor_run not in memo:
+                    memo.add(anchor_run)
+                    self.logger.info(
+                        "admin_monitor",
+                        f"code-review: 即时接管剩余清单为空，本轮跳过派发"
+                        f"（reason=writeoff_resume, resume_of={anchor_run}, "
+                        f"剩余 0/{full_count} 文件；锚保持，核销解锁"
+                        f"由收尾覆盖守卫判定）",
+                    )
+                return {
+                    "triggered": False,
+                    "reason": "writeoff_resume_no_remaining",
+                    "resume_of": anchor_run,
+                    "takeover": reason_hint,
+                }
+            # 锚上 attempts 配额（与锚续审扫描同款消费侧计数）：达限清锚
+            # 升级、本轮不派，认领语义与 tick 通道同一入口。
+            if not self._claim_writeoff_resume_dispatch(anchor_run):
+                with self._code_review_lock:
+                    self._code_review_in_flight = False
+                if checkpoint_mode:
+                    return {
+                        "triggered": True,
+                        "ok": False,
+                        "reason": "writeoff_resume_attempts_exhausted",
+                        "date": local_today_str(),
+                    }
+                self.logger.info(
+                    "admin_monitor",
+                    f"code-review: 即时接管被拒（锚续审 attempts 达上限，"
+                    f"锚 run {anchor_run}），回退巡检通道",
+                )
+                return {
+                    "triggered": False,
+                    "reason": "writeoff_resume_attempts_exhausted",
+                    "resume_of": anchor_run,
+                    "takeover": reason_hint,
+                }
+            # 结构化续审日志（检索对账键 reason=writeoff_resume 与两检查点
+            # 一致）；接管形态追加 takeover 标注与接管时延（秒，墙钟差取
+            # 整下限）。
+            takeover_note = ""
+            if takeover_mode:
+                _latency = max(0, int(time.time() - float(takeover_t0)))
+                takeover_note = (
+                    f", takeover={reason_hint or 'early_exit'}, "
+                    f"takeover_latency_s={_latency}"
+                )
+            self._log_writeoff_resume_dispatch(
+                anchor_run, manifest, full_count, takeover_note=takeover_note)
+
+            # 上限截断（与每日检查点同配置键）
+            max_files = cr_cfg.get("max_files", 500)
+            if max_files > 0 and len(manifest) > max_files:
+                manifest = manifest[:max_files]
+
+            # 防重状态写入（投递前即写，两形态同口径：checkpoint 路径本就
+            # 投递前写；接管轮即当日一轮，接管当日调度节拍）。
+            save_code_review_state(self.project_root, local_today_str())
+
+            dispatched, dispatch_exc = self._dispatch_code_review_checkpoint_worker(
+                manifest=manifest,
+                window_start=window_start,
+                review_scope=review_scope,
+                resume_of=anchor_run,
+                takeover_on_early_exit=False,
+                takeover_plan_path=None,
+                resume_run_id=None,
+                complete_label=labels.get(
+                    "complete_label", "code-review 锚续审完成"),
+                error_label=labels.get("error_label", "code-review 锚续审异常"),
+                storm_scope_note=labels.get(
+                    "storm_scope_note", "锚续审收尾不受影响"),
+                submit_fail_label=labels.get(
+                    "submit_fail_label",
+                    "code-review 锚续审后台投递失败，回退同步执行"),
+            )
+            if dispatched:
+                if checkpoint_mode:
+                    return {
+                        "triggered": True,
+                        "ok": True,
+                        "reason": "scheduled",
+                        "date": local_today_str(),
+                    }
+                return {
+                    "triggered": True,
+                    "ok": True,
+                    "reason": "writeoff_resume_dispatched",
+                    "resume_of": anchor_run,
+                    "remaining": len(manifest),
+                    "takeover": reason_hint,
+                    "date": local_today_str(),
+                }
+            if checkpoint_mode:
+                return {
+                    "triggered": True,
+                    "ok": False,
+                    "reason": f"exception: {dispatch_exc}",
+                    "date": local_today_str(),
+                }
+            return {
+                "triggered": True,
+                "ok": False,
+                "reason": f"exception: {dispatch_exc}",
+                "resume_of": anchor_run,
+                "takeover": reason_hint,
+                "date": local_today_str(),
+            }
+        except Exception as e:
+            if checkpoint_mode:
+                # 每日检查点接入形态：异常沿调用方既有 except 兜底（复位
+                # 单飞 + 日志 + 返回口径与改动前逐字节一致），本方法不自带
+                # 兜底（re-raise）。
+                raise
+            with self._code_review_lock:
+                self._code_review_in_flight = False
+            self.logger.error(
+                "admin_monitor",
+                f"code-review 早退即时接管异常（单飞标志已复位，回退巡检"
+                f"通道）: {e}",
+            )
+            return {
+                "triggered": True,
+                "ok": False,
+                "reason": f"exception: {e}",
+                "resume_of": anchor_run,
+                "takeover": reason_hint,
+            }
 
     def _dispatch_code_review_checkpoint_worker(
         self, *, manifest: list, window_start, review_scope: str,
         resume_of: str | None, complete_label: str, error_label: str,
         storm_scope_note: str, submit_fail_label: str,
+        takeover_on_early_exit: bool = True,
+        takeover_plan_path: "str | None" = None,
+        resume_run_id: "str | None" = None,
     ) -> "tuple[bool, Exception | None]":
         """周期检查点续审 worker 构造与投递（两检查点共享骨架，item
         0f189197ba98），返回（投递是否走通, 投递失败异常）。
