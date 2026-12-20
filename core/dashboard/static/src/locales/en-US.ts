@@ -1528,6 +1528,7 @@ export const enOverrides: Record<string, string> = {
   'components.alert.signal.code_review_empty_product': 'Code review empty product',
   'components.alert.signal.code_review_coverage_gap': 'Code review coverage gap',
   'components.alert.signal.code_review_coverage_gap_unresolved': 'Code review coverage gap unresolved',
+  'components.alert.signal.code_review_early_exit': 'Consecutive review early exits',
   'components.alert.signal.api_round_stall_escalated': 'API round stall escalated',
   'components.alert.signal.lane_stall_daily_budget': 'Lane stall daily budget exceeded',
   'components.alert.signal.transient_break_storm': 'Transient break storm',

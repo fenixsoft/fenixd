@@ -1,6 +1,6 @@
 # Governance and safeguards
 
-> Last updated: 2026-12-16 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-20 ｜ Applies to: ≥ v0.2.31
 
 This page walks through Fenix's safeguard mechanisms and scheduling governance rules. The safeguard section goes layer by layer through declaration lint, gates, and runtime guards, explaining what each one intercepts, what you see when it fires, and how to get out; the scheduling governance section gives the numeric values and configuration keys behind the budget, backoff, and circuit breaker rules.
 
@@ -263,6 +263,18 @@ The admission setting lives in the "Ledger admission" dropdown of the "Code qual
 Drops are counted: after each review round's ledger ingest, the added, merged-as-similar, and dropped counts appear in the "Last ingest" line of the "Code review" facet on the project page. In the normal state the drop count stays near zero; a persistently high count means the reviewer's reporting criteria have drifted and deserve a look. This divides labor cleanly with the fix-cadence gate (severity-based deferral) of "Auto-fix code issues": admission decides what enters the ledger, the gate decides which ledger entries get fixed the same day, and the two do not interact.
 
 For details see [Review ledger admission](spec/knowledge/domains/code-review-lane/review-ledger-admission.md).
+
+### Review stopping before all shards are dispatched: early-exit detection and immediate takeover
+
+A full-repository review lets the review agent split the work into batches and fan out subagents. Occasionally the agent stops working before every shard is dispatched: progress freezes halfway, the coverage numbers on the quality tab fall short, the run ends as `partial`, and a coverage-gap alert appears. The framework has a dedicated mechanical detection for this pattern plus minute-level remediation, so a manual full re-run is never needed.
+
+**How the framework detects it**: before dispatching batches, the review declares a batch plan; at wrap-up the framework reconciles the plan against actual product coverage, and a batch with zero result rows is recorded as a missing batch. When missing batches exist and the run itself finished cleanly (no rate-limit stop-loss, no error, no timeout, and not a drain shutdown), the framework marks the run as an early exit, meaning the review stopped before finishing its shards. The check reads only the framework's own reconciliation result and never parses the wording of the review's reply, so rate-limited, timed-out, and other environment-driven endings are not misclassified.
+
+**Immediate takeover in the same iteration**: once an early exit is detected, the framework does not wait for the next patrol tick (5 minutes by default); it dispatches a resume review within the same processing flow. The resume run covers only the remaining files and reuses the undispatched batch plan the main run already wrote, with no re-planning; the target is a resume dispatch within one minute of the main run finishing. All existing guards stay in force: the night quiet window, the single-flight check, the resume-attempt cap, and rate-limit attribution can each turn the takeover down, in which case it falls back to the regular patrol-tick channel and the pending list is never lost.
+
+**Consecutive early-exit notice**: when two full-repository reviews in a row end early, the operations page shows one informational alert, `code_review_early_exit` (once per day), telling you this failure mode keeps recurring and deserves a look at the review configuration (schedule headroom, concurrency cap) or model behavior; a normally completing run clears the counter. The notice is informational only, and the makeup review is always handled automatically by takeover and the patrol channel.
+
+For details see [Review early-exit takeover](spec/knowledge/domains/code-review-lane/review-early-exit-takeover.md) and [Coverage-gap demotion and resume arming](spec/knowledge/domains/code-review-lane/review-coverage-gap-enforcement.md).
 
 ### Fix write hygiene: three writing disciplines for auto-fix
 

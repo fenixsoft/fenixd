@@ -442,6 +442,83 @@ def remaining_manifest(manifest, covered: set) -> List[str]:
     return out
 
 
+def write_takeover_plan(
+    project_root, resume_run_id: str, origin_run_id: str, remaining_files: list
+) -> "Path | None":
+    """按主 run 计划缺批预写续审 run 的批次计划（早退接管，add-review-early-
+    exit-takeover 3.1）。
+
+    读 ``.fenix/code-review/plan-<origin_run_id>.json``，取「计划缺批」（聚合
+    产物对该批零结果行）各批的批号与 ``批文件 ∩ remaining_files``；剩余文件
+    中不属于任何缺批的（主产物遗漏、部分落盘批的残余等）追加为尾批
+    ``b<max+1>``（N 为计划中最大批号），原子写 ``plan-<resume_run_id>.json``。
+    编排者据此直接按计划派发，无需从零重新规划。
+
+    零结果行判据复用 ``covered_files``（聚合口径：分片 + 主产物，与收尾
+    ``_reconcile_review_batch_plan`` 对账同一读侧）；文件序保持剩余清单顺序。
+    origin 计划缺失 / 损坏 / 形态非法返回 None（续审沿既有自行规划口径，
+    调用方留痕「无计划可接管」不阻断派发）。
+    """
+    cr_dir = code_review_dir(project_root)
+    plan_path = cr_dir / f"plan-{origin_run_id}.json"
+    try:
+        raw = plan_path.read_text(encoding="utf-8")
+    except (FileNotFoundError, OSError, ValueError):
+        # FileNotFoundError=计划缺失；OSError/ValueError=读取失败
+        # （UnicodeDecodeError 属 ValueError 系，编码损坏同口径放弃预写）。
+        return None
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError, ValueError):
+        # 计划由审查 agent 写入、嵌套深度不可约束（对齐收尾对账的
+        # RecursionError 口径），损坏一律按「无计划可接管」放弃预写。
+        return None
+    if not isinstance(data, list):
+        return None
+    try:
+        origin_covered = covered_files(project_root, origin_run_id)
+    except Exception:  # noqa: BLE001 — 覆盖读不出时放弃预写（宁缺毋滥）
+        return None
+    remaining = [str(f) for f in (remaining_files or []) if str(f)]
+    remaining_set = set(remaining)
+    batches: List[dict] = []
+    used: set = set()
+    max_n = 0
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        batch = str(item.get("batch") or "").strip()
+        files_raw = item.get("files")
+        if not batch or not isinstance(files_raw, list):
+            continue
+        m = re.fullmatch(r"b(\d+)", batch)
+        if m:
+            max_n = max(max_n, int(m.group(1)))
+        files = {str(f) for f in files_raw if isinstance(f, str) and f}
+        if not files:
+            continue
+        # 已有结果行的批（含部分落盘批）不进接管计划；其残余文件由尾批兜底。
+        if files & origin_covered:
+            continue
+        inter = [f for f in remaining if f in files]
+        if not inter:
+            # 缺批文件已全部被链上其他 run 覆盖：不进接管计划。
+            continue
+        batches.append({"batch": batch, "files": inter})
+        used |= set(inter)
+    # 剩余文件中不属于任何缺批的追加尾批（保证全覆盖不依赖编排者补规划）。
+    tail = [f for f in remaining if f not in used]
+    if tail:
+        batches.append({"batch": f"b{max_n + 1}", "files": tail})
+    if not batches:
+        # 剩余清单为空的调用方不应走到这里（派发前已按空清单短路）；
+        # 防御性放弃预写（无可接管内容）。
+        return None
+    out = cr_dir / f"plan-{resume_run_id}.json"
+    _atomic_write(out, json.dumps(batches, ensure_ascii=False, indent=2))
+    return out
+
+
 def _atomic_write(path: Path, content: str) -> None:
     """tempfile + fsync + os.replace 原子替换（StateMachine._write_all_locked 同式）。
 
@@ -2764,6 +2841,12 @@ def write_pending_writeoff(project_root, payload: dict) -> None:
     写入点在 run_code_review 的 error 收场抢救段：inserted/updated > 0 时
     记 ``{run_id, inserted, updated, at}`` 待核销现场。覆盖写——新事故顶旧
     锚，只留最近一次待核销现场；清除点见 ``clear_pending_writeoff``。
+
+    payload 透传契约（add-review-early-exit-takeover 1.3）：本函数对 payload
+    **不校验、不改写、不增删键**——调用方给什么写什么（含 gap_kind、
+    undispatched_batches 等后续新增字段），读侧 ``read_pending_writeoff``
+    原样返回；新旧消费侧按各自所需键取值，缺键按缺省处理，锚 payload 字段
+    演进不需要本读写双端改版。
     """
     path = pending_writeoff_path(project_root)
 

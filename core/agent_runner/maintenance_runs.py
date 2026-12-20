@@ -2204,6 +2204,7 @@ def _log_lane_run_metrics(
     latency: dict | None = None,
     terminal: str | None = None,
     admission: dict | None = None,
+    early_exit: dict | None = None,
 ) -> None:
     """maintenance 车道收尾富指标行（evo-add-run-metrics-lane-baseline 1.3）。
 
@@ -2239,6 +2240,12 @@ def _log_lane_run_metrics(
     ``{"admission_skipped": n}``），原样转发给 ``_log_run_metrics`` 落
     ``admission_skipped`` 键；不传时该行不带该字段（与 ``toolface`` 参数
     同款向后兼容，既有车道调用零改动）。
+
+    ``early_exit``（add-review-early-exit-takeover 1.2）：可选审查早退
+    留痕（``{"early_exit": True, "undispatched_batches": <n>}``），原样
+    转发给 ``_log_run_metrics`` 落 ``early_exit=true`` 与
+    ``undispatched_batches=<n>`` 键；不传或未命中时该行不带该字段（与
+    ``admission`` 同款条件传参，非早退行零变化）。
     """
     log_metrics = getattr(runner, "_log_run_metrics", None)
     if log_metrics is None:
@@ -2265,6 +2272,11 @@ def _log_lane_run_metrics(
         # 字段本就只在有丢弃时才有信息量）。
         if admission is not None:
             _metric_kwargs["admission"] = admission
+        # early_exit 条件传参（add-review-early-exit-takeover 1.2）：None
+        # 时不进 kwargs，替身/既有 _log_run_metrics 签名零触碰；命中时经
+        # _log_run_metrics 落 early_exit=true 与 undispatched_batches=<n>。
+        if early_exit is not None:
+            _metric_kwargs["early_exit"] = early_exit
         log_metrics(**_metric_kwargs)
     except Exception as e:  # noqa: BLE001 — 指标行不阻断收尾（run_impl_ocr 同口径）
         # code-review item 704d23e25fdd：bundled _log_run_metrics 内部吞掉落盘
@@ -3699,16 +3711,22 @@ def _emit_review_coverage_gap_unresolved_alert(
 
 
 def _maintain_coverage_gap_anchor(
-    runner, *, run_id: str, redispatch_of: "str | None", gap: dict
+    runner, *, run_id: str, redispatch_of: "str | None", gap: dict,
+    gap_kind: str = "other", undispatched_batches: "list | None" = None,
 ) -> None:
     """coverage_gap 锚写入 / 重派递增 / 达上限清锚（design 1.c/1.d/1.f）。
 
     - 非重派 run：新写锚 ``{run_id, reason: coverage_gap, attempts: 0, at,
-      gap}``（code-review item cac9cd942045 计数口径：初轮 run 观察到缺口
-      但不是续审，attempts 从 0 起计＝已执行续审轮数）；
+      gap, gap_kind, undispatched_batches}``（code-review item cac9cd942045
+      计数口径：初轮 run 观察到缺口但不是续审，attempts 从 0 起计＝已执行
+      续审轮数）；
     - 重派 run：**MUST NOT 改指锚**（链根不变量）；仅当锚 ``run_id`` 等于
       ``redispatch_of`` 且 ``reason == coverage_gap`` 时在原锚上递增 attempts；
       达 ``CODE_REVIEW_COVERAGE_GAP_MAX_RESUME`` 时清锚并升级告警；
+    - ``gap_kind``（add-review-early-exit-takeover 1.2）：缺口分类——早退
+      ``"early_exit"``、429 风暴 ``"review_429_storm"``、其余 ``"other"``；
+      ``undispatched_batches`` 为计划缺批清单（早退时非空）。消费侧据此区分
+      即时接管与 tick 回退通道。
     - 与本收尾的重启旗标锚互斥由调用方保证（旗标锚优先，已写则不再调用本
       函数）；写锚失败只留痕，不改变降格/告警。
     """
@@ -3732,6 +3750,11 @@ def _maintain_coverage_gap_anchor(
                     "attempts": 0,
                     "at": datetime.now(timezone.utc).isoformat(),
                     "gap": gap,
+                    # 缺口分类与未派发批清单（add-review-early-exit-takeover
+                    # 1.2）：早退为 early_exit，其余沿调用方归类（429 风暴/
+                    # other）；write_pending_writeoff 对 payload 原样透传。
+                    "gap_kind": gap_kind,
+                    "undispatched_batches": list(undispatched_batches or []),
                 },
             )
             return
@@ -3764,6 +3787,10 @@ def _maintain_coverage_gap_anchor(
         anchor["attempts"] = attempts
         anchor["at"] = datetime.now(timezone.utc).isoformat()
         anchor["gap"] = gap
+        # 缺口分类与未派发批清单随续审轮收尾刷新（本链最新判定为准）；
+        # 旧锚缺键时补写，既有键不动。
+        anchor["gap_kind"] = gap_kind
+        anchor["undispatched_batches"] = list(undispatched_batches or [])
         write_pending_writeoff(root, anchor)
     except Exception as e:  # noqa: BLE001 — 写锚失败不改变降格/告警
         _log_review_warning(
@@ -4095,6 +4122,8 @@ def run_code_review(
     scope: str = "window",
     redispatch_of: str | None = None,
     redispatch_reason: str | None = None,
+    resume_run_id: str | None = None,
+    takeover_plan_path: str | None = None,
 ) -> CodeReviewResult:
     """唤起代码审查 run（code-review agent，design D1/D4）。
 
@@ -4141,8 +4170,18 @@ def run_code_review(
             runner.py:5230/5253 不在改动面）；writeoff 锚驱动的续审调用方
             （admin_monitor 每日锚路径与周期锚扫描）传 "writeoff_resume"，
             与续审检索对账键一致。
+        resume_run_id: 预申领的 run id（add-review-early-exit-takeover 3.2）。
+            即时接管派发前 admin_monitor 先申领 id 并据此预写接管计划
+            ``plan-<resume_run_id>.json``，本 run 复用该 id（缺省 None 走
+            既有 ``_unique_code_review_run_id`` 申领；占位 manifest 由申领
+            落盘、下方完整 manifest 原地覆盖，申领语义不变）。
+        takeover_plan_path: 早退接管的预写计划路径（绝对路径，3.2/3.3）。
+            非 None 时随 run jsonl 重派注记落 ``takeover_plan_path`` 字段
+            （取证可见），并经 prompt detail 注入 ``{takeover_plan_path}``
+            驱动「续审接管」条款渲染；缺省 None 注记不带该字段、条款不渲染
+            （prompt 与改动前逐字节一致）。
     """
-    run_id = runner._unique_code_review_run_id()
+    run_id = resume_run_id or runner._unique_code_review_run_id()
     # 富指标行墙钟计时起点（evo-add-run-metrics-lane-baseline 1.3）
     _started = time.monotonic()
     mpath = runner.project_root / ".fenix" / "code-review" / f"manifest-{run_id}.json"
@@ -4189,15 +4228,21 @@ def run_code_review(
         # writeoff_resume，evo-drain-inflight-run-protection 3.2）。
         if redispatch_of:
             try:
+                _redispatch_note = {
+                    "type": "ratelimit_redispatch",
+                    "run_id": run_id,
+                    "spec": "code-review",
+                    "redispatch_of": redispatch_of,
+                    "reason": redispatch_reason or "429 ratelimit",
+                }
+                # 早退接管计划路径随注记落盘（add-review-early-exit-takeover
+                # 3.2）：绝对路径，供夜间复盘对账「续审是否接管了主 run 计划」。
+                if takeover_plan_path:
+                    _redispatch_note["takeover_plan_path"] = str(
+                        takeover_plan_path)
                 append_run_line(
                     runner.project_root / ".fenix" / "runs" / f"{run_id}.jsonl",
-                    {
-                        "type": "ratelimit_redispatch",
-                        "run_id": run_id,
-                        "spec": "code-review",
-                        "redispatch_of": redispatch_of,
-                        "reason": redispatch_reason or "429 ratelimit",
-                    },
+                    _redispatch_note,
                 )
             except OSError:
                 pass
@@ -4319,6 +4364,10 @@ def run_code_review(
                 "checkpoint_flag_path": str(
                     restart_checkpoint_flag_path(runner.project_root, run_id)
                 ),
+                # 早退接管计划路径（add-review-early-exit-takeover 3.3）：
+                # prompt_builder 单趟填充 {takeover_plan_path}，非空时渲染
+                # 「续审接管」条款；None 时按空串处理（整段不渲染）。
+                "takeover_plan_path": takeover_plan_path,
             },
         )
 
@@ -4435,6 +4484,25 @@ def run_code_review(
         read_restart_checkpoint_flag(runner.project_root, run_id)
     )
 
+    # ── 风暴标记解析回填（evo-code-review-subagent-429-throttle 2.1）──────
+    # run 主体按 429 止损契约转自审时，完成统计行末携带
+    # `[review_429_storm=true; failed_shards=<n>]` 标记（code-review.md
+    # 429 处置条款唯一额外输出通道）。终态 result 文本取 claude_result_text
+    # or output 并取（code-review item c44f05d8b37c）：_run_agent 异常路径
+    # output 恒空、取 claude_result_text（与 ratelimit 归因的 result_text
+    # 同源）；产物硬门拦截与读取失败折算两类失败 CLI 正常退出，output 持
+    # 真实终态文本而 claude_result_text 恒为空串，单取 claude_result_text
+    # 会把标记恒判缺省、信封与完成行丢失本轮风暴信号。
+    # 软契约：漏报/解析失败一律保持缺省 False/0。
+    # 解析时点前移至收尾对账之前（add-review-early-exit-takeover 1.2）：
+    # 早退判定（计划缺批 ∧ 成功终态，排除 429 止损与排水旗标收场）在覆盖
+    # 缺口锚写入点就要消费该标记，不能再等 result 构造前才解析——纯函数
+    # 读取的两个输入（claude_result_text / output）此刻均已定型，前移不改
+    # 任何判定结果。
+    review_429_storm, failed_shards = _parse_review_429_storm_marker(
+        claude_result_text or output
+    )
+
     # token 归账到独立类目（不写 STATE，与自省同一约束）。经门面调用
     # （对齐 run_administrator/run_self_review 的 runner.<method> 形态）：
     # 直接调模块函数会绕过 __getattr__，实例属性打桩被静默忽略。
@@ -4520,6 +4588,12 @@ def run_code_review(
     coverage_demoted = False
     coverage_gap = None
     plan_missing_batches: list = []
+    # 审查早退判定（add-review-early-exit-takeover 1.2）：计划缺批 ∧ 执行
+    # 成功终态（run_ok、无 429 止损标记、非排水旗标收场——error/超时收场
+    # 本就折算 run_ok=False）。缺省 False，主链对账点（_reconcile_review_
+    # batch_plan 之后）命中才置位；读取失败折算与 error 收场两条路径的
+    # 对账不参与判定（run_ok 已为 False）。
+    early_exit = False
     _flag_anchor_written = False
     if run_ok:
         try:
@@ -4677,6 +4751,20 @@ def run_code_review(
             # 收尾；本对账 MUST NOT 改变既有 success/partial 终态判定。
             plan_missing_batches = _reconcile_review_batch_plan(
                 runner.project_root, run_id, getattr(runner, "logger", None)
+            )
+            # ── 审查早退判定（add-review-early-exit-takeover 1.2）────────
+            # 「计划缺批 ∧ 执行成功终态」的纯机械 conjunction（D1：不读
+            # agent 回复文本，计划缺批是框架自算的确定性事实）。收场排除
+            # 项：429 止损标记（风暴转自审，缺批归因限流而非主动收工）与
+            # 排水旗标收场（单批收尾退出是框架指令，非 agent 早退）；error/
+            # 超时收场已在 run_ok=False 中排除。命中只追加分类（result 字段
+            # /锚 gap_kind/run_metrics 行），不改变既有 success/partial 终态
+            # 判定；消费侧（admin_monitor worker）据此同迭代即时接管。
+            early_exit = (
+                bool(plan_missing_batches)
+                and run_ok
+                and not review_429_storm
+                and not _checkpoint_flag_present
             )
             # ── 全仓快照核销资格门（evo-add-review-night-defer-snapshot-
             # writeoff 3.2 放宽）────────────────────────────────────────
@@ -4852,11 +4940,29 @@ def run_code_review(
                             # 同一收尾至多写一次锚：旗标锚已写则跳过覆盖缺口
                             # 写锚与 attempts 维护（仅保留降格/告警）。
                             if not _flag_anchor_written:
+                                # 缺口分类（add-review-early-exit-takeover
+                                # 1.2）：早退 early_exit；429 风暴收场归因
+                                # review_429_storm；其余缺口 other。排水旗标
+                                # 收场走旗标锚（本函数不被调用），不在枚举内。
+                                _gap_kind = (
+                                    "early_exit" if early_exit
+                                    else (
+                                        "review_429_storm"
+                                        if review_429_storm
+                                        else "other"
+                                    )
+                                )
                                 _maintain_coverage_gap_anchor(
                                     runner,
                                     run_id=run_id,
                                     redispatch_of=redispatch_of,
                                     gap=coverage_gap,
+                                    gap_kind=_gap_kind,
+                                    undispatched_batches=(
+                                        list(plan_missing_batches)
+                                        if plan_missing_batches
+                                        else None
+                                    ),
                                 )
                 elif findings:
                     try:
@@ -5190,21 +5296,21 @@ def run_code_review(
             if skipped_admission
             else None
         ),
+        # 审查早退留痕（add-review-early-exit-takeover 1.2）：命中时行带
+        # early_exit=true 与 undispatched_batches=<n>；未命中不带字段。
+        early_exit=(
+            {
+                "early_exit": True,
+                "undispatched_batches": len(plan_missing_batches),
+            }
+            if early_exit
+            else None
+        ),
     )
 
-    # ── 风暴标记解析回填（evo-code-review-subagent-429-throttle 2.1）──────
-    # run 主体按 429 止损契约转自审时，完成统计行末携带
-    # `[review_429_storm=true; failed_shards=<n>]` 标记（code-review.md
-    # 429 处置条款唯一额外输出通道）。终态 result 文本取 claude_result_text
-    # or output 并取（code-review item c44f05d8b37c）：_run_agent 异常路径
-    # output 恒空、取 claude_result_text（与上方 ratelimit 归因的
-    # result_text 同源）；产物硬门拦截与读取失败折算两类失败 CLI 正常退出，
-    # output 持真实终态文本而 claude_result_text 恒为空串，单取
-    # claude_result_text 会把标记恒判缺省、信封与完成行丢失本轮风暴信号。
-    # 软契约：漏报/解析失败一律保持缺省 False/0。
-    review_429_storm, failed_shards = _parse_review_429_storm_marker(
-        claude_result_text or output
-    )
+    # 风暴标记解析已前移至收尾对账之前（_checkpoint_flag_present 检测点后，
+    # add-review-early-exit-takeover 1.2）：早退判定与覆盖缺口锚写入在收尾
+    # 对账处就要消费该标记；变量此处直接复用，判定口径不变。
 
     # 覆盖缺口降格摘要（evo-code-review-writeoff-coverage-enforcement 1.1）：
     # run_ok 保持在原值（驱动 error 抢救/重派意图/code-fix 激活门的既有语义
@@ -5234,6 +5340,12 @@ def run_code_review(
         # 风暴标记回填（task 2.1）：run 主体漏报时恒为缺省 False/0
         review_429_storm=review_429_storm,
         failed_shards=failed_shards,
+        # 审查早退回填（add-review-early-exit-takeover 1.2）：命中时带
+        # early_exit=True 与未派发批清单（按计划顺序）；未命中恒缺省。
+        early_exit=early_exit,
+        undispatched_batches=(
+            list(plan_missing_batches) if early_exit else None
+        ),
     )
     # 意图随结果信封上交（result_gate.CodeReviewResult.ratelimit_redispatch，
     # 缺省 None——非 429 失败路径恒为 None，消费侧零感知）

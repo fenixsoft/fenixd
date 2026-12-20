@@ -242,6 +242,27 @@ def _render_mode_section(root) -> tuple[str, str]:
         return "", ""
 
 
+# 续审接管条件段剥除（add-review-early-exit-takeover 3.3/D4）：无接管时把
+# agents/code-review.md 的「续审接管（条件式）」段整段移除（含
+# {takeover_plan_path} 占位符行），保证填充后的 prompt 与无接管形态逐字节
+# 一致（既有 prompt 契约测试对无占位符形态有 verbatim 断言）。段边界以模板
+# 内固定的相邻标题锚定：起点「### 续审接管（条件式）」，终点下一「### 」
+# 小节标题；模板重排该段时本正则与契约测试同步跟改。
+_CODE_REVIEW_TAKEOVER_SECTION_RE = re.compile(
+    r"\n\n### 续审接管（条件式）\n.*?(?=\n\n### )", re.S
+)
+
+
+def _strip_code_review_takeover_section(template: str) -> str:
+    """剥除 code-review 模板的「续审接管（条件式）」段（无接管形态单源）。
+
+    只在 detail 未携带接管计划路径时调用（普通周期 run 常态）；剥除结果
+    与该段加入前的模板逐字节一致（段以 ``\\n\\n### `` 前缀插入，剥除把前缀
+    与段体一并移走、下一小节标题原样保留）。
+    """
+    return _CODE_REVIEW_TAKEOVER_SECTION_RE.sub("", template)
+
+
 def _single_pass_replace(template: str, values: dict[str, str]) -> str:
     """单趟多模式占位符填充：dict→compiled alternation，一次 re.sub 扫完。
 
@@ -2628,8 +2649,19 @@ class PromptBuilder:
         - {recent_titles_path}: 已报标题对照文件（narrow-review-fix-loop，
           recent-titles-<run_id>.json）——上报前按文件查已报标题，指向同一
           问题的（换措辞亦算）不报
+        - {takeover_plan_path}: 早退接管计划路径（add-review-early-exit-
+          takeover 3.3，条件段）——非空时模板「续审接管（条件式）」段渲染
+          （续审 run 直接按框架预写计划派发、同步派发子代理）；空串时整段
+          移除且占位符行一并移除（prompt 与无接管形态逐字节一致）。
         """
         template = self._load_agent_template("code-review")
+        # 续审接管条件段（add-review-early-exit-takeover 3.3/D4）：detail
+        # 未携带接管计划路径（普通周期 run 常态）时把整段从模板中剥除，
+        # 保证填充后的 prompt 与无接管形态逐字节一致；非空时走下方单趟
+        # 填充注入路径。沿用「仅重试轮注入」同款条件渲染模式。
+        takeover_plan_path = str(detail.get("takeover_plan_path") or "")
+        if not takeover_plan_path:
+            template = _strip_code_review_takeover_section(template)
         # 条目防御（code-review item 6bd00329828c）：与 conflict_paths（item
         # 7387ef13061b）/amended_inflight（item d2ddbf82808b）的 isinstance list
         # 防御同口径——非 list 脏值（如上游回归传入字符串）作废回空，否则 len
@@ -2707,6 +2739,10 @@ class PromptBuilder:
             "{repo_concurrency}": str(repo_concurrency),
             "{out_path}": str(out_path),
             "{recent_titles_path}": str(recent_titles_path),
+            # 续审接管计划路径（条件段，上方已按空值剥除整段；非空时单趟
+            # 填充注入。计划路径来自框架落盘路径，可能含占位符字面量，与
+            # 本函数其余键同走 _fill_and_scan_placeholders 单趟替换）。
+            "{takeover_plan_path}": takeover_plan_path,
         }
         # 填充 + 残留占位符扫描告警走共用收尾（code-review item ebd39ad068f3）；
         # 日志参数用 token（本函数无 run_id 名，误引用曾致 NameError 使派发失败）。
