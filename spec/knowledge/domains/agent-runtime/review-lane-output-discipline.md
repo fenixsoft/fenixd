@@ -1,7 +1,7 @@
 # 审查/修复车道输出纪律
 
 <!-- knowledge: capability=review-lane-output-discipline rev=1
-     sources=spec/changes/evo-add-review-lane-text-turn-convergence -->
+     sources=spec/archive/2026-12-20-evo-add-review-lane-text-turn-convergence -->
 
 code-review 与 code-fix 车道提示词模板的逐轮叙述性输出约束：压降纯文本轮（无工具调用的模型回复轮）占比，是文本轮膨胀响应机制在这两条车道的提示词层落点。检测观测面见 [self-review-midflight-signals](../self-evolution/self-review-midflight-signals.md)，planner-plan 车道的同形态纪律见 [planner-plan-output-discipline](planner-plan-output-discipline.md)。
 
@@ -20,4 +20,4 @@ code-review 与 code-fix 车道提示词模板的逐轮叙述性输出约束：�
 
 ## 溯源
 
-- 2026-11-27 evo-add-review-lane-text-turn-convergence（spec/changes/evo-add-review-lane-text-turn-convergence/） — 新建本能力：输出纪律形态扩展到 code-review（新增纪律节）与 code-fix（既有 2026-09-23 节对齐升级到 planner-plan 已验证形态并去重合并，非从无到有——既有节生效期间该车道仍 4 次离群命中）；登记对照基线与止损判据（动因：纯文本轮离群维两车道多窗命中——code-review 50.47%/58.23%/50.48%、code-fix 56.45%/51.28%/60.16%/57.55%，轮数>100 且占比>50%）
+- 2026-11-27 evo-add-review-lane-text-turn-convergence（spec/archive/2026-12-20-evo-add-review-lane-text-turn-convergence/） — 新建本能力：输出纪律形态扩展到 code-review（新增纪律节）与 code-fix（既有 2026-09-23 节对齐升级到 planner-plan 已验证形态并去重合并，非从无到有——既有节生效期间该车道仍 4 次离群命中）；登记对照基线与止损判据（动因：纯文本轮离群维两车道多窗命中——code-review 50.47%/58.23%/50.48%、code-fix 56.45%/51.28%/60.16%/57.55%，轮数>100 且占比>50%）
