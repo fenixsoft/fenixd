@@ -583,6 +583,30 @@ class TestMigrateScriptHelpers:
         )
         assert mig.retired_session_name(proot) == expected
 
+    def test_env_file_keys_systemd_comment_and_key_semantics(self, tmp_path):
+        """键提取对齐 systemd 249 实测口径：';' 与 '#' 同为注释行；键名非法
+        （bash 导出的函数键等）整行拒收不取键、也不入引号折叠态；'KEY = value'
+        键名首尾空白被 systemd 裁剪后照常认键（实机探针 SPACED 键无尾随空格）。
+        """
+        mig = self._load_mig()
+        env = tmp_path / "probe.env"
+        env.write_text(
+            "\n".join([
+                "# hash comment=http://a",
+                "; semicolon comment=http://b",
+                "PLAIN=zhi",
+                "SPACED = spacedval",
+                "BASH_FUNC_x%%=() { echo hi; }",
+                "BADKEY%%='unclosed",
+                "AFTER=y",
+                "MULTI='a",
+                "b'",
+                "TAIL=x",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        assert mig._env_file_keys(env) == {"PLAIN", "SPACED", "AFTER", "MULTI", "TAIL"}
+
     def test_teardown_old_chain_snapshot_empty_noop(self, tmp_path):
         mig = self._load_mig()
         with mock.patch.object(mig, "_fenix_pids_under", return_value=[]):

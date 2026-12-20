@@ -836,20 +836,24 @@ def _env_file_keys(env_path: Path) -> set:
     冒烟据此误报正式键缺席（code-review item ca41d651547a）；
     systemd_hosting 侧只有渲染向函数、无文本解析函数可复用，故按其落盘形态
     在此处做键提取，不另造第二套值转义语义。
+    注释行同认 systemd 口径的 ``#``/``;``；键名非法的行 systemd 整行拒收，
+    不取键也不入折叠态。
     """
     keys = set()
     in_quote = ""
     for line in env_path.read_text(encoding="utf-8").splitlines():
         if not in_quote:
-            if "=" in line and not line.lstrip().startswith("#"):
+            if "=" in line and not line.lstrip().startswith(("#", ";")):
                 key = line.split("=", 1)[0].strip()
-                if key:
-                    keys.add(key)  # 键归一对齐 systemd（首尾空白裁剪），空键（行首即=）跳过
-                # systemd 口径：仅值首（等号后首个非空白字符）为引号才进入
-                # 配对扫描，裸值行值体到行尾皆为字面量、折叠态不变
-                if not line.split("=", 1)[1].lstrip().startswith(("'", '"')):
-                    continue
-            elif not line.strip() or line.lstrip().startswith("#"):
+                if key and pal.ENV_KEY_RE.fullmatch(key):
+                    keys.add(key)  # 键归一对齐 systemd（首尾空白裁剪），空键/键名非法跳过
+                    # systemd 口径：仅值首（等号后首个非空白字符）为引号才进入
+                    # 配对扫描，裸值行值体到行尾皆为字面量、折叠态不变
+                    if not line.split("=", 1)[1].lstrip().startswith(("'", '"')):
+                        continue
+                else:
+                    continue  # 键名非法（bash 导出的函数键等）systemd 整行拒收，不取键不入折叠态
+            elif not line.strip() or line.lstrip().startswith(("#", ";")):
                 continue  # 注释/空行不参与折叠态（人工注释含引号不污染配对）
             else:
                 continue  # 无 "=" 的非注释行 systemd 整行忽略，引号不开折叠区
