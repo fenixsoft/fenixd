@@ -432,6 +432,8 @@ class CodeReviewResult:
         fixed: int = 0,
         review_429_storm: bool = False,
         failed_shards: int = 0,
+        early_exit: bool = False,
+        undispatched_batches: "list | None" = None,
     ):
         self.run_id = run_id
         self.success = success
@@ -480,6 +482,15 @@ class CodeReviewResult:
         # False/0——降级为「无风暴告警」，不产生假阳性。
         self.review_429_storm = review_429_storm
         self.failed_shards = failed_shards
+        # 审查早退标记与未派发批清单（add-review-early-exit-takeover 1.1）：
+        # 收尾对账判「计划缺批 ∧ 执行成功终态」（非 429 止损标记、非排水旗标、
+        # 非 error/超时收场）时回填——分片未派完即主动收工的机械判定，随结果
+        # 信封上交消费侧（admin_monitor worker）驱动同迭代即时接管与连续早退
+        # 信号；非早退路径恒缺省 False/None（消费侧零感知，getattr 读取）。
+        self.early_exit = early_exit
+        self.undispatched_batches = (
+            list(undispatched_batches) if undispatched_batches else None
+        )
 
 
 class RegressionResult:
