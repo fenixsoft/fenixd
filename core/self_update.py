@@ -809,6 +809,47 @@ def _probe_mirror_url(url: Optional[str], *,
     return f"镜像探测异常（HTTP {status}）——镜像源可能停服或路径不可用"
 
 
+# 代理连通性检查目标（design D5）：检查阶段用 API、下载阶段用 github.com
+# ——缺一则更新必挂，故两者都通才判成功。
+_PROXY_CHECK_URLS = ("https://github.com/", "https://api.github.com/")
+
+
+def proxy_check(proxy: str, *,
+                http_get: Optional[Callable] = None,
+                timeout_s: float = _MIRROR_PROBE_TIMEOUT_S) -> dict:
+    """代理连通性检查（design D4/D5：页面「检查」按钮的引擎探测入口）。
+
+    先 ``normalize_proxy`` 校验（非法 → ``ok:false + invalid:true``，不探测）；
+    对 ``_PROXY_CHECK_URLS`` 两主机各发一次受限 1 字节读取（缺省
+    ``_probe_http_get`` 带 proxy；``http_get`` 注入缝优先，注入时 proxy 不
+    参与），收到**任一 HTTP 状态码**（含 403 限流 / 3xx）即证明经代理的
+    TCP+TLS 路径可用；两主机均通 → ``{"ok": True, "latency_ms": <总耗时>,
+    "error": None}``，任一失败 → ``{"ok": False, ..., "error": "<host>:
+    <异常串>"}``（探测失败是业务结果，不抛异常）。探测用的代理值由调用方
+    传入：本函数**不读不写配置**（design D4，与保存解耦、可独立测试）。
+    """
+    normalized = normalize_proxy(proxy)
+    if normalized is None:
+        return {"ok": False, "error": "代理地址格式非法", "invalid": True}
+    if http_get is not None:
+        getter = http_get
+    else:
+        def getter(url, headers=None, timeout_s=timeout_s):
+            return _probe_http_get(url, headers, timeout_s, proxy=normalized)
+    started = time.monotonic()
+    first_error = None
+    for url in _PROXY_CHECK_URLS:
+        try:
+            getter(url, {"Range": "bytes=0-0"}, timeout_s)
+        except Exception as e:  # noqa: BLE001 — 探测失败是业务结果
+            if first_error is None:
+                first_error = f"{urllib.parse.urlsplit(url).netloc}: {e}"
+    latency_ms = int((time.monotonic() - started) * 1000)
+    if first_error is not None:
+        return {"ok": False, "latency_ms": latency_ms, "error": first_error}
+    return {"ok": True, "latency_ms": latency_ms, "error": None}
+
+
 # ── 锁（1.4，O_EXCL 占位 + 陈锁清扫）──────────────────────────────────
 
 
