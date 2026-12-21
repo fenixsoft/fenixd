@@ -1,6 +1,6 @@
 # 配置参考
 
-> 最后更新：2026-12-20 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-21 ｜ 适用版本：≥ v0.2.31
 
 本章说明哪些配置键可调、每个键的默认值/范围/生效方式是什么、两级配置如何合并热更新，以及模板值与代码缺省有哪些差异。Fenix 配置分两级合并，大部分键支持 30 秒热更新，少数需重启 daemon 生效；本章按「常用键速查 → 全键参考 → 合并规则」组织，末尾附模板漂移点与 Dashboard 设置页映射。
 
@@ -437,7 +437,7 @@ self_evolution:
 
 ### admin.code_review（周期性代码审查）
 
-设置页「质量」页签的开关：开启后默认与每日自省**同时点**触发 `code-review` agent（触发时点 `run_at` 缺省回退 `admin.self_review.run_at`，显式配置可错峰），审查窗口内开发 SPEC 的**产品代码**质量（框架侧 manifest 已排除测试/manifest 外文档/构建产物），问题沉淀到独立台账 `.fenix/code-review/items.jsonl`，并在项目页「代码审查」分面以可复选表格呈现（支持一键生成修复 SPEC `fix-cr-<slug>`）。审查窗口与自省**同源**：`window_start` 取 `.fenix/self_review_state.json` 的 `last_run_at`（首跑/旧格式回退 `now - 24h`），即周期口径 = `admin.self_review.run_at` 时点，二者永远同窗口、不引入漂移。该同源口径限定 `scope: window`（缺省）档，`scope: full` 全仓审查不设窗口。审查路径为两步：先 `ocr scan`（**全文件扫描**，非 diff-based 的 `ocr review`）批量扫描，再由各子代理**分片直写** `out-<run_id>-b<N>.jsonl`（每批一个分片文件，读侧一律按 N 升序聚合消费，主产物 `out-<run_id>.jsonl` 仅作兜底）；产物缺失或零有效行时整轮判失败。
+设置页「质量」页签的开关：开启后默认在每日自省时点**后 30 分钟**触发 `code-review` agent（触发时点 `run_at` 缺省＝`admin.self_review.run_at` 生效值 + 30 分钟，跨日回绕，错开午夜多车道同抢网关的限流；显式配置的合法值原样生效），审查窗口内开发 SPEC 的**产品代码**质量（框架侧 manifest 已排除测试/manifest 外文档/构建产物），问题沉淀到独立台账 `.fenix/code-review/items.jsonl`，并在项目页「代码审查」分面以可复选表格呈现（支持一键生成修复 SPEC `fix-cr-<slug>`）。审查窗口与自省**同源**：`window_start` 取 `.fenix/self_review_state.json` 的 `last_run_at`（首跑/旧格式回退 `now - 24h`），即周期口径 = `admin.self_review.run_at` 时点，二者永远同窗口、不引入漂移。该同源口径限定 `scope: window`（缺省）档，`scope: full` 全仓审查不设窗口。审查路径为两步：先 `ocr scan`（**全文件扫描**，非 diff-based 的 `ocr review`）批量扫描，再由各子代理**分片直写** `out-<run_id>-b<N>.jsonl`（每批一个分片文件，读侧一律按 N 升序聚合消费，主产物 `out-<run_id>.jsonl` 仅作兜底）；产物缺失或零有效行时整轮判失败。
 
 | 键 | 默认值 | 范围 | 生效方式 |
 |----|--------|------|---------|
@@ -446,7 +446,7 @@ self_evolution:
 | scope | `window` | window/full（恰为字符串 `full` 才走全仓，其余值一律回退 window） | 热更新（下一检查点生效） |
 | ledger_admission | `defect` | defect/all（词表外值回退 defect 并留告警日志） | 热更新（下一轮审查落账生效） |
 | stall_alert_minutes | `15` | 正整数（分钟） | 热更新 |
-| run_at | 回退 `admin.self_review.run_at` | HH:MM | 热更新（下一检查点生效） |
+| run_at | 缺省＝`admin.self_review.run_at` + 30 分钟（跨日回绕） | HH:MM | 热更新（下一检查点生效） |
 | full_every_days | `7` | 非负整数（天），`0` = 关闭兜底（负数/非数值回退缺省并留告警日志） | 热更新（下一检查点生效） |
 
 ```yaml
@@ -682,7 +682,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 | 预算 | agents.token_budget_millions |
 | 验证 | verify.static_scope / verify.deps_mode（存于 config.yaml；`.fenix/verify.yaml` 契约手工编辑，不经设置页改写） |
 | 并行 | agents.max_concurrent / verify.planner_max_concurrent（planner 出题节流开关 + 上限，0=不节流） |
-| 质量 | verify.impl_code_review（实现阶段收尾代码质量审查开关；页签顶部的 ocr 环境探测/一键安装不写配置键）；verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort（收尾审查三运行参数：超时秒/并发/力度，缺省 600/4/low）；verify.repo_code_review_concurrency（全仓审查并行度）；verify.impl_code_review_mode（join 裁决 gate/advisory）；admin.code_review.enabled（周期性代码审查开关）；admin.code_review.run_at（周期审查触发时点，缺省回退自省 run_at）；admin.code_review.stall_alert_minutes（审查零进度停滞告警阈值，缺省 15）；admin.code_review.full_every_days（全仓兜底周期天数，缺省 7，0 关闭，仅 scope=window 生效）；admin.code_review_fix.enabled（自动修复代码问题开关）；admin.code_review_fix.batch_size（自动修复每批条目数）；admin.code_review_fix.targeted_regression（批收尾定向回归开关） |
+| 质量 | verify.impl_code_review（实现阶段收尾代码质量审查开关；页签顶部的 ocr 环境探测/一键安装不写配置键）；verify.impl_code_review_timeout_sec / verify.impl_code_review_concurrency / verify.impl_code_review_effort（收尾审查三运行参数：超时秒/并发/力度，缺省 600/4/low）；verify.repo_code_review_concurrency（全仓审查并行度）；verify.impl_code_review_mode（join 裁决 gate/advisory）；admin.code_review.enabled（周期性代码审查开关）；admin.code_review.run_at（周期审查触发时点，缺省＝自省 run_at + 30 分钟）；admin.code_review.stall_alert_minutes（审查零进度停滞告警阈值，缺省 15）；admin.code_review.full_every_days（全仓兜底周期天数，缺省 7，0 关闭，仅 scope=window 生效）；admin.code_review_fix.enabled（自动修复代码问题开关）；admin.code_review_fix.batch_size（自动修复每批条目数）；admin.code_review_fix.targeted_regression（批收尾定向回归开关） |
 | 提示词 | agents/ 通用层 + .fenix/agents/ 项目级 |
 | 归档（归档管理 + 「真相源」卡片） | knowledge.enabled / knowledge.audit_enabled |
 | 系统 | admin.enabled / admin.interval_minutes / admin.escalation_cooldown_minutes / admin.merge_breaker_threshold / admin.shutdown_drain_seconds |

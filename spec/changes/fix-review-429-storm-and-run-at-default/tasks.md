@@ -53,5 +53,5 @@
 
 ## 4. 文档与知识页（按 /fenix-docs 开工）
 
-- [ ] 4.1 `docs/help/reference/09-config.md` + `docs/help/en/reference/09-config.md`：`admin.code_review.run_at` 缺省说明改为「自省 + 30 分钟」；`docs/help/guides/07-governance-safeguards.md` + `docs/help/en/guides/07-governance-safeguards.md`：审查车道治理节补「限流止损后停派、剩余批次由续审接管、水位在补齐后推进」一段，中英同批，随后按 /fenix-docs 交付清单再生成 llms.txt 与 manifest.json 并跑 docs-lint
+- [x] 4.1 `docs/help/reference/09-config.md` + `docs/help/en/reference/09-config.md`：`admin.code_review.run_at` 缺省说明改为「自省 + 30 分钟」；`docs/help/guides/07-governance-safeguards.md` + `docs/help/en/guides/07-governance-safeguards.md`：审查车道治理节补「限流止损后停派、剩余批次由续审接管、水位在补齐后推进」一段，中英同批，随后按 /fenix-docs 交付清单再生成 llms.txt 与 manifest.json 并跑 docs-lint
 - [ ] 4.2 `spec/knowledge/domains/code-review-lane/code-review-agent.md`（触发时点缺省 + 止损不自审）、`repo-review-concurrency.md`（止损条款与风暴收场续审、自审占比留痕）、`review-coverage-gap-enforcement.md`（`gap_kind=review_429_storm` 归类）、`review-early-exit-takeover.md`（风暴收场不即时接管的边界句）；各页溯源段登记本 SPEC
