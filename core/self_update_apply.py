@@ -1456,6 +1456,258 @@ def _is_under(path: Path, ancestor: Path) -> bool:
         return False
 
 
+def _plugins_in_root(root) -> "dict[str, str]":
+    """版本根内插件集合：顶层含 ``package.json`` 的目录 → {包名: 目录名}。
+
+    与 release.yml Package 步、should_release.sh、gen_plugin_docs.py 同口径
+    （add-auto-register-new-plugins D1）：插件身份 = package.json 的 ``name``，
+    link 路径用目录名。根目录不存在/不可读 → 空集。
+    """
+    out: "dict[str, str]" = {}
+    try:
+        children = sorted(p for p in Path(root).iterdir() if p.is_dir())
+    except OSError:
+        return out
+    for pdir in children:
+        try:
+            payload = json.loads(
+                (pdir / "package.json").read_text(encoding="utf-8"))
+            name = payload.get("name") if isinstance(payload, dict) else None
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(name, str) and name:
+            out[name] = pdir.name
+    return out
+
+
+def _new_plugins_for_profile(new_root, old_root) -> "dict[str, str] | None":
+    """「新发布」差集：新版本根有、该 profile 旧版本根没有的插件。
+
+    旧根目录不存在 → ``None``（无法判定新旧，调用方跳过并注明，D2「旧根
+    缺失不猜」）；旧根在盘但差集为空 → 空集（无新插件可注册）。
+    """
+    old = Path(old_root)
+    try:
+        if not old.is_dir():
+            return None
+    except OSError:
+        return None
+    new_set = _plugins_in_root(new_root)
+    old_set = _plugins_in_root(old_root)
+    return {name: dirname for name, dirname in new_set.items()
+            if name not in old_set}
+
+
+def _plugin_declares_bundle(plugin_dir) -> bool:
+    """插件 package.json 是否声明 ``dsh.bundle``（bundle 型判定，D3 装载分流）。
+
+    bundle 型由 ``dsh plugin add`` 自动维护依赖与 ``dsh.profile.bundles`` 数组；
+    plain 型 add 后还须确保 profile ``cordis.patch.yml`` 顶层 ``- insert:``
+    条目在场（add 不会写）。package.json 不可读按 plain 处理（宁可多写一条
+    insert，不让插件静默不装载）。
+    """
+    try:
+        payload = json.loads(
+            (Path(plugin_dir) / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(payload, dict) and bool(payload.get("dsh.bundle"))
+
+
+def _ensure_cordis_insert_entries(pdir, plugin_names) -> None:
+    """确保 profile ``cordis.patch.yml`` 顶层 ``- insert:`` 含给定插件条目。
+
+    容器键形态（dsh 手册 install-dsh-plugins.md §5；裸 ``- id:/name:`` 无
+    容器键会被宿主静默跳过，check_dsh_web.py 容器内实证同款）：
+
+        - insert:
+            - id: <name>
+              name: <name>
+
+    按 id 幂等去重：已在任何 ``- insert:`` 容器内的 id 不重复追加；文件缺失
+    则新建（含说明头注）。只追加缺失项、原文件其余内容逐字保留（YAML 文本
+    级操作，不整体重排——profile patch 可能含用户手工条目）。写失败抛 OSError
+    由调用方记 failed（不静默）。
+    """
+    patch_path = Path(pdir) / "cordis.patch.yml"
+    try:
+        text = patch_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    header = (
+        "# fenix 编排：新发布 plain 型插件装载条目（dsh plugin add 只装依赖，\n"
+        "# 无 dsh.bundle 的插件加载须经本文件顶层 - insert: 容器条目）\n"
+    )
+    lines = text.splitlines(keepends=True) if text else []
+    # 已在场的 id：扫顶层 ``- insert:`` 容器内的 ``- id:`` / ``id:`` 行。
+    # 文本级扫描（不引 YAML 依赖）：容器行形态固定为「- insert:」，其下
+    # 缩进的 ``- id: <name>`` / ``id: <name>`` 行即条目。
+    present: "set[str]" = set()
+    in_insert = False
+    insert_indent = -1
+    for ln in lines:
+        stripped = ln.strip()
+        if stripped.startswith("- insert:") and stripped.rstrip().endswith(":"):
+            in_insert = True
+            insert_indent = len(ln) - len(ln.lstrip())
+            continue
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(ln) - len(ln.lstrip())
+        if in_insert and indent <= insert_indent:
+            in_insert = False  # 回到顶层：容器结束
+            continue
+        if in_insert:
+            m = re.match(r"-?\s*id:\s*(\S+)\s*$", stripped)
+            if m:
+                present.add(m.group(1))
+    missing = [n for n in plugin_names if n not in present]
+    if not missing:
+        return
+    if not text:
+        lines = [header]
+    elif not text.endswith("\n"):
+        lines[-1] = lines[-1] + "\n"
+    block = ["- insert:\n"]
+    for n in missing:
+        block.append(f"    - id: {n}\n")
+        block.append(f"      name: {n}\n")
+    atomic_write_text(patch_path, "".join(lines) + "".join(block))
+
+
+def _fallback_baseline_root(new_root) -> "Path | None":
+    """差集基线回落根（D3 中断恢复第二道门）：新根同级、版本号**小于**新根
+    的最新 ``dsh-plugins-<tag>`` 目录。
+
+    已重绑 profile（当前根 == 新根）按 D1 差集恒为空——基线回落到盘上更旧
+    的最新版本根才能判定「哪些插件相对旧根是新发布」。恢复形态旧根必在盘
+    （新插件步排在旧根清理之前）；盘上无更旧根 → ``None``（按旧根缺失口径
+    跳过注明，不猜）。
+    """
+    from core.self_update import (
+        _version_core_segments,
+        plugins_version_from_dirname,
+    )
+
+    new_root = Path(new_root)
+    new_tag = plugins_version_from_dirname(new_root.name) or ""
+    new_key = _version_core_segments(new_tag)
+    best: "Path | None" = None
+    best_key = None
+    try:
+        candidates = [
+            p for p in new_root.parent.iterdir()
+            if p.is_dir() and p != new_root
+            and plugins_version_from_dirname(p.name)]
+    except OSError:
+        return None
+    for p in candidates:
+        tag = plugins_version_from_dirname(p.name) or ""
+        key = _version_core_segments(tag)
+        if key < new_key and (best_key is None or key > best_key):
+            best, best_key = p, key
+    return best
+
+
+def _download_and_place_plugin_root(ctx: "ApplyContext", release,
+                                    new_parent: Path, expected_new_root: Path,
+                                    fw_root: Path, profiles_dir: Path) -> Path:
+    """下载 → sha256 校验 → 解压 staging → 就位为新版本根（update_plugins
+    内联段的函数化提取：skip 门扩门放行且新根已在盘时整段可跳过，直接复用
+    盘上新根注册，add-auto-register-new-plugins D3）。
+
+    Returns: ``downloads_dir``（成功路径由调用方收尾清理）；
+    解压/就位失败 raise ApplyError。
+    """
+    downloads_dir = Path(ctx.update_dir) / "downloads" / f"plugins-{time.strftime('%Y%m%d-%H%M%S')}"
+    zip_path = download_and_verify(
+        release, f"dsh-plugins-{release.tag_name}.zip", downloads_dir,
+        mirror=(ctx.config.mirror if ctx.config else ""), http_get=ctx.http_get,
+        download_impl=ctx.download_impl, progress=_progress_writer(ctx),
+    )
+    # 解压目标 = 旧插件目录同级（MUST NOT 落在框架根内——design D6 边界）；
+    # old_plugins_root 已是版本根的父目录（含 dsh-plugins-<tag> 子目录）
+    if _is_under(new_parent.resolve(), fw_root):
+        raise ApplyError(
+            "plugins",
+            "插件新目录解压目标位于框架根内（违反 design D6 边界），插件更新中止",
+        )
+    try:
+        new_root = extract_to_staging(
+            zip_path,
+            new_parent / f"plugins-staging-{time.strftime('%Y%m%d-%H%M%S')}")
+        if new_root != expected_new_root:
+            stale_sidecar = None
+            if expected_new_root.exists():
+                # 幂等：上次编排可能已在「就位完成、重注册失败」处中断——同名
+                # 同 tag 新目录已残留在盘，直接 rename 会因目标已存在确定性
+                # 失败。但逐 profile lagging 语义下残根可能已被部分 profile 的
+                # 清单 link 或 node_modules 实物链引用：先 _rmtree 会把在用
+                # profile 的链接目标整目录删除，就位 rename 失败即插件链接
+                # 永久悬空、重启插件全失效——与下方旧根清理特意跳过
+                # old_root == expected_new_root 的口径自相矛盾
+                # （code-review 3cd725c16c17）。被引用时改为 rename 让位再就位：
+                # 就位成功后回收让位目录，就位失败原样归还放弃本轮，消除先删
+                # 后置的悬空窗口；无引用（profiles 仍链旧根的原幂等形态）才走
+                # _rmtree（新内容经 sha256 强校验）。
+                if _expected_root_in_use(expected_new_root, profiles_dir,
+                                         ctx.framework_root):
+                    stale_sidecar = new_parent / (
+                        f"plugins-stale-{time.strftime('%Y%m%d-%H%M%S')}")
+                    try:
+                        os.rename(expected_new_root, stale_sidecar)
+                    except OSError as e:
+                        raise ApplyError(
+                            "plugins",
+                            f"插件残根让位失败（保留原目录，放弃本轮就位）: {e}",
+                        ) from e
+                else:
+                    _rmtree(expected_new_root)
+            try:
+                os.rename(new_root, expected_new_root)
+            except OSError as e:
+                if stale_sidecar is not None:
+                    # 就位失败：让位目录原样归还在用链接的目标位——归还成功
+                    # 即链接恢复有效；归还失败则 expected_new_root 保持缺失
+                    # （残根以 plugins-stale-* 形态滞留，不在 staging 清理
+                    # glob 内，等下轮重下或人工处置），在用插件链接此刻悬空，
+                    # 且本路径 raise 后不再走末尾 _dangling_plugin_links
+                    # 巡检——记 WARNING 并并入错误面（plugins_error →
+                    # status.detail）
+                    try:
+                        os.rename(stale_sidecar, expected_new_root)
+                    except OSError as restore_err:
+                        logger.warning(
+                            "apply: 插件残根归还失败（%s 未归位 %s），"
+                            "在用插件链接悬空待人工处置: %s",
+                            stale_sidecar, expected_new_root, restore_err)
+                        raise ApplyError(
+                            "plugins",
+                            f"插件新目录就位失败: {e}；残根归还亦失败，"
+                            f"在用插件链接悬空待人工处置（{stale_sidecar.name}"
+                            f" 未归位）",
+                        ) from e
+                raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
+            if stale_sidecar is not None:
+                _rmtree(stale_sidecar)
+            # 外壳收口（code-review 7d0108d69efa，与框架边 fenixd-update-
+            # staging-* 收口对称）：extract_to_staging 返回的内容根已 rename
+            # 走，plugins-staging-<ts> 外壳滞留为空目录——仅异常分支与救援
+            # 任务书人工步骤有清理面，成功路径逐轮线性累积。前缀防御：异常
+            # 形态下外壳名不带此前缀即跳过，绝不误删 new_parent 本体。
+            staging_shell = new_root.parent
+            if staging_shell.name.startswith("plugins-staging-"):
+                _rmtree(staging_shell)
+    except Exception:
+        # 解压/就位失败：plugins-staging-* 残留先回收再上抛（半截 staging 不在
+        # recover_interrupted 接管名单内、无自愈，反复失败线性累积占盘——
+        # code-review c3cb1f048bd8；本轮 downloads 暂存由编排失败收口统一回收）
+        for stale in sorted(new_parent.glob("plugins-staging-*")):
+            _rmtree(stale)
+        raise
+    return downloads_dir
+
+
 def verify_plugin_exports(plugin_dir: Path) -> list:
     """逐插件核验 ``exports`` 指向文件存在；缺失路径清单返回（空=通过）。"""
     pkg_path = Path(plugin_dir) / "package.json"
@@ -1664,16 +1916,63 @@ def update_plugins(ctx: ApplyContext) -> dict:
         for name, info in (state.get("profiles") or {}).items()
         if info.get("version") and is_newer(release.tag_name, info["version"])
     }
+    expected_new_root = Path(old_plugins_root) / f"dsh-plugins-{release.tag_name}"
+    # 新发布插件自动注册开关（add-auto-register-new-plugins D6；缺省开）
+    auto_register = bool(
+        ctx.config.plugins_auto_register_new if ctx.config is not None else True)
+    # 参与面枚举提前（skip 门扩展与注册步共用）：含 ≥1 个指向
+    # dsh-plugins-<tag> 版本根的 fenix link 的非 desktop profile——
+    # old_version_roots 由 detect_plugins_state 扫描产生，有值即含 fenix link。
+    try:
+        profile_entries = sorted(
+            p for p in profiles_dir.iterdir() if p.is_dir())
+    except OSError:
+        profile_entries = []
+
+    def _missing_new_plugins_for(pname: str, pdir: Path) -> "dict[str, str] | None":
+        """该 profile 缺失的新发布插件（D3 差集基线回落口径）。
+
+        基线 = profile 当前指向的版本根；该根 == 新根（已重绑/恢复形态）时
+        回落盘上版本号更小的最新版本根；回落不可得（盘上无更旧根）返回
+        ``None``（按旧根缺失口径跳过注明，不猜）。差集再剔除已在 profile
+        依赖中的包——「缺」指尚未注册的，上轮 add 成功的本轮零 churn。
+        """
+        cur = old_version_roots.get(pname)
+        baseline = cur
+        if baseline is None or baseline == Path(expected_new_root):
+            baseline = _fallback_baseline_root(expected_new_root)
+        if baseline is None:
+            return None
+        diff = _new_plugins_for_profile(expected_new_root, baseline)
+        if not diff:
+            return diff
+        try:
+            _payload = json.loads(
+                (pdir / "package.json").read_text(encoding="utf-8"))
+            have = set(_payload.get("dependencies") or {})
+        except (OSError, ValueError, UnicodeDecodeError):
+            have = set()
+        return {n: d for n, d in diff.items() if n not in have}
+
+    reuse_root = False
     if not lagging:
-        return {"status": "skipped",
-                "detail": (f"本地 dsh-plugins {local_version} 已不新于远端 "
-                           f"{release.tag_name}，跳过插件更新")}
-    downloads_dir = Path(ctx.update_dir) / "downloads" / f"plugins-{time.strftime('%Y%m%d-%H%M%S')}"
-    zip_path = download_and_verify(
-        release, f"dsh-plugins-{release.tag_name}.zip", downloads_dir,
-        mirror=(ctx.config.mirror if ctx.config else ""), http_get=ctx.http_get,
-        download_impl=ctx.download_impl, progress=_progress_writer(ctx),
-    )
+        # 整边 skip 门扩展（D3 第一道门）：无滞后**且**无 profile 缺新插件
+        # （差集基线根在盘）方可整边跳过——否则「重注册后、新插件注册前
+        # 中断」的恢复形态（全部 profile 已不落后）会整边被 skip，缺的新
+        # 插件永远补不上。
+        missing_any = any(
+            p.name != "desktop" and p.name in old_version_roots
+            and _missing_new_plugins_for(p.name, p)
+            for p in profile_entries)
+        if not missing_any:
+            return {"status": "skipped",
+                    "detail": (f"本地 dsh-plugins {local_version} 已不新于远端 "
+                               f"{release.tag_name}，跳过插件更新")}
+        # 扩门放行且新根已在盘（上轮 sha256 已验并就位）：跳过下载/就位，
+        # 直接复用盘上新根注册——同版重装会对在用插件根做删后重建（churn +
+        # rmtree/rename 间隙编排被杀即插件根永久删除、无自愈，
+        # code-review 111c76f5474f 防护动机在本路径同样成立）。
+        reuse_root = expected_new_root.exists()
     # 解压目标 = 旧插件目录同级（MUST NOT 落在框架根内——design D6 边界）；
     # old_plugins_root 已是版本根的父目录（含 dsh-plugins-<tag> 子目录）
     new_parent = Path(old_plugins_root)
@@ -1682,80 +1981,10 @@ def update_plugins(ctx: ApplyContext) -> dict:
             "plugins",
             "插件新目录解压目标位于框架根内（违反 design D6 边界），插件更新中止",
         )
-    try:
-        new_root = extract_to_staging(
-            zip_path,
-            new_parent / f"plugins-staging-{time.strftime('%Y%m%d-%H%M%S')}")
-        expected_new_root = new_parent / f"dsh-plugins-{release.tag_name}"
-        if new_root != expected_new_root:
-            stale_sidecar = None
-            if expected_new_root.exists():
-                # 幂等：上次编排可能已在「就位完成、重注册失败」处中断——同名
-                # 同 tag 新目录已残留在盘，直接 rename 会因目标已存在确定性
-                # 失败。但逐 profile lagging 语义下残根可能已被部分 profile 的
-                # 清单 link 或 node_modules 实物链引用：先 _rmtree 会把在用
-                # profile 的链接目标整目录删除，就位 rename 失败即插件链接
-                # 永久悬空、重启插件全失效——与下方旧根清理特意跳过
-                # old_root == expected_new_root 的口径自相矛盾
-                # （code-review 3cd725c16c17）。被引用时改为 rename 让位再就位：
-                # 就位成功后回收让位目录，就位失败原样归还放弃本轮，消除先删
-                # 后置的悬空窗口；无引用（profiles 仍链旧根的原幂等形态）才走
-                # _rmtree（新内容经 sha256 强校验）。
-                if _expected_root_in_use(expected_new_root, profiles_dir,
-                                         ctx.framework_root):
-                    stale_sidecar = new_parent / (
-                        f"plugins-stale-{time.strftime('%Y%m%d-%H%M%S')}")
-                    try:
-                        os.rename(expected_new_root, stale_sidecar)
-                    except OSError as e:
-                        raise ApplyError(
-                            "plugins",
-                            f"插件残根让位失败（保留原目录，放弃本轮就位）: {e}",
-                        ) from e
-                else:
-                    _rmtree(expected_new_root)
-            try:
-                os.rename(new_root, expected_new_root)
-            except OSError as e:
-                if stale_sidecar is not None:
-                    # 就位失败：让位目录原样归还在用链接的目标位——归还成功
-                    # 即链接恢复有效；归还失败则 expected_new_root 保持缺失
-                    # （残根以 plugins-stale-* 形态滞留，不在 staging 清理
-                    # glob 内，等下轮重下或人工处置），在用插件链接此刻悬空，
-                    # 且本路径 raise 后不再走末尾 _dangling_plugin_links
-                    # 巡检——记 WARNING 并并入错误面（plugins_error →
-                    # status.detail）
-                    try:
-                        os.rename(stale_sidecar, expected_new_root)
-                    except OSError as restore_err:
-                        logger.warning(
-                            "apply: 插件残根归还失败（%s 未归位 %s），"
-                            "在用插件链接悬空待人工处置: %s",
-                            stale_sidecar, expected_new_root, restore_err)
-                        raise ApplyError(
-                            "plugins",
-                            f"插件新目录就位失败: {e}；残根归还亦失败，"
-                            f"在用插件链接悬空待人工处置（{stale_sidecar.name}"
-                            f" 未归位）",
-                        ) from e
-                raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
-            if stale_sidecar is not None:
-                _rmtree(stale_sidecar)
-            # 外壳收口（code-review 7d0108d69efa，与框架边 fenixd-update-
-            # staging-* 收口对称）：extract_to_staging 返回的内容根已 rename
-            # 走，plugins-staging-<ts> 外壳滞留为空目录——仅异常分支与救援
-            # 任务书人工步骤有清理面，成功路径逐轮线性累积。前缀防御：异常
-            # 形态下外壳名不带此前缀即跳过，绝不误删 new_parent 本体。
-            staging_shell = new_root.parent
-            if staging_shell.name.startswith("plugins-staging-"):
-                _rmtree(staging_shell)
-    except Exception:
-        # 解压/就位失败：plugins-staging-* 残留先回收再上抛（半截 staging 不在
-        # recover_interrupted 接管名单内、无自愈，反复失败线性累积占盘——
-        # code-review c3cb1f048bd8；本轮 downloads 暂存由编排失败收口统一回收）
-        for stale in sorted(new_parent.glob("plugins-staging-*")):
-            _rmtree(stale)
-        raise
+    downloads_dir = None
+    if not reuse_root:
+        downloads_dir = _download_and_place_plugin_root(
+            ctx, release, new_parent, expected_new_root, fw_root, profiles_dir)
 
     # 逐 profile 重注册
     rebind_detail = []
@@ -1831,6 +2060,92 @@ def update_plugins(ctx: ApplyContext) -> dict:
                 "下次更新自动重试")
     if errors:
         raise ApplyError("plugins", "插件重注册失败：" + "；".join(errors[:5]))
+
+    # ── 新发布插件自动注册（add-auto-register-new-plugins D3/D4/D8）──────
+    # 位置：逐 profile 重注册与 desktop 挂接之后、旧根清理之前——旧根尚在
+    # 才能做差集（D2）；排在清理前也保证新插件注册失败时不会因旧根已被删
+    # 而让用户两头落空。附加项语义（D4）：任何失败只记录不抛——不阻断更新、
+    # 不触发回滚、不影响既有 rebind_detail / errors 语义。执行面单循环逐个
+    # ``dsh plugin add``，MUST 串行（install.md 勘误 C5：并发 add 对 profile
+    # package.json 读-加-写回互相覆盖丢条目，D8）。
+    new_registered: "list[dict]" = []
+    new_failed: "list[dict]" = []
+    new_detail: "list[str]" = []
+    if auto_register:
+        for pdir in profile_entries:
+            pname = pdir.name
+            # desktop 由 rebind_desktop_profile 按装配三件套补条目（D5，
+            # ``dsh plugin`` CLI 对 desktop 硬性拒绝）；无 fenix link 的
+            # profile 零触碰（D3）。
+            if pname == "desktop" or pname not in old_version_roots:
+                continue
+            try:
+                missing = _missing_new_plugins_for(pname, pdir)
+                if missing is None:
+                    new_detail.append(
+                        f"{pname}：旧版本根缺失，无法判定新发布插件")
+                    continue
+                if not missing:
+                    continue  # 无新发布插件（或已全部在 profile 依赖中）
+                # missing 已剔除已在依赖中的包（闭包口径）：旧根有但用户从未
+                # 注册的不在差集内（不扩权），上轮 add 成功的零 churn（D3 幂等）
+                for name in sorted(missing):
+                    target = expected_new_root / missing[name]
+                    if not target.exists():
+                        new_failed.append({
+                            "profile": pname, "plugin": name,
+                            "error": f"新版本根缺插件目录 {missing[name]}"})
+                        continue
+                    rc, out, err = _run_dsh(
+                        ctx, ["plugin", "--profile", pname, "add",
+                              f"link:{target}"])
+                    if rc != 0:
+                        new_failed.append({
+                            "profile": pname, "plugin": name,
+                            "error": (err or out).strip()[:300]
+                            or f"dsh add 退出码 {rc}"})
+                        continue
+                    if not _plugin_declares_bundle(target):
+                        # plain 型（插件 package.json 未声明 dsh.bundle）：
+                        # add 只自动维护依赖与 bundles 数组，不写 patch 层
+                        # ——必须确保 cordis.patch.yml 顶层 - insert: 条目
+                        # 在场（容器键形态、按 id 去重），否则插件重启后
+                        # 不装载（D3 装载面分流；bundle 型 add 即装载完整）
+                        try:
+                            _ensure_cordis_insert_entries(pdir, [name])
+                        except OSError as e:
+                            new_failed.append({
+                                "profile": pname, "plugin": name,
+                                "error": f"依赖已装但 cordis.patch.yml "
+                                         f"写入失败: {e}"})
+                            continue
+                    miss_exports = verify_plugin_exports(target)
+                    if miss_exports:
+                        # add 已成功（profile 已含该插件）仍记 failed——
+                        # 由用户决定保留或移除，结果里说清楚（D4）
+                        new_failed.append({
+                            "profile": pname, "plugin": name,
+                            "error": f"exports 指向缺失 {miss_exports}"})
+                        continue
+                    new_registered.append({
+                        "profile": pname, "plugin": name,
+                        "target": str(target).replace(chr(92), "/")})
+            except Exception as e:  # noqa: BLE001 — 附加项：失败留痕不阻断
+                new_failed.append({
+                    "profile": pname, "plugin": "",
+                    "error": f"新插件注册步异常: {e}"})
+        for item in new_registered:
+            new_detail.append(
+                f"新发布插件已注册：{item['profile']}/{item['plugin']}"
+                f" → {item['target']}")
+        for item in new_failed:
+            label = (f"{item['profile']}/{item['plugin']}"
+                     if item.get("plugin") else item["profile"])
+            new_detail.append(f"新发布插件注册失败：{label}：{item['error']}")
+        if new_registered:
+            new_detail.append(
+                "需重启 dsh web / 完全退出桌面版（含托盘）后加载新插件")
+
     # 清理旧版本根目录（新目录已就位且重注册完成；新根本体不动）。
     # 保留判定（2026-11-29 用户实测：desktop-only 客户端旧根被删、desktop
     # link 全部悬空——design D6 不改写 desktop profile，但删其引用目标同样
@@ -1865,12 +2180,17 @@ def update_plugins(ctx: ApplyContext) -> dict:
         except OSError:
             rebind_detail.append(
                 f"旧插件版本目录 {old_root.name} 清理失败（保留，不影响新目录生效）")
-    if downloads_dir.exists():
+    if downloads_dir is not None and downloads_dir.exists():
         _rmtree(downloads_dir)
-    seg = {"status": "success", "detail": "；".join(rebind_detail),
+    seg = {"status": "success", "detail": "；".join(rebind_detail + new_detail),
            "version": release.tag_name}
     if desktop_rebind is not None:
         seg["desktop_rebind"] = desktop_rebind
+    if auto_register:
+        # 结果段（D7）：仅注册步执行时写入；配置关闭时不写该键（detail
+        # 同样不含新插件条目——new_detail 仅在 auto_register 分支内追加）
+        seg["new_plugins"] = {"registered": new_registered,
+                              "failed": new_failed}
     # 悬空巡检（报告建议②：不可达即显式告警，不让问题静默潜伏到重启）
     dangling = _dangling_plugin_links(profiles_dir)
     if dangling:
@@ -1973,13 +2293,69 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
             continue
         deps[pkg] = "link:" + str(new_target.resolve()).replace("\\", "/")
         rewritten.append((pkg, new_target))
+    # ── 新发布插件补条目（add-auto-register-new-plugins D5）──────────────
+    # 重建链接前按同一差集口径（_new_plugins_for_profile）判定缺失的新发布
+    # 插件，补进 desktop 装配三件套：bundle 型（新根内该插件 package.json
+    # 声明 dsh.bundle）追加 dependencies link 与 dsh.profile.bundles 数组
+    # 条目；plain 型追加 dependencies link 与 cordis.patch.yml 顶层
+    # - insert: 条目（{id, name} 容器键形态；bundle 型禁入 insert——桌面版
+    # 重复 insert 有双重装载风险）。已在依赖/bundles/insert 中的条目零重复
+    # （幂等）；新插件条目纳入既有 pnpm 重建清单（junction 生成）。
+    desktop_added: "list[tuple[str, Path]]" = []
+    bundles_to_append: "list[str]" = []
+    plain_to_insert: "list[str]" = []
+    if matched:
+        baseline = matched[0][1]  # desktop 当前指向的版本根
+        if baseline == new_root:
+            # 已指向最新根（上轮挂接完成、补条目前的中断形态）：回落盘上
+            # 更旧最新根做差集；盘上无更旧根 → 跳过追加不报错
+            baseline = _fallback_baseline_root(new_root)
+        missing = None
+        if baseline is not None and Path(baseline).is_dir():
+            missing = _new_plugins_for_profile(new_root, baseline)
+        if missing:
+            for name in sorted(missing):
+                if name in deps:
+                    continue  # 已在依赖中（含 matched 既有插件）——幂等
+                target = new_root / missing[name]
+                if not target.exists():
+                    continue  # 新根缺目录：跳过（附加项失败软化，下次重试）
+                deps[name] = "link:" + str(target.resolve()).replace("\\", "/")
+                desktop_added.append((name, target))
+                if _plugin_declares_bundle(target):
+                    bundles_to_append.append(name)
+                else:
+                    plain_to_insert.append(name)
+    if desktop_added and already == len(matched):
+        # desktop 已全指向最新根：不走下方普通分支的统一写盘，补条目在此落盘
+        payload["dependencies"] = deps
+        if bundles_to_append:
+            _prof = payload.get("dsh.profile")
+            if not isinstance(_prof, dict):
+                _prof = {}
+            _bundles = _prof.get("bundles")
+            if not isinstance(_bundles, list):
+                _bundles = []
+            for _nm in bundles_to_append:
+                if _nm not in _bundles:
+                    _bundles.append(_nm)
+            _prof["bundles"] = _bundles
+            payload["dsh.profile"] = _prof
+        atomic_write_text(
+            pkg_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    if plain_to_insert:
+        try:
+            _ensure_cordis_insert_entries(pdir, plain_to_insert)
+        except OSError:
+            pass  # patch 层写失败软化：依赖已装，下次更新重试补条目
+
     if already == len(matched):
         # package.json 已指向最新根 ≠ node_modules 指向已重建：上一轮
         # pnpm 失败留下的「link 已改写、junction 仍指旧根」状态（2026-11-30
         # 客户端实测）若按 noop 放行旧根清理会把桌面版 link 打悬空——
         # 失配清单已由上方循环收集进 stale_pairs（此时 matched 每项均走
         # already 分支，判定与元素形态一致），直接复用不重复遍历。
-        stale = stale_pairs
+        stale = stale_pairs + desktop_added
         if not stale:
             return {"status": "noop",
                     "detail": f"desktop profile 已指向最新版本根 {new_root.name}",
@@ -1989,14 +2365,34 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
             return {"status": "failed",
                     "detail": ("node_modules 指向失配且重建失败"
                                "（可重试挂接）: " + (err or out).strip()[:300])}
+        parts = []
+        if desktop_added:
+            parts.append("新插件装配条目已补：" + "、".join(
+                n for n, _ in desktop_added))
+        if stale_pairs:
+            parts.append(f"node_modules 指向已重建（{len(stale_pairs)} 个）")
         return {"status": "success",
-                "detail": f"node_modules 指向已重建（{len(stale)} 个）",
+                "detail": "；".join(parts) +
+                          "（desktop profile 需完全退出桌面版含托盘后重启加载）",
                 "version": plugins_version_from_dirname(new_root.name)}
     if not rewritten:
         return {"status": "failed",
                 "detail": "无可挂接条目：" + "；".join(errors[:3])}
 
     payload["dependencies"] = deps
+    if bundles_to_append:
+        # bundle 型新插件追加 dsh.profile.bundles 数组条目（按名去重）
+        _prof = payload.get("dsh.profile")
+        if not isinstance(_prof, dict):
+            _prof = {}
+        _bundles = _prof.get("bundles")
+        if not isinstance(_bundles, list):
+            _bundles = []
+        for _nm in bundles_to_append:
+            if _nm not in _bundles:
+                _bundles.append(_nm)
+        _prof["bundles"] = _bundles
+        payload["dsh.profile"] = _prof
     # 原子写收口（mkstemp + os.replace，code-review item f1f492e94afc）：
     # 进程被杀/磁盘满/断电不留半截 package.json（desktop profile 损坏则
     # detect_plugins_state 与桌面版读取全部失败）
@@ -2008,14 +2404,14 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
     # 可能没有 pnpm，编排服务环境亦可能缺用户级 PATH（2026-11-30 客户端
     # 实测双因叠加）。
     rc, out, err = _install_desktop_links(
-        pdir, rewritten + stale_pairs, pnpm_runner)
+        pdir, rewritten + desktop_added + stale_pairs, pnpm_runner)
     if rc != 0:
         return {"status": "failed",
                 "detail": ("package.json link 已改写，pnpm install 失败"
                            "（可重试挂接）: " + (err or out).strip()[:300])}
 
     missing_all = []
-    for pkg, new_target in rewritten:
+    for pkg, new_target in rewritten + desktop_added:
         missing = verify_plugin_exports(new_target)
         if missing:
             missing_all.append(f"{pkg}: exports 指向缺失 {missing}")

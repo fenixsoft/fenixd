@@ -753,11 +753,17 @@ class TestRecovery:
 # ── 2.6 插件更新编排 ──────────────────────────────────────────────────
 
 
-def _plugins_fixture(sb):
-    """旧插件 v0.1.2（含两个 fenix 插件 + lib）+ 新版 v0.1.3 zip 假资产。"""
+def _plugins_fixture(sb, extra_old=(), extra_new=(), plain_new=()):
+    """旧插件 v0.1.2（含两个 fenix 插件 + lib）+ 新版 v0.1.3 zip 假资产。
+
+    extra_old：仅加进旧根的插件目录名（「旧根有但未注册」场景）；
+    extra_new：新根附加的 bundle 型插件（package.json 声明 dsh.bundle，
+    与 fenix-dsh-pinned-tabs 真实形态一致）；plain_new：新根附加的 plain
+    型插件（未声明 dsh.bundle，须经 cordis.patch.yml insert 装载）。
+    """
     plugins_parent = sb["tmp"] / "tools"
     old_root = plugins_parent / "dsh-plugins-v0.1.2"
-    for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+    for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish", *extra_old):
         pdir = old_root / plug
         pdir.mkdir(parents=True)
         (pdir / "package.json").write_text(json.dumps({
@@ -774,21 +780,90 @@ def _plugins_fixture(sb):
         }), encoding="utf-8")
         (pdir / "lib").mkdir()
         (pdir / "lib" / "index.js").write_text("module.exports={};", encoding="utf-8")
+    for plug in extra_new:
+        pdir = new_root / plug
+        pdir.mkdir(parents=True)
+        (pdir / "package.json").write_text(json.dumps({
+            "name": plug, "exports": {"import": "./lib/index.js"},
+            "dsh.bundle": {"entry": "./lib/index.js"},
+        }), encoding="utf-8")
+        (pdir / "lib").mkdir()
+        (pdir / "lib" / "index.js").write_text("module.exports={};", encoding="utf-8")
+    for plug in plain_new:
+        pdir = new_root / plug
+        pdir.mkdir(parents=True)
+        (pdir / "package.json").write_text(json.dumps({
+            "name": plug, "exports": {"import": "./lib/index.js"},
+        }), encoding="utf-8")
+        (pdir / "lib").mkdir()
+        (pdir / "lib" / "index.js").write_text("module.exports={};", encoding="utf-8")
     zzip = make_zip(new_root, "dsh-plugins-v0.1.3",
                     sb["tmp"] / "dist" / "dsh-plugins-v0.1.3.zip")
     return old_root, zzip
 
 
-def _write_profile(profiles_dir, name, deps):
+def _write_profile(profiles_dir, name, deps, extra_payload=None):
     pdir = profiles_dir / name
     pdir.mkdir(parents=True, exist_ok=True)
+    payload = {"dependencies": deps}
+    if extra_payload:
+        payload.update(extra_payload)
     (pdir / "package.json").write_text(
-        json.dumps({"dependencies": deps}), encoding="utf-8")
+        json.dumps(payload), encoding="utf-8")
     return pdir
 
 
+def _write_profile_patch(profiles_dir, name, patch_text):
+    """写 profile 的 cordis.patch.yml（plain 型插件装载面场景）。"""
+    pdir = profiles_dir / name
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "cordis.patch.yml").write_text(patch_text, encoding="utf-8")
+    return pdir / "cordis.patch.yml"
+
+
+def _stub_dsh_pkg_writer(profiles_dir, dsh_calls):
+    """dsh 桩：add/remove 同步维护 profile package.json dependencies（模拟
+    真 dsh CLI 的「读-加-写回」行为），供幂等/重复执行断言。恒成功。"""
+    def runner(argv):
+        dsh_calls.append(argv)
+        if argv[:2] == ["plugin", "--profile"] and len(argv) >= 5:
+            pname, op, ref = argv[2], argv[3], argv[-1]
+            pkg = Path(profiles_dir) / pname / "package.json"
+            try:
+                payload = json.loads(pkg.read_text(encoding="utf-8"))
+            except (OSError, ValueError, UnicodeDecodeError):
+                payload = {"dependencies": {}}
+            deps = payload.setdefault("dependencies", {})
+            if op == "add":
+                deps[Path(ref[len("link:"):]).name] = ref
+            elif op == "remove":
+                deps.pop(ref, None)
+            pkg.write_text(json.dumps(payload), encoding="utf-8")
+        return 0, "", ""
+    return runner
+
+
+def _place_new_root_on_disk(sb, plugins=("fenix-dsh-auth",
+                                         "fenix-dsh-chat-polish",
+                                         "fenix-dsh-pinned-tabs"),
+                            root_tag="dsh-plugins-v0.1.3"):
+    """把与 v0.1.3 zip 同内容的新版本根直接预置在盘（中断恢复形态）。"""
+    new_root = (sb["tmp"] / "tools" / root_tag)
+    new_root.mkdir(parents=True, exist_ok=True)
+    for plug in plugins:
+        pdir = new_root / plug
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / "package.json").write_text(json.dumps({
+            "name": plug, "exports": {"import": "./lib/index.js"},
+            "dsh.bundle": {"entry": "./lib/index.js"},
+        }), encoding="utf-8")
+        (pdir / "lib").mkdir(exist_ok=True)
+        (pdir / "lib" / "index.js").write_text("module.exports={};", encoding="utf-8")
+    return new_root
+
+
 class TestPluginsUpdate:
-    def _ctx(self, sb, old_root, zzip, dsh_calls):
+    def _ctx(self, sb, old_root, zzip, dsh_calls, **overrides):
         http = fake_http_factory(plugins_zip=zzip)
 
         def download_impl(url, dest):
@@ -799,8 +874,10 @@ class TestPluginsUpdate:
             dsh_calls.append(argv)
             return 0, "", ""
 
-        return make_ctx(sb, http_get=http, download_impl=download_impl,
-                        dsh_runner=dsh_runner)
+        overrides.setdefault("http_get", http)
+        overrides.setdefault("download_impl", download_impl)
+        overrides.setdefault("dsh_runner", dsh_runner)
+        return make_ctx(sb, **overrides)
 
     def test_reregistration_flow(self, sandbox):
         old_root, zzip = _plugins_fixture(sandbox)
@@ -1016,6 +1093,267 @@ class TestPluginsUpdate:
         with pytest.raises(ApplyError) as ei:
             update_plugins(ctx)
         assert "exports" in str(ei.value)
+
+    # ── 新发布插件自动注册（add-auto-register-new-plugins）───────────────
+
+    NEW_PLUGIN = "fenix-dsh-pinned-tabs"
+
+    def test_new_plugin_auto_registered(self, sandbox):
+        """新发布插件自动注册：v0.1.2→v0.1.3 含 pinned-tabs，串行 add +
+        exports 验证，new_plugins.registered 形状符合契约。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        adds = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+                and "add" in a]
+        removes = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+                   and "remove" in a]
+        # 既有 2 插件重注册（remove+add）+ 1 个新插件 add（无 remove）
+        assert len(removes) == 2 and len(adds) == 3
+        new_root = old_root.parent / "dsh-plugins-v0.1.3"
+        assert adds[-1] == ["plugin", "--profile", "fenix", "add",
+                            f"link:{new_root}/{self.NEW_PLUGIN}"]
+        seg = result["new_plugins"]
+        assert seg["failed"] == []
+        assert len(seg["registered"]) == 1
+        item = seg["registered"][0]
+        assert item["profile"] == "fenix"
+        assert item["plugin"] == self.NEW_PLUGIN
+        assert item["target"].replace("\\", "/").endswith(
+            f"dsh-plugins-v0.1.3/{self.NEW_PLUGIN}")
+        detail_lines = result["detail"].split("；")
+        assert any("新发布插件已注册" in ln for ln in detail_lines)
+        assert any("需重启 dsh web / 完全退出桌面版（含托盘）后加载新插件"
+                   in ln for ln in detail_lines)
+
+    def test_old_root_unregistered_plugin_not_expanded(self, sandbox):
+        """旧根有但用户从未注册的插件不借更新扩权（差集以旧根为基）。"""
+        old_root, zzip = _plugins_fixture(
+            sandbox, extra_old=("fenix-dsh-brand-fenix",),
+            extra_new=(self.NEW_PLUGIN,), plain_new=("fenix-dsh-brand-fenix",))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        assert [i["plugin"] for i in result["new_plugins"]["registered"]] \
+            == [self.NEW_PLUGIN]
+        assert not any("brand-fenix" in json.dumps(a) for a in dsh_calls)
+
+    def test_new_plugin_add_failure_isolated(self, sandbox):
+        """单插件 add 失败（incompatible-version）：段 success、failed 落账、
+        重注册结果不受影响、旧根清理仍按既有保留判定执行。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        http = fake_http_factory(plugins_zip=zzip)
+
+        def download_impl(url, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(zzip.read_bytes())
+
+        def dsh_runner(argv):
+            dsh_calls.append(argv)
+            if self.NEW_PLUGIN in json.dumps(argv) and "add" in argv:
+                return 1, "", "incompatible-version: dsh >= 99 required"
+            return 0, "", ""
+
+        ctx = make_ctx(sandbox, http_get=http, download_impl=download_impl,
+                       dsh_runner=dsh_runner)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"  # 附加项失败不阻断更新
+        assert result["new_plugins"]["failed"] == [{
+            "profile": "fenix", "plugin": self.NEW_PLUGIN,
+            "error": "incompatible-version: dsh >= 99 required"}]
+        assert result["new_plugins"]["registered"] == []
+        # 重注册照常完成（2 remove + 2 add）、旧根清理照常（保留判定放行）
+        removes = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+                   and "remove" in a]
+        assert len(removes) == 2
+        assert not old_root.exists()
+        assert any("新发布插件注册失败" in ln
+                   for ln in result["detail"].split("；"))
+
+    def test_auto_register_disabled(self, sandbox):
+        """配置关闭：不执行注册步，无 new_plugins 键，detail 无新插件条目。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls,
+                        config=UpdateConfig(plugins_auto_register_new=False))
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        assert "new_plugins" not in result
+        adds = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+                and "add" in a]
+        assert len(adds) == 2  # 仅重注册
+        assert not any(self.NEW_PLUGIN in json.dumps(a) for a in dsh_calls)
+        assert not any("新发布" in ln for ln in result["detail"].split("；"))
+
+    def test_resume_registers_missing_new_plugin_zero_churn(self, sandbox):
+        """中断恢复：profile 已不落后（link 指向新根）但缺 pinned-tabs——
+        补注册、既有插件零 remove/add、未触发 zip 下载与就位（复用盘上新根）。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        new_root = _place_new_root_on_disk(sandbox)
+        new_abs = new_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{new_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{new_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        http = fake_http_factory(plugins_zip=zzip)
+
+        def download_impl(url, dest):
+            raise AssertionError(f"恢复形态不得重新下载: {url}")
+
+        ctx = make_ctx(sandbox, http_get=http, download_impl=download_impl,
+                       dsh_runner=_stub_dsh_pkg_writer(
+                           sandbox["profiles_dir"], dsh_calls))
+        result = update_plugins(ctx)
+        assert result["status"] == "success"  # skip 门扩门放行（非 skipped）
+        removes = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+                   and "remove" in a]
+        assert removes == []  # 零 remove churn
+        assert [a[-1] for a in dsh_calls if "add" in a] == [
+            f"link:{new_abs}/{self.NEW_PLUGIN}"]
+        assert [i["plugin"] for i in result["new_plugins"]["registered"]] \
+            == [self.NEW_PLUGIN]
+        assert old_root.exists()  # 回落差集基线根保留（清理判定不波及）
+
+    def test_skip_gate_holds_when_no_missing_new_plugins(self, sandbox):
+        """无滞后且无缺失新插件（差集剔除已注册依赖后为空）→ 保持整边 skip
+        语义，不产生任何 dsh 调用。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        new_root = _place_new_root_on_disk(sandbox)
+        new_abs = new_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{new_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{new_abs}/fenix-dsh-chat-polish",
+            self.NEW_PLUGIN: f"link:{new_abs}/{self.NEW_PLUGIN}",
+        })
+        dsh_calls = []
+        http = fake_http_factory(plugins_zip=zzip)
+
+        def download_impl(url, dest):
+            raise AssertionError(f"已最新形态不得下载: {url}")
+
+        ctx = make_ctx(sandbox, http_get=http, download_impl=download_impl,
+                       dsh_runner=_stub_dsh_pkg_writer(
+                           sandbox["profiles_dir"], dsh_calls))
+        result = update_plugins(ctx)
+        assert result["status"] == "skipped"
+        assert dsh_calls == []
+
+    def test_plain_new_plugin_gets_cordis_insert(self, sandbox):
+        """plain 型新插件（未声明 dsh.bundle）：add 后 cordis.patch.yml 顶层
+        - insert: 条目补齐；重复执行不重复追加。"""
+        plain_name = "fenix-dsh-notes"
+        old_root, zzip = _plugins_fixture(sandbox, plain_new=(plain_name,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls,
+                        dsh_runner=_stub_dsh_pkg_writer(
+                            sandbox["profiles_dir"], dsh_calls))
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        patch = (sandbox["profiles_dir"] / "fenix" / "cordis.patch.yml").read_text(
+            encoding="utf-8")
+        assert "- insert:" in patch
+        assert f"- id: {plain_name}" in patch
+        assert f"name: {plain_name}" in patch
+        # 重复执行：插件已在依赖中（桩写回）→ 稳态整边 skipped、insert 不重复
+        before = patch
+        result2 = update_plugins(ctx)
+        assert result2["status"] == "skipped"
+        patch2 = (sandbox["profiles_dir"] / "fenix" / "cordis.patch.yml").read_text(
+            encoding="utf-8")
+        assert patch2 == before
+
+    def test_two_new_plugins_added_serially(self, sandbox):
+        """两个新插件时 add 严格串行（按调用序断言，无交错）。"""
+        old_root, zzip = _plugins_fixture(
+            sandbox, extra_new=("fenix-dsh-zeta", "fenix-dsh-alpha"))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        new_root = old_root.parent / "dsh-plugins-v0.1.3"
+        seq = [a for a in dsh_calls if a[:2] == ["plugin", "--profile"]
+               and "add" in a and ("fenix-dsh-zeta" in a[-1]
+                                   or "fenix-dsh-alpha" in a[-1])]
+        # sorted(missing) 顺序：alpha → zeta，且两调用之间无其他调用交错
+        idx = [dsh_calls.index(a) for a in seq]
+        assert seq == [
+            ["plugin", "--profile", "fenix", "add",
+             f"link:{new_root}/fenix-dsh-alpha"],
+            ["plugin", "--profile", "fenix", "add",
+             f"link:{new_root}/fenix-dsh-zeta"]]
+        assert idx[1] == idx[0] + 1
+
+    def test_profile_without_fenix_links_untouched(self, sandbox):
+        """无 fenix link 的 profile（headless）零触碰。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+        })
+        _write_profile(sandbox["profiles_dir"], "headless", {
+            "dsh-plugin-loopback-trust": "link:/opt/other/loopback-trust",
+        })
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"
+        assert not any(a[2] == "headless" for a in dsh_calls
+                       if a[:2] == ["plugin", "--profile"])
+        assert not (sandbox["profiles_dir"] / "headless" / "cordis.patch.yml").exists()
+
+    def test_missing_old_root_skipped_with_note(self, sandbox):
+        """旧根缺失（悬空 link）：不为该 profile 注册任何插件，detail 注明
+        「旧版本根缺失，无法判定新发布插件」。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        old_abs = old_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
+        })
+        import shutil as _shutil
+        _shutil.rmtree(old_root)  # 旧根已被历史清理 → 悬空 link
+        dsh_calls = []
+        ctx = self._ctx(sandbox, old_root, zzip, dsh_calls)
+        result = update_plugins(ctx)
+        assert result["status"] == "success"  # 重注册照常（新根在盘）
+        assert result["new_plugins"]["registered"] == []
+        assert result["new_plugins"]["failed"] == []
+        assert any("旧版本根缺失，无法判定新发布插件" in ln
+                   for ln in result["detail"].split("；"))
 
 
 class TestVerifyExports:
@@ -1578,8 +1916,12 @@ class TestWindowsDashboardHosting:
 class TestDesktopRebind:
     """rebind_desktop_profile（v0.2.20）：§12.4 手动半步一键化的引擎侧。"""
 
-    def _fixture(self, sb):
-        """desktop profile（link 指向旧 v0.1.2 根）+ 已就位新 v0.1.3 根。"""
+    def _fixture(self, sb, extra_new=(), plain_new=(), with_assembly=True):
+        """desktop profile（link 指向旧 v0.1.2 根）+ 已就位新 v0.1.3 根。
+
+        with_assembly=True 时 desktop package.json 带 dsh.profile.bundles
+        数组、cordis.patch.yml 带既有 insert 条目（装配三件套完整形态）。
+        """
         plugins_parent = sb["tmp"] / "tools"
         old_root = plugins_parent / "dsh-plugins-v0.1.2"
         new_root = plugins_parent / "dsh-plugins-v0.1.3"
@@ -1593,12 +1935,30 @@ class TestDesktopRebind:
                 (pdir / "lib").mkdir(exist_ok=True)
                 (pdir / "lib" / "index.js").write_text(
                     "module.exports={};", encoding="utf-8")
+        for plug, bundle in ([(p, True) for p in extra_new]
+                             + [(p, False) for p in plain_new]):
+            pdir = new_root / plug
+            pdir.mkdir(parents=True)
+            pkg = {"name": plug, "exports": {"import": "./lib/index.js"}}
+            if bundle:
+                pkg["dsh.bundle"] = {"entry": "./lib/index.js"}
+            (pdir / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+            (pdir / "lib").mkdir()
+            (pdir / "lib" / "index.js").write_text(
+                "module.exports={};", encoding="utf-8")
         old_abs = old_root.resolve()
+        assembly = ({"dsh.profile": {"bundles": ["fenix-dsh-bundle"]}}
+                    if with_assembly else None)
         desktop = _write_profile(sb["profiles_dir"], "desktop", {
             "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
             "fenix-dsh-chat-polish": f"link:{old_abs}/fenix-dsh-chat-polish",
             "dsh-plugin-loopback-trust": "link:/opt/other/loopback-trust",
-        })
+        }, extra_payload=assembly)
+        if with_assembly:
+            _write_profile_patch(sb["profiles_dir"], "desktop",
+                                 "# 既有 patch 条目\n- insert:\n"
+                                 "    - id: dsh-plugin-loopback-trust\n"
+                                 "      name: dsh-plugin-loopback-trust\n")
         return desktop, old_root, new_root.resolve()
 
     def test_rebind_junction_fallback_without_pnpm(self, sandbox, monkeypatch):
@@ -1772,6 +2132,110 @@ class TestDesktopRebind:
             pnpm_runner=lambda argv, cwd: (1, "", "pnpm boom"))
         assert result["status"] == "failed"
         assert "pnpm install 失败" in result["detail"]
+
+    # ── desktop 补新插件条目（add-auto-register-new-plugins D5）─────────
+
+    NEW_PLUGIN = "fenix-dsh-pinned-tabs"
+
+    def test_desktop_new_bundle_plugin_assembly_appended(self, sandbox):
+        """bundle 型新插件：dependencies link + dsh.profile.bundles 数组条目
+        被追加；不进 cordis.patch.yml insert（禁入防双重装载）。"""
+        desktop, old_root, new_root = self._fixture(
+            sandbox, extra_new=(self.NEW_PLUGIN,))
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "success"
+        payload = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        deps = payload["dependencies"]
+        assert deps[self.NEW_PLUGIN].replace("\\", "/") == \
+            f"link:{new_root}/{self.NEW_PLUGIN}"
+        assert payload["dsh.profile"]["bundles"] == [
+            "fenix-dsh-bundle", self.NEW_PLUGIN]
+        patch = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
+        assert self.NEW_PLUGIN not in patch  # bundle 型禁入 insert
+        assert "- id: dsh-plugin-loopback-trust" in patch  # 既有条目保留
+
+    def test_desktop_new_plain_plugin_insert_appended(self, sandbox):
+        """plain 型新插件：dependencies link + cordis.patch.yml insert 条目
+        被追加；不进 bundles 数组。"""
+        plain_name = "fenix-dsh-notes"
+        desktop, old_root, new_root = self._fixture(
+            sandbox, plain_new=(plain_name,))
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "success"
+        payload = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        assert payload["dependencies"][plain_name].replace("\\", "/") == \
+            f"link:{new_root}/{plain_name}"
+        assert payload["dsh.profile"]["bundles"] == ["fenix-dsh-bundle"]
+        patch = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
+        assert f"- id: {plain_name}" in patch
+        assert f"name: {plain_name}" in patch
+
+    def test_desktop_append_idempotent(self, sandbox):
+        """重复执行不产生重复条目（deps / bundles / insert 按 id 去重）。"""
+        desktop, old_root, new_root = self._fixture(
+            sandbox, extra_new=(self.NEW_PLUGIN,))
+        kwargs = dict(profiles_dir=sandbox["profiles_dir"],
+                      pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert rebind_desktop_profile(**kwargs)["status"] == "success"
+        payload1 = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        patch1 = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
+        assert rebind_desktop_profile(**kwargs)["status"] == "success"
+        payload2 = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        patch2 = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
+        assert payload2["dsh.profile"]["bundles"].count(self.NEW_PLUGIN) == 1
+        assert list(payload2["dependencies"].keys()) == list(
+            payload1["dependencies"].keys())
+        assert patch2 == patch1
+
+    def test_desktop_missing_old_root_no_append(self, sandbox):
+        """旧根缺失：跳过追加不报错，既有重写流程不受影响。"""
+        desktop, old_root, new_root = self._fixture(
+            sandbox, extra_new=(self.NEW_PLUGIN,))
+        import shutil as _shutil
+        _shutil.rmtree(old_root)  # 差集基线根不在盘 → 不追加
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "success"
+        payload = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        assert self.NEW_PLUGIN not in payload["dependencies"]
+        assert payload["dsh.profile"]["bundles"] == ["fenix-dsh-bundle"]
+
+    def test_desktop_already_latest_appends_new_plugin(self, sandbox):
+        """desktop 已指向最新根但缺新插件（挂接后、补条目前中断）：回落盘上
+        更旧根做差集补条目，junction 重建后 success。"""
+        import core.self_update_apply as sua
+        desktop, old_root, new_root = self._fixture(
+            sandbox, extra_new=(self.NEW_PLUGIN,))
+        pkg = desktop / "package.json"
+        payload = json.loads(pkg.read_text(encoding="utf-8"))
+        for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+            payload["dependencies"][plug] = f"link:{new_root}/{plug}"
+        pkg.write_text(json.dumps(payload), encoding="utf-8")
+        nm = desktop / "node_modules"
+        nm.mkdir(exist_ok=True)
+        for plug in ("fenix-dsh-auth", "fenix-dsh-chat-polish"):
+            os.symlink(str(new_root / plug), str(nm / plug))
+        result = rebind_desktop_profile(
+            profiles_dir=sandbox["profiles_dir"],
+            pnpm_runner=lambda argv, cwd: (0, "", ""))
+        assert result["status"] == "success"
+        payload = json.loads((desktop / "package.json").read_text(
+            encoding="utf-8"))
+        assert payload["dependencies"][self.NEW_PLUGIN].replace("\\", "/") == \
+            f"link:{new_root}/{self.NEW_PLUGIN}"
+        assert payload["dsh.profile"]["bundles"] == [
+            "fenix-dsh-bundle", self.NEW_PLUGIN]
+        assert "新插件装配条目已补" in result["detail"]
 
     def test_plugins_cleanup_preserves_desktop_referenced_root(
             self, sandbox, monkeypatch):

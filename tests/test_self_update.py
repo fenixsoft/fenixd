@@ -141,6 +141,35 @@ class TestUpdateConfig:
         assert load_update_config() == UpdateConfig(
             mirror=self_update_mod.UPDATE_MIRROR_DEFAULT)
 
+    def test_plugins_auto_register_new_defaults_true(self):
+        # 键缺省（update.plugins 段缺失 / auto_register_new 键缺失）→ True
+        assert load_update_config(
+            config={}).plugins_auto_register_new is True
+        assert load_update_config(config={
+            "update": {}}).plugins_auto_register_new is True
+        assert load_update_config(config={
+            "update": {"plugins": {}}}).plugins_auto_register_new is True
+
+    def test_plugins_auto_register_new_explicit_false(self):
+        # 显式 false → False（逃生门：只停新插件注册步，重注册不变）
+        cfg = load_update_config(config={
+            "update": {"plugins": {"auto_register_new": False}}})
+        assert cfg.plugins_auto_register_new is False
+        assert cfg.enabled is True  # 既有键不受子段影响
+
+    def test_plugins_auto_register_new_non_bool_falls_back(self):
+        # 非布尔（字符串 "no" / 数字 / null）→ 回退缺省 True（_coerce_bool 口径）
+        for junk in ("no", "false", 0, 1, None, ["false"]):
+            assert load_update_config(config={
+                "update": {"plugins": {"auto_register_new": junk}}}
+            ).plugins_auto_register_new is True, junk
+
+    def test_plugins_segment_wrong_type_falls_back(self):
+        # plugins 段非 dict（字符串/列表/null）→ 整段回退缺省，不报错
+        for junk in ("yes", ["false"], None, 3):
+            assert load_update_config(config={
+                "update": {"plugins": junk}}).plugins_auto_register_new is True, junk
+
 
 class TestDefaultMirrorChannel:
     """缺省镜像通道（2026-11-28）：三态加载 + 双通道候选列表。"""
