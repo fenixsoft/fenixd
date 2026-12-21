@@ -7,10 +7,15 @@
   ``undispatched_batches`` / 锚 ``gap_kind`` / run_metrics 行）；429 止损标记、
   error、超时（异常折算）收场不判早退；无缺批的其余缺口 gap_kind=other；
   锚 payload 新字段（gap_kind / undispatched_batches）读写原样透传；
+  风暴 + 计划缺批强制覆盖缺口降格（缺口低于阈值也不判 success）、止损
+  收场自审占比留痕（self_reviewed_rows/shard_rows）、window 档风暴收场
+  不写缺口锚不走降格；
 - 即时接管：worker 在 run 返回 ``early_exit=True`` 后同迭代调用锚消费并派发
   续审（日志含 ``takeover=early_exit`` 与 ``takeover_latency_s``）；夜窗 /
   单飞 / attempts 耗尽 / 429 归因拒绝时回退 tick 通道且锚在册、不重复派发；
   非早退缺口不触发接管；接管模式续审 run 自身早退不递归接管；
+  风暴锚（gap_kind=review_429_storm）不做同迭代即时接管、保持在册沿
+  tick 通道续审；
 - 计划接管：``write_takeover_plan`` 只含缺批（批文件 ∩ 剩余）+ 尾批；
   origin 计划缺失 / 损坏返回 None 且派发照常（留痕「无计划可接管」）；
   prompt 在 ``takeover_plan_path`` 非空时渲染条款、为空时不渲染且与改动前
@@ -214,6 +219,89 @@ class TestEarlyExitDetection(unittest.TestCase):
         anchor = read_pending_writeoff(self.proot)
         self.assertEqual(anchor.get("gap_kind"), "review_429_storm")
         self.assertNotEqual(anchor.get("gap_kind"), "early_exit")
+
+    def test_storm_closeout_self_review_ratio_logged(self):
+        # 止损收场必留自审占比：主产物行=编排者自审行、分片行=子代理行
+        #（fix-review-429-storm-and-run-at-default 2.1/规格场景「自审占比留痕」）
+        covered = self.manifest[:25]
+        out = (self.proot / ".fenix" / "code-review"
+               / "out-code-review-2010.jsonl")
+        out.write_text(
+            "".join(json.dumps({"file": f, "findings": []}) + "\n"
+                    for f in covered), encoding="utf-8")
+        shard = (self.proot / ".fenix" / "code-review"
+                 / "out-code-review-2010-b1.jsonl")
+        shard.write_text(
+            "".join(json.dumps({"file": f, "findings": []}) + "\n"
+                    for f in self.manifest[25:]), encoding="utf-8")
+        runner = _GateRunner(
+            self.proot, "code-review-2010", covered,
+            output="100 files reviewed"
+                   " [review_429_storm=true; failed_shards=3]")
+        _write_plan(self.proot, "code-review-2010", [
+            {"batch": "b1", "files": list(self.manifest[0:50])},
+            {"batch": "b2", "files": list(self.manifest[50:80])},
+            {"batch": "b3", "files": list(self.manifest[80:100])},
+        ])
+        run_code_review(runner, list(self.manifest),
+                        review_kind="manual_full", window_start=None,
+                        scope="full")
+        self.assertTrue(
+            runner.logger.has("self_reviewed_rows=25 shard_rows=75"),
+            "止损收场必留 self_reviewed_rows/shard_rows 留痕")
+        self.assertTrue(runner.logger.has("429 风暴止损收场"))
+
+    def test_storm_small_gap_still_demoted(self):
+        # 风暴 + 计划缺批强制降格：缺口低于阈值（1/100 = 1% ≤ 2%）也走
+        # 覆盖缺口降格（partial + 锚），不允许 success 放行止损收场
+        covered = self.manifest[:99]
+        runner = _GateRunner(
+            self.proot, "code-review-2013", covered,
+            output="100 files reviewed"
+                   " [review_429_storm=true; failed_shards=3]")
+        _write_plan(self.proot, "code-review-2013", [
+            {"batch": "b1", "files": list(self.manifest[0:50])},
+            {"batch": "b2", "files": list(self.manifest[50:99])},
+            {"batch": "b3", "files": list(self.manifest[99:100])},
+        ])
+        result = run_code_review(runner, list(self.manifest),
+                                 review_kind="manual_full", window_start=None,
+                                 scope="full")
+        self.assertFalse(result.success, "风暴止损收场缺口再小不判 success")
+        self.assertFalse(result.early_exit, "风暴收场不判早退（排除项保持）")
+        anchor = read_pending_writeoff(self.proot)
+        self.assertEqual(anchor.get("reason"), "coverage_gap")
+        self.assertEqual(anchor.get("gap_kind"), "review_429_storm")
+        self.assertEqual(anchor.get("undispatched_batches"), ["b3"])
+
+    def test_non_storm_closeout_no_ratio_log(self):
+        # 非止损收场不留自审占比行（无观测价值的日志不做）
+        result, runner = self._run("code-review-2011", self.manifest[:50])
+        self.assertFalse(runner.logger.has("self_reviewed_rows="),
+                         "非止损收场不留自审占比行")
+
+    def test_window_storm_closeout_no_gap_anchor_no_demotion(self):
+        # window 档（window_start 非 None）风暴收场：不写缺口锚、不走降格
+        # （既有降格分支仅全仓档可达；可见性由 review_429_storm 告警承担）
+        covered = self.manifest[:50]
+        runner = _GateRunner(
+            self.proot, "code-review-2012", covered,
+            output="100 files reviewed"
+                   " [review_429_storm=true; failed_shards=3]")
+        _write_plan(self.proot, "code-review-2012", [
+            {"batch": "b1", "files": list(self.manifest[0:50])},
+            {"batch": "b2", "files": list(self.manifest[50:80])},
+            {"batch": "b3", "files": list(self.manifest[80:100])},
+        ])
+        result = run_code_review(
+            runner, list(self.manifest), review_kind="scheduled",
+            window_start=datetime(2026, 12, 20, 12, 0, 0), scope="window")
+        self.assertTrue(result.review_429_storm)
+        self.assertFalse(result.early_exit)
+        self.assertTrue(result.success, "window 档风暴收场不走覆盖缺口降格")
+        self.assertFalse(getattr(result, "coverage_partial", False))
+        self.assertEqual(read_pending_writeoff(self.proot), {},
+                         "window 档不写缺口锚")
 
     def test_error_terminal_not_early_exit(self):
         result, _ = self._run(
@@ -543,6 +631,28 @@ class TestImmediateTakeover(unittest.TestCase):
         joined = "\n".join(self.h.logger.records)
         self.assertNotIn("takeover=early_exit", joined)
 
+    def test_storm_anchor_not_same_iteration_takeover(self):
+        # 风暴锚（gap_kind=review_429_storm）不做同迭代即时接管：刚遇风暴
+        # 等一个巡检周期是自然退避，续审沿 tick 通道派发（
+        # fix-review-429-storm-and-run-at-default 2.2）——锚保持在册
+        self.h.write_anchor_run(self.HARNESS_MANIFEST[:2],
+                                self.HARNESS_MANIFEST[:2])
+        write_pending_writeoff(self.h.repo, {
+            "run_id": _ANCHOR_RUN,
+            "reason": "coverage_gap",
+            "gap_kind": "review_429_storm",
+            "undispatched_batches": ["b2", "b3"],
+            "attempts": 0,
+            "at": "2026-12-20T12:00:00+00:00",
+        })
+        self.h.dispatch_scheduled_worker(early_exit=False)
+        self.assertEqual(len(self.h.runner.calls), 1, "风暴锚不即时接管")
+        joined = "\n".join(self.h.logger.records)
+        self.assertNotIn("takeover=early_exit", joined)
+        anchor = read_pending_writeoff(self.h.repo)
+        self.assertEqual(anchor.get("gap_kind"), "review_429_storm",
+                         "风暴锚保持在册，留给 tick 通道消费")
+
     def test_no_anchor_idle_takeover(self):
         # 锚不在册（缺口未超阈值未落锚）：锚消费空转、不派发、不另写锚
         self.h.dispatch_scheduled_worker(early_exit=True)
@@ -614,13 +724,21 @@ class TestTakeoverPlan(unittest.TestCase):
             self.repo, "resume-1", "notlist", ["a.py"]))
 
     def test_prompt_conditional_rendering_byte_identity(self):
-        """空 takeover_plan_path 的 prompt 与改动前逐字节一致；非空渲染条款。"""
-        import subprocess
+        """空 takeover_plan_path 的 prompt 与「物理删除接管段的模板」渲染逐字节一致；非空渲染条款。
+
+        （fix-review-429-storm-and-run-at-default：原实现钉死
+        ``git show HEAD~4`` 的历史模板，任何后续提示词演进都会误伤本测；
+        改为对当前模板按标题标记独立物理删除接管段后对比——条件渲染
+        逐字节透明的回归语义不变，且不再随无关段落演进而失效。）
+        """
         import core.agent_runner.prompt_builder as pb
 
-        old_template = subprocess.run(
-            ["git", "show", "HEAD~4:agents/code-review.md"],
-            capture_output=True, text=True, check=True).stdout
+        template = (Path(__file__).resolve().parent.parent
+                    / "agents" / "code-review.md").read_text(encoding="utf-8")
+        start = template.index("\n\n### 续审接管（条件式）")
+        end = template.index("\n\n### ", start + 10)
+        stripped_template = template[:start] + template[end:]
+        self.assertNotIn("续审接管", stripped_template)
         tmp = Path(tempfile.mkdtemp(prefix="cr-takeover-prompt-"))
         try:
             pm = type("P", (), {"project_root": tmp, "config": {}})()
@@ -634,7 +752,7 @@ class TestTakeoverPlan(unittest.TestCase):
             orig_dir = pb.AGENT_PROMPT_DIR
             (tmp / "agents").mkdir(exist_ok=True)
             (tmp / "agents" / "code-review.md").write_text(
-                old_template, encoding="utf-8")
+                stripped_template, encoding="utf-8")
             pb.AGENT_PROMPT_DIR = tmp / "agents"
             try:
                 old_plain = pb.PromptBuilder(pm)._build_code_review_prompt(
@@ -643,7 +761,7 @@ class TestTakeoverPlan(unittest.TestCase):
                 pb.AGENT_PROMPT_DIR = orig_dir
             self.assertEqual(
                 new_plain, old_plain,
-                "空接管路径 prompt 必须与改动前逐字节一致")
+                "空接管路径 prompt 必须与无接管段模板逐字节一致")
             self.assertNotIn("续审接管", new_plain)
             takeover = pb.PromptBuilder(pm)._build_code_review_prompt(
                 "code-review-1",

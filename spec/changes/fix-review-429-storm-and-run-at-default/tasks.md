@@ -42,8 +42,8 @@
 
 ## 2. 风暴收场按覆盖缺口续审
 
-- [ ] 2.1 `core/agent_runner/maintenance_runs.py`：收尾对账在 `review_429_storm` 为真且计划缺批时确保走覆盖缺口降格（partial + 告警 + 锚），锚 `gap_kind` 沿既有 `review_429_storm`；早退判定排除项保持（已排除）；收尾日志增「自审占比」留痕 `self_reviewed_rows=<主产物行数> shard_rows=<分片行数>`（止损收场时必留，其他收场不留）。缺口降格分支仅全仓档可达（既有 `manual_full` / `window_start is None` 门），window 档风暴收场不写锚不降格、不新增分支（既有 `review_429_storm` 告警两档均落，边界见 spec）
-- [ ] 2.2 `tests/test_review_early_exit_takeover.py`：补回归断言——带 `review_429_storm` 标记收场的 run 不判早退、其锚不被 worker 同迭代接管（沿 tick 通道）；补断言 window 档（`window_start` 非 None）风暴收场不写缺口锚、不走降格；既有即时接管断言保持
+- [x] 2.1 `core/agent_runner/maintenance_runs.py`：收尾对账在 `review_429_storm` 为真且计划缺批时确保走覆盖缺口降格（partial + 告警 + 锚），锚 `gap_kind` 沿既有 `review_429_storm`；早退判定排除项保持（已排除）；收尾日志增「自审占比」留痕 `self_reviewed_rows=<主产物行数> shard_rows=<分片行数>`（止损收场时必留，其他收场不留）。缺口降格分支仅全仓档可达（既有 `manual_full` / `window_start is None` 门），window 档风暴收场不写锚不降格、不新增分支（既有 `review_429_storm` 告警两档均落，边界见 spec）
+- [x] 2.2 `tests/test_review_early_exit_takeover.py`：补回归断言——带 `review_429_storm` 标记收场的 run 不判早退、其锚不被 worker 同迭代接管（沿 tick 通道）；补断言 window 档（`window_start` 非 None）风暴收场不写缺口锚、不走降格；既有即时接管断言保持
 
 ## 3. run_at 缺省错开
 
