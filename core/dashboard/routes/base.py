@@ -528,6 +528,12 @@ def _post_update_dismiss(s, p, q, m):
 def _post_update_auto_check(s, p, q, m):
     s._api_update_auto_check_post(q)
 
+def _post_update_proxy(s, p, q, m):
+    s._api_update_proxy_post(q)
+
+def _post_update_proxy_check(s, p, q, m):
+    s._api_update_proxy_check_post(q)
+
 
 # ── POST 路由适配函数 ─────────────────────────────────────────────────
 
@@ -972,6 +978,11 @@ _API_POST_ROUTES = [
     # 自动检查开关（2026-11-30 用户实测反馈）：写用户级 config.yaml 的
     # update.enabled（非布尔 400 + invalid-enabled 机器码）
     ("exact", "/api/update/auto-check", _post_update_auto_check),
+    # 更新出口代理（add-update-proxy 4.2/4.3）：写用户级 config.yaml 的
+    # update.proxy（非字符串/非法格式 400 + invalid-proxy 机器码；探测
+    # 失败是业务结果恒 200）
+    ("exact", "/api/update/proxy", _post_update_proxy),
+    ("exact", "/api/update/proxy-check", _post_update_proxy_check),
     # 清理「更新完成」卡（m04956）：apply success 段落回 idle——清卡即
     # 持久；进行中/失败段拒清
     ("exact", "/api/update/dismiss", _post_update_dismiss),

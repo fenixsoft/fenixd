@@ -4010,11 +4010,46 @@ export interface UpdateMirrorData {
   presets: UpdateMirrorPreset[];
   /** 自动检查开关（update.enabled；键缺失引擎缺省 true）。 */
   enabled: boolean;
+  /** 更新出口代理（update.proxy）；空串 = 未配置。 */
+  proxy: string;
 }
 
 /** 下载源读侧（GET /api/update/mirror；配置损坏服务端回缺省，不抛错）。 */
 export function getUpdateMirror(): Promise<UpdateMirrorData> {
   return request<UpdateMirrorData>('/api/update/mirror');
+}
+
+/** 保存/清除更新出口代理（写用户级 config.yaml 的 update.proxy，对下一次
+ *  检查与更新生效；非法格式 400 + code=invalid-proxy，经 ApiError 抛出；
+ *  空串 = 清除代理）。 */
+export function setUpdateProxy(proxy: string): Promise<{
+  ok: boolean;
+  proxy: string;
+}> {
+  return request<{ ok: boolean; proxy: string }>('/api/update/proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proxy }),
+  });
+}
+
+/** 更新出口代理连通性检查（探测失败是业务结果：200 + ok/latency_ms/error，
+ *  不抛 HTTP 错误；非法格式 400 + code=invalid-proxy，经 ApiError 抛出）。
+ *  服务端不读不写配置——与保存解耦（design D4）。 */
+export function checkUpdateProxy(proxy: string): Promise<{
+  ok: boolean;
+  latency_ms?: number | null;
+  error?: string | null;
+}> {
+  return request<{
+    ok: boolean;
+    latency_ms?: number | null;
+    error?: string | null;
+  }>('/api/update/proxy-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proxy }),
+  });
 }
 
 /** 切换下载源（写用户级 config.yaml 的 update.mirror，对下一次更新生效；

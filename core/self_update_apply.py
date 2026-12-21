@@ -41,6 +41,7 @@ from typing import Callable, Optional
 
 from core.fs_utils import atomic_write_text
 from core.platform import api as pal
+from core import self_update  # noqa: F401 — _build_opener 经模块属性调用（monkeypatch 缝）
 from core.self_update import (
     APPLY_LOCK_PATH,
     APPLY_LOCK_STALE_S,
@@ -524,7 +525,8 @@ def _progress_writer(ctx: "ApplyContext") -> UpdateProgressWriter:
 
 def _download_file(url: str, dest: Path,
                    download_impl: Optional[Callable] = None,
-                   progress: Optional[UpdateProgressWriter] = None) -> Path:
+                   progress: Optional[UpdateProgressWriter] = None,
+                   proxy: str = "") -> Path:
     """下载制品到 dest（流式落盘；注入缝供测试假资产）。
 
     网络面故障（读停滞超时/连接重置/响应截断等）自动重试：GitHub 制品
@@ -535,6 +537,10 @@ def _download_file(url: str, dest: Path,
 
     progress 非 None 时按 attempt 重置起点写下载进度（Content-Length
     缺失 → total/percent 为 null，UI 退化为字节数文本）。
+
+    ``proxy`` 非空时经 ``core.self_update._build_opener`` 专用 opener 发起
+    （add-update-proxy，opener 构造单源 design D1）；为空走默认 opener，
+    环境变量语义不变。``download_impl`` 注入缝优先（注入时 proxy 不参与）。
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     if download_impl is not None:
@@ -552,7 +558,8 @@ def _download_file(url: str, dest: Path,
         wall_deadline = time.monotonic() + DOWNLOAD_WALL_DEADLINE_S
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update"})
-            with urllib.request.urlopen(req, timeout=max(QUERY_TIMEOUT_S, 300)) as resp, \
+            with self_update._build_opener(proxy).open(
+                    req, timeout=max(QUERY_TIMEOUT_S, 300)) as resp, \
                     open(dest, "wb") as f:
                 # Content-Length 无条件读取（尺寸断言是普适防线，不止 UI 进度）；
                 # 测试假响应可无 headers（getattr 防御，total=None 跳过断言）。
@@ -603,7 +610,7 @@ def _download_file(url: str, dest: Path,
     raise ApplyError(
         "download",
         f"制品下载失败（重试 {attempts - 1} 次后仍超时/中断）: {last_err}"
-        "——可配置 update.mirror 走镜像后重试",
+        "——可配置 update.mirror 走镜像或检查 update.proxy 后重试",
     )
 
 
@@ -638,14 +645,20 @@ def _fetch_expected_sha256(
     *,
     mirror: str = "",
     http_get: Optional[Callable] = None,
+    proxy: str = "",
 ) -> str:
     """取制品期望 sha256：``<包名>.sha256`` 双行取对应行，``<资产名>.sha256`` 兜底。
 
     package.sh 实际产物为 ``fenixd-<v>.sha256`` 单文件双行（同时含 tar.gz
     与 zip 两行）；找不到包名级文件时按资产级 ``<asset>.sha256`` 兜底探测
-    （任务 2.2 口径）。
+    （任务 2.2 口径）。``proxy`` 非空时经代理取校验文件（add-update-proxy）；
+    ``http_get`` 注入缝优先（注入时 proxy 不参与）。
     """
-    getter = http_get or (lambda url, headers=None, timeout_s=30.0: _http_get_bytes(url))
+    if http_get is not None:
+        getter = http_get
+    else:
+        def getter(url, headers=None, timeout_s=30.0):
+            return _http_get_bytes(url, headers, timeout_s, proxy=proxy)
     pkg_name = asset_name
     for suffix in (".tar.gz", ".zip"):
         if asset_name.endswith(suffix):
@@ -683,14 +696,15 @@ def _fetch_expected_sha256(
 
 
 def _http_get_bytes(url: str, headers: Optional[dict] = None,
-                    timeout_s: float = 30.0) -> "tuple[int, bytes]":
+                    timeout_s: float = 30.0,
+                    proxy: str = "") -> "tuple[int, bytes]":
     import urllib.error
     import urllib.request
 
     req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
                                                **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with self_update._build_opener(proxy).open(req, timeout=timeout_s) as resp:
             return int(resp.status), resp.read()
     except urllib.error.HTTPError as e:
         try:
@@ -709,12 +723,15 @@ def download_and_verify(
     http_get: Optional[Callable] = None,
     download_impl: Optional[Callable] = None,
     progress: Optional[UpdateProgressWriter] = None,
+    proxy: str = "",
 ) -> Path:
     """下载资产 + sha256 强校验（失败即中止，本地安装零改动，spec 硬门）。
 
     下载走双通道候选（download_channel_urls：配置镜像在前、官方直连兜底；
     显式官方则仅直连），每通道独立享受 _download_file 的 3 次连接重试——
     任一通道成功即继续；全败收口 ApplyError("download")。
+    ``proxy`` 非空时制品与 sha256 下载均经该代理发起（add-update-proxy）；
+    ``download_impl``/``http_get`` 注入缝优先（注入时 proxy 不参与）。
     """
     url = release.assets.get(asset_name)
     if not url:
@@ -725,7 +742,8 @@ def download_and_verify(
     for chan_url in channels:
         try:
             _download_file(chan_url, dest,
-                           download_impl=download_impl, progress=progress)
+                           download_impl=download_impl, progress=progress,
+                           proxy=proxy)
             break
         except Exception as e:  # noqa: BLE001 — 单通道失败换下一通道
             last_err = e
@@ -738,13 +756,13 @@ def download_and_verify(
         raise ApplyError(
             "download",
             f"制品下载失败（镜像与官方直连双通道均不可达，末次错误: {last_err}）"
-            "——可配置 update.mirror 更换镜像后重试",
+            "——可配置 update.mirror 更换镜像或检查 update.proxy 后重试",
         )
     try:
         if progress is not None:
             progress.verify(asset_name)
         expected = _fetch_expected_sha256(
-            release, asset_name, mirror=mirror, http_get=http_get,
+            release, asset_name, mirror=mirror, http_get=http_get, proxy=proxy,
         )
     except ApplyError:
         raise
@@ -1622,7 +1640,9 @@ def _download_and_place_plugin_root(ctx: "ApplyContext", release,
     downloads_dir = Path(ctx.update_dir) / "downloads" / f"plugins-{time.strftime('%Y%m%d-%H%M%S')}"
     zip_path = download_and_verify(
         release, f"dsh-plugins-{release.tag_name}.zip", downloads_dir,
-        mirror=(ctx.config.mirror if ctx.config else ""), http_get=ctx.http_get,
+        mirror=(ctx.config.mirror if ctx.config else ""),
+        proxy=(ctx.config.proxy if ctx.config else ""),
+        http_get=ctx.http_get,
         download_impl=ctx.download_impl, progress=_progress_writer(ctx),
     )
     # 解压目标 = 旧插件目录同级（MUST NOT 落在框架根内——design D6 边界）；
@@ -1896,7 +1916,9 @@ def update_plugins(ctx: ApplyContext) -> dict:
             ),
         }
 
-    release = fetch_latest_release(PLUGINS_REPO, http_get=ctx.http_get)
+    release = fetch_latest_release(
+        PLUGINS_REPO, http_get=ctx.http_get,
+        proxy=(ctx.config.proxy if ctx.config else ""))
     # 远端不新于本地即跳过（与框架边 is_newer 硬门同构）：同版重装会对在用
     # 插件根做删后重建（expected_new_root 已在盘时先 _rmtree 再 rename），
     # 正常触发只是整轮无意义的下载+全量 remove/add 重注册 churn，而 rmtree
@@ -2608,7 +2630,9 @@ def apply_framework(ctx: ApplyContext) -> dict:
     # 行为不变）
     from core.self_update import FRAMEWORK_REPO
 
-    release = fetch_latest_release(FRAMEWORK_REPO, http_get=ctx.http_get)
+    release = fetch_latest_release(
+        FRAMEWORK_REPO, http_get=ctx.http_get,
+        proxy=(ctx.config.proxy if ctx.config else ""))
     target = release.tag_name
     if not is_newer(target, local.version):
         # 幂等跳过（2026-11-30 用户裁决）：目标已在本地 → 按「跳过换装」
@@ -2657,6 +2681,7 @@ def apply_framework(ctx: ApplyContext) -> dict:
         archive = download_and_verify(
             release, asset, downloads_dir,
             mirror=(ctx.config.mirror if ctx.config else ""),
+            proxy=(ctx.config.proxy if ctx.config else ""),
             http_get=ctx.http_get, download_impl=ctx.download_impl,
             progress=_progress_writer(ctx),
         )

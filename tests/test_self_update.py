@@ -12,8 +12,12 @@ core/self_update.py 检查引擎单元测试：
 """
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import urllib.error
+import urllib.request
 import yaml
 
 import core.self_update as self_update_mod
@@ -1004,3 +1008,242 @@ class TestRefreshLiveVersions:
         st = {"apply": {"phase": "success"}}
         out = self_update_mod.refresh_live_versions(st, framework_root=root)
         assert out == {"apply": {"phase": "success"}}
+
+
+# ── add-update-proxy：代理面（检查侧，本文件按 TDD 先红后绿）────────────
+
+
+class _FakeProxy:
+    """本地假代理（http.server 线程绑端口 0）：记录收到的请求行后直接断连。
+
+    经 HTTP 代理访问 https 目标时 urllib 先发 ``CONNECT host:443``——假代理
+    只确认「CONNECT 到达本进程」即关闭连接（不回任何响应）：客户端 TLS 握手
+    必然失败，异常由调用方归因（QueryError / ApplyError），正是被断言的
+    失败形态（design D8 假代理实证策略）。daemon 线程 + teardown shutdown，
+    handler 永不阻塞读完整请求体，无端口/线程泄漏面。
+    """
+
+    def __init__(self):
+        received = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def _record_and_close(self):
+                received.append(self.requestline)
+                self.close_connection = True
+
+            do_CONNECT = _record_and_close
+            do_GET = _record_and_close
+
+            def log_message(self, *args):
+                pass  # 静默：测试输出裁剪
+
+        self._srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._srv.received = received
+        self._thread = threading.Thread(
+            target=self._srv.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def url(self) -> str:
+        host, port = self._srv.server_address[:2]
+        return f"http://{host}:{port}"
+
+    @property
+    def received(self) -> list:
+        return self._srv.received
+
+    def stop(self) -> None:
+        self._srv.shutdown()
+        self._srv.server_close()
+        self._thread.join(timeout=5)
+
+
+@pytest.fixture()
+def fake_proxy():
+    proxy = _FakeProxy()
+    yield proxy
+    proxy.stop()
+
+
+class TestNormalizeProxy:
+    """``update.proxy`` 校验单源（design D6：端口必填、可选 userinfo、剥尾斜杠）。"""
+
+    def test_accepts_valid_values(self):
+        assert self_update_mod.normalize_proxy(
+            "http://127.0.0.1:7890") == "http://127.0.0.1:7890"
+        assert self_update_mod.normalize_proxy(
+            "https://proxy.corp:3128") == "https://proxy.corp:3128"
+        assert self_update_mod.normalize_proxy(
+            "http://u:p@10.0.0.1:3128") == "http://u:p@10.0.0.1:3128"
+
+    def test_trailing_slash_stripped(self):
+        assert self_update_mod.normalize_proxy(
+            "http://127.0.0.1:7890/") == "http://127.0.0.1:7890"
+
+    def test_rejects_socks_no_scheme_no_port_tail_junk(self):
+        for bad in ("socks5://127.0.0.1:1080",     # socks 需第三方库，拒绝
+                    "socks5h://127.0.0.1:1080",
+                    "127.0.0.1:7890",              # 无协议
+                    "http://127.0.0.1",            # 无端口
+                    "http://127.0.0.1:7890/path",  # 路径尾巴
+                    "http://127.0.0.1:7890?a=b",   # 查询
+                    "http://127.0.0.1:7890#frag"):  # 片段
+            assert self_update_mod.normalize_proxy(bad) is None, bad
+
+    def test_non_string_and_empty_mean_unconfigured(self):
+        # 非字符串/空串 = 未配置语义（读侧不拒垃圾值），非法格式才 None
+        assert self_update_mod.normalize_proxy("") == ""
+        assert self_update_mod.normalize_proxy("   ") == ""
+        assert self_update_mod.normalize_proxy(None) == ""
+        assert self_update_mod.normalize_proxy(123) == ""
+
+
+class TestProxyConfigLoad:
+    """``update.proxy`` 读面 + 代理态 mirror 缺省（design D3）。"""
+
+    def test_proxy_missing_empty_nonstring_unconfigured(self):
+        assert load_update_config(config={}).proxy == ""
+        assert load_update_config(config={"update": {}}).proxy == ""
+        assert load_update_config(config={"update": {"proxy": ""}}).proxy == ""
+        assert load_update_config(
+            config={"update": {"proxy": "   "}}).proxy == ""
+        assert load_update_config(
+            config={"update": {"proxy": 123}}).proxy == ""
+
+    def test_proxy_string_stripped(self):
+        assert load_update_config(config={
+            "update": {"proxy": " http://127.0.0.1:7890 "}}).proxy \
+            == "http://127.0.0.1:7890"
+
+    def test_proxy_state_mirror_default_official_when_key_missing(self):
+        # mirror 键缺失 + proxy 非空 → 官方直连缺省（""）
+        cfg = load_update_config(config={
+            "update": {"proxy": "http://127.0.0.1:7890"}})
+        assert cfg.mirror == ""
+        # mirror 键缺失 + proxy 空 → 缺省镜像通道（现状不变）
+        assert load_update_config(config={}).mirror \
+            == self_update_mod.UPDATE_MIRROR_DEFAULT
+
+    def test_explicit_mirror_untouched_by_proxy(self):
+        # 键存在（含显式 ""）= 用户显式选择，代理态不覆写
+        cfg = load_update_config(config={"update": {
+            "proxy": "http://127.0.0.1:7890", "mirror": ""}})
+        assert cfg.mirror == ""
+        cfg = load_update_config(config={"update": {
+            "proxy": "http://127.0.0.1:7890",
+            "mirror": "https://ghfast.top/https://github.com"}})
+        assert cfg.mirror == "https://ghfast.top/https://github.com"
+        # 非 str 垃圾 mirror 沿既有「未表达」口径 → 由 proxy 决定缺省
+        cfg = load_update_config(config={"update": {
+            "proxy": "http://127.0.0.1:7890", "mirror": 123}})
+        assert cfg.mirror == ""
+
+
+class TestBuildOpener:
+    """opener 构造单源（design D1）：空 → 默认 opener 语义，非空 → 专用 ProxyHandler。"""
+
+    def test_empty_proxy_matches_default_opener(self):
+        default = urllib.request.build_opener()
+        opener = self_update_mod._build_opener("")
+        assert [type(h) for h in opener.handlers] \
+            == [type(h) for h in default.handlers]
+
+    def test_non_empty_proxy_handler_http_https_same_value(self):
+        opener = self_update_mod._build_opener("http://127.0.0.1:7890")
+        phs = [h for h in opener.handlers
+               if isinstance(h, urllib.request.ProxyHandler)]
+        assert len(phs) == 1
+        assert phs[0].proxies == {
+            "http": "http://127.0.0.1:7890",
+            "https": "http://127.0.0.1:7890",
+        }
+
+
+class TestEngineProxyPassthrough:
+    """真实 getter 经本地假代理实证（design D8）：CONNECT 到达而非直连。"""
+
+    def test_http_get_sends_connect_via_proxy(self, fake_proxy):
+        with pytest.raises(urllib.error.URLError):
+            self_update_mod._http_get(
+                "https://api.github.com/repos/x/y/releases/latest",
+                proxy=fake_proxy.url)
+        assert any("CONNECT api.github.com:443" in line
+                   for line in fake_proxy.received)
+
+    def test_probe_http_get_sends_connect_via_proxy(self, fake_proxy):
+        with pytest.raises(urllib.error.URLError):
+            self_update_mod._probe_http_get(
+                "https://github.com/o/r/releases/download/v/a.zip",
+                proxy=fake_proxy.url)
+        assert any("CONNECT github.com:443" in line
+                   for line in fake_proxy.received)
+
+    def test_fetch_latest_release_via_proxy_attributes_query_error(
+            self, fake_proxy):
+        # 代理断连的网络异常归因 QueryError（_http_get 契约：调用方归因）
+        with pytest.raises(QueryError):
+            fetch_latest_release("fenixsoft/fenixd", proxy=fake_proxy.url)
+        assert any("CONNECT api.github.com:443" in line
+                   for line in fake_proxy.received)
+
+
+class TestProxyCheck:
+    """``proxy_check`` 探测入口（design D5：两主机、任一状态码即通、都通才 ok）。"""
+
+    def test_invalid_format_reported_without_probing(self):
+        res = self_update_mod.proxy_check("socks5://127.0.0.1:1080")
+        assert res["ok"] is False
+        assert res["invalid"] is True
+        assert "代理地址格式非法" in res["error"]
+
+    def test_both_hosts_any_status_ok_with_latency(self):
+        # 任一 HTTP 状态码（含 3xx/403）即该主机通
+        def getter(url, headers=None, timeout_s=10.0):
+            return {"https://github.com/": 301,
+                    "https://api.github.com/": 200}[url], b"x"
+
+        res = self_update_mod.proxy_check("http://127.0.0.1:7890",
+                                          http_get=getter)
+        assert res["ok"] is True
+        assert isinstance(res["latency_ms"], int)
+        assert res["error"] is None
+
+    def test_one_host_failure_names_host_and_reason(self):
+        def getter(url, headers=None, timeout_s=10.0):
+            if "api.github.com" in url:
+                raise OSError("connection refused")
+            return 200, b"x"
+
+        res = self_update_mod.proxy_check("http://127.0.0.1:7890",
+                                          http_get=getter)
+        assert res["ok"] is False
+        assert "api.github.com" in res["error"]
+        assert "connection refused" in res["error"]
+
+    def test_first_host_failure_also_names_host(self):
+        def getter(url, headers=None, timeout_s=10.0):
+            raise OSError("refused")
+
+        res = self_update_mod.proxy_check("http://127.0.0.1:7890",
+                                          http_get=getter)
+        assert res["ok"] is False
+        assert "github.com" in res["error"]
+
+    def test_injected_seam_is_zero_network(self, monkeypatch):
+        # 注入缝优先（design D2）：注入时真实 1 字节 getter 不被触网
+        calls = []
+
+        def getter(url, headers=None, timeout_s=10.0):
+            calls.append(url)
+            return 200, b"x"
+
+        def real_getter_must_not_run(*a, **k):
+            raise AssertionError("real getter touched network")
+
+        monkeypatch.setattr(self_update_mod, "_probe_http_get",
+                            real_getter_must_not_run)
+        res = self_update_mod.proxy_check("http://127.0.0.1:7890",
+                                          http_get=getter)
+        assert res["ok"] is True
+        assert sorted(calls) == ["https://api.github.com/",
+                                 "https://github.com/"]

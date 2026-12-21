@@ -243,23 +243,45 @@ class _FakeResp:
         return chunk
 
 
+class _StubOpener:
+    """opener.open 注入桩：按序产出结果（异常实例或 bytes payload）。
+
+    add-update-proxy 后下载路径经 ``core.self_update._build_opener(proxy).open``
+    （design D1 单源），原 ``urllib.request.urlopen`` 补丁点迁移为本桩。
+    """
+
+    def __init__(self, outcomes, calls=None):
+        self._outcomes = outcomes
+        self._calls = calls if calls is not None else {"n": 0}
+
+    def open(self, req, timeout=None):
+        idx = min(self._calls["n"], len(self._outcomes) - 1)
+        outcome = self._outcomes[idx]
+        self._calls["n"] += 1
+        if isinstance(outcome, Exception):
+            raise outcome
+        if isinstance(outcome, bytes):
+            return _FakeResp(outcome)
+        return outcome
+
+
 class TestDownloadRetry:
     """真实下载路径（无 download_impl 注入）的失败收口与重试行为。"""
 
     def _patch_urlopen(self, monkeypatch, outcomes):
-        """按序注入 urlopen 结果（异常实例或 bytes payload）；记录调用数。"""
-        import urllib.request
+        """按序注入 opener.open 结果（异常实例或 bytes payload）；记录调用数。
+
+        补丁点=引擎 opener 构造单源 ``core.self_update._build_opener``
+        （add-update-proxy：四个网络出口统一经它取 opener，裸 urlopen
+        补丁不再命中下载路径）。
+        """
         calls = {"n": 0}
 
-        def fake_urlopen(req, timeout=None):
-            idx = min(calls["n"], len(outcomes) - 1)
-            outcome = outcomes[idx]
-            calls["n"] += 1
-            if isinstance(outcome, Exception):
-                raise outcome
-            return _FakeResp(outcome)
+        def fake_build_opener(proxy=""):
+            return _StubOpener(outcomes, calls)
 
-        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        import core.self_update as self_update_mod
+        monkeypatch.setattr(self_update_mod, "_build_opener", fake_build_opener)
         monkeypatch.setattr(time, "sleep", lambda s: None)
         return calls
 
@@ -1520,18 +1542,13 @@ class TestDownloadProgress:
     """下载进度写面（progress.json）：字节/总数/阶段与终态清理。"""
 
     def _patch_urlopen(self, monkeypatch, outcomes):
-        import urllib.request
         calls = {"n": 0}
 
-        def fake_urlopen(req, timeout=None):
-            idx = min(calls["n"], len(outcomes) - 1)
-            outcome = outcomes[idx]
-            calls["n"] += 1
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
+        def fake_build_opener(proxy=""):
+            return _StubOpener(outcomes, calls)
 
-        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        import core.self_update as self_update_mod
+        monkeypatch.setattr(self_update_mod, "_build_opener", fake_build_opener)
         monkeypatch.setattr(time, "sleep", lambda s: None)
         return calls
 
@@ -1736,18 +1753,13 @@ class TestDownloadHardening:
     """下载加固（2026-11-28 客户端实证两形态）：干净截断与慢速滴流。"""
 
     def _patch_urlopen(self, monkeypatch, outcomes):
-        import urllib.request
         calls = {"n": 0}
 
-        def fake_urlopen(req, timeout=None):
-            idx = min(calls["n"], len(outcomes) - 1)
-            outcome = outcomes[idx]
-            calls["n"] += 1
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
+        def fake_build_opener(proxy=""):
+            return _StubOpener(outcomes, calls)
 
-        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        import core.self_update as self_update_mod
+        monkeypatch.setattr(self_update_mod, "_build_opener", fake_build_opener)
         monkeypatch.setattr(time, "sleep", lambda s: None)
         return calls
 
@@ -2267,3 +2279,85 @@ class TestDesktopRebind:
         assert not any(a[2] == "desktop" for a in dsh_calls)
         assert old_root.exists()  # desktop 仍引用（挂接失败）→ 保留
         assert any("保留" in d for d in result["detail"].split("；"))
+
+
+# ── add-update-proxy：应用侧代理透传（TDD 先红后绿）────────────────────
+
+from test_self_update import _FakeProxy  # noqa: E402 — 夹具复用 1.1 形态
+
+
+@pytest.fixture()
+def fake_proxy():
+    proxy = _FakeProxy()
+    yield proxy
+    proxy.stop()
+
+
+class TestApplyProxyPassthrough:
+    """应用侧网络出口经代理（add-update-proxy：假代理实证，design D8）。
+
+    不注入 download_impl/http_get——走真实下载路径（opener 单源），断言
+    假代理收到对制品 URL 主机的 CONNECT 而非直连；假代理断连的网络失败
+    进既有重试链，穷尽归因 ApplyError("download")。
+    """
+
+    _RELEASE_ASSETS = {
+        "fenixd-v0.1.8.tar.gz":
+            "https://github.com/o/r/releases/download/v0.1.8/fenixd-v0.1.8.tar.gz",
+        "fenixd-v0.1.8.sha256":
+            "https://github.com/o/r/releases/download/v0.1.8/fenixd-v0.1.8.sha256",
+    }
+
+    def _release(self):
+        from core.self_update import ReleaseInfo
+        return ReleaseInfo(repo="fenixsoft/fenixd", tag_name="v0.1.8",
+                           assets=dict(self._RELEASE_ASSETS))
+
+    def test_download_and_verify_via_fake_proxy(self, tmp_path, monkeypatch,
+                                                fake_proxy):
+        monkeypatch.setattr(time, "sleep", lambda s: None)  # 重试退避裁剪
+        from core.self_update_apply import download_and_verify
+
+        with pytest.raises(ApplyError) as ei:
+            download_and_verify(self._release(), "fenixd-v0.1.8.tar.gz",
+                                tmp_path / "dl", proxy=fake_proxy.url)
+        assert ei.value.stage == "download"
+        assert "update.proxy" in str(ei.value)
+        assert any("CONNECT github.com:443" in line
+                   for line in fake_proxy.received)
+
+    def test_fetch_expected_sha256_via_fake_proxy(self, fake_proxy):
+        from core.self_update_apply import _fetch_expected_sha256
+
+        with pytest.raises(ApplyError) as ei:
+            _fetch_expected_sha256(self._release(), "fenixd-v0.1.8.tar.gz",
+                                   proxy=fake_proxy.url)
+        assert ei.value.stage == "verify"
+        assert any("CONNECT github.com:443" in line
+                   for line in fake_proxy.received)
+
+    def test_empty_proxy_keeps_direct_path_and_never_hits_fake_proxy(
+            self, tmp_path, monkeypatch, fake_proxy):
+        """proxy="" 与现状逐字同语义：默认 opener 直连，绝不触假代理。"""
+        monkeypatch.setattr(time, "sleep", lambda s: None)
+        seen = []
+
+        class _NoNetOpener:
+            def __init__(self, proxy):
+                seen.append(proxy)
+
+            def open(self, req, timeout=None):
+                import urllib.error
+                raise urllib.error.URLError("no network in test")
+
+        import core.self_update as self_update_mod
+        monkeypatch.setattr(self_update_mod, "_build_opener",
+                            lambda proxy="": _NoNetOpener(proxy))
+        from core.self_update_apply import download_and_verify
+
+        with pytest.raises(ApplyError) as ei:
+            download_and_verify(self._release(), "fenixd-v0.1.8.tar.gz",
+                                tmp_path / "dl", proxy="")
+        assert ei.value.stage == "download"
+        assert seen and all(p == "" for p in seen)
+        assert fake_proxy.received == []

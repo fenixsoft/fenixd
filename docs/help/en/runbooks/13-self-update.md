@@ -73,7 +73,7 @@ The downloaded artifact fails the checksum or staging is missing files (the mani
 
 ### Apply failure: download stage (stalled read / connection reset)
 
-The artifact download is retried automatically 2 times (3 attempts in total, each over a fresh connection, 2s/5s apart) and only reports a `download` stage failure if all of them fail; the local installation is untouched. If it still fails: retry directly (the failure is usually a long-lived connection stalling midway, and a new connection often goes through); or configure `update.mirror` in `~/.fenix/config.yaml` to use a mirror; the `HTTPS_PROXY`/`HTTP_PROXY` environment variables apply to the download (urllib reads the environment proxy by default).
+The artifact download is retried automatically 2 times (3 attempts in total, each over a fresh connection, 2s/5s apart) and only reports a `download` stage failure if all of them fail; the local installation is untouched. If it still fails: retry directly (the failure is usually a long-lived connection stalling midway, and a new connection often goes through); or configure `update.mirror` in `~/.fenix/config.yaml` to use a mirror; if you run a local HTTP proxy (Clash, v2rayN, etc.) configure `update.proxy` to go through it (see "Configuring update.proxy to use a local proxy" below); the `HTTPS_PROXY`/`HTTP_PROXY` environment variables apply to the download (when `update.proxy` is not configured).
 
 ### Apply failure: orchestration process exits instantly when triggered from the CLI (Windows)
 
@@ -116,6 +116,23 @@ Measured results (13.5MB artifact fenixd-v0.2.1.tar.gz, home broadband direct co
 | ghproxy.homeboyc.cn / github.akams.cn / gh.llkk.cc / kkgithub.com / bgithub.xyz | — | 403 / 404 / timeout, unusable |
 
 Keep a few mirror boundaries in mind. It only speeds up artifact downloads; API checks (api.github.com) still go direct. Mirror sites are community-run public services and may stop at any time (gh-proxy.com has already shut down); when one fails, pick "GitHub official" on the settings page (or set `update.mirror` to an empty string) to go back to the direct connection, noting that a missing key and an empty string mean different things (missing key = default mirror). The mirror serves both the artifact and the sha256 file (same source for the check), which provides no integrity or tamper protection against the mirror itself; if you have supply chain requirements, prefer a self-hosted proxy or a trusted egress.
+
+### Configuring update.proxy to use a local proxy
+
+**Simplest path: dashboard Settings → Auto-update → the "Proxy" section.** Enter your local HTTP proxy address (the placeholder example is `http://127.0.0.1:7890`) and click "Check": the check tests the value in the input box and does not write any configuration beforehand. The backend probes both `github.com` and `api.github.com` through that proxy (one 1-byte lightweight request each, 10s timeout); both hosts returning any HTTP status code (including 403 rate limiting and 3xx redirects) counts as reachable, the page shows "✓ GitHub reachable via proxy (elapsed)" and saves the proxy automatically; if either host fails, the failing host and reason are shown and the configuration stays untouched. Once a proxy is saved a small "Clear" button appears next to the input box (it writes an empty string after confirmation). The rest of this section describes configuring the same key by hand.
+
+```yaml
+update:
+  proxy: http://127.0.0.1:7890
+```
+
+The format only accepts values starting with `http://` or `https://`, an optional `user:password@`, a host, and a **mandatory port** (Clash 7890 / v2rayN 10809 / corporate proxy 3128); a trailing slash is stripped automatically. Values without a scheme, without a port, with a `socks*://` scheme, or with a path suffix, query, or fragment are all rejected: socks requires a third-party library and the auto-update module stays dependency-free, so it is not supported; a missing port would silently fall to port 80 and that kind of typo is rejected too. When `update.proxy` is empty (key missing or empty string) no proxy is used and the behavior matches older versions (the `HTTPS_PROXY`/`HTTP_PROXY` environment variables still apply).
+
+**Default download source under a proxy**: once a non-empty proxy is configured, if you have never explicitly picked a download source, the default channel switches to the official site (through the proxy); after you have picked any option in the download source area (including official), saving or clearing the proxy never rewrites your choice. Once the proxy is cleared, the default channel for an unexpressed choice falls back to the mirror.
+
+Proxy and mirror can be configured at the same time: the proxy is a transport-layer setting while the mirror only rewrites the download URL prefix; with both set, the mirror URL also goes through the proxy. With a non-empty proxy configured, the version check, the mirror probe, and the artifact and sha256 downloads all go through it; saving takes effect on the next check or "one-click update" without a restart.
+
+**What a broken proxy looks like and how to handle it**: when the proxy is down, the periodic check records a network error in `last_error` (shaped like "query fenixsoft/fenixd releases/latest failed (network exception): …", with a readable reason) and retries with exponential backoff; the installed framework is unaffected. A one-click update fails at the download stage, with an error message suggesting checking `update.proxy`. Disposition: confirm the local proxy is running and the port is right, click "Check" again in the "Proxy" section, or click "Clear" to fall back to the direct/mirror channel.
 
 ### New plugins not loading after an update
 
@@ -160,5 +177,5 @@ Mechanical orchestration has failure surfaces it cannot close out on its own (th
 
 - [Upgrade and migration](19-upgrade-migration.md) — how it works, the CLI, the version gate, the desktop half-step, rollback, and data migration principles (for the full deployment manual see `docs/install.md` in the repository)
 - [Help index](../README.md) — the help center's master index
-- [Configuration reference, update section](../reference/09-config.md#update-auto-update) — the configuration keys for the check switch, check interval, mirror, and new-plugin auto-registration
+- [Configuration reference, update section](../reference/09-config.md#update-auto-update) — the configuration keys for the check switch, check interval, mirror, proxy, and new-plugin auto-registration
 - [Logging](../reference/11-logs.md) — daemon logs and structured events (the server-side trace of orchestration anomalies)

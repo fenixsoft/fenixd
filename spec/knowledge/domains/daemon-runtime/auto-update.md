@@ -1,6 +1,6 @@
 # 框架与插件自动更新
 
-<!-- knowledge: capability=auto-update rev=2
+<!-- knowledge: capability=auto-update rev=3
      sources=spec/archive/2026-12-16-add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
 <!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
@@ -23,14 +23,14 @@ fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本�
 - **插件更新独立编排**：一键更新同时更新 dsh-plugins：下载 zip（同双腿鉴权与 mirror）+ sha256 校验 → 解压到旧插件目录同级的新版本目录 → 枚举 CLI 可管理 dsh profile（排除 desktop）对 link: 指向旧插件目录的 fenix 插件逐一 `dsh plugin remove` + `add link:<新目录>` 确定性重注册 → 逐插件验证 `exports` 指向文件存在。非 fenix 插件（loopback-trust 等）零触碰；插件与框架更新相互独立，单边失败不阻断另一边。
 - **desktop profile 自动挂接**：desktop profile 的挂接由引擎单点承担——`rebind_desktop_plugin` 把 package.json 中指向 `dsh-plugins-<tag>` 旧版本根的 link 重写到同级最高版本根（目录名形态匹配，悬空旧根可重写）→ `pnpm install`（Windows .cmd 经 `cmd /c`、`shutil.which` 解析）→ `verify_plugin_exports`；非 fenix link 零触碰；无更新根/exports 缺失 → failed 带可读 detail，已全指向最高根 → noop。旧版本根清理保留判定：仅当引用旧根的全部 profile 均已重注册成功才删除；删除判定必须核验实物引用（node_modules junction/symlink 实物扫描；Windows junction 的 is_symlink() 为 False 须 lstat reparse 判别），不能只信 package.json 清单——两步活（改清单+重建链接）可能长期只完成第一步，凡实物仍指向的旧根一律保留留痕，悬空链接巡检结果在编排段显式告警不潜伏。
 - **插件目录边界**：link: 目标位于框架根内的插件（源码/工作树形态安装的 `link:<框架根>/dsh-bundle`）不参与独立插件更新——其内容随框架换装一并就位并检出注明；插件新目录解压目标 MUST NOT 落在框架根内（污染框架根，且下次换装被 `.old` 携走成孤儿）。
-- **配置面**：用户级 `update:` 段三键——`enabled`（检查开关，默认 true）、`interval_hours`（检查间隔，默认 24）、`mirror`（制品下载镜像前缀）。mirror 语义三态靠键存在性区分：键缺失/非 str → 缺省镜像通道（UPDATE_MIRROR_DEFAULT），显式空串 → 官方直连，非空字符串 → 原样前缀；API 检查永不走镜像，sha256 校验口径不变；mirror 校验语义单源在引擎（normalize_mirror），dashboard 写面只落盘不重复校验，配置写面并发安全细则见 update-download-channel。
+- **配置面**：用户级 `update:` 段四键——`enabled`（检查开关，默认 true）、`interval_hours`（检查间隔，默认 24）、`mirror`（制品下载镜像前缀）、`proxy`（更新网络出口 HTTP 代理，缺失/空串 = 不走代理）。mirror 语义三态靠键存在性区分：键缺失/非 str → 缺省由代理态决定（proxy 非空 → 官方直连 `""`，否则 UPDATE_MIRROR_DEFAULT），显式空串 → 官方直连，非空字符串 → 原样前缀；代理只改「未表达」时的缺省，用户显式选择（键存在，含显式 `""`）不被代理保存/清除改写。proxy 语义：仅收 `http(s)://[user:pass@]host:port`（端口必填，socks 拒绝），非空时检查与下载的全部网络出口经该代理（传输层，与 mirror 正交，见 update-download-channel）；读侧不拒垃圾值（非字符串/空串回退 `""`）。mirror 校验语义单源在引擎（normalize_mirror），proxy 校验单源同款（normalize_proxy），dashboard 写面只落盘不重复校验，配置写面并发安全细则见 update-download-channel。
 - **版本门冲突不自动放行**：新版框架与已装 dsh 版本门（peerDependencies）冲突时，更新结果透出 bundle 挂载失败提示并指引既有 `allow-version --accept-risk` 路径，不做自动放行。换装后运行中进程内存代码仍为旧版自洽，更新结果提示刷新/重启 dashboard 以加载新前端 dist。
 - **编排失败面救援兜底**：机械编排的死亡面（swap 败时 dashboard 已停、编排被树杀、status 卡 running 通道楔死）无法被编排自己收口——救援 agent 作为体系外收口通道，由编排 failed 收口点与 dashboard 常驻扫描线程成对触发，派生 dsh headless agent 按固化任务书修复（触发面、防风暴闸与任务书细则见 update-rescue-agent）。
 - **审计留痕**：每次检查与应用追加一行到 `~/.fenix/update/audits.jsonl`（触发来源、目标版本、阶段序列、结果与失败原因、耗时；尽力而为，写失败不阻断主流程），供运维页读侧展示与排障回溯，按既有产物保留策略清理。
 
 ## 代码锚点
 
-- 检查引擎与状态面：`core/self_update.py`（版本解析/形态判定、双腿远端查询、normalize_mirror、download_channel_urls、镜像探测 _probe_mirror_url、status/audits/lock 路径常量）
+- 检查引擎与状态面：`core/self_update.py`（版本解析/形态判定、双腿远端查询、normalize_mirror、normalize_proxy、_build_opener、proxy_check、download_channel_urls、镜像探测 _probe_mirror_url、status/audits/lock 路径常量）
 - 应用编排与分离进程：`core/self_update_apply.py`（spawn_apply 断树 launcher、_attach_job 句柄移交、staging 校验、三段式换装、回滚与幂等恢复、在飞 run 预检、插件重注册、rebind_desktop_plugin、apply_running_orphaned）
 - config 写面：`core/dashboard/data/config_admin.py`（write_config / write_update_mirror 同锁 _CONFIG_WRITE_LOCK）
 - Windows 承载判定与停/起分派：`core/systemd_hosting.py`（unit_name_for、render_dashboard_unit、windows_service_installed/active/wait_stopped/list_services）
@@ -45,3 +45,4 @@ fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本�
 
 - 2026-11-25 add-auto-update（spec/archive/2026-12-16-add-auto-update/） — 新建本能力页：版本单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与三个 API、分离编排进程三段式换装、单代回滚与幂等恢复、插件 remove+add 重注册（desktop 降级、框架根内豁免）、`update:` 配置段、审计留痕
 - 2026-11-28 2026-11-28-update-mirror-source-select（spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md） — 折叠 v0.2.2→v0.2.29 实测演进并整体覆盖：镜像=缺省通道三态语义（废除「mirror 可空=官方直连」旧规则）、check 阶段镜像健康探测、desktop profile 自动挂接引擎与路由（废除「desktop 只给手动文档指引」旧规则）、清理保留判定实物核验、Windows 编排死亡通道隔离与状态孤儿豁免、救援 agent 兜底；细则拆 update-download-channel / update-apply-resilience / update-rescue-agent 三子页承载
+- 2026-12-21 add-update-proxy（spec/changes/add-update-proxy/，暂无归档） — `update:` 段扩第四键 update.proxy（代理态 mirror 缺省、代理透传四出口、proxy_check 探测入口、write_update_proxy 同锁写面、设置页代理区与两 API）；配置面规则改四键，代码锚点补 normalize_proxy/_build_opener/proxy_check
