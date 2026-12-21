@@ -28,6 +28,7 @@ import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import timedelta
 from dataclasses import dataclass
@@ -472,18 +473,38 @@ class QueryError(Exception):
     """远端查询失败（网络不可达 / 限流 / 响应畸形），reason 可读。"""
 
 
+def _build_opener(proxy: str = "") -> urllib.request.OpenerDirector:
+    """按 proxy 构造 opener（design D1 单源：四个网络出口统一经此取用）。
+
+    proxy 为空 → ``build_opener()`` 缺省构造（与环境变量语义等价——默认
+    ProxyHandler 读进程 ``http(s)_proxy`` 环境变量，daemon 由 systemd 托管链
+    承载时即现状行为）；非空 → ``build_opener(ProxyHandler({"http": proxy,
+    "https": proxy}))`` 专用 opener，全部出口经该代理。MUST NOT 在调用方
+    各自拼接代理（单源纪律）；显式 ProxyHandler 字典仍尊重 ``no_proxy``
+    环境变量（proxy_bypass 路径），更新目标域不会命中，无副作用。
+    """
+    if not proxy:
+        return urllib.request.build_opener()
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+    )
+
+
 def _http_get(url: str, headers: Optional[dict] = None,
-              timeout_s: float = QUERY_TIMEOUT_S) -> "tuple[int, bytes]":
+              timeout_s: float = QUERY_TIMEOUT_S,
+              proxy: str = "") -> "tuple[int, bytes]":
     """单次 HTTP GET（测试缝：返回 (status, body)，HTTP 错误码不抛异常）。
 
     urllib HTTPError 转为 (code, body) 返回——双腿回退判定需要读状态码；
     其余网络异常（URLError/超时/DNS 失败）原样上抛由调用方归因为
     QueryError。UA 必带：GitHub API 对缺 UA 的请求直接 403。
+    ``proxy`` 非空时经 ``_build_opener`` 专用 opener 发起（add-update-proxy）；
+    为空走默认 opener，环境变量语义不变。
     """
     req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
                                                **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with _build_opener(proxy).open(req, timeout=timeout_s) as resp:
             return int(resp.status), resp.read()
     except urllib.error.HTTPError as e:
         try:
@@ -546,6 +567,7 @@ def fetch_latest_release(
     timeout_s: float = QUERY_TIMEOUT_S,
     http_get: Optional[Callable] = None,
     token_provider: Optional[Callable[[], Optional[str]]] = None,
+    proxy: str = "",
 ) -> ReleaseInfo:
     """查询 ``releases/latest``：匿名先行，401/404 回退凭证腿（design D2）。
 
@@ -554,14 +576,34 @@ def fetch_latest_release(
     ``Authorization: Bearer`` 重试一次；双腿全败抛 QueryError 留存原因。
     其余状态码（403 限流 / 404 匿名不可见等）不重试——限流下重试轰炸违反
     design D2。
+
+    ``proxy`` 非空时经该代理发起（add-update-proxy）；``http_get`` 注入缝
+    优先——注入时 proxy 不参与（design D2，测试零触网）。getter 网络异常
+    在此归因 QueryError（``_http_get`` 契约：非 HTTPError 异常上抛由调用方
+    归因），带 repo 与底层原因，不裸抛 URLError。
     """
-    getter = http_get or _http_get
+    if http_get is not None:
+        getter = http_get
+    else:
+        def getter(url, headers=None, timeout_s=timeout_s):
+            return _http_get(url, headers, timeout_s, proxy=proxy)
+
+    def _call_getter(headers: Optional[dict]) -> "tuple[int, bytes]":
+        try:
+            return getter(url, headers, timeout_s)
+        except QueryError:
+            raise
+        except Exception as e:  # noqa: BLE001 — 网络异常归因 QueryError（不裸抛）
+            raise QueryError(
+                f"查询 {repo} releases/latest 失败（网络异常）: {e}") from e
+
     url = f"{GITHUB_API_BASE}/repos/{repo}/releases/latest"
-    status, body = getter(url, None, timeout_s)
+    status, body = _call_getter(None)
     if status in (401, 404):
         token = (token_provider or _fallback_github_token)()
         if token:
-            status, body = getter(url, {"Authorization": f"Bearer {token}"}, timeout_s)
+            status, body = _call_getter(
+                {"Authorization": f"Bearer {token}"})
     if status != 200:
         reason = {
             401: "需要凭证（私库且双腿鉴权未取得可用 token）",
@@ -707,7 +749,8 @@ _MIRROR_PROBE_TIMEOUT_S = 10.0
 
 
 def _probe_http_get(url: str, headers: Optional[dict] = None,
-                    timeout_s: float = QUERY_TIMEOUT_S) -> "tuple[int, bytes]":
+                    timeout_s: float = QUERY_TIMEOUT_S,
+                    proxy: str = "") -> "tuple[int, bytes]":
     """镜像探测专用受限读取 getter：只消费 1 字节响应体即关连接。
 
     缺省 ``_http_get`` 无条件读完整响应体——镜像若忽略/丢弃 Range 头
@@ -715,12 +758,12 @@ def _probe_http_get(url: str, headers: Optional[dict] = None,
     探测只消费状态码，响应体读 1 字节后随 ``with`` 退出关闭连接，不吞
     全量制品（code-review abf65cf3d8d9）。异常口径与 ``_http_get`` 一致：
     HTTPError 转 (code, body) 返回，其余网络异常原样上抛由
-    ``_probe_mirror_url`` 归因为告警串。
+    ``_probe_mirror_url`` 归因为告警串。``proxy`` 语义同 ``_http_get``。
     """
     req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
                                                **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with _build_opener(proxy).open(req, timeout=timeout_s) as resp:
             return int(resp.status), resp.read(1)
     except urllib.error.HTTPError as e:
         try:
@@ -732,7 +775,8 @@ def _probe_http_get(url: str, headers: Optional[dict] = None,
 
 def _probe_mirror_url(url: Optional[str], *,
                       http_get: Optional[Callable] = None,
-                      timeout_s: float = _MIRROR_PROBE_TIMEOUT_S) -> Optional[str]:
+                      timeout_s: float = _MIRROR_PROBE_TIMEOUT_S,
+                      proxy: str = "") -> Optional[str]:
     """镜像形态轻量探测（Range GET 1 字节）；返回 ``None``＝可用。
 
     客户端实证（2026-11-28 分析报告根因二配套）：镜像通道是否健康在
@@ -746,12 +790,16 @@ def _probe_mirror_url(url: Optional[str], *,
 
     ``http_get`` 为既有测试缝（``(url, headers, timeout_s) -> (status, body)``
     形态）；缺省 ``_probe_http_get``（1 字节受限读取，防 Range 被镜像丢弃
-    时全量下载制品）。getter 网络异常在此归因为原因串而非上抛
-    ——探测失败本质是「告警信息」而非「检查失败」。
+    时全量下载制品），注入时 proxy 不参与（design D2）。getter 网络异常在
+    此归因为原因串而非上抛——探测失败本质是「告警信息」而非「检查失败」。
     """
     if not url:
         return None
-    getter = http_get or _probe_http_get
+    if http_get is not None:
+        getter = http_get
+    else:
+        def getter(url, headers=None, timeout_s=timeout_s):
+            return _probe_http_get(url, headers, timeout_s, proxy=proxy)
     try:
         status, _ = getter(url, {"Range": "bytes=0-0"}, timeout_s)
     except Exception as e:  # noqa: BLE001 — 网络异常→告警原因串
@@ -1041,8 +1089,11 @@ def _backoff_hours(failure_count: int, interval_hours: float) -> float:
 
 
 def _check_framework(framework_root, cfg: UpdateConfig,
-                     http_get: Optional[Callable]) -> dict:
-    """框架单目标检查：本地版本 + 远端 latest（source 形态免远端查询）。"""
+                     http_get: Optional[Callable], proxy: str = "") -> dict:
+    """框架单目标检查：本地版本 + 远端 latest（source 形态免远端查询）。
+
+    ``proxy`` 由 run_check 按缺省来源（cfg.proxy）解析后透传（design D2）。
+    """
     local = read_framework_version(framework_root)
     seg = {"form": local.form, "local_version": local.version,
            "remote_version": None, "remote_tag": None,
@@ -1050,7 +1101,7 @@ def _check_framework(framework_root, cfg: UpdateConfig,
     if local.form == FORM_SOURCE:
         seg["reason"] = "源码形态（无 VERSION 文件），不参与自动更新"
         return seg
-    info = fetch_latest_release(FRAMEWORK_REPO, http_get=http_get)
+    info = fetch_latest_release(FRAMEWORK_REPO, http_get=http_get, proxy=proxy)
     seg["remote_version"] = info.tag_name
     seg["remote_tag"] = info.tag_name
     seg["tarball_url"] = apply_mirror_url(info.tarball_url, cfg.mirror)
@@ -1129,8 +1180,11 @@ def detect_plugins_state(profiles_dir=None) -> dict:
 
 
 def _check_plugins(profiles_dir, cfg: UpdateConfig,
-                   http_get: Optional[Callable]) -> dict:
-    """插件单目标检查：profiles 双源本地版本 + 远端 latest。"""
+                   http_get: Optional[Callable], proxy: str = "") -> dict:
+    """插件单目标检查：profiles 双源本地版本 + 远端 latest。
+
+    ``proxy`` 由 run_check 按缺省来源（cfg.proxy）解析后透传（design D2）。
+    """
     state = detect_plugins_state(profiles_dir)
     seg = {"form": state.get("form"), "local_version": state.get("version"),
            "remote_version": None, "remote_tag": None,
@@ -1149,7 +1203,7 @@ def _check_plugins(profiles_dir, cfg: UpdateConfig,
             if seg["profiles"] else "未发现 dsh profiles（dsh harness 未使用）"
         )
         return seg
-    info = fetch_latest_release(PLUGINS_REPO, http_get=http_get)
+    info = fetch_latest_release(PLUGINS_REPO, http_get=http_get, proxy=proxy)
     seg["remote_version"] = info.tag_name
     seg["remote_tag"] = info.tag_name
     seg["zip_url"] = apply_mirror_url(info.zip_url, cfg.mirror)
@@ -1167,6 +1221,7 @@ def run_check(
     config: Optional[UpdateConfig] = None,
     http_get: Optional[Callable] = None,
     now=None,
+    proxy: Optional[str] = None,
 ) -> dict:
     """执行一次完整检查（框架 + 插件），落盘状态与审计；并发互斥。
 
@@ -1175,6 +1230,10 @@ def run_check(
     框架与插件两目标独立捕获失败：单边失败不阻断另一边；任一目标查询失败
     即计入失败退避。
 
+    ``proxy``：更新网络出口代理（add-update-proxy）；None = 缺省取
+    ``cfg.proxy``（调用方显式传值可覆盖，测试注入缝优先：``http_get`` 非
+    None 时 proxy 不参与）。
+
     Returns: 落盘后的完整状态 dict（或 skipped 短路结果）。
     """
     udir = Path(update_dir) if update_dir else UPDATE_DIR
@@ -1182,6 +1241,8 @@ def run_check(
     audits_path = udir / "audits.jsonl"
     lock = UpdateLock(udir / "check.lock", CHECK_LOCK_STALE_S)
     cfg = config or load_update_config()
+    if proxy is None:
+        proxy = cfg.proxy
     started = now or now_utc()
 
     if not lock.acquire():
@@ -1200,12 +1261,14 @@ def run_check(
         fw_seg = {}
         plugins_seg = {}
         try:
-            fw_seg = _check_framework(framework_root, cfg, http_get)
+            fw_seg = _check_framework(framework_root, cfg, http_get,
+                                      proxy=proxy)
         except Exception as e:  # noqa: BLE001 — 单边失败独立留存
             fw_error = str(e)
             logger.debug("self_update: 框架检查失败: %s", e)
         try:
-            plugins_seg = _check_plugins(profiles_dir, cfg, http_get)
+            plugins_seg = _check_plugins(profiles_dir, cfg, http_get,
+                                         proxy=proxy)
         except Exception as e:  # noqa: BLE001
             plugins_error = str(e)
             logger.debug("self_update: 插件检查失败: %s", e)
@@ -1220,7 +1283,8 @@ def run_check(
         if cfg.mirror and fw_error is None:
             probe_url = fw_seg.get("zip_url") or fw_seg.get("tarball_url")
             if probe_url:
-                mirror_warning = _probe_mirror_url(probe_url, http_get=http_get)
+                mirror_warning = _probe_mirror_url(probe_url, http_get=http_get,
+                                                   proxy=proxy)
                 if mirror_warning:
                     logger.warning("self_update: %s", mirror_warning)
         elif cfg.mirror:
@@ -1292,6 +1356,7 @@ def run_scheduled_check(
     http_get: Optional[Callable] = None,
     now=None,
     config_loader: Optional[Callable[[], UpdateConfig]] = None,
+    proxy: Optional[str] = None,
 ) -> dict:
     """周期检查入口（daemon 周期任务挂接点，任务 1.5/1.7）。
 
@@ -1302,6 +1367,8 @@ def run_scheduled_check(
       ``{"skipped": "not-due"}``；
     - 绝不抛异常、绝不打告警：一切失败静默落 status/audit 后返回
       （daemon 主循环调用方仍自带 try/except 双保险，不中断调度链）。
+
+    ``proxy``：None = 缺省取 cfg.proxy（run_check 内解析），透传不改写。
     """
     try:
         cfg = (config_loader or load_update_config)()
@@ -1329,6 +1396,7 @@ def run_scheduled_check(
         return run_check(
             source, framework_root=framework_root, profiles_dir=profiles_dir,
             update_dir=update_dir, config=cfg, http_get=http_get, now=moment,
+            proxy=proxy,
         )
     except Exception as e:  # noqa: BLE001 — 周期入口顶层自吞（绝不抛告警）
         logger.debug("self_update: 周期检查静默失败: %s", e)
