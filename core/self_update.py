@@ -128,14 +128,21 @@ class UpdateConfig:
     """``update:`` 配置段归一结果（键缺失/类型非法回退缺省，不抛异常）。
 
     ``mirror`` 字段语义（2026-11-28 默认镜像通道）：经 ``load_update_config``
-    读出时键缺失/非字符串 → ``UPDATE_MIRROR_DEFAULT``（缺省镜像），显式
-    ``""`` → 官方直连，其余字符串 → 用户配置的镜像。数据类自身缺省 ``""``
-    仅表达「未配置」（引擎外的直接构造面，如测试注入）。
+    读出时键缺失/非字符串 → 缺省由代理态决定（design D3：proxy 非空 →
+    ``""`` 官方直连，否则 ``UPDATE_MIRROR_DEFAULT``），显式 ``""`` → 官方
+    直连，其余字符串 → 用户配置的镜像。数据类自身缺省 ``""`` 仅表达
+    「未配置」（引擎外的直接构造面，如测试注入）。
+
+    ``proxy`` 字段语义（add-update-proxy）：更新网络出口 HTTP 代理，缺失/
+    空串 = 不走代理（默认 opener、环境变量语义不变）；非空 = 更新的全部
+    网络出口经该代理发起。读侧只 strip 采纳字符串值，不拒垃圾值（校验
+    单源 ``normalize_proxy`` 在写入口），以免检查面瘫痪。
     """
 
     enabled: bool = UPDATE_ENABLED_DEFAULT
     interval_hours: float = UPDATE_INTERVAL_HOURS_DEFAULT
     mirror: str = ""
+    proxy: str = ""
 
 
 def _load_user_config_lenient() -> dict:
@@ -175,7 +182,7 @@ def _coerce_positive_number(value, default: float) -> float:
 
 
 def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
-    """读 ``update:`` 段（enabled/interval_hours/mirror），非法值回退缺省。
+    """读 ``update:`` 段（enabled/interval_hours/mirror/proxy），非法值回退缺省。
 
     ``config`` 参数注入已解析的有效配置（测试缝/调用方已持配置时免重复读盘）；
     缺省宽松读用户级 ``~/.fenix/config.yaml``。update 段按 design D8 属用户级
@@ -186,12 +193,19 @@ def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
     seg = config.get("update") if isinstance(config, dict) else None
     if not isinstance(seg, dict):
         seg = {}
+    proxy_raw = seg.get("proxy")
+    # 读侧不拒垃圾值（校验单源 normalize_proxy 在写入口）：非字符串或空串
+    # 按「未配置代理」回退 ""，以免检查面瘫痪
+    proxy = proxy_raw.strip() if isinstance(proxy_raw, str) else ""
     mirror_raw = seg.get("mirror")
     # 三态区分：字符串（含 ""=显式官方直连）原样采纳；键缺失/显式 null/
-    # 非字符串垃圾值 → 缺省镜像通道（垃圾值 = 用户未表达通道选择，不静默
-    # 落到直连这条已实证不稳的路径上）。
+    # 非字符串垃圾值 → 「未表达通道选择」，缺省由代理态决定（design D3：
+    # proxy 非空 → 官方直连 ""，否则缺省镜像通道）——不覆写用户显式选择，
+    # 只改「未表达」时的缺省。
     if isinstance(mirror_raw, str):
         mirror = mirror_raw.strip()
+    elif proxy:
+        mirror = ""
     else:
         mirror = UPDATE_MIRROR_DEFAULT
     interval_hours = _coerce_positive_number(
@@ -205,6 +219,7 @@ def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
         enabled=_coerce_bool(seg.get("enabled"), UPDATE_ENABLED_DEFAULT),
         interval_hours=interval_hours,
         mirror=mirror,
+        proxy=proxy,
     )
 
 
@@ -654,6 +669,34 @@ def normalize_mirror(value: object) -> Optional[str]:
     if not v:
         return ""
     if not _MIRROR_VALUE_RE.fullmatch(v):
+        return None
+    return v
+
+
+# update.proxy 校验（design D6）：仅 http(s) 协议 + 可选 userinfo + 主机 +
+# 必填端口（可带尾斜杠，归一剥除）。端口必填——漏写端口的笔误（如
+# ``http://127.0.0.1``）否则静默落到 80 端口；本地代理（Clash 7890 /
+# v2rayN 10809 / ss 1080 / 企业 3128）实践中恒带端口。socks*:// 需第三方
+# 库（PySocks），违背本模块零依赖纪律，一律拒绝。路径尾巴/查询/片段拒绝
+# （代理 URL 无路径语义）。
+_PROXY_VALUE_RE = re.compile(
+    r"^https?://(?:[A-Za-z0-9._~%!$&'()*+,;=:]+@)?[A-Za-z0-9.-]+(?::\d{2,5})/?$"
+)
+
+
+def normalize_proxy(value: object) -> Optional[str]:
+    """校验/归一 ``update.proxy`` 配置值（校验单源，与 normalize_mirror 同款）。
+
+    ``""`` = 未配置代理（合法，读侧/清除语义）；非字符串/空白同样按
+    「未配置」返回 ``""``（读侧不拒垃圾值）；格式非法（socks、无协议、
+    无端口、路径尾巴/查询/片段）返回 ``None``。归一剥尾斜杠。
+    """
+    if not isinstance(value, str):
+        return ""
+    v = value.strip().rstrip("/")
+    if not v:
+        return ""
+    if not _PROXY_VALUE_RE.fullmatch(v):
         return None
     return v
 
