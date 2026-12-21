@@ -7,7 +7,7 @@
 ## What Changes
 
 - **BREAKING（行为）**：`agents/code-review.md`「429 处置」止损线改为「停派不自审」——触发止损后 MUST 停止派发子代理、收齐在飞分片、**MUST NOT 自审剩余文件**，按既有落盘纪律收尾并在统计行带 `[review_429_storm=true; failed_shards=<n>]`。剩余批次以「计划缺批」交给框架。
-- **风暴收场走续审**：带止损标记且计划缺批的 run 按覆盖缺口降格 partial、落锚（reason=coverage_gap，`gap_kind=review_429_storm`）、不自审所以不会出现"行齐而深度空"的覆盖；续审由既有 tick 通道派发（不即时接管：刚遇风暴，等一个巡检周期是自然的退避），并发按 429 记忆折减为 1；`last_full_run_at` 只在续审链补齐后推进（既有 full-cadence 规则，无需改动）。收尾对账留痕主产物行数与分片行数之比，让"自审占比"可见。
+- **风暴收场走续审**：带止损标记且计划缺批的全仓档 run（manual_full / scheduled 全仓档）按覆盖缺口降格 partial、落锚（reason=coverage_gap，`gap_kind=review_429_storm`）、不自审所以不会出现"行齐而深度空"的覆盖；续审由既有 tick 通道派发（不即时接管：刚遇风暴，等一个巡检周期是自然的退避），并发按 429 记忆折减为 1；`last_full_run_at` 只在续审链补齐后推进（既有 full-cadence 规则，无需改动）。收尾对账留痕主产物行数与分片行数之比，让"自审占比"可见。window 档（`window_start` 非 None）风暴收场不降格不写锚：可见性由既有 `review_429_storm` 告警承担，未审文件由 ≤`full_every_days` 天的全仓兜底与文件再变更入窗重覆盖。
 - **run_at 缺省错开**：`admin.code_review.run_at` 缺失或非法时，缺省 = `admin.self_review.run_at`（含其缺省）**+ 30 分钟**（跨日回绕），不再等于自省时点；显式配置照旧生效。模板与配置参考同步。
 
 ## Capabilities
@@ -25,7 +25,7 @@
 
 - 代码：`agents/code-review.md`、`core/config.py`（`get_code_review_config` run_at 回退 +30min）、`core/agent_runner/maintenance_runs.py`（止损标记收场：`gap_kind=review_429_storm`、自审占比留痕、确保走缺口降格而非 success）、`.fenix/config.template.yaml`、`docs/help/reference/09-config.md`、知识页三处、提示词契约测试与 run_at 测试。
 - 行为变化：止损后当晚覆盖不完整 → 续审在下一 tick 以并发 1 补齐；全仓档水位在续审补齐前不推进。显式配置 `run_at` 的用户零影响。
-- 非目标：不改 429 三层节流的前两层（缺省降档、跨 run 记忆折减）、不改止损触发阈值（连续 3 个 60 秒内死亡）、不改 `full_every_days` 规则。
+- 非目标：不改 429 三层节流的前两层（缺省降档、跨 run 记忆折减）、不改止损触发阈值（连续 3 个 60 秒内死亡）、不改 `full_every_days` 规则、不为 window 档风暴扩展锚续审（既有告警与全仓兜底重覆盖兜底，见 What Changes）。
 
 ## Docs Impact
 

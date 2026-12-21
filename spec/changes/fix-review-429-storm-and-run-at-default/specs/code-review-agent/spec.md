@@ -45,7 +45,7 @@
 
 ### Requirement: 429 风暴止损不自审
 
-`agents/code-review.md`「429 处置」的止损线 SHALL 改为「停派不自审」：连续 3 个及以上子代理在派发后 60 秒内死于 429 时，MUST 立即停止派发子代理、等待并收齐在飞分片（已落盘分片不再重审），**MUST NOT 由编排者自审剩余文件**，按既有落盘纪律收尾并在统计行末追加 `[review_429_storm=true; failed_shards=<n>]`；剩余批次由框架按「计划缺批」接管续审。等待期间 MUST NOT 以等待为由结束回合（既有「等待与收集」条款不变）。框架侧收尾对账 MUST 把带止损标记的 run 的 `gap_kind` 记为 `review_429_storm`（不判早退），并留痕主产物行数 / 分片行数之比（自审占比）。
+`agents/code-review.md`「429 处置」的止损线 SHALL 改为「停派不自审」：连续 3 个及以上子代理在派发后 60 秒内死于 429 时，MUST 立即停止派发子代理、等待并收齐在飞分片（已落盘分片不再重审），**MUST NOT 由编排者自审剩余文件**，按既有落盘纪律收尾并在统计行末追加 `[review_429_storm=true; failed_shards=<n>]`；剩余批次由框架按「计划缺批」接管续审。等待期间 MUST NOT 以等待为由结束回合（既有「等待与收集」条款的轮询分片与不结束回合要求不变，其中「亲自审查 / 继续自审未派发文件」的自审指令自止损触发起 MUST NOT 再适用）。框架侧收尾对账 MUST 把带止损标记的 run 的 `gap_kind` 记为 `review_429_storm`（不判早退），并留痕主产物行数 / 分片行数之比（自审占比）。
 
 #### Scenario: 止损后不自审
 
@@ -56,4 +56,19 @@
 #### Scenario: 提示词契约同步
 
 - **WHEN** 渲染 code-review 提示词
-- **THEN** 「429 处置」段含「MUST NOT 自审」语义的条款（措辞沿既有允许 / 不允许风格），不再含「转为自己逐文件审查剩余文件」
+- **THEN** 「429 处置」段含「MUST NOT 自审」语义的条款（措辞沿既有允许 / 不允许风格），不再含「转为自己逐文件审查剩余文件」，且含止损后等待与收集期不自审的边界句
+
+#### Scenario: 窗口水位回退现状
+
+- **WHEN** `code_review_state.json` 无 `last_run_at`（存量状态或首跑）
+- **THEN** `window_start` 取自省 `last_run_at`（再缺失回退 `now - 24h`），与现状路径逐位一致
+
+#### Scenario: 非法 scope 回退窗口模式
+
+- **WHEN** `admin.code_review.scope` 为 `"today"`（非法值）
+- **THEN** 周期触发 MUST 按 scope=`window` 执行（触发时点与水位按本需求条款），MUST NOT 报错中断巡检
+
+#### Scenario: 开关关闭零动作
+
+- **WHEN** `admin.code_review.enabled` 为 false（任意 scope 与 `run_at` 取值）
+- **THEN** 到达生效时点 MUST NOT 派发 code-review run、MUST NOT 写任何 code-review 产物
