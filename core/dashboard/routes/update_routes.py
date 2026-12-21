@@ -143,34 +143,44 @@ class H18UpdateRoutesMixin:
         self._error(500, "更新编排受理失败，请查看服务端日志")
 
     def _api_update_mirror_get(self, q: dict) -> None:
-        """GET /api/update/mirror：当前下载源 + 预设清单。
+        """GET /api/update/mirror：当前下载源 + 代理 + 预设清单。
 
         读侧宽松（config 损坏回缺省镜像通道不阻断页面）；mirror 为空串 =
-        显式官方直连，键缺失由 load_update_config 解析为缺省镜像（ghfast）。
-        返回值过 ``normalize_mirror`` 归一（剥尾斜杠等），保证与预设 URL 逐字
+        显式官方直连，键缺失由 load_update_config 解析为缺省镜像（ghfast，
+        代理态非空 proxy 时为官方直连——design D3 读侧推导）。返回值过
+        ``normalize_mirror`` 归一（剥尾斜杠等），保证与预设 URL 逐字
         相等、前端 Radio 能命中预设——手工编辑过的 config（如带尾斜杠）否则
         会误显示成「自定义」；无法归一的垃圾值原样返回（如实显示为自定义）。
+
+        ``proxy``（add-update-proxy）：更新出口代理当前值，同口径归一
+        （``normalize_proxy``，None 时原样）；空串 = 未配置。
         """
         from core.self_update import (
             UPDATE_MIRROR_DEFAULT,
             UPDATE_MIRROR_PRESETS,
             load_update_config,
             normalize_mirror,
+            normalize_proxy,
         )
 
         try:
             cfg = load_update_config()
             raw = cfg.mirror or ""
+            proxy_raw = cfg.proxy or ""
             enabled = bool(cfg.enabled)
         except Exception:  # noqa: BLE001 — 配置损坏时回缺省镜像，logger 留痕
             logger.exception("update mirror config read failed")
             raw = UPDATE_MIRROR_DEFAULT
+            proxy_raw = ""
             enabled = True  # 引擎缺省 enabled=True（键缺失=启用周期检查）
         mirror = normalize_mirror(raw)
         if mirror is None:
             mirror = raw
+        proxy = normalize_proxy(proxy_raw)
+        if proxy is None:
+            proxy = proxy_raw
         self._json({"mirror": mirror, "presets": UPDATE_MIRROR_PRESETS,
-                    "enabled": enabled})
+                    "enabled": enabled, "proxy": proxy})
 
     def _api_update_auto_check_post(self, q: dict) -> None:
         """POST /api/update/auto-check：切换自动检查开关（update.enabled）。
@@ -237,6 +247,78 @@ class H18UpdateRoutesMixin:
                               "config-invalid")
             return
         self._json({"ok": True, "mirror": normalized})
+
+    def _api_update_proxy_post(self, q: dict) -> None:
+        """POST /api/update/proxy：保存/清除更新出口代理（写用户级 config.yaml）。
+
+        校验单源 ``core.self_update.normalize_proxy``（非字符串/非法值 400 +
+        ``invalid-proxy`` 稳定机器码，空串 = 清除合法）；落盘单源
+        ``config_admin.write_update_proxy``（与下载源写面同锁，防并发重写
+        互覆盖）。保存即对下一次检查/编排受理生效（引擎读配置面），无需
+        重启；不触碰 mirror 键（design D3 读侧推导缺省）。
+        """
+        from core.dashboard.data.config_admin import write_update_proxy
+        from core.self_update import normalize_proxy
+
+        body = self._read_json_body()
+        if body is None:
+            return  # 4xx 已写（非 JSON/超限），按 _read_json_body 契约直接返回
+        proxy = body.get("proxy")
+        if not isinstance(proxy, str):
+            self._coded_error(400, "proxy 必须为字符串（http://[user:pass@]host:port）",
+                              "invalid-proxy")
+            return
+        normalized = normalize_proxy(proxy)
+        if normalized is None:
+            self._coded_error(
+                400,
+                "proxy 值非法：仅接受 http(s)://[user:pass@]host:port（端口必填，"
+                "socks 不支持，路径尾巴/查询/片段不允许）",
+                "invalid-proxy")
+            return
+        try:
+            result = write_update_proxy(normalized)
+        except OSError:
+            logger.exception("update proxy persist failed")
+            self._error(500, "代理配置写入失败，请查看服务端日志")
+            return
+        if not result.get("ok"):
+            # error 可能含 yaml 异常原文（可含路径），留痕不透出；配置文件
+            # 状态问题属用户可修复（手工修正 config.yaml），400 + 稳定机器码
+            logger.error("update proxy persist rejected: %s", result.get("error"))
+            self._coded_error(400, "用户级 config.yaml 状态异常，请先手工修正后再保存代理",
+                              "config-invalid")
+            return
+        self._json({"ok": True, "proxy": normalized})
+
+    def _api_update_proxy_check_post(self, q: dict) -> None:
+        """POST /api/update/proxy-check：经代理探测 GitHub 双主机可达性。
+
+        格式非法（非字符串/``normalize_proxy`` 为 None）→ 400 +
+        ``invalid-proxy`` 且**不发起探测**；否则调引擎单源
+        ``core.self_update.proxy_check``（不读不写配置，design D4 与保存
+        解耦）。探测失败是业务结果而非 HTTP 错误——恒 200 + ok/latency_ms/
+        error（与 /api/update/check 口径一致），异常自吞转 ok:false。
+        """
+        from core.self_update import normalize_proxy, proxy_check
+
+        body = self._read_json_body()
+        if body is None:
+            return  # 4xx 已写（非 JSON/超限），按 _read_json_body 契约直接返回
+        proxy = body.get("proxy")
+        if not isinstance(proxy, str) or normalize_proxy(proxy) is None:
+            self._coded_error(
+                400, "proxy 值非法：仅接受 http(s)://[user:pass@]host:port（端口必填）",
+                "invalid-proxy")
+            return
+        try:
+            result = proxy_check(proxy)
+        except Exception as e:  # noqa: BLE001 — 探测异常自吞转业务结果
+            logger.exception("update proxy check crashed")
+            result = {"ok": False, "latency_ms": None, "error": str(e)}
+        self._json({"ok": bool(result.get("ok")),
+                    "latency_ms": result.get("latency_ms"),
+                    "error": result.get("error")})
 
     def _api_update_desktop_rebind_post(self, q: dict) -> None:
         """POST /api/update/desktop-rebind：desktop profile 显式挂接新版根。
