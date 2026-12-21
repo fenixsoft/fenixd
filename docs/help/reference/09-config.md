@@ -564,6 +564,7 @@ regression:
 | update.enabled | true | true/false | 热更新读取（daemon 每次到期判定时重读）；false 仅停周期检查，Dashboard「立即检查」仍可用 |
 | update.interval_hours | 24 | 正数（小时） | 下次到期判定按此间隔；检查失败按指数退避（1h/2h/4h…）封顶至本值 |
 | update.mirror | 缺省镜像加速（ghfast.top，失败自动回退直连） | URL 前缀串 | 仅替换制品下载 URL 的 `https://github.com` 前缀（API 域名不替换）；sha256 校验口径不变；键缺失=缺省镜像，显式 `""`=仅官方直连；gh-proxy 族需尾巴形态如 `https://ghfast.top/https://github.com` |
+| update.plugins.auto_register_new | true | true/false | 新发布插件自动注册开关（`update:` 段下 `plugins:` 子段）：一键更新把「新版本根有、该 profile 旧版本根没有」的插件自动注册进每个已启用 fenix 插件的 profile，旧版本根里已有但从未注册的插件保持不装；`false` 关闭自动注册（已装插件的更新重注册不受影响）；非布尔值按缺省 `true` 处理；下次一键更新即生效（应用编排时读取） |
 
 ### 派生键
 
