@@ -1143,6 +1143,10 @@ def knowledge_daily_check(
       （daemon 300s 检查点）前提下成立：读日戳与执行体检之间无跨进程互斥，
       跨进程并发不在覆盖范围（见 consume_arbitration docstring 末尾
       「挂载现状」段，code-review cab1fb7126c4）；
+    - 触发时点门（add-knowledge-audit-run-at）：自然日防重之外，体检段还须
+      本地时刻 ≥ 生效时点（``knowledge.audit_run_at``，缺省 04:00）才执行；
+      未到点静默跳过且不落日戳，到点后的第一个检查点执行。仲裁清单消费段
+      不受该门影响，每检查点独立执行；
     - 禁用或当日已跑 → 静默返回，零日志噪音（禁用跳过场景）；
     - 车道抛异常记日志不更新日戳（下一周期重试），不中断主循环（挂载侧同款
       try/except）。
@@ -1174,28 +1178,42 @@ def knowledge_daily_check(
     # 并发会各自读到旧日戳竞跑整轮体检（跨进程并发不在覆盖范围，见
     # consume_arbitration 尾注「挂载现状」段，code-review cab1fb7126c4）。
     if state.get("last_audit_date") != today:
-        try:
-            lane = audit_lane or run_audit
-            res = lane(project_root, logger=log, config=config) or {}
-        except Exception as e:  # noqa: BLE001 - 周期车道异常不中断主循环
-            log.error("knowledge", f"audit 车道执行失败（下周期重试）：{e}")
-            res = {"ok": False, "error": str(e)}
-        results["audit"] = res
-        # 前置未就绪的跳过不落日戳（core 缺失 / 知识目录尚未建好，前置就绪
-        # 后当日即可补跑）；正常体检（含零病灶/机械修复）落日戳，同自然日只跑
-        # 一次。
-        if res.get("ok", False) and res.get("reason") not in (
-            "knowledge-core-unavailable",
-            "no-knowledge-dir",
-        ):
-            # 回写前持 _state_write_lock 重读盘上状态合并（本 SPEC 3.2）：车道
-            # 内部（run_audit）可能已写 last_scale 等键，本地 state 是检查点
-            # 开头的陈旧副本，直接回写会把它覆盖丢失（规模趋势「上次 X 行」
-            # 基线随之失效）；持锁重读再改写，另一进程并发落盘的键同样不丢。
-            with _state_write_lock(project_root):
-                state = _read_state(project_root)
-                state["last_audit_date"] = today
-                _write_state(project_root, state)
+        # 触发时点门（add-knowledge-audit-run-at）：自然日防重之外还须本地
+        # 时刻 ≥ 生效时点（knowledge.audit_run_at，缺省 04:00）才执行体检段。
+        # HH:MM 定长零填充格式下字符串字典序即时间序，直接比较。未到点静默
+        # 跳过且不落日戳（落了日戳会把当日体检挡死在防重上，到点后的第一个
+        # 检查点自然执行，与既有「前置未就绪不落日戳」口径一致）；仲裁清单
+        # 消费段在上方已独立执行，不受本门影响。audit_enabled=false 时整段
+        # 在上方短路，本门不参与判定。
+        run_at = cfg["audit_run_at"]
+        if time.strftime("%H:%M") < run_at:
+            log.info(
+                "knowledge",
+                f"未到审计时点（生效 {run_at}），体检段跳过（不落日戳）",
+            )
+        else:
+            try:
+                lane = audit_lane or run_audit
+                res = lane(project_root, logger=log, config=config) or {}
+            except Exception as e:  # noqa: BLE001 - 周期车道异常不中断主循环
+                log.error("knowledge", f"audit 车道执行失败（下周期重试）：{e}")
+                res = {"ok": False, "error": str(e)}
+            results["audit"] = res
+            # 前置未就绪的跳过不落日戳（core 缺失 / 知识目录尚未建好，前置就绪
+            # 后当日即可补跑）；正常体检（含零病灶/机械修复）落日戳，同自然日只跑
+            # 一次。
+            if res.get("ok", False) and res.get("reason") not in (
+                "knowledge-core-unavailable",
+                "no-knowledge-dir",
+            ):
+                # 回写前持 _state_write_lock 重读盘上状态合并（本 SPEC 3.2）：车道
+                # 内部（run_audit）可能已写 last_scale 等键，本地 state 是检查点
+                # 开头的陈旧副本，直接回写会把它覆盖丢失（规模趋势「上次 X 行」
+                # 基线随之失效）；持锁重读再改写，另一进程并发落盘的键同样不丢。
+                with _state_write_lock(project_root):
+                    state = _read_state(project_root)
+                    state["last_audit_date"] = today
+                    _write_state(project_root, state)
 
     return {"triggered": bool(results), "today": today, "results": results}
 

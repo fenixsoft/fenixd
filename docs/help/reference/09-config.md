@@ -328,12 +328,14 @@ deps_mode 仅对 nodejs 项目生效，供给入口是 package.json/node_modules
 |----|--------|------|---------|
 | knowledge.enabled | `true` | bool（蒸馏总开关） | 热更新 |
 | knowledge.audit_enabled | `true` | bool（体检车道开关，默认随每日检查点开启） | 热更新 |
+| knowledge.audit_run_at | `"04:00"` | HH:MM（本地时间） | 热更新 |
 | knowledge.no_conflict_exempt | `true` | bool（疑点台账内容豁免） | 热更新 |
 | knowledge.escalate_after_rounds | `2` | 正整数 | 热更新 |
 | knowledge.escalated_stale_days | `7` | 正整数（天） | 热更新 |
 | knowledge.model | —（无） | 裸模型名 | 热更新 |
 
 - `enabled` / `audit_enabled`：设置页「归档」页签「真相源」卡片可编辑（页签键 misc 对应「归档 + 真相源」语义），写入项目 config.yaml 的 `knowledge` 段。
+- `audit_run_at`：每日体检的触发时点（本地时间 HH:MM）。体检在「当日未跑过」之外还须到达该时点才执行：未到点静默跳过且不计当日已跑，到点后的第一个检查点执行，同一天仍只跑一次。默认 `04:00`，与自省（缺省 02:00）、代码审查（缺省＝自省时点 + 30 分钟）的起跑时点错开，避免审计与它们同挤同一批网关窗口；配置为非法值（非字符串或格式不符）时回退默认 `04:00` 并留一条配置告警。疑点仲裁清单的消费不受该时点影响，每个检查点照常进行。
 - `no_conflict_exempt`：语义项转写判定「无矛盾」计误报的内容豁免开关。
 - `escalate_after_rounds`：同一疑点连续 N 轮复核均无确定性判定即升级待人工（豁免解冻重派不计入轮次）；`escalated_stale_days`：escalated 条目挂起超过该天数时对涉事知识页写 disputed 超龄注记。
 - `model`：归档蒸馏 spawn 的显式裸模型名；未配置（缺省）时 spawn 不传 `--model`，生效模型名由宿主 `ANTHROPIC_DEFAULT_*_MODEL` 别名解析（此时打一次 WARNING）。已下线的 `graph_enabled` 键被静默忽略。除 enabled/audit_enabled 两键外均为 YAML-only。
@@ -691,7 +693,7 @@ hook 分发与动作执行在 daemon 后台线程进行，不阻塞状态机写�
 | 仲裁 | arbiter.enabled（全局决策者车道开关；处置链设置在本页签内堆叠呈现） |
 | 界面 | （无配置键：合并页签，主题偏好存浏览器 localStorage `fenix.theme`（三档 system/light/dark、缺省跟随系统；嵌入 dsh web 时跟随宿主并锁定，见 Dashboard 操作手册主题章节）；语言偏好存 localStorage `fenix.locale`（三档 system/zh-CN/en-US、缺省跟随系统；即时生效无需刷新，未翻译文案回退中文）。注意：界面语言只决定 Dashboard 文案与 SPEC 标题的选择档，**agent 产物语言**由 `general.locale` 决定，两者解耦，见 [general](#general) 节 |
 | Hook | hooks.global / hooks.specs.<spec 名>（两级订阅，见 [hooks](#hooks)） |
-| （不经设置页，YAML-only） | agents.timeout_overrides.*（按角色超时覆盖）/ agents.impl_run_budget_max / agents.verify_redo_budget / agents.run_stall_budget_enabled / agents.run_stall_budget_stalls / agents.run_stall_budget_window_minutes / agents.transient_unseal_backoff_base_seconds / agents.transient_unseal_backoff_max_seconds / agents.transient_unseal_probe_window_seconds / agents.transient_unseal_stable_window_seconds / agents.transient_unseal_release_stagger_seconds / stale_code_selfheal.max_dangling_seconds / admin.code_review.scope / admin.review_stall_minutes / admin.mergeback_wip_orphan_grace_minutes / verify.impl_code_review_lane_timeout_sec / admin.code_review_fix.night_quiet_window / knowledge.no_conflict_exempt / knowledge.escalate_after_rounds / knowledge.escalated_stale_days / knowledge.model |
+| （不经设置页，YAML-only） | agents.timeout_overrides.*（按角色超时覆盖）/ agents.impl_run_budget_max / agents.verify_redo_budget / agents.run_stall_budget_enabled / agents.run_stall_budget_stalls / agents.run_stall_budget_window_minutes / agents.transient_unseal_backoff_base_seconds / agents.transient_unseal_backoff_max_seconds / agents.transient_unseal_probe_window_seconds / agents.transient_unseal_stable_window_seconds / agents.transient_unseal_release_stagger_seconds / stale_code_selfheal.max_dangling_seconds / admin.code_review.scope / admin.review_stall_minutes / admin.mergeback_wip_orphan_grace_minutes / verify.impl_code_review_lane_timeout_sec / admin.code_review_fix.night_quiet_window / knowledge.no_conflict_exempt / knowledge.audit_run_at / knowledge.escalate_after_rounds / knowledge.escalated_stale_days / knowledge.model |
 
 ## 相关文档
 

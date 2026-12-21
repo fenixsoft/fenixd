@@ -425,6 +425,12 @@ knowledge:
   # 每日 audit 体检（五类病灶扫描 + 机械自修/语义转写分级处置 + 体检报告
   # .fenix/knowledge_audit_report.md）。false = 静默跳过，无日志噪音。
   audit_enabled: true
+  # 每日审计触发时点（本地时间 HH:MM，缺省 "04:00"）：体检段在自然日防重
+  # 之外还须本地时刻 ≥ 该时点才执行；未到点静默跳过不落日戳，到点后的
+  # 第一个 300s 检查点执行。缺省 04:00 刻意与自省 / 代码审查的起跑时点
+  # 错开（避免与 LLM 车道同挤午夜网关窗口）；非法值（非字符串 / 格式非法）
+  # 回退缺省并留一条配置告警。仲裁清单消费段不受该时点影响，每检查点照常。
+  # audit_run_at: "04:00"
   # ---- audit 疑点台账（add-knowledge-audit-finding-ledger）----
   # no-conflict 判定按内容豁免：两页全文 sha256 均未变时次日初筛跳过派发
   # 复核（台账 .fenix/knowledge_audit_findings.json）；任一页内容变更自动
