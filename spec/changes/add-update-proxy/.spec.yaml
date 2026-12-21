@@ -1,6 +1,6 @@
 schema: spec-driven
 created: 2026-12-21
 locale: zh
-mode: fast-track
-title: 自动更新增加 HTTP 代理支持
+mode: full
+title: "\u81EA\u52A8\u66F4\u65B0\u589E\u52A0 HTTP \u4EE3\u7406\u652F\u6301"
 title_en: Add HTTP proxy support for self-update
