@@ -443,9 +443,10 @@ _CONFIG_HEADER_COMMENT = (
 
 
 def _atomic_write_yaml(path: Path, data: dict, ensure_dir: bool = True) -> None:
-    """config_admin 四个 yaml 写入点（_write_config_locked /
-    _write_update_mirror_locked / _write_update_enabled_locked /
-    clear_project_page_keys）共用的原子写盘单源助手。
+    """config_admin 五个 yaml 写入点（_write_config_locked /
+    _write_update_mirror_locked / _write_update_proxy_locked /
+    _write_update_enabled_locked / clear_project_page_keys）共用的原子写盘
+    单源助手。
 
     收编 mkdir + mkstemp + header 注释 + safe_dump + flush/fsync + os.replace +
     失败 unlink 全流程（code-review item 0ef1001a4fd1：该样板此前四处近复制，
@@ -512,8 +513,9 @@ def _read_yaml_dict(path: Path, err_prefix: str = "读取现有配置失败") ->
     收编「exists → open → safe_load → 捕获 YAMLError/OSError/UnicodeDecodeError
     → None 归空 → 顶层非 dict 报错」样板（code-review item 4debddf906e7：该
     读取块在 _write_config_locked / _write_update_mirror_locked /
-    _write_update_enabled_locked / sync_config_from_user / clear_project_page_keys
-    五处近复制，eeec7a6f3ff5 补 UnicodeDecodeError、2108d49c5ea8 /
+    _write_update_proxy_locked / _write_update_enabled_locked /
+    sync_config_from_user / clear_project_page_keys
+    六处近复制，eeec7a6f3ff5 补 UnicodeDecodeError、2108d49c5ea8 /
     3fc70edaec8c / b11d30931a75 补顶层非 dict 守卫均须逐处手改，漏一处即
     口径漂移；与写侧 _atomic_write_yaml 收编先例 0ef1001a4fd1 同型）。
 
@@ -3644,6 +3646,56 @@ def _write_update_mirror_locked(mirror: str) -> dict:
         return fail(f"写入配置文件失败: {e}")
 
     return {"ok": True, "error": None, "mirror": mirror, "path": str(config_path)}
+
+
+def write_update_proxy(proxy: str) -> dict:
+    """写用户级 config.yaml 的 ``update.proxy``（更新网络出口代理）。
+
+    与 write_update_mirror 同构（add-update-proxy）：同锁（_CONFIG_WRITE_LOCK
+    串行化并发读改写，防并发保存互覆盖丢段）、同守卫（顶层非映射拒改防整
+    文件覆盖）、同原子写惯例（mkstemp + header 注释 + fsync + replace）。
+    proxy 空串持久化为显式键（= 清除代理；键缺失才回退未配置，本函数永不
+    删除该键）；**不触碰 mirror 键**（design D3：代理态 mirror 缺省在读侧
+    推导，写侧翻转会覆写用户显式选择）。非空值必须已过
+    ``core.self_update.normalize_proxy`` 校验（校验单源在引擎，本函数不重复
+    校验只落盘）。
+
+    Returns: {"ok": bool, "error": str|null, "proxy": str, "path": str}
+    """
+    with _CONFIG_WRITE_LOCK:
+        return _write_update_proxy_locked(proxy)
+
+
+def _write_update_proxy_locked(proxy: str) -> dict:
+    """write_update_proxy 实现（MUST NOT 直接调用：调用方须已持锁）。"""
+    import core.dashboard.data as _facade
+
+    config_path = _facade.USER_CONFIG_PATH
+
+    def fail(err: str) -> dict:
+        return {"ok": False, "error": err, "proxy": proxy,
+                "path": str(config_path)}
+
+    # 读取与顶层守卫收编 _read_yaml_dict 单源（code-review item 4debddf906e7）
+    raw, read_err = _read_yaml_dict(config_path)
+    if read_err is not None:
+        return fail(read_err)
+
+    seg = raw.get("update")
+    seg = dict(seg) if isinstance(seg, dict) else {}
+    # 空串持久化为显式键（≠ 键删除）：与 write_update_mirror 同形态纪律
+    # ——「未配置」与「曾配置后清除」持久化形态分离，读侧语义由引擎
+    # load_update_config 统一承载（"" = 不走代理）。mirror 键零触碰。
+    seg["proxy"] = proxy
+    raw["update"] = seg
+
+    try:
+        # code-review item 0ef1001a4fd1：原子写流程收编 _atomic_write_yaml 单源
+        _atomic_write_yaml(config_path, raw)
+    except OSError as e:
+        return fail(f"写入配置文件失败: {e}")
+
+    return {"ok": True, "error": None, "proxy": proxy, "path": str(config_path)}
 
 
 def write_update_enabled(enabled: bool) -> dict:
