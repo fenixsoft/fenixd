@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-21
+locale: zh
+mode: fast-track
+title: 自动更新增加 HTTP 代理支持
+title_en: Add HTTP proxy support for self-update
