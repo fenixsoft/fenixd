@@ -380,3 +380,4 @@
 ## [2026-12-21 14:01 UTC+8] distill | add-knowledge-audit-run-at（第 1 轮，自动提交落库）
 ## [2026-12-21 14:04 UTC+8] distill | add-knowledge-audit-run-at（第 1 轮，自动提交落库）
 ## [2026-12-21 17:35 UTC+8] distill | add-update-proxy（第 2 轮，自动提交落库）
+## [2026-12-21 17:55 UTC+8] distill | add-auto-register-new-plugins（第 2 轮，自动提交落库）
