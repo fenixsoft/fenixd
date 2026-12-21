@@ -1,6 +1,6 @@
 # Governance and safeguards
 
-> Last updated: 2026-12-20 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-21 ｜ Applies to: ≥ v0.2.31
 
 This page walks through Fenix's safeguard mechanisms and scheduling governance rules. The safeguard section goes layer by layer through declaration lint, gates, and runtime guards, explaining what each one intercepts, what you see when it fires, and how to get out; the scheduling governance section gives the numeric values and configuration keys behind the budget, backoff, and circuit breaker rules.
 
@@ -275,6 +275,14 @@ A full-repository review lets the review agent split the work into batches and f
 **Consecutive early-exit notice**: when two full-repository reviews in a row end early, the operations page shows one informational alert, `code_review_early_exit` (once per day), telling you this failure mode keeps recurring and deserves a look at the review configuration (schedule headroom, concurrency cap) or model behavior; a normally completing run clears the counter. The notice is informational only, and the makeup review is always handled automatically by takeover and the patrol channel.
 
 For details see [Review early-exit takeover](spec/knowledge/domains/code-review-lane/review-early-exit-takeover.md) and [Coverage-gap demotion and resume arming](spec/knowledge/domains/code-review-lane/review-coverage-gap-enforcement.md).
+
+### Review rate-limit storm stop-loss: stop dispatching, no self-review, resume later
+
+When a full-repository review runs many subagents in parallel and the model gateway keeps rate-limiting (several subagents in a row fail immediately after launch), the review triggers its stop-loss: it stops dispatching new subagents at once, collects the results of the shards already in flight, and wraps up with a storm marker appended to its completion line. The remaining files are **not** reviewed by the review agent itself: cramming hundreds of files into a single overnight context is expensive and shallow, and it distorts the coverage numbers.
+
+A stop-loss ending is treated as a coverage gap rather than a success: the run's terminal state is demoted to partial with a coverage-gap alert, and the remaining list enters automatic resume review. The resume runs on the patrol channel at the next tick (right after a storm, backing off for one patrol cycle is the natural choice) with its concurrency reduced to 1 to avoid re-triggering the rate limit; the full-repository fallback watermark only advances after the resume chain has restored full coverage, so the framework never misrecords "the whole repository has been reviewed" before the gap is closed. A windowed review that ends in a storm does not enter the resume chain: the alert still fires, and the unreviewed files are re-covered by the next full-repository fallback run and by re-entering the window when the files change again.
+
+For details see [Full-repo review concurrency and 429 throttling](spec/knowledge/domains/code-review-lane/repo-review-concurrency.md) and [Coverage-gap demotion and resume arming](spec/knowledge/domains/code-review-lane/review-coverage-gap-enforcement.md).
 
 ### Fix write hygiene: three writing disciplines for auto-fix
 

@@ -222,7 +222,7 @@ class TestShardDiscipline(_AnchorCase):
 
 
 class Test429Handling(_AnchorCase):
-    """429 处置：识别签名、串行派发、退避等待、止损转自审、完成行标记。"""
+    """429 处置：识别签名、串行派发、退避等待、止损停派不自审、完成行标记。"""
 
     ANCHORS = (
         "429",
@@ -235,7 +235,25 @@ class Test429Handling(_AnchorCase):
         "60 秒内",              # 快速死亡窗口
         "连续 3",               # 止损线
         "[review_429_storm=true; failed_shards=<n>]",
+        "不允许**由编排者自审剩余文件",   # 止损 = 停派不自审
+        "等待并收齐仍在运行的分片",       # 止损先收齐已派出分片
+        "剩余批次由框架按计划缺批接管续审",  # 缺批交给框架续审
     )
+
+    def test_stop_loss_no_self_review_boundary(self):
+        """止损后等待与收集期不自审：等待期间自审指令限定止损触发前。"""
+        text = _load()
+        # 旧止损措辞不得回流
+        self.assertNotIn("转为自己逐文件审查", text)
+        # 429 处置段内含止损后不自审的边界句
+        section = text.split("### 429 处置", 1)[1].split("### ", 1)[0]
+        self.assertIn("止损触发后等待与收集**不允许**再自审剩余文件", section)
+        self.assertIn("剩余批次由框架按计划缺批接管续审", section)
+        # 等待与收集条款不再无条件指示继续自审：自审限定止损触发前
+        wait_section = text.split("### 等待与收集", 1)[1].split("## ", 1)[0]
+        self.assertIn("止损触发前，轮询期间继续自审未派发文件", wait_section)
+        self.assertIn("止损触发后（见「429 处置」）**不允许**再自审剩余文件",
+                      wait_section)
 
 
 class TestTakeoverHandover(_AnchorCase):

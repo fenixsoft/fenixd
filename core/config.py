@@ -4147,14 +4147,17 @@ class ConfigLoader:
           口径全量入账（回滚通道）。非字符串或词表外取值回退 defect 并
           沿 _warn_reader_once 告警通道留痕（口径同 scope 键），不阻断
           评审与修复主链）
-        - run_at: 回退 admin.self_review.run_at（add-code-review-run-at D1：
-          周期审查触发时点独立键，本地时间 HH:MM）。cr 段存在且恰能被
-          _HHMM_RE（与 _validated_run_at / _parse_run_at 同一格式口径）解析
-          为合法 HH:MM 才生效；其余一切（键缺失/非法字面量/非字符串类型）
-          回退 get_self_review_config(config)["run_at"]——缺省路径零行为
-          变化（用户定调「暂不挪时点，仅解耦配置能力」，与自省同刻的现状
-          保持，时点后续可在 Dashboard 设置页自行调整错峰）。巡检路径
-          MUST NOT 因配置脏值中断（对齐 scope 白名单回退口径）。
+        - run_at: 缺省＝admin.self_review.run_at 生效值 + 30 分钟（
+          add-code-review-run-at D1 立独立键；fix-review-429-storm-and-run-
+          at-default 3.1 改缺省错开，跨日回绕如 23:45 → 00:15。周期审查
+          触发时点独立键，本地时间 HH:MM）。cr 段存在且恰能被 _HHMM_RE
+          （与 _validated_run_at / _parse_run_at 同一格式口径）解析为合法
+          HH:MM 才生效；其余一切（键缺失/非法字面量/非字符串类型）回退
+          get_self_review_config(config)["run_at"] 生效值（经
+          _validated_run_at 兜底，含其缺省 02:00）+ 30 分钟——保留「跟随
+          自省」的设计意图，只加错开避免午夜三车道同抢网关。显式配置的
+          合法值原样生效、零影响。巡检路径 MUST NOT 因配置脏值中断（对齐
+          scope 白名单回退口径）。
         - full_every_days: 7（add-review-full-cadence 1.1：全仓兜底周期，
           天。scope=window 时周期检查点按 code_review_state.last_full_run_at
           水位判到期改跑全仓档；正整数原样、显式 0 = 关闭兜底（只信
@@ -4235,25 +4238,33 @@ class ConfigLoader:
                 manual_full_open_warn,
             )
         manual_full_open_warn = normalized
-        # 触发时点（add-code-review-run-at D1）：合法 HH:MM 才生效，其余一切
-        # （键缺失/非法字面量/非字符串类型）回退自省 run_at——缺省＝历史行为
-        # 逐位一致；_HHMM_RE 与 self_review._parse_run_at 的格式口径同源。
+        # 触发时点（add-code-review-run-at D1；fix-review-429-storm-and-run-
+        # at-default 3.1 改缺省错开）：合法 HH:MM 才生效，其余一切（键缺失/
+        # 非法字面量/非字符串类型）回退「自省 run_at 生效值 + 30 分钟，跨日
+        # 回绕」——保留「跟随自省」的设计意图（用户改自省时点时审查跟着走），
+        # 只加错开，避免午夜三车道同抢网关（429 为账户级限流）；_HHMM_RE 与
+        # self_review._parse_run_at 的格式口径同源。
         cr_run_at = cr.get("run_at")
         if not (isinstance(cr_run_at, str) and _HHMM_RE.match(cr_run_at)):
-            # 键缺失（None）＝缺省路径，静默回退自省 run_at；显式非法值
-            # （非 None 且未过 HH:MM 校验）先经 _warn_reader_once 留痕再回退
-            #（code-review item c84c736fe9b0，与同段 max_files/enabled/
-            # stall_alert_minutes 的「回退必告警」口径一致）。
+            # 键缺失（None）＝缺省路径，静默回退自省生效值 +30 分钟；显式
+            # 非法值（非 None 且未过 HH:MM 校验）先经 _warn_reader_once 留痕
+            # 再同口径回退（code-review item c84c736fe9b0，与同段 max_files/
+            # enabled/stall_alert_minutes 的「回退必告警」口径一致）。自省
+            # 生效值经 get_self_review_config（内含 _validated_run_at 兜底，
+            # 含其缺省 02:00 与非法值回退），此处不再二次校验。
             if cr_run_at is not None:
                 cls._warn_reader_once(
                     "admin.code_review.run_at",
                     cr_run_at,
                     _logger.warning,
                     "admin.code_review.run_at 非法值 %r（应为 HH:MM），"
-                    "回退 admin.self_review.run_at",
+                    "回退自省 run_at 生效值 + 30 分钟",
                     cr_run_at,
                 )
-            cr_run_at = cls.get_self_review_config(config)["run_at"]
+            _sr_run_at = cls.get_self_review_config(config)["run_at"]
+            _h, _m = _sr_run_at.split(":")
+            _mins = (int(_h) * 60 + int(_m) + 30) % (24 * 60)
+            cr_run_at = f"{_mins // 60:02d}:{_mins % 60:02d}"
         # 台账准入两档（narrow-review-fix-loop）：恰为词表值才生效，其余
         # （键缺失/非字符串/词表外字面量）回退 defect——缺省即新口径的缺省
         # 档；显式提供的非法脏值先经 _warn_reader_once 留痕再回退（与同段

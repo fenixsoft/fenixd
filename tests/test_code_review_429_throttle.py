@@ -3,7 +3,7 @@
 覆盖 task 3.1：
 - 未显式配置时在飞上限取 2（ConfigLoader 缺省 + 显式配置不受影响 + 脏值回退）
 - prompt_builder fail-open 回退取 2（ConfigLoader 导入失败形态）
-- 审查 prompt 渲染含 429 处置条款全文（串行降档/指数退避/止损转自审/标记格式）
+- 审查 prompt 渲染含 429 处置条款全文（串行降档/指数退避/止损停派不自审/标记格式）
 - 完成统计行标记解析回填 CodeReviewResult（含漏报保持缺省 + run_code_review 收尾接线）
 - 终态 review_429_storm=true 触发恰好一条告警且重复终态不重复告警（含负控制）
 - QualityPanel REPO_REVIEW_DEFAULT_CONCURRENCY=2（与 ConfigLoader 缺省同源）
@@ -96,13 +96,18 @@ class TestPromptClauseAndFallback(unittest.TestCase):
                 self.RUN_ID, self._detail(repo_concurrency=2))
         finally:
             shutil.rmtree(str(proot), ignore_errors=True)
-        # 条款全文四要素：串行降档 / 按次数递增的退避等待 / 止损转自审 / 完成统计行标记格式
+        # 条款全文四要素：串行降档 / 按次数递增的退避等待 / 止损停派不自审 / 完成统计行标记格式
         # （退避：原「60s → 120s → 240s」与「第二次后 ≥180 秒」两条取更严格者，
         # 合并为 60 → 180 → 240 秒，见 agents/code-review.md「429 处置」）
         self.assertIn("429 处置", prompt)
         self.assertIn("串行派发", prompt)
         self.assertIn("第 1 次后 ≥60 秒，第 2 次后 ≥180 秒，第 3 次起每次 ≥240 秒", prompt)
-        self.assertIn("自行逐文件审查", prompt)
+        # 止损 = 停派不自审：收齐已派出分片、剩余批次交给框架续审；
+        # 旧「转为自己逐文件审查」措辞不得回流
+        self.assertIn("等待并收齐仍在运行的分片", prompt)
+        self.assertIn("不允许**由编排者自审剩余文件", prompt)
+        self.assertIn("剩余批次由框架按计划缺批接管续审", prompt)
+        self.assertNotIn("转为自己逐文件审查", prompt)
         self.assertIn("[review_429_storm=true; failed_shards=", prompt)
         # 条款以既有的并行上限条款为邻（紧跟其后新增）
         self.assertIn("并行上限", prompt)
