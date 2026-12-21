@@ -9,11 +9,13 @@ import {
   ApiError,
   applyUpdate,
   checkUpdate,
+  checkUpdateProxy,
   dismissUpdateDone,
   getUpdateMirror,
   getUpdateStatus,
   setUpdateAutoCheck,
   setUpdateMirror,
+  setUpdateProxy,
 } from '@/services/dashboard';
 import type {
   UpdateApplyState,
@@ -102,6 +104,11 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
   const [autoSaving, setAutoSaving] = useState(false);
   // 自定义镜像输入草稿（选中「自定义」Radio 时显示；初值=当前生效值）
   const [customDraft, setCustomDraft] = useState('');
+  // 代理区输入草稿（add-update-proxy：初值=已保存 proxy，检查测草稿不先落盘）
+  const [proxyDraft, setProxyDraft] = useState('');
+  // 代理「检查」流程进行中（checkUpdateProxy → setUpdateProxy → 重拉读侧
+  // 串行链路，design D4 通过即保存）
+  const [proxyChecking, setProxyChecking] = useState(false);
   // 「自定义」Radio 是纯 UI 选择态（不落盘，待「保存」按钮）——Radio.Group
   // 受控值由 mirrorData 推导，选自定义必须走独立开关，否则点选后被推导值
   // 顶回、输入框永远不出现（真机 playwright 抓出）
@@ -141,6 +148,7 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       .then((d) => {
         setMirrorData(d);
         setCustomDraft(d.mirror || '');
+        setProxyDraft(d.proxy || '');
       })
       .catch(() => {});
   }, []);
@@ -217,6 +225,94 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
       },
     });
   }, [customDraft, applyMirror, message, modal, intl]);
+
+  // ── 代理区（add-update-proxy：「下载源」区上方）────────────────────────
+  // 重入守卫（同 mirrorInFlight 口径，code-review item 572e87486ba8 同款）：
+  // proxyChecking 渲染生效存在 React 调度间隙，同帧双击「检查」可让探测+
+  // 保存链路并发在飞——ref 同帧写读原子短路，state 只负责视觉态
+  const proxyInFlight = useRef(false);
+
+  // 保存/清除代理后重拉读侧，同步 mirrorData 与两处草稿（下载源 Radio 按
+  // 代理态缺省规则刷新、customDraft/proxyDraft 同步服务端归一值）；custom
+  // 激活态下新 mirror 命中预设则复位（复用 applyMirror 既有逻辑口径）
+  const refreshAfterProxyWrite = useCallback(async () => {
+    const d = await getUpdateMirror();
+    setMirrorData(d);
+    setCustomDraft(d.mirror || '');
+    setProxyDraft(d.proxy || '');
+    if (customActive && d.presets.some((p) => p.url === d.mirror)) {
+      setCustomActive(false);
+    }
+  }, [customActive]);
+
+  // 「检查」= 测输入框草稿 + 通过即保存（design D4）：先 checkUpdateProxy
+  // （服务端不读不写配置）→ ok 才 setUpdateProxy 落盘 → 重拉读侧；失败只
+  // 回显原因、不落盘。清除走 handleProxyClear。
+  const handleProxyCheck = useCallback(async () => {
+    const draft = proxyDraft.trim();
+    if (proxyInFlight.current || !draft) return;
+    proxyInFlight.current = true;
+    setProxyChecking(true);
+    try {
+      const res = await checkUpdateProxy(draft);
+      if (!res.ok) {
+        // 探测失败是业务结果（200 + error），不落盘
+        message.error(
+          intl.formatMessage(
+            { id: 'ops.update.proxy.failed' },
+            { reason: res.error ?? intl.formatMessage({ id: 'ops.update.unknownReason' }) },
+          ),
+        );
+        return;
+      }
+      message.success(
+        intl.formatMessage({ id: 'ops.update.proxy.ok' }, { ms: res.latency_ms ?? 0 }),
+      );
+      await setUpdateProxy(draft);
+      await refreshAfterProxyWrite();
+    } catch (e) {
+      message.error(
+        intl.formatMessage(
+          { id: 'ops.update.proxy.failed' },
+          { reason: e instanceof ApiError ? e.message : intl.formatMessage({ id: 'ops.update.networkError' }) },
+        ),
+      );
+    } finally {
+      proxyInFlight.current = false;
+      setProxyChecking(false);
+    }
+  }, [proxyDraft, intl, message, refreshAfterProxyWrite]);
+
+  // 清除代理：modal.confirm 明示后写空串并重拉读侧（「清除」按钮消失、
+  // 缺省下载源按无代理态回镜像）
+  const handleProxyClear = useCallback(() => {
+    modal.confirm({
+      title: intl.formatMessage({ id: 'ops.update.proxy.clear' }),
+      content: intl.formatMessage({ id: 'ops.update.proxy.clearConfirm' }),
+      okText: intl.formatMessage({ id: 'ops.update.proxy.clear' }),
+      cancelText: intl.formatMessage({ id: 'common.cancel' }),
+      onOk: async () => {
+        if (proxyInFlight.current) return;
+        proxyInFlight.current = true;
+        setProxyChecking(true);
+        try {
+          await setUpdateProxy('');
+          await refreshAfterProxyWrite();
+          message.success(intl.formatMessage({ id: 'ops.update.proxy.cleared' }));
+        } catch (e) {
+          message.error(
+            intl.formatMessage(
+              { id: 'ops.update.proxy.failed' },
+              { reason: e instanceof ApiError ? e.message : intl.formatMessage({ id: 'ops.update.networkError' }) },
+            ),
+          );
+        } finally {
+          proxyInFlight.current = false;
+          setProxyChecking(false);
+        }
+      },
+    });
+  }, [intl, message, modal, refreshAfterProxyWrite]);
 
   // 自动检查开关（update.enabled）：保存即生效，本地同步布尔驱动 Switch
   // 重入守卫（同 mirrorInFlight 口径）：antd Switch 的 loading 不禁点击，
@@ -600,7 +696,61 @@ export default function UpdatePanel({ isMobile }: { isMobile?: boolean }) {
             config.yaml 的 update.mirror，对下一次「一键更新」即时生效 */}
         {mirrorData && (
           <div style={{ marginTop: 16 }}>
+            {/* 代理区（add-update-proxy：置于「下载源」标题上方）——检查 =
+                测输入框草稿（服务端不落盘），通过即保存生效并重拉读侧；
+                失败只回显原因。已保存代理时旁出「清除」小按钮（写空串） */}
             <Typography.Text strong>
+              {intl.formatMessage({ id: 'ops.update.proxy.title' })}
+            </Typography.Text>
+            <Typography.Text
+              type="secondary"
+              style={{ display: 'block', marginTop: 4, fontSize: 12 }}
+            >
+              {intl.formatMessage({ id: 'ops.update.proxy.desc' })}
+            </Typography.Text>
+            {/* 行容器用普通 flex div 而非 antd Space：Space 的 .ant-space-item
+                包裹层自撑内容宽（min-width:auto），Input 的 maxWidth:'100%'
+                以 item 宽为基准解析而失效——窄屏（<768px）输入框恒 360px
+                越界（真机 playwright 量测抓出）。普通 flex 子元素的百分比
+                maxWidth 以行容器内容盒为基准，窄屏正确收缩到不越界。 */}
+            <div
+              style={{
+                marginTop: 8,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 8,
+                maxWidth: '100%',
+              }}
+            >
+              <Input
+                data-testid="update-proxy-input"
+                value={proxyDraft}
+                onChange={(e) => setProxyDraft(e.target.value)}
+                placeholder={intl.formatMessage({ id: 'ops.update.proxy.placeholder' })}
+                style={{ width: 360, maxWidth: '100%' }}
+                disabled={proxyChecking}
+              />
+              <Button
+                data-testid="update-proxy-check-btn"
+                loading={proxyChecking}
+                disabled={!proxyDraft.trim()}
+                onClick={() => void handleProxyCheck()}
+              >
+                {intl.formatMessage({ id: 'ops.update.proxy.check' })}
+              </Button>
+              {mirrorData.proxy && (
+                <Button
+                  type="link"
+                  data-testid="update-proxy-clear-btn"
+                  disabled={proxyChecking}
+                  onClick={handleProxyClear}
+                >
+                  {intl.formatMessage({ id: 'ops.update.proxy.clear' })}
+                </Button>
+              )}
+            </div>
+            <Typography.Text strong style={{ display: 'block', marginTop: 12 }}>
               {intl.formatMessage({ id: 'ops.update.mirror.title' })}
             </Typography.Text>
             <div style={{ marginTop: 8 }}>

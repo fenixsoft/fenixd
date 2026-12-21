@@ -564,6 +564,7 @@ regression:
 | update.enabled | true | true/false | 热更新读取（daemon 每次到期判定时重读）；false 仅停周期检查，Dashboard「立即检查」仍可用 |
 | update.interval_hours | 24 | 正数（小时） | 下次到期判定按此间隔；检查失败按指数退避（1h/2h/4h…）封顶至本值 |
 | update.mirror | 缺省镜像加速（ghfast.top，失败自动回退直连） | URL 前缀串 | 仅替换制品下载 URL 的 `https://github.com` 前缀（API 域名不替换）；sha256 校验口径不变；键缺失=缺省镜像，显式 `""`=仅官方直连；gh-proxy 族需尾巴形态如 `https://ghfast.top/https://github.com` |
+| update.proxy | 空串（不走代理，沿用进程环境变量） | `http://[user:pass@]host:port` | 更新的全部网络出口（版本检查、镜像探测、制品与 sha256 下载）经该 HTTP 代理发起；对下一次检查或「一键更新」编排受理生效，无需重启；仅收 http(s) 协议加必填端口，socks 不支持；代理非空且未显式选择过下载源时缺省通道切官方站点，显式选择不被改写；键缺失/空串行为一致（=不走代理） |
 
 ### 派生键
 

@@ -1,6 +1,6 @@
 # API 参考
 
-> 最后更新：2026-12-18 ｜ 适用版本：≥ v0.2.31
+> 最后更新：2026-12-21 ｜ 适用版本：≥ v0.2.31
 
 本篇是 Dashboard Web 服务（127.0.0.1:8787）的 HTTP API 全量清单，逐端点列出路径、方法、关键参数与响应码，并说明它与命令行通道的边界；清单与 `core/dashboard/routes/` 各路由 mixin 的实际注册一一对应。CLI 篇是 `/fenix-*` skill 与 `bin/` 辅助脚本，面向 agent 会话与命令行操作，两者是不同的通道，除 `/fenix-approve` 等 skill 内部会经 API 触发动作外，无一一对应关系。
 
@@ -162,7 +162,9 @@
 | GET | `/api/update/status` | — | 框架/插件版本与更新状态（`~/.fenix/update/status.json`） |
 | POST | `/api/update/check` | — | 同步检查更新 |
 | POST | `/api/update/apply` | — | 一键更新（受理即返的分离编排）；在飞 run / 更新中 409 |
-| GET/POST | `/api/update/mirror` | body `{"mirror": ...}` | 下载源自选；非法值 400 |
+| GET/POST | `/api/update/mirror` | body `{"mirror": ...}` | 下载源自选；GET 响应含 `proxy` 当前值与 `enabled`；非法值 400 |
+| POST | `/api/update/proxy` | body `{"proxy": ...}` | 保存/清除更新出口代理（空串=清除）；非字符串或格式非法 400 + `invalid-proxy`；配置文件异常 400 + `config-invalid` |
+| POST | `/api/update/proxy-check` | body `{"proxy": ...}` | 经代理探测 github.com 与 api.github.com 可达性（不读不写配置）；探测失败是业务结果，恒 200 + `{ok, latency_ms, error}`；格式非法 400 + `invalid-proxy` 不探测 |
 | POST | `/api/update/desktop-rebind` | — | desktop profile 一键挂接新版插件根 |
 | POST | `/api/update/auto-check` | body | 自动检查开关 |
 | POST | `/api/update/dismiss` | body | 关闭更新提示 |

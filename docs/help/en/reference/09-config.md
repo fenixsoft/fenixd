@@ -556,6 +556,7 @@ User-level scope (`~/.fenix/config.yaml`): version discovery, periodic checks, a
 | update.enabled | true | true/false | Hot reload read (the daemon rereads it at each due check); false only stops the periodic check, and the Dashboard "Check now" button still works |
 | update.interval_hours | 24 | Positive number (hours) | The next due check follows this interval; failed checks back off exponentially (1h/2h/4h…) capped at this value |
 | update.mirror | Default mirror acceleration (ghfast.top, automatically falling back to direct connection on failure) | URL prefix string | Only replaces the `https://github.com` prefix of artifact download URLs (the API domain is not replaced); the sha256 verification criterion is unchanged; a missing key = the default mirror, an explicit `""` = official direct connection only; the gh-proxy family needs the tail form such as `https://ghfast.top/https://github.com` |
+| update.proxy | Empty string (no proxy; process environment variables still apply) | `http://[user:pass@]host:port` | All network egresses of the update flow (version check, mirror probe, artifact and sha256 downloads) go through this HTTP proxy; takes effect on the next check or orchestration acceptance, no restart needed; accepts only http(s) schemes with a mandatory port, socks is not supported; with a non-empty proxy and no explicit download-source choice the default channel switches to the official site, and an explicit choice is never rewritten; a missing key and an empty string behave the same (= no proxy) |
 
 ### Derived keys
 

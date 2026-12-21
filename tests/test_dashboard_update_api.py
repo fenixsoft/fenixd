@@ -607,3 +607,215 @@ class TestUpdateAutoCheckRoute:
         assert status == 400
         assert body.get("code") == "config-invalid"
         assert "- just" in (mirror_env / "config.yaml").read_text(encoding="utf-8")
+
+
+class TestUpdateProxyRoute:
+    """更新出口代理两路由 + mirror 读侧扩 proxy 字段（add-update-proxy）。
+
+    校验单源 ``core.self_update.normalize_proxy``；落盘单源 ``config_admin.
+    write_update_proxy``（与 write_update_mirror 同锁同原子写）；探测入口
+    ``core.self_update.proxy_check``（注入缝 monkeypatch，零触网）。
+    """
+
+    VALID_PROXY = "http://127.0.0.1:7890"
+
+    def test_get_mirror_carries_proxy_default_empty(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["proxy"] == ""  # 未配置 = 空串
+
+    def test_get_mirror_proxy_normalizes_trailing_slash(self, server_fx,
+                                                        mirror_env):
+        proot, srv = server_fx
+        (mirror_env / "config.yaml").write_text(
+            "update:\n  proxy: http://127.0.0.1:7890/\n", encoding="utf-8")
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["proxy"] == self.VALID_PROXY
+
+    def test_get_mirror_proxy_garbage_returned_raw(self, server_fx, mirror_env):
+        # 无法归一的垃圾值原样返回（与 mirror 同口径：如实显示自定义）
+        proot, srv = server_fx
+        (mirror_env / "config.yaml").write_text(
+            "update:\n  proxy: not a url at all\n", encoding="utf-8")
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["proxy"] == "not a url at all"
+
+    def test_post_proxy_persists_and_roundtrip(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})
+        assert status == 200
+        assert body == {"ok": True, "proxy": self.VALID_PROXY}
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["proxy"] == self.VALID_PROXY
+        assert self_update_mod.load_update_config().proxy == self.VALID_PROXY
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["proxy"] == self.VALID_PROXY
+
+    def test_post_proxy_trailing_slash_normalized(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/proxy", {
+            "proxy": "http://127.0.0.1:7890/"})
+        assert status == 200
+        assert body["proxy"] == self.VALID_PROXY
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["proxy"] == self.VALID_PROXY  # 归一值落盘
+
+    def test_post_proxy_empty_clears(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        assert srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})[0] == 200
+        status, body = srv.post_json("/api/update/proxy", {"proxy": ""})
+        assert status == 200
+        assert body == {"ok": True, "proxy": ""}
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        # 空串持久化为显式键（永不删除，与 mirror 同形态纪律）
+        assert data["update"]["proxy"] == ""
+        status, body = srv.get("/api/update/mirror")
+        assert body["proxy"] == ""
+
+    def test_post_proxy_invalid_rejected_400_machine_code(self, server_fx,
+                                                          mirror_env):
+        proot, srv = server_fx
+        for bad in ("socks5://127.0.0.1:1080", "127.0.0.1:7890",
+                    "http://127.0.0.1", "http://127.0.0.1:7890/path",
+                    "http://127.0.0.1:7890?a=b"):
+            status, body = srv.post_json("/api/update/proxy", {"proxy": bad})
+            assert status == 400, bad
+            assert body.get("code") == "invalid-proxy", bad
+        # 不落盘
+        assert not (mirror_env / "config.yaml").exists()
+
+    def test_post_proxy_non_string_rejected(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        for bad in (123, None, True, ["http://127.0.0.1:7890"]):
+            status, body = srv.post_json("/api/update/proxy", {"proxy": bad})
+            assert status == 400, bad
+            assert body.get("code") == "invalid-proxy", bad
+
+    def test_post_proxy_missing_key_rejected(self, server_fx, mirror_env):
+        proot, srv = server_fx
+        status, body = srv.post_json("/api/update/proxy", {})
+        assert status == 400
+        assert body.get("code") == "invalid-proxy"
+
+    def test_post_proxy_preserves_other_config_keys(self, server_fx,
+                                                    mirror_env):
+        proot, srv = server_fx
+        (mirror_env / "config.yaml").write_text(
+            "update:\n  interval_hours: 6\n  mirror: https://ghfast.top/https://github.com\n"
+            "model:\n  provider: deepseek\n",
+            encoding="utf-8")
+        status, body = srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})
+        assert status == 200
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["interval_hours"] == 6
+        assert data["update"]["mirror"] == "https://ghfast.top/https://github.com"
+        assert data["model"]["provider"] == "deepseek"
+
+    def test_post_proxy_non_mapping_config_refused_400(self, server_fx,
+                                                       mirror_env):
+        proot, srv = server_fx
+        (mirror_env / "config.yaml").write_text("- a\n- b\n", encoding="utf-8")
+        status, body = srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})
+        assert status == 400
+        assert body.get("code") == "config-invalid"
+        assert (mirror_env / "config.yaml").read_text(encoding="utf-8") == "- a\n- b\n"
+
+    def test_proxy_check_ok_is_200(self, server_fx, mirror_env, monkeypatch):
+        proot, srv = server_fx
+        calls = []
+
+        def fake_proxy_check(proxy, **kw):
+            calls.append({"proxy": proxy, "kw": kw})
+            return {"ok": True, "latency_ms": 123, "error": None}
+
+        monkeypatch.setattr(self_update_mod, "proxy_check", fake_proxy_check)
+        status, body = srv.post_json("/api/update/proxy-check", {
+            "proxy": self.VALID_PROXY})
+        assert status == 200
+        assert body == {"ok": True, "latency_ms": 123, "error": None}
+        assert calls[0]["proxy"] == self.VALID_PROXY
+
+    def test_proxy_check_failure_is_200_with_error(self, server_fx,
+                                                   mirror_env, monkeypatch):
+        proot, srv = server_fx
+        monkeypatch.setattr(self_update_mod, "proxy_check", lambda p, **kw: {
+            "ok": False, "latency_ms": 45,
+            "error": "api.github.com: connection refused"})
+        status, body = srv.post_json("/api/update/proxy-check", {
+            "proxy": self.VALID_PROXY})
+        # 探测失败是业务结果而非 HTTP 错误（与 /api/update/check 口径一致）
+        assert status == 200
+        assert body["ok"] is False
+        assert "api.github.com" in body["error"]
+
+    def test_proxy_check_invalid_format_not_probed(self, server_fx,
+                                                   mirror_env, monkeypatch):
+        proot, srv = server_fx
+
+        def must_not_probe(*a, **k):
+            raise AssertionError("proxy_check must not be called")
+
+        monkeypatch.setattr(self_update_mod, "proxy_check", must_not_probe)
+        status, body = srv.post_json("/api/update/proxy-check", {
+            "proxy": "socks5://127.0.0.1:1080"})
+        assert status == 400
+        assert body.get("code") == "invalid-proxy"
+
+    def test_proxy_check_non_string_not_probed(self, server_fx, mirror_env,
+                                               monkeypatch):
+        proot, srv = server_fx
+
+        def must_not_probe(*a, **k):
+            raise AssertionError("proxy_check must not be called")
+
+        monkeypatch.setattr(self_update_mod, "proxy_check", must_not_probe)
+        status, body = srv.post_json("/api/update/proxy-check", {"proxy": 123})
+        assert status == 400
+        assert body.get("code") == "invalid-proxy"
+
+    def test_proxy_state_mirror_default_integration(self, server_fx,
+                                                    mirror_env):
+        # 代理态缺省集成（design D3 读侧推导）：保存 proxy 后 mirror 键缺失
+        # 场景 → GET mirror 回 ""（官方站点缺省）
+        proot, srv = server_fx
+        assert srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})[0] == 200
+        status, body = srv.get("/api/update/mirror")
+        assert status == 200
+        assert body["mirror"] == ""
+        assert body["proxy"] == self.VALID_PROXY
+        # 清除代理 → 缺省源回到缺省镜像
+        assert srv.post_json("/api/update/proxy", {"proxy": ""})[0] == 200
+        status, body = srv.get("/api/update/mirror")
+        assert body["mirror"] == self_update_mod.UPDATE_MIRROR_DEFAULT
+
+    def test_explicit_mirror_untouched_by_proxy_save(self, server_fx,
+                                                     mirror_env):
+        # 用户显式选择不被代理保存改写（spec：代理只改「未表达」时的缺省）
+        proot, srv = server_fx
+        assert srv.post_json("/api/update/mirror", {
+            "mirror": "https://ghfast.top/https://github.com"})[0] == 200
+        assert srv.post_json("/api/update/proxy", {
+            "proxy": self.VALID_PROXY})[0] == 200
+        import yaml
+        data = yaml.safe_load(
+            (mirror_env / "config.yaml").read_text(encoding="utf-8"))
+        assert data["update"]["mirror"] == "https://ghfast.top/https://github.com"
+        status, body = srv.get("/api/update/mirror")
+        assert body["mirror"] == "https://ghfast.top/https://github.com"
