@@ -1627,6 +1627,30 @@ def _fallback_baseline_root(new_root) -> "Path | None":
     return best
 
 
+def _dsh_profile_bundles(payload: dict) -> list:
+    """desktop package.json 的 ``dsh``→``profile``→``bundles`` 数组（验证修复
+    第 1 轮 BUG-01：宿主三份 profile 实测均为嵌套形态，字面量扁平键
+    ``"dsh.profile"`` 桌面版读不到、bundle 型新插件重启后不装载）。
+
+    缺失层级按嵌套形态就地补建后返回数组本体（可变引用，调用方直接追加即
+    落在 payload 内）；既有 ``bundles`` 非 list 时重建为空列表。幂等去重
+    （按名不重复追加）由调用方负责。
+    """
+    dsh = payload.get("dsh")
+    if not isinstance(dsh, dict):
+        dsh = {}
+        payload["dsh"] = dsh
+    prof = dsh.get("profile")
+    if not isinstance(prof, dict):
+        prof = {}
+        dsh["profile"] = prof
+    bundles = prof.get("bundles")
+    if not isinstance(bundles, list):
+        bundles = []
+        prof["bundles"] = bundles
+    return bundles
+
+
 def _download_and_place_plugin_root(ctx: "ApplyContext", release,
                                     new_parent: Path, expected_new_root: Path,
                                     fw_root: Path, profiles_dir: Path) -> Path:
@@ -1982,14 +2006,28 @@ def update_plugins(ctx: ApplyContext) -> dict:
         # （差集基线根在盘）方可整边跳过——否则「重注册后、新插件注册前
         # 中断」的恢复形态（全部 profile 已不落后）会整边被 skip，缺的新
         # 插件永远补不上。
-        missing_any = any(
-            p.name != "desktop" and p.name in old_version_roots
-            and _missing_new_plugins_for(p.name, p)
-            for p in profile_entries)
+        missing_any = False
+        baseline_missing: "list[str]" = []  # 差集基线不可判（旧根缺失）的 profile
+        for _p in profile_entries:
+            if _p.name == "desktop" or _p.name not in old_version_roots:
+                continue
+            _m = _missing_new_plugins_for(_p.name, _p)
+            if _m is None:
+                # 基线回落不可得（profile 已指新根且盘上无更旧根）：不阻塞
+                # 整边跳过（同版重装 churn 防护不变），但 detail 须注明不猜
+                # （D2/D3；验证修复第 1 轮 BUG-02——原文案把基线缺失折叠为
+                # 通用「已不新于远端」，可观测性缺口）
+                baseline_missing.append(_p.name)
+            elif _m:
+                missing_any = True
         if not missing_any:
-            return {"status": "skipped",
-                    "detail": (f"本地 dsh-plugins {local_version} 已不新于远端 "
-                               f"{release.tag_name}，跳过插件更新")}
+            detail = (f"本地 dsh-plugins {local_version} 已不新于远端 "
+                      f"{release.tag_name}，跳过插件更新")
+            if auto_register and baseline_missing:
+                detail += "；" + "；".join(
+                    f"{name}：旧版本根缺失，无法判定新发布插件"
+                    for name in baseline_missing)
+            return {"status": "skipped", "detail": detail}
         # 扩门放行且新根已在盘（上轮 sha256 已验并就位）：跳过下载/就位，
         # 直接复用盘上新根注册——同版重装会对在用插件根做删后重建（churn +
         # rmtree/rename 间隙编排被杀即插件根永久删除、无自愈，
@@ -2352,17 +2390,11 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
         # desktop 已全指向最新根：不走下方普通分支的统一写盘，补条目在此落盘
         payload["dependencies"] = deps
         if bundles_to_append:
-            _prof = payload.get("dsh.profile")
-            if not isinstance(_prof, dict):
-                _prof = {}
-            _bundles = _prof.get("bundles")
-            if not isinstance(_bundles, list):
-                _bundles = []
+            # 嵌套 dsh→profile→bundles（宿主实测形态；验证修复第 1 轮 BUG-01）
+            _bundles = _dsh_profile_bundles(payload)
             for _nm in bundles_to_append:
                 if _nm not in _bundles:
                     _bundles.append(_nm)
-            _prof["bundles"] = _bundles
-            payload["dsh.profile"] = _prof
         atomic_write_text(
             pkg_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     if plain_to_insert:
@@ -2403,18 +2435,12 @@ def rebind_desktop_profile(profiles_dir=None, pnpm_runner=None) -> dict:
 
     payload["dependencies"] = deps
     if bundles_to_append:
-        # bundle 型新插件追加 dsh.profile.bundles 数组条目（按名去重）
-        _prof = payload.get("dsh.profile")
-        if not isinstance(_prof, dict):
-            _prof = {}
-        _bundles = _prof.get("bundles")
-        if not isinstance(_bundles, list):
-            _bundles = []
+        # bundle 型新插件追加 dsh→profile→bundles 数组条目（按名去重；
+        # 嵌套形态同宿主实测——验证修复第 1 轮 BUG-01）
+        _bundles = _dsh_profile_bundles(payload)
         for _nm in bundles_to_append:
             if _nm not in _bundles:
                 _bundles.append(_nm)
-        _prof["bundles"] = _bundles
-        payload["dsh.profile"] = _prof
     # 原子写收口（mkstemp + os.replace，code-review item f1f492e94afc）：
     # 进程被杀/磁盘满/断电不留半截 package.json（desktop profile 损坏则
     # detect_plugins_state 与桌面版读取全部失败）

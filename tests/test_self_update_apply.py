@@ -1285,6 +1285,43 @@ class TestPluginsUpdate:
         assert result["status"] == "skipped"
         assert dsh_calls == []
 
+    def test_skip_gate_notes_missing_baseline_root(self, sandbox):
+        """旧根缺失不猜（skip 门路径）：profile 已指新根且盘上无更旧版本根
+        （差集基线不可判）→ 整边 skipped 且 detail 逐 profile 注明「旧版本根
+        缺失，无法判定新发布插件」；配置关闭时不注明（注册步整体不在场）。"""
+        old_root, zzip = _plugins_fixture(sandbox, extra_new=(self.NEW_PLUGIN,))
+        new_root = _place_new_root_on_disk(sandbox)
+        new_abs = new_root.resolve()
+        _write_profile(sandbox["profiles_dir"], "fenix", {
+            "fenix-dsh-auth": f"link:{new_abs}/fenix-dsh-auth",
+            "fenix-dsh-chat-polish": f"link:{new_abs}/fenix-dsh-chat-polish",
+        })
+        import shutil as _shutil
+        _shutil.rmtree(old_root)  # 盘上无更旧根 → 差集基线回落不可得
+        dsh_calls = []
+        http = fake_http_factory(plugins_zip=zzip)
+
+        def download_impl(url, dest):
+            raise AssertionError(f"已最新形态不得下载: {url}")
+
+        ctx = make_ctx(sandbox, http_get=http, download_impl=download_impl,
+                       dsh_runner=_stub_dsh_pkg_writer(
+                           sandbox["profiles_dir"], dsh_calls))
+        result = update_plugins(ctx)
+        assert result["status"] == "skipped"
+        assert dsh_calls == []  # 不为该 profile 注册任何插件（不猜）
+        assert any("旧版本根缺失，无法判定新发布插件" in ln
+                   for ln in result["detail"].split("；"))
+        # 配置关闭：注册步不在场，detail 不含注明
+        ctx_off = make_ctx(sandbox, http_get=http, download_impl=download_impl,
+                           dsh_runner=_stub_dsh_pkg_writer(
+                               sandbox["profiles_dir"], dsh_calls),
+                           config=UpdateConfig(plugins_auto_register_new=False))
+        result_off = update_plugins(ctx_off)
+        assert result_off["status"] == "skipped"
+        assert not any("旧版本根缺失" in ln
+                       for ln in result_off["detail"].split("；"))
+
     def test_plain_new_plugin_gets_cordis_insert(self, sandbox):
         """plain 型新插件（未声明 dsh.bundle）：add 后 cordis.patch.yml 顶层
         - insert: 条目补齐；重复执行不重复追加。"""
@@ -1959,7 +1996,7 @@ class TestDesktopRebind:
             (pdir / "lib" / "index.js").write_text(
                 "module.exports={};", encoding="utf-8")
         old_abs = old_root.resolve()
-        assembly = ({"dsh.profile": {"bundles": ["fenix-dsh-bundle"]}}
+        assembly = ({"dsh": {"profile": {"bundles": ["fenix-dsh-bundle"]}}}
                     if with_assembly else None)
         desktop = _write_profile(sb["profiles_dir"], "desktop", {
             "fenix-dsh-auth": f"link:{old_abs}/fenix-dsh-auth",
@@ -2163,7 +2200,7 @@ class TestDesktopRebind:
         deps = payload["dependencies"]
         assert deps[self.NEW_PLUGIN].replace("\\", "/") == \
             f"link:{new_root}/{self.NEW_PLUGIN}"
-        assert payload["dsh.profile"]["bundles"] == [
+        assert payload["dsh"]["profile"]["bundles"] == [
             "fenix-dsh-bundle", self.NEW_PLUGIN]
         patch = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
         assert self.NEW_PLUGIN not in patch  # bundle 型禁入 insert
@@ -2183,7 +2220,7 @@ class TestDesktopRebind:
             encoding="utf-8"))
         assert payload["dependencies"][plain_name].replace("\\", "/") == \
             f"link:{new_root}/{plain_name}"
-        assert payload["dsh.profile"]["bundles"] == ["fenix-dsh-bundle"]
+        assert payload["dsh"]["profile"]["bundles"] == ["fenix-dsh-bundle"]
         patch = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
         assert f"- id: {plain_name}" in patch
         assert f"name: {plain_name}" in patch
@@ -2202,7 +2239,7 @@ class TestDesktopRebind:
         payload2 = json.loads((desktop / "package.json").read_text(
             encoding="utf-8"))
         patch2 = (desktop / "cordis.patch.yml").read_text(encoding="utf-8")
-        assert payload2["dsh.profile"]["bundles"].count(self.NEW_PLUGIN) == 1
+        assert payload2["dsh"]["profile"]["bundles"].count(self.NEW_PLUGIN) == 1
         assert list(payload2["dependencies"].keys()) == list(
             payload1["dependencies"].keys())
         assert patch2 == patch1
@@ -2220,7 +2257,7 @@ class TestDesktopRebind:
         payload = json.loads((desktop / "package.json").read_text(
             encoding="utf-8"))
         assert self.NEW_PLUGIN not in payload["dependencies"]
-        assert payload["dsh.profile"]["bundles"] == ["fenix-dsh-bundle"]
+        assert payload["dsh"]["profile"]["bundles"] == ["fenix-dsh-bundle"]
 
     def test_desktop_already_latest_appends_new_plugin(self, sandbox):
         """desktop 已指向最新根但缺新插件（挂接后、补条目前中断）：回落盘上
@@ -2245,7 +2282,7 @@ class TestDesktopRebind:
             encoding="utf-8"))
         assert payload["dependencies"][self.NEW_PLUGIN].replace("\\", "/") == \
             f"link:{new_root}/{self.NEW_PLUGIN}"
-        assert payload["dsh.profile"]["bundles"] == [
+        assert payload["dsh"]["profile"]["bundles"] == [
             "fenix-dsh-bundle", self.NEW_PLUGIN]
         assert "新插件装配条目已补" in result["detail"]
 
