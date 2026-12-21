@@ -486,7 +486,7 @@ admin:
   # 设置页「质量」页签提供该开关（读/写 GET/POST /api/config 的
   # admin.code_review.enabled；2026-09-19 从项目页「质量」分面迁来——分面只保留
   # 结果展示与手动触发）。开启后于每日触发时点（admin.code_review.run_at，
-  # 缺省同 admin.self_review.run_at）派发 code-review agent，审查窗口内开发
+  # 缺省＝自省 run_at + 30 分钟）派发 code-review agent，审查窗口内开发
   # SPEC 的产品代码质量，问题沉淀到
   # .fenix/code-review/items.jsonl 台账供「质量」分面展示与消费。
   # code_review:
@@ -517,8 +517,9 @@ admin:
   #   stall_alert_minutes: 15
   #   # 触发时点（add-code-review-run-at，本地时间 HH:MM）：与每日自省时点解耦，
   #   # 错峰派发避免周期审查与自省（连带分析链）同刻齐发触发 LLM 网关限流；
-  #   # 缺省回退 admin.self_review.run_at（未配置时行为与历史逐位一致），
-  #   # 非法值（格式/越界时分/非字符串）同样回退，巡检不因脏配置中断。
+  #   # 缺省＝自省 run_at + 30 分钟（错开午夜网关争用），跨日回绕
+  #   # （如自省 23:45 → 审查缺省 00:15），显式配置的合法值原样生效；
+  #   # 非法值（格式/越界时分/非字符串）同口径回退，巡检不因脏配置中断。
   #   # run_at: "03:30"
   #   # 全仓兜底周期（add-review-full-cadence，天，缺省 7）：scope=window 时
   #   # 周期审查按 .fenix/code_review_state.json 的 last_full_run_at 水位判定
