@@ -141,6 +141,13 @@ SELF_REVIEW_DEFAULT_RUN_AT = "02:00"
 # 整串精确匹配 HH:MM（.match 锚定开头，与 \Z 合成 fullmatch 语义）。
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z")
 
+# ── add-knowledge-audit-run-at：knowledge.audit_run_at 缺省时点 ──────
+# 每日知识审计（knowledge_daily_check 体检段）的触发时点，本地时间 HH:MM，
+# 缺省 04:00：错开午夜窗口（自省 00:00 / 代码审查 00:30 起跑的 429 风暴段），
+# 此时审查与修复链基本收尾，审计（含机械自修写知识页）不与蒸馏 / 审查抢
+# 同一批文件。非法值回退本缺省并经 _warn_reader_once 留痕。
+KNOWLEDGE_AUDIT_DEFAULT_RUN_AT = "04:00"
+
 # ── add-framework-self-evolution：self_evolution 段 ──────────────────
 # auto_accept 缺省 false（纯增量，用户显式开启后才自动接受）。
 # max_items_per_run 缺省 20，上界 200（非法回退缺省，不阻塞 daemon 启动）。
@@ -4450,6 +4457,9 @@ class ConfigLoader:
           356f31eb205d），缺省 7（escalated 挂起超过该天数即对
           涉事知识页写 disputed 超龄注记，add-knowledge-audit-escalation-
           consumption 2.1）。
+        - audit_run_at：字符串 HH:MM，缺省 "04:00"（每日审计触发时点，
+          add-knowledge-audit-run-at）；非字符串 / 格式非法回退缺省并经
+          _warn_reader_once 留痕，不抛。
         - 非法值不阻塞加载/热更新：WARNING 告警并回退缺省（bool 键同
           get_code_review_fix_config 的 targeted_regression 口径——解析级
           容错，语义破坏由消费方门控兜底）。
@@ -4491,6 +4501,24 @@ class ConfigLoader:
             knowledge, "escalate_after_rounds", 2)
         result["escalated_stale_days"] = cls._normalized_int_reader(
             knowledge, "escalated_stale_days", 7)
+        # audit_run_at：每日审计触发时点，本地时间 HH:MM（HHMM 格式下字符串
+        # 字典序即时间序，消费方直接做字符串比较）。缺省 04:00（错开午夜
+        # 窗口，add-knowledge-audit-run-at）；非字符串 / 格式非法回退缺省并
+        # 经 _warn_reader_once 留痕（与 _validated_run_at 同款「回退必告警」
+        # 口径，段内既有键同用 WARNING 级），不抛错不阻塞加载/热更新。
+        audit_run_at = knowledge.get("audit_run_at", KNOWLEDGE_AUDIT_DEFAULT_RUN_AT)
+        if not (isinstance(audit_run_at, str) and _HHMM_RE.match(audit_run_at)):
+            cls._warn_reader_once(
+                "knowledge.audit_run_at",
+                audit_run_at,
+                _logger.warning,
+                "knowledge.audit_run_at 非法（应为 HH:MM，如 04:00）：%r，"
+                "回退缺省 %s",
+                audit_run_at,
+                KNOWLEDGE_AUDIT_DEFAULT_RUN_AT,
+            )
+            audit_run_at = KNOWLEDGE_AUDIT_DEFAULT_RUN_AT
+        result["audit_run_at"] = audit_run_at
         return result
 
     @classmethod
