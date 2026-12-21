@@ -1520,6 +1520,15 @@ def _orphan_signal_query_spec(spec, signal_type) -> Optional[str]:
     return normalized
 
 
+def _backfill_spec_less_signal_spec(signal: dict, sig_rec: dict) -> None:
+    """SPEC_LESS 存储信号重派车道共用单源：signal spec 缺失时按 evidence「项目名=」回填。"""
+    sig_type = str(signal.get("signal_type") or "")
+    if not signal.get("spec") and sig_type in SPEC_LESS_STORED_SIGNAL_TYPES:
+        resolved = evidence_project(str(sig_rec.get("evidence") or "")) or None
+        if resolved:
+            signal["spec"] = resolved
+
+
 # prompt_too_long/api 400 终态签名的结构化 terminal_reason 词表
 # （evo-fix-stray-escalation-evidence-budget 2.1）：prompt_too_long 为 CLI
 # 结构化终态标记（2026-10-24 事故实录形态 terminal_reason=prompt_too_long
@@ -5109,6 +5118,15 @@ class AdminMonitor:
                 )
                 return
             else:
+                # 夜间静默窗顺延闸（同 _consume_code_review_redispatch 口径）：窗内重派必遭断窗击杀，不占额本轮放弃
+                defer = self._code_review_night_window_defer()
+                if defer is not None:
+                    self.logger.info(
+                        "admin_monitor",
+                        f"{defer[0]}；零产物重派本轮放弃不占额（run {run_id}，"
+                        f"下轮转发重评）",
+                    )
+                    return
                 # 登记即占额 + 链登记（原 run_id 入已重派集合——重派产物仍零
                 # 有效行时经此集合判定「只升级不再重派」）。
                 self._code_review_empty_redispatches = (
@@ -9372,6 +9390,8 @@ class AdminMonitor:
                     # _throttled 冷却会把重派吞掉，同 _retry_due_dispatch_failures
                     # 既有先例）。signal 重建失败 / 已有在飞 run → 回落原终结逻辑。
                     signal = self._rebuild_dispatch_signal(sig_rec)
+                    if signal is not None:
+                        _backfill_spec_less_signal_spec(signal, sig_rec)
                     # 在飞互斥守卫口径与 _retry_due_dispatch_failures 对齐
                     # （`if spec and ...`）：daemon 级记录 spec=None 时
                     # _merge_admin_runs 的 spec 过滤被 None 哨兵禁用（None =
@@ -9387,6 +9407,9 @@ class AdminMonitor:
                             spec, exclude_run_id=rid
                         )
                     ):
+                        # 链痕在场（deferred 让行/链在办/arbiter 在飞）即跳过本次重派——与升级出口同闸
+                        if self._chain_trace_hit(sig_query, sig_type):
+                            continue
                         # fixture 项目抑制（alert-noise-governance 5.1）：置于
                         # superseded 记录写入与重派之前——不写「已重派」审计、
                         # 不重入队 admin run；原 pending 记录保持待下一轮重评
@@ -10366,10 +10389,7 @@ class AdminMonitor:
         # 解析（evidence「项目名=」段 evidence_project 单源）回填——重派 run 的
         # 处置记录落同形 spec（项目名），_reschedule_count_for 按
         # (spec, signal_type) 聚合的计数跨轮自洽
-        if not signal.get("spec") and sig_type in SPEC_LESS_STORED_SIGNAL_TYPES:
-            resolved = evidence_project(str(sig_rec.get("evidence") or "")) or None
-            if resolved:
-                signal["spec"] = resolved
+        _backfill_spec_less_signal_spec(signal, sig_rec)
         # 重派携带瘦身 evidence：注入侧同源预算（prompt_builder._bounded_evidence
         # 单源，延迟导入防 admin_monitor 成为 agent_runner 包链下游）——存量肥大
         # 信号（6.6MB 事故形态）重派前即截断，注入侧 {evidence} 上限对重派
