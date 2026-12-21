@@ -1662,7 +1662,9 @@ def update_plugins(ctx: ApplyContext) -> dict:
             ),
         }
 
-    release = fetch_latest_release(PLUGINS_REPO, http_get=ctx.http_get)
+    release = fetch_latest_release(
+        PLUGINS_REPO, http_get=ctx.http_get,
+        proxy=(ctx.config.proxy if ctx.config else ""))
     # 远端不新于本地即跳过（与框架边 is_newer 硬门同构）：同版重装会对在用
     # 插件根做删后重建（expected_new_root 已在盘时先 _rmtree 再 rename），
     # 正常触发只是整轮无意义的下载+全量 remove/add 重注册 churn，而 rmtree
@@ -1689,7 +1691,9 @@ def update_plugins(ctx: ApplyContext) -> dict:
     downloads_dir = Path(ctx.update_dir) / "downloads" / f"plugins-{time.strftime('%Y%m%d-%H%M%S')}"
     zip_path = download_and_verify(
         release, f"dsh-plugins-{release.tag_name}.zip", downloads_dir,
-        mirror=(ctx.config.mirror if ctx.config else ""), http_get=ctx.http_get,
+        mirror=(ctx.config.mirror if ctx.config else ""),
+        proxy=(ctx.config.proxy if ctx.config else ""),
+        http_get=ctx.http_get,
         download_impl=ctx.download_impl, progress=_progress_writer(ctx),
     )
     # 解压目标 = 旧插件目录同级（MUST NOT 落在框架根内——design D6 边界）；
@@ -2230,7 +2234,9 @@ def apply_framework(ctx: ApplyContext) -> dict:
     # 行为不变）
     from core.self_update import FRAMEWORK_REPO
 
-    release = fetch_latest_release(FRAMEWORK_REPO, http_get=ctx.http_get)
+    release = fetch_latest_release(
+        FRAMEWORK_REPO, http_get=ctx.http_get,
+        proxy=(ctx.config.proxy if ctx.config else ""))
     target = release.tag_name
     if not is_newer(target, local.version):
         # 幂等跳过（2026-11-30 用户裁决）：目标已在本地 → 按「跳过换装」
@@ -2279,6 +2285,7 @@ def apply_framework(ctx: ApplyContext) -> dict:
         archive = download_and_verify(
             release, asset, downloads_dir,
             mirror=(ctx.config.mirror if ctx.config else ""),
+            proxy=(ctx.config.proxy if ctx.config else ""),
             http_get=ctx.http_get, download_impl=ctx.download_impl,
             progress=_progress_writer(ctx),
         )
