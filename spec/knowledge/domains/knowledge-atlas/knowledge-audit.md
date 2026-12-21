@@ -1,13 +1,14 @@
 # 周期 audit 体检与淘汰纠错
 
-<!-- knowledge: capability=knowledge-audit rev=9
-     sources=spec/archive/2026-10-05-add-knowledge-atlas-maintenance,spec/archive/2026-10-06-evo-add-knowledge-audit-finding-ledger,spec/archive/2026-10-07-evo-add-knowledge-audit-escalation-consumption,spec/archive/2026-11-16-add-knowledge-anchor-lint-and-prune,spec/archive/2026-12-19-evo-knowledge-audit-pending-consumption,spec/changes/evo-knowledge-audit-reminder-frequency-decay,spec/archive/2026-11-27-evo-add-knowledge-audit-reminder-downfreq,spec/changes/evo-fix-knowledge-anchor-shorthand-resolution,spec/changes/evo-knowledge-anchor-inline-shorthand-resolution -->
+<!-- knowledge: capability=knowledge-audit rev=10
+     sources=spec/archive/2026-10-05-add-knowledge-atlas-maintenance,spec/archive/2026-10-06-evo-add-knowledge-audit-finding-ledger,spec/archive/2026-10-07-evo-add-knowledge-audit-escalation-consumption,spec/archive/2026-11-16-add-knowledge-anchor-lint-and-prune,spec/archive/2026-12-19-evo-knowledge-audit-pending-consumption,spec/changes/evo-knowledge-audit-reminder-frequency-decay,spec/archive/2026-11-27-evo-add-knowledge-audit-reminder-downfreq,spec/changes/evo-fix-knowledge-anchor-shorthand-resolution,spec/changes/evo-knowledge-anchor-inline-shorthand-resolution,spec/changes/add-knowledge-audit-run-at -->
 
 对知识真相源做每日全量体检的维护车道：检测病灶、分级处置，疑点判定跨日记忆，超龄疑点转人工仲裁闭环，防真相源腐烂与膨胀。
 
 ## 规则
 
 - 调度：每日一次、自然日语义（对齐自省调度先例），挂 daemon 主循环自然日检查点（与自动归档同款周期检查模式）。`knowledge.audit_enabled`（布尔，缺省 true）为 false 时当日不派发，无告警与日志噪音；配置改动经既有 30s 热更新生效。设置页「归档」页签的 knowledge 设置卡片承载该开关。
+- 触发时点：体检段在自然日防重之外还须本地时刻 ≥ 生效时点才执行，时点门与自然日防重合取（`knowledge.audit_run_at`，本地时间 HH:MM，缺省 `04:00`；经 `_HHMM_RE` 校验，非字符串 / 格式非法回退缺省并经 `_warn_reader_once` 留痕，不抛）。HH:MM 定长零填充格式下字符串字典序即时间序，直接字符串比较。未到点静默跳过体检段且不落日戳（落日戳会把当日体检挡死在自然日防重上，当日审计丢失；不落日戳则到点后的第一个 300s 检查点自然执行，与既有「前置未就绪不落日戳」口径一致），留一条「未到审计时点」INFO 即可、不留错误日志。`audit_enabled` 为 false 时整函数在布尔门短路，时点门不参与判定。仲裁清单消费段挂防重短路之前每检查点独立执行，不受时点门影响。缺省 04:00 刻意错开午夜窗口：自省（本项目 00:00，代码缺省 02:00）与代码审查（生效 00:30，缺省＝自省生效值 + 30 分钟）紧随零点起跑，多条 LLM 车道同挤网关窗口易发 429 风暴；04:00 时审查与修复链基本收尾，审计（含机械自修写知识页）不与蒸馏 / 审查抢同一批文件。
 - 体检范围——六类病灶：①同页或跨页规则矛盾（同一事实两处陈述不一致）；②溯源链接悬空（指向不存在的归档目录）；③跨页重复规则（同一规则在多个能力页重复陈述）；④超 150 行硬顶页；⑤ADR 病灶（supersede 链断裂、accepted 正文被改动、index 状态与条目头不一致，状态词汇 accepted|superseded|retired）；⑥锚点悬空（能力页「代码锚点」段内路径悬空与行号形态违例）。
 - 病灶⑥检测口径：只扫能力页 `## 代码锚点` 段内的路径 token（`路径:符号` 形态取路径部分；`路径:<纯数字>` 行号尾形态报「行号必腐」格式违规，与悬空并列两类发现），逐一生成仓库相对路径校验盘上存在性；`spec/archive/`、`spec/knowledge/_inbox/`、`node_modules/` 前缀跳过（历史/候选区/第三方不受锚点纪律约束）。目录级引用放行：token 以 `/` 结尾且指向实存目录时不判悬空（与 validate_knowledge 对 sources 的 is_dir 放行口径对齐——能力页代码锚点段合法使用尾斜杠目录级引用）。行内简写引用回退：仓库根文件级解析失败时按 `<仓库根>/<一级子目录>/<path>` 逐个一级子目录回退探测，恰好一个非豁免一级子目录以相同相对路径实存文件即放行；零命中或两个及以上一级子目录同名命中（引用歧义）维持「锚点悬空」报交人工裁决，MUST NOT 退化为 any-hit 或前缀形态放行（会静默遮蔽歧义与真悬空）；回退候选一级子目录排除 `_ANCHOR_SKIP_PREFIXES` 覆盖目录（如 node_modules，其内命中不计入唯一命中）。回退仅限文件级存在性判定：仓库根可直达 token、尾斜杠目录级放行与行号违例判定行为不变；指向不存在路径（含目录）仍报悬空。悬空与格式违例进体检报告「待人工」档计数与明细。两道纪律边界：不机械自删悬空锚点行——修复需语义判断定位新位置，脚本删除丢信息；不并入 `validate_knowledge` 硬门——折叠前置校验跑全树，一处陈旧锚点会硬阻塞全树折叠校验，把内容问题放大成管线阻塞。
 - 待人工发现登记进 todo：锚点悬空与行数硬顶两类待人工发现以独立前缀**逐页一行**登记进项目 todo.md（行内逐发现列明可定位路径），不止步于报告渲染；沿用 upsert 替换语义——发现集变化整组替换登记行、页内发现清零即摘除该页整行，MUST NOT 残留陈旧欠账行；新前缀 MUST NOT 与 escalated 聚合行前缀构成前缀关系（防批量清理误伤）。两类发现刻意不写 findings 台账（避免与 escalated 提醒降频面的台账结构交叠）；跨仓引用与概念词形 token 两类非目录悬空属接受的可见噪声，登记行驻留至人工处置，不为其加豁免/白名单机制。
@@ -28,7 +29,7 @@
 - 初筛宁松勿紧：脚本初筛只做召回，误报进 run 由 LLM 终判，可直接判「无矛盾」零改动收场；漏报由下一轮体检补上。
 - 体检报告：落 `.fenix/knowledge_audit_report.md`（运行时），含过/修/转写/待人工四计数与明细，另有 exempt（内容未变豁免跳过）、superseded（同批快照滞后跳过）档计数；escalated 有积压时另出「升级待人工（escalated）汇总」单节（代替明细展开）；真相源无病灶时产出「通过」报告、不产生修复提交。
 - 状态检查点合并回写：每日检查点写回 `knowledge_audit_state.json` 前必须重读盘上状态并合并，`run_audit` 内部键（如 `last_scale`）的写入不得被陈旧副本覆盖；规模趋势（页数/行数相对上次体检的变化，增长超 +10% 时显式标记「需精简」并给出按行数排序的候选页清单，供下一轮蒸馏/audit 处置）依赖该合并才能跨日可见。
-- 配置键（`knowledge` 节，config.template 已登记）：`no_conflict_exempt`（布尔，缺省 true）置 false 关闭内容豁免；`escalate_after_rounds`（正整数，缺省 2）为二轮升级阈值；`escalated_stale_days`（正整数，缺省 7）为超龄注记与聚合提醒降频共用阈值。三键均须在 get_knowledge_lane_config 白名单登记（未登记键不透传），非法值回退缺省并容错，不炸车道。配置经 knowledge_daily_check 挂载点向车道透传，改动走既有热更新。
+- 配置键（`knowledge` 节，config.template 已登记）：`no_conflict_exempt`（布尔，缺省 true）置 false 关闭内容豁免；`escalate_after_rounds`（正整数，缺省 2）为二轮升级阈值；`escalated_stale_days`（正整数，缺省 7）为超龄注记与聚合提醒降频共用阈值；`audit_run_at`（字符串 HH:MM，缺省 "04:00"）为审计触发时点。四键均须在 get_knowledge_lane_config 白名单登记（未登记键不透传），非法值回退缺省并容错，不炸车道。配置经 knowledge_daily_check 挂载点向车道透传，改动走既有热更新。
 
 ## 溯源
 
@@ -41,3 +42,4 @@
 - 2026-11-27 evo-add-knowledge-audit-reminder-downfreq（spec/archive/2026-11-27-evo-add-knowledge-audit-reminder-downfreq/） — 已审阅本 SPEC（同域重叠兄弟 SPEC，终态仅 verification-report 入库，无 proposal/design/specs delta）：7 天降频节拍语义与 frequency-decay 口径一致，已由本页既有降频规则承载；其差异实现面在合并解析中未落地、当前树不成立——独立状态键 last_escalated_reminder_date/last_escalated_set（实存为三键 last_escalated_reminded_date/last_escalated_fingerprint_set/last_escalated_consumed_date）、行尾 next_remind_date「下次提醒」尾注（实存仅降频注记与跳拍日志内联下次提醒日）、聚合行被人工删除后的在场性兜底强制拍（现行节拍判定不含行在场输入）、独立降频测试文件与探针脚本（实存仅 test_knowledge_audit_reminder_decay.py）——无可蒸馏新规则，规则段零改动
 - 2026-12-05 evo-fix-knowledge-anchor-shorthand-resolution（spec/changes/evo-fix-knowledge-anchor-shorthand-resolution/） — 修订本能力页：病灶⑥锚点检查器增行内简写引用有界回退（唯一插件子目录命中放行、零/多重命中维持悬空报交人工、豁免目录命中不计入唯一命中），消除 dsh-plugins 能力页「插件目录内实存、仓库根不存在」简写引用的恒定误报
 - 2026-12-05 evo-knowledge-anchor-inline-shorthand-resolution（spec/changes/evo-knowledge-anchor-inline-shorthand-resolution/） — 已审阅本 SPEC（同缺口重复件：落地件 evo-fix-knowledge-anchor-shorthand-resolution 在 design/proposal 声明本件为重复草稿并按重复件关闭）：其口径（唯一命中放行、零/多重命中维持悬空、根直达与尾斜杠目录级放行不变、不触碰 validate_knowledge 硬门与行数硬顶）已被本页行内简写回退规则承载，落地实现另含豁免目录排除面（更严），无可蒸馏新规则，规则段零改动
+- 2026-12-21 add-knowledge-audit-run-at（spec/changes/add-knowledge-audit-run-at/） — 修订本能力页：审计触发时点门（`knowledge.audit_run_at` 缺省 04:00，与自然日防重合取；未到点静默跳过不落日戳、到点后首个检查点执行；`audit_enabled` 布尔门短路时点门不参与判定；仲裁清单消费段每检查点独立执行不受影响），缺省时点错开午夜自省 / 代码审查同挤网关窗口的 429 风暴段；配置键段同步登记第四键
