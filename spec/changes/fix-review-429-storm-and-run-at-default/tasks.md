@@ -47,9 +47,9 @@
 
 ## 3. run_at 缺省错开
 
-- [ ] 3.1 `core/config.py`：`get_code_review_config` 的 `run_at` 缺失 / 非法回退改为「`admin.self_review.run_at` 生效值（经 `_validated_run_at`，含其缺省）+ 30 分钟，跨日回绕」；显式合法值原样生效；非法值留痕口径不变
-- [ ] 3.2 `.fenix/config.template.yaml`：`admin.code_review` 注释段 `run_at` 说明改为「缺省＝自省 run_at + 30 分钟（错开午夜网关争用），跨日回绕」
-- [ ] 3.3 `tests/test_code_review_run_at.py`：缺省回退断言改为自省 +30 分钟（含 23:45 → 00:15 回绕与自省缺省 02:00 → 02:30），非法值回退同口径；显式值断言不变
+- [x] 3.1 `core/config.py`：`get_code_review_config` 的 `run_at` 缺失 / 非法回退改为「`admin.self_review.run_at` 生效值（经 `_validated_run_at`，含其缺省）+ 30 分钟，跨日回绕」；显式合法值原样生效；非法值留痕口径不变
+- [x] 3.2 `.fenix/config.template.yaml`：`admin.code_review` 注释段 `run_at` 说明改为「缺省＝自省 run_at + 30 分钟（错开午夜网关争用），跨日回绕」
+- [x] 3.3 `tests/test_code_review_run_at.py`：缺省回退断言改为自省 +30 分钟（含 23:45 → 00:15 回绕与自省缺省 02:00 → 02:30），非法值回退同口径；显式值断言不变
 
 ## 4. 文档与知识页（按 /fenix-docs 开工）
 

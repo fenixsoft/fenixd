@@ -1,8 +1,9 @@
 """add-code-review-run-at：周期审查触发时点独立键（admin.code_review.run_at）测试。
 
 覆盖：
-- ``get_code_review_config`` run_at 独立值生效 / 缺省回退自省 / 非法值回退 /
-  cr 段整体缺失回退（task 1.2）；
+- ``get_code_review_config`` run_at 独立值生效 / 缺省回退「自省生效值
+  + 30 分钟（跨日回绕）」/ 非法值同口径回退 / cr 段整体缺失回退
+  （task 1.2；fix-review-429-storm-and-run-at-default 3.3 改缺省错开）；
 - ``admin_monitor`` 周期触发（``_run_code_review_checkpoint``）触发判定换源：
   独立时点未到不派发、到点派发、缺省回退自省时点派发、开关关闭零动作（task 2.2）；
 - 窗口水位三态：code_review_state.last_run_at 优先 / 回退自省水位 / 双缺失回退
@@ -45,43 +46,48 @@ class TestRunAtConfig(unittest.TestCase):
         self.assertEqual(self._cfg({"run_at": "00:00"})["run_at"], "00:00")
         self.assertEqual(self._cfg({"run_at": "23:59"})["run_at"], "23:59")
 
-    def test_missing_key_falls_back_to_self_review(self):
-        # 键缺失（含整段缺失）回退自省 run_at——缺省＝历史行为逐位一致
+    def test_missing_key_falls_back_to_self_review_plus_30m(self):
+        # 键缺失（含整段缺失）回退「自省 run_at 生效值 + 30 分钟」——缺省
+        # 错开自省（fix-review-429-storm-and-run-at-default 3.1）
         self.assertEqual(
-            self._cfg({}, {"enabled": True, "run_at": "01:00"})["run_at"], "01:00"
+            self._cfg({}, {"enabled": True, "run_at": "01:00"})["run_at"], "01:30"
         )
         self.assertEqual(
             self._cfg({"enabled": True, "max_files": 100}, {"run_at": "04:30"})["run_at"],
-            "04:30",
+            "05:00",
         )
-        # 双缺失：回退自省文档缺省 02:00
+        # 跨日回绕：自省 23:45 → 审查缺省 00:15（次日）
+        self.assertEqual(
+            self._cfg({}, {"enabled": True, "run_at": "23:45"})["run_at"], "00:15"
+        )
+        # 双缺失：回退自省文档缺省 02:00 → 02:30
         from core.config import ConfigLoader
 
-        self.assertEqual(ConfigLoader.get_code_review_config({})["run_at"], "02:00")
+        self.assertEqual(ConfigLoader.get_code_review_config({})["run_at"], "02:30")
 
     def test_invalid_values_fall_back(self):
-        # 非法字面量 / 非字符串类型（含 bool/int/None/越界时分/容器）一律回退
-        # 自省 run_at，不抛异常（巡检路径 MUST NOT 因脏配置中断，对齐 scope
-        # 白名单回退口径）
+        # 非法字面量 / 非字符串类型（含 bool/int/None/越界时分/容器）一律
+        # 同口径回退「自省生效值 + 30 分钟」，不抛异常（巡检路径 MUST NOT
+        # 因脏配置中断，对齐 scope 白名单回退口径）
         sr = {"run_at": "01:30"}
         for bad in ("abc", 123, True, False, None, "25:00", "7:00", "12:60",
                     "12:5", ["13:00"], {"v": "13:00"}, 13.0, ""):
             cfg = self._cfg({"run_at": bad}, sr)
-            self.assertEqual(cfg["run_at"], "01:30", f"bad={bad!r}")
+            self.assertEqual(cfg["run_at"], "02:00", f"bad={bad!r}")
 
     def test_missing_cr_section_falls_back(self):
-        # cr 段整体缺失（非 dict 同款降级）→ 回退自省 run_at
+        # cr 段整体缺失（非 dict 同款降级）→ 回退「自省生效值 + 30 分钟」
         from core.config import ConfigLoader
 
         self.assertEqual(
             ConfigLoader.get_code_review_config(
                 {"admin": {"code_review": "x", "self_review": {"run_at": "05:00"}}}
             )["run_at"],
-            "05:00",
+            "05:30",
         )
         self.assertEqual(
             ConfigLoader.get_code_review_config({"admin": {"self_review": {"run_at": "06:00"}}})["run_at"],
-            "06:00",
+            "06:30",
         )
 
 
@@ -208,13 +214,13 @@ class TestCheckpointRunAt(unittest.TestCase):
         finally:
             h.dispose()
 
-    def test_fallback_dispatches_at_self_review_time(self):
-        # 缺省回退（cr 未配 run_at）：01:00 轮取自省时点正常派发——与解耦前
-        # 行为逐位一致
+    def test_fallback_dispatches_at_offset_effective_time(self):
+        # 缺省回退（cr 未配 run_at）：生效时点 = 自省 01:00 + 30 分钟 = 01:30，
+        # 01:30 轮正常派发（缺省错开自省时点，不再同刻齐发）
         h = _CheckpointHarness(
             {"enabled": True},
             self_review={"enabled": True, "run_at": "01:00"},
-            now=datetime(2026, 10, 6, 1, 0, 0).astimezone(),
+            now=datetime(2026, 10, 6, 1, 30, 0).astimezone(),
         )
         try:
             result = h.mon._run_code_review_checkpoint()
@@ -223,8 +229,9 @@ class TestCheckpointRunAt(unittest.TestCase):
         finally:
             h.dispose()
 
-    def test_fallback_waits_for_self_review_time(self):
-        # 缺省回退：自省时点 13:00 时，01:00 轮同样不派发（生效时点=回退源）
+    def test_fallback_waits_for_offset_effective_time(self):
+        # 缺省回退：自省 13:00 → 生效时点 13:30；01:00 轮不派发（
+        # before_run_at，生效时点 = 回退源 + 30 分钟）
         h = _CheckpointHarness(
             {"enabled": True},
             self_review={"enabled": True, "run_at": "13:00"},
@@ -346,17 +353,18 @@ class TestDashboardRunAtField(unittest.TestCase):
         shutil.rmtree(str(self.tmpdir), ignore_errors=True)
 
     def test_read_echo_falls_back_to_effective_value(self):
-        # 未配置 run_at：回显生效值（缺省 02:00；自省配置 03:30 时回显 03:30）
+        # 未配置 run_at：回显生效值（缺省 = 自省缺省 02:00 + 30 分钟 = 02:30；
+        # 自省配置 03:30 时回显 04:00）
         from core.dashboard.data import read_config
 
-        self.assertEqual(read_config(self.tmpdir)["code_review"]["run_at"], "02:00")
+        self.assertEqual(read_config(self.tmpdir)["code_review"]["run_at"], "02:30")
         import yaml
 
         (self.tmpdir / ".fenix" / "config.yaml").write_text(
             yaml.safe_dump({"admin": {"self_review": {"run_at": "03:30"}}}),
             encoding="utf-8",
         )
-        self.assertEqual(read_config(self.tmpdir)["code_review"]["run_at"], "03:30")
+        self.assertEqual(read_config(self.tmpdir)["code_review"]["run_at"], "04:00")
 
     def test_write_valid_run_at_persists_and_echoes(self):
         from core.dashboard.data import read_config, write_config
@@ -385,7 +393,7 @@ class TestDashboardRunAtField(unittest.TestCase):
             self.assertIn("run_at", result.get("error", ""), f"bad={bad!r}")
         # 拒绝不半写：config.yaml 不产生 code_review 段，回显仍为回退生效值
         echoed = read_config(self.tmpdir)
-        self.assertEqual(echoed["code_review"]["run_at"], "02:00")
+        self.assertEqual(echoed["code_review"]["run_at"], "02:30")
         self.assertEqual(echoed["code_review"]["enabled"], False)
 
 

@@ -759,8 +759,9 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 # evo-add-code-review-ratelimit-resume 4.1：手动 full 叠加防护
                 # 阈值缺省 30（0 = 关闭守卫）
                 "manual_full_open_warn": 30,
-                # add-code-review-run-at：触发时点缺省回退自省 run_at（文档缺省 02:00）
-                "run_at": "02:00",
+                # add-code-review-run-at：触发时点缺省回退「自省生效值 + 30 分钟」
+                # （自省文档缺省 02:00 → 02:30，fix-review-429-storm-and-run-at-default）
+                "run_at": "02:30",
                 # narrow-review-fix-loop：台账准入缺省 defect
                 "ledger_admission": "defect",
                 # add-review-full-cadence：全仓兜底周期缺省 7
@@ -800,8 +801,8 @@ class TestGetCodeReviewConfig(unittest.TestCase):
                 "scope": "window",
                 "stall_alert_minutes": 30,
                 "manual_full_open_warn": 30,
-                # add-code-review-run-at：键缺失回退自省 run_at 文档缺省
-                "run_at": "02:00",
+                # add-code-review-run-at：键缺失回退「自省生效值 + 30 分钟」
+                "run_at": "02:30",
                 # narrow-review-fix-loop：键缺失回退缺省 defect
                 "ledger_admission": "defect",
                 # add-review-full-cadence：键缺失回退缺省 7
@@ -900,11 +901,14 @@ class TestCheckpointDisabledZeroAction(unittest.TestCase):
                 resolved = 0
                 error = ""
 
-            # run_at 在未来（23:59）→ before_run_at，不派发、不写产物
+            # run_at 显式配在未来（23:59）→ before_run_at，不派发、不写产物
+            # （fix-review-429-storm-and-run-at-default：缺省回退改「自省
+            # +30 分钟」后 23:59 自省会回绕到次日 00:29，不再恒在未来，
+            # 故本用例改走显式配置形态，门语义不变）
             mon = self._make_monitor(
                 {
                     "admin": {
-                        "code_review": {"enabled": True},
+                        "code_review": {"enabled": True, "run_at": "23:59"},
                         "self_review": {"enabled": True, "run_at": "23:59"},
                     }
                 },
@@ -958,9 +962,9 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 "stall_alert_minutes": 30,
                 # evo-add-code-review-ratelimit-resume 4.1：新键缺省回显
                 "manual_full_open_warn": 30,
-                # add-code-review-run-at：触发时点回显生效值（键未配置=回退自省
-                # run_at 文档缺省 02:00）
-                "run_at": "02:00",
+                # add-code-review-run-at：触发时点回显生效值（键未配置=回退
+                # 「自省生效值 + 30 分钟」，自省文档缺省 02:00 → 02:30）
+                "run_at": "02:30",
                 # narrow-review-fix-loop：台账准入两档，缺省回显 defect
                 "ledger_admission": "defect",
                 # add-review-full-cadence：全仓兜底周期缺省回显 7
@@ -1003,9 +1007,9 @@ class TestDashboardConfigRoundtrip(unittest.TestCase):
                 # 阈值缺省 30（缺省回显段经读取器取整段缺省后与 admin 段
                 # 在场路径同键集，item 2c59e744b2b5）
                 "manual_full_open_warn": 30,
-                # add-code-review-run-at：触发时点回显生效值（未配置=回退自省
-                # run_at 文档缺省 02:00）
-                "run_at": "02:00",
+                # add-code-review-run-at：触发时点回显生效值（未配置=回退
+                # 「自省生效值 + 30 分钟」，自省文档缺省 02:00 → 02:30）
+                "run_at": "02:30",
                 # narrow-review-fix-loop：台账准入两档，缺省回显 defect
                 "ledger_admission": "defect",
                 # add-review-full-cadence：全仓兜底周期缺省回显 7
