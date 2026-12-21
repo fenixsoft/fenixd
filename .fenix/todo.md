@@ -1572,7 +1572,7 @@
   - 建议：侧车摘要截断改结构化压缩（保留五段标题与要点，截断处附完整报告归档路径回链），或将完整 arbiter 报告随告警归档留存供读侧两源合并渲染。
 
 - **[arbiter:add-payl] backlog-sweep-chain-endpoint-redispatch**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：每次 daemon 重启都会对同一「已升级人工等待裁决、现场未变化」的冻结+告警件重复派发 Arbiter，按配额上限最多额外消耗 2 次完整调查预算（本次前序 run 55s/约 1.39 USD + 本次重复 run）并产生重复 escalation 台账与告警 narrative 抖动；人工队列中的件因此被反复翻查而无新增决策信息。
   - 证据：daemon 启动存量回扫在 2026-12-14T10:43:23Z 对告警 `237ed9a7a03e`（已处于 chain.endpoint_kind=arbiter-escalated 的人工队列、前序 Arbiter run 1797240869 已于 09:35:24Z 产完整 escalate 裁决包并记 ledger `arb-ledger-1797240924348-9395`、现场无任何变化）再次入队派发 Arbiter run 1797245003（`.fenix/logs/fenixd.log:16480-16481`：`arbiter 触发入队 ... alert=237ed9a7a03e source=startup` / `arbiter 存量回扫完成 source=startup 候选=1 派发=1`）。`core/pm_engine/arbiter.py:878-980` 的 `_backlog_candidates` 仅排除 dead-man 与配额已耗尽的签名（`arbiter_rulings=1 < 3` 不排除），`escalation_chain.py` 的链终点防自环只覆盖事件咽喉 `submit_for_alert` 与链上下文入口，启动回扫经 `submit_trigger` 直调绕开该守卫。；触发 run_id=arbiter-add-payload-authoring-and-verify-wip-isolation-1797245003（签名 add-payload-authoring-and-verify-wip-isolation::spec-review-rejected，来源 startup）
   - 调查评估：触发信号 spec-review-rejected（spec=add-payload-authoring-and-verify-wip-isolation）：'add-payload-authoring-and-verify-wip-isolation' 方案连续 2 次被评审否决（已自动复评 1 次仍不成立），需人工修订方案或撤销（blocking findings: G1 核心前提「载荷作者缺位、自动通道对 requires_payload 一律前置跳过、策略写死转人工」在 HEAD 不成立。core/admin_auto_exec.py:590-608 的载荷门已改为调用 _draft_choice_payload（同文件 :778-828），从 .fenix/verify-progress/<spec>/test_scenarios.jso。Arbiter 调查判定为框架缺口——修复涉及框架代码或产品面变更，超出处置白名单，记 todo 由自进化统一立项。
@@ -1604,7 +1604,7 @@
 
 ### 失误
 - **交付物声明写入主树未入库WIP测试文件，守卫拦截blocked 58分钟**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：add-iv-workstation-flavors（IV 工位四形态 spec）的交付物声明把两个仅存在于主树未提交 WIP 的测试文件声明为 modify，交付物守卫（实现收尾对 spec 声明路径做存在性核对的质量门）在实现收尾判定缺件提出异议，spec blocked 约 58 分钟（本地 16:50-17:48）待人工裁决，另烧 1 条 Administrator run（管理员自愈 agent，134.7 秒/151 轮/4.72 美元）调查升级；裁决认定声明过宽移除后管线恢复，交付未损。
   - 证据：ERROR 2026-12-14T08:50:09Z「交付物守卫缺件异议 'add-iv-workstation-flavors'（core/dashboard/static/tests/ivNodeActivityAndTriggerLabel.test.mjs、ivCreatingTextAndVncEntry.test.mjs）— blocked 待裁决，不重派」；裁决提交 f7201fc7d（17:48 本地）diff 实测从 proposal.md 交付物与 tasks.md 2.3 移除两行 kind: modify 声明，改写为「主树未入库的他人 WIP 测试文件不属本 SPEC 交付面」；blocked_stuck 告警 2ed65c273e73 与 b8a1ac1b5248（17:07/17:10 本地，blocked 停滞催办）至今 handled=False 挂尾账。
   - 调查评估：已核实：异议 ERROR 原文、裁决 diff 的移除内容、两告警状态逐一度核；spec 起草于 12-14 16:17（提交 095d7f545），恰在用户 IV 交互会话 WIP 在飞期间，起草面把工作区中用户未入库的测试文件当作声明对象——起草来源未逐行核实（假说：起草时读工作区文件清单或沿用户会话上下文），结论写到形态层。根因：声明在起草期成文时无「声明对象是否已入库」校验，失配只能靠实现收尾的守卫终点拦截加人工裁决。守卫与裁决链均按设计工作（异议→blocked→Administrator 调查→人工裁决→amend 恢复），代价约 1 小时管线延迟加 1 条 admin run。与存量关系：implementer-lane 域交付物声明分诊/争议治理已入库（本例即其仲裁出口按设计命中）；11-06 窗曾记晋升 lint 对「depends_on 在途基线」形态的结构性误判，本次是「WIP 在途」形态的姊妹例，两者共同指向「声明对象存在性判定不感知在途工作」。结论：一次性起草 slip+起草期校验缺口，守卫有效、终点拦截代价可控。
@@ -1612,14 +1612,14 @@
 
 ### 可改进
 - **幻影成功再添2例429死亡run记success，失败统计失真**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：两个死于 bigmodel 429 限流的 run（实现 run 12.2 秒/4 轮/0.20 美元、裁决复核 run 79.0 秒/31 轮/0.89 美元）被收尾链按 result 行存在记 terminal=success（幻影成功），窗内 runs 统计「失败: 0」失真（实际 ≥2 个 API 死亡）；自省信号面捕获后 2 条升级告警无人消费。分类缺口自 11-14 窗首报以来持续未修，每次 429 收尾密集期复发都污染成功统计并新增老化告警。
   - 证据：告警 b489ffb7c39a 与 816e8e8ef6e4（self_review_phantom_failure，自省分类疑幻影失败信号，2026-12-14T16:00:46Z）分别指向 impl-add-iv-workstation-flavors-1797242412-a1 与 planner-judge-add-iv-workstation-flavors-1797243250-a1；两档案尾部形态一致：api_retry error_status=429 耗尽（前者 2 次）→ error「Exit code: 1」，daemon 侧 terminal=success。
   - 调查评估：在 add-iv-workstation-flavors 实现重派与裁决复核两车道暴露，为 11-14#可改进#1 首报以来的新实例对（此前多窗零复发属 provider 平静非防线生效）。已核实：两 run 档案 429 原文、耗时成本、告警 id 与指向逐一度核。根因同既往结论：收尾分类以 result 行存在为主判据、不交叉核验 exit_code 与尾部 synthetic（CLI 断流合成占位消息）标记，产物侧失败被记账面吞掉；自查信号止于人工核对，无人值守夜间人工核对滞后即老化。与存量关系：run-resilience 域失败分类能力页未覆盖 CLI 合成收尾形态；该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码（12-03 窗代码级复核：core/agent_runner/runner.py 的 synthetic 判别仅覆盖「Request timed out」单通道）。结论：确定性可修的小改，本窗 2 例均为 429 秒级死亡、产物无损失，代价是失败统计失真与告警噪音。
   - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed/partial」小改，使失败统计不依赖自查信号兜底；两条存量告警比照 12-02 批量清账先例核对后销账。
 
 - **知识fold失败累计24例，sources锚点指向已归档目录两页滞留**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：两个 _inbox 候选知识页（dashboard-write-token-and-files-gating.md、iv-agent-phase-time-sinks.md，分别载主树写盘 token 门禁与 IV 各阶段耗时观察）fold（折叠：候选知识页并入域能力页的入库动作）失败滞留，折叠目标页 spec-detail-bento-skin.md 缺这两份内容；该失败形态在 spec/knowledge/log.md 已累计 24 例失败留痕（11-25 起同形），每例滞留至人工重折或下次蒸馏周期，折叠日志留痕不进任何告警面故历窗自省从未捕获。
   - 证据：log.md 12-14 18:30 与 18:38 两行「折叠失败滞留：…spec-detail-bento-skin.md: sources 指向不存在的目录: spec/changes/fix-dashboard-dark-theme-ui-defects」；同日归档提交 2710d9c6a（18:38）把该 spec 移入 spec/archive/2026-12-14-fix-dashboard-dark-theme-ui-defects 并把目标页 sources 锚点改指归档路径（实测行 2）；两页现仍在 spec/knowledge/_inbox/（实测未折叠）；历史同形：11-25 两例、11-27、12-03 各一（antd-v6-modal-portal-theme-trap 等页）。
   - 调查评估：在知识折叠车道暴露。已核实：失败原文、归档移动与锚点改写的先后（两次失败均在锚点改写落地前执行）、两页滞留位置、log.md 24 例累计逐一度核。根因：折叠校验要求 sources 指向的目录存在（core/knowledge.py:719），而同 spec 归档动作会把目录从 spec/changes/ 移入 spec/archive/ 并改写锚点——fold 恰在目录移动后、锚点改写落地前执行即必败；锚点治愈后无自动重试，页面滞留待人工。与存量关系：knowledge-atlas 域折叠管线（退役即删不墓碑）与 _inbox 候选区回填管道已入库，缺口在其与归档链的时序耦合面；失败仅写 log.md 留痕、无告警无重试。结论：时序耦合缺口确定性可修，滞留面随每次「先归档后折叠」交付累积。
