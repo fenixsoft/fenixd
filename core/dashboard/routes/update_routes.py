@@ -113,6 +113,11 @@ class H18UpdateRoutesMixin:
             logger.exception("update check crashed")
             self._error(500, "检查执行异常，请查看服务端日志")
             return
+        if status.get("skipped") == "locked":
+            # 锁被占回包装形态非检查结果：本次未执行按业务结果 ok:false，内层现态透传（下发包装体会污染前端卡片）
+            self._json({"ok": False, "error": "他方检查进行中，本次未执行",
+                        "status": status.get("status") or {}})
+            return
         if status.get("last_error"):
             self._json({"ok": False, "error": status["last_error"],
                         "status": status})

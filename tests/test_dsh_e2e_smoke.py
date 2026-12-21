@@ -31,9 +31,25 @@ from pathlib import Path
 
 import pytest
 
+def _dsh_bundle_mountable() -> bool:
+    """dsh runtime 能否挂载仓内 bundle（exact-version 兼容终判，同 check_health）。"""
+    dsh = shutil.which("dsh")
+    if not dsh:
+        return False
+    try:
+        proc = subprocess.run(
+            [dsh, "--profile", "fenix", "--dump-config"],
+            capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    combined = (proc.stdout or "") + (proc.stderr or "")
+    return "fenix-model-config" in combined and "skipping profile bundle" not in combined
+
+
 pytestmark = pytest.mark.skipif(
-    not (shutil.which("dsh") and shutil.which("node")),
-    reason="端到端冒烟依赖真实 dsh 与 node 二进制（未装则跳过，见 7.1）")
+    not (shutil.which("dsh") and shutil.which("node") and _dsh_bundle_mountable()),
+    reason="端到端冒烟依赖真实 dsh 与 node 二进制且 runtime 可挂载仓内 bundle"
+           "（exact-version 兼容）；任一缺席即跳过（见 7.1 与模块 docstring）")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = REPO_ROOT / "dsh-bundle"

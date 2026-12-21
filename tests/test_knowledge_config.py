@@ -131,6 +131,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 
@@ -145,6 +146,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 
@@ -159,6 +161,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 
@@ -174,6 +177,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
         joined = "\n".join(captured.output)
@@ -188,6 +192,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 
@@ -203,6 +208,7 @@ class TestKnowledgeLaneConfig(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 
@@ -254,6 +260,7 @@ class TestKnowledgeManagedKeys(unittest.TestCase):
                 "no_conflict_exempt": True,
                 "escalate_after_rounds": 2,
                 "escalated_stale_days": 7,
+                "audit_run_at": "04:00",
             },
         )
 

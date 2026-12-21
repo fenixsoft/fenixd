@@ -2723,6 +2723,17 @@ def apply_framework(ctx: ApplyContext) -> dict:
         ctx._daemon_roots, ctx._dashboard_hosted = collect_hosted_targets(roots)
     # 未服务化场景在 swap_in_place 的 stop 阶段注明
 
+    # 停步前二次预检：下载+校验窗口内新派发的 run 不在起始预检覆盖内
+    late_inflight = find_inflight_runs(roots)
+    if late_inflight:
+        sample = late_inflight[0]
+        raise ApplyError(
+            "preflight",
+            f"换装停步前复核发现新起在飞 run（{len(late_inflight)} 条，如 "
+            f"{sample['project'].name}:{sample['run'].name}），拒绝换装"
+            "——请等待在飞 run 完成后重试",
+        )
+
     swap_result = swap_in_place(ctx, staging_dir)
     old_dir = swap_result["old_dir"]
 

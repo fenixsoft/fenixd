@@ -21,6 +21,7 @@ import argparse
 import importlib.util
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -45,9 +46,28 @@ def mod():
 HAS_DSH_NODE = bool(shutil.which("dsh") and shutil.which("node"))
 HAS_CLAUDE = bool(shutil.which("claude"))
 
+
+def _dsh_bundle_mountable() -> bool:
+    """dsh runtime 能否挂载仓内 bundle（exact-version 兼容终判，同 check_health）。"""
+    dsh = shutil.which("dsh")
+    if not dsh:
+        return False
+    try:
+        proc = subprocess.run(
+            [dsh, "--profile", "fenix", "--dump-config"],
+            capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    combined = (proc.stdout or "") + (proc.stderr or "")
+    return "fenix-model-config" in combined and "skipping profile bundle" not in combined
+
+
+HAS_MOUNTABLE_BUNDLE = HAS_DSH_NODE and _dsh_bundle_mountable()
+
 e2e_gate = pytest.mark.skipif(
-    not HAS_DSH_NODE,
-    reason="e2e 冒烟依赖真实 dsh 与 node 二进制（未装则跳过，同 SPEC-3 7.1）")
+    not (HAS_DSH_NODE and HAS_MOUNTABLE_BUNDLE),
+    reason="e2e 冒烟依赖真实 dsh 与 node 二进制且 runtime 可挂载仓内 bundle"
+           "（exact-version 兼容）；任一缺席即跳过，环境依赖测试不假失败")
 
 
 # ── 全绿证据构造（判定函数的判定输入）─────────────────────────────────
@@ -396,8 +416,8 @@ def tmp_evidence() -> Path:
     return Path(tempfile.mkdtemp(prefix="dshacc-plan-"))
 
 
-@pytest.mark.skipif(not (HAS_DSH_NODE and HAS_CLAUDE),
-                    reason="accept 自检全绿路径依赖 dsh/node/claude 在场")
+@pytest.mark.skipif(not (HAS_DSH_NODE and HAS_CLAUDE and HAS_MOUNTABLE_BUNDLE),
+                    reason="accept 自检全绿路径依赖 dsh/node/claude 在场且 bundle 可挂载")
 def test_accept_cli_dry_run_all_green(mod, capsys):
     # 预演：零真实调用；全绿时退出 0 且明示 --go 人工触发语义
     rc = mod.main(["accept"])

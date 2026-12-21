@@ -1,4 +1,4 @@
-import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Switch, Tag, Timeline, Typography } from 'antd';
+import { App, Alert, Button, Card, Descriptions, Input, Progress, Radio, Space, Spin, Switch, Tag, Timeline, Typography } from 'antd';
 // 「壳先出」共用骨架预设（add-dashboard-shell-first-loading 1.1/4.4）：面板级
 // Spin 退役后检查卡内的静态占位单源
 import { PageSkeletonDescriptions } from '@/components/PageSkeleton';

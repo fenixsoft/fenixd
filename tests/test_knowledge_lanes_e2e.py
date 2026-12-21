@@ -45,7 +45,7 @@ def make_config(root: Path, **overrides) -> dict:
     """写真实 config.yaml 经 ConfigLoader.load 严格装载（配置文件 → 检查点全链路）。"""
     fenix = root / ".fenix"
     fenix.mkdir(exist_ok=True)
-    knowledge = {"audit_enabled": True}
+    knowledge = {"audit_enabled": True, "audit_run_at": "00:00"}
     knowledge.update(overrides)
     lines = [
         "project:",
@@ -59,7 +59,8 @@ def make_config(root: Path, **overrides) -> dict:
         "knowledge:",
     ]
     for key, val in knowledge.items():
-        lines.append(f"  {key}: {'true' if val else 'false'}")
+        rendered = val if isinstance(val, str) else ("true" if val else "false")
+        lines.append(f"  {key}: {rendered}")
     cfg_path = fenix / "config.yaml"
     cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return ConfigLoader.load(cfg_path)

@@ -451,7 +451,7 @@ def test_daily_check_disabled_silent(proj):
 
 def test_daily_check_runs_lane_once_per_day(proj):
     calls: list = []
-    cfg = {}
+    cfg = {"knowledge": {"audit_run_at": "00:00"}}
     logger = ListLogger()
     r1 = ka.knowledge_daily_check(
         proj,
@@ -481,7 +481,7 @@ def test_daily_check_crash_does_not_mark_day(proj):
     logger = ListLogger()
     r1 = ka.knowledge_daily_check(
         proj,
-        config={"knowledge": {"audit_enabled": True}},
+        config={"knowledge": {"audit_enabled": True, "audit_run_at": "00:00"}},
         logger=logger,
         audit_lane=bad_lane,
     )
@@ -490,7 +490,7 @@ def test_daily_check_crash_does_not_mark_day(proj):
     # 未落日戳：下一周期重试
     ka.knowledge_daily_check(
         proj,
-        config={"knowledge": {"audit_enabled": True}},
+        config={"knowledge": {"audit_enabled": True, "audit_run_at": "00:00"}},
         logger=logger,
         audit_lane=bad_lane,
     )
@@ -718,6 +718,7 @@ def test_checkpoint_merge_keeps_last_scale_and_report_trend(proj, install_core, 
     logger = ListLogger()
     ka.knowledge_daily_check(
         proj,
+        config={"knowledge": {"audit_run_at": "00:00"}},
         logger=logger,
         audit_lane=audit_lane,
     )
@@ -734,6 +735,7 @@ def test_checkpoint_merge_keeps_last_scale_and_report_trend(proj, install_core, 
     monkeypatch.setattr(ka, "_today", lambda: monkey_today)
     ka.knowledge_daily_check(
         proj,
+        config={"knowledge": {"audit_run_at": "00:00"}},
         logger=logger,
         audit_lane=audit_lane,
     )
