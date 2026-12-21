@@ -1,9 +1,9 @@
 # 周期性代码审查 agent
 
-<!-- knowledge: capability=code-review-agent rev=9
-     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop,spec/changes/add-review-early-exit-takeover -->
+<!-- knowledge: capability=code-review-agent rev=10
+     sources=spec/archive/2026-09-24-add-code-review-agent-and-quality-tab,spec/archive/2026-09-27-add-code-review-scope-config,spec/archive/2026-09-29-add-code-review-sharded-out,spec/archive/2026-10-15-add-code-review-run-at,spec/archive/2026-10-28-evo-code-review-vendored-scope,spec/archive/2026-10-30-evo-add-review-night-defer-snapshot-writeoff,spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md,spec/changes/narrow-review-fix-loop,spec/changes/add-review-early-exit-takeover,spec/changes/fix-review-429-storm-and-run-at-default -->
 
-项目级周期性代码审查的一等公民 agent 车道：由框架调度层按独立周期配置（触发时点缺省回退每日自省时点）派发，对主树代码逐文件审查并增量落盘，支撑质量分面台账与手动触发。
+项目级周期性代码审查的一等公民 agent 车道：由框架调度层按独立周期配置（触发时点缺省＝自省生效时点 + 30 分钟，错开午夜网关争用）派发，对主树代码逐文件审查并增量落盘，支撑质量分面台账与手动触发。
 
 ## 规则
 
@@ -14,7 +14,7 @@
   - `.fenix/config.template.yaml` 的 `agents.models` 含 `code-review` 模型分配示例，框架根 `agents/code-review.md` 提示词文件存在。
 - run_id 采用 `code-review-<epoch>` 形态；`infer_run_agent_type` 能将其归属到 `code-review`，Dashboard 时间线显示该 agent 类型而非泛型 `agent`。
 - 模型分配回退链：`agents.models.code-review` → `self-review` → `administrator` → 默认网关；配置缺失时逐级回退，不静默直落默认网关。
-- 触发时点读独立配置键 `admin.code_review.run_at`（本地时间 HH:MM）；键缺失或一切非法取值（非字符串、不可解析字面量、"25:00" 等越界值）回退 `admin.self_review.run_at`，缺省路径与自省同点触发逐位一致。回退解析由 `ConfigLoader.get_code_review_config` 单源完成，检查点不二次解析；配置脏值不中断巡检。设置页「质量」页签提供该键的触发时点输入（HH:MM），`.fenix/config.template.yaml` 文档化该键。
+- 触发时点读独立配置键 `admin.code_review.run_at`（本地时间 HH:MM）；键缺失或一切非法取值（非字符串、不可解析字面量、"25:00" 等越界值）回退「`admin.self_review.run_at` 生效值（经 `_validated_run_at`，含其缺省 02:00）+ 30 分钟，跨日回绕（如 23:45 → 00:15）」——保留「跟随自省」的设计意图，只加错开避免午夜自省、知识审计、代码审查三车道同抢网关（429 为账户级限流）；显式配置的合法值原样生效。回退解析由 `ConfigLoader.get_code_review_config` 单源完成，检查点不二次解析；配置脏值不中断巡检。设置页「质量」页签提供该键的触发时点输入（HH:MM），`.fenix/config.template.yaml` 文档化该键。
 - 触发时点独立生效、两车道互不连带：自省照常在其生效时点触发，code-review 在其生效时点触发；未到生效时点的巡检轮返回 `before_run_at` 不派发，任一车道触发不连带另一方。
 - 审查窗口水位由审查车道自身承载：调度收尾将本轮审查完成时刻写入 `.fenix/code_review_state.json` 的 `last_run_at`（aware ISO8601 本地时区表述，与自省状态文件口径一致；`last_run_date` 自然日防重字段保留）。scope=`window`（缺省）时 `window_start` 优先读该字段；字段缺失（首跑/存量状态）回退读 `.fenix/self_review_state.json` 的 `last_run_at`，再缺失回退 `now - 24h`。`window_kind` 映射不变：读到任一水位（审查自身或自省回退）返回 `last_run`，双缺失返回 `fallback`。
 - 巡检循环中 code-review 检查点先于自省检查点执行（自省收尾覆写自身 `last_run_at` 会退化窗口）；时点错开后两检查点在不同巡检轮各自判定，同轮相遇时该次序约束兜底。
@@ -42,6 +42,7 @@
   - 生成失败降级为空对照文件并 WARNING、不阻断派发；run 收尾（success 与 error 任一终态）在 finally 删除该文件（`_cleanup_recent_titles`），删除失败只 WARNING。
 - 进度结构为 `{running, review_id, review_kind, total, done, current}`；`running` 判定基于该 run 产物 `.fenix/runs/<review_id>.jsonl` 末行是否属终态集合（对齐 runs 口径全量：`result`/`error`/`interrupted`/`cancelled`/`frozen-terminated`/`superseded`/`gate-blocked`），非终态再叠加 stale 阈值兜底；不以「产物/manifest 文件是否存在」近似判定（否则已取消/停机的 run 永远显示运行中，手动触发 409 守卫恒真）。
 - 续审接管条款（`agents/code-review.md`「续审接管（条件式）」段，位于「分批与并行」之后、「落盘纪律」之前；判定与接管机制见 [review-early-exit-takeover](review-early-exit-takeover.md)）：接管派发的续审 run 的 prompt 经 `{takeover_plan_path}` 占位符条件渲染本段，占位符为空串时整段不渲染（prompt 与无接管形态逐字节一致）。条款内容：批次计划已由框架按上一 run 未派发批写定于注入路径（即本 run 的 `plan-{run_id}.json`），直接按计划派发、不得重写 / 追加 / 合并批次（框架代履行「批次计划先于派发」义务）；上一 run 在分片未派完时结束回合，本 run 全部子代理同步派发（`run_in_background: false`）并轮询分片直到聚合行数覆盖 manifest，不得在分片未齐时结束回合；再次早退会计入连续早退信号。
+- 429 风暴止损为「停派不自审」（`agents/code-review.md`「429 处置」止损线）：连续 3 个及以上子代理在派发后 60 秒内死于 429 时，立即停止派发子代理、等待并收齐已派出分片（已落盘分片不再重审），**MUST NOT 由编排者自审剩余文件**；按既有落盘纪律收尾并在完成统计行末追加 `[review_429_storm=true; failed_shards=<n>]`，剩余批次由框架按计划缺批接管续审。等待期自审指令（「亲自审查未派发文件」「期间继续自审未派发文件」）限定止损触发前适用，止损触发后只保留轮询分片、照常落盘、不以等待为由结束回合。条款全文与框架侧标记消费见 [repo-review-concurrency](repo-review-concurrency.md)，收场降格与续审见 [review-coverage-gap-enforcement](review-coverage-gap-enforcement.md)。
 - 取消复用既有 run 取消机制（写 `.fenix/cancel_run_request.json` 旗标由 daemon 消费），不另立通道；取消后 run 终止，已落盘的部分结果保留。cancel 终态不做产物抢救（框架不自动补账）；人工 cancel 后带完整产物时先验证 out 文件再动手补账——走 `_read_code_review_out(None, root, run_id)` 读取 + `upsert_findings(review_kind="scheduled")` 落账，`scheduled` 不触发快照核销，无白洗风险。
 
 ## 溯源
@@ -56,3 +57,4 @@
 - 2026-11-04 memory-distill-unspec-landed-rules（spec/knowledge/_inbox/done/memory-distill-unspec-landed-rules.md） — 周期审查规则改写为纯 LLM 逐文件审查（废除「ocr 辅助手段可降级」条款，MUST NOT 调用 ocr/bin/ocr_review.py）；取消条款补 cancel 终态不自动抢救与人工补账路径（验证 out 后 _read_code_review_out + upsert_findings(scheduled)）。
 - 2026-12-18 narrow-review-fix-loop（spec/changes/narrow-review-fix-loop） — 新增「发现准入与已报标题对照」：提示词「发现准入」段收窄上报口径（与台账准入门同源、info 废除、评判类不落盘）、派发前生成 recent-titles-<run_id>.json 对照文件（30 天窗/任意 status/每文件 20 条倒序含 alias_titles/原子写）并经 {recent_titles_path} 注入 prompt、生成失败降级空文件不阻断派发、success/error 双路收尾清理
 - 2026-12-20 add-review-early-exit-takeover（spec/changes/add-review-early-exit-takeover） — 新增「续审接管（条件式）」提示词条款（{takeover_plan_path} 占位符条件渲染，空时整段剥除与无接管形态逐字节一致）：框架预写计划不得重写、同步派发（run_in_background: false）、轮询到全覆盖；判定与接管机制归 [review-early-exit-takeover](review-early-exit-takeover.md)，本页只登记提示词条款
+- 2026-12-21 fix-review-429-storm-and-run-at-default（spec/changes/fix-review-429-storm-and-run-at-default） — 触发时点缺省回退改「自省生效值 + 30 分钟（跨日回绕）」（原与自省同点触发，午夜三车道同抢网关酿成 429 风暴）；提示词「429 处置」止损线改「停派不自审」并收口等待期自审指令限定止损触发前适用（条款细则归 [repo-review-concurrency](repo-review-concurrency.md)，收场续审归 [review-coverage-gap-enforcement](review-coverage-gap-enforcement.md)）
