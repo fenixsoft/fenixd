@@ -43,13 +43,21 @@
 
 重注册循环只处理 `lagging` 的 profile；新插件步必须独立遍历，否则上轮「重注册成功、新插件注册前中断」的 profile 永远补不上（它已不落后，下轮被重注册循环跳过）。幂等由「已在 profile 依赖中则跳过」保证——零 remove/add churn。无任何 fenix link 的 profile（如 `headless`）零触碰。
 
+**fenix link 判定口径**：`_profile_fenix_links` 只把「指向入参 old_root 之下」的 link 归 rebind（self_update_apply.py:1441-1446），已重绑 profile 指向新根的 link 会被归 foreign——新插件步的「含 ≥1 个 fenix link」判定 MUST NOT 直接复用该分拣结果，口径为「link 目标（resolve 后，相对形态按 profile 目录解析）位于任一 `dsh-plugins-<tag>` 版本根之下」，与 `rebind_desktop_profile` 的 matched 口径（self_update_apply.py:1931-1934）同源（可对旧根、新根各分拣一次取并集）。
+
+**中断恢复的两道门**（现编排下「幂等补注册」场景不可达，须扩约定）：
+
+1. **整边 skip 门**（self_update_apply.py:1667-1670）：全部 profile 已不落后时 `update_plugins` 在下载/就位前整边返回 skipped——恰为恢复形态。skip 判定扩展为「无滞后 **且** 无 profile 缺新插件（差集基线根在盘）」方可整边跳过；扩门放行时若 `expected_new_root` 已在盘（上轮 sha256 已验）则跳过下载/就位直接复用盘上新根注册，不触发同版重装的删后重建 churn（code-review 111c76f5474f 防护动机不变）。
+2. **差集基线回落**：`old_version_roots` 按各 profile 当前 plugin_root 解析（self_update_apply.py:1617-1625），已重绑 profile 的「旧根」即新根本身、按 D1 差集恒为空。差集基线 MUST 为「该 profile 当前指向的版本根；该根 == 新根时回落取盘上版本号小于新根的最新版本根」（恢复形态旧根必在盘——新插件步排在清理之前）；盘上无更旧根 → 按「旧根缺失」口径跳过注明。
+3. **装载面分流**：`dsh plugin add` 只自动维护依赖与 `dsh.profile.bundles` 数组（dsh 手册 install-dsh-plugins.md §2）；plain 型插件（插件 package.json 未声明 `dsh.bundle`）靠 `cordis.patch.yml` 顶层 `- insert:` 条目装载（手册 §5），add 不会写——新增 plain 型插件注册时 MUST 在 add 后确保该条目在场（`- insert:` 容器键形态、按 id 幂等去重；裸 `- id:/name:` 无容器键会被宿主静默跳过）。本版新增的 pinned-tabs 为 bundle 型，add 即装载完整。
+
 ### D4 失败隔离：新插件 add 失败记录不抛
 
 重注册失败会 `raise ApplyError("plugins", ...)`（既有语义：旧根可能已部分解绑，必须整体失败让人看到）。新插件是附加项，语义不同：add 失败（`incompatible-version` / `already-installed` / exports 缺件）只进 `new_plugins.failed`，更新整体仍 `success`。已 add 成功但 exports 验证缺件的，同样记 failed（profile 已含该插件，由用户决定保留或移除，结果里说清楚）。
 
-### D5 desktop：在 `rebind_desktop_profile` 内补 entries
+### D5 desktop：在 `rebind_desktop_profile` 内按装配三件套补新插件
 
-desktop 的插件集合不是 `package.json` 依赖而是 `cordis.patch.yml` entries（link 指向版本根本身，entries 逐插件 id/name）。沿同一差集口径，在重建链接前把缺失的新插件条目追加进 entries（按 id 去重），pnpm 重建路径与失败软化（不阻断、下次重试）保持不变。
+desktop 的装配面与 CLI profile 同构（dsh 手册 install-dsh-plugins.md §2/§4 分流：`dependencies` link: + `package.json` 的 `dsh.profile.bundles` 数组 + `cordis.patch.yml` loader 条目），`dsh plugin` CLI 对 desktop 硬性拒绝，由 `rebind_desktop_profile` 做编排内等价：按同一差集口径判定缺失的新插件后——bundle 型（新根内该插件 package.json 声明 `dsh.bundle`）追加 `dependencies` link 条目与 `dsh.profile.bundles` 数组条目（按名去重）；plain 型追加 `dependencies` 与 `cordis.patch.yml` 顶层 `- insert:` 条目（容器键形态；bundle 型禁入 insert——桌面版重复 insert 有双重装载风险，手册 §4 分流第 2 步）；新插件条目一并纳入既有 pnpm 重建清单（junction 生成），失败软化（不阻断、下次重试）保持不变。desktop 依赖面既有写法即 `rebind_desktop_profile` 对 `dependencies` 的原子改写（self_update_apply.py:1974、1999-2004），本条沿用不新增第二种写法。
 
 ### D6 配置键 `update.plugins.auto_register_new`（缺省 true）
 

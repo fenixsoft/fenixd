@@ -5,7 +5,7 @@ dsh-plugins v0.1.12 首次携带 `fenix-dsh-pinned-tabs`。用户在另一台机
 ## What Changes
 
 - **插件更新编排新增「新发布插件自动注册」步**（`core/self_update_apply.py::update_plugins`，位于既有逐 profile 重注册之后、旧根清理之前）：对每个**已含 ≥1 个 fenix `link:`** 的非 desktop profile，把「新版本根有、该 profile 旧版本根没有」的插件逐个**串行** `dsh plugin --profile <P> add link:<新根>/<插件目录>`，并复用 `verify_plugin_exports` 验证。
-- **desktop profile 同步补新插件**：`rebind_desktop_profile` 在重建版本根链接时，把新发布插件条目补进 desktop 的 `cordis.patch.yml` entries（与 §4 注册进 profile workspace 的 entries 形态同款），不新增第二种写法。
+- **desktop profile 同步补新插件**：`rebind_desktop_profile` 在重建版本根链接时按装配三件套补新插件——bundle 型追加 `dependencies` link 与 `dsh.profile.bundles` 数组条目，plain 型追加 `cordis.patch.yml` 顶层 `- insert:` 条目（与 dsh 手册 §4 desktop 分流同口径），不新增第二种写法。
 - **判定口径「相对旧根为新」**：只注册旧版本根里不存在的插件；旧根里有但用户从未注册的插件保持不装（尊重既有取舍，不借更新扩权）。
 - **失败隔离**：单个插件 add 失败（`incompatible-version` / `already-installed` / exports 缺件等）只记录进结果，不阻断更新、不触发回滚、不影响同 profile 其余插件。
 - **结果可观测**：`status.json` 的 `apply.plugins` 段新增 `new_plugins: {registered: [{profile, plugin, target}], failed: [{profile, plugin, error}]}`；`detail` 文案列出已注册的新插件，并提示「需重启 dsh web / 完全退出桌面版（含托盘）后加载」。
@@ -27,7 +27,7 @@ dsh-plugins v0.1.12 首次携带 `fenix-dsh-pinned-tabs`。用户在另一台机
 
 ## Impact
 
-- `core/self_update_apply.py`：`update_plugins`（新增步 + 结果段）、`rebind_desktop_profile`（补 entries）、新增 `_plugins_in_root` / `_profile_missing_new_plugins` 辅助。
+- `core/self_update_apply.py`：`update_plugins`（新增步 + 结果段）、`rebind_desktop_profile`（补 bundles/insert 条目）、新增 `_plugins_in_root` / `_profile_missing_new_plugins` 辅助。
 - `core/self_update.py`：`UpdateConfig` 数据类与 `load_update_config` 新增 `plugins.auto_register_new`（缺省 true，非布尔回退缺省，与既有键同口径）。
 - `tests/test_self_update_apply.py`、`tests/test_self_update.py`：新增用例（见 specs 场景）。
 - `core/dashboard` 更新卡：零改动（透出 detail 文案）；`bin/fenix_update.py`：零改动。

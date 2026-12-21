@@ -4,7 +4,7 @@
 
 ### Requirement: dsh-plugins 更新应用
 
-一键更新 SHALL 同时更新 dsh-plugins：下载目标版本插件制品 zip 并 sha256 校验 → 解压为新版本目录 → 对本机各 CLI 可管理 dsh profile 中 link: 指向旧插件目录的 fenix 插件逐一重新注册指向新目录（保留 loopback-trust 等非 fenix 插件不动）→ 逐插件验证其 `exports` 指向文件存在 → **新发布插件自动注册**：对每个已含 ≥1 个 fenix link: 的非 desktop profile，把「新版本根有、该 profile 旧版本根没有」的插件逐个**串行**注册进该 profile（`dsh plugin --profile <P> add link:<新根>/<插件目录>`）并验证 exports。desktop profile 由编排内自动重建到新版本根的链接（v0.2.25 起；失败不阻断更新、下次更新重试），并按同一口径把新发布插件条目补进其 `cordis.patch.yml` entries（已存在则跳过）。
+一键更新 SHALL 同时更新 dsh-plugins：下载目标版本插件制品 zip 并 sha256 校验 → 解压为新版本目录 → 对本机各 CLI 可管理 dsh profile 中 link: 指向旧插件目录的 fenix 插件逐一重新注册指向新目录（保留 loopback-trust 等非 fenix 插件不动）→ 逐插件验证其 `exports` 指向文件存在 → **新发布插件自动注册**：对每个已含 ≥1 个 fenix link: 的非 desktop profile，把「新版本根有、该 profile 旧版本根没有」的插件逐个**串行**注册进该 profile（`dsh plugin --profile <P> add link:<新根>/<插件目录>`）并验证 exports——注册 MUST 使插件重启后可装载：bundle 型（插件 package.json 声明 `dsh.bundle`）由 add 自动维护依赖与 `dsh.profile.bundles` 数组；plain 型注册后 MUST 确保 profile `cordis.patch.yml` 顶层 `- insert:` 条目在场（容器键形态，已存在则跳过）。desktop profile 由编排内自动重建到新版本根的链接（v0.2.25 起；失败不阻断更新、下次更新重试），并按同一口径补新插件装配面：bundle 型追加 `dependencies` link 与 `dsh.profile.bundles` 数组条目，plain 型追加 `cordis.patch.yml` 顶层 `- insert:` 条目（各自已存在则跳过；bundle 型禁入 insert）。
 
 新插件判定口径 MUST 为「相对该 profile 旧版本根为新」——旧根里有但用户从未注册的插件 MUST NOT 被注册（不借更新扩权）。单个新插件注册失败（如 `incompatible-version`、`already-installed`、exports 缺件）MUST 只记录进结果，不阻断更新、不触发回滚、不影响同 profile 其余插件的重注册结果。该 profile 的旧版本根缺失（无法判定新旧）MUST 跳过并在结果中注明。结果段 MUST 以 `new_plugins: {registered: [{profile, plugin, target}], failed: [{profile, plugin, error}]}` 透出，`detail` MUST 列出已注册的新插件并提示「需重启 dsh web / 完全退出桌面版（含托盘）后加载」。上轮在重注册后、新插件注册前中断的 profile，下轮 MUST 补注册其缺失的新插件且对已在 profile 中的插件零 remove/add churn。link: 目标位于框架根内的插件（源码/工作树形态安装）MUST NOT 参与独立插件更新——随框架换装一并就位并注明；插件新目录解压目标 MUST NOT 位于框架根内。插件目录更新后框架根目录名无关性不受影响。
 
@@ -55,8 +55,8 @@
 
 #### Scenario: desktop 补新插件条目
 
-- **WHEN** desktop profile 链接到新根且新根含 `fenix-dsh-pinned-tabs`，而 desktop `cordis.patch.yml` entries 无此条目
-- **THEN** entries 追加 `{id: fenix-dsh-pinned-tabs, name: fenix-dsh-pinned-tabs}`（与 §4 注册进 profile workspace 的 entries 形态同款），链接重建走既有 pnpm 路径，重复执行不产生重复条目
+- **WHEN** desktop profile 链接到新根且新根含 bundle 型 `fenix-dsh-pinned-tabs`（其 package.json 声明 `dsh.bundle`），而 desktop `package.json` 依赖与 `dsh.profile.bundles` 数组均无此插件
+- **THEN** `dependencies` 追加 `link:<新根>/fenix-dsh-pinned-tabs`、`dsh.profile.bundles` 数组追加 `fenix-dsh-pinned-tabs`（按名去重），junction 走既有 pnpm 重建路径，重复执行不产生重复条目；plain 型新插件（未声明 `dsh.bundle`）改为追加 `cordis.patch.yml` 顶层 `- insert:` 条目（容器键形态），不进 bundles 数组
 
 ### Requirement: 更新配置面
 
