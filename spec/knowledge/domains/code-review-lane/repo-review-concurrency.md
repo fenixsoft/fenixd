@@ -1,4 +1,4 @@
-<!-- knowledge: capability=repo-review-concurrency rev=3 sources=spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/archive/2026-12-20-evo-code-review-subagent-429-throttle,spec/changes/evo-add-code-review-429-fanout-throttle,spec/changes/fix-review-429-storm-and-run-at-default -->
+<!-- knowledge: capability=repo-review-concurrency rev=3 sources=spec/archive/2026-09-30-add-code-review-concurrency-and-429-resilience,spec/archive/2026-12-20-evo-code-review-subagent-429-throttle,spec/archive/2026-12-21-evo-add-code-review-429-fanout-throttle,spec/changes/fix-review-429-storm-and-run-at-default -->
 
 # 全仓审查并发约束与 429 节流
 
