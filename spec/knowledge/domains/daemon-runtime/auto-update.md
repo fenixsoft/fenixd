@@ -1,10 +1,10 @@
 # 框架与插件自动更新
 
-<!-- knowledge: capability=auto-update rev=3
-     sources=spec/archive/2026-12-16-add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md -->
+<!-- knowledge: capability=auto-update rev=5
+     sources=spec/archive/2026-12-16-add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md,spec/changes/add-update-proxy -->
 <!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
-fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载默认走大陆镜像通道（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
+fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载走大陆镜像/官方直连双通道（缺省源按代理态推导）并可配 HTTP 代理出口（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
 
 ## 规则
 
@@ -14,7 +14,7 @@ fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本�
 - **周期调度挂 daemon 主循环 tick**：daemon 每 tick 调用检查入口，按 `update.interval_hours`（默认 24）与 status.json 上次检查时刻判到期，启动延迟首检避免启动风暴；检查异常自吞记日志，不中断 daemon 主循环。`update.enabled: false` 只停周期检查，dashboard 手动「立即检查」仍可用。
 - **框架级共享状态**：检查结果持久化到 `~/.fenix/update/status.json`（原子写），同一机器多项目 daemon 读到同一份；并发检查以 `check.lock` 互斥（O_EXCL + 陈锁清扫），第二个到达者不重复发起、直接读现态；应用互斥用 `apply.lock`（陈锁兜底 2 小时），并发触发的第二触发者得到 409。
 - **运维页更新卡**：运维页「更新」页签展示框架/插件各自的当前版本、远端版本、最近检查时刻、可更新判定与安装形态标识（artifact/source）。artifact 形态提供「立即检查」「一键更新」；一键更新必须经用户确认（半自动边界：检查自动、应用显式触发）；source 形态显示「git pull 更新」指引文案、不渲染更新按钮。执行期间按阶段刷新进度（下载/校验/换装/重启），终态呈现成功或失败原因；running 编排卡在 apply_stale（状态孤儿豁免判定，见 update-apply-resilience）为真时提示可重触发；desktop profile 存在未挂接版本根时呈现待挂接告警条与「重新挂接」动作。
-- **更新 API 契约**：`GET /api/update/status`（读 status.json，缺文件返回 never-checked 兜底形态，引擎持久载荷无 checked 键）；`POST /api/update/check`（同步单次检查，检查失败是业务结果而非 HTTP 错误——恒 200 + ok/status 字段）；`POST /api/update/apply`（进行中/锁占用返回 409，running 状态孤儿豁免放行；否则 spawn 分离编排返回受理）；`POST /api/update/desktop-rebind`（在飞编排 409 update-locked、absent 404、挂接失败返回 200 + ok:false 业务结果非 HTTP 错误）。CLI `bin/fenix_update.py check|apply|status` 与 dashboard 共用同一引擎，退出码区分成功（0）/无更新（1）/失败（2）；source 形态 apply 直接拒绝（退出码 2）并提示 git pull，零编排副作用。
+- **更新 API 契约**：`GET /api/update/status`（读 status.json，缺文件返回 never-checked 兜底形态，引擎持久载荷无 checked 键）；`POST /api/update/check`（同步单次检查，检查失败是业务结果而非 HTTP 错误——恒 200 + ok/status 字段）；`POST /api/update/apply`（进行中/锁占用返回 409，running 状态孤儿豁免放行；否则 spawn 分离编排返回受理）；`POST /api/update/desktop-rebind`（在飞编排 409 update-locked、absent 404、挂接失败返回 200 + ok:false 业务结果非 HTTP 错误）；`POST /api/update/proxy`（保存/清除 `update.proxy`：非法值 400 + 机器码 `invalid-proxy` 不落盘，空串 = 清除代理）；`POST /api/update/proxy-check`（经代理探测 GitHub 双主机，恒 200 + ok/latency_ms/error 业务结果——探测失败不是 HTTP 错误；格式非法 400 + `invalid-proxy`，不发起探测）；`GET /api/update/mirror`（更新设置读侧，响应含 `enabled` 与 `proxy` 当前值，下载源 Radio 按代理态缺省规则呈现）。CLI `bin/fenix_update.py check|apply|status` 与 dashboard 共用同一引擎，退出码区分成功（0）/无更新（1）/失败（2）；source 形态 apply 直接拒绝（退出码 2）并提示 git pull，零编排副作用。
 - **应用走分离编排进程**：更新应用不在 daemon 或 dashboard 进程内执行——触发方 spawn 平台化分离的短命编排进程（POSIX setsid + double-fork，Windows DETACHED_PROCESS），触发方即时返回受理；编排独立完成下载→校验→停→换→起，每步进度/结果写 status.json 供 UI 轮询（ADR-380）。编排进程的启动目录与 import 面须成对设计（cwd=框架根父目录 + PYTHONPATH 注入框架根），Windows 上编排进程必须进程模型级脱离一切联动杀面（断树中间层 + job breakaway，细则见 update-apply-resilience）。
 - **框架换装三段式**：① 下载目标版本制品与 `.sha256` 强校验（package.sh 产物为 `<包名>.sha256` 双行形态取对应行比对，`<资产名>.sha256` 兜底探测），失败即中止、本地安装零改动；② 解压到框架根同级 staging 目录，按制品完整性清单逐项断言硬读面在位（`VERSION`、`schemas/`、`vendor/floorplan/`、dashboard dist、dsh-bundle dist），缺件即中止；③ 停全部服务化进程（同一框架安装上 N 个项目 daemon unit 逐一经 PAL hosting 链解析 + dashboard unit 一并 stop；未服务化场景跳过停步并在结果注明；停/起清单在 Windows 按 NSSM/sc 服务兜底纳管）→ 等服务真退（Windows sc stop 异步返回，进程未退完即 rename 必败，须轮询 STATE=STOPPED）→ 旧根 rename 为 `.old-<ts>` 保留一代（Windows 带 0s/2s/4s 重试）→ staging 同盘 rename 就位为框架根（路径不变）→ 按 stop 逆序起回全部 unit（ADR-381）。
 - **根路径不变量**：换装保留框架根路径不变——既有项目 `.fenix/` 骨架内指向框架根的链接与 skills 软链全部原地有效，installer 无需重跑；用户级 `~/.fenix/config.yaml` 与项目 `.fenix/` 不在任何更新写路径上，内容零改写。
@@ -45,4 +45,4 @@ fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本�
 
 - 2026-11-25 add-auto-update（spec/archive/2026-12-16-add-auto-update/） — 新建本能力页：版本单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与三个 API、分离编排进程三段式换装、单代回滚与幂等恢复、插件 remove+add 重注册（desktop 降级、框架根内豁免）、`update:` 配置段、审计留痕
 - 2026-11-28 2026-11-28-update-mirror-source-select（spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md） — 折叠 v0.2.2→v0.2.29 实测演进并整体覆盖：镜像=缺省通道三态语义（废除「mirror 可空=官方直连」旧规则）、check 阶段镜像健康探测、desktop profile 自动挂接引擎与路由（废除「desktop 只给手动文档指引」旧规则）、清理保留判定实物核验、Windows 编排死亡通道隔离与状态孤儿豁免、救援 agent 兜底；细则拆 update-download-channel / update-apply-resilience / update-rescue-agent 三子页承载
-- 2026-12-21 add-update-proxy（spec/changes/add-update-proxy/，暂无归档） — `update:` 段扩第四键 update.proxy（代理态 mirror 缺省、代理透传四出口、proxy_check 探测入口、write_update_proxy 同锁写面、设置页代理区与两 API）；配置面规则改四键，代码锚点补 normalize_proxy/_build_opener/proxy_check
+- 2026-12-21 add-update-proxy（spec/changes/add-update-proxy/） — `update:` 段扩第四键 update.proxy（代理态 mirror 缺省、代理透传四出口、proxy_check 探测入口、write_update_proxy 同锁写面、设置页代理区与两 API）；配置面规则改四键、更新 API 契约条目补 proxy 保存/探测/读侧三端点，代码锚点补 normalize_proxy/_build_opener/proxy_check
