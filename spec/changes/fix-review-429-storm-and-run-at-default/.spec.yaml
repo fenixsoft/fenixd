@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-21
+locale: zh
+mode: fast-track
+title: 审查 429 止损改停派续审并错开触发时点缺省
+title_en: Stop-and-resume on review 429 storms and stagger the default run time
