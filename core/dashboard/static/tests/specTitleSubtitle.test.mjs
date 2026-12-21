@@ -138,9 +138,15 @@ test('v1 移动卡片：语义胶囊行（状态 dot 胶囊/等待组 pill/模�
 
 test('v1 移动卡片：整卡点击进详情（specDetailPath 单源），⋮ 菜单/清除按钮 stopPropagation 不被吞', () => {
   const cardStart = listSrc.indexOf('data-testid="spec-mobile-card"');
-  // List.Item 开标签属性序列（data-testid → data-spec → onClick）整体切出
-  const itemBlock = listSrc.slice(listSrc.lastIndexOf('<List.Item', cardStart), cardStart + 400);
+  // List.Item 开标签属性序列整体切出：从 <List.Item 到紧随 onClick 的 style={{
+  // 为止（按锚点切片而非固定字符窗——948ea55e8 加 onKeyDown 键盘进详情后
+  // onClick 距 data-testid 已 500+ 字符，固定 400 窗会把真在的 onClick 切出窗外
+  // 误报；属性序列有多长不应影响判定）
+  const itemBlock = listSrc.slice(listSrc.lastIndexOf('<List.Item', cardStart), listSrc.indexOf('style={{', cardStart));
   assert.ok(itemBlock.includes('onClick={() => history.push(specDetailPath(project, record.name))}'), '整卡点击应经 specDetailPath 单源跳详情');
+  // 键盘可达（Enter/Space）与点击同落 specDetailPath 单源（onClick + onKeyDown 两处）
+  assert.ok(itemBlock.includes("if (e.key === 'Enter' || e.key === ' ')"), '整卡应响应 Enter/Space 键盘进详情');
+  assert.equal(itemBlock.split('specDetailPath(project, record.name)').length - 1, 2, 'onClick 与 onKeyDown 应各走一次 specDetailPath 单源');
   const pillsAt = listSrc.indexOf('className="spec-card-pills"', cardStart);
   const pillsBlock = listSrc.slice(pillsAt, listSrc.indexOf('spec-card-progress', pillsAt));
   assert.ok(pillsBlock.includes('stopPropagation'), '行内交互（⋮ 菜单/清除）应 stopPropagation 不被整卡点击吞并');
