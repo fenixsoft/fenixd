@@ -8,7 +8,7 @@
 
 用户级配置 SHALL 维护 `update:` 段四键：`enabled`（检查开关，默认开）、`interval_hours`（检查间隔，默认 24）、`mirror`（制品下载镜像前缀，三态靠键存在性区分）、`proxy`（更新网络出口 HTTP 代理，缺失/空串 = 不走代理）。配置变更对下一次检查生效；关闭开关后 daemon 不再自动检查，但 dashboard 手动「立即检查」仍可用。
 
-`mirror` 键**缺失**（= 用户未表达选择）时的缺省通道 SHALL 随代理态切换：`proxy` 非空 → 官方直连（`""`），`proxy` 缺失/空 → 缺省镜像（`UPDATE_MIRROR_DEFAULT`）。键存在（含显式 `""`）即为用户显式选择，代理保存/清除 MUST NOT 改写它——代理只改「未表达」时的缺省，不覆写用户选择。
+`mirror` 键**缺失** / 显式 null / 非字符串垃圾值（既有「未表达」口径，与引擎 `isinstance(mirror_raw, str)` 分支一致）时的缺省通道 SHALL 随代理态切换：`proxy` 非空 → 官方直连（`""`），`proxy` 缺失/空 → 缺省镜像（`UPDATE_MIRROR_DEFAULT`）。键存在且取字符串值（含显式 `""`）即为用户显式选择，代理保存/清除 MUST NOT 改写它——代理只改「未表达」时的缺省，不覆写用户选择。
 
 `proxy` 值校验语义 SHALL 单源在引擎 `core.self_update.normalize_proxy`（dashboard 写面只落盘不重复校验）：仅接受 `http://` 或 `https://` 协议 + 可选 `用户:密码@` + 主机 + **必填**端口（可带尾斜杠，归一时剥除）；`socks*://`、无协议、无端口、查询/片段/路径尾巴一律判非法。读侧（`load_update_config`）不拒垃圾值：非字符串或空串按「未配置代理」回退 `""`，以免检查面瘫痪。
 

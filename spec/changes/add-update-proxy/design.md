@@ -39,7 +39,7 @@
 - 备选「在 `run_check` 顶部把 `_http_get` 与 proxy 绑成 partial 塞进 `http_get`」：拒绝——`_probe_mirror_url` 以 `http_get or _probe_http_get` 选 getter，绑定的全量 getter 会顶掉 1 字节探测 getter，重引 abf65cf3d8d9 修掉的整包读入缺陷。
 - 备选「contextvars / 模块级当前代理」：拒绝——隐式状态，测试隔离差。
 
-**D3 代理态 mirror 缺省在读侧推导、不写侧翻转**：`load_update_config` 中 `mirror` 键缺失时的缺省由 `proxy` 决定——proxy 非空 → `""`，否则 `UPDATE_MIRROR_DEFAULT`。`write_update_proxy` 不触碰 `mirror` 键。
+**D3 代理态 mirror 缺省在读侧推导、不写侧翻转**：`load_update_config` 中 `mirror` 键缺失（含显式 null / 非字符串垃圾值，沿既有「未表达」口径）时的缺省由 `proxy` 决定——proxy 非空 → `""`，否则 `UPDATE_MIRROR_DEFAULT`。`write_update_proxy` 不触碰 `mirror` 键。
 - 备选「保存代理时写 `mirror: ""`」：拒绝——会覆写用户显式选择（如故意保留 ghfast 配代理），且每次重存代理都再翻一次；用户要求的是「默认下载源」随代理态切换，而非改写已选值。
 - 读侧推导的可见效果与写侧翻转相同：保存代理后前端重拉 `GET /api/update/mirror`，Radio 即显「官方站点」；用户随后点任何 Radio 即写显式键，代理开关不再影响。
 
