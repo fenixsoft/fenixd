@@ -4916,13 +4916,22 @@ def run_code_review(
                     # ── 覆盖缺口执行层（evo-code-review-writeoff-coverage-
                     # enforcement 1.1/1.2）──────────────────────────────
                     # 守卫锁定（origin 非空且未全覆盖）后统一计算缺口比例；
-                    # 仅 origin 可判且严格超过阈值才降格。origin 为空、manifest
-                    # 缺失/损坏或判定异常 MUST NOT 按比例降格（维持既有
-                    # WARNING/锁定，不新写锚、不发覆盖缺口信号）。
+                    # origin 可判且严格超过阈值才降格，429 风暴止损收场
+                    # （review_429_storm ∧ 计划缺批）例外：按覆盖缺口处理
+                    # 而非成功（fix-review-429-storm-and-run-at-default 2.1），
+                    # 缺口再小也不允许 success 放行——止损收场必有未审批次，
+                    # 阈值豁免会把「行齐而深度空」放行成完整覆盖。
+                    # origin 为空、manifest 缺失/损坏或判定异常 MUST NOT 按
+                    # 比例降格（维持既有 WARNING/锁定，不新写锚、不发覆盖
+                    # 缺口信号）。
                     if origin_files and not _coverage_judge_error:
                         _uncovered = sorted(origin_files - covered)
                         _gap_ratio = len(_uncovered) / len(origin_files)
-                        if _gap_ratio > CODE_REVIEW_COVERAGE_GAP_THRESHOLD:
+                        _storm_gap = bool(
+                            review_429_storm and plan_missing_batches
+                        )
+                        if (_gap_ratio > CODE_REVIEW_COVERAGE_GAP_THRESHOLD
+                                or _storm_gap):
                             coverage_demoted = True
                             coverage_gap = {
                                 "uncovered": len(_uncovered),
@@ -5300,6 +5309,25 @@ def run_code_review(
                 )
             except Exception:  # noqa: BLE001 — 日志失败不影响收尾
                 pass
+
+    # 自审占比留痕（fix-review-429-storm-and-run-at-default 2.1）：止损
+    # 收场（review_429_storm=true）必留一行——主产物行是编排者自审的文件
+    # 行、分片行是子代理审的文件行，两者之比让「行齐而深度空」的止损转
+    # 自审形态可见。其他收场不留（无观测价值的日志不做）。统计失败按 0/0
+    # 留痕，不影响收尾终态。
+    if review_429_storm:
+        try:
+            _self_rows, _shard_rows = _review_out_rows_by_source(
+                runner.project_root, run_id)
+        except Exception:  # noqa: BLE001 — 留痕失败不改变收尾
+            _self_rows, _shard_rows = 0, 0
+        _log = getattr(runner, "logger", None)
+        if _log is not None:
+            _log.info(
+                "code-review",
+                f"429 风暴止损收场（run {run_id}）: "
+                f"self_reviewed_rows={_self_rows} shard_rows={_shard_rows}",
+            )
 
     # 收尾富指标行（evo-add-run-metrics-lane-baseline 1.3）：含 agent_type/
     # cost_usd，离群初筛按车道分组与成本维度自此可见（全仓扫描的大 turns/
@@ -5765,6 +5793,42 @@ def _read_code_review_out(runner, project_root, run_id: str) -> list:
             if base.get("file"):
                 out.append(base)
     return out
+
+
+def _review_out_rows_by_source(project_root, run_id: str) -> "tuple[int, int]":
+    """按来源统计审查产物行数，返回 ``(主产物行数, 分片行数)``。
+
+    429 风暴止损收场的「自审占比」留痕输入
+    （fix-review-429-storm-and-run-at-default 2.1）：主产物行是编排者自审
+    的文件行，分片行是子代理审的文件行，两者之比暴露「止损转自审」形态
+    的深度空心。来源集合与 ``read_review_out_rows`` 同一发现口径（分片经
+    ``shard_paths`` 唯一入口 + 主产物 ``out-<run_id>.jsonl``）；行有效性
+    取宽松口径（非空且可解析为 dict 即计，不要求 ``file``/``findings``
+    字段——留痕是观测面不是消费面，宁可见行不可少计）。文件缺失计 0，
+    读取异常按 0 留痕（fail-open，统计失败不影响收尾）。
+    """
+    from core.code_review import out_path as _cr_out_path
+    from core.code_review import shard_paths as _cr_shard_paths
+
+    def _count(path) -> int:
+        try:
+            n = 0
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not line.strip():
+                        continue
+                    try:
+                        if isinstance(json.loads(line), dict):
+                            n += 1
+                    except Exception:  # noqa: BLE001 — 坏行不计入
+                        continue
+            return n
+        except OSError:
+            return 0
+
+    shard_rows = sum(_count(p) for p in _cr_shard_paths(project_root, run_id))
+    main_rows = _count(_cr_out_path(project_root, run_id))
+    return main_rows, shard_rows
 
 
 def agent_process_cpu_seconds(proc) -> float | None:
