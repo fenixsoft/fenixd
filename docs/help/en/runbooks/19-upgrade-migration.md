@@ -1,6 +1,6 @@
 # Upgrade and migration
 
-> Last updated: 2026-12-16 ｜ Applies to: ≥ v0.2.31
+> Last updated: 2026-12-21 ｜ Applies to: ≥ v0.2.31
 
 This page gives the operating sequence for each of the following: upgrading the fenixd version, migrating configuration and data, handling breaking changes, and rolling back. For the initial installation see `docs/install.md` in the repository (the deployment manual); for symptom-level troubleshooting of a failed update see [Auto-update troubleshooting](13-self-update.md) (this page focuses on the sequence of actions, that one on failure causes).
 
@@ -34,7 +34,9 @@ After you click, the framework runs the following orchestration (progress lands 
 5. Move staging into place in situ (**the framework root path does not change**, so the existing projects' `.fenix/` skeletons and skills symlinks all remain valid).
 6. Start every service again in reverse order.
 
-dsh-plugins is updated in step as well. The new version is unpacked next to the old plugin directory, and the fenix plugins pointing at the old directory in each CLI-manageable profile are re-registered automatically (non-fenix plugins are not touched).
+dsh-plugins is updated in step as well. The new version is unpacked next to the old plugin directory, and the fenix plugins pointing at the old directory in each CLI-manageable profile are re-registered automatically (non-fenix plugins are not touched); auto-registration of new-release plugins then follows: every plugin that exists in the new version root but not in that profile's old version root is registered, one by one, into each profile that already uses fenix plugins. The judgment is made only against the profile's own old version root; plugins that were already in the old root but that you never registered stay uninstalled. A single registration failure (most commonly a conflict with the installed dsh version gate) is only recorded in the result and does not block the update. The desktop profile's assembly entries for the new plugins are filled in by the relink flow (see the desktop section below).
+
+The registration result lands in the `apply.plugins.new_plugins` section of `status.json` (`registered` lists the registered plugins and their target directories, `failed` lists the failure reasons), and the update completion summary also lists the registered plugins. New plugins load **after a restart**: restart the dsh web process, and quit the desktop edition completely (tray included) before starting it again. If you do not want auto-registration, set `update.plugins.auto_register_new: false` in the configuration (see the [configuration reference](../reference/09-config.md#update-auto-update)).
 
 ### CLI usage (deployments without a Dashboard)
 
@@ -62,7 +64,7 @@ The principle for data during an upgrade (swap) is **"keep it in place, zero mig
 | Project runtime | Each project's `<root>/.fenix/` | **Zero rewriting** (the framework root path does not change, so skeletons and symlinks stay valid) |
 | User-level configuration | `~/.fenix/config.yaml` | **Zero rewriting** (including the Provider apikey and the update section) |
 | Update state and audit | `~/.fenix/update/` | Accumulates across versions (`~/.fenix/` does not migrate when the framework directory is swapped) |
-| dsh plugins | New version next to the old plugin directory + profile link re-registration | Non-fenix plugins are not touched |
+| dsh plugins | New version next to the old plugin directory + profile link re-registration + new-release plugin auto-registration | Non-fenix plugins are not touched |
 | Rollback copy | `<parent-of-framework-root>/fenixd.old-<timestamp>` | Only one generation is kept |
 
 **Cross-version semantic changes do not migrate configuration automatically**: keys in `.fenix/config.yaml` that were deprecated or renamed are handled according to each version's configuration loading behavior (unknown keys are ignored or flagged by validation, depending on the behavior within that version); on the first startup after an upgrade, read the configuration warning lines in the daemon log and correct things per the [configuration reference](../reference/09-config.md). The specific breaking-change items ship with each version's release notes; this page does not maintain a per-version list.
@@ -79,7 +81,7 @@ dsh plugin --profile <P> allow-version <pkg>@<version> --dsh-version <installed-
 
 ### desktop profile (dsh desktop edition)
 
-The desktop edition's `desktop` profile is managed exclusively by the Electron app, `dsh plugin` refuses it outright, and auto-update **does not rewrite** that profile. The update page gives instructions and offers a **one-click relink button** (rewrite the link to the new version root + `pnpm install` rebuild + exports check; non-fenix plugins are not touched; the old version root is kept). After clicking relink, **quit the desktop edition completely (tray included) and start it again** to load it.
+The desktop edition's `desktop` profile is managed exclusively by the Electron app, and `dsh plugin` refuses it outright. The update orchestration completes the desktop relink automatically: it rewrites the links pointing at the old plugin directory to the new version root, fills in the dependency and loading entries for newly released plugins under the same judgment, runs `pnpm install` to rebuild the links, and verifies each plugin's exports. A relink failure does not block the update; the result notes that the next update retries automatically, and the update page also keeps a **one-click relink button** for a manual retry (non-fenix plugins are not touched; the old version root is handled by the retention rules). After a relink or an entry fill-in, **quit the desktop edition completely (tray included) and start it again** to load it.
 
 ### Framework version and project state compatibility
 
@@ -112,5 +114,5 @@ If you need to upgrade again after rolling back, fix the problem that caused the
 - §12 "Updates and version evolution" of the deployment manual `docs/install.md` is the original description of the upgrade mechanism (how it works and the configuration keys)
 - [Auto-update troubleshooting](13-self-update.md) — reading the status.json fields, common failure causes (rate limit / private repository credentials / Windows file locks / in-flight run refusal), manual recovery from a half-applied update state after an interrupted update, the rescue agent
 - [Troubleshooting](12-faq.md) — runtime problems related to upgrading (the gap during a daemon restart, the restart drain window)
-- [Configuration reference · update](../reference/09-config.md#update-auto-update) — the `update.enabled / interval_hours / mirror` configuration keys
+- [Configuration reference · update](../reference/09-config.md#update-auto-update) — the `update.enabled / interval_hours / mirror / plugins.auto_register_new` configuration keys
 - [Security and privacy](../guides/17-safety-privacy.md) — the data boundary of the update check (anonymous query, credentials used read-only)

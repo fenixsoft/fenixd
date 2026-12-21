@@ -200,6 +200,16 @@ update:
 失败，错误文案提示可检查 `update.proxy`。处置：确认本地代理在跑、端口正确
 后在「代理」区重新点「检查」，或点「清除」回退直连/镜像通道。
 
+### 更新后新插件未加载
+
+一键更新完成后，本版新发布的插件会被自动注册进每个已启用 fenix 插件的 profile；插件要**重启后才加载**：dsh web 重启进程，桌面版完全退出（含托盘）再启动。重启后仍不见时按序排查：
+
+1. 看 `~/.fenix/update/status.json` 的 `apply.plugins.new_plugins` 段：`registered` 列出已注册的插件与目标目录；`failed` 列出注册失败的插件与原因（如与本机 dsh 版本门冲突，按[升级与迁移](19-upgrade-migration.md)的版本门条目处置后重试更新）；该 profile 的旧版本根缺失时不会被注册，原因注明在更新详情（`apply.plugins.detail`）里。
+2. 确认已重启 dsh web，或完全退出桌面版（含托盘）后启动。
+3. 仍不见时用 `dsh plugin --profile <P> list` 确认插件是否在 profile 中：在而不显示属宿主装载面问题；不在则按 `failed` 里的原因处理后重新触发一次一键更新。
+
+关闭自动注册（已装插件的更新重注册不受影响）：`update.plugins.auto_register_new: false`。
+
 ## 更新中断的人工恢复
 
 编排每步落盘，重启后编排进程会**幂等恢复**（接管可用 staging、回滚根缺失态）。仅当
@@ -238,5 +248,5 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 
 - [升级与迁移](19-upgrade-migration.md) — 工作方式、CLI、版本门、desktop 半步、回滚与数据迁移原则（完整部署手册见仓库 `docs/install.md`）
 - [帮助目录](../README.md) — 帮助中心总索引
-- [配置参考 update 段](../reference/09-config.md#update自动更新) — 四键配置（含代理）
+- [配置参考 update 段](../reference/09-config.md#update自动更新) — 检查开关、检查间隔、镜像、代理、新插件自动注册的配置键
 - [日志体系](../reference/11-logs.md) — daemon 日志与结构化事件（编排异常的服务端留痕）

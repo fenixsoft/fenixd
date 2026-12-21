@@ -144,6 +144,11 @@ class UpdateConfig:
     interval_hours: float = UPDATE_INTERVAL_HOURS_DEFAULT
     mirror: str = ""
     proxy: str = ""
+    # 新发布插件自动注册开关（add-auto-register-new-plugins D6）：
+    # ``update.plugins.auto_register_new``，缺省开——用户裁决「一键更新必须
+    # 自动注册新插件，不能让用户手动执行命令」；关是「我的 profile 我自己做主」
+    # 的逃生门（显式 false 时重注册行为不变、只停新插件注册步）。
+    plugins_auto_register_new: bool = True
 
 
 def _load_user_config_lenient() -> dict:
@@ -216,11 +221,18 @@ def load_update_config(config: Optional[dict] = None) -> UpdateConfig:
         # 超界（含 1e20 这类有限巨值）回退缺省，防 timedelta(hours=...) 溢出
         # 令周期检查静默停摆（code-review 083891c59a8b）
         interval_hours = UPDATE_INTERVAL_HOURS_DEFAULT
+    # plugins 子段（首个子段）：缺失或非 dict 一律回退缺省，不报错（与
+    # update 段同口径——配置读取任何异常都不阻断更新检查）
+    plugins_seg = seg.get("plugins")
+    if not isinstance(plugins_seg, dict):
+        plugins_seg = {}
     return UpdateConfig(
         enabled=_coerce_bool(seg.get("enabled"), UPDATE_ENABLED_DEFAULT),
         interval_hours=interval_hours,
         mirror=mirror,
         proxy=proxy,
+        plugins_auto_register_new=_coerce_bool(
+            plugins_seg.get("auto_register_new"), True),
     )
 
 

@@ -134,6 +134,16 @@ Proxy and mirror can be configured at the same time: the proxy is a transport-la
 
 **What a broken proxy looks like and how to handle it**: when the proxy is down, the periodic check records a network error in `last_error` (shaped like "query fenixsoft/fenixd releases/latest failed (network exception): …", with a readable reason) and retries with exponential backoff; the installed framework is unaffected. A one-click update fails at the download stage, with an error message suggesting checking `update.proxy`. Disposition: confirm the local proxy is running and the port is right, click "Check" again in the "Proxy" section, or click "Clear" to fall back to the direct/mirror channel.
 
+### New plugins not loading after an update
+
+When a one-click update finishes, plugins newly released in that version are registered automatically into every profile that already uses fenix plugins; plugins load **only after a restart**: restart the dsh web process, and quit the desktop edition completely (tray included) before starting it again. If a plugin still does not show up, check in this order:
+
+1. Look at the `apply.plugins.new_plugins` section of `~/.fenix/update/status.json`: `registered` lists the registered plugins and their target directories; `failed` lists the plugins that failed to register and the reasons (for example a conflict with the installed dsh version gate; handle it per the version-gate entry in [Upgrade and migration](19-upgrade-migration.md) and retry the update). A profile whose old version root is missing is not registered at all, and the reason is noted in the update details (`apply.plugins.detail`).
+2. Confirm that dsh web has been restarted, or that the desktop edition has been quit completely (tray included) and started again.
+3. If it still does not show up, run `dsh plugin --profile <P> list` to check whether the plugin is in the profile: present but invisible is a host loading-side problem; absent means handle the reason recorded in `failed` and trigger a one-click update again.
+
+To turn auto-registration off (re-registration of already-installed plugins is unaffected): `update.plugins.auto_register_new: false`.
+
 ## Manual recovery from an interrupted update
 
 The orchestration writes every step to disk, and after a restart the orchestration process performs an **idempotent recovery** (taking over a usable staging, or rolling back when the root is missing). Only when the idempotent recovery itself fails (the error contains "manual recovery required") do you handle it by hand as below. First look at the scene:
@@ -167,5 +177,5 @@ Mechanical orchestration has failure surfaces it cannot close out on its own (th
 
 - [Upgrade and migration](19-upgrade-migration.md) — how it works, the CLI, the version gate, the desktop half-step, rollback, and data migration principles (for the full deployment manual see `docs/install.md` in the repository)
 - [Help index](../README.md) — the help center's master index
-- [Configuration reference, update section](../reference/09-config.md#update-auto-update) — the four configuration keys (proxy included)
+- [Configuration reference, update section](../reference/09-config.md#update-auto-update) — the configuration keys for the check switch, check interval, mirror, proxy, and new-plugin auto-registration
 - [Logging](../reference/11-logs.md) — daemon logs and structured events (the server-side trace of orchestration anomalies)
