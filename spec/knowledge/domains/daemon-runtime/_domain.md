@@ -23,8 +23,8 @@
 | [state-watch-event-bus](state-watch-event-bus.md) | STATE.md 变更监视与事件派发总线（固定 2 秒间隔轮询 + checksum，无 inotify） | 2026-11-11 13:59 |
 | [structured-log-rotation](structured-log-rotation.md) | JSON 结构化日志与跨进程安全轮转 | 2026-09-27 17:23 |
 | [framework-install](framework-install.md) | 框架安装（依赖检查与软链装配） | 2026-09-27 17:23 |
-| [auto-update](auto-update.md) | 框架与 dsh-plugins 自动更新闭环（VERSION 单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与 API 含 desktop-rebind、分离编排三段式换装（Windows 停步等待与承载兜底）、单代回滚与幂等恢复、插件 remove+add 重注册与 desktop profile 自动挂接（清理实物核验）、`update:` 配置段（mirror 三态）、编排失败面救援兜底、审计留痕） | 2026-12-03 09:23 |
-| [update-download-channel](update-download-channel.md) | 更新下载通道与镜像配置（镜像=缺省通道键存在性三态、写面空串键形态、config.yaml 写面 _CONFIG_WRITE_LOCK 同锁纪律、download_channel_urls 双通道候选单源、墙钟 deadline/干净截断两防线、check 阶段镜像健康探测告警语义） | 2026-12-03 09:23 |
+| [auto-update](auto-update.md) | 框架与 dsh-plugins 自动更新闭环（VERSION 单源与形态判定、releases/latest 双腿查询、daemon 周期检查与框架级共享状态、运维页更新卡与 API 含 desktop-rebind、分离编排三段式换装（Windows 停步等待与承载兜底）、单代回滚与幂等恢复、插件 remove+add 重注册与 desktop profile 自动挂接（清理实物核验）、`update:` 配置段（mirror 三态 + update.proxy 代理）、编排失败面救援兜底、审计留痕） | 2026-12-21 16:51 |
+| [update-download-channel](update-download-channel.md) | 更新下载通道与镜像/代理配置（镜像=缺省通道键存在性三态、代理通道=_build_opener 单源四出口透传与 proxy_check 探测、写面空串键形态、config.yaml 写面 _CONFIG_WRITE_LOCK 同锁纪律、download_channel_urls 双通道候选单源、墙钟 deadline/干净截断两防线、check 阶段镜像健康探测告警语义） | 2026-12-21 16:51 |
 | [update-apply-resilience](update-apply-resilience.md) | 更新编排进程韧性（Windows 三重死亡通道进程模型级隔离：NSSM 树杀断树中间层/job breakaway/服务管理器配置不可依赖、瞬时触发方 Job 句柄移交、cwd 与 import 面成对纪律、sc stop 异步窗等待与 rename 重试、NSSM/sc 承载兜底纳管、running 状态孤儿豁免 apply_running_orphaned/apply_stale） | 2026-12-03 09:23 |
 | [update-rescue-agent](update-rescue-agent.md) | 更新救援兜底（机械编排死亡面的体系外收口：触发面成对=编排 failed 收口点+dashboard 常驻扫描、熬过触发方退出的 dsh headless 派生形态、防风暴三闸与 FENIX_RESCUE_DISABLE 总开关、任务书=实测修复手册固化、频控/业务状态分文件与异常吞噬） | 2026-12-03 09:23 |
 | [cli-process-report](cli-process-report.md) | SPEC 进度 CLI 报告（/fenix-process 数据源；SPEC 缺失按活跃 STATE 查找退出码 1） | 2026-12-16 17:34 |
