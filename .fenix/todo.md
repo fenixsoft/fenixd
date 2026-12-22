@@ -1955,6 +1955,7 @@
 
 ### 浪费
 - **停滞第33窗骤降至4.5分钟创序列新低，六run全成功零失败**
+  - 自进化：问题不成立 / 建议合理 / — 不需要
   - 影响：窗口内 6 个 run 累计 API 停滞（单轮 API 往返等待超 60 秒的记账段）272.4 秒约 4.5 分钟纯墙钟等待，为三十三窗序列（…51.3→30.3→27.4→56.0→4.5）的骤降并创序列最低位（此前最低 12-08 窗 14.9 分钟）；零失败零金额损失，6 run 全部成功收尾。
   - 证据：数据摘要第 6 节三行 api-stall 相加 65.7+79.3+127.4=272.4 秒；抽三 run 档案终态 run_metrics（run 结束时写入档案的结构化计量行）逐项吻合：admin-fenixd-1797942357（Administrator 处置 run）stalls=1/65.7s、code-review-1797870887（夜间审查顺延收尾）stalls=1/79.3s、evo-1797876619（自进化复核 run）stalls=1/127.4s；全窗最长单轮 127.4 秒远低于 300 秒升级线，api_round_stall_escalated（单轮停滞超 300 秒的人工升级信号）窗内零出现与之吻合；三车道日累计全部低于 30 分钟预算线、零车道预算告警。
   - 调查评估：在处置、审查顺延收尾与自进化复核三车道零星暴露，量级为历史新低。已核实事实：合计按聚合行相加并抽三档案终态行逐项吻合；窗内 12-22T01:04 与 03:10 两次计划内重启排水均 0 秒空排水（日志 Drain 行 remaining runs: []、无 SIGTERM），「重启杀在飞」家族继续未复发；三 run 终态行与事件侧口径一致，无换道计量分段干扰。根因沿用多假说并存口径（网关排队/长上下文/本地网络/provider 限流，2026-11-02-evo-add-api-stall-disposition-closeout 归档留痕），本窗无新增归因证据，不预设。出口试验按 2026-11-14 修正口径（停滞合计连续回升两窗才动）：上窗 56.0 回落、本窗 4.5 再落，条件不成立。与存量关系：检测、记账与车道日预算三层（evo-add-lane-stall-daily-budget-accounting，已归档入库）按设计工作。结论：有利走势留痕，零代码动作。
@@ -1965,36 +1966,42 @@
 
 ### 可改进
 - **code-review顺延收尾纯文本53.8%再命中，收敛试验承接仍缺**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：夜间审查窗口档顺延收尾 run code-review-1797870887（scheduled 周期审查窗 12-21 00:04 起跑后跨窗顺延，本段覆盖 15 文件、22.6 分钟 379 轮）纯文本轮 204/379 占 53.8%，命中初筛双条件线（轮数>100 且占比>50%）——code-review 车道自 12-22 窗零命中归零后重新记首窗，每窗千轮级无工具调用轮的 token 空耗敞口延续。
   - 证据：档案终态 run_metrics 逐字段核对：turns=379/text_turns=204/duration_s=1354.4/model=glm-5.3-flash；manifest-code-review-1797870887.json（审查清单）实测 review_kind=scheduled、scope=window、window_start=2026-12-21T00:04:53+08:00、redispatch_of=None（续审挂接为空即窗口档本体非续审）；该 run 深扫 stall=1/max=79.3s、中途 stderr=0（另 1 条已知 CLI 启动噪声）；同窗其余 run 纯文本占比均低位（evo-1797876619 18/89=20.2%、自省 run 零命中）。
   - 调查评估：在 code-review 车道 12-21 夜审窗口的顺延收尾段暴露。已核实事实：占比、model、档位与窗口归属按档案+manifest 双源核对一致；15 文件窗口档跑 379 轮偏高（4 个子代理分片、Bash 104 次、Read 65 次），纯文本集中在批派发叙述与收尾叙述。止损判据（planner-plan-output-discipline 能力页：连续 3 轮观察窗占比无压降才转模型版本对照）不成立：12-21 窗续审 50.6% 首窗、12-22 窗 47.8% 未过线使计数归零、本窗 53.8% 重新记首窗，连窗计数=1。根因未定、多假说并存（模型输出行为波动/窗口档收尾段批派发叙述形态差异），不预设。与存量关系：输出纪律节在 agents/code-review.md 在位（12-02 窗已排除提示词未装载假说）；收敛试验/模型对照通道的承接条目已被保留清理蒸发后无重新登记（12-21 窗结论，本窗复核无变化）。结论：首窗留痕，零代码动作；承接缺失使下窗若构成连窗仍无落地路径。
   - 建议：按现行规则留痕观察；下窗 code-review 若再命中构成连窗，届时按 model 字段做模型对照与提示词收敛试验；随接受批次重建收敛试验承接条目（原种子已蒸发）。
 
 - **告警尾账56条微降出口缺口原样，窗内新建6条全部当日闭环**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：告警台账（admin_alerts.json，daemon 运行期人工与自动信号的统一台账）未处理实测 56 条（上窗 61，净降 5），超龄升级提醒 7 条：幻影自查 2 条满 8 天、散件 WIP（主树未提交改动滞留）1 条近 7 天、token_budget（按 spec 累计 token 触发的预算档位告警）2 条满 4.5 天、另 2 条未逐条展开。正面面：本窗窗内新建 6 条告警（stale_code 3 条+散件处置链 3 条）全部当日收口，窗内生产面首次零尾账；越线告警消费出口（随 run 归档自动过期或按日聚合）仍无承接。
   - 证据：python 实测 pending 56 条构成：maintree_untracked_stray_first_sight（主树未跟踪散件首现 info 留痕）18、manual-intervention（人工介入告警）8、run_stall_budget_warning（单 run 停滞累计越线 warning）8、maintree_stray_wip_stale 7、token_budget 4、self_review_phantom_failure 3、inconclusive_loop 2、blocked_stuck/lane_stall_daily_budget/maintree_untracked_stray_stale/code_review_coverage_gap/code_fix_batch_discarded/review_429_storm 各 1；窗内新建 6 条（2026-12-22T00:59/03:05/13:02 stale_code 三条、12:25-12:33 散件处置链三条）实测 handled 全部=True，散件链对应处置 run admin-fenixd-1797942357 result=resolved（定性 agents/implementer.md 散件为 dsh web 会话改名工作流主树直改）。
   - 调查评估：在告警生命周期消费面暴露，重述 2026-12-22#可改进#1（部分好转：61→56，且窗内生产面首次零尾账）。已核实事实：56 条按 signal_type 逐类计数、窗内新建 6 条 handled 状态与处置 run 终态逐一度核。根因同前：多数存量条目底层问题已解或已翻页（untracked 首现 info 无终局出口、越线告警纯留痕无消费面、token_budget 无终态联动），联动闭合机制种子随保留清理蒸发后无重新登记；净降 5 条证明人工清账间歇发生但慢于老化。与存量关系：越线族 8 条与承接 spec evo-add-run-stall-budget-warning（越线告警本体交付件）tasks 全勾滞留活跃区的关系历窗已核、本窗无变化；窗内散件处置链 3 条全闭环是 admin 处置联动收口（admin-ops 域处置收尾 run 组联动）按设计工作的正面实证。结论：问题集中在存量而非新增面，一次人工批量清账加出口落地即可出清。
   - 建议：①人工按类别批量清账存量（越线 8 条注记指向对应 run、untracked info 注记目录已复位、manual-intervention 注记指向对应归档件）；②随接受批次重新登记「越线告警随 run 归档自动收口」「token_budget 与 spec 终态联动收口」「untracked info 终局出口」三个出口条目。
 
 - **幻影成功分类缺口未修，3条自查告警挂满8天**
+  - 自进化：问题不成立 / 建议不合理 / — 不需要
   - 影响：死于 API 错误的 run 被收尾链按 result 行存在记成 success 的分类缺口（幻影成功，污染失败统计）本窗零新例（6 run 全部正常终态、失败统计 0 与档案吻合）；但 3 条自省升级告警（self_review_phantom_failure，自省分类疑幻影失败信号）持续无人消费：两条 12-14 创建的已挂满 8 天（摘要「已登记 8 天」两条即此），1 条 12-19 创建的挂约 3.3 天。修复缺位下每次 429 收尾期复发都会再污染成功统计并新增老化告警。
   - 证据：告警台账实测该族 pending 恰 3 条：b489ffb7c39a 与 816e8e8ef6e4（均 2026-12-14T16:00Z 创建，分别指向 impl-add-iv-workstation-flavors-1797242412-a1 与 planner-judge-add-iv-workstation-flavors-1797243250-a1 两个 429 死亡 run）handled=False；485850584f（12-19T16:01Z，指向 planner-judge-add-dashboard-shell-first-loading-1797609757-a1）；窗内 6 run 全 success、零 429 死亡；git log 实测窗内 core/agent_runner/runner.py 唯一触及提交为改名 ac0f9dcfd（字符串替换不动逻辑）。
   - 调查评估：重述 2026-12-22#可改进#2（持续：告警龄期从 7 天到 8 天，本窗零复发属 provider 平静非防线生效）。已核实事实：三条告警台账状态与龄期、窗内零 429、收尾分类相关代码零改动（改名提交不触及逻辑）逐一度核。根因同既往十余窗结论：收尾分类以 result 行存在为主判据、不交叉核验 exit_code 与尾部 assistant 为 <synthetic>（CLI 断流合成占位消息）标记；自查信号按设计止于人工核对（负控豁免面正常），无人值守夜间人工核对滞后即老化。与存量关系：该修复在既往自进化复核中被判「建议不合理」，框架车道不自动承接，只能人工修码；run-resilience 域失败分类能力页未覆盖 CLI 合成收尾形态。结论：确定性可修的小改，唯一推进路径是人工修码或人工清账。
   - 建议：人工在收尾分类点补「exit_code≠0 且尾部 assistant 为 <synthetic> 时改记 failed 或 partial」小改，使失败统计不依赖自查信号兜底；三条存量告警比照 12-02 批量清账先例核对后销账。
 
 - **token_budget告警4条全指向已终态spec空挂，终态联动收口缺口持续**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：token 预算三档告警（cost-observability 域入库能力，按 spec 累计 input token 触发 80%/95% 档位提醒）4 条全部 pending 空挂，指向的三个 spec 均已终态（pushed）——narrow-review-fix-loop 的两条已挂约 4.8 天（摘要超龄提醒 2 条即此），add-iv-workstation-flavors 一条已挂约 8.4 天。复发敞口=每次 spec 消耗大预算后交付，档位告警都以「问题已终态、告警不灭」收尾。
   - 证据：告警台账实测该族 pending 恰 4 条：f77ce27a0d8b（12-14T14:18Z，spec add-iv-workstation-flavors 81.44M/100M 80% 档）、4025e2ab1835（12-18T05:01Z，spec narrow-review-fix-loop 94.13M 即 94%）与 ff23572208b8（12-18T05:10Z，同 spec 95.83M 即 96% 近满档）、7cd00c05d4f8（12-18T17:01Z，spec add-dashboard-shell-first-loading 88.09M）；三个 spec 均为既往 pushed 件、交付零损失，告警纯尾账。
   - 调查评估：重述 2026-12-21#可改进#2、2026-12-22#可改进#3（持续：告警零消费、龄期累积）。已核实事实：四条告警 id/created/预算数字与三个 spec 终态逐一度核。根因同前：token 预算档位告警按入库设计为「spec 级消耗提醒」，无「spec 终态迁移联动收口」出口——spec 已 pushed 后告警不核验关联对象终态，沿超期提醒循环空转。与存量关系：与「归档 spec 冻结告警不联动闭合」「散件链上悬置」同属「告警生命周期与终态无联动」家族，机制种子随保留清理蒸发后无重新登记。结论：一次联动小改加人工清账即可出清。
   - 建议：spec 终态迁移（pushed/归档/撤销）时联动收口其关联 token_budget 告警（或超期检查时核验关联 spec 已终态即静默闭合留痕）；四条存量告警人工清账（注记指向对应 spec 已交付）。
 
 - **audit仲裁28条零消费约84天，体检复报auto-update六处简写锚点**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：知识体检（knowledge audit，对 spec/knowledge 规则冲突与过期项的周期巡检）的人工消费面零收敛：28 条 escalated 疑点零仲裁（最老 first_seen 2026-09-30，约 84 天），仲裁登记文件仍不存在；12-22 04:00 体检待人工涨至 66 条并新登记 daemon-runtime/auto-update.md 六处「锚点悬空」（知识页代码锚点指向不存在路径的登记行，本批系 status/audits/lock、check/apply/status 等行内斜杠简写被当路径）——锚点判定震荡再添一例，同形态 11-28 窗曾登记、12-13 至 12-15 窗曾判出清后又复报。
   - 证据：.fenix/knowledge_audit_findings.json（体检疑点台账）实测 54 条：escalated 28/suspected 6/exempt 20，escalated 最老 first_seen 2026-09-30；仲裁文件 .fenix/knowledge_audit_arbitration.json（人工按 fingerprint/decision/decided_at/note 逐条登记、框架检查点自动消费）ls 实测不存在；12-22 04:00 成对提交 3e1c855b4（todo 新增 auto-update.md 六锚点行，diff 在档）与 60f809a90（体检留痕「修 0 / 转写 0 / 待人工 66 / 过 8」）；todo.md 行 1826（help-center.md 锚点悬空 docs/help，即 2026-12-20#知识真相源#1 对象）实测仍在档。
   - 调查评估：重述 2026-12-21#可改进#4、2026-12-22#可改进#5（持续+锚点复报新事实）。已核实事实：findings 计数与最老龄期、仲裁文件缺位、12-22 体检 diff 与留痕、help-center 行在档逐一度核；按体检 upsert 语义（发现集变化整行替换、页内发现清零整行摘除），行在档即最新轮体检仍发现。根因同前：仲裁与锚点修正只能由人工按指纹执行（框架仅负责聚合提醒与龄期计数），用户侧长期未执行，属人工闭环缺失非框架缺陷；auto-update 六锚与 12-15 窗 env/verify 复报同型，系体检判定对行内斜杠简写形态的震荡而非真路径悬空。与存量关系：体检与提醒机制按设计工作；判定收窄承接草稿随保留清理蒸发后无承接（12-21 窗结论）；窗内 add-knowledge-audit-run-at 交付的触发时点门属调度面，不触及消费面。结论：语义仲裁是主欠账（28 条约 84 天），锚点判定震荡需一次判据收窄；人工一次登记即可大头出清。
   - 建议：①人工一次性按 findings 台账 28 条 escalated 指纹在 .fenix/knowledge_audit_arbitration.json 登记仲裁决定（fingerprint/decision/decided_at/note），框架检查点自动消费后提醒即停；②随接受批次重建锚点判定收窄承接（行内斜杠简写不按路径核查），止住同形态逐窗复报。
 
 - **接受闸门空转约18天，pending 20条decided_at全空**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：自进化接受闸门（worth_spec 条目即复核判定值得立项的条目，等用户在 dashboard 设置页点同意才物化为 SPEC 的人工环节）连续约 18 天零接受（最近批次 12-05T01:44），pending 队列 20 条（上窗 27，降 7 系保留清理对冲非消费）、最老登记 2026-12-14T19:11Z（约 8.2 天）、decided_at 非空条目 0；越线告警出口、main 推送滞留、纯文本收敛试验等已实证机制缺口回到无承接状态。
   - 证据：.fenix/evolution/items.jsonl（自进化条目台账）python 实测 status=pending 恰 20 条、decided_at 非空 0 条、最老 created_at=2026-12-14T19:11Z；窗内 [fenix] spec: 物化提交零出现（12-22 提交均为交互会话交付、code-fix 台账修复批与体检留痕）；窗内两个自进化复核 run（evo-1797869202、evo-1797876619）正常收尾，复核管线健康。
   - 调查评估：重述 2026-12-21#可改进#3、2026-12-22#可改进#4（持续：空转约 17 天到约 18 天，队列 27→20 为清理对冲）。已核实事实：台账状态分布、decided_at 精确口径、最老条目、窗内零物化逐一度核。根因同前：接受是设计内人工闸门（self-evolution 域能力页明文 auto_accept 缺省假时保持 pending 等用户决定），非调度故障；「保留清理出清旧条」与「复核净增」并行，方向仍是清理-增长对冲而非消费。与存量关系：机制种子蒸发后多条已实证缺口无落地路径（越线出口、推送滞留、收敛试验等）；保护件 evo-evolution-item-retention-pending-quota（pending 有界配额保护，已实现合回）的规则尚未入真相源生效链。结论：人工一次批量裁决即可出清队列并重建机制承接，持续空转纯因人工面未动作。
