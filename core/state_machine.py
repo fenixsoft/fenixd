@@ -3690,6 +3690,7 @@ class StateMachine:
         # ≥ max_retries 立即按越限形态再冻结（2026-11-08~10 cloud-phone
         # 4/3→5/3→6/3 连环冻结实证），人工放行出口形同虚设。解冻后派发门
         # 从 0 重新起算（0+1=1 ≤ 上限），首轮失败计数从 1 开始。
+        # [fenix-ignore:f4e0dc5cc430] 非缺陷：评审耗尽冻结（_freeze_for_review_exhaustion）经 freeze_for_human 的 extra_updates 已在同一原子写清零 _review_attempts，冻结落地即 0，解冻后派发门读 0 正常重派，无需并入本清零集。
         updates["_retry_count"] = 0
         # fix-judge-budget-counters-alignment D3：修复申报计数留痕三字段随人工
         # 解冻清零（与 _judge_rerun_count 同族清零点，同一原子写）——解冻重开
