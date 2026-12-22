@@ -306,7 +306,7 @@ def read_review_out_rows(project_root, run_id: str, on_error=None) -> List[dict]
                 continue
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):  # 超深嵌套行沿不可解析行同路径跳过
                 continue
             if not isinstance(rec, dict):
                 continue
@@ -643,7 +643,7 @@ def _read_items_unlocked(
             continue
         try:
             rec = json.loads(line)
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, RecursionError) as e:  # 超深嵌套行沿损坏行同路径留痕回写
             _logger.warning("code_review: items.jsonl 第 %s 行 JSON 损坏已跳过: %s", lineno, e)
             if corrupted_out is not None:
                 corrupted_out.append(line)
