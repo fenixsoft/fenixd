@@ -17,9 +17,19 @@ dashboard、验证 wrapper 与代理入口可达，输出客户端可直接打�
     python3 uidebug_serve.py --project <项目根目录> --url <目标页 URL>
                              [--session 名字] [--dashboard-port N]
                              [--round N] [--pretty]
+    python3 uidebug_serve.py --project <项目根目录> --archive --session 名字
 
 会话名缺省由 target host:port slug 化（``localhost-3000`` 形态）；同名
 会话重跑直接覆盖 session.json（重指 target 是传入新 URL 的正常路径）。
+
+轮次归档（注册即归档）：注册第 N 轮时把 ``round < N`` 的历史批注从
+feedback.json 迁入同目录 ``feedback.round-<r>.json``（``{"round": r,
+"feedback": [...]}`` 形态），面板「已提交意见」只留当前轮——否则历史跨轮
+累积、与新意见混列。归档在探活之前落盘（与 session.json「先落盘再验证」
+同序），重跑幂等（按 id 去重合并）。``--archive`` 不限轮次全部归档：不带
+``--url`` 为归档专用模式（不探活 dashboard，须给 ``--session``）；带
+``--url`` 则先全部归档再注册。结果随 ``archive`` 字段输出，``archive.note``
+非 null 为损坏文件隔离提示，须转述给用户。
 
 端口候选链（逐个探测，首个存活且已注册目标项目的实例生效；全部存活
 实例都未注册目标项目才判未注册）：
@@ -27,15 +37,17 @@ dashboard、验证 wrapper 与代理入口可达，输出客户端可直接打�
 （regex 解析，不引入 YAML 依赖）> 8787 默认。
 
 退出码：0 = ok（``url`` 字段可直接交用户打开）；2 = 输入错误（项目根不
-存在 / URL 非法或非 http(s) / session 名非法 / ``--round`` 小于 1）；
+存在 / URL 与 ``--archive`` 都未给 / URL 非法或非 http(s) / session 名非法
+或缺省不可推导 / ``--round`` 小于 1）；
 3 = dashboard 不存活
 （含探活通过但验证阶段失联的 ``dashboard-lost-after-probe`` 形态）；
 4 = 项目未注册（hint 指引 ``--add-project``；仅当全部存活候选实例都
 未注册目标项目才判 4）；5 = uidebug wrapper 验证失败（dashboard 存活
 但 /uidebug/ 路由返回 4xx/5xx——dashboard 版本过旧）；6 = 目标页不可达
 （代理返回 502 或上游回答非 200——target 地址/端口/路径不对；或验证请
-求传输层失联〔重试后状态码仍不可知〕）；1 = 工具自身未捕获异常（崩溃
-路径向 stderr 输出 ``ok: false`` JSON，不占用上方语义）。
+求传输层失联〔重试后状态码仍不可知〕）；1 = 工具自身异常（含归档落盘失败
+``feedback-archive-failed``；崩溃路径向 stderr 输出 ``ok: false`` JSON，
+不占用上方语义）。
 """
 
 from __future__ import annotations
@@ -109,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     # 不产生 traceback。serve_common 探活/输出助手以别名延用脚本内原名，
     # 调用点零改
     from core.dashboard import uidebug_io
+    from core.dashboard.prototype_io import FeedbackWriteRejected
     from core.dashboard.serve_common import (
         DEFAULT_PORT,
         VERIFY_TIMEOUT,
@@ -128,10 +141,17 @@ def main(argv: list[str] | None = None) -> int:
                     "界面调试会话（不独立起服）")
     parser.add_argument("--project", required=True,
                         help="fenixd 项目根目录（须已在 dashboard 注册）")
-    parser.add_argument("--url", required=True,
-                        help="要接入批注框架的目标页 URL（末段视为入口文档）")
+    parser.add_argument("--url", default=None,
+                        help="要接入批注框架的目标页 URL（末段视为入口文档；"
+                             "与 --archive 至少给一个）")
+    parser.add_argument("--archive", action="store_true",
+                        help="归档当前会话全部批注（不限轮次）到 "
+                             "feedback.round-<r>.json 并清空 feedback.json；"
+                             "不带 --url 时为归档专用模式（不探活，须给 "
+                             "--session），带 --url 时先归档再注册")
     parser.add_argument("--session", default=None,
-                        help="会话名（缺省由 target host:port slug 化）")
+                        help="会话名（注册模式缺省由 target host:port slug 化；"
+                             "归档专用模式必填）")
     parser.add_argument("--dashboard-port", type=int, default=None,
                         help="dashboard 端口（缺省走配置与默认端口探测）")
     parser.add_argument("--round", type=int, default=1,
@@ -141,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true",
                         help="本脚本输出恒为 JSON，此开关无副作用")
     args = parser.parse_args(argv)
+    if not args.url and not args.archive:
+        parser.error("--url 必填（或改用 --archive 归档专用模式）")
 
     # 非 ≥1 轮次会被下游静默忽略（dashboard 侧按 \d+ 解析 proto_round、
     # wrapper 侧 >0 才挂载），脚本仍退 0 造成轮次静默丢失，输入侧拒绝
@@ -154,34 +176,59 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(2, "project-root-missing",
                      f"项目根不存在或不是目录：{root}", pretty=args.pretty)
 
-    split = uidebug_io.split_target_url(args.url)
-    if split is None:
-        return _fail(2, "invalid-url",
-                     f"目标 URL 非法或非 http(s)：{args.url!r}",
-                     hint="须为 http:// 或 https:// 且含 host；末段按入口"
-                          "文档拆分（例：http://127.0.0.1:3000/app/page2 → "
-                          "target http://127.0.0.1:3000/app + 入口 page2）",
-                     pretty=args.pretty)
-    target, entry, entry_query = split
+    target = entry = entry_query = ""
+    if args.url:
+        split = uidebug_io.split_target_url(args.url)
+        if split is None:
+            return _fail(2, "invalid-url",
+                         f"目标 URL 非法或非 http(s)：{args.url!r}",
+                         hint="须为 http:// 或 https:// 且含 host；末段按入口"
+                              "文档拆分（例：http://127.0.0.1:3000/app/page2 → "
+                              "target http://127.0.0.1:3000/app + 入口 page2）",
+                         pretty=args.pretty)
+        target, entry, entry_query = split
 
-    # 缺省会话名只由 hostname（+ 非默认端口时端口）slug 化：netloc 含
-    # userinfo 时（如 http://user:secret@host:3000/app）凭据会随整体
-    # slug 进入会话目录名、wrapper URL 与失败输出的 session_file 路径；
-    # 凭据仍随 target 原值写入 session.json 供代理鉴权，不受影响
-    _parts = urllib.parse.urlsplit(target)
-    try:
-        _port = _parts.port
-    except ValueError:  # 畸形端口（target 校验不触达 .port）：退回仅 hostname
-        _port = None
-    _hostport = _parts.hostname or ""
-    if _port is not None and _port != {"http": 80,
-                                       "https": 443}.get(_parts.scheme):
-        _hostport = f"{_hostport}:{_port}"
-    session = args.session or slug_session(_hostport)
+    session = args.session
+    if not session and target:
+        # 缺省会话名只由 hostname（+ 非默认端口时端口）slug 化：netloc 含
+        # userinfo 时（如 http://user:secret@host:3000/app）凭据会随整体
+        # slug 进入会话目录名、wrapper URL 与失败输出的 session_file 路径；
+        # 凭据仍随 target 原值写入 session.json 供代理鉴权，不受影响
+        _parts = urllib.parse.urlsplit(target)
+        try:
+            _port = _parts.port
+        except ValueError:  # 畸形端口（target 校验不触达 .port）：退回仅 hostname
+            _port = None
+        _hostport = _parts.hostname or ""
+        if _port is not None and _port != {"http": 80,
+                                           "https": 443}.get(_parts.scheme):
+            _hostport = f"{_hostport}:{_port}"
+        session = slug_session(_hostport)
+    if not session:
+        return _fail(2, "session-required",
+                     "--archive 归档专用模式须给 --session（无 --url 时无法"
+                     "由 target 推导会话名）", pretty=args.pretty)
     if not uidebug_io.session_segment_safe(session):
         return _fail(2, "invalid-session",
                      f"会话名非法（须为单段路径、无「.」「..」组件）："
                      f"{session!r}", pretty=args.pretty)
+
+    # 轮次归档：注册第 N 轮迁出 round < N 的历史批注（当前轮留任）；
+    # --archive 不限轮次全部迁出。损坏隔离提示随 archive.note 回流
+    try:
+        archive = uidebug_io.archive_feedback(
+            uidebug_io.session_dir(root, session),
+            None if args.archive else (args.round if args.url else None))
+    except (FeedbackWriteRejected, OSError) as exc:
+        return _fail(1, "feedback-archive-failed",
+                     f"批注归档失败（会话 {session}）：{exc}",
+                     hint="feedback.json 可能是不含 feedback 列表的 JSON "
+                          "object 或目录不可写；会话状态未改变，处理后重跑",
+                     pretty=args.pretty)
+    if not args.url:
+        _emit({"ok": True, "project_root": str(root), "session": session,
+               "archive": archive}, args.pretty)
+        return 0
 
     # 先落盘再验证：路由与验证都依赖 session.json 已存在；同名会话重跑
     # 直接覆盖（重指 target 是传入新 URL 的正常路径）
@@ -260,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
                "project": name, "session": session, "target": target,
                "entry": entry, "entry_query": entry_query,
                "session_file": str(session_file),
-               "round": args.round}, args.pretty)
+               "round": args.round, "archive": archive}, args.pretty)
         return 0
     if wrapper_failures:
         port, status, url = wrapper_failures[0]

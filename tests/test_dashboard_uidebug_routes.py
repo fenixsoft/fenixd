@@ -847,3 +847,194 @@ class TestFeedbackManageApi:
         assert self._get_json(srv, "/api/uidebug/proj-a/ghost/feedback")[0] == 404
         assert srv.delete("/api/uidebug/proj-a/%2E%2E/feedback?id=fb-x")[0] == 403
         assert srv.delete("/api/uidebug/proj-a/ghost/feedback?id=fb-x")[0] == 404
+
+
+# ── 批注归档（uidebug_io.archive_feedback · 注册新轮次时自动触发）──────
+
+
+def _entry(text: str, round_, fb_id: str | None = None) -> dict:
+    entry = {"anchor": "body>div:nth-of-type(1)", "text": text, "round": round_,
+             "page": "/uidebug/proj-a/s1/~/", "timestamp": "2026-12-22T02:00:00Z"}
+    if fb_id:
+        entry["id"] = fb_id
+    return entry
+
+
+class TestArchiveFeedback:
+    """轮次归档：注册第 N 轮时把 round < N 的批注迁出 feedback.json 到
+    feedback.round-<r>.json，面板「已提交意见」只留当前轮（2026-12-22 用户
+    反馈：第二轮仍带着第一轮批注，历史跨轮累积与新意见混列）。"""
+
+    def _write(self, tmp_path: Path, doc) -> Path:
+        f = tmp_path / "feedback.json"
+        f.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        return f
+
+    @staticmethod
+    def _read(path: Path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_moves_older_rounds_keeps_current(self, tmp_path):
+        f = self._write(tmp_path, [_entry("一一", 1, "fb-1"), _entry("二一", 2, "fb-2"),
+                                   _entry("二二", 2, "fb-3"), _entry("三一", 3, "fb-4")])
+        report = uidebug_io.archive_feedback(tmp_path, 3)
+        assert report["count"] == 3 and report["remaining"] == 1
+        assert report["rounds"] == {1: 1, 2: 2}
+        assert [Path(p).name for p in report["files"]] == [
+            "feedback.round-1.json", "feedback.round-2.json"]
+        assert report["note"] is None
+        # 源文件裸 list 形态保留，当前轮条目原样留任
+        assert [e["id"] for e in self._read(f)] == ["fb-4"]
+        assert self._read(tmp_path / "feedback.round-1.json") == {
+            "round": 1, "feedback": [_entry("一一", 1, "fb-1")]}
+        a2 = self._read(tmp_path / "feedback.round-2.json")
+        assert a2["round"] == 2
+        assert [e["text"] for e in a2["feedback"]] == ["二一", "二二"]
+
+    def test_first_round_is_noop_without_creating_anything(self, tmp_path):
+        """首轮注册（--round 1）没有更早轮次：不建目录、不建文件。"""
+        report = uidebug_io.archive_feedback(tmp_path / "nope", 1)
+        assert report == {"count": 0, "rounds": {}, "remaining": 0,
+                          "files": [], "note": None}
+        assert not (tmp_path / "nope").exists()
+
+    def test_same_round_reregistration_keeps_current_entries(self, tmp_path):
+        """同轮重跑（target 恢复后重注册）：round == N 的条目留存，只迁更早轮次。"""
+        f = self._write(tmp_path, [_entry("一", 1, "fb-1"), _entry("二", 2, "fb-2")])
+        report = uidebug_io.archive_feedback(tmp_path, 2)
+        assert report["count"] == 1 and report["remaining"] == 1
+        assert [e["id"] for e in self._read(f)] == ["fb-2"]
+
+    def test_legacy_entries_without_valid_round_count_as_round_one(self, tmp_path):
+        f = self._write(tmp_path, [{"anchor": "h1", "text": "旧", "id": "fb-legacy"},
+                                   {"anchor": "h2", "text": "坏轮次",
+                                    "id": "fb-bad", "round": "2"}])
+        report = uidebug_io.archive_feedback(tmp_path, 2)
+        assert report["count"] == 2 and report["rounds"] == {1: 2}
+        assert self._read(f) == []
+
+    def test_assigns_ids_to_entries_lacking_them(self, tmp_path):
+        self._write(tmp_path, [{"anchor": "h1", "text": "无 id", "round": 1}])
+        uidebug_io.archive_feedback(tmp_path, 2)
+        archived = self._read(tmp_path / "feedback.round-1.json")["feedback"]
+        assert archived[0]["id"].startswith("fb-")
+
+    def test_dict_form_preserved_after_archive(self, tmp_path):
+        f = self._write(tmp_path, {"round": 2, "feedback": [
+            _entry("一", 1, "fb-1"), _entry("二", 2, "fb-2")]})
+        uidebug_io.archive_feedback(tmp_path, 2)
+        doc = self._read(f)
+        assert doc["round"] == 2
+        assert [e["id"] for e in doc["feedback"]] == ["fb-2"]
+
+    def test_merges_into_existing_archive_by_id(self, tmp_path):
+        """崩溃窗口（归档已落、源未清）后重跑：同 id 不重复，新条目追加。"""
+        (tmp_path / "feedback.round-1.json").write_text(json.dumps(
+            {"round": 1, "feedback": [_entry("一", 1, "fb-1")]},
+            ensure_ascii=False), encoding="utf-8")
+        self._write(tmp_path, [_entry("一", 1, "fb-1"), _entry("新", 1, "fb-9")])
+        report = uidebug_io.archive_feedback(tmp_path, 2)
+        assert report["count"] == 2  # 两条都迁出源文件
+        archived = self._read(tmp_path / "feedback.round-1.json")["feedback"]
+        assert [e["id"] for e in archived] == ["fb-1", "fb-9"]  # 归档里去重
+
+    def test_corrupt_archive_isolated_with_note(self, tmp_path):
+        bad = tmp_path / "feedback.round-1.json"
+        bad.write_text("{not json", encoding="utf-8")
+        self._write(tmp_path, [_entry("一", 1, "fb-1")])
+        report = uidebug_io.archive_feedback(tmp_path, 2)
+        assert report["count"] == 1
+        assert report["note"] and "feedback.round-1.json" in report["note"]
+        assert [e["id"] for e in self._read(bad)["feedback"]] == ["fb-1"]
+        assert list(tmp_path.glob("feedback.round-1.json.corrupt-*.bak"))  # 留底
+
+    def test_corrupt_source_isolated_and_nothing_archived(self, tmp_path):
+        """源文件损坏与 GET 读侧同口径：隔离 .bak、不产生归档。"""
+        f = tmp_path / "feedback.json"
+        f.write_text("{broken", encoding="utf-8")
+        report = uidebug_io.archive_feedback(tmp_path, 2)
+        assert report["count"] == 0 and report["note"]
+        assert not f.exists()
+        assert list(tmp_path.glob("feedback.json.corrupt-*.bak"))
+        assert not (tmp_path / "feedback.round-1.json").exists()
+
+    def test_dict_without_feedback_list_rejected_409(self, tmp_path):
+        from core.dashboard.prototype_io import FeedbackWriteRejected
+        self._write(tmp_path, {"foo": "bar"})
+        with pytest.raises(FeedbackWriteRejected) as exc_info:
+            uidebug_io.archive_feedback(tmp_path, 2)
+        assert exc_info.value.status == 409
+
+
+class TestServeScriptArchive:
+    """skill 脚本：注册第 N 轮先归档 round < N（dashboard 探活之前，与
+    session.json「先落盘再验证」同序）；``--archive`` 归档专用模式不探活。"""
+
+    @staticmethod
+    def _load():
+        import importlib.util
+        script = (Path(__file__).resolve().parents[1]
+                  / "skills" / "fenix-ui-debug" / "scripts"
+                  / "uidebug_serve.py")
+        spec = importlib.util.spec_from_file_location(
+            "uidebug_serve_archive_test", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    @staticmethod
+    def _project(tmp_path: Path) -> tuple[Path, Path]:
+        root = tmp_path / "proj"
+        sdir = root / ".fenix" / "ui-debug" / "s1"
+        sdir.mkdir(parents=True)
+        (sdir / "feedback.json").write_text(json.dumps([
+            {"anchor": "a", "text": "一", "round": 1, "id": "fb-1"},
+            {"anchor": "b", "text": "二", "round": 2, "id": "fb-2"},
+        ], ensure_ascii=False), encoding="utf-8")
+        return root, sdir
+
+    def test_archive_only_mode_without_url_or_dashboard(
+            self, tmp_path, capsys, monkeypatch):
+        monkeypatch.setattr("core.dashboard.serve_common.probe_dashboard",
+                            lambda *_a, **_k: pytest.fail("归档专用模式不得探活"))
+        root, sdir = self._project(tmp_path)
+        rc = self._load().main(["--project", str(root), "--session", "s1",
+                                "--archive"])
+        assert rc == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["ok"] is True
+        assert out["archive"]["count"] == 2
+        assert out["archive"]["rounds"] == {"1": 1, "2": 1}  # JSON 键恒为字符串
+        assert self._read_fb(sdir) == []
+        assert (sdir / "feedback.round-1.json").is_file()
+        assert (sdir / "feedback.round-2.json").is_file()
+
+    def test_archive_only_requires_session(self, tmp_path):
+        root, _sdir = self._project(tmp_path)
+        rc = self._load().main(["--project", str(root), "--archive"])
+        assert rc == 2
+
+    def test_url_still_required_without_archive(self, tmp_path):
+        root, _sdir = self._project(tmp_path)
+        with pytest.raises(SystemExit) as exc_info:
+            self._load().main(["--project", str(root)])
+        assert exc_info.value.code == 2
+
+    def test_registration_archives_before_dashboard_probe(
+            self, tmp_path, monkeypatch):
+        """dashboard 不存活（退 3）也已完成归档：会话状态与 session.json
+        同在探活之前落盘，重试注册时幂等。"""
+        monkeypatch.setattr("core.dashboard.serve_common.probe_dashboard",
+                            lambda *_a, **_k: None)
+        root, sdir = self._project(tmp_path)
+        rc = self._load().main(["--project", str(root),
+                                "--url", "http://127.0.0.1:8000/",
+                                "--session", "s1", "--round", "2"])
+        assert rc == 3
+        assert [e["id"] for e in self._read_fb(sdir)] == ["fb-2"]
+        assert (sdir / "feedback.round-1.json").is_file()
+        assert not (sdir / "feedback.round-2.json").exists()
+
+    @staticmethod
+    def _read_fb(sdir: Path):
+        return json.loads((sdir / "feedback.json").read_text(encoding="utf-8"))

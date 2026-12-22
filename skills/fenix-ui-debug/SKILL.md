@@ -29,13 +29,16 @@ HTTP 服务。
 4. **迭代闭环**（§4）：能修则修（或转 SPEC），用户刷新复看，循环至认可。
 
 会话目录固定为 `<项目根>/.fenix/ui-debug/<session>/`（`.fenix/*` gitignore 已覆盖，
-不入库）；批注落同目录 `feedback.json`，格式与原型批注一致（额外多 `page` 字段）。
+不入库）；批注落同目录 `feedback.json`，格式与原型批注一致（额外多 `page` 字段）；
+处理完毕的历史轮次归档在同目录 `feedback.round-<N>.json`。
 
 ## 1. 注册会话
 
 ```bash
 python3 skills/fenix-ui-debug/scripts/uidebug_serve.py \
     --project <项目根目录> --url <目标页 URL> [--session 名字] [--round N] [--pretty]
+python3 skills/fenix-ui-debug/scripts/uidebug_serve.py \
+    --project <项目根目录> --archive --session 名字      # 归档专用：全部轮次，不探活
 ```
 
 - `--url` 末段按「入口文档」拆分：`http://127.0.0.1:3000/app/page2` → target
@@ -43,10 +46,17 @@ python3 skills/fenix-ui-debug/scripts/uidebug_serve.py \
   target、入口=根。query 不继承。
 - `--session` 缺省由 target host:port slug 化（`localhost-3000`）；同名会话重跑
   直接覆盖 session.json（重指新 target 是正常路径，无需先清理）。
+- **注册即归档**：以 `--round N` 注册时，`round < N` 的批注自动迁出 feedback.json
+  到 `feedback.round-<r>.json`（按 id 去重、重跑幂等），面板只列当前轮意见；
+  `--archive` 则不限轮次全部迁出（收尾用，见 §4）。归档与 session.json 都在探活
+  之前落盘：dashboard 不存活（退出码 3）时二者已写好，拉起后重跑同一命令即可。
 - 脚本输出 JSON：`url` = wrapper 地址（交用户）、`proxy_url` = 代理入口、
-  `session_file` = 会话文件路径（回收批注时用）。退出码非 0 时按 `error`/`hint`
-  处理：`6 target-unreachable` 先 `curl <target>` 自检网络；`3 dashboard-not-alive`
-  按 fenix-dashboard skill 拉起；`4 project-not-registered` 先 `--add-project`。
+  `session_file` = 会话文件路径（回收批注时用）、`archive` = 本次归档结果
+  （`count`/`rounds`/`files`/`remaining`；`note` 非 null 是损坏文件隔离提示——
+  原件留底为 `*.corrupt-*.bak`，须转述给用户并按需查看留底）。退出码非 0 时按
+  `error`/`hint` 处理：`6 target-unreachable` 先 `curl <target>` 自检网络；
+  `3 dashboard-not-alive` 按 fenix-dashboard skill 拉起；`4 project-not-registered`
+  先 `--add-project`。
 
 安全边界（必守）：会话文件只能由本脚本（本机磁盘写入）注册，HTTP 通道不提供
 「注册任意 URL」入口——**不要**手工往 session.json 写第三方 URL 后引导用户访问；
@@ -60,9 +70,9 @@ target 限 http/https，代理只访问注册 target。
   也可切「浏览模式」正常操作页面后回到批注位置。
 - 每条批注自动记录：CSS selector 锚、文本、轮次、所在页面路径（`page` 字段——
   SPA 页内路由跳转后批注仍能定位到具体视图）。
-- 面板「已提交意见」实时列出服务器全部批注（含历史轮次与其他页面条目），每条可
-  **编辑**（只改文本，锚/轮次不动，列表标「已编辑」）与**删除**（确认后即删，
-  服务器同步）。
+- 面板「已提交意见」实时列出 feedback.json 里的全部批注（当前轮 + 其他页面
+  条目；历史轮次已归档，不再出现在列表），每条可**编辑**（只改文本，锚/轮次
+  不动，列表标「已编辑」）与**删除**（确认后即删，服务器同步）。
 - 「导出批注」仅在批注通道不可用时给出本地 JSON 兜底；正常情况批注实时落盘。
 
 **对外交付地址纪律（MUST）**：127.0.0.1 地址禁交用户；一律把
@@ -85,15 +95,18 @@ dashboard 端口」方案并向用户明示备用地址。
   动态列表可能漂移，结合 `element.text` 快照人工确认。
 - 整理为问题清单 / 功能需求清单：按 `page` 分组、按轮次区分新旧意见；存在歧义
   （如「这里样式不对」无具体指向）先列出让用户澄清，不要猜。
+- 需要回看之前轮次的意见（如核对「上一轮提的是否都已处理」）读同目录
+  `feedback.round-<N>.json`（`{"round": N, "feedback": [...]}`，条目字段同上）。
 
 ## 4. 迭代闭环
 
 - **能修**：问题属当前仓库管辖 → 走 fenix-new 立 SPEC（附批注清单作为需求输入，
   `page`+`anchor` 作为验收定位）；属外部系统 → 产出批注报告交对方。
-- **复看**：改动落地后 `--round N+1` 重跑注册脚本（同 session 覆盖），用户刷新
-  wrapper 即看新版；旧批注按轮次保留，新意见落新轮次。
-- 用户明示「批注完成/没有更多意见」时收尾：汇总全部批注的处理结果
-  （已修/转 SPEC/不处理+原因），不静默丢弃任何一条。
+- **复看**：改动落地后 `--round N+1` 重跑注册脚本（同 session 覆盖），上一轮
+  批注随之自动归档，用户刷新 wrapper 看到的列表只有新一轮意见；新意见落新轮次。
+- 用户明示「批注完成/没有更多意见」时收尾：先跑 `--archive --session <名字>`
+  把最后一轮归档（同样落 `feedback.round-<N>.json`），再汇总全部批注的处理结果
+  （已修/转 SPEC/不处理+原因，含已归档轮次），不静默丢弃任何一条。
 
 ## 错误与边界
 

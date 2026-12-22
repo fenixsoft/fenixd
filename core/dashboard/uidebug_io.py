@@ -428,3 +428,127 @@ def delete_feedback(proto_dir: Path, fb_id: str) -> tuple[bool, str | None]:
 
     result, note = _mutate_feedback(proto_dir, drop)
     return result == "ok", note
+
+
+# ── 批注归档（按轮次）─────────────────────────────────────────────────
+# 迭代闭环里每轮批注处理完毕、下一轮注册（--round N+1）时，上一轮批注须从
+# 面板「已提交意见」退场，否则历史跨轮累积、与当前轮新意见混列（2026-12-22
+# 用户反馈）。归档把 round < N 的条目按轮次迁入 feedback.round-<r>.json
+# （``{"round": r, "feedback": [...]}`` 形态，load_feedback 可直接读），
+# feedback.json 只留当前轮。归档先落盘再清源：崩溃窗口最坏是重复（按 id
+# 去重合并）而非丢失。
+
+ARCHIVE_FILE_TEMPLATE = "feedback.round-{round}.json"
+
+
+def archive_file_path(proto_dir: Path, round_: int) -> Path:
+    """第 round_ 轮的归档文件路径（会话目录内，与 feedback.json 同级）。"""
+    return Path(proto_dir) / ARCHIVE_FILE_TEMPLATE.format(round=round_)
+
+
+def feedback_round(entry) -> int:
+    """批注条目的轮次：取 ≥1 的 int 形态 ``round``，缺省/非法按 1（最旧）
+    处理——旧版无轮次条目归入第 1 轮，新一轮注册时随历史一并归档。"""
+    if isinstance(entry, dict):
+        value = entry.get("round")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+            return value
+    return 1
+
+
+def _archive_key(entry) -> str:
+    """归档去重键：有 id 按 id；无 id 条目（未经 GET 迁移）按规范化 JSON 全文。"""
+    if isinstance(entry, dict) and entry.get("id"):
+        return "id:" + str(entry["id"])
+    return "raw:" + json.dumps(entry, sort_keys=True, ensure_ascii=False)
+
+
+def _merge_archive(path: Path, round_: int, entries: list) -> str | None:
+    """把 entries 并入轮次归档文件（按 _archive_key 去重，保序追加）。
+
+    既有归档损坏/形态不可并入时与 feedback.json 同口径改名隔离 .bak 留底
+    （提示随返回值回流），再以新内容起步。返回隔离提示（无则 None）。
+    """
+    from core.dashboard.prototype_io import isolate_corrupt_feedback
+    from core.fs_utils import atomic_write_text
+
+    existing: list = []
+    note: str | None = None
+    if path.is_file():
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            doc = None
+        if isinstance(doc, list):
+            existing = doc
+        elif isinstance(doc, dict) and isinstance(doc.get("feedback"), list):
+            existing = doc["feedback"]
+        else:
+            note = isolate_corrupt_feedback(path)
+    seen = {_archive_key(e) for e in existing}
+    merged = list(existing)
+    for entry in entries:
+        key = _archive_key(entry)
+        if key not in seen:
+            seen.add(key)
+            merged.append(entry)
+    atomic_write_text(path, json.dumps({"round": round_, "feedback": merged},
+                                       ensure_ascii=False, indent=2) + "\n")
+    return note
+
+
+def archive_feedback(proto_dir: Path, before_round: int | None = None) -> dict:
+    """把历史批注归档出 feedback.json。
+
+    返回 ``{"count": 迁出条数, "rounds": {轮次: 条数}, "remaining": 源文件
+    留存条数, "files": [归档文件路径], "note": 损坏隔离提示或 None}``。
+    ``before_round`` 为整数时迁出 ``round < before_round`` 的条目（注册第 N
+    轮传 N：当前轮留任；≤1 即首轮无历史，不动磁盘）；为 None 时迁出全部
+    轮次（收尾/清场）。与 update/delete 共用 ``_mutate_feedback`` 的两级锁
+    与形态保留：裸 list / dict 形态原样回写；dict 不含 feedback 列表抛 409
+    （与 GET 列表同口径，面板此时本就不可用）。归档写入失败在源文件清空
+    之前抛出——源文件不受影响，重跑即可。
+    """
+    from core.dashboard.prototype_io import FEEDBACK_FILE_NAME
+
+    proto_dir = Path(proto_dir)
+    empty = {"count": 0, "rounds": {}, "remaining": 0, "files": [], "note": None}
+    if before_round is not None and before_round <= 1:
+        return empty
+    moved: list[tuple[int, dict]] = []
+    notes: list[str] = []
+
+    def split(entries: list) -> bool:
+        keep: list = []
+        for entry in entries:
+            round_ = feedback_round(entry)
+            if before_round is None or round_ < before_round:
+                if isinstance(entry, dict) and not entry.get("id"):
+                    entry["id"] = new_feedback_id()
+                moved.append((round_, entry))
+            else:
+                keep.append(entry)
+        if not moved:
+            return False
+        # 先落归档再清源：此处抛出则源文件未被触碰，历史不丢
+        for round_ in sorted({r for r, _e in moved}):
+            note = _merge_archive(archive_file_path(proto_dir, round_), round_,
+                                  [e for r, e in moved if r == round_])
+            if note:
+                notes.append(note)
+        entries[:] = keep
+        return True
+
+    _result, note = _mutate_feedback(proto_dir, split)
+    if note:
+        notes.append(note)
+    if moved:
+        rounds: dict[int, int] = {}
+        for round_, _entry in moved:
+            rounds[round_] = rounds.get(round_, 0) + 1
+        return {"count": len(moved), "rounds": rounds,
+                "remaining": len(load_feedback(proto_dir)[0]),
+                "files": [str(archive_file_path(proto_dir, r))
+                          for r in sorted(rounds)],
+                "note": "；".join(notes) if notes else None}
+    return {**empty, "note": "；".join(notes) if notes else None}
