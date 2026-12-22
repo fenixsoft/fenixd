@@ -56,10 +56,24 @@ class TestUnitNaming:
         d.mkdir(parents=True)
         name = sh.unit_name_for(tmp_path / "a b" / "c")
         assert name.startswith("fenix-harness-c-")
-        assert sh.unit_name_for(tmp_path / "???") == f"fenix-harness-project-{__import__('hashlib').md5(str(tmp_path / '???').encode()).hexdigest()[:6]}.service"
+        assert sh.unit_name_for(tmp_path / "???") == f"fenix-harness-project-{__import__('hashlib').md5(str((tmp_path / '???').resolve()).encode()).hexdigest()[:6]}.service"
 
     def test_stable_across_calls(self, tmp_path):
         assert sh.unit_name_for(tmp_path) == sh.unit_name_for(tmp_path)
+
+    def test_symlink_and_realpath_same_name(self, tmp_path):
+        """同一项目经软链与真实路径两种形态入口 unit 名一致（单源归一，2026-12-22）。
+
+        dashboard registry / fenix_session 传已 resolve 路径，install_*/pal 转发
+        传原始路径——曾各算一名导致启停入口找不到 install 落下的 unit。
+        """
+        real = tmp_path / "real" / "proj"
+        real.mkdir(parents=True)
+        link = tmp_path / "link-proj"
+        link.symlink_to(real, target_is_directory=True)
+        assert sh.unit_name_for(link) == sh.unit_name_for(real)
+        rendered = sh.render_project_unit(link)
+        assert f"WorkingDirectory={real}" in rendered
 
 
 class TestUnitTemplates:
@@ -231,6 +245,19 @@ class TestSystemctlUnavailable:
         with mock.patch.object(sh, "systemctl_available", return_value=False):
             with pytest.raises(sh.SystemdHostingError):
                 sh.unit_installed("fenix-harness-x.service")
+
+    def test_unit_installed_missing_rc1_empty_output_is_false(self, monkeypatch):
+        """systemd 249：无匹配条目 list-unit-files 返回 1 且无输出 → 确定性未安装。"""
+        monkeypatch.setattr(sh, "_run_systemctl", lambda args, timeout=15: _completed(1, "", ""))
+        assert sh.unit_installed("fenix-harness-x-abcdef.service") is False
+
+    def test_unit_installed_query_failure_still_raises(self, monkeypatch):
+        """非零且带 stderr（dbus 瞬断等）仍无法区分未安装与查询失败 → 上抛。"""
+        monkeypatch.setattr(
+            sh, "_run_systemctl", lambda args, timeout=15: _completed(1, "", "Failed to connect to bus")
+        )
+        with pytest.raises(sh.SystemdHostingError):
+            sh.unit_installed("fenix-harness-x-abcdef.service")
 
     def test_restart_dashboard_unavailable_skipped(self):
         """systemctl 不可用 → restart-dashboard 静默 skip（环境态非故障）。"""

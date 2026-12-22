@@ -140,8 +140,15 @@ def unit_name_for(root) -> str:
     不同扫描目录下的同名项目（unit 的 WorkingDirectory 各自指向自己的项目根）
     若只按目录名命名会在第二份安装时静默覆写第一份的 unit，哈希段保证跨路径
     唯一且同项目多入口计算结果一致（与退役的 tmux session 派生口径同构）。
+
+    路径先 ``expanduser().resolve()`` 再哈希（单源归一）：调用方入口口径不一
+    ——dashboard registry / fenix_session 传已 resolve 的路径，install_*/pal
+    转发/NSSM 命名传原始路径——同一项目经 ``/root/x`` 软链与 ``/real/x`` 两种
+    形态曾各算一名，启停入口找不到 install 落下的 unit（2026-12-22 改名切换
+    实证）。归一后以 realpath 为准；``retired_session_name``（tmux 拆链锚点）
+    独立复刻旧口径，不随本函数。
     """
-    proot = Path(root)
+    proot = Path(root).expanduser().resolve()
     digest = hashlib.md5(str(proot).encode()).hexdigest()[:6]
     base = _sanitize_unit_component(proot.name)
     return f"fenix-harness-{base}-{digest}.service"
@@ -602,7 +609,9 @@ def render_project_unit(root, python_executable: str | None = None) -> str:
     - KillMode=mixed：SIGTERM 只发主进程（supervisor 自己转发收尾 daemon 与
       排水窗），超时后 SIGKILL 才扩展到整个 cgroup。
     """
-    proot = Path(root)
+    # 与 unit_name_for 同口径归一：unit 名哈希取 realpath，WorkingDirectory /
+    # ExecStart 也渲染 realpath，unit 名与内容指向同一规范路径。
+    proot = Path(root).expanduser().resolve()
     _validate_unit_path(proot, "项目根路径")
     interpreter = python_executable or "python3"
     # ExecStart 裸插值位与项目根同防线（code-review item a42cfc33176e）：
@@ -733,13 +742,22 @@ def unit_installed(unit: str) -> bool:
     """unit 是否已安装（list-unit-files 有该条目）。
 
     systemctl 不可用抛 SystemdHostingError——「装没装」在无 systemd 环境不可判，
-    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。执行类非零
-    返回同样抛（code-review item 3e4336bb0e56）：returncode==0 且输出为空才是
-    确定性未安装（systemd 对无匹配条目正常返回 0、仅空列表），非零时无法
-    区分「未安装」与「查询失败」。
+    静默 False 会让 stop 双轨误走直接信号链，违反双轨判定语义。查询失败同样抛
+    （code-review item 3e4336bb0e56）。确定性「未安装」有两种形态：
+    returncode==0 且输出为空（旧版 systemd），或 returncode==1 且 stdout/stderr
+    皆空（systemd 249 实测：``--no-legend`` 下无匹配条目正常返回 1、无任何输出；
+    原口径「无匹配恒返回 0」在 249 上不成立，曾使新项目 install_project_unit
+    在幂等守卫处 fail-closed 永远装不上）。其它非零返回（有 stderr 文本、
+    dbus 瞬断等）仍无法区分「未安装」与「查询失败」，上抛。
     """
     r = _run_systemctl(["list-unit-files", "--no-legend", unit], timeout=15)
     if r.returncode != 0:
+        if (
+            r.returncode == 1
+            and not (r.stdout or "").strip()
+            and not (r.stderr or "").strip()
+        ):
+            return False
         # item 3e4336bb0e56：list-unit-files 正常执行但返回非零（dbus 瞬断等）
         # 曾静默判 False，install_* 的幂等守卫（unit_installed and unit_active）
         # 会在 unit_active 半边恰好判活时整体为 False，对真实活跃的服务重写

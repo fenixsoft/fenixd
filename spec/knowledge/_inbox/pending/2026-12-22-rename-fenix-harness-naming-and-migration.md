@@ -16,7 +16,7 @@
 
 ## 现行规则（改名后生效）
 
-- **单元名派生**：`core.systemd_hosting.unit_name_for()` 现为 `fenix-harness-{basename}-{md5(realpath)[:6]}.service`；单元名随项目**绝对路径**变化，目录改名即视为未安装，须经 `install_project_unit()` 重装。旧前缀 `fenixd-*` 单 unit 不再被识别——老机器升级时 MUST 手工 `systemctl disable --now` 旧单元并删除 unit 文件，再 `/fenix-setup` 重装。
+- **单元名派生**：`core.systemd_hosting.unit_name_for()` 现为 `fenix-harness-{basename}-{md5(realpath)[:6]}.service`，且函数内先 `expanduser().resolve()` 单源归一（dashboard/fenix_session 传已 resolve 路径、install_*/pal/NSSM 传原始路径，曾各算一名）；`unit_installed()` 把「rc=1 且 stdout/stderr 皆空」判为确定性未安装（systemd 249 的 `list-unit-files` 对无匹配条目返回 1，原 fail-closed 口径让新项目永远装不上）；单元名随项目**绝对路径**变化，目录改名即视为未安装，须经 `install_project_unit()` 重装。旧前缀 `fenixd-*` 单 unit 不再被识别——老机器升级时 MUST 手工 `systemctl disable --now` 旧单元并删除 unit 文件，再 `/fenix-setup` 重装。
 - **配置目录**：dashboard 只读 `~/.config/fenix-harness/dashboard.yaml`；老机器升级时手工 `mv ~/.config/fenixd ~/.config/fenix-harness`。
 - **发布资产**：`scripts/package.sh` 产出 `fenix-harness-<v>.tar.gz/.zip/.sha256`，`self_update_apply` 期望同一资产名——**老版本安装无法经自动更新升级到改名后的版本**（它只认 `fenixd-<v>.tar.gz`），须手工更新（git pull 或下载制品后 install）。
 - **日志文件**：daemon 写 `.fenix/logs/fenix-harness.log`（轮转 `.1–.5`）；dashboard 时间线只读 `fenix-harness*.log`——目录改名迁移时把旧 `fenixd.log*` 改名以保留时间线历史。
