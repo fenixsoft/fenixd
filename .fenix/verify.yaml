@@ -44,6 +44,11 @@
 prepare:
   - run: npm install --no-audit --no-fund
     cwd: core/dashboard/static
+  # 未定义标识符门禁（2026-12-22 v0.2.33 实证：Spin 从 import 摘掉却留 <Spin/>，
+  # 构建器对自由变量只警告不失败 → 用户点「一键更新」前端 ReferenceError 崩溃）：
+  # 构建前拦 TS2304/TS2552，存量类型债不在本门禁范围（见 scripts/tsc-no-undef.mjs）
+  - run: npm run typecheck:undef
+    cwd: core/dashboard/static
   - run: npm run build
     cwd: core/dashboard/static
   # serving worktree 内缺 .fenix（gitignore 不随 git）——链入主树运行态，

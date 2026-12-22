@@ -39,6 +39,15 @@ jobs:
           npm install --no-audit --no-fund
           npm test
 
+      # 未定义标识符门禁（2026-12-22 v0.2.33 实证）：源码扫描单测与构建器都
+      # 拦不住「用了没 import 的标识符」（umi/max 对自由变量只警告不失败），
+      # v0.2.33 的 UpdatePanel 用 <Spin/> 却没 import → 用户点「一键更新」前端
+      # ReferenceError 崩溃。tsc 对此报 TS2304/TS2552，只拦这一类（存量类型债
+      # 130 处不在门禁范围），见 scripts/tsc-no-undef.mjs。
+      - name: Typecheck (undefined identifiers only)
+        working-directory: core/dashboard/static
+        run: npm run typecheck:undef
+
   release:
     needs: test
     runs-on: ubuntu-latest
