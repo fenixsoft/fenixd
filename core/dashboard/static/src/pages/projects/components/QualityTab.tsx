@@ -878,10 +878,13 @@ export default function QualityTab({ project, active }: QualityTabProps) {
       // 空转到超时并误报「启动确认未收到」，此处如实反馈后解禁返回；下方外层
       // `if (!wantedAt) return` 只承接 catch 异常路径（已反馈，不重复提示）
       if (!wantedAt) {
+        // 提示前核对项目身份：POST 往返期间切换项目后，不弹旧项目的回执缺失提示
+        if (projectRef.current !== project) return;
         message.info(intl.formatMessage({ id: 'projects.quality.noTriggerEcho' }));
         return;
       }
     } catch (e) {
+      if (projectRef.current !== project) return;
       const errMsg = e instanceof Error ? e.message : String(e);
       // 业务拒绝按稳定错误码分支（code-review item fbdb437a22a0）：旧实现对
       // 后端中文文案做子串匹配，措辞一改即静默落入通用错误分支；错误码由
@@ -1274,6 +1277,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
           .filter((it) => selectedKeysRef.current.includes(it.item_id) && it.status === 'open')
           .map((it) => String(it.item_id));
         if (latestOpenKeys.length === 0) {
+          if (projectRef.current !== project) return;
           message.warning(intl.formatMessage({ id: 'projects.quality.noOpenLeftForFix' }));
           return Promise.reject(new Error('no open items left'));
         }
@@ -1300,11 +1304,13 @@ export default function QualityTab({ project, active }: QualityTabProps) {
             // seq 取到的仍是最新值，loadItems 的 seq 过期守卫拦不住。
             void loadItemsRef.current();
           } else {
+            if (projectRef.current !== project) return;
             message.error(result.error || intl.formatMessage({ id: 'projects.quality.generateFailedRaw' }));
             // 失败时保留弹窗（用户看清文案再决定重试/改时刻）
             return Promise.reject(new Error(result.error || 'generate failed'));
           }
         } catch (e) {
+          if (projectRef.current !== project) return;
           message.error(intl.formatMessage({ id: 'projects.quality.generateFailed' }, { msg: e instanceof Error ? e.message : String(e) }));
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         } finally {
