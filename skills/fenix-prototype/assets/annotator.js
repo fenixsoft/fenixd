@@ -18,6 +18,9 @@
  * 代理运行时补丁备份的原生 fetch（window.__fenixUidDebugNative.fetch），
  * 不经代理改写。原型模式（默认）行为与历史完全一致。
  *
+ * 初始模式：默认**浏览模式**（页面可正常操作，不拦截点击；2026-12-22 起，原型与
+ * uidebug 两通道一致），面板标题栏按钮显示「批注模式」，点击后进入点选批注。
+ *
  * 批注管理（2026-11-28 批注功能自身优化，仅 uidebug 模式）：批注端点支持
  * GET 列表 / POST 带 id 重编辑 / DELETE ?id= 删单条；面板「已提交意见」
  * 改为服务器列表真相源（含删除/编辑按钮），提交成功后整表刷新。
@@ -103,6 +106,7 @@
     "已选区块，输入意见后提交。": "Block selected; type your note and submit.",
     "批注模式：点选区块即选中。": "Annotate mode: clicking a block selects it.",
     "浏览模式：页面可正常点击。": "Browse mode: the page behaves normally.",
+    "浏览模式：页面可正常点击；点「批注模式」后点选区块开始批注": "Browse mode: the page behaves normally. Switch to annotate mode, then click a block to start annotating.",
     "当前选择：": "Selected: ", "当前选择锚：": "Selected anchor: ",
     "该区域没有 ": "This area has no ", " 锚，请点选带锚的关键区块": " anchor; pick a key block that carries one",
     "批注模式：点选区块 → 输入意见 → 提交（轮次 ": "Annotate mode: click a block → type your note → submit (round ",
@@ -161,7 +165,7 @@
     round: resolveRound(),
     selected: null,          // 当前点选的带锚元素
     pending: [],             // 本会话已提交/待导出的批注
-    annotateMode: true,      // true=点选批注（拦截点击）；false=浏览（放行点击）
+    annotateMode: false,     // 默认浏览模式：false=浏览（放行点击）；true=点选批注（拦截点击）
   };
   var editingId = null;     // uidebug 重编辑态：正在改写的批注 id（原型模式恒 null）
   var deleteInFlight = false; // uidebug 删除在飞防重：挂起窗口内重复点击不再叠加 DELETE
@@ -295,7 +299,8 @@
   var panel = el("div", "fpa-panel");
   var head = el("div", "fpa-head");
   var title = el("strong", null, UIDEBUG ? t("界面调试批注") : t("原型批注"));
-  var modeBtn = el("button", "fpa-btn fpa-mode", t("浏览模式"));
+  // 按钮文案 = 点一下可切到的模式（初始浏览模式 → 显示「批注模式」）
+  var modeBtn = el("button", "fpa-btn fpa-mode", t(state.annotateMode ? "浏览模式" : "批注模式"));
   var collapseBtn = el("button", "fpa-btn", "—");
   head.appendChild(title);
   var spacer = el("span", "fpa-spacer");
@@ -303,7 +308,8 @@
   head.appendChild(modeBtn);
   head.appendChild(collapseBtn);
 
-  var targetLine = el("div", "fpa-target", t("点选页面中的区块开始批注（当前：未选择）"));
+  var targetLine = el("div", "fpa-target", t(state.annotateMode ? "点选页面中的区块开始批注（当前：未选择）"
+                                                 : "浏览模式：页面可正常点击；点「批注模式」后点选区块开始批注"));
   var textarea = el("textarea", "fpa-input");
   textarea.placeholder = t("输入意见，如：表格这里要加筛选");
   var submitBtn = el("button", "fpa-btn fpa-submit", t("提交批注"));
