@@ -149,7 +149,7 @@ class VisualDiffer:
             raw = self.DEFAULT_SETTLE_TIMEOUT_MS
         try:
             val = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             # 非 bool 非法形态（字符串 "abc"、dict/None 等）同样把 settle
             # 防线静默改回缺省，排障时无痕可查；对齐上方 bool 误配分支
             # 同口径留一次 warning 痕（code-review item f04e38e650bb）
@@ -191,7 +191,7 @@ class VisualDiffer:
             raw = self.DEFAULT_RETAKE_MAX
         try:
             val = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             # 同 _settle_timeout_ms：非 bool 非法形态回退缺省留一次
             # warning 痕（code-review item f04e38e650bb）
             if not self._retake_type_warned:

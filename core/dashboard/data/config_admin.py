@@ -4492,7 +4492,7 @@ def quick_assign_models(assignment, targets, source_scope) -> dict:
                 try:
                     with proj_path.open("r", encoding="utf-8") as f:
                         loaded = yaml.safe_load(f)
-                except (yaml.YAMLError, OSError, UnicodeDecodeError) as e:
+                except (yaml.YAMLError, OSError, UnicodeDecodeError, RecursionError) as e:
                     fail(f"读取项目现有配置失败: {e}")
                     continue
                 if isinstance(loaded, dict) and isinstance(loaded.get("llm"), dict):

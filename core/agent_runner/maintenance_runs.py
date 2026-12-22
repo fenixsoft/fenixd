@@ -2751,7 +2751,7 @@ def _extract_transcript_total_cost(project_root, run_id: str) -> "float | None":
                 continue
             try:
                 event = json.loads(raw)
-            except (json.JSONDecodeError, ValueError):
+            except (json.JSONDecodeError, ValueError, RecursionError):
                 continue
             if isinstance(event, dict) and event.get("type") == "result":
                 result_event = event

@@ -1193,7 +1193,19 @@ def swap_in_place(
                 f"staging 就位失败（{e}）且回滚失败（{re}）——框架根缺失，"
                 f"请人工恢复 {old_dir}",
             ) from re
-        raise ApplyError("swap", f"staging 就位失败（已回滚）: {e}") from e
+        # 自回滚成功绑定已清空（编排面回滚分支跳过）：比照②失败路径尽力重启已停 unit 再上抛
+        try:
+            if ctx.start_units_fn is not None:
+                rescue = ctx.start_units_fn(daemon_roots, dashboard_hosted)
+            else:
+                rescue = _default_start_units(daemon_roots, dashboard_hosted)
+            rescue_errors = rescue.get("errors") or []
+        except Exception as ex:  # noqa: BLE001 — 尽力而为，不影响失败上抛
+            rescue_errors = [str(ex)]
+        detail = f"staging 就位失败（已回滚）: {e}"
+        if rescue_errors:
+            detail += f"；已停 unit 尽力重启失败: {rescue_errors}"
+        raise ApplyError("swap", detail) from e
     ctx.record_stage("swap", True, f"staging 已就位为 {root}")
 
     # ④ 起 daemon（stop 逆序）
