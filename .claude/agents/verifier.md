@@ -1,1 +1,1 @@
-/root/fenixd/agents/verifier.md
+/root/fenix-harness/agents/verifier.md
