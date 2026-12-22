@@ -28,27 +28,34 @@ class H18UpdateRoutesMixin:
 
         附带 ``enabled``（update.enabled 实际配置；code-review 4863dab23225）：
         mirror 读侧失败时前端「自动检查」行以此兜底判定禁用态，不再以
-        mirrorData 是否加载成功为唯一判据。
+        mirrorData 是否加载成功为唯一判据。下发形状由 ``_status_payload``
+        单源（POST /api/update/check 复用同一装饰）。
+        """
+        from core.self_update import read_status
+
+        self._json(self._status_payload(read_status(), self._enabled()))
+
+    def _status_payload(self, st, enabled: bool) -> dict:
+        """状态下发形状单源（GET 读侧与 POST 检查响应共用）。
+
+        用户实测（2026-12-22）：前端「立即检查」成功后直接 ``setData(res.status)``
+        消费 POST 响应，而 POST 曾回 status.json 原样——没有本函数的 ``checked``
+        装饰，``data.checked`` 为 undefined 命中卡片 ``!data?.checked`` 分支，
+        点完检查反而渲染「尚未执行过更新检查」空态，直到 30s 轮询被 GET 形状
+        覆盖才消失。两条路由 MUST 下发同一形状。
         """
         import json as _json
 
         from core.self_update import (
             PROGRESS_PATH,
             STATUS_PATH,
-            load_update_config,
-            read_status,
             refresh_live_versions,
         )
 
-        try:
-            enabled = bool(load_update_config().enabled)
-        except Exception:  # noqa: BLE001 — 配置损坏回引擎缺省，logger 留痕
-            logger.exception("update status config read failed")
-            enabled = True  # 引擎缺省 enabled=True（键缺失=启用周期检查）
-        st = refresh_live_versions(read_status())
+        st = refresh_live_versions(st)
         if not st:
             # never-checked 形态：前端据此渲染「尚未检查」空态而非报错
-            self._json({
+            return {
                 "checked": False,
                 "status_path": str(STATUS_PATH.name),
                 "framework": None,
@@ -56,14 +63,24 @@ class H18UpdateRoutesMixin:
                 "apply": None,
                 "progress": None,
                 "enabled": enabled,
-            })
-            return
-        self._json({**st, "checked": True,
-                    "apply_stale": self._apply_running_stale(
-                        self._apply_segment(st)),
-                    "progress": self._read_download_progress(
-                        self._apply_segment(st), PROGRESS_PATH, _json),
-                    "enabled": enabled})
+            }
+        return {**st, "checked": True,
+                "apply_stale": self._apply_running_stale(
+                    self._apply_segment(st)),
+                "progress": self._read_download_progress(
+                    self._apply_segment(st), PROGRESS_PATH, _json),
+                "enabled": enabled}
+
+    @staticmethod
+    def _enabled() -> bool:
+        """update.enabled 实际配置；配置损坏回引擎缺省（logger 留痕）。"""
+        from core.self_update import load_update_config
+
+        try:
+            return bool(load_update_config().enabled)
+        except Exception:  # noqa: BLE001 — 配置损坏回引擎缺省
+            logger.exception("update status config read failed")
+            return True  # 引擎缺省 enabled=True（键缺失=启用周期检查）
 
     @staticmethod
     def _apply_segment(st) -> dict:
@@ -104,6 +121,10 @@ class H18UpdateRoutesMixin:
 
         检查失败（网络/限流/双腿全败）是业务结果：200 + ok=false + 可读
         message（与状态文件 last_error 一致），前端据此刷新卡片失败态。
+        ``status`` 经 ``_status_payload`` 装饰——前端 ``setData(res.status)``
+        直接消费，形状 MUST 与 GET /api/update/status 一致（含 checked /
+        enabled / apply_stale / progress），否则点完检查会误渲染「尚未执行
+        过更新检查」空态（2026-12-22 用户实测）。
         """
         from core.self_update import run_check
 
@@ -113,16 +134,19 @@ class H18UpdateRoutesMixin:
             logger.exception("update check crashed")
             self._error(500, "检查执行异常，请查看服务端日志")
             return
+        enabled = self._enabled()
         if status.get("skipped") == "locked":
-            # 锁被占回包装形态非检查结果：本次未执行按业务结果 ok:false，内层现态透传（下发包装体会污染前端卡片）
+            # 锁被占回包装形态非检查结果：本次未执行按业务结果 ok:false，内层现态
+            # 透传（同走装饰：有现态 checked=True、无现态回 never-checked 形状；
+            # 下发包装体会污染前端卡片）
             self._json({"ok": False, "error": "他方检查进行中，本次未执行",
-                        "status": status.get("status") or {}})
+                        "status": self._status_payload(status.get("status") or {}, enabled)})
             return
         if status.get("last_error"):
             self._json({"ok": False, "error": status["last_error"],
-                        "status": status})
+                        "status": self._status_payload(status, enabled)})
             return
-        self._json({"ok": True, "status": status})
+        self._json({"ok": True, "status": self._status_payload(status, enabled)})
 
     def _api_update_apply_post(self, q: dict) -> None:
         """POST /api/update/apply：受理分离编排进程（进行中/锁占用 409）。"""

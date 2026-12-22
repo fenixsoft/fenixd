@@ -128,6 +128,55 @@ class TestUpdateCheckRoute:
         assert body["ok"] is False
         assert "限流" in body["error"]
 
+    def test_check_success_status_carries_same_shape_as_get(self, server_fx,
+                                                            update_env, monkeypatch):
+        # 用户实测（2026-12-22）：点「立即检查」后卡片反而渲染「尚未执行过更新
+        # 检查」空态——前端 setData(res.status) 直接消费本响应，而 status 曾是
+        # status.json 原样（无 GET 侧装饰字段），data.checked 为 undefined 命中
+        # `!data?.checked` 分支，直到 30s 轮询才被 GET 形状覆盖。POST 下发的
+        # status MUST 与 GET /api/update/status 同形状（装饰单源）。
+        _, srv = server_fx
+        monkeypatch.setattr(self_update_mod, "run_check", lambda *a, **k: {
+            "framework": {"update_available": True}, "last_error": None,
+            "last_check_at": "2026-12-22T00:00:00Z"})
+        status, body = srv.post("/api/update/check")
+        assert status == 200 and body["ok"] is True
+        st = body["status"]
+        assert st["checked"] is True
+        assert isinstance(st["enabled"], bool)
+        assert st["apply_stale"] is False
+        assert st["progress"] is None
+        assert st["framework"]["update_available"] is True
+
+    def test_check_failure_status_carries_checked_true(self, server_fx, update_env,
+                                                       monkeypatch):
+        # 失败分支同样被前端 setData 消费：last_error 已落盘（检查确实执行过），
+        # status 缺 checked 会与「上次检查失败」Alert 并列渲染「从未检查」矛盾空态
+        _, srv = server_fx
+        monkeypatch.setattr(self_update_mod, "run_check", lambda *a, **k: {
+            "framework": {}, "plugins": {}, "last_error": "GitHub API 限流"})
+        status, body = srv.post("/api/update/check")
+        assert body["ok"] is False
+        assert body["status"]["checked"] is True
+
+    def test_check_locked_inner_status_decorated(self, server_fx, update_env,
+                                                 monkeypatch):
+        # 锁被占：内层现态透传也走同一装饰——有现态 checked=True；无现态（首次
+        # 检查即撞锁）回 never-checked 形状而非裸 {}（裸 {} 同样命中前端空态但
+        # 语义上应是「尚未检查」而非「检查结果为空」）
+        _, srv = server_fx
+        monkeypatch.setattr(self_update_mod, "run_check", lambda *a, **k: {
+            "skipped": "locked",
+            "status": {"framework": {}, "last_check_at": "2026-12-22T00:00:00Z"}})
+        status, body = srv.post("/api/update/check")
+        assert body["ok"] is False
+        assert body["status"]["checked"] is True
+        monkeypatch.setattr(self_update_mod, "run_check",
+                            lambda *a, **k: {"skipped": "locked", "status": {}})
+        _, body = srv.post("/api/update/check")
+        assert body["status"]["checked"] is False
+        assert body["status"]["framework"] is None
+
 
 class TestUpdateApplyRoute:
     def test_apply_accepted(self, server_fx, update_env, monkeypatch):
