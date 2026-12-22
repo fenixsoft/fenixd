@@ -554,7 +554,8 @@ def read_progress_lines(project_root, spec: str, round_no: int) -> list:
     except OSError:
         return []
     out: list = []
-    for line in raw.splitlines():
+    # 按 \n 硬分割而非 splitlines()：写侧 json.dumps 不转义 U+2028 等分隔符，splitlines() 会把含该字符的判词行裂半丢弃
+    for line in raw.split("\n"):
         stripped = line.strip()
         if not stripped:
             continue
@@ -1923,6 +1924,10 @@ class IntegrationVerifyLane:
             self._do_execute(spec, round_no)
         except Exception as e:  # noqa: BLE001 — 执行体任何异常折叠为轮次失败
             self._log("error", f"集成验证轮执行异常 '{spec}' #{round_no}: {type(e).__name__}: {e}")
+            # 异常路径与其余收尾路径同纪律：落终态前按台账 endpoint 就地销毁已建容器（空 = 尚未建容器）
+            endpoint = str((read_round(self.project_root, spec, round_no) or {}).get("endpoint") or "")
+            if endpoint:
+                self._destroy_quiet(endpoint)
             record = finish_round(self.project_root, spec, round_no, ROUND_FAILED,
                                   failure_kind="agent", reason=f"执行异常: {type(e).__name__}")
             if record:
