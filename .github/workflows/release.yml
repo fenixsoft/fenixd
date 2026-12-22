@@ -1,5 +1,6 @@
 # fenixd 发布流水线：打 tag（v*）→ 构建 dashboard 产物 → 打包 → Windows 装得动
-# 冒烟门 → 全绿才发布 GitHub Release。
+# 冒烟门 → 全绿才发布 GitHub Release（正文 = tag 附注，轻量 tag 拒绝发布，
+# 见 CLAUDE.md「发布与打 tag」）。
 # 用户经 install.sh/install.ps1 部署预构建产物，无需本地 Node 环境
 # （dist 已不入 git：任何环境的交付件从本环境 src 构建——release 环境的
 # "本环境"即本 workflow；源码使用者按 .fenix/verify.yaml prepare 自行构建）。
@@ -143,6 +144,25 @@ jobs:
     needs: [release, pack-smoke]
     runs-on: ubuntu-latest
     steps:
+      # Release 正文 = tag 附注（CLAUDE.md「发布与打 tag」）：轻量 tag 在此拒绝发布，
+      # GitHub 自动生成的 What's Changed / 对比链接由 generate_release_notes 追加在正文之后。
+      # checkout 只为读 tag 对象：fetch-tags 保证附注对象在手（publish 作业本身不用源码）。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          fetch-tags: true
+
+      - name: 读取 tag 附注作为 Release 正文（轻量 tag 拒绝发布）
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          type="$(git tag -l --format='%(objecttype)' "$TAG")"
+          if [ "$type" != "tag" ]; then
+            echo "::error::tag ${TAG} 是轻量 tag（无附注）。按 CLAUDE.md「发布与打 tag」约定须写本版变更摘要后重打：git tag -d ${TAG} && git push origin :refs/tags/${TAG} && git tag -a ${TAG} -F <说明文件> --cleanup=whitespace && git push origin ${TAG}"
+            exit 1
+          fi
+          git tag -l --format='%(contents)' "$TAG" > release-notes.md
+          echo "--- Release 正文 ---"; cat release-notes.md
+
       - uses: actions/download-artifact@v4
         with:
           name: fenixd-dist
@@ -155,6 +175,7 @@ jobs:
             dist/fenixd-*.tar.gz
             dist/fenixd-*.zip
             dist/fenixd-*.sha256
+          body_path: release-notes.md
           generate_release_notes: true
 
       # 发版完成后通知 dsh-plugins 仓做插件发布检查（fenix-release-sync）：
