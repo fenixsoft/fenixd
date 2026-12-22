@@ -171,6 +171,11 @@ ARITY_WHITELIST = [
     #     同名异签名——同族 1/4/5/6/7/8/10/11/13/14/15 的 str.format 误报
     #    （收口引入调用点时补豁免，回归红灯补齐）。
     ("fenixd.py", "format", "message"),
+    # 17. uidebug_io.py 批注归档文件名模板 ARCHIVE_FILE_TEMPLATE.format(
+    #     round=...)（feedback.round-{round}.json，{round} 具名占位全关键字
+    #     展开）与 Formatter.format(self, record) 同名异签名——同族
+    #     1/4/5/6/7/8/10/11/13/14/15/16 的 str.format 误报（回归红灯补齐）。
+    ("core/dashboard/uidebug_io.py", "format", "ARCHIVE_FILE_TEMPLATE"),
 ]
 
 # seam 名黑名单（unique_seams 的 blacklist 参数）：dict/Mapping.update
