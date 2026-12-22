@@ -1403,7 +1403,7 @@ def run_systemctl(args, timeout: float = 30, *,
     if not ok:
         raise SystemdHostingError(
             "需要 systemd：systemctl 不可用（非 systemd 环境？）。"
-            "fenixd 托管链已迁移 systemd unit 承载（tmux 路径退役），"
+            "Fenix Harness 托管链已迁移 systemd unit 承载（tmux 路径退役），"
             "请在 systemd 环境运行或人工以旧配方恢复。"
         )
     try:

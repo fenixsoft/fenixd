@@ -310,7 +310,7 @@ def _reap_autodraft_proc(proc) -> None:
 
 
 def _self_cert_script() -> str:
-    """fenixd 自证 CLI 绝对路径（本仓 bin/fenix_verify_contract.py）。
+    """Fenix Harness 自证 CLI 绝对路径（本仓 bin/fenix_verify_contract.py）。
 
     起草目标是任意被监控项目，不能假设目标仓里有该脚本；脚本自身处理
     sys.path，cwd 无关，绝对路径跨项目可用。
@@ -342,7 +342,7 @@ def _autodraft_prompt(proot: Path, project_name: str, full_contract: bool) -> st
             "项目无可用测试体系时维持原契约不变并输出 no_test_system marker 结案。\n"
         )
     return f"""你是验证契约起草器。目标项目根：{proot}（项目名 {project_name}），以它为工作目录。
-fenixd 自证脚本（绝对路径，任意 cwd 可用）：python3 {_self_cert_script()} <项目根>
+Fenix Harness 自证脚本（绝对路径，任意 cwd 可用）：python3 {_self_cert_script()} <项目根>
 
 任务：{task}
 
@@ -718,7 +718,7 @@ class H12RegressionRoutesMixin:
             self._error(*guard)
             return
 
-        # 键名契约：信号 payload 用 created（fenixd
+        # 键名契约：信号 payload 用 created（Fenix Harness
         # ._check_regression_fix_requests 读 created 回链结果文件
         # request_created）；响应键沿同族 _api_regression_run 叫 requested_at，
         # 取值即此 created——两键同源仅命名语境不同

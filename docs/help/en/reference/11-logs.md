@@ -13,7 +13,7 @@ All timestamps are UTC (not called out again in the `docs`).
 
 | Category | Location | Form | Representative files |
 |------|------|------|---------|
-| Daemon and process logs | `.fenix/logs/` | Append (JSON lines / text lines) | fenixd.log, supervisor.log |
+| Daemon and process logs | `.fenix/logs/` | Append (JSON lines / text lines) | fenix-harness.log, supervisor.log |
 | Agent run streams | `.fenix/runs/` | Line-by-line appended JSONL | `impl-<spec>-*.jsonl` |
 | Audit logs | Top level of `.fenix/` | append-only JSONL / atomically rewritten JSON | hook_audit.jsonl, admin_alerts.json |
 | Project event ledger | `.fenix/PROJECT_LOG.md` | Appended Markdown | PROJECT_LOG.md |
@@ -24,15 +24,15 @@ The last category is **not logs** (no history to query, deleted once consumed) a
 
 ## Daemon logs
 
-### fenixd.log — the framework's only structured runtime log
+### fenix-harness.log — the framework's only structured runtime log
 
 | Item | Description |
 |---|---|
-| Rotation | 10MB per file, 5 historical files kept (`fenixd.log.1` … `fenixd.log.5`), managed by the RotatingFileHandler in `core/logger.py` |
+| Rotation | 10MB per file, 5 historical files kept (`fenix-harness.log.1` … `fenix-harness.log.5`), managed by the RotatingFileHandler in `core/logger.py` |
 | Format | One JSON object per line; example and fields below |
 | Writers | All components inside the daemon persist through a shared Logger; the dashboard server process does not share the Logger instance and appends across processes in the same format through `record_project_event` in `core/dashboard/data/log_index.py` |
 | Consumers | AdminMonitor rule detection, the Dashboard log page and timeline, `/fenix-status`, manual forensics |
-| Offset index | `logs/.idx/fenixd.log.offsets.json` stores the first-line offsets of 64KB blocks so the Dashboard can read tail slices of the log without scanning the whole file; built in full/incrementally by `log_index.py`, persisted atomically, and silently degrades to a full scan if the build fails |
+| Offset index | `logs/.idx/fenix-harness.log.offsets.json` stores the first-line offsets of 64KB blocks so the Dashboard can read tail slices of the log without scanning the whole file; built in full/incrementally by `log_index.py`, persisted atomically, and silently degrades to a full scan if the build fails |
 
 ```json
 {"timestamp": "2026-09-14T09:37:33.594539Z", "level": "INFO", "component": "state_machine", "message": "Transition: evo-judge-rerun-stability blocked → reviewing", "context": {"updates": {"status": "reviewing"}}}
@@ -49,7 +49,7 @@ Fields: `timestamp` (UTC), `level` (DEBUG/INFO/WARNING/ERROR), `component` (the 
 |---|---|
 | Format | Plain text lines (not JSON); example below |
 | Writers | `log()` in `bin/fenixd_supervisor.py`, with the file as the only sink; the same startup redirect also funnels the daemon process's stdout/stderr into this file |
-| Content | supervisor start / the hosted daemon's start, exit codes and restart actions, SIGKILL, circuit breaker markers. When troubleshooting "why did the daemon restart", look here first and then cross-check fenixd.log |
+| Content | supervisor start / the hosted daemon's start, exit codes and restart actions, SIGKILL, circuit breaker markers. When troubleshooting "why did the daemon restart", look here first and then cross-check fenix-harness.log |
 | Rotation | No rotation; appended continuously |
 
 ```
@@ -91,7 +91,7 @@ Exceptions: ops lane runs without a spec segment do not use the `<spec>-<unix se
 | `user` | CLI response events (tool_result is wrapped inside) |
 | `provider_marker` | The gateway/model chain marker written before an attempt starts (spec, agent_type, provider, model, chain_index/chain_len) |
 | `result` | Success terminal state (num_turns, result text, session_id, total_cost_usd); guaranteed to be the last line of the file |
-| `run_metrics` | Run wrap-up metrics summary (same source as the run metrics line in fenixd.log) |
+| `run_metrics` | Run wrap-up metrics summary (same source as the run metrics line in fenix-harness.log) |
 | `stderr` | Catch-all line for CLI stderr noise |
 | `throttled-wait` | Keep-alive heartbeat while the planner waits on gateway throttling |
 | `timeout_extension` / `turn_extension` | Timeout supervision / turn limit extension records |
@@ -196,7 +196,7 @@ Verification progress (`<spec>.json`), scenario reports (`report.json`), per-rou
 
 | File | Write mode | Lock / rotation / retention |
 |------|---------|-----------------|
-| fenixd.log | Append (JSON lines) | RotatingFileHandler 10MB×5; cross-process O_APPEND from the dashboard |
+| fenix-harness.log | Append (JSON lines) | RotatingFileHandler 10MB×5; cross-process O_APPEND from the dashboard |
 | supervisor.log | Append (text lines) | No rotation |
 | runs/*.jsonl | Line-by-line open+flush append | O_APPEND atomicity; terminal runs moved to archive; cleanup on SPEC archive + 14-day fallback for orphaned artifacts |
 | hook_audit.jsonl / dispute_audits.jsonl | append-only | flock (`.lock` file), no rotation |
@@ -215,8 +215,8 @@ The following files look like logs but **only carry a one-shot signal, deleted o
 
 | Question to answer | Where to look |
 |--------------|--------|
-| Why the daemon/supervisor restarted | supervisor.log, cross-checked against ERRORs at the same time in fenixd.log |
-| Why a SPEC's status changed | Search fenixd.log for `Transition: <spec>` (the same source as the timeline) |
+| Why the daemon/supervisor restarted | supervisor.log, cross-checked against ERRORs at the same time in fenix-harness.log |
+| Why a SPEC's status changed | Search fenix-harness.log for `Transition: <spec>` (the same source as the timeline) |
 | Which step a run is stuck at / how many tokens it spent | The tail events of `.fenix/runs/<run_id>.jsonl` + the `run_metrics` line |
 | Why an alert fired and what the automatic disposition did | The entry with the matching id in admin_alerts.json (evidence + action_taken) |
 | Whether a hook ran successfully | The tail of hook_audit.jsonl |

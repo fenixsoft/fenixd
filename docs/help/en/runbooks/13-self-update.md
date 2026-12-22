@@ -13,8 +13,8 @@ Everything here is framework-level and shared across projects (`~/.fenix/` does 
 | `~/.fenix/update/status.json` | The single source of update state: local and remote versions of the framework/plugins, check time, failure reason, and apply orchestration phase |
 | `~/.fenix/update/audits.jsonl` | Audit trail: one line per check/apply (trigger source, target version, stage sequence, result and reason, elapsed time) |
 | `~/.fenix/update/check.lock` / `apply.lock` | Mutual-exclusion placeholder locks for check and apply (stale locks are swept automatically: check after 15 minutes, apply after 2 hours) |
-| `<parent-of-framework-root>/fenixd.old-<timestamp>` | Rollback copy from the swap (only one generation is kept) |
-| `<parent-of-framework-root>/fenixd-update-staging-<timestamp>` | Swap staging (cleaned up automatically on success/failure; for leftovers see the idempotent recovery below) |
+| `<parent-of-framework-root>/fenix-harness.old-<timestamp>` | Rollback copy from the swap (only one generation is kept) |
+| `<parent-of-framework-root>/fenix-harness-update-staging-<timestamp>` | Swap staging (cleaned up automatically on success/failure; for leftovers see the idempotent recovery below) |
 
 Quick reference for the `status.json` fields (`bin/fenix_update.py status --json` prints them directly):
 
@@ -36,7 +36,7 @@ Quick reference for the `status.json` fields (`bin/fenix_update.py status --json
 
 ### Check failure: no credentials for a private repository (401/404)
 
-fenixd is queried anonymously as a public repository; dsh-plugins tries anonymously first and falls back to local credentials on 401/404. When both legs fail, `last_error` reads like "credentials required (private repository and neither authentication leg obtained a usable token)".
+Fenix Harness is queried anonymously as a public repository; dsh-plugins tries anonymously first and falls back to local credentials on 401/404. When both legs fail, `last_error` reads like "credentials required (private repository and neither authentication leg obtained a usable token)".
 
 **Setting up private repository credentials in advance** (pick one; they are used read-only and the engine never writes the token to disk):
 
@@ -107,7 +107,7 @@ update:
   mirror: https://ghfast.top/https://github.com
 ```
 
-Measured results (13.5MB artifact fenixd-v0.2.1.tar.gz, home broadband direct connection):
+Measured results (13.5MB artifact fenix-harness-v0.2.1.tar.gz, home broadband direct connection):
 
 | Mirror | Configuration value | Result |
 |----|----|----|
@@ -132,7 +132,7 @@ The format only accepts values starting with `http://` or `https://`, an optiona
 
 Proxy and mirror can be configured at the same time: the proxy is a transport-layer setting while the mirror only rewrites the download URL prefix; with both set, the mirror URL also goes through the proxy. With a non-empty proxy configured, the version check, the mirror probe, and the artifact and sha256 downloads all go through it; saving takes effect on the next check or "one-click update" without a restart.
 
-**What a broken proxy looks like and how to handle it**: when the proxy is down, the periodic check records a network error in `last_error` (shaped like "query fenixsoft/fenixd releases/latest failed (network exception): …", with a readable reason) and retries with exponential backoff; the installed framework is unaffected. A one-click update fails at the download stage, with an error message suggesting checking `update.proxy`. Disposition: confirm the local proxy is running and the port is right, click "Check" again in the "Proxy" section, or click "Clear" to fall back to the direct/mirror channel.
+**What a broken proxy looks like and how to handle it**: when the proxy is down, the periodic check records a network error in `last_error` (shaped like "query fenixsoft/fenix-harness releases/latest failed (network exception): …", with a readable reason) and retries with exponential backoff; the installed framework is unaffected. A one-click update fails at the download stage, with an error message suggesting checking `update.proxy`. Disposition: confirm the local proxy is running and the port is right, click "Check" again in the "Proxy" section, or click "Clear" to fall back to the direct/mirror channel.
 
 ### New plugins not loading after an update
 
@@ -156,9 +156,9 @@ cat ~/.fenix/update/status.json   # the apply.failed_stage and rollback fields
 | Scene | Meaning | Disposition |
 |------|------|------|
 | Framework root present, `.old-*` present, phase=failed(rollback_restored=true) | Rollback completed | No action needed; `.old-*` is cleaned up by the next successful swap |
-| Framework root **missing**, `.old-<ts>` present | Interrupted after swap step ② and before ③, and recovery failed | `mv <parent>/fenixd.old-<ts> <framework-root>`, then bring the service back up |
+| Framework root **missing**, `.old-<ts>` present | Interrupted after swap step ② and before ③, and recovery failed | `mv <parent>/fenix-harness.old-<ts> <framework-root>`, then bring the service back up |
 | Framework root present (new version), `.old-<ts>` present, phase=failed(start) | Swap completed but the service did not come back | Choose between rolling back or accepting the new version: accept → start the service by hand and delete the extra generations other than `.old-*`; roll back → see §12.6 of the installation manual |
-| `fenixd-update-staging-*` leftover | Interrupted during the download/assertion stage | If complete (with all manifest files) it is taken over automatically by the next orchestration; otherwise delete it directly |
+| `fenix-harness-update-staging-*` leftover | Interrupted during the download/assertion stage | If complete (with all manifest files) it is taken over automatically by the next orchestration; otherwise delete it directly |
 
 After a manual recovery, run `python3 bin/fenix_update.py status` to confirm the `apply` section is consistent with the local `VERSION`, then trigger a check once more to return to the normal cycle.
 
@@ -170,7 +170,7 @@ Mechanical orchestration has failure surfaces it cannot close out on its own (th
 - **Trigger condition**: apply=failed and the local version still lags the remote; or running/queued has been stalled for more than 1 hour with no progress. When the local version is already up to date (the user resolved it by hand) it does not trigger.
 - **Storm protection**: the same incident is not spawned again within 6 hours; at most 3 times in 24 hours; a successful apply resets the counter. The state is in `~/.fenix/update/rescue-state.json`.
 - **Task brief contents** (`~/.fenix/update/rescue-task-<timestamp>.md`): collect evidence → write the `.fenix/stop` flag to stop the stray service tree (no privilege escalation) → call the orchestration entry point directly with the parent directory as cwd to complete the swap → delete the flag to bring the daemon back up automatically → `nssm start fenix-dashboard` (a UAC prompt appears; **the user must be present to approve it**) → desktop-rebind → clean up → final verification. The full log is in `rescue-<timestamp>.log`, and the result summary is written to `rescue-result.md`.
-- **Service enrollment**: the stop/start step also enumerates the NSSM `fenixd-*` project services (including projects not registered in the registry) and stops and starts them together, so the scenario where a zombie service tree locks the old root and fails the swap is fixed at the root by the orchestration itself.
+- **Service enrollment**: the stop/start step also enumerates the NSSM `fenix-harness-*` project services (including projects not registered in the registry) and stops and starts them together, so the scenario where a zombie service tree locks the old root and fails the swap is fixed at the root by the orchestration itself.
 - **How to turn it off**: configuring `update.enabled: false` (the auto-check switch on the settings page) disables both the automatic check and rescue spawning; the environment variable `FENIX_RESCUE_DISABLE=1` turns off rescue alone (for test/controlled environments). When the dsh CLI is not installed, rescue degrades to "write the task brief to disk", and you can execute it manually per the brief.
 
 ## Related documents

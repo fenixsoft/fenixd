@@ -5,11 +5,11 @@ import { test, expect } from '@playwright/test';
 const BASE = process.env.V2_BASE_URL || 'http://127.0.0.1:8787';
 
 // 实时渲染测试用有 finished run 的 SPEC(v2-config-page 的 impl/planner-judge run 为 done)
-const PROJECT_DONE = 'fenixd';
+const PROJECT_DONE = 'fenix-harness';
 const SPEC_DONE   = 'v2-config-page';
 
 // DELETE watch 断言用有 live (running) run 的 SPEC(v2-config-page 当前 planner-plan run 为 running)
-const PROJECT_LIVE = 'fenixd';
+const PROJECT_LIVE = 'fenix-harness';
 const SPEC_LIVE    = 'v2-config-page';
 
 async function trackErrors(page) {

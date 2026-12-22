@@ -20,7 +20,7 @@
 Guest 内（RDP 进入后 PowerShell）：
 
 ```powershell
-cd Z:\fenixd\tests\integration\windows
+cd Z:\fenix-harness\tests\integration\windows
 powershell -ExecutionPolicy Bypass -File run_integration.ps1
 ```
 

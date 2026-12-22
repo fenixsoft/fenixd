@@ -283,7 +283,7 @@ class TestShutdownStopsDispatch(unittest.TestCase):
 # ═══════════════════════════════════════════════════════════════════
 
 def _mk_fenix_project(base: Path, name: str) -> Path:
-    """在 base/name 下构造一个可被识别的 Fenixd 项目（.fenix/STATE.md + .fenix/config.yaml）。"""
+    """在 base/name 下构造一个可被识别的 Fenix Harness 项目（.fenix/STATE.md + .fenix/config.yaml）。"""
     proot = base / name
     (proot / ".fenix" / "logs").mkdir(parents=True, exist_ok=True)
     (proot / ".fenix" / "runs").mkdir(parents=True, exist_ok=True)
@@ -309,7 +309,7 @@ class TestRegistryDefaultDiscovery(unittest.TestCase):
         self.home.mkdir()
         self.proj_a = _mk_fenix_project(self.home, "projectA")
         self.proj_b = _mk_fenix_project(self.home, "projectB")
-        # 轻量 Fenixd 目录：仅 .fenix/STATE.md 即被发现（无需 .fenix/config.yaml）
+        # 轻量 Fenix Harness 目录：仅 .fenix/STATE.md 即被发现（无需 .fenix/config.yaml）
         fake = self.home / "lite-project"
         fake.mkdir()
         (fake / ".fenix").mkdir()

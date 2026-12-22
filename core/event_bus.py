@@ -1,5 +1,5 @@
 """
-event_bus.py — File-system event monitoring for fenixd.
+event_bus.py — File-system event monitoring for Fenix Harness.
 
 Watches STATE.md for changes using a checksum polling loop (2s tick,
 exponential backoff on persistent read failures) and dispatches internal
@@ -150,7 +150,7 @@ class EventBus:
         # 并发保护（code-review item c076ad6c840c）：``_known_specs`` 的
         # 「读旧值 → diff → 整体重写」是一段 read-modify-write 临界区，由三条
         # 线程共享——``_watch_loop``、``_periodic_scan_loop``（→ _dispatch_changes）、
-        # ``fenixd-initial-scan``。无锁时两个重叠轮次会（a）读到同一 old_status 而
+        # ``fenix-harness-initial-scan``。无锁时两个重叠轮次会（a）读到同一 old_status 而
         # **重复派发**同一状态迁移（重复 spec_* 事件 / hook 回调），或（b）一方的
         # ``_update_known_state`` 重写覆盖另一方刚建立的快照，使迁移双方都观测不到、
         # 事件被静默丢弃到下一轮全扫。``_dispatch_changes`` 对 PM Engine 非幂等，
@@ -290,7 +290,7 @@ class EventBus:
             else:
                 self._watch_thread = threading.Thread(
                     target=self._watch_loop,
-                    name="fenixd-watcher",
+                    name="fenix-harness-watcher",
                     daemon=True,
                 )
                 self._watch_thread.start()
@@ -343,7 +343,7 @@ class EventBus:
                 self._scan_thread = threading.Thread(
                     target=self._periodic_scan_loop,
                     args=(poll_interval,),
-                    name="fenixd-scanner",
+                    name="fenix-harness-scanner",
                     daemon=True,
                 )
                 self._scan_thread.start()
@@ -408,7 +408,7 @@ class EventBus:
         """把初扫主体提交到后台线程（fix-spec-review-blocking-dispatch 4.2/4.3）。
 
         fenixd.start() 在 ``event_bus.start()``（基线快照 + watcher/scanner 启动）
-        之后调用：扫描主体在独立 daemon 线程执行（命名对齐 ``fenixd-*`` 同族），
+        之后调用：扫描主体在独立 daemon 线程执行（命名对齐 ``fenix-harness-*`` 同族），
         立即返回，MUST NOT 阻塞调用方进入主循环。扫描异常由 ``_run_full_scan_body``
         内部逐段捕获（单条 SPEC 失败只跳过该条），线程级异常不向上冒泡。
         线程句柄由 EventBus 持有（``_initial_scan_thread``），``stop()`` 收口语义
@@ -435,7 +435,7 @@ class EventBus:
                 return
             self._initial_scan_thread = threading.Thread(
                 target=self._run_full_scan_body,
-                name="fenixd-initial-scan",
+                name="fenix-harness-initial-scan",
                 daemon=True,
             )
             self._initial_scan_thread.start()

@@ -103,7 +103,7 @@ def _atomic_write_request(req_path: Path, payload: dict, tmp_prefix: str) -> tup
     isoformat 微秒级但同进程双请求理论上仍可能重复，不用作归属判据），
     replace 后立即回读文件比对：write_id ≠ 本次值即被并发后写者覆盖。
 
-    消费方（fenixd ``_consume_request_file`` 及各 ``_check_*``）按宽松
+    消费方（Fenix Harness ``_consume_request_file`` 及各 ``_check_*``）按宽松
     ``payload.get`` 解析，新增字段无害。单请求路径行为完全不变：回读即
     本次值（或回读失败无法证伪归属时按本次胜出，不因回读抖动引入假冲突）。
 
@@ -1749,10 +1749,10 @@ def clear_spec_error(project_root, spec: str) -> dict:
         return {"ok": False, "found": True,
                 "error": "spec 已并发删除或写入被拒，清除未落盘"}
     # 清错留痕（evo-promotion-lint-wakeup 3.1）：dashboard 是独立进程，本侧
-    # std logging 只进 dashboard.log（已停滞），daemon 侧 fenixd.log 看不到
+    # std logging 只进 dashboard.log（已停滞），daemon 侧 fenix-harness.log 看不到
     # 清空动作（实证：fix-windows-review-longtail 15:53:52Z 的无日志清空即此
     # 缺口）。成功清空时向与 daemon 同源的共享 sink（项目 .fenix/logs/
-    # fenixd.log，经 project_state_logger 按项目根缓存复用）显式写一行留痕：
+    # fenix-harness.log，经 project_state_logger 按项目根缓存复用）显式写一行留痕：
     # spec 名、清空来源、被清 error 摘要。不改 STATE 写语义（update_spec 已
     # 落盘，本行纯观测）；audit_logger 专名与模块级 std logging logger 区分
     # （同 4e77fe1344f6 惯例）。

@@ -5,7 +5,7 @@
 
 ## 1. 背景与意图
 
-fenixd 的 UI 由 implementer agent 按 SPEC 逐轮产出，agent 无跨轮记忆，设计决策散落在
+Fenix Harness 的 UI 由 implementer agent 按 SPEC 逐轮产出，agent 无跨轮记忆，设计决策散落在
 各 SPEC 定稿、`shared.ts` 常量表、事故记忆中——契约靠口口相传，已被蒸馏治理实证会漂移。
 生态调研结论：DESIGN.md 是 Google Stitch 提出的约定（`AGENTS.md : 怎么建项目 ::
 DESIGN.md : 该长什么样`），纯 markdown 放仓库根，任何 AI agent 可读（参考

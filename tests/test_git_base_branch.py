@@ -107,7 +107,7 @@ class TestResolveBaseBranch(_TmpRepoCase):
         self.assertEqual(resolve_base_branch(root), "master")
 
     def test_main_trunk(self):
-        """main 主干（fenixd 自身形态）→ main，既有口径零漂移。"""
+        """main 主干（Fenix Harness 自身形态）→ main，既有口径零漂移。"""
         root = make_repo(Path(self.tmp) / "repo", trunk="main")
         self.assertEqual(resolve_base_branch(root), "main")
 
@@ -124,7 +124,7 @@ class TestResolveBaseBranch(_TmpRepoCase):
         self.assertEqual(resolve_base_branch(root), "trunk")
 
     def test_origin_head_main(self):
-        """origin/HEAD 指向 origin/main → main（与 fenixd 现行为一致）。"""
+        """origin/HEAD 指向 origin/main → main（与 Fenix Harness 现行为一致）。"""
         root = make_repo(Path(self.tmp) / "repo", trunk="main")
         attach_origin(root, "main")
         self.assertEqual(resolve_base_branch(root), "main")
@@ -229,11 +229,11 @@ class TestLegacySnapshotMaster(_TmpRepoCase):
         self.assertIn("[fenix] impl 0", snap)
 
 
-# ── 5.2: _ahead_commit_count 级语义（fenixd 侧公开路径）─────────────────────
+# ── 5.2: _ahead_commit_count 级语义（Fenix Harness 侧公开路径）─────────────────────
 
 
 class TestAheadCommitCountFenixd(_TmpRepoCase):
-    """5.2: master 主干无 remote 仓的 ahead 计数（经 fenixd 公开路径）。
+    """5.2: master 主干无 remote 仓的 ahead 计数（经 Fenix Harness 公开路径）。
 
     该值为 ``_preserve_interrupted_runs`` / ``_preserve_implementing_specs``
     保全条目 ``ahead_commits`` 字段的来源：修复前本形态下

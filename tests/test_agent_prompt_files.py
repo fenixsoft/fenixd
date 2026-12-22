@@ -356,17 +356,17 @@ class TestDeadKeywords:
 
 
 class TestProjectAgentsDirResolution:
-    """Scenario: fenixd 自身按普通项目处理；仅废弃软链布局（.fenix/agents
+    """Scenario: Fenix Harness 自身按普通项目处理；仅废弃软链布局（.fenix/agents
     解析为通用层目录）读取零注入、写入拒绝。
 
-    2026-09-05 用户决策：不对 fenixd 特殊处理——其项目级提示词即
+    2026-09-05 用户决策：不对 Fenix Harness 特殊处理——其项目级提示词即
     <root>/.fenix/agents/（真实目录，与通用层 agents/ 互不相干），照常
     可编辑、派发时注入。原「自引用项目禁用编辑」（add-agent-prompt-files
     D4）语义退役，仅保留路径解析级防护（project_agents_dir）。
     """
 
     def test_self_project_extra_injected(self, tmp_path, monkeypatch):
-        """项目根即框架根（fenixd 自身）→ 项目级附加照常注入（代码无任何分支）。"""
+        """项目根即框架根（Fenix Harness 自身）→ 项目级附加照常注入（代码无任何分支）。"""
         proot = tmp_path / "selfproj"
         _mk_spec_dir(proot, "demo")
         extra = proot / ".fenix" / "agents"

@@ -1,11 +1,11 @@
-# fenixd 托管链 systemd 化设计（systemd 彻底替代 tmux 承载层）
+# Fenix Harness 托管链 systemd 化设计（systemd 彻底替代 tmux 承载层）
 
 日期：2026-11-04（同日二稿：回填 builder check 8 条定案）
 状态：已定稿（brainstorm 收敛，用户拍板三项决策 + builder check 全部定案），转 fenix-new 立项
 
 ## 背景与动机
 
-2026-11-04 00:53 宿主机发生全用户态 SIGKILL 事件（内核/systemd[1] 存活）：有 systemd unit 的服务（如 `dsh-web.service`）在事件后自动恢复，而 fenixd 的 supervisor→daemon→dashboard 整条托管链只住在 tmux、无任何 unit，无人拉起，停机 7.75 小时至人工按配方恢复。
+2026-11-04 00:53 宿主机发生全用户态 SIGKILL 事件（内核/systemd[1] 存活）：有 systemd unit 的服务（如 `dsh-web.service`）在事件后自动恢复，而 Fenix Harness 的 supervisor→daemon→dashboard 整条托管链只住在 tmux、无任何 unit，无人拉起，停机 7.75 小时至人工按配方恢复。
 
 systemd 是唯一能在「全部进程死亡」后拉回的**进程外**监督者；进程内加固（SIGHUP handler、setsid）防不了全用户态 SIGKILL。此外 supervisor 看门狗自身也是链条内进程，「看门狗没有看门狗」的问题在宿主机级事件下必然暴露。
 
@@ -13,12 +13,12 @@ systemd 是唯一能在「全部进程死亡」后拉回的**进程外**监督�
 
 1. **systemd 彻底替代 tmux 承载层**——不是兜底、不是并存，tmux 从托管链退役。
 2. **开机自启**（enable）——机器真重启后框架自动恢复运转、照常派发。
-3. **通用能力，不做项目级特殊处理**——所有 fenixd 项目一视同仁可装；本次实际落地 = fenixd（managed）+ dashboard 两个常驻服务，其余 4 个 stopped 项目只获得能力、不迁移。
+3. **通用能力，不做项目级特殊处理**——所有 Fenix Harness 项目一视同仁可装；本次实际落地 = Fenix Harness（managed）+ dashboard 两个常驻服务，其余 4 个 stopped 项目只获得能力、不迁移。
 
 ## 目标
 
 - 进程崩溃 / 宿主机级事件后，supervisor、daemon、dashboard 全部由 systemd 自动拉回。
-- 机器真重启后 fenixd daemon 与 dashboard 自动上线（WantedBy=multi-user.target）。
+- 机器真重启后 Fenix Harness daemon 与 dashboard 自动上线（WantedBy=multi-user.target）。
 - 托管链既有语义零变化：restart_request 消费、排水与 sigkill_wait 动态窗、script_hash 陈旧度凭据、hosting 三态判定、install-hosting 端点、supervisor_missing 告警、**熔断语义（supervisor_fused）**。
 - 启停入口从 tmux 语义整体迁移到 systemctl 语义：`start_daemon`/`stop_daemon`/install-hosting、dashboard 重启协议（含 hook_engine 内置 `restart-dashboard` 动作）、`/fenix-setup` 与 `/fenix-dashboard` 配方。
 
@@ -26,9 +26,9 @@ systemd 是唯一能在「全部进程死亡」后拉回的**进程外**监督�
 
 - 不改 daemon/supervisor 业务语义（信号转发收尾、排水窗口、熔断判定、restart_request 协议全部保持；仅退出**码**按下文协议约定）。
 - 不迁移 stopped 项目（没有进程要搬，下次启动自然走新路径）。
-- 不动 `dsh-web.service`（已存在，不归 fenixd 管）。
+- 不动 `dsh-web.service`（已存在，不归 Fenix Harness 管）。
 - 不保留 tmux 承载回退、不做非 systemd 环境适配；systemctl 不可用时按 supervisor-hosting 项目根校验的同款风格打印可读错误并拒绝启动。
-- 日志文件布局不变：supervisor.log / fenixd.log 照旧写文件（读侧零改动），stdout 额外进 journald 备查。
+- 日志文件布局不变：supervisor.log / fenix-harness.log 照旧写文件（读侧零改动），stdout 额外进 journald 备查。
 
 ## 反目标（出现即失败）
 
@@ -41,7 +41,7 @@ systemd 是唯一能在「全部进程死亡」后拉回的**进程外**监督�
 
 ### unit 形态
 
-- 每项目一条静态 unit：`fenixd-<项目名>.service`（项目名做文件名安全化），`WorkingDirectory=<项目根>`，`ExecStart=python3 .fenix/bin/fenixd_supervisor.py --project-root <项目根>`。**daemon 必须仍是 supervisor 的子进程**（唯一托管启动路径契约保持，systemd 监督的对象是 supervisor，不是 daemon）。
+- 每项目一条静态 unit：`fenix-harness-<项目名>.service`（项目名做文件名安全化），`WorkingDirectory=<项目根>`，`ExecStart=python3 .fenix/bin/fenixd_supervisor.py --project-root <项目根>`。**daemon 必须仍是 supervisor 的子进程**（唯一托管启动路径契约保持，systemd 监督的对象是 supervisor，不是 daemon）。
 - dashboard 一条：`fenix-dashboard.service`，WorkingDirectory=框架主树，`ExecStart=python3 .fenix/bin/fenix_dashboard.py --serve`。
 - **Restart 策略：`Restart=on-failure` + 退出码协议**（builder check 定案 #1——`Restart=always` 会结构性架空熔断：新 pid 清旧熔断标记→再拉→再熔断→再拉，且每轮发 critical 告警）。supervisor 的四条**有意退出**路径以约定退出码退出、systemd 不拉回：
   - 退出码 0：停机信号收尾、stop 旗标在场退出（显式停止语义保持）；
@@ -52,7 +52,7 @@ systemd 是唯一能在「全部进程死亡」后拉回的**进程外**监督�
 
 ### unit 运行环境（builder check 定案 #2——不能「默认从简」）
 
-生产链必需的 env 以 **`EnvironmentFile`（0600 root 属主，如 `/etc/fenixd/fenixd.env`）** 承载，不裸写进 unit（unit 文件全局可读，密钥不可入）。键集来源 = 切换时刻从在跑 daemon/dashboard 的 `/proc/<pid>/environ` **机械捕获**，套会话身份 denylist：
+生产链必需的 env 以 **`EnvironmentFile`（0600 root 属主，如 `/etc/fenix-harness/fenix-harness.env`）** 承载，不裸写进 unit（unit 文件全局可读，密钥不可入）。键集来源 = 切换时刻从在跑 daemon/dashboard 的 `/proc/<pid>/environ` **机械捕获**，套会话身份 denylist：
 
 - **剥离**（会话身份/监视绑定键，入库即事故）：`CLAUDE_PID`、`CLAUDECODE`、`CLAUDE_CODE_*`、`AI_AGENT`、`IS_SANDBOX`、`GIT_ASKPASS`、`CLAUDE_CODE_MESSAGING_*`、`CLAUDE_CODE_SSE_PORT` 等全部会话专属键。
 - **保留**（已实证在跑进程携带、agent 网络路径候选）：`PATH`（须含 `/root/.local/bin`——claude CLI 落点，systemd 默认 PATH 不含）、`HOME=/root`、`LANG`、`HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy`（实测指向 clash `http://127.0.0.1:20122`，含小写空串形态原样保留）、`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_DEFAULT_*_MODEL(_NAME)`、`API_TIMEOUT_MS`。

@@ -1,5 +1,5 @@
 # =============================================================================
-# fenixd Windows 平台依赖清单（W10 安装链）
+# Fenix Harness Windows 平台依赖清单（W10 安装链）
 # =============================================================================
 # 用法：pip install -r requirements-win32.txt
 # Linux 依赖基线见 install.sh 内联安装面（PyYAML / httpx / jsonschema 三件

@@ -191,7 +191,7 @@ VERIFY_INFLIGHT_LOG_FRESHNESS_SECONDS = 30 * 60
 # 有界等待缺省预算与轮询间隔（超时放行告警留痕，防死锁——design 风险段）。
 VERIFY_INFLIGHT_WAIT_DEFAULT_SECONDS = 90
 VERIFY_INFLIGHT_POLL_SECONDS = 2.0
-# 日志尾窗读取量上限（fenixd.log 单文件 10MB 轮转；判最新边沿只需尾部）。
+# 日志尾窗读取量上限（fenix-harness.log 单文件 10MB 轮转；判最新边沿只需尾部）。
 VERIFY_INFLIGHT_LOG_TAIL_BYTES = 256 * 1024
 
 
@@ -239,7 +239,7 @@ def verification_inflight_snapshot(project_root=None) -> dict:
 
 
 def _extract_log_timestamp(line: str) -> Optional[float]:
-    """fenixd.log 结构化行的 timestamp（ISO8601 UTC Z）→ epoch；不可解析 None。"""
+    """fenix-harness.log 结构化行的 timestamp（ISO8601 UTC Z）→ epoch；不可解析 None。"""
     try:
         from core.timelib import parse_ts  # 延迟导入：本模块其余路径零 datetime 依赖
 
@@ -259,7 +259,7 @@ def _extract_log_timestamp(line: str) -> Optional[float]:
 def detect_verification_inflight_log_edge(project_root, now_ts=None) -> Optional[dict]:
     """日志边沿兜底探测（进程内注册表为空时的第二信号源，2.1）。
 
-    读 ``<project_root>/.fenix/logs/fenixd.log`` 尾窗，比对两个边沿的最新
+    读 ``<project_root>/.fenix/logs/fenix-harness.log`` 尾窗，比对两个边沿的最新
     位置：最新「执行根启动（main-tree 轮）」晚于最新「执行根收尾」且在
     新鲜度窗内 → 判在飞（返回含证据行摘要的 dict）；收尾更新、无边沿、
     超窗或读不到日志 → None。纯只读，任何 IO/解析异常 fail-open 返回
@@ -267,7 +267,7 @@ def detect_verification_inflight_log_edge(project_root, now_ts=None) -> Optional
     边沿判读是近似（启动/收尾可能交错），有界等待+超时放行兜住误差。
     """
     try:
-        log_file = Path(project_root) / ".fenix" / "logs" / "fenixd.log"
+        log_file = Path(project_root) / ".fenix" / "logs" / "fenix-harness.log"
         if not log_file.is_file():
             return None
         size = log_file.stat().st_size
@@ -1206,8 +1206,8 @@ class G4MergebackMixin:
             # 在途去重（同 settings_routes._api_verify_yaml_autodraft_post 收紧后
             # 的 inflight 判定口径：kind==SIGNAL、未 handled、未被巡检拾取
             # （not escalated）、evidence 项目名全等）。项目名 MUST 按字段解析后
-            # 全等比较，不得裸子串包含：同机项目名互为前缀（fenix 与 fenixd）时
-            # `项目名=fenix` 会命中 `项目名=fenixd; …` 而误判在途、漏写起草信号。
+            # 全等比较，不得裸子串包含：同机项目名互为前缀（fenix 与 Fenix Harness）时
+            # `项目名=fenix` 会命中 `项目名=Fenix Harness; …` 而误判在途、漏写起草信号。
             # escalated 检查（code-review item ff064d68996f 同源口径）：生产上
             # `handled=True` 只对 kind=ESCALATION 写入，SIGNAL 记录恒
             # handled=False，admin_monitor 摄取时改写的是 escalated——漏掉该

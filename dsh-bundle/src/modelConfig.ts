@@ -2,7 +2,7 @@
  * modelConfig.ts — 模型显式配置契约（OpenAI 兼容端点三要素）。
  *
  * 设计决策 4：模型配置采用「配置文件渲染」而非 env 传递——SPEC-3 的 dsh_adapter
- * 把 fenixd provider 链（name/baseurl/apikey/model）渲染为本插件 config 的 model
+ * 把 Fenix Harness provider 链（name/baseurl/apikey/model）渲染为本插件 config 的 model
  * 段；本插件启动时按形态划界处置（add-dispatch-precheck-true-fallback D1，
  * 2026-11-08 用户裁定 dsh+fenix 走真对称回落）：
  * - config.model 整体缺席（键不存在 / 无 config）→ 回落形态（mode: "fallback"），
@@ -33,9 +33,9 @@ import { assertDshCompatible } from "./version.ts";
 
 // ── 纯逻辑：三要素校验与渲染 ───────────────────────────────────────────────
 
-/** SPEC-3 渲染的模型配置段（fenixd provider 链的 dsh 投影）。 */
+/** SPEC-3 渲染的模型配置段（Fenix Harness provider 链的 dsh 投影）。 */
 export interface FenixModelSegment {
-  /** provider 路由名（fenixd provider 链 name）。 */
+  /** provider 路由名（Fenix Harness provider 链 name）。 */
   provider: string;
   /** OpenAI 兼容端点根（如 http://127.0.0.1:18787/v1）。 */
   baseURL: string;
@@ -91,7 +91,7 @@ export function assertModelExplicit(segment: unknown): FenixModelSegment | null 
   for (const key of ["provider", "baseURL", "apiKeyEnv"] as const) {
     if (typeof seg[key] !== "string" || (seg[key] as string).trim() === "") {
       throw new Error(
-        `模型未显式配置：config.model.${key} 缺失或为空——fenixd provider 链渲染必须给出完整端点三要素` +
+        `模型未显式配置：config.model.${key} 缺失或为空——Fenix Harness provider 链渲染必须给出完整端点三要素` +
           `（provider/baseURL/apiKeyEnv）与模型 id（model），绝不回退 dsh 默认档。`,
       );
     }

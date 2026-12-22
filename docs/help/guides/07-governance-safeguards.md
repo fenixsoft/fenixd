@@ -349,7 +349,7 @@ Agent 说「做完了」但任务书没勾完，或报 partial 却想混进 `imp
 1. **依赖满足型**：SPEC A 声明 `depends_on: B`，A 因依赖不满足被跳过并出队；之后 B 转入接受态，那是 **B** 的状态变化，不会为 A 产出任何事件。
 2. **恢复观察项通过型**：观察项到期复查时，若判定「已恢复推进」则只关闭观察项、不派发；若判据把「登记时 implementing、窗口内回退 ready」误判为已推进，该 SPEC 就静默滞留 `ready`。
 
-这些盲区已有修复跟进。如果你仍观察到 SPEC 长时间停在 `ready` 而槽位空闲，先确认是否落在盲区，再怀疑槽位或预算问题：查看 `.fenix/logs/fenixd.log`，若只有依赖未满足或恢复复查通过的记录，且此后长时间没有该 SPEC 的派发记录，就是命中了等待事件源的问题。
+这些盲区已有修复跟进。如果你仍观察到 SPEC 长时间停在 `ready` 而槽位空闲，先确认是否落在盲区，再怀疑槽位或预算问题：查看 `.fenix/logs/fenix-harness.log`，若只有依赖未满足或恢复复查通过的记录，且此后长时间没有该 SPEC 的派发记录，就是命中了等待事件源的问题。
 
 #### 相关参数
 
@@ -405,7 +405,7 @@ provider 即 LLM 路由持续报错会触发熔断；熔断的解除走一套渐
 
 `agents.transient_unseal_*` 各键均可用：把 `backoff_base_seconds` 置 0 可整体禁用该解封节奏，解封到期即全量放行；把 `release_stagger_seconds` 置 0 只取消错峰节拍，保持与探针观察窗仍在。重新熔断时上述中间态全部作废、从头再来。
 
-**排查入口**：SPEC 停在 `ready` 却迟迟不派发、并发槽位空闲时，先查 `.fenix/logs/fenixd.log` 是否有解封保持记录，它提示有排队派发被 hold。你遇到的可能是某条 provider 通道还在保持、观察窗或错峰放行中，并非调度或预算问题。
+**排查入口**：SPEC 停在 `ready` 却迟迟不派发、并发槽位空闲时，先查 `.fenix/logs/fenix-harness.log` 是否有解封保持记录，它提示有排队派发被 hold。你遇到的可能是某条 provider 通道还在保持、观察窗或错峰放行中，并非调度或预算问题。
 
 provider 恢复后，积压任务先经探针、再错峰逐步放出，不会瞬间全部涌出；如果你的 SPEC 在这段时间迟迟不派发，先看日志确认是否在解封节奏中，不要盲目重派。细节见[瞬断解封恢复](spec/knowledge/domains/provider-models/transient-unseal-recovery.md)。
 

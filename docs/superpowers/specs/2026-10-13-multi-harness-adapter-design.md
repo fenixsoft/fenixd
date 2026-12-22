@@ -1,4 +1,4 @@
-# fenixd 多 Harness 支持架构设计（multi-harness adapter）
+# Fenix Harness 多 Harness 支持架构设计（multi-harness adapter）
 
 日期：2026-10-13
 状态：设计已获用户批准（方案一：Adapter + 事件投影 + fenix-dsh Bundle）
@@ -8,7 +8,7 @@
 
 ## 1. 背景与目标
 
-fenixd 当前只支持 Claude Code 一种 code agent harness：所有 LLM 能力借道 `claude` CLI（ADR-055）。目标是以 DeepSeek Harness（`dsh`）为第一个新 harness 引入可插拔支持，终态 **dsh 为主 harness**，claude 退为平级 adapter；codex、pi 等日后按同一机制接入。
+Fenix Harness 当前只支持 Claude Code 一种 code agent harness：所有 LLM 能力借道 `claude` CLI（ADR-055）。目标是以 DeepSeek Harness（`dsh`）为第一个新 harness 引入可插拔支持，终态 **dsh 为主 harness**，claude 退为平级 adapter；codex、pi 等日后按同一机制接入。
 
 ### 1.1 已锁定的四个决策（用户定调）
 
@@ -39,7 +39,7 @@ fenixd 当前只支持 Claude Code 一种 code agent harness：所有 LLM 能力
 | 扩展模型 | 一切皆插件（Cordis）；Profile/Bundle/cordis.patch.yml | config.toml + AGENTS.md + MCP | extensions/skills/packages（npm/git） |
 | 成熟度 | v0.2 rc（2026-08-13 首发 v0.1 preview，官方警告破坏性变更） | 成熟 | 成熟 |
 
-### 2.2 dsh headless 精确契约（fenixd 将 spawn 的接口，0.2.x 实测文档）
+### 2.2 dsh headless 精确契约（Fenix Harness 将 spawn 的接口，0.2.x 实测文档）
 
 - `dsh headless "<task>"`：一次性运行，终答打印到 stdout 后退出；**exit 0=完成，1=中止/出错**；不开端口、不留后台。
 - `--json`：stdout 变为 NDJSON 事件流——`session` 开头（携带 session id）→ `status/text/thinking/tool_call/tool_result` → `final` 结尾；turn 外失败写 `error` 事件且无 `final`；turn 内失败仍有 `final`（常为空）+ exit 1。**失败信号 = exit code 1 + `turn_end` reason**。
@@ -129,13 +129,13 @@ HarnessAdapter
 
 ## 5. fenix-dsh Bundle（独立交付物）
 
-建议独立 repo、版本化、双侧钉 dsh 版本；fenixd 以版本引用。内容：
+建议独立 repo、版本化、双侧钉 dsh 版本；Fenix Harness 以版本引用。内容：
 
 1. **Task 工具族插件**：注册 TaskCreate/TaskUpdate/TaskGet/TaskList（签名对齐 claude 语义：subject/status/metadata），实现为会话内状态表 + 事件发射；`run_task_track.py` 的 1 基创建序约定由插件保证。dsh 原生 `dsh-tool-todo` 存在但语义未核对，SPEC-2 先探明再决定复用或自研。
 2. **三个守卫插件**（挂 dsh 工具执行管道，等价 PreToolUse hooks）：主树写守卫（消费 `FENIX_RUN_PROJECT_ROOT`/`FENIX_RUN_WORKTREE` 同两个 env，等价 `block-main-tree-write.py`）、读图拦截（等价 `block-image-read.py`）、场景批处理（等价 `planner-scenario-batching.py`）。
 3. **非交互审批策略**：headless 全放行（等价 bypassPermissions），主树守卫先行拦截。
 4. **模型适配器配置**：OpenAI 兼容端点；由 dsh_adapter 在准备阶段渲染 provider 链（name/baseurl/apikey/model）进 Bundle 配置。**铁律：模型必须显式配置，绝不依赖 dsh 默认档**（承袭 narrative 网关别名事故教训）。
-5. **项目约定载体**：dsh 侧由 system-prompt 分区读 AGENTS.md（dsh 自身即 AGENTS.md 惯例）；fenixd 仓库建 CLAUDE.md↔AGENTS.md 同步机制（软链）；ADR-269 门禁载体裁定补 dsh 变体。
+5. **项目约定载体**：dsh 侧由 system-prompt 分区读 AGENTS.md（dsh 自身即 AGENTS.md 惯例）；Fenix Harness 仓库建 CLAUDE.md↔AGENTS.md 同步机制（软链）；ADR-269 门禁载体裁定补 dsh 变体。
 6. **批内并行（明确为已知差距）**：ADR-198 靠 claude Task 子代理。dsh 侧若第一版事件级对齐做不到（`dsh-tool-subagent`/`dsh-subagent` 原生机制待探明），capabilities 声明降级为串行，不阻塞主线。
 
 ## 6. 配置模型

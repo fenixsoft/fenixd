@@ -52,7 +52,7 @@ class _RecLogger:
         self.warnings.append(msg)
 
 
-# 10-02/10-03 两夜 api_timeout 死亡 ERROR 行的真实形态模板（主树 fenixd.log
+# 10-02/10-03 两夜 api_timeout 死亡 ERROR 行的真实形态模板（主树 fenix-harness.log
 # 实录：code-fix 终局失败行，跨夜漂移仅 run_id 与 median/p90/max 延迟小数）。
 def _death_msg(run_id: int, latency: str) -> str:
     return (
@@ -81,8 +81,8 @@ def _make_monitor(tmp_path, logger=None):
 
 
 def _write_log(tmp_path, entries, component="code-fix"):
-    """写入 fenixd.log 形态的单行 JSON 序列（entries: [(level, msg, ts_epoch)]）。"""
-    log = Path(tmp_path) / ".fenix" / "logs" / "fenixd.log"
+    """写入 fenix-harness.log 形态的单行 JSON 序列（entries: [(level, msg, ts_epoch)]）。"""
+    log = Path(tmp_path) / ".fenix" / "logs" / "fenix-harness.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for level, msg, ts in entries:

@@ -2,7 +2,7 @@
 
 ## Why
 
-fenixd-playgroup（独立仓）正在新增三种工位形态：`windows-ssh`（与桌面工位共用镜像的纯命令工位）、`linux-ssh`（slim 镜像的 Linux 工位）、`android`（redroid 容器工位），并为无桌面的 SSH/adb 工位提供只读终端实况（fenixd-playgroup 仓 SPEC：add-workstation-flavors / add-android-workstation / add-ssh-terminal-console）。fenixd 侧的集成验证车道与观察面目前只认 Windows 桌面工位：发起轮的 `playgroup create` 固定传 SSH / viewer / RDP 三端口且无 `--flavor`，agent 工位指引只讲 PowerShell 与桌面 drive，dashboard 把一切实况都当 noVNC（页签「桌面实况」、按远端分辨率推导帧尺寸、节点提示「点击查看 VNC 实况」）。用户原话：「新增windows ssh工位、linux ssh工位和android工位，ssh用于无UI交互，纯命令操作的集成测试……对于ssh使用vnc来显示就不合适了，你探索合适的终端显示控件。」澄清裁决「同时改 fenixd dashboard」。
+fenixd-playgroup（独立仓）正在新增三种工位形态：`windows-ssh`（与桌面工位共用镜像的纯命令工位）、`linux-ssh`（slim 镜像的 Linux 工位）、`android`（redroid 容器工位），并为无桌面的 SSH/adb 工位提供只读终端实况（fenixd-playgroup 仓 SPEC：add-workstation-flavors / add-android-workstation / add-ssh-terminal-console）。Fenix Harness 侧的集成验证车道与观察面目前只认 Windows 桌面工位：发起轮的 `playgroup create` 固定传 SSH / viewer / RDP 三端口且无 `--flavor`，agent 工位指引只讲 PowerShell 与桌面 drive，dashboard 把一切实况都当 noVNC（页签「桌面实况」、按远端分辨率推导帧尺寸、节点提示「点击查看 VNC 实况」）。用户原话：「新增windows ssh工位、linux ssh工位和android工位，ssh用于无UI交互，纯命令操作的集成测试……对于ssh使用vnc来显示就不合适了，你探索合适的终端显示控件。」澄清裁决「同时改 Fenix Harness dashboard」。
 
 ## What Changes
 

@@ -47,7 +47,7 @@ except ImportError:  # pragma: no cover - 环境缺依赖时的可读提示
     sys.exit(2)
 
 
-DEFAULT_REGISTRY = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "fenixd" / "dashboard.yaml"
+DEFAULT_REGISTRY = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "fenix-harness" / "dashboard.yaml"
 
 
 def _config_path(root: Path) -> Path:

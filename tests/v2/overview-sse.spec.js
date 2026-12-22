@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('SSE state 帧触发统计块/项目重拉(reloadCount ≥ 2)', async ({ page }) => {
   await page.goto('/v2/index.html#/overview');
   // 等待页面数据首屏渲染,确保 ov-stats/ov-projects 已挂载并监听广播
-  await expect(page.locator('#v2-content').getByText('fenixd').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#v2-content').getByText('fenix-harness').first()).toBeVisible({ timeout: 10000 });
 
   // 等待 SSE 桥产生 state/refresh 帧(行为规格 §0:watcher 1s 扫描自然产生)
   // bridge.js 对 state/refresh 事件自增 window.BridgeTest.reloadCount(前缘节流后计数)
@@ -15,12 +15,12 @@ test('SSE state 帧触发统计块/项目重拉(reloadCount ≥ 2)', async ({ pa
 
 test('SSE 联动:touch 项目文件触发 state 帧使 reloadCount 增长', async ({ page }) => {
   await page.goto('/v2/index.html#/overview');
-  await expect(page.locator('#v2-content').getByText('fenixd').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#v2-content').getByText('fenix-harness').first()).toBeVisible({ timeout: 10000 });
 
   const before = await page.evaluate(() => window.BridgeTest.reloadCount || 0);
   // 触发真实数据变化:touch 一个存在项目的 .fenix 目录已有文件(watcher.py 1s 扫描)
   const touched = await page.evaluate(async () => {
-    // 从前端已知无法直取后端路径,改为请求接口拿 path(存在项目 fenixd)
+    // 从前端已知无法直取后端路径,改为请求接口拿 path(存在项目 Fenix Harness)
     const r = await fetch('/api/projects');
     const d = await r.json();
     const p = (d.projects || []).find(x => x.exists !== false);

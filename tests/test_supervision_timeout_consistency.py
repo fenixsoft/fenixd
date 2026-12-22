@@ -300,7 +300,7 @@ class TestConsistencyCheck:
 
 
 class TestHotReloadConsistency:
-    """热更新一致性（tasks 2.4），经 fenixd 热重载路径（_maybe_reload_config）。"""
+    """热更新一致性（tasks 2.4），经 Fenix Harness 热重载路径（_maybe_reload_config）。"""
 
     def _daemon(self, tmp_path, monkeypatch, yaml_text):
         """构造最小 FenixDaemon（__new__ 绕过 __init__），PROJECT_ROOT 指向临时项目。"""
@@ -310,7 +310,7 @@ class TestHotReloadConsistency:
         (proot / ".fenix").mkdir(parents=True, exist_ok=True)
         (proot / "core").mkdir(parents=True, exist_ok=True)
         (proot / "core" / "a.py").write_text("# a\n", encoding="utf-8")
-        (proot / "fenixd.py").write_text("# fenixd\n", encoding="utf-8")
+        (proot / "fenixd.py").write_text("# Fenix Harness\n", encoding="utf-8")
         (proot / ".fenix" / "config.yaml").write_text(yaml_text, encoding="utf-8")
         monkeypatch.setattr(_fenixd_mod, "PROJECT_ROOT", proot)
         monkeypatch.setattr("core.config.USER_CONFIG_DIR", tmp_path / "user")

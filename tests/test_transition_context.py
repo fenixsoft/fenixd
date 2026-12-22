@@ -23,8 +23,8 @@ def _make_state_machine(tmp_path: Path) -> StateMachine:
 
 
 def _read_transition_contexts(tmp_path: Path, pattern: str = "Transition:") -> list[dict]:
-    """从 fenixd.log 读取匹配 pattern 的 Transition 行的 context dict 列表。"""
-    log_file = tmp_path / ".logs" / "fenixd.log"
+    """从 fenix-harness.log 读取匹配 pattern 的 Transition 行的 context dict 列表。"""
+    log_file = tmp_path / ".logs" / "fenix-harness.log"
     if not log_file.exists():
         return []
     results = []

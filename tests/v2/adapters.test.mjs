@@ -263,7 +263,7 @@ test('adaptSpecDetail: verdict.summary 计数数字化(防 "0" 字符串)', () =
   // 使用真实 fixture 验证; 额外构造一个 string 计数的模拟
   const raw = {
     name: 'test', status: 'done', priority: 1, created: '2026-01-01', updated: '2026-01-02',
-    project: 'fenixd', branch: 'fenix/test', implementer_run: 'impl-1', tester_run: null,
+    project: 'fenix-harness', branch: 'fenix/test', implementer_run: 'impl-1', tester_run: null,
     depends_on: null, error: null,
     tasks: [], verify_progress: { exists: true, total: 3, done: 2, current: '', step: null, error: null },
     report: { exists: true, error: null, timestamp: '', summary: { total: 3, passed: 2, warnings: 0, failed: 1, errors: 0 } },

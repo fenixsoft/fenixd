@@ -1,7 +1,7 @@
 """
 registry.py — 多项目发现与注册（dashboard-server D3）。
 
-中心配置文件 `~/.config/fenixd/dashboard.yaml`：
+中心配置文件 `~/.config/fenix-harness/dashboard.yaml`：
     port: 8787
     projects:
       - name: <别名>
@@ -10,7 +10,7 @@ registry.py — 多项目发现与注册（dashboard-server D3）。
       - <父目录>
 
 `discover()` 合并显式 projects 与 scan_dirs 扫描结果；扫描仅当目录存在
-`.fenix/STATE.md` 即识别为 Fenixd 项目（无需 `.fenix/config.yaml`）。显式注册的
+`.fenix/STATE.md` 即识别为 Fenix Harness 项目（无需 `.fenix/config.yaml`）。显式注册的
 项目始终出现在监控列表（即使目录不存在，标记 exists=False）。
 
 默认扫描：`scan_dirs` 未配置（或为空）时，自动以用户主目录 `~` 为唯一扫描根
@@ -26,7 +26,7 @@ from pathlib import Path
 
 from core.fs_utils import atomic_write_text
 
-# 可传播到 fenixd 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
+# 可传播到 Fenix Harness 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
 # 收敛旁路裸 getLogger(__name__)=core.dashboard.registry，保证 WARNING 落盘）
 logger = logging.getLogger("fenixd.dashboard.registry")
 
@@ -38,10 +38,10 @@ DEFAULT_PORT = 8787
 # 解析时改用相对路径——通常不存在，load 视为无配置，扫描交由 discover 守卫
 # 跳过并 WARNING 留痕，两处口径对齐。
 try:
-    DEFAULT_CONFIG = Path.home() / ".config" / "fenixd" / "dashboard.yaml"
+    DEFAULT_CONFIG = Path.home() / ".config" / "fenix-harness" / "dashboard.yaml"
 except (OSError, RuntimeError, TypeError, ValueError) as _home_exc:
     logger.warning("无法解析用户主目录作为默认配置路径，降级为相对路径: %s", _home_exc)
-    DEFAULT_CONFIG = Path(".config") / "fenixd" / "dashboard.yaml"
+    DEFAULT_CONFIG = Path(".config") / "fenix-harness" / "dashboard.yaml"
 
 
 class Registry:
@@ -95,7 +95,7 @@ class Registry:
         """对扫描候选子目录执行 is_dir() + .fenix/STATE.md is_file() 探测。
 
         返回三态：
-          present    —— 是目录且存在 .fenix/STATE.md（Fenixd 项目）
+          present    —— 是目录且存在 .fenix/STATE.md（Fenix Harness 项目）
           absent     —— 正常不存在（非目录，或缺少 STATE.md），静默
           unreadable —— 探测抛 OSError（含 EIO），写 WARNING 日志后跳过
 
@@ -445,7 +445,7 @@ class Registry:
                     continue
                 if key in seen:
                     continue
-                # 三态探测：present（Fenixd 项目）/ absent（静默跳过）/
+                # 三态探测：present（Fenix Harness 项目）/ absent（静默跳过）/
                 # unreadable（写 WARNING 日志后跳过），均不中断整体发现。
                 if self.probe_child(child) != self._PROBE_PRESENT:
                     continue
@@ -546,7 +546,7 @@ class Registry:
                     return False, f"项目已在监控列表: {key}"
 
             if not Registry._state_md_is_file(rp / ".fenix" / "STATE.md"):
-                return False, f"目录不是 Fenixd 项目（缺少 STATE.md）: {key}"
+                return False, f"目录不是 Fenix Harness 项目（缺少 STATE.md）: {key}"
 
             # 类型守卫（code-review item 55046250b5b4）：与 discover 同式——
             # 旧 `name or (rp.name or key)` 只挡 falsy，非字符串真值 name

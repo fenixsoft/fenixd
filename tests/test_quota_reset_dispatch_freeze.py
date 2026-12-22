@@ -32,7 +32,7 @@ from core.pm_engine.infra_breaker import InfraCircuitBreaker
 
 
 class FakeLogger:
-    """兼容 fenixd Logger 双参（component, message）与单参两种调用形态。"""
+    """兼容 Fenix Harness Logger 双参（component, message）与单参两种调用形态。"""
 
     def __init__(self):
         self.records = []

@@ -2613,7 +2613,7 @@ export default function SpecListPage() {
   return (
     <>
       {/* 统一标题栏声明（unified-page-title-bar 2.3）：返回箭头 + 「{项目名} +
-          共 N 个 SPEC」随标题迁入控件（原型中 fenixd 为示例项目名的具象值，
+          共 N 个 SPEC」随标题迁入控件（原型中 Fenix Harness 为示例项目名的具象值，
           此处渲染当前路由项目名）；onBack 行为不变 */}
       <PageTitleBar
         back={() => history.push('/overview')}

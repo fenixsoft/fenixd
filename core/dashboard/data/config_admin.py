@@ -428,7 +428,7 @@ _DEFAULT_CODE_REVIEW_FIX = {
 _DEFAULT_REGRESSION = {"enabled": False}
 
 # code-review item 6256a44078fc：原文案「修改后需重启 daemon 生效」与热更新
-# 语义矛盾——daemon 监听配置 mtime 热重载共享 config dict（fenixd
+# 语义矛盾——daemon 监听配置 mtime 热重载共享 config dict（Fenix Harness
 # _maybe_reload_config，组件自动看到新值）、chain/arbiter 键每次判定即时解析
 # （保存即热更新）、本文件 clear_project_page_keys 亦按「避免无意义触碰配置
 # 热更新」保留原 mtime。改为分层表述：默认保存后即时生效，仅启动期定型键

@@ -78,7 +78,7 @@ Isolation cannot be achieved by simply overriding process environment variables:
 
 ## Multi-project support
 
-The Dashboard can monitor several Fenixd projects at the same time. Each project has its own `.fenix/config.yaml` and its own independently running daemon, with no interference between them; the Dashboard aggregates them into one interface, so status, alerts, and progress across projects are visible at a glance. For how projects are registered, started, and switched, see the [Dashboard handbook](../guides/08-dashboard.md); for how each project's configuration is merged and takes effect, see the [Configuration reference](../reference/09-config.md).
+The Dashboard can monitor several Fenix Harness projects at the same time. Each project has its own `.fenix/config.yaml` and its own independently running daemon, with no interference between them; the Dashboard aggregates them into one interface, so status, alerts, and progress across projects are visible at a glance. For how projects are registered, started, and switched, see the [Dashboard handbook](../guides/08-dashboard.md); for how each project's configuration is merged and takes effect, see the [Configuration reference](../reference/09-config.md).
 
 ## Glossary
 

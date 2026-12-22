@@ -533,7 +533,7 @@ class TestLogIndexPureHelpers(unittest.TestCase):
     def test_log_index_path(self):
         from core.dashboard.data import _log_index_path
         result = _log_index_path(Path("/tmp/proj"))
-        self.assertTrue(str(result).endswith("fenixd.log.offsets.json"))
+        self.assertTrue(str(result).endswith("fenix-harness.log.offsets.json"))
         self.assertIn(".idx", str(result))
 
 

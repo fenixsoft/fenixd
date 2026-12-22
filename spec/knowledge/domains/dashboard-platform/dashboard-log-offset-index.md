@@ -3,11 +3,11 @@
 <!-- knowledge: capability=dashboard-log-offset-index rev=1
      sources=spec/archive/2026-09-09-add-dashboard-incremental-data -->
 
-fenixd 结构化日志的块偏移索引：时间轴与事件查询只读尾部窗口，不再全量扫描日志文件。
+Fenix Harness 结构化日志的块偏移索引：时间轴与事件查询只读尾部窗口，不再全量扫描日志文件。
 
 ## 规则
 
-- 为 `.fenix/logs/fenixd*.log` 维护 `.fenix/logs/.idx/` 块偏移索引，记录 `{size, blocks:[每 64KB 块首行偏移]}`。
+- 为 `.fenix/logs/fenix-harness*.log` 维护 `.fenix/logs/.idx/` 块偏移索引，记录 `{size, blocks:[每 64KB 块首行偏移]}`。
 - `get_spec_timeline` 与 `get_recent_events` 由索引定位读取段：只读目标窗口对应的块段（尾部 ≤1MB），不全量读文件；查询结果与全量扫描口径一致（事件内容与顺序相等）。
 - 索引热更新：日志追加新行后索引追加推进到新 size（追加场景重建次数为 0），新行可被查询到。
 - 索引损坏容错：索引文件缺失或 size 与日志不符（如日志被截断轮转）时查询不报错——重建索引（≤1 次全量扫描）后返回正确结果，后续沿用新索引。

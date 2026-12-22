@@ -53,7 +53,7 @@ fenix-ui-debug skill 把任意 http(s) URL 的活页面接入 dashboard 批注�
 ### 入口与 session 契约（skill 侧）
 
 - 入口 URL 末段拆分约定：`http://h:3000/app/page2` → target `http://h:3000/app` + entry `page2.html`（session.json 带 entry 字段，wrapper iframe 直开入口）；`http://h:3000/` → 整站；query 不继承。单源 `core/dashboard/uidebug_io.py`（split_target_url / normalize_target 点段拒绝 / normalize_entry / write_session / load_session）。
-- `skills/fenix-ui-debug/scripts/uidebug_serve.py` 镜像 proto_serve.py：不自行拉起 dashboard；端口候选链 `--dashboard-port` > `~/.config/fenixd/dashboard.yaml` port: > 8787；按 realpath 匹配 /api/projects 注册名；先落盘 session.json 再端到端验证 wrapper+代理入口。
+- `skills/fenix-ui-debug/scripts/uidebug_serve.py` 镜像 proto_serve.py：不自行拉起 dashboard；端口候选链 `--dashboard-port` > `~/.config/fenix-harness/dashboard.yaml` port: > 8787；按 realpath 匹配 /api/projects 注册名；先落盘 session.json 再端到端验证 wrapper+代理入口。
 - 退出码：0 ok / 2 输入错 / 3 dashboard 不存活 / 4 项目未注册 / 5 wrapper 验证失败（dashboard 版本过旧）/ 6 target 不可达（502 或上游非 200）/ 1 工具自身异常（stderr ok:false JSON）。
 
 ### 代理页内驱动验证纪律

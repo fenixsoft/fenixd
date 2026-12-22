@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-fenixd_supervisor.py — fenixd 外部看门狗（fix-admin-self-heal / fix-supervisor-hosting-chain）。
+fenixd_supervisor.py — Fenix Harness 外部看门狗（fix-admin-self-heal / fix-supervisor-hosting-chain）。
 
 自杀式重启的根因：admin agent 是 daemon 的子进程，直接 kill daemon 会连带杀死
 自己，导致「杀完重启」永远走不到、升级也发不出去。本 supervisor 独立于 daemon
@@ -104,7 +104,7 @@ def _resolve_project_root() -> tuple:
         sys.exit(0)
     # code-review 8acd5e209ae2：parse_known_args 会把拼错的 --project-root
     # （如 --project-roots / --projet-root）静默丢弃并回退 FENIX_PROJECT_ROOT /
-    # cwd 解析——cwd 恰为另一个已初始化的 fenixd 项目时，supervisor 会成功
+    # cwd 解析——cwd 恰为另一个已初始化的 Fenix Harness 项目时，supervisor 会成功
     # 启动并看护错误项目且无任何告警，运维脚本上静默错绑比快速失败危害大。
     # 本脚本不向 daemon 转发任何未知参数（start_daemon 固定 argv），故只对
     # 「形似 --project-root 拼写近似」的未知参数快速失败：分隔符归一后同时
@@ -758,7 +758,7 @@ def _adopt_leftover_daemon() -> bool:
     daemon_runtime.json 记录的 /proc/<pid>/stat 启动时刻（proc_starttime，
     code-review cf31d38b22a1：starttime 内核单调，pid 被编辑器/tail 等无关
     进程复用后必然不同，不再误发 SIGTERM/SIGKILL）；记录缺失（旧版 runtime
-    文件 / 写盘时读取失败）回退 cmdline 含 fenixd 字样的宽松校验（仅缓解），
+    文件 / 写盘时读取失败）回退 cmdline 含 Fenix Harness 字样的宽松校验（仅缓解），
     cmdline 不可读按存活保守处理（宁可多等不双拉）。os.kill(pid, 0) 对
     zombie 仍返回真：正常主机上旧 supervisor 死后 daemon 已 re-parent 由
     init 收尸、通常见不到 zombie，但 PID 1 不收尸孤儿的容器环境中旧 daemon
@@ -829,13 +829,13 @@ def _adopt_leftover_daemon() -> bool:
         try:
             cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
             if b"fenixd" not in cmdline:
-                log(f"daemon_runtime pid {pid} alive but not fenixd (pid reuse) — skip adopt")
+                log(f"daemon_runtime pid {pid} alive but not Fenix Harness (pid reuse) — skip adopt")
                 return True
         except OSError:
             log(f"daemon_runtime pid {pid} alive, cmdline unreadable — adopt conservatively")
         # code-review c6ac6582df44：proc_starttime 记录缺失（旧版 runtime /
         # 写盘时 /proc 读取失败省略）时，SIGKILL 升级前无 starttime 可比对，
-        # pid 在 SIGTERM 等待窗内被 cmdline 恰含 fenixd 字样的无关进程复用
+        # pid 在 SIGTERM 等待窗内被 cmdline 恰含 Fenix Harness 字样的无关进程复用
         # 会误杀。现读一次 starttime 作会话内基线（须在 SIGTERM 发出前读：
         # 旧 daemon 秒退后 pid 被复用时，SIGTERM 后现读会把复用进程当基线），
         # 供升级前与现值比对；读不到保持缺省，升级前退回 cmdline 复核兜底。
@@ -907,7 +907,7 @@ def _adopt_leftover_daemon() -> bool:
             return True
     else:
         # code-review c6ac6582df44：会话内基线也未能建立（上面现读 starttime
-        # 失败）时，SIGKILL 前至少重读 cmdline 复核仍含 fenixd，避免把等待窗
+        # 失败）时，SIGKILL 前至少重读 cmdline 复核仍含 Fenix Harness，避免把等待窗
         # 内被无关进程复用的 pid 强杀。能走到这里说明 SIGTERM 已发成功（无
         # EPERM 例外，同上），cmdline 不可读按已退处理、跳过强杀放行拉起。
         try:
@@ -917,7 +917,7 @@ def _adopt_leftover_daemon() -> bool:
             return True
         if b"fenixd" not in cmdline:
             log(
-                f"daemon_runtime pid {pid} alive but not fenixd before "
+                f"daemon_runtime pid {pid} alive but not Fenix Harness before "
                 "SIGKILL (pid reuse) — skip SIGKILL"
             )
             return True
@@ -1091,7 +1091,7 @@ def _acquire_supervisor_lock() -> None:
     except OSError:
         os.close(fd)
         print(
-            f"Fenixd supervisor 已在运行（单实例锁被持有: {lock_path}），本实例退出",
+            f"Fenix Harness supervisor 已在运行（单实例锁被持有: {lock_path}），本实例退出",
             file=sys.stderr,
         )
         log("another supervisor instance holds the singleton lock — exiting")
@@ -1110,7 +1110,7 @@ def main():
             f"FATAL: supervisor 目标项目根下不存在 .fenix/（或不是目录）（{FENIX_DIR}）。\n"
             f"  解析来源: {PROJECT_ROOT_SOURCE}\n"
             f"  解析结果: {PROJECT_ROOT}\n"
-            f"  请确认目标是一个已初始化（/fenix-setup 完成）的 Fenixd 项目，"
+            f"  请确认目标是一个已初始化（/fenix-setup 完成）的 Fenix Harness 项目，"
             f"并显式指定 --project-root 或在项目根下执行本命令。",
             file=sys.stderr,
         )

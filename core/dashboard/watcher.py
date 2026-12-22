@@ -49,7 +49,7 @@ from pathlib import Path
 
 from . import data as dashboard_data
 
-# 可传播到 fenixd 已挂载 handler 的结构化日志器（同 registry.py：收敛旁路裸
+# 可传播到 Fenix Harness 已挂载 handler 的结构化日志器（同 registry.py：收敛旁路裸
 # getLogger(__name__)，保证 WARNING 落盘）
 logger = logging.getLogger("fenixd.dashboard.watcher")
 
@@ -189,7 +189,7 @@ class FileWatcher:
                     # 复用存活旧线程：_running 已置回 True，旧线程继续循环。
                     return
             self._thread = threading.Thread(
-                target=self._loop, name="fenixd-dashboard-watcher", daemon=True
+                target=self._loop, name="fenix-harness-dashboard-watcher", daemon=True
             )
             self._thread.start()
 
@@ -396,7 +396,7 @@ class FileWatcher:
                 admin_changed = True
                 top_sigs["admin"] = asig
 
-            # 日志追加：fenixd.log append-only，目录签名不变但文件签名变，逐文件比对
+            # 日志追加：fenix-harness.log append-only，目录签名不变但文件签名变，逐文件比对
             logs_changed = self._scan_logs(proot)
 
             # run 产物：小集合逐文件 size 比对（增量推送基线）
@@ -751,7 +751,7 @@ class FileWatcher:
         return False
 
     def _scan_logs(self, proot: Path) -> bool:
-        """fenixd*.log 文件签名比对；任一变化（追加/轮转）返回 True。"""
+        """fenix-harness*.log 文件签名比对；任一变化（追加/轮转）返回 True。"""
         logs_dir = proot / ".fenix" / "logs"
         try:
             logs_dir_present = logs_dir.is_dir()
@@ -780,7 +780,7 @@ class FileWatcher:
         cache = self._log_sigs.setdefault(proot.as_posix(), {})
         changed = False
         try:
-            log_files = list(logs_dir.glob("fenixd*.log"))
+            log_files = list(logs_dir.glob("fenix-harness*.log"))
         except OSError as e:
             # 瞬时失败（EACCES/EMFILE 等）不再静默（code-review item e2decbb39a72）：
             # 「本轮无变化」与「扫描失败」必须可从日志区分，否则瞬时故障导致该轮

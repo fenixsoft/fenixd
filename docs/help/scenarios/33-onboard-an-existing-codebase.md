@@ -54,7 +54,7 @@
 /fenix-setup
 ```
 
-命令会检查依赖，补齐 `.fenix/` 骨架与配置（重复运行也安全），探测构建产物路径并生成项目简介，然后在 systemd 下启动 fenixd daemon。完成后用 `/fenix-status` 确认状态可读、daemon 已运行。
+命令会检查依赖，补齐 `.fenix/` 骨架与配置（重复运行也安全），探测构建产物路径并生成项目简介，然后在 systemd 下启动 Fenix Harness daemon。完成后用 `/fenix-status` 确认状态可读、daemon 已运行。
 
 ## 编写 verify.yaml
 

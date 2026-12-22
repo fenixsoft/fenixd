@@ -82,7 +82,7 @@ def _iso_now():
 
 
 def _write_error_log(tmp_path, entries):
-    """写 .fenix/logs/fenixd.log：entries = [(component, message, iso_ts)]。"""
+    """写 .fenix/logs/fenix-harness.log：entries = [(component, message, iso_ts)]。"""
     log_dir = Path(tmp_path) / ".fenix" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -97,7 +97,7 @@ def _write_error_log(tmp_path, entries):
         )
         for component, message, ts in entries
     ]
-    (log_dir / "fenixd.log").write_text(
+    (log_dir / "fenix-harness.log").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
 
@@ -125,7 +125,7 @@ class TestEvidenceExcerptAndAttribution:
         fp = _error_fingerprint("fenixd", BRANCH_MSG)
         assert sig["_fp"] == fp
         # description 仍以「指纹 <fp[:8]>」前缀子串开头（跨重启已知指纹对账依赖）
-        assert sig["description"].startswith("fenixd 日志同错误（指纹 ")
+        assert sig["description"].startswith("Fenix Harness 日志同错误（指纹 ")
         assert f"指纹 {fp[:8]}" in sig["description"]
         # evidence 含最近一次 ERROR 原文摘录（含组件名），分支名线索原样保留
         excerpt = _format_error_excerpt("fenixd", BRANCH_MSG)
@@ -199,7 +199,7 @@ class TestEvidenceExcerptAndAttribution:
         sig = {
             "signal_type": "daemon_errors",
             "spec": None,
-            "evidence": "原文摘录：[fenixd] fenix/foo-bar-1791608995 failed",
+            "evidence": "原文摘录：[Fenix Harness] fenix/foo-bar-1791608995 failed",
             "description": "d",
             "severity": "critical",
             "_fp": "x",
@@ -237,7 +237,7 @@ def _daemon_signal(fp: str, excerpt_msg: str = BRANCH_MSG) -> dict:
         "spec": None,
         "severity": "critical",
         "description": (
-            f"fenixd 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次，"
+            f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次，"
             "建议检查根因并重启 daemon"
         ),
         "evidence": (

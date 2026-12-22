@@ -235,7 +235,7 @@ class TestSpecTimelineOrdering(unittest.TestCase):
             "component": "state_machine",
             "message": f"Transition: {spec} ready → implementing",
         }
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             json.dumps(log_entry) + "\n" + json.dumps(log_entry2) + "\n",
             encoding="utf-8",
         )
@@ -295,7 +295,7 @@ class TestTimelineFoldChain(unittest.TestCase):
             {"timestamp": "2026-09-07T03:57:54.300000Z",
              "message": "Transition: demo-spec verified → done"},
         ]
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             "\n".join(json.dumps(l) for l in lines) + "\n", encoding="utf-8")
 
     def tearDown(self):
@@ -332,7 +332,7 @@ class TestTimelineOcrLaneVisibility(unittest.TestCase):
             "component": "state_machine",
             "message": "Transition: demo-spec implementing → testing",
         }
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             json.dumps(log_entry) + "\n", encoding="utf-8")
 
     def tearDown(self):
@@ -390,7 +390,7 @@ class TestTimelineOcrLaneVisibility(unittest.TestCase):
             "component": "state_machine",
             "message": "Transition: demo-spec testing → verified",
         }
-        with (logs_dir / "fenixd.log").open("a", encoding="utf-8") as f:
+        with (logs_dir / "fenix-harness.log").open("a", encoding="utf-8") as f:
             f.write(json.dumps(extra) + "\n")
         self._write_ocr_run(
             '{"type": "start", "message": "ocr 车道启动: fenix/demo 8f17a0b..a917c3d"}\n'
@@ -415,7 +415,7 @@ class TestTimelineOcrLaneVisibility(unittest.TestCase):
     def test_single_transition_has_no_chain(self):
         """单条转换不折叠（无 chain 字段），前端回退 from/to 渲染。"""
         logs_dir = Path(self.tmpdir) / ".fenix" / "logs"
-        (logs_dir / "fenixd.log").write_text(json.dumps({
+        (logs_dir / "fenix-harness.log").write_text(json.dumps({
             "timestamp": "2026-09-07T04:00:00.000000Z",
             "message": "Transition: demo-spec done → pushed",
         }) + "\n", encoding="utf-8")
@@ -511,7 +511,7 @@ class TestTimelineVerifyNode(unittest.TestCase):
             {"timestamp": "2026-09-07T19:20:45.310000Z",
              "message": "Transition: demo-spec verified → done"},
         ]
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             "\n".join(json.dumps(l) for l in self.log_lines) + "\n", encoding="utf-8")
         rp_dir = Path(self.tmpdir) / ".fenix" / "verify-progress" / "demo-spec"
         rp_dir.mkdir(parents=True)
@@ -555,7 +555,7 @@ class TestTimelineVerifyNode(unittest.TestCase):
         """日志「开始验证」行缺失（env 受阻早退等）→ 退化用报告完成时刻。"""
         logs_dir = Path(self.tmpdir) / ".fenix" / "logs"
         kept = [l for l in self.log_lines if "开始验证" not in l["message"]]
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             "\n".join(json.dumps(l) for l in kept) + "\n", encoding="utf-8")
         timeline = self._timeline_kinds()
         v = next(e for e in timeline if e["kind"] == "verify")
@@ -607,7 +607,7 @@ class TestSpecTimelineRollbackWithoutTransition(unittest.TestCase):
             # 重派
             line("2026-09-01T11:17:15.100000Z", "Transition: demo-spec ready → implementing"),
         ]
-        (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -636,7 +636,7 @@ class TestSpecTimelineRollbackWithoutTransition(unittest.TestCase):
         from core.dashboard.data import get_spec_timeline
         # 日志窗口从打回行开始（推不出 from）→ from 为 "?" 占位，节点仍在
         logs_dir = Path(self.tmpdir) / ".fenix" / "logs"
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             json.dumps({"timestamp": "2026-09-01T11:08:33.100000Z", "level": "INFO",
                         "component": "state_machine", "message": "Updated SPEC 'demo-spec'",
                         "context": {"updates": {"status": "ready", "error": "fast-track run failed"}}},
@@ -1705,7 +1705,7 @@ class TestSpecTimelineAdminEvents(unittest.TestCase):
             "component": "state_machine",
             "message": f"Transition: {self.SPEC} drafted → ready",
         }
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             json.dumps(log_entry) + "\n", encoding="utf-8",
         )
         # run 与 transition 同一秒（int(time.time()) 截断）
@@ -1817,7 +1817,7 @@ class TestSpecTimelineAdminEvents(unittest.TestCase):
         e3 = {"timestamp": "2026-09-01T11:03:20.000000Z", "level": "INFO",
               "component": "state_machine",
               "message": f"Transition: {self.SPEC} implementing → testing"}
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             "\n".join(json.dumps(x) for x in (e1, e2, e3)) + "\n",
             encoding="utf-8",
         )
@@ -3193,14 +3193,14 @@ class TestGetRunsHarness(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _write_metric(self, run_id: str, harness):
-        """fenixd.log 写一条 run_metrics 指标行（harness 可为 None=缺键形态）。"""
+        """fenix-harness.log 写一条 run_metrics 指标行（harness 可为 None=缺键形态）。"""
         ctx = {"metric_type": "run_metrics", "run_id": run_id,
                "duration_seconds": 12.5, "terminal": "success"}
         if harness is not None:
             ctx["harness"] = harness
         entry = {"timestamp": "2026-09-01T11:00:00.000000Z", "level": "INFO",
                  "component": "agent_runner", "message": "run metrics", "context": ctx}
-        with (self.logs_dir / "fenixd.log").open("a", encoding="utf-8") as f:
+        with (self.logs_dir / "fenix-harness.log").open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
     def _write_run(self, run_id: str):
@@ -3249,7 +3249,7 @@ class TestGetRunsHarness(unittest.TestCase):
                  "message": "run metrics usage source: implementer 'demo'",
                  "context": {"metric_type": "run_metrics", "run_id": rid,
                              "usage_source": "available"}}
-        with (self.logs_dir / "fenixd.log").open("a", encoding="utf-8") as f:
+        with (self.logs_dir / "fenix-harness.log").open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
     def test_harness_survives_usage_source_annotation_line(self):
@@ -3309,7 +3309,7 @@ class TestAdminActivitiesHarness(unittest.TestCase):
             ctx["harness"] = harness
         entry = {"timestamp": "2026-09-01T11:00:00.000000Z", "level": "INFO",
                  "component": "agent_runner", "message": "run metrics", "context": ctx}
-        with (self.logs_dir / "fenixd.log").open("a", encoding="utf-8") as f:
+        with (self.logs_dir / "fenix-harness.log").open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
     def _write_disposition(self, admin_run_id: str):

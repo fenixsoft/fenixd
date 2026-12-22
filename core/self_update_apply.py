@@ -557,7 +557,7 @@ def _download_file(url: str, dest: Path,
     for attempt in range(attempts):
         wall_deadline = time.monotonic() + DOWNLOAD_WALL_DEADLINE_S
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update"})
+            req = urllib.request.Request(url, headers={"User-Agent": "fenix-harness-self-update"})
             with self_update._build_opener(proxy).open(
                     req, timeout=max(QUERY_TIMEOUT_S, 300)) as resp, \
                     open(dest, "wb") as f:
@@ -649,7 +649,7 @@ def _fetch_expected_sha256(
 ) -> str:
     """取制品期望 sha256：``<包名>.sha256`` 双行取对应行，``<资产名>.sha256`` 兜底。
 
-    package.sh 实际产物为 ``fenixd-<v>.sha256`` 单文件双行（同时含 tar.gz
+    package.sh 实际产物为 ``fenix-harness-<v>.sha256`` 单文件双行（同时含 tar.gz
     与 zip 两行）；找不到包名级文件时按资产级 ``<asset>.sha256`` 兜底探测
     （任务 2.2 口径）。``proxy`` 非空时经代理取校验文件（add-update-proxy）；
     ``http_get`` 注入缝优先（注入时 proxy 不参与）。
@@ -701,7 +701,7 @@ def _http_get_bytes(url: str, headers: Optional[dict] = None,
     import urllib.error
     import urllib.request
 
-    req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
+    req = urllib.request.Request(url, headers={"User-Agent": "fenix-harness-self-update",
                                                **(headers or {})})
     try:
         with self_update._build_opener(proxy).open(req, timeout=timeout_s) as resp:
@@ -814,7 +814,7 @@ def extract_to_staging(archive: Path, staging_base: Path) -> Path:
 
     目录 rename 的同盘原子性依赖 staging 与框架根同级（design D5）——
     staging_base 调用方保证为框架根 parent 下的
-    ``fenixd-update-staging-<ts>``。
+    ``fenix-harness-update-staging-<ts>``。
     """
     staging_base = Path(staging_base)
     staging_base.mkdir(parents=True, exist_ok=True)
@@ -963,10 +963,10 @@ def _default_stop_units(daemon_roots, dashboard_hosted) -> dict:
                 stop_unit_no_block(DASHBOARD_UNIT)
         except Exception as e:  # noqa: BLE001
             errors.append(f"stop dashboard: {e}")
-    # 收编 registry 盲区（2026-11-30 客户端停摆事件）：NSSM fenixd-* 项目
+    # 收编 registry 盲区（2026-11-30 客户端停摆事件）：NSSM fenix-harness-* 项目
     # 服务可能未注册进 dashboard registry（编排 daemon 枚举失明），其僵尸
     # 服务树锁旧框架根 → swap rename WinError 32 必败。Windows 停面把全部
-    # RUNNING 的 fenixd-* 服务一并停掉（myproj 案例的治本半边）。
+    # RUNNING 的 fenix-harness-* 服务一并停掉（myproj 案例的治本半边）。
     if pal.IS_WINDOWS:
         try:
             from core.systemd_hosting import (
@@ -974,7 +974,7 @@ def _default_stop_units(daemon_roots, dashboard_hosted) -> dict:
                 windows_service_stop as _svc_stop,
             )
 
-            for name, state in windows_list_services("fenixd").items():
+            for name, state in windows_list_services("fenix-harness").items():
                 if state != "RUNNING":
                     continue
                 try:
@@ -982,7 +982,7 @@ def _default_stop_units(daemon_roots, dashboard_hosted) -> dict:
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"stop service {name}: {e}")
         except Exception as e:  # noqa: BLE001 — 枚举失败退回既有行为
-            errors.append(f"stop fenixd-* services: {e}")
+            errors.append(f"stop fenix-harness-* services: {e}")
     return {"errors": errors}
 
 
@@ -1006,8 +1006,8 @@ def _default_start_units(daemon_roots, dashboard_hosted) -> dict:
             pal.start(proot)
         except Exception as e:  # noqa: BLE001
             errors.append(f"start {proot.name}: {e}")
-    # 起面收编（与停面对称）：停面可能停掉了 registry 盲区里的 fenixd-*
-    # NSSM 服务——把 STOPPED 状态的 fenixd-* 服务全部拉起（枚举取
+    # 起面收编（与停面对称）：停面可能停掉了 registry 盲区里的 fenix-harness-*
+    # NSSM 服务——把 STOPPED 状态的 fenix-harness-* 服务全部拉起（枚举取
     # state= all，本就 RUNNING 的不在集合内；1056 已运行竞态容错）。
     if pal.IS_WINDOWS:
         try:
@@ -1017,7 +1017,7 @@ def _default_start_units(daemon_roots, dashboard_hosted) -> dict:
                 windows_service_start as _svc_start,
             )
 
-            for name, state in windows_list_services("fenixd").items():
+            for name, state in windows_list_services("fenix-harness").items():
                 if state != "STOPPED":
                     continue
                 try:
@@ -1028,7 +1028,7 @@ def _default_start_units(daemon_roots, dashboard_hosted) -> dict:
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"start service {name}: {e}")
         except Exception as e:  # noqa: BLE001 — 枚举失败退回既有行为
-            errors.append(f"start fenixd-* services: {e}")
+            errors.append(f"start fenix-harness-* services: {e}")
     return {"errors": errors}
 
 
@@ -1355,7 +1355,7 @@ def recover_interrupted(ctx: ApplyContext) -> str:
         _rmtree(stale)
         notes.append(f"幂等恢复：失败暂存目录 {stale.name} 已清理")
     # 残留 staging：完整性可用则本轮直接接管（续走），否则清理重下
-    for stale in sorted(parent.glob("fenixd-update-staging-*")):
+    for stale in sorted(parent.glob("fenix-harness-update-staging-*")):
         if not stale.is_dir():
             # 非目录残留（外部写手/异常产物落成文件）：iterdir 会抛
             # NotADirectoryError（不在捕获面，异常直抵 main 顶层按崩溃 FAILED
@@ -1734,7 +1734,7 @@ def _download_and_place_plugin_root(ctx: "ApplyContext", release,
                 raise ApplyError("plugins", f"插件新目录就位失败: {e}") from e
             if stale_sidecar is not None:
                 _rmtree(stale_sidecar)
-            # 外壳收口（code-review 7d0108d69efa，与框架边 fenixd-update-
+            # 外壳收口（code-review 7d0108d69efa，与框架边 fenix-harness-update-
             # staging-* 收口对称）：extract_to_staging 返回的内容根已 rename
             # 走，plugins-staging-<ts> 外壳滞留为空目录——仅异常分支与救援
             # 任务书人工步骤有清理面，成功路径逐轮线性累积。前缀防御：异常
@@ -2672,12 +2672,12 @@ def apply_framework(ctx: ApplyContext) -> dict:
         # _rmtree ignore_errors 吞错，清理失败不阻断 skipped 收口。
         if ctx.recovered_staging is not None:
             staging_shell = ctx.recovered_staging.parent
-            if staging_shell.name.startswith("fenixd-update-staging-"):
+            if staging_shell.name.startswith("fenix-harness-update-staging-"):
                 _rmtree(staging_shell)
         return {"status": "skipped", "version": local.version,
                 "detail": f"目标版本 {target} 已在本地（{local.version}），"
                           "跳过换装"}
-    asset = f"fenixd-{target}.tar.gz"
+    asset = f"fenix-harness-{target}.tar.gz"
     if asset not in release.assets:
         raise ApplyError("download", f"release 缺 tar.gz 资产: {asset}")
 
@@ -2702,7 +2702,7 @@ def apply_framework(ctx: ApplyContext) -> dict:
             staging_dir = None
     if staging_dir is None:
         ts = time.strftime("%Y%m%d-%H%M%S")
-        staging_base = ctx.framework_root.parent / f"fenixd-update-staging-{ts}"
+        staging_base = ctx.framework_root.parent / f"fenix-harness-update-staging-{ts}"
         downloads_dir = Path(ctx.update_dir) / "downloads" / ts
         archive = download_and_verify(
             release, asset, downloads_dir,
@@ -2757,12 +2757,12 @@ def apply_framework(ctx: ApplyContext) -> dict:
     if downloads_dir is not None:
         _rmtree(downloads_dir)
     # staging 外壳一并解散（code-review d6c787eb4a57）：swap ③ 把内容根
-    # rename 为框架根后外壳 fenixd-update-staging-<ts> 滞留为空目录，下一轮
+    # rename 为框架根后外壳 fenix-harness-update-staging-<ts> 滞留为空目录，下一轮
     # recover_interrupted 会按「残留 staging 不完整，已清理」误注记——接管
     # 残留路径的外壳（recovered_staging.parent）同理在此收口。前缀防御防
     # 异常注入路径误删（接管/新建两来源外壳名均带此前缀）。
     staging_shell = staging_dir.parent
-    if staging_shell.name.startswith("fenixd-update-staging-"):
+    if staging_shell.name.startswith("fenix-harness-update-staging-"):
         _rmtree(staging_shell)
     return {"status": "success", "version": target, "old_dir": str(old_dir),
             "stages": list(ctx.stages)}
@@ -2867,7 +2867,7 @@ def run_apply_orchestration(ctx: ApplyContext) -> dict:
             # 框架边失败：残留 staging 清理（换装失败/断言失败场景；换装中途
             # 失败时内容已 rename 走或仍完整，回滚成功后残留 staging 无消费方）
             for stale in sorted(ctx.framework_root.parent.glob(
-                    "fenixd-update-staging-*")):
+                    "fenix-harness-update-staging-*")):
                 _rmtree(stale)
         # 终态统一回收 update/downloads 下载暂存（本轮 + 崩溃残留轮；成功与
         # 失败路径都执行——code-review 79a0e3f76b01：原仅挂失败分支，编排
@@ -2972,7 +2972,7 @@ def build_context_from_args(args) -> ApplyContext:
 
 def main(argv: Optional[list] = None) -> int:
     """分离编排进程入口（``python -m core.self_update_apply``）。"""
-    parser = argparse.ArgumentParser(description="fenixd 更新应用编排（分离进程）")
+    parser = argparse.ArgumentParser(description="Fenix Harness 更新应用编排（分离进程）")
     parser.add_argument("--framework-root", required=True)
     parser.add_argument("--source", default="manual")
     args = parser.parse_args(argv)

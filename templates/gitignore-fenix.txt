@@ -5,7 +5,7 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Worktrees (managed by fenixd)
+# Worktrees (managed by Fenix Harness)
 .claude/worktrees/
 
 # 框架播种的运行时产物（.claude/agents/ 下的 agent 定义软链），预防性 ignore

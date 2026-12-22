@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-自进化标记回写的接受路径逐条即时提交，按「每轮分析有接受条目」复现提交风暴（potplayer-base 两秒 8 提交、fenixd 仓三连/七连），单批敞口上限 `self_evolution.max_items_per_run=20`。批末单次提交的机制（commit_todo_marker）与范式（ingest 侧、maintenance_runs 批末段）均已存在，缺的只是接到接受循环。备选「1-2 秒文件级合并窗口」看似能一并吸收所有生产者的滞留改动，但 `.fenix/todo.md` 有两个生产者——evolution 与 self_review 的 `_commit_todo`——以同 pathspec（`git commit -- .fenix/todo.md`）不同消息提交，时间窗去抖会把对方滞留改动卷进错误消息的提交并随 push 外泄（实害，非理论风险）。
+自进化标记回写的接受路径逐条即时提交，按「每轮分析有接受条目」复现提交风暴（potplayer-base 两秒 8 提交、Fenix Harness 仓三连/七连），单批敞口上限 `self_evolution.max_items_per_run=20`。批末单次提交的机制（commit_todo_marker）与范式（ingest 侧、maintenance_runs 批末段）均已存在，缺的只是接到接受循环。备选「1-2 秒文件级合并窗口」看似能一并吸收所有生产者的滞留改动，但 `.fenix/todo.md` 有两个生产者——evolution 与 self_review 的 `_commit_todo`——以同 pathspec（`git commit -- .fenix/todo.md`）不同消息提交，时间窗去抖会把对方滞留改动卷进错误消息的提交并随 push 外泄（实害，非理论风险）。
 
 ## Decision
 

@@ -43,7 +43,7 @@
 
 **清错留痕**
 
-- dashboard 清错端点成功清空 STATE error 时，向与 daemon 同源的项目日志（`.fenix/logs/fenixd.log`，经 project_state_logger 共享 sink）显式写一行留痕：spec 名、清空来源=dashboard、被清 error 摘要（原本为空则注明幂等清除）。dashboard 是独立进程，其 std logging 只进自身日志不汇入 daemon 日志，无此行则清空动作在 daemon 侧不可见。
+- dashboard 清错端点成功清空 STATE error 时，向与 daemon 同源的项目日志（`.fenix/logs/fenix-harness.log`，经 project_state_logger 共享 sink）显式写一行留痕：spec 名、清空来源=dashboard、被清 error 摘要（原本为空则注明幂等清除）。dashboard 是独立进程，其 std logging 只进自身日志不汇入 daemon 日志，无此行则清空动作在 daemon 侧不可见。
 - 留痕为纯观测行，不改 STATE 写语义（清空仍经 update_spec 原子写回，error 已为空时幂等成功）。
 
 **界面与文档**

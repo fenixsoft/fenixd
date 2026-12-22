@@ -139,7 +139,7 @@ class TuiReportTestBase(unittest.TestCase):
         entry = {"timestamp": _iso(datetime.now(timezone.utc) - timedelta(minutes=5)),
                  "component": "state_machine",
                  "message": f"Transition: {spec} {frm} → {to}"}
-        with (d / "fenixd2026-09-09.log").open("a", encoding="utf-8") as f:
+        with (d / "fenix-harness2026-09-09.log").open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     def write_project_config(self, gates: dict):

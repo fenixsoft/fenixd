@@ -22,7 +22,7 @@ fenix-dsh-auth 插件为 dsh web 提供的第二登录通道：未认证访问�
 
 ## 关键行为
 
-- 实现与部署在宿主仓 dsh-plugins（跨仓，零构建插件）：插件源码经 `patch -p1` 落地 `/root/dsh-plugins/fenix-dsh-auth/`（六文件）→ profile `/root/.dsh/profiles/web/package.json` 加 `link:` 依赖 + node_modules 建符号链接 + `cordis.patch.yml` insert 行 → `systemctl restart dsh-web` → `/var/log/dsh-web.log` 尾部取新 token URL（token 每次重启轮换，凭据持久保留）。fenixd 侧交付物为 SPEC 目录 `plugin-patch/` 三件套（BASELINE.md / fenix-dsh-auth.patch / DEPLOY.md，跨仓形态见 ADR-339）。
+- 实现与部署在宿主仓 dsh-plugins（跨仓，零构建插件）：插件源码经 `patch -p1` 落地 `/root/dsh-plugins/fenix-dsh-auth/`（六文件）→ profile `/root/.dsh/profiles/web/package.json` 加 `link:` 依赖 + node_modules 建符号链接 + `cordis.patch.yml` insert 行 → `systemctl restart dsh-web` → `/var/log/dsh-web.log` 尾部取新 token URL（token 每次重启轮换，凭据持久保留）。Fenix Harness 侧交付物为 SPEC 目录 `plugin-patch/` 三件套（BASELINE.md / fenix-dsh-auth.patch / DEPLOY.md，跨仓形态见 ADR-339）。
 - 客户端半经 `window.__ModuleLoader__.load` 注入设置分区，复用宿主 `@deepseek-ai/dsh-client-ui-primitives` 基元与主题变量，不写全局样式、静态渲染红线与登录页同款。
 - 验证门：宿主半纯函数单测以 `node --test 'tests/**/*.test.mjs'` glob 形态执行（node ≥24 对目录 positional 不做测试发现）；部署后按 DEPLOY.md 清单逐项验收（登录页形态、错误/正确密码、`/api` 401 不变式、重启后 token 轮换凭据保留）。
 

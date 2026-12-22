@@ -17,7 +17,7 @@ repo_root = Path(__file__).resolve().parent.parent
 def test_repo_root_has_no_package_marker():
     """仓库根 MUST NOT 含 `__init__.py`（包标记缺失）。"""
     assert not (repo_root / "__init__.py").exists(), (
-        "仓库根存在 __init__.py：/root/fenixd 被标记为同名包 fenixd，"
+        "仓库根存在 __init__.py：/root/fenix-harness 被标记为同名包 fenixd，"
         "`import fenixd` 会被截胡为空包。请删除之（fix-root-init-import-shadow）。"
     )
 

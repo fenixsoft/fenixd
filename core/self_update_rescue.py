@@ -284,7 +284,7 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
         hosting_facts = (
             "- 本机为 Windows，dashboard 与各项目 daemon 由 NSSM 服务承载"
             "（LocalSystem）：\n"
-            "  fenix-dashboard（dashboard 后端）+ fenixd-<项目>-<hash>"
+            "  fenix-dashboard（dashboard 后端）+ fenix-harness-<项目>-<hash>"
             "（每项目一个）。\n"
             "- 陷阱：项目可能未注册进 dashboard registry（编排盲区）——僵尸服务树是\n"
             "  旧根目录被占用（rename WinError 32）的常见元凶。")
@@ -329,7 +329,7 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
         hosting_facts = (
             "- 本机为 POSIX（Linux/macOS），dashboard 与各项目 daemon 由"
             " systemd unit 承载：\n"
-            "  fenix-dashboard.service（dashboard 后端）+ fenixd-<项目名>.service"
+            "  fenix-dashboard.service（dashboard 后端）+ fenix-harness-<项目名>.service"
             "（每项目一条，\n"
             "  Restart=on-failure 异常退出自动拉回）。\n"
             "- 陷阱：项目可能未注册进 dashboard registry（编排盲区）——僵尸服务树是\n"
@@ -347,13 +347,13 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
             "   TERM 其 daemon 并退出（旗标退出码 0 在 Restart=on-failure 下"
             "不被拉回）\n"
             "   → 轮询确认相关 python 进程全部退出（约 1 分钟）；unit 仍 active 的可\n"
-            "   `systemctl stop fenixd-<项目名>.service --no-block` 补停。")
+            "   `systemctl stop fenix-harness-<项目名>.service --no-block` 补停。")
         cd_cmd = f"cd {shlex.quote(parent_s)}"
         root_arg = shlex.quote(root_s)
         cli_apply = "python3 bin/fenix_update.py apply"
         relaunch = (
             "5. **自动拉起各 daemon**：删除第 2 步写的全部 .fenix/stop 旗标 → 逐项目\n"
-            "   `systemctl start fenixd-<项目名>.service` 拉起（旗标退出后 unit 已"
+            "   `systemctl start fenix-harness-<项目名>.service` 拉起（旗标退出后 unit 已"
             " inactive\n"
             "   不会自拉）→ 确认 daemon_runtime.json 出现新 pid。")
         restart_dashboard = (
@@ -367,7 +367,7 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
             "   daemon 与 dashboard unit 均 active（`systemctl is-active` 逐条确认）。")
         result_path = "~/.fenix/update/rescue-result.md"
         obstacle_example = "如 sudo 长时间无法获得授权"
-    return f"""你是 fenixd 框架的自动更新救援 agent，已被授予完整权限（danger-full-access）。
+    return f"""你是 Fenix Harness 框架的自动更新救援 agent，已被授予完整权限（danger-full-access）。
 一次机械自动更新出现故障（reason={reason.get('reason')}，failed_stage={failed_stage}），
 请全权接管并完成这次更新。不要询问，直接执行；{manual_note}。
 
@@ -396,7 +396,7 @@ def build_rescue_task(root: Path, reason: dict, st: Optional[dict]) -> str:
 7. **desktop profile 断链修复**（若检查发现 link 悬空或版本落后）：
    `{curl_cli} -s -X POST http://127.0.0.1:8787/api/update/desktop-rebind`；
    返回 500 但可能已成功——复测应回 noop/success。
-8. **清理**：删除框架根父目录下的 fenixd-update-staging-*、plugins-staging-*
+8. **清理**：删除框架根父目录下的 fenix-harness-update-staging-*、plugins-staging-*
    空目录与已无任何 profile 引用的孤儿 dsh-plugins-旧版本目录
    （.old-* 回滚副本一律保留）。
 {final_check}

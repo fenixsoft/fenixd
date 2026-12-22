@@ -201,7 +201,7 @@ test('行壳位形态锚点：embed 档 60px soft 染色玻璃底 sticky 毛玻�
 test('迁移页 PageContainer 必须 title={false}+breadcrumbRender={false} 抑制路由名兜底页头与路由面包屑（双标题并存禁回潮）', () => {
   // pro-layout renderPageHeader 在无 title 且非 false 时从路由上下文兜底取
   // 路由名渲染自动页头；umi 布局插件还给多段路由注入 breadcrumbProps
-  // （「项目 / fenixd」面包屑页头，title={false} 挡不住）；且 props 全空时
+  // （「项目 / Fenix Harness」面包屑页头，title={false} 挡不住）；且 props 全空时
   // PageHeader 仍渲染 32px 空壳（.ant-page-header-no-children）——唯
   // pageHeaderRender={false} 走 renderPageHeader 的 return null 短路（3.2 实拍
   // 三连抓）。PagePlaceholder 兜底

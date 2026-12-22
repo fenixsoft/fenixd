@@ -3,7 +3,7 @@
 <!-- knowledge: capability=dsh-harness-integration rev=3
      sources=spec/archive/2026-10-30-add-dsh-adapter-integration,spec/archive/2026-11-16-add-harness-default-key-fallback,spec/knowledge/_inbox/done/windows-checkhealth-single-source-and-gbk-decode.md -->
 
-第二 harness 通道（dsh）的 fenixd 侧接入：spawn、事件投影、stderr 分类、session、健康检查、prompt 注记——使 `agent.harness: dsh` 成为可用的第二通道，claude 通道行为零变化。
+第二 harness 通道（dsh）的 Fenix Harness 侧接入：spawn、事件投影、stderr 分类、session、健康检查、prompt 注记——使 `agent.harness: dsh` 成为可用的第二通道，claude 通道行为零变化。
 
 ## 规则
 

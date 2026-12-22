@@ -13,7 +13,7 @@
 
 | 类别 | 位置 | 形态 | 代表文件 |
 |------|------|------|---------|
-| 守护进程与进程日志 | `.fenix/logs/` | 追加（JSON 行 / 文本行） | fenixd.log、supervisor.log |
+| 守护进程与进程日志 | `.fenix/logs/` | 追加（JSON 行 / 文本行） | fenix-harness.log、supervisor.log |
 | Agent run 流 | `.fenix/runs/` | 逐行追加 JSONL | `impl-<spec>-*.jsonl` |
 | 审计日志 | `.fenix/` 顶层 | append-only JSONL / 原子重写 JSON | hook_audit.jsonl、admin_alerts.json |
 | 项目事件账本 | `.fenix/PROJECT_LOG.md` | Markdown 追加 | PROJECT_LOG.md |
@@ -24,15 +24,15 @@
 
 ## 守护进程日志
 
-### fenixd.log — 全框架唯一结构化运行日志
+### fenix-harness.log — 全框架唯一结构化运行日志
 
 | 项 | 说明 |
 |---|---|
-| 轮转 | 单文件 10MB，保留 5 个历史（`fenixd.log.1` … `fenixd.log.5`），由 `core/logger.py` 的 RotatingFileHandler 管理 |
+| 轮转 | 单文件 10MB，保留 5 个历史（`fenix-harness.log.1` … `fenix-harness.log.5`），由 `core/logger.py` 的 RotatingFileHandler 管理 |
 | 格式 | 每行一个 JSON 对象，示例与字段见下 |
 | 写入者 | daemon 内所有组件经统一 Logger 落盘；dashboard 服务器进程不共享 Logger 实例，由 `core/dashboard/data/log_index.py` 的 `record_project_event` 按同一格式跨进程追加 |
 | 消费方 | AdminMonitor 规则检测、Dashboard 日志页与时间轴、`/fenix-status`、人工取证 |
-| 偏移索引 | `logs/.idx/fenixd.log.offsets.json` 存 64KB 块首行偏移，Dashboard 读日志尾部分片时免全文件扫描；由 `log_index.py` 全量/增量构建，原子落盘，构建失败静默降级为全扫 |
+| 偏移索引 | `logs/.idx/fenix-harness.log.offsets.json` 存 64KB 块首行偏移，Dashboard 读日志尾部分片时免全文件扫描；由 `log_index.py` 全量/增量构建，原子落盘，构建失败静默降级为全扫 |
 
 ```json
 {"timestamp": "2026-09-14T09:37:33.594539Z", "level": "INFO", "component": "state_machine", "message": "Transition: evo-judge-rerun-stability blocked → reviewing", "context": {"updates": {"status": "reviewing"}}}
@@ -49,7 +49,7 @@
 |---|---|
 | 格式 | 纯文本行（非 JSON），示例见下 |
 | 写入者 | `bin/fenixd_supervisor.py` 的 `log()`，文件是唯一 sink；同一次启动重定向还把 daemon 进程的 stdout/stderr 也汇入此文件 |
-| 内容 | supervisor 启动/守护的 daemon 启动、退出码与重启动作、SIGKILL、熔断标记。排障「daemon 为什么重启了」先看这里，再对照 fenixd.log |
+| 内容 | supervisor 启动/守护的 daemon 启动、退出码与重启动作、SIGKILL、熔断标记。排障「daemon 为什么重启了」先看这里，再对照 fenix-harness.log |
 | 轮转 | 无轮转，持续追加 |
 
 ```
@@ -91,7 +91,7 @@
 | `user` | CLI 回包事件（tool_result 被包裹在其内） |
 | `provider_marker` | 一次 attempt 启动前写入的网关/模型链标记（spec、agent_type、provider、model、chain_index/chain_len） |
 | `result` | 成功终态（num_turns、result 文本、session_id、total_cost_usd），保证是文件最后一行 |
-| `run_metrics` | run 收尾计量汇总（与 fenixd.log 的 run metrics 行同源） |
+| `run_metrics` | run 收尾计量汇总（与 fenix-harness.log 的 run metrics 行同源） |
 | `stderr` | CLI stderr 噪声兜底行 |
 | `throttled-wait` | planner 网关节流等待的保活心跳 |
 | `timeout_extension` / `turn_extension` | 超时监督/轮次上限续期记录 |
@@ -196,7 +196,7 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 | 文件 | 写入方式 | 锁 / 轮转 / 保留 |
 |------|---------|-----------------|
-| fenixd.log | 追加（JSON 行） | RotatingFileHandler 10MB×5；dashboard 跨进程 O_APPEND |
+| fenix-harness.log | 追加（JSON 行） | RotatingFileHandler 10MB×5；dashboard 跨进程 O_APPEND |
 | supervisor.log | 追加（文本行） | 无轮转 |
 | runs/*.jsonl | 逐行 open+flush 追加 | O_APPEND 原子性；终态移 archive；SPEC 归档即清理 + 无主产物 14 天兜底 |
 | hook_audit.jsonl / dispute_audits.jsonl | append-only | flock（`.lock` 文件），无轮转 |
@@ -215,8 +215,8 @@ Administrator agent 与 daemon 之间的一次性交接文件：agent 按提示�
 
 | 要回答的问题 | 看哪里 |
 |--------------|--------|
-| daemon/supervisor 为什么重启 | supervisor.log，对照 fenixd.log 同时刻 ERROR |
-| 某 SPEC 状态为什么变了 | fenixd.log 搜 `Transition: <spec>`（时间轴同源） |
+| daemon/supervisor 为什么重启 | supervisor.log，对照 fenix-harness.log 同时刻 ERROR |
+| 某 SPEC 状态为什么变了 | fenix-harness.log 搜 `Transition: <spec>`（时间轴同源） |
 | 某次 run 卡在哪一步 / 花了多少 token | `.fenix/runs/<run_id>.jsonl` 尾部事件 + `run_metrics` 行 |
 | 告警为什么触发、自动处置做了什么 | admin_alerts.json 对应 id 条目（evidence + action_taken） |
 | hook 有没有执行成功 | hook_audit.jsonl 尾部 |

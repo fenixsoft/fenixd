@@ -16,7 +16,7 @@
 - **模板双向指引**：verify_contract_template.yaml 的 regression 段【收编一致性】注记与 prepare 段 cwd 字段说明均载同步注册要求——收编指引在作者起草/扩编当下可见，不依赖事后检查。
 - **项目侧收编义务**：prepare 段装配的每一个包，必须在 regression.cmd 有对应 install+test 条目；regression.cmd 段头保留【收编一致性】注记（与框架模板注记同口径），使收编要求在项目契约本体可见、防再犯。缺口补齐由项目侧执行，框架预检只发声不代改。
 - **回归条目形态与报告产物隔离**：回归条目沿用同契约先例形态 `pnpm --dir <pkg> install --frozen-lockfile --prefer-offline`，test 走各插件 package.json 的 vitest run；各套件 outputFile 互异（`junit-<pkg 短名>.xml` 命名法），MUST NOT 复用声明为 regression.output 的 junit.xml——覆写会污染回归报告门的读取面。
-- **跨仓插件契约交付形态**：dsh-plugins 仓的 `.fenix/verify.yaml` 为宿主主树直改的 gitignored 运行时文件，其插件面契约变更直接落宿主仓；fenixd 本仓同名路径是 fenixd 自己的 pytest 契约（regression 走 pytest、无任何 `pnpm --dir` 插件装配），两仓同名路径语义异主，跨仓插件契约变更 MUST NOT 落到本仓同名文件（误落会把指向不存在包目录的装配条目注入本仓 prepare、验证必败）；宿主绝对路径不进交付声明段，fenixd 侧交付以基线快照+补丁镜像承载（ADR-339 跨仓插件契约变更交付形态）。
+- **跨仓插件契约交付形态**：dsh-plugins 仓的 `.fenix/verify.yaml` 为宿主主树直改的 gitignored 运行时文件，其插件面契约变更直接落宿主仓；Fenix Harness 本仓同名路径是 Fenix Harness 自己的 pytest 契约（regression 走 pytest、无任何 `pnpm --dir` 插件装配），两仓同名路径语义异主，跨仓插件契约变更 MUST NOT 落到本仓同名文件（误落会把指向不存在包目录的装配条目注入本仓 prepare、验证必败）；宿主绝对路径不进交付声明段，Fenix Harness 侧交付以基线快照+补丁镜像承载（ADR-339 跨仓插件契约变更交付形态）。
 - **不动项目运行时文件与 worktree 供给**：项目侧 `.fenix/verify.yaml` 为 gitignored 运行时文件；fix worktree 的依赖供给覆盖不到插件目录属独立结构性课题，本预检不代改、不扩 sub_dirs。
 
 ## 关键行为

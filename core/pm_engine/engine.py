@@ -1,5 +1,5 @@
 """
-engine.py — PMEngine 门面（Project Management Engine for fenixd）.
+engine.py — PMEngine 门面（Project Management Engine for Fenix Harness）.
 
 Handles SPEC auto-review, Agent scheduling, priority management,
 concurrency control, daily reporting, and the single human gate (push approval).
@@ -227,7 +227,7 @@ _NEW_VERIFIER_FALLBACK_LOCK = threading.Lock()
 
 class PMEngine:
     """
-    Project Management Engine — the brain of fenixd.
+    Project Management Engine — the brain of Fenix Harness.
 
     Responsibilities:
       - Auto-promote drafted → ready
@@ -832,7 +832,7 @@ class PMEngine:
         线程同步阻塞执行——``_enqueue(spec_name, "spec-review")`` 只写队列即返回，
         真正的 run 由 ``_process_queue`` → ``_run_agent_worker`` 的 spec-review
         分支在独立 worker 线程执行（与 implementer 完全同构，design D1）。调用方
-        线程（MainThread / fenixd-watcher / fenixd-scanner / 定时拾取）立即恢复，
+        线程（MainThread / fenix-harness-watcher / fenix-harness-scanner / 定时拾取）立即恢复，
         主循环不再被分钟级评审 run 钉死（2026-09-19 事故：daemon 27 分钟不进
         主循环、五个文件信号消费者全部停摆）。
         """
@@ -2341,7 +2341,7 @@ class PMEngine:
         """声明 SPEC 机械验证通过后的集成验证 divert；返回 True = 已 divert。
 
         三重前置：① ``.spec.yaml`` 声明 integration_verify 严格为 True；
-        ② 车道单例在场（fenixd 装配 set_lane；缺席 = 未部署集成验证车道，
+        ② 车道单例在场（Fenix Harness 装配 set_lane；缺席 = 未部署集成验证车道，
         保持既有行为零变化）；③ VERIFIED→INTEGRATING 门禁转移被受理。
         任一前置不满足返回 False（调用方继续既有 done 流转）；③ 被拒
         （窗口内冻结/并发接管）时返回 True——状态已归外部管理，不得再
@@ -4660,7 +4660,7 @@ class PMEngine:
         来源标注（unfreeze-retry-counter-reset 2.2）：两条入口链共用同一
         push 重试计数器，计入计数时以 ``source`` 区分归属——自动链
         （``_auto_approve`` / event_bus 退避到期续推）标 ``auto``（缺省），
-        dashboard 审批推送文件信号链标 ``manual``（fenixd 消费点透传）。
+        dashboard 审批推送文件信号链标 ``manual``（Fenix Harness 消费点透传）。
         标注随 push 失败计账落盘（error 文本 ``[push_source=...]`` 标记 +
         push_failed 信号 detail），MUST NOT 影响放行/退避/上限语义。
 
@@ -7137,7 +7137,7 @@ class PMEngine:
         """STATE 中 ``reviewer_run`` 非空的 spec → run_id（只读候选枚举）。
 
         fix-state-atomicity-and-selfheal-restart D3：陈旧自愈的空闲判定
-        （fenixd ``_is_idle``，1s 粒度轮询）须把「未收口的在飞评审 run」计入
+        （Fenix Harness ``_is_idle``，1s 粒度轮询）须把「未收口的在飞评审 run」计入
         非空闲，而状态机里评审在飞的**唯一落点**是 ``reviewer_run`` 锚点。
 
         本方法只做**候选收窄**：把「可能持有在飞评审」的 spec 圈出来，避免轮询侧

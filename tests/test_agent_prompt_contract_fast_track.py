@@ -412,7 +412,7 @@ class TestWorkdir(_AnchorCase):
         "主树的 `.fenix/verify-progress/` 对 fast-track 已授权可写",  # 例外目录（主树，读侧只认此处）
         "写到 worktree 的同名目录会让进度不可见",
         "写保护 hook 拦截",
-        "/root/fenixd/",           # 主树绝对路径示例
+        "/root/fenix-harness/",           # 主树绝对路径示例
         "相对路径",
         "主树",
     )

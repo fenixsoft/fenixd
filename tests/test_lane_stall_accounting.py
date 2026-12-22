@@ -60,8 +60,8 @@ def _mk_repo() -> Path:
 
 
 def _read_metric_rows(root: Path) -> list[dict]:
-    """从 fenixd.log 读取 metric_type=run_metrics 结构化行（context）。"""
-    log_file = root / ".fenix" / "logs" / "fenixd.log"
+    """从 fenix-harness.log 读取 metric_type=run_metrics 结构化行（context）。"""
+    log_file = root / ".fenix" / "logs" / "fenix-harness.log"
     if not log_file.exists():
         return []
     results = []

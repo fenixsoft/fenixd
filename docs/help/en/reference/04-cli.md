@@ -24,7 +24,7 @@ Use it when you want to confirm the interface intent before the SPEC is drafted.
 
 ### /fenix-setup — Initialize and start
 
-Use it the first time you enable Fenix on a project. The command checks that the Python/Git/systemd dependencies (plus the claude CLI and PyYAML) are ready, creates the `.fenix/` directory and configuration, generates `.fenix/config.yaml` (it runs fenix-init idempotently to generate or complete the full project skeleton; an already initialized project only gets the missing items filled in, so you never need to run an initialization command separately), and finally starts the fenixd daemon. When it finishes you have a working Fenix environment.
+Use it the first time you enable Fenix on a project. The command checks that the Python/Git/systemd dependencies (plus the claude CLI and PyYAML) are ready, creates the `.fenix/` directory and configuration, generates `.fenix/config.yaml` (it runs fenix-init idempotently to generate or complete the full project skeleton; an already initialized project only gets the missing items filled in, so you never need to run an initialization command separately), and finally starts the Fenix Harness daemon. When it finishes you have a working Fenix environment.
 
 ```
 /fenix-setup
@@ -48,7 +48,7 @@ Use it when you want to monitor through a graphical interface. The command resol
 
 ### /fenix-process — Check SPEC progress
 
-Use it when you want to track the detailed progress of a SPEC. The command reads the SPEC's tasks.md checkbox progress, the fenixd timeline, and the workspace state, and consolidates them into a progress report.
+Use it when you want to track the detailed progress of a SPEC. The command reads the SPEC's tasks.md checkbox progress, the Fenix Harness timeline, and the workspace state, and consolidates them into a progress report.
 
 ```
 /fenix-process my-feature
@@ -56,7 +56,7 @@ Use it when you want to track the detailed progress of a SPEC. The command reads
 
 ### /fenix-docs — Write and revise the help docs
 
-Use it to add, rewrite, or translate help documents, attach screenshots or facade diagrams, or sync documentation changes to the website. The command first walks the agent through the background and trade-offs recorded when the docs were finalized (ADR-409), the writing contract, and the style rules, then delivers against a checklist: the Chinese page and its `en/` counterpart in the same batch, screenshots in English at 1080p with trimmed borders, SVG facade diagrams with no color literals, captions starting with "Figure N", and finally regenerated `llms.txt` and `manifest.json` plus a clean run of the docs linter. When a release is needed it reminds you to push fenixd first and then trigger the website build.
+Use it to add, rewrite, or translate help documents, attach screenshots or facade diagrams, or sync documentation changes to the website. The command first walks the agent through the background and trade-offs recorded when the docs were finalized (ADR-409), the writing contract, and the style rules, then delivers against a checklist: the Chinese page and its `en/` counterpart in the same batch, screenshots in English at 1080p with trimmed borders, SVG facade diagrams with no color literals, captions starting with "Figure N", and finally regenerated `llms.txt` and `manifest.json` plus a clean run of the docs linter. When a release is needed it reminds you to push Fenix Harness first and then trigger the website build.
 
 ```
 /fenix-docs add a section on integration verification to the verification guide
@@ -93,7 +93,7 @@ Use it after a SPEC has gone through its full lifecycle. The command moves the `
 
 ### Managed state (managed / unmanaged / stopped)
 
-The only supported way to start the daemon is through hosting by `fenixd_supervisor.py` (both step 7 of `/fenix-setup` and the "Start" button on the Dashboard project page bring it up this way). It is carried by the systemd unit `fenixd-<project name>-<hash>.service` (`systemctl enable --now`, with `Restart=on-failure` so a crash is pulled back automatically and it starts on boot). The daemon is a child process of the supervisor, and systemd watches the supervisor, not the daemon. When the supervisor detects `.fenix/restart_request` it sends SIGTERM to the daemon and brings it back up automatically, which is its sole restart responsibility. Stopping means "write `.fenix/stop` + SIGTERM the daemon, then the supervisor wraps up and exits"; when the unit is installed this goes through `systemctl stop --no-block` + polling for up to 30s + a snapshot-based kill sweep to finish. To inspect the scene: `journalctl -u <unit>` (supervisor logs are also in `.fenix/logs/supervisor.log`). The daemon run state has three values:
+The only supported way to start the daemon is through hosting by `fenixd_supervisor.py` (both step 7 of `/fenix-setup` and the "Start" button on the Dashboard project page bring it up this way). It is carried by the systemd unit `fenix-harness-<project name>-<hash>.service` (`systemctl enable --now`, with `Restart=on-failure` so a crash is pulled back automatically and it starts on boot). The daemon is a child process of the supervisor, and systemd watches the supervisor, not the daemon. When the supervisor detects `.fenix/restart_request` it sends SIGTERM to the daemon and brings it back up automatically, which is its sole restart responsibility. Stopping means "write `.fenix/stop` + SIGTERM the daemon, then the supervisor wraps up and exits"; when the unit is installed this goes through `systemctl stop --no-block` + polling for up to 30s + a snapshot-based kill sweep to finish. To inspect the scene: `journalctl -u <unit>` (supervisor logs are also in `.fenix/logs/supervisor.log`). The daemon run state has three values:
 
 | Managed state | How it is decided | Meaning |
 |--------|------|------|

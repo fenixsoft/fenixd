@@ -29,7 +29,7 @@ from pathlib import Path
 FRAMEWORK_ROOT = Path(__file__).resolve().parents[2]
 AGENT_PROMPT_DIR = FRAMEWORK_ROOT / "agents"
 
-# 可传播到 fenixd 已挂载 handler 的结构化日志器（与 pm_engine.spec_integrity 同型）
+# 可传播到 Fenix Harness 已挂载 handler 的结构化日志器（与 pm_engine.spec_integrity 同型）
 _logger = logging.getLogger("fenixd.agent_runner.prompt_builder")
 
 # 未解析占位符扫描（add-code-review-auto-fix）：填充后残留的 {snake_case} 记
@@ -507,7 +507,7 @@ def project_agents_dir(proot) -> Path | None:
     项目通道永不触碰通用层：仅当 <项目根>/.fenix/agents 经符号链接解析为
     通用层 AGENT_PROMPT_DIR 本身（废弃 .fenix 自引用软链布局）时，读取会
     把通用文件当项目附加叠加、写入会覆盖通用文件——读取返回 None（零注入）、
-    写入端点拒绝。普通项目（.fenix 为真实目录，含 fenixd 自身：项目级即
+    写入端点拒绝。普通项目（.fenix 为真实目录，含 Fenix Harness 自身：项目级即
     <root>/.fenix/agents/，与通用层 agents/ 互不相干）不受任何特殊处理。
     模块级函数供 PromptBuilder 与 Dashboard 端点共用同一判定。
     """
@@ -2270,7 +2270,7 @@ class PromptBuilder:
             f"run 内执行，全量回归的命令与超时以项目 ``.fenix/verify.yaml`` 的 ``regression`` 段为准"
             f"（框架按项目测试体系起草，受硬超时约束；没有该段即视为无有界入口），**必须**"
             f"前台跑该有界入口，**不允许**无限等待地裸跑测试套件。有界入口以硬超时运行套件，"
-            f"挂起时中止并输出挂起测试标识；入口支持基线对比时（如 fenixd 自身的 "
+            f"挂起时中止并输出挂起测试标识；入口支持基线对比时（如 Fenix Harness 自身的 "
             f"``python3 bin/run_full_suite.py --timeout 3600 --baseline <ref>``），超时或挂起时的失败"
             f"可据此归类存量/引入。无限等待地裸跑在存量挂起时可烧穿全部预算。\n"
         )

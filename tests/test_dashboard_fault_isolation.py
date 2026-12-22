@@ -20,7 +20,7 @@ from core.dashboard.registry import Registry  # noqa: E402
 
 
 def _make_fenix_project(root: Path, name: str) -> Path:
-    """在 root 下构造一个含 .fenix/STATE.md 的最小 Fenixd 项目目录。"""
+    """在 root 下构造一个含 .fenix/STATE.md 的最小 Fenix Harness 项目目录。"""
     proot = root / name
     (proot / ".fenix").mkdir(parents=True, exist_ok=True)
     (proot / ".fenix" / "STATE.md").write_text("# State\n", encoding="utf-8")
@@ -62,7 +62,7 @@ class TestDiscoverFaultIsolation:
 
         assert isinstance(result, list)
         names = {p["name"] for p in result}
-        assert "good-proj" in names, "同扫描根下正常 Fenixd 项目仍被发现"
+        assert "good-proj" in names, "同扫描根下正常 Fenix Harness 项目仍被发现"
         assert "explicit-proj" in names, "显式项目不受扫描异常影响"
         assert "bad-dir" not in names, "不可读目录不进入监控列表"
         # WARNING 日志含路径与 errno/异常摘要
@@ -176,7 +176,7 @@ class TestDiscoverFaultIsolation:
         scan = tmp_path / "scan"
         bad = scan / "bad-dir"
         bad.mkdir(parents=True, exist_ok=True)
-        explicit = _make_fenix_project(tmp_path, "fenixd")
+        explicit = _make_fenix_project(tmp_path, "fenix-harness")
 
         real_is_file = Path.is_file
 
@@ -191,14 +191,14 @@ class TestDiscoverFaultIsolation:
         reg = Registry(config_path=cfg)
         reg.save({
             "port": 8787,
-            "projects": [{"name": "fenixd", "path": str(explicit)}],
+            "projects": [{"name": "fenix-harness", "path": str(explicit)}],
             "scan_dirs": [str(scan)],
         })
 
         result = reg.discover()
         by_name = {p["name"]: p for p in result}
-        assert by_name["fenixd"]["discovered"] is False
-        assert by_name["fenixd"]["path"] == str(explicit.resolve())
+        assert by_name["fenix-harness"]["discovered"] is False
+        assert by_name["fenix-harness"]["path"] == str(explicit.resolve())
 
 
 # ── 2. 聚合层与服务层隔离（dashboard-server） ─────────────────────────

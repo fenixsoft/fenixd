@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 
 const BASE = process.env.V2_BASE_URL || 'http://127.0.0.1:8787';
 
-// 真实环境可见的 project 与 SPEC(以 .fenix/STATE.md 中 fenixd 的 SPEC 树为准)
-const PROJECT = 'fenixd';
+// 真实环境可见的 project 与 SPEC(以 .fenix/STATE.md 中 Fenix Harness 的 SPEC 树为准)
+const PROJECT = 'fenix-harness';
 // 父行(需求类)与 fix 子行(修复类)构成 fix 树
 const PARENT = 'add-inplace-bug-repair';
 const CHILD = 'fix-add-inplace-bug-repair';
@@ -106,7 +106,7 @@ test('SPEC 列表:BUG-2 回归—过滤不丢 hash 路由', async ({ page }) => 
   await page.goto(`${BASE}/v2/index.html#/project/${PROJECT}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#root', { state: 'visible', timeout: 10000 });
   const hashBefore = await page.evaluate(() => location.hash);
-  expect(hashBefore).toContain('#/project/fenixd');
+  expect(hashBefore).toContain('#/project/fenix-harness');
 
   // 点击状态过滤 Select（AMIS dark 主题渲染为 .dark-SelectControl）
   const selectControls = page.locator('[class*="-SelectControl"]');
@@ -124,7 +124,7 @@ test('SPEC 列表:BUG-2 回归—过滤不丢 hash 路由', async ({ page }) => 
 
   // 核心断言：hash 路由未丢失（syncLocation:false）
   const hashAfter = await page.evaluate(() => location.hash);
-  expect(hashAfter).toContain('#/project/fenixd');
+  expect(hashAfter).toContain('#/project/fenix-harness');
   expect(hashAfter).not.toBe('');
 
   // 不得出现 React #185（Maximum update depth exceeded）

@@ -81,7 +81,7 @@ interface QualityTabProps {
 
 // 严重度色系：high/medium/low 三档是 ocr scan 产出经 agent「原样透传」落台账
 // 的漂移值（提示词 agents/code-review.md 契约四档 critical|major|minor|info，
-// 归一责任在 agent，实测 fenixd 台账漂移 80/543 条），色系按后端读侧归一口径
+// 归一责任在 agent，实测 Fenix Harness 台账漂移 80/543 条），色系按后端读侧归一口径
 // 对齐（high/medium→major 档 orange，low→minor 档 gold）。
 // 排序权重表不在此维护：两列排序已下沉 server-side（2026-09-24 台账分页配套，
 // 权重/白名单见 dashboard/data/code_review.py read_code_review_items）。

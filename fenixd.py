@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-fenixd — Fenix Loop Engineering Daemon
+Fenix Harness — Fenix Loop Engineering Daemon
 =======================================
 Background daemon that orchestrates the four Fenix Agents:
   1. Requirement Agent (user-interactive, via Claude Code Skill)
@@ -927,7 +927,7 @@ class FenixDaemon:
         if admin_workers > 0:
             self._admin_executor = ThreadPoolExecutor(
                 max_workers=admin_workers,
-                thread_name_prefix="fenixd-admin-run",
+                thread_name_prefix="fenix-harness-admin-run",
             )
             self.logger.info(
                 "fenixd",
@@ -1524,7 +1524,7 @@ class FenixDaemon:
     def start(self):
         """Start the daemon main loop."""
         self.running = True
-        self.logger.info("fenixd", f"fenixd starting (PID: {os.getpid()})")
+        self.logger.info("fenixd", f"Fenix Harness starting (PID: {os.getpid()})")
 
         # Scan initial state
         self.logger.info("fenixd", "Performing initial STATE.md scan...")
@@ -1646,7 +1646,7 @@ class FenixDaemon:
         # 恢复期 re-merge-back 收口回调（fix-recovery-branch-anchor D4/4.2）：
         # recover_interrupted 内 re-merge 成功后的 PMEngine 侧副作用
         # （_clear_dispatch_conflict / _sync_task_progress / _reconcile_impl_budget
-        # / consume_legacy）由 fenixd 注入——state_machine 无 pm_engine 引用，
+        # / consume_legacy）由 Fenix Harness 注入——state_machine 无 pm_engine 引用，
         # 缺省 None 时行为与旧版逐字节一致。
         remerge_cb = None
         try:
@@ -1794,7 +1794,7 @@ class FenixDaemon:
         # 不再阻塞调用线程，但首扫本身在历史上有 1802s 长尾记录（design D5）。
         # 基线快照（_snapshot_baseline）由 event_bus.start() 内的
         # _update_known_state 同步完成（2026-09-07 事故的防线，D5 不变量保持），
-        # 扫描主体提交到后台 daemon 线程（命名对齐 fenixd-* 同族，句柄由
+        # 扫描主体提交到后台 daemon 线程（命名对齐 fenix-harness-* 同族，句柄由
         # EventBus 持有、stop() 收口覆盖）——主循环不再等首扫完成，恢复
         # 「进入主循环 ≤ 数秒」的用户可见指标。MUST NOT 在此等待扫描主体。
         self.event_bus.start_initial_scan()
@@ -1803,7 +1803,7 @@ class FenixDaemon:
         if self.admin_monitor and self.admin_monitor.enabled:
             self._admin_thread = threading.Thread(
                 target=self._admin_monitor_loop,
-                name="fenixd-admin-monitor",
+                name="fenix-harness-admin-monitor",
                 daemon=True,
             )
             self._admin_thread.start()
@@ -2574,11 +2574,11 @@ class FenixDaemon:
                                         "将在连续空闲后自动重启装载新代码"
                                     ),
                                     "evidence": (
-                                        "fenixd 30s 检测点：fenixd.py/core/**/*.py mtime "
+                                        "Fenix Harness 30s 检测点：fenixd.py/core/**/*.py mtime "
                                         "超进程启动 baseline"
                                     ),
                                     "action_taken": (
-                                        "fenixd 陈旧检测命中，按 info 级留痕"
+                                        "Fenix Harness 陈旧检测命中，按 info 级留痕"
                                         "（自愈健康路径降噪，不进人工队列）"
                                     ),
                                     "recommended_action": (
@@ -2633,10 +2633,10 @@ class FenixDaemon:
                                         "（stale_code_selfheal 配置启用时）"
                                     ),
                                     "evidence": (
-                                        "fenixd 30s 检测点：fenixd.py/core/**/*.py mtime "
+                                        "Fenix Harness 30s 检测点：fenixd.py/core/**/*.py mtime "
                                         "超进程启动 baseline"
                                     ),
-                                    "action_taken": "fenixd 陈旧检测命中，标记为警告（等待空闲自愈）",
+                                    "action_taken": "Fenix Harness 陈旧检测命中，标记为警告（等待空闲自愈）",
                                     "recommended_action": (
                                         "无需人工干预：连续空闲达到 "
                                         "stale_code_selfheal.idle_confirm_seconds 后自适应重启；"
@@ -7466,8 +7466,8 @@ class FenixDaemon:
                                     "本项目 daemon 未受 supervisor 托管，restart_request "
                                     "不会被消费（supervisor 缺失）"
                                 ),
-                                "evidence": "fenixd 启动自检：项目根下无活跃 supervisor 进程",
-                                "action_taken": "fenixd 启动自检发现托管缺失，升级人工",
+                                "evidence": "Fenix Harness 启动自检：项目根下无活跃 supervisor 进程",
+                                "action_taken": "Fenix Harness 启动自检发现托管缺失，升级人工",
                                 "recommended_action": (
                                     "经 Dashboard 项目页「安装托管」或 /fenix-setup "
                                     "恢复 supervisor 托管"
@@ -7786,7 +7786,7 @@ class FenixDaemon:
         PMEngine 侧收口副作用（对齐 dispatch repair re-merge 成功路径）——
         ``_clear_dispatch_conflict`` / ``_sync_task_progress`` /
         ``_reconcile_impl_budget`` / ``consume_legacy``。state_machine 无
-        pm_engine 引用（仅注释提及模块名），故由 fenixd 注入。
+        pm_engine 引用（仅注释提及模块名），故由 Fenix Harness 注入。
         """
 
         def _cb(spec_name: str) -> None:
@@ -7829,7 +7829,7 @@ class FenixDaemon:
         返回 ``callable(spec_name, signal_type, severity, description, evidence,
         recommended_action) -> None``：经 ``pm_engine._send_human_escalation_alert``
         写入 human-escalation-alerts store。``state_machine`` 无 ``pm_engine``
-        引用，发送由 fenixd 注入（与 ``_build_remerge_callback`` 同型注入模式）。
+        引用，发送由 Fenix Harness 注入（与 ``_build_remerge_callback`` 同型注入模式）。
 
         ``pm_engine`` 未就绪时回退 ``None``——恢复路径退回静默冻结并打审计
         ERROR（helper 内），MUST NOT 掩盖。
@@ -8052,19 +8052,19 @@ class FenixDaemon:
         def _safe_log(level, msg):
             # 启动窗口信号安全（code-review item c94df33874ea）：docstring 承诺
             # 副作用全部 None-safe，但旧实现只有首条日志受守卫——非 drain 分支
-            # debug、worktree_manager 清理日志、收尾 "fenixd stopped" 等仍直接
+            # debug、worktree_manager 清理日志、收尾 "Fenix Harness stopped" 等仍直接
             # 调 self.logger，启动窗口（initialize 未完成）信号进入时抛
             # AttributeError，击穿 stderr 回退与 sys.exit(0)。全部后续日志统一
             # 经本助手：logger 缺失时回退 stderr。
             if self.logger is not None:
                 getattr(self.logger, level)("fenixd", msg)
             else:
-                sys.stderr.write(f"fenixd: {msg}\n")
+                sys.stderr.write(f"Fenix Harness: {msg}\n")
 
         if self.logger is not None:
             self.logger.info("fenixd", "Shutting down...")
         else:
-            sys.stderr.write("fenixd: shutdown during startup (logger not ready)\n")
+            sys.stderr.write("Fenix Harness: shutdown during startup (logger not ready)\n")
         self.running = False
 
         # 关闭期间禁止派发新 agent（fix-admin-self-heal）：
@@ -8400,7 +8400,7 @@ class FenixDaemon:
             )
             # code-review item 1aa31914857a：cleanup_orphans 仅对每个目录项
             # 内部 try/except，外层 base_dir.iterdir() 等路径抛 OSError 时异常
-            # 会穿出本调用——「fenixd stopped」日志与无在途异常时的 sys.exit(0)
+            # 会穿出本调用——「Fenix Harness stopped」日志与无在途异常时的 sys.exit(0)
             # 被跳过（本方法处于 start() 的 finally，此处抛出会替换在途异常，
             # 信号停机路径转 FATAL exit 1）。独立容错对齐紧邻
             # wait_for_running_agents 的包裹口径：留痕后继续停机收尾。
@@ -8413,7 +8413,7 @@ class FenixDaemon:
                     f"继续停机收尾): {e}",
                 )
 
-        _safe_log("info", "fenixd stopped")
+        _safe_log("info", "Fenix Harness stopped")
         # code-review item ecc6fd4d27ad：仅在无在途异常时以 0 干净退出。
         # start() 的 while 主循环包在 try/except KeyboardInterrupt/finally 中，
         # finally 调本方法——若主循环有在途异常，此处的无条件 sys.exit(0)
@@ -8460,7 +8460,7 @@ def _acquire_singleton_lock() -> None:
     except OSError:
         os.close(fd)
         print(
-            f"Fenixd 已在运行（单实例锁被持有: {lock_path}），本实例退出",
+            f"Fenix Harness 已在运行（单实例锁被持有: {lock_path}），本实例退出",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -8468,11 +8468,11 @@ def _acquire_singleton_lock() -> None:
 
 
 def main():
-    """Entry point for fenixd."""
+    """Entry point for Fenix Harness."""
     # 入口路径守卫：FENIX_DIR 必须解析为项目内 .fenix/（正常启动经 .fenix/fenixd.py
     # 软链）。直接跑仓库根实体 fenixd.py 时 __file__ 不跟随软链，FENIX_DIR 解析为
     # 仓库根 → PROJECT_ROOT 退化为上级目录（曾致 /root/.fenix/ 幻影状态目录、
-    # 仓库根散落 0 字节 daemon.lock/fenixd.log，自省与排障双双被误导）。
+    # 仓库根散落 0 字节 daemon.lock/fenix-harness.log，自省与排障双双被误导）。
     # 守卫置于 main() 内：模块级 import fenixd（test_config.py 等按路径直载）
     # 不触发。放在单实例锁之前，错误启动不污染锁文件。
     if FENIX_DIR.name != ".fenix":
@@ -8497,7 +8497,7 @@ def main():
         daemon.initialize()
         daemon.start()
     except Exception as e:
-        print(f"FATAL: Failed to start fenixd: {e}", file=sys.stderr)
+        print(f"FATAL: Failed to start Fenix Harness: {e}", file=sys.stderr)
         sys.exit(1)
 
 

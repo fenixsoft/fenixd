@@ -5,7 +5,7 @@ fix-push-credential-env-and-retry-rearm 1.1（design D1）：推送车道的 git
 时 git 找不到 ``~/.git-credentials``/``~/.gitconfig``（2026-11-09 cloud-phone
 事故实证 ``could not read Username`` / ``fatal: $HOME not set``），凭证只剩
 remote URL 内嵌 token 一条腿。本模块为 ``_git_push_ref``（engine 推送）与
-启动凭证自检（fenixd）两个消费点提供同一套判定，防双源漂移：
+启动凭证自检（Fenix Harness）两个消费点提供同一套判定，防双源漂移：
 
 - HOME 三级解析：进程 env 非空 ``HOME`` → ``pwd.getpwuid(uid).pw_dir`` →
   配置 ``pm.push.credential_home``（可选覆盖）；前两级经 pal.home_dir

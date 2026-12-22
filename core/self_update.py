@@ -44,8 +44,8 @@ logger = logging.getLogger("fenixd.self_update")
 
 # ── 常量 ──────────────────────────────────────────────────────────────────
 
-# GitHub 仓库（spec：fenixd 公开仓匿名直查、dsh-plugins 双腿兼容）
-FRAMEWORK_REPO = "fenixsoft/fenixd"
+# GitHub 仓库（spec：Fenix Harness 公开仓匿名直查、dsh-plugins 双腿兼容）
+FRAMEWORK_REPO = "fenixsoft/fenix-harness"
 PLUGINS_REPO = "fenixsoft/dsh-plugins"
 GITHUB_API_BASE = "https://api.github.com"
 # 制品下载 URL 前缀（mirror 只替换该前缀，API 域名不替换，design D8）
@@ -513,7 +513,7 @@ def _http_get(url: str, headers: Optional[dict] = None,
     ``proxy`` 非空时经 ``_build_opener`` 专用 opener 发起（add-update-proxy）；
     为空走默认 opener，环境变量语义不变。
     """
-    req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
+    req = urllib.request.Request(url, headers={"User-Agent": "fenix-harness-self-update",
                                                **(headers or {})})
     try:
         with _build_opener(proxy).open(req, timeout=timeout_s) as resp:
@@ -772,7 +772,7 @@ def _probe_http_get(url: str, headers: Optional[dict] = None,
     HTTPError 转 (code, body) 返回，其余网络异常原样上抛由
     ``_probe_mirror_url`` 归因为告警串。``proxy`` 语义同 ``_http_get``。
     """
-    req = urllib.request.Request(url, headers={"User-Agent": "fenixd-self-update",
+    req = urllib.request.Request(url, headers={"User-Agent": "fenix-harness-self-update",
                                                **(headers or {})})
     try:
         with _build_opener(proxy).open(req, timeout=timeout_s) as resp:

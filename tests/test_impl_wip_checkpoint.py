@@ -284,8 +284,8 @@ class TestAnchorA:
             sm_entries={"demo": {"branch": branch}},
             wm=wm,
         )
-        # 注意：_wip_checkpoint_preserved_worktrees 引用的是 fenixd 命名空间
-        # 里的 helper——monkeypatch wc_mod 不够，需 patch fenixd 侧引用。
+        # 注意：_wip_checkpoint_preserved_worktrees 引用的是 Fenix Harness 命名空间
+        # 里的 helper——monkeypatch wc_mod 不够，需 patch Fenix Harness 侧引用。
         monkeypatch.setattr(fenixd, "commit_wip_checkpoint", _boom)
         with pytest.raises(SystemExit):
             daemon.shutdown()

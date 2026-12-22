@@ -1,5 +1,5 @@
 // 文案经 useIntl/intlText（i18n 修复轮 batch-G：本文件静态中文文案迁 i18n 目录）
-// RunEvent 流 → ChatMessage 数组转换（fenixd run 产物 → claudecodeui 消息形态）
+// RunEvent 流 → ChatMessage 数组转换（Fenix Harness run 产物 → claudecodeui 消息形态）
 //
 // run 事件携带原始 claude message（message.content 为块数组：thinking / text /
 // tool_use；user 侧 tool_result 回填前序工具调用结果）。顶层 content 为字符串时
@@ -17,7 +17,7 @@ import { intlText } from '../../utils/intlText.ts';
 
 // ── 事件分类表常量（design D1，实现与单测对齐此表） ──────────────────
 
-// kind 归一化：fenixd 自有事件为顶层 type 形态（tool_progress/provider_marker/
+// kind 归一化：Fenix Harness 自有事件为顶层 type 形态（tool_progress/provider_marker/
 // transient_retry/stderr/error 等），SDK 侧结构化事件实测全部为 type:"system" +
 // subtype 形态（system/init、system/status、system/task_started…）。分类判定先
 // 归一再查表——按顶层 type 直配会使整张名单失效。

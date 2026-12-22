@@ -43,7 +43,7 @@
 
 - 背景：`down -v` 修复只堵住"正常销毁"路径；迁移前清点实测 **39 个孤儿匿名卷 ≈570GB**（被杀 create 链的未注册容器、daemon 重启中断轮的半途资源、down 失败半途的 32GB 级播种盘三类来源仍会漏）→ 机制化自动收尸。
 - **playgroup `prune` 子命令**（fenixd-playgroup playgroup/cli.py）：docker 真值清扫 `iv-` 前缀命名空间——①compose 项目无 running 容器且最老容器超龄 → `down -v --remove-orphans`；②复查容器面后无容器可归的 `iv-*` 匿名卷（按 `com.docker.compose.project` label 判归属+CreatedAt 判龄）→ `volume rm`；③registry `iv-*` 端点无同名容器（down 后复查行集）→ `Registry().remove`。护栏：任一容器 running 的项目跳过（活跃轮）、`--max-age`（缺省 3600s=轮预算上限，秒龄新建轮不被并发误杀）、`--dry-run` 只列不动；JSON summary 输出，errors 非空 rc=1。注意 registry `endpoints` 是 LIST、load() 返回 Endpoint 对象（dict/getattr 双兼容已内置）。
-- **fenixd 车道接线**（core/integration_verify.py `IntegrationVerifyLane._prune_orphans_async`）：后台 daemon 线程跑 `python -m playgroup prune --max-age 3600`（cwd=repo，timeout 600s），两个触发点——`startup_reconcile`（daemon 启动收敛后）与 `start_round`（每次触发轮时，覆盖长驻 daemon 两次重启之间的积累）。best-effort：失败仅 warning 日志不阻断车道。
+- **Fenix Harness 车道接线**（core/integration_verify.py `IntegrationVerifyLane._prune_orphans_async`）：后台 daemon 线程跑 `python -m playgroup prune --max-age 3600`（cwd=repo，timeout 600s），两个触发点——`startup_reconcile`（daemon 启动收敛后）与 `start_round`（每次触发轮时，覆盖长驻 daemon 两次重启之间的积累）。best-effort：失败仅 warning 日志不阻断车道。
 - 手动兜底：`python3 -m playgroup prune --dry-run` 先看清单再真跑。
 
 ## 注册表与镜像事实

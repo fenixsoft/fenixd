@@ -322,7 +322,7 @@ class TestWorkdir(_AnchorCase):
         "**worktree 内**的 `.fenix/verify-progress/`",   # 例外目录（锁定整句）
         "不是主树的同名目录",
         "产物硬门判为「报告缺失」",
-        "/root/fenixd/",             # 主树绝对路径示例
+        "/root/fenix-harness/",             # 主树绝对路径示例
         "相对路径",
         ".fenix/verify-progress/",
     )

@@ -35,7 +35,7 @@
 ### D3：容器编排仅经 playgroup CLI
 发起轮：`playgroup create`（等 SSH 就绪）→ 轮次台账记端点映射 → agent 会话内 `playgroup exec/drive` → 终态 `playgroup destroy` + registry 注销确认。期望端点名 `iv-<spec>-<轮次>` 由车道传入；若 CLI 暂不支持自定义 id，则以台账"轮↔实际端点"映射为准并在轮记录标注（不阻塞，命名收敛到 fenixd-playgroup 仓后续演进）。
 孤儿收敛：daemon 启动巡检 registry 中 `iv-` 前缀且无活跃轮对应的端点 → destroy。
-*备选：fenixd 直接操作 docker/compose——否决：破坏 CLI 抽象与解耦红线。*
+*备选：Fenix Harness 直接操作 docker/compose——否决：破坏 CLI 抽象与解耦红线。*
 
 ### D4：agent 车道运行体复用 `core/agent_runner/`
 集成验证轮 = 一次 daemon 派发的 agent 会话：输入=轮工位指引（调用 skills/fenix-playgroup 的 CLI 面）+ 集成场景清单（SPEC tasks/design 内 `集成场景` 声明；缺省=交付物冒烟清单并在报告注明）；输出=逐场景判词+JSONL 留痕；超时监督对齐既有 agent 超时治理；进度经轮次台账文件实时回写（GUI 轮询读取）。

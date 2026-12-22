@@ -1004,7 +1004,7 @@ class VisualDiffer:
             self._log_warning(f"污染证据落盘失败（非阻塞）: {e}")
 
     def _log_warning(self, message: str) -> None:
-        """宽容双形态 logger（兼容标准 logging 与 fenixd (component, msg)）。"""
+        """宽容双形态 logger（兼容标准 logging 与 Fenix Harness (component, msg)）。"""
         if not self.logger:
             return
         log_fn = getattr(self.logger, "warning", None)

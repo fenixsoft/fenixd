@@ -1,13 +1,13 @@
 ﻿# =============================================================================
-# fenixd 安装程序（Windows）— install.ps1（W10 安装链）
+# Fenix Harness 安装程序（Windows）— install.ps1（W10 安装链）
 # =============================================================================
-# Linux 侧对应物：install.sh。将 fenixd 框架安装到本机：
+# Linux 侧对应物：install.sh。将 Fenix Harness 框架安装到本机：
 #   1. 依赖检查与安装（Python 3.10+ / git / Claude Code CLI + pip 依赖清单
 #      requirements-win32.txt：psutil / pywin32 必选，PyYAML / httpx /
 #      jsonschema 基线）
 #   2. Claude Code skills 链接到 ~/.claude/skills/（symlink -> junction ->
 #      copy 三级降级；copy 形态升级需重跑本脚本）
-#   3. fenix-init 命令基线：写 .cmd shim 到 %LOCALAPPDATA%\Fenixd\bin 并把
+#   3. fenix-init 命令基线：写 .cmd shim 到 %LOCALAPPDATA%\FenixHarness\bin 并把
 #      该目录加入用户 PATH（win32 版 PATH 基线）
 #   4. 生成用户级默认配置 ~\.fenix\config.yaml（幂等：已存在则跳过不覆盖）
 #
@@ -18,11 +18,11 @@
 $ErrorActionPreference = "Stop"
 
 # 框架根目录 = 本脚本所在目录
-$FenixdHome = Split-Path -Parent $MyInvocation.MyCommand.Path
+$FenixHarnessHome = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host "================================================================"
-Write-Host "  fenixd 安装程序 (Windows)"
-Write-Host "  框架目录: ${FenixdHome}"
+Write-Host "  Fenix Harness 安装程序 (Windows)"
+Write-Host "  框架目录: ${FenixHarnessHome}"
 Write-Host "================================================================"
 
 $Script:Fail = 0
@@ -46,7 +46,7 @@ $RequiredSurface = @(
 )
 $MissingSurface = @()
 foreach ($rel in $RequiredSurface) {
-    if (-not (Test-Path (Join-Path $FenixdHome $rel))) {
+    if (-not (Test-Path (Join-Path $FenixHarnessHome $rel))) {
         $MissingSurface += $rel
     }
 }
@@ -224,7 +224,7 @@ function Install-Link {
 Write-Host "-- 安装 Claude Code skills --"
 $SkillsDir = Join-Path $env:USERPROFILE ".claude\skills"
 New-Item -ItemType Directory -Force -Path $SkillsDir | Out-Null
-Get-ChildItem -Path (Join-Path $FenixdHome "skills") -Directory | ForEach-Object {
+Get-ChildItem -Path (Join-Path $FenixHarnessHome "skills") -Directory | ForEach-Object {
     $null = Install-Link -Source $_.FullName -Target (Join-Path $SkillsDir $_.Name)
 }
 
@@ -232,9 +232,9 @@ Get-ChildItem -Path (Join-Path $FenixdHome "skills") -Directory | ForEach-Object
 Write-Host "-- 安装 fenix-init 命令 --"
 # shim 目录：用户域（免提权），python shim 转发框架根的 fenix-init 脚本
 # （Windows 无 shebang 执行模型，经 .cmd 包装解释器转发）。
-$ShimDir = Join-Path $env:LOCALAPPDATA "Fenixd\bin"
+$ShimDir = Join-Path $env:LOCALAPPDATA "FenixHarness\bin"
 New-Item -ItemType Directory -Force -Path $ShimDir | Out-Null
-$FenixInitSrc = Join-Path $FenixdHome "fenix-init"
+$FenixInitSrc = Join-Path $FenixHarnessHome "fenix-init"
 $PyExe = (Invoke-Python -c "import sys; print(sys.executable)")
 $PyExe = $PyExe.Trim()
 @"
@@ -260,7 +260,7 @@ if (($null -eq $UserPath) -or -not (($UserPath -split ";") -contains $ShimDir)) 
 # 自动跟随新默认。失败降级为 WARN 不阻断安装（仅 UX 增强，非硬依赖）。
 Write-Host "-- 生成用户级默认配置 --"
 $UserConfigPath = Join-Path $env:USERPROFILE ".fenix\config.yaml"
-$UserConfigTemplate = Join-Path $FenixdHome ".fenix\config.user.template.yaml"
+$UserConfigTemplate = Join-Path $FenixHarnessHome ".fenix\config.user.template.yaml"
 if (Test-Path $UserConfigPath) {
     Write-Host "  skip ${UserConfigPath}（已存在，不覆盖既有配置）"
 } elseif (-not (Test-Path $UserConfigTemplate)) {
@@ -289,10 +289,10 @@ Write-Host "    3. 创建需求: /fenix-new `"你的想法`""
 Write-Host ""
 Write-Host "  Windows 承载：daemon 常驻经 NSSM 服务（nssm install），安装见"
 Write-Host "  core/platform/win32.py D 组 docstring 与知识页 platform-abstraction。"
-if (-not (Test-Path (Join-Path $FenixdHome "core\dashboard\static\dist\index.html"))) {
+if (-not (Test-Path (Join-Path $FenixHarnessHome "core\dashboard\static\dist\index.html"))) {
     Write-Host ""
     Write-Host "  [WARN] 未检出 dashboard 构建产物（dist 不入 git）："
-    Write-Host "     cd ${FenixdHome}\core\dashboard\static && npm install && npm run build"
+    Write-Host "     cd ${FenixHarnessHome}\core\dashboard\static && npm install && npm run build"
 }
 Write-Host "================================================================"
 if ($Script:Fail -ne 0) { exit 1 }

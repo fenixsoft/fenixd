@@ -476,10 +476,10 @@ def _arbiter_node_payload(entry: dict) -> dict:
     }
 
 
-_DAEMON_LOG_RE = re.compile(r"fenixd.*\.log(?:\.(\d+))?")
-# 日期命名历史产物（fenixdYYYY-MM-DD.log，旧版 logger 非轮转命名）：
+_DAEMON_LOG_RE = re.compile(r"(?:fenix-harness|fenixd).*\.log(?:\.(\d+))?")
+# 日期命名历史产物（fenix-harnessYYYY-MM-DD.log，旧版 logger 非轮转命名）：
 # 统一排到最旧端——code-review item 691c672d8ad5
-_DATE_NAMED_LOG_RE = re.compile(r"fenixd\d{4}-\d{2}-\d{2}\.log$")
+_DATE_NAMED_LOG_RE = re.compile(r"fenix-harness\d{4}-\d{2}-\d{2}\.log$")
 # 日期命名序位哨兵：轮转序号 |N| 有界（backupCount=5），取远小于其下界的
 # 常量即恒排任何轮转备份之前；组内 (seq, name) 的 name 含 YYYY-MM-DD，
 # 字典序即时间 旧→新。
@@ -490,18 +490,18 @@ def _rotated_log_files(logs_dir: Path) -> list:
     """按时间序（旧→新）枚举 daemon 日志文件（含轮转备份）。
 
     core/logger.py 用 FlockRotatingFileHandler（maxBytes=10MB、backupCount=5）
-    轮转，产物命名 fenixd.log（最新）、fenixd.log.1（次新）… fenixd.log.N
-    （最旧）——序号越大越旧。原 glob "fenixd*.log" 要求以 .log 结尾，轮转备份
-    fenixd.log.1/.2 不命中：created 锚点早于最近一次轮转时刻的 spec，其创建至
+    轮转，产物命名 fenix-harness.log（最新）、fenix-harness.log.1（次新）… fenix-harness.log.N
+    （最旧）——序号越大越旧。原 glob "fenix-harness*.log" 要求以 .log 结尾，轮转备份
+    fenix-harness.log.1/.2 不命中：created 锚点早于最近一次轮转时刻的 spec，其创建至
     轮转点之间的 Transition/打回日志全部留在备份里不被读取，时间轴开段静默
     缺失。故按正则枚举全部轮转产物并按 旧→新 排序——跨文件拼接窗口保持时间
     单调，且「开始验证」行靠遍历序取最后一轮（verify_start_ts），旧→新遍历下
     最后赋值恰为时间最新。正则同时保留原 glob 的日期命名全集
-    （fenixdYYYY-MM-DD.log 等非轮转历史产物，旧版 logger 命名），不使历史日志
+    （fenix-harnessYYYY-MM-DD.log 等非轮转历史产物，旧版 logger 命名），不使历史日志
     脱离枚举；其序位统一排最旧端（比任何轮转备份更旧，组内按文件名内日期
     旧→新）——旧实现与基底同序位（seq=0）时按文件名排序（'.'<'2'）排在基底
     之后，遍历序里被当「最新」文件，其中的陈旧「开始验证」行会按末次赋值
-    覆盖 verify_start_ts（item 691c672d8ad5）。非日志命名（fenixd.log.lock
+    覆盖 verify_start_ts（item 691c672d8ad5）。非日志命名（fenix-harness.log.lock
     等伴随文件）不命中正则，跳过。
     """
     out: list[tuple[int, str, Path]] = []
@@ -596,7 +596,7 @@ def get_spec_timeline(
     """构建 SPEC 生命周期时间轴（按时间排序）。
 
     数据源：
-    - 事件日志（fenixd.log 及轮转备份 fenixd.log.N）中的
+    - 事件日志（fenix-harness.log 及轮转备份 fenix-harness.log.N）中的
       `Transition: <spec> from → to` → 状态节点
     - `.fenix/runs/` 运行产物 → 运行节点（可点击展开 LLM 对话）
 
@@ -649,8 +649,8 @@ def get_spec_timeline(
         logs_dir_exists = False
     if logs_dir_exists:
         try:
-            # 旧→新 枚举（含轮转备份 fenixd.log.N，_rotated_log_files 内注释
-            # 说明 glob "fenixd*.log" 漏掉轮转产物导致开段缺失的根因）
+            # 旧→新 枚举（含轮转备份 fenix-harness.log.N，_rotated_log_files 内注释
+            # 说明 glob "fenix-harness*.log" 漏掉轮转产物导致开段缺失的根因）
             log_files = _rotated_log_files(logs_dir)
         except OSError:
             log_files = []

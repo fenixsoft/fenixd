@@ -120,7 +120,7 @@ On a machine without playgroup, the integration verification entry only shows a 
 
 ## Container semantics for integration verification
 
-An integration verification round is fenixd's **lifecycle-style consumption** of a workstation, unlike the one-off exec consumption of the agent sessions described above. Each integration verification round has exclusive use of its own container workstation, with an expected endpoint name of the form `iv-<spec>-<round>`; while the CLI does not yet support custom ids, the round ↔ actual endpoint mapping in the round ledger is authoritative. Integration verification rounds of several SPECs run in parallel, and containers are never shared.
+An integration verification round is Fenix Harness's **lifecycle-style consumption** of a workstation, unlike the one-off exec consumption of the agent sessions described above. Each integration verification round has exclusive use of its own container workstation, with an expected endpoint name of the form `iv-<spec>-<round>`; while the CLI does not yet support custom ids, the round ↔ actual endpoint mapping in the round ledger is authoritative. Integration verification rounds of several SPECs run in parallel, and containers are never shared.
 
 A round workstation is destroyed after use. The Windows flavors start from a read-only gold disk, each round writes only its own temporary write layer, and the system disk itself stays read-only; the Linux and Android flavors start straight from their images. Before a flavor is used for the first time, the gold disk or image has to be prepared on the playgroup side. After a round reaches a terminal state, whether passed, failed, or stopped, the system runs `playgroup destroy` on that round's container and confirms the registry endpoint is removed. The sweep after a daemon crash and restart marks for destruction any orphaned endpoint in the registry with the `iv-` prefix that has no active round behind it.
 
@@ -135,7 +135,7 @@ fenixd-playgroup is a separate project, and its installation steps are in its ow
 ./install.sh
 
 # Option 2: register a single symlink by hand
-ln -sfn /root/fenixd/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup
+ln -sfn /root/fenix-harness/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup
 readlink ~/.claude/skills/fenix-playgroup   # verify the link points where it should
 ```
 

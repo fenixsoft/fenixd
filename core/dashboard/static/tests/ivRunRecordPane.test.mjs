@@ -78,7 +78,7 @@ async function renderTimelineHtml(items) {
   return renderToStaticMarkup(React.createElement(
     ConfigProvider, null,
     React.createElement(mod.default, {
-      timeline: items, isMobile: false, name: 'fenixd', spec: 'evo-code-fix-wave-precommit-gate', cancelNotices: {},
+      timeline: items, isMobile: false, name: 'fenix-harness', spec: 'evo-code-fix-wave-precommit-gate', cancelNotices: {},
       onCancelRun: () => {}, onViewRecord: () => {}, onOpenVerificationReport: () => {}, onOpenIntegrationVerify: () => {},
     }),
   ));
@@ -117,7 +117,7 @@ test('弹窗页签容器：两个页签；缺省激活桌面实况，切到 Agen
   const render = (activeTab) => renderToStaticMarkup(React.createElement(
     ConfigProvider, null,
     React.createElement(Tabs, {
-      round, frozen: false, project: 'fenixd', runId: round.run_id, harness: 'claude', activeTab,
+      round, frozen: false, project: 'fenix-harness', runId: round.run_id, harness: 'claude', activeTab,
       viewerKind: 'vnc', flavor: 'windows',
     }),
   ));

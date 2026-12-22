@@ -24,9 +24,9 @@
 | 场景 | 描述 | 状态 | 失败断言 | 分类 |
 | --- | --- | --- | --- | --- |
 | shell-cold-load-sidebar-fill | 壳层启动不阻塞：冷加载概览页时侧栏与统一标题栏立即可见（getInitialState 同步返回、/api/overview 由布局层后台拉取），随后侧栏「项目」子菜单（默认展开）由后台拉取填充可见项目项（getInitialState 改造点 src/app.tsx:69；侧栏菜单注册 src/app.tsx:416；路由出处 config/routes.ts:11） | pass | 0/5 | - |
-| projects-bare-path-redirect | 裸 /projects 路径重定向保持（mock overview 首项目为 fenixd）：projects 填充后 history.replace 到首个项目列表页、台账表格行可用（既有占位→重定向消费面 pages/projects/index.tsx；路由出处 config/routes.ts:16） | pass | 0/3 | - |
+| projects-bare-path-redirect | 裸 /projects 路径重定向保持（mock overview 首项目为 Fenix Harness）：projects 填充后 history.replace 到首个项目列表页、台账表格行可用（既有占位→重定向消费面 pages/projects/index.tsx；路由出处 config/routes.ts:16） | pass | 0/3 | - |
 | detail-direct-error-in-place | 域外直达详情页错误态：详情端点失败且 detail===null 时标题栏（SPEC 名、返回入口）保留、数据区原位渲染错误 Alert，无整页 Spin、无数据依赖按钮、无假空态；告警哨兵不渲染证明 detail 非空前 /api/alerts 不发射（detail.tsx error 分支 src/pages/projects/detail.tsx:1665、告警时序门 detail.tsx:1321；路由出处 config/routes.ts:37） | pass | 0/8 | - |
-| detail-from-list-row-click | 从 SPEC 列表整行点击进入详情页：跳转 /projects/fenixd/<spec>、标题栏含 SPEC 名、数据落地后页签卡渲染、不出现建设占位页（list.tsx onRow 整行点击 src/pages/projects/list.tsx:1827；路由出处 config/routes.ts:16、:37） | pass | 0/4 | - |
+| detail-from-list-row-click | 从 SPEC 列表整行点击进入详情页：跳转 /projects/fenix-harness/<spec>、标题栏含 SPEC 名、数据落地后页签卡渲染、不出现建设占位页（list.tsx onRow 整行点击 src/pages/projects/list.tsx:1827；路由出处 config/routes.ts:16、:37） | pass | 0/4 | - |
 | detail-back-to-list | 详情页返回列表：点击统一标题栏返回入口回到该项目 SPEC 列表页且列表数据可用（直达打开时兜底 history.push；back 入口 data-testid=page-title-bar-back src/components/PageTitleBar.tsx:282、backToList src/pages/projects/detail.tsx:1617；路由出处 config/routes.ts:37） | pass | 0/3 | - |
 | detail-switch-spec-via-dropdown | 直达详情后快速切换 SPEC：箭头常驻可点、首次展开才发射 GET /api/specs?project=（expect_network 挂展开点击：若挂载期或壳级预取已拉取并写入按项目缓存则展开不再请求、本断言即失败——互斥证明挂载期无该请求与直达详情预取不发射）、点击其他 SPEC 行完成切换、面板收起、新 SPEC 标题与数据落地（Dropdown src/pages/projects/detail.tsx:1610、缓存 specSwitchCache.ts；路由出处 config/routes.ts:37） | pass | 0/6 | - |
 | detail-dropdown-cache-hit-no-refetch | 下拉缓存命中即显：首次展开拉取后关闭面板，30s 内再次展开直接渲染缓存列表——将列表端点注册为 500 mock 后再展开，面板仍显示缓存行而非降级空态，证明未重新请求（模块级缓存 specSwitchCache.ts 新建，TTL 30s；路由出处 config/routes.ts:37） | pass | 0/4 | - |

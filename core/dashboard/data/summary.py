@@ -40,7 +40,7 @@ _DAEMON_HEALTH_CACHE: dict = {}  # key=规范化项目根, value=(状态, 时间
 
 
 def daemon_health(project_root) -> str:
-    """项目 fenixd daemon 是否在运行，返回 "running"/"stopped"。
+    """项目 Fenix Harness daemon 是否在运行，返回 "running"/"stopped"。
 
     判定复用 core.fenix_session.is_running（进程检测为主：项目根下的
     fenixd.py / fenixd_supervisor.py 进程；/proc 不可用时回退 tmux session）。

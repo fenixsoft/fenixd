@@ -53,8 +53,8 @@ def _make_runner_with_logger(tmp_path: Path, config: dict | None = None):
 
 
 def _read_metric_lines(tmp_path: Path, terminal: str | None = None) -> list[dict]:
-    """从 fenixd.log 读取所有 metric_type=run_metrics 行，可按 terminal 过滤。"""
-    log_file = tmp_path / ".fenix" / "logs" / "fenixd.log"
+    """从 fenix-harness.log 读取所有 metric_type=run_metrics 行，可按 terminal 过滤。"""
+    log_file = tmp_path / ".fenix" / "logs" / "fenix-harness.log"
     if not log_file.exists():
         return []
     results = []

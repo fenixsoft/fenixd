@@ -1,8 +1,8 @@
 """
-logger.py — Structured logging for fenixd.
+logger.py — Structured logging for Fenix Harness.
 
 Provides JSON-format structured logging with rotation support.
-Writes to .fenix/logs/fenixd.log.
+Writes to .fenix/logs/fenix-harness.log.
 """
 
 import json
@@ -254,7 +254,7 @@ class FlockRotatingFileHandler(RotatingFileHandler):
     跨进程安全的 RotatingFileHandler。
 
     daemon、dashboard、CLI 等多个进程各自构造 Logger 并共写同一
-    `.fenix/logs/fenixd.log`，而标准 RotatingFileHandler 只保证单进程安全：
+    `.fenix/logs/fenix-harness.log`，而标准 RotatingFileHandler 只保证单进程安全：
     一进程轮转改名后，另一进程仍持旧 fd 把日志写进已改名的备份文件，且并发
     rollover 会互相覆盖备份。本子类用伴随锁文件 `<日志>.lock` 的 flock
     串行化各进程的轮转窗口，并在持锁后做 (st_dev, st_ino) 陈旧检测，
@@ -366,7 +366,7 @@ class FlockRotatingFileHandler(RotatingFileHandler):
 
 class Logger:
     """
-    Structured logger for fenixd components.
+    Structured logger for Fenix Harness components.
 
     Usage:
         logger = Logger(Path(".fenix/logs"), "INFO")
@@ -397,7 +397,7 @@ class Logger:
         # 2781d8672820），统一走下面的 stderr 告警 + INFO 回退
         if not isinstance(_resolved_level, int):
             print(
-                f"fenixd: unknown logging level {level!r}, falling back to INFO",
+                f"Fenix Harness: unknown logging level {level!r}, falling back to INFO",
                 file=sys.stderr,
             )
             _resolved_level = logging.INFO
@@ -410,21 +410,21 @@ class Logger:
         # 仅摘除旧实例挂在全局日志器上的 handler，不 close（code-review item
         # 3617b2ee430b）：多项目同进程下 project_state_logger 按项目根缓存
         # Logger 实例（state_machine.py），N 个实例并存且各自经 _log 直写本
-        # 项目的 fenixd.log；在此 close 会关掉前一项目实例仍持有的流，其后续
+        # 项目的 fenix-harness.log；在此 close 会关掉前一项目实例仍持有的流，其后续
         # 日志静默丢失。handler 生命周期归各自实例的 close() 管理。
         for h in list(self._python_logger.handlers):
             self._python_logger.removeHandler(h)
         # 已知局限（code-review item 9ed664019b2d）：摘除之后全局日志器只剩
         # 最后构造实例的 handler，裸 logging.getLogger("fenixd.*") 子日志器
         # （core 下 30 余处，如 archive_commit.py）自身无 handler，按传播语义
-        # 其记录会上溯串写进最后构造项目的 fenixd.log，生效级别也随最后实例
+        # 其记录会上溯串写进最后构造项目的 fenix-harness.log，生效级别也随最后实例
         # 的 _level 漂移。进程内没有可靠的「当前项目」上下文可供按项目路由，
         # 保留多实例 handler 又会向所有项目扇出串写，故维持 last-wins 并在此
         # 明示：core 代码需要落盘日志时统一走 Logger 实例，勿依赖裸
         # getLogger("fenixd.*") 通道（其输出项目归属不确定）。
 
         # File handler with rotation（FlockRotatingFileHandler：多进程共写安全的轮转）
-        log_file = self.log_dir / "fenixd.log"
+        log_file = self.log_dir / "fenix-harness.log"
         self._handler = FlockRotatingFileHandler(
             str(log_file),
             maxBytes=10 * 1024 * 1024,  # 10 MB
@@ -468,7 +468,7 @@ class Logger:
             # 处理）：全局 "fenixd" 日志器是单例，多项目同进程下
             # project_state_logger 各建 Logger 后其 handler 是最后构造项目
             # 的，经 self._python_logger.handle(record) 分发会把记录写进
-            # 别的项目的 fenixd.log。
+            # 别的项目的 fenix-harness.log。
             handler.handle(record)
             # Flush to disk for testability and crash safety
             handler.flush()

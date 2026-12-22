@@ -23,7 +23,7 @@ import { resolve } from "node:path";
 // ── 纯逻辑：三守卫判定 ─────────────────────────────────────────────────────
 
 export interface GuardEnv {
-  /** FENIX_RUN_WORKTREE —— 本次 run 的 worktree 绝对路径；空 = 非 fenixd 派发。 */
+  /** FENIX_RUN_WORKTREE —— 本次 run 的 worktree 绝对路径；空 = 非 Fenix Harness 派发。 */
   worktree?: string;
   /** FENIX_RUN_PROJECT_ROOT —— 项目根（主树）绝对路径。 */
   projectRoot?: string;
@@ -81,7 +81,7 @@ function resolveReal(p: string): string {
 
 /**
  * 主树写守卫：对 write/edit 的 file_path 判定（对齐 block-main-tree-write.py）。
- * - 两个 env 任一为空 → 直通（非 fenixd 派发场景，不误伤）；
+ * - 两个 env 任一为空 → 直通（非 Fenix Harness 派发场景，不误伤）；
  * - 相对路径 → 先以 worktree（spawn 已保证 = CWD）解析为绝对路径，再套用
  *   下列落点判定（不再直通：../ 形态可逃逸 worktree 落回主树）；
  * - 落在 worktree 内 → 放行；

@@ -43,7 +43,7 @@
 ## 3. fenix-playgroup skill
 
 - [x] 3.1 新建 `skills/fenix-playgroup/SKILL.md`：合法 frontmatter（name: fenix-playgroup + description 触发语义）；内容含探测首步（registry + describe 双面）、统一接口用法（describe/exec/drive、`--dump-dir` 留痕纪律、drive 默认 `--text-only`）、未命中回退 win-vm 基线车道指引（不报错终止）、凭据纪律（凭据只进 gitignored `.env`(0600)，不进日志/转录）；验证 frontmatter 可被解析
-- [x] 3.2 注册用户级软链：`ln -sfn /root/fenixd/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup`（指向主树最终路径；worktree 实现期内为悬空软链属预期，合并后解析），以 `readlink ~/.claude/skills/fenix-playgroup` 校验指向正确；docs 步骤中写明 install.sh 重跑为等效回退
+- [x] 3.2 注册用户级软链：`ln -sfn /root/fenix-harness/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup`（指向主树最终路径；worktree 实现期内为悬空软链属预期，合并后解析），以 `readlink ~/.claude/skills/fenix-playgroup` 校验指向正确；docs 步骤中写明 install.sh 重跑为等效回退
 
 ## 4. 文档
 

@@ -849,10 +849,10 @@ def _collect_run_files(runs_dir: Path) -> list:
 def _run_terminal_success(project_root, run_id: str) -> Optional[bool]:
     """查 daemon 侧 run_metrics 指标的 terminal 是否 success（双源交叉守卫读源）。
 
-    数据源 = .fenix/logs/fenixd.log 的 run_metrics 结构化指标行（daemon 收尾
+    数据源 = .fenix/logs/fenix-harness.log 的 run_metrics 结构化指标行（daemon 收尾
     写入，context 含 terminal；正常 result 收尾一律记 terminal="success"，与
     result 文本内容无关），读侧复用 core.dashboard.data.runs 的 metric 索引
-    公共访问器（含 .fenixd.log.1 轮转回退与 attempt 后缀对齐）。延迟导入
+    公共访问器（含 .fenix-harness.log.1 轮转回退与 attempt 后缀对齐）。延迟导入
     对齐本模块风格（避免加载序副作用）。索引查不到该 run 终态（日志轮转出窗/
     旧日志）返回 None——调用侧按「索引缺失维持现状」处理，宁可不拦不可误伤
     真实失败样本。
@@ -2116,9 +2116,9 @@ def _collect_rescue_traces(
 ) -> Dict[str, Dict[str, Any]]:
     """编排层救回痕迹归集（design D3 / tasks 3.1）。
 
-    流式扫描 .fenix/logs/fenixd.log，仅扫主日志（第 4 节日志节
+    流式扫描 .fenix/logs/fenix-harness.log，仅扫主日志（第 4 节日志节
     collect_log_errors 已按 code-review item 2a855b65782c 补扫轮转
-    fenixd.log.1，本节轮转口径与其有意独立、不回扫 .1：窗口早于当前
+    fenix-harness.log.1，本节轮转口径与其有意独立、不回扫 .1：窗口早于当前
     日志起点（轮转）时按日志起点自然截断，轮转窗口内救回痕迹少计属
     已知取舍），按
     _RESCUE_TRACE_PATTERNS「关键词 → 组件」成对过滤窗口内日志行，归组计数 +
@@ -2136,7 +2136,7 @@ def _collect_rescue_traces(
     """
     if window_end is None:
         window_end = now_utc()
-    log_path = Path(project_root) / ".fenix" / "logs" / "fenixd.log"
+    log_path = Path(project_root) / ".fenix" / "logs" / "fenix-harness.log"
     if not log_path.is_file():
         return {}
     groups: Dict[str, Dict[str, Any]] = {}
@@ -2182,10 +2182,10 @@ def collect_log_errors(
     window_end: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """[window_start, window_end) 窗口（调度侧为 [last_run_at, now] 增量，
-    首跑回退 24h）fenixd.log ERROR 聚合：总数 + 最近 limit 条样本
+    首跑回退 24h）fenix-harness.log ERROR 聚合：总数 + 最近 limit 条样本
     （含时间戳/组件/消息）。
 
-    窗口跨轮转时补扫 fenixd.log.1（code-review item 2a855b65782c，对齐
+    窗口跨轮转时补扫 fenix-harness.log.1（code-review item 2a855b65782c，对齐
     load_run_metric 读侧轮转回退口径），窗口内早于当前日志起点的 ERROR
     不再漏计；更深的轮转（.2..）与 load_run_metric 同样不回扫。
 
@@ -2205,7 +2205,7 @@ def collect_log_errors(
     # ERROR 总量挂钩；limit<=0 时 maxlen=0 等价「只计数不渲染样本」原口径。
     errors: deque = deque(maxlen=limit if limit > 0 else 0)
     error_count = 0
-    for log_path in (logs_dir / "fenixd.log.1", logs_dir / "fenixd.log"):
+    for log_path in (logs_dir / "fenix-harness.log.1", logs_dir / "fenix-harness.log"):
         if not log_path.is_file():
             continue
         try:
@@ -2925,7 +2925,7 @@ class SelfReviewScheduler:
                 lines.append(row)
             lines.append("")
         if traces:
-            lines.append("### 编排救回痕迹（fenixd.log 关键词归组）")
+            lines.append("### 编排救回痕迹（fenix-harness.log 关键词归组）")
             summary = "、".join(f"{k}={v['count']}" for k, v in traces.items())
             lines.append(f"- 编排救回痕迹：{summary}")
             for keyword, g in traces.items():

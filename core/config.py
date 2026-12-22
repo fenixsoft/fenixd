@@ -1,5 +1,5 @@
 """
-config.py — Configuration loader for fenixd.
+config.py — Configuration loader for Fenix Harness.
 
 Reads and validates config.yaml, providing typed access to all settings.
 """
@@ -360,7 +360,7 @@ def deep_merge(base: dict, override: dict, _depth: int = 0) -> dict:
 
 
 class ConfigLoader:
-    """Load and validate fenixd configuration from YAML."""
+    """Load and validate Fenix Harness configuration from YAML."""
 
     # Required top-level keys
     REQUIRED_KEYS = ["project", "schedule", "agents", "worktree", "gates", "commands", "logging"]

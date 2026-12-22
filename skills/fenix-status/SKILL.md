@@ -61,5 +61,5 @@ python3 .fenix/bin/fenix_status.py   # Windows: py -3 .fenix/bin/fenix_status.py
 /fenix-approve             — 审查并推送完成的 SPEC
 /fenix-ready               — 晋升草稿（manual 晋升模式）
 /fenix-dashboard           — 打开 Web Dashboard（实时监控/运维操作）
-/fenix-setup               — 重启 fenixd
+/fenix-setup               — 重启 Fenix Harness
 ```

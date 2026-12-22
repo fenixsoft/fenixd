@@ -5,7 +5,7 @@ fenix 侧消费 playgroup 工位的 agent 技能面：单文件 SKILL.md，探�
 ## ADDED Requirements
 
 ### Requirement: SKILL.md 落位与可加载性
-fenixd 仓 SHALL 新增 `skills/fenix-playgroup/SKILL.md`，frontmatter（name/description）MUST 可被 skill 目录加载器解析；`install.sh:74-78` 既有软链循环 MUST 无需修改即可将其软链到 `~/.claude/skills/fenix-playgroup`。
+Fenix Harness 仓 SHALL 新增 `skills/fenix-playgroup/SKILL.md`，frontmatter（name/description）MUST 可被 skill 目录加载器解析；`install.sh:74-78` 既有软链循环 MUST 无需修改即可将其软链到 `~/.claude/skills/fenix-playgroup`。
 
 #### Scenario: 软链分发零改动
 - **WHEN** 用户重跑 install.sh（或按 docs 步骤 ln -sfn 注册）

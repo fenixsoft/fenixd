@@ -24,7 +24,7 @@ from core.agent_runner.run_files import (
 from core.dashboard.data._logutil import fallback_log
 
 # ── 结构化 run 指标日志索引（fix-observability-gaps 1.5 消费点）────────────
-# run 收尾在 fenixd.log 写一条 metric_type=run_metrics 的结构化指标（runner.py
+# run 收尾在 fenix-harness.log 写一条 metric_type=run_metrics 的结构化指标（runner.py
 # _log_run_metrics），含 duration_seconds / cost_usd / terminal / provider。
 # 读侧 duration 推算优先消费该指标（替代「由 run 文件 mtime 推算耗时」，
 # spec「MUST NOT 仅依赖 mtime」）；无指标（旧日志/未触发）才回退 mtime。
@@ -146,7 +146,7 @@ def _load_run_metric_index(project_root: Path) -> dict:
     MUST NOT 跨语句长期持有。
     """
     logs_dir = Path(project_root) / ".fenix" / "logs"
-    log_path = logs_dir / "fenixd.log"
+    log_path = logs_dir / "fenix-harness.log"
     try:
         size = log_path.stat().st_size
     except OSError:
@@ -249,10 +249,10 @@ _ROTATED_METRIC_INDEX_MAX_SLOTS = 256
 
 
 def _load_rotated_run_metric_index(project_root: Path) -> dict:
-    """轮转日志 .fenixd.log.1 的 run_metrics 索引（跨轮转旧 run 回退源，按 log_path 分槽）。
+    """轮转日志 .fenix-harness.log.1 的 run_metrics 索引（跨轮转旧 run 回退源，按 log_path 分槽）。
 
     主日志索引只覆盖最近一次轮转之后的行，轮转前收尾的旧 run 终态只在
-    .fenixd.log.1（evo-fix-self-review-phantom-failed-samples 2.1）。轮转
+    .fenix-harness.log.1（evo-fix-self-review-phantom-failed-samples 2.1）。轮转
     日志写入后冻结、下次轮转被整体替换，每槽按 (size, 首块指纹) 键增量
     维护：键变化（含被新轮转替换；指纹覆盖新旧文件恰好同尺寸的替换盲区，
     与主索引 _log_head_fingerprint 同款探测口径）仅重建本槽。槽总数上限
@@ -262,7 +262,7 @@ def _load_rotated_run_metric_index(project_root: Path) -> dict:
     _RUN_METRIC_INDEX_LOCK 串行化，扫描 IO 在锁外；落账前 re-stat 复核
     size/首块指纹未变再落账（防 stat→open 撞上轮转的键内容错位）。
     """
-    log_path = Path(project_root) / ".fenix" / "logs" / "fenixd.log.1"
+    log_path = Path(project_root) / ".fenix" / "logs" / "fenix-harness.log.1"
     try:
         size = log_path.stat().st_size
     except OSError:
@@ -323,7 +323,7 @@ def load_run_metric(project_root, run_file_stem: str) -> "dict | None":
 
     供聚合侧（core/self_review.py 幻影失败守卫）复用：stem 先经
     _strip_run_attempt_suffix 归一为基础 run_id（指标日志记基础 id，产物
-    按 attempt 分文件）；主日志索引未命中时回退轮转日志 .fenixd.log.1
+    按 attempt 分文件）；主日志索引未命中时回退轮转日志 .fenix-harness.log.1
     （跨轮转旧 run）。两处均未命中返回 None——调用侧按「索引缺失维持现状」
     处理，宁可不拦不可误伤真实失败样本。
     """
@@ -345,7 +345,7 @@ def _logged_run_duration(project_root: Path, run_file_stem: str,
 
     run_file_stem 为产物文件名（含 -a<n>/ -r<n>），归一化为基础 run_id 后
     在指标索引中查找；命中返回 duration_seconds（float），未命中 None。
-    双源查找（主日志索引 → 轮转日志 .fenixd.log.1 回退）复用 load_run_metric
+    双源查找（主日志索引 → 轮转日志 .fenix-harness.log.1 回退）复用 load_run_metric
     单源（含 _strip_run_attempt_suffix 归一），回退口径演进只改一处。
     engine 预留字段：后续如需区分「哪个消费点」可传值；当前恒空。
     """
@@ -526,7 +526,7 @@ def _first_run_event_ts(path: Path) -> "str | None":
 _RUN_META_CACHE: dict = {}
 _RUN_META_CACHE_MAX = 16384
 # code-review item 95590b3c2534：终态产物缓存固化宽限窗（秒）。run 收尾先向产物
-# 追加终态事件（_run_agent finally），后写 fenixd.log run_metrics 真实耗时指标
+# 追加终态事件（_run_agent finally），后写 fenix-harness.log run_metrics 真实耗时指标
 # （成功/失败路径都在其后经 worktree 清理等数秒级间隙才落盘）；两步之间读路径
 # 一旦把 mtime 推算耗时以「终态产物 mtime_ns/size」为键固化，键永不变化，指标
 # 落盘也不再被消费。窗口内对「终态且结构化指标未命中」的 run 以「临时条目」
@@ -545,7 +545,7 @@ def _run_meta_cached(p: Path, stat, now: float,
     仅挪入本函数以便整体 memo。
 
     fix-observability-gaps 1.5（消费点）：project_root 非空时 duration_seconds
-    **优先读结构化 run 指标**（runner 收尾写进 fenixd.log 的
+    **优先读结构化 run 指标**（runner 收尾写进 fenix-harness.log 的
     metric_type=run_metrics 行，含真实 duration_seconds），替代「由 run 文件
     mtime 推算耗时」（spec「MUST NOT 仅依赖 mtime」）；指标缺失（旧日志/
     未触发）回退 mtime 推算。project_root 省略（仅取 status 的调用方如

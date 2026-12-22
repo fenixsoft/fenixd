@@ -46,14 +46,14 @@ def _run_hook(tool_input: dict, tool: str = "Write",
     return json.loads(proc.stdout or "{}")
 
 
-def _env(root="/root/fenixd", wt="/root/fenixd/.claude/worktrees/impl-x-1"):
+def _env(root="/root/fenix-harness", wt="/root/fenix-harness/.claude/worktrees/impl-x-1"):
     return {"project_root": root, "worktree": wt}
 
 
 def test_no_env_allows_everything():
     """无 worktree 的 run（env 缺失）→ 全放行，行为不变。"""
-    assert _run_hook({"file_path": "/root/fenixd/core/x.py"}) == {}
-    assert _run_hook({"file_path": "/root/fenixd/core/x.py"}, **_env()) != {}
+    assert _run_hook({"file_path": "/root/fenix-harness/core/x.py"}) == {}
+    assert _run_hook({"file_path": "/root/fenix-harness/core/x.py"}, **_env()) != {}
 
 
 def test_relative_path_allowed():
@@ -64,14 +64,14 @@ def test_relative_path_allowed():
 def test_worktree_internal_absolute_allowed():
     """worktree 内绝对路径 → 放行。"""
     out = _run_hook(
-        {"file_path": "/root/fenixd/.claude/worktrees/impl-x-1/core/x.py"},
+        {"file_path": "/root/fenix-harness/.claude/worktrees/impl-x-1/core/x.py"},
         **_env())
     assert out == {}
 
 
 def test_main_tree_write_denied_with_guidance():
     """主树绝对路径 → deny，且纠偏提示给出 worktree 内相对路径。"""
-    out = _run_hook({"file_path": "/root/fenixd/core/x.py"}, **_env())
+    out = _run_hook({"file_path": "/root/fenix-harness/core/x.py"}, **_env())
     decision = out["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny"
     assert "core/x.py" in decision["blockReason"]
@@ -81,7 +81,7 @@ def test_main_tree_write_denied_with_guidance():
 def test_verify_progress_whitelist_allowed():
     """主树 verify-progress 目录（--add-dir 授权）→ 放行。"""
     out = _run_hook(
-        {"file_path": "/root/fenixd/.fenix/verify-progress/myspec/progress.json"},
+        {"file_path": "/root/fenix-harness/.fenix/verify-progress/myspec/progress.json"},
         **_env())
     assert out == {}
 
@@ -95,13 +95,13 @@ def test_path_traversal_escape_denied():
     """worktree 内路径用 .. 逃逸到主树 → 拦截。"""
     out = _run_hook(
         {"file_path":
-         "/root/fenixd/.claude/worktrees/impl-x-1/../../../core/x.py"},
+         "/root/fenix-harness/.claude/worktrees/impl-x-1/../../../core/x.py"},
         **_env())
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_edit_tool_also_guarded():
     """Edit 工具同样受防线保护（settings matcher 覆盖 Write|Edit|NotebookEdit）。"""
-    out = _run_hook({"file_path": "/root/fenixd/core/x.py"},
+    out = _run_hook({"file_path": "/root/fenix-harness/core/x.py"},
                     tool="Edit", **_env())
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"

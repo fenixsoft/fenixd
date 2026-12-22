@@ -41,7 +41,7 @@ if command -v fenix-init >/dev/null 2>&1; then
     rmdir .fenix/core .fenix/bin .fenix/tests 2>/dev/null
     fenix-init
 else
-    echo "错误：找不到 fenix-init 命令。请先在 Fenixd 框架仓库运行 bash install.sh"
+    echo "错误：找不到 fenix-init 命令。请先在 Fenix Harness 框架仓库运行 bash install.sh"
     exit 1
 fi
 ```
@@ -54,7 +54,7 @@ mkdir -p .fenix/core .fenix/logs .fenix/tests .fenix/verify-progress .fenix/scre
 
 ### 4. 计算本项目唯一 unit 名并检查是否已在运行
 
-unit 名由项目根路径派生（`fenixd-<目录名>-<哈希>.service`，见
+unit 名由项目根路径派生（`fenix-harness-<目录名>-<哈希>.service`，见
 `python3 .fenix/bin/fenix_session.py unit`），同一台机器可同时运行多个项目的
 daemon（各一条 unit），互不干扰。
 
@@ -65,7 +65,7 @@ if [ -z "${UNIT_NAME}" ]; then
     exit 1
 fi
 if python3 .fenix/bin/fenix_session.py running "$(pwd)" 2>/dev/null | grep -q YES; then
-    echo "fenixd is already running for this project (systemd unit: ${UNIT_NAME})"
+    echo "Fenix Harness is already running for this project (systemd unit: ${UNIT_NAME})"
     echo "To restart: 经 Dashboard 项目页「停止」→「启动」（或 touch .fenix/restart_request 走 supervisor 优雅重启）"
     exit 0
 fi
@@ -255,12 +255,12 @@ PYEOF
   [model-chain-unavailable] 标记不自动重派；③ 链形态支持单值 / 字符串数组 /
   对象数组三种（见模板注释「provider 支持三种形态」段），修改后约 30s 配置热更新生效。
 
-### 7. 启动 fenixd（systemd unit 承载）
+### 7. 启动 Fenix Harness（systemd unit 承载）
 
 > **托管语义**（fix-supervisor-hosting-chain + add-systemd-hosting）：daemon 由
 > `fenixd_supervisor.py` 看门狗托管启动，supervisor 承担唯一的重启职责，检测
 > `.fenix/restart_request` 后 SIGTERM daemon 并自动拉起。承载手段为 systemd
-> unit（`fenixd-<项目名>-<哈希>.service`，`Restart=on-failure` + 崩溃拉回，开机
+> unit（`fenix-harness-<项目名>-<哈希>.service`，`Restart=on-failure` + 崩溃拉回，开机
 > 自启）；daemon 是 supervisor 的子进程，systemd 监督对象是 supervisor 不是
 > daemon。tmux 承载已退役（BREAKING），`systemctl` 不可用时启动拒绝并给可读
 > 错误，不回退 tmux。
@@ -293,7 +293,7 @@ print(json.dumps(r, ensure_ascii=False))
 sys.exit(0 if r.get("ok") else 1)
 PYEOF
 if [ $? -eq 0 ]; then
-    echo "fenixd started (systemd unit: ${UNIT_NAME})"
+    echo "Fenix Harness started (systemd unit: ${UNIT_NAME})"
 else
     echo "Failed to start（看现场：journalctl -u ${UNIT_NAME} + .fenix/logs/supervisor.log）"
 fi

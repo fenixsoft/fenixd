@@ -158,7 +158,7 @@ python3 skills/fenix-prototype/scripts/proto_serve.py \
   `127.0.0.1` 地址直接交给用户）；多页原型换页用文件名形态
   `.../<spec>/<page>.html?proto_round=N`——**脚本只输出首页**，内页地址由 agent
   按此形态逐一拼出、逐个探测后与首页一并列给用户；
-- 脚本自动探测 dashboard 端口（`--dashboard-port` > `~/.config/fenixd/dashboard.yaml`
+- 脚本自动探测 dashboard 端口（`--dashboard-port` > `~/.config/fenix-harness/dashboard.yaml`
   的 `port:` > 8787）、校验项目已注册、端到端验证 URL 可达（HTTP 200）后才输出，
   不得把验证不过的地址交给用户；
 - 退出码即诊断：`2` 输入错（原型目录缺失/无 HTML，按 hint 回 §3 生成）；`3`

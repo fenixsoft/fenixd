@@ -208,7 +208,7 @@ def estimate_spec_scale(spec_dir: Path, logger=None) -> int:
     Args:
         spec_dir: spec 目录路径（如 spec/changes/<spec_name>）
         logger: 可选 ``core.logger.Logger`` 实例（code-review item
-            49af374b79b7）。传入时 WARNING 经实例通道落**本项目** fenixd.log
+            49af374b79b7）。传入时 WARNING 经实例通道落**本项目** fenix-harness.log
             （core/logger.py 明示约定：core 落盘日志统一走 Logger 实例——裸
             ``getLogger("fenixd.*")`` 子日志器自身无 handler，多项目同进程下
             按传播语义串写最后构造项目的日志，输出项目归属不确定）；未传时
@@ -641,7 +641,7 @@ def _impl_wallclock_default(key: str, logger=None):
         key: 缺省键（enabled / full_scale_threshold / extra_extensions）。
         logger: 可选 ``core.logger.Logger`` 实例（code-review item
             7da9dff295c1）。漂移告警与 ``estimate_spec_scale`` 同款注入
-            范式：传入时经实例通道落**本项目** fenixd.log；未传时
+            范式：传入时经实例通道落**本项目** fenix-harness.log；未传时
             （单测/独立调用）回退原裸 ``logging.getLogger`` 通道（多项目
             同进程下项目归属不确定的局限见 core/logger.py 明示）。
     """

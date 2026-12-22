@@ -237,7 +237,7 @@ class TestWriteTraceability(_AtomicityBase):
             assert not isinstance(logger, _NullLogger)
             sm = StateMachine(self.state_path, logger)
             sm.update_spec("demo", {"reviewer_run": "spec-review-demo-4"})
-            log_file = self.root / ".fenix" / "logs" / "fenixd.log"
+            log_file = self.root / ".fenix" / "logs" / "fenix-harness.log"
             assert log_file.exists(), "真实 logger 未落盘"
             content = log_file.read_text(encoding="utf-8")
             assert "Updated SPEC 'demo'" in content

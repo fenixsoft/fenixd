@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-fenixd 已支持中英双语（`general.locale` 驱动 CLI 与后端展示消息，Dashboard 跟随宿主界面语言），但 agent 的产物语言被提示词硬编码为中文（`agents/*.md` 内 10 处「必须用中文」类表述）。英文用户写英文 SPEC，拿到的审查台账、场景集、知识页却全是中文。对主流 agent 框架（Cline、Roo Code、Qwen Code、OpenHands、MetaGPT）的调研结论一致：提示词是给模型读的，模型对单一语言指令遵循良好；翻译提示词只会引入「同一规则两处措辞漂移」的风险（本仓库提示词重写中修正过 20 余处措辞矛盾），对模型没有收益。
+Fenix Harness 已支持中英双语（`general.locale` 驱动 CLI 与后端展示消息，Dashboard 跟随宿主界面语言），但 agent 的产物语言被提示词硬编码为中文（`agents/*.md` 内 10 处「必须用中文」类表述）。英文用户写英文 SPEC，拿到的审查台账、场景集、知识页却全是中文。对主流 agent 框架（Cline、Roo Code、Qwen Code、OpenHands、MetaGPT）的调研结论一致：提示词是给模型读的，模型对单一语言指令遵循良好；翻译提示词只会引入「同一规则两处措辞漂移」的风险（本仓库提示词重写中修正过 20 余处措辞矛盾），对模型没有收益。
 
 ## Decision
 

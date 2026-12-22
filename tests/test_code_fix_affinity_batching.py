@@ -929,7 +929,7 @@ class TestFallbackSanitization(unittest.TestCase):
     """回退出口/定向重试轮的占位符消毒（str 与 list 两态）。
 
     覆盖四组：占位符在场×三类回退、重试轮两态消毒、无占位符零迁移、
-    fenixd 安全注释形态消毒无害。
+    Fenix Harness 安全注释形态消毒无害。
     """
 
     def setUp(self):
@@ -1079,7 +1079,7 @@ class TestFallbackSanitization(unittest.TestCase):
         self.assertFalse(targeted)
 
     def test_fenixd_safe_comment_form_sentinel_consumed(self):
-        """④ fenixd 安全注释形态（${FENIX_TEST_TARGETS:-tests/} 缺省展开 +
+        """④ Fenix Harness 安全注释形态（${FENIX_TEST_TARGETS:-tests/} 缺省展开 +
         词首 #{test_targets} 注释位）消毒后哨兵 # 不残留进执行命令
         （evo-add-regression-empty-result-failclosed 2.2 收口，取代旧
         「# 保持」契约——替换值含引号字符时引号会击穿注释语义、使哨兵位

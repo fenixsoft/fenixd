@@ -9,7 +9,7 @@ supervisor→daemon→dashboard 托管链此前只承载于 tmux 会话，无任
 
 ## Decision
 
-托管链承载层单源 systemd：每项目一条 `fenixd-<项目名>.service`（ExecStart=supervisor，daemon 保持为其子进程，systemd 的监督对象是 supervisor）+ 框架主树 `fenix-dashboard.service`，均 `WantedBy=multi-user.target` 开机自启。start/stop 运维接口全部迁 systemctl 语义（stop 按 unit 接管状态双轨，managed-but-no-unit 态保留直接信号链）；`systemctl` 不可用或无权限时拒绝启动并报可读错误，不静默降级回 tmux；tmux 承载路径与会话名体系退役，不做非 systemd 环境适配。存量部署经一次性搬迁脚本切换（写 unit 不启用 → 旧语义专用路径拆旧链 → enable --now，保证无双托管窗口），真实切换为人工步骤。
+托管链承载层单源 systemd：每项目一条 `fenix-harness-<项目名>.service`（ExecStart=supervisor，daemon 保持为其子进程，systemd 的监督对象是 supervisor）+ 框架主树 `fenix-dashboard.service`，均 `WantedBy=multi-user.target` 开机自启。start/stop 运维接口全部迁 systemctl 语义（stop 按 unit 接管状态双轨，managed-but-no-unit 态保留直接信号链）；`systemctl` 不可用或无权限时拒绝启动并报可读错误，不静默降级回 tmux；tmux 承载路径与会话名体系退役，不做非 systemd 环境适配。存量部署经一次性搬迁脚本切换（写 unit 不启用 → 旧语义专用路径拆旧链 → enable --now，保证无双托管窗口），真实切换为人工步骤。
 
 ## Consequences
 

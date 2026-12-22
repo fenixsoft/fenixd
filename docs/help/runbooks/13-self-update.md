@@ -15,8 +15,8 @@
 | `~/.fenix/update/status.json` | 更新状态单源：框架/插件本地与远端版本、检查时刻、失败原因、应用编排阶段 |
 | `~/.fenix/update/audits.jsonl` | 审计留痕：每次检查/应用一行（触发来源、目标版本、阶段序列、结果与原因、耗时） |
 | `~/.fenix/update/check.lock` / `apply.lock` | 检查与应用互斥占位锁（陈锁自动清扫：check 15 分钟、apply 2 小时） |
-| `<框架根同级>/fenixd.old-<时间戳>` | 换装回滚副本（仅保留一代） |
-| `<框架根同级>/fenixd-update-staging-<时间戳>` | 换装 staging（成功/失败后自动清理；残留见下文幂等恢复） |
+| `<框架根同级>/fenix-harness.old-<时间戳>` | 换装回滚副本（仅保留一代） |
+| `<框架根同级>/fenix-harness-update-staging-<时间戳>` | 换装 staging（成功/失败后自动清理；残留见下文幂等恢复） |
 
 `status.json` 字段速查（`bin/fenix_update.py status --json` 可直接输出）：
 
@@ -41,7 +41,7 @@
 
 ### 检查失败：私库无凭证（401/404）
 
-fenixd 为公开仓匿名直查；dsh-plugins 按匿名先行、401/404 回退本机凭证。双腿全败时
+Fenix Harness 为公开仓匿名直查；dsh-plugins 按匿名先行、401/404 回退本机凭证。双腿全败时
 `last_error` 形如「需要凭证（私库且双腿鉴权未取得可用 token）」。
 
 **私库凭证前置配置**（二选一，只读使用、引擎不落盘 token）：
@@ -149,7 +149,7 @@ update:
   mirror: https://ghfast.top/https://github.com
 ```
 
-实测（13.5MB 制品 fenixd-v0.2.1.tar.gz，家庭宽带直连口径）：
+实测（13.5MB 制品 fenix-harness-v0.2.1.tar.gz，家庭宽带直连口径）：
 
 | 镜像 | 配置值 | 结果 |
 |----|----|----|
@@ -195,7 +195,7 @@ update:
 下载全部经代理；保存对下一次检查或「一键更新」即时生效，无需重启。
 
 **代理故障的表现与处置**：代理宕掉后，周期检查以网络错误落 `last_error`
-（形如「查询 fenixsoft/fenixd releases/latest 失败（网络异常）: …」，失败原因
+（形如「查询 fenixsoft/fenix-harness releases/latest 失败（网络异常）: …」，失败原因
 可读），按指数退避自动重试，不影响已安装框架；一键更新则在 download 阶段
 失败，错误文案提示可检查 `update.proxy`。处置：确认本地代理在跑、端口正确
 后在「代理」区重新点「检查」，或点「清除」回退直连/镜像通道。
@@ -223,9 +223,9 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 | 现场 | 含义 | 处置 |
 |------|------|------|
 | 框架根在、`.old-*` 在、phase=failed(rollback_restored=true) | 回滚已完成 | 无需动作；`.old-*` 留待下次成功换装清理 |
-| 框架根**缺失**、`.old-<ts>` 在 | 换装②后③前中断且恢复失败 | `mv <parent>/fenixd.old-<ts> <框架根>`，再拉起服务 |
+| 框架根**缺失**、`.old-<ts>` 在 | 换装②后③前中断且恢复失败 | `mv <parent>/fenix-harness.old-<ts> <框架根>`，再拉起服务 |
 | 框架根在（新版本）、`.old-<ts>` 在、phase=failed(start) | 换装完成但服务未恢复 | 按回滚或接受新版二选一：接受→手工拉起服务并删 `.old-*` 之外的多余代；回退→见安装手册 §12.6 |
-| `fenixd-update-staging-*` 残留 | 下载/断言阶段中断 | 完整（含全部清单文件）会被下次编排自动接管；否则直接删除 |
+| `fenix-harness-update-staging-*` 残留 | 下载/断言阶段中断 | 完整（含全部清单文件）会被下次编排自动接管；否则直接删除 |
 
 人工恢复后跑 `python3 bin/fenix_update.py status` 确认 `apply` 段与本地 `VERSION` 一致，
 再重新触发一次检查即可回到正常循环。
@@ -241,7 +241,7 @@ cat ~/.fenix/update/status.json   # apply.failed_stage 与 rollback 字段
 - **触发条件**：apply=failed 且本地仍落后远端；或 running/queued 停滞超 1 小时无推进。本地已是最新（用户手工解过）不触发。
 - **防风暴**：同一事故 6 小时内不重复派生；24 小时最多 3 次；apply 成功即清零计数。状态在 `~/.fenix/update/rescue-state.json`。
 - **任务书内容**（`~/.fenix/update/rescue-task-<时间戳>.md`）：取证 → 写 `.fenix/stop` 旗标停游离服务树（无提权）→ 父目录 cwd 直调编排入口完成换装 → 删旗标自动拉起 daemon → `nssm start fenix-dashboard`（会弹 UAC，**需要用户在场批准**）→ desktop-rebind → 清理 → 终验。全程日志在 `rescue-<时间戳>.log`，结果摘要写 `rescue-result.md`。
-- **服务收编**：停/起面同时枚举 NSSM `fenixd-*` 项目服务（含未注册进 registry 的项目）一并停起，旧根被僵尸服务树锁住导致换装失败的场景由编排自身治本。
+- **服务收编**：停/起面同时枚举 NSSM `fenix-harness-*` 项目服务（含未注册进 registry 的项目）一并停起，旧根被僵尸服务树锁住导致换装失败的场景由编排自身治本。
 - **关闭方式**：配置 `update.enabled: false`（设置页自动检查开关）同时停用自动检查与救援派生；环境变量 `FENIX_RESCUE_DISABLE=1` 可单独关救援（测试/受控环境）。dsh CLI 未安装时救援降级为「任务书落盘」，可按任务书人工执行。
 
 ## 相关文档

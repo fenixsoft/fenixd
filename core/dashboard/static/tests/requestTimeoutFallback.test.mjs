@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 test('未传 per-call 超时：1.2s 后不应 settle（fallback 须为 30s 全局窗口而非 1s 下界）', async () => {
-  const p = getSpecs('fenixd');
+  const p = getSpecs('fenix-harness');
   let outcome;
   const probe = p.then(
     () => (outcome = 'resolved'),
@@ -48,7 +48,7 @@ test('未传 per-call 超时：1.2s 后不应 settle（fallback 须为 30s 全�
 
 test('显式传小值超时：下界钳制后 1.2s 内应已 abort（1s 下界语义不因 fallback 修复丢失）', async () => {
   let outcome;
-  const probe = getCodeReviewProgress('fenixd', 100).then(
+  const probe = getCodeReviewProgress('fenix-harness', 100).then(
     () => (outcome = 'resolved'),
     (e) => (outcome = e?.message ?? 'rejected'),
   );

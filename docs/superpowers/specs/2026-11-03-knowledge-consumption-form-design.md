@@ -22,8 +22,8 @@
 2. **隐性知识人类不可见**：auto-memory 是 Claude Code 产品级机制，按 cwd slug 键控。
    dsh 等其他 harness 根本不知道该目录；即使 Claude Code harness 的 daemon 车道也跑在
    worktree 里（cwd 不同 → slug 不同 → memory 为空）。memory 实际上只对
-   `/root/fenixd` 下打开的交互会话可见。
-3. **与 LLMWiki 格式的差距**：对照 Karpathy llm-wiki 模式（2026-04 gist），fenixd 已有
+   `/root/fenix-harness` 下打开的交互会话可见。
+3. **与 LLMWiki 格式的差距**：对照 Karpathy llm-wiki 模式（2026-04 gist），Fenix Harness 已有
    wiki 层（域→能力→页 + marker 机器接口）与 Lint 操作（knowledge_audit）、
    Ingest 操作（distill，主输入 SPEC push 终态）+ 归档链接重写；缺的是
    **index-first 的消费路径**（`index.md` 仅 44 行域级导航，无人被指路去走）、
@@ -119,7 +119,7 @@
 - 力度定为「条件 MUST」：读 index 是硬纪律（44 行成本低），下钻以命中为条件。
 - **作用域**：`agents/` 是框架级文件，纪律行对 daemon 全部项目生效；文案带存在性
   条件——项目尚无 `spec/knowledge/` 时静默跳过，不引入项目级配置键
-  （与「fenixd 不做项目级特殊处理」「新配置键须配 Dashboard 界面」两条既有纪律相抵）。
+  （与「Fenix Harness 不做项目级特殊处理」「新配置键须配 Dashboard 界面」两条既有纪律相抵）。
 - 项目 `CLAUDE.md` 与 fenix-new / fenix-process 等 skill 同步加同款指路（交互会话
   与立项动作共享同一消费纪律）；并注明「值得沉淀的结论投递 `spec/knowledge/_inbox/`」
   的回填纪律（该目录由 SPEC B 创建，CLAUDE.md 文案先行不碍事）。
@@ -129,7 +129,7 @@
   - Scenario：implementer 接到涉及已蒸馏能力的任务 → prompt 含纪律段 →
     run 转录中出现读取 `spec/knowledge/index.md` 与相关能力页的 Read 调用。
   - Scenario：任务与任何域无关 → agent 读完 index 即继续，无域页阅读，无告警。
-  - Scenario：无 `spec/knowledge/` 目录的项目（fenixd 管辖的其他项目）→ 纪律行
+  - Scenario：无 `spec/knowledge/` 目录的项目（Fenix Harness 管辖的其他项目）→ 纪律行
     存在性条件静默跳过，无报错、无常驻开销、无配置项。
 
 ### SPEC B：候选区回填管道与蒸馏形态归位（daemon 代码层）

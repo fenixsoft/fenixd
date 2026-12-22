@@ -10,4 +10,4 @@
 
 - 风险：测试体系以未识别方式声明（如仅 Makefile/CI 脚本跑测试）被误豁免——对策：四探针要求正向证据且 Python 探针同时覆盖 pyproject.toml 与 requirements*.txt（autodraft 同口径）；误豁免后果是该项目修复车道静默不派批（条目停留 open，progress reason=no_test_system 可巡查），不会产生无回归验证的合回；需覆盖新生态时扩探针清单即可。
 - 风险：豁免把「真漏配 regression 段的有测试体系项目」放过——对策：探针命中即不豁免仍走 fail-closed；假阴性方向（有测试体系判成无）需要项目同时不存在 package.json scripts.test / pyproject.toml / requirements*.txt / go.mod / pom.xml 任一痕迹，概率极低。
-- 风险：与停用中的车道交互——对策：fenixd-website 车道现处 enabled=false（先于守卫返回），豁免口在其后不冲突；重开车道时豁免口生效即不再复发，人工回滚前置（补回归套件）仍可独立推进。
+- 风险：与停用中的车道交互——对策：fenix-website 车道现处 enabled=false（先于守卫返回），豁免口在其后不冲突；重开车道时豁免口生效即不再复发，人工回滚前置（补回归套件）仍可独立推进。

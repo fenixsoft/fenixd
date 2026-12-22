@@ -6,7 +6,7 @@
 
 ## 前置条件
 
-如果这台机器还没有 fenixd，先按[快速安装](22-install-quick.md)完成安装，并确认 `/fenix-status` 可用。完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景，见仓库 `docs/install.md`，那是面向代部署 agent 与运维的完整部署手册，不在帮助中心内。装好后在项目里执行一次 `/fenix-setup` 启动常驻 daemon，之后日常只需 `/fenix-new` 与 `/fenix-approve`。
+如果这台机器还没有 Fenix Harness，先按[快速安装](22-install-quick.md)完成安装，并确认 `/fenix-status` 可用。完整依赖清单、Windows 服务化与 dsh 通道等超出快速安装的场景，见仓库 `docs/install.md`，那是面向代部署 agent 与运维的完整部署手册，不在帮助中心内。装好后在项目里执行一次 `/fenix-setup` 启动常驻 daemon，之后日常只需 `/fenix-new` 与 `/fenix-approve`。
 
 ## 步骤概览
 
@@ -18,7 +18,7 @@
 /fenix-setup
 ```
 
-命令会先检查依赖是否就绪，随后创建 `.fenix/` 运行目录结构、生成项目配置 `.fenix/config.yaml`，最后启动 fenixd daemon；项目尚未初始化时会自动运行 fenix-init 生成完整工程骨架，无需单独执行初始化命令。daemon 启动后常驻后台，此后所有 SPEC 的调度与 Agent 运行都由它驱动。
+命令会先检查依赖是否就绪，随后创建 `.fenix/` 运行目录结构、生成项目配置 `.fenix/config.yaml`，最后启动 Fenix Harness daemon；项目尚未初始化时会自动运行 fenix-init 生成完整工程骨架，无需单独执行初始化命令。daemon 启动后常驻后台，此后所有 SPEC 的调度与 Agent 运行都由它驱动。
 
 ### 2. 创建需求（/fenix-new）
 

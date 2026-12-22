@@ -70,7 +70,7 @@
 
 - **初筛离群 run**：见「术语」。基线默认取组中位，`code-fix` / `code-review` 这两个 agent_type 的部分维度另按近期批分布或条目摊薄计算；框架已筛好，直接引用行内数字。终态成功者也入选，成功收尾不等于过程没有浪费。
 - **离群 run 事件流深扫**：离群 run 的 API 停滞（stall 计数、最长往返 max_gap）与中途 error / stderr 事件痕迹。
-- **编排救回痕迹**：fenixd.log 里 provider switched / in-place retry / gave up 三类关键词的归组，即失败被编排层重试、换道救回的过程性消耗。
+- **编排救回痕迹**：fenix-harness.log 里 provider switched / in-place retry / gave up 三类关键词的归组，即失败被编排层重试、换道救回的过程性消耗。
 - **API 停滞聚合与车道级日汇总**：stall 计数大于 0 的 run 逐条一行，以及按 agent_type 分组的日汇总行。
 
 用法：

@@ -9,7 +9,7 @@
 
 - 独立进程与统一入口：`bin/fenix_dashboard.py` 为唯一入口，`--serve` 启动 Web 模式（缺省）、`--tui` 保留终端模式、`--add-project <path>` 注册项目、`--port` 覆盖端口；服务由数据聚合层（`core/dashboard/data/` 包）、注册发现（registry）与纯标准库 HTTP 服务组成。
 - 端口：默认 8787，取值解析链为 `--port > dashboard.yaml port > config port > 8787`；服务仅绑定 127.0.0.1。端口占用时的接管/报错退出语义由 `dashboard-instance-lifecycle` 能力承载。
-- 多项目注册与发现：监控配置在 `~/.config/fenixd/dashboard.yaml`，格式为 `port`、`projects: [{name, path}]`、`scan_dirs: [父目录]`；`discover()` 合并显式 `projects` 与 `scan_dirs` 扫描结果，显式 `projects` 始终出现在监控列表（即使扫描未命中）；`--add-project` 按路径去重（已存在跳过并提示）。扫描识别条件与发现层容错由 `project-discovery` 能力承载。
+- 多项目注册与发现：监控配置在 `~/.config/fenix-harness/dashboard.yaml`，格式为 `port`、`projects: [{name, path}]`、`scan_dirs: [父目录]`；`discover()` 合并显式 `projects` 与 `scan_dirs` 扫描结果，显式 `projects` 始终出现在监控列表（即使扫描未命中）；`--add-project` 按路径去重（已存在跳过并提示）。扫描识别条件与发现层容错由 `project-discovery` 能力承载。
 - 聚合数据 API（均以 `application/json` 返回，仅 127.0.0.1 可达）：`GET /api/projects`（项目列表及聚合摘要）、`GET /api/overview`（跨项目状态统计/任务总进度/问题数/活跃运行数）、`GET /api/specs?project=`（SPEC 摘要）、`GET /api/specs/<spec>?project=`（完整详情）、`GET /api/runs/<run_id>?project=`（运行产物流）、`GET /api/events?project=&minutes=N`（最近结构化事件）。
 - 容错分三层，任何一层失败都不得使请求 500：
   - 数据源层：单个数据源（如损坏的 verify-progress 文件）解析失败 → 跳过并以字段标记；

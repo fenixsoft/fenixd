@@ -993,7 +993,7 @@ class TestProjectDescribeAPI:
 
     def test_describe_prompt_contains_project_identity(self, server_fx, monkeypatch):
         """prompt 必须携带项目名与路径，否则 README 主题重叠的项目（如 fenix-desktop
-        与 fenixd）会生成彼此的简介。"""
+        与 Fenix Harness）会生成彼此的简介。"""
         proot, srv = server_fx
         (proot / "README.md").write_text(
             "# 同一个框架\n这是两个不同项目共用的说明文案。", encoding="utf-8"

@@ -228,7 +228,7 @@ def _make_metrics_runner(tmp_path) -> AgentRunner:
 def _read_metric_contexts(tmp_path) -> list:
     """从 Logger JSON 行读全部 run_metrics context（对齐
     test_run_metrics_persistence 读法）。"""
-    log_file = tmp_path / ".fenix" / "logs" / "fenixd.log"
+    log_file = tmp_path / ".fenix" / "logs" / "fenix-harness.log"
     if not log_file.exists():
         return []
     results = []

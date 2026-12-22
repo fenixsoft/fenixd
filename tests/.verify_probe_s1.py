@@ -32,7 +32,7 @@ lines = [
     line("2026-09-08T12:04:00.010000Z", "Updated SPEC 'add-foo-ui'",
          updates={"status": "pushed"}),
 ]
-(logs / "fenixd.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+(logs / "fenix-harness.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 tl = get_spec_timeline(tmp, "add-foo")
 states = [e for e in tl if e["kind"] == "state"]

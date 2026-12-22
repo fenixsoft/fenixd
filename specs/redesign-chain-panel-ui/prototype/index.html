@@ -1406,7 +1406,7 @@ const DATA = {
    "created": "2026-11-09T13:16:37.220671+00:00",
    "description": "用户指令冻结：验证环境阻塞连续 2 轮，admin 处置未奏效，转人工 — env 失败场景不得判 verified（须升级 admin 处置）: probe-only-happy-path-ok、mirror-limit-fault-injection-repro\n\n> [成本参考] 重新出题成本：累计 费用未回传 / 1.0M tokens",
    "evidence": "spec=single-app-realdevice-retest; report=spec/changes/single-app-realdevice-retest/verification-report.md",
-   "recommended_action": "按序执行：① 自进化车道消费 todo.md 第 87、111-126 行三个冻结环缺口主题立项（_status_to_event 补 testing→verify 入队映射、处置回执补下游落地校验、恢复路径对 env 失败 spec 禁 fast-track 直通 verified）→实现→合并→fenixd 自身重验绿；② 人工重启 fenixd daemon 加载修复代码（Arbiter 受红线 5 约束不可代执行）；③ 对本 spec 执行 unfreeze_spec(status='testing')（框架附带清零重启重验计数），此时解冻才会真实派发新 verifier 重验 probe-only-happy-path-ok 与 mirror-limit-fault-injection-repro 两场景——环境已就绪、产品脚本契约已被 device-discovery-and-exit-codes 场景验证正确，预期…",
+   "recommended_action": "按序执行：① 自进化车道消费 todo.md 第 87、111-126 行三个冻结环缺口主题立项（_status_to_event 补 testing→verify 入队映射、处置回执补下游落地校验、恢复路径对 env 失败 spec 禁 fast-track 直通 verified）→实现→合并→Fenix Harness 自身重验绿；② 人工重启 Fenix Harness daemon 加载修复代码（Arbiter 受红线 5 约束不可代执行）；③ 对本 spec 执行 unfreeze_spec(status='testing')（框架附带清零重启重验计数），此时解冻才会真实派发新 verifier 重验 probe-only-happy-path-ok 与 mirror-limit-fault-injection-repro 两场景——环境已就绪、产品脚本契约已被 device-discovery-and-exit-codes 场景验证正确，预期…",
    "handled": true,
    "handled_at": "2026-11-10T00:54:08.010308+00:00",
    "close_cause": null,

@@ -2,7 +2,7 @@
 
 # daemon 错误升级上报
 
-AdminMonitor 巡检 `fenixd.log`，把「同指纹 ERROR 短窗复现」升级为召唤 Administrator 处置的 critical 信号。
+AdminMonitor 巡检 `fenix-harness.log`，把「同指纹 ERROR 短窗复现」升级为召唤 Administrator 处置的 critical 信号。
 
 ## 现行规则
 

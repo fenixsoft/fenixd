@@ -1126,7 +1126,7 @@ def consume_arbitration(
     }
 
 
-# ── 每日检查点（fenixd 主循环挂载入口） ──────────────────────────────────
+# ── 每日检查点（Fenix Harness 主循环挂载入口） ──────────────────────────────────
 
 
 def knowledge_daily_check(
@@ -2285,7 +2285,7 @@ def run_audit(
 
     # ── 机械自修（直修直提交） ──
     # 写段取蒸馏锁：与 DistillManager / run_backfill 共用 .fenix/knowledge-distill.lock
-    # flock 单写者——audit 车道（fenixd 主循环挂载，与 DistillManager 同进程）
+    # flock 单写者——audit 车道（Fenix Harness 主循环挂载，与 DistillManager 同进程）
     # 与归档事件触发的蒸馏 run 并发时，flock 对同进程第二个 fd 同样互斥，本段
     # 的回滚/提交与蒸馏 run 的放弃/提交串行，任一方的 discard 不再清掉对方刚
     # 写入且未提交的产出；写段内不经 DistillManager 任何加锁路径（validate 与

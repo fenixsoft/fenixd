@@ -24,7 +24,7 @@
 
 ### /fenix-setup — 初始化与启动
 
-第一次在项目上启用 Fenix 时使用。命令检查 Python/Git/systemd（以及 claude CLI、PyYAML）依赖是否就绪，创建 `.fenix/` 目录与配置、生成 `.fenix/config.yaml`（幂等运行 fenix-init 生成或补齐完整工程骨架，已初始化的项目也会补缺失项，无需单独执行初始化命令），最后启动 fenixd daemon。跑完之后你就得到了一个可运行的 Fenix 环境。
+第一次在项目上启用 Fenix 时使用。命令检查 Python/Git/systemd（以及 claude CLI、PyYAML）依赖是否就绪，创建 `.fenix/` 目录与配置、生成 `.fenix/config.yaml`（幂等运行 fenix-init 生成或补齐完整工程骨架，已初始化的项目也会补缺失项，无需单独执行初始化命令），最后启动 Fenix Harness daemon。跑完之后你就得到了一个可运行的 Fenix 环境。
 
 ```
 /fenix-setup
@@ -48,7 +48,7 @@ SPEC 完成验证进入 `done` 后使用。命令引导你审阅已完成的 SPE
 
 ### /fenix-process — 查看 SPEC 进展
 
-想追踪某个 SPEC 的详细进展时使用。命令读取该 SPEC 的 tasks.md 勾选进度、fenixd 时间线与工作区状态，汇总成一份进展报告。
+想追踪某个 SPEC 的详细进展时使用。命令读取该 SPEC 的 tasks.md 勾选进度、Fenix Harness 时间线与工作区状态，汇总成一份进展报告。
 
 ```
 /fenix-process my-feature
@@ -56,7 +56,7 @@ SPEC 完成验证进入 `done` 后使用。命令引导你审阅已完成的 SPE
 
 ### /fenix-docs — 撰写与修订帮助文档
 
-要新增、重写或翻译帮助文档，给文档加截图或门面图，或把文档变更同步到官网时使用。命令先带 agent 读本次文档定稿时留下的背景与取舍（ADR-409）、写作契约与文风判据，再按清单交付：中文稿与 `en/` 英文稿同批、截图英文界面 1080p 并裁切留边、SVG 门面图零颜色字面量、图注以「图-N」开头，最后重新生成 `llms.txt` 与 `manifest.json` 并跑过文档检查器。需要上线时提醒你先推 fenixd 再触发网站构建。
+要新增、重写或翻译帮助文档，给文档加截图或门面图，或把文档变更同步到官网时使用。命令先带 agent 读本次文档定稿时留下的背景与取舍（ADR-409）、写作契约与文风判据，再按清单交付：中文稿与 `en/` 英文稿同批、截图英文界面 1080p 并裁切留边、SVG 门面图零颜色字面量、图注以「图-N」开头，最后重新生成 `llms.txt` 与 `manifest.json` 并跑过文档检查器。需要上线时提醒你先推 Fenix Harness 再触发网站构建。
 
 ```
 /fenix-docs 给验证体系补一节说明集成验证
@@ -95,7 +95,7 @@ SPEC 走完全生命周期后使用。命令把 `spec/changes/<name>/` 目录移
 
 daemon 的唯一合法启动路径是经 `fenixd_supervisor.py` 托管（`/fenix-setup` 第 7 步与
 Dashboard 项目页「启动」均以此方式拉起）。承载手段为 systemd unit
-`fenixd-<项目名>-<哈希>.service`（`systemctl enable --now`，`Restart=on-failure`
+`fenix-harness-<项目名>-<哈希>.service`（`systemctl enable --now`，`Restart=on-failure`
 崩溃自动拉回、开机自启），daemon 是 supervisor 的子进程，systemd 监督对象是
 supervisor 不是 daemon；supervisor 检测 `.fenix/restart_request` 后 SIGTERM daemon 并
 自动拉起，承担唯一的重启职责。停止语义为「写 `.fenix/stop` + SIGTERM daemon → supervisor

@@ -424,7 +424,7 @@ class TestCheckSchedulingDeadlines(unittest.TestCase):
     def test_timeline_records_scheduled_unfreeze_marker(self):
         pm = self._make_pm()
         pm.check_scheduling_deadlines()
-        log_text = (self.proot / ".fenix" / "logs" / "fenixd.log").read_text(
+        log_text = (self.proot / ".fenix" / "logs" / "fenix-harness.log").read_text(
             encoding="utf-8")
         self.assertIn("定时解冻", log_text, "事件流记录含「定时解冻」来源标记")
         self.assertIn("scheduled-unfreeze", log_text)
@@ -605,7 +605,7 @@ class TestSchedulingKickSignal(unittest.TestCase):
     #
     # 按绝对路径直载 fenixd.py（tests/test_config.py 同款处方）：以独立模块名
     # `fenixd_scheduling_kick_under_test` 加载，不注册进 `sys.modules['fenixd']`，
-    # 与全量回归中其他测试的 fenixd 导入互不串扰（模块隔离）。
+    # 与全量回归中其他测试的 Fenix Harness 导入互不串扰（模块隔离）。
 
     @classmethod
     def setUpClass(cls):

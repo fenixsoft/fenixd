@@ -5,7 +5,7 @@ dashboard 全局监控中「验证夹具项目」的标记、读写与跨项目�
 
 ## 现行规则
 
-- 标记权威单源：dashboard 全局配置 `~/.config/fenixd/dashboard.yaml` 的项目条目布尔字段 `fixture` 表示「该项目是验证夹具、其数据为验证噪音」。
+- 标记权威单源：dashboard 全局配置 `~/.config/fenix-harness/dashboard.yaml` 的项目条目布尔字段 `fixture` 表示「该项目是验证夹具、其数据为验证噪音」。
 - `Registry.discover()` 返回的每个项目 dict 均含 `fixture` 布尔键：显式配置 `fixture: true` 为真；未配置该键的项目与 `scan_dirs` 自动扫描发现的项目缺省为假。
 - `Registry.add_project(path, name=None, fixture=False)` 支持带标记注册；对已存在的同路径条目再次注册一律跳过——不重复添加、也不静默改标记。
 - `Registry.mark_fixture(path, fixture=True)` 按规范化路径定位配置条目写入/更新 `fixture` 键后写回，是显式更新既有条目标记的唯一途径；目标路径不在配置中时返回未变更提示且不抛异常。

@@ -564,7 +564,7 @@ class LanePreflightCache:
 
 
 # ── 稳态边沿发射记忆（evo-lane-probe-steady-noise-governance 1.1/R1）────
-# 探针多消费方（fenixd 启动/周期 tick 直调 + 回落冻结闸经 LanePreflightCache
+# 探针多消费方（Fenix Harness 启动/周期 tick 直调 + 回落冻结闸经 LanePreflightCache
 # + 自检消费点复查），稳态记忆 MUST 进程级单例并锁保护（防并发拍读写撕裂
 # 与心跳重复计时），持续时长以 time.monotonic 计（与 LanePreflightCache 同
 # 款，防墙钟跳变）。「结论」可比域（D1）：(ok, fallback_verdicts 归一,
@@ -618,7 +618,7 @@ def observe_lane_conclusion(
     - 其余同判稳态拍 → ``("", 0.0)``——静默（R1：不再逐拍重打）。
 
     **双发射点对齐（R3）关键语义**：本口是**领取制**——同一拍先到方（探
-    针体）领取边沿/心跳事件，后到方（fenixd 自检消费点复查）对账同判
+    针体）领取边沿/心跳事件，后到方（Fenix Harness 自检消费点复查）对账同判
     稳态得 ``""``，同拍双组件双行被天然消除；``now`` 缺省取 monotonic
     （测试可注入合成时基）。
     """
@@ -666,7 +666,7 @@ def lane_env_alert_suppressed_by_steady() -> bool:
 
     判据：当前稳态 unhealthy 且「登记入账 episode == 当前 episode」（即
     本次连续稳态期间已落地过告警）。人工 handled 后同判稳态持续期间，
-    任一登记调用方（fenixd 自检消费点 startup/periodic 与 arbiter run
+    任一登记调用方（Fenix Harness 自检消费点 startup/periodic 与 arbiter run
     infra 失败路径）经 :func:`ensure_lane_env_alert` 入口统一命中本闸不
     重开；判定改变（episode 推进：环境形态漂移 / 试呼裁决翻转 / 恢复后
     再劣化）即新边沿，闸放行按新边沿重新登记。进程重启后稳态记忆单例
@@ -789,7 +789,7 @@ def ensure_lane_env_alert(
     判定改变（episode 推进）才按新边沿重新登记；闸只抑制 append 重开，
     MUST NOT 拦截 update 定位改写路径（超龄话术切换照常执行，与
     evo-repair-lane-credential-probe-fix 1.3 正交叠加）。两个登记调用方
-    （fenixd 自检消费点 startup/periodic 与 arbiter run infra 失败路径）
+    （Fenix Harness 自检消费点 startup/periodic 与 arbiter run infra 失败路径）
     经本入口统一收口全覆盖。
 
     evo-repair-lane-credential-probe-fix 1.3：写入后在案未处理告警若创建

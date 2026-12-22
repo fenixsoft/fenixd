@@ -768,7 +768,7 @@ class TestFenixdScopeIssuesDispatch(unittest.TestCase):
     def _consume(self, repo: Path):
         """装配空壳 daemon 消费一次信号，返回 (agent_runner kwargs 列表, logger)。
 
-        logger 用 fenixd 双参接口替身（(component, message) 签名，stdlib Logger
+        logger 用 Fenix Harness 双参接口替身（(component, message) 签名，stdlib Logger
         会把 component 当格式串、message 当参数 → % 格式化 TypeError）。
         """
         import fenixd

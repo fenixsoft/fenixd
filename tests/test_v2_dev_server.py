@@ -316,7 +316,7 @@ class TestOrphanDetection:
         """脚本自身路径含 /worktrees/（框架运行于 worktree 内）不误判为归属。"""
         tokens = [
             "node",
-            "/root/fenixd/.claude/worktrees/impl-main/core/tests/v2/dev-server.mjs",
+            "/root/fenix-harness/.claude/worktrees/impl-main/core/tests/v2/dev-server.mjs",
             "/tmp/wt/.claude/worktrees/impl-target-9/core/dashboard/static",
             "19002", "fenix-v2-dev-server",
         ]
@@ -328,12 +328,12 @@ class TestOrphanDetection:
         使其含存活 claude 进程而误豁免、孤儿判定落空）。"""
         tokens = [
             "node",
-            "/root/fenixd/worktrees/fw/.fenix/pytest-basetemp/pytest-1/"
+            "/root/fenix-harness/worktrees/fw/.fenix/pytest-basetemp/pytest-1/"
             "test_demo0/.claude/worktrees/impl-target-9/core/dashboard/static",
             "19003", "fenix-v2-dev-server",
         ]
         assert _dev_server_worktree_root(tokens) == Path(
-            "/root/fenixd/worktrees/fw/.fenix/pytest-basetemp/pytest-1/"
+            "/root/fenix-harness/worktrees/fw/.fenix/pytest-basetemp/pytest-1/"
             "test_demo0/.claude/worktrees/impl-target-9"
         )
 

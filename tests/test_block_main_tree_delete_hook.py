@@ -44,19 +44,19 @@ def _run_hook(command: str, tool: str = "Bash",
 
 
 DENIED = [
-    "rm -rf /root/fenixd/.fenix/pytest-basetemp",
+    "rm -rf /root/fenix-harness/.fenix/pytest-basetemp",
     "rm -r build/",
     "rm stale.txt",
-    "cd /root/fenixd && rm -rf .fenix && ls",
-    "python3 -c \"import shutil; shutil.rmtree('/root/fenixd/.fenix')\"",
-    "python3 -c \"import os; os.remove('/root/fenixd/x')\"",
+    "cd /root/fenix-harness && rm -rf .fenix && ls",
+    "python3 -c \"import shutil; shutil.rmtree('/root/fenix-harness/.fenix')\"",
+    "python3 -c \"import os; os.remove('/root/fenix-harness/x')\"",
     "python3 -c \"from pathlib import Path; Path('/tmp/x').unlink()\"",
     "git clean -fdx",
     "git rm -r cached_dir",
-    "git worktree remove /root/fenixd/.claude/worktrees/impl-x",
-    "find /root/fenixd -name '*.pyc' -delete",
+    "git worktree remove /root/fenix-harness/.claude/worktrees/impl-x",
+    "find /root/fenix-harness -name '*.pyc' -delete",
     "find /tmp -empty -exec rm {} \\;",
-    "unlink /root/fenixd/.fenix/pytest-basetemp",
+    "unlink /root/fenix-harness/.fenix/pytest-basetemp",
 ]
 
 
@@ -89,8 +89,8 @@ def test_main_tree_run_allows_readonly_and_verification(command):
 
 def test_worktree_run_allows_deletion():
     """有 worktree 的 run → 全放行（沙箱内删除归 worktree 语义管）。"""
-    env = {"project_root": "/root/fenixd",
-           "worktree": "/root/fenixd/.claude/worktrees/impl-x-1"}
+    env = {"project_root": "/root/fenix-harness",
+           "worktree": "/root/fenix-harness/.claude/worktrees/impl-x-1"}
     assert _run_hook("rm -rf build/", **env) == {}
     assert _run_hook("git clean -fdx", **env) == {}
 

@@ -1,5 +1,5 @@
 /**
- * 开发期代理：/api、/screenshots、/proto、/files、/uidebug(-assets) 转发到本机 fenixd daemon（默认 8787）。
+ * 开发期代理：/api、/screenshots、/proto、/files、/uidebug(-assets) 转发到本机 Fenix Harness daemon（默认 8787）。
  * build 产物与 daemon 同源部署，不经过此代理。
  */
 // daemon 转发目标单一来源：六条前缀共用，调整端口/地址只改此处

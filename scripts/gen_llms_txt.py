@@ -50,7 +50,7 @@ _TABLE_SEP_ROW_RE = re.compile(r"\|[-\s|]+\|")
 # 不入表必兜底；install.md 正常路径由 README 附录表供给，此处为防御性冗余
 _FALLBACK_DESCRIPTIONS: dict[str, str] = {
     "README.md": "帮助中心总索引：分组目录、阅读路径与以代码为准声明",
-    "install.md": "在干净的 Linux / Windows 机器上从零安装 fenixd 与全部依赖",
+    "install.md": "在干净的 Linux / Windows 机器上从零安装 Fenix Harness 与全部依赖",
 }
 
 # 生成文件头（llms.txt 约定：一级标题 + 说明）

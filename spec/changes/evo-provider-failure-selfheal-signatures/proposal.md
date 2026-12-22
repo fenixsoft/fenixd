@@ -4,7 +4,7 @@
 
 daemon_errors 升级面（同错误指纹 10 分钟窗口频次判据）纯形态级，不区分 daemon 自身故障与 provider 链失败的下游留痕：provider 一次瞬断（欠费 402/限流 429/全候选冷却）的数条重试 ERROR 被升级为「建议重启 daemon」的 critical——对健康 daemon 是有害指令（历史四次重启杀在飞 run 成灾），且告警召唤的处置 run 自身会被同一 provider 错误秒杀（升级链自我吞噬，2026-11-29 实证）。
 
-同族误报已连续三窗各一例：11-27 指纹 2bfb500f（DNS 探测失败/全候选冷却，恰逢每日网络断供窗口）、11-28 指纹 5035139b（fenixd 组件 evo run 0-rounds 死，402 实证）、11-29 指纹 686b77d6（code-fix 组件 0-rounds 死，402）。三例全部靠 24 小时静默自然过期，无一被人处置。
+同族误报已连续三窗各一例：11-27 指纹 2bfb500f（DNS 探测失败/全候选冷却，恰逢每日网络断供窗口）、11-28 指纹 5035139b（Fenix Harness 组件 evo run 0-rounds 死，402 实证）、11-29 指纹 686b77d6（code-fix 组件 0-rounds 死，402）。三例全部靠 24 小时静默自然过期，无一被人处置。
 
 豁免注册表（evo-daemon-errors-selfheal-exemption 交付，已投运）仅含 wip-overlap-precheck-escalate 与 promotion-lint-failed 两条签名，provider 族零覆盖。
 

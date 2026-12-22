@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 
 const BASE = 'http://127.0.0.1:8787';
 
-// 真实环境可见的 project/spec(以 .fenix/STATE.md 中 fenixd 的已推送 SPEC 为准)
-const PROJECT = 'fenixd';
+// 真实环境可见的 project/spec(以 .fenix/STATE.md 中 Fenix Harness 的已推送 SPEC 为准)
+const PROJECT = 'fenix-harness';
 const SPEC = 'add-fenix-dashboard';
 
 const TABS = ['时间轴', '场景', 'Bug', '截图'];

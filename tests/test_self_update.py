@@ -89,7 +89,7 @@ def update_dir(tmp_path):
 @pytest.fixture()
 def framework_root(tmp_path):
     """制品形态框架根：VERSION=v0.1.7 + 最小骨架。"""
-    root = tmp_path / "fenixd"
+    root = tmp_path / "fenix-harness"
     root.mkdir()
     (root / "VERSION").write_text("v0.1.7\n", encoding="utf-8")
     return root
@@ -412,14 +412,14 @@ def _release_body(repo, tag, assets):
 class TestFetchLatestRelease:
     def test_anonymous_query_public_repo(self):
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8",
-                                    ["fenixd-v0.1.8.tar.gz", "fenixd-v0.1.8.zip"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8",
+                                    ["fenix-harness-v0.1.8.tar.gz", "fenix-harness-v0.1.8.zip"])),
         })
-        info = fetch_latest_release("fenixsoft/fenixd", http_get=http)
+        info = fetch_latest_release("fenixsoft/fenix-harness", http_get=http)
         assert info.tag_name == "v0.1.8"
-        assert info.tarball_url.endswith("fenixd-v0.1.8.tar.gz")
-        assert info.zip_url.endswith("fenixd-v0.1.8.zip")
+        assert info.tarball_url.endswith("fenix-harness-v0.1.8.tar.gz")
+        assert info.zip_url.endswith("fenix-harness-v0.1.8.zip")
         assert http.calls[0]["headers"].get("Authorization") is None
 
     def test_private_repo_falls_back_to_token(self):
@@ -478,34 +478,34 @@ class TestFetchLatestRelease:
             return 403, b"rate limited"
 
         with pytest.raises(QueryError):
-            fetch_latest_release("fenixsoft/fenixd", http_get=http_get,
+            fetch_latest_release("fenixsoft/fenix-harness", http_get=http_get,
                                  token_provider=lambda: "tok")
         assert len(calls) == 1  # 403 不走凭证腿、不重试
 
     def test_bad_json_raises(self):
         with pytest.raises(QueryError):
             fetch_latest_release(
-                "fenixsoft/fenixd",
+                "fenixsoft/fenix-harness",
                 http_get=lambda u, h=None, t=15.0: (200, b"<html>not json"),
             )
 
     def test_missing_tag_raises(self):
         with pytest.raises(QueryError):
             fetch_latest_release(
-                "fenixsoft/fenixd",
+                "fenixsoft/fenix-harness",
                 http_get=lambda u, h=None, t=15.0: (200, b'{"assets": []}'),
             )
 
 
 class TestMirror:
     def test_replaces_download_prefix_only(self):
-        url = "https://github.com/fenixsoft/fenixd/releases/download/v0.1.8/x.tar.gz"
+        url = "https://github.com/fenixsoft/fenix-harness/releases/download/v0.1.8/x.tar.gz"
         assert apply_mirror_url(url, "https://mirror.example.com") == (
-            "https://mirror.example.com/fenixsoft/fenixd/releases/download/v0.1.8/x.tar.gz"
+            "https://mirror.example.com/fenixsoft/fenix-harness/releases/download/v0.1.8/x.tar.gz"
         )
 
     def test_api_domain_never_replaced(self):
-        api = "https://api.github.com/repos/fenixsoft/fenixd/releases/latest"
+        api = "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest"
         assert apply_mirror_url(api, "https://mirror.example.com") == api
 
     def test_empty_mirror_passthrough(self):
@@ -633,9 +633,9 @@ class TestStatusAndAudit:
 class TestRunCheck:
     def test_artifact_check_success(self, framework_root, update_dir):
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8",
-                                    ["fenixd-v0.1.8.tar.gz", "fenixd-v0.1.8.zip"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8",
+                                    ["fenix-harness-v0.1.8.tar.gz", "fenix-harness-v0.1.8.zip"])),
         })
         st = run_check("test", framework_root=framework_root,
                        profiles_dir=framework_root / "no-profiles",
@@ -658,8 +658,8 @@ class TestRunCheck:
             "dependencies": {"fenix-dsh-auth": "link:/opt/dsh-plugins-v0.1.2/cc-x"},
         }), encoding="utf-8")
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8", ["x.tar.gz"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8", ["x.tar.gz"])),
             "https://api.github.com/repos/fenixsoft/dsh-plugins/releases/latest":
                 (404, b"not found"),
         })
@@ -685,8 +685,8 @@ class TestRunCheck:
 
     def test_up_to_date_no_update(self, framework_root, update_dir):
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.7", ["x.tar.gz"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.7", ["x.tar.gz"])),
         })
         st = run_check("test", framework_root=framework_root,
                        profiles_dir=framework_root / "absent",
@@ -723,9 +723,9 @@ class TestRunCheck:
 
     def test_mirror_flows_into_asset_urls(self, framework_root, update_dir):
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8",
-                                    ["fenixd-v0.1.8.tar.gz"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8",
+                                    ["fenix-harness-v0.1.8.tar.gz"])),
         })
         st = run_check("test", framework_root=framework_root,
                        profiles_dir=framework_root / "absent",
@@ -735,8 +735,8 @@ class TestRunCheck:
 
     # ── 镜像健康探测（2026-11-28 客户端分析报告建议）─────────────────
 
-    _MIRROR_PROBE_BODY = _release_body("fenixsoft/fenixd", "v0.1.8",
-                                       ["fenixd-v0.1.8.tar.gz"])
+    _MIRROR_PROBE_BODY = _release_body("fenixsoft/fenix-harness", "v0.1.8",
+                                       ["fenix-harness-v0.1.8.tar.gz"])
 
     def _mirror_check(self, framework_root, update_dir, responses):
         http = _fake_http(responses)
@@ -754,8 +754,8 @@ class TestRunCheck:
         return probe_urls
 
     def test_probe_passes_no_warning(self, framework_root, update_dir):
-        api = "https://api.github.com/repos/fenixsoft/fenixd/releases/latest"
-        probe = "https://m.example.com/fenixsoft/fenixd/releases/download/v0.1.8/fenixd-v0.1.8.tar.gz"
+        api = "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest"
+        probe = "https://m.example.com/fenixsoft/fenix-harness/releases/download/v0.1.8/fenix-harness-v0.1.8.tar.gz"
         st, http = self._mirror_check(framework_root, update_dir, {
             api: (200, self._MIRROR_PROBE_BODY),
             probe: (200, b"PK"),
@@ -764,8 +764,8 @@ class TestRunCheck:
         assert st["mirror_warning"] is None
 
     def test_probe_http_404_records_warning(self, framework_root, update_dir):
-        api = "https://api.github.com/repos/fenixsoft/fenixd/releases/latest"
-        probe = "https://m.example.com/fenixsoft/fenixd/releases/download/v0.1.8/fenixd-v0.1.8.tar.gz"
+        api = "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest"
+        probe = "https://m.example.com/fenixsoft/fenix-harness/releases/download/v0.1.8/fenix-harness-v0.1.8.tar.gz"
         st, http = self._mirror_check(framework_root, update_dir, {
             api: (200, self._MIRROR_PROBE_BODY),
             probe: (404, b"not found"),
@@ -778,8 +778,8 @@ class TestRunCheck:
         assert st["failure_count"] == 0
 
     def test_probe_network_error_records_warning(self, framework_root, update_dir):
-        api = "https://api.github.com/repos/fenixsoft/fenixd/releases/latest"
-        probe = "https://m.example.com/fenixsoft/fenixd/releases/download/v0.1.8/fenixd-v0.1.8.tar.gz"
+        api = "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest"
+        probe = "https://m.example.com/fenixsoft/fenix-harness/releases/download/v0.1.8/fenix-harness-v0.1.8.tar.gz"
 
         def flaky_http(url, headers=None, timeout_s=15.0):
             if "api.github.com" in url:
@@ -797,7 +797,7 @@ class TestRunCheck:
     def test_official_direct_skips_probe_and_clears_warning(self, framework_root, update_dir):
         # 先留一条旧告警 → 显式官方直连（mirror=""）→ 不探测且告警被清空
         _write_status(update_dir, {"mirror_warning": "镜像探测异常（HTTP 404）"})
-        api = "https://api.github.com/repos/fenixsoft/fenixd/releases/latest"
+        api = "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest"
         http = _fake_http({api: (200, self._MIRROR_PROBE_BODY)})
         st = run_check("test", framework_root=framework_root,
                        profiles_dir=framework_root / "absent",
@@ -837,8 +837,8 @@ class TestScheduledCheck:
         stale = to_storage(from_epoch(now_utc().timestamp() - 25 * 3600))
         _write_status(update_dir, {"last_check_at": stale})
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8", ["x.tar.gz"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8", ["x.tar.gz"])),
         })
         st = run_scheduled_check(
             framework_root=framework_root, update_dir=update_dir,
@@ -862,8 +862,8 @@ class TestScheduledCheck:
 
     def test_first_check_when_no_status(self, framework_root, update_dir):
         http = _fake_http({
-            "https://api.github.com/repos/fenixsoft/fenixd/releases/latest":
-                (200, _release_body("fenixsoft/fenixd", "v0.1.8", ["x.tar.gz"])),
+            "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest":
+                (200, _release_body("fenixsoft/fenix-harness", "v0.1.8", ["x.tar.gz"])),
         })
         st = run_scheduled_check(
             framework_root=framework_root, update_dir=update_dir,
@@ -940,7 +940,7 @@ class TestRefreshLiveVersions:
         assert self_update_mod.refresh_live_versions({}) == {}
 
     def test_framework_flat_recomputed(self, tmp_path):
-        root = tmp_path / "fenixd"
+        root = tmp_path / "fenix-harness"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
         st = {"framework": {
@@ -956,7 +956,7 @@ class TestRefreshLiveVersions:
         assert fw["last_check_at"] == "2026-11-30T00:00:00+00:00"
 
     def test_framework_still_update_available_when_remote_ahead(self, tmp_path):
-        root = tmp_path / "fenixd"
+        root = tmp_path / "fenix-harness"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
         st = {"framework": {
@@ -970,7 +970,7 @@ class TestRefreshLiveVersions:
 
     def test_nested_shape_still_tolerated(self, tmp_path):
         """嵌套形态（写方未来收拢时的防御面）：合并在嵌套段内生效。"""
-        root = tmp_path / "fenixd"
+        root = tmp_path / "fenix-harness"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
         st = {"updates": {"framework": {
@@ -1002,7 +1002,7 @@ class TestRefreshLiveVersions:
         assert pl["desktop_profiles"] == []
 
     def test_missing_framework_segment_untouched(self, tmp_path):
-        root = tmp_path / "fenixd"
+        root = tmp_path / "fenix-harness"
         root.mkdir()
         (root / "VERSION").write_text("v0.2.20", encoding="utf-8")
         st = {"apply": {"phase": "success"}}
@@ -1182,7 +1182,7 @@ class TestEngineProxyPassthrough:
             self, fake_proxy):
         # 代理断连的网络异常归因 QueryError（_http_get 契约：调用方归因）
         with pytest.raises(QueryError):
-            fetch_latest_release("fenixsoft/fenixd", proxy=fake_proxy.url)
+            fetch_latest_release("fenixsoft/fenix-harness", proxy=fake_proxy.url)
         assert any("CONNECT api.github.com:443" in line
                    for line in fake_proxy.received)
 

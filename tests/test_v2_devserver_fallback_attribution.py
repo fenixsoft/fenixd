@@ -183,11 +183,11 @@ class TestFallbackAttribution:
     def test_parser_prefers_attribution_token_over_framework_static(self):
         """解析器末个命中优先：框架运行于 worktree（开发态）时回退静态根
         token 先命中，归属 MUST 让位于尾部显式追加的归因标记 token。"""
-        fw_static = "/root/fenixd/.claude/worktrees/impl-fw/core/dashboard/static"
+        fw_static = "/root/fenix-harness/.claude/worktrees/impl-fw/core/dashboard/static"
         attribution = "/repo/.claude/worktrees/impl-target-1/core/dashboard/static"
         tokens = [
             "node",
-            "/root/fenixd/.claude/worktrees/impl-fw/tests/v2/dev-server.mjs",
+            "/root/fenix-harness/.claude/worktrees/impl-fw/tests/v2/dev-server.mjs",
             fw_static, "19001", v2.V2_DEV_SERVER_MARKER, attribution,
         ]
         assert _dev_server_worktree_root(tokens) == Path(
@@ -198,7 +198,7 @@ class TestFallbackAttribution:
         """旧版回退形态存量 argv（静态根不含 /worktrees/）：仍判不可归因。"""
         tokens = [
             "node", "dev-server.mjs",
-            "/opt/fenixd/core/dashboard/static", "19002",
+            "/opt/fenix-harness/core/dashboard/static", "19002",
             v2.V2_DEV_SERVER_MARKER,
         ]
         assert _dev_server_worktree_root(tokens) is None

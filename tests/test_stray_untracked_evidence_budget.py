@@ -126,7 +126,7 @@ class TestManifestParsePairing:
         files = [f"pkg{i}.js" for i in range(120)]
         sizes = {f: i for i, f in enumerate(files)}
         evidence = (
-            "项目名=fenixd; "
+            "项目名=fenix-harness; "
             + _evidence_file_manifest(files)
             + "; 升级触发: 无; "
             + _evidence_size_manifest(sizes)
@@ -191,7 +191,7 @@ class TestEvidenceInjectionBound:
 # ── 2.1 处置失败限次重派（admin_monitor） ───────────────────────
 
 STRAY_SIG_TYPE = UNTRACKED_ESCALATED_SIGNAL_TYPE
-PROJECT_NAME = "fenixd"
+PROJECT_NAME = "fenix-harness"
 
 
 class FakeSM:
@@ -276,7 +276,7 @@ def _append_stray_signal(store, *, evidence=None, escalated=True, handled=False)
     )
 
 
-def _append_ptl_group(store, *, run_id="admin-fenixd-1", spec=PROJECT_NAME,
+def _append_ptl_group(store, *, run_id="admin-fenix-harness-1", spec=PROJECT_NAME,
                       created_ago_minutes=30):
     """落 final failed 处置组（pending + failed，_worker 落账形态），并拨回
     created 超 grace。error/failure_evidence 仅 generic 文案（事故实证：
@@ -356,7 +356,7 @@ class TestPromptTooLongReschedule:
         """prompt_too_long 终态（final failed 组）触发限次重派：superseded
         审计携带 reschedule_count=1、重派携带瘦身 evidence、spec 归属与首次
         摄取同源（项目名）、无升级。"""
-        fat = "项目名=fenixd; " + "x" * (ADMIN_SIGNAL_EVIDENCE_MAX_CHARS + 1000)
+        fat = "项目名=fenix-harness; " + "x" * (ADMIN_SIGNAL_EVIDENCE_MAX_CHARS + 1000)
         proot, mon, store = make_monitor(
             tmp_path,
             config={"admin": {"escalation_cooldown_minutes": 15}},
@@ -365,11 +365,11 @@ class TestPromptTooLongReschedule:
         sig = _append_stray_signal(store, evidence=fat)
         # daemon 级失配形态：SIGNAL spec=None，处置组 spec=<项目名>
         assert sig["spec"] is None
-        group = _append_ptl_group(store, run_id="admin-fenixd-1")
+        group = _append_ptl_group(store, run_id="admin-fenix-harness-1")
         assert group[1]["spec"] == PROJECT_NAME
         # 严格相等口径恒不命中（失配形态实证——修复前重派不可达的根因）
         assert store.unhandled_signal_for(PROJECT_NAME, STRAY_SIG_TYPE) is None
-        _write_ptl_run(proot, "admin-fenixd-1")
+        _write_ptl_run(proot, "admin-fenix-harness-1")
 
         mon._recover_orphaned_dispositions()
 
@@ -378,13 +378,13 @@ class TestPromptTooLongReschedule:
         superseded = [r for r in recs
                       if (r.get("status") or r.get("result")) == "superseded"]
         assert len(superseded) == 1
-        assert superseded[0]["admin_run_id"] == "admin-fenixd-1"
+        assert superseded[0]["admin_run_id"] == "admin-fenix-harness-1"
         assert superseded[0]["reschedule_count"] == 1
         assert superseded[0]["spec"] == PROJECT_NAME
         # 重派产生新 run 的 pending（admin_run_id 变更，spec 与首次摄取同源）
         new_pending = [r for r in recs
                        if (r.get("status") or r.get("result")) == "pending"
-                       and r["admin_run_id"] != "admin-fenixd-1"]
+                       and r["admin_run_id"] != "admin-fenix-harness-1"]
         assert len(new_pending) == 1
         assert new_pending[0]["spec"] == PROJECT_NAME
         # 重派携带瘦身 evidence（runner 收到的信号 evidence 有界＋注记）
@@ -405,8 +405,8 @@ class TestPromptTooLongReschedule:
             runner=StrayRescheduleRunner,
         )
         sig = _append_stray_signal(store)
-        _append_ptl_group(store, run_id="admin-fenixd-1")
-        _write_ptl_run(proot, "admin-fenixd-1")
+        _append_ptl_group(store, run_id="admin-fenix-harness-1")
+        _write_ptl_run(proot, "admin-fenix-harness-1")
 
         mon._recover_orphaned_dispositions()
 
@@ -425,7 +425,7 @@ class TestPromptTooLongReschedule:
         assert not esc[0].get("retry_count")
         assert "prompt_too_long" in esc[0]["evidence"]
         # escalate=True 终结记录（本组进入 ② 豁免，与收敛升级共用去重）
-        assert any(r.get("admin_run_id") == "admin-fenixd-1"
+        assert any(r.get("admin_run_id") == "admin-fenix-harness-1"
                    and r.get("escalate") is True
                    and (r.get("status") or r.get("result")) == "escalated"
                    for r in recs)
@@ -452,8 +452,8 @@ class TestPromptTooLongReschedule:
             runner=StrayRescheduleRunner,
         )
         sig = _append_stray_signal(store)  # spec=None
-        _append_ptl_group(store, run_id="admin-fenixd-9", spec=PROJECT_NAME)
-        _write_ptl_run(proot, "admin-fenixd-9")
+        _append_ptl_group(store, run_id="admin-fenix-harness-9", spec=PROJECT_NAME)
+        _write_ptl_run(proot, "admin-fenix-harness-9")
         # 失配形态锚定：项目名口径与 None 口径互不命中（严格相等）
         assert store.unhandled_signal_for(PROJECT_NAME, STRAY_SIG_TYPE) is None
         assert store.unhandled_signal_for(None, STRAY_SIG_TYPE) is not None
@@ -463,7 +463,7 @@ class TestPromptTooLongReschedule:
         esc = _escalations(store)
         assert len(esc) == 1
         assert esc[0]["severity"] == "critical"
-        assert esc[0]["admin_run_id"] == "admin-fenixd-9"
+        assert esc[0]["admin_run_id"] == "admin-fenix-harness-9"
 
     def test_non_400_death_falls_back_to_convergence(self, tmp_path):
         """非 400 终态（429 瞬态归因形态）不入本通道：不重派、无 superseded
@@ -476,8 +476,8 @@ class TestPromptTooLongReschedule:
             runner=StrayRescheduleRunner,
         )
         _append_stray_signal(store)
-        _append_ptl_group(store, run_id="admin-fenixd-1")
-        _write_ptl_run(proot, "admin-fenixd-1", terminal_reason="api_error",
+        _append_ptl_group(store, run_id="admin-fenix-harness-1")
+        _write_ptl_run(proot, "admin-fenix-harness-1", terminal_reason="api_error",
                        api_error_status=429)
 
         mon._recover_orphaned_dispositions()
@@ -507,8 +507,8 @@ class TestPromptTooLongReschedule:
             runner=StrayRescheduleRunner,
         )
         sig = _append_stray_signal(store)
-        _append_ptl_group(store, run_id="admin-fenixd-1")
-        _write_ptl_run(proot, "admin-fenixd-1")
+        _append_ptl_group(store, run_id="admin-fenix-harness-1")
+        _write_ptl_run(proot, "admin-fenix-harness-1")
         mon._recover_orphaned_dispositions()
         assert len(mon.agent_runner.calls) == 1
         _revert_signal_handled(store, sig["id"])

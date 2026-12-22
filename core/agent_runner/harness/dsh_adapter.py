@@ -22,7 +22,7 @@ design 决策落点（spec/changes/add-dsh-adapter-integration/design.md）：
   claude stream-json canon 形状（run jsonl 读侧零改动）；
 - D2 stderr 分类接口化：dsh 错误码经 :func:`~core.agent_runner.provider_circuit.translate_dsh_error_text`
   改写为 claude 形状文本后走既有分类器（熔断/瞬断/记账治理零改动）；
-- D3 session：fenixd 侧记账键 ``fenix-<run_id>``（session.py），dsh 侧真实
+- D3 session：Fenix Harness 侧记账键 ``fenix-<run_id>``（session.py），dsh 侧真实
   session id 由 session 事件回报；采纳失败回退新会话重跑；
 - D4 max_turns daemon 侧强制（dsh 无该 flag，与 claude 同语义）；
 - D5 健康检查白名单钉版本（本模块常量，随 dsh-bundle README 版本表走代码）；
@@ -259,8 +259,8 @@ def render_model_patch_yaml(
     见 dsh-bundle/cordis.patch.yml）。
     """
     lines = [
-        "# fenixd DshAdapter 自动生成（每次 spawn 重写）：Bundle 模型三要素显式渲染。",
-        "# 改模型只改 fenixd provider 链分配（_get_agent_model_assignment），勿手改本文件。",
+        "# Fenix Harness DshAdapter 自动生成（每次 spawn 重写）：Bundle 模型三要素显式渲染。",
+        "# 改模型只改 Fenix Harness provider 链分配（_get_agent_model_assignment），勿手改本文件。",
         "- id: fenix-model-config",
         "  config:",
         "    model:",
@@ -1290,7 +1290,7 @@ class DshAdapter:
         )
 
     def session_bookkeeping_key(self, run_id: str) -> str:
-        """fenixd 侧 session 记账键（单一来源 SessionTracker.dsh_session_key；
+        """Fenix Harness 侧 session 记账键（单一来源 SessionTracker.dsh_session_key；
         runner 回退留痕经 duck-typing 消费，不感知 dsh 字面）。"""
         from core.agent_runner.session import SessionTracker
 

@@ -1,5 +1,5 @@
 // Fenix 品牌 lockup 矢量数据（2026-12-18 定稿：与官网 dev.icyfenix.cn 页头同源，三端同源）。
-// 由 fenixd-website/design/logo/tools/lockup_for_width.py build(24, 107.37) 生成——勿手改；改版式请改脚本。
+// 由 fenix-website/design/logo/tools/lockup_for_width.py build(24, 107.37) 生成——勿手改；改版式请改脚本。
 // 布局：左半 FENIX 科技体连字字形（按设计稿逐像素测量矢量化：F–E 共用顶横、E 底横接 N 竖笔、
 // 45° 切口、F 左上圆角、X 右上臂断开），右列上 HARNESS 胶囊（Archivo 700 大写）、下
 // AI-NATIVE SDLC（IBM Plex Mono 500，与胶囊等宽对齐）。画布 107.37×24（2026-12-18 用户反馈文字偏小，

@@ -5,7 +5,7 @@
 - 3.3 级联断言：Debug 行为随 logging.level 生效（INFO 实例 DEBUG 不落盘、
   DEBUG 实例 DEBUG 落盘），修复 handle() 绕过 isEnabledFor 的问题。
 - 3.4 实证：「持久化集加载净化剔除」告警经 fenixd.verify_scenarios 传播后
-  出现在 fenixd.log。
+  出现在 fenix-harness.log。
 """
 
 import io
@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-FENIXD_LOGGER_RE = (
+FENIX_HARNESS_LOGGER_RE = (
     '"fenixd'
 )
 
@@ -103,7 +103,7 @@ class TestLoggerLevelRespected:
             logger.debug("comp", "should-not-appear-debug-line")
             logger.info("comp", "should-appear-info-line")
             logger.close()
-            text = (log_dir / "fenixd.log").read_text(encoding="utf-8")
+            text = (log_dir / "fenix-harness.log").read_text(encoding="utf-8")
             assert "should-not-appear-debug-line" not in text, "INFO 级别下 DEBUG 不得落盘"
             assert "should-appear-info-line" in text
         finally:
@@ -117,14 +117,14 @@ class TestLoggerLevelRespected:
         try:
             logger.debug("comp", "should-appear-debug-line")
             logger.close()
-            text = (log_dir / "fenixd.log").read_text(encoding="utf-8")
+            text = (log_dir / "fenix-harness.log").read_text(encoding="utf-8")
             assert "should-appear-debug-line" in text, "DEBUG 级别下 DEBUG 正常落盘"
         finally:
             logger.close()
 
 
 class TestWarningReachesFenixdLog:
-    """3.4 实证：持久化集加载净化剔除类告警出现在 fenixd.log。"""
+    """3.4 实证：持久化集加载净化剔除类告警出现在 fenix-harness.log。"""
 
     def test_verify_scenarios_purge_warning_lands(self, tmp_path):
         from core.logger import Logger
@@ -143,7 +143,7 @@ class TestWarningReachesFenixdLog:
                     "scenarios": [
                         {"id": "sc-ok", "kind": "web"},
                         # 缺 kind → 兜底归类 web 保留在集 WARNING（b25b28a4ed8a，
-                        # 不再剔除；告警仍 MUST 落 fenixd.log）
+                        # 不再剔除；告警仍 MUST 落 fenix-harness.log）
                         {"id": "sc-orphan"},
                         "junk-entry",  # 非对象孤儿条目 → 净化剔除 WARNING
                     ],
@@ -155,8 +155,8 @@ class TestWarningReachesFenixdLog:
             logger.close()  # flush + 关 handler，确保落盘
         finally:
             logger.close()
-        text = (log_dir / "fenixd.log").read_text(encoding="utf-8")
-        assert "持久化集加载净化剔除" in text, "净化剔除 WARNING 必须落入 fenixd.log"
-        assert "持久化集加载净化：" in text, "缺 kind 兜底归类 WARNING 必须落入 fenixd.log"
+        text = (log_dir / "fenix-harness.log").read_text(encoding="utf-8")
+        assert "持久化集加载净化剔除" in text, "净化剔除 WARNING 必须落入 fenix-harness.log"
+        assert "持久化集加载净化：" in text, "缺 kind 兜底归类 WARNING 必须落入 fenix-harness.log"
         assert "sc-orphan" in text, "兜底归类 id 清单出现在日志"
         assert "非对象" in text, "剔除条目清单出现在日志"

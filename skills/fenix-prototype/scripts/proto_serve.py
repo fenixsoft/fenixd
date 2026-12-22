@@ -18,7 +18,7 @@ unit ``fenix-dashboard.service``）；未存活时输出结构化错误与拉起
 
 端口候选链（逐个探测，首个存活且已注册目标项目的实例生效；全部存活
 实例都未注册目标项目才判未注册）：
-``--dashboard-port`` > ``~/.config/fenixd/dashboard.yaml`` 顶层 ``port:``
+``--dashboard-port`` > ``~/.config/fenix-harness/dashboard.yaml`` 顶层 ``port:``
 （regex 解析，不引入 YAML 依赖）> 8787 默认。
 
 退出码：0 = ok（``url`` 字段可直接交用户打开）；2 = 输入错误（项目根不
@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="生成经 fenix dashboard 伺服的原型访问地址（不独立起服）")
     parser.add_argument("--project", required=True,
-                        help="fenixd 项目根目录（须已在 dashboard 注册）")
+                        help="Fenix Harness 项目根目录（须已在 dashboard 注册）")
     parser.add_argument("--spec", required=True, help="spec 名（原型目录名）")
     parser.add_argument("--dashboard-port", type=int, default=None,
                         help="dashboard 端口（缺省走配置与默认端口探测）")
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
                      pretty=args.pretty)
     page = "index.html" if (proto_dir / "index.html").is_file() else pages[0]
 
-    config_path = Path.home() / ".config" / "fenixd" / "dashboard.yaml"
+    config_path = Path.home() / ".config" / "fenix-harness" / "dashboard.yaml"
     tried: list[int] = []
     alive_ports: list[int] = []
     validation_failures: list[tuple[int, int, str]] = []

@@ -3,7 +3,7 @@
 request.md（用户 /fenix-new 立项原话，写侧唯一入口 fenix-new SKILL §3.1.3）
 在 get_spec_timeline 排序+折叠完成后附到首个 state 节点的 origin_request 字段；
 fixture 形态参照 tests/test_spec_timeline_name_isolation.py（假项目 +
-.fenix/logs/fenixd.log 伪日志行）。
+.fenix/logs/fenix-harness.log 伪日志行）。
 
 覆盖七类场景：
 1. 有 request.md → 首个 state 节点附原话全文，其余节点不携带；
@@ -53,7 +53,7 @@ class _TimelineFixtureBase(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _write_log(self, lines):
-        (self.root / ".fenix" / "logs" / "fenixd.log").write_text(
+        (self.root / ".fenix" / "logs" / "fenix-harness.log").write_text(
             "\n".join(lines) + "\n", encoding="utf-8")
 
     def _mk_active_spec(self, name, request_text=None):

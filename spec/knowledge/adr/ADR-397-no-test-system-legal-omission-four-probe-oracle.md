@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-verify.yaml 的 regression 段缺省在框架内曾被三种组件各自解读：code-fix 派批守卫 fail-closed 写 verify_regression_missing 信号并置 blocked（30 分钟 poll 每轮重发）；dashboard autodraft 探明无测试体系后按 no_test_system marker 结案；周期回归 INFO 跳过。同一情形三种口径，最严的一种持续烧钱：fenixd-website（无测试体系项目）2026-11-27 四轮 poll 各发一次信号、各唤起一个 Administrator 处置 run（合计 6.33 美元 / 133 turns，结论全部是「项目无测试体系、regression 段合法省略」），admin 只能项目级停用车道止损，重开即复发。LLM 处置 run 反复裁决同一确定性事实，是判据缺位而非判断问题。
+verify.yaml 的 regression 段缺省在框架内曾被三种组件各自解读：code-fix 派批守卫 fail-closed 写 verify_regression_missing 信号并置 blocked（30 分钟 poll 每轮重发）；dashboard autodraft 探明无测试体系后按 no_test_system marker 结案；周期回归 INFO 跳过。同一情形三种口径，最严的一种持续烧钱：fenix-website（无测试体系项目）2026-11-27 四轮 poll 各发一次信号、各唤起一个 Administrator 处置 run（合计 6.33 美元 / 133 turns，结论全部是「项目无测试体系、regression 段合法省略」），admin 只能项目级停用车道止损，重开即复发。LLM 处置 run 反复裁决同一确定性事实，是判据缺位而非判断问题。
 
 ## Decision
 

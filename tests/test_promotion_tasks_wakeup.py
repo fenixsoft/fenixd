@@ -227,8 +227,8 @@ class TestClearSpecErrorAuditLog(unittest.TestCase):
         entry = self.sm.read_one("demo")
         self.assertIsNone(entry["error"], "STATE 写语义不变：error 照常清空")
 
-        # 留痕行落共享 sink（项目 .fenix/logs/fenixd.log，与 daemon 同源）
-        log_text = (self.pr / ".fenix" / "logs" / "fenixd.log").read_text(
+        # 留痕行落共享 sink（项目 .fenix/logs/fenix-harness.log，与 daemon 同源）
+        log_text = (self.pr / ".fenix" / "logs" / "fenix-harness.log").read_text(
             encoding="utf-8")
         self.assertIn("clear_spec_error", log_text)
         self.assertIn("demo", log_text)

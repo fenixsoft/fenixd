@@ -49,7 +49,7 @@ ls -t .fenix/runs/archive/*<spec-name>*.jsonl 2>/dev/null | head -n 5
 tail -n 30 .fenix/runs/<run-file>.jsonl
 
 # 4. Show the tail of the daemon's main log (structured log, times in UTC; earlier rotated files are in the same directory)
-tail -n 100 .fenix/logs/fenixd.log
+tail -n 100 .fenix/logs/fenix-harness.log
 
 # 5. When the daemon keeps restarting or will not come up, also look at the supervisor lifecycle log
 tail -n 100 .fenix/logs/supervisor.log
@@ -61,7 +61,7 @@ tail -n 100 .fenix/logs/supervisor.log
 |------|----------|--------|
 | **STATE entry** | The `### <spec-name>` section in `.fenix/STATE.md` | Copy the whole section (keep fields such as `status`, `error`, `frozen`, `priority`, run references, and budget and token counters) |
 | **run jsonl path** | The most recent related record in `.fenix/runs/` (or `.fenix/runs/archive/`) | Give the path relative to the project root and attach the final-state line or the last 20–30 events; for what prefixes such as `impl-` / `verify-` / `planner-` mean, see [Logging · naming rules](../reference/11-logs.md#naming-rules) |
-| **daemon log tail** | `.fenix/logs/fenixd.log`; for restart problems add `.fenix/logs/supervisor.log` | Paste only about 50–100 lines around the failure time; do not just write "the log has errors" |
+| **daemon log tail** | `.fenix/logs/fenix-harness.log`; for restart problems add `.fenix/logs/supervisor.log` | Paste only about 50–100 lines around the failure time; do not just write "the log has errors" |
 
 Supplementary information speeds things up: the local or UTC time the problem occurred (log timestamps are UTC), the alert ID and signal type on the Dashboard, the relevant screenshot or scenario report paths (`.fenix/verify-progress/<spec>/`), and the full output of `/fenix-status` and `/fenix-process <spec-name>`.
 
@@ -69,7 +69,7 @@ Supplementary information speeds things up: the local or UTC time the problem oc
 
 ## Level 3: File an issue
 
-When the docs and self-diagnosis cannot explain it, or you are sure you have hit a framework defect, a documentation error, or want a new feature, file it in the framework repository's GitHub Issues. The feedback channel is [fenixsoft/fenixd Issues](https://github.com/fenixsoft/fenixd/issues) (repository `fenixsoft/fenixd`, consistent with the "Contributing" section of the repository root README). Feature suggestions can also be filed as issues describing the idea; the framework's own evolution goes through the same loop, and you can also open a proposal directly in a session on the framework repository with `/fenix-new`.
+When the docs and self-diagnosis cannot explain it, or you are sure you have hit a framework defect, a documentation error, or want a new feature, file it in the framework repository's GitHub Issues. The feedback channel is [fenixsoft/fenix-harness Issues](https://github.com/fenixsoft/fenix-harness/issues) (repository `fenixsoft/fenix-harness`, consistent with the "Contributing" section of the repository root README). Feature suggestions can also be filed as issues describing the idea; the framework's own evolution goes through the same loop, and you can also open a proposal directly in a session on the framework repository with `/fenix-new`.
 
 When you file, write it up clearly per the checklist below. Attach whatever materials you can:
 

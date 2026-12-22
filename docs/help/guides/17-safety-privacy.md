@@ -78,7 +78,7 @@ Fenix 本身**只与 LLM 网关通信**，外加自动更新的 GitHub Release �
 
 | 方面 | 假设 |
 |------|------|
-| 单机、单运行用户 | fenixd 以普通用户身份运行，可以是 systemd user service 或前台进程。需要的文件系统权限是读写各项目目录、`~/.fenix/`、框架目录与 worktree 基目录 `worktree.base_dir`，不要求 root，也不做提权操作 |
+| 单机、单运行用户 | Fenix Harness 以普通用户身份运行，可以是 systemd user service 或前台进程。需要的文件系统权限是读写各项目目录、`~/.fenix/`、框架目录与 worktree 基目录 `worktree.base_dir`，不要求 root，也不做提权操作 |
 | git 凭证沿用宿主 | merge-back 与推送使用运行用户既有的 git 凭证链，即 credential helper 或 SSH key，框架不另存 git 凭证 |
 | Dashboard 无登录态 | 帮助中心与全部 Dashboard API 均无认证，安全性由「仅绑定 127.0.0.1」保证，**不要把 8787 端口直接暴露到不可信网络**；需要远程访问时用 SSH 隧道等你自己信任的通道 |
 | API 路径防护 | 文档/图片等文件读取端点有字符面白名单 + `resolve()` 归属校验双防线，拒绝目录穿越。这属于实现细节，对使用者来说，框架的文件读取面被约束在 `docs/help/` 等声明目录内 |

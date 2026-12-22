@@ -89,7 +89,7 @@
         {
           "type": "text_contains",
           "layer": 3,
-          "text": "fenixd",
+          "text": "fenix-harness",
           "pass": true
         },
         {
@@ -169,16 +169,16 @@
         {
           "type": "no_click_interception",
           "layer": 2,
-          "selector": ".dark-Card:has-text('fenixd') button:has-text('删除')",
+          "selector": ".dark-Card:has-text('fenix-harness') button:has-text('删除')",
           "label": "",
           "pass": false,
-          "error": "Locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for locator(\".dark-Card:has-text('fenixd') button:has-text('删除')\").first\n    - locator resolved to <button type=\"button\" class=\"dark-Button dark-Button--danger dark-Button--size-sm\">…</button>\n  - attempting click action (trial run)\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 100ms\n    6 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 500ms\n",
+          "error": "Locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for locator(\".dark-Card:has-text('fenix-harness') button:has-text('删除')\").first\n    - locator resolved to <button type=\"button\" class=\"dark-Button dark-Button--danger dark-Button--size-sm\">…</button>\n  - attempting click action (trial run)\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 100ms\n    6 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 500ms\n",
           "intercept_detail": null
         },
         {
           "type": "element_visible",
           "layer": 1,
-          "selector": ".dark-Card:has-text('fenixd')",
+          "selector": ".dark-Card:has-text('fenix-harness')",
           "label": "项目卡片仍存在（未被删除）",
           "pass": true
         },
@@ -202,10 +202,10 @@
         {
           "type": "no_click_interception",
           "layer": 2,
-          "selector": ".dark-Card:has-text('fenixd') button:has-text('删除')",
+          "selector": ".dark-Card:has-text('fenix-harness') button:has-text('删除')",
           "label": "",
           "pass": false,
-          "error": "Locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for locator(\".dark-Card:has-text('fenixd') button:has-text('删除')\").first\n    - locator resolved to <button type=\"button\" class=\"dark-Button dark-Button--danger dark-Button--size-sm\">…</button>\n  - attempting click action (trial run)\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 100ms\n    6 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 500ms\n",
+          "error": "Locator.click: Timeout 3000ms exceeded.\nCall log:\n  - waiting for locator(\".dark-Card:has-text('fenix-harness') button:has-text('删除')\").first\n    - locator resolved to <button type=\"button\" class=\"dark-Button dark-Button--danger dark-Button--size-sm\">…</button>\n  - attempting click action (trial run)\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 100ms\n    6 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div role=\"dialog\" class=\"amis-dialog-widget cxd-Modal cxd-Modal--1th\">…</div> intercepts pointer events\n    - retrying click action (trial run)\n      - waiting 500ms\n",
           "intercept_detail": null
         },
         {
@@ -219,7 +219,7 @@
         {
           "type": "element_not_exist",
           "layer": 1,
-          "selector": ".dark-Card:has-text('fenixd')",
+          "selector": ".dark-Card:has-text('fenix-harness')",
           "actual_count": 1,
           "pass": false
         },

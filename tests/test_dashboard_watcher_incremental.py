@@ -14,7 +14,7 @@ from core.dashboard import data as dash_data
 from core.dashboard.watcher import FileWatcher
 
 
-# ── 辅助：构造一个可用的 Fenixd 项目目录 ──────────────────────────────
+# ── 辅助：构造一个可用的 Fenix Harness 项目目录 ──────────────────────────────
 
 def make_project(tmp_path: Path, name: str = "proj-a") -> Path:
     proot = tmp_path / name
@@ -86,7 +86,7 @@ class TestIncrementalWatcher:
         proot, hub, w = self._mk(tmp_path)
         w.scan_once()
         hub.events.clear()
-        log = proot / ".fenix" / "logs" / "fenixd-2026.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness-2026.log"
         if not log.exists():
             log.write_text("", encoding="utf-8")
         with log.open("a", encoding="utf-8") as f:
@@ -111,7 +111,7 @@ class TestIncrementalWatcher:
         w._last_summaries["proj-a"] = {
             s["name"]: s for s in w.summary_index.get(proot)
         }
-        log = proot / ".fenix" / "logs" / "fenixd-2026.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness-2026.log"
         if not log.exists():
             log.write_text("", encoding="utf-8")
         with log.open("a", encoding="utf-8") as f:

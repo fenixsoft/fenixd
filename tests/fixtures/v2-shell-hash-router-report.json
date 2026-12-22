@@ -69,7 +69,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-default-overview_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-default-overview_assert_fail.png"
       ]
     },
     {
@@ -125,7 +125,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-param-spec-detail_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-param-spec-detail_assert_fail.png"
       ]
     },
     {
@@ -173,7 +173,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-param-project_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-param-project_assert_fail.png"
       ]
     },
     {
@@ -221,7 +221,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-config-query-tab_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-config-query-tab_assert_fail.png"
       ]
     },
     {
@@ -269,7 +269,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-config-project_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-config-project_assert_fail.png"
       ]
     },
     {
@@ -317,7 +317,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-activities-optional-project_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-activities-optional-project_assert_fail.png"
       ]
     },
     {
@@ -365,7 +365,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-activities-no-project_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/hash-route-activities-no-project_assert_fail.png"
       ]
     },
     {
@@ -421,7 +421,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/json-merge-missing-page-tolerant_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/json-merge-missing-page-tolerant_assert_fail.png"
       ]
     },
     {
@@ -495,7 +495,7 @@
         }
       ],
       "screenshots": [
-        "/root/fenixd/.fenix/verify-progress/v2-shell-hash-router/screenshots/legacy-dashboard-unaffected_assert_fail.png"
+        "/root/fenix-harness/.fenix/verify-progress/v2-shell-hash-router/screenshots/legacy-dashboard-unaffected_assert_fail.png"
       ]
     },
     {

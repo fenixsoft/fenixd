@@ -197,8 +197,8 @@ test('laneLabel：花名册 lane 中文标签；未登记 lane 原样透出（�
 
 test('activityLineState：working+attributables → specs（列表透传供点击开运行记录）', () => {
   const items = [
-    { project: 'fenixd', spec: 'fix-a', run_id: 'impl-fix-a-1' },
-    { project: 'fenixd', spec: 'fix-b', run_id: 'impl-fix-b-2' },
+    { project: 'fenix-harness', spec: 'fix-a', run_id: 'impl-fix-a-1' },
+    { project: 'fenix-harness', spec: 'fix-b', run_id: 'impl-fix-b-2' },
   ];
   assert.deepEqual(activityLineState({ status: 'working', attributables: items }), {
     kind: 'specs',
@@ -228,11 +228,11 @@ test('activityLineState：空 run_id 归属条目保留（在飞验证归属出 
   assert.deepEqual(
     activityLineState({
       status: 'working',
-      attributables: [{ project: 'fenixd', spec: 'add-verify-stats', run_id: '' }],
+      attributables: [{ project: 'fenix-harness', spec: 'add-verify-stats', run_id: '' }],
     }),
     {
       kind: 'specs',
-      items: [{ project: 'fenixd', spec: 'add-verify-stats', run_id: '' }],
+      items: [{ project: 'fenix-harness', spec: 'add-verify-stats', run_id: '' }],
     },
   );
   // 空 run_id 与带 run_id 条目混排：都保留（run 侧 + 在飞验证并行）
@@ -254,11 +254,11 @@ test('activityLineState：旧后端兜底（attributables 缺键回退 attributa
   assert.deepEqual(
     activityLineState({
       status: 'working',
-      attributable: { project: 'fenixd', spec: 'fenix-prototype' },
+      attributable: { project: 'fenix-harness', spec: 'fenix-prototype' },
     }),
     {
       kind: 'specs',
-      items: [{ project: 'fenixd', spec: 'fenix-prototype', run_id: '' }],
+      items: [{ project: 'fenix-harness', spec: 'fenix-prototype', run_id: '' }],
     },
   );
   // 两字段都在时 attributables 优先（新后端正常路径不受兜底影响）

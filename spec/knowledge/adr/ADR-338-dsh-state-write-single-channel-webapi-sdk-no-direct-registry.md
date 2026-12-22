@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-fenixd daemon 需要在 dsh harness run 终态把会话标记归档（workspace registry 的 `archivedSessionIds`），未来同类需求（rename / pin / 分组等会话状态操作）可预期复现。候选路径三条：
+Fenix Harness daemon 需要在 dsh harness run 终态把会话标记归档（workspace registry 的 `archivedSessionIds`），未来同类需求（rename / pin / 分组等会话状态操作）可预期复现。候选路径三条：
 
 1. headless 进程直写 `<dsh_home>/storages/workspace.json`——dsh-storage-json 明示无跨进程写锁（last-completion wins），直写与 web 进程内存缓存互相覆盖（丢更新、UI 不实时刷新）；
 2. Python 侧手搓 `/api/remote.mux` 帧协议——Typert RPC InvocationDescriptor 编解码，自实现高风险；

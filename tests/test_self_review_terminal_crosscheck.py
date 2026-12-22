@@ -58,7 +58,7 @@ def _make_run(proot, run_id, lines):
     return p
 
 
-def _make_metric_log(root, terminals: dict, name: str = "fenixd.log"):
+def _make_metric_log(root, terminals: dict, name: str = "fenix-harness.log"):
     """写 daemon 侧指标日志（run_metrics 结构化行）：terminals = {base_run_id: terminal}。
 
     形态对齐 runner._log_run_metrics 真实日志行（context 含 metric_type/
@@ -240,13 +240,13 @@ class TestTerminalCrossGuard:
         assert samples == []
 
     def test_rotated_log_fallback(self, tmp_path):
-        """跨轮转旧 run：主日志无记录时回退 .fenixd.log.1，守卫仍生效。"""
+        """跨轮转旧 run：主日志无记录时回退 .fenix-harness.log.1，守卫仍生效。"""
         root = tmp_path / "proj"
         root.mkdir()
         run_id = "impl-rot-phantom-1790244003-a1"
         _signal_failed_run(root, run_id)
         _make_metric_log(
-            root, {"impl-rot-phantom-1790244003": "success"}, name="fenixd.log.1"
+            root, {"impl-rot-phantom-1790244003": "success"}, name="fenix-harness.log.1"
         )
         store = _FakeStore()
         samples = collect_failed_run_samples(root, datetime(2000, 1, 1, 0, 0).astimezone(), store=store)
@@ -496,7 +496,7 @@ class TestSalvageMetricsBackfill:
 
     @staticmethod
     def _write_context_metrics_log(root, run_id: str, turns: int,
-                                   name: str = "fenixd.log"):
+                                   name: str = "fenix-harness.log"):
         """形态对齐 runner._run_agent 收尾的 context metrics 行（daemon 日志）。"""
         log = root / ".fenix" / "logs" / name
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -562,12 +562,12 @@ class TestSalvageMetricsBackfill:
         assert any("total_cost_usd" in d for d in logger.debugs)
 
     def test_backfill_turns_rotated_log_fallback(self, tmp_path):
-        """主日志查无 → .fenixd.log.1 轮转回退命中（约定同 load_run_metric）；
+        """主日志查无 → .fenix-harness.log.1 轮转回退命中（约定同 load_run_metric）；
         档案 result 事件 total_cost_usd=null → cost 保持 None。"""
         root = tmp_path / "proj"
         root.mkdir()
         run_id = "evo-rot-1792692796"
-        self._write_context_metrics_log(root, run_id, 197, name="fenixd.log.1")
+        self._write_context_metrics_log(root, run_id, 197, name="fenix-harness.log.1")
         self._write_transcript_with_result_event(root, run_id, None)
         runner = types.SimpleNamespace(project_root=root, logger=_BackfillLogger())
 
@@ -599,7 +599,7 @@ class TestLoadRunMetricAccessor:
         root = tmp_path / "proj"
         root.mkdir()
         _make_metric_log(root, {"impl-pri-1790244030": "success"})
-        _make_metric_log(root, {"impl-rot-1790244031": "error"}, name="fenixd.log.1")
+        _make_metric_log(root, {"impl-rot-1790244031": "error"}, name="fenix-harness.log.1")
 
         assert load_run_metric(root, "impl-pri-1790244030")["terminal"] == "success"
         # 主日志未命中 → 轮转回退命中
@@ -691,7 +691,7 @@ class TestStaleReconciliation:
         os.utime(p, (mtime, mtime))
 
     def test_stale_mtime_without_terminal_counts_stale(self, tmp_path):
-        """mtime 陈旧 + 指标索引查无（fenixd.log 无该 run 终态，_run_terminal_success
+        """mtime 陈旧 + 指标索引查无（fenix-harness.log 无该 run 终态，_run_terminal_success
         返回 None=未返回 True）→ stale（无终态残留），不维持 running。"""
         root = tmp_path / "proj"
         root.mkdir()

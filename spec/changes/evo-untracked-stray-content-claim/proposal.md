@@ -2,7 +2,7 @@
 
 ## Why
 
-人类在主树进行中的内容创作会被 untracked 散件盘点判为无主散件进入信号循环：fenixd-website 的 articles/ 目录 11-28 起连续 3 日发信号（11-30 单日 3 条 info），11-29 升级唤起处置 run admin-fenixd-website-1795935887（$1.1137/337.5 秒）归档后次日同路径再现且内容增长——归档出路对持续创作被实证无效。首现提示自动起草的 gitignore 草案把内容目录误标「运行时产物目录」建议预防性 ignore（多条 evidence 在案），照抄会把正被创作的内容资产脱库；同草案对 site 构建产物更取「site/ 整目录」过粗粒度，照抄会把站点源码一并 ignore。既有裁决三选（archive/ignore/delete）对内容型散件全部错配。会话归因探测（evo-stray-untracked-session-attribution，2026-10-10 落地）对已离场的人类创作会话结构性命不中，指纹随内容演进每改一次即重置宽限，info 级信号循环无出口。
+人类在主树进行中的内容创作会被 untracked 散件盘点判为无主散件进入信号循环：fenix-website 的 articles/ 目录 11-28 起连续 3 日发信号（11-30 单日 3 条 info），11-29 升级唤起处置 run admin-fenixd-website-1795935887（$1.1137/337.5 秒）归档后次日同路径再现且内容增长——归档出路对持续创作被实证无效。首现提示自动起草的 gitignore 草案把内容目录误标「运行时产物目录」建议预防性 ignore（多条 evidence 在案），照抄会把正被创作的内容资产脱库；同草案对 site 构建产物更取「site/ 整目录」过粗粒度，照抄会把站点源码一并 ignore。既有裁决三选（archive/ignore/delete）对内容型散件全部错配。会话归因探测（evo-stray-untracked-session-attribution，2026-10-10 落地）对已离场的人类创作会话结构性命不中，指纹随内容演进每改一次即重置宽限，info 级信号循环无出口。
 
 ## What Changes
 

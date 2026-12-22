@@ -31,7 +31,7 @@ stray 目录，如仅含 prototype 的 redesign-command-center-ledger/，不属�
 
 默认项目根（add-spec-metadata-defaults-and-lint 3.1）：``--root`` 显式指定 >
 当前目录（其下存在 ``spec/changes/`` 时）> 脚本所在仓库；回退脚本所在仓库时
-在 stderr 打印解析到的根，避免「在别的项目下运行却作用于 fenixd」的静默错误。
+在 stderr 打印解析到的根，避免「在别的项目下运行却作用于 Fenix Harness」的静默错误。
 
 `set` 的安全纪律：
 - `<name>` 无对应 `.spec.yaml` → 退出非 0，不创建、不触碰任何文件；
@@ -70,7 +70,7 @@ def resolve_default_root(cwd: Path | None = None) -> Path:
     顺序：``--root`` 显式指定（在 main 里短路，不走本函数）> 当前工作目录
     （其下存在 ``spec/changes/`` 即视为项目根）> 脚本所在仓库。回退脚本所在
     仓库时在 stderr 打印解析到的根——避免再次出现「在别的项目下运行却作用
-    于 fenixd」的静默错误（proposal Why 段）。
+    于 Fenix Harness」的静默错误（proposal Why 段）。
     """
     workdir = Path(cwd) if cwd is not None else Path.cwd()
     if (workdir / "spec" / "changes").is_dir():
@@ -349,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         try:
-            # Registry() 无参构造取用户级注册表（~/.config/fenixd/dashboard.yaml），
+            # Registry() 无参构造取用户级注册表（~/.config/fenix-harness/dashboard.yaml），
             # 与 cwd 无关（core/evolution.py、core/self_update_apply.py 同款先例）。
             projects = Registry().list_projects()
         except Exception as e:  # noqa: BLE001 — 注册表读失败统一非 0 退出并留痕

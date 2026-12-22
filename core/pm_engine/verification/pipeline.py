@@ -1137,7 +1137,7 @@ class VerificationPipeline:
     def _reload_verify_engine_modules(self) -> None:
         """重新加载验证引擎模块，确保使用最新代码（D4：局部 import 留在函数体内）。
 
-        fenixd 作为常驻进程运行，Python 会缓存已导入的模块，实现者更新代码后
+        Fenix Harness 作为常驻进程运行，Python 会缓存已导入的模块，实现者更新代码后
         缓存不会自动失效，必须显式重新加载。注意：子模块必须先于父包重新加载
         （依赖顺序）。
 

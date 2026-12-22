@@ -1,6 +1,6 @@
 ## Why
 
-fenixd 已经支持中英文：`general.locale`（缺省 `zh`）驱动 CLI 与后端展示消息，Dashboard 跟随宿主界面语言。但 agent 的**产物语言**仍被提示词硬编码为中文，共 10 处（审查台账 `title`/`description`/`suggestion`、场景与 Bug 的 `description`、知识页 H1、quality-gate `reason`、fenix-new 的标题生成纪律）。英文用户写英文 SPEC，拿到的审查台账、场景集、知识页却全是中文。
+Fenix Harness 已经支持中英文：`general.locale`（缺省 `zh`）驱动 CLI 与后端展示消息，Dashboard 跟随宿主界面语言。但 agent 的**产物语言**仍被提示词硬编码为中文，共 10 处（审查台账 `title`/`description`/`suggestion`、场景与 Bug 的 `description`、知识页 H1、quality-gate `reason`、fenix-new 的标题生成纪律）。英文用户写英文 SPEC，拿到的审查台账、场景集、知识页却全是中文。
 
 SPEC 标题同样只有中文字段：`.spec.yaml` 的 `title` 是中文展示名，英文界面下列表页与详情页仍显示中文标题。
 

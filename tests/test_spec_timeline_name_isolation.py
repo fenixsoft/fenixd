@@ -60,7 +60,7 @@ class TestSpecTimelineNameIsolation(unittest.TestCase):
             _line("2026-09-08T12:04:00.010000Z", "Updated SPEC 'add-foo-ui'",
                   updates={"status": "pushed"}),
         ]
-        (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n",
+        (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n",
                                              encoding="utf-8")
 
     def tearDown(self):
@@ -111,7 +111,7 @@ class TestFromInferenceFidelity(unittest.TestCase):
                   updates={"status": "ready",
                            "error": "Recovered from interrupted state: implementing"}),
         ]
-        (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n",
+        (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n",
                                              encoding="utf-8")
 
     def tearDown(self):
@@ -143,7 +143,7 @@ class TestBackwardFieldAndReasonSemantics(unittest.TestCase):
 
     def _write(self, lines):
         logs_dir = Path(self.tmpdir) / ".fenix" / "logs"
-        (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n",
+        (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n",
                                              encoding="utf-8")
 
     def test_recovery_direct_write_backward_true(self):
@@ -244,7 +244,7 @@ class TestReviewGateDirection(unittest.TestCase):
 
     def _write(self, lines):
         logs_dir = Path(self.tmpdir) / ".fenix" / "logs"
-        (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n",
+        (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n",
                                              encoding="utf-8")
 
     def test_reviewing_to_ready_is_forward(self):

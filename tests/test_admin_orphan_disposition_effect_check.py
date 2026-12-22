@@ -107,8 +107,8 @@ def _backdate_group(store, run_id, minutes=130):
 
 
 def _write_log_transition(proot, spec, ts_iso, channel="manual",
-                          note="重派评审（人工裁决）", filename="fenixd.log"):
-    """写入一条 state_machine 解冻族 Transition 留痕（fenixd.log JSON 行）。"""
+                          note="重派评审（人工裁决）", filename="fenix-harness.log"):
+    """写入一条 state_machine 解冻族 Transition 留痕（fenix-harness.log JSON 行）。"""
     log_dir = proot / ".fenix" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     entry = {
@@ -407,7 +407,7 @@ class TestEffectEvidenceFamilyExpansion:
     旁证；任一命中收口，全空维持 fail-closed 升级，假阳性不误判。"""
 
     def test_transition_in_rotated_backup_backfills(self, tmp_path):
-        """解冻留痕已轮转出当前日志、落在 fenixd.log.1 → 家族①命中收口。
+        """解冻留痕已轮转出当前日志、落在 fenix-harness.log.1 → 家族①命中收口。
         组记录 actions_taken 携带目标 spec 名锚点（item 4e424d73e4f6 解冻
         族锚定口径），留痕 spec 名与之相交才算证据。"""
         proot, mon, store = make_monitor(tmp_path, {})
@@ -416,7 +416,7 @@ class TestEffectEvidenceFamilyExpansion:
                           signal_type="daemon_errors",
                           actions_taken="已解冻 spec evo-rot-spec 恢复现场")
         _write_log_transition(proot, "evo-rot-spec", iso_ago(60),
-                              filename="fenixd.log.1")
+                              filename="fenix-harness.log.1")
         mon._recover_orphaned_dispositions()
         bfs = _backfills(store)
         assert len(bfs) == 1
@@ -439,15 +439,15 @@ class TestEffectEvidenceFamilyExpansion:
         assert _signal_by_id(store, sig["id"])["handled"] is False
 
     def test_rotated_file_mtime_before_window_pruned(self, tmp_path):
-        """fenixd.log.1 的 mtime 早于窗口起点 → 整文件剪枝（即便场内有窗内
+        """fenix-harness.log.1 的 mtime 早于窗口起点 → 整文件剪枝（即便场内有窗内
         时间戳行也不消费），维持 fail-closed 升级。"""
         proot, mon, store = make_monitor(tmp_path, {})
         sig = _append_signal(store, signal_type="daemon_errors", spec=None)
         _make_final_group(store, run_id="admin-global-18", spec="global",
                           signal_type="daemon_errors")
-        rotated = proot / ".fenix" / "logs" / "fenixd.log.1"
+        rotated = proot / ".fenix" / "logs" / "fenix-harness.log.1"
         _write_log_transition(proot, "evo-prune-spec", iso_ago(60),
-                              filename="fenixd.log.1")
+                              filename="fenix-harness.log.1")
         old = (datetime.now(timezone.utc) - timedelta(hours=4)).timestamp()
         os.utime(rotated, (old, old))  # 窗口下界 = 130min 前 − 5min 松弛
         mon._recover_orphaned_dispositions()

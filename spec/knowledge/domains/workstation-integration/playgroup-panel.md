@@ -3,7 +3,7 @@
 <!-- knowledge: capability=playgroup-panel rev=4
      sources=spec/changes/add-playgroup-integration,spec/changes/add-integration-verify,spec/changes/add-iv-workstation-flavors -->
 
-fenixd 侧 playgroup 集成的数据面与接口契约（独立仓 fenixd-playgroup，设计真相源
+Fenix Harness 侧 playgroup 集成的数据面与接口契约（独立仓 fenixd-playgroup，设计真相源
 `docs/plans/2026-12-02-fenixd-playgroup.md` §9）：把工位健康、桌面实况与操作留痕
 以只读 API 形态提供给消费方——现行消费方是集成验证车道与时间轴轮次弹窗（见
 `integration-verify` / `integration-verify-timeline`）。原 overview 常驻面板 UI
@@ -21,7 +21,7 @@ integration-verify-timeline 承接）；未安装时接口隐身，对 fenix 核
 - API 只读三端点（面板移除后保留，供集成验证车道与轮次弹窗消费）：`GET /api/playgroup/summary`（探测汇总 + 端点公开字段白名单）、`GET /api/playgroup/logs/<endpoint>`（日志尾读）、`GET /api/playgroup/viewer/<endpoint>/<path>`（viewer 反代）。沿既有 routes 鉴权与错误惯例；端点名走 charset 白名单初筛（拒绝路径分隔符/空白/`..`），logs 端点另有 resolve 归属校验兜底。
 - summary 端点形态字段（add-iv-workstation-flavors）：公开白名单新增 `flavor`（端点形态 id，registry 缺字段输出 `windows`）、`viewer_kind`（`vnc` | `terminal` | null——`windows` / `android` 且有 viewer 为 `vnc`，`windows-ssh` / `linux-ssh` 且有 viewer 为 `terminal`，无 viewer 为 null）与 `terminal_available`（端点登记了 `terminal` 字段即为 true；终端页地址仍由 `viewer` 承载）。describe 的 `capabilities` 布尔键（`windows_ssh` / `linux_ssh` / `android` / `terminal`）原样透出、缺失键不补造。SSH / adb 地址与凭据引用仍 MUST NOT 下发。
 - 解耦边界：fenix 核心车道（daemon、派发、验证、实现）对 playgroup 零感知——core/ 树内允许引用 playgroup 集成模块的文件白名单为四件（数据模块本体、路由模块、server.py 注册级接触、`core/integration_verify.py` 集成验证车道消费单点）；`-m playgroup` CLI 子进程字面量在白名单外禁出现（防绕过 import 走 subprocess 消费）。playgroup 缺席的机器上 fenix 核心测试套件全绿（裁定详见 `adr/ADR-390`）。
-- fenixd 不修改 fenixd-playgroup 仓任何文件；工位容器生命周期管理能力留在对方仓 CLI（集成验证车道经 `create/destroy` 调用消费，见 `integration-verify`），dashboard 探测面不做 daemon 级轮询、告警或自动重试。
+- Fenix Harness 不修改 fenixd-playgroup 仓任何文件；工位容器生命周期管理能力留在对方仓 CLI（集成验证车道经 `create/destroy` 调用消费，见 `integration-verify`），dashboard 探测面不做 daemon 级轮询、告警或自动重试。
 - registry 属主与 dashboard 进程不一致导致不可读时，按「未安装」语义降级呈现（部署要求 registry 属主与 dashboard 进程一致）。
 
 ## 代码锚点

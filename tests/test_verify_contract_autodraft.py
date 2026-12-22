@@ -305,14 +305,14 @@ class TestVerifyContractRedraftSignal(unittest.TestCase):
             "spec": None,  # UI 手动触发：spec 留空，项目名从 evidence 提取
             "severity": "major",
             "description": "AI 起草验证契约请求（UI 手动触发）",
-            "evidence": "项目名=fenixd; 覆盖确认=是",
+            "evidence": "项目名=fenix-harness; 覆盖确认=是",
             "source": "ui-manual",
             "overwrite": True,
         })
         runner = _FakeRunner()
         mon = AdminMonitor(
             {"admin": {"enabled": True}},
-            _FakeSM({"fenixd": {"status": "testing"}}),
+            _FakeSM({"fenix-harness": {"status": "testing"}}),
             self.tmp,
             _FakeLogger(),
             store=store,
@@ -323,7 +323,7 @@ class TestVerifyContractRedraftSignal(unittest.TestCase):
         self.assertEqual(len(runner.calls), 1, "redraft 信号应唤起 Administrator 一次")
         call = runner.calls[0]
         self.assertEqual(call["signal_type"], "verify_contract_redraft")
-        self.assertEqual(call["spec"], "fenixd", "项目名应从 evidence 提取")
+        self.assertEqual(call["spec"], "fenix-harness", "项目名应从 evidence 提取")
         self.assertIn("复核现有契约有效性", call["recommended_action"])
         self.assertGreaterEqual(len(signals), 1)
         # 摄取后源记录已 escalated（同记录不反复唤起）
@@ -345,7 +345,7 @@ class TestVerifyContractRedraftSignal(unittest.TestCase):
             "spec": None,
             "severity": "major",
             "description": "AI 起草验证契约请求（UI 手动触发）",
-            "evidence": "项目名=fenixd; 覆盖确认=是",
+            "evidence": "项目名=fenix-harness; 覆盖确认=是",
             "source": "ui-manual",
             "overwrite": True,
         })
@@ -353,7 +353,7 @@ class TestVerifyContractRedraftSignal(unittest.TestCase):
         runner = _FakeRunner()
         mon = AdminMonitor(
             {"admin": {"enabled": True}},
-            _FakeSM({"fenixd": {"status": "testing"}}),
+            _FakeSM({"fenix-harness": {"status": "testing"}}),
             self.tmp,
             _FakeLogger(),
             store=store,
@@ -603,13 +603,13 @@ class TestVerifyRegressionMissingSignal(unittest.TestCase):
             "spec": None,  # UI 手动触发：spec 留空，项目名从 evidence 提取
             "severity": "major",
             "description": "AI 补写 regression 段请求（UI 手动触发）",
-            "evidence": "项目名=fenixd",
+            "evidence": "项目名=fenix-harness",
             "source": "ui-manual",
         })
         runner = _FakeRunner()
         mon = AdminMonitor(
             {"admin": {"enabled": True}},
-            _FakeSM({"fenixd": {"status": "testing"}}),
+            _FakeSM({"fenix-harness": {"status": "testing"}}),
             self.tmp,
             _FakeLogger(),
             store=store,
@@ -620,7 +620,7 @@ class TestVerifyRegressionMissingSignal(unittest.TestCase):
         self.assertEqual(len(runner.calls), 1, "regression_missing 信号应唤起 Administrator 一次")
         call = runner.calls[0]
         self.assertEqual(call["signal_type"], "verify_regression_missing")
-        self.assertEqual(call["spec"], "fenixd", "项目名应从 evidence 提取")
+        self.assertEqual(call["spec"], "fenix-harness", "项目名应从 evidence 提取")
         self.assertIn("仅补 regression 段", call["recommended_action"])
         self.assertGreaterEqual(len(signals), 1)
         # 摄取后源记录已 escalated（同记录不反复唤起）

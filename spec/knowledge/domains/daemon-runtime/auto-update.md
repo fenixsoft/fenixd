@@ -4,12 +4,12 @@
      sources=spec/archive/2026-12-16-add-auto-update,spec/knowledge/_inbox/done/2026-11-28-update-mirror-source-select.md,spec/changes/add-update-proxy,spec/changes/add-auto-register-new-plugins -->
 <!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
-fenixd 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载走大陆镜像/官方直连双通道（缺省源按代理态推导）并可配 HTTP 代理出口（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
+Fenix Harness 框架与 dsh-plugins 的自更新闭环：daemon 周期发现新版本、运维页呈现更新状态、用户确认后一键换装（框架三段式换装 + 插件重注册）、失败回滚、源码形态优雅降级。制品下载走大陆镜像/官方直连双通道（缺省源按代理态推导）并可配 HTTP 代理出口（见 update-download-channel），分离编排进程在触发方死亡与平台差异下韧性存活（见 update-apply-resilience），机械编排自身无法收口的失败面由救援 agent 体系外兜底（见 update-rescue-agent）。发布侧零新增基础设施，只消费既有 GitHub Release/Tag 制品。
 
 ## 规则
 
 - **版本单源与形态判定**：框架本地版本唯一来源是制品根 `VERSION` 文件（打包时写入 Release tag 名，如 `v0.1.7`）；文件缺失或不可读即判定 source 形态（源码安装）。dsh-plugins 本地版本以制品根 `VERSION` 为优先，缺省时从 dsh profile 依赖中 link: 指向的插件目录名解析（`dsh-plugins-<tag>` 形态）。版本比较按语义化版本数值逐段比较（`v0.1.10 > v0.1.7`），禁止字符串字典序。
-- **远端查询**：以 GitHub `releases/latest` API 获取远端最新稳定版 tag（该接口天然排除 draft 与 prerelease，即 stable-only 渠道语义）。fenixd 公开仓匿名直查；dsh-plugins 按「匿名先行，HTTP 401/404 回退本机凭证」双腿处理（凭证先取 gh CLI 登录态、再 git credential helper；只读使用、不落盘 token、不新增配置项）。查询携带超时与单次尝试上限。
+- **远端查询**：以 GitHub `releases/latest` API 获取远端最新稳定版 tag（该接口天然排除 draft 与 prerelease，即 stable-only 渠道语义）。Fenix Harness 公开仓匿名直查；dsh-plugins 按「匿名先行，HTTP 401/404 回退本机凭证」双腿处理（凭证先取 gh CLI 登录态、再 git credential helper；只读使用、不落盘 token、不新增配置项）。查询携带超时与单次尝试上限。
 - **检查纯只读、失败静默**：检查只做本地 VERSION 读 + 远端 API 查询，在 daemon 进程内安全执行；source 形态框架段免远端查询。网络失败/限流静默留存原因（status.json 的 `last_error`），按指数退避重试（1h/2h/4h… 封顶 interval_hours），不产生告警、不重试轰炸。check 阶段附带镜像健康探测：结果恒写 status 的 `mirror_warning` 键（探测通过写 None 清旧告警）；探测失败是「告警」不是「检查失败」——不改变 update_available、不计 failure_count（探测细则见 update-download-channel）。
 - **周期调度挂 daemon 主循环 tick**：daemon 每 tick 调用检查入口，按 `update.interval_hours`（默认 24）与 status.json 上次检查时刻判到期，启动延迟首检避免启动风暴；检查异常自吞记日志，不中断 daemon 主循环。`update.enabled: false` 只停周期检查，dashboard 手动「立即检查」仍可用。
 - **框架级共享状态**：检查结果持久化到 `~/.fenix/update/status.json`（原子写），同一机器多项目 daemon 读到同一份；并发检查以 `check.lock` 互斥（O_EXCL + 陈锁清扫），第二个到达者不重复发起、直接读现态；应用互斥用 `apply.lock`（陈锁兜底 2 小时），并发触发的第二触发者得到 409。

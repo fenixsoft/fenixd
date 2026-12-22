@@ -64,7 +64,7 @@ This chapter organizes common Fenix problems as "symptom → cause → fix", cov
 
 **Cause**: the daemon is hosted by the supervisor (`fenixd_supervisor.py`), so an abnormal exit is pulled back up automatically; after the restart, `implementing`/`testing` roll back to ready.
 
-**Fix**: check the tail of the daemon log `.fenix/logs/fenixd.log` to confirm the crash cause; if needed, rebuild the environment with `/fenix-setup`, or manage several projects in one place with `/fenix-dashboard`. Restart recovery is designed behavior ([03 Lifecycle](../getting-started/03-lifecycle.md#daemon-restart-recovery)), not data loss.
+**Fix**: check the tail of the daemon log `.fenix/logs/fenix-harness.log` to confirm the crash cause; if needed, rebuild the environment with `/fenix-setup`, or manage several projects in one place with `/fenix-dashboard`. Restart recovery is designed behavior ([03 Lifecycle](../getting-started/03-lifecycle.md#daemon-restart-recovery)), not data loss.
 
 ## 8. restart_request never takes effect (project shows as unmanaged)
 

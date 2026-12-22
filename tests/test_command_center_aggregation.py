@@ -638,7 +638,7 @@ class TestOrgSpecsList:
 
     def test_window_filter_and_created_desc(self, tmp_path):
         """窗过滤与 created 降序：窗外 SPEC、已归档 SPEC 不入名单。"""
-        proot = make_proj(tmp_path, "fenixd")
+        proot = make_proj(tmp_path, "fenix-harness")
         write_state(proot, {
             "s-3": ("implementing", _iso(NOW - 3 * 86400)),
             "s-1": ("drafted", _iso(NOW - 86400)),
@@ -651,14 +651,14 @@ class TestOrgSpecsList:
         summary = data["summary"]
         assert summary["spec_count"] == 3
         assert summary["specs"] == [
-            {"project": "fenixd", "spec": "s-1"},  # created 新→旧
-            {"project": "fenixd", "spec": "s-2"},
-            {"project": "fenixd", "spec": "s-3"},
+            {"project": "fenix-harness", "spec": "s-1"},  # created 新→旧
+            {"project": "fenix-harness", "spec": "s-2"},
+            {"project": "fenix-harness", "spec": "s-3"},
         ]
 
     def test_created_missing_bottom_in_all_window(self, tmp_path):
         """created 缺失/脏值：仅全量窗计入（与 spec_count 同规则）且垫底。"""
-        proot = make_proj(tmp_path, "fenixd")
+        proot = make_proj(tmp_path, "fenix-harness")
         write_state(proot, {
             "s-a": ("implementing", _iso(NOW - 3 * 86400)),
             "s-b": ("drafted", _iso(NOW - 86400)),

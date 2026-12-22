@@ -20,7 +20,7 @@ from .regex_safety import (
     regex_lib,
 )
 
-# 旁路 getLogger 守卫（test_logger_no_bypass）：core/ 内 MUST 用 fenixd.
+# 旁路 getLogger 守卫（test_logger_no_bypass）：core/ 内 MUST 用 Fenix Harness.
 # 可传播层级字面量（同 verify_engine 既有 judge_files/scenario_static_check
 # 口径），getLogger(__name__) 会落 core.* 死层级、告警写丢
 logger = logging.getLogger("fenixd.verify_engine.scenarios")

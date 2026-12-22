@@ -76,8 +76,8 @@ def cmd_promote(args):
     from core.config import ConfigLoader
 
     proot = _resolve_project_root(args.project, getattr(args, "cli_locale", "zh"))
-    # 复用按项目根缓存的 state logger：本就指向 .fenix/logs/fenixd.log 且与
-    # STATE 写入同源；另构造 Logger 会摘除其 handler 并把留痕散落 <proot>/fenixd.log
+    # 复用按项目根缓存的 state logger：本就指向 .fenix/logs/fenix-harness.log 且与
+    # STATE 写入同源；另构造 Logger 会摘除其 handler 并把留痕散落 <proot>/fenix-harness.log
     logger = project_state_logger(proot)
     sm = StateMachine(proot / ".fenix" / "STATE.md", logger)
 

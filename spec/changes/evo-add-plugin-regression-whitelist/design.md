@@ -2,7 +2,7 @@
 
 ## 跨仓交付形态（对齐 2026-11-17-add-dsh-web-password-login 先例）
 
-实现面在兄弟仓 `/root/dsh-plugins/.fenix/verify.yaml`——宿主主树直改的 gitignored 运行时文件。注意本仓（fenixd）同名路径 `.fenix/verify.yaml` 是 fenixd 自己的 pytest 契约（无任何 `pnpm --dir` 插件装配、regression 走 pytest），**不是**本 SPEC 对象；实现者 MUST NOT 改本仓该文件——那会把指向不存在包目录的 `pnpm --dir fenix-dsh-session-grouper` 条目注入 fenixd prepare（包目录在本仓不存在，验证 prepare 必败），且 fenixd 本仓 prepare∩¬regression 会反生同款 WARNING。宿主绝对路径不可进交付声明段（等同未声明，先例 tasks.md 注记口径），本仓以基线快照+补丁镜像（`spec/changes/evo-add-plugin-regression-whitelist/verify-patch/`）为落地交付物。
+实现面在兄弟仓 `/root/dsh-plugins/.fenix/verify.yaml`——宿主主树直改的 gitignored 运行时文件。注意本仓（Fenix Harness）同名路径 `.fenix/verify.yaml` 是 Fenix Harness 自己的 pytest 契约（无任何 `pnpm --dir` 插件装配、regression 走 pytest），**不是**本 SPEC 对象；实现者 MUST NOT 改本仓该文件——那会把指向不存在包目录的 `pnpm --dir fenix-dsh-session-grouper` 条目注入 Fenix Harness prepare（包目录在本仓不存在，验证 prepare 必败），且 Fenix Harness 本仓 prepare∩¬regression 会反生同款 WARNING。宿主绝对路径不可进交付声明段（等同未声明，先例 tasks.md 注记口径），本仓以基线快照+补丁镜像（`spec/changes/evo-add-plugin-regression-whitelist/verify-patch/`）为落地交付物。
 
 ## 改动点（宿主：/root/dsh-plugins/.fenix/verify.yaml，评审时点现状）
 

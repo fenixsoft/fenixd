@@ -6,7 +6,7 @@
 
 ## 根因
 
-`fenix-dashboard.service`（WorkingDirectory=/root/fenixd）的 serve 进程在运行中被 `os.chdir` 进**另一项目树**（fenix-sdlc-evolution）的 verify 沙箱目录且未恢复：
+`fenix-dashboard.service`（WorkingDirectory=/root/fenix-harness）的 serve 进程在运行中被 `os.chdir` 进**另一项目树**（fenix-sdlc-evolution）的 verify 沙箱目录且未恢复：
 
 ```
 /proc/<pid>/cwd -> /root/fenix-sdlc-evolution/.fenix/verify-snapshot/build-…/evaluation/sandboxes/evo-align-codefix-skip-reason-enum (deleted)
@@ -25,5 +25,5 @@
 
 ## 佐证
 
-- 2026-12-05 12:26 `systemctl restart fenix-dashboard.service` 后新进程（/root/fenixd cwd）同 payload 重试 `/api/alert-resolve` 即 `ok:true, marked:true`（修订重验全链路执行：成对落盘→计数 1/2→blocked→testing 显式豁免→重派 verifier）。
+- 2026-12-05 12:26 `systemctl restart fenix-dashboard.service` 后新进程（/root/fenix-harness cwd）同 payload 重试 `/api/alert-resolve` 即 `ok:true, marked:true`（修订重验全链路执行：成对落盘→计数 1/2→blocked→testing 显式豁免→重派 verifier）。
 - 排除项：`update_spec` 的 flock 原子性、freeze_for_human 结构化判据、escalation.py FREEZE_ERROR_PREFIX 误用（另行修复）均与本现象无关。

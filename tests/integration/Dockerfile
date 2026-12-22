@@ -1,5 +1,5 @@
 # =============================================================================
-# fenixd 集成测试环境镜像（tests/integration，spec: add-integration-test-env）
+# Fenix Harness 集成测试环境镜像（tests/integration，spec: add-integration-test-env）
 # =============================================================================
 # 纯环境镜像：双 harness CLI（claude code + dsh）、Playwright + Chromium、
 # 基础工具链。fenix 框架代码不烘入（运行期由 e2e.sh 从 FENIX_IT_GIT_REPO

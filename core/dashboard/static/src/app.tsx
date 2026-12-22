@@ -308,7 +308,7 @@ export function rootContainer(container: ReactNode) {
 
 // 顶栏标题：logo + 自绘 SVG lockup（2026-11-07 用户指令：与 dsh web 侧栏品牌
 // 同步）。2026-12-18 定稿：与官网 dev.icyfenix.cn 页头同源的 Fenix Harness 锁定标
-// （assets/brandLockup.ts 的 LOCKUP，由 fenixd-website/design/logo/tools/
+// （assets/brandLockup.ts 的 LOCKUP，由 fenix-website/design/logo/tools/
 // emit_lockup_js.py 生成，三端同源）：左半 FENIX 科技体连字字形（按设计稿逐像素
 // 测量矢量化：F–E 共用顶横、E 底横接 N 竖笔、45° 切口、F 左上圆角、X 断臂），
 // 右列上 HARNESS 胶囊（Archivo 700 大写）、下 AI-NATIVE SDLC（IBM Plex Mono 500，

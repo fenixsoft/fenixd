@@ -18,7 +18,7 @@ Thumbs.db
 
 # ── Fenix Loop Engineering Framework ──
 
-# Worktrees (managed by fenixd)
+# Worktrees (managed by Fenix Harness)
 .claude/worktrees/
 
 # 运行时/敏感目录（.fenix/config.yaml 含 API Key，绝不提交）
@@ -56,7 +56,7 @@ verify-serving/
 
 # daemon 运行时产物（锁文件/日志，本仓库自托管时生成于根目录）
 daemon.lock
-fenixd.log
+fenix-harness.log
 
 # gh CLI 本机设备标识等本地运行时状态
 .local/

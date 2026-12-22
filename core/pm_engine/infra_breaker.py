@@ -28,14 +28,14 @@ _BREAKER_STATE_FILE = ".fenix/admin_infra_breaker.json"
 
 
 def _is_fenixd_logger(obj) -> bool:
-    """判断 logger 是否 fenixd 的 Logger（component/message 两参接口）。
+    """判断 logger 是否 Fenix Harness 的 Logger（component/message 两参接口）。
 
-    fenixd Logger（core/logger.py）接口为 info/warning(component, message)；
+    Fenix Harness Logger（core/logger.py）接口为 info/warning(component, message)；
     标准 logging.Logger 接口为 info/warning(msg, ...args)（单参 msg）。二者
     混用时以 `_log` 需按对象形态取参，避免格式串错配（"% 处抛 TypeError"或
     msg 被当 component 静默丢失）。
 
-    判据单取 `_python_logger`（fenixd Logger 独有实例属性，core/logger.py）。
+    判据单取 `_python_logger`（Fenix Harness Logger 独有实例属性，core/logger.py）。
     不可用 `_log` 判别：标准 logging.Logger 自带内部方法
     _log(level, msg, args, ...)，hasattr(obj, "_log") 对任何标准 Logger
     恒为真，起不到区分作用（code-review item 25705861c1a5）。
@@ -98,7 +98,7 @@ class InfraCircuitBreaker:
         self._recovered_links: set[str] = set()
         self._load_state()
 
-    # ── 日志（兼容 fenixd Logger 双参与标准 logging 单参）──────────────
+    # ── 日志（兼容 Fenix Harness Logger 双参与标准 logging 单参）──────────────
 
     def _log(self, level: str, component: str, message: str):
         method = getattr(self._logger, level, None)

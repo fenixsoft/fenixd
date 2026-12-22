@@ -11,7 +11,7 @@ admin 处置台账存在「动作已执行、终态未落账」窗口：admin ag
 
 - 孤儿处置收敛侧是主承力点：admin agent 的 Bash 直调动作通道不做执行时刻拦截（框架无法感知），处置窗口缩短类加固只作辅助；滞留兜底一律放在收敛侧事后核查。
 - 滞留判据唯一锚定「关联底层 SIGNAL 记录未收口」（escalated=true 口径、None ↔ "global" 归一化匹配），处置记录自身字段与组内 pending 占位一律不得作滞留判据。
-- 生效核查证据权威是外部真实状态：STATE 的 frozen/status 与 fenixd.log 的 Transition 留痕（global/None 组以日志时间窗对账），处置记录自身文本严禁自证；证据不足默认维持滞留走升级，绝不强行补 resolved（fail-closed）。
+- 生效核查证据权威是外部真实状态：STATE 的 frozen/status 与 fenix-harness.log 的 Transition 留痕（global/None 组以日志时间窗对账），处置记录自身文本严禁自证；证据不足默认维持滞留走升级，绝不强行补 resolved（fail-closed）。
 - 处置台账 DISPOSITION 一律 append 新记录（补记注明 backfill 与依据），禁就地改写既有 pending 或终态记录；幂等靠「组内 backfill 记录在场即跳过」判据，不靠改写标记位。
 - 收敛侧小步落账的逐动作留痕事件禁携带 admin_run_id（防 `_merge_admin_runs` 并组提前 final、破坏「在飞 = has_pending 且非 final」判据）；信号收口以 choice 整体执行 ok 为准，失败不预写 resolved（延续 ADR-260 结果前置纪律）。
 - 组内已有 escalate=true 终结记录或同 spec 存在在飞 admin run 时跳过收敛——升级人工与在飞语义优先于事后补记。

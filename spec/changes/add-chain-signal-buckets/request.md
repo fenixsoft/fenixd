@@ -21,4 +21,4 @@
 
 ## 验收意图
 
-登记桶 + 读侧回退后：两条存量滞留件（fenixd 项目的 verify_repeat_failure、dsh-plugins 项目的 scenario_defect_reroute_exhausted）在处置链人工队列与告警记录页签即时浮现且可裁决（alert-resolve 不再 400），无需重发告警；新上升件经 family.py 快照单点自动携带选项。
+登记桶 + 读侧回退后：两条存量滞留件（Fenix Harness 项目的 verify_repeat_failure、dsh-plugins 项目的 scenario_defect_reroute_exhausted）在处置链人工队列与告警记录页签即时浮现且可裁决（alert-resolve 不再 400），无需重发告警；新上升件经 family.py 快照单点自动携带选项。

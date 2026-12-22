@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# fenixd 集成测试一键入口（宿主侧；spec: add-integration-test-env）
+# Fenix Harness 集成测试一键入口（宿主侧；spec: add-integration-test-env）
 # =============================================================================
 # 用法:
 #   tests/integration/run.sh                 # 真实模式：双 harness 各跑一轮 e2e（需 LLM 凭据）
@@ -12,7 +12,7 @@
 #       LLM 三要素；真实模式必填（缺项 exit 2 零动作）。claude 轮映射
 #       ANTHROPIC_BASE_URL/AUTH_TOKEN/MODEL，dsh 轮映射 bundle 模型显式配置三要素。
 #       真实模式启动前自动加载 tests/integration/.env 作缺省值（进程环境变量优先）。
-#   FENIX_IT_GIT_REPO    默认 https://github.com/fenixsoft/fenixd.git
+#   FENIX_IT_GIT_REPO    默认 https://github.com/fenixsoft/fenix-harness.git
 #       框架克隆源。特殊形态：值为主机上已存在的目录路径时，改为只读挂载该
 #       目录进容器并从本地路径克隆（离线/无 GitHub 场景的开发替代，行为仍为
 #       「运行期克隆、框架不入镜像」）。
@@ -75,7 +75,7 @@ load_env_file() {
 load_env_file
 
 # ── 环境变量契约解析 ────────────────────────────────────────────────────────
-GIT_REPO="${FENIX_IT_GIT_REPO:-https://github.com/fenixsoft/fenixd.git}"
+GIT_REPO="${FENIX_IT_GIT_REPO:-https://github.com/fenixsoft/fenix-harness.git}"
 GIT_REF="${FENIX_IT_GIT_REF:-main}"
 PLUGINS_REPO="${FENIX_IT_PLUGINS_REPO:-}"
 if [ -z "${PLUGINS_REPO}" ] && [ -d /root/dsh-plugins ]; then

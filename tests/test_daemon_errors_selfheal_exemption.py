@@ -74,8 +74,8 @@ def _make_monitor(tmp_path):
 
 
 def _write_error_log(tmp_path, entries):
-    """写入 fenixd.log 形态的单行 JSON ERROR 序列（[(component, msg, ts)]）。"""
-    log = Path(tmp_path) / ".fenix" / "logs" / "fenixd.log"
+    """写入 fenix-harness.log 形态的单行 JSON ERROR 序列（[(component, msg, ts)]）。"""
+    log = Path(tmp_path) / ".fenix" / "logs" / "fenix-harness.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for component, msg, ts in entries:
@@ -110,7 +110,7 @@ class TestSelfHealSignatureExemption(unittest.TestCase):
 
         self.assertEqual(signals, [], "豁免签名重复 ERROR MUST 跳过 critical 升级")
         # 1.2：日志行原样保留（豁免不删/不改写 daemon 日志）
-        raw = (tmp / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        raw = (tmp / ".fenix" / "logs" / "fenix-harness.log").read_text(encoding="utf-8")
         self.assertEqual(raw.count('"level": "ERROR"'), 2, "ERROR 日志行 MUST 保留")
         self.assertEqual(raw.count(WIP_BLOCK_PREFIX), 2)
         # 升级面零产出：无 critical 文案经 logger 落痕
@@ -250,7 +250,7 @@ class TestProviderFailureSelfhealSignatures(unittest.TestCase):
             signals, [],
             "code-fix 0-rounds+Insufficient Balance MUST 豁免 daemon_errors 升级",
         )
-        raw = (tmp / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        raw = (tmp / ".fenix" / "logs" / "fenix-harness.log").read_text(encoding="utf-8")
         self.assertEqual(raw.count('"level": "ERROR"'), 2, "ERROR 日志行 MUST 保留")
         self.assertIn("Insufficient Balance", raw)
         self.assertFalse(mon.logger.errors, "豁免 MUST NOT 产 critical 文案")
@@ -270,14 +270,14 @@ class TestProviderFailureSelfhealSignatures(unittest.TestCase):
             "豁免命中 MUST 落 INFO 留痕（含签名名）",
         )
 
-    # ② fenixd 组件 unrecognized_model 形态不升级
+    # ② Fenix Harness 组件 unrecognized_model 形态不升级
     def test_2_fenixd_unrecognized_model_exempted(self):
         now = time.time()
         msg = self._provider_msg(
-            "fenixd-1795987000", self.NO_SAMPLE,
+            "fenix-harness-1795987000", self.NO_SAMPLE,
             "[claude-code:unrecognized_model] model glm-4.6 not found",
         )
-        tmp = Path(_mkdtemp("provider-fenixd-um-"))
+        tmp = Path(_mkdtemp("provider-fenix-harness-um-"))
         _write_error_log(tmp, [
             ("fenixd", msg, now - 60),
             ("fenixd", msg, now - 30),
@@ -288,7 +288,7 @@ class TestProviderFailureSelfhealSignatures(unittest.TestCase):
 
         self.assertEqual(
             signals, [],
-            "fenixd 0-rounds+unrecognized_model MUST 豁免 daemon_errors 升级",
+            "Fenix Harness 0-rounds+unrecognized_model MUST 豁免 daemon_errors 升级",
         )
         self._assert_provider_hit_count(
             mon, "provider-failure-fenixd-unrecognized-model", 1,
@@ -412,7 +412,7 @@ class TestProviderChainExemptionSupplement(unittest.TestCase):
     对应两起实测误报的补全形态：
     - 11-27 code-fix marker-only（只含 [model-chain-unavailable]、无 0 rounds
       文案——provider 族双 marker AND 不命中，新增单锚条目承接）；
-    - 11-28 fenixd 产物缺失 0-rounds 死（「产物文件未写出」+ 完整稳定文案
+    - 11-28 Fenix Harness 产物缺失 0-rounds 死（「产物文件未写出」+ 完整稳定文案
       「0 rounds（无 API 往返样本）」、无任何 provider 标记）。
     外加防过宽负例与注册表结构回归。
     """
@@ -451,7 +451,7 @@ class TestProviderChainExemptionSupplement(unittest.TestCase):
             signals, [],
             "11-27 code-fix marker-only 形态（无 0 rounds 文案）MUST 豁免升级",
         )
-        raw = (tmp / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        raw = (tmp / ".fenix" / "logs" / "fenix-harness.log").read_text(encoding="utf-8")
         self.assertEqual(raw.count('"level": "ERROR"'), 2, "ERROR 日志行 MUST 保留")
         self.assertFalse(mon.logger.errors, "豁免 MUST NOT 产 critical 文案")
         counts = mon.get_selfheal_exempt_hit_counts()
@@ -467,7 +467,7 @@ class TestProviderChainExemptionSupplement(unittest.TestCase):
             "豁免命中 MUST 落 INFO 留痕（含签名名）",
         )
 
-    # ② 11-28 实测形态：fenixd 产物缺失+0 rounds（无 provider 标记）不升级
+    # ② 11-28 实测形态：Fenix Harness 产物缺失+0 rounds（无 provider 标记）不升级
     def test_2_evo_product_missing_zero_rounds_exempted(self):
         now = time.time()
         msg = self._evo_zero_rounds_msg()
@@ -482,7 +482,7 @@ class TestProviderChainExemptionSupplement(unittest.TestCase):
 
         self.assertEqual(
             signals, [],
-            "11-28 fenixd 产物缺失+0-rounds 形态（无 provider 标记）MUST 豁免升级",
+            "11-28 Fenix Harness 产物缺失+0-rounds 形态（无 provider 标记）MUST 豁免升级",
         )
         counts = mon.get_selfheal_exempt_hit_counts()
         self.assertEqual(counts.get("evo-product-missing-zero-rounds"), 1)

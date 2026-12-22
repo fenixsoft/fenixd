@@ -674,12 +674,12 @@ class TestMatchRegisteredProject:
 
 class TestBuildUrl:
     def test_index_uses_dir_form_with_trailing_slash(self):
-        url = proto_serve.build_url(8787, "fenixd", "spec-x", "index.html", 2)
-        assert url == "http://127.0.0.1:8787/proto/fenixd/spec-x/?proto_round=2"
+        url = proto_serve.build_url(8787, "fenix-harness", "spec-x", "index.html", 2)
+        assert url == "http://127.0.0.1:8787/proto/fenix-harness/spec-x/?proto_round=2"
 
     def test_subpage_uses_file_form(self):
-        url = proto_serve.build_url(8787, "fenixd", "spec-x", "order-list.html", 1)
-        assert url == ("http://127.0.0.1:8787/proto/fenixd/spec-x/"
+        url = proto_serve.build_url(8787, "fenix-harness", "spec-x", "order-list.html", 1)
+        assert url == ("http://127.0.0.1:8787/proto/fenix-harness/spec-x/"
                        "order-list.html?proto_round=1")
 
 
@@ -753,7 +753,7 @@ class TestProtoServeCli:
         port = dash.port
         dash.stop()
         # 隔离环境端口面：宿主机 8787 可能跑着真实 dashboard，且
-        # ~/.config/fenixd/dashboard.yaml 的 port: 8787 也在候选链里——
+        # ~/.config/fenix-harness/dashboard.yaml 的 port: 8787 也在候选链里——
         # HOME 钉到 tmp（配置缺失）+ DEFAULT_PORT 钉死，保证确定性
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setattr(proto_serve, "DEFAULT_PORT", port)

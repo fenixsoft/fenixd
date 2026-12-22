@@ -15,15 +15,15 @@ import {
 } from "../src/guards.ts";
 
 const ENV: GuardEnv = {
-  worktree: "/root/fenixd/.claude/worktrees/impl-xxx",
-  projectRoot: "/root/fenixd",
+  worktree: "/root/fenix-harness/.claude/worktrees/impl-xxx",
+  projectRoot: "/root/fenix-harness",
 };
 
 // ── 主树写守卫 ─────────────────────────────────────────────────────────────
 
 describe("主树写守卫（block-main-tree-write.py 语义）", () => {
   it("worktree 内放行", () => {
-    expect(mainTreeWriteDecision("/root/fenixd/.claude/worktrees/impl-xxx/src/a.ts", ENV)).toEqual({ blocked: false });
+    expect(mainTreeWriteDecision("/root/fenix-harness/.claude/worktrees/impl-xxx/src/a.ts", ENV)).toEqual({ blocked: false });
   });
 
   it("相对路径放行（相对 CWD=worktree 解析）", () => {
@@ -31,13 +31,13 @@ describe("主树写守卫（block-main-tree-write.py 语义）", () => {
   });
 
   it("主树 .fenix/verify-progress/ 白名单放行", () => {
-    expect(mainTreeWriteDecision("/root/fenixd/.fenix/verify-progress/add-fenix-dsh-bundle/qg.json", ENV)).toEqual({
+    expect(mainTreeWriteDecision("/root/fenix-harness/.fenix/verify-progress/add-fenix-dsh-bundle/qg.json", ENV)).toEqual({
       blocked: false,
     });
   });
 
   it("其余主树路径拦截，错误含「主树只读」与纠偏处方", () => {
-    const hit = mainTreeWriteDecision("/root/fenixd/core/foo.py", ENV);
+    const hit = mainTreeWriteDecision("/root/fenix-harness/core/foo.py", ENV);
     expect(hit.blocked).toBe(true);
     expect(hit.reason).toContain("主树只读");
     expect(hit.reason).toContain("core/foo.py");
@@ -48,24 +48,24 @@ describe("主树写守卫（block-main-tree-write.py 语义）", () => {
   });
 
   it("无 env（任一为空）不误伤：全部放行", () => {
-    expect(mainTreeWriteDecision("/root/fenixd/core/foo.py", {})).toEqual({ blocked: false });
-    expect(mainTreeWriteDecision("/root/fenixd/core/foo.py", { worktree: "", projectRoot: "/root/fenixd" })).toEqual({
+    expect(mainTreeWriteDecision("/root/fenix-harness/core/foo.py", {})).toEqual({ blocked: false });
+    expect(mainTreeWriteDecision("/root/fenix-harness/core/foo.py", { worktree: "", projectRoot: "/root/fenix-harness" })).toEqual({
       blocked: false,
     });
-    expect(mainTreeWriteDecision("/root/fenixd/core/foo.py", { worktree: "/wt", projectRoot: "" })).toEqual({
+    expect(mainTreeWriteDecision("/root/fenix-harness/core/foo.py", { worktree: "/wt", projectRoot: "" })).toEqual({
       blocked: false,
     });
   });
 
   it(".. 穿越不绕过判定", () => {
     expect(
-      mainTreeWriteDecision("/root/fenixd/.claude/worktrees/impl-xxx/../../core/foo.py", ENV).blocked,
+      mainTreeWriteDecision("/root/fenix-harness/.claude/worktrees/impl-xxx/../../core/foo.py", ENV).blocked,
       // 归一后落回主树 core/
     ).toBe(true);
   });
 
   it("worktree 自身路径放行；主树前缀相同也不误判", () => {
-    expect(mainTreeWriteDecision("/root/fenixd/.claude/worktrees/impl-xxx", ENV)).toEqual({ blocked: false });
+    expect(mainTreeWriteDecision("/root/fenix-harness/.claude/worktrees/impl-xxx", ENV)).toEqual({ blocked: false });
   });
 });
 
@@ -147,12 +147,12 @@ describe("场景批处理（planner-scenario-batching.py 语义）", () => {
 describe("evaluatePreToolCall：按工具名路由", () => {
   it("write 落主树 → 拦", () => {
     expect(
-      evaluatePreToolCall("write", { file_path: "/root/fenixd/core/x.py", content: "x" }, ENV, () => false).blocked,
+      evaluatePreToolCall("write", { file_path: "/root/fenix-harness/core/x.py", content: "x" }, ENV, () => false).blocked,
     ).toBe(true);
   });
 
   it("edit 落主树 → 拦；read/read_image 图片 → 拦；write 带肉场景 → 拦", () => {
-    expect(evaluatePreToolCall("edit", { file_path: "/root/fenixd/core/x.py" }, ENV).blocked).toBe(true);
+    expect(evaluatePreToolCall("edit", { file_path: "/root/fenix-harness/core/x.py" }, ENV).blocked).toBe(true);
     expect(evaluatePreToolCall("read", { file_path: "/shots/a.png" }, ENV).blocked).toBe(true);
     expect(evaluatePreToolCall("read_image", { file_path: "/shots/a.png" }, ENV).blocked).toBe(true);
     expect(
@@ -169,11 +169,11 @@ describe("evaluatePreToolCall：按工具名路由", () => {
   });
 
   it("放行路径互不误伤：read 非图片不受主树守卫影响（read 不是写类工具）", () => {
-    expect(evaluatePreToolCall("read", { file_path: "/root/fenixd/core/x.py" }, ENV).blocked).toBe(false);
+    expect(evaluatePreToolCall("read", { file_path: "/root/fenix-harness/core/x.py" }, ENV).blocked).toBe(false);
   });
 
   it("bash 等其它工具不受三守卫管（claude hook 面只覆盖 Write/Edit/Read）", () => {
-    expect(evaluatePreToolCall("bash", { command: "cat /root/fenixd/core/x.py" }, ENV).blocked).toBe(false);
+    expect(evaluatePreToolCall("bash", { command: "cat /root/fenix-harness/core/x.py" }, ENV).blocked).toBe(false);
   });
 });
 
@@ -210,7 +210,7 @@ describe("registerGuards：pre-execute 装配", () => {
     const { listener } = capture();
     let nextCalled = false;
     const decision = (await listener(
-      { name: "write", arguments: { file_path: "/root/fenixd/core/x.py", content: "x" } },
+      { name: "write", arguments: { file_path: "/root/fenix-harness/core/x.py", content: "x" } },
       async () => {
         nextCalled = true;
         return { kind: "allow" };
@@ -224,7 +224,7 @@ describe("registerGuards：pre-execute 装配", () => {
 
   it("无 env 直通：next() 被调用（放行）", async () => {
     const { listener } = capture();
-    const decision = (await listener({ name: "write", arguments: { file_path: "/root/fenixd/core/x.py" } }, async () => ({
+    const decision = (await listener({ name: "write", arguments: { file_path: "/root/fenix-harness/core/x.py" } }, async () => ({
       kind: "allow",
     }))) as { kind: string };
     expect(decision.kind).toBe("allow");
@@ -239,7 +239,7 @@ describe("registerGuards：pre-execute 装配", () => {
     };
     expect(imageDeny.kind).toBe("deny");
     // 主树写守卫依赖 env：无 env 放行，补设后拦
-    const call = { name: "write", arguments: { file_path: "/root/fenixd/core/x.py" } };
+    const call = { name: "write", arguments: { file_path: "/root/fenix-harness/core/x.py" } };
     const before = (await listener(call, next)) as { kind: string };
     expect(before.kind).toBe("allow");
     process.env.FENIX_RUN_WORKTREE = ENV.worktree!;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fenix_update.py — fenixd 框架与 dsh-plugins 更新 CLI。
+"""fenix_update.py — Fenix Harness 框架与 dsh-plugins 更新 CLI。
 
 bin/fenix_update.py check|apply|status —— 与 dashboard 更新面共用同一引擎
 （core/self_update.py 检查 / core/self_update_apply.py 应用编排），无
@@ -162,7 +162,7 @@ def _cmd_status(args) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        prog="fenix_update", description="fenixd 框架与 dsh-plugins 更新 CLI")
+        prog="fenix_update", description="Fenix Harness 框架与 dsh-plugins 更新 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("check", help="同步检查更新并回写状态")

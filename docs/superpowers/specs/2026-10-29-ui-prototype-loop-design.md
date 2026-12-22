@@ -13,9 +13,9 @@ fenix 框架对无 UI 需求的边界定义（交流、头脑风暴、SPEC）已
 
 ## 目标
 
-1. **通用机制**：能力建立在「栈画像」（stack profile）上，不绑定 antd/React。fenixd 框架支持任意语言与技术栈的工程。
+1. **通用机制**：能力建立在「栈画像」（stack profile）上，不绑定 antd/React。Fenix Harness 框架支持任意语言与技术栈的工程。
 2. **高保真**：原型使用工程真实的组件库渲染（React+antd 就真用 antd），主题、间距、字号来自工程约束注入，数据全是假数据。
-3. **会话内迭代闭环**：独立简易 HTTP 服务器伺服原型并接收批注，不依赖 dashboard 的 web 服务，不改动 fenixd daemon。
+3. **会话内迭代闭环**：独立简易 HTTP 服务器伺服原型并接收批注，不依赖 dashboard 的 web 服务，不改动 Fenix Harness daemon。
 4. **批注结构化回流**：用户意见以结构化 JSON（元素锚点 + 意见文本）落盘，agent 可编程消费。
 5. **绑定力**：批准的原型连同截图落 SPEC 目录，SPEC Scenario 标注其为 UI 真相源；实现与原型冲突时，要么照原型改，要么升级用户裁决。
 
@@ -41,7 +41,7 @@ fenix 框架对无 UI 需求的边界定义（交流、头脑风暴、SPEC）已
 - 用户可能从外部网络（frp 隧道、局域网）打开原型 URL：服务器绑定地址显式可配，启动时打印完整访问 URL。
 - 端口避让：不与 dashboard、frp 已用端口冲突（随机高端口 + 冲突重试）。
 - 中文交互与文档。
-- 主体落地于 agent-config 的 skill 体系（与 fenix-new 同层）；允许改动 fenixd 仓的派发提示词配置（`agents/*.md` 契约段），但**不改 fenixd daemon 代码**。
+- 主体落地于 agent-config 的 skill 体系（与 fenix-new 同层）；允许改动 Fenix Harness 仓的派发提示词配置（`agents/*.md` 契约段），但**不改 Fenix Harness daemon 代码**。
 
 ## 用户已拍板的决策
 
@@ -49,7 +49,7 @@ fenix 框架对无 UI 需求的边界定义（交流、头脑风暴、SPEC）已
 2. **独立简易 HTTP 服务器**：python 标准库实现，不依赖 dashboard web 服务。
 3. **触发判定**：无界面、或界面小范围局部修改 → 不触发原型确认；大范围界面改动 → 触发。判定由 agent 在交流中做出（新页面/新大面板/布局重构/多区块联动视为大改），无硬性数值阈值；用户可随时主动要求出原型，也可对大改豁免——用户一票否。
 4. **约束力硬要求**：纯视觉参照不可接受；v1 通过「真组件渲染 + 原型入库为 UI 真相源 + 冲突升级用户」达成。
-5. **绑定力执行面**：v1 同时改 fenixd 仓 `agents/implementer.md` 与 `agents/code-review.md`，加**条件式**契约段——仅当 SPEC 声明原型为 UI 真相源时生效：实现前必读 `specs/<spec>/prototype/`、评审须对照原型检查、实现与原型冲突即升级用户；对无原型的 SPEC 零影响。绑定走双通道：SPEC Scenario 声明（与数值纪律同通道）+ 派发提示词契约段。
+5. **绑定力执行面**：v1 同时改 Fenix Harness 仓 `agents/implementer.md` 与 `agents/code-review.md`，加**条件式**契约段——仅当 SPEC 声明原型为 UI 真相源时生效：实现前必读 `specs/<spec>/prototype/`、评审须对照原型检查、实现与原型冲突即升级用户；对无原型的 SPEC 零影响。绑定走双通道：SPEC Scenario 声明（与数值纪律同通道）+ 派发提示词契约段。
 
 ## agent 拍板的决策（builder 可复议，文档内视为已定）
 

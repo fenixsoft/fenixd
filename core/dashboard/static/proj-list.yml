@@ -15,10 +15,10 @@
               - img [ref=e25]
             - generic [ref=e27]: 项目
         - menu [ref=e28]:
-          - menuitem "fenixd" [ref=e29] [cursor=pointer]:
-            - link "fenixd" [ref=e31]:
-              - /url: "#/projects/fenixd"
-              - generic [ref=e33]: fenixd
+          - menuitem "fenix-harness" [ref=e29] [cursor=pointer]:
+            - link "fenix-harness" [ref=e31]:
+              - /url: "#/projects/fenix-harness"
+              - generic [ref=e33]: Fenix Harness
           - menuitem "scheduling-showcase" [ref=e34] [cursor=pointer]:
             - link "scheduling-showcase" [ref=e36]:
               - /url: "#/projects/scheduling-showcase"
@@ -70,7 +70,7 @@
               - link "概览" [ref=e103]:
                 - /url: "#/overview"
             - listitem [ref=e104]: /
-            - listitem [ref=e105]: fenixd
+            - listitem [ref=e105]: Fenix Harness
     - main [ref=e106]:
       - generic [ref=e107]:
         - generic [ref=e110]:
@@ -78,7 +78,7 @@
             - img "arrow-left" [ref=e114]:
               - img [ref=e115]
           - generic [ref=e118]:
-            - generic [ref=e119]: fenixd
+            - generic [ref=e119]: Fenix Harness
             - generic [ref=e121]: 共 332 个 SPEC
         - generic [ref=e125]:
           - tablist [ref=e126]:

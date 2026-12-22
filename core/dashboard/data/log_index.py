@@ -1,4 +1,4 @@
-"""core.dashboard.data.log_index — fenixd 日志块偏移索引（log_index 组）。
+"""core.dashboard.data.log_index — Fenix Harness 日志块偏移索引（log_index 组）。
 
 refactor-dashboard-data-module D3 分组：本模块承载日志索引/事件记录职责域。
 dashboard-log-offset-index D5：尾部读取窗口 + 块偏移二分定位。
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from core.logger import LOG_EVENT_MAX_BYTES
 
-# ── fenixd 日志块偏移索引（dashboard-log-offset-index D5） ─────
+# ── Fenix Harness 日志块偏移索引（dashboard-log-offset-index D5） ─────
 
 # 每 64KB 一块；查询窗口只读尾部 ≤1MB（16 块），不再全量扫描日志文件。
 LOG_INDEX_BLOCK = 64 * 1024
@@ -42,10 +42,10 @@ LOG_LINE_SKIP_THRESHOLD = LOG_EVENT_MAX_BYTES
 _LOG_INDEX_REBUILDS = {"count": 0}
 
 
-def _log_index_path(proot: Path, log_name: str = "fenixd.log") -> Path:
+def _log_index_path(proot: Path, log_name: str = "fenix-harness.log") -> Path:
     """日志块偏移索引路径：.fenix/logs/.idx/<log_name>.offsets.json。
 
-    按日志文件名派生（get_recent_events 会命中多个 fenixd*.log），
+    按日志文件名派生（get_recent_events 会命中多个 fenix-harness*.log），
     避免多文件共用同一份索引导致 size/offsets 互相覆盖串用。
     """
     return proot / ".fenix" / "logs" / ".idx" / f"{log_name}.offsets.json"
@@ -186,7 +186,7 @@ def _build_log_block_index(log_path: Path, size: int) -> "dict | None":
     return {"size": size, "offsets": offsets}
 
 
-def _write_log_index(proot: Path, idx: dict, log_name: str = "fenixd.log"):
+def _write_log_index(proot: Path, idx: dict, log_name: str = "fenix-harness.log"):
     """索引落盘（.idx/ + 原子 rename），失败静默（查询不阻断）。"""
     idx_path = _log_index_path(proot, log_name)
     try:
@@ -506,7 +506,7 @@ def _read_log_window_from(proot: Path, log_path: Path, start_ts: str) -> bytes:
     """从时间戳 start_ts 对应位置读取窗口（块偏移索引二分定位起点）。
 
     spec 时间轴的读取窗口：尾部 1MB 尾窗对跨窗口存活的长周期 spec 会静默截断
-    早期事件（fenixd.log 无轮转持续增长后，早于尾窗的派发/报错/重派全部丢失）。
+    早期事件（fenix-harness.log 无轮转持续增长后，早于尾窗的派发/报错/重派全部丢失）。
     改为按 spec created 锚定：日志 append-only 且时间戳单调，二分最后一个
     首行时间戳 < start_ts 的块，从该块读至窗口上限处（锚点前的残留行由调用方
     spec 名过滤兜底，属无害冗余）。start_ts 为空 → 从文件头读取（正确性优先，
@@ -600,7 +600,7 @@ read_log_window_from = _read_log_window_from
 
 
 def get_recent_events(project_root, minutes=10, limit=30) -> list:
-    """读取最近 N 分钟的 fenixd 结构化日志事件。
+    """读取最近 N 分钟的 Fenix Harness 结构化日志事件。
 
     dashboard-log-offset-index D5：只读日志尾部 ≤1MB 窗口（块偏移索引定位），
     不再全量扫描日志文件；窗口外（早于尾部 1MB）的事件按截断语义不追溯。
@@ -616,12 +616,12 @@ def get_recent_events(project_root, minutes=10, limit=30) -> list:
             return []
     except OSError:
         return []
-    # 轮转备份名是 fenixd.log.1/.2（FlockRotatingFileHandler 标准命名，不以
-    # .log 结尾），fenixd*.log 匹配不到，轮转后近期事件会静默丢失；改用
-    # fenixd.log* 并排除伴随锁文件 fenixd.log.lock（core/logger.py，无日志内容）。
-    # [fenix-ignore:ed928389e158] 倒序字典序下 fenixd.log（前缀）恒末位、fenixd.log.1（=最新备份，序号越大越旧）恒倒数第二，backupCount 升两位数时 [-2:] 选取不变（实测 N=10/12 仍 [.1, 当前]），不存在「漏读最新备份」。
+    # 轮转备份名是 fenix-harness.log.1/.2（FlockRotatingFileHandler 标准命名，不以
+    # .log 结尾），fenix-harness*.log 匹配不到，轮转后近期事件会静默丢失；改用
+    # fenix-harness.log* 并排除伴随锁文件 fenix-harness.log.lock（core/logger.py，无日志内容）。
+    # [fenix-ignore:ed928389e158] 倒序字典序下 fenix-harness.log（前缀）恒末位、fenix-harness.log.1（=最新备份，序号越大越旧）恒倒数第二，backupCount 升两位数时 [-2:] 选取不变（实测 N=10/12 仍 [.1, 当前]），不存在「漏读最新备份」。
     log_files = sorted(
-        (p for p in logs_dir.glob("fenixd.log*") if not p.name.endswith(".lock")),
+        (p for p in logs_dir.glob("fenix-harness.log*") if not p.name.endswith(".lock")),
         reverse=True,
     )
     # cutoff 归一为 ...Z 形态再与日志时间戳（统一 ...Z 落盘）做字典序比较
@@ -629,7 +629,7 @@ def get_recent_events(project_root, minutes=10, limit=30) -> list:
         (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
     )
     events = []
-    # reverse 字典序下当前文件 fenixd.log 恒排最后（备份名是其前缀延长），
+    # reverse 字典序下当前文件 fenix-harness.log 恒排最后（备份名是其前缀延长），
     # 取末 2 个 = 最近一个轮转备份 + 当前文件，且当前文件最后处理，
     # events[-limit:] 优先保留当前文件的新事件。
     for lf in log_files[-2:]:
@@ -692,7 +692,7 @@ def record_project_event(
 ) -> None:
     """向项目事件日志追加一条结构化 JSON 事件（dashboard 操作的活动记录）。
 
-    与 daemon 的 Logger（core/logger.py) 同构：JSON 行写入 `.fenix/logs/fenixd.log`，
+    与 daemon 的 Logger（core/logger.py) 同构：JSON 行写入 `.fenix/logs/fenix-harness.log`，
     供 `get_recent_events`（活动页）读取展示。服务器进程与 daemon 进程分开部署，
     无法共享 Logger 实例，故按同一文件格式直接追加；daemon 与 dashboard 文件句柄
     O_APPEND 追加互不覆盖（RotatingFileHandler 轮转时按文件名匹配新文件）。
@@ -700,7 +700,7 @@ def record_project_event(
 
     Args:
         project_root: 项目根目录
-        component: 事件组件名（如 dashboard / fenixd）
+        component: 事件组件名（如 dashboard / Fenix Harness）
         message: 事件内容（含 from/to 等归档动作描述）
         level: 日志级别（INFO 默认）
         context: 附加结构化上下文（可选，落为 JSON context 字段）
@@ -733,7 +733,7 @@ def record_project_event(
                 _cap_project_event(entry, total), ensure_ascii=False, default=str
             )
         # [fenix-ignore:3a4ea2594eec] 误报：单次 f.write(str) 经 TextIOWrapper+BufferedWriter 合并为一次 write() 系统调用整行落盘，超缓冲走直写路径不拆分，O_APPEND 下内核串行化——同 core/logger.py:161 strace 实测先例（两进程并发 1100 条 120–180KB 大行逐行解析 0 撕裂），「O_APPEND 追加互不覆盖」表述成立，不修
-        with (logs_dir / "fenixd.log").open("a", encoding="utf-8") as f:
+        with (logs_dir / "fenix-harness.log").open("a", encoding="utf-8") as f:
             # default=str 兜底：context 含 Path/datetime 等不可序列化对象时
             # 序列化为字符串而非抛 TypeError 穿透（写日志失败静默降级的承诺）
             f.write(line + "\n")

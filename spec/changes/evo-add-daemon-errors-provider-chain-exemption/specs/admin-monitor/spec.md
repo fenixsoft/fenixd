@@ -20,6 +20,6 @@
 ## 验收
 
 - A1：构造 11-27 实测形态（component=code-fix，仅 `[model-chain-unavailable]`、无「0 rounds」）同指纹重复 ERROR 两次 → 不产生 critical 升级告警；
-- A2：构造 11-28 实测形态（component=fenixd，`产物文件未写出` + `0 rounds（无 API 往返样本）`、无 provider 标记）同指纹重复 ERROR 两次 → 不产生 critical 升级告警；
+- A2：构造 11-28 实测形态（component=Fenix Harness，`产物文件未写出` + `0 rounds（无 API 往返样本）`、无 provider 标记）同指纹重复 ERROR 两次 → 不产生 critical 升级告警；
 - A3：构造 evo 真契约失败（有 API 往返样本 / rounds>0），或仅含 `10 rounds` 文案 → 仍升级（防过宽）；
 - A4：既有 WIP 重叠族、promotion lint 族与 provider 族既有 10 条条目行为不变。

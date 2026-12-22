@@ -2,7 +2,7 @@
 
 ## Context
 
-- fenixd 侧工位集成的现行边界（知识域 workstation-integration，ADR-390/391/392）：`core/integration_verify.py` 是 core/ 树内唯一允许消费 `-m playgroup` CLI 的模块（解耦守卫白名单四件）；容器编排仅经 CLI；viewer 经 dashboard 同源反代（`get_viewer_target` SSRF 白名单）且只放行 GET/HEAD 与 WebSocket 隧道；dashboard 自身嵌入 dsh web 时桥只注册一条固定 WS 路由（`/api/playgroup/viewer/websockify?endpoint=<id>` → 改写回动态路径）；观察面 UI 真相源为 add-integration-verify 的 vendor 原型，界面以 `DESIGN.md` 为宪法。
+- Fenix Harness 侧工位集成的现行边界（知识域 workstation-integration，ADR-390/391/392）：`core/integration_verify.py` 是 core/ 树内唯一允许消费 `-m playgroup` CLI 的模块（解耦守卫白名单四件）；容器编排仅经 CLI；viewer 经 dashboard 同源反代（`get_viewer_target` SSRF 白名单）且只放行 GET/HEAD 与 WebSocket 隧道；dashboard 自身嵌入 dsh web 时桥只注册一条固定 WS 路由（`/api/playgroup/viewer/websockify?endpoint=<id>` → 改写回动态路径）；观察面 UI 真相源为 add-integration-verify 的 vendor 原型，界面以 `DESIGN.md` 为宪法。
 - 现行调用序列：`create --name <期望名> --project <项目> --ssh-port A --viewer-port B --rdp-port C --wait-timeout 600 [--base-image X]`（`core/integration_verify.py` `create_container`）；trigger API 不带形态；轮次台账 `.fenix/iv/<spec>/<轮次>.json` 无形态字段；summary 端点白名单为 `id/kind/health/viewer_available/driver_daemon`。
 - 对方仓契约（进行中）：`create --flavor {windows,windows-ssh,linux-ssh,android}`，SSH 形态下 `--viewer-port` / `--rdp-port` 接受但告警忽略，android 以 `--adb-port` + `--viewer-port` 建轮；端点新增 `flavor` / `terminal` 字段与 `capabilities.{windows_ssh,linux_ssh,android,terminal}`；终端页沿用「页面在 viewer 基址根 + WS 名 `websockify` + `view_only` / `path` 查询参数」契约，对 `ivViewerUrl` 现有拼装零改动可嵌。
 - 主树现场：`core/dashboard/data/timeline.py` 与多个 IV 前端文件存在他人未提交 WIP；其中 `VncLiveFrame.tsx` / `utils/vncFrame.ts` 亦为未提交文件（HEAD 不含）。本 SPEC 实现于独立 worktree，合并时以既有 merge-back 纪律处理。
@@ -31,7 +31,7 @@
 
 ## Risks / Trade-offs
 
-- [对方仓三 SPEC 未合并即实现本 SPEC] → 能力门控使新形态不可选、不可建，零行为变化；合并后无需改 fenixd 即自动出现新形态。
+- [对方仓三 SPEC 未合并即实现本 SPEC] → 能力门控使新形态不可选、不可建，零行为变化；合并后无需改 Fenix Harness 即自动出现新形态。
 - [终端页在 dsh 嵌入态依赖桥固定 WS 路由] → 终端页 WS 名即 `websockify` 且接受 `path` 参数，契约由对方仓保证；前端不改 `ivViewerUrl`。
 - [Android 首启 40–90 秒、超出观察预期] → 等待预算沿用 `IV_ROUND_SSH_WAIT_SECONDS`（600s）；节点 boot 阶段展示不变。
 - [手动触发选择形态与 SPEC 实际目标平台不符] → 文档明示选择语义；缺省仍为配置值（再缺省 `windows`）。

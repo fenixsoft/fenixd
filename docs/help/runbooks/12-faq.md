@@ -64,7 +64,7 @@
 
 **根因**：daemon 由 supervisor 托管（`fenixd_supervisor.py`），异常退出会被自动拉起；重启后 `implementing`/`testing` 回退 ready。
 
-**处置**：查 daemon 日志 `.fenix/logs/fenixd.log` 尾部确认崩溃原因；必要时 `/fenix-setup` 重建环境，或用 `/fenix-dashboard` 跨项目统一管理。重启恢复是设计行为（[03 生命周期](../getting-started/03-lifecycle.md#daemon-重启中断恢复)），不是数据丢失。
+**处置**：查 daemon 日志 `.fenix/logs/fenix-harness.log` 尾部确认崩溃原因；必要时 `/fenix-setup` 重建环境，或用 `/fenix-dashboard` 跨项目统一管理。重启恢复是设计行为（[03 生命周期](../getting-started/03-lifecycle.md#daemon-重启中断恢复)），不是数据丢失。
 
 ## 8. restart_request 永不生效（项目显示未托管）
 

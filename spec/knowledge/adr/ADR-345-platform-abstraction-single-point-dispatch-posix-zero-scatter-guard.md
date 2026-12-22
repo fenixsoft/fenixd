@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-fenixd 深度依赖 Linux 系统调用习惯（flock / procfs / systemd / 进程组信号 / pwd），无法在 Windows 上原生运行；部分开发者的 claude code 与 dsh 以 Windows 原生进程运行，fenix harness 定位为它们的增强，fenixd 须原生支持 Windows。POSIX 依赖真实分布盘点显示 core/ 内 flock 调用 78 处、`/proc/` 字面量 16 个文件、`start_new_session=` 词面 33 处/18 文件、平台判断分支散点存在——若直接在散落点上加平台分支，Windows 接入会把 core/ 变成双平台条件分支泥潭，且每处 syscall 语义漂移都无守卫可见。
+Fenix Harness 深度依赖 Linux 系统调用习惯（flock / procfs / systemd / 进程组信号 / pwd），无法在 Windows 上原生运行；部分开发者的 claude code 与 dsh 以 Windows 原生进程运行，fenix harness 定位为它们的增强，Fenix Harness 须原生支持 Windows。POSIX 依赖真实分布盘点显示 core/ 内 flock 调用 78 处、`/proc/` 字面量 16 个文件、`start_new_session=` 词面 33 处/18 文件、平台判断分支散点存在——若直接在散落点上加平台分支，Windows 接入会把 core/ 变成双平台条件分支泥潭，且每处 syscall 语义漂移都无守卫可见。
 
 ## Decision
 

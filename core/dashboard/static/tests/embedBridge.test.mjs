@@ -56,13 +56,13 @@ test('HOST_NEW_SESSION_KIND 钉值 fenix-dashboard:new-session', () => {
 test('非 embed（缺省无 location）：返回 false 且不触碰 window（未设 window 桩）', () => {
   // globalThis.window 未注入：若函数越过 embed 门禁引用 window 会抛
   // ReferenceError，本断言同时覆盖「不误发消息」与「不依赖 window」。
-  assert.equal(requestHostNewSession('fenixd'), false);
+  assert.equal(requestHostNewSession('fenix-harness'), false);
 });
 
 test('embed=1 但无宿主（parent === window）：返回 false 且零 side-effect', () => {
   stubWindow(false);
   _setEmbedSearchParamsForTest('?embed=1&apiBase=/fenix-dashboard/');
-  assert.equal(requestHostNewSession('fenixd'), false);
+  assert.equal(requestHostNewSession('fenix-harness'), false);
 });
 
 // ════ embed + 宿主：postMessage 载荷形状 ════
@@ -70,9 +70,9 @@ test('embed=1 但无宿主（parent === window）：返回 false 且零 side-eff
 test('embed=1 + 宿主：发出 {kind, project}（无 prompt 键），targetOrigin 取本页 origin', () => {
   const sent = stubWindow(true);
   _setEmbedSearchParamsForTest('?embed=1&apiBase=/fenix-dashboard/');
-  assert.equal(requestHostNewSession('fenixd'), true);
+  assert.equal(requestHostNewSession('fenix-harness'), true);
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].message, { kind: HOST_NEW_SESSION_KIND, project: 'fenixd' });
+  assert.deepEqual(sent[0].message, { kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness' });
   // 最小载荷：无 prompt 时不得出现 prompt:undefined 键（宿主形状校验口径）。
   assert.deepEqual(Object.keys(sent[0].message), ['kind', 'project']);
   assert.equal(sent[0].targetOrigin, 'http://127.0.0.1:3080');
@@ -81,10 +81,10 @@ test('embed=1 + 宿主：发出 {kind, project}（无 prompt 键），targetOrig
 test('携带 prompt：载荷 {kind, project, prompt}，原样透传前缀文本', () => {
   const sent = stubWindow(true);
   _setEmbedSearchParamsForTest('?embed=1&apiBase=/fenix-dashboard/');
-  assert.equal(requestHostNewSession('fenixd', '对于 add-foo SPEC：'), true);
+  assert.equal(requestHostNewSession('fenix-harness', '对于 add-foo SPEC：'), true);
   assert.deepEqual(sent[0].message, {
     kind: HOST_NEW_SESSION_KIND,
-    project: 'fenixd',
+    project: 'fenix-harness',
     prompt: '对于 add-foo SPEC：',
   });
   assert.deepEqual(Object.keys(sent[0].message), ['kind', 'project', 'prompt']);

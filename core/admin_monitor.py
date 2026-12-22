@@ -1,7 +1,7 @@
 """
 admin_monitor.py — 轻量健康监视器（零 LLM 成本）。
 
-daemon 内独立线程周期性读取本地数据（STATE.md、.fenix/runs/ 转录、fenixd.log），
+daemon 内独立线程周期性读取本地数据（STATE.md、.fenix/runs/ 转录、fenix-harness.log），
 按规则检测 Agent 无法自行脱困的困境信号。检测到困境且节流通过时，
 回调 agent_runner 唤起 Administrator Agent（见 administrator-agent spec）。
 
@@ -245,7 +245,7 @@ CROSSDAY_FP_MEMORY_REL = ".fenix/crossday_fp_memory.json"
 _CROSSDAY_SEARCH_MAX_PER_SCAN = 4
 _CROSSDAY_SEARCH_TIMEOUT_SECONDS = 30
 # 日志轮转备份上限（core/logger.py FlockRotatingFileHandler backupCount=5）：
-# 回退检索的候选文件集为 fenixd.log 与 fenixd.log.1..5。
+# 回退检索的候选文件集为 fenix-harness.log 与 fenix-harness.log.1..5。
 _LOG_ROTATION_BACKUPS = 5
 # alert-noise-governance 3.1：指纹级重启冷却窗（模块常量不入 config，对齐本
 # 层既有做法，规避「新增配置项必须带 Dashboard UI」约束）。
@@ -680,7 +680,7 @@ SIGNAL_RECOMMENDATION = {
     "stuck": "检查卡死 Agent 子进程（kill 并按需重启），或重置 spec 状态重新调度",
     "merge_streak": "检查 merge-back 冲突根因（stash/分支冲突），清理 git 状态后重新 merge",
     "blocked_stuck": "检查 blocked 是否误置（误判派生的假 spec）或确需人工决策；清理假 spec 或重置后重新调度，必要时升级",
-    "daemon_errors": "检查 fenixd 重复 ERROR 的根因（同错误 10 分钟窗口内复现 ≥2 次），必要时重启 daemon",
+    "daemon_errors": "检查 Fenix Harness 重复 ERROR 的根因（同错误 10 分钟窗口内复现 ≥2 次），必要时重启 daemon",
     "family_explosion": "检修根因环境（如验证报告互相咬合导致 fix 递归）；确认放行一次则对父 SPEC 设置 _family_waiver=true",
     # 处置建议三源同表（锁冲突退避耗尽 / 恢复闭环复查未通过 / 假就绪滞留）：
     # 首句为锁冲突路径（历史主因），后两句覆盖「锁冲突前提为假」的形态
@@ -2489,7 +2489,7 @@ class AdminMonitor:
         self._code_review_executor = code_review_executor
         # code-review 在途标记（对齐 _evolution_in_flight 形态）：投递即置位、
         # worker 收尾复位。有在途 run 则本轮跳过（D3「单飞」）。
-        # 锁定：检查点（admin 巡检线程）与手动信号消费（fenixd 主循环线程）
+        # 锁定：检查点（admin 巡检线程）与手动信号消费（Fenix Harness 主循环线程）
         # 双线程读-改-写，GIL 不保证「读 False→写 True」原子（check-then-set
         # 竞态：两线程同时通过单飞判定、各自派发同一 run_id 覆盖产物文件），
         # 用锁把判定+置位压成临界区（fix-ocr finding low）。
@@ -2560,7 +2560,7 @@ class AdminMonitor:
         self._review_stall_state: dict = {}
         # add-test-regression-tab：regression 在途标记（对齐 _code_review_in_flight
         # 形态）：投递即置位、worker 收尾复位。锁定：检查点（admin 巡检线程）与
-        # 手动信号消费（fenixd 主循环线程）双线程读-改-写，GIL 不保证原子，
+        # 手动信号消费（Fenix Harness 主循环线程）双线程读-改-写，GIL 不保证原子，
         # 用锁把判定+置位压成临界区（同 code_review 同款处理）。
         self._regression_in_flight = False
         self._regression_lock = threading.Lock()
@@ -7470,7 +7470,7 @@ class AdminMonitor:
             升级告警（kind=escalation）承载，不回写本信号 description——
             阶段差异看记录状态，**不得**声称「同一信号仅一条记录」：冷却
             （_throttled，AdminStore.latest_signal）过期后同信号可再次成条，
-            属既有节流语义而非重复告警缺陷（实证 .fenix/logs/fenixd.log:17224
+            属既有节流语义而非重复告警缺陷（实证 .fenix/logs/fenix-harness.log:17224
             Signal throttled: orphaned_state … (cooldown 15m)）。
         """
         signals = []
@@ -7725,7 +7725,7 @@ class AdminMonitor:
         return signals
 
     def _detect_daemon_errors(self, now: float) -> list:
-        """fenixd.log：10 分钟窗口内同指纹 ERROR 复现 ≥2 次且最近两次间隔 ≤5 分钟
+        """fenix-harness.log：10 分钟窗口内同指纹 ERROR 复现 ≥2 次且最近两次间隔 ≤5 分钟
         → daemon_errors critical signal（daemon-error-escalation D5）。
 
         无状态每轮巡检重算（读尾部即得，不持久化计数器、daemon 重启安全）；恢复
@@ -7748,7 +7748,7 @@ class AdminMonitor:
         只压制升级，不删日志行、不影响上述既有压制路径行为。命中留审计计数
         （get_selfheal_exempt_hit_counts）与逐命中 INFO 留痕。
         """
-        log_file = self.project_root / ".fenix" / "logs" / "fenixd.log"
+        log_file = self.project_root / ".fenix" / "logs" / "fenix-harness.log"
         if not log_file.exists():
             return []
         window = DAEMON_ERROR_WINDOW_MINUTES * 60
@@ -8105,8 +8105,8 @@ class AdminMonitor:
             cur += 60
         candidates = []
         total_bytes = 0
-        for name in ("fenixd.log",) + tuple(
-            f"fenixd.log.{i}" for i in range(1, _LOG_ROTATION_BACKUPS + 1)
+        for name in ("fenix-harness.log",) + tuple(
+            f"fenix-harness.log.{i}" for i in range(1, _LOG_ROTATION_BACKUPS + 1)
         ):
             f = log_dir / name
             try:
@@ -8250,7 +8250,7 @@ class AdminMonitor:
         sig = self._make_signal(
             "daemon_errors",
             None,
-            f"fenixd 日志同错误（指纹 {fp[:8]}）在 {DAEMON_ERROR_WINDOW_MINUTES} 分钟"
+            f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 {DAEMON_ERROR_WINDOW_MINUTES} 分钟"
             f"窗口内复现 {count} 次，建议检查根因并重启 daemon" + crossday_desc,
             f"同指纹 ERROR 复现 {count} 次（最近一次 {last_str}"
             + (f"；{missing_ts} 条缺时间戳按窗口内计入" if missing_ts else "")
@@ -8291,7 +8291,7 @@ class AdminMonitor:
         sig = self._make_signal(
             "daemon_errors",
             None,
-            f"fenixd 日志同轮 {len(escalating)} 项错误同时达升级阈值（{fp_summary}），"
+            f"Fenix Harness 日志同轮 {len(escalating)} 项错误同时达升级阈值（{fp_summary}），"
             f"已合并为一条召唤信号、一次 Administrator run（alert-noise-governance"
             f" 3.2），建议检查根因并重启 daemon" + crossday_desc,
             "；".join(
@@ -10787,7 +10787,7 @@ class AdminMonitor:
         - ①解冻留痕（日志候选集）：组记录 created 邻域时间窗内的解冻族
           Transition 留痕（blocked → 其他，channel=manual/recovery），命中行
           spec 名须与目标 spec 名候选集相交（item 4e424d73e4f6；全局组候选集
-          为空时本家族跳过），检索面覆盖 fenixd.log 及轮转备份
+          为空时本家族跳过），检索面覆盖 fenix-harness.log 及轮转备份
           （evo-admin-orphan-effect-evidence-expansion）。
         - ②提交类旁证（新增）：对账窗口内 git log——merge commit 提交消息
           含目标 spec 名（合并目标分支名），或归档收尾提交（非 merge，消息
@@ -10858,7 +10858,7 @@ class AdminMonitor:
         if sig_spec is not None and sig_spec not in spec_names:
             spec_names.insert(0, sig_spec)
         if spec_names:
-            # ① 解冻留痕（日志候选集：fenixd.log + 轮转备份；spec 名锚定）
+            # ① 解冻留痕（日志候选集：fenix-harness.log + 轮转备份；spec 名锚定）
             hits = self._read_recent_unfreeze_transitions(
                 window_start, now, spec_names=spec_names)
             if hits:
@@ -11069,7 +11069,7 @@ class AdminMonitor:
         """状态推进留痕日志家族的共享读面（evo-admin-orphan-effect-generation-
         aware 1.1 自 _read_recent_unfreeze_transitions 收敛单点）。
 
-        候选集 = fenixd.log + fenixd.log.1.._LOG_ROTATION_BACKUPS（日志轮转
+        候选集 = fenix-harness.log + fenix-harness.log.1.._LOG_ROTATION_BACKUPS（日志轮转
         不丢证据：留痕可能已轮转出当前日志尾部，落入备份文件）。按对账窗口
         过滤：mtime 早于窗口起点的文件整体跳过（只含更老条目，与跨日复发
         检索同款剪枝），行级再按时间戳窗内截取；逐文件尾部限量
@@ -11081,10 +11081,10 @@ class AdminMonitor:
         读取/解析失败按空迭代处理（fail-closed：消费方按无证据返回）。
         """
         log_dir = self.project_root / ".fenix" / "logs"
-        # 轮转序倒序迭代（fenixd.log.5 最老 → … → .1 → 当前），命中保持
+        # 轮转序倒序迭代（fenix-harness.log.5 最老 → … → .1 → 当前），命中保持
         # 日志时序序（首条 = 窗内最老留痕，与单文件时代语义一致）
-        candidates = [f"fenixd.log.{i}" for i in range(_LOG_ROTATION_BACKUPS, 0, -1)]
-        candidates.append("fenixd.log")
+        candidates = [f"fenix-harness.log.{i}" for i in range(_LOG_ROTATION_BACKUPS, 0, -1)]
+        candidates.append("fenix-harness.log")
         for name in candidates:
             log_file = log_dir / name
             try:
@@ -11262,7 +11262,7 @@ class AdminMonitor:
     def _admin_run_file(self, admin_run_id: str):
         """定位 admin run 产物文件：先顶层 `.fenix/runs/`，再 `archive/`。
 
-        run 收工后被「runs 保留」清理移入 `archive/`（见 fenixd 主循环
+        run 收工后被「runs 保留」清理移入 `archive/`（见 Fenix Harness 主循环
         runs_retention_check），届时顶层已不存在——只 glob 顶层会让所有依赖
         run 文件的死亡判定突然失明（文件缺失）。归档副本也不再永久保留（SPEC
         归档即清理、无主产物天龄兜底，fix-run-cleanup-attach-spec-archive D1/D2），
@@ -11483,7 +11483,7 @@ class AdminMonitor:
         return reasons
 
     def invoke_manual(self, signal: dict):
-        """手动唤起入口（fenixd 主循环拾取 .fenix/admin_invoke_request.json）。
+        """手动唤起入口（Fenix Harness 主循环拾取 .fenix/admin_invoke_request.json）。
 
         与自动检测共用 _invoke_administrator 的唤起+落痕路径：run_administrator
         完成后落最终 DISPOSITION（终结 run_administrator 开头落的 pending 记录；
@@ -11844,7 +11844,7 @@ class AdminMonitor:
         # 审查 run 看门狗等全部检查点在处置期间整体停摆。与
         # _run_code_review_checkpoint 同形态经 ``_code_review_executor`` 投递
         # 后台 worker 执行完整唤起+落痕；executor 不可用（测试/禁用态）回退
-        # 同步执行（行为不变，保逃生门）。多 worker 并行处置为 fenixd D6 既有
+        # 同步执行（行为不变，保逃生门）。多 worker 并行处置为 Fenix Harness D6 既有
         # 决策（不建 worktree、容忍主树写冲突风险）；节流锚点与在飞互斥守卫
         # 仍由调用方在投递前的调用线程完成。
         def _worker():

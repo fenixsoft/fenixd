@@ -1,7 +1,7 @@
 /**
  * taskTools.ts — Task 工具族插件（TaskCreate/TaskUpdate/TaskGet/TaskList）。
  *
- * 成对契约（design）：fenixd 的 prompt 契约段要求 agent 调用 TaskCreate/TaskUpdate，
+ * 成对契约（design）：Fenix Harness 的 prompt 契约段要求 agent 调用 TaskCreate/TaskUpdate，
  * 读侧 run_task_track.py 解析 tool_use block——本插件让 dsh 通道的写侧成立。
  *
  * 语义对齐 claude：

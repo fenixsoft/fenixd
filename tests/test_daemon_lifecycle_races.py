@@ -1313,7 +1313,7 @@ class TestDrainConsistencyCheck(unittest.TestCase):
                 Path, "read_bytes",
                 lambda _self: (_ for _ in ()).throw(
                     PermissionError(13, "Permission denied")))
-            # PAL 消歧读面（fenixd _classify_supervisor_drift_pid，code-review
+            # PAL 消歧读面（Fenix Harness _classify_supervisor_drift_pid，code-review
             # 44e2066656c4）：cmdline 读不到经 pid_alive_stat 消歧，本用例钉
             # 「stat 可读（进程在、仅 cmdline 权限不可读）→ alive 降级 info」；
             # 真实 /proc 无 999999，stat 可读须替身表达（竞态退出分支由

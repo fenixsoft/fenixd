@@ -78,7 +78,7 @@ Fenix 共有 14 类 Agent，按职责分四组。你会在 Dashboard 的不同�
 
 ## 多项目机制
 
-Dashboard 支持同时监控多个 Fenixd 项目。每个项目拥有自己的 `.fenix/config.yaml` 与独立运行的 daemon，互不干扰；Dashboard 把它们聚合到同一界面里，跨项目的状态、告警与进度一目了然。项目如何注册、启动与切换见 [Dashboard 操作手册](../guides/08-dashboard.md)，各项目配置的合并与生效方式见[配置参考](../reference/09-config.md)。
+Dashboard 支持同时监控多个 Fenix Harness 项目。每个项目拥有自己的 `.fenix/config.yaml` 与独立运行的 daemon，互不干扰；Dashboard 把它们聚合到同一界面里，跨项目的状态、告警与进度一目了然。项目如何注册、启动与切换见 [Dashboard 操作手册](../guides/08-dashboard.md)，各项目配置的合并与生效方式见[配置参考](../reference/09-config.md)。
 
 ## 术语表
 

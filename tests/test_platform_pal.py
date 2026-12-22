@@ -1305,7 +1305,7 @@ class TestFenixInitPreflight:
             "spec = importlib.util.spec_from_loader(loader.name, loader)\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "loader.exec_module(mod)\n"
-            f"mod.FENIXD_HOME = Path({str(fake_home)!r})\n"
+            f"mod.FENIX_HARNESS_HOME = Path({str(fake_home)!r})\n"
             "sys.argv = ['fenix-init', '.', '--name', 'demo', '--type', 'web']\n"
             "try:\n"
             "    mod.main()\n"
@@ -1345,7 +1345,7 @@ class TestFenixInitPreflight:
             "spec = importlib.util.spec_from_loader(loader.name, loader)\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "loader.exec_module(mod)\n"
-            f"mod.FENIXD_HOME = Path({str(fake_home)!r})\n"
+            f"mod.FENIX_HARNESS_HOME = Path({str(fake_home)!r})\n"
             "def _boom(*a, **k):\n"
             "    raise RuntimeError('render 爆炸')\n"
             "mod.render_config = _boom\n"
@@ -1375,7 +1375,7 @@ class TestFenixInitVersion:
         mod = _load_fenix_init()
         home = tmp_path / "home"
         home.mkdir()
-        mod.FENIXD_HOME = home
+        mod.FENIX_HARNESS_HOME = home
         (home / "VERSION").write_text("0.2.0\n", encoding="utf-8")
         assert mod._read_version() == "0.2.0"
         (home / "VERSION").unlink()

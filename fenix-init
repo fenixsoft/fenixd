@@ -2,7 +2,7 @@
 """
 fenix-init — Fenix Loop Engineering Framework 项目初始化命令。
 
-在目标目录生成使用 fenixd 所需的工程骨架：
+在目标目录生成使用 Fenix Harness 所需的工程骨架：
   - .fenix/（项目配置 config.yaml + 状态文件 STATE.md / PROJECT_LOG.md + 运行时目录 + 指向框架的软链接）
   - spec/{changes,specs}/ 与 spec/archive/
   - .claude/agents/（软链接）与 .claude/worktrees/
@@ -33,7 +33,7 @@ if sys.platform == "win32":
             pass
 
 # 框架根目录 = 本脚本所在目录（经 .resolve() 跟随软链接，以定位真实安装位置）
-FENIXD_HOME = Path(__file__).resolve().parent
+FENIX_HARNESS_HOME = Path(__file__).resolve().parent
 
 VALID_TYPES = ("web", "cli", "library", "api")
 
@@ -118,7 +118,7 @@ def symlink(target: Path, link: Path):
 
 
 def render_config(project_name: str, project_type: str) -> str:
-    template = FENIXD_HOME / ".fenix" / "config.template.yaml"
+    template = FENIX_HARNESS_HOME / ".fenix" / "config.template.yaml"
     if not template.exists():
         # 抛 RuntimeError 而非 sys.exit——main 侧捕获后回滚本次已建目录
         # 再以非零码退出（design D4 原子性承诺，不留半成品）。
@@ -154,7 +154,7 @@ def append_gitignore(project_root: Path):
     的项目跳过，不产生重复条目。``.claude/agents/`` 为框架播种运行时产物的
     预防性 ignore（init-self-bootstrap D2），缺失时按模板块幂等追加。
     """
-    snippet_path = FENIXD_HOME / "templates" / "gitignore-fenix.txt"
+    snippet_path = FENIX_HARNESS_HOME / "templates" / "gitignore-fenix.txt"
     snippet = snippet_path.read_text(encoding="utf-8") if snippet_path.exists() else ""
 
     gitignore = project_root / ".gitignore"
@@ -238,7 +238,7 @@ def _read_version() -> str:
     版本查询不在部署关键路径上——VERSION 文件缺失/为空输出 ``unknown``
     退出 0，不 fail-fast。
     """
-    version_file = FENIXD_HOME / "VERSION"
+    version_file = FENIX_HARNESS_HOME / "VERSION"
     if version_file.is_file():
         text = version_file.read_text(encoding="utf-8").strip()
         if text:
@@ -261,17 +261,17 @@ def _preflight_missing() -> list:
         if not path.exists():
             missing.append(label)
 
-    _check(FENIXD_HOME / ".fenix" / "config.template.yaml",
+    _check(FENIX_HARNESS_HOME / ".fenix" / "config.template.yaml",
            ".fenix/config.template.yaml")
-    _check(FENIXD_HOME / ".fenix" / "config.user.template.yaml",
+    _check(FENIX_HARNESS_HOME / ".fenix" / "config.user.template.yaml",
            ".fenix/config.user.template.yaml")
     for name in FENIX_LINKS:
-        _check(FENIXD_HOME / name, name)
+        _check(FENIX_HARNESS_HOME / name, name)
     for name in AGENT_LINKS:
-        _check(FENIXD_HOME / "agents" / name, f"agents/{name}")
-    _check(FENIXD_HOME / "templates", "templates/（目录缺失）")
+        _check(FENIX_HARNESS_HOME / "agents" / name, f"agents/{name}")
+    _check(FENIX_HARNESS_HOME / "templates", "templates/（目录缺失）")
     for fname in ("gitignore-fenix.txt", "STATE.md", "PROJECT_LOG.md"):
-        _check(FENIXD_HOME / "templates" / fname, f"templates/{fname}")
+        _check(FENIX_HARNESS_HOME / "templates" / fname, f"templates/{fname}")
     return missing
 
 
@@ -292,7 +292,7 @@ def _build_skeleton(project_root: Path, project_name: str, project_type: str):
         log("  ✅ .fenix/config.yaml")
 
     for name in FENIX_LINKS:
-        symlink(FENIXD_HOME / name, fenix_dir / name)
+        symlink(FENIX_HARNESS_HOME / name, fenix_dir / name)
 
     # 2. .fenix/ 状态文件（STATE.md / PROJECT_LOG.md 与运行时同目录）
     for fname in ("STATE.md", "PROJECT_LOG.md"):
@@ -300,7 +300,7 @@ def _build_skeleton(project_root: Path, project_name: str, project_type: str):
         if target.exists():
             log(f"  ⏭  .fenix/{fname} 已存在，跳过")
         else:
-            template = FENIXD_HOME / "templates" / fname
+            template = FENIX_HARNESS_HOME / "templates" / fname
             _write_new(
                 target,
                 template.read_text(encoding="utf-8") if template.exists() else "")
@@ -311,7 +311,7 @@ def _build_skeleton(project_root: Path, project_name: str, project_type: str):
     if verify_path.exists():
         log("  ⏭  .fenix/verify.yaml 已存在，跳过")
     else:
-        template = FENIXD_HOME / "core" / "verify_contract_template.yaml"
+        template = FENIX_HARNESS_HOME / "core" / "verify_contract_template.yaml"
         if template.exists():
             _write_new(verify_path, template.read_text(encoding="utf-8"))
             log("  ✅ .fenix/verify.yaml（契约模板，按项目实际取消注释启用）")
@@ -328,7 +328,7 @@ def _build_skeleton(project_root: Path, project_name: str, project_type: str):
     agents_dir = project_root / ".claude" / "agents"
     ensure_dir(agents_dir)
     for name in AGENT_LINKS:
-        symlink(FENIXD_HOME / "agents" / name, agents_dir / name)
+        symlink(FENIX_HARNESS_HOME / "agents" / name, agents_dir / name)
     ensure_dir(project_root / ".claude" / "worktrees")
 
     # 5. .gitignore
@@ -339,7 +339,7 @@ def _build_skeleton(project_root: Path, project_name: str, project_type: str):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="初始化 fenixd 工程骨架")
+    parser = argparse.ArgumentParser(description="初始化 Fenix Harness 工程骨架")
     parser.add_argument("dir", nargs="?", default=".", help="目标项目目录（默认当前目录）")
     parser.add_argument("--name", default=None, help="项目名（默认取目录名）")
     parser.add_argument("--type", default="web", choices=VALID_TYPES, help="项目类型（默认 web）")
@@ -376,7 +376,7 @@ def main():
     log(f"  项目目录: {project_root}")
     log(f"  项目名:   {project_name}")
     log(f"  项目类型: {project_type}")
-    log(f"  框架目录: {FENIXD_HOME}")
+    log(f"  框架目录: {FENIX_HARNESS_HOME}")
     log("")
 
     # 0. preflight（design D4）：骨架全读面校验，先于任何 mkdir/写盘——
@@ -386,7 +386,7 @@ def main():
     if missing:
         log("fenix-init — 骨架全读面缺失，中止（未创建任何目录/文件）：")
         for rel in missing:
-            log(f"  ⛔ 缺失: {FENIXD_HOME / rel}")
+            log(f"  ⛔ 缺失: {FENIX_HARNESS_HOME / rel}")
         raise SystemExit(2)
 
     try:

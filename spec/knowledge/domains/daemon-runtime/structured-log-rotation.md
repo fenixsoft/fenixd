@@ -2,7 +2,7 @@
 
 # 结构化日志与跨进程轮转
 
-`core/logger.py` 提供 JSON 结构化日志与跨进程安全的轮转，落盘 `.fenix/logs/fenixd.log`。
+`core/logger.py` 提供 JSON 结构化日志与跨进程安全的轮转，落盘 `.fenix/logs/fenix-harness.log`。
 
 ## 现行规则
 

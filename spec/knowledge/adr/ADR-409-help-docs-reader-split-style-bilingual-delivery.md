@@ -54,14 +54,14 @@ status: accepted
 
 ### D6 网站同步：清单单源 `manifest.json` + 整树复制 + 分语言 URL
 
-- fenixd 导出 `docs/help/manifest.json`（HELP_DOC_ORDER 顺序、分组双语名、中英 H1；`--check` 随 pytest 门）；网站 `docs.html` 卡片与帮助页导航按 manifest 生成，不再从文件树推断或硬编码分组——这是「文档目录跟随 docs/help 更新」的结构性解法。
-- 网站构建期从 fenixd 仓库整树复制 `docs/help`（含 `en/`、`diagrams/`、`images/`、`manifest.json`），每篇渲染两份：`help/<slug>.html`（zh-CN）与 `help/en/<slug>.html`（en）；`spec/knowledge/…` 链到 GitHub blob。
-- **部署顺序约束**：网站生产构建从 GitHub 拉 fenixd main，所以**必须先推 fenixd、再部署 website**，否则网站拉到旧树；上游树与网站管线不匹配时 verify 会拦住（实例：2026-12-17 推 website 截图时 verify 因旧管线不认 `diagrams/*.svg` 与知识页链接而失败，站点保持上一次成功部署）。
+- Fenix Harness 导出 `docs/help/manifest.json`（HELP_DOC_ORDER 顺序、分组双语名、中英 H1；`--check` 随 pytest 门）；网站 `docs.html` 卡片与帮助页导航按 manifest 生成，不再从文件树推断或硬编码分组——这是「文档目录跟随 docs/help 更新」的结构性解法。
+- 网站构建期从 Fenix Harness 仓库整树复制 `docs/help`（含 `en/`、`diagrams/`、`images/`、`manifest.json`），每篇渲染两份：`help/<slug>.html`（zh-CN）与 `help/en/<slug>.html`（en）；`spec/knowledge/…` 链到 GitHub blob。
+- **部署顺序约束**：网站生产构建从 GitHub 拉 Fenix Harness main，所以**必须先推 Fenix Harness、再部署 website**，否则网站拉到旧树；上游树与网站管线不匹配时 verify 会拦住（实例：2026-12-17 推 website 截图时 verify 因旧管线不认 `diagrams/*.svg` 与知识页链接而失败，站点保持上一次成功部署）。
 
 ## Consequences
 
 - 后续撰写或修订帮助文档的 agent 必读：本 ADR（背景与取舍）→ `help-docs.md`（规则）→ `/fenix-docs` skill（流程与清单）；docs_lint 八项与 `manifest --check` 随 full-suite 门，违规即红。
 - 新判据只能进 lint 不能只进指南；阈值调整须附实测数据（本次阈值全部有基线数据支撑，见 `docs/plans/2026-12-16-bmad-docs-gap-analysis.md`）。
 - 翻译时暴露的两处 lint 缺陷已修：S9 切句识别 ASCII `.!?`（版本号 / 小数不切）、查阅面豁免按剥掉 `en/` 后的路径继承。
-- 网站侧同步机制由 fenixd-website 工程 `bilingual-help-docs-manifest` SPEC 承载（已 done）；网站截图重拍（英文界面 1080p）直接提交。
+- 网站侧同步机制由 fenix-website 工程 `bilingual-help-docs-manifest` SPEC 承载（已 done）；网站截图重拍（英文界面 1080p）直接提交。
 - 未决：Dashboard 英文界面残留的后端中文字串（质量门禁名「契约固化中文」、验证进度「当前：…」、时间轴表头）属产品 i18n 缺口；中文原稿 08 篇「用户级页签 12 个」与当前界面（14 个）漂移，下次修订更正。

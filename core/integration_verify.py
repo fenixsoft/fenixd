@@ -71,7 +71,7 @@ from core.proc_utils import kill_process_group
 # 模块级日志通道（code-review item f828ec1f0c88）：save_round 等模块级台账
 # 写失败经裸 ``getLogger("fenixd.integration_verify")`` 记 WARNING 留排查痕迹
 # （fs_utils/proc_utils 等模块级通道同款；daemon 内经传播语义落项目
-# fenixd.log，多项目归属局限见 core/logger.py 注释）。车道级日志仍走注入
+# fenix-harness.log，多项目归属局限见 core/logger.py 注释）。车道级日志仍走注入
 # logger（IntegrationVerifyLane._log）。
 _logger = logging.getLogger("fenixd.integration_verify")
 
@@ -1527,7 +1527,7 @@ class VerdictReceiptWatcher(threading.Thread):
 _TERMINAL_HOOK = None
 _HOOK_LOCK = threading.Lock()
 
-# daemon 侧单例（fenixd 装配时 set_lane；pm_engine/信号消费经 get_lane 取用）
+# daemon 侧单例（Fenix Harness 装配时 set_lane；pm_engine/信号消费经 get_lane 取用）
 _LANE = None
 _LANE_LOCK = threading.Lock()
 

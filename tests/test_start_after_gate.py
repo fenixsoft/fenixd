@@ -384,7 +384,7 @@ class TestMetaPassThroughPaths(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # 按绝对路径直载 fenixd.py（tests/test_spec_scheduling.py 同款处方）：
-        # 独立模块名，不注册进 sys.modules['fenixd']，与全量回归其他 fenixd
+        # 独立模块名，不注册进 sys.modules['fenixd']，与全量回归其他 Fenix Harness
         # 导入互不串扰。
         spec = importlib.util.spec_from_file_location(
             "fenixd_start_after_gate_under_test", REPO_ROOT / "fenixd.py")

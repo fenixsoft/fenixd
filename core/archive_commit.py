@@ -18,7 +18,7 @@
 
 本模块的 warning 走裸 ``logging.getLogger("fenixd.archive_commit")`` 通道（经
 传播汇入全局 "fenixd" 日志器）。多项目同进程下该通道无自有 handler，记录会
-串写进最后构造 Logger 实例项目的 fenixd.log（core/logger.py item
+串写进最后构造 Logger 实例项目的 fenix-harness.log（core/logger.py item
 9ed664019b2d 的已知接受项），输出项目归属不确定，排障时按时间与上下文归属。
 """
 

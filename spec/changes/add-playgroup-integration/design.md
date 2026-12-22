@@ -4,7 +4,7 @@
 
 ## Context
 
-fenixd-playgroup 项目已交付可用 Windows 工位：manifest `~/.fenix-playgroup/registry.json`(0600) + `python3 -m playgroup describe --json` 契约 + JSONL 操作日志（`~/.fenix-playgroup/logs/<endpoint>.jsonl`）+ 8006 系 noVNC viewer。fenixd 侧目前零集成。当前实测环境：win11(container, healthy, viewer 127.0.0.1:8007)、physical-192-168-20-119(physical, healthy, 无 viewer)、img-verify(container, unreachable, 容器已停属正常)。
+fenixd-playgroup 项目已交付可用 Windows 工位：manifest `~/.fenix-playgroup/registry.json`(0600) + `python3 -m playgroup describe --json` 契约 + JSONL 操作日志（`~/.fenix-playgroup/logs/<endpoint>.jsonl`）+ 8006 系 noVNC viewer。Fenix Harness 侧目前零集成。当前实测环境：win11(container, healthy, viewer 127.0.0.1:8007)、physical-192-168-20-119(physical, healthy, 无 viewer)、img-verify(container, unreachable, 容器已停属正常)。
 
 硬约束：fenix 与 playgroup 不得强耦合——fenix 核心车道（daemon、派发、验证、实现）对 playgroup 零感知；playgroup 缺席机器上核心测试全绿；本仓不修改 fenixd-playgroup 仓任何代码（只读消费契约）。
 

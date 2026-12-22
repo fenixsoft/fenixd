@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-bigmodel 网关对「大上下文 × 长输出」请求存在静默丢弃：TCP 连接 ESTABLISHED、收发队列全零、转录零事件、进程 I/O 零变化，CLI 应用层无请求级超时只能无限等待。架构图页签的单体 `claude -p` 形态把这类危险请求密集化——SKILL.md 全文（实测约 16KB）内嵌首条 prompt、Explore 子代理取证报告（11KB+）全文回灌主 agent、主 agent 单轮生成完整候选 JSON，三轮挂点全部落在主 agent 大上下文轮，fenixd 与 fenix-desktop 双项目实测全部 1800s 超时；旁证是小上下文请求几十次零挂。`API_TIMEOUT_MS` 与重试上限只治「挂死」不治「必挂」。
+bigmodel 网关对「大上下文 × 长输出」请求存在静默丢弃：TCP 连接 ESTABLISHED、收发队列全零、转录零事件、进程 I/O 零变化，CLI 应用层无请求级超时只能无限等待。架构图页签的单体 `claude -p` 形态把这类危险请求密集化——SKILL.md 全文（实测约 16KB）内嵌首条 prompt、Explore 子代理取证报告（11KB+）全文回灌主 agent、主 agent 单轮生成完整候选 JSON，三轮挂点全部落在主 agent 大上下文轮，Fenix Harness 与 fenix-desktop 双项目实测全部 1800s 超时；旁证是小上下文请求几十次零挂。`API_TIMEOUT_MS` 与重试上限只治「挂死」不治「必挂」。
 
 ## Decision
 

@@ -385,13 +385,13 @@ class G1LifecycleMixin:
         # add-pipeline-throughput-governance D2 缺省处置改为升级拦截）：
         # 缺省 None → escalate（交集非空即拦截，不发起 merge、人工升级告警、
         # spec 保持可重试）；显式 "auto" = 保留自动收纳（stash→merge→恢复，pop
-        # 冲突保留条目）；显式 "block" 并入升级出口。fenixd 从
+        # 冲突保留条目）；显式 "block" 并入升级出口。Fenix Harness 从
         # worktree.mergeback_wip_overlap_policy 解析注入；解析细节与变更依据见
         # mergeback._wip_gate_policy。
         self._mergeback_wip_overlap_policy = mergeback_wip_overlap_policy
         # merge 前置预检逃生门（add-pipeline-throughput-governance 2.3）：
         # true 时跳过 WIP 重叠预检直接 merge（紧急推送用，冲突按既有失败路径
-        # 处理）。fenixd 从 worktree.merge_precheck_bypass（兼容顶层键）注入。
+        # 处理）。Fenix Harness 从 worktree.merge_precheck_bypass（兼容顶层键）注入。
         self._merge_precheck_bypass = merge_precheck_bypass
 
         # 构建产物路径判定器（evo-merge-back-wip-artifact-scope D4 /
@@ -406,14 +406,14 @@ class G1LifecycleMixin:
             has_build_artifacts=has_build_artifacts,
         )
 
-        # 已合并分支 GC 配置（add-merged-branch-gc 2.1）：fenixd 启动时经
+        # 已合并分支 GC 配置（add-merged-branch-gc 2.1）：Fenix Harness 启动时经
         # ConfigLoader.get_branch_gc_config 解析注入（enabled 缺省 True /
         # retention_days 缺省 7）。GC 仅在 daemon 启动清扫路径执行一次，
         # 构造期注入与「每轮启动取当时配置」语义天然对齐（30s 热更新对
         # 启动一次性动作无意义）。enabled=False 时 GC 环节整体跳过且无日志。
         self._branch_gc_enabled = bool(branch_gc_enabled)
         # retention_days 非法值（非 int / bool / < 1）在此兜底回退 7：
-        # 构造端（fenixd / 测试）直传不经 ConfigLoader 归一时仍不放大脏值。
+        # 构造端（Fenix Harness / 测试）直传不经 ConfigLoader 归一时仍不放大脏值。
         self._branch_gc_retention_days = (
             branch_gc_retention_days
             if isinstance(branch_gc_retention_days, int)

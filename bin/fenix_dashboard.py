@@ -15,7 +15,7 @@ Fenix Dashboard — 统一入口（Web / TUI / 项目注册）。
   - .fenix/logs/*.log   → 实时事件流
   - .fenix/verify-progress/ → 验证进度 / 报告 / 截图
   - .fenix/runs/*.jsonl → Agent 运行产物流（实时 LLM 对话 / 工具调用）
-  - ~/.config/fenixd/dashboard.yaml → 多项目监控配置
+  - ~/.config/fenix-harness/dashboard.yaml → 多项目监控配置
 
 路径解析（兼容两种调用）:
   - 经项目内 .fenix/bin/ 软链接调用 → 项目根 = ../..，core 在 ../core (.fenix/core)
@@ -299,7 +299,7 @@ def render_overview(specs, daemon_ok, agents=None):
     agent_count = len(agents)
 
     lines = [
-        f"  {BOLD}fenixd{RESET}: {d_icon}  │  "
+        f"  {BOLD}Fenix Harness{RESET}: {d_icon}  │  "
         f"{BOLD}SPECs{RESET}: {total}  │  "
         f"🚀 pushed: {pushed}  🎯 done: {done}  🔨 开发中: {implementing}  🔍 验证中: {testing}  ✅ 已通过: {verified}",
     ]

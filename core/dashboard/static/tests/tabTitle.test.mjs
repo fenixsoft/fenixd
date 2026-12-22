@@ -20,12 +20,12 @@ const readApp = () => readFileSync(join(STATIC_ROOT, 'src', 'app.tsx'), 'utf-8')
 // ── 纯逻辑直测 ───────────────────────────────────────────────────────
 
 test('projectPathTitle：SPEC 列表两段 → 项目名 · 页题词', () => {
-  assert.equal(projectPathTitle('/projects/fenixd', '项目'), 'fenixd · 项目');
-  assert.equal(projectPathTitle('/projects/fenixd', 'Projects'), 'fenixd · Projects');
+  assert.equal(projectPathTitle('/projects/fenix-harness', '项目'), 'fenix-harness · 项目');
+  assert.equal(projectPathTitle('/projects/fenix-harness', 'Projects'), 'fenix-harness · Projects');
 });
 
 test('projectPathTitle：SPEC 详情三段 → spec · 项目名', () => {
-  assert.equal(projectPathTitle('/projects/fenixd/add-iv-workstation-flavors', '项目'), 'add-iv-workstation-flavors · fenixd');
+  assert.equal(projectPathTitle('/projects/fenix-harness/add-iv-workstation-flavors', '项目'), 'add-iv-workstation-flavors · fenix-harness');
   assert.equal(projectPathTitle('/projects/ppt/evo-distill-retry-ledger-terminal-exit', 'Projects'), 'evo-distill-retry-ledger-terminal-exit · ppt');
 });
 

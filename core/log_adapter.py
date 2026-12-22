@@ -1,6 +1,6 @@
-"""log_adapter.py — 标准 logging.Logger → fenixd (component, message) 签名适配器。
+"""log_adapter.py — 标准 logging.Logger → Fenix Harness (component, message) 签名适配器。
 
-fenixd 车道内部日志接口是 core.logger.Logger 的双参签名
+Fenix Harness 车道内部日志接口是 core.logger.Logger 的双参签名
 ``info(component, message)``；测试缺省兜底与手工激活路径拿到的是标准
 ``logging.Logger``，需经本适配器转接（component 会被当消息、message 当
 位置参数，message 含 ``%`` 时还会格式化报错）。
@@ -17,7 +17,7 @@ import sys
 
 
 class StdLoggerAdapter:
-    """标准 ``logging.Logger`` → fenixd ``(component, message)`` 签名适配。
+    """标准 ``logging.Logger`` → Fenix Harness ``(component, message)`` 签名适配。
 
     多余参数两形态（strict 选择）：
 

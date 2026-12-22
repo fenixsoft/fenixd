@@ -2711,7 +2711,7 @@ def _iso_now(offset=None):
 
 
 class _RecDaemonLogger:
-    """可断言的 daemon logger 桩（fenixd 两参调用形态 info("fenixd", msg)）。"""
+    """可断言的 daemon logger 桩（Fenix Harness 两参调用形态 info("fenixd", msg)）。"""
 
     def __init__(self):
         self.records = []

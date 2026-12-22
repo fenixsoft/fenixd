@@ -396,7 +396,7 @@ class AdminAutoExecEngine:
                 return
             self._stop_event.clear()
             self._thread = threading.Thread(
-                target=self._loop, name="fenixd-admin-auto-exec", daemon=True,
+                target=self._loop, name="fenix-harness-admin-auto-exec", daemon=True,
             )
             self._thread.start()
         self.logger.info(

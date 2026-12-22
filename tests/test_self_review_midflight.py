@@ -79,7 +79,7 @@ def env(tmp_path):
     return {
         "root": root,
         "runs_dir": runs_dir,
-        "log_path": root / ".fenix" / "logs" / "fenixd.log",
+        "log_path": root / ".fenix" / "logs" / "fenix-harness.log",
         "window_start": now - timedelta(hours=1),
         "window_end": now + timedelta(minutes=5),
     }
@@ -98,7 +98,7 @@ def _write_run_file(runs_dir: Path, run_id: str, lines) -> Path:
 def _append_metric(log_path: Path, run_id: str, agent_type="implementer", turns=10,
                    cost=None, duration=100.0, terminal="success", spec=None,
                    model=None) -> None:
-    """向 fenixd.log 追加一条 run_metrics 指标行（runner._log_run_metrics 同形态）。
+    """向 fenix-harness.log 追加一条 run_metrics 指标行（runner._log_run_metrics 同形态）。
 
     agent_type=None 时省略该字段——evo-add-run-metrics-lane-baseline 1.3 之前
     maintenance 三车道与 context metrics 兜底行的历史形态，供 run_id 前缀推断
@@ -526,7 +526,7 @@ class TestDailySummarySection6:
         assert f"{ids[2]}（implementer）：turns=90（组中位 12，成功收尾）" in summary
         assert "### 离群 run 事件流深扫（API 停滞与中途 error）" in summary
         assert f"- {ids[2]}: stall=3 max_gap=100.0s 中途stderr=2" in summary
-        assert "### 编排救回痕迹（fenixd.log 关键词归组）" in summary
+        assert "### 编排救回痕迹（fenix-harness.log 关键词归组）" in summary
         assert "provider switched=1" in summary
         # 既有五节保持完整
         for head in ("## 1. STATE 终态分布", "## 2. runs 统计（窗口内）",
@@ -1216,7 +1216,7 @@ class TestRunMetricsModelField:
         )
         runner.logger.close()
 
-        log_file = log_dir / "fenixd.log"
+        log_file = log_dir / "fenix-harness.log"
         ctx_rows = []
         for raw in log_file.read_text(encoding="utf-8").splitlines():
             raw = raw.strip()

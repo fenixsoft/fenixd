@@ -42,8 +42,8 @@ from pathlib import Path
 
 from core.timelib import parse_ts
 
-# 可传播到 fenixd 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
-# 收敛旁路裸 getLogger("pm_engine")，保证 WARNING 落入 fenixd.log）
+# 可传播到 Fenix Harness 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
+# 收敛旁路裸 getLogger("pm_engine")，保证 WARNING 落入 fenix-harness.log）
 _logger = logging.getLogger("fenixd.pm_engine.spec_integrity")
 
 # 「已交付未落盘」独立信号（alert-noise-governance 1.2）：目录无认可内容但

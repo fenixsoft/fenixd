@@ -13,12 +13,12 @@ fenix 系 dsh 插件（sidebar-tabs / auth / chat-polish / dashboard-bridge / se
 - **官方插件先例即规范**：宿主发行包官方插件全部持声明访问——action-cards 静态声明 `["slots","locale","remote"]`，cc-import 同款声明并经 `ctx.inject([...])` 子上下文消费 remote 服务。
 - **跟随装配纪律（桥接插件先例）**：跟随安装接入点 MUST 先于固定条目注入与项目同步——挂载点 src 在注册期即拼串取快照缓存（非渲染惰性求值），晚装入首轮面板取到未初始化缓存。装配形态=模块级快照缓存 + `locale/change`/`theme/change` 事件先刷新缓存再广播 + 1s 轮询兜底 late provide（服务闸已开时读取不抛错，重复读幂等）；晚于宿主切换的挂载（右缘页签首开/新面板注册）从缓存取初始注入档，注入档 SHALL 为宿主最近档而非安装时快照。宿主服务缺席/坏值全链降级（缓存 undefined→输出与无跟随现状逐字节一致、不订阅、无报错），降级面收敛在单模块，其它模块不感知能力存在与否。
 - **插件自绘文案跟随**：插件注入 dsh web 的纯 DOM 自绘控件文案经插件内词典模块跟随宿主档——宿主档经跟随装配链喂入（初始快照 + 事件实时刷新），值域白名单归一，白名单外忽略维持 last-known-good；无宿主语言服务时降级 zh=既有中文现状，行为零回归。
-- **自持 iframe 偏好推送双仓镜像**：桥接插件向自持 iframe（fenixd dashboard embed 页）广播宿主偏好，消息形状 `{kind:'fenix-locale', locale:'zh-CN'|'en-US'}` / `{kind:'fenix-theme', theme}`，kind 字面量与 fenixd 侧通道常量逐字节一致（双仓镜像值纪律，任一侧改动必改另一侧、两侧单测各自钉值）；广播仅发在册窗口（成员资格为唯一发送闸，单窗口抛错跳过并摘除）。fenixd iframe 侧接收规则单源见 locale-i18n / ui-theme 页。
+- **自持 iframe 偏好推送双仓镜像**：桥接插件向自持 iframe（Fenix Harness dashboard embed 页）广播宿主偏好，消息形状 `{kind:'fenix-locale', locale:'zh-CN'|'en-US'}` / `{kind:'fenix-theme', theme}`，kind 字面量与 Fenix Harness 侧通道常量逐字节一致（双仓镜像值纪律，任一侧改动必改另一侧、两侧单测各自钉值）；广播仅发在册窗口（成员资格为唯一发送闸，单窗口抛错跳过并摘除）。Fenix Harness iframe 侧接收规则单源见 locale-i18n / ui-theme 页。
 - **多语言页面语言无关判定锚点**：插件与嵌入页面逻辑禁止用中文前缀字符串匹配做状态判定（如 `indexOf('调用 AI')===0` 对 en 档失明）——用 DOM 结构标记（如 `innerHTML.indexOf('streaming-dots')`）作语言无关锚点。
 
 ## 代码锚点
 
-fenixd 侧（iframe 通道与宿主档应用，路径相对 fenixd 仓根）：
+Fenix Harness 侧（iframe 通道与宿主档应用，路径相对 Fenix Harness 仓根）：
 
 - iframe 侧语言通道（LOCALE_MESSAGE_KIND 镜像值 + source/origin/kind/值域四层校验）：core/dashboard/static/src/utils/localeChannel.ts
 - iframe 侧主题通道（结构先例）：core/dashboard/static/src/utils/themeChannel.ts

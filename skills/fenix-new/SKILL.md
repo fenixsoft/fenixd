@@ -479,7 +479,7 @@ attrs 一并写入：`sm.add_spec('<spec-name>', {'status': 'drafted', 'priority
 
 未指定时不写该键（缺省 null，立即进入调度）。
 
-告知用户：**「SPEC `<name>` 已创建并注册。fenixd 会自动拾取并开始实现。」**
+告知用户：**「SPEC `<name>` 已创建并注册。Fenix Harness 会自动拾取并开始实现。」**
 
 ### 5. 自动提交 spec（防 merge-back autostash 熔断）
 

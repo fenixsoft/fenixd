@@ -27,7 +27,7 @@ lines = [
     line("2026-09-08T12:03:00.010000Z", "Updated SPEC 'spec-x'",
          updates={"status": "implementing"}),
 ]
-(logs / "fenixd.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+(logs / "fenix-harness.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 tl = get_spec_timeline(tmp, "spec-x")
 back = [e for e in tl if e["kind"] == "state"

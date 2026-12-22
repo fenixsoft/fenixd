@@ -2,7 +2,7 @@
 
 # daemon 单例保证
 
-同一项目同时只允许一个 fenixd daemon 实例运行，杜绝双 daemon 并发读 `STATE.md` 造成双派发 agent。
+同一项目同时只允许一个 Fenix Harness daemon 实例运行，杜绝双 daemon 并发读 `STATE.md` 造成双派发 agent。
 
 ## 现行规则
 

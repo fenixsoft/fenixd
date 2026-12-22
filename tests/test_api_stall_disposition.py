@@ -109,8 +109,8 @@ class _RecExecutor:
 
 
 def _read_metric_rows(tmp_path: Path, terminal: str | None = None) -> list[dict]:
-    """从 fenixd.log 读取 metric_type=run_metrics 结构化行（可按 terminal 过滤）。"""
-    log_file = tmp_path / ".fenix" / "logs" / "fenixd.log"
+    """从 fenix-harness.log 读取 metric_type=run_metrics 结构化行（可按 terminal 过滤）。"""
+    log_file = tmp_path / ".fenix" / "logs" / "fenix-harness.log"
     if not log_file.exists():
         return []
     results = []

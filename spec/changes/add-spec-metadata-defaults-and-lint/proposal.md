@@ -1,6 +1,6 @@
 ## Why
 
-SPEC-A 与 SPEC-C 把 `title_en`、`locale` 两个 `.spec.yaml` 字段的写入交给了起草 agent（fenix-new 技能 §3.1.4 / §3.1.5），框架只在取值非法时拦截，字段缺失为了零迁移视为合法。实际漏网已经发生：fenixd-website 项目的 `bilingual-help-docs-manifest` 全文英文起草，却既没有 `title_en` 也没有 `locale`，于是英文界面下标题回落中文、agent 产物按项目 `zh` 写成中文。规则都在，只是依赖 agent 自觉。
+SPEC-A 与 SPEC-C 把 `title_en`、`locale` 两个 `.spec.yaml` 字段的写入交给了起草 agent（fenix-new 技能 §3.1.4 / §3.1.5），框架只在取值非法时拦截，字段缺失为了零迁移视为合法。实际漏网已经发生：fenix-website 项目的 `bilingual-help-docs-manifest` 全文英文起草，却既没有 `title_en` 也没有 `locale`，于是英文界面下标题回落中文、agent 产物按项目 `zh` 写成中文。规则都在，只是依赖 agent 自觉。
 
 同类缺口还有一处：SPEC-B 的回填脚本 `scripts/backfill_spec_title_en.py` 默认按脚本所在仓库解析项目根，在其它项目目录下运行时对那个项目无效；其它注册项目（dsh-plugins 16、fenixd-playgroup 4、scheduling-showcase 3）的活跃 SPEC 至今没有英文标题。
 

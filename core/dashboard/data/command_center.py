@@ -46,7 +46,7 @@ logger = logging.getLogger("fenixd.dashboard.data.command_center")
 # 部门分区花名册：zone →（编制内 lane 全集，固定序）。零 run 的编制内车道
 # 也 MUST 出卡（specs「花名册卡与观测数据合并」Requirement：编制内岗位可见）。
 # 2026-10-28 用户定稿重划五线：设计线（场景生成/验证）、self-review→质量线、
-# evolution→运营线；**testing（tester）与 scan 取消出卡**（fenixd 测试在实现/
+# evolution→运营线；**testing（tester）与 scan 取消出卡**（Fenix Harness 测试在实现/
 # 修复 run 内部执行、扫描由代码评审承担，两车道从未派发）；ocr 未划线
 # （观测到才落「其他」）。
 ZONE_DEMAND = "需求线"
@@ -879,7 +879,7 @@ def aggregate_org(registry_projects, project=None, *, now=None, window=WINDOW_TO
 
     # 需求规划（planner）派生口径（2026-10-28 用户定稿）：每个需求固定计 1 次
     # 需求规划派发，代表 /fenix-new 时 AI 与人类讨论的过程——不消费真实
-    # planner- run 产物（fenixd 需求人工提，该车道零真实派发）。窗口口径与
+    # planner- run 产物（Fenix Harness 需求人工提，该车道零真实派发）。窗口口径与
     # 需求数量一致（按 SPEC created）。
     spec_count = 0
     specs_list: list = []

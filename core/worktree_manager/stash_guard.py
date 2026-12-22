@@ -896,7 +896,7 @@ class G6StashGuardMixin:
         启动并 ``ensure_clean_tree`` 压栈，仅靠「栈顶 sha 未变」复核无法区分
         「滞留旧条目」与「刚被 merge-back 压入的条目」，可能把后者当滞留条目
         弹出恢复到干净主树、令 ``restore_after_merge`` 落空（LIFO 错配）。
-        锁为非重入 ``threading.Lock``：本调用链（fenixd 主循环 →
+        锁为非重入 ``threading.Lock``：本调用链（Fenix Harness 主循环 →
         engine.reclaim_stale_autostash_if_idle → 本方法）进入时不持有该锁，
         临界区内也不调用会再次取锁的函数（不调 ``ensure_clean_tree`` /
         ``merge_back_from_branch``）。以非阻塞 acquire 参与互斥：锁被占用

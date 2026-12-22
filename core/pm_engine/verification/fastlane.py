@@ -166,7 +166,7 @@ VERIFIED_RESET_FIELDS = {
 # 「纯点分模块链不计入影响面」声明相反，且被 build_fastlane_items 单
 # 失败场景兜底用作 item["file"] 指向仓库根不存在/错误路径。
 _AFFECTED_PATH_RE = re.compile(
-    r"\b(?:core|bin|docs|tests|agents|scripts|src|fenixd)[\w\-]*/[\w\-./]*\.[A-Za-z0-9]+"
+    r"\b(?:core|bin|docs|tests|agents|scripts|src|fenixd|fenix-harness)[\w\-]*/[\w\-./]*\.[A-Za-z0-9]+"
     r"|[\w\-]+(?:/[\w\-]+)+\.(?:py|md|ya?ml|json|toml|ts|tsx|js|jsx|vue|html|css|scss|svelte)\b"
 )
 
@@ -305,7 +305,7 @@ def _affected_path_reject_reason(path: str) -> str:
     伪造路径（``core/../../x.py`` 逃出仓库根）可把修复动作引向仓库之外，
     故提取后即拒两类形态：
     - 含「..」路径段（目录穿越）；
-    - 绝对路径形态（前导 ``/``——``fenixd/`` 前缀剥离可把 ``fenixd//x.py``
+    - 绝对路径形态（前导 ``/``——``fenix-harness/`` 前缀剥离可把 ``fenix-harness//x.py``
       归一成 ``/x.py``，绝对形态并非正则不可达）。
     普通仓库相对路径（core/pm_engine/x.py）不受影响。
     """
@@ -330,13 +330,15 @@ def extract_affected_files(attribution_text, logger=None) -> list:
     seen: list = []
     for m in _AFFECTED_PATH_RE.findall(attribution_text):
         # 前缀归一（code-review c2e0ab174d70）：judge 以绝对路径
-        # /root/fenixd/core/… 提及影响面时，\b 词边界落在 root/ 与
-        # fenixd 之间，会提取出 fenixd/core/… 形态的伪仓库相对路径；
+        # /root/fenix-harness/core/… 提及影响面时，\b 词边界落在 root/ 与
+        # fenix-harness 之间，会提取出 fenix-harness/core/… 形态的伪仓库相对路径；
         # 剥去该前缀还原仓库相对形态，保证注入 code-fix item 的 file
-        # 键恒为仓库相对路径（仓库布局无 fenixd/ 子目录前缀，归一无
+        # 键恒为仓库相对路径（仓库布局无 fenix-harness/ 子目录前缀，归一无
         # 误伤）。归一后去重，同文件双形态不重复入列。
-        if m.startswith("fenixd/"):
-            m = m[len("fenixd/"):]
+        for _prefix in ("fenix-harness/", "fenixd/"):
+            if m.startswith(_prefix):
+                m = m[len(_prefix):]
+                break
         reject = _affected_path_reject_reason(m)
         if reject:
             if logger is not None:

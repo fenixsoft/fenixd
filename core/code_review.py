@@ -21,7 +21,7 @@ daemon/admin_monitor 层）。
 失败、疑似错名分片点名、items.jsonl 损坏跳过、STATE 判重读取失败、
 code_review_state.json 写入失败）走裸 ``logging.getLogger("fenixd.code_review")``。
 多项目同进程下该裸子日志器无自有 handler，记录按传播语义串写进最后构造
-实例项目的 fenixd.log，生效级别随最后实例的 _level 漂移（core/logger.py
+实例项目的 fenix-harness.log，生效级别随最后实例的 _level 漂移（core/logger.py
 明示的 last-wins 局限，item 9ed664019b2d）——跨项目排障时知悉这些记录
 可能落错项目的日志文件。
 """

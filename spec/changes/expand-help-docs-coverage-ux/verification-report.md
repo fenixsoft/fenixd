@@ -46,7 +46,7 @@
 | help-feedback-form-controls | 反馈表单控件态（提交流的上半场）：选「有用」后文字框与「提交反馈」按钮出现、可用且不被遮挡（FeedbackBar verdict 分支 index.tsx:813-830）。提交成功态由 help-feedback-ui-submit 全流程场景覆盖（done 分支整卡替换渲染，表单态断言须在提交前终态评估）。 | pass | 0/6 | - |
 | help-regression-16-doc-render-images | 帮助中心既有功能回归（16 号半场）：navigate 直达 ?doc=guides/16-prototype-annotation.md 渲染该文档且正文图片经 /api/help/image 端点伺服可见（6 处截图引用）。断言仅终态生效，从 help-regression-doc-switch-url-image 拆出后本场景终态即 16 号，图片断言可评（restructure 轮同选择器已验证：img[alt=…][src*=]）。 | pass | 0/6 | - |
 | llms-txt-check-blocks-drift | --check 拦截漂移：临时放置未收录文档后 --check 非零退出且差异输出列出该文档路径，探针文档清理复原 | pass | 0/2 | - |
-| help-feedback-persisted-jsonl | 反馈端点落盘契约：POST /api/help/feedback 提交后 FRAMEWORK_ROOT/.fenix/help_feedback.jsonl 新增一行，含 doc 相对路径、verdict、可选文字、时间戳四字段（依赖 help-feedback-endpoint-contract 先行提交）。落盘位置为 serving 实例项目根（help_routes.py:287 _server_mod.FRAMEWORK_ROOT/.fenix/，本轮 serving 根=/root/fenixd），非 cli 探针 cwd（验证快照）——探针按两候选路径检索。 | pass | 0/4 | - |
+| help-feedback-persisted-jsonl | 反馈端点落盘契约：POST /api/help/feedback 提交后 FRAMEWORK_ROOT/.fenix/help_feedback.jsonl 新增一行，含 doc 相对路径、verdict、可选文字、时间戳四字段（依赖 help-feedback-endpoint-contract 先行提交）。落盘位置为 serving 实例项目根（help_routes.py:287 _server_mod.FRAMEWORK_ROOT/.fenix/，本轮 serving 根=/root/fenix-harness），非 cli 探针 cwd（验证快照）——探针按两候选路径检索。 | pass | 0/4 | - |
 
 ## 本轮场景集变更
 

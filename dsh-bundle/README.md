@@ -1,8 +1,8 @@
 # fenix-dsh-bundle
 
-fenixd 的 dsh 通道 Bundle：把 ADR-269 门禁体系（Task 工具族、三守卫、非交互审批、模型显式配置、
+Fenix Harness 的 dsh 通道 Bundle：把 ADR-269 门禁体系（Task 工具族、三守卫、非交互审批、模型显式配置、
 AGENTS.md 约定载体）接入 [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh)（DeepSeek Harness）。
-本 Bundle 供 **headless 车道**专用——fenixd 以无人值守 `dsh headless` 派发实现工作。
+本 Bundle 供 **headless 车道**专用——Fenix Harness 以无人值守 `dsh headless` 派发实现工作。
 
 探针结论与母设计投影表修正建议见 [docs/probe-findings.md](docs/probe-findings.md)。
 
@@ -11,9 +11,9 @@ AGENTS.md 约定载体）接入 [dsh](https://www.npmjs.com/package/@deepseek-ai
 | Bundle 版本 | dsh 运行时 | 说明 |
 | --- | --- | --- |
 | 0.1.0 | **0.2.0-rc.2**（原钉版） | peerDependencies 精确钉 `@deepseek-ai/dsh`、`@deepseek-ai/dsh-app-boot`、`@deepseek-ai/dsh-tools` 为 `0.2.0-rc.2`，`@deepseek-ai/cordis` `~4.0.4` |
-| 0.1.0 | **0.2.2-rc.1**（2026-11-09 升版，2026-11-27 被 rc.5 取代） | 2026-11-09 dsh 服务重启升级到 0.2.2-rc.1 后 peerDependencies 三键同步钉 `0.2.2-rc.1`（`@deepseek-ai/cordis` 仍 `~4.0.4`）；fenixd 侧 `dsh_adapter.DSH_VERSION_WHITELIST` 同步追加；事件投影契约经 `bin/dsh_acceptance.py smoke` 全链冒烟复核 |
+| 0.1.0 | **0.2.2-rc.1**（2026-11-09 升版，2026-11-27 被 rc.5 取代） | 2026-11-09 dsh 服务重启升级到 0.2.2-rc.1 后 peerDependencies 三键同步钉 `0.2.2-rc.1`（`@deepseek-ai/cordis` 仍 `~4.0.4`）；Fenix Harness 侧 `dsh_adapter.DSH_VERSION_WHITELIST` 同步追加；事件投影契约经 `bin/dsh_acceptance.py smoke` 全链冒烟复核 |
 | 0.1.0 | **0.2.2-rc.5**（当前钉版，2026-11-27 升版） | 2026-11-26 宿主 dsh 升级到 0.2.2-rc.5（健康门已改 `DSH_MIN_VERSION` 最低版本制，runtime 本身不在拦截面）后 profile 组装以 peer 不符**跳过本 Bundle**——`@deepseek-ai/dsh-app-boot`、`@deepseek-ai/dsh-tools` 两个精确钉键同步升 `0.2.2-rc.5`（`@deepseek-ai/dsh` 为 `>=0.2.2-rc.1` 区间、`@deepseek-ai/cordis` 仍 `~4.0.4`，均不动）；事件投影契约经 `bin/dsh_acceptance.py smoke` 全链冒烟复核 |
-| 0.1.0 | **≥ 0.2.2-rc.1**（下限制，2026-11-26 起） | fenixd 健康门由逐版本白名单改为**最低兼容版本** `dsh_adapter.DSH_MIN_VERSION = "0.2.2-rc.1"`（用户裁定：高于下限一律接手，防 daemon 按门内指引把 live 升过的 dsh 降级回去）；高于下限的 dsh 升版仍须按上行流程升版 Bundle 并过全链冒烟复核投影契约 |
+| 0.1.0 | **≥ 0.2.2-rc.1**（下限制，2026-11-26 起） | Fenix Harness 健康门由逐版本白名单改为**最低兼容版本** `dsh_adapter.DSH_MIN_VERSION = "0.2.2-rc.1"`（用户裁定：高于下限一律接手，防 daemon 按门内指引把 live 升过的 dsh 降级回去）；高于下限的 dsh 升版仍须按上行流程升版 Bundle 并过全链冒烟复核投影契约 |
 
 版本不符时 dsh 以 `evaluatePluginCompatibility` 校验 peer 并**跳过本 Bundle**（stderr 显式版本错误，
 不静默降级）；随后因显式模型配置未应用，headless 车道将以 `MISSING_CREDENTIAL` 退出（见已知限制 3）。
@@ -73,7 +73,7 @@ DSH_HOME=$DSH_HOME dsh plugin --profile fenix remove fenix-dsh-bundle
 | `baseURL` | ✓ | OpenAI 兼容端点（`api` 固定 `openai-completions`） |
 | `apiKeyEnv` | ✓ | 凭据环境变量名（运行时须已导出，否则 `MISSING_CREDENTIAL`） |
 | `model` | ✓ | 模型 id，渲染为 providers models 目录唯一条目与 `agent-default-model.model` |
-| `api` | — | 线协议（pi-ai api 类型，如 `anthropic-messages` / `openai-completions`）；缺省 `openai-completions`。provider 链 baseurl 为 Anthropic 兼容形态（如 bigmodel `/api/anthropic`）时须配 `anthropic-messages`——fenixd 侧经 `agent.dsh_api` 配置键渲染（2026-10-14 验收实证：协议错配即 TRANSPORT 断流） |
+| `api` | — | 线协议（pi-ai api 类型，如 `anthropic-messages` / `openai-completions`）；缺省 `openai-completions`。provider 链 baseurl 为 Anthropic 兼容形态（如 bigmodel `/api/anthropic`）时须配 `anthropic-messages`——Fenix Harness 侧经 `agent.dsh_api` 配置键渲染（2026-10-14 验收实证：协议错配即 TRANSPORT 断流） |
 | `contextWindow` / `maxTokens` | — | 缺省 262144 / 32768 |
 | `headers` | — | 附加请求头（键值对） |
 
@@ -96,7 +96,7 @@ ADR-269 裁定「门禁与项目约定走入库 CLAUDE.md」。claude 通道原�
 变体落地：
 
 - **机制**：仓库根 `AGENTS.md` 为**实体文件**，内容与 `CLAUDE.md` 逐字节一致（sha256 全等）。
-  不以软链落地的原因：fenixd 交付物守卫 `worktree_manager/queries.py file_exists_on_branch`
+  不以软链落地的原因：Fenix Harness 交付物守卫 `worktree_manager/queries.py file_exists_on_branch`
   判 symlink（git mode 120000）非落地交付物，软链形态会被确定性打回。claude 通道读 CLAUDE.md、
   dsh 通道读 AGENTS.md，两通道内容等价；
 - **实测**：实体文件下 DSH_HOME 隔离会话注入消息含完整 CLAUDE.md 正文且仅一条（去重生效）；
@@ -110,7 +110,7 @@ ADR-269 裁定「门禁与项目约定走入库 CLAUDE.md」。claude 通道原�
 
 ## 会话标题装配（session-title）
 
-fenixd 经 dsh headless 派发的会话在 web 默认视图以首条消息截断为题，多 run 并发时无法辨认。
+Fenix Harness 经 dsh headless 派发的会话在 web 默认视图以首条消息截断为题，多 run 并发时无法辨认。
 本 Bundle 提供 `src/session-title.ts` 插件：会话创建时从 spawn 环境
 （`FENIX_RUN_PROJECT_ROOT` / `FENIX_RUN_WORKTREE`）派生确定性标题
 `<项目名> · <worktree 名>`（UTF-8 按字节截断，缺省上限 120 字节；两环境变量都缺时跳过，
@@ -126,7 +126,7 @@ fenixd 经 dsh headless 派发的会话在 web 默认视图以首条消息截断
   一切异常必须吞掉。
 - **标题来源**：dsh `session-title` 服务三来源 newest-wins（fallback 首条消息摘要 /
   provider LLM 生成 / rename 用户改名）；本插件走 `rename()`——`source=user` **pin 住**，
-  后续消息不再调度 LLM 生成（这正是 fenixd 需要的：确定性标题不被宿主改写）。装配冒烟
+  后续消息不再调度 LLM 生成（这正是 Fenix Harness 需要的：确定性标题不被宿主改写）。装配冒烟
   （临时 DSH_HOME + link 挂载 + dump-config）见 `tests/session-title.test.ts`。
 
 ## 会话归档 helper（session-tidy-helper）
@@ -186,17 +186,17 @@ mock 步骤协议（`tests/fixtures/mock-model-server.mjs` 头注）：`{"kind":
 ## 已知限制
 
 1. **批内并行判定**：dsh 原生 subagent 在父事件流中无嵌套事件（只有最终文本），无法对齐 claude 的
-   批内并行事件形状——fenixd 语义在 dsh 通道降级为串行调用。
+   批内并行事件形状——Fenix Harness 语义在 dsh 通道降级为串行调用。
 2. **usage**：`status(step_end)` 携带逐条 usage，`final` 不带；累计需消费方求和（探针结论：
    `usage_source: available`，无降级路径）。
 3. **版本不符残余边缘**：peer 不符 → dsh 跳过 Bundle（stderr 显式版本错误）→ 显式配置不应用。
    宿主无默认档凭据时以 `MISSING_CREDENTIAL` exit 1（fail-fast，实测）；宿主存在默认档凭据时
    dsh 会带警告继续跑默认路由——Bundle 被跳过时连同 patch 一起失效，无法在 Bundle 内拦截，
-   由 fenixd 派发层保证凭据卫生（不导出默认档 key）。
+   由 Fenix Harness 派发层保证凭据卫生（不导出默认档 key）。
 4. **会话内状态**：Task 工具族状态表在进程内存（会话内一致）；dsh 会话 resume 不恢复任务表。
 5. **`--json` 投影截断**：单字符串 8 KiB / 整行 32 KiB 截断 + `truncated: true`（仅投影层，执行层
    完整）；消费方必须检查该标志。
 6. **技能目录**：dsh 不扫 `.claude/skills`（根为 `$DSH_HOME/skills`、`~/.agents/skills`、项目
-   `.dsh/skills`/`.agents/skills` 与 `customSkillDirs` 配置）；fenixd 技能需软链桥接，本 Bundle 不代劳。
+   `.dsh/skills`/`.agents/skills` 与 `customSkillDirs` 配置）；Fenix Harness 技能需软链桥接，本 Bundle 不代劳。
 7. **构建脚本**：以依赖树整体安装时 pnpm 可能拦截原生模块构建脚本（`node-pty`/`koffi` 等）；
    headless 车道不依赖这些原生件，按 `ignoredBuiltDependencies` 声明跳过即可。

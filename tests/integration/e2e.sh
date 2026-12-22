@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# fenixd 集成测试容器内主编排（由宿主 run.sh 以 `bash /opt/it/e2e.sh` 启动）
+# Fenix Harness 集成测试容器内主编排（由宿主 run.sh 以 `bash /opt/it/e2e.sh` 启动）
 # =============================================================================
 # 全链顺序（真实模式）：HTTPS 克隆框架 → install.sh → 夹具项目创建 → 依注入
 # 环境变量生成 .fenix/config.yaml → dashboard 前端 dist 缺失时先构建 →
@@ -24,7 +24,7 @@ set -uo pipefail
 
 MODE="${FENIX_IT_MODE:-real}"
 ART="${FENIX_IT_ARTIFACTS_DIR:-/artifacts}"
-GIT_REPO="${FENIX_IT_GIT_REPO:-https://github.com/fenixsoft/fenixd.git}"
+GIT_REPO="${FENIX_IT_GIT_REPO:-https://github.com/fenixsoft/fenix-harness.git}"
 GIT_REF="${FENIX_IT_GIT_REF:-main}"
 PLUGINS_REPO="${FENIX_IT_PLUGINS_REPO:-}"
 TIMEOUT="${FENIX_IT_TIMEOUT:-3600}"

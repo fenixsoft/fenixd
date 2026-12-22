@@ -9,7 +9,7 @@ AdminMonitor 对终态处置组的只读生效核查判定：判「处置是否�
 
 - 生效核查禁凭 STATE 当前状态快照单源判定：处置组终态后核对 spec 状态，`frozen=True` 不直接判「处置未生效」——须先核查处置组完成时刻之后是否存在指向该 spec 的合法推进轨迹，任一命中即判「已生效、被新代际取代」。
 - 代际锚点为处置组完成时刻：处置记录无独立终态时间字段，以组内最新记录的 `created` 为锚（与既有 grace 门 max(created) 口径一致）；轨迹行的日志时间戳必须落在 [锚点, now]，早于锚点的候选行不构成证据。
-- 轨迹证据源为状态推进留痕日志家族（fenixd.log 及轮转备份，尾部限量 + mtime 剪枝复用既有读面），匹配契约：`Transition:` 与 `Gate transition:` 两族成功行前缀均认；from→to 属合法迁移（VALID_TRANSITIONS / GATE_TRANSITIONS）；spec 名与本组 spec 精确锚定；channel 不限（auto/manual/recovery 皆认——frozen spec 的自动推进本就被冻结剥离拦截，锚后能出现合法前移必然先有解冻/复位动作，方向安全）。
+- 轨迹证据源为状态推进留痕日志家族（fenix-harness.log 及轮转备份，尾部限量 + mtime 剪枝复用既有读面），匹配契约：`Transition:` 与 `Gate transition:` 两族成功行前缀均认；from→to 属合法迁移（VALID_TRANSITIONS / GATE_TRANSITIONS）；spec 名与本组 spec 精确锚定；channel 不限（auto/manual/recovery 皆认——frozen spec 的自动推进本就被冻结剥离拦截，锚后能出现合法前移必然先有解冻/复位动作，方向安全）。
 - 非成功行不构成轨迹：Cannot transition / Invalid transition / Idempotent / Frozen-stripped 等形态不计入。
 - 判「被新代际取代」时的消解簿记：旧处置组转记已消解终态留痕（附轨迹证据行引用，不带 escalate=true，不升级人工）；旧组关联 SIGNAL 记录 `mark_signal_handled` 收口；新代际条目以独立于旧组 sig_type 的类型键（`superseded_generation`）落账、携带旧组引用与轨迹证据行、开立即终态/handled 留痕形态——不进未处理人工告警面，不触发人工升级或仲裁调查；冻结态本身的关注由既有解冻调度/监视机制负责。
 - 回环抑制靠信号收口自然达成：旧组关联信号收口后，孤儿扫描按未处理信号查询不再命中而跳过本组，不重复转记、不重复开立新代际条目；新代际条目类型键必须独立于旧组 sig_type（复用旧键会每轮重扫描重转记，形成同键回环）。

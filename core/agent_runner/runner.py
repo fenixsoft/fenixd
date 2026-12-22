@@ -1,5 +1,5 @@
 """
-runner.py — AgentRunner 门面（Agent execution engine for fenixd）.
+runner.py — AgentRunner 门面（Agent execution engine for Fenix Harness）.
 
 Spawns claude CLI subprocesses to run implementer and verifier Agents.
 Handles result parsing, retry logic, and token/turn budget control.
@@ -9960,7 +9960,7 @@ class AgentRunner:
 
         ``estimate_spec_scale`` 与轮数 sizing 同文件单点（禁止第二套
         tasks.md/交付物解析）；传入 runner Logger 实例使 WARNING 落本项目
-        fenixd.log。仅 implementer 车道取数（fast-track 车道既有 higher 档
+        fenix-harness.log。仅 implementer 车道取数（fast-track 车道既有 higher 档
         加成不动，不叠加 sizing 抬升）；非实现车道/解析异常回退 None——
         None 等价「不抬升」（liveness 消费侧对 None 短路），行为与引入前
         逐位一致。
@@ -10049,7 +10049,7 @@ class AgentRunner:
         ``full_scale_threshold`` 时抬到 max(base, suggested)）> base。推算输入
         ``estimate_spec_scale``（与 fast-track 规模预检同文件单点，禁止再造
         第二套 tasks.md/交付物解析）；传入 runner Logger 实例使 WARNING 落
-        **本项目** fenixd.log（core/logger.py 项目归属约定）。解析异常
+        **本项目** fenix-harness.log（core/logger.py 项目归属约定）。解析异常
         WARNING 回退 base 不阻断派发。
 
         推算与快照仅限实现车道（``IMPL_LANE_AGENT_TYPES``）：dispute-judge /

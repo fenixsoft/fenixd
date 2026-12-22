@@ -55,8 +55,8 @@ class TestUnitNaming:
         d = tmp_path / "a b/c"
         d.mkdir(parents=True)
         name = sh.unit_name_for(tmp_path / "a b" / "c")
-        assert name.startswith("fenixd-c-")
-        assert sh.unit_name_for(tmp_path / "???") == f"fenixd-project-{__import__('hashlib').md5(str(tmp_path / '???').encode()).hexdigest()[:6]}.service"
+        assert name.startswith("fenix-harness-c-")
+        assert sh.unit_name_for(tmp_path / "???") == f"fenix-harness-project-{__import__('hashlib').md5(str(tmp_path / '???').encode()).hexdigest()[:6]}.service"
 
     def test_stable_across_calls(self, tmp_path):
         assert sh.unit_name_for(tmp_path) == sh.unit_name_for(tmp_path)
@@ -230,7 +230,7 @@ class TestSystemctlUnavailable:
     def test_unit_installed_unavailable_raises(self):
         with mock.patch.object(sh, "systemctl_available", return_value=False):
             with pytest.raises(sh.SystemdHostingError):
-                sh.unit_installed("fenixd-x.service")
+                sh.unit_installed("fenix-harness-x.service")
 
     def test_restart_dashboard_unavailable_skipped(self):
         """systemctl 不可用 → restart-dashboard 静默 skip（环境态非故障）。"""
@@ -244,7 +244,7 @@ class TestIdempotentInstall:
         def fake_run(args, timeout=30):
             calls.append(list(args))
             if args[0] == "list-unit-files":
-                return _completed(0, "fenixd-x-abcdef.service enabled enabled\n" if self._installed else "", "")
+                return _completed(0, "fenix-harness-x-abcdef.service enabled enabled\n" if self._installed else "", "")
             if args[0] == "is-active":
                 return _completed(0 if self._active else 3, "active\n" if self._active else "inactive\n", "")
             return _completed(0, "", "")
@@ -294,10 +294,10 @@ class TestIdempotentInstall:
 
     def test_write_unit_file_goes_to_unit_dir(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sh, "SYSTEMD_UNIT_DIR", tmp_path)
-        p = sh.write_unit_file("fenixd-t.service", "[Unit]\n")
-        assert p == tmp_path / "fenixd-t.service"
-        assert (tmp_path / "fenixd-t.service").read_text() == "[Unit]\n"
-        assert (tmp_path / "fenixd-t.service").stat().st_mode & 0o777 == 0o644
+        p = sh.write_unit_file("fenix-harness-t.service", "[Unit]\n")
+        assert p == tmp_path / "fenix-harness-t.service"
+        assert (tmp_path / "fenix-harness-t.service").read_text() == "[Unit]\n"
+        assert (tmp_path / "fenix-harness-t.service").stat().st_mode & 0o777 == 0o644
 
 
 # ── stop 双轨（fenix_session.stop_daemon）────────────────────────────────

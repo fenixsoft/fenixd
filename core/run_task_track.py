@@ -28,7 +28,7 @@ from pathlib import Path
 
 # 读侧降级留痕通道（item 4d8604c531c0）：命名对齐本仓 fenixd.<module> 惯例
 # （regression/fs_utils/agent_runner.run_files 同款），经 core/logger.py 的
-# fenixd 根日志器出结构化通道。
+# Fenix Harness 根日志器出结构化通道。
 _logger = logging.getLogger("fenixd.run_task_track")
 
 # 任务 id 语法单一片段（code-review item d5eb2d18e472）：三个正则

@@ -12,7 +12,7 @@
    - 条目：`component="code-fix"`, `message_contains=[MODEL_CHAIN_UNAVAILABLE_MARKER]`。
    - marker 单源：`from core.agent_runner.provider_circuit import MODEL_CHAIN_UNAVAILABLE_MARKER`（常量定义 :166）。import 安全性实测：admin_monitor 模块加载时经 :96-100 的 `core.agent_runner.liveness` 导入已拉入 `core.agent_runner` 包与 provider_circuit，无新增导入环；该处即以 try/except 兜底加载顺序异常，本 import 沿用同款防御即可（兜底取 None 时该条目跳过登记，fail-closed 回到现状升级）。
 2. evo 产物缺失 0-rounds 死（对应 11-28 指纹 5035139b）：
-   - 出点：fenixd.py:6698 `self.logger.error("fenixd", f"自进化分析 run {run_id} 失败（水位不推进）: {reason}")`，组件名 `"fenixd"`（不是 "evo"——实测原文 component 字段即 fenixd）。
+   - 出点：fenixd.py:6698 `self.logger.error("fenixd", f"自进化分析 run {run_id} 失败（水位不推进）: {reason}")`，组件名 `"fenixd"`（不是 "evo"——实测原文 component 字段即 Fenix Harness）。
    - 原文骨架：`自进化分析 run evo-<ts> 失败（水位不推进）: 产物文件未写出: ...（CLI 退出异常: claude CLI failed: ... | latency: run evo-<ts>: 0 rounds（无 API 往返样本））`——无 Provider 标记。
    - 条目：`component="fenixd"`, `message_contains=["产物文件未写出", "0 rounds（无 API 往返样本）"]`。
    - marker 选择：必须用完整稳定文案「0 rounds（无 API 往返样本）」（core/agent_runner/latency.py:275 生成形态）；**禁用裸 `"0 rounds"`**——`10 rounds` / `20 rounds` / `100 rounds` 均包含该子串，会把 rounds>0 的真实失败误豁免。

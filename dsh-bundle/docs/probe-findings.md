@@ -45,9 +45,9 @@
 不区分 401/429/500/连接拒绝；官方 deepseek 路由才有 `AUTH` / `QUOTA` / `RATE_LIMIT` / `SERVER` /
 `HTTP_<status>` 细分（`dsh-llm` 默认重试码 `[EMPTY_RESPONSE, RATE_LIMIT, SERVER, TIMEOUT, TRANSPORT]`）。
 
-→ fenixd provider_circuit 分类建议：
+→ Fenix Harness provider_circuit 分类建议：
 
-| dsh 错误码 | fenixd 分类 | 说明 |
+| dsh 错误码 | Fenix Harness 分类 | 说明 |
 | --- | --- | --- |
 | `MISSING_CREDENTIAL` | `missing_credential`（配置缺失，不入 circuit） | 修复=补环境变量/凭据，重试无意义 |
 | `UNKNOWN_MODEL` | `unrecognized_model` | 模型名/目录配置错误 |
@@ -71,9 +71,9 @@ step_end 求和（或走 `dsh-session-stats` 服务，Bundle 场景不需要）�
 | 原生件 | 实测/源码结论 | 判定 |
 | --- | --- | --- |
 | `dsh-tool-todo`（`todo_write`） | 无任务 id、整表替换语义，与 claude Task 工具族（1 基 taskId、单条状态流转、metadata）不兼容 | **自研**（Bundle 的 TaskCreate/TaskUpdate/TaskGet/TaskList） |
-| `dsh-tool-subagent` / `subagent` 事件 | 父事件流**无嵌套事件**，子代理只以最终 assistant 文本回到父流 | claude 的批内并行/嵌套事件形状**不可对齐** → fenixd 语义降级为串行调用，不在本 Bundle 范围内模拟 |
-| `dsh-skill` | 技能根目录：`$DSH_HOME/skills`、`~/.agents/skills`（或 `$DSH_AGENTS_HOME`）、`<project>/.dsh/skills`、`<project>/.agents/skills`、`customSkillDirs` 配置。**不扫 `.claude/skills`**（实测 wechat-claude-code 技能源自 `~/.agents/skills/`，非 `.claude`） | fenixd 技能如需暴露给 dsh，需在 `.agents/skills` 建桥接（软链农场）或配 `customSkillDirs`；本 Bundle 不做 |
-| `dsh-hooks-claude-code` | 能消费 claude hooks schema 的适配层存在（监听同一 `tools/pre-execute` 面），但它面向「把 claude hooks 接进 dsh」的通用桥，三守卫需要 fenixd 专属 env（FENIX_RUN_WORKTREE/PROJECT_ROOT）与精确错误文案 | **自研**（Bundle 内 `guards.ts` 直接挂 `tools/pre-execute`，语义与 `.fenix/hooks/*.py` 一一对齐；适配桥反而引入 schema 翻译损耗） |
+| `dsh-tool-subagent` / `subagent` 事件 | 父事件流**无嵌套事件**，子代理只以最终 assistant 文本回到父流 | claude 的批内并行/嵌套事件形状**不可对齐** → Fenix Harness 语义降级为串行调用，不在本 Bundle 范围内模拟 |
+| `dsh-skill` | 技能根目录：`$DSH_HOME/skills`、`~/.agents/skills`（或 `$DSH_AGENTS_HOME`）、`<project>/.dsh/skills`、`<project>/.agents/skills`、`customSkillDirs` 配置。**不扫 `.claude/skills`**（实测 wechat-claude-code 技能源自 `~/.agents/skills/`，非 `.claude`） | Fenix Harness 技能如需暴露给 dsh，需在 `.agents/skills` 建桥接（软链农场）或配 `customSkillDirs`；本 Bundle 不做 |
+| `dsh-hooks-claude-code` | 能消费 claude hooks schema 的适配层存在（监听同一 `tools/pre-execute` 面），但它面向「把 claude hooks 接进 dsh」的通用桥，三守卫需要 Fenix Harness 专属 env（FENIX_RUN_WORKTREE/PROJECT_ROOT）与精确错误文案 | **自研**（Bundle 内 `guards.ts` 直接挂 `tools/pre-execute`，语义与 `.fenix/hooks/*.py` 一一对齐；适配桥反而引入 schema 翻译损耗） |
 | `dsh-agent-instructions`（system-prompt 分区） | **原生读 `AGENTS.md`**（同内容去重），以 durable user 消息注入：`<system-reminder>…Instructions from: AGENTS.md…</system-reminder>`。实测软链 AGENTS.md→CLAUDE.md 后正文完整注入且只注入一条 | **复用原生**（仓库根建 AGENTS.md 软链即达，见 README 的 ADR-269 dsh 变体说明） |
 
 工具注册面补充：注册后模型可见工具表带 `TaskCreate/TaskGet/TaskList/TaskUpdate` + 24 个原生工具
@@ -89,7 +89,7 @@ update_goal, web_fetch, web_search, workflow, write`）。
 2. **usage 位置**：usage 在 `status(step_end)` 上，**不在** `final` 上；投影表若把 usage 挂在 final
    需改为「逐 step_end 累计」。
 3. **截断警示**：`--json` 投影对单字符串 8 KiB / 整行 32 KiB 截断并打 `truncated: true`；投影层
-   消费方（fenixd 解析器）必须检查该标志，禁止假设事件完整。执行层不受影响。
+   消费方（Fenix Harness 解析器）必须检查该标志，禁止假设事件完整。执行层不受影响。
 4. **turn_end.error 形状**：失败收尾为 `reason: {kind: "error", error: {message, code, status?}}`，
    投影为 claude 的 error result 时应保留 code（可直映 provider_circuit，见第二节）。
 5. **文本事件粒度**：`text` 为整段下发（非逐 token 增量），投影层无需做增量拼接状态机。
@@ -106,7 +106,7 @@ update_goal, web_fetch, web_search, workflow, write`）。
    运行时版本，不符则**跳过该 bundle**并 stderr 显式版本错误（`skipping profile bundle … incompatible
    with dsh 0.2.0-rc.2 …`）。实测 peer 改 9.9.9 → bundle 跳过 → 显式配置未应用 → 无默认档凭据 →
    `MISSING_CREDENTIAL` exit 1（不静默降级）。残余边缘：宿主存在默认档凭据时会以 stderr 警告
-   继续跑默认路由——需 fenixd 派发层凭据卫生保证，Bundle 侧无法拦截（跳过的 bundle 连同它的
+   继续跑默认路由——需 Fenix Harness 派发层凭据卫生保证，Bundle 侧无法拦截（跳过的 bundle 连同它的
    patch 一起失效，bundle 内代码无法参与该场景）。
 3. **模型缺失 fail-fast 链**：`cordis.patch.yml` 给 required 启动条目 `headless-runner` 追加注入
    `fenixModelConfig` → `assertModelExplicit` 抛「模型未显式配置」→ headless-runner 无法激活 →

@@ -1,4 +1,4 @@
-# fenixd Windows 原生支持架构评估（平台抽象层路线）
+# Fenix Harness Windows 原生支持架构评估（平台抽象层路线）
 
 - 日期：2026-11-10
 - 状态：评估定稿，待 builder check 与用户批准
@@ -9,16 +9,16 @@
 
 ## 1. 意图与动因
 
-fenixd 深度依赖 Linux 机制（systemd 托管、进程组信号、flock、`/proc`），当前只能在 Linux 上运行。部分开发者以**原生 Windows 进程**运行 claude code 与 dsh；fenix harness 定位为它们的增强层，因此 fenixd 必须运行在**同一原生进程环境**。
+Fenix Harness 深度依赖 Linux 机制（systemd 托管、进程组信号、flock、`/proc`），当前只能在 Linux 上运行。部分开发者以**原生 Windows 进程**运行 claude code 与 dsh；fenix harness 定位为它们的增强层，因此 Fenix Harness 必须运行在**同一原生进程环境**。
 
 - WSL2 路线今天已可用，但**不是本次目标**（用户定调：必须原生）。
 - 参照物 1：claude code / dsh 的 Windows 支持方式 = Node 运行时自带跨平台 + 死守跨平台 API、零 POSIX 专属系统调用。fenix 是 Python，语言层面同样跨平台；差距不在语言，在**系统调用习惯**。
-- 参照物 2：微软 LiteBox（v0.1，2026-10-07，Rust Library OS，主打"Windows 上跑未改动的 Linux 程序"）。**评估结论：拒绝用于 fenixd 本体**——fenixd 的核心职责是托管 claude code / dsh 子进程（信号、进程组、存活探测），若 fenixd 关在 LiteBox 的 Linux 气泡内则管不到气泡外的原生 Windows 进程，与需求根本矛盾。LiteBox 可作为远期验证沙箱场景的候选选项（非目标，不立项）。
+- 参照物 2：微软 LiteBox（v0.1，2026-10-07，Rust Library OS，主打"Windows 上跑未改动的 Linux 程序"）。**评估结论：拒绝用于 Fenix Harness 本体**——Fenix Harness 的核心职责是托管 claude code / dsh 子进程（信号、进程组、存活探测），若 Fenix Harness 关在 LiteBox 的 Linux 气泡内则管不到气泡外的原生 Windows 进程，与需求根本矛盾。LiteBox 可作为远期验证沙箱场景的候选选项（非目标，不立项）。
 
 ## 2. 目标 / 非目标 / 反目标
 
 **目标**
-- G1：fenixd 全功能在原生 Windows 进程运行，**全功能对等**——daemon、dashboard、派发、实现、验证、裁决、审查、修复、自愈、知识管线全部可用。
+- G1：Fenix Harness 全功能在原生 Windows 进程运行，**全功能对等**——daemon、dashboard、派发、实现、验证、裁决、审查、修复、自愈、知识管线全部可用。
 - G2：平台差异全部封装在平台抽象层（PAL）内部，业务代码零平台分支。
 - G3：抽象落地过程 Linux 行为零回归。
 
@@ -197,7 +197,7 @@ fenixd 深度依赖 Linux 机制（systemd 托管、进程组信号、flock、`/
 
 ## 9. 本评估定调的决策记录
 
-1. **拒绝 LiteBox 承载 fenixd 本体**：bubble 边界与"托管原生 Windows 子进程"根本矛盾；留作远期验证沙箱选项。
+1. **拒绝 LiteBox 承载 Fenix Harness 本体**：bubble 边界与"托管原生 Windows 子进程"根本矛盾；留作远期验证沙箱选项。
 2. **拒绝"WSL2 即可"**：用户定调必须原生（fenix 与原生 Windows claude code/dsh 同进程环境协作）。
 3. **拒绝大爆炸**：采用 PAL + 单点分发 + 存量收敛的两 SPEC 增量路线（约束 2/3）。
 4. **采用"守卫测试钉死"防回潮**：与项目 guard_killpg 守卫先例同构，机械可校验。
@@ -208,7 +208,7 @@ fenixd 深度依赖 Linux 机制（systemd 托管、进程组信号、flock、`/
 
 - 锁库选型：建议 portalocker[win32]（共享锁/超时语义明确），备 filelock；SPEC-1 只收敛不引库。
 - 托管载体：建议 NSSM（简单稳定，停更但成熟），备 WinSW（活跃）或 pywin32 原生服务（重）；SPEC-2 开工时以 dockur 过机结果定案。
-- psutil 引入形态：声明依赖 vs vendor/；建议 extras（`fenixd[win32]`）。
+- psutil 引入形态：声明依赖 vs vendor/；建议 extras（`fenix-harness[win32]`）。
 - win32 后端 ctypes 直调 vs pywin32 比例：建议 Job Object 用 ctypes（零依赖）、事件日志用 pywin32。
 - bash 探测策略：注册表/固定路径/环境变量，建议对齐 claude code 的 `CLAUDE_CODE_GIT_BASH_PATH` 约定。
 - Windows 版本基线：建议 Win10 21H2+ / Win11 x64（含 LongPathsEnabled 文档化），Server 不做承诺。

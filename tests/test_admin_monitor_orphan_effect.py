@@ -29,8 +29,8 @@ from tests.test_admin_orphan_disposition_effect_check import (
 
 
 def _write_sm_log(proot, message, ts_iso, *, channel="auto", level="INFO",
-                  filename="fenixd.log"):
-    """写入一条 state_machine 留痕（fenixd.log JSON 行，形态随 message 自由）。"""
+                  filename="fenix-harness.log"):
+    """写入一条 state_machine 留痕（fenix-harness.log JSON 行，形态随 message 自由）。"""
     import json
 
     log_dir = proot / ".fenix" / "logs"
@@ -214,11 +214,11 @@ class TestTrajectoryMatchingAndTimeGate:
         assert len(_escalations(store)) == 1
 
     def test_rotated_trajectory_recognized(self, tmp_path):
-        """轨迹行已轮转进 fenixd.log.1（读面复用：轮转候选集 + mtime 剪枝
+        """轨迹行已轮转进 fenix-harness.log.1（读面复用：轮转候选集 + mtime 剪枝
         同款）→ 仍被识别。"""
         proot, mon, store, sig = self._frozen_scene(tmp_path, "admin-traj-6")
         _write_sm_log(proot, "Transition: spec-a testing → verified",
-                      iso_ago(60), channel="auto", filename="fenixd.log.1")
+                      iso_ago(60), channel="auto", filename="fenix-harness.log.1")
         mon._recover_orphaned_dispositions()
         assert len(_backfills(store)) == 1
         assert _signal_by_id(store, sig["id"])["handled"] is True

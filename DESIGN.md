@@ -1,6 +1,6 @@
-# fenixd 界面设计宪法（DESIGN.md）
+# Fenix Harness 界面设计宪法（DESIGN.md）
 
-本文档是 fenixd 界面设计语言单一事实源，按「通用条款 / 一般域 / 例外域 / 待裁决段」
+本文档是 Fenix Harness 界面设计语言单一事实源，按「通用条款 / 一般域 / 例外域 / 待裁决段」
 四段组织（出处：2026-10-31-design-md-governance-design.md 定稿）。修正案三步程序：
 用户定稿事件取得回写资格 → AI 提出 diff 级提案 → 用户确认后 AI 写入；agent 任何
 时刻无直写权。SPEC 涉偏离宪法须在设计文档写偏离声明段（偏离条目 + 理由 + 适用

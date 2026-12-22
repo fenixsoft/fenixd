@@ -38,7 +38,7 @@ def _write_record(handler, message):
 
 def test_do_rollover_creates_backup_and_keeps_rolling(tmp_path):
     """写入超 maxBytes 触发 doRollover：备份生成，且后续写入可再轮转。"""
-    log_file = tmp_path / "fenixd.log"
+    log_file = tmp_path / "fenix-harness.log"
     handler = FlockRotatingFileHandler(
         str(log_file),
         maxBytes=512,  # 故意取小值：几条记录即越过阈值
@@ -51,19 +51,19 @@ def test_do_rollover_creates_backup_and_keeps_rolling(tmp_path):
         for n in range(12):
             _write_record(handler, "x" * 100 + f"-{n}")
 
-        first_backup = tmp_path / "fenixd.log.1"
+        first_backup = tmp_path / "fenix-harness.log.1"
         assert first_backup.exists(), (
-            "writing past maxBytes must produce fenixd.log.1 "
+            "writing past maxBytes must produce fenix-harness.log.1 "
             "(absent means doRollover failed silently)"
         )
         assert first_backup.read_text(encoding="utf-8").strip()
 
         # 第二批：继续写入再次越限，验证首转之后轮转链路仍可用
         # （修复前首转 NameError 后本进程日志写入持续静默失败）。
-        before = len(list(tmp_path.glob("fenixd.log.[0-9]*")))
+        before = len(list(tmp_path.glob("fenix-harness.log.[0-9]*")))
         for n in range(12):
             _write_record(handler, "y" * 100 + f"-{n}")
-        after = len(list(tmp_path.glob("fenixd.log.[0-9]*")))
+        after = len(list(tmp_path.glob("fenix-harness.log.[0-9]*")))
         assert after > before, (
             "second batch must roll over again (doRollover usable repeatedly)"
         )

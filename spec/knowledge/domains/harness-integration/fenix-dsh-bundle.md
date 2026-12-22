@@ -3,7 +3,7 @@
 <!-- knowledge: capability=fenix-dsh-bundle rev=2
      sources=spec/archive/2026-10-30-add-fenix-dsh-bundle,spec/archive/2026-11-16-add-harness-default-key-fallback -->
 
-dsh 侧的机制等价物（仓内 `dsh-bundle/`，Cordis Bundle 形态）：把 fenixd 车道依赖的 Claude 特有机制——Task 工具族、PreToolUse 三守卫、bypassPermissions 审批、模型路由、CLAUDE.md 约定载体——在 dsh 插件体系原生补齐，成对契约（prompt 写侧 ↔ fenixd 读侧）才能在 dsh 通道接通。
+dsh 侧的机制等价物（仓内 `dsh-bundle/`，Cordis Bundle 形态）：把 Fenix Harness 车道依赖的 Claude 特有机制——Task 工具族、PreToolUse 三守卫、bypassPermissions 审批、模型路由、CLAUDE.md 约定载体——在 dsh 插件体系原生补齐，成对契约（prompt 写侧 ↔ Fenix Harness 读侧）才能在 dsh 通道接通。
 
 ## 规则
 

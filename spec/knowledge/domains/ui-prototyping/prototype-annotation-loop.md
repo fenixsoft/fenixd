@@ -29,7 +29,7 @@
 ### 地址生成（skill 侧）
 
 - `skills/fenix-prototype/scripts/proto_serve.py` 只做原型地址生成与验证，不起任何进程。
-- 端口候选链：`--dashboard-port` 参数 > `~/.config/fenixd/dashboard.yaml` 顶层 `port:` > 8787。
+- 端口候选链：`--dashboard-port` 参数 > `~/.config/fenix-harness/dashboard.yaml` 顶层 `port:` > 8787。
 - 验证链：探测 `GET /api/projects`（200 且含 `projects` 列表）→ 按 realpath 匹配已注册项目名 → 端到端 GET 原型 URL 验证 200 才输出。
 - 退出码：0 ok / 2 输入错（原型目录缺失、无 HTML）/ 3 dashboard 不存活 / 4 项目未注册 / 5 URL 验证失败（含旧版 dashboard 无 `/proto/` 路由的情形）。
 - 兼容旧调用形态的 `--json` 为无副作用占位开关，输出恒为 JSON。

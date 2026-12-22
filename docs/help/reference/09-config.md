@@ -505,7 +505,7 @@ admin:
 | 批失败自愈 | 批失败登记 `.fenix/code-review/fix-failed.json` 的 fail_count 预算，达 3 次（`FAIL_RETRY_MAX`）一次性告警转人工；墓碑跨链续增（同条目换链不清零），新链自动释放预算内的旧记录 |
 | salvage 兜底 | 修复代码已提交但收尾流程异常时，自动提交兜底（`_salvage_commit`）保全已完成修复，不整批蒸发 |
 | LLM 拒绝出口 | code-fix 判定条目不值得修时可按固定理由拒绝：仅 `false_positive` / `not_worth_fixing` 两种理由（`IGNORE_ELIGIBLE_SKIP_REASONS` 白名单）会把条目置 `ignored` 终态；其他拒绝理由不核销条目 |
-| 手动整链授权 | 项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记，手动触发的链不受周期开关约束，按一次完整链执行（fenixd 主循环消费请求信号） |
+| 手动整链授权 | 项目页「自动修复」按钮写 `.fenix/code_fix_request.json` 信号（daemon 未托管时拒绝），随链持久化 `manual_authorized` 标记，手动触发的链不受周期开关约束，按一次完整链执行（Fenix Harness 主循环消费请求信号） |
 | 回归一键转台账 | 测试回归分面「自动修复回归问题」把异常用例按 `regression-` 前缀转 code-fix 台账（category: regression-failure / error / long-test / timeout；超时条目锚定 `verify.yaml` 的 regression 配置），复发指纹自动重开（reopen） |
 
 ### admin.regression（周期性全量回归）

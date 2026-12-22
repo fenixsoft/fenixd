@@ -192,7 +192,7 @@ class TestLoggerEndToEnd:
             logger.info("admin_monitor", "signal", {"entries": [{"p": "x" * 40}] * 20000})
         finally:
             logger.close()
-        log_file = tmp_path / "fenixd.log"
+        log_file = tmp_path / "fenix-harness.log"
         lines = log_file.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 1
         assert _json_len(lines[0]) <= LOG_EVENT_MAX_BYTES
@@ -208,7 +208,7 @@ class TestLoggerEndToEnd:
             logger.info("pm_engine", "Transition: demo drafted → reviewing", {"spec": "demo"})
         finally:
             logger.close()
-        lines = (tmp_path / "fenixd.log").read_text(encoding="utf-8").splitlines()
+        lines = (tmp_path / "fenix-harness.log").read_text(encoding="utf-8").splitlines()
         entry = json.loads(lines[0])
         assert entry["message"] == "Transition: demo drafted → reviewing"
         assert entry["context"] == {"spec": "demo"}

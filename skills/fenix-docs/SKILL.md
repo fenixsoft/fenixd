@@ -1,6 +1,6 @@
 ---
 name: fenix-docs
-description: Use when the user wants to write, revise, translate, or add screenshots/diagrams to the Fenix help docs (docs/help/), or asks why the docs look the way they do, or needs the docs synced to the fenixd-website. Invoked via /fenix-docs or whenever a task touches docs/help/** or its English overlay docs/help/en/**.
+description: Use when the user wants to write, revise, translate, or add screenshots/diagrams to the Fenix help docs (docs/help/), or asks why the docs look the way they do, or needs the docs synced to the fenix-website. Invoked via /fenix-docs or whenever a task touches docs/help/** or its English overlay docs/help/en/**.
 ---
 
 # Fenix Docs — 帮助文档撰写与同步
@@ -40,7 +40,7 @@ description: Use when the user wants to write, revise, translate, or add screens
 
 - 新增、重写、轻改任何 `docs/help/**.md`（含 `en/` 英文覆写层、`CHANGELOG.md`、`README.md` 目录）。
 - 给文档加截图或 SVG 门面图；给 Dashboard 重拍截图。
-- 把 fenixd 文档变更同步到 fenixd-website 网站（`dev.icyfenix.cn`）。
+- 把 Fenix Harness 文档变更同步到 fenix-website 网站（`dev.icyfenix.cn`）。
 - 回答「为什么文档这样写 / 为什么 lint 报这条」。
 
 不适用：仓库根 `README.md`（营销页，文风另论）、`spec/knowledge/`（写给维护者与 agent，见原则一，另一套契约）、`agents/*.md`（提示词，单语不翻）。
@@ -95,16 +95,16 @@ python3 -m pytest tests/test_docs_lint.py tests/test_docs_claims.py tests/test_h
 
 新文档还要登记到 `core/dashboard/server.py` 的 `HELP_DOC_ORDER`（阅读动线）与 `docs/help/README.md`「## 目录」分组表（docs-claims B1 锚点）。
 
-## 5. 同步到网站（fenixd-website）
+## 5. 同步到网站（fenix-website）
 
-网站 `dev.icyfenix.cn` 构建期从 **GitHub 的 fenixd main** 整树复制 `docs/help`（含 `en/`、`diagrams/`、`images/`、`manifest.json`），目录与双语标题由 `manifest.json` 驱动，每篇渲染 `help/<slug>.html`（zh）与 `help/en/<slug>.html`（en）。因此：
+网站 `dev.icyfenix.cn` 构建期从 **GitHub 的 Fenix Harness main** 整树复制 `docs/help`（含 `en/`、`diagrams/`、`images/`、`manifest.json`），目录与双语标题由 `manifest.json` 驱动，每篇渲染 `help/<slug>.html`（zh）与 `help/en/<slug>.html`（en）。因此：
 
-1. **先推 fenixd main**（网站拉到的是 origin，不是本地）。
+1. **先推 Fenix Harness main**（网站拉到的是 origin，不是本地）。
 2. 网站侧若只是消费文档（目录、双语页、图片），**不需要改网站代码**：推 website 任意提交或手动触发 Actions 即可重新构建。
-3. 网站管线本身要改（新页型、新渲染能力）时，在 fenixd-website 工程 `/fenix-new` 立项走它的闭环；本地验证用 `FENIXD_SRC_URL=<本地 fenixd 路径> python3 build_site.py`。
+3. 网站管线本身要改（新页型、新渲染能力）时，在 fenix-website 工程 `/fenix-new` 立项走它的闭环；本地验证用 `FENIX_HARNESS_SRC_URL=<本地 Fenix Harness 路径> python3 build_site.py`。
 4. 预热清单含英文页；部署后看 `docs.html`（卡片双语）、`help/en/` 任一页、以及网站五页的 Dashboard 截图（同样英文界面 1080p，在 `specs/website-home-primary-pages/prototype/assets/dash-*.png`）。
 
-**顺序错了会怎样**：先部署 website 而 fenixd 未推，网站拉到旧树；若旧树与网站管线不匹配，`verify()` 会拦住、站点保持上一次成功部署（2026-12-17 实例）。
+**顺序错了会怎样**：先部署 website 而 Fenix Harness 未推，网站拉到旧树；若旧树与网站管线不匹配，`verify()` 会拦住、站点保持上一次成功部署（2026-12-17 实例）。
 
 ## 6. 交付前自检清单
 
@@ -117,7 +117,7 @@ python3 -m pytest tests/test_docs_lint.py tests/test_docs_claims.py tests/test_h
 - [ ] 元信息行日期与版本全库一致；「## 相关文档」在场
 - [ ] 机制覆盖面清单仍可检到（重写时）；docs-claims 锚点行只改措辞不改结构
 - [ ] `gen_llms_txt.py` / `gen_help_manifest.py` 已再生成；`docs_lint.py` 与三组 pytest 全绿
-- [ ] 需要上线：先推 fenixd，再触发 website 构建；说明用户去 `dev.icyfenix.cn/docs.html` 看效果
+- [ ] 需要上线：先推 Fenix Harness，再触发 website 构建；说明用户去 `dev.icyfenix.cn/docs.html` 看效果
 
 ## 7. 常见误判
 

@@ -15,7 +15,7 @@ code-fix 链需人工强制停止时的开关失效面判别、顺序敏感停�
 
 ### 安全停车程序（顺序敏感）
 
-1. `systemctl stop <fenixd 单元>`（实例名形如 `fenixd-fenixd-f7f989.service`）：连带杀掉 cgroup 内在飞 `claude -p` 与回归子进程，此时无任何派发面。
+1. `systemctl stop <Fenix Harness 单元>`（实例名形如 `fenix-harness-fenix-harness-f7f989.service`）：连带杀掉 cgroup 内在飞 `claude -p` 与回归子进程，此时无任何派发面。
 2. daemon 停机窗口内改 `.fenix/config.yaml`：`code_review_fix.enabled: false`。
 3. 同窗口改 `.fenix/code-review/fix-progress.json` 落终态：`running=false`、`phase=blocked`、`reason=disabled`、`manual_authorized=false`、`worktree`/`run_id`/`batch_total` 置 null（与 checkpoint disabled 分支终态同构）；恢复看护只认 `phase=failed` 拥堵特征，`blocked` 不触发恢复重派。
 4. `systemctl start` 重启；核对 daemon 无 `claude -p` 子进程、progress 保持终态。

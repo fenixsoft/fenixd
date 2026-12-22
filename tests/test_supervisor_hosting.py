@@ -170,7 +170,7 @@ class TestStartStopHosted:
 
         def fake_install(root):
             install_calls.append(root)
-            return {"ok": True, "unit": "fenixd-proj-a-x.service", "already": False}
+            return {"ok": True, "unit": "fenix-harness-proj-a-x.service", "already": False}
 
         monkeypatch.setattr(fenix_session, "install_project_unit", fake_install)
         monkeypatch.setattr(fenix_session, "is_running", lambda root=None: len(install_calls) > 0)

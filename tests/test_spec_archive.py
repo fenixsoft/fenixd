@@ -219,7 +219,7 @@ class TestArchivedFlag(unittest.TestCase):
 
 
 class TestRecordProjectEvent(unittest.TestCase):
-    """record_project_event：写入 fenixd.log，get_recent_events 可读。"""
+    """record_project_event：写入 fenix-harness.log，get_recent_events 可读。"""
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()

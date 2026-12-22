@@ -33,7 +33,7 @@ This chapter gives the complete file map of a Fenix project: where state, record
       evo-*.jsonl               # Framework self-evolution analysis run events (when self-hosted)
       ...                       # Other agent types
     logs/              # Framework logs
-      fenixd.log         # daemon rolling log (10MB×5 rotation; format in the logging chapter)
+      fenix-harness.log         # daemon rolling log (10MB×5 rotation; format in the logging chapter)
     architecture/      # Project architecture diagram artifacts (gitignored; self-contained HTML per project)
     scheduling_kick/   # Instant wake-up signal directory (one file per SPEC, deleted after consumption)
     code-review/       # Periodic code review and auto-fix artifacts
@@ -173,7 +173,7 @@ The signal file `.fenix/regression_request.json` (manual trigger; written atomic
 | Symptom | Where to look |
 |------|--------|
 | SPEC status/priority | The spec's entry in `.fenix/STATE.md` |
-| SPEC stuck in ready and not dispatched | The dispatch records in `.fenix/logs/fenixd.log` |
+| SPEC stuck in ready and not dispatched | The dispatch records in `.fenix/logs/fenix-harness.log` |
 | Implementation progress | The tail events of `.fenix/runs/impl-<spec>-*.jsonl` |
 | SPEC stuck in reviewing | The tail events of `.fenix/runs/spec-review-<spec>-*.jsonl` + `.fenix/spec-review/<spec>/.fenix-run-result.json` (the review result contract); if still under review, check whether the review run is running |
 | SPEC blocked because of a review | The spec's entry in `.fenix/STATE.md` with `frozen: true` + the error field (an embedded `spec-review-rejected:` needs a human to rule on the plan; `spec-review-incomplete:` means you need to see why the reviewer did not complete; full format `用户指令冻结：原状态 reviewing · …`), see [Lifecycle](../getting-started/03-lifecycle.md#the-two-meanings-of-blocked) |
@@ -182,7 +182,7 @@ The signal file `.fenix/regression_request.json` (manual trigger; written atomic
 | Alerts and automatic dispositions | `.fenix/admin_alerts.json` |
 | Hook triggers and execution results | `.fenix/hook_audit.jsonl` (spec/event/action/status/duration, newest at the tail) |
 | Administrator timeline | The Dashboard "Ops records" page / disposition records in admin_alerts.json |
-| daemon log | `.fenix/logs/fenixd.log` |
+| daemon log | `.fenix/logs/fenix-harness.log` |
 | Project event timeline | `.fenix/PROJECT_LOG.md` |
 | Daily todo/self-review | `.fenix/todo.md` |
 | Improvement candidates / self-evolution drafts | `.fenix/evolution/items.jsonl` + `drafts/<id>/` (the "Self-Evolution" tab of the Dashboard Settings page) |

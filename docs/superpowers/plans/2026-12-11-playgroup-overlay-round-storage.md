@@ -4,7 +4,7 @@
 
 **Goal:** 集成验证轮次工位从「每轮把 32GiB 烘焙盘整盘播种进匿名卷（8–14 分钟）」改为「只读 qcow2 金盘 + 每轮瞬时 overlay + bind mount（~20s 到 SSH 就绪）」，金盘取自 slim（lean11）烘焙包，并补 create 护栏与触发探测瘦身。
 
-**Architecture:** playgroup CLI 新增 `gold` 子命令制作金盘（`~/.fenix-playgroup/gold/<digest>/gold.qcow2` + dockur `windows.*` 状态文件，`current` 软链激活）；`create --project` 为每轮建 `~/.fenix-playgroup/rounds/<endpoint>/data.qcow2`（backing 指向金盘）并经 compose env 注入 bind mount，`destroy`/`prune` 清理该目录。运行时基座镜像只需 dockurr/windows（不再承载磁盘）。fenixd 车道契约不变（仍只调 `create/destroy/describe`，ADR-392），仅把探测改为 `describe --shallow`、缺省基座改为 dockurr/windows、台账补计时字段。
+**Architecture:** playgroup CLI 新增 `gold` 子命令制作金盘（`~/.fenix-playgroup/gold/<digest>/gold.qcow2` + dockur `windows.*` 状态文件，`current` 软链激活）；`create --project` 为每轮建 `~/.fenix-playgroup/rounds/<endpoint>/data.qcow2`（backing 指向金盘）并经 compose env 注入 bind mount，`destroy`/`prune` 清理该目录。运行时基座镜像只需 dockurr/windows（不再承载磁盘）。Fenix Harness 车道契约不变（仍只调 `create/destroy/describe`，ADR-392），仅把探测改为 `describe --shallow`、缺省基座改为 dockurr/windows、台账补计时字段。
 
 **Tech Stack:** Python 3.10 stdlib（subprocess/fcntl/concurrent.futures）、qemu-img、docker compose、pytest。
 
@@ -20,12 +20,12 @@
 ## Global Constraints
 
 - 凭据只进 gitignored `.env`（0600），MUST NOT 出现在日志/转录/提交；缺失 fail-loud 报键名。
-- fenixd 侧容器编排仅经 playgroup CLI（ADR-392），不直操 docker/compose；fenixd 运行时不改 playgroup 仓文件（ADR-390）。
+- Fenix Harness 侧容器编排仅经 playgroup CLI（ADR-392），不直操 docker/compose；Fenix Harness 运行时不改 playgroup 仓文件（ADR-390）。
 - 金盘只读（0444 + ro 挂载），永不被 VM 写入；overlay 的 backing 路径必须等于容器内可见的同名绝对路径（宿主侧先 `resolve()`）。
 - 不重启 dockerd；不动 `playgroup-windows` 生产工位；任何轮次容器名不得为 `playgroup-windows`。
 - 临时文件/截图进 `.history`。
 - playgroup 测试：`python3 -m pytest tests -q`（须 `python -m`，否则 `playgroup` 不在 sys.path）。
-- fenixd 相关测试：`python3 -m pytest tests/test_integration_verify.py tests/test_dashboard_integration_verify.py tests/test_core_playgroup_decoupling_guard.py -q`。
+- Fenix Harness 相关测试：`python3 -m pytest tests/test_integration_verify.py tests/test_dashboard_integration_verify.py tests/test_core_playgroup_decoupling_guard.py -q`。
 
 ## Review Focus
 
@@ -135,7 +135,7 @@
 - [ ] **Step 3: 文档与 Makefile/env.example。**
 - [ ] **Step 4: 提交**：`git commit -m "docs+bake: normalize dockur install markers; document gold/overlay round mode"`。
 
-### Task 5: fenixd 车道——探测瘦身、运行时基座、台账计时字段
+### Task 5: Fenix Harness 车道——探测瘦身、运行时基座、台账计时字段
 
 **Files:**
 - Modify: `core/integration_verify.py`
@@ -169,5 +169,5 @@
 - [ ] 用 worktree 代码制作 slim 金盘：`python3 -m playgroup gold create --from-tar <主检出>/build-slim/storage.tar.gz`；`gold info`。
 - [ ] worktree 内直连验证：`create --project`（计时）→ `exec hostname` → `drive … get_desktop_state` → `destroy`；再并发起两轮验证共享只读金盘。
 - [ ] 合并 playgroup `overlay-round-storage` → `master`（ff）。
-- [ ] 合并 fenixd `playgroup-overlay-round-storage` → `main`（ff），确认 daemon 重启后车道生效。
+- [ ] 合并 Fenix Harness `playgroup-overlay-round-storage` → `main`（ff），确认 daemon 重启后车道生效。
 - [ ] 正式计时轮：经 dashboard 触发同一 SPEC 的追加轮，phase 进入 `agent` 立即终止；采集 `requested_at/phase_at`、playgroup `create` 日志、docker events，出对比表。

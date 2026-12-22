@@ -120,7 +120,7 @@ iv:
 
 ## 集成验证的容器消费语义
 
-集成验证轮是 fenixd 对工位的**生命周期型消费**，与上文 agent 会话的一次性 exec 消费不同。每个集成验证轮独占自己的容器工位，期望端点名形如 `iv-<spec>-<轮次>`；CLI 暂不支持自定义 id 时，以轮次台账的「轮↔实际端点」映射为准。多 SPEC 的集成验证轮并行进行，容器互不共享。
+集成验证轮是 Fenix Harness 对工位的**生命周期型消费**，与上文 agent 会话的一次性 exec 消费不同。每个集成验证轮独占自己的容器工位，期望端点名形如 `iv-<spec>-<轮次>`；CLI 暂不支持自定义 id 时，以轮次台账的「轮↔实际端点」映射为准。多 SPEC 的集成验证轮并行进行，容器互不共享。
 
 轮次工位用后即毁。Windows 形态从只读金盘启动，每轮只写自己的临时写层，系统盘本身保持只读；Linux 与 Android 形态直接从镜像启动。首次使用某个形态前，playgroup 侧需要先完成金盘或镜像的制作。轮次进入终态后，无论通过、失败还是已终止，系统都会对该轮容器执行 `playgroup destroy` 并确认 registry 端点移除。daemon 崩溃重启后的巡检会把 registry 中 `iv-` 前缀且无活跃轮对应的孤儿端点标记销毁。
 
@@ -135,7 +135,7 @@ fenixd-playgroup 是独立项目，安装步骤见其自身文档。各形态还
 ./install.sh
 
 # 方式二：人工注册单条软链
-ln -sfn /root/fenixd/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup
+ln -sfn /root/fenix-harness/skills/fenix-playgroup ~/.claude/skills/fenix-playgroup
 readlink ~/.claude/skills/fenix-playgroup   # 校验指向正确
 ```
 

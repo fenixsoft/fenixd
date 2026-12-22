@@ -565,7 +565,7 @@ class TestUnrecognizedModelFallback(DistillResumeTestBase):
         "claude 进程非零退出（exit=1）；stderr 尾部: "
         "[claude-code:unrecognized_model] glm-5.3-flash[1M]"
     )
-    # 裸名形态先例（MERGE-NOTES 2026-10-30，fenixd.log:7935）：生效名无别名
+    # 裸名形态先例（MERGE-NOTES 2026-10-30，fenix-harness.log:7935）：生效名无别名
     # 后缀仍被网关拒识，stderr 命中同一 [claude-code:unrecognized_model] 形态
     BARE_ERR = (
         "claude 进程非零退出（exit=1）；stderr 尾部: "

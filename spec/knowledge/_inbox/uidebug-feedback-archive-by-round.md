@@ -8,7 +8,7 @@
 fenix-ui-debug 会话目录 `<project>/.fenix/ui-debug/<session>/feedback.json` 是
 面板「已提交意见」列表的唯一真相源，dashboard 每次 GET 都从磁盘读它。迭代闭环
 `--round N+1` 重跑注册脚本时旧轮次批注不清退，列表跨轮累积、与新意见混列，
-用户在第二轮看到第一轮的全部批注（2026-12-22 fenixd-website 文案批注会话反馈）。
+用户在第二轮看到第一轮的全部批注（2026-12-22 fenix-website 文案批注会话反馈）。
 
 ## 结论（当前事实）
 
@@ -40,6 +40,6 @@ fenix-ui-debug 会话目录 `<project>/.fenix/ui-debug/<session>/feedback.json` 
 - 测试：`tests/test_dashboard_uidebug_routes.py::TestArchiveFeedback`（10 例）与
   `TestServeScriptArchive`（4 例），`python3 -m pytest tests/test_dashboard_uidebug_routes.py`
   78 passed。
-- 真实会话验证：fenixd-website `.fenix/ui-debug/website-text/`，`--round 2` 重跑后
+- 真实会话验证：fenix-website `.fenix/ui-debug/website-text/`，`--round 2` 重跑后
   `feedback.round-1.json` 12 条、feedback.json 余 2 条 round 2，GET
-  `/api/uidebug/fenixd-website/website-text/feedback` count=2。
+  `/api/uidebug/fenix-website/website-text/feedback` count=2。

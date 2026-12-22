@@ -7,7 +7,7 @@
 根因（已实锤，证据见 `spec/knowledge/_inbox/pending/ops-badge-chain-queue-choices-registry-gap.md`）：
 
 - badge 的 2 = dsh-plugins 项目两条 `token_budget` 告警（choices 快照齐全，不在链上，仅在「告警记录」页签可见）。
-- 链队列的 2 = fenixd 项目 `verify_repeat_failure`（id=104d1200115c）与 dsh-plugins 项目 `scenario_defect_reroute_exhausted`（id=e3d217294903）两条链终点上升件。二者是 2026-09-27 add-human-adjudication-choices 之后的**新增升级信号**，登记时未同步登记裁决桶（`core/dashboard/data/adjudication_choices.py` 的 `ADJUDICATION_CHOICES` 无此二信号的桶），发射点 `core/pm_engine/family.py` `_send_human_escalation_alert`（:2468-2472，`choices_for` 空集不写字段）不发 choices 快照，前端队列过滤（`ChainPanel.tsx:806-807` choices 非空才入队）将其隐藏——**违背 adjudication-choices-registry 契约**：升级信号发射面新增 signal_type 时注册表 MUST 同步登记桶，缺桶是结构性空转（链上白名单空、人工 alert-resolve 空集 400、badge 与页面待办永远错位）。
+- 链队列的 2 = Fenix Harness 项目 `verify_repeat_failure`（id=104d1200115c）与 dsh-plugins 项目 `scenario_defect_reroute_exhausted`（id=e3d217294903）两条链终点上升件。二者是 2026-09-27 add-human-adjudication-choices 之后的**新增升级信号**，登记时未同步登记裁决桶（`core/dashboard/data/adjudication_choices.py` 的 `ADJUDICATION_CHOICES` 无此二信号的桶），发射点 `core/pm_engine/family.py` `_send_human_escalation_alert`（:2468-2472，`choices_for` 空集不写字段）不发 choices 快照，前端队列过滤（`ChainPanel.tsx:806-807` choices 非空才入队）将其隐藏——**违背 adjudication-choices-registry 契约**：升级信号发射面新增 signal_type 时注册表 MUST 同步登记桶，缺桶是结构性空转（链上白名单空、人工 alert-resolve 空集 400、badge 与页面待办永远错位）。
 
 连带发现的第二层缺陷：契约承诺的「快照缺失回退注册表实时解析」双通道**只在 alert-resolve 执行面实现**（`core/dashboard/routes/alert_routes.py:676`，键缺失/None 回退 `choices_for`、显式 `[]` 不回退）；渲染读侧（`core/dashboard/data/admin_alerts.py` 的 `alerts_overview`/`chain_overview` 序列化、前端 Select 与队列过滤）均只读记录快照——**即使登记桶，存量滞留件在裁决面依旧不可见**。
 
@@ -15,7 +15,7 @@
 
 ### R1 登记 `verify_repeat_failure` 裁决桶
 
-语义：连续 ≥2 轮同签名验证失败直发 Arbiter 早期调查（`core/pm_engine/verification/escalation.py:1404`），链终点 arbiter-escalated 上升后为人工裁决包。存量实弹证据（fenixd 链 chain-1796275619558-f757c7c0）：3/3 轮同签名，唯一收敛动作=人工合回已验证修复分支（红线 3 禁 Agent 代行），冻结为设计内正确终态。
+语义：连续 ≥2 轮同签名验证失败直发 Arbiter 早期调查（`core/pm_engine/verification/escalation.py:1404`），链终点 arbiter-escalated 上升后为人工裁决包。存量实弹证据（Fenix Harness 链 chain-1796275619558-f757c7c0）：3/3 轮同签名，唯一收敛动作=人工合回已验证修复分支（红线 3 禁 Agent 代行），冻结为设计内正确终态。
 
 选项集（复用既有单源常量，跨桶一致性自检钉死五元组）：
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-fenix_session.py — 查询 Fenixd 项目运行状态（CLI）。
+fenix_session.py — 查询 Fenix Harness 项目运行状态（CLI）。
 
 核心判定逻辑在 core/fenix_session.py（供 dashboard 健康检测共享），本脚本为
 薄 CLI 包装。tmux 会话名体系已随 systemd 承载退役（add-systemd-hosting）：
 原 `name` 子命令（打印 tmux session 名，且曾为默认子命令）改为拒绝并指引——
-daemon 承载现为 systemd unit ``fenixd-<项目名>.service``，unit 名与启停协议
+daemon 承载现为 systemd unit ``fenix-harness-<项目名>.service``，unit 名与启停协议
 见 `python3 fenix_session.py unit [PROJECT_ROOT]` 与 /fenix-setup 配方。
 
 用法

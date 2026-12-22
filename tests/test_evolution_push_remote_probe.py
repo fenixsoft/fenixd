@@ -4,7 +4,7 @@
 - 3.1 零 remote 仓回写：两车道（evolution ``_commit_todo_marker`` 与
   self_review ``_commit_todo``）各验证——push 被跳过（无 push 子进程调用）、
   DEBUG 日志含仓路径、无 WARNING、commit 仍产生；self_review 车道以注入
-  logger／调用记录取证，不依赖 fenixd.log 中央 sink（兄弟仓场景该车道在
+  logger／调用记录取证，不依赖 fenix-harness.log 中央 sink（兄弟仓场景该车道在
   中央 sink 静默，见 MERGE-NOTES 验证纪律）。
 - 3.2 同仓连续两次 push 失败：全程仅一条 WARNING（首败聚合，文案含仓路径
   与连续失败计数），第二次失败仅递增计数且降级 DEBUG、无新 WARNING。

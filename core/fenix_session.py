@@ -1,9 +1,9 @@
 """
-fenix_session.py — Fenixd 项目托管启停与运行状态判定
+fenix_session.py — Fenix Harness 项目托管启停与运行状态判定
 （fix-supervisor-hosting-chain / add-systemd-hosting）。
 
 托管承载（add-systemd-hosting BREAKING）：daemon 由 systemd unit
-``fenixd-<项目名>.service`` 承载的 supervisor 托管运行（ExecStart=supervisor
+``fenix-harness-<项目名>.service`` 承载的 supervisor 托管运行（ExecStart=supervisor
 --project-root，daemon 保持为 supervisor 子进程）；tmux 从托管链退役
 （session 名体系随之退役，unit 名派生见 core/systemd_hosting.unit_name_for）。
 本模块承担 start_daemon（unit 缺失即生成安装并 enable --now）/ stop_daemon
@@ -199,7 +199,7 @@ def _is_supervisor_proc(cwd: Path, argv, root: Path) -> bool:
 
 
 def _daemon_procs_under(root: Path) -> bool:
-    """项目根下是否有活跃的 fenixd daemon 进程。
+    """项目根下是否有活跃的 Fenix Harness daemon 进程。
 
     daemon 自 fix-admin-self-heal 起由 supervisor 直启（不在 tmux 内），
     tmux session 判定会漏报；以 /proc 的 cwd+argv 匹配项目根的
@@ -289,7 +289,7 @@ def supervisor_running(root: str | None = None) -> bool:
 
 
 def _fenix_pids_under(root: Path) -> list:
-    """项目根下活跃的 fenixd daemon/supervisor 进程 pid 列表。
+    """项目根下活跃的 Fenix Harness daemon/supervisor 进程 pid 列表。
 
     fix-supervisor-hosting-chain 3.2：供 stop_daemon 定位 SIGTERM/SIGKILL
     目标。判定口径与 _daemon_procs_under 一致（见 _is_daemon_proc /
@@ -405,9 +405,9 @@ def hosting_state(root: str | None = None) -> str:
 
 
 def start_daemon(root: str | None = None) -> dict:
-    """启动该项目的 fenixd daemon（systemd unit 承载的 supervisor 托管，add-systemd-hosting）。
+    """启动该项目的 Fenix Harness daemon（systemd unit 承载的 supervisor 托管，add-systemd-hosting）。
 
-    唯一托管启动路径：确保 ``fenixd-<项目名>.service`` unit 在位（缺失时生成
+    唯一托管启动路径：确保 ``fenix-harness-<项目名>.service`` unit 在位（缺失时生成
     安装）并 ``systemctl enable --now`` 拉起；unit 的 ExecStart 为 supervisor
     ``--project-root <root>``（daemon 由 supervisor 作为子进程拉起，systemd
     监督对象是 supervisor 不是 daemon）。tmux session 创建已退役（承载层
@@ -550,7 +550,7 @@ def start_daemon(root: str | None = None) -> dict:
 
 
 def stop_daemon(root: str | None = None) -> dict:
-    """停止该项目的 fenixd daemon 及其 supervisor（systemd 双轨，add-systemd-hosting）。
+    """停止该项目的 Fenix Harness daemon 及其 supervisor（systemd 双轨，add-systemd-hosting）。
 
     托管语义：supervisor 是 daemon 的父进程，直接 kill daemon 会被 supervisor
     立即重新拉起。stop 按 unit 接管状态双轨执行（design 决策 4）：

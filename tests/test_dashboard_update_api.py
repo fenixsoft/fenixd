@@ -120,7 +120,7 @@ class TestUpdateCheckRoute:
         proot, srv = server_fx
         monkeypatch.setattr(self_update_mod, "run_check", lambda *a, **k: {
             "framework": {}, "plugins": {}, "last_error":
-                "查询 fenixsoft/fenixd releases/latest 失败: GitHub API 限流",
+                "查询 fenixsoft/fenix-harness releases/latest 失败: GitHub API 限流",
         })
         status, body = srv.post("/api/update/check")
         # 业务失败是检查结果而非 HTTP 错误（200 契约），前端按 ok 分支
@@ -361,12 +361,12 @@ class TestUpdateProgressRoute:
         udir = update_env
         self._write(udir, "status.json", {"apply": {"phase": "running"}})
         self._write(udir, "progress.json", {
-            "asset": "fenixd-v0.2.2.tar.gz", "stage": "download",
+            "asset": "fenix-harness-v0.2.2.tar.gz", "stage": "download",
             "downloaded": 5242880, "total": 13510665, "percent": 38.8,
             "attempt": 1, "updated_at": "2026-11-28T06:00:00+00:00"})
         status, body = srv.get("/api/update/status")
         assert status == 200
-        assert body["progress"]["asset"] == "fenixd-v0.2.2.tar.gz"
+        assert body["progress"]["asset"] == "fenix-harness-v0.2.2.tar.gz"
         assert body["progress"]["percent"] == 38.8
 
     def test_terminal_phase_hides_progress(self, server_fx, update_env):

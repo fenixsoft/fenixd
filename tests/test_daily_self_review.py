@@ -324,7 +324,7 @@ class TestSelfReviewScheduling:
     def test_hot_reload_config_change_takes_effect(self, proot, monkeypatch):
         """设置页三键修改热更新生效：巡检每轮重读配置，无需重启 daemon。
 
-        模拟 daemon 热更新路径：原地 mutate 共享 config dict（fenixd
+        模拟 daemon 热更新路径：原地 mutate 共享 config dict（Fenix Harness
         _maybe_reload_config 的 resolve_config_into 语义），下一轮巡检立即
         读到新 run_at。
         """
@@ -561,7 +561,7 @@ class TestTodoAppend:
         make_run(proot, f"impl-spec-b-{_ts(datetime(2026, 9, 4, 11))}", "timeout")
         # 日志 ERROR
         (proot / ".fenix" / "logs").mkdir(parents=True)
-        (proot / ".fenix" / "logs" / "fenixd.log").write_text(
+        (proot / ".fenix" / "logs" / "fenix-harness.log").write_text(
             json.dumps({"level": "ERROR", "component": "x", "message": "e1",
                         "timestamp": "2026-09-04T02:00:00Z"}) + "\n",
             encoding="utf-8",
@@ -1178,7 +1178,7 @@ class TestSummaryHelpers:
         assert stats["total"] == 1
 
     def test_log_errors_aggregate(self, proot):
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         log.parent.mkdir(parents=True)
         lines = []
         for i in range(3):

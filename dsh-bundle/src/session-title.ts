@@ -1,7 +1,7 @@
 /**
  * session-title.ts — dsh 会话确定性标题装配（spec: add-dsh-session-title-archive）。
  *
- * fenixd 以 dsh harness 派发的 headless agent 会话在 dsh web 列表显示「未命名」。
+ * Fenix Harness 以 dsh harness 派发的 headless agent 会话在 dsh web 列表显示「未命名」。
  * 本插件在会话启动期（session/created）以 spawn env 派生确定性标题，经
  * ctx.sessionTitle.rename() 落会话 header——写入走会话自身 header 写路径
  * （同进程），不依赖 dsh web 在线。
@@ -34,7 +34,7 @@
 import { basename } from "node:path";
 import { truncateUtf8ByBytes } from "./utf8.ts";
 
-/** fenixd spawn env 注入的两个路径键（守卫同源，见 core/agent_runner/harness）。 */
+/** Fenix Harness spawn env 注入的两个路径键（守卫同源，见 core/agent_runner/harness）。 */
 export const FENIX_RUN_PROJECT_ROOT_ENV = "FENIX_RUN_PROJECT_ROOT";
 export const FENIX_RUN_WORKTREE_ENV = "FENIX_RUN_WORKTREE";
 

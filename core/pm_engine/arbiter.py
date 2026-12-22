@@ -2834,7 +2834,7 @@ class ArbiterLane:
 
 
 class _QuietTodoLogger:
-    """todo 回写自愈日志的静默兜底（lane.logger 未装配时；fenixd (component, message) 签名）。"""
+    """todo 回写自愈日志的静默兜底（lane.logger 未装配时；Fenix Harness (component, message) 签名）。"""
 
     def warning(self, *_args) -> None:
         pass

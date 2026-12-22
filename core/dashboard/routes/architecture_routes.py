@@ -365,7 +365,7 @@ def _external_sink_violation(arch_json: dict | None) -> str | None:
 
     floorplan viewer 把 ``kind==='external'`` 节点钉在 ELK LAST 层（纯汇
     点），以 external 为起点的边会让整张图渲染崩溃
-    （UnsupportedConfigurationException，2026-11-25 fenixd 图实测），
+    （UnsupportedConfigurationException，2026-11-25 Fenix Harness 图实测），
     而 build.mjs 只校验 schema 不校验边方向（上游盲区）——故判定链在此
     补一道机械校验：architecture.json 可解析且存在以 external 节点为
     ``from`` 的边 → 返回该边描述；文件缺失/损坏/键形不符 → None 放行

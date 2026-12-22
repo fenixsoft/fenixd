@@ -2,7 +2,7 @@
 
 > **行号口径**：主树存在并发改动，本文定位以符号/函数名为准，行号仅作评审时点参考。
 
-## 改动点（单仓：fenixd）
+## 改动点（单仓：Fenix Harness）
 
 1. core/dashboard/data/adjudication_choices.py：新增两个选项组常量（对齐 `_REVISE_SCENARIO_REVERIFY` / `_ARCHIVE_UNTRACKED_STRAY` 形态）并汇入 `_ADJUDICATION_REGISTRY`：
    - `env_fix_receipt_unverified`（ESCALATION，记录带 spec）：`env_fix_confirm_resolved`（action `ignore`，spec_scoped=True，destructive=False）/ `env_fix_reenv_reverify`（action `reset_verification`，spec_scoped=True，destructive=False）；均 risk_tier=state-advance。

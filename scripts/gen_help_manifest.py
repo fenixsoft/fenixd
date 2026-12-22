@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gen_help_manifest.py — 生成 docs/help/manifest.json（帮助文档清单的单一真相源导出）。
 
-消费方：fenixd-website 构建管线（文档中心卡片分组 / 左侧导航 / 双语标题）与任何需要
+消费方：fenix-website 构建管线（文档中心卡片分组 / 左侧导航 / 双语标题）与任何需要
 "与 Dashboard 帮助中心同序同标题"的外部渲染器。清单按 HELP_DOC_ORDER 阅读动线排序，
 分组名双语，标题取中文稿与英文覆盖层（docs/help/en/<同名路径>）的 H1。
 

@@ -1,9 +1,9 @@
-# fenixd 全新环境部署手册（Linux / Windows × Claude Code / dsh web）
+# Fenix Harness 全新环境部署手册（Linux / Windows × Claude Code / dsh web）
 
 > 最后更新：2026-12-03 ｜ 适用版本：≥ v0.2.30
 
 > 目标读者：负责部署的 agent / 运维。目标：在**完全干净**的 Linux 或 Windows 机器上，
-> 从零装好 fenixd 框架（含全部依赖），并按需装配 agent 执行 harness：
+> 从零装好 Fenix Harness 框架（含全部依赖），并按需装配 agent 执行 harness：
 > **Claude Code**（CLI 通道，缺省）与 **dsh web**（DeepSeek Harness web GUI + 插件全家桶）二选一或双装。
 >
 > 本手册每阶段末尾带**验证门**；上一阶段验证不过不要进入下一阶段。
@@ -48,24 +48,24 @@
 
 | 组件 | 作用 | 来源 | 适用面 |
 | --- | --- | --- | --- |
-| fenixd 框架 | Fenix 研发闭环本体（CLI/daemon/dashboard/skills） | Release 制品（§3A）/ `github.com:fenixsoft/fenixd.git` | **必装**（基线） |
+| Fenix Harness 框架 | Fenix 研发闭环本体（CLI/daemon/dashboard/skills） | Release 制品（§3A）/ `github.com:fenixsoft/fenix-harness.git` | **必装**（基线） |
 | Claude Code CLI | agent 执行通道 A（每子代理一个 claude 子进程）；同时是 §4 安装器硬门 | npm `@anthropic-ai/claude-code` | **必装**（基线：安装硬门；claude 环境另作运行通道） |
 | dsh（DeepSeek Harness） | agent 执行通道 B 运行时 + web GUI（`dsh web`） | npm `@deepseek-ai/dsh` | **dsh 环境**（dsh 手册 §1；已有桌面版的用户 CLI 与其共享 `~/.dsh`） |
-| dsh-bundle | fenixd → dsh 的 headless 派发通道（无人值守执行） | fenixd 制品内 `dsh-bundle/`（dist 预构建） | **dsh 环境**（§7） |
+| dsh-bundle | Fenix Harness → dsh 的 headless 派发通道（无人值守执行） | Fenix Harness 制品内 `dsh-bundle/`（dist 预构建） | **dsh 环境**（§7） |
 | dsh-plugins | dsh web 的 fenix 插件全家桶（skill 桥接/dashboard 面板/品牌/搜索等） | Release 制品（dsh 手册 §3）/ `github.com:fenixsoft/dsh-plugins.git` | **dsh 环境**（dsh 手册 §2–§8） |
-| NSSM（仅 Windows） | fenixd daemon 服务承载 | 2.24 线，推荐 2.24-101+ | **必装**（§4b/§8） |
-| systemd user unit（仅 Linux） | fenixd daemon 服务承载 | fenixd 内建（`core/systemd_hosting.py`） | **必装**（§8） |
+| NSSM（仅 Windows） | Fenix Harness daemon 服务承载 | 2.24 线，推荐 2.24-101+ | **必装**（§4b/§8） |
+| systemd user unit（仅 Linux） | Fenix Harness daemon 服务承载 | Fenix Harness 内建（`core/systemd_hosting.py`） | **必装**（§8） |
 
 **版本兼容表（基线；dsh 用最新稳定版）**
 
 | 组件 | 版本 | 说明 |
 | --- | --- | --- |
-| dsh CLI | **最新稳定版**（npm latest，不钉版） | fenixd 侧版本门为**下限制**（`dsh_adapter` 的 `DSH_MIN_VERSION` 与 dsh-bundle peer `>=` 同一下限，随 fenixd 发布线同步维护）：**下限及以上（含更高 rc 与正式版）一律接手**，仅低于下限才拦截，处置见 dsh 手册 §4（`allow-version --accept-risk`），并重跑 §9 验收。Claude Code 通道无此约束 |
+| dsh CLI | **最新稳定版**（npm latest，不钉版） | Fenix Harness 侧版本门为**下限制**（`dsh_adapter` 的 `DSH_MIN_VERSION` 与 dsh-bundle peer `>=` 同一下限，随 Fenix Harness 发布线同步维护）：**下限及以上（含更高 rc 与正式版）一律接手**，仅低于下限才拦截，处置见 dsh 手册 §4（`allow-version --accept-risk`），并重跑 §9 验收。Claude Code 通道无此约束 |
 | `@deepseek-ai/cordis` | 随 dsh 宿主运行时解析 | bundle/插件 peer；bundle 目录内独立 `npm install` 仅调试用（§7） |
-| Claude Code CLI | 跟随官方最新稳定版 | 无钉扎；fenixd 以原生 CLI 子进程方式调用（claude_adapter），只要求 `claude --version` 可执行 |
+| Claude Code CLI | 跟随官方最新稳定版 | 无钉扎；Fenix Harness 以原生 CLI 子进程方式调用（claude_adapter），只要求 `claude --version` 可执行 |
 | Node.js | ≥ 24 | dsh（`node:sqlite`）、插件构建、dashboard 构建统一基线 |
 | pnpm | ≥ 10 | 插件构建与 profile workspace |
-| Python | ≥ 3.10 | fenixd 框架 |
+| Python | ≥ 3.10 | Fenix Harness 框架 |
 
 ## 1. 通用前置（两平台、两 harness 都做）
 
@@ -89,14 +89,14 @@
 3. **Python 3.10+**（Windows 用 python.org 安装包，勾选「Add to PATH」与 py launcher）。
 4. **Claude Code CLI**：`npm install -g @anthropic-ai/claude-code && claude --version`。
    双重身份：①它本身就是 **Claude Code harness 的运行时**（§5）；
-   ②fenixd 两个安装器（§4）都把 `claude --version` 作**硬门**（缺失直接 exit 1、不装 skills/PATH）；
+   ②Fenix Harness 两个安装器（§4）都把 `claude --version` 作**硬门**（缺失直接 exit 1、不装 skills/PATH）；
    即使本机最终只用 dsh 通道也必须装。
 5. **LLM API Key**：一个 OpenAI 兼容（或 Anthropic 兼容）端点 + key，**提供商任选**
    （bigmodel.cn / DeepSeek / OpenAI / 自建网关均可，手册示例一律提供商无关）。
    **key 的存放优先级**（环境变量不是 key 的家）：
    ① GUI 凭据库：dsh Models 页登录/「从 Claude Code 导入」（dsh 手册 §6），存
    `~/.dsh/.credentials.yaml`；
-   ② 项目配置文件：fenixd `.fenix/config.yaml` 的 `llm.providers[i].apikey`
+   ② 项目配置文件：Fenix Harness `.fenix/config.yaml` 的 `llm.providers[i].apikey`
    字段（gitignored，§7）；
    ③ 环境变量**仅作兜底**（手工调试 headless / 无人值守注入），命名一律用中性的
    **`LLM_API_KEY`**（不绑定任何提供商名）。Claude Code 的
@@ -109,7 +109,7 @@
 > （网页版：[github.com/fenixsoft/dsh-plugins](https://github.com/fenixsoft/dsh-plugins/blob/main/docs/install-dsh-plugins.md)）。
 > 迁移原因：插件清单与装配循环由插件仓 `gen_plugin_docs.py` + `plugin-doc-sync`
 > workflow 自动同步，消除跨仓文档漂移。
-## 3. 阶段 B：获取 fenixd 制品（推荐）或源码（开发者）
+## 3. 阶段 B：获取 Fenix Harness 制品（推荐）或源码（开发者）
 
 **两条路径二选一**：默认走 **制品路径**（GitHub Release 预构建包，含 dashboard dist、
 dsh-bundle dist、双平台安装脚本，免 Node 工具链）；克隆源码仅供开发者改代码用。
@@ -117,54 +117,54 @@ dsh-bundle dist、双平台安装脚本，免 Node 工具链）；克隆源码�
 ### 3A. 制品路径（默认推荐）
 
 > **解压目标目录：动手前必须向用户确认准确路径**（AI 代部署时以提问卡或直接提问落实，
-> 不得自作主张默认）。建议默认值：Linux/macOS `~/fenixd`、Windows `%USERPROFILE%\fenixd`
-> （用户目录下，**不要**落在盘根如 `C:\fenixd` 或系统目录）；用户指定后按指定值执行。
+> 不得自作主张默认）。建议默认值：Linux/macOS `~/fenix-harness`、Windows `%USERPROFILE%\fenix-harness`
+> （用户目录下，**不要**落在盘根如 `C:\fenix-harness` 或系统目录）；用户指定后按指定值执行。
 > 路径硬性要求见 §4b（仅限 ASCII、无中文/空格）。
 
 Linux/macOS：
 
 ```bash
-V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4)
+V=$(curl -s https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4)
 # 镜像优先、官方回退（镜像只加速传输；--fail + 超时保证断流/5xx 时自动落到官方直连。
 # 与 §12 自动更新引擎同口径：缺省镜像 ghfast.top；gh-proxy.com 已于 2026-10-13 停服勿用）：
-curl -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-${V}.tar.gz" \
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz" \
-  || curl -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-${V}.tar.gz" \
-  "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
-sha256sum -c <(curl -sL "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.sha256")   # 两个文件都应 OK（.sha256 一律官方直连取，校验信任锚不过镜像）
-mkdir -p <用户确认的目录> && tar -xzf "fenixd-${V}.tar.gz" -C <用户确认的目录>
-# 下文以 <repo> 指代框架根目录（= <用户确认的目录>/fenixd-<版本号>）
+curl -L --fail --connect-timeout 20 --max-time 600 -o "fenix-harness-${V}.tar.gz" \
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz" \
+  || curl -L --fail --connect-timeout 20 --max-time 600 -o "fenix-harness-${V}.tar.gz" \
+  "https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz"
+sha256sum -c <(curl -sL "https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.sha256")   # 两个文件都应 OK（.sha256 一律官方直连取，校验信任锚不过镜像）
+mkdir -p <用户确认的目录> && tar -xzf "fenix-harness-${V}.tar.gz" -C <用户确认的目录>
+# 下文以 <repo> 指代框架根目录（= <用户确认的目录>/fenix-harness-<版本号>）
 ```
 
 Windows（PowerShell）：
 
 ```powershell
-$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name
+$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest").tag_name
 # 镜像优先、官方回退（v0.1.5 实测：国内官方直连收尾阶段 ~10KB/s 濒断流；镜像只加速传输，
 # 两条路最终都必须做下方 sha256 强校验：.sha256 一律用官方直连地址下载比对，信任锚不过镜像）。
 # 缺省镜像 ghfast.top（与 §12 自动更新引擎同口径；gh-proxy.com 已于 2026-10-13 停服勿用）。
 # 下载 + sha256 强校验（v0.1.9 实测勘误 C3/C4：①Invoke-WebRequest 直连会挂死且
 # -TimeoutSec 不中断传输（实测 10 分钟挂起）；②官方 .sha256 经 IWR 跨域重定向
 # （release-assets.githubusercontent.com）读取常被截断，改用 curl.exe 全程 + 尺寸预检）：
-curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-$V.zip" `
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenix-harness-$V.zip" `
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/$V/fenix-harness-$V.zip"
 if ($LASTEXITCODE -ne 0) {   # 镜像失败（断流/超时/5xx）→ 回退官方直连
-  curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenixd-$V.zip" `
-    "https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+  curl.exe -L --fail --connect-timeout 20 --max-time 600 -o "fenix-harness-$V.zip" `
+    "https://github.com/fenixsoft/fenix-harness/releases/download/$V/fenix-harness-$V.zip"
 }
 # 尺寸预检（先比 API size 再算哈希，截断残片凭尺寸即可识别，实测出过 9.2MB/13.9MB 残片）：
-$api = curl.exe -s "https://api.github.com/repos/fenixsoft/fenixd/releases/latest" | ConvertFrom-Json
-$size = ($api.assets | Where-Object name -eq "fenixd-$V.zip").size
-if ((Get-Item "fenixd-$V.zip").Length -ne $size) { throw "下载不完整：expect=$size actual=$((Get-Item "fenixd-$V.zip").Length)" }
+$api = curl.exe -s "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest" | ConvertFrom-Json
+$size = ($api.assets | Where-Object name -eq "fenix-harness-$V.zip").size
+if ((Get-Item "fenix-harness-$V.zip").Length -ne $size) { throw "下载不完整：expect=$size actual=$((Get-Item "fenix-harness-$V.zip").Length)" }
 # sha256 校验（.sha256 文件同样经 curl.exe -L 读取；GitHub API assets[].digest 作交叉印证）
-$expect = (curl.exe -sL "https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.sha256") -split "`n" |
-    Where-Object { $_ -match 'fenixd-.+\.zip' } | ForEach-Object { ($_ -split '\s+')[0] }
-$actual = (Get-FileHash "fenixd-$V.zip" -Algorithm SHA256).Hash.ToLower()
+$expect = (curl.exe -sL "https://github.com/fenixsoft/fenix-harness/releases/download/$V/fenix-harness-$V.sha256") -split "`n" |
+    Where-Object { $_ -match 'fenix-harness-.+\.zip' } | ForEach-Object { ($_ -split '\s+')[0] }
+$actual = (Get-FileHash "fenix-harness-$V.zip" -Algorithm SHA256).Hash.ToLower()
 if ($expect -ne $actual) { throw "sha256 mismatch: expect=$expect actual=$actual" }
-Expand-Archive "fenixd-$V.zip" -DestinationPath <用户确认的目录>
-# <repo> = <用户确认的目录>\fenixd-<tag 原样>（**含 v 前缀**，如 fenixd-v0.1.5，解压目录名与
-# Release tag 完全一致；自动化脚本不要手拼 "fenixd-0.1.5"，建议
-# (Get-ChildItem <用户确认的目录> -Directory -Filter 'fenixd-*').FullName 动态发现）
+Expand-Archive "fenix-harness-$V.zip" -DestinationPath <用户确认的目录>
+# <repo> = <用户确认的目录>\fenix-harness-<tag 原样>（**含 v 前缀**，如 fenix-harness-v0.1.5，解压目录名与
+# Release tag 完全一致；自动化脚本不要手拼 "fenix-harness-0.1.5"，建议
+# (Get-ChildItem <用户确认的目录> -Directory -Filter 'fenix-harness-*').FullName 动态发现）
 ```
 
 > 制品内容（`VERSION` 文件记录版本）：全量 `bin/`（含 daemon supervisor 与验收器）、
@@ -176,7 +176,7 @@ Expand-Archive "fenixd-$V.zip" -DestinationPath <用户确认的目录>
 > **git 归档（codeload tarball）与 Release 制品的目录差异**：codeload 还含 tests/、
 > .github/、spec 历史等开发面（5000+ 文件）；运行期必需差异历史上只有 `schemas/` 与
 > `vendor/` 两处（**v0.1.2 起制品已含**，v0.1.0/v0.1.1 制品缺，缺件时从
-> `https://codeload.github.com/fenixsoft/fenixd/tar.gz/refs/tags/<V>` 解压对应目录补齐）。
+> `https://codeload.github.com/fenixsoft/fenix-harness/tar.gz/refs/tags/<V>` 解压对应目录补齐）。
 > Release zip 下载默认镜像优先、官方回退（已内置于上方两段命令；镜像只加速传输，
 > `.sha256` 仍官方直连取）。镜像与官方直连都失败时：换备用镜像
 > `https://ghproxy.net/https://github.com`（大文件实测 ~30KB/s，仅备用）或 codeload
@@ -186,9 +186,9 @@ Expand-Archive "fenixd-$V.zip" -DestinationPath <用户确认的目录>
 
 ```bash
 # <用户确认的目录> 下执行：
-git clone https://github.com/fenixsoft/fenixd.git      # HTTPS 为主（免配 SSH key；私有仓库走 credential store）
-# 备选：SSH 形态 git@github.com:fenixsoft/fenixd.git（需预置 SSH key）
-# 下文以 <repo> 指代 fenixd 仓库根目录（= 上面确认的目录里的 fenixd）
+git clone https://github.com/fenixsoft/fenix-harness.git      # HTTPS 为主（免配 SSH key；私有仓库走 credential store）
+# 备选：SSH 形态 git@github.com:fenixsoft/fenix-harness.git（需预置 SSH key）
+# 下文以 <repo> 指代 Fenix Harness 仓库根目录（= 上面确认的目录里的 Fenix Harness）
 ```
 
 > 区别：git clone **不含** `core/dashboard/static/dist`（不入 git），源码形态必须执行
@@ -197,7 +197,7 @@ git clone https://github.com/fenixsoft/fenixd.git      # HTTPS 为主（免配 S
 > **Windows 读者注意**：dsh 手册与 §7 起的循环命令是 bash 语法，建议在 **Git Bash**（§1 安装的 git 自带）
 > 中执行后续章节；PowerShell 用户亦可逐条手动执行。
 
-## 4. 阶段 C：安装 fenixd 框架（平台分叉）
+## 4. 阶段 C：安装 Fenix Harness 框架（平台分叉）
 
 ### 4a. Linux
 
@@ -278,12 +278,12 @@ ls <repo>/vendor/floorplan/SKILL.md          # True（dashboard 架构页硬读�
 
 **系统级一次性准备（管理员 PowerShell）：**
 
-> **路径硬性要求**：fenixd 与 dsh-plugins 的克隆目标路径仅限 ASCII 字母数字、
+> **路径硬性要求**：Fenix Harness 与 dsh-plugins 的克隆目标路径仅限 ASCII 字母数字、
 > 无中文/空格（§3：准确路径必须向用户确认，建议放用户目录下），含中文/空格的路径会使 `fenix-init.cmd` shim
 > 与 link: 解析异常（python 报 `[Errno 22] Invalid argument` 或 `can't open file 'C:\????\...'`）。
 
 ```powershell
-# 长路径支持（fenixd 骨架 junction/symlink 链上常见 >260 字符路径；未开启会间歇性 FATAL）
+# 长路径支持（Fenix Harness 骨架 junction/symlink 链上常见 >260 字符路径；未开启会间歇性 FATAL）
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1
 # 开发者模式（允许非管理员创建 symlink；不开则安装器降级 junction/copy）
 # 首选：设置 → 更新和安全 → 开发者模式 → 打开；自动化可用：
@@ -333,7 +333,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
   `PyYAML>=6.0`、`httpx>=0.24` 基线，`jsonschema>=4.17` 可选；
   探测用 `importlib.util.find_spec`（pip 包名 ≠ import 模块名：pywin32→win32api、PyYAML→yaml）；
 - skills 链接：symlink → junction → copy 三级降级（copy 形态升级需重跑安装器刷新）；
-- `fenix-init.cmd` shim 写入 `%LOCALAPPDATA%\Fenixd\bin` 并加入用户 PATH；
+- `fenix-init.cmd` shim 写入 `%LOCALAPPDATA%\FenixHarness\bin` 并加入用户 PATH；
 - 用户级默认配置：从 `.fenix\config.user.template.yaml` 生成 `%USERPROFILE%\.fenix\config.yaml`
   （幂等，已存在则跳过不覆盖；语义同 4a Linux 段说明）。
 
@@ -358,7 +358,7 @@ Test-Path <repo>\core\dashboard\static\dist\index.html                  # True�
 
 ### 5.1 harness 模型
 
-fenixd 的每个子代理（SPEC 实现、验证 Agent 等）跑在一种 harness 进程边界上，
+Fenix Harness 的每个子代理（SPEC 实现、验证 Agent 等）跑在一种 harness 进程边界上，
 由项目 `.fenix/config.yaml` 顶层 `agent.harness` 选择：
 
 | 值 | 语义 | 依赖 |
@@ -378,7 +378,7 @@ fenixd 的每个子代理（SPEC 实现、验证 Agent 等）跑在一种 harnes
 1. 交互登录：终端跑 `claude` 按引导登录 Anthropic 账号（官方端点）。
 2. 环境变量指向兼容端点（自建网关/第三方 Anthropic 兼容 API）：
    ```bash
-   # 写入 shellrc（Linux）或系统环境变量（Windows），fenixd spawn 子进程时继承：
+   # 写入 shellrc（Linux）或系统环境变量（Windows），Fenix Harness spawn 子进程时继承：
    export ANTHROPIC_BASE_URL="https://open.bigmodel.cn/api/anthropic"
    export ANTHROPIC_AUTH_TOKEN="<key>"    # 值即你的 LLM API key（任何提供商，key 本身与变量名无关）
    ```
@@ -388,7 +388,7 @@ fenixd 的每个子代理（SPEC 实现、验证 Agent 等）跑在一种 harnes
               "ANTHROPIC_AUTH_TOKEN": "<key>" } }
    ```
 
-> 可选：cc-switch 是第三方的 provider 管理器（自带数据库）。fenixd 的 cc-import 插件
+> 可选：cc-switch 是第三方的 provider 管理器（自带数据库）。Fenix Harness 的 cc-import 插件
 > （dsh 手册 §3）能把 cc-switch 里的 provider 一键导入 dsh web Models 页，用它可让两个
 > harness 共享同一份端点配置，不用各自维护。
 
@@ -399,7 +399,7 @@ claude --version                       # 版本号可打印
 claude -p "reply with exactly: ok"     # headless 一问一答冒烟（认证+端点全链）
 ```
 
-### 5.3 fenixd 项目侧接入
+### 5.3 Fenix Harness 项目侧接入
 
 ```yaml
 # <项目>/.fenix/config.yaml：显式声明（缺省即 claude，写明以免歧义）
@@ -422,9 +422,9 @@ dsh 且链端点为 Anthropic 形状，同步放开上面 `dsh_api` 注释行。
 
 - **CLI**：Claude Code 原生扫描 `~/.claude/skills/`，REPL 内按 "/" 即见
   `/fenix-new /fenix-status /fenix-setup …`（§4 安装的 8 个技能）。
-- **web 面板**：Claude Code 通道没有 dsh web GUI；fenixd 自己的 dashboard（§8）直接
+- **web 面板**：Claude Code 通道没有 dsh web GUI；Fenix Harness 自己的 dashboard（§8）直接
   浏览器访问 `http://127.0.0.1:8787`（对外经 frp 等透传时用公网地址），
-  这是 harness 无关的 fenixd 原生 web UI。
+  这是 harness 无关的 Fenix Harness 原生 web UI。
 
 ## 6. 阶段 E：dsh web harness（profile 与 dsh-plugins 全家桶，仅 dsh harness 环境）
 
@@ -452,7 +452,7 @@ dsh 且链端点为 Anthropic 形状，同步放开上面 `dsh_api` 注释行。
 > 定位说明：`fenix` 是 headless 派发专用的**工作 profile**（无人值守执行走它），
 > 你的桌面版 / `dsh web` **不会**显示它、也不因它改变；GUI 层的全部变化来自 dsh 手册 §2–§8。
 
-> fenixd 以无人值守 `dsh headless` 派发实现/验证工作（SPEC 实现、验证 Agent 全走此通道）。
+> Fenix Harness 以无人值守 `dsh headless` 派发实现/验证工作（SPEC 实现、验证 Agent 全走此通道）。
 > 当前 `agent.harness` 为 `claude` 时运行期不经过它，但 bundle **照常挂载**（§0 部署范围
 > 声明）：日后切到 `dsh` 通道零重装，改一行配置热载即用（§5.3）。
 
@@ -474,7 +474,7 @@ Test-Path <repo>\dsh-bundle\dist\index.js    # PowerShell；Git Bash 用 test -f
 # fenix profile：首次 plugin add 自动创建（headless 同为出厂语义，不能用 --from-default-profile 拷贝）
 # 版本门（v0.1.9 实测勘误 B4）：dsh > 0.2.2-rc.1（更高 rc/正式版）时首次 add 会被 bundle 内
 # dsh-app-boot/dsh-tools 的逐字编译锚 peer（"0.2.2-rc.1"）拒（installation rejected …
-# allow-version 提示），fenixd 运行期版本门是下限制（≥0.2.2-rc.1 一律接手，§0 表），
+# allow-version 提示），Fenix Harness 运行期版本门是下限制（≥0.2.2-rc.1 一律接手，§0 表），
 # 安装期直接放行（rc.1 精确匹配机器无需此步）：
 # DSH_HOME=~/.dsh dsh plugin --profile fenix allow-version fenix-dsh-bundle@0.1.0 --dsh-version <已装dsh版本> --accept-risk
 DSH_HOME=~/.dsh dsh plugin --profile fenix add "link:<repo绝对路径>/dsh-bundle"
@@ -549,7 +549,7 @@ if ($b -notcontains '@deepseek-ai/dsh-headless') { "需手工补 @deepseek-ai/ds
 **验证门 F**：
 
 ```bash
-# 手工调试可先 --patch 指定模型三要素（fenixd spawn 侧自动渲染，无需手工时省略此参）：
+# 手工调试可先 --patch 指定模型三要素（Fenix Harness spawn 侧自动渲染，无需手工时省略此参）：
 dsh --profile fenix --patch <模型patch.yaml> "say ok"
 # 三标记检查（v0.1.9 实测勘误 B5：真实派发前置门 check_health 的判据是
 # fenix-model-config + headless 两标记，加上 bundle 本体共三标记，只查 fenix
@@ -572,9 +572,9 @@ dsh --profile fenix "say ok"                        # headless 一问一答冒�
 > if ($ok) { 'gate F dump-config OK' } else { 'gate F FAIL（缺 bundle/patch/headless 之一，回 §7 补装）' }
 > ```
 
-> **headless 凭据解析与 key 的正确存放**：fenixd 派发 headless 时按项目
+> **headless 凭据解析与 key 的正确存放**：Fenix Harness 派发 headless 时按项目
 > `.fenix/config.yaml` 的 `llm.providers`（含字面 **`apikey`** 字段，gitignored 文件形态）
-> 渲染 spawn 侧配置：**这是 key 的首选存放处**，无需环境变量。仅当你绕过 fenixd 手工
+> 渲染 spawn 侧配置：**这是 key 的首选存放处**，无需环境变量。仅当你绕过 Fenix Harness 手工
 > 调试 `dsh --profile fenix "say ok"` 时，才需要临时给 `apiKeyEnv` 指名的变量（中性名
 > `LLM_API_KEY`）export 值；daemon/NSSM 无人值守形态经 `AppEnvironmentExtra` 注入同名变量。
 > `~/.dsh/.credentials.yaml` 凭据库**仅对交互式 GUI 通道生效**，headless 车道不读它。
@@ -602,10 +602,10 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
 
 | | Linux | Windows |
 | --- | --- | --- |
-| 承载 | systemd user unit（`core/systemd_hosting.py` 自动安装 enable --now） | NSSM 服务 `fenixd-<名>-<8位hex>`（`pal.install_unit` 返回 JSON 的 `unit` 字段为准） |
+| 承载 | systemd user unit（`core/systemd_hosting.py` 自动安装 enable --now） | NSSM 服务 `fenix-harness-<名>-<8位hex>`（`pal.install_unit` 返回 JSON 的 `unit` 字段为准） |
 | 前置 | systemd user session 可用（WSL1 不支持，用 WSL2） | §4b 已装 NSSM 且在 PATH |
 | 操作 | 会话内 `/fenix-setup`（或 `pal.install_unit(root)`） | 同左（NSSM 缺失时驱动显式报错） |
-| 服务核查 | `systemctl --user status fenixd-<name>` | 服务名带 hash 后缀：`Get-Service *fenixd*` 先列实际名（或取 `pal.install_unit` 返回 JSON 的 `unit` 字段），再 `nssm status <实际名>`（态 4=RUNNING；判态用 SCM/`Get-Service`，勿正则解析 NSSM 输出（它原生 UTF-16LE） |
+| 服务核查 | `systemctl --user status fenix-harness-<name>` | 服务名带 hash 后缀：`Get-Service *fenix-harness*` 先列实际名（或取 `pal.install_unit` 返回 JSON 的 `unit` 字段），再 `nssm status <实际名>`（态 4=RUNNING；判态用 SCM/`Get-Service`，勿正则解析 NSSM 输出（它原生 UTF-16LE） |
 
 > **daemon ≠ dashboard**：daemon 只负责任务调度看护，服务 Running 后 8787 **并不监听**：
 > dashboard 是独立进程（下方 `fenix_dashboard.py --serve`），需另行常驻
@@ -635,7 +635,7 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
 >
 > **`PYTHONUTF8=1` 应进服务环境最小集**（v0.1.9 实测勘误 B2 文档面）：zh-CN（代码页
 > 936/GBK）机器上 daemon 与其 Python 子进程按 GBK 解码 UTF-8 产物（--dump-config 含
-> 中文）会炸 reader 线程；fenixd ≥ 下个发布版 check_health 已治本（显式 utf-8 解码），
+> 中文）会炸 reader 线程；Fenix Harness ≥ 下个发布版 check_health 已治本（显式 utf-8 解码），
 > 但存量版本与其他 Python 子进程仍受益于该环境变量，NSSM 形态手工补：
 > `nssm set <name> AppEnvironmentExtra "PYTHONUTF8=1"`（或并入上面 `env=` 一步到位）。
 >
@@ -665,7 +665,7 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
   `AppEnvironmentExtra` 并 `nssm restart`（写法见下方环境变量条）。存量部署（本修复前安装、
   未注入）补救一键命令（读改写合并，不动既有条目）：
   ```powershell
-  $svc = (Get-Service *fenixd* | Select-Object -First 1).Name          # 实际服务名
+  $svc = (Get-Service *fenix-harness* | Select-Object -First 1).Name          # 实际服务名
   $p = "HKLM:\SYSTEM\CurrentControlSet\Services\$svc\Parameters"
   $cur = (Get-ItemProperty $p -Name AppEnvironmentExtra -ErrorAction SilentlyContinue).AppEnvironmentExtra
   $cur = @($cur | Where-Object { $_ -notmatch '^USERPROFILE=' })       # 旧 USERPROFILE 条目清除
@@ -675,7 +675,7 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
   幂等重跑 `pal.install_unit` 同效：already 路径按 read-modify-write 合并语义只补缺键、
   既有条目保留。
 - **dashboard registry**：服务跑 LocalSystem 时读的是
-  `C:\Windows\System32\config\systemprofile\.config\fenixd\dashboard.yaml`，
+  `C:\Windows\System32\config\systemprofile\.config\fenix-harness\dashboard.yaml`，
   与交互用户 `--add-project` 写的主目录配置不同 → `/api/projects` 返回空。
   处置：把用户侧 dashboard.yaml 拷到 systemprofile 同路径并重启服务；
   或 `nssm set <name> ObjectName .\<你的用户>` 让服务以交互用户身份运行。
@@ -706,8 +706,8 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
   `$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code\bin`），且必须含
   `C:\Program Files\Git\cmd`（worktree/autostash 全依赖 git；缺失时日志只有
   `git unavailable: [WinError 2]`，不易联想到 PATH）。最小集模板：
-  `claude 真身 bin 目录 + npm + nodejs + Git\cmd + Fenixd\bin + nssm + Python + System32 基线`。
-  dsh 通道追加 npm 全局目录本身（dsh 只有 `.cmd`/`.ps1` shim、无真身 exe；fenixd ≥ 下个
+  `claude 真身 bin 目录 + npm + nodejs + Git\cmd + FenixHarness\bin + nssm + Python + System32 基线`。
+  dsh 通道追加 npm 全局目录本身（dsh 只有 `.cmd`/`.ps1` shim、无真身 exe；Fenix Harness ≥ 下个
   发布版 check_health 与 dispatch 同走 `resolve_harness_executable` 解析单源，`.cmd` 可
   解析，v0.1.9 实测勘误 B1 治本前 check_health 裸名 spawn 必 `WinError 2`）。
   自检（以服务同 PATH 验证解析，全部应有输出）：
@@ -721,7 +721,7 @@ fenix-init . --name myproj --type web     # 生成 .fenix 骨架（skills 链接
   落在用户 site（`%APPDATA%\Python\...`），服务会 ModuleNotFoundError 秒退（日志可能为空）。
   处置：依赖装系统级/解释器目录，或 `nssm set <name> AppEnvironmentExtra "PYTHONPATH=<用户site路径>"`。
 
-dashboard 就绪验证（fenixd 原生 web UI，两 harness 共用；dsh web 里由 bridge 反代嵌入）：
+dashboard 就绪验证（Fenix Harness 原生 web UI，两 harness 共用；dsh web 里由 bridge 反代嵌入）：
 
 ```bash
 python3 <repo>/bin/fenix_dashboard.py --serve   # 默认 127.0.0.1:8787
@@ -770,11 +770,11 @@ sleep 3 && curl -s http://127.0.0.1:8787/api/projects   # 返回 JSON 且含 myp
 ```
 
 GUI 内最后一步闭环：输入框 `/fenix-new "冒烟测试"` → 创建 SPEC（`spec/` 下出现目录、
-STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` runtime 有 pid 且进程在）。
+STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenix-harness/` runtime 有 pid 且进程在）。
 全过 = fenix 框架在本机可执行，继续逐项验收。
 
 > **若冒烟 SPEC 走到 blocked**（首轮派发连败冻结/arbiter 告警）：先看
-> `.fenix/logs/fenixd.log` 是否有 `WinError 2` / `harness 不在当前 PATH` 字样：
+> `.fenix/logs/fenix-harness.log` 是否有 `WinError 2` / `harness 不在当前 PATH` 字样：
 > 那是**服务环境问题**（§8 服务 PATH 最小集：claude 真身 exe 目录 / Git\cmd），
 > 修好后用 §10 的解冻命令重派；不要先怀疑 harness 选型或 LLM 凭据。
 >
@@ -814,7 +814,7 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
 | GitHub Release 下载断流/超时（国内网络常见，`Invoke-WebRequest`/`curl` 反复中断） | Release 资产走 S3 重定向链，直连不稳 | §3A 命令已内置镜像优先（ghfast.top）+ 官方直连回退；两条路都失败时换备用镜像 `https://ghproxy.net/https://github.com`（大文件慢，仅备用）或 codeload tarball（§3A 注记）；代理只加速传输，**sha256 校验（§3）必须仍用官方 `.sha256` 文件比对，不得省略**；gh-proxy.com 已于 2026-10-13 停服勿用。v0.1.9 实测勘误 C4：PowerShell 勿用 `Invoke-WebRequest` 下载（直连挂死 `-TimeoutSec` 不中断传输），统一 `curl.exe --connect-timeout 20 --max-time 600`；先比文件 `Length` 与 GitHub API `assets[].size` 再算 sha256（截断残片凭尺寸即可识别） |
 | `claude -p "reply with exactly: ok"` 长时间无输出、看似挂死 | key 未配置时 claude CLI 回退进入**交互认证界面**，headless 下表现为挂起（§5.2 未完成） | Ctrl+C 终止 → 按 §5.2 配置 key 后重跑；自动化环境先 `claude -p` 前置检查环境变量是否在位 |
 | 安装器 `[FAIL] missing: claude` | claude CLI 是安装硬门（两 harness 都要） | `npm i -g @anthropic-ai/claude-code` |
-| `claude -p` 报认证失败 | `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` 未导出或未登录 | §5.2 三种方式之一补齐；fenixd spawn 继承的是 shell 环境变量 |
+| `claude -p` 报认证失败 | `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` 未导出或未登录 | §5.2 三种方式之一补齐；Fenix Harness spawn 继承的是 shell 环境变量 |
 | claude REPL "/" 无 `/fenix-*` | skills 未装（§4 验证门应=8） | 重跑安装器；`ls ~/.claude/skills/` |
 | headless 车道 `MISSING_CREDENTIAL` exit 1 | ①bundle 被 peer 版本校验跳过；②harness 环境自身没有可用的 LLM 配置（profile 默认档解析不到 provider） | 先确认 harness 环境（GUI 设置页/凭据库）已有可用模型配置；仍需 headless 显式链时：项目 config.yaml `apikey` 字段（首选）或 `LLM_API_KEY` 环境变量兜底 |
 | 配了 `agent.harness: dsh` 但派发 fail-fast | bundle 未挂载/版本不在白名单/实例不健康 | 设计如此（不静默回退）；按报错修链路或临时 `harness: claude` 止血 |
@@ -848,12 +848,12 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
 
 ## 11. 卸载
 
-> dsh 插件与 dsh 运行时整体的卸载步骤已迁至 [dsh 手册 §10](https://raw.githubusercontent.com/fenixsoft/dsh-plugins/refs/heads/main/docs/install-dsh-plugins.md)。本节只列 fenixd 侧组件：
+> dsh 插件与 dsh 运行时整体的卸载步骤已迁至 [dsh 手册 §10](https://raw.githubusercontent.com/fenixsoft/dsh-plugins/refs/heads/main/docs/install-dsh-plugins.md)。本节只列 Fenix Harness 侧组件：
 
 - dsh-bundle：`dsh plugin --profile fenix remove fenix-dsh-bundle`；
-- Claude Code：`npm uninstall -g @anthropic-ai/claude-code` + 删 `~/.claude/`（注意 fenixd skills 也在其中，若仅弃用 claude 通道而保留安装门，则只改 `agent.harness` 不卸 CLI）；
-- fenixd skills：删 `~/.claude/skills/fenix-*` 对应链接；copy 形态直接删目录；
-- daemon：Linux `systemctl --user disable --now fenixd-<name>`；Windows `Get-Service *fenixd*` 列实际名（含 8 位 hash 后缀）后 `nssm stop <实际名> && nssm remove <实际名> confirm`。
+- Claude Code：`npm uninstall -g @anthropic-ai/claude-code` + 删 `~/.claude/`（注意 Fenix Harness skills 也在其中，若仅弃用 claude 通道而保留安装门，则只改 `agent.harness` 不卸 CLI）；
+- Fenix Harness skills：删 `~/.claude/skills/fenix-*` 对应链接；copy 形态直接删目录；
+- daemon：Linux `systemctl --user disable --now fenix-harness-<name>`；Windows `Get-Service *fenix-harness*` 列实际名（含 8 位 hash 后缀）后 `nssm stop <实际名> && nssm remove <实际名> confirm`。
 
 ## 12. 更新与版本演进（add-auto-update）
 
@@ -866,7 +866,7 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
 ### 12.1 工作方式（周期检查 → 提示 → 确认应用）
 
 - **检查（自动）**：daemon 挂载低频周期检查（默认每 24 小时一次、启动后约 5 分钟首检），
-  读本地 `VERSION` 并查询 GitHub `releases/latest`（fenixd 公开仓匿名直查；dsh-plugins
+  读本地 `VERSION` 并查询 GitHub `releases/latest`（Fenix Harness 公开仓匿名直查；dsh-plugins
   匿名先行、401/404 时回退本机 gh CLI / git credential 凭证，只读使用、不落盘 token）。
   检查结果持久化在框架级共享状态 `~/.fenix/update/status.json`（多项目 daemon 幂等共享）；
   失败静默留存原因并按指数退避重试（1h/2h/4h…封顶检查间隔），绝不告警轰炸。
@@ -875,7 +875,7 @@ STATE.md 注册该 SPEC）→ daemon 存活（`<work>/myproj/.fenix/fenixd/` run
   才执行（半自动边界：检查自动、应用显式触发）。
 - **应用（一键）**：下载 Release 制品 + sha256 强校验 → 解压到框架同级 staging 并按制品
   完整性清单断言 → 存在在飞 run 时拒绝执行（等 run 完成再试）→ 停全部服务化进程
-  （各项目 daemon unit + dashboard unit）→ 旧框架目录保留为同级 `fenixd.old-<时间戳>`
+  （各项目 daemon unit + dashboard unit）→ 旧框架目录保留为同级 `fenix-harness.old-<时间戳>`
   回滚副本 → staging 原位就位（**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链
   全部继续有效）→ 按逆序拉起全部服务。用户级 `~/.fenix/config.yaml` 与项目 `.fenix/`
   骨架零改写。dsh-plugins 同步更新：下载解压新版到旧插件目录同级 → 各 CLI 可管理
@@ -928,17 +928,17 @@ cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装
 
 ### 12.6 回滚副本（`.old-<时间戳>`）手动恢复
 
-每次成功换装保留**一代**回滚副本（框架根同级的 `fenixd.old-<时间戳>` 目录）。更新后
+每次成功换装保留**一代**回滚副本（框架根同级的 `fenix-harness.old-<时间戳>` 目录）。更新后
 出现异常需要立即回退时：
 
 ```bash
-# 1. 停服务（systemd 系统级承载实例；unit 名按 systemctl list-unit-files 'fenixd-*' 实查）
-systemctl stop 'fenixd-*.service' fenix-dashboard.service
+# 1. 停服务（systemd 系统级承载实例；unit 名按 systemctl list-unit-files 'fenix-harness-*' 实查）
+systemctl stop 'fenix-harness-*.service' fenix-dashboard.service
 # 2. 换回旧版目录（当前框架根挪到一边，回滚副本改回原名，路径必须不变）
 mv <框架根> <框架根>.update-failed-手工
-mv <框架根同级的 fenixd.old-<时间戳>> <框架根>
+mv <框架根同级的 fenix-harness.old-<时间戳>> <框架根>
 # 3. 拉回服务
-systemctl start 'fenixd-*.service' fenix-dashboard.service
+systemctl start 'fenix-harness-*.service' fenix-dashboard.service
 ```
 
 详见帮助中心「自动更新排障 runbook」（runbooks/13-self-update.md）：status.json 字段

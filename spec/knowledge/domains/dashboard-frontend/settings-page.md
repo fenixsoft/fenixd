@@ -7,7 +7,7 @@
 
 ## 现行规则
 
-- 用户可见命名统一为「配置」，避让 dsh web 官方「设置」（Settings）菜单——词汇对表：「配置」= fenix 本品、「设置」= dsh 官方。标签同步面共四处，须同批改齐（改一漏三即出现菜单/页题不一致）：fenixd `src/app.tsx` menuDataRender 侧栏菜单 `name`、`config/routes.ts` `/settings` 条目 `name`（document.title 链路）、`src/pages/settings/index.tsx` PageTitleBar `title`（统一标题栏页题单点声明）、dsh-plugins `fenix-dsh-dashboard-bridge/src/client/index.ts` FIXED_ENTRIES `fenix-settings` 条目 `label`（srcContract 断言同步改）。
+- 用户可见命名统一为「配置」，避让 dsh web 官方「设置」（Settings）菜单——词汇对表：「配置」= fenix 本品、「设置」= dsh 官方。标签同步面共四处，须同批改齐（改一漏三即出现菜单/页题不一致）：Fenix Harness `src/app.tsx` menuDataRender 侧栏菜单 `name`、`config/routes.ts` `/settings` 条目 `name`（document.title 链路）、`src/pages/settings/index.tsx` PageTitleBar `title`（统一标题栏页题单点声明）、dsh-plugins `fenix-dsh-dashboard-bridge/src/client/index.ts` FIXED_ENTRIES `fenix-settings` 条目 `label`（srcContract 断言同步改）。
 - 稳定标识不随命名变化：路由 `/settings`、桥深链 `#/settings`、条目 id `fenix-settings` 均保持原名，更名只动 label/name，既有深链与书签零影响；`.umi/appData.json` 中的旧命名快照为构建临时产物，随 build 再生，非源码残留。
 - 文档措辞现状：`docs/help/` 仍以「设置页」指称本页（09-config.md 面板映射表、08-dashboard.md 锚点 `#设置页settings`），与 UI 命名暂不一致；触及帮助文档的改动顺带统一——锚点含中文段，改锚点须同步内外链。
 - 页面全量卡片挂 Bento 边框三件套（软阴影 + 圆角 10px + 加深边框 #d7d7d7，global.less 单源规则作用于本页所有 `.ant-card.ant-card-bordered`；卡头随卡根圆角同形 10px 10px 0 0）。内层 bordered 卡为浅灰卡底准例（#f6f6f6/#efefef 条款不变，边框规则只接管边框）——浅灰底上 #eef2f7 发丝线不可辨，边框不可见即失效，故不走白磁贴 12px 发丝边条款；灰底准例仅此一页（DESIGN.md 通用条款登记），MUST NOT 推广至白底磁贴页。覆写位置纪律：Bento 边框规则必须后置于同特异性的页级直角化规则（border-radius: 0）之后，守卫测试钉住先后顺序。

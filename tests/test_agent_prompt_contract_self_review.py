@@ -59,7 +59,7 @@ MIDFLIGHT_TOKENS = (
     "×3",
     "stall", "max_gap",
     "provider switched", "in-place retry", "gave up",
-    "fenixd.log",
+    "fenix-harness.log",
 )
 
 # 只读调查可用的命令与路径

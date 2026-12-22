@@ -6,7 +6,7 @@ Dashboard 以自动扫描为主、显式注册为辅发现被监控项目，支�
 
 ## 现行规则
 
-- 自动扫描判据：`Registry.discover()` 在 `~/.config/fenixd/dashboard.yaml` 未配置 `scan_dirs`（或为空）时，默认以用户主目录 `~` 为唯一扫描根，遍历其一级子目录，仅当子目录下存在 `.fenix/STATE.md` 才识别为 Fenixd 项目并纳入监控列表；显式配置 `scan_dirs` 时以其为扫描根（覆盖默认）。显式 `projects` 中的项目始终出现在监控列表（扫描未命中或目录不存在时标记 `exists=False`）；扫描结果与显式注册按规范化路径去重。
+- 自动扫描判据：`Registry.discover()` 在 `~/.config/fenix-harness/dashboard.yaml` 未配置 `scan_dirs`（或为空）时，默认以用户主目录 `~` 为唯一扫描根，遍历其一级子目录，仅当子目录下存在 `.fenix/STATE.md` 才识别为 Fenix Harness 项目并纳入监控列表；显式配置 `scan_dirs` 时以其为扫描根（覆盖默认）。显式 `projects` 中的项目始终出现在监控列表（扫描未命中或目录不存在时标记 `exists=False`）；扫描结果与显式注册按规范化路径去重。
 - 逐目录异常隔离：对每个子目录的类型判断（`is_dir()`）与 `.fenix/STATE.md` 存在性探测（`is_file()`）必须异常隔离——捕获 `OSError`（含 EIO）后跳过该子目录（不计入监控列表、不改动显式 `projects`），继续处理其余子目录，最终正常返回发现结果而非抛异常。pathlib 存在性探测只吞 ENOENT/ENOTDIR/EBADF/ELOOP，EIO 直接上抛，隔离不得依赖 `is_file()` 的默认吞异常行为。扫描根自身不可读（`iterdir()` 抛 `OSError`）时跳过该扫描根，其余扫描根与显式注册照常返回。
 - 跳过可观测：跳过不可读子目录时输出一条 WARNING 日志（含被跳过路径与错误原因），不使请求失败；UI 层对此静默——`/api/projects` 与 `/api/overview` 不出现该路径的项目卡片，也不追加告警条目。
 - 忽略列表前置：`ignored` 过滤先于目录类型判断与存在性探测——命中 `ignored` 的路径不执行任何可能抛 `OSError` 的文件系统探测。路径匹配基于规范化路径（与写侧 `_norm` 同一规范化），对尚不可读的路径也能完成匹配与过滤；`add_ignored(path)` 不因目标路径不可读而拒绝写入。软删除（写入 `ignored`）是用户面对不可读/故障目录的逃生通道。

@@ -13,9 +13,9 @@ test('运维记录页:时间线渲染 + 跨项目页签', async ({ page }) => {
 });
 
 test('运维记录页:单项目路由 #/activities/:project 传 ?project= 过滤', async ({ page }) => {
-  await page.goto('/v2/index.html#/activities/fenixd');
-  // 单项目模式标题「运维记录 · fenixd」(behavior.md §7)
-  await expect(page.locator('#v2-content').getByText('运维记录 · fenixd').first()).toBeVisible({ timeout: 10000 });
+  await page.goto('/v2/index.html#/activities/fenix-harness');
+  // 单项目模式标题「运维记录 · Fenix Harness」(behavior.md §7)
+  await expect(page.locator('#v2-content').getByText('运维记录 · fenix-harness').first()).toBeVisible({ timeout: 10000 });
 });
 
 test('告警横幅:有未处理告警时壳级出现横幅', async ({ page }) => {

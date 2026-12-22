@@ -12,7 +12,7 @@
 - artifact 状态计算（`spec_gen.status`）：`done` = 对应 generates 文件已存在（`specs/**/*.md` 以 `specs/` 下存在任意 `.md` 判定）；`ready` = 全部依赖已完成；`blocked` = 存在未完成依赖并列出 `missingDeps`。输出与 openspec `status --json` 同构，含 `changeName`、`schemaName`、`isComplete`、`applyRequires`（`["tasks"]`）与 `artifacts` 列表。
 - 生成指引解析（`spec_gen.instructions`）：返回指定 artifact 的 `outputPath`、`description`、`instruction`、`template`（vendored 模板文件内容）与 `dependencies`（已完成依赖文件的绝对路径）。
 - CLI 子命令为 `new <name>`、`status --change <name>`、`instructions <artifact-id> --change <name>`、`lint --change <name>`，输出 JSON，可在项目 `.fenix/` 环境下独立调用，无需任何外部 CLI；lint 子命令的规则本体、退出码契约与消费面见 [SPEC 起草声明 lint 预检](../spec-lifecycle/spec-drafting.md)。
-- fenix-new 生成并注册 STATE.md 后，输出告知用户「SPEC 已创建并注册，fenixd 会自动拾取并开始实现」；文案全程不出现 `/opsx:apply`、`openspec` CLI 或 `openspec-propose` 字样。
+- fenix-new 生成并注册 STATE.md 后，输出告知用户「SPEC 已创建并注册，Fenix Harness 会自动拾取并开始实现」；文案全程不出现 `/opsx:apply`、`openspec` CLI 或 `openspec-propose` 字样。
 - SPEC 文件布局固定为 `spec/changes/<name>/` 下的 `proposal.md`、`design.md`、`specs/**/spec.md`、`tasks.md`、`.spec.yaml`；fenix 核心 StateMachine/PMEngine/Dashboard 直接读写该布局，属硬依赖。
 
 ## 溯源

@@ -9,7 +9,7 @@ provider 一次瞬断（欠费 402 / 限流 429 / 模型下线 / 全候选冷却
 
 ## Decision
 
-签名匹配 schema 双维度可选化：注册表条目在 component 等值（恒必要）之外，message_prefix 与 message_contains（子串列表，列表内全部命中 AND）均为可选匹配键，条目缺某键即跳过该维度检查且不抛异常（缺键直取会打崩 `_detect_daemon_errors` 逐行匹配循环）；匹配输入为指纹归一化前的原始 message。provider 链失败按出错组件拆条注册（code-fix、fenixd，后续车道组件按同 schema 追加，数据级变更零机制改动），每条仅以 component+message_contains 双子串 AND 锚定：latency 摘要自身生成的稳定无样本文案（「0 rounds（无 API 往返样本）」，框架字面量、时间戳/UUID 已被指纹归一化处理不影响子串匹配）+ provider 标记子串。裸数字 provider 代码（402/429）MUST NOT 单独作锚——匹配在归一化前原文上进行，run-id 内嵌 epoch 时间戳（实证形态 `run code-fix-1795986223`）可撞出相同数字段造成假豁免，数字标记必须带上下文 token（如「API Error 402」「Insufficient Balance」）。豁免正当性锚定在「候选环回退重派自愈成立」之上；不接人工复位通道、不改写日志 ERROR 行（ADR-371 边界沿用）。
+签名匹配 schema 双维度可选化：注册表条目在 component 等值（恒必要）之外，message_prefix 与 message_contains（子串列表，列表内全部命中 AND）均为可选匹配键，条目缺某键即跳过该维度检查且不抛异常（缺键直取会打崩 `_detect_daemon_errors` 逐行匹配循环）；匹配输入为指纹归一化前的原始 message。provider 链失败按出错组件拆条注册（code-fix、Fenix Harness，后续车道组件按同 schema 追加，数据级变更零机制改动），每条仅以 component+message_contains 双子串 AND 锚定：latency 摘要自身生成的稳定无样本文案（「0 rounds（无 API 往返样本）」，框架字面量、时间戳/UUID 已被指纹归一化处理不影响子串匹配）+ provider 标记子串。裸数字 provider 代码（402/429）MUST NOT 单独作锚——匹配在归一化前原文上进行，run-id 内嵌 epoch 时间戳（实证形态 `run code-fix-1795986223`）可撞出相同数字段造成假豁免，数字标记必须带上下文 token（如「API Error 402」「Insufficient Balance」）。豁免正当性锚定在「候选环回退重派自愈成立」之上；不接人工复位通道、不改写日志 ERROR 行（ADR-371 边界沿用）。
 
 ## Consequences
 

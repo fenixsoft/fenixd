@@ -7,8 +7,8 @@
 # 证据。
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File \\host.lan\Data\fenixd\tests\integration\windows\run_integration.ps1
-#   （或映射 Z: 后：cd Z:\fenixd\tests\integration\windows 再 -File run_integration.ps1）
+#   powershell -ExecutionPolicy Bypass -File \\host.lan\Data\fenix-harness\tests\integration\windows\run_integration.ps1
+#   （或映射 Z: 后：cd Z:\fenix-harness\tests\integration\windows 再 -File run_integration.ps1）
 # =============================================================================
 
 $ErrorActionPreference = "Continue"
@@ -21,7 +21,7 @@ $FrameworkRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\.
 $ChecklistPath = Join-Path $PSScriptRoot "g1_full_parity_checklist.md"
 
 Write-Host "================================================================"
-Write-Host "  fenixd Windows 集成测试"
+Write-Host "  Fenix Harness Windows 集成测试"
 Write-Host "  FrameworkRoot: ${FrameworkRoot}"
 Write-Host "================================================================"
 
@@ -218,7 +218,7 @@ $G1Steps = @{
         return (($null -ne $new) -and $hasSt)
     }
     "G1-05" = {
-        # judge: nssm install fenixd-win-demo + 服务态 RUNNING（sc query 数字态 4）
+        # judge: nssm install fenix-harness-win-demo + 服务态 RUNNING（sc query 数字态 4）
         if (-not (Test-G1Proj)) { return $false }
         $work = New-G1Work "G1-05"
         $nssm = Resolve-Nssm

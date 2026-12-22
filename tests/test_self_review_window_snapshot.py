@@ -151,7 +151,7 @@ class TestCollectLogErrorsSnapshot:
         """测试 collect_log_errors 使用快照化的 window_end。"""
         logs_dir = tmp_path / ".fenix" / "logs"
         logs_dir.mkdir(parents=True)
-        log_file = logs_dir / "fenixd.log"
+        log_file = logs_dir / "fenix-harness.log"
 
         # log1: 快照前（应该计入）；log2: 快照后（不应该计入）
         self._write_log(
@@ -176,7 +176,7 @@ class TestCollectLogErrorsSnapshot:
         """测试长聚合期间窗口边界不漂移。"""
         logs_dir = tmp_path / ".fenix" / "logs"
         logs_dir.mkdir(parents=True)
-        log_file = logs_dir / "fenixd.log"
+        log_file = logs_dir / "fenix-harness.log"
 
         self._write_log(log_file, [(datetime(2026, 9, 13, 10, 0, 0), "error 1")])
 

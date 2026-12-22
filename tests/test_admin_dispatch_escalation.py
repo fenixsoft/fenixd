@@ -529,8 +529,8 @@ class TestDaemonErrorRestartCooldown:
     """tasks.md 3.1/3.3：重启后首扫回放的已知指纹不召唤，窗后照常升级。"""
 
     def _write_error_log(self, tmp_path, entries):
-        """写入 fenixd.log 形态的单行 JSON ERROR 序列（[(msg, ts_epoch)]）。"""
-        log = tmp_path / ".fenix" / "logs" / "fenixd.log"
+        """写入 fenix-harness.log 形态的单行 JSON ERROR 序列（[(msg, ts_epoch)]）。"""
+        log = tmp_path / ".fenix" / "logs" / "fenix-harness.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         lines = []
         for msg, ts in entries:
@@ -569,7 +569,7 @@ class TestDaemonErrorRestartCooldown:
             "kind": SIGNAL,
             "signal_type": "daemon_errors",
             "spec": None,
-            "description": f"fenixd 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
+            "description": f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
             "escalated": True,
         })
         logger = RecordingLogger()
@@ -640,7 +640,7 @@ class TestDaemonErrorRestartCooldown:
             "kind": SIGNAL,
             "signal_type": "daemon_errors",
             "spec": None,
-            "description": f"fenixd 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
+            "description": f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
             "escalated": True,
         })
         # 启动锚点拨回冷却窗外

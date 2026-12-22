@@ -494,7 +494,7 @@ class H5SettingsRoutesMixin:
         out["project"] = {
             "name": project["name"],
             "path": project["path"],
-            # 所有项目一视同仁（含 fenixd 自身）；仅废弃软链布局 extras 为空串
+            # 所有项目一视同仁（含 Fenix Harness 自身）；仅废弃软链布局 extras 为空串
             "extras": extras,
         }
         self._json(out)

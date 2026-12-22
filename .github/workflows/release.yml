@@ -1,4 +1,4 @@
-# fenixd 发布流水线：打 tag（v*）→ 构建 dashboard 产物 → 打包 → Windows 装得动
+# Fenix Harness 发布流水线：打 tag（v*）→ 构建 dashboard 产物 → 打包 → Windows 装得动
 # 冒烟门 → 全绿才发布 GitHub Release（正文 = tag 附注，轻量 tag 拒绝发布，
 # 见 CLAUDE.md「发布与打 tag」）。
 # 用户经 install.sh/install.ps1 部署预构建产物，无需本地 Node 环境
@@ -85,7 +85,7 @@ jobs:
       - name: Upload dist for smoke & publish
         uses: actions/upload-artifact@v4
         with:
-          name: fenixd-dist
+          name: fenix-harness-dist
           path: dist/
           retention-days: 1
           if-no-files-found: error
@@ -96,7 +96,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: fenixd-dist
+          name: fenix-harness-dist
           path: pkg
 
       - uses: actions/setup-node@v4
@@ -109,7 +109,7 @@ jobs:
 
       - name: Expand artifact
         run: |
-          $zip = (Get-ChildItem pkg\fenixd-*.zip | Select-Object -First 1).FullName
+          $zip = (Get-ChildItem pkg\fenix-harness-*.zip | Select-Object -First 1).FullName
           Expand-Archive $zip -DestinationPath C:\smoke
 
       - name: Run install.ps1（期望 exit 0 且无 WARN 降级）
@@ -122,7 +122,7 @@ jobs:
 
       - name: fenix-init full-skeleton smoke
         run: |
-          $env:PATH = "$env:LOCALAPPDATA\Fenixd\bin;$env:PATH"
+          $env:PATH = "$env:LOCALAPPDATA\FenixHarness\bin;$env:PATH"
           $dir = (Get-ChildItem C:\smoke -Directory | Select-Object -First 1).FullName
           Write-Host "FrameworkRoot: $dir"
           New-Item -ItemType Directory -Force C:\smoke\proj | Out-Null
@@ -165,22 +165,22 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: fenixd-dist
+          name: fenix-harness-dist
           path: dist
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/fenixd-*.tar.gz
-            dist/fenixd-*.zip
-            dist/fenixd-*.sha256
+            dist/fenix-harness-*.tar.gz
+            dist/fenix-harness-*.zip
+            dist/fenix-harness-*.sha256
           body_path: release-notes.md
           generate_release_notes: true
 
       # 发版完成后通知 dsh-plugins 仓做插件发布检查（fenix-release-sync）：
       # 有未发版的插件变更则同步打 tag 发版，没有则不变。
-      # 需要 fenixd secrets 配置 DSH_PLUGINS_DISPATCH_TOKEN（对 dsh-plugins 仓
+      # 需要 Fenix Harness secrets 配置 DSH_PLUGINS_DISPATCH_TOKEN（对 dsh-plugins 仓
       # 有 contents:write 的 PAT；未配置时本步静默跳过，不影响发布）。
       - name: Notify dsh-plugins release check（fenix-released）
         env:
@@ -192,6 +192,6 @@ jobs:
             -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             https://api.github.com/repos/fenixsoft/dsh-plugins/dispatches \
-            -d "{\"event_type\":\"fenix-released\",\"client_payload\":{\"fenixd_tag\":\"${FENIX_TAG}\"}}")
+            -d "{\"event_type\":\"fenix-released\",\"client_payload\":{\"fenix_harness_tag\":\"${FENIX_TAG}\"}}")
           echo "dispatch http=${code}"
-          [ "${code}" = "204" ] || echo "::warning::dsh-plugins 发布检查通知失败 http=${code}（不影响 fenixd 本次发布）"
+          [ "${code}" = "204" ] || echo "::warning::dsh-plugins 发布检查通知失败 http=${code}（不影响 Fenix Harness 本次发布）"

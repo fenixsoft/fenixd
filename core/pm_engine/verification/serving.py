@@ -1399,8 +1399,8 @@ def _probe_dist_freshness(pipeline, spec_name: str) -> str:
       - 无被测实例登记（纯 cli 轮 / serving 未建立）；
       - dashboard static src 树不存在（被测项目非 dashboard 形态，探针无对象）；
       - 配置显式关闭（``verify.dist_probe: false``，缺省开启）：被测项目与
-        fenixd 同布局（存在 dashboard static src 与 dist/index.html）但并非
-        dashboard 形态的「同布局异项目」，可关掉这条 fenixd 自验证专用防线
+        Fenix Harness 同布局（存在 dashboard static src 与 dist/index.html）但并非
+        dashboard 形态的「同布局异项目」，可关掉这条 Fenix Harness 自验证专用防线
         （code-review cd7359e31c0e）；
       - served dist 入口产物不存在（从未构建，交既有 prepare 流程兜底，
         不在本探针制造新失败模式）；
@@ -1426,8 +1426,8 @@ def _probe_dist_freshness(pipeline, spec_name: str) -> str:
     if isinstance(entry, dict) and entry.get("wt_path"):
         return ""  # worktree 自建：本轮产物即 prepare 构建，探针天然新鲜
 
-    # code-review cd7359e31c0e：启用开关（缺省开启，fenixd 自验证不受影响）
-    # ——探针按被测项目根拼接 DASHBOARD_STATIC_ROOT（fenixd 自身布局常量）
+    # code-review cd7359e31c0e：启用开关（缺省开启，Fenix Harness 自验证不受影响）
+    # ——探针按被测项目根拼接 DASHBOARD_STATIC_ROOT（Fenix Harness 自身布局常量）
     # 判新鲜度，被测项目若恰好同布局（存在 core/dashboard/static/src 与
     # dist/index.html 的非 dashboard 项目），会在开跑前被误判滞后并触发
     # run_dist_build 重建。config 通道与本模块派发处 verify.static_scope /
@@ -1435,7 +1435,7 @@ def _probe_dist_freshness(pipeline, spec_name: str) -> str:
     if not strict_bool(
         pipeline._context.config_reader("verify.dist_probe", True), True
     ):
-        return ""  # 显式关闭：同布局异项目不受 fenixd 自验证防线约束
+        return ""  # 显式关闭：同布局异项目不受 Fenix Harness 自验证防线约束
 
     project_root = Path(pipeline._context.project_root)
     src_root = project_root / DASHBOARD_STATIC_ROOT / "src"

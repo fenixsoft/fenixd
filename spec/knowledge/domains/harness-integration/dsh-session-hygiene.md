@@ -4,11 +4,11 @@
      sources=spec/archive/2026-11-17-add-dsh-session-title-archive,spec/knowledge/_inbox/done/dsh-session-created-append-gate.md,spec/knowledge/_inbox/done/dsh-tidy-attempt-session-registration.md,spec/knowledge/_inbox/done/dsh-tidy-maintenance-lane-hooks.md -->
 <!-- disputed: since=2026-11-26 fps=2a0041b4,38611906 -->
 
-fenixd 对 dsh 驱动 agent 会话的自动卫生机制：bundle 侧在会话启动期赋予确定性标题（web 不再显示「未命名」），daemon 侧在 run 终态把该 run 捕获的全部会话归档（web 默认视图不再堆积 headless 会话）——全链路失败安全，不影响 run 主链路。
+Fenix Harness 对 dsh 驱动 agent 会话的自动卫生机制：bundle 侧在会话启动期赋予确定性标题（web 不再显示「未命名」），daemon 侧在 run 终态把该 run 捕获的全部会话归档（web 默认视图不再堆积 headless 会话）——全链路失败安全，不影响 run 主链路。
 
 ## 规则
 
-- **标题装配（bundle 侧）**：每个 fenixd 经 dsh 派发的 headless 会话在启动期获得确定性标题，格式 `<工程目录basename> · <worktree目录basename>`（示例 `cloud-phone · impl-code-review-fix-1794159697`），由 spawn env `FENIX_RUN_PROJECT_ROOT` / `FENIX_RUN_WORKTREE` 派生；任一 env 缺席回退另一 key 的 basename，两者全缺不命名（交由 dsh-session-title 内置兜底），任何异常吞掉 WARN，不得使会话启动失败。标题按 UTF-8 字节截断至装配面 `maxTitleBytes`（120）。
+- **标题装配（bundle 侧）**：每个 Fenix Harness 经 dsh 派发的 headless 会话在启动期获得确定性标题，格式 `<工程目录basename> · <worktree目录basename>`（示例 `cloud-phone · impl-code-review-fix-1794159697`），由 spawn env `FENIX_RUN_PROJECT_ROOT` / `FENIX_RUN_WORKTREE` 派生；任一 env 缺席回退另一 key 的 basename，两者全缺不命名（交由 dsh-session-title 内置兜底），任何异常吞掉 WARN，不得使会话启动失败。标题按 UTF-8 字节截断至装配面 `maxTitleBytes`（120）。
 - **标题写路径与落盘时机**：标题写入走会话自身 header 写路径（bundle 内 `rename()`，source=user pin 住），同进程自有写路径，不依赖 dsh web 在线；user 源 pin 同时抑制 dsh-base 对 boilerplate 首条消息的 LLM 标题调度。落盘时机受 dsh-session 会话流 append 闸约束（上游闸门语义见 [dsh web 会话组织](dsh-web-session-organization.md)）：`session/created` 同步派发期会话流只读，监听器内同步 rename 必抛 `session "<id>" cannot append before session/created completes`——装配完好下确定性必败，非竞态，rename 必须经 `queueMicrotask` 推迟到派发循环同步结束后落盘。微任务仍先于 headless `run()` 续行与首条消息兜底执行，`source=user` pin 语义不受影响。命名幂等：`session/created` 在 resume 重放路径同样触发，已有标题且来源非 fallback 时不覆盖。
 - **headless 失败痕迹与验证纪律**：插件 try/catch + `logger.warn` 的失败安全模式在 headless 车道是静默的——无落盘、stderr 不入日志，吞错缺陷不留下可见痕迹；headless 插件的行为验证只能端到端：真实 spawn 后解剖会话流 `sessions/<dir>/session.v4.jsonl.zstd`（`/usr/bin/zstd -dc` 解压）。标题装配的复验判据：`session/created` 后即落 seq 0 的 `session/title` 记录（`source.kind=user`、标题 `<工程> · <worktree>`），流中零 `title-llm-request`。
 - **终态自动归档（daemon 侧）**：`agent.harness: dsh` 且 tidy 开启（缺省开启）时，run 到达终态后，经 dsh web HTTP API 把该 run 捕获的全部 dsh 会话逐个标记归档（通道与凭据规则见 [dsh web 会话组织](dsh-web-session-organization.md)），web 默认视图（Hide archived）不再显示。归档调用不带 `stopActivity`；`workspace/session-active` 按可重试处置。归档幂等：目标会话已归档按成功处理。

@@ -349,7 +349,7 @@ Every wake-up source above shares one premise: **the change happens to the SPEC 
 1. **Dependency satisfied**: SPEC A declares `depends_on: B`; A is skipped and dequeued because the dependency is unmet. Later B enters the accepting state, but that is a state change of **B** and produces no event for A.
 2. **Recovery observation passed**: when an observation item is reviewed at expiry, a verdict of "recovered and progressing" only closes the item and dispatches nothing; if the criteria misjudge "implementing at registration, rolled back to ready within the window" as progressing, the SPEC silently lingers in `ready`.
 
-Fixes for these blind spots are already being tracked. If you still see a SPEC sitting in `ready` for a long time while slots are free, first confirm whether it falls into a blind spot before suspecting slots or budgets: check `.fenix/logs/fenixd.log`; if it only shows unmet-dependency or recovery-review-passed records and no dispatch record for that SPEC afterwards, you have hit the waiting-for-an-event-source problem.
+Fixes for these blind spots are already being tracked. If you still see a SPEC sitting in `ready` for a long time while slots are free, first confirm whether it falls into a blind spot before suspecting slots or budgets: check `.fenix/logs/fenix-harness.log`; if it only shows unmet-dependency or recovery-review-passed records and no dispatch record for that SPEC afterwards, you have hit the waiting-for-an-event-source problem.
 
 #### Related parameters
 
@@ -405,7 +405,7 @@ A provider, that is an LLM route, that keeps erroring triggers the circuit break
 
 Every `agents.transient_unseal_*` key is available: setting `backoff_base_seconds` to 0 disables the whole unseal cadence, so everything is released as soon as the breaker lifts; setting `release_stagger_seconds` to 0 only cancels the staggering, while the hold and the probe observation window remain. When the breaker trips again, all of these intermediate states are discarded and the sequence starts over.
 
-**Where to look first**: if a SPEC sits in `ready` and is not dispatched for a long time while concurrency slots are free, check `.fenix/logs/fenixd.log` for an unseal hold record first; it tells you that queued dispatches are being held. What you are seeing may be a provider channel still in hold, in its observation window, or in staggered release, not a scheduling or budget problem.
+**Where to look first**: if a SPEC sits in `ready` and is not dispatched for a long time while concurrency slots are free, check `.fenix/logs/fenix-harness.log` for an unseal hold record first; it tells you that queued dispatches are being held. What you are seeing may be a provider channel still in hold, in its observation window, or in staggered release, not a scheduling or budget problem.
 
 After the provider recovers, backlogged tasks go through the probe first and are then released gradually in a staggered way instead of surging out all at once; if your SPEC is not dispatched during this period, check the logs to confirm whether it is in the unseal cadence before blindly redispatching. For details see [Transient unseal recovery](spec/knowledge/domains/provider-models/transient-unseal-recovery.md).
 

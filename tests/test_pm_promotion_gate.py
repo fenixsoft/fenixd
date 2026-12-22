@@ -20,7 +20,7 @@ from core.state_machine import StateMachine
 
 
 def _setup_project(tmpdir, spec_name="myspec", status="drafted"):
-    """Create a minimal Fenixd project with one drafted spec."""
+    """Create a minimal Fenix Harness project with one drafted spec."""
     proot = Path(tmpdir)
     (proot / ".fenix").mkdir(parents=True, exist_ok=True)
     state_path = proot / ".fenix" / "STATE.md"

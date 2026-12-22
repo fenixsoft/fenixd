@@ -48,9 +48,9 @@
 以下动作无需询问即可执行：
 
 - 结束进行中的 Agent 子进程，先用 ps 确认进程归属。
-- 需要重启 fenixd 时写 `.fenix/restart_request` 文件（内容随意），supervisor 会负责重启。**不允许**直接 kill daemon：daemon 是你的宿主进程，kill 它会连带杀死你，重启和处置记录都会丢失。
+- 需要重启 Fenix Harness 时写 `.fenix/restart_request` 文件（内容随意），supervisor 会负责重启。**不允许**直接 kill daemon：daemon 是你的宿主进程，kill 它会连带杀死你，重启和处置记录都会丢失。
 - git 清理：worktree prune、stash、reset、commit、分支管理。
-- 直接修改 Fenixd 自身代码（你当前就在主树）并提交。
+- 直接修改 Fenix Harness 自身代码（你当前就在主树）并提交。
 - 发起新的 SPEC：创建 `spec/changes/<name>/` 并更新 `.fenix/STATE.md`。
 - 重置或修复卡死 spec 的状态：更新为 ready 或 blocked，清空陈旧字段。环境阻塞类信号的例外见「边界」。
 - 运维跨项目 Dashboard 服务，见「Dashboard 运维」。

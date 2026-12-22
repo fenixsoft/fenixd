@@ -1,9 +1,9 @@
 import sys
 from pathlib import Path
 
-# ── 夹具骨架排除（fixture 项目自带测试不属 fenixd 回归）────────────────────
+# ── 夹具骨架排除（fixture 项目自带测试不属 Fenix Harness 回归）────────────────────
 # tests/fixtures/scheduling-showcase/ 是验证夹具骨架（见其 README），内含夹具
-# 项目自己的 tests/test_schedset.py，依赖 scheduling_showcase 包（不在 fenixd
+# 项目自己的 tests/test_schedset.py，依赖 scheduling_showcase 包（不在 Fenix Harness
 # sys.path 上）。被 pytest tests/ 收集会在收集期 ModuleNotFoundError 中断整轮
 # 回归。该目录内放 conftest.py 不行——与根 tests/conftest.py 同名，pytest 按
 # basename 导入会撞名（ImportError: cannot import name ... from 'conftest'）。
@@ -17,7 +17,7 @@ if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
 # ── 收集期导入硬守卫（fix-root-init-import-shadow）─────────────────────────
-# 仓库根 __init__.py（08-16 迁移遗留）曾把 /root/fenixd 标记为同名包 fenixd，
+# 仓库根 __init__.py（08-16 迁移遗留）曾把 /root/fenix-harness 标记为同名包 Fenix Harness，
 # 使 pytest 执行期 sys.path 命中 /root 时 `import fenixd` 被解析为空包而非
 # 守护脚本模块 fenixd.py，下游静默 AttributeError。该包标记已随根因删除，
 # 此处部署守卫：一旦守卫重现（如回滚不当重新引入 __init__.py），收集阶段
@@ -221,9 +221,9 @@ def _isolated_basetemp_cleanup(request):
     进程被 SIGKILL 未走本清理，下一轮也从干净目录起跑，不会无限增长。
 
     C：进程级 ``GIT_CEILING_DIRECTORIES`` 钉到 basetemp 根，切断 git 仓库向上
-    发现。成因：basetemp 落在 fenixd 仓库内部（``.fenix/pytest-basetemp``，gitignore
+    发现。成因：basetemp 落在 Fenix Harness 仓库内部（``.fenix/pytest-basetemp``，gitignore
     仅挡提交、不挡发现）→ 用例在 ``tmp_path`` 里再建临时目录时，任何不加 ``-C``
-    的 ``git`` 调用都会经父目录链上溯命中 /root/fenixd/.git 主树。典型假失败：
+    的 ``git`` 调用都会经父目录链上溯命中 /root/fenix-harness/.git 主树。典型假失败：
     自省摘要 `_collect_recent_commits` 对「非 git 目录」本该降级为「（git log
     读取失败）」，却读到**主树提交**→ 降级分支永不触发（2026-09-22 全量回归
     ``TestSummaryGitCommits::test_daily_summary_git_unavailable_degrades``）。
@@ -491,7 +491,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 def make_project(tmp_path: Path, name: str = "proj-a", otherspec: bool = True) -> Path:
-    """构造一个可用的 Fenixd 项目目录。
+    """构造一个可用的 Fenix Harness 项目目录。
 
     otherspec=False 时 STATE.md 不含 otherspec 条目（原 test_dashboard_watcher
     本地变体）；默认 True 与原 test_dashboard_api 版逐字节一致。
@@ -567,10 +567,10 @@ def make_project(tmp_path: Path, name: str = "proj-a", otherspec: bool = True) -
     )
 
     # 事件日志（时间戳必须是最近时间，get_recent_events 按分钟窗口过滤）。
-    # 文件名用 FlockRotatingFileHandler 真实命名 fenixd.log（轮转备份为
-    # fenixd.log.N）；旧值 fenixd-2026.log 是生产端不会产生的失真名，
-    # get_recent_events 的 glob（fenixd.log*）匹配不到会假失败。
-    (proot / ".fenix" / "logs" / "fenixd.log").write_text(
+    # 文件名用 FlockRotatingFileHandler 真实命名 fenix-harness.log（轮转备份为
+    # fenix-harness.log.N）；旧值 fenix-harness-2026.log 是生产端不会产生的失真名，
+    # get_recent_events 的 glob（fenix-harness.log*）匹配不到会假失败。
+    (proot / ".fenix" / "logs" / "fenix-harness.log").write_text(
         json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "level": "INFO",
                     "component": "pm_engine", "message": "scan"}, ensure_ascii=False) + "\n",
         encoding="utf-8",

@@ -4,7 +4,7 @@
 agent-lane-preflight（场景 S1-S5）＋台账读侧兼容回归（能力一 S5）。
 
 密闭性纪律：探针结论一律预种/patch，MUST NOT 依赖宿主 CLI/凭据环境
-（tests/test_arbiter_lane.make_lane 预种 healthy 同款）；fenixd 接线
+（tests/test_arbiter_lane.make_lane 预种 healthy 同款）；Fenix Harness 接线
 用例 patch ``fenixd.PROJECT_ROOT`` 到 tmp，真实 AdminStore 落盘不出 tmp。
 """
 from pathlib import Path
@@ -591,7 +591,7 @@ class TestPreflightGate:
         assert lane_env_alerts(tmp_path) == []
 
 
-# ══ fenixd 接线（能力二 S1 启动面 + 告警生命周期）═══════════════════
+# ══ Fenix Harness 接线（能力二 S1 启动面 + 告警生命周期）═══════════════════
 
 
 class TestFenixdLanePreflightWiring:

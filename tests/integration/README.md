@@ -2,7 +2,7 @@
 
 ## 用途与架构
 
-fenixd 对外可信交付（GitHub 分发形态）的回归底线：在轻量 Docker 镜像内从零
+Fenix Harness 对外可信交付（GitHub 分发形态）的回归底线：在轻量 Docker 镜像内从零
 复现真实使用全链——「新机器装好 harness → 克隆框架 → 初始化项目 → daemon
 自动跑完一个 SPEC（实现 → Playwright 验证 → 裁决 → done）」，并验证 skill、
 dashboard、dsh web 三个插件面可正常安装与使用。
@@ -40,7 +40,7 @@ tests/integration/run.sh
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `FENIX_IT_LLM_BASE_URL` / `FENIX_IT_LLM_API_KEY` / `FENIX_IT_LLM_MODEL` | 无（真实模式必填） | LLM 三要素；claude 轮映射 `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL`，dsh 轮映射 bundle 模型显式配置三要素。仅注入容器 env，零落盘 |
-| `FENIX_IT_GIT_REPO` | `https://github.com/fenixsoft/fenixd.git` | 框架克隆源；值为宿主已存在目录路径时只读挂载该仓的 git 共享对象库（`--git-common-dir`，worktree 与普通仓统一）进容器并从本地路径克隆（离线开发替代；`FENIX_IT_GIT_REF` 仍按引用选取） |
+| `FENIX_IT_GIT_REPO` | `https://github.com/fenixsoft/fenix-harness.git` | 框架克隆源；值为宿主已存在目录路径时只读挂载该仓的 git 共享对象库（`--git-common-dir`，worktree 与普通仓统一）进容器并从本地路径克隆（离线开发替代；`FENIX_IT_GIT_REF` 仍按引用选取） |
 | `FENIX_IT_GIT_REF` | `main` | 克隆引用（分支/tag） |
 | `FENIX_IT_PLUGINS_REPO` | 宿主 `/root/dsh-plugins`（存在时）；否则必填 | dsh 面板桥插件源：宿主目录路径（挂载进容器）或 git URL（容器内克隆） |
 | `FENIX_IT_TIMEOUT` | 真实 3600 / smoke 900 | 单轮超时预算（秒） |
@@ -78,7 +78,7 @@ tests/integration/run.sh
 ## 故障排查
 
 - **GitHub 克隆失败（私有仓/网络不通）**：`FENIX_IT_GIT_REPO` 覆盖为可达
-  HTTPS 地址（私有仓配 PAT：`https://<token>@github.com/owner/fenixd.git`）；
+  HTTPS 地址（私有仓配 PAT：`https://<token>@github.com/owner/fenix-harness.git`）；
   或走 SSH 改造（容器内注入 key 后把 URL 换成 `git@github.com:...`）；离线
   环境可直接给宿主目录路径（见环境变量表）。
 - **插件仓不可达/构建失败**：dsh web 面 fail-loud（完整 GUI 验证为必需面，

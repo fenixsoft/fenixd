@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-集成验证轮需要真实 Windows 工位逐场景实操。fenixd 已有独立仓 fenixd-playgroup 提供容器化工位与其 CLI（ADR-390 确立解耦边界：核心车道零感知、对方仓单向只读）。车道若直操 docker/compose 会突破 CLI 抽象与边界裁定，工位实现一变车道就碎；若多轮共享常驻工位，并行 SPEC 的场景执行会互相污染（桌面状态、安装残留、操作日志串扰），失败归因也不可信。
+集成验证轮需要真实 Windows 工位逐场景实操。Fenix Harness 已有独立仓 fenixd-playgroup 提供容器化工位与其 CLI（ADR-390 确立解耦边界：核心车道零感知、对方仓单向只读）。车道若直操 docker/compose 会突破 CLI 抽象与边界裁定，工位实现一变车道就碎；若多轮共享常驻工位，并行 SPEC 的场景执行会互相污染（桌面状态、安装残留、操作日志串扰），失败归因也不可信。
 
 ## Decision
 

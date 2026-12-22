@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 def _line(ts: str, msg: str, context: dict | None = None) -> str:
-    """构造 fenixd.log 单行 JSON 事件。"""
+    """构造 fenix-harness.log 单行 JSON 事件。"""
     e = {"timestamp": ts, "level": "INFO",
          "component": "state_machine", "message": msg}
     if context is not None:
@@ -27,7 +27,7 @@ def _line(ts: str, msg: str, context: dict | None = None) -> str:
 def _write_log(tmpdir: str, lines: list[str]) -> None:
     logs_dir = Path(tmpdir) / ".fenix" / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
-    (logs_dir / "fenixd.log").write_text("\n".join(lines) + "\n",
+    (logs_dir / "fenix-harness.log").write_text("\n".join(lines) + "\n",
                                          encoding="utf-8")
 
 

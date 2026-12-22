@@ -11,8 +11,8 @@
 - **THEN** 标题栏右上角自左向右依次为搜索框、本页目录图标按钮、常驻主题切换图标，正文区内无独立搜索行、无「文档目录」标题文字
 
 #### Scenario: 目录按钮文本剥离括号
-- **WHEN** 文档标题为「fenixd 全新环境部署手册（Linux / Windows × Claude Code / dsh web）」
-- **THEN** 左侧目录（及移动抽屉）该条目按钮只显示「fenixd 全新环境部署手册」，正文大标题仍显示完整标题
+- **WHEN** 文档标题为「Fenix Harness 全新环境部署手册（Linux / Windows × Claude Code / dsh web）」
+- **THEN** 左侧目录（及移动抽屉）该条目按钮只显示「Fenix Harness 全新环境部署手册」，正文大标题仍显示完整标题
 
 #### Scenario: 无括号标题不受影响
 - **WHEN** 文档标题不含尾部括号（如「安装引导」）

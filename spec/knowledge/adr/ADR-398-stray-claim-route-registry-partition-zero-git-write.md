@@ -5,7 +5,7 @@ status: accepted
 
 ## Context
 
-人类在主树进行中的内容创作（如 fenixd-website 的 articles/ 目录）会被 untracked 散件盘点判为无主散件进入信号循环：同路径连续多日发 info 信号，升级唤起的处置 run 归档后次日同路径再现且内容增长——archive/ignore/delete 三裁决对持续创作的内容型散件全部错配（归档出路被实证无效、ignore 方向性错误会把内容资产脱库、delete 不可逆）。既有会话归因探测对已离场的人类创作会话结构性命不中，指纹随内容演进每改一次即重置宽限，info 级信号循环无出口。首现提示自动起草的 gitignore 草案把内容目录误标「运行时产物目录」建议预防性 ignore（多条 evidence 在案），照抄即脱库。
+人类在主树进行中的内容创作（如 fenix-website 的 articles/ 目录）会被 untracked 散件盘点判为无主散件进入信号循环：同路径连续多日发 info 信号，升级唤起的处置 run 归档后次日同路径再现且内容增长——archive/ignore/delete 三裁决对持续创作的内容型散件全部错配（归档出路被实证无效、ignore 方向性错误会把内容资产脱库、delete 不可逆）。既有会话归因探测对已离场的人类创作会话结构性命不中，指纹随内容演进每改一次即重置宽限，info 级信号循环无出口。首现提示自动起草的 gitignore 草案把内容目录误标「运行时产物目录」建议预防性 ignore（多条 evidence 在案），照抄即脱库。
 
 ## Decision
 

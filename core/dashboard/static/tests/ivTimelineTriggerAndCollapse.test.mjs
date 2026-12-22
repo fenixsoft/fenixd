@@ -136,7 +136,7 @@ async function renderTimelineHtml(items, extraProps = {}) {
       React.createElement(mod.default, {
         timeline: items,
         isMobile: false,
-        name: 'fenixd',
+        name: 'fenix-harness',
         spec: 'spec-x',
         cancelNotices: {},
         onCancelRun: () => {},

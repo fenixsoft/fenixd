@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# fenixd 安装程序
+# Fenix Harness 安装程序
 # =============================================================================
-# 将 fenixd 框架安装到本机：
+# 将 Fenix Harness 框架安装到本机：
 #   1. 检查依赖（Python 3.10+ / git / Claude Code CLI / PyYAML）
 #   2. 将 Claude Code skills 软链到 ~/.claude/skills/
 #   3. 将 fenix-init 软链到 PATH（优先 ~/.local/bin，其次 /usr/local/bin）
@@ -14,11 +14,11 @@
 set -euo pipefail
 
 # 框架根目录 = 本脚本所在目录
-FENIXD_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FENIX_HARNESS_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "================================================================"
-echo "  fenixd 安装程序"
-echo "  框架目录: ${FENIXD_HOME}"
+echo "  Fenix Harness 安装程序"
+echo "  框架目录: ${FENIX_HARNESS_HOME}"
 echo "================================================================"
 
 # ── 1. 依赖检查 ──────────────────────────────────────────────────
@@ -75,7 +75,7 @@ fi
 echo "── 安装 Claude Code skills ──"
 SKILLS_DIR="${HOME}/.claude/skills"
 mkdir -p "${SKILLS_DIR}"
-for skill_dir in "${FENIXD_HOME}"/skills/*/; do
+for skill_dir in "${FENIX_HARNESS_HOME}"/skills/*/; do
   skill_name="$(basename "${skill_dir}")"
   target="${SKILLS_DIR}/${skill_name}"
   if [ -L "${target}" ] && [ "$(readlink "${target}")" = "${skill_dir%/}" ]; then
@@ -98,7 +98,7 @@ if [ ! -d "${BIN_DIR}" ]; then
     mkdir -p "${HOME}/.local/bin"
   fi
 fi
-ln -sfn "${FENIXD_HOME}/fenix-init" "${BIN_DIR}/fenix-init"
+ln -sfn "${FENIX_HARNESS_HOME}/fenix-init" "${BIN_DIR}/fenix-init"
 echo "  ✅ fenix-init → ${BIN_DIR}/fenix-init"
 
 # 若 ~/.local/bin 尚不在 PATH，给出提示
@@ -114,7 +114,7 @@ fi
 # 升级自动跟随新默认（与「缺失按空配置兜底」的解析口径语义等价）。
 echo "── 生成用户级默认配置 ──"
 USER_CONFIG="${HOME}/.fenix/config.yaml"
-USER_CONFIG_TEMPLATE="${FENIXD_HOME}/.fenix/config.user.template.yaml"
+USER_CONFIG_TEMPLATE="${FENIX_HARNESS_HOME}/.fenix/config.user.template.yaml"
 if [ -e "${USER_CONFIG}" ] || [ -L "${USER_CONFIG}" ]; then
   echo "  ⏭  ${USER_CONFIG} 已存在，跳过（不覆盖既有配置）"
 elif [ ! -f "${USER_CONFIG_TEMPLATE}" ]; then
@@ -137,13 +137,13 @@ echo "    2. 启动框架: /fenix-setup"
 echo "    3. 创建需求: /fenix-new \"你的想法\""
 echo ""
 echo "  🐉 新能力 — Web Dashboard："
-echo "     在任意 Fenixd 项目内运行 /fenix-dashboard，即可在浏览器查看"
+echo "     在任意 Fenix Harness 项目内运行 /fenix-dashboard，即可在浏览器查看"
 echo "     跨项目 SPEC 状态 / 任务进度 / 验证报告 / 失败截图 / 运行中 Agent 对话。"
 echo "     （skill 已自动软链至 ~/.claude/skills/fenix-dashboard）"
-if [ ! -f "${FENIXD_HOME}/core/dashboard/static/dist/index.html" ]; then
+if [ ! -f "${FENIX_HARNESS_HOME}/core/dashboard/static/dist/index.html" ]; then
   echo ""
   echo "  ⚠️  未检出 dashboard 构建产物（dist 不入 git，release 包内置预构建版）："
   echo "     源码使用者请先执行："
-  echo "       cd ${FENIXD_HOME}/core/dashboard/static && npm install --no-audit --no-fund && npm run build"
+  echo "       cd ${FENIX_HARNESS_HOME}/core/dashboard/static && npm install --no-audit --no-fund && npm run build"
 fi
 echo "================================================================"

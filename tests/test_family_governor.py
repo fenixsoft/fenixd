@@ -383,7 +383,7 @@ class TestBugRepairModeSplit(unittest.TestCase):
         self.engine._family._do_spec_bug_found("spec-b")
         self.assertIsNotNone(self.sm.read_one("fix-spec-b"), "derive 首轮派生子 fix")
 
-        # 热切换：原地替换 config（与 fenixd 30s mtime 热更新同语义）
+        # 热切换：原地替换 config（与 Fenix Harness 30s mtime 热更新同语义）
         self.engine.config = {}
         self.sm.update_spec("spec-b", {"status": "bug-found"})
         self.sm.remove_spec("fix-spec-b")

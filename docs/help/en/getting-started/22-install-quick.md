@@ -9,7 +9,7 @@ This page gives the installation paths for Fenix. The recommended path is to let
 Send the sentence below in the Claude Code or dsh web prompt box. The agent follows the deployment manual step by step through the download, installation, project skeleton generation, and daemon start, validating at each stage.
 
 ```text
-Install Fenixd Harness following the instructions at https://dev.icyfenix.cn/install.md
+Install Fenix Harness Harness following the instructions at https://dev.icyfenix.cn/install.md
 ```
 
 The deployment manual is written for the agent doing the deployment on your behalf. It covers the Claude Code and dsh channels on Linux and Windows, the support matrix, and the verification gate. When the machine has both Claude Code and dsh, or neither is clear, the agent asks you once which harness you use day to day. When the installation is done, jump straight to the [Verification gate](#verification-gate).
@@ -23,24 +23,24 @@ When the automatic install is unavailable, follow the steps below. First prepare
 On Linux, run the following commands in a terminal in turn. The first line gets the latest version number and the second line downloads through the mirror; if the mirror is unreachable, use the direct connection in the third line instead.
 
 ```bash
-V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest \
+V=$(curl -s https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest \
   | grep -m1 '"tag_name"' | cut -d'"' -f4)
 
-curl -fL -o "fenixd-${V}.tar.gz" \
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+curl -fL -o "fenix-harness-${V}.tar.gz" \
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz"
 
 # Direct connection when the mirror is unreachable:
-curl -fL -o "fenixd-${V}.tar.gz" \
-  "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+curl -fL -o "fenix-harness-${V}.tar.gz" \
+  "https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz"
 ```
 
 On Windows, run the following commands in the same PowerShell session in turn. If the mirror is unreachable, remove `https://ghfast.top/` from the address and try again.
 
 ```powershell
-$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name
+$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest").tag_name
 
-curl.exe -L --fail -o "fenixd-$V.zip" `
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+curl.exe -L --fail -o "fenix-harness-$V.zip" `
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/$V/fenix-harness-$V.zip"
 ```
 
 ### 2. Extract and run the installer
@@ -48,17 +48,17 @@ curl.exe -L --fail -o "fenixd-$V.zip" `
 On Linux, run in a terminal:
 
 ```bash
-mkdir -p ~/fenixd
-tar -xzf "fenixd-${V}.tar.gz" -C ~/fenixd
-cd ~/fenixd/fenixd-*
+mkdir -p ~/fenix-harness
+tar -xzf "fenix-harness-${V}.tar.gz" -C ~/fenix-harness
+cd ~/fenix-harness/fenix-harness-*
 bash install.sh
 ```
 
 On Windows, run in PowerShell:
 
 ```powershell
-Expand-Archive "fenixd-$V.zip" -DestinationPath "$env:USERPROFILE\fenixd"
-Set-Location (Get-ChildItem "$env:USERPROFILE\fenixd" -Directory -Filter 'fenixd-*').FullName
+Expand-Archive "fenix-harness-$V.zip" -DestinationPath "$env:USERPROFILE\fenix-harness"
+Set-Location (Get-ChildItem "$env:USERPROFILE\fenix-harness" -Directory -Filter 'fenix-harness-*').FullName
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 

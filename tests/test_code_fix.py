@@ -237,7 +237,7 @@ class TestCodeFixAgentRegistration(unittest.TestCase):
                     "description": "d",
                     "suggestion": "s",
                     # 台账原始行附带的框架字段——MUST NOT 注入 prompt
-                    "project": "fenixd",
+                    "project": "fenix-harness",
                     "review_id": "impl-ocr-noise-1",
                     "review_kind": "impl-ocr",
                     "reviewed_at": "2026-09-23T00:00:00+00:00",

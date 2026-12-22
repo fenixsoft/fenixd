@@ -2,7 +2,7 @@
 
 fenix-prototype 与 fenix-ui-debug 两个 skill 的 ``*_serve.py`` 地址生成脚本
 共用同一批 dashboard 探活与输出助手：端口候选链（``--dashboard-port`` >
-``~/.config/fenixd/dashboard.yaml`` 顶层 ``port:`` regex 解析 > 8787 默认）、
+``~/.config/fenix-harness/dashboard.yaml`` 顶层 ``port:`` regex 解析 > 8787 默认）、
 ``/api/projects`` 存活判定、项目注册匹配（realpath 口径）、hint 命令行路径
 引用、结构化 JSON 输出与失败退出码。这批助手历史上在两脚本里逐字双份维护
 且已现实现漂移（fetch 三态 vs 状态码折叠、shlex import 位置、引用纪律口径

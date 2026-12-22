@@ -41,8 +41,8 @@ from typing import Optional
 
 from core.fs_utils import atomic_write_text, flock_exclusive, flock_release
 
-# 可传播到 fenixd 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
-# 收敛旁路裸 getLogger("pm_engine")，保证 WARNING 落入 fenixd.log）
+# 可传播到 Fenix Harness 已挂载 handler 的结构化日志器（fix-robustness-edge-cases 3.1：
+# 收敛旁路裸 getLogger("pm_engine")，保证 WARNING 落入 fenix-harness.log）
 _logger = logging.getLogger("fenixd.verify_scenarios")
 
 # tasks.md 修复段标题正则（code-review 18825900bb22：此处为唯一权威定义，

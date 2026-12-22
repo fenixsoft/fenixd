@@ -1,6 +1,6 @@
 ## Why
 
-fenixd-playgroup 项目已交付可用的 Windows 工位（`~/.fenix-playgroup/registry.json` + `playgroup describe/exec/drive --json` 契约，镜像已烘焙），但 fenixd 侧对它零集成：用户在 dashboard 看不到工位状态与操作留痕，agent 也没有统一的可选技能面去消费工位。设计真相源 `docs/plans/2026-12-02-fenixd-playgroup.md` §8/§9 已定稿集成契约与面板构成，属 M3 里程碑内容，现在落地。
+fenixd-playgroup 项目已交付可用的 Windows 工位（`~/.fenix-playgroup/registry.json` + `playgroup describe/exec/drive --json` 契约，镜像已烘焙），但 Fenix Harness 侧对它零集成：用户在 dashboard 看不到工位状态与操作留痕，agent 也没有统一的可选技能面去消费工位。设计真相源 `docs/plans/2026-12-02-fenixd-playgroup.md` §8/§9 已定稿集成契约与面板构成，属 M3 里程碑内容，现在落地。
 
 ## What Changes
 

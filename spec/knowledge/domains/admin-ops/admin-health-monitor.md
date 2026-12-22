@@ -6,7 +6,7 @@ daemon 侧零 LLM 成本的周期性困境检测（AdminMonitor），是唤起 A
 
 ## 现行规则
 
-- 存在进行中 spec（implementing/testing）时，按 `admin.interval_minutes`（默认 5）周期运行轻量健康检查；检查仅基于本地数据（STATE.md、`.fenix/runs/` 转录、`fenixd.log`），不调用任何 LLM。
+- 存在进行中 spec（implementing/testing）时，按 `admin.interval_minutes`（默认 5）周期运行轻量健康检查；检查仅基于本地数据（STATE.md、`.fenix/runs/` 转录、`fenix-harness.log`），不调用任何 LLM。
 - 检测项包括：同一 spec 短时间窗口内重复失败（失败 run 数超阈值）、spec 状态抖动（ready↔implementing 快速切换）、spec 卡死（implementing/testing 超过 stuck 阈值且无 run 进度）、重复 merge-back 失败（`_merge_streak` 达熔断阈值仍停留）、daemon 日志中的连续 ERROR。
 - 卡死阈值由 `agents.run_timeout_seconds` 单源派生（`effective_stuck_threshold_seconds`）；已弃用的 `schedule/admin.stuck_threshold_minutes` 配置键不论是否配置都不影响结果，检测到即告警。
 - blocked_stuck 检测对冻结类 blocked 豁免：人工冻结等「人该等」的停摆不打扰 Administrator，豁免按结构化 `frozen` 标记识别。

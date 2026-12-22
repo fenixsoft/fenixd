@@ -2,7 +2,7 @@
 
 ## 背景与问题
 
-2026-12-04 16:43 至 12-05 01:38 约 8.8 小时内，fenix-sdlc-evolution 项目两个新 SPEC 起草先后触发引擎 Promotion lint ERROR：build-ablation-eval-harness 漏中文标题（fenixd.log:53/59，两条 ERROR），add-evaluation-regression-suite 三个交付物声明 kind 写成非法值 modified 且漏 Docs Impact 段（fenixd.log:1017/1021/1034，三条 ERROR）。两例各耗 1 笔人工补丁提交（fc98d9db542 补 1 行 title；b0f5f0690cd 三处 kind 修正加补 Docs Impact 段），晋升分别延迟 4 分 12 秒与 10 分 51 秒。
+2026-12-04 16:43 至 12-05 01:38 约 8.8 小时内，fenix-sdlc-evolution 项目两个新 SPEC 起草先后触发引擎 Promotion lint ERROR：build-ablation-eval-harness 漏中文标题（fenix-harness.log:53/59，两条 ERROR），add-evaluation-regression-suite 三个交付物声明 kind 写成非法值 modified 且漏 Docs Impact 段（fenix-harness.log:1017/1021/1034，三条 ERROR）。两例各耗 1 笔人工补丁提交（fc98d9db542 补 1 行 title；b0f5f0690cd 三处 kind 修正加补 Docs Impact 段），晋升分别延迟 4 分 12 秒与 10 分 51 秒。
 
 回源核查确认缺口实态为三层：
 

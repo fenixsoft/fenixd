@@ -1,4 +1,4 @@
-# CLAUDE.md — Fenixd 项目约定
+# CLAUDE.md — Fenix Harness 项目约定
 
 ## 临时文件与测试截图
 

@@ -1,15 +1,15 @@
 <div align="center">
 
-# Fenixd
+# Fenix Harness
 
 Harness 中立的自动化软件开发循环框架：把一句自然语言需求，变成经过真实测试验证、可上线的代码。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey)](#环境要求)
-[![Release](https://img.shields.io/github/v/release/fenixsoft/fenixd)](https://github.com/fenixsoft/fenixd/releases)
+[![Release](https://img.shields.io/github/v/release/fenixsoft/fenix-harness)](https://github.com/fenixsoft/fenix-harness/releases)
 
-[快速上手](#快速上手) · [为什么是 Fenixd](#为什么是-fenixd) · [界面速览](#界面速览) · [工作原理](#工作原理) · [完整文档](docs/help/README.md) · [FAQ](docs/help/runbooks/12-faq.md)
+[快速上手](#快速上手) · [为什么是 Fenix Harness](#为什么是-fenix-harness) · [界面速览](#界面速览) · [工作原理](#工作原理) · [完整文档](docs/help/README.md) · [FAQ](docs/help/runbooks/12-faq.md)
 
 </div>
 
@@ -17,23 +17,23 @@ Harness 中立的自动化软件开发循环框架：把一句自然语言需求
 
 ---
 
-## 为什么是 Fenixd
+## 为什么是 Fenix Harness
 
 把写代码交给 AI 之后，团队通常会撞上两面墙：
 
 - **效率墙：AI 只给「写代码」这一格按了快进键。** 发一段 Prompt，等代码回来，逐行检查，补一轮指令，再等。编码确实快了，但需求澄清、进度对齐、结果验收一个环节都没少，你还是整条链路上的串行瓶颈。
 - **质量墙：先快后崩。** 起步像梦，一个月 40 万行代码；梦醒之后，每个新功能平均破坏三个旧功能，修复挤占开发，速度断崖式下跌。AI 批量生成的未经审查的架构决策（代理债务）分散而隐性，靠事后 diff 审查抓不住。
 
-fenixd 的诊断是：两堵墙同源，**没有事实源，所以慢；没有闸门，所以崩。** 于是它把答案做成一个闭环：
+Fenix Harness 的诊断是：两堵墙同源，**没有事实源，所以慢；没有闸门，所以崩。** 于是它把答案做成一个闭环：
 
-| 你的困境 | fenixd 的答案 |
+| 你的困境 | Fenix Harness 的答案 |
 |------|------|
 | 需求在角色之间翻译四次，每次都损耗 | **SPEC 事实源**：一句话澄清为 proposal / design / specs / tasks，验收标准先于实现冻结，定义一次，处处执行 |
 | 押注某次生成的运气 | **循环收敛**：实现 → 独立验证 → 带证据打回，预算熔断约束轮次。质量由收敛保证，不靠运气 |
 | 约束全靠 Prompt 自觉，影响倾向但不保证结果 | **确定性闸门**：零 LLM 引擎逐断言执行、交付物对账，二元裁决。通过或不通过，不依赖模型配合 |
 | 等待与债务藏在黑盒里 | **文件即状态 + 实时 Dashboard**：全部状态落在仓库文件，每 2 秒刷新的可视化让等待、花费、卡点无处藏身 |
 
-这不是概念验证。**本仓库就是 Fenixd 的第一个用户：600+ 个 SPEC 已由它全自动走完「实现 → 验证 → 打回修复 → 推送」，fast-track 模式下单个需求从立项到推送常见只要 6–46 分钟。**
+这不是概念验证。**本仓库就是 Fenix Harness 的第一个用户：600+ 个 SPEC 已由它全自动走完「实现 → 验证 → 打回修复 → 推送」，fast-track 模式下单个需求从立项到推送常见只要 6–46 分钟。**
 
 ## 特性一览
 
@@ -54,7 +54,7 @@ fenixd 的诊断是：两堵墙同源，**没有事实源，所以慢；没有�
 
 **SPEC 台账（每条需求一行）**：状态、执行模式（fast-track / full）、验证通过数、端到端耗时。哪个 6 分钟推送、哪个卡在验证，一眼可见。
 
-![fenixd 项目页：SPEC 台账](docs/images/dashboard-project.png)
+![Fenix Harness 项目页：SPEC 台账](docs/images/dashboard-project.png)
 
 **回归闸门（全量测试常驻运转）**：失败用例带文件行号置顶，一键进入自动修复循环；回归不绿，不得合回主干。
 
@@ -82,8 +82,8 @@ fenixd 的诊断是：两堵墙同源，**没有事实源，所以慢；没有�
 ### 安装
 
 ```bash
-git clone https://github.com/fenixsoft/fenixd.git
-cd fenixd
+git clone https://github.com/fenixsoft/fenix-harness.git
+cd fenix-harness
 bash install.sh          # Windows 用 install.ps1
 ```
 
@@ -163,7 +163,7 @@ gates:
 <summary><strong>项目结构</strong>（点开查看）</summary>
 
 ```
-fenixd/
+fenix-harness/
 ├── fenixd.py               # 守护进程主入口
 ├── core/                   # 核心模块：状态机 / PM Engine / AgentRunner / 验证引擎 / Dashboard 等
 ├── agents/                 # 17 个 Agent 角色提示词模板（14 类运行时角色，角色全景见 docs/help/getting-started/02-concepts.md）
@@ -180,7 +180,7 @@ fenixd/
 
 ## 贡献
 
-欢迎 Issue 与 PR。框架自身的演进也由 Fenixd 驱动：功能建议请开 Issue，或在本仓库会话里直接 `/fenix-new` 立项。
+欢迎 Issue 与 PR。框架自身的演进也由 Fenix Harness 驱动：功能建议请开 Issue，或在本仓库会话里直接 `/fenix-new` 立项。
 
 ## 许可证
 

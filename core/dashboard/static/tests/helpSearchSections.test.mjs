@@ -39,7 +39,7 @@ const readHelpPage = () => readFileSync(join(STATIC_ROOT, 'src', 'pages', 'help'
 
 // 含 h1 首行（全部帮助文档的真实形态）+ h4 干扰项的样例文档
 const H1_FIRST_DOC = [
-  '# fenixd 部署手册',
+  '# Fenix Harness 部署手册',
   '',
   'intro 正文（不属于任何小节）',
   '',

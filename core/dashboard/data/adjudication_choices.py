@@ -271,7 +271,7 @@ _DELETE_UNTRACKED_STRAY = {
 
 # evo-untracked-stray-content-claim 1.2：认领·登记白名单（第四裁决，全局信号）。
 # 既有三裁决对内容型散件全部错配（proposal 实证）：归档对持续创作无效
-# （fenixd-website articles/ 归档后次日同路径再现且内容增长）、ignore 方向性
+# （fenix-website articles/ 归档后次日同路径再现且内容增长）、ignore 方向性
 # 错误（把正被创作的内容资产脱库）、删除不可逆。认领登记＝人工对主树目录
 # 的归属声明：清单内散件按「最浅全 untracked 祖先目录」推导目录前缀集登记
 # 进 stray_wip registry claimed_dirs 分区（零 git 写、零 .gitignore 追加、
@@ -299,7 +299,7 @@ _CLAIM_REGISTER_UNTRACKED_STRAY = {
 # store.append（kind=ESCALATION），不经 family 中心 choices 快照单点——选项由
 # 读侧 _with_registry_choices 在告警区渲染与 alert-resolve 回退时注入。二选
 # 语义：确认已修复（action=ignore 仅关告警，落地判定过窄误报的一键收口，
-# proposal 实证 fenixd-website 宿主已终态 done 的回执告警滞留 47.7~60.8h
+# proposal 实证 fenix-website 宿主已终态 done 的回执告警滞留 47.7~60.8h
 # 无法一键关闭）/ 环境仍阻塞（复用既有 reset_verification 执行器，仅冻结/
 # blocked 宿主放行——终态宿主走前者收口，reenv 重验对终态 spec 必败）。
 _ENV_FIX_CONFIRM_RESOLVED = {
@@ -425,7 +425,7 @@ _ADJUDICATION_REGISTRY: dict = {
     #
     # verify_repeat_failure：连续 ≥2 轮同失败签名直发 Arbiter 早期调查
     # （verification/escalation.py maybe_emit_verify_repeat_failure），
-    # 链终点 arbiter-escalated 上升为人工裁决包。存量实弹（fenixd 链
+    # 链终点 arbiter-escalated 上升为人工裁决包。存量实弹（Fenix Harness 链
     # chain-1796275619558-f757c7c0）：3/3 轮同签名，唯一收敛动作=人工合回
     # 已验证修复分支——红线 3 禁 Agent 代行 merge 产品分支，故不新增
     # merge 执行器动词，manual_fixed_reverify（人工已修复，重置验证重跑）

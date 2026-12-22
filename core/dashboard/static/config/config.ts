@@ -135,7 +135,7 @@ export default defineConfig({
     antd: true,
   },
 
-  // 开发期代理到 fenixd daemon；build 后同源直连 /api，无需代理
+  // 开发期代理到 Fenix Harness daemon；build 后同源直连 /api，无需代理
   proxy: proxy.dev,
 
   layout: {

@@ -333,7 +333,7 @@ class BrowserManager:
         self._project_root = project_root
         self._logger = logger
         # 日志接口形态（code-review item 132b2d2776ab）：构造期探测一次
-        # fenixd Logger 的 (component, message) 双参 / 标准 logging 单参接口
+        # Fenix Harness Logger 的 (component, message) 双参 / 标准 logging 单参接口
         # 并缓存，运行期直接按形态调用——不再每条日志先吃一次 TypeError 再
         # 回退（异常控制流有开销，且会把 log_fn 实现内部的真实 TypeError 误
         # 吞改走回退分支）。None=签名不可内省（Mock/异构 callable），_log
@@ -535,9 +535,9 @@ class BrowserManager:
         self._log("info", f"已生成独立 HTML 入口: verify.html (JS={js_path}, CSS={css_path})")
 
     def _detect_two_arg_logger(self) -> Optional[bool]:
-        """探测 logger 是否为 fenixd 双参 (component, message) 日志接口。
+        """探测 logger 是否为 Fenix Harness 双参 (component, message) 日志接口。
 
-        fenixd Logger.info(component, message, context=None) 有 >=2 个位置
+        Fenix Harness Logger.info(component, message, context=None) 有 >=2 个位置
         形参 → 双参；标准 logging.Logger.info(msg, *args, **kwargs) 与
         _NullLogger.info(*_args) 位置形参 <2 → 单参。签名不可内省（Mock/
         异构 callable）返回 None，由 _log 运行期按旧探测兜底。
@@ -565,7 +565,7 @@ class BrowserManager:
         兼容两种 logger 接口（形态在构造期探测并缓存，
         code-review item 132b2d2776ab——不再每条日志靠 TypeError 回退）：
         - 标准 logging.Logger / _NullLogger: info(msg) → 单参数消息
-        - fenixd Logger: info(component, message) → 双参数（component 作为第一参数）
+        - Fenix Harness Logger: info(component, message) → 双参数（component 作为第一参数）
         """
         if self._logger:
             log_fn = getattr(self._logger, level, None)
@@ -575,7 +575,7 @@ class BrowserManager:
                     try:
                         log_fn(f"[browser] {message}")
                     except TypeError:
-                        # 回退到 fenixd Logger 的 (component, message) 调用
+                        # 回退到 Fenix Harness Logger 的 (component, message) 调用
                         log_fn("browser", message)
                 elif self._log_two_arg:
                     log_fn("browser", message)

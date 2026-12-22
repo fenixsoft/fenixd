@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""gen-route-map.py — 路由地图生成器参考实现（fenixd dashboard 项目）。
+"""gen-route-map.py — 路由地图生成器参考实现（Fenix Harness dashboard 项目）。
 
 add-planner-efficiency（planner-route-map）：项目声明生成器协议——
 以 worktree 为 cwd、单参（worktree 根）调用，stdout 为人类可读 Markdown
 （条目含 `文件:行号` 出处），非零退出/超时=失败 fail-open（planner 回退
 逐轮 grep 现状）。
 
-本实现扫描 fenixd dashboard 的三类入口：
+本实现扫描 Fenix Harness dashboard 的三类入口：
   1. 后端 API 路由表（core/dashboard/server.py 的 _handle_api 系列方法，
      `path == "/api/..."` / `path.startswith("/api/...")` 分支）；
   2. SPA 菜单路由（core/dashboard/static/src/app.tsx 的 menuDataRender，

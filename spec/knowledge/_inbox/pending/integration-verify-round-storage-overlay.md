@@ -30,7 +30,7 @@ PoC 与真机轮次验证替代方案。同期用户追问「为什么没在用 
   引导后 overlay 仅增长 291MB）。金盘一次性转换 296s（fat 32GiB 盘，落盘
   15.5GiB）。
 - **车道运行时基座 = `dockurr/windows:latest`**（688MB，只提供 dockur/QEMU；
-  `pull_policy: never`），不再使用 70GB 的 `playgroup-windows:<tag>`。fenixd 车道
+  `pull_policy: never`），不再使用 70GB 的 `playgroup-windows:<tag>`。Fenix Harness 车道
   契约不变（仍只调 `create/destroy/describe`，ADR-392）。
 - **slim 以金盘形态接入**：来源是 `build-slim/storage.tar.gz`（20GiB 盘，摘要
   4d533f555890），`make gold` 即可，无需重建 docker 镜像。
@@ -81,11 +81,11 @@ PoC 与真机轮次验证替代方案。同期用户追问「为什么没在用 
 - slim 烘焙包清单：`data.img`(21474836480) + `windows.base/mac/rom/vars/ver` +
   `setup.img`(67108864)，**无 `windows.boot`**；fat 包有 `windows.boot`(0 字节)、
   无 `setup.img`。
-- 提交：fenixd `core/integration_verify.py`（shallow 探测、运行时基座、
+- 提交：Fenix Harness `core/integration_verify.py`（shallow 探测、运行时基座、
   `phase_at`/`requested_at`、超时预算）；fenixd-playgroup `playgroup/gold.py`、
   `playgroup/cli.py`（`gold` 子命令、overlay create/destroy/prune、串行锁、IO
   预检、`describe --shallow`、并行探测）、`compose/iv-round.yml`、`Dockerfile.bake`。
 - 计划：`docs/superpowers/plans/2026-12-11-playgroup-overlay-round-storage.md`。
 - UI 计时原始数据：fenixd-playgroup `.history/iv-ui-timing/`（`REPORT.md`、`run{1..4}-result.json`、
   各里程碑截图、`ui_timing.py` / `ui_timing2.py`）。
-- 修复提交：fenixd `4e1465866`（ETag 覆盖 IV 台账）、`267ad043e`（终止竞态）。
+- 修复提交：Fenix Harness `4e1465866`（ETag 覆盖 IV 台账）、`267ad043e`（终止竞态）。

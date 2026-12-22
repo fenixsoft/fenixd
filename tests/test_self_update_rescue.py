@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""更新救援 agent（core/self_update_rescue.py）与 NSSM fenixd-* 服务收编。
+"""更新救援 agent（core/self_update_rescue.py）与 NSSM fenix-harness-* 服务收编。
 
 2026-11-30 客户端停摆事件兜底：机械编排失败面（swap 败/dashboard 已停/
 编排被杀/status 卡死）派全权运维 agent 接管完成更新。本套覆盖：needs
@@ -110,7 +110,7 @@ class TestRescueGuards:
 
 class TestBuildRescueTask:
     def test_task_anchors(self, tmp_path):
-        text = rescue.build_rescue_task(tmp_path / "fenixd-v0.2.3",
+        text = rescue.build_rescue_task(tmp_path / "fenix-harness-v0.2.3",
                                         {"reason": "apply-failed",
                                          "failed_stage": "swap",
                                          "error": "WinError 32"}, _st())
@@ -119,7 +119,7 @@ class TestBuildRescueTask:
             "--framework-root",        # 父目录 cwd 直调编排入口
             "--source", "rescue",
             "desktop-rebind",
-            "fenixd-update-staging",
+            "fenix-harness-update-staging",
             "rescue-result.md",
             "WinError 32",
         )
@@ -149,7 +149,7 @@ class TestSpawnRescueAgent:
     def test_spawn_assembly(self, monkeypatch, tmp_path):
         captured = {}
         self._patch(monkeypatch, tmp_path, captured)
-        r = rescue.spawn_rescue_agent(tmp_path / "fenixd-v0.2.3",
+        r = rescue.spawn_rescue_agent(tmp_path / "fenix-harness-v0.2.3",
                                       {"reason": "apply-failed",
                                        "failed_stage": "swap", "error": "x"},
                                       _st(), update_dir=tmp_path)
@@ -157,8 +157,8 @@ class TestSpawnRescueAgent:
         cmd, env = captured["cmd"], captured["env"]
         assert cmd[0] == "py" and cmd[1] == "-c"
         assert "headless" in cmd and "danger-full-access" in cmd
-        assert captured["cwd"] == str((tmp_path / "fenixd-v0.2.3").parent)
-        assert env["FENIX_RESCUE_CWD"] == str((tmp_path / "fenixd-v0.2.3").parent)
+        assert captured["cwd"] == str((tmp_path / "fenix-harness-v0.2.3").parent)
+        assert env["FENIX_RESCUE_CWD"] == str((tmp_path / "fenix-harness-v0.2.3").parent)
         assert env["FENIX_RESCUE_TASK"] == r["task_path"]
         assert env["FENIX_RESCUE_LOG"] == r["log_path"]
         # 任务书落盘且含全权标记
@@ -169,7 +169,7 @@ class TestSpawnRescueAgent:
 
     def test_dsh_missing_degrades_with_task_file(self, monkeypatch, tmp_path):
         monkeypatch.setattr(rescue, "_resolve_dsh", lambda: None)
-        r = rescue.spawn_rescue_agent(tmp_path / "fenixd",
+        r = rescue.spawn_rescue_agent(tmp_path / "fenix-harness",
                                       {"reason": "apply-failed",
                                        "failed_stage": "swap", "error": ""},
                                       _st(), update_dir=tmp_path)
@@ -231,10 +231,10 @@ class TestMaybeSpawnRescue:
                             seen.update(root=root, reason=reason) or
                             {"ok": True, "task_path": "t", "log_path": "l"})
         r = rescue.maybe_spawn_rescue(
-            framework_root=tmp_path / "fenixd-v0.2.3",
+            framework_root=tmp_path / "fenix-harness-v0.2.3",
             status_path=self._write_status(tmp_path), update_dir=tmp_path)
         assert r and r["ok"] is True
-        assert seen["root"] == tmp_path / "fenixd-v0.2.3"
+        assert seen["root"] == tmp_path / "fenix-harness-v0.2.3"
         assert seen["reason"]["reason"] == "apply-failed"
         state = rescue.load_rescue_state(tmp_path)
         assert state["attempts"] == 1 and state["last_rescue_ts"]
@@ -310,10 +310,10 @@ _SC_SAMPLE = """SERVICE_NAME: fenix-dashboard
 DISPLAY_NAME: fenix-dashboard
 STATE              : 4  RUNNING
 
-SERVICE_NAME: fenixd-myproj-a1b2c3
+SERVICE_NAME: fenix-harness-myproj-a1b2c3
 STATE              : 4  RUNNING
 
-SERVICE_NAME: fenixd-old-9z
+SERVICE_NAME: fenix-harness-old-9z
 STATE              : 1  STOPPED
 
 SERVICE_NAME: kubelet
@@ -328,15 +328,15 @@ class TestWindowsListServices:
         monkeypatch.setattr(sh.pal, "IS_WINDOWS", True)
         monkeypatch.setattr(sh, "_run_sc", lambda args, timeout=15: type(
             "R", (), {"returncode": 0, "stdout": _SC_SAMPLE, "stderr": ""})())
-        out = windows_list_services("fenixd")
-        assert out == {"fenixd-myproj-a1b2c3": "RUNNING",
-                       "fenixd-old-9z": "STOPPED"}
+        out = windows_list_services("fenix-harness")
+        assert out == {"fenix-harness-myproj-a1b2c3": "RUNNING",
+                       "fenix-harness-old-9z": "STOPPED"}
 
     def test_non_windows_empty(self, monkeypatch):
         import core.systemd_hosting as sh
 
         monkeypatch.setattr(sh.pal, "IS_WINDOWS", False)
-        assert windows_list_services("fenixd") == {}
+        assert windows_list_services("fenix-harness") == {}
 
     def test_sc_failure_empty(self, monkeypatch):
         import core.systemd_hosting as sh
@@ -344,7 +344,7 @@ class TestWindowsListServices:
         monkeypatch.setattr(sh.pal, "IS_WINDOWS", True)
         monkeypatch.setattr(sh, "_run_sc", lambda args, timeout=15: type(
             "R", (), {"returncode": 1060, "stdout": "", "stderr": "err"})())
-        assert windows_list_services("fenixd") == {}
+        assert windows_list_services("fenix-harness") == {}
 
 
 # ── 停/起面收编（Windows 分支，非 Windows 回归由既有套覆盖） ─────────
@@ -356,14 +356,14 @@ class TestStopStartUnitsFenixdSweep:
 
         monkeypatch.setattr(sua.pal, "IS_WINDOWS", True)
         monkeypatch.setattr(sh, "windows_list_services", lambda prefix: {
-            "fenixd-myproj-a1": "RUNNING", "fenixd-idle-b2": "STOPPED"})
+            "fenix-harness-myproj-a1": "RUNNING", "fenix-harness-idle-b2": "STOPPED"})
         stopped = []
         monkeypatch.setattr(sh, "windows_service_stop",
                             lambda service="fenix-dashboard": stopped.append(service))
         monkeypatch.setattr(sh, "windows_service_wait_stopped", lambda **k: True)
-        # dashboard 未承载（False）→ 只走 fenixd-* 收编面
+        # dashboard 未承载（False）→ 只走 fenix-harness-* 收编面
         result = sua._default_stop_units([], False)
-        assert stopped == ["fenixd-myproj-a1"]
+        assert stopped == ["fenix-harness-myproj-a1"]
         assert result["errors"] == []
 
     def test_start_revives_stopped_fenixd_services(self, monkeypatch):
@@ -372,17 +372,17 @@ class TestStopStartUnitsFenixdSweep:
 
         monkeypatch.setattr(sua.pal, "IS_WINDOWS", True)
         monkeypatch.setattr(sh, "windows_list_services", lambda prefix: {
-            "fenixd-myproj-a1": "STOPPED", "fenixd-live-b2": "RUNNING"})
+            "fenix-harness-myproj-a1": "STOPPED", "fenix-harness-live-b2": "RUNNING"})
         started = []
 
         def _start(service="fenix-dashboard"):
-            if service == "fenixd-already":
+            if service == "fenix-harness-already":
                 raise sh.SystemdHostingError("sc start 失败: ... 1056 ...")
             started.append(service)
 
         monkeypatch.setattr(sh, "windows_service_start", _start)
         result = sua._default_start_units([], False)
-        assert started == ["fenixd-myproj-a1"]
+        assert started == ["fenix-harness-myproj-a1"]
         assert result["errors"] == []
 
     def test_stop_sweep_error_collected(self, monkeypatch):
@@ -391,7 +391,7 @@ class TestStopStartUnitsFenixdSweep:
 
         monkeypatch.setattr(sua.pal, "IS_WINDOWS", True)
         monkeypatch.setattr(sh, "windows_list_services", lambda prefix: {
-            "fenixd-stuck": "RUNNING"})
+            "fenix-harness-stuck": "RUNNING"})
 
         def _boom(service="fenix-dashboard"):
             raise sh.SystemdHostingError("sc stop 失败: access denied")
@@ -399,4 +399,4 @@ class TestStopStartUnitsFenixdSweep:
         monkeypatch.setattr(sh, "windows_service_stop", _boom)
         monkeypatch.setattr(sh, "windows_service_wait_stopped", lambda **k: True)
         result = sua._default_stop_units([], False)
-        assert any("fenixd-stuck" in e for e in result["errors"])
+        assert any("fenix-harness-stuck" in e for e in result["errors"])

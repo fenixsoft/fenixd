@@ -19,7 +19,7 @@ from core.dashboard.data import signature as sigmod
 from core.dashboard.data import summary as summary_mod
 
 
-# ── 辅助：构造一个可用的 Fenixd 项目目录 ──────────────────────────────
+# ── 辅助：构造一个可用的 Fenix Harness 项目目录 ──────────────────────────────
 
 def make_project(tmp_path: Path, name: str = "proj-a") -> Path:
     proot = tmp_path / name

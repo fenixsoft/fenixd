@@ -60,7 +60,7 @@ def seed_signal(
         "signal_type": signal_type,
         "spec": None,
         "severity": "critical",
-        "description": "fenixd 日志同错误（指纹 abcd1234）复现 2 次",
+        "description": "Fenix Harness 日志同错误（指纹 abcd1234）复现 2 次",
     }
     if created_minutes_ago is not None:
         entry["created"] = iso_minus(created_minutes_ago)

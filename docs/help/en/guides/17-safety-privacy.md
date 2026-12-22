@@ -78,7 +78,7 @@ Every agent turn the framework dispatches, whether implementer, reviewer, verifi
 
 | Aspect | Assumption |
 |------|------|
-| Single machine, single runtime user | fenixd runs as an ordinary user, either as a systemd user service or as a foreground process. The filesystem permissions it needs are read and write on each project directory, `~/.fenix/`, the framework directory, and the worktree base directory `worktree.base_dir`; it does not require root and performs no privilege escalation |
+| Single machine, single runtime user | Fenix Harness runs as an ordinary user, either as a systemd user service or as a foreground process. The filesystem permissions it needs are read and write on each project directory, `~/.fenix/`, the framework directory, and the worktree base directory `worktree.base_dir`; it does not require root and performs no privilege escalation |
 | git credentials come from the host | merge-back and push use the runtime user's existing git credential chain, that is, the credential helper or SSH key; the framework stores no git credentials of its own |
 | Dashboard has no login state | The help center and every Dashboard API have no authentication; safety comes from binding to 127.0.0.1 only, so **do not expose port 8787 directly to an untrusted network**. For remote access, use a channel you trust, such as an SSH tunnel |
 | API path protection | File-reading endpoints for documents, images, and the like have a double defense of a character-set whitelist plus a `resolve()` ownership check, and reject directory traversal. This is an implementation detail; for you as a user, it means the framework's file-reading surface is confined to declared directories such as `docs/help/` |

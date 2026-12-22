@@ -1,4 +1,4 @@
-# fenixd Windows 集成流水线（W12）：windows-native-support 的过机验收 CI。
+# Fenix Harness Windows 集成流水线（W12）：windows-native-support 的过机验收 CI。
 # dockur/windows Guest 以 GitHub 自建 runner 形态接入（labels 见下）——
 # GitHub 托管 windows runner 不含 KVM/dockur 通道，过机验收 MUST 在自建
 # Guest runner 上执行（W11 run_integration.ps1）。

@@ -6,7 +6,7 @@ This page walks through Fenix's complete loop, from submitting a requirement to 
 
 ## Prerequisites
 
-If this machine does not have fenixd yet, complete [Quick install](22-install-quick.md) first and confirm that `/fenix-status` works. For the full dependency list, Windows service setup, the dsh channel, and other scenarios beyond a quick install, see `docs/install.md` in the repository. That is the complete deployment manual for the agent deploying on your behalf and for operators, and it is not part of the help center. After installing, run `/fenix-setup` once in the project to start the resident daemon; from then on you only need `/fenix-new` and `/fenix-approve`.
+If this machine does not have Fenix Harness yet, complete [Quick install](22-install-quick.md) first and confirm that `/fenix-status` works. For the full dependency list, Windows service setup, the dsh channel, and other scenarios beyond a quick install, see `docs/install.md` in the repository. That is the complete deployment manual for the agent deploying on your behalf and for operators, and it is not part of the help center. After installing, run `/fenix-setup` once in the project to start the resident daemon; from then on you only need `/fenix-new` and `/fenix-approve`.
 
 ## Step overview
 
@@ -18,7 +18,7 @@ The `/fenix-*` commands in the steps below are typed into the Claude Code prompt
 /fenix-setup
 ```
 
-The command first checks that the dependencies are ready, then creates the `.fenix/` runtime directory structure, generates the project configuration `.fenix/config.yaml`, and finally starts the fenixd daemon. If the project has not been initialized yet, it runs fenix-init automatically to generate the complete project skeleton, so there is no separate initialization command to run. Once started, the daemon stays in the background, and from then on it drives the scheduling and Agent runs of every SPEC.
+The command first checks that the dependencies are ready, then creates the `.fenix/` runtime directory structure, generates the project configuration `.fenix/config.yaml`, and finally starts the Fenix Harness daemon. If the project has not been initialized yet, it runs fenix-init automatically to generate the complete project skeleton, so there is no separate initialization command to run. Once started, the daemon stays in the background, and from then on it drives the scheduling and Agent runs of every SPEC.
 
 ### 2. Create a requirement (/fenix-new)
 

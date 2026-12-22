@@ -286,7 +286,7 @@ class TestWaitForRunningAgents:
         assert runner._running_agents == {}
 
     def test_grace_constant_default(self):
-        """AGENT_TERMINATE_GRACE_SECONDS 默认 10s，供 fenixd 优雅退出使用。"""
+        """AGENT_TERMINATE_GRACE_SECONDS 默认 10s，供 Fenix Harness 优雅退出使用。"""
         assert AGENT_TERMINATE_GRACE_SECONDS == 10
 
 

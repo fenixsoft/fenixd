@@ -49,7 +49,7 @@ ls -t .fenix/runs/archive/*<spec-name>*.jsonl 2>/dev/null | head -n 5
 tail -n 30 .fenix/runs/<run-file>.jsonl
 
 # 4. 看 daemon 主日志尾部（结构化日志，时间为 UTC；更早的轮转文件在同目录）
-tail -n 100 .fenix/logs/fenixd.log
+tail -n 100 .fenix/logs/fenix-harness.log
 
 # 5. daemon 反复重启或起不来时，再看 supervisor 生命周期日志
 tail -n 100 .fenix/logs/supervisor.log
@@ -61,7 +61,7 @@ tail -n 100 .fenix/logs/supervisor.log
 |------|----------|--------|
 | **STATE 条目** | `.fenix/STATE.md` 中 `### <spec-name>` 那一段 | 整段复制（保留 `status`、`error`、`frozen`、`priority`、run 引用、预算与 token 计数等字段） |
 | **run jsonl 路径** | `.fenix/runs/`（或 `.fenix/runs/archive/`）里最近一条相关记录 | 给出相对项目根的路径，并附终态行或最后 20–30 条事件；`impl-` / `verify-` / `planner-` 等前缀含义见[日志体系 · 命名规则](../reference/11-logs.md#命名规则) |
-| **daemon 日志尾** | `.fenix/logs/fenixd.log`；重启类问题加 `.fenix/logs/supervisor.log` | 只贴故障时间前后约 50–100 行，不要只写「日志报错了」 |
+| **daemon 日志尾** | `.fenix/logs/fenix-harness.log`；重启类问题加 `.fenix/logs/supervisor.log` | 只贴故障时间前后约 50–100 行，不要只写「日志报错了」 |
 
 补充信息会让定位更快：问题发生的本地时间或 UTC 时间点（日志时间戳是 UTC）、Dashboard 上的告警 ID 与信号类型、相关截图或场景报告路径（`.fenix/verify-progress/<spec>/`），以及 `/fenix-status` 与 `/fenix-process <spec-name>` 的完整输出。
 
@@ -69,7 +69,7 @@ tail -n 100 .fenix/logs/supervisor.log
 
 ## 第三级 提交 issue
 
-当文档与自查都无法解释，或者你确认遇到了框架缺陷、文档错误、希望新增功能时，到框架仓库的 GitHub Issues 提交。反馈渠道是 [fenixsoft/fenixd Issues](https://github.com/fenixsoft/fenixd/issues)（仓库 `fenixsoft/fenixd`，与仓库根 README 的「贡献」节口径一致）。功能建议同样可以开 issue 说明想法；框架自身的演进也走同一闭环，也可以在框架仓库的会话里直接用 `/fenix-new` 立项。
+当文档与自查都无法解释，或者你确认遇到了框架缺陷、文档错误、希望新增功能时，到框架仓库的 GitHub Issues 提交。反馈渠道是 [fenixsoft/fenix-harness Issues](https://github.com/fenixsoft/fenix-harness/issues)（仓库 `fenixsoft/fenix-harness`，与仓库根 README 的「贡献」节口径一致）。功能建议同样可以开 issue 说明想法；框架自身的演进也走同一闭环，也可以在框架仓库的会话里直接用 `/fenix-new` 立项。
 
 提交时请按下面的清单写清楚。能附的材料尽量附：
 

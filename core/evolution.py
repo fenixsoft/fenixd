@@ -1558,7 +1558,7 @@ def _commit_todo_marker(
         # 「nothing added to commit but untracked files present」（树上有未跟踪
         # 文件但本 pathspec 无变更——批末合并提交的常态，items.jsonl 等
         # gitignored 外文件在场）与「no changes added to commit」（树上另有已
-        # 修改未暂存文件但本 pathspec 无变更；fenixd 托管仓运行期常有 STATE.md
+        # 修改未暂存文件但本 pathspec 无变更；Fenix Harness 托管仓运行期常有 STATE.md
         # 等在场）——三形态统一收敛为 INFO（code-review item 7f8f1d250d44）。
         if (
             "nothing to commit" in output

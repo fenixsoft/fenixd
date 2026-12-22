@@ -33,7 +33,7 @@ feedback.json 迁入同目录 ``feedback.round-<r>.json``（``{"round": r,
 
 端口候选链（逐个探测，首个存活且已注册目标项目的实例生效；全部存活
 实例都未注册目标项目才判未注册）：
-``--dashboard-port`` > ``~/.config/fenixd/dashboard.yaml`` 顶层 ``port:``
+``--dashboard-port`` > ``~/.config/fenix-harness/dashboard.yaml`` 顶层 ``port:``
 （regex 解析，不引入 YAML 依赖）> 8787 默认。
 
 退出码：0 = ok（``url`` 字段可直接交用户打开）；2 = 输入错误（项目根不
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         description="把任意 http(s) URL 注册为 fenix dashboard 批注框架的"
                     "界面调试会话（不独立起服）")
     parser.add_argument("--project", required=True,
-                        help="fenixd 项目根目录（须已在 dashboard 注册）")
+                        help="Fenix Harness 项目根目录（须已在 dashboard 注册）")
     parser.add_argument("--url", default=None,
                         help="要接入批注框架的目标页 URL（末段视为入口文档；"
                              "与 --archive 至少给一个）")
@@ -235,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     session_file = uidebug_io.write_session(root, session, target, entry,
                                             entry_query)
 
-    config_path = Path.home() / ".config" / "fenixd" / "dashboard.yaml"
+    config_path = Path.home() / ".config" / "fenix-harness" / "dashboard.yaml"
     tried: list[int] = []
     alive_ports: list[int] = []
     wrapper_failures: list[tuple[int, int, str]] = []

@@ -52,7 +52,7 @@ from core.self_update_apply import (
     verify_plugin_exports,
 )
 
-FW_REPO = "fenixsoft/fenixd"
+FW_REPO = "fenixsoft/fenix-harness"
 PLUGINS_REPO = "fenixsoft/dsh-plugins"
 
 # 供 CLI 直测的模块（bin/fenix_update.py 非包内模块，经 sys.path 导入）
@@ -117,7 +117,7 @@ class FakeRelease:
 @pytest.fixture()
 def sandbox(tmp_path):
     """编排沙箱：旧制品框架根 v0.1.7 + 隔离 update 状态目录 + 空 profiles。"""
-    root = tmp_path / "fenixd"
+    root = tmp_path / "fenix-harness"
     make_artifact_tree(root, "v0.1.7")
     update_dir = tmp_path / "update-state"
     update_dir.mkdir()
@@ -160,10 +160,10 @@ def fake_http_factory(framework_tar=None, framework_zip=None,
         if responses and url in responses:
             return responses[url]
         if "/releases/latest" in url:
-            repo = "fenixsoft/fenixd" if "fenixd/releases" in url else PLUGINS_REPO
+            repo = "fenixsoft/fenix-harness" if "fenix-harness/releases" in url else PLUGINS_REPO
             if repo == FW_REPO:
                 assets = [Path(n).name for n in (framework_tar, framework_zip) if n]
-                assets.append("fenixd-v0.1.8.sha256")  # package.sh 包级双行校验文件
+                assets.append("fenix-harness-v0.1.8.sha256")  # package.sh 包级双行校验文件
                 body = {"tag_name": "v0.1.8", "assets": [
                     {"name": n, "browser_download_url":
                      f"https://github.com/{repo}/releases/download/v0.1.8/{n}"}
@@ -215,9 +215,9 @@ class TestIntegrity:
 
     def test_tar_extract_single_content_root(self, tmp_path):
         root = make_artifact_tree(tmp_path / "content", "v0.1.8")
-        dest = make_tarball(root, "fenixd-v0.1.8", tmp_path / "pkg.tar.gz")
+        dest = make_tarball(root, "fenix-harness-v0.1.8", tmp_path / "pkg.tar.gz")
         content = extract_to_staging(dest, tmp_path / "staging")
-        assert content.name == "fenixd-v0.1.8"
+        assert content.name == "fenix-harness-v0.1.8"
         assert (content / "VERSION").read_text(encoding="utf-8").strip() == "v0.1.8"
 
 
@@ -323,7 +323,7 @@ class TestDownloadRetry:
         from core.self_update_apply import download_and_verify
 
         release = ReleaseInfo(
-            repo="fenixsoft/fenixd", tag_name="v0.1.8",
+            repo="fenixsoft/fenix-harness", tag_name="v0.1.8",
             assets={"a.tar.gz": "https://github.com/o/r/releases/download/v0.1.8/a.tar.gz"},
         )
 
@@ -545,10 +545,10 @@ class TestFullApply:
         """构造 v0.1.8 假 release 资产 + 全注入 http/download。"""
         new_root = sb["tmp"] / "new-build"
         make_artifact_tree(new_root, "v0.1.8")
-        tar = make_tarball(new_root, "fenixd-v0.1.8",
-                           sb["tmp"] / "dist" / "fenixd-v0.1.8.tar.gz")
-        zzip = make_zip(new_root, "fenixd-v0.1.8",
-                        sb["tmp"] / "dist" / "fenixd-v0.1.8.zip")
+        tar = make_tarball(new_root, "fenix-harness-v0.1.8",
+                           sb["tmp"] / "dist" / "fenix-harness-v0.1.8.tar.gz")
+        zzip = make_zip(new_root, "fenix-harness-v0.1.8",
+                        sb["tmp"] / "dist" / "fenix-harness-v0.1.8.zip")
         http = fake_http_factory(framework_tar=tar, framework_zip=zzip)
 
         def download_impl(url, dest):
@@ -576,7 +576,7 @@ class TestFullApply:
         assert (sandbox["root"] / "VERSION").read_text(
             encoding="utf-8").strip() == "v0.1.8"
         # 旧根保留为回滚副本（一代）
-        olds = list(sandbox["root"].parent.glob("fenixd.old-*"))
+        olds = list(sandbox["root"].parent.glob("fenix-harness.old-*"))
         assert len(olds) == 1
         assert (olds[0] / "VERSION").read_text(
             encoding="utf-8").strip() == "v0.1.7"
@@ -627,7 +627,7 @@ class TestFullApply:
         # 本地安装不受任何改动（spec 硬门）
         assert (sandbox["root"] / "VERSION").read_text(
             encoding="utf-8").strip() == "v0.1.7"
-        assert not list(sandbox["root"].parent.glob("fenixd.old-*"))
+        assert not list(sandbox["root"].parent.glob("fenix-harness.old-*"))
         st = read_status(sandbox["update_dir"] / "status.json")
         assert st["apply"]["failed_stage"] == "stop"
 
@@ -685,7 +685,7 @@ class TestFullApply:
 class TestRecovery:
     def test_root_missing_rolls_back_from_old(self, sandbox):
         # 模拟换装②完成③前进程死亡：根缺失 + .old 在位
-        old = sandbox["root"].parent / "fenixd.old-20260101-000000"
+        old = sandbox["root"].parent / "fenix-harness.old-20260101-000000"
         os.rename(sandbox["root"], old)
         note = recover_interrupted(make_ctx(sandbox))
         assert "恢复" in note
@@ -694,17 +694,17 @@ class TestRecovery:
             encoding="utf-8").strip() == "v0.1.7"
 
     def test_recovered_then_apply_succeeds(self, sandbox):
-        old = sandbox["root"].parent / "fenixd.old-20260101-000000"
+        old = sandbox["root"].parent / "fenix-harness.old-20260101-000000"
         os.rename(sandbox["root"], old)
         ctx = make_ctx(sandbox)
         recover_interrupted(ctx)
         # 恢复后继续走完整 apply
         new_root = sandbox["tmp"] / "new-build"
         make_artifact_tree(new_root, "v0.1.8")
-        tar = make_tarball(new_root, "fenixd-v0.1.8",
-                           sandbox["tmp"] / "dist" / "fenixd-v0.1.8.tar.gz")
-        zzip = make_zip(new_root, "fenixd-v0.1.8",
-                        sandbox["tmp"] / "dist" / "fenixd-v0.1.8.zip")
+        tar = make_tarball(new_root, "fenix-harness-v0.1.8",
+                           sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.tar.gz")
+        zzip = make_zip(new_root, "fenix-harness-v0.1.8",
+                        sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.zip")
         http = fake_http_factory(framework_tar=tar, framework_zip=zzip)
 
         def download_impl(url, dest):
@@ -718,9 +718,9 @@ class TestRecovery:
             encoding="utf-8").strip() == "v0.1.8"
 
     def test_incomplete_staging_cleaned(self, sandbox):
-        stale = sandbox["root"].parent / "fenixd-update-staging-20260101-000000"
-        (stale / "fenixd-v0.1.6").mkdir(parents=True)
-        (stale / "fenixd-v0.1.6" / "README.md").write_text("half", encoding="utf-8")
+        stale = sandbox["root"].parent / "fenix-harness-update-staging-20260101-000000"
+        (stale / "fenix-harness-v0.1.6").mkdir(parents=True)
+        (stale / "fenix-harness-v0.1.6" / "README.md").write_text("half", encoding="utf-8")
         note = recover_interrupted(make_ctx(sandbox))
         assert "不完整" in note
         assert not stale.exists()
@@ -729,13 +729,13 @@ class TestRecovery:
         # 完整 staging → 编排接管（不再下载——download_impl 被调用即失败）
         new_root = sandbox["tmp"] / "new-build"
         make_artifact_tree(new_root, "v0.1.8")
-        stale = sandbox["root"].parent / "fenixd-update-staging-20260101-000000"
+        stale = sandbox["root"].parent / "fenix-harness-update-staging-20260101-000000"
         stale.mkdir(parents=True)
-        os.rename(new_root, stale / "fenixd-v0.1.8")
-        tar = make_tarball(stale / "fenixd-v0.1.8", "fenixd-v0.1.8",
-                           sandbox["tmp"] / "dist" / "fenixd-v0.1.8.tar.gz")
-        zzip = make_zip(stale / "fenixd-v0.1.8", "fenixd-v0.1.8",
-                        sandbox["tmp"] / "dist" / "fenixd-v0.1.8.zip")
+        os.rename(new_root, stale / "fenix-harness-v0.1.8")
+        tar = make_tarball(stale / "fenix-harness-v0.1.8", "fenix-harness-v0.1.8",
+                           sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.tar.gz")
+        zzip = make_zip(stale / "fenix-harness-v0.1.8", "fenix-harness-v0.1.8",
+                        sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.zip")
         ctx = make_ctx(sandbox, http_get=fake_http_factory(
             framework_tar=tar, framework_zip=zzip))
         # download_impl 缺省：被调用即抛断言（接管路径 MUST 零下载）
@@ -750,15 +750,15 @@ class TestRecovery:
     def test_generation_cleanup_keeps_one(self, sandbox):
         # 两代 .old 残留 + 本轮成功 → 仅保留本次一代
         for ts in ("20250101-000000", "20250202-000000"):
-            old = sandbox["root"].parent / f"fenixd.old-{ts}"
+            old = sandbox["root"].parent / f"fenix-harness.old-{ts}"
             old.mkdir()
             (old / "VERSION").write_text("v0.1.6", encoding="utf-8")
         new_root = sandbox["tmp"] / "new-build"
         make_artifact_tree(new_root, "v0.1.8")
-        tar = make_tarball(new_root, "fenixd-v0.1.8",
-                           sandbox["tmp"] / "dist" / "fenixd-v0.1.8.tar.gz")
-        zzip = make_zip(new_root, "fenixd-v0.1.8",
-                        sandbox["tmp"] / "dist" / "fenixd-v0.1.8.zip")
+        tar = make_tarball(new_root, "fenix-harness-v0.1.8",
+                           sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.tar.gz")
+        zzip = make_zip(new_root, "fenix-harness-v0.1.8",
+                        sandbox["tmp"] / "dist" / "fenix-harness-v0.1.8.zip")
         http = fake_http_factory(framework_tar=tar, framework_zip=zzip)
 
         def download_impl(url, dest):
@@ -768,7 +768,7 @@ class TestRecovery:
         result = run_apply_orchestration(
             make_ctx(sandbox, http_get=http, download_impl=download_impl))
         assert result["status"] == "success"
-        olds = list(sandbox["root"].parent.glob("fenixd.old-*"))
+        olds = list(sandbox["root"].parent.glob("fenix-harness.old-*"))
         assert len(olds) == 1  # 仅本轮一代
 
 
@@ -1645,7 +1645,7 @@ class TestDownloadProgress:
             _HeaderResp(payload, headers={"Content-Length": str(len(payload))}),
         ])
         from core.self_update_apply import download_and_verify
-        rel = FakeRelease(repo="fenixsoft/fenixd", tag_name="v9.9.9",
+        rel = FakeRelease(repo="fenixsoft/fenix-harness", tag_name="v9.9.9",
                           assets={"asset.tar.gz": "https://github.com/x/y/releases/download/v9.9.9/asset.tar.gz",
                                   "asset.sha256": "https://github.com/x/y/releases/download/v9.9.9/asset.sha256"})
         bad_sha = "0" * 64
@@ -1670,7 +1670,7 @@ class TestDownloadProgress:
             _HeaderResp(payload, headers={"Content-Length": str(len(payload))}),
         ])
         from core.self_update_apply import download_and_verify
-        rel = FakeRelease(repo="fenixsoft/fenixd", tag_name="v9.9.9",
+        rel = FakeRelease(repo="fenixsoft/fenix-harness", tag_name="v9.9.9",
                           assets={"asset.tar.gz": "https://github.com/x/y/releases/download/v9.9.9/asset.tar.gz",
                                   "asset.sha256": "https://github.com/x/y/releases/download/v9.9.9/asset.sha256"})
 
@@ -1702,7 +1702,7 @@ class TestChannelFallback:
     @staticmethod
     def _rel():
         return FakeRelease(
-            repo="fenixsoft/fenixd", tag_name="v9.9.9",
+            repo="fenixsoft/fenix-harness", tag_name="v9.9.9",
             assets={"a.bin": "https://github.com/o/r/releases/download/v9.9.9/a.bin",
                     "a.bin.sha256": "https://github.com/o/r/releases/download/v9.9.9/a.bin.sha256"})
 
@@ -2339,15 +2339,15 @@ class TestApplyProxyPassthrough:
     """
 
     _RELEASE_ASSETS = {
-        "fenixd-v0.1.8.tar.gz":
-            "https://github.com/o/r/releases/download/v0.1.8/fenixd-v0.1.8.tar.gz",
-        "fenixd-v0.1.8.sha256":
-            "https://github.com/o/r/releases/download/v0.1.8/fenixd-v0.1.8.sha256",
+        "fenix-harness-v0.1.8.tar.gz":
+            "https://github.com/o/r/releases/download/v0.1.8/fenix-harness-v0.1.8.tar.gz",
+        "fenix-harness-v0.1.8.sha256":
+            "https://github.com/o/r/releases/download/v0.1.8/fenix-harness-v0.1.8.sha256",
     }
 
     def _release(self):
         from core.self_update import ReleaseInfo
-        return ReleaseInfo(repo="fenixsoft/fenixd", tag_name="v0.1.8",
+        return ReleaseInfo(repo="fenixsoft/fenix-harness", tag_name="v0.1.8",
                            assets=dict(self._RELEASE_ASSETS))
 
     def test_download_and_verify_via_fake_proxy(self, tmp_path, monkeypatch,
@@ -2356,7 +2356,7 @@ class TestApplyProxyPassthrough:
         from core.self_update_apply import download_and_verify
 
         with pytest.raises(ApplyError) as ei:
-            download_and_verify(self._release(), "fenixd-v0.1.8.tar.gz",
+            download_and_verify(self._release(), "fenix-harness-v0.1.8.tar.gz",
                                 tmp_path / "dl", proxy=fake_proxy.url)
         assert ei.value.stage == "download"
         assert "update.proxy" in str(ei.value)
@@ -2367,7 +2367,7 @@ class TestApplyProxyPassthrough:
         from core.self_update_apply import _fetch_expected_sha256
 
         with pytest.raises(ApplyError) as ei:
-            _fetch_expected_sha256(self._release(), "fenixd-v0.1.8.tar.gz",
+            _fetch_expected_sha256(self._release(), "fenix-harness-v0.1.8.tar.gz",
                                    proxy=fake_proxy.url)
         assert ei.value.stage == "verify"
         assert any("CONNECT github.com:443" in line
@@ -2393,7 +2393,7 @@ class TestApplyProxyPassthrough:
         from core.self_update_apply import download_and_verify
 
         with pytest.raises(ApplyError) as ei:
-            download_and_verify(self._release(), "fenixd-v0.1.8.tar.gz",
+            download_and_verify(self._release(), "fenix-harness-v0.1.8.tar.gz",
                                 tmp_path / "dl", proxy="")
         assert ei.value.stage == "download"
         assert seen and all(p == "" for p in seen)

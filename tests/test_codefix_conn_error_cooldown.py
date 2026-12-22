@@ -469,10 +469,10 @@ def _make_monitor(tmp_path, store):
 
 
 def _write_error_log(tmp_path, entries):
-    """写入 fenixd.log 形态的单行 JSON ERROR 序列（[(msg, ts_epoch)]）。"""
+    """写入 fenix-harness.log 形态的单行 JSON ERROR 序列（[(msg, ts_epoch)]）。"""
     from datetime import datetime, timezone
 
-    log = Path(tmp_path) / ".fenix" / "logs" / "fenixd.log"
+    log = Path(tmp_path) / ".fenix" / "logs" / "fenix-harness.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for msg, ts in entries:
@@ -499,7 +499,7 @@ class TestCrossdayFingerprintEscalation(unittest.TestCase):
             "signal_type": "daemon_errors",
             "spec": None,
             "description": (
-                f"fenixd 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次"
+                f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次"
             ),
             "escalated": True,
         })

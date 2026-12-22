@@ -12,7 +12,7 @@
 - result 正文的失败声明归 marker 声明窗口管辖：`_business_fail_marker` 只在 result 文本前缀（前 100 字符）内做子串匹配——失败声明固定位于收工摘要开头；正文中段对失败主题词的功能性复述（如成功摘要里「预算耗尽发一次性 warning」）不属于声明。
 - 全文件信号扫描（`_scan_run_signals`）仅对非 succeeded 终态启用，且仅用于失败归因摘要（detail），不改写 `_classify_run` 给出的 category：error 终态用它补充失败归因，无 result 终态用它兜底探测结构性失败信号（如预算耗尽/spec 缺失）；`running`（在飞/异常残留）与 `dropped`（空文件/无事件）终态保持原分类，不因全文主题词命中被改写为 failed（在飞 run 的转录正文必然包含被修改/阅读的源码字面量）。
 - 双源交叉守卫（聚合侧）：统计与失败样本通道（`collect_runs_stats` / `collect_failed_run_samples`）仅对信号路径命中（detail 前缀 `signal=`）的 failed 分类比对 daemon 侧 run_metrics 的 terminal 字段。terminal=success 而分类为 failed 即幻影失败：不计入失败统计与失败样本（统计侧改计 succeeded），并产出一条 `signal_type=self_review_phantom_failure`、severity=warning 的告警，不自动 mark_handled（AdminStore 未注入时降级 logger.warning，不落盘告警）。
-- 守卫读源：daemon 收尾写 `.fenix/logs/fenixd.log` 的 run_metrics 日志行（context 含 terminal），正常 result 收尾一律记 terminal=success、与 result 文本内容无关；读侧经公共 metric 索引访问器查询，含轮转日志（`.fenixd.log.1`）回退与 `-a1`/`-r1` attempt 后缀对齐。
+- 守卫读源：daemon 收尾写 `.fenix/logs/fenix-harness.log` 的 run_metrics 日志行（context 含 terminal），正常 result 收尾一律记 terminal=success、与 result 文本内容无关；读侧经公共 metric 索引访问器查询，含轮转日志（`.fenix-harness.log.1`）回退与 `-a1`/`-r1` attempt 后缀对齐。
 - marker= 命中不纳入守卫：daemon 对正常 result 收尾本就记 terminal=success，marker 命中（假成功抓取——进程正常收尾但业务声明失败）是既定真实失败检出，照常计入失败统计与失败样本，不产生幻影告警；error 终态失败同样照常计入，不查终态。
 - 索引缺失不改判：metric 索引中查不到该 run 的终态记录（如日志已轮转出窗）时维持现状计入失败，宁可不拦不可误伤真实失败样本，不因缺数据改判。
 - 真失败不丢：result 文本命中业务失败标记、或终态为 error 的 run 维持 failed 分类，失败样本与统计不变。

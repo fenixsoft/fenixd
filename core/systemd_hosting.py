@@ -6,7 +6,7 @@ systemd_hosting.py — systemd 承载层（add-systemd-hosting）。
 宿主机级事件，supervisor 看门狗自身也是链内进程（「看门狗没有看门狗」）。
 systemd 是唯一能在该形态下拉回的进程外监督者。本模块承担承载层的全部机械面：
 
-- unit 模板生成：每项目一条静态 unit ``fenixd-<项目名>.service``（ExecStart=
+- unit 模板生成：每项目一条静态 unit ``fenix-harness-<项目名>.service``（ExecStart=
   supervisor --project-root，daemon 保持为 supervisor 子进程，systemd 监督对象
   是 supervisor 不是 daemon）+ 框架主树一条 ``fenix-dashboard.service``。
 - 重启策略：两类 unit 均 ``Restart=on-failure`` + ``StartLimit`` 兜底；项目 unit
@@ -45,7 +45,7 @@ _ENV_KEY_RE = pal.ENV_KEY_RE
 # migrate 脚本、serve 接管豁免指引共用同一常量，防字面量漂移）
 DASHBOARD_UNIT = "fenix-dashboard.service"
 
-# systemd unit 安装目录（静态 unit；本模块假定以 root 运行——fenixd 宿主
+# systemd unit 安装目录（静态 unit；本模块假定以 root 运行——Fenix Harness 宿主
 # 即单用户 root 宿主机，与既有 tmux 承载同前提）
 SYSTEMD_UNIT_DIR = Path("/etc/systemd/system")
 
@@ -127,14 +127,14 @@ def _sanitize_unit_component(name: str) -> str:
     unit 文件名里的点号会被 systemd 解析为后缀分隔符（``my.project.service``
     的「后缀」被读成 ``project.service``），与 tmux 会话名同患点号病——一律
     折叠为连字符；非法字符折叠后剩余空串回退 ``project``，掐头去尾的连字符
-    去掉（``-proj-`` 会出现 ``fenixd--hash`` 双连字符名）。
+    去掉（``-proj-`` 会出现 ``fenix-harness--hash`` 双连字符名）。
     """
     folded = re.sub(r"[^A-Za-z0-9-]+", "-", name).strip("-")
     return folded or "project"
 
 
 def unit_name_for(root) -> str:
-    """项目根 → 唯一静态 unit 名 ``fenixd-<安全项目名>-<路径哈希6>.service``。
+    """项目根 → 唯一静态 unit 名 ``fenix-harness-<安全项目名>-<路径哈希6>.service``。
 
     安全化段取目录名（点号等非法字符折叠），追加以完整路径派生的 6 位哈希：
     不同扫描目录下的同名项目（unit 的 WorkingDirectory 各自指向自己的项目根）
@@ -144,7 +144,7 @@ def unit_name_for(root) -> str:
     proot = Path(root)
     digest = hashlib.md5(str(proot).encode()).hexdigest()[:6]
     base = _sanitize_unit_component(proot.name)
-    return f"fenixd-{base}-{digest}.service"
+    return f"fenix-harness-{base}-{digest}.service"
 
 
 def project_env_file(root) -> Path:
@@ -357,7 +357,7 @@ def render_env_file(env: dict, path_note=None, home_note=None) -> str:
     """
     filtered = filter_session_identity(env)
     lines = [
-        "# fenixd systemd EnvironmentFile 候选稿（add-systemd-hosting）",
+        "# Fenix Harness systemd EnvironmentFile 候选稿（add-systemd-hosting）",
         "# 由在跑进程 /proc/<pid>/environ 机械捕获 + 会话身份 denylist 过滤生成，",
         "# 人工审核后提升为正式 EnvironmentFile（unit 引用路径见 unit 文件）。",
     ]
@@ -589,7 +589,7 @@ def _validate_unit_path(path_value, label: str) -> None:
 
 
 def render_project_unit(root, python_executable: str | None = None) -> str:
-    """渲染 ``fenixd-<项目名>.service`` unit 文本。
+    """渲染 ``fenix-harness-<项目名>.service`` unit 文本。
 
     - ExecStart = supervisor --project-root：daemon 保持为 supervisor 子进程，
       systemd 监督对象是 supervisor（与「唯一托管启动路径」语义一致，daemon
@@ -654,7 +654,7 @@ def render_project_unit(root, python_executable: str | None = None) -> str:
         )
     return f"""\
 [Unit]
-Description=Fenixd daemon hosting (supervisor) for {proot}
+Description=Fenix Harness daemon hosting (supervisor) for {proot}
 After=network-online.target
 Wants=network-online.target
 
@@ -1011,13 +1011,13 @@ def windows_service_start(service: str = DASHBOARD_WINDOWS_SERVICE) -> None:
         )
 
 
-def windows_list_services(prefix: str = "fenixd") -> "dict[str, str]":
+def windows_list_services(prefix: str = "fenix-harness") -> "dict[str, str]":
     """枚举 Windows 服务名→状态（大写 RUNNING/STOPPED/…），按前缀过滤。
 
     用途（2026-11-30 客户端停摆事件）：项目 daemon 由 NSSM 注册为
-    ``fenixd-<项目>-<hash>`` 服务，但项目可能未注册进 dashboard registry
+    ``fenix-harness-<项目>-<hash>`` 服务，但项目可能未注册进 dashboard registry
     （编排的 daemon 枚举盲区）——其僵尸服务树锁住旧框架根目录，换装
-    rename WinError 32 必败。停/起面经本枚举收编全部 fenixd-* 服务。
+    rename WinError 32 必败。停/起面经本枚举收编全部 fenix-harness-* 服务。
     ``sc query state= all`` 一次拉全量（含已停服务，起面需要）；非
     Windows / sc 缺失 / 枚举失败 → 空 dict（降级为既有行为）。
     """

@@ -9,7 +9,7 @@
 在 Claude Code 或 dsh web 的对话框里发送下面这句话，agent 会按部署手册逐步完成下载、安装、项目骨架生成与 daemon 启动，并在每个阶段做验证。
 
 ```text
-按照 https://dev.icyfenix.cn/install.md 指引安装 Fenixd Harness
+按照 https://dev.icyfenix.cn/install.md 指引安装 Fenix Harness Harness
 ```
 
 部署手册面向代部署的 agent 编写，覆盖 Linux 与 Windows 上 Claude Code 与 dsh 各自的通道、支持矩阵与验证门。机器上同时有 Claude Code 与 dsh 或两者都不明确时，agent 会向你确认一次日常用哪个 harness。安装完成后直接跳到[验证门](#验证门)。
@@ -23,24 +23,24 @@
 Linux 在终端依次执行下面的命令。第一行取最新版本号，第二行走镜像下载；镜像不可达时改用第三行直连。
 
 ```bash
-V=$(curl -s https://api.github.com/repos/fenixsoft/fenixd/releases/latest \
+V=$(curl -s https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest \
   | grep -m1 '"tag_name"' | cut -d'"' -f4)
 
-curl -fL -o "fenixd-${V}.tar.gz" \
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+curl -fL -o "fenix-harness-${V}.tar.gz" \
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz"
 
 # 镜像不可达时直连：
-curl -fL -o "fenixd-${V}.tar.gz" \
-  "https://github.com/fenixsoft/fenixd/releases/download/${V}/fenixd-${V}.tar.gz"
+curl -fL -o "fenix-harness-${V}.tar.gz" \
+  "https://github.com/fenixsoft/fenix-harness/releases/download/${V}/fenix-harness-${V}.tar.gz"
 ```
 
 Windows 在同一 PowerShell 会话里依次执行下面的命令。镜像不可达时，把地址里的 `https://ghfast.top/` 去掉再重试。
 
 ```powershell
-$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenixd/releases/latest").tag_name
+$V = (Invoke-RestMethod "https://api.github.com/repos/fenixsoft/fenix-harness/releases/latest").tag_name
 
-curl.exe -L --fail -o "fenixd-$V.zip" `
-  "https://ghfast.top/https://github.com/fenixsoft/fenixd/releases/download/$V/fenixd-$V.zip"
+curl.exe -L --fail -o "fenix-harness-$V.zip" `
+  "https://ghfast.top/https://github.com/fenixsoft/fenix-harness/releases/download/$V/fenix-harness-$V.zip"
 ```
 
 ### 2. 解压并运行安装器
@@ -48,17 +48,17 @@ curl.exe -L --fail -o "fenixd-$V.zip" `
 Linux 在终端执行：
 
 ```bash
-mkdir -p ~/fenixd
-tar -xzf "fenixd-${V}.tar.gz" -C ~/fenixd
-cd ~/fenixd/fenixd-*
+mkdir -p ~/fenix-harness
+tar -xzf "fenix-harness-${V}.tar.gz" -C ~/fenix-harness
+cd ~/fenix-harness/fenix-harness-*
 bash install.sh
 ```
 
 Windows 在 PowerShell 里执行：
 
 ```powershell
-Expand-Archive "fenixd-$V.zip" -DestinationPath "$env:USERPROFILE\fenixd"
-Set-Location (Get-ChildItem "$env:USERPROFILE\fenixd" -Directory -Filter 'fenixd-*').FullName
+Expand-Archive "fenix-harness-$V.zip" -DestinationPath "$env:USERPROFILE\fenix-harness"
+Set-Location (Get-ChildItem "$env:USERPROFILE\fenix-harness" -Directory -Filter 'fenix-harness-*').FullName
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 

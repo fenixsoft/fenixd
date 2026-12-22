@@ -12,7 +12,7 @@
   降级为无窗并 WARNING 一次；
 - spec R5 四路触发经 checkpoint() 单点全覆盖（源码契约固定）；
 - spec R7 / 1.3 窗内手动触发 checkpoint(override_enabled=True) 同被拦
-  （守卫在公共路径），fenixd CODE_FIX_RESULT_MESSAGES 登记中文文案；
+  （守卫在公共路径），Fenix Harness CODE_FIX_RESULT_MESSAGES 登记中文文案；
 - evo-add-night-window-inflight-guard 1.1/3.1 预计跨窗顺延（窗前派出、
   近批均时长使预计结束落窗→顺延到窗末；不跨窗/压线照常投递；无有效样本
   回退仅判派发时刻；预测态→真实窗内态迁移不重复武装；窗末释放同路径）；
@@ -540,7 +540,7 @@ class TestSingleEntryInvariant(unittest.TestCase):
         self.assertNotIn("night_quiet_window", mr)
 
     def test_manual_trigger_message_registered(self):
-        """fenixd CODE_FIX_RESULT_MESSAGES 登记 night_quiet_window 中文文案
+        """Fenix Harness CODE_FIX_RESULT_MESSAGES 登记 night_quiet_window 中文文案
         （task 1.3）：窗内手动触发回链不再是裸 reason 串。"""
         import fenixd
 

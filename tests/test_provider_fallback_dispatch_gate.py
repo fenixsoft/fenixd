@@ -7,7 +7,7 @@
 
 密闭性纪律（同 test_arbiter_lane_resilience）：闸级测试探针结论一律
 预种/patch（patch lane_preflight.probe_lane_health），MUST NOT 依赖宿主
-CLI/凭据环境；探针级测试 os.environ 经 monkeypatch 控制；fenixd 接线
+CLI/凭据环境；探针级测试 os.environ 经 monkeypatch 控制；Fenix Harness 接线
 用例真实 AdminStore 落盘不出 tmp。
 """
 import tempfile

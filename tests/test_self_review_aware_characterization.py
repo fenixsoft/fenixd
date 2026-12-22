@@ -127,7 +127,7 @@ class TestWindowEquivalenceCharacterization:
                 ensure_ascii=False,
             )
 
-        (logs_dir / "fenixd.log").write_text(
+        (logs_dir / "fenix-harness.log").write_text(
             "\n".join(
                 [
                     entry(datetime(2026, 9, 13, 10, 0, 0), "error in window"),

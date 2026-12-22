@@ -629,7 +629,7 @@ class TestArchitectureRefreshAPI:
     def test_external_sink_violation_failed(self, tmp_path, monkeypatch):
         """以 external 为 from 的边 → 判定链补校验判 failed（floorplan
         viewer 把 external 钉 ELK LAST 层，external 出边整图渲染崩溃，
-        2026-11-25 fenixd 图实测；build.mjs 不校验边方向属上游盲区）。"""
+        2026-11-25 Fenix Harness 图实测；build.mjs 不校验边方向属上游盲区）。"""
         proot = make_project(tmp_path)
 
         def _violate(cmd, cwd):

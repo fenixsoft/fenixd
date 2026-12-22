@@ -1,6 +1,6 @@
 ---
 name: fenix-dashboard
-description: Use when the user wants to view the Fenix Web Dashboard, monitor multiple Fenixd projects in a browser, or launch/register the cross-project dashboard service. Invoked via /fenix-dashboard.
+description: Use when the user wants to view the Fenix Web Dashboard, monitor multiple Fenix Harness projects in a browser, or launch/register the cross-project dashboard service. Invoked via /fenix-dashboard.
 ---
 
 # Fenix: Web Dashboard
@@ -20,7 +20,7 @@ description: Use when the user wants to view the Fenix Web Dashboard, monitor mu
 # 框架根目录：.fenix -> <框架根>（bin/core 等为软链接）
 FENIX_DIR="$(cd .fenix 2>/dev/null && pwd -P || echo '')"
 if [ -z "$FENIX_DIR" ] || [ ! -f "$FENIX_DIR/bin/fenix_dashboard.py" ]; then
-    echo "❌ 当前目录不是有效的 Fenixd 项目（缺少 .fenix 软链接），请在 Fenixd 项目根目录执行 /fenix-dashboard"
+    echo "❌ 当前目录不是有效的 Fenix Harness 项目（缺少 .fenix 软链接），请在 Fenix Harness 项目根目录执行 /fenix-dashboard"
     exit 1
 fi
 DASH="$FENIX_DIR/bin/fenix_dashboard.py"
@@ -28,7 +28,7 @@ DASH="$FENIX_DIR/bin/fenix_dashboard.py"
 # 配置端口（默认 8787）
 PORT=$(python3 - "$HOME" << 'PYEOF' 2>/dev/null || echo 8787
 import os, sys, yaml
-p = os.path.expanduser('~/.config/fenixd/dashboard.yaml')
+p = os.path.expanduser('~/.config/fenix-harness/dashboard.yaml')
 try:
     d = yaml.safe_load(open(p, encoding='utf-8')) or {}
     print(d.get('port', 8787))

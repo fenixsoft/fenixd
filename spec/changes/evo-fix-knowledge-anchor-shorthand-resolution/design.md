@@ -1,6 +1,6 @@
 # 设计：锚点简写引用解析回退
 
-## 改动点（单仓：fenixd）
+## 改动点（单仓：Fenix Harness）
 
 1. core/knowledge.py check_anchor_references 判定链（当前 :937-:950 区域；行号以函数与分支表达式为准，随实现漂移）：在 `elif not (proot / path).is_file():` 悬空分支前插入有界回退——sorted 遍历 proot.iterdir() 的一级子目录，收集 `d.is_dir() and (d / path).is_file()` 且 `d` 不属于 `_ANCHOR_SKIP_PREFIXES` 覆盖目录（如 node_modules）的命中子目录列表；恰好 1 个命中即放行（continue），0 个或 2 个及以上命中走原悬空报。行号形态分支与目录级尾斜杠放行分支位于回退之前，判定不变。
 2. tests/test_knowledge_anchor_check.py：扩展既有目录放行用例组——补「唯一插件目录命中不报」「两个一级子目录同名命中仍报」「仓库根与全部插件目录均不存在仍报」「仓库根可直达 token 不受回退影响」「node_modules 等豁免目录命中不计入」用例；既有目录级放行三例（实存尾斜杠目录不报、缺失目录仍报、文件级与行号不回归）不回归。

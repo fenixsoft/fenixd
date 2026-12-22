@@ -28,7 +28,7 @@ from core.dashboard.data.runs import (
 
 
 class _FakeLogger:
-    """记录 retention 日志行的假 logger（对齐 fenixd Logger 的 info/warning 签名）。"""
+    """记录 retention 日志行的假 logger（对齐 Fenix Harness Logger 的 info/warning 签名）。"""
 
     def __init__(self):
         self.lines = []

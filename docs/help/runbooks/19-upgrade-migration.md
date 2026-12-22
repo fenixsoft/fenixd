@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-21 ｜ 适用版本：≥ v0.2.31
 
-本篇给出 fenixd 版本升级、配置与数据迁移、破坏性变更应对与回退各自的操作序列。初装流程见仓库 `docs/install.md`（部署手册）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
+本篇给出 Fenix Harness 版本升级、配置与数据迁移、破坏性变更应对与回退各自的操作序列。初装流程见仓库 `docs/install.md`（部署手册）；更新失败的现象级排查见[自动更新排障](13-self-update.md)（本篇聚焦动作序列，那篇聚焦失败原因）。
 
 ## 升级路径速查
 
@@ -30,7 +30,7 @@ Dashboard 配置页「自动更新」页签展示当前/远端版本与最近检
 1. 下载 Release 制品 + sha256 强校验 → 解压到框架同级 staging → 按制品完整性清单断言。
 2. 存在在飞 run 时拒绝执行（等 run 完成再试）。
 3. 停全部服务化进程（各项目 daemon unit + dashboard unit）。
-4. 旧框架目录保留为同级 `fenixd.old-<时间戳>` 回滚副本。
+4. 旧框架目录保留为同级 `fenix-harness.old-<时间戳>` 回滚副本。
 5. staging 原位就位（**框架根路径不变**，既有项目 `.fenix/` 骨架与 skills 软链全部继续有效）。
 6. 按逆序拉起全部服务。
 
@@ -65,7 +65,7 @@ cd <框架根> && git pull && python3 install.sh   # 依赖变化时重跑安装
 | 用户级配置 | `~/.fenix/config.yaml` | **零改写**（含 Provider apikey、update 段） |
 | 更新状态与审计 | `~/.fenix/update/` | 跨版本累积（`~/.fenix/` 不随框架目录换装迁移） |
 | dsh 插件 | 旧插件目录同级新版 + profile link 重注册 + 新发布插件自动注册 | 非 fenix 插件零触碰 |
-| 回滚副本 | `<框架根同级>/fenixd.old-<时间戳>` | 仅保留一代 |
+| 回滚副本 | `<框架根同级>/fenix-harness.old-<时间戳>` | 仅保留一代 |
 
 **跨版本语义变化不自动迁移配置**：`.fenix/config.yaml` 中已废弃或更名的键按各版本配置加载行为处理（未知键忽略或校验报错，以版本内行为为准）；升级后第一次启动时看 daemon 日志的配置告警行，按[配置参考](../reference/09-config.md)校正。破坏性变更的具体条目随版本发布说明走，本篇不维护逐版本清单。
 
@@ -95,16 +95,16 @@ dsh plugin --profile <P> allow-version <pkg>@<version> --dsh-version <已装dsh�
 
 ### 手动回退（换装成功后异常）
 
-每次成功换装保留一代回滚副本（`fenixd.old-<时间戳>`）。更新后出现异常需要立即回退时：
+每次成功换装保留一代回滚副本（`fenix-harness.old-<时间戳>`）。更新后出现异常需要立即回退时：
 
 ```bash
-# 1. 停服务（systemd 系统级承载实例；unit 名按 systemctl list-unit-files 'fenixd-*' 实查）
-systemctl stop 'fenixd-*.service' fenix-dashboard.service
+# 1. 停服务（systemd 系统级承载实例；unit 名按 systemctl list-unit-files 'fenix-harness-*' 实查）
+systemctl stop 'fenix-harness-*.service' fenix-dashboard.service
 # 2. 换回旧版目录（当前框架根挪到一边，回滚副本改回原名，路径必须不变）
 mv <框架根> <框架根>.update-failed-手工
-mv <框架根同级的 fenixd.old-<时间戳>> <框架根>
+mv <框架根同级的 fenix-harness.old-<时间戳>> <框架根>
 # 3. 拉回服务
-systemctl start 'fenixd-*.service' fenix-dashboard.service
+systemctl start 'fenix-harness-*.service' fenix-dashboard.service
 ```
 
 回退后若需要再次升级，先解决导致回退的问题（见[自动更新排障](13-self-update.md)）再重试。

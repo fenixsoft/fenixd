@@ -2,7 +2,7 @@
 
 ## 现象
 
-用户在 DSH web GUI（:3080）的 dashboard 嵌入面板里打开 SPEC 详情（fenixd / add-integration-verify）「测试截图」页签，两张截图裂图只显文件名；直连 127.0.0.1:8787 同页签一切正常。裂的是 `<img>`，列表/接口数据全部正常。
+用户在 DSH web GUI（:3080）的 dashboard 嵌入面板里打开 SPEC 详情（Fenix Harness / add-integration-verify）「测试截图」页签，两张截图裂图只显文件名；直连 127.0.0.1:8787 同页签一切正常。裂的是 `<img>`，列表/接口数据全部正常。
 
 ## 根因
 

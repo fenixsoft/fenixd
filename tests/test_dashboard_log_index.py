@@ -1,5 +1,5 @@
 """
-Tests for dashboard-log-offset-index: fenixd 日志块偏移索引，查询只读尾部窗口。
+Tests for dashboard-log-offset-index: Fenix Harness 日志块偏移索引，查询只读尾部窗口。
 """
 import json
 import sys
@@ -23,7 +23,7 @@ def _make_project_with_log(tmp_path, size_mb: int = 2) -> Path:
     """构造含 size_mb MB 结构化日志的项目（近期时间戳，每行一条 JSON 事件）。"""
     proot = tmp_path / "proj-a"
     (proot / ".fenix" / "logs").mkdir(parents=True, exist_ok=True)
-    log = proot / ".fenix" / "logs" / "fenixd.log"
+    log = proot / ".fenix" / "logs" / "fenix-harness.log"
     target = size_mb * 1024 * 1024
     written = 0
     idx = 0
@@ -71,7 +71,7 @@ class _CountingReader:
 
 def _count_log_reads(proot: Path, fn):
     """运行 fn 期间统计日志文件被 read 的总字节数。"""
-    log_path = proot / ".fenix" / "logs" / "fenixd.log"
+    log_path = proot / ".fenix" / "logs" / "fenix-harness.log"
     counter = [0]
     orig_open = Path.open
 
@@ -106,7 +106,7 @@ class TestLogOffsetIndex:
     def test_index_hot_update_after_append(self, tmp_path):
         """追加新行后再次查询：索引热更新（重建 0 次），新行可被查到。"""
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         dash_data.get_recent_events(proot, minutes=10)  # 建立索引
         dash_data._LOG_INDEX_REBUILDS["count"] = 0
 
@@ -153,7 +153,7 @@ class TestLogOffsetIndex:
     def test_out_of_window_truncation_no_error(self, tmp_path):
         """超窗截断：查询窗口起点早于索引范围 → 返回可得的记录，不抛错。"""
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         events = dash_data.get_recent_events(proot, minutes=100000)
         assert isinstance(events, list)
         recent = dash_data.get_recent_events(proot, minutes=10)
@@ -162,7 +162,7 @@ class TestLogOffsetIndex:
     def test_spec_timeline_reads_log(self, tmp_path):
         """get_spec_timeline 能提取 Transition 状态节点（读取语义不变）。"""
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         with log.open("a", encoding="utf-8") as f:
             f.write(json.dumps({
                 "timestamp": _now_iso(0),
@@ -189,7 +189,7 @@ class TestLogOffsetIndex:
         旧实现静默截断（dashboard 时间轴只剩收尾几条）。
         """
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         early_ts = "2026-09-07T08:09:28.000000Z"
         with log.open("a", encoding="utf-8") as f:
             # 早期 Transition 在前，随后 >1MB 填充把其推出尾窗
@@ -216,7 +216,7 @@ class TestLogOffsetIndex:
     def test_spec_timeline_created_anchor_excludes_early_events(self, tmp_path):
         """created 锚定生效：锚点早于的事件不进入时间轴，锚点后事件保留。"""
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         with log.open("a", encoding="utf-8") as f:
             self._write_line(f, "2026-09-07T08:09:28.000000Z",
                              "Transition: myspec ready → implementing")
@@ -232,7 +232,7 @@ class TestLogOffsetIndex:
 
 # ── improve-spec-topology-pipeline-view 1.6：首行巨型行日志读侧防御 ──────────
 
-_GIANT_BYTES = 6600 * 1024  # 实测样本：fenixd.log 首行 admin_monitor 巨型行 6.6MB
+_GIANT_BYTES = 6600 * 1024  # 实测样本：fenix-harness.log 首行 admin_monitor 巨型行 6.6MB
 
 
 def _iso(epoch: int) -> str:
@@ -245,7 +245,7 @@ def _make_giant_first_line_log(tmp_path) -> tuple:
     """首行 6.6MB 巨型行 + 其后 3 条常规事件（含可解析 Transition 行）。"""
     proot = tmp_path / "proj-giant"
     (proot / ".fenix" / "logs").mkdir(parents=True)
-    log = proot / ".fenix" / "logs" / "fenixd.log"
+    log = proot / ".fenix" / "logs" / "fenix-harness.log"
     giant_ts = _iso(1792938331)
     with log.open("wb") as f:
         f.write(json.dumps({
@@ -354,7 +354,7 @@ class TestGiantFirstLineDefense:
     def test_regular_log_window_identical_to_raw_read(self, tmp_path):
         """常规日志（无超长行）：窗口起点/终点/截断标记与整读实现一致。"""
         proot = _make_project_with_log(tmp_path, size_mb=0)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         with log.open("a", encoding="utf-8") as f:
             for i in range(1, 8):
                 f.write(json.dumps({
@@ -378,7 +378,7 @@ class TestGiantFirstLineDefense:
         """巨型行直达 EOF（无后续行）：窗口退化为空，不抛错不误读行中偏移。"""
         proot = tmp_path / "proj-only-giant"
         (proot / ".fenix" / "logs").mkdir(parents=True)
-        log = proot / ".fenix" / "logs" / "fenixd.log"
+        log = proot / ".fenix" / "logs" / "fenix-harness.log"
         with log.open("wb") as f:
             f.write(json.dumps({
                 "timestamp": _iso(1792938331),

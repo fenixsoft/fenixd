@@ -108,7 +108,7 @@ BACKFILL_SIGNAL_TYPES = (
 CONDITION_INFRA_TRANSIENT_SELF_HEALED = "infra_transient_self_healed"
 
 # 覆盖族注册表（design D2）：基础设施瞬态族「底层故障自愈型」信号——
-#   daemon_errors        fenixd 日志指纹风暴（admin_monitor._detect_daemon_errors）
+#   daemon_errors        Fenix Harness 日志指纹风暴（admin_monitor._detect_daemon_errors）
 #   run_infra_failure    spec-review 链路 infra 熔断（pm_engine 熔断告警）
 #   self-evolution       evo 分析 run 失败（fenixd._evolution_warn 写入点实际常量）
 # 收敛升级（「处置终态未收口」）signal_type 复制底层类型（daemon_errors 等），

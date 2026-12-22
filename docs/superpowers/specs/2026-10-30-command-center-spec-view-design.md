@@ -28,7 +28,7 @@
 - 不做按 spec 的成本/时长聚合新指标。
 - 不改花名册、分区、汇报线、其余三屏（PipelineBoard/ExecutionLedger/AdjudicationInbox）。
 - 不做移动端专项适配（与既有大屏口径一致）。
-- planner 车道不为 spec 视图造轮次：fenixd 需求人工提、planner 无真实 run 产物（10-28 定稿的派生计数只进指标不产 run），spec 视图下诚实显「未运行」。
+- planner 车道不为 spec 视图造轮次：Fenix Harness 需求人工提、planner 无真实 run 产物（10-28 定稿的派生计数只进指标不产 run），spec 视图下诚实显「未运行」。
 
 ### 反目标（出现即算失败）
 
@@ -118,7 +118,7 @@
 
 ## 7. 验收 Scenario（数值/分支以本节为准）
 
-- Scenario: 下拉名单窗过滤 — Given window=7d、项目 fenixd 7 日内创建 3 个活跃 SPEC、另有 1 个更早创建 When 点「需求数量」Then 列表恰 3 条、按 created 新→旧、无归档 SPEC 混入。
+- Scenario: 下拉名单窗过滤 — Given window=7d、项目 Fenix Harness 7 日内创建 3 个活跃 SPEC、另有 1 个更早创建 When 点「需求数量」Then 列表恰 3 条、按 created 新→旧、无归档 SPEC 混入。
 - Scenario: 跨项目同名消歧 — Given project=''（全部团队）且 A、B 项目各有活跃 `fix-x` When 打开下拉 Then 两条 `A/fix-x`、`B/fix-x` 均可选中。
 - Scenario: 轮次列表 — Given judge 对 spec-x 窗内 5 轮（t1<…<t5）When 选中 spec-x Then judge 卡活动区限高滚动列表 5 行，顶行 `spec-x · 第5轮`、底行 `第1轮`，点击第3轮行打开 RunRecordModal(run_id=第3轮 run)。
 - Scenario: 未运行 — Given ocr 窗内从无 spec-x run Then ocr 卡活动区灰虚线框「未运行」、不可点击。

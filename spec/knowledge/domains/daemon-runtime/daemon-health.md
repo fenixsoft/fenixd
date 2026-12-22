@@ -2,7 +2,7 @@
 
 # daemon 健康检测
 
-数据聚合层为每个被监控项目判定 fenixd daemon 是否在运行，并经项目列表与概览 API 暴露结果。
+数据聚合层为每个被监控项目判定 Fenix Harness daemon 是否在运行，并经项目列表与概览 API 暴露结果。
 
 ## 现行规则
 

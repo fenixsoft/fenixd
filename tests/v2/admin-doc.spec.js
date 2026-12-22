@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 
 const BASE = process.env.V2_BASE_URL || 'http://127.0.0.1:8787';
 
-// 真实环境可见的 project 与 SPEC(以 .fenix/STATE.md 中 fenixd 的 SPEC 树为准)
-const PROJECT = 'fenixd';
+// 真实环境可见的 project 与 SPEC(以 .fenix/STATE.md 中 Fenix Harness 的 SPEC 树为准)
+const PROJECT = 'fenix-harness';
 // 有文档的 SPEC(proposal 存在,behavior.md §1:200 + found:true)
 const DOC_SPEC = 'v2-config-page';
 // 不在 .fenix/STATE.md 的 spec(behavior.md §1:404 而非 found:false)→ 走「未找到文档」分支
@@ -107,7 +107,7 @@ test('Admin 处置弹窗:点击「呼叫 Admin」进入等待态,关闭时 DELET
   //   打开瞬间进入 WAITING(状态行「等待 Administrator 开始处置」,可断言),
   //   延迟后解析出 admin_run_id → RESOLVED 并注册 watch(behavior.md §4)。
   await page.route('**/api/spec-admin-invoke**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"project":"fenixd","spec":"v2-config-page","created":true}' }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"project":"fenix-harness","spec":"v2-config-page","created":true}' }));
   let firstResolve = true;
   await page.route('**/api/specs/v2-config-page**', (route) => {
     const body = '{"name":"v2-config-page","status":"implementing","admin_activities":[{"id":"a1","status":"resolved","result":"resolved","admin_run_id":"admin-run-001"}]}';

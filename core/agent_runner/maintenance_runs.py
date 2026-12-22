@@ -2344,14 +2344,14 @@ def _parse_context_metrics_turns(project_root, run_id: str) -> "int | None":
     索引对同 run_id 多条 metric 行按同名字段后行刷新合并（runs.py 合并
     语义），lane 终态行（后写，_run_agent 异常路径 turns=0）会覆盖先写的
     context metrics 行（turns=197），合并索引读到的恒是 0。故按读该行日志
-    的约定（主日志 → .fenixd.log.1 轮转回退，同 load_run_metric）定向取
+    的约定（主日志 → .fenix-harness.log.1 轮转回退，同 load_run_metric）定向取
     该 run_id 的行；同一文件内同 run_id 多条行取最后一条（failover 候选环
     同一 run_id 下多次 _run_agent 收尾各落一条，后写为最新收尾，code-review
     item 1d06e7cb2710），主日志优先于轮转 .1，查无/解析失败返回
     None（调用侧保持记 0 并 DEBUG 留痕）。
     """
     logs_dir = Path(project_root) / ".fenix" / "logs"
-    for name in ("fenixd.log", "fenixd.log.1"):
+    for name in ("fenix-harness.log", "fenix-harness.log.1"):
         try:
             # 不命中即 return：扫到文件尾，取最后一次匹配值后返回（同
             # run_id 多条行时按行序后写为最新收尾——命中即 return 会取到
@@ -3073,7 +3073,7 @@ def run_evolution(
     # 合并恢复）再 read_contract；恢复出完整契约（条目数与待分析条目一致
     # 或未知）而 CLI 非零退出时按成功落地并落 INFO；部分恢复（条目不足）
     # 按失败落地——success=False、缺失数入 error，MUST NOT 触发水位推进
-    # （fenixd worker 仅在 success 时对全部 ready_projects
+    # （Fenix Harness worker 仅在 success 时对全部 ready_projects
     # advance_watermark(snapshot_at)，部分成功推进会永久跳过未分析条目；
     # 已落地条目由 ingest_item 幂等去重由下轮检查点补齐）。确无产物可救
     # 才在 finally 清理，范围含 .parts 残片目录。
@@ -5085,7 +5085,7 @@ def run_code_review(
                     # full_cadence_due 据此判兜底周期到期；覆盖不完整
                     # （锁定）/error 收场/窗口档 run（window_start 非 None
                     # 只增不核销）不经过本解锁分支，自然不写。MUST NOT 在
-                    # 消费侧（admin_monitor / fenixd 的 manual worker）重复
+                    # 消费侧（admin_monitor / Fenix Harness 的 manual worker）重复
                     # 判定——覆盖解锁判定唯一实现点在本收尾段（既有架构
                     # 约定「消费侧 admin_monitor 不重复核销解锁」）。
                     # resume_of 语义是「本 run 续审自谁」的回链（锚续审链

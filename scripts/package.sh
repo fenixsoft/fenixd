@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # =============================================================================
-# fenixd 打包脚本
+# Fenix Harness 打包脚本
 # =============================================================================
-# 将 fenixd 框架打包为可分发的制品包（tar.gz + zip + sha256）。
+# 将 Fenix Harness 框架打包为可分发的制品包（tar.gz + zip + sha256）。
 # 包含完整部署面：Python 框架（core/ + 全量 bin/）、Dashboard 预构建静态资源、
 # skills、fenix-init、双平台安装脚本（install.sh + install.ps1）、docs、
 # dsh-bundle（含预构建 dist/）——install.md 的制品安装路径即消费本包。
 #
 # 用法: bash scripts/package.sh [version]（缺省日期版本；GitHub workflow 传 tag 名）
-# 输出: dist/fenixd-<version>.tar.gz / .zip / .sha256
+# 输出: dist/fenix-harness-<version>.tar.gz / .zip / .sha256
 # =============================================================================
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
 VERSION="${1:-$(date +%Y%m%d)}"
-PKG_NAME="fenixd-${VERSION}"
+PKG_NAME="fenix-harness-${VERSION}"
 PKG_DIR="${DIST_DIR}/${PKG_NAME}"
 
 echo "================================================================"
-echo "  fenixd 打包"
+echo "  Fenix Harness 打包"
 echo "  版本: ${VERSION}"
 echo "  输出: ${DIST_DIR}/${PKG_NAME}.tar.gz + .zip + .sha256"
 echo "================================================================"

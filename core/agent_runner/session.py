@@ -66,12 +66,12 @@ class SessionTracker:
 
     @staticmethod
     def dsh_session_key(run_id: str) -> str:
-        """dsh 通道的 fenixd 侧 session 记账键（add-dsh-adapter-integration 4.1：
+        """dsh 通道的 Fenix Harness 侧 session 记账键（add-dsh-adapter-integration 4.1：
         ``fenix-<run_id>`` 命名空间，design D3）。
 
         dsh 的 ``--session-id`` 是严格采纳语义（未知 id fail-loud），全新会话
         的 dsh 侧真实 id 由 session 事件回报（``session-<uuid>``，经投影 init
-        落 run jsonl、_extract_session_id 原样取回）；本键是 fenixd 侧
+        落 run jsonl、_extract_session_id 原样取回）；本键是 Fenix Harness 侧
         session 元数据的命名空间键（provider 指纹绑定的记账主体、采纳失败
         回退留痕的关联 id），MUST NOT 作为 ``--session-id`` 传给 dsh。
         """

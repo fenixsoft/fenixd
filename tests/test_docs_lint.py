@@ -477,7 +477,7 @@ def test_repo_root_relative_knowledge_link_form(lint_env):
     assert any("#missing" in x for x in v), v                                               # 目标存在但锚点缺失仍报
 
 
-# ── 帮助文档清单 manifest.json（bilingual-help-docs / fenixd-website 消费的单源导出）────
+# ── 帮助文档清单 manifest.json（bilingual-help-docs / fenix-website 消费的单源导出）────
 
 def test_help_manifest_in_sync():
     """docs/help/manifest.json 与 HELP_DOC_ORDER 顺序、分组、双语 H1 标题一致（--check 同门）。"""

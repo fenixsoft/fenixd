@@ -484,7 +484,7 @@ class TestCliWarning(unittest.TestCase):
                             self.pr / ".fenix" / "core",
                             ignore=shutil.ignore_patterns("__pycache__"))
         (self.pr / ".fenix" / "STATE.md").write_text(
-            "# Fenixd State\n\n## Specs\n\n"
+            "# Fenix Harness State\n\n## Specs\n\n"
             "### cli-a\n\n- status: drafted\n- priority: 5\n\n"
             "### cli-b\n\n- status: drafted\n- priority: 5\n\n"
             "### cli-c\n\n- status: drafted\n- priority: 5\n",

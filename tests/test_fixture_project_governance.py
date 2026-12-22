@@ -91,7 +91,7 @@ class TestDiscoverFixtureFlag:
         assert by_path[str(proot)]["fixture"] is False
 
     def test_scanned_project_defaults_false(self, tmp_path):
-        # 扫描根下构造一个 Fenixd 项目（仅需 .fenix/STATE.md）
+        # 扫描根下构造一个 Fenix Harness 项目（仅需 .fenix/STATE.md）
         scan_root = tmp_path / "scanroot"
         scanned = scan_root / "scanned-proj"
         (scanned / ".fenix").mkdir(parents=True)
@@ -510,7 +510,7 @@ def _daemon_error_signal(fp):
         "signal_type": "daemon_errors",
         "spec": None,
         "severity": "critical",
-        "description": f"fenixd 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
+        "description": f"Fenix Harness 日志同错误（指纹 {fp[:8]}）在 10 分钟窗口内复现 2 次",
         "evidence": "同指纹 ERROR 复现 2 次",
         "recommended_action": "检查根因并重启 daemon",
         "_fp": fp,

@@ -2008,7 +2008,7 @@ def run_systemctl(args, timeout: float = 30, *,
     """Windows 无 systemd：恒抛 SystemdHostingError（NSSM 承载指引文案）。"""
     raise SystemdHostingError(
         "需要 systemd：Windows 平台无 systemctl（非 systemd 环境）。"
-        "fenixd Windows 承载链为 NSSM 服务后端（HostingProvider 六名），"
+        "Fenix Harness Windows 承载链为 NSSM 服务后端（HostingProvider 六名），"
         "systemctl 缝在本平台恒不可用。"
     )
 

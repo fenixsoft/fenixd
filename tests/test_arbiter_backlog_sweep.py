@@ -544,7 +544,7 @@ assert hasattr(ArbiterLane, "_pending_machine_alerts")
 import inspect
 src = inspect.getsource(engine_mod.PMEngine.__init__)
 assert "sweep_on_startup()" in src
-# 热更新跃迁接线（fenixd 主循环热更新源内含跃迁观察调用）
+# 热更新跃迁接线（Fenix Harness 主循环热更新源内含跃迁观察调用）
 fenixd_src = open({json.dumps(str(root / "fenixd.py"))}, encoding="utf-8").read()
 assert "observe_enabled_transition()" in fenixd_src
 assert "arbiter_failure_signature" in arb.__dict__

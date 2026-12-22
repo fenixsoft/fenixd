@@ -80,7 +80,7 @@ def resolve_base_branch(
         project_root: 仓库根目录（Path 或 str）。
         timeout: 单条 git 子进程超时（秒）。
         fallback: 全部探测失败（非 git 目录/超时/OSError）时的回退常量。
-            调用方有自有兜底常量时传入（如 fenixd 的
+            调用方有自有兜底常量时传入（如 Fenix Harness 的
             PRESERVE_AHEAD_BASE_BRANCH），缺省与全局口径一致。
 
     Returns:
@@ -94,7 +94,7 @@ def resolve_base_branch(
         return cached
 
     branch: str | None = None
-    # 1) origin/HEAD 符号引用优先（与远端默认分支一致；fenixd
+    # 1) origin/HEAD 符号引用优先（与远端默认分支一致；Fenix Harness
     #    _preserve_base_branch 同口径）。
     ref = _git_output(
         project_root,

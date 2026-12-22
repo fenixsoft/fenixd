@@ -147,7 +147,7 @@ def _fake_admin_writes_payload(payload: dict):
 
 
 def _jline(ts_min_ago=None, **fields):
-    """构造 fenixd.log 单行 JSON 事件；ts_min_ago=None 表示缺 timestamp。"""
+    """构造 fenix-harness.log 单行 JSON 事件；ts_min_ago=None 表示缺 timestamp。"""
     ev = {"level": "ERROR", "component": "fenixd", "message": "boom"}
     if ts_min_ago is not None:
         ev["timestamp"] = iso_ago(ts_min_ago)
@@ -767,7 +767,7 @@ class TestAdminMonitorDetection:
         }, config={"admin": {"escalation_cooldown_minutes": 15}})
         log_dir = proot / ".fenix" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / "fenixd.log").write_text(
+        (log_dir / "fenix-harness.log").write_text(
             "".join(l + "\n" for l in log_lines), encoding="utf-8")
         signals = mon.run_once()
         if expect_triggered:
@@ -1464,7 +1464,7 @@ class TestAdminMonitorThrottle:
         if scenario == "daemon_errors":
             log_dir = proot / ".fenix" / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
-            (log_dir / "fenixd.log").write_text(
+            (log_dir / "fenix-harness.log").write_text(
                 json.dumps({"level": "ERROR", "component": "fenixd", "message": "boom"}) + "\n"
                 + json.dumps({"level": "ERROR", "component": "fenixd", "message": "boom"}) + "\n",
                 encoding="utf-8",
@@ -1580,7 +1580,7 @@ class TestSignalConsolidation:
         }, runner=runner, config={"admin": {"escalation_cooldown_minutes": 15}})
         log_dir = proot / ".fenix" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
-        log_file = log_dir / "fenixd.log"
+        log_file = log_dir / "fenix-harness.log"
 
         def esp(msg):
             return json.dumps({"level": "ERROR", "component": "fenixd",
@@ -2868,7 +2868,7 @@ class TestAdminRunWorkerPool:
     def _make_daemon(self, proot, runner, workers=2, admin_monitor=None):
         store = AdminStore(proot, FakeLogger())
         executor = (ThreadPoolExecutor(max_workers=workers,
-                                       thread_name_prefix="fenixd-admin-run-test")
+                                       thread_name_prefix="fenix-harness-admin-run-test")
                     if workers else None)
         daemon = _FakeDaemon(proot, FakeLogger(), runner, store,
                              admin_monitor=admin_monitor, executor=executor)
@@ -3080,7 +3080,7 @@ def _mk_code_proj(tmp_path) -> tuple:
     """构造含 fenixd.py + core/**/*.py 的临时项目，返回 (proot, files, baseline)。"""
     proot = tmp_path / "proj"
     (proot / "core").mkdir(parents=True)
-    (proot / "fenixd.py").write_text("# fenixd\n", encoding="utf-8")
+    (proot / "fenixd.py").write_text("# Fenix Harness\n", encoding="utf-8")
     (proot / "core" / "a.py").write_text("# a\n", encoding="utf-8")
     (proot / "core" / "b.py").write_text("# b\n", encoding="utf-8")
     files = _fenixd_mod.code_tracked_files(proot)
@@ -3159,7 +3159,7 @@ class TestAccidentScenarioSimulation:
         proot = tmp_path / "proj"
         (proot / ".fenix" / "logs").mkdir(parents=True)
         (proot / "core").mkdir(parents=True)
-        (proot / "fenixd.py").write_text("# fenixd\n", encoding="utf-8")
+        (proot / "fenixd.py").write_text("# Fenix Harness\n", encoding="utf-8")
         (proot / "core" / "config.py").write_text("# cfg\n", encoding="utf-8")
         # 配置含未知键 turbo-draft（旧白名单进程）+ 合法 implementer 分配
         (proot / ".fenix" / "config.yaml").write_text(
@@ -3246,7 +3246,7 @@ class TestDaemonErrorEscalationTiming:
         log_dir = proot / ".fenix" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         # 两条同指纹 ERROR 相隔 30s（活跃期被 INFO 打断）→ 升级口径与新错误复现率挂钩
-        (log_dir / "fenixd.log").write_text(
+        (log_dir / "fenix-harness.log").write_text(
             json.dumps({"timestamp": iso_ago(0.5), "level": "ERROR",
                         "component": "fenixd", "message": "boom"}) + "\n"
             + json.dumps({"timestamp": iso_ago(0.4), "level": "INFO",

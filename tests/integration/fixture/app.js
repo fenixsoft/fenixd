@@ -7,6 +7,6 @@
   var clicks = 0;
   btn.addEventListener('click', function () {
     clicks += 1;
-    out.textContent = '你好，fenixd！第 ' + clicks + ' 次问候。';
+    out.textContent = '你好，Fenix Harness！第 ' + clicks + ' 次问候。';
   });
 })();

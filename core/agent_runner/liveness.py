@@ -1392,7 +1392,7 @@ class LivenessSupervisor:
                         # （同 result_gate.py 的「转录损坏不抛异常」防御口径）。
                         msg = entry.get("message")
                         content = msg.get("content") if isinstance(msg, dict) else None
-                        # content 形态不受 fenixd 控制（来自 claude CLI 外部
+                        # content 形态不受 Fenix Harness 控制（来自 claude CLI 外部
                         # stdout 流），不可迭代标量真值（int/float/bool 等）
                         # 令 `content or []` 短路失效，for 迭代抛 TypeError
                         # 沿监督循环逸出、被误归因为 run thread crashed 而
@@ -1426,7 +1426,7 @@ class LivenessSupervisor:
                     )
                     _is_task_output = etype in ("TaskOutput", "task_output")
                     if _is_task_started or _is_task_output:
-                        # task_id 形态不受 fenixd 控制（来自 claude CLI 外部
+                        # task_id 形态不受 Fenix Harness 控制（来自 claude CLI 外部
                         # stdout 流），非 str 脏值（list/dict 等真值）入 dict
                         # 键提取会抛 TypeError: unhashable type 沿监督循环逸出、
                         # 被误归因为 run thread crashed 而误杀健康 run（同上

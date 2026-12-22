@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# WARNING 落 fenixd 日志链（同 spec_integrity 口径，收敛旁路裸
+# WARNING 落 Fenix Harness 日志链（同 spec_integrity 口径，收敛旁路裸
 # getLogger("pm_engine")）：非容器形态动作面整段入扫时的形态异常留痕。
 _logger = logging.getLogger("fenixd.pm_engine.arbiter_blacklist")
 

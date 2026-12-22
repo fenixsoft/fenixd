@@ -54,7 +54,7 @@ When everything is ready, run:
 /fenix-setup
 ```
 
-The command checks dependencies, completes the `.fenix/` skeleton and configuration (safe to rerun), detects the build artifact paths and generates the project description, and then starts the fenixd daemon under systemd. When it finishes, use `/fenix-status` to confirm that the status is readable and the daemon is running.
+The command checks dependencies, completes the `.fenix/` skeleton and configuration (safe to rerun), detects the build artifact paths and generates the project description, and then starts the Fenix Harness daemon under systemd. When it finishes, use `/fenix-status` to confirm that the status is readable and the daemon is running.
 
 ## Writing verify.yaml
 

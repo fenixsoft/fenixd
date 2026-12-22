@@ -1,6 +1,6 @@
 # 设计：判死 run 产物保全与捞回
 
-## 改动点（单仓：fenixd）
+## 改动点（单仓：Fenix Harness）
 
 1. core/agent_runner/maintenance_runs.py `run_self_review`（:1403）终态路径：:1590-1591 的「读→删」之间插入分流——`data` 含有效内容且 `success=False` 时，先把产物改名留档再删原路径。
    - 有效内容判据与零产物硬门 :1611-1617 同源（summary/waste/mistakes/improvements/resolved 至少一项非空）。为免两套谓词漂移，实现时把 :1593-1601 的 `resolved` 归一化上移到删除前，或抽出共享谓词 `_self_review_has_content(data)` 供留档与硬门共用。

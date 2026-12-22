@@ -1,7 +1,7 @@
 # 工位集成
 > 最后更新：2026-12-18 13:27 UTC+8
 
-fenixd 侧对 fenixd-playgroup（独立仓）Windows 测试工位的消费集成域：集成验证车道（真实工位轮次执行、每轮独占容器 CLI 编排）、dashboard 观察面（时间轴节点与轮次弹窗）、playgroup 数据面/接口契约、agent 可消费的 fenix-playgroup 探测式技能面四个能力，外加贯穿的解耦边界——核心车道对其余 playgroup 集成模块零感知、对方仓单向只读不改其文件（ADR-390）。
+Fenix Harness 侧对 fenixd-playgroup（独立仓）Windows 测试工位的消费集成域：集成验证车道（真实工位轮次执行、每轮独占容器 CLI 编排）、dashboard 观察面（时间轴节点与轮次弹窗）、playgroup 数据面/接口契约、agent 可消费的 fenix-playgroup 探测式技能面四个能力，外加贯穿的解耦边界——核心车道对其余 playgroup 集成模块零感知、对方仓单向只读不改其文件（ADR-390）。
 
 ## 能力页
 

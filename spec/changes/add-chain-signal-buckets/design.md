@@ -2,7 +2,7 @@
 
 ## D1 桶选型：复用既有单源常量，不新增执行器动词
 
-verify_repeat_failure 的实弹证据（fenixd 链 chain-1796275619558-f757c7c0 endpoint_reason）给出的唯一收敛动作是「人工合回已验证修复分支到 main」——红线 3 禁 Agent 手工 merge 产品分支，故**否决**「新增 merge_and_unfreeze 执行器动词」路线：新动词要扩执行器面、越权边界与留痕契约，而 `manual_fixed_reverify`（人工已修复，重置验证重跑）已语义覆盖「人工在链外完成合回 → 解冻重验」的完整出口，人类操作在系统外、系统只接「已修复」事实。`ignore` 给「确认保持冻结不动作」的知情出口，`force_advance`/`abandon` 分别给「跳过重验收尾」与「放弃」的降级出口（均人类专属排除集内，链上 Admin 不可达）。
+verify_repeat_failure 的实弹证据（Fenix Harness 链 chain-1796275619558-f757c7c0 endpoint_reason）给出的唯一收敛动作是「人工合回已验证修复分支到 main」——红线 3 禁 Agent 手工 merge 产品分支，故**否决**「新增 merge_and_unfreeze 执行器动词」路线：新动词要扩执行器面、越权边界与留痕契约，而 `manual_fixed_reverify`（人工已修复，重置验证重跑）已语义覆盖「人工在链外完成合回 → 解冻重验」的完整出口，人类操作在系统外、系统只接「已修复」事实。`ignore` 给「确认保持冻结不动作」的知情出口，`force_advance`/`abandon` 分别给「跳过重验收尾」与「放弃」的降级出口（均人类专属排除集内，链上 Admin 不可达）。
 
 scenario_defect_reroute_exhausted 的选项集直接对齐两发射点 `recommended_action` 文案已列的出口 ①②③④（修订场景重验 / 真缺陷打回实现 / 人工处置后重验 / 放弃），全部复用既有常量——文案与注册表从此互为印证，不再各说各话。
 

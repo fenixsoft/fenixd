@@ -628,7 +628,7 @@ class TestForceAdvance:
         assert entry["error"] is None
         # 留痕：步骤明细 + STATE 日志通道含人工豁免标记与 note 原文
         assert any("人工豁免推进" in s and "缺口可接受" in s for s in r["steps"])
-        log_text = (proot / ".fenix" / "logs" / "fenixd.log").read_text(encoding="utf-8")
+        log_text = (proot / ".fenix" / "logs" / "fenix-harness.log").read_text(encoding="utf-8")
         assert "Transition: spec-frozen blocked → done" in log_text
         assert "人工豁免推进" in log_text and "缺口可接受" in log_text
 

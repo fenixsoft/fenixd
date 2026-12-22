@@ -8,7 +8,7 @@ code-review item 55336c2a40af / 691c672d8ad5 防漂移锁定：
    委托（原两处逐行副本已收敛）。本文件锁定其归并规则，并以双视图对拍
    断言防止两视图归并结果分叉。
 2. ``_rotated_log_files``（core/dashboard/data/timeline.py）对日期命名
-   历史产物（fenixdYYYY-MM-DD.log）的序位必须排在全部轮转产物之前
+   历史产物（fenix-harnessYYYY-MM-DD.log）的序位必须排在全部轮转产物之前
    （更旧端）——旧实现与基底同序位时被当「最新」文件遍历，陈旧
    「开始验证」行会覆盖 verify_start_ts。
 """
@@ -170,31 +170,31 @@ class TestRotatedLogFileOrder(unittest.TestCase):
 
     def test_date_named_files_sort_oldest_before_rotations(self):
         self._write(
-            "fenixd.log",
-            "fenixd.log.1",
-            "fenixd.log.2",
-            "fenixd2026-01-01.log",
-            "fenixd2025-12-31.log",
+            "fenix-harness.log",
+            "fenix-harness.log.1",
+            "fenix-harness.log.2",
+            "fenix-harness2026-01-01.log",
+            "fenix-harness2025-12-31.log",
         )
         names = [p.name for p in _rotated_log_files(self.logs_dir)]
         # 旧→新：日期命名（组内按日期升序）→ 轮转备份（序号越大越旧）→ 基底
         self.assertEqual(
             names,
             [
-                "fenixd2025-12-31.log",
-                "fenixd2026-01-01.log",
-                "fenixd.log.2",
-                "fenixd.log.1",
-                "fenixd.log",
+                "fenix-harness2025-12-31.log",
+                "fenix-harness2026-01-01.log",
+                "fenix-harness.log.2",
+                "fenix-harness.log.1",
+                "fenix-harness.log",
             ],
         )
 
     def test_base_log_stays_newest_without_date_named_files(self):
-        self._write("fenixd.log", "fenixd.log.1", "fenixd.log.5")
+        self._write("fenix-harness.log", "fenix-harness.log.1", "fenix-harness.log.5")
         names = [p.name for p in _rotated_log_files(self.logs_dir)]
-        self.assertEqual(names, ["fenixd.log.5", "fenixd.log.1", "fenixd.log"])
+        self.assertEqual(names, ["fenix-harness.log.5", "fenix-harness.log.1", "fenix-harness.log"])
 
     def test_non_log_names_excluded(self):
-        self._write("fenixd.log", "fenixd.log.lock", "other.log")
+        self._write("fenix-harness.log", "fenix-harness.log.lock", "other.log")
         names = [p.name for p in _rotated_log_files(self.logs_dir)]
-        self.assertEqual(names, ["fenixd.log"])
+        self.assertEqual(names, ["fenix-harness.log"])

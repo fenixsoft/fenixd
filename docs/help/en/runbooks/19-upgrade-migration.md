@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12-21 ｜ Applies to: ≥ v0.2.31
 
-This page gives the operating sequence for each of the following: upgrading the fenixd version, migrating configuration and data, handling breaking changes, and rolling back. For the initial installation see `docs/install.md` in the repository (the deployment manual); for symptom-level troubleshooting of a failed update see [Auto-update troubleshooting](13-self-update.md) (this page focuses on the sequence of actions, that one on failure causes).
+This page gives the operating sequence for each of the following: upgrading the Fenix Harness version, migrating configuration and data, handling breaking changes, and rolling back. For the initial installation see `docs/install.md` in the repository (the deployment manual); for symptom-level troubleshooting of a failed update see [Auto-update troubleshooting](13-self-update.md) (this page focuses on the sequence of actions, that one on failure causes).
 
 ## Upgrade path quick reference
 
@@ -30,7 +30,7 @@ After you click, the framework runs the following orchestration (progress lands 
 1. Download the Release artifact + strict sha256 check → unpack into a staging directory next to the framework → assert against the artifact integrity manifest.
 2. Refuse to proceed while in-flight runs exist (wait for the runs to finish and try again).
 3. Stop every service process (each project's daemon unit + the dashboard unit).
-4. Keep the old framework directory as a sibling `fenixd.old-<timestamp>` rollback copy.
+4. Keep the old framework directory as a sibling `fenix-harness.old-<timestamp>` rollback copy.
 5. Move staging into place in situ (**the framework root path does not change**, so the existing projects' `.fenix/` skeletons and skills symlinks all remain valid).
 6. Start every service again in reverse order.
 
@@ -65,7 +65,7 @@ The principle for data during an upgrade (swap) is **"keep it in place, zero mig
 | User-level configuration | `~/.fenix/config.yaml` | **Zero rewriting** (including the Provider apikey and the update section) |
 | Update state and audit | `~/.fenix/update/` | Accumulates across versions (`~/.fenix/` does not migrate when the framework directory is swapped) |
 | dsh plugins | New version next to the old plugin directory + profile link re-registration + new-release plugin auto-registration | Non-fenix plugins are not touched |
-| Rollback copy | `<parent-of-framework-root>/fenixd.old-<timestamp>` | Only one generation is kept |
+| Rollback copy | `<parent-of-framework-root>/fenix-harness.old-<timestamp>` | Only one generation is kept |
 
 **Cross-version semantic changes do not migrate configuration automatically**: keys in `.fenix/config.yaml` that were deprecated or renamed are handled according to each version's configuration loading behavior (unknown keys are ignored or flagged by validation, depending on the behavior within that version); on the first startup after an upgrade, read the configuration warning lines in the daemon log and correct things per the [configuration reference](../reference/09-config.md). The specific breaking-change items ship with each version's release notes; this page does not maintain a per-version list.
 
@@ -95,16 +95,16 @@ The orchestration has a built-in failure rollback: when a stage such as the down
 
 ### Manual rollback (something went wrong after a successful swap)
 
-Every successful swap keeps one generation of rollback copy (`fenixd.old-<timestamp>`). When something goes wrong after an update and you need to roll back immediately:
+Every successful swap keeps one generation of rollback copy (`fenix-harness.old-<timestamp>`). When something goes wrong after an update and you need to roll back immediately:
 
 ```bash
-# 1. Stop the services (systemd system-level hosted instances; check the actual unit names with systemctl list-unit-files 'fenixd-*')
-systemctl stop 'fenixd-*.service' fenix-dashboard.service
+# 1. Stop the services (systemd system-level hosted instances; check the actual unit names with systemctl list-unit-files 'fenix-harness-*')
+systemctl stop 'fenix-harness-*.service' fenix-dashboard.service
 # 2. Swap the old version directory back (move the current framework root aside, rename the rollback copy back to the original name; the path must not change)
 mv <framework-root> <framework-root>.update-failed-manual
-mv <parent-of-framework-root>/fenixd.old-<timestamp> <framework-root>
+mv <parent-of-framework-root>/fenix-harness.old-<timestamp> <framework-root>
 # 3. Bring the services back up
-systemctl start 'fenixd-*.service' fenix-dashboard.service
+systemctl start 'fenix-harness-*.service' fenix-dashboard.service
 ```
 
 If you need to upgrade again after rolling back, fix the problem that caused the rollback first (see [Auto-update troubleshooting](13-self-update.md)) and then retry.

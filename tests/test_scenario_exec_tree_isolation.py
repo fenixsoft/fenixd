@@ -317,7 +317,7 @@ class TestMergebackVerifyMutex:
         快照轮启动边沿/超窗/无日志均判空闲。"""
         log_dir = tmp_path / ".fenix" / "logs"
         log_dir.mkdir(parents=True)
-        log_file = log_dir / "fenixd.log"
+        log_file = log_dir / "fenix-harness.log"
 
         def _line(ts, msg):
             return json.dumps(
@@ -366,7 +366,7 @@ class TestMergebackVerifyMutex:
         log_dir = tmp_path / ".fenix" / "logs"
         log_dir.mkdir(parents=True)
         ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        (log_dir / "fenixd.log").write_text(
+        (log_dir / "fenix-harness.log").write_text(
             json.dumps(
                 {
                     "timestamp": ts,
