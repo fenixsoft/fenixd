@@ -2396,6 +2396,8 @@ export default function SpecListPage() {
       okButtonProps: { danger: true },
       cancelText: t('common.cancel'),
       onOk: async () => {
+        // App 级确认框可被搁置跨越项目切换，执行与提示前先核对路由项目身份
+        if (loadNameRef.current !== name) return;
         // try/catch（code-review item 61a4afa41eab）：旧实现无捕获，deleteSpec
         // 失败会产生未处理 Promise 拒绝且弹窗无提示。
         try {
@@ -2404,6 +2406,7 @@ export default function SpecListPage() {
           // 「已受理，正在停止 N 个进行中的 agent」并保持 load() 轮询（spec 行
           // 在停止+删除完成后自然消失）；无在跑 agent 时走既有同步删除路径。
           const result = await deleteSpec(name, record.name);
+          if (loadNameRef.current !== name) return;
           // 受理分支只看 accepted（code-review item 0e85088c5bdb）：类型声明
           // stopping?: number 可为 0/缺失，`accepted && stopping` 会误落同步
           // 成功分支向用户谎报「已删除」；stopping 仅用于文案并兜底为 0。
@@ -2417,6 +2420,7 @@ export default function SpecListPage() {
           }
           void load();
         } catch (err) {
+          if (loadNameRef.current !== name) return;
           message.error(t('projects.list.deleteFailed', { msg: err instanceof Error ? err.message : String(err) }));
         }
       },
@@ -2440,11 +2444,14 @@ export default function SpecListPage() {
       okText: t('projects.list.menu.reReview'),
       cancelText: t('common.cancel'),
       onOk: async () => {
+        if (loadNameRef.current !== name) return;
         try {
           await reReviewSpec(name, record.name);
+          if (loadNameRef.current !== name) return;
           message.success(t('projects.list.reReviewed', { spec: record.name }));
           void load();
         } catch (err) {
+          if (loadNameRef.current !== name) return;
           // 后端拒绝（非 blocked / 冻结 / 标记不符等）→ 展示明确拒绝原因
           message.error(t('projects.list.reReviewFailed', { msg: err instanceof Error ? err.message : String(err) }));
         }
