@@ -2012,6 +2012,36 @@ def update_plugins(ctx: ApplyContext) -> dict:
             have = set()
         return {n: d for n, d in diff.items() if n not in have}
 
+    def _desktop_rebind_pending() -> bool:
+        """desktop 依赖已指 dsh-plugins 版本根而 node_modules 实际指向失配。"""
+        from core.self_update import plugins_version_from_dirname
+
+        pdir = profiles_dir / "desktop"
+        try:
+            deps = json.loads(
+                (pdir / "package.json").read_text(encoding="utf-8")
+            ).get("dependencies")
+            if not isinstance(deps, dict):
+                return False
+        except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+            return False
+        for pkg, ref in deps.items():
+            if not (isinstance(ref, str) and ref.startswith("link:")):
+                continue
+            try:
+                target = Path(ref[len("link:"):])
+                resolved = (target if target.is_absolute()
+                            else pdir / target).resolve()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if not (plugins_version_from_dirname(resolved.name)
+                    or plugins_version_from_dirname(resolved.parent.name)):
+                continue
+            if not _junction_points_at(pdir, pkg, resolved):
+                return True
+        return False
+
+    desktop_detected = _desktop_rebind_pending()
     reuse_root = False
     if not lagging:
         # 整边 skip 门扩展（D3 第一道门）：无滞后**且**无 profile 缺新插件
@@ -2032,7 +2062,7 @@ def update_plugins(ctx: ApplyContext) -> dict:
                 baseline_missing.append(_p.name)
             elif _m:
                 missing_any = True
-        if not missing_any:
+        if not missing_any and not desktop_detected:
             detail = (f"本地 dsh-plugins {local_version} 已不新于远端 "
                       f"{release.tag_name}，跳过插件更新")
             if auto_register and baseline_missing:
@@ -2060,7 +2090,6 @@ def update_plugins(ctx: ApplyContext) -> dict:
 
     # 逐 profile 重注册
     rebind_detail = []
-    desktop_detected = False
     errors = []
     rebound_profiles: "set[str]" = set()  # 成功重注册的 profile（清理保留判定）
     try:
