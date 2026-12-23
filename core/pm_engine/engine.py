@@ -64,6 +64,7 @@ from core.state_machine import (
     SpecStatus,
     parse_orig_status,
     parse_utc,
+    spec_is_parked,
     start_after_pending,
 )
 
@@ -6099,6 +6100,26 @@ class PMEngine:
                             f"(reason={b.get('reason')})",
                         )
                         continue
+                    # 纯归因停泊豁免（evo-pure-attribution-parking-recovery-guard
+                    # 补遗，2026-12-24 add-fenix-obsidian-v1 实弹）：停泊态 spec 的
+                    # stuck blocker 是有意等待态的可见性通道（同上方 task-gap 先例：
+                    # 持续列入 blocker 清单即告警），auto-recovery 不得重置状态重入
+                    # 验证——退出锚点未满足时重入只会烧整轮验证+judge 后撞同一修复
+                    # 预算墙再停泊（2026-12-24 夜间两轮空转实证，todo「修复预算停泊
+                    # 态被自动重入」已立项派发前置拦截，本豁免是其最小先行收口）。
+                    try:
+                        _park_entry = self.state_machine.read_one(spec_name) or {}
+                        if spec_is_parked(_park_entry):
+                            self.logger.info(
+                                "pm_engine",
+                                f"auto-recovery 跳过纯归因停泊：'{spec_name}' "
+                                f"(was {stuck_status}, {b['elapsed_minutes']} min) "
+                                "— 停泊等待退出锚点（人工处置/新修复 run 落地/"
+                                "场景集变更），不重置状态重入验证",
+                            )
+                            continue
+                    except Exception:
+                        pass  # 判定失败不阻塞（fail-open，与上方恢复守卫同容错）
                     if stuck_status == "implementing":
                         # 写前重读复核（code-review item 313f93a4c7c1，对齐
                         # check_scheduling_deadlines 定时解冻「竞争后到者视为无需

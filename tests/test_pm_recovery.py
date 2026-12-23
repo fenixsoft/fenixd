@@ -133,6 +133,27 @@ class TestPMEngineInfraFailureRecovery(unittest.TestCase):
         self.assertEqual(entry["status"], "implemented")
         self.assertTrue(any((e[1], e[2]) == ("s1", "verifier") for e in self.engine._dispatcher._run_queue))
 
+    def test_check_blockers_parked_testing_not_recovered(self):
+        """纯归因停泊（_frozen_hold 置位、frozen 不在场）的 testing spec：
+        blocker 可列（可见性通道，同 task-gap 先例）但 auto-recovery 不得
+        重置状态重入验证——退出锚点未满足时重入只会烧整轮验证+judge 后
+        撞同一修复预算墙再停泊（2026-12-24 add-fenix-obsidian-v1 夜间两轮
+        空转实证的补遗收口）。"""
+        self.sm.add_spec("s1", {"priority": 5})
+        self.sm.transition("s1", "ready")
+        self.sm.transition("s1", "implementing")
+        self.sm.transition("s1", "implemented")
+        self.sm.transition("s1", "testing")
+        self.sm.update_spec("s1", {"_frozen_hold": True})
+        self._stale()
+        self.engine.check_blockers()
+        entry = self.sm.read_one("s1")
+        self.assertEqual(entry["status"], "testing")
+        self.assertTrue(entry.get("_frozen_hold"))
+        self.assertFalse(
+            any((e[1], e[2]) == ("s1", "verifier")
+                for e in self.engine._dispatcher._run_queue))
+
     def test_check_blockers_fresh_state_not_touched(self):
         """updated 为近期的 implementing 不触发 auto-recover。"""
         self.sm.add_spec("s1", {"priority": 5})

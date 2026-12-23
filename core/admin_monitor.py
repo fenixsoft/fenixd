@@ -39,7 +39,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from core.state_machine import GATE_TRANSITIONS, VALID_TRANSITIONS
+from core.state_machine import (
+    GATE_TRANSITIONS,
+    VALID_TRANSITIONS,
+    spec_is_parked,
+)
 from core.timelib import from_epoch, now_local, parse_ts
 
 from .admin_store import (
@@ -7351,6 +7355,20 @@ class AdminMonitor:
             # Administrator（自动升级可能自行复位，破坏「我来决定何时重派」
             # 的人工决策）。唯一出路是显式复位（update_spec 携带 status）。
             if entry.get("_cancelled_hold"):
+                continue
+            # 纯归因停泊豁免（evo-pure-attribution-parking-recovery-guard 补遗，
+            # 2026-12-24 add-fenix-obsidian-v1 实弹）：停泊（_frozen_hold 置位且
+            # frozen 不在场）是框架有意等待态——无 run 进度是停泊的常态而非卡死，
+            # 不产生 stuck 信号、不自动升级 Administrator（否则停泊 spec 每
+            # ~160 分钟烧一个 admin run 复诊同一停泊）。与 spec_is_undriven 的
+            # 停泊检查（本模块 orphaned/恢复共享判定链）经 spec_is_parked 单点
+            # 同源，MUST NOT 在调用点各写一份 _frozen_hold+frozen 组合判定
+            # （FROZEN_HOLD_FIELD 段注释）。
+            if spec_is_parked(entry):
+                self.logger.debug(
+                    "admin_monitor",
+                    f"Skipping stuck for parked SPEC '{name}'",
+                )
                 continue
             updated_str = entry.get("updated") or entry.get("created") or ""
             updated = parse_ts(updated_str)  # SPEC-B 批③收拢 parse_ts；None 同路 continue

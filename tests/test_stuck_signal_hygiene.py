@@ -175,6 +175,20 @@ class TestStuckProcessAlive:
         # 有近期 run → 文件判据命中 → 不产 stuck
         assert all(s["signal_type"] != "stuck" for s in signals)
 
+    def test_parked_spec_no_stuck_signal(self, tmp_path):
+        """纯归因停泊（_frozen_hold 置位、frozen 不在场）是有意等待态：
+        无 run 进度是停泊常态而非卡死，不产 stuck 信号、不自动升级
+        Administrator（evo-pure-attribution-parking-recovery-guard 补遗，
+        2026-12-24 add-fenix-obsidian-v1 实弹：停泊 spec 每 ~160 分钟被
+        误报一次并唤起 admin run 空转）。与 spec_is_undriven 停泊豁免
+        同源 spec_is_parked 单点。"""
+        _, mon = _make_monitor(tmp_path, {
+            "spec-a": {"status": "testing", "_frozen_hold": True,
+                       "updated": iso_ago(200)},
+        }, runner=_FakeRunner([]))
+        signals = mon.run_once()
+        assert all(s["signal_type"] != "stuck" for s in signals)
+
 
 # ── D2 merge_signal 冷却窗口去重回归 ────────────────────────────────────────
 
