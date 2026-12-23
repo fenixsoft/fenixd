@@ -299,8 +299,11 @@ def clamp_turn_cap(value, default: int = 300) -> int:
     不经本模块调用点、保持方法形态不变。
     """
     try:
+        if isinstance(value, bool):
+            # bool 是 int 子类，int(True)=1 会把轮次上限静默降为 1，拒绝回落缺省。
+            return default
         turns = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     # 非正整数（0/负数）同为非法：cap<=0 时轮询环首轮即触轮数上限、
     # 扩容步长恒 0 空转——回落缺省。
