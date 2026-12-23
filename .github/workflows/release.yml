@@ -146,11 +146,20 @@ jobs:
     steps:
       # Release 正文 = tag 附注（CLAUDE.md「发布与打 tag」）：轻量 tag 在此拒绝发布，
       # GitHub 自动生成的 What's Changed / 对比链接由 generate_release_notes 追加在正文之后。
-      # checkout 只为读 tag 对象：fetch-tags 保证附注对象在手（publish 作业本身不用源码）。
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          fetch-tags: true
+      # publish 作业不用源码，只取 tag 对象本身：显式 fetch 单个 tag 引用（附注对象 +
+      # 其指向的提交，depth=1）。MUST NOT 用 actions/checkout + fetch-tags：附注 tag 触发
+      # 时它拼出 `+<sha>:refs/tags/<tag>` 再叠加 --tags，git 直接拒绝
+      # 「fatal: Cannot fetch both <sha> and refs/tags/<tag> to refs/tags/<tag>」
+      # （v0.3.0 发布实证，三次重试同错，整个 publish 作业失败）。
+      - name: 取 tag 对象（附注 tag 原样，不用 checkout）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" fetch -q --depth=1 --no-tags \
+            origin "+refs/tags/${TAG}:refs/tags/${TAG}"
 
       - name: 读取 tag 附注作为 Release 正文（轻量 tag 拒绝发布）
         run: |
