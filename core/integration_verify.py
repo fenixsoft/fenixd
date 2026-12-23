@@ -1804,6 +1804,20 @@ class IntegrationVerifyLane:
         round_flavor = resolve_round_flavor(
             flavor, self._raw_config("iv.flavor", IV_DEFAULT_FLAVOR))
         flavor_supported = has_new_capability_keys(capabilities)
+        # 每 SPEC 轮互斥（design D4 轮次串行）：同 SPEC 已有 queued/running 轮时
+        # 拒绝新触发（round 26/27 实证：节点上屏延迟期用户连点两次 → 双轮并行
+        # 双容器）。跨 SPEC 并行不受影响（全局并发仍由 max_parallel 约束）。
+        # 先于下方降级分支执行：在途时一律拒绝，降级建轮不得绕过互斥。
+        busy = active_rounds(self.project_root, spec)
+        if busy:
+            b = busy[0]
+            bno = int(b.get("round") or 0)
+            self._log("info",
+                      f"集成验证轮拒绝 '{spec}'（轮 #{bno} {b.get('status')} 在途，"
+                      "每 SPEC 轮互斥）")
+            return {"ok": False, "round": None, "queued": False,
+                    "reason": (f"已有进行中的轮次（#{bno} {b.get('status')}）"
+                               "——等待其终态或先终止")}
         if not probe.get("installed"):
             # 缺席降级（design D7）：轮次 infra 失败落账，不创建容器、不崩
             record = create_round(self.project_root, spec, trigger, gate, scenarios, source,
@@ -1818,19 +1832,6 @@ class IntegrationVerifyLane:
             self._fire_terminal(record)
             return {"ok": False, "round": record["round"], "queued": False,
                     "reason": "工位未安装"}
-        # 每 SPEC 轮互斥（design D4 轮次串行）：同 SPEC 已有 queued/running 轮时
-        # 拒绝新触发（round 26/27 实证：节点上屏延迟期用户连点两次 → 双轮并行
-        # 双容器）。跨 SPEC 并行不受影响（全局并发仍由 max_parallel 约束）。
-        busy = active_rounds(self.project_root, spec)
-        if busy:
-            b = busy[0]
-            bno = int(b.get("round") or 0)
-            self._log("info",
-                      f"集成验证轮拒绝 '{spec}'（轮 #{bno} {b.get('status')} 在途，"
-                      "每 SPEC 轮互斥）")
-            return {"ok": False, "round": None, "queued": False,
-                    "reason": (f"已有进行中的轮次（#{bno} {b.get('status')}）"
-                               "——等待其终态或先终止")}
         # 形态就绪门控（add-iv-workstation-flavors D2）：capabilities 未把该
         # 形态键上报为真（自动轮配置了未就绪形态）→ infra 失败落账（原因=
         # 工位形态未就绪），不建容器、不重试。手动触发轮的未就绪在路由层已
