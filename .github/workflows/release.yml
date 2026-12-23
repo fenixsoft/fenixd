@@ -158,7 +158,11 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" fetch -q --depth=1 --no-tags \
+          # git-over-HTTPS 只认 Basic（x-access-token:<token>）；`Authorization: bearer`
+          # 会被 GitHub 判为无效凭证回 401，git 转而提示输入用户名而在 CI 里直接失败
+          # （v0.3.0 第二次发布实证）。与 actions/checkout 同一鉴权形态。
+          B64="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c http.extraheader="Authorization: Basic ${B64}" fetch -q --depth=1 --no-tags \
             origin "+refs/tags/${TAG}:refs/tags/${TAG}"
 
       - name: 读取 tag 附注作为 Release 正文（轻量 tag 拒绝发布）
