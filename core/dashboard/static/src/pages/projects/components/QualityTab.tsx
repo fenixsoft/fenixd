@@ -1044,6 +1044,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
       // 回链时间戳缺失时 isTriggerResultForRequest 恒不匹配，轮询必然空转到
       // 超时并误报「触发结果尚未就绪」，此处提前返回如实反馈
       if (!wantedAt) {
+        if (projectRef.current !== project) return;
         message.info(intl.formatMessage({ id: 'projects.quality.noTriggerEcho' }));
         return;
       }
@@ -1088,6 +1089,7 @@ export default function QualityTab({ project, active }: QualityTabProps) {
         message.info(intl.formatMessage({ id: 'projects.quality.triggerResultPending' }));
       }
     } catch (e) {
+      if (projectRef.current !== project) return;
       const errMsg = e instanceof Error ? e.message : String(e);
       // 业务拒绝按稳定错误码分支（code-review item fbdb437a22a0）：409「已有
       // 未消费的修复触发请求」由后端 _coded_error 下发 code，不再对展示文案
