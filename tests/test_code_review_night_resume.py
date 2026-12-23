@@ -98,7 +98,7 @@ class _CheckpointHarness:
         self.mon = AdminMonitor(
             {
                 "admin": {
-                    "code_review": {"enabled": True},
+                    "code_review": {"enabled": True, "run_at": "00:00"},
                     "self_review": {"enabled": True, "run_at": "00:00"},
                     "code_review_fix": {"night_quiet_window": "off"},
                 }

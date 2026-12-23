@@ -93,8 +93,8 @@ class _MonitorHarness:
         self.mon = AdminMonitor(
             {
                 "admin": {
-                    "code_review": {"enabled": True},
-                    # run_at="00:00"：守卫对本套件恒放行（沿 scope_config 同款）
+                    "code_review": {"enabled": True, "run_at": "00:00"},
+                    # run_at="00:00"：两车道守卫对本套件恒放行（cr 段缺省回退=自省生效值+30 分钟，真实时钟 00:00-00:30 会误触 before_run_at）
                     "self_review": {"enabled": True, "run_at": "00:00"},
                     "code_review_fix": {"night_quiet_window": window},
                 }

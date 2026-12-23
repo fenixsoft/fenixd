@@ -443,6 +443,7 @@ ARCHIVE_FILE_TEMPLATE = "feedback.round-{round}.json"
 
 def archive_file_path(proto_dir: Path, round_: int) -> Path:
     """第 round_ 轮的归档文件路径（会话目录内，与 feedback.json 同级）。"""
+    # [fenix-ignore:02a0a825eb01] str.format 全关键字展开（{round} 具名占位，非 core/logger.py Formatter.format 同签名），arity 守卫按 ARITY_WHITELIST 第 17 族豁免，非真实缺陷
     return Path(proto_dir) / ARCHIVE_FILE_TEMPLATE.format(round=round_)
 
 
