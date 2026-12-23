@@ -76,6 +76,8 @@ class _MonitorHarness:
         self.logger = _FakeLogger()
         self.runner = _Runner()
         self.window_start = window_start or datetime(2026, 9, 22, 2, 0, 0)
+        # cr 段缺省补 run_at="00:00"：缺省回退=自省生效值+30 分钟，真实时钟 00:00-00:30 之间会误触 before_run_at 短路（显式值原样生效）
+        cr_cfg.setdefault("run_at", "00:00")
         self.mon = AdminMonitor(
             # self_review.run_at="00:00"：避开缺省 02:00 与真实时钟的竞态
             # （run_at 守卫对本套件恒放行，守卫本身由 TestCheckpointGuardsBothScopes 覆盖）
