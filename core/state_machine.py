@@ -1588,6 +1588,11 @@ class StateParser:
                 None if kv_match
                 else re.match(r"^\s*-\s+([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
             )
+            # 兜底宽匹配：仅兜上方两正则均不命中的残余形似字段行（连字符后缺空白或冒号前含空白），丢弃留痕不收编
+            _loose_kv_match = (
+                None if kv_match or _badkey_kv_match
+                else re.match(r"^\s*-\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", line)
+            )
             if kv_match and current_name:
                 # code-review item 58fbd239468f：缩进字段行的丢弃留痕——原形态
                 # 下该行被静默跳过、字段（含 branch/run 锚点）丢失且无痕。已按
@@ -1815,6 +1820,13 @@ class StateParser:
                     f"'- {_badkey_kv_match.group(1)}: "
                     f"{_badkey_kv_match.group(2).strip()}' —— 未被收编，"
                     f"下个写者将把它从 STATE.md 移除",
+                )
+            elif _loose_kv_match and logger is not None:
+                logger.warning(
+                    "state_machine",
+                    f"跳过形似字段行的损坏行 '{line.strip()}'（连字符后缺空白"
+                    f"或冒号前含空白，未被收编）—— 下个写者将把它从 "
+                    f"STATE.md 移除，请人工核对 STATE.md",
                 )
 
         # Don't forget the last entry
