@@ -458,7 +458,7 @@ class TestWriteoffCountsSplit(unittest.TestCase):
         runner = _R()
         mon = AdminMonitor(
             {"admin": {
-                "code_review": {"enabled": True},
+                "code_review": {"enabled": True, "run_at": "00:00"},
                 "self_review": {"enabled": True, "run_at": "00:00"},
             }},
             None, str(proot), logger,
