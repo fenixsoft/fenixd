@@ -15,6 +15,10 @@ floorplan 单段式生成管线改造；harness 中立生成）。
 - 产物缺失/为空但生成进程自述完成 → failed（权威判定链不变）
 - marker 缺失 → component_count=null 放行（形态校验尽力而为）
 - 顶层节点数越界（>9）→ failed，错误含实际数量与允许范围
+- 顶层节点数口径 = floorplan schema 的「无 parent」节点（nodes 为扁平数组、
+  层级由 parent 表达）且 kind≠external：子节点与 external 节点不计入——
+  2026-12-23 Fenix Harness 图 49 节点（9 顶层子系统 + 36 子节点 + 4
+  external）被 len(nodes) 误判越界
 - 小写 ``<!doctype html>`` 起始产物同判自包含（floorplan 导出形态）
 - external 汇点契约：external 出边 → failed（viewer 整图崩溃实测）；边指向
   external → 放行；prompt 含禁止 external 出边的硬性约束
@@ -659,11 +663,14 @@ class TestArchitectureRefreshAPI:
         def _clean(cmd, cwd):
             _write_diagram(Path(cwd))
             # 顶层节点数取 architecture.json 机械读数（item 175b089efbb6，
-            # marker 降级为交叉校验）：夹具须满足 floorplan 形态契约 [3, 9]，
-            # 旧夹具 2 顶层节点在文件权威口径下属越界形态。
+            # marker 降级为交叉校验）：夹具须满足 floorplan 形态契约 [3, 9]
+            # （顶层子系统口径，external 不计入），旧夹具 1 个内部顶层节点
+            # 在文件权威口径下属越界形态。
             self._write_arch_json(
                 proot,
-                [{"id": "app", "kind": "service", "label": "应用"},
+                [{"id": "web", "kind": "ui", "label": "前端"},
+                 {"id": "app", "kind": "service", "label": "应用"},
+                 {"id": "jobs", "kind": "worker", "label": "后台任务"},
                  {"id": "llm", "kind": "external", "label": "LLM"},
                  {"id": "db", "kind": "external", "label": "数据库"}],
                 [{"from": "app", "to": "llm", "kind": "http"},
@@ -679,6 +686,96 @@ class TestArchitectureRefreshAPI:
         finally:
             srv.stop()
 
+    @staticmethod
+    def _flat_nodes(*, top_internal: int, children_per_top: int = 0,
+                    externals: int = 0) -> list:
+        """按 floorplan schema 真实形态构造扁平 nodes：顶层子系统 + 以
+        ``parent`` 挂靠的子节点 + external 节点，三者同在一个数组里（层级
+        由 parent 表达，非嵌套数组）。"""
+        nodes = []
+        for i in range(top_internal):
+            nodes.append({"id": f"sys{i}", "kind": "service", "label": f"子系统{i}"})
+            for j in range(children_per_top):
+                nodes.append({"id": f"sys{i}.part{j}", "parent": f"sys{i}",
+                              "kind": "feature", "label": f"部件{j}"})
+        for k in range(externals):
+            nodes.append({"id": f"ext{k}", "kind": "external", "label": f"外部{k}",
+                          "hosts": [f"ext{k}.example.com"]})
+        return nodes
+
+    def test_top_level_count_excludes_children_and_externals(self, tmp_path, monkeypatch):
+        """回归（2026-12-23 Fenix Harness 图实测）：nodes 为扁平数组、层级由
+        ``parent`` 表达——9 顶层子系统 × 各 4 子节点 + 4 external 共 49 个
+        节点，旧口径 ``len(nodes)``=49 误判越界判 failed；正确口径只数无
+        parent 且非 external 的节点 = 9 ∈ [3, 9] → ready、component_count=9。"""
+        proot = make_project(tmp_path)
+        nodes = self._flat_nodes(top_internal=9, children_per_top=4, externals=4)
+        assert len(nodes) == 49
+
+        def _realistic(cmd, cwd):
+            _write_diagram(Path(cwd))
+            self._write_arch_json(
+                proot, nodes, [{"from": "sys0", "to": "ext0", "kind": "http"}])
+
+        _fake_popen(
+            monkeypatch,
+            gen=_Stage(stdout=f"{arch_routes.FLOORPLAN_MARKER_PREFIX} 9",
+                       on_run=_realistic),
+        )
+        srv = _server(tmp_path, proot)
+        try:
+            srv.post_json("/api/architecture/refresh?project=proj-a", {})
+            final = _poll_status(srv, lambda b: b["state"] != "generating")
+            assert final["state"] == "ready", final
+            assert final["component_count"] == 9
+            assert final["error"] is None
+        finally:
+            srv.stop()
+
+    def test_too_many_top_level_subsystems_failed(self, tmp_path, monkeypatch):
+        """10 个顶层子系统（无子节点、无 external）→ 越界 failed，错误含实际
+        数量与允许范围，component_count 记 10（子节点/external 不计入口径
+        下上界仍成立）。"""
+        proot = make_project(tmp_path)
+        nodes = self._flat_nodes(top_internal=10)
+
+        def _too_many(cmd, cwd):
+            _write_diagram(Path(cwd))
+            self._write_arch_json(proot, nodes, [])
+
+        _fake_popen(monkeypatch, gen=_Stage(on_run=_too_many))
+        srv = _server(tmp_path, proot)
+        try:
+            srv.post_json("/api/architecture/refresh?project=proj-a", {})
+            final = _poll_status(srv, lambda b: b["state"] == "failed")
+            assert final["state"] == "failed", final
+            assert "10" in (final["error"] or "")
+            assert final["component_count"] == 10
+        finally:
+            srv.stop()
+
+    def test_few_subsystems_not_rescued_by_externals(self, tmp_path, monkeypatch):
+        """2 个顶层子系统 + 5 个 external：external 不计入顶层子系统数，
+        子系统数 2 < 3 → 越界 failed，component_count 记 2（下界口径）。"""
+        proot = make_project(tmp_path)
+        nodes = self._flat_nodes(top_internal=2, externals=5)
+
+        def _few(cmd, cwd):
+            _write_diagram(Path(cwd))
+            self._write_arch_json(
+                proot, nodes, [{"from": "sys0", "to": "ext0", "kind": "http"}])
+
+        _fake_popen(monkeypatch, gen=_Stage(on_run=_few))
+        srv = _server(tmp_path, proot)
+        try:
+            srv.post_json("/api/architecture/refresh?project=proj-a", {})
+            final = _poll_status(srv, lambda b: b["state"] == "failed")
+            assert final["state"] == "failed", final
+            assert "节点数为 2" in (final["error"] or "")
+            assert final["component_count"] == 2
+        finally:
+            srv.stop()
+
     def test_prompt_forbids_external_outgoing_edges(self, tmp_path, monkeypatch):
         """生成 prompt 含 external 汇点硬性约束：禁止 external 出边，
         external 间关联改用 hosts/packages 字段表达。"""
@@ -687,6 +784,43 @@ class TestArchitectureRefreshAPI:
         assert "汇点" in prompt
         assert "external" in prompt
         assert "hosts/packages" in prompt
+
+    def test_prompt_marker_count_semantics_aligned(self, tmp_path):
+        """生成 prompt 的 FLOORPLAN_DONE 自报口径与判定链机械读数一致：
+        顶层子系统 = 无 parent 且 kind≠external 的节点，子节点与 external
+        不计入 3–9（避免自报值与文件读数口径漂移触发交叉校验告警）。"""
+        proot = make_project(tmp_path)
+        prompt = arch_routes._build_generate_prompt(proot, "proj-a")
+        assert "parent" in prompt
+        assert "不计入" in prompt
+        assert "FLOORPLAN_DONE" in prompt
+        assert len(prompt) < 4000
+
+
+class TestNodeCountFromArchJson:
+    """``_node_count_from_arch_json`` 纯函数口径（floorplan schema：层级由
+    ``parent`` 表达，顶层 = 无 parent；external 节点非子系统不计入）。"""
+
+    def test_counts_only_internal_roots(self):
+        arch = {"nodes": [
+            {"id": "a", "kind": "service"},
+            {"id": "a.x", "parent": "a", "kind": "feature"},
+            {"id": "a.x.y", "parent": "a.x", "kind": "library"},
+            {"id": "b", "kind": "ui", "parent": None},
+            {"id": "c", "kind": "worker", "parent": ""},
+            {"id": "llm", "kind": "external", "hosts": ["api.example.com"]},
+        ]}
+        assert arch_routes._node_count_from_arch_json(arch) == 3
+
+    def test_skips_malformed_entries(self):
+        arch = {"nodes": ["junk", 42, None, {"kind": "service"}, {"id": "ok"}]}
+        assert arch_routes._node_count_from_arch_json(arch) == 1
+
+    def test_empty_and_malformed_shapes(self):
+        assert arch_routes._node_count_from_arch_json({"nodes": []}) == 0
+        assert arch_routes._node_count_from_arch_json({"nodes": {}}) is None
+        assert arch_routes._node_count_from_arch_json({}) is None
+        assert arch_routes._node_count_from_arch_json(None) is None
 
     def test_invocation_shape_and_env(self, tmp_path, monkeypatch):
         """spawn 形态（claude 通道）：claude -p --permission-mode

@@ -92,10 +92,15 @@ _REAP_DRAIN_TIMEOUT_SECONDS = 10
 FLOORPLAN_MARKER_PREFIX = "FLOORPLAN_DONE"
 
 # 形态契约：architecture.json 顶层子系统节点数允许区间（floorplan skill
-# 自身契约即 3–9）。能提取节点数时越界判 failed（节点数优先机械读
-# architecture.json，文件不可得时回退 FLOORPLAN_DONE marker 自报值，见
-# _judge_artifact）；两者皆不可得时记 component_count=null 放行（沿用原
-# design D5 口径）。
+# 自身契约即 3–9）。「顶层子系统」按 floorplan schema 定义机械计数：nodes
+# 是**扁平数组**、层级由 ``parent`` 字段表达（schema.md「Hierarchy comes
+# from parent. A node with no parent sits on the top-level board」；build.mjs
+# 同口径 ``nodes.filter(n => n.id && !n.parent)``），故只数无 parent 的节点，
+# 子节点不计入；``kind == "external"`` 节点是「项目之外的服务」而非子系统
+# （viewer 把它们钉在最右层作汇点），同样不计入。能提取节点数时越界判
+# failed（节点数优先机械读 architecture.json，文件不可得时回退
+# FLOORPLAN_DONE marker 自报值，见 _judge_artifact）；两者皆不可得时记
+# component_count=null 放行（沿用原 design D5 口径）。
 NODE_COUNT_MIN = 3
 NODE_COUNT_MAX = 9
 
@@ -205,7 +210,8 @@ def _build_generate_prompt(proot: Path, project_name: str) -> str:
 【执行步骤】严格按以下子集执行（全部脚本统一加 FLOORPLAN_UNATTENDED=1 前缀）：
 1. 机械扫描：`FLOORPLAN_UNATTENDED=1 node {skill_root}/scripts/scan.mjs . --out {scan_json} --json`
 2. 在项目根写 {arch_json}：按 schema 与边界方法划分 3–9 个顶层子系统节点
-   （每个大节点可带 3–12 个子节点），配 1–3 条 flows 与 3–8 站 tour；
+   （每个大节点可带 3–12 个子节点；nodes 为扁平数组，子节点以 parent 字段
+   挂靠，子节点与 external 节点均不计入 3–9），配 1–3 条 flows 与 3–8 站 tour；
    第三方服务/外部存储用 external 节点表达（packages/hosts 字段）。
 3. 构建：`FLOORPLAN_UNATTENDED=1 node {skill_root}/scripts/build.mjs . --out {map_dir} --json`，
    按报错迭代修复 architecture.json 直至 ok=true（unassigned < 10%）。
@@ -226,7 +232,8 @@ def _build_generate_prompt(proot: Path, project_name: str) -> str:
 
 【完成标记】导出成功后，stdout 的最后一行必须输出且仅输出一个 marker：
 FLOORPLAN_DONE <顶层节点数>
-其中 <顶层节点数> 为 architecture.json 顶层节点的实际数量（整数）。"""
+其中 <顶层节点数> 为 architecture.json 中无 parent 且 kind 不为 external 的
+节点数（整数，即顶层子系统数；子节点与 external 不计入）。"""
 
 
 # status.json 业务键（存量六键 + stage）单一来源：_status_payload 的载荷
@@ -326,19 +333,37 @@ def _load_arch_json(arch_dir: Path) -> dict | None:
 
 
 def _node_count_from_arch_json(arch_json: dict | None) -> int | None:
-    """从已解析的 architecture.json 机械提取顶层节点数（len(nodes)）。
+    """从已解析的 architecture.json 机械提取顶层子系统节点数。
 
     code-review item 175b089efbb6：判定链哲学为不信生成进程自述，顶层节点
-    数同理从文件机械读数而非采信 stdout marker 自报值；入参为
-    ``_load_arch_json`` 的解析结果（缺失/损坏 → None）；键形不符（nodes
-    非列表）→ None，由调用方回退 marker 自报值。
+    数同理从文件机械读数而非采信 stdout marker 自报值。
+
+    口径对齐 floorplan schema（references/schema.md「Hierarchy comes from
+    parent. A node with no parent sits on the top-level board」）：nodes 是
+    扁平数组，顶层节点与以 ``parent`` 挂靠的子节点同在一个数组里，故顶层
+    节点 = 无 parent 的节点，而非 ``len(nodes)``——2026-12-23 Fenix Harness
+    图 49 个节点（9 顶层子系统 + 36 子节点 + 4 external）曾被 ``len(nodes)``
+    误判越界。``kind == "external"`` 节点是项目之外的第三方服务/存储
+    （作汇点钉在最右层），不是子系统，同样不计入：契约 3–9 约束的是
+    「大节点」数量，external 多几个不影响顶层板面可读性。口径与 build.mjs
+    的 ``nodes.filter(n => n.id && !n.parent)`` 同源（额外剔除 external）。
+    入参为 ``_load_arch_json`` 的解析结果（缺失/损坏 → None）；键形不符
+    （nodes 非列表）→ None，由调用方回退 marker 自报值；非 dict / 无 id
+    的畸形条目跳过不计。
     """
     if not isinstance(arch_json, dict):
         return None
     nodes = arch_json.get("nodes")
     if not isinstance(nodes, list):
         return None
-    return len(nodes)
+    return sum(
+        1
+        for n in nodes
+        if isinstance(n, dict)
+        and n.get("id")
+        and not n.get("parent")
+        and n.get("kind") != "external"
+    )
 
 
 def _is_selfcontained_html(path: Path) -> bool:
@@ -401,9 +426,10 @@ def _judge_artifact(
     """产物权威判定链（不信生成进程自述）。
 
     退出码 → 产物存在且非空 → 自包含 HTML 特征 → external 汇点契约
-    （best-effort，``arch_dir`` 给出时）→ 顶层节点数 ∈ [3,9]。
+    （best-effort，``arch_dir`` 给出时）→ 顶层子系统节点数 ∈ [3,9]。
     顶层节点数优先从 floorplan 产物 architecture.json 机械读数
-    （len(nodes)，code-review item 175b089efbb6）；文件缺失/解析失败时
+    （无 parent 且非 external 的节点数，见 _node_count_from_arch_json，
+    code-review item 175b089efbb6）；文件缺失/解析失败时
     回退 stdout 的 FLOORPLAN_DONE marker 自报值；两者皆缺 → 记
     component_count=None 放行（形态校验尽力而为，产物可用性优先）。
     返回 (state, error, component_count)。
@@ -453,7 +479,8 @@ def _judge_artifact(
     # code-review item 175b089efbb6：顶层节点数不信生成进程 stdout 的
     # FLOORPLAN_DONE 自报值（agent 少写/错写 marker 数字时越界形态契约
     # 校验会被自报值绕过）——architecture.json 就在手边
-    # （_external_sink_violation 已解析同一文件），改为机械读数 len(nodes)；
+    # （_external_sink_violation 已解析同一文件），改为机械读数（顶层
+    # 子系统口径：无 parent 且非 external）；
     # 回退链：文件缺失/损坏/键形不符 → marker 自报值（尽力而为的降级）；
     # 两者皆缺 → 记 null 放行（沿用 design D5：无法提取节点数时不阻塞
     # 尽力产出的图）。
